@@ -18,6 +18,13 @@ from core.management.commands.scrape_students import (
     _elective_scope_for_program,
 )
 from core.services import portal_scraper
+from core.services.academic_settings import save_defaults
+from core.services.real_sections import Term
+
+# A run asks which term is the running one before anything else.
+pytestmark = pytest.mark.django_db
+
+THIS_TERM = Term("1448", "1")
 
 
 def test_read_csv_skips_blank_spacer_rows_and_duplicate_students(
@@ -148,7 +155,7 @@ def test_handle_holds_blocking_snapshot_guard_for_entire_run(monkeypatch: Monkey
     ("academic_year", "term"),
     [("1448", ""), ("", "1")],
 )
-def test_empty_snapshot_scope_options_must_be_supplied_together(
+def test_a_year_and_a_term_are_named_together(
     monkeypatch: MonkeyPatch,
     academic_year: str,
     term: str,
@@ -157,11 +164,32 @@ def test_empty_snapshot_scope_options_must_be_supplied_together(
     monkeypatch.setattr(scrape_students, "HAS_PLAYWRIGHT", False)
 
     with pytest.raises(CommandError, match="must be supplied together"):
-        command.handle(
-            csv="students.csv",
-            empty_snapshot_year=academic_year,
-            empty_snapshot_term=term,
-        )
+        command.handle(csv="students.csv", year=academic_year, term=term)
+
+
+@pytest.mark.parametrize(
+    ("planning", "said", "read"),
+    [
+        ((1448, 1), ("", ""), ("1448", "1")),
+        ((1448, 1), ("1448", "1"), ("1448", "1")),
+        # The next term's page is there before anybody plans with it.
+        ((1448, 1), ("1448", "2"), ("1448", "2")),
+        ((1448, 2), ("", ""), ("1448", "1")),
+        ((1448, 2), ("1448", "2"), ("1448", "2")),
+        # A summer term is read once it is the one being planned.
+        ((1448, 3), ("1448", "3"), ("1448", "3")),
+        ((1448, 1), ("1448", "3"), None),
+        ((1448, 2), ("1447", "2"), None),
+        ((1448, 2), ("1449", "1"), None),
+    ],
+)
+def test_a_run_reads_the_running_term_unless_it_is_told_to_read_the_next(planning, said, read):
+    save_defaults(*planning, 1448, 1)
+    if read is None:
+        with pytest.raises(CommandError, match="neither the running term"):
+            scrape_students.term_to_read(*said)
+    else:
+        assert scrape_students.term_to_read(*said) == read
 
 
 def test_handle_refuses_to_run_when_blocking_guard_unexpectedly_fails(
@@ -258,8 +286,7 @@ def test_partial_student_failures_make_the_batch_process_fail(
                     "max_retries": 0,
                     "save_html": False,
                     "debug_dir": str(tmp_path / "debug"),
-                    "empty_snapshot_year": "",
-                    "empty_snapshot_term": "",
+                    "of": THIS_TERM,
                 }
             )
         )
@@ -310,6 +337,7 @@ def test_refused_student_is_not_retried(monkeypatch: MonkeyPatch, tmp_path: Path
             max_retries=3,
             save_html=False,
             debug_dir=str(tmp_path),
+            of=THIS_TERM,
         )
     )
 
@@ -374,8 +402,7 @@ def test_a_stopped_batch_puts_every_unscraped_student_in_the_retry_file(
                     "max_retries": 0,
                     "save_html": False,
                     "debug_dir": str(tmp_path / "debug"),
-                    "empty_snapshot_year": "",
-                    "empty_snapshot_term": "",
+                    "of": THIS_TERM,
                 }
             )
         )
@@ -418,6 +445,7 @@ def test_worker_attributes_failure_when_its_page_cannot_be_created(
             max_retries=1,
             save_html=False,
             debug_dir=str(tmp_path),
+            of=THIS_TERM,
         )
 
     outcome = asyncio.run(run_worker())

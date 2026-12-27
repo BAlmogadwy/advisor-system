@@ -3,15 +3,16 @@
 Characterization tests: the facts stay as they are recorded here, whatever reads
 the timetable or draws it. Only ``_observe`` knows where the page keeps them.
 
-The four main shapes -- expected only, registered only, both, and the
-single-other-term fallback -- record the whole observable result: the panels
-(which snapshot, which term, every meeting, the unscheduled sections), the two
-difference lists, the recommendation split, and the rows the academic-summary
-cards are given, in English and in Arabic, because the Arabic course-name swap
-happens in the middle of this path. The other shapes assert only the facts that
-shape changes: a staff WORKING mapping over the imported plan, an opposite-cohort
-and an other-branch (YM/YF) section, a student with no recorded cohort, two loaded
-terms, and a failed read of the configured term, of the fallback term, or of both.
+The four main shapes -- expected only, registered only, both, and the weeks in
+which one term is running while the next is planned -- record the whole observable
+result: the panels (which snapshot, which term, every meeting, the unscheduled
+sections), the two difference lists, the recommendation split, and the rows the
+academic-summary cards are given, in English and in Arabic, because the Arabic
+course-name swap happens in the middle of this path. The other shapes assert only
+the facts that shape changes: a staff WORKING mapping over the imported plan, an
+opposite-cohort and an other-branch (YM/YF) section, a student with no recorded
+cohort, a term that is over, and a failed read of the planned term, of the running
+one, or of both.
 """
 
 from __future__ import annotations
@@ -31,13 +32,18 @@ from core.models import (
     TermSectionMeeting,
 )
 from core.services import student_otp, student_sections
+from core.services.academic_settings import save_defaults
 from core.services.rbac import ensure_role_groups
 from core.services.timetable_snapshots import Snapshot
+from tests.section_terms import in_term
 
 SID = 4980101
 PROG = "CHR"
 YEAR = "1448"
 TERM = "1"
+#: The term that is still running while 1448/1 is planned, and one that is over.
+BEFORE = ("1447", "2")
+LONG_AGO = ("1447", "1")
 PLAN = "registration_plan_1448_t1"
 REGISTRAR = "scraper_timetable"
 
@@ -76,6 +82,8 @@ def world(db):
 
     def section(code, label, meetings, course_name=None):
         made = TermSection.objects.create(
+            academic_year=YEAR,
+            term=TERM,
             source_tag="other",
             course_name=course_name if course_name is not None else names[code],
             course_code=code[:2],
@@ -116,26 +124,15 @@ def world(db):
 
 
 def _link(world, key, source, year=YEAR, term=TERM):
+    section = world[key] if (year, term) == (YEAR, TERM) else in_term(world[key], year, term)
     StudentTermSection.objects.create(
-        student_id=SID,
-        academic_year=year,
-        term=term,
-        term_section=world[key],
-        source=source,
+        student_id=SID, academic_year=year, term=term, term_section=section, source=source
     )
 
 
-def _home(monkeypatch, language):
+def _home(monkeypatch, language, running=(YEAR, TERM)):
     """GET the home screen; return the response and the cards' recorded inputs."""
-    monkeypatch.setattr(
-        "core.student_auth_views.load_defaults",
-        lambda: {
-            "academic_year": int(YEAR),
-            "term": int(TERM),
-            "currentYear": int(YEAR),
-            "currentTerm": int(TERM),
-        },
-    )
+    save_defaults(int(YEAR), int(TERM), int(running[0]), int(running[1]))
     monkeypatch.setattr(
         "core.student_auth_views.recommended_codes",
         lambda student_id, year, term: list(RECOMMENDED),
@@ -164,16 +161,15 @@ def _observe(response, card_calls) -> dict:
     ctx = response.context
     assert len(card_calls) == 1, card_calls
     call = card_calls[0]
+    # What a card is called follows from where it stands: the running term's is a registration.
+    for panel in ctx["timetable_panels"]:
+        assert panel["kind"] == panel["place"].replace("current", "registered")
     return {
-        "timetable_term": (
-            str(ctx["timetable_year"]),
-            str(ctx["timetable_term"]),
-            ctx["timetable_is_fallback"],
-        ),
+        "two_terms": ctx["two_terms"],
         "panels": [
             {
-                "kind": panel["kind"],
-                "term": (str(panel["academic_year"]), str(panel["term"]), panel["is_fallback"]),
+                "place": panel["place"],
+                "term": (panel["academic_year"], panel["term"]),
                 "days": list(dict.fromkeys(m["day"] for m in panel["week"]["classes"])),
                 "meetings": [
                     (
@@ -243,11 +239,11 @@ def test_expected_only(world, monkeypatch, language):
     observed = _observe(*_home(monkeypatch, language))
 
     assert observed == {
-        "timetable_term": (YEAR, TERM, False),
+        "two_terms": False,
         "panels": [
             {
-                "kind": "expected",
-                "term": (YEAR, TERM, False),
+                "place": "expected",
+                "term": (YEAR, TERM),
                 "days": ["SUN", "MON", "TUE"],
                 "meetings": [
                     _sa101_meetings(language)[0],
@@ -291,11 +287,11 @@ def test_registered_only(world, monkeypatch, language):
     observed = _observe(*_home(monkeypatch, language))
 
     assert observed == {
-        "timetable_term": (YEAR, TERM, False),
+        "two_terms": False,
         "panels": [
             {
-                "kind": "registered",
-                "term": (YEAR, TERM, False),
+                "place": "registered",
+                "term": (YEAR, TERM),
                 "days": ["SUN", "TUE", "WED"],
                 "meetings": [
                     _sa101_meetings(language)[0],
@@ -354,11 +350,11 @@ def test_both_snapshots_with_differences(world, monkeypatch, language):
         "Staff",
     )
     assert observed == {
-        "timetable_term": (YEAR, TERM, False),
+        "two_terms": False,
         "panels": [
             {
-                "kind": "registered",
-                "term": (YEAR, TERM, False),
+                "place": "registered",
+                "term": (YEAR, TERM),
                 "days": ["MON", "WED"],
                 "meetings": [
                     sb201,
@@ -376,8 +372,8 @@ def test_both_snapshots_with_differences(world, monkeypatch, language):
                 "unscheduled": [],
             },
             {
-                "kind": "expected",
-                "term": (YEAR, TERM, False),
+                "place": "expected",
+                "term": (YEAR, TERM),
                 "days": ["SUN", "MON", "TUE"],
                 "meetings": [
                     _sa101_meetings(language)[0],
@@ -414,8 +410,8 @@ def test_a_staff_working_mapping_masks_the_imported_plan(world, monkeypatch, lan
 
     assert observed["panels"] == [
         {
-            "kind": "expected",
-            "term": (YEAR, TERM, False),
+            "place": "expected",
+            "term": (YEAR, TERM),
             "days": ["MON"],
             "meetings": [
                 (
@@ -461,8 +457,8 @@ def test_other_cohort_and_other_branch_sections_are_never_shown(world, monkeypat
 
     assert observed["panels"] == [
         {
-            "kind": "expected",
-            "term": (YEAR, TERM, False),
+            "place": "expected",
+            "term": (YEAR, TERM),
             "days": ["SUN", "TUE"],
             "meetings": _sa101_meetings(language),
             "unscheduled": [],
@@ -488,8 +484,8 @@ def test_a_student_with_no_recorded_cohort_sees_both_cohorts_but_not_the_other_b
 
     assert observed["panels"] == [
         {
-            "kind": "expected",
-            "term": (YEAR, TERM, False),
+            "place": "expected",
+            "term": (YEAR, TERM),
             "days": ["SUN", "TUE"],
             "meetings": [
                 (
@@ -512,27 +508,30 @@ def test_a_student_with_no_recorded_cohort_sees_both_cohorts_but_not_the_other_b
 
 
 @LANGUAGES
-def test_the_single_other_published_term_is_drawn_when_the_configured_term_is_empty(
+def test_while_the_next_term_is_planned_the_running_one_stays_on_the_page(
     world, monkeypatch, language
 ):
-    _link(world, "SA101-M1", REGISTRAR, year="1447", term="2")
-    _link(world, "SB201-M1", PLAN, year="1447", term="2")
+    """The student sits in the classes and exams of 1447/2 and chooses courses for 1448/1."""
+    _link(world, "SA101-M1", REGISTRAR, *BEFORE)
+    # What the department once planned for the running term is over: the registration is there.
+    _link(world, "SC201-M1", PLAN, *BEFORE)
+    _link(world, "SB201-M1", PLAN)
 
-    observed = _observe(*_home(monkeypatch, language))
+    observed = _observe(*_home(monkeypatch, language, running=BEFORE))
 
     assert observed == {
-        "timetable_term": ("1447", "2", True),
+        "two_terms": True,
         "panels": [
             {
-                "kind": "registered",
-                "term": ("1447", "2", True),
+                "place": "current",
+                "term": BEFORE,
                 "days": ["SUN", "TUE"],
                 "meetings": _sa101_meetings(language),
                 "unscheduled": [],
             },
             {
-                "kind": "expected",
-                "term": ("1447", "2", True),
+                "place": "expected",
+                "term": (YEAR, TERM),
                 "days": ["MON"],
                 "meetings": [
                     (
@@ -549,44 +548,67 @@ def test_the_single_other_published_term_is_drawn_when_the_configured_term_is_em
                 "unscheduled": [],
             },
         ],
-        # The fallback feeds the panels ONLY. Every configured-term fact stays empty.
+        # Registered, planned, different from the plan, suggested: all of the term being planned.
         "has_registered": False,
-        "has_expected": False,
+        "has_expected": True,
         "expected_not_registered": [],
         "registered_not_expected": [],
         "recommendations": [
             ("SA101", _name("SA101", language), 3),
-            ("SB201", _name("SB201", language), 3),
             ("SC201", _name("SC201", language), 3),
             ("SD301", _name("SD301", language), 3),
             ("SE401", _name("SE401", language), 3),
         ],
         "already_current": [],
-        "already_expected": [],
-        "cards_term": (YEAR, TERM, language == "ar"),
-        "cards_rows": [],
+        "already_expected": ["SB201"],
+        # The summary cards say what the student carries now: the running term.
+        "cards_term": (*BEFORE, language == "ar"),
+        "cards_rows": [
+            ("SA101", _name("SA101", language), "M1", REGISTRAR),
+            ("SA101", _name("SA101", language), "M1", REGISTRAR),
+        ],
     }
 
 
-def test_the_fallback_applies_the_cohort_rule_too(world, monkeypatch):
-    _link(world, "SA101-M1", REGISTRAR, year="1447", term="2")
-    _link(world, "SA101-F1", REGISTRAR, year="1447", term="2")
-    _link(world, "SB201-YM1", REGISTRAR, year="1447", term="2")
+def test_a_registration_for_the_next_term_takes_nothing_from_the_running_one(world, monkeypatch):
+    """The first registration of 1448/1 arrives while 1447/2 is still running."""
+    _link(world, "SA101-M1", REGISTRAR, *BEFORE)
+    _link(world, "SB201-M1", REGISTRAR)
+    _link(world, "SC201-M1", PLAN)
 
-    observed = _observe(*_home(monkeypatch, "en"))
+    observed = _observe(*_home(monkeypatch, "en", running=BEFORE))
 
-    assert observed["timetable_term"] == ("1447", "2", True)
+    assert [(p["place"], p["term"], {m[0] for m in p["meetings"]}) for p in observed["panels"]] == [
+        ("current", BEFORE, {"SA101"}),
+        ("registered", (YEAR, TERM), {"SB201"}),
+        ("expected", (YEAR, TERM), {"SC201"}),
+    ]
+    assert observed["already_current"] == ["SB201"]
+    assert observed["expected_not_registered"] == ["SC201"]
+    assert [row[0] for row in observed["cards_rows"]] == ["SA101", "SA101"]
+
+
+def test_the_running_term_follows_the_cohort_rule_too(world, monkeypatch):
+    _link(world, "SA101-M1", REGISTRAR, *BEFORE)
+    _link(world, "SA101-F1", REGISTRAR, *BEFORE)
+    _link(world, "SB201-YM1", REGISTRAR, *BEFORE)
+
+    observed = _observe(*_home(monkeypatch, "en", running=BEFORE))
+
+    assert [p["term"] for p in observed["panels"]] == [BEFORE]
     assert [m[2] for m in observed["panels"][0]["meetings"]] == ["M1", "M1"]
 
 
-def test_the_fallback_is_not_used_while_two_terms_are_loaded(world, monkeypatch):
-    _link(world, "SA101-M1", REGISTRAR, year="1447", term="2")
-    _link(world, "SB201-M1", REGISTRAR, year="1447", term="1")
+@pytest.mark.parametrize("running", [(YEAR, TERM), BEFORE])
+def test_a_term_that_is_over_is_not_shown(world, monkeypatch, running):
+    """Not even when it is the only one with a registration on file."""
+    _link(world, "SA101-M1", REGISTRAR, *LONG_AGO)
+    _link(world, "SB201-M1", PLAN, *LONG_AGO)
 
-    observed = _observe(*_home(monkeypatch, "en"))
+    observed = _observe(*_home(monkeypatch, "en", running=running))
 
-    assert observed["timetable_term"] == (YEAR, TERM, False)
     assert observed["panels"] == []
+    assert observed["cards_rows"] == []
 
 
 @pytest.fixture
@@ -606,7 +628,7 @@ def failing_term_read(monkeypatch):
     monkeypatch.setattr(student_sections, "select_snapshot_rows", failing)
 
 
-def test_a_failed_read_of_the_configured_term_degrades_to_no_timetable(
+def test_a_failed_read_of_the_planned_term_degrades_to_no_timetable(
     world, monkeypatch, failing_term_read, caplog
 ):
     _link(world, "SA101-M1", PLAN)
@@ -615,52 +637,56 @@ def test_a_failed_read_of_the_configured_term_degrades_to_no_timetable(
     with caplog.at_level(logging.ERROR, logger="core.student_auth_views"):
         observed = _observe(*_home(monkeypatch, "en"))
 
-    assert observed["timetable_term"] == (YEAR, TERM, False)
     assert observed["panels"] == []
     assert observed["has_registered"] is False
     assert observed["has_expected"] is False
     assert observed["cards_rows"] == []
     messages = [record.getMessage() for record in caplog.records]
     assert f"student timetable load failed for {SID}" in messages
-    assert not any("fallback" in message for message in messages)
+    assert not any("running timetable" in message for message in messages)
 
 
-def test_failed_reads_of_both_terms_keep_the_fallback_label_and_draw_nothing(
+def test_failed_reads_of_both_open_terms_draw_nothing(
     world, monkeypatch, failing_term_read, caplog
 ):
-    _link(world, "SA101-M1", REGISTRAR, year="1447", term="2")
+    _link(world, "SA101-M1", REGISTRAR, *BEFORE)
+    _link(world, "SB201-M1", REGISTRAR)
 
     with caplog.at_level(logging.ERROR, logger="core.student_auth_views"):
-        observed = _observe(*_home(monkeypatch, "en"))
+        observed = _observe(*_home(monkeypatch, "en", running=BEFORE))
 
-    assert observed["timetable_term"] == ("1447", "2", True)
     assert observed["panels"] == []
+    assert observed["cards_rows"] == []
     messages = [record.getMessage() for record in caplog.records]
     assert f"student timetable load failed for {SID}" in messages
-    assert f"student fallback timetable failed for {SID}" in messages
+    assert f"student running timetable load failed for {SID}" in messages
 
 
-def test_an_empty_configured_term_with_a_failed_fallback_read_draws_nothing(
-    world, monkeypatch, caplog
+@pytest.mark.parametrize(
+    ("broken", "said", "drawn"),
+    [
+        ("SA101", "student running timetable load failed", ["registered"]),
+        ("SB201", "student timetable load failed", ["current"]),
+    ],
+)
+def test_a_failed_read_of_one_open_term_leaves_the_other_on_the_page(
+    world, monkeypatch, caplog, broken, said, drawn
 ):
-    """The configured read succeeds and is empty; only the fallback's read fails."""
-    _link(world, "SA101-M1", REGISTRAR, year="1447", term="2")
+    _link(world, "SA101-M1", REGISTRAR, *BEFORE)
+    _link(world, "SB201-M1", REGISTRAR)
     real = student_sections.select_snapshot_rows
 
-    def failing_when_rows_exist(rows, snapshot):
-        if snapshot is Snapshot.ANY and rows:
+    def failing(rows, snapshot):
+        if snapshot is Snapshot.ANY and any(row["course_code"] == broken for row in rows):
             raise RuntimeError("timetable store unavailable")
         return real(rows, snapshot)
 
-    monkeypatch.setattr(student_sections, "select_snapshot_rows", failing_when_rows_exist)
+    monkeypatch.setattr(student_sections, "select_snapshot_rows", failing)
 
     with caplog.at_level(logging.ERROR, logger="core.student_auth_views"):
-        observed = _observe(*_home(monkeypatch, "en"))
+        observed = _observe(*_home(monkeypatch, "en", running=BEFORE))
 
-    assert observed["timetable_term"] == ("1447", "2", True)
-    assert observed["panels"] == []
-    assert observed["has_registered"] is False
-    assert observed["cards_rows"] == []
-    messages = [record.getMessage() for record in caplog.records]
-    assert f"student timetable load failed for {SID}" not in messages
-    assert f"student fallback timetable failed for {SID}" in messages
+    assert [panel["place"] for panel in observed["panels"]] == drawn
+    assert [r.getMessage() for r in caplog.records if "timetable load" in r.getMessage()] == [
+        f"{said} for {SID}"
+    ]

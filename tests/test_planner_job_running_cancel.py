@@ -145,6 +145,8 @@ def baseline():
     # Imported global sections and registrar assignments must survive every
     # cancellation exactly; the scenario rollback has no ownership over them.
     global_section = TermSection.objects.create(
+        academic_year="1448",
+        term="1",
         course_key="GLOBAL",
         course_code="GLOBAL",
         course_number="GLOBAL",

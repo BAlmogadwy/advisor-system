@@ -180,7 +180,12 @@ class MissingHighPriorityScreenTests(StaticLiveServerTestCase):
         )  # fmt: skip
         for code, program in (("X2", "GAIN"), ("Y2", "GAIN"), ("Q7", "ELEC")):
             section = TermSection.objects.create(
-                course_code=code, course_number=code, course_key=code, section="M1"
+                academic_year="1448",
+                term="1",
+                course_code=code,
+                course_number=code,
+                course_key=code,
+                section="M1",
             )
             TermSectionProgram.objects.create(term_section=section, program=program)
             TermSectionMeeting.objects.create(

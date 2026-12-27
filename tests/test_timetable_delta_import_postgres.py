@@ -39,6 +39,8 @@ def _postgresql_only():
 
 def _section(number: str, name: str) -> TermSection:
     return TermSection.objects.create(
+        academic_year="1448",
+        term="1",
         scenario=None,
         source_tag="scraper_timetable",
         course_code="AI",

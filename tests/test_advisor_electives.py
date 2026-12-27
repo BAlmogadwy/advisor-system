@@ -145,7 +145,12 @@ def _register(code: str) -> None:
     """In a section of the registrar, with no course record yet."""
     letters = code.rstrip("0123456789")
     section = TermSection.objects.create(
-        course_code=letters, course_number=code[len(letters) :], course_key=code, section="M1"
+        academic_year="1448",
+        term="1",
+        course_code=letters,
+        course_number=code[len(letters) :],
+        course_key=code,
+        section="M1",
     )
     StudentTermSection.objects.create(
         student_id=SID,
@@ -242,6 +247,8 @@ def test_an_arabic_answer_keeps_the_names_of_the_courses() -> None:
         ("AI463", "\u0627\u0633\u062a\u0631\u062c\u0627\u0639"),
     ):
         TermSection.objects.create(
+            academic_year="1448",
+            term="1",
             course_code="AI",
             course_number=code[2:],
             course_key=code,

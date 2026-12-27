@@ -66,6 +66,8 @@ def _seed_curriculum():
         ("STAT305", "M1", "TUE"),
     ]:
         section = TermSection.objects.create(
+            academic_year=str(YEAR),
+            term=str(TERM),
             course_key=code,
             course_code=code[:-3],
             course_number=code[-3:],
@@ -358,6 +360,8 @@ def test_at_most_twelve_postponed_courses_in_code_order():
             type="Mandatory",
         )
         section = TermSection.objects.create(
+            academic_year=str(YEAR),
+            term=str(TERM),
             course_key=code,
             course_code=code[:3],
             course_number=code[3:],

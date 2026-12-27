@@ -61,7 +61,13 @@ def _algorithms_board():
     global_known = section(None, "AI201", "G1")
     place(board, global_known, [("MON", "08:00", "09:00")])
     SectionInstructor.objects.create(
-        scenario=None, course_key="AI201", section="G1", instructor=reg, source="registrar"
+        academic_year="1448",
+        term="1",
+        scenario=None,
+        course_key="AI201",
+        section="G1",
+        instructor=reg,
+        source="registrar",
     )
     global_unknown = section(None, "AI202", "G2")
     place(board, global_unknown, [("MON", "08:00", "09:00")], instructor_name="Visiting Lecturer")
@@ -311,7 +317,13 @@ def _held_by_the_registrar():
     held = section(None, "AI999", "R1")
     place(board, held, [("SUN", "08:00", "09:15")], room="R0")
     SectionInstructor.objects.create(
-        scenario=None, course_key="AI999", section="R1", instructor=reg, source="registrar"
+        academic_year="1448",
+        term="1",
+        scenario=None,
+        course_key="AI999",
+        section="R1",
+        instructor=reg,
+        source="registrar",
     )
     return sc, board, key, reg
 

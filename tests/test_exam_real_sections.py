@@ -24,6 +24,7 @@ from core.services.exam_sections import (
     resolve_exam_section_enrollment,
     summarize_exam_section_mapping,
 )
+from tests.section_terms import term_of
 from tests.test_exam_export_source import export_client as export_client
 from tests.test_exam_export_source import export_courses as export_courses
 
@@ -43,6 +44,7 @@ def _section(label, code="CS113", **kwargs):
         "course_key": code,
         "course_name": "برمجة (2)",
         "source_tag": "imported_catalogue",
+        **term_of(kwargs.get("scenario")),
     }
     defaults.update(kwargs)
     return TermSection.objects.create(section=label, **defaults)

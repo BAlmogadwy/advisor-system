@@ -60,7 +60,12 @@ def world():
         )
         for label, day, start in (("M1", "SUN", "09:00"), ("M2", "MON", "13:00")):
             section = TermSection.objects.create(
-                course_code=code, course_key=code, course_name=name, section=label
+                academic_year="1448",
+                term="1",
+                course_code=code,
+                course_key=code,
+                course_name=name,
+                section=label,
             )
             TermSectionProgram.objects.create(term_section=section, program="AI")
             TermSectionMeeting.objects.create(
@@ -69,7 +74,12 @@ def world():
             made[(code, label)] = section
     # A section of the other cohort, to prove the planner refuses it.
     made[("CS113", "F1")] = TermSection.objects.create(
-        course_code="CS113", course_key="CS113", course_name="PROGRAMMING II", section="F1"
+        academic_year="1448",
+        term="1",
+        course_code="CS113",
+        course_key="CS113",
+        course_name="PROGRAMMING II",
+        section="F1",
     )
     TermSectionProgram.objects.create(term_section=made[("CS113", "F1")], program="AI")
     return made
@@ -688,14 +698,12 @@ def test_browser_alternative_preserves_its_own_coverage_and_unplaced_reasons(
     assert "internal wording" not in json.dumps(option)
 
 
-def test_workspace_discloses_catalogue_scope_and_requires_complete_times(
-    owner_client, world, draft
-):
+def test_workspace_names_what_it_checked_and_requires_complete_times(owner_client, world, draft):
     TermSectionMeeting.objects.filter(term_section__course_key="AI221").delete()
     workspace = owner_client.get(_url("planner_draft_detail", draft)).json()["workspace"]
     courses = {row["course_code"]: row for row in workspace["catalog"]}
 
-    assert workspace["section_catalog_term_known"] is False
+    assert workspace["section_catalog_term_known"] is True
     assert workspace["clash_check_scope"] == "recorded_complete_meeting_times"
     assert courses["AI221"]["status"] == "offering_unknown"
     assert courses["AI221"]["sections"] == []
@@ -1844,7 +1852,7 @@ def test_the_cohort_diagnostic_never_reaches_the_student(world, monkeypatch):
 
     monkeypatch.setattr(sp, "student_gender_strict", refuse)
     with pytest.raises(DraftRejected) as caught:
-        sp.validate_draft_selection(OWNER, ["CS113"], {})
+        sp.validate_draft_selection(OWNER, ["CS113"], {}, academic_year="1448", term="1")
     assert "Refusing to query" not in str(caught.value)
     assert "cohort" not in str(caught.value)
 

@@ -86,7 +86,11 @@ def teacher(name: str, side: str = "M", department_text: str = "") -> Instructor
     row, _ = names.teacher_of(settled.people[names.name_key(name)], department=department_text)
     count = SectionInstructor.objects.count()
     SectionInstructor.objects.create(
-        course_key="CS111", section=f"{side}{count + 1}", instructor=row
+        academic_year="1448",
+        term="1",
+        course_key="CS111",
+        section=f"{side}{count + 1}",
+        instructor=row,
     )
     return row
 
@@ -1129,7 +1133,8 @@ def test_the_people_page_shows_who_has_no_account(boss, roles_on, django_assert_
     )
     both = list(people.without_account())
     for some in (both, both[:1]):
-        with django_assert_num_queries(2):  # advisors, teachers; students only for advisors
+        # The open terms, advisors, teachers; students only for advisors.
+        with django_assert_num_queries(3):
             people.people_lines(some, arabic=False)
 
 

@@ -22,7 +22,7 @@
 {% block page_intro %}{% endblock %}
 
 {% block content %}
-      <div class="plb" id="plbRoot" data-default-term="{{ default_term }}" data-loaded="false">
+      <div class="plb" id="plbRoot" data-default-term="{{ default_term }}" data-running="{{ running_term }}" data-loaded="false">
 
         <p class="plb-status" id="plbStatus" role="status" aria-live="polite"></p>
 
@@ -292,5 +292,5 @@
 {% endblock %}
 
 {% block extra_js %}
-<script src="{% static 'js/page-planner-board.js' %}?v=27" defer></script>
+<script src="{% static 'js/page-planner-board.js' %}?v=28" defer></script>
 {% endblock %}

@@ -4427,6 +4427,8 @@ def _compound_incomplete_registered_codes(
     complete = append_unmapped_studying_courses(
         int(student_id),
         [dict(row) for row in mapped],
+        academic_year=academic_year,
+        term=term,
     )
     incomplete: set[str] = set()
     for row in complete:
@@ -5287,7 +5289,10 @@ def _exec_rank_current_course_drop_impact(
     # as registrar evidence. Include the same course here so a drop-ranking does
     # not silently omit it merely because no exact section mapping exists.
     registered_baseline = append_unmapped_studying_courses(
-        int(student_id), [dict(row) for row in registered_baseline]
+        int(student_id),
+        [dict(row) for row in registered_baseline],
+        academic_year=year,
+        term=term,
     )
     baseline = (
         registered_baseline

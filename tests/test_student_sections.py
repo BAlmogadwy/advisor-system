@@ -12,6 +12,7 @@ from core.models import (
     TermSectionMeeting,
     TimetableScenario,
 )
+from core.services.academic_settings import save_defaults
 from core.services.student_sections import (
     append_unmapped_studying_courses,
     get_student_term_baseline,
@@ -19,6 +20,11 @@ from core.services.student_sections import (
 from core.services.timetable_snapshots import Snapshot
 
 pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture(autouse=True)
+def _the_term_of_these_sections_is_running(db: None) -> None:
+    save_defaults(1447, 2, 1447, 2)
 
 
 def test_partial_section_mapping_keeps_unmapped_studying_courses_in_baseline() -> None:
@@ -59,6 +65,8 @@ def test_partial_section_mapping_keeps_unmapped_studying_courses_in_baseline() -
     StudentCourse.objects.create(student=student, course=unmapped_course, status="studying")
 
     term_section = TermSection.objects.create(
+        academic_year="1447",
+        term="2",
         course_code="MATH203",
         course_number="MATH203",
         course_key="MATH203",
@@ -82,6 +90,8 @@ def test_partial_section_mapping_keeps_unmapped_studying_courses_in_baseline() -
     baseline = append_unmapped_studying_courses(
         student.student_id,
         get_student_term_baseline(student.student_id, "1447", "2", snapshot=Snapshot.ANY),
+        academic_year="1447",
+        term="2",
     )
 
     by_code = {row["course_key"]: row for row in baseline}
@@ -138,6 +148,8 @@ def test_scenario_owned_sections_do_not_become_registered_baseline() -> None:
     baseline = append_unmapped_studying_courses(
         student.student_id,
         get_student_term_baseline(student.student_id, "1447", "2", snapshot=Snapshot.ANY),
+        academic_year="1447",
+        term="2",
     )
 
     assert baseline == [
@@ -181,7 +193,12 @@ def test_gender_section_filter_restricts_to_student_cohort() -> None:
     )
     for sec in ("M5", "M6", "F1", "F2", "YM4", "YF4", "ONLINE1"):
         TermSection.objects.create(
-            course_code="CS999", course_number="", course_key="CS999", section=sec
+            academic_year="1447",
+            term="2",
+            course_code="CS999",
+            course_number="",
+            course_key="CS999",
+            section=sec,
         )
 
     def secs(gender: str) -> set[str]:
@@ -225,6 +242,8 @@ def test_student_section_eligibility_refuses_unknown_student_and_other_branch() 
         section="M",
     )
     other_branch = TermSection.objects.create(
+        academic_year="1447",
+        term="2",
         course_code="CS999",
         course_number="",
         course_key="CS999",

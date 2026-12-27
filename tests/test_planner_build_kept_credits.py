@@ -59,6 +59,8 @@ def _section(code: str, slot: int, *, hours: int = 3, in_plan: bool = True) -> T
             type="Mandatory",
         )
     section = TermSection.objects.create(
+        academic_year=YEAR,
+        term=TERM,
         course_key=code,
         course_code=code,
         course_number="",

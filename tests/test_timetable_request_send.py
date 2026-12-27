@@ -317,6 +317,7 @@ def test_the_limit_is_not_quoted_to_a_student_already_past_it(world):
 
 def test_no_limit_is_quoted_in_summer():
     sp.build_world(source=None)
+    TermSection.objects.update(term="3")
     save_defaults(1448, 3, 1448, 3)
     case = tr.sent_request("SP211")
     assert (case.term, case.facts["hours"], case.facts["limit"]) == ("3", 3, None)

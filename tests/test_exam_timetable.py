@@ -36,6 +36,8 @@ pytestmark = pytest.mark.django_db
 
 def _enrol_scraped(student, course, label="M1", name="") -> None:
     section, _ = TermSection.objects.get_or_create(
+        academic_year="1447",
+        term="2",
         course_key=course.course_code,
         section=label,
         defaults={

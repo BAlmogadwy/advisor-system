@@ -134,6 +134,8 @@ def add_section(
     """One section of a course, with a room and a teacher that must never reach the page."""
     letters = code.rstrip("0123456789")
     section = TermSection.objects.create(
+        academic_year=YEAR,
+        term=TERM,
         course_code=letters,
         course_number=code[len(letters) :],
         course_key=code,

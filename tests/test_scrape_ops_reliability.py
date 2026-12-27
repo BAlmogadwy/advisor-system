@@ -10,8 +10,10 @@ import pytest
 from pytest import MonkeyPatch
 
 from core.services import scrape_ops
+from core.services.real_sections import Term
 
 ROSTER_SHA256 = "a" * 64
+THIS_TERM = Term("1448", "1")
 
 
 class FakeProcess:
@@ -182,6 +184,7 @@ def test_database_launch_passes_fresh_roster_contract_and_keeps_digest_private(
     monkeypatch.setattr(scrape_ops.subprocess, "Popen", popen)
 
     result = scrape_ops.start_batch_scrape(
+        of=THIS_TERM,
         concurrency=3,
         student_source="database",
         expected_database_student_count=3,
@@ -236,6 +239,7 @@ def test_database_roster_change_fails_before_log_or_process_mutation(
     )
 
     result = scrape_ops.start_batch_scrape(
+        of=THIS_TERM,
         student_source="database",
         expected_database_student_count=expected_count,
         expected_database_roster_sha256=expected_digest,
@@ -268,7 +272,7 @@ def test_database_summary_failure_preserves_existing_state_and_log(
         lambda *args, **kwargs: pytest.fail("process must not start"),
     )
 
-    result = scrape_ops.start_batch_scrape(student_source="database")
+    result = scrape_ops.start_batch_scrape(of=THIS_TERM, student_source="database")
 
     assert result["error_code"] == "database_source_inspection_failed"
     assert scrape_ops.STATE_PATH.read_text(encoding="utf-8") == original_state
@@ -296,7 +300,7 @@ def test_database_source_with_only_excluded_students_reports_no_eligible_student
         lambda *args, **kwargs: pytest.fail("process must not start"),
     )
 
-    result = scrape_ops.start_batch_scrape(student_source="database")
+    result = scrape_ops.start_batch_scrape(of=THIS_TERM, student_source="database")
 
     assert result["ok"] is False
     assert result["error_code"] == "database_source_not_ready"
@@ -315,7 +319,7 @@ def test_process_start_failure_restores_existing_state_and_log(
 
     monkeypatch.setattr(scrape_ops.subprocess, "Popen", popen)
 
-    result = scrape_ops.start_batch_scrape(student_source="csv")
+    result = scrape_ops.start_batch_scrape(of=THIS_TERM, student_source="csv")
 
     assert result["error_code"] == "process_start_failed"
     assert scrape_ops.STATE_PATH.read_text(encoding="utf-8") == original_state
@@ -338,7 +342,7 @@ def test_log_open_failure_preserves_existing_state_and_log(
         lambda *args, **kwargs: pytest.fail("process must not start"),
     )
 
-    result = scrape_ops.start_batch_scrape(student_source="csv")
+    result = scrape_ops.start_batch_scrape(of=THIS_TERM, student_source="csv")
 
     assert result["error_code"] == "log_open_failed"
     assert scrape_ops.STATE_PATH.read_text(encoding="utf-8") == original_state
@@ -365,7 +369,7 @@ def test_state_write_failure_stops_unpublished_child_and_restores_log(
 
     monkeypatch.setattr(scrape_ops, "_write_state", fail_write)
 
-    result = scrape_ops.start_batch_scrape(student_source="csv")
+    result = scrape_ops.start_batch_scrape(of=THIS_TERM, student_source="csv")
 
     assert result["error_code"] == "state_write_failed"
     assert process.terminated is True

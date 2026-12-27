@@ -28,6 +28,8 @@ def test_import_exam_timetable_csv_creates_saved_run(tmp_path) -> None:
     StudentCourse.objects.create(student=student, course=course_b, status="studying")
     for course in [course_a, course_b]:
         section = TermSection.objects.create(
+            academic_year="1447",
+            term="2",
             course_key=course.course_code,
             course_code=course.course_code,
             course_number=course.course_code[-3:],
@@ -88,6 +90,8 @@ def _duplicate_scraped_courses():
             programme_term=term_rank,
         )
         section = TermSection.objects.create(
+            academic_year="1447",
+            term="2",
             course_code="CS",
             course_number="112",
             course_key="CS112",
@@ -181,6 +185,8 @@ def test_csv_single_identity_alias_uses_authoritative_name_and_metadata(tmp_path
     )
     student = Student.objects.create(student_id=774001, program="IMPORT", section="F")
     section = TermSection.objects.create(
+        academic_year="1447",
+        term="2",
         course_code="ONE",
         course_number="101",
         course_key="ONE101",

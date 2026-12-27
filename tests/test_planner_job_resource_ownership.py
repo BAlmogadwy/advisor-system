@@ -119,7 +119,9 @@ def test_creating_a_new_copy_cannot_bypass_existing_shared_lease(http):
     other = TimetableScenario.objects.create(name="New copy")
     first = DeliveryBoard.objects.create(scenario=owner, label="First", program="AI")
     second = DeliveryBoard.objects.create(scenario=other, label="Second", program="AI")
-    section = TermSection.objects.create(course_key="AI111", course_code="AI111", section="S1")
+    section = TermSection.objects.create(
+        academic_year="1448", term="1", course_key="AI111", course_code="AI111", section="S1"
+    )
     TermSectionProgram.objects.create(term_section=section, program="AI")
     SectionPlacement.objects.create(
         board=first, term_section=section, day="SUN", start_time="09:00", end_time="10:15"
@@ -218,7 +220,12 @@ def test_full_reset_retains_lease_on_disconnected_global_section(http, monkeypat
     first = DeliveryBoard.objects.create(scenario=owner, label="First", program="AI")
     second = DeliveryBoard.objects.create(scenario=other, label="Second", program="AI")
     section = TermSection.objects.create(
-        course_key="AI111", course_code="AI111", section="S1", source_tag="tw_auto"
+        academic_year="1448",
+        term="1",
+        course_key="AI111",
+        course_code="AI111",
+        section="S1",
+        source_tag="tw_auto",
     )
     TermSectionProgram.objects.create(term_section=section, program="AI")
     original = SectionPlacement.objects.create(
@@ -419,7 +426,8 @@ def test_real_sa_cancel_restores_nonowned_canonical_meeting_identity(monkeypatch
         else None
     )
     nonowned.scenario = other
-    nonowned.save(update_fields=["scenario"])
+    nonowned.academic_year, nonowned.term = ("1448", "1") if other is None else ("", "")
+    nonowned.save(update_fields=["scenario", "academic_year", "term"])
     TermSectionMeeting.objects.filter(term_section=nonowned).update(
         building="Historical building",
         floor_wing="Historical floor",

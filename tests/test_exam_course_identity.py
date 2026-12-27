@@ -169,6 +169,8 @@ def test_scraped_sections_without_student_courses_use_same_plan_name_identity(co
     StudentTermSection.objects.all().delete()
     TermSection.objects.all().delete()
     section = TermSection.objects.create(
+        academic_year="1448",
+        term="1",
         course_code="CS",
         course_number="111",
         course_key="CS111",

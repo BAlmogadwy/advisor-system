@@ -9,6 +9,7 @@ from django.views.decorators.http import require_GET, require_POST
 
 from core.authz import role_required, throttle
 from core.models import ProgrammeRequirement, TermSectionProgram
+from core.services import real_sections
 from core.services.audit import audit_actor, log_audit_event
 from core.services.caretaker_marks import needs_backup
 from core.services.db_admin_ops import (
@@ -99,6 +100,7 @@ def db_admin_page(request: HttpRequest) -> HttpResponse:
             if (normalized := normalize_section_program(value))
         }
     )
+    context["section_terms"] = [str(one) for one in real_sections.terms_on_file()]
     context["nightly_backups"] = backups_are_nightly()
     return render(request, "core/db_admin.html", context)
 
@@ -112,6 +114,7 @@ def db_preview_section_snapshot_view(request: HttpRequest) -> JsonResponse:
 
     try:
         result = preview_clear_section_snapshot(
+            term=payload.get("term", ""),
             program=payload.get("program", ""),
             gender=payload.get("gender", "ALL"),
             all_programs=payload.get("all_programs"),

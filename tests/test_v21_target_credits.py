@@ -96,6 +96,8 @@ def exact_credit_world(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
             credit_hours=credits,
         )
         section = TermSection.objects.create(
+            academic_year="1448",
+            term="1",
             course_code=code,
             course_number="",
             course_key=code,
@@ -213,6 +215,8 @@ def test_from_scratch_pin_preserves_only_the_pinned_section_and_can_change_the_r
         end_time="09:00",
     )
     alternate = TermSection.objects.create(
+        academic_year="1448",
+        term="1",
         course_code="TG102",
         course_number="",
         course_key="TG102",

@@ -11,6 +11,7 @@ from django.test import Client
 from django.urls import reverse
 
 from core.models import ProgrammeRequirement, Student
+from core.services.academic_settings import save_defaults
 from core.services.rbac import ROLE_ADVISOR, ROLE_GENERAL_ADVISOR, ROLE_SUPER_ADMIN
 from core.services.student_graduation import REGISTERED_TIMETABLE
 
@@ -154,15 +155,7 @@ def _install_successful_services(monkeypatch):
         "core.portfolio_views.graduation_presentation_from_tool_results",
         presentation,
     )
-    monkeypatch.setattr(
-        "core.portfolio_views.load_defaults",
-        lambda: {
-            "currentYear": "1448",
-            "currentTerm": "2",
-            "academic_year": "1448",
-            "term": "2",
-        },
-    )
+    save_defaults(1448, 2, 1448, 2)
     return build, presentation, report
 
 

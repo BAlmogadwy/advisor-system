@@ -41,6 +41,7 @@ from core.models import (
 )
 from core.services import caretaker_marks, db_admin_ops, rate_limit
 from core.services.rbac import ROLE_SUPER_ADMIN, ensure_role_groups
+from core.services.real_sections import Term
 from core.services.term_sections import preview_term_sections_from_csv
 from ops import caretaker
 
@@ -112,6 +113,8 @@ def world() -> None:
     student = Student.objects.create(student_id=4610001, program="AI", section="M")
     StudentCourse.objects.create(student=student, course=outside, status="studying")
     section = TermSection.objects.create(
+        academic_year="1448",
+        term="1",
         source_tag="department",
         course_name="Programming I",
         course_code="CS",
@@ -137,7 +140,7 @@ def post(client: Client, path: str, payload: dict[str, Any], **headers: Any) -> 
 
 
 def clear_sections(client: Client, _tmp: Path, _patch: pytest.MonkeyPatch) -> dict[str, Any]:
-    scope = {"program": "AI", "gender": "M", "all_programs": False}
+    scope = {"term": "1448/1", "program": "AI", "gender": "M", "all_programs": False}
     preview = post(client, "/ops/db/section-snapshot/preview/", scope).json()
     return {"preview_token": preview["preview_token"], "confirm": preview["confirmation_phrase"]}
 
@@ -148,8 +151,11 @@ def import_portal_file(client: Client, tmp: Path, patch: pytest.MonkeyPatch) -> 
     folder = tmp / "tmp" / "sections_import"
     folder.mkdir(parents=True)
     (folder / f"{token}.csv").write_text(CSV, encoding="utf-8")
-    preview = preview_term_sections_from_csv(folder / f"{token}.csv", default_programs=["AI"])
+    preview = preview_term_sections_from_csv(
+        folder / f"{token}.csv", Term("1448", "1"), default_programs=["AI"]
+    )
     about = {
+        "term": "1448/1",
         "source_tag": "other",
         "default_programs": ["AI"],
         "preview_fingerprint": preview["preview_fingerprint"],
@@ -298,7 +304,9 @@ def test_the_command_line_is_refused_too(world: None, server: None, tmp_path: Pa
     path.write_text(CSV, encoding="utf-8")
     before = everything()
     with pytest.raises(CommandError, match="There is no fresh backup to go back to"):
-        call_command("import_term_sections", csv=str(path), default_programs=["AI"])
+        call_command(
+            "import_term_sections", csv=str(path), year="1448", term="1", default_programs=["AI"]
+        )
     assert everything() == before
 
 

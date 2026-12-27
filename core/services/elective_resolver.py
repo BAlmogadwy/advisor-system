@@ -28,8 +28,8 @@ from core.models import (
     ElectiveTermMapping,
     ProgrammeRequirement,
     StudentCourse,
-    StudentTermSection,
 )
+from core.services import real_sections
 from core.services.reporting import get_student_ids
 from core.services.student_helpers import normalize_code
 
@@ -128,13 +128,13 @@ def _get_timetable_courses(
     academic_year: str | None = None,
     term: str | None = None,
 ) -> set[str]:
-    """Return course codes from a verified global scraper snapshot only."""
-    snapshots = (
-        StudentTermSection.objects.filter(
-            student_id=student_id,
-            source="scraper_timetable",
-            term_section__scenario__isnull=True,
-        )
+    """Return course codes from a verified global scraper snapshot only: that of the running
+    term, unless another is named."""
+    if academic_year is None or term is None:
+        academic_year, term = real_sections.running()
+    return set(
+        real_sections.links_of_term(academic_year, term)
+        .filter(student_id=student_id, source="scraper_timetable")
         .exclude(
             # Another branch's sections are not evidence of this student's study
             # here. Without this, elective resolution and academic_state disagreed
@@ -142,22 +142,6 @@ def _get_timetable_courses(
             term_section__section__istartswith="YM"
         )
         .exclude(term_section__section__istartswith="YF")
-    )
-    if academic_year is None or term is None:
-        latest = (
-            snapshots.order_by("-academic_year", "-term")
-            .values_list("academic_year", "term")
-            .first()
-        )
-        if latest is None:
-            return set()
-        academic_year, term = latest
-    return set(
-        snapshots.filter(
-            academic_year=academic_year,
-            term=term,
-        )
-        .select_related("term_section")
         .values_list("term_section__course_key", flat=True)
     )
 
@@ -404,18 +388,8 @@ def resolve_elective_placeholders(
             if snapshot is None:
                 continue
         else:
-            snapshot = (
-                StudentTermSection.objects.filter(
-                    student_id=sid,
-                    source="scraper_timetable",
-                    term_section__scenario__isnull=True,
-                )
-                .order_by("-academic_year", "-term")
-                .values_list("academic_year", "term")
-                .first()
-            )
-            if snapshot is None:
-                continue
+            # What is being studied belongs to the running term, not to the newest on file.
+            snapshot = real_sections.running()
 
         timetable_codes = _get_timetable_courses(
             sid,

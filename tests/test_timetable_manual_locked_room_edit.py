@@ -258,7 +258,9 @@ def test_room_only_change_between_spellings_of_no_room_merges_meeting_rows(http,
 
 
 def test_room_only_change_on_global_section_leaves_its_meetings(http, board):
-    section = TermSection.objects.create(course_key="AI112", course_code="AI112", section="S1")
+    section = TermSection.objects.create(
+        academic_year="1448", term="1", course_key="AI112", course_code="AI112", section="S1"
+    )
     row = place(board, section, locked=True)
     TermSectionMeeting.objects.create(term_section=section, room="R1", **SLOT)
     assert move(http, row, {**SLOT, "room": "R2"}).status_code == 200

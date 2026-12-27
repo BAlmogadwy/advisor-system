@@ -25,20 +25,18 @@ from core.models import (
     TermSectionProgram,
     TimetableScenario,
 )
+from core.services.academic_settings import save_defaults
 from core.services.advisor_graduation_optimization import (
     OptimizedGraduationUnavailable,
     build_optimized_current_offerings_report,
 )
 from core.services.student_helpers import normalize_code
+from tests.section_terms import in_term, term_of
 
 pytestmark = pytest.mark.django_db
 
 YEAR = 1448
 TERM = 1
-SNAPSHOT_KWARGS = {
-    "section_snapshot_academic_year": YEAR,
-    "section_snapshot_term": TERM,
-}
 OPTIMIZED_BASELINE = "optimized_current_offerings"
 
 
@@ -131,6 +129,7 @@ def _section(
         section=label,
         available_capacity=30,
         registered_count=0,
+        **term_of(scenario),
     )
     for program in programs:
         TermSectionProgram.objects.create(
@@ -151,7 +150,6 @@ def _optimized_report(
         YEAR,
         TERM,
         max_credits_per_term=max_credits_per_term,
-        **SNAPSHOT_KWARGS,
     )
 
 
@@ -675,33 +673,56 @@ def test_exact_subset_ties_use_programme_order_then_code_not_database_order() ->
     assert _baseline_codes(second) == ["Z200", "A600"]
 
 
-@pytest.mark.parametrize(
-    ("snapshot_year", "snapshot_term"),
-    [
-        (None, None),
-        (YEAR, None),
-        (None, TERM),
-        (YEAR - 1, TERM),
-        (YEAR, 2),
-    ],
-)
-def test_snapshot_clock_must_be_explicit_complete_and_match_the_requested_term(
-    snapshot_year: int | None,
-    snapshot_term: int | None,
-) -> None:
+@pytest.mark.parametrize("asked", [(YEAR - 1, TERM), (YEAR, 2)])
+def test_a_term_without_sections_has_no_best_registration(asked: tuple[int, int]) -> None:
     student = _student()
     _requirement("OPT", "CLOCK100", name="Clock-bound section", programme_term=6)
     _section("CLOCK100", name="Clock-bound section")
     before = _database_state()
 
     with pytest.raises(OptimizedGraduationUnavailable) as exc_info:
-        build_optimized_current_offerings_report(
-            student.student_id,
-            YEAR,
-            TERM,
-            section_snapshot_academic_year=snapshot_year,
-            section_snapshot_term=snapshot_term,
-        )
+        build_optimized_current_offerings_report(student.student_id, *asked)
 
     assert exc_info.value.code == "SECTION_SNAPSHOT_TERM_MISMATCH"
     assert _database_state() == before
+
+
+def test_the_best_registration_is_made_of_the_sections_of_its_own_term() -> None:
+    """Two terms on file: the one that is running, and the one being planned."""
+    student = _student()
+    _requirement("OPT", "NOW100", name="Offered now", programme_term=6)
+    _requirement("OPT", "NEXT100", name="Offered next", programme_term=6)
+    in_term(_section("NEXT100", name="Offered next"), str(YEAR), "2")
+    TermSection.objects.filter(course_key="NEXT100", term=str(TERM)).delete()
+    _section("NOW100", name="Offered now")
+    save_defaults(YEAR, 2, YEAR, TERM)
+
+    def best(term: int) -> list[str]:
+        return _baseline_codes(
+            build_optimized_current_offerings_report(student.student_id, YEAR, term)
+        )
+
+    assert (best(TERM), best(2)) == (["NOW100"], ["NEXT100"])
+
+
+def test_the_best_registration_for_the_next_term_counts_what_is_taken_now() -> None:
+    student = _student()
+    _requirement("OPT", "NOW100", name="Taken now", programme_term=5)
+    _requirement("OPT", "AFTER100", name="Rests on it", programme_term=6, prerequisites=["NOW100"])
+    _student_course(student, "NOW100", StudentCourse.Status.STUDYING)
+    for code in ("NOW100", "AFTER100"):
+        in_term(
+            _section(code, name="Taken now" if code == "NOW100" else "Rests on it"), "1448", "2"
+        )
+    save_defaults(YEAR, 2, YEAR, TERM)
+
+    report = build_optimized_current_offerings_report(student.student_id, YEAR, 2)
+
+    assert _baseline_codes(report) == ["AFTER100"]
+    assert [course["code"] for course in report["studied_before_planning_baseline"]["courses"]] == [
+        "NOW100"
+    ]
+    # For the running term it is a course like any other, and nothing rests on it yet.
+    assert _baseline_codes(
+        build_optimized_current_offerings_report(student.student_id, YEAR, TERM)
+    ) == ["NOW100"]

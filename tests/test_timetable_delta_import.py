@@ -34,6 +34,8 @@ pytestmark = pytest.mark.django_db
 
 def _section(code: str, number: str, name: str, *, source: str = "scraper_timetable"):
     return TermSection.objects.create(
+        academic_year="1448",
+        term="1",
         scenario=None,
         source_tag=source,
         course_code=code,

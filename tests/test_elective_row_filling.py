@@ -381,7 +381,13 @@ def _plan(code: str, name: str, hours: int, term: int, kind: str = MANDATORY) ->
 
 def _register(code: str, name: str) -> None:
     section = TermSection.objects.create(
-        course_key=code, course_code=code, course_number="", course_name=name, section="M1"
+        academic_year=str(YEAR),
+        term=str(TERM),
+        course_key=code,
+        course_code=code,
+        course_number="",
+        course_name=name,
+        section="M1",
     )
     TermSectionMeeting.objects.create(
         term_section=section, day="SUN", start_time="09:00", end_time="10:15"

@@ -47,6 +47,8 @@ def _section(
     course_key: str, section: str, *, day: str | None, start: str, end: str
 ) -> TermSection:
     row = TermSection.objects.create(
+        academic_year=YEAR,
+        term=TERM,
         course_code=course_key,
         course_number="",
         course_key=course_key,

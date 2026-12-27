@@ -8,6 +8,13 @@ from django.db.models.functions import Cast, Concat, Now, Trim, Upper
 from django.utils import timezone
 
 
+def _term_of_real_rows_only() -> models.Q:
+    """A real section, or the teacher link of one, names its term; a timetable's own does not."""
+    return models.Q(scenario__isnull=True, term__in=("1", "2", "3")) & ~models.Q(
+        academic_year=""
+    ) | models.Q(scenario__isnull=False, academic_year="", term="")
+
+
 class AcademicSettings(models.Model):
     """One installation-wide planning term and current term, shared by all workers."""
 
@@ -543,8 +550,8 @@ class SectionInstructor(models.Model):
     plus the scenario cascade.  A FK would make an assignment a casualty of any of
     them, which is what made the 2026-06 ``SectionInstructor`` (migration 0034,
     dropped in 0035 with no data migration) fragile.
-    ``(scenario, course_key, section)`` is owned by the registrar, is already the
-    key ``ux_term_sections_global`` enforces, and survives all four.  A row may
+    ``(academic_year, term, course_key, section)`` is owned by the registrar, is already
+    the key ``ux_term_sections_real`` enforces, and survives all four.  A row may
     therefore describe a section that does not exist yet; resolution is a join,
     never a dependency.
 
@@ -586,6 +593,9 @@ class SectionInstructor(models.Model):
         null=True,
         blank=True,
     )
+    # The term of the real section, as on ``TermSection``; none on a timetable's own.
+    academic_year = models.TextField(blank=True, default="", db_default="")
+    term = models.TextField(blank=True, default="", db_default="")
     course_key = models.TextField()  # normalised on write (strip + upper)
     section = models.TextField()  # normalised on write (strip + upper)
     instructor = models.ForeignKey(
@@ -612,9 +622,9 @@ class SectionInstructor(models.Model):
                 name="ux_section_instructor_scenario",
             ),
             models.UniqueConstraint(
-                fields=["course_key", "section", "instructor"],
+                fields=["academic_year", "term", "course_key", "section", "instructor"],
                 condition=models.Q(scenario__isnull=True),
-                name="ux_section_instructor_global",
+                name="ux_section_instructor_real",
             ),
             # Exactly one primary per section, mirroring
             # ``ux_course_instructor_one_primary``.  Without it "primary" would be
@@ -626,9 +636,13 @@ class SectionInstructor(models.Model):
                 name="ux_section_instructor_one_primary_scenario",
             ),
             models.UniqueConstraint(
-                fields=["course_key", "section"],
+                fields=["academic_year", "term", "course_key", "section"],
                 condition=models.Q(scenario__isnull=True, role="primary"),
-                name="ux_section_instructor_one_primary_global",
+                name="ux_section_instructor_one_primary_real",
+            ),
+            models.CheckConstraint(
+                condition=_term_of_real_rows_only(),
+                name="ck_section_instructor_term",
             ),
             # Enforced in the DATABASE, not in ``save()``.  The unique indexes
             # compare raw stored text, and ``bulk_create`` / ``QuerySet.update``
@@ -745,6 +759,12 @@ class TermSection(models.Model):
         null=True,
         blank=True,
     )
+    # The term a REAL section runs in, written like a registration's ("1448", "2"). Two terms
+    # stand side by side from the day the next one is planned until the running one is over, so
+    # CS301 M1 of one term is never CS301 M1 of the other. A timetable's own section has none:
+    # its term is its timetable's. Read real sections through ``core.services.real_sections``.
+    academic_year = models.TextField(blank=True, default="", db_default="")
+    term = models.TextField(blank=True, default="", db_default="")
     source_tag = models.TextField(default="other")
     course_name = models.TextField(blank=True, default="")
     available_capacity = models.IntegerField(null=True, blank=True)
@@ -779,11 +799,15 @@ class TermSection(models.Model):
                 condition=models.Q(scenario__isnull=False),
                 name="ux_term_sections_scenario",
             ),
-            # Global sections (imported/scraped): unique per (course_key, section)
+            # Real sections (imported/scraped): unique per term
             models.UniqueConstraint(
-                fields=["course_key", "section"],
+                fields=["academic_year", "term", "course_key", "section"],
                 condition=models.Q(scenario__isnull=True),
-                name="ux_term_sections_global",
+                name="ux_term_sections_real",
+            ),
+            models.CheckConstraint(
+                condition=_term_of_real_rows_only(),
+                name="ck_term_sections_term",
             ),
             # A global (registrar) section belongs to no scenario, so no scenario
             # may mark it as mainly for one programme.
@@ -797,7 +821,8 @@ class TermSection(models.Model):
         ]
 
     def __str__(self) -> str:
-        return f"TermSection({self.course_key}:{self.section})"
+        when = f" {self.academic_year}/{self.term}" if self.term else ""
+        return f"TermSection({self.course_key}:{self.section}{when})"
 
 
 class TermSectionProgram(models.Model):

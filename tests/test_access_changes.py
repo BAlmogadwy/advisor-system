@@ -202,7 +202,12 @@ def _make_a_teacher(client):
 
 def _register_a_student(client):
     section = TermSection.objects.create(
-        course_code="IS201", course_number="IS201", course_key="IS201", section="M7"
+        academic_year=YEAR,
+        term=TERM,
+        course_code="IS201",
+        course_number="IS201",
+        course_key="IS201",
+        section="M7",
     )
     section.program_links.create(program="IS")
     TermSectionMeeting.objects.create(

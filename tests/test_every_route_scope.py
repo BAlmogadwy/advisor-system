@@ -185,7 +185,12 @@ def world(settings, monkeypatch) -> SimpleNamespace:
             advisor_id=advisor, full_name=advisor, email=f"{advisor}@example.edu"
         )
     section = TermSection.objects.create(
-        course_code="DN101", course_number="DN101", course_key="DN101", section="M1"
+        academic_year=YEAR,
+        term=TERM,
+        course_code="DN101",
+        course_number="DN101",
+        course_key="DN101",
+        section="M1",
     )
     TermSectionMeeting.objects.create(
         term_section=section, day="SUN", start_time="09:00", end_time="10:15"

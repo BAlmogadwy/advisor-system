@@ -100,7 +100,12 @@ def world():
             program="AI", course_code=code, course_name=name, credit_hours=3, type="required"
         )
         made[code] = TermSection.objects.create(
-            course_code=code, course_key=code, course_name=name, section="M1"
+            academic_year="1448",
+            term="1",
+            course_code=code,
+            course_key=code,
+            course_name=name,
+            section="M1",
         )
     return made
 

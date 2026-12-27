@@ -65,6 +65,8 @@ def _requirement(
 
 def _section(code: str, label: str, *, name: str = "") -> TermSection:
     return TermSection.objects.create(
+        academic_year="1448",
+        term="1",
         course_code=code,
         course_number=code,
         course_key=code,

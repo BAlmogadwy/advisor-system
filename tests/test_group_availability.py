@@ -55,6 +55,8 @@ def _make_global_section(
     the system-of-record registrations the finder is built on.
     """
     ts = TermSection.objects.create(
+        academic_year=YEAR,
+        term=TERM,
         course_code=course_code,
         course_number=course_code,
         course_key=course_code,
@@ -340,6 +342,8 @@ def test_blank_student_cohort_keeps_local_sections_but_rejects_other_branch():
 
 def test_conflict_details_prefer_full_course_key_over_prefix():
     section = TermSection.objects.create(
+        academic_year=YEAR,
+        term=TERM,
         course_code="DS",
         course_number="432",
         course_key="DS432",
@@ -365,7 +369,13 @@ def test_conflict_details_prefer_full_course_key_over_prefix():
 def test_course_identity_safely_composes_legacy_rows_without_a_key(
     course_code: str, course_number: str, expected: str
 ):
-    section = TermSection(course_code=course_code, course_number=course_number, course_key="")
+    section = TermSection(
+        academic_year=YEAR,
+        term=TERM,
+        course_code=course_code,
+        course_number=course_number,
+        course_key="",
+    )
 
     assert _section_course_identity(section) == expected
 

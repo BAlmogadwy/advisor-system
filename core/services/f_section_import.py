@@ -317,7 +317,7 @@ def check_students(plan: Plan) -> tuple[list[int], list[int]]:
     return missing, wrong_cohort
 
 
-def check_time_disagreements(plan: Plan) -> list[dict[str, object]]:
+def check_time_disagreements(plan: Plan, academic_year: str, term: str) -> list[dict[str, object]]:
     """Sections whose stored meetings differ from the workbook's. REPORTED, never repaired.
 
     This is the established owner decision for an expected-plan import, stated in
@@ -332,15 +332,15 @@ def check_time_disagreements(plan: Plan) -> list[dict[str, object]]:
     the only authority for it, and writing its times is establishing them rather
     than overruling anyone.
     """
-    from core.models import TermSection, TermSectionMeeting
+    from core.models import TermSectionMeeting
+    from core.services import real_sections
 
+    of_the_term = real_sections.of_term(academic_year, term)
     out: list[dict[str, object]] = []
     for key, section in sorted(plan.sections.items()):
         if not section.meetings:
             continue
-        ts = TermSection.objects.filter(
-            scenario__isnull=True, course_key=section.course_key, section=section.label
-        ).first()
+        ts = of_the_term.filter(course_key=section.course_key, section=section.label).first()
         if ts is None:
             continue
         stored = {
@@ -372,6 +372,7 @@ def apply_plan(plan: Plan, academic_year: str, term: str, source: str) -> dict[s
     from django.db import transaction
 
     from core.models import StudentTermSection, TermSection, TermSectionMeeting
+    from core.services import real_sections
     from core.services.section_programmes import reconcile_observed_section_programs
     from core.services.timetable_snapshots import SnapshotClass, classify_source
 
@@ -393,14 +394,19 @@ def apply_plan(plan: Plan, academic_year: str, term: str, source: str) -> dict[s
 
     created_sections = 0
     meetings_written = 0
+    of = real_sections.as_term(academic_year, term)
     with transaction.atomic():
         section_ids: dict[str, int] = {}
         for key, section in plan.sections.items():
-            ts = TermSection.objects.filter(
-                scenario__isnull=True, course_key=section.course_key, section=section.label
-            ).first()
+            ts = (
+                real_sections.of_term(*of)
+                .filter(course_key=section.course_key, section=section.label)
+                .first()
+            )
             if ts is None:
                 ts = TermSection.objects.create(
+                    academic_year=of.year,
+                    term=of.term,
                     source_tag="f_optimised_plan",
                     course_name=section.course_name,
                     course_code=section.course_code,

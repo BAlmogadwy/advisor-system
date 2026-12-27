@@ -9,7 +9,7 @@ from django.shortcuts import redirect, render
 from django.views.decorators.http import require_POST
 
 from core.models import ProgrammeRequirement
-from core.services import caretaker_marks
+from core.services import caretaker_marks, real_sections
 from core.services.academic_settings import load_defaults
 from core.services.access.display import home_of, roles_in_words
 from core.services.access.refusals import is_arabic
@@ -146,6 +146,7 @@ def dashboard(request: HttpRequest) -> HttpResponse:
         "student_id": student_id_raw,
         "year": year_raw,
         "semester": semester_raw,
+        "read_terms": [str(one) for one in real_sections.open_terms()],
         "running_year": _defaults["currentYear"],
         "running_term": _defaults["currentTerm"],
         "recommendation_mode": recommendation_mode,

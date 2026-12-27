@@ -36,6 +36,7 @@ from core.services.student_term_timetable import (
     TimetableUnavailable,
     read_student_term_timetable,
 )
+from tests.section_terms import in_term, term_of
 
 pytestmark = pytest.mark.django_db
 
@@ -64,6 +65,7 @@ def _section(code, label, meetings, *, name=None, programme=PROG, scenario=None)
         course_key=code,
         section=label,
         scenario=scenario,
+        **term_of(scenario),
     )
     for day, start, end, room in meetings:
         TermSectionMeeting.objects.create(
@@ -421,7 +423,9 @@ def test_the_frozen_snapshot_does_not_follow_later_changes(world):
 
 
 def test_the_catalogue_is_the_programmes_and_the_cohorts_with_times(world):
-    labels = {(s.course_key, s.section) for s in feedback.catalogue_sections_for(SID, PROG)}
+    labels = {
+        (s.course_key, s.section) for s in feedback.catalogue_sections_for(SID, PROG, YEAR, TERM)
+    }
     assert ("SA101", "M2") in labels
     assert ("SA101", "F1") not in labels, "the other cohort"
     assert ("SA101", "M3") not in labels, "no programme link"
@@ -431,14 +435,14 @@ def test_the_catalogue_is_the_programmes_and_the_cohorts_with_times(world):
 
 def test_a_student_with_no_recorded_cohort_is_offered_no_section(world):
     Student.objects.filter(student_id=SID).update(section="")
-    assert feedback.catalogue_sections_for(SID, PROG) == []
+    assert feedback.catalogue_sections_for(SID, PROG, YEAR, TERM) == []
 
 
 def test_missing_course_candidates_are_plan_courses_with_a_section_this_term(world):
     codes = [
         c["course_key"]
         for c in feedback.missing_course_candidates(
-            SID, PROG, _timetable(), feedback.catalogue_sections_for(SID, PROG)
+            SID, PROG, _timetable(), feedback.catalogue_sections_for(SID, PROG, YEAR, TERM)
         )
     ]
     assert codes == ["SC201", "SD301"]
@@ -953,11 +957,12 @@ def test_each_student_has_their_own_case(world):
 
 def test_each_term_has_its_own_case(world, monkeypatch):
     autumn = feedback.submit_point(**_base(world))
+    later = in_term(world["SA101-M1"], YEAR, "2")
     StudentTermSection.objects.create(
         student_id=SID,
         academic_year=YEAR,
         term="2",
-        term_section=world["SA101-M1"],
+        term_section=later,
         source="registration_plan_1448_t2",
     )
     monkeypatch.setattr(feedback, "planning_term", lambda: (YEAR, "2"))
@@ -969,7 +974,11 @@ def test_each_term_has_its_own_case(world, monkeypatch):
         sections=feedback.seen_sections(timetable, programme=PROG),
     )
 
-    spring = feedback.submit_point(**_base(world, seen_fingerprint=fingerprint))
+    # This term's section is not in the week they see for the next one.
+    _refused("UNKNOWN_ANCHOR", **_base(world, seen_fingerprint=fingerprint))
+    spring = feedback.submit_point(
+        **_base(world, seen_fingerprint=fingerprint, anchor=f"SECTION|{later.pk}")
+    )
 
     assert spring.created_case is True and spring.reference != autumn.reference
     assert TimetableFeedback.objects.get(reference=spring.reference).term == "2"
@@ -1209,7 +1218,7 @@ def test_a_placeholder_spelt_in_capitals_is_still_a_placeholder(world):
     codes = [
         c["course_key"]
         for c in feedback.missing_course_candidates(
-            SID, PROG, _timetable(), feedback.catalogue_sections_for(SID, PROG)
+            SID, PROG, _timetable(), feedback.catalogue_sections_for(SID, PROG, YEAR, TERM)
         )
     ]
     assert "SE401" not in codes
@@ -1257,8 +1266,9 @@ def test_the_way_in_imports_only_what_it_reads_with():
             modules.update(alias.name for alias in node.names)
 
     # `from core.services import ...` names whole service modules; only the rate
-    # limiter, which writes nothing but its own counters, may come in that way.
-    assert from_services == {"rate_limit"}
+    # limiter, which writes nothing but its own counters, and the readers of the
+    # university's sections may come in that way.
+    assert from_services == {"rate_limit", "real_sections"}
 
     assert modules == {
         "__future__",
@@ -1372,6 +1382,8 @@ def test_a_section_without_a_stored_key_is_read_as_the_reader_reads_it(world):
             credit_hours=3,
         )
     split = TermSection.objects.create(
+        academic_year=YEAR,
+        term=TERM,
         source_tag="other",
         course_name="JAVA",
         course_code="SJ",
@@ -1380,6 +1392,8 @@ def test_a_section_without_a_stored_key_is_read_as_the_reader_reads_it(world):
         section="M1",
     )
     whole = TermSection.objects.create(
+        academic_year=YEAR,
+        term=TERM,
         source_tag="other",
         course_name="KERNELS",
         course_code="SK310",
@@ -1396,7 +1410,7 @@ def test_a_section_without_a_stored_key_is_read_as_the_reader_reads_it(world):
     codes = [
         c["course_key"]
         for c in feedback.missing_course_candidates(
-            SID, PROG, _timetable(), feedback.catalogue_sections_for(SID, PROG)
+            SID, PROG, _timetable(), feedback.catalogue_sections_for(SID, PROG, YEAR, TERM)
         )
     ]
     assert {"SJ210", "SK310"} <= set(codes)
@@ -1416,7 +1430,9 @@ def test_a_note_keeps_its_line_breaks_and_tabs(world):
 def test_the_alternatives_are_the_same_course_in_the_catalogue_and_not_the_anchor(world):
     _section("SA101", "M11", [("THU", "15:00", "16:15", "Z2")], name="أساسيات البرمجة")
     anchor = _seen(world)[world["SA101-M1"].pk]
-    labels = sorted(s.section for s in feedback.alternative_sections_for(SID, PROG, anchor))
+    labels = sorted(
+        s.section for s in feedback.alternative_sections_for(SID, PROG, anchor, YEAR, TERM)
+    )
     assert labels == ["M2", "M5"]
 
 

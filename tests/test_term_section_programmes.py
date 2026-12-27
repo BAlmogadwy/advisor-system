@@ -5,7 +5,7 @@ import importlib
 import json
 from pathlib import Path
 from types import SimpleNamespace
-from typing import TypedDict, cast
+from typing import Any, TypedDict, cast
 
 import pytest
 from django.apps import apps
@@ -23,6 +23,7 @@ from core.models import (
     TimetableScenario,
 )
 from core.services.rbac import ROLE_SUPER_ADMIN, ensure_role_groups
+from core.services.real_sections import Term
 from core.services.section_programmes import filter_sections_for_program
 from core.services.section_snapshot_guard import section_snapshot_operation_guard
 from core.services.student_sections import (
@@ -30,13 +31,16 @@ from core.services.student_sections import (
     section_is_available_to_student,
 )
 from core.services.term_sections import (
-    import_term_sections_from_csv,
+    import_term_sections_from_csv as _import_term_sections_from_csv,
 )
 from core.services.term_sections import (
     preview_term_sections_from_csv as _preview_term_sections_from_csv,
 )
+from tests.section_terms import term_of
 
 pytestmark = pytest.mark.django_db
+
+THIS_TERM, NEXT_TERM = Term("1448", "1"), Term("1448", "2")
 
 
 class _PreviewRow(TypedDict, total=False):
@@ -77,8 +81,7 @@ class _PreviewResult(TypedDict, total=False):
 
 def preview_term_sections_from_csv(
     csv_path: str | Path,
-    academic_year: str = "",
-    term: str = "",
+    of: Term = THIS_TERM,
     source_tag: str = "other",
     max_preview_rows: int = 300,
     default_programs: list[object] | None = None,
@@ -88,13 +91,18 @@ def preview_term_sections_from_csv(
         _PreviewResult,
         _preview_term_sections_from_csv(
             csv_path,
-            academic_year=academic_year,
-            term=term,
+            of,
             source_tag=source_tag,
             max_preview_rows=max_preview_rows,
             default_programs=default_programs,
         ),
     )
+
+
+def import_term_sections_from_csv(
+    csv_path: str | Path, of: Term = THIS_TERM, **options: Any
+) -> dict[str, Any]:
+    return _import_term_sections_from_csv(csv_path, of, **options)
 
 
 @pytest.fixture(autouse=True)
@@ -119,6 +127,7 @@ def _section(
         course_key=course_key,
         course_name="Programming II",
         section=section,
+        **term_of(scenario),
     )
 
 
@@ -742,6 +751,34 @@ def test_import_refuses_a_file_changed_after_preview_without_writing(tmp_path: P
     assert not TermSection.objects.filter(course_key="CS112", section="M1").exists()
 
 
+def test_a_file_changes_the_sections_of_its_own_term_only(tmp_path: Path) -> None:
+    """The same course and label in two terms are two sections."""
+    csv_path = tmp_path / "sections.csv"
+    for of, day in ((THIS_TERM, "SUN"), (NEXT_TERM, "MON")):
+        row = _csv_row(course_number="112", section="M1", day=day)
+        _write_custom_section_csv(csv_path, [row], rich=False)
+        preview = preview_term_sections_from_csv(csv_path, of, default_programs=["AI"])
+        assert preview["impact"]["sections_new"] == 1
+        import_term_sections_from_csv(csv_path, of, default_programs=["AI"])
+    # The next term's file again, with another day: this term's section keeps its own.
+    row = _csv_row(course_number="112", section="M1", day="WED")
+    _write_custom_section_csv(csv_path, [row], rich=False)
+    fingerprints = {
+        of: preview_term_sections_from_csv(csv_path, of, default_programs=["AI"])[
+            "preview_fingerprint"
+        ]
+        for of in (THIS_TERM, NEXT_TERM)
+    }
+    assert fingerprints[THIS_TERM] != fingerprints[NEXT_TERM]
+    import_term_sections_from_csv(csv_path, NEXT_TERM, default_programs=["AI"])
+
+    found = TermSection.objects.filter(course_key="CS112", section="M1").order_by("term")
+    assert [
+        (one.academic_year, one.term, set(one.meetings.values_list("day", flat=True)))
+        for one in found
+    ] == [("1448", "1", {"SUN"}), ("1448", "2", {"WED"})]
+
+
 def test_section_csv_rejects_inconsistent_repeated_section_metadata(tmp_path: Path) -> None:
     csv_path = tmp_path / "inconsistent-section.csv"
     first = _csv_row(course_number="112", section="M1", day="SUN")
@@ -1096,7 +1133,13 @@ def test_planner_catalogue_sections_carry_credit_hours() -> None:
     spaced = _section("M1", course_key="BI110")
     # No stored key: the key is the code and the number, as the page derives it.
     keyless = TermSection.objects.create(
-        course_code="CH", course_number="301", course_key="", course_name="Chemistry", section="M1"
+        academic_year="1448",
+        term="1",
+        course_code="CH",
+        course_number="301",
+        course_key="",
+        course_name="Chemistry",
+        section="M1",
     )
     for section in (for_code, spaced, keyless):
         TermSectionProgram.objects.create(term_section=section, program="AI")

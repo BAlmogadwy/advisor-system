@@ -4,7 +4,7 @@ import pytest
 from django.db import connection, models
 from django.test.utils import CaptureQueriesContext
 
-from core.management.commands.scrape_students import _process_student
+from core.management.commands import scrape_students
 from core.models import (
     Course,
     ProgrammeRequirement,
@@ -16,11 +16,23 @@ from core.models import (
     TermSectionProgram,
     TimetableScenario,
 )
+from core.services.academic_settings import save_defaults
+from core.services.real_sections import Term
 from core.services.student_sections import replace_student_term_sections
 
 pytestmark = pytest.mark.django_db
 
 _STUDENT_ID = 990_101
+_RUNNING = Term("1448", "1")
+
+
+@pytest.fixture(autouse=True)
+def _one_term_is_running_and_planned(db: None) -> None:
+    save_defaults(1448, 1, 1448, 1)
+
+
+def _process_student(*pages: str, program: str, section: str, of: Term = _RUNNING) -> dict:
+    return scrape_students._process_student(*pages, program=program, section=section, of=of)
 
 
 def _valid_study_html(*, include_profile: bool = True) -> str:
@@ -154,6 +166,8 @@ def _seed_last_known_state() -> None:
         actual_term="1447/2",
     )
     old_section = TermSection.objects.create(
+        academic_year="1447",
+        term="2",
         source_tag="department",
         course_name="Last Known Course",
         available_capacity=25,
@@ -445,6 +459,8 @@ def test_confirmed_empty_summer_timetable_is_a_valid_zero_course_snapshot() -> N
     _seed_last_known_state()
     student = Student.objects.get(student_id=_STUDENT_ID)
     expected_section = TermSection.objects.create(
+        academic_year="1448",
+        term="1",
         course_code="FP",
         course_number="201",
         course_key="FP201",
@@ -502,6 +518,13 @@ def test_confirmed_empty_summer_timetable_is_a_valid_zero_course_snapshot() -> N
         course=stale_regular,
         status="studying",
     )
+    dropped = StudentTermSection.objects.create(
+        student_id=student.student_id,
+        academic_year="1448",
+        term="1",
+        term_section=expected_section,
+        source="scraper_timetable",
+    )
 
     result = _process_student(
         str(_STUDENT_ID),
@@ -518,11 +541,14 @@ def test_confirmed_empty_summer_timetable_is_a_valid_zero_course_snapshot() -> N
 
     student.refresh_from_db()
     assert student.current_registered_credits == 0
-    assert not StudentTermSection.objects.filter(
-        student_id=_STUDENT_ID,
-        source="scraper_timetable",
-        term_section__scenario__isnull=True,
-    ).exists()
+    assert not StudentTermSection.objects.filter(pk=dropped.pk).exists()
+    # What they were registered in a year ago is history, and stays.
+    assert (
+        StudentTermSection.objects.get(
+            student_id=_STUDENT_ID, source="scraper_timetable"
+        ).term_section.course_key
+        == "ZZ999"
+    )
     assert StudentTermSection.objects.filter(pk=expected_link.pk).exists()
     assert StudentTermSection.objects.filter(pk=scenario_link.pk).exists()
     assert TermSection.objects.filter(course_key="ZZ999", section="M1").exists()
@@ -549,6 +575,8 @@ def test_confirmed_empty_clears_the_registrar_snapshot_and_keeps_every_plan() ->
     """
     _seed_last_known_state()
     current_plan_section = TermSection.objects.create(
+        academic_year="1448",
+        term="1",
         course_code="CP",
         course_number="201",
         course_key="CP201",
@@ -562,7 +590,16 @@ def test_confirmed_empty_clears_the_registrar_snapshot_and_keeps_every_plan() ->
         term_section=current_plan_section,
         source="registration_plan_1448_t1",
     )
+    dropped = StudentTermSection.objects.create(
+        student_id=_STUDENT_ID,
+        academic_year="1448",
+        term="1",
+        term_section=current_plan_section,
+        source="scraper_timetable",
+    )
     future_plan_section = TermSection.objects.create(
+        academic_year="1449",
+        term="1",
         course_code="FP",
         course_number="301",
         course_key="FP301",
@@ -583,20 +620,16 @@ def test_confirmed_empty_clears_the_registrar_snapshot_and_keeps_every_plan() ->
         _confirmed_empty_timetable_html(),
         program="AI",
         section="M",
-        empty_snapshot_year="1448",
-        empty_snapshot_term="1",
     )
 
     assert result["academic_year"] == "1448"
     assert result["term"] == "1"
-    # Only the stale registrar link from 1447/2 goes. Both plans survive: the one
+    # Only the registrar's link of that term goes. Both plans survive: the one
     # for the term just confirmed empty, and the one for a later term.
     assert result["deleted_student_section_links"] == 1
     assert StudentTermSection.objects.filter(pk=current_plan_link.pk).exists()
     assert StudentTermSection.objects.filter(pk=future_plan_link.pk).exists()
-    assert not StudentTermSection.objects.filter(
-        student_id=_STUDENT_ID, source="scraper_timetable"
-    ).exists()
+    assert not StudentTermSection.objects.filter(pk=dropped.pk).exists()
     assert TermSection.objects.filter(pk=current_plan_section.pk).exists()
 
 
@@ -660,6 +693,8 @@ def test_empty_timetable_marker_requires_matching_study_plan_identity() -> None:
 def test_complete_student_response_reaches_the_existing_persistence_path() -> None:
     _seed_last_known_state()
     future_section = TermSection.objects.create(
+        academic_year="1449",
+        term="1",
         course_code="FP",
         course_number="201",
         course_key="FP201",
@@ -674,6 +709,8 @@ def test_complete_student_response_reaches_the_existing_persistence_path() -> No
         source="registration_plan_1449_t1",
     )
     superseded_section = TermSection.objects.create(
+        academic_year="1448",
+        term="1",
         course_code="SP",
         course_number="201",
         course_key="SP201",
@@ -723,7 +760,8 @@ def test_complete_student_response_reaches_the_existing_persistence_path() -> No
     )
     assert current_link.term_section.course_key == "VX101"
     assert current_link.term_section.section == "M7"
-    assert not StudentTermSection.objects.filter(
+    # The registration of a term that is over stays as it was.
+    assert StudentTermSection.objects.filter(
         student_id=_STUDENT_ID,
         term_section__course_key="ZZ999",
     ).exists()
@@ -745,9 +783,11 @@ def test_complete_student_response_reaches_the_existing_persistence_path() -> No
     ).exists()
 
 
-def test_scrape_retimestamps_a_reused_global_section_into_the_new_snapshot() -> None:
+def test_the_same_label_in_another_term_is_another_section() -> None:
     _seed_last_known_state()
-    reused = TermSection.objects.create(
+    before = TermSection.objects.create(
+        academic_year="1447",
+        term="2",
         course_code="VX",
         course_number="101",
         course_key="VX101",
@@ -755,7 +795,7 @@ def test_scrape_retimestamps_a_reused_global_section_into_the_new_snapshot() -> 
         section="M7",
     )
     TermSectionMeeting.objects.create(
-        term_section=reused,
+        term_section=before,
         day="MON",
         start_time="13:00",
         end_time="14:15",
@@ -768,7 +808,7 @@ def test_scrape_retimestamps_a_reused_global_section_into_the_new_snapshot() -> 
         student_id=_STUDENT_ID,
         academic_year="1447",
         term="2",
-        term_section=reused,
+        term_section=before,
         source="scraper_timetable",
     )
 
@@ -780,36 +820,25 @@ def test_scrape_retimestamps_a_reused_global_section_into_the_new_snapshot() -> 
         section="M",
     )
 
-    refreshed = StudentTermSection.objects.get(
-        student_id=_STUDENT_ID,
-        term_section=reused,
+    now = TermSection.objects.get(academic_year="1448", term="1", course_key="VX101", section="M7")
+    held = StudentTermSection.objects.filter(
+        student_id=_STUDENT_ID, term_section__course_key="VX101"
     )
-    assert (refreshed.academic_year, refreshed.term) == ("1448", "1")
-    assert not StudentTermSection.objects.filter(
-        student_id=_STUDENT_ID,
-        academic_year="1447",
-        term="2",
-        term_section__scenario__isnull=True,
-    ).exists()
-    assert list(
-        TermSectionMeeting.objects.filter(term_section=reused).values_list(
-            "day",
-            "start_time",
-            "end_time",
-            "room",
-        )
-    ) == [("SUN", "09:00", "10:15", "R101")]
+    assert set(held.values_list("academic_year", "term", "term_section")) == {
+        ("1447", "2", before.pk),
+        ("1448", "1", now.pk),
+    }
+    times = TermSectionMeeting.objects.values_list("day", "start_time", "end_time", "room")
+    assert list(times.filter(term_section=before)) == [("MON", "13:00", "14:15", "OLD101")]
+    assert list(times.filter(term_section=now)) == [("SUN", "09:00", "10:15", "R101")]
 
 
-def test_real_scrape_coexists_with_future_plan_for_the_same_physical_section() -> None:
-    """Term-scoped uniqueness keeps both meanings of one physical section.
-
-    The former student/section-only constraint silently discarded the real row
-    when a future expected plan already referenced that section. Both links are
-    valid because their academic terms and provenance are different.
-    """
+def test_real_scrape_coexists_with_a_plan_for_a_later_term() -> None:
+    """A plan for a later term has a section of that term, even under the same label."""
     _seed_last_known_state()
-    reused = TermSection.objects.create(
+    later = TermSection.objects.create(
+        academic_year="1449",
+        term="1",
         course_code="VX",
         course_number="101",
         course_key="VX101",
@@ -820,7 +849,7 @@ def test_real_scrape_coexists_with_future_plan_for_the_same_physical_section() -
         student_id=_STUDENT_ID,
         academic_year="1449",
         term="1",
-        term_section=reused,
+        term_section=later,
         source="registration_plan_1449_t1",
     )
 
@@ -835,20 +864,20 @@ def test_real_scrape_coexists_with_future_plan_for_the_same_physical_section() -
     assert StudentTermSection.objects.filter(pk=expected.pk).exists()
     current = StudentTermSection.objects.get(
         student_id=_STUDENT_ID,
-        term_section=reused,
+        term_section__course_key="VX101",
         academic_year="1448",
         term="1",
     )
-    assert (current.academic_year, current.term, current.source) == (
-        "1448",
-        "1",
-        "scraper_timetable",
-    )
+    assert current.source == "scraper_timetable"
+    assert current.term_section_id != later.pk
+    assert not later.meetings.exists()
 
 
 def test_term_scoped_planner_replace_preserves_another_term_snapshot() -> None:
     _seed_last_known_state()
     future = TermSection.objects.create(
+        academic_year="1449",
+        term="1",
         course_code="FP",
         course_number="201",
         course_key="FP201",

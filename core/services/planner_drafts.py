@@ -141,15 +141,10 @@ def owned_draft(student_id: int, draft_id: Any, *, lock: bool = False) -> Planne
 
 
 def planning_term() -> tuple[str, str]:
-    """The term a new draft plans for, from the project's own configured defaults.
+    """The term a new draft plans for: the one being planned (`real_sections.planned`)."""
+    from core.services import real_sections
 
-    The same source the adviser runtime already defaults to, asked rather than
-    re-derived — a second opinion about "which term is it" is a second answer.
-    """
-    from core.services.academic_settings import load_defaults
-
-    defaults = load_defaults()
-    return str(defaults["academic_year"]), str(defaults["term"])
+    return real_sections.planned()
 
 
 def _checked_selection(

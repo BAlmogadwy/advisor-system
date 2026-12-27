@@ -194,7 +194,11 @@ def tied_inventory():
     extra = Course.objects.create(course_code="FAKE999", description="Not an actual exam")
     StudentCourse.objects.create(student=roster[100], course=extra, status="studying")
     future = TermSection.objects.create(
-        course_key=extra.course_code, course_code=extra.course_code, section="F99"
+        academic_year="1449",
+        term="1",
+        course_key=extra.course_code,
+        course_code=extra.course_code,
+        section="F99",
     )
     StudentTermSection.objects.create(
         student_id=100,

@@ -26,6 +26,7 @@ from core.models import (
     TermSectionMeeting,
     TermSectionProgram,
 )
+from core.services import real_sections
 from core.services.caretaker_marks import day_and_time, fresh_backup, last_backup
 from core.services.curriculum_integrity import find_orphan_prerequisites
 from core.services.programme_meeting_patterns import ROW_FIELDS, ineligibility, row_identity
@@ -910,11 +911,9 @@ def delete_external_courses(course_ids: list[int] | None = None) -> dict[str, An
 
         # Delete term_section_meetings and student_term_sections for external term_sections
         ext_ts_ids = list(
-            TermSection.objects.filter(
-                scenario__isnull=True,  # external sections are always global
-                course_key__in=course_codes,
-                source_tag="external",
-            ).values_list("id", flat=True)
+            real_sections.of_any_term()  # the course goes, and its sections of every term
+            .filter(course_key__in=course_codes, source_tag="external")
+            .values_list("id", flat=True)
         )
         sts_deleted = (
             StudentTermSection.objects.filter(term_section_id__in=ext_ts_ids).delete()[0]
@@ -1035,12 +1034,17 @@ class SectionSnapshotBusy(SectionSnapshotClearError):
 
 def _normalise_section_snapshot_scope(
     *,
+    term: object,
     program: object,
     gender: object,
     all_programs: object,
 ) -> dict[str, Any]:
     if not isinstance(all_programs, bool):
         raise SectionSnapshotClearError("all_programs must be a boolean")
+    try:
+        of = real_sections.named(term)
+    except ValueError as exc:
+        raise SectionSnapshotClearError("term is required, for example 1448/2") from exc
 
     normalised_program = str(program or "").strip().upper()
     normalised_gender = str(gender or "ALL").strip().upper()
@@ -1052,6 +1056,7 @@ def _normalise_section_snapshot_scope(
         raise SectionSnapshotClearError("program is required when all_programs is false")
 
     return {
+        "term": str(of),
         "program": normalised_program,
         "gender": normalised_gender,
         "all_programs": all_programs,
@@ -1059,7 +1064,7 @@ def _normalise_section_snapshot_scope(
 
 
 def _section_snapshot_candidates(scope: dict[str, Any]) -> QuerySet[TermSection]:
-    qs = TermSection.objects.filter(scenario__isnull=True)
+    qs = real_sections.of_term(*real_sections.named(scope["term"]))
     gender = scope["gender"]
     if gender != "ALL":
         qs = qs.filter(section__istartswith=gender)
@@ -1069,7 +1074,7 @@ def _section_snapshot_candidates(scope: dict[str, Any]) -> QuerySet[TermSection]
 def _section_snapshot_fingerprint(scope: dict[str, Any]) -> str:
     """Hash every row that can change the meaning or impact of *scope*.
 
-    The hash deliberately covers all gender-matching global sections, not only
+    The hash deliberately covers all gender-matching real sections of the term, not only
     the selected programme. Assigning an unowned section to the selected
     programme therefore invalidates an older preview instead of letting the
     destructive request proceed with an outdated target set.
@@ -1396,22 +1401,24 @@ def _public_section_snapshot_preview(preview: dict[str, Any]) -> dict[str, Any]:
 
 def preview_clear_section_snapshot(
     *,
+    term: object,
     program: object,
     gender: object,
     all_programs: object,
     user_id: object,
 ) -> dict[str, Any]:
-    """Preview an exact, current-snapshot clear and issue a signed token."""
+    """Preview an exact clear of the real sections of one term and issue a signed token."""
 
     _raise_if_scraper_running()
     scope = _normalise_section_snapshot_scope(
+        term=term,
         program=program,
         gender=gender,
         all_programs=all_programs,
     )
     preview = _build_section_snapshot_preview(scope)
     token_payload = {
-        "version": 1,
+        "version": 2,
         "purpose": "clear-current-section-snapshot",
         "user_id": str(user_id),
         "scope": scope,
@@ -1452,7 +1459,7 @@ def _load_section_snapshot_token(token: str, *, user_id: object) -> dict[str, An
 
     if not isinstance(payload, dict):
         raise SectionSnapshotClearError("Invalid preview token")
-    if payload.get("purpose") != "clear-current-section-snapshot" or payload.get("version") != 1:
+    if payload.get("purpose") != "clear-current-section-snapshot" or payload.get("version") != 2:
         raise SectionSnapshotClearError("Invalid preview token")
     if str(payload.get("user_id")) != str(user_id):
         raise SectionSnapshotClearError("This preview belongs to a different administrator")
@@ -1460,6 +1467,7 @@ def _load_section_snapshot_token(token: str, *, user_id: object) -> dict[str, An
     if not isinstance(scope, dict):
         raise SectionSnapshotClearError("Invalid preview token")
     payload["scope"] = _normalise_section_snapshot_scope(
+        term=scope.get("term"),
         program=scope.get("program"),
         gender=scope.get("gender"),
         all_programs=scope.get("all_programs"),
@@ -1547,10 +1555,11 @@ def clear_section_snapshot(
                 meetings_deleted = TermSectionMeeting.objects.filter(
                     term_section_id__in=locked["_physical_delete_ids"]
                 ).delete()[0]
-                sections_deleted = TermSection.objects.filter(
-                    id__in=locked["_physical_delete_ids"],
-                    scenario__isnull=True,
-                ).delete()[0]
+                sections_deleted = (
+                    _section_snapshot_candidates(scope)
+                    .filter(id__in=locked["_physical_delete_ids"])
+                    .delete()[0]
+                )
 
             result = _public_section_snapshot_preview(locked)
             result.update(

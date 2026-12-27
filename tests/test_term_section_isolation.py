@@ -138,6 +138,8 @@ class TestTermSectionIsolation(TestCase):
     def test_global_section_stays_null(self):
         """Imported/scraped sections have scenario=NULL and their own uniqueness."""
         ts_global, _ = TermSection.objects.get_or_create(
+            academic_year="1448",
+            term="1",
             scenario=None,
             course_key="PHYS101",
             section="S1",

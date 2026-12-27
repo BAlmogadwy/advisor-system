@@ -141,14 +141,16 @@ def _elective_choices(program: str, academic_year: str, term: str) -> dict[str, 
     return choices
 
 
-def _sections(plan: StudentPlan, codes: Collection[str]) -> dict[str, list[dict[str, Any]]]:
-    """Each course's sections this student may take, by label.
+def _sections(
+    plan: StudentPlan, codes: Collection[str], academic_year: str, term: str
+) -> dict[str, list[dict[str, Any]]]:
+    """Each course's sections this student may take in that term, by label.
 
     Only sections whose every class has a usable day and time. The page's one promise about a
     timetable is that no two classes clash, and a section with a missing time can be promised
     nothing about; the build leaves the same ones out.
     """
-    from core.models import TermSection
+    from core.services import real_sections
     from core.services.planner_builder import meetings_complete
     from core.services.section_programmes import filter_sections_for_program
     from core.services.student_sections import gender_section_filter, student_gender_strict
@@ -156,7 +158,7 @@ def _sections(plan: StudentPlan, codes: Collection[str]) -> dict[str, list[dict[
     gender = student_gender_strict(plan.student_id)
     found: dict[str, list[dict[str, Any]]] = {}
     for section in (
-        filter_sections_for_program(TermSection.objects.filter(scenario__isnull=True), plan.program)
+        filter_sections_for_program(real_sections.of_term(academic_year, term), plan.program)
         .filter(gender_section_filter(gender))
         .prefetch_related("meetings")
         .order_by("course_key", "section")
@@ -249,7 +251,7 @@ def catalogue(plan: StudentPlan, draft: Any) -> list[dict[str, Any]]:
     listed = (
         ((set(permitted) | recommended | unnamed) - passed - closed) | asked | set(plan.held)
     ) - {""}
-    sections = _sections(plan, listed)
+    sections = _sections(plan, listed, year, term)
     # A forecast is not a registration, so an expected course is asked for like an added one.
     unregistered = listed - {code for code, course in plan.held.items() if course.registered}
     needs = prerequisite_facts(plan.student_id, plan.program, unregistered)

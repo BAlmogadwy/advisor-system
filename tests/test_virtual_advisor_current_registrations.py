@@ -22,11 +22,19 @@ from core.models import (
     TermSection,
     TimetableScenario,
 )
+from core.services.academic_settings import save_defaults
 from core.services.virtual_advisor import build_verified_student_context
+from tests.section_terms import in_term
 
 pytestmark = pytest.mark.django_db
 
 SID = 4404824
+
+
+@pytest.fixture(autouse=True)
+def terms(db) -> None:
+    """1447/2 is running and 1448/1 is planned."""
+    save_defaults(1448, 1, 1447, 2)
 
 
 def _course(code: str, name: str, credits: int, plan_term: int = 4) -> Course:
@@ -54,6 +62,8 @@ def _register(student_id: int, code: str, section: str, year: str = "1447", term
         },
     )
     ts = TermSection.objects.create(
+        academic_year=year,
+        term=term,
         course_code=code.rstrip("0123456789"),
         course_number=code[len(code.rstrip("0123456789")) :],
         course_key=code,
@@ -116,7 +126,7 @@ def test_retaken_courses_appear_in_current_registrations():
 
 def test_newer_expected_plan_never_replaces_latest_real_registration_context():
     _make_retake_student()
-    expected_section = TermSection.objects.first()
+    expected_section = in_term(TermSection.objects.first(), "1448", "1")
     StudentTermSection.objects.create(
         student_id=SID,
         academic_year="1448",
@@ -141,24 +151,27 @@ def test_newer_expected_plan_never_replaces_latest_real_registration_context():
     assert set(context["course_evidence"]["studying"]) == {"CS372", "ENGL214", "MATH243"}
 
 
-def test_latest_term_wins_over_older_registrations():
+def test_only_the_registrations_of_the_running_term_are_current():
+    """Not the term that is over, and not the next one, whose registration has begun."""
     Student.objects.create(student_id=SID, name="S", program="AI", section="M")
     course = _course("CS101", "Intro", 3)
     StudentCourse.objects.create(
         student=Student.objects.get(student_id=SID), course=course, status="passed"
     )
-    _register(SID, "CS101", "M1", year="1446", term="2")
-    _register(SID, "CS201", "M3", year="1447", term="1")
+    _register(SID, "CS101", "M1", year="1447", term="1")
+    _register(SID, "CS201", "M3", year="1447", term="2")
+    _register(SID, "CS301", "M4", year="1448", term="1")
 
     block = build_verified_student_context(student_id=SID)["course_evidence"][
         "current_term_registrations"
     ]
     assert block["academic_year"] == "1447"
-    assert block["term"] == "1"
+    assert block["term"] == "2"
     assert {row["course_code"] for row in block["registrations"]} == {"CS201"}
 
 
 def test_future_scenario_assignment_is_not_current_registration_evidence() -> None:
+    save_defaults(1448, 1, 1448, 1)
     Student.objects.create(student_id=SID, name="S", program="AI", section="M")
     _course("CS201", "Current course", 3)
     _register(SID, "CS201", "M3", year="1448", term="1")
@@ -200,7 +213,8 @@ def test_plan_status_fallback_when_no_timetable_rows():
         "current_term_registrations"
     ]
     assert block["source"] == "plan_status_fallback"
-    assert block["academic_year"] is None and block["term"] is None
+    # What the record says is being studied is being studied now.
+    assert (block["academic_year"], block["term"]) == ("1447", "2")
     assert {row["course_code"] for row in block["registrations"]} == {"CS372"}
     assert block["registrations"][0]["section"] == ""
 
@@ -512,6 +526,8 @@ def test_registered_credit_hours_counts_each_course_once():
     # de-duplication is a no-op and the assertion was tautological — a mutation run
     # summing the raw rows passed it.
     ts = TermSection.objects.create(
+        academic_year="1448",
+        term="1",
         course_code="ZZ900",
         course_number="ZZ900",
         course_key="ZZ900",
@@ -565,7 +581,7 @@ def test_expected_timetable_uses_planning_totals_not_registered_totals():
     from core.services.virtual_advisor_capabilities import get_default_registry
 
     _make_retake_student()
-    expected_section = TermSection.objects.get(course_key="CS289")
+    expected_section = in_term(TermSection.objects.get(course_key="CS289"), "1448", "1")
     StudentTermSection.objects.all().delete()
     StudentTermSection.objects.create(
         student_id=SID,
@@ -960,10 +976,13 @@ def _section_with(
     meetings: list[tuple[str, str, str]],
     *,
     program: str = "AI",
+    term: str = "1",
 ):
     from core.models import TermSection, TermSectionMeeting, TermSectionProgram
 
     ts = TermSection.objects.create(
+        academic_year="1448",
+        term=term,
         course_code=course_key,
         course_number=course_key,
         course_key=course_key,
@@ -1396,7 +1415,7 @@ def _week(kept: int, offered: int, *, args: dict | None = None, term: int = 1) -
     codes = [f"ZZ{700 + i}" for i in range(kept + offered)]
     for code, slot in zip(codes, slots, strict=False):
         _plan_course("AI", code, 3)
-        section = _section_with(code, "M1", [slot])
+        section = _section_with(code, "M1", [slot], term=str(term))
         if code in codes[:kept]:
             StudentTermSection.objects.create(
                 student_id=SID,

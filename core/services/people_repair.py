@@ -31,7 +31,7 @@ from core.models import (
     TermSectionMeeting,
     UserScope,
 )
-from core.services import people_names
+from core.services import people_names, real_sections
 from core.services.access import people, writer
 from core.services.access.resolver import today
 from core.services.access.writer import Actor, Role, RoleChangeRefused, RoleSpec
@@ -60,7 +60,7 @@ NUMBERS = (
 _CASES = ("core.AdvisorEscalation.", "core.TimetableFeedback.", "core.TimetableRequest.")
 #: What a teacher has, and what makes two of those rows the same.
 TAUGHT: tuple[tuple[Any, tuple[str, ...]], ...] = (
-    (SectionInstructor, ("scenario_id", "course_key", "section")),
+    (SectionInstructor, ("scenario_id", "academic_year", "term", "course_key", "section")),
     (CourseInstructor, ("program", "course_code", "section")),
     (InstructorTimeRule, ("kind", "day_mask", "start_minute", "end_minute")),
 )
@@ -259,25 +259,31 @@ def _for_good(first: set[str], second: set[str], now: _Entry) -> bool:
 
 
 def _at_the_same_time(first: Instructor, second: Instructor) -> tuple[str, str] | None:
-    """A real class of each of the two that overlap."""
-    classes: list[list[tuple[str, str, int, int]]] = []
+    """A real class of each of the two that overlap, in one term."""
+    classes: list[list[tuple[str, tuple[str, str, str], int, int]]] = []
     for teacher in (first, second):
         held = set(
-            SectionInstructor.objects.filter(instructor=teacher, scenario__isnull=True).values_list(
-                "course_key", "section"
-            )
+            real_sections.teachers_of_any_term()
+            .filter(instructor=teacher)
+            .values_list("academic_year", "term", "course_key", "section")
         )
         rows = TermSectionMeeting.objects.filter(
-            term_section__scenario__isnull=True,
-            term_section__course_key__in={course for course, _section in held},
+            term_section__in=real_sections.of_any_term().filter(
+                course_key__in={course for _year, _term, course, _section in held}
+            )
         ).select_related("term_section")
         found = []
         for row in rows:
             owned = row.term_section
+            of = (owned.academic_year, owned.term)
             start, end = to_minutes(row.start_time), to_minutes(row.end_time)
-            if (owned.course_key, owned.section) in held and start is not None and end is not None:
+            if (
+                (*of, owned.course_key, owned.section) in held
+                and start is not None
+                and end is not None
+            ):
                 code = course_display_code(owned.course_key, owned.course_code, owned.course_number)
-                found.append((f"{code} {owned.section}", row.day, start, end))
+                found.append((f"{code} {owned.section}", (*of, row.day), start, end))
         classes.append(sorted(found))
     for name, day, start, end in classes[0]:
         for name2, day2, start2, end2 in classes[1]:
@@ -335,7 +341,7 @@ def _one_teacher(goes: Instructor, stays: Instructor, told: Outcome) -> dict[str
             "A timetable is being calculated. Join two teachers when it is finished.",
             "يجري حساب جدول الآن. ادمج الأستاذين بعد انتهائه.",
         )
-    real = goes.section_links.filter(scenario__isnull=True).count()
+    real = real_sections.teachers_of_any_term().filter(instructor=goes).count()
     planned = goes.section_links.filter(scenario__isnull=False).count()
     courses, times = goes.course_links.count(), goes.time_rules.count()
     taught = {model.__name__: _moved(model, same_by, goes, stays) for model, same_by in TAUGHT}

@@ -185,7 +185,8 @@ def test_newer_scenario_scrape_cannot_displace_global_scraped_term():
     draft.term_section.scenario = TimetableScenario.objects.create(
         academic_year="1449", term="1", name="Future working scenario"
     )
-    draft.term_section.save(update_fields=["scenario"])
+    draft.term_section.academic_year = draft.term_section.term = ""
+    draft.term_section.save(update_fields=["scenario", "academic_year", "term"])
 
     enrolled, metadata = build_enrolled_sets_with_meta()
 

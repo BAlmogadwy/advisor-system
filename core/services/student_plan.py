@@ -136,20 +136,22 @@ def codes_of(raw: Any) -> list[str]:
     return [code for code in dict.fromkeys(normalize_code(str(item)) for item in raw) if code]
 
 
-def current_courses_will_be_done(academic_year: str, term: str) -> bool:
+def current_courses_will_be_done(
+    academic_year: str, term: str, running: tuple[str, str] | None = None
+) -> bool:
     """Whether the courses being studied now will be over when the planned term starts.
 
     Planning the term that is running, they will not: a course cannot rest on one taken beside
     it, so only passed courses count. Planning a LATER term, the running courses are the ones
     before it, and refusing everything that rests on them would refuse the ordinary next step of
-    every student's plan.
+    every student's plan. ``running`` is `real_sections.running`, when the caller has asked it.
     """
-    from core.services.academic_settings import load_defaults
+    from core.services import real_sections
 
     if not (str(academic_year).isdigit() and str(term).isdigit()):
         return False
-    defaults = load_defaults()
-    return (int(academic_year), int(term)) > (defaults["currentYear"], defaults["currentTerm"])
+    year, number = running or real_sections.running()
+    return (int(academic_year), int(term)) > (int(year), int(number))
 
 
 #: Between the sections of ONE course: a lecture and its lab are "M1 + ML1".
@@ -174,7 +176,7 @@ def held_rows(
     term: str,
     *,
     registered_only: bool = False,
-    later: bool | None = None,
+    running: tuple[str, str] | None = None,
 ) -> list[dict[str, Any]]:
     """The student's timetable for the term, with the registered courses no section is on file for.
 
@@ -183,9 +185,11 @@ def held_rows(
     the hours are honest: leaving it out offered room the student does not have.
 
     With ``registered_only`` a forecast never stands in: only what is registered is returned.
-    ``later`` is `current_courses_will_be_done` for the term, when the caller has asked it.
+    ``running`` is `real_sections.running`, when the caller has asked it: what is being studied
+    now is in no other term than that one.
     """
     from core.models import ProgrammeRequirement, Student
+    from core.services import real_sections
     from core.services.student_sections import (
         append_unmapped_studying_courses,
         get_student_term_baseline,
@@ -201,9 +205,8 @@ def held_rows(
             snapshot=Snapshot.REGISTERED if registered_only else Snapshot.EFFECTIVE,
         )
     ]
-    if later is None:
-        later = current_courses_will_be_done(academic_year, term)
-    if later:
+    running = running or real_sections.running()
+    if current_courses_will_be_done(academic_year, term, running):
         # What is being studied now belongs to the term before the planned one.
         return rows
 
@@ -223,7 +226,13 @@ def held_rows(
     known = [
         dict(row)
         for row in append_unmapped_studying_courses(
-            student_id, rows, student_program=program, credit_map=credits
+            student_id,
+            rows,
+            academic_year=academic_year,
+            term=term,
+            student_program=program,
+            credit_map=credits,
+            running=running,
         )
     ]
     return [
@@ -361,20 +370,22 @@ def missing_prerequisites(
     return facts.missing(codes, passed_only=not current_courses_will_be_done(academic_year, term))
 
 
-def _open_pins(student_id: int, pins: Mapping[str, int]) -> dict[str, int]:
+def _open_pins(
+    student_id: int, pins: Mapping[str, int], academic_year: str, term: str
+) -> dict[str, int]:
     """The pins whose section is still there, still that course's and open to the student.
 
     The sections are read again from the university while a plan is being made, so one that was
     fixed last week may not exist today.
     """
-    from core.models import TermSection
+    from core.services import real_sections
     from core.services.student_sections import section_is_available_to_student
 
     if not pins:
         return {}
     sections = {
         int(section.id): section
-        for section in TermSection.objects.filter(id__in=set(pins.values()), scenario__isnull=True)
+        for section in real_sections.of_term(academic_year, term).filter(id__in=set(pins.values()))
     }
     return {
         code: section_id
@@ -412,7 +423,7 @@ def read_plan(draft: Any, *, rows: list[dict[str, Any]] | None = None) -> Studen
         normalize_code(code): int(section_id)
         for code, section_id in dict(draft.fixed_sections or {}).items()
     }
-    pins = _open_pins(student_id, stored_pins)
+    pins = _open_pins(student_id, stored_pins, year, term)
     dropped = tuple(code for code in codes_of(draft.dropped_courses) if code in held)
     may_move = set(codes_of(draft.open_courses))
     if not draft.keep_current_sections:

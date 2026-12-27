@@ -54,7 +54,7 @@ from core.models import (
     TimetableRequestEvent,
     TimetableRequestMessage,
 )
-from core.services import rate_limit
+from core.services import rate_limit, real_sections
 from core.services.student_helpers import get_student_passed_and_studying, normalize_code
 from core.services.timetable_feedback_workflow import (
     STUDENT_TEXT_MAX_CHARS,
@@ -451,6 +451,7 @@ def send(
         forget_generation,
         generation_is_stale,
         owned_draft,
+        planning_term,
     )
     from core.services.student_plan import held_rows, read_plan
     from core.services.student_plan_page import compare_options, held_meetings
@@ -469,7 +470,8 @@ def send(
             already = open_request(student_id, year, term)
             if already is not None:
                 raise RequestRefused("ALREADY_OPEN", reference=already.reference)
-            if not draft.is_live:
+            if not draft.is_live or (year, term) != planning_term():
+                # A plan of a term that is no longer planned asks for nothing any more.
                 raise RequestRefused("PLAN_EXPIRED", status=410)
             if draft_version != draft.version or not draft.has_current_generation:
                 raise RequestRefused("PLAN_CHANGED")
@@ -510,10 +512,9 @@ def send(
             }
             sections = {
                 section.pk: section
-                for section in TermSection.objects.filter(
-                    pk__in={sid for own in ids.values() for sid in own} | dropped_ids,
-                    scenario__isnull=True,
-                ).prefetch_related("meetings")
+                for section in real_sections.of_term(year, term)
+                .filter(pk__in={sid for own in ids.values() for sid in own} | dropped_ids)
+                .prefetch_related("meetings")
             }
             _refuse_what_moved(plan, changes, sections, year, term)
 

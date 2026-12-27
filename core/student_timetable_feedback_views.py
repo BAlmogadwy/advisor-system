@@ -460,7 +460,7 @@ def _render_form(
             extra["alternatives"] = [
                 _alternative(term_section, language)
                 for term_section in feedback.alternative_sections_for(
-                    student_id, programme, section
+                    student_id, programme, section, forecast.academic_year, forecast.term
                 )
             ]
             choices = extra["alternatives"]
@@ -471,7 +471,9 @@ def _render_form(
                 student_id,
                 programme,
                 forecast.timetable,
-                feedback.catalogue_sections_for(student_id, programme),
+                feedback.catalogue_sections_for(
+                    student_id, programme, forecast.academic_year, forecast.term
+                ),
             )
             choices = extra["candidates"]
         extra["reasons"] = _reasons(kind, section, language, has_choices=bool(choices))

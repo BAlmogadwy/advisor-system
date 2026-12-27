@@ -4,7 +4,8 @@ from collections.abc import Iterable
 
 from django.db.models import Q, QuerySet
 
-from core.models import Student, StudentTermSection, TermSection, TermSectionProgram
+from core.models import Student, StudentTermSection, TermSectionProgram
+from core.services import real_sections
 from core.services.course_identity import SharedCodes
 
 
@@ -22,7 +23,7 @@ def filter_sections_for_program(
     *,
     include_unassigned: bool = False,
 ) -> QuerySet:
-    """Filter sections using exact normalized programme membership.
+    """Filter sections, those of one term, using exact normalized programme membership.
 
     A section marked for the programme is still left out when it only shares its code with the
     course in the programme's plan (`SharedCodes`): the new CS111 is no section of the old one.
@@ -51,21 +52,23 @@ def filter_sections_for_delivery_board(
     *,
     scenario_id: object,
     program: object,
+    academic_year: object,
+    term: object,
 ) -> QuerySet:
     """Return sections that may be placed on one programme delivery board.
 
-    Scenario-owned sections remain private to their own scenario. Global
-    current-snapshot sections require an explicit membership in the board's
-    programme; an incomplete board programme therefore exposes no globals.
+    Scenario-owned sections remain private to their own scenario. The real sections are those of
+    the board's own term, and require an explicit membership in the board's programme; an
+    incomplete board programme therefore exposes none.
     One the registrar has closed is not offered; on a board already, it stays.
     """
     normalized = normalize_section_program(program)
     allowed = Q(scenario_id=scenario_id)
     if normalized:
         allowed |= Q(
-            scenario__isnull=True,
-            closed=False,
-            program_links__program=normalized,
+            pk__in=real_sections.of_term(academic_year, term).filter(
+                closed=False, program_links__program=normalized
+            )
         )
     return queryset.filter(allowed).distinct()
 
@@ -75,6 +78,8 @@ def section_is_available_to_delivery_board(
     *,
     scenario_id: object,
     program: object,
+    academic_year: object,
+    term: object,
 ) -> bool:
     """Validate board eligibility again at the placement mutation boundary.
 
@@ -83,6 +88,11 @@ def section_is_available_to_delivery_board(
     section_scenario_id = getattr(section, "scenario_id", None)
     if section_scenario_id is not None:
         return str(section_scenario_id) == str(scenario_id)
+    if (getattr(section, "academic_year", ""), getattr(section, "term", "")) != (
+        str(academic_year),
+        str(term),
+    ):
+        return False
 
     normalized = normalize_section_program(program)
     if not normalized:
@@ -103,10 +113,7 @@ def reconcile_observed_section_programs(term_section_ids: Iterable[int]) -> None
         return
 
     global_ids = set(
-        TermSection.objects.filter(
-            id__in=requested_ids,
-            scenario__isnull=True,
-        ).values_list("id", flat=True)
+        real_sections.of_any_term().filter(id__in=requested_ids).values_list("id", flat=True)
     )
     if not global_ids:
         return

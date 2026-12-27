@@ -168,19 +168,17 @@ class SharedCodes:
 
     The programmes a section is marked for cannot tell. They come from lists made before anybody
     registered, one of which marked the sections of the new CS111 for the old plans too, and from
-    the students who sat in a section of that number, in another term as well.
+    the students who sit in the section.
 
-    Only registrations of the sections' own term count. The next term's sections take over their
-    rows, whichever course those were, and the students of the last term stay on them.
+    What the registrar calls a course does not change with the term, and the next term's sections
+    stand empty for weeks: the latest term in which enough have registered decides, for the
+    sections of every term. The registrations of two terms are never added up. Who registered
+    before a name was on the list has not chosen against it.
     """
 
-    def __init__(
-        self, codes: Iterable[object] | None = None, *, term: tuple[str, str] | None = None
-    ) -> None:
-        """Of these codes, or of all, in that year and term, or in the one being planned. Read
-        once, when first asked."""
+    def __init__(self, codes: Iterable[object] | None = None) -> None:
+        """Of these codes, or of all. Read once, when first asked."""
         self._codes = None if codes is None else {normalize_code(code) for code in codes} - {""}
-        self._term = term
 
     @cached_property
     def _plans(self) -> dict[str, dict[str, str]]:
@@ -199,12 +197,14 @@ class SharedCodes:
     @cached_property
     def _sections(self) -> dict[tuple[str, str], list[int]]:
         """Code and registrar's name to its sections, where it can be told what course that is."""
-        from core.models import TermSection
+        from core.services import real_sections
 
         found: dict[tuple[str, str], list[int]] = defaultdict(list)
-        for section, code, raw in TermSection.objects.filter(
-            scenario__isnull=True, course_key__in=sorted(self._plans)
-        ).values_list("pk", "course_key", "course_name"):
+        for section, code, raw in (
+            real_sections.of_any_term()
+            .filter(course_key__in=sorted(self._plans))
+            .values_list("pk", "course_key", "course_name")
+        ):
             if name := registrar_course_name(raw):
                 found[normalize_code(code), name].append(section)
         names = Counter(code for code, _name in found)
@@ -215,31 +215,37 @@ class SharedCodes:
         }
 
     @cached_property
-    def _students(self) -> dict[tuple[str, str], Counter[str]]:
-        """Under the same keys: how many are registered there, by the name in their plan."""
+    def _students(self) -> dict[tuple[str, str], dict[tuple[str, str], Counter[str]]]:
+        """For each term, the latest first, and under the same keys: how many are registered
+        there, by the name in their plan."""
         from django.db.models import Case, Count, OuterRef, Subquery, Value, When
 
         from core.models import Student
-        from core.services.planner_drafts import planning_term
-        from core.services.student_sections import registered_rows
+        from core.services import real_sections
+        from core.services.student_sections import snapshot_class_filter
+        from core.services.timetable_snapshots import SnapshotClass
 
         keys = list(self._sections)
         under = [
             When(term_section__in=self._sections[key], then=Value(n)) for n, key in enumerate(keys)
         ]
         programme = Student.objects.filter(student_id=OuterRef("student_id")).values("program")[:1]
-        found: dict[tuple[str, str], Counter[str]] = {key: Counter() for key in keys}
-        for n, program, students in (
-            registered_rows(*(self._term or planning_term()))
-            .filter(term_section__in=[pk for ids in self._sections.values() for pk in ids])
+        found: dict[tuple[str, str], dict[tuple[str, str], Counter[str]]] = {}
+        for year, term, n, program, students in (
+            real_sections.links_of_any_term()
+            .filter(
+                snapshot_class_filter(SnapshotClass.REGISTRAR),
+                term_section__in=[pk for ids in self._sections.values() for pk in ids],
+            )
             .order_by()
             .annotate(under=Case(*under), programme=Subquery(programme))
-            .values_list("under", "programme")
+            .values_list("academic_year", "term", "under", "programme")
             .annotate(students=Count("student_id", distinct=True))
         ):
             if in_plan := self._plans[keys[n][0]].get(normalize_code(program)):
-                found[keys[n]][in_plan] += students
-        return found
+                of_term = found.setdefault((year, term), {key: Counter() for key in keys})
+                of_term[keys[n]][in_plan] += students
+        return dict(sorted(found.items(), reverse=True))
 
     def __contains__(self, code: object) -> bool:
         """Whether the plans have two courses under this code."""
@@ -257,13 +263,14 @@ class SharedCodes:
 
     def _is_another(self, code: str, name: str, own: str) -> bool:
         """Whether the registrar's ``name`` is not the course that a plan calls ``own``."""
-        there = self._students[code, name]
-        of_the_plan = sum(
-            seats[own] for (same, _name), seats in self._students.items() if same == code
-        )
-        known = min(of_the_plan, there.total())
-        if known >= _ENOUGH:
-            return there[own] * _ONE_IN < known
+        for students in self._students.values():
+            there = students[code, name]
+            of_the_plan = sum(
+                seats[own] for (same, _name), seats in students.items() if same == code
+            )
+            known = min(of_the_plan, there.total())
+            if known >= _ENOUGH:
+                return there[own] * _ONE_IN < known
         in_plans = _IN_PLANS.get(name, own)
         return own in _IN_ARABIC and in_plans != own and in_plans in self._plans[code].values()
 

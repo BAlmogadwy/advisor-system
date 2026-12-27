@@ -6,13 +6,15 @@ Usage:
     python manage.py import_section_instructors --file a.html --file b.mhtml
 
 Reads ``facultySectionsAvilableSeats.do`` (the only source that names an
-instructor per section) and writes ``SectionInstructor`` rows keyed on the global
-natural key ``(course_key, section)``.
+instructor per section) and writes ``SectionInstructor`` rows keyed on the
+registrar's own key: the term the page is of, the course and the section.
 
 This command is **additive and inert**: it creates people (``core.services.people_names``),
 their ``Instructor`` rows and ``SectionInstructor`` rows only.  It never touches ``TermSectionMeeting.instructor``
 and never touches ``CourseInstructor``, so no planner, clash, cap, compaction or
 export behaviour changes as a result of running it.
+
+The pages of one run are all of one term, the running one or the next.
 
 With ``TIMETABLE_ONE_TEACHER_PER_SECTION`` on, one thing reads its global rows:
 a global section placed on a scenario's board is frozen there, and its row
@@ -29,14 +31,10 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
 from core.management.console import console_safe
-from core.models import Instructor, SectionInstructor, TermSection
-from core.services import people_names
+from core.models import Instructor, SectionInstructor
+from core.services import people_names, real_sections
 from core.services.college_page import link_teacher, teachers_named
-from core.services.faculty_sections_import import (
-    ParseResult,
-    parse_faculty_sections_file,
-    summarise,
-)
+from core.services.faculty_sections_import import parse_college_page, summarise
 from core.services.student_sections import section_gender
 
 
@@ -72,6 +70,21 @@ class Command(BaseCommand):
             ),
         )
 
+    @staticmethod
+    def _term(
+        year: int | None, term: int | None, before: real_sections.Term | None
+    ) -> real_sections.Term:
+        """The term this page says it is of, or a refusal: a teacher is one term's."""
+        if year is None or term is None:
+            raise CommandError("This page does not say its year and term; nothing was imported.")
+        try:
+            of = real_sections.chosen(f"{year}/{term}", real_sections.running())
+        except ValueError as exc:
+            raise CommandError(f"The page is of another term: {exc}") from exc
+        if before not in (None, of):
+            raise CommandError(f"The files are of two terms, {before} and {of}. Import each alone.")
+        return of
+
     def handle(self, *args: Any, **options: Any) -> None:
         files: list[str] = list(options["files"])
         dry_run: bool = bool(options["dry_run"])
@@ -81,9 +94,11 @@ class Command(BaseCommand):
         rows_by_key: dict[tuple[str, str], Any] = {}
         source_of: dict[tuple[str, str], str] = {}
         cross_file_conflicts: list[str] = []
+        of: real_sections.Term | None = None
         for path in files:
             try:
-                result: ParseResult = parse_faculty_sections_file(path)
+                with open(path, "rb") as handle:
+                    header, result = parse_college_page(handle.read())
             except OSError as exc:
                 # FileNotFoundError, IsADirectoryError and PermissionError are all
                 # OSError; a saved page's sibling "_files" directory hits the last.
@@ -91,6 +106,8 @@ class Command(BaseCommand):
                     f"Cannot read {console_safe(path, self.stdout._out)}: {exc}"
                 ) from exc
             self.stdout.write(console_safe(path, self.stdout._out))
+            of = self._term(header.year, header.term, of)
+            self.stdout.write(f"    term: {of}")
             for label, value in summarise(result).items():
                 self.stdout.write(f"    {label}: {value}")
             if result.duplicates:
@@ -135,7 +152,7 @@ class Command(BaseCommand):
                 self.stdout.write(f"    ... and {len(cross_file_conflicts) - 20} more")
 
         assignable = [r for r in rows_by_key.values() if r.has_instructor]
-        if not assignable:
+        if of is None or not assignable:
             raise CommandError("No rows carrying an instructor were found; nothing to import.")
 
         # Does the section exist locally?  Reported, never enforced — the link is
@@ -143,9 +160,7 @@ class Command(BaseCommand):
         # not scraped yet is valid and resolves the moment that section arrives.
         known = {
             (str(ck).strip().upper(), str(sec).strip().upper())
-            for ck, sec in TermSection.objects.filter(scenario__isnull=True).values_list(
-                "course_key", "section"
-            )
+            for ck, sec in real_sections.of_term(*of).values_list("course_key", "section")
         }
         matched = [r for r in assignable if (r.course_key, r.section) in known]
         if only_known:
@@ -208,7 +223,7 @@ class Command(BaseCommand):
             for row in assignable:
                 assigned = people.get(people_names.name_key(row.instructor))
                 if assigned is not None:
-                    links[link_teacher(row.course_key, row.section, assigned, role)] += 1
+                    links[link_teacher(of, row.course_key, row.section, assigned, role)] += 1
 
         self.stdout.write("")
         self.stdout.write(self.style.SUCCESS(f"instructors created : {created_people}"))

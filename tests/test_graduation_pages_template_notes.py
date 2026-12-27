@@ -20,6 +20,7 @@ from django.test import Client
 from django.urls import reverse
 
 from core.models import Student
+from core.services.academic_settings import save_defaults
 from core.services.rbac import ROLE_ADVISOR, ROLE_STUDENT, set_user_scope
 
 pytestmark = pytest.mark.django_db
@@ -95,10 +96,7 @@ def _client(role: str, *, advisor_id: str, student_id: int | None, language: str
 
 def _student_page(monkeypatch: pytest.MonkeyPatch, language: str) -> str:
     Student.objects.create(student_id=STUDENT_ID, program="AI")
-    monkeypatch.setattr(
-        "core.student_auth_views.load_defaults",
-        lambda: {"academic_year": 1448, "term": 1, "currentYear": 1448, "currentTerm": 1},
-    )
+    save_defaults(1448, 1, 1448, 1)
     monkeypatch.setattr(
         "core.student_auth_views.build_graduation_report",
         lambda *_args, **_kwargs: deepcopy(_report()),
@@ -119,10 +117,7 @@ def _advisor_page(monkeypatch: pytest.MonkeyPatch, language: str) -> str:
         advisor_id=ADVISOR_ID,
         status="ACTIVE",
     )
-    monkeypatch.setattr(
-        "core.portfolio_views.load_defaults",
-        lambda: {"currentYear": "1448", "currentTerm": "2"},
-    )
+    save_defaults(1448, 2, 1448, 2)
     monkeypatch.setattr(
         "core.portfolio_views.build_graduation_report",
         lambda *_args, **_kwargs: deepcopy(_report()),

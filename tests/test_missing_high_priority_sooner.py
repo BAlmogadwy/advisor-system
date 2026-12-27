@@ -25,6 +25,7 @@ from core.services.graduation_gain import GraduationGain, graduation_gains
 from core.services.high_priority_missing import run_missing_high_priority_report
 from core.services.rbac import ROLE_SUPER_ADMIN, ensure_role_groups
 from core.services.student_graduation import REGISTERED_TIMETABLE, build_graduation_report
+from tests.section_terms import term_of
 
 pytestmark = pytest.mark.django_db
 
@@ -83,6 +84,7 @@ def _section(
     **changes: object,
 ) -> None:
     section = TermSection.objects.create(
+        **term_of(changes.get("scenario")),
         course_code=code[:-1],
         course_number=code[-1],
         course_key=code,

@@ -15,7 +15,6 @@ from django.views.decorators.http import require_GET
 
 from core.authz import role_required
 from core.models import ProgrammeRequirement, Student
-from core.services.academic_settings import load_defaults
 from core.services.access import guards
 from core.services.access.catalogue import STUDENTS_VIEW
 from core.services.access.resolver import enabled
@@ -30,11 +29,13 @@ from core.services.mapped_electives import name_electives
 from core.services.planner_drafts import planning_term
 from core.services.policy import require_student_scope
 from core.services.rbac import ROLE_ADVISOR, ROLE_SUPER_ADMIN
+from core.services.real_sections import running
 from core.services.student_graduation import (
     PLANNING_BASELINE_KINDS,
     REGISTERED_TIMETABLE,
     build_graduation_must_have_scenario,
     build_graduation_report,
+    forecast_term,
 )
 from core.services.student_helpers import is_elective_slot, normalize_code
 from core.services.student_sections import prefer_arabic_course_names_in_payload
@@ -97,19 +98,9 @@ def _advisor_student_graduation_payload(
             400,
         )
 
-    try:
-        defaults = load_defaults()
-        academic_year = int(defaults["currentYear"])
-        term = int(defaults["currentTerm"])
-    except (KeyError, OSError, TypeError, ValueError):
-        return (
-            None,
-            {
-                "error": "The global current academic year and term are not configured.",
-                "code": "GRADUATION_TERM_NOT_CONFIGURED",
-            },
-            503,
-        )
+    # What the student is registered in now, or what would be best for the term being planned.
+    starting = running() if baseline_kind == REGISTERED_TIMETABLE else forecast_term()
+    academic_year, term = int(starting.year), int(starting.term)
 
     # The simulator advances main terms by odd/even plan parity. Treating a
     # summer/third term as either one would produce a confident but false plan.
@@ -128,21 +119,7 @@ def _advisor_student_graduation_payload(
 
     try:
         if baseline_kind == OPTIMIZED_CURRENT_OFFERINGS:
-            try:
-                section_snapshot_academic_year = int(defaults["academic_year"])
-                section_snapshot_term = int(defaults["term"])
-            except (KeyError, TypeError, ValueError):
-                raise OptimizedGraduationUnavailable(
-                    "The recorded section-snapshot term is not configured.",
-                    code="SECTION_SNAPSHOT_TERM_MISMATCH",
-                ) from None
-            report = build_optimized_current_offerings_report(
-                student_id,
-                academic_year,
-                term,
-                section_snapshot_academic_year=section_snapshot_academic_year,
-                section_snapshot_term=section_snapshot_term,
-            )
+            report = build_optimized_current_offerings_report(student_id, academic_year, term)
         else:
             report = build_graduation_report(
                 student_id,

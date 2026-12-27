@@ -38,6 +38,7 @@ from core.services import timetable_request_staff as staff_service
 from core.services.academic_settings import save_defaults
 from tests import student_planner_support as sp
 from tests import timetable_request_support as support
+from tests.section_terms import offer_again
 from tests.test_student_plan import open_page
 
 pytestmark = pytest.mark.django_db
@@ -554,6 +555,7 @@ def test_a_course_registered_meanwhile_is_asked_no_prerequisite(world):
 
 
 def test_what_next_term_rests_on_this_one_for_is_named_and_not_called_passed(world):
+    offer_again("1448", "2")
     save_defaults(1448, 2, 1448, 1)
     case = ask({"SP301": "M1"})  # needs SP201, which the student is taking now
     report = checks.check(case)
@@ -593,13 +595,18 @@ def test_a_change_of_section_asks_no_prerequisite_of_a_registered_course(world):
 # -- the hour limit -----------------------------------------------------------
 
 
+def as_of(term: str, case: TimetableRequest) -> None:
+    """The request, the registrations and the sections are all of that term."""
+    for model in (TermSection, StudentTermSection, TimetableRequest):
+        model.objects.update(term=term)
+    case.refresh_from_db()
+
+
 @pytest.mark.parametrize("term", ["1", "2"])
 @pytest.mark.parametrize("sp201, hours, told", [(11, 19, False), (12, 20, True)])
 def test_the_limit_is_19_in_a_main_term(world, term, sp201, hours, told):
     case = add_211()
-    StudentTermSection.objects.update(term=term)
-    TimetableRequest.objects.update(term=term)
-    case.refresh_from_db()
+    as_of(term, case)
     set_hours("SP201", sp201)
     report = checks.check(case)
     assert (report.hours_after, report.limit) == (hours, 19)
@@ -610,9 +617,7 @@ def test_the_limit_is_19_in_a_main_term(world, term, sp201, hours, told):
 
 def test_no_limit_is_quoted_in_summer(world):
     case = add_211()
-    StudentTermSection.objects.update(term="3")
-    TimetableRequest.objects.update(term="3")
-    case.refresh_from_db()
+    as_of("3", case)
     set_hours("SP201", 30)
     report = checks.check(case)
     assert (report.hours_after, report.limit, report.problems) == (38, None, ())

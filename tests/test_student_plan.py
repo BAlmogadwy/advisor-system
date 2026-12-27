@@ -33,6 +33,7 @@ from core.services import planner_drafts, student_plan_page
 from core.services.academic_settings import save_defaults
 from core.services.student_plan import HeldCourse, StudentPlan, read_plan
 from tests import student_planner_support as sp
+from tests.section_terms import offer_again
 
 pytestmark = pytest.mark.django_db
 
@@ -394,6 +395,7 @@ def test_a_course_being_studied_opens_nothing_for_the_running_term(page):
 
 def test_a_course_being_studied_opens_the_term_after_it(world):
     """Planning next term, the running courses are the ones before it."""
+    offer_again("1448", "2")
     save_defaults(1448, 2, 1448, 1)
     rows = catalogue_of(open_page().read())
     assert rows["SP301"]["status"] == "ready"
@@ -405,6 +407,7 @@ def _passed_all(rows: dict[str, dict], *codes: str) -> dict[str, bool]:
 
 
 def test_a_prerequisite_being_studied_opens_the_next_term_and_is_not_called_passed(world):
+    offer_again("1448", "2")
     save_defaults(1448, 2, 1448, 1)
     rows = catalogue_of(open_page().read())
     assert {rows[code]["status"] for code in ("SP211", "SP212", "SP301")} == {"ready"}

@@ -116,6 +116,8 @@ def test_export_is_allowlisted_filtered_checksummed_and_read_only(tmp_path):
     UserScope.objects.create(user=privileged_user, student_id=788888)
 
     global_section = TermSection.objects.create(
+        academic_year="1448",
+        term="1",
         course_code="AI",
         course_number="101",
         course_key="AI101",
@@ -396,6 +398,8 @@ def test_section_instructor_export_carries_global_rows_and_drops_scenario_rows(t
         normalised_name="registrar named teacher",
     )
     global_link = SectionInstructor.objects.create(
+        academic_year="1448",
+        term="1",
         scenario=None,
         course_key="CS113",
         section="M1",
@@ -470,7 +474,12 @@ def test_programme_marks_never_leave_with_the_release_seed(tmp_path):
     """Only global sections are exported, and a global section carries no mark:
     every exported row says "" and a marked scenario section stays behind."""
     global_section = TermSection.objects.create(
-        course_key="ENGL214", course_code="ENGL214", course_number="214", section="M1"
+        academic_year="1448",
+        term="1",
+        course_key="ENGL214",
+        course_code="ENGL214",
+        course_number="214",
+        section="M1",
     )
     scenario = TimetableScenario.objects.create(academic_year="1448", term="2", name="marks")
     marked = TermSection.objects.create(

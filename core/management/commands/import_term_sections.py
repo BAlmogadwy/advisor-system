@@ -3,24 +3,17 @@ from typing import Any
 
 from django.core.management.base import BaseCommand, CommandError
 
+from core.services.real_sections import as_term
 from core.services.term_sections import import_term_sections_from_csv
 
 
 class Command(BaseCommand):
-    help = "Merge a cleaned CSV into the current section snapshot"
+    help = "Merge a cleaned CSV into the real sections of one term"
 
     def add_arguments(self, parser: ArgumentParser) -> None:
         parser.add_argument("--csv", required=True, help="Path to cleaned CSV")
-        parser.add_argument(
-            "--year",
-            default="",
-            help="Deprecated compatibility option; current sections are a single snapshot",
-        )
-        parser.add_argument(
-            "--term",
-            default="",
-            help="Deprecated compatibility option; current sections are a single snapshot",
-        )
+        parser.add_argument("--year", required=True, help="Academic year of the sections")
+        parser.add_argument("--term", required=True, choices=("1", "2", "3"), help="Their term")
         parser.add_argument(
             "--program",
             action="append",
@@ -50,8 +43,7 @@ class Command(BaseCommand):
         try:
             summary = import_term_sections_from_csv(
                 csv_path=options["csv"],
-                academic_year=str(options["year"]),
-                term=str(options["term"]),
+                of=as_term(options["year"], options["term"]),
                 source_tag="department" if bool(options["department"]) else "other",
                 truncate_existing_term=bool(options["truncate"]),
                 default_programs=list(options["default_programs"]),

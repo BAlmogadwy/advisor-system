@@ -1257,7 +1257,12 @@ def test_a_global_section_with_a_programme_mark_makes_no_writes(tmp_path, monkey
 
     _source_records()
     section = TermSection.objects.create(
-        course_key="ENGL214", course_code="ENGL214", course_number="214", section="M1"
+        academic_year="1448",
+        term="1",
+        course_key="ENGL214",
+        course_code="ENGL214",
+        course_number="214",
+        section="M1",
     )
     fixture, manifest = _export(tmp_path)
     target = _target_sentinel()

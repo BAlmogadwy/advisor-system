@@ -72,6 +72,8 @@ def chained_plan() -> None:
     Prerequisite.objects.create(program="TG", course_code="TG103", prerequisite_course_code="TG102")
     StudentCourse.objects.create(student=student, course=courses["TG101"], status="passed")
     section = TermSection.objects.create(
+        academic_year=str(YEAR),
+        term=str(TERM),
         course_code="TG102",
         course_number="TG102",
         course_key="TG102",
@@ -269,6 +271,8 @@ def divergent_plan() -> None:
     Prerequisite.objects.create(program="TG", course_code="TG103", prerequisite_course_code="TG102")
     StudentCourse.objects.create(student=student, course=courses["TG101"], status="passed")
     section = TermSection.objects.create(
+        academic_year=str(YEAR),
+        term=str(TERM),
         course_code="TG102",
         course_number="TG102",
         course_key="TG102",
@@ -454,6 +458,8 @@ def matched_plan() -> None:
     Prerequisite.objects.create(program="TG", course_code="TG103", prerequisite_course_code="TG102")
     StudentCourse.objects.create(student=student, course=courses["TG101"], status="passed")
     section = TermSection.objects.create(
+        academic_year=str(YEAR),
+        term=str(TERM),
         course_code="TG102",
         course_number="TG102",
         course_key="TG102",

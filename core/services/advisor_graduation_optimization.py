@@ -20,7 +20,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
-from core.models import ElectiveCourse, ProgrammeRequirement, Student, TermSection
+from core.models import ElectiveCourse, ProgrammeRequirement, Student
+from core.services import real_sections
 from core.services.academic_state import AcademicStateUnavailable, build_student_academic_state
 from core.services.course_identity import (
     SharedCodes,
@@ -32,7 +33,9 @@ from core.services.section_snapshot_guard import section_snapshot_operation_guar
 from core.services.student_graduation import (
     DEFAULT_MAX_CREDITS_PER_TERM,
     RECOMMENDED_CURRENT_TERM,
+    _programme_plan_rows,
     build_graduation_report,
+    record_by_then,
 )
 from core.services.student_helpers import (
     get_program_prerequisites,
@@ -174,12 +177,14 @@ def _identity_indexes(
 
 
 def _matching_recorded_sections(
+    year: int,
+    term: int,
     *,
     cohort: str,
     program: str,
     authorities: dict[str, _OfferingAuthority],
 ) -> tuple[dict[str, dict[str, tuple[str, ...]]], dict[str, Any]]:
-    """Capture trustworthy same-cohort recorded sections across programmes."""
+    """Capture trustworthy same-cohort recorded sections of the term, across programmes."""
     codes = set(authorities)
     if not codes:
         return {}, {"fingerprint": "", "source_tags": [], "captured_section_count": 0}
@@ -194,12 +199,8 @@ def _matching_recorded_sections(
                 status=503,
             )
         sections = list(
-            TermSection.objects.filter(
-                scenario__isnull=True,
-                closed=False,
-                course_key__in=sorted(codes),
-            )
-            .filter(gender_section_filter(cohort))
+            real_sections.of_term(year, term)
+            .filter(gender_section_filter(cohort), closed=False, course_key__in=sorted(codes))
             .prefetch_related("program_links")
             .order_by("course_key", "section", "id")
         )
@@ -435,8 +436,6 @@ def build_optimized_current_offerings_report(
     term: int,
     *,
     max_credits_per_term: int = DEFAULT_MAX_CREDITS_PER_TERM,
-    section_snapshot_academic_year: int | None = None,
-    section_snapshot_term: int | None = None,
 ) -> dict[str, Any]:
     """Return the exact advisor-only optimized current-section forecast."""
     try:
@@ -445,27 +444,18 @@ def build_optimized_current_offerings_report(
         raise OptimizedGraduationUnavailable(
             "The graduation planning term is invalid.", code="INVALID_GRADUATION_TERM"
         ) from None
-    try:
-        snapshot_pair = (int(section_snapshot_academic_year), int(section_snapshot_term))
-    except (TypeError, ValueError):
-        snapshot_pair = None
-    if snapshot_pair != requested_pair:
-        raise OptimizedGraduationUnavailable(
-            "The recorded section snapshot is not verified for this graduation term.",
-            code="SECTION_SNAPSHOT_TERM_MISMATCH",
-            details={
-                "planning_term": {"academic_year": requested_pair[0], "term": requested_pair[1]},
-                "section_snapshot_term": (
-                    {"academic_year": snapshot_pair[0], "term": snapshot_pair[1]}
-                    if snapshot_pair
-                    else None
-                ),
-            },
-        )
     if requested_pair[1] not in {1, 2}:
         raise OptimizedGraduationUnavailable(
             "Optimized graduation planning supports main terms 1 and 2 only.",
             code="UNSUPPORTED_GRADUATION_TERM",
+        )
+    if not real_sections.of_term(*requested_pair).exists():
+        raise OptimizedGraduationUnavailable(
+            "No sections are on file for this graduation term.",
+            code="SECTION_SNAPSHOT_TERM_MISMATCH",
+            details={
+                "planning_term": {"academic_year": requested_pair[0], "term": requested_pair[1]}
+            },
         )
 
     cap = max(1, int(max_credits_per_term))
@@ -501,9 +491,17 @@ def build_optimized_current_offerings_report(
             code="PROGRAMME_PLAN_UNAVAILABLE",
         )
 
-    passed, _studying = get_student_passed_and_studying(student_id)
-    passed = {normalize_code(code) for code in passed if normalize_code(code)}
-    earned_credits = int(student.total_earned_credits or 0)
+    query_cache: dict[object, object] = {}
+    on_record, _studying = get_student_passed_and_studying(student_id)
+    passed, earned_credits, _studied = record_by_then(
+        student_id,
+        *requested_pair,
+        program=str(student.program),
+        plan_rows=_programme_plan_rows(str(student.program), query_cache),
+        passed={normalize_code(code) for code in on_record if normalize_code(code)},
+        earned=int(student.total_earned_credits or 0),
+        query_cache=query_cache,
+    )
     prerequisite_map = get_program_prerequisites(program)
     plan_codes = {
         normalize_code(row.get("course_code"))
@@ -609,7 +607,7 @@ def build_optimized_current_offerings_report(
                 authorities.pop(actual_code, None)
 
     section_evidence, snapshot_capture = _matching_recorded_sections(
-        cohort=cohort, program=program, authorities=authorities
+        *requested_pair, cohort=cohort, program=program, authorities=authorities
     )
 
     candidates: list[_Candidate] = []
@@ -697,7 +695,6 @@ def build_optimized_current_offerings_report(
     best_state: tuple[int, ...] | None = None
     best_score: tuple[Any, ...] | None = None
     best_report: dict[str, Any] | None = None
-    query_cache: dict[object, object] = {}
     for state in maximal_states:
         current_courses = [candidates[index].report_row() for index in state]
         candidate_report = build_graduation_report(
@@ -727,8 +724,8 @@ def build_optimized_current_offerings_report(
         "mode": OPTIMIZED_CURRENT_OFFERINGS,
         "strict_passed_only": True,
         "earned_hours_only": True,
-        "section_snapshot_academic_year": snapshot_pair[0],
-        "section_snapshot_term": snapshot_pair[1],
+        "section_snapshot_academic_year": requested_pair[0],
+        "section_snapshot_term": requested_pair[1],
         "objective": [
             "complete_forecast",
             "fewest_terms_including_baseline",
@@ -751,8 +748,8 @@ def build_optimized_current_offerings_report(
     }
     provenance = {
         "source": "recorded_current_section_snapshot",
-        "section_snapshot_academic_year": snapshot_pair[0],
-        "section_snapshot_term": snapshot_pair[1],
+        "section_snapshot_academic_year": requested_pair[0],
+        "section_snapshot_term": requested_pair[1],
         "section_snapshot_fingerprint": snapshot_capture["fingerprint"],
         "section_source_tags": snapshot_capture["source_tags"],
         "captured_section_count": snapshot_capture["captured_section_count"],

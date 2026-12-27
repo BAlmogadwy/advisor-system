@@ -11,6 +11,8 @@ from threading import RLock
 from typing import Any, TextIO, cast
 from uuid import uuid4
 
+from core.services.real_sections import Term
+
 BASE_DIR = Path(__file__).resolve().parents[2]
 RUNTIME_DIR = BASE_DIR / "runtime"
 STATE_PATH = RUNTIME_DIR / "scrape_state.json"
@@ -226,6 +228,7 @@ def _source_event_fields(state: dict[str, Any]) -> dict[str, Any]:
         "students_csv": params.get("students_csv"),
         "student_count": params.get("student_count"),
         "roster_sha256": params.get("roster_sha256"),
+        "read_term": params.get("read_term"),
     }
 
 
@@ -312,6 +315,7 @@ def start_batch_scrape(
     concurrency: int = 2,
     students_csv: str | None = None,
     *,
+    of: Term,
     student_source: str = "csv",
     expected_database_student_count: int | None = None,
     expected_database_roster_sha256: str | None = None,
@@ -438,6 +442,10 @@ def start_batch_scrape(
                 cmd.extend(["--csv", str(csv_path)])
             cmd.extend(
                 [
+                    "--year",
+                    of.year,
+                    "--term",
+                    of.term,
                     "--concurrency",
                     str(concurrency),
                     "--debug-dir",
@@ -500,6 +508,7 @@ def start_batch_scrape(
                     "students_csv": csv_path,
                     "student_count": student_count,
                     "roster_sha256": roster_sha256,
+                    "read_term": str(of),
                 },
                 "history": history,
             }
@@ -514,6 +523,7 @@ def start_batch_scrape(
                     "students_csv": csv_path,
                     "student_count": student_count,
                     "roster_sha256": roster_sha256,
+                    "read_term": str(of),
                 },
             )
             try:

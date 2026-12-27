@@ -364,6 +364,10 @@
           {% endif %}
         </dl>
       </div>
+      {% if grad.studied_before_planning_baseline.courses %}
+        <p id="agStudiedNow">{% if LANGUAGE_CODE == 'ar' %}مقررات الفصل <bdi dir="ltr">{{ grad.studied_before_planning_baseline.academic_year }}/{{ grad.studied_before_planning_baseline.term }}</bdi> التي يدرسها الطالب الآن مفترضة الاجتياز قبل فصل البداية:{% else %}The courses being taken now, in <bdi dir="ltr">{{ grad.studied_before_planning_baseline.academic_year }}/{{ grad.studied_before_planning_baseline.term }}</bdi>, are assumed passed before the starting term:{% endif %}
+          {% for course in grad.studied_before_planning_baseline.courses %}{% if not forloop.first %}{% if LANGUAGE_CODE == 'ar' %}، {% else %}, {% endif %}{% endif %}{% include "core/partials/_course_code.html" with c=course only %}{% endfor %}</p>
+      {% endif %}
       <h4>{% if LANGUAGE_CODE == 'ar' %}مقررات فصل البداية المفترض اجتيازها{% else %}Starting-term courses assumed passed{% endif %}</h4>
       {% if grad.planning_baseline_courses_assumed_passed %}
         <ul class="ap-grad-course-list">

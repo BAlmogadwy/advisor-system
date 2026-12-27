@@ -13,6 +13,7 @@ from core.models import (
     StudentTermSection,
     TermSection,
 )
+from core.services.academic_settings import save_defaults
 from core.services.rbac import ROLE_STUDENT
 
 pytestmark = pytest.mark.django_db
@@ -80,6 +81,8 @@ def production_shape(monkeypatch: pytest.MonkeyPatch) -> Student:
         )
 
     registered = TermSection.objects.create(
+        academic_year=YEAR,
+        term=TERM,
         course_code="AI1",
         course_number="AI1",
         course_key="AI1",
@@ -87,6 +90,8 @@ def production_shape(monkeypatch: pytest.MonkeyPatch) -> Student:
         section="M6",
     )
     expected = TermSection.objects.create(
+        academic_year=YEAR,
+        term=TERM,
         course_code="AI2",
         course_number="AI2",
         course_key="AI2",
@@ -273,6 +278,8 @@ def test_sibling_elective_suppression_names_the_registered_concrete_course(
         source="scraper_timetable",
     ).delete()
     registered_concrete = TermSection.objects.create(
+        academic_year=YEAR,
+        term=TERM,
         course_code="AI463",
         course_number="AI463",
         course_key="AI463",
@@ -319,15 +326,17 @@ def test_sibling_elective_suppression_names_the_registered_concrete_course(
     ]
 
 
-def test_context_uses_latest_registered_term_and_requested_expected_term_separately(
+def test_context_uses_the_running_term_and_the_requested_expected_term_separately(
     production_shape: Student,
 ) -> None:
     from core.services.virtual_advisor import build_verified_student_context
 
-    StudentTermSection.objects.filter(
-        student_id=SID,
-        source="scraper_timetable",
-    ).update(academic_year="1447", term="2")
+    save_defaults(int(YEAR), int(TERM), 1447, 2)
+    registered = StudentTermSection.objects.filter(student_id=SID, source="scraper_timetable")
+    TermSection.objects.filter(student_sections__in=registered).update(
+        academic_year="1447", term="2"
+    )
+    registered.update(academic_year="1447", term="2")
     concrete = ElectiveCourse.objects.get(programme="AI", course_code="AI463")
     ElectiveTermMapping.objects.create(
         academic_year="1447",
@@ -372,6 +381,8 @@ def test_unmapped_catalogue_elective_keeps_known_credits(
         credit_hours=3,
     )
     section = TermSection.objects.create(
+        academic_year=YEAR,
+        term=TERM,
         course_code="AI499",
         course_number="AI499",
         course_key="AI499",

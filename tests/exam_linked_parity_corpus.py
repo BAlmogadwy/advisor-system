@@ -572,6 +572,8 @@ def create_population(
     for code in [*POPULATION_COURSES, "LX200"]:
         for label in ("M1", "F1"):
             sections[(code, label)] = models.TermSection.objects.create(
+                academic_year="1448",
+                term="1",
                 id=next_id,
                 course_key=code,
                 course_code=code,

@@ -159,7 +159,15 @@
           <div class="dba-section">
             <div class="dba-section-title">{% if LANGUAGE_CODE == 'ar' %}1. حدد نطاق اللقطة{% else %}1. Choose snapshot scope{% endif %}</div>
             <div class="row g-3 align-items-end">
-              <div class="col-md-5">
+              <div class="col-md-2">
+                <label class="form-label" for="ssTerm">{% if LANGUAGE_CODE == 'ar' %}الفصل{% else %}Term{% endif %}</label>
+                <select id="ssTerm" class="form-select">
+                  {% if section_terms|length != 1 %}<option value="">{% if LANGUAGE_CODE == 'ar' %}اختر الفصل{% else %}Choose{% endif %}</option>{% endif %}
+                  {% for one in section_terms %}<option value="{{ one }}">{{ one }}</option>
+                  {% endfor %}
+                </select>
+              </div>
+              <div class="col-md-4">
                 <label class="form-label" for="ssProgram">{% if LANGUAGE_CODE == 'ar' %}البرنامج الأكاديمي{% else %}Academic programme{% endif %}</label>
                 <select id="ssProgram" class="form-select">
                   <option value="">{% if LANGUAGE_CODE == 'ar' %}كل البرامج{% else %}All programmes{% endif %}</option>
@@ -169,7 +177,7 @@
                 </select>
                 <div class="form-text">{% if LANGUAGE_CODE == 'ar' %}يشمل اختيار برنامج كل شعبة تحمل رمزه، بما فيها الشعب المشتركة.{% else %}A programme includes every section tagged with it, including shared sections.{% endif %}</div>
               </div>
-              <div class="col-md-4">
+              <div class="col-md-3">
                 <label class="form-label" for="ssGender">{% if LANGUAGE_CODE == 'ar' %}فئة الشعبة{% else %}Section group{% endif %}</label>
                 <select id="ssGender" class="form-select">
                   <option value="">{% if LANGUAGE_CODE == 'ar' %}الكل — M و F{% else %}All — M and F{% endif %}</option>
@@ -656,5 +664,5 @@
 <script>
   const LANGUAGE_CODE = "{{ LANGUAGE_CODE|default:'en' }}";
 </script>
-<script src="{% static 'js/page-db-admin.js' %}?v=10"></script>
+<script src="{% static 'js/page-db-admin.js' %}?v=11"></script>
 {% endblock %}

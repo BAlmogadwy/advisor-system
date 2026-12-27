@@ -70,7 +70,13 @@ def _register(code: str, name: str, hours: int, day: str) -> None:
         course_code=code, defaults={"description": name, "credit_hours": hours}
     )
     section = TermSection.objects.create(
-        course_key=code, course_code=code, course_number="", course_name=name, section="M1"
+        academic_year=YEAR,
+        term=TERM,
+        course_key=code,
+        course_code=code,
+        course_number="",
+        course_name=name,
+        section="M1",
     )
     TermSectionMeeting.objects.create(
         term_section=section, day=day, start_time="09:00", end_time="10:15"

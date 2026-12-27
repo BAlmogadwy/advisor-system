@@ -24,6 +24,7 @@ from core.models import (
 from core.services.rbac import ROLE_STUDENT
 from core.services.student_plan_page import recommended_codes
 from core.services.student_unlock import build_unlock_report
+from tests.section_terms import in_term
 
 pytestmark = pytest.mark.django_db
 
@@ -154,14 +155,21 @@ def test_what_the_chat_builds_from_follows_it_too(monkeypatch):
 
 @pytest.fixture
 def sections() -> None:
+    """The same two classes in both terms that are asked about."""
     for code, day in (("PT200", "SUN"), ("PT400", "MON")):
         section = TermSection.objects.create(
-            course_code=code[:2], course_number=code[2:], course_key=code, section="M1"
+            academic_year="1448",
+            term="1",
+            course_code=code[:2],
+            course_number=code[2:],
+            course_key=code,
+            section="M1",
         )
         TermSectionProgram.objects.create(term_section=section, program=PROG)
         TermSectionMeeting.objects.create(
             term_section=section, day=day, start_time="09:00", end_time="10:15"
         )
+        in_term(section, "1449", "1")
 
 
 @pytest.mark.parametrize("named", [["PT200"], ["PT200", "PT400"]])

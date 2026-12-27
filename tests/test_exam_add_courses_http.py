@@ -421,6 +421,8 @@ def four_exams_one_newcomer():
         models.Course.objects.create(course_code=code, description=code, credit_hours=3)
     sections = {
         code: TermSection.objects.create(
+            academic_year="1448",
+            term="1",
             id=98000 + number,
             course_key=code,
             course_code=code,
@@ -542,6 +544,8 @@ def five_exams_one_newcomer(four_exams_one_newcomer):
     MV101 and MV102 share a student, and so do MV102 and MV103.
     """
     section = TermSection.objects.create(
+        academic_year="1448",
+        term="1",
         id=98010,
         course_key="MV105",
         course_code="MV105",
@@ -986,6 +990,8 @@ def test_a_course_saved_without_an_identity_is_still_refused_as_already_there(sa
 def test_a_course_of_another_scope_is_refused_as_outside_it(population, client_):
     only_cs = Student.objects.filter(program="CS").order_by("student_id")[:3]
     section = TermSection.objects.create(
+        academic_year="1448",
+        term="1",
         id=99001,
         course_key="LX400",
         course_code="LX400",

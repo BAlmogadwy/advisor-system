@@ -208,6 +208,8 @@ def test_delete_students_removes_timetable_links_and_reconciles_programmes(
     course = Course.objects.create(course_code="CS285", credit_hours=3)
     StudentCourse.objects.create(student=ai_student, course=course, status="studying")
     term_section = TermSection.objects.create(
+        academic_year="1448",
+        term="1",
         scenario=None,
         source_tag="scraper_timetable",
         course_name="Software Engineering",

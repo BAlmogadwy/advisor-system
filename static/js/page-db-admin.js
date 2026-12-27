@@ -141,7 +141,7 @@ function invalidateSnapshotPreview({ hide = true, announce = false } = {}) {
 function snapshotFilterPayload() {
   const program = String(q('ssProgram')?.value || '').trim().toUpperCase();
   const gender = String(q('ssGender')?.value || 'ALL').trim().toUpperCase();
-  return { program, gender, all_programs: !program };
+  return { term: String(q('ssTerm')?.value || ''), program, gender, all_programs: !program };
 }
 
 function snapshotScopeLabel(payload) {
@@ -150,8 +150,8 @@ function snapshotScopeLabel(payload) {
   const programLabel = programEl?.selectedOptions?.[0]?.textContent?.trim() || payload.program;
   const genderLabel = genderEl?.selectedOptions?.[0]?.textContent?.trim() || payload.gender;
   return IS_AR
-    ? `النطاق: ${programLabel} · ${genderLabel}`
-    : `Scope: ${programLabel} · ${genderLabel}`;
+    ? `النطاق: ${payload.term} · ${programLabel} · ${genderLabel}`
+    : `Scope: ${payload.term} · ${programLabel} · ${genderLabel}`;
 }
 
 function snapshotPrograms(value) {
@@ -307,6 +307,10 @@ if (ssPreviewBtn) {
     invalidateSnapshotPreview({ hide: true });
     clearSnapshotStatus();
     const filters = snapshotFilterPayload();
+    if (!filters.term) {
+      setSnapshotStatus('error', IS_AR ? 'اختر الفصل أولًا.' : 'Choose the term first.');
+      return;
+    }
     const data = await callJson('/ops/db/section-snapshot/preview/', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -321,7 +325,7 @@ if (ssPreviewBtn) {
     renderSnapshotPreview(data, filters);
   });
 
-  ['ssProgram', 'ssGender'].forEach(id => {
+  ['ssTerm', 'ssProgram', 'ssGender'].forEach(id => {
     q(id)?.addEventListener('change', () => invalidateSnapshotPreview({ hide: true, announce: true }));
   });
 }

@@ -13,6 +13,8 @@ def scraped_exam_registration(student, course, *, section_label=None, year="1448
         code, name = str(course), ""
     label = section_label if section_label is not None else f"{student.section}1"
     section, _ = TermSection.objects.get_or_create(
+        academic_year="1448",
+        term="1",
         course_key=code,
         section=label,
         scenario=None,

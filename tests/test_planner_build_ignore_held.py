@@ -82,6 +82,8 @@ def _section(
             type="Mandatory",
         )
     section = TermSection.objects.create(
+        academic_year=YEAR,
+        term=TERM,
         course_key=key or code,
         course_code=code,
         course_number=code if key else "",

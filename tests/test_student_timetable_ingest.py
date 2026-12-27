@@ -72,6 +72,8 @@ def test_ingest_keeps_all_meetings_per_section() -> None:
 def test_ingest_backfills_meetings_on_existing_section() -> None:
     """Re-ingesting backfills meetings an earlier partial scrape missed."""
     ts = TermSection.objects.create(
+        academic_year="1447",
+        term="2",
         course_key="CS112",
         section="F13",
         course_code="CS",

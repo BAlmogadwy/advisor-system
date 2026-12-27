@@ -36,8 +36,10 @@ from core.models import (
     TimetableRequest,
     TimetableRequestChange,
 )
+from core.services import real_sections
 from core.services.course_identity import SharedCodes
 from core.services.credit_policy import MAIN_TERMS
+from core.services.real_sections import Term
 from core.services.student_plan import (
     HeldCourse,
     current_courses_will_be_done,
@@ -165,60 +167,74 @@ def check_many(cases: Iterable[TimetableRequest]) -> dict[uuid.UUID, Report]:
             student_id__in={case.student_id for case in cases}
         ).values_list("student_id", "program", "section")
     }
-    later = {
-        (year, term): current_courses_will_be_done(year, term)
-        for year, term in {(str(case.academic_year), str(case.term)) for case in cases}
-    }
-    sections = _sections_now([change for case in cases for change in case.changes.all()])
+    running = real_sections.running() if cases else None
+    sections = _sections_now(cases)
     return {
         case.pk: _report(
             case,
             students.get(int(case.student_id), _Student()),
             sections,
-            later=later[str(case.academic_year), str(case.term)],
+            running=running,
         )
         for case in cases
     }
 
 
-def _sections_now(changes: Iterable[TimetableRequestChange]) -> dict[Any, list[TermSection]]:
+def _sections_now(cases: Iterable[TimetableRequest]) -> dict[Any, list[TermSection]]:
     """The sections each change asks for as the catalogue has them now, by change id.
 
     By id, and by the course and label it must still carry: an import can give the id to
     another section, or the section another id. A lecture and its lab are two sections, and
     both have to be there. A change with no entry asks for a section that is not.
+
+    Always among the sections of the request's own term: the next one has the same labels.
     """
-    wanted = [change for change in changes if change.kind != Kind.DROP]
-    catalogue = TermSection.objects.filter(scenario__isnull=True).prefetch_related(
+    wanted = [
+        (Term(str(case.academic_year), str(case.term)), change)
+        for case in cases
+        for change in case.changes.all()
+        if change.kind != Kind.DROP
+    ]
+    catalogue = real_sections.of_any_term().prefetch_related(
         Prefetch("meetings", queryset=TermSectionMeeting.objects.order_by("pk")), "program_links"
     )
     by_id = {
         section.pk: section
         for section in catalogue.filter(
-            pk__in={int(sid) for change in wanted for sid in change.to_section_ids}
+            pk__in={int(sid) for _term, change in wanted for sid in change.to_section_ids}
         )
     }
     found: dict[Any, list[TermSection]] = {}
-    lost: list[TimetableRequestChange] = []
-    for change in wanted:
-        own = [by_id[sid] for sid in change.to_section_ids if sid in by_id]
+    lost: list[tuple[Term, TimetableRequestChange]] = []
+    for term, change in wanted:
+        own = [
+            by_id[sid]
+            for sid in change.to_section_ids
+            if sid in by_id and (by_id[sid].academic_year, by_id[sid].term) == term
+        ]
         labels = joined_labels(
             section.section for section in own if section_course_key(section) == change.course_code
         )
         if own and labels == change.to_section:
             found[change.pk] = own
         else:
-            lost.append(change)
+            lost.append((term, change))
     if lost:
         by_name = {
-            (section_course_key(section), str(section.section or "").strip()): section
+            (
+                Term(section.academic_year, section.term),
+                section_course_key(section),
+                str(section.section or "").strip(),
+            ): section
             for section in catalogue.filter(
-                course_key__in={change.course_code for change in lost},
-                section__in={label for change in lost for label in split_labels(change.to_section)},
+                course_key__in={change.course_code for _term, change in lost},
+                section__in={
+                    label for _term, change in lost for label in split_labels(change.to_section)
+                },
             )
         }
-        for change in lost:
-            wanted_names = [(change.course_code, x) for x in split_labels(change.to_section)]
+        for term, change in lost:
+            wanted_names = [(term, change.course_code, x) for x in split_labels(change.to_section)]
             if wanted_names and all(name in by_name for name in wanted_names):
                 found[change.pk] = [by_name[name] for name in wanted_names]
     return found
@@ -256,14 +272,15 @@ def _report(
     student: _Student,
     sections: Mapping[Any, list[TermSection]],
     *,
-    later: bool,
+    running: tuple[str, str] | None,
 ) -> Report:
-    """``later`` says that what is being studied now will be over when the term starts."""
     from core.services.planner_drafts import credit_ceiling
 
     year, term = str(case.academic_year), str(case.term)
+    # Whether what is being studied now will be over when the term starts.
+    later = current_courses_will_be_done(year, term, running)
     changes = list(case.changes.all())
-    rows = held_rows(case.student_id, year, term, registered_only=True, later=later)
+    rows = held_rows(case.student_id, year, term, registered_only=True, running=running)
     held = held_courses(student.programme, rows)
     already = frozenset(c.course_code for c in changes if is_there(c, held))
     in_play = [change for change in changes if change.answer != Answer.NOT_POSSIBLE]

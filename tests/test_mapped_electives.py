@@ -186,7 +186,12 @@ def test_a_code_that_is_a_course_in_another_plan_is_a_course() -> None:
 def test_the_whole_catalogue_does_not_offer_the_code_of_an_elective(staff: Client) -> None:
     for code in ("M1", "Q7"):
         section = TermSection.objects.create(
-            course_code=code, course_number=code, course_key=code, section="M1"
+            academic_year="1448",
+            term="1",
+            course_code=code,
+            course_number=code,
+            course_key=code,
+            section="M1",
         )
         TermSectionProgram.objects.create(term_section=section, program="MAP2")
 
@@ -332,7 +337,13 @@ def test_what_is_taken_now_is_over_in_a_later_term() -> None:
 def test_the_names_are_arabic_on_an_arabic_page() -> None:
     arabic = "\u0627\u0633\u062a\u0631\u062c\u0627\u0639"
     TermSection.objects.create(
-        course_code="Q7", course_number="Q7", course_key="Q7", section="M1", course_name=arabic
+        academic_year="1448",
+        term="1",
+        course_code="Q7",
+        course_number="Q7",
+        course_key="Q7",
+        section="M1",
+        course_name=arabic,
     )
     row = name_electives({"rows": [_slot()]}, SID, 1448, 1, arabic=True)["rows"][0]
     assert row["name"] == f"{arabic} / Q8 name (M1)"

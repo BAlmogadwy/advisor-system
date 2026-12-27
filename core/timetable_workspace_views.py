@@ -2622,6 +2622,8 @@ def tw_board_unplaced_view(request: HttpRequest, board_id: int) -> JsonResponse:
         TermSection.objects.all(),
         scenario_id=board.scenario_id,
         program=board.program,
+        academic_year=board.scenario.academic_year,
+        term=board.scenario.term,
     ).prefetch_related("program_links", "meetings")
 
     # Get sections already placed on this board
@@ -2928,6 +2930,8 @@ def tw_placement_create_view(request: HttpRequest) -> JsonResponse:
         ts,
         scenario_id=board.scenario_id,
         program=board.program,
+        academic_year=board.scenario.academic_year,
+        term=board.scenario.term,
     ):
         return _err(
             "TermSection is outside this board's scenario or programme",

@@ -119,6 +119,8 @@ class GroupAvailabilityBrowserTests(StaticLiveServerTestCase):
             section="M",
         )
         term_section = TermSection.objects.create(
+            academic_year=YEAR,
+            term=TERM,
             course_code=course_key[:2],
             course_number=course_key[2:],
             course_key=course_key,

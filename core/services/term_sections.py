@@ -16,6 +16,7 @@ from core.models import (
     TermSectionMeeting,
     TermSectionProgram,
 )
+from core.services.real_sections import Term, of_term
 from core.services.section_programmes import (
     normalize_section_program,
     reconcile_observed_section_programs,
@@ -312,6 +313,7 @@ def _unique_meeting_count(
 def _build_import_impact(
     grouped: dict[SectionKey, list[NormalizedSectionRow]],
     *,
+    of: Term,
     has_program_column: bool,
     default_programs: list[str],
 ) -> tuple[
@@ -324,12 +326,7 @@ def _build_import_impact(
     """Predict the membership state produced by this merge against the live DB."""
     requested_by_section = _requested_programs_by_section(grouped, default_programs)
     course_keys = {course_key for course_key, _section in grouped}
-    existing_sections = list(
-        TermSection.objects.filter(
-            scenario__isnull=True,
-            course_key__in=course_keys,
-        )
-    )
+    existing_sections = list(of_term(*of).filter(course_key__in=course_keys))
     existing_by_key = {
         (str(section.course_key), str(section.section)): section
         for section in existing_sections
@@ -470,6 +467,7 @@ def _import_preview_fingerprint(
     rows: list[NormalizedSectionRow],
     grouped: dict[SectionKey, list[NormalizedSectionRow]],
     *,
+    of: Term,
     source_path: str,
     has_program_column: bool,
     default_programs: list[str],
@@ -500,10 +498,7 @@ def _import_preview_fingerprint(
     course_keys = {course_key for course_key, _section in grouped}
     matching_sections = [
         section
-        for section in TermSection.objects.filter(
-            scenario__isnull=True,
-            course_key__in=course_keys,
-        )
+        for section in of_term(*of).filter(course_key__in=course_keys)
         if (str(section.course_key), str(section.section)) in grouped
     ]
     matching_sections.sort(key=lambda section: int(section.id))
@@ -580,8 +575,9 @@ def _import_preview_fingerprint(
     )
 
     payload = {
-        "version": 2,
+        "version": 3,
         "mutation_inputs": {
+            "term": str(of),
             "source_path": source_path,
             "has_program_column": has_program_column,
             "default_programs": default_programs,
@@ -608,8 +604,7 @@ def _import_preview_fingerprint(
 
 def preview_term_sections_from_csv(
     csv_path: str | Path,
-    academic_year: str = "",
-    term: str = "",
+    of: Term,
     source_tag: str = "other",
     max_preview_rows: int = 300,
     default_programs: list[Any] | None = None,
@@ -632,12 +627,14 @@ def preview_term_sections_from_csv(
             final_assignments_by_section,
         ) = _build_import_impact(
             grouped,
+            of=of,
             has_program_column=has_program_column,
             default_programs=normalized_defaults,
         )
         preview_fingerprint = _import_preview_fingerprint(
             rows,
             grouped,
+            of=of,
             source_path=source_path,
             has_program_column=has_program_column,
             default_programs=normalized_defaults,
@@ -670,6 +667,7 @@ def preview_term_sections_from_csv(
             "memberships will be preserved."
         )
     return {
+        "term": str(of),
         "source_tag": source_tag,
         "source": source_path,
         "preview_fingerprint": preview_fingerprint,
@@ -694,8 +692,7 @@ def preview_term_sections_from_csv(
 
 def import_term_sections_from_csv(
     csv_path: str | Path,
-    academic_year: str = "",
-    term: str = "",
+    of: Term,
     source_tag: str = "other",
     truncate_existing_term: bool = False,
     default_programs: list[Any] | None = None,
@@ -732,6 +729,7 @@ def import_term_sections_from_csv(
         preview_fingerprint = _import_preview_fingerprint(
             rows,
             grouped,
+            of=of,
             source_path=source_path,
             has_program_column=has_program_column,
             default_programs=normalized_defaults,
@@ -750,6 +748,7 @@ def import_term_sections_from_csv(
             _final_assignments,
         ) = _build_import_impact(
             grouped,
+            of=of,
             has_program_column=has_program_column,
             default_programs=normalized_defaults,
         )
@@ -779,6 +778,7 @@ def import_term_sections_from_csv(
             mutation_fingerprint = _import_preview_fingerprint(
                 rows,
                 grouped,
+                of=of,
                 source_path=source_path,
                 has_program_column=has_program_column,
                 default_programs=normalized_defaults,
@@ -795,6 +795,7 @@ def import_term_sections_from_csv(
                 _final_assignments,
             ) = _build_import_impact(
                 grouped,
+                of=of,
                 has_program_column=has_program_column,
                 default_programs=normalized_defaults,
             )
@@ -822,6 +823,8 @@ def import_term_sections_from_csv(
 
                 ts, _created = TermSection.objects.update_or_create(
                     scenario=None,
+                    academic_year=of.year,
+                    term=of.term,
                     course_key=course_key,
                     section=section,
                     defaults={
@@ -905,10 +908,7 @@ def import_term_sections_from_csv(
 
     total_sections = TermSection.objects.count()
     total_meetings = TermSectionMeeting.objects.count()
-    current_unassigned_section_count = TermSection.objects.filter(
-        scenario__isnull=True,
-        program_links__isnull=True,
-    ).count()
+    current_unassigned_section_count = of_term(*of).filter(program_links__isnull=True).count()
     warning = ""
     if not has_program_column and not normalized_defaults:
         warning = (
@@ -917,6 +917,7 @@ def import_term_sections_from_csv(
         )
 
     return {
+        "term": str(of),
         "source_tag": source_tag,
         "preview_fingerprint": preview_fingerprint,
         "expected_confirmation": f"IMPORT {impact['sections_unique']}",

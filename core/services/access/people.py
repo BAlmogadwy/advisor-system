@@ -22,7 +22,7 @@ from core.models import (
     Student,
     UserScope,
 )
-from core.services import people_names
+from core.services import people_names, real_sections
 from core.services.access import catalogue, writer
 from core.services.access.display import place_in_words, role_name
 from core.services.access.refusals import describe
@@ -193,8 +193,11 @@ def records(person_ids: Sequence[int], *, arabic: bool) -> dict[int, list[dict[s
         found.setdefault(row.person_id, []).append(
             {"kind": people_names.ADVISOR, "name": name, "places": [words]}
         )
+    now = real_sections.running()
     teachers = Instructor.objects.filter(person_id__in=person_ids).annotate(
-        real=Count("section_links", filter=Q(section_links__scenario__isnull=True))
+        real=Count(
+            "section_links", filter=Q(section_links__in=real_sections.teachers_of_term(*now))
+        )
     )
     for one in teachers:
         assert one.person_id is not None

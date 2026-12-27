@@ -6,7 +6,7 @@
 
 {% block extra_css %}
 <link rel="stylesheet" href="{% static 'css/name-question.css' %}?v=1">
-<link rel="stylesheet" href="{% static 'css/page-sections-import.css' %}?v=8">
+<link rel="stylesheet" href="{% static 'css/page-sections-import.css' %}?v=9">
 {% endblock %}
 
 {% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}استيراد الشعب{% else %}Sections Import{% endif %}{% endblock %}
@@ -59,6 +59,16 @@
             <small>{% if LANGUAGE_CODE == 'ar' %}يُحفظ التصنيف على كل شعبة في الملف.{% else %}The tag is stored on every section in this file.{% endif %}</small>
           </span>
           <input id="dept" type="checkbox" role="switch">
+        </label>
+        <label class="si-term-row" for="fileTerm">
+          <span>
+            <strong>{% if LANGUAGE_CODE == 'ar' %}فصل ملف Oracle{% else %}Term of the Oracle file{% endif %}</strong>
+            <small>{% if LANGUAGE_CODE == 'ar' %}صفحة الكلية تذكر فصلها بنفسها.{% else %}The college's page says its own term.{% endif %}</small>
+          </span>
+          <select id="fileTerm">
+            {% for one in file_terms %}<option value="{{ one }}"{% if one == file_term %} selected{% endif %}>{{ one }} · {% if forloop.first %}{% if LANGUAGE_CODE == 'ar' %}الجاري{% else %}running{% endif %}{% else %}{% if LANGUAGE_CODE == 'ar' %}التالي{% else %}next{% endif %}{% endif %}</option>
+            {% endfor %}
+          </select>
         </label>
       </fieldset>
     </div>
@@ -191,5 +201,5 @@
   };
 </script>
 <script src="{% static 'js/name-question.js' %}?v=1"></script>
-<script src="{% static 'js/page-sections-import.js' %}?v=8"></script>
+<script src="{% static 'js/page-sections-import.js' %}?v=9"></script>
 {% endblock %}

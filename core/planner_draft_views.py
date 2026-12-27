@@ -224,10 +224,9 @@ def _workspace_json(
         "registered_timetable": _public_timetable(registered_rows),
         "expected_timetable": _public_timetable(expected_rows),
         "timetable_kind": plan.held_kind,
-        # `TermSection` is a current recorded catalogue without term columns.
-        # Never let a planning-term label turn that into a claim that the section
-        # is offered in that term.
-        "section_catalog_term_known": False,
+        # The sections are those recorded for the draft's term. That one has a seat for the
+        # student is for the university portal to say.
+        "section_catalog_term_known": True,
         "clash_check_scope": "recorded_complete_meeting_times",
         "workspace_persistence": "temporary_draft",
         "registration_action": "student_manual_portal_only",

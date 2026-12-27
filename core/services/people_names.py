@@ -35,10 +35,10 @@ from core.models import (
     Person,
     PersonName,
     Programme,
-    SectionInstructor,
     Student,
     UserScope,
 )
+from core.services import real_sections
 from core.services.advisor_names import clean_advisor_name, is_numeric_advisor_id
 from core.services.student_sections import cohort_of_student_section, section_gender
 from core.services.timetable_pr4_instructor import normalise_instructor
@@ -313,7 +313,7 @@ def _sides(advisors: Mapping[str, int], teachers: Mapping[int, int]) -> dict[int
     ).distinct():
         sides[advisors[advisor_id]].add(cohort_of_student_section(side))
     for teacher_id, label in (
-        SectionInstructor.objects.filter(instructor_id__in=teachers, scenario__isnull=True)
+        real_sections.teachers_of_any_term().filter(instructor_id__in=teachers)
     ).values_list("instructor_id", "section"):
         sides[teachers[teacher_id]].add(section_gender(label))
     for teacher_id, side in (

@@ -153,6 +153,7 @@ const IS_AR = document.documentElement.lang === 'ar';
     stopScraping: IS_AR ? 'إيقاف الجلب' : 'Stop scraping',
     failedStopScrape: (err) => IS_AR ? `تعذّر إيقاف الجلب: ${err}` : `Failed to stop scrape: ${err}`,
 
+    readTermLabel: IS_AR ? 'الفصل الذي يُقرأ:' : 'Term to read:',
     sourceLabel: IS_AR ? 'مصدر الطلاب:' : 'Student source:',
     databaseStudents: IS_AR ? 'الطلاب الحاليون في قاعدة البيانات' : 'Current database students',
     databaseStudentsReady: (eligible, excluded) => IS_AR ? `${eligible} طالب مؤهلون للجلب؛ تم استبعاد ${excluded} سجل غير حالي أو غير صالح.` : `${eligible} current students are eligible to scrape; ${excluded} terminal, inactive, or invalid records are excluded.`,
@@ -1636,6 +1637,7 @@ const IS_AR = document.documentElement.lang === 'ar';
           } else if (h.student_source === 'csv' || h.students_csv) {
             source = h.students_csv || T.csvDefault;
           }
+          if (h.read_term) source = `${h.read_term} · ${source}`;
           return `<tr class="cr-row"><td class="font-mono fs-11 text-t3">${esc(h.at ?? '-')}</td><td><span class="pill ${evtPill} fs-11" style="padding:3px 10px"><span class="pill-dot" style="width:6px;height:6px;border-radius:50%;display:inline-block;margin-inline-end:5px;background:currentColor;opacity:0.5"></span>${esc(evtLabel)}</span></td><td class="font-mono">${esc(h.pid ?? '-')}</td><td>${esc(h.concurrency ?? '-')}</td><td class="font-mono fs-11" style="max-width:200px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap">${esc(source)}</td></tr>`;
         });
         if (cntEl) cntEl.textContent = history.length;
@@ -1684,6 +1686,7 @@ const IS_AR = document.documentElement.lang === 'ar';
       notify.error(T.invalidConcurrency);
       return;
     }
+    const readTerm = q('scrapeTerm').value;
     const studentSource = selectedScrapeSource();
     const studentsCsv = studentSource === 'csv' ? (q('scrapeCsv').value || '') : '';
     if (studentSource === 'database' && !scrapeDatabaseReady) {
@@ -1698,7 +1701,8 @@ const IS_AR = document.documentElement.lang === 'ar';
     const ok = await dlg.confirm({
       title: T.startScrapeTitle,
       body: `<p>${T.startScrapeBody}</p>
-             <p><strong>${T.concurrencyLabel}</strong> ${concurrency}<br>
+             <p><strong>${T.readTermLabel}</strong> <bdi>${esc(readTerm)}</bdi><br>
+             <strong>${T.concurrencyLabel}</strong> ${concurrency}<br>
              <strong>${T.sourceLabel}</strong> ${esc(sourceDescription)}</p>`,
       confirmText: T.startScraping,
       cancelText: T.cancel,
@@ -1718,6 +1722,7 @@ const IS_AR = document.documentElement.lang === 'ar';
         },
         body: new URLSearchParams({
           concurrency: String(concurrency),
+          read_term: readTerm,
           student_source: studentSource,
           students_csv: studentsCsv,
           database_roster_token: studentSource === 'database' ? scrapeDatabaseRosterToken : '',

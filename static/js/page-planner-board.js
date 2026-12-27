@@ -611,6 +611,13 @@
   const DEFAULT_RULES = Object.freeze({
     mode: 'keep', eligibility: 'strict', maxCredits: null, programOnly: true, allowFull: false, swap: true,
   });
+  // For a later term than the running one, what is being studied now will be passed by then: it
+  // opens other courses there, unless the adviser says otherwise.
+  const [RUNNING_YEAR, RUNNING_TERM] = String($('plbRoot').dataset.running || '').split('/').map(Number);
+  const usualEligibility = (year, term) => (
+    Number(year) > RUNNING_YEAR || (Number(year) === RUNNING_YEAR && Number(term) > RUNNING_TERM)
+      ? 'relaxed' : 'strict'
+  );
   const SEAT_WARNING = 5;
 
   /* ── State: everything the screen draws is read from here ──────────────── */
@@ -3214,6 +3221,9 @@
     if (!/^\d+$/.test(studentId)) { setStatus('error', T.enterStudent); return; }
     if (!/^\d{4}$/.test(year)) { setStatus('error', T.enterYear); setTermPop(true); return; }
 
+    // Another term has its own usual rule: the page moves to it unless the adviser chose one.
+    const chosen = reuse || state.rules.eligibility !== state.defaults.eligibility;
+    const eligibility = chosen ? state.rules.eligibility : usualEligibility(year, term);
     const mine = ++state.ctxGen;
     const failed = (line) => {
       releaseFetch();
@@ -3233,7 +3243,7 @@
     let result;
     try {
       result = await postJson('/ops/planner/context/', {
-        student_id: studentId, academic_year: year, term, eligibility_mode: state.rules.eligibility,
+        student_id: studentId, academic_year: year, term, eligibility_mode: eligibility,
       });
     } catch (err) {
       if (mine === state.ctxGen) failed(T.failed);  // otherwise a newer request owns the page
@@ -3275,6 +3285,7 @@
       state.rules.eligibility = data.eligibility_mode;
     }
     state.shownElig = state.rules.eligibility;
+    state.defaults.eligibility = usualEligibility(state.ctx.year, state.ctx.term);
     // Max credits starts at the student's cap, and is kept while the same student is reloaded
     // (an eligibility change reloads the student and must not undo the number just chosen).
     const cap = finitePositive(data.student.credit_cap);

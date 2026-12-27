@@ -104,7 +104,9 @@ def _teacher(name: str, side: str = "", source: str = "college_page") -> Instruc
     settled = people_names.settle([one], people_names.TEACHER, source=source)
     row, _made = people_names.teacher_of(settled.people[people_names.name_key(name)])
     if side:
-        SectionInstructor.objects.create(course_key="AI101", section=f"{side}1", instructor=row)
+        SectionInstructor.objects.create(
+            academic_year="1448", term="1", course_key="AI101", section=f"{side}1", instructor=row
+        )
     return row
 
 

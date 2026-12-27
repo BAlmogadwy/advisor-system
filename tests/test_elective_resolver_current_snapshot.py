@@ -13,6 +13,7 @@ from core.models import (
     TermSection,
     TimetableScenario,
 )
+from core.services.academic_settings import save_defaults
 from core.services.elective_resolver import (
     _get_timetable_courses,
     resolve_elective_placeholders,
@@ -21,8 +22,10 @@ from core.services.elective_resolver import (
 pytestmark = pytest.mark.django_db
 
 
-def _section(course_key: str, section: str) -> TermSection:
+def _section(course_key: str, section: str, *, year: str = "1448", term: str = "1") -> TermSection:
     return TermSection.objects.create(
+        academic_year=year,
+        term=term,
         course_code=course_key[:2],
         course_number=course_key[2:],
         course_key=course_key,
@@ -31,11 +34,22 @@ def _section(course_key: str, section: str) -> TermSection:
     )
 
 
-def test_timetable_courses_uses_only_the_latest_verified_snapshot() -> None:
+def test_timetable_courses_uses_only_the_verified_snapshot_of_the_running_term() -> None:
+    """What is studied now is the running term's. The next one's registrations arrive while the
+    exams of this one are being held, and they are not it."""
     student_id = 990_303
-    previous = _section("OLD101", "M1")
+    save_defaults(1448, 2, 1448, 1)
+    previous = _section("OLD101", "M1", year="1447", term="2")
     current_a = _section("NEW201", "M1")
     current_b = _section("NEW202", "M2")
+    following = _section("NEXT301", "M1", term="2")
+    StudentTermSection.objects.create(
+        student_id=student_id,
+        academic_year="1448",
+        term="2",
+        term_section=following,
+        source="scraper_timetable",
+    )
 
     StudentTermSection.objects.create(
         student_id=student_id,
@@ -59,7 +73,7 @@ def test_timetable_courses_uses_only_the_latest_verified_snapshot() -> None:
         source="scraper_timetable",
     )
 
-    planned = _section("PLAN301", "M3")
+    planned = _section("PLAN301", "M3", year="1449")
     StudentTermSection.objects.create(
         student_id=student_id,
         academic_year="1449",
@@ -94,6 +108,7 @@ def test_timetable_courses_uses_only_the_latest_verified_snapshot() -> None:
         academic_year="1448",
         term="1",
     ) == {"NEW201", "NEW202"}
+    assert _get_timetable_courses(student_id, academic_year="1448", term="2") == {"NEXT301"}
 
 
 def test_timetable_courses_is_empty_after_current_snapshot_is_cleared() -> None:
@@ -135,7 +150,7 @@ def test_unmapped_training_course_does_not_fulfil_elective_placeholders() -> Non
         course=training,
         status="studying",
     )
-    training_section = _section("AI490", "M1")
+    training_section = _section("AI490", "M1", year="1447", term="3")
     StudentTermSection.objects.create(
         student_id=student_id,
         academic_year="1447",
@@ -244,3 +259,44 @@ def test_exact_term_mapping_resolves_versioned_programme_placeholder() -> None:
         ).status
         == "studying"
     )
+
+
+def test_without_a_named_snapshot_the_next_term_does_not_undo_what_is_being_studied() -> None:
+    """The next term's electives are not mapped yet when its first registrations arrive."""
+    student_id = 990_307
+    save_defaults(1448, 2, 1448, 1)
+    Student.objects.create(
+        student_id=student_id,
+        registration_no=str(student_id),
+        name="Two terms on file",
+        program="CS2",
+        section="M",
+    )
+    placeholder = Course.objects.create(course_code="CS1", department="CS")
+    ProgrammeRequirement.objects.create(
+        program="CS2", course_code="CS1", programme_term=7, credit_hours=3
+    )
+    StudentCourse.objects.create(student_id=student_id, course=placeholder, status="studying")
+    ElectiveTermMapping.objects.create(
+        academic_year="1448",
+        term=1,
+        programme="CS",
+        placeholder_code="CS1",
+        elective=ElectiveCourse.objects.create(
+            course_code="CS403", course_name="CS403", programme="CS", credit_hours=3
+        ),
+    )
+    for number, term in (("CS403", 1), ("CS404", 2)):
+        StudentTermSection.objects.create(
+            student_id=student_id,
+            academic_year="1448",
+            term=str(term),
+            term_section=_section(number, "M2", term=str(term)),
+            source="scraper_timetable",
+        )
+
+    result = resolve_elective_placeholders("CS2", student_ids=[student_id])
+
+    # CS403 of the running term stands behind the row: it stays what is being studied.
+    assert (result["total_updates"], result["reconciled_count"]) == (0, 0)
+    assert StudentCourse.objects.get(student_id=student_id).status == "studying"

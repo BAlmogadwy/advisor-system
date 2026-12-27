@@ -238,7 +238,11 @@ def create_policy_section_bundle(
             )
         target = boards[target_id]
         if not section_is_available_to_delivery_board(
-            section, scenario_id=target.scenario_id, program=target.program
+            section,
+            scenario_id=target.scenario_id,
+            program=target.program,
+            academic_year=target.scenario.academic_year,
+            term=target.scenario.term,
         ):
             raise SectionPolicyError("Section is outside the target board's scenario or programme.")
         meeting_day, start, end = meeting_signature(meeting)

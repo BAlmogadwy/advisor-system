@@ -4,8 +4,13 @@ Usage:
     python manage.py scrape_students --csv data/students_list.csv
     python manage.py scrape_students --database-students
     python manage.py scrape_students --csv data/students_list.csv --concurrency 4 --save-html
-    python manage.py scrape_students --csv data/students_list.csv \
-        --empty-snapshot-year 1448 --empty-snapshot-term 1
+    python manage.py scrape_students --database-students --year 1448 --term 2
+
+A run reads ONE term: the running one unless it is told to read the next. The portal shows
+whichever timetable it has switched to, so a student whose page is of another term is refused and
+nothing of theirs is stored. What a student is studying now, and their registered hours, are the
+running term's: reading the next one leaves both as they are, and takes the marks and the new
+registrations.
 """
 
 from __future__ import annotations
@@ -27,6 +32,7 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from tqdm import tqdm  # type: ignore[import-untyped]
 
+from core.services import real_sections
 from core.services.advisor_names import is_numeric_advisor_id
 from core.services.scrape_student_source import ScrapeStudentRow, load_database_students
 from core.services.section_snapshot_guard import section_snapshot_operation_guard
@@ -50,6 +56,8 @@ except ImportError:
 logger = logging.getLogger(__name__)
 BASE_DIR = Path(settings.BASE_DIR)
 MIN_PROGRAMME_PLAN_OVERLAP = 0.80
+#: The portal answered "no timetable" while two terms are open: it does not say which of them.
+EMPTY_NOT_USED = "empty_schedule_of_an_unknown_term"
 # The end summary names at most this many unscraped students; the rest are in --debug-dir.
 UNSUCCESSFUL_REPORT_LIMIT = 50
 
@@ -112,24 +120,14 @@ def _elective_scope_for_program(
     return student_ids, snapshots
 
 
-def _empty_snapshot_scope(options: dict[str, Any]) -> tuple[str, str]:
-    """Validate the optional operator-supplied term for empty timetables.
-
-    A confirmed-empty portal response contains no term metadata.  The scraper
-    can therefore clear an expected plan for that term only when the operator
-    supplies both parts of the target explicitly.
-    """
-    academic_year = str(options.get("empty_snapshot_year") or "").strip()
-    term = str(options.get("empty_snapshot_term") or "").strip()
-    if bool(academic_year) != bool(term):
-        raise CommandError(
-            "--empty-snapshot-year and --empty-snapshot-term must be supplied together."
-        )
-    if academic_year and not re.fullmatch(r"[0-9]{4}", academic_year):
-        raise CommandError("--empty-snapshot-year must be a four-digit academic year.")
-    if term and term not in {"1", "2", "3"}:
-        raise CommandError("--empty-snapshot-term must be 1, 2, or 3.")
-    return academic_year, term
+def term_to_read(year: object, term: object) -> real_sections.Term:
+    """The term of this run: the running one, or the next when it is named."""
+    if bool(year) != bool(term):
+        raise CommandError("--year and --term must be supplied together.")
+    try:
+        return real_sections.chosen(f"{year}/{term}" if year else "", real_sections.running())
+    except ValueError as exc:
+        raise CommandError(str(exc)) from exc
 
 
 def _validate_study_plan(study_data: list[dict]) -> tuple[bool, str]:
@@ -243,9 +241,9 @@ def _parse_and_validate_student_response(
     study_html: str,
     timetable_html: str,
     program: str,
+    of: real_sections.Term,
 ) -> dict[str, Any]:
     """Parse every required portal component before the first ORM operation."""
-    from core.services.course_classifier import classify_courses
     from core.services.student_helpers import normalize_code
     from core.services.student_parser import (
         parse_student_profile,
@@ -274,6 +272,11 @@ def _parse_and_validate_student_response(
         # has no current summer timetable.
         allow_confirmed_empty=True,
     )
+    shown = (validated_timetable["academic_year"], validated_timetable["term"])
+    if any(shown) and shown != of:
+        raise StudentRefusedError(
+            f"The portal shows the timetable of {'/'.join(shown)}, and this run reads {of}"
+        )
     current_registered_credits = validated_timetable["current_registered_credits"]
     timetable_info = {
         **timetable_info,
@@ -294,7 +297,6 @@ def _parse_and_validate_student_response(
         "study_data": study_data,
         "profile": profile,
         "timetable_info": timetable_info,
-        "classification": classify_courses(study_data, structured_course_codes),
         "current_course_codes": structured_course_codes,
         "validated_timetable": validated_timetable,
     }
@@ -314,15 +316,14 @@ def _process_student(
     program: str,
     section: str,
     *,
-    empty_snapshot_year: str = "",
-    empty_snapshot_term: str = "",
+    of: real_sections.Term,
 ) -> dict:
-    """Parse scraped HTML and persist via Django ORM.  Pure sync."""
+    """Parse scraped HTML of the term ``of`` and persist via Django ORM.  Pure sync."""
     from django.db import transaction
 
     from core.models import Course, Student, StudentCourse
     from core.services.advisors import stored_advisor_for_portal_name
-    from core.services.course_classifier import parse_course_result
+    from core.services.course_classifier import classify_courses, parse_course_result
     from core.services.student_helpers import normalize_code
     from core.services.student_sections import clear_student_section_snapshot
     from core.services.student_timetable_ingest import ingest_student_timetable_html
@@ -333,9 +334,9 @@ def _process_student(
         study_html,
         timetable_html,
         program,
+        of,
     )
     study_data = parsed["study_data"]
-    classification = parsed["classification"]
     profile = parsed["profile"]
     tt_info = parsed["timetable_info"]
     current_course_codes = parsed["current_course_codes"]
@@ -344,9 +345,25 @@ def _process_student(
     # ── Prepare data before acquiring lock ───────────────────
     sid = int(student_id)
     study_plan_codes = {normalize_code(f"{c['dept']} {c['no']}") for c in study_data}
+    running = real_sections.running()
+    empty = validated_timetable["schedule_state"] == "confirmed_empty_current_schedule"
+    # An empty answer names no term. While the next one is planned beside the running one, it may
+    # be the next one's, where the student has not registered yet: the running one keeps all it has.
+    not_used = empty and of == running and real_sections.planned() != running
 
     # ── Serialize all DB writes (SQLite single-writer) ─────
     with _db_lock, transaction.atomic():
+        if of != running or not_used:
+            # Being studied, and registered for now, is said of the running term, and this page is
+            # not about it. Its marks still are: a course it shows as passed is passed.
+            current_course_codes = {
+                normalize_code(code)
+                for code in StudentCourse.objects.filter(
+                    student_id=sid, status="studying"
+                ).values_list("course__course_code", flat=True)
+            }
+            tt_info = {}
+        classification = classify_courses(study_data, current_course_codes)
         defaults = {
             "registration_no": student_id,
             "name": profile.get("name", "Unknown"),
@@ -358,9 +375,6 @@ def _process_student(
             else 0,
             "total_earned_credits": profile.get("total_earned_credits")
             if isinstance(profile.get("total_earned_credits"), int)
-            else 0,
-            "current_registered_credits": tt_info.get("current_registered_credits")
-            if isinstance(tt_info.get("current_registered_credits"), int)
             else 0,
             "program": program,
             "section": section,
@@ -374,11 +388,14 @@ def _process_student(
             Student.objects.filter(student_id=sid).values_list("advisor_id", flat=True).first()
             or ""
         )
-        if "advisor_name" in tt_info:
+        if "advisor_name" in parsed["timetable_info"]:
             defaults["advisor_id"] = stored_advisor_for_portal_name(
-                tt_info["advisor_name"],
+                parsed["timetable_info"]["advisor_name"],
                 previous_advisor,
             )
+        hours = tt_info.get("current_registered_credits")
+        if tt_info:
+            defaults["current_registered_credits"] = hours if isinstance(hours, int) else 0
         stored_advisor = str(defaults.get("advisor_id", previous_advisor))
         advisor_changed = stored_advisor != previous_advisor
         advisor_unseeded = bool(stored_advisor) and not is_numeric_advisor_id(stored_advisor)
@@ -388,23 +405,27 @@ def _process_student(
             defaults=defaults,
         )
 
-        if validated_timetable["schedule_state"] == "confirmed_empty_current_schedule":
-            clear_result = clear_student_section_snapshot(
-                sid,
-                academic_year=empty_snapshot_year,
-                term=empty_snapshot_term,
+        if empty:
+            deleted = (
+                0
+                if not_used
+                else clear_student_section_snapshot(sid, academic_year=of.year, term=of.term)[
+                    "deleted"
+                ]
             )
             bridge_res = {
                 "ok": True,
-                "schedule_state": "confirmed_empty_current_schedule",
-                "academic_year": empty_snapshot_year,
-                "term": empty_snapshot_term,
+                "schedule_state": EMPTY_NOT_USED
+                if not_used
+                else "confirmed_empty_current_schedule",
+                "academic_year": of.year,
+                "term": of.term,
                 "parsed_rows": 0,
                 "mapped_sections": 0,
                 "missing_links": 0,
                 "external_courses_created": 0,
                 "external_courses": [],
-                "deleted_student_section_links": clear_result["deleted"],
+                "deleted_student_section_links": deleted,
             }
         else:
             bridge_res = ingest_student_timetable_html(
@@ -577,22 +598,16 @@ class Command(BaseCommand):
         parser.add_argument("--max-retries", type=int, default=2)
         parser.add_argument("--debug-dir", default="data/debug_failures")
         parser.add_argument(
-            "--empty-snapshot-year",
+            "--year",
             default="",
             metavar="YYYY",
-            help=(
-                "Academic year whose expected-plan links should also be cleared "
-                "after a verified empty timetable; requires --empty-snapshot-term"
-            ),
+            help="Academic year to read; with --term. Default: the running term.",
         )
         parser.add_argument(
-            "--empty-snapshot-term",
+            "--term",
             default="",
             choices=("1", "2", "3"),
-            help=(
-                "Term whose expected-plan links should also be cleared after a "
-                "verified empty timetable; requires --empty-snapshot-year"
-            ),
+            help="Term to read: the running one or the next; with --year.",
         )
 
     def handle(self, *args: Any, **options: Any) -> None:
@@ -612,9 +627,7 @@ class Command(BaseCommand):
             raise CommandError(
                 "--expected-database-roster-sha256 must be a lowercase SHA-256 digest."
             )
-        empty_snapshot_year, empty_snapshot_term = _empty_snapshot_scope(options)
-        options["empty_snapshot_year"] = empty_snapshot_year
-        options["empty_snapshot_term"] = empty_snapshot_term
+        options["of"] = term_to_read(options.get("year"), options.get("term"))
         if not HAS_PLAYWRIGHT:
             raise CommandError(
                 "playwright is not installed. Install requirements-dev.txt for scraping: "
@@ -643,8 +656,8 @@ class Command(BaseCommand):
         max_retries = options["max_retries"]
         save_html = options["save_html"]
         debug_dir = options["debug_dir"]
-        empty_snapshot_year = str(options.get("empty_snapshot_year") or "")
-        empty_snapshot_term = str(options.get("empty_snapshot_term") or "")
+        of: real_sections.Term = options["of"]
+        running = await sync_to_async(real_sections.running, thread_sensitive=True)()
 
         if options.get("database_students"):
             students = await sync_to_async(load_database_students, thread_sensitive=True)(
@@ -685,7 +698,7 @@ class Command(BaseCommand):
         infrastructure_errors: list[str] = []
 
         self.stdout.write(
-            f"Starting scrape for {len(students)} students (concurrency={concurrency})"
+            f"Starting scrape for {len(students)} students, term {of} (concurrency={concurrency})"
         )
 
         # Dispatch workers
@@ -699,8 +712,7 @@ class Command(BaseCommand):
                     max_retries,
                     save_html,
                     debug_dir,
-                    empty_snapshot_year=empty_snapshot_year,
-                    empty_snapshot_term=empty_snapshot_term,
+                    of=of,
                 )
             )
             for s in students
@@ -762,20 +774,25 @@ class Command(BaseCommand):
         # This updates StudentCourse status from "not_taken" to "studying"
         # for placeholder courses (IS1, FE2, GSE1, etc.) when the student's
         # timetable shows they're studying a course that fulfills it.
-        self.stdout.write("Resolving elective placeholders...")
         from core.services.elective_resolver import resolve_elective_placeholders
 
         successful_outcomes = [outcome for outcome in outcomes if outcome["ok"]]
-        programs_in_batch = {
-            outcome["program"] for outcome in successful_outcomes if outcome["program"]
-        }
+        # What is studied now is the running term's, and only its own timetable can tell it.
+        resolvable = [
+            outcome
+            for outcome in successful_outcomes
+            if of == running and outcome["schedule_state"] != EMPTY_NOT_USED
+        ]
+        programs_in_batch = {outcome["program"] for outcome in resolvable if outcome["program"]}
+        if resolvable:
+            self.stdout.write("Resolving elective placeholders...")
         total_resolved = 0
         total_updates = 0
         for prog in sorted(programs_in_batch):
             if not prog:
                 continue
             successful_student_ids, verified_snapshots = _elective_scope_for_program(
-                successful_outcomes,
+                resolvable,
                 prog,
             )
             if not successful_student_ids:
@@ -807,6 +824,14 @@ class Command(BaseCommand):
                 f"Done. {len(successful_outcomes)} succeeded, {len(failed_ids)} not scraped."
             )
         )
+        left = sum(outcome["schedule_state"] == EMPTY_NOT_USED for outcome in successful_outcomes)
+        if left:
+            self.stdout.write(
+                self.style.WARNING(
+                    f"{left} student(s) have no timetable in the portal's answer. It does not say "
+                    f"of which term, so what is recorded for them in {of} was left as it is."
+                )
+            )
         advisor_changed = sum(
             1 for outcome in successful_outcomes if outcome.get("advisor_changed")
         )
@@ -875,8 +900,7 @@ class Command(BaseCommand):
         save_html: bool,
         debug_dir: str,
         *,
-        empty_snapshot_year: str = "",
-        empty_snapshot_term: str = "",
+        of: real_sections.Term,
     ) -> StudentScrapeOutcome:
         """Return an attributed success/failure outcome for one student."""
         async with sem:
@@ -916,8 +940,7 @@ class Command(BaseCommand):
                             timetable_html,
                             program,
                             section,
-                            empty_snapshot_year=empty_snapshot_year,
-                            empty_snapshot_term=empty_snapshot_term,
+                            of=of,
                         )
                         logger.info("[TT-LINK] %s: %s", student_id, bridge_res)
 

@@ -14,9 +14,9 @@ from core.models import (
     ProgrammeRequirement,
     Student,
     StudentCourse,
-    StudentTermSection,
     TermSection,
 )
+from core.services import real_sections
 from core.services.access.catalogue import STUDENTS_VIEW
 from core.services.advisor_actions import handoff_for, handoff_for_question
 from core.services.advisor_clarification import clarification_for
@@ -948,33 +948,22 @@ def _current_term_registrations(student_id: int, passed: set[str]) -> dict[str, 
     Timetable Builder reads the same table via get_student_term_baseline). The
     plan-status ``studying`` set cannot represent retakes: a course passed in an
     earlier term and re-registered now keeps status='passed' there, so it would
-    silently vanish from a registration answer. Registrations are read for the
-    student's latest (academic_year, term) — the chat's configured term is the
-    term being planned FOR and may differ from the term being studied.
+    silently vanish from a registration answer. They are those of the RUNNING
+    term: the chat's configured term is the one being planned FOR, and the
+    registrations of that one can be on file while this one is still studied.
     """
-    latest = (
-        StudentTermSection.objects.filter(
-            student_id=student_id,
-            source="scraper_timetable",
-            term_section__scenario__isnull=True,
+    academic_year, term = real_sections.running()
+    baseline = [
+        row
+        for row in get_student_term_baseline(
+            student_id, academic_year, term, snapshot=Snapshot.REGISTERED
         )
-        .order_by("-academic_year", "-term")
-        .values_list("academic_year", "term")
-        .first()
+        if str(row.get("source") or "") == "scraper_timetable"
+    ]
+    on_file = bool(baseline)
+    baseline = append_unmapped_studying_courses(
+        student_id, baseline, academic_year=academic_year, term=term
     )
-    if latest is not None:
-        academic_year, term = latest
-        baseline = [
-            row
-            for row in get_student_term_baseline(
-                student_id, academic_year, term, snapshot=Snapshot.REGISTERED
-            )
-            if str(row.get("source") or "") == "scraper_timetable"
-        ]
-    else:
-        academic_year = term = None
-        baseline = []
-    baseline = append_unmapped_studying_courses(student_id, baseline)
 
     by_section: dict[tuple[str, str], dict[str, Any]] = {}
     for row in baseline:
@@ -1002,7 +991,7 @@ def _current_term_registrations(student_id: int, passed: set[str]) -> dict[str, 
     return {
         "academic_year": academic_year,
         "term": term,
-        "source": "timetable_sections" if latest is not None else "plan_status_fallback",
+        "source": "timetable_sections" if on_file else "plan_status_fallback",
         "registered_course_count": len(credits_by_course),
         "registered_credit_hours": sum(credits_by_course.values()),
         "registrations": registrations[:_MAX_CONTEXT_COURSES],

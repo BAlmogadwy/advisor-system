@@ -69,6 +69,8 @@ def _make_students_and_courses() -> None:
     for cc in ("EXR101", "EXR102", "EXR201"):
         for label in ("M1", "M2", "F1"):
             TermSection.objects.create(
+                academic_year="1447",
+                term="2",
                 course_code=cc,
                 course_number=cc[-3:],
                 course_key=cc,
@@ -523,6 +525,8 @@ def _make_rebalance_fixture() -> tuple[list[str], list[str]]:
     for cc in course_codes:
         for label in ("M1", "M2"):
             ts = TermSection.objects.create(
+                academic_year="1447",
+                term="2",
                 course_code=cc,
                 course_number=cc[-3:],
                 course_key=cc,
@@ -543,6 +547,8 @@ def _make_rebalance_fixture() -> tuple[list[str], list[str]]:
                 student_id += 1
         for label in ("F1", "F2"):
             ts = TermSection.objects.create(
+                academic_year="1447",
+                term="2",
                 course_code=cc,
                 course_number=cc[-3:],
                 course_key=cc,

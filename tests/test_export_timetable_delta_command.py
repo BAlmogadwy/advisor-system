@@ -23,6 +23,7 @@ from core.models import (
     TimetableScenario,
 )
 from core.services.timetable_delta import canonical_state_document, state_sha256
+from tests.section_terms import term_of
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -44,6 +45,7 @@ def _section(number: str, section: str = "A", **overrides) -> TermSection:
         "section": section,
         "source_tag": "scraper_timetable",
         "source_file": "C:/private/local-source.xlsx",
+        **term_of(overrides.get("scenario")),
     }
     values.update(overrides)
     return TermSection.objects.create(**values)

@@ -99,7 +99,7 @@ class Command(BaseCommand):
 
         # Reported by BOTH the dry run and the apply, from the same function, so
         # what an operator reads is what the write will do.
-        disagreements = check_time_disagreements(plan)
+        disagreements = check_time_disagreements(plan, year, term)
         if disagreements:
             self.stdout.write(
                 self.style.WARNING(

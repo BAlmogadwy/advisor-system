@@ -140,8 +140,10 @@ def written():
 
 
 def global_section(label, *, code="AI201", program="AI"):
-    """A registrar section: no scenario, linked to the board's programme."""
+    """A registrar section: no scenario, of the board's term, linked to its programme."""
     ts = TermSection.objects.create(
+        academic_year="1448",
+        term="2",
         scenario=None,
         course_key=code,
         course_code=code,

@@ -53,6 +53,7 @@ from tests.one_teacher_support import (
     scenario,
     section,
 )
+from tests.section_terms import term_of
 
 pytestmark = pytest.mark.django_db
 
@@ -323,6 +324,7 @@ def test_a_section_owned_by_another_scenario_or_by_none_is_never_touched():
     for owner, code in cases:
         sections[code] = TermSection.objects.create(
             scenario=owner,
+            **term_of(owner),
             course_key=code,
             course_code=code,
             course_number=code,

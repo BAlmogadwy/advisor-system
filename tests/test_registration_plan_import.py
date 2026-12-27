@@ -29,6 +29,7 @@ from core.services.registration_plan_import import (
     build_plan,
     parse_meetings,
 )
+from tests.section_terms import offer_again
 
 pytestmark = pytest.mark.django_db
 
@@ -45,6 +46,8 @@ def _section(
     section: str = "M1",
 ) -> TermSection:
     ts = TermSection.objects.create(
+        academic_year=YEAR,
+        term=TERM,
         course_code=course[:2],
         course_number=course[2:],
         course_key=course,
@@ -232,7 +235,7 @@ def test_a_scenario_owned_section_is_never_a_match_target(world: SectionWorld) -
 
     scenario = TimetableScenario.objects.create(academic_year=YEAR, term=TERM, name="draft")
     draft = _section("CHEM101", [("MON", "08:00", "09:15")], "M1")
-    TermSection.objects.filter(pk=draft.pk).update(scenario=scenario)
+    TermSection.objects.filter(pk=draft.pk).update(scenario=scenario, academic_year="", term="")
 
     plan = build_plan(
         _rosters(("CHEM101", "AI:S1", "Mon 08:00-09:15", "", "-", 1, "")),
@@ -434,6 +437,7 @@ def test_the_source_records_the_term_that_was_actually_written(world: SectionWor
     """`source` is a row only provenance marker — the field an operator uses to
     find and undo this import. It was a hardcoded literal, so a 1449/2 import
     claimed to be `registration_plan_1448_t1`."""
+    offer_again("1449", "2")
     plan = build_plan(
         _rosters(("AI331", "AI:S1", "Mon 09:00-10:15; Wed 09:00-10:15", "", "-", 1, "")),
         _detail((700001, "AI", "AI331", "Core", "AI:S1", "", "", "", "")),
@@ -795,6 +799,7 @@ def test_the_same_section_twice_for_one_student_is_one_seat(world: SectionWorld)
 
 
 def test_the_term_written_is_the_term_asked_for(world: SectionWorld) -> None:
+    offer_again("1449", "2")
     plan = build_plan(
         _rosters(("AI331", "AI:S1", "Mon 09:00-10:15; Wed 09:00-10:15", "", "-", 1, "")),
         _detail((700001, "AI", "AI331", "Core", "AI:S1", "", "", "", "")),
@@ -804,6 +809,19 @@ def test_the_term_written_is_the_term_asked_for(world: SectionWorld) -> None:
     apply_plan(plan, "1449", "2")
     row = StudentTermSection.objects.get(student_id=700001)
     assert (row.academic_year, row.term) == ("1449", "2")
+    assert (row.term_section.academic_year, row.term_section.term) == ("1449", "2")
+
+
+def test_a_plan_is_not_seated_in_the_sections_of_another_term(world: SectionWorld) -> None:
+    """The same course at the same times runs in the term before; next term's list is not here."""
+    plan = build_plan(
+        _rosters(("AI331", "AI:S1", "Mon 09:00-10:15; Wed 09:00-10:15", "", "-", 1, "")),
+        _detail((700001, "AI", "AI331", "Core", "AI:S1", "", "", "", "")),
+        "1449",
+        "2",
+    )
+    assert not plan.ok
+    assert plan.links == []
 
 
 # ── the parser ───────────────────────────────────────────────────

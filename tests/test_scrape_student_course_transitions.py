@@ -4,7 +4,7 @@ import pytest
 from django.db import connection, models
 from django.test.utils import CaptureQueriesContext
 
-from core.management.commands.scrape_students import _process_student
+from core.management.commands import scrape_students
 from core.models import (
     Course,
     Student,
@@ -14,13 +14,25 @@ from core.models import (
     TermSectionMeeting,
     TermSectionProgram,
 )
+from core.services.academic_settings import save_defaults
 from core.services.course_classifier import parse_course_result
+from core.services.real_sections import Term
 from core.services.virtual_advisor import build_verified_student_context
 
 pytestmark = pytest.mark.django_db
 
 _STUDENT_ID = 990_202
 _TARGET_CODE = "VX101"
+
+
+@pytest.fixture(autouse=True)
+def _one_term_is_running_and_planned(db: None) -> None:
+    save_defaults(1448, 1, 1448, 1)
+
+
+def _process_student(*pages: str, program: str, section: str) -> dict:
+    running = Term("1448", "1")
+    return scrape_students._process_student(*pages, program=program, section=section, of=running)
 
 
 def _study_html(*, target_letter: str, target_mark: str) -> str:

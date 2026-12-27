@@ -17,6 +17,7 @@ from django.urls import reverse
 
 from core.models import Course, Prerequisite, ProgrammeRequirement, Student, StudentCourse
 from core.services import student_otp
+from core.services.academic_settings import save_defaults
 from core.services.rbac import ensure_role_groups
 from core.services.student_home_cards import gpa_band
 from core.services.student_plan_page import recommended_codes
@@ -199,14 +200,11 @@ def test_no_term_is_claimed_for_the_recommendations(student):
     ],
 )
 def test_the_suggestions_are_what_the_planner_recommends_for_the_same_term(
-    student, monkeypatch, planned, language, said
+    student, planned, language, said
 ):
     """OWNER, 2026-12-26: a plan for the running term rests on passed courses alone. Only for a
     later term are the courses being studied over by then."""
-    settings = {"currentYear": 1448, "currentTerm": 1}
-    settings |= {"academic_year": planned[0], "term": planned[1]}
-    monkeypatch.setattr("core.services.academic_settings.load_defaults", lambda: settings)
-    monkeypatch.setattr("core.student_auth_views.load_defaults", lambda: settings)
+    save_defaults(*planned, 1448, 1)
     sid = 4460001
     Student.objects.create(student_id=sid, name="Fourth year", program=PROG, section="M")
     StudentCourse.objects.create(
@@ -308,6 +306,8 @@ def _register(student_id, code, year, term, credits=3, section="M1", meetings=3)
         defaults={"programme_term": 5, "credit_hours": credits, "type": "Mandatory"},
     )
     ts = TermSection.objects.create(
+        academic_year=str(year),
+        term=str(term),
         course_code=code[:2],
         course_number=code[2:],
         course_key=code,

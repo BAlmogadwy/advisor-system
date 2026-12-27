@@ -75,6 +75,8 @@ def branch_section_world() -> dict[str, Any]:
 
     def make_section(label: str, meeting: tuple[str, str, str] | None) -> None:
         section = TermSection.objects.create(
+            academic_year="1448",
+            term="1",
             course_code=COURSE_CODE,
             course_number=COURSE_CODE,
             course_key=COURSE_CODE,
@@ -326,7 +328,6 @@ def test_snapshot_writer_drops_other_branch_section_ids(
         "1",
         [sections["M1"].id, sections["YM4"].id, sections["YF4"].id],
         source="scraper_timetable",
-        replace_source_across_terms="scraper_timetable",
     )
 
     assert result == {"inserted": 1, "excluded_other_branch": 2}

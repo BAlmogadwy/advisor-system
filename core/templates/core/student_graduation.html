@@ -140,6 +140,16 @@
       </div>
     {% endif %}
 
+    {% if grad.studied_before_planning_baseline.courses %}
+      <div class="student-grad-current-assumption mt-2" id="studentGradStudiedNow">
+        <strong>{% if LANGUAGE_CODE == 'ar' %}ماذا عن المقررات التي تدرسها الآن؟{% else %}What about the courses you are taking now?{% endif %}</strong>
+        <span>{% if LANGUAGE_CODE == 'ar' %}يبدأ التقدير بعد الفصل <bdi dir="ltr">{{ grad.studied_before_planning_baseline.academic_year }}/{{ grad.studied_before_planning_baseline.term }}</bdi>، ويفترض اجتيازك مقرراته. ولا تُحتسب ضمن المقررات المجتازة أعلاه حتى تظهر نتائجها:{% else %}The estimate starts after <bdi dir="ltr">{{ grad.studied_before_planning_baseline.academic_year }}/{{ grad.studied_before_planning_baseline.term }}</bdi> and assumes you pass its courses. They are not counted as passed above until their results are in:{% endif %}</span>
+        <span class="student-grad-code-list">
+          {% for course in grad.studied_before_planning_baseline.courses %}{% include "core/partials/_course_code.html" with c=course only %}{% endfor %}
+        </span>
+      </div>
+    {% endif %}
+
     <p class="student-guidance-note mb-0 mt-2">
       {% if LANGUAGE_CODE == 'ar' %}هذا تقدير آلي لإكمال متطلبات الخطة، وليس موعدًا رسميًا للتخرج ولا قرارًا باستيفاء شروطه. كما أنه لا يؤكد طرح المقررات أو الشُعب، ولا توفر المقاعد، ولا السماح بالتسجيل.{% else %}This simulates completion of degree-plan requirements; it is not an official graduation date or graduation-eligibility decision. It does not guarantee course offerings, sections, seats, or registration permission.{% endif %}
     </p>

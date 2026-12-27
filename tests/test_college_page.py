@@ -29,6 +29,7 @@ from core.models import (
     TermSectionProgram,
 )
 from core.services import college_page, people_names
+from core.services.real_sections import Term
 from core.services.student_timetable_ingest import _ensure_term_section
 from tests.test_section_instructor_import import _row
 
@@ -110,7 +111,8 @@ def test_a_page_makes_sections_with_times_seats_and_teachers():
     ("header", "code"),
     [
         (head(year="1447 هـ"), "OTHER_TERM"),
-        (head(term="الثاني"), "OTHER_TERM"),
+        (head(term="الصيفي"), "OTHER_TERM"),
+        (head(year="1449 هـ"), "OTHER_TERM"),
         (head(side=""), "NO_HEADER"),
         (head(year=""), "NO_HEADER"),
         ("", "NO_HEADER"),
@@ -209,7 +211,12 @@ def test_a_section_the_page_closed_is_named_and_marked_and_keeps_what_it_has():
     read(page(section(), section("M2", AHMAD, serial="2"), section("M4", HUDA, serial="4")))
     two = TermSection.objects.get(section="M2")
     TermSection.objects.create(
-        course_code="CS", course_number="111", course_key="CS111", section="M5"
+        academic_year="1448",
+        term="1",
+        course_code="CS",
+        course_number="111",
+        course_key="CS111",
+        section="M5",
     )
     for number, source, year, term in (
         (4400001, "scraper_timetable", "1448", "1"),
@@ -332,6 +339,45 @@ def test_a_page_of_one_department_says_which():
     assert college_page.preview(page(section()))["page"]["department"] == ""
 
 
+def test_the_page_of_the_next_term_is_read_beside_this_ones():
+    """While the exams of this term are held. The same label in both is two sections."""
+    read(page(section()))
+    held = TermSection.objects.get()
+    sit = {"student_id": 1, "academic_year": "1448", "term": "1", "source": "scraper_timetable"}
+    StudentTermSection.objects.create(term_section=held, **sit)
+    next_page = page(
+        section(teacher=AHMAD, sun="", mon="13:00-14:15", capacity="40"),
+        section("M2", HUDA, serial="2"),
+        header=head(term="الثاني"),
+    )
+    shown = college_page.preview(next_page)
+    assert (shown["page"]["year"], shown["page"]["term"]) == (1448, 2)
+    assert (shown["impact"]["sections_new"], shown["impact"]["sections_existing"]) == (2, 0)
+    # M1 of this term has another teacher and other times: nothing of it is replaced.
+    assert (shown["page"]["teachers_replaced"], shown["page"]["times_changed"]) == (0, 0)
+    read(next_page)
+
+    held.refresh_from_db()
+    assert (held.academic_year, held.term, held.available_capacity) == ("1448", "1", 24)
+    assert set(held.meetings.values_list("day", "start_time")) == {
+        ("SUN", "10:30"),
+        ("WED", "10:30"),
+    }
+    assert held.student_sections.count() == 1
+    later = TermSection.objects.get(term="2", section="M1")
+    assert (later.academic_year, later.available_capacity) == ("1448", 40)
+    assert set(later.meetings.values_list("day", "start_time")) == {
+        ("MON", "13:00"),
+        ("WED", "10:30"),
+    }
+    taught = SectionInstructor.objects.filter(section="M1").order_by("term")
+    assert [(one.term, one.instructor.full_name) for one in taught] == [("1", SALEM), ("2", AHMAD)]
+    # This term's page again: the next term's section is not missing from it.
+    again = college_page.preview(page(section()))
+    assert (again["page"]["not_on_page"], again["impact"]["sections_existing"]) == (0, 1)
+    assert again["page"]["teachers_replaced"] == 0
+
+
 def test_another_teacher_on_the_page_replaces_the_first():
     read(page(section()))
     shown = college_page.preview(page(section(teacher=AHMAD)))
@@ -346,7 +392,8 @@ def test_the_students_timetable_brings_the_room_to_the_same_section():
         {"day": day, "start_time": "10:30", "end_time": "11:45", "room": "B7"}
         for day in ("SUN", "WED")
     ]
-    found = _ensure_term_section("CS111", "CS", "111", NEW_COURSE, "M1", meetings)
+    of = Term("1448", "1")
+    found = _ensure_term_section("CS111", "CS", "111", NEW_COURSE, "M1", meetings, of=of)
     assert found == TermSection.objects.get().pk
     assert times() == {("SUN", "10:30", "11:45", "B7"), ("WED", "10:30", "11:45", "B7")}
 
@@ -388,6 +435,34 @@ def test_an_elective_of_this_term_gets_its_programme_and_old_links_stay():
     TermSectionProgram.objects.update(program="CS")
     read(raw)
     assert programmes("M1") == {"CS"}
+
+
+@pytest.mark.parametrize(
+    ("term", "word", "offered", "adds"),
+    [("1", "الأول", {"AI": "observed"}, 0), ("2", "الثاني", {"AI": "import", "AI2": "import"}, 1)],
+)
+def test_what_the_first_students_show_is_not_all_a_section_of_the_next_term_is_for(
+    term, word, offered, adds
+):
+    """In the running term everybody has registered: who sits in a section shows whom it is for."""
+    for program in ("AI", "AI2"):
+        plan(program, "CS111", "FUNDAMENTALS OF PROGRAMMING")
+    row = TermSection.objects.create(
+        academic_year="1448", term=term, course_key="CS111", section="M1", course_name=NEW_COURSE
+    )
+    TermSectionProgram.objects.create(term_section=row, program="AI")
+    raw = page(section(course_name=NEW_COURSE), header=head(term=word))
+    shown = college_page.preview(raw)
+    assert shown["impact"]["membership_adds"] == adds
+    assert shown["impact"]["programme_assignments_effective"] == len(offered)
+    assert shown["preview_rows"][0]["effective_programs"] == sorted(offered)
+    read(raw)
+    assert dict(row.program_links.values_list("program", "assignment_source")) == offered
+    # What a page or a person has given stays: the plans add nothing to it the next time.
+    row.program_links.filter(program="AI2").delete()
+    row.program_links.update(assignment_source="import")
+    read(raw)
+    assert programmes("M1") == {"AI"}
 
 
 # ── Names ────────────────────────────────────────────────────────
