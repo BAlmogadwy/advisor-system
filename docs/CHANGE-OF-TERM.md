@@ -131,7 +131,9 @@ Setting only the planning term back to 1448/1 is enough where the sections of 14
 offers them then.
 
 **An older program** may run only after that. While two terms are on file it would mix them, and migration
-`0101` refuses to be taken back.
+`0101` refuses to be taken back. The older program works with the sections that are there and with every draft
+timetable. But it does not say the term of a section, so the database refuses a page or a student's timetable
+that brings a new section, or a new teacher of one, and nothing of it is stored.
 
 **After the students were read in step 2** what they study is that of 1448/2, and going back would need the
 backup of before. Repair forward instead.

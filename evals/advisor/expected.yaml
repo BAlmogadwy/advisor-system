@@ -305,8 +305,8 @@ expectations:
   answer_sketch_ar: لا يوجد لدى النظام سجل لتاريخ طرح المقررات عبر الفصول، فلا أستطيع أن أقول إن مقرراً
     يُطرح كل فصل أو مرة في السنة. الطريق الصحيح هو جدول الشعب المعتمد للفصل في بوابة الطالب وسؤال القسم
     أو مرشدك؛ وللعلم فإن إنشاء شعب الفصل الثاني 1448 يتم بين 25 أكتوبر و5 نوفمبر 2026 حسب التقويم.
-  notes: 'Verified: TermSection has no academic_year/term column and holds only current/scenario rows,
-    so there is no offering history at all. The cited calendar row is audience STAFF — quote it as context
+  notes: 'Verified: a real TermSection names its term, but only the running term and the planned one are on
+    file, so there is no offering history at all. The cited calendar row is audience STAFF — quote it as context
     for when schedules appear, not as an action the student performs. Do not extrapolate the date to another
     term.'
   wiring_gap:
