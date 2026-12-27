@@ -13,7 +13,13 @@ and how each change was checked. How a change gets online is in
   says which classes then clash and how many seats go missing. The class stays in its column with
   its real time on it, and the students' seating, the clashes and the Excel files count on that
   time. It can be locked there. An Optimise first puts back every class that is not, and says how
-  many before it starts and when it ends (migration `0099`, ADR-023).
+  many before it starts and when it ends (migration `0099`, ADR-023, #438).
+- **Split view shows every class of a cell.** By section number and by programme its tables drew
+  one class for each day and time. The others at that time stood nowhere, and nothing said so. Now
+  they stand one under the other in their cell, and each is selected, dragged, opened and locked
+  like any other. The cell is still blocked once, and a class can be let go anywhere on it. A class
+  that no table has a cell for is named above them. On a short screen the last lab times can be
+  scrolled to, which they could not before.
 
 ## 21 to 27 December 2026
 

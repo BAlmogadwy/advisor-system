@@ -204,7 +204,7 @@ test('two classes of a group at the same time, and a course without a time, are 
 
 test('a class the table has no cell for is named, never dropped in silence', async t => {
   const h = await splitView(t, { change: boards => { boards[2][0].day = 'SAT'; } });
-  assert.deepEqual(notes(h).slice(1), ['Not placed yet: STAT101', 'No cell in this table: CS112 S1 SAT 09:00–10:15']);
+  assert.deepEqual(notes(h).slice(1), ['Not placed yet: STAT101', 'No cell in these tables: CS112 S1 SAT 09:00–10:15']);
   assert.deepEqual(cards(h).filter(line => line.startsWith('CS112')), ['CS112 S1 TUE 09:00']);
 });
 

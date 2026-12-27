@@ -78,7 +78,7 @@ test('split renders all English meetings in continuous three-hour lecture cells'
     placementShortLabel: p => `${p.course_code} ${p.section}`,
   });
   vm.runInContext(slice(split, 'function splitSeatLimit(', 'function splitBoardLanes('), context);
-  vm.runInContext(slice(split, 'const columnStart = ', 'function toMinutes('), context);
+  vm.runInContext(slice(split, 'const columnStart = ', 'function durationMinutes('), context);
   vm.runInContext(slice(split, 'function renderGridHTML(', 'function bindPaneControls('), context);
   const placements = h.policy.patterns[0].meetings.map((row, index) => ({ ...row, id: index + 1, course_code: 'ENG101', section: 'S1' }));
   const html = String(context.renderGridHTML([{ start: '09:00', end: '10:15' }], placements, new Map(), 'lect'));

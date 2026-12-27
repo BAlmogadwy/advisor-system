@@ -156,9 +156,16 @@ workspace.
   it.
 - **A drop** takes the time of the row under the pointer, and a lab the lab time drawn
   in that row, the suggested one first. The table of lab times stays under the week,
-  folded until it is needed (block mode, or a suggestion only it can show).
+  folded until it is needed (block mode, or a suggestion only it can show). It holds
+  the labs at those times; a lab at another time is in the week alone.
 - **A planned section** dropped on a week shows its possible places to choose from: a
   row does not say how long its class is.
+- **By programme or by section number** a pane has a table for each kind of class:
+  lectures, English and labs. Classes at the same time stand one under the other in
+  their cell, as in a week. Each is selected, dragged, opened and locked like any other;
+  the cell has one block button and is one place to drop on.
+- **Every class of the tab is drawn** in each of the three views, or named above the
+  tables when none of them has a cell for it.
 
 ## What does not use the groups
 
@@ -180,6 +187,9 @@ by hand is the lanes' own.
 - `tests/test_timetable_group_week.py`: the page's drawing rules against the Excel's.
 - `tests/frontend/timetable-student-groups.test.cjs`: the workspace with its groups.
 - `tests/frontend/timetable-split-groups.test.cjs`: split view with its groups.
+- `tests/frontend/timetable-split-cells.test.cjs`,
+  `tests/test_timetable_split_cells_browser.py`: split view's cells of several classes,
+  and that no class is left out in any of the three views.
 - `tests/test_timetable_workspace_groups_browser.py`,
   `tests/test_timetable_split_groups_browser.py`: the two pages in a real browser.
 - `tests/fixtures/per_plan_export_digests.json` still holds the time packing, which
