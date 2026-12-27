@@ -430,10 +430,15 @@
     done: in the planners, the suggestions, "Missing High Priority" and the graduation forecasts.
     The pages say so and name them. The staff planner and the dashboard open with that rule and keep
     their switch. In the running term only passed courses open others, as before (ADR-018).
-  - A read of the students' pages is for one term. A page of another term is refused. The marks
+  - A read of the students' pages is for one term. A page of another term is refused. The results
     on it are taken whatever the term; what is being studied and the registered hours are taken for the
     running term alone. An empty timetable names no term, so while two terms are open it is not
     used for the running one.
+  - A result that comes while the next term is planned ends its course, so a course that was failed
+    is not counted as done by then. The portal shows a course being taken again with its old
+    mark, so only a result that was not there before is one of now (20,329 of 20,329 courses kept
+    theirs from September to December). An elective's result is posted under the plan's own row:
+    it ends the course outside the plan that `elective_row_filling` counts for that row.
   - A saved exam timetable stays with the term its students were counted in, and refuses the lists
     of another. A file for publishing holds one term.
   - A teacher is linked to a section of one term, so nobody's hours of one term count in the next.

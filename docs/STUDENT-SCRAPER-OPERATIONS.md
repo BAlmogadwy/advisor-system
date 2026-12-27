@@ -175,8 +175,8 @@ shows whether the portal has moved on to the next term already.
 
 | What the page says | A run of the running term | A run of the next term |
 |---|---|---|
-| Results of the study plan | written | written: a course passed now is passed |
-| Courses being studied, registered hours | written | left as they are: they are the running term's |
+| Results of the study plan | written | written, and a course whose result has come is no longer studied |
+| Courses being studied, registered hours | written | left as they are, less the courses that have ended: they are the running term's |
 | The registered sections | those of the running term | those of the next term, beside the running one's |
 | No timetable at all | while only one term is open: the student has none. While the next one is planned: not used, because the page does not say of which term it is | the student has none in the next term |
 
