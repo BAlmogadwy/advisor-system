@@ -35,7 +35,7 @@ from core.services.audit import (
 )
 from core.services.exam_rosters import (
     ExportRefused,
-    ListsTermMismatch,
+    ListsUnavailable,
     RosterModel,
     build_roster_model,
     limited_to,
@@ -144,15 +144,9 @@ def _json_body(request: HttpRequest) -> object:
 def _handled(exc: Exception) -> JsonResponse:
     if isinstance(exc, ExamTimetableRun.DoesNotExist):
         return _error(404, "not_found", "Run not found")
-    if isinstance(exc, ListsTermMismatch):
-        # The two terms, so the dialog can say them in the page's language.
-        return _error(
-            exc.status,
-            exc.code,
-            str(exc),
-            live_term=list(exc.live),
-            saved_term=list(exc.saved),
-        )
+    if isinstance(exc, ListsUnavailable):
+        # The term, so the dialog can say it in the page's language.
+        return _error(exc.status, exc.code, str(exc), term=list(exc.of))
     if isinstance(exc, ExportRefused):
         return _error(exc.status, exc.code, str(exc))
     if isinstance(exc, ExportOptionsError):

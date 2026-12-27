@@ -22,7 +22,7 @@ from core.services.exam_timetable import (
     build_plan_term_buckets,
     select_exam_course_enrollments,
 )
-from tests.exam_source_factory import scraped_exam_registration
+from tests.exam_source_factory import EXAM_TERM, scraped_exam_registration
 
 pytestmark = pytest.mark.django_db
 FUNDAMENTALS = "Fundamentals of Programming"
@@ -109,27 +109,27 @@ def test_preview_uses_shared_identity_and_groups_equal_names_across_plans(course
 
 def test_online_flag_respects_selected_plans_for_the_same_identity(courses):
     ProgrammeRequirement.objects.filter(program="DS2").update(is_online=True)
-    _, all_meta = build_enrolled_sets_with_meta()
+    _, all_meta = build_enrolled_sets_with_meta(of=EXAM_TERM)
     assert _entry(all_meta, FUNDAMENTALS)["is_online"] is True
-    _, selected_meta = build_enrolled_sets_with_meta(programs=["AI2"])
+    _, selected_meta = build_enrolled_sets_with_meta(programs=["AI2"], of=EXAM_TERM)
     assert _entry(selected_meta, FUNDAMENTALS)["is_online"] is False
 
 
 @pytest.mark.parametrize("name,expected", [(FUNDAMENTALS, {1, 2}), (PROGRAMMING, {3, 4, 5})])
 def test_one_retained_variant_never_takes_other_variant_students(courses, name, expected):
-    enrolled, meta = build_enrolled_sets_with_meta()
+    enrolled, meta = build_enrolled_sets_with_meta(of=EXAM_TERM)
     entry = _entry(meta, name)
-    selected, _ = select_exam_course_enrollments([entry], enrolled, meta)
+    selected, _ = select_exam_course_enrollments([entry], enrolled, meta, of=EXAM_TERM)
     assert selected == {entry["course_code"]: expected}
 
 
 def test_selection_tracks_identity_when_filtered_display_number_changes(courses):
-    _, all_meta = build_enrolled_sets_with_meta()
+    _, all_meta = build_enrolled_sets_with_meta(of=EXAM_TERM)
     entry = _entry(all_meta, PROGRAMMING)
     assert entry["course_code"] == "CS111 (2)"
-    enrolled, meta = build_enrolled_sets_with_meta(programs=["AI"], sections=["F"])
+    enrolled, meta = build_enrolled_sets_with_meta(programs=["AI"], sections=["F"], of=EXAM_TERM)
     assert set(enrolled) == {"CS111"}
-    selected, selected_meta = select_exam_course_enrollments([entry], enrolled, meta)
+    selected, selected_meta = select_exam_course_enrollments([entry], enrolled, meta, of=EXAM_TERM)
     assert selected == {"CS111 (2)": {3, 5}}
     assert selected_meta["CS111 (2)"]["enrolled_count"] == 2
 
@@ -146,20 +146,24 @@ def test_selection_tracks_identity_when_filtered_display_number_changes(courses)
     ],
 )
 def test_unmatched_or_inconsistent_identity_is_rejected(courses, change):
-    enrolled, meta = build_enrolled_sets_with_meta()
+    enrolled, meta = build_enrolled_sets_with_meta(of=EXAM_TERM)
     with pytest.raises(ValueError):
-        select_exam_course_enrollments([{**_entry(meta, PROGRAMMING), **change}], enrolled, meta)
+        select_exam_course_enrollments(
+            [{**_entry(meta, PROGRAMMING), **change}], enrolled, meta, of=EXAM_TERM
+        )
 
 
 def test_duplicate_identity_cannot_be_scheduled_under_two_display_codes(courses):
-    enrolled, meta = build_enrolled_sets_with_meta()
+    enrolled, meta = build_enrolled_sets_with_meta(of=EXAM_TERM)
     entry = _entry(meta, PROGRAMMING)
     with pytest.raises(ValueError, match="more than once"):
-        select_exam_course_enrollments([entry, {**entry, "course_code": "CS111"}], enrolled, meta)
+        select_exam_course_enrollments(
+            [entry, {**entry, "course_code": "CS111"}], enrolled, meta, of=EXAM_TERM
+        )
 
 
 def test_plan_buckets_respect_identity_and_selected_programs(courses):
-    enrolled, meta = build_enrolled_sets_with_meta()
+    enrolled, meta = build_enrolled_sets_with_meta(of=EXAM_TERM)
     buckets, _ = build_plan_term_buckets(set(enrolled), meta, programs=["AI2"])
     assert buckets == {("AI2", 1): {"CS111 (1)"}}
 
@@ -185,7 +189,7 @@ def test_scraped_sections_without_student_courses_use_same_plan_name_identity(co
             term_section=section,
             source="scraper_timetable",
         )
-    enrolled, meta = build_enrolled_sets_with_meta()
+    enrolled, meta = build_enrolled_sets_with_meta(of=EXAM_TERM)
     assert enrolled[_entry(meta, FUNDAMENTALS)["course_code"]] == {1, 2}
     assert enrolled[_entry(meta, PROGRAMMING)["course_code"]] == {3, 5}
 
@@ -193,7 +197,7 @@ def test_scraped_sections_without_student_courses_use_same_plan_name_identity(co
 # Pins the greedy path (the rollback); the solver path is test_exam_optimise_http.py.
 @pytest.mark.usefixtures("greedy_optimise")
 def test_build_draft_save_optimize_and_reload_keep_single_variant_and_scope(courses, admin_client):
-    _, meta = build_enrolled_sets_with_meta()
+    _, meta = build_enrolled_sets_with_meta(of=EXAM_TERM)
     selected = _entry(meta, PROGRAMMING)
     payload = {
         "label": "Identity regression",
@@ -255,7 +259,7 @@ def test_build_draft_save_optimize_and_reload_keep_single_variant_and_scope(cour
 
 
 def test_multistart_preserves_selected_identity_and_scope(courses):
-    _, meta = build_enrolled_sets_with_meta()
+    _, meta = build_enrolled_sets_with_meta(of=EXAM_TERM)
     selected = _entry(meta, PROGRAMMING)
     report = run_multistart(
         label="Identity candidates",
@@ -267,6 +271,7 @@ def test_multistart_preserves_selected_identity_and_scope(courses):
         selected_course_entries=[selected],
         seeds=[1, 2],
         assign_rooms=False,
+        of=EXAM_TERM,
     )
     assert report.candidates_by_role
     for run in ExamTimetableRun.objects.all():
@@ -285,6 +290,7 @@ def test_draft_removing_one_variant_does_not_invent_conflicts(courses, admin_cli
         days=["Sun", "Mon"],
         periods=["08:00-10:00"],
         assign_rooms=False,
+        of=EXAM_TERM,
     )
     # Student 1 takes Fundamentals and EX101. Programming I has different students.
     retained = [
@@ -305,7 +311,7 @@ def test_draft_removing_one_variant_does_not_invent_conflicts(courses, admin_cli
 
 
 def test_build_rejects_disagreement_between_selected_codes_and_identities(courses):
-    _, meta = build_enrolled_sets_with_meta()
+    _, meta = build_enrolled_sets_with_meta(of=EXAM_TERM)
     with pytest.raises(ValueError, match="must match"):
         build_exam_timetable(
             label="Invalid selection",
@@ -314,4 +320,5 @@ def test_build_rejects_disagreement_between_selected_codes_and_identities(course
             selected_courses=["CS111 (1)"],
             selected_course_entries=[_entry(meta, PROGRAMMING)],
             persist=False,
+            of=EXAM_TERM,
         )

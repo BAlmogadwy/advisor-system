@@ -1,4 +1,4 @@
-"""Only actual scraped registrations define exam population and term selection."""
+"""Only actual scraped registrations of the term asked for define the exam population."""
 
 import pytest
 from django.urls import reverse
@@ -9,14 +9,14 @@ from core.models import (
     ProgrammeRequirement,
     Student,
     StudentCourse,
-    StudentTermSection,
     TermSectionMeeting,
     TimetableScenario,
 )
 from core.services.course_identity import planner_course_key
 from core.services.exam_sections import resolve_exam_section_enrollment
 from core.services.exam_timetable import build_enrolled_sets_with_meta, build_exam_timetable
-from tests.exam_source_factory import scraped_exam_registration
+from core.services.real_sections import Term
+from tests.exam_source_factory import EXAM_TERM, scraped_exam_registration
 from tests.test_exam_export_source import export_client as export_client
 
 pytestmark = pytest.mark.django_db
@@ -47,28 +47,26 @@ def test_only_exact_scraper_source_is_enrollment(source):
     link.save(update_fields=["source"])
     course = Course.objects.create(course_code="STUDY999", description="Studying-only")
     StudentCourse.objects.create(student=actual, course=course, status="studying")
-    enrolled, _ = build_enrolled_sets_with_meta()
+    enrolled, _ = build_enrolled_sets_with_meta(of=EXAM_TERM)
     assert enrolled == {"CS101": {1}}
-    resolved = resolve_exam_section_enrollment({"CS102": {2}})
+    resolved = resolve_exam_section_enrollment({"CS102": {2}}, of=EXAM_TERM)
     assert resolved["CS102"][0]["mapping_status"] == "missing"
 
 
-@pytest.mark.parametrize(
-    "newer_source", ["registration_plan_1449_t1", "manual", "fallback_studying"]
-)
-def test_newer_non_scraped_term_cannot_replace_current_scraped_term(newer_source):
-    student = _student(1)
-    current = scraped_exam_registration(student, "CS101", year="1448", term="2")
-    future = scraped_exam_registration(student, "CS102", year="1449", term="1")
-    future.source = newer_source
-    future.save(update_fields=["source"])
-    old = scraped_exam_registration(student, "CS103", year="1448", term="1")
-    enrolled, _ = build_enrolled_sets_with_meta()
-    assert enrolled == {"CS101": {1}}
-    groups = resolve_exam_section_enrollment(enrolled)["CS101"]
-    assert groups[0]["term_section_id"] == current.term_section_id
-    assert (groups[0]["academic_year"], groups[0]["term"]) == ("1448", "2")
-    assert StudentTermSection.objects.filter(pk=old.pk).exists()
+@pytest.mark.parametrize("term", ["1", "2", "3"])
+def test_the_lists_are_those_of_the_term_asked_for_whatever_the_others_hold(term):
+    """The same course and label in three terms, each with a student of its own."""
+    links = {
+        number: scraped_exam_registration(_student(int(number)), "CS101", term=number)
+        for number in ("1", "2", "3")
+    }
+    of = Term("1448", term)
+    enrolled, meta = build_enrolled_sets_with_meta(of=of)
+    assert enrolled == {"CS101": {int(term)}}
+    assert (meta["CS101"]["academic_year"], meta["CS101"]["term"]) == of
+    [group] = resolve_exam_section_enrollment(enrolled, of=of)["CS101"]
+    assert group["term_section_id"] == links[term].term_section_id
+    assert (group["academic_year"], group["term"]) == of
 
 
 def test_scraper_registrations_work_without_any_student_course_rows_and_deduplicate_meetings():
@@ -84,9 +82,9 @@ def test_scraper_registrations_work_without_any_student_course_rows_and_deduplic
             room="FROOM",
         )
     assert not StudentCourse.objects.exists()
-    enrolled, _ = build_enrolled_sets_with_meta()
+    enrolled, _ = build_enrolled_sets_with_meta(of=EXAM_TERM)
     assert enrolled == {"CS101": {1}}
-    groups = resolve_exam_section_enrollment(enrolled)["CS101"]
+    groups = resolve_exam_section_enrollment(enrolled, of=EXAM_TERM)["CS101"]
     assert len(groups) == 1
     assert groups[0]["mapping_status"] == "ambiguous"
     assert groups[0]["student_count"] == 1
@@ -103,7 +101,7 @@ def test_no_scraped_population_is_empty_and_build_endpoint_does_not_save(export_
         link = scraped_exam_registration(student, course)
         link.source = source
         link.save(update_fields=["source"])
-    assert build_enrolled_sets_with_meta() == ({}, {})
+    assert build_enrolled_sets_with_meta(of=EXAM_TERM) == ({}, {})
     response = export_client.post(
         reverse("exam_timetable_build"),
         {
@@ -134,7 +132,7 @@ def test_plan_specific_identities_and_population_scope_are_preserved():
     excluded = _student(4, "AI2", "F")
     course = Course.objects.create(course_code="CS111", description="Unused studying name")
     StudentCourse.objects.create(student=excluded, course=course, status="studying")
-    enrolled, metadata = build_enrolled_sets_with_meta()
+    enrolled, metadata = build_enrolled_sets_with_meta(of=EXAM_TERM)
     by_identity = {
         metadata[code]["course_identity"]: students for code, students in enrolled.items()
     }
@@ -142,10 +140,12 @@ def test_plan_specific_identities_and_population_scope_are_preserved():
         planner_course_key("CS111", "Programming I"): {1, 2},
         planner_course_key("CS111", "Fundamentals of Programming"): {3},
     }
-    scoped, scoped_meta = build_enrolled_sets_with_meta(programs=["AI"], sections=["F"])
+    scoped, scoped_meta = build_enrolled_sets_with_meta(
+        programs=["AI"], sections=["F"], of=EXAM_TERM
+    )
     assert scoped == {"CS111": {1}}
     assert scoped_meta["CS111"]["course_name"] == "Programming I"
-    assert build_enrolled_sets_with_meta(programs=["NONE"]) == ({}, {})
+    assert build_enrolled_sets_with_meta(programs=["NONE"], of=EXAM_TERM) == ({}, {})
 
 
 def test_scraped_population_is_not_removed_by_student_course_status():
@@ -154,7 +154,11 @@ def test_scraped_population_is_not_removed_by_student_course_status():
     StudentCourse.objects.create(student=student, course=course, status="passed")
     scraped_exam_registration(student, course)
     result = build_exam_timetable(
-        label="Actual retake", days=["Sun"], periods=["08:00-10:00"], assign_rooms=False
+        label="Actual retake",
+        days=["Sun"],
+        periods=["08:00-10:00"],
+        assign_rooms=False,
+        of=EXAM_TERM,
     )
     assert result["students_count"] == 1
     assert result["schedule"][0]["enrolled_count"] == 1
@@ -170,30 +174,31 @@ def test_catalogue_source_tag_does_not_override_actual_registration_source():
     forecast.source = "registration_plan_1448_t1"
     forecast.save(update_fields=["source"])
 
-    enrolled, _ = build_enrolled_sets_with_meta()
+    enrolled, _ = build_enrolled_sets_with_meta(of=EXAM_TERM)
 
     assert enrolled == {"CS101": {1}}
-    mapped = resolve_exam_section_enrollment(enrolled)["CS101"][0]
+    mapped = resolve_exam_section_enrollment(enrolled, of=EXAM_TERM)["CS101"][0]
     assert mapped["mapping_source"] == "scraper_timetable"
     assert mapped["term_section_id"] == actual.term_section_id
 
 
-def test_newer_scenario_scrape_cannot_displace_global_scraped_term():
+def test_a_section_of_a_draft_timetable_of_the_term_is_no_registration():
     student = _student(1)
-    current = scraped_exam_registration(student, "CS101", year="1448", term="1")
-    draft = scraped_exam_registration(student, "CS102", year="1449", term="1")
+    current = scraped_exam_registration(student, "CS101")
+    draft = scraped_exam_registration(student, "CS102")
     draft.term_section.scenario = TimetableScenario.objects.create(
-        academic_year="1449", term="1", name="Future working scenario"
+        academic_year="1448", term="1", name="Working scenario"
     )
     draft.term_section.academic_year = draft.term_section.term = ""
     draft.term_section.save(update_fields=["scenario", "academic_year", "term"])
 
-    enrolled, metadata = build_enrolled_sets_with_meta()
+    enrolled, metadata = build_enrolled_sets_with_meta(of=EXAM_TERM)
 
     assert enrolled == {"CS101": {1}}
-    mapped = resolve_exam_section_enrollment(enrolled, course_meta=metadata)["CS101"][0]
+    [mapped] = resolve_exam_section_enrollment(enrolled, course_meta=metadata, of=EXAM_TERM)[
+        "CS101"
+    ]
     assert mapped["term_section_id"] == current.term_section_id
-    assert (mapped["academic_year"], mapped["term"]) == ("1448", "1")
 
 
 @pytest.mark.parametrize("action", ["build", "check", "save", "optimize"])
@@ -203,7 +208,11 @@ def test_disappeared_scraped_course_never_falls_back_to_studying_or_saves(export
     StudentCourse.objects.create(student=student, course=course, status="studying")
     registration = scraped_exam_registration(student, course)
     source = build_exam_timetable(
-        label="Previously scraped", days=["Sun"], periods=["08:00-10:00"], assign_rooms=False
+        label="Previously scraped",
+        days=["Sun"],
+        periods=["08:00-10:00"],
+        assign_rooms=False,
+        of=EXAM_TERM,
     )
     registration.delete()
     stored = ExamTimetableRun.objects.get(pk=source["run_id"])
@@ -248,7 +257,11 @@ def test_recorded_all_label_is_preserved_without_claiming_synthetic_fallback(exp
     student = _student(1)
     registration = scraped_exam_registration(student, "CS101", section_label="ALL")
     built = build_exam_timetable(
-        label="Official ALL section", days=["Sun"], periods=["08:00-10:00"], assign_rooms=False
+        label="Official ALL section",
+        days=["Sun"],
+        periods=["08:00-10:00"],
+        assign_rooms=False,
+        of=EXAM_TERM,
     )
     response = export_client.post(
         reverse("exam_timetable_draft_impact"),

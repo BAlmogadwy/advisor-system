@@ -51,6 +51,7 @@ from core.services.exam_student_export import (
 from core.services.exam_timetable import build_exam_timetable, export_exam_timetable_xlsx
 from tests import exam_linked_parity_corpus as base
 from tests import exam_linked_rooms_corpus as corpus
+from tests.exam_source_factory import EXAM_TERM
 
 pytestmark = pytest.mark.django_db
 
@@ -134,7 +135,7 @@ def _saved_runs(client) -> list[ExamTimetableRun]:
     corpus.create_rooms_population(models)
     assert not Room.objects.exclude(exam_capacity=F("capacity")).exists()
     api = SimpleNamespace(build_exam_timetable=build_exam_timetable)
-    result, built = corpus.build_population_run(api, models)
+    result, built = corpus.build_population_run(api, models, {"of": EXAM_TERM})
 
     # Save rewrites the run it was made on, so it is made on a copy of the
     # build: the build itself stays a plain build among the saved runs.
@@ -165,6 +166,7 @@ def _saved_runs(client) -> list[ExamTimetableRun]:
                 ]
             }
         ],
+        of=EXAM_TERM,
     )
     assert linked["status"] == "ok", linked
 

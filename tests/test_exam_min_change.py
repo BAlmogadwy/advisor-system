@@ -11,6 +11,7 @@ import random
 import pytest
 
 from core.services.exam_min_change import find_violations, repair_minimum_change
+from tests.exam_source_factory import EXAM_TERM
 
 # Two days of two periods: slots 0,1 are Sunday, 2,3 are Monday.
 PERIODS = 2
@@ -166,7 +167,7 @@ def _run_mode(monkeypatch, board, adj, source_placements, pinned=None, carried=N
 
     captured = {}
 
-    def fake_inputs(base_entries, days, periods, programs, sections, threshold):
+    def fake_inputs(base_entries, days, periods, programs, sections, threshold, *, of):
         return exam_views._LoadedSolverInputs(
             meta_by_course={e["course_code"]: e for e in base_entries},
             course_list=sorted(e["course_code"] for e in base_entries),
@@ -179,6 +180,7 @@ def _run_mode(monkeypatch, board, adj, source_placements, pinned=None, carried=N
                 {"index": i, "day": d, "period": p}
                 for i, (d, p) in enumerate((d, p) for d in days for p in periods)
             ],
+            of=of,
         )
 
     def fake_rebuild(**kwargs):
@@ -211,6 +213,7 @@ def _run_mode(monkeypatch, board, adj, source_placements, pinned=None, carried=N
             for code, place in source_placements.items()
         },
         carried_protection=carried,
+        of=EXAM_TERM,
     )
     return result, captured
 

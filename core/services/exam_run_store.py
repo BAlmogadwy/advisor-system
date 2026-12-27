@@ -12,6 +12,8 @@ Overwriting loses the previous board, so the write is guarded:
   revision, and the Save is refused (``SaveTargetChanged``) rather than
   silently undoing the other save.
 * A run deleted since is refused (``SaveTargetGone``); nothing is recreated.
+* A run stays of its term (``SaveTermChanged``): the students of another term
+  can never be written over a saved timetable.
 * Each overwrite is put on the audit record with the checksum of the board it
   replaced, the one trace left of it.
 
@@ -22,8 +24,12 @@ job's run and its SUCCEEDED row still commit together or not at all.
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
+from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime
+from functools import lru_cache
 from typing import Any
 
 from django.db.models import F
@@ -32,6 +38,9 @@ from django.utils import timezone
 from core.models import ExamTimetableRun
 from core.services.access.exam_area import record_exam_area
 from core.services.audit import AuditUnavailable, record_audit_event
+from core.services.exam_run_schema import load_normalised_run
+from core.services.exam_sections import exam_term_text, saved_exam_term
+from core.services.real_sections import Term
 
 logger = logging.getLogger(__name__)
 
@@ -48,6 +57,32 @@ class SaveTargetGone(ValueError):
     """The opened run was deleted after the page opened it."""
 
     code = "save_target_gone"
+
+
+class SaveTermChanged(ValueError):
+    """A board of one term was to be saved as a timetable of another."""
+
+    code = "save_term_changed"
+
+
+def require_same_term(result: Mapping[str, Any], *, of: Term) -> None:
+    """What is made from a saved timetable, over it or beside it, is of its term ``of``."""
+    found = saved_exam_term(result)
+    if found != of:
+        raise SaveTermChanged(
+            f"This timetable is of term {of}, but its student lists were read from term "
+            f"{found}. Nothing was saved."
+        )
+
+
+@lru_cache(maxsize=512)
+def term_of_run(run_id: int, saved_at: datetime) -> str:
+    """The term of a saved run, for a list of them: blank when it does not say.
+
+    Only its board says it, and that is over a megabyte: each is read once. ``saved_at``
+    is part of the key as in ``RosterViewCache``, so a reused id never shows another run's.
+    """
+    return exam_term_text(load_normalised_run(ExamTimetableRun.objects.filter(pk=run_id).first()))
 
 
 @dataclass(frozen=True)
@@ -114,17 +149,13 @@ def overwrite_run(target: RunTarget, *, label: str, result_json: str) -> Overwri
     version cannot both land: the second finds the revision moved and is
     refused, whichever process it runs in.
     """
-    previous = (
-        ExamTimetableRun.objects.select_for_update()
-        .filter(pk=target.run_id)
-        .values("label", "revision", "result_json")
-        .first()
-    )
+    previous = ExamTimetableRun.objects.select_for_update().filter(pk=target.run_id).first()
     if previous is None:
         raise SaveTargetGone(
             "This timetable was deleted from Saved timetables after you opened it. "
             "Nothing was saved."
         )
+    require_same_term(json.loads(result_json), of=saved_exam_term(load_normalised_run(previous)))
     written = ExamTimetableRun.objects.filter(pk=target.run_id, revision=target.revision).update(
         label=label,
         result_json=result_json,
@@ -141,11 +172,11 @@ def overwrite_run(target: RunTarget, *, label: str, result_json: str) -> Overwri
     return Overwrite(
         run_id=target.run_id,
         label=label,
-        previous_label=previous["label"],
+        previous_label=previous.label,
         revision=target.revision + 1,
-        previous_revision=previous["revision"],
+        previous_revision=previous.revision,
         result_sha256=_sha256(result_json),
-        previous_result_sha256=_sha256(previous["result_json"]),
+        previous_result_sha256=_sha256(previous.result_json),
     )
 
 

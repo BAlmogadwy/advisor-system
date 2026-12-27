@@ -262,12 +262,16 @@ def test_phase_one_gates_answer_409_and_nothing_is_audited(run, committee):
     ):
         assert response.status_code == 409
         body = response.json()
-        assert body["code"] == "lists_term_mismatch"
-        assert (body["live_term"], body["saved_term"]) == (["1448", "1"], ["1448", "2"])
-    data["section_enrollment"] = {}
+        # The term itself, so the page can say it in Arabic too.
+        assert (body["code"], body["term"]) == ("lists_unavailable", ["1448", "2"])
+    data.pop("operations_snapshot")
     save_payload(run, data)
     response = _post(committee, run.pk, COURSE)
     assert response.status_code == 409 and response.json()["code"] == "rebuild_required"
+    data["section_enrollment"] = {}
+    save_payload(run, data)
+    for response in (_index(committee, run.pk), _post(committee, run.pk, COURSE)):
+        assert response.status_code == 409 and response.json()["code"] == "exam_term_unknown"
     assert not AuditLog.objects.exists()
 
 

@@ -23,6 +23,7 @@
       <a class="rt-open" href="{% url 'exam_read_run' run.id %}"><bdi>{{ run.label }}</bdi></a>
       <span class="rt-meta">{% if LANGUAGE_CODE == 'ar' %}حُفظ في{% else %}Saved{% endif %} <bdi dir="ltr">{{ run.saved_at|date:"Y-m-d H:i" }}</bdi></span>
       <span class="rt-meta">{% if LANGUAGE_CODE == 'ar' %}يشمل{% else %}Covers{% endif %} <bdi>{{ run.covers }}</bdi></span>
+      {% if run.exam_term %}<span class="rt-meta">{% if LANGUAGE_CODE == 'ar' %}الفصل{% else %}Term{% endif %} <bdi dir="ltr">{{ run.exam_term }}</bdi></span>{% endif %}
     </li>
     {% endfor %}
   </ul>

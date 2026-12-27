@@ -29,6 +29,7 @@ from core.services.exam_run_schema import (
 )
 from core.services.exam_timetable import build_enrolled_sets_with_meta
 from tests import exam_linked_parity_corpus as corpus
+from tests.exam_source_factory import EXAM_TERM
 
 SCOPE = {"programs": ["AI", "CS"], "sections": ["F", "M"]}
 
@@ -59,7 +60,7 @@ def test_runs_with_and_without_an_add_report_normalise_without_a_byte_changed(
     cache.clear()
     client.force_login(django_user_model.objects.create_superuser(username="deploy-admin"))
     corpus.create_population(models)
-    _, metadata = build_enrolled_sets_with_meta(**SCOPE)
+    _, metadata = build_enrolled_sets_with_meta(**SCOPE, of=EXAM_TERM)
     codes = sorted(metadata)
     built = client.post(
         reverse("exam_timetable_build"),

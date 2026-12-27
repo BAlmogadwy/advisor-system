@@ -85,6 +85,7 @@ from core.services.exam_sections import (
     EXAM_ENROLLMENT_SOURCE,
     annotate_exam_room_groups,
     exam_section_part,
+    exam_term_text,
     exam_timetable_links,
     resolve_exam_section_enrollment,
     summarize_exam_section_mapping,
@@ -96,6 +97,7 @@ from core.services.linked_exams import (
     linked_exams_qa,
     resolve_linked_exams,
 )
+from core.services.real_sections import Term
 from core.services.student_helpers import normalize_code
 from core.services.student_sections import (
     OTHER_BRANCH_SECTION_COHORT,
@@ -291,8 +293,10 @@ def is_heavy_credit_day(credits_on_day: list[int]) -> bool:
 def build_enrolled_sets(
     programs: list[str] | None = None,
     sections: list[str] | None = None,
+    *,
+    of: Term,
 ) -> dict[str, set[int]]:
-    """Return {course_code: {student_id, …}} for current-term enrolments.
+    """Return {course_code: {student_id, …}} for the enrolments of one term.
 
     Uses only actual ``scraper_timetable`` student-section links.
     Same-code courses with different programme names are split into
@@ -303,21 +307,22 @@ def build_enrolled_sets(
         sections – only include students whose section is in this list
     When a filter is None or empty, it is ignored (all values pass).
     """
-    enrolled, _meta = build_enrolled_sets_with_meta(programs=programs, sections=sections)
+    enrolled, _meta = build_enrolled_sets_with_meta(programs=programs, sections=sections, of=of)
     return enrolled
 
 
 def build_enrolled_sets_with_meta(
     programs: list[str] | None = None,
     sections: list[str] | None = None,
+    *,
+    of: Term,
 ) -> tuple[dict[str, set[int]], dict[str, dict]]:
-    """Return actual scraped course memberships and canonical course metadata.
+    """Return one term's actual scraped course memberships and canonical course metadata.
 
     Programme requirements supply names/identities, never student membership.
     Academic 'studying', planned, manual and other fallback records cannot add
     students or courses to an exam timetable.
     """
-    links, year, term = exam_timetable_links()
     profiles = Student.objects.all()
     if programs:
         profiles = profiles.filter(program__in=programs)
@@ -329,7 +334,7 @@ def build_enrolled_sets_with_meta(
     # The scope is applied here, not as ``student_id IN (...)``: a literal list
     # of thousands of IDs costs SQLite ~0.9 s against ~0.04 s for reading the
     # term's links and skipping the rest. The rows kept are identical.
-    for row in links.values(
+    for row in exam_timetable_links(of=of).values(
         "student_id",
         "term_section__course_key",
         "term_section__course_code",
@@ -343,10 +348,9 @@ def build_enrolled_sets_with_meta(
             continue
         code = _section_course_key(
             SimpleNamespace(
-                **{
-                    key: row[f"term_section__{key}"]
-                    for key in ("course_key", "course_code", "course_number")
-                }
+                course_key=row["term_section__course_key"],
+                course_code=row["term_section__course_code"],
+                course_number=row["term_section__course_number"],
             )
         )
         if code:
@@ -451,21 +455,22 @@ def build_enrolled_sets_with_meta(
             "is_online": identity in online_identities or source.startswith(("GS", "GSE")),
             "enrolled_count": len(student_ids),
             "enrollment_source": EXAM_ENROLLMENT_SOURCE,
-            "academic_year": year,
-            "term": term,
+            "academic_year": of.year,
+            "term": of.term,
         }
     return dict(enrolled), meta
 
 
 class ExamCoursesUnavailable(ValueError):
-    """A selection no longer has actual scraped timetable enrollments."""
+    """A selection no longer has actual scraped timetable enrollments in its term ``of``."""
 
-    def __init__(self, courses: list[str]):
+    def __init__(self, courses: list[str], *, of: Term):
         self.unavailable_courses = courses
+        self.of = of
         super().__init__(
-            "No actual scraped-timetable enrollments were found for: "
+            f"No actual scraped-timetable enrollments of term {of} were found for: "
             + ", ".join(courses)
-            + ". Load Courses again and select the current courses."
+            + "."
         )
 
 
@@ -474,6 +479,7 @@ def select_exam_course_enrollments(
     enrolled: dict[str, set[int]],
     metadata: dict[str, dict],
     *,
+    of: Term,
     missing_out: list[str] | None = None,
 ) -> tuple[dict[str, set[int]], dict[str, dict]]:
     """Resolve saved/selected rows by the shared planner identity, never by suffix.
@@ -504,7 +510,7 @@ def select_exam_course_enrollments(
             raise ValueError(f"Course identity does not match the name for {display}.")
         match = by_identity.get(identity)
         if match is None and missing_out is None:
-            raise ExamCoursesUnavailable([display])
+            raise ExamCoursesUnavailable([display], of=of)
         if display in seen_displays or identity in seen_identities:
             raise ValueError(f"Course {display} was selected more than once.")
         seen_displays.add(display)
@@ -1795,6 +1801,8 @@ def build_section_enrollment(
     course_codes: set[str] | list[str],
     programs: list[str] | None = None,
     sections: list[str] | None = None,
+    *,
+    of: Term,
 ) -> dict[str, list[dict]]:
     """Resolve actual scraped sections through the same exam population contract.
 
@@ -1804,13 +1812,13 @@ def build_section_enrollment(
     wanted = {str(code) for code in course_codes}
     if not wanted:
         return {}
-    enrolled, metadata = build_enrolled_sets_with_meta(programs=programs, sections=sections)
+    enrolled, metadata = build_enrolled_sets_with_meta(programs=programs, sections=sections, of=of)
     selected = {
         code: members
         for code, members in enrolled.items()
         if code in wanted or metadata[code]["source_course_code"] in wanted
     }
-    return resolve_exam_section_enrollment(selected, course_meta=metadata)
+    return resolve_exam_section_enrollment(selected, of=of, course_meta=metadata)
 
 
 def check_room_feasibility(
@@ -2701,6 +2709,7 @@ def _build_room_qa(
 def _build_section_enrollment_from_enrolled_sets(
     enrolled_sets: dict[str, set[int]],
     *,
+    of: Term,
     section_by_student: dict[int, str] | None = None,
     course_meta: dict[str, dict] | None = None,
     program_by_student: dict[int, str] | None = None,
@@ -2709,6 +2718,7 @@ def _build_section_enrollment_from_enrolled_sets(
     """Use recorded teaching sections without changing the exam population."""
     return resolve_exam_section_enrollment(
         enrolled_sets,
+        of=of,
         course_meta=course_meta,
         section_by_student=section_by_student,
         program_by_student=program_by_student,
@@ -2737,6 +2747,8 @@ def build_exam_timetable(
     linked_exams: list[dict] | None = None,
     exam_locks: list[dict] | None = None,
     lock_source: dict | None = None,
+    *,
+    of: Term,
 ) -> dict:
     """
     End-to-end pipeline: build enrolled sets → conflict graph →
@@ -2755,6 +2767,8 @@ def build_exam_timetable(
     without scheduling (key "feasibility_error": True).
 
     Args:
+        of               – the term whose exams these are: its student
+                           lists are the only ones read.
         selected_courses – if provided, restrict scheduling to only
                            these course codes (user-curated list from
                            the preview step).
@@ -2794,6 +2808,7 @@ def build_exam_timetable(
     enrolled_sets, course_meta = build_enrolled_sets_with_meta(
         programs=programs,
         sections=sections,
+        of=of,
     )
 
     # 1b. Filter to user-selected courses (if provided from preview step)
@@ -2803,20 +2818,20 @@ def build_exam_timetable(
         }:
             raise ValueError("Selected course codes and identities must match.")
         enrolled_sets, course_meta = select_exam_course_enrollments(
-            selected_course_entries, enrolled_sets, course_meta
+            selected_course_entries, enrolled_sets, course_meta, of=of
         )
     elif selected_courses is not None:
         keep = set(selected_courses)
         unavailable = sorted(keep - enrolled_sets.keys())
         if unavailable:
-            raise ExamCoursesUnavailable(unavailable)
+            raise ExamCoursesUnavailable(unavailable, of=of)
         enrolled_sets = {cc: sids for cc, sids in enrolled_sets.items() if cc in keep}
         course_meta = {cc: meta for cc, meta in course_meta.items() if cc in keep}
 
     course_list = sorted(enrolled_sets.keys())
     if not course_list:
         raise ValueError(
-            "No actual scraped-timetable enrollments match this selection. "
+            f"No actual scraped-timetable enrollments of term {of} match this selection. "
             "Import student timetables, then Load Courses again."
         )
 
@@ -2838,13 +2853,7 @@ def build_exam_timetable(
             links=links,
             scope=(programs, sections),
             assign_rooms=assign_rooms,
-            current_term=next(
-                (
-                    (str(meta.get("academic_year", "")), str(meta.get("term", "")))
-                    for meta in course_meta.values()
-                ),
-                None,
-            ),
+            of=of,
         )
 
     # 1c. Build credit map for credit-weighted scoring
@@ -2950,6 +2959,7 @@ def build_exam_timetable(
     operations_sections: dict[str, list[dict]] = {}
     section_enrollment = _build_section_enrollment_from_enrolled_sets(
         enrolled_sets,
+        of=of,
         course_meta=course_meta,
         section_by_student={
             row["student_id"]: str(row["section"] or "").strip() for row in student_attribution
@@ -3240,6 +3250,7 @@ def export_exam_timetable_xlsx(run_id: int) -> Path:
     schedule = data["schedule"]  # list of {course_code, slot_index, day, period}
     slots = data["slots"]  # list of {index, day, period}
     qa = data["qa"]  # QA metrics dict from _build_qa()
+    exam_term = exam_term_text(data)
     course_entries = {entry["course_code"]: entry for entry in schedule}
     pinned_codes = {pin["course_code"] for pin in data.get("pinned", [])}
     # Matched to this run's own schedule by identity, never by a stale code.
@@ -3797,6 +3808,7 @@ def export_exam_timetable_xlsx(run_id: int) -> Path:
     metrics = [
         ("Label", run.label),
         ("Run ID", run_id),
+        *([("Term", exam_term)] if exam_term else []),
         ("Status", _status_label(str(data.get("primary_status", status) or ""))),
         (
             "Status Flags",
@@ -4474,6 +4486,9 @@ def export_exam_timetable_xlsx(run_id: int) -> Path:
     # beginning with '=' must not turn into an executable Excel formula.
     for sheet in wb:
         sheet.print_area = sheet.dimensions
+        if exam_term:
+            # On paper only: the grids name neither the timetable nor its term.
+            sheet.oddHeader.center.text = f"Exam timetable of term {exam_term}"
         if sheet.title not in ("Schedule", "Schedule (M)", "Schedule (F)"):
             sheet.sheet_properties.pageSetUpPr.fitToPage = True
             sheet.page_setup.orientation = "landscape"

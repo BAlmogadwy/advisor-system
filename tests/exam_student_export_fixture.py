@@ -20,7 +20,7 @@ import json
 
 from core.models import Course, ExamTimetableRun, ProgrammeRequirement, Room, Student
 from core.services.exam_timetable import build_exam_timetable
-from tests.exam_source_factory import scraped_exam_registration
+from tests.exam_source_factory import EXAM_TERM, scraped_exam_registration
 
 DAYS = ["Sun", "Mon"]
 PERIODS = ["08:00-10:00", "13:00-15:00"]
@@ -161,6 +161,7 @@ def build_saved_run(
         seed=7,
         assign_rooms=True,
         rebalance_invigilators=False,
+        of=EXAM_TERM,
     )
     assert result.get("status") == "ok", result
     return ExamTimetableRun.objects.get(pk=result["run_id"])

@@ -47,6 +47,7 @@ def test_exam_page_frontend_interactions(tmp_path: Path, language: str, suite: s
             {
                 "LANGUAGE_CODE": language,
                 "role": "SUPER_ADMIN",
+                "running_term": "1448/1",
                 "can_delete_exam_timetable": True,
                 "can_edit_exam_timetable": True,
                 "csrf_token": "test-csrf",
@@ -57,6 +58,7 @@ def test_exam_page_frontend_interactions(tmp_path: Path, language: str, suite: s
             {
                 "LANGUAGE_CODE": language,
                 "role": "EXAM_COMMITTEE",
+                "running_term": "1448/1",
                 "can_delete_exam_timetable": False,
                 "can_edit_exam_timetable": True,
                 "csrf_token": "test-csrf",
@@ -68,6 +70,7 @@ def test_exam_page_frontend_interactions(tmp_path: Path, language: str, suite: s
             {
                 "LANGUAGE_CODE": language,
                 "role": "EXAM_COMMITTEE",
+                "running_term": "1448/1",
                 "can_delete_exam_timetable": False,
                 "can_edit_exam_timetable": False,
                 "csrf_token": "test-csrf",

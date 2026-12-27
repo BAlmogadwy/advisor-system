@@ -65,7 +65,7 @@ function runOf({ id = 31, label = 'Agenda fixture', days = FIFTEEN, courses = CO
   });
   return {
     ok: true, run_id: id, run_revision: 0, label, primary_status: 'clean', status_flags: [], input_fingerprint: `agenda-${id}`,
-    enrollment_source: 'scraper_timetable', assign_rooms: true,
+    enrollment_source: 'scraper_timetable', exam_term: '1448/1', running_term: '1448/1', assign_rooms: true,
     courses: schedule.map(entry => entry.course_code), courses_count: schedule.length, students_count: 234,
     schedule, slots, enrollment_scope: { programs: ['AI', 'CS', 'CS2', 'IS'], sections: ['F', 'M'] },
     credit_map: Object.fromEntries(schedule.map(entry => [entry.course_code, entry.credit_hours])),
@@ -103,7 +103,7 @@ async function loaded(t, { run = runOf(), other = null, phone = true, delay = 0,
     if (url.startsWith('/ops/exam-timetable/list/')) return reply({ ok: true, runs: runs.map(item => ({ id: item.run_id, label: item.label })) });
     for (const item of runs) if (url === `/ops/exam-timetable/${item.run_id}/`) return reply(item);
     if (build && ['/ops/exam-timetable/draft-impact/', '/ops/exam-timetable/build/'].includes(url)) return reply(await build(JSON.parse(options.body), url));
-    if (url === '/ops/exam-timetable/preview-courses/') return reply({ ok: true, courses: catalog });
+    if (url === '/ops/exam-timetable/preview-courses/') return reply({ ok: true, term: '1448/1', courses: catalog });
     // The side panel ranks the exam's other times: no time is offered here.
     if (url === '/ops/exam-timetable/move-options/') {
       const body = JSON.parse(options.body);

@@ -11,6 +11,7 @@ import pytest
 
 from core.services import exam_timetable
 from core.services.exam_room_allocation import RoomAllocationContext
+from tests.exam_source_factory import EXAM_TERM
 
 # Two days, two periods. The second period matters: the harmful move lands on
 # the SAME DAY as a shared-cohort exam but in a DIFFERENT SLOT, so the existing
@@ -177,6 +178,7 @@ def test_every_production_caller_arms_the_student_guard(which):
 # ── which caller may move exams ─────────────────────────────────────
 
 
+@pytest.mark.django_db
 def test_save_never_enables_the_post_pass(monkeypatch):
     """Save persists the exact board the registrar is looking at."""
     from core import exam_views
@@ -185,7 +187,8 @@ def test_save_never_enables_the_post_pass(monkeypatch):
 
     def recorder(**kwargs):
         seen.update(kwargs)
-        return {"input_fingerprint": "x" * 64, "qa": {}}
+        rows = [{"academic_year": EXAM_TERM.year, "term": EXAM_TERM.term}]
+        return {"input_fingerprint": "x" * 64, "qa": {}, "section_enrollment": {"A": rows}}
 
     monkeypatch.setattr(exam_views, "evaluate_exam_schedule", recorder)
     monkeypatch.setattr(
@@ -193,8 +196,10 @@ def test_save_never_enables_the_post_pass(monkeypatch):
         "create",
         lambda **kwargs: type("R", (), {"id": 1})(),
     )
-    exam_views._rebuild_loaded_schedule(label="Save", days=["Sun"], periods=["08:00-10:00"])
-    assert seen["rebalance_invigilators"] is False
+    exam_views._rebuild_loaded_schedule(
+        label="Save", days=["Sun"], periods=["08:00-10:00"], of=EXAM_TERM
+    )
+    assert seen["rebalance_invigilators"] is False and seen["of"] == EXAM_TERM
 
 
 def test_optimise_enables_the_post_pass():

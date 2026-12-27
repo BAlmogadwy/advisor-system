@@ -6,7 +6,7 @@
 
 {% block main_attrs %}data-exam-builder="true" data-can-delete-exam-timetable="{{ can_delete_exam_timetable|yesno:'true,false' }}" data-can-edit-exam-timetable="{{ can_edit_exam_timetable|yesno:'true,false' }}"{% endblock %}
 {% block main_padding %}p-4 exam-builder-page{% endblock %}
-{% block extra_css %}<link href="{% static 'css/page-exam-timetable.css' %}?v=47" rel="stylesheet"><link href="{% static 'css/page-exam-rosters.css' %}?v=7" rel="stylesheet">{% endblock %}
+{% block extra_css %}<link href="{% static 'css/page-exam-timetable.css' %}?v=48" rel="stylesheet"><link href="{% static 'css/page-exam-rosters.css' %}?v=7" rel="stylesheet">{% endblock %}
 
 {% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}جدول الاختبارات{% else %}Exam Timetable{% endif %}{% endblock %}
 
@@ -37,6 +37,8 @@
         </details>
       </div>
       <p id="examRunSummary" class="et-run-meta" data-empty="{% if LANGUAGE_CODE == 'ar' %}أنشئ جدولاً جديداً من الإعدادات أدناه، أو افتح جدولاً محفوظاً.{% else %}Set up a new timetable below, or open a saved one.{% endif %}">{% if LANGUAGE_CODE == 'ar' %}أنشئ جدولاً جديداً من الإعدادات أدناه، أو افتح جدولاً محفوظاً.{% else %}Set up a new timetable below, or open a saved one.{% endif %}</p>
+      {# Shown while the timetable on the board is of another term than the running one; the script fills in the two terms the server names. #}
+      <p id="examRunTerm" class="et-run-meta" hidden>{% if LANGUAGE_CODE == 'ar' %}جدول اختبارات الفصل <bdi dir="ltr" data-term="own"></bdi>. الفصل الجاري هو <bdi dir="ltr" data-term="running"></bdi>.{% else %}Exam timetable of term <bdi dir="ltr" data-term="own"></bdi>. The running term is <bdi dir="ltr" data-term="running"></bdi>.{% endif %}</p>
     </div>
     <div id="examRunActions" class="et-run-actions ux-toolbar" role="group" aria-label="{% if LANGUAGE_CODE == 'ar' %}إجراءات هذا الجدول{% else %}This timetable{% endif %}" hidden>
       {% if can_edit_exam_timetable %}<button id="addCoursesBtn" type="button" class="btn btn-outline-secondary d-none" aria-haspopup="dialog" aria-controls="examAddCoursesDialog" title="{% if LANGUAGE_CODE == 'ar' %}يضيف مقررات من برامج هذا الجدول وشعبه إليه. لا تُنقل الاختبارات الموجودة إلا عند الحاجة، ولا يُنقل أي اختبار مقفل أو مثبّت. تُحفظ النتيجة جدولاً جديداً.{% else %}Adds courses of this timetable's programmes and sections to it. Existing exams move only when needed, never locked or pinned ones. Saves the result as a new timetable.{% endif %}">{% if LANGUAGE_CODE == 'ar' %}إضافة مقررات…{% else %}Add courses…{% endif %}</button>{% endif %}
@@ -496,8 +498,8 @@
   const djCsrfToken = "{{ csrf_token }}";
 </script>
 <script src="{% static 'js/exam-review.js' %}?v=11"></script>
-<script src="{% static 'js/page-exam-timetable.js' %}?v=50"></script>
-<script src="{% static 'js/exam-student-export.js' %}?v=6"></script>
-<script src="{% static 'js/exam-roster.js' %}?v=2"></script>
+<script src="{% static 'js/page-exam-timetable.js' %}?v=51"></script>
+<script src="{% static 'js/exam-student-export.js' %}?v=7"></script>
+<script src="{% static 'js/exam-roster.js' %}?v=3"></script>
 <script src="{% static 'js/exam-roster-drawer.js' %}?v=5"></script>
 {% endblock %}

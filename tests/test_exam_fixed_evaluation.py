@@ -17,7 +17,7 @@ from core.models import (
     StudentTermSection,
 )
 from core.services.exam_timetable import apply_thin_conflict_policy, build_exam_timetable
-from tests.exam_source_factory import scraped_exam_registration
+from tests.exam_source_factory import EXAM_TERM, scraped_exam_registration
 
 pytestmark = pytest.mark.django_db
 DAYS = ["Sun", "Mon", "Tue"]
@@ -47,6 +47,7 @@ def editor(client, django_user_model, monkeypatch):
         programs=["AI", "DS"],
         sections=["F", "M"],
         seed=17,
+        of=EXAM_TERM,
     )
     payload = {
         "label": "Manual changes",
@@ -391,6 +392,7 @@ def test_approved_thin_clashes_are_distinct_from_hard_schedule_violations(editor
             {"course_code": row["course_code"], "day": "Sun", "period": PERIODS[0]}
             for row in payload["base_schedule"]
         ],
+        of=EXAM_TERM,
     )
     assert built["primary_status"] == checked["primary_status"]
     assert built["qa"]["schedule_violation_count"] == qa["schedule_violation_count"]

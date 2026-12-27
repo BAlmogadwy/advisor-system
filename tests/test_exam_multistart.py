@@ -43,6 +43,7 @@ from core.services.exam_multistart import (
     select_pareto_candidates,
 )
 from core.services.exam_run_schema import EXAM_RUN_SCHEMA_VERSION
+from tests.exam_source_factory import EXAM_TERM
 
 # ---------------------------------------------------------------------------
 # Synthetic-candidate helpers
@@ -269,6 +270,7 @@ def test_extract_metrics_reads_a_real_builds_room_qa() -> None:
         assign_rooms=True,
         rebalance_invigilators=False,
         persist=False,
+        of=EXAM_TERM,
     )
     room_qa = result["qa"]["rooms"]
     m = _extract_metrics(result)
@@ -534,6 +536,7 @@ def test_run_multistart_persists_only_winning_seeds() -> None:
             periods=["P1", "P2"],
             seeds=[0, 1, 2],
             time_budget_s=60,
+            of=EXAM_TERM,
         )
     new_rows = ExamTimetableRun.objects.count() - pre_count
     assert new_rows == 1, "dominant candidate should be persisted exactly once"
@@ -579,6 +582,7 @@ def test_run_multistart_persists_four_distinct_winners() -> None:
             periods=["P1"],
             seeds=[0, 1, 2, 3],
             time_budget_s=60,
+            of=EXAM_TERM,
         )
     new_rows = ExamTimetableRun.objects.count() - pre_count
     assert new_rows == 4
@@ -604,6 +608,7 @@ def test_run_multistart_label_discriminator() -> None:
             periods=["P1"],
             seeds=[0],
             time_budget_s=60,
+            of=EXAM_TERM,
         )
     run_id = list(report.run_ids.values())[0]
     persisted = ExamTimetableRun.objects.get(id=run_id)
@@ -625,6 +630,7 @@ def test_run_multistart_persisted_payload_carries_schema_version() -> None:
             periods=["P1"],
             seeds=[0],
             time_budget_s=60,
+            of=EXAM_TERM,
         )
     run_id = list(report.run_ids.values())[0]
     persisted = ExamTimetableRun.objects.get(id=run_id)
@@ -661,6 +667,7 @@ def test_run_multistart_persists_group_id() -> None:
             periods=["P1"],
             seeds=[0, 1, 2, 3],
             time_budget_s=60,
+            of=EXAM_TERM,
         )
 
     group_ids: set[str] = set()
@@ -687,6 +694,7 @@ def test_run_multistart_persists_base_label_and_selected_flag() -> None:
             periods=["P1"],
             seeds=[0],
             time_budget_s=60,
+            of=EXAM_TERM,
         )
     run_id = list(report.run_ids.values())[0]
     payload = json.loads(ExamTimetableRun.objects.get(id=run_id).result_json)
@@ -714,6 +722,7 @@ def test_run_multistart_persists_candidate_rank() -> None:
             periods=["P1"],
             seeds=[0, 1, 2, 3],
             time_budget_s=60,
+            of=EXAM_TERM,
         )
     rank_by_seed = {}
     for run in ExamTimetableRun.objects.filter(label__startswith="r ::"):
@@ -744,6 +753,7 @@ def test_run_multistart_records_attempted_and_completed_seeds() -> None:
             periods=["P1"],
             seeds=[0, 1, 2],
             time_budget_s=60,
+            of=EXAM_TERM,
         )
     run_id = list(report.run_ids.values())[0]
     payload = json.loads(ExamTimetableRun.objects.get(id=run_id).result_json)
@@ -772,6 +782,7 @@ def test_run_multistart_records_timeout_hit_when_budget_cuts_loop() -> None:
             periods=["P1"],
             seeds=[0, 1],
             time_budget_s=0.0,  # immediate cut after first candidate
+            of=EXAM_TERM,
         )
     run_id = list(report.run_ids.values())[0]
     payload = json.loads(ExamTimetableRun.objects.get(id=run_id).result_json)
@@ -849,6 +860,7 @@ def test_run_multistart_pin_rebuild_signal_with_baseline() -> None:
             seeds=[0],
             previous_run_id=baseline_run.id,
             time_budget_s=60,
+            of=EXAM_TERM,
         )
 
     run_id = list(report.run_ids.values())[0]
@@ -872,6 +884,7 @@ def test_run_multistart_no_baseline_means_no_movement_metadata() -> None:
             periods=["P1"],
             seeds=[0],
             time_budget_s=60,
+            of=EXAM_TERM,
         )
     run_id = list(report.run_ids.values())[0]
     persisted = ExamTimetableRun.objects.get(id=run_id)
@@ -894,6 +907,7 @@ def test_run_multistart_all_feasibility_error() -> None:
             periods=["P1"],
             seeds=[0, 1, 2],
             time_budget_s=60,
+            of=EXAM_TERM,
         )
     assert report.candidates_by_role == {}
     assert report.feasibility_error is not None
@@ -920,6 +934,7 @@ def test_run_multistart_partial_feasibility_error() -> None:
             periods=["P1"],
             seeds=[0, 1, 2],
             time_budget_s=60,
+            of=EXAM_TERM,
         )
     assert len(report.candidates_by_role) == 4  # all 4 roles point to seed=1
     assert report.runs_completed == 1
@@ -942,6 +957,7 @@ def test_run_multistart_deterministic_with_explicit_seeds() -> None:
             periods=["P1"],
             seeds=[0, 1],
             time_budget_s=60,
+            of=EXAM_TERM,
         )
     with patch(
         "core.services.exam_timetable.build_exam_timetable",
@@ -953,6 +969,7 @@ def test_run_multistart_deterministic_with_explicit_seeds() -> None:
             periods=["P1"],
             seeds=[0, 1],
             time_budget_s=60,
+            of=EXAM_TERM,
         )
 
     # Same seed wins each role.
@@ -975,6 +992,7 @@ def test_run_multistart_zero_seeds_defaults_to_at_least_one() -> None:
             periods=["P1"],
             seeds=[],
             time_budget_s=60,
+            of=EXAM_TERM,
         )
     assert report.runs_completed == 1
 
@@ -997,6 +1015,7 @@ def test_report_to_dict_round_trips_through_json() -> None:
             periods=["P1"],
             seeds=[0],
             time_budget_s=60,
+            of=EXAM_TERM,
         )
     rendered = report_to_dict(report)
     encoded = json.dumps(rendered)

@@ -8,10 +8,14 @@ from __future__ import annotations
 
 import hashlib
 from collections import Counter, defaultdict
+from collections.abc import Mapping
 from types import SimpleNamespace
+from typing import Any
+
+from django.db.models import QuerySet
 
 from core.models import Student, StudentTermSection, TermSectionMeeting
-from core.services.group_availability import resolve_current_term
+from core.services.real_sections import Term, as_term, links_of_term, running
 from core.services.student_helpers import normalize_code
 from core.services.student_sections import (
     OTHER_BRANCH_SECTION_COHORT,
@@ -22,23 +26,72 @@ from core.services.student_sections import (
 EXAM_ENROLLMENT_SOURCE = "scraper_timetable"
 
 
-def exam_timetable_links():
-    """Actual scraped registrations in the latest scraped term, without fallback.
+def exam_timetable_links(*, of: Term) -> QuerySet[StudentTermSection]:
+    """Actual scraped registrations of one term, without fallback.
 
-    Keep source and term selection shared by exam enrollment and section lookup.
+    Whoever asks says which: the running term for a new timetable, its own for a
+    saved one (``saved_exam_term``). Students register for the next term while the
+    exams of the running one are held, so the data cannot say it.
+
+    Keep the source selection shared by exam enrollment and section lookup.
     The section catalogue's source_tag is deliberately irrelevant: a scraper
     link can refer to a catalogue section originally created by a plan import.
+
+    Section by section: the courses of a saved timetable are written in the order
+    they are met here, and that must not turn on what other terms hold.
     """
-    year, term = resolve_current_term(source=EXAM_ENROLLMENT_SOURCE, global_sections_only=True)
-    links = StudentTermSection.objects.filter(
-        source=EXAM_ENROLLMENT_SOURCE,
-        academic_year=year,
-        term=term,
-        term_section__scenario__isnull=True,
+    return (
+        links_of_term(*of).filter(source=EXAM_ENROLLMENT_SOURCE).order_by("term_section_id", "pk")
     )
-    if not year or not term:
-        links = links.none()
-    return links, year, term
+
+
+class ExamTermUnknown(ValueError):
+    """The section rows of a saved timetable name no term, or more than one."""
+
+    code = "exam_term_unknown"
+
+    def __init__(self) -> None:
+        super().__init__(
+            "This saved timetable does not say which term it is of, so its student lists "
+            "cannot be read. Build a new timetable."
+        )
+
+
+def saved_exam_term(saved: Mapping[str, Any]) -> Term:
+    """The term a saved timetable is of: the one its section rows were read from.
+
+    Never ``schedule[].term``: runs saved before 2026-09-26 hold a study-plan term there.
+    """
+    try:
+        [(year, term)] = {
+            (str(row.get("academic_year") or ""), str(row.get("term") or ""))
+            for rows in (saved.get("section_enrollment") or {}).values()
+            for row in rows
+        } - {("", "")}
+        return as_term(year, term)
+    except (AttributeError, TypeError, ValueError):
+        # Rows that cannot be read name no term either: one damaged timetable must
+        # not close the list of all of them.
+        raise ExamTermUnknown() from None
+
+
+def exam_term_text(saved: Mapping[str, Any]) -> str:
+    """The term of a saved timetable, for people: blank when it does not say.
+
+    Such a one can still be opened, listed and printed; nothing is guessed.
+    """
+    try:
+        return str(saved_exam_term(saved))
+    except ExamTermUnknown:
+        return ""
+
+
+def terms_to_show(saved: Mapping[str, Any]) -> dict[str, str]:
+    """What the page is told with a timetable: its term, and the running one.
+
+    Sent beside a run, never saved in it.
+    """
+    return {"exam_term": exam_term_text(saved), "running_term": str(running())}
 
 
 def _membership_fingerprint(student_ids: set[int]) -> str:
@@ -50,6 +103,7 @@ def _membership_fingerprint(student_ids: set[int]) -> str:
 def resolve_exam_section_enrollment(
     enrolled_sets: dict[str, set[int]],
     *,
+    of: Term,
     course_meta: dict[str, dict] | None = None,
     section_by_student: dict[int, str] | None = None,
     program_by_student: dict[int, str] | None = None,
@@ -62,6 +116,7 @@ def resolve_exam_section_enrollment(
     canonical course population already disambiguates shared course codes.
     Forecast, working/scenario and other-campus links cannot supply evidence of
     a registered section. Multiple real links are reported, never guessed away.
+    ``of`` is the term the population was read from; every group names it.
 
     ``members_out``, when given, receives the member set behind every returned
     group, keyed ``{course: {(section_key, gender): frozenset(ids)}}``. They are
@@ -92,48 +147,41 @@ def resolve_exam_section_enrollment(
         )
         for display in enrolled_sets
     }
-    source_links, year, term = exam_timetable_links()
     candidates: dict[tuple[int, str], dict[int, dict]] = defaultdict(dict)
-    if year and term:
-        # Read the term's links and keep this population's, rather than send
-        # ``student_id IN (...)`` with thousands of IDs: SQLite answers that
-        # ~20x slower than it reads every link of the term.
-        links = source_links.values(
-            "student_id",
-            "term_section_id",
-            "term_section__course_key",
-            "term_section__section",
-            "term_section__course_code",
-            "term_section__course_number",
-        )
-        wanted = set(source_codes.values())
-        for row in links:
-            sid = int(row["student_id"])
-            if sid not in all_students:
-                continue
-            code = _section_course_key(
-                SimpleNamespace(
-                    **{
-                        key: row[f"term_section__{key}"]
-                        for key in ("course_key", "course_code", "course_number")
-                    }
-                )
+    # Read the term's links and keep this population's, rather than send
+    # ``student_id IN (...)`` with thousands of IDs: SQLite answers that
+    # ~20x slower than it reads every link of the term.
+    links = exam_timetable_links(of=of).values(
+        "student_id",
+        "term_section_id",
+        "term_section__course_key",
+        "term_section__section",
+        "term_section__course_code",
+        "term_section__course_number",
+    )
+    wanted = set(source_codes.values())
+    for row in links:
+        sid = int(row["student_id"])
+        if sid not in all_students:
+            continue
+        code = _section_course_key(
+            SimpleNamespace(
+                course_key=row["term_section__course_key"],
+                course_code=row["term_section__course_code"],
+                course_number=row["term_section__course_number"],
             )
-            label = str(row["term_section__section"] or "")
-            allowed_gender = section_gender(label)
-            if (
-                code not in wanted
-                or not label.strip()
-                or allowed_gender == OTHER_BRANCH_SECTION_COHORT
-            ):
-                continue
-            cohort = str(section_by_student.get(sid, "") or "").strip().upper()
-            if cohort not in {"M", "F"} or (allowed_gender and allowed_gender != cohort):
-                continue
-            candidates[(sid, code)][row["term_section_id"]] = {
-                "term_section_id": row["term_section_id"],
-                "section": label,
-            }
+        )
+        label = str(row["term_section__section"] or "")
+        allowed_gender = section_gender(label)
+        if code not in wanted or not label.strip() or allowed_gender == OTHER_BRANCH_SECTION_COHORT:
+            continue
+        cohort = str(section_by_student.get(sid, "") or "").strip().upper()
+        if cohort not in {"M", "F"} or (allowed_gender and allowed_gender != cohort):
+            continue
+        candidates[(sid, code)][row["term_section_id"]] = {
+            "term_section_id": row["term_section_id"],
+            "section": label,
+        }
 
     section_ids = {section_id for rows in candidates.values() for section_id in rows}
     room_counts: dict[int, Counter] = defaultdict(Counter)
@@ -172,8 +220,8 @@ def resolve_exam_section_enrollment(
                     "term_section_id": section_id,
                     "mapping_status": status,
                     "mapping_source": EXAM_ENROLLMENT_SOURCE if status == "mapped" else "",
-                    "academic_year": year,
-                    "term": term,
+                    "academic_year": of.year,
+                    "term": of.term,
                     "gender": gender,
                     "preferred_room": preferred.get(section_id, ""),
                 },

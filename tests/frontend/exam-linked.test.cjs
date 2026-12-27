@@ -49,7 +49,7 @@ function savedRun({ placements = { AI212: 0, AI225: 0, 'CS111 (1)': 3, 'CS111 (2
   slots.forEach((slot, index) => { slot.index = index; });
   return {
     // run_revision as the detail view sends it: a Save names it back.
-    ok: true, run_id: 17, run_revision: 0, label: 'Linked fixture', primary_status: 'clean', status_flags: [], input_fingerprint: 'reviewed-inputs', enrollment_source: 'scraper_timetable',
+    ok: true, run_id: 17, run_revision: 0, label: 'Linked fixture', primary_status: 'clean', status_flags: [], input_fingerprint: 'reviewed-inputs', enrollment_source: 'scraper_timetable', exam_term: '1448/1', running_term: '1448/1',
     courses: courses.map(course => course.course_code), courses_count: courses.length, students_count: 91,
     schedule: courses.map(course => ({ ...course, ...slots[placements[course.course_code]], slot_index: placements[course.course_code], rooms: [] })),
     slots, enrollment_scope: { programs: ['AI', 'AI2', 'CS', 'CS2'], sections: ['F', 'M'] },
@@ -102,7 +102,7 @@ async function page(t, { run = null, onRequest = null, loadCourses = true, liveU
     if (url === '/ops/exam-timetable/filters/') return reply({ ok: true, programs: ['AI', 'AI2', 'CS', 'CS2'], sections: ['F', 'M'] });
     if (url.startsWith('/ops/exam-timetable/list/')) return reply({ ok: true, runs: run ? [{ id: run.run_id, label: run.label }] : [] });
     if (run && url === `/ops/exam-timetable/${run.run_id}/`) return reply(run);
-    if (url === '/ops/exam-timetable/preview-courses/') return reply({ ok: true, courses: catalog });
+    if (url === '/ops/exam-timetable/preview-courses/') return reply({ ok: true, term: '1448/1', courses: catalog });
     if (url === '/ops/exam-timetable/draft-impact/') return reply(evaluated(JSON.parse(options.body), run || savedRun()));
     // Opening the Move dialog asks for the other times, ranked: none here.
     if (url === '/ops/exam-timetable/move-options/') { const body = JSON.parse(options.body); return reply(({ ok: true, course_code: body.course_code, course_identity: body.course_identity, editor_revision: body.editor_revision, members: [body.course_code], current: { day: 'OVERFLOW', period: null, levels: {} }, options: [], seats_counted: false })); }

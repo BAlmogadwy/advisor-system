@@ -9,7 +9,7 @@ the editor: who may only look reads on core.exam_read_views.
 Endpoints:
     GET  exam_timetable_page          – render the single-page builder UI
     GET  exam_timetable_filters_view  – return programs/sections for filter dropdowns
-    POST exam_timetable_preview_courses_view – return running courses matching filters
+    POST exam_timetable_preview_courses_view – the running term's courses matching filters
     POST exam_timetable_build_view    – build (or rebuild) the exam timetable
     GET  exam_timetable_scope_courses_view – every live course of a saved run's scope
     GET  exam_timetable_list_view     – paginated list of saved runs
@@ -45,7 +45,7 @@ from django.views.decorators.http import require_GET, require_POST
 from core.authz import throttle
 from core.models import ExamTimetableRun, Student
 from core.services import exam_add_courses as adding
-from core.services import exam_jobs
+from core.services import exam_jobs, real_sections
 from core.services.access.catalogue import EXAMS_DELETE, EXAMS_EDIT, EXAMS_VIEW
 from core.services.access.gate import passed
 from core.services.access.resolver import access_of, enabled
@@ -63,7 +63,6 @@ from core.services.exam_evaluation import (
 from core.services.exam_locks import (
     ExamLocks,
     ExamLocksError,
-    current_exam_term,
     require_lock_list,
     settle_build_request,
 )
@@ -93,10 +92,14 @@ from core.services.exam_run_store import (
     RunTarget,
     SaveTargetChanged,
     SaveTargetGone,
+    SaveTermChanged,
     audit_overwrite,
     overwrite_run,
+    require_same_term,
     save_target,
+    term_of_run,
 )
+from core.services.exam_sections import ExamTermUnknown, saved_exam_term, terms_to_show
 from core.services.exam_timetable import (
     ExamCoursesUnavailable,
     _build_section_enrollment_from_enrolled_sets,
@@ -132,6 +135,7 @@ from core.services.linked_exams import (
     require_link_list,
 )
 from core.services.rbac import ROLE_EXAM_COMMITTEE, ROLE_SUPER_ADMIN, get_user_role
+from core.services.real_sections import Term
 from core.sidebar_context import get_sidebar_context
 
 logger = logging.getLogger(__name__)
@@ -190,6 +194,8 @@ def exam_timetable_page(request: HttpRequest) -> HttpResponse:
     # Who may change a saved timetable - lock or unlock a day or period among
     # it - is who may Save: the rule every build and save endpoint applies.
     context["can_edit_exam_timetable"] = may_edit
+    # What a new timetable is made of: the panel that loads the courses names it.
+    context["running_term"] = str(real_sections.running())
     return render(request, "core/exam_timetable.html", context)
 
 
@@ -291,7 +297,7 @@ def _exam_header_settings(payload: dict) -> tuple[list[str], list[str], int]:
 
 @require_POST
 def exam_timetable_preview_courses_view(request: HttpRequest) -> JsonResponse:
-    """Return actual scraped-timetable courses matching the selected population."""
+    """The running term's actual scraped-timetable courses of the selected population."""
     deny = _require_exam_access(request)
     if deny:
         return deny
@@ -308,15 +314,21 @@ def exam_timetable_preview_courses_view(request: HttpRequest) -> JsonResponse:
     except ValueError as exc:
         return _exam_validation_error(exc)
 
+    of = real_sections.running()
     # The same rows the Add courses list shows for a saved run's scope.
-    return JsonResponse({"ok": True, "courses": _scope_course_rows(programs, sections)})
+    return JsonResponse(
+        {"ok": True, "term": str(of), "courses": _scope_course_rows(programs, sections, of=of)}
+    )
 
 
-def _scope_course_rows(programs: list[str] | None, sections: list[str] | None) -> list[dict]:
-    """Every live course of a scope, as Load Courses and the Add courses list show it."""
+def _scope_course_rows(
+    programs: list[str] | None, sections: list[str] | None, *, of: Term
+) -> list[dict]:
+    """Every live course of a scope in one term, as Load Courses and the Add courses list show it."""
     enrolled_sets, course_meta = build_enrolled_sets_with_meta(
         programs=programs,
         sections=sections,
+        of=of,
     )
 
     # Fetch credit hours for all preview courses
@@ -355,7 +367,7 @@ def exam_timetable_scope_courses_view(request: HttpRequest, run_id: int) -> Json
 
     Read-only: what the Add courses list and the setup list show on a loaded
     timetable, so neither needs Load Courses (which starts a new timetable).
-    The scope is the run's saved one, never the page's filter chips.
+    The scope and the term are the run's saved ones, never the page's filter chips.
     """
     deny = _require_exam_access(request)
     if deny:
@@ -385,15 +397,16 @@ def exam_timetable_scope_courses_view(request: HttpRequest, run_id: int) -> Json
             },
             status=400,
         )
+    try:
+        of = saved_exam_term(source)
+    except ExamTermUnknown as exc:
+        return _exam_validation_error(exc)
     return JsonResponse(
         {
             "ok": True,
             "run_id": run.pk,
-            **adding.scope_courses(
-                source,
-                rows=_scope_course_rows(*_saved_scope(source)),
-                current_term=current_exam_term(),
-            ),
+            **terms_to_show(source),
+            **adding.scope_courses(source, rows=_scope_course_rows(*_saved_scope(source), of=of)),
         }
     )
 
@@ -522,7 +535,15 @@ def _solver_busy_response(holder: dict | None) -> JsonResponse:
 def _validation_error(exc: ValueError) -> tuple[int, dict]:
     body = {"ok": False, "error": str(exc)}
     if isinstance(exc, ExamCoursesUnavailable):
-        body.update(code="courses_unavailable", unavailable_courses=exc.unavailable_courses)
+        # Load Courses lists the running term: no help to a timetable of another one.
+        body.update(
+            code="courses_unavailable",
+            unavailable_courses=exc.unavailable_courses,
+            exam_term=str(exc.of),
+            running_term=str(real_sections.running()),
+        )
+    elif isinstance(exc, ExamTermUnknown):
+        body.update(code=exc.code)
     elif isinstance(exc, LinkedExamsError):
         # Which link, and which of its members, the page should point at.
         body.update(code=exc.code, field=exc.field)
@@ -669,7 +690,7 @@ def execute_exam_action(payload: dict, *, save: RunSaver = _save_run) -> tuple[i
             return 409, {"ok": False, "error_code": "check_required", "error": str(exc)}
         except ExamInputsChanged as exc:
             return 409, {"ok": False, "error_code": "inputs_changed", "error": str(exc)}
-        except SaveTargetChanged as exc:
+        except (SaveTargetChanged, SaveTermChanged) as exc:
             return 409, {"ok": False, "error_code": exc.code, "error": str(exc)}
         except SaveTargetGone as exc:
             return 410, {"ok": False, "error_code": exc.code, "error": str(exc)}
@@ -695,6 +716,8 @@ def execute_exam_action(payload: dict, *, save: RunSaver = _save_run) -> tuple[i
     lock_args: dict[str, Any] = (
         {"exam_locks": exam_locks, "lock_source": lock_source} if exam_locks else {}
     )
+    # A new timetable is for the term that is running: the one that ends with these exams.
+    of = real_sections.running()
 
     # Multi-start is feature-flagged. When TIMETABLE_EXAM_MULTISTART_ENABLED
     # is set and the request opts in (``multistart=True``), the runner
@@ -722,6 +745,7 @@ def execute_exam_action(payload: dict, *, save: RunSaver = _save_run) -> tuple[i
 
         try:
             report = run_multistart(
+                of=of,
                 label=label,
                 days=days,
                 periods=periods,
@@ -766,6 +790,7 @@ def execute_exam_action(payload: dict, *, save: RunSaver = _save_run) -> tuple[i
             thin_conflict_threshold=thin_conflict_threshold,
             persist=False,
             linked_exams=linked_exams,
+            of=of,
             **lock_args,
         )
         # Check for feasibility error (bucket too large for available days)
@@ -773,7 +798,7 @@ def execute_exam_action(payload: dict, *, save: RunSaver = _save_run) -> tuple[i
             return 400, {"ok": False, **result}
         result["run_id"] = save(label, result)
         result["run_revision"] = 0
-        return 200, {"ok": True, **result}
+        return 200, {"ok": True, **result, **terms_to_show(result)}
     except ValueError as exc:
         return _validation_error(exc)
     except (JobCancelled, AccessRevoked):
@@ -881,6 +906,8 @@ def _loaded_request_context(payload: dict, schedule_raw: list) -> dict:
     ):
         raise ValueError("The checked input fingerprint is invalid. Check changes again.")
     return {
+        # Its own term, whichever is running by now: its exams stay those of its students.
+        "of": saved_exam_term(source),
         "days": days,
         "periods": periods,
         "max_per_day": max_per_day,
@@ -930,6 +957,7 @@ def _loaded_request_context(payload: dict, schedule_raw: list) -> dict:
 
 def _rebuild_loaded_schedule(
     *,
+    of: Term,
     label: str,
     expected_input_fingerprint: str | None = None,
     rebalance_invigilators: bool = False,
@@ -946,9 +974,10 @@ def _rebuild_loaded_schedule(
     Optimise re-solves the placements and so owes them the build post-pass.
 
     ``replace``: Save changes only - the opened run, rewritten in place. Every
-    other caller saves a new run.
+    other caller saves a new run. Either is of the term ``of`` of the opened one.
     """
-    result = evaluate_exam_schedule(**kwargs, rebalance_invigilators=rebalance_invigilators)
+    result = evaluate_exam_schedule(of=of, **kwargs, rebalance_invigilators=rebalance_invigilators)
+    require_same_term(result, of=of)
     if expected_input_fingerprint and expected_input_fingerprint != result["input_fingerprint"]:
         raise ExamInputsChanged(
             "Enrollment, course, room or policy inputs changed since the last check. "
@@ -977,7 +1006,7 @@ def _rebuild_loaded_schedule(
         )
         if saved_at is not None:
             result["saved_at"] = saved_at.isoformat()
-    return result
+    return {**result, **terms_to_show(result)}
 
 
 class ExamInputsChanged(ValueError):
@@ -997,6 +1026,8 @@ class _LoadedSolverInputs:
     quietly disagreeing about what a clash is.
     """
 
+    #: The timetable's own term: its students were read from this one.
+    of: Term
     meta_by_course: dict[str, dict]
     course_list: list[str]
     enrolled_sets: dict[str, set[int]]
@@ -1016,10 +1047,14 @@ def _loaded_solver_inputs(
     programs: list[str] | None,
     sections: list[str] | None,
     thin_conflict_threshold: int,
+    *,
+    of: Term,
 ) -> _LoadedSolverInputs:
     meta_by_course = {entry["course_code"]: entry for entry in base_entries}
     course_list = sorted(meta_by_course)
-    enrolled_sets, course_meta = _build_loaded_course_enrollments(base_entries, programs, sections)
+    enrolled_sets, course_meta = _build_loaded_course_enrollments(
+        base_entries, programs, sections, of=of
+    )
     _conflicts, adj = build_conflict_graph(enrolled_sets)
     adj, _thin_courses = apply_thin_conflict_policy(enrolled_sets, adj, thin_conflict_threshold)
     plan_term_buckets, course_buckets = build_plan_term_buckets(
@@ -1043,6 +1078,7 @@ def _loaded_solver_inputs(
         for index, (day, period) in enumerate((day, period) for day in days for period in periods)
     ]
     return _LoadedSolverInputs(
+        of=of,
         meta_by_course=meta_by_course,
         course_list=course_list,
         enrolled_sets=enrolled_sets,
@@ -1083,6 +1119,7 @@ def _loaded_links_and_locks(
         days=days,
         periods=periods,
         assign_rooms=assign_rooms,
+        of=inputs.of,
     )
 
 
@@ -1096,6 +1133,7 @@ def _lock_kwargs(locks: ExamLocks, lock_source: dict | None) -> dict[str, Any]:
 
 def _optimise_loaded_schedule(
     *,
+    of: Term,
     label: str,
     days: list[str],
     periods: list[str],
@@ -1120,7 +1158,7 @@ def _optimise_loaded_schedule(
         selected_courses,
     )
     inputs = _loaded_solver_inputs(
-        base_entries, days, periods, programs, sections, thin_conflict_threshold
+        base_entries, days, periods, programs, sections, thin_conflict_threshold, of=of
     )
     valid_pins = validate_exam_pins(pinned, inputs.course_list, inputs.slots)
     links, locks = _loaded_links_and_locks(
@@ -1186,6 +1224,7 @@ def _optimise_loaded_schedule(
             }
         )
     return _rebuild_loaded_schedule(
+        of=of,
         label=label,
         # Optimise re-solved every placement, discarding the day assignments the
         # original build's invigilator pass chose. Re-run that pass so the
@@ -1484,6 +1523,7 @@ def _solver_optimised_schedule(
                 }
             )
     return _rebuild_loaded_schedule(
+        of=inputs.of,
         label=label,
         # The search already held each day's invigilators to the board's own
         # peak. The pass that flattens them afterwards moves exams again and,
@@ -1604,6 +1644,7 @@ def _asks_only_what_the_source_has(
 
 def _minimum_change_schedule(
     *,
+    of: Term,
     label: str,
     days: list[str],
     periods: list[str],
@@ -1646,7 +1687,7 @@ def _minimum_change_schedule(
         selected_courses,
     )
     inputs = _loaded_solver_inputs(
-        base_entries, days, periods, programs, sections, thin_conflict_threshold
+        base_entries, days, periods, programs, sections, thin_conflict_threshold, of=of
     )
     # Validate before use: a malformed pin 500'd here while Optimise returned a
     # 400, and an unstripped code silently went unprotected.
@@ -1789,6 +1830,7 @@ def _minimum_change_schedule(
         # for. The page keeps the draft and shows the report.
         return {"saved": False, "minimum_change": report}
     return _rebuild_loaded_schedule(
+        of=of,
         label=label,
         # Never run the invigilator post-pass here: it relocates exams to
         # flatten staff load, which is precisely what this mode must not do.
@@ -1847,6 +1889,7 @@ def _seat_rows(inputs: _LoadedSolverInputs) -> dict[str, list[dict]]:
     )
     return _build_section_enrollment_from_enrolled_sets(
         inputs.enrolled_sets,
+        of=inputs.of,
         course_meta=inputs.course_meta,
         section_by_student={
             row["student_id"]: str(row["section"] or "").strip() for row in attribution
@@ -1857,6 +1900,7 @@ def _seat_rows(inputs: _LoadedSolverInputs) -> dict[str, list[dict]]:
 
 def _add_courses_schedule(
     *,
+    of: Term,
     label: str,
     added_courses: Any,
     carried_protection: list[str] | None,
@@ -1905,9 +1949,8 @@ def _add_courses_schedule(
         thin_conflict_threshold=thin_conflict_threshold,
         assign_rooms=assign_rooms,
     )
-    adding.require_same_term(source, current_exam_term())
     added = adding.resolve_added_courses(
-        identities, source=source, programs=programs, sections=sections
+        identities, source=source, programs=programs, sections=sections, of=of
     )
     slot_count = len(days) * len(periods)
     overflow_index = max(
@@ -1924,7 +1967,7 @@ def _add_courses_schedule(
         for number, entry in enumerate(added, start=overflow_index + 1)
     ]
     inputs = _loaded_solver_inputs(
-        base_entries + waiting, days, periods, programs, sections, thin_conflict_threshold
+        base_entries + waiting, days, periods, programs, sections, thin_conflict_threshold, of=of
     )
     pins = validate_exam_pins(
         pinned, inputs.course_list, inputs.slots, schedule_entries=base_entries
@@ -2167,6 +2210,7 @@ def _add_courses_schedule(
         return extra
 
     return _rebuild_loaded_schedule(
+        of=of,
         label=label,
         # Never the invigilator post-pass: it moves exams between days.
         rebalance_invigilators=False,
@@ -2233,6 +2277,7 @@ def exam_timetable_draft_impact_view(request: HttpRequest) -> JsonResponse:
                 "ok": True,
                 "editor_revision": payload.get("editor_revision", 0),
                 **result,
+                **terms_to_show(result),
                 "source_input_fingerprint": source_fingerprint,
                 "source_inputs_changed": source_fingerprint != result["input_fingerprint"]
                 if source_fingerprint
@@ -2268,6 +2313,7 @@ def _move_options(payload: dict) -> dict:
         context["programs"],
         context["sections"],
         context["thin_conflict_threshold"],
+        of=context["of"],
     )
     entry = inputs.meta_by_course.get(code)
     identity = payload.get("course_identity")
@@ -2499,6 +2545,7 @@ def exam_timetable_list_view(request: HttpRequest) -> JsonResponse:
     start = (page - 1) * PAGE_SIZE
     runs = _with_access(request, list(qs[start : start + PAGE_SIZE]))
     for r in runs:
+        r["exam_term"] = term_of_run(r["id"], r["saved_at"])
         r["created_at"] = r["created_at"].isoformat() if r["created_at"] else ""  # type: ignore[typeddict-item]
         r["saved_at"] = r["saved_at"].isoformat() if r["saved_at"] else ""  # type: ignore[typeddict-item]
 
@@ -2539,6 +2586,7 @@ def exam_timetable_detail_view(request: HttpRequest, run_id: int) -> JsonRespons
     result["saved_at"] = run.saved_at.isoformat() if run.saved_at else ""
     # Sent back with Save changes: the version these changes are made on.
     result["run_revision"] = run.revision
+    result.update(terms_to_show(result))
     if enabled() and not access_of(request.user).covers(EXAMS_EDIT, exam_run_area(run.id)):
         # Not theirs to change: the editor sends them to the page for reading.
         result["read_url"] = reverse("exam_read_run", args=[run.id])
@@ -2615,6 +2663,7 @@ def exam_timetable_copy_view(request: HttpRequest, run_id: int) -> JsonResponse:
         saved_at=copied.saved_at.isoformat(),
         run_revision=copied.revision,
         source_run_id=source.pk,
+        **terms_to_show(result),
     )
     return JsonResponse(result, status=201)
 

@@ -20,7 +20,6 @@ from core.services.exam_kept_rooms import kept_room_packs
 from core.services.exam_locks import (
     NO_LOCKS,
     ExamLocks,
-    current_exam_term,
     exam_locks_qa,
     mark_locked_rows,
     resolve_exam_locks,
@@ -59,6 +58,7 @@ from core.services.exam_timetable import (
     validate_exam_pins,
 )
 from core.services.linked_exams import linked_exams_qa, resolve_linked_exams
+from core.services.real_sections import Term
 
 
 def _course_identity_for_entry(entry: dict) -> str:
@@ -76,9 +76,11 @@ def _build_loaded_course_enrollments(
     entries: list[dict],
     programs: list[str] | None = None,
     sections: list[str] | None = None,
+    *,
+    of: Term,
 ) -> tuple[dict[str, set[int]], dict[str, dict]]:
-    enrolled, metadata = build_enrolled_sets_with_meta(programs=programs, sections=sections)
-    return select_exam_course_enrollments(entries, enrolled, metadata)
+    enrolled, metadata = build_enrolled_sets_with_meta(programs=programs, sections=sections, of=of)
+    return select_exam_course_enrollments(entries, enrolled, metadata, of=of)
 
 
 def _normalise_loaded_schedule_entries(
@@ -182,6 +184,7 @@ def _attach_room_metadata(
 
 def evaluate_exam_schedule(
     *,
+    of: Term,
     days: list[str],
     periods: list[str],
     max_per_day: int,
@@ -204,6 +207,9 @@ def evaluate_exam_schedule(
 
     Canonical enrollment, credit, section and room inputs are captured once.
     Room assignment may change, but the submitted exam slots never do.
+
+    ``of`` is the term of the saved run the board was loaded from: its exams
+    are checked against its own students, whichever term is running by now.
 
     ``linked_exams`` are the timetable's links. A board that splits one is
     refused rather than repaired: moving an exam is the registrar's decision.
@@ -249,9 +255,10 @@ def evaluate_exam_schedule(
         days=days,
         periods=periods,
         assign_rooms=assign_rooms,
+        of=of,
     )
     enrolled_sets, course_meta = _build_loaded_course_enrollments(
-        schedule_entries, programs, sections
+        schedule_entries, programs, sections, of=of
     )
     for entry in schedule_entries:
         entry.update(course_meta[entry["course_code"]])
@@ -286,6 +293,7 @@ def evaluate_exam_schedule(
     operations_sections: dict[str, list[dict]] = {}
     section_enrollment = _build_section_enrollment_from_enrolled_sets(
         enrolled_sets,
+        of=of,
         course_meta=course_meta,
         section_by_student={
             row["student_id"]: str(row["section"] or "").strip() for row in student_attribution
@@ -467,6 +475,7 @@ def resolve_links_and_locks(
     days: list[str],
     periods: list[str],
     assign_rooms: bool,
+    of: Term,
 ) -> tuple:
     """A loaded board's links and locks, checked in the order that names the right rule.
 
@@ -490,7 +499,7 @@ def resolve_links_and_locks(
         links=links,
         board=board,
         assign_rooms=assign_rooms,
-        current_term=current_exam_term(),
+        of=of,
     )
     links.require_together(board)
     return links, locks

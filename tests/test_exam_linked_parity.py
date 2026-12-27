@@ -28,6 +28,7 @@ from core.services.exam_multistart import CandidateMetrics, report_to_dict, run_
 from core.services.exam_room_allocation import RoomAllocationContext
 from core.services.linked_exams import NO_LINKS
 from tests import exam_linked_parity_corpus as corpus
+from tests.exam_source_factory import EXAM_TERM
 
 GOLDEN = {
     "schedule": """
@@ -301,7 +302,10 @@ def test_the_fix_view_matches_master_without_links(monkeypatch, extra):
     patch = functools.partial(monkeypatch.setattr, exam_views)
     _assert_master(
         "fix",
-        [corpus.run_fix(board, exam_views, patch, extra) for board in corpus.fix_boards()],
+        [
+            corpus.run_fix(board, exam_views, patch, {"of": EXAM_TERM, **(extra or {})})
+            for board in corpus.fix_boards()
+        ],
     )
 
 
@@ -326,7 +330,7 @@ def test_build_check_optimise_fix_and_multistart_match_master_without_links(
         run_multistart=run_multistart,
         report_to_dict=report_to_dict,
     )
-    assert corpus.run_population(api, extra) == POPULATION
+    assert corpus.run_population(api, {"of": EXAM_TERM, **(extra or {})}) == POPULATION
 
 
 # Pins the greedy path (the rollback); the solver path is test_exam_optimise_http.py.
@@ -350,7 +354,7 @@ def test_every_exam_path_seats_by_exam_seats_whatever_the_teaching_capacity(
         run_multistart=run_multistart,
         report_to_dict=report_to_dict,
     )
-    assert corpus.run_population(api) == POPULATION
+    assert corpus.run_population(api, {"of": EXAM_TERM}) == POPULATION
 
 
 # Pins the greedy path (the rollback); the solver path is test_exam_optimise_http.py.
@@ -367,4 +371,4 @@ def test_multistart_differs_from_master_only_by_its_room_metrics(monkeypatch, ma
         run_multistart=run_multistart,
         report_to_dict=report_to_dict,
     )
-    assert corpus.run_population(api) == MASTER_POPULATION
+    assert corpus.run_population(api, {"of": EXAM_TERM}) == MASTER_POPULATION

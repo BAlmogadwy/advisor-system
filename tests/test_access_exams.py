@@ -25,6 +25,7 @@ from core.models import (
 )
 from core.services import exam_jobs
 from core.services import exam_roster_view as rv
+from core.services.academic_settings import save_defaults
 from core.services.access import writer
 from core.services.access.resolver import pairs_of
 from core.services.access.write_guard import AccessRevoked
@@ -266,6 +267,43 @@ def test_a_part_of_a_timetable_is_read_without_numbers_and_changed_by_nobody(run
     asked = {"mode": "check_loaded_schedule", "previous_run_id": run.pk, "base_schedule": []}
     assert post(member, "exam_timetable_build", body=asked).status_code == 403
     assert ExamTimetableRun.objects.count() == 1
+
+
+@pytest.mark.parametrize(
+    ("language", "line"),
+    [
+        ("en", "Exam timetable of term {of}. The running term is {running}."),
+        ("ar", "جدول اختبارات الفصل {of}. الفصل الجاري هو {running}."),
+    ],
+)
+def test_a_reader_is_told_when_the_timetable_is_not_of_the_running_term(run, language, line):
+    dean = client_of(person("dean", role("vice_dean", college())))
+    url = reverse("exam_read_run", args=[run.pk])
+    for running, told in ((1, False), (2, True)):
+        save_defaults(1448, 2, 1448, running)
+        page = text_of(dean.get(url, HTTP_ACCEPT_LANGUAGE=language))
+        terms = {"of": "1448/1", "running": f"1448/{running}"}
+        terms = {name: f'<bdi dir="ltr">{term}</bdi>' for name, term in terms.items()}
+        assert (line.format(**terms) in page) is told
+        assert "MATH101" in page, "and the timetable is there either way"
+
+
+@pytest.mark.parametrize(("language", "word"), [("en", "Term"), ("ar", "الفصل")])
+def test_a_reader_sees_in_the_list_which_term_each_timetable_is_of(run, language, word):
+    data = json.loads(run.result_json)
+    for groups in data["section_enrollment"].values():
+        for group in groups:
+            group["term"] = "2"
+    ExamTimetableRun.objects.create(label="The next one", result_json=json.dumps(data))
+    exam_run("Of no term", ["CS"], ["M"])
+    dean = client_of(person("dean", role("vice_dean", college())))
+    page = text_of(dean.get(reverse("exam_read_page"), HTTP_ACCEPT_LANGUAGE=language))
+    cards = re.findall(r'<li class="rt-card">.*?</li>', page, re.S)
+    assert [re.findall(f'{word} <bdi dir="ltr">(.*?)</bdi>', card) for card in cards] == [
+        [],
+        ["1448/2"],
+        ["1448/1"],
+    ]
 
 
 @pytest.mark.parametrize(

@@ -21,6 +21,7 @@ from django.db import connection, connections
 from core.models import ExamTimetableJob, ExamTimetableRun
 from core.services import exam_jobs
 from core.services.exam_timetable import build_exam_timetable
+from tests.exam_source_factory import EXAM_TERM
 from tests.test_exam_export_source import export_courses as export_courses
 from tests.test_exam_min_change_http import DAYS, PERIODS, SCOPE
 
@@ -83,7 +84,7 @@ def test_progress_is_visible_to_the_page_while_the_job_is_mid_evaluation(
     settings.EXAM_JOBS_ENABLED = True
     settings.EXAM_JOBS_RUN_INLINE = False
     monkeypatch.setattr(exam_jobs, "FLUSH_SECONDS", 0.05)
-    built = build_exam_timetable("Visible", DAYS, PERIODS, assign_rooms=True)
+    built = build_exam_timetable("Visible", DAYS, PERIODS, assign_rooms=True, of=EXAM_TERM)
     runs_before = ExamTimetableRun.objects.count()
     release = threading.Event()
     real_allocate = exam_timetable.allocate_period
@@ -161,7 +162,7 @@ def test_an_add_courses_job_saves_its_new_run_from_its_own_thread(settings, djan
     settings.EXAM_JOBS_ENABLED = True
     settings.EXAM_JOBS_RUN_INLINE = False
     scope = {"programs": ["AI", "CS"], "sections": ["F", "M"]}
-    _, metadata = build_enrolled_sets_with_meta(**scope)
+    _, metadata = build_enrolled_sets_with_meta(**scope, of=EXAM_TERM)
     codes = sorted(metadata)
     built = build_exam_timetable(
         "Part",
@@ -172,6 +173,7 @@ def test_an_add_courses_job_saves_its_new_run_from_its_own_thread(settings, djan
         selected_course_entries=[{"course_code": c, **metadata[c]} for c in codes[:6]],
         assign_rooms=True,
         persist=True,
+        of=EXAM_TERM,
     )
     source_text = ExamTimetableRun.objects.get(pk=built["run_id"]).result_json
     user = django_user_model.objects.create_superuser(username="adding-admin")
