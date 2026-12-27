@@ -607,8 +607,9 @@ html body.tws-root .tws-topbar .metric:nth-child(3) { color: var(--t3) !importan
 .tws-pane .block-grid .pane-ruler {
   display: grid; grid-template-columns: 28px repeat(5, 1fr); gap: 2px;
   flex-shrink: 0; padding: 2px 0;
-  /* sticks to the pane's top edge, over the pane body's own top padding */
-  position: sticky; top: -5px; z-index: 2; background: var(--tws-sticky);
+  /* sticks to the pane's top edge, over the pane body's own top padding and over
+     the marks of the classes scrolled under it (the block toggle's 7) */
+  position: sticky; top: -5px; z-index: 8; background: var(--tws-sticky);
 }
 .tws-pane .block-grid .pane-ruler .cor {
   font-family: var(--font-mono, 'JetBrains Mono'), monospace; font-size: var(--text-micro); color: var(--t4);
@@ -718,8 +719,11 @@ html body.tws-root .tws-topbar .metric:nth-child(3) { color: var(--t3) !importan
   padding: 2px 5px; padding-inline-start: 6px; border-inline-start: 2px solid; cursor: grab;
 }
 .tws-pane .block-grid .cell.filled:active { cursor: grabbing; }
+/* The padlock is the card's ::before; so are a suggestion's frame and sweep, and
+   none of theirs may stay on it. */
 .tws-pane .block-grid .cell.locked::before {
-  content: '🔒'; position: absolute; top: 1px; inset-inline-end: 12px;
+  content: '🔒'; position: absolute; inset-block: 1px auto; inset-inline: auto 12px;
+  border: 0; transform: none; animation: none;
   font-size: var(--text-micro); line-height: 1; opacity: 0.95; pointer-events: none; z-index: 5;
   color: #ffd66f; background: rgba(5,8,14,.46); border-radius: 3px; padding: 1px;
 }
@@ -810,11 +814,13 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
 .tws-pane .block-grid .tws-block-toggle[aria-pressed="true"] .tws-block-icon path { stroke: #fff; stroke-width: 2.2; }
 @media (hover: hover) and (pointer: fine) {
   .tws-pane .block-grid .tws-block-toggle { display: grid; opacity: 0; }
-  .tws-pane .block-grid :is(.cell, .dh, .slbl):hover > .tws-block-toggle,
+  .tws-pane .block-grid :is(.cell, .week-slot, .dh, .slbl):hover > .tws-block-toggle,
   .tws-pane .block-grid .cell:not(.filled) > .tws-block-toggle[aria-pressed="true"] { opacity: 1; }
   .tws-pane .block-grid .cell.blocked:has(> .tws-block-toggle)::after { content: none; }
-  .tws-pane .block-grid .cell.clash:hover:has(> .tws-block-toggle)::after { visibility: hidden; }
-  .tws-pane .block-grid .cell.locked:hover:has(> .tws-block-toggle)::before { inset-inline-end: 19px; }
+  .tws-pane .block-grid .cell.clash:hover:has(> .tws-block-toggle)::after,
+  .tws-pane .block-grid .week-slot:hover:has(> .tws-block-toggle) > .cell.clash:first-child::after { visibility: hidden; }
+  .tws-pane .block-grid .cell.locked:hover:has(> .tws-block-toggle)::before,
+  .tws-pane .block-grid .week-slot:hover:has(> .tws-block-toggle) > .cell.locked:first-child::before { inset-inline-end: 19px; }
 }
 /* A short screen draws a lab row 16 px high (the max-height: 760px rules). */
 @media (max-height: 760px) {
@@ -1894,7 +1900,7 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
   }
   .tws-pane .lab-block .block-head { flex: 0 0 15px; margin-bottom: 1px; font-size: var(--text-micro); }
   .tws-pane .lab-block .block-head .note { font-size: var(--text-micro); }
-  .tws-pane .lab-block .block-grid { display: flex; gap: 1px; overflow: hidden; }
+  .tws-pane .lab-block .block-grid { display: flex; gap: 1px; }
   .tws-pane .lab-block .block-grid .pane-ruler { display: none; }
   .tws-pane .block-grid.lab-grid .slot-row { flex: 0 0 16px; min-height: 16px; gap: 1px; }
   .tws-pane .lab-block .block-grid .slot-row .slbl { font-size: var(--text-micro); }
@@ -2299,25 +2305,31 @@ html[dir="rtl"] .tws-pane .pane-hd .week-tabs .gtab { direction: rtl; }
   grid-auto-rows: minmax(28px, auto); gap: 2px;
 }
 .tws-pane .week-grid .slot-row { display: contents; }
-.tws-pane .week-grid .week-slot { position: relative; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.tws-pane .week-grid .week-slot > .cell { flex: 1 0 auto; min-height: 22px; }
-.tws-pane .week-grid .cell.filled,
+/* Classes that share a cell stand one under the other, in every table, each a
+   card with the words of a week's; in the plain tables too the row grows. */
+.tws-pane .block-grid .week-slot { position: relative; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.tws-pane .block-grid .week-slot > .cell { flex: 1 0 auto; min-height: 22px; }
+.tws-pane :is(.week-grid, .week-slot) .cell.filled,
 .tws-pane .block-grid .cell.filled:has(> .ctime) { flex-wrap: wrap; align-content: center; gap: 1px 4px; }
-.tws-pane .week-grid .cell .tw-pattern-label { flex: 1 0 100%; margin: 0; }
+.tws-pane :is(.week-grid, .week-slot) .cell .tw-pattern-label { flex: 1 0 100%; margin: 0; }
 /* In a narrow pane the words of a class take a second line rather than being
    cut, and its name keeps clear of the marks in the corner (in Arabic too,
    where the name reads from the left: the marks are at its start). A class's
    own time is under its name, in the other tables too, where a class has one
    when the user changed it (Change time): its row is as high as two lines. */
-.tws-pane .week-grid .cell .cid { white-space: normal; }
-.tws-pane .week-grid .cell.locked > .cid,
+.tws-pane :is(.week-grid, .week-slot) .cell .cid { white-space: normal; overflow-wrap: anywhere; }
+.tws-pane :is(.week-grid, .week-slot) .cell.locked > .cid,
 .tws-pane .block-grid .cell:has(> .ctime) > .cid { flex: 1 0 100%; }
 .tws-pane .block-grid .slot-row:has(.ctime) { min-height: 28px; }
-.tws-pane .week-grid .cell:is(.clash, .locked) { padding-inline-end: 12px; }
-.tws-pane .week-grid .cell.locked > .cid { padding-inline-end: 18px; }
-html[dir="rtl"] .tws-pane .week-grid .cell.locked > .cid,
-html[dir="rtl"] .tws-pane .block-grid .cell:has(> .ctime) > .cid { text-align: right; }
-html[dir="rtl"] .tws-pane .week-grid .cell.locked > .cid { padding-inline: 18px 0; }
+.tws-pane .block-grid .week-slot .plan-badges { max-width: 100%; }
+.tws-pane .block-grid .slot-row:has(.week-slot) { min-height: auto; }
+/* Such a row is higher than the labs' own scrolled box: the pane scrolls them. */
+.tws-pane .lab-block:has(.week-slot) { flex: 0 0 auto; max-height: none; }
+.tws-pane .lab-block:has(.week-slot) .block-grid { overflow: visible; }
+.tws-pane :is(.week-grid, .week-slot) .cell:is(.clash, .locked) { padding-inline-end: 12px; }
+.tws-pane :is(.week-grid, .week-slot) .cell.locked > .cid { padding-inline-end: 18px; }
+html[dir="rtl"] .tws-pane .block-grid .cell .cid { text-align: right; }
+html[dir="rtl"] .tws-pane :is(.week-grid, .week-slot) .cell.locked > .cid { padding-inline: 18px 0; }
 .tws-pane .block-grid .cell :is(.ctime, .cboard) {
   min-width: 0; font-family: var(--font-mono, 'JetBrains Mono'), monospace; font-size: var(--text-micro); line-height: 1.2;
 }
@@ -2327,7 +2339,7 @@ html[dir="rtl"] .tws-pane .week-grid .cell.locked > .cid { padding-inline: 18px 
 .tws-pane .week-grid .cell.away .cid { color: inherit; text-shadow: none; }
 .tws-pane .week-grid .cell.away .cboard { color: var(--t2); }
 /* The class selected stays bright among the times without a suggestion. */
-.tws-pane.assist-active .week-grid .cell.selected:not(.assist-clean):not(.assist-risky):not(.assist-avoid):not(.assist-loading) { opacity: 1; }
+.tws-pane.assist-active .block-grid .cell.selected:not(.assist-clean):not(.assist-risky):not(.assist-avoid):not(.assist-loading) { opacity: 1; }
 /* Two classes of the group at the same time. */
 .tws-pane .week-grid .cell.week-clash { box-shadow: inset 0 0 0 2px var(--tws-warn); }
 .tws-pane .week-grid .cell.away.week-clash { box-shadow: inset 0 0 0 2px var(--tws-warn-ink); }
@@ -2340,9 +2352,6 @@ html[dir="rtl"] .tws-pane .week-grid .cell.locked > .cid { padding-inline: 18px 
 /* The lab times stay beside the week for placing and blocking them. */
 .tws-pane .lab-block.week-labs.collapsed { min-height: 0; max-height: none; }
 .tws-pane .week-labs .lab-tag { white-space: nowrap; }
-@media (hover: hover) and (pointer: fine) {
-  .tws-pane .week-grid .week-slot:hover > .tws-block-toggle { opacity: 1; }
-}
 @media (max-height: 760px) {
   .tws-pane .pane-hd .week-tabs { max-height: 56px; }
   .tws-pane .week-grid .week-rows { grid-auto-rows: minmax(20px, auto); gap: 1px; }

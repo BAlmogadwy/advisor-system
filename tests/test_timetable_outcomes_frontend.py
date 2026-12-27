@@ -37,6 +37,7 @@ def test_timetable_outcome_frontend_regressions() -> None:
             "tests/frontend/timetable-board-lanes.test.cjs",
             "tests/frontend/timetable-student-groups.test.cjs",
             "tests/frontend/timetable-split-groups.test.cjs",
+            "tests/frontend/timetable-split-cells.test.cjs",
             "tests/frontend/timetable-block-slots.test.cjs",
             "tests/frontend/timetable-split-move-best.test.cjs",
             "tests/frontend/timetable-move-suggestions.test.cjs",

@@ -111,7 +111,7 @@ window.TimetableSplitKeys = (() => {
       heading('.slbl', 'rowheader');
       const keys = new Set();
       pane.querySelectorAll('.block-grid .cell').forEach(cell => {
-        // Classes that share a place of the week are stops inside its one cell.
+        // Classes that share a cell are stops inside it.
         const slot = cell.closest('.week-slot');
         slot?.setAttribute('role', 'gridcell');
         cell.setAttribute('role', slot ? 'button' : 'gridcell');

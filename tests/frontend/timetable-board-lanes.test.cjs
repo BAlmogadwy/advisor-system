@@ -1080,8 +1080,8 @@ test('split groups: a lane with two groups shows All groups, G1 and G2; a choice
   assert.deepEqual(subtabs(h), ['All groups', 'G1', 'G2']);
   assert.equal(h.d.querySelector('.tws-pane .gsubtabs').getAttribute('aria-label'), 'AI2 groups');
   assert.equal(subtab(h, 0).getAttribute('aria-pressed'), 'true');
-  // Sections 20 and 22 both sit on Monday 09:00: one cell shows the first of them.
-  assert.deepEqual(cellsShown(h), [20, 21, 23]);
+  // Sections 20 and 22 both sit on Monday 09:00: their cell shows both.
+  assert.deepEqual(cellsShown(h), [20, 21, 22, 23]);
   assert.equal(JSON.stringify(packOf(h).groups), '[[120,123],[121,122]]');
   subtab(h, 2).click();
   assert.deepEqual(cellsShown(h), [21, 22]);
@@ -1099,7 +1099,7 @@ test('split groups: a lane tab click goes back to all groups; a lane with one gr
   const tabsNow = [...h.d.querySelectorAll('.tws-pane .gtab')];
   tabsNow.find(tab => /AI2/.test(tab.textContent)).click();
   assert.equal(h.S.panes[0].laneGroup, null);
-  assert.deepEqual(cellsShown(h), [20, 21, 23]);
+  assert.deepEqual(cellsShown(h), [20, 21, 22, 23]);
   tabsNow.find(tab => /^AI /.test(tab.textContent.trim())).click();
   assert.equal(h.d.querySelector('.tws-pane .gsubtabs'), null, 'one section: no sub-tabs');
   assert.doesNotMatch(status(h), /G1/);
@@ -1165,7 +1165,7 @@ test('split groups: a chosen group past the lane\u2019s group count, or kept acr
   h.S.panes[0].groupKey = 'AI2';
   h.w.renderPane(0);
   assert.equal(h.S.panes[0].laneGroup, null, 'back on AI2 it starts on all groups');
-  assert.deepEqual(cellsShown(h), [20, 21, 23]);
+  assert.deepEqual(cellsShown(h), [20, 21, 22, 23]);
 });
 
 test('split groups: a group chosen in one lane is not carried to another lane that also has groups', async t => {
@@ -1201,7 +1201,7 @@ test('split groups: a later read that leaves the lane fewer groups (still more t
   assert.deepEqual(subtabs(h), ['All groups', 'G1', 'G2'], 'still more than one group');
   assert.equal(h.S.panes[0].laneGroup, null);
   assert.doesNotMatch(status(h), /G3/);
-  assert.deepEqual(cellsShown(h), [20, 21, 23], 'every group again, not an empty pane');
+  assert.deepEqual(cellsShown(h), [20, 21, 22, 23], 'every group again, not an empty pane');
 });
 
 test('split groups: a pane that falls to another lane with groups, because its lane left, starts on all groups', async t => {
@@ -1221,5 +1221,5 @@ test('split groups: a pane that falls to another lane with groups, because its l
   assert.deepEqual(subtabs(h), ['All groups', 'G1', 'G2'], 'Shared has groups of its own');
   assert.equal(h.S.panes[0].laneGroup, null);
   assert.doesNotMatch(status(h), /G2/);
-  assert.deepEqual(cellsShown(h), [20, 21, 23]);
+  assert.deepEqual(cellsShown(h), [20, 21, 22, 23]);
 });
