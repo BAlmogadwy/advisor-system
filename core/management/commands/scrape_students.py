@@ -333,7 +333,8 @@ def _studied_until_its_result(
         )
     }
     studied = {code for code, (status, _grade, _mark) in stored.items() if status == "studying"}
-    came, unsat = set(), set()
+    came: set[str] = set()
+    unsat: set[str] = set()
     for course in study_data:
         code = normalize_code(f"{course['dept']} {course['no']}")
         result = parse_course_result(course)
