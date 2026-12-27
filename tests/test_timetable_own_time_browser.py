@@ -68,7 +68,7 @@ WINDOW = r"""() => {
   const inSight = el => { const at = box(el), hit = document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2); return el === hit || el.contains(hit); };
   dialog.querySelectorAll('#ownTimeStart, .ux-dialog-head button, .ux-dialog-foot button').forEach(el => { if (!inSight(el)) bad.push(`not in sight: ${el.id || el.textContent.trim() || 'close'}`); });
   dialog.querySelectorAll('*').forEach(el => {
-    if (!el.getClientRects().length || !el.textContent.trim() || getComputedStyle(el).display === 'inline') return;
+    if (!el.getClientRects().length || !el.textContent.trim() || getComputedStyle(el).display === 'inline' || el.closest('.visually-hidden')) return;
     if (el.scrollWidth > el.clientWidth + 1) bad.push(`cut: "${el.textContent.trim().slice(0, 40)}"`);
   });
   dialog.querySelectorAll('bdi[dir="ltr"]').forEach(time => { if (time.getClientRects().length > 1) bad.push(`over two lines: ${time.textContent}`); });

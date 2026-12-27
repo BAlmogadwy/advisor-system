@@ -337,6 +337,39 @@ test('what else a start means: another column, a regular slot, the midday break,
   assert.equal(el(h, 'Save').disabled, true, 'the one time the server refuses');
 });
 
+test('what a start changes is said by one line outside the part that scrolls, each result once', async t => {
+  const h = page(t);
+  const line = el(h, 'Status'), body = h.d.querySelector('.ux-dialog-body');
+  assert.deepEqual([...h.d.querySelectorAll('[role="status"], [aria-live]')].map(node => node.id), ['ownTimeStatus']);
+  assert.deepEqual([body.contains(line), line.className, body.getAttribute('tabindex')], [false, 'visually-hidden', '-1']);
+  const said = [];
+  new h.w.MutationObserver(() => said.push(plain(line.textContent))).observe(line, { childList: true, characterData: true, subtree: true });
+  const heard = async () => { await settle(); return said.splice(0); };
+  open(h);
+  assert.deepEqual(await heard(), ['This is its time now.']);
+  step(h, -10);
+  await settle();
+  step(h, 10);
+  assert.deepEqual(await heard(), ['Checking what it changes…'], 'another start, the same words: not said again');
+  await tick(h);
+  const { new: fresh, gone } = { new: verdict([item('critical', 'blocked')]), gone: verdict([item('critical', 'time', { other: met('GS104'), students: 25 })]) };
+  await last(h).reply(both(h, '09:10', '10:25', { new: fresh, gone }));
+  assert.deepEqual(await heard(), ['New clashes: 1. Clashes that end: 1.'], 'the headlines: the lists are there to be read');
+  await last(h).reply(seats('09:10', '10:25', { best: { before: best(28), after: best(30, { required: 30 }) } }));
+  assert.deepEqual(await heard(), ['Missing seats: 28 → 30 (best seating).']);
+  type(h, 'x');
+  assert.deepEqual(await heard(), ['']);
+  step(h, 5);
+  await tick(h);
+  await last(h).reply(both(h, '09:05', '10:20', { own_section_meeting: true }));
+  await last(h).reply(null);
+  assert.deepEqual(await heard(), ['Checking what it changes…', 'Another meeting of this section is at this time. No new clash.', 'The missing seats could not be counted.']);
+  step(h, 15);
+  await tick(h);
+  await last(h).reply(null);
+  assert.deepEqual(await heard(), ['Checking what it changes…', 'What this time changes could not be checked. Try again']);
+});
+
 test('the missing seats: the best seating when it is proven, else the quick one; worse is marked, also when only the at-risk students lose', t => {
   const { seatsHtml } = page(t).module;
   const said = (outcome, quick) => {

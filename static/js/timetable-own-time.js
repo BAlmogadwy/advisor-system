@@ -255,6 +255,15 @@
       if (text) input.setAttribute('aria-invalid', 'true'); else input.removeAttribute('aria-invalid');
     }
 
+    /* The newest result, said once: its headlines, or its one line. The lists
+       under them stay in the window to be read. */
+    function tell(part) {
+      const heads = [...part.querySelectorAll('.own-time-head')].map(head => head.textContent.trim().replace(/\.$/, ''));
+      const words = heads.length ? `${heads.join('. ')}.` : part.textContent.trim();
+      const line = $('Status');
+      if (line.textContent !== words) line.textContent = words;
+    }
+
     /* The end, the pressed step and the effect of the start typed now. */
     function draw() {
       const { at, length, base, asked } = session;
@@ -273,6 +282,7 @@
         : asked.seats || safeHtml`<p class="own-time-note">${WORDS.seats}: ${WORDS.counting}</p>`;
       $('Clashes').innerHTML = String(clashes || '');
       $('Seats').innerHTML = String(seats || '');
+      tell(asked?.seats ? $('Seats') : $('Clashes'));
       sync();
     }
 
