@@ -57,6 +57,7 @@ class SectionMoveOptimisationEngine:
         requested_by=None,
         limits: dict[str, int] | None = None,
         active_plan_filter: str | None = None,
+        selected_moves: bool = False,
     ) -> dict[str, Any]:
         detail = analyse_timetable_repair(
             placement_id=placement_id,
@@ -67,6 +68,7 @@ class SectionMoveOptimisationEngine:
             requested_by=requested_by,
             limits=limits,
             active_plan_filter=active_plan_filter,
+            selected_moves=selected_moves,
         )
         detail.setdefault("engine", self.metadata())
         return detail

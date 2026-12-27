@@ -221,6 +221,27 @@ def test_a_time_blocked_by_two_sections_is_no_one_partner_s_to_solve(
     assert pairs[0]["generation"]["partner"]["search"]["blocked_times"] == 3
 
 
+@pytest.mark.parametrize("lectures_block_too", [False, True])
+def test_the_lab_of_a_partner_stays_and_goes_on_blocking(board, lectures_block_too: bool) -> None:
+    """Lectures only: AI371 S1's lab blocks SUN 11:00, and no move of its lectures frees that."""
+    ai371 = board["ai371"]
+    SectionPlacement.objects.filter(term_section=ai371).delete()
+    # The lab first: its id is the lowest of the meetings in the way.
+    lab = _place(board["board"], ai371, "SUN", "11:00", "12:40")
+    at = AT_B if lectures_block_too else ("16:00", "17:15")  # 16:00: out of AI352's way
+    lecture_ids = {_place(board["board"], ai371, day, *at).id for day in ("MON", "WED")}
+    mine_ids = {board["first"].id, board["second"].id}
+
+    prepared = _prepared(board["first"])
+
+    at_the_lab = [row for row in prepared if ("SUN", *AT_B) in _targets(row, mine_ids).values()]
+    assert at_the_lab and all(row["rejections"] for row in at_the_lab)
+    pairs = _pairs(prepared)
+    assert bool(pairs) is lectures_block_too
+    for row in pairs:
+        assert set(_targets(row, lecture_ids | {lab.id})) == lecture_ids
+
+
 def test_a_pair_whose_own_check_fails_is_dropped(board, monkeypatch: pytest.MonkeyPatch) -> None:
     """AI380, its course's only section, shares 25 students with AI371 alone: AI371
     may not move onto SUN 09:00, so those pairs fail their own check."""

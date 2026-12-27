@@ -428,6 +428,7 @@ def analyse_timetable_repair(
     limits: dict[str, int] | None = None,
     active_plan_filter: str | None = None,
     partner_moves: bool = True,
+    selected_moves: bool = False,
 ) -> dict[str, Any]:
     """Create and complete a read-only repair analysis run.
 
@@ -435,6 +436,12 @@ def analyse_timetable_repair(
     The evidence-only scope scan turns it off; the panel and the global plan's
     searches keep it. The run's request records it, so a cached run is reused
     only alike.
+
+    A run is about a class that moves (:func:`_analysed_placement`): "Lectures
+    only" asked from a section's lab is the run of its first lecture, and the lab
+    stays. ``selected_moves`` asks about the selected class itself (the board
+    colours that class's other times): a move scope that leaves it where it is
+    then gives way to moving it alone.
     """
 
     active_limits = _normalise_limits(limits)
@@ -446,6 +453,11 @@ def analyse_timetable_repair(
     scenario = placement.board.scenario
     mode = _normalise_mode(mode)
     move_scope = _normalise_move_scope(move_scope)
+    analysed = _analysed_placement(placement, move_scope)
+    if analysed.id != placement.id and selected_moves:
+        move_scope = MOVE_SCOPE_SINGLE_SESSION
+    else:
+        placement, placement_id = analysed, analysed.id
     planning_scope = _repair_planning_scope(placement, active_plan_filter)
     target_course = placement.term_section.course_key or placement.term_section.course_code
     blocked_demand = build_blocked_demand_snapshot(
@@ -7645,6 +7657,20 @@ def _placements_for_move_scope(
     return included, excluded
 
 
+def _analysed_placement(placement: SectionPlacement, move_scope: str) -> SectionPlacement:
+    """The class an analysis is about: the selected one, or, where the move scope
+    leaves that one in its place, the first of the week that moves.
+
+    A candidate's day and time are those of the analysed class, and every other
+    meeting's new time is worked out from it. So it has to be one that moves:
+    "Lectures only" chosen on a section's lab is about the section's lectures.
+    """
+    included, _excluded = _placements_for_move_scope(placement, move_scope)
+    if any(row.id == placement.id for row in included):
+        return placement
+    return min(included, key=_placement_week_order)
+
+
 def _build_move_scope_payload(
     *,
     anchor: SectionPlacement,
@@ -8326,15 +8352,18 @@ def _repair_partner_rows(
             or normalize_code(section.course_key or section.course_code) == anchor_course
         ):
             continue
+        partner_shape = _meeting_shape_reader(partner_placements[0])
+        # A blocking meeting the scope leaves in its place ("Lectures only" and the
+        # partner's lab) blocks as before, however the partner's others move.
+        for partner in (row for row in partner_placements if row.id in clashing[section_id]):
+            partner_scoped, partner_excluded = _placements_for_move_scope(
+                partner, move_scope, partner_shape
+            )
+            if any(row.id == partner.id for row in partner_scoped):
+                break
+        else:
+            continue
         tried += 1
-        partner = min(
-            (row for row in partner_placements if row.id in clashing[section_id]),
-            key=lambda row: row.id,
-        )
-        partner_shape = _meeting_shape_reader(partner)
-        partner_scoped, partner_excluded = _placements_for_move_scope(
-            partner, move_scope, partner_shape
-        )
         kinds = {row.id: _placement_meeting_kind(row, partner_shape) for row in partner_scoped}
         label = _section_label(section)
         target_rows = _partner_target_rows(partner, partner_scoped, partner_excluded)

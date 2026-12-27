@@ -5,6 +5,9 @@ included; owner, 2026-12-20), never a new three-consecutive-day run, and its
 overlaps are judged as the publish check judges them (H15): critical only once
 no clash-free pair of the two courses' sections is left, an untouched overlap
 included.
+
+An analysis is about a class that moves: "Lectures only" asked from the section's
+lab is about its lectures (2026-12-27).
 """
 
 from __future__ import annotations
@@ -174,6 +177,93 @@ def test_lectures_only_leaves_the_lab_and_its_day_alone(quiet_checks: None) -> N
         assert set(targets) == {first.id, second.id}
         assert "WED" not in _days(targets)
         assert not days_form_day_run([*_days(targets), "WED"])
+
+
+@pytest.fixture
+def lab_section() -> dict[str, SectionPlacement]:
+    """AI201 S1: lectures on SUN and MON at 09:00, the lab on WED at 13:00."""
+    scenario, board = _scenario()
+    section = _section(scenario, "AI201")
+    return {
+        "lab": _place(board, section, "WED", "13:00", "14:40"),
+        "second": _place(board, section, "MON", "09:00", "10:15"),
+        "first": _place(board, section, "SUN", "09:00", "10:15"),
+    }
+
+
+def _analysed(placement: SectionPlacement, **request) -> dict:
+    detail = repair_service.analyse_timetable_repair(
+        placement_id=placement.id, limits={"max_candidates": 80}, **request
+    )
+    assert detail["run"]["status"] == "completed"
+    assert detail["candidates"]
+    return detail
+
+
+def _moves(candidate: dict) -> dict[int, tuple]:
+    return {
+        int(move["placement_id"]): (move["day"], move["start"], move["end"])
+        for move in candidate["metrics"]["move_scope"]["moves"]
+    }
+
+
+def _own_time(candidate: dict) -> tuple:
+    return (candidate["day"], candidate["start_time"], candidate["end_time"])
+
+
+def test_lectures_only_asked_from_the_lab_moves_the_lectures(
+    lab_section: dict[str, SectionPlacement],
+) -> None:
+    lab, first, second = lab_section["lab"], lab_section["first"], lab_section["second"]
+
+    detail = _analysed(lab, move_scope="lectures_only")
+
+    assert detail["run"]["target_placement_id"] == first.id  # the week's first, not the lab
+    for candidate in detail["candidates"]:
+        moves = _moves(candidate)
+        assert set(moves) == {first.id, second.id}
+        assert _own_time(candidate) == moves[first.id]
+    # The very question a lecture asks: its answer is this one.
+    again = _analysed(first, move_scope="lectures_only")
+    assert (again["cache"]["hit"], again["run"]["id"]) == (True, detail["run"]["id"])
+
+
+def test_a_lone_lecture_is_named_by_its_own_new_time_not_the_labs(
+    lab_section: dict[str, SectionPlacement],
+) -> None:
+    lab, first = lab_section["lab"], lab_section["first"]
+    lab_section["second"].delete()
+
+    detail = _analysed(lab, move_scope="lectures_only")
+
+    assert detail["run"]["target_placement_id"] == first.id
+    lecture_times = {(slot["start"], slot["end"]) for slot in SLOTS}
+    for candidate in detail["candidates"]:
+        assert _moves(candidate) == {first.id: _own_time(candidate)}
+        assert _own_time(candidate)[1:] in lecture_times
+
+
+@pytest.mark.parametrize(
+    ("selected", "move_scope", "moved"),
+    [
+        ("lab", "lectures_only", {"lab"}),  # that scope leaves the lab: it moves alone
+        ("lab", "all_sessions", {"lab", "first", "second"}),
+        ("lab", "single_session", {"lab"}),
+        ("second", "lectures_only", {"first", "second"}),
+    ],
+)
+def test_the_board_asks_about_the_selected_class_itself(
+    lab_section: dict[str, SectionPlacement], selected: str, move_scope: str, moved: set[str]
+) -> None:
+    placement = lab_section[selected]
+
+    detail = _analysed(placement, move_scope=move_scope, selected_moves=True)
+
+    assert detail["run"]["target_placement_id"] == placement.id
+    for candidate in detail["candidates"]:
+        moves = _moves(candidate)
+        assert set(moves) == {lab_section[name].id for name in moved}
+        assert _own_time(candidate) == moves[placement.id]
 
 
 def test_all_sessions_patterns_keep_each_meeting_on_its_own_grid(quiet_checks: None) -> None:
@@ -408,3 +498,18 @@ def test_an_effect_needs_the_two_courses_to_overlap_on_one_board(
     # No pair is left after the move, but AI352 and AI371 meet on no board
     # together: the publish check, board by board, has no overlap to call critical.
     assert _move_rejections(moving, "MON", "09:00", "10:15") == []
+
+
+@pytest.mark.parametrize(("selected_moves", "about"), [(None, "first"), (True, "lab")])
+def test_the_page_s_question_reaches_the_analysis(
+    client, django_user_model, lab_section: dict[str, SectionPlacement], selected_moves, about: str
+) -> None:
+    client.force_login(django_user_model.objects.create_superuser("head"))
+    request = {"placement_id": lab_section["lab"].id, "move_scope": "lectures_only"}
+    if selected_moves is not None:  # the panel leaves it out, the board sends it
+        request["selected_moves"] = selected_moves
+
+    answer = client.post("/ops/tw/repair/analyse/", request, content_type="application/json")
+
+    assert answer.status_code == 201, answer.content[:300]
+    assert answer.json()["run"]["target_placement_id"] == lab_section[about].id
