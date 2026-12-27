@@ -2213,7 +2213,7 @@ def _taken_now_but_not_then(student_id: int, codes: list[Any], year: Any, term: 
 
 
 def _forecast_of_a_later_term(
-    student_id: int, args: dict[str, Any], year: int, term: int, kind: str
+    student_id: int, args: dict[str, Any], year: Any, term: Any, kind: str
 ) -> tuple[int, int, str]:
     """The term, and the courses of it, that a forecast asked about a later term starts from.
 
@@ -2594,7 +2594,7 @@ def _week_of_term(student_id: int, when: real_sections.Term) -> dict[str, Any]:
     registrations = sorted(by_section.values(), key=lambda x: (x["course_code"], x["section"]))
     unscheduled = [r for r in registrations if not r["scheduled"]]
     credit_hours = sum(r["credits"] for r in registrations)
-    result = {
+    result: dict[str, Any] = {
         "academic_year": year,
         "term": term,
         "schedule_kind": schedule_kind,

@@ -777,7 +777,7 @@ def compare_course_choices(
         }
 
     # An elective being taken now is what the mapping of the running term says it is.
-    known_by = {
+    known_by: dict[str, Any] = {
         code: (
             studied_now
             if studied_now is not None and code in studied_now.registered_course_codes
@@ -870,6 +870,7 @@ def compare_course_choices(
         detail = detail_by_code[code]
         academic_code = academic_code_by_candidate[code]
         is_concrete_alias = academic_code != code
+        concrete = known_by[code].course(code) if is_concrete_alias else None
         kind = KIND_COURSE if is_concrete_alias else str(detail.get("kind") or "NOT_IN_PLAN")
         academic_status = (
             _report_status(unlock_report, academic_code)
@@ -903,17 +904,13 @@ def compare_course_choices(
                 "course_code": code,
                 "requirement_course_code": academic_code,
                 "course_name": (
-                    known_by[code].course(code).metadata.course_name
-                    if is_concrete_alias
-                    and academic_state is not None
-                    and known_by[code].course(code) is not None
+                    concrete.metadata.course_name
+                    if concrete is not None
                     else str(detail.get("course_name") or "")
                 ),
                 "credit_hours": (
-                    known_by[code].course(code).metadata.credit_hours
-                    if is_concrete_alias
-                    and academic_state is not None
-                    and known_by[code].course(code) is not None
+                    concrete.metadata.credit_hours
+                    if concrete is not None
                     else detail.get("credit_hours")
                 ),
                 "kind": kind,

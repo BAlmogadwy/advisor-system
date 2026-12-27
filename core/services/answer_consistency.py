@@ -3018,6 +3018,12 @@ def _tool_contract_complete(
         ):
             return False
         folded = _fold(answer)
+        if str(row.get("baseline_kind") or "").upper() == "EMPTY" and any(
+            _fold(marker) in folded
+            for marker in ("لا يوجد في بياناتنا بعد تسجيل", "no registration is on file yet")
+        ):
+            # Nothing is registered yet, so there was nothing to replace.
+            return True
         bounded_negative_markers = (
             "لم ينتج الفحص المحدود استبدالا",
             "لم تثبت المحاكاة تحسن",
@@ -3030,12 +3036,6 @@ def _tool_contract_complete(
             "did not certify a clash-free timetable",
             "insufficient to certify a complete clash-free schedule",
         )
-        if str(row.get("baseline_kind") or "").upper() == "EMPTY":
-            # Nothing is registered yet, so there was nothing to replace.
-            bounded_negative_markers += (
-                "لا يوجد في بياناتنا بعد تسجيل",
-                "no registration is on file yet",
-            )
         return any(_fold(marker) in folded for marker in bounded_negative_markers)
 
     if tool == "recommend_feasible_course_addition":
