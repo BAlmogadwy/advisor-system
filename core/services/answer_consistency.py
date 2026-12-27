@@ -1542,7 +1542,8 @@ def _parts_by_term(answer: str, rows: list[dict[str, Any]], question: str) -> li
         pieces = [(piece, n) for n, stretch in enumerate(stretches) for piece in stretch]
         tells = [_first_told(piece) for piece, _n in pieces]
         lists = [_is_list(piece) for piece, _n in pieces]
-        start, codes, before = len(parts), frozenset(_course_codes_in_text(clause)), frozenset()
+        start, codes = len(parts), frozenset(_course_codes_in_text(clause))
+        before: frozenset[str] = frozenset()
         for i, (piece, stretch) in enumerate(pieces):
             name = _term_named(piece, now, other, last, fresh)
             if name is not None:
