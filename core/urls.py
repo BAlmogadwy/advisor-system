@@ -262,6 +262,8 @@ from .timetable_workspace_views import (
     tw_placement_create_view,
     tw_placement_lock_view,
     tw_placement_move_view,
+    tw_placement_own_time_preview_view,
+    tw_placement_own_time_view,
     tw_placement_pattern_switch_view,
     tw_placement_programme_preference_view,
     tw_placement_remove_view,
@@ -1420,6 +1422,16 @@ urlpatterns = [
         "ops/tw/placements/<int:placement_id>/lock/",
         tw_placement_lock_view,
         name="tw_placement_lock",
+    ),
+    path(
+        "ops/tw/placements/<int:placement_id>/own-time/",
+        tw_placement_own_time_view,
+        name="tw_placement_own_time",
+    ),
+    path(
+        "ops/tw/placements/<int:placement_id>/own-time/preview/",
+        tw_placement_own_time_preview_view,
+        name="tw_placement_own_time_preview",
     ),
     path(
         "ops/tw/placements/<int:placement_id>/programme-preference/",

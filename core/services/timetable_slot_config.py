@@ -38,6 +38,7 @@ from __future__ import annotations
 import hashlib
 import re
 from dataclasses import dataclass
+from types import SimpleNamespace
 from typing import Any
 
 from core.services.timetable_autoplace import DEFAULT_LAB_SLOTS, DEFAULT_SLOTS
@@ -296,12 +297,13 @@ def hidden_by_slot_change(
     """
     from core.models import SectionPlacement
     from core.services.timetable_course_policy import get_course_meeting_policy
+    from core.services.timetable_own_times import Columns
 
-    old_lecture, old_lab = effective_lecture_slots(scenario), effective_lab_slots(scenario)
-    new_lecture = new_lecture_slots or [
-        dict(slot) for slot in DEFAULT_SLOTS if isinstance(slot, dict)
-    ]
-    new_lab = new_lab_slots or [dict(slot) for slot in DEFAULT_LAB_SLOTS if isinstance(slot, dict)]
+    old = Columns.of(scenario)
+    new = Columns(
+        new_lecture_slots or [dict(slot) for slot in DEFAULT_SLOTS if isinstance(slot, dict)],
+        new_lab_slots or [dict(slot) for slot in DEFAULT_LAB_SLOTS if isinstance(slot, dict)],
+    )
     rows = (
         SectionPlacement.objects.filter(board__scenario=scenario)
         .order_by(
@@ -320,6 +322,8 @@ def hidden_by_slot_change(
             "day",
             "start_time",
             "end_time",
+            "own_start",
+            "regular_start",
             "is_locked",
             "term_section__course_code",
             "term_section__course_key",
@@ -337,11 +341,15 @@ def hidden_by_slot_change(
         )
         if identity not in policy_cache:
             policy_cache[identity] = get_course_meeting_policy(*identity) is not None
-        args = (row["day"], row["start_time"], row["end_time"])
-        kind = {"policy_meeting": policy_cache[identity]}
-        if is_on_grid(*args, old_lecture, old_lab, **kind) and not is_on_grid(
-            *args, new_lecture, new_lab, **kind
-        ):
+        placed = SimpleNamespace(**row)
+
+        def drawn(columns: Columns, placed=placed, policy=policy_cache[identity]) -> bool:
+            times = columns.times(placed)
+            return is_on_grid(
+                placed.day, *times, columns.lecture, columns.lab, policy_meeting=policy
+            )
+
+        if drawn(old) and not drawn(new):
             hidden.append(
                 {
                     "placement_id": row["id"],

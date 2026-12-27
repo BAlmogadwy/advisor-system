@@ -1310,6 +1310,11 @@ class SectionPlacement(models.Model):
     end_time = models.TextField()
     room = models.TextField(blank=True, default="")
     is_locked = models.BooleanField(default=False)
+    # A class the user starts a few minutes off its slot (``timetable_own_times``):
+    # the start they gave it and the start of the column it belongs to. They count
+    # only while the class still starts at ``own_start``.
+    own_start = models.TextField(blank=True, default="", db_default="")
+    regular_start = models.TextField(blank=True, default="", db_default="")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

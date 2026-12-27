@@ -153,7 +153,8 @@ _SCENARIO_CHANGES = (
 )
 _PLACEMENT_CHANGES = (
     "tw_placement_move tw_placement_pattern_switch tw_placement_remove tw_placement_lock "
-    "tw_placement_programme_preference tw_placement_student_outcome_candidates"
+    "tw_placement_programme_preference tw_placement_student_outcome_candidates "
+    "tw_placement_own_time tw_placement_own_time_preview"
 )
 _BODY_CHANGES = (
     "tw_board_create tw_placement_create tw_placement_create_planned tw_repair_analyse "

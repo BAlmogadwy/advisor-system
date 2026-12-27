@@ -55,6 +55,7 @@ from core.services.timetable_autoplace import DEFAULT_SLOTS, get_meeting_pattern
 from core.services.timetable_course_policy import get_course_meeting_policy
 from core.services.timetable_demand import load_scenario_course_demands
 from core.services.timetable_meeting_shape import shape_label
+from core.services.timetable_own_times import Columns
 from core.services.timetable_slot_config import effective_lab_slots
 from core.services.timetable_workspace import compute_scenario_budget, detect_board_conflicts
 
@@ -94,8 +95,9 @@ def own_time(placement, column: dict | None) -> str:
 
 def start_column(slots: list[dict], placement) -> int | None:
     """The column (from 0) a class starts with: the one that ends with it too, else
-    the first. ``None`` when no column starts then."""
-    start, end = to_minutes(placement.start_time), to_minutes(placement.end_time)
+    the first. ``None`` when no column starts then. A class with its own time is in
+    the column it belongs to (:func:`own_time` prints the time)."""
+    start, end = map(to_minutes, Columns(slots, slots).times(placement))
     columns = [i for i, slot in enumerate(slots) if to_minutes(slot["start"]) == start]
     exact = [i for i in columns if to_minutes(slots[i]["end"]) == end]
     return next(iter(exact or columns), None)
