@@ -55,7 +55,7 @@ from core.services.timetable_autoplace import DEFAULT_SLOTS, get_meeting_pattern
 from core.services.timetable_course_policy import get_course_meeting_policy
 from core.services.timetable_demand import load_scenario_course_demands
 from core.services.timetable_meeting_shape import shape_label
-from core.services.timetable_own_times import Columns
+from core.services.timetable_own_times import grid_times
 from core.services.timetable_slot_config import effective_lab_slots
 from core.services.timetable_workspace import compute_scenario_budget, detect_board_conflicts
 
@@ -97,7 +97,7 @@ def start_column(slots: list[dict], placement) -> int | None:
     """The column (from 0) a class starts with: the one that ends with it too, else
     the first. ``None`` when no column starts then. A class with its own time is in
     the column it belongs to (:func:`own_time` prints the time)."""
-    start, end = map(to_minutes, Columns(slots, slots).times(placement))
+    start, end = map(to_minutes, grid_times(placement))
     columns = [i for i, slot in enumerate(slots) if to_minutes(slot["start"]) == start]
     exact = [i for i in columns if to_minutes(slots[i]["end"]) == end]
     return next(iter(exact or columns), None)
@@ -666,7 +666,7 @@ def export_scenario_xlsx(scenario_id: int) -> Path:
             # Load placements
             placements = list(
                 SectionPlacement.objects.filter(board=board)
-                .select_related("term_section")
+                .select_related("term_section", "board__scenario")
                 .order_by("day", "start_time")
             )
 
@@ -817,7 +817,7 @@ def export_scenario_xlsx(scenario_id: int) -> Path:
                 def _best_lecture_slot(pp):
                     """Return the slot_config index whose time range overlaps
                     most with the lab placement, or the closest by start time."""
-                    lab_s, lab_e = _tm(pp.start_time), _tm(pp.end_time)
+                    lab_s, lab_e = map(_tm, grid_times(pp))
                     best_idx, best_overlap = 0, -1
                     for i, slot in enumerate(slot_config):  # noqa: B023
                         s_s, s_e = _tm(slot["start"]), _tm(slot["end"])
@@ -1172,7 +1172,7 @@ def export_scenario_xlsx(scenario_id: int) -> Path:
         for placement in SectionPlacement.objects.filter(board__scenario=scenario)
         .exclude(room="")
         .exclude(room="UNASSIGNED")
-        .select_related("term_section")
+        .select_related("term_section", "board__scenario")
         if not _english_lecture(placement)
     ]
     used_room_codes = {placement.room for placement in physical_room_placements}
@@ -1435,7 +1435,7 @@ def _render_instructors_sheet(wb, scenario, fill_for, *, teachers=None) -> None:
     for p in (
         SectionPlacement.objects.filter(board__scenario=scenario)
         .exclude(day="")
-        .select_related("term_section")
+        .select_related("term_section", "board__scenario")
     ):
         name = ts_instructor.get(p.term_section_id)
         if not name:

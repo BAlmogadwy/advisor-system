@@ -361,6 +361,11 @@ def _classes(rows: Iterable[SectionPlacement]) -> int:
     return len({(row.term_section_id, row.day, row.start_time) for row in rows})
 
 
+def going_back_ids(scenario_id: int) -> frozenset[int]:
+    """The placements an optimiser run would put back (:func:`put_back_unlocked`)."""
+    return frozenset(row.pk for row, _regular in _going_back(scenario_id))
+
+
 def unlocked_count(scenario_id: int) -> int:
     """How many classes an optimiser run would put back (:func:`put_back_unlocked`):
     the pages say it before they start one."""

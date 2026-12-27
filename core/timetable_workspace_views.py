@@ -70,7 +70,6 @@ from typing import Any
 from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.db import IntegrityError, transaction
-from django.db.models import Q
 from django.http import FileResponse, HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import render
 from django.urls import reverse
@@ -157,6 +156,7 @@ from core.services.timetable_own_times import (
     ClassLocked,
     Columns,
     class_state,
+    going_back_ids,
     plan_change,
     preview_change,
     restore,
@@ -530,8 +530,10 @@ class PlacementPayloadContext:
     course_max: dict[str, int] = field(default_factory=dict)
     #: The board's scenario: a section is capped here only if it owns it.
     scenario_id: int | None = None
-    #: The scenario's columns, read only when a class has its own time.
+    #: Read only when a class has its own time: the scenario's columns, and the
+    #: placements the next optimiser run puts back in theirs.
     columns: Columns | None = None
+    going_back: frozenset[int] = frozenset()
 
     @classmethod
     def build(
@@ -548,9 +550,11 @@ class PlacementPayloadContext:
         boards = {
             b.id: b for b in DeliveryBoard.objects.filter(id__in={p.board_id for p in placements})
         }
-        columns = None
+        columns: Columns | None = None
+        going_back: frozenset[int] = frozenset()
         if any(p.own_start for p in placements):
             columns = Columns.of(TimetableScenario.objects.get(pk=scenario_id))
+            going_back = going_back_ids(scenario_id)
         return cls(
             meetings=meetings,
             # The programme marks already read this set (their "frozen").
@@ -561,6 +565,7 @@ class PlacementPayloadContext:
             course_max=course_max_students(scenario_id),
             scenario_id=scenario_id,
             columns=columns,
+            going_back=going_back,
         )
 
 
@@ -638,8 +643,9 @@ def _placement_to_dict(
     ``ctx`` (``PlacementPayloadContext.build``); a single payload builds its own.
 
     A class with its own time (``timetable_own_times``) also has ``regular_slot``,
-    the start and end it has in its column: the grid draws it there. ``own_start``
-    and ``regular_start`` are the stored texts, for the undo of a removal.
+    the start and end it has in its column (the grid draws it there) and whether the
+    next optimiser run puts it back (``goes_back``). ``own_start`` and
+    ``regular_start`` are the stored texts, for the undo of a removal.
     """
     ts = p.term_section
     if ctx is None:
@@ -682,7 +688,11 @@ def _placement_to_dict(
         out["own_start"], out["regular_start"] = p.own_start, p.regular_start
         regular = ctx.columns.regular_times(p) if ctx.columns else None
         if regular:
-            out["regular_slot"] = {"start": regular[0], "end": regular[1]}
+            out["regular_slot"] = {
+                "start": regular[0],
+                "end": regular[1],
+                "goes_back": p.id in ctx.going_back,
+            }
     if teachers is not None:
         out["teacher"] = teachers.get(ts.id)
     if marks is not None:
@@ -4816,11 +4826,7 @@ def tw_blocked_slots_view(request: HttpRequest, scenario_id: int) -> JsonRespons
 
         scenario.blocked_slots = blocked
         scenario.save(update_fields=["blocked_slots", "updated_at"])
-    # A block never moves a meeting: the board and publish checks flag each
-    # one in a blocked cell, and the page says how many there are.
-    occupied = SectionPlacement.objects.filter(
-        board__scenario_id=scenario_id, day=day, start_time=start
-    ).count()
+    occupied = _classes_in_cells(scenario, {key})
     return _ok(
         {
             "scenario_id": scenario_id,
@@ -4830,6 +4836,19 @@ def tw_blocked_slots_view(request: HttpRequest, scenario_id: int) -> JsonRespons
             "occupied": occupied,
             "blocked_slots": blocked,
         }
+    )
+
+
+def _classes_in_cells(scenario: TimetableScenario, cells: set[tuple[str, str]]) -> int:
+    """How many of the scenario's meetings are in these ``(day, column start)`` cells.
+
+    A block never moves a meeting: the board and publish checks flag each one in a
+    blocked cell, and the page says how many there are.
+    """
+    columns = Columns.of(scenario)
+    return sum(
+        (row.day, columns.times(row)[0]) in cells
+        for row in SectionPlacement.objects.filter(board__scenario=scenario)
     )
 
 
@@ -4915,12 +4934,7 @@ def _block_scope(scenario_id: int, payload: dict) -> JsonResponse:
             scenario.blocked_slots = blocked
             scenario.save(update_fields=["blocked_slots", "updated_at"])
 
-    in_cells = Q()
-    for cell_day, cell_start in cells:
-        in_cells |= Q(day=cell_day, start_time=cell_start)
-    occupied = (
-        SectionPlacement.objects.filter(board__scenario_id=scenario_id).filter(in_cells).count()
-    )
+    occupied = _classes_in_cells(scenario, targets)
     return _ok(
         {
             "scenario_id": scenario_id,

@@ -64,6 +64,9 @@ async function openPage(t, name, { change = () => {}, goingBack = 0, blocked = [
   w.setTimeout = (run, _ms, ...args) => timeout(run, 0, ...args);
 
   const all = () => Object.values(boards).flat();
+  // An Optimise puts a class back unless one of its section is locked: the server says it.
+  const goesBack = p => !all().some(one => one.term_section_id === p.term_section_id && one.is_locked);
+  const told = p => (p.regular_slot ? { ...p, regular_slot: { ...p.regular_slot, goes_back: goesBack(p) } } : p);
   const answer = (url, options) => {
     const [, id, action] = /\/placements\/(\d+)\/([\w-]+(?:\/preview)?)\/(?:\?.*)?$/.exec(url) || [];
     const row = all().find(one => one.id === Number(id));
@@ -102,7 +105,7 @@ async function openPage(t, name, { change = () => {}, goingBack = 0, blocked = [
     if (url.startsWith('/ops/tw/boards/?')) return { boards: BOARDS };
     if (/\/boards\/\d+\/$/.test(url)) {
       const board = Number(/(\d+)\/$/.exec(url)[1]);
-      return { board: BOARDS.find(one => one.id === board), placements: boards[board], slot_config: LECTURES, lab_slot_config: LABS };
+      return { board: BOARDS.find(one => one.id === board), placements: boards[board].map(told), slot_config: LECTURES, lab_slot_config: LABS };
     }
     if (url.includes('/quality/')) return { ok: true, scenario_id: 1, instructor: { assessed: true }, soft_seats: { assessed: true, unresolved: 0 }, rooms: { assessed: true, shortages: 0, details: [] },
       assigned_student_clashes: { assessed: true, count: 0 }, plan_lens: { plans: ['AI2', 'DS2'], courses: {}, sections: {} }, board_lanes: LANES() };

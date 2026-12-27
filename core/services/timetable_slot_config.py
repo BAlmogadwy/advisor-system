@@ -343,7 +343,11 @@ def hidden_by_slot_change(
             policy_cache[identity] = get_course_meeting_policy(*identity) is not None
         placed = SimpleNamespace(**row)
 
-        def drawn(columns: Columns, placed=placed, policy=policy_cache[identity]) -> bool:
+        def drawn(
+            columns: Columns,
+            placed: SimpleNamespace = placed,
+            policy: bool = policy_cache[identity],
+        ) -> bool:
             times = columns.times(placed)
             return is_on_grid(
                 placed.day, *times, columns.lecture, columns.lab, policy_meeting=policy

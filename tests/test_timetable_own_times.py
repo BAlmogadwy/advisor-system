@@ -126,11 +126,28 @@ class Week:
         fields = ("id", "day", "start_time", "end_time", "room", "is_locked")
         return list(SectionPlacement.objects.order_by("id").values_list(*fields, *_TEXTS))
 
-    def shown(self, board=None) -> dict[str, str]:
-        """What the page gets of a board: "AI101 S1 SUN" -> "08:50-10:05 in 09:00-10:15"."""
+    def rows(self, board=None) -> list[tuple[str, dict]]:
+        """A board's classes as the page gets them, each with its name: "AI101 S1 SUN"."""
         board = board or self.board
         rows = self.http.get(f"/ops/tw/boards/{board.pk}/").json()["placements"]
-        return {f"{row['course_code']} {row['section']} {row['day']}": _words(row) for row in rows}
+        return [(f"{row['course_code']} {row['section']} {row['day']}", row) for row in rows]
+
+    def shown(self, board=None) -> dict[str, str]:
+        """...in words: "AI101 S1 SUN" -> "08:50-10:05 in 09:00-10:15"."""
+        return {name: _words(row) for name, row in self.rows(board)}
+
+    def goes_back(self) -> dict[str, bool]:
+        """Whether the page says that the next optimiser run puts a class back, for
+        each one with its own time."""
+        own = [(name, row["regular_slot"]) for name, row in self.rows() if "regular_slot" in row]
+        return {name: regular["goes_back"] for name, regular in own}
+
+    def block(self, **body: Any) -> int:
+        """Block cells: how many classes the page is told are in them."""
+        url = f"/ops/tw/scenarios/{self.sc.pk}/blocked-slots/"
+        answer = self.http.post(url, json.dumps(body), "application/json").json()
+        assert answer["blocked"] is True, answer
+        return answer["occupied"]
 
     def publish(self) -> set[str]:
         """The codes of what stops the timetable from being published."""
@@ -511,6 +528,22 @@ def test_each_class_that_changes_says_its_own_clashes_once(both_needed) -> None:
     ] == [("SUN", [("S1", "critical")]), ("TUE", [("S2", "critical")])]
 
 
+def test_a_clash_the_change_causes_elsewhere_is_said_once(both_needed) -> None:
+    """AI101's second section already meets MATH102 on Wednesday; students take the
+    first. Twenty minutes later its Sunday class meets MATH102 too and no pair is left:
+    Wednesday's clash blocks them now. It is neither Sunday's nor Tuesday's."""
+    week = both_needed
+    SectionPlacement.objects.update(room="")
+    ai = week.section("AI101", "TUE 09:00-10:15", room="")
+    week.section("MATH102", "WED 10:30-11:45", room="")
+    week.section("AI101", "WED 10:30-11:45", label="S2", room="")
+    answer = week.preview(week.row(ai), "09:20", whole_section=True)
+    assert [
+        (one["day"], sorted((i["source"], i["other"]["day"]) for i in one["new"]["items"]))
+        for one in answer["classes"]
+    ] == [("SUN", [("h15_effect", "WED"), ("students", "SUN")]), ("TUE", [])]
+
+
 def test_a_class_never_clashes_with_its_own_copy(week) -> None:
     other = week.second_board()
     ai = week.section("AI101", "SUN 09:00-10:15")
@@ -578,6 +611,18 @@ def test_a_blocked_cell_is_the_column_whatever_the_time(week) -> None:
     assert [item["issue_kind"] for item in one["gone"]["items"]] == ["blocked"]
 
 
+def test_blocking_counts_the_classes_in_the_column(week) -> None:
+    ai = week.section("AI101", "SUN 09:00-10:15", "SUN 13:00-14:15")
+    early, late = SectionPlacement.objects.filter(term_section=ai).order_by("start_time")
+    week.change(early, "08:50")
+    week.change(late, "16:00")  # a column of labs starts then: not this lecture's
+    assert week.block(day="SUN", start="09:00") == 1
+    assert week.block(day="SUN", start="16:00") == 0
+    assert week.block(scope="period", start="13:00") == 1
+    assert week.block(scope="day", day="SUN") == 2
+    assert week.block(scope="day", day="MON") == 0
+
+
 def test_a_change_of_the_columns_hides_it_only_with_its_own_column(week) -> None:
     ai = week.section("AI101", "SUN 09:00-10:15")
     week.change(week.row(ai), "08:50")
@@ -604,6 +649,15 @@ def test_it_is_not_offered_a_move_to_the_column_it_is_in(week) -> None:
     offered = {(row["day"], row["start"]) for row in week.http.get(url).json()["candidates"]}
     assert len(offered) == 5 * 3 - 1
     assert ("SUN", "09:00") not in offered
+
+
+def test_another_class_of_its_section_does_not_move_into_its_column(week) -> None:
+    ai = week.section("AI101", "SUN 09:00-10:15", "TUE 09:00-10:15")
+    week.change(week.row(ai), "09:10")
+    url = f"/ops/tw/placements/{week.row(ai, 'TUE').pk}/slot-candidates/?verdict=1&offer=manual"
+    offered = week.http.get(url).json()["candidates"]
+    taken = [(c["day"], c["start"]) for c in offered if c["verdict"]["own_section_meeting"]]
+    assert taken == [("SUN", "09:00")]
 
 
 def test_moving_its_section_puts_it_in_a_column(week) -> None:
@@ -665,6 +719,12 @@ def test_unlocked_classes_go_back_and_locked_ones_stay(week) -> None:
     week.change(week.row(kept, "MON"), "09:10", whole_section=True)
     week.post(week.row(kept, "WED"), "lock")  # one locked class keeps its whole section
     assert _unlocked(week) == 2  # AI101's Sunday (on two boards) and its Tuesday
+    assert week.goes_back() == {
+        "AI101 S1 SUN": True,
+        "AI101 S1 TUE": True,
+        "AI102 S1 MON": False,
+        "AI102 S1 WED": False,
+    }
 
     assert (put_back_unlocked(week.sc.pk), _unlocked(week)) == (2, 0)
     assert week.shown() == {
@@ -692,6 +752,7 @@ def test_a_class_that_cannot_go_back_stays(week) -> None:
     was = week.stored()
     assert (unlocked_count(week.sc.pk), put_back_unlocked(week.sc.pk)) == (0, 0)
     assert week.stored() == was
+    assert week.goes_back() == {"AI101 S1 SUN": False, "CS201 S1 MON": False}
 
 
 class _Undo(Exception):

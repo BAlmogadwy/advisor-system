@@ -5229,7 +5229,7 @@ function _renderSingleGrid(container, slots, placements, className, secKey, kind
   const covers = new Map(DAYS.map(day => [day, []]));
   const cardOptions = p => {
     if (!week) return { ownTime: Boolean(p.regular_slot) };
-    const column = slots[TimetableGroupWeek.columnOf(slots, p)];
+    const column = slots[TimetableGroupWeek.column(slots, p.start_time, p.end_time)];
     const spans = globalThis.TimetableMeetingPolicy?.isEnglish(p) && TimetableGroupWeek.englishColumns(slots, p.start_time, p.end_time);
     return { ownTime: !spans && (hhmm(p.start_time) !== hhmm(column?.start) || hhmm(p.end_time) !== hhmm(column?.end)), clash: week.clashing.has(p.id) };
   };

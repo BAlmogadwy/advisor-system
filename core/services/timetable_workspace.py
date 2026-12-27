@@ -1646,7 +1646,7 @@ def preview_placement_slot_candidates(
         HARD_OVERLAP_THRESHOLD,
         build_course_students_map,
     )
-    from core.services.timetable_own_times import grid_times
+    from core.services.timetable_own_times import Columns
 
     placement = SectionPlacement.objects.select_related("board__scenario", "term_section").get(
         id=placement_id
@@ -1692,7 +1692,8 @@ def preview_placement_slot_candidates(
     room_norm = "" if placement_is_online else _room_key(placement.room)
     duration = _to_minutes(placement.end_time) - _to_minutes(placement.start_time)
     is_lab = duration > 80
-    column_start = grid_times(placement)[0]
+    columns = Columns.of(scenario)
+    column_start = columns.times(placement)[0]
     slot_config = scenario.lab_slot_config if is_lab else scenario.slot_config
     if change is not None:
         slots = []
@@ -1806,7 +1807,9 @@ def preview_placement_slot_candidates(
             if other.term_section_id == placement.term_section_id and other.id != placement.id:
                 own_rest |= mask
                 if other.board_id == placement.board_id:
+                    # Its column is taken too, wherever in it the class starts.
                     own_slots.add((other.day, other.start_time))
+                    own_slots.add((other.day, columns.times(other)[0]))
         masks_before = course_masks.get(course_norm, [])
         for other_course, masks in course_masks.items():
             shared = shared_students(other_course)
@@ -2305,7 +2308,10 @@ def preview_placement_slot_candidates(
         _impact, cell = score_slot(placement.day, mine.start, mine.end, mine.regular_start)
         if cell is not None:
             after = masks_after(cell.mask)
-            items_then = _resolve_cell_verdict(cell, after, course_masks) + effect_items(after)
+            items_then = _resolve_cell_verdict(cell, after, course_masks)
+            # What the change turns critical elsewhere is no one class's: the first says it.
+            if placement in change.classes[0].rows:
+                items_then += effect_items(after)
             result["change"] = {
                 "own_section_meeting": (placement.day, mine.start) in own_slots,
                 **_verdict_change(items_now, items_then),

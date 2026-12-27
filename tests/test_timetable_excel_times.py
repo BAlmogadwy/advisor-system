@@ -22,10 +22,13 @@ packed by time (no student demand is stored) and as the level's student groups.
 from __future__ import annotations
 
 import re
+from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
 import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from openpyxl import load_workbook
 
 from core.models import Room, SectionPlacement, TermSection, TermSectionMeeting
@@ -33,7 +36,13 @@ from core.services.timetable_autoplace import DEFAULT_SLOTS
 from core.services.timetable_export import export_scenario_xlsx, export_section_teachers
 from core.services.timetable_per_plan_export import export_scenario_per_plan
 from tests.student_groups_support import GroupScenario, lines
-from tests.timetable_workbook_reader import Report, check_combined, check_per_plan, read_grids
+from tests.timetable_workbook_reader import (
+    DAY_CODES,
+    Report,
+    check_combined,
+    check_per_plan,
+    read_grids,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -207,35 +216,42 @@ def test_the_time_a_class_prints() -> None:
 
 @every_export
 def test_a_class_a_few_minutes_off_its_slot_is_in_its_column_with_its_time(kind) -> None:
-    """A lecture and a lab, before and after they start off their slots: the same
-    columns on every sheet, and their real times. The lecture then shares as many
-    minutes with the 10:30 column as with its own. Mutations: find it by its start;
-    by the minutes it shares."""
+    """Before and after they start off their slots, the classes are in the same columns
+    on every sheet, then with their real times. Each new time could be another column's
+    too: it shares as many minutes with that one, or starts as a column of the other
+    kind does. The file asks the database no more often for them. Mutations: find a
+    class by its start; by the minutes it shares; by the sheet's own columns."""
+    classes = {
+        "CS111 S1": ("SUN", "10:50-12:05", "10:40-11:55", "R1"),
+        "CS211 S1": ("MON", "10:50-12:05", "10:45-12:00", "R1"),
+        "CS311 S1": ("TUE", "13:00-14:40", "13:15-14:55", "LAB1"),
+        "CS411 S1": ("WED", "10:45-12:25", "10:30-12:10", "LAB1"),
+    }
     made = _timetable(
-        {"CS111 S1": "SUN 10:50-12:05 R1, TUE 10:50-12:05 R1", "CS211 S1": "SUN 13:00-14:40 R2"},
+        {name: f"{day} {slot} {room}" for name, (day, slot, _time, room) in classes.items()},
         grouped=kind == BY_GROUP,
     )
-
-    def columns(workbook) -> dict[str, list[int]]:
-        sheets = (SHEET, "Rooms", "Instructors")
-        return {name: sorted(_day_cells(workbook[name], "Sunday")) for name in sheets}
-
-    regular = columns(_workbook(made, kind))
-    for slot, start, end in (("10:50", "10:40", "11:55"), ("13:00", "13:15", "14:55")):
-        SectionPlacement.objects.filter(day="SUN", start_time=slot).update(
-            start_time=start, end_time=end, own_start=start, regular_start=slot
+    with CaptureQueriesContext(connection) as asked:
+        regular = _drawn_in(_workbook(made, kind))
+    assert {name for _sheet, name in regular} == set(classes) and len(regular) == 3 * len(classes)
+    for name, (_day, slot, time, _room) in classes.items():
+        start, end = time.split("-")
+        SectionPlacement.objects.filter(term_section__course_code=name.split()[0]).update(
+            start_time=start, end_time=end, own_start=start, regular_start=slot.split("-")[0]
         )
-    workbook = _workbook(made, kind)
+    with CaptureQueriesContext(connection) as asked_again:
+        workbook = _workbook(made, kind)
 
-    assert columns(workbook) == regular
+    assert _drawn_in(workbook) == regular
+    assert len(asked_again) == len(asked)
     reports = _read(workbook, made, kind)
     assert [fault for report in reports.values() for fault in report.faults()] == []
-    assert [report.compared for report in reports.values()] == [3, 3, 3]
-    for name in regular:
-        cells = [cell for row in workbook[name].iter_rows() for cell in row]
+    assert [report.compared for report in reports.values()] == [4, 4, 4]
+    for sheet in (SHEET, "Rooms", "Instructors"):
+        cells = [cell for row in workbook[sheet].iter_rows() for cell in row]
         written = " ".join(str(cell.value) for cell in cells if cell.value)
-        assert "10:40-11:55" in written and "13:15-14:55" in written, name
-        assert "time slots: " not in written, name
+        assert [time for _d, _s, time, _r in classes.values() if time not in written] == [], sheet
+        assert "time slots: " not in written, sheet
 
 
 # ── XT2: no class is left out ────────────────────────────────────────────────
@@ -354,6 +370,24 @@ def _day_cells(sheet, day: str) -> dict[int, Any]:
         for number, (head, cell) in enumerate(zip(heads, rows[day], strict=True))
         if cell.value and re.match(r"\d\d:\d\d-", str(head.value))
     }
+
+
+def _drawn_in(workbook) -> dict[tuple[str, str], set[str]]:
+    """The headings of the columns each class is drawn in, sheet by sheet:
+    ``{("Rooms", "CS111 S1"): {"10:50-12:05"}}``."""
+    found: dict[tuple[str, str], set[str]] = defaultdict(set)
+    for sheet in (SHEET, "Rooms", "Instructors"):
+        heads: dict[int, str] = {}
+        for first, *cells in workbook[sheet].iter_rows():
+            if not first.value:
+                times = {cell.column: str(cell.value) for cell in cells}
+                heads = {at: time for at, time in times.items() if re.match(r"\d\d:\d\d-", time)}
+            elif first.value in DAY_CODES:
+                for cell in cells:
+                    for name in re.findall(r"[A-Z]+\d+ S\d", str(cell.value)):
+                        if cell.column in heads:
+                            found[sheet, name].add(heads[cell.column])
+    return dict(found)
 
 
 def _runs(cell) -> list[tuple[str, str]]:

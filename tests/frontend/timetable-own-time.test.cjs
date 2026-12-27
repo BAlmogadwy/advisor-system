@@ -503,12 +503,13 @@ test('a class whose time cannot change here opens nothing; closing the window dr
   assert.equal(h.module.start({}), null);
 });
 
-test('under the time of a class with its own: its regular slot, and what an Optimise does unless it is locked', t => {
+test('under the time of a class with its own: its regular slot, and that an Optimise puts it back when it will', t => {
   const { slotNote } = page(t).module;
   const words = p => { const note = slotNote(p); return note && plain(String(note).replace(/<[^>]*>/g, '')); };
-  const own = { regular_slot: { start: '09:00', end: '10:15' } };
-  assert.equal(words(row(10, 'SUN', '09:10', '10:25', own)), 'Regular slot 09:00–10:15 · Not locked: the next Optimise puts it back in its regular slot.');
-  assert.equal(words(row(10, 'SUN', '09:10', '10:25', { ...own, is_locked: true })), 'Regular slot 09:00–10:15');
+  const own = goes_back => row(10, 'SUN', '09:10', '10:25', { regular_slot: { start: '09:00', end: '10:15', goes_back } });
+  assert.equal(words(own(true)), 'Regular slot 09:00–10:15 · Not locked: the next Optimise puts it back in its regular slot.');
+  // Kept, though it is not locked itself: another class of its section is.
+  assert.equal(words(own(false)), 'Regular slot 09:00–10:15');
   assert.deepEqual([words(row(10, 'SUN', '09:00', '10:15')), words(null)], [null, null]);
 });
 

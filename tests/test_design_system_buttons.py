@@ -163,11 +163,16 @@ NEUTRAL_TEMPLATE_SITES = {
     ("static/js/page-timetable-workspace.js", "open-board"),
     # Max students for one section: Selection's Change….
     ("static/js/page-timetable-workspace.js", "capacity"),
-    # Change room: Selection's Change…/Choose…, and the dialog's Check again and
-    # Try again (its × and Cancel are the template's data-dialog-close).
-    ("static/js/page-timetable-workspace.js", "room"),
+    # Selection's Change…/Choose… beside the room and beside the time.
+    ("static/js/page-timetable-workspace.js", "${kind}"),
+    # Change room: the dialog's Check again and Try again (its × and Cancel are
+    # the template's data-dialog-close).
     ("static/js/page-timetable-workspace.js", "room-recheck"),
     ("static/js/page-timetable-workspace.js", "room-retry"),
+    # Change time, one dialog for the workspace and split view: its × and Cancel,
+    # and Try again.
+    ("core/templates/core/partials/timetable_own_time.html", "data-dialog-close"),
+    ("static/js/timetable-own-time.js", "data-own-time-retry"),
     # Move: Selection's Move…, and the dialog's Check again and Try again (its
     # × and Cancel are the template's data-dialog-close).
     ("static/js/page-timetable-workspace.js", "move"),
@@ -258,7 +263,7 @@ def _identify(path: pathlib.Path, tag: str) -> tuple[str, str]:
         r"(data-dialog-close)",
         r'class="[^"]*\b(tw-readiness-go)\b',
         r'data-focus-key="([^"]+)"',
-        r"(data-im-(?:edit|active|rules)|data-sl-remove)",
+        r"(data-im-(?:edit|active|rules)|data-sl-remove|data-own-time-retry)",
         r'data-pl-action="([^"]+)"',
     ):
         found = re.search(probe, tag)

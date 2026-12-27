@@ -32,7 +32,7 @@
       <label class="ux-choice own-time-lock">
         <input type="checkbox" id="ownTimeLock">
         <span class="ux-choice-title">{% if LANGUAGE_CODE == 'ar' %}أقفله في هذا الوقت{% else %}Lock it at this time{% endif %}</span>
-        <span class="ux-choice-desc">{% if LANGUAGE_CODE == 'ar' %}إن لم يُقفل، يعيده التحسين التالي إلى فترته الأصلية.{% else %}If it is not locked, the next Optimise puts it back in its regular slot.{% endif %}</span>
+        <span class="ux-choice-desc">{% if LANGUAGE_CODE == 'ar' %}إن لم تكن الشعبة مقفلة، يعيده التحسين التالي إلى فترته الأصلية.{% else %}If the section is not locked, the next Optimise puts it back in its regular slot.{% endif %}</span>
       </label>
       {# What the start typed above would do. Said as it arrives: the clashes, then the seats, which take longer to count. #}
       <section class="own-time-effect" aria-labelledby="ownTimeEffectTitle">

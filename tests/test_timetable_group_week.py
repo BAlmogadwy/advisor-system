@@ -22,7 +22,6 @@ from openpyxl.styles import Font
 from core.services.instructor_availability import to_hhmm, to_minutes
 from core.services.timetable_export import _merge_english_spans
 from core.services.timetable_group_sheet import GroupSheet
-from core.services.timetable_own_times import Columns
 from core.services.timetable_student_groups import GroupSection, _clashes
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -82,7 +81,6 @@ def _excel_columns(
     the start of the column it belongs to, for one with its own time."""
     sheet = GroupSheet.__new__(GroupSheet)
     sheet.program, sheet.term_num, sheet.slots = "AI2", 2, slots
-    sheet.columns = Columns(slots, labs)
     sheet.slot_times = [(to_minutes(slot["start"]), to_minutes(slot["end"])) for slot in slots]
     sheet.duplicate_course_codes, sheet.meetings, sheet.teachers = set(), {}, None
     sheet.seats, sheet.board_terms = {}, {}
@@ -92,6 +90,7 @@ def _excel_columns(
     placement = SimpleNamespace(
         term_section=section,
         term_section_id=1,
+        board=SimpleNamespace(scenario=SimpleNamespace(slot_config=slots, lab_slot_config=labs)),
         board_id=1,
         day="SUN",
         start_time=start,

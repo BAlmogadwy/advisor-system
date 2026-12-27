@@ -206,10 +206,10 @@
   }
 
   /* "Regular slot 09:00–10:15 · Not locked: …" under the time of a class with its
-     own time; null for any other. */
+     own time; null for any other. One locked class keeps its whole section. */
   function slotNote(p) {
     if (!p?.regular_slot) return null;
-    return safeHtml`${WORDS.regular} ${span(p.regular_slot.start, p.regular_slot.end)}${!p.is_locked && safeHtml` · ${WORDS.notLocked}`}`;
+    return safeHtml`${WORDS.regular} ${span(p.regular_slot.start, p.regular_slot.end)}${p.regular_slot.goes_back && safeHtml` · ${WORDS.notLocked}`}`;
   }
 
   /* `run`, one at a time: while one is out, only the newest call waits for it. */
