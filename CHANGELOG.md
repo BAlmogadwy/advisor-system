@@ -7,14 +7,11 @@ and how each change was checked. How a change gets online is in
 
 ## Waiting for the next release
 
-- **Open the student pages as any student**, without an emailed code, to test the site before the
-  term begins. Only for the superusers that `STUDENT_TEST_SIGN_IN_USERS` names; empty, as it is
-  by default, the page does not exist. What is saved or sent there is kept in the student's name.
-  Empty the setting before real use.
+Nothing yet.
 
 ## 21 to 27 December 2026
 
-All of this is online since release **G1227** (27 December 2026, commit `2ba9f1b7`, last
+All of this is online since release **P1227** (27 December 2026, commit `af60891a`, last
 migration `0098`).
 
 ### For students
@@ -107,6 +104,10 @@ migration `0098`).
 
 ### For the administrator
 
+- **Open the student pages as any student**, without an emailed code, to test the site before the
+  term begins. Only for the superusers that `STUDENT_TEST_SIGN_IN_USERS` names; empty, as it is
+  by default, the page does not exist. What is saved or sent there is kept in the student's name.
+  Empty the setting before real use (#436).
 - **Several roles for one person**, each with its own area. Accounts are managed on the People
   page. Switched on online since 25 December (#412).
 - **One list of people.** Every name that comes in is compared with it, and a superuser is asked
