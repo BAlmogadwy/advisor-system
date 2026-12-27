@@ -35,6 +35,11 @@ RESTORE_OK C:\...\runtime\release_snapshots\release_candidate_YYYYMMDD_HHMMSS
 3. Run smoke checks (`/health`, login, report summary, key exports).
 4. If failed, stop app, restore snapshot, rerun smoke checks.
 
+## Changing the term
+
+The steps, their order and the way back are in [docs/CHANGE-OF-TERM.md](docs/CHANGE-OF-TERM.md).
+A program from before migration `0099` can run only while one term is on file.
+
 ## Academic settings cutover (migration 0082)
 
 1. On the active web instance, sign in and open `/ops/settings/defaults/`. Save the four-value JSON response and pause edits to these settings until the web and worker deployments finish.
