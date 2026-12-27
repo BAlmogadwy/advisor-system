@@ -317,7 +317,7 @@ test('the saved timetables close on Escape, a click or focus elsewhere and on op
 const running = term => async url => (url === '/ops/exam-timetable/preview-courses/'
   ? reply({ ok: true, term, courses: COURSES }) : undefined);
 const controls = ui => Array.from(ui.window.document.querySelectorAll('#examRunHeader button, #examRunHeader a, #etResults button, #etResults a'),
-  item => [item.id || text(item), item.hidden, item.disabled, item.getAttribute('aria-disabled'), item.classList.contains('d-none')]);
+  item => [item.id || text(item), Boolean(item.closest('[hidden], .d-none')), item.disabled, item.getAttribute('aria-disabled')]);
 
 test('an opened timetable of another term says so in one line and keeps every action; a new one is of the running term', async t => {
   const same = await page(t);
@@ -341,6 +341,19 @@ test('an opened timetable of another term says so in one line and keeps every ac
   await settled();
   assert.equal(text(ui.$('examRunTitle')), TEXT.newTitle);
   assert.equal(ui.$('examRunTerm').hidden, true);
+  assert.equal(text(ui.$('examCoursesTerm')), '1448/2');
+});
+
+test('on a page opened before the term changed, a new timetable is of the term that runs by now', async t => {
+  const ui = await page(t, { run: { ...savedRun(), running_term: '1448/2' }, onRequest: running('1448/1') });
+  assert.equal(text(ui.$('examCoursesTerm')), '1448/1');
+  await ui.open();
+  // Other students are chosen: the timetable is put away, and no courses are loaded yet.
+  const chip = ui.$('progList').querySelector('input');
+  chip.checked = !chip.checked;
+  chip.dispatchEvent(new ui.window.Event('change', { bubbles: true }));
+  await settled();
+  assert.equal(text(ui.$('examRunTitle')), TEXT.newTitle);
   assert.equal(text(ui.$('examCoursesTerm')), '1448/2');
 });
 

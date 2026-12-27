@@ -276,16 +276,19 @@ def test_half_a_term_is_refused(tmp_path, named, refusal):
         call_command("import_exam_timetable_csv", str(path), *named)
 
 
-def test_the_build_command_is_for_the_running_term():
-    """State C: 1448/2 is running and the registrations of 1448/1 are still on file."""
-    save_defaults(1448, 2, 1448, 2)
+@pytest.mark.parametrize(
+    ("running", "course"), [(1, "NOW101"), (2, "NEXT101")], ids=["state-b", "state-c"]
+)
+def test_the_build_command_is_for_the_running_term(running, course):
+    """Both terms have registrations on file, whichever of them is running."""
+    save_defaults(1448, 2, 1448, running)
     Student.objects.create(student_id=776001, program="IMPORT", section="F")
-    scraped_exam_registration(776001, "OLD101", term="1")
-    scraped_exam_registration(776001, "NEW101", term="2")
+    scraped_exam_registration(776001, "NOW101", term="1")
+    scraped_exam_registration(776001, "NEXT101", term="2")
     said = StringIO()
     call_command(
         "build_exam_timetable", label="Finals", days="Sun", periods="08:00-10:00", stdout=said
     )
     payload = json.loads(ExamTimetableRun.objects.get().result_json)
-    assert payload["courses"] == ["NEW101"]
-    assert "Term: 1448/2" in said.getvalue()
+    assert payload["courses"] == [course]
+    assert f"Term: 1448/{running}" in said.getvalue()

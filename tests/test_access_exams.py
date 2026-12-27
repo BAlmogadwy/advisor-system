@@ -278,16 +278,13 @@ def test_a_part_of_a_timetable_is_read_without_numbers_and_changed_by_nobody(run
 )
 def test_a_reader_is_told_when_the_timetable_is_not_of_the_running_term(run, language, line):
     dean = client_of(person("dean", role("vice_dean", college())))
-    line = line.format(of='<bdi dir="ltr">1448/1</bdi>', running='<bdi dir="ltr">1448/2</bdi>')
-
-    def said():
-        url = reverse("exam_read_run", args=[run.pk])
-        return text_of(dean.get(url, HTTP_ACCEPT_LANGUAGE=language))
-
+    url = reverse("exam_read_run", args=[run.pk])
     for running, told in ((1, False), (2, True)):
         save_defaults(1448, 2, 1448, running)
-        page = said()
-        assert (line in page) is told
+        page = text_of(dean.get(url, HTTP_ACCEPT_LANGUAGE=language))
+        terms = {"of": "1448/1", "running": f"1448/{running}"}
+        terms = {name: f'<bdi dir="ltr">{term}</bdi>' for name, term in terms.items()}
+        assert (line.format(**terms) in page) is told
         assert "MATH101" in page, "and the timetable is there either way"
 
 

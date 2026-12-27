@@ -22,7 +22,7 @@ from core.services.academic_settings import save_defaults
 from core.services.exam_roster_view import ROSTER_VIEW_CACHE
 from core.services.exam_run_store import RunTarget, SaveTermChanged, overwrite_run
 from core.services.exam_sections import saved_exam_term
-from core.services.real_sections import Term
+from core.services.real_sections import Term, links_of_term
 from tests import exam_linked_parity_corpus as corpus
 from tests.exam_source_factory import registrations_arrive_for
 
@@ -190,6 +190,8 @@ ACTIONS = {
     "printout": lambda client, run: _ask(client, "timetable_export", run=run),
 }
 
+AS_A_JOB = {"HTTP_X_EXAM_JOBS": "1"}
+
 #: Which row it is, when it was read, and which term is running by now.
 _BESIDE = {"run_id", "run_revision", "running_term", "source_run_id"}
 _WHEN = {"saved_at", "created_at", "snapshot_timestamp", "checked_at"}
@@ -209,6 +211,18 @@ def test_a_saved_timetable_answers_as_it_did_before_the_next_term(client_, saved
     assert _said(ACTIONS[action](client_, saved)) == _said(before)
 
 
+@both_states
+def test_an_action_run_as_a_job_gives_the_same_timetable(client_, saved, settings, running):
+    before = ACTIONS["optimise"](client_, saved)
+    next_term_begins(running)
+    settings.EXAM_JOBS_ENABLED = settings.EXAM_JOBS_RUN_INLINE = True
+    job = _on(client_, saved, "optimize_loaded", status=202, headers=AS_A_JOB)["job"]
+    answer = client_.get(reverse("exam_timetable_job_result", args=[job["id"]])).json()
+    assert (answer["exam_term"], answer["running_term"]) == ("1448/1", f"1448/{running}")
+    for part in ("schedule", "section_enrollment", "conflicts", "input_fingerprint"):
+        assert answer[part] == before[part]
+
+
 def test_every_timetable_is_sent_with_its_own_term_and_the_running_one(client_, saved):
     next_term_begins(running=2)
     for action in ("open", "check", "optimise", "fix", "add courses", "copy", "save"):
@@ -218,6 +232,16 @@ def test_every_timetable_is_sent_with_its_own_term_and_the_running_one(client_, 
     # Told to the page, never written into the timetable.
     for stored in ExamTimetableRun.objects.values_list("result_json", flat=True):
         assert not {"exam_term", "running_term"} & set(json.loads(stored))
+
+
+def test_a_course_that_has_lost_its_students_is_refused_with_the_timetables_term(client_, built):
+    """Dropped by everybody in 1448/1; 1448/2 still teaches it."""
+    next_term_begins(running=2)
+    links_of_term("1448", "1").filter(term_section__course_key="LX101").delete()
+    refused = _on(client_, built, status=400)
+    assert (refused["code"], refused["unavailable_courses"]) == ("courses_unavailable", ["LX101"])
+    assert (refused["exam_term"], refused["running_term"]) == ("1448/1", "1448/2")
+    assert "of term 1448/1" in refused["error"] and "Load Courses" not in refused["error"]
 
 
 # ── a new timetable ──────────────────────────────────────────────────────────
@@ -318,8 +342,7 @@ def test_a_job_that_would_save_another_term_ends_with_the_same_refusal(
 ):
     settings.EXAM_JOBS_ENABLED = settings.EXAM_JOBS_RUN_INLINE = True
     runs = _runs()
-    asked = {"status": 202, "headers": {"HTTP_X_EXAM_JOBS": "1"}}
-    job = MADE_FROM_IT["save"](client_, built, **asked)["job"]
+    job = MADE_FROM_IT["save"](client_, built, status=202, headers=AS_A_JOB)["job"]
     answer = client_.get(reverse("exam_timetable_job_result", args=[job["id"]]))
     assert (answer.status_code, answer.json()["error_code"]) == (409, "save_term_changed")
     assert _runs() == runs
