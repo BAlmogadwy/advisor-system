@@ -924,8 +924,9 @@ read: it brings what is not online yet.
 ### Make the file and apply it
 
 Both cases go the same way. These are the commands for 1448/2; for another term change
-`--year` and `--term`, nothing else. The files hold student numbers: keep them out of Git,
-and never put a student number or a piece of a file in a ticket, a log, a commit or a chat.
+`--year` and `--term`, nothing else. The files hold student numbers. On the scraping computer
+they go into `outputs/`, which Git ignores. Never put a student number or a piece of a file in
+a ticket, a log, a commit or a chat.
 
 1. **Write down what is online.** On the server, in `~/ovh-migration`. It only reads:
 
@@ -934,22 +935,24 @@ and never put a student number or a piece of a file in a ticket, a log, a commit
      --year 1448 --term 2 --output /tmp/timetable-baseline.json
    ```
 
-2. **Copy it to the scraping computer**, in Git Bash there (PowerShell changes the bytes).
-   `sha256sum timetable-baseline.json` has to give the number that step 1 printed:
+2. **Copy it to the scraping computer**, in Git Bash there, in the checkout (PowerShell
+   changes the bytes). The last line has to give the number that step 1 printed:
 
    ```sh
+   mkdir -p outputs
    ssh <vps> 'cd ovh-migration && sudo docker compose exec -T advisor-web \
-     cat /tmp/timetable-baseline.json' > timetable-baseline.json
+     cat /tmp/timetable-baseline.json' > outputs/timetable-baseline.json
+   sha256sum outputs/timetable-baseline.json
    ```
 
 3. **Freeze the local database and compare the two.** The copy is a file of its own,
    because the local site goes on changing:
 
    ```sh
-   python -c "import sqlite3; sqlite3.connect('file:db.sqlite3?mode=ro', uri=True).backup(sqlite3.connect('timetable-copy.sqlite3'))"
+   python -c "import sqlite3; sqlite3.connect('file:db.sqlite3?mode=ro', uri=True).backup(sqlite3.connect('outputs/timetable-copy.sqlite3'))"
    python manage.py export_timetable_delta --year 1448 --term 2 \
-     --baseline timetable-baseline.json --target timetable-copy.sqlite3 \
-     --output timetable-delta.json
+     --baseline outputs/timetable-baseline.json --target outputs/timetable-copy.sqlite3 \
+     --output outputs/timetable-delta.json
    ```
 
    It says how many registrations, sections and times change, what stays as it is online,
@@ -964,7 +967,7 @@ and never put a student number or a piece of a file in a ticket, a log, a commit
 
    ```sh
    ssh <vps> 'cd ovh-migration && sudo docker compose exec -T advisor-web \
-     sh -c "umask 077; cat > /tmp/timetable-delta.json"' < timetable-delta.json
+     sh -c "umask 077; cat > /tmp/timetable-delta.json"' < outputs/timetable-delta.json
    ```
 
    And on the server, where the first line makes the backup:
@@ -976,7 +979,7 @@ and never put a student number or a piece of a file in a ticket, a log, a commit
    ```
 
    Nothing is written yet. The first lines have to be those of step 3, and `artifact_sha256`
-   the number in `timetable-delta.json.sha256`.
+   the number in `outputs/timetable-delta.json.sha256`.
 5. **Apply it** by repeating every printed value:
 
    ```sh
@@ -1004,7 +1007,7 @@ and never put a student number or a piece of a file in a ticket, a log, a commit
 
    ```sh
    sudo docker compose exec -T advisor-web sh -c 'rm -f /tmp/timetable-*.json*'
-   rm timetable-baseline.json timetable-copy.sqlite3 timetable-delta.json*
+   rm outputs/timetable-*
    ```
 
 The import is one transaction. It takes a few seconds; meanwhile nobody can change a
