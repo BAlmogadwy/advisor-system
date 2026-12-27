@@ -870,79 +870,154 @@ with a reason and a last day. After that day the check is red again.
 
 ## Production-safe timetable delta sync
 
+The portal does not let the server in, so the students' timetables are read on the
+scraping computer. This brings them online, **one term at a time**: the sections that the
+registrations of the term use, with their times and rooms, and the complete registrations
+of every student whose set differs. Nothing of another term is read, compared or changed,
+so that one may change online meanwhile. See ADR-005.
+
 Never use `loaddata`, `import_release_seed`, `deployment_cutover`, a raw database
-copy, or a full seed replacement to synchronize a live production database.
-Those paths can erase production-only accounts and runtime state.
+copy, or a full seed replacement for this. They can erase accounts and work that exist
+only online.
 
-The supported workflow is deliberately limited to `academic_year=1448`,
-`term=1`, and `source=scraper_timetable`:
+What else a term needs comes another way:
 
-1. Freeze separate baseline and target SQLite copies. Neither input may be the
-   configured live SQLite database, and neither may have a data-bearing WAL or
-   journal sidecar.
-2. Export the deterministic restricted-data artifact locally:
+- **The college's page** brings the sections that nobody is registered in yet, who teaches,
+  and which sections are closed. None of that travels in this file. Upload the page on the
+  Sections Import page (`/ops/sections-import/`) of each site. On the live site read the
+  preview, which names the sections it would close and open again, before storing. It needs
+  a fresh backup, like every import there.
+- **The student delta** (next section) brings the students and their marks. A student who
+  is on one side only, or whose programme, side or status differs, is left out of this
+  file, so the records go first. They can also go on their own at any time: reading the
+  next term leaves what a student studies now, and their registered hours, as they are.
+
+Where the two sites differ in a section that the file uses, the local copy wins: name,
+seats, times, rooms. What it does not know stays as it is online. The programmes of a
+section stay too; only a section that has none of its own online takes those of the local
+copy.
+
+### Before the file
+
+**More students of the same term were read.** Send the student delta first if their records
+changed too.
+
+**The first registrations of a new term.** The live site takes files of the running term and
+of the one after it. A term that is over stays as it was.
+
+1. **Import the college's page of the new term online, before the first file**, and the same
+   page into the local site. Without it the file creates the sections itself: only those
+   that somebody is in, and without their teachers. The page knows no rooms, and a meeting is
+   a time in a room: the first file removes most of the meetings and adds them again with
+   their rooms.
+2. Read the students for that term. Those who could not be read are in
+   `data/failed_scrapes.csv`; the second line tries them again:
 
    ```powershell
-   python manage.py export_timetable_delta <baseline.sqlite3> <target.sqlite3> <delta.json>
+   python manage.py scrape_students --database-students --year 1448 --term 2
+   python manage.py scrape_students --csv data/failed_scrapes.csv --year 1448 --term 2
    ```
 
-3. Review the SHA-256 sidecar, exclusions, and every operation count. Keep the
-   artifact out of Git: it contains student identifiers and timetable links.
-4. Immediately before transfer, obtain operator approval for sending that
-   restricted artifact to the named production service. Create and verify a
-   fresh production logical backup before applying it.
-5. Stage the artifact in the production web service without printing its
-   contents, then run the default dry-run:
+The registrations of a new term arrive bit by bit. Make a new file each time more were
+read: it brings what is not online yet.
 
-   ```text
-   python manage.py import_timetable_delta <delta.json>
+### Make the file and apply it
+
+Both cases go the same way. These are the commands for 1448/2; for another term change
+`--year` and `--term`, nothing else. The files hold student numbers: keep them out of Git,
+and never put a student number or a piece of a file in a ticket, a log, a commit or a chat.
+
+1. **Write down what is online.** On the server, in `~/ovh-migration`. It only reads:
+
+   ```sh
+   sudo docker compose exec -T advisor-web python manage.py export_timetable_baseline \
+     --year 1448 --term 2 --output /tmp/timetable-baseline.json
    ```
 
-6. Compare the dry-run's artifact SHA, production base-state SHA, and all
-   operation counts with the independently reviewed values. Apply only by
-   repeating every printed expectation:
+2. **Copy it to the scraping computer**, in Git Bash there (PowerShell changes the bytes).
+   `sha256sum timetable-baseline.json` has to give the number that step 1 printed:
 
-   ```text
-   python manage.py import_timetable_delta <delta.json> --apply \
-     --expect-sha256 <artifact-sha256> \
-     --expect-base-state-sha256 <base-state-sha256> \
+   ```sh
+   ssh <vps> 'cd ovh-migration && sudo docker compose exec -T advisor-web \
+     cat /tmp/timetable-baseline.json' > timetable-baseline.json
+   ```
+
+3. **Freeze the local database and compare the two.** The copy is a file of its own,
+   because the local site goes on changing:
+
+   ```sh
+   python -c "import sqlite3; sqlite3.connect('file:db.sqlite3?mode=ro', uri=True).backup(sqlite3.connect('timetable-copy.sqlite3'))"
+   python manage.py export_timetable_delta --year 1448 --term 2 \
+     --baseline timetable-baseline.json --target timetable-copy.sqlite3 \
+     --output timetable-delta.json
+   ```
+
+   It says how many registrations, sections and times change, what stays as it is online,
+   and why. `Nothing to publish` means that the two have the same.
+
+   **It stops when the file would leave students without any registration of the term**, and
+   says how many. They dropped everything, or their page of this term was not read: the copy
+   cannot tell which. Read them again. Only if the number is right, run the command again
+   with `--left-with-none <number>`.
+4. **Try it.** Make a backup, and get the operator's approval for sending the file. Then
+   send it from the scraping computer, in Git Bash:
+
+   ```sh
+   ssh <vps> 'cd ovh-migration && sudo docker compose exec -T advisor-web \
+     sh -c "umask 077; cat > /tmp/timetable-delta.json"' < timetable-delta.json
+   ```
+
+   And on the server, where the first line makes the backup:
+
+   ```sh
+   sudo systemctl start advisor-backup.service
+   sudo docker compose exec -T advisor-web python manage.py import_timetable_delta \
+     /tmp/timetable-delta.json
+   ```
+
+   Nothing is written yet. The first lines have to be those of step 3, and `artifact_sha256`
+   the number in `timetable-delta.json.sha256`.
+5. **Apply it** by repeating every printed value:
+
+   ```sh
+   sudo docker compose exec -T advisor-web python manage.py import_timetable_delta \
+     /tmp/timetable-delta.json --apply \
+     --expect-sha256 <artifact_sha256> \
+     --expect-base-state-sha256 <base_state_sha256> \
      --expect-count sections_created=<n> \
      --expect-count sections_updated=<n> \
      --expect-count section_upserts=<n> \
      --expect-count programs_added=<n> \
      --expect-count programs_updated=<n> \
-     --expect-count programs_removed=<n> \
      --expect-count meetings_added=<n> \
      --expect-count meetings_updated=<n> \
      --expect-count meetings_removed=<n> \
      --expect-count students_replaced=<n> \
+     --expect-count students_left_with_none=<n> \
      --expect-count student_term_sections_added=<n> \
      --expect-count student_term_sections_removed=<n>
    ```
 
-The importer takes the shared section-operation guard, a non-blocking PostgreSQL
-advisory transaction lock, a bounded write-blocking/read-preserving table-lock
-window, and deterministic row locks. Confirm no bulk timetable writer is active
-before starting; if a conflicting writer exists, the bounded lock acquisition
-fails closed instead of waiting indefinitely. The importer recomputes the
-production state under lock, applies everything in one transaction, rebuilds
-only derived observed programme memberships, and verifies a zero-pending-operation
-target postcondition before commit.
+6. **Check.** The second command of step 4 again: now it has to say that what the file
+   changes is in place already. Confirm `/health/`, and record counts only.
+7. **Delete the files**, on the server and on the scraping computer:
 
-If the shell loses its response after commit, retry the exact same fully pinned
-apply command. An exact base can still apply; an exact already-present target
-returns `mode=already_applied` with zero writes; every other stale or partial
-state fails closed. Never change the original SHA or operation-count expectations
-to make a retry pass.
+   ```sh
+   sudo docker compose exec -T advisor-web sh -c 'rm -f /tmp/timetable-*.json*'
+   rm timetable-baseline.json timetable-copy.sqlite3 timetable-delta.json*
+   ```
 
-After a successful apply, delete the staged restricted artifact, confirm `/health/`,
-and record counts only. Never put student IDs or artifact contents in tickets, logs,
-commits, or chat.
+The import is one transaction. It takes a few seconds; meanwhile nobody can change a
+student, a section or a registration, and everybody can read. If anything is not as the file
+wants it in the end, nothing is changed.
 
-**Closed sections do not travel with this update.** Which sections the registrar closed is
-known from the registrar's page alone. Upload it on the live site's Sections Import page
-(`/ops/sections-import/`) and read the preview, which names the sections it would close and
-open again, before storing. It needs a fresh backup, like every import there.
+- **It says that the term is neither as the baseline has it nor as the file wants it:**
+  something of this same term changed online after step 1, by an import of the college's
+  page, say. Begin again with step 1. Never change a number to make a file pass.
+- **The connection broke in step 5:** run the exact same command again. Where the file was
+  applied it says `already_applied` and writes nothing; where it was not, it applies it.
+- **It says that it could not get the locks:** somebody is importing or changing sections.
+  It gives up after five seconds and has changed nothing. Try again when they are done.
 
 ## Production-safe student delta sync
 

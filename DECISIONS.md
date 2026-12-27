@@ -52,6 +52,18 @@
   from the frozen baseline. New roster records, roster-field changes, orphan
   sections, empty meeting extracts, and non-registrar relationship changes are
   excluded and require a separate reviewed workflow.
+- **Addendum (2026-12-27, one named term):** the workflow is no longer fixed to
+  1448/1. A file (now `academic_timetable_delta.v2`) is of the one term that it
+  names itself, and everything read, locked, digested, counted or written is of that
+  term. Two terms stand online side by side for weeks, so a change of the other one
+  neither blocks the file nor is touched. A term that is over takes no file. The
+  base is no second SQLite copy any more: production writes it itself, read-only
+  (`export_timetable_baseline`), because only production knows what it has. The local
+  copy cannot tell a student who dropped everything from one whose page was not
+  read, so a file that leaves students without any registration of the term is
+  written only when the operator names their number. A section takes the programmes
+  of the local copy where production has none of its own for it, and one that the
+  file creates brings them. Files of the older version are refused.
 
 ## ADR-006: A prerequisite naming a course outside its programme's plan is a defect
 - **Decision:** Treat any `Prerequisite` row whose `course_code` or
@@ -152,6 +164,12 @@
   of people has and the sides of the advisor's students, and production's own list
   says who is meant. A name that does not fit is a question for the operator; while
   one is open nothing is written. A file of the older version is refused.
+- **Addendum (2026-12-27, two terms side by side):** the student records go before
+  the timetable file of a term (ADR-005), which leaves out every student whose
+  programme, side or status differs. They can also go on their own while the next
+  term is being read: such a read takes the marks and leaves what a student studies
+  now, and the registered hours, as they are. Both workflows take their base from
+  production and read a frozen local copy.
 
 ## ADR-009: Every scrape takes the portal's advisor; seeded advisor accounts set their own password
 - **Decision:** `scrape_students` stores the advisor the portal shows on every run.
