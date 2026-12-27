@@ -31,7 +31,7 @@ from core.models import (
 from core.services import exam_jobs
 from core.services.exam_run_schema import load_normalised_run
 from core.services.exam_timetable import build_enrolled_sets_with_meta
-from tests.exam_source_factory import scraped_exam_registration
+from tests.exam_source_factory import EXAM_TERM, scraped_exam_registration
 from tests.test_exam_jobs import _poll, _result, _states
 
 pytestmark = pytest.mark.django_db
@@ -554,7 +554,7 @@ def test_a_link_moves_as_one_exam_and_its_student_in_both_is_counted_as_the_qa_c
     client_,
 ):
     _populate(LINKED, LINKED_GROUPS)
-    _, meta = build_enrolled_sets_with_meta(**SCOPE)
+    _, meta = build_enrolled_sets_with_meta(**SCOPE, of=EXAM_TERM)
     link = {
         "members": [
             {"course_identity": meta[code]["course_identity"], "course_code": code}
@@ -666,7 +666,7 @@ OVER_GROUPS = [(1, "F", ["OV1", "OL1"]), (1, "M", ["OV2", "OL2"]), (2, "F", ["OW
 
 def test_an_exam_in_overflow_with_a_legal_seat_is_seated_and_one_with_none_stays(client_):
     _populate(OVER, OVER_GROUPS)
-    _, meta = build_enrolled_sets_with_meta(**SCOPE)
+    _, meta = build_enrolled_sets_with_meta(**SCOPE, of=EXAM_TERM)
     link = {
         "members": [
             {"course_identity": meta[code]["course_identity"], "course_code": code}
@@ -1046,7 +1046,7 @@ ALL_LINKED_PINS = [
 
 
 def _link(*codes):
-    _, meta = build_enrolled_sets_with_meta(**SCOPE)
+    _, meta = build_enrolled_sets_with_meta(**SCOPE, of=EXAM_TERM)
     return {
         "members": [
             {"course_identity": meta[code]["course_identity"], "course_code": code}

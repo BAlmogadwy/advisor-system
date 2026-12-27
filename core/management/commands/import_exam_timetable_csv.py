@@ -1,4 +1,4 @@
-"""Import a manually-created exam timetable CSV as a saved run."""
+"""Import a manually-created exam timetable CSV as a saved run of one term."""
 
 from __future__ import annotations
 
@@ -39,6 +39,7 @@ from core.services.exam_timetable import (
     check_room_feasibility,
     select_exam_course_enrollments,
 )
+from core.services.real_sections import Term, as_term, running
 from core.services.student_helpers import normalize_code
 
 REQUIRED_COLUMNS = {"Day", "Date", "Period", "Time", "Course Name", "Course Code"}
@@ -127,11 +128,23 @@ def _source_for_display(display_code: str) -> str:
     return display_code
 
 
+def _term_of_the_file(year: object, term: object) -> Term:
+    """The term whose exams the CSV lists: the one named, else the running one."""
+    if bool(year) != bool(term):
+        raise CommandError("--year and --term must be supplied together.")
+    if not year:
+        return running()
+    try:
+        return as_term(year, term)
+    except ValueError as exc:
+        raise CommandError(str(exc)) from exc
+
+
 def _build_enrolment_for_manual_courses(
-    manual_meta: dict[str, dict[str, str]],
+    manual_meta: dict[str, dict[str, str]], *, of: Term
 ) -> tuple[dict[str, set[int]], dict[str, dict]]:
     """Resolve CSV names to scraped identities, never infer membership from aliases."""
-    db_enrolled, db_meta = build_enrolled_sets_with_meta()
+    db_enrolled, db_meta = build_enrolled_sets_with_meta(of=of)
     db_by_source: dict[str, list[str]] = defaultdict(list)
     for display, meta in db_meta.items():
         source = _clean(meta.get("source_course_code")) or _source_for_display(display)
@@ -147,7 +160,7 @@ def _build_enrolment_for_manual_courses(
         candidates = db_by_source.get(source, [])
         if not candidates:
             raise CommandError(
-                f"Course {display} has no actual scraped timetable enrollments in the current term."
+                f"Course {display} has no actual scraped timetable enrollments in term {of}."
             )
         if len(candidates) == 1:
             # A harmless CSV spelling alias is unambiguous only for one identity.
@@ -164,13 +177,14 @@ def _build_enrolment_for_manual_courses(
             matched_display = matches[0]
         resolved.append({"course_code": display, **db_meta[matched_display]})
     try:
-        return select_exam_course_enrollments(resolved, db_enrolled, db_meta)
+        return select_exam_course_enrollments(resolved, db_enrolled, db_meta, of=of)
     except ValueError as exc:
         raise CommandError(str(exc)) from exc
 
 
 def _import_payload(
     *,
+    of: Term,
     rows: list[dict[str, str]],
     label: str,
     assign_rooms: bool,
@@ -226,7 +240,7 @@ def _import_payload(
             }
         )
 
-    enrolled_sets, course_meta = _build_enrolment_for_manual_courses(manual_meta)
+    enrolled_sets, course_meta = _build_enrolment_for_manual_courses(manual_meta, of=of)
     for entry in schedule_entries:
         entry.update(course_meta[entry["course_code"]])
 
@@ -241,6 +255,7 @@ def _import_payload(
     operations_sections: dict[str, list[dict]] = {}
     section_enrollment = _build_section_enrollment_from_enrolled_sets(
         enrolled_sets,
+        of=of,
         course_meta=course_meta,
         operations_sections=operations_sections,
     )
@@ -334,6 +349,14 @@ class Command(BaseCommand):
     def add_arguments(self, parser: CommandParser) -> None:
         parser.add_argument("csv_path", help="Path to the manual exam timetable CSV.")
         parser.add_argument(
+            "--year",
+            default="",
+            help="Academic year of the exams; with --term. Default: the running term.",
+        )
+        parser.add_argument(
+            "--term", default="", choices=("1", "2", "3"), help="Their term; with --year."
+        )
+        parser.add_argument(
             "--label",
             default="",
             help="Saved run label. Defaults to the CSV file stem.",
@@ -350,10 +373,13 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args: object, **options: object) -> None:
+        of = _term_of_the_file(options.get("year"), options.get("term"))
         path = Path(str(options["csv_path"])).expanduser()
         label = _clean(options.get("label")) or path.stem
         rows = _read_rows(path)
+        self.stdout.write(f"Term: {of}")
         payload = _import_payload(
+            of=of,
             rows=rows,
             label=label,
             assign_rooms=not bool(options.get("no_rooms")),

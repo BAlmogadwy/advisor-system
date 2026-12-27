@@ -50,6 +50,7 @@ from core.services.timetable_snapshots import (
     select,
     timetable_snapshot_kind,
 )
+from tests.exam_source_factory import EXAM_TERM
 from tests.section_terms import in_term
 
 SID = 4970001
@@ -528,7 +529,7 @@ def test_exam_section_enrolment_counts_registrar_rows_only(student_with_sections
     _link(registered, "scraper_timetable")
     _link(planned, PLAN_SOURCE)
 
-    result = build_section_enrollment({"SA101"})
+    result = build_section_enrollment({"SA101"}, of=EXAM_TERM)
 
     assert [(row["section"], row["student_count"]) for row in result["SA101"]] == [("M1", 1)]
 
@@ -688,10 +689,10 @@ def test_exam_enrolment_excludes_a_plan_only_database(student_with_sections):
 
     _link(student_with_sections["SA101"], PLAN_SOURCE)
 
-    result = build_section_enrollment({"SA101"})
+    result = build_section_enrollment({"SA101"}, of=EXAM_TERM)
 
     assert result == {}
-    assert build_enrolled_sets_with_meta() == ({}, {})
+    assert build_enrolled_sets_with_meta(of=EXAM_TERM) == ({}, {})
 
 
 def test_exam_enrolment_sets_resolve_per_student(student_with_sections):
@@ -712,7 +713,7 @@ def test_exam_enrolment_sets_resolve_per_student(student_with_sections):
     _link(student_with_sections["SA101"], "scraper_timetable")
     _link(planned, PLAN_SOURCE)
 
-    enrolled, _meta = build_enrolled_sets_with_meta()
+    enrolled, _meta = build_enrolled_sets_with_meta(of=EXAM_TERM)
 
     assert enrolled["SA101"] == {SID}
 

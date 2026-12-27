@@ -11,7 +11,7 @@ from core.models import Course, ExamTimetableRun, ProgrammeRequirement, Student,
 from core.services.exam_multistart import run_multistart
 from core.services.exam_run_schema import load_normalised_run
 from core.services.exam_timetable import build_enrolled_sets_with_meta, build_exam_timetable
-from tests.exam_source_factory import scraped_exam_registration
+from tests.exam_source_factory import EXAM_TERM, scraped_exam_registration
 
 pytestmark = pytest.mark.django_db
 PERIOD = "08:00-10:00"
@@ -50,7 +50,7 @@ def export_client(client, django_user_model, monkeypatch):
 
 
 def _entry(name):
-    _, metadata = build_enrolled_sets_with_meta()
+    _, metadata = build_enrolled_sets_with_meta(of=EXAM_TERM)
     return next(
         {"course_code": code, **meta}
         for code, meta in metadata.items()
@@ -96,6 +96,7 @@ def test_duplicate_code_variants_keep_separate_gender_demand_without_available_r
         days=["Sun", "Mon"],
         periods=[PERIOD],
         assign_rooms=assign_rooms,
+        of=EXAM_TERM,
     )
     _assert_persisted_snapshot(
         result,
@@ -237,6 +238,7 @@ def test_overflow_course_keeps_enrollment_snapshot(export_courses, assign_rooms)
         periods=[PERIOD],
         programs=["AI"],
         assign_rooms=assign_rooms,
+        of=EXAM_TERM,
     )
     assert any(entry["day"] == "OVERFLOW" for entry in result["schedule"])
     _assert_persisted_snapshot(result, {"CS111": {"F": 2, "M": 1}, "EX222": {"F": 2, "M": 1}})
@@ -254,6 +256,7 @@ def test_multistart_candidates_persist_enrollment_without_rooms(export_courses):
         selected_course_entries=[selected],
         seeds=[1, 2],
         assign_rooms=False,
+        of=EXAM_TERM,
     )
     assert report.candidates_by_role
     for run in ExamTimetableRun.objects.all():

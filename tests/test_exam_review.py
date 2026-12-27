@@ -10,7 +10,7 @@ from core.services.course_identity import planner_course_key
 from core.services.exam_evaluation import evaluate_exam_schedule
 from core.services.exam_run_schema import EXAM_RUN_SCHEMA_VERSION, normalise_exam_run_payload
 from core.services.exam_timetable import build_exam_timetable
-from tests.exam_source_factory import scraped_exam_registration
+from tests.exam_source_factory import EXAM_TERM, scraped_exam_registration
 
 pytestmark = pytest.mark.django_db
 DAYS = ["Sun", "Mon", "Tue"]
@@ -29,6 +29,7 @@ def _build(**kwargs):
         assign_rooms=False,
         persist=False,
         **kwargs,
+        of=EXAM_TERM,
     )
 
 
@@ -42,6 +43,7 @@ def _check(result, **kwargs):
         assign_rooms=False,
         seed=result["seed"],
         **kwargs,
+        of=EXAM_TERM,
     )
 
 
@@ -164,7 +166,7 @@ def test_csv_import_review_uses_same_authoritative_overlap_contract():
                 "Course Code": code,
             }
         )
-    imported = _import_payload(rows=rows, label="Review CSV", assign_rooms=False)
+    imported = _import_payload(rows=rows, label="Review CSV", assign_rooms=False, of=EXAM_TERM)
     built = _build()
     assert imported["exam_review"] == built["exam_review"]
     assert normalise_exam_run_payload(imported)["exam_review"] == imported["exam_review"]
@@ -218,10 +220,10 @@ def test_saved_and_optimized_review_preserves_scope_identity_and_pins(mode):
     }
     if mode == "save":
         saved = _rebuild_loaded_schedule(
-            expected_input_fingerprint=built["input_fingerprint"], **common
+            expected_input_fingerprint=built["input_fingerprint"], **common, of=EXAM_TERM
         )
     else:
-        saved = _optimise_loaded_schedule(**common)
+        saved = _optimise_loaded_schedule(**common, of=EXAM_TERM)
     assert saved["exam_review"] == built["exam_review"]
     assert saved["exam_review"]["student_overlaps"] == [
         {"course_a": "CS101", "course_b": "CS102", "shared_students": 1}

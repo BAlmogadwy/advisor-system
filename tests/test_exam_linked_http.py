@@ -34,7 +34,7 @@ from core.services.exam_run_schema import (
 from core.services.exam_timetable import build_enrolled_sets_with_meta, build_exam_timetable
 from core.services.linked_exams import resolve_linked_exams
 from tests import exam_linked_parity_corpus as corpus
-from tests.exam_source_factory import scraped_exam_registration
+from tests.exam_source_factory import EXAM_TERM, scraped_exam_registration
 
 pytestmark = pytest.mark.django_db
 
@@ -108,7 +108,7 @@ def client_(client, django_user_model, monkeypatch):
 
 
 def _identities() -> dict[str, str]:
-    _enrolled, meta = build_enrolled_sets_with_meta(**SCOPE)
+    _enrolled, meta = build_enrolled_sets_with_meta(**SCOPE, of=EXAM_TERM)
     return {code: data["course_identity"] for code, data in meta.items()}
 
 
@@ -407,6 +407,7 @@ def test_every_multistart_candidate_seats_its_links_together(population):
         **SCOPE,
         linked_exams=_links(),
         seeds=[1, 2, 3],
+        of=EXAM_TERM,
     )
     assert report.candidates_by_role
     for candidate in report.candidates_by_role.values():
@@ -743,7 +744,7 @@ def test_no_real_build_optimise_fix_or_multistart_splits_a_link(seed):
     """The parity population, with random links and pins, through every solver."""
     corpus.create_population(models)
     rng = random.Random(4400 + seed)
-    _enrolled, meta = build_enrolled_sets_with_meta(programs=["AI", "CS"])
+    _enrolled, meta = build_enrolled_sets_with_meta(programs=["AI", "CS"], of=EXAM_TERM)
     codes = sorted(meta)
     picked = rng.sample(codes, 5)
     groups = [tuple(sorted(picked[:2])), tuple(sorted(picked[2:5]))]
@@ -765,7 +766,12 @@ def test_no_real_build_optimise_fix_or_multistart_splits_a_link(seed):
     }
     links = resolve_linked_exams(raw, meta)
     built = build_exam_timetable(
-        "Random links", seed=rng.randint(0, 99), assign_rooms=True, persist=False, **common
+        "Random links",
+        seed=rng.randint(0, 99),
+        assign_rooms=True,
+        persist=False,
+        **common,
+        of=EXAM_TERM,
     )
     assert links.together(built["schedule"]), (groups, _where(built))
     assert _where(built)[pins[0]["course_code"]] == (day, period)
@@ -783,7 +789,7 @@ def test_no_real_build_optimise_fix_or_multistart_splits_a_link(seed):
         "sections": [],
     }
     optimised = exam_views._optimise_loaded_schedule(
-        label="Random optimise", save=lambda _label, _result: 1, **loaded
+        label="Random optimise", save=lambda _label, _result: 1, **loaded, of=EXAM_TERM
     )
     assert links.together(optimised["schedule"]), groups
     # Drag an unlinked exam that shares students with a link onto that link, then Fix.
@@ -811,10 +817,11 @@ def test_no_real_build_optimise_fix_or_multistart_splits_a_link(seed):
             carried_protection=[],
             save=lambda _label, _result: 1,
             **{**loaded, "schedule_raw": dragged},
+            of=EXAM_TERM,
         )
         assert "schedule" in fixed, "The drag was meant to need a repair"
         assert links.together(fixed["schedule"]), groups
-    report = run_multistart(label="Random multistart", seeds=[1, 2], **common)
+    report = run_multistart(label="Random multistart", seeds=[1, 2], **common, of=EXAM_TERM)
     for candidate in report.candidates_by_role.values():
         assert links.together(candidate.payload["schedule"]), groups
 
@@ -825,7 +832,7 @@ def _tight_build(seed: int, *, populate: bool = True):
     if populate:
         corpus.create_population(models)
     rng = random.Random(5500 + seed)
-    _enrolled, meta = build_enrolled_sets_with_meta(programs=["AI", "CS"])
+    _enrolled, meta = build_enrolled_sets_with_meta(programs=["AI", "CS"], of=EXAM_TERM)
     picked = rng.sample(sorted(meta), 6)
     groups = [tuple(sorted(picked[:2])), tuple(sorted(picked[2:5]))]
     raw = [
@@ -844,7 +851,12 @@ def _tight_build(seed: int, *, populate: bool = True):
         "thin_conflict_threshold": 0,
     }
     built = build_exam_timetable(
-        "Tight links", seed=rng.randint(0, 99), assign_rooms=True, persist=False, **common
+        "Tight links",
+        seed=rng.randint(0, 99),
+        assign_rooms=True,
+        persist=False,
+        **common,
+        of=EXAM_TERM,
     )
     return rng, groups, resolve_linked_exams(raw, meta), common, built
 
@@ -892,13 +904,14 @@ def test_no_overflowing_build_check_optimise_fix_or_multistart_splits_a_link(see
     renumbered = _renumbered_like_apply_exam_pin(
         deepcopy(built["schedule"]), common["days"], common["periods"]
     )
-    checked = evaluate_exam_schedule(schedule_raw=renumbered, **loaded)
+    checked = evaluate_exam_schedule(schedule_raw=renumbered, **loaded, of=EXAM_TERM)
     assert links.together(checked["schedule"]), groups
     optimised = exam_views._optimise_loaded_schedule(
         label="Tight optimise",
         schedule_raw=deepcopy(renumbered),
         save=lambda _label, _result: 1,
         **loaded,
+        of=EXAM_TERM,
     )
     assert links.together(optimised["schedule"]) and all(
         _one_place(optimised["schedule"], group) for group in groups
@@ -937,6 +950,7 @@ def test_no_overflowing_build_check_optimise_fix_or_multistart_splits_a_link(see
         carried_protection=[],
         save=lambda _label, _result: 1,
         **{**loaded, "schedule_raw": dragged},
+        of=EXAM_TERM,
     )
     assert "schedule" in fixed, "The drag was meant to need a repair"
     after = fixed["schedule"]
@@ -944,7 +958,7 @@ def test_no_overflowing_build_check_optimise_fix_or_multistart_splits_a_link(see
     assert {_where({"schedule": after})[code] for code in group} == {(day, period)}, (
         "The dragged link is the registrar's"
     )
-    report = run_multistart(label="Tight multistart", seeds=[1, 2], **common)
+    report = run_multistart(label="Tight multistart", seeds=[1, 2], **common, of=EXAM_TERM)
     assert report.candidates_by_role
     for candidate in report.candidates_by_role.values():
         schedule = candidate.payload["schedule"]

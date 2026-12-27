@@ -4,10 +4,11 @@ from typing import Any, cast
 from django.core.management.base import BaseCommand, CommandParser
 
 from core.services.exam_timetable import build_exam_timetable
+from core.services.real_sections import running
 
 
 class Command(BaseCommand):
-    help = "Build a conflict-free exam timetable from current studying enrolments"
+    help = "Build a conflict-free exam timetable for the running term"
 
     def add_arguments(self, parser: CommandParser) -> None:
         parser.add_argument("--label", type=str, required=True, help="Run label")
@@ -35,13 +36,15 @@ class Command(BaseCommand):
         days = [d.strip() for d in cast(str, options["days"]).split(",") if d.strip()]
         periods = [p.strip() for p in cast(str, options["periods"]).split(",") if p.strip()]
         max_per_day = int(options.get("max_per_day", 2))
+        of = running()
 
         self.stdout.write(f"Building exam timetable: label={label}")
+        self.stdout.write(f"  Term: {of}")
         self.stdout.write(f"  Days: {days}")
         self.stdout.write(f"  Periods: {periods}")
         self.stdout.write(f"  Max exams/day: {max_per_day}")
 
-        result = build_exam_timetable(label, days, periods, max_per_day=max_per_day)
+        result = build_exam_timetable(label, days, periods, max_per_day=max_per_day, of=of)
 
         # Handle feasibility error
         if result.get("feasibility_error"):

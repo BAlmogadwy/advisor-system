@@ -36,6 +36,7 @@ from core import authz
 from core.models import ExamTimetableRun
 from core.services.exam_timetable import build_exam_timetable
 from core.services.rbac import ROLE_EXAM_COMMITTEE, ensure_role_groups
+from tests.exam_source_factory import EXAM_TERM
 from tests.exam_student_export_fixture import build_population, save_payload, saved_payload
 from tests.live_server_idle import live_server_paused
 from tests.test_design_contrast_browser import MEASURE
@@ -258,6 +259,7 @@ class ExamInspectorBrowserTests(StaticLiveServerTestCase):
             seed=7,
             assign_rooms=True,
             rebalance_invigilators=False,
+            of=EXAM_TERM,
         )
         assert result.get("status") == "ok", result
         run = ExamTimetableRun.objects.get(pk=result["run_id"])

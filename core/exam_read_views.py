@@ -30,6 +30,7 @@ from core.services.exam_department_export import (
     department_export_options,
 )
 from core.services.exam_run_schema import ExamRunDisplayPayload, load_normalised_run
+from core.services.exam_sections import terms_to_show
 from core.services.exam_student_export import arabic_names_of
 from core.sidebar_context import get_sidebar_context
 
@@ -90,6 +91,7 @@ def exam_read_run(request: HttpRequest, run_id: int) -> HttpResponse:
         {
             **get_sidebar_context(request),
             "run": {"id": run.pk, "label": run.label, "saved_at": run.saved_at},
+            **terms_to_show(result),
             "whole": whole,
             "readable": result.get("status") == "ok",
             "covers": describe(area, arabic=arabic),

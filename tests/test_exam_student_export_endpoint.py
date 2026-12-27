@@ -161,7 +161,7 @@ def test_missing_run_is_404(committee):
         assert response.status_code == 404
 
 
-def test_rebuild_required_and_term_mismatch_are_409_with_nothing_audited(run, committee):
+def test_rebuild_required_and_a_term_without_lists_are_409_with_nothing_audited(run, committee):
     data = saved_payload(run)
     for rows in data["section_enrollment"].values():
         for row in rows:
@@ -169,10 +169,9 @@ def test_rebuild_required_and_term_mismatch_are_409_with_nothing_audited(run, co
     save_payload(run, data)
     for view in VIEWS:
         response = _post(committee, run.pk, PAYLOAD, view)
-        assert response.status_code == 409 and response.json()["code"] == "lists_term_mismatch"
-        # The terms themselves, so the dialog can say them in Arabic too.
-        assert response.json()["live_term"] == ["1448", "1"]
-        assert response.json()["saved_term"] == ["1448", "2"]
+        assert response.status_code == 409 and response.json()["code"] == "lists_unavailable"
+        # The term itself, so the dialog can say it in Arabic too.
+        assert response.json()["term"] == ["1448", "2"]
     data["section_enrollment"] = {}
     save_payload(run, data)
     response = _post(committee, run.pk, PAYLOAD)

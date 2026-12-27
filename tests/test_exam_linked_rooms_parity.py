@@ -72,6 +72,7 @@ from core.services.linked_exams import NO_LINKS
 from tests import exam_cpsat_replay
 from tests import exam_linked_parity_corpus as base
 from tests import exam_linked_rooms_corpus as corpus
+from tests.exam_source_factory import EXAM_TERM
 
 GOLDEN = {
     "periods": """
@@ -260,7 +261,7 @@ def test_every_export_matches_master_without_links(extra, monkeypatch, master_cp
     corpus.create_rooms_population(models)
     api = _api()
     with master_cpsat.workload("exports"):
-        result, run = corpus.build_population_run(api, models, extra)
+        result, run = corpus.build_population_run(api, models, {"of": EXAM_TERM, **(extra or {})})
         digests = corpus.export_digests(run, api)
     digests["build"] = base.digest(base.comparable(result))
     assert digests == MASTER_EXPORTS
@@ -283,7 +284,7 @@ def test_every_export_seats_by_exam_seats_whatever_the_teaching_capacity(
     assert {room.capacity for room in models.Room.objects.all()} != {12, 25, 35, 50}
     api = _api()
     with master_cpsat.workload("exports"):
-        result, run = corpus.build_population_run(api, models)
+        result, run = corpus.build_population_run(api, models, {"of": EXAM_TERM})
         digests = corpus.export_digests(run, api)
     digests["build"] = base.digest(base.comparable(result))
     assert digests == MASTER_EXPORTS

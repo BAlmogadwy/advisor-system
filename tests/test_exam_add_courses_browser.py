@@ -31,6 +31,7 @@ from core.models import ExamTimetableRun
 from core.services.exam_timetable import build_enrolled_sets_with_meta
 from core.services.rbac import ROLE_EXAM_COMMITTEE, ensure_role_groups
 from tests import exam_linked_parity_corpus as corpus
+from tests.exam_source_factory import EXAM_TERM
 
 playwright_api = pytest.importorskip("playwright.sync_api")
 expect = playwright_api.expect
@@ -124,7 +125,7 @@ class ExamAddCoursesBrowserTests(StaticLiveServerTestCase):
         admin = get_user_model().objects.create_superuser(username="add-browser-admin")
         client = Client()
         client.force_login(admin)
-        _, metadata = build_enrolled_sets_with_meta(**SCOPE)
+        _, metadata = build_enrolled_sets_with_meta(**SCOPE, of=EXAM_TERM)
         self.codes = sorted(metadata)
         part = self.codes[:6]
         response = client.post(

@@ -20,7 +20,7 @@ from core.services.exam_run_schema import load_normalised_run, normalise_exam_ru
 from core.services.exam_sections import resolve_exam_section_enrollment
 from core.services.exam_timetable import build_exam_timetable
 from tests import test_exam_export_source as source_fixtures
-from tests.exam_source_factory import scraped_exam_registration
+from tests.exam_source_factory import EXAM_TERM, scraped_exam_registration
 
 export_client = source_fixtures.export_client
 export_courses = source_fixtures.export_courses
@@ -66,6 +66,7 @@ def _build(**kwargs):
         seed=17,
         assign_rooms=kwargs.pop("assign_rooms", False),
         **kwargs,
+        of=EXAM_TERM,
     )
 
 
@@ -130,6 +131,7 @@ def test_unknown_program_and_ambiguous_section_never_drop_or_guess_students():
     ordinary = resolve_exam_section_enrollment(
         {"CS113": {first.pk, unknown.pk, missing.pk}},
         operations_sections=captured,
+        of=EXAM_TERM,
     )
     assert sum(s["student_count"] for s in ordinary["CS113"]) == 3
     sections = {s["mapping_status"]: s for s in captured["CS113"]}

@@ -13,6 +13,7 @@ import pytest
 
 from core import exam_views
 from core.services.exam_min_change import _move_lower_bound, find_violations, repair_minimum_change
+from tests.exam_source_factory import EXAM_TERM
 
 PERIODS = 2
 
@@ -240,6 +241,7 @@ def _fix(
                 {"index": index, "day": day, "period": period}
                 for index, (day, period) in enumerate(itertools.product(days, periods))
             ],
+            of=EXAM_TERM,
         )
 
     def rebuild(**kwargs):
@@ -263,6 +265,7 @@ def _fix(
         source_placements=source,
         carried_protection=carried,
         linked_exams=links,
+        of=EXAM_TERM,
     )
     return result, captured
 

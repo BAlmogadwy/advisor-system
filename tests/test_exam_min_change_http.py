@@ -13,7 +13,7 @@ from django.urls import reverse
 
 from core.models import Course, ExamTimetableRun, ProgrammeRequirement, Student, StudentCourse
 from core.services import exam_timetable
-from tests.exam_source_factory import scraped_exam_registration
+from tests.exam_source_factory import EXAM_TERM, scraped_exam_registration
 from tests.test_exam_export_source import PROGRAMMING
 from tests.test_exam_export_source import export_client as export_client
 from tests.test_exam_export_source import export_courses as export_courses
@@ -47,7 +47,7 @@ def clashing_pair(export_courses):  # noqa: F811 - the shared fixture seeds CS11
     for student in Student.objects.filter(program="AI"):
         StudentCourse.objects.create(student=student, course=companion, status="studying")
         scraped_exam_registration(student, companion)
-    _, metadata = exam_timetable.build_enrolled_sets_with_meta(**SCOPE)
+    _, metadata = exam_timetable.build_enrolled_sets_with_meta(**SCOPE, of=EXAM_TERM)
     codes = {entry["course_name"]: code for code, entry in metadata.items()}
     return metadata, codes[PROGRAMMING], codes["Second exam"]
 

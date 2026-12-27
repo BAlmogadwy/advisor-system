@@ -32,6 +32,7 @@ from django.test import Client
 from core.models import ExamTimetableRun, ProgrammeRequirement
 from core.services.exam_timetable import build_enrolled_sets_with_meta, build_exam_timetable
 from core.services.rbac import ROLE_EXAM_COMMITTEE, ensure_role_groups
+from tests.exam_source_factory import EXAM_TERM
 from tests.exam_student_export_fixture import DAYS, PERIODS, PINS, build_population
 from tests.test_exam_rosters_browser import WIDE_FONT
 
@@ -130,7 +131,7 @@ class ExamLinkedBrowserTests(StaticLiveServerTestCase):
         ProgrammeRequirement.objects.filter(program="IS", course_code="PHYS103").update(
             course_name="PHYSICS FOR BUSINESS AND MANAGEMENT INFORMATION SYSTEMS STUDENTS"
         )
-        _, meta = build_enrolled_sets_with_meta()
+        _, meta = build_enrolled_sets_with_meta(of=EXAM_TERM)
         identity = {code: row["course_identity"] for code, row in meta.items()}
         result = build_exam_timetable(
             label=LABEL,
@@ -148,6 +149,7 @@ class ExamLinkedBrowserTests(StaticLiveServerTestCase):
                     ]
                 }
             ],
+            of=EXAM_TERM,
         )
         assert result.get("status") == "ok", result
         self.run = ExamTimetableRun.objects.get(pk=result["run_id"])

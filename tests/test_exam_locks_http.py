@@ -17,10 +17,13 @@ from django.urls import reverse
 from core import models
 from core.models import ExamTimetableJob, ExamTimetableRun, Student, StudentTermSection, TermSection
 from core.services import exam_jobs, exam_timetable
+from core.services.academic_settings import save_defaults
 from core.services.exam_rosters import CHANGED, build_roster_model
 from core.services.exam_run_schema import load_normalised_run
 from core.services.exam_timetable import _invigilators_per_day, _physical_exam_rooms
+from core.services.real_sections import Term
 from tests import exam_linked_parity_corpus as corpus
+from tests.exam_source_factory import registrations_arrive_for
 
 pytestmark = pytest.mark.django_db
 
@@ -790,20 +793,40 @@ def test_a_null_lock_list_is_refused(client_, locked, mode):
     assert _code(body) == ("exam_locks_invalid", "exam_locks")
 
 
-def test_locks_of_another_term_are_refused(client_, locked):
+@pytest.mark.parametrize("running", [1, 2], ids=["state-b", "state-c"])
+def test_the_locks_of_a_saved_timetable_hold_whichever_term_is_running(client_, locked, running):
+    """Students are registered for 1448/2; the locked exams are of 1448/1."""
     built, saved, locks = locked
-    # A newer registrar term appears: the saved rows are from the old one.
-    student = Student.objects.order_by("student_id").first()
-    section = TermSection.objects.filter(section=f"{student.section}1").first()
-    StudentTermSection.objects.create(
-        student_id=student.student_id,
-        academic_year="1448",
-        term="2",
-        term_section=section,
-        source="scraper_timetable",
-    )
-    body = _loaded(client_, saved, status=400)
-    assert body["code"] == "exam_locks_term_changed"
+    registrations_arrive_for(Term("1448", "2"))
+    save_defaults(1448, 2, 1448, running)
+    board, _dragged = _unlocked_clash(saved, locks)
+    made = [
+        _loaded(client_, saved),
+        _loaded(client_, saved, mode="optimize_loaded"),
+        _loaded(client_, saved, board, mode="minimum_change_repair"),
+        _save(client_, saved, board),
+    ]
+    for result in made:
+        assert result["exam_locks"] == locks
+        _assert_kept(built, result, locks)
+
+
+@pytest.mark.parametrize("named", [False, True], ids=["inherited", "named"])
+def test_a_new_timetable_cannot_take_over_the_locks_of_another_term(client_, locked, named):
+    """State C: a Build is of 1448/2, and the locked exams are of 1448/1."""
+    _built, saved, locks = locked
+    registrations_arrive_for(Term("1448", "2"))
+    save_defaults(1448, 2, 1448, 2)
+    runs = ExamTimetableRun.objects.count()
+    kept = {"exam_locks": locks} if named else {}
+    body = _build(client_, status=400, previous_run_id=saved["run_id"], **kept)
+    assert _code(body) == ("exam_locks_term_changed", "exam_locks")
+    assert "of term 1448/1" in body["error"] and "of term 1448/2" in body["error"]
+    assert "nlock" not in body["error"], "never told to unlock a correct timetable"
+    assert ExamTimetableRun.objects.count() == runs
+    # Without them it is built.
+    new = _build(client_, previous_run_id=saved["run_id"], exam_locks=[])
+    assert new["exam_term"] == "1448/2" and "exam_locks" not in new
 
 
 # ── rooms (rule 2) ──────────────────────────────────────────────────────────

@@ -28,6 +28,7 @@ from core.services.exam_run_schema import (
 )
 from core.services.exam_timetable import build_exam_timetable
 from tests import exam_linked_parity_corpus as corpus
+from tests.exam_source_factory import EXAM_TERM
 
 DAYS = corpus.POPULATION_DAYS
 PERIODS = corpus.POPULATION_PERIODS
@@ -60,7 +61,13 @@ def _save(label: str, result: dict) -> ExamTimetableRun:
 def test_normalising_runs_with_and_without_locks_changes_no_byte():
     corpus.create_population(models)
     built = build_exam_timetable(
-        "Deploy", DAYS, PERIODS, programs=["AI", "CS"], sections=["F", "M"], persist=True
+        "Deploy",
+        DAYS,
+        PERIODS,
+        programs=["AI", "CS"],
+        sections=["F", "M"],
+        persist=True,
+        of=EXAM_TERM,
     )
     source = dict(load_normalised_run(ExamTimetableRun.objects.get(pk=built["run_id"])))
     busy = next(day for day in DAYS if any(entry["day"] == day for entry in source["schedule"]))
@@ -79,6 +86,7 @@ def test_normalising_runs_with_and_without_locks_changes_no_byte():
         linked_exams=[],
         exam_locks=[{"day": busy}],
         lock_source=source,
+        of=EXAM_TERM,
     )
     assert locked["exam_locks"] == [{"day": busy}]
     assert locked["qa"]["exam_locks"]["locked_courses"] >= 1

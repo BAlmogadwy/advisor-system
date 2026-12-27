@@ -14,8 +14,10 @@ from itertools import combinations
 import pytest
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
+from django.utils import timezone
 
-from core.models import StudentTermSection, TermSection
+from core.models import StudentTermSection
+from core.services.academic_settings import save_defaults
 from core.services.exam_rosters import (
     BASIS_NO_SEAT,
     BASIS_NOT_SCHEDULED,
@@ -26,7 +28,6 @@ from core.services.exam_rosters import (
     GONE,
     MATCHES,
     NEW,
-    ListsTermMismatch,
     ListsUnavailable,
     RebuildRequired,
     RoomPart,
@@ -37,7 +38,12 @@ from core.services.exam_rosters import (
 )
 from core.services.exam_sections import resolve_exam_section_enrollment
 from core.services.exam_timetable import _build_qa
-from tests.exam_source_factory import scraped_exam_registration
+from core.services.real_sections import Term
+from tests.exam_source_factory import (
+    EXAM_TERM,
+    registrations_arrive_for,
+    scraped_exam_registration,
+)
 from tests.exam_student_export_fixture import (
     FEMALE_CS2,
     MALE_AI,
@@ -345,23 +351,23 @@ def test_term_comes_from_section_enrollment_never_from_schedule_entries(saved_ru
         for row in rows:
             row["term"] = "2"
     save_payload(saved_run, data)
-    with pytest.raises(ListsTermMismatch) as refused:
+    # That term has no lists, and those of 1448/1 do not stand in for them.
+    with pytest.raises(ListsUnavailable) as refused:
         build_roster_model(saved_run)
-    assert refused.value.code == "lists_term_mismatch"
-    assert refused.value.live == ("1448", "1") and refused.value.saved == ("1448", "2")
+    assert refused.value.of == ("1448", "2")
+    assert str(refused.value) == "No student timetables have been imported for 1448 term 2."
 
 
-def test_a_newer_live_term_refuses_instead_of_joining_another_terms_lists(saved_run):
-    section = TermSection.objects.get(course_key="MATH101", section="M1")
-    StudentTermSection.objects.create(
-        student_id=MALE_CS[0],
-        academic_year="1448",
-        term="2",
-        term_section=section,
-        source="scraper_timetable",
-    )
-    with pytest.raises(ListsTermMismatch):
-        build_roster_model(saved_run)
+@pytest.mark.parametrize("running", [1, 2], ids=["state-b", "state-c"])
+def test_the_lists_stay_those_of_the_runs_own_term(saved_run, running):
+    """1448/2 has registrations beside them, and in state C is the running term."""
+    now = timezone.now()
+    before = build_roster_model(saved_run, now=now)
+    registrations_arrive_for(Term("1448", "2"))
+    save_defaults(1448, 2, 1448, running)
+    after = build_roster_model(saved_run, now=now)
+    assert after == before
+    assert after.unchanged and len(after.groups) > 5
 
 
 def test_no_live_lists_is_its_own_refusal(saved_run):
@@ -384,6 +390,7 @@ def test_no_live_lists_is_its_own_refusal(saved_run):
         ),
         lambda d: d["schedule"][0]["rooms"][0]["section_parts"][0].pop("room_group_index"),
         lambda d: d["schedule"][0].update(course_name="A DIFFERENT NAME"),
+        lambda d: next(iter(d["section_enrollment"].values()))[0].update(term="2"),
     ],
     ids=[
         "status",
@@ -394,6 +401,7 @@ def test_no_live_lists_is_its_own_refusal(saved_run):
         "bad_fingerprint",
         "unnumbered_room_part",
         "identity_mismatch",
+        "two_terms",
     ],
 )
 def test_a_run_lacking_what_the_roster_needs_gets_one_plain_refusal(saved_run, damage):
@@ -437,6 +445,7 @@ def test_members_out_exposes_exactly_the_fingerprinted_sets(saved_run):
         {"MATH101": set(MALE_CS + MALE_IS)},
         course_meta={"MATH101": {"source_course_code": "MATH101"}},
         members_out=members,
+        of=EXAM_TERM,
     )
     for row in groups["MATH101"]:
         ids = members["MATH101"][(row["section_key"], row["gender"])]

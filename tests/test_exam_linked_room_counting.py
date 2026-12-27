@@ -42,6 +42,7 @@ from core.services.exam_timetable import (
 from core.services.linked_exams import NO_LINKS, resolve_linked_exams
 from core.services.xlsx_bidi import LRM, RLM
 from tests import exam_linked_rooms_corpus as corpus
+from tests.exam_source_factory import EXAM_TERM
 
 
 @pytest.fixture(autouse=True)
@@ -285,7 +286,7 @@ def _linked_build(rebalance: bool) -> dict:
         "rebalance_invigilators": rebalance,
         "persist": False,
     }
-    plain = build_exam_timetable("Unlinked", **common)
+    plain = build_exam_timetable("Unlinked", **common, of=EXAM_TERM)
     identity = {entry["course_code"]: entry["course_identity"] for entry in plain["schedule"]}
     result = build_exam_timetable(
         "Linked",
@@ -294,6 +295,7 @@ def _linked_build(rebalance: bool) -> dict:
             for group in LINKED_GROUPS
         ],
         **common,
+        of=EXAM_TERM,
     )
     assert result["status"] == "ok"
     return result
@@ -684,6 +686,7 @@ def test_check_keeps_a_links_shared_rooms(linked_run):
         thin_conflict_threshold=0,
         programs=["AI", "CS", "IS"],
         linked_exams=result["linked_exams"],
+        of=EXAM_TERM,
     )
     assert _shared(checked) == _shared(result)
     assert checked["qa"]["rooms"]["room_double_bookings"] == []
@@ -698,6 +701,7 @@ def test_check_keeps_a_links_shared_rooms(linked_run):
         thin_conflict_threshold=0,
         programs=["AI", "CS", "IS"],
         linked_exams=[],
+        of=EXAM_TERM,
     )
     assert _shared(unlinked) == {}
     assert unlinked["qa"]["rooms"]["rooms_used"] > checked["qa"]["rooms"]["rooms_used"]

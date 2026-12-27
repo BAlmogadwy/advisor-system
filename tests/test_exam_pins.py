@@ -16,7 +16,7 @@ from core.services.exam_timetable import (
     check_bucket_feasibility,
     schedule,
 )
-from tests.exam_source_factory import scraped_exam_registration
+from tests.exam_source_factory import EXAM_TERM, scraped_exam_registration
 
 pytestmark = pytest.mark.django_db
 PERIODS = ["08:00-10:00", "13:00-15:00"]
@@ -245,13 +245,15 @@ def test_same_registrar_code_variants_can_have_different_pins():
         ProgrammeRequirement.objects.create(
             program=program, course_code="CS111", course_name=name, programme_term=1
         )
-    enrolled, metadata = build_enrolled_sets_with_meta()
+    enrolled, metadata = build_enrolled_sets_with_meta(of=EXAM_TERM)
     codes = sorted(enrolled)
     pins = [
         {"course_code": codes[0], "day": "Sun", "period": PERIODS[0]},
         {"course_code": codes[1], "day": "Mon", "period": PERIODS[1]},
     ]
-    result = build_exam_timetable(**_payload(programs=["AI", "AI2"], pinned=pins), persist=False)
+    result = build_exam_timetable(
+        **_payload(programs=["AI", "AI2"], pinned=pins), persist=False, of=EXAM_TERM
+    )
     _assert_pins(result, pins)
     assert len({entry["course_identity"] for entry in result["schedule"]}) == 2
 
@@ -265,13 +267,14 @@ def test_same_registrar_code_variants_can_have_different_pins():
             pinned=[pins[1]],
         ),
         persist=False,
+        of=EXAM_TERM,
     )
     _assert_pins(result, [pins[1]])
     assert result["students_count"] == 1
 
 
 def test_multistart_persists_pins_for_every_winner(exam_courses):
-    report = run_multistart(**_payload(), seeds=[1, 2, 3])
+    report = run_multistart(**_payload(), seeds=[1, 2, 3], of=EXAM_TERM)
     assert report.candidates_by_role
     for candidate in report.candidates_by_role.values():
         _assert_pins(candidate.payload, [PIN])
@@ -281,7 +284,9 @@ def test_multistart_persists_pins_for_every_winner(exam_courses):
 
 def test_multistart_invalid_pins_never_save_candidates(exam_courses):
     with pytest.raises(ValueError, match="not selected"):
-        run_multistart(**_payload(pinned=[{**PIN, "course_code": "UNKNOWN"}]), seeds=[1, 2])
+        run_multistart(
+            **_payload(pinned=[{**PIN, "course_code": "UNKNOWN"}]), seeds=[1, 2], of=EXAM_TERM
+        )
     assert not ExamTimetableRun.objects.exists()
 
 
@@ -338,6 +343,8 @@ def test_room_enabled_build_preserves_all_fixed_exams():
         )
     for index in range(3):
         Room.objects.create(room_code=f"F-{index}", capacity=50, section="F")
-    result = build_exam_timetable(**_payload(assign_rooms=True, pinned=pins), persist=False)
+    result = build_exam_timetable(
+        **_payload(assign_rooms=True, pinned=pins), persist=False, of=EXAM_TERM
+    )
     _assert_pins(result, pins)
     assert result["qa"]["rebalance_moves"] == 0

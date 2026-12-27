@@ -30,11 +30,7 @@ from collections.abc import Iterable
 
 from core.models import Student, StudentTermSection
 from core.services.policy import StudentFilter, students_of_advisor
-from core.services.student_sections import (
-    OTHER_BRANCH_SECTION_COHORT,
-    section_gender,
-    snapshot_class_filter,
-)
+from core.services.student_sections import OTHER_BRANCH_SECTION_COHORT, section_gender
 from core.services.timetable_autoplace import (
     DEFAULT_LAB_SLOTS,
     DEFAULT_SLOTS,
@@ -325,41 +321,10 @@ def _load_meetings_by_student(
     return meetings_by_student, enrolled
 
 
-def resolve_current_term(
-    *, source: str | None = None, global_sections_only: bool = False
-) -> tuple[str, str]:
-    """Return the latest registered ``(academic_year, term)``.
-
-    Mirrors the exam-timetable convention (``build_enrolled_sets`` orders by
-    ``-academic_year, -term``) so "current timetable" means the same thing
-    across screens, without the caller having to pick a term. Returns
-    ``("", "")`` when there is no registered timetable data at all.
-
-    Term discovery follows the same registered-only contract as schedule loading.
-    An expected-plan-only future term must not make the page ignore the latest
-    term for which the registrar actually recorded schedules.
-
-    A caller may require one exact registered source, such as the exam builder's
-    scraped-timetable policy. That source also controls term discovery; another
-    source must never advance its current term.
-    """
-    registered = StudentTermSection.objects.filter(snapshot_class_filter(SnapshotClass.REGISTRAR))
-    if source is not None:
-        registered = registered.filter(source=source)
-    if global_sections_only:
-        registered = registered.filter(term_section__scenario__isnull=True)
-    latest = (
-        registered.order_by("-academic_year", "-term").values_list("academic_year", "term").first()
-    )
-    if not latest:
-        return "", ""
-    return str(latest[0] or ""), str(latest[1] or "")
-
-
 def compute_group_availability(
     student_ids: Iterable[object],
-    academic_year: str | None = None,
-    term: str | None = None,
+    academic_year: str,
+    term: str,
     *,
     advisor_id: StudentFilter = None,
 ) -> dict:
@@ -371,9 +336,7 @@ def compute_group_availability(
         Iterable of student IDs (ints or numeric strings). De-duplicated and
         capped to :data:`MAX_STUDENTS`.
     academic_year, term:
-        Optional term override. When omitted, the students' current term is
-        auto-detected via :func:`resolve_current_term` — the screen reads
-        "their current timetable" without asking the user to pick a term.
+        The term whose timetables are read. The answer names it.
     advisor_id:
         Keep the group to one advisor's students. Every other number is listed
         in ``not_found``, the same whether or not such a student exists, and
@@ -383,11 +346,6 @@ def compute_group_availability(
     ``group_availability`` view for the consumed shape.
     """
     ordered_ids = normalise_student_ids(student_ids)
-    if academic_year and term:
-        year, term_s = str(academic_year), str(term)
-    else:
-        year, term_s = resolve_current_term()
-
     # The database holds 64-bit numbers. A bigger one is nobody's, so it is not asked
     # for and is reported as not found like any other unknown number.
     known_size = [sid for sid in ordered_ids if -(2**63) <= sid < 2**63]
@@ -406,7 +364,7 @@ def compute_group_availability(
         enrolled,
         snapshot_classes_by_student,
         unscheduled_section_counts,
-    ) = _load_schedule_data(schedule_ids, year, term_s)
+    ) = _load_schedule_data(schedule_ids, academic_year, term)
 
     students: list[dict] = []
     not_found: list[int] = []
@@ -449,8 +407,8 @@ def compute_group_availability(
             snapshot_class_counts[snapshot_class] += 1
 
     return {
-        "academic_year": year,
-        "term": term_s,
+        "academic_year": academic_year,
+        "term": term,
         "weekdays": list(WEEKDAYS),
         "requested_count": len(ordered_ids),
         "resolved_count": resolved_count,

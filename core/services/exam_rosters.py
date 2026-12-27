@@ -30,11 +30,10 @@ Rules that keep the rebuild honest
 * The rebuild always uses the run's FULL saved ``enrollment_scope``. Course
   identity numbering ("PHYS103 (1)"/"(2)") depends on the population, so a
   filtered rebuild could renumber and mis-join exams.
-* The live term must equal the saved one, read from ``section_enrollment``
-  only: those groups are what the lists are joined to. ``schedule[].term`` is
-  course metadata, never an authority (runs saved before input policy 5 hold
-  a study-plan term there), and ``TermSection`` IDs are reused across terms, so
-  a mismatch refuses instead of joining another term's lists.
+* The lists read are those of the run's own term, whichever is running by now:
+  the term of its ``section_enrollment`` groups (``saved_exam_term``), which are
+  what the lists are joined to. ``schedule[].term`` is course metadata, never an
+  authority (runs saved before input policy 5 hold a study-plan term there).
 * A run that lacks what this needs is refused once and plainly: rebuild and
   save it. Every saved run so far is test data; there is no legacy path.
 * Student fields come from exactly one query of ``student_id, name, program,
@@ -62,8 +61,10 @@ from core.services.exam_operations_snapshot import EXAM_OPERATIONS_SNAPSHOT_VERS
 from core.services.exam_run_schema import load_normalised_run
 from core.services.exam_sections import (
     EXAM_ENROLLMENT_SOURCE,
+    ExamTermUnknown,
     exam_timetable_links,
     resolve_exam_section_enrollment,
+    saved_exam_term,
 )
 from core.services.exam_timetable import (
     build_enrolled_sets_with_meta,
@@ -73,6 +74,7 @@ from core.services.exam_timetable import (
 # The house natural order moved to its own module; still importable from here
 # (exam_roster_view and exam_student_export take it from this module).
 from core.services.natural_order import natural_key
+from core.services.real_sections import Term
 
 logger = logging.getLogger(__name__)
 
@@ -121,26 +123,13 @@ class RebuildRequired(ExportRefused):
 
 
 class ListsUnavailable(ExportRefused):
+    """The run's own term has no registrations on file."""
+
     code = "lists_unavailable"
-    message = "No student timetables have been imported for this term."
 
-
-class ListsTermMismatch(ExportRefused):
-    code = "lists_term_mismatch"
-    message = (
-        "Student lists can't be exported for this timetable: the imported student "
-        "timetables are for {live} and this exam timetable is for {saved}."
-    )
-
-    def __init__(self, *, live: tuple[str, str], saved: tuple[str, str]) -> None:
-        self.live = live
-        self.saved = saved
-        super().__init__(
-            self.message.format(
-                live=f"{live[0]} term {live[1]}", saved=f"{saved[0]} term {saved[1]}"
-            ),
-            reason="term",
-        )
+    def __init__(self, of: Term) -> None:
+        self.of = of
+        super().__init__(f"No student timetables have been imported for {of.year} term {of.term}.")
 
 
 def _refuse(reason: str) -> RebuildRequired:
@@ -449,7 +438,6 @@ def _saved_run(run: ExamTimetableRun) -> SavedRun:
 
     exams: dict[str, ExamFacts] = {}
     groups: dict[str, dict[tuple[str, str], SavedGroup]] = {}
-    terms: set[tuple[str, str]] = set()
     for entry in schedule:
         code = entry["course_code"]
         scheduled = entry["day"] != OVERFLOW_DAY
@@ -499,7 +487,6 @@ def _saved_run(run: ExamTimetableRun) -> SavedRun:
             key = (row["section_key"], row["gender"])
             if key in groups[code] or key not in mix:
                 raise _refuse("section_group_key")
-            terms.add((row["academic_year"], row["term"]))
             groups[code][key] = SavedGroup(
                 exam=code,
                 section_key=row["section_key"],
@@ -510,9 +497,10 @@ def _saved_run(run: ExamTimetableRun) -> SavedRun:
                 fingerprint=row["membership_fingerprint"],
                 program_counts=mix[key],
             )
-    if len(terms) != 1:
-        raise _refuse("term")
-    academic_year, term = next(iter(terms))
+    try:
+        of = saved_exam_term(data)
+    except ExamTermUnknown as exc:
+        raise _refuse("term") from exc
 
     assign_rooms = data.get("assign_rooms", True) is True
     parts: dict[tuple[str, str, str], list[RoomPart]] = defaultdict(list)
@@ -595,8 +583,8 @@ def _saved_run(run: ExamTimetableRun) -> SavedRun:
         input_fingerprint=str(data.get("input_fingerprint") or ""),
         programs=list(scope["programs"]),
         sections=list(scope["sections"]),
-        academic_year=academic_year,
-        term=term,
+        academic_year=of.year,
+        term=of.term,
         assign_rooms=assign_rooms,
         schedule=schedule,
         exams=exams,
@@ -814,20 +802,17 @@ def group_sort_key(exam: ExamFacts, gender: str, section: str, mapping_status: s
 def build_roster_model(run: ExamTimetableRun, *, now: datetime | None = None) -> RosterModel:
     """Gates, then the live rebuild of every saved group, verified."""
     saved = _saved_run(run)
-    _links, year, term = exam_timetable_links()
-    if not year or not term:
-        raise ListsUnavailable(reason="no_live_term")
-    live_term = (str(year), str(term))
-    if live_term != (saved.academic_year, saved.term):
-        raise ListsTermMismatch(live=live_term, saved=(saved.academic_year, saved.term))
+    of = Term(saved.academic_year, saved.term)
+    if not exam_timetable_links(of=of).exists():
+        raise ListsUnavailable(of)
 
     enrolled, metadata = build_enrolled_sets_with_meta(
-        programs=saved.programs or None, sections=saved.sections or None
+        programs=saved.programs or None, sections=saved.sections or None, of=of
     )
     missing: list[str] = []
     try:
         selected, selected_meta = select_exam_course_enrollments(
-            saved.schedule, enrolled, metadata, missing_out=missing
+            saved.schedule, enrolled, metadata, of=of, missing_out=missing
         )
     except ValueError as exc:
         raise _refuse(f"identity: {exc}") from exc
@@ -854,6 +839,7 @@ def build_roster_model(run: ExamTimetableRun, *, now: datetime | None = None) ->
     live_mix: dict[str, list[dict]] = {}
     live = resolve_exam_section_enrollment(
         selected,
+        of=of,
         course_meta=selected_meta,
         section_by_student=section_by_student,
         program_by_student=program_by_student,

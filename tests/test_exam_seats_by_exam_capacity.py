@@ -32,6 +32,7 @@ from core.services.exam_evaluation import evaluate_exam_schedule
 from core.services.exam_room_inventory import EXAM_ROOM_FIELDS, exam_room_inventory
 from core.services.exam_timetable import build_exam_timetable
 from tests import exam_linked_rooms_corpus as corpus
+from tests.exam_source_factory import EXAM_TERM
 
 pytestmark = pytest.mark.django_db
 
@@ -87,6 +88,7 @@ def _build() -> dict:
         rebalance_invigilators=True,
         thin_conflict_threshold=0,
         persist=False,
+        of=EXAM_TERM,
     )
     assert result["status"] == "ok", result
     return result
@@ -105,6 +107,7 @@ def _check(build: dict) -> dict:
         programs=["AI", "CS", "IS"],
         sections=[],
         pinned=[],
+        of=EXAM_TERM,
     )
 
 

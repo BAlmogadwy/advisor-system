@@ -24,6 +24,7 @@ from core.models import (
     TermSectionMeeting,
     TimetableScenario,
 )
+from core.services.academic_settings import save_defaults
 from core.services.group_availability import (
     _section_course_identity,
     compute_group_availability,
@@ -47,7 +48,7 @@ TERM = "1"
 
 
 def _make_global_section(
-    course_code: str, section: str, meetings: list[tuple[str, str, str]]
+    course_code: str, section: str, meetings: list[tuple[str, str, str]], *, term: str = TERM
 ) -> TermSection:
     """Create a GLOBAL (scenario=NULL) section with the given meetings.
 
@@ -56,7 +57,7 @@ def _make_global_section(
     """
     ts = TermSection.objects.create(
         academic_year=YEAR,
-        term=TERM,
+        term=term,
         course_code=course_code,
         course_number=course_code,
         course_key=course_code,
@@ -84,7 +85,7 @@ def _enrol(
     StudentTermSection.objects.create(
         student_id=student_id,
         academic_year=YEAR,
-        term=TERM,
+        term=ts.term,
         term_section=ts,
         source=source,
     )
@@ -238,40 +239,9 @@ def test_scenario_scoped_section_is_included():
         source="scraper_timetable",
     )
 
-    result = compute_group_availability([9001])  # term auto-detected
+    result = compute_group_availability([9001], YEAR, TERM)
     assert result["resolved_count"] == 1
     assert _cell(result, "lecture", "MON", 0)["busy_count"] == 1
-
-
-def test_auto_detects_current_term_without_explicit_term():
-    sec = _make_global_section("CS950", "S1", [("TUE", "13:00", "14:15")])
-    _enrol(9501, sec)
-
-    result = compute_group_availability([9501])  # no year/term passed
-    assert result["academic_year"] == YEAR
-    assert result["term"] == TERM
-    # 13:00-14:15 is lecture index 3: the 10:50-12:05 post-lab slot sits at
-    # index 2 in the default grid, so the afternoon slots shift down by one.
-    assert _cell(result, "lecture", "TUE", 3)["busy_count"] == 1
-
-
-def test_auto_detected_term_ignores_a_later_expected_only_term():
-    registered = _make_global_section("CS951", "M1", [("MON", "09:00", "10:15")])
-    future_plan = _make_global_section("CS952", "M2", [("TUE", "09:00", "10:15")])
-    _enrol(9511, registered, cohort="M", source="scraper_timetable")
-    StudentTermSection.objects.create(
-        student_id=9511,
-        academic_year="1449",
-        term="1",
-        term_section=future_plan,
-        source="registration_plan_1449_t1",
-    )
-
-    result = compute_group_availability([9511])
-
-    assert (result["academic_year"], result["term"]) == (YEAR, TERM)
-    assert _cell(result, "lecture", "MON", 0)["busy_count"] == 1
-    assert _cell(result, "lecture", "TUE", 0)["busy_count"] == 0
 
 
 def test_occupants_carry_course_identity():
@@ -539,6 +509,29 @@ def test_compute_endpoint_returns_grids():
     body = resp.json()
     assert body["resolved_count"] == 1
     assert body["grids"]["lecture"]["cells"]["MON"][0]["busy_count"] == 1
+
+
+@pytest.mark.parametrize(
+    ("running", "busy_day"), [(1, "MON"), (2, "TUE")], ids=["state-b", "state-c"]
+)
+def test_the_page_and_its_workbook_read_the_running_term(running, busy_day):
+    """The students follow one timetable now, and are registered in the next one already."""
+    _enrol(9501, _make_global_section("CS950", "S1", [("MON", "09:00", "10:15")]))
+    _enrol(9501, _make_global_section("CS950", "S1", [("TUE", "09:00", "10:15")], term="2"))
+    save_defaults(1448, 2, 1448, running)
+    client = _login_client()
+
+    body = _ask(client, "group_availability_compute", [9501]).json()
+    export = _ask(client, "group_availability_export_xlsx", [9501])
+
+    assert (body["academic_year"], body["term"]) == (YEAR, str(running))
+    lecture = body["grids"]["lecture"]["cells"]
+    assert [day for day in lecture if lecture[day][0]["busy_count"]] == [busy_day]
+    assert f"_1448_T{running}.xlsx" in export["Content-Disposition"]
+    sheet = load_workbook(BytesIO(export.content))["Lecture 75m"]
+    assert f"Term 1448/{running} " in str([cell.value for row in sheet["A1:F4"] for cell in row])
+    [busy] = [cell for cell in sheet[6][1:] if cell.value]
+    assert sheet.cell(row=5, column=busy.column).value.upper().startswith(busy_day)
 
 
 def test_compute_endpoint_rejects_empty_ids():
