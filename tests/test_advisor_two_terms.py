@@ -147,6 +147,15 @@ def test_the_prompt_names_two_terms_only_while_two_are_open(prompt):
     assert message.replace(lines, "") == RECORDED[prompt].replace("1448/1", "1448/2")
 
 
+def test_state_c_a_chat_of_the_staff_about_the_term_that_is_over_is_no_plan():
+    in_state("C")
+    assert _two_terms_prompt(1448, 1) == ""
+    week = ask("my_timetable", chat_term=1)
+    assert (week["academic_year"], week["term"], labels(week)) == (1448, 1, {"M11", "M12"})
+    assert "planned_term" not in week
+    assert "1448/1 is not the running term, which is 1448/2: nothing here is" in week["note"]
+
+
 def test_what_a_model_gets_with_a_result_names_both_terms_while_two_are_open():
     told = {
         "recommend_courses": (

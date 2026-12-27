@@ -2652,24 +2652,25 @@ def _exec_my_timetable(
     now = real_sections.running()
     named_year, named_term = _named_year_term(args)
     # The running year by itself names no term.
-    if named_term is not None or named_year not in (None, int(now.year)):
-        year, term, error = _ctx_year_term(args, ctx)
-        if error:
-            return {"ok": False, "error": error}
-        asked = real_sections.Term(str(year), str(term))
+    named = named_term is not None or named_year not in (None, int(now.year))
+    year, term, error = _ctx_year_term(args if named else {}, ctx)
+    if named and error:
+        return {"ok": False, "error": error}
+    asked = now if error else real_sections.Term(str(year), str(term))
+    # One that is named is answered alone. So is one that is over, which staff can type into the
+    # console: it is nobody's plan.
+    if named or asked.order <= now.order:
         return {"student_id": int(student_id), **_week_of_term(int(student_id), asked)}
 
     result = {"student_id": int(student_id), **_week_of_term(int(student_id), now)}
-    year, term, not_configured = _ctx_year_term({}, ctx)
-    if not_configured or result.get("ok") is False or real_sections.is_running(year, term):
+    if result.get("ok") is False:
         return result
-    planned = real_sections.Term(str(year), str(term))
     result["note"] += (
         f" This is the running term, {now}: what the student sits in now, and with whom. "
-        f"planned_term is their week in {planned}, the term being planned. Say which term each "
+        f"planned_term is their week in {asked}, the term being planned. Say which term each "
         "one is of, and never add the two together."
     )
-    return {**result, "planned_term": _week_of_term(int(student_id), planned)}
+    return {**result, "planned_term": _week_of_term(int(student_id), asked)}
 
 
 def _plan_terms_with_canonical_readiness(terms: list[dict[str, Any]]) -> list[dict[str, Any]]:

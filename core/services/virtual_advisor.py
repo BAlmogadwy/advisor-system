@@ -1430,10 +1430,11 @@ def _two_terms_prompt(academic_year: Any, term: Any) -> str:
     """Which term a question is about, while the next one is planned beside the running one.
 
     With one term for both there is nothing to tell apart, and the prompt stays word for word the
-    one that the recorded evaluation was run with.
+    one that the recorded evaluation was run with. Staff can also type a term that is over, and
+    nobody is planning that one.
     """
     now, planned = real_sections.running(), real_sections.Term(str(academic_year), str(term))
-    if planned == now:
+    if planned.order <= now.order:
         return ""
     return (
         f"running_term_hijri: {now}; term_being_planned_hijri: {planned}.\n"
