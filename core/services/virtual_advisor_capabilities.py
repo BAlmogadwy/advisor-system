@@ -1813,20 +1813,15 @@ def _studying_rule(year: Any, term: Any) -> str:
     )
 
 
-_STUDIED_BEFORE = (
-    "Nothing of the running term has been read for this student yet, so what the record marks as "
-    "being studied was taken in an earlier term and has no result on file. Say that, and never "
-    "that it is being studied now. "
-)
+def _studied_before(student_id: int) -> dict[str, Any]:
+    """``{}``, or the courses marked as being studied that are of an earlier term, and what a
+    model is told of them."""
+    from core.services.virtual_advisor import studied_before_note, studied_in_an_earlier_term
 
-
-def _studied_before(student_id: int) -> dict[str, str]:
-    """``{}``, or the running term when nothing of it has been read for this student, and the
-    courses marked as being studied are those of an earlier one."""
-    from core.services.virtual_advisor import nothing_read_of_now
-
-    now = real_sections.running()
-    return {"nothing_read_of": str(now)} if nothing_read_of_now(student_id) else {}
+    codes = studied_in_an_earlier_term(student_id)
+    if not codes:
+        return {}
+    return {"studied_in_an_earlier_term": codes, "studying_note": studied_before_note(codes)}
 
 
 _UNLOCK_IMPACT_RANKING_BASIS = "SOLE_REMAINING_UNLOCK_COUNT_THEN_DOWNSTREAM_COUNT"
@@ -1896,10 +1891,11 @@ def _exec_my_progress(
     )
     if not r:
         return {"ok": False, "error": f"No degree plan found for student {student_id}."}
-    studied_before = bool(_studied_before(int(student_id)))
+    studied_before = _studied_before(int(student_id))
 
     def why(c):
-        return [_explain_reason(x, studied_before=studied_before) for x in c["reasons"]]
+        old = studied_before.get("studied_in_an_earlier_term", ())
+        return [_explain_reason(x, studied_before=x.get("code") in old) for x in c["reasons"]]
 
     unlock_impact_ranking = [_impact_row(b) for b in r["blockers"]]
     result = {
@@ -1962,7 +1958,7 @@ def _exec_my_progress(
             "a mapped concrete elective activates its degree-plan placeholder. Expected-plan "
             "courses are listed separately and do not become studying. "
             + _studying_rule(year, term)
-            + (_STUDIED_BEFORE if studied_before else "")
+            + (f"{studied_before['studying_note']} " if studied_before else "")
             + _PREREQS_SATISFIED_EXPLANATION
         ),
         # `open_now` and `blocked` are GONE rather than aliased. Every consumer was
@@ -2146,8 +2142,8 @@ def _exec_why_course_locked(
                 "prerequisites_satisfied": True,
                 "course_name": display_name or c["name"],
                 "explanation": (
-                    _STUDIED_BEFORE.strip()
-                    if studied_before
+                    studied_before["studying_note"]
+                    if requested_code in studied_before.get("studied_in_an_earlier_term", ())
                     else "Being studied now; must still be passed."
                 ),
             }
@@ -2169,7 +2165,7 @@ def _exec_why_course_locked(
                     else "Blocked by prerequisite courses not yet passed or being studied."
                 )
                 + counted
-                + (f" {_STUDIED_BEFORE.strip()}" if studied_before else ""),
+                + (f" {studied_before['studying_note']}" if studied_before else ""),
             }
     if expected_support:
         return {
@@ -2765,7 +2761,6 @@ def _exec_my_plan_by_term(
     if payload is None or payload_err is not None:
         return {"ok": False, "error": f"No degree plan found for student {student_id}."}
 
-    studied_before = _studied_before(int(student_id))
     terms = payload.get("terms") or []
     only = args.get("term")
     if only not in (None, ""):
@@ -2789,8 +2784,7 @@ def _exec_my_plan_by_term(
         "ok": True,
         "student_id": int(student_id),
         **(_beside_the_running_term(calendar_year, calendar_term) if not calendar_error else {}),
-        **studied_before,
-        **({"studying_note": _STUDIED_BEFORE.strip()} if studied_before else {}),
+        **_studied_before(int(student_id)),
         "program": payload.get("program", ""),
         "registered_requirement_course_codes": list(studied_now),
         "expected_plan_course_codes": (

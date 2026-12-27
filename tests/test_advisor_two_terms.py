@@ -13,7 +13,7 @@ from django.contrib.auth.models import User
 from django.test import Client
 from django.urls import reverse
 
-from core.models import Course, TermSection
+from core.models import Course, Prerequisite, TermSection
 from core.services import real_sections, student_otp
 from core.services.advisor_presentations import graduation_presentation_from_tool_results
 from core.services.advisor_principal import AdvisorPrincipal
@@ -24,7 +24,11 @@ from core.services.student_advisor_v2 import _safe_v21_planned_answer, answer_st
 from core.services.student_advisor_v21 import answer_student_advisor_v21
 from core.services.student_advisor_v21_synthesis import joined_answer_blocks
 from core.services.student_graduation import RECOMMENDED_CURRENT_TERM, REGISTERED_TIMETABLE
-from core.services.virtual_advisor import _two_terms_prompt, answer_virtual_advisor
+from core.services.virtual_advisor import (
+    _two_terms_prompt,
+    answer_virtual_advisor,
+    studied_in_an_earlier_term,
+)
 from tests.advisor_two_terms_support import (
     BOTH,
     NOW_ONLY,
@@ -1007,7 +1011,11 @@ def registrations_shown(sid: int) -> tuple[dict, dict]:
 
 
 def test_state_c_the_record_says_that_its_marks_are_of_an_earlier_term():
-    marks = "What the record marks as studying, and current_registered_credits, are of an earlier"
+    marks = (
+        "The record still marks TW102, TW103 as being studied: taken in an earlier term, with no "
+        "result on file yet. Say that, and never that they are being studied now. "
+        "current_registered_credits is of that term."
+    )
     for state in "AB":
         in_state(state)
         for shown in registrations_shown(NOW_ONLY):
@@ -1051,7 +1059,7 @@ def test_state_c_a_course_of_the_term_before_is_not_studied_now(tool, code):
     now_en, now_ar, before_en, before_ar = MARKED[tool, code]
     in_state("A")
     result = ask(tool, NOW_ONLY, **asked)
-    assert "nothing_read_of" not in result
+    assert "studied_in_an_earlier_term" not in result
     assert now_en in said("English", result) and now_ar in said("Arabic", result)
     in_state("C")
     result = ask(tool, NOW_ONLY, **asked)
@@ -1064,12 +1072,11 @@ def test_state_c_the_progress_and_the_plan_say_it_too():
     before = "was taken in an earlier term and has no result on file yet"
     lines = {
         "English": (
-            "Nothing of the running term, 1448/2, has been read yet: the courses shown as "
-            "studying were taken in an earlier term, and their results are not on file."
+            "Shown as studying, but taken in an earlier term, with no result on file yet: "
+            "TW102, TW103."
         ),
         "Arabic": (
-            "لم يُقرأ شيء من الفصل الحالي 1448/2 بعد: المقررات الظاهرة «قيد الدراسة» دُرست في "
-            "فصل سابق ولم تصل نتائجها."
+            "مقررات تظهر «قيد الدراسة»، لكنها دُرست في فصل سابق ولم تصل نتيجتها بعد: TW102، TW103."
         ),
     }
 
@@ -1078,7 +1085,7 @@ def test_state_c_the_progress_and_the_plan_say_it_too():
         sent = project_tool_result_for_remote("my_plan_by_term", plan, RemoteIdentityMap())
         return (
             f"needs TW102, which {before}" in progress["prerequisite_blocked"][0]["why"],
-            "never that it is being studied now" in sent.get("studying_note", ""),
+            "never that they are being studied now" in sent.get("studying_note", ""),
             all(line in said(language, plan) for language, line in lines.items()),
         )
 
@@ -1086,3 +1093,54 @@ def test_state_c_the_progress_and_the_plan_say_it_too():
     assert told() == (False, False, False)
     in_state("C")
     assert told() == (True, True, True)
+
+
+@pytest.mark.parametrize("sid", [BOTH, NOW_ONLY])
+def test_state_c_what_is_studied_now_is_what_is_registered_now(sid):
+    """Course by course: TW201 needs one that is marked on the record and one that is not."""
+    Prerequisite.objects.create(
+        program=PROGRAMME, course_code="TW201", prerequisite_course_code="TW203"
+    )
+    in_state("C")
+    shown, _sent = registrations_shown(sid)
+    now = {row["course_code"] for row in shown["registrations"]}
+    before = {"TW102", "TW103"} - now
+    assert ("TW203" in now) == (sid == BOTH)
+    assert {code for code in PLAN if code in shown.get("note", "")} == before
+
+    for code in ("TW102", "TW103", "TW203"):
+        result = ask("why_course_locked", sid, course_code=code)
+        assert ("was taken in an earlier term" in said("English", result)) == (code in before)
+        assert (result["explanation"] == "Being studied now; must still be passed.") == (
+            code in now
+        )
+    compared = said(
+        "English", ask("course_choice_comparison", sid, course_codes=["TW102", "TW203"])
+    )
+    assert compared.count("being studied now") == len({"TW102", "TW203"} & now)
+    assert compared.count("taken in an earlier term") == len({"TW102"} & before)
+
+    progress = ask("my_progress", sid)
+    (why,) = [
+        " and ".join(row["why"])
+        for row in progress["prerequisite_blocked"]
+        if row["code"] == "TW201"
+    ]
+    for code in ("TW102", "TW203"):
+        assert (f"{code}, which is being studied now" in why) == (code in now)
+        assert (f"{code}, which was taken in an earlier term" in why) == (code in before)
+    locked = ask("why_course_locked", sid, course_code="TW201")
+    for note in (progress["note"], locked["explanation"]):
+        assert ("as being studied: taken in an earlier term" in note) == bool(before)
+    needed = said("English", locked)
+    of_now = ", ".join(sorted({"TW102", "TW203"} & now))
+    assert (f"Being studied now and not passed yet: {of_now}." in needed) == bool(of_now)
+    assert ("with no result on file yet: TW102." in needed) == ("TW102" in before)
+
+
+def test_state_c_a_section_that_carries_the_name_of_its_course_is_of_now(world):
+    in_state("C")
+    for code, status in (("TW102", "passed"), ("TW103", "passed"), ("TW203", "studying")):
+        record(BOTH, code, status)
+    TermSection.objects.filter(pk=world["TW203 M24"].pk).update(course_key="TW203::COURSE_TW203")
+    assert studied_in_an_earlier_term(BOTH) == []

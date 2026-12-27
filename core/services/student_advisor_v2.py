@@ -3210,6 +3210,7 @@ def _safe_course_comparison_answer(
     candidates = [row for row in result.get("candidates") or [] if isinstance(row, dict)]
     verdict = str(result.get("verdict") or "NOT_DETERMINABLE").upper()
     preferred = str(result.get("preferred_course") or "").strip().upper()
+    studied_before = result.get("studied_in_an_earlier_term") or []
     lines: list[str] = _names_its_term(language, result)
     if language == "Arabic":
         if verdict == "PREFERRED" and preferred:
@@ -3245,7 +3246,7 @@ def _safe_course_comparison_answer(
             _comparison_status_text(
                 row.get("academic_status"),
                 language,
-                studied_before=bool(result.get("nothing_read_of")),
+                studied_before=code in studied_before,
             )
         ]
         missing: list[str] = []
@@ -5143,14 +5144,15 @@ def _safe_course_lock_answer(language: str, row: dict[str, Any], answer_style: s
         if str(item.get("kind") or "").upper() in {"MISSING_COURSE", "UNKNOWN_PREREQ"}
         and str(item.get("code") or "").strip()
     ]
+    studied_before = row.get("studied_in_an_earlier_term") or []
     # Missing only until the term ends: the student is in these now. Or was, in an earlier term,
-    # when nothing of the running one has been read yet.
-    being_studied = [
-        str(item.get("code") or "").strip().upper()
-        for item in reasons
-        if item.get("own_status") == "studying"
-    ]
-    studied_before = bool(row.get("nothing_read_of"))
+    # and no result has been read yet.
+    being_studied: list[str] = []
+    no_result: list[str] = []
+    for item in reasons:
+        if item.get("own_status") == "studying":
+            needed = str(item.get("code") or "").strip().upper()
+            (no_result if needed in studied_before else being_studied).append(needed)
     hour_reasons = [
         item for item in reasons if str(item.get("kind") or "").upper() == "MISSING_HOURS"
     ]
@@ -5172,15 +5174,9 @@ def _safe_course_lock_answer(language: str, row: dict[str, Any], answer_style: s
             if missing_courses:
                 lines.append("المقررات الناقصة: " + "، ".join(missing_courses) + ".")
             if being_studied:
-                lines.append(
-                    (
-                        "دُرست في فصل سابق ولم تصل نتيجتها بعد: "
-                        if studied_before
-                        else "قيد الدراسة الآن ولم تُجتز بعد: "
-                    )
-                    + "، ".join(being_studied)
-                    + "."
-                )
+                lines.append("قيد الدراسة الآن ولم تُجتز بعد: " + "، ".join(being_studied) + ".")
+            if no_result:
+                lines.append("دُرست في فصل سابق ولم تصل نتيجتها بعد: " + "، ".join(no_result) + ".")
             for reason in hour_reasons:
                 required = reason.get("required")
                 effective = reason.get("effective")
@@ -5197,7 +5193,7 @@ def _safe_course_lock_answer(language: str, row: dict[str, Any], answer_style: s
         elif status == "STUDYING":
             lines.append(
                 f"{label} دُرس في فصل سابق، ولم تصل نتيجته بعد."
-                if studied_before
+                if code in studied_before
                 else f"{label} مسجّل كمقرر قيد الدراسة، ويظل اجتيازه مطلوبًا."
             )
         elif status == "EXPECTED_PLAN_ONLY":
@@ -5220,12 +5216,12 @@ def _safe_course_lock_answer(language: str, row: dict[str, Any], answer_style: s
                 lines.append("Missing courses: " + ", ".join(missing_courses) + ".")
             if being_studied:
                 lines.append(
-                    (
-                        "Taken in an earlier term, with no result on file yet: "
-                        if studied_before
-                        else "Being studied now and not passed yet: "
-                    )
-                    + ", ".join(being_studied)
+                    "Being studied now and not passed yet: " + ", ".join(being_studied) + "."
+                )
+            if no_result:
+                lines.append(
+                    "Taken in an earlier term, with no result on file yet: "
+                    + ", ".join(no_result)
                     + "."
                 )
             for reason in hour_reasons:
@@ -5242,7 +5238,7 @@ def _safe_course_lock_answer(language: str, row: dict[str, Any], answer_style: s
         elif status == "STUDYING":
             lines.append(
                 f"{label} was taken in an earlier term; its result is not on file yet."
-                if studied_before
+                if code in studied_before
                 else f"{label} is recorded as being studied and still must be passed."
             )
         elif status == "EXPECTED_PLAN_ONLY":

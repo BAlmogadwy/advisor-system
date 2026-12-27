@@ -949,19 +949,26 @@ def no_registration_yet_note(when: real_sections.Term) -> str:
     )
 
 
-def nothing_read_of_now(student_id: int) -> bool:
-    """Whether what the record marks as being studied is of a term that is over.
+def studied_in_an_earlier_term(student_id: int) -> list[str]:
+    """The courses that the record marks as being studied, but of a term that is over.
 
     The mark names no term. One of the running term is among the registrations of that term, with
-    its section or without. With none there, nothing of it has been read for this student yet.
+    its section or without. The others were taken before, and no result of them has been read yet.
     """
     now = real_sections.running()
     registered = get_student_term_baseline(student_id, *now, snapshot=Snapshot.REGISTERED)
+    of_now = append_unmapped_studying_courses(
+        student_id, registered, academic_year=now.year, term=now.term
+    )
+    _passed, marked, _failed = get_student_course_status_sets(student_id)
+    return sorted(marked - {normalize_code(row["course_key"]).partition("::")[0] for row in of_now})
+
+
+def studied_before_note(codes: list[str]) -> str:
+    """What a model is told of the courses of `studied_in_an_earlier_term`."""
     return (
-        not append_unmapped_studying_courses(
-            student_id, registered, academic_year=now.year, term=now.term
-        )
-        and StudentCourse.objects.filter(student_id=student_id, status__iexact="studying").exists()
+        f"The record still marks {', '.join(codes)} as being studied: taken in an earlier term, "
+        "with no result on file yet. Say that, and never that they are being studied now."
     )
 
 
@@ -1013,12 +1020,9 @@ def _current_term_registrations(student_id: int, passed: set[str]) -> dict[str, 
     credits_by_course: dict[str, int] = {}
     for reg in registrations:
         credits_by_course.setdefault(reg["course_code"], reg["credit_hours"])
-    note = "" if registrations else no_registration_yet_note(now)
-    if note and nothing_read_of_now(student_id):
-        note += (
-            " What the record marks as studying, and current_registered_credits, are of an "
-            "earlier term."
-        )
+    notes = [] if registrations else [no_registration_yet_note(now)]
+    if before := studied_in_an_earlier_term(student_id):
+        notes.append(f"{studied_before_note(before)} current_registered_credits is of that term.")
     return {
         "academic_year": academic_year,
         "term": term,
@@ -1026,7 +1030,7 @@ def _current_term_registrations(student_id: int, passed: set[str]) -> dict[str, 
         "registered_course_count": len(credits_by_course),
         "registered_credit_hours": sum(credits_by_course.values()),
         "registrations": registrations[:_MAX_CONTEXT_COURSES],
-        **({"note": note} if note else {}),
+        **({"note": " ".join(notes)} if notes else {}),
     }
 
 

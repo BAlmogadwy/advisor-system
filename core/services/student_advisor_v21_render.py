@@ -481,14 +481,14 @@ def render_plan_by_term(language: str, row: dict[str, Any]) -> str:
             else f"Prerequisites are checked for term {asked}: what you are studying in the "
             f"running term, {running}, counts as passed by then."
         )
-    unread = _text(row.get("nothing_read_of"))
-    if unread:
+    studied_before = row.get("studied_in_an_earlier_term")
+    if studied_before:
         lines.append(
-            f"لم يُقرأ شيء من الفصل الحالي {unread} بعد: المقررات الظاهرة «قيد الدراسة» دُرست في "
-            "فصل سابق ولم تصل نتائجها."
+            "مقررات تظهر «قيد الدراسة»، لكنها دُرست في فصل سابق ولم تصل نتيجتها بعد: "
+            f"{'، '.join(studied_before)}."
             if language == "Arabic"
-            else f"Nothing of the running term, {unread}, has been read yet: the courses shown as "
-            "studying were taken in an earlier term, and their results are not on file."
+            else "Shown as studying, but taken in an earlier term, with no result on file yet: "
+            f"{', '.join(studied_before)}."
         )
     lines.append(
         "استيفاء المتطلبات السابقة لا يعني طرح شعبة أو وجود مقعد أو السماح بالتسجيل."
