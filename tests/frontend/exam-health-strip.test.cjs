@@ -88,7 +88,7 @@ function healthRun({ days = FIFTEEN, places = PLACES, counts = {}, qa = {}, ...e
   });
   return {
     ok: true, run_id: 41, run_revision: 0, label: 'Health strip fixture', primary_status: 'clean', status_flags: [], input_fingerprint: 'health-inputs',
-    enrollment_source: 'scraper_timetable', assign_rooms: true,
+    enrollment_source: 'scraper_timetable', exam_term: '1448/1', running_term: '1448/1', assign_rooms: true,
     courses: schedule.map(entry => entry.course_code), courses_count: schedule.length, students_count: 234,
     schedule, slots, enrollment_scope: { programs: ['AI', 'CS', 'CS2', 'IS'], sections: ['F', 'M'] },
     credit_map: Object.fromEntries(schedule.map(entry => [entry.course_code, entry.credit_hours])),
@@ -120,7 +120,7 @@ async function loaded(t, run = healthRun(), { check = null } = {}) {
     if (url.startsWith('/ops/exam-timetable/list/')) return reply({ ok: true, runs: [{ id: run.run_id, label: run.label }] });
     if (url === `/ops/exam-timetable/${run.run_id}/`) return reply(run);
     if (check && url === '/ops/exam-timetable/draft-impact/') return reply(await check(JSON.parse(options.body)));
-    if (url === '/ops/exam-timetable/preview-courses/') return reply({ ok: true, courses: COURSES });
+    if (url === '/ops/exam-timetable/preview-courses/') return reply({ ok: true, term: '1448/1', courses: COURSES });
     if (String(url).split('?')[0] === '/ops/exam-timetable/jobs/active/') return reply({ ok: true, job: null });
     const error = new Error(`Unexpected HTTP request: ${url}`);
     errors.push(error);

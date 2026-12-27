@@ -181,6 +181,12 @@ function examResponseError(data) {
   }
   if (code === 'save_target_changed') return new Error(JOB_TEXT.saveTargetChanged);
   if (code === 'save_target_gone') return new Error(JOB_TEXT.saveTargetGone);
+  if (code === 'save_term_changed') return new Error(JOB_TEXT.saveTermChanged);
+  if (code === 'exam_term_unknown') {
+    const unknown = new Error(JOB_TEXT.termUnknown);
+    unknown.examRequestKind = 'term-unknown';
+    return unknown;
+  }
   if (code === 'job_not_started') return new Error(JOB_TEXT.notStarted);
   if (code === 'job_not_found') return new Error(JOB_TEXT.jobNotFound);
   if (code === 'run_deleted' || code === 'run_not_found') {
@@ -196,11 +202,17 @@ function examResponseError(data) {
   if (typeof code === 'string' && code.startsWith('add_courses')) return addCoursesRefusal(data);
   if (code !== 'courses_unavailable') return new Error(data.error || T.reqFailed);
   const unavailable = Array.isArray(data.unavailable_courses) ? data.unavailable_courses.map(String).join(', ') : '';
-  const error = new Error((IS_AR
-    ? 'يتضمن التحديد مقررات دون تسجيلات فعلية في الجداول الدراسية المستوردة. حمّل المقررات لمراجعة القائمة الحالية وإعادة البناء. لم تتغير مسودتك.'
-    : 'This selection includes courses without actual enrollments in imported student timetables. Load Courses to review the current list and rebuild. Your draft is unchanged.')
-    + (unavailable ? (IS_AR ? ' المقررات غير المتاحة: ' : ' Unavailable courses: ') + unavailable : ''));
+  // Load Courses lists the running term's courses: no help to a timetable of another one.
+  const message = ofAnotherTerm(data)
+    ? (IS_AR
+      ? `يتضمن هذا الجدول مقررات دون تسجيلات فعلية للفصل ${isolateLtr(data.exam_term)} في الجداول الدراسية المستوردة. لم تتغير مسودتك.`
+      : `This timetable includes courses without actual enrollments of term ${data.exam_term} in imported student timetables. Your draft is unchanged.`)
+    : (IS_AR
+      ? 'يتضمن التحديد مقررات دون تسجيلات فعلية في الجداول الدراسية المستوردة. حمّل المقررات لمراجعة القائمة الحالية وإعادة البناء. لم تتغير مسودتك.'
+      : 'This selection includes courses without actual enrollments in imported student timetables. Load Courses to review the current list and rebuild. Your draft is unchanged.');
+  const error = new Error(message + (unavailable ? (IS_AR ? ' المقررات غير المتاحة: ' : ' Unavailable courses: ') + unavailable : ''));
   error.examRequestKind = 'courses-unavailable';
+  error.examOtherTerm = ofAnotherTerm(data);
   return error;
 }
 
@@ -248,7 +260,7 @@ function showExamRequestError(error, source) {
       link.rel = 'noopener';
       link.textContent = IS_AR ? 'تسجيل الدخول في تبويب جديد' : 'Sign in in a new tab';
       banner.append(' ', link);
-    } else if (['courses-unavailable', 'enrollment-source-changed'].includes(error.examRequestKind)) {
+    } else if (['courses-unavailable', 'enrollment-source-changed'].includes(error.examRequestKind) && !error.examOtherTerm) {
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'btn btn-outline-secondary et-source-review-action';
@@ -930,6 +942,7 @@ $('loadCoursesBtn').addEventListener('click', async () => {
     clearExamRequestError('courses');
 
     const courses = data.courses ?? [];
+    _runningTerm = data.term;
     enterFreshBuildMode();
     settleJobPanel();
     _currentResultData = null;
@@ -1488,9 +1501,11 @@ const JOB_TEXT = {
   // Listed as the live page lists them - a code may carry its own brackets,
   // "CS111 (2)" - and with the step the live page gives, which belongs to the
   // reason and so stays with it, before where the draft is.
-  coursesUnavailable: list => IS_AR
-    ? `بعض المقررات المختارة ليس لها تسجيلات في الجداول الدراسية المستوردة${list ? `. المقررات غير المتاحة: ${isolateLtr(list)}` : ''}. حمّل المقررات لمراجعة القائمة الحالية`
-    : `some selected courses have no enrollments in the imported student timetables${list ? `. Unavailable courses: ${list}` : ''}. Load Courses to review the current list`,
+  // Load Courses lists the running term's courses: no help to a timetable of
+  // another one, whose own term is named instead.
+  coursesUnavailable: (list, term, running) => IS_AR
+    ? `بعض المقررات المختارة ليس لها تسجيلات${running ? '' : ` للفصل ${isolateLtr(term)}`} في الجداول الدراسية المستوردة${list ? `. المقررات غير المتاحة: ${isolateLtr(list)}` : ''}${running ? '. حمّل المقررات لمراجعة القائمة الحالية' : ''}`
+    : `some selected courses have no enrollments${running ? '' : ` of term ${term}`} in the imported student timetables${list ? `. Unavailable courses: ${list}` : ''}${running ? '. Load Courses to review the current list' : ''}`,
   // One of the registrar's own, found on returning: said to be theirs, so it
   // is never read as the job the page was just showing.
   yoursWhileAway: (time, day = '') => IS_AR
@@ -1511,6 +1526,13 @@ const JOB_TEXT = {
   saveTargetGone: IS_AR
     ? 'حُذف هذا الجدول من «الجداول المحفوظة» بعد أن فتحته، فلم يُحفظ شيء.'
     : 'This timetable was deleted from Saved timetables after you opened it, so nothing was saved.',
+  // A saved timetable is of one term, and stays of it.
+  saveTermChanged: IS_AR
+    ? 'قُرئت قوائم الطلاب من فصل غير فصل هذا الجدول، فلم يُحفظ شيء.'
+    : 'The student lists were read from another term than the one this timetable is of, so nothing was saved.',
+  termUnknown: IS_AR
+    ? 'لا يذكر هذا الجدول المحفوظ الفصل الذي أُعدّ له، فلا يمكن قراءة قوائم طلابه. ابنِ جدولاً جديداً.'
+    : 'This saved timetable does not say which term it is of, so its student lists cannot be read. Build a new timetable.',
   // Said where any load failed - beside the timetable on the board, too - so it
   // names the one that was asked for.
   openedGone: IS_AR ? 'الجدول الذي حاولت فتحه حُذف من «الجداول المحفوظة».' : 'The timetable you tried to open has been deleted from Saved timetables.',
@@ -1766,12 +1788,14 @@ function jobRefusalReason(data) {
   if (code === 'check_required') return JOB_TEXT.checkRequired;
   if (code === 'save_target_changed') return JOB_TEXT.saveTargetChanged;
   if (code === 'save_target_gone') return JOB_TEXT.saveTargetGone;
+  if (code === 'save_term_changed') return JOB_TEXT.saveTermChanged;
+  if (code === 'exam_term_unknown') return JOB_TEXT.termUnknown;
   // Said as a reason, not as the live page's advice: the draft it would speak
   // of may be gone with the page that submitted it. (A job's result carries
   // these codes - execute_exam_action - a lock refusal, a feasibility report,
   // or an error in words.)
   if (code === 'courses_unavailable') {
-    return JOB_TEXT.coursesUnavailable(Array.isArray(data.unavailable_courses) ? data.unavailable_courses.map(String).join(', ') : '');
+    return JOB_TEXT.coursesUnavailable(Array.isArray(data.unavailable_courses) ? data.unavailable_courses.map(String).join(', ') : '', data.exam_term, !ofAnotherTerm(data));
   }
   // A lock refusal in the page's language, naming the cell and courses the
   // answer names - never the page's own locks, which may have changed since.
@@ -2769,6 +2793,12 @@ let _roomsForLocks = false;
 /* ── Current run ID (for export) ── */
 let _currentRunId = null;
 
+/* ── The running term, as the server said it last ("1448/1") ── */
+// A new timetable is of this one. An opened one is of its own, whichever runs
+// by now: every answer about a timetable names both.
+let _runningTerm = $('examCoursesTerm').textContent;
+const ofAnotherTerm = data => Boolean(data?.exam_term) && data.exam_term !== data.running_term;
+
 /* ── KPI drilldown data ── */
 let _drillData = { conflicts: [], overload: [], heavy: [], 'thin-courses': [], 'thin-clash': [] };
 let _slotsByIndex = {};
@@ -3661,6 +3691,18 @@ function menuReturnPoint(control) {
   return (menu && document.querySelector(`[aria-controls="${menu.id}"]`)) || control;
 }
 
+// Which term the courses in the setup are of, and a line under the name of a
+// timetable whose term is not the running one. One that does not say its term
+// gets a dash: nothing is guessed.
+function renderTerms(data) {
+  $('examCoursesTerm').textContent = data ? data.exam_term || '—' : _runningTerm;
+  const line = $('examRunTerm');
+  line.hidden = !ofAnotherTerm(data);
+  if (line.hidden) return;
+  line.querySelector('[data-term="own"]').textContent = data.exam_term;
+  line.querySelector('[data-term="running"]').textContent = data.running_term;
+}
+
 function renderRunHeader() {
   const title = $('examRunTitle');
   const meta = $('examRunSummary');
@@ -3669,6 +3711,7 @@ function renderRunHeader() {
   const name = data ? ($('etLabel').value.trim() || data.label || '') : '';
   const titleText = name || title.dataset.empty;
   if (title.textContent !== titleText) title.textContent = titleText;
+  renderTerms(data);
   $('examRunActions').hidden = !data;
   const courses = data ? data.courses_count ?? data.schedule?.length ?? 0 : 0;
   const students = data ? data.students_count ?? 0 : 0;
@@ -3847,8 +3890,10 @@ function enterFreshBuildMode() {
   // Leaving a saved run for a new Build: its SAVED locks are what a Build can
   // keep (the draft was discarded), so they come along, with the run they are
   // kept from. Leaving no saved run keeps what the builder already holds.
+  // Those of another term's timetable stay with it: the exams they hold are
+  // none of the new one's.
   if (_savedResultData) {
-    const saved = savedLocks();
+    const saved = _savedResultData.exam_term === _runningTerm ? savedLocks() : [];
     _lockSource = saved.length ? { runId: _currentRunId ?? _savedResultData.run_id, run: _savedResultData } : null;
     restoreLocksFromRun(saved.length ? _savedResultData : null);
   }
@@ -4562,7 +4607,6 @@ const ADD_TEXT = {
   loading: IS_AR ? 'جارٍ تحميل مقررات برامج هذا الجدول وشعبه…' : "Loading the courses of this timetable's programmes and sections…",
   loadFailed: IS_AR ? 'تعذّر تحميل قائمة المقررات.' : 'The course list could not be loaded.',
   nothingToAdd: IS_AR ? 'جميع مقررات هذه البرامج والشعب موجودة في الجدول بالفعل.' : 'Every course of these programmes and sections is already in this timetable.',
-  termChanged: IS_AR ? 'بُني هذا الجدول لفصل دراسي آخر. ابنِ جدولاً جديداً لهذا الفصل.' : 'This timetable was built for another academic term. Build a new timetable for this term.',
   missing: codes => (IS_AR
     ? `لم تعد لـ${addCodes(codes)} تسجيلات حالية. ${codes.length === 1 ? 'احذفه' : 'احذفها'} من هذا الجدول واحفظه أولاً، ثم أضف المقررات.`
     : `${codes.join(', ')} ${codes.length === 1 ? 'has' : 'have'} no current registrations. Remove ${codes.length === 1 ? 'it' : 'them'} from this timetable and save it first, then add courses.`),
@@ -4662,7 +4706,6 @@ const ADD_REFUSALS = {
     'Save your changes, or open the saved timetable again from Saved timetables to discard them. Adding courses works on the saved timetable.',
     'احفظ تغييراتك، أو افتح الجدول المحفوظ مجدداً من «الجداول المحفوظة» لتجاهلها. تعمل إضافة المقررات على الجدول المحفوظ.',
   ],
-  add_courses_term_changed: ['This timetable was built for another academic term. Build a new timetable for this term.', 'بُني هذا الجدول لفصل دراسي آخر. ابنِ جدولاً جديداً لهذا الفصل.'],
   add_courses_already_in_timetable: ['This course is already in the timetable.', 'هذا المقرر موجود في الجدول بالفعل.'],
   add_courses_outside_scope: ["This course has no students in this timetable's programmes and sections.", 'لا يوجد طلاب لهذا المقرر في برامج هذا الجدول وشعبه.'],
   add_courses_unavailable: ['This course has no registrations in the imported student timetables any more. Open Add courses… again to see the current list.', 'لم يعد لهذا المقرر تسجيلات في الجداول الدراسية المستوردة. افتح «إضافة مقررات…» مجدداً لرؤية القائمة الحالية.'],
@@ -4783,7 +4826,7 @@ async function loadAddCourses(seq) {
     if (seq !== _addDialogSeq) return;
     list.setAttribute('aria-busy', 'false');
     list.innerHTML = `<p class="et-add-empty">${escapeAttr(ADD_TEXT.loadFailed)}</p>`;
-    addCoursesError(err?.examRequestKind === 'auth' ? err.message : ADD_TEXT.loadFailed);
+    addCoursesError(['auth', 'term-unknown'].includes(err?.examRequestKind) ? err.message : ADD_TEXT.loadFailed);
     $('retryAddCourses').hidden = false;
     return;
   }
@@ -4800,11 +4843,6 @@ function renderAddCourses() {
   const missing = (Array.isArray(data.missing) ? data.missing : []).map(row => String(row.course_code || '')).filter(Boolean);
   $('examAddCoursesMissing').hidden = !missing.length;
   $('examAddCoursesMissing').textContent = missing.length ? ADD_TEXT.missing(missing) : '';
-  if (data.term_changed) {
-    list.innerHTML = `<p class="et-add-empty">${escapeAttr(ADD_TEXT.termChanged)}</p>`;
-    $('examAddCoursesCount').textContent = '';
-    return;
-  }
   const courses = [...(Array.isArray(data.courses) ? data.courses : [])]
     .sort((a, b) => String(a.in_timetable ? a.timetable_course_code : a.add_code || a.course_code)
       .localeCompare(String(b.in_timetable ? b.timetable_course_code : b.add_code || b.course_code), 'en', { numeric: true }));
@@ -4852,7 +4890,7 @@ function filterAddCourses() {
     if (!row.hidden) shown += 1;
   }
   const chosen = list.querySelectorAll('input[type=checkbox]:checked').length;
-  $('examAddCoursesCount').textContent = _addDialog?.data?.term_changed ? '' : ADD_TEXT.count(shown, rows.length, chosen);
+  $('examAddCoursesCount').textContent = ADD_TEXT.count(shown, rows.length, chosen);
   $('confirmAddCourses').textContent = ADD_TEXT.submit(chosen);
 }
 
@@ -4872,7 +4910,6 @@ function closeAddCoursesDialog({ restoreFocus = true, dismissed = false } = {}) 
 function submitAddCourses() {
   const data = _addDialog?.data;
   if (!data) return;
-  if (data.term_changed) { addCoursesError(ADD_TEXT.termChanged); return; }
   const missing = (Array.isArray(data.missing) ? data.missing : []).map(row => String(row.course_code || '')).filter(Boolean);
   if (missing.length) { addCoursesError(ADD_TEXT.missing(missing)); return; }
   const ticked = [...$('examAddCoursesList').querySelectorAll('input[type=checkbox]:checked')];
@@ -4937,10 +4974,10 @@ async function ensureOutsideCourses() {
   let data;
   try {
     data = await fetchScopeCourses(runId);
-  } catch (_) {
+  } catch (err) {
     if (seq !== _outsideSeq) return;
     _outsideRunId = null;
-    $('courseOutsideStatus').textContent = ADD_TEXT.setupFailed;
+    $('courseOutsideStatus').textContent = err?.examRequestKind === 'term-unknown' ? err.message : ADD_TEXT.setupFailed;
     return;
   }
   if (seq !== _outsideSeq || runId !== _currentRunId) return;
@@ -5943,6 +5980,7 @@ function renderResults(data, { evaluation = false, preserveViewport = true } = {
   const matrixScroll = { left: $('etMatrixViewport').scrollLeft, top: $('etMatrixViewport').scrollTop };
   const matrixFocusKey = document.activeElement?.closest('[data-matrix-key]')?.dataset.matrixKey;
   _renderingResults = true;
+  _runningTerm = data.running_term;
   if (evaluation) {
     const inputChanged = Boolean(_savedResultData?.input_fingerprint && data.input_fingerprint
       && _savedResultData.input_fingerprint !== data.input_fingerprint);
@@ -8351,7 +8389,7 @@ const LOCK_REFUSALS = {
   exam_locks_source_required: ['A lock keeps a saved timetable as it is. Load the saved timetable, then lock it.', 'يُبقي القفل الجدول المحفوظ كما هو. حمّل الجدول المحفوظ ثم اقفله.'],
   exam_locks_source_incomplete: ['This saved timetable has no complete rooms for its locked exams. Check changes, then Save Changes, to assign its rooms again. Then lock it.', 'لا تتوفر في هذا الجدول المحفوظ قاعات كاملة للاختبارات المقفلة. افحص التغييرات ثم احفظها لإعادة توزيع قاعاته، ثم اقفله.'],
   exam_locks_scope_changed: ['The locked days were saved for other programs or sections. Choose the saved programs and sections, or unlock the days.', 'حُفظت الأيام المقفلة لبرامج أو شعب أخرى. اختر البرامج والشعب المحفوظة، أو ألغِ قفل الأيام.'],
-  exam_locks_term_changed: ['The locked exams were saved for another academic term. Unlock them to rebuild the timetable for this term.', 'حُفظت الاختبارات المقفلة لفصل دراسي آخر. ألغِ قفلها لإعادة بناء الجدول لهذا الفصل.'],
+  exam_locks_term_changed: ["These locks are of a saved timetable of another term. Take them out of the new timetable's list; the saved timetable keeps its own.", 'هذه الأقفال لجدول محفوظ من فصل آخر. أزلها من قائمة الجدول الجديد؛ يحتفظ الجدول المحفوظ بأقفاله.'],
   exam_locks_course_not_selected: ['An exam of a locked day or period is not selected for this timetable. Select it again, or unlock it.', 'اختبار في يوم أو فترة مقفلة غير محدد لهذا الجدول. أعد تحديده، أو ألغِ القفل.'],
   exam_locks_link_outside: ['A locked exam is linked to an exam outside its locked period. Unlock it, or unlink the courses.', 'اختبار مقفل مرتبط باختبار خارج فترته المقفلة. ألغِ القفل، أو ألغِ ربط المقررات.'],
   exam_locks_link_room_shared: ['These linked courses share a room in a locked period. Unlock it before unlinking them.', 'تتشارك هذه المقررات المرتبطة قاعة في فترة مقفلة. ألغِ القفل قبل إلغاء ربطها.'],

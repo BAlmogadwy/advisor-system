@@ -479,12 +479,12 @@
   // ── Rendering ───────────────────────────────────────────────
 
   function refusalContent(refused = refusal) {
-    const { code } = refused;
-    if (code === 'lists_term_mismatch' && Array.isArray(refused.live) && Array.isArray(refused.saved)) {
-      const term = ([year, number]) => copy('term', { year: ltr(year), term: ltr(number) });
-      return copy('refused-lists_term_mismatch', { live: term(refused.live), saved: term(refused.saved) });
+    const { code, term } = refused;
+    // Lists that are not there are those of the timetable's own term: the server names it.
+    if (code === 'lists_unavailable') {
+      return copy('refused-lists_unavailable', { term: copy('term', { year: ltr(term[0]), term: ltr(term[1]) }) });
     }
-    return copy(['rebuild_required', 'lists_unavailable', 'not_found'].includes(code) ? `refused-${code}` : 'refused');
+    return copy(['rebuild_required', 'not_found'].includes(code) ? `refused-${code}` : 'refused');
   }
 
   function sectionName(change) {
@@ -720,7 +720,7 @@
       return;
     }
     if (status === 409) {
-      refusal = { code, live: data.live_term, saved: data.saved_term };
+      refusal = { code, term: data.term };
       return;
     }
     if (code === 'invalid_options' && data.field === 'dates') {
@@ -741,7 +741,7 @@
   function problemContent(status, data) {
     const code = data.code || data.error_code || '';
     if (status === 404 || code === 'not_found' || code === 'run_not_found') return () => refusalContent({ code: 'not_found' });
-    if (status === 409) return () => refusalContent({ code, live: data.live_term, saved: data.saved_term });
+    if (status === 409) return () => refusalContent({ code, term: data.term });
     if (['export_slot_busy', 'audit_unavailable', 'empty_scope'].includes(code)) return () => copy(`error-${code}`);
     if (code === 'export_failed') return () => copy('error-export_failed', { reference: ltr(data.reference || '') });
     if (code === 'invalid_options') return () => copy('error-options');
@@ -915,9 +915,9 @@
     const label = document.createElement('bdi');
     label.textContent = run.label || '';
     source.replaceChildren(copy('source', { id: ltr(context.runId), label, saved: ltr(savedAt(run.saved_at || run.created_at)) }));
-    const term = Object.values(run.section_enrollment || {}).flat().find(row => row?.academic_year && row?.term)
-      || (run.academic_year && run.term ? run : null);
-    if (term) source.append(copy('source-term', { year: ltr(term.academic_year), term: ltr(term.term) }));
+    // Its term as the server says it: in one word with a board, in two with the lists.
+    const [year, term] = run.exam_term ? run.exam_term.split('/') : [run.academic_year, run.term];
+    if (year && term) source.append(copy('source-term', { year: ltr(year), term: ltr(term) }));
   }
 
   // A scope the caller has on screen: its radio and pickers, if the run has it.

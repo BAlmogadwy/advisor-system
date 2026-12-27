@@ -84,7 +84,7 @@ function savedRun({ peers = false, overlaps = null, edit = null } = {}) {
   });
   const run = {
     ok: true, run_id: RUN_ID, run_revision: 0, label: 'Spring finals', primary_status: 'clean', status_flags: [],
-    input_fingerprint: 'inspector-inputs', enrollment_source: 'scraper_timetable', assign_rooms: true,
+    input_fingerprint: 'inspector-inputs', enrollment_source: 'scraper_timetable', exam_term: '1448/1', running_term: '1448/1', assign_rooms: true,
     created_at: '2026-11-29T08:00:00', saved_at: '2026-11-30T09:05:00',
     courses: schedule.map(entry => entry.course_code), courses_count: schedule.length, students_count: 120,
     schedule, slots, enrollment_scope: { programs: ['AI', 'CS', 'IS'], sections: ['F', 'M'] },
@@ -195,7 +195,7 @@ async function page(t, { run = savedRun(), courses = null, onRequest = null, del
     }
     if (url === `/ops/exam-timetable/${RUN_ID}/`) return reply(run);
     if (other && url === `/ops/exam-timetable/${other.run_id}/`) return reply(other);
-    if (url === '/ops/exam-timetable/preview-courses/') return reply({ ok: true, courses: catalog });
+    if (url === '/ops/exam-timetable/preview-courses/') return reply({ ok: true, term: '1448/1', courses: catalog });
     if (String(url).split('?')[0] === '/ops/exam-timetable/jobs/active/') return reply({ ok: true, job: null });
     if (url === '/ops/exam-timetable/move-options/') return reply(rankedAnswer(JSON.parse(options.body), []));
     // The student list's own answer is not under test: it is refused.

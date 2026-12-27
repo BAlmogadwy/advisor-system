@@ -18,6 +18,7 @@ from core import models
 from core.services.exam_add_courses import REFUSAL_CODES
 from core.services.exam_timetable import build_enrolled_sets_with_meta
 from tests import exam_linked_parity_corpus as corpus
+from tests.exam_source_factory import EXAM_TERM
 
 PAGE = Path(__file__).resolve().parent.parent / "static" / "js" / "page-exam-timetable.js"
 SCOPE = {"programs": ["AI", "CS"], "sections": ["F", "M"]}
@@ -48,7 +49,7 @@ def served(client, django_user_model, monkeypatch):
     cache.clear()
     client.force_login(django_user_model.objects.create_superuser(username="contract-admin"))
     corpus.create_population(models)
-    _, metadata = build_enrolled_sets_with_meta(**SCOPE)
+    _, metadata = build_enrolled_sets_with_meta(**SCOPE, of=EXAM_TERM)
     codes = sorted(metadata)
     # One of the two study-plan names of LX200 in, the other out: the list
     # then says the one out shares its registrar code with the one in.

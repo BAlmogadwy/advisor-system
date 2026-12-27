@@ -905,13 +905,13 @@ test('a busy check, an ended session and a lost connection each say so in place,
   assert.equal(ui.window.location.pathname, '/exam-timetable/rosters/');
 });
 
-test('a gate on the run blocks the navigator and the export in plain words; another term\'s students are never shown', async t => {
+test('a gate on the run blocks the navigator and the export in plain words, naming the term that has no lists', async t => {
   const server = rosterServer();
-  server.queue('index', json({ ok: false, code: 'lists_term_mismatch', error: 'x', live_term: ['1448', '2'], saved_term: ['1448', '1'] }, 409));
+  server.queue('index', json({ ok: false, code: 'lists_unavailable', error: 'x', term: ['1448', '2'] }, 409));
   const ui = await rosters(t, { server });
   const words = say(
-    'Student lists are unavailable: the imported student timetables are for 1448 term 2 and this exam timetable is for 1448 term 1.',
-    'قوائم الطلاب غير متاحة: الجداول الدراسية المستوردة تخص الفصل 2 من عام 1448، وجدول الاختبارات هذا يخص الفصل 1 من عام 1448.');
+    'Student lists are unavailable: no student timetables have been imported for 1448 term 2.',
+    'قوائم الطلاب غير متاحة: لم تُستورد الجداول الدراسية للطلاب في الفصل 2 من عام 1448.');
   assert.equal(ui.text('examRostersNavState'), words);
   assert.equal(ui.text('examRostersPaneEmpty'), words);
   assert.equal(ui.$('examRostersNavState').querySelector('button'), null, 'a refusal has no Try again');
@@ -1266,11 +1266,11 @@ test('a refusal that arrives with Refresh disables Export and says why', async t
   const server = rosterServer();
   const ui = await rosters(t, { server });
   assert.equal(ui.$('examRostersExport').getAttribute('aria-disabled'), 'false');
-  server.queue('index', json({ ok: false, code: 'lists_unavailable', error: 'x' }, 409));
+  server.queue('index', json({ ok: false, code: 'lists_unavailable', error: 'x', term: ['1448', '1'] }, 409));
   ui.$('examRostersRefresh').click();
   await idle();
-  const words = say('Student lists are unavailable: no student timetables have been imported for this term.',
-    'قوائم الطلاب غير متاحة: لم تُستورد الجداول الدراسية للطلاب لهذا الفصل.');
+  const words = say('Student lists are unavailable: no student timetables have been imported for 1448 term 1.',
+    'قوائم الطلاب غير متاحة: لم تُستورد الجداول الدراسية للطلاب في الفصل 1 من عام 1448.');
   assert.equal(ui.$('examRostersExport').getAttribute('aria-disabled'), 'true');
   assert.equal(ui.text('examRostersExportReason'), words);
   assert.equal(ui.text('examRostersNavState'), words);

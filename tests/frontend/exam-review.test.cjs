@@ -30,7 +30,7 @@ function savedRun() {
   const slots = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu'].flatMap(day => periods.map(period => ({ day, period })));
   slots.forEach((slot, index) => { slot.index = index; });
   return {
-    ok: true, run_id: 81, label: 'Review regression', enrollment_source: 'scraper_timetable',
+    ok: true, run_id: 81, label: 'Review regression', enrollment_source: 'scraper_timetable', exam_term: '1448/1', running_term: '1448/1',
     input_fingerprint: 'reviewed-source', primary_status: 'clean_with_approved_thin_conflicts',
     status_flags: ['approved_thin_conflicts'], courses_count: courses.length, students_count: 35,
     courses: courses.map(course => course.course_code), slots, assign_rooms: false,
@@ -74,7 +74,7 @@ async function page(t, { run = savedRun(), onRequest = null } = {}) {
     if (url === '/ops/exam-timetable/filters/') return reply({ ok: true, programs: ['AI', 'CS', 'DS'], sections: ['F', 'M'] });
     if (url.startsWith('/ops/exam-timetable/list/')) return reply({ ok: true, runs: [{ id: sourceRun.run_id, label: sourceRun.label, courses_count: courses.length, students_count: 35 }] });
     if (url === `/ops/exam-timetable/${sourceRun.run_id}/`) return reply(sourceRun);
-    if (url === '/ops/exam-timetable/preview-courses/') return reply({ ok: true, courses });
+    if (url === '/ops/exam-timetable/preview-courses/') return reply({ ok: true, term: '1448/1', courses });
     // Opening the Move dialog asks for the other times, ranked: none here.
     if (url === '/ops/exam-timetable/move-options/') { const body = JSON.parse(options.body); return reply(({ ok: true, course_code: body.course_code, course_identity: body.course_identity, editor_revision: body.editor_revision, members: [body.course_code], current: { day: 'OVERFLOW', period: null, levels: {} }, options: [], seats_counted: false })); }
     if (url === '/ops/exam-timetable/draft-impact/' || url === '/ops/exam-timetable/build/') {

@@ -78,7 +78,7 @@ function savedRun({ locks = LOCKS, places = PLACES, assignRooms = true, issues =
   return {
     // run_revision as the detail view sends it: a Save names it back.
     ok: true, run_id: runId, run_revision: revision, label, primary_status: 'clean', status_flags: [], input_fingerprint: fingerprint(locks),
-    enrollment_source: 'scraper_timetable', assign_rooms: assignRooms,
+    enrollment_source: 'scraper_timetable', exam_term: '1448/1', running_term: '1448/1', assign_rooms: assignRooms,
     courses: schedule.map(entry => entry.course_code), courses_count: schedule.length, students_count: 168,
     schedule, slots, enrollment_scope: SCOPE,
     credit_map: Object.fromEntries(schedule.map(entry => [entry.course_code, entry.credit_hours])),
@@ -141,7 +141,7 @@ async function page(t, { run = null, onRequest = null, loadCourses = true, liveU
     if (url === '/ops/exam-timetable/filters/') return reply({ ok: true, programs: SCOPE.programs, sections: SCOPE.sections });
     if (url.startsWith('/ops/exam-timetable/list/')) return reply({ ok: true, runs: run ? [{ id: run.run_id, label: run.label }] : [] });
     if (run && url === `/ops/exam-timetable/${run.run_id}/`) return reply(run);
-    if (url === '/ops/exam-timetable/preview-courses/') return reply({ ok: true, courses });
+    if (url === '/ops/exam-timetable/preview-courses/') return reply({ ok: true, term: '1448/1', courses });
     if (url === '/ops/exam-timetable/draft-impact/') return reply(evaluated(body, run || savedRun()));
     // Opening the Move dialog asks for the other times, ranked: none here.
     if (url === '/ops/exam-timetable/move-options/') return reply(({ ok: true, course_code: body.course_code, course_identity: body.course_identity, editor_revision: body.editor_revision, members: [body.course_code], current: { day: 'OVERFLOW', period: null, levels: {} }, options: [], seats_counted: false }));
@@ -700,6 +700,38 @@ test('a Build from a saved run with locks says what it keeps, and names the save
   const third = builds(ui)[2];
   assert.equal('exam_locks' in third, false);
   assert.equal('previous_run_id' in third, false, 'Exactly the Build made before locks existed');
+});
+
+for (const [opened, running] of [['before', '1448/1'], ['after', '1448/2']]) {
+  test(`the locks of a timetable opened ${opened} the term changed hold on it, and stay with it when a new one is started`, async t => {
+    const ui = await loaded(t, { run: { ...savedRun(), running_term: running }, onRequest: async url => (
+      url === '/ops/exam-timetable/preview-courses/' ? reply({ ok: true, term: '1448/2', courses }) : undefined) });
+    assert.equal(lockRows(ui).length, 2);
+    drop(ui, 'AI212', 'Thu', PERIODS[0]);
+    assert.deepEqual(placement(ui, 'AI212'), PLACES.AI212, 'locked');
+    ui.$('loadCoursesBtn').click();
+    await settled();
+    assert.equal(ui.$('examLockEditor').classList.contains('d-none'), true);
+    ui.$('buildBtn').click();
+    await settled();
+    assert.equal(ui.dialogs.length, 0, 'No locks, no question');
+    const [build] = builds(ui);
+    assert.equal('exam_locks' in build, false);
+    assert.equal('previous_run_id' in build, false);
+  });
+}
+
+test('a Build refused for the locks of another term says whose they are, never to unlock the saved timetable', async t => {
+  const ui = await loaded(t, { onRequest: async url => (url === '/ops/exam-timetable/build/'
+    ? reply({ ok: false, code: 'exam_locks_term_changed', field: 'exam_locks', error: 'server words' }, 400) : undefined) });
+  ui.$('loadCoursesBtn').click();
+  await settled();
+  ui.$('buildBtn').click();
+  await settled();
+  assert.equal(builds(ui).length, 1);
+  assert.equal(plain(ui.$('etStatus').textContent), AR
+    ? 'خطأ: هذه الأقفال لجدول محفوظ من فصل آخر. أزلها من قائمة الجدول الجديد؛ يحتفظ الجدول المحفوظ بأقفاله.'
+    : "Error: These locks are of a saved timetable of another term. Take them out of the new timetable's list; the saved timetable keeps its own.");
 });
 
 // What core.services.exam_locks.settle_build_request does with a Build: locks

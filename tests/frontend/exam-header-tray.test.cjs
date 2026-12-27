@@ -48,7 +48,7 @@ function savedRun() {
   });
   return {
     ok: true, run_id: RUN_ID, run_revision: 0, label: 'Spring finals', primary_status: 'clean', status_flags: [],
-    input_fingerprint: 'header-inputs', enrollment_source: 'scraper_timetable', assign_rooms: true,
+    input_fingerprint: 'header-inputs', enrollment_source: 'scraper_timetable', exam_term: '1448/1', running_term: '1448/1', assign_rooms: true,
     // No zone: read as local time, the way the page shows it.
     created_at: '2026-11-29T08:00:00', saved_at: '2026-11-30T09:05:00',
     courses: schedule.map(entry => entry.course_code), courses_count: schedule.length, students_count: 120,
@@ -136,7 +136,7 @@ async function page(t, { run = savedRun(), total = 1234, confirm = [], onRequest
     }
     // A fresh copy each time: the page edits what it is given.
     if (url === `/ops/exam-timetable/${RUN_ID}/`) return reply(JSON.parse(JSON.stringify(run)));
-    if (url === '/ops/exam-timetable/preview-courses/') return reply({ ok: true, courses: COURSES });
+    if (url === '/ops/exam-timetable/preview-courses/') return reply({ ok: true, term: '1448/1', courses: COURSES });
     if (String(url).split('?')[0] === '/ops/exam-timetable/jobs/active/') return reply({ ok: true, job: null });
     const error = new Error(`Unexpected HTTP request: ${url}`);
     errors.push(error);
@@ -309,6 +309,46 @@ test('the saved timetables close on Escape, a click or focus elsewhere and on op
   await ui.open();
   assert.equal(details.open, false);
   assert.equal(doc.activeElement, ui.$('examEditHeading'));
+});
+
+// ── The term ─────────────────────────────────────────────────
+
+// The courses just loaded are of `term`: the one running by now.
+const running = term => async url => (url === '/ops/exam-timetable/preview-courses/'
+  ? reply({ ok: true, term, courses: COURSES }) : undefined);
+const controls = ui => Array.from(ui.window.document.querySelectorAll('#examRunHeader button, #examRunHeader a, #etResults button, #etResults a'),
+  item => [item.id || text(item), item.hidden, item.disabled, item.getAttribute('aria-disabled'), item.classList.contains('d-none')]);
+
+test('an opened timetable of another term says so in one line and keeps every action; a new one is of the running term', async t => {
+  const same = await page(t);
+  await same.open();
+  assert.equal(same.$('examRunTerm').hidden, true, 'its own term is running: nothing to say');
+  assert.equal(text(same.$('examCoursesTerm')), '1448/1');
+  const ui = await page(t, { run: { ...savedRun(), running_term: '1448/2' }, onRequest: running('1448/2') });
+  assert.equal(text(ui.$('examCoursesTerm')), '1448/2');
+  assert.equal(ui.$('examRunTerm').hidden, true, 'no timetable is open');
+  await ui.open();
+  const line = AR ? 'جدول اختبارات الفصل 1448/1. الفصل الجاري هو 1448/2.' : 'Exam timetable of term 1448/1. The running term is 1448/2.';
+  assert.equal(ui.$('examRunTerm').hidden, false);
+  assert.equal(text(ui.$('examRunTerm')), line);
+  assert.equal(text(ui.$('examCoursesTerm')), '1448/1', 'the setup lists the courses of this timetable');
+  assert.ok(controls(same).length > 20);
+  assert.deepEqual(controls(ui), controls(same), 'nothing is taken away from it');
+  ui.drop('AI212', 'Thu', PERIODS[0]);
+  assert.equal(text(ui.$('examRunTerm')), line, 'edited, it is still of its term');
+  // Load Courses starts a new timetable: of the running term.
+  ui.$('loadCoursesBtn').click();
+  await settled();
+  assert.equal(text(ui.$('examRunTitle')), TEXT.newTitle);
+  assert.equal(ui.$('examRunTerm').hidden, true);
+  assert.equal(text(ui.$('examCoursesTerm')), '1448/2');
+});
+
+test('a timetable that does not say its term is given none', async t => {
+  const ui = await page(t, { run: { ...savedRun(), exam_term: '' } });
+  await ui.open();
+  assert.equal(ui.$('examRunTerm').hidden, true);
+  assert.equal(text(ui.$('examCoursesTerm')), '—');
 });
 
 // ── The menus ────────────────────────────────────────────────

@@ -66,7 +66,7 @@ function savedRun({ days = DAYS, places = PLACES, locks = LOCKS, pinned = [] } =
   }));
   return {
     ok: true, run_id: RUN_ID, run_revision: 0, label: 'Spring finals', primary_status: 'clean', status_flags: [],
-    input_fingerprint: 'setup-inputs', enrollment_source: 'scraper_timetable', assign_rooms: true,
+    input_fingerprint: 'setup-inputs', enrollment_source: 'scraper_timetable', exam_term: '1448/1', running_term: '1448/1', assign_rooms: true,
     courses: schedule.map(entry => entry.course_code), courses_count: schedule.length, students_count: 168,
     schedule, slots, enrollment_scope: SCOPE,
     credit_map: Object.fromEntries(schedule.map(entry => [entry.course_code, entry.credit_hours])),
@@ -150,7 +150,7 @@ async function page(t, { run = null, filters = null } = {}) {
     }
     // A fresh copy each time: the page edits what it is given.
     if (run && url === `/ops/exam-timetable/${run.run_id}/`) return reply(JSON.parse(JSON.stringify(run)));
-    if (url === '/ops/exam-timetable/preview-courses/') return reply({ ok: true, courses: COURSES });
+    if (url === '/ops/exam-timetable/preview-courses/') return reply({ ok: true, term: '1448/1', courses: COURSES });
     // Build never runs here. A Build request is refused, and the tests count them.
     if (url === '/ops/exam-timetable/build/') return reply({ ok: false, error: 'Fixture ends at request validation' }, 400);
     if (String(url).split('?')[0] === '/ops/exam-timetable/jobs/active/') return reply({ ok: true, job: null });

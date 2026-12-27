@@ -73,7 +73,7 @@ function savedRun() {
   return {
     // Saved in place after it was created: "saved" is the later time.
     ok: true, run_id: 17, label: 'Final v3', created_at: '2026-09-20T08:00:00', saved_at: '2026-09-23T21:10:00', primary_status: 'clean', status_flags: [],
-    input_fingerprint: 'reviewed-inputs', enrollment_source: 'scraper_timetable',
+    input_fingerprint: 'reviewed-inputs', enrollment_source: 'scraper_timetable', exam_term: '1448/1', running_term: '1448/1',
     courses: COURSES.map(course => course.course_code), courses_count: 6, students_count: 66,
     schedule: COURSES.map(course => ({ ...course, ...slotOf(course.course_code), rooms: rooms[course.course_code] })),
     slots, qa: { max_per_day: 2 }, enrollment_scope: { programs: ['AI', 'CS', 'CS2', 'IS'], sections: ['F', 'M'] }, pinned: [],
@@ -243,7 +243,7 @@ async function page(t, { run = savedRun(), server = exportServer(), browserFocus
     if (url === '/ops/exam-timetable/filters/') data = { ok: true, programs: ['AI', 'CS', 'CS2', 'IS'], sections: ['F', 'M'] };
     else if (url.startsWith('/ops/exam-timetable/list/')) data = { ok: true, runs: [{ id: 17, label: run.label }] };
     else if (url === '/ops/exam-timetable/17/') data = run;
-    else if (url === '/ops/exam-timetable/preview-courses/') data = { ok: true, courses: COURSES };
+    else if (url === '/ops/exam-timetable/preview-courses/') data = { ok: true, term: '1448/1', courses: COURSES };
     else if (String(url).split('?')[0] === '/ops/exam-timetable/jobs/active/') data = { ok: true, job: null };
     else {
       const error = new Error(`Unexpected HTTP request: ${url}`);
@@ -642,10 +642,8 @@ test('a period whose exams have no room offers no room, and One room waits with 
 test('a refused run says why, shows no counts, and never downloads', async t => {
   for (const [answer, message] of [
     [json({ ok: false, code: 'rebuild_required', error: 'x' }), say('Rebuild and save this timetable to export student data.', 'أعد بناء هذا الجدول واحفظه لتصدير بيانات الطلاب.')],
-    [json({ ok: false, code: 'lists_unavailable', error: 'x' }), say('No student timetables have been imported for this term.', 'لم تُستورد الجداول الدراسية للطلاب لهذا الفصل.')],
-    [json({ ok: false, code: 'lists_term_mismatch', error: 'x', live_term: ['1448', '2'], saved_term: ['1448', '1'] }),
-      say("Student lists can't be exported for this timetable: the imported student timetables are for 1448 term 2 and this exam timetable is for 1448 term 1.",
-        'لا يمكن تصدير قوائم الطلاب لهذا الجدول: الجداول الدراسية المستوردة تخص الفصل 2 من عام 1448، وجدول الاختبارات هذا يخص الفصل 1 من عام 1448.')],
+    [json({ ok: false, code: 'lists_unavailable', error: 'x', term: ['1448', '1'] }),
+      say('No student timetables have been imported for 1448 term 1.', 'لم تُستورد الجداول الدراسية للطلاب في الفصل 1 من عام 1448.')],
     [json({ ok: false, code: 'not_found', error: 'Run not found' }, 404), say('This saved timetable was deleted.', 'حُذف هذا الجدول المحفوظ.')],
   ]) {
     const server = exportServer();
