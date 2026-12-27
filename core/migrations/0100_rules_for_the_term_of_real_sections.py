@@ -3,8 +3,8 @@
 A draft timetable's own rows carry none: they are of the term of the timetable.
 
 Once the sections of a second term are loaded this cannot be taken back: the old rule, one
-course and label at all, does not hold for them. Clear the sections of that term first (the
-data screen does it term by term), after a backup, and only then go back to an older program.
+course and label at all, does not hold for them. Take that term out first, its sections and its
+teacher links, and only then go back to an older program: docs/CHANGE-OF-TERM.md has the steps.
 """
 
 from django.db import migrations, models

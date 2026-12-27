@@ -826,7 +826,7 @@ class TermSection(models.Model):
 
 
 class TermSectionProgram(models.Model):
-    """Programme membership for a global current-term section.
+    """Programme membership for a real section.
 
     A section may serve more than one programme, so programme ownership is a
     normalized link instead of a comma-separated field on ``TermSection``.
