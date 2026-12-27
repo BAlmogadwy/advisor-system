@@ -337,8 +337,8 @@
   the courses of this term as passed.
 - **Consequences:** "My courses", the plan map, the page of a course and the home page's card
   on the course that opens the most show the whole plan, not one term, and still count the courses being studied, on
-  purpose. The staff planner opens with the strict rule and keeps its switch, and the staff's
-  reports keep theirs. The staff's chat counts who can take a course (`course_eligibility`) with the
+  purpose. The staff planner opens with the strict rule (for a later term with the relaxed one,
+  ADR-023) and keeps its switch, and the staff's reports keep theirs. The staff's chat counts who can take a course (`course_eligibility`) with the
   courses being studied, because it also answers questions about planning sections.
 
 ## ADR-019: Finished updates go live together, once every evening
@@ -409,3 +409,36 @@
   3,885 of 3,901 students (3,730 before); it stays a plan made term by term, not a search. The
   recommender (`recommender.py`) is untouched, so the lists of suggested courses, and the running
   term of a forecast that starts from them, still name a GSE or FE only in the term of the plan.
+
+## ADR-023: Real sections belong to a term, and a term is changed in two steps
+- **Decision:** A real section (one of no draft timetable) and the teacher link of one name the
+  term they run in, and the sections of two terms can be on file side by side.
+  `core/services/real_sections.py` is the one door to them: every question it answers names a
+  term, or says that it means all of them. Two settings say which term is meant. What is
+  studied now, registered now and examined goes by the **running** term. What is chosen,
+  suggested, planned and forecast goes by the **planning** term. A change of term is therefore two
+  changes, weeks apart: the planning term moves when the next term's sections are loaded, the
+  running term when its classes start.
+- **Status:** Accepted
+- **Date:** 2026-12-27
+- **Rationale:** The table held the sections of one term and nothing on them said of which. Course
+  and label (CS301 M1) come back every term, so loading the next one would have written its times
+  over the classes that students are registered in, and in the weeks of their final exams, because
+  the registrar opens the next term before the running one is over.
+- **Consequences:**
+  - For a plan of a later term than the running one, the courses being studied now count as
+    done: in the planners, the suggestions, "Missing High Priority" and the graduation forecasts.
+    The pages say so and name them. The staff planner and the dashboard open with that rule and keep
+    their switch. In the running term only passed courses open others, as before (ADR-018).
+  - A read of the students' pages is for one term. A page of another term is refused. The marks
+    on it are taken whatever the term; what is being studied and the registered hours are taken for the
+    running term alone. An empty timetable names no term, so while two terms are open it is not
+    used for the running one.
+  - A saved exam timetable stays with the term its students were counted in, and refuses the lists
+    of another. A file for publishing holds one term.
+  - A teacher is linked to a section of one term, so nobody's hours of one term count in the next.
+  - `tests/test_real_sections_name_their_term.py` fails for new code that reads real sections, their
+    registrations or their teachers past the one door.
+  - Migration `0100` cannot be taken back while two terms are on file, nor may an older program run
+    on them. Going back means taking the new term out first:
+    [docs/CHANGE-OF-TERM.md](docs/CHANGE-OF-TERM.md), which also has the steps of the change.

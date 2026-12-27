@@ -163,6 +163,26 @@ dashboard shows the eligible and excluded counts before Start is enabled.
 Malformed records that otherwise fall inside the reviewed scope block the
 entire run instead of being silently skipped.
 
+## Which term a run reads
+
+A run reads one term: the running one, or the next when it is named. On the dashboard's
+scraping panel it is the field **Term**; on the command line `--year 1448 --term 2`. Any other
+term is refused.
+
+The portal shows one timetable for a student and says on it of which term it is. A page of
+another term than the run's is *refused*, and nothing of it is written. So one student who is read first
+shows whether the portal has moved on to the next term already.
+
+| What the page says | A run of the running term | A run of the next term |
+|---|---|---|
+| Results of the study plan | written | written: a course passed now is passed |
+| Courses being studied, registered hours | written | left as they are: they are the running term's |
+| The registered sections | those of the running term | those of the next term, beside the running one's |
+| No timetable at all | while only one term is open: the student has none. While the next one is planned: not used, because the page does not say of which term it is | the student has none in the next term |
+
+The last lines of a run say how many empty pages were not used. `docs/CHANGE-OF-TERM.md` has the days on
+which each term is read.
+
 ## Snapshot approval
 
 The roster summary issues a short-lived signed approval. Start recomputes the
