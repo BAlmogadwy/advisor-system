@@ -13,7 +13,7 @@ from django.contrib.auth.models import User
 from django.test import Client
 from django.urls import reverse
 
-from core.models import TermSection
+from core.models import Course, TermSection
 from core.services import real_sections, student_otp
 from core.services.advisor_presentations import graduation_presentation_from_tool_results
 from core.services.advisor_principal import AdvisorPrincipal
@@ -367,7 +367,7 @@ def test_state_b_a_remote_model_gets_the_two_weeks_without_the_teachers():
 
 SEARCHES = {
     "my_clash_free_sections": {"course_codes": ["TW201", "TW202"]},
-    "recommend_feasible_course_addition": {},
+    "recommend_feasible_course_addition": {"candidate_courses": ["TW202"]},
     "rank_current_course_drop_impact": {},
 }
 BUILDERS = {
@@ -379,7 +379,7 @@ BUILDERS = {
 @pytest.mark.parametrize(
     ("state", "of_the_term", "found"),
     [
-        ("A", "M1", ["M13 M14", "M14 M15", "M11 M12"]),
+        ("A", "M1", ["M13 M14", "M14", "M11 M12"]),
         ("B", "M2", ["M21 M22 M23", "M22 M23", "M24"]),
     ],
 )
@@ -464,6 +464,8 @@ def test_state_b_a_course_registered_for_the_next_term_is_not_one_to_add():
     in_state("B")
     advice = ask("recommend_feasible_course_addition")
     assert "TW203" not in json.dumps(advice)
+    # Its own choice is of that term alone. M21 is in it where TW102 counts as passed by then.
+    assert {"M22", "M23"} <= labels(advice) <= {"M21", "M22", "M23"}
     named = ask("recommend_feasible_course_addition", candidate_courses=["TW203"])
     (reason,) = named["excluded_candidates"]
     assert reason["reason_code"] == "ALREADY_REGISTERED"
@@ -680,11 +682,13 @@ def test_state_b_a_change_is_tried_in_the_term_it_is_about(changes, starts):
 
 def test_state_b_a_change_before_the_registration_is_read_starts_from_what_is_recommended():
     in_state("B")
+    # A course of no plan: nothing but its own record says whether it can be added.
+    Course.objects.create(course_code="TW900", description="COURSE TW900", credit_hours=3)
     tried = ask(
         "graduation_progress",
         NOW_ONLY,
         planning_baseline_kind=REGISTERED_TIMETABLE,
-        add_current_courses=["TW102"],
+        add_current_courses=["TW900"],
     )
     assert (tried["scenario_term"], tried["planning_baseline_kind"]) == (
         2,
@@ -698,6 +702,24 @@ def test_state_b_a_change_before_the_registration_is_read_starts_from_what_is_re
         ("Arabic", "الجدول المسجّل"),
     ):
         assert words not in said(language, tried)
+
+
+ADDED_WHILE_STUDIED = {
+    "English": "TW102 is being studied now and counts as passed by then, so it cannot be added.",
+    "Arabic": "TW102 قيد الدراسة الآن ويُعد مجتازًا حينها، فلا يمكن إضافته.",
+}
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
+def test_state_b_a_change_that_adds_a_course_being_studied_is_refused_with_the_reason(language):
+    in_state("B")
+    tried = ask("graduation_progress", add_current_courses=["TW102"])
+    # The forecast's own refusal of it, as the staff's graduation page gets it.
+    tried["what_if"] = {
+        "valid": False,
+        "validation_errors": [{"kind": "ALREADY_STUDYING", "course_code": "TW102"}],
+    }
+    assert f"- {ADDED_WHILE_STUDIED[language]}\n" in said(language, tried)
 
 
 def test_state_b_a_comparison_before_the_registration_is_read_starts_where_the_page_does():

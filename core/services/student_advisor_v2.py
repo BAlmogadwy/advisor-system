@@ -3995,6 +3995,7 @@ def _what_if_error_text(error: dict[str, Any], language: str) -> str:
                 f"{code} مدرج بالفعل ضمن المقررات المرجعية المستخدمة في المحاكاة."
             ),
             "ALREADY_PASSED": f"تظهر حالة {code} في السجل الأكاديمي على أنها «مجتاز».",
+            "ALREADY_STUDYING": f"{code} قيد الدراسة الآن ويُعد مجتازًا حينها، فلا يمكن إضافته.",
             "COURSE_NOT_ON_FILE": f"لا توجد بيانات مقرر موثوقة للرمز {code}.",
             "COURSE_CREDITS_UNKNOWN": f"عدد الساعات المعتمدة للمقرر {code} غير معروف.",
             "ELECTIVE_PLACEHOLDER_NOT_A_COURSE": (
@@ -4026,6 +4027,9 @@ def _what_if_error_text(error: dict[str, Any], language: str) -> str:
         "NOT_IN_CURRENT_TIMETABLE": f"{code} is not in the planning-baseline timetable.",
         "ALREADY_IN_CURRENT_TIMETABLE": f"{code} is already in the planning baseline.",
         "ALREADY_PASSED": f"{code} is recorded as passed.",
+        "ALREADY_STUDYING": (
+            f"{code} is being studied now and counts as passed by then, so it cannot be added."
+        ),
         "COURSE_NOT_ON_FILE": f"No reliable course record was found for {code}.",
         "COURSE_CREDITS_UNKNOWN": f"The credit value for {code} is unknown.",
         "ELECTIVE_PLACEHOLDER_NOT_A_COURSE": f"{code} is an elective slot, not a concrete course.",
