@@ -21,7 +21,6 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.db import connection
 
-from core.management.commands import export_student_delta as export_command
 from core.models import (
     AcademicAdvisor,
     Course,
@@ -33,7 +32,7 @@ from core.models import (
     StudentCourse,
     UserScope,
 )
-from core.services import people_names
+from core.services import delta_files, people_names
 from core.services import student_delta_import as importer
 from core.services.student_delta import (
     StudentDeltaError,
@@ -331,7 +330,7 @@ def test_export_leaves_out_of_scope_students_and_refuses_the_live_database(tmp_p
     assert [item["student_id"] for item in document["students"]] == [A]
     assert document["summary"]["students_out_of_scope"] == 2
 
-    monkeypatch.setattr(export_command, "configured_live_sqlite_path", lambda: target)
+    monkeypatch.setattr(delta_files, "configured_live_sqlite_path", lambda: target)
     with pytest.raises(CommandError, match="not the live local database"):
         call_command(
             "export_student_delta", str(tmp_path / "baseline.json"), str(target), str(artifact)

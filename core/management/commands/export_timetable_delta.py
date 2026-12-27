@@ -1,206 +1,146 @@
 from __future__ import annotations
 
 import hashlib
-import os
-import tempfile
 from argparse import ArgumentParser
 from pathlib import Path
 from typing import Any
-from urllib.parse import unquote, urlsplit
 
-from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 
+from core.services.delta_files import (
+    DeltaFileError,
+    frozen_copy,
+    refuse_protected_destinations,
+    write_file_with_sidecar,
+)
+from core.services.real_sections import Term, as_term
+from core.services.timetable_baseline import load_timetable_baseline
 from core.services.timetable_delta import (
+    LEFT_OUT,
+    PROGRAMMES,
+    REGISTRAR_SOURCE,
+    CapturedTimetableState,
     TimetableDeltaError,
     build_timetable_delta,
     canonical_json_bytes,
     capture_sqlite_timetable_state,
-    same_file,
-    validate_frozen_snapshot,
+    summary_lines,
 )
-
-
-def _sidecar_path(output_path: Path) -> Path:
-    return output_path.with_name(f"{output_path.name}.sha256")
-
-
-def _lock_path(output_path: Path) -> Path:
-    return output_path.with_name(f".{output_path.name}.export.lock")
-
-
-def _configured_live_sqlite_path() -> Path | None:
-    database = settings.DATABASES.get("default") or {}
-    if database.get("ENGINE") != "django.db.backends.sqlite3":
-        return None
-    name = str(database.get("NAME") or "")
-    if not name or name == ":memory:":
-        return None
-    if name.startswith("file:"):
-        parsed = urlsplit(name)
-        if "mode=memory" in parsed.query:
-            return None
-        raw_path = unquote(parsed.path)
-        if os.name == "nt" and raw_path.startswith("/") and len(raw_path) > 2:
-            raw_path = raw_path[1:]
-        return Path(raw_path).expanduser().resolve() if raw_path else None
-    return Path(name).expanduser().resolve()
-
-
-def _validate_sources(base_path: Path, target_path: Path) -> tuple[Path, Path]:
-    base = validate_frozen_snapshot(base_path)
-    target = validate_frozen_snapshot(target_path)
-    if same_file(base, target):
-        raise TimetableDeltaError("Baseline and target must be distinct frozen snapshots.")
-    live_database = _configured_live_sqlite_path()
-    if live_database is not None and live_database.exists():
-        if same_file(base, live_database) or same_file(target, live_database):
-            raise TimetableDeltaError(
-                "Export from separate frozen SQLite copies, not the live local database."
-            )
-    return base, target
-
-
-def _same_resolved_path(left: Path, right: Path) -> bool:
-    if left == right:
-        return True
-    if left.exists() and right.exists():
-        return same_file(left, right)
-    return False
-
-
-def _validate_destination_paths(
-    output_path: Path,
-    sidecar_path: Path,
-    *,
-    base_path: Path,
-    target_path: Path,
-) -> None:
-    protected = [base_path, target_path]
-    live_database = _configured_live_sqlite_path()
-    if live_database is not None:
-        protected.append(live_database)
-    for candidate in (output_path, sidecar_path, _lock_path(output_path)):
-        if any(_same_resolved_path(candidate, protected_path) for protected_path in protected):
-            raise TimetableDeltaError(
-                "Artifact output and SHA-256 sidecar must not overwrite a source snapshot "
-                "or the configured live SQLite database."
-            )
-
-
-def _write_artifacts(
-    output_path: Path,
-    payload: bytes,
-    sidecar_path: Path,
-    sidecar_payload: bytes,
-    *,
-    force: bool,
-) -> None:
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    lock_path = _lock_path(output_path)
-    try:
-        lock_fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-    except FileExistsError as exc:
-        raise CommandError(
-            "Another timetable-delta export is active for this destination."
-        ) from exc
-
-    temporary_paths: list[Path] = []
-    try:
-        os.close(lock_fd)
-        if not force and (output_path.exists() or sidecar_path.exists()):
-            raise CommandError(
-                "Timetable delta already exists; pass --force to replace both files."
-            )
-
-        with tempfile.NamedTemporaryFile(
-            prefix=f".{output_path.name}.",
-            suffix=".tmp",
-            dir=output_path.parent,
-            delete=False,
-        ) as handle:
-            output_tmp = Path(handle.name)
-            handle.write(payload)
-            handle.flush()
-            os.fsync(handle.fileno())
-        temporary_paths.append(output_tmp)
-
-        with tempfile.NamedTemporaryFile(
-            prefix=f".{sidecar_path.name}.",
-            suffix=".tmp",
-            dir=output_path.parent,
-            delete=False,
-        ) as handle:
-            sidecar_tmp = Path(handle.name)
-            handle.write(sidecar_payload)
-            handle.flush()
-            os.fsync(handle.fileno())
-        temporary_paths.append(sidecar_tmp)
-
-        os.replace(sidecar_tmp, sidecar_path)
-        temporary_paths.remove(sidecar_tmp)
-        # Publish the artifact last: its presence is the commit marker. A failed
-        # sidecar replace therefore cannot expose a new artifact with a stale or
-        # missing digest file.
-        os.replace(output_tmp, output_path)
-        temporary_paths.remove(output_tmp)
-        try:
-            os.chmod(output_path, 0o600)
-            os.chmod(sidecar_path, 0o600)
-        except OSError:
-            # Windows ACLs, rather than POSIX mode bits, control the final access.
-            pass
-    finally:
-        for path in temporary_paths:
-            path.unlink(missing_ok=True)
-        lock_path.unlink(missing_ok=True)
 
 
 class Command(BaseCommand):
     help = (
-        "Compare two separate frozen SQLite snapshots and export a deterministic, "
-        "natural-key timetable delta. This command never reads or writes the live database."
+        "Compare ONE term of a FROZEN SQLite copy of the local database with the baseline that "
+        "the live site wrote for it (export_timetable_baseline), and write what has to change "
+        "online, for import_timetable_delta. Never reads or writes the live database. The file "
+        "holds student numbers and the sections of each, no names."
     )
 
     def add_arguments(self, parser: ArgumentParser) -> None:
-        parser.add_argument("baseline", help="Frozen SQLite snapshot matching the online baseline.")
-        parser.add_argument("target", help="Newer frozen SQLite snapshot to publish.")
-        parser.add_argument("output", help="Destination JSON artifact path.")
+        parser.add_argument("--year", required=True, help="Academic year of the term, as 1448.")
+        parser.add_argument("--term", required=True, choices=("1", "2", "3"), help="The term.")
+        parser.add_argument(
+            "--baseline",
+            required=True,
+            help="Baseline JSON written on the live site by export_timetable_baseline.",
+        )
+        parser.add_argument(
+            "--target", required=True, help="Frozen SQLite copy of the local database."
+        )
+        parser.add_argument("--output", required=True, help="Destination delta JSON path.")
+        parser.add_argument(
+            "--left-with-none",
+            type=int,
+            default=0,
+            metavar="NUMBER",
+            help="How many students lose every registration of the term that they have online. "
+            "Where there are any, the command says how many and stops until you name the number.",
+        )
         parser.add_argument(
             "--force",
             action="store_true",
-            help="Atomically replace an existing artifact and SHA-256 sidecar.",
+            help="Atomically replace an existing delta and its SHA-256 sidecar.",
         )
 
     def handle(self, *args: Any, **options: Any) -> None:
         output_path = Path(str(options["output"])).expanduser().resolve()
-        sidecar_path = _sidecar_path(output_path)
+        baseline_path = Path(str(options["baseline"])).expanduser().resolve()
         try:
-            base_path, target_path = _validate_sources(
-                Path(str(options["baseline"])), Path(str(options["target"]))
-            )
-            _validate_destination_paths(
+            term = as_term(options["year"], options["term"])
+            target_path = frozen_copy(Path(str(options["target"])))
+            refuse_protected_destinations(output_path, protected=[baseline_path, target_path])
+            baseline = load_timetable_baseline(baseline_path)
+            target = capture_sqlite_timetable_state(target_path, term)
+            artifact = build_timetable_delta(baseline, target)
+            self._say(term, artifact, target)
+            _refuse_to_empty_weeks_unasked(term, artifact, options["left_with_none"])
+            if not any(artifact["expected_operations"].values()):
+                raise TimetableDeltaError(
+                    f"Nothing to publish: what can be sent of term {term} is online already."
+                )
+            payload = canonical_json_bytes(artifact) + b"\n"
+            digest = hashlib.sha256(payload).hexdigest()
+            sidecar = write_file_with_sidecar(
                 output_path,
-                sidecar_path,
-                base_path=base_path,
-                target_path=target_path,
+                payload,
+                digest,
+                force=bool(options["force"]),
+                label="timetable delta",
             )
-            base = capture_sqlite_timetable_state(base_path)
-            target = capture_sqlite_timetable_state(target_path)
-            artifact = build_timetable_delta(base, target)
-        except TimetableDeltaError as exc:
+        except (ValueError, DeltaFileError) as exc:
             raise CommandError(str(exc)) from exc
-
-        payload = canonical_json_bytes(artifact) + b"\n"
-        digest = hashlib.sha256(payload).hexdigest()
-        _write_artifacts(
-            output_path,
-            payload,
-            sidecar_path,
-            f"{digest}\n".encode("ascii"),
-            force=bool(options["force"]),
-        )
         self.stdout.write(
-            self.style.SUCCESS(f"Exported timetable delta to {output_path} (sha256={digest}).")
+            self.style.SUCCESS(
+                f"Exported the timetable delta of term {term} to {output_path} (sha256={digest})."
+            )
         )
-        self.stdout.write(f"SHA-256 sidecar: {sidecar_path}")
+        self.stdout.write(f"SHA-256 sidecar: {sidecar}")
+        self.stdout.write(
+            "The file holds student numbers: keep it out of Git and delete it after the import."
+        )
+
+    def _say(self, term: Term, artifact: dict[str, Any], target: CapturedTimetableState) -> None:
+        lines = summary_lines(term, artifact["expected_operations"])
+        for title, texts, counts in (
+            ("Programmes:", PROGRAMMES, artifact["metadata"]["programmes"]),
+            ("Left as it is online:", LEFT_OUT, artifact["metadata"]["left_out"]),
+        ):
+            said = [f"  {counts[name]} {text}" for name, text in texts.items() if counts[name]]
+            lines += [title, *said] if said else []
+        registered = {
+            link["student_id"]
+            for link in target.state["student_term_sections"]
+            if link["source"] == REGISTRAR_SOURCE
+        }
+        without = len(target.student_roster.keys() - registered)
+        if without:
+            lines.append(
+                f"{without} of the {len(target.student_roster)} student(s) in the local copy have "
+                f"no registration of term {term} there: they have none, or their page of this "
+                "term was not read."
+            )
+        for line in lines:
+            self.stdout.write(line)
+
+
+def _refuse_to_empty_weeks_unasked(term: Term, artifact: dict[str, Any], named: int) -> None:
+    """Nobody loses a whole week because their page was not read.
+
+    A read takes away the timetable of a student whose page shows none, and leaves no mark that
+    the page was read. So the copy looks the same for a student who dropped everything and for
+    one whose page nobody has read for this term.
+    """
+
+    count = artifact["expected_operations"]["students_left_with_none"]
+    if count == named:
+        return
+    if not count:
+        raise TimetableDeltaError("This file leaves nobody with none: drop --left-with-none.")
+    raise TimetableDeltaError(
+        f"{count} student(s) have registrations of term {term} online and none in the local copy: "
+        "this file would take their whole week away. The copy does not say why. They may have "
+        "dropped everything: the portal shows an empty timetable. Or their page of this term was "
+        "not read: they were in no run, the portal still showed another term, or the read failed "
+        "(data/failed_scrapes.csv has those of the last run). Read their pages again first. If "
+        f"the number is right, run this again with --left-with-none {count}."
+    )

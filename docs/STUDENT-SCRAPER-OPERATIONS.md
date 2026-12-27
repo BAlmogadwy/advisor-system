@@ -69,9 +69,10 @@ student delta (`export_student_baseline`, `export_student_delta`,
 `import_student_delta`): see "Production-safe student delta sync" in
 `RELEASE_RUNBOOK.md`.
 
-It carries students and transcripts, never sections. Which sections the registrar has closed
-is known from the registrar's page alone: upload it on the Sections Import page of each site,
-the local one and the live one.
+It carries students and transcripts, never sections. The registrations go online after it in a
+file of their own, one term at a time: "Production-safe timetable delta sync" in the same runbook.
+Which sections the registrar has closed is known from the registrar's page alone: upload it on
+the Sections Import page of each site, the local one and the live one.
 
 ### Advisors: what a scrape stores, and what comes next
 

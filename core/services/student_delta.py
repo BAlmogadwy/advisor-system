@@ -45,8 +45,10 @@ from core.services.people_names import TEACHER_SCREEN, name_key
 from core.services.scrape_student_source import PORTAL_PROGRAMS, PORTAL_STUDENT_ID_PATTERN
 from core.services.timetable_delta import (
     CANONICALIZATION_VERSION,
+    MIGRATION_APP,
     TimetableDeltaError,
     canonical_json_bytes,
+    migration_metadata,
     snapshot_fingerprint,
     validate_frozen_snapshot,
 )
@@ -56,7 +58,6 @@ DELTA_SCHEMA_VERSION = "academic_student_delta.v2"
 RECORD_SCHEMA_VERSION = "academic_student_record.v1"
 BASE_STATE_SCHEMA_VERSION = "academic_student_base_state.v1"
 EXPORTER_VERSION = "1"
-MIGRATION_APP = "core"
 MAX_BASELINE_BYTES = 8 * 1024 * 1024
 MAX_ARTIFACT_BYTES = 64 * 1024 * 1024
 UNRESOLVED_ADVISOR_PREFIX = "id:"
@@ -240,16 +241,6 @@ def base_state_sha256(pairs: Iterable[tuple[int, str | None]]) -> str:
 
     students = sorted([int(student_id), fingerprint] for student_id, fingerprint in pairs)
     return sha256_hex({"schema_version": BASE_STATE_SCHEMA_VERSION, "students": students})
-
-
-def migration_metadata(names: Iterable[str]) -> dict[str, Any]:
-    applied = sorted(str(name) for name in names)
-    return {
-        "app": MIGRATION_APP,
-        "applied_count": len(applied),
-        "applied_sha256": sha256_hex(applied),
-        "highest_name": applied[-1] if applied else "",
-    }
 
 
 # --------------------------------------------------------------------------- the live database

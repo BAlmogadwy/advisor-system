@@ -9,7 +9,7 @@ from django.core.management.base import BaseCommand, CommandError
 
 from core.services.delta_files import (
     DeltaFileError,
-    configured_live_sqlite_path,
+    frozen_copy,
     refuse_protected_destinations,
     write_file_with_sidecar,
 )
@@ -20,7 +20,7 @@ from core.services.student_delta import (
     capture_sqlite_target,
     load_student_baseline,
 )
-from core.services.timetable_delta import TimetableDeltaError, same_file, validate_frozen_snapshot
+from core.services.timetable_delta import TimetableDeltaError
 
 
 class Command(BaseCommand):
@@ -44,16 +44,7 @@ class Command(BaseCommand):
         output_path = Path(str(options["output"])).expanduser().resolve()
         baseline_path = Path(str(options["baseline"])).expanduser().resolve()
         try:
-            target_path = validate_frozen_snapshot(Path(str(options["target"])))
-            live_database = configured_live_sqlite_path()
-            if (
-                live_database is not None
-                and live_database.exists()
-                and same_file(target_path, live_database)
-            ):
-                raise StudentDeltaError(
-                    "Export from a separate frozen SQLite copy, not the live local database."
-                )
+            target_path = frozen_copy(Path(str(options["target"])))
             refuse_protected_destinations(output_path, protected=[baseline_path, target_path])
             baseline = load_student_baseline(baseline_path)
             target = capture_sqlite_target(target_path)

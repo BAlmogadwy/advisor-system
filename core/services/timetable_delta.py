@@ -1,37 +1,131 @@
+"""The scraped registrations of ONE term, carried from the scraping computer to the live site.
+
+The portal does not let the server in, so the students' timetables are read on a local computer.
+Three commands bring them online, in this order:
+
+1. ``export_timetable_baseline`` runs on the live site and writes what is on file there for the
+   term (``core.services.timetable_baseline``).
+2. ``export_timetable_delta`` runs on the scraping computer. It compares that file with a FROZEN
+   copy of the local database and writes what has to change online.
+3. ``import_timetable_delta`` (``core.services.timetable_delta_import``) checks the file against
+   the live site and applies it. Without ``--apply`` it only says what it would do.
+
+WHAT TRAVELS. The sections that the scraped registrations of the term use, with their times and
+rooms, and the complete registrations of every student whose set differs. A section takes the
+programmes that the local copy has for it only where the live site has none of its own: what an
+import or a person gave it online stays.
+
+WHAT DOES NOT. Anything of another term, a section that nobody is registered in, who teaches, and
+the mark that a section is closed. Those come from the college's page, which is read into each
+site by itself. A student whose record differs on the two sides is left out too, and so is one
+who is on one side only: the student records travel first (``core.services.student_delta``).
+"""
+
 from __future__ import annotations
 
 import hashlib
 import json
 import os
+import re
 import sqlite3
-from collections import Counter
+from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-DELTA_SCHEMA_VERSION = "academic_timetable_delta.v1"
-STATE_SCHEMA_VERSION = "academic_timetable_state.v1"
+from core.services.real_sections import Term, as_term
+
+DELTA_SCHEMA_VERSION = "academic_timetable_delta.v2"
+STATE_SCHEMA_VERSION = "academic_timetable_state.v2"
 CANONICALIZATION_VERSION = "json-sort-keys-ascii-v1"
-EXPORTER_VERSION = "1"
-REGISTRAR_ACADEMIC_YEAR = "1448"
-REGISTRAR_TERM = "1"
+EXPORTER_VERSION = "2"
+MIGRATION_APP = "core"
 REGISTRAR_SOURCE = "scraper_timetable"
+MEETING_DAYS = frozenset({"SUN", "MON", "TUE", "WED", "THU"})
+MEETING_FIELDS = (
+    "day",
+    "start_time",
+    "end_time",
+    "building",
+    "floor_wing",
+    "room",
+    "instructor",
+)
+_CLOCK = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
+
+#: Whose programmes the sections of a file have: its counts under ``programmes``, and what the
+#: export says of each.
+PROGRAMMES = {
+    "new_sections_take": "new section(s) take the programmes of the local copy.",
+    "sections_without_take": (
+        "section(s) that have no programme of their own online take those of the local copy."
+    ),
+    "sections_keep_theirs": (
+        "section(s) keep the programmes they have online; the local copy has others."
+    ),
+}
+#: What a file leaves as it is online: its counts under ``left_out``, and what the export says of
+#: each.
+LEFT_OUT = {
+    "students_not_online": (
+        "student(s) are not on production's list. Send the student records first."
+    ),
+    "students_not_in_the_copy": "student(s) are not in the local copy.",
+    "students_without_programme": "student(s) have no programme, here or online.",
+    "students_programme_differs": (
+        "student(s) have another programme online. Send the student records first."
+    ),
+    "students_side_differs": (
+        "student(s) are on the other side online. Send the student records first."
+    ),
+    "students_status_differs": (
+        "student(s) have another status online. Send the student records first."
+    ),
+    "registrations_not_added": "registration(s) of these students are not added.",
+    "registrations_not_removed": "registration(s) of these students are not removed.",
+    "registrations_of_other_sources": (
+        "registration(s) differ and were not scraped (an expected plan, an entry by hand)."
+    ),
+    "sections_without_times": "section(s) have a time online and none in the local copy: it stays.",
+    "sections_not_online": (
+        "section(s) of the local copy are not online, and nobody in the file is registered in "
+        "them: the college's page brings them."
+    ),
+    "sections_only_online": "section(s) online are not in the local copy.",
+}
+
+SectionKey = tuple[str, str, str]
 
 
 class TimetableDeltaError(ValueError):
-    """Raised when a frozen timetable snapshot cannot produce a safe delta."""
+    """Raised when a term's timetables cannot be compared, written or published safely."""
 
 
 @dataclass(frozen=True)
 class CapturedTimetableState:
-    path: Path
+    """One term of a frozen copy of the local database."""
+
     fingerprint: dict[str, Any]
     migrations: dict[str, Any]
     state: dict[str, Any]
-    student_programs: dict[int, str]
     student_roster: dict[int, dict[str, str]]
+
+
+@dataclass(frozen=True)
+class TimetableBaseline:
+    """One term of the live site, as the live site wrote it."""
+
+    sha256: str
+    exported_at_utc: str
+    database_vendor: str
+    migrations: dict[str, Any]
+    state: dict[str, Any]
+    student_roster: dict[int, dict[str, str]]
+
+
+# --------------------------------------------------------------------------- canonical form
 
 
 def canonical_json_bytes(value: Any) -> bytes:
@@ -49,19 +143,29 @@ def canonical_json_bytes(value: Any) -> bytes:
         raise TimetableDeltaError("Timetable state is not canonical JSON data.") from exc
 
 
+def migration_metadata(names: Iterable[str]) -> dict[str, Any]:
+    applied = sorted(str(name) for name in names)
+    return {
+        "app": MIGRATION_APP,
+        "applied_count": len(applied),
+        "applied_sha256": hashlib.sha256(canonical_json_bytes(applied)).hexdigest(),
+        "highest_name": applied[-1] if applied else "",
+    }
+
+
 def normalise_section_key(
     course_code: object,
     course_number: object,
     section: object,
-) -> tuple[str, str, str]:
-    """Normalize the durable, cross-database identity of a global section."""
+) -> SectionKey:
+    """Normalize the durable, cross-database identity of a section within its term."""
 
     code = str(course_code or "").strip().upper()
     number = str(course_number or "").strip()
     section_name = str(section or "").strip().upper()
     if not code or not number or not section_name:
         raise TimetableDeltaError(
-            "Global section keys require nonblank course_code, course_number, and section."
+            "Section keys require nonblank course_code, course_number, and section."
         )
     return code, number, section_name
 
@@ -72,12 +176,40 @@ def derived_course_key(course_code: object, course_number: object) -> str:
     return f"{code}{number}".replace(" ", "").upper()
 
 
-def section_key_dict(key: tuple[str, str, str]) -> dict[str, str]:
+def section_key_dict(key: SectionKey) -> dict[str, str]:
     return {
         "course_code": key[0],
         "course_number": key[1],
         "section": key[2],
     }
+
+
+def registrar_link(student_id: int, key: SectionKey) -> dict[str, Any]:
+    """One scraped registration, as a term's state lists it."""
+
+    return {"student_id": student_id, **section_key_dict(key), "source": REGISTRAR_SOURCE}
+
+
+def roster_entry(row: Mapping[str, Any]) -> dict[str, str]:
+    """What must be the same of a student on both sides before their registrations travel."""
+
+    return {
+        "program": str(row["program"] or "").strip().upper(),
+        "section": str(row["section"] or "").strip().upper(),
+        "status": str(row["status"] or "").strip().lower(),
+    }
+
+
+def check_meeting_slot(meeting: Mapping[str, Any], label: str) -> None:
+    """A day from Sunday to Thursday, and a start before its end."""
+
+    if meeting["day"] not in MEETING_DAYS:
+        raise TimetableDeltaError(f"{label}.day must be a canonical SUN-THU code.")
+    for field in ("start_time", "end_time"):
+        if not _CLOCK.fullmatch(meeting[field]):
+            raise TimetableDeltaError(f"{label}.{field} must be a time in HH:MM format.")
+    if meeting["start_time"] >= meeting["end_time"]:
+        raise TimetableDeltaError(f"{label} start_time must be earlier than end_time.")
 
 
 def _sorted_records(records: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
@@ -86,21 +218,28 @@ def _sorted_records(records: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]
 
 
 def canonical_state_document(
+    term: Term,
     *,
     sections: Iterable[Mapping[str, Any]],
     programs: Iterable[Mapping[str, Any]],
     meetings: Iterable[Mapping[str, Any]],
     student_term_sections: Iterable[Mapping[str, Any]],
 ) -> dict[str, Any]:
-    """Build the timestamp- and PK-free state document hashed before import."""
+    """Build the timestamp- and PK-free state of one term, hashed before import."""
 
     return {
         "schema_version": STATE_SCHEMA_VERSION,
+        "academic_year": term.year,
+        "term": term.term,
         "sections": _sorted_records(sections),
         "programs": _sorted_records(programs),
         "meetings": _sorted_records(meetings),
         "student_term_sections": _sorted_records(student_term_sections),
     }
+
+
+def state_term(state: Mapping[str, Any]) -> Term:
+    return as_term(state.get("academic_year"), state.get("term"))
 
 
 def state_sha256(state: Mapping[str, Any]) -> str:
@@ -109,6 +248,7 @@ def state_sha256(state: Mapping[str, Any]) -> str:
     if state.get("schema_version") != STATE_SCHEMA_VERSION:
         raise TimetableDeltaError("Unsupported timetable state schema version.")
     canonical = canonical_state_document(
+        state_term(state),
         sections=_record_list(state, "sections"),
         programs=_record_list(state, "programs"),
         meetings=_record_list(state, "meetings"),
@@ -117,11 +257,121 @@ def state_sha256(state: Mapping[str, Any]) -> str:
     return hashlib.sha256(canonical_json_bytes(canonical)).hexdigest()
 
 
+def state_counts(state: Mapping[str, Any]) -> dict[str, int]:
+    return {
+        name: len(_record_list(state, name))
+        for name in ("sections", "programs", "meetings", "student_term_sections")
+    }
+
+
 def _record_list(state: Mapping[str, Any], name: str) -> list[Mapping[str, Any]]:
     value = state.get(name)
     if not isinstance(value, list) or any(not isinstance(item, Mapping) for item in value):
         raise TimetableDeltaError(f"Timetable state {name!r} must be a list of objects.")
     return value
+
+
+def observed_basis(
+    state: Mapping[str, Any], roster: Mapping[int, Mapping[str, str]]
+) -> tuple[str, dict[str, int]]:
+    """A digest of the programmes that the observed ones of the term's sections come from: those
+    of the students who are registered in the term."""
+
+    student_ids = sorted(
+        {int(link["student_id"]) for link in _record_list(state, "student_term_sections")}
+    )
+    records = [
+        {"student_id": one, "program": roster[one]["program"] if one in roster else ""}
+        for one in student_ids
+    ]
+    return hashlib.sha256(canonical_json_bytes(records)).hexdigest(), {
+        "students": len(records),
+        "missing_programs": sum(not record["program"] for record in records),
+    }
+
+
+# --------------------------------------------------------------------------- one term of a database
+
+
+def _section_identity(row: Mapping[str, Any]) -> SectionKey:
+    key = normalise_section_key(row["course_code"], row["course_number"], row["section"])
+    stored_course_key = str(row["course_key"] or "").replace(" ", "").upper()
+    expected_course_key = derived_course_key(key[0], key[1])
+    if stored_course_key != expected_course_key:
+        raise TimetableDeltaError(
+            "A section's stored course_key does not match course_code/course_number: "
+            f"{stored_course_key!r} != {expected_course_key!r}."
+        )
+    return key
+
+
+def timetable_state(
+    term: Term,
+    *,
+    sections: Iterable[Mapping[str, Any]],
+    programs: Iterable[Mapping[str, Any]],
+    meetings: Iterable[Mapping[str, Any]],
+    links: Iterable[Mapping[str, Any]],
+) -> dict[str, Any]:
+    """The state of one term from its rows in either database, the live one or a frozen copy.
+
+    The ids stay behind: a section is known by its label, so two that differ only in how they
+    are written cannot be told apart and are refused.
+    """
+
+    key_by_id: dict[int, SectionKey] = {}
+    labels: set[tuple[str, str]] = set()
+    section_records: list[dict[str, Any]] = []
+    for row in sections:
+        key = key_by_id[int(row["id"])] = _section_identity(row)
+        # By course_key, as the database has it: AI + 101 and A + I101 are one course there.
+        label = derived_course_key(key[0], key[1]), key[2]
+        if label in labels:
+            raise TimetableDeltaError(f"A section of the term is on file twice: {' '.join(label)}.")
+        labels.add(label)
+        section_records.append(
+            {
+                **section_key_dict(key),
+                "source_tag": row["source_tag"],
+                "course_name": row["course_name"],
+                "available_capacity": row["available_capacity"],
+                "registered_count": row["registered_count"],
+            }
+        )
+
+    program_records = [
+        {
+            **section_key_dict(key_by_id[int(row["term_section_id"])]),
+            "program_code": row["program"],
+            "assignment_source": row["assignment_source"],
+        }
+        for row in programs
+    ]
+    meeting_records: list[dict[str, Any]] = []
+    for row in meetings:
+        key = key_by_id[int(row["term_section_id"])]
+        meeting = {**section_key_dict(key), **{field: row[field] for field in MEETING_FIELDS}}
+        check_meeting_slot(meeting, f"{' '.join(key)} meeting")
+        meeting_records.append(meeting)
+
+    link_records = [
+        {
+            "student_id": int(row["student_id"]),
+            **section_key_dict(key_by_id[int(row["term_section_id"])]),
+            "source": row["source"],
+        }
+        for row in links
+    ]
+    return canonical_state_document(
+        term,
+        sections=section_records,
+        programs=program_records,
+        meetings=meeting_records,
+        student_term_sections=link_records,
+    )
+
+
+# --------------------------------------------------------------------------- the frozen copy
 
 
 def _sha256_file(path: Path) -> str:
@@ -161,184 +411,68 @@ def validate_frozen_snapshot(path: Path) -> Path:
     return resolved
 
 
-def _read_rows(connection: sqlite3.Connection, sql: str) -> list[dict[str, Any]]:
+def _read_rows(
+    connection: sqlite3.Connection, sql: str, values: Mapping[str, str] | None = None
+) -> list[dict[str, Any]]:
     try:
-        return [dict(row) for row in connection.execute(sql).fetchall()]
+        return [dict(row) for row in connection.execute(sql, values or {}).fetchall()]
     except sqlite3.DatabaseError as exc:
         raise TimetableDeltaError("Snapshot does not have the expected timetable schema.") from exc
 
 
-def _section_identity(row: Mapping[str, Any]) -> tuple[str, str, str]:
-    key = normalise_section_key(row["course_code"], row["course_number"], row["section"])
-    stored_course_key = str(row.get("course_key") or "").replace(" ", "").upper()
-    expected_course_key = derived_course_key(key[0], key[1])
-    if stored_course_key != expected_course_key:
-        raise TimetableDeltaError(
-            "A global section's stored course_key does not match course_code/course_number: "
-            f"{stored_course_key!r} != {expected_course_key!r}."
-        )
-    return key
-
-
-def _capture_state(connection: sqlite3.Connection) -> dict[str, Any]:
-    section_rows = _read_rows(
-        connection,
-        """
-        SELECT id, source_tag, course_name, available_capacity, registered_count,
-               course_code, course_number, course_key, section
-        FROM term_sections
-        WHERE scenario_id IS NULL
-        """,
-    )
-    section_keys_by_id: dict[int, tuple[str, str, str]] = {}
-    sections: list[dict[str, Any]] = []
-    seen_section_keys: set[tuple[str, str, str]] = set()
-    seen_database_keys: set[tuple[str, str]] = set()
-    for row in section_rows:
-        key = _section_identity(row)
-        if key in seen_section_keys:
-            raise TimetableDeltaError(f"Normalized global section key is duplicated: {key!r}.")
-        seen_section_keys.add(key)
-        database_key = (derived_course_key(key[0], key[1]), key[2])
-        if database_key in seen_database_keys:
-            raise TimetableDeltaError(
-                "Two split section identities collapse to the same course_key/section: "
-                f"{database_key!r}."
-            )
-        seen_database_keys.add(database_key)
-        section_keys_by_id[int(row["id"])] = key
-        sections.append(
-            {
-                **section_key_dict(key),
-                "source_tag": str(row.get("source_tag") or ""),
-                "course_name": str(row.get("course_name") or ""),
-                "available_capacity": row.get("available_capacity"),
-                "registered_count": row.get("registered_count"),
-            }
-        )
-
-    programs: list[dict[str, Any]] = []
-    seen_programs: set[tuple[str, str, str, str]] = set()
-    for row in _read_rows(
-        connection,
-        """
-        SELECT p.term_section_id, p.program, p.assignment_source
-        FROM term_section_programs AS p
-        INNER JOIN term_sections AS s ON s.id = p.term_section_id
-        WHERE s.scenario_id IS NULL
-        """,
-    ):
-        section_key = section_keys_by_id[int(row["term_section_id"])]
-        program_code = str(row.get("program") or "").strip().upper()
-        if not program_code:
-            raise TimetableDeltaError("A global section has a blank program assignment.")
-        program_natural_key = (*section_key, program_code)
-        if program_natural_key in seen_programs:
-            raise TimetableDeltaError(f"Program assignment is duplicated: {program_natural_key!r}.")
-        seen_programs.add(program_natural_key)
-        programs.append(
-            {
-                **section_key_dict(section_key),
-                "program_code": program_code,
-                "assignment_source": str(row.get("assignment_source") or ""),
-            }
-        )
-
-    meetings: list[dict[str, Any]] = []
-    seen_meetings: set[tuple[str, ...]] = set()
-    for row in _read_rows(
-        connection,
-        """
-        SELECT m.term_section_id, m.day, m.start_time, m.end_time,
-               m.building, m.floor_wing, m.room, m.instructor
-        FROM term_section_meetings AS m
-        INNER JOIN term_sections AS s ON s.id = m.term_section_id
-        WHERE s.scenario_id IS NULL
-        """,
-    ):
-        section_key = section_keys_by_id[int(row["term_section_id"])]
-        meeting = {
-            **section_key_dict(section_key),
-            "day": str(row.get("day") or ""),
-            "start_time": str(row.get("start_time") or ""),
-            "end_time": str(row.get("end_time") or ""),
-            "building": str(row.get("building") or ""),
-            "floor_wing": str(row.get("floor_wing") or ""),
-            "room": str(row.get("room") or ""),
-            "instructor": str(row.get("instructor") or ""),
-        }
-        meeting_natural_key = (
-            *section_key,
-            meeting["day"],
-            meeting["start_time"],
-            meeting["end_time"],
-            meeting["room"],
-            meeting["instructor"],
-        )
-        if meeting_natural_key in seen_meetings:
-            raise TimetableDeltaError(
-                f"Meeting natural key is duplicated: {meeting_natural_key!r}."
-            )
-        seen_meetings.add(meeting_natural_key)
-        meetings.append(meeting)
-
-    student_term_sections: list[dict[str, Any]] = []
-    seen_student_links: set[tuple[Any, ...]] = set()
-    for row in _read_rows(
-        connection,
-        """
-        SELECT st.student_id, st.academic_year, st.term, st.source, st.term_section_id
-        FROM student_term_sections AS st
-        INNER JOIN term_sections AS s ON s.id = st.term_section_id
-        WHERE s.scenario_id IS NULL
-        """,
-    ):
-        section_key = section_keys_by_id[int(row["term_section_id"])]
-        student_link = {
-            "student_id": int(row["student_id"]),
-            "academic_year": str(row.get("academic_year") or ""),
-            "term": str(row.get("term") or ""),
-            **section_key_dict(section_key),
-            "source": str(row.get("source") or ""),
-        }
-        student_natural_key = (
-            student_link["student_id"],
-            student_link["academic_year"],
-            student_link["term"],
-            *section_key,
-            student_link["source"],
-        )
-        if student_natural_key in seen_student_links:
-            raise TimetableDeltaError("Student section relationship natural keys collide.")
-        seen_student_links.add(student_natural_key)
-        student_term_sections.append(student_link)
-
-    return canonical_state_document(
-        sections=sections,
-        programs=programs,
-        meetings=meetings,
-        student_term_sections=student_term_sections,
+def _capture_state(connection: sqlite3.Connection, term: Term) -> dict[str, Any]:
+    named = term._asdict()
+    return timetable_state(
+        term,
+        sections=_read_rows(
+            connection,
+            """
+            SELECT id, source_tag, course_name, available_capacity, registered_count,
+                   course_code, course_number, course_key, section
+            FROM term_sections
+            WHERE scenario_id IS NULL AND academic_year = :year AND term = :term
+            """,
+            named,
+        ),
+        programs=_read_rows(
+            connection,
+            """
+            SELECT p.term_section_id, p.program, p.assignment_source
+            FROM term_section_programs AS p
+            INNER JOIN term_sections AS s ON s.id = p.term_section_id
+            WHERE s.scenario_id IS NULL AND s.academic_year = :year AND s.term = :term
+            """,
+            named,
+        ),
+        meetings=_read_rows(
+            connection,
+            """
+            SELECT m.term_section_id, m.day, m.start_time, m.end_time,
+                   m.building, m.floor_wing, m.room, m.instructor
+            FROM term_section_meetings AS m
+            INNER JOIN term_sections AS s ON s.id = m.term_section_id
+            WHERE s.scenario_id IS NULL AND s.academic_year = :year AND s.term = :term
+            """,
+            named,
+        ),
+        # As ``real_sections.links_of_term``: a link that names the term and leads to a section
+        # of another one is nobody's.
+        links=_read_rows(
+            connection,
+            """
+            SELECT st.term_section_id, st.student_id, st.source
+            FROM student_term_sections AS st
+            INNER JOIN term_sections AS s ON s.id = st.term_section_id
+            WHERE s.scenario_id IS NULL AND s.academic_year = :year AND s.term = :term
+              AND st.academic_year = :year AND st.term = :term
+            """,
+            named,
+        ),
     )
 
 
-def _migration_metadata(connection: sqlite3.Connection) -> dict[str, Any]:
-    rows = _read_rows(
-        connection,
-        "SELECT app, name FROM django_migrations ORDER BY app, name",
-    )
-    applied = [{"app": str(row["app"]), "name": str(row["name"])} for row in rows]
-    highest_name_by_app: dict[str, str] = {}
-    for row in applied:
-        highest_name_by_app[row["app"]] = row["name"]
-    return {
-        "applied_count": len(applied),
-        "applied_sha256": hashlib.sha256(canonical_json_bytes(applied)).hexdigest(),
-        "highest_name_by_app": highest_name_by_app,
-    }
-
-
-def capture_sqlite_timetable_state(path: Path) -> CapturedTimetableState:
-    """Capture only production-safe timetable state from a frozen SQLite file."""
+def capture_sqlite_timetable_state(path: Path, term: Term) -> CapturedTimetableState:
+    """Capture one term of a frozen SQLite file, and nothing that must not be published."""
 
     resolved = validate_frozen_snapshot(path)
     before = snapshot_fingerprint(resolved)
@@ -350,21 +484,20 @@ def capture_sqlite_timetable_state(path: Path) -> CapturedTimetableState:
             quick_check = connection.execute("PRAGMA quick_check").fetchone()
             if quick_check is None or quick_check[0] != "ok":
                 raise TimetableDeltaError("Frozen SQLite snapshot failed PRAGMA quick_check.")
-            state = _capture_state(connection)
-            migrations = _migration_metadata(connection)
-            student_roster = {
-                int(row["student_id"]): {
-                    "program": str(row.get("program") or "").strip().upper(),
-                    "section": str(row.get("section") or "").strip().upper(),
-                    "status": str(row.get("status") or "").strip().lower(),
-                }
+            state = _capture_state(connection, term)
+            migrations = migration_metadata(
+                row["name"]
                 for row in _read_rows(
                     connection,
-                    "SELECT student_id, program, section, status FROM students",
+                    "SELECT name FROM django_migrations WHERE app = :app",
+                    {"app": MIGRATION_APP},
                 )
-            }
-            student_programs = {
-                student_id: record["program"] for student_id, record in student_roster.items()
+            )
+            student_roster = {
+                int(row["student_id"]): roster_entry(row)
+                for row in _read_rows(
+                    connection, "SELECT student_id, program, section, status FROM students"
+                )
             }
     except sqlite3.DatabaseError as exc:
         raise TimetableDeltaError("Could not read frozen SQLite timetable snapshot.") from exc
@@ -374,511 +507,242 @@ def capture_sqlite_timetable_state(path: Path) -> CapturedTimetableState:
     if before != after:
         raise TimetableDeltaError("Frozen SQLite snapshot changed while it was being read.")
     return CapturedTimetableState(
-        path=resolved,
         fingerprint=after,
         migrations=migrations,
         state=state,
-        student_programs=student_programs,
         student_roster=student_roster,
     )
 
 
-def _key_from_record(record: Mapping[str, Any]) -> tuple[str, str, str]:
-    return normalise_section_key(
-        record.get("course_code"), record.get("course_number"), record.get("section")
-    )
+# --------------------------------------------------------------------------- the delta
 
 
-def _index_records(
-    records: Iterable[Mapping[str, Any]],
-    key_builder: Any,
-    *,
-    label: str,
-) -> dict[tuple[Any, ...], dict[str, Any]]:
-    indexed: dict[tuple[Any, ...], dict[str, Any]] = {}
-    for record in records:
-        key = tuple(key_builder(record))
-        if key in indexed:
-            raise TimetableDeltaError(f"Duplicate {label} natural key.")
-        indexed[key] = dict(record)
-    return indexed
+def _key_of(record: Mapping[str, Any]) -> SectionKey:
+    return record["course_code"], record["course_number"], record["section"]
 
 
-def _program_key(record: Mapping[str, Any]) -> tuple[str, ...]:
-    return (*_key_from_record(record), str(record.get("program_code") or ""))
-
-
-def _meeting_key(record: Mapping[str, Any]) -> tuple[str, ...]:
+def _slot_of(meeting: Mapping[str, Any]) -> tuple[str, ...]:
     return (
-        *_key_from_record(record),
-        str(record.get("day") or ""),
-        str(record.get("start_time") or ""),
-        str(record.get("end_time") or ""),
-        str(record.get("room") or ""),
-        str(record.get("instructor") or ""),
+        meeting["day"],
+        meeting["start_time"],
+        meeting["end_time"],
+        meeting["room"],
+        meeting["instructor"],
     )
 
 
-def _student_link_key(record: Mapping[str, Any]) -> tuple[Any, ...]:
-    return (
-        int(record.get("student_id") or 0),
-        str(record.get("academic_year") or ""),
-        str(record.get("term") or ""),
-        *_key_from_record(record),
-        str(record.get("source") or ""),
-    )
+class _Side:
+    """What one database has for the term, by section and by student."""
+
+    def __init__(self, state: Mapping[str, Any]) -> None:
+        self.term = state_term(state)
+        self.sections = {_key_of(one): dict(one) for one in _record_list(state, "sections")}
+        #: The programmes by where they come from: "import", "manual" or "observed".
+        self.programs: dict[SectionKey, dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))
+        for one in _record_list(state, "programs"):
+            self.programs[_key_of(one)][one["assignment_source"]].add(one["program_code"])
+        self.meetings: dict[SectionKey, dict[tuple[str, ...], dict[str, Any]]] = defaultdict(dict)
+        for one in _record_list(state, "meetings"):
+            self.meetings[_key_of(one)][_slot_of(one)] = dict(one)
+        #: The scraped registrations, and those of any other source.
+        self.links: dict[int, set[SectionKey]] = defaultdict(set)
+        self.other_links: set[tuple[int, SectionKey, str]] = set()
+        for one in _record_list(state, "student_term_sections"):
+            if one["source"] == REGISTRAR_SOURCE:
+                self.links[one["student_id"]].add(_key_of(one))
+            else:
+                self.other_links.add((one["student_id"], _key_of(one), one["source"]))
+
+    def own_programs(self, key: SectionKey) -> set[str]:
+        """What an import or a person gave the section, and not only its students."""
+        by_source = self.programs[key]
+        return {one for source in by_source if source != "observed" for one in by_source[source]}
+
+    def upsert(self, key: SectionKey, *, with_meetings: bool) -> dict[str, Any]:
+        """The section as the file writes it."""
+        return {
+            **self.sections[key],
+            "programs": _sorted_records(
+                {"program_code": one, "assignment_source": "import"}
+                for one in self.programs[key]["import"]
+            ),
+            "programs_complete": True,
+            "meetings": _sorted_records(
+                {name: value for name, value in one.items() if name not in section_key_dict(key)}
+                for one in self.meetings[key].values()
+                if with_meetings
+            ),
+            "meetings_complete": with_meetings,
+            "meeting_mode": "replace" if with_meetings else "preserve",
+        }
+
+    def scoped(self, keys: Iterable[SectionKey]) -> dict[str, Any]:
+        """The state of these sections alone, with the scraped registrations of everybody."""
+        here = [key for key in keys if key in self.sections]
+        return canonical_state_document(
+            self.term,
+            sections=(self.sections[key] for key in here),
+            programs=(
+                {**section_key_dict(key), "program_code": one, "assignment_source": "import"}
+                for key in here
+                for one in self.programs[key]["import"]
+            ),
+            meetings=(one for key in here for one in self.meetings[key].values()),
+            student_term_sections=(
+                registrar_link(student_id, key)
+                for student_id, sections in self.links.items()
+                for key in sections
+            ),
+        )
 
 
-def _nested_program(record: Mapping[str, Any]) -> dict[str, Any]:
-    return {
-        "program_code": record["program_code"],
-        "assignment_source": record["assignment_source"],
-    }
-
-
-def _nested_meeting(record: Mapping[str, Any]) -> dict[str, Any]:
-    excluded = {"course_code", "course_number", "section"}
-    return {key: value for key, value in record.items() if key not in excluded}
-
-
-def _is_registrar_link(record: Mapping[str, Any]) -> bool:
-    return (
-        record.get("academic_year") == REGISTRAR_ACADEMIC_YEAR
-        and record.get("term") == REGISTRAR_TERM
-        and record.get("source") == REGISTRAR_SOURCE
-    )
-
-
-def _student_section_sets(
-    records: Iterable[Mapping[str, Any]],
-) -> dict[int, set[tuple[str, str, str]]]:
-    result: dict[int, set[tuple[str, str, str]]] = {}
-    for record in records:
-        result.setdefault(int(record["student_id"]), set()).add(_key_from_record(record))
-    return result
-
-
-def _scoped_state(
-    state: Mapping[str, Any],
-    *,
-    section_keys: set[tuple[str, str, str]],
-    student_links: Iterable[Mapping[str, Any]],
-    programs: Iterable[Mapping[str, Any]],
-    meetings: Iterable[Mapping[str, Any]],
-) -> dict[str, Any]:
-    return canonical_state_document(
-        sections=(
-            record
-            for record in _record_list(state, "sections")
-            if _key_from_record(record) in section_keys
-        ),
-        programs=programs,
-        meetings=meetings,
-        student_term_sections=student_links,
-    )
-
-
-def _scope_change_summary(
-    base_links: Mapping[tuple[Any, ...], Mapping[str, Any]],
-    target_links: Mapping[tuple[Any, ...], Mapping[str, Any]],
-) -> list[dict[str, Any]]:
-    changes: Counter[tuple[str, str, str, str]] = Counter()
-    for operation, keys, records in (
-        ("added", set(target_links) - set(base_links), target_links),
-        ("removed", set(base_links) - set(target_links), base_links),
+def _left_out_because(online: Mapping[str, str] | None, local: Mapping[str, str] | None) -> str:
+    """Why the registrations of a student cannot travel; "" if they can."""
+    if online is None:
+        return "students_not_online"
+    if local is None:
+        return "students_not_in_the_copy"
+    if not online["program"] or not local["program"]:
+        return "students_without_programme"
+    for field, reason in (
+        ("program", "students_programme_differs"),
+        ("section", "students_side_differs"),
+        ("status", "students_status_differs"),
     ):
-        for key in keys:
-            record = records[key]
-            if _is_registrar_link(record):
-                continue
-            changes[
-                (
-                    str(record["academic_year"]),
-                    str(record["term"]),
-                    str(record["source"]),
-                    operation,
-                )
-            ] += 1
-    return [
-        {
-            "academic_year": key[0],
-            "term": key[1],
-            "source": key[2],
-            "operation": key[3],
-            "count": count,
-        }
-        for key, count in sorted(changes.items())
-    ]
+        if online[field] != local[field]:
+            return reason
+    return ""
 
 
-def _observed_basis(
-    snapshot: CapturedTimetableState,
-    links: Iterable[Mapping[str, Any]],
-) -> tuple[str, dict[str, int]]:
-    student_ids = sorted({int(record["student_id"]) for record in links})
-    records = [
-        {
-            "student_id": student_id,
-            "program": snapshot.student_programs.get(student_id, ""),
-        }
-        for student_id in student_ids
-    ]
-    missing = sum(not str(record["program"]) for record in records)
-    return hashlib.sha256(canonical_json_bytes(records)).hexdigest(), {
-        "students": len(records),
-        "missing_programs": missing,
+def delta_scope(term: Term) -> dict[str, Any]:
+    """What a file says it is about, first of all its term. The importer takes the term from here
+    and nowhere else, and takes no file that says anything different about itself."""
+
+    return {
+        "academic_year": term.year,
+        "term": term.term,
+        "source": REGISTRAR_SOURCE,
+        "term_sections": "real_sections_used_by_the_registrations_of_the_term",
+        "student_term_sections": "replace_complete_set_for_touched_students",
+        "untouched_students": "preserve",
+        "program_assignments": "import_rows_where_production_has_none_of_its_own",
+        "observed_program_assignments": "rebuild_from_final_links",
+        "excluded_payloads": [
+            "accounts",
+            "other_terms",
+            "students_except_touched_id_and_expected_roster_fields",
+            "courses",
+            "registration_plan_and_other_student_link_sources",
+            "scenario_sections",
+            "sections_nobody_is_registered_in",
+            "section_instructors",
+            "closed_marks",
+            "runtime_state",
+        ],
     }
 
 
 def build_timetable_delta(
-    base: CapturedTimetableState,
-    target: CapturedTimetableState,
+    base: TimetableBaseline, target: CapturedTimetableState
 ) -> dict[str, Any]:
-    """Build the guarded 1448/1 registrar snapshot delta used for this release."""
+    """What the frozen copy has for the term of the baseline and the live site has not."""
 
-    base_sections = _index_records(
-        _record_list(base.state, "sections"), _key_from_record, label="section"
-    )
-    target_sections = _index_records(
-        _record_list(target.state, "sections"), _key_from_record, label="section"
-    )
-    all_base_programs = _index_records(
-        _record_list(base.state, "programs"), _program_key, label="program assignment"
-    )
-    all_target_programs = _index_records(
-        _record_list(target.state, "programs"), _program_key, label="program assignment"
-    )
-    all_base_meetings = _index_records(
-        _record_list(base.state, "meetings"), _meeting_key, label="meeting"
-    )
-    all_target_meetings = _index_records(
-        _record_list(target.state, "meetings"), _meeting_key, label="meeting"
-    )
-    all_base_links = _index_records(
-        _record_list(base.state, "student_term_sections"),
-        _student_link_key,
-        label="student section relationship",
-    )
-    all_target_links = _index_records(
-        _record_list(target.state, "student_term_sections"),
-        _student_link_key,
-        label="student section relationship",
-    )
-    base_scope_links = {
-        key: record for key, record in all_base_links.items() if _is_registrar_link(record)
-    }
-    target_scope_links = {
-        key: record for key, record in all_target_links.items() if _is_registrar_link(record)
-    }
-    base_student_sections = _student_section_sets(base_scope_links.values())
-    target_student_sections = _student_section_sets(target_scope_links.values())
-    candidate_touched_student_ids = sorted(
-        student_id
-        for student_id in set(base_student_sections) | set(target_student_sections)
-        if base_student_sections.get(student_id, set())
-        != target_student_sections.get(student_id, set())
-    )
-
-    touched_students: list[dict[str, Any]] = []
-    relationship_additions = 0
-    relationship_removals = 0
-    excluded_student_changes: Counter[str] = Counter()
-    excluded_relationship_additions = 0
-    excluded_relationship_removals = 0
-    excluded_touched_ids: set[int] = set()
-    for student_id in candidate_touched_student_ids:
-        before_keys = base_student_sections.get(student_id, set())
-        after_keys = target_student_sections.get(student_id, set())
-        base_roster = base.student_roster.get(student_id)
-        target_roster = target.student_roster.get(student_id)
-        exclusion_reason = ""
-        if base_roster is None:
-            exclusion_reason = "absent_from_base"
-        elif target_roster is None:
-            exclusion_reason = "absent_from_target"
-        elif not base_roster["program"] or not target_roster["program"]:
-            exclusion_reason = "blank_program"
-        elif base_roster != target_roster:
-            exclusion_reason = "roster_semantics_changed"
-        if exclusion_reason:
-            excluded_student_changes[exclusion_reason] += 1
-            excluded_relationship_additions += len(after_keys - before_keys)
-            excluded_relationship_removals += len(before_keys - after_keys)
-            excluded_touched_ids.add(student_id)
-            continue
-
-        if target_roster is None:
-            raise TimetableDeltaError("Eligible touched student has no target roster state.")
-        relationship_additions += len(after_keys - before_keys)
-        relationship_removals += len(before_keys - after_keys)
-        touched_students.append(
-            {
-                "student_id": student_id,
-                "expected_program": target_roster["program"],
-                "expected_section": target_roster["section"],
-                "expected_status": target_roster["status"],
-                "base_sections": [section_key_dict(key) for key in sorted(before_keys)],
-                "target_sections": [section_key_dict(key) for key in sorted(after_keys)],
-            }
+    term = state_term(target.state)
+    if state_term(base.state) != term:
+        raise TimetableDeltaError(
+            f"The baseline is of {state_term(base.state)}, and this file is to be of {term}."
         )
-
-    base_scope_links_by_student: dict[int, list[dict[str, Any]]] = {}
-    target_scope_links_by_student: dict[int, list[dict[str, Any]]] = {}
-    for record in base_scope_links.values():
-        base_scope_links_by_student.setdefault(int(record["student_id"]), []).append(record)
-    for record in target_scope_links.values():
-        target_scope_links_by_student.setdefault(int(record["student_id"]), []).append(record)
-    effective_target_link_records: list[dict[str, Any]] = []
-    for student_id in sorted(set(base_student_sections) | set(target_student_sections)):
-        source = (
-            base_scope_links_by_student
-            if student_id in excluded_touched_ids
-            else target_scope_links_by_student
+    if base.migrations != target.migrations:
+        raise TimetableDeltaError(
+            "The frozen copy and the baseline are on different core migrations; bring both "
+            "databases to the same code, then export a new baseline and freeze a new copy."
         )
-        effective_target_link_records.extend(source.get(student_id, []))
-    effective_target_scope_links = _index_records(
-        effective_target_link_records,
-        _student_link_key,
-        label="effective target student section relationship",
-    )
+    # ``final`` is what the live site has once the file is applied.
+    online, local, final = _Side(base.state), _Side(target.state), _Side(base.state)
+    left_out = dict.fromkeys(LEFT_OUT, 0)
 
-    base_scope_section_keys = {_key_from_record(row) for row in base_scope_links.values()}
-    target_scope_section_keys = {
-        _key_from_record(row) for row in effective_target_scope_links.values()
-    }
-    publishable_target_links = (
-        record
-        for record in target_scope_links.values()
-        if int(record["student_id"]) not in excluded_touched_ids
-    )
-    section_update_keys = {_key_from_record(record) for record in publishable_target_links}
-    relevant_section_keys = base_scope_section_keys | target_scope_section_keys
-    missing_target_sections = section_update_keys - set(target_sections)
-    if missing_target_sections:
-        raise TimetableDeltaError("A target registrar link references a missing global section.")
-
-    base_import_programs = {
-        key: record
-        for key, record in all_base_programs.items()
-        if _key_from_record(record) in section_update_keys
-        and record.get("assignment_source") == "import"
-    }
-    target_source_import_programs = {
-        key: record
-        for key, record in all_target_programs.items()
-        if _key_from_record(record) in section_update_keys
-        and record.get("assignment_source") == "import"
-    }
-    base_meetings = {
-        key: record
-        for key, record in all_base_meetings.items()
-        if _key_from_record(record) in section_update_keys
-    }
-    target_meetings = {
-        key: record
-        for key, record in all_target_meetings.items()
-        if _key_from_record(record) in section_update_keys
-    }
-
-    preserved_programs_by_section: dict[tuple[str, str, str], list[dict[str, Any]]] = {
-        key: [] for key in section_update_keys
-    }
-    for record in base_import_programs.values():
-        preserved_programs_by_section[_key_from_record(record)].append(_nested_program(record))
-    target_meetings_by_section: dict[tuple[str, str, str], list[dict[str, Any]]] = {
-        key: [] for key in section_update_keys
-    }
-    base_meetings_by_section: dict[tuple[str, str, str], list[dict[str, Any]]] = {
-        key: [] for key in section_update_keys
-    }
-    for record in target_meetings.values():
-        target_meetings_by_section[_key_from_record(record)].append(_nested_meeting(record))
-    for record in base_meetings.values():
-        base_meetings_by_section[_key_from_record(record)].append(_nested_meeting(record))
-
-    section_upserts: list[dict[str, Any]] = []
-    created_section_count = 0
-    updated_section_count = 0
-    preserve_empty_meeting_sections = 0
-    for key in sorted(section_update_keys):
-        target_nested_meetings = _sorted_records(target_meetings_by_section[key])
-        meetings_complete = bool(target_nested_meetings)
-        if not meetings_complete:
-            preserve_empty_meeting_sections += 1
-        target_record = {
-            **target_sections[key],
-            "programs": _sorted_records(preserved_programs_by_section[key]),
-            "programs_complete": True,
-            "meetings": target_nested_meetings,
-            "meetings_complete": meetings_complete,
-            "meeting_mode": "replace" if meetings_complete else "preserve",
-        }
-        base_record = None
-        if key in base_sections:
-            base_record = {
-                **base_sections[key],
-                "programs": _sorted_records(
-                    _nested_program(record)
-                    for record in base_import_programs.values()
-                    if _key_from_record(record) == key
-                ),
-                "programs_complete": True,
-                "meetings": (
-                    _sorted_records(base_meetings_by_section[key]) if meetings_complete else []
-                ),
-                "meetings_complete": meetings_complete,
-                "meeting_mode": "replace" if meetings_complete else "preserve",
-            }
-        if base_record != target_record:
-            section_upserts.append(target_record)
-            if base_record is None:
-                created_section_count += 1
-            else:
-                updated_section_count += 1
-
-    excluded_import_program_churn = {
-        "added": len(set(target_source_import_programs) - set(base_import_programs)),
-        "updated": sum(
-            target_source_import_programs[key] != base_import_programs[key]
-            for key in set(target_source_import_programs) & set(base_import_programs)
-        ),
-        "removed": len(set(base_import_programs) - set(target_source_import_programs)),
-        "applied": False,
-        "reason": "production_import_and_manual_memberships_are_authoritative",
-    }
-    program_additions: list[dict[str, Any]] = []
-    program_removals: list[dict[str, Any]] = []
-    program_updates: list[dict[str, Any]] = []
-
-    meeting_authoritative_keys = {key for key, rows in target_meetings_by_section.items() if rows}
-    authoritative_base_meetings = {
-        key: record
-        for key, record in base_meetings.items()
-        if _key_from_record(record) in meeting_authoritative_keys
-    }
-    authoritative_target_meetings = {
-        key: record
-        for key, record in target_meetings.items()
-        if _key_from_record(record) in meeting_authoritative_keys
-    }
-    meeting_additions = _sorted_records(
-        authoritative_target_meetings[key]
-        for key in set(authoritative_target_meetings) - set(authoritative_base_meetings)
-    )
-    meeting_removals = _sorted_records(
-        authoritative_base_meetings[key]
-        for key in set(authoritative_base_meetings) - set(authoritative_target_meetings)
-    )
-    meeting_updates = _sorted_records(
-        {
-            "before": authoritative_base_meetings[key],
-            "after": authoritative_target_meetings[key],
-        }
-        for key in set(authoritative_base_meetings) & set(authoritative_target_meetings)
-        if authoritative_base_meetings[key] != authoritative_target_meetings[key]
-    )
-
-    observed_base = {
-        key: record
-        for key, record in all_base_programs.items()
-        if record.get("assignment_source") == "observed"
-    }
-    observed_target = {
-        key: record
-        for key, record in all_target_programs.items()
-        if record.get("assignment_source") == "observed"
-    }
-    observed_churn = {
-        "added": len(set(observed_target) - set(observed_base)),
-        "updated": sum(
-            observed_target[key] != observed_base[key]
-            for key in set(observed_target) & set(observed_base)
-        ),
-        "removed": len(set(observed_base) - set(observed_target)),
-        "applied": False,
-        "reason": "derived_from_final_registrar_links_and_production_student_programs",
-    }
-
-    base_scope_programs = (
-        record
-        for record in all_base_programs.values()
-        if _key_from_record(record) in relevant_section_keys
-        and record.get("assignment_source") == "import"
-    )
-    base_scope_meetings = (
-        record
-        for record in all_base_meetings.values()
-        if _key_from_record(record) in relevant_section_keys
-    )
-    base_scoped_state = _scoped_state(
-        base.state,
-        section_keys=relevant_section_keys,
-        student_links=base_scope_links.values(),
-        programs=base_scope_programs,
-        meetings=base_scope_meetings,
-    )
-
-    effective_target_sections: list[Mapping[str, Any]] = []
-    effective_target_programs: list[Mapping[str, Any]] = []
-    effective_target_meetings: list[Mapping[str, Any]] = []
-    for key in sorted(relevant_section_keys):
-        if key in section_update_keys:
-            effective_target_sections.append(target_sections[key])
-            effective_target_programs.extend(
-                record
-                for record in base_import_programs.values()
-                if _key_from_record(record) == key
+    touched: list[dict[str, Any]] = []
+    sent: set[SectionKey] = set()
+    added = removed = left_with_none = 0
+    for student_id in sorted(online.links.keys() | local.links.keys()):
+        before, after = online.links[student_id], local.links[student_id]
+        if before != after:
+            reason = _left_out_because(
+                base.student_roster.get(student_id), target.student_roster.get(student_id)
             )
-            if target_meetings_by_section[key]:
-                effective_target_meetings.extend(
-                    record for record in target_meetings.values() if _key_from_record(record) == key
-                )
-            else:
-                effective_target_meetings.extend(
-                    record
-                    for record in all_base_meetings.values()
-                    if _key_from_record(record) == key
-                )
-        elif key in base_sections:
-            effective_target_sections.append(base_sections[key])
-            effective_target_programs.extend(
-                record
-                for record in all_base_programs.values()
-                if _key_from_record(record) == key and record.get("assignment_source") == "import"
+            if reason:
+                left_out[reason] += 1
+                left_out["registrations_not_added"] += len(after - before)
+                left_out["registrations_not_removed"] += len(before - after)
+                continue
+            roster = target.student_roster[student_id]
+            touched.append(
+                {
+                    "student_id": student_id,
+                    "expected_program": roster["program"],
+                    "expected_section": roster["section"],
+                    "expected_status": roster["status"],
+                    "base_sections": [section_key_dict(key) for key in sorted(before)],
+                    "target_sections": [section_key_dict(key) for key in sorted(after)],
+                }
             )
-            effective_target_meetings.extend(
-                record for record in all_base_meetings.values() if _key_from_record(record) == key
-            )
-    target_scoped_state = canonical_state_document(
-        sections=effective_target_sections,
-        programs=effective_target_programs,
-        meetings=effective_target_meetings,
-        student_term_sections=effective_target_scope_links.values(),
-    )
+            final.links[student_id] = after
+            added += len(after - before)
+            removed += len(before - after)
+            left_with_none += not after
+        sent |= after
 
-    base_observed_digest, base_observed_counts = _observed_basis(base, all_base_links.values())
-    target_all_link_section_keys = {
-        _key_from_record(record) for record in all_target_links.values()
-    }
-    target_orphan_keys = set(target_sections) - target_all_link_section_keys
-    excluded_section_creates = set(target_sections) - set(base_sections) - section_update_keys
-    global_sections_missing_from_target = set(base_sections) - set(target_sections)
-    excluded_scope_changes = _scope_change_summary(all_base_links, all_target_links)
+    upserts: list[dict[str, Any]] = []
+    meetings: dict[str, list[dict[str, Any]]] = {"additions": [], "updates": [], "removals": []}
+    programmes = dict.fromkeys(PROGRAMMES, 0)
+    created = programs_added = programs_updated = 0
+    for key in sorted(sent):
+        is_new = key not in online.sections
+        final.sections[key] = section = dict(local.sections[key])
+        if not is_new:
+            there = online.sections[key]
+            # Which import made the row is each site's own, and no difference between the two.
+            section["source_tag"] = there["source_tag"]
+            for number in ("available_capacity", "registered_count"):
+                # The college's page has the seats, a student's timetable has not: a copy that
+                # does not know them empties none.
+                if section[number] is None:
+                    section[number] = there[number]
 
-    expected_operations = {
-        "sections_created": created_section_count,
-        "sections_updated": updated_section_count,
-        "section_upserts": len(section_upserts),
-        "programs_added": len(program_additions),
-        "programs_updated": len(program_updates),
-        "programs_removed": len(program_removals),
-        "meetings_added": len(meeting_additions),
-        "meetings_updated": len(meeting_updates),
-        "meetings_removed": len(meeting_removals),
-        "students_replaced": len(touched_students),
-        "student_term_sections_added": relationship_additions,
-        "student_term_sections_removed": relationship_removals,
-    }
+        offered, own = local.programs[key]["import"], online.own_programs(key)
+        if own:
+            programmes["sections_keep_theirs"] += bool(offered) and offered != own
+        elif offered:
+            final.programs[key]["import"] = offered
+            programmes["new_sections_take" if is_new else "sections_without_take"] += 1
+            programs_updated += len(offered & online.programs[key]["observed"])
+            programs_added += len(offered - online.programs[key]["observed"])
+
+        was, now = online.meetings[key], local.meetings[key]
+        if now:
+            final.meetings[key] = now
+            meetings["additions"] += [now[slot] for slot in now.keys() - was.keys()]
+            meetings["removals"] += [was[slot] for slot in was.keys() - now.keys()]
+            meetings["updates"] += [
+                {"before": was[slot], "after": now[slot]}
+                for slot in was.keys() & now.keys()
+                if was[slot] != now[slot]
+            ]
+        elif was:
+            left_out["sections_without_times"] += 1
+
+        upsert = final.upsert(key, with_meetings=bool(now))
+        if is_new or online.upsert(key, with_meetings=bool(now)) != upsert:
+            upserts.append(upsert)
+            created += is_new
+
+    left_out["registrations_of_other_sources"] = len(online.other_links ^ local.other_links)
+    left_out["sections_not_online"] = len(local.sections.keys() - final.sections.keys())
+    left_out["sections_only_online"] = len(online.sections.keys() - local.sections.keys())
+
+    used: set[SectionKey] = set().union(*online.links.values(), *final.links.values())
+    base_scoped, target_scoped = online.scoped(used), final.scoped(used)
+    basis_digest, basis_counts = observed_basis(base.state, base.student_roster)
     return {
         "schema_version": DELTA_SCHEMA_VERSION,
         "metadata": {
@@ -887,87 +751,70 @@ def build_timetable_delta(
             "generated_at_utc": target.fingerprint["modified_at_utc"],
             "generated_at_basis": "target_snapshot_mtime",
             "data_classification": "restricted_student_timetable",
-            "contains_student_identifiers": bool(touched_students),
+            "contains_student_identifiers": bool(touched),
             "integrity_note": "sha256_requires_an_operator_supplied_expected_digest",
-            "observed_program_churn": observed_churn,
-            "excluded_import_program_churn": excluded_import_program_churn,
-            "excluded_non_registrar_changes": excluded_scope_changes,
-            "excluded_global_state": {
-                "target_orphan_sections": len(target_orphan_keys),
-                "target_section_creates_outside_scope": len(excluded_section_creates),
-                "base_sections_missing_from_target": len(global_sections_missing_from_target),
-                "empty_target_meeting_sets_preserved": preserve_empty_meeting_sections,
-            },
-            "excluded_student_relationship_changes": {
-                "students_by_reason": dict(sorted(excluded_student_changes.items())),
-                "relationships_added": excluded_relationship_additions,
-                "relationships_removed": excluded_relationship_removals,
-                "action": "preserve_production_and_route_to_separate_roster_sync",
-            },
+            "left_out": left_out,
+            "programmes": programmes,
         },
-        "scope": {
-            "term_sections": "scenario_is_null_and_referenced_by_target_scope",
-            "student_term_sections": {
-                "academic_year": REGISTRAR_ACADEMIC_YEAR,
-                "term": REGISTRAR_TERM,
-                "source": REGISTRAR_SOURCE,
-                "mode": "replace_complete_set_for_touched_students",
-                "untouched_students": "preserve",
-            },
-            "program_assignments": "assignment_source_import_only",
-            "observed_program_assignments": "rebuild_from_final_links",
-            "excluded_payloads": [
-                "accounts",
-                "students_except_touched_id_and_expected_program",
-                "courses",
-                "registration_plan_and_other_student_link_sources",
-                "scenario_sections",
-                "runtime_state",
-            ],
-        },
+        "scope": delta_scope(term),
         "base": {
-            "database": base.fingerprint,
+            "baseline": {
+                "sha256": base.sha256,
+                "exported_at_utc": base.exported_at_utc,
+                "database_vendor": base.database_vendor,
+            },
             "migrations": base.migrations,
-            "counts": _state_counts(base.state),
+            "counts": state_counts(base.state),
             "state_sha256": state_sha256(base.state),
-            "state_program_scope": "all_global_rows",
-            "scoped_state_sha256": state_sha256(base_scoped_state),
-            "scoped_counts": _state_counts(base_scoped_state),
-            "observed_basis_sha256": base_observed_digest,
-            "observed_basis_counts": base_observed_counts,
+            "state_program_scope": "all_rows_of_the_term",
+            "scoped_state_sha256": state_sha256(base_scoped),
+            "scoped_counts": state_counts(base_scoped),
+            "observed_basis_sha256": basis_digest,
+            "observed_basis_counts": basis_counts,
         },
         "target": {
             "database": target.fingerprint,
             "migrations": target.migrations,
-            "source_counts": _state_counts(target.state),
+            "source_counts": state_counts(target.state),
             "source_state_sha256": state_sha256(target.state),
-            "state_sha256": state_sha256(target_scoped_state),
+            "state_sha256": state_sha256(target_scoped),
             "state_program_scope": "import_only_with_observed_rebuilt_separately",
-            "scoped_counts": _state_counts(target_scoped_state),
+            "scoped_counts": state_counts(target_scoped),
         },
-        "expected_operations": expected_operations,
-        "sections": {"upserts": _sorted_records(section_upserts), "removals": []},
-        "programs": {
-            "additions": program_additions,
-            "updates": program_updates,
-            "removals": program_removals,
+        "expected_operations": {
+            "sections_created": created,
+            "sections_updated": len(upserts) - created,
+            "section_upserts": len(upserts),
+            "programs_added": programs_added,
+            "programs_updated": programs_updated,
+            "meetings_added": len(meetings["additions"]),
+            "meetings_updated": len(meetings["updates"]),
+            "meetings_removed": len(meetings["removals"]),
+            "students_replaced": len(touched),
+            "students_left_with_none": left_with_none,
+            "student_term_sections_added": added,
+            "student_term_sections_removed": removed,
         },
-        "meetings": {
-            "additions": meeting_additions,
-            "updates": meeting_updates,
-            "removals": meeting_removals,
-        },
-        "student_term_sections": {"touched_students": touched_students},
+        "sections": {"upserts": _sorted_records(upserts), "removals": []},
+        "meetings": {action: _sorted_records(records) for action, records in meetings.items()},
+        "student_term_sections": {"touched_students": touched},
     }
 
 
-def _state_counts(state: Mapping[str, Any]) -> dict[str, int]:
-    return {
-        "sections": len(_record_list(state, "sections")),
-        "programs": len(_record_list(state, "programs")),
-        "meetings": len(_record_list(state, "meetings")),
-        "student_term_sections": len(_record_list(state, "student_term_sections")),
-    }
+def summary_lines(term: Term, count: Mapping[str, int]) -> list[str]:
+    """What a file does, as the export and the import say it before anything else.
+
+    A meeting is a time in a room, as on file: one that gets another room is another meeting.
+    """
+    return [
+        f"Term {term}: the registrations of {count['students_replaced']} student(s) change.",
+        f"  Registrations: {count['student_term_sections_added']} added, "
+        f"{count['student_term_sections_removed']} removed.",
+        f"  Students left with none: {count['students_left_with_none']}.",
+        f"  Sections: {count['sections_created']} created, {count['sections_updated']} changed.",
+        f"  Meetings (a time in a room): {count['meetings_added']} added, "
+        f"{count['meetings_updated']} changed, {count['meetings_removed']} removed.",
+    ]
 
 
 def same_file(left: Path, right: Path) -> bool:

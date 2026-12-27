@@ -6,6 +6,8 @@ from typing import Any
 
 from django.core.management.base import BaseCommand, CommandError
 
+from core.services.real_sections import Term
+from core.services.timetable_delta import summary_lines
 from core.services.timetable_delta_import import (
     EXPECTED_OPERATION_KEYS,
     import_timetable_delta_artifact,
@@ -35,8 +37,8 @@ def _parse_expected_counts(values: list[str]) -> dict[str, int]:
 
 class Command(BaseCommand):
     help = (
-        "Dry-run or atomically apply a SHA-pinned 1448/1 scraper timetable delta. "
-        "Dry-run is the default."
+        "Dry-run or atomically apply a SHA-pinned timetable delta to the one term that it "
+        "names. Dry-run is the default; the output holds counts only."
     )
 
     def add_arguments(self, parser: ArgumentParser) -> None:
@@ -80,10 +82,15 @@ class Command(BaseCommand):
         except Exception as exc:
             raise CommandError(str(exc)) from exc
 
+        term = Term(summary["scope"]["academic_year"], summary["scope"]["term"])
+        if summary["mode"] == "already_applied":
+            self.stdout.write(f"Term {term}: what this file changes is in place already.")
+        else:
+            self.stdout.write("\n".join(summary_lines(term, summary["operations"])))
         serialized = json.dumps(summary, ensure_ascii=True, sort_keys=True)
         if options["apply"]:
             self.stdout.write(self.style.SUCCESS(serialized))
-        elif summary.get("mode") == "already_applied":
+        elif summary["mode"] == "already_applied":
             self.stdout.write(serialized)
             self.stdout.write(
                 "TARGET ALREADY PRESENT: the complete target was verified and zero writes "
