@@ -15,6 +15,7 @@ from core.models import (
     TermSection,
 )
 from core.services import advisor_electives
+from core.services.academic_settings import save_defaults
 from core.services.advisor_electives import with_elective_courses
 from core.services.answer_consistency import check_answer
 from core.services.llm_remote_privacy import RemoteIdentityMap, project_tool_result_for_remote
@@ -34,10 +35,16 @@ def plan() -> None:
     make_plan()
 
 
-def _ask(tool: str, **args: object) -> dict:
-    result = build_default_registry().execute(tool, args, scope=SCOPE, ctx=CONTEXT)
+def _ask(tool: str, *, ctx: dict = CONTEXT, **args: object) -> dict:
+    result = build_default_registry().execute(tool, args, scope=SCOPE, ctx=ctx)
     assert result["ok"], result
     return result
+
+
+def _ask_for_the_next_term(tool: str, **args: object) -> dict:
+    """State B: 1448/1 is running, and the chat is about 1448/2, which is being planned."""
+    save_defaults(1448, 2, 1448, 1)
+    return _ask(tool, ctx={"academic_year": 1448, "term": 2}, **args)
 
 
 def _listed(result: dict) -> dict[tuple, list]:
@@ -84,6 +91,75 @@ def test_a_later_term_goes_by_its_own_mapping_or_is_not_listed() -> None:
     assert _listed(result) == {("M1", 1448, 2): [("Q9", "not_taken", [])]}
     names = [one["courses"][0]["name"] for one in result["term_plan"]]
     assert names == ["Q9 name (M1)", "Elective I"]
+
+
+def test_state_b_an_elective_is_what_the_next_term_maps_it_to() -> None:
+    result = _ask_for_the_next_term("my_progress")
+    assert _listed(result) == {("M1", 1448, 2): [("Q9", "not_taken", [])], ("M2", 1448, 2): []}
+    empty = result["elective_courses"][1]
+    assert empty["reason"] == "The department has not named a course for it in 1448/2 yet."
+
+
+@pytest.mark.parametrize("tool", ["my_progress", "my_plan_by_term", "graduation_progress"])
+def test_state_b_the_elective_being_taken_is_told_in_its_own_term(tool: str) -> None:
+    _take("Q7", "studying")
+    # What the next term maps M1 to is not offered to somebody who has it by then.
+    assert _listed(_ask_for_the_next_term(tool)) == {
+        ("M1", 1448, 1): [("Q7", "studying", [])],
+        ("M2", 1448, 2): [],
+    }
+
+
+def test_state_b_the_result_of_an_elective_ends_it() -> None:
+    """It is posted under the plan's own code. The registration stays on file."""
+    _real_codes()
+    _register("AI463")
+    listed = _listed(_ask_for_the_next_term("my_progress"))
+    assert listed == {("AI1", 1448, 1): [("AI463", "studying", [])], ("M2", 1448, 2): []}
+    _take("AI1", "failed")
+    _take("AI463", "not_taken")
+    listed = _listed(_ask_for_the_next_term("my_progress"))
+    assert listed == {("AI1", 1448, 2): [("Q9", "not_taken", [])], ("M2", 1448, 2): []}
+
+
+def test_state_b_a_course_of_the_next_term_is_registered_and_not_studied() -> None:
+    _real_codes()
+    _register("Q9", term="2")
+    result = _ask_for_the_next_term("my_progress")
+    assert _listed(result)["AI1", 1448, 2] == [("Q9", "registered", [])]
+    note = result["elective_courses_note"]
+    assert note == advisor_electives.NOTE + advisor_electives.REGISTERED_NOTE
+
+
+def test_state_b_each_of_the_two_weeks_names_an_elective_in_its_own_term() -> None:
+    _real_codes()
+    ProgrammeRequirement.objects.filter(course_code="M2").update(course_code="AI2")
+    _register("AI1")
+    _register("AI2", term="2")
+    now, following = _ask_for_the_next_term("my_timetable")["elective_courses"]
+    assert (now["elective"], now["term"]) == ("AI1", 1)
+    assert "in this elective slot this term. " in now["reason"]
+    assert (following["elective"], following["term"]) == ("AI2", 2)
+    assert "in this elective slot in 1448/2. " in following["reason"]
+
+
+def test_state_b_a_course_registered_for_the_next_term_is_not_offered_after_it() -> None:
+    ElectiveTermMapping.objects.create(
+        academic_year="1449",
+        term=1,
+        programme="MAP",
+        placeholder_code="M2",
+        elective=ElectiveCourse.objects.get(course_code="Q9"),
+    )
+    save_defaults(1448, 2, 1448, 1)
+    block = {"academic_year": 1449, "term": 1, "courses": [{"code": "M2", "name": "Elective II"}]}
+    forecast = {"ok": True, "term_plan": [block]}
+    later = with_elective_courses(forecast, SID, 1448, 2, strict_passed_only=False)
+    assert _listed(later) == {("M2", 1449, 1): [("Q9", "not_taken", [])]}
+    _register("Q9", term="2")
+    assert "elective_courses" not in with_elective_courses(
+        forecast, SID, 1448, 2, strict_passed_only=False
+    )
 
 
 def test_what_leaves_the_server_has_the_courses_and_nothing_else() -> None:
@@ -141,12 +217,12 @@ def _real_codes() -> None:
     ElectiveTermMapping.objects.update(placeholder_code="AI1")
 
 
-def _register(code: str) -> None:
+def _register(code: str, term: str = "1") -> None:
     """In a section of the registrar, with no course record yet."""
     letters = code.rstrip("0123456789")
     section = TermSection.objects.create(
         academic_year="1448",
-        term="1",
+        term=term,
         course_code=letters,
         course_number=code[len(letters) :],
         course_key=code,
@@ -155,7 +231,7 @@ def _register(code: str) -> None:
     StudentTermSection.objects.create(
         student_id=SID,
         academic_year="1448",
-        term="1",
+        term=term,
         term_section=section,
         source="scraper_timetable",
     )

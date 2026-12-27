@@ -559,7 +559,7 @@ def test_registered_credit_hours_counts_each_course_once():
         {"student_id": SID},
         scope={"role": ROLE_SUPER_ADMIN},
         ctx={"academic_year": 1448, "term": 1},
-    )
+    )["planned_term"]
     regs = out.get("registrations", [])
     keys = [(r["course_code"], r["section"]) for r in regs]
     assert len(keys) == len(set(keys)), "a course/section appears twice — meetings leaked through"
@@ -596,7 +596,7 @@ def test_expected_timetable_uses_planning_totals_not_registered_totals():
         {"student_id": SID},
         scope={"role": ROLE_SUPER_ADMIN},
         ctx={"academic_year": 1448, "term": 1},
-    )
+    )["planned_term"]
 
     assert out["schedule_kind"] == "EXPECTED_PLAN"
     assert out["expected_course_count"] == 1
@@ -1150,21 +1150,30 @@ def test_clash_free_sections_refuses_when_the_cohort_cannot_be_resolved():
     assert out["reason"] == "COHORT_UNRESOLVED"
 
 
-def test_clash_free_sections_never_calls_the_catalogue_a_term():
-    """TermSection has no academic_year and no term column."""
+def test_clash_free_sections_are_those_of_the_term_the_answer_names():
+    """1448/2 has sections of the same course, one of them under the same label."""
     from core.models import Student
     from core.services.rbac import ROLE_SUPER_ADMIN
     from core.services.virtual_advisor_capabilities import get_default_registry
 
     Student.objects.create(student_id=SID, name="S", program="AI", section="M")
+    _section_with("ZZ200", "M1", [("SUN", "08:00", "09:15")])
+    _section_with("ZZ200", "M1", [("TUE", "08:00", "09:15")], term="2")
+    _section_with("ZZ200", "M2", [("WED", "08:00", "09:15")], term="2")
+
     out = get_default_registry().execute(
         "my_clash_free_sections",
         {"student_id": SID, "course_code": "ZZ200"},
         scope={"role": ROLE_SUPER_ADMIN},
         ctx={"academic_year": 1448, "term": 1},
     )
-    assert "compared_against_term" in out, "the answer must name the term it compared against"
-    assert "carry NO term of their own" in out["note"]
+    course = out["courses"][0]
+
+    assert out["compared_against_term"] == "1448/1"
+    assert "The sections are those of compared_against_term and of no other term" in out["note"]
+    assert [row["section"] for row in course["clash_free"]] == ["M1"]
+    assert course["clash_free"][0]["meetings"] == ["SUN 08:00-09:15"]
+    assert (course["sections_on_file"], course["recorded_sections_on_file"]) == (1, 1)
 
 
 def _plan_course(program: str, code: str, credits: int, term: int = 1):

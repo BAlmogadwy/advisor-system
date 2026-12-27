@@ -24,6 +24,7 @@ reading a convenient combined status.
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
@@ -39,6 +40,7 @@ from core.models import (
     StudentCourse,
     TermSection,
 )
+from core.services import real_sections
 from core.services.student_helpers import is_elective_slot, normalize_code
 from core.services.timetable_snapshots import Snapshot, SnapshotClass, classify_source
 
@@ -704,6 +706,8 @@ def build_student_academic_state(
     student_id: int | str,
     academic_year: str,
     term: str | int,
+    *,
+    over: Collection[str] = (),
 ) -> StudentAcademicState:
     """Return the canonical read-only evidence for one student and one term.
 
@@ -711,7 +715,7 @@ def build_student_academic_state(
     rows stay planning evidence, and ``StudentCourse.status='studying'`` stays a
     separate transcript fact.  A placeholder is considered registration-backed
     only when the exact year/term mapping connects it to a registered concrete
-    course.
+    course.  Sections of the courses in ``over`` are left out.
     """
     try:
         normalized_student_id = int(student_id)
@@ -729,7 +733,11 @@ def build_student_academic_state(
 
     normalized_year = str(academic_year).strip()
     normalized_term = str(term).strip()
-    sections = _load_sections(normalized_student_id, normalized_year, normalized_term)
+    sections = tuple(
+        section
+        for section in _load_sections(normalized_student_id, normalized_year, normalized_term)
+        if section.course_code not in over
+    )
     options = _load_elective_options(programme, normalized_year, normalized_term)
     student_courses = _student_course_evidence(normalized_student_id)
 
@@ -819,6 +827,23 @@ def build_student_academic_state(
     )
 
 
+def state_of_the_running_term(state: StudentAcademicState) -> StudentAcademicState:
+    """The same student's state in the running term, whatever term ``state`` is of.
+
+    What somebody studies now is registered in that term. A registration in the next one says
+    what they will study. The result of a course that comes in while the next term is planned
+    ends that course, and its registration stays on file: it is left out.
+    """
+    now = real_sections.running()
+    over: set[str] = set()
+    if real_sections.planned() != now:
+        of_record = (course for course in state.courses if course.student_course is not None)
+        over = {course.course_code for course in of_record if not course.studying_recorded}
+    elif (state.academic_year, state.term) == now:
+        return state
+    return build_student_academic_state(state.student_id, *now, over=over)
+
+
 def _meeting_payload(meeting: MeetingEvidence) -> dict[str, str]:
     return {
         "day": meeting.day,
@@ -904,4 +929,5 @@ __all__ = [
     "TranscriptStatus",
     "build_student_academic_state",
     "programme_variants",
+    "state_of_the_running_term",
 ]

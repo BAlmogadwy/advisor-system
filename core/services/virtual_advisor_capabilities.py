@@ -34,6 +34,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from core.services import real_sections
 from core.services.access.catalogue import STUDENTS_VIEW
 from core.services.access.resolver import ANY_PROGRAMME, SIDES, pairs_of
 from core.services.class_week import clock_of, minutes_of
@@ -366,8 +367,15 @@ def _with_elective_courses(
     from core.services.advisor_electives import with_elective_courses
 
     student_id, error = _resolve_scoped_student_id(args, scope)
-    year, term, no_term = _ctx_year_term(args, ctx)
-    if error or no_term or student_id is None or year is None or term is None:
+    # The timetable and the forecast say which term they are of. The others are of the term asked.
+    year = result.get("scenario_academic_year") or result.get("academic_year")
+    term = result.get("scenario_term") or result.get("term")
+    if year is None or term is None:
+        # The `term` that my_plan_by_term is called with is a level of the plan.
+        year, term, _no_term = _ctx_year_term(
+            {} if result.get("tool") == "my_plan_by_term" else args, ctx
+        )
+    if error or student_id is None or year is None or term is None:
         return result
     return with_elective_courses(
         result, student_id, year, term, strict_passed_only=_strict_for(year, term)
@@ -377,67 +385,59 @@ def _with_elective_courses(
 # ── Executors (lazy service imports; compact outputs) ────────────
 
 
-def _ctx_year_term(
-    args: dict[str, Any], ctx: dict[str, Any]
-) -> tuple[int | None, int | None, str | None]:
-    def _coerce(value: Any) -> int | None:
-        if value in (None, ""):
-            return None
-        try:
-            return int(value)
-        except (TypeError, ValueError):
-            return None
+def _coerce(value: Any) -> int | None:
+    if value in (None, ""):
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
 
+
+def _named_year_term(args: dict[str, Any]) -> tuple[int | None, int | None]:
+    """The year and the term that the call itself names, each of them only where it can be one."""
     # Sanity guard: the academic calendar is Hijri (e.g. 1448). Live
     # testing caught the model passing Gregorian years (2024); silently
     # fall back to the configured defaults rather than running tools
     # against a phantom year. The executed year/term are echoed in every
     # tool result, so the model sees what was actually used.
-    year_arg = _coerce(args.get("academic_year"))
-    if year_arg is not None and not (1400 <= year_arg <= 1500):
-        logger.warning("Ignoring implausible academic_year=%s from model args", year_arg)
-        year_arg = None
-    term_arg = _coerce(args.get("term"))
-    if term_arg is not None and term_arg not in (1, 2, 3):
-        logger.warning("Ignoring implausible term=%s from model args", term_arg)
-        term_arg = None
+    year = _coerce(args.get("academic_year"))
+    if year is not None and not (1400 <= year <= 1500):
+        logger.warning("Ignoring implausible academic_year=%s from model args", year)
+        year = None
+    term = _coerce(args.get("term"))
+    if term is not None and term not in (1, 2, 3):
+        logger.warning("Ignoring implausible term=%s from model args", term)
+        term = None
+    return year, term
 
-    year = year_arg or _coerce(ctx.get("academic_year"))
-    term = term_arg or _coerce(ctx.get("term"))
+
+def _ctx_year_term(
+    args: dict[str, Any], ctx: dict[str, Any]
+) -> tuple[int | None, int | None, str | None]:
+    """The term a call is about: the one it names, else that of the chat, which is the one
+    being planned. What is about the running term, or the forecast, asks for its own instead."""
+    named_year, named_term = _named_year_term(args)
+    year = named_year or _coerce(ctx.get("academic_year"))
+    term = named_term or _coerce(ctx.get("term"))
     if year is None or term is None:
         return None, None, "academic_year and term are required (none configured for this chat)."
     return year, term, None
 
 
-def _section_snapshot_matches_requested_term(year: int, term: int, ctx: dict[str, Any]) -> bool:
-    """Whether the termless section table is known to represent this request.
+def _sections_on_file(year: Any, term: Any) -> bool:
+    """Whether any section of that term has been read. Before that nothing can be said of what
+    fits in it, and the sections of another term do not stand in."""
+    return real_sections.of_term(year, term).exists()
 
-    Newer callers can name the section snapshot explicitly.  Older callers only
-    carry the server-configured planning term, which is also the term for which
-    the one live section snapshot is loaded.  Model-supplied ``args`` never count
-    as snapshot provenance.  If neither complete pair is available, timetable
-    certification must fail closed.
-    """
 
-    def _pair(year_key: str, term_key: str) -> tuple[int, int] | None:
-        try:
-            snapshot_year = int(ctx[year_key])
-            snapshot_term = int(ctx[term_key])
-        except (KeyError, TypeError, ValueError):
-            return None
-        if snapshot_year <= 0 or snapshot_term not in {1, 2, 3}:
-            return None
-        return snapshot_year, snapshot_term
-
-    explicit_keys = {
-        "section_snapshot_academic_year",
-        "section_snapshot_term",
-    }
-    if explicit_keys.intersection(ctx):
-        snapshot = _pair("section_snapshot_academic_year", "section_snapshot_term")
-    else:
-        snapshot = _pair("academic_year", "term")
-    return snapshot == (int(year), int(term))
+def _beside_the_running_term(year: Any, term: Any) -> dict[str, str]:
+    """The term of a result and the running one, when they are two. An answer about the next term
+    has to say which term it is about, and which one is now."""
+    now = real_sections.running()
+    if (str(year), str(term)) == now:
+        return {}
+    return {"planning_term": f"{year}/{term}", "running_term": str(now)}
 
 
 _FIND_STUDENTS_MESSAGE_ROWS = 30
@@ -489,12 +489,6 @@ def _exec_get_student_context(
     student_id, error = _resolve_scoped_student_id(args, scope)
     if error:
         return {"ok": False, "error": error}
-
-    def _coerce(value: Any) -> int | None:
-        try:
-            return int(value) if value not in (None, "") else None
-        except (TypeError, ValueError):
-            return None
 
     year = _coerce(args.get("academic_year")) or _coerce(ctx.get("academic_year"))
     term = _coerce(args.get("term")) or _coerce(ctx.get("term"))
@@ -1320,6 +1314,13 @@ def _exec_recommend_courses(
             "system-recommended course rather than repeating a current course. That empty "
             "list does not prove courses are closed/unavailable or that a credit cap caused "
             "the result, so do not speculate about either."
+        )
+        + (
+            ""
+            if real_sections.is_running(year, term)
+            else f" All of it is about {year}/{term}, not the running term "
+            f"{real_sections.running()}: already_in_current_timetable and "
+            f"current_registered_credit_hours are the registrations of {year}/{term}."
         ),
     }
 
@@ -1343,10 +1344,6 @@ def _exec_course_choice_comparison(
     year, term, error = _ctx_year_term(args, ctx)
     if error:
         return {"ok": False, "error": error, "tool": "course_choice_comparison"}
-    timetable_evidence_available = _section_snapshot_matches_requested_term(
-        int(year), int(term), ctx
-    )
-
     raw_codes = args.get("course_codes")
     if not isinstance(raw_codes, list):
         return {
@@ -1380,17 +1377,18 @@ def _exec_course_choice_comparison(
     except AcademicStateUnavailable:
         academic_state = None
     try:
-        return compare_course_choices(
+        compared = compare_course_choices(
             int(student_id),
             codes,
             int(year),
             int(term),
             objective=objective,
-            timetable_evidence_available=timetable_evidence_available,
+            timetable_evidence_available=_sections_on_file(year, term),
             academic_state=academic_state,
         )
     except ValueError as exc:
         return {"ok": False, "error": str(exc), "tool": "course_choice_comparison"}
+    return {**compared, **_studied_before(int(student_id))}
 
 
 def _exec_feasible_course_replacements(
@@ -1484,7 +1482,7 @@ def _exec_feasible_course_replacements(
             ],
         }
 
-    if not _section_snapshot_matches_requested_term(int(year), int(term), ctx):
+    if not _sections_on_file(year, term):
         return {
             "ok": True,
             "tool": "feasible_course_replacements",
@@ -1515,17 +1513,14 @@ def _exec_feasible_course_replacements(
                         "status": "NOT_DETERMINABLE",
                         "reason_code": "SECTION_SNAPSHOT_TERM_MISMATCH",
                         "reason": (
-                            "The section catalogue is not verified for the requested term, "
-                            "so a replacement timetable cannot be certified."
+                            "No section of the requested term is on file, so a replacement "
+                            "timetable cannot be certified."
                         ),
                     },
                 }
             ],
             "rejected_replacements_count": 1,
-            "limitations": [
-                "The section catalogue is a recorded, termless snapshot and is not "
-                "verified for the requested term."
-            ],
+            "limitations": [f"No section of {year}/{term} is on file."],
         }
 
     try:
@@ -1587,6 +1582,7 @@ def _exec_graduation_shortfall(
     shortfall_rows = report.get("shortfall_students") or []
     return {
         "ok": True,
+        **_beside_the_running_term(year, term),
         "programs": list(programs),
         "section": section,
         "min_credits": report.get("min_credits"),
@@ -1761,11 +1757,16 @@ def _course_codes_array_schema(description: str) -> dict[str, Any]:
 #:
 #: A closed vocabulary in, a sentence out, and an unknown kind says only what is
 #: actually known — the same contract the student screen's template already keeps.
-def _explain_reason(reason: dict[str, Any]) -> str:
+def _explain_reason(reason: dict[str, Any], *, studied_before: bool = False) -> str:
     kind = str(reason.get("kind") or "")
     if kind == "MISSING_COURSE":
         if reason.get("own_status") == "studying":
-            return f"needs {reason.get('code')}, which is being studied now and not passed yet"
+            when = (
+                "was taken in an earlier term and has no result on file yet"
+                if studied_before
+                else "is being studied now and not passed yet"
+            )
+            return f"needs {reason.get('code')}, which {when}"
         return f"needs {reason.get('code')}"
     if kind == "MISSING_HOURS":
         return f"needs {reason.get('required')} credit hours, has {reason.get('effective')}"
@@ -1791,14 +1792,37 @@ _PREREQS_SATISFIED_EXPLANATION = (
     "a section is offered, that registration is permitted, or that a seat is available."
 )
 
-#: What a course being studied counts for, by whether only passed courses open others.
-_STUDYING_RULE = {
-    True: (
-        "This is a plan of the running term, so a course being studied now does not satisfy a "
-        "prerequisite until it is passed. "
-    ),
-    False: "A course being studied satisfies a prerequisite but must still be passed. ",
-}
+
+def _checked_for(year: Any, term: Any) -> str:
+    return (
+        f"This is about {year}/{term}, a later term than the running one "
+        f"({real_sections.running()}): what is being studied now counts as passed by then."
+    )
+
+
+def _studying_rule(year: Any, term: Any) -> str:
+    """What a course being studied counts for, by whether only passed courses open others."""
+    if _strict_for(year, term):
+        return (
+            "This is a plan of the running term, so a course being studied now does not satisfy a "
+            "prerequisite until it is passed. "
+        )
+    return (
+        "A course being studied satisfies a prerequisite but must still be passed. "
+        f"{_checked_for(year, term)} "
+    )
+
+
+def _studied_before(student_id: int) -> dict[str, Any]:
+    """``{}``, or the courses marked as being studied that are of an earlier term, and what a
+    model is told of them."""
+    from core.services.virtual_advisor import studied_before_note, studied_in_an_earlier_term
+
+    codes = studied_in_an_earlier_term(student_id)
+    if not codes:
+        return {}
+    return {"studied_in_an_earlier_term": codes, "studying_note": studied_before_note(codes)}
+
 
 _UNLOCK_IMPACT_RANKING_BASIS = "SOLE_REMAINING_UNLOCK_COUNT_THEN_DOWNSTREAM_COUNT"
 
@@ -1825,7 +1849,11 @@ def _exec_my_progress(
     args: dict[str, Any], scope: dict[str, Any], ctx: dict[str, Any]
 ) -> dict[str, Any]:
     """Where the student stands: what is open now, what is blocked and why."""
-    from core.services.academic_state import AcademicStateUnavailable, build_student_academic_state
+    from core.services.academic_state import (
+        AcademicStateUnavailable,
+        build_student_academic_state,
+        state_of_the_running_term,
+    )
     from core.services.student_unlock import build_unlock_report
 
     student_id, error = _resolve_scoped_student_id(args, scope)
@@ -1849,6 +1877,7 @@ def _exec_my_progress(
         academic_state = build_student_academic_state(int(student_id), str(year), str(term))
     except AcademicStateUnavailable as exc:
         return {"ok": False, "error": str(exc)}
+    studied_now = state_of_the_running_term(academic_state).registered_requirement_course_codes
     strict = _strict_for(year, term)
     r = build_unlock_report(
         int(student_id),
@@ -1858,13 +1887,15 @@ def _exec_my_progress(
         # Registrar section evidence fills holes in StudentCourse.studying. The
         # overlay uses degree-plan identities, so registered AI463 activates AI1;
         # EXPECTED evidence is deliberately absent from this set.
-        additional_studying_codes=set(academic_state.registered_requirement_course_codes),
+        additional_studying_codes=set(studied_now),
     )
     if not r:
         return {"ok": False, "error": f"No degree plan found for student {student_id}."}
+    studied_before = _studied_before(int(student_id))
 
     def why(c):
-        return [_explain_reason(x) for x in c["reasons"]]
+        old = studied_before.get("studied_in_an_earlier_term", ())
+        return [_explain_reason(x, studied_before=x.get("code") in old) for x in c["reasons"]]
 
     unlock_impact_ranking = [_impact_row(b) for b in r["blockers"]]
     result = {
@@ -1872,9 +1903,7 @@ def _exec_my_progress(
         "program": r["program"],
         "academic_year": year,
         "term": term,
-        "registered_requirement_course_codes": list(
-            academic_state.registered_requirement_course_codes
-        ),
+        "registered_requirement_course_codes": list(studied_now),
         "expected_plan_course_codes": list(academic_state.expected_course_codes),
         "expected_plan_requirement_aliases": list(
             academic_state.expected_or_equivalent_course_codes
@@ -1928,7 +1957,8 @@ def _exec_my_progress(
             "Studying includes current registrar evidence overlaid onto StudentCourse status; "
             "a mapped concrete elective activates its degree-plan placeholder. Expected-plan "
             "courses are listed separately and do not become studying. "
-            + _STUDYING_RULE[strict]
+            + _studying_rule(year, term)
+            + (f"{studied_before['studying_note']} " if studied_before else "")
             + _PREREQS_SATISFIED_EXPLANATION
         ),
         # `open_now` and `blocked` are GONE rather than aliased. Every consumer was
@@ -1961,7 +1991,11 @@ def _exec_why_course_locked(
     args: dict[str, Any], scope: dict[str, Any], ctx: dict[str, Any]
 ) -> dict[str, Any]:
     """Explain ONE course: passed, studying, open now, or blocked and exactly why."""
-    from core.services.academic_state import AcademicStateUnavailable, build_student_academic_state
+    from core.services.academic_state import (
+        AcademicStateUnavailable,
+        build_student_academic_state,
+        state_of_the_running_term,
+    )
     from core.services.student_unlock import build_unlock_report
 
     student_id, error = _resolve_scoped_student_id(args, scope)
@@ -1974,16 +2008,21 @@ def _exec_why_course_locked(
     if error:
         return {"ok": False, "error": error}
 
-    academic_state = None
+    academic_state = studied_now = None
     try:
         academic_state = build_student_academic_state(int(student_id), str(year), str(term))
+        studied_now = state_of_the_running_term(academic_state)
     except AcademicStateUnavailable:
         # Keep the established no-plan behavior below for incomplete profiles.
         pass
+    # An elective being taken now is what the mapping of the running term says it is.
+    known_by = (
+        studied_now
+        if studied_now is not None and requested_code in studied_now.registered_course_codes
+        else academic_state
+    )
     requirement_codes = (
-        academic_state.requirement_course_codes_for(requested_code)
-        if academic_state is not None
-        else ()
+        known_by.requirement_course_codes_for(requested_code) if known_by is not None else ()
     )
     report_code = requirement_codes[0] if len(requirement_codes) == 1 else requested_code
     strict = _strict_for(year, term)
@@ -1993,8 +2032,8 @@ def _exec_why_course_locked(
         int(term),
         strict_passed_only=strict,
         additional_studying_codes=(
-            set(academic_state.registered_requirement_course_codes)
-            if academic_state is not None
+            set(studied_now.registered_requirement_course_codes)
+            if studied_now is not None
             else None
         ),
     )
@@ -2016,10 +2055,10 @@ def _exec_why_course_locked(
     deps = (r.get("dependents") or {}).get(report_code) or {}
     listed_rows = deps.get("listed") or []
     waiting_only = set(deps.get("waiting_only_on_this") or [])
-    state_course = academic_state.course(requested_code) if academic_state is not None else None
+    state_course = known_by.course(requested_code) if known_by is not None else None
     registered_support = (
-        list(academic_state.registered_supporting_course_codes(requested_code))
-        if academic_state is not None
+        list(studied_now.registered_supporting_course_codes(requested_code))
+        if studied_now is not None
         else []
     )
     expected_support = (
@@ -2028,8 +2067,13 @@ def _exec_why_course_locked(
         else []
     )
     display_name = state_course.metadata.course_name if state_course is not None else ""
+    # For a later term the answer rests on what is being taken now, and has to say so.
+    counted = "" if strict else f" {_checked_for(year, term)}"
+    studied_before = _studied_before(int(student_id))
     base = {
         "student_id": int(student_id),
+        **_beside_the_running_term(year, term),
+        **studied_before,
         "course_code": requested_code,
         "requirement_course_code": report_code,
         "registered_evidence_course_codes": registered_support,
@@ -2079,7 +2123,7 @@ def _exec_why_course_locked(
                 "prerequisites_satisfied": True,
                 "course_name": display_name or c["name"],
                 "fits_this_term": c["fits_this_term"],
-                "explanation": _PREREQS_SATISFIED_EXPLANATION,
+                "explanation": _PREREQS_SATISFIED_EXPLANATION + counted,
             }
     for c in r["done"]:
         if c["code"] == report_code:
@@ -2097,7 +2141,11 @@ def _exec_why_course_locked(
                 "status": "studying",
                 "prerequisites_satisfied": True,
                 "course_name": display_name or c["name"],
-                "explanation": "Being studied now; must still be passed.",
+                "explanation": (
+                    studied_before["studying_note"]
+                    if requested_code in studied_before.get("studied_in_an_earlier_term", ())
+                    else "Being studied now; must still be passed."
+                ),
             }
     for c in r["locked_courses"]:
         if c["code"] == report_code:
@@ -2115,7 +2163,9 @@ def _exec_why_course_locked(
                     else "Blocked by prerequisite courses that are not passed yet."
                     if strict
                     else "Blocked by prerequisite courses not yet passed or being studied."
-                ),
+                )
+                + counted
+                + (f" {studied_before['studying_note']}" if studied_before else ""),
             }
     if expected_support:
         return {
@@ -2134,6 +2184,65 @@ def _exec_why_course_locked(
     }
 
 
+def _taken_now_but_not_then(student_id: int, codes: list[Any], year: Any, term: Any) -> bool:
+    """Whether the student is taking every one of these courses in the running term, and is
+    registered in none of them for the later term asked about."""
+    from core.services.academic_state import (
+        AcademicStateUnavailable,
+        build_student_academic_state,
+        state_of_the_running_term,
+    )
+
+    try:
+        then = build_student_academic_state(student_id, str(year), str(term))
+    except AcademicStateUnavailable:
+        return False
+    now = state_of_the_running_term(then)
+    named = {normalize_code(code) for code in codes}
+    taken_now = {
+        *now.registered_course_codes,
+        *now.registered_requirement_course_codes,
+        *now.studying_course_codes,
+    }
+    held_then = {*then.registered_course_codes, *then.registered_requirement_course_codes}
+    return named <= taken_now and not named & held_then
+
+
+def _forecast_of_a_later_term(
+    student_id: int, args: dict[str, Any], year: Any, term: Any, kind: str
+) -> tuple[int, int, str]:
+    """The term, and the courses of it, that a forecast asked about a later term starts from.
+
+    That forecast counts what is being taken now as passed. So the registered timetable as it
+    is, or without a course that is being taken now, is a question about the running term, and
+    is answered from that one, as on the staff's graduation page.
+    """
+    from core.services.credit_policy import MAIN_TERMS
+    from core.services.student_graduation import RECOMMENDED_CURRENT_TERM, REGISTERED_TIMETABLE
+    from core.services.student_sections import get_student_term_baseline
+    from core.services.timetable_snapshots import Snapshot
+
+    now = real_sections.running()
+    without = [
+        *(args.get("remove_current_courses") or []),
+        *(args.get("noncompletion_current_courses") or []),
+    ]
+    if args.get("add_current_courses") or args.get("search_better_replacements"):
+        about_now = False
+    elif without:
+        about_now = _taken_now_but_not_then(student_id, without, year, term)
+    else:
+        about_now = kind == REGISTERED_TIMETABLE and _named_year_term(args)[1] is None
+    if about_now and int(now.term) in MAIN_TERMS:
+        return int(now.year), int(now.term), REGISTERED_TIMETABLE
+    registered = get_student_term_baseline(
+        student_id, str(year), str(term), snapshot=Snapshot.REGISTERED
+    )
+    # Before its registration has been read, that term is empty, which only puts the graduation
+    # off. The courses that the system recommends for it are what the student's page starts from.
+    return year, term, kind if registered else RECOMMENDED_CURRENT_TERM
+
+
 def _exec_graduation_progress(
     args: dict[str, Any], scope: dict[str, Any], ctx: dict[str, Any]
 ) -> dict[str, Any]:
@@ -2143,6 +2252,7 @@ def _exec_graduation_progress(
         REGISTERED_TIMETABLE,
         build_graduation_report,
         build_graduation_what_if,
+        forecast_term,
     )
 
     student_id, error = _resolve_scoped_student_id(args, scope)
@@ -2155,7 +2265,9 @@ def _exec_graduation_progress(
         REGISTERED_TIMETABLE,
     }:
         return {"ok": False, "error": "Unsupported graduation planning baseline."}
-    year, term, error = _ctx_year_term(args, ctx)
+    # The forecast starts where the pages start it, so that the chat and a page never disagree.
+    start = forecast_term()
+    year, term, error = _ctx_year_term(args, {"academic_year": start.year, "term": start.term})
     if error:
         return {"ok": False, "error": error}
 
@@ -2189,6 +2301,11 @@ def _exec_graduation_progress(
             ),
         }
     effective_remove_courses = [*remove_courses, *noncompletion_courses]
+    asked = (year, term)
+    if not _strict_for(year, term):
+        year, term, planning_baseline_kind = _forecast_of_a_later_term(
+            int(student_id), args, year, term, planning_baseline_kind
+        )
     if effective_remove_courses or add_courses or search_replacements:
         g = build_graduation_what_if(
             int(student_id),
@@ -2238,6 +2355,7 @@ def _exec_graduation_progress(
     if (
         (remove_courses or add_courses)
         and not noncompletion_courses
+        and (year, term) == asked
         and not search_replacements
         and isinstance(what_if, dict)
         and what_if.get("valid")
@@ -2303,7 +2421,8 @@ def _exec_graduation_progress(
                     baselines_differ = _baseline_credits(other_what_if) != _baseline_credits(
                         what_if
                     )
-                if baselines_differ:
+                # An empty later term is no timetable to answer on: it has not been read yet.
+                if baselines_differ and (other_codes or _strict_for(year, term)):
                     what_if_alternate = {
                         "planning_baseline_kind": other_kind,
                         "what_if": other_what_if,
@@ -2398,10 +2517,9 @@ def _exec_graduation_progress(
     }
 
 
-def _exec_my_timetable(
-    args: dict[str, Any], scope: dict[str, Any], ctx: dict[str, Any]
-) -> dict[str, Any]:
-    """The student's registered weekly schedule: day, time, course, section, room."""
+def _week_of_term(student_id: int, when: real_sections.Term) -> dict[str, Any]:
+    """The student's week in one term, the way their own home page has it: what is registered or,
+    from the term being planned on, the expected plan until the registrations have been read."""
     from core.services.student_sections import (
         OTHER_BRANCH_SECTION_COHORT,
         get_student_term_baseline,
@@ -2409,32 +2527,14 @@ def _exec_my_timetable(
         student_gender,
     )
     from core.services.timetable_snapshots import Snapshot
+    from core.services.virtual_advisor import no_registration_yet_note
 
-    student_id, error = _resolve_scoped_student_id(args, scope)
-    if error:
-        return {"ok": False, "error": error}
-    year, term, error = _ctx_year_term(args, ctx)
-    if error:
-        return {"ok": False, "error": error}
-
+    year, term = int(when.year), int(when.term)
+    plan_counts = when.order >= real_sections.planned().order
     rows = get_student_term_baseline(
-        int(student_id), str(year), str(term), snapshot=Snapshot.EFFECTIVE
+        student_id, *when, snapshot=Snapshot.EFFECTIVE if plan_counts else Snapshot.REGISTERED
     )
-    if not rows:
-        from core.models import StudentTermSection
-
-        published = list(
-            StudentTermSection.objects.filter(term_section__scenario__isnull=True)
-            .values_list("academic_year", "term")
-            .distinct()[:2]
-        )
-        if len(published) == 1:
-            year, term = published[0]
-            rows = get_student_term_baseline(
-                int(student_id), str(year), str(term), snapshot=Snapshot.EFFECTIVE
-            )
-
-    gender = student_gender(int(student_id))
+    gender = student_gender(student_id)
     if gender:
         rows = [
             r
@@ -2490,8 +2590,7 @@ def _exec_my_timetable(
     registrations = sorted(by_section.values(), key=lambda x: (x["course_code"], x["section"]))
     unscheduled = [r for r in registrations if not r["scheduled"]]
     credit_hours = sum(r["credits"] for r in registrations)
-    result = {
-        "student_id": int(student_id),
+    result: dict[str, Any] = {
         "academic_year": year,
         "term": term,
         "schedule_kind": schedule_kind,
@@ -2521,10 +2620,54 @@ def _exec_my_timetable(
                     "The registered timetable on file for the term shown; not a live seat "
                     "count. registered_credit_hours counts each course once. Courses without "
                     "a time are registered rows whose meeting time is not recorded."
+                    if registrations
+                    else no_registration_yet_note(when)
                 ),
             }
         )
+    if when != real_sections.running():
+        result["note"] += (
+            f" {when} is not the running term, which is {real_sections.running()}: "
+            "nothing here is what the student sits in now."
+        )
     return result
+
+
+def _exec_my_timetable(
+    args: dict[str, Any], scope: dict[str, Any], ctx: dict[str, Any]
+) -> dict[str, Any]:
+    """The student's registered weekly schedule: day, time, course, section, room.
+
+    Asked without a term it is the week of now, in the running term. While the next term is being
+    planned, its week stands beside it under ``planned_term``: some students are registered in
+    both, and the two must never be read as one. Naming the term of the chat changes nothing: a
+    model is told to use that one, and can name it for "my timetable" too.
+    """
+    student_id, error = _resolve_scoped_student_id(args, scope)
+    if error:
+        return {"ok": False, "error": error}
+    now = real_sections.running()
+    named_year, named_term = _named_year_term(args)
+    # The running year by itself names no term.
+    named = named_term is not None or named_year not in (None, int(now.year))
+    year, term, error = _ctx_year_term(args if named else {}, ctx)
+    if named and error:
+        return {"ok": False, "error": error}
+    asked = now if error else real_sections.Term(str(year), str(term))
+    # A term other than that of the chat is answered alone. So is one that is over, which staff
+    # can type into the console: it is nobody's plan.
+    if asked.order <= now.order or (year, term, error) != _ctx_year_term({}, ctx):
+        return {"student_id": int(student_id), **_week_of_term(int(student_id), asked)}
+
+    result = {"student_id": int(student_id), **_week_of_term(int(student_id), now)}
+    if result.get("ok") is False:
+        return result
+    result["note"] += (
+        f" This is the running term, {now}: what the student sits in now, and with whom. "
+        f"planned_term is their week in {asked}, the term being planned. Say which term each "
+        "one is of, and never add the two together."
+    )
+    return {**result, "planned_term": _week_of_term(int(student_id), asked)}
 
 
 def _plan_terms_with_canonical_readiness(terms: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -2584,19 +2727,27 @@ def _exec_my_plan_by_term(
     filtered list of what is open right now.
     """
     from core.report_views import _build_student_plan_payload
-    from core.services.academic_state import AcademicStateUnavailable, build_student_academic_state
+    from core.services.academic_state import (
+        AcademicStateUnavailable,
+        build_student_academic_state,
+        state_of_the_running_term,
+    )
 
     student_id, error = _resolve_scoped_student_id(args, scope)
     if error:
         return {"ok": False, "error": error}
 
     academic_state = None
+    studied_now: tuple[str, ...] = ()
     calendar_year, calendar_term, calendar_error = _ctx_year_term({}, ctx)
     if calendar_error is None:
         try:
             academic_state = build_student_academic_state(
                 int(student_id), str(calendar_year), str(calendar_term)
             )
+            studied_now = state_of_the_running_term(
+                academic_state
+            ).registered_requirement_course_codes
         except AcademicStateUnavailable:
             # Preserve the established no-plan response below. Academic state is
             # an overlay, not a new failure mode for this existing capability.
@@ -2605,11 +2756,7 @@ def _exec_my_plan_by_term(
     payload, payload_err = _build_student_plan_payload(
         int(student_id),
         strict_passed_only=strict,
-        additional_studying_codes=(
-            set(academic_state.registered_requirement_course_codes)
-            if academic_state is not None
-            else None
-        ),
+        additional_studying_codes=set(studied_now),
     )
     if payload is None or payload_err is not None:
         return {"ok": False, "error": f"No degree plan found for student {student_id}."}
@@ -2636,12 +2783,10 @@ def _exec_my_plan_by_term(
     return {
         "ok": True,
         "student_id": int(student_id),
+        **(_beside_the_running_term(calendar_year, calendar_term) if not calendar_error else {}),
+        **_studied_before(int(student_id)),
         "program": payload.get("program", ""),
-        "registered_requirement_course_codes": (
-            list(academic_state.registered_requirement_course_codes)
-            if academic_state is not None
-            else []
-        ),
+        "registered_requirement_course_codes": list(studied_now),
         "expected_plan_course_codes": (
             list(academic_state.expected_course_codes) if academic_state is not None else []
         ),
@@ -2659,7 +2804,7 @@ def _exec_my_plan_by_term(
             "does not change status. can_register is a different, older boolean kept for the screens - it is "
             "false for every passed and studying course, and it is NOT a registration "
             "permission. Never read can_register as prerequisite state. "
-            + _STUDYING_RULE[strict]
+            + _studying_rule(calendar_year, calendar_term)
             + _PREREQS_SATISFIED_EXPLANATION
         ),
         "tool": "my_plan_by_term",
@@ -2744,9 +2889,9 @@ def _student_sections_context(
     * **Cohort must resolve.** A blank catalogue scope may show both local cohorts,
       but a named student must resolve to exactly M or F. Refuse rather than
       guessing. YM/YF rows belong to another branch and are excluded for everyone.
-    * **Sections are TERMLESS.** TermSection has no academic_year and no term column,
-      so nothing here may be described as "next term's" sections. The student's own
-      baseline does belong to a term, and that is reported separately.
+    * **One term for everything.** The sections and the student's own baseline are both
+      those of the term asked about, and that term is reported. A section of another
+      term has the same course and often the same label, and is another section.
     * **Query by course_key.** ``course_code`` holds the department prefix on real
       sections ('CS') and the full code on generated ones ('CS111'), so filtering on
       it silently returns only the generated rows.
@@ -2787,7 +2932,7 @@ def _student_sections_context(
 
     from django.db.models import Q
 
-    from core.models import Student, TermSection
+    from core.models import Student
 
     program = str(
         Student.objects.filter(student_id=student_id).values_list("program", flat=True).first()
@@ -2813,14 +2958,8 @@ def _student_sections_context(
     catalog = _catalog_for_courses(
         str(year), str(term), codes, gender, program, extra_section_ids=held
     )
-    global_section_counts = {
-        code: TermSection.objects.filter(
-            Q(closed=False) | Q(pk__in=held),
-            scenario__isnull=True,
-            course_key=code,
-        ).count()
-        for code in codes
-    }
+    offered = real_sections.of_term(year, term).filter(Q(closed=False) | Q(pk__in=held))
+    global_section_counts = {code: offered.filter(course_key=code).count() for code in codes}
     return None, {
         "student_id": int(student_id),
         "year": year,
@@ -3054,8 +3193,8 @@ def _exec_my_clash_free_sections(
         "note": (
             "Compared against the stored baseline identified by baseline_kind. EXPECTED_PLAN "
             "is planning data, not registration; MIXED_REVIEW_REQUIRED must not be presented "
-            "as one registered timetable. Sections carry NO term of their own, so never call these 'next "
-            "term's' sections. status NOT_ON_FILE means the entire section catalogue holds "
+            "as one registered timetable. The sections are those of compared_against_term and of "
+            "no other term. status NOT_ON_FILE means the section catalogue of that term holds "
             "nothing for that course - it does NOT mean the university offers none, and "
             "must not be reported as 'no sections available'. status "
             "NOT_MATCHING_STUDENT_PROFILE means sections are recorded globally but none "
@@ -3490,8 +3629,8 @@ def _exec_build_my_timetable(
             "ALREADY_REGISTERED for registrar evidence or ALREADY_IN_EXPECTED_PLAN for "
             "planning evidence - neither outcome is a scheduling failure. "
             "credit_summary splits the hours already held from the hours this build "
-            "adds. Sections carry no term of their own; the term shown is the one the "
-            "stored baseline belongs to. The student still registers "
+            "adds. The sections and the stored baseline are both those of the term "
+            "shown. The student still registers "
             "through the university portal."
         ),
         "tool": "build_my_timetable",
@@ -3710,8 +3849,8 @@ def _exec_build_timetable_proposal(
             "constraint_failures": [exc.as_failure()],
             "tool": "build_timetable_proposal",
         }
-    # Echo the canonical labels actually resolved from the current global
-    # snapshot.  Internal ids remain below this boundary.
+    # Echo the canonical labels actually resolved from the sections of that
+    # term.  Internal ids remain below this boundary.
     public_pins = [
         {"course_code": pin.course_code, "section_label": pin.section_label}
         for pin in resolved_pins
@@ -4379,30 +4518,13 @@ def _compound_credit_cap(
     return min(requested, policy_cap), requested, None
 
 
-def _compound_graduation_term(
-    planning_year: int,
-    planning_term: int,
-    ctx: dict[str, Any],
-) -> tuple[int, int] | None:
-    """Return the server-owned site-current term used by graduation scenarios.
+def _nothing_to_simulate(year: Any, term: Any, *, needs_forecast: bool = True) -> str:
+    """Why a change of that term's week cannot be judged at all, or "" when it can."""
+    from core.services.credit_policy import MAIN_TERMS
 
-    The section catalogue may intentionally be loaded for a planning/import
-    term that differs from the site's literal current term. Compound tools must
-    never silently reuse that planning clock for a registered-baseline forecast.
-    Older internal callers without the explicit keys retain their single-clock
-    behaviour.
-    """
-
-    raw_year = ctx.get("graduation_academic_year", planning_year)
-    raw_term = ctx.get("graduation_term", planning_term)
-    try:
-        year = int(raw_year)
-        term = int(raw_term)
-    except (TypeError, ValueError):
-        return None
-    if year <= 0 or term not in {1, 2, 3}:
-        return None
-    return year, term
+    if needs_forecast and int(term) not in MAIN_TERMS:
+        return "NO_FORECAST_FOR_A_SUMMER_TERM"
+    return "" if _sections_on_file(year, term) else "SECTION_SNAPSHOT_TERM_MISMATCH"
 
 
 def _compound_incomplete_registered_codes(
@@ -4622,10 +4744,13 @@ def _exec_recommend_feasible_course_addition(
     infer that a course in ``my_progress`` also appears in a separately generated
     timetable, or compare graduation deltas returned on different turns.
     """
+    from core.services.credit_policy import MAIN_TERMS
     from core.services.student_graduation import (
         REGISTERED_TIMETABLE,
         build_graduation_what_if,
     )
+    from core.services.student_sections import get_student_term_baseline
+    from core.services.timetable_snapshots import Snapshot
 
     tool = "recommend_feasible_course_addition"
     student_id, error = _resolve_scoped_student_id(args, scope)
@@ -4715,6 +4840,7 @@ def _exec_recommend_feasible_course_addition(
             "outcome": "FEASIBLE_SINGLE_COURSE_ADDITION",
             "objective": objective,
             "planning_term": f"{year}/{term}",
+            **_beside_the_running_term(year, term),
             "baseline_kind": baseline_kind,
             "baseline_credit_hours": None,
             "reason_code": reason_code,
@@ -4745,15 +4871,10 @@ def _exec_recommend_feasible_course_addition(
             "can_register": False,
         }
 
-    if not _section_snapshot_matches_requested_term(int(year), int(term), ctx):
+    if not _sections_on_file(year, term):
         return indeterminate_preflight("SECTION_SNAPSHOT_TERM_MISMATCH")
-    graduation_term = _compound_graduation_term(int(year), int(term), ctx)
-    if graduation_term is None:
-        return indeterminate_preflight("GRADUATION_CURRENT_TERM_UNAVAILABLE")
-    incomplete_registered = (
-        _compound_incomplete_registered_codes(int(student_id), int(year), int(term))
-        if graduation_term == (int(year), int(term))
-        else []
+    incomplete_registered = _compound_incomplete_registered_codes(
+        int(student_id), int(year), int(term)
     )
     if incomplete_registered:
         return indeterminate_preflight(
@@ -4763,9 +4884,7 @@ def _exec_recommend_feasible_course_addition(
         )
 
     if pinned_sections:
-        from core.services.student_sections import get_student_term_baseline
         from core.services.timetable_provenance import baseline_sections
-        from core.services.timetable_snapshots import Snapshot
 
         retained = get_student_term_baseline(
             int(student_id), str(year), str(term), snapshot=Snapshot.EFFECTIVE
@@ -4816,6 +4935,13 @@ def _exec_recommend_feasible_course_addition(
         if isinstance(row, dict) and normalize_code(row.get("course_code") or "")
     }
     recommendation_rank = {code: index + 1 for index, code in enumerate(recommendation_rows)}
+    # A course of a term still to come is open, and not studied yet, also when it is registered.
+    already_registered = {
+        normalize_code(row.get("course_key") or row.get("course_code") or "")
+        for row in get_student_term_baseline(
+            int(student_id), str(year), str(term), snapshot=Snapshot.REGISTERED
+        )
+    }
 
     if requested_codes:
         complete_pool = [code for code in requested_codes if code not in pinned_codes]
@@ -4827,7 +4953,7 @@ def _exec_recommend_feasible_course_addition(
         complete_pool = [
             code
             for code in dict.fromkeys([*recommendation_rows, *impact_by_code, *open_by_code])
-            if code not in pinned_codes
+            if code not in pinned_codes and code not in already_registered
         ]
 
     def known_credit_hours(code: str) -> int | None:
@@ -4899,6 +5025,17 @@ def _exec_recommend_feasible_course_addition(
                         or eligibility.get("error")
                         or "Prerequisite readiness could not be verified."
                     ),
+                }
+            )
+            continue
+        if code in already_registered:
+            exclusions.append(
+                {
+                    "course_code": code,
+                    "stage": "ACADEMIC_ELIGIBILITY",
+                    "outcome": "NOT_ELIGIBLE",
+                    "reason_code": "ALREADY_REGISTERED",
+                    "reason": f"The student is already registered in it for {year}/{term}.",
                 }
             )
             continue
@@ -4988,12 +5125,12 @@ def _exec_recommend_feasible_course_addition(
             continue
 
         graduation: dict[str, Any]
-        if baseline_kind == "REGISTERED" and graduation_term == (int(year), int(term)):
+        if baseline_kind == "REGISTERED" and int(term) in MAIN_TERMS:
             graduation = _public_graduation_delta(
                 build_graduation_what_if(
                     int(student_id),
-                    graduation_term[0],
-                    graduation_term[1],
+                    int(year),
+                    int(term),
                     planning_baseline_kind=REGISTERED_TIMETABLE,
                     add_current_courses=[code],
                     max_credits_per_term=cap,
@@ -5018,7 +5155,7 @@ def _exec_recommend_feasible_course_addition(
                 "status": "NOT_EVALUATED",
                 "timing_effect": "NOT_DETERMINABLE",
                 "reason_code": (
-                    "PLANNING_TERM_IS_NOT_CURRENT_GRADUATION_TERM"
+                    "NO_FORECAST_FOR_A_SUMMER_TERM"
                     if baseline_kind == "REGISTERED"
                     else "REGISTERED_GRADUATION_BASELINE_UNAVAILABLE"
                 ),
@@ -5159,6 +5296,7 @@ def _exec_recommend_feasible_course_addition(
         "outcome": "FEASIBLE_SINGLE_COURSE_ADDITION",
         "objective": objective,
         "planning_term": f"{year}/{term}",
+        **_beside_the_running_term(year, term),
         "baseline_kind": baseline_kind,
         "baseline_credit_hours": baseline_credit_hours,
         "reason_code": ("BASELINE_EXCEEDS_EFFECTIVE_MAX_CREDITS" if baseline_exceeds_cap else ""),
@@ -5249,6 +5387,7 @@ def _exec_rank_current_course_drop_impact(
         "outcome": "CURRENT_COURSE_DROP_IMPACT_RANKING",
         "objective": objective,
         "planning_term": f"{year}/{term}",
+        **_beside_the_running_term(year, term),
         "constraints": base_constraints,
         "ranking_basis": {
             "objective": objective,
@@ -5260,23 +5399,12 @@ def _exec_rank_current_course_drop_impact(
         "can_save": False,
         "limitations": list(_COMPOUND_LIMITATIONS),
     }
-    graduation_term = _compound_graduation_term(int(year), int(term), ctx)
-    if graduation_term != (int(year), int(term)):
+    if no_answer := _nothing_to_simulate(year, term):
         return {
             **base_result,
             "status": "NOT_DETERMINABLE",
             "baseline_kind": "NOT_EVALUATED",
-            "reason_code": "PLANNING_TERM_IS_NOT_CURRENT_GRADUATION_TERM",
-            "ranked_drop_impacts": [],
-            "top_ranked_drop_candidate": None,
-            "excluded_courses": [],
-        }
-    if not _section_snapshot_matches_requested_term(int(year), int(term), ctx):
-        return {
-            **base_result,
-            "status": "NOT_DETERMINABLE",
-            "baseline_kind": "NOT_EVALUATED",
-            "reason_code": "SECTION_SNAPSHOT_TERM_MISMATCH",
+            "reason_code": no_answer,
             "ranked_drop_impacts": [],
             "top_ranked_drop_candidate": None,
             "excluded_courses": [],
@@ -5765,6 +5893,7 @@ def _exec_improve_current_timetable(
         "outcome": "CURRENT_TIMETABLE_IMPROVEMENT",
         "objective": objective,
         "planning_term": f"{year}/{term}",
+        **_beside_the_running_term(year, term),
         "constraints": {
             "requested_max_credits": requested_cap,
             "effective_max_credits": cap,
@@ -5790,23 +5919,15 @@ def _exec_improve_current_timetable(
         "can_register": False,
         "limitations": list(_COMPOUND_LIMITATIONS),
     }
-    graduation_term = _compound_graduation_term(int(year), int(term), ctx)
-    if graduation_term != (int(year), int(term)):
+    # A better week of the same courses needs no forecast.
+    if no_answer := _nothing_to_simulate(
+        year, term, needs_forecast=objective in {"faster_graduation", "academic_priority"}
+    ):
         return {
             **base,
             "status": "NOT_DETERMINABLE",
             "baseline_kind": "NOT_EVALUATED",
-            "reason_code": "PLANNING_TERM_IS_NOT_CURRENT_GRADUATION_TERM",
-            "recommended_change": None,
-            "graduation_improvements": [],
-            "schedule_quality_improvements": [],
-        }
-    if not _section_snapshot_matches_requested_term(int(year), int(term), ctx):
-        return {
-            **base,
-            "status": "NOT_DETERMINABLE",
-            "baseline_kind": "NOT_EVALUATED",
-            "reason_code": "SECTION_SNAPSHOT_TERM_MISMATCH",
+            "reason_code": no_answer,
             "recommended_change": None,
             "graduation_improvements": [],
             "schedule_quality_improvements": [],
@@ -6650,7 +6771,7 @@ def build_default_registry() -> AdvisorCapabilityRegistry:
                 "is valid for a bounded search over recorded "
                 "one-for-one replacements when the student names neither side. This "
                 "capability has no objective argument; never add one. "
-                "Results use only the recorded, termless section snapshot, deliberately "
+                "Results use only the sections recorded for the term, deliberately "
                 "ignore capacity, "
                 "and never prove live seats, current offering, registration permission, "
                 "equivalence, or a portal action. Replacing a placeholder with a mapped "

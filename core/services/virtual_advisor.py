@@ -941,6 +941,37 @@ def run_planned_tools(
     return results
 
 
+def no_registration_yet_note(when: real_sections.Term) -> str:
+    """What a model is told of a term that has no registration of the student on file."""
+    return (
+        f"No registration is on file for {when} yet: it has not been read from the university "
+        "portal. Say that, and never that the student is not registered or has no courses."
+    )
+
+
+def studied_in_an_earlier_term(student_id: int) -> list[str]:
+    """The courses that the record marks as being studied, but of a term that is over.
+
+    The mark names no term. One of the running term is among the registrations of that term, with
+    its section or without. The others were taken before, and no result of them has been read yet.
+    """
+    now = real_sections.running()
+    registered = get_student_term_baseline(student_id, *now, snapshot=Snapshot.REGISTERED)
+    of_now = append_unmapped_studying_courses(
+        student_id, registered, academic_year=now.year, term=now.term
+    )
+    _passed, marked, _failed = get_student_course_status_sets(student_id)
+    return sorted(marked - {normalize_code(row["course_key"]).partition("::")[0] for row in of_now})
+
+
+def studied_before_note(codes: list[str]) -> str:
+    """What a model is told of the courses of `studied_in_an_earlier_term`."""
+    return (
+        f"The record still marks {', '.join(codes)} as being studied: taken in an earlier term, "
+        "with no result on file yet. Say that, and never that they are being studied now."
+    )
+
+
 def _current_term_registrations(student_id: int, passed: set[str]) -> dict[str, Any]:
     """Section-level current registrations from the live timetable scrape.
 
@@ -952,7 +983,8 @@ def _current_term_registrations(student_id: int, passed: set[str]) -> dict[str, 
     term: the chat's configured term is the one being planned FOR, and the
     registrations of that one can be on file while this one is still studied.
     """
-    academic_year, term = real_sections.running()
+    now = real_sections.running()
+    academic_year, term = now
     baseline = [
         row
         for row in get_student_term_baseline(
@@ -988,6 +1020,9 @@ def _current_term_registrations(student_id: int, passed: set[str]) -> dict[str, 
     credits_by_course: dict[str, int] = {}
     for reg in registrations:
         credits_by_course.setdefault(reg["course_code"], reg["credit_hours"])
+    notes = [] if registrations else [no_registration_yet_note(now)]
+    if before := studied_in_an_earlier_term(student_id):
+        notes.append(f"{studied_before_note(before)} current_registered_credits is of that term.")
     return {
         "academic_year": academic_year,
         "term": term,
@@ -995,6 +1030,7 @@ def _current_term_registrations(student_id: int, passed: set[str]) -> dict[str, 
         "registered_course_count": len(credits_by_course),
         "registered_credit_hours": sum(credits_by_course.values()),
         "registrations": registrations[:_MAX_CONTEXT_COURSES],
+        **({"note": " ".join(notes)} if notes else {}),
     }
 
 
@@ -1038,7 +1074,11 @@ def build_verified_student_context(
     program = str(student.get("program") or "").strip().upper()
     passed, studying, failed = get_student_course_status_sets(student_id)
     current_registrations = _current_term_registrations(int(student_id), passed)
-    from core.services.academic_state import AcademicStateUnavailable, build_student_academic_state
+    from core.services.academic_state import (
+        AcademicStateUnavailable,
+        build_student_academic_state,
+        state_of_the_running_term,
+    )
 
     def academic_state_for(state_year: object, state_term: object):
         if state_year is None or state_term is None:
@@ -1056,6 +1096,8 @@ def build_verified_student_context(
     current_state_year = current_registrations.get("academic_year")
     current_state_term = current_registrations.get("term")
     current_academic_state = academic_state_for(current_state_year, current_state_term)
+    if current_academic_state is not None:
+        current_academic_state = state_of_the_running_term(current_academic_state)
     if academic_year is None or term is None:
         planning_academic_state = current_academic_state
     elif (
@@ -1392,6 +1434,28 @@ _SAUDI_CONVERSATIONAL_RE = re.compile(
     r"كم\s+(?:ترم|فصل).*?باقي|جدولي.*?فيه)",
     re.IGNORECASE,
 )
+
+
+def _two_terms_prompt(academic_year: Any, term: Any) -> str:
+    """Which term a question is about, while the next one is planned beside the running one.
+
+    With one term for both there is nothing to tell apart, and the prompt stays word for word the
+    one that the recorded evaluation was run with. Staff can also type a term that is over, and
+    nobody is planning that one.
+    """
+    now, planned = real_sections.running(), real_sections.Term(str(academic_year), str(term))
+    if planned.order <= now.order:
+        return ""
+    return (
+        f"running_term_hijri: {now}; term_being_planned_hijri: {planned}.\n"
+        f"Of {now}: what the student is registered in or studying now, their timetable, teachers "
+        f"and hours. my_timetable gives that week, with the one of {planned} beside it; give it "
+        "no term.\n"
+        f"Of {planned}: what to take, which sections are open or fit, building, comparing or "
+        "changing a timetable, and the graduation forecast. Name the term in the answer. No "
+        "registration on file for a term means that it has not been read yet, never that the "
+        "student is not registered.\n"
+    )
 
 
 def _answer_language(question: str) -> str:
@@ -2844,11 +2908,13 @@ def answer_virtual_advisor(
     # Locally they are identical strings; remotely the second is the projection.
     context_json = json.dumps(context, ensure_ascii=False)
     prompt_context_json = json.dumps(boundary.project_context(context), ensure_ascii=False)
+    two_terms = _two_terms_prompt(academic_year, term)
     user_message = {
         "role": "user",
         "content": (
             f"verified_context:\n{prompt_context_json}\n\n"
             f"answer_language: {_answer_language(question)}\n\n"
+            f"{two_terms}"
             f"latest_question:\n{question.strip()}"
         ),
     }
@@ -2949,6 +3015,7 @@ def answer_virtual_advisor(
             "content": (
                 f"verified_context:\n{prompt_context_json}\n\n"
                 f"answer_language: {_answer_language(question)}\n\n"
+                f"{two_terms}"
                 f"latest_question:\n{question.strip()}"
             ),
         }

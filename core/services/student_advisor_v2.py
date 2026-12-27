@@ -29,7 +29,7 @@ from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 
 from core.models import Student
-from core.services import section_sentences
+from core.services import real_sections, section_sentences
 from core.services.advisor_channel_privacy import (
     fallback_tool as channel_fallback_tool,
 )
@@ -82,12 +82,14 @@ from core.services.student_advisor_v21_prompt import (
     STUDENT_V21_PLANNER_SYSTEM_PROMPT,
     build_student_v21_planner_messages,
 )
+from core.services.student_advisor_v21_render import about_another_term, nothing_registered_yet
 from core.services.student_graduation import (
     RECOMMENDED_CURRENT_TERM as _GRADUATION_RECOMMENDED_CURRENT_TERM,
 )
 from core.services.student_graduation import (
     REGISTERED_TIMETABLE as _GRADUATION_REGISTERED_TIMETABLE,
 )
+from core.services.student_graduation import forecast_term
 from core.services.student_helpers import normalize_code
 from core.services.virtual_advisor import (
     _answer_language,
@@ -103,6 +105,7 @@ from core.services.virtual_advisor import (
     _seed_policy_evidence,
     _summarise_tool_args,
     _tool_message,
+    _two_terms_prompt,
     _without_unverified_credit_limits,
 )
 from core.services.virtual_advisor_capabilities import get_default_registry
@@ -3005,6 +3008,32 @@ def _apply_saudi_register(answer: str, language: str, answer_style: str) -> str:
     return str(answer or "")
 
 
+def _term_text(row: dict[str, Any]) -> str:
+    """The term a result is about, as "1448/2"."""
+    year, term = row.get("academic_year"), row.get("term")
+    named = row.get("planning_term") or row.get("compared_against_term")
+    return str(named or (f"{year}/{term}" if year and term else ""))
+
+
+def _another_term(row: dict[str, Any]) -> str:
+    """The same, or "" for the running term: "this term" says that one, and says no other."""
+    asked = _term_text(row)
+    return "" if not asked or asked == str(real_sections.running()) else asked
+
+
+def _term_to_name(row: dict[str, Any]) -> str:
+    """The same, or "" when it can only be the running term: while the next one is planned, the
+    student may have a registered timetable in each."""
+    two_terms = real_sections.planned() != real_sections.running()
+    return _term_text(row) if two_terms else _another_term(row)
+
+
+def _names_its_term(language: str, row: dict[str, Any]) -> list[str]:
+    """The line that opens an answer about another term than the running one."""
+    asked = _another_term(row)
+    return [about_another_term(language, asked, str(real_sections.running()))] if asked else []
+
+
 def _safe_section_answer(
     language: str,
     tool_results: list[dict[str, Any]],
@@ -3032,8 +3061,11 @@ def _safe_section_answer(
             else "This term contains both registrar and expected-plan rows, so a reliable "
             "section comparison cannot be made until the timetable source is reviewed."
         )
+        answer = "\n".join([*_names_its_term(language, result), answer])
         return _apply_saudi_register(answer, language, answer_style)
     expected_baseline = baseline_kind == "EXPECTED_PLAN"
+    # The registered timetable of a term to come is nobody's current one.
+    held = "registered timetable" if _another_term(result) else "current timetable"
     lines: list[str] = []
     named_a_change = False
     for course in result.get("courses") or []:
@@ -3087,7 +3119,7 @@ def _safe_section_answer(
                 sentence = (
                     f"Section {joined} of {code} is in your expected timetable"
                     if expected_baseline
-                    else f"Section {joined} of {code} is already in your current timetable"
+                    else f"Section {joined} of {code} is already in your {held}"
                 )
                 if term:
                     sentence += f" for {term}"
@@ -3098,7 +3130,7 @@ def _safe_section_answer(
             else:
                 lines.append(section_sentences.on_file(language, course))
             if clashing:
-                label = "expected timetable" if expected_baseline else "current timetable"
+                label = "expected timetable" if expected_baseline else held
                 lines.append(f"Sections that clash with your {label}: " + ", ".join(clashing) + ".")
         lines.extend(section_sentences.changes(language, course, expected=expected_baseline))
         named_a_change |= bool((course.get("changes_that_make_room") or {}).get("ways"))
@@ -3122,11 +3154,18 @@ def _safe_section_answer(
         if language == "Arabic"
         else "This is a timetable check only; no section was registered or changed in the university portal."
     )
+    lines = [*_names_its_term(language, result), *lines]
     return _apply_saudi_register("\n".join(lines), language, answer_style)
 
 
-def _comparison_status_text(status: Any, language: str) -> str:
+def _comparison_status_text(status: Any, language: str, *, studied_before: bool = False) -> str:
     value = str(status or "unknown").strip().lower()
+    if value == "studying" and studied_before:
+        return (
+            "دُرس في فصل سابق ولم تصل نتيجته بعد"
+            if language == "Arabic"
+            else "taken in an earlier term, with no result on file yet"
+        )
     if language == "Arabic":
         return {
             "passed": "مجتاز",
@@ -3171,7 +3210,8 @@ def _safe_course_comparison_answer(
     candidates = [row for row in result.get("candidates") or [] if isinstance(row, dict)]
     verdict = str(result.get("verdict") or "NOT_DETERMINABLE").upper()
     preferred = str(result.get("preferred_course") or "").strip().upper()
-    lines: list[str] = []
+    studied_before = result.get("studied_in_an_earlier_term") or []
+    lines: list[str] = _names_its_term(language, result)
     if language == "Arabic":
         if verdict == "PREFERRED" and preferred:
             lines.append(
@@ -3202,7 +3242,13 @@ def _safe_course_comparison_answer(
         code = str(row.get("course_code") or "").strip().upper()
         name = str(row.get("course_name") or "").strip()
         heading = f"**{code}**" + (f" — {name}" if name else "")
-        parts: list[str] = [_comparison_status_text(row.get("academic_status"), language)]
+        parts: list[str] = [
+            _comparison_status_text(
+                row.get("academic_status"),
+                language,
+                studied_before=code in studied_before,
+            )
+        ]
         missing: list[str] = []
         for raw_missing in row.get("missing_prerequisites") or []:
             if isinstance(raw_missing, dict):
@@ -3323,11 +3369,11 @@ def _safe_course_comparison_answer(
                 )
             elif reason_code == "SECTION_SNAPSHOT_TERM_MISMATCH":
                 parts.append(
-                    "لا يمكن حسم التعارض لأن بيانات الشُعب لا تخص فصل المقارنة المطلوب"
+                    f"لا يمكن حسم التعارض لعدم وجود شُعب للفصل {_term_text(result)} في بيانات النظام"
                     if language == "Arabic"
                     else (
-                        "timetable fit is not determinable because the current section "
-                        "snapshot does not belong to the requested comparison term"
+                        "timetable fit is not determinable because no section of term "
+                        f"{_term_text(result)} is on file"
                     )
                 )
             else:
@@ -3455,19 +3501,17 @@ def _safe_feasible_replacement_answer(
         baseline_text = {
             "REGISTERED": "الجدول المسجّل فعليًا",
             "EXPECTED_PLAN": "الجدول المتوقع",
-            "EMPTY": "عدم وجود مقررات في الجدول المرجعي",
             "MIXED_REVIEW_REQUIRED": "بيانات الجدولين التي تحتاج إلى مراجعة",
         }.get(baseline_kind, "الجدول المرجعي المحفوظ في النظام")
     else:
         baseline_text = {
             "REGISTERED": "your registered timetable",
             "EXPECTED_PLAN": "your expected-plan timetable",
-            "EMPTY": "the empty planning baseline",
             "MIXED_REVIEW_REQUIRED": "mixed timetable data that needs review",
         }.get(baseline_kind, "the timetable baseline recorded in this system")
 
     certified = [row for row in result.get("certified_replacements") or [] if isinstance(row, dict)]
-    lines: list[str] = []
+    lines: list[str] = _names_its_term(language, result)
     if certified:
         lines.append(
             "**الخلاصة:** عدد الاستبدالات التي ثبت تحسنها أكاديميًا وأمكن إنشاء "
@@ -3548,7 +3592,22 @@ def _safe_feasible_replacement_answer(
             == "SECTION_SNAPSHOT_TERM_MISMATCH"
             for row in rejections
         )
-        if language == "Arabic":
+        if baseline_kind == "EMPTY":
+            # There is nothing to replace, which says nothing of the replacement asked for.
+            why = nothing_registered_yet(
+                language,
+                _term_text(result),
+                str(real_sections.running()) if _another_term(result) else "",
+            )
+            lines = [f"**الخلاصة:** {why}" if language == "Arabic" else f"**Conclusion:** {why}"]
+            if exact_ar:
+                lines.insert(
+                    0,
+                    f"السيناريو المطلوب: {exact_ar}."
+                    if language == "Arabic"
+                    else f"Requested scenario: {exact_en}.",
+                )
+        elif language == "Arabic":
             if exact_ar:
                 lines.append(f"السيناريو المطلوب: {exact_ar}.")
             if academic_rejected:
@@ -3559,7 +3618,7 @@ def _safe_feasible_replacement_answer(
                 )
             elif snapshot_term_mismatch:
                 lines.append(
-                    "**الخلاصة:** بيانات الشُعب المحفوظة لا تخص الفصل المطلوب؛ "
+                    f"**الخلاصة:** لا توجد شُعب للفصل {_term_text(result)} في بيانات النظام؛ "
                     "لذلك توقف الفحص، ولم يُعتمد جدول بلا تعارضات."
                 )
             elif "NOT_DETERMINABLE" in timetable_statuses:
@@ -3585,7 +3644,7 @@ def _safe_feasible_replacement_answer(
                 )
             elif snapshot_term_mismatch:
                 lines.append(
-                    "**Conclusion:** The recorded section snapshot does not belong to the requested term, so I stopped before running the academic-improvement simulation and did not certify a clash-free timetable."
+                    f"**Conclusion:** No section of term {_term_text(result)} is on file, so I stopped before running the academic-improvement simulation and did not certify a clash-free timetable."
                 )
             elif "NOT_DETERMINABLE" in timetable_statuses:
                 lines.append(
@@ -3937,6 +3996,7 @@ def _what_if_error_text(error: dict[str, Any], language: str) -> str:
                 f"{code} مدرج بالفعل ضمن المقررات المرجعية المستخدمة في المحاكاة."
             ),
             "ALREADY_PASSED": f"تظهر حالة {code} في السجل الأكاديمي على أنها «مجتاز».",
+            "ALREADY_STUDYING": f"{code} قيد الدراسة الآن ويُعد مجتازًا حينها، فلا يمكن إضافته.",
             "COURSE_NOT_ON_FILE": f"لا توجد بيانات مقرر موثوقة للرمز {code}.",
             "COURSE_CREDITS_UNKNOWN": f"عدد الساعات المعتمدة للمقرر {code} غير معروف.",
             "ELECTIVE_PLACEHOLDER_NOT_A_COURSE": (
@@ -3968,6 +4028,9 @@ def _what_if_error_text(error: dict[str, Any], language: str) -> str:
         "NOT_IN_CURRENT_TIMETABLE": f"{code} is not in the planning-baseline timetable.",
         "ALREADY_IN_CURRENT_TIMETABLE": f"{code} is already in the planning baseline.",
         "ALREADY_PASSED": f"{code} is recorded as passed.",
+        "ALREADY_STUDYING": (
+            f"{code} is being studied now and counts as passed by then, so it cannot be added."
+        ),
         "COURSE_NOT_ON_FILE": f"No reliable course record was found for {code}.",
         "COURSE_CREDITS_UNKNOWN": f"The credit value for {code} is unknown.",
         "ELECTIVE_PLACEHOLDER_NOT_A_COURSE": f"{code} is an elective slot, not a concrete course.",
@@ -4060,19 +4123,26 @@ def _comparison_blocker_text(comparison: dict[str, Any], language: str) -> str:
     return " ".join(parts)
 
 
-def _graduation_baseline_label(kind: Any, language: str) -> str:
+def _graduation_baseline_label(kind: Any, language: str, its_term: str = "") -> str:
+    """What the simulation starts from, with its term where that has to be named."""
     value = str(kind or "")
     if language == "Arabic":
         if value == _GRADUATION_RECOMMENDED_CURRENT_TERM:
-            return "مقررات الفصل الحالي الموصى بها من النظام"
+            return f"مقررات الفصل {its_term or 'الحالي'} الموصى بها من النظام"
+        of_term = f" للفصل {its_term}" if its_term else ""
         if value == _GRADUATION_REGISTERED_TIMETABLE:
-            return "الجدول المسجّل فعليًا"
-        return "المقررات المرجعية المستخدمة في المحاكاة"
+            return f"الجدول المسجّل فعليًا{of_term}"
+        return f"المقررات المرجعية المستخدمة في المحاكاة{of_term}"
+    of_term = f" for term {its_term}" if its_term else ""
     if value == _GRADUATION_RECOMMENDED_CURRENT_TERM:
-        return "the system's current-term recommended courses"
+        return (
+            f"the system's recommended courses{of_term}"
+            if of_term
+            else "the system's current-term recommended courses"
+        )
     if value == _GRADUATION_REGISTERED_TIMETABLE:
-        return "the actual registered timetable"
-    return "the planning baseline"
+        return f"the actual registered timetable{of_term}"
+    return f"the planning baseline{of_term}"
 
 
 def _format_plan_position(position: Any, language: str) -> str:
@@ -4173,6 +4243,7 @@ def _what_if_verdict_line(
     comparison: dict[str, Any],
     baseline_label: str,
     alternate: dict[str, Any] | None,
+    its_term: str = "",
 ) -> str:
     """One opening sentence that actually answers the question, per baseline.
 
@@ -4189,7 +4260,7 @@ def _what_if_verdict_line(
         alt_phrase = _what_if_verdict_phrase(alt_what_if.get("comparison") or {}, language)
         if alt_phrase:
             alt_label = _graduation_baseline_label(
-                alternate.get("planning_baseline_kind"), language
+                alternate.get("planning_baseline_kind"), language, its_term
             )
             if language == "Arabic":
                 alt_clause = f"؛ أما وفق {alt_label} ف{alt_phrase}"
@@ -4204,12 +4275,13 @@ def _what_if_alternate_lines(
     language: str,
     alternate: dict[str, Any] | None,
     primary_what_if: dict[str, Any],
+    its_term: str = "",
 ) -> list[str]:
     """Exception-isolated wrapper: this section is an ENHANCEMENT inside the
     last-line-of-defence composer, and a failure here must cost the answer
     its second section, never the whole safe answer."""
     try:
-        return _what_if_alternate_lines_unguarded(language, alternate, primary_what_if)
+        return _what_if_alternate_lines_unguarded(language, alternate, primary_what_if, its_term)
     except Exception:
         logging.getLogger(__name__).exception(
             "Alternate-baseline section failed; composing the primary only"
@@ -4221,6 +4293,7 @@ def _what_if_alternate_lines_unguarded(
     language: str,
     alternate: dict[str, Any] | None,
     primary_what_if: dict[str, Any],
+    its_term: str,
 ) -> list[str]:
     """The owner's two-answer rule, second half: when the registered and
     recommended baselines disagree, the same change is compared against the
@@ -4232,7 +4305,7 @@ def _what_if_alternate_lines_unguarded(
     alt_what_if = alternate.get("what_if")
     if not isinstance(alt_what_if, dict) or not alt_what_if.get("valid"):
         return []
-    label = _graduation_baseline_label(alternate.get("planning_baseline_kind"), language)
+    label = _graduation_baseline_label(alternate.get("planning_baseline_kind"), language, its_term)
     alt_baseline = alt_what_if.get("baseline") or {}
     alt_scenario = alt_what_if.get("scenario") or {}
 
@@ -4330,8 +4403,9 @@ def _safe_graduation_what_if_answer_base(
     what_if: dict[str, Any],
     planning_baseline_kind: str = "",
     alternate: dict[str, Any] | None = None,
+    its_term: str = "",
 ) -> str:
-    baseline_label = _graduation_baseline_label(planning_baseline_kind, language)
+    baseline_label = _graduation_baseline_label(planning_baseline_kind, language, its_term)
     if not what_if.get("valid"):
         errors = [
             _what_if_error_text(error, language)
@@ -4443,7 +4517,7 @@ def _safe_graduation_what_if_answer_base(
         change_text = " و".join(change)
         lines = []
         verdict = _what_if_verdict_line(
-            language, change_text, comparison, baseline_label, alternate
+            language, change_text, comparison, baseline_label, alternate, its_term
         )
         if verdict:
             lines.append(verdict)
@@ -4493,7 +4567,7 @@ def _safe_graduation_what_if_answer_base(
                 + " غير مدرجة ضمن متطلبات الخطة؛ وقد تؤثر في المتطلبات السابقة أو "
                 "الساعات المكتسبة، لكنها لا تحل محل مقررات الخطة."
             )
-        lines.extend(_what_if_alternate_lines(language, alternate, what_if))
+        lines.extend(_what_if_alternate_lines(language, alternate, what_if, its_term))
         if noncompletion:
             lines.append(
                 "هذا افتراض أكاديمي للقراءة فقط بأن المقرر لم يُجتز بعد الفصل؛ ولا "
@@ -4514,14 +4588,15 @@ def _safe_graduation_what_if_answer_base(
         change.append("remove " + ", ".join(removed))
         verdict_change.append("removing " + ", ".join(removed))
     if noncompletion:
-        change.append("assume " + ", ".join(noncompletion) + " is not completed this term")
-        verdict_change.append("not completing " + ", ".join(noncompletion) + " this term")
+        when = f"in {its_term}" if its_term else "this term"
+        change.append("assume " + ", ".join(noncompletion) + f" is not completed {when}")
+        verdict_change.append("not completing " + ", ".join(noncompletion) + f" {when}")
     if added:
         change.append("add " + ", ".join(added))
         verdict_change.append("adding " + ", ".join(added))
     lines = []
     verdict = _what_if_verdict_line(
-        language, " and ".join(verdict_change), comparison, baseline_label, alternate
+        language, " and ".join(verdict_change), comparison, baseline_label, alternate, its_term
     )
     if verdict:
         lines.append(verdict)
@@ -4565,7 +4640,7 @@ def _safe_graduation_what_if_answer_base(
             + " is outside the degree-plan requirements. It can affect prerequisites or earned "
             "credits, but does not complete a plan course."
         )
-    lines.extend(_what_if_alternate_lines(language, alternate, what_if))
+    lines.extend(_what_if_alternate_lines(language, alternate, what_if, its_term))
     if noncompletion:
         lines.append(
             "This is a read-only assumption that the course is not completed after the term. "
@@ -4587,12 +4662,14 @@ def _safe_graduation_what_if_answer(
     answer_style: str = "",
     planning_baseline_kind: str = "",
     alternate: dict[str, Any] | None = None,
+    *,
+    baseline_term: dict[str, Any],
 ) -> str:
-    return _apply_saudi_register(
-        _safe_graduation_what_if_answer_base(language, what_if, planning_baseline_kind, alternate),
-        language,
-        answer_style,
+    answer = _safe_graduation_what_if_answer_base(
+        language, what_if, planning_baseline_kind, alternate, _term_to_name(baseline_term)
     )
+    answer = "\n".join([*_names_its_term(language, baseline_term), answer])
+    return _apply_saudi_register(answer, language, answer_style)
 
 
 def _safe_graduation_answer(
@@ -4612,6 +4689,10 @@ def _safe_graduation_answer(
     if not graduation:
         return ""
 
+    baseline_term_row = {
+        "academic_year": graduation.get("planning_baseline_academic_year"),
+        "term": graduation.get("planning_baseline_term"),
+    }
     what_if = graduation.get("what_if")
     if isinstance(what_if, dict):
         alternate = graduation.get("what_if_alternate_baseline")
@@ -4621,18 +4702,16 @@ def _safe_graduation_answer(
             answer_style,
             str(graduation.get("planning_baseline_kind") or ""),
             alternate if isinstance(alternate, dict) else None,
+            baseline_term=baseline_term_row,
         )
 
     has_baseline = bool(graduation.get("planning_baseline_courses_assumed_passed"))
     baseline_kind = str(graduation.get("planning_baseline_kind") or "")
-    baseline_label = _graduation_baseline_label(baseline_kind, language)
-    baseline_year = graduation.get("planning_baseline_academic_year")
-    baseline_term = graduation.get("planning_baseline_term")
-    baseline_reference = (
-        f" ({int(baseline_year)}/{int(baseline_term)})"
-        if baseline_year is not None and baseline_term is not None
-        else ""
-    )
+    about = "".join(f"{line}\n" for line in _names_its_term(language, baseline_term_row))
+    its_term = _term_to_name(baseline_term_row)
+    baseline_label = _graduation_baseline_label(baseline_kind, language, its_term)
+    named = _term_text(baseline_term_row)
+    baseline_reference = f" ({named})" if named and not its_term else ""
     baseline_codes = [
         str(course.get("code") or "").strip()
         for course in graduation.get("planning_baseline_courses_assumed_passed") or []
@@ -4648,7 +4727,7 @@ def _safe_graduation_answer(
     if language == "Arabic":
         if graduation.get("simulation_completed"):
             additional = int(graduation.get("estimated_additional_terms") or 0)
-            opening = f"عدد الفصول الدراسية الإضافية التي تقدّرها المحاكاة: {additional}"
+            opening = f"{about}عدد الفصول الدراسية الإضافية التي تقدّرها المحاكاة: {additional}"
             if has_baseline:
                 opening += (
                     ". والإجمالي باحتساب فصل " + baseline_label + f"{baseline_reference}: "
@@ -4657,7 +4736,7 @@ def _safe_graduation_answer(
             opening += "."
         else:
             additional = int(graduation.get("lower_bound_additional_terms") or 0)
-            opening = f"الحد الأدنى المقدّر لعدد الفصول الدراسية الإضافية: {additional}"
+            opening = f"{about}الحد الأدنى المقدّر لعدد الفصول الدراسية الإضافية: {additional}"
             if has_baseline:
                 opening += (
                     ". والحد الأدنى الإجمالي باحتساب فصل "
@@ -4733,7 +4812,7 @@ def _safe_graduation_answer(
 
     if graduation.get("simulation_completed"):
         additional = int(graduation.get("estimated_additional_terms") or 0)
-        opening = f"The scenario estimates {additional} additional terms"
+        opening = f"{about}The scenario estimates {additional} additional terms"
         if has_baseline:
             opening += (
                 ", or "
@@ -4743,7 +4822,7 @@ def _safe_graduation_answer(
         opening += "."
     else:
         additional = int(graduation.get("lower_bound_additional_terms") or 0)
-        opening = f"The lower bound is {additional} additional terms"
+        opening = f"{about}The lower bound is {additional} additional terms"
         if has_baseline:
             opening += (
                 ", or "
@@ -5065,12 +5144,15 @@ def _safe_course_lock_answer(language: str, row: dict[str, Any], answer_style: s
         if str(item.get("kind") or "").upper() in {"MISSING_COURSE", "UNKNOWN_PREREQ"}
         and str(item.get("code") or "").strip()
     ]
-    # Missing only until the term ends: the student is in these now.
-    being_studied = [
-        str(item.get("code") or "").strip().upper()
-        for item in reasons
-        if item.get("own_status") == "studying"
-    ]
+    studied_before = row.get("studied_in_an_earlier_term") or []
+    # Missing only until the term ends: the student is in these now. Or was, in an earlier term,
+    # and no result has been read yet.
+    being_studied: list[str] = []
+    no_result: list[str] = []
+    for item in reasons:
+        if item.get("own_status") == "studying":
+            needed = str(item.get("code") or "").strip().upper()
+            (no_result if needed in studied_before else being_studied).append(needed)
     hour_reasons = [
         item for item in reasons if str(item.get("kind") or "").upper() == "MISSING_HOURS"
     ]
@@ -5085,14 +5167,16 @@ def _safe_course_lock_answer(language: str, row: dict[str, Any], answer_style: s
         if isinstance(item, dict) and str(item.get("code") or "").strip()
     ]
 
+    lines: list[str] = _names_its_term(language, row)
     if language == "Arabic":
-        lines: list[str] = []
         if status == "PREREQUISITE_BLOCKED":
             lines.append(f"{label} محجوب بسبب متطلبات سابقة غير مستوفاة في السجل.")
             if missing_courses:
                 lines.append("المقررات الناقصة: " + "، ".join(missing_courses) + ".")
             if being_studied:
                 lines.append("قيد الدراسة الآن ولم تُجتز بعد: " + "، ".join(being_studied) + ".")
+            if no_result:
+                lines.append("دُرست في فصل سابق ولم تصل نتيجتها بعد: " + "، ".join(no_result) + ".")
             for reason in hour_reasons:
                 required = reason.get("required")
                 effective = reason.get("effective")
@@ -5107,7 +5191,11 @@ def _safe_course_lock_answer(language: str, row: dict[str, Any], answer_style: s
         elif status == "PASSED":
             lines.append(f"{label} مسجّل كمقرر مجتاز.")
         elif status == "STUDYING":
-            lines.append(f"{label} مسجّل كمقرر قيد الدراسة، ويظل اجتيازه مطلوبًا.")
+            lines.append(
+                f"{label} دُرس في فصل سابق، ولم تصل نتيجته بعد."
+                if code in studied_before
+                else f"{label} مسجّل كمقرر قيد الدراسة، ويظل اجتيازه مطلوبًا."
+            )
         elif status == "EXPECTED_PLAN_ONLY":
             lines.append(f"{label} ظاهر في الخطة المتوقعة فقط؛ وهذا لا يجعله مسجّلًا أو قيد الدراسة.")
         else:
@@ -5122,7 +5210,6 @@ def _safe_course_lock_answer(language: str, row: dict[str, Any], answer_style: s
             lines.append("المقررات التي تنتظره وحده: " + "، ".join(sole) + ".")
         lines.append("هذه حالة متطلبات فقط، ولا تثبت طرح شعبة أو وجود مقعد أو إذن التسجيل.")
     else:
-        lines = []
         if status == "PREREQUISITE_BLOCKED":
             lines.append(f"{label} is blocked by unmet recorded prerequisites.")
             if missing_courses:
@@ -5130,6 +5217,12 @@ def _safe_course_lock_answer(language: str, row: dict[str, Any], answer_style: s
             if being_studied:
                 lines.append(
                     "Being studied now and not passed yet: " + ", ".join(being_studied) + "."
+                )
+            if no_result:
+                lines.append(
+                    "Taken in an earlier term, with no result on file yet: "
+                    + ", ".join(no_result)
+                    + "."
                 )
             for reason in hour_reasons:
                 lines.append(
@@ -5143,7 +5236,11 @@ def _safe_course_lock_answer(language: str, row: dict[str, Any], answer_style: s
         elif status == "PASSED":
             lines.append(f"{label} is recorded as passed.")
         elif status == "STUDYING":
-            lines.append(f"{label} is recorded as being studied and still must be passed.")
+            lines.append(
+                f"{label} was taken in an earlier term; its result is not on file yet."
+                if code in studied_before
+                else f"{label} is recorded as being studied and still must be passed."
+            )
         elif status == "EXPECTED_PLAN_ONLY":
             lines.append(
                 f"{label} appears only in expected-plan evidence; it is not recorded as registered."
@@ -5241,6 +5338,27 @@ def _safe_policy_answer(
 
 
 def _safe_timetable_fact_fragment(language: str, row: dict[str, Any]) -> str:
+    """The student's week in the running term and, under its own name, in the one being planned."""
+    arabic = language == "Arabic"
+    planned = row.get("planned_term")
+    if not isinstance(planned, dict):
+        return _safe_week_fragment(language, row, "للفصل {}" if arabic else "for {}")
+    return "\n\n".join(
+        (
+            _safe_week_fragment(
+                language, row, "للفصل الحالي ({})" if arabic else "for the running term ({})"
+            ),
+            _safe_week_fragment(
+                language,
+                planned,
+                "للفصل الذي يجري التخطيط له ({})" if arabic else "for the term being planned ({})",
+            ),
+        )
+    )
+
+
+def _safe_week_fragment(language: str, row: dict[str, Any], of_term: str) -> str:
+    of_term = of_term.format(_term_text(row))
     meetings = [meeting for meeting in (row.get("meetings") or []) if isinstance(meeting, dict)]
     registrations = [
         registration
@@ -5274,8 +5392,17 @@ def _safe_timetable_fact_fragment(language: str, row: dict[str, Any]) -> str:
         if code:
             groups.setdefault((code, section), []).append(meeting)
 
+    if not groups:
+        # Nothing on file says nothing about the student: it may only not have been read yet.
+        return (
+            f"لا يوجد في بياناتنا بعد تسجيل {of_term}. سيظهر هنا بعد قراءته من بوابة الجامعة."
+            if language == "Arabic"
+            else f"No registration is on file {of_term} yet. It appears here once it has been "
+            "read from the university portal."
+        )
+
     if language == "Arabic":
-        kind = "الجدول المتوقع" if expected else "الجدول المسجّل فعليًا"
+        kind = f"{'الجدول المتوقع' if expected else 'الجدول المسجّل فعليًا'} {of_term}"
         opening = f"بحسب البيانات الموثقة، {kind} يحتوي على {_display_number(count)} مقررات"
         if credits is not None:
             opening += f" بإجمالي {_display_number(credits)} ساعة"
@@ -5313,7 +5440,7 @@ def _safe_timetable_fact_fragment(language: str, row: dict[str, Any]) -> str:
             lines.append("هذا جدول متوقع للتخطيط، وليس تسجيلًا فعليًا في بوابة الجامعة.")
         return "\n".join(lines)
 
-    kind = "expected timetable" if expected else "registered timetable"
+    kind = f"{'expected' if expected else 'registered'} timetable {of_term}"
     opening = f"The verified {kind} contains {_display_number(count)} courses"
     if credits is not None:
         opening += f" totaling {_display_number(credits)} credits"
@@ -5361,11 +5488,13 @@ def _safe_recommendation_fact_fragment(language: str, row: dict[str, Any]) -> st
             )
         return text
 
+    another_term = _another_term(row)
     if language == "Arabic":
-        lines = (
-            ["توصية النظام الجديدة لهذا الفصل:", *(f"- {item_text(item)}" for item in recommended)]
+        when = f"للفصل {another_term}" if another_term else "لهذا الفصل"
+        lines = _names_its_term(language, row) + (
+            [f"توصية النظام الجديدة {when}:", *(f"- {item_text(item)}" for item in recommended)]
             if recommended
-            else ["لا توجد توصية جديدة من النظام لهذا الفصل."]
+            else [f"لا توجد توصية جديدة من النظام {when}."]
         )
         if current:
             lines.extend(
@@ -5379,13 +5508,14 @@ def _safe_recommendation_fact_fragment(language: str, row: dict[str, Any]) -> st
             )
         return "\n".join(lines)
 
-    lines = (
+    when = f"for term {another_term}" if another_term else "for this term"
+    lines = _names_its_term(language, row) + (
         [
-            "The system's new recommendations for this term:",
+            f"The system's new recommendations {when}:",
             *(f"- {item_text(item)}" for item in recommended),
         ]
         if recommended
-        else ["The system has no new course recommendation for this term."]
+        else [f"The system has no new course recommendation {when}."]
     )
     if current:
         lines.extend(
@@ -5525,6 +5655,16 @@ def _safe_progress_fact_fragment(
     row: dict[str, Any],
     *,
     requested_outcomes: Sequence[str] | None = None,
+) -> str:
+    text = _progress_text(language, row, requested_outcomes=requested_outcomes)
+    return "\n".join([*_names_its_term(language, row), text]) if text else ""
+
+
+def _progress_text(
+    language: str,
+    row: dict[str, Any],
+    *,
+    requested_outcomes: Sequence[str] | None,
 ) -> str:
     # Legacy V2/fallback callers do not carry semantic outcomes, so ``None``
     # preserves their established rendering. V2.1 always supplies the accepted
@@ -5669,7 +5809,7 @@ def _safe_timetable_proposal_fact_fragment(language: str, row: dict[str, Any]) -
         if isinstance(raw_credit_ceiling, int | float) and not isinstance(raw_credit_ceiling, bool)
         else ""
     )
-    constraint_lines = (
+    constraint_lines = _names_its_term(language, row) + (
         [
             (
                 (
@@ -6665,48 +6805,24 @@ def answer_student_advisor_v2(
     if not clean_question:
         raise ValueError("question is required")
 
-    from core.services.academic_settings import load_defaults
-
-    defaults = load_defaults()
     if academic_year is None or term is None:
-        academic_year = (
-            academic_year if academic_year is not None else int(defaults["academic_year"])
-        )
-        term = term if term is not None else int(defaults["term"])
+        planned = real_sections.planned()
+        academic_year = academic_year if academic_year is not None else int(planned.year)
+        term = term if term is not None else int(planned.term)
+    # The term being planned. The tools know the running one, and where a forecast starts.
     tool_context = {"academic_year": int(academic_year), "term": int(term)}
-    # Graduation forecasts always begin at the site's literal current term. The
-    # planning/import term can intentionally diverge (for example while staff
-    # prepare next term), and must not silently move a student's graduation start.
-    graduation_tool_context = {
-        "academic_year": int(defaults["currentYear"]),
-        "term": int(defaults["currentTerm"]),
-    }
-    comparison_tool_context = {
-        **tool_context,
-        "section_snapshot_academic_year": int(academic_year),
-        "section_snapshot_term": int(term),
-    }
-    replacement_tool_context = {
-        **comparison_tool_context,
-        # Compound current-timetable tools need two independently trusted
-        # clocks: the selected section snapshot and the site's literal current
-        # graduation baseline. They fail closed when those cannot describe the
-        # same current-term decision instead of silently forecasting from the
-        # planning/import term.
-        "graduation_academic_year": int(defaults["currentYear"]),
-        "graduation_term": int(defaults["currentTerm"]),
-    }
     # V2 keeps its legacy entity extractor. V2.1 never lets a phrase parser
     # silently rewrite evidence context; its advertised comparison capability is
     # bound to the configured term, and a different essential term must clarify.
     explicit_comparison_term = (
         None if _semantic_planning else _explicit_comparison_year_term(clean_question)
     )
-    if explicit_comparison_term is not None:
-        comparison_tool_context.update(
-            academic_year=explicit_comparison_term[0],
-            term=explicit_comparison_term[1],
-        )
+    comparison_tool_context = (
+        tool_context
+        if explicit_comparison_term is None
+        else {"academic_year": explicit_comparison_term[0], "term": explicit_comparison_term[1]}
+    )
+    two_terms = _two_terms_prompt(academic_year, term)
 
     language = _answer_language(clean_question)
     # The timer starts BEFORE the catalogue read: the cold-cache query is the
@@ -6754,7 +6870,14 @@ def answer_student_advisor_v2(
     # gate that exists to stop exactly that.
     if verified_prior_presentation:
         card_term = str(verified_prior_presentation.get("planning_term") or "").strip()
-        if card_term and card_term != f"{academic_year}/{term}":
+        open_terms = {f"{academic_year}/{term}"}
+        if (
+            verified_prior_presentation.get("planning_baseline_kind")
+            == _GRADUATION_REGISTERED_TIMETABLE
+        ):
+            # What the student is registered in now is still true while the next term is planned.
+            open_terms.add(str(real_sections.running()))
+        if card_term and card_term not in open_terms:
             verified_prior_presentation = {}
     prior_course_names = _prior_presentation_course_names(verified_prior_presentation)
 
@@ -6848,13 +6971,15 @@ def answer_student_advisor_v2(
                 f"answer_language: {language}\n"
                 f"answer_style: {answer_style}\n"
                 f"configured_planning_term_hijri: {academic_year}/{term}\n"
-                "graduation_system_current_term_hijri: "
-                f"{graduation_tool_context['academic_year']}/{graduation_tool_context['term']}\n"
+                f"graduation_system_current_term_hijri: {forecast_term()}\n"
                 "Use this configured term unless the student explicitly asks about another. "
                 "Graduation scenarios use graduation_system_current_term_hijri and the "
                 "typed planning_baseline_kind; do not substitute the planning/import term. "
                 "Do not ask for a Gregorian year.\n"
-                f"student_question: {clean_question}" + policy_prompt + prior_presentation_prompt
+                + two_terms
+                + f"student_question: {clean_question}"
+                + policy_prompt
+                + prior_presentation_prompt
             ),
         },
     ]
@@ -6934,6 +7059,7 @@ def answer_student_advisor_v2(
             question=clean_question,
             academic_year=academic_year,
             term=term,
+            two_terms=two_terms,
             history=messages[1:-1],
             prior_verified_artifact=(prior_presentation_evidence.get("presentation") or {}),
             prior_verified_artifact_available=bool(verified_prior_presentation),
@@ -7549,7 +7675,7 @@ def answer_student_advisor_v2(
                     "graduation_progress",
                     seeded_args,
                     principal=principal,
-                    context=graduation_tool_context,
+                    context=tool_context,
                 )
                 if raw_seed.get("ok") and isinstance(raw_seed.get("what_if"), dict):
                     if language == "Arabic":
@@ -8263,14 +8389,6 @@ def answer_student_advisor_v2(
                     context=(
                         comparison_tool_context
                         if call.name == "course_choice_comparison"
-                        else replacement_tool_context
-                        if call.name
-                        in {
-                            "feasible_course_replacements",
-                            *STUDENT_V21_COMPOUND_TOOL_NAMES,
-                        }
-                        else graduation_tool_context
-                        if call.name == "graduation_progress"
                         else tool_context
                     ),
                 )
