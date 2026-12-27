@@ -22,6 +22,7 @@ from openpyxl.styles import Font
 from core.services.instructor_availability import to_hhmm, to_minutes
 from core.services.timetable_export import _merge_english_spans
 from core.services.timetable_group_sheet import GroupSheet
+from core.services.timetable_own_times import Columns
 from core.services.timetable_student_groups import GroupSection, _clashes
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -69,10 +70,19 @@ def _tables(rng: random.Random, count: int) -> list[list[dict[str, str]]]:
     ]
 
 
-def _excel_columns(slots: list[dict[str, str]], start: str, end: str, code: str) -> list[int]:
-    """The first and last column (from 0) the Excel draws a class in."""
+def _excel_columns(
+    slots: list[dict[str, str]],
+    start: str,
+    end: str,
+    code: str,
+    labs: list[dict[str, str]] = [],  # noqa: B006 (read only)
+    regular: str = "",
+) -> list[int]:
+    """The first and last column (from 0) the Excel draws a class in. ``regular``:
+    the start of the column it belongs to, for one with its own time."""
     sheet = GroupSheet.__new__(GroupSheet)
     sheet.program, sheet.term_num, sheet.slots = "AI2", 2, slots
+    sheet.columns = Columns(slots, labs)
     sheet.slot_times = [(to_minutes(slot["start"]), to_minutes(slot["end"])) for slot in slots]
     sheet.duplicate_course_codes, sheet.meetings, sheet.teachers = set(), {}, None
     sheet.seats, sheet.board_terms = {}, {}
@@ -86,6 +96,8 @@ def _excel_columns(slots: list[dict[str, str]], start: str, end: str, code: str)
         day="SUN",
         start_time=start,
         end_time=end,
+        own_start=start if regular else "",
+        regular_start=regular,
         room="",
     )
     drawn = sheet._class(placement, counted=False)
@@ -123,6 +135,40 @@ def test_a_class_is_in_the_same_columns_on_screen_and_in_the_excel() -> None:
         if not any(slot["start"] < case[2] and case[1] < slot["end"] for slot in case[0])
     ]
     assert len(outside) > 100
+
+
+def test_a_class_with_its_own_time_stays_in_its_regular_slots_column() -> None:
+    """A lecture or a lab up to 40 minutes off its slot, on screen and in the Excel:
+    the column its regular slot is drawn in. Mutation: ask by its real time."""
+    rng = random.Random(20261227)
+    labs = [_slot(to_minutes(start), 100) for start in ("09:00", "10:45", "13:00", "14:45")]
+    cases, page = [], []
+    for slots in _tables(rng, 300):
+        for kind, length in ((slots, 75), (labs, 100)):
+            regular = rng.choice(kind)["start"]
+            start = to_hhmm(to_minutes(regular) + rng.choice((-40, -15, -10, -5, 5, 10, 15, 40)))
+            if start in {slot["start"] for slot in kind}:
+                continue  # a column's own time: a regular class
+            end = to_hhmm(to_minutes(start) + length)
+            cases.append([slots, start, end, "CS112", labs, regular])
+            regular_end = to_hhmm(to_minutes(regular) + length)
+            page.append(
+                [
+                    slots,
+                    {
+                        "start_time": start,
+                        "end_time": end,
+                        "regular_slot": {"start": regular, "end": regular_end},
+                    },
+                    [regular, regular_end],
+                ]
+            )
+    drawn = _node("([slots, p]) => W.columnOf(slots, p)", page)
+    assert [[column, column] for column in drawn] == [_excel_columns(*case) for case in cases]
+    assert drawn == _node("([slots, _p, regular]) => W.column(slots, ...regular)", page)
+    # Not trivial: by its real time alone many would be drawn in a neighbour.
+    by_time = _node("([slots, p]) => W.column(slots, p.start_time, p.end_time)", page)
+    assert sum(a != b for a, b in zip(drawn, by_time, strict=True)) > 100
 
 
 def test_the_same_classes_clash_on_screen_and_in_the_excel() -> None:

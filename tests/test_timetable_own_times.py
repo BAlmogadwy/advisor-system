@@ -439,7 +439,7 @@ def test_the_preview_says_which_clashes_come_and_which_end(both_needed) -> None:
     [one] = week.preview(row, "09:10")["classes"]  # 09:10-10:25: still before 10:30
     assert (_met(one["new"]), _met(one["gone"]), sum(one["staying"].values())) == ([], [], 0)
     [one] = week.preview(row, "09:20")["classes"]
-    assert (_met(one["new"]), _met(one["gone"])) == (clashes, [])
+    assert (_met(one["new"]), _met(one["gone"]), sum(one["staying"].values())) == (clashes, [], 0)
     assert one["new"]["items"][0]["other"]["start"] == "10:30"
     assert (one["new_start"], one["new_end"]) == ("09:20", "10:35")
     assert one["regular_slot"] == {"start": "09:00", "end": "10:15"}
@@ -452,13 +452,40 @@ def test_the_preview_says_which_clashes_come_and_which_end(both_needed) -> None:
     assert one["regular_slot"] is None
 
 
-def test_classes_that_change_together_are_judged_at_their_new_times(week) -> None:
-    ai = week.section("AI101", "SUN 09:00-10:15", "TUE 09:00-10:15")
-    week.section("MATH102", "TUE 10:30-11:45")
+def test_a_clash_that_gets_worse_is_a_new_one(both_needed) -> None:
+    """MATH102's second section meets at 10:40. While AI101 ends before that, the
+    students who need both can take it; once it does not, no pair is left."""
+    week = both_needed
+    row = SectionPlacement.objects.get(term_section__course_code="AI101")
+    SectionPlacement.objects.filter(pk=row.pk).update(room="R7")
+    week.section("MATH102", "SUN 10:40-11:55", label="S2", room="R8")
+    week.change(row, "09:20")  # ends at 10:35
+
+    def sections(verdict: dict) -> list[tuple[str, str, str]]:
+        return sorted(
+            (item["other"]["section"], item["issue_kind"], item["severity"])
+            for item in verdict["items"]
+        )
+
+    blocked = [("S1", "time", "critical"), ("S2", "time", "critical")]
+    [one] = week.preview(row, "09:30")["classes"]  # ends at 10:45
+    assert (sections(one["new"]), sections(one["gone"])) == (blocked, [])
+    assert sum(one["staying"].values()) == 0
+    week.change(row, "09:30")
+    [one] = week.preview(row, "09:20")["classes"]
+    assert (sections(one["new"]), sections(one["gone"])) == ([], blocked)
+    assert one["staying"] == {"critical": 0, "warning": 1, "info": 0}, "S1's, lighter now"
+
+
+def test_classes_that_change_together_are_judged_at_their_new_times(both_needed) -> None:
+    week = both_needed
+    SectionPlacement.objects.filter(term_section__course_code="MATH102").update(day="TUE")
+    ai = week.section("AI101", "TUE 09:00-10:15")
     answer = week.preview(week.row(ai), "09:20", whole_section=True)
+    # Tuesday's clash is Tuesday's own, not an effect of Sunday's change.
     assert [(one["day"], _met(one["new"])) for one in answer["classes"]] == [
         ("SUN", []),
-        ("TUE", [("room", "MATH102")]),
+        ("TUE", [("room", "MATH102"), ("time", "MATH102")]),
     ]
     assert [(m["day"], m["start"], m["end"]) for m in answer["moves"]] == [
         ("SUN", "09:20", "10:35"),
@@ -468,6 +495,16 @@ def test_classes_that_change_together_are_judged_at_their_new_times(week) -> Non
     answer = week.preview(week.row(ai), "09:20", whole_section=True)
     assert [one["day"] for one in answer["classes"]] == ["SUN"]
     assert answer["locked"] == [{"day": "TUE", "start": "09:00"}]
+
+
+def test_a_class_never_clashes_with_its_own_copy(week) -> None:
+    other = week.second_board()
+    ai = week.section("AI101", "SUN 09:00-10:15")
+    week.section("AI101", "SUN 09:00-10:15", board=other)
+    answer = week.preview(week.row(ai), "09:10")
+    [one] = answer["classes"]
+    assert (_met(one["new"]), _met(one["gone"]), sum(one["staying"].values())) == ([], [], 0)
+    assert len(answer["moves"]) == 2
 
 
 def test_the_midday_break_is_named_when_a_class_would_start_in_it(week) -> None:
@@ -706,8 +743,10 @@ READERS = {
     "core/services/timetable_board_persistence.py",
     "core/services/timetable_edit_values.py",
     "core/services/timetable_export.py",
+    "core/services/timetable_group_sheet.py",
     "core/services/timetable_move_suggestions.py",
     "core/services/timetable_own_times.py",
+    "core/services/timetable_per_plan_export.py",
     "core/services/timetable_repair.py",
     "core/services/timetable_slot_config.py",
     "core/services/timetable_v2_runner.py",

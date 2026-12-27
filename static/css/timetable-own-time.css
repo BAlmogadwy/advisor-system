@@ -10,6 +10,10 @@
 }
 .own-time-steps { display: flex; flex-wrap: wrap; gap: 6px; }
 .own-time-steps .chip-toggle { justify-content: center; min-inline-size: 3rem; min-height: 32px; font-variant-numeric: tabular-nums; }
+/* A choice alone: its box is drawn, for nothing beside it shows that it can be ticked. */
+.own-time-lock { grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 10px; }
+.own-time-lock input { position: static; width: 18px; height: 18px; margin: 0; overflow: visible; clip-path: none; accent-color: var(--text-brand); cursor: pointer; }
+.own-time-lock .ux-choice-desc { grid-column: 2; }
 /* The room its first lines take is kept, so the buttons under it stay where
    they are while the answer is awaited. */
 .own-time-effect { display: grid; gap: 6px; align-content: start; min-block-size: 7rem; padding-block-start: 12px; border-top: 1px solid var(--line); }

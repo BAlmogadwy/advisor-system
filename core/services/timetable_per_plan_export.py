@@ -69,6 +69,7 @@ from core.services.course_identity import display_course_label
 from core.services.temp_files import save_to_temp
 from core.services.timetable_autoplace import DEFAULT_LAB_SLOTS, DEFAULT_SLOTS
 from core.services.timetable_demand import load_scenario_course_demands
+from core.services.timetable_own_times import Columns
 from core.services.timetable_plan_lens import build_scenario_plan_lens
 
 # The programme roles, their plan terms and the course-key helpers moved to
@@ -878,6 +879,7 @@ def _build_program_workbook(
                 program=program,
                 term_num=term_num,
                 slots=slot_config,
+                columns=Columns.of(scenario),
                 plan=student_groups,
                 level=levels.get(term_num),
                 shown=group_sections.get(term_num, frozenset()),

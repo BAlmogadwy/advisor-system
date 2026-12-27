@@ -5230,7 +5230,7 @@ function _renderSingleGrid(container, slots, placements, className, secKey, kind
   const covers = new Map(DAYS.map(day => [day, []]));
   const cardOptions = p => {
     if (!week) return { ownTime: Boolean(p.regular_slot) };
-    const column = slots[TimetableGroupWeek.column(slots, p.start_time, p.end_time)];
+    const column = slots[TimetableGroupWeek.columnOf(slots, p)];
     const spans = globalThis.TimetableMeetingPolicy?.isEnglish(p) && TimetableGroupWeek.englishColumns(slots, p.start_time, p.end_time);
     return { ownTime: !spans && (hhmm(p.start_time) !== hhmm(column?.start) || hhmm(p.end_time) !== hhmm(column?.end)), clash: week.clashing.has(p.id) };
   };
@@ -5238,7 +5238,7 @@ function _renderSingleGrid(container, slots, placements, className, secKey, kind
     let key = cellKey(p.day, columnStart(p));
     if (week) {
       const spans = globalThis.TimetableMeetingPolicy?.isEnglish(p) ? TimetableGroupWeek.englishColumns(slots, p.start_time, p.end_time) : null;
-      const at = spans ? spans[0] : TimetableGroupWeek.column(slots, p.start_time, p.end_time);
+      const at = spans ? spans[0] : TimetableGroupWeek.columnOf(slots, p);
       key = at < 0 ? null : `${dayKey(p.day)}|${at}`;
       if (key && spans) covers.get(dayKey(p.day))?.push(spans);
     }
@@ -5897,7 +5897,7 @@ async function onDrop(e) {
     // Let go in the column it is drawn in, or on its own time: nothing to move.
     const here = payload.type === 'move' && dayKey(source.day) === day;
     const slots = scenarioLectureSlots();
-    const drawn = here ? slots[window.TimetableGroupWeek.column(slots, source.start_time, source.end_time)] : null;
+    const drawn = here ? slots[window.TimetableGroupWeek.columnOf(slots, source)] : null;
     if (drawn && drawn.start === startTime && drawn.end === endTime) return;
     const own = source.regular_slot || { start: source.start_time || source.default_start, end: source.end_time || source.default_end };
     const times = weekDropTimes({ start: startTime, end: endTime }, own.start, own.end);

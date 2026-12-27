@@ -2288,16 +2288,10 @@ def preview_placement_slot_candidates(
         )
         result["current_verdict"] = _slot_verdict(items_now, len(current_cell.students))
     if change is not None:
-        # The classes that change with this one stand at their new times: in the
-        # rows read above, and in the mask of this section's other classes.
+        # The classes that change with this one stand at their new times: its copies
+        # on other boards, and the other days of its section.
         new_times = change.by_placement()
         judged_apart.update(new_times)
-        for index, item in enumerate(board_items):
-            if item.id in new_times:
-                start, end = new_times[item.id].start, new_times[item.id].end
-                board_items[index] = replace(
-                    item, start_time=start, end_time=end, mask=_time_mask(item.day, start, end)
-                )
         own_rest, own_slots = 0, set()
         for other in scenario_placements:
             if other.id in new_times:

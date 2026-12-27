@@ -799,6 +799,8 @@ html[dir="rtl"] .tw-sel-title { direction: ltr; unicode-bidi: isolate; text-alig
    level with them. */
 .tw-sel-inline { margin-inline-start: 6px; }
 .tw-sel-field:has(.tw-sel-inline) { align-items: center; }
+/* (A long note under the value never squeezes the label.) */
+.tw-sel-field:has(.tw-sel-inline) dt { flex: none; }
 
 @media (prefers-reduced-motion: reduce) {
   .tw-card, .tw-cell { transition: none; }

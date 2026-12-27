@@ -348,7 +348,7 @@
       const base = regular ? minutes(regular.start) : was;
       const slot = regular ? WORDS.regular : WORDS.now;
       session = { p, was, length, base, at: was, whole: days.length > 1, state: stateOf(p), asked: null, pending: false };
-      $('Title').innerHTML = String(safeHtml`${WORDS.title} <bdi>${p.course_code}</bdi> <bdi>${p.section}</bdi>`);
+      $('Title').innerHTML = String(safeHtml`${WORDS.title} <bdi>${p.course_code} ${p.section}</bdi>`);
       $('Sub').innerHTML = String(safeHtml`${slot}: ${dayList(days.length ? days : [p.day])} ${span(clock(base), clock(base + length))}. ${WORDS.keepsLength(length)}`);
       input.value = clock(was);
       const steps = $('Steps');

@@ -208,9 +208,11 @@ def test_the_time_a_class_prints() -> None:
 @every_export
 def test_a_class_a_few_minutes_off_its_slot_is_in_its_column_with_its_time(kind) -> None:
     """A lecture and a lab, before and after they start off their slots: the same
-    columns on every sheet, and their real times. Mutation: find it by its start."""
+    columns on every sheet, and their real times. The lecture then shares as many
+    minutes with the 10:30 column as with its own. Mutations: find it by its start;
+    by the minutes it shares."""
     made = _timetable(
-        {"CS111 S1": "SUN 09:00-10:15 R1, TUE 09:00-10:15 R1", "CS211 S1": "SUN 13:00-14:40 R2"},
+        {"CS111 S1": "SUN 10:50-12:05 R1, TUE 10:50-12:05 R1", "CS211 S1": "SUN 13:00-14:40 R2"},
         grouped=kind == BY_GROUP,
     )
 
@@ -219,7 +221,7 @@ def test_a_class_a_few_minutes_off_its_slot_is_in_its_column_with_its_time(kind)
         return {name: sorted(_day_cells(workbook[name], "Sunday")) for name in sheets}
 
     regular = columns(_workbook(made, kind))
-    for slot, start, end in (("09:00", "08:50", "10:05"), ("13:00", "13:15", "14:55")):
+    for slot, start, end in (("10:50", "10:40", "11:55"), ("13:00", "13:15", "14:55")):
         SectionPlacement.objects.filter(day="SUN", start_time=slot).update(
             start_time=start, end_time=end, own_start=start, regular_start=slot
         )
@@ -232,7 +234,7 @@ def test_a_class_a_few_minutes_off_its_slot_is_in_its_column_with_its_time(kind)
     for name in regular:
         cells = [cell for row in workbook[name].iter_rows() for cell in row]
         written = " ".join(str(cell.value) for cell in cells if cell.value)
-        assert "08:50-10:05" in written and "13:15-14:55" in written, name
+        assert "10:40-11:55" in written and "13:15-14:55" in written, name
         assert "time slots: " not in written, name
 
 

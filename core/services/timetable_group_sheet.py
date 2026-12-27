@@ -9,6 +9,7 @@ How to read a week:
 
 * A class is in the column it shares most minutes with, or else the nearest one:
   an evening online class is in the last column, where the department draws it.
+  One that starts a few minutes off its regular slot stays in that slot's column.
   Its own time is printed in red when it is not the column's.
 * Classes that meet at the same time are pink wherever they are drawn, and named
   in red under the week. Two classes in one cell at different times stay white.
@@ -47,6 +48,7 @@ from core.services.timetable_export import (
     off_grid_text,
     own_time,
 )
+from core.services.timetable_own_times import Columns
 from core.services.timetable_per_plan_export import (
     DAY_NAMES,
     _course_code_from_key,
@@ -119,6 +121,7 @@ class GroupSheet:
     program: str
     term_num: int
     slots: list[dict]
+    columns: Columns
     plan: GroupPlan
     level: LevelGroups | None
     shown: frozenset[int]
@@ -293,7 +296,7 @@ class GroupSheet:
         if day is None or start is None or end is None or end <= start:
             return None
         spans = english_columns(self.slots, placement)
-        column = spans[0] if spans else self._column(start, end)
+        column = spans[0] if spans else self._column(placement)
 
         section = placement.term_section
         moved = self._moved(placement)
@@ -337,8 +340,10 @@ class GroupSheet:
         """On another term's board: drawn amber, in the week and in the box."""
         return self.board_terms.get(placement.board_id) != self.term_num
 
-    def _column(self, start: int, end: int) -> int:
-        """The slot sharing most minutes with a class, else the nearest one."""
+    def _column(self, placement: SectionPlacement) -> int:
+        """The slot sharing most minutes with a class, else the nearest one: with
+        its regular times, for a class that has its own."""
+        start, end = (to_minutes(time) or 0 for time in self.columns.times(placement))
 
         def shared(index: int) -> int:
             opens, closes = self.slot_times[index]

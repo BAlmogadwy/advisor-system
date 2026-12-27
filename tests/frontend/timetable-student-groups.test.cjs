@@ -613,6 +613,9 @@ test('module: the column rule, joined cells and the lab times of a column', () =
   assert.equal(W.column([{ start: '09:00', end: '10:00' }, { start: '10:00', end: '11:00' }], '09:30', '10:30'), 0, 'the earlier on a tie');
   assert.equal(W.column(LECTURES, '20:00', '21:15'), 6, 'else the nearest');
   assert.deepEqual([W.column(LECTURES, '', '10:00'), W.column([], '09:00', '10:00'), W.column(LECTURES, '25:00', '26:00')], [-1, -1, -1]);
+  // Ten minutes early, a class shares as much with the 10:30 column; it stays in its own.
+  const early = { start_time: '10:40', end_time: '11:55' };
+  assert.deepEqual([W.columnOf(LECTURES, early), W.columnOf(LECTURES, { ...early, regular_slot: { start: '10:50', end: '12:05' } })], [1, 2]);
   assert.deepEqual([W.englishColumns(LECTURES, '13:00', '16:00'), W.englishColumns(LECTURES, '13:00', '14:15'), W.englishColumns(LECTURES, '19:00', '22:00')], [[3, 5], null, null]);
   assert.deepEqual(W.joined([[3, 5], [0, 1], [1, 2]]), [[0, 2], [3, 5]]);
   assert.deepEqual(LECTURES.map((_slot, i) => W.labTimes(LECTURES, LABS, i).map(slot => slot.start).join(' ')),
