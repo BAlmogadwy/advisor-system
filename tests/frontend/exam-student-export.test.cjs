@@ -642,6 +642,9 @@ test('a period whose exams have no room offers no room, and One room waits with 
 test('a refused run says why, shows no counts, and never downloads', async t => {
   for (const [answer, message] of [
     [json({ ok: false, code: 'rebuild_required', error: 'x' }), say('Rebuild and save this timetable to export student data.', 'أعد بناء هذا الجدول واحفظه لتصدير بيانات الطلاب.')],
+    [json({ ok: false, code: 'exam_term_unknown', error: 'x' }, 409),
+      say('This saved timetable does not say which term it is of, so its student lists cannot be read. Build a new timetable.',
+        'لا يذكر هذا الجدول المحفوظ الفصل الذي أُعدّ له، فلا يمكن قراءة قوائم طلابه. ابنِ جدولاً جديداً.')],
     [json({ ok: false, code: 'lists_unavailable', error: 'x', term: ['1448', '1'] }),
       say('No student timetables have been imported for 1448 term 1.', 'لم تُستورد الجداول الدراسية للطلاب في الفصل 1 من عام 1448.')],
     [json({ ok: false, code: 'not_found', error: 'Run not found' }, 404), say('This saved timetable was deleted.', 'حُذف هذا الجدول المحفوظ.')],

@@ -12,7 +12,8 @@ from io import BytesIO
 
 import pytest
 from django.core.cache import cache
-from django.db import transaction
+from django.db import connection, transaction
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from openpyxl import load_workbook
 
@@ -225,7 +226,8 @@ def test_an_action_run_as_a_job_gives_the_same_timetable(client_, saved, setting
 
 def test_every_timetable_is_sent_with_its_own_term_and_the_running_one(client_, saved):
     next_term_begins(running=2)
-    for action in ("open", "check", "optimise", "fix", "add courses", "copy", "save"):
+    sent = ("open", "check", "optimise", "fix", "courses to add", "add courses", "copy", "save")
+    for action in sent:
         answer = ACTIONS[action](client_, saved)
         terms = (answer["exam_term"], answer["running_term"])
         assert terms == ("1448/1", "1448/2"), action
@@ -242,6 +244,10 @@ def test_a_course_that_has_lost_its_students_is_refused_with_the_timetables_term
     assert (refused["code"], refused["unavailable_courses"]) == ("courses_unavailable", ["LX101"])
     assert (refused["exam_term"], refused["running_term"]) == ("1448/1", "1448/2")
     assert "of term 1448/1" in refused["error"] and "Load Courses" not in refused["error"]
+    # The Add courses list names it, with the terms its sentence needs.
+    listed = ACTIONS["courses to add"](client_, built)
+    assert [course["course_code"] for course in listed["missing"]] == ["LX101"]
+    assert (listed["exam_term"], listed["running_term"]) == ("1448/1", "1448/2")
 
 
 # ── a new timetable ──────────────────────────────────────────────────────────
@@ -297,6 +303,51 @@ def test_the_panel_that_loads_the_courses_names_the_running_term(client_, langua
         "ar": f"التسجيلات الفعلية للفصل {named} في الجداول الدراسية المستوردة للطلاب.",
     }
     assert words[language] in page.content.decode()
+
+
+# ── which term each one is of ────────────────────────────────────────────────
+
+
+def _listed(client):
+    return {row["id"]: row["exam_term"] for row in _ask(client, "timetable_list")["runs"]}
+
+
+def test_the_list_and_the_files_name_the_term_of_each_timetable(client_, built):
+    """State C: timetables of two terms stand side by side, on the screen and on paper."""
+    next_term_begins(running=2)
+    new = _build(client_)
+    terms = {built["run_id"]: "1448/1", new["run_id"]: "1448/2"}
+    assert _listed(client_) == terms
+    for run in (built, new):
+        term = terms[run["run_id"]]
+        facts = [row[:2] for row in ACTIONS["printout"](client_, run)["QA Summary"]]
+        assert ("Term", term) in facts
+        department = ACTIONS["department file"](client_, run)
+        assert all(rows[1][0].endswith(f" · Term {term}") for rows in department.values())
+
+
+@pytest.mark.parametrize(
+    "board",
+    ["{", "{}", '{"section_enrollment": [1]}', '{"section_enrollment": {"LX101": [null]}}'],
+)
+def test_a_damaged_timetable_is_listed_without_a_term_beside_the_others(client_, built, board):
+    damaged = ExamTimetableRun.objects.create(label="Damaged", result_json=board)
+    assert _listed(client_) == {damaged.pk: "", built["run_id"]: "1448/1"}
+    assert _ask(client_, "timetable_detail", run={"run_id": damaged.pk})["exam_term"] == ""
+
+
+def test_a_list_reads_a_board_once_for_its_term(client_, built):
+    """A board is over a megabyte and a page of the list has ten."""
+    assert _listed(client_) == {built["run_id"]: "1448/1"}
+    with CaptureQueriesContext(connection) as queries:
+        assert _listed(client_) == {built["run_id"]: "1448/1"}
+    assert not [query for query in queries if "result_json" in query["sql"]]
+    # Another timetable under the number of one that was deleted.
+    next_term_begins(running=2)
+    new = ExamTimetableRun.objects.get(pk=_build(client_)["run_id"])
+    ExamTimetableRun.objects.all().delete()
+    ExamTimetableRun.objects.create(pk=built["run_id"], result_json=new.result_json)
+    assert _listed(client_) == {built["run_id"]: "1448/2"}
 
 
 # ── a timetable stays of its term ────────────────────────────────────────────
@@ -372,7 +423,10 @@ def test_a_timetable_that_does_not_say_its_term_is_shown_but_not_worked_on(clien
     run.save(update_fields=["result_json"])
 
     assert _ask(client_, "timetable_detail", run=built)["exam_term"] == ""
-    assert ACTIONS["printout"](client_, built)["Schedule"]
+    assert _listed(client_) == {built["run_id"]: ""}
+    printout = ACTIONS["printout"](client_, built)
+    assert printout["Schedule"]
+    assert "Term" not in [row[0] for row in printout["QA Summary"]]
     runs = _runs()
     asked = {"status": 400, "expected_input_fingerprint": built["input_fingerprint"]}
     refusals = [
@@ -380,6 +434,16 @@ def test_a_timetable_that_does_not_say_its_term_is_shown_but_not_worked_on(clien
         for mode in (None, "save_loaded_changes", "optimize_loaded", "minimum_change_repair")
     ]
     refusals += [_add(client_, built, status=400), _other_times(client_, built, status=400)]
+    # The lists and the student file: not "rebuild and save it", which is refused above.
+    course = {"scope": {"kind": "course", "exam": "LX101"}}
+    refusals += [
+        _ask(client_, view, asked, run=built, status=409)
+        for view, asked in (
+            ("roster_index", None),
+            ("roster_detail", course),
+            ("student_export", {**course, "language": "en", "one_file_per_group": False}),
+        )
+    ]
     for refused in refusals:
         assert refused["code"] == "exam_term_unknown"
         assert "does not say which term it is of" in refused["error"]

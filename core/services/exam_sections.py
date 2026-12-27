@@ -62,29 +62,36 @@ def saved_exam_term(saved: Mapping[str, Any]) -> Term:
 
     Never ``schedule[].term``: runs saved before 2026-09-26 hold a study-plan term there.
     """
-    named = {
-        (str(row.get("academic_year") or ""), str(row.get("term") or ""))
-        for rows in (saved.get("section_enrollment") or {}).values()
-        for row in rows
-    } - {("", "")}
     try:
-        [(year, term)] = named
+        [(year, term)] = {
+            (str(row.get("academic_year") or ""), str(row.get("term") or ""))
+            for rows in (saved.get("section_enrollment") or {}).values()
+            for row in rows
+        } - {("", "")}
         return as_term(year, term)
-    except ValueError:
+    except (AttributeError, TypeError, ValueError):
+        # Rows that cannot be read name no term either: one damaged timetable must
+        # not close the list of all of them.
         raise ExamTermUnknown() from None
+
+
+def exam_term_text(saved: Mapping[str, Any]) -> str:
+    """The term of a saved timetable, for people: blank when it does not say.
+
+    Such a one can still be opened, listed and printed; nothing is guessed.
+    """
+    try:
+        return str(saved_exam_term(saved))
+    except ExamTermUnknown:
+        return ""
 
 
 def terms_to_show(saved: Mapping[str, Any]) -> dict[str, str]:
     """What the page is told with a timetable: its term, and the running one.
 
-    Sent beside a run, never saved in it. A run that does not say its term can
-    still be opened and read: its ``exam_term`` is blank.
+    Sent beside a run, never saved in it.
     """
-    try:
-        own = str(saved_exam_term(saved))
-    except ExamTermUnknown:
-        own = ""
-    return {"exam_term": own, "running_term": str(running())}
+    return {"exam_term": exam_term_text(saved), "running_term": str(running())}
 
 
 def _membership_fingerprint(student_ids: set[int]) -> str:

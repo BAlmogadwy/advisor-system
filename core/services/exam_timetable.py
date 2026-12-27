@@ -85,6 +85,7 @@ from core.services.exam_sections import (
     EXAM_ENROLLMENT_SOURCE,
     annotate_exam_room_groups,
     exam_section_part,
+    exam_term_text,
     exam_timetable_links,
     resolve_exam_section_enrollment,
     summarize_exam_section_mapping,
@@ -3249,6 +3250,7 @@ def export_exam_timetable_xlsx(run_id: int) -> Path:
     schedule = data["schedule"]  # list of {course_code, slot_index, day, period}
     slots = data["slots"]  # list of {index, day, period}
     qa = data["qa"]  # QA metrics dict from _build_qa()
+    exam_term = exam_term_text(data)
     course_entries = {entry["course_code"]: entry for entry in schedule}
     pinned_codes = {pin["course_code"] for pin in data.get("pinned", [])}
     # Matched to this run's own schedule by identity, never by a stale code.
@@ -3806,6 +3808,7 @@ def export_exam_timetable_xlsx(run_id: int) -> Path:
     metrics = [
         ("Label", run.label),
         ("Run ID", run_id),
+        *([("Term", exam_term)] if exam_term else []),
         ("Status", _status_label(str(data.get("primary_status", status) or ""))),
         (
             "Status Flags",
@@ -4483,6 +4486,9 @@ def export_exam_timetable_xlsx(run_id: int) -> Path:
     # beginning with '=' must not turn into an executable Excel formula.
     for sheet in wb:
         sheet.print_area = sheet.dimensions
+        if exam_term:
+            # On paper only: the grids name neither the timetable nor its term.
+            sheet.oddHeader.center.text = f"Exam timetable of term {exam_term}"
         if sheet.title not in ("Schedule", "Schedule (M)", "Schedule (F)"):
             sheet.sheet_properties.pageSetUpPr.fitToPage = True
             sheet.page_setup.orientation = "landscape"

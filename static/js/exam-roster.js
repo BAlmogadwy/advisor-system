@@ -199,7 +199,7 @@
     return readAnswer(await root.fetch(url, init));
   }
 
-  const REFUSALS = new Set(['rebuild_required', 'lists_unavailable', 'not_found', 'forbidden']);
+  const REFUSALS = new Set(['rebuild_required', 'exam_term_unknown', 'lists_unavailable', 'not_found', 'forbidden']);
 
   // What went wrong, in the page's words: a refusal of this run (no Try
   // again), or a failure of this attempt (Try again).
@@ -214,7 +214,7 @@
     const known = {
       audit_unavailable: 'error-audit', roster_busy: 'error-busy', session: 'error-session', throttled: 'error-throttled',
       not_found: 'error-not_found', rebuild_required: 'error-rebuild_required', lists_unavailable: 'error-lists_unavailable',
-      forbidden: 'error-forbidden',
+      exam_term_unknown: 'error-exam_term_unknown', forbidden: 'error-forbidden',
     };
     // Lists that are not there are those of the timetable's own term: the server names it.
     const values = () => (code === 'lists_unavailable'

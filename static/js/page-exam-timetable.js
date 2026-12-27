@@ -910,11 +910,11 @@ $('etRelaxThin').addEventListener('change', () => {
       input.closest('.et-chip')?.classList.toggle('active', requested);
       updateChipCount(id, id === 'progList' ? 'progCount' : 'secCount', $(id).querySelectorAll('input').length);
     }
-    enterFreshBuildMode();
+    const ofLocks = enterFreshBuildMode();
     // Not inside enterFreshBuildMode: a delete has just said "deleted" there.
     settleJobPanel();
     clearCoursePreview();
-    $('etStatus').textContent = T.filtersChanged;
+    $('etStatus').textContent = T.filtersChanged + ofLocks;
     $('etStatus').className = 'alert alert-info mt-2 py-2 mb-0';
   });
 });
@@ -943,7 +943,7 @@ $('loadCoursesBtn').addEventListener('click', async () => {
 
     const courses = data.courses ?? [];
     _runningTerm = data.term;
-    enterFreshBuildMode();
+    const ofLocks = enterFreshBuildMode();
     settleJobPanel();
     _currentResultData = null;
     _loadedRunForRebuild = false;
@@ -953,10 +953,10 @@ $('loadCoursesBtn').addEventListener('click', async () => {
     renderCourseList(courses);
 
     if (courses.length > 0) {
-      $('etStatus').textContent = T.coursesLoaded.replace('{n}', courses.length);
+      $('etStatus').textContent = T.coursesLoaded.replace('{n}', courses.length) + ofLocks;
       $('etStatus').className = 'alert alert-success mt-2 py-2 mb-0';
     } else {
-      $('etStatus').textContent = T.noCourses;
+      $('etStatus').textContent = T.noCourses + ofLocks;
       $('etStatus').className = 'alert alert-warning mt-2 py-2 mb-0';
     }
   } catch (err) {
@@ -3881,7 +3881,9 @@ function updateLoadedRunActions() {
   updateEditingStatus();
 }
 
+// Answers with what the caller has to say of locks that do not come along, if any.
 function enterFreshBuildMode() {
+  let said = '';
   clearOutsideCourses();
   clearExamCourseSourceError();
   clearJobNotice();
@@ -3893,9 +3895,11 @@ function enterFreshBuildMode() {
   // Those of another term's timetable stay with it: the exams they hold are
   // none of the new one's.
   if (_savedResultData) {
-    const saved = _savedResultData.exam_term === _runningTerm ? savedLocks() : [];
-    _lockSource = saved.length ? { runId: _currentRunId ?? _savedResultData.run_id, run: _savedResultData } : null;
-    restoreLocksFromRun(saved.length ? _savedResultData : null);
+    const locked = savedLocks().length > 0;
+    const kept = locked && _savedResultData.exam_term === _runningTerm ? _savedResultData : null;
+    if (locked && !kept) said = ` ${LOCK_TEXT.stay(_savedResultData.label, _runningTerm)}`;
+    _lockSource = kept && { runId: _currentRunId ?? kept.run_id, run: kept };
+    restoreLocksFromRun(kept);
   }
   _roomsForLocks = false;
   _currentResultData = null;
@@ -3919,6 +3923,7 @@ function enterFreshBuildMode() {
   _checkState = 'checked';
   updatePinBar();
   updateLoadedRunActions();
+  return said;
 }
 
 // The control that opened the details, so closing them returns there: since
@@ -4592,7 +4597,12 @@ const ADD_TEXT = {
   inTimetable: where => (IS_AR ? `في الجدول · ${isolateLtr(where)}` : `In timetable · ${where}`),
   inTimetableOverflow: IS_AR ? `في الجدول · غير موزَّع (${T.overflow})` : `In timetable · not placed (${T.overflow})`,
   alreadyThere: IS_AR ? 'موجود في هذا الجدول' : 'already in this timetable',
-  noRegistrations: IS_AR ? 'لا توجد تسجيلات حالية' : 'no current registrations',
+  // "Current" registrations are the running term's. A timetable of another term
+  // names its own, and is not told to drop an exam: it may long have been held.
+  noRegistrations: data => {
+    if (ofAnotherTerm(data)) return IS_AR ? `لا توجد تسجيلات للفصل ${isolateLtr(data.exam_term)}` : `no registrations of term ${data.exam_term}`;
+    return IS_AR ? 'لا توجد تسجيلات حالية' : 'no current registrations';
+  },
   addsAs: code => (IS_AR ? `يُضاف باسم ${isolateLtr(code)}` : `Added as ${code}`),
   sameCode: codes => (IS_AR ? `الرمز نفسه لـ${addCodes(codes)} في هذا الجدول` : `Same code as ${codes.join(', ')} in this timetable`),
   rowName: (code, name) => (IS_AR ? `إضافة ${isolateLtr(code)} — ${name}` : `Add ${code} — ${name}`),
@@ -4607,9 +4617,17 @@ const ADD_TEXT = {
   loading: IS_AR ? 'جارٍ تحميل مقررات برامج هذا الجدول وشعبه…' : "Loading the courses of this timetable's programmes and sections…",
   loadFailed: IS_AR ? 'تعذّر تحميل قائمة المقررات.' : 'The course list could not be loaded.',
   nothingToAdd: IS_AR ? 'جميع مقررات هذه البرامج والشعب موجودة في الجدول بالفعل.' : 'Every course of these programmes and sections is already in this timetable.',
-  missing: codes => (IS_AR
-    ? `لم تعد لـ${addCodes(codes)} تسجيلات حالية. ${codes.length === 1 ? 'احذفه' : 'احذفها'} من هذا الجدول واحفظه أولاً، ثم أضف المقررات.`
-    : `${codes.join(', ')} ${codes.length === 1 ? 'has' : 'have'} no current registrations. Remove ${codes.length === 1 ? 'it' : 'them'} from this timetable and save it first, then add courses.`),
+  missing: (codes, data) => {
+    const one = codes.length === 1;
+    if (ofAnotherTerm(data)) {
+      return IS_AR
+        ? `لم تعد لـ${addCodes(codes)} تسجيلات للفصل ${isolateLtr(data.exam_term)}. لا يمكن إضافة مقررات ما ${one ? 'دام' : 'دامت'} في هذا الجدول.`
+        : `${codes.join(', ')} ${one ? 'has' : 'have'} no registrations of term ${data.exam_term} any more. No courses can be added while ${one ? 'it is' : 'they are'} in this timetable.`;
+    }
+    return IS_AR
+      ? `لم تعد لـ${addCodes(codes)} تسجيلات حالية. ${one ? 'احذفه' : 'احذفها'} من هذا الجدول واحفظه أولاً، ثم أضف المقررات.`
+      : `${codes.join(', ')} ${one ? 'has' : 'have'} no current registrations. Remove ${one ? 'it' : 'them'} from this timetable and save it first, then add courses.`;
+  },
   badName: IS_AR ? 'أدخل اسماً للجدول الجديد من سطر واحد، من 1 إلى 120 حرفاً.' : 'Enter a single-line name for the new timetable, 1 to 120 characters.',
   // The reason itself, where the registrar is looking, and where to fix it:
   // the status line that also says it sits in the setup section, behind this list.
@@ -4842,7 +4860,7 @@ function renderAddCourses() {
   if (!data) return;
   const missing = (Array.isArray(data.missing) ? data.missing : []).map(row => String(row.course_code || '')).filter(Boolean);
   $('examAddCoursesMissing').hidden = !missing.length;
-  $('examAddCoursesMissing').textContent = missing.length ? ADD_TEXT.missing(missing) : '';
+  $('examAddCoursesMissing').textContent = missing.length ? ADD_TEXT.missing(missing, data) : '';
   const courses = [...(Array.isArray(data.courses) ? data.courses : [])]
     .sort((a, b) => String(a.in_timetable ? a.timetable_course_code : a.add_code || a.course_code)
       .localeCompare(String(b.in_timetable ? b.timetable_course_code : b.add_code || b.course_code), 'en', { numeric: true }));
@@ -4856,7 +4874,7 @@ function renderAddCourses() {
     const students = `<span class="et-course-enrollment"><span class="et-mobile-label">${IS_AR ? 'الطلاب' : 'Students'} </span>${escapeAttr(course.enrolled_count ?? '—')}</span>`;
     if (course.in_timetable) {
       const code = course.timetable_course_code || course.course_code;
-      const badge = course.missing ? ADD_TEXT.noRegistrations : addPlacementText(course);
+      const badge = course.missing ? ADD_TEXT.noRegistrations(data) : addPlacementText(course);
       return `<div class="et-add-row is-in" data-search="${escapeAttr(addSearchText(course))}" data-state="in"><span class="et-add-mark" aria-hidden="true">✓</span><span class="et-course-main"><span class="et-course-code" dir="ltr">${escapeAttr(code)}</span>${online}<span class="et-course-name">${escapeAttr(courseDisplayName(course.course_name))}</span><span class="et-add-badge">${escapeAttr(badge)}</span><span class="visually-hidden">${escapeAttr(ADD_TEXT.alreadyThere)}</span></span><span class="et-course-plans">${plans}</span>${students}</div>`;
     }
     const code = course.add_code || course.course_code;
@@ -4911,7 +4929,7 @@ function submitAddCourses() {
   const data = _addDialog?.data;
   if (!data) return;
   const missing = (Array.isArray(data.missing) ? data.missing : []).map(row => String(row.course_code || '')).filter(Boolean);
-  if (missing.length) { addCoursesError(ADD_TEXT.missing(missing)); return; }
+  if (missing.length) { addCoursesError(ADD_TEXT.missing(missing, data)); return; }
   const ticked = [...$('examAddCoursesList').querySelectorAll('input[type=checkbox]:checked')];
   if (!ticked.length) { addCoursesError(ADD_TEXT.noneTicked, $('examAddCoursesSearch')); return; }
   const name = $('examAddCoursesName').value.trim();
@@ -9014,6 +9032,9 @@ const LOCK_TEXT = {
   introBuild: label => (IS_AR
     ? `يُبقي البناء هذه كما حُفظت في «${isolate(label)}» بقاعاتها، ويعيد بناء ما عداها حولها. ألغِ قفل أيٍّ منها ليتمكن البناء من تغييره.`
     : `Build keeps these exactly as saved in “${label}”, rooms included, and rebuilds everything else around them. Unlock one to let Build change it.`),
+  stay: (label, term) => (IS_AR
+    ? `يحتفظ «${isolate(label)}» بأقفاله: الجدول الجديد للفصل ${isolateLtr(term)}.`
+    : `“${label}” keeps its locks: the new timetable is of term ${term}.`),
   unlock: IS_AR ? 'إلغاء القفل' : 'Unlock',
   unlockName: (day, period) => (IS_AR ? `إلغاء قفل ${lockWhereText(day, period)}` : `Unlock ${period ? `${day} ${period}` : day}`),
   exams: count => (IS_AR ? arabicCount(count, AR_EXAMS) : lockPlural(count, 'exam', 'exams')),
@@ -9805,9 +9826,10 @@ async function loadHistory(page) {
       const canCopy = r.can_edit !== false;
       const canDelete = r.can_delete ?? CAN_DELETE_EXAM_TIMETABLE;
       const viewOnly = IS_AR ? 'عرض فقط' : 'View only';
+      const term = r.exam_term ? ` · ${IS_AR ? `الفصل ${isolateLtr(r.exam_term)}` : `Term ${r.exam_term}`}` : '';
       return `<div class="et-history-item${String(r.id) === String(_currentRunId) ? ' active' : ''}" data-id="${escapeAttr(r.id)}">
-        <button type="button" class="et-run-info" aria-label="${escapeAttr(`${IS_AR ? 'تحميل الجدول' : 'Load run'}: ${r.label}`)}">
-          <strong>${escapeAttr(r.label)}</strong> <small class="text-secondary">${escapeAttr(dt)}${canCopy ? '' : ` · ${escapeAttr(viewOnly)}`}</small>
+        <button type="button" class="et-run-info" aria-label="${escapeAttr(`${IS_AR ? 'تحميل الجدول' : 'Load run'}: ${r.label}${term}`)}">
+          <strong>${escapeAttr(r.label)}</strong> <small class="text-secondary">${escapeAttr(dt + term)}${canCopy ? '' : ` · ${escapeAttr(viewOnly)}`}</small>
         </button>
         ${canCopy ? `<button type="button" class="et-copy-btn" data-id="${escapeAttr(r.id)}" data-label="${escapeAttr(r.label)}" title="${IS_AR ? 'إنشاء نسخة من الجدول المحفوظ' : 'Copy saved timetable'}" aria-label="${escapeAttr(`${IS_AR ? 'نسخ الجدول' : 'Copy run'}: ${r.label}`)}" aria-haspopup="dialog">
           <svg aria-hidden="true" focusable="false" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg>

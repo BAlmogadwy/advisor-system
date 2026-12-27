@@ -1338,6 +1338,23 @@ test('history rows show when each timetable was last saved, falling back to when
   assert.deepEqual(dates, ['2026-11-18 08:30', '2026-09-21 09:15', '2026-09-22 11:45']);
 });
 
+test('history rows of one name are told apart by the term each is of, on the screen and by a screen reader', async t => {
+  const saved = { label: 'Finals', saved_at: '2027-05-18T08:30:00' };
+  const ui = await page(t, { history: [
+    { id: 19, ...saved, exam_term: '1448/2' },
+    { id: 18, ...saved, exam_term: '1448/1', can_edit: false },
+    { id: 17, ...saved, exam_term: '' },
+  ] });
+  const [word, load, viewOnly] = language === 'ar' ? ['الفصل', 'تحميل الجدول', 'عرض فقط'] : ['Term', 'Load run', 'View only'];
+  const said = Array.from(ui.$('historyList').querySelectorAll('.et-run-info'), row => (
+    [row.querySelector('small').textContent, row.getAttribute('aria-label')].map(text => text.replace(BIDI_ISOLATES, ''))));
+  assert.deepEqual(said, [
+    [`2027-05-18 08:30 · ${word} 1448/2`, `${load}: Finals · ${word} 1448/2`],
+    [`2027-05-18 08:30 · ${word} 1448/1 · ${viewOnly}`, `${load}: Finals · ${word} 1448/1`],
+    ['2027-05-18 08:30', `${load}: Finals`],
+  ]);
+});
+
 test('KPI drilldowns support Enter and Space, announce expansion, and restore focus on close', async t => {
   const ui = await page(t);
   const cards = Array.from(ui.window.document.querySelectorAll('.kpi-click'));

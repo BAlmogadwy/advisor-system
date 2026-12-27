@@ -97,6 +97,7 @@ from core.services.exam_run_store import (
     overwrite_run,
     require_same_term,
     save_target,
+    term_of_run,
 )
 from core.services.exam_sections import ExamTermUnknown, saved_exam_term, terms_to_show
 from core.services.exam_timetable import (
@@ -404,7 +405,7 @@ def exam_timetable_scope_courses_view(request: HttpRequest, run_id: int) -> Json
         {
             "ok": True,
             "run_id": run.pk,
-            "term": str(of),
+            **terms_to_show(source),
             **adding.scope_courses(source, rows=_scope_course_rows(*_saved_scope(source), of=of)),
         }
     )
@@ -2544,6 +2545,7 @@ def exam_timetable_list_view(request: HttpRequest) -> JsonResponse:
     start = (page - 1) * PAGE_SIZE
     runs = _with_access(request, list(qs[start : start + PAGE_SIZE]))
     for r in runs:
+        r["exam_term"] = term_of_run(r["id"], r["saved_at"])
         r["created_at"] = r["created_at"].isoformat() if r["created_at"] else ""  # type: ignore[typeddict-item]
         r["saved_at"] = r["saved_at"].isoformat() if r["saved_at"] else ""  # type: ignore[typeddict-item]
 

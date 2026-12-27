@@ -921,6 +921,19 @@ test('a gate on the run blocks the navigator and the export in plain words, nami
   assert.equal(ui.server.requests('roster').length, 0);
 });
 
+test('a run that does not say its term is told to build a new timetable, with nothing to try again', async t => {
+  const server = rosterServer();
+  server.queue('index', json({ ok: false, code: 'exam_term_unknown', error: 'x' }, 409));
+  const ui = await rosters(t, { server });
+  const words = say(
+    'This saved timetable does not say which term it is of, so its student lists cannot be read. Build a new timetable.',
+    'لا يذكر هذا الجدول المحفوظ الفصل الذي أُعدّ له، فلا يمكن قراءة قوائم طلابه. ابنِ جدولاً جديداً.');
+  assert.equal(ui.text('examRostersNavState'), words);
+  assert.equal(ui.$('examRostersNavState').querySelector('button'), null);
+  assert.equal(ui.$('examRostersExport').getAttribute('aria-disabled'), 'true');
+  assert.equal(ui.text('examRostersExportReason'), words);
+});
+
 test('while a list loads the previous one stays, dimmed and busy, and a first load shows skeleton rows then its count', async t => {
   const server = rosterServer();
   const first = hold();

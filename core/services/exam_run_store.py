@@ -28,6 +28,8 @@ import json
 import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime
+from functools import lru_cache
 from typing import Any
 
 from django.db.models import F
@@ -37,7 +39,7 @@ from core.models import ExamTimetableRun
 from core.services.access.exam_area import record_exam_area
 from core.services.audit import AuditUnavailable, record_audit_event
 from core.services.exam_run_schema import load_normalised_run
-from core.services.exam_sections import saved_exam_term
+from core.services.exam_sections import exam_term_text, saved_exam_term
 from core.services.real_sections import Term
 
 logger = logging.getLogger(__name__)
@@ -71,6 +73,16 @@ def require_same_term(result: Mapping[str, Any], *, of: Term) -> None:
             f"This timetable is of term {of}, but its student lists were read from term "
             f"{found}. Nothing was saved."
         )
+
+
+@lru_cache(maxsize=512)
+def term_of_run(run_id: int, saved_at: datetime) -> str:
+    """The term of a saved run, for a list of them: blank when it does not say.
+
+    Only its board says it, and that is over a megabyte: each is read once. ``saved_at``
+    is part of the key as in ``RosterViewCache``, so a reused id never shows another run's.
+    """
+    return exam_term_text(load_normalised_run(ExamTimetableRun.objects.filter(pk=run_id).first()))
 
 
 @dataclass(frozen=True)

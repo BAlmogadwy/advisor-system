@@ -26,7 +26,7 @@ from openpyxl.worksheet.table import Table, TableStyleInfo
 
 from core.services.exam_operations_snapshot import EXAM_OPERATIONS_SNAPSHOT_VERSION
 from core.services.exam_run_schema import load_normalised_run
-from core.services.exam_sections import EXAM_ENROLLMENT_SOURCE
+from core.services.exam_sections import EXAM_ENROLLMENT_SOURCE, exam_term_text
 from core.services.xlsx_bidi import end_rtl_run, ltr_run
 
 XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -1149,6 +1149,8 @@ def _workbook_bytes(
         program or ("غير محدد" if ar else "unspecified") for program in profile["programs"]
     )
     context = f"{run.label} · #{run.pk} · {programs}"
+    if term := exam_term_text(data):
+        context += f" · الفصل {ltr_run(term)}" if ar else f" · Term {term}"
     _banner(ws, 1, title, 15, ar=ar, size=18, bold=True)
     _banner(ws, 2, context, 15, ar=ar)
     note = (

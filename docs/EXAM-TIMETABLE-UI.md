@@ -402,10 +402,13 @@ timetable is on the board and holds what can be done with it as a whole.
   running: "Exam timetable of term 1448/1. The running term is 1448/2."
   Nothing is taken away from such a timetable. It is checked, changed, saved
   and exported with the students of its own term; a new timetable is for the
-  running one. The server sends both terms with every timetable.
+  running one. The server sends both terms with every timetable. The Excel
+  printout (each printed page, and QA Summary) and the Department files name
+  its term whichever is running.
 - **The saved timetables** (`#examHistoryDetails`): the old list, its ids
   kept, behind a quiet button with their count ("Saved timetables 1,234"). The
-  list drops under the header as a popover. Escape closes it and hands the
+  list drops under the header as a popover. Each row says when the timetable
+  was saved and its term. Escape closes it and hands the
   keyboard back to its button; a click or focus elsewhere closes it, and so
   does opening a timetable from it. A dialog it opens (Copy, Delete) keeps it
   open underneath.
@@ -722,6 +725,8 @@ section with a number and a heading:
    like the other steps.
 7. Locked days and periods (`#examLockEditor`). It shows only while a saved
    timetable is open, so it moved last, after the steps a new timetable needs.
+   A new timetable takes over the locks of the saved one it is started from,
+   but not from one of another term: the status line says that they stay with it.
 
 CSS counters draw the numbers, so a hidden step takes no number and the steps
 on show count 01, 02, … without a gap. Fixed exam times and Linked exams show

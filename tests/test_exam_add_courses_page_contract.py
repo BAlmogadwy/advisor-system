@@ -123,3 +123,5 @@ def test_every_list_field_the_page_reads_is_one_the_server_sends(served):
     read = set(re.findall(r"\bcourse\.(\w+)", render)) - {"missing"}
     assert read - course_keys == set(), read - course_keys
     assert set(re.findall(r"\bdata\.(\w+)", render)) <= set(listed)
+    # What says that the timetable is of another term (``ofAnotherTerm``).
+    assert {"exam_term", "running_term"} <= set(listed)

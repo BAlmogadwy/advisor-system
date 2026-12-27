@@ -624,6 +624,18 @@ def test_print_manual_fields_reference_the_matching_canonical_section_in_details
         assert record_id in formula
 
 
+@pytest.mark.parametrize(
+    ("language", "term"), [("en", "Term 2026/1"), ("ar", f"الفصل {LRM}2026/1{RLM}")]
+)
+def test_the_line_repeated_on_every_page_names_the_term_when_the_run_does(
+    department_data, language, term
+):
+    line = "Saved department evidence · #417 · AI, AI2, DS, DS2"
+    blank = json.dumps(department_data).replace('"2026"', '""').replace('"term": "1"', '"term": ""')
+    for data, said in ((department_data, f"{line} · {term}"), (json.loads(blank), line)):
+        assert {sheet["A2"].value for sheet in _book(data, language=language)} == {said}
+
+
 @pytest.mark.parametrize("language", ["en", "ar"])
 def test_print_headers_repeat_by_page_and_breaks_preserve_session_scope(department_data, language):
     book = _book(department_data, language=language)

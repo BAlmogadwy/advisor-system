@@ -288,6 +288,24 @@ def test_a_reader_is_told_when_the_timetable_is_not_of_the_running_term(run, lan
         assert "MATH101" in page, "and the timetable is there either way"
 
 
+@pytest.mark.parametrize(("language", "word"), [("en", "Term"), ("ar", "الفصل")])
+def test_a_reader_sees_in_the_list_which_term_each_timetable_is_of(run, language, word):
+    data = json.loads(run.result_json)
+    for groups in data["section_enrollment"].values():
+        for group in groups:
+            group["term"] = "2"
+    ExamTimetableRun.objects.create(label="The next one", result_json=json.dumps(data))
+    exam_run("Of no term", ["CS"], ["M"])
+    dean = client_of(person("dean", role("vice_dean", college())))
+    page = text_of(dean.get(reverse("exam_read_page"), HTTP_ACCEPT_LANGUAGE=language))
+    cards = re.findall(r'<li class="rt-card">.*?</li>', page, re.S)
+    assert [re.findall(f'{word} <bdi dir="ltr">(.*?)</bdi>', card) for card in cards] == [
+        [],
+        ["1448/2"],
+        ["1448/1"],
+    ]
+
+
 @pytest.mark.parametrize(
     ("asked", "answer"),
     [

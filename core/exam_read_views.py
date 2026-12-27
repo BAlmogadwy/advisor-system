@@ -30,6 +30,7 @@ from core.services.exam_department_export import (
     department_export_options,
 )
 from core.services.exam_run_schema import ExamRunDisplayPayload, load_normalised_run
+from core.services.exam_run_store import term_of_run
 from core.services.exam_sections import terms_to_show
 from core.services.exam_student_export import arabic_names_of
 from core.sidebar_context import get_sidebar_context
@@ -58,6 +59,7 @@ def exam_read_page(request: HttpRequest) -> HttpResponse:
         area = areas[row["id"]]
         row["covers"] = describe(area, arabic=is_arabic(request))
         row["whole"] = mine.covers(EXAMS_VIEW, area)
+        row["exam_term"] = term_of_run(row["id"], row["saved_at"])
     return render(
         request,
         "core/exam_read_list.html",

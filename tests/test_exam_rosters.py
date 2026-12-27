@@ -31,6 +31,7 @@ from core.services.exam_rosters import (
     ListsUnavailable,
     RebuildRequired,
     RoomPart,
+    TermUnknown,
     build_roster_model,
     seat_students,
     start_time,
@@ -382,7 +383,8 @@ def test_no_live_lists_is_its_own_refusal(saved_run):
     [
         lambda d: d.update(status="unrenderable"),
         lambda d: d.update(enrollment_source="studying"),
-        lambda d: d.pop("section_enrollment"),
+        lambda d: d["section_enrollment"].popitem(),
+        lambda d: next(iter(d["section_enrollment"].values()))[0].update(academic_year="", term=""),
         lambda d: d.pop("operations_snapshot"),
         lambda d: next(iter(d["section_enrollment"].values()))[0].pop("membership_fingerprint"),
         lambda d: next(iter(d["section_enrollment"].values()))[0].update(
@@ -390,18 +392,17 @@ def test_no_live_lists_is_its_own_refusal(saved_run):
         ),
         lambda d: d["schedule"][0]["rooms"][0]["section_parts"][0].pop("room_group_index"),
         lambda d: d["schedule"][0].update(course_name="A DIFFERENT NAME"),
-        lambda d: next(iter(d["section_enrollment"].values()))[0].update(term="2"),
     ],
     ids=[
         "status",
         "source",
-        "no_sections",
+        "a_course_without_sections",
+        "a_section_without_a_term",
         "no_snapshot",
         "no_fingerprint",
         "bad_fingerprint",
         "unnumbered_room_part",
         "identity_mismatch",
-        "two_terms",
     ],
 )
 def test_a_run_lacking_what_the_roster_needs_gets_one_plain_refusal(saved_run, damage):
@@ -412,6 +413,41 @@ def test_a_run_lacking_what_the_roster_needs_gets_one_plain_refusal(saved_run, d
         build_roster_model(saved_run)
     assert refused.value.code == "rebuild_required"
     assert str(refused.value) == "Rebuild and save this timetable to export student data."
+
+
+def _every_section_says(year, term):
+    def damage(data):
+        for rows in data["section_enrollment"].values():
+            for row in rows:
+                row.update(academic_year=year, term=term)
+
+    return damage
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        lambda d: d.pop("section_enrollment"),
+        lambda d: d["section_enrollment"].clear(),
+        _every_section_says("", ""),
+        _every_section_says("1448", ""),
+        lambda d: next(iter(d["section_enrollment"].values()))[0].update(term="2"),
+        lambda d: next(iter(d["section_enrollment"].values())).append(None),
+    ],
+    ids=["no_sections", "empty", "no_term", "half_a_term", "two_terms", "unreadable"],
+)
+def test_a_run_that_does_not_say_its_term_is_told_to_build_a_new_one(saved_run, damage):
+    """Not to rebuild and save it: a Check and a Save of it are refused as well, whatever
+    else it lacks."""
+    data = saved_payload(saved_run)
+    damage(data)
+    data.pop("operations_snapshot")
+    data["enrollment_source"] = "studying"
+    save_payload(saved_run, data)
+    with pytest.raises(TermUnknown) as refused:
+        build_roster_model(saved_run)
+    assert (refused.value.status, refused.value.code) == (409, "exam_term_unknown")
+    assert str(refused.value).endswith("Build a new timetable.")
 
 
 # ── One student query, allowed fields only ─────────────────────

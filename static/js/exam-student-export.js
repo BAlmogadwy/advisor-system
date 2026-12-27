@@ -484,7 +484,7 @@
     if (code === 'lists_unavailable') {
       return copy('refused-lists_unavailable', { term: copy('term', { year: ltr(term[0]), term: ltr(term[1]) }) });
     }
-    return copy(['rebuild_required', 'not_found'].includes(code) ? `refused-${code}` : 'refused');
+    return copy(['rebuild_required', 'exam_term_unknown', 'not_found'].includes(code) ? `refused-${code}` : 'refused');
   }
 
   function sectionName(change) {

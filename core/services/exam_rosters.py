@@ -35,7 +35,8 @@ Rules that keep the rebuild honest
   what the lists are joined to. ``schedule[].term`` is course metadata, never an
   authority (runs saved before input policy 5 hold a study-plan term there).
 * A run that lacks what this needs is refused once and plainly: rebuild and
-  save it. Every saved run so far is test data; there is no legacy path.
+  save it. Every saved run so far is test data; there is no legacy path. One
+  that does not say its term cannot be saved again either: build a new one.
 * Student fields come from exactly one query of ``student_id, name, program,
   section``. Nothing else about a student is ever read here.
 
@@ -120,6 +121,14 @@ class RebuildRequired(ExportRefused):
 
     code = "rebuild_required"
     message = "Rebuild and save this timetable to export student data."
+
+
+class TermUnknown(ExportRefused):
+    """The run names no term, or two. Rebuilding does not help: a Check and a Save
+    of it are refused for the same reason, with this same code."""
+
+    code = ExamTermUnknown.code
+    message = str(ExamTermUnknown())
 
 
 class ListsUnavailable(ExportRefused):
@@ -374,6 +383,11 @@ class SavedRun:
 def _saved_run(run: ExamTimetableRun) -> SavedRun:
     """Validate the saved payload; anything short of a verifiable run refuses."""
     data = load_normalised_run(run)
+    # Before the checks below, whose advice is to rebuild: that would not help here.
+    try:
+        of = saved_exam_term(data)
+    except ExamTermUnknown as exc:
+        raise TermUnknown from exc
     if not isinstance(data, dict) or data.get("status") != "ok":
         raise _refuse("status")
     if data.get("enrollment_source") != EXAM_ENROLLMENT_SOURCE:
@@ -387,10 +401,8 @@ def _saved_run(run: ExamTimetableRun) -> SavedRun:
     schedule = data.get("schedule")
     if not isinstance(schedule, list) or not schedule:
         raise _refuse("schedule")
-    enrollment = data.get("section_enrollment")
+    enrollment = data["section_enrollment"]
     snapshot = data.get("operations_snapshot")
-    if not isinstance(enrollment, dict):
-        raise _refuse("section_enrollment")
     if (
         not isinstance(snapshot, dict)
         or type(snapshot.get("version")) is not int
@@ -497,10 +509,6 @@ def _saved_run(run: ExamTimetableRun) -> SavedRun:
                 fingerprint=row["membership_fingerprint"],
                 program_counts=mix[key],
             )
-    try:
-        of = saved_exam_term(data)
-    except ExamTermUnknown as exc:
-        raise _refuse("term") from exc
 
     assign_rooms = data.get("assign_rooms", True) is True
     parts: dict[tuple[str, str, str], list[RoomPart]] = defaultdict(list)

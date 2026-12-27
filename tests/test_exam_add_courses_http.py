@@ -1052,10 +1052,10 @@ def test_the_rest_is_added_from_the_timetables_own_term(saved_part, client_, run
     registrations_arrive_for(following)
     save_defaults(1448, 2, 1448, running)
 
-    again = _add(client_, built, rest)
-    assert _scope(client_, built["run_id"]) == listed
-    assert listed["term"] == again["exam_term"] == "1448/1"
-    assert again["running_term"] == f"1448/{running}"
+    again, listed_again = _add(client_, built, rest), _scope(client_, built["run_id"])
+    assert listed["exam_term"] == again["exam_term"] == "1448/1"
+    assert listed_again["running_term"] == again["running_term"] == f"1448/{running}"
+    assert {**listed_again, "running_term": "1448/1"} == listed
     own = {"run_id", "running_term"}
     assert _stable({**again, **dict.fromkeys(own)}) == _stable({**added, **dict.fromkeys(own)})
     only_there = _live(of=following)["NX900"]["course_identity"]
@@ -1180,7 +1180,8 @@ def test_the_list_holds_every_course_of_the_saved_scope_with_the_runs_own_marked
     for code in codes[6:]:
         assert listed[code]["in_timetable"] is False
         assert listed[code]["add_code"] == code
-    assert body["missing"] == [] and body["term"] == "1448/1"
+    assert body["missing"] == []
+    assert (body["exam_term"], body["running_term"]) == ("1448/1", "1448/1")
 
 
 def test_the_list_marks_an_old_entry_without_an_identity_and_names_missing_courses(

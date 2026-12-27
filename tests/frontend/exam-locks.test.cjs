@@ -702,6 +702,10 @@ test('a Build from a saved run with locks says what it keeps, and names the save
   assert.equal('previous_run_id' in third, false, 'Exactly the Build made before locks existed');
 });
 
+const LOCKS_STAY = AR
+  ? ' يحتفظ «Locks fixture» بأقفاله: الجدول الجديد للفصل 1448/2.'
+  : ' “Locks fixture” keeps its locks: the new timetable is of term 1448/2.';
+
 for (const [opened, running] of [['before', '1448/1'], ['after', '1448/2']]) {
   test(`the locks of a timetable opened ${opened} the term changed hold on it, and stay with it when a new one is started`, async t => {
     const ui = await loaded(t, { run: { ...savedRun(), running_term: running }, onRequest: async url => (
@@ -712,6 +716,9 @@ for (const [opened, running] of [['before', '1448/1'], ['after', '1448/2']]) {
     ui.$('loadCoursesBtn').click();
     await settled();
     assert.equal(ui.$('examLockEditor').classList.contains('d-none'), true);
+    assert.equal(plain(ui.$('etStatus').textContent), (AR
+      ? 'تم تحميل 6 مقرر. اختر المقررات ثم انقر بناء الجدول.'
+      : '6 courses loaded. Select courses then click Build Timetable.') + LOCKS_STAY);
     ui.$('buildBtn').click();
     await settled();
     assert.equal(ui.dialogs.length, 0, 'No locks, no question');
@@ -720,6 +727,34 @@ for (const [opened, running] of [['before', '1448/1'], ['after', '1448/2']]) {
     assert.equal('previous_run_id' in build, false);
   });
 }
+
+test('a timetable that is left for a new one says that its locks stay only when they do', async t => {
+  const following = { running_term: '1448/2' };
+  for (const [run, said] of [
+    [savedRun(), ''],
+    [{ ...savedRun({ locks: [] }), ...following }, ''],
+    [{ ...savedRun(), ...following }, LOCKS_STAY],
+    [{ ...savedRun(), ...following, exam_term: '' }, LOCKS_STAY],
+  ]) {
+    const ui = await loaded(t, { run });
+    const program = ui.$('progList').querySelector('input');
+    program.checked = false;
+    ui.emit(program, 'change');
+    await settled();
+    assert.equal(plain(ui.$('etStatus').textContent), (AR
+      ? 'تغيّرت الفلاتر. انقر تحميل المقررات لتحديث القائمة ومراجعة التثبيتات.'
+      : 'Filters changed. Load Courses to refresh the list and review retained pins.') + said);
+    assert.equal(lockRows(ui).length, said || !run.exam_locks ? 0 : 2);
+  }
+  // Load Courses says it too where nobody is registered in the new term yet.
+  const ui = await loaded(t, { run: { ...savedRun(), ...following }, onRequest: async url => (
+    url === '/ops/exam-timetable/preview-courses/' ? reply({ ok: true, term: '1448/2', courses: [] }) : undefined) });
+  ui.$('loadCoursesBtn').click();
+  await settled();
+  assert.equal(plain(ui.$('etStatus').textContent), (AR
+    ? 'لا توجد تسجيلات فعلية في الجداول الدراسية المستوردة ضمن الفلاتر المحددة. راجع بيانات الجداول ثم أعد تحميل المقررات.'
+    : 'No actual enrollments from imported student timetables match these filters. Review the timetable imports, then load courses again.') + LOCKS_STAY);
+});
 
 test('a Build refused for the locks of another term says whose they are, never to unlock the saved timetable', async t => {
   const ui = await loaded(t, { onRequest: async url => (url === '/ops/exam-timetable/build/'

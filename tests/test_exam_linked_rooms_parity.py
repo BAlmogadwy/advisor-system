@@ -14,6 +14,10 @@ would defeat the test.
 The policy bump itself reaches a result only through its input fingerprint,
 so the database test pins the fingerprint's copy of the version to master's.
 
+The master Excel and the Department files name the timetable's term, which
+master's did not. These tests leave it out (``_without_the_term``), as for a
+timetable that does not say its term; the files' own tests hold it.
+
 CP-SAT is replayed, not run (``exam_cpsat_replay``). Rooming calls CP-SAT, and
 OR-Tools' Windows and Linux builds return different solutions where optima tie
 or a search stops at its deterministic work limit: on CI (Linux) 25 of the 60
@@ -49,6 +53,7 @@ from openpyxl import xml as openpyxl_xml
 
 from core import models
 from core.services import (
+    exam_department_export,
     exam_input_fingerprint,
     exam_room_allocation,
     exam_run_schema,
@@ -245,6 +250,12 @@ def _api():
     )
 
 
+def _without_the_term(monkeypatch):
+    """See the module docstring: master's files named no term."""
+    for files in (exam_timetable, exam_department_export):
+        monkeypatch.setattr(files, "exam_term_text", lambda saved: "")
+
+
 @pytest.mark.django_db
 @pytest.mark.parametrize(
     "extra",
@@ -258,6 +269,7 @@ def test_every_export_matches_master_without_links(extra, monkeypatch, master_cp
     monkeypatch.setattr(
         exam_input_fingerprint, "ROOM_ALLOCATION_POLICY_VERSION", MASTER_ROOM_POLICY
     )
+    _without_the_term(monkeypatch)
     corpus.create_rooms_population(models)
     api = _api()
     with master_cpsat.workload("exports"):
@@ -280,6 +292,7 @@ def test_every_export_seats_by_exam_seats_whatever_the_teaching_capacity(
     monkeypatch.setattr(
         exam_input_fingerprint, "ROOM_ALLOCATION_POLICY_VERSION", MASTER_ROOM_POLICY
     )
+    _without_the_term(monkeypatch)
     corpus.create_rooms_population(models, teaching=teaching)
     assert {room.capacity for room in models.Room.objects.all()} != {12, 25, 35, 50}
     api = _api()

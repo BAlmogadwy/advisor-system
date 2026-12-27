@@ -161,7 +161,7 @@ def test_missing_run_is_404(committee):
         assert response.status_code == 404
 
 
-def test_rebuild_required_and_a_term_without_lists_are_409_with_nothing_audited(run, committee):
+def test_the_refusals_of_a_run_are_409_with_nothing_audited(run, committee):
     data = saved_payload(run)
     for rows in data["section_enrollment"].values():
         for row in rows:
@@ -172,7 +172,7 @@ def test_rebuild_required_and_a_term_without_lists_are_409_with_nothing_audited(
         assert response.status_code == 409 and response.json()["code"] == "lists_unavailable"
         # The term itself, so the dialog can say it in Arabic too.
         assert response.json()["term"] == ["1448", "2"]
-    data["section_enrollment"] = {}
+    data.pop("operations_snapshot")
     save_payload(run, data)
     response = _post(committee, run.pk, PAYLOAD)
     assert response.status_code == 409
@@ -181,6 +181,17 @@ def test_rebuild_required_and_a_term_without_lists_are_409_with_nothing_audited(
         "code": "rebuild_required",
         "error": "Rebuild and save this timetable to export student data.",
     }
+    data["section_enrollment"] = {}
+    save_payload(run, data)
+    for view in VIEWS:
+        response = _post(committee, run.pk, PAYLOAD, view)
+        assert response.status_code == 409
+        assert response.json() == {
+            "ok": False,
+            "code": "exam_term_unknown",
+            "error": "This saved timetable does not say which term it is of, so its student "
+            "lists cannot be read. Build a new timetable.",
+        }
     assert not AuditLog.objects.exists()
 
 
