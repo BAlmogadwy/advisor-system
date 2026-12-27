@@ -18,6 +18,13 @@ and how each change was checked. How a change gets online is in
   term at a time. The steps, their order and the way back are in
   [docs/CHANGE-OF-TERM.md](docs/CHANGE-OF-TERM.md) (migrations `0100` and `0101`,
   ADR-024, #440).
+- **Repair in the split view: "Lectures only" works from a lab, too.** "Analyse move" looks for new
+  times for the section's lectures and leaves the lab where it is; before, it ended in "Repair
+  analysis failed". The times that the board offers for a selected lab are the lab's own, also while
+  the panel stands on "Lectures only". Each time on the board now shows the best of its options, and
+  before one is applied the question names every class that moves (#442).
+- **Rollback of a repair that moved two lectures.** When one lecture had taken the time the other
+  one left, Rollback could end in an error and the move stayed. Apply could end the same way (#442).
 
 ## 21 to 27 December 2026
 

@@ -3462,6 +3462,8 @@ async function refreshDeepRepairSlotAssist(placementId, token, opts = {}) {
         blocked_requests: [],
         mode: 'conservative',
         move_scope: RP.repair.moveScope || 'single_session',
+        // These are the selected class's own times: "Lectures only" does not move a lab.
+        selected_moves: true,
         active_plan_filter: activePlanFilter(),
         limits: {
           max_candidates: requestedCandidateCount,
@@ -3491,11 +3493,14 @@ async function refreshDeepRepairSlotAssist(placementId, token, opts = {}) {
   if (!located) return;
   S.slotAssist.deepRepairRun = data;
   const runId = data?.run?.id || '';
+  const rank = candidate => Number(candidate.score_rank || 999999);
   (data.candidates || []).forEach(row => {
     const deep = normaliseDeepRepairCandidate(row, runId);
     if (!deep.day || !deep.start) return;
     const key = slotAssistKey(deep.kind || S.slotAssist.kind, deep.day, deep.start);
     const existing = S.slotAssist.candidates.get(key) || {};
+    // "Lectures only" has an option for each set of days: a time holds its best.
+    if (existing.deepRepair && rank(existing) <= rank(deep)) return;
     S.slotAssist.candidates.set(key, { ...existing, ...deep, kind: existing.kind || S.slotAssist.kind });
   });
   clearSlotAssistDecorations();
@@ -4855,9 +4860,10 @@ async function applyDeepRepairCandidateFromSlot(candidate, placementId, cell = n
       ${repairPreflightGateHtml(fullCandidate)}
       <div class="tws-repair-explain">
         <div class="tws-repair-section-title">Direct slot optimisation</div>
-        <div class="tws-repair-explain-row"><b>Click target</b><span>${esc(fullCandidate.day || candidate.day)} ${esc(fullCandidate.start_time || candidate.start)}-${esc(fullCandidate.end_time || candidate.end)}${fullCandidate.room ? ` · ${esc(fullCandidate.room)}` : ''}</span></div>
+        <div class="tws-repair-explain-row"><b>Click target</b><span>${esc(repairCandidateWhen({ start_time: candidate.start, end_time: candidate.end, ...fullCandidate }))}${fullCandidate.room ? ` · ${esc(fullCandidate.room)}` : ''}</span></div>
         <div class="tws-repair-explain-row"><b>Safety</b><span>The existing approval preflight and transactional apply checks will run before any write.</span></div>
         <div class="tws-repair-explain-row"><b>Rollback</b><span>The optimisation remains rollbackable from the repair panel after apply.</span></div>
+        ${repairPairNote(fullCandidate) ? `<div class="tws-repair-explain-row"><b>Two sections</b><span>${esc(repairPairNote(fullCandidate))}</span></div>` : ''}
       </div>
     </div>`,
     confirmLabel: 'Apply optimisation',
@@ -8644,12 +8650,15 @@ function renderRpanelRepair(body) {
   }
   const placement = located.placement;
   const run = String(RP.repair.placementId) === String(placement.id) ? RP.repair.run : null;
+  // "Lectures only" asked from a section's lab: the run is about its lectures.
+  const labStays = String(run?.run?.target_placement_id ?? placement.id) !== String(placement.id);
   const candidates = run?.candidates || [];
   const bestId = run?.summary?.best_candidate_id || bestRepairCandidate(run)?.candidate_id || '';
   body.innerHTML = `<div class="tws-repair-panel">
     <div class="tws-repair-target">
       <b>${esc(placement.course_code)} ${esc(placement.section || '')}</b><br>
       <span>${esc(placement.day)} ${esc(placement.start_time)}-${esc(placement.end_time)} · ${esc(globalThis.TimetableMeetingPolicy?.roomLabel(placement, IS_AR, 'No room') || placement.room || 'No room')} · ${esc(placement.course_name || '')}</span>
+      ${labStays ? `<br><span>${IS_AR ? 'تُنقل محاضرات الشعبة، ويبقى هذا المعمل في وقته.' : 'The section’s lectures move; this lab stays at its time.'}</span>` : ''}
     </div>
     <div class="tws-repair-form">
       <select id="twsRepairMode" class="tws-repair-mode">

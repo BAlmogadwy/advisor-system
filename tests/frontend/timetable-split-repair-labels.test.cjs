@@ -4,7 +4,10 @@
    such candidate read as infeasible, and the headline said 0 feasible), and a
    candidate that moves two or more meetings names each one's new time, grouped
    by section when it moves another section too; approve and apply say both
-   sections move together. */
+   sections move together. "Lectures only" asked from a section's lab is about its
+   lectures, and the panel says that the lab stays; a time on the board holds the
+   best of its options, and applying it there names every class that moves
+   (2026-12-27). */
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -121,4 +124,73 @@ test('approve and apply say a two-section move moves both sections, and name the
   assert.ok(bodies[0].includes(note), 'approve names both sections');
   assert.ok(bodies[1].includes(note), 'apply names both sections');
   assert.ok(!bodies[2].includes('Two sections'), 'a one-section move says nothing more');
+});
+
+/* CS112 F1's lab (5) selected in pane A, "Lectures only" chosen in the panel, and
+   every question to the server recorded; `candidates` are its answer. */
+function labSelected(candidates = []) {
+  const w = load('\n;globalThis.__audit = { S, RP };');
+  w.notify = { success() {}, error() {} };
+  const { S, RP } = w.__audit;
+  const lab = { id: 5, course_code: 'CS112', section: 'F1', course_name: 'Programming I', day: 'TUE', start_time: '13:00', end_time: '14:40', room: 'LIB830' };
+  S.panes[0].boardData = { board: { id: 2 }, placements: [lab] };
+  S.selectedPlacementId = 5;
+  RP.repair.moveScope = 'lectures_only';
+  const asked = [];
+  w.api = async (url, options) => { asked.push([url, JSON.parse(options.body)]); return { run: { id: 'run-1', target_placement_id: 4 }, summary: {}, candidates }; };
+  const panel = () => {
+    const body = w.document.createElement('div');
+    w.renderRpanelRepair(body);
+    return body.querySelector('.tws-repair-target').textContent.replace(/\s+/g, ' ').trim();
+  };
+  return { w, S, RP, asked, panel };
+}
+
+test('the panel says that the lab stays when its section’s lectures were analysed', async () => {
+  const h = labSelected();
+  const stays = 'The section’s lectures move; this lab stays at its time.';
+  assert.ok(!h.panel().includes(stays), 'nothing analysed yet');
+  await h.w.runRepairAnalysisFromPanel();
+  assert.ok(h.panel().includes(stays), h.panel());
+  h.RP.repair.run.run.target_placement_id = 5;
+  assert.ok(!h.panel().includes(stays), 'a run about the lab itself');
+});
+
+test('the board asks for the selected class’s own times, the panel for what its choice moves', async () => {
+  const { w, S, asked } = labSelected();
+  Object.assign(S.slotAssist, { active: true, paneIdx: 0, placementId: 5, kind: 'lab', requestToken: 1 });
+  S.slotAssist.candidates = new Map([['lab|MON|13:00', { kind: 'lab', day: 'MON', start: '13:00', end: '14:40' }]]);
+  await w.refreshDeepRepairSlotAssist(5, 1);
+  await w.runRepairAnalysisFromPanel();
+  assert.deepEqual(
+    asked.map(([url, body]) => [url, body.placement_id, body.move_scope, body.selected_moves]),
+    [['/ops/tw/repair/analyse/', 5, 'lectures_only', true], ['/ops/tw/repair/analyse/', 5, 'lectures_only', undefined]],
+  );
+});
+
+test('a time on the board holds the best of its options, whatever their order; the question before it is applied names every class that moves', async () => {
+  const option = (id, score_rank, other, extra = {}) => ({
+    candidate_id: id, day: 'SUN', start_time: '15:50', end_time: '17:05', score_rank, status: score_rank ? 'feasible' : 'rejected_before_solver', solver_status: score_rank ? 'optimal' : '',
+    metrics: { exact_repair: { enabled: true, blocked_recovered: 1 }, move_scope: { moves: [{ placement_id: 5, term_section_id: 10, section_label: 'CS112 F1', day: 'SUN', start: '15:50', end: '17:05' }, { placement_id: 6, term_section_id: 10, section_label: 'CS112 F1', day: other, start: '15:50', end: '17:05', ...extra }] } },
+  });
+  const best = option('cand_002', 2, 'TUE'), worst = option('cand_009', 9, 'MON'), refused = option('cand_020', null, 'WED');
+  const two = option('cand_001', 1, 'THU', { term_section_id: 20, section_label: 'AI371 S1' });
+  for (const [rows, id, named] of [
+    [[best, worst, refused], 'cand_002', ['SUN 15:50-17:05 · TUE 15:50-17:05']],
+    [[refused, worst, best], 'cand_002', ['SUN 15:50-17:05 · TUE 15:50-17:05']],
+    [[two, refused, worst, best], 'cand_001', ['CS112 F1: SUN 15:50-17:05 | AI371 S1: THU 15:50-17:05', 'Both sections move together, and Rollback restores both.']],
+  ]) {
+    const { w, S } = labSelected(rows);
+    Object.assign(S.slotAssist, { active: true, paneIdx: 0, placementId: 5, kind: 'lect', requestToken: 1 });
+    const key = w.slotAssistKey('lect', 'SUN', '15:50');
+    S.slotAssist.candidates = new Map([[key, { kind: 'lect', day: 'SUN', start: '15:50', end: '17:05', rank: 3 }]]);
+    await w.refreshDeepRepairSlotAssist(5, 1);
+    const held = S.slotAssist.candidates.get(key);
+    assert.deepEqual([held.deepRepairCandidateId, held.rank], [id, 3]);
+    const questions = [];
+    w.confirmRepairAction = opts => { questions.push(opts.body); return Promise.resolve(null); };
+    await w.applyDeepRepairCandidateFromSlot(held, 5);
+    assert.equal(questions.length, 1);
+    for (const words of named) assert.ok(questions[0].includes(words), questions[0]);
+  }
 });

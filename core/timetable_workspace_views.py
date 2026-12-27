@@ -3195,7 +3195,12 @@ def tw_placement_student_outcome_candidates_view(
 @require_POST
 @preview_lane
 def tw_repair_analyse_view(request: HttpRequest) -> JsonResponse:
-    """Create a read-only audited registration repair analysis run."""
+    """Create a read-only audited registration repair analysis run.
+
+    ``run.target_placement_id`` says which class it is about: a ``move_scope`` that
+    leaves the selected one in its place is about the first that moves, unless
+    ``selected_moves`` asks for the selected class itself.
+    """
     deny = _require_general_advisor(request)
     if deny:
         return deny
@@ -3238,6 +3243,7 @@ def tw_repair_analyse_view(request: HttpRequest) -> JsonResponse:
                 requested_by=request.user,
                 limits=limits,
                 active_plan_filter=str(payload.get("active_plan_filter") or "ALL"),
+                selected_moves=payload.get("selected_moves") is True,
             )
     except SolverBusy as busy:
         return _solver_busy_response(busy)

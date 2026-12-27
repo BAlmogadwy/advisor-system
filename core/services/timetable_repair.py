@@ -23,7 +23,8 @@ from uuid import UUID, uuid4
 
 from django.conf import settings
 from django.db import close_old_connections, transaction
-from django.db.models import Q
+from django.db.models import Q, TextField, Value
+from django.db.models.functions import Cast, Concat
 from django.utils import timezone
 
 try:
@@ -428,6 +429,7 @@ def analyse_timetable_repair(
     limits: dict[str, int] | None = None,
     active_plan_filter: str | None = None,
     partner_moves: bool = True,
+    selected_moves: bool = False,
 ) -> dict[str, Any]:
     """Create and complete a read-only repair analysis run.
 
@@ -435,6 +437,12 @@ def analyse_timetable_repair(
     The evidence-only scope scan turns it off; the panel and the global plan's
     searches keep it. The run's request records it, so a cached run is reused
     only alike.
+
+    A run is about a class that moves (:func:`_analysed_placement`): "Lectures
+    only" asked from a section's lab is the run of its first lecture, and the lab
+    stays. ``selected_moves`` asks about the selected class itself (the board
+    colours that class's other times): a move scope that leaves it where it is
+    then gives way to moving it alone.
     """
 
     active_limits = _normalise_limits(limits)
@@ -446,6 +454,11 @@ def analyse_timetable_repair(
     scenario = placement.board.scenario
     mode = _normalise_mode(mode)
     move_scope = _normalise_move_scope(move_scope)
+    analysed = _analysed_placement(placement, move_scope)
+    if analysed.id != placement.id and selected_moves:
+        move_scope = MOVE_SCOPE_SINGLE_SESSION
+    else:
+        placement, placement_id = analysed, analysed.id
     planning_scope = _repair_planning_scope(placement, active_plan_filter)
     target_course = placement.term_section.course_key or placement.term_section.course_code
     blocked_demand = build_blocked_demand_snapshot(
@@ -3934,9 +3947,6 @@ def apply_approved_repair_candidate(
             scoped_placement.start_time = str(move.get("start") or "")
             scoped_placement.end_time = str(move.get("end") or "")
             scoped_placement.room = str(move.get("room") or "")
-            scoped_placement.save(
-                update_fields=["day", "start_time", "end_time", "room", "updated_at"]
-            )
             new_placements.append(
                 {
                     "placement_id": scoped_placement.id,
@@ -3947,6 +3957,7 @@ def apply_approved_repair_candidate(
                 }
             )
 
+        _save_moved_placements(placements_by_id)
         sync_policy_meeting_changes(placements_by_id, old_placements)
         applied_counts = _apply_student_changes(run, candidate, changes, source_tag)
         after_snapshot = build_assignment_snapshot(run.scenario_id)
@@ -4047,9 +4058,6 @@ def rollback_repair_run(
             scoped_placement.start_time = before_placement["start_time"]
             scoped_placement.end_time = before_placement["end_time"]
             scoped_placement.room = before_placement.get("room", "") or ""
-            scoped_placement.save(
-                update_fields=["day", "start_time", "end_time", "room", "updated_at"]
-            )
             restored_placements.append(
                 {
                     "placement_id": scoped_placement.id,
@@ -4060,6 +4068,7 @@ def rollback_repair_run(
                 }
             )
 
+        _save_moved_placements(placements_by_id)
         sync_policy_meeting_changes(placements_by_id, before_restore)
         saved_seating = _release_saved_seating(run, approval)
         after_snapshot = build_assignment_snapshot(run.scenario_id)
@@ -7019,6 +7028,21 @@ def _placements_for_candidate_moves(
     return placements
 
 
+def _save_moved_placements(placements_by_id: dict[int, SectionPlacement]) -> None:
+    """Write the new times of the classes that move together.
+
+    A section stands only once at a day and start, and that is checked with every
+    row written. One lecture may take the time another one leaves, so all of them
+    step aside first.
+    """
+    if len(placements_by_id) > 1:
+        SectionPlacement.objects.filter(id__in=list(placements_by_id)).update(
+            day=Concat(Value("moving "), Cast("id", TextField()))
+        )
+    for placement in placements_by_id.values():
+        placement.save(update_fields=["day", "start_time", "end_time", "room", "updated_at"])
+
+
 def _before_placement_row(run: TimetableRepairRun, placement_id: int) -> dict[str, Any]:
     for row in (run.before_snapshot or {}).get("placements", []):
         if int(row.get("placement_id") or 0) == int(placement_id):
@@ -7643,6 +7667,20 @@ def _placements_for_move_scope(
     included_ids = {row.id for row in included}
     excluded = [row for row in scoped if row.id not in included_ids]
     return included, excluded
+
+
+def _analysed_placement(placement: SectionPlacement, move_scope: str) -> SectionPlacement:
+    """The class an analysis is about: the selected one, or, where the move scope
+    leaves that one in its place, the first of the week that moves.
+
+    A candidate's day and time are those of the analysed class, and every other
+    meeting's new time is worked out from it. So it has to be one that moves:
+    "Lectures only" chosen on a section's lab is about the section's lectures.
+    """
+    included, _excluded = _placements_for_move_scope(placement, move_scope)
+    if any(row.id == placement.id for row in included):
+        return placement
+    return min(included, key=_placement_week_order)
 
 
 def _build_move_scope_payload(
@@ -8326,15 +8364,18 @@ def _repair_partner_rows(
             or normalize_code(section.course_key or section.course_code) == anchor_course
         ):
             continue
+        partner_shape = _meeting_shape_reader(partner_placements[0])
+        # A blocking meeting the scope leaves in its place ("Lectures only" and the
+        # partner's lab) blocks as before, however the partner's others move.
+        for partner in (row for row in partner_placements if row.id in clashing[section_id]):
+            partner_scoped, partner_excluded = _placements_for_move_scope(
+                partner, move_scope, partner_shape
+            )
+            if any(row.id == partner.id for row in partner_scoped):
+                break
+        else:
+            continue
         tried += 1
-        partner = min(
-            (row for row in partner_placements if row.id in clashing[section_id]),
-            key=lambda row: row.id,
-        )
-        partner_shape = _meeting_shape_reader(partner)
-        partner_scoped, partner_excluded = _placements_for_move_scope(
-            partner, move_scope, partner_shape
-        )
         kinds = {row.id: _placement_meeting_kind(row, partner_shape) for row in partner_scoped}
         label = _section_label(section)
         target_rows = _partner_target_rows(partner, partner_scoped, partner_excluded)
