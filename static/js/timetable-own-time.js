@@ -236,18 +236,17 @@
 
     const stateOf = p => [p.day, p.start_time, p.end_time, Boolean(p.is_locked), Boolean(p.shared_with_other_scenario)].join('|');
     const live = () => page.rows(session.p).find(row => row.id === session.p.id);
-    const columnOf = p => p.regular_slot?.start || p.start_time;
+    const columnStart = p => p.regular_slot?.start || p.start_time;
     /* The section's classes that change with this one: at its time and in its
        column on another day (plan_change takes the same ones). */
     const together = p => page.rows(p).filter(row => row.term_section_id === p.term_section_id && row.start_time === p.start_time
-      && row.end_time === p.end_time && columnOf(row) === columnOf(p))
+      && row.end_time === p.end_time && columnStart(row) === columnStart(p))
       .sort((a, b) => DAYS.indexOf(String(a.day).toUpperCase()) - DAYS.indexOf(String(b.day).toUpperCase()));
 
     function say(text) {
       const line = $('Alert');
       line.textContent = text;
       line.hidden = !text;
-      line.dataset.tone = 'warning';
     }
     function fault(text) {
       const line = $('Error');
@@ -267,7 +266,7 @@
       });
       const clashes = at === null ? null
         : at === session.was ? safeHtml`<p class="own-time-note">${WORDS.same}</p>`
-          : asked?.answer ? clashHtml(asked.answer, { boardId: session.p.board_id, column: columnOf(session.p) })
+          : asked?.answer ? clashHtml(asked.answer, { boardId: session.p.board_id, column: columnStart(session.p) })
             : asked?.failed ? safeHtml`<p class="own-time-note">${WORDS.failed} <button type="button" class="btn btn-sm btn-neutral" data-own-time-retry>${WORDS.retry}</button></p>`
               : safeHtml`<p class="own-time-note">${WORDS.checking}</p>`;
       const seats = !asked?.answer || at === session.was ? null

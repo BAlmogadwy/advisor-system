@@ -29,7 +29,6 @@
   margin: 0 20px 10px; padding: 8px 10px; border-radius: var(--radius-sm);
   background: var(--sev-warning-bg); color: var(--sev-warning); font-size: var(--text-sm); font-weight: 600;
 }
-.own-time-alert[data-tone="success"] { background: var(--sev-ok-bg); color: var(--sev-ok); }
 @media (max-width: 560px) {
   .own-time-input, .own-time-steps .chip-toggle { min-height: 44px; }
 }
