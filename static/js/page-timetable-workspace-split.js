@@ -1511,7 +1511,7 @@ function splitPaneNotes(boardId, week, slots) {
   const placed = new Set(week.meetings.map(p => p.term_section_id));
   const missing = (week.group?.courses || []).filter(course => !placed.has(course.section_id)).map(course => ltrIsolate(course.code));
   if (missing.length) notes.push(note('info', SPLIT_WEEK_WORDS.notPlaced(missing.join(SPLIT_GROUP_WORDS.comma))));
-  const lost = week.meetings.filter(p => !DAYS.includes(p.day) || window.TimetableGroupWeek.columnOf(slots, p) < 0);
+  const lost = week.meetings.filter(p => !DAYS.includes(p.day) || window.TimetableGroupWeek.column(slots, p.start_time, p.end_time) < 0);
   if (lost.length) notes.push(note('info', SPLIT_WEEK_WORDS.notDrawn(lost.map(p => ltrIsolate(`${placementShortLabel(p)} ${p.day} ${p.start_time}–${p.end_time}`)).join(SPLIT_GROUP_WORDS.comma))));
   return notes;
 }

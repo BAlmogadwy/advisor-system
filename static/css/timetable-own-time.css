@@ -2,8 +2,7 @@
    workspace and its split view share. Everything else in it is the design
    system's (.ux-dialog, .ux-field, .ux-seg, .ux-choice, .chip-toggle). */
 .own-time bdi[dir="ltr"] { white-space: nowrap; }
-/* Long days on a narrow screen: the choice goes on to a second line. */
-.own-time .ux-seg { flex-wrap: wrap; }
+/* Long days on a narrow screen: a choice takes a second line. */
 .own-time .ux-seg-item { flex: 0 1 auto; white-space: normal; }
 .own-time-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; color: var(--t1); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
 .own-time-input {

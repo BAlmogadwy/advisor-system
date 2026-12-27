@@ -4296,7 +4296,8 @@ def _own_time_refusal(exc: Exception) -> JsonResponse:
         )
     if isinstance(exc, SectionPlacement.DoesNotExist):
         return _err("Placement not found", code="NOT_FOUND", status=404)
-    return _err(str(exc), code="VALIDATION_PLACEMENT", status=400)
+    why = str(exc) if isinstance(exc, ImpossibleValue) else "This is no state a class had."
+    return _err(why, code="VALIDATION_PLACEMENT", status=400)
 
 
 @login_required(login_url="login")

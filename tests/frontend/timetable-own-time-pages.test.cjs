@@ -311,12 +311,19 @@ forBoth('T opens it for the class that has the keyboard; one whose time cannot c
   await press(14);
   assert.equal(isOpen(h), true);
   assert.equal(plain(time(h, 'Title').textContent), 'Change time GS104 S1');
-  // The keys of the page do nothing to the class behind the window.
+  h.w.UXControls.dialog.close(time(h, 'Dialog'));
+  await idle(h);
+  // The keys of the page do nothing to the class selected behind the window.
+  await select(h, 14);
+  opener(h).click();
   time(h, 'Steps').firstElementChild.focus();
   for (const pressed of [{ key: 'Delete' }, { key: 'l', code: 'KeyL' }, { key: 't', code: 'KeyT' }]) key(pressed);
   await settle();
   assert.deepEqual([isOpen(h), sent(h), h.asked], [true, [], []]);
+  // Closed, the keyboard is on the button it was opened with, drawn again meanwhile.
+  if (h.split) h.w.renderRpanel(); else h.w.renderRightPanel();
   h.w.UXControls.dialog.close(time(h, 'Dialog'));
+  assert.equal(h.d.activeElement, opener(h));
   await idle(h);
   h.toasts.length = 0;
   await press(10);
@@ -385,11 +392,12 @@ test('split: the other pane that shows the class is drawn again too', async t =>
 
 test('split: T where no class is says so, also while one is selected', async t => {
   const h = await openPage(t, 'split');
+  const key = init => h.d.activeElement.dispatchEvent(new h.w.KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }));
   await select(h, 10);
-  h.d.activeElement.dispatchEvent(new h.w.KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+  key({ key: 'Tab' });
   h.d.querySelector('.tws-pane[data-idx="0"] .week-grid .cell[data-day="THU"][data-start="10:30"]').focus();
-  h.d.activeElement.dispatchEvent(new h.w.KeyboardEvent('keydown', { key: 't', code: 'KeyT', bubbles: true, cancelable: true }));
-  assert.equal(isOpen(h), false);
+  key({ key: 't', code: 'KeyT' });
+  assert.deepEqual([isOpen(h), plain(h.d.getElementById('twsGridSaid').textContent)], [false, 'No class at this time.']);
 });
 
 test('split: a class with its own time is suggested, protected, dragged and carried by its slot', async t => {
@@ -441,18 +449,20 @@ test('workspace: a class dropped where it is drawn stays as it is; elsewhere it 
     own(boards[2][2], '10:40');
     own(boards[2][3], '15:00');
   } });
-  // Onto a cell of the table the class is drawn in now.
+  // Onto a cell of the table the class is drawn in now: what that sends.
   const drop = async (id, day, start) => {
+    const before = sent(h).length;
     const cell = cards(h, id)[0].closest('[role="grid"]').querySelector(`.tw-cell[data-day="${day}"][data-start="${start}"]`);
     cell.getBoundingClientRect = () => ({ left: 0, right: 100, width: 100, top: 0, bottom: 50, height: 50 });
     const event = new h.w.MouseEvent('drop', { bubbles: true, cancelable: true, clientX: 50 });
     event.dataTransfer = { getData: () => JSON.stringify({ type: 'move', placement_id: id }), setData() {} };
     cell.dispatchEvent(event);
     await idle(h);
-    return sent(h).map(([url, body]) => [url, ...Object.values(body)].join(' '));
+    return sent(h).slice(before).map(([url, body]) => [url, ...Object.values(body)].join(' '));
   };
   assert.deepEqual(await drop(10, 'SUN', '09:00'), []);
-  assert.deepEqual(await drop(12, 'MON', '10:50'), [], 'its slot’s column, though it shares as much with the one before');
+  assert.deepEqual(await drop(12, 'MON', '10:50'), []);
+  assert.deepEqual(await drop(12, 'MON', '10:30'), ['placements/12/move/ MON 10:30 11:45'], 'it shares as much with this column, and is not in it');
   assert.deepEqual(await drop(14, 'WED', '14:45'), [], 'a lab, in the column its slot is drawn in');
   assert.deepEqual(await drop(14, 'WED', '14:30'), [], 'the column beside it gives a lab the time it has');
   h.d.querySelectorAll('input[name="twGroupBy"]')[1].checked = true;

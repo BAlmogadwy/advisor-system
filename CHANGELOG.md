@@ -11,6 +11,13 @@ and how each change was checked. How a change gets online is in
   term begins. Only for the superusers that `STUDENT_TEST_SIGN_IN_USERS` names; empty, as it is
   by default, the page does not exist. What is saved or sent there is kept in the student's name.
   Empty the setting before real use.
+- **Start one class a few minutes off its slot.** "Change time" (or T) on a class of the timetable
+  workspace or its split view gives it another start, alone or with its section's other classes at
+  that time. The end moves with it, so the class keeps its length. Before it is saved, the window
+  says which classes then clash and how many seats go missing. The class stays in its column with
+  its real time on it, and the students' seating, the clashes and the Excel files count on that
+  time. It can be locked there. An Optimise first puts back every class that is not, and says how
+  many before it starts and when it ends (migration `0099`, ADR-023).
 
 ## 21 to 27 December 2026
 

@@ -349,7 +349,7 @@ test('the missing seats: the best seating when it is proven, else the quick one;
     ['warning', 'Missing seats: 20 → 18 (best seating) / at-risk 1 → 2 · flexible 19 → 16 /']);
   assert.deepEqual(said({ best: { before: best(5, { required: 5 }), after: best(5, { required: 5 }) } }), ['', 'Missing seats: 5 → 5 (best seating) / required 5 → 5 /']);
   // One of the two is not proven: both numbers are the quick seating’s.
-  assert.deepEqual(said({ best: { before: best(5), after: { assessed: false } }, unresolved_course_delta: 3 }, 1200), ['warning', 'Missing seats: 1,200 → 1,203 (quick seating; the best is unknown) /']);
+  assert.deepEqual(said({ best: { before: best(5, { required: 5 }), after: { assessed: false } }, unresolved_course_delta: 3 }, 1200), ['warning', 'Missing seats: 1,200 → 1,203 (quick seating; the best is unknown) /']);
   assert.deepEqual(said({ unresolved_course_delta: -2 }, 12), ['ok', 'Missing seats: 12 → 10 (quick seating; the best is unknown) /']);
   assert.equal(plain(String(seatsHtml(undefined, null)).replace(/<[^>]*>/g, '')), 'The missing seats could not be counted.');
 });
