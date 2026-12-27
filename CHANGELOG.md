@@ -7,7 +7,10 @@ and how each change was checked. How a change gets online is in
 
 ## Waiting for the next release
 
-Nothing yet.
+- **Open the student pages as any student**, without an emailed code, to test the site before the
+  term begins. Only for the superusers that `STUDENT_TEST_SIGN_IN_USERS` names; empty, as it is
+  by default, the page does not exist. What is saved or sent there is kept in the student's name.
+  Empty the setting before real use.
 
 ## 21 to 27 December 2026
 

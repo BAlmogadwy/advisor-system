@@ -19,7 +19,7 @@
   {% if error %}<div class="alert alert-danger" role="alert" id="studentTestError">
     {% if error == "number" %}{% if LANGUAGE_CODE == 'ar' %}اكتب رقمًا جامعيًا صحيحًا.{% else %}Type a valid university ID.{% endif %}
     {% elif error == "unknown" %}{% if LANGUAGE_CODE == 'ar' %}لا يوجد طالب بهذا الرقم.{% else %}No student has this university ID.{% endif %}
-    {% else %}{% if LANGUAGE_CODE == 'ar' %}هذا الرقم اسم حساب آخر ليس حساب طالب، فلا يمكن فتحه.{% else %}This number is the name of an account that is not a student's, so it cannot be opened.{% endif %}{% endif %}
+    {% else %}{% if LANGUAGE_CODE == 'ar' %}لا يمكن فتح هذا الحساب: إما أنه موقوف أو أنه ليس حساب طالب.{% else %}This account cannot be opened: it is switched off, or it is not a student's.{% endif %}{% endif %}
   </div>{% endif %}
 
   <form method="post" class="mt-3" autocomplete="off">

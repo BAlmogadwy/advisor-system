@@ -165,13 +165,18 @@ def test_signing_out_ends_it(tester):
         ("", 400, "valid university ID"),
         ("49a", 400, "valid university ID"),
         ("4999999", 404, "No student has"),
-        ("4901299", 409, "is not a student"),
+        ("4901299", 409, "cannot be opened"),
+        ("4901300", 409, "cannot be opened"),
     ],
 )
 def test_a_wrong_number_is_said_and_opens_nothing(tester, typed, status, said):
     # An account that is not a student's, under a student's number.
     Student.objects.create(student_id=4901299, name="Clash", program="AI", section="M")
     User.objects.create_user(username="4901299", password=PASSWORD)
+    # And a student whose account is switched off.
+    Student.objects.create(student_id=4901300, name="Off", program="AI", section="M")
+    off = provision_student_user(4901300)
+    User.objects.filter(pk=off.pk).update(is_active=False)
     client = _signed_in(tester)
     answer = client.post(URL, {"student_id": typed}, headers={"accept-language": "en"})
     assert answer.status_code == status

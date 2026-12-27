@@ -40,7 +40,8 @@ def tester_of(request: HttpRequest) -> Any | None:
     opened_by = request.session.get(OPENED_BY_SESSION_KEY)
     if opened_by:
         user = get_user_model().objects.filter(pk=opened_by["user_id"]).first()
-        # A new password ends the sessions of the account, so it ends these too.
+        # A new password ends the account's sessions, so it ends the way to the next
+        # student too. The student session already open lasts as long as any other.
         if user is None or not constant_time_compare(
             opened_by["hash"], user.get_session_auth_hash()
         ):
@@ -70,6 +71,8 @@ def student_test_sign_in_view(request: HttpRequest) -> HttpResponse:
     try:
         student_user = provision_student_user(student_id)
     except OTPError:
+        return _page(request, typed=typed, error="account", status=409)
+    if not student_user.is_active:  # signed in, it would be nobody on the next page
         return _page(request, typed=typed, error="account", status=409)
 
     opened_by = {"user_id": tester.pk, "hash": tester.get_session_auth_hash()}
