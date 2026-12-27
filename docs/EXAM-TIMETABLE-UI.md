@@ -398,6 +398,11 @@ timetable is on the board and holds what can be done with it as a whole.
   2026-09-29 07:27", the counts in Arabic's own forms and the date and time
   isolated left to right; with none open, "Set up a new timetable below, or
   open a saved one."
+- **Its term** (`#examRunTerm`): one line, shown only when another term is
+  running: "Exam timetable of term 1448/1. The running term is 1448/2."
+  Nothing is taken away from such a timetable. It is checked, changed, saved
+  and exported with the students of its own term; a new timetable is for the
+  running one. The server sends both terms with every timetable.
 - **The saved timetables** (`#examHistoryDetails`): the old list, its ids
   kept, behind a quiet button with their count ("Saved timetables 1,234"). The
   list drops under the header as a popover. Escape closes it and hands the
@@ -484,6 +489,7 @@ board while the board differs from its saved run. The foot
 | Hook | What it is |
 |---|---|
 | `#examRunHeader`, `#examRunTitle`, `#examRunSummary` | the run header, the timetable's name and its figures |
+| `#examRunTerm` | the timetable's term and the running one, when they are not the same |
 | `#examSavedCount` | the saved timetables' count on their button |
 | `#examRunActions` | the header's actions (hidden with no timetable open) |
 | `#examImproveAnchor`, `#examImproveBtn`, `#examImproveMenu` | the Improve menu |
@@ -500,8 +506,8 @@ board while the board differs from its saved run. The foot
   Arabic, with the shared menus loaded and focus kept as a browser keeps it.
   It covers:
   - the header with and without a timetable open, its counts (one, and
-    Arabic's dual), the saved count, renaming, and no Improve menu when no
-    exam is on the board;
+    Arabic's dual), its term while another one is running, the saved count,
+    renaming, and no Improve menu when no exam is on the board;
   - the switcher's ways to close;
   - the Export menu's waiting choices: reached, said, and doing nothing, and a
     hidden one passed over;
@@ -705,7 +711,10 @@ request.
 section with a number and a heading:
 
 1. Calendar (`#examConfigSection`).
-2. Students (`#examScopeSection`).
+2. Students (`#examScopeSection`). A sentence above Load Courses names the
+   term the courses are of (`#examCoursesTerm`): the running one for a new
+   timetable, its own for a saved one that is open, and a dash for one that
+   does not say its term.
 3. Courses (`#examCoursesSection`).
 4. Fixed exam times (`#examPinEditor`).
 5. Linked exams (`#examLinkEditor`).
@@ -871,6 +880,7 @@ The form is a container too (`et-setup-form`):
 | `#examSetupRail`, `[data-setup-step]` | the rail and a step in it; `data-state` is `done`, `problem`, `count`, `todo` or `optional`, and `data-count` gives the count |
 | `[data-step-state]` | how a step stands, shown and spoken |
 | `#examConfigSection`, `#examScopeSection`, `#examCoursesSection`, `#examOptionsSection` | the steps' sections, with `#examPinEditor`, `#examLinkEditor` and `#examLockEditor` |
+| `#examCoursesTerm` | the term the courses in the setup are of |
 | `#examBuildPanel` | the build summary; `data-state` is `load`, `choose`, `check`, `name`, `ready` or `saved` |
 | `#examBuildState`, `#examBuildPill`, `#examBuildProblem` | the state line, "All set", and the first refusal or the saved note |
 | `#examBuildCalendar`, `#examBuildDays` | the calendar and its line |
