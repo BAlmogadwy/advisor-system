@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 from django.test import override_settings
 
-from core.models import Student
+from core.models import Student, TermSection
 from core.services.advisor_principal import AdvisorPrincipal
 from core.services.answer_consistency import (
     EXACT_ACADEMIC_FIGURE_MISMATCH,
@@ -215,7 +215,20 @@ def test_v18_semantic_policy_validation_is_isolated_from_legacy_v2(monkeypatch):
     assert len(client.messages) == 1
 
 
+def _a_section_of(academic_year: str, term: str) -> None:
+    TermSection.objects.create(
+        academic_year=academic_year,
+        term=term,
+        course_code="AI331",
+        course_number="AI331",
+        course_key="AI331",
+        section="M1",
+    )
+
+
 def test_replacement_capability_fails_closed_on_unexpected_service_error(monkeypatch):
+    _a_section_of("1448", "1")
+
     def explode(*args, **kwargs):
         raise RuntimeError("database connection details must not escape")
 
@@ -239,6 +252,7 @@ def test_replacement_capability_fails_closed_on_unexpected_service_error(monkeyp
 
 
 def test_replacement_capability_uses_server_term_not_model_override(monkeypatch):
+    _a_section_of("1448", "1")
     seen = {}
 
     def capture(student_id, academic_year, term, **kwargs):
@@ -271,13 +285,13 @@ def test_replacement_capability_uses_server_term_not_model_override(monkeypatch)
     assert seen["term"] == 1
 
 
-def test_replacement_capability_fails_closed_when_requested_term_differs_from_snapshot(
-    monkeypatch,
-):
+def test_replacement_capability_refuses_a_term_with_no_section_on_file(monkeypatch):
+    """The sections of 1448/1 are on file, and they do not stand in for those of 1447/2."""
+    _a_section_of("1448", "1")
     monkeypatch.setattr(
         "core.services.course_replacement_feasibility.find_feasible_course_replacements",
         lambda *_args, **_kwargs: pytest.fail(
-            "term-mismatched replacement must not reach academic or timetable services"
+            "without the sections of the term nothing may be certified for it"
         ),
     )
 
@@ -290,17 +304,13 @@ def test_replacement_capability_fails_closed_when_requested_term_differs_from_sn
             "term": 2,
         },
         scope=_principal().as_scope(),
-        ctx={
-            "academic_year": 1448,
-            "term": 1,
-            "section_snapshot_academic_year": 1448,
-            "section_snapshot_term": 1,
-        },
+        ctx={"academic_year": 1448, "term": 1},
     )
 
     assert result["status"] == "NOT_DETERMINABLE"
     assert result["academic_year"] == 1447
     assert result["term"] == 2
+    assert result["limitations"] == ["No section of 1447/2 is on file."]
     assert result["certified_replacements"] == []
     assert result["rejected_replacements"][0]["timetable"]["reason_code"] == (
         "SECTION_SNAPSHOT_TERM_MISMATCH"
@@ -337,7 +347,8 @@ def test_comparison_capability_uses_server_term_not_model_override(monkeypatch):
     assert seen["term"] == 1
 
 
-def test_legacy_comparison_context_treats_configured_term_as_section_snapshot(monkeypatch):
+def test_comparison_looks_at_the_sections_of_the_configured_term(monkeypatch):
+    _a_section_of("1448", "1")
     seen = {}
 
     def capture(student_id, course_codes, academic_year, term, **kwargs):
@@ -364,7 +375,8 @@ def test_legacy_comparison_context_treats_configured_term_as_section_snapshot(mo
     assert seen["timetable_evidence_available"] is True
 
 
-def test_direct_comparison_override_cannot_reuse_configured_section_snapshot(monkeypatch):
+def test_comparison_of_another_term_does_not_use_the_sections_of_the_configured_one(monkeypatch):
+    _a_section_of("1448", "1")
     seen = {}
 
     def capture(student_id, course_codes, academic_year, term, **kwargs):
@@ -395,30 +407,7 @@ def test_direct_comparison_override_cannot_reuse_configured_section_snapshot(mon
     assert seen["timetable_evidence_available"] is False
 
 
-def test_partial_explicit_snapshot_provenance_fails_closed(monkeypatch):
-    seen = {}
-
-    def capture(student_id, course_codes, academic_year, term, **kwargs):
-        seen.update(**kwargs)
-        return {"ok": True, "candidates": []}
-
-    monkeypatch.setattr("core.services.course_choice_comparison.compare_course_choices", capture)
-
-    get_default_registry().execute(
-        "course_choice_comparison",
-        {"course_codes": ["AI331", "DS341"]},
-        scope=_principal().as_scope(),
-        ctx={
-            "academic_year": 1448,
-            "term": 1,
-            "section_snapshot_academic_year": 1448,
-        },
-    )
-
-    assert seen["timetable_evidence_available"] is False
-
-
-def test_replacement_snapshot_mismatch_answer_does_not_claim_academic_evaluation():
+def test_replacement_answer_without_sections_does_not_claim_academic_evaluation():
     from core.services.student_advisor_v2 import _safe_feasible_replacement_answer
 
     answer = _safe_feasible_replacement_answer(
@@ -427,6 +416,8 @@ def test_replacement_snapshot_mismatch_answer_does_not_claim_academic_evaluation
             {
                 "ok": True,
                 "tool": "feasible_course_replacements",
+                "academic_year": 1448,
+                "term": 1,
                 "baseline_kind": "NOT_EVALUATED",
                 "requested_remove_course": "DS341",
                 "requested_add_course": "CS285",
@@ -444,7 +435,7 @@ def test_replacement_snapshot_mismatch_answer_does_not_claim_academic_evaluation
         ],
     )
 
-    assert "does not belong to the requested term" in answer
+    assert "No section of term 1448/1 is on file" in answer
     assert "stopped before running the academic-improvement simulation" in answer
     assert "Academic evidence was evaluable" not in answer
 
@@ -1891,12 +1882,7 @@ def test_comparison_execution_uses_only_trusted_student_term_context(
     assert seen["name"] == "course_choice_comparison"
     assert "academic_year" not in seen["arguments"]
     assert "term" not in seen["arguments"]
-    assert seen["context"] == {
-        "academic_year": expected_year,
-        "term": expected_term,
-        "section_snapshot_academic_year": 1448,
-        "section_snapshot_term": 1,
-    }
+    assert seen["context"] == {"academic_year": expected_year, "term": expected_term}
 
 
 def _comparison_result() -> dict[str, Any]:
@@ -2459,18 +2445,10 @@ def test_graduation_baseline_is_deterministic_from_student_wording(
     }
 
 
-def test_plain_graduation_uses_literal_system_current_term_and_strips_model_scenario(
+def test_plain_graduation_strips_the_scenario_and_the_term_that_a_model_adds(
     monkeypatch,
 ) -> None:
-    monkeypatch.setattr(
-        "core.services.academic_settings.load_defaults",
-        lambda: {
-            "academic_year": 1450,
-            "term": 2,
-            "currentYear": 1448,
-            "currentTerm": 1,
-        },
-    )
+    """Where the forecast starts is the tool's own knowledge: see `test_advisor_two_terms`."""
     calls: list[tuple[dict[str, Any], dict[str, Any]]] = []
 
     def fake_execute(name, arguments, **kwargs):
@@ -2501,8 +2479,8 @@ def test_plain_graduation_uses_literal_system_current_term_and_strips_model_scen
     answer_student_advisor_v2(
         question="When will I graduate?",
         principal=_principal(),
-        academic_year=1450,
-        term=2,
+        academic_year=1448,
+        term=1,
         llm_client=client,
     )
 

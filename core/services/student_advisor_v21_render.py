@@ -29,6 +29,33 @@ def _course_label(row: dict[str, Any]) -> str:
     return code + (f" — {name}" if name else "")
 
 
+def about_another_term(language: str, asked: str, running: str) -> str:
+    """The line that opens an answer about another term than the running one.
+
+    An answer about a term to come rests on passing what is being studied now, and says so, as the
+    student's own pages do. Both terms are written as 1448/2, so the later one is the greater.
+    """
+    if asked > running:
+        return (
+            f"هذا عن الفصل {asked}، وما تدرسه في الفصل الحالي {running} يُعد مجتازًا حينها."
+            if language == "Arabic"
+            else f"This is about term {asked}; what you are studying in the running term, "
+            f"{running}, counts as passed by then."
+        )
+    return (
+        f"هذا عن الفصل {asked}، والفصل الحالي هو {running}."
+        if language == "Arabic"
+        else f"This is about term {asked}; the running term is {running}."
+    )
+
+
+def _names_its_term(language: str, row: dict[str, Any]) -> list[str]:
+    # A result says which term is running only when it is about another one.
+    running = _text(row.get("running_term"))
+    asked = _text(row.get("planning_term"))
+    return [about_another_term(language, asked, running)] if running else []
+
+
 def render_available_course_advice(language: str, row: dict[str, Any]) -> str:
     """Answer a plain course-readiness question like an academic adviser.
 
@@ -444,6 +471,25 @@ def render_plan_by_term(language: str, row: dict[str, Any]) -> str:
             if language == "Arabic"
             else "Only the first 120 courses are shown to keep the response bounded."
         )
+    running = _text(row.get("running_term"))
+    if running:
+        asked = _text(row.get("planning_term"))
+        lines.append(
+            f"المتطلبات السابقة محسوبة للفصل {asked}: ما تدرسه في الفصل الحالي {running} "
+            "يُعد مجتازًا حينها."
+            if language == "Arabic"
+            else f"Prerequisites are checked for term {asked}: what you are studying in the "
+            f"running term, {running}, counts as passed by then."
+        )
+    unread = _text(row.get("nothing_read_of"))
+    if unread:
+        lines.append(
+            f"لم يُقرأ شيء من الفصل الحالي {unread} بعد: المقررات الظاهرة «قيد الدراسة» دُرست في "
+            "فصل سابق ولم تصل نتائجها."
+            if language == "Arabic"
+            else f"Nothing of the running term, {unread}, has been read yet: the courses shown as "
+            "studying were taken in an earlier term, and their results are not on file."
+        )
     lines.append(
         "استيفاء المتطلبات السابقة لا يعني طرح شعبة أو وجود مقعد أو السماح بالتسجيل."
         if language == "Arabic"
@@ -478,6 +524,7 @@ def _string_values(value: Any, *, upper: bool = False) -> list[str]:
 _BASELINE_AR = {
     "REGISTERED": "الجدول المسجّل فعليًا",
     "EXPECTED_PLAN": "الجدول المتوقع، وليس تسجيلًا فعليًا",
+    "EMPTY": "جدول فارغ، إذ لا يوجد في بياناتنا بعد تسجيل لهذا الفصل",
     "MIXED_REVIEW_REQUIRED": "مصادر مختلطة تحتاج إلى مراجعة",
     "NOT_EVALUATED": "لم يُقيّم خط الأساس",
     "NOT_DETERMINABLE": "تعذّر تحديد خط الأساس",
@@ -485,16 +532,74 @@ _BASELINE_AR = {
 _BASELINE_EN = {
     "REGISTERED": "the actually registered timetable",
     "EXPECTED_PLAN": "the expected plan, not actual registration",
+    "EMPTY": "empty timetable, as no registration is on file for that term yet",
     "MIXED_REVIEW_REQUIRED": "mixed sources requiring review",
     "NOT_EVALUATED": "baseline not evaluated",
     "NOT_DETERMINABLE": "baseline not determinable",
 }
 
 
+def _both_terms(language: str, term: str, running: str) -> tuple[str, str]:
+    """How a refusal names the term, and what it adds when another one is running."""
+    if not running:
+        return term, ""
+    if language == "Arabic":
+        return f"{term} الذي يجري التخطيط له", f"؛ والفصل الحالي هو {running}"
+    return f"{term}, the term being planned", f"; the running term is {running}"
+
+
+def nothing_registered_yet(language: str, term: str, running: str = "") -> str:
+    """Why a check that starts from the student's timetable cannot start. ``running`` is given
+    when it is another term than the one asked about.
+
+    Nothing on file is not the same as not registered: it may only not have been read yet.
+    """
+    named, now = _both_terms(language, term, running)
+    return (
+        f"لا يوجد في بياناتنا بعد تسجيل للفصل {named}، فلا جدول يبدأ منه هذا الفحص{now}."
+        if language == "Arabic"
+        else f"No registration is on file yet for {named}, so this check has no timetable to "
+        f"start from{now}."
+    )
+
+
+def _nothing_checked_line(language: str, row: dict[str, Any]) -> str:
+    """Why that term could not be looked at at all, in one sentence, or "" when it could."""
+    arabic = language == "Arabic"
+    asked, running = _text(row.get("planning_term")), _text(row.get("running_term"))
+    if _text(row.get("status")).upper() in {
+        "NO_REGISTERED_CURRENT_COURSES",
+        "NO_REGISTERED_CURRENT_TIMETABLE",
+    }:
+        return nothing_registered_yet(language, asked, running)
+    term, now = _both_terms(language, asked, running)
+    reason_code = _text(row.get("reason_code")).upper()
+    if reason_code == "SECTION_SNAPSHOT_TERM_MISMATCH":
+        return (
+            f"لا توجد في بياناتنا بعد شُعب للفصل {term}، لذلك لم يُفحص شيء{now}."
+            if arabic
+            else f"No section is on file yet for {term}, so nothing could be checked{now}."
+        )
+    if reason_code == "NO_FORECAST_FOR_A_SUMMER_TERM":
+        return (
+            f"يعتمد هذا الفحص على توقّع التخرج، وهو لا يبدأ من فصل صيفي مثل الفصل {term}{now}."
+            if arabic
+            else "This check rests on the graduation forecast, which does not start from a summer "
+            f"term such as {term}{now}."
+        )
+    return ""
+
+
+def _nothing_checked(language: str, sentence: str) -> str:
+    return "\n".join(
+        [_bounded_negative_line(language), sentence, *_compound_read_only_footer(language)]
+    )
+
+
 def _compound_context_lines(language: str, row: dict[str, Any]) -> list[str]:
     lines: list[str] = []
     planning_term = _text(row.get("planning_term"))
-    if planning_term:
+    if planning_term and not row.get("running_term"):
         lines.append(
             f"راجعت الفصل: {planning_term}."
             if language == "Arabic"
@@ -719,7 +824,7 @@ def _render_addition_candidate(language: str, candidate: dict[str, Any]) -> str:
 def render_recommend_feasible_course_addition(language: str, row: dict[str, Any]) -> str:
     """Render one typed, bounded course-addition outcome without model prose."""
 
-    lines: list[str] = []
+    lines = _names_its_term(language, row)
     if not row.get("ok"):
         lines.extend(
             [
@@ -732,6 +837,8 @@ def render_recommend_feasible_course_addition(language: str, row: dict[str, Any]
             ]
         )
         return "\n".join([*lines, *_compound_read_only_footer(language)])
+    if why := _nothing_checked_line(language, row):
+        return _nothing_checked(language, why)
 
     status = _text(row.get("status")).upper()
     if status == "RECOMMENDATION_FOUND":
@@ -871,7 +978,7 @@ def _render_drop_row(language: str, drop: dict[str, Any]) -> str:
 def render_rank_current_course_drop_impact(language: str, row: dict[str, Any]) -> str:
     """Render a typed pure-drop ranking without claiming a drop is harmless."""
 
-    lines: list[str] = []
+    lines = _names_its_term(language, row)
     if not row.get("ok"):
         lines.extend(
             [
@@ -884,6 +991,8 @@ def render_rank_current_course_drop_impact(language: str, row: dict[str, Any]) -
             ]
         )
         return "\n".join([*lines, *_compound_read_only_footer(language)])
+    if why := _nothing_checked_line(language, row):
+        return _nothing_checked(language, why)
 
     status = _text(row.get("status")).upper()
     if status == "RANKING_AVAILABLE":
@@ -933,12 +1042,6 @@ def render_rank_current_course_drop_impact(language: str, row: dict[str, Any]) -
                 "The objective-specific rank is a bounded scenario result, not proof that a drop "
                 "has no academic consequence or is permitted."
             )
-        )
-    elif status == "NO_REGISTERED_CURRENT_COURSES":
-        lines.append(
-            "لا يوجد خط أساس لجدول مسجّل فعليًا يمكن ترتيب حذف مقرراته."
-            if language == "Arabic"
-            else "There is no actually registered timetable baseline whose courses can be ranked for dropping."
         )
     elif status == "BASELINE_REVIEW_REQUIRED":
         lines.append(
@@ -1123,7 +1226,7 @@ def _schedule_improvement_line(language: str, schedule: dict[str, Any]) -> str:
 def render_improve_current_timetable(language: str, row: dict[str, Any]) -> str:
     """Render typed timetable improvements and bounded negative outcomes."""
 
-    lines: list[str] = []
+    lines = _names_its_term(language, row)
     if not row.get("ok"):
         lines.extend(
             [
@@ -1136,6 +1239,8 @@ def render_improve_current_timetable(language: str, row: dict[str, Any]) -> str:
             ]
         )
         return "\n".join([*lines, *_compound_read_only_footer(language)])
+    if why := _nothing_checked_line(language, row):
+        return _nothing_checked(language, why)
 
     status = _text(row.get("status")).upper()
     if status == "IMPROVEMENTS_FOUND":
@@ -1204,12 +1309,6 @@ def render_improve_current_timetable(language: str, row: dict[str, Any]) -> str:
                 "The bounded search found no verified improvement; this does not mean no "
                 "improvement exists outside the branches and combinations evaluated."
             )
-        )
-    elif status == "NO_REGISTERED_CURRENT_TIMETABLE":
-        lines.append(
-            "لا يوجد جدول مسجّل فعليًا يمكن استخدامه خط أساس للتحسين."
-            if language == "Arabic"
-            else "There is no actually registered current timetable to use as an improvement baseline."
         )
     elif status == "BASELINE_REVIEW_REQUIRED":
         reason_code = _text(row.get("reason_code")).upper()

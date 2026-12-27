@@ -39,6 +39,7 @@ from core.models import (
     StudentCourse,
     TermSection,
 )
+from core.services import real_sections
 from core.services.student_helpers import is_elective_slot, normalize_code
 from core.services.timetable_snapshots import Snapshot, SnapshotClass, classify_source
 
@@ -819,6 +820,17 @@ def build_student_academic_state(
     )
 
 
+def state_of_the_running_term(state: StudentAcademicState) -> StudentAcademicState:
+    """The same student's state in the running term, whatever term ``state`` is of.
+
+    What somebody studies now is registered in that term. A registration in the next one says
+    what they will study."""
+    now = real_sections.running()
+    if (state.academic_year, state.term) == now:
+        return state
+    return build_student_academic_state(state.student_id, *now)
+
+
 def _meeting_payload(meeting: MeetingEvidence) -> dict[str, str]:
     return {
         "day": meeting.day,
@@ -904,4 +916,5 @@ __all__ = [
     "TranscriptStatus",
     "build_student_academic_state",
     "programme_variants",
+    "state_of_the_running_term",
 ]

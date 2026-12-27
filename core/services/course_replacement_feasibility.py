@@ -6,7 +6,7 @@ one-for-one replacement improves a complete graduation forecast.  Only pairs it
 proves useful reach the existing student Planner adapter, which then has to place
 the added course beside every retained section in the modified baseline.
 
-The section catalogue is a recorded, termless snapshot.  A result therefore proves
+The sections are those recorded for the term asked about.  A result therefore proves
 only that the sections *on file* form a complete clash-free arrangement; it says
 nothing about live seats, current offering, registration permission, or registration
 itself.  No model is written by this module.
@@ -33,7 +33,7 @@ MAX_CERTIFIED_REPLACEMENTS = 5
 MAX_REJECTED_DETAILS = 20
 
 LIMITATIONS = [
-    "The section catalogue is a recorded, termless snapshot; a section on file is not proof that it is offered now.",
+    "The sections are those recorded for the term asked about; a section on file is not proof that it is offered now.",
     "Capacity is deliberately ignored because the snapshot does not reserve a seat. No result proves a live seat.",
     "This is read-only planning. It does not register, drop, replace, or save any course or timetable.",
     "A clash-free result does not establish registration permission, equivalence, or an approved exception.",

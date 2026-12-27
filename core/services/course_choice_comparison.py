@@ -15,6 +15,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
+from core.services.academic_state import state_of_the_running_term
 from core.services.course_detail import (
     KIND_COURSE,
     KIND_ELECTIVE_SLOT,
@@ -24,6 +25,7 @@ from core.services.course_priority import program_downstream_importance_scores
 from core.services.planner_builder import Meeting, _catalog_for_courses, _overlap, read_meeting
 from core.services.recommender import recommend_next_courses
 from core.services.student_graduation import (
+    RECOMMENDED_CURRENT_TERM,
     REGISTERED_TIMETABLE,
     build_graduation_report,
     build_graduation_what_if,
@@ -58,7 +60,7 @@ _LIMITATIONS = [
         "registration permission or that two courses are equivalent requirements."
     ),
     (
-        "The section catalogue is a termless recorded snapshot; timetable fit does not "
+        "The sections are those recorded for the term compared; timetable fit does not "
         "prove a live offering, seat, capacity, or registration permission."
     ),
     (
@@ -419,6 +421,7 @@ def _graduation_evidence(
     baseline_report: dict[str, Any],
     candidate_meta: dict[str, tuple[str, str]],
     academic_code_by_candidate: dict[str, str] | None = None,
+    planning_baseline_kind: str = REGISTERED_TIMETABLE,
     query_cache: dict[object, object] | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Build one-choice scenarios over the same non-candidate baseline.
@@ -435,6 +438,7 @@ def _graduation_evidence(
     }
     candidate_codes = academic_code_by_candidate or {code: code for code in codes}
     compared_current = current_codes & set(candidate_codes.values())
+    later = current_courses_will_be_done(str(academic_year), str(term))
     out: dict[str, dict[str, Any]] = {}
 
     for code in codes:
@@ -449,7 +453,8 @@ def _graduation_evidence(
         if academic_status == "passed":
             out[code] = _graduation_unavailable("ALREADY_PASSED")
             continue
-        if academic_status == "studying" and academic_code != code:
+        # Counted as passed before a later term begins, so it cannot be added to that one.
+        if academic_status == "studying" and (academic_code != code or later):
             out[code] = _graduation_unavailable("ALREADY_STUDYING")
             continue
 
@@ -459,7 +464,7 @@ def _graduation_evidence(
             student_id,
             academic_year,
             term,
-            planning_baseline_kind=REGISTERED_TIMETABLE,
+            planning_baseline_kind=planning_baseline_kind,
             remove_current_courses=remove_codes,
             add_current_courses=add_codes,
             search_better_replacements=False,
@@ -715,6 +720,8 @@ def compare_course_choices(
     )
     baseline_kind = _baseline_kind(baseline)
     query_cache: dict[object, object] = {}
+    # Registered in the term compared, a course is held; registered in the running one, studied.
+    studied_now = state_of_the_running_term(academic_state) if academic_state is not None else None
     # A plan of the running term rests on passed courses alone, as in the planner.
     strict = not current_courses_will_be_done(str(year), str(term_number))
     unlock_report = build_unlock_report(
@@ -723,8 +730,8 @@ def compare_course_choices(
         term_number,
         strict_passed_only=strict,
         additional_studying_codes=(
-            set(academic_state.registered_requirement_course_codes)
-            if academic_state is not None
+            set(studied_now.registered_requirement_course_codes)
+            if studied_now is not None
             else None
         ),
     )
@@ -762,18 +769,27 @@ def compare_course_choices(
                 baseline_sections=_baseline_sections(baseline, code),
                 reason_code="SECTION_SNAPSHOT_TERM_MISMATCH",
                 reason=(
-                    "The section catalogue is the configured current snapshot, not the "
-                    "explicit comparison term, so timetable fit cannot be certified."
+                    "No section of the comparison term is on file, so timetable fit cannot "
+                    "be certified."
                 ),
             )
             for code in codes
         }
 
+    # An elective being taken now is what the mapping of the running term says it is.
+    known_by = {
+        code: (
+            studied_now
+            if studied_now is not None and code in studied_now.registered_course_codes
+            else academic_state
+        )
+        for code in codes
+    }
     academic_code_by_candidate = (
         {
             code: (
                 requirements[0]
-                if len(requirements := academic_state.requirement_course_codes_for(code)) == 1
+                if len(requirements := known_by[code].requirement_course_codes_for(code)) == 1
                 else code
             )
             for code in codes
@@ -791,11 +807,18 @@ def compare_course_choices(
         )
         for code in codes
     }
+    # A later term whose registration has not been read yet is empty, which would put every
+    # graduation off. It starts from the recommended courses, as on the student's own page.
+    starts_from = (
+        REGISTERED_TIMETABLE
+        if strict or baseline_kind in {"REGISTERED", "MIXED_REVIEW_REQUIRED"}
+        else RECOMMENDED_CURRENT_TERM
+    )
     graduation_baseline = build_graduation_report(
         sid,
         year,
         term_number,
-        planning_baseline_kind=REGISTERED_TIMETABLE,
+        planning_baseline_kind=starts_from,
         _query_cache=query_cache,
     )
     if not graduation_baseline:
@@ -823,6 +846,7 @@ def compare_course_choices(
                 for code in codes
             },
             academic_code_by_candidate=academic_code_by_candidate,
+            planning_baseline_kind=starts_from,
             query_cache=query_cache,
         )
 
@@ -852,8 +876,10 @@ def compare_course_choices(
             if is_concrete_alias
             else str(detail.get("your_status") or "unknown")
         )
-        if code in registered_equivalents and academic_code in set(
-            academic_state.registered_requirement_course_codes if academic_state is not None else ()
+        if (
+            studied_now is not None
+            and code in studied_now.registered_or_equivalent_course_codes
+            and academic_code in studied_now.registered_requirement_course_codes
         ):
             academic_status = "studying"
         dependent = (unlock_report.get("dependents") or {}).get(academic_code) or {}
@@ -877,17 +903,17 @@ def compare_course_choices(
                 "course_code": code,
                 "requirement_course_code": academic_code,
                 "course_name": (
-                    academic_state.course(code).metadata.course_name
+                    known_by[code].course(code).metadata.course_name
                     if is_concrete_alias
                     and academic_state is not None
-                    and academic_state.course(code) is not None
+                    and known_by[code].course(code) is not None
                     else str(detail.get("course_name") or "")
                 ),
                 "credit_hours": (
-                    academic_state.course(code).metadata.credit_hours
+                    known_by[code].course(code).metadata.credit_hours
                     if is_concrete_alias
                     and academic_state is not None
-                    and academic_state.course(code) is not None
+                    and known_by[code].course(code) is not None
                     else detail.get("credit_hours")
                 ),
                 "kind": kind,
@@ -925,6 +951,8 @@ def compare_course_choices(
         if row["kind"] == KIND_COURSE
         and row["academic_status"] == "open_now"
         and row["prerequisite_ready"] is True
+        # Held already in a term that has not begun: open, and yet nothing new to take.
+        and row["recommendation"]["state"] != "ALREADY_IN_CURRENT_TIMETABLE"
     ]
     leaders = _criterion_leaders(candidates, actionable)
     verdict, preferred_course, decision_basis = _verdict(

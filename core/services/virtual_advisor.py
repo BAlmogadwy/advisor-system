@@ -941,6 +941,30 @@ def run_planned_tools(
     return results
 
 
+def no_registration_yet_note(when: real_sections.Term) -> str:
+    """What a model is told of a term that has no registration of the student on file."""
+    return (
+        f"No registration is on file for {when} yet: it has not been read from the university "
+        "portal. Say that, and never that the student is not registered or has no courses."
+    )
+
+
+def nothing_read_of_now(student_id: int) -> bool:
+    """Whether what the record marks as being studied is of a term that is over.
+
+    The mark names no term. One of the running term is among the registrations of that term, with
+    its section or without. With none there, nothing of it has been read for this student yet.
+    """
+    now = real_sections.running()
+    registered = get_student_term_baseline(student_id, *now, snapshot=Snapshot.REGISTERED)
+    return (
+        not append_unmapped_studying_courses(
+            student_id, registered, academic_year=now.year, term=now.term
+        )
+        and StudentCourse.objects.filter(student_id=student_id, status__iexact="studying").exists()
+    )
+
+
 def _current_term_registrations(student_id: int, passed: set[str]) -> dict[str, Any]:
     """Section-level current registrations from the live timetable scrape.
 
@@ -952,7 +976,8 @@ def _current_term_registrations(student_id: int, passed: set[str]) -> dict[str, 
     term: the chat's configured term is the one being planned FOR, and the
     registrations of that one can be on file while this one is still studied.
     """
-    academic_year, term = real_sections.running()
+    now = real_sections.running()
+    academic_year, term = now
     baseline = [
         row
         for row in get_student_term_baseline(
@@ -988,6 +1013,12 @@ def _current_term_registrations(student_id: int, passed: set[str]) -> dict[str, 
     credits_by_course: dict[str, int] = {}
     for reg in registrations:
         credits_by_course.setdefault(reg["course_code"], reg["credit_hours"])
+    note = "" if registrations else no_registration_yet_note(now)
+    if note and nothing_read_of_now(student_id):
+        note += (
+            " What the record marks as studying, and current_registered_credits, are of an "
+            "earlier term."
+        )
     return {
         "academic_year": academic_year,
         "term": term,
@@ -995,6 +1026,7 @@ def _current_term_registrations(student_id: int, passed: set[str]) -> dict[str, 
         "registered_course_count": len(credits_by_course),
         "registered_credit_hours": sum(credits_by_course.values()),
         "registrations": registrations[:_MAX_CONTEXT_COURSES],
+        **({"note": note} if note else {}),
     }
 
 
@@ -1392,6 +1424,27 @@ _SAUDI_CONVERSATIONAL_RE = re.compile(
     r"كم\s+(?:ترم|فصل).*?باقي|جدولي.*?فيه)",
     re.IGNORECASE,
 )
+
+
+def _two_terms_prompt(academic_year: Any, term: Any) -> str:
+    """Which term a question is about, while the next one is planned beside the running one.
+
+    With one term for both there is nothing to tell apart, and the prompt stays word for word the
+    one that the recorded evaluation was run with.
+    """
+    now, planned = real_sections.running(), real_sections.Term(str(academic_year), str(term))
+    if planned == now:
+        return ""
+    return (
+        f"running_term_hijri: {now}; term_being_planned_hijri: {planned}.\n"
+        f"Of {now}: what the student is registered in or studying now, their timetable, teachers "
+        f"and hours. my_timetable gives that week, with the one of {planned} beside it; give it "
+        "no term.\n"
+        f"Of {planned}: what to take, which sections are open or fit, building, comparing or "
+        "changing a timetable, and the graduation forecast. Name the term in the answer. No "
+        "registration on file for a term means that it has not been read yet, never that the "
+        "student is not registered.\n"
+    )
 
 
 def _answer_language(question: str) -> str:
@@ -2844,11 +2897,13 @@ def answer_virtual_advisor(
     # Locally they are identical strings; remotely the second is the projection.
     context_json = json.dumps(context, ensure_ascii=False)
     prompt_context_json = json.dumps(boundary.project_context(context), ensure_ascii=False)
+    two_terms = _two_terms_prompt(academic_year, term)
     user_message = {
         "role": "user",
         "content": (
             f"verified_context:\n{prompt_context_json}\n\n"
             f"answer_language: {_answer_language(question)}\n\n"
+            f"{two_terms}"
             f"latest_question:\n{question.strip()}"
         ),
     }
@@ -2949,6 +3004,7 @@ def answer_virtual_advisor(
             "content": (
                 f"verified_context:\n{prompt_context_json}\n\n"
                 f"answer_language: {_answer_language(question)}\n\n"
+                f"{two_terms}"
                 f"latest_question:\n{question.strip()}"
             ),
         }

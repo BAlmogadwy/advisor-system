@@ -1246,13 +1246,24 @@ def _course_count_after_term_disambiguation(
     return count_figures
 
 
+def _timetable_parts(row: dict[str, Any]) -> list[dict[str, Any]]:
+    """The weeks in one `my_timetable` answer, each of one term: the running one and, while the
+    next term is being planned, that one beside it."""
+    planned = row.get("planned_term")
+    if not isinstance(planned, dict):
+        return [row]
+    return [{**row, "planned_term": None}, {"tool": "my_timetable", **planned}]
+
+
 def _exact_figure_mismatch(answer: str, rows: list[dict[str, Any]]) -> bool:
     """Whether an explicitly typed count/credit/term figure contradicts evidence.
 
     Figures bind to their unit and subject in the same clause.  This avoids treating
     a course code, room, clock time, Hijri term, or cited page as an academic total.
     """
-    timetables = [row for row in rows if row.get("tool") == "my_timetable"]
+    timetables = [
+        part for row in rows if row.get("tool") == "my_timetable" for part in _timetable_parts(row)
+    ]
     recommendations = [row for row in rows if row.get("tool") == "recommend_courses"]
     progress_rows = [row for row in rows if row.get("tool") == "my_progress"]
     graduations = [row for row in rows if row.get("tool") == "graduation_progress"]
@@ -1534,6 +1545,7 @@ _EMPTY_EVIDENCE_WORDS = (
     "none",
     "empty",
     "not on file",
+    "no registration is on file",
 )
 
 
@@ -1709,7 +1721,7 @@ def _schedule_evidence(
     """Typed registration and meeting relations, preserving their schedule source."""
     registrations: set[tuple[str, str, str]] = set()
     meetings: set[tuple[str, str, str, str, str, str, str]] = set()
-    for row in rows:
+    for row in [part for whole in rows for part in _timetable_parts(whole)]:
         tool = str(row.get("tool") or "")
         if tool == "my_timetable":
             kind = _row_schedule_kind(row)
@@ -2682,9 +2694,6 @@ def _presentation_fulfils_tool(
         )
 
     if tool == "my_timetable" and presentation.get("kind") == "timetable_proposals":
-        evidence_sections = {
-            (code, section) for _kind, code, section in _schedule_evidence([row])[0]
-        }
         shown_sections = {
             (
                 _normalise_course_token(course.get("course_code")),
@@ -2693,8 +2702,21 @@ def _presentation_fulfils_tool(
             for course in presentation.get("baseline_sections") or []
             if isinstance(course, dict) and course.get("course_code")
         }
-        return bool(evidence_sections) and evidence_sections == shown_sections
+        # The card shows the week of one term, and stands for that one.
+        return bool(shown_sections) and any(
+            {(code, section) for _kind, code, section in _schedule_evidence([part])[0]}
+            == shown_sections
+            for part in _timetable_parts(row)
+        )
     return False
+
+
+def _week_is_told(answer: str, week: dict[str, Any]) -> bool:
+    """Every course of that week is named, or the answer says that there is none."""
+    registrations, _meetings = _schedule_evidence([week])
+    if not registrations:
+        return any(_fold(word) in _fold(answer) for word in _EMPTY_EVIDENCE_WORDS)
+    return {code for _kind, code, _section in registrations} <= _course_codes_in_text(answer)
 
 
 def _tool_contract_complete(
@@ -2709,10 +2731,15 @@ def _tool_contract_complete(
     answer_codes = _course_codes_in_text(answer)
 
     if tool == "my_timetable":
-        registrations, _meetings = _schedule_evidence([row])
-        if not registrations:
-            return any(_fold(word) in _fold(answer) for word in _EMPTY_EVIDENCE_WORDS)
-        return {code for _kind, code, _section in registrations} <= answer_codes
+        running, *planned = _timetable_parts(row)
+        # The week of one term told whole is an answer. The next term's has to say its term.
+        named = [
+            part
+            for part in planned
+            if f"{part.get('academic_year')}/{part.get('term')}"
+            in answer.translate(_ARABIC_INDIC_DIGITS)
+        ]
+        return any(_week_is_told(answer, part) for part in [running, *named])
 
     if tool == "recommend_courses":
         recommended = {
@@ -3003,6 +3030,12 @@ def _tool_contract_complete(
             "did not certify a clash-free timetable",
             "insufficient to certify a complete clash-free schedule",
         )
+        if str(row.get("baseline_kind") or "").upper() == "EMPTY":
+            # Nothing is registered yet, so there was nothing to replace.
+            bounded_negative_markers += (
+                "لا يوجد في بياناتنا بعد تسجيل",
+                "no registration is on file yet",
+            )
         return any(_fold(marker) in folded for marker in bounded_negative_markers)
 
     if tool == "recommend_feasible_course_addition":
