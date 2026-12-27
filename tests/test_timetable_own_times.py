@@ -37,7 +37,7 @@ from core.services.timetable_scenario_copy import copy_timetable_scenario
 from core.services.timetable_scenario_quality import build_scenario_quality
 from core.services.timetable_section_policy import create_policy_section_bundle
 from core.services.timetable_v2_runner import run_v2_optimisation_guarded
-from core.services.timetable_workspace import check_publish_readiness
+from core.services.timetable_workspace import check_publish_readiness, detect_board_conflicts
 from tests.one_teacher_support import budget, requirement, scenario
 from tests.tw_incomplete_english_support import AM
 from tests.tw_slot_verdict_support import demand
@@ -651,13 +651,22 @@ def test_it_is_not_offered_a_move_to_the_column_it_is_in(week) -> None:
     assert ("SUN", "09:00") not in offered
 
 
-def test_another_class_of_its_section_does_not_move_into_its_column(week) -> None:
-    ai = week.section("AI101", "SUN 09:00-10:15", "TUE 09:00-10:15")
+def test_another_class_of_its_section_may_move_into_its_column_and_the_clash_shows(week) -> None:
+    """Two classes of a section cannot start together; any other clash is only shown."""
+    ai = week.section("AI101", "SUN 09:00-10:15", "MON 09:00-10:15", "TUE 09:00-10:15")
     week.change(week.row(ai), "09:10")
-    url = f"/ops/tw/placements/{week.row(ai, 'TUE').pk}/slot-candidates/?verdict=1&offer=manual"
-    offered = week.http.get(url).json()["candidates"]
-    taken = [(c["day"], c["start"]) for c in offered if c["verdict"]["own_section_meeting"]]
-    assert taken == [("SUN", "09:00")]
+    row = week.row(ai, "TUE")
+    offered = week.http.get(
+        f"/ops/tw/placements/{row.pk}/slot-candidates/?verdict=1&offer=manual"
+    ).json()["candidates"]
+    told = {(c["day"], c["start"]): c["verdict"] for c in offered}
+    assert [cell for cell in told if told[cell]["own_section_meeting"]] == [("MON", "09:00")]
+    [clash] = [i for i in told["SUN", "09:00"]["items"] if i["source"] == "same_course"]
+    assert (clash["severity"], clash["other"]["start"]) == ("critical", "09:10")
+
+    assert week.post(row, "move", day="MON", start_time="09:00", end_time="10:15")[0] == 409
+    assert week.post(row, "move", day="SUN", start_time="09:00", end_time="10:15")[0] == 200
+    assert detect_board_conflicts(week.board.pk)["summary"]["critical"] == 1
 
 
 def test_moving_its_section_puts_it_in_a_column(week) -> None:
