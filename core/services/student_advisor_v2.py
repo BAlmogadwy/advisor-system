@@ -4723,11 +4723,18 @@ def _safe_graduation_answer(
         for row in graduation.get("unresolved_requirements") or []
         if isinstance(row, dict) and str(row.get("code") or "").strip()
     ]
+    # What is studied now counts as passed before a later term. It may be all that was left.
+    ends_now = not has_baseline and bool(graduation.get("courses_remaining"))
 
     if language == "Arabic":
         if graduation.get("simulation_completed"):
             additional = int(graduation.get("estimated_additional_terms") or 0)
             opening = f"{about}عدد الفصول الدراسية الإضافية التي تقدّرها المحاكاة: {additional}"
+            if not additional and not has_baseline:
+                # With its noun, as no other sentence of the answer says how many terms.
+                opening += " فصول"
+                if ends_now:
+                    opening += ". تكتمل الخطة باجتياز المقررات التي تدرسها الآن"
             if has_baseline:
                 opening += (
                     ". والإجمالي باحتساب فصل " + baseline_label + f"{baseline_reference}: "
@@ -4780,10 +4787,14 @@ def _safe_graduation_answer(
             codes = [
                 str(code).strip() for code in planned.get("course_codes") or [] if str(code).strip()
             ]
+            # A 0 behind the word for courses reads as a number of courses.
             term_lines.append(
                 f"- {int(year)}/{int(term)}: "
-                + ("، ".join(codes) if codes else "لا توجد مقررات في هذا الفصل ضمن المحاكاة")
-                + f" (إجمالي الساعات: {int(planned.get('credits') or 0)})"
+                + (
+                    f"{'، '.join(codes)} (إجمالي الساعات: {int(planned.get('credits') or 0)})"
+                    if codes
+                    else "لا توجد مقررات في هذا الفصل ضمن المحاكاة"
+                )
             )
         term_plan = (
             "\nالتسلسل الفصلي الناتج عن المحاكاة:\n" + "\n".join(term_lines) if term_lines else ""
@@ -4813,6 +4824,8 @@ def _safe_graduation_answer(
     if graduation.get("simulation_completed"):
         additional = int(graduation.get("estimated_additional_terms") or 0)
         opening = f"{about}The scenario estimates {additional} additional terms"
+        if not additional and ends_now:
+            opening += ". The plan is complete once the courses you are studying now are passed"
         if has_baseline:
             opening += (
                 ", or "

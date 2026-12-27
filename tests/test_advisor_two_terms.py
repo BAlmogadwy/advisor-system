@@ -13,7 +13,7 @@ from django.contrib.auth.models import User
 from django.test import Client
 from django.urls import reverse
 
-from core.models import Course, Prerequisite, TermSection
+from core.models import Course, Prerequisite, StudentCourse, TermSection
 from core.services import real_sections, student_otp
 from core.services.advisor_presentations import graduation_presentation_from_tool_results
 from core.services.advisor_principal import AdvisorPrincipal
@@ -732,11 +732,6 @@ ADDED_WHILE_STUDIED = {
 def test_state_b_a_change_that_adds_a_course_being_studied_is_refused_with_the_reason(language):
     in_state("B")
     tried = ask("graduation_progress", add_current_courses=["TW102"])
-    # The forecast's own refusal of it, as the staff's graduation page gets it.
-    tried["what_if"] = {
-        "valid": False,
-        "validation_errors": [{"kind": "ALREADY_STUDYING", "course_code": "TW102"}],
-    }
     assert f"- {ADDED_WHILE_STUDIED[language]}\n" in said(language, tried)
 
 
@@ -903,6 +898,71 @@ def test_state_b_a_forecast_from_the_registered_timetable_names_its_term(languag
     assert in_b in answer
     # It is about the running term.
     assert ABOUT_THE_NEXT_TERM[language] not in answer
+
+
+@pytest.mark.parametrize(
+    ("language", "goes_on", "sentence"),
+    [
+        (
+            "English",
+            "0 additional terms, or 1 ",
+            "The plan is complete once the courses you are studying now are passed",
+        ),
+        (
+            "Arabic",
+            ": 0. والإجمالي ",
+            "تكتمل الخطة باجتياز المقررات التي تدرسها الآن",
+        ),
+    ],
+)
+def test_state_b_a_plan_that_ends_with_the_running_term_says_so(language, goes_on, sentence):
+    def answer(*left: str) -> tuple[int, int, str]:
+        for code in ("TW201", "TW202", "TW203", "TW301", "TW401"):
+            record(NOW_ONLY, code, "not_taken" if code in left else "passed")
+        result = ask("graduation_progress", NOW_ONLY)
+        first = len(result["planning_baseline_courses_assumed_passed"])
+        return first, result["estimated_additional_terms"], said(language, result)
+
+    in_state("B")
+    # TW301 waits for a first term: 1448/2 starts with nothing, and it is not the end.
+    assert (started := answer("TW301"))[:2] == (0, 1) and sentence not in started[2]
+    assert (started := answer("TW203"))[:2] == (1, 0) and sentence not in started[2]
+    assert goes_on in started[2]
+    assert (started := answer())[:2] == (0, 0) and f"{sentence}." in started[2]
+    # With everything on record, nothing that is studied now is waited for.
+    StudentCourse.objects.filter(student_id=NOW_ONLY).update(status="passed")
+    assert sentence not in said(language, ask("graduation_progress", NOW_ONLY))
+
+
+@pytest.fixture
+def waits_a_term() -> int:
+    """TW201 and what needs it are left, both of the second terms: 1449/1 has nothing for them."""
+    in_state("C")
+    Prerequisite.objects.filter(course_code="TW401").update(prerequisite_course_code="TW201")
+    StudentCourse.objects.filter(student_id=NOW_ONLY).exclude(
+        course__course_code__in=("TW201", "TW401")
+    ).update(status="passed")
+    return NOW_ONLY
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
+def test_a_term_without_a_course_is_told(waits_a_term, language):
+    """`said` holds it against the evidence: a 0 behind the Arabic word for courses counts them."""
+    result = ask("graduation_progress", waits_a_term)
+    assert [row["course_codes"] for row in result["term_plan"]] == [[], ["TW401"]]
+    answer = said(language, result)
+    assert answer.index("1449/1: ") < answer.index("1449/2: TW401")
+
+
+@pytest.mark.parametrize("question", ["When am I expected to graduate?", "متى أتوقع أن أتخرج؟"])
+def test_a_whole_turn_tells_a_term_without_a_course(waits_a_term, question):
+    asked = {"planning_baseline_kind": RECOMMENDED_CURRENT_TERM}
+    plan = _planner_turn("execute", [{"capability": "graduation_progress", "arguments": asked}])
+    reply = answer_student_advisor_v21(
+        question=question, principal=principal(waits_a_term), llm_client=ScriptedClient(plan)
+    )
+    assert reply["agent"]["evidence_validation_outcome"] == "passed"
+    assert "1449/2: TW401" in reply["answer"]
 
 
 def test_state_b_a_change_is_told_with_the_term_it_is_tried_in():

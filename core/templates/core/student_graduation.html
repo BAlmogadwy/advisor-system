@@ -81,7 +81,11 @@
           <strong dir="ltr">{{ grad.estimated_additional_terms }}</strong>
           <span>{% if LANGUAGE_CODE == 'ar' %}عدد الفصول الإضافية المقدّر بعد فصل البداية{% else %}estimated additional terms{% endif %}</span>
         </div>
+        {% if not grad.estimated_terms_including_planning_baseline %}
+        <p class="mb-0" id="studentGradEndsNow">{% if LANGUAGE_CODE == 'ar' %}تكتمل خطتك باجتياز المقررات التي تدرسها الآن.{% else %}Your plan is complete once you pass the courses you are taking now.{% endif %}</p>
+        {% else %}
         <p class="mb-0">{% if LANGUAGE_CODE == 'ar' %}إجمالي عدد الفصول المقدّر، شاملًا فصل البداية: <strong>{{ grad.estimated_terms_including_planning_baseline }}</strong>.{% else %}Estimated terms including the planning baseline: <strong>{{ grad.estimated_terms_including_planning_baseline }}</strong>.{% endif %}</p>
+        {% endif %}
       </div>
     {% else %}
       <div class="student-grad-result is-incomplete" data-grad-result="lower-bound" data-value="{{ grad.lower_bound_additional_terms }}">

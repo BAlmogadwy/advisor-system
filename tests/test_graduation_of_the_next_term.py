@@ -17,6 +17,7 @@ from core.models import (
     ElectiveCourse,
     ElectiveTermMapping,
     Prerequisite,
+    ProgrammeRequirement,
     Student,
     StudentCourse,
     StudentTermSection,
@@ -35,6 +36,7 @@ from core.services.student_graduation import (
     build_graduation_what_if,
 )
 from tests import test_elective_row_filling as plan
+from tests.student_planner_support import student_client
 
 pytestmark = pytest.mark.django_db
 
@@ -250,6 +252,27 @@ def _staff_page(language: str, **asked: str) -> str:
     page = client.get(f"/graduation-planning/students/{SID}/", asked).content.decode()
     assert f'<html lang="{language}"' in page
     return page
+
+
+@pytest.mark.parametrize(
+    ("language", "sentence"),
+    [
+        ("en", "Your plan is complete once you pass the courses you are taking now."),
+        ("ar", "تكتمل خطتك باجتياز المقررات التي تدرسها الآن."),
+    ],
+)
+def test_a_plan_that_ends_with_this_term_says_so(language: str, sentence: str) -> None:
+    client = student_client(SID, SERVER_NAME="localhost", headers={"accept-language": language})
+
+    def says_so() -> bool:
+        page = client.get("/student/graduation/").content.decode()
+        assert f'<html lang="{language}"' in page
+        return sentence in page
+
+    assert not says_so()  # The training is left.
+    ProgrammeRequirement.objects.filter(program=plan.PROG, course_code="ER490").delete()
+    assert _forecast(NEXT)["remaining_courses"] > 0
+    assert says_so()
 
 
 @pytest.mark.parametrize("language", ["en", "ar"])
