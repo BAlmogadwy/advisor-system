@@ -1119,6 +1119,7 @@ def _project_course_choice_comparison(
             "baseline_kind",
             "verdict",
             "preferred_course",
+            "studying_note",
         )
     )
     leaders = result.get("criterion_leaders")
@@ -2284,6 +2285,7 @@ def _project_my_timetable(result: dict[str, Any], _: RemoteIdentityMap) -> dict[
             result,
             "academic_year",
             "term",
+            "running_term",
             "schedule_kind",
             "is_expected_plan",
             "expected_course_count",

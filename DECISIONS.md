@@ -463,14 +463,20 @@
   - "Being studied" names no term on the record. After the second change it still means the term
     before for whoever was not read since. Such a student has a course of an earlier term without a
     result, and a page of the new term would show it. None of those courses is counted in the new one.
-    A course taken again keeps its old mark, so it tells this only while nothing of the new term is
-    registered. Two rare cases stay open, as the record cannot tell them apart. Whoever is registered
-    in the new term and before it only took courses again has these counted until the page is read. And
-    a course left without any result and taken again, with no section on file, hides the others that
-    have none.
+    A course taken again keeps its old mark and tells nothing. While nothing of the new term is
+    registered, it is left out by itself. Two rare cases stay open, as the record cannot tell them
+    apart. Whoever is registered in the new term and before it only took courses again has these
+    counted until the page is read. And a course left without any result and taken again, with no
+    section on file, hides the others that have none.
   - A saved exam timetable stays with the term its students were counted in, and refuses the lists
     of another. A file for publishing holds one term.
   - A teacher is linked to a section of one term, so nobody's hours of one term count in the next.
+  - While the next term is planned, the AI adviser reads the weeks of both terms, whichever of the two
+    it is asked for, and says which is which. The check of its answers goes by term: a course, a
+    section, a time or a number that only the other term has holds an answer back, like an invented
+    one. It knows the usual names of a term. Where an answer leaves the term open, what is on file for
+    either supports it. While only one term is on file, its week is the answer for any term asked for,
+    and the answer names it.
   - `tests/test_real_sections_name_their_term.py` fails for new code that reads real sections, their
     registrations or their teachers past the one door.
   - Migration `0100` cannot be taken back while two terms are on file, nor may an older program run

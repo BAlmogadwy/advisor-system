@@ -30,7 +30,8 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from itertools import groupby
 from typing import Any
 
 from core.services import section_sentences
@@ -50,6 +51,7 @@ CLAIMED_REGISTRATION_MUTATION = "claimed_registration_mutation"
 REQUIRED_EVIDENCE_MISSING = "required_academic_evidence_missing"
 REQUESTED_EVIDENCE_OMITTED = "requested_academic_evidence_omitted"
 UNSUPPORTED_ACADEMIC_FACT = "unsupported_academic_fact"
+TERMS_MIXED_UP = "a_fact_of_one_term_told_of_the_other"
 EXACT_ACADEMIC_FIGURE_MISMATCH = "exact_academic_figure_mismatch"
 POLICY_FIGURE_MISMATCH = "policy_figure_mismatch"
 
@@ -67,6 +69,7 @@ ALL_CHECKS = (
     REQUIRED_EVIDENCE_MISSING,
     REQUESTED_EVIDENCE_OMITTED,
     UNSUPPORTED_ACADEMIC_FACT,
+    TERMS_MIXED_UP,
     EXACT_ACADEMIC_FIGURE_MISMATCH,
     POLICY_FIGURE_MISMATCH,
 )
@@ -853,8 +856,9 @@ _INSTRUCTOR_MARKER = re.compile(
     # THE LECTURE - «المحاضرة في القاعة M7» named no person, and the optional
     # feminine made every lecture sentence an instructor claim that then
     # failed for lack of a name.  A female lecturer is still caught through
-    # «الدكتورة» / «المدرسة» / the explicit English words.
-    r"(?:الدكتور(?:ة)?|د\.|المحاضر(?!ة)|المدرس(?:ة)?|instructor|teacher|taught\s+by)",
+    # «الدكتورة» / «المدرسة» / the explicit English words. «د.» is a title only
+    # on its own: a sentence can end in «الأحد.» or «مقرر واحد.».
+    r"(?:الدكتور(?:ة)?|(?<!\w)د\.|المحاضر(?!ة)|المدرس(?:ة)?|instructor|teacher|taught\s+by)",
     re.IGNORECASE,
 )
 
@@ -1253,6 +1257,342 @@ def _timetable_parts(row: dict[str, Any]) -> list[dict[str, Any]]:
     if not isinstance(planned, dict):
         return [row]
     return [{**row, "planned_term": None}, {"tool": "my_timetable", **planned}]
+
+
+# ---------------------------------------------------------------------------
+# Two open terms: which one a part of an answer speaks of
+# ---------------------------------------------------------------------------
+
+
+def _term_of(week: dict[str, Any]) -> str:
+    return f"{week.get('academic_year')}/{week.get('term')}"
+
+
+def _two_terms(rows: list[dict[str, Any]]) -> tuple[str, str, str] | None:
+    """The running term and another one that the timetables here have to do with, and the one of
+    them that is meant where an answer names none. The next term has to be named."""
+    for row in rows:
+        if row.get("tool") != "my_timetable":
+            continue
+        shown, *planned = (_term_of(week) for week in _timetable_parts(row))
+        # Without the next one beside it, the week of a term that is not running stands alone.
+        now, other = (shown, planned[0]) if planned else (str(row.get("running_term")), shown)
+        if all(re.fullmatch(r"\d{4}/[123]", term) for term in (now, other)):
+            return now, other, shown
+    return None
+
+
+#: How a text names the running term, the one after it and the one before, without a number.
+_NAMES_RUNNING = re.compile(
+    r"\b(?:current|running) (?:academic )?(?:term|semester)\b"
+    r"|\b\w*(?:فصل|ترم)(?: الدراسي)? (?:الحالي|الجاري)\b"
+)
+_NAMES_TODAY = re.compile(
+    r"(?<!until )(?<!till )(?<!to )\bnow\b|\b(?:current|currently|today|at the moment)\b"
+    r"|(?<!حتي )\b[وف]?(?:الان|الحين)\b|\b[وف]?حاليا\b|\b(?:ال)?حالي(?:ه)?\b"
+)
+_NAMES_THIS = re.compile(
+    r"\bthis (?:term|semester)\b|\b[وفبل]{0,2}(?:هذا|هال) ?(?:ال)?(?:فصل|ترم)\b|\b\w*الترم ذا\b"
+)
+_NAMES_NEXT = re.compile(
+    r"\b(?:next|coming|upcoming|following|planned|new) (?:academic )?(?:term|semester)\b"
+    r"|\b(?:term|semester) being planned\b"
+    r"|\b\w*(?:فصل|ترم)(?: الدراسي)? (?:(?:اللي|الذي) )?"
+    r"(?:القادم|المقبل|التالي|الاتي|اللاحق|الجديد|الجاي|جاي|يجري التخطيط له)\b"
+    r"|^ ?(?:next$|(?:و?في )?[وفبل]?(?:القادم|المقبل|الجاي)\b)"
+)
+_NAMES_LAST = re.compile(
+    r"\b(?:last|previous|past) (?:academic )?(?:term|semester)\b"
+    r"|\b\w*(?:فصل|ترم)(?: الدراسي)? (?:الماضي|السابق|المنصرم|اللي (?:راح|فات))\b"
+)
+_NAMES_BY_NUMBER = {
+    number: re.compile(
+        rf"\b(?:{english}) (?:term|semester)\b|\b(?:term|semester) {number}\b"
+        rf"|\b\w*(?:فصل|ترم)(?: الدراسي)? (?:{arabic}|{number})\b"
+    )
+    for number, english, arabic in (
+        ("1", "first|1st", "الاول"),
+        ("2", "second|2nd", "الثاني"),
+        ("3", "third|3rd|summer", "الثالث|الصيفي"),
+    )
+}
+_TERM_NAMES = (
+    _NAMES_RUNNING,
+    _NAMES_TODAY,
+    _NAMES_THIS,
+    _NAMES_NEXT,
+    _NAMES_LAST,
+    *_NAMES_BY_NUMBER.values(),
+)
+#: «TW203 is in 1448/2, not in this term» speaks of the one alone.
+_NOT = (
+    r"\b(?:not|مو|[وف]?ليست?|[وف]?لا)"
+    r"(?: (?:in|for|of|the|your|during|في|من|ضمن|خلال|هو|هي))* ?"
+)
+_NOT_OF, _NOT_OF_ONE = re.compile(rf"{_NOT}$"), re.compile(rf"{_NOT}~")
+#: «The second term of your plan» is a level of the plan.
+_OF_THE_PLAN = re.compile(
+    r"\b(?:of|in) (?:your|the) (?:\w+ )?plan\b|\blevel\b|(?:من|في) (?:ال)?خط[هت]|مستوي"
+)
+
+#: «… since you are registered in TW102» gives a reason or a condition, which can be of any term.
+_A_REASON = re.compile(
+    r"\b(?:because|since|once|after|if|when|ل[أا]ن\w*|بعد(?=\s+\w)|[إا]ذا|بما|حيث|عند|عندما)\b",
+    re.IGNORECASE,
+)
+#: Where a sentence can turn from the one term to the other, but for what stands in brackets: at
+#: a comma or such a word. An «and» alone joins the courses of one list, or turns too.
+_TERM_TURN = re.compile(
+    r"(?:[,،]|:(?=\s)|\b(?:but|while|whereas|then)\b"
+    rf"|\s(?=(?:و?[أا]ما|و?لكن|بينما|ثم)\b|{_A_REASON.pattern}))(?![^()]*\))",
+    re.IGNORECASE,
+)
+_AND = re.compile(r"(?:\band\b|\s(?=و(?!احد|قت)))(?![^()]*\))", re.IGNORECASE)
+#: What a term is told to have: a course, or a number of them or of hours.
+_TOLD_OF_A_TERM = (_COURSE_TOKEN, _CREDIT_FIGURE, _COURSE_COUNT_FIGURE)
+
+#: The words of a plain list: «… and in TW102 next term», «Next term: TW102», a row of a table.
+_LITTLE_WORDS = re.compile(
+    r"\b(?:and|but|while|whereas|then|so|since|because|in|for|on|at|with|of|from|to|during|over"
+    r"|across|the|an?|your?|which|only|just|also|already|still|yet|again|both|all|each|here"
+    r"|there|total|what|plus)\b"
+    r"|\b[وفبل]{0,3}(?:ال)?(?:في(?:ها?)?|من(?:ها?)?|الي|علي|مع|ضمن|خلال|لان|لانك|فقط|بس|ايضا|كمان"
+    r"|اما|لكن(?:ها?)?|هذا|هذه|ذلك|الذي|التي|اللي|كل|مجموع|اجمالي)\b"
+    r"|\b[وفبل]\b"
+)
+_TABLE_WORDS = re.compile(
+    r"\b(?:terms?|semesters?|sections?|courses?|class(?:es)?|lectures?|credits?|hours?|times?"
+    r"|rooms?|campus|load|am|pm)\b"
+    r"|\b[وفبل]{0,3}(?:ال)?(?:فصل|ترم|دراسي(?:ه)?|شعبه|شعب|مقرر|مقررات|ماده|مواد|محاضره|محاضرات"
+    r"|ساعه|ساعات|ساعاتك|معتمده|وقت|قاعه|عبء)\b"
+)
+_DAY_WORDS = re.compile(
+    r"\b(?:days?|(?:sun|mon|tues?|wednes|thurs?)(?:days?)?|wed)\b"
+    r"|\b[وفبل]{0,3}(?:ال)?(?:يوم|ايام|احد|اثنين|ثلاثاء|اربعاء|خميس)\b"
+)
+#: That something is there. Beside other words they can say anything: «You have to pass TW102».
+_HAS_WORDS = re.compile(
+    r"\b(?:have|has|got|is|are|re|was|were|taking|take|studying|study|attending|attend|sitting"
+    r"|sit|carrying|carry|come|contains?|includes?|belongs?)\b"
+    r"|\b[وفبل]{0,2}(?:لديك|عندك|معك|لك|انت|تدرس\w*|تحضر|تاخذ|دوامك|[يت]حتوي|[يت]ضم)\b"
+)
+#: That a course told before is. It is one of the words that a claim can have, not of an empty term.
+_THEY_ARE = re.compile(r"\b(?:it|they)\b|\b[وفبل]{0,2}(?:هو|هي|هما)(?: ما)?\b")
+_SAYS_REGISTERED = re.compile(
+    r"\b(?:registered|enrolled|timetable|schedule|your (?:week|courses|classes|lectures))\b"
+    r"|\b[وفبل]{0,2}(?:ال)?(?:مسجل\w*|جدول|جدولك|محاضرتك|محاضراتك|مقرراتك|موادك)\b"
+)
+#: A word that denies, on its own. `_CLAIM_NEGATORS` are found inside of words too, which makes
+#: «now», «another», «الآن» and «الأحد» deny.
+_DENIES = re.compile(
+    r"\b(?:no|not|none|nothing|never|cannot|without|empty|\w+n t)\b"
+    r"|\b[وف]?(?:لا|ليس|ليست|لست|لم|لن|غير|مو|بدون|عدم|خالي|فاضي|فارغ)\b"
+    r"|(?<!هو )(?<!هي )(?<!هما )(?<!هذا )\b[وف]?ما\b"
+)
+#: What it denies, for a whole term: «Nothing is registered for next term yet».
+_ANYTHING = re.compile(
+    rf"{_SAYS_REGISTERED.pattern}|\b(?:any|anything|none|nothing|empty|registrations?|courses?"
+    r"|class(?:es)?|lectures?|credits?|hours?)\b"
+    r"|\b[وفبل]{0,2}(?:ال)?(?:اي|شي|شيء|تسجيل|سجلت|تسجل|مقرر|مقررات|ماده|مواد|محاضره|محاضرات|ساعات"
+    r"|خالي|فاضي|فارغ)\b"
+)
+_AS_YET = re.compile(
+    r"\b(?:far|do|did|file|recorded)\b|\b[وف]?(?:يوجد|توجد|للحين|حتي|الان|بعد|ابدا)\b"
+)
+#: Numbers in words, and the two courses or hours that are one word in Arabic.
+_NUMBER_WORDS = {
+    word: figure
+    for figure, words in {
+        "1": "one واحد واحده",
+        "2": "two",
+        "2 مقررات": "مقررين مقرران مادتين مادتان",
+        "2 ساعات": "ساعتين ساعتان",
+        "3": "three ثلاث ثلاثه",
+        "4": "four اربع اربعه",
+        "5": "five خمس خمسه",
+        "6": "six ست سته",
+        "7": "seven سبع سبعه",
+        "8": "eight ثمان ثمانيه",
+        "9": "nine تسع تسعه",
+    }.items()
+    for word in words.split()
+}
+_NUMBER_WORD = re.compile(rf"\b[وفب]?({'|'.join(_NUMBER_WORDS)})\b")
+
+
+@dataclass(frozen=True)
+class _Part:
+    """A part of an answer, and the one of the two open terms that it speaks of: ``""`` = either.
+
+    ``registered``: it says so of its courses, or has nothing beside them but that they are there.
+    ``before`` and ``codes``: the courses in its sentence before it, and in all of it.
+    """
+
+    text: str
+    term: str
+    names_it: bool = False
+    registered: bool = False
+    before: frozenset[str] = frozenset()
+    codes: frozenset[str] = frozenset()
+
+
+def _cut(at: re.Pattern[str], text: str) -> list[str]:
+    """The text in pieces, each with the mark that ends it, so that nothing is lost between."""
+    ends = [mark.end() for mark in at.finditer(text)]
+    return [text[a:b] for a, b in zip([0, *ends], [*ends, len(text)], strict=True)]
+
+
+def _has_only(text: str, *words: re.Pattern[str]) -> bool:
+    """Whether a text has no other words than these, courses, sections, rooms and terms."""
+    for token in (_ROOM_NEAR, _COHORT_SECTION_TOKEN, _COURSE_TOKEN):
+        text = token.sub(" ", text)
+    folded = _fold(text)
+    for name in _TERM_NAMES:
+        folded = name.sub("~", folded)
+    folded = _NOT_OF_ONE.sub(" ", folded)
+    for known in words:
+        folded = known.sub(" ", folded)
+    return not re.search(r"[^\W\d_]", folded)
+
+
+def _first_told(text: str) -> int | None:
+    """Where the first thing stands that a term is told to have."""
+    found = (kind.search(text) for kind in _TOLD_OF_A_TERM)
+    return min((match.start() for match in found if match), default=None)
+
+
+def _is_list(text: str) -> bool:
+    return _has_only(text, _LITTLE_WORDS, _TABLE_WORDS, _DAY_WORDS, _NUMBER_WORD)
+
+
+def _is_plain(text: str) -> bool:
+    """Whether it says no more of its courses than that they are there."""
+    words = (_LITTLE_WORDS, _TABLE_WORDS, _DAY_WORDS, _NUMBER_WORD, _HAS_WORDS, _THEY_ARE)
+    return _has_only(text, *words, _SAYS_REGISTERED)
+
+
+def _term_named(text: str, now: str, other: str, last: str = "", fresh: bool = False) -> str | None:
+    """The one of two terms that a text names: by its number, or as this one, the next, the last.
+
+    None where it names none. ``""`` where it can be either: it names both, or it says «this
+    term» where the other one is what was named ``last``. Right behind that name (``fresh``) «now»
+    is no name either: «For 1448/2 you are currently registered in …».
+    """
+    folded, text = _fold(text), text.translate(_ARABIC_INDIC_DIGITS)
+
+    def names(way: re.Pattern[str]) -> bool:
+        return any(not _NOT_OF.search(folded[: name.start()]) for name in way.finditer(folded))
+
+    named = {now, other} & {
+        re.sub(r"\s", "", number[1])
+        for number in _ACADEMIC_TERM_TOKEN.finditer(text)
+        if not _NOT_OF.search(_fold(text[: number.start()]))
+    }
+    if names(_NAMES_RUNNING):
+        named.add(now)
+    later = [int(part) for part in other.split("/")] > [int(part) for part in now.split("/")]
+    if names(_NAMES_NEXT if later else _NAMES_LAST):
+        named.add(other)
+    if not _OF_THE_PLAN.search(folded):
+        named |= {term for term in (now, other) if names(_NAMES_BY_NUMBER[term[-1]])}
+    for way, unsure in ((_NAMES_TODAY, fresh), (_NAMES_THIS, last == other)):
+        if now not in named and names(way):
+            if named or unsure:
+                return ""
+            named.add(now)
+    if not named:
+        return None
+    return named.pop() if len(named) == 1 else ""
+
+
+def _parts_by_term(answer: str, rows: list[dict[str, Any]], question: str) -> list[_Part]:
+    """The answer in parts, each with the term that it speaks of, while two terms are open.
+
+    A part is about the term it names, else about the one named last. Before any is named, that
+    is the one that the question names, else the one that is meant without a name. At the end of
+    a list a name is that of the whole list: «You are registered in TW102 and TW103 in 1448/2».
+    Where the term cannot be told it can be either, as below a sentence about both.
+    """
+    terms = _two_terms(rows)
+    if terms is None:
+        return [_Part(answer, "")]
+    now, other, unnamed = terms
+    # Another answer in the turn can list the courses of a term that it plans or forecasts.
+    plans = any(row.get("tool") in ("graduation_progress", "my_plan_by_term") for row in rows)
+    last = _term_named(question, now, other) or ""
+    about, fresh, registered = last or unnamed, last == other != unnamed, False
+    parts: list[_Part] = []
+    columns: list[str] = []
+    for clause in _cut(_CLAUSE_BREAK, answer):
+        cells = clause.split("|")
+        if len(cells) > 3:
+            heads = [_term_named(cell, now, other) or "" for cell in cells]
+            if {now, other} <= set(heads) and not _COURSE_TOKEN.search(clause):
+                columns, clause = heads, ""
+            elif len(cells) == len(columns):
+                # A table with a column for each term: «| Credit hours | 6 | 3 |».
+                label = next((cell for cell in cells if re.search(r"\w", cell)), "")
+                for cell, term in zip(cells, columns, strict=True):
+                    text = f"{label} {cell}\n" if re.search(r"\w|[✓✔✅☑]", cell) else ""
+                    parts.append(_Part(text, term, False, _is_plain(text) and not plans))
+                continue
+        elif clause.strip():
+            columns = []
+        stretches = [_cut(_AND, stretch) for stretch in _cut(_TERM_TURN, clause)]
+        pieces = [(piece, n) for n, stretch in enumerate(stretches) for piece in stretch]
+        tells = [_first_told(piece) for piece, _n in pieces]
+        lists = [_is_list(piece) for piece, _n in pieces]
+        start, codes, before = len(parts), frozenset(_course_codes_in_text(clause)), frozenset()
+        for i, (piece, stretch) in enumerate(pieces):
+            name = _term_named(piece, now, other, last, fresh)
+            if name is not None:
+                about, last = name, name or last
+            elif _A_REASON.match(piece):
+                about = ""
+            plain = _is_plain(piece)
+            if _SAYS_REGISTERED.search(_fold(piece)) or (plain and not lists[i]):
+                registered = True
+            elif not lists[i]:
+                registered = False
+            elif name is not None and all(lists[:i]) and not plans:
+                registered = True
+            parts.append(_Part(piece, about, name is not None, registered, before, codes))
+            before |= _course_codes_in_text(piece)
+            first = tells[i]
+            fresh = first is None and (name == other or (fresh and name is None))
+
+            # A name behind the courses goes back to where the list begins, or another name is;
+            # one that stands alone, «…, and it is in 1448/2», over all that was told before.
+            alone = plain and not any(told is not None for told in tells[i:])
+            if name is None or not (
+                alone
+                if first is None
+                else (lists[i] or _has_only(piece[:first], _LITTLE_WORDS))
+                and _term_named(piece[:first], now, other) is None
+            ):
+                continue
+            others = {
+                pieces[j][1]
+                for j in range(i)
+                if parts[start + j].names_it or _A_REASON.match(pieces[j][0])
+            } - {stretch}
+            for j in range(i - 1, -1, -1):
+                part, its_stretch = parts[start + j], pieces[j][1]
+                # The first words of «You are registered in TW102 and TW103 in 1448/2» belong to
+                # its list. Those of «I sit in TW102 and TW203 is registered for 1448/2» do not.
+                of_the_list = alone or (all(lists[j + 1 : i]) and (lists[i] or lists[j]))
+                if part.names_it or its_stretch in others or not of_the_list:
+                    break
+                parts[start + j] = replace(
+                    part,
+                    term=name if its_stretch == stretch or not others else "",
+                    registered=part.registered or (registered and lists[j]),
+                )
+        about = parts[start].term if len({part.term for part in parts[start:]}) == 1 else ""
+        if clause.rstrip().endswith(("?", "؟")):
+            # A question tells nothing, but what the answer to it is about.
+            parts[start:] = [replace(part, term="", registered=False) for part in parts[start:]]
+    return parts
 
 
 def _exact_figure_mismatch(answer: str, rows: list[dict[str, Any]]) -> bool:
@@ -2099,6 +2439,92 @@ def _schedule_relation_mismatch(answer: str, rows: list[dict[str, Any]]) -> bool
     return False
 
 
+def _terms_mixed_up(answer: str, rows: list[dict[str, Any]], question: str) -> bool:
+    """Whether an answer tells of one open term what only the other one has.
+
+    That is a course that is registered, its section, its time, or the number or the hours of
+    them; or that a term has none in which something is registered. What the other tools of the
+    turn say stays evidence for both terms.
+    """
+    answer = _without_the_servers_own(answer, rows)
+    parts = _parts_by_term(answer, rows, question)
+    if all(part.term == "" for part in parts):
+        return False
+    every = [part for row in rows for part in _timetable_parts(row)]
+    weeks = {_term_of(week): week for week in every if week.get("tool") == "my_timetable"}
+    held = {
+        term: {code for _kind, code, _section in _schedule_evidence([week])[0]}
+        for term, week in weeks.items()
+    }
+    every_held = set().union(*held.values())
+
+    for term, stretch in groupby(parts, key=lambda part: part.term):
+        if not term:
+            continue
+        here, week, run = held.get(term, set()), weeks.get(term, {}), list(stretch)
+        text = "".join(part.text for part in run)
+        known = [row for row in every if row.get("tool") != "my_timetable" or _term_of(row) == term]
+        theirs = [other for of, other in weeks.items() if of != term]
+        labels = _section_labels_in_timetable(theirs) - _section_labels_in_timetable(known)
+        if _unsupported_timetable_values(text, known) or _schedule_relation_mismatch(text, known):
+            return True
+        for part in run:
+            if _DENIES.search(_fold(part.text)):
+                # Not «Apart from TW203, nothing is registered», nor «TW202: not registered».
+                named = part.before - every_held or part.codes & here
+                if here and not named and _empties(part.text, week):
+                    return True
+            elif labels & {found[1].upper() for found in _COHORT_SECTION_TOKEN.finditer(part.text)}:
+                return True
+            elif part.registered and (
+                _course_codes_in_text(part.text) & (every_held - here) or _miscounts(part, week)
+            ):
+                return True
+    return False
+
+
+def _days_of(week: dict[str, Any]) -> set[str]:
+    return {_canonical_day(day) for day in _values_for_key(week.get("meetings"), "day")}
+
+
+def _miscounts(part: _Part, week: dict[str, Any]) -> bool:
+    """Whether a part that tells what is registered in a week gives it another number of courses
+    or hours, or, without a course, a day that it does not have."""
+    said = part.text.translate(_ARABIC_INDIC_DIGITS)
+    for token in (_ROOM_NEAR, _ACADEMIC_TERM_TOKEN, _NOT_A_FIGURE):
+        said = token.sub(" ", said)
+    said = _NUMBER_WORD.sub(
+        lambda word: _NUMBER_WORDS[word[1]], _fold(said).replace("registered ", "")
+    )
+    count = _number_set(week.get("registered_course_count"), week.get("expected_course_count"))
+    if count and not _course_count_figures(said) <= count:
+        return True
+    if _course_codes_in_text(part.text):
+        return False
+    days = _days_of(week)
+    if days and _days_in_text(part.text) - days and _is_plain(part.text):
+        return True
+    hours = _number_set(week.get("registered_credit_hours"), week.get("expected_credit_hours"))
+    if hours and not part.names_it:
+        # «TW203, 3 credit hours»
+        hours |= _number_set(*(row.get("credits") for row in week.get("registrations") or ()))
+    return bool(hours) and not _credit_figures(said) <= hours
+
+
+def _empties(text: str, week: dict[str, Any]) -> bool:
+    """«Nothing is registered for next term yet», or on a day of a week that has classes on it."""
+    text = _fold(_ACADEMIC_TERM_TOKEN.sub(" ", text.translate(_ARABIC_INDIC_DIGITS)))
+    for name in _TERM_NAMES:
+        text = name.sub(" ", text)
+    days = _days_in_text(text)
+    return (
+        _ANYTHING.search(text) is not None
+        and (not days or bool(days & _days_of(week)))
+        and not re.search(r"\d", text)
+        and _has_only(text, _LITTLE_WORDS, _DAY_WORDS, _HAS_WORDS, _DENIES, _ANYTHING, _AS_YET)
+    )
+
+
 _RECOMMENDATION_BUCKET_WORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
         "REGISTERED",
@@ -2724,6 +3150,7 @@ def _tool_contract_complete(
     row: dict[str, Any],
     *,
     presentation: dict[str, Any] | None,
+    question: str,
 ) -> bool:
     if _presentation_fulfils_tool(presentation, row):
         return True
@@ -2731,15 +3158,12 @@ def _tool_contract_complete(
     answer_codes = _course_codes_in_text(answer)
 
     if tool == "my_timetable":
-        running, *planned = _timetable_parts(row)
-        # The week of one term told whole is an answer. The next term's has to say its term.
-        named = [
-            part
-            for part in planned
-            if f"{part.get('academic_year')}/{part.get('term')}"
-            in answer.translate(_ARABIC_INDIC_DIGITS)
-        ]
-        return any(_week_is_told(answer, part) for part in [running, *named])
+        # The week of one term told whole is an answer, told as the one of that term.
+        parts = _parts_by_term(answer, [row], question)
+        return any(
+            _week_is_told("".join(part.text for part in parts if part.term in ("", term)), week)
+            for term, week in ((_term_of(week), week) for week in _timetable_parts(row))
+        )
 
     if tool == "recommend_courses":
         recommended = {
@@ -3525,6 +3949,9 @@ def _evidence_postcondition_violations(
         if sections_in(answer) - timetable_sections - sections_in(question):
             violations.append(UNSUPPORTED_ACADEMIC_FACT)
 
+        if _terms_mixed_up(answer, rows, question):
+            violations.append(TERMS_MIXED_UP)
+
         if _exact_figure_mismatch(answer, rows):
             violations.append(EXACT_ACADEMIC_FIGURE_MISMATCH)
 
@@ -3544,7 +3971,8 @@ def _evidence_postcondition_violations(
             if matching:
                 required_rows.append(matching[-1])
         if required_rows and not all(
-            _tool_contract_complete(answer, row, presentation=presentation) for row in required_rows
+            _tool_contract_complete(answer, row, presentation=presentation, question=question)
+            for row in required_rows
         ):
             violations.append(REQUESTED_EVIDENCE_OMITTED)
 

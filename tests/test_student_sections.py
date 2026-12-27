@@ -159,10 +159,11 @@ def test_marks_of_the_term_before_are_not_studied_in_this_one(sid, now, key, yea
     # whose section is not on file, and one that is taken again.
     _studied(sid, "TB101", status="passed", grade="A", mark=90)
     assert _of_this_term(sid) == [*now, "TB102"]
-    # One with an old mark was taken again in the term before, if nothing is registered now.
+    # One with an old mark was taken again in the term before, if nothing is registered now. The
+    # other was never registered before.
     for result in ({"grade": "", "mark": 40}, {"grade": "DN", "mark": None}):
         _studied(sid, "TB101", **result)
-        assert _of_this_term(sid) == ([*now, "TB101", "TB102"] if now else [])
+        assert _of_this_term(sid) == ([*now, "TB101", "TB102"] if now else ["TB102"])
 
 
 def test_an_expected_timetable_is_no_registration_of_this_term(sid) -> None:

@@ -640,16 +640,8 @@ def get_student_term_baseline(
     return [dict(row) for row in select_snapshot_rows(out, snapshot)]
 
 
-def _studied_before(student_id: int | str, no_result: set[str], running: tuple[str, str]) -> bool:
-    """Whether what the record calls studied, beside this term's registration, is of a term before.
-
-    "Studying" names no term. Only a page of the running term sets it, and the first one shows the
-    result of every course of the term before. So where a course that is registered in an earlier
-    term has none yet (one of ``no_result``), nobody has read the student since the terms changed,
-    and all of these courses are of that time.
-    """
-    if not no_result:
-        return False
+def _registered_before(student_id: int | str, running: tuple[str, str]) -> set[str]:
+    """The codes of the courses that the student is registered in on file, in an earlier term."""
     year, term = running
     earlier = (
         real_sections.links_of_any_term()
@@ -657,9 +649,26 @@ def _studied_before(student_id: int | str, no_result: set[str], running: tuple[s
         .filter(Q(academic_year__lt=year) | Q(academic_year=year, term__lt=term))
         .select_related("term_section")
     )
-    return any(
-        section_course_key(link.term_section).partition("::")[0] in no_result for link in earlier
-    )
+    return {section_course_key(link.term_section).partition("::")[0] for link in earlier}
+
+
+def _of_the_running_term(
+    studied: list[StudentCourse], before: set[str], *, registered_now: bool
+) -> list[StudentCourse]:
+    """Of the courses that the record calls studied beside this term's registration, those of now.
+
+    "Studying" names no term. Only a page of the running term sets it, and the first one shows the
+    result of every course of the term before. So where a course registered in an earlier term
+    (one of ``before``) has none yet, nobody has read the student since the terms changed, and all
+    of these courses are of that time.
+
+    A course taken again has its old mark. That is the result of the earlier registration, unless
+    nothing is registered now: then the earlier registration is this very try.
+    """
+    earlier = [sc for sc in studied if normalize_code(sc.course.course_code) in before]
+    if any(sc.mark is None and not sc.grade for sc in earlier):
+        return []
+    return studied if registered_now else [sc for sc in studied if sc not in earlier]
 
 
 def append_unmapped_studying_courses(
@@ -720,22 +729,21 @@ def append_unmapped_studying_courses(
     )
 
     out = list(baseline)
-    appended: list[tuple[Course, str, int]] = []
-    no_result: set[str] = set()
+    beside: list[StudentCourse] = []
     for sc in resolved_studying_rows:
-        course = sc.course
-        code = normalize_code(course.course_code)
-        if not code or code in seen_codes:
-            continue
-        seen_codes.add(code)
-        # A course taken again has its old mark. That is the result of the earlier registration,
-        # unless nothing is registered now: then the earlier registration is this very try.
-        if not registered_now or (sc.mark is None and not sc.grade):
-            no_result.add(code)
-        credits = resolved_credit_map.get(code, course.credit_hours or 0)
-        appended.append((course, code, int(credits or 0)))
-    if _studied_before(student_id, no_result, running):
+        code = normalize_code(sc.course.course_code)
+        if code and code not in seen_codes:
+            seen_codes.add(code)
+            beside.append(sc)
+    if not beside:
         return out
+    appended: list[tuple[Course, str, int]] = []
+    for sc in _of_the_running_term(
+        beside, _registered_before(student_id, running), registered_now=registered_now
+    ):
+        code = normalize_code(sc.course.course_code)
+        credits = resolved_credit_map.get(code, sc.course.credit_hours or 0)
+        appended.append((sc.course, code, int(credits or 0)))
 
     carried = _slots_carried_by_their_course(
         student_id, student_program, baseline, appended, plan_codes=set(resolved_credit_map)

@@ -41,7 +41,7 @@ ANY_TERM = {
     ("core/services/people_repair.py", "_one_teacher"): "one person's rows of every term move",
     ("core/services/section_programmes.py", "reconcile_observed_section_programs"): "by row id",
     ("core/services/student_sections.py", "arabic_term_section_course_names"): "a course's name",
-    ("core/services/student_sections.py", "_studied_before"): "asks for an earlier term",
+    ("core/services/student_sections.py", "_registered_before"): "asks for an earlier term",
     ("core/services/student_sections.py", "replace_student_term_sections"): "by row id, to refuse",
     (
         "core/services/timetable_request_checks.py",

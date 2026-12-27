@@ -68,13 +68,16 @@ def said(language: str, result: dict) -> str:
     return text
 
 
-def refused(answer: str, result: dict) -> list[str]:
-    """What the check of a finished answer has against this one."""
+def refused(
+    answer: str, result: dict, *beside: dict, question: str = "", whole: bool = True
+) -> list[str]:
+    """What the check of a finished answer has against this one: ``whole`` when the question was
+    for this very result, which has to be told then."""
     return check_answer(
         answer,
-        tool_results=[result],
-        question="",
-        required_tools=(result["tool"],),
+        tool_results=[result, *beside],
+        question=question,
+        required_tools=(result["tool"],) if whole else (),
         known_course_codes=frozenset(PLAN),
     )
 
@@ -235,19 +238,14 @@ def test_state_b_the_timetable_gives_the_two_terms_apart():
     assert (week["registered_credit_hours"], planned["registered_credit_hours"]) == (6, 3)
 
 
-@pytest.mark.parametrize(
-    ("term", "sections"), [(1, {"M11", "M12"}), (3, set())], ids=["running", "summer"]
-)
-def test_state_b_another_term_that_is_named_is_answered_alone(term, sections):
-    in_state("B")
-    week = ask("my_timetable", academic_year=1448, term=term)
-    assert (week["academic_year"], week["term"], labels(week)) == (1448, term, sections)
-    assert "planned_term" not in week
+#: The one being planned, which the prompt tells the model to use, the running one, and others
+#: that nobody is registered in.
+NAMED = [{"academic_year": 1448, "term": 2}, {"term": 2}, {"term": 1}, {"term": 3}]
+NAMED += [{"academic_year": 1447}, {"academic_year": 1449, "term": 1}]
 
 
-@pytest.mark.parametrize("named", [{"academic_year": 1448, "term": 2}, {"term": 2}])
-def test_state_b_the_term_of_the_chat_by_its_name_leaves_the_week_of_now_in(named):
-    """The prompt tells the model to use that term, so it can name it for "my timetable" too."""
+@pytest.mark.parametrize("named", NAMED)
+def test_state_b_both_weeks_are_given_whichever_term_is_named(named):
     in_state("B")
     assert ask("my_timetable", **named) == ask("my_timetable")
 
@@ -257,6 +255,34 @@ def test_state_b_the_term_of_the_chat_by_its_name_leaves_the_week_of_now_in(name
     )
     places = [reply["answer"].index(text) for text in ("1448/1", "M11", "1448/2", "M24")]
     assert places == sorted(places)
+
+
+@pytest.mark.parametrize("named", NAMED)
+def test_with_one_term_on_file_the_timetable_is_the_one_there_is(named):
+    """As before a section had a term. The answer says of which term it is."""
+    in_state("A")
+    real_sections.links_of_term(1448, 2).delete()
+    week = ask("my_timetable", **named)
+    assert week == ask("my_timetable")
+    assert labels(week) == {"M11", "M12"}
+    assert "registered timetable for 1448/1 contains 2 courses" in said("English", week)
+    assert "الجدول المسجّل فعليًا للفصل 1448/1 يحتوي على 2 مقررات" in said("Arabic", week)
+
+
+def test_state_c_the_term_that_is_over_is_answered_alone_where_it_is_asked_for():
+    in_state("C")
+    now = ask("my_timetable")
+    assert labels(now) == {"M24"}
+    # By its name, and in a chat of the staff about it.
+    for week in (ask("my_timetable", term=1), ask("my_timetable", chat_term=1)):
+        assert (week["academic_year"], week["term"], labels(week)) == (1448, 1, {"M11", "M12"})
+        assert week["running_term"] == "1448/2" and "planned_term" not in week
+        sent = project_tool_result_for_remote("my_timetable", week, RemoteIdentityMap())
+        assert sent["running_term"] == "1448/2"
+    assert ask("my_timetable", chat_term=1, term=2) == now
+
+    real_sections.links_of_term(1448, 1).delete()
+    assert ask("my_timetable", term=1) == ask("my_timetable", chat_term=1) == now
 
 
 @pytest.mark.parametrize("language", LANGUAGES)
@@ -286,21 +312,248 @@ def test_state_b_a_whole_turn_tells_both_weeks(question):
     assert places == sorted(places)
 
 
+#: Now: TW102 M11 on Sunday 08:00 and TW103 M12, 6 hours. Next: TW203 M24 on Tuesday 10:00, 3.
+TRUE = [
+    "You are registered in TW102 and TW103, 6 credit hours.",
+    "You are registered in TW102 and TW103. In 1448/2 you are registered in TW203.",
+    "In 1448/2 you are registered in TW203, 3 credit hours.",
+    "Next term you are registered in TW203 section M24, Tuesday 10:00-11:15.",
+    "You are registered in TW203, section M24, Tuesday 10:00-11:15, in the next term.",
+    # Both terms in one sentence, each named before what it has or behind it.
+    "Now you have TW102 section M11 and TW103 section M12, and next term TW203 section M24.",
+    "TW102 (M11), TW103 (M12) now and TW203 (M24) in the second term.",
+    "You are registered in TW102 (M11) and TW103 (M12), and next term in TW203 (M24).",
+    "TW102 and TW103 are registered now, 6 credit hours, and 3 credit hours in 1448/2.",
+    "| 1448/2 | TW203 | M24 |\n| 1448/1 | TW102 | M11 |\n| 1448/1 | TW103 | M12 |",
+    "## 1448/1\n\n- TW102, section M11, Sunday 08:00-09:15\n- TW103, section M12\n\n"
+    "## 1448/2\n\n- TW203, section M24, Tuesday 10:00-11:15",
+    # «This term» is the one of now, or the one that was just named.
+    "This term you have TW102 (M11) and TW103 (M12), and next term TW203 (M24).",
+    "In 1448/2 one course is registered. In this term you have TW203 (M24).",
+    "أنت مسجل في TW102 وTW103 بإجمالي 6 ساعات، وفي الفصل القادم أنت مسجل في TW203 الشعبة M24.",
+    "في الفصل الحالي TW102 الشعبة M11 وTW103 الشعبة M12، وفي الفصل الدراسي الثاني TW203 "
+    "الشعبة M24 يوم الثلاثاء 10:00-11:15.",
+    "في ١٤٤٨/٢ أنت مسجل في TW203 بمجموع 3 ساعات.",
+    "أنت مسجل في TW203 الشعبة M24 يوم الثلاثاء، وذلك في الترم الجاي.",
+    # A name goes back over the list that it ends, and no further.
+    "You are registered now in TW102 and TW103, and in TW203 next term.",
+    "TW203 is registered for 1448/2. TW102 and TW103 are what you study now.",
+    "TW203 is in section M24, on Tuesday 10:00-11:15, and it is in 1448/2.",
+    "أنت مسجل الآن في TW102 وTW103، وTW203 هو ما تدرسه الفصل القادم.",
+    "يوم الثلاثاء الساعة 10:00 عندك TW203، لكنها في الفصل 1448/2 مو الحالي.",
+    "TW203 is registered for you in 1448/2, not in this term.",
+    "Is TW203 this term? No. It is in 1448/2, section M24.",
+    "You are registered in TW102 and TW103, and that is all until next term.",
+    "You have TW102 and TW103, and in 1448/2, TW203.",
+    "For 1448/2, you are currently registered in TW203 section M24.",
+    # A table can have a row for each term, or a column.
+    "| | This term | Next term |\n|---|---|---|\n| Courses | TW102, TW103 | TW203 |\n"
+    "| Sections | M11, M12 | M24 |\n| Credit hours | 6 | 3 |\n| Days | Sunday, Monday | Tuesday |\n"
+    "| Needs | TW103 opens TW203 | TW102 and TW103 passed |",
+    "| | Current | Next |\n|---|---|---|\n| TW102 | ✓ | |\n| TW103 | ✓ | — |\n| TW203 | — | ✓ |",
+]
+#: Not all of a week.
+IN_PASSING = [
+    "Apart from TW203, nothing is registered for 1448/2.",
+    "Nothing is registered for Monday in 1448/2.",
+    "You sit in TW102 (M11) and TW203 is registered for 1448/2.",
+    "You can repeat TW102 and TW203 is registered in 1448/2.",
+    "After TW102 (M11) and TW103 (M12), TW203 in 1448/2.",
+    "In 1448/2 your load is 3 credit hours.",
+    "You have 6 registered hours in 1448/1, from two courses.",
+    "In 1448/2 the week starts at 10:00 with your course TW203.",
+    "The current term: 2 courses. Next: one course, three credit hours.",
+    "الحالي: 6 ساعات. القادم: 3 ساعات مسجلة.",
+    "لديك الآن مقرران بست ساعات، وفي الفصل القادم مقرر واحد.",
+    "محاضرات هذا الفصل يوم الاثنين ويوم الأحد.",
+]
+#: Advice for the one term, with a reason that is of the other.
+ADVICE = [
+    "You are registered in TW102 and TW103. You can take TW201 in 1448/2 once TW102 is passed.",
+    "Next term you can take TW201, since you are registered in TW102 and TW103 (M11 and M12).",
+    "أنت مسجل في TW102 وTW103. في الفصل القادم يمكنك أخذ TW201 لأنك مسجل في TW102 وTW103.",
+    "أنت مسجل الآن في TW102 وTW103، ويجب اجتياز TW102 قبل الفصل القادم.",
+    "You are registered in TW102 and TW103. You could take TW201, TW102 and TW103 in 1448/2.",
+    "| 1448/1 | TW102 | Registered |\n| 1448/1 | TW103 | Registered |\n"
+    "| 1448/2 | TW202 | Recommended, not registered |",
+    "| 1448/1 | TW102 | now |\n| 1448/1 | TW103 | now |\n"
+    "| 1448/2 | TW201 | after TW102 in 1448/1 |\n| 1448/2 | TW203 | M24 |",
+    "أنت مسجل في TW102 وTW103. أوصي للفصل القادم بمقرر TW202، وهو غير مسجل بعد.",
+]
+FALSE = [
+    "You are sitting now in TW203 section M24 on Tuesday 10:00.",
+    "In the running term 1448/1 you are registered in TW203 section M24, Tuesday 10:00-11:15.",
+    "In 1448/2 you are registered in TW102 section M11, Sunday 08:00-09:15.",
+    "In 1448/2 you are registered in TW102 section M11 and TW103 section M12.",
+    "In 1448/2 you are registered in TW102 and TW103.",
+    "You are registered in TW102 and TW103 in 1448/2.",
+    "Your timetable now: TW203 section M24. For 1448/2 nothing else.",
+    "TW203 (M24) now and TW102 (M11) next term.",
+    "You are registered in TW203 (M24), and next term in TW102 (M11).",
+    "Now you have TW102 (M11) and TW203, section M24, and next term TW203 (M24).",
+    "In the running term you have 3 registered credit hours.",
+    "You have 1 registered course now, and 2 registered courses in 1448/2.",
+    "You are registered for 3 credit hours now, and for 6 credit hours in 1448/2.",
+    "Your timetable now has section M24.",
+    "Your timetable now starts at 10:00.",
+    "## 1448/2\n\n- TW102, section M11\n\n## 1448/1\n\n- TW203, section M24",
+    "| 1448/2 | TW102 | M11 |\n| 1448/1 | TW203 | M24 |",
+    "You are registered in TW102 and TW103 now, and no registration is on file for 1448/2.",
+    # The next term has to be named, and the two are not added together.
+    "You are registered in TW203 section M24.",
+    "You are registered in TW203.",
+    "You are registered in TW102, TW103 and TW203.",
+    "You are registered in TW102, TW103 and TW203, 9 credit hours.",
+    "You are currently enrolled in three courses.",
+    "Next term you have 6 credit hours from two courses.",
+    "Your classes now are on Sunday, Monday and Tuesday.",
+    # A name behind a list is that of the list.
+    "TW102 and TW203 are what you study now.",
+    "TW103 and TW203 are your courses for next term.",
+    "You have TW102 now, TW103 and TW203 next term.",
+    "TW102 is in section M11, on Sunday at 08:00, and it is in 1448/2.",
+    "TW103 belongs to 1448/2.",
+    "TW103 and TW203 next term.",
+    "You sit in TW203 (M24) and TW102 is registered for 1448/2.",
+    "Your load now is 3 credit hours.",
+    # Something is registered.
+    "You have not registered anything for next term yet, but I recommend TW201 and TW202.",
+    "You have no class on Monday this term.",
+    "Your current timetable is empty.",
+    "| | This term | Next term |\n|---|---|---|\n| Courses | TW203 | TW102, TW103 |",
+    "| | This term | Next term |\n|---|---|---|\n| Credit hours | 3 | 6 |",
+    "| | Current | Next |\n|---|---|---|\n| TW102 | ✓ | |\n| TW203 | ✓ | |",
+    "| | Current | Next |\n|---|---|---|\n| Courses | 2 | none |",
+    "In 1448/2 you are registered in TW203 section M25.",
+    "أنت الآن في TW203 الشعبة M24 يوم الثلاثاء 10:00.",
+    "في الفصل الحالي لديك 3 ساعات مسجلة.",
+    "في 1448/2 أنت مسجل في TW102 الشعبة M11 يوم الأحد 08:00-09:15.",
+    "في الفصل القادم أنت مسجل في TW102 وTW103.",
+    "أنت مسجل في TW102 وTW103 في الفصل الثاني.",
+    "أنت مسجل الآن في TW102 وTW103، ولا يوجد لك تسجيل في الفصل القادم.",
+    "أنت مسجل حاليًا في ثلاثة مقررات.",
+    "لديك في الفصل القادم مقرران بست ساعات.",
+    "TW102 وTW203 هما ما تدرسه الآن.",
+    "جدولك الحالي فارغ.",
+    "ما عندك أي محاضرة يوم الأحد هذا الفصل.",
+]
+
+
+def test_state_b_a_fact_of_one_week_is_no_evidence_for_the_other():
+    in_state("B")
+    week, advice = ask("my_timetable"), ask("recommend_courses")
+    assert {answer: refused(answer, week) for answer in TRUE} == dict.fromkeys(TRUE, [])
+    in_passing = {answer: refused(answer, week, whole=False) for answer in IN_PASSING}
+    assert in_passing == dict.fromkeys(IN_PASSING, [])
+    assert {answer: refused(answer, week, advice) for answer in ADVICE} == dict.fromkeys(ADVICE, [])
+    for beside in ([], [advice]):
+        passed = [answer for answer in FALSE if not refused(answer, week, *beside, whole=False)]
+        assert passed == []
+
+
+@pytest.mark.parametrize(
+    ("question", "holds"),
+    [
+        ("What is my timetable next term?", True),
+        ("وش جدولي الترم الجاي؟", True),
+        ("What is my timetable?", False),
+        ("What is my timetable now, and next term?", False),
+    ],
+)
+def test_state_b_an_answer_can_leave_out_the_term_that_was_asked_for(question, holds):
+    in_state("B")
+    for answer in (
+        "You are registered in TW203 section M24.",
+        "Sure. You are currently registered in TW203 section M24.",
+    ):
+        assert (refused(answer, ask("my_timetable"), question=question) == []) == holds
+
+
+FIRST = """In the first term|In semester 1|In 1448/1
+في الترم الأول|في الفصل 1|في ١٤٤٨/١"""
+SECOND = """In the second term|In term 2|In 1448/2
+في الفصل الثاني|في الترم 2|في ١٤٤٨/٢"""
+RUNNING = """Now|Currently|Today|At the moment|This term|This semester|In the current term
+In the running semester
+الآن|الحين|حاليًا|هذا الفصل|هالترم|الترم ذا|في الفصل الحالي|في الفصل الدراسي الجاري"""
+NEXT = """Next|Next term|In the coming semester|In the upcoming term|In the following term
+In the new semester|In the planned term|In the term being planned|In 1448/2, not this term
+القادم|في الفصل القادم|في الفصل المقبل|في الفصل التالي|في الفصل الدراسي الآتي
+في الفصل اللاحق|في الفصل الجديد|الترم الجاي|الترم اللي جاي|في الفصل الذي يجري التخطيط له
+في 1448/2 وليس في هذا الفصل"""
+LAST = """Last term|In the previous semester|In the past term
+في الفصل الماضي|الترم السابق|في الفصل المنصرم|الترم اللي راح|الترم اللي فات"""
+
+
+def holding(names: list[str], course: str, week: dict) -> list[str]:
+    """Those of the names by which an answer can give the course to a term."""
+    return [
+        name
+        for name in "|".join(names).replace("\n", "|").split("|")
+        if refused(
+            f"{name}: {course} is registered." if name.isascii() else f"{name}: {course} مسجل.",
+            week,
+            whole=False,
+        )
+        == []
+    ]
+
+
+def test_a_term_is_known_by_every_name_it_goes_by():
+    def all_of(*names: str) -> list[str]:
+        return "|".join(names).replace("\n", "|").split("|")
+
+    in_state("B")
+    week = ask("my_timetable")
+    assert holding([RUNNING, FIRST], "TW102", week) == all_of(RUNNING, FIRST)
+    assert holding([RUNNING, FIRST], "TW203", week) == []
+    assert holding([NEXT, SECOND], "TW203", week) == all_of(NEXT, SECOND)
+    assert holding([NEXT, SECOND], "TW102", week) == []
+    in_state("C")
+    over = ask("my_timetable", term=1)
+    assert holding([LAST, FIRST], "TW102", over) == all_of(LAST, FIRST)
+    assert holding([RUNNING, SECOND], "TW102", over) == []
+
+
+def test_a_plan_by_term_registers_nobody():
+    """«Term 2» is one of the plan, where TW103 is, which is registered now."""
+    in_state("B")
+    week, plan = ask("my_timetable"), ask("my_plan_by_term")
+    answer = "Term 1: TW101 and TW102. Term 2: TW103, TW201, TW202 and TW203."
+    assert refused(answer, plan, week, whole=False) == []
+    assert refused(answer, week, whole=False) != []
+    # In whole words it is told as one of the plan by itself.
+    assert refused("TW103 is in the second term of your plan.", week, whole=False) == []
+
+
+def test_state_b_the_week_of_one_term_has_to_be_told_whole():
+    in_state("B")
+    week = ask("my_timetable")
+    for answer in ("In 1448/2 you have TW203.", "Now you have TW102 and TW103."):
+        assert refused(answer, week) == []
+    for answer in ("Now you have TW102. In 1448/2 you have TW103.", "TW102 and TW103 in 1448/2."):
+        assert "requested_academic_evidence_omitted" in refused(answer, week)
+    # Of the one that has not been read, that has to be said.
+    week = ask("my_timetable", NOW_ONLY)
+    for answer in ("No registration is on file for 1448/2.", "Next term: none."):
+        assert refused(answer, week) == []
+    for answer in ("Now you have none.", "You have none."):
+        assert "requested_academic_evidence_omitted" in refused(answer, week)
+
+
 @pytest.mark.parametrize(
     ("answer", "holds"),
     [
-        ("You are registered in TW102 and TW103, 6 credit hours.", True),
-        ("You are registered in TW102 and TW103. In 1448/2 you are registered in TW203.", True),
-        ("In 1448/2 you are registered in TW203, 3 credit hours.", True),
-        # The next week without its term, the two added together, and a section of neither.
-        ("You are registered in TW203.", False),
-        ("You are registered in TW102, TW103 and TW203, 9 credit hours.", False),
-        ("In 1448/2 you are registered in TW203 section M25.", False),
+        ("You were registered in TW102 section M11 and TW103 section M12.", True),
+        ("Last term you were registered in TW102 section M11 and TW103 section M12.", True),
+        ("You sit in none of these now. Last term you had TW102 (M11) and TW103 (M12).", True),
+        ("You are registered now in TW102 section M11 and TW103 section M12.", False),
+        ("In 1448/2 you are registered in TW102 section M11 and TW103 section M12.", False),
     ],
 )
-def test_state_b_the_check_of_an_answer_keeps_the_two_weeks_apart(answer, holds):
-    in_state("B")
-    assert (refused(answer, ask("my_timetable")) == []) == holds
+def test_state_c_the_week_of_the_term_that_is_over_is_not_the_one_of_now(answer, holds):
+    in_state("C")
+    assert (refused(answer, ask("my_timetable", term=1)) == []) == holds
 
 
 def test_state_b_a_card_with_one_week_stands_for_that_week():
@@ -1126,6 +1379,24 @@ def test_state_c_a_course_of_the_term_before_is_not_studied_now(tool, code):
     english, arabic = said("English", result), said("Arabic", result)
     assert before_en in english and before_ar in arabic
     assert now_en not in english and now_ar not in arabic
+
+
+@pytest.mark.parametrize(
+    ("tool", "args"),
+    [
+        ("my_progress", {}),
+        ("my_plan_by_term", {}),
+        ("why_course_locked", {"course_code": "TW102"}),
+        ("why_course_locked", {"course_code": "TW201"}),
+        ("course_choice_comparison", {"course_codes": ["TW102", "TW202"]}),
+    ],
+)
+def test_state_c_a_remote_model_is_told_what_is_of_the_term_before(tool, args):
+    in_state("C")
+    result = ask(tool, NOW_ONLY, **args)
+    sent = json.dumps(project_tool_result_for_remote(tool, result, RemoteIdentityMap()))
+    assert "marks TW102, TW103 as being studied: taken in an earlier term" in sent
+    assert "never that they are being studied now" in sent
 
 
 def test_state_c_the_progress_and_the_plan_say_it_too():

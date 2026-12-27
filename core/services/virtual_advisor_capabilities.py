@@ -2625,9 +2625,11 @@ def _week_of_term(student_id: int, when: real_sections.Term) -> dict[str, Any]:
                 ),
             }
         )
-    if when != real_sections.running():
+    now = real_sections.running()
+    if when != now:
+        result["running_term"] = str(now)
         result["note"] += (
-            f" {when} is not the running term, which is {real_sections.running()}: "
+            f" {when} is not the running term, which is {now}: "
             "nothing here is what the student sits in now."
         )
     return result
@@ -2638,36 +2640,41 @@ def _exec_my_timetable(
 ) -> dict[str, Any]:
     """The student's registered weekly schedule: day, time, course, section, room.
 
-    Asked without a term it is the week of now, in the running term. While the next term is being
-    planned, its week stands beside it under ``planned_term``: some students are registered in
-    both, and the two must never be read as one. Naming the term of the chat changes nothing: a
-    model is told to use that one, and can name it for "my timetable" too.
+    It is the week of now, in the running term. While the next term is being planned, its week
+    stands beside it under ``planned_term``: some students are registered in both, and the two
+    must never be read as one. Naming either of these terms changes nothing: a model is told to
+    use the one being planned, and can name it for "my timetable" too. Another term that has
+    registrations is answered alone, when it is named or a chat of the staff is about it.
     """
     student_id, error = _resolve_scoped_student_id(args, scope)
     if error:
         return {"ok": False, "error": error}
     now = real_sections.running()
+    year, term, error = _ctx_year_term({}, ctx)
+    of_the_chat = now if error else real_sections.Term(str(year), str(term))
+    asked = of_the_chat
     named_year, named_term = _named_year_term(args)
     # The running year by itself names no term.
-    named = named_term is not None or named_year not in (None, int(now.year))
-    year, term, error = _ctx_year_term(args if named else {}, ctx)
-    if named and error:
-        return {"ok": False, "error": error}
-    asked = now if error else real_sections.Term(str(year), str(term))
-    # A term other than that of the chat is answered alone. So is one that is over, which staff
-    # can type into the console: it is nobody's plan.
-    if asked.order <= now.order or (year, term, error) != _ctx_year_term({}, ctx):
-        return {"student_id": int(student_id), **_week_of_term(int(student_id), asked)}
+    if named_term is not None or named_year not in (None, int(now.year)):
+        year, term, error = _ctx_year_term(args, ctx)
+        if error:
+            return {"ok": False, "error": error}
+        asked = real_sections.Term(str(year), str(term))
+    planned = of_the_chat.order > now.order
+    if asked != now and not (planned and asked == of_the_chat):
+        if real_sections.links_of_term(*asked).exists():
+            return {"student_id": int(student_id), **_week_of_term(int(student_id), asked)}
+        # Nobody is registered in that term. It is a slip of the model, and says nothing.
 
     result = {"student_id": int(student_id), **_week_of_term(int(student_id), now)}
-    if result.get("ok") is False:
+    if not planned or result.get("ok") is False:
         return result
     result["note"] += (
         f" This is the running term, {now}: what the student sits in now, and with whom. "
-        f"planned_term is their week in {asked}, the term being planned. Say which term each "
-        "one is of, and never add the two together."
+        f"planned_term is their week in {of_the_chat}, the term being planned. Say which term "
+        "each one is of, and never add the two together."
     )
-    return {**result, "planned_term": _week_of_term(int(student_id), asked)}
+    return {**result, "planned_term": _week_of_term(int(student_id), of_the_chat)}
 
 
 def _plan_terms_with_canonical_readiness(terms: list[dict[str, Any]]) -> list[dict[str, Any]]:
