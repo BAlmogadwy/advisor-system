@@ -451,8 +451,8 @@
     their switch. In the running term only passed courses open others, as before (ADR-018).
   - A read of the students' pages is for one term. A page of another term is refused. The results
     on it are taken whatever the term; what is being studied and the registered hours are taken for the
-    running term alone. An empty timetable names no term, so while two terms are open it is not
-    used for the running one.
+    running term alone. An empty timetable names no term, so it is not used for the running one
+    once the next is planned or has sections on file.
   - A result that comes while the next term is planned ends its course, on a page of either term, so a
     course that was failed is not counted as done by then. The portal shows no letter for a course
     being taken, and the old mark for one being taken again. In December none of the 20,330 courses in
@@ -460,6 +460,9 @@
     what they had. So a letter, or another mark, is a result of now. An elective's result is posted
     under the plan's own row: it ends the course outside the plan that `elective_row_filling` counts
     for that row.
+  - "Being studied" names no term on the record. After the second change it still means the term
+    before for whoever was not read since. Such a student has a course of an earlier term without a
+    result, and a page of the new term would show it. None of those courses is counted in the new one.
   - A saved exam timetable stays with the term its students were counted in, and refuses the lists
     of another. A file for publishing holds one term.
   - A teacher is linked to a section of one term, so nobody's hours of one term count in the next.

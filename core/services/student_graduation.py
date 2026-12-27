@@ -21,7 +21,7 @@ from __future__ import annotations
 import logging
 import math
 import re
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 from core.services import real_sections
 from core.services.credit_policy import MAIN_TERMS, RECOMMENDED_MAX_CREDITS
@@ -53,6 +53,9 @@ from core.services.student_sections import (
 )
 from core.services.student_unlock import build_unlock_report
 from core.services.timetable_snapshots import Snapshot
+
+if TYPE_CHECKING:
+    from core.models import StudentCourse
 
 DEFAULT_MAX_CREDITS_PER_TERM = RECOMMENDED_MAX_CREDITS
 RECOMMENDED_CURRENT_TERM = "recommended_current_term"
@@ -264,7 +267,7 @@ def _current_course_state(
     term: int,
     credit_by_code: dict[str, int],
     baseline_rows: list[dict] | None = None,
-    studying_rows: list[object] | None = None,
+    studying_rows: list[StudentCourse] | None = None,
     query_cache: dict[object, object] | None = None,
 ) -> tuple[list[dict], int]:
     """Return a concrete course baseline from explicitly supplied registrar rows.

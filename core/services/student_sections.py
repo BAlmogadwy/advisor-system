@@ -640,23 +640,25 @@ def get_student_term_baseline(
     return [dict(row) for row in select_snapshot_rows(out, snapshot)]
 
 
-def _studied_before(
-    student_id: int | str, baseline: list[dict[str, object]], running: tuple[str, str]
-) -> bool:
-    """Whether the courses the record says are being studied are those of a term that is over.
+def _studied_before(student_id: int | str, no_result: set[str], running: tuple[str, str]) -> bool:
+    """Whether what the record calls studied, beside this term's registration, is of a term before.
 
-    The mark names no term. Only a page of the running term sets it, so it is of that one or, for
-    a student nobody has read since the terms changed, of the one before: whoever has a
-    registration of an earlier term on file and none of this one, whose rows ``baseline`` has.
+    "Studying" names no term. Only a page of the running term sets it, and the first one shows the
+    result of every course of the term before. So where a course that is registered in an earlier
+    term has none yet (``no_result`` has the codes without one), nobody has read the student since
+    the terms changed, and all of these courses are of that time.
     """
-    if any(classify_source(row.get("source")) is SnapshotClass.REGISTRAR for row in baseline):
+    if not no_result:
         return False
     year, term = running
-    return (
+    earlier = (
         real_sections.links_of_any_term()
         .filter(snapshot_class_filter(SnapshotClass.REGISTRAR), student_id=student_id)
         .filter(Q(academic_year__lt=year) | Q(academic_year=year, term__lt=term))
-        .exists()
+        .select_related("term_section")
+    )
+    return any(
+        section_course_key(link.term_section).partition("::")[0] in no_result for link in earlier
     )
 
 
@@ -666,7 +668,7 @@ def append_unmapped_studying_courses(
     *,
     academic_year: object,
     term: object,
-    studying_rows: list[object] | None = None,
+    studying_rows: list[StudentCourse] | None = None,
     student_program: str | None = None,
     credit_map: dict[str, int] | None = None,
     running: tuple[str, str] | None = None,
@@ -692,7 +694,7 @@ def append_unmapped_studying_courses(
             .order_by("course__course_code")
         )
     )
-    if not resolved_studying_rows or _studied_before(student_id, baseline, running):
+    if not resolved_studying_rows:
         return list(baseline)
     if student_program is None and credit_map is None:
         student_program = (
@@ -716,14 +718,19 @@ def append_unmapped_studying_courses(
 
     out = list(baseline)
     appended: list[tuple[Course, str, int]] = []
+    no_result: set[str] = set()
     for sc in resolved_studying_rows:
         course = sc.course
         code = normalize_code(course.course_code)
         if not code or code in seen_codes:
             continue
         seen_codes.add(code)
+        if sc.mark is None and not sc.grade:
+            no_result.add(code)
         credits = resolved_credit_map.get(code, course.credit_hours or 0)
         appended.append((course, code, int(credits or 0)))
+    if _studied_before(student_id, no_result, running):
+        return out
 
     carried = _slots_carried_by_their_course(
         student_id, student_program, baseline, appended, plan_codes=set(resolved_credit_map)

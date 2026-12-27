@@ -103,6 +103,81 @@ def test_partial_section_mapping_keeps_unmapped_studying_courses_in_baseline() -
     assert by_code["CS112"]["day"] == ""
 
 
+def _studied(sid: int, code: str, **record: object) -> None:
+    course, _ = Course.objects.get_or_create(
+        course_code=code, defaults={"description": code, "credit_hours": 3}
+    )
+    StudentCourse.objects.update_or_create(
+        student_id=sid, course=course, defaults={"status": "studying", **record}
+    )
+
+
+def _registered(
+    sid: int, code: str, year: str, term: str, source: str = "scraper_timetable"
+) -> None:
+    section = TermSection.objects.create(
+        academic_year=year, term=term, course_code=code, course_key=code, section="M1"
+    )
+    StudentTermSection.objects.create(
+        student_id=sid, academic_year=year, term=term, term_section=section, source=source
+    )
+
+
+def _of_this_term(sid: int) -> list[str]:
+    rows = append_unmapped_studying_courses(
+        sid,
+        get_student_term_baseline(sid, "1447", "2", snapshot=Snapshot.REGISTERED),
+        academic_year="1447",
+        term="2",
+    )
+    return [str(row["course_key"]) for row in rows]
+
+
+@pytest.fixture
+def sid() -> int:
+    """A student of 1447/2, the term that runs."""
+    return Student.objects.create(
+        student_id=990848, registration_no="990848", name="A student", program="DS"
+    ).student_id
+
+
+@pytest.mark.parametrize("now", [[], ["TB201"]], ids=["not-registered-now", "registered-now"])
+@pytest.mark.parametrize(
+    ("key", "year", "term"), [("TB101::A NAME", "1447", "1"), ("TB101", "1446", "3")]
+)
+def test_marks_of_the_term_before_are_not_studied_in_this_one(sid, now, key, year, term) -> None:
+    """The student's page was last read before that term was over."""
+    _registered(sid, key, year, term)
+    for code in now:
+        _registered(sid, code, "1447", "2")
+    # TB102 has no section on file.
+    for code in ("TB101", "TB102"):
+        _studied(sid, code)
+    assert _of_this_term(sid) == now
+
+    # A page of this term has the results. What it still calls studied is studied now: a course
+    # whose section is not on file, and one that is taken again.
+    _studied(sid, "TB101", status="passed", grade="A", mark=90)
+    assert _of_this_term(sid) == [*now, "TB102"]
+    for result in ({"grade": "", "mark": 40}, {"grade": "DN", "mark": None}):
+        _studied(sid, "TB101", **result)
+        assert _of_this_term(sid) == [*now, "TB101", "TB102"]
+
+
+@pytest.mark.parametrize(
+    ("year", "term", "source"),
+    [
+        ("1447", "1", "registration_plan_1447_t1"),
+        ("1447", "3", "scraper_timetable"),
+        ("1448", "1", "scraper_timetable"),
+    ],
+)
+def test_only_a_registration_of_a_term_before_makes_a_mark_old(sid, year, term, source) -> None:
+    _registered(sid, "TB101", year, term, source)
+    _studied(sid, "TB101")
+    assert _of_this_term(sid) == ["TB101"]
+
+
 def test_scenario_owned_sections_do_not_become_registered_baseline() -> None:
     student = Student.objects.create(
         student_id=990847,

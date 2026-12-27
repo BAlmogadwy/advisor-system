@@ -1,9 +1,9 @@
 """Hermetic regressions for the adviser-only current-offerings forecast.
 
-``TermSection`` is a single, termless snapshot.  Every successful call in this
-module therefore supplies the snapshot's trusted clock explicitly.  The tests
-exercise the public service only; they do not make the student recommender or
-the registered-timetable forecast depend on recorded section availability.
+Every successful call in this module has sections of the forecast's own first
+term on file.  The tests exercise the public service only; they do not make the
+student recommender or the registered-timetable forecast depend on recorded
+section availability.
 """
 
 from __future__ import annotations

@@ -1,14 +1,13 @@
 """Exact advisor-only optimization of a graduation forecast's starting term.
 
 The optimized mode is intentionally isolated from the shared recommender. It
-uses the recorded current-section snapshot only for the first term, requires
-strict (passed/earned-only) eligibility, and delegates every later term to the
-normal parity-based graduation simulator.
+uses the recorded sections of the forecast's first term, for that term alone,
+requires strict (passed/earned-only) eligibility, and delegates every later term
+to the normal parity-based graduation simulator.
 
-``TermSection`` has no year/term columns. The caller must provide the separately
-configured snapshot clock and it must exactly match the forecast term. Recorded
-sections are catalogue evidence, never a seat, clash-free timetable,
-registration permission, or actual registration.
+A term without a section on file is refused. Recorded sections are catalogue
+evidence, never a seat, clash-free timetable, registration permission, or
+actual registration.
 """
 
 from __future__ import annotations
