@@ -493,9 +493,9 @@
     it is asked for, and says which is which. The check of its answers goes by term: a course, a
     section, a time or a number that only the other term has holds an answer back, like an invented
     one. It knows the usual names of a term, and it is there for the plain mix-up: a true answer that
-    is held back is the worse mistake. Where an answer leaves the term open, or has it on another line
-    than the course, what is on file for either supports it. A term in which nobody is registered is
-    answered with the week of the running one, and the answer names that term.
+    is held back is the worse mistake. Where an answer leaves the term open, or names it only on a
+    line below the course, as on a card, what is on file for either supports it. A term in which
+    nobody is registered is answered with the week of the running one, and the answer names that term.
   - `tests/test_real_sections_name_their_term.py` fails for new code that reads real sections, their
     registrations or their teachers past the one door.
   - Migration `0101` cannot be taken back while two terms are on file, nor may an older program run

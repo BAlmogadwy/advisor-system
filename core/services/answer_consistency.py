@@ -1370,7 +1370,7 @@ _A_REASON = re.compile(
 #: a number beside such a word: «3 registered and 6 recommended».
 _A_CONDITION = re.compile(r"[\W\d]*(?:once|after|if|when|بعد|[إا]ذا|عند|عندما)\b", re.IGNORECASE)
 _WOULD_BE = re.compile(
-    r"\b(?:recommend\w*|suggest\w*|propos\w*|add|adds|adding|added|would|could|reach)\b"
+    r"\b(?:recommend\w*|suggest\w*|propos\w*|add|adds|adding|added|would|could|reach|again)\b"
     r"|\b\w*(?:مقترح|موصي|توصي|اوصي|اقترح|اقتراح|مرشح|اضف|اضافه|تضيف|سيصبح|يصير)\w*\b"
 )
 _EACH = re.compile(
@@ -1415,9 +1415,12 @@ _DAY_WORDS = re.compile(
 #: That something is there. Beside other words they can say anything: «You have to pass TW102».
 _HAS_WORDS = re.compile(
     r"\b(?:have|has|got|is|are|re|was|were|taking|take|studying|study|attending|attend|sitting"
-    r"|sit|carrying|carry|come|contains?|includes?|belongs?)\b"
-    r"|\b[وفبل]{0,2}(?:لديك|عندك|معك|لك|انت|تدرس\w*|تحضر|تاخذ|دوامك|[يت]حتوي|[يت]ضم)\b"
+    r"|sit|carrying|carry|come|meets?|part|contains?|includes?|belongs?)\b"
+    r"|\b[وفبل]{0,2}(?:لديك|عندك|معك|لك|انت|تدرس\w*|تحضر|تاخذ|دوامك|جزء|[يت]حتوي|[يت]ضم)\b"
 )
+#: The same of what is to come: «You will have TW203 next term». With a number it can count what is
+#: recommended too, and behind a condition it can be of any course.
+_WILL_HAVE = re.compile(r"\b(?:will|ll|be)\b|\b[وف]?س(?:تدرس\w*|تحضر|تاخذ)\b|\b[وف]?س?[يت]كون\b")
 #: That a course told before is. It is one of the words that a claim can have, not of an empty term.
 _THEY_ARE = re.compile(r"\b(?:it|they)\b|\b[وفبل]{0,2}(?:هو|هي|هما)(?: ما)?\b")
 _OF_BEFORE = re.compile(
@@ -1564,10 +1567,15 @@ def _speaks_of_before(sentence: str) -> bool:
     )
 
 
-def _is_plain(text: str) -> bool:
+def _is_plain(text: str, *more: re.Pattern[str]) -> bool:
     """Whether it says no more of its courses than that they are there."""
     words = (_LITTLE_WORDS, _TABLE_WORDS, _DAY_WORDS, _NUMBER_WORD, _HAS_WORDS, _THEY_ARE)
-    return _has_only(text, *words, _SAYS_REGISTERED)
+    return _has_only(text, *words, _SAYS_REGISTERED, *more)
+
+
+def _right_before(found: re.Match[str], text: str) -> str:
+    """The last words before it: what stands further away is not said of it."""
+    return text[max(0, found.start() - 90) : found.start()]
 
 
 def _term_named(text: str, now: str, other: str, last: str = "", fresh: bool = False) -> str | None:
@@ -1588,11 +1596,11 @@ def _term_named(text: str, now: str, other: str, last: str = "", fresh: bool = F
         return not (_AROUND_IT.search(before) or _NOT_OF.search(before))
 
     def is_there(way: re.Pattern[str]) -> bool:
-        return any([names(folded[: name.start()]) for name in way.finditer(folded)])
+        return any([names(_right_before(name, folded)) for name in way.finditer(folded)])
 
     for number in _NUMBER_OF_A_TERM.finditer(text):
         term = f"{number[1]}/{number[2]}"
-        if term in (now, other) and names(_fold(text[: number.start()])):
+        if term in (now, other) and names(_fold(_right_before(number, text))):
             named.add(term)
     if is_there(_NAMES_RUNNING):
         named.add(now)
@@ -1725,13 +1733,14 @@ class _ReadByTerm:
                 self.about, self.last = name, name or self.last
             elif _A_REASON.match(piece.lstrip(" -*•–")):
                 self.about = ""
-            if _SAYS_REGISTERED.search(_fold(piece)) or (_is_plain(piece) and not lists[i]):
+            named, here = name is not None, _course_codes_in_text(piece)
+            more = [_WILL_HAVE] if here and not would_be else []
+            if _SAYS_REGISTERED.search(_fold(piece)) or (_is_plain(piece, *more) and not lists[i]):
                 self.registered = True
             elif not lists[i]:
                 self.registered = False
             elif name is not None and all(lists[:i]) and not self.plans:
                 self.registered = True
-            named, here = name is not None, _course_codes_in_text(piece)
             claims = self.registered and bool(here or not would_be)
             self.parts.append(_Part(piece, self.about, named, claims, before, codes))
             before |= here
@@ -1800,6 +1809,11 @@ class _ReadByTerm:
             """Whether the name stands before what is told in the same piece."""
             return _term_named(texts[i][: tells[i]], self.now, self.other) is not None
 
+        # The stretch of each piece that has a name or a reason.
+        marked = [
+            n if parts[j].names_it or _A_REASON.match(text) else None
+            for j, (text, n) in enumerate(pieces)
+        ]
         # «TW203, next term, TW102, this term»: each name stands behind its course.
         each_behind = bool(told) and told[0] <= names[0] and told[-1] <= names[-1]
         each_behind = each_behind and not (told[0] == names[0] and leads(names[0]))
@@ -1812,9 +1826,7 @@ class _ReadByTerm:
                     continue
             elif leads(i) or not (lists[i] or (sure and _is_list(piece[:first]))):
                 continue
-            named_before = {
-                n for j, (text, n) in enumerate(pieces[:i]) if j in names or _A_REASON.match(text)
-            } - {stretch}
+            named_before = set(marked[:i]) - {stretch, None}
             its_own = not named_before or (first is None and each_behind)
             for j in range(i - 1, -1, -1):
                 part, n = self.parts[begin + j], pieces[j][1]

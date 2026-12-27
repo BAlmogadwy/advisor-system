@@ -26,9 +26,9 @@ and how each change was checked. How a change gets online is in
   runs. In between, a student's home page has the week of each term, and the planners, the
   suggestions, "Missing High Priority" and the forecasts are for the next term: they count what is
   being studied as done until its result is in. An exam timetable always reads the students of its
-  own term. The AI adviser says which term it speaks of, also while only one is on file, and an
-  answer that plainly mixes the two up is not sent. The students' registrations go online one term
-  at a time. The steps, their order and the way back are in
+  own term. The AI adviser says which term it speaks of, also while only one is on file, and its
+  answer is held against that term before it is sent. The students' registrations go online one
+  term at a time. The steps, their order and the way back are in
   [docs/CHANGE-OF-TERM.md](docs/CHANGE-OF-TERM.md) (ADR-024).
 
 ## 21 to 27 December 2026

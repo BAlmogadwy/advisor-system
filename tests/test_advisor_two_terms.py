@@ -7,6 +7,8 @@ made-up plan with its sections, are those of `advisor_two_terms_support`.
 from __future__ import annotations
 
 import json
+import re
+from types import SimpleNamespace
 
 import pytest
 from django.contrib.auth.models import User
@@ -14,7 +16,7 @@ from django.test import Client
 from django.urls import reverse
 
 from core.models import Course, Prerequisite, StudentCourse, TermSection
-from core.services import real_sections, student_otp, student_sections
+from core.services import answer_consistency, real_sections, student_otp, student_sections
 from core.services.academic_settings import save_defaults
 from core.services.advisor_presentations import graduation_presentation_from_tool_results
 from core.services.advisor_principal import AdvisorPrincipal
@@ -387,6 +389,7 @@ TRUE = [
     "TW102, this term, TW103, this term, TW203, next term.",
     "TW203, next term, TW102, this term, now TW103.",
     "This term TW102 and TW103, and TW203, next term.",
+    "This term, TW102 and TW103, next term, TW203.",
     "Now TW102 and TW103, TW203 next term.",
     "الآن، TW102 وTW103، وTW203 للفصل القادم.",
     # A table can have a row for each term, or a column.
@@ -456,6 +459,7 @@ IN_PASSING = [
     "In the semester that has not begun yet you are registered in TW203.",
     "أنت مسجل في TW203 في ذلك الفصل الذي لم يبدأ بعد.",
     "After this term you have TW203.",
+    "After the end of this term you sit in section M24.",
     "By next term you sit in section M24.",
     "بعد هذا الفصل عندك TW203.",
     "You were registered in TW102 in 1447/2 too.",
@@ -482,6 +486,14 @@ IN_PASSING = [
     "**Tuesday 10:00**\n- No class this term.",
     "There is nothing for you on Tuesdays this term.",
     "Any gaps between classes? None at the moment.",
+    # What is to come.
+    "You will attend TW203 next term.",
+    "TW203 is part of your next-term load, and TW102 is part of your current load.",
+    "Your TW102 class meets on Sunday this term, and your TW203 class on Tuesday next term.",
+    "ستدرس TW203 الفصل القادم.",
+    "TW203 جزء من جدولك القادم.",
+    "You will not have TW102 next term.",
+    "لن يكون لديك TW102 الفصل القادم.",
 ]
 #: Advice for the one term, with a reason that is of the other.
 ADVICE = [
@@ -498,6 +510,10 @@ ADVICE = [
     "You study TW102 and TW103. TW202 is my advice for next term. Not registered yet.",
     "You study TW102 and TW103. You have 9 hours next term once TW201 and TW202 are added.",
     "You study TW102 and TW103. In 1448/2 you have 9 hours if you take both.",
+    "You study TW102 and TW103. You will have 9 hours next term.",
+    "You study TW102 and TW103. If you do not pass TW102, you will take TW102 next term too.",
+    "You study TW102 and TW103. Should you fail TW102, you will take TW102 again next term.",
+    "أنت مسجل في TW102 وTW103. إذا لم تنجح في TW102 ستدرس TW102 الفصل القادم.",
 ]
 FALSE = [
     "You are sitting now in TW203 section M24 on Tuesday 10:00.",
@@ -525,6 +541,14 @@ FALSE = [
     "You are registered in TW102, TW103 and TW203, 9 credit hours.",
     "You are currently enrolled in three courses.",
     "Next term you have 6 credit hours from two courses.",
+    "You will attend TW102 next term.",
+    "You'll be taking TW103 next term.",
+    "TW102 is part of your next-term load.",
+    "TW203 is part of your current load.",
+    "Your TW203 class meets today.",
+    "ستدرس TW102 الفصل القادم.",
+    "سيكون لديك TW103 الفصل القادم.",
+    "TW102 جزء من جدولك القادم.",
     "Your classes now are on Sunday, Monday and Tuesday.",
     # A name behind a list is that of the list.
     "TW102 and TW203 are what you study now.",
@@ -533,6 +557,7 @@ FALSE = [
     "TW102 is in section M11, on Sunday at 08:00, and it is in 1448/2.",
     "TW103 belongs to 1448/2.",
     "TW103 and TW203 next term.",
+    "TW102, next term, TW203, this term.",
     "You sit in TW203 (M24) and TW102 is registered for 1448/2.",
     "Your load now is 3 credit hours.",
     "You are registered in TW102. TW203 is what you study now.",
@@ -733,6 +758,36 @@ def test_the_name_of_a_term_can_stand_anywhere_beside_its_courses(names):
     assert [text for text in layouts(*names) + cards(*names) if refused(text, week)] == []
     exchanged = layouts(*names, week="TW203", then="TW102 TW103")
     assert [text for text in exchanged if not refused(text, week, whole=False)] == []
+
+
+def test_the_name_behind_an_advice_is_that_of_the_advice_alone():
+    in_state("B")
+    answer = "Your courses: TW203, and TW201 is a course I recommend for next term."
+    held_back = refused(answer, ask("my_timetable"), ask("recommend_courses"), whole=False)
+    assert answer_consistency.TERMS_MIXED_UP in held_back
+
+
+@pytest.mark.parametrize("unit", ["TW102, now, ", "next term ", "1448/2 "])
+def test_twice_as_long_an_answer_is_twice_the_work(unit, monkeypatch):
+    """What a chat repeats without end must not keep the server busy."""
+    in_state("B")
+    week, read = ask("my_timetable"), []
+
+    def counted(pattern: re.Pattern[str]) -> SimpleNamespace:
+        def look(way: str):
+            return lambda text: read.append(len(text)) or getattr(pattern, way)(text)
+
+        return SimpleNamespace(match=look("match"), search=look("search"))
+
+    for name in ("_A_REASON", "_AROUND_IT"):
+        monkeypatch.setattr(answer_consistency, name, counted(getattr(answer_consistency, name)))
+
+    def work(times: int) -> int:
+        read.clear()
+        refused(unit * times, week, whole=False)
+        return sum(read)
+
+    assert 0 < work(100) < work(200) < 2.5 * work(100)
 
 
 def test_a_plan_by_term_registers_nobody():
