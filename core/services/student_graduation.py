@@ -1081,8 +1081,8 @@ def build_graduation_report(
                     "elective row of the plan ("
                     + ", ".join(f"{row.course_code} for {row.row_code}" for row in filled_rows)
                     + "): the row the department's mapping names, or else the earliest open "
-                    "row of the same kind and credit hours. The registrar decides the row "
-                    "when the grade is posted."
+                    "row of the same credit hours, one of its own kind first. The registrar "
+                    "decides the row when the grade is posted."
                 ]
                 if filled_rows
                 else []

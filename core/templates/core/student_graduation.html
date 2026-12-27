@@ -208,7 +208,7 @@
           {% if LANGUAGE_CODE == 'ar' %}الجزء الذي أمكن تقديره من المسار{% else %}The path the simulation could build{% endif %}
         {% endif %}
       </h2>
-      <p class="small text-secondary mb-0">{% if LANGUAGE_CODE == 'ar' %}ترتيب تقديري مبني على المتطلبات السابقة، وعلى افتراض طرح المقرر في الفصل الفردي أو الزوجي الموافق لمستواه في الخطة، بحد أعلى قدره 18 ساعة معتمدة لكل فصل؛ ولا يغيّر جدولك أو يسجّل أي مقرر.{% else %}A guidance sequence based on prerequisites, the odd/even term pattern in the study plan, and an 18-credit cap; it does not change your timetable or register courses.{% endif %}</p>
+      <p class="small text-secondary mb-0">{% if LANGUAGE_CODE == 'ar' %}ترتيب تقديري مبني على المتطلبات السابقة، وعلى افتراض طرح المقرر في الفصل الفردي أو الزوجي الموافق لمستواه في الخطة (ما عدا اختياري الجامعة والاختياري الحر، فيمكن أخذهما في أي من الفصلين)، بحد أعلى قدره 18 ساعة معتمدة لكل فصل؛ ولا يغيّر جدولك أو يسجّل أي مقرر.{% else %}A guidance sequence based on prerequisites, the odd/even term pattern in the study plan (university and free electives can go in either term), and an 18-credit cap; it does not change your timetable or register courses.{% endif %}</p>
     </div>
     <span class="badge {% if grad.simulation_completed %}text-bg-success{% else %}text-bg-secondary{% endif %}">
       {% if grad.simulation_completed %}{% if LANGUAGE_CODE == 'ar' %}تم إدراج جميع المقررات المتبقية{% else %}All remaining courses placed{% endif %}{% else %}{% if LANGUAGE_CODE == 'ar' %}لم يُستكمل إدراج المقررات{% else %}Some courses could not be placed{% endif %}{% endif %}

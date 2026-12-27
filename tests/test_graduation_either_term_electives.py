@@ -121,6 +121,29 @@ def test_a_smaller_row_takes_the_hours_a_larger_one_does_not_fit_in() -> None:
     assert second == ["FE1"]
 
 
+def test_the_hours_kept_for_project_two_are_not_left_over() -> None:
+    """Project II (3) and 14 hours of courses leave 1: GSE1 waits, though it is overdue."""
+    _row("GP491", MANDATORY, term=5)
+    _row("GP492", MANDATORY, term=6, hours=3)
+    ProgrammeRequirement.objects.filter(course_code="GP491").update(
+        course_name="GRADUATION PROJECT I"
+    )
+    ProgrammeRequirement.objects.filter(course_code="GP492").update(
+        course_name="GRADUATION PROJECT II"
+    )
+    Prerequisite.objects.create(program=PROG, course_code="GP492", prerequisite_course_code="GP491")
+    for number, hours in enumerate((4, 4, 3, 3), start=1):
+        _row(f"MA80{number}", MANDATORY, term=8, hours=hours)
+    _row("GSE1", UNIVERSITY, term=8)
+
+    planned = _planned()
+
+    # Project I waits for plan term 7, Project II comes at once after it, in term 8.
+    assert planned[1] == ["GP491"]
+    assert planned[2] == ["GP492", "MA801", "MA802", "MA803", "MA804"]
+    assert planned[3] == ["GSE1"]
+
+
 def test_its_own_prerequisites_still_come_first() -> None:
     _row("MA601", MANDATORY, term=6, hours=3)
     _row("GSE1", UNIVERSITY, term=5)
