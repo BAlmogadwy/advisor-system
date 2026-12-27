@@ -26,6 +26,10 @@ RAW = {
     ("core/management/commands/export_release_seed.py", "*"): "whole tables, term and all",
     ("core/services/term_sections.py", "import_term_sections_from_csv"): "writes it with its term",
     ("evals/advisor/run_v21_saudi_e2e.py", "*"): "counts whole tables before and after a run",
+    (
+        "core/services/timetable_delta.py",
+        "_capture_state",
+    ): "reads a frozen copy by SQL, always one named term",
 }
 
 #: Who may ask for the real sections, registrations or teachers of ANY term, and why.

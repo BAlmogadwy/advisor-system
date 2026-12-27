@@ -7,10 +7,10 @@ from pathlib import Path
 from typing import Any
 
 from django.core.management.base import BaseCommand, CommandError
-from django.db import connection, transaction
 
 from core.services.delta_files import (
     DeltaFileError,
+    read_only_view,
     refuse_protected_destinations,
     write_file_with_sidecar,
 )
@@ -37,11 +37,7 @@ class Command(BaseCommand):
         exported_at = datetime.now(UTC).isoformat().replace("+00:00", "Z")
         try:
             refuse_protected_destinations(output_path, protected=[])
-            with transaction.atomic():
-                if connection.vendor == "postgresql":
-                    with connection.cursor() as cursor:
-                        # One consistent snapshot for every query below; nothing is written.
-                        cursor.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+            with read_only_view():
                 document = build_database_baseline(exported_at_utc=exported_at)
             payload = canonical_bytes(document) + b"\n"
             digest = hashlib.sha256(payload).hexdigest()
