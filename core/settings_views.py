@@ -49,12 +49,12 @@ def defaults_settings_view(request: HttpRequest) -> JsonResponse:
 
     if not (1400 <= yr <= 1600):
         return JsonResponse({"error": "academic_year must be between 1400 and 1600."}, status=400)
-    if tm not in (0, 1, 2, 3):
-        return JsonResponse({"error": "term must be 0, 1, 2, or 3."}, status=400)
+    if tm not in (1, 2, 3):
+        return JsonResponse({"error": "term must be 1, 2, or 3."}, status=400)
     if not (1400 <= c_yr <= 1600):
         return JsonResponse({"error": "currentYear must be between 1400 and 1600."}, status=400)
-    if c_tm not in (0, 1, 2, 3):
-        return JsonResponse({"error": "currentTerm must be 0, 1, 2, or 3."}, status=400)
+    if c_tm not in (1, 2, 3):
+        return JsonResponse({"error": "currentTerm must be 1, 2, or 3."}, status=400)
     if (yr, tm) < (c_yr, c_tm):
         # A term that is over would be planned, and read into, again.
         return JsonResponse(

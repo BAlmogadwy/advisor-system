@@ -424,14 +424,12 @@ def resolve_elective_placeholders(
         if not extra_courses:
             continue
 
-        # Only exclude PASSED courses — studying courses are exactly
-        # what we want to match to placeholders.
-        passed_only = set(
-            StudentCourse.objects.filter(
-                student_id=sid,
-                status="passed",
-            )
-            .select_related("course")
+        # Studying courses are exactly what we want to match to placeholders. One that is over
+        # stands for no row, though the portal may keep it in the week: its result is posted
+        # under the row, and its own record then only says that it is not being studied.
+        over = set(
+            StudentCourse.objects.filter(student_id=sid)
+            .exclude(status="studying")
             .values_list("course__course_code", flat=True)
         )
 
@@ -444,7 +442,7 @@ def resolve_elective_placeholders(
         # which degree-plan placeholder that course fulfils.
 
         for placeholder_code, ptype, term in unfulfilled:
-            available = extra_courses - assigned_courses - passed_only
+            available = extra_courses - assigned_courses - over
 
             if not available:
                 break

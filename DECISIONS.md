@@ -436,7 +436,8 @@
   studied now, registered now and examined goes by the **running** term. What is chosen,
   suggested, planned and forecast goes by the **planning** term. A change of term is therefore two
   changes, weeks apart: the planning term moves when the next term's sections are loaded, the
-  running term when its classes start.
+  running term when its classes start. "Move students" goes by the term whose registrations can still
+  change: the planned one from the day the registrar has recorded a registration for it.
 - **Status:** Accepted
 - **Date:** 2026-12-27
 - **Rationale:** The table held the sections of one term and nothing on them said of which. Course
@@ -452,11 +453,13 @@
     on it are taken whatever the term; what is being studied and the registered hours are taken for the
     running term alone. An empty timetable names no term, so while two terms are open it is not
     used for the running one.
-  - A result that comes while the next term is planned ends its course, so a course that was failed
-    is not counted as done by then. The portal shows a course being taken again with its old
-    mark, so only a result that was not there before is one of now (20,329 of 20,329 courses kept
-    theirs from September to December). An elective's result is posted under the plan's own row:
-    it ends the course outside the plan that `elective_row_filling` counts for that row.
+  - A result that comes while the next term is planned ends its course, on a page of either term, so a
+    course that was failed is not counted as done by then. The portal shows no letter for a course
+    being taken, and the old mark for one being taken again. In December none of the 20,330 courses in
+    progress had a letter, 1,058 had an old mark, and all of the 20,329 on file in September had kept
+    what they had. So a letter, or another mark, is a result of now. An elective's result is posted
+    under the plan's own row: it ends the course outside the plan that `elective_row_filling` counts
+    for that row.
   - A saved exam timetable stays with the term its students were counted in, and refuses the lists
     of another. A file for publishing holds one term.
   - A teacher is linked to a section of one term, so nobody's hours of one term count in the next.

@@ -16,6 +16,8 @@ from core.models import (
     Course,
     ElectiveCourse,
     ElectiveTermMapping,
+    Prerequisite,
+    Student,
     StudentCourse,
     StudentTermSection,
     TermSection,
@@ -28,7 +30,9 @@ from core.services.rbac import ROLE_SUPER_ADMIN, ensure_role_groups
 from core.services.student_graduation import (
     RECOMMENDED_CURRENT_TERM,
     REGISTERED_TIMETABLE,
+    build_graduation_must_have_scenario,
     build_graduation_report,
+    build_graduation_what_if,
 )
 from tests import test_elective_row_filling as plan
 
@@ -121,6 +125,76 @@ def test_the_planner_compares_options_on_the_same_record() -> None:
     assert compare(NEXT, offered[NOW])["status"] == "unavailable"
 
 
+def _follow(code: str, before: str) -> None:
+    """A course of the plan that asks for another."""
+    plan._plan(code, f"Course {code}", 3, 7)
+    Prerequisite.objects.create(
+        program=plan.PROG, course_code=code, prerequisite_course_code=before
+    )
+
+
+def test_a_change_is_judged_by_the_record_the_term_starts_with() -> None:
+    _follow("ER301", "ER201")
+    _follow("ER302", "ER301")
+
+    def refused(code: str, term: int) -> list[str]:
+        report = build_graduation_what_if(
+            SID,
+            YEAR,
+            term,
+            planning_baseline_kind=REGISTERED_TIMETABLE,
+            add_current_courses=[code],
+        )
+        return [error["kind"] for error in report["what_if"]["validation_errors"]]
+
+    # ER201 is done by then, and so are the hours of the training.
+    assert (refused("ER301", NEXT), refused("ER490", NEXT)) == ([], [])
+    assert refused("ER302", NEXT) == ["ADDED_COURSE_PREREQUISITES_UNMET"]
+    # What is studied now is counted already: a course of the plan, one outside it, and the row
+    # that one is taken for.
+    for code in ("ER201", "GS303", "ERFE1"):
+        assert refused(code, NEXT) == ["ALREADY_STUDYING"]
+    # In this term it is only being studied.
+    assert "ADDED_COURSE_PREREQUISITES_UNMET" in refused("ER301", NOW)
+    assert "ALREADY_STUDYING" not in refused("ER201", NOW)
+
+
+@pytest.mark.parametrize("together", [False, True])
+def test_a_course_that_must_be_taken_is_judged_by_it_too(together: bool) -> None:
+    _follow("ER301", "ER201")
+    # Passed long ago, and left out of the registrar's total. The plan has its three hours.
+    plan._plan("ER101", "Course ER101", 3, 1)
+    long_ago = Course.objects.create(course_code="ER101", description="ER101", credit_hours=3)
+    StudentCourse.objects.create(student_id=SID, course=long_ago, status="passed")
+    Prerequisite.objects.filter(course_code="ER490").update(prerequisite_course_code="21(HOURS)")
+    baseline = _forecast(NEXT, REGISTERED_TIMETABLE)
+
+    def require(code: str) -> dict:
+        report = build_graduation_must_have_scenario(
+            SID,
+            YEAR,
+            NEXT,
+            baseline_report=baseline,
+            must_have_courses=[code],
+            allow_same_term_direct_prerequisites=together,
+        )
+        return report["what_if"]
+
+    for code in ("ER301", "ER490"):
+        what_if = require(code)
+        assert what_if["validation_errors"] == []
+        assert [course["code"] for course in what_if["added_must_have_courses"]] == [code]
+        # ER201 is not taken again beside it, though the two may stand in one term.
+        assert what_if["auto_added_prerequisites"] == []
+    assert require("ER201")["validation_errors"] == [
+        {"kind": "ALREADY_STUDYING", "course_code": "ER201"}
+    ]
+    # Hours that are in no row of the plan count too: the registrar's total alone has them.
+    Student.objects.filter(student_id=SID).update(total_earned_credits=10)
+    Prerequisite.objects.filter(course_code="ER490").update(prerequisite_course_code="28(HOURS)")
+    assert require("ER490")["validation_errors"] == []
+
+
 def test_an_elective_taken_now_keeps_the_name_it_has_now() -> None:
     """ER1 is ER463 this term, and another course in the next."""
     other = ElectiveCourse.objects.create(
@@ -167,21 +241,54 @@ def test_an_elective_taken_now_keeps_the_name_it_has_now() -> None:
     assert names(named["rows"][0]) == ["ER470"]
 
 
-@pytest.mark.parametrize("language", ["en", "ar"])
-def test_the_staff_page_names_the_courses_it_counts_on(language: str) -> None:
+def _staff_page(language: str, **asked: str) -> str:
     ensure_role_groups()
-    user = User.objects.create_user(username="next-term-staff")
+    user, _ = User.objects.get_or_create(username="next-term-staff")
     user.groups.add(Group.objects.get(name=ROLE_SUPER_ADMIN))
     client = Client(SERVER_NAME="localhost", headers={"accept-language": language})
     client.force_login(user)
+    page = client.get(f"/graduation-planning/students/{SID}/", asked).content.decode()
+    assert f'<html lang="{language}"' in page
+    return page
 
+
+@pytest.mark.parametrize("language", ["en", "ar"])
+def test_the_staff_page_names_the_courses_it_counts_on(language: str) -> None:
     def counted_on(baseline: str) -> set[str] | None:
-        address = f"/graduation-planning/students/{SID}/"
-        page = client.get(address, {"baseline": baseline}).content.decode()
-        assert f'<html lang="{language}"' in page
+        page = _staff_page(language, baseline=baseline)
         said = re.search(r' id="agStudiedNow">(.*?)</p>', page, re.S)
         return set(re.findall(r"<bdi[^>]*>([^<]+)</bdi>", said[1])) if said else None
 
     assert counted_on("recommended_current_term") == {f"{YEAR}/{NOW}", *TAKEN_NOW}
     # What the student is registered in now starts now.
     assert counted_on("registered_timetable") is None
+
+
+@pytest.mark.parametrize(
+    ("language", "taken", "refused"),
+    [
+        (
+            "en",
+            "Being taken now",
+            "ER201 is being taken now, and is assumed passed before the starting term.",
+        ),
+        (
+            "ar",
+            "يدرسه الآن",
+            "يدرس الطالب ER201 الآن، وهو مفترض الاجتياز قبل فصل البداية.",
+        ),
+    ],
+)
+def test_the_staff_page_offers_no_course_that_is_taken_now(
+    language: str, taken: str, refused: str
+) -> None:
+    def offered(page: str) -> tuple[bool, bool]:
+        """Whether ER201 can be picked, and whether the page says that it is taken now."""
+        option = re.search(r'<option value="ER201"([^>]*)>(.*?)</option>', page, re.S)
+        return "disabled" not in option[1], taken in option[2]
+
+    page = _staff_page(language, baseline="recommended_current_term", must_have="ER201")
+    assert (offered(page), refused in page) == ((False, True), True)
+    # In this term's own forecast it is among the courses the forecast starts with.
+    page = _staff_page(language, baseline="registered_timetable")
+    assert (offered(page), refused in page) == ((False, False), False)

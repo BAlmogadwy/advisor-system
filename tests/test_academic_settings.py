@@ -47,8 +47,8 @@ def test_running_postgres_worker_observes_web_saves(admin_client, tmp_path):
         initargs=(connection.settings_dict, tmp_path / "worker-defaults.json"),
     ) as worker:
         for values in (
-            {"academic_year": 1450, "term": 2, "currentYear": 1449, "currentTerm": 0},
-            {"academic_year": 1451, "term": 0, "currentYear": 1450, "currentTerm": 3},
+            {"academic_year": 1450, "term": 2, "currentYear": 1449, "currentTerm": 1},
+            {"academic_year": 1451, "term": 1, "currentYear": 1450, "currentTerm": 3},
         ):
             response = admin_client.post(url, values, content_type="application/json")
             assert response.status_code == 200
@@ -71,7 +71,7 @@ def test_settings_permissions_and_omitted_current_term(client, django_user_model
     user = django_user_model.objects.create_user(username="advisor")
     client.force_login(user)
     initial = load_defaults()
-    payload = {"academic_year": 1451, "term": 0}
+    payload = {"academic_year": 1451, "term": 3}
     assert client.post(url, payload, content_type="application/json").status_code == 403
     assert load_defaults() == initial
 
@@ -84,11 +84,19 @@ def test_settings_permissions_and_omitted_current_term(client, django_user_model
 @pytest.mark.django_db
 @pytest.mark.parametrize(
     ("field", "value"),
-    [("academic_year", 1399), ("term", 4), ("currentYear", 1601), ("currentTerm", -1)],
+    [
+        ("academic_year", 1399),
+        ("term", 4),
+        ("currentYear", 1601),
+        ("currentTerm", -1),
+        # No section is of a term 0, so every page would be empty.
+        ("term", 0),
+        ("currentTerm", 0),
+    ],
 )
 def test_invalid_setting_preserves_saved_values(admin_client, field, value):
     url = reverse("settings_defaults")
-    saved = {"academic_year": 1451, "term": 0, "currentYear": 1450, "currentTerm": 3}
+    saved = {"academic_year": 1451, "term": 2, "currentYear": 1450, "currentTerm": 3}
     assert admin_client.post(url, saved, content_type="application/json").status_code == 200
     invalid = {**saved, field: value}
     assert admin_client.post(url, invalid, content_type="application/json").status_code == 400

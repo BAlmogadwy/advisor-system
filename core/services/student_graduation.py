@@ -663,6 +663,8 @@ class TakenNow(NamedTuple):
     courses: list[dict]
     #: The elective rows of the plan they are counted for.
     filling: RowFilling
+    #: The codes of those that have one, though they are still registered.
+    ended: set[str]
 
 
 def taken_now(
@@ -696,6 +698,7 @@ def taken_now(
     }
     # A section may call its course CODE::NAME. The record knows it by the code alone.
     courses = [one for one in registered if one["code"].partition("::")[0] not in over]
+    codes = {one["code"].partition("::")[0] for one in registered}
     return TakenNow(
         courses,
         elective_rows_filled(
@@ -707,6 +710,7 @@ def taken_now(
             passed=passed,
             query_cache=query_cache,
         ),
+        codes & over,
     )
 
 
@@ -734,7 +738,7 @@ def record_by_then(
     key = ("record_by_then", int(student_id), *now)
     known = query_cache.get(key) if query_cache is not None else None
     if not isinstance(known, tuple):
-        current, filling = taken_now(
+        current, filling, _ended = taken_now(
             student_id,
             program=program,
             plan_rows=plan_rows,
@@ -755,6 +759,53 @@ def record_by_then(
         earned + sum(int(plan_rows[code]["credits"] or 0) for code in new),
         [dict(course) for course in studied],
     )
+
+
+def _start_of_a_scenario(
+    student_id: int,
+    year: int | str,
+    term: int | str,
+    *,
+    program: str,
+    query_cache: dict[object, object] | None = None,
+) -> tuple[set[str], RecordByThen]:
+    """What is passed today, and the record a change of that term's courses is judged by.
+
+    It is the record the forecast of the term starts from: a course being studied now opens
+    others by then, its hours count, and it cannot be added.
+    """
+    from core.models import Student
+
+    passed, _studying = _passed_and_studying(student_id, query_cache)
+    key = ("earned_credits", int(student_id))
+    earned = query_cache.get(key) if query_cache is not None else None
+    if not isinstance(earned, int):
+        earned = int(
+            Student.objects.filter(student_id=student_id)
+            .values_list("total_earned_credits", flat=True)
+            .first()
+            or 0
+        )
+        if query_cache is not None:
+            query_cache[key] = earned
+    return passed, record_by_then(
+        student_id,
+        year,
+        term,
+        program=program,
+        plan_rows=_programme_plan_rows(program, query_cache),
+        passed=passed,
+        earned=earned,
+        query_cache=query_cache,
+    )
+
+
+def _not_to_be_taken(code: str, passed: set[str], start: RecordByThen) -> str | None:
+    """Why a course cannot be added to a term that starts with this record, if it cannot."""
+    if code in passed:
+        return "ALREADY_PASSED"
+    studied = {str(course.get("code") or "").partition("::")[0] for course in start.studied}
+    return "ALREADY_STUDYING" if code in start.passed | studied else None
 
 
 def _hours_by_code(courses: list[dict]) -> dict[str, int]:
@@ -1614,6 +1665,8 @@ def _compare_reports(baseline: dict, scenario: dict, removed_codes: list[str]) -
 def _prepare_current_term_changes(
     *,
     student_id: int,
+    year: int,
+    term: int,
     program: str,
     baseline: dict,
     remove_codes: list[str],
@@ -1623,22 +1676,16 @@ def _prepare_current_term_changes(
     strict_added_course_hour_gates: bool = False,
     query_cache: dict[object, object] | None = None,
 ) -> dict:
-    from core.models import Course, ProgrammeRequirement, Student
+    from core.models import Course, ProgrammeRequirement
 
     errors: list[dict] = []
     requested_add_codes = list(add_codes)
     baseline_courses = baseline.get("planning_baseline_courses_assumed_passed") or []
     baseline_by_code = {course["code"]: dict(course) for course in baseline_courses}
-
-    passed_key = ("passed_and_studying", int(student_id))
-    cached_status = query_cache.get(passed_key) if query_cache is not None else None
-    if isinstance(cached_status, tuple):
-        actual_passed, _actual_studying = cached_status
-    else:
-        actual_passed, _actual_studying = get_student_passed_and_studying(student_id)
-        if query_cache is not None:
-            query_cache[passed_key] = (actual_passed, _actual_studying)
-    actual_passed = {normalize_code(code) for code in actual_passed if normalize_code(code)}
+    passed_today, start = _start_of_a_scenario(
+        student_id, year, term, program=program, query_cache=query_cache
+    )
+    actual_passed = start.passed
 
     plan_key = ("scenario_plan_rows", program.strip().upper())
     cached_plan_rows = query_cache.get(plan_key) if query_cache is not None else None
@@ -1745,8 +1792,8 @@ def _prepare_current_term_changes(
     for code in effective_add_codes:
         if code in baseline_by_code and code not in remove_codes:
             errors.append({"kind": "ALREADY_IN_CURRENT_TIMETABLE", "course_code": code})
-        if code in actual_passed:
-            errors.append({"kind": "ALREADY_PASSED", "course_code": code})
+        if kind := _not_to_be_taken(code, passed_today, start):
+            errors.append({"kind": kind, "course_code": code})
 
     course_key = ("scenario_course_rows", program.strip().upper())
     cached_course_rows = query_cache.get(course_key) if query_cache is not None else None
@@ -1812,27 +1859,20 @@ def _prepare_current_term_changes(
             }
         )
 
-    earned_key = ("earned_credits", int(student_id))
-    cached_earned = query_cache.get(earned_key) if query_cache is not None else None
-    if isinstance(cached_earned, int):
-        earned = cached_earned
-    else:
-        earned = int(
-            Student.objects.filter(student_id=student_id)
-            .values_list("total_earned_credits", flat=True)
-            .first()
-            or 0
-        )
-        if query_cache is not None:
-            query_cache[earned_key] = earned
-
     # This is a PROJECTION -- "if these courses were placed next term" -- not a
     # registration decision, so it must read credits on the same basis the
     # simulator does.  Left on the registrar aggregate alone it contradicted the
     # forecast outright on a zero-slack gate: the forecast placed the co-op and
     # reported graduation while this validator refused the very same course for
     # want of the very same credits, both on one adviser screen.
-    earned = scenario_effective_credits(earned, int(baseline.get("passed_credits_in_plan") or 0))
+    earned = scenario_effective_credits(
+        start.earned,
+        int(baseline.get("passed_credits_in_plan") or 0)
+        + sum(
+            int(plan_rows[code].get("credit_hours") or 0)
+            for code in (start.passed - passed_today) & plan_rows.keys()
+        ),
+    )
 
     if allow_same_term_direct_prerequisites:
         current_codes = {
@@ -1988,6 +2028,8 @@ def _evaluate_current_term_changes(
 ) -> dict:
     prepared = _prepare_current_term_changes(
         student_id=student_id,
+        year=year,
+        term=term,
         program=str(baseline.get("program") or ""),
         baseline=baseline,
         remove_codes=remove_codes,
@@ -2186,15 +2228,9 @@ def build_graduation_must_have_scenario(
             }
         )
 
-    passed_key = ("passed_and_studying", int(student_id))
-    cached_status = query_cache.get(passed_key)
-    if isinstance(cached_status, tuple):
-        raw_passed, raw_studying = cached_status
-    else:
-        raw_passed, raw_studying = get_student_passed_and_studying(student_id)
-        query_cache[passed_key] = (raw_passed, raw_studying)
-    actual_passed = {normalize_code(code) for code in raw_passed if normalize_code(code)}
-
+    passed_today, start = _start_of_a_scenario(
+        student_id, year, term, program=program, query_cache=query_cache
+    )
     for code in requested_codes:
         plan_row = plan_rows.get(code)
         if plan_row is None:
@@ -2203,8 +2239,8 @@ def build_graduation_must_have_scenario(
             validation_errors.append(
                 {"kind": "MUST_HAVE_ELECTIVE_PLACEHOLDER", "course_code": code}
             )
-        elif code in actual_passed:
-            validation_errors.append({"kind": "ALREADY_PASSED", "course_code": code})
+        elif kind := _not_to_be_taken(code, passed_today, start):
+            validation_errors.append({"kind": kind, "course_code": code})
 
     already_rows = [
         dict(baseline_by_code[code]) for code in requested_codes if code in baseline_by_code
@@ -2229,6 +2265,8 @@ def build_graduation_must_have_scenario(
     )
     prepared = _prepare_current_term_changes(
         student_id=student_id,
+        year=year,
+        term=term,
         program=program,
         baseline=baseline,
         remove_codes=[],
@@ -2310,6 +2348,8 @@ def build_graduation_must_have_scenario(
     working_baseline["planning_baseline_courses_assumed_passed"] = retained_baseline
     final_prepared = _prepare_current_term_changes(
         student_id=student_id,
+        year=year,
+        term=term,
         program=program,
         baseline=working_baseline,
         remove_codes=[],

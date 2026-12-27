@@ -24,6 +24,7 @@ import random
 import re
 import threading
 from argparse import ArgumentParser
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, NotRequired, TypedDict
 
@@ -282,11 +283,12 @@ def _parse_and_validate_student_response(
         **timetable_info,
         "current_registered_credits": current_registered_credits,
     }
-    structured_course_codes = {
-        normalize_code(f"{row['course_code']}{row['course_number']}")
+    hours_of_the_week = {
+        normalize_code(f"{row['course_code']}{row['course_number']}"): int(row["credits"])
         for bucket in ("rows", "unscheduled")
         for row in validated_timetable[bucket]
     }
+    structured_course_codes = set(hours_of_the_week)
     if (
         not structured_course_codes
         and validated_timetable["schedule_state"] != "confirmed_empty_current_schedule"
@@ -298,6 +300,7 @@ def _parse_and_validate_student_response(
         "profile": profile,
         "timetable_info": timetable_info,
         "current_course_codes": structured_course_codes,
+        "hours_of_the_week": hours_of_the_week,
         "validated_timetable": validated_timetable,
     }
 
@@ -309,16 +312,28 @@ def _parse_and_validate_student_response(
 _db_lock = threading.Lock()
 
 
+def _the_next_term_is_here() -> bool:
+    """Whether it is planned beside the running one, or has its sections on file already."""
+    _now, following = real_sections.open_terms()
+    return following == real_sections.planned() or following in real_sections.terms_on_file()
+
+
 def _studied_until_its_result(
-    sid: int, program: str, study_data: list[dict[str, Any]]
+    sid: int,
+    program: str,
+    study_data: list[dict[str, Any]],
+    week: Mapping[str, int] | None = None,
 ) -> tuple[set[str], dict[str, Any]]:
     """What the student still studies of the running term, and the hours of it.
 
-    Read from a study plan while the timetable beside it is of another term. A course being
-    taken again shows the mark of the time before, so only a result that was not there before is
-    one of this term. An elective's is posted under the plan's own row for it, so it ends the
-    course outside the plan that is counted for that row. The hours are left out as long as no
-    result has come: they are then what they were.
+    ``week`` has the courses of the running term with their hours, where the page shows that
+    term. Without it the timetable is of another term, and what is on file is asked. The hours are
+    then left out as long as no result has come: they are what they were.
+
+    A course being taken shows no letter, and one being taken again shows the mark of the time
+    before. So a letter, or another mark, is a result of this term. An elective's is posted under
+    the plan's own row for it, so it ends the course outside the plan that is counted for that
+    row. What has ended stays ended, though the portal may keep it in the week.
     """
     from core.models import Student, StudentCourse
     from core.services.course_classifier import UNSAT_LETTER_GRADES, parse_course_result
@@ -332,16 +347,23 @@ def _studied_until_its_result(
             "course__course_code", "status", "grade", "mark"
         )
     }
-    studied = {code for code, (status, _grade, _mark) in stored.items() if status == "studying"}
+    studied = (
+        {code for code, (status, _grade, _mark) in stored.items() if status == "studying"}
+        if week is None
+        else set(week)
+    )
     came: set[str] = set()
     unsat: set[str] = set()
     for course in study_data:
         code = normalize_code(f"{course['dept']} {course['no']}")
         result = parse_course_result(course)
-        status, *before = stored.get(code, ("", "", None))
-        if result["outcome"] and status != "passed" and [result["grade"], result["mark"]] != before:
+        status, letter, mark = stored.get(code, ("", "", None))
+        new = result["mark"] != mark or (
+            result["grade"] and (result["grade"] != letter or code in studied)
+        )
+        if result["outcome"] and status != "passed" and new:
             (unsat if result["grade"] in UNSAT_LETTER_GRADES else came).add(code)
-    if not studied or not came | unsat:
+    if week is None and (not studied or not came | unsat):
         return studied, {}
 
     plan_rows = _programme_plan_rows(program, None)
@@ -358,6 +380,9 @@ def _studied_until_its_result(
         code.partition("::")[0]
         for code in came | unsat | courses_of_rows(now.filling, electives, plan_rows)
     }
+    if week is not None:
+        left = studied - over - now.ended
+        return left, {"current_registered_credits": sum(week[code] for code in left)}
     hours = sum(one["credits"] for one in now.courses if one["code"].partition("::")[0] in over)
     registered = (
         Student.objects.filter(student_id=sid)
@@ -407,9 +432,11 @@ def _process_student(
     study_plan_codes = {normalize_code(f"{c['dept']} {c['no']}") for c in study_data}
     running = real_sections.running()
     empty = validated_timetable["schedule_state"] == "confirmed_empty_current_schedule"
-    # An empty answer names no term. While the next one is planned beside the running one, it may
-    # be the next one's, where the student has not registered yet: the running one keeps all it has.
-    not_used = empty and of == running and real_sections.planned() != running
+    # This page is asked of the running term, and the next one is here beside it.
+    beside = of == running and _the_next_term_is_here()
+    # An empty answer names no term. It may then be the next one's, where the student has not
+    # registered yet: the running one keeps all it has.
+    not_used = empty and beside
 
     # ── Serialize all DB writes (SQLite single-writer) ─────
     with _db_lock, transaction.atomic():
@@ -417,6 +444,10 @@ def _process_student(
             # Being studied, and registered for now, is said of the running term, and this page is
             # not about it. Its results are: a course whose result has come is studied no longer.
             current_course_codes, tt_info = _studied_until_its_result(sid, program, study_data)
+        elif beside:
+            current_course_codes, tt_info = _studied_until_its_result(
+                sid, program, study_data, parsed["hours_of_the_week"]
+            )
         classification = classify_courses(study_data, current_course_codes)
         defaults = {
             "registration_no": student_id,

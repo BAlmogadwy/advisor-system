@@ -261,6 +261,69 @@ def test_exact_term_mapping_resolves_versioned_programme_placeholder() -> None:
     )
 
 
+def test_a_course_that_is_over_stands_for_no_row() -> None:
+    """The next term is planned and the results come: CS1 has one, and CS403 is no longer
+    studied, though the portal keeps it in the week."""
+    student_id = 990_308
+    save_defaults(1448, 2, 1448, 1)
+    Student.objects.create(
+        student_id=student_id,
+        registration_no=str(student_id),
+        name="Elective with a result",
+        program="CS2",
+        section="M",
+    )
+    elective = ElectiveCourse.objects.create(
+        course_code="CS403", course_name="CS403", programme="CS", credit_hours=3
+    )
+    for row, term in (("CS1", 7), ("CS2", 8)):
+        ProgrammeRequirement.objects.create(
+            program="CS2", course_code=row, programme_term=term, credit_hours=3
+        )
+        ElectiveTermMapping.objects.create(
+            academic_year="1448",
+            term=1,
+            programme="CS",
+            placeholder_code=row,
+            elective=elective,
+        )
+    for code, status, grade, mark in (
+        ("CS1", "failed", "F", 30),
+        ("CS2", "not_taken", "", None),
+        ("CS403", "not_taken", "", None),
+    ):
+        StudentCourse.objects.create(
+            student_id=student_id,
+            course=Course.objects.create(course_code=code, department="CS"),
+            status=status,
+            grade=grade,
+            mark=mark,
+        )
+    StudentTermSection.objects.create(
+        student_id=student_id,
+        academic_year="1448",
+        term="1",
+        term_section=_section("CS403", "M2"),
+        source="scraper_timetable",
+    )
+
+    def rows() -> dict[str, str]:
+        return dict(
+            StudentCourse.objects.filter(student_id=student_id).values_list(
+                "course__course_code", "status"
+            )
+        )
+
+    before = rows()
+    assert resolve_elective_placeholders("CS2", student_ids=[student_id])["total_updates"] == 0
+    assert rows() == before
+
+    # While it is studied it stands for the row that is due first.
+    StudentCourse.objects.filter(course__course_code="CS403").update(status="studying")
+    assert resolve_elective_placeholders("CS2", student_ids=[student_id])["total_updates"] == 1
+    assert rows() == {**before, "CS1": "studying", "CS403": "studying"}
+
+
 def test_without_a_named_snapshot_the_next_term_does_not_undo_what_is_being_studied() -> None:
     """The next term's electives are not mapped yet when its first registrations arrive."""
     student_id = 990_307

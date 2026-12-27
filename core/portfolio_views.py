@@ -423,6 +423,9 @@ def _admin_graduation_plan_options(
         for course in (baseline_report or {}).get("planning_baseline_courses_assumed_passed", [])
         if isinstance(course, dict)
     }
+    # Named by a forecast of a later term alone: it counts them as passed by then.
+    studied = (baseline_report or {}).get("studied_before_planning_baseline") or {}
+    studied_codes = {normalize_code(course["code"]) for course in studied.get("courses") or []}
     options: list[dict] = []
     for row in requirements:
         code = normalize_code(row.get("course_code"))
@@ -433,6 +436,8 @@ def _admin_graduation_plan_options(
             status = "passed"
         elif code in baseline_codes:
             status = "starting_source"
+        elif code in studied_codes:
+            status = "studied_now"
         elif placeholder:
             status = "elective_placeholder"
         else:

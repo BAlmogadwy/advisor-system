@@ -36,6 +36,11 @@ Classes of 1448/2 start after the break. **Confirm the day with the owner**: it 
 2. The page works as before the release. Accept the release. Going back to an older program is
    easy up to here, and not after step 1.
 3. A fresh backup, online and locally. The pages of step 1 ask for one.
+4. **No student's page is read from the first results on until the planning term has moved** (step 1.4).
+   While only one term is here, its timetable alone says what is studied, whatever result has come.
+   An elective would then stay studied after its result, and the plans of 1448/2 would count on it once
+   more. And once the portal shows 1448/2, a student who has not registered there yet has an empty
+   page: it would empty their week of 1448/1.
 
 ## Step 1: the next term is planned
 
@@ -56,15 +61,16 @@ students' pages are read, and it can only register a student in a section it kno
    changes and asks before it saves.
 5. **Look at the pages**: a student's home page has the week of 1448/1 and a card for 1448/2; the
    planner offers sections of 1448/2 only; "Missing High Priority" and the graduation page name 1448/2.
+   "Move students" stays with 1448/1 until the first registration of 1448/2 is on file.
 
 ### Reading the students between the two steps
 
 A run reads one term ([which term a run reads](STUDENT-SCRAPER-OPERATIONS.md#which-term-a-run-reads)).
 The portal shows one timetable for a student. Read one student first to see which term it shows now.
 
-- **While it still shows 1448/1**, run it without `--term`, as before. The portal may take a course out
-  of the timetable once its result is in. So the last such run belongs before the first results, and
-  the exam lists of saved timetables are made before any later one.
+- **While it still shows 1448/1**, run it without `--term`, as before. A course whose result has come is
+  no longer studied, though it stays registered for the exam lists. The portal may take it out of the
+  timetable, and then it leaves those lists too: make the lists of saved timetables before such a run.
 - **Once it shows 1448/2**, run it with `--year 1448 --term 2`. It adds the registrations of 1448/2 and
   leaves those of 1448/1 alone. The results on the page are taken: a course passed is passed, and a
   course failed is no longer counted as done by the next term.

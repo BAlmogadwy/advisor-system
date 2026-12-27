@@ -12,6 +12,7 @@ from core.models import (
     Student,
     StudentCourse,
     StudentTermSection,
+    TermSection,
 )
 from core.services.academic_settings import save_defaults
 from core.services.real_sections import Term
@@ -142,8 +143,19 @@ def test_an_empty_page_beside_the_next_term_empties_nothing(start) -> None:
 
     assert result["schedule_state"] == scrape_students.EMPTY_NOT_USED
     assert _facts() == start
-    # With one term open it can only be that one's.
+    # The sections of the next term come before anybody plans with them.
     save_defaults(1448, 1, 1448, 1)
+    section = TermSection.objects.create(
+        academic_year="1448", term="2", course_key="VX102", course_code="VX", section="M1"
+    )
+    result = _read(_plan(101, 102), _confirmed_empty_timetable_html(), NOW)
+    assert result["schedule_state"] == scrape_students.EMPTY_NOT_USED
+    assert _facts() == start
+    # With one term open it can only be that one's. What is on file of the term before is history.
+    section.delete()
+    TermSection.objects.create(
+        academic_year="1447", term="2", course_key="VX102", course_code="VX", section="M1"
+    )
     _read(_plan(101, 102), _confirmed_empty_timetable_html(), NOW)
     assert (_facts()["registered"], _facts()["hours"]) == ([], 0)
 
@@ -201,18 +213,67 @@ def test_a_course_failed_and_registered_in_again_between_two_readings(start) -> 
 
 
 @pytest.mark.parametrize(
+    ("of", "week", "hours"),
+    # The portal may keep a course in the week of the running term after its result has come.
+    [(NEXT, ("2", 102), 15), (NOW, ("1", 101), 3)],
+)
+@pytest.mark.parametrize(
     ("letter", "mark", "status"),
     [("", "40", "studying"), ("F", "40", "failed"), ("F", "45", "failed"), ("C", "70", "passed")],
 )
-def test_the_mark_of_the_time_before_is_no_result_of_now(start, letter, mark, status) -> None:
+def test_the_mark_of_the_time_before_is_no_result_of_now(
+    start, letter, mark, status, of, week, hours
+) -> None:
     """A course being taken again shows its old mark, without a letter."""
     StudentCourse.objects.filter(student_id=_STUDENT_ID, course__course_code="VX101").update(
         mark=40
     )
-    _read(_result(_plan(101, 102), 101, letter, mark), _week("2", 102), NEXT)
+    for _reading in ("the first", "one more"):
+        _read(_result(_plan(101, 102), 101, letter, mark), _week(*week), of)
 
-    assert _stored() == (status, letter, float(mark))
-    assert _facts()["hours"] == (15 if status == "studying" else 0)
+        assert _stored() == (status, letter, float(mark))
+        assert _facts()["hours"] == (hours if status == "studying" else 0)
+        # It stays registered: who sat in it is asked for the exams.
+        assert _facts()["registered"][0] == start["registered"][0]
+
+
+@pytest.mark.parametrize(("of", "week"), [(NEXT, ("2", 102)), (NOW, ("1", 101))])
+def test_a_result_that_was_read_before_the_next_term_came_ends_its_course_too(
+    start, of, week
+) -> None:
+    """With one term open the week alone says what is studied, and the letter is written down."""
+    page = _result(_plan(101, 102), 101, "F", "45")
+    save_defaults(1448, 1, 1448, 1)
+    _read(page, _week("1", 101), NOW)
+    assert _stored() == ("studying", "F", 45.0)
+
+    save_defaults(1448, 2, 1448, 1)
+    _read(page, _week(*week), of)
+    assert _stored() == ("failed", "F", 45.0)
+
+
+def test_a_course_of_the_week_that_was_not_on_file_is_studied(start) -> None:
+    """Failed long ago and taken again, but registered since the last reading."""
+    StudentCourse.objects.filter(student_id=_STUDENT_ID, course__course_code="VX102").update(
+        status="failed", grade="F", mark=40
+    )
+    page = _result(_plan(101, 102), 102, "", "40")
+    for _reading in ("the first", "one more"):
+        _read(page, _week("1", 102), NOW)
+
+        assert (_stored(102), _stored()) == (("studying", "", 40.0), ("not_taken", "", None))
+        assert _facts()["hours"] == 3
+
+
+def test_on_the_first_day_the_week_alone_says_what_is_studied(start) -> None:
+    """Failed in the term before, and registered in again for the one that runs now."""
+    page = _result(_plan(101, 102), 101, "F", "45")
+    _read(page, _week("2", 101), NEXT)
+    assert _stored() == ("failed", "F", 45.0)
+    save_defaults(1448, 2, 1448, 2)
+    _read(page, _week("2", 101), NEXT)
+
+    assert (_stored(), _facts()["hours"]) == (("studying", "F", 45.0), 3)
 
 
 KIND = {102: "University Elective", 103: "University Elective", 104: "Free Elective"}
@@ -239,16 +300,21 @@ def electives() -> str:
     page = _plan(101)
     for number in KIND:
         page = _result(page, number, "", "")
-    week = _week("1", 101)
-    row = week[week.rindex("<tr>") : week.rindex("</table>")]
-    other = row.replace("<td>VX</td><td>101</td>", "<td>GS</td><td>110</td>").replace("09:", "13:")
-    week = week.replace(row, row + other.replace("10:15", "14:15"))
-    _read(page, week.replace("<td>3</td></tr>", "<td>6</td></tr>", 1), NOW)
+    _read(page, _week_of_both(), NOW)
     Student.objects.filter(student_id=_STUDENT_ID).update(current_registered_credits=15)
     save_defaults(1448, 2, 1448, 1)
     assert _studied() == {"VX101", "GS110"}
     assert _done_by_then() == ({"VX101", "VX102"}, 6)
     return page
+
+
+def _week_of_both() -> str:
+    """The week of the running term with VX101 and GS110, three hours each."""
+    week = _week("1", 101)
+    row = week[week.rindex("<tr>") : week.rindex("</table>")]
+    other = row.replace("<td>VX</td><td>101</td>", "<td>GS</td><td>110</td>").replace("09:", "13:")
+    week = week.replace(row, row + other.replace("10:15", "14:15"))
+    return week.replace("<td>3</td></tr>", "<td>6</td></tr>", 1)
 
 
 def _studied() -> set[str]:
@@ -289,10 +355,22 @@ def test_an_elective_ends_with_the_result_of_its_row(electives, row) -> None:
     assert _done_by_then() == ({"VX101", f"VX{row}"}, 6)
 
 
-def test_a_failed_elective_leaves_its_row_open(electives) -> None:
-    _read(_result(electives, 102, "F", "30"), _week("2", 101), NEXT)
+def test_an_elective_that_ended_stays_ended_while_the_portal_shows_it(electives) -> None:
+    """The result is not under its own code, and at the second reading it is no news."""
+    for _reading in ("the first", "one more"):
+        _read(_result(electives, 102, "B", "82"), _week_of_both(), NOW)
 
-    assert (_studied(), _stored(102)) == ({"VX101"}, ("failed", "F", 30.0))
+        assert (_studied(), _facts()["hours"]) == ({"VX101"}, 3)
+        assert _done_by_then() == ({"VX101", "VX102"}, 6)
+    assert [course for *_term, course in _facts()["registered"]] == ["GS110", "VX101"]
+
+
+@pytest.mark.parametrize(("letter", "mark"), [("F", "30"), ("DN", "")])
+def test_a_failed_elective_leaves_its_row_open(electives, letter, mark) -> None:
+    _read(_result(electives, 102, letter, mark), _week("2", 101), NEXT)
+
+    result = ("failed", letter, float(mark) if mark else None)
+    assert (_studied(), _stored(102)) == ({"VX101"}, result)
     assert _done_by_then() == ({"VX101"}, 3)
 
 
