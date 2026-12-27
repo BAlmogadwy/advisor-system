@@ -217,6 +217,7 @@ from .student_auth_views import (
     student_otp_verify_view,
     student_plan_map_view,
 )
+from .student_test_sign_in_views import student_test_sign_in_view
 from .student_timetable_feedback_actions import (
     feedback_confirm_view,
     feedback_follow_up_view,
@@ -349,6 +350,8 @@ urlpatterns = [
         dev_student_advisor_v21_lab_view,
         name="dev_student_advisor_v21_lab",
     ),
+    # Not found unless STUDENT_TEST_SIGN_IN_USERS names the account.
+    path("ops/open-as-student/", student_test_sign_in_view, name="student_test_sign_in"),
     path(
         "student/",
         login_required(student_home_view, login_url="student_login"),

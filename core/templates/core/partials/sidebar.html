@@ -320,6 +320,12 @@
           <span class="nav-t">{% if LANGUAGE_CODE == 'ar' %}إدارة قاعدة البيانات{% else %}DB Admin Panel{% endif %}</span>
         </a>
         {% endif %}
+        {% if can_open_as_student %}
+        <a class="nav-a nav-link" href="/ops/open-as-student/" tabindex="0">
+          <span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M16 11l2 2 4-4"/></svg></span>
+          <span class="nav-t">{% if LANGUAGE_CODE == 'ar' %}فتح صفحات طالب{% else %}Open as a student{% endif %}</span>
+        </a>
+        {% endif %}
       </div>
     </div>
     {% endif %}
@@ -361,6 +367,12 @@
           <span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M21 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4z"/><path d="M8 9h8M8 13h5"/></svg></span>
           <span class="nav-t">{% if LANGUAGE_CODE == 'ar' %}اسأل مرشد التخطيط الأكاديمي{% else %}Ask the planning adviser{% endif %}</span>
         </a>
+        {% if can_open_as_student %}{# Only in a session a tester opened: no student sees it. #}
+        <a class="nav-a nav-link" href="/ops/open-as-student/" tabindex="0">
+          <span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M16 11l2 2 4-4"/></svg></span>
+          <span class="nav-t">{% if LANGUAGE_CODE == 'ar' %}اختيار طالب آخر{% else %}Choose another student{% endif %}</span>
+        </a>
+        {% endif %}
       </div>
     </div>
     {% endif %}{# /role navigation #}

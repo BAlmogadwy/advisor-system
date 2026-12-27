@@ -95,8 +95,17 @@ def get_sidebar_context(request: HttpRequest) -> dict[str, object]:
         # closed "Advising" section and a phone's menu button.
         "advising_waiting": requests_waiting + feedback_waiting + cases_waiting,
         **({} if access is None else menu.flags(access)),
+        # Only for the accounts a setting names; no query while it is empty.
+        "can_open_as_student": _may_open_as_student(request),
         "my_roles": [] if access is None else role_list(access, arabic=is_arabic(request)),
     }
+
+
+def _may_open_as_student(request: HttpRequest) -> bool:
+    # Imported here: that page draws this sidebar.
+    from core.student_test_sign_in_views import tester_of
+
+    return tester_of(request) is not None
 
 
 def _unread_feedback(student_id: object) -> int:

@@ -308,6 +308,12 @@ STUDENT_ADVISOR_V21_ENABLED = os.getenv("STUDENT_ADVISOR_V21_ENABLED", "false").
 ALLOW_DEV_STUDENT_ADVISOR_LAB = (
     os.getenv("ALLOW_DEV_STUDENT_ADVISOR_LAB", "false").lower() == "true"
 )
+# Accounts (user names, with commas between) that may open the student pages as any
+# student, without an emailed code, to test them: /ops/open-as-student/. They must be
+# superusers too. Empty = off, and the address is not found.
+STUDENT_TEST_SIGN_IN_USERS = frozenset(
+    name.strip() for name in os.getenv("STUDENT_TEST_SIGN_IN_USERS", "").split(",") if name.strip()
+)
 # The semantic plan is one compact, forced-schema inference within the existing
 # V2 wall-clock budget. Its own cap prevents planning from consuming the answer
 # budget; the evidence-call ceiling remains STUDENT_ADVISOR_V2_MAX_TOOL_CALLS.
