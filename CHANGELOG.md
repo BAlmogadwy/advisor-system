@@ -18,6 +18,10 @@ and how each change was checked. How a change gets online is in
   term at a time. The steps, their order and the way back are in
   [docs/CHANGE-OF-TERM.md](docs/CHANGE-OF-TERM.md) (migrations `0100` and `0101`,
   ADR-024, #440).
+- **Repair in the split view: "Lectures only" works from a lab, too.** "Analyse move" looks for new
+  times for the section's lectures and leaves the lab where it is; it ended in "Repair analysis
+  failed". On the board, a time now shows the best of its options, and before one is applied the
+  question names every class that moves (#442).
 
 ## 21 to 27 December 2026
 
