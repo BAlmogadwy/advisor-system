@@ -52,7 +52,12 @@ from .services.planner_drafts import (
 )
 from .services.rate_limit import CONVERSATION, HISTORY, PLANNER_EDIT, PLANNING
 from .services.rate_limit import release as _refund_budget
-from .services.student_plan import StudentPlan, held_rows, read_plan
+from .services.student_plan import (
+    StudentPlan,
+    current_courses_will_be_done,
+    held_rows,
+    read_plan,
+)
 from .services.student_plan_page import (
     campus_facts,
     catalogue,
@@ -224,10 +229,9 @@ def _workspace_json(
         "registered_timetable": _public_timetable(registered_rows),
         "expected_timetable": _public_timetable(expected_rows),
         "timetable_kind": plan.held_kind,
-        # `TermSection` is a current recorded catalogue without term columns.
-        # Never let a planning-term label turn that into a claim that the section
-        # is offered in that term.
-        "section_catalog_term_known": False,
+        # The sections are those recorded for the draft's term. That one has a seat for the
+        # student is for the university portal to say.
+        "section_catalog_term_known": True,
         "clash_check_scope": "recorded_complete_meeting_times",
         "workspace_persistence": "temporary_draft",
         "registration_action": "student_manual_portal_only",
@@ -784,6 +788,7 @@ def student_planner_page(request: HttpRequest, draft_id: str):
             "draft_id": str(draft.id),
             "academic_year": draft.academic_year,
             "term": draft.term,
+            "later": current_courses_will_be_done(draft.academic_year, draft.term),
             "requests_on": requests_on,
             "can_send": requests.accepting_from(principal.student_id),
             "to_department": to_department,

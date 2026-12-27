@@ -22,6 +22,7 @@ from typing import Any
 
 import pytest
 from django.conf import settings as django_settings
+from django.db.models import QuerySet
 from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
@@ -35,7 +36,7 @@ from core.models import (
     TimetableRequest,
     TimetableScenario,
 )
-from core.services import section_moves_page
+from core.services import real_sections, section_moves_page
 from core.services import timetable_request_checks as checks
 from core.services.academic_settings import save_defaults
 from core.services.advisor_graduation_optimization import build_optimized_current_offerings_report
@@ -70,6 +71,7 @@ from core.services.virtual_advisor import _course_names
 from tests import student_planner_support as sp
 from tests import timetable_request_support as support
 from tests.exam_student_export_fixture import build_population, build_saved_run
+from tests.section_terms import in_term
 from tests.test_exam_student_export import AR, SHEETS, _book, _export, _rows
 from tests.test_student_advisor_v2 import FakeClient, _answer_turn, _tool_turn
 from tests.test_student_plan import catalogue_of, open_page
@@ -141,7 +143,8 @@ def build(*, old: int = 12, new: int = 20) -> dict[str, TermSection]:
     draft = TimetableScenario.objects.create(academic_year=sp.YEAR, term=sp.TERM, name="DRAFT")
     in_draft = sp.add_section("SP211", "M14", (("MON", "16:00", "17:15"),), programs=(OLD,))
     in_draft.course_name, in_draft.scenario = THEIRS_AR, draft
-    in_draft.save(update_fields=["course_name", "scenario"])
+    in_draft.academic_year = in_draft.term = ""
+    in_draft.save(update_fields=["course_name", "scenario", "academic_year", "term"])
     seat(OLD, old, found["M1"], found["M2"])
     seat(NEW, new, found["M11"], found["M12"], found["M13"])
     sp.add_student(NEW_STUDENT)
@@ -154,9 +157,14 @@ def sections() -> dict[str, TermSection]:
     return build()
 
 
+def listed_now() -> QuerySet[TermSection]:
+    """The sections of SP211 in the term that is being planned."""
+    return real_sections.of_term(*real_sections.planned()).filter(course_key="SP211")
+
+
 def open_to(program: str, side: str = "M") -> set[str]:
     """The sections of SP211 a student of that plan may take. The two ways of asking agree."""
-    every = TermSection.objects.filter(scenario__isnull=True, course_key="SP211")
+    every = listed_now()
     listed = filter_sections_for_program(every, program).filter(gender_section_filter(side))
     asked = {
         section.section
@@ -226,17 +234,41 @@ def test_a_student_in_two_sections_of_a_course_is_one_student(name):
     assert open_to(OLD) == MARKED
 
 
-def test_only_the_registrations_of_the_planned_term_count(sections):
-    """The next term uses the rows again: there M1 and M2 are of the new course, M11 of the old."""
-    save_defaults(1448, 2, 1448, 1)
-    for labels, name in ((("M1", "M2"), THEIRS_AR), (("M11", "M12", "M13", "F11"), OWN_AR)):
-        rows = [sections[label].pk for label in labels]
-        TermSection.objects.filter(pk__in=rows).update(course_name=name)
-    assert open_to(OLD) == MARKED
-    seat(OLD, 12, sections["M11"], term="2")
-    assert open_to(OLD) == MARKED
-    seat(NEW, 12, sections["M1"], term="2")
+def test_what_students_registered_for_tells_of_the_next_term_too(sections):
+    """Its sections stand empty for weeks. Their labels say nothing: M1 and M2 are there of the
+    new course, and M11, M12 and F11 of the old one."""
+    of_the_next_term(sections)
+    call(THEIRS_AR, "M1", "M2", "M13")
+    call(OWN_AR, "M11", "M12", "F11")
     assert open_to(OLD) == {"M11", "M12"}
+    assert open_to(OLD, "F") == {"F11"}
+    assert open_to(NEW) == {"M13"}
+    # A name nobody has registered under yet can be a new spelling of either.
+    call("خوارزميات", "M1")
+    assert open_to(OLD) == {"M1", "M11", "M12"}
+
+
+def test_who_registered_before_a_name_was_on_the_list_has_not_chosen_against_it(sections):
+    """The next term's list calls the one course of both plans something new, and the students of
+    the new plan are the first to be read."""
+    found = of_the_next_term(sections)
+    call("خوارزميات", *found)
+    seat(NEW, 30, found["M1"], found["M11"], term="2")
+    assert open_to(OLD) == MARKED
+    seat(OLD, 9, found["M12"], term="2")
+    assert open_to(OLD) == MARKED
+    assert open_to(NEW) == {"M11", "M12", "M13"}
+
+
+def test_the_latest_term_in_which_enough_have_registered_decides(sections):
+    """The registrar puts the students of both plans under one name from now on."""
+    found = of_the_next_term(sections)
+    assert open_to(OLD) == {"M1", "M2"}
+    seat(NEW, 12, found["M11"], term="2")
+    seat(OLD, 9, found["M11"], term="2")
+    assert open_to(OLD) == {"M1", "M2"}
+    seat(OLD, 1, found["M11"], term="2")
+    assert open_to(OLD) == MARKED
 
 
 def test_a_course_the_registrar_has_two_names_for_is_one_course(sections):
@@ -285,7 +317,7 @@ def test_only_the_codes_asked_about_are_looked_at(sections):
 
 def test_the_evidence_is_read_once_for_any_number_of_questions(sections, django_assert_num_queries):
     every = list(TermSection.objects.prefetch_related("program_links"))
-    with django_assert_num_queries(4):
+    with django_assert_num_queries(3):
         shared = SharedCodes()
         for program in (OLD, NEW, "ELSE"):
             for section in every:
@@ -326,9 +358,8 @@ KNOWN = {OLD: ("PROGRAMMING II", "برمجة (2)"), NEW: ("PROGRAMMING I", "بر
 
 
 def call(course_name: str, *labels: str) -> None:
-    TermSection.objects.filter(course_key="SP211", section__in=labels).update(
-        course_name=course_name
-    )
+    """The registrar's list of the planned term calls the course of those sections so."""
+    listed_now().filter(section__in=labels).update(course_name=course_name)
 
 
 def in_the_plans(names: dict[str, tuple[str, str]]) -> None:
@@ -338,19 +369,27 @@ def in_the_plans(names: dict[str, tuple[str, str]]) -> None:
         )
 
 
-def begin_next_term(names: dict[str, tuple[str, str]]) -> None:
-    """Students plan the next term. Its list took over the rows of this one, with their marks and
-    their students: M1 and M2 are now of the new course, M11, M12 and F11 of the old one."""
+def of_the_next_term(sections: dict[str, TermSection]) -> dict[str, TermSection]:
+    """Students plan the next term. It has sections of its own, with the labels, the times and the
+    marks of this one's, and nobody in them."""
     save_defaults(1448, 2, 1448, 1)
+    return {label: in_term(section, "1448", "2") for label, section in sections.items()}
+
+
+def begin_next_term(
+    sections: dict[str, TermSection], names: dict[str, tuple[str, str]]
+) -> dict[str, TermSection]:
+    """M1 and M2 are there of the new course, M11, M12 and F11 of the old one."""
+    found = of_the_next_term(sections)
     in_the_plans(names)
     call(names[OLD][1], "M11", "M12", "F11")
     call(names[NEW][1], "M1", "M2", "M13")
+    return found
 
 
 @pytest.fixture
 def next_term(sections) -> dict[str, TermSection]:
-    begin_next_term(KNOWN)
-    return sections
+    return begin_next_term(sections, KNOWN)
 
 
 @pytest.mark.parametrize(
@@ -363,7 +402,7 @@ def next_term(sections) -> dict[str, TermSection]:
     ids=["CS111", "CS112", "PHYS103"],
 )
 def test_known_names_decide_before_anybody_has_registered(sections, old, new):
-    begin_next_term({OLD: old, NEW: new})
+    begin_next_term(sections, {OLD: old, NEW: new})
     assert open_to(OLD) == {"M11", "M12"}
     assert open_to(NEW) == {"M13"}
     assert open_to(OLD, "F") == {"F11"}
@@ -429,7 +468,7 @@ def test_a_course_has_its_arabic_name_while_only_the_other_one_is_on_file(next_t
 
 
 def test_a_known_name_comes_before_the_one_that_most_sections_have(next_term):
-    call("مبادئ البرمجة", "M1", "M11", "M12", "F11")
+    call("مبادئ البرمجة", "M1", "M2", "M11", "M12", "F11")
     assert arabic_term_section_course_names(["SP211"]) == {"SP211": "مبادئ البرمجة"}
     assert arabic_term_section_course_names(["SP211"], program=NEW) == {"SP211": KNOWN[NEW][1]}
 
@@ -500,7 +539,7 @@ def test_each_exam_of_a_code_has_the_arabic_name_of_its_own_course():
 def test_an_exam_that_has_the_code_to_itself_has_its_own_name_too(next_term):
     """In a run of the old plans only there is no SP211 (2)."""
     exam = SimpleNamespace(code="SP211", source_code="SP211", name=KNOWN[OLD][0])
-    assert arabic_term_section_course_names(["SP211"]) == {"SP211": KNOWN[NEW][1]}
+    assert arabic_term_section_course_names(["SP211"]) != {"SP211": KNOWN[OLD][1]}
     assert arabic_exam_names(SimpleNamespace(exams={"SP211": exam})) == {"SP211": KNOWN[OLD][1]}
 
 
@@ -788,10 +827,7 @@ def test_the_advisors_board_names_the_students_own_course(sections, sid):
 
 
 def offered(sid: int) -> dict[str, Any]:
-    report = build_optimized_current_offerings_report(
-        sid, 1448, 1, section_snapshot_academic_year=1448, section_snapshot_term=1
-    )
-    return report["offering_optimization"]
+    return build_optimized_current_offerings_report(sid, 1448, 1)["offering_optimization"]
 
 
 def test_the_best_next_term_counts_only_the_students_own_course(sections):

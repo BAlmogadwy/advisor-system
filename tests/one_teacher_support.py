@@ -19,6 +19,7 @@ from core.models import (
 from core.services.course_identity import planner_course_key
 from core.services.section_teacher_assignment import D10_APPLIES_ABOVE, D10_MAX_SECTIONS, Slot
 from core.services.timetable_pr4_instructor import normalise_instructor
+from tests.section_terms import term_of
 
 DAYS = ("SUN", "MON", "TUE", "WED", "THU")
 FLAG_ON = {
@@ -167,8 +168,10 @@ def budget(sc, course_key: str, planned: int, *, code: str | None = None, credit
 
 def section(sc, course_key: str, label: str, *, owner=None, name: str = "") -> TermSection:
     code = course_key.split("::", 1)[0]
+    scenario = sc if owner is None else owner
     return TermSection.objects.create(
-        scenario=sc if owner is None else owner,
+        scenario=scenario,
+        **term_of(scenario),
         course_key=course_key,
         course_code=code,
         course_number=code,

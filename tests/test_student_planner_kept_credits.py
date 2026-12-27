@@ -93,6 +93,8 @@ def world(monkeypatch: pytest.MonkeyPatch) -> dict[str, TermSection]:
     sections: dict[str, TermSection] = {}
     for code, (days, start, end) in SECTIONS.items():
         section = TermSection.objects.create(
+            academic_year=str(YEAR),
+            term=str(TERM),
             course_code=code,
             course_number="",
             course_key=code,
@@ -413,6 +415,8 @@ def test_the_chat_proposal_counts_a_course_once_however_many_sections_are_held(
     world: dict[str, TermSection],
 ) -> None:
     second = TermSection.objects.create(
+        academic_year=str(YEAR),
+        term=str(TERM),
         course_code="KC101",
         course_number="",
         course_key="KC101",

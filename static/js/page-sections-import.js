@@ -18,7 +18,7 @@
     parsing: IS_AR ? 'جارٍ تحليل الملف وحساب الأثر على قاعدة البيانات…' : 'Parsing the file and calculating database impact…',
     parseButton: IS_AR ? 'تحليل ومعاينة الأثر' : 'Parse and preview impact',
     parseFailed: IS_AR ? 'تعذر إنشاء المعاينة.' : 'Could not create the preview.',
-    stalePreview: IS_AR ? 'تغيّر الملف أو المصدر أو البرامج. شغّل المعاينة مرة أخرى.' : 'The file, source, or programme selection changed. Run Preview again.',
+    stalePreview: IS_AR ? 'تغيّر الملف أو المصدر أو الفصل أو البرامج. شغّل المعاينة مرة أخرى.' : 'The file, source, term, or programme selection changed. Run Preview again.',
     chooseProgramme: IS_AR ? 'اختر برنامجًا واحدًا على الأقل، ثم شغّل المعاينة مجددًا. الإدخال محظور حاليًا.' : 'Choose at least one programme, then run Preview again. Insert is currently blocked.',
     selectionCollege: IS_AR ? 'صفحة الكلية لا تحتاج إلى برامج: تُؤخذ من الخطط الدراسية.' : 'The college\'s page needs no programmes: they come from the study plans.',
     selectionNone: IS_AR ? 'لم يتم اختيار أي برنامج. ملف Oracle يحتاج إلى برنامج واحد على الأقل.' : 'No programme selected. An Oracle file needs at least one.',
@@ -31,9 +31,9 @@
       ? `عرض ${shown} من أصل ${total} صفًا محللًا.`
       : `Showing ${shown} of ${total} parsed rows.`,
     noFilterResults: IS_AR ? 'لا توجد صفوف مطابقة للتصفية.' : 'No rows match the current filters.',
-    previewReady: (sections, meetings) => IS_AR
-      ? `المعاينة جاهزة: ${sections} شعبة و${meetings} لقاء. راجع الأثر ثم أكّد الإدخال.`
-      : `Preview ready: ${sections} sections and ${meetings} meetings. Review the impact, then confirm Insert.`,
+    previewReady: (term, sections, meetings) => IS_AR
+      ? `المعاينة جاهزة للفصل ${term}: ${sections} شعبة و${meetings} لقاء. راجع الأثر ثم أكّد الإدخال.`
+      : `Preview ready for term ${term}: ${sections} sections and ${meetings} meetings. Review the impact, then confirm Insert.`,
     unassignedBlocked: (count) => IS_AR
       ? `الإدخال محظور لأن ${count} شعبة ستبقى بلا برنامج. حدّث اختيار البرامج وأعد المعاينة.`
       : `Insert is blocked because ${count} sections would remain unassigned. Update the programme selection and preview again.`,
@@ -43,9 +43,9 @@
       ? `ارتباطات فعلية بعد الدمج: ${assignments} · إضافات: ${adds} · إزالة: ${removes} · ترقية إلى مصدر مستورد: ${promotions}`
       : `Effective assignments after merge: ${assignments} · adds: ${adds} · removals: ${removes} · promoted to imported source: ${promotions}`,
     confirmTitle: IS_AR ? 'تأكيد دمج الشعب' : 'Confirm section merge',
-    confirmBody: (sections, programs, phrase) => IS_AR
-      ? `سيتم دمج <strong>${sections}</strong> شعبة وربطها بالبرامج <strong>${programs}</strong>. ستُستبدل لقاءات الشعب المطابقة، لذلك لا يُدمج شيء دون نسخة احتياطية حديثة.<br><br>اكتب <code dir="ltr">${phrase}</code> تمامًا للمتابعة.`
-      : `This will merge <strong>${sections}</strong> sections for <strong>${programs}</strong>. Meetings on matching sections will be replaced, so nothing is merged without a fresh backup.<br><br>Type <code>${phrase}</code> exactly to continue.`,
+    confirmBody: (term, sections, programs, phrase) => IS_AR
+      ? `سيتم دمج <strong>${sections}</strong> شعبة في الفصل <strong dir="ltr">${esc(term)}</strong> وربطها بالبرامج <strong>${programs}</strong>. ستُستبدل لقاءات الشعب المطابقة، لذلك لا يُدمج شيء دون نسخة احتياطية حديثة.<br><br>اكتب <code dir="ltr">${phrase}</code> تمامًا للمتابعة.`
+      : `This will merge <strong>${sections}</strong> sections of term <strong>${esc(term)}</strong> for <strong>${programs}</strong>. Meetings on matching sections will be replaced, so nothing is merged without a fresh backup.<br><br>Type <code>${phrase}</code> exactly to continue.`,
     exactConfirmation: (phrase) => IS_AR ? `اكتب ${phrase} بالحروف والمسافات نفسها.` : `Type ${phrase} with the exact letters and spacing.`,
     insert: IS_AR ? 'إدخال الشعب' : 'Insert sections',
     inserting: IS_AR ? 'جارٍ دمج الشعب…' : 'Merging sections…',
@@ -113,6 +113,7 @@
     token: null,
     rows: [],
     totalRows: 0,
+    term: '',
     sourceTag: '',
     defaultPrograms: [],
     isDepartment: false,
@@ -421,6 +422,7 @@
       : captured.programs;
 
     state.token = data.token || null;
+    state.term = String(data.term || '');
     state.rows = rows;
     state.totalRows = number(data.total_rows);
     state.sourceTag = data.source_tag || (captured.isDepartment ? 'department' : 'other');
@@ -445,7 +447,7 @@
     } else if (!canInsert) {
       setStatus('danger', T.cannotImport);
     } else {
-      setStatus('success', T.previewReady(sections, meetings));
+      setStatus('success', T.previewReady(state.term, sections, meetings));
     }
   }
 
@@ -486,6 +488,7 @@
     const form = new FormData();
     form.append('oracle_file', file);
     form.append('is_department', captured.isDepartment ? '1' : '0');
+    form.append('term', q('fileTerm').value);
     captured.programs.forEach((program) => form.append('default_programs', program));
 
     try {
@@ -561,7 +564,7 @@
     const programsHtml = state.defaultPrograms.map(safe).join(IS_AR ? '، ' : ', ');
     const confirmation = await dlg.confirm({
       title: T.confirmTitle,
-      body: T.confirmBody(sections, programsHtml, safe(phrase)),
+      body: T.confirmBody(state.term, sections, programsHtml, safe(phrase)),
       kind: 'warning',
       confirmText: T.insert,
       cancelText: IS_AR ? 'إلغاء' : 'Cancel',
@@ -728,6 +731,7 @@
   }
 
   q('dept').addEventListener('change', () => invalidatePreview(true));
+  q('fileTerm').addEventListener('change', () => invalidatePreview(true));
   q('parseBtn').addEventListener('click', parsePreview);
   q('insertBtn').addEventListener('click', insertPreview);
   q('toggleTech').addEventListener('click', () => {

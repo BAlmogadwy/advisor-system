@@ -17,6 +17,7 @@ from core.models import (
     StudentTermSection,
     TermSection,
 )
+from core.services import real_sections
 from core.services.course_identity import SharedCodes, planner_course_key
 from core.services.elective_validation import programme_variants
 from core.services.section_programmes import (
@@ -83,7 +84,7 @@ def arabic_term_section_course_names(
     for code in sorted(codes):
         predicate |= Q(course_key__iexact=code)
 
-    sections = TermSection.objects.filter(predicate, scenario__isnull=True)
+    sections = real_sections.of_any_term().filter(predicate)
     known: dict[str, str] = {}
     if program:
         shared = SharedCodes(codes)
@@ -218,11 +219,8 @@ def snapshot_class_filter(snapshot_class: SnapshotClass) -> Q:
 
 def registered_rows(academic_year: str, term: str) -> QuerySet[StudentTermSection]:
     """What the registrar recorded for the term, and nothing else."""
-    return StudentTermSection.objects.filter(
-        snapshot_class_filter(SnapshotClass.REGISTRAR),
-        academic_year=str(academic_year),
-        term=str(term),
-        term_section__scenario__isnull=True,
+    return real_sections.links_of_term(academic_year, term).filter(
+        snapshot_class_filter(SnapshotClass.REGISTRAR)
     )
 
 
@@ -553,12 +551,8 @@ def get_student_term_baseline(
     if not isinstance(snapshot, Snapshot):
         raise TypeError(f"snapshot must be a Snapshot, got {snapshot!r}")
     sts_qs = (
-        StudentTermSection.objects.filter(
-            student_id=student_id,
-            academic_year=str(academic_year),
-            term=str(term),
-            term_section__scenario__isnull=True,
-        )
+        real_sections.links_of_term(academic_year, term)
+        .filter(student_id=student_id)
         .select_related("term_section")
         .prefetch_related("term_section__meetings")
     )
@@ -646,15 +640,71 @@ def get_student_term_baseline(
     return [dict(row) for row in select_snapshot_rows(out, snapshot)]
 
 
+def _registered_before(student_id: int | str, running: tuple[str, str]) -> set[str]:
+    """The codes of the courses that the student is registered in on file, in an earlier term."""
+    year, term = running
+    earlier = (
+        real_sections.links_of_any_term()
+        .filter(snapshot_class_filter(SnapshotClass.REGISTRAR), student_id=student_id)
+        .filter(Q(academic_year__lt=year) | Q(academic_year=year, term__lt=term))
+        .select_related("term_section")
+    )
+    return {section_course_key(link.term_section).partition("::")[0] for link in earlier}
+
+
+def _of_the_running_term(
+    studied: list[StudentCourse], before: set[str], *, registered_now: bool
+) -> list[StudentCourse]:
+    """Of the courses that the record calls studied beside this term's registration, those of now.
+
+    "Studying" names no term. Only a page of the running term sets it, and the first one shows the
+    result of every course of the term before. So where a course registered in an earlier term
+    (one of ``before``) has none yet, nobody has read the student since the terms changed, and all
+    of these courses are of that time.
+
+    A course taken again has its old mark. That is the result of the earlier registration, unless
+    nothing is registered now: then the earlier registration is this very try.
+    """
+    earlier = [sc for sc in studied if normalize_code(sc.course.course_code) in before]
+    if any(sc.mark is None and not sc.grade for sc in earlier):
+        return []
+    return studied if registered_now else [sc for sc in studied if sc not in earlier]
+
+
 def append_unmapped_studying_courses(
     student_id: int | str,
     baseline: list[dict[str, object]],
     *,
-    studying_rows: list[object] | None = None,
+    academic_year: object,
+    term: object,
+    studying_rows: list[StudentCourse] | None = None,
     student_program: str | None = None,
     credit_map: dict[str, int] | None = None,
+    running: tuple[str, str] | None = None,
 ) -> list[dict[str, object]]:
-    """Keep registered-course totals honest when section mappings are partial."""
+    """Keep registered-course totals honest when section mappings are partial.
+
+    ``baseline`` is of that year and term. Nothing is added to a term that is over or to come:
+    what is being studied now is not in it. ``running`` is `real_sections.running`, when the
+    caller has asked it.
+    """
+    running = running or real_sections.running()
+    if (str(academic_year), str(term)) != tuple(running):
+        return list(baseline)
+    resolved_studying_rows = (
+        studying_rows
+        if studying_rows is not None
+        else list(
+            StudentCourse.objects.filter(
+                student_id=student_id,
+                status__iexact="studying",
+            )
+            .select_related("course")
+            .order_by("course__course_code")
+        )
+    )
+    if not resolved_studying_rows:
+        return list(baseline)
     if student_program is None and credit_map is None:
         student_program = (
             Student.objects.filter(student_id=student_id).values_list("program", flat=True).first()
@@ -673,30 +723,27 @@ def append_unmapped_studying_courses(
     for row in baseline:
         code = normalize_code(row.get("course_key") or row.get("course_code") or "")
         if code:
-            seen_codes.add(code)
+            seen_codes.add(code.partition("::")[0])
+    registered_now = any(
+        classify_source(row.get("source")) is SnapshotClass.REGISTRAR for row in baseline
+    )
 
     out = list(baseline)
-    resolved_studying_rows = (
-        studying_rows
-        if studying_rows is not None
-        else list(
-            StudentCourse.objects.filter(
-                student_id=student_id,
-                status__iexact="studying",
-            )
-            .select_related("course")
-            .order_by("course__course_code")
-        )
-    )
-    appended: list[tuple[Course, str, int]] = []
+    beside: list[StudentCourse] = []
     for sc in resolved_studying_rows:
-        course = sc.course
-        code = normalize_code(course.course_code)
-        if not code or code in seen_codes:
-            continue
-        seen_codes.add(code)
-        credits = resolved_credit_map.get(code, course.credit_hours or 0)
-        appended.append((course, code, int(credits or 0)))
+        code = normalize_code(sc.course.course_code)
+        if code and code not in seen_codes:
+            seen_codes.add(code)
+            beside.append(sc)
+    if not beside:
+        return out
+    appended: list[tuple[Course, str, int]] = []
+    for sc in _of_the_running_term(
+        beside, _registered_before(student_id, running), registered_now=registered_now
+    ):
+        code = normalize_code(sc.course.course_code)
+        credits = resolved_credit_map.get(code, sc.course.credit_hours or 0)
+        appended.append((sc.course, code, int(credits or 0)))
 
     carried = _slots_carried_by_their_course(
         student_id, student_program, baseline, appended, plan_codes=set(resolved_credit_map)
@@ -797,14 +844,11 @@ def get_student_term_registration_summary(
 ) -> dict[str, object]:
     """Registered credit hours for THE TERM ASKED FOR, and how confident that is.
 
-    Distinct from `virtual_advisor._current_term_registrations`, which deliberately
-    reports the student's LATEST stored term — its docstring says so: "the chat's
-    configured term is the term being planned FOR and may differ from the term
-    being studied". That is right for adviser chat and wrong for a dashboard tile
-    labelled «الفصل المحدد في النظام», which asserts the configured term. Calling
-    the private helper there produced a real mismatch: before registration opens,
-    the configured term is 1448/1, the latest stored term is 1447/2, and the card
-    showed 1447/2's hours under 1448/1's label.
+    Distinct from `virtual_advisor._current_term_registrations`, which reports what the
+    student carries NOW: the running term, with the courses only the academic record
+    knows of. That is right for adviser chat and wrong for a figure that names a term.
+    Calling the private helper for one produced a real mismatch: the card showed
+    1447/2's hours under 1448/1's label.
 
     NO ROWS IS NOT ZERO. With this schema, an empty baseline can mean the student
     registered nothing, or registration has not opened, or the import has not run,
@@ -868,14 +912,16 @@ def replace_student_term_sections(
     term: str,
     term_section_ids: list[int],
     source: str = "manual",
-    *,
-    replace_all_global: bool = False,
-    replace_source_across_terms: str = "",
 ) -> dict[str, int]:
-    """Replace this student's links FOR THE PROVENANCE CLASS ``source`` belongs to.
+    """Replace this student's links OF ONE TERM, for the provenance class of ``source``.
 
-    A writer may only destroy its own kind. That is the whole rule, and it is what
-    lets an expected plan and the registrar's snapshot occupy one term together.
+    A writer may only destroy its own kind, in its own term. That is the whole rule. It lets an
+    expected plan and the registrar's snapshot occupy one term together, and it keeps the
+    registrations of a term that is over, or still being examined, when the next one is read:
+    exam lists, the student's own timetable and every later question about that term rest on them.
+
+    A section runs in one term, so one of another term is refused: its times would be shown under
+    a term they do not belong to.
 
     Before, the scrape branch deleted ``Q(source=<scraper>) | Q(year, term)`` — the
     second half matching EVERY source for the scraped term, so the first scrape of
@@ -885,23 +931,21 @@ def replace_student_term_sections(
     being scraped; it is the forecast the registration is compared against, and
     deleting it destroys the comparison the student portal exists to show.
 
-    ``replace_all_global`` still ignores class and clears every global link the
-    student has. It is the maintenance path, not a writer path. YM/YF section ids
-    are always discarded because they belong to another branch; the returned
-    ``excluded_other_branch`` count makes that decision observable to importers.
+    YM/YF section ids are always discarded because they belong to another branch; the
+    returned ``excluded_other_branch`` count makes that decision observable to importers.
     """
     from django.db import transaction
 
-    if replace_source_across_terms and replace_source_across_terms != source:
-        # The across-terms sweep is now derived from ``source``'s class. A caller
-        # naming a different source here would sweep a class it is not writing —
-        # which is the exact defect this rewrite removes, re-entered by argument.
-        raise ValueError(
-            "replace_source_across_terms must equal source "
-            f"({replace_source_across_terms!r} != {source!r})"
-        )
     written_class = classify_source(source)
     requested_section_ids = list(dict.fromkeys(int(section_id) for section_id in term_section_ids))
+    elsewhere = (
+        real_sections.of_any_term()
+        .filter(pk__in=requested_section_ids)
+        .exclude(academic_year=str(academic_year), term=str(term))
+        .first()
+    )
+    if elsewhere is not None:
+        raise ValueError(f"{elsewhere} is no section of {academic_year}/{term}")
     other_branch_ids = set(
         TermSection.objects.filter(pk__in=requested_section_ids)
         .filter(Q(section__istartswith="YM") | Q(section__istartswith="YF"))
@@ -911,22 +955,9 @@ def replace_student_term_sections(
         section_id for section_id in requested_section_ids if section_id not in other_branch_ids
     ]
     with transaction.atomic():
-        current_rows = StudentTermSection.objects.filter(
-            student_id=student_id,
-            term_section__scenario__isnull=True,
+        current_rows = real_sections.links_written_for(academic_year, term).filter(
+            snapshot_class_filter(written_class), student_id=student_id
         )
-        if not replace_all_global:
-            current_rows = current_rows.filter(snapshot_class_filter(written_class))
-            if not replace_source_across_terms:
-                # Term-scoped by default: planning another term must not erase this
-                # term's rows of the same class.
-                current_rows = current_rows.filter(
-                    academic_year=str(academic_year),
-                    term=str(term),
-                )
-            # ``replace_source_across_terms`` keeps its meaning for the registrar
-            # scrape — the newest scrape is the authoritative snapshot, so an older
-            # scraped term is stale and goes. It no longer reaches other classes.
         affected_section_ids = set(current_rows.values_list("term_section_id", flat=True))
         affected_section_ids.update(normalized_section_ids)
         current_rows.delete()
@@ -946,7 +977,7 @@ def replace_student_term_sections(
             # Registrar refreshes must never report a row that a uniqueness
             # conflict silently discarded. Legacy/manual planner callers retain
             # their historical ignore-conflicts behaviour outside this path.
-            ignore_conflicts=not bool(replace_source_across_terms),
+            ignore_conflicts=written_class is not SnapshotClass.REGISTRAR,
         )
         reconcile_observed_section_programs(affected_section_ids)
 
@@ -959,15 +990,14 @@ def replace_student_term_sections(
 def clear_student_section_snapshot(
     student_id: int | str,
     *,
-    academic_year: str = "",
-    term: str = "",
+    academic_year: str,
+    term: str,
 ) -> dict[str, int]:
-    """Clear one student's REGISTRAR snapshot. The expected plan always survives.
+    """Clear one student's REGISTRAR snapshot of one term. The expected plan always survives.
 
-    Called when the portal confirms a verified student has no current schedule. The
-    timetable service supplies no year/term metadata in that case, and student-facing
-    readers treat the latest link as current, so retaining an older registrar link
-    would present a prior schedule as today's registration.
+    Called when the portal confirms a verified student has no schedule in the term it was read
+    for. Its answer names no term then, so the caller has to; the registrations of every other
+    term stay.
 
     WHAT CHANGED, AND WHY
 
@@ -981,23 +1011,14 @@ def clear_student_section_snapshot(
     registrar snapshot is now represented by the ABSENCE of registrar rows, which is
     unambiguous, rather than by deleting the other snapshot.
 
-    The year/term arguments are kept, and still validated together, because callers
-    pass them and because they remain the record of which term was confirmed empty.
     Shared ``TermSection`` rows, meetings and scenario assignments always remain.
     """
     from django.db import transaction
 
-    normalized_year = str(academic_year or "").strip()
-    normalized_term = str(term or "").strip()
-    if bool(normalized_year) != bool(normalized_term):
-        raise ValueError("academic_year and term must be supplied together")
+    from core.services.real_sections import as_term
 
     with transaction.atomic():
-        rows = StudentTermSection.objects.filter(
-            student_id=student_id,
-            term_section__scenario__isnull=True,
-        )
-        rows = rows.filter(snapshot_class_filter(SnapshotClass.REGISTRAR))
+        rows = registered_rows(*as_term(academic_year, term)).filter(student_id=student_id)
         affected_section_ids = set(rows.values_list("term_section_id", flat=True))
         deleted = rows.delete()[0]
         reconcile_observed_section_programs(affected_section_ids)

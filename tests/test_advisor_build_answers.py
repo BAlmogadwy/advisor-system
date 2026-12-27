@@ -78,6 +78,8 @@ def full_baseline_world(monkeypatch: pytest.MonkeyPatch) -> None:
             credit_hours=3,
         )
     row = TermSection.objects.create(
+        academic_year="1448",
+        term="1",
         scenario=None,
         course_code="REQ101",
         course_number="",

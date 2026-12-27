@@ -31,7 +31,7 @@ from core.services.exam_timetable import (
     build_exam_timetable,
     build_plan_term_buckets,
 )
-from tests.exam_source_factory import scraped_exam_registration
+from tests.exam_source_factory import EXAM_TERM, scraped_exam_registration
 
 pytestmark = pytest.mark.django_db
 
@@ -84,7 +84,7 @@ def running():
     # The registrar names it in Arabic, which the course identity drops: AI481
     # is known by its code alone, as on the live site.
     _register("AI481", "إنترنت الأشياء والمدن الذكية", [4, 5])
-    return build_enrolled_sets_with_meta()
+    return build_enrolled_sets_with_meta(of=EXAM_TERM)
 
 
 # ── the slots themselves ─────────────────────────────────────────
@@ -212,7 +212,7 @@ def test_the_one_running_course_with_the_code_is_the_elective_whatever_its_name(
     _plans()
     _register("AI481", "Internet of Things", [4, 5])
     _map("AI1", "AI481")
-    enrolled, meta = build_enrolled_sets_with_meta()
+    enrolled, meta = build_enrolled_sets_with_meta(of=EXAM_TERM)
     assert meta["AI481"]["course_identity"] == "AI481::INTERNET_OF_THINGS"
 
     assert build_plan_term_buckets(set(enrolled), meta)[1]["AI481"] == [("AI", 9), ("AI2", 8)]
@@ -235,7 +235,7 @@ def test_when_two_courses_share_the_code_only_the_elective_takes_its_term(
     _register("AI481", registrar_name, [4, 5])
     _register("AI481", registrar_name, [6, 7], program="CS")
     _map("AI1", "AI481")
-    enrolled, meta = build_enrolled_sets_with_meta()
+    enrolled, meta = build_enrolled_sets_with_meta(of=EXAM_TERM)
     display = {m["course_identity"]: code for code, m in meta.items()}
     elective, robotics = display[elective_identity], display["AI481::ROBOTICS_WORKSHOP"]
 
@@ -264,7 +264,12 @@ def test_build_refuses_two_term_9_exams_on_one_day(running):
     _map("AI1", "AI481")
 
     result = build_exam_timetable(
-        "one day", ["Sun"], ["08:00-10:00", "11:00-13:00"], assign_rooms=False, persist=False
+        "one day",
+        ["Sun"],
+        ["08:00-10:00", "11:00-13:00"],
+        assign_rooms=False,
+        persist=False,
+        of=EXAM_TERM,
     )
 
     assert result["status"] == "feasibility_error"
@@ -277,7 +282,7 @@ def test_a_build_reports_the_electives_term_for_the_term_view(running):
     _map("AI1", "AI481")
 
     result = build_exam_timetable(
-        "two days", ["Sun", "Mon"], ["08:00-10:00"], assign_rooms=False, persist=False
+        "two days", ["Sun", "Mon"], ["08:00-10:00"], assign_rooms=False, persist=False, of=EXAM_TERM
     )
 
     assert {
@@ -300,6 +305,7 @@ def _check(schedule: list[dict], days: list[str], periods: list[str]) -> dict:
         assign_rooms=False,
         seed=None,
         thin_conflict_threshold=0,
+        of=EXAM_TERM,
     )
 
 
@@ -326,7 +332,9 @@ def test_optimise_fix_and_move_suggestions_read_the_electives_term(running):
     _map("AI1", "AI481")
     base = [{"course_code": code, **meta[code]} for code in ("AI433", "AI481")]
 
-    inputs = _loaded_solver_inputs(base, ["Sun", "Mon"], ["08:00-10:00"], None, None, 0)
+    inputs = _loaded_solver_inputs(
+        base, ["Sun", "Mon"], ["08:00-10:00"], None, None, 0, of=EXAM_TERM
+    )
 
     assert inputs.plan_term_buckets[("AI", 9)] == {"AI433", "AI481"}
     assert inputs.course_buckets["AI481"] == [("AI", 9), ("AI2", 8)]

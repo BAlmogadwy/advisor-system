@@ -61,6 +61,8 @@ def world():
         student_id=800001, defaults={"name": "A", "program": "AI", "section": "M"}
     )
     section = TermSection.objects.create(
+        academic_year="1448",
+        term="1",
         course_code="AI",
         course_number="331",
         course_key="AI331",

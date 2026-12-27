@@ -3,8 +3,8 @@ from dataclasses import asdict
 from io import BytesIO
 from typing import Any
 
-from core.models import Prerequisite, Student, StudentCourse, TermSection
-from core.services import course_priority
+from core.models import Prerequisite, Student, StudentCourse
+from core.services import course_priority, real_sections
 from core.services.credit_policy import REGULATORY_MAX_CREDITS
 from core.services.elective_slots import courses_open_to_student
 from core.services.elective_validation import ElectiveMappingError, ElectiveSelection
@@ -23,6 +23,7 @@ from core.services.student_helpers import (
     is_elective_slot,
     normalize_code,
 )
+from core.services.student_plan import current_courses_will_be_done
 from core.services.student_sections import (
     cohort_of_student_section,
     gender_section_filter,
@@ -140,8 +141,8 @@ def _is_eligible(
     ).met
 
 
-def _codes_with_an_open_section(program: str, side: str) -> set[str]:
-    """The courses with a section these students may take this term, as their planner says.
+def _codes_with_an_open_section(program: str, side: str, year: int, term: int) -> set[str]:
+    """The courses with a section these students may take in that term, as their planner says.
 
     For their programme and their side, not closed by the registrar, and with a day and a
     time for every class. Nothing for a student whose side is not known.
@@ -149,7 +150,7 @@ def _codes_with_an_open_section(program: str, side: str) -> set[str]:
     if not side:
         return set()
     sections = (
-        filter_sections_for_program(TermSection.objects.filter(scenario__isnull=True), program)
+        filter_sections_for_program(real_sections.of_term(year, term), program)
         .filter(gender_section_filter(side))
         .prefetch_related("meetings")
     )
@@ -163,7 +164,7 @@ def _codes_with_an_open_section(program: str, side: str) -> set[str]:
 def _electives_with_an_open_section(
     program: str, year: int, term: int, open_codes: set[str]
 ) -> dict[str, list[dict[str, Any]]]:
-    """Elective of the plan -> the courses mapped to it this term that are open.
+    """Elective of the plan -> the courses mapped to it in that term that are open.
 
     Every elective of the plan is here. The mapping alone says what it can be (the owner,
     2026-12-26): not a section that is filed under the plan's own code, such as AI1.
@@ -210,10 +211,12 @@ def run_missing_high_priority_report(
     ``other_only_if_sooner`` keeps, of the courses of the other parity, those that have an
     open section for the student and bring graduation forward if added to the timetable
     they have (each row then says by how many terms). An elective of the plan is open
-    through the courses mapped to it this term, and its row names the open ones alone. It is
-    a question about the running term: the caller asks it for no other. The courses of this
-    parity stay as they are.
+    through the courses mapped to it in that term, and its row names the open ones alone. It is
+    a question about a term whose sections are on file: the caller asks it for the running
+    one and the one being planned. The courses of this parity stay as they are.
     """
+    # What is being studied now is done when a later term starts, and opens courses for it.
+    later = current_courses_will_be_done(str(year), str(semester))
     students = _get_all_filtered_students(section, program, join_year_prefixes, advisor_id)
     program_cache: dict[str, dict[str, Any]] = {}
     forecast_cache: dict[object, object] = {}
@@ -340,21 +343,21 @@ def run_missing_high_priority_report(
         if other_only_if_sooner and other:
             group = (student_program, _student_sides[sid])
             if group not in open_sections:
-                codes = _codes_with_an_open_section(*group)
+                codes = _codes_with_an_open_section(*group, year, semester)
                 open_sections[group] = (
                     codes,
                     _electives_with_an_open_section(student_program, year, semester, codes),
                 )
             open_codes, electives = open_sections[group]
             earned, registered = _student_credits[sid]
-            # This term's timetable takes only what passed courses open, whatever the
+            # The running term's timetable takes only what passed courses open, whatever the
             # report's eligibility mode counts.
             choices = {
                 c: courses_open_to_student(
                     electives[c],
                     passed_n,
                     studying_n,
-                    strict_passed_only=True,
+                    strict_passed_only=not later,
                     earned_credits=earned,
                     registered_credits=registered,
                 )
@@ -365,7 +368,7 @@ def run_missing_high_priority_report(
                 c
                 for c, _s in other
                 if (choices[c] if c in choices else c in open_codes)
-                and _is_eligible(c, prereqs_map, passed_n, studying_n, False, (earned, registered))
+                and _is_eligible(c, prereqs_map, passed_n, studying_n, later, (earned, registered))
             ]
             gains = graduation_gains(sid, year, semester, open_now, query_cache=forecast_cache)
             other = [(c, s) for c, s in other if c in gains]

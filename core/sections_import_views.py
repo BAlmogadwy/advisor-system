@@ -16,7 +16,7 @@ from django.views.decorators.http import require_GET, require_POST
 
 from core.authz import role_required
 from core.models import ProgrammeRequirement, TermSectionProgram
-from core.services import college_page
+from core.services import college_page, real_sections
 from core.services.access.refusals import in_language
 from core.services.audit import audit_actor, log_audit_event
 from core.services.caretaker_marks import BackupMissing, needs_backup
@@ -107,6 +107,7 @@ def _confirmation_phrase(preview: dict[str, object]) -> str:
 def _write_preview_metadata(
     path: Path,
     *,
+    of: real_sections.Term,
     source_tag: str,
     default_programs: list[str],
     preview: dict[str, object],
@@ -114,6 +115,7 @@ def _write_preview_metadata(
     metadata = {
         "version": 1,
         "created_at_epoch": _time.time(),
+        "term": str(of),
         "source_tag": source_tag,
         "default_programs": default_programs,
         "confirmation_phrase": _confirmation_phrase(preview),
@@ -142,6 +144,8 @@ def sections_import_page(request: HttpRequest) -> HttpResponse:
     _cleanup_expired_preview_tokens()
     context = get_sidebar_context(request)
     context["section_program_options"] = _available_program_codes()
+    context["file_terms"] = [str(one) for one in real_sections.open_terms()]
+    context["file_term"] = str(real_sections.planned())
     return render(request, "core/sections_import.html", context)
 
 
@@ -170,6 +174,8 @@ def sections_import_preview_view(request: HttpRequest) -> JsonResponse:
 
     try:
         default_programs = _normalize_programs(request.POST.getlist("default_programs"))
+        # The Oracle file does not say its term; the college's page does, and is read by it.
+        of = real_sections.chosen(request.POST.get("term"), real_sections.planned())
     except ValueError as exc:
         return JsonResponse({"error": str(exc)}, status=400)
 
@@ -196,6 +202,7 @@ def sections_import_preview_view(request: HttpRequest) -> JsonResponse:
         write_rows_to_csv(rows, csv_path)
         preview = preview_term_sections_from_csv(
             csv_path,
+            of=of,
             source_tag=source_tag,
             default_programs=default_programs,
         )
@@ -215,6 +222,7 @@ def sections_import_preview_view(request: HttpRequest) -> JsonResponse:
         preview["token"] = token
         _write_preview_metadata(
             metadata_path,
+            of=of,
             source_tag=source_tag,
             default_programs=default_programs,
             preview=preview,
@@ -405,6 +413,17 @@ def sections_import_insert_view(request: HttpRequest) -> JsonResponse:
         normalized_preview_programs = _normalize_programs(preview_programs)
     except ValueError:
         normalized_preview_programs = []
+    try:
+        # The term that was previewed. It may have closed since; then the preview is over.
+        of = real_sections.chosen(metadata["term"], real_sections.planned())
+    except (KeyError, ValueError):
+        return JsonResponse(
+            {
+                "error": "The term of this preview is no longer open. Run Preview again.",
+                "code": "preview_stale",
+            },
+            status=409,
+        )
     if source_tag != metadata.get("source_tag") or default_programs != normalized_preview_programs:
         return JsonResponse(
             {
@@ -423,6 +442,7 @@ def sections_import_insert_view(request: HttpRequest) -> JsonResponse:
         # live database immediately before validating the typed confirmation.
         fresh_preview = preview_term_sections_from_csv(
             csv_path,
+            of=of,
             source_tag=source_tag,
             default_programs=default_programs,
         )
@@ -469,6 +489,7 @@ def sections_import_insert_view(request: HttpRequest) -> JsonResponse:
 
         result = import_term_sections_from_csv(
             csv_path=csv_path,
+            of=of,
             source_tag=source_tag,
             truncate_existing_term=False,
             default_programs=default_programs,
@@ -484,6 +505,7 @@ def sections_import_insert_view(request: HttpRequest) -> JsonResponse:
             action="sections_import.insert",
             status="success",
             details={
+                "term": str(of),
                 "source_tag": source_tag,
                 "default_programs": default_programs,
                 "rows_total": result.get("rows_total", 0),
@@ -507,6 +529,7 @@ def sections_import_insert_view(request: HttpRequest) -> JsonResponse:
             status="error",
             error_text=str(exc),
             details={
+                "term": str(of),
                 "source_tag": source_tag,
                 "default_programs": default_programs,
                 "backup": backup,

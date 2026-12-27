@@ -30,6 +30,7 @@ from core.models import (
     TermSectionProgram,
     TimetableScenario,
 )
+from core.services import real_sections
 from core.services.timetable_flags import is_one_teacher_active
 from core.services.timetable_mutation_guard import (
     ScenarioPlannerBusy,
@@ -39,6 +40,8 @@ from core.services.timetable_mutation_guard import (
 )
 
 MAX_SCENARIO_COPY_NAME = 200
+#: A row of a draft names no term: its timetable has it.
+_NO_TERM = {"academic_year": "", "term": ""}
 
 
 class ScenarioCopyError(ValueError):
@@ -121,6 +124,11 @@ def _new_draft(source: TimetableScenario, name: str | None, created_by: str) -> 
     )
 
 
+def _identity(row: TermSection | SectionInstructor) -> tuple[Any, ...]:
+    """Whose section it is, a draft's or the registrar's in one term, and which."""
+    return (row.scenario_id, row.academic_year, row.term, row.course_key, row.section)
+
+
 def _frozen_teacher_pins(
     sections: list[TermSection],
     external: set[tuple],
@@ -144,11 +152,11 @@ def _frozen_teacher_pins(
     def norm(value: object) -> str:
         return str(value or "").strip().upper()
 
-    owner_primary = {
-        (row.scenario_id, norm(row.course_key), norm(row.section)): row
-        for row in external_rows
-        if row.role == "primary"
-    }
+    def of(row: TermSection | SectionInstructor) -> tuple[Any, ...]:
+        *owner, course_key, label = _identity(row)
+        return (*owner, norm(course_key), norm(label))
+
+    owner_primary = {of(row): row for row in external_rows if row.role == "primary"}
     names: dict[int, str] = {}
     for meeting in meetings:
         if (meeting.instructor or "").strip():
@@ -157,10 +165,10 @@ def _frozen_teacher_pins(
     pins: list[SectionInstructor] = []
     released = 0
     for section in sections:
-        if (section.scenario_id, section.course_key, section.section) not in external:
+        if _identity(section) not in external:
             continue
         key = (norm(section.course_key), norm(section.section))
-        row = owner_primary.get((section.scenario_id, *key))
+        row = owner_primary.get(of(section))
         if row is not None:
             teacher, kind = (
                 row.instructor_id,
@@ -261,23 +269,17 @@ def _copy_locked(
         explicit.setdefault((row.course_key, row.section), set()).add(
             (row.instructor_id, row.role, row.source)
         )
-    external = {
-        (section.scenario_id, section.course_key, section.section)
-        for section in sections
-        if section.scenario_id != source.pk
-    }
+    external = {_identity(section) for section in sections if section.scenario_id != source.pk}
     released = 0 if is_one_teacher_active() else None
     if external:
-        owners = {owner for owner, _, _ in external if owner is not None}
+        owners = {owner for owner, *_ in external if owner is not None}
         rows = (
             SectionInstructor.objects.select_for_update()
-            .filter(Q(scenario_id__in=owners) | Q(scenario__isnull=True))
-            .filter(course_key__in={key for _, key, _ in external})
+            .filter(Q(scenario_id__in=owners) | Q(pk__in=real_sections.teachers_of_any_term()))
+            .filter(course_key__in={key for *_, key, _label in external})
             .order_by("pk")
         )
-        external_rows = [
-            row for row in rows if (row.scenario_id, row.course_key, row.section) in external
-        ]
+        external_rows = [row for row in rows if _identity(row) in external]
         foreign: dict[tuple[str, str], set[tuple[int, str, str]]] = {}
         for row in external_rows:
             foreign.setdefault((row.course_key, row.section), set()).add(
@@ -324,7 +326,10 @@ def _copy_locked(
     board_map = {board.pk: board_by_label[board.label] for board in boards}
     TermSection.objects.bulk_create(
         # The copy owns them all, and only a real section can be closed.
-        [TermSection(**_values(one, scenario_id=target.pk, closed=False)) for one in sections],
+        [
+            TermSection(**_values(one, scenario_id=target.pk, closed=False, **_NO_TERM))
+            for one in sections
+        ],
         batch_size=500,
     )
     target_sections = {
@@ -345,7 +350,10 @@ def _copy_locked(
             batch_size=500,
         )
     SectionInstructor.objects.bulk_create(
-        [SectionInstructor(**_values(row, scenario_id=target.pk)) for row in instructors],
+        [
+            SectionInstructor(**_values(row, scenario_id=target.pk, **_NO_TERM))
+            for row in instructors
+        ],
         batch_size=500,
     )
     for table, rows in ((SectionPlacement, placements), (BoardSectionVisibility, visibility)):

@@ -107,6 +107,8 @@ def feasibility_scenario():
 
     # Place PF_A and PF_B at SAME time (infeasible pair)
     ts_a, _ = TermSection.objects.get_or_create(
+        academic_year="1448",
+        term="1",
         course_key="PF_A",
         section="S1",
         defaults={
@@ -118,6 +120,8 @@ def feasibility_scenario():
         },
     )
     ts_b, _ = TermSection.objects.get_or_create(
+        academic_year="1448",
+        term="1",
         course_key="PF_B",
         section="S1",
         defaults={
@@ -129,6 +133,8 @@ def feasibility_scenario():
         },
     )
     ts_c, _ = TermSection.objects.get_or_create(
+        academic_year="1448",
+        term="1",
         course_key="PF_C",
         section="S1",
         defaults={

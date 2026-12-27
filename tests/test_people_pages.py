@@ -173,10 +173,11 @@ def test_a_page_of_the_list_reads_the_same_number_of_times(staff, boss, django_a
     from core.services.access import people
 
     users = list(people.accounts(people.Filters()))
-    with django_assert_num_queries(5):
+    # The open terms, and five for the people however many they are.
+    with django_assert_num_queries(6):
         people.lines(users, arabic=False)
     one = [User.objects.get(username="advisor.cs"), User.objects.get(username="exam.two")]
-    with django_assert_num_queries(5):
+    with django_assert_num_queries(6):
         people.lines(one, arabic=True)
 
 

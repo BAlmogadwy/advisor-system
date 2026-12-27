@@ -464,7 +464,7 @@ def run_fix(
     """
     captured: dict = {}
 
-    def inputs(base_entries, days, periods, *_args, **_kwargs):
+    def inputs(base_entries, days, periods, *_args, **named):
         return views._LoadedSolverInputs(
             meta_by_course={entry["course_code"]: entry for entry in base_entries},
             course_list=sorted(entry["course_code"] for entry in base_entries),
@@ -474,6 +474,8 @@ def run_fix(
             course_buckets={},
             credit_map={},
             slots=_slots(days, periods),
+            # The timetable's term: master did not name one.
+            **named,
         )
 
     def rebuild(**kwargs):
@@ -572,6 +574,8 @@ def create_population(
     for code in [*POPULATION_COURSES, "LX200"]:
         for label in ("M1", "F1"):
             sections[(code, label)] = models.TermSection.objects.create(
+                academic_year="1448",
+                term="1",
                 id=next_id,
                 course_key=code,
                 course_code=code,
@@ -614,8 +618,8 @@ def comparable(result: dict) -> dict:
     result.pop("schema_version", None)
     result.pop("linked_exams", None)
     # Run identity, not content: which row holds the result, its revision and
-    # when it was last written.
-    for key in ("run_id", "run_revision", "saved_at"):
+    # when it was last written; and what the page is told beside it, never saved.
+    for key in ("run_id", "run_revision", "saved_at", "exam_term", "running_term"):
         result.pop(key, None)
     snapshot = (result.get("qa") or {}).get("enrolment_snapshot")
     if isinstance(snapshot, dict):

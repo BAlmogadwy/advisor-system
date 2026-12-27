@@ -203,16 +203,27 @@
   cursor: pointer;
 }
 
-.sections-import-page .si-switch-row span {
+.sections-import-page .si-term-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+
+.sections-import-page .si-switch-row span,
+.sections-import-page .si-term-row span {
   display: grid;
   gap: 0.35rem;
 }
 
+.sections-import-page .si-term-row strong,
 .sections-import-page .si-switch-row strong {
   color: var(--t1);
   font-size: var(--text-sm);
 }
 
+.sections-import-page .si-term-row small,
 .sections-import-page .si-switch-row small {
   color: var(--t3);
   font-size: var(--text-xs);

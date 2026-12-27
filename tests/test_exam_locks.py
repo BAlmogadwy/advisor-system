@@ -22,7 +22,9 @@ from core.services.exam_locks import (
     resolve_exam_locks,
 )
 from core.services.exam_run_schema import _lock_room_action, derive_status_surface
+from core.services.exam_sections import ExamTermUnknown
 from core.services.linked_exams import NO_LINKS, resolve_linked_exams
+from core.services.real_sections import Term
 from tests.exam_locks_fixtures import (
     DAYS,
     PERIODS,
@@ -56,7 +58,7 @@ def resolve(raw, run=None, **overrides):
         "links": NO_LINKS,
         "board": board_of(run),
         "assign_rooms": True,
-        "current_term": TERM,
+        "of": TERM,
     }
     kwargs.update(overrides)
     return resolve_exam_locks(raw, **kwargs)
@@ -404,12 +406,25 @@ def test_an_exam_of_an_unlocked_cell_needs_nothing_complete():
     assert resolve([{"day": MON, "period": P2}], run)
 
 
+@pytest.mark.parametrize("of", [Term("1448", "2"), Term("1449", "1")], ids=["term", "year"])
 @pytest.mark.parametrize(
-    "current", [("1448", "2"), ("1449", "1"), None], ids=["term", "year", "none"]
+    "raw", [[{"day": SUN}], [{"day": MON, "period": P2}]], ids=["exams", "empty-cell"]
 )
-def test_locked_exams_of_another_term_are_refused(current):
-    error = refused([{"day": SUN}], current_term=current)
-    assert (error.code, error.courses) == ("exam_locks_term_changed", ["A", "B"])
+def test_a_new_timetable_cannot_take_over_the_locks_of_another_term(of, raw):
+    """Not even of a cell that is empty there. The saved timetable is right as it is:
+    nobody is told to unlock it."""
+    error = refused(raw, of=of, courses={})
+    assert (error.code, error.field) == ("exam_locks_term_changed", "exam_locks")
+    assert "term 1448/1" in str(error) and f"term {of}" in str(error)
+    assert "the saved timetable keeps its own" in str(error)
+    assert "nlock" not in str(error)
+
+
+def test_the_locks_of_a_timetable_that_names_two_terms_are_refused():
+    run = _run()
+    run["section_enrollment"]["A"][0]["term"] = "2"
+    with pytest.raises(ExamTermUnknown):
+        resolve([{"day": MON}], run)
 
 
 # ── links ────────────────────────────────────────────────────────────────────

@@ -15,12 +15,14 @@ from __future__ import annotations
 
 import pytest
 
+from core.services.real_sections import Term
 from core.services.student_timetable_ingest import (
     ValidatedTimetableResponse,
     validate_timetable_response,
 )
 
 STUDENT_ID = 9999999
+TERM = Term("1448", "1")
 
 #: A course row with a time and NO day markers — the real shape, reduced.
 UNSCHEDULED_ROW = """
@@ -124,11 +126,9 @@ def test_scrape_orchestration_classifies_an_unscheduled_course_as_current(monkey
             "rows": [],
             "unscheduled": [unscheduled],
             "schedule_state": "complete_schedule",
+            "academic_year": TERM.year,
+            "term": TERM.term,
         },
-    )
-    monkeypatch.setattr(
-        "core.services.course_classifier.classify_courses",
-        lambda _study_data, current: {"current": set(current)},
     )
     monkeypatch.setattr(scrape_students, "_validate_study_plan", lambda _rows: (True, ""))
     monkeypatch.setattr(scrape_students, "_validate_study_plan_for_program", lambda *_args: None)
@@ -141,10 +141,10 @@ def test_scrape_orchestration_classifies_an_unscheduled_course_as_current(monkey
         "study",
         "timetable",
         "AI",
+        TERM,
     )
 
     assert result["current_course_codes"] == {"AI1"}
-    assert result["classification"]["current"] == {"AI1"}
 
 
 def test_a_row_with_broken_times_is_still_refused():
@@ -177,6 +177,8 @@ def test_an_unscheduled_registration_never_deletes_a_sections_meetings():
     from core.services.student_timetable_ingest import _ensure_term_section
 
     section = TermSection.objects.create(
+        academic_year="1448",
+        term="1",
         source_tag="other",
         course_name="Shared",
         course_code="AI",
@@ -195,6 +197,7 @@ def test_an_unscheduled_registration_never_deletes_a_sections_meetings():
         course_name="Shared",
         section="M6",
         meetings=None,
+        of=TERM,
     )
     assert TermSectionMeeting.objects.filter(term_section=section).count() == 1, (
         "an unscheduled registration says nothing about the section's meetings"
@@ -208,6 +211,7 @@ def test_an_unscheduled_registration_never_deletes_a_sections_meetings():
         course_name="Shared",
         section="M6",
         meetings=[],
+        of=TERM,
     )
     assert TermSectionMeeting.objects.filter(term_section=section).count() == 0
 

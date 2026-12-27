@@ -352,7 +352,7 @@ jobs:
             tests/test_ops_caretaker_postgres.py \
             --maxfail=1
       - name: Fail if the PostgreSQL-only tests did not actually run
-        # Belt and braces alongside REQUIRE_POSTGRES_TESTS: assert all 109
+        # Belt and braces alongside REQUIRE_POSTGRES_TESTS: assert all 113
         # PostgreSQL-only tests reported as PASSED, not merely that the job exited 0.
         run: |
           pytest -q -p no:randomly \
@@ -379,7 +379,7 @@ jobs:
             --no-header -rA 2>&1 | tee /tmp/conc.txt
           passed=$(grep -c '^PASSED' /tmp/conc.txt || true)
           echo "concurrency tests passed: $passed"
-          test "$passed" -eq 109 || { echo "expected 109 passing PostgreSQL tests"; exit 1; }
+          test "$passed" -eq 113 || { echo "expected 113 passing PostgreSQL tests"; exit 1; }
 
   production-preflight:
     # This job mirrors the dependency boundary Render actually deploys. The
@@ -596,6 +596,8 @@ jobs:
           )
           SectionInstructor.objects.create(
               scenario=None,
+              academic_year="1448",
+              term="1",
               course_key=planned_course.course_code,
               section="M1",
               instructor=instructor,
@@ -613,6 +615,8 @@ jobs:
           )
           section = TermSection.objects.create(
               source_tag="release-rehearsal",
+              academic_year="1448",
+              term="1",
               course_name=planned_course.description,
               available_capacity=30,
               registered_count=1,
@@ -972,7 +976,10 @@ jobs:
               student_id=student.student_id
           )
           assert section_link.term_section.course_key == "CS112"
-          assert TermSection.objects.get(pk=section_link.term_section_id).scenario_id is None
+          real_section = TermSection.objects.get(pk=section_link.term_section_id)
+          assert real_section.scenario_id is None
+          # A real section says its term, and so does the link of its teacher.
+          assert (real_section.academic_year, real_section.term) == ("1448", "1")
           assert set(
               section_link.term_section.program_links.values_list("program", flat=True)
           ) == {"AI"}
@@ -985,6 +992,7 @@ jobs:
               course_key="CS112", section="M1"
           )
           assert section_instructor.scenario_id is None
+          assert (section_instructor.academic_year, section_instructor.term) == ("1448", "1")
           assert section_instructor.instructor.normalised_name == "release rehearsal instructor"
           # The instructor's teaching-time rule must survive the flush+reload too.
           time_rule = InstructorTimeRule.objects.select_related("instructor").get()

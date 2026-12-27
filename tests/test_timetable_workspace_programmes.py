@@ -15,6 +15,7 @@ from core.models import (
     TimetableScenario,
 )
 from core.services.rbac import ROLE_SUPER_ADMIN, ensure_role_groups
+from tests.section_terms import term_of
 
 pytestmark = pytest.mark.django_db
 
@@ -41,6 +42,7 @@ def _section(
         course_number=numbers,
         course_key=code,
         section=label,
+        **term_of(scenario),
     )
 
 

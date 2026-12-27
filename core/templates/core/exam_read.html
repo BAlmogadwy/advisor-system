@@ -17,6 +17,7 @@
 {% endblock %}
 {% block page_intro %}
       <p class="panel-sub">{% if whole %}{% if LANGUAGE_CODE == 'ar' %}مواعيد الاختبارات وقاعاتها. يشمل هذا الجدول {{ covers }}.{% else %}When and where the exams are. This timetable covers {{ covers }}.{% endif %}{% else %}{% if LANGUAGE_CODE == 'ar' %}يشمل هذا الجدول {{ covers }}. تشمل أدوارك {{ yours }}: قوائم الطلاب وملفات الأقسام هنا لهذه البرامج فقط.{% else %}This timetable covers {{ covers }}. Your roles cover {{ yours }}: student lists and department files here are for those only.{% endif %}{% endif %}</p>
+      {% if exam_term and exam_term != running_term %}<p class="panel-sub">{% if LANGUAGE_CODE == 'ar' %}جدول اختبارات الفصل <bdi dir="ltr">{{ exam_term }}</bdi>. الفصل الجاري هو <bdi dir="ltr">{{ running_term }}</bdi>.{% else %}Exam timetable of term <bdi dir="ltr">{{ exam_term }}</bdi>. The running term is <bdi dir="ltr">{{ running_term }}</bdi>.{% endif %}</p>{% endif %}
       <div class="rt-actions">
         <a class="btn btn-sm btn-outline-secondary" href="{% url 'exam_read_page' %}">{% if LANGUAGE_CODE == 'ar' %}كل جداول الاختبارات{% else %}All exam timetables{% endif %}</a>
         {% if has_lists %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'exam_rosters_page' %}?run={{ run.id }}">{% if LANGUAGE_CODE == 'ar' %}قوائم الطلاب{% else %}Student lists{% endif %}</a>{% endif %}

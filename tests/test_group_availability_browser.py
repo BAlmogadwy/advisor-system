@@ -119,6 +119,8 @@ class GroupAvailabilityBrowserTests(StaticLiveServerTestCase):
             section="M",
         )
         term_section = TermSection.objects.create(
+            academic_year=YEAR,
+            term=TERM,
             course_code=course_key[:2],
             course_number=course_key[2:],
             course_key=course_key,
@@ -359,12 +361,12 @@ class GroupAvailabilityBrowserTests(StaticLiveServerTestCase):
         release = threading.Event()
         finished = threading.Event()
 
-        def delayed_compute(student_ids, **scope):
+        def delayed_compute(student_ids, *term, **scope):
             started.set()
             try:
                 if not release.wait(timeout=8):
                     raise TimeoutError("browser test did not release delayed availability request")
-                return compute_group_availability(student_ids, **scope)
+                return compute_group_availability(student_ids, *term, **scope)
             finally:
                 finished.set()
 

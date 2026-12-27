@@ -285,11 +285,13 @@ def build_student_v21_planner_messages(
     prior_verified_artifact: Any = None,
     prior_verified_artifact_available: bool | None = None,
     system_prompt: str | None = None,
+    two_terms: str = "",
 ) -> list[dict[str, Any]]:
     """Return the exact production planner transcript before boundary sanitisation.
 
     History must already be projected and sanitised for its destination channel.
     The evaluator intentionally supplies only identity-free default-web role messages.
+    ``two_terms`` says which questions are about which term, while two of them are open.
     """
 
     artifact = prior_verified_artifact or {}
@@ -302,6 +304,7 @@ def build_student_v21_planner_messages(
         "role": "user",
         "content": (
             f"configured_planning_term_hijri: {academic_year}/{term}\n"
+            f"{two_terms}"
             f"prior_verified_artifact_available: {artifact_available}\n"
             "prior_verified_artifact: "
             + json.dumps(

@@ -35,7 +35,12 @@ def advisor_client(monkeypatch: pytest.MonkeyPatch) -> Client:
 @pytest.fixture
 def retained_section() -> StudentTermSection:
     section = TermSection.objects.create(
-        course_code="CS", course_number="100", course_key="CS100", section="M1"
+        academic_year=YEAR,
+        term=TERM,
+        course_code="CS",
+        course_number="100",
+        course_key="CS100",
+        section="M1",
     )
     TermSectionMeeting.objects.create(
         term_section=section, day="MON", start_time="08:00", end_time="08:50"

@@ -71,6 +71,7 @@ from core.services.rbac import (
     ROLE_SUPER_ADMIN,
 )
 from core.services.section_register import Register, Section
+from tests.section_terms import in_term, term_of
 from tests.timetable_request_support import staff_user
 
 YEAR, TERM = "1448", "1"
@@ -182,6 +183,7 @@ def add_section(
         course_name = COURSES[code][1] if code in COURSES else code
     section = TermSection.objects.create(
         **{
+            **term_of(fields.get("scenario")),
             "course_code": letters,
             "course_number": code[len(letters) :],
             "course_key": code,
@@ -190,7 +192,7 @@ def add_section(
             "available_capacity": 77,
             "registered_count": 76,
             **fields,
-        }
+        },
     )
     if section.scenario_id is None:
         TermSectionProgram.objects.bulk_create(
@@ -234,7 +236,8 @@ def register(sid: int, *sections: TermSection, source: str = REGISTERED, term: s
             student_id=sid,
             academic_year=YEAR,
             term=term,
-            term_section=section,
+            # The registrar's row is in the section of that term; a draft's section has no term.
+            term_section=section if section.scenario_id else in_term(section, YEAR, term),
             source=source,
             created_at=now,
             updated_at=now,

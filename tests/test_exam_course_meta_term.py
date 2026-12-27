@@ -18,11 +18,13 @@ from django.urls import reverse
 from core.models import Course, ExamTimetableRun, ProgrammeRequirement, Student
 from core.services.course_identity import planner_course_key
 from core.services.exam_timetable import build_enrolled_sets_with_meta, build_exam_timetable
+from core.services.real_sections import Term
 from tests.exam_source_factory import scraped_exam_registration
 
 pytestmark = pytest.mark.django_db
 
-YEAR, TERM = "1447", "2"
+OF = Term("1447", "2")
+YEAR, TERM = OF
 GENERAL, APPLIED = "GENERAL PHYSICS", "APPLIED PHYSICS"
 CS_STUDENTS, IS_STUDENTS = [1, 2, 3], [4, 5, 6]
 DAYS = ["Sun", "Mon"]
@@ -72,7 +74,7 @@ def _expected(codes):
 
 
 def test_every_course_carries_the_academic_term_never_a_study_plan_term(population):
-    _enrolled, meta = build_enrolled_sets_with_meta()
+    _enrolled, meta = build_enrolled_sets_with_meta(of=OF)
     assert set(meta) == {"MATH101", "PHYS103 (1)", "PHYS103 (2)"}
     assert _terms({"course_code": code, **row} for code, row in meta.items()) == _expected(meta)
 
@@ -80,7 +82,7 @@ def test_every_course_carries_the_academic_term_never_a_study_plan_term(populati
 def test_same_code_variants_are_numbered_by_study_plan_term_not_by_name(population):
     # Alphabetical order would give APPLIED "(1)"; only the plan terms say otherwise.
     assert planner_course_key("PHYS103", APPLIED) < planner_course_key("PHYS103", GENERAL)
-    enrolled, meta = build_enrolled_sets_with_meta()
+    enrolled, meta = build_enrolled_sets_with_meta(of=OF)
     assert meta["PHYS103 (1)"]["course_name"] == GENERAL
     assert meta["PHYS103 (2)"]["course_name"] == APPLIED
     assert enrolled["PHYS103 (1)"] == set(CS_STUDENTS)
@@ -96,6 +98,7 @@ def test_saved_run_and_check_agree_with_the_section_groups_term(population, admi
         seed=7,
         assign_rooms=False,
         thin_conflict_threshold=0,
+        of=OF,
     )
     assert built.get("status") == "ok", built
     saved = json.loads(ExamTimetableRun.objects.get(pk=built["run_id"]).result_json)

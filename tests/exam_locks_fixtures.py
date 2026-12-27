@@ -11,9 +11,11 @@ from __future__ import annotations
 import hashlib
 from copy import deepcopy
 
+from core.services.real_sections import Term
+
 DAYS = ["W1-Sun", "W1-Mon", "W1-Tue"]
 PERIODS = ["08:00-10:00", "11:00-13:00"]
-TERM = ("1448", "1")
+TERM = Term("1448", "1")
 
 
 def fingerprint(members) -> str:

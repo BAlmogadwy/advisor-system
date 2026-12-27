@@ -321,15 +321,14 @@ _COURSE_COMPARISON_TIMETABLE_PUBLIC_REASONS = {
         "this is not proof that the university does not offer it."
     ),
     "SECTION_SNAPSHOT_TERM_MISMATCH": (
-        "The section catalogue is the configured current snapshot, not the explicit "
-        "comparison term, so timetable fit cannot be certified."
+        "No section of the comparison term is on file, so timetable fit cannot be certified."
     ),
 }
 
 _COURSE_REPLACEMENT_TIMETABLE_PUBLIC_REASONS = {
     "SECTION_SNAPSHOT_TERM_MISMATCH": (
-        "The section catalogue is not verified for the requested term, so a "
-        "replacement timetable cannot be certified."
+        "No section of the requested term is on file, so a replacement timetable cannot "
+        "be certified."
     ),
     "MIXED_BASELINE": (
         "Registered and expected-plan rows are mixed, so a replacement timetable "
@@ -372,7 +371,7 @@ _COURSE_REPLACEMENT_TIMETABLE_PUBLIC_DETAIL_REASONS = frozenset(
 
 _COURSE_REPLACEMENT_PUBLIC_LIMITATIONS = frozenset(
     {
-        "The section catalogue is a recorded, termless snapshot; a section on file is not proof that it is offered now.",
+        "The sections are those recorded for the term asked about; a section on file is not proof that it is offered now.",
         "Capacity is deliberately ignored because the snapshot does not reserve a seat. No result proves a live seat.",
         "This is read-only planning. It does not register, drop, replace, or save any course or timetable.",
         "A clash-free result does not establish registration permission, equivalence, or an approved exception.",
@@ -1031,6 +1030,7 @@ def _project_my_plan_by_term(result: dict[str, Any], _: RemoteIdentityMap) -> di
         _keep(
             result,
             "program",
+            "studying_note",
         )
     )
     out["registered_requirement_course_codes"] = _code_list(
@@ -1119,6 +1119,7 @@ def _project_course_choice_comparison(
             "baseline_kind",
             "verdict",
             "preferred_course",
+            "studying_note",
         )
     )
     leaders = result.get("criterion_leaders")
@@ -2284,6 +2285,7 @@ def _project_my_timetable(result: dict[str, Any], _: RemoteIdentityMap) -> dict[
             result,
             "academic_year",
             "term",
+            "running_term",
             "schedule_kind",
             "is_expected_plan",
             "expected_course_count",
@@ -2355,6 +2357,10 @@ def _project_my_timetable(result: dict[str, Any], _: RemoteIdentityMap) -> dict[
             for code in courses_without_a_time
             if str(code).strip().upper() in allowed_unscheduled
         ]
+    planned = result.get("planned_term")
+    if isinstance(planned, dict):
+        # The same facts about the next term, under the same rule.
+        out["planned_term"] = _project_my_timetable(planned, _)
     return out
 
 
@@ -2575,6 +2581,7 @@ def _project_get_student_context(
                 "source",
                 "registered_course_count",
                 "registered_credit_hours",
+                "note",
             ),
             "registrations": _course_rows(
                 [

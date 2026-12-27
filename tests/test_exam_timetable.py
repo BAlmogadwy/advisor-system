@@ -30,12 +30,15 @@ from core.services.exam_timetable import (
     export_exam_timetable_xlsx,
     schedule,
 )
+from tests.exam_source_factory import EXAM_TERM
 
 pytestmark = pytest.mark.django_db
 
 
 def _enrol_scraped(student, course, label="M1", name="") -> None:
     section, _ = TermSection.objects.get_or_create(
+        academic_year=EXAM_TERM.year,
+        term=EXAM_TERM.term,
         course_key=course.course_code,
         section=label,
         defaults={
@@ -47,8 +50,8 @@ def _enrol_scraped(student, course, label="M1", name="") -> None:
     StudentTermSection.objects.create(
         student_id=student.student_id,
         term_section=section,
-        academic_year="1447",
-        term="2",
+        academic_year=EXAM_TERM.year,
+        term=EXAM_TERM.term,
         source="scraper_timetable",
     )
 
@@ -77,7 +80,7 @@ def _setup_fixture() -> None:
 
 def test_build_enrolled_sets() -> None:
     _setup_fixture()
-    enrolled = build_enrolled_sets()
+    enrolled = build_enrolled_sets(of=EXAM_TERM)
 
     assert len(enrolled) == 4
     assert enrolled["EX101"] == {990001, 990002}
@@ -90,7 +93,7 @@ def test_build_enrolled_sets_does_not_fill_partial_scraped_snapshot_from_studyin
     _setup_fixture()
     StudentTermSection.objects.exclude(student_id=990001, term_section__course_key="EX101").delete()
 
-    enrolled = build_enrolled_sets()
+    enrolled = build_enrolled_sets(of=EXAM_TERM)
 
     assert enrolled == {"EX101": {990001}}
 
@@ -116,7 +119,7 @@ def test_build_enrolled_sets_splits_same_code_by_program_course_name() -> None:
         programme_term=2,
     )
 
-    enrolled = build_enrolled_sets()
+    enrolled = build_enrolled_sets(of=EXAM_TERM)
 
     assert enrolled["DUP101 (1)"] == {991001}
     assert enrolled["DUP101 (2)"] == {991002}
@@ -124,7 +127,7 @@ def test_build_enrolled_sets_splits_same_code_by_program_course_name() -> None:
 
 def test_build_conflict_graph() -> None:
     _setup_fixture()
-    enrolled = build_enrolled_sets()
+    enrolled = build_enrolled_sets(of=EXAM_TERM)
     conflicts, adj = build_conflict_graph(enrolled)
 
     # EX101-EX102: shared by s1 + s2 → weight 2
@@ -149,7 +152,7 @@ def test_build_conflict_graph() -> None:
 
 def test_schedule_no_conflicts() -> None:
     _setup_fixture()
-    enrolled = build_enrolled_sets()
+    enrolled = build_enrolled_sets(of=EXAM_TERM)
     _conflicts, adj = build_conflict_graph(enrolled)
 
     slots = [
@@ -183,6 +186,7 @@ def test_build_exam_timetable_full() -> None:
         label="Test Run",
         days=["Sun", "Mon", "Tue"],
         periods=["08:00-10:00", "10:30-12:30"],
+        of=EXAM_TERM,
     )
 
     # Basic structure
@@ -299,7 +303,7 @@ def test_bucket_feasibility_fail() -> None:
 def test_schedule_bucket_day_rule() -> None:
     """Courses in the same (program, term) bucket must be on different days."""
     _setup_bucket_fixture()
-    enrolled = build_enrolled_sets()
+    enrolled = build_enrolled_sets(of=EXAM_TERM)
     _conflicts, adj = build_conflict_graph(enrolled)
     running = set(enrolled.keys())
     ptb, cb = build_plan_term_buckets(running)
@@ -371,7 +375,7 @@ def test_bucket_qa_uses_course_identity_not_display_code_only() -> None:
 def test_schedule_multi_bucket_course() -> None:
     """EX101 is in (AI,1) and (DS,1) — must satisfy both bucket day rules."""
     _setup_bucket_fixture()
-    enrolled = build_enrolled_sets()
+    enrolled = build_enrolled_sets(of=EXAM_TERM)
     _conflicts, adj = build_conflict_graph(enrolled)
     running = set(enrolled.keys())
     ptb, cb = build_plan_term_buckets(running)
@@ -421,6 +425,7 @@ def test_full_pipeline_with_buckets() -> None:
         label="Bucket Test Run",
         days=["Sun", "Mon", "Tue"],
         periods=["08:00-10:00", "10:30-12:30"],
+        of=EXAM_TERM,
     )
 
     # Should not be a feasibility error
@@ -455,7 +460,7 @@ def test_full_pipeline_with_buckets() -> None:
 def test_preview_courses() -> None:
     """build_enrolled_sets returns scraped timetable courses with student sets."""
     _setup_fixture()
-    enrolled = build_enrolled_sets()
+    enrolled = build_enrolled_sets(of=EXAM_TERM)
 
     # Should return 4 courses with correct enrolled counts
     assert len(enrolled) == 4
@@ -478,6 +483,7 @@ def test_build_with_selected_courses() -> None:
         days=["Sun", "Mon", "Tue"],
         periods=["08:00-10:00", "10:30-12:30"],
         selected_courses=["EX101", "EX201"],
+        of=EXAM_TERM,
     )
 
     assert result["courses_count"] == 2
@@ -507,6 +513,7 @@ def test_build_without_selection_uses_all() -> None:
         label="All Courses Run",
         days=["Sun", "Mon", "Tue"],
         periods=["08:00-10:00", "10:30-12:30"],
+        of=EXAM_TERM,
     )
 
     # All 4 scraped timetable courses included
@@ -529,6 +536,7 @@ def test_build_with_pinned_course() -> None:
         days=["Sun", "Mon", "Tue"],
         periods=["08:00-10:00", "10:30-12:30"],
         pinned=[{"course_code": "EX101", "day": "Mon", "period": "08:00-10:00"}],
+        of=EXAM_TERM,
     )
 
     assert result["courses_count"] == 4
@@ -557,6 +565,7 @@ def test_pinned_conflict_reported_in_qa() -> None:
             {"course_code": "EX101", "day": "Sun", "period": "08:00-10:00"},
             {"course_code": "EX102", "day": "Sun", "period": "08:00-10:00"},
         ],
+        of=EXAM_TERM,
     )
 
     assert result["courses_count"] == 4
@@ -591,6 +600,7 @@ def test_export_exam_timetable_xlsx() -> None:
         label="Export Test Run",
         days=["Sun", "Mon", "Tue"],
         periods=["08:00-10:00", "10:30-12:30"],
+        of=EXAM_TERM,
     )
     run_id = result["run_id"]
 

@@ -15,6 +15,7 @@ from django.test import Client
 from django.urls import reverse
 
 from core.models import ProgrammeRequirement, Student
+from core.services.academic_settings import save_defaults
 from core.services.rbac import ROLE_SUPER_ADMIN
 from core.services.student_graduation import REGISTERED_TIMETABLE
 
@@ -149,20 +150,12 @@ class AdminGraduationPlanningBrowserTests(StaticLiveServerTestCase):
 
     @contextmanager
     def _graduation_services(self):
+        save_defaults(1448, 2, 1448, 2)
         with (
             patch("core.portfolio_views.build_graduation_report", return_value=_report()),
             patch(
                 "core.portfolio_views.graduation_presentation_from_tool_results",
                 return_value={"graph": {"extraNodes": []}},
-            ),
-            patch(
-                "core.portfolio_views.load_defaults",
-                return_value={
-                    "currentYear": "1448",
-                    "currentTerm": "2",
-                    "academic_year": "1448",
-                    "term": "2",
-                },
             ),
         ):
             yield

@@ -32,6 +32,7 @@ from core.services.exam_evaluation import evaluate_exam_schedule
 from core.services.exam_room_inventory import EXAM_ROOM_FIELDS, exam_room_inventory
 from core.services.exam_timetable import build_exam_timetable
 from tests import exam_linked_rooms_corpus as corpus
+from tests.exam_source_factory import EXAM_TERM
 
 pytestmark = pytest.mark.django_db
 
@@ -87,6 +88,7 @@ def _build() -> dict:
         rebalance_invigilators=True,
         thin_conflict_threshold=0,
         persist=False,
+        of=EXAM_TERM,
     )
     assert result["status"] == "ok", result
     return result
@@ -105,6 +107,7 @@ def _check(build: dict) -> dict:
         programs=["AI", "CS", "IS"],
         sections=[],
         pinned=[],
+        of=EXAM_TERM,
     )
 
 
@@ -187,7 +190,12 @@ def test_check_reports_a_change_to_any_room_even_one_the_run_never_used():
 def _csv_population(tmp_path, students: int = 12):
     course = Course.objects.create(course_code="SEAT101", credit_hours=3)
     section = TermSection.objects.create(
-        course_key="SEAT101", course_code="SEAT101", course_number="101", section="M1"
+        academic_year="1448",
+        term="1",
+        course_key="SEAT101",
+        course_code="SEAT101",
+        course_number="101",
+        section="M1",
     )
     for number in range(students):
         student = Student.objects.create(student_id=772000 + number, program="CS", section="M")

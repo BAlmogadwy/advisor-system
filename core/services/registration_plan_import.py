@@ -232,16 +232,17 @@ def parse_meetings(*cells: object) -> set[tuple[str, str, str]]:
     return found
 
 
-def _database_sections() -> dict[str, list[Section]]:
-    """Real sections only.
+def _database_sections(academic_year: str, term: str) -> dict[str, list[Section]]:
+    """The real sections of the workbook's term only.
 
-    `scenario__isnull=True` matters: `get_student_term_baseline` — the reader every
-    screen goes through — filters scenario-owned sections out. Leaving them in here
-    lets a draft timetable win a time match, and the row is then written and
-    invisible everywhere. There are none today; this project has held 47 scenarios
-    at once.
+    `get_student_term_baseline` — the reader every screen goes through — filters
+    scenario-owned sections out. Leaving them in here lets a draft timetable win a
+    time match, and the row is then written and invisible everywhere. There are none
+    today; this project has held 47 scenarios at once. A section of another term is
+    no match either: its label and its times may be the same, and it is not the one.
     """
-    from core.models import TermSection, TermSectionMeeting
+    from core.models import TermSectionMeeting
+    from core.services import real_sections
 
     meetings: dict[int, set[tuple[str, str, str]]] = {}
     for section_id, day, start, end in TermSectionMeeting.objects.values_list(
@@ -253,9 +254,7 @@ def _database_sections() -> dict[str, list[Section]]:
         )
 
     by_course: dict[str, list[Section]] = {}
-    for row in TermSection.objects.filter(scenario__isnull=True).values(
-        "id", "course_key", "section"
-    ):
+    for row in real_sections.of_term(academic_year, term).values("id", "course_key", "section"):
         course = str(row["course_key"] or "").strip().upper()
         by_course.setdefault(course, []).append(
             Section(
@@ -317,7 +316,7 @@ def build_plan(
     from core.services.student_sections import section_gender
 
     plan = Plan()
-    by_course = _database_sections()
+    by_course = _database_sections(academic_year, term)
     cohorts = _student_cohorts(detail)
 
     # ── resolve each workbook section to exactly one database section ──
@@ -573,19 +572,18 @@ def _check_target_registered_collisions(plan: Plan, academic_year: str, term: st
     The count is still reported, as a notice, because an operator importing into a
     registered term should know that is what they are doing.
     """
-    from core.models import StudentTermSection
+    from core.services.real_sections import links_written_for
     from core.services.student_sections import snapshot_class_filter
     from core.services.timetable_snapshots import SnapshotClass
 
     scope = plan.replacement_scope
     if not scope:
         return
-    registered = StudentTermSection.objects.filter(
-        student_id__in=sorted(scope),
-        academic_year=str(academic_year),
-        term=str(term),
-        term_section__scenario__isnull=True,
-    ).exclude(snapshot_class_filter(SnapshotClass.EXPECTED))
+    registered = (
+        links_written_for(academic_year, term)
+        .filter(student_id__in=sorted(scope))
+        .exclude(snapshot_class_filter(SnapshotClass.EXPECTED))
+    )
     sample = list(registered.values_list("student_id", "source")[:5])
     if sample:
         plan.notices.append(
@@ -626,6 +624,7 @@ def apply_plan(plan: Plan, academic_year: str, term: str) -> dict[str, int]:
     from django.db import transaction
 
     from core.models import StudentTermSection
+    from core.services.real_sections import links_written_for
     from core.services.section_programmes import reconcile_observed_section_programs
     from core.services.student_sections import snapshot_class_filter
     from core.services.timetable_snapshots import SnapshotClass
@@ -649,11 +648,10 @@ def apply_plan(plan: Plan, academic_year: str, term: str) -> dict[str, int]:
 
     with transaction.atomic():
         replacement_scope = plan.replacement_scope
-        target_rows = StudentTermSection.objects.select_for_update().filter(
-            student_id__in=sorted(replacement_scope),
-            academic_year=str(academic_year),
-            term=str(term),
-            term_section__scenario__isnull=True,
+        target_rows = (
+            links_written_for(academic_year, term)
+            .select_for_update()
+            .filter(student_id__in=sorted(replacement_scope))
         )
         # The refusal that used to stand here — "refusing to replace registrar rows
         # with an expected registration plan" — guarded a delete that could reach

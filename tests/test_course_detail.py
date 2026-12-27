@@ -123,6 +123,8 @@ def test_a_real_course_is_a_course(plan):
 
 def test_arabic_student_routes_prefer_the_university_section_name(client_as_student):
     TermSection.objects.create(
+        academic_year=YEAR,
+        term=TERM,
         course_code="CB201",
         course_number="201",
         course_key="CB201",

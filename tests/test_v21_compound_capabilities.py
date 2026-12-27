@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from core.models import Student
+from core.models import Student, TermSection
 from core.services import virtual_advisor_capabilities as caps
 from core.services.llm_remote_privacy import (
     RemoteIdentityMap,
@@ -91,6 +91,7 @@ def test_single_addition_enforces_exact_additional_credit_hours(monkeypatch):
     monkeypatch.setattr(caps, "_resolve_scoped_student_id", lambda args, scope: (SID, None))
     monkeypatch.setattr(caps, "_ctx_year_term", lambda args, ctx: (1448, 1, None))
     monkeypatch.setattr(caps, "_compound_credit_cap", lambda args, term: (18, None, None))
+    monkeypatch.setattr(caps, "_sections_on_file", lambda *args: True)
     monkeypatch.setattr(
         caps,
         "_exec_my_progress",
@@ -161,7 +162,7 @@ def test_single_addition_retains_an_exact_recorded_section_pin(monkeypatch):
     monkeypatch.setattr(caps, "_resolve_scoped_student_id", lambda args, scope: (SID, None))
     monkeypatch.setattr(caps, "_ctx_year_term", lambda args, ctx: (1448, 1, None))
     monkeypatch.setattr(caps, "_compound_credit_cap", lambda args, term: (18, None, None))
-    monkeypatch.setattr(caps, "_section_snapshot_matches_requested_term", lambda *args: True)
+    monkeypatch.setattr(caps, "_sections_on_file", lambda *args: True)
     monkeypatch.setattr(caps, "_compound_incomplete_registered_codes", lambda *args: [])
     monkeypatch.setattr(caps, "_timetable_baseline_kind", lambda rows: "REGISTERED")
     monkeypatch.setattr(
@@ -234,7 +235,7 @@ def test_single_addition_rejects_a_pin_outside_the_retained_baseline(monkeypatch
     monkeypatch.setattr(caps, "_resolve_scoped_student_id", lambda args, scope: (SID, None))
     monkeypatch.setattr(caps, "_ctx_year_term", lambda args, ctx: (1448, 1, None))
     monkeypatch.setattr(caps, "_compound_credit_cap", lambda args, term: (18, None, None))
-    monkeypatch.setattr(caps, "_section_snapshot_matches_requested_term", lambda *args: True)
+    monkeypatch.setattr(caps, "_sections_on_file", lambda *args: True)
     monkeypatch.setattr(caps, "_compound_incomplete_registered_codes", lambda *args: [])
     monkeypatch.setattr(caps, "_timetable_baseline_kind", lambda rows: "REGISTERED")
     monkeypatch.setattr(
@@ -269,7 +270,7 @@ def test_addition_credit_filter_runs_before_the_candidate_limit(monkeypatch):
     monkeypatch.setattr(caps, "_resolve_scoped_student_id", lambda args, scope: (SID, None))
     monkeypatch.setattr(caps, "_ctx_year_term", lambda args, ctx: (1448, 1, None))
     monkeypatch.setattr(caps, "_compound_credit_cap", lambda args, term: (18, None, None))
-    monkeypatch.setattr(caps, "_section_snapshot_matches_requested_term", lambda *args: True)
+    monkeypatch.setattr(caps, "_sections_on_file", lambda *args: True)
     monkeypatch.setattr(caps, "_compound_incomplete_registered_codes", lambda *args: [])
     monkeypatch.setattr(
         caps,
@@ -316,7 +317,7 @@ def test_faster_graduation_requires_a_verified_earlier_timing_effect(monkeypatch
     monkeypatch.setattr(caps, "_resolve_scoped_student_id", lambda args, scope: (SID, None))
     monkeypatch.setattr(caps, "_ctx_year_term", lambda args, ctx: (1448, 1, None))
     monkeypatch.setattr(caps, "_compound_credit_cap", lambda args, term: (18, None, None))
-    monkeypatch.setattr(caps, "_section_snapshot_matches_requested_term", lambda *args: True)
+    monkeypatch.setattr(caps, "_sections_on_file", lambda *args: True)
     monkeypatch.setattr(caps, "_compound_incomplete_registered_codes", lambda *args: [])
     monkeypatch.setattr(
         caps,
@@ -377,7 +378,7 @@ def test_addition_fails_closed_when_a_registered_course_has_no_section_mapping(
     monkeypatch.setattr(caps, "_resolve_scoped_student_id", lambda args, scope: (SID, None))
     monkeypatch.setattr(caps, "_ctx_year_term", lambda args, ctx: (1448, 1, None))
     monkeypatch.setattr(caps, "_compound_credit_cap", lambda args, term: (18, None, None))
-    monkeypatch.setattr(caps, "_section_snapshot_matches_requested_term", lambda *args: True)
+    monkeypatch.setattr(caps, "_sections_on_file", lambda *args: True)
     monkeypatch.setattr(
         caps,
         "_compound_incomplete_registered_codes",
@@ -400,7 +401,7 @@ def test_addition_reports_a_hard_cap_below_the_retained_baseline(monkeypatch):
     monkeypatch.setattr(caps, "_resolve_scoped_student_id", lambda args, scope: (SID, None))
     monkeypatch.setattr(caps, "_ctx_year_term", lambda args, ctx: (1448, 1, None))
     monkeypatch.setattr(caps, "_compound_credit_cap", lambda args, term: (12, 12, None))
-    monkeypatch.setattr(caps, "_section_snapshot_matches_requested_term", lambda *args: True)
+    monkeypatch.setattr(caps, "_sections_on_file", lambda *args: True)
     monkeypatch.setattr(caps, "_compound_incomplete_registered_codes", lambda *args: [])
     monkeypatch.setattr(
         caps,
@@ -467,7 +468,7 @@ def test_drop_lowest_academic_priority_uses_verified_dependency_evidence(monkeyp
     monkeypatch.setattr(caps, "_resolve_scoped_student_id", lambda args, scope: (SID, None))
     monkeypatch.setattr(caps, "_ctx_year_term", lambda args, ctx: (1448, 1, None))
     monkeypatch.setattr(caps, "_compound_credit_cap", lambda args, term: (18, None, None))
-    monkeypatch.setattr(caps, "_section_snapshot_matches_requested_term", lambda *args: True)
+    monkeypatch.setattr(caps, "_sections_on_file", lambda *args: True)
     monkeypatch.setattr(
         "core.services.student_sections.get_student_term_baseline",
         lambda *args, **kwargs: baseline,
@@ -521,7 +522,7 @@ def test_drop_does_not_relabel_an_incomplete_scenario_as_no_delay(monkeypatch):
     monkeypatch.setattr(caps, "_resolve_scoped_student_id", lambda args, scope: (SID, None))
     monkeypatch.setattr(caps, "_ctx_year_term", lambda args, ctx: (1448, 1, None))
     monkeypatch.setattr(caps, "_compound_credit_cap", lambda args, term: (18, None, None))
-    monkeypatch.setattr(caps, "_section_snapshot_matches_requested_term", lambda *args: True)
+    monkeypatch.setattr(caps, "_sections_on_file", lambda *args: True)
     monkeypatch.setattr(
         "core.services.student_sections.get_student_term_baseline",
         lambda *args, **kwargs: baseline,
@@ -617,7 +618,7 @@ def test_improvement_not_increase_is_distinct_from_preserve(monkeypatch):
     monkeypatch.setattr(caps, "_resolve_scoped_student_id", lambda args, scope: (SID, None))
     monkeypatch.setattr(caps, "_ctx_year_term", lambda args, ctx: (1448, 1, None))
     monkeypatch.setattr(caps, "_compound_credit_cap", lambda args, term: (18, None, None))
-    monkeypatch.setattr(caps, "_section_snapshot_matches_requested_term", lambda *args: True)
+    monkeypatch.setattr(caps, "_sections_on_file", lambda *args: True)
 
     def fake_baseline(*_args, **_kwargs):
         return baseline
@@ -704,7 +705,7 @@ def test_faster_improvement_requires_an_earlier_completed_forecast(monkeypatch):
     monkeypatch.setattr(caps, "_resolve_scoped_student_id", lambda args, scope: (SID, None))
     monkeypatch.setattr(caps, "_ctx_year_term", lambda args, ctx: (1448, 1, None))
     monkeypatch.setattr(caps, "_compound_credit_cap", lambda args, term: (18, None, None))
-    monkeypatch.setattr(caps, "_section_snapshot_matches_requested_term", lambda *args: True)
+    monkeypatch.setattr(caps, "_sections_on_file", lambda *args: True)
     monkeypatch.setattr(caps, "_compound_incomplete_registered_codes", lambda *args: [])
     monkeypatch.setattr(
         "core.services.student_sections.get_student_term_baseline",
@@ -768,7 +769,7 @@ def test_improvement_execution_failure_is_not_a_completed_negative(monkeypatch):
     monkeypatch.setattr(caps, "_resolve_scoped_student_id", lambda args, scope: (SID, None))
     monkeypatch.setattr(caps, "_ctx_year_term", lambda args, ctx: (1448, 1, None))
     monkeypatch.setattr(caps, "_compound_credit_cap", lambda args, term: (18, None, None))
-    monkeypatch.setattr(caps, "_section_snapshot_matches_requested_term", lambda *args: True)
+    monkeypatch.setattr(caps, "_sections_on_file", lambda *args: True)
     monkeypatch.setattr(caps, "_compound_incomplete_registered_codes", lambda *args: [])
     monkeypatch.setattr(
         "core.services.student_sections.get_student_term_baseline",
@@ -799,7 +800,7 @@ def test_section_only_improvement_reports_a_hard_credit_constraint(monkeypatch):
     monkeypatch.setattr(caps, "_resolve_scoped_student_id", lambda args, scope: (SID, None))
     monkeypatch.setattr(caps, "_ctx_year_term", lambda args, ctx: (1448, 1, None))
     monkeypatch.setattr(caps, "_compound_credit_cap", lambda args, term: (2, 2, None))
-    monkeypatch.setattr(caps, "_section_snapshot_matches_requested_term", lambda *args: True)
+    monkeypatch.setattr(caps, "_sections_on_file", lambda *args: True)
     monkeypatch.setattr(caps, "_compound_incomplete_registered_codes", lambda *args: [])
     monkeypatch.setattr(
         "core.services.student_sections.get_student_term_baseline",
@@ -870,7 +871,7 @@ def test_an_online_class_is_no_day_on_campus_to_save(monkeypatch):
     monkeypatch.setattr(caps, "_resolve_scoped_student_id", lambda args, scope: (SID, None))
     monkeypatch.setattr(caps, "_ctx_year_term", lambda args, ctx: (1448, 1, None))
     monkeypatch.setattr(caps, "_compound_credit_cap", lambda args, term: (18, None, None))
-    monkeypatch.setattr(caps, "_section_snapshot_matches_requested_term", lambda *args: True)
+    monkeypatch.setattr(caps, "_sections_on_file", lambda *args: True)
     monkeypatch.setattr(caps, "_compound_incomplete_registered_codes", lambda *args: [])
     monkeypatch.setattr(caps, "_exec_build_timetable_proposal", proposal)
     monkeypatch.setattr(
@@ -933,7 +934,7 @@ def test_improvement_refuses_an_incomplete_registered_section_baseline(monkeypat
     monkeypatch.setattr(caps, "_resolve_scoped_student_id", lambda args, scope: (SID, None))
     monkeypatch.setattr(caps, "_ctx_year_term", lambda args, ctx: (1448, 1, None))
     monkeypatch.setattr(caps, "_compound_credit_cap", lambda args, term: (18, None, None))
-    monkeypatch.setattr(caps, "_section_snapshot_matches_requested_term", lambda *args: True)
+    monkeypatch.setattr(caps, "_sections_on_file", lambda *args: True)
     monkeypatch.setattr(
         "core.services.student_sections.get_student_term_baseline",
         lambda *args, **kwargs: baseline,
@@ -971,28 +972,23 @@ def test_improvement_refuses_an_incomplete_registered_section_baseline(monkeypat
         (caps._exec_improve_current_timetable, "graduation_improvements"),
     ),
 )
-def test_current_timetable_compounds_refuse_a_noncurrent_planning_clock(
+def test_state_b_a_timetable_tool_says_when_no_section_of_the_next_term_is_on_file(
     monkeypatch,
     executor,
     empty_field: str,
 ):
+    """1448/1 is running and has its sections; those of 1448/2 have not been read yet."""
     monkeypatch.setattr(caps, "_resolve_scoped_student_id", lambda args, scope: (SID, None))
-    monkeypatch.setattr(caps, "_ctx_year_term", lambda args, ctx: (1448, 2, None))
     monkeypatch.setattr(caps, "_compound_credit_cap", lambda args, term: (18, None, None))
-
-    result = executor(
-        {},
-        SCOPE,
-        {
-            "academic_year": 1448,
-            "term": 2,
-            "graduation_academic_year": 1448,
-            "graduation_term": 1,
-        },
+    TermSection.objects.create(
+        academic_year="1448", term="1", course_code="CS", course_number="301", section="M1"
     )
 
+    result = executor({}, SCOPE, {"academic_year": 1448, "term": 2})
+
     assert result["status"] == "NOT_DETERMINABLE"
-    assert result["reason_code"] == "PLANNING_TERM_IS_NOT_CURRENT_GRADUATION_TERM"
+    assert result["reason_code"] == "SECTION_SNAPSHOT_TERM_MISMATCH"
+    assert (result["planning_term"], result["running_term"]) == ("1448/2", "1448/1")
     assert result[empty_field] == []
 
 
@@ -1010,7 +1006,7 @@ def test_expected_plan_is_a_typed_gap_not_a_current_timetable(monkeypatch):
     monkeypatch.setattr(caps, "_resolve_scoped_student_id", lambda args, scope: (SID, None))
     monkeypatch.setattr(caps, "_ctx_year_term", lambda args, ctx: (1448, 1, None))
     monkeypatch.setattr(caps, "_compound_credit_cap", lambda args, term: (18, None, None))
-    monkeypatch.setattr(caps, "_section_snapshot_matches_requested_term", lambda *args: True)
+    monkeypatch.setattr(caps, "_sections_on_file", lambda *args: True)
     monkeypatch.setattr(
         "core.services.student_sections.get_student_term_baseline",
         lambda *args, **kwargs: expected,

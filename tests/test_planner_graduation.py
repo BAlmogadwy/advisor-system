@@ -66,6 +66,8 @@ def _seed_curriculum():
         ("STAT305", "M1", "TUE"),
     ]:
         section = TermSection.objects.create(
+            academic_year=str(YEAR),
+            term=str(TERM),
             course_key=code,
             course_code=code[:-3],
             course_number=code[-3:],
@@ -358,6 +360,8 @@ def test_at_most_twelve_postponed_courses_in_code_order():
             type="Mandatory",
         )
         section = TermSection.objects.create(
+            academic_year=str(YEAR),
+            term=str(TERM),
             course_key=code,
             course_code=code[:3],
             course_number=code[3:],
@@ -396,3 +400,26 @@ def test_options_with_the_same_course_set_forecast_once(monkeypatch):
     assert single == [["CS301"], ["AI331", "CS301"], ["AI331", "CS301", "STAT305"]]
     assert calls == single
     assert _effects(one, "A1") == _effects(two, "A1") == _effects(two, "A2")
+
+
+@pytest.mark.parametrize("running", [(1448, 1), (1447, 2)])
+def test_more_forecasts_do_not_ask_again_which_term_is_running(monkeypatch, running):
+    """A page compares every course with and without: a dozen forecasts of one student. Each
+    needs the running term, and each asked the database for it, two and three times."""
+    from core.services import real_sections
+    from core.services.academic_settings import save_defaults
+
+    save_defaults(YEAR, TERM, *running)
+    sections = _seed_curriculum()
+    asked = []
+    ask = real_sections.running
+    monkeypatch.setattr(real_sections, "running", lambda: asked.append(1) or ask())
+    _compare_adding([_option("A1", sections["AI331", "M1"])], [])
+    few = len(asked)
+    asked.clear()
+    many = [
+        _option("A1", sections["AI331", "M1"], sections["STAT305", "M1"]),
+        _option("A2", sections["STAT305", "M1"]),
+    ]
+    _compare_adding(many, ["AI480", "AI451"])
+    assert len(asked) == few <= 3

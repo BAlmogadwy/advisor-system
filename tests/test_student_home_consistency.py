@@ -24,6 +24,7 @@ from core.models import (
     TermSectionMeeting,
 )
 from core.services import student_otp
+from core.services.academic_settings import save_defaults
 from core.services.rbac import ensure_role_groups
 
 pytestmark = pytest.mark.django_db
@@ -39,6 +40,8 @@ OTHER_COHORT = "HC103"
 
 def _make_section(*, code: str, section: str, day: str, start: str, end: str) -> None:
     term_section = TermSection.objects.create(
+        academic_year="1448",
+        term="1",
         course_code=code[:2],
         course_number=code[2:],
         course_key=code,
@@ -103,10 +106,7 @@ def home_student(monkeypatch):
         end="12:15",
     )
 
-    monkeypatch.setattr(
-        "core.student_auth_views.load_defaults",
-        lambda: {"academic_year": 1448, "term": 1},
-    )
+    save_defaults(1448, 1, 1448, 1)
     client = Client()
     client.force_login(student_otp.provision_student_user(SID))
     return client

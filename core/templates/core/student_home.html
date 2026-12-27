@@ -11,7 +11,7 @@
 {% block page_chips %}
   <span class="ph-chip ph-chip-page">{% if LANGUAGE_CODE == 'ar' %}الرقم الجامعي{% else %}University ID{% endif %}: <bdi dir="ltr">{{ student_id }}</bdi></span>
   {% if student and student.program %}<span class="ph-chip ph-chip-context student-program-chip"><bdi dir="ltr">{{ student.program }}</bdi></span>{% endif %}
-  <span class="ph-chip ph-chip-context student-term-chip"><bdi dir="ltr">{{ academic_year }}</bdi> — {% if LANGUAGE_CODE == 'ar' %}الفصل الدراسي{% else %}Term{% endif %} <bdi dir="ltr">{{ term }}</bdi></span>
+  <span class="ph-chip ph-chip-context student-term-chip"><bdi dir="ltr">{{ running_year }}</bdi> — {% if LANGUAGE_CODE == 'ar' %}الفصل الدراسي{% else %}Term{% endif %} <bdi dir="ltr">{{ running_term }}</bdi></span>
 {% endblock %}
 
 {% block page_intro %}
@@ -57,8 +57,8 @@ feedback, so it shows whatever the flags say about sending more.{% endcomment %}
 <nav class="student-course-jumps student-home-jumps mb-3" aria-label="{% if LANGUAGE_CODE == 'ar' %}أقسام الصفحة{% else %}Page sections{% endif %}">
   <a href="#student-home-summary">{% if LANGUAGE_CODE == 'ar' %}الملخص الأكاديمي{% else %}Academic summary{% endif %}</a>
   {% if has_registered_timetable and has_expected_timetable %}<a href="#student-home-comparison">{% if LANGUAGE_CODE == 'ar' %}مقارنة الجدولين{% else %}Compare timetables{% endif %}</a>{% endif %}
-  {% if has_registered_timetable %}<a href="#student-home-timetable-registered">{% if LANGUAGE_CODE == 'ar' %}الجدول المسجّل فعليًا{% else %}Registered timetable{% endif %}</a>{% endif %}
-  {% if has_expected_timetable %}<a href="#student-home-timetable-expected">{% if LANGUAGE_CODE == 'ar' %}الجدول المتوقع{% else %}Expected timetable{% endif %}</a>{% endif %}
+  {% for panel in timetable_panels %}<a href="#student-home-timetable-{{ panel.place }}">{% if panel.kind == 'expected' %}{% if LANGUAGE_CODE == 'ar' %}الجدول المتوقع{% else %}Expected timetable{% endif %}{% else %}{% if LANGUAGE_CODE == 'ar' %}الجدول المسجّل فعليًا{% else %}Registered timetable{% endif %}{% endif %}{% if two_terms %} <bdi dir="ltr">{{ panel.academic_year }}/{{ panel.term }}</bdi>{% endif %}</a>
+  {% endfor %}
   <a href="#student-home-recommendations">{% if LANGUAGE_CODE == 'ar' %}المقررات المقترحة{% else %}Suggested courses{% endif %}</a>
 </nav>
 
@@ -142,12 +142,14 @@ feedback, so it shows whatever the flags say about sending more.{% endcomment %}
   is what the university recorded, the other is what a plan forecast — so each gets
   its own card, its own heading and its own provenance line. A single grid could
   only carry one heading, and that heading would misdescribe half its cells.
+
+  While the next term is being planned, the running term has a card of its own before them.
 {% endcomment %}
 {% for panel in timetable_panels %}
-<section class="card student-home-timetable-card student-home-timetable-card--{{ panel.kind }} p-3 mb-3" id="student-home-timetable-{{ panel.kind }}" aria-labelledby="student-timetable-title-{{ panel.kind }}">
+<section class="card student-home-timetable-card student-home-timetable-card--{{ panel.kind }} p-3 mb-3" id="student-home-timetable-{{ panel.place }}" aria-labelledby="student-timetable-title-{{ panel.place }}">
   <div class="student-home-section-head mb-2">
     <div class="student-timetable-card-title">
-      <h2 class="student-section-title mb-0" id="student-timetable-title-{{ panel.kind }}">
+      <h2 class="student-section-title mb-0" id="student-timetable-title-{{ panel.place }}">
         {% if panel.kind == 'expected' %}
           {% if LANGUAGE_CODE == 'ar' %}الجدول المتوقع{% else %}My expected timetable{% endif %}
         {% else %}
@@ -158,15 +160,13 @@ feedback, so it shows whatever the flags say about sending more.{% endcomment %}
         {% if panel.kind == 'expected' %}{% if LANGUAGE_CODE == 'ar' %}للتخطيط فقط{% else %}Planning only{% endif %}{% else %}{% if LANGUAGE_CODE == 'ar' %}وفق بيانات بوابة الجامعة{% else %}University registration{% endif %}{% endif %}
       </span>
     </div>
-    <span class="badge {% if panel.kind == 'expected' %}text-bg-secondary{% else %}text-bg-primary{% endif %}"><bdi dir="ltr">{{ panel.academic_year }}/{{ panel.term }}</bdi></span>
+    <span class="badge {% if panel.kind == 'expected' %}text-bg-secondary{% else %}text-bg-primary{% endif %}">{% if two_terms %}{% if panel.place == 'current' %}{% if LANGUAGE_CODE == 'ar' %}الفصل الحالي{% else %}This term{% endif %}{% else %}{% if LANGUAGE_CODE == 'ar' %}الفصل القادم{% else %}Next term{% endif %}{% endif %} {% endif %}<bdi dir="ltr">{{ panel.academic_year }}/{{ panel.term }}</bdi></span>
   </div>
   {% if panel.kind == 'expected' %}
     <p class="small text-secondary" dir="auto">
       {% if LANGUAGE_CODE == 'ar' %}يعرض هذا الجدول المقررات المتوقع دراستها وفق بيانات الخطة، ولا يُعدّ تسجيلًا رسميًا. يتم التسجيل الفعلي عبر بوابة الجامعة.{% else %}This is an expected plan, not an actual registration. Review it here, then register the courses you choose yourself in the university's main portal.{% endif %}
     </p>
-    {% if feedback_entry and not panel.is_fallback %}
-      {% comment %}Feedback is about the CONFIGURED term only: a fallback panel shows
-      another term, which the service would refuse.{% endcomment %}
+    {% if feedback_entry %}
       <div class="student-feedback-entry" id="student-home-feedback">
         {% if feedback_entry.registered_notice %}<p class="student-guidance-note" dir="auto">{{ feedback_entry.registered_notice }}</p>{% endif %}
         {% if feedback_entry.open_case %}
@@ -188,9 +188,6 @@ feedback, so it shows whatever the flags say about sending more.{% endcomment %}
     <p class="small text-secondary" dir="auto">
       {% if LANGUAGE_CODE == 'ar' %}يعرض هذا الجدول المقررات المسجّلة فعليًا وفق آخر بيانات مستوردة من بوابة الجامعة.{% else %}This is what the university has actually recorded for you.{% endif %}
     </p>
-  {% endif %}
-  {% if panel.is_fallback %}
-    <p class="small text-secondary"><span dir="auto">{% if LANGUAGE_CODE == 'ar' %}لا تتوفر بيانات للفصل الحالي (<bdi dir="ltr">{{ academic_year }}/{{ term }}</bdi>)؛ لذلك يظهر آخر جدول متاح في بياناتك.{% else %}No data is available for the current term (<bdi dir="ltr">{{ academic_year }}/{{ term }}</bdi>), so this is your schedule from the most recently published timetable.{% endif %}</span></p>
   {% endif %}
   {% if panel.courses %}
     <div class="wk-pair">
@@ -232,6 +229,16 @@ feedback, so it shows whatever the flags say about sending more.{% endcomment %}
   <p class="mb-0">{% if LANGUAGE_CODE == 'ar' %}لا تتوفر حاليًا بيانات للجدول المسجّل فعليًا أو الجدول المتوقع لهذا الفصل.{% else %}We do not yet have registered or expected timetable data for this term.{% endif %}</p>
 </section>
 {% endfor %}
+
+{% if two_terms and timetable_panels and not has_registered_timetable and not has_expected_timetable %}
+<section class="card student-home-timetable-card p-3 mb-3" id="student-home-timetable-next" aria-labelledby="student-timetable-title-next">
+  <div class="student-home-section-head mb-2">
+    <h2 class="student-section-title mb-0" id="student-timetable-title-next">{% if LANGUAGE_CODE == 'ar' %}جدول الفصل القادم{% else %}Next term's timetable{% endif %}</h2>
+    <span class="badge text-bg-secondary"><bdi dir="ltr">{{ academic_year }}/{{ term }}</bdi></span>
+  </div>
+  <p class="mb-0" dir="auto">{% if LANGUAGE_CODE == 'ar' %}لا يوجد في بياناتنا بعد تسجيل أو جدول متوقع لهذا الفصل. سيظهر هنا بعد قراءته من بوابة الجامعة.{% else %}We have no registration or expected timetable for this term yet. It appears here once it has been read from the university portal.{% endif %}</p>
+</section>
+{% endif %}
 
 {% if feedback_entry and feedback_entry.open_case and not feedback_entry.on_expected_card %}
 {% comment %}An open case for this term with no expected card to sit on: the student

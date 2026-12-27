@@ -57,7 +57,7 @@ function savedRun({ runId = 17, label = 'Part one', entries = IN_RUN, places = P
   });
   return {
     ok: true, run_id: runId, label, primary_status: 'clean', status_flags: [], input_fingerprint: `inputs-${runId}`,
-    enrollment_source: 'scraper_timetable', assign_rooms: true,
+    enrollment_source: 'scraper_timetable', exam_term: '1448/1', running_term: '1448/1', assign_rooms: true,
     courses: schedule.map(entry => entry.course_code), courses_count: schedule.length, students_count: 93,
     schedule, slots, enrollment_scope: SCOPE,
     credit_map: Object.fromEntries(schedule.map(entry => [entry.course_code, entry.credit_hours])),
@@ -65,10 +65,10 @@ function savedRun({ runId = 17, label = 'Part one', entries = IN_RUN, places = P
   };
 }
 
-function scopeAnswer(run, { missing = [], termChanged = false } = {}) {
+function scopeAnswer(run, { missing = [] } = {}) {
   const inRun = new Map(run.schedule.map(entry => [entry.course_identity, entry]));
   return {
-    ok: true, run_id: run.run_id, scope: SCOPE, term_changed: termChanged, missing,
+    ok: true, run_id: run.run_id, exam_term: run.exam_term, running_term: run.running_term, scope: SCOPE, missing,
     courses: courses.map(course => {
       const entry = inRun.get(course.course_identity);
       return entry
@@ -129,7 +129,7 @@ async function page(t, { run = savedRun(), html = template, onRequest = null, sc
     if (url.startsWith('/ops/exam-timetable/list/')) return reply({ ok: true, runs: [{ id: run.run_id, label: run.label }] });
     if (url === `/ops/exam-timetable/${run.run_id}/`) return reply(run);
     if (url === `/ops/exam-timetable/${run.run_id}/scope-courses/`) return reply(scope || scopeAnswer(run));
-    if (url === '/ops/exam-timetable/preview-courses/') return reply({ ok: true, courses });
+    if (url === '/ops/exam-timetable/preview-courses/') return reply({ ok: true, term: '1448/1', courses });
     if (url === '/ops/exam-timetable/build/') {
       const body = JSON.parse(options.body);
       if (body.mode === 'add_courses') return reply({ ok: true, ...addedRun(body) });
@@ -164,6 +164,7 @@ const builds = ui => ui.requests.filter(request => request.url === '/ops/exam-ti
 const addRows = ui => Array.from(ui.$('examAddCoursesList').querySelectorAll('.et-add-row'));
 const shownCodes = ui => addRows(ui).filter(row => !row.hidden).map(row => row.querySelector('.et-course-code').textContent);
 const box = (ui, code) => addRows(ui).find(row => row.querySelector('.et-course-code').textContent === code)?.querySelector('input');
+const missingBadge = (ui, code) => plain(addRows(ui).find(row => row.querySelector('.et-course-code').textContent === code).querySelector('.et-add-badge').textContent);
 
 async function openList(ui) {
   ui.$('addCoursesBtn').click();
@@ -183,8 +184,14 @@ const TEXT = AR ? {
   note: /أنت تعدّل جدولاً محفوظاً/,
   running: 'جارٍ إضافة المقررات إلى الجدول',
   outside: /لا يوجد طلاب لهذا المقرر في برامج هذا الجدول وشعبه/,
-  missing: /لم تعد لـ/,
-  term: /بُني هذا الجدول لفصل دراسي آخر/,
+  missing: /لم تعد لـ.*تسجيلات حالية\. احذفه من هذا الجدول واحفظه أولاً/,
+  missingInItsTerm: [
+    'لم تعد لـOLD100 تسجيلات للفصل 1448/1. لا يمكن إضافة مقررات ما دام في هذا الجدول.',
+    'لم تعد لـOLD100، OLD200 تسجيلات للفصل 1448/1. لا يمكن إضافة مقررات ما دامت في هذا الجدول.',
+  ],
+  noRegistrations: 'لا توجد تسجيلات حالية',
+  noRegistrationsInItsTerm: 'لا توجد تسجيلات للفصل 1448/1',
+  noTerm: 'لا يذكر هذا الجدول المحفوظ الفصل الذي أُعدّ له، فلا يمكن قراءة قوائم طلابه. ابنِ جدولاً جديداً.',
   moved: /نُقل اختبار واحد موجود لإفساح المجال، وهو أقل عدد ممكن/,
   found: /وهو أقل عدد وُجد/,
   bucket: /لبرنامج CS في المستوى 3 اختبار في كل يوم متاح/,
@@ -208,7 +215,13 @@ const TEXT = AR ? {
   running: 'Adding courses to the timetable',
   outside: /This course has no students in this timetable's programmes and sections/,
   missing: /has no current registrations\. Remove it/,
-  term: /This timetable was built for another academic term/,
+  missingInItsTerm: [
+    'OLD100 has no registrations of term 1448/1 any more. No courses can be added while it is in this timetable.',
+    'OLD100, OLD200 have no registrations of term 1448/1 any more. No courses can be added while they are in this timetable.',
+  ],
+  noRegistrations: 'no current registrations',
+  noRegistrationsInItsTerm: 'no registrations of term 1448/1',
+  noTerm: 'This saved timetable does not say which term it is of, so its student lists cannot be read. Build a new timetable.',
   moved: /1 existing exam moved to make room: the fewest possible\./,
   found: /the fewest found/,
   bucket: /CS term 3 already has an exam on every open day/,
@@ -693,6 +706,7 @@ test('run courses without registrations block the Add before anything is sent', 
   assert.equal(ui.$('examAddCoursesMissing').hidden, false);
   assert.match(plain(ui.$('examAddCoursesMissing').textContent), TEXT.missing);
   assert.match(plain(ui.$('examAddCoursesMissing').textContent), /OLD100/);
+  assert.equal(missingBadge(ui, 'OLD100'), TEXT.noRegistrations);
   box(ui, 'ST210').click();
   ui.$('confirmAddCourses').click();
   await settled();
@@ -700,14 +714,48 @@ test('run courses without registrations block the Add before anything is sent', 
   assert.match(plain(ui.$('examAddCoursesError').textContent), TEXT.missing);
 });
 
-test('a timetable of another term shows why, and lists nothing to add', async t => {
-  const ui = await page(t, { scope: scopeAnswer(savedRun(), { termChanged: true }) });
+test('in a timetable of the term before, a course without registrations is said to have none of that term, and nobody is told to remove it', async t => {
+  const run = savedRun({ extra: { running_term: '1448/2' } });
+  for (const [index, codes] of [['OLD100'], ['OLD100', 'OLD200']].entries()) {
+    const ui = await page(t, { run, scope: scopeAnswer(run, { missing: codes.map(code => ({ course_code: code, course_identity: code.toLowerCase() })) }) });
+    await openList(ui);
+    assert.equal(plain(ui.$('examAddCoursesMissing').textContent), TEXT.missingInItsTerm[index]);
+    for (const code of codes) assert.equal(missingBadge(ui, code), TEXT.noRegistrationsInItsTerm);
+    box(ui, 'ST210').click();
+    ui.$('confirmAddCourses').click();
+    await settled();
+    assert.equal(builds(ui).length, 0);
+    assert.equal(plain(ui.$('examAddCoursesError').textContent), TEXT.missingInItsTerm[index]);
+  }
+});
+
+test('a timetable of the term before the running one is added to like any other', async t => {
+  const ui = await page(t, { run: savedRun({ extra: { running_term: '1448/2' } }) });
   await openList(ui);
-  assert.match(plain(ui.$('examAddCoursesList').textContent), TEXT.term);
+  assert.equal(ui.$('examAddCoursesList').querySelectorAll('input').length, NEW.length);
+  box(ui, 'ST210').click();
+  ui.$('confirmAddCourses').click();
+  await settled();
+  assert.deepEqual(builds(ui).map(body => [body.mode, body.previous_run_id, body.added_courses.map(item => item.course_identity)]),
+    [['add_courses', 17, ['st210-stats']]]);
+});
+
+test('a timetable that does not say its term gives that reason, in the list and in the setup', async t => {
+  const ui = await page(t, {
+    run: savedRun({ extra: { exam_term: '' } }),
+    onRequest: async url => (url.endsWith('/scope-courses/')
+      ? reply({ ok: false, code: 'exam_term_unknown', error: 'server words' }, 400) : undefined),
+  });
+  await openList(ui);
+  assert.equal(plain(ui.$('examAddCoursesError').textContent), TEXT.noTerm);
   assert.equal(ui.$('examAddCoursesList').querySelectorAll('input').length, 0);
   ui.$('confirmAddCourses').click();
   await settled();
   assert.equal(builds(ui).length, 0);
+  ui.$('cancelAddCourses').click();
+  ui.$('examSetupSummary').click();
+  await settled();
+  assert.equal(plain(ui.$('courseOutsideStatus').textContent), TEXT.noTerm);
 });
 
 test('a list that could not load says so and can be asked for again', async t => {

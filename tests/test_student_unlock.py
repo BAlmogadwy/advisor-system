@@ -9,6 +9,7 @@ from django.urls import reverse
 
 from core.models import Course, Prerequisite, ProgrammeRequirement, Student, StudentCourse
 from core.services import student_otp
+from core.services.academic_settings import save_defaults
 from core.services.eligibility import hour_gate, split_hour_prereqs
 from core.services.rbac import ROLE_ADVISOR, ensure_role_groups, set_user_scope
 from core.services.student_unlock import build_unlock_report
@@ -497,7 +498,9 @@ def test_registered_graduation_mode_uses_registrar_courses_without_persisting_pa
     from core.models import StudentTermSection, TermSection
     from core.services.student_graduation import REGISTERED_TIMETABLE, build_graduation_report
 
-    section = TermSection.objects.create(course_code="TA101", course_name="Alpha", section="M1")
+    section = TermSection.objects.create(
+        academic_year="1448", term="1", course_code="TA101", course_name="Alpha", section="M1"
+    )
     StudentTermSection.objects.create(
         student_id=SID,
         academic_year="1448",
@@ -567,6 +570,8 @@ def _map_expected_courses(*codes: str):
 
     for index, code in enumerate(codes, start=1):
         section = TermSection.objects.create(
+            academic_year="1448",
+            term="1",
             source_tag="expected",
             course_code=code,
             course_key=code,
@@ -593,6 +598,8 @@ def test_registered_baseline_excludes_expected_and_working_rows_and_has_separate
     _map_current_courses("TA101")
     _map_expected_courses("TCAP")
     working_section = TermSection.objects.create(
+        academic_year="1448",
+        term="1",
         course_code="TB201",
         course_key="TB201",
         course_name="Beta",
@@ -724,6 +731,8 @@ def _create_aligned_graduation_transition() -> tuple[int, str, str]:
         prerequisite_course_code=prerequisite_code,
     )
     section = TermSection.objects.create(
+        academic_year="1448",
+        term="1",
         source_tag="expected",
         course_code=prerequisite_code,
         course_key=prerequisite_code,
@@ -832,18 +841,20 @@ def _add_what_if_fixture_courses():
     )
 
 
-def _map_current_courses(*codes: str):
+def _map_current_courses(*codes: str, year: str = "1448"):
     from core.models import StudentTermSection, TermSection
 
     for index, code in enumerate(codes, start=1):
         section = TermSection.objects.create(
+            academic_year=year,
+            term="1",
             course_code=code,
             course_name=Course.objects.get(course_code=code).description,
             section=f"M{index}",
         )
         StudentTermSection.objects.create(
             student_id=SID,
-            academic_year="1448",
+            academic_year=year,
             term="1",
             term_section=section,
             source="scraper_timetable",
@@ -1304,6 +1315,8 @@ def test_arabic_graduation_page_prefers_the_university_section_name(plan):
     from core.models import TermSection
 
     TermSection.objects.create(
+        academic_year="1448",
+        term="1",
         course_code="TA101",
         course_key="TA101",
         course_name="الاسم العربي المعتمد",
@@ -1388,20 +1401,13 @@ def test_graduation_screen_names_the_scenario_and_does_not_promise_registration(
 
 
 @override_settings(ALLOWED_HOSTS=["testserver"])
-def test_graduation_screen_lists_recommended_baseline_and_ignores_registered_rows(
-    plan, monkeypatch
-):
-    from core.models import StudentTermSection
+def test_graduation_screen_lists_recommended_baseline_and_ignores_registered_rows(plan):
     from core.services.student_graduation import RECOMMENDED_CURRENT_TERM
 
     # SID joined in 1449. Align the configured term to its programme term 1 so
     # the real recommender produces TA101, while the registrar snapshot says TCAP.
-    monkeypatch.setattr(
-        "core.student_auth_views.load_defaults",
-        lambda: {"academic_year": "1449", "term": "1", "currentYear": 1449, "currentTerm": 1},
-    )
-    _map_current_courses("TCAP")
-    StudentTermSection.objects.filter(student_id=SID).update(academic_year="1449")
+    save_defaults(1449, 1, 1449, 1)
+    _map_current_courses("TCAP", year="1449")
 
     response, body = _render_arabic_graduation_page()
     assumed = response.context["grad"]["current_courses_assumed_passed"]
@@ -1432,66 +1438,48 @@ def test_graduation_screen_is_session_scoped(plan):
     assert c.get("/student/graduation/?student_id=4930002").context["student_id"] == SID
 
 
-# ── student home: the timetable fallback, and the guard that makes it safe ──
+# ── student home: which terms it shows ──
 
 
 @override_settings(ALLOWED_HOSTS=["testserver"])
-def test_home_shows_the_published_timetable_and_names_its_term(plan):
-    """The configured term has no registrations, so fall back to the one published
-    timetable — but say which term it is."""
+@pytest.mark.parametrize(
+    ("planned", "running", "shown"),
+    [
+        # Both open terms, each by its own name; a term that is over never.
+        ((1448, 2), (1448, 1), [("1448", "1", "10:00"), ("1448", "2", "11:00")]),
+        ((1448, 2), (1448, 2), [("1448", "2", "11:00")]),
+        ((1448, 1), (1448, 1), [("1448", "1", "10:00")]),
+    ],
+)
+def test_home_shows_the_running_term_and_the_planned_one(plan, planned, running, shown):
     from core.models import StudentTermSection, TermSection, TermSectionMeeting
 
-    ts = TermSection.objects.create(course_code="TA101", course_name="Alpha", section="M1")
-    TermSectionMeeting.objects.create(
-        term_section=ts, day="MON", start_time="09:00", end_time="10:15", room="R1"
-    )
-    StudentTermSection.objects.create(
-        student_id=SID,
-        academic_year="1447",
-        term="2",
-        term_section=ts,
-        source="scraper_timetable",
-    )
-    u = student_otp.provision_student_user(SID)
-    c = Client()
-    c.force_login(u)
-    r = c.get("/student/")
-    assert r.context["timetable_is_fallback"] is True
-    assert (r.context["timetable_year"], r.context["timetable_term"]) == ("1447", "2")
-    assert r.context["timetable_panels"][0]["week"]["classes"], (
-        "the fallback must actually render meetings"
-    )
-    ts.delete()
-
-
-@override_settings(ALLOWED_HOSTS=["testserver"])
-def test_no_fallback_when_two_timetables_are_loaded(plan):
-    """TermSection carries no term of its own, so with two generations loaded its
-    meetings could belong to either — show nothing rather than the wrong times."""
-    from core.models import StudentTermSection, TermSection, TermSectionMeeting
-
-    made = []
-    for yr, tm_, sect in (("1447", "2", "M1"), ("1448", "2", "M2")):
-        ts = TermSection.objects.create(course_code="TA101", course_name="Alpha", section=sect)
+    for year, term, start in (
+        ("1447", "2", "09:00"),
+        ("1448", "1", "10:00"),
+        ("1448", "2", "11:00"),
+    ):
+        section = TermSection.objects.create(
+            academic_year=year, term=term, course_code="TA101", course_name="Alpha", section="M1"
+        )
         TermSectionMeeting.objects.create(
-            term_section=ts, day="MON", start_time="09:00", end_time="10:15", room="R1"
+            term_section=section, day="MON", start_time=start, end_time="12:15", room="R1"
         )
         StudentTermSection.objects.create(
             student_id=SID,
-            academic_year=yr,
-            term=tm_,
-            term_section=ts,
+            academic_year=year,
+            term=term,
+            term_section=section,
             source="scraper_timetable",
         )
-        made.append(ts)
-    u = student_otp.provision_student_user(SID)
+    save_defaults(*planned, *running)
     c = Client()
-    c.force_login(u)
-    r = c.get("/student/")
-    assert r.context["timetable_is_fallback"] is False  # ambiguous -> refuse to guess
-    assert r.context["timetable_panels"] == []
-    for ts in made:
-        ts.delete()
+    c.force_login(student_otp.provision_student_user(SID))
+    panels = c.get("/student/").context["timetable_panels"]
+    assert [
+        (panel["academic_year"], panel["term"], panel["week"]["classes"][0]["start"])
+        for panel in panels
+    ] == shown
 
 
 # ── the declared type decides what is an elective slot (issue #55) ──

@@ -9,6 +9,7 @@ from django.http import HttpRequest, JsonResponse
 from django.views.decorators.http import require_GET, require_POST
 
 from core.authz import role_required, throttle
+from core.services import real_sections
 from core.services.audit import log_audit_event
 from core.services.rbac import ROLE_SUPER_ADMIN
 from core.services.scrape_ops import get_scrape_status, start_batch_scrape, stop_batch_scrape
@@ -96,6 +97,13 @@ def scrape_start_view(request: HttpRequest) -> JsonResponse:
             status=400,
         )
 
+    try:
+        of = real_sections.chosen(request.POST.get("read_term"), real_sections.running())
+    except ValueError as exc:
+        return _reject_scrape_start(
+            request, error=str(exc), error_code="invalid_read_term", status=400
+        )
+
     student_source = (request.POST.get("student_source") or "csv").strip().lower()
     if student_source not in {"csv", "database"}:
         return _reject_scrape_start(
@@ -154,6 +162,7 @@ def scrape_start_view(request: HttpRequest) -> JsonResponse:
     result = start_batch_scrape(
         concurrency=concurrency,
         students_csv=students_csv,
+        of=of,
         student_source=student_source,
         expected_database_student_count=expected_database_student_count,
         expected_database_roster_sha256=expected_database_roster_sha256,
@@ -166,6 +175,7 @@ def scrape_start_view(request: HttpRequest) -> JsonResponse:
         status="ok" if result.get("ok") else "error",
         details={
             "student_source": student_source,
+            "read_term": str(of),
             "student_count": params.get("student_count"),
             "concurrency": concurrency,
             "pid": result.get("pid"),

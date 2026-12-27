@@ -7,7 +7,17 @@ and how each change was checked. How a change gets online is in
 
 ## Waiting for the next release
 
-Nothing yet.
+- **The system can hold two terms side by side.** The sections of the next term are loaded beside
+  those of the running one and change nothing of it. A change of term is two settings on the DB
+  Admin page, weeks apart: first the term that is planned, and when its classes start, the term that
+  runs. In between, a student's home page has the week of each term, and the planners, the
+  suggestions, "Missing High Priority" and the forecasts are for the next term: they count what is
+  being studied as done until its result is in. An exam timetable always reads the students of its
+  own term. The AI adviser says which term it speaks of, also while only one is on file, and its
+  answer is held against that term before it is sent. The students' registrations go online one
+  term at a time. The steps, their order and the way back are in
+  [docs/CHANGE-OF-TERM.md](docs/CHANGE-OF-TERM.md) (migrations `0100` and `0101`,
+  ADR-024, #440).
 
 ## 21 to 27 December 2026
 

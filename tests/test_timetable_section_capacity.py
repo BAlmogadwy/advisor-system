@@ -260,6 +260,8 @@ def test_the_payload_says_whether_the_section_can_be_capped_here(world) -> None:
     assert lock(s1) == (False, "shared")
     assert lock(s2) == (True, None)
     registrar = TermSection.objects.create(
+        academic_year="1448",
+        term="1",
         scenario=None,
         course_key=key,
         course_code=key.split("::", 1)[0],
@@ -367,6 +369,8 @@ def test_a_section_the_scenario_does_not_own_is_refused(http, world) -> None:
     from core.models import TermSection
 
     registrar = TermSection.objects.create(
+        academic_year="1448",
+        term="1",
         scenario=None,
         course_key=key,
         course_code=key.split("::", 1)[0],

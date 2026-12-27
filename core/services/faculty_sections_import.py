@@ -331,11 +331,6 @@ def _parse_rows(soup: Any) -> ParseResult:
     )
 
 
-def parse_faculty_sections_file(path: str) -> ParseResult:
-    with open(path, "rb") as handle:
-        return parse_faculty_sections(handle.read())
-
-
 def summarise(result: ParseResult) -> dict[str, Any]:
     """A small report for the command's output and for tests to assert on."""
     rows = result.rows

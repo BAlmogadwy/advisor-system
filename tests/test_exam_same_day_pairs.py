@@ -13,7 +13,7 @@ from django.urls import reverse
 
 from core.models import Course, ExamTimetableRun, ProgrammeRequirement, Room, Student
 from core.services.exam_timetable import _build_qa, build_exam_timetable
-from tests.exam_source_factory import scraped_exam_registration
+from tests.exam_source_factory import EXAM_TERM, scraped_exam_registration
 
 SLOTS = {
     ("Sun", "08:00-10:00"): 0,
@@ -212,6 +212,7 @@ def board(client, django_user_model, monkeypatch):
         sections=["M"],
         pinned=pinned,
         seed=3,
+        of=EXAM_TERM,
     )
     return client, built
 

@@ -206,6 +206,8 @@ def create_rooms_population(
     for code in [code for code, *_ in POPULATION_COURSES] + ["PHYS103"]:
         for label in ("M1", "M2", "F1"):
             sections[(code, label)] = models.TermSection.objects.create(
+                academic_year="1448",
+                term="1",
                 id=next_id,
                 course_key=code,
                 course_code=code,

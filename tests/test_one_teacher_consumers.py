@@ -61,7 +61,13 @@ def _algorithms_board():
     global_known = section(None, "AI201", "G1")
     place(board, global_known, [("MON", "08:00", "09:00")])
     SectionInstructor.objects.create(
-        scenario=None, course_key="AI201", section="G1", instructor=reg, source="registrar"
+        academic_year="1448",
+        term="1",
+        scenario=None,
+        course_key="AI201",
+        section="G1",
+        instructor=reg,
+        source="registrar",
     )
     global_unknown = section(None, "AI202", "G2")
     place(board, global_unknown, [("MON", "08:00", "09:00")], instructor_name="Visiting Lecturer")
@@ -282,6 +288,35 @@ def test_i5_a_frozen_teacher_comes_from_the_owner_row_then_the_meeting_name(flag
 
 
 @pytest.mark.django_db
+def test_i5_a_real_section_has_the_teacher_of_its_own_term(flags) -> None:
+    """The registrar gives CS section G1 its label again every term, and may give it to
+    somebody else. What another term says is no answer, not even when this one says nothing."""
+    sc, board = scenario()
+    for code in ("AI201", "AI202"):
+        requirement("AI", code, "ML")
+        place(board, section(None, code, "G1"), [("SUN", "08:00", "09:00")])
+    now, following = instructor("Dr Now"), instructor("Dr Following")
+    for code, term, person in (
+        ("AI201", "1", now),
+        ("AI201", "2", following),
+        ("AI202", "2", following),
+    ):
+        SectionInstructor.objects.create(
+            academic_year="1448",
+            term=term,
+            course_key=code,
+            section="G1",
+            instructor=person,
+            source="registrar",
+        )
+
+    a = sta.load_assignment(sc.id)
+
+    assert (a.status["AI201_G1"], a.teacher["AI201_G1"]) == (sta.STATUS_FROZEN, now.id)
+    assert a.status["AI202_G1"] == sta.STATUS_FROZEN_UNKNOWN
+
+
+@pytest.mark.django_db
 def test_i5_an_unknown_frozen_teacher_keeps_the_free_text_clash(flags) -> None:
     from core.services.timetable_workspace import detect_board_conflicts
 
@@ -311,7 +346,13 @@ def _held_by_the_registrar():
     held = section(None, "AI999", "R1")
     place(board, held, [("SUN", "08:00", "09:15")], room="R0")
     SectionInstructor.objects.create(
-        scenario=None, course_key="AI999", section="R1", instructor=reg, source="registrar"
+        academic_year="1448",
+        term="1",
+        scenario=None,
+        course_key="AI999",
+        section="R1",
+        instructor=reg,
+        source="registrar",
     )
     return sc, board, key, reg
 

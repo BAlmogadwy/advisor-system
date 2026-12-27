@@ -19,6 +19,7 @@ from core.services.rbac import ROLE_STUDENT
 from core.services.student_advisor_v2 import _normalise_timetable_proposal_args
 from core.services.student_planner import PlannerRequest, build_student_options
 from core.services.virtual_advisor_capabilities import get_default_registry
+from tests.section_terms import term_of
 
 pytestmark = pytest.mark.django_db
 
@@ -77,6 +78,7 @@ def timetable_world() -> dict[str, Any]:
             section=label,
             available_capacity=30,
             registered_count=0,
+            **term_of(scenario),
         )
         if program is not None:
             TermSectionProgram.objects.create(term_section=row, program=program)

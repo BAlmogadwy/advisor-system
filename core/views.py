@@ -9,7 +9,7 @@ from django.shortcuts import redirect, render
 from django.views.decorators.http import require_POST
 
 from core.models import ProgrammeRequirement
-from core.services import caretaker_marks
+from core.services import caretaker_marks, real_sections
 from core.services.academic_settings import load_defaults
 from core.services.access.display import home_of, roles_in_words
 from core.services.access.refusals import is_arabic
@@ -29,6 +29,7 @@ from core.services.rbac import (
     set_user_scope,
 )
 from core.services.recommender import recommend_next_courses
+from core.services.student_plan import current_courses_will_be_done
 from core.sidebar_context import get_sidebar_context
 
 
@@ -96,17 +97,16 @@ def dashboard(request: HttpRequest) -> HttpResponse:
     if access is not None and access.kind == "staff" and home_of(access) != "dashboard":
         return redirect(home_of(access))
     student_id_raw = request.GET.get("student_id", "").strip()
-    # Relaxed behavior is an explicit opt-in on the Student Recommender. Unknown
-    # or missing values fail closed to strict instead of silently counting current
-    # study/registration as completed prerequisite evidence.
-    recommendation_mode = (
-        "relaxed" if request.GET.get("mode", "").strip().lower() == "relaxed" else "strict"
-    )
-
     # Fall back to saved global defaults when year/semester not in GET params
     _defaults = load_defaults()
     year_raw = request.GET.get("year", "").strip() or str(_defaults["academic_year"])
     semester_raw = request.GET.get("semester", "").strip() or str(_defaults["term"])
+    # Where nobody has chosen: for the running term only what is passed opens a course, and
+    # current study never counts silently. What is studied now is done when a later one starts.
+    usual_mode = "relaxed" if current_courses_will_be_done(year_raw, semester_raw) else "strict"
+    # An unknown value fails closed to strict.
+    asked_mode = request.GET.get("mode", "").strip().lower() or usual_mode
+    recommendation_mode = "relaxed" if asked_mode == "relaxed" else "strict"
 
     programs = list(
         ProgrammeRequirement.objects.exclude(program__isnull=True)
@@ -146,8 +146,12 @@ def dashboard(request: HttpRequest) -> HttpResponse:
         "student_id": student_id_raw,
         "year": year_raw,
         "semester": semester_raw,
-        "running_year": _defaults["currentYear"],
-        "running_term": _defaults["currentTerm"],
+        "read_terms": [str(one) for one in real_sections.open_terms()],
+        # The terms that have a timetable to compare with.
+        "timetable_terms": " ".join(
+            str(one) for one in dict.fromkeys((real_sections.running(), real_sections.planned()))
+        ),
+        "usual_mode": usual_mode,
         "recommendation_mode": recommendation_mode,
         "recommendations": None,
         "error": "",

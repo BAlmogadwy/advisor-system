@@ -43,6 +43,7 @@ from core.models import (
 )
 from core.services import student_otp
 from core.services import timetable_feedback_staff_copy as scopy
+from core.services.academic_settings import save_defaults
 from core.services.rbac import ROLE_ADVISOR, ensure_role_groups, set_user_scope
 
 playwright = pytest.importorskip("playwright.sync_api")
@@ -72,6 +73,8 @@ OVERFLOW = """() => {
 
 def _section(code, label, meetings, name):
     section = TermSection.objects.create(
+        academic_year="1448",
+        term="1",
         source_tag="other",
         course_name=name,
         course_code=code[:2],
@@ -107,22 +110,12 @@ class StaffTimetableFeedbackBrowserTests(StaticLiveServerTestCase):
 
     def setUp(self) -> None:
         # Both term names, for the whole visit: the live server runs these views.
-        for patcher in (
-            mock.patch(
-                "core.services.timetable_feedback.planning_term", return_value=("1448", "1")
-            ),
-            mock.patch(
-                "core.student_auth_views.load_defaults",
-                return_value={
-                    "academic_year": 1448,
-                    "term": 1,
-                    "currentYear": 1448,
-                    "currentTerm": 1,
-                },
-            ),
-        ):
-            patcher.start()
-            self.addCleanup(patcher.stop)
+        patcher = mock.patch(
+            "core.services.timetable_feedback.planning_term", return_value=("1448", "1")
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        save_defaults(1448, 1, 1448, 1)
         ensure_role_groups()
         Student.objects.create(
             student_id=SID,

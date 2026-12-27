@@ -228,6 +228,8 @@ def test_page_lists_union_of_configured_and_current_section_programmes(
     ProgrammeRequirement.objects.create(program="DS", course_code="DS100")
     ProgrammeRequirement.objects.create(program="ai", course_code="AI100")
     section = TermSection.objects.create(
+        academic_year="1448",
+        term="1",
         course_name="Course",
         course_code="CS",
         course_number="285",

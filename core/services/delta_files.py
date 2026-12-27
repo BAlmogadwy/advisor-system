@@ -1,24 +1,29 @@
 """Write a restricted export file and its SHA-256 sidecar, sidecar first.
 
-The student-delta commands write files that carry student identifiers. Each file
-is written to a temporary name, flushed to disk, and moved into place; the
-sidecar is published first and the file itself last, so its presence is the
-commit marker: a failed sidecar replace can never leave a new file beside a
-stale or missing digest. An exclusive lock file stops two exports racing for
-the same destination.
+The commands that carry student records and timetables to the live site write
+files with student identifiers. Each file is written to a temporary name,
+flushed to disk, and moved into place; the sidecar is published first and the
+file itself last, so its presence is the commit marker: a failed sidecar replace
+can never leave a new file beside a stale or missing digest. An exclusive lock
+file stops two exports racing for the same destination.
+
+What such a file is made from is read here too: a baseline in one read-only view
+of the live database, the other side from a frozen copy.
 """
 
 from __future__ import annotations
 
 import os
 import tempfile
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 from django.conf import settings
+from django.db import connection, transaction
 
-from core.services.timetable_delta import same_file
+from core.services.timetable_delta import same_file, validate_frozen_snapshot
 
 
 class DeltaFileError(RuntimeError):
@@ -51,6 +56,29 @@ def configured_live_sqlite_path() -> Path | None:
             raw_path = raw_path[1:]
         return Path(raw_path).expanduser().resolve() if raw_path else None
     return Path(name).expanduser().resolve()
+
+
+def frozen_copy(path: Path) -> Path:
+    """The SQLite copy an export reads: never the live local database, which goes on changing."""
+
+    copy = validate_frozen_snapshot(path)
+    live_database = configured_live_sqlite_path()
+    if live_database is not None and live_database.exists() and same_file(copy, live_database):
+        raise DeltaFileError(
+            "Export from a separate frozen SQLite copy, not the live local database."
+        )
+    return copy
+
+
+@contextmanager
+def read_only_view() -> Iterator[None]:
+    """One view of the live database for every query of a baseline; nothing is written in it."""
+
+    with transaction.atomic():
+        if connection.vendor == "postgresql":
+            with connection.cursor() as cursor:
+                cursor.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        yield
 
 
 def _same_resolved_path(left: Path, right: Path) -> bool:

@@ -625,8 +625,7 @@ def _current_timetable(
     case: TimetableFeedback, student: dict[str, Any] | None, language: str
 ) -> dict[str, Any]:
     """The student's expected timetable now, for a case about the term being
-    planned only: a later term's import reuses section ids, so an older case is
-    shown as it was sent."""
+    planned only: an older case is shown as it was sent."""
     academic_year, term = feedback.planning_term()
     if (str(case.academic_year), str(case.term)) != (str(academic_year), str(term)):
         return {

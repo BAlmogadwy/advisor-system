@@ -45,10 +45,17 @@ def _scenario_with_marked_section(mark: str = "AI2"):
 
 def test_the_database_refuses_a_programme_mark_on_a_global_section() -> None:
     TermSection.objects.create(
-        course_key="MATH105", course_code="MATH105", course_number="105", section="M1"
+        academic_year="1448",
+        term="1",
+        course_key="MATH105",
+        course_code="MATH105",
+        course_number="105",
+        section="M1",
     )
     with pytest.raises(IntegrityError), transaction.atomic():
         TermSection.objects.create(
+            academic_year="1448",
+            term="1",
             course_key="MATH106",
             course_code="MATH106",
             course_number="106",

@@ -52,6 +52,18 @@
   from the frozen baseline. New roster records, roster-field changes, orphan
   sections, empty meeting extracts, and non-registrar relationship changes are
   excluded and require a separate reviewed workflow.
+- **Addendum (2026-12-27, one named term):** the workflow is no longer fixed to
+  1448/1. A file (now `academic_timetable_delta.v2`) is of the one term that it
+  names itself, and everything read, locked, digested, counted or written is of that
+  term. Two terms stand online side by side for weeks, so a change of the other one
+  neither blocks the file nor is touched. A term that is over takes no file. The
+  base is no second SQLite copy any more: production writes it itself, read-only
+  (`export_timetable_baseline`), because only production knows what it has. The local
+  copy cannot tell a student who dropped everything from one whose page was not
+  read, so a file that leaves students without any registration of the term is
+  written only when the operator names their number. A section takes the programmes
+  of the local copy where production has none of its own for it, and one that the
+  file creates brings them. Files of the older version are refused.
 
 ## ADR-006: A prerequisite naming a course outside its programme's plan is a defect
 - **Decision:** Treat any `Prerequisite` row whose `course_code` or
@@ -152,6 +164,12 @@
   of people has and the sides of the advisor's students, and production's own list
   says who is meant. A name that does not fit is a question for the operator; while
   one is open nothing is written. A file of the older version is refused.
+- **Addendum (2026-12-27, two terms side by side):** the student records go before
+  the timetable file of a term (ADR-005), which leaves out every student whose
+  programme, side or status differs. They can also go on their own while the next
+  term is being read: such a read takes the results and leaves what is still being
+  studied as it is. Both workflows take their base from production and read a frozen
+  local copy.
 
 ## ADR-009: Every scrape takes the portal's advisor; seeded advisor accounts set their own password
 - **Decision:** `scrape_students` stores the advisor the portal shows on every run.
@@ -337,8 +355,8 @@
   the courses of this term as passed.
 - **Consequences:** "My courses", the plan map, the page of a course and the home page's card
   on the course that opens the most show the whole plan, not one term, and still count the courses being studied, on
-  purpose. The staff planner opens with the strict rule and keeps its switch, and the staff's
-  reports keep theirs. The staff's chat counts who can take a course (`course_eligibility`) with the
+  purpose. The staff planner opens with the strict rule (for a later term with the relaxed one,
+  ADR-024) and keeps its switch, and the staff's reports keep theirs. The staff's chat counts who can take a course (`course_eligibility`) with the
   courses being studied, because it also answers questions about planning sections.
 
 ## ADR-019: Finished updates go live together, once every evening
@@ -427,3 +445,59 @@
   column a class is in asks `Columns.times`, never `start_time`. A change is never refused for a
   clash: the window shows it first. A locked class keeps its own time through a run, and the
   engines plan round its real minutes.
+
+## ADR-024: Real sections belong to a term, and a term is changed in two steps
+- **Decision:** A real section (one of no draft timetable) and the teacher link of one name the
+  term they run in, and the sections of two terms can be on file side by side.
+  `core/services/real_sections.py` is the one door to them: every question it answers names a
+  term, or says that it means all of them. Two settings say which term is meant. What is
+  studied now, registered now and examined goes by the **running** term. What is chosen,
+  suggested, planned and forecast goes by the **planning** term. A change of term is therefore two
+  changes, weeks apart: the planning term moves when the next term's sections are loaded, the
+  running term when its classes start. "Move students" goes by the term whose registrations can still
+  change: the planned one from the day the registrar has recorded a registration for it.
+- **Status:** Accepted
+- **Date:** 2026-12-27
+- **Rationale:** The table held the sections of one term and nothing on them said of which. Course
+  and label (CS301 M1) come back every term, so loading the next one would have written its times
+  over the classes that students are registered in, and in the weeks of their final exams, because
+  the registrar opens the next term before the running one is over.
+- **Consequences:**
+  - For a plan of a later term than the running one, the courses being studied now count as
+    done: in the planners, the suggestions, "Missing High Priority" and the graduation forecasts.
+    The pages say so and name them. The staff planner and the dashboard open with that rule and keep
+    their switch. In the running term only passed courses open others, as before (ADR-018).
+  - A read of the students' pages is for one term. A page of another term is refused. The results
+    on it are taken whatever the term; what is being studied and the registered hours are taken for the
+    running term alone. An empty timetable names no term, so it is not used for the running one
+    once the next is planned or has sections on file.
+  - A result that comes while the next term is planned ends its course, on a page of either term, so a
+    course that was failed is not counted as done by then. The portal shows no letter for a course
+    being taken, and the old mark for one being taken again. In December none of the 20,330 courses in
+    progress had a letter, 1,058 had an old mark, and all of the 20,329 on file in September had kept
+    what they had. So a letter, or another mark, is a result of now. An elective's result is posted
+    under the plan's own row: it ends the course outside the plan that `elective_row_filling` counts
+    for that row.
+  - "Being studied" names no term on the record. After the second change it still means the term
+    before for whoever was not read since. Such a student has a course of an earlier term without a
+    result, and a page of the new term would show it. None of those courses is counted in the new one.
+    A course taken again keeps its old mark and tells nothing. While nothing of the new term is
+    registered, it is left out by itself. Two rare cases stay open, as the record cannot tell them
+    apart. Whoever is registered in the new term and before it only took courses again has these
+    counted until the page is read. And a course left without any result and taken again, with no
+    section on file, hides the others that have none.
+  - A saved exam timetable stays with the term its students were counted in, and refuses the lists
+    of another. A file for publishing holds one term.
+  - A teacher is linked to a section of one term, so nobody's hours of one term count in the next.
+  - While the next term is planned, the AI adviser reads the weeks of both terms, whichever of the two
+    it is asked for, and says which is which. The check of its answers goes by term: a course, a
+    section, a time or a number that only the other term has holds an answer back, like an invented
+    one. It knows the usual names of a term, and it is there for the plain mix-up: a true answer that
+    is held back is the worse mistake. Where an answer leaves the term open, or names it only on a
+    line below the course, as on a card, what is on file for either supports it. A term in which
+    nobody is registered is answered with the week of the running one, and the answer names that term.
+  - `tests/test_real_sections_name_their_term.py` fails for new code that reads real sections, their
+    registrations or their teachers past the one door.
+  - Migration `0101` cannot be taken back while two terms are on file, nor may an older program run
+    on them. Going back means taking the new term out first:
+    [docs/CHANGE-OF-TERM.md](docs/CHANGE-OF-TERM.md), which also has the steps of the change.

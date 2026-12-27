@@ -69,6 +69,8 @@ def _student(student_id: int, *, program: str = "AI") -> Student:
 
 def _term_section(course: str, section: str) -> TermSection:
     return TermSection.objects.create(
+        academic_year=YEAR,
+        term=TERM,
         source_tag="fixture",
         course_name=course,
         course_code="".join(char for char in course if char.isalpha()),

@@ -13,7 +13,7 @@ the committee middleware allow-lists them by name). The rules:
   row with ``record_audit_event`` BEFORE any row is serialized; if the row
   cannot be written the answer is 503 and carries no student data.
 * **The phase-1 gates**, unchanged: 404 for a missing run, 409
-  ``rebuild_required`` / ``lists_unavailable`` / ``lists_term_mismatch``.
+  ``rebuild_required`` / ``exam_term_unknown`` / ``lists_unavailable``.
 * **Viewing cache** (``exam_roster_view.ROSTER_VIEW_CACHE``): 60 s per run and
   process, bypassed by ``refresh``. Downloads stay on the phase-1 export
   endpoint, which always rebuilds.

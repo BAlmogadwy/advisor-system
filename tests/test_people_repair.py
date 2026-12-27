@@ -47,6 +47,7 @@ from core.services.people_names import ACCOUNT, ADVISOR, TEACHER, Incoming
 from core.services.people_repair import BOTH, GOES, STAYS
 from scheduler.models import SchedulerPlacement, SchedulerPlan
 from tests.access_kit import ACTOR, department, keep_superuser, person, role, timetable
+from tests.section_terms import term_of
 from whatsapp_gateway.models import WhatsAppOtpChallenge, WhatsAppUserLink
 
 pytestmark = pytest.mark.django_db
@@ -85,7 +86,9 @@ def teacher(name: str, *sections: str, of: Person | None = None, **values: Any) 
         **values,
     )
     for section in sections:
-        SectionInstructor.objects.create(course_key="CS111", section=section, instructor=row)
+        SectionInstructor.objects.create(
+            academic_year="1448", term="1", course_key="CS111", section=section, instructor=row
+        )
     return owner
 
 
@@ -348,6 +351,7 @@ def _section(course: str, section: str, scenario: Any = None) -> TermSection:
         course_code=course[:2],
         course_number=course[2:],
         section=section,
+        **term_of(scenario),
     )
 
 
@@ -403,7 +407,12 @@ def test_a_section_that_both_teach_keeps_its_main_teacher(role_goes, role_stays)
     stays, goes = teacher(SAMI), teacher(SAMI_LONG)
     for one, part in ((goes, role_goes), (stays, role_stays)):
         SectionInstructor.objects.create(
-            course_key="CS111", section="M1", instructor=one.teacher, role=part
+            academic_year="1448",
+            term="1",
+            course_key="CS111",
+            section="M1",
+            instructor=one.teacher,
+            role=part,
         )
         CourseInstructor.objects.create(
             program="CS", course_code="CS111", section="M", instructor=one.teacher, role=part

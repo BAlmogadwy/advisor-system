@@ -574,6 +574,18 @@ def render_timetable_build_priority_assessment(
     return "\n".join(lines)
 
 
+def _of_the_running_term(language: str, timetable: Mapping[str, Any]) -> str:
+    """Which week a judgement is about, when that of the term being planned is shown beside it."""
+    if not timetable.get("planned_term"):
+        return ""
+    term = f"{timetable.get('academic_year')}/{timetable.get('term')}"
+    return (
+        f"هذا عن جدولك في الفصل الحالي {term}.\n"
+        if language == "Arabic"
+        else f"This is about your timetable in the running term, {term}.\n"
+    )
+
+
 def joined_answer_blocks(
     language: str,
     latest: Mapping[str, Mapping[str, Any]],
@@ -599,7 +611,8 @@ def joined_answer_blocks(
     ):
         heading = "تقييمي لاختياراتك" if language == "Arabic" else "My assessment"
         body = render_current_timetable_priority_assessment(language, timetable, progress)
-        blocks.append((CURRENT_TIMETABLE_PRIORITY_SCOPE, f"### {heading}\n{body}"))
+        which = _of_the_running_term(language, timetable)
+        blocks.append((CURRENT_TIMETABLE_PRIORITY_SCOPE, f"### {heading}\n{which}{body}"))
 
     policy_result = latest.get("policy_lookup")
     if (
@@ -621,7 +634,8 @@ def joined_answer_blocks(
                 if language == "Arabic"
                 else "How your credit load compares"
             )
-            blocks.append((CURRENT_TIMETABLE_LOAD_POLICY_SCOPE, f"### {heading}\n{body}"))
+            which = _of_the_running_term(language, timetable)
+            blocks.append((CURRENT_TIMETABLE_LOAD_POLICY_SCOPE, f"### {heading}\n{which}{body}"))
 
     proposal = latest.get("build_timetable_proposal")
     if (

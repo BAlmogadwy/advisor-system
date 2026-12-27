@@ -141,7 +141,7 @@ function invalidateSnapshotPreview({ hide = true, announce = false } = {}) {
 function snapshotFilterPayload() {
   const program = String(q('ssProgram')?.value || '').trim().toUpperCase();
   const gender = String(q('ssGender')?.value || 'ALL').trim().toUpperCase();
-  return { program, gender, all_programs: !program };
+  return { term: String(q('ssTerm')?.value || ''), program, gender, all_programs: !program };
 }
 
 function snapshotScopeLabel(payload) {
@@ -150,8 +150,8 @@ function snapshotScopeLabel(payload) {
   const programLabel = programEl?.selectedOptions?.[0]?.textContent?.trim() || payload.program;
   const genderLabel = genderEl?.selectedOptions?.[0]?.textContent?.trim() || payload.gender;
   return IS_AR
-    ? `النطاق: ${programLabel} · ${genderLabel}`
-    : `Scope: ${programLabel} · ${genderLabel}`;
+    ? `النطاق: ${payload.term} · ${programLabel} · ${genderLabel}`
+    : `Scope: ${payload.term} · ${programLabel} · ${genderLabel}`;
 }
 
 function snapshotPrograms(value) {
@@ -307,6 +307,10 @@ if (ssPreviewBtn) {
     invalidateSnapshotPreview({ hide: true });
     clearSnapshotStatus();
     const filters = snapshotFilterPayload();
+    if (!filters.term) {
+      setSnapshotStatus('error', IS_AR ? 'اختر الفصل أولًا.' : 'Choose the term first.');
+      return;
+    }
     const data = await callJson('/ops/db/section-snapshot/preview/', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -321,7 +325,7 @@ if (ssPreviewBtn) {
     renderSnapshotPreview(data, filters);
   });
 
-  ['ssProgram', 'ssGender'].forEach(id => {
+  ['ssTerm', 'ssProgram', 'ssGender'].forEach(id => {
     q(id)?.addEventListener('change', () => invalidateSnapshotPreview({ hide: true, announce: true }));
   });
 }
@@ -676,6 +680,45 @@ q('lImport').onclick = async () => {
 
 /* ── Section: System Defaults ── */
 let defaultsLoaded = false;
+let savedTerms = null;
+
+/* What a change of the terms does, said before it is made. Each is "1448/2". */
+function termChangeLines(from, to) {
+  const lines = [];
+  const here = term => {
+    const row = Array.from(q('dHere').tBodies[0].rows).find(one => one.dataset.term === term);
+    return row ? row.dataset : { timed: '0', students: '0', electives: '0' };
+  };
+  const onFile = one => IS_AR
+    ? `الموجود له: شعب لها مواعيد: ${one.timed}، طلاب مسجلون: ${one.students}، مقررات اختيارية معتمدة: ${one.electives}.`
+    : `On file for it: sections with class times: ${one.timed}, students registered: ${one.students}, electives approved: ${one.electives}.`;
+  if (from.planning !== to.planning) {
+    const there = here(to.planning);
+    lines.push((IS_AR
+      ? `يتغير فصل التخطيط من ${from.planning} إلى ${to.planning}. `
+      : `The planning term changes from ${from.planning} to ${to.planning}. `) + onFile(there));
+    if (there.timed === '0') {
+      lines.push(IS_AR
+        ? `لا توجد شعبة لها موعد في ${to.planning} بعد: لن يجد الطلاب والموظفون شعبًا يختارونها.`
+        : `No section of ${to.planning} has a class time yet: students and staff will find none to choose.`);
+    }
+  }
+  if (from.running !== to.running) {
+    const there = here(to.running);
+    lines.push((IS_AR
+      ? `يتغير الفصل الجاري من ${from.running} إلى ${to.running}. `
+      : `The running term changes from ${from.running} to ${to.running}. `) + onFile(there));
+    if (there.students === '0') {
+      lines.push(IS_AR
+        ? `لا يوجد طالب مسجل في ${to.running} بعد: ستكون جداول الطلاب فارغة.`
+        : `No student is registered in ${to.running} yet: student timetables will be empty.`);
+    }
+    lines.push(IS_AR
+      ? `ما يدرسه كل طالب يبقى لفصل ${from.running} حتى تصل بيانات جميع الطلاب الجديدة.`
+      : `What each student is studying stays that of ${from.running} until the new data of all students arrives.`);
+  }
+  return lines;
+}
 
 async function loadDefaults() {
   const data = await callJson('/ops/settings/defaults/', {}, 'dOut');
@@ -685,10 +728,11 @@ async function loadDefaults() {
     q('dCurYear').value = data.currentYear || '';
     q('dCurTerm').value = String(data.currentTerm || 1);
     defaultsLoaded = true;
+    savedTerms = { planning: `${data.academic_year}/${data.term}`, running: `${data.currentYear}/${data.currentTerm}` };
     writeOut('dOut', {
       message: IS_AR
-        ? `الإعدادات الحالية: السنة = ${data.academic_year}, الفصل = ${data.term}, السنة الحالية = ${data.currentYear}, الفصل الحالي = ${data.currentTerm}`
-        : `Current defaults: Year = ${data.academic_year}, Term = ${data.term}, Current Year = ${data.currentYear}, Current Term = ${data.currentTerm}`
+        ? `فصل التخطيط: ${savedTerms.planning}، الفصل الجاري: ${savedTerms.running}`
+        : `Planning term: ${savedTerms.planning}, running term: ${savedTerms.running}`
     });
   }
 }
@@ -706,18 +750,37 @@ q('dSave').onclick = async () => {
   const cYr = parseInt(q('dCurYear').value, 10);
   const cTm = parseInt(q('dCurTerm').value, 10);
   if (!yr || yr < 1400 || yr > 1600) {
-    writeOut('dOut', { error: IS_AR ? 'السنة الأكاديمية يجب أن تكون بين 1400 و 1600.' : 'Academic year must be between 1400 and 1600.' });
+    writeOut('dOut', { error: IS_AR ? 'سنة فصل التخطيط يجب أن تكون بين 1400 و 1600.' : 'The year of the planning term must be between 1400 and 1600.' });
     return;
   }
   if (!cYr || cYr < 1400 || cYr > 1600) {
-    writeOut('dOut', { error: IS_AR ? 'السنة الحالية يجب أن تكون بين 1400 و 1600.' : 'Current year must be between 1400 and 1600.' });
+    writeOut('dOut', { error: IS_AR ? 'سنة الفصل الجاري يجب أن تكون بين 1400 و 1600.' : 'The year of the running term must be between 1400 and 1600.' });
     return;
   }
-  await callJson('/ops/settings/defaults/', {
+  if (yr < cYr || (yr === cYr && tm < cTm)) {
+    writeOut('dOut', { error: IS_AR ? 'لا يمكن أن يسبق فصل التخطيط الفصل الجاري.' : 'The planning term cannot be before the running term.' });
+    return;
+  }
+  const wanted = { planning: `${yr}/${tm}`, running: `${cYr}/${cTm}` };
+  const lines = termChangeLines(savedTerms || { planning: '-', running: '-' }, wanted);
+  if (!lines.length) {
+    writeOut('dOut', { message: IS_AR ? 'هذه هي الفصول المحفوظة: لا تغيير.' : 'These are the saved terms: nothing changes.' });
+    return;
+  }
+  const ok = await dlg.confirm({
+    title: IS_AR ? 'تغيير الفصل؟' : 'Change the term?',
+    body: lines.map(line => `<p>${esc(line)}</p>`).join(''),
+    confirmText: IS_AR ? 'تغيير الفصل' : 'Change the term',
+    kind: 'warning',
+    initialFocus: 'cancel',
+  });
+  if (!ok) return;
+  const saved = await callJson('/ops/settings/defaults/', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ academic_year: yr, term: tm, currentYear: cYr, currentTerm: cTm })
   }, 'dOut', q('dSave'));
+  if (!saved.error) savedTerms = wanted;
 };
 
 /* ── Section: Maintenance ── */

@@ -8,8 +8,8 @@ from typing import Any
 
 from django.db.models import Q
 
-from core.models import TermSection, TermSectionMeeting
-from core.services import planner_swaps
+from core.models import TermSectionMeeting
+from core.services import planner_swaps, real_sections
 from core.services.class_week import clock_of, minutes_of
 from core.services.section_programmes import filter_sections_for_program
 from core.services.student_sections import gender_section_filter
@@ -254,7 +254,8 @@ def _catalog_for_courses(
     gender: str = "",
     program: str | None = None,
     extra_section_ids: set[int] | frozenset[int] | None = None,
-) -> dict[str, list[dict[str, Any]]]:  # year/term kept for API compatibility
+) -> dict[str, list[dict[str, Any]]]:
+    """The sections of those courses that run in that term."""
     if not course_codes:
         return {}
     wanted = {str(c).replace(" ", "").upper() for c in course_codes}
@@ -262,8 +263,8 @@ def _catalog_for_courses(
     # filter says: a registration the registrar accepted is never "outside the programme"
     # for the student who holds it (one live student does, 1448/1), and never closed to them.
     held = {int(sid) for sid in extra_section_ids or () if int(sid) > 0}
-    qs = TermSection.objects.filter(
-        Q(closed=False) | Q(id__in=held), scenario__isnull=True, course_key__in=wanted
+    qs = real_sections.of_term(year, term).filter(
+        Q(closed=False) | Q(id__in=held), course_key__in=wanted
     )
     # ``None`` means an intentionally unscoped staff build. A supplied blank
     # value came from a student profile and must fail closed.

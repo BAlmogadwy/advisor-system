@@ -32,6 +32,7 @@ from core.models import Student
 from core.services import virtual_advisor as va
 from core.services import virtual_advisor_capabilities as caps
 from core.services.advisor_remote_boundary import RemoteToolBoundary
+from core.services.course_replacement_feasibility import LIMITATIONS
 from core.services.llm_remote_privacy import (
     REMOTE_POLICY,
     RemoteExposure,
@@ -582,8 +583,8 @@ def test_replacement_projection_maps_snapshot_term_mismatch_to_fixed_text() -> N
         "status": "NOT_DETERMINABLE",
         "reason_code": "SECTION_SNAPSHOT_TERM_MISMATCH",
         "reason": (
-            "The section catalogue is not verified for the requested term, so a "
-            "replacement timetable cannot be certified."
+            "No section of the requested term is on file, so a replacement timetable cannot be "
+            "certified."
         ),
     }
 
@@ -656,6 +657,19 @@ def test_replacement_projection_bounds_nested_reasons_and_limitations() -> None:
     encoded = json.dumps(projected, ensure_ascii=False)
     assert private_text not in encoded
     assert CANARIES["email"] not in encoded
+
+
+def test_every_caveat_of_the_replacement_tool_reaches_a_remote_model() -> None:
+    """The allow-list repeats them word for word: change the two together."""
+    boundary = RemoteToolBoundary(
+        scope=STUDENT_SCOPE,
+        identities=RemoteIdentityMap(nonce=FIXED),
+    )
+    result = {**_poisoned("feasible_course_replacements"), "limitations": list(LIMITATIONS)}
+
+    projected = boundary.project_tool_result("feasible_course_replacements", result)
+
+    assert projected["limitations"] == LIMITATIONS
 
 
 def test_course_comparison_projection_keeps_safe_timetable_uncertainty_reason() -> None:
@@ -741,8 +755,7 @@ def test_course_comparison_projection_keeps_safe_timetable_uncertainty_reason() 
         ),
         (
             "SECTION_SNAPSHOT_TERM_MISMATCH",
-            "The section catalogue is the configured current snapshot, not the explicit "
-            "comparison term, so timetable fit cannot be certified.",
+            "No section of the comparison term is on file, so timetable fit cannot be certified.",
         ),
     ],
 )

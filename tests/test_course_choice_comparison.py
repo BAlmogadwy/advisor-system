@@ -780,6 +780,8 @@ def test_real_comparison_batches_prerequisites_instead_of_querying_each_course()
 def test_catalog_loads_all_section_meetings_in_one_query() -> None:
     for index in range(5):
         section = TermSection.objects.create(
+            academic_year="1448",
+            term="1",
             source_tag="test",
             course_code="AI",
             course_number="331",
@@ -818,6 +820,8 @@ def test_catalog_loads_all_section_meetings_in_one_query() -> None:
 
 def test_catalog_preserves_partial_missing_meeting_evidence() -> None:
     section = TermSection.objects.create(
+        academic_year="1448",
+        term="1",
         source_tag="test",
         course_code="AI",
         course_number="331",
@@ -852,6 +856,8 @@ def test_catalog_preserves_partial_missing_meeting_evidence() -> None:
 
 def test_catalog_marks_a_section_with_no_meeting_rows_as_incomplete() -> None:
     section = TermSection.objects.create(
+        academic_year="1448",
+        term="1",
         source_tag="test",
         course_code="AI",
         course_number="331",
@@ -874,6 +880,8 @@ def test_catalog_marks_a_section_with_no_meeting_rows_as_incomplete() -> None:
 
 def test_planner_does_not_schedule_a_section_with_partial_meeting_data() -> None:
     section = TermSection.objects.create(
+        academic_year="1448",
+        term="1",
         source_tag="test",
         course_code="AI",
         course_number="331",

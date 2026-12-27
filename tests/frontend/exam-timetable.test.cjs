@@ -32,7 +32,7 @@ function savedRun(periods = ['08:00-10:00', '10:30-12:30', '13:00-15:00']) {
   slots.forEach((slot, index) => { slot.index = index; });
   return {
     // run_revision as the detail view sends it: a Save names it back.
-    ok: true, run_id: 17, run_revision: 0, label: 'Saved regression fixture', primary_status: 'clean', status_flags: [], input_fingerprint: 'reviewed-inputs', enrollment_source: 'scraper_timetable',
+    ok: true, run_id: 17, run_revision: 0, label: 'Saved regression fixture', primary_status: 'clean', status_flags: [], input_fingerprint: 'reviewed-inputs', enrollment_source: 'scraper_timetable', exam_term: '1448/1', running_term: '1448/1',
     courses: courses.map(course => course.course_code), courses_count: 2, students_count: 45,
     schedule: courses.map((course, index) => ({ ...course, ...slots[index], slot_index: index, rooms: [] })),
     slots, qa: { max_per_day: 2 }, enrollment_scope: { programs: ['AI', 'CS'], sections: ['F', 'M'] },
@@ -124,7 +124,7 @@ async function page(t, { history = [], initialCourses = courses, run = null, loa
     if (url === '/ops/exam-timetable/filters/') data = { ok: true, programs: ['AI', 'CS'], sections: ['F', 'M'] };
     else if (url.startsWith('/ops/exam-timetable/list/')) data = { ok: true, runs: history };
     else if (run && url === `/ops/exam-timetable/${run.run_id}/`) data = run;
-    else if (url === '/ops/exam-timetable/preview-courses/') data = { ok: true, courses: catalog };
+    else if (url === '/ops/exam-timetable/preview-courses/') data = { ok: true, term: '1448/1', courses: catalog };
     else if (url === '/ops/exam-timetable/draft-impact/') {
       const payload = JSON.parse(options.body);
       data = evaluatedRun(payload, run || savedRun());
@@ -1338,6 +1338,23 @@ test('history rows show when each timetable was last saved, falling back to when
   assert.deepEqual(dates, ['2026-11-18 08:30', '2026-09-21 09:15', '2026-09-22 11:45']);
 });
 
+test('history rows of one name are told apart by the term each is of, on the screen and by a screen reader', async t => {
+  const saved = { label: 'Finals', saved_at: '2027-05-18T08:30:00' };
+  const ui = await page(t, { history: [
+    { id: 19, ...saved, exam_term: '1448/2' },
+    { id: 18, ...saved, exam_term: '1448/1', can_edit: false },
+    { id: 17, ...saved, exam_term: '' },
+  ] });
+  const [word, load, viewOnly] = language === 'ar' ? ['الفصل', 'تحميل الجدول', 'عرض فقط'] : ['Term', 'Load run', 'View only'];
+  const said = Array.from(ui.$('historyList').querySelectorAll('.et-run-info'), row => (
+    [row.querySelector('small').textContent, row.getAttribute('aria-label')].map(text => text.replace(BIDI_ISOLATES, ''))));
+  assert.deepEqual(said, [
+    [`2027-05-18 08:30 · ${word} 1448/2`, `${load}: Finals · ${word} 1448/2`],
+    [`2027-05-18 08:30 · ${word} 1448/1 · ${viewOnly}`, `${load}: Finals · ${word} 1448/1`],
+    ['2027-05-18 08:30', `${load}: Finals`],
+  ]);
+});
+
 test('KPI drilldowns support Enter and Space, announce expansion, and restore focus on close', async t => {
   const ui = await page(t);
   const cards = Array.from(ui.window.document.querySelectorAll('.kpi-click'));
@@ -2211,7 +2228,7 @@ test('Save names the revision of the timetable it opened, then the revision it s
   for (const payload of sent) assert.ok(!Object.hasOwn(payload, 'update_run_id'), `${payload.mode} sent update_run_id`);
 });
 
-for (const [code, status] of [['save_target_changed', 409], ['save_target_gone', 410]]) {
+for (const [code, status] of [['save_target_changed', 409], ['save_target_gone', 410], ['save_term_changed', 409]]) {
   test(`a Save refused with ${code} says so in the page's own words and keeps the unsaved board`, async t => {
     const ui = await loadedEditor(t, {
       onRequest: async url => (url === '/ops/exam-timetable/build/'
@@ -2230,6 +2247,9 @@ for (const [code, status] of [['save_target_changed', 409], ['save_target_gone',
       save_target_gone: language === 'ar'
         ? 'حُذف هذا الجدول من «الجداول المحفوظة» بعد أن فتحته، فلم يُحفظ شيء.'
         : 'This timetable was deleted from Saved timetables after you opened it, so nothing was saved.',
+      save_term_changed: language === 'ar'
+        ? 'قُرئت قوائم الطلاب من فصل غير فصل هذا الجدول، فلم يُحفظ شيء.'
+        : 'The student lists were read from another term than the one this timetable is of, so nothing was saved.',
     }[code];
     assert.equal(ui.$('examEditorRequestError').hidden, false);
     assert.equal(ui.$('examEditorRequestError').textContent, said);
@@ -4359,7 +4379,7 @@ test('a saved timetable from an earlier source stays visible but requires explic
   assert.equal(buildRequests(ui).length, 0, 'Reloading requires an explicit new Build');
 });
 
-const unavailableCourseResponse = () => response({ ok: false, code: 'courses_unavailable', unavailable_courses: ['CS112', '<CS111 (2)>'], error: 'Selected courses unavailable' });
+const unavailableCourseResponse = (running = '1448/1') => response({ ok: false, code: 'courses_unavailable', unavailable_courses: ['CS112', '<CS111 (2)>'], exam_term: '1448/1', running_term: running, error: 'Selected courses unavailable' });
 
 for (const action of ['check', 'save-precheck', 'save', 'optimize']) {
   test(`${action} rejects non-actual courses without dropping placements, pins, scope or Undo history`, async t => {
@@ -4399,6 +4419,32 @@ for (const action of ['check', 'save-precheck', 'save', 'optimize']) {
     assert.equal(ui.$('exportXlsx').getAttribute('href'), null, 'Undo cannot make rejected source data current again');
   });
 }
+
+test('courses a timetable of another term has lost are named with that term, and nobody is sent to Load Courses for them', async t => {
+  const ui = await loadedEditor(t, { run: { ...savedRun(), running_term: '1448/2' },
+    onRequest: async url => url === '/ops/exam-timetable/draft-impact/' ? unavailableCourseResponse('1448/2') : undefined });
+  ui.$('checkDraftBtn').click();
+  await settle();
+  const banner = ui.$('examEditorRequestError');
+  assert.equal(banner.dataset.errorKind, 'courses-unavailable');
+  assert.equal(banner.textContent, language === 'ar'
+    ? 'يتضمن هذا الجدول مقررات دون تسجيلات فعلية للفصل \u20661448/1\u2069 في الجداول الدراسية المستوردة. لم تتغير مسودتك. المقررات غير المتاحة: CS112, <CS111 (2)>'
+    : 'This timetable includes courses without actual enrollments of term 1448/1 in imported student timetables. Your draft is unchanged. Unavailable courses: CS112, <CS111 (2)>');
+  assert.equal(banner.querySelector('button'), null);
+  assert.deepEqual(placement(ui), ['Sun', '10:30-12:30']);
+});
+
+test('a timetable that does not say its term gives that reason and stays on the board', async t => {
+  const ui = await loadedEditor(t, { run: { ...savedRun(), exam_term: '' }, onRequest: async url => url === '/ops/exam-timetable/draft-impact/'
+    ? response({ ok: false, code: 'exam_term_unknown', error: 'Raw server words' }) : undefined });
+  dropExam(ui, 'Mon');
+  ui.$('checkDraftBtn').click();
+  await settle();
+  assert.equal(ui.$('examEditorRequestError').textContent, language === 'ar'
+    ? 'لا يذكر هذا الجدول المحفوظ الفصل الذي أُعدّ له، فلا يمكن قراءة قوائم طلابه. ابنِ جدولاً جديداً.'
+    : 'This saved timetable does not say which term it is of, so its student lists cannot be read. Build a new timetable.');
+  assert.deepEqual(placement(ui), ['Mon', '08:00-10:00']);
+});
 
 test('fresh Build rejects an unavailable course and course reload recovers without retaining or adding it', async t => {
   const ui = await page(t, { onRequest: async url => url === '/ops/exam-timetable/build/' ? unavailableCourseResponse() : undefined });
@@ -6857,7 +6903,7 @@ test('a Build of mine turned down for courses without enrollments says so in the
   const ui = await page(t, {
     activeJob: { ok: true, job: finishedFrame('build', { has_run: false, result_run_id: null, refused: true }) },
     onRequest: async url => url === `/ops/exam-timetable/jobs/${JOB_ID}/result/`
-      ? jobReply({ ok: false, code: 'courses_unavailable', error: 'Some selected courses have no enrollments.', unavailable_courses: ['CS499'] }, 400)
+      ? jobReply({ ok: false, code: 'courses_unavailable', error: 'Some selected courses have no enrollments.', unavailable_courses: ['CS499'], exam_term: '1448/1', running_term: '1448/1' }, 400)
       : undefined,
   });
   await until(() => ui.$('examJobPanel').classList.contains('is-refused'));
@@ -7075,7 +7121,7 @@ test('a Save of mine turned down for courses without enrollments, found on retur
   const ui = await page(t, {
     activeJob: { ok: true, job: finishedFrame('save_loaded_changes', { has_run: false, result_run_id: null, refused: true }) },
     onRequest: async url => url === `/ops/exam-timetable/jobs/${JOB_ID}/result/`
-      ? jobReply({ ok: false, code: 'courses_unavailable', error: 'x', unavailable_courses: ['CS499'] }, 400)
+      ? jobReply({ ok: false, code: 'courses_unavailable', error: 'x', unavailable_courses: ['CS499'], exam_term: '1448/1', running_term: '1448/1' }, 400)
       : undefined,
   });
   await until(() => ui.$('examJobPanel').classList.contains('is-refused'));
@@ -7087,6 +7133,30 @@ test('a Save of mine turned down for courses without enrollments, found on retur
     ? 'المستوردة. المقررات غير المتاحة: \u2066CS499\u2069. حمّل المقررات لمراجعة القائمة الحالية.'
     : 'student timetables. Unavailable courses: CS499. Load Courses to review the current list.', W.draft);
 });
+
+for (const [name, refusal, status, said] of [
+  ['courses that another term has lost', { code: 'courses_unavailable', unavailable_courses: ['CS499'], exam_term: '1448/1', running_term: '1448/2' }, 400, {
+    en: 'some selected courses have no enrollments of term 1448/1 in the imported student timetables. Unavailable courses: CS499.',
+    ar: 'بعض المقررات المختارة ليس لها تسجيلات للفصل \u20661448/1\u2069 في الجداول الدراسية المستوردة. المقررات غير المتاحة: \u2066CS499\u2069.' }],
+  ['lists read from another term', { error_code: 'save_term_changed' }, 409, {
+    en: 'The student lists were read from another term than the one this timetable is of, so nothing was saved.',
+    ar: 'قُرئت قوائم الطلاب من فصل غير فصل هذا الجدول، فلم يُحفظ شيء.' }],
+  ['a timetable that does not say its term', { code: 'exam_term_unknown' }, 400, {
+    en: 'This saved timetable does not say which term it is of, so its student lists cannot be read. Build a new timetable.',
+    ar: 'لا يذكر هذا الجدول المحفوظ الفصل الذي أُعدّ له، فلا يمكن قراءة قوائم طلابه. ابنِ جدولاً جديداً.' }],
+]) {
+  test(`a Save of mine turned down for ${name}, found on return, says so in the page language`, async t => {
+    const ui = await page(t, {
+      activeJob: { ok: true, job: finishedFrame('save_loaded_changes', { has_run: false, result_run_id: null, refused: true }) },
+      onRequest: async url => url === `/ops/exam-timetable/jobs/${JOB_ID}/result/`
+        ? jobReply({ ok: false, error: 'Raw server words', ...refusal }, status) : undefined,
+    });
+    await until(() => ui.$('examJobPanel').classList.contains('is-refused'));
+    const detail = ui.$('examJobDetail').textContent;
+    assert.ok(detail.includes(said[language]), detail);
+    assert.doesNotMatch(detail, /Raw server words|Load Courses|حمّل المقررات/);
+  });
+}
 
 test('my own saved timetable already open on the board is not offered again', async t => {
   const colleague = [

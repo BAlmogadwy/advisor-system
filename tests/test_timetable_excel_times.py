@@ -289,7 +289,7 @@ def test_a_class_in_a_note_has_its_room_from_its_meeting_as_in_a_cell(kind) -> N
 def test_a_note_names_each_class_once_in_the_order_of_the_week() -> None:
     from core.services.timetable_export import week_by_start
 
-    section = TermSection(course_code="CS111", section="S1")
+    section = TermSection(academic_year="1448", term="1", course_code="CS111", section="S1")
     late = [
         SectionPlacement(term_section=section, day=day, start_time="18:30", end_time="19:45")
         for day in ("FRI", "TUE", "SUN", "TUE")  # Tuesday on two boards

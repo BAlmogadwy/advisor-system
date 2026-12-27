@@ -32,6 +32,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from core.models import ProgrammeRequirement, Student
+from core.services import real_sections
 from core.services.recommender import recommend_next_courses
 from core.services.student_helpers import normalize_code
 from core.services.student_plan import current_courses_will_be_done, online_meetings
@@ -1049,16 +1050,16 @@ def validate_draft_selection(
     course_codes: Any,
     fixed_sections: Any,
     *,
-    academic_year: str = "",
-    term: int | str = "",
+    academic_year: str,
+    term: int | str,
     held_courses: Collection[str] = (),
 ) -> tuple[list[str], dict[str, int]]:
     """Re-derive what the draft is allowed to contain, from the student's own data.
 
     A draft is a convenience for carrying a selection across a navigation, never a
     grant of authority over its contents — so nothing in it is trusted. Course codes
-    must be in this student's programme plan; a pinned section must exist, belong to
-    that course, and be one this student's cohort may take.
+    must be in this student's programme plan; a pinned section must exist in the term,
+    belong to that course, and be one this student's cohort may take.
 
     The cohort check is the one that matters most. Sections are gender-segregated by
     their leading letter, so a pinned id from the other cohort would otherwise put a
@@ -1069,8 +1070,6 @@ def validate_draft_selection(
     section without being on the list of courses to add; the section itself is checked
     exactly as any other.
     """
-    from core.models import TermSection
-
     # Refuses rather than guesses, before anything else is checked: an unresolvable
     # cohort must not reach a section comparison at all.
     try:
@@ -1109,7 +1108,7 @@ def validate_draft_selection(
         except (TypeError, ValueError) as exc:
             raise DraftRejected(f"معرّف الشعبة المحددة للمقرر {code} غير صالح.") from exc
 
-        section = TermSection.objects.filter(id=section_id, scenario__isnull=True).first()
+        section = real_sections.of_term(academic_year, term).filter(id=section_id).first()
         if section is None:
             raise DraftRejected(f"الشعبة المحددة للمقرر {code} غير موجودة في بيانات الشعب.")
         actual = normalize_code(
@@ -1172,19 +1171,15 @@ def resolve_section_label_pins(
     course_codes: list[str],
     requested_pins: tuple[SectionLabelPin, ...],
     *,
-    academic_year: str = "",
-    term: int | str = "",
+    academic_year: str,
+    term: int | str,
 ) -> tuple[ResolvedSectionPin, ...]:
-    """Resolve public section labels to private ids against the current snapshot.
+    """Resolve public section labels to private ids among the sections of that term.
 
     Chat must never accept a model-supplied ``TermSection`` id.  Labels are resolved
-    afresh against global (``scenario IS NULL``) rows, then the existing draft
-    validator re-checks course-plan membership plus the canonical programme/cohort
-    rule.  There is deliberately no year/term predicate: ``TermSection`` is the
-    current global snapshot and stores no historical term dimension.
+    afresh against the real sections of the term, then the existing draft validator
+    re-checks course-plan membership plus the canonical programme/cohort rule.
     """
-    from core.models import TermSection
-
     normalized_codes = [normalize_code(code) for code in course_codes if normalize_code(code)]
     try:
         validated_codes, _ = validate_draft_selection(
@@ -1220,11 +1215,9 @@ def resolve_section_label_pins(
         seen[code] = label
 
         matches = list(
-            TermSection.objects.filter(
-                scenario__isnull=True,
-                course_key__iexact=code,
-                section__iexact=label,
-            ).order_by("id")[:2]
+            real_sections.of_term(academic_year, term)
+            .filter(course_key__iexact=code, section__iexact=label)
+            .order_by("id")[:2]
         )
         if not matches:
             raise SectionPinResolutionError(

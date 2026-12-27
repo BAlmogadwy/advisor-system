@@ -186,6 +186,8 @@ class PlannerBoardEndToEndTests(StaticLiveServerTestCase):
         # another section on Thursday. AI331 fits either way.
         TermSectionMeeting.objects.filter(term_section=sections["STAT305", "M1"]).update(day="SUN")
         other = TermSection.objects.create(
+            academic_year="1448",
+            term="1",
             course_key="CS301",
             course_code="CS",
             course_number="301",

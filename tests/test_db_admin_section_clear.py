@@ -19,10 +19,16 @@ from core.models import (
     TermSectionProgram,
     TimetableScenario,
 )
-from core.services.db_admin_ops import preview_clear_section_snapshot
+from core.services.db_admin_ops import (
+    SectionSnapshotClearError,
+    preview_clear_section_snapshot,
+)
 from core.services.rbac import ROLE_ADVISOR, ROLE_SUPER_ADMIN, ensure_role_groups
+from tests.section_terms import in_term, term_of
 
 pytestmark = pytest.mark.django_db
+
+TERM = "1448/1"
 
 
 class _TestResponse(Protocol):
@@ -48,6 +54,7 @@ def _section(
         course_number=numbers,
         course_key=code,
         section=section,
+        **term_of(scenario),
     )
 
 
@@ -101,13 +108,19 @@ def test_preview_scopes_global_sections_by_program_and_gender() -> None:
     scenario_section = _section("AI221", "M2", scenario=scenario)
 
     preview = preview_clear_section_snapshot(
+        term=TERM,
         program="ai",
         gender="m",
         all_programs=False,
         user_id=9,
     )
 
-    assert preview["scope"] == {"program": "AI", "gender": "M", "all_programs": False}
+    assert preview["scope"] == {
+        "term": TERM,
+        "program": "AI",
+        "gender": "M",
+        "all_programs": False,
+    }
     assert preview["sections_count"] == 1
     assert preview["physical_sections_count"] == 1
     assert preview["unassigned"]["count"] == 1
@@ -118,7 +131,9 @@ def test_preview_scopes_global_sections_by_program_and_gender() -> None:
     assert not_m_prefix.id not in {row["id"] for row in preview["samples"]}
     assert scenario_section.id not in {row["id"] for row in preview["samples"]}
 
-    all_m = preview_clear_section_snapshot(program="", gender="M", all_programs=True, user_id=9)
+    all_m = preview_clear_section_snapshot(
+        term=TERM, program="", gender="M", all_programs=True, user_id=9
+    )
     assert all_m["sections_count"] == 2
     assert all_m["unassigned"] == {
         "count": 1,
@@ -141,7 +156,7 @@ def test_programme_clear_normalizes_student_program_before_scoping_links() -> No
     _student_link(student, section)
 
     preview = preview_clear_section_snapshot(
-        program="AI", gender="M", all_programs=False, user_id=9
+        term=TERM, program="AI", gender="M", all_programs=False, user_id=9
     )
 
     assert preview["sections_count"] == 1
@@ -181,7 +196,7 @@ def test_program_clear_removes_its_membership_and_preserves_shared_section(
     monkeypatch.setattr("core.services.scrape_ops.get_scrape_status", lambda: {"running": False})
 
     preview = preview_clear_section_snapshot(
-        program="AI", gender="M", all_programs=False, user_id=11
+        term=TERM, program="AI", gender="M", all_programs=False, user_id=11
     )
     assert preview["sections_count"] == 2
     assert preview["physical_sections_count"] == 1
@@ -215,6 +230,61 @@ def test_program_clear_removes_its_membership_and_preserves_shared_section(
     assert TermSection.objects.filter(id=scenario_section.id).exists()
 
 
+def test_the_sections_of_one_term_are_cleared_and_the_other_keeps_its_own(
+    monkeypatch: MonkeyPatch,
+) -> None:
+    """The next term's list was the wrong one: it goes, while this term's exams are held."""
+    from core.services.db_admin_ops import clear_section_snapshot
+
+    now = _section("CS111", "M1")
+    TermSectionProgram.objects.create(term_section=now, program="AI")
+    _meeting(now)
+    later = in_term(now, "1448", "2")
+    student = _student(1001, "AI")
+    _student_link(student, now)
+    StudentTermSection.objects.create(
+        student_id=1001,
+        academic_year="1448",
+        term="2",
+        term_section=later,
+        source="scraper_timetable",
+    )
+    monkeypatch.setattr(
+        "core.services.db_admin_ops.create_backup_snapshot",
+        lambda: {"ok": True, "backup_file": "test.sqlite3", "size_bytes": 1},
+    )
+    monkeypatch.setattr("core.services.scrape_ops.get_scrape_status", lambda: {"running": False})
+
+    whole = {"program": "", "gender": "ALL", "all_programs": True, "user_id": 11}
+    preview = preview_clear_section_snapshot(term="1448/2", **whole)
+    assert (preview["sections_count"], preview["student_links_count"]) == (1, 1)
+    assert preview["samples"][0]["id"] == later.id
+    result = clear_section_snapshot(
+        preview_token=preview["preview_token"],
+        confirm=preview["confirmation_phrase"],
+        user_id=11,
+    )
+
+    assert result["deleted"] == {
+        "sections": 1,
+        "meetings": 1,
+        "program_memberships": 1,
+        "student_links": 1,
+    }
+    assert list(TermSection.objects.values_list("pk", "term")) == [(now.pk, "1")]
+    assert (now.meetings.count(), now.program_links.count()) == (1, 1)
+    assert list(StudentTermSection.objects.values_list("term", "term_section")) == [("1", now.pk)]
+
+
+@pytest.mark.parametrize("said", ["", None, "1448", "1448/4", "every term"])
+def test_a_clear_that_names_no_term_is_refused(said: object) -> None:
+    _section("CS111", "M1")
+    with pytest.raises(SectionSnapshotClearError, match="term is required"):
+        preview_clear_section_snapshot(
+            term=said, program="", gender="ALL", all_programs=True, user_id=11
+        )
+
+
 def test_clear_retains_global_section_referenced_by_planner(
     monkeypatch: MonkeyPatch,
 ) -> None:
@@ -239,7 +309,7 @@ def test_clear_retains_global_section_referenced_by_planner(
     monkeypatch.setattr("core.services.scrape_ops.get_scrape_status", lambda: {"running": False})
 
     preview = preview_clear_section_snapshot(
-        program="", gender="ALL", all_programs=True, user_id=12
+        term=TERM, program="", gender="ALL", all_programs=True, user_id=12
     )
     assert preview["sections_count"] == 1
     assert preview["physical_sections_count"] == 0
@@ -269,7 +339,7 @@ def test_endpoint_rejects_stale_preview_without_deleting(monkeypatch: MonkeyPatc
     preview_response = _post_json(
         client,
         "/ops/db/section-snapshot/preview/",
-        {"program": "DS", "gender": "M", "all_programs": False},
+        {"term": TERM, "program": "DS", "gender": "M", "all_programs": False},
     )
     assert preview_response.status_code == 200
     preview = preview_response.json()
@@ -299,7 +369,7 @@ def test_endpoint_refuses_clear_while_scraper_is_running(monkeypatch: MonkeyPatc
     preview = _post_json(
         client,
         "/ops/db/section-snapshot/preview/",
-        {"program": "DS", "gender": "ALL", "all_programs": False},
+        {"term": TERM, "program": "DS", "gender": "ALL", "all_programs": False},
     ).json()
 
     monkeypatch.setattr(
@@ -333,7 +403,7 @@ def test_endpoint_refuses_preview_while_scraper_is_running(monkeypatch: MonkeyPa
     response = _post_json(
         client,
         "/ops/db/section-snapshot/preview/",
-        {"program": "DS", "gender": "M", "all_programs": False},
+        {"term": TERM, "program": "DS", "gender": "M", "all_programs": False},
     )
 
     assert response.status_code == 409
@@ -348,7 +418,7 @@ def test_section_snapshot_endpoints_are_post_only_and_super_admin_only() -> None
         _post_json(
             anonymous,
             "/ops/db/section-snapshot/preview/",
-            {"program": "", "gender": "ALL", "all_programs": True},
+            {"term": TERM, "program": "", "gender": "ALL", "all_programs": True},
         ).status_code
         == 401
     )
@@ -359,7 +429,7 @@ def test_section_snapshot_endpoints_are_post_only_and_super_admin_only() -> None
         _post_json(
             advisor,
             "/ops/db/section-snapshot/preview/",
-            {"program": "", "gender": "ALL", "all_programs": True},
+            {"term": TERM, "program": "", "gender": "ALL", "all_programs": True},
         ).status_code
         == 403
     )
@@ -377,7 +447,7 @@ def test_section_snapshot_endpoints_require_csrf() -> None:
     response = _post_json(
         client,
         "/ops/db/section-snapshot/preview/",
-        {"program": "", "gender": "ALL", "all_programs": True},
+        {"term": TERM, "program": "", "gender": "ALL", "all_programs": True},
     )
 
     assert response.status_code == 403
@@ -391,7 +461,7 @@ def test_preview_token_is_bound_to_the_admin_user(monkeypatch: MonkeyPatch) -> N
     preview = _post_json(
         first_client,
         "/ops/db/section-snapshot/preview/",
-        {"program": "AI", "gender": "M", "all_programs": False},
+        {"term": TERM, "program": "AI", "gender": "M", "all_programs": False},
     ).json()
 
     second_client = Client()

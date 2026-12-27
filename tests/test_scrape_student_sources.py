@@ -19,12 +19,15 @@ from core.management.commands import scrape_students
 from core.models import AuditLog, Student
 from core.services import scrape_ops
 from core.services.rbac import ROLE_ADVISOR, ROLE_SUPER_ADMIN, ensure_role_groups
+from core.services.real_sections import Term
 from core.services.scrape_student_source import (
     inspect_database_student_source,
     load_database_students,
 )
 
 pytestmark = pytest.mark.django_db
+
+THIS_TERM = Term("1448", "1")
 
 
 def _student(
@@ -229,8 +232,7 @@ def test_command_database_source_loads_before_portal_login(
                     "max_retries": 0,
                     "save_html": False,
                     "debug_dir": str(tmp_path / "debug"),
-                    "empty_snapshot_year": "",
-                    "empty_snapshot_term": "",
+                    "of": THIS_TERM,
                 }
             )
         )
@@ -312,7 +314,9 @@ def test_service_launches_database_source_without_csv_and_records_count(
         },
     )
 
-    result = scrape_ops.start_batch_scrape(concurrency=3, student_source="database")
+    result = scrape_ops.start_batch_scrape(
+        concurrency=3, student_source="database", of=Term("1448", "2")
+    )
 
     assert result["ok"] is True
     assert "--database-students" in captured
@@ -321,6 +325,8 @@ def test_service_launches_database_source_without_csv_and_records_count(
     digest_index = captured.index("--expected-database-roster-sha256")
     assert captured[count_index + 1] == "3"
     assert captured[digest_index + 1] == "a" * 64
+    assert captured[captured.index("--year") + 1] == "1448"
+    assert captured[captured.index("--term") + 1] == "2"
     assert "roster_sha256" not in result["params"]
     state = json.loads((tmp_path / "scrape_state.json").read_text(encoding="utf-8"))
     assert state["params"] == {
@@ -329,7 +335,9 @@ def test_service_launches_database_source_without_csv_and_records_count(
         "students_csv": None,
         "student_count": 3,
         "roster_sha256": "a" * 64,
+        "read_term": "1448/2",
     }
+    assert state["history"][-1]["read_term"] == "1448/2"
     assert state["history"][-1]["student_source"] == "database"
     assert state["history"][-1]["student_count"] == 3
 
@@ -352,14 +360,14 @@ def test_service_default_remains_csv_and_invalid_concurrency_never_starts(
         },
     )
 
-    result = scrape_ops.start_batch_scrape(concurrency=2)
+    result = scrape_ops.start_batch_scrape(concurrency=2, of=THIS_TERM)
 
     assert result["ok"] is True
     assert "--csv" in captured
     assert str(scrape_ops.DEFAULT_STUDENTS_CSV) in captured
 
     captured.clear()
-    rejected = scrape_ops.start_batch_scrape(concurrency=0, student_source="database")
+    rejected = scrape_ops.start_batch_scrape(concurrency=0, student_source="database", of=THIS_TERM)
     assert rejected == {"ok": False, "error": "concurrency must be between 1 and 8"}
     assert captured == []
 
@@ -382,7 +390,7 @@ def test_service_rejects_unready_database_before_popen(
         },
     )
 
-    result = scrape_ops.start_batch_scrape(concurrency=2, student_source="database")
+    result = scrape_ops.start_batch_scrape(concurrency=2, student_source="database", of=THIS_TERM)
 
     assert result["ok"] is False
     assert "1 database student record" in result["error"]
@@ -412,6 +420,7 @@ def test_start_view_forwards_database_source_and_requires_post(
             "student_source": "database",
             "students_csv": "",
             "database_roster_token": roster_token,
+            "read_term": "1448/2",
         },
     )
 
@@ -419,6 +428,7 @@ def test_start_view_forwards_database_source_and_requires_post(
     assert captured == {
         "concurrency": 4,
         "students_csv": None,
+        "of": ("1448", "2"),
         "student_source": "database",
         "expected_database_student_count": expected_count,
         "expected_database_roster_sha256": expected_sha256,
@@ -426,6 +436,22 @@ def test_start_view_forwards_database_source_and_requires_post(
     audit = AuditLog.objects.get(action="scrape.batch_start")
     assert audit.status == "ok"
     assert '"student_source": "database"' in audit.details_json
+    assert '"read_term": "1448/2"' in audit.details_json
+
+
+@pytest.mark.parametrize("said", ["1447/2", "1449/1", "1448/3", "next"])
+def test_only_the_running_term_and_the_next_can_be_read(
+    monkeypatch: MonkeyPatch, said: str
+) -> None:
+    monkeypatch.setattr(
+        "core.scrape_views.start_batch_scrape", lambda **_: pytest.fail("must not start")
+    )
+    refused = _superadmin_client().post(
+        "/ops/scrape/start/", {"concurrency": "2", "read_term": said}
+    )
+    assert refused.status_code == 400
+    assert refused.json()["error_code"] == "invalid_read_term"
+    assert "1448/1" in refused.json()["error"] and "1448/2" in refused.json()["error"]
 
 
 def test_start_view_preserves_legacy_csv_default_and_rejects_ambiguous_source(
@@ -444,6 +470,7 @@ def test_start_view_preserves_legacy_csv_default_and_rejects_ambiguous_source(
     assert response.status_code == 200
     assert captured["student_source"] == "csv"
     assert captured["students_csv"] is None
+    assert captured["of"] == THIS_TERM, "a request that names no term reads the running one"
 
     ambiguous = client.post(
         "/ops/scrape/start/",
@@ -605,6 +632,8 @@ def test_dashboard_scrape_source_ui_contract() -> None:
 
     assert "{% if can_db_admin %}" in template
     assert 'id="scrapeSource"' in template
+    assert 'id="scrapeTerm"' in template
+    assert "read_term: readTerm," in javascript
     assert '<option value="database" selected>' in template
     assert 'id="scrapeStart" class="btn btn-danger" disabled' in template
     assert 'id="scrapeCsvWrap"' in template
@@ -652,3 +681,5 @@ def test_dashboard_renders_scraper_only_for_superadmin() -> None:
     admin_html = admin_response.content.decode()
     assert 'id="scrape"' in admin_html
     assert '<option value="database" selected>' in admin_html
+    assert '<option value="1448/1" selected>1448/1 · running</option>' in admin_html
+    assert '<option value="1448/2">1448/2 · next</option>' in admin_html

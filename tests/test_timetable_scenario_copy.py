@@ -36,6 +36,7 @@ from core.services.timetable_board_persistence import reset_scenario
 from core.services.timetable_course_policy import ENGLISH_INTENSIVE_POLICY
 from core.services.timetable_mutation_guard import ScenarioPlannerBusy, scenario_resource_ids
 from core.services.timetable_scenario_copy import ScenarioCopyError, copy_timetable_scenario
+from tests.section_terms import NO_TERM, term_of
 
 pytestmark = pytest.mark.django_db
 
@@ -70,6 +71,7 @@ def section(scenario, key, label="S1"):
         available_capacity=35,
         registered_count=7,
         created_at="original section metadata",
+        **term_of(scenario),
     )
 
 
@@ -229,6 +231,7 @@ def populated():
             instructor=instructor,
             role="primary",
             source="manual",
+            **term_of(owner),
         )
     for physical in (local, global_section):
         StudentTermSection.objects.create(
@@ -302,7 +305,8 @@ def test_copy_is_complete_private_draft_and_keeps_all_source_rows(populated):
     assert set(originals.values_list("pk", flat=True)).isdisjoint(s.pk for s in copied.values())
     for old in originals:
         new = copied[(old.course_key, old.section)]
-        assert data(new, "scenario_id") == data(old, "scenario_id")
+        owned = ("scenario_id", "academic_year", "term")
+        assert data(new, *owned) == data(old, *owned)
         for relation in ("meetings", "program_links"):
             assert [data(r, "term_section_id") for r in getattr(new, relation).order_by("pk")] == [
                 data(r, "term_section_id") for r in getattr(old, relation).order_by("pk")
@@ -402,9 +406,42 @@ def test_conflicting_scope_instructor_metadata_is_rejected_without_losing_either
 
 def test_identical_instructor_allocations_in_two_scopes_are_copied_once(populated):
     global_link = SectionInstructor.objects.get(scenario__isnull=True, course_key="MATH105")
-    SectionInstructor.objects.create(scenario=populated, **data(global_link, "scenario_id"))
+    own = {**data(global_link, "scenario_id"), **NO_TERM}
+    SectionInstructor.objects.create(scenario=populated, **own)
     target = copy_timetable_scenario(populated.pk).scenario
     assert target.section_instructors.filter(course_key="MATH105").count() == 1
+
+
+@pytest.mark.parametrize("one_teacher", [False, True])
+def test_a_real_section_is_copied_with_the_teacher_of_its_own_term(
+    populated, settings, one_teacher
+):
+    """The same course and label run in the next term with somebody else. The copy owns its
+    sections, so neither they nor their teachers name a term: the timetable does."""
+    settings.TIMETABLE_ONE_TEACHER_PER_SECTION = one_teacher
+    now = SectionInstructor.objects.get(scenario=None, course_key="MATH105")
+    somebody = Instructor.objects.create(full_name="Next term", normalised_name="next term")
+    SectionInstructor.objects.create(
+        academic_year="1448",
+        term="2",
+        course_key="MATH105",
+        section=now.section,
+        instructor=somebody,
+        role="primary",
+        source="manual",
+    )
+    target = copy_timetable_scenario(populated.pk).scenario
+
+    (copied,) = target.section_instructors.filter(course_key="MATH105")
+    assert (copied.instructor_id, copied.section) == (now.instructor_id, now.section)
+    for rows in (target.section_instructors, target.term_sections):
+        assert set(rows.values_list("academic_year", "term")) == {("", "")}
+    # The registrar's own are as they were.
+    real = SectionInstructor.objects.filter(scenario=None, course_key="MATH105")
+    assert {(one.term, one.instructor_id) for one in real} == {
+        ("1", now.instructor_id),
+        ("2", somebody.pk),
+    }
 
 
 def test_copy_retries_visibility_expansion_before_writing(populated, monkeypatch):

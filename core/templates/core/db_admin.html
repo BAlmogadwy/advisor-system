@@ -159,7 +159,15 @@
           <div class="dba-section">
             <div class="dba-section-title">{% if LANGUAGE_CODE == 'ar' %}1. حدد نطاق اللقطة{% else %}1. Choose snapshot scope{% endif %}</div>
             <div class="row g-3 align-items-end">
-              <div class="col-md-5">
+              <div class="col-md-2">
+                <label class="form-label" for="ssTerm">{% if LANGUAGE_CODE == 'ar' %}الفصل{% else %}Term{% endif %}</label>
+                <select id="ssTerm" class="form-select">
+                  {% if section_terms|length != 1 %}<option value="">{% if LANGUAGE_CODE == 'ar' %}اختر الفصل{% else %}Choose{% endif %}</option>{% endif %}
+                  {% for one in section_terms %}<option value="{{ one }}">{{ one }}</option>
+                  {% endfor %}
+                </select>
+              </div>
+              <div class="col-md-4">
                 <label class="form-label" for="ssProgram">{% if LANGUAGE_CODE == 'ar' %}البرنامج الأكاديمي{% else %}Academic programme{% endif %}</label>
                 <select id="ssProgram" class="form-select">
                   <option value="">{% if LANGUAGE_CODE == 'ar' %}كل البرامج{% else %}All programmes{% endif %}</option>
@@ -169,7 +177,7 @@
                 </select>
                 <div class="form-text">{% if LANGUAGE_CODE == 'ar' %}يشمل اختيار برنامج كل شعبة تحمل رمزه، بما فيها الشعب المشتركة.{% else %}A programme includes every section tagged with it, including shared sections.{% endif %}</div>
               </div>
-              <div class="col-md-4">
+              <div class="col-md-3">
                 <label class="form-label" for="ssGender">{% if LANGUAGE_CODE == 'ar' %}فئة الشعبة{% else %}Section group{% endif %}</label>
                 <select id="ssGender" class="form-select">
                   <option value="">{% if LANGUAGE_CODE == 'ar' %}الكل — M و F{% else %}All — M and F{% endif %}</option>
@@ -469,7 +477,30 @@
             <div class="dba-panel-icon icon-system"><span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span></div>
             <div>
               <div class="dba-panel-title">{% if LANGUAGE_CODE == 'ar' %}إعدادات النظام{% else %}System Defaults{% endif %}</div>
-              <div class="dba-panel-subtitle">{% if LANGUAGE_CODE == 'ar' %}تعيين السنة الأكاديمية والفصل الدراسي الحالي. تُستخدم هذه القيم كافتراضيات في جميع أنحاء النظام.{% else %}Set the current academic year and semester. These values are used as defaults across the system.{% endif %}</div>
+              <div class="dba-panel-subtitle">{% if LANGUAGE_CODE == 'ar' %}فصل التخطيط هو ما يختار له الطلاب والموظفون الشعب. والفصل الجاري هو ما يُدرَّس الآن أو تُعقد اختباراته. يتبعهما النظام كله.{% else %}The planning term is the one students and staff choose sections for. The running term is the one taught now, or in its exams. The whole system follows them.{% endif %}</div>
+            </div>
+          </div>
+
+          <div class="dba-section">
+            <div class="dba-section-title">{% if LANGUAGE_CODE == 'ar' %}الموجود لكل فصل{% else %}What is on file for each term{% endif %}</div>
+            <div class="table-responsive dba-snapshot-table-wrap">
+              <table id="dHere" class="table table-sm align-middle mb-0 dba-snapshot-table">
+                <thead>
+                  <tr>
+                    <th>{% if LANGUAGE_CODE == 'ar' %}الفصل{% else %}Term{% endif %}</th>
+                    <th>{% if LANGUAGE_CODE == 'ar' %}الشعب{% else %}Sections{% endif %}</th>
+                    <th>{% if LANGUAGE_CODE == 'ar' %}شعب لها مواعيد{% else %}Sections with class times{% endif %}</th>
+                    <th>{% if LANGUAGE_CODE == 'ar' %}الطلاب المسجلون{% else %}Students registered{% endif %}</th>
+                    <th>{% if LANGUAGE_CODE == 'ar' %}المقررات الاختيارية المعتمدة{% else %}Electives approved{% endif %}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {% for one in here_for_terms %}<tr data-term="{{ one.term }}" data-timed="{{ one.timed }}" data-students="{{ one.students }}" data-electives="{{ one.electives }}">
+                    <td><bdi>{{ one.term }}</bdi></td><td>{{ one.sections }}</td><td>{{ one.timed }}</td><td>{{ one.students }}</td><td>{{ one.electives }}</td>
+                  </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
             </div>
           </div>
 
@@ -477,11 +508,11 @@
             <div class="dba-section-title">{% if LANGUAGE_CODE == 'ar' %}الإعدادات الحالية{% else %}Current settings{% endif %}</div>
             <div class="row g-3 align-items-end">
               <div class="col-md-4">
-                <label class="form-label" for="dYear">{% if LANGUAGE_CODE == 'ar' %}السنة الأكاديمية{% else %}Academic Year{% endif %}</label>
+                <label class="form-label" for="dYear">{% if LANGUAGE_CODE == 'ar' %}فصل التخطيط: السنة{% else %}Planning term: year{% endif %}</label>
                 <input id="dYear" class="form-control" type="number" min="1400" max="1600" placeholder="1447">
               </div>
               <div class="col-md-4">
-                <label class="form-label" for="dTerm">{% if LANGUAGE_CODE == 'ar' %}الفصل الدراسي{% else %}Semester{% endif %}</label>
+                <label class="form-label" for="dTerm">{% if LANGUAGE_CODE == 'ar' %}فصل التخطيط: الفصل{% else %}Planning term: semester{% endif %}</label>
                 <select id="dTerm" class="form-select">
                   <option value="1">{% if LANGUAGE_CODE == 'ar' %}١ — الفصل الأول{% else %}1 — First Semester{% endif %}</option>
                   <option value="2">{% if LANGUAGE_CODE == 'ar' %}٢ — الفصل الثاني{% else %}2 — Second Semester{% endif %}</option>
@@ -491,11 +522,11 @@
             </div>
             <div class="row g-3 align-items-end mt-1">
               <div class="col-md-4">
-                <label class="form-label" for="dCurYear">{% if LANGUAGE_CODE == 'ar' %}السنة الحالية{% else %}Current Year{% endif %}</label>
+                <label class="form-label" for="dCurYear">{% if LANGUAGE_CODE == 'ar' %}الفصل الجاري: السنة{% else %}Running term: year{% endif %}</label>
                 <input id="dCurYear" class="form-control" type="number" min="1400" max="1600" placeholder="1447">
               </div>
               <div class="col-md-4">
-                <label class="form-label" for="dCurTerm">{% if LANGUAGE_CODE == 'ar' %}الفصل الحالي{% else %}Current Term{% endif %}</label>
+                <label class="form-label" for="dCurTerm">{% if LANGUAGE_CODE == 'ar' %}الفصل الجاري: الفصل{% else %}Running term: semester{% endif %}</label>
                 <select id="dCurTerm" class="form-select">
                   <option value="1">{% if LANGUAGE_CODE == 'ar' %}١ — الفصل الأول{% else %}1 — First Semester{% endif %}</option>
                   <option value="2">{% if LANGUAGE_CODE == 'ar' %}٢ — الفصل الثاني{% else %}2 — Second Semester{% endif %}</option>
@@ -656,5 +687,5 @@
 <script>
   const LANGUAGE_CODE = "{{ LANGUAGE_CODE|default:'en' }}";
 </script>
-<script src="{% static 'js/page-db-admin.js' %}?v=10"></script>
+<script src="{% static 'js/page-db-admin.js' %}?v=11"></script>
 {% endblock %}

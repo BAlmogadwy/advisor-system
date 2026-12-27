@@ -754,6 +754,23 @@ def test_export_requires_exact_scraped_population_provenance(
     assert not list(tmp_path.glob("*.xlsx"))
 
 
+def test_every_printed_page_names_the_term_of_a_timetable_that_says_it(
+    saved_data, tmp_path, monkeypatch
+):
+    """The grids are pinned up and handed out; the QA Summary, which names the
+    timetable, stays behind."""
+
+    def printed():
+        book, _ = _export(saved_data, tmp_path, monkeypatch)
+        return {sheet.oddHeader.center.text for sheet in book}
+
+    assert printed() == {None}
+    for groups in saved_data["section_enrollment"].values():
+        for group in groups:
+            group.update(academic_year="1448", term="1")
+    assert printed() == {"Exam timetable of term 1448/1"}
+
+
 def test_export_print_settings_keep_wide_tables_together(saved_data, tmp_path, monkeypatch):
     book, _ = _export(saved_data, tmp_path, monkeypatch)
     for sheet in book:

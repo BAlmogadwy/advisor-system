@@ -30,7 +30,9 @@ from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Any
 
+from core.services.exam_sections import saved_exam_term
 from core.services.linked_exams import NO_LINKS, LinkedExams
+from core.services.real_sections import Term
 
 #: The refusal codes; each ``ExamLocksError`` carries one.
 INVALID = "exam_locks_invalid"
@@ -471,6 +473,7 @@ def _renumbered_partners(rooms: list, current_of: Mapping[str, str | None]) -> l
 def resolve_exam_locks(
     raw: Any,
     *,
+    of: Term,
     days: list[str],
     periods: list[str],
     courses: Mapping[str, Mapping[str, Any]],
@@ -480,7 +483,6 @@ def resolve_exam_locks(
     board: Iterable[Mapping[str, Any]] | None = None,
     scope: tuple[list[str] | None, list[str] | None] | None = None,
     assign_rooms: bool = True,
-    current_term: tuple[str, str] | None = None,
 ) -> ExamLocks:
     """Validate a request's locks against its header, courses, pins, links and source.
 
@@ -498,6 +500,10 @@ def resolve_exam_locks(
     Build or a multistart) only the source's saved locks - or a part of them -
     are honoured: a Build cannot see what the page shows. ``scope`` is the
     Build's programs and sections, which must be the source's.
+
+    ``of`` is the term of the timetable being made. A loaded action's is the
+    source's own, so its locks hold whichever term is running by now; a Build
+    cannot take over the locks of a timetable of another term.
 
     Every refusal is an ``ExamLocksError`` naming the field, the courses and
     the cell. Nothing is ever dropped silently.
@@ -522,6 +528,17 @@ def resolve_exam_locks(
             "Locks keep a saved timetable as it is. Load the saved timetable, then lock it.",
             code=SOURCE_REQUIRED,
             field="previous_run_id",
+        )
+    # Before anything it holds is compared: the courses, the students and the
+    # sections of another term are other ones, whatever their codes.
+    source_term = saved_exam_term(source)
+    if source_term != of:
+        raise ExamLocksError(
+            f"These locks are of a saved timetable of term {source_term}, and the new "
+            f"timetable is of term {of}. Take them out of the new timetable's list; "
+            "the saved timetable keeps its own.",
+            code=TERM_CHANGED,
+            field="exam_locks",
         )
     if assign_rooms is not True:
         raise ExamLocksError(
@@ -637,21 +654,6 @@ def resolve_exam_locks(
                 code=SOURCE_INCOMPLETE,
                 field=f"exam_locks[{index}]",
                 courses=[code],
-                cell=_cell(day, period),
-            )
-        terms = {
-            (str(row.get("academic_year", "")), str(row.get("term", "")))
-            for code, *_ in held
-            for row in json.loads(sections_text[code])
-        }
-        if current_term is None or terms != {(str(current_term[0]), str(current_term[1]))}:
-            code, _, _, (day, period), index = held[0]
-            raise ExamLocksError(
-                "The locked exams were saved for another academic term. "
-                "Unlock them to rebuild the timetable for this term.",
-                code=TERM_CHANGED,
-                field=f"exam_locks[{index}]",
-                courses=sorted(placements),
                 cell=_cell(day, period),
             )
 
@@ -991,14 +993,6 @@ def exam_locks_qa(
 
 
 # ── sources ──────────────────────────────────────────────────────────────────
-
-
-def current_exam_term() -> tuple[str, str] | None:
-    """The registrar term the exam timetable's live registrations belong to."""
-    from core.services.exam_sections import exam_timetable_links
-
-    _links, year, term = exam_timetable_links()
-    return (str(year), str(term)) if year and term else None
 
 
 def _run_id(raw: Any) -> int | None:

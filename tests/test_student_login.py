@@ -1139,7 +1139,13 @@ def test_portal_renders_populated_and_hides_other_gender(students):
     Student.objects.filter(student_id=SID).update(section="M")
     made = []
     for code, sect in (("CS101", "M1"), ("CS102", ""), ("CS103", "F9")):
-        ts = TermSection.objects.create(course_code=code, course_name=code + " name", section=sect)
+        ts = TermSection.objects.create(
+            academic_year="1448",
+            term="1",
+            course_code=code,
+            course_name=code + " name",
+            section=sect,
+        )
         TermSectionMeeting.objects.create(
             term_section=ts,
             day="MON",

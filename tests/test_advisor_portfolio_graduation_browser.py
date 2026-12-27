@@ -17,6 +17,7 @@ from django.test import Client
 from django.urls import reverse
 
 from core.models import Student
+from core.services.academic_settings import save_defaults
 from core.services.rbac import ROLE_ADVISOR, set_user_scope
 
 playwright = pytest.importorskip("playwright.sync_api")
@@ -212,15 +213,8 @@ class AdvisorPortfolioGraduationBrowserTests(StaticLiveServerTestCase):
             marker = {RECOMMENDED: "REC", REGISTERED: "REG", OPTIMIZED: "OPT"}[mode]
             return _presentation(mode, marker)
 
-        def build_optimized(
-            _student_id,
-            _year,
-            _term,
-            *,
-            section_snapshot_academic_year,
-            section_snapshot_term,
-        ):
-            assert (section_snapshot_academic_year, section_snapshot_term) == (1448, 1)
+        def build_optimized(_student_id, year, term):
+            assert (year, term) == (1448, 1)
             requested_modes.append(OPTIMIZED)
             report = _report(OPTIMIZED, "OPT")
             report["planning_baseline"] = {"kind": OPTIMIZED}
@@ -230,6 +224,7 @@ class AdvisorPortfolioGraduationBrowserTests(StaticLiveServerTestCase):
             }
             return report
 
+        save_defaults(1448, 1, 1448, 1)
         with (
             patch("core.portfolio_views.build_graduation_report", side_effect=build),
             patch(
@@ -239,15 +234,6 @@ class AdvisorPortfolioGraduationBrowserTests(StaticLiveServerTestCase):
             patch(
                 "core.portfolio_views.graduation_presentation_from_tool_results",
                 side_effect=present,
-            ),
-            patch(
-                "core.portfolio_views.load_defaults",
-                return_value={
-                    "currentYear": "1448",
-                    "currentTerm": "1",
-                    "academic_year": "1448",
-                    "term": "1",
-                },
             ),
         ):
             yield

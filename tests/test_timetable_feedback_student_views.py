@@ -30,8 +30,10 @@ from core.models import (
 from core.services import rate_limit, student_otp
 from core.services import timetable_feedback as feedback
 from core.services import timetable_feedback_copy as copy
+from core.services.academic_settings import save_defaults
 from core.services.rbac import ROLE_ADVISOR, ensure_role_groups
 from core.services.student_term_timetable import TimetableUnavailable
+from tests.section_terms import in_term
 from tests.test_timetable_feedback_submission import _section as _submission_section
 
 pytestmark = pytest.mark.django_db
@@ -73,10 +75,7 @@ def set_flags(settings, monkeypatch):
     # The home page and the feedback service each read the term through their own
     # name; both must name the same term, or every point is refused as changed.
     monkeypatch.setattr(feedback, "planning_term", lambda: (YEAR, TERM))
-    monkeypatch.setattr(
-        "core.student_auth_views.load_defaults",
-        lambda: {"academic_year": 1448, "term": 1, "currentYear": 1448, "currentTerm": 1},
-    )
+    save_defaults(1448, 1, 1448, 1)
     for budget in (
         rate_limit.TIMETABLE_FEEDBACK_ATTEMPT,
         rate_limit.TIMETABLE_FEEDBACK,
@@ -393,20 +392,22 @@ def test_a_timetable_that_could_not_be_read_is_not_called_unprepared(world, monk
     assert 'id="student-home-feedback-no-forecast"' not in html
 
 
-def test_no_button_is_put_on_another_terms_fallback_panel(db):
-    """The configured term has nothing; the only published timetable is 1447/2.
-    Its panel is shown, but feedback is about 1448/1, so it carries no button."""
-    Student.objects.create(student_id=SID, name="Fallback", program=PROG, section="M")
-    old = _section("SA101", "M1", [("SUN", "09:00", "10:15", "A1")], name="INTRO")
+def test_no_button_is_put_on_the_week_of_the_running_term(db):
+    """1447/2 is still running and 1448/1 is planned, with nothing prepared for it yet.
+    The running week is shown, but feedback is about 1448/1, so it carries no button."""
+    Student.objects.create(student_id=SID, name="Two terms", program=PROG, section="M")
+    now = _section("SA101", "M1", [("SUN", "09:00", "10:15", "A1")], name="INTRO")
     StudentTermSection.objects.create(
         student_id=SID,
         academic_year="1447",
         term="2",
-        term_section=old,
-        source="registration_plan_1447_t2",
+        term_section=in_term(now, "1447", "2"),
+        source="scraper_timetable",
     )
+    save_defaults(1448, 1, 1447, 2)
     html = _home()
-    assert 'id="student-home-timetable-expected"' in html
+    assert 'id="student-home-timetable-current"' in html
+    assert 'id="student-home-timetable-expected"' not in html
     assert 'id="student-home-feedback"' not in html
 
 

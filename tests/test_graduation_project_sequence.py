@@ -60,6 +60,8 @@ def _requirement(
 
 def _register(student_id: int, code: str, name: str) -> None:
     section = TermSection.objects.create(
+        academic_year=str(YEAR),
+        term=str(TERM),
         course_code=code,
         course_number=code,
         course_key=code,

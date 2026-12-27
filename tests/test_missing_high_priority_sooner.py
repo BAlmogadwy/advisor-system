@@ -25,6 +25,7 @@ from core.services.graduation_gain import GraduationGain, graduation_gains
 from core.services.high_priority_missing import run_missing_high_priority_report
 from core.services.rbac import ROLE_SUPER_ADMIN, ensure_role_groups
 from core.services.student_graduation import REGISTERED_TIMETABLE, build_graduation_report
+from tests.section_terms import term_of
 
 pytestmark = pytest.mark.django_db
 
@@ -80,9 +81,11 @@ def _section(
     label: str = "M1",
     program: str = "GAIN",
     start: str | None = "08:00",
+    term: str = "1",
     **changes: object,
 ) -> None:
     section = TermSection.objects.create(
+        **term_of(changes.get("scenario"), term=term),
         course_code=code[:-1],
         course_number=code[-1],
         course_key=code,
@@ -516,14 +519,55 @@ def test_a_course_the_student_has_is_not_named_as_missing(status: str) -> None:
         assert named() == left
 
 
+def test_each_term_is_judged_by_its_own_open_sections() -> None:
+    """While the next term is planned, both have a CS301 M1: one open, one not."""
+    _plan(PLAN)
+    _student(("R3",))
+    save_defaults(1448, 2, 1448, 1)
+    _section("X2", term="2")
+
+    [row] = _report()["items"]
+    assert row["missing_other"] == []
+    _section("X2")
+    [row] = _report()["items"]
+    assert _codes(row["missing_other"]) == ["X2"]
+
+
+def test_for_the_next_term_what_is_studied_now_is_done() -> None:
+    """In 1448/2 the student is in term 4 of the plan, and W3 of term 3 is late. W5 waits for
+    it, and nothing else decides when they finish."""
+    _plan({"R3": PLAN["R3"], "W3": (3, 3, "R3"), "W5": PLAN["W5"]})
+    _student(("R3",))
+    _section("W3", term="2")
+    following: dict = {"semester": 2, "term_parity": 1}
+
+    # Nobody says yet that 1448/1 is over by then.
+    save_defaults(1448, 2, 1448, 2)
+    assert _report(**following)["items"] == []
+
+    save_defaults(1448, 2, 1448, 1)
+    [row] = _report(**following, studying_counts_as_passed=True)["items"]
+    assert row["missing_other"] == [
+        {"course_code": "W3", "score": 1.0, "terms_sooner": 2, "needs_swap": False}
+    ]
+
+
 @pytest.mark.parametrize("path", PATHS)
-def test_another_term_than_the_running_one_is_refused(admin: Client, path: str) -> None:
-    for year, semester in ((1448, 2), (1447, 1), (1449, 1)):
+def test_a_term_with_no_timetable_to_compare_with_is_refused(admin: Client, path: str) -> None:
+    def answers(year: int, semester: int) -> int:
         asked = {"year": year, "semester": semester}
         response = admin.get(path, {**asked, "missing_other": "sooner"})
-        assert response.status_code == 400
-        assert "1448/1" in response.json()["error"]
+        if response.status_code == 400:
+            assert "1448/1" in response.json()["error"]
         assert admin.get(path, {**asked, "missing_other": "all"}).status_code == 200
+        return response.status_code
+
+    terms = ((1448, 1), (1448, 2), (1447, 1), (1449, 1))
+    save_defaults(1448, 1, 1448, 1)
+    assert [answers(*one) for one in terms] == [200, 400, 400, 400]
+    # The next term, once it is being planned.
+    save_defaults(1448, 2, 1448, 1)
+    assert [answers(*one) for one in terms] == [200, 200, 400, 400]
 
 
 @pytest.mark.parametrize("path", PATHS)

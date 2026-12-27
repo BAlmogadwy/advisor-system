@@ -10,6 +10,7 @@ from django.views.decorators.http import require_GET
 
 from core.authz import role_required
 from core.models import Course, Prerequisite, ProgrammeRequirement, Student
+from core.services import real_sections
 from core.services.academic_settings import load_defaults
 from core.services.advisors import list_students_by_advisor, resolve_roster_scope
 from core.services.conflict_matrix import build_conflict_matrix_report, export_conflict_matrix_xlsx
@@ -1993,21 +1994,20 @@ def _parse_missing_other(
 ) -> tuple[bool, JsonResponse | None]:
     """Whether to keep only the other courses that bring graduation forward.
 
-    That compares with the timetable the students have, so it is asked for the running
-    term only.
+    That rests on the sections and the timetables of the term, so it is asked for the running
+    term or the one being planned.
     """
     asked = (value or "").strip().lower() or "all"
     if asked not in {"all", "sooner"}:
         return False, JsonResponse({"error": "missing_other must be all or sooner"}, status=400)
     if asked == "all":
         return False, None
-    defaults = load_defaults()
-    running = (defaults["currentYear"], defaults["currentTerm"])
-    if (year, semester) != running:
+    terms = [str(one) for one in dict.fromkeys((real_sections.running(), real_sections.planned()))]
+    if f"{year}/{semester}" not in terms:
         return False, JsonResponse(
             {
-                "error": "missing_other=sooner compares with the timetable students have now: "
-                f"ask for the running term, {running[0]}/{running[1]}"
+                "error": "missing_other=sooner compares with the timetable students have: "
+                f"ask for {' or '.join(terms)}"
             },
             status=400,
         )

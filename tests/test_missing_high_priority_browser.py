@@ -180,7 +180,12 @@ class MissingHighPriorityScreenTests(StaticLiveServerTestCase):
         )  # fmt: skip
         for code, program in (("X2", "GAIN"), ("Y2", "GAIN"), ("Q7", "ELEC")):
             section = TermSection.objects.create(
-                course_code=code, course_number=code, course_key=code, section="M1"
+                academic_year="1448",
+                term="1",
+                course_code=code,
+                course_number=code,
+                course_key=code,
+                section="M1",
             )
             TermSectionProgram.objects.create(term_section=section, program=program)
             TermSectionMeeting.objects.create(
@@ -260,7 +265,7 @@ class MissingHighPriorityScreenTests(StaticLiveServerTestCase):
         page.fill("#hpSemester", "2")
         page.select_option("#hpOther", "sooner")
         page.click("#hpRun")
-        assert "year 1448, semester 1" in page.locator("#hpMeta").text_content()
+        assert "Choose year 1448, semester 1." in page.locator("#hpMeta").text_content()
         page.click("#hpXlsx")
         page.wait_for_timeout(200)
         assert asked == []
@@ -269,3 +274,28 @@ class MissingHighPriorityScreenTests(StaticLiveServerTestCase):
         with page.expect_response("**/report/missing-high-priority/?*") as answer:
             page.click("#hpRun")
         assert answer.value.status == 200
+
+    def _two_terms_can_be_asked_about(self, language: str, words: str) -> None:
+        save_defaults(1448, 2, 1448, 1)
+        page = self._open(language)
+        page.select_option("#hpOther", "sooner")
+        for semester in ("1", "2"):
+            page.fill("#hpSemester", semester)
+            with page.expect_response("**/report/missing-high-priority/?*") as answer:
+                page.click("#hpRun")
+            assert answer.value.status == 200, semester
+            page.locator("#hpRun:enabled").wait_for()
+        page.fill("#hpYear", "1449")
+        page.click("#hpRun")
+        assert words in page.locator("#hpMeta").text_content()
+
+    def test_while_the_next_term_is_planned_both_can_be_asked_about(self) -> None:
+        self._two_terms_can_be_asked_about(
+            "en", "Choose year 1448, semester 1, or year 1448, semester 2."
+        )
+
+    def test_while_the_next_term_is_planned_both_can_be_asked_about_in_arabic(self) -> None:
+        year, term, either = "السنة", "الفصل", "أو"
+        self._two_terms_can_be_asked_about(
+            "ar", f"{year} 1448، {term} 1، {either} {year} 1448، {term} 2."
+        )

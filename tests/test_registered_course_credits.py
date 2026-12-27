@@ -87,6 +87,8 @@ def _plan(
 
 def _section(key: str, name: str = "", label: str = "M1") -> TermSection:
     section = TermSection.objects.create(
+        academic_year=YEAR,
+        term=TERM,
         course_key=key,
         course_code=key.partition("::")[0],
         course_number="",
@@ -353,7 +355,10 @@ def _resolved_slot(*, programme: str = PROG, mapped_under: str = PROG) -> Electi
 
 def _load() -> dict[str, int]:
     rows = append_unmapped_studying_courses(
-        SID, get_student_term_baseline(SID, YEAR, TERM, snapshot=Snapshot.REGISTERED)
+        SID,
+        get_student_term_baseline(SID, YEAR, TERM, snapshot=Snapshot.REGISTERED),
+        academic_year=YEAR,
+        term=TERM,
     )
     load: dict[str, int] = {}
     for row in rows:

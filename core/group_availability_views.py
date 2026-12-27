@@ -24,6 +24,7 @@ from core.services.group_availability import (
 )
 from core.services.policy import advisor_filter_for_request
 from core.services.rbac import ROLE_ADVISOR
+from core.services.real_sections import running
 from core.sidebar_context import get_sidebar_context
 
 _NOT_FOUND_EN = "Not found among your students"
@@ -70,8 +71,9 @@ def _compute_for_request(request: HttpRequest, ids: list[int]) -> dict[str, Any]
     a student of somebody else.
     """
     advisor_id = advisor_filter_for_request(request)
-    # Term is auto-detected (the students' current timetable) — no year/term input.
-    result = compute_group_availability(ids, advisor_id=advisor_id)
+    # The timetables these students follow now: those of the running term, also while
+    # some of them are already registered in the next one. Nobody picks a term here.
+    result = compute_group_availability(ids, *running(), advisor_id=advisor_id)
     if advisor_id is not None:
         language = str(getattr(request, "LANGUAGE_CODE", "") or "").lower()
         result["not_found_label"] = _NOT_FOUND_AR if language.startswith("ar") else _NOT_FOUND_EN

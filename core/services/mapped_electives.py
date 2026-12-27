@@ -19,11 +19,13 @@ from core.models import ProgrammeRequirement, Student
 from core.services.elective_row_filling import elective_rows_filled
 from core.services.elective_validation import ElectiveMappingError, ElectiveSelection
 from core.services.eligibility import evaluate_prerequisites
+from core.services.real_sections import running
 from core.services.student_helpers import (
     get_student_course_status_sets,
     is_elective_slot,
     normalize_code,
 )
+from core.services.student_plan import current_courses_will_be_done
 
 
 def mapped_electives(program: str, year: object, term: object) -> dict[str, list[dict[str, Any]]]:
@@ -209,7 +211,8 @@ def name_electives(
     Every row of an elective that is not passed gets what ``electives_of_plan`` says of it, and
     its name becomes the names of ``electives``, with the elective's own code behind them.
     ``code`` stays as it is: the reports, the maps and the links go by it. A block with a year, a
-    term and courses of its own (``term_plan``) is named by the mapping of that term.
+    term and courses of its own (``term_plan``) is named by the mapping of that term, and an
+    elective being taken now by that of the running one, whatever term the report is about.
     ``also_studying`` are courses the caller knows to be taken beyond the course records.
     """
     found = (
@@ -222,6 +225,7 @@ def name_electives(
     program = str(found[0] or "")
     passed, studying, _failed = get_student_course_status_sets(student_id)
     asked = (str(year), str(term))
+    now = running()
     copied = deepcopy(payload)
     studying = studying | _rows_in_progress(copied) | set(also_studying)
     terms: dict[tuple[str, str], dict[str, dict[str, Any]]] = {}
@@ -234,11 +238,15 @@ def name_electives(
                 passed=passed,
                 studying=studying,
                 credits=(int(found[1] or 0), int(found[2] or 0)),
-                later=when != asked,
+                later=current_courses_will_be_done(*when, now),
             )
             if arabic:
                 _name_in_arabic(terms[when], program)
         return terms[when]
+
+    def stands_for(slot: str, status: str, when: tuple[str, str]) -> dict[str, Any] | None:
+        being_taken = status == "studying" and current_courses_will_be_done(*when, now)
+        return electives(now if being_taken else when).get(slot)
 
     def walk(value: Any, when: tuple[str, str]) -> None:
         if isinstance(value, list):
@@ -252,18 +260,19 @@ def name_electives(
         slot, status = _row_of(value)
         named = "name" if "name" in value else "course_name" if "course_name" in value else ""
         if slot and named and status != "passed" and not value.get("offered_course_code"):
-            stands_for = electives(when).get(slot)
-            if stands_for is not None:
-                value.update(stands_for)
-                if stands_for["electives"]:
-                    value[named] = elective_name(slot, stands_for["electives"])
+            courses = stands_for(slot, status, when)
+            if courses is not None:
+                value.update(courses)
+                if courses["electives"]:
+                    value[named] = elective_name(slot, courses["electives"])
                 return
         if isinstance(value.get("nameOf"), dict) and isinstance(value.get("statusOf"), dict):
-            for slot, stands_for in electives(when).items():
+            for slot in electives(when):
                 status = value["statusOf"].get(slot)
-                if stands_for["electives"] and status and status != "passed":
-                    value["nameOf"][slot] = elective_name(slot, stands_for["electives"])
-                    value.setdefault("labelOf", {})[slot] = elective_label(stands_for["electives"])
+                courses = stands_for(slot, status, when) if status and status != "passed" else None
+                if courses and courses["electives"]:
+                    value["nameOf"][slot] = elective_name(slot, courses["electives"])
+                    value.setdefault("labelOf", {})[slot] = elective_label(courses["electives"])
             return
         for one in value.values():
             walk(one, when)

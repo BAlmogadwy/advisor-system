@@ -33,7 +33,7 @@ from core.services.exam_timetable import (
     check_room_feasibility,
     export_exam_timetable_xlsx,
 )
-from tests.exam_source_factory import scraped_exam_registration
+from tests.exam_source_factory import EXAM_TERM, scraped_exam_registration
 
 pytestmark = pytest.mark.django_db
 DAYS = ["Sun", "Mon", "Tue"]
@@ -53,6 +53,7 @@ def _evaluate(source, schedule=None, pinned=None):
         programs=source["enrollment_scope"]["programs"],
         sections=source["enrollment_scope"]["sections"],
         pinned=deepcopy(source["pinned"] if pinned is None else pinned),
+        of=EXAM_TERM,
     )
 
 
@@ -194,7 +195,11 @@ def tied_inventory():
     extra = Course.objects.create(course_code="FAKE999", description="Not an actual exam")
     StudentCourse.objects.create(student=roster[100], course=extra, status="studying")
     future = TermSection.objects.create(
-        course_key=extra.course_code, course_code=extra.course_code, section="F99"
+        academic_year="1449",
+        term="1",
+        course_key=extra.course_code,
+        course_code=extra.course_code,
+        section="F99",
     )
     StudentTermSection.objects.create(
         student_id=100,
@@ -219,6 +224,7 @@ def test_build_check_repeated_check_keep_identical_rooms_and_report(
         seed=seed,
         rebalance_invigilators=rebalance,
         persist=False,
+        of=EXAM_TERM,
     )
     assert ExamTimetableRun.objects.count() == 0
     assert built["enrollment_source"] == "scraper_timetable"
@@ -277,7 +283,12 @@ def test_manual_move_reallocates_both_periods_without_moving_other_exams_and_sav
         {"course_code": "CS999", "day": "Tue", "period": PERIODS[0]},
     ]
     built = build_exam_timetable(
-        label="Source and destination", days=DAYS, periods=PERIODS, pinned=pins, seed=17
+        label="Source and destination",
+        days=DAYS,
+        periods=PERIODS,
+        pinned=pins,
+        seed=17,
+        of=EXAM_TERM,
     )
     before = {row["course_code"]: row for row in built["schedule"]}
     assert [room["room_code"] for room in before["DS113"]["rooms"]] == ["F54"]
@@ -538,6 +549,7 @@ def _evaluate_board(schedule_raw, source, *, rebalance):
         sections=source["enrollment_scope"]["sections"],
         pinned=[],
         rebalance_invigilators=rebalance,
+        of=EXAM_TERM,
     )
 
 
@@ -560,6 +572,7 @@ def test_a_rebalanced_board_survives_a_fixed_time_check(tied_inventory):
         seed=None,
         rebalance_invigilators=False,
         persist=False,
+        of=EXAM_TERM,
     )
     # Crowd the timetable onto Sunday so the post-pass has real work to do.
     skewed = deepcopy(built["schedule"])

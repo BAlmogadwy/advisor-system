@@ -32,6 +32,7 @@ from core.services.exam_timetable import (
     build_section_enrollment,
     check_room_feasibility,
 )
+from tests.exam_source_factory import EXAM_TERM
 
 pytestmark = pytest.mark.django_db
 
@@ -69,20 +70,22 @@ def _make_students_and_courses() -> None:
     for cc in ("EXR101", "EXR102", "EXR201"):
         for label in ("M1", "M2", "F1"):
             TermSection.objects.create(
+                academic_year=EXAM_TERM.year,
+                term=EXAM_TERM.term,
                 course_code=cc,
                 course_number=cc[-3:],
                 course_key=cc,
                 section=label,
             )
 
-    # Enrol students — STS rows for latest term "1447"/"2"
+    # Enrol students — STS rows of that term
     def _enrol(students: list[int], course_code: str, section_label: str) -> None:
         ts = TermSection.objects.get(course_key=course_code, section=section_label)
         for sid in students:
             StudentTermSection.objects.create(
                 student_id=sid,
-                academic_year="1447",
-                term="2",
+                academic_year=EXAM_TERM.year,
+                term=EXAM_TERM.term,
                 term_section=ts,
                 source="scraper_timetable",
             )
@@ -113,7 +116,7 @@ def test_section_gender_detection() -> None:
 def test_build_section_enrollment_groups_by_course_and_section() -> None:
     _make_students_and_courses()
 
-    enrolment = build_section_enrollment({"EXR101", "EXR102", "EXR201"})
+    enrolment = build_section_enrollment({"EXR101", "EXR102", "EXR201"}, of=EXAM_TERM)
 
     assert set(enrolment.keys()) == {"EXR101", "EXR102", "EXR201"}
     for cc, sections in enrolment.items():
@@ -149,7 +152,7 @@ def test_build_section_enrollment_picks_preferred_room() -> None:
         instructor="Dr-Wed",
     )
 
-    enrolment = build_section_enrollment({"EXR101"})
+    enrolment = build_section_enrollment({"EXR101"}, of=EXAM_TERM)
     m1 = next(s for s in enrolment["EXR101"] if s["section"] == "M1")
     assert m1["preferred_room"] == "ROOM-A"
 
@@ -164,7 +167,7 @@ def test_build_section_enrollment_never_falls_back_to_student_course() -> None:
         status="studying",
     )
 
-    enrolment = build_section_enrollment({"FALLBK1"})
+    enrolment = build_section_enrollment({"FALLBK1"}, of=EXAM_TERM)
     assert enrolment == {}
 
 
@@ -439,6 +442,7 @@ def test_build_exam_timetable_end_to_end_with_rooms() -> None:
         max_per_day=2,
         programs=["ROOMTEST"],
         assign_rooms=True,
+        of=EXAM_TERM,
     )
 
     assert not result.get("feasibility_error"), result
@@ -473,6 +477,7 @@ def test_build_exam_timetable_assign_rooms_false_skips_assignment() -> None:
         max_per_day=2,
         programs=["ROOMTEST"],
         assign_rooms=False,
+        of=EXAM_TERM,
     )
     assert result["assign_rooms"] is False
     assert result["rooms_count"] == 0
@@ -523,6 +528,8 @@ def _make_rebalance_fixture() -> tuple[list[str], list[str]]:
     for cc in course_codes:
         for label in ("M1", "M2"):
             ts = TermSection.objects.create(
+                academic_year=EXAM_TERM.year,
+                term=EXAM_TERM.term,
                 course_code=cc,
                 course_number=cc[-3:],
                 course_key=cc,
@@ -535,14 +542,16 @@ def _make_rebalance_fixture() -> tuple[list[str], list[str]]:
                 )
                 StudentTermSection.objects.create(
                     student_id=student_id,
-                    academic_year="1447",
-                    term="2",
+                    academic_year=EXAM_TERM.year,
+                    term=EXAM_TERM.term,
                     term_section=ts,
                     source="scraper_timetable",
                 )
                 student_id += 1
         for label in ("F1", "F2"):
             ts = TermSection.objects.create(
+                academic_year=EXAM_TERM.year,
+                term=EXAM_TERM.term,
                 course_code=cc,
                 course_number=cc[-3:],
                 course_key=cc,
@@ -555,8 +564,8 @@ def _make_rebalance_fixture() -> tuple[list[str], list[str]]:
                 )
                 StudentTermSection.objects.create(
                     student_id=student_id,
-                    academic_year="1447",
-                    term="2",
+                    academic_year=EXAM_TERM.year,
+                    term=EXAM_TERM.term,
                     term_section=ts,
                     source="scraper_timetable",
                 )
@@ -584,6 +593,7 @@ def test_rebalance_pass_reduces_invigilator_stddev() -> None:
         selected_courses=course_codes,
         assign_rooms=True,
         rebalance_invigilators=False,
+        of=EXAM_TERM,
     )
     b_per_day = before["qa"]["rooms"]["invigilators_per_day"]
     b_totals = [c["total"] for c in b_per_day.values()]
@@ -598,6 +608,7 @@ def test_rebalance_pass_reduces_invigilator_stddev() -> None:
         selected_courses=course_codes,
         assign_rooms=True,
         rebalance_invigilators=True,
+        of=EXAM_TERM,
     )
     a_per_day = after["qa"]["rooms"]["invigilators_per_day"]
     a_totals = [c["total"] for c in a_per_day.values()]
@@ -635,6 +646,7 @@ def test_rebalance_pass_preserves_total_invigilator_count_approximately() -> Non
         selected_courses=course_codes,
         assign_rooms=True,
         rebalance_invigilators=False,
+        of=EXAM_TERM,
     )
     after = build_exam_timetable(
         label="rebal-tot-after",
@@ -645,6 +657,7 @@ def test_rebalance_pass_preserves_total_invigilator_count_approximately() -> Non
         selected_courses=course_codes,
         assign_rooms=True,
         rebalance_invigilators=True,
+        of=EXAM_TERM,
     )
     b_total = before["qa"]["rooms"]["invigilators_total"]
     a_total = after["qa"]["rooms"]["invigilators_total"]
@@ -670,6 +683,7 @@ def test_rebalance_pass_no_op_on_single_day() -> None:
         programs=["ROOMTEST"],
         assign_rooms=True,
         rebalance_invigilators=True,
+        of=EXAM_TERM,
     )
     # Should still complete without error
     assert "rooms" in result["qa"]
@@ -691,6 +705,7 @@ def test_invigilator_qa_matches_rebalance_metric() -> None:
         programs=["REBTEST"],
         selected_courses=course_codes,
         assign_rooms=True,
+        of=EXAM_TERM,
     )
     # Recompute totals from the schedule and compare against qa.rooms
     rqa = result["qa"]["rooms"]

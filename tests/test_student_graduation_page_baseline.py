@@ -4,11 +4,13 @@ from copy import deepcopy
 from types import SimpleNamespace
 
 import pytest
+from bs4 import BeautifulSoup
 from django.test import RequestFactory
 from django.utils.translation import override
 
 from core import student_auth_views
 from core.models import Student
+from core.services.academic_settings import save_defaults
 from core.services.advisor_presentations import graduation_presentation_from_tool_results
 
 STUDENT_ID = 4402162
@@ -45,14 +47,13 @@ def _report(kind: str = "recommended_current_term") -> dict:
     }
 
 
-def _render_page(monkeypatch, *, language: str, defaults: dict, report: dict):
+def _render_page(monkeypatch, *, language: str, report: dict):
     calls: list[tuple[int, int, int, dict]] = []
 
     def fake_report(student_id: int, year: int, term: int, **kwargs):
         calls.append((student_id, year, term, kwargs))
         return deepcopy(report)
 
-    monkeypatch.setattr(student_auth_views, "load_defaults", lambda: defaults)
     monkeypatch.setattr(student_auth_views, "build_graduation_report", fake_report)
     monkeypatch.setattr(
         student_auth_views,
@@ -92,7 +93,7 @@ def _render_page(monkeypatch, *, language: str, defaults: dict, report: dict):
         ),
     ],
 )
-def test_default_page_uses_configured_term_recommendations_and_labels_them_honestly(
+def test_default_page_uses_the_planned_terms_recommendations_and_labels_them_honestly(
     monkeypatch,
     language,
     recommended_label,
@@ -100,17 +101,8 @@ def test_default_page_uses_configured_term_recommendations_and_labels_them_hones
     recommendation_note,
 ):
     Student.objects.create(student_id=STUDENT_ID, program="AI")
-    html, calls = _render_page(
-        monkeypatch,
-        language=language,
-        defaults={
-            "academic_year": 1447,
-            "term": 2,
-            "currentYear": 1448,
-            "currentTerm": 1,
-        },
-        report=_report(),
-    )
+    save_defaults(1448, 1, 1447, 2)
+    html, calls = _render_page(monkeypatch, language=language, report=_report())
 
     assert calls == [
         (
@@ -125,33 +117,55 @@ def test_default_page_uses_configured_term_recommendations_and_labels_them_hones
     assert recommendation_note in html
     assert "18" in html
     assert "AI433" in html
+    # Nothing is being studied, so there is nothing to say about it.
+    assert "studentGradStudiedNow" not in html
     assert "expected_plan_comparison" not in html
     assert "Additional courses in the expected timetable" not in html
     assert "مقررات إضافية في الجدول المتوقع" not in html
 
 
 @pytest.mark.django_db
-def test_page_falls_back_to_legacy_academic_defaults_when_current_keys_are_absent(monkeypatch):
+def test_a_summer_term_is_no_start_of_a_degree_plan(monkeypatch):
     Student.objects.create(student_id=STUDENT_ID, program="AI")
-    _html, calls = _render_page(
+    save_defaults(1448, 3, 1448, 2)
+    _html, calls = _render_page(monkeypatch, language="en", report=_report())
+
+    assert calls[0][1:3] == (1448, 2)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("language", "said"),
+    [
+        ("ar", "يبدأ التقدير بعد الفصل 1447/2، ويفترض اجتيازك مقرراته."),
+        ("en", "The estimate starts after 1447/2 and assumes you pass its courses."),
+    ],
+)
+def test_the_courses_taken_now_are_named_when_the_forecast_counts_on_them(
+    monkeypatch, language, said
+):
+    Student.objects.create(student_id=STUDENT_ID, program="AI")
+    save_defaults(1448, 1, 1447, 2)
+    studied = {
+        "academic_year": "1447",
+        "term": "2",
+        "courses": [{"code": "AI352", "name": "Search", "credits": 3, "status": "studying"}],
+    }
+    html, _calls = _render_page(
         monkeypatch,
-        language="en",
-        defaults={"academic_year": 1449, "term": 2},
-        report=_report(),
+        language=language,
+        report={**_report(), "studied_before_planning_baseline": studied},
     )
 
-    assert calls[0][1:3] == (1449, 2)
+    note = BeautifulSoup(html, "html.parser").select_one("#studentGradStudiedNow")
+    assert said in " ".join(note.get_text().split())
+    assert [code.get_text() for code in note.select(".student-grad-code-list bdi")] == ["AI352"]
 
 
 @pytest.mark.django_db
 def test_registered_timetable_variant_keeps_registered_provenance(monkeypatch):
     Student.objects.create(student_id=STUDENT_ID, program="AI")
-    html, _calls = _render_page(
-        monkeypatch,
-        language="en",
-        defaults={"academic_year": 1448, "term": 1},
-        report=_report("registered_timetable"),
-    )
+    html, _calls = _render_page(monkeypatch, language="en", report=_report("registered_timetable"))
 
     assert "Actually registered in the baseline term" in html
     assert "Recommended starting-term courses" not in html

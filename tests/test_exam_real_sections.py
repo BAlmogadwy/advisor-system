@@ -24,6 +24,8 @@ from core.services.exam_sections import (
     resolve_exam_section_enrollment,
     summarize_exam_section_mapping,
 )
+from tests.exam_source_factory import EXAM_TERM
+from tests.section_terms import term_of
 from tests.test_exam_export_source import export_client as export_client
 from tests.test_exam_export_source import export_courses as export_courses
 
@@ -43,17 +45,18 @@ def _section(label, code="CS113", **kwargs):
         "course_key": code,
         "course_name": "برمجة (2)",
         "source_tag": "imported_catalogue",
+        **term_of(kwargs.get("scenario")),
     }
     defaults.update(kwargs)
     return TermSection.objects.create(section=label, **defaults)
 
 
-def _link(student, section, source="scraper_timetable", year="1448", term="1"):
+def _link(student, section, source="scraper_timetable"):
     return StudentTermSection.objects.create(
         student_id=student.student_id,
         term_section=section,
-        academic_year=year,
-        term=term,
+        academic_year=EXAM_TERM.year,
+        term=EXAM_TERM.term,
         source=source,
     )
 
@@ -62,6 +65,7 @@ def _resolve(*students):
     return resolve_exam_section_enrollment(
         {"CS113": {student.student_id for student in students}},
         course_meta={"CS113": {"source_course_code": "CS113"}},
+        of=EXAM_TERM,
     )["CS113"]
 
 
@@ -92,11 +96,11 @@ def test_official_section_names_are_preserved_exactly(label):
     assert groups[0]["gender"] == "F"
 
 
-def test_registered_term_wins_over_future_forecast_and_catalogue_source_tag():
+def test_a_registration_wins_over_a_forecast_and_over_the_catalogues_source_tag():
     student = _student()
     actual = _section("F01", source_tag="plan_1448_T1")
     _link(student, actual)
-    _link(student, _section("F99"), source="registration_plan_1449_t1", year="1449")
+    _link(student, _section("F99"), source="registration_plan_1448_t1")
     groups = _resolve(student)
     assert [(group["section"], group["academic_year"], group["term"]) for group in groups] == [
         ("F01", "1448", "1")
@@ -233,14 +237,14 @@ def test_shared_code_sections_follow_canonical_scoped_population(export_courses)
     _link(students[901], _section("F10", "CS999"))
     _link(students[903], _section("M1", "CS111"))
     enrolled, metadata = exam_timetable.build_enrolled_sets_with_meta(
-        programs=["AI", "AI2"], sections=["F"]
+        programs=["AI", "AI2"], sections=["F"], of=EXAM_TERM
     )
     enrolled = {
         code: students
         for code, students in enrolled.items()
         if metadata[code]["source_course_code"] == "CS111"
     }
-    result = resolve_exam_section_enrollment(enrolled, course_meta=metadata)
+    result = resolve_exam_section_enrollment(enrolled, course_meta=metadata, of=EXAM_TERM)
     by_name = {metadata[code]["course_name"]: groups for code, groups in result.items()}
     assert [(group["section"], group["student_count"]) for group in by_name["Programming I"]] == [
         ("F01", 2)

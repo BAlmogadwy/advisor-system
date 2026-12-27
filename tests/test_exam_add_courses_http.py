@@ -22,7 +22,7 @@ from django.http import JsonResponse
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
-from core import exam_views, models
+from core import models
 from core.models import (
     ExamTimetableJob,
     ExamTimetableRun,
@@ -33,10 +33,13 @@ from core.models import (
 )
 from core.services import exam_add_courses as adding
 from core.services import exam_room_allocation
+from core.services.academic_settings import save_defaults
 from core.services.exam_run_schema import load_normalised_run
 from core.services.exam_timetable import build_credit_map, build_enrolled_sets_with_meta
 from core.services.rbac import ROLE_EXAM_COMMITTEE
+from core.services.real_sections import Term
 from tests import exam_linked_parity_corpus as corpus
+from tests.exam_source_factory import EXAM_TERM, registrations_arrive_for
 
 pytestmark = pytest.mark.django_db
 
@@ -64,8 +67,8 @@ def _post(client, payload, status=200, url="exam_timetable_build", **headers):
     return response.json()
 
 
-def _live(**scope):
-    _, metadata = build_enrolled_sets_with_meta(**(scope or SCOPE))
+def _live(of=EXAM_TERM, **scope):
+    _, metadata = build_enrolled_sets_with_meta(**(scope or SCOPE), of=of)
     return metadata
 
 
@@ -421,6 +424,8 @@ def four_exams_one_newcomer():
         models.Course.objects.create(course_code=code, description=code, credit_hours=3)
     sections = {
         code: TermSection.objects.create(
+            academic_year="1448",
+            term="1",
             id=98000 + number,
             course_key=code,
             course_code=code,
@@ -542,6 +547,8 @@ def five_exams_one_newcomer(four_exams_one_newcomer):
     MV101 and MV102 share a student, and so do MV102 and MV103.
     """
     section = TermSection.objects.create(
+        academic_year="1448",
+        term="1",
         id=98010,
         course_key="MV105",
         course_code="MV105",
@@ -986,6 +993,8 @@ def test_a_course_saved_without_an_identity_is_still_refused_as_already_there(sa
 def test_a_course_of_another_scope_is_refused_as_outside_it(population, client_):
     only_cs = Student.objects.filter(program="CS").order_by("student_id")[:3]
     section = TermSection.objects.create(
+        academic_year="1448",
+        term="1",
         id=99001,
         course_key="LX400",
         course_code="LX400",
@@ -1031,11 +1040,27 @@ def test_an_existing_course_that_lost_its_registrations_is_the_standard_refusal(
     assert body["code"] == "courses_unavailable"
 
 
-def test_a_timetable_of_another_term_is_refused(saved_part, client_, monkeypatch):
+@pytest.mark.parametrize("running", [1, 2], ids=["state-b", "state-c"])
+def test_the_rest_is_added_from_the_timetables_own_term(saved_part, client_, running):
+    """1448/2 is planned, or running: the courses, their students and the board that
+    comes out are those of 1448/1, the term of this timetable."""
     built, codes = saved_part
-    monkeypatch.setattr(exam_views, "current_exam_term", lambda: ("1449", "2"))
-    body = _add(client_, built, _identities(codes[6:7]), status=400)
-    assert body["code"] == adding.TERM_CHANGED
+    rest = _identities(codes[6:8])
+    listed, added = _scope(client_, built["run_id"]), _add(client_, built, rest)
+
+    following = Term("1448", "2")
+    registrations_arrive_for(following)
+    save_defaults(1448, 2, 1448, running)
+
+    again, listed_again = _add(client_, built, rest), _scope(client_, built["run_id"])
+    assert listed["exam_term"] == again["exam_term"] == "1448/1"
+    assert listed_again["running_term"] == again["running_term"] == f"1448/{running}"
+    assert {**listed_again, "running_term": "1448/1"} == listed
+    own = {"run_id", "running_term"}
+    assert _stable({**again, **dict.fromkeys(own)}) == _stable({**added, **dict.fromkeys(own)})
+    only_there = _live(of=following)["NX900"]["course_identity"]
+    refused = _add(client_, built, [only_there], status=400)
+    assert refused["code"] == adding.UNAVAILABLE
 
 
 def test_the_term_is_read_from_the_section_rows_not_a_stray_schedule_term(saved_part, client_):
@@ -1155,7 +1180,8 @@ def test_the_list_holds_every_course_of_the_saved_scope_with_the_runs_own_marked
     for code in codes[6:]:
         assert listed[code]["in_timetable"] is False
         assert listed[code]["add_code"] == code
-    assert body["missing"] == [] and body["term_changed"] is False
+    assert body["missing"] == []
+    assert (body["exam_term"], body["running_term"]) == ("1448/1", "1448/1")
 
 
 def test_the_list_marks_an_old_entry_without_an_identity_and_names_missing_courses(
@@ -1201,10 +1227,23 @@ def test_the_list_writes_nothing_and_refuses_what_it_cannot_read(saved_part, cli
     assert _scope(client_, 987654, status=404)["code"] == "run_not_found"
 
 
-def test_the_list_says_when_the_timetable_belongs_to_another_term(saved_part, client_, monkeypatch):
-    built, _ = saved_part
-    monkeypatch.setattr(exam_views, "current_exam_term", lambda: ("1449", "2"))
-    assert _scope(client_, built["run_id"])["term_changed"] is True
+@pytest.mark.parametrize("terms", [0, 2])
+def test_a_timetable_that_does_not_say_its_term_lists_nothing_and_takes_nothing(
+    saved_part, client_, terms
+):
+    """Its section rows name no term, or two: nothing is guessed, and the page can say why."""
+    built, codes = saved_part
+    run = ExamTimetableRun.objects.get(pk=built["run_id"])
+    stored = json.loads(run.result_json)
+    rows = [row for rows in stored["section_enrollment"].values() for row in rows]
+    for row in rows if terms == 0 else rows[:1]:
+        row["academic_year"], row["term"] = ("", "") if terms == 0 else ("1448", "2")
+    run.result_json = json.dumps(stored, ensure_ascii=False)
+    run.save(update_fields=["result_json"])
+    body = _scope(client_, built["run_id"], status=400)
+    assert body["code"] == "exam_term_unknown" and "which term" in body["error"]
+    body = _add(client_, built, _identities(codes[6:7]), status=400)
+    assert body["code"] == "exam_term_unknown"
 
 
 def test_an_old_run_with_an_empty_scope_lists_every_course_of_the_term(population, client_):
@@ -1225,7 +1264,7 @@ def test_load_courses_lists_exactly_what_it_listed_before(population, client_):
     response = client_.post(
         reverse("exam_timetable_preview_courses"), SCOPE, content_type="application/json"
     )
-    enrolled, meta = build_enrolled_sets_with_meta(**SCOPE)
+    enrolled, meta = build_enrolled_sets_with_meta(**SCOPE, of=EXAM_TERM)
     credit = build_credit_map(list(enrolled))
     expected = sorted(
         [
@@ -1240,7 +1279,9 @@ def test_load_courses_lists_exactly_what_it_listed_before(population, client_):
         key=lambda row: str(row["course_code"]),
     )
     assert response.status_code == 200
-    assert response.content == JsonResponse({"ok": True, "courses": expected}).content
+    # The term they are of is said beside them.
+    answer = {"ok": True, "term": "1448/1", "courses": expected}
+    assert response.content == JsonResponse(answer).content
 
 
 def test_registrations_changed_since_the_save_are_counted_and_their_boards_reallocated(

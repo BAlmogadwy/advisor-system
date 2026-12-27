@@ -84,7 +84,13 @@ def _shared(row: dict) -> dict:
 def _placement(pid: int, ts_id: int, code: str, label: str, board: int = 10) -> SectionPlacement:
     """An unsaved placement of section ``ts_id`` (course ``code``) on ``board``."""
     section = TermSection(
-        id=ts_id, course_code=code, course_key=code, course_name=code, section=label
+        academic_year="1448",
+        term="1",
+        id=ts_id,
+        course_code=code,
+        course_key=code,
+        course_name=code,
+        section=label,
     )
     return SectionPlacement(
         id=pid,

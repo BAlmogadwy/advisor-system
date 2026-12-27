@@ -329,6 +329,8 @@ def test_staff_write_to_either_audience(author_kind, audience):
 
 def test_deleting_the_section_and_the_students_timetable_leaves_the_feedback():
     section = TermSection.objects.create(
+        academic_year=YEAR,
+        term=TERM,
         source_tag="other",
         course_name="DATA STRUCTURES",
         course_code="SB",

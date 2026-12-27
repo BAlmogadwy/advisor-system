@@ -153,6 +153,7 @@ const IS_AR = document.documentElement.lang === 'ar';
     stopScraping: IS_AR ? 'إيقاف الجلب' : 'Stop scraping',
     failedStopScrape: (err) => IS_AR ? `تعذّر إيقاف الجلب: ${err}` : `Failed to stop scrape: ${err}`,
 
+    readTermLabel: IS_AR ? 'الفصل الذي يُقرأ:' : 'Term to read:',
     sourceLabel: IS_AR ? 'مصدر الطلاب:' : 'Student source:',
     databaseStudents: IS_AR ? 'الطلاب الحاليون في قاعدة البيانات' : 'Current database students',
     databaseStudentsReady: (eligible, excluded) => IS_AR ? `${eligible} طالب مؤهلون للجلب؛ تم استبعاد ${excluded} سجل غير حالي أو غير صالح.` : `${eligible} current students are eligible to scrape; ${excluded} terminal, inactive, or invalid records are excluded.`,
@@ -232,11 +233,14 @@ const IS_AR = document.documentElement.lang === 'ar';
     hpFailed: IS_AR ? 'فشل تقرير المقررات ذات الأولوية' : 'Missing high priority failed',
     runReport: IS_AR ? 'تشغيل التقرير' : 'Run report',
     hpMeta: (count, discount, minScore, topK) => IS_AR ? `الطلاب المُبلغ عنهم: ${count} • الخصم=${discount} • الحد الأدنى=${minScore} • أعلى=${topK}` : `Flagged students: ${count} • discount=${discount} • min_score=${minScore} • top_k=${topK}`,
-    hpSoonerNote: (hours) => IS_AR ? `النواقص للنمط الآخر: ما له شعبة متاحة للطالب ويقدّم موعد تخرجه إذا أُضيف إلى جدول هذا الفصل (الحد الأعلى ${hours} ساعة). لا يفحص المقاعد ولا تعارض الأوقات.` : `Missing other: only what has an open section for the student and brings graduation forward if added to this term's timetable (at most ${hours} hours). Seats and clashing class times are not checked.`,
+    hpSoonerNote: (hours) => IS_AR ? `النواقص للنمط الآخر: ما له شعبة متاحة للطالب ويقدّم موعد تخرجه إذا أُضيف إلى جدول الفصل المختار (الحد الأعلى ${hours} ساعة). لا يفحص المقاعد ولا تعارض الأوقات.` : `Missing other: only what has an open section for the student and brings graduation forward if added to the timetable of the chosen term (at most ${hours} hours). Seats and clashing class times are not checked.`,
     hpSooner: (n) => IS_AR ? (n === 1 ? 'أبكر بفصل' : n === 2 ? 'أبكر بفصلين' : `أبكر بـ${n} ${n <= 10 ? 'فصول' : 'فصلًا'}`) : `${n} ${n === 1 ? 'term' : 'terms'} sooner`,
     hpElective: (slot) => IS_AR ? safeHtml`المقرر الاختياري <bdi>${slot}</bdi>` : `elective ${slot}`,
     hpNeedsSwap: IS_AR ? 'الجدول ممتلئ: بدلًا من مقرر آخر' : 'timetable full: in place of another course',
-    hpRunningTermOnly: (year, term) => IS_AR ? `خيار «يقرّب التخرج» يقارن بجدول الطالب الحالي. اختر الفصل الجاري: السنة ${year}، الفصل ${term}.` : `"Shortens graduation" compares with the timetable students have now. Choose the running term: year ${year}, semester ${term}.`,
+    hpTermsOnly: (terms) => {
+      const each = terms.map((one) => one.split('/')).map(([year, term]) => (IS_AR ? `السنة ${year}، الفصل ${term}` : `year ${year}, semester ${term}`));
+      return IS_AR ? `خيار «يقرّب التخرج» يقارن بجدول الطالب في الفصل. اختر: ${each.join('، أو ')}.` : `"Shortens graduation" compares with the timetable students have in the term. Choose ${each.join(', or ')}.`;
+    },
     noFlaggedStudents: IS_AR ? 'لا يوجد طلاب مُبلغ عنهم.' : 'No flagged students.',
     hpLoaded: IS_AR ? 'تم تحميل تقرير الأولوية العالية' : 'Missing high priority report loaded',
     hpDefaults: IS_AR ? 'القيم الافتراضية' : 'Using defaults',
@@ -466,7 +470,7 @@ const IS_AR = document.documentElement.lang === 'ar';
   q('resetBatch').onclick = () => {
     q('batchProgram').value = '';
     q('batchSection').value = '';
-    q('batchMode').value = 'strict';
+    q('batchMode').value = Array.from(q('batchMode').options).find((one) => one.defaultSelected).value;
     const tbody = document.querySelector('#batchTable tbody');
     if (tbody) tbody.innerHTML = `<tr><td colspan="5"><div class="ap-empty"><span class="ap-empty-icon"><span class="i empty-icon-32"><svg viewBox="0 0 24 24"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg></span></span><div class="ap-empty-title">${T.noBatchData}</div><div class="ap-empty-hint">${T.setBatchFilters}</div></div></td></tr>`;
     q('batchMetrics').classList.add('d-none');
@@ -1636,6 +1640,7 @@ const IS_AR = document.documentElement.lang === 'ar';
           } else if (h.student_source === 'csv' || h.students_csv) {
             source = h.students_csv || T.csvDefault;
           }
+          if (h.read_term) source = `${h.read_term} · ${source}`;
           return `<tr class="cr-row"><td class="font-mono fs-11 text-t3">${esc(h.at ?? '-')}</td><td><span class="pill ${evtPill} fs-11" style="padding:3px 10px"><span class="pill-dot" style="width:6px;height:6px;border-radius:50%;display:inline-block;margin-inline-end:5px;background:currentColor;opacity:0.5"></span>${esc(evtLabel)}</span></td><td class="font-mono">${esc(h.pid ?? '-')}</td><td>${esc(h.concurrency ?? '-')}</td><td class="font-mono fs-11" style="max-width:200px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap">${esc(source)}</td></tr>`;
         });
         if (cntEl) cntEl.textContent = history.length;
@@ -1684,6 +1689,7 @@ const IS_AR = document.documentElement.lang === 'ar';
       notify.error(T.invalidConcurrency);
       return;
     }
+    const readTerm = q('scrapeTerm').value;
     const studentSource = selectedScrapeSource();
     const studentsCsv = studentSource === 'csv' ? (q('scrapeCsv').value || '') : '';
     if (studentSource === 'database' && !scrapeDatabaseReady) {
@@ -1698,7 +1704,8 @@ const IS_AR = document.documentElement.lang === 'ar';
     const ok = await dlg.confirm({
       title: T.startScrapeTitle,
       body: `<p>${T.startScrapeBody}</p>
-             <p><strong>${T.concurrencyLabel}</strong> ${concurrency}<br>
+             <p><strong>${T.readTermLabel}</strong> <bdi>${esc(readTerm)}</bdi><br>
+             <strong>${T.concurrencyLabel}</strong> ${concurrency}<br>
              <strong>${T.sourceLabel}</strong> ${esc(sourceDescription)}</p>`,
       confirmText: T.startScraping,
       cancelText: T.cancel,
@@ -1718,6 +1725,7 @@ const IS_AR = document.documentElement.lang === 'ar';
         },
         body: new URLSearchParams({
           concurrency: String(concurrency),
+          read_term: readTerm,
           student_source: studentSource,
           students_csv: studentsCsv,
           database_roster_token: studentSource === 'database' ? scrapeDatabaseRosterToken : '',
@@ -2542,15 +2550,15 @@ const IS_AR = document.documentElement.lang === 'ar';
       && !/^(19|20|\u0661\u0669|\u0662\u0660)\p{Nd}{2}$/u.test(part));
   }
 
-  /* What to say when graduation is asked about for another term than the running one, or ''. */
+  /* What to say when graduation is asked about for a term that is neither running nor being planned, or ''. */
   function hpWrongTerm() {
     const other = q('hpOther');
     if (other?.value !== 'sooner') return '';
-    const { year, term } = other.dataset;
+    const terms = other.dataset.terms.split(' ');
     const asked = [q('hpYear').value, q('hpSemester').value].map(Number);
     /* Digits of another keyboard are no Number: the server reads those. */
     if (asked.some(Number.isNaN)) return '';
-    return asked[0] === Number(year) && asked[1] === Number(term) ? '' : T.hpRunningTermOnly(year, term);
+    return terms.includes(asked.join('/')) ? '' : T.hpTermsOnly(terms);
   }
 
   /* An elective of the plan is named by the courses mapped to it. */

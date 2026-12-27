@@ -23,6 +23,7 @@ from core.services.exam_jobs import JobProgress
 from core.services.exam_progress import JobCancelled
 from core.services.job_runtime import solver_slot
 from core.services.rbac import ROLE_EXAM_COMMITTEE
+from tests.exam_source_factory import EXAM_TERM
 from tests.test_exam_export_source import export_client as export_client
 from tests.test_exam_export_source import export_courses as export_courses
 from tests.test_exam_min_change_http import DAYS, PERIODS, SCOPE, _drag
@@ -706,7 +707,7 @@ def test_the_evaluation_holds_no_transaction(export_courses, monkeypatch):  # no
     from core.services import exam_evaluation
     from core.services.exam_timetable import build_exam_timetable
 
-    built = build_exam_timetable("Holds nothing", DAYS, PERIODS, assign_rooms=False)
+    built = build_exam_timetable("Holds nothing", DAYS, PERIODS, assign_rooms=False, of=EXAM_TERM)
     seen = []
     real = exam_evaluation.build_conflict_graph
 
@@ -724,6 +725,7 @@ def test_the_evaluation_holds_no_transaction(export_courses, monkeypatch):  # no
         assign_rooms=False,
         seed=None,
         thin_conflict_threshold=0,
+        of=EXAM_TERM,
     )
     assert seen == [False]
 

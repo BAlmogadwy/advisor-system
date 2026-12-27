@@ -15,7 +15,11 @@ and gives every teacher's name its person (``core.services.people_names``).
 - A section we have and the page does not is counted for the reader and never touched: with it
   would go the registrations of its students.
 - Programmes come from the study plans, for a section that has none. The page has no such column.
-- A page of another term is refused, and so is one that does not say its year, term and side.
+  A section of the NEXT term gets them too when all it has is what its first students showed:
+  they say who is in it so far, and it would be offered to nobody else.
+- The page is read into the sections of ITS term: the running one or the next, whose sections
+  are read while the exams of the running one are still held. A page of any other term is
+  refused, and so is one that does not say its year, term and side.
 """
 
 from __future__ import annotations
@@ -32,25 +36,26 @@ from typing import Any
 from django.db import transaction
 
 from core.models import (
-    ElectiveTermMapping,
     Instructor,
     ProgrammeRequirement,
-    SectionInstructor,
     StudentTermSection,
     TermSection,
     TermSectionMeeting,
     TermSectionProgram,
 )
-from core.services import people_names
-from core.services.academic_settings import load_defaults
-from core.services.course_identity import name_in_arabic, registrar_course_name
+from core.services import people_names, real_sections
+from core.services.course_identity import registrar_course_name
 from core.services.faculty_sections_import import (
     FacultySectionRow,
     PageHeader,
     parse_college_page,
 )
 from core.services.people_names import KNOWN, NEW, QUESTION, TEACHER, Found, Incoming
-from core.services.section_programmes import normalize_section_program
+from core.services.section_programmes import (
+    is_the_course,
+    normalize_section_program,
+    plans_of_electives,
+)
 from core.services.section_snapshot_guard import section_snapshot_operation_guard
 from core.services.student_helpers import normalize_code
 from core.services.student_sections import section_gender
@@ -95,6 +100,7 @@ class _Line:
     section: TermSection | None
     had: tuple[Time, ...]
     links: tuple[str, ...]
+    #: What the study plans give it; a programme its students showed can be among them.
     new_links: tuple[str, ...]
     teacher: Instructor | None
     key: str
@@ -148,15 +154,12 @@ def read_page(raw: bytes) -> CollegePage:
             "احفظ الصفحة كاملة من البوابة ثم حاول مرة أخرى.",
             "NO_HEADER",
         )
-    now = load_defaults()
-    if (header.year, header.term) != (now["currentYear"], now["currentTerm"]):
-        page, ours = (
-            f"{header.year}/{header.term}",
-            f"{now['currentYear']}/{now['currentTerm']}",
-        )
+    page, (now, following) = _term_of(header), real_sections.open_terms()
+    if page not in (now, following):
         raise PageRefused(
-            f"The page is of term {page}, and the current term here is {ours}. Nothing was read.",
-            f"الصفحة للفصل {page} والفصل الحالي هنا هو {ours}. لم يُقرأ شيء.",
+            f"The page is of term {page}. The current term here is {now} and the next is "
+            f"{following}. Nothing was read.",
+            f"الصفحة للفصل {page}، والفصل الحالي هنا هو {now} والتالي {following}. لم يُقرأ شيء.",
             "OTHER_TERM",
         )
     rows, empty, other_side = [], [], 0
@@ -176,6 +179,10 @@ def read_page(raw: bytes) -> CollegePage:
         parsed.duplicates,
         tuple(row for row in parsed.left_out if section_gender(row.section) in ("", header.side)),
     )
+
+
+def _term_of(header: PageHeader) -> real_sections.Term:
+    return real_sections.as_term(header.year, header.term)
 
 
 def _times(row: FacultySectionRow) -> tuple[Time, ...]:
@@ -208,42 +215,34 @@ def _programmes_of(header: PageHeader, codes: Iterable[str]) -> Mapping[str, lis
     ):
         if normalize_code(code) in wanted:
             found[normalize_code(code)].append((normalize_section_program(program), name or ""))
-    mapped = ElectiveTermMapping.objects.filter(academic_year=str(header.year), term=header.term)
-    for program, code, name in mapped.values_list(
-        "programme", "elective__course_code", "elective__course_name"
-    ):
-        if normalize_code(code) in wanted:
-            found[normalize_code(code)].append((normalize_section_program(program), name or ""))
+    for code, plans in plans_of_electives(header.year, header.term).items():
+        found[code] += plans
     return found
 
 
-def _serves(name_on_page: str, name_in_plan: str) -> bool:
-    """CS111, CS112 and PHYS103 are two courses each: the plan must mean this one."""
-    arabic = name_in_arabic(name_in_plan)
-    return not arabic or registrar_course_name(arabic) == registrar_course_name(name_on_page)
-
-
 def _compare(page: CollegePage) -> _Plan:
-    side = page.header.side
-    ours = {
-        (one.course_key, one.section): one
-        for one in TermSection.objects.filter(scenario__isnull=True)
-    }
+    side, term = page.header.side, _term_of(page.header)
+    of_the_term = real_sections.of_term(*term)
+    ours = {(one.course_key, one.section): one for one in of_the_term}
     times: dict[int, set[Time]] = defaultdict(set)
     for section_id, day, start, end in TermSectionMeeting.objects.filter(
-        term_section__scenario__isnull=True
+        term_section__in=of_the_term
     ).values_list("term_section_id", "day", "start_time", "end_time"):
         times[section_id].add((day, start, end))
     links: dict[int, set[str]] = defaultdict(set)
-    for section_id, program in TermSectionProgram.objects.filter(
-        term_section__scenario__isnull=True
-    ).values_list("term_section_id", "program"):
+    settled: set[int] = set()
+    shown_is_enough = term == real_sections.running()
+    for section_id, program, source in TermSectionProgram.objects.filter(
+        term_section__in=of_the_term
+    ).values_list("term_section_id", "program", "assignment_source"):
         links[section_id].add(program)
+        if shown_is_enough or source != "observed":
+            settled.add(section_id)
     teachers = {
         (one.course_key, one.section): one.instructor
-        for one in SectionInstructor.objects.filter(
-            scenario__isnull=True, role="primary"
-        ).select_related("instructor")
+        for one in real_sections.teachers_of_term(*term)
+        .filter(role="primary")
+        .select_related("instructor")
     }
     plans = _programmes_of(page.header, {row.course_key for row in page.rows})
     lines = []
@@ -254,7 +253,7 @@ def _compare(page: CollegePage) -> _Plan:
         served = {
             program
             for program, name in plans.get(row.course_key, ())
-            if program and _serves(row.course_name, name)
+            if program and is_the_course(row.course_name, name)
         }
         lines.append(
             _Line(
@@ -263,7 +262,7 @@ def _compare(page: CollegePage) -> _Plan:
                 section=section,
                 had=had,
                 links=have,
-                new_links=() if have else tuple(sorted(served)),
+                new_links=() if section and section.pk in settled else tuple(sorted(served)),
                 teacher=teachers.get((row.course_key, row.section)),
                 key=people_names.name_key(row.instructor),
             )
@@ -391,12 +390,12 @@ def _summary(plan: _Plan) -> dict[str, Any]:
             "meeting_rows_unique": sum(len(line.times) for line in lines),
             "sections_new": sum(line.section is None for line in lines),
             "sections_existing": sum(line.section is not None for line in lines),
-            "membership_adds": sum(len(line.new_links) for line in lines),
+            "membership_adds": sum(len({*line.new_links} - {*line.links}) for line in lines),
             "predicted_fully_unassigned_sections": sum(
                 not line.links and not line.new_links for line in lines
             ),
             "programme_assignments_effective": sum(
-                len(line.links) + len(line.new_links) for line in lines
+                len({*line.links, *line.new_links}) for line in lines
             ),
         },
         "page": {
@@ -458,7 +457,7 @@ def _table(plan: _Plan) -> list[dict[str, Any]]:
                     "course_key": line.row.course_key,
                     "course_name": line.row.course_name,
                     "section": line.row.section,
-                    "effective_programs": list(line.links or line.new_links),
+                    "effective_programs": sorted({*line.links, *line.new_links}),
                     "day": day,
                     "start_time": start,
                     "end_time": end,
@@ -496,12 +495,16 @@ class PageChanged(ValueError):
     """Something changed after the reader looked."""
 
 
-def link_teacher(course_key: str, section: str, teacher: Instructor, role: str = "primary") -> str:
-    """Make ``teacher`` the one the registrar names for this real section."""
-    rows = SectionInstructor.objects.filter(
-        scenario__isnull=True, course_key=course_key, section=section
-    )
-    # Probe by the identity the unique index enforces, (course_key, section, instructor),
+def link_teacher(
+    term: real_sections.Term,
+    course_key: str,
+    section: str,
+    teacher: Instructor,
+    role: str = "primary",
+) -> str:
+    """Make ``teacher`` the one the registrar names for this real section of that term."""
+    rows = real_sections.teachers_of_term(*term).filter(course_key=course_key, section=section)
+    # Probe by the identity the unique index enforces, (term, course_key, section, instructor),
     # which carries no role: a probe on the role alone cannot see the row it would hit.
     own = rows.filter(instructor=teacher).first()
     holder = rows.filter(role=role).first()
@@ -518,8 +521,9 @@ def link_teacher(course_key: str, section: str, teacher: Instructor, role: str =
         holder.instructor, holder.source = teacher, TEACHER_SOURCE
         holder.save(update_fields=["instructor", "source", "updated_at"])
         return "updated"
-    SectionInstructor.objects.create(
-        scenario=None,
+    rows.create(
+        academic_year=term.year,
+        term=term.term,
         course_key=course_key,
         section=section,
         instructor=teacher,
@@ -579,12 +583,14 @@ def store(
             _mark([one.section for one in plan.closed if not one.section.closed], closed=True)
             _mark(plan.opened, closed=False)
             counts = {"created": 0, "updated": 0, "unchanged": 0}
+            term = _term_of(page.header)
             for line in plan.lines:
                 _write_section(line, page.header)
                 if line.key in teachers:
-                    counts[
-                        link_teacher(line.row.course_key, line.row.section, teachers[line.key])
-                    ] += 1
+                    done = link_teacher(
+                        term, line.row.course_key, line.row.section, teachers[line.key]
+                    )
+                    counts[done] += 1
     waiting = {one.key for one in settled.open}
     return {
         **summary,
@@ -614,7 +620,10 @@ def _write_section(line: _Line, header: PageHeader) -> None:
     if section is None:
         split = _CODE.match(row.course_key)
         assert split is not None  # the page reader takes letters then digits only
+        term = _term_of(header)
         section = TermSection.objects.create(
+            academic_year=term.year,
+            term=term.term,
             source_tag=SOURCE_TAG,
             source_file=f"{SOURCE_TAG}_{header.year}_{header.term}_{header.side}",
             course_code=split.group(1),
@@ -660,6 +669,11 @@ def _write_section(line: _Line, header: PageHeader) -> None:
             if (day, start, end) not in line.had
         )
     TermSectionProgram.objects.bulk_create(
-        TermSectionProgram(term_section=section, program=program, assignment_source="import")
-        for program in line.new_links
+        [
+            TermSectionProgram(term_section=section, program=program, assignment_source="import")
+            for program in line.new_links
+        ],
+        update_conflicts=True,
+        unique_fields=["term_section", "program"],
+        update_fields=["assignment_source"],
     )

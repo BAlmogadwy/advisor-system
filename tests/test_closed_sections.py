@@ -30,6 +30,7 @@ from core.services.advisor_graduation_optimization import build_optimized_curren
 from core.services.advisor_principal import AdvisorPrincipal
 from core.services.planner_builder import _catalog_for_courses
 from core.services.rbac import ROLE_STUDENT, ROLE_SUPER_ADMIN
+from core.services.real_sections import Term
 from core.services.section_programmes import (
     filter_sections_for_delivery_board,
     filter_sections_for_program,
@@ -57,6 +58,7 @@ from tests.test_term_section_programmes import _write_section_csv
 pytestmark = pytest.mark.django_db
 
 SID = sp.OTHER_SID
+TERM = Term(sp.YEAR, sp.TERM)
 BOTH = {"M1", "M2"}
 
 
@@ -91,7 +93,7 @@ def test_a_students_own_timetable_with_times_opens_it_again(world):
     close(world, "M1")
 
     def seen(meetings) -> bool:
-        _ensure_term_section("SP211", "SP", "211", "ALGORITHMS II", "M1", meetings)
+        _ensure_term_section("SP211", "SP", "211", "ALGORITHMS II", "M1", meetings, of=TERM)
         return TermSection.objects.get(pk=world.sections["SP211", "M1"].pk).closed
 
     assert seen(None)  # on no weekday: that says nothing about the section
@@ -102,9 +104,13 @@ def test_a_students_own_timetable_with_times_opens_it_again(world):
 def test_the_oracle_report_opens_it_again(world, tmp_path: Path):
     path = tmp_path / "sections.csv"
     _write_section_csv(path, include_programmes=False)
-    import_term_sections_from_csv(path, truncate_existing_term=False, default_programs=[sp.PROGRAM])
+    import_term_sections_from_csv(
+        path, TERM, truncate_existing_term=False, default_programs=[sp.PROGRAM]
+    )
     TermSection.objects.filter(course_key="CS112").update(closed=True)
-    import_term_sections_from_csv(path, truncate_existing_term=False, default_programs=[sp.PROGRAM])
+    import_term_sections_from_csv(
+        path, TERM, truncate_existing_term=False, default_programs=[sp.PROGRAM]
+    )
     assert not TermSection.objects.get(course_key="CS112").closed
 
 
@@ -112,7 +118,9 @@ def test_the_oracle_report_opens_it_again(world, tmp_path: Path):
 def test_the_update_of_the_students_leaves_the_mark_alone(tmp_path: Path):
     target = _local_ahead_of_production(tmp_path)
     for label, closed in (("M1", True), ("M2", False)):
-        TermSection.objects.create(course_key="AI101", section=label, closed=closed)
+        TermSection.objects.create(
+            academic_year="1448", term="1", course_key="AI101", section=label, closed=closed
+        )
     before = list(TermSection.objects.order_by("pk").values())
     _published(tmp_path, target)
     assert list(TermSection.objects.order_by("pk").values()) == before
@@ -283,15 +291,13 @@ def test_the_chat_says_that_it_is_closed_and_does_not_count_it(world):
 
 def test_the_feedback_form_offers_it_as_no_alternative(world):
     close(world, "M1")
-    found = catalogue_sections_for(SID, sp.PROGRAM)
+    found = catalogue_sections_for(SID, sp.PROGRAM, *TERM)
     assert {one.section for one in found if one.course_key == "SP211"} == {"M2"}
 
 
 def test_the_best_next_term_is_not_made_of_closed_sections(world):
     def chosen() -> list[str]:
-        report = build_optimized_current_offerings_report(
-            SID, 1448, 1, section_snapshot_academic_year=1448, section_snapshot_term=1
-        )
+        report = build_optimized_current_offerings_report(SID, 1448, 1)
         return report["offering_optimization"]["selected_plan_codes"]
 
     assert "SP211" in chosen()
@@ -398,6 +404,8 @@ def test_a_timetable_board_does_not_offer_it(world):
             TermSection.objects.filter(course_key="SP211"),
             scenario_id=board.scenario_id,
             program=board.program,
+            academic_year=sp.YEAR,
+            term=sp.TERM,
         )
         return {one.section for one in found}
 

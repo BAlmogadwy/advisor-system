@@ -21,7 +21,8 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST
 
-from core.models import Course, Student, StudentTermSection
+from core.models import Course, Student
+from core.services import real_sections
 from core.services.academic_settings import load_defaults
 from core.services.advisor_presentations import graduation_presentation_from_tool_results
 from core.services.client_address import client_address
@@ -30,7 +31,11 @@ from core.services.mapped_electives import courses_of_electives, name_electives
 from core.services.rbac import ROLE_STUDENT, get_user_scope
 from core.services.strict_limit import Refusal, wait_text
 from core.services.student_code_limits import give_back, reserve_code
-from core.services.student_graduation import RECOMMENDED_CURRENT_TERM, build_graduation_report
+from core.services.student_graduation import (
+    RECOMMENDED_CURRENT_TERM,
+    build_graduation_report,
+    forecast_term,
+)
 from core.services.student_helpers import normalize_code
 from core.services.student_home_cards import build_student_home_cards, progress_buckets
 from core.services.student_home_week import home_week
@@ -647,10 +652,8 @@ def student_graduation_view(request: HttpRequest) -> HttpResponse:
             status=409,
         )
 
-    defaults = load_defaults()
-    year = int(defaults.get("currentYear") or defaults["academic_year"])
-    configured_term = defaults.get("currentTerm")
-    term = int(configured_term if configured_term is not None else defaults["term"])
+    starting = forecast_term()
+    year, term = int(starting.year), int(starting.term)
     try:
         grad = build_graduation_report(
             student_id,
@@ -753,17 +756,14 @@ def student_home_view(request: HttpRequest) -> HttpResponse:
         )
 
     student = Student.objects.filter(student_id=student_id).first()
-    defaults = load_defaults()
-    year, term = int(defaults["academic_year"]), int(defaults["term"])
+    arabic = _request_prefers_arabic(request)
+    # Two terms are open from the day the next one is planned until the running one is over: the
+    # student sits in the classes and exams of the one, and chooses courses for the other. The
+    # page shows what is on file for both, each in cards that name their term.
+    planned, running = real_sections.planned(), real_sections.running()
+    year, term = int(planned.year), int(planned.term)
 
-    # Show the configured term. If nothing is registered there, fall back to the
-    # one published timetable in the database — but ONLY when the whole database
-    # holds exactly one (year, term). TermSection carries no year/term of its own,
-    # so with two generations loaded its meetings could belong to either and a past
-    # term would be drawn with another term's times; in that case show nothing
-    # rather than something plausible and wrong. The label always names the term.
-    #
-    # This screen is the one surface that deliberately presents both snapshots at
+    # This screen is the one surface that deliberately presents both snapshots of a term at
     # once, each in its OWN card with its own heading, so nothing is ever merged
     # into one grid that could not say which meeting was registered and which was
     # only planned. `read_student_term_timetable` returns them already separated by
@@ -772,9 +772,7 @@ def student_home_view(request: HttpRequest) -> HttpResponse:
     # imported EXPECTED plan) and one cohort rule applied to both.
     timetable_read_failed = False
     try:
-        timetable = read_student_term_timetable(
-            student_id, year, term, prefer_arabic_names=_request_prefers_arabic(request)
-        )
+        timetable = read_student_term_timetable(student_id, year, term, prefer_arabic_names=arabic)
     except TimetableUnavailable:
         # The page degrades to "no timetable", as it always has. The read itself
         # no longer pretends it succeeded, so a caller that must tell "could not
@@ -782,91 +780,45 @@ def student_home_view(request: HttpRequest) -> HttpResponse:
         logger.exception("student timetable load failed for %s", student_id)
         timetable = StudentTermTimetable.empty(year, term)
         timetable_read_failed = True
-    registered_configured_rows = timetable.registered_rows
-    expected_rows = timetable.forecast_rows
-
-    tt_year, tt_term, tt_fallback = year, term, False
-    # These two are the CONFIGURED term's evidence and must stay bound to it. The
-    # fallback below re-reads another term for the panels only: the hours card and
-    # the recommendation filter are labelled with the configured term, so feeding
-    # them 1447/2's registrations under a 1448/1 label is a false statement about
-    # what the student is carrying now.
-    panel_registered_rows = registered_configured_rows
-    panel_expected_rows = expected_rows
-    if not registered_configured_rows and not expected_rows:
-        # Nothing at all in the configured term. Fall back to the one published
-        # timetable in the database — but ONLY when the whole database holds exactly
-        # one (year, term). TermSection carries no year/term of its own, so with two
-        # generations loaded its meetings could belong to either and a past term
-        # would be drawn with another term's times; in that case show nothing rather
-        # than something plausible and wrong. The label always names the term.
-        published = list(
-            StudentTermSection.objects.filter(term_section__scenario__isnull=True)
-            .values_list("academic_year", "term")
-            .distinct()[:2]
-        )
-        if len(published) == 1:
-            published_year, published_term = published[0]
-            mine = StudentTermSection.objects.filter(
-                student_id=student_id,
-                academic_year=str(published_year),
-                term=str(published_term),
-                term_section__scenario__isnull=True,
-            ).exists()
-            is_other_term = (str(published_year), str(published_term)) != (
-                str(year),
-                str(term),
-            )
-            if mine and is_other_term:
-                tt_year, tt_term, tt_fallback = published_year, published_term, True
-                try:
-                    fallback = read_student_term_timetable(
-                        student_id,
-                        tt_year,
-                        tt_term,
-                        prefer_arabic_names=_request_prefers_arabic(request),
-                    )
-                except Exception:  # noqa: BLE001
-                    # Broader than the configured term's `except TimetableUnavailable`
-                    # on purpose: this panel is a best-effort stand-in for another
-                    # term, and nothing on the page depends on it, so ANY failure here
-                    # (a broken name swap included) leaves it out instead of taking
-                    # the page down. The configured term feeds every card, so a defect
-                    # there must surface rather than pass as "no timetable".
-                    logger.exception("student fallback timetable failed for %s", student_id)
-                else:
-                    panel_registered_rows = fallback.registered_rows
-                    panel_expected_rows = fallback.forecast_rows
+    current = timetable
+    if running != planned:
+        try:
+            current = read_student_term_timetable(student_id, *running, prefer_arabic_names=arabic)
+        except TimetableUnavailable:
+            logger.exception("student running timetable load failed for %s", student_id)
+            current = StudentTermTimetable.empty(*running)
 
     hues: dict[str, int] = {}
 
-    def _panel(kind: str, panel_rows: list[dict]) -> dict:
-        """One card, built from the rows of ONE class, so that what its heading says of a
-        class (registered, or only planned) is true of every class in it."""
+    def _panel(place: str, kind: str, of: StudentTermTimetable, panel_rows: list[dict]) -> dict:
+        """One card, built from the rows of ONE class of ONE term, so that what its heading says
+        (registered, or only planned) is true of every class in it."""
         return {
+            "place": place,
             "kind": kind,
-            "academic_year": tt_year,
-            "term": tt_term,
-            "is_fallback": tt_fallback,
+            "academic_year": of.academic_year,
+            "term": of.term,
             **home_week(
                 panel_rows,
-                key=f"studentHomeWeek-{kind}",
+                key=f"studentHomeWeek-{place}",
                 hues=hues,
-                language="ar" if _request_prefers_arabic(request) else "en",
+                language="ar" if arabic else "en",
             ),
         }
 
-    # Registered first: it is what is true. The expected plan follows as the
-    # forecast it is compared against. Built from the PANEL rows, which are the
-    # configured term's unless the fallback replaced them.
+    # The running term first, and in each term what is registered: it is what is true. The
+    # expected plan follows as the forecast it is compared against. That of the running term is
+    # over once the next one is planned.
     timetable_panels = []
-    if panel_registered_rows:
-        timetable_panels.append(_panel("registered", panel_registered_rows))
-    if panel_expected_rows:
-        timetable_panels.append(_panel("expected", panel_expected_rows))
+    if current is not timetable and current.registered_rows:
+        timetable_panels.append(_panel("current", "registered", current, current.registered_rows))
+    if timetable.registered_rows:
+        rows = timetable.registered_rows
+        timetable_panels.append(_panel("registered", "registered", timetable, rows))
+    if timetable.forecast_rows:
+        timetable_panels.append(_panel("expected", "expected", timetable, timetable.forecast_rows))
 
-    # The CONFIGURED term's courses, never the fallback's: these feed the
-    # recommendation filter, which is labelled with the configured term.
+    # The courses of the term being planned: the recommendations are for that one.
     registered_code_set = timetable.registered_codes
     expected_code_set = timetable.forecast_codes
     timetable_code_set = registered_code_set | expected_code_set
@@ -897,13 +849,13 @@ def student_home_view(request: HttpRequest) -> HttpResponse:
     try:
         home_cards = build_student_home_cards(
             student_id=student_id,
-            academic_year=year,
-            term=term,
-            # An imported next-term plan is useful timetable evidence, but it is
-            # not proof that the student registered those hours or is studying
-            # those courses. Academic-summary cards use registrar evidence only.
-            current_term_rows=registered_configured_rows,
-            prefer_arabic_names=_request_prefers_arabic(request),
+            # What the student carries now: the running term's registration. An imported
+            # plan, or a registration for the next term, is no proof that those courses
+            # are being studied.
+            academic_year=int(running.year),
+            term=int(running.term),
+            current_term_rows=current.registered_rows,
+            prefer_arabic_names=arabic,
         )
     except Exception:  # noqa: BLE001 — one card block degrades, the page does not
         logger.exception("student home cards failed for %s", student_id)
@@ -918,9 +870,7 @@ def student_home_view(request: HttpRequest) -> HttpResponse:
     program = student.program if student else ""
     plan_names = programme_course_names(program, rec_codes)
     arabic_recommendation_names = (
-        arabic_term_section_course_names(rec_codes, program=program)
-        if _request_prefers_arabic(request)
-        else {}
+        arabic_term_section_course_names(rec_codes, program=program) if arabic else {}
     )
     recommendations = [
         {
@@ -933,9 +883,8 @@ def student_home_view(request: HttpRequest) -> HttpResponse:
         for code in rec_codes
     ]
 
-    # Feedback on the CONFIGURED term's expected timetable: the button sits on that
-    # card only, never on a fallback panel of another term (the template checks), and
-    # nothing is offered on a failed read.
+    # Feedback on the expected timetable of the term being planned, the only expected one
+    # the page shows. Nothing is offered on a failed read.
     try:
         feedback_entry = home_feedback_entry(
             student=student,
@@ -969,9 +918,9 @@ def student_home_view(request: HttpRequest) -> HttpResponse:
             "student_id": student_id,
             "academic_year": year,
             "term": term,
-            "timetable_year": tt_year,
-            "timetable_term": tt_term,
-            "timetable_is_fallback": tt_fallback,
+            "running_year": running.year,
+            "running_term": running.term,
+            "two_terms": running != planned,
             # One entry per snapshot the student actually has, already separated.
             # There is deliberately no merged `timetable`/`timetable_meetings` pair
             # any more: a single list could only be rendered under a single heading,

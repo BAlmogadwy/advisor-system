@@ -119,6 +119,8 @@ def _planner_section(
     be timetabled; otherwise the test asserts the bug instead of capacity.
     """
     row = TermSection.objects.create(
+        academic_year="1448",
+        term="1",
         course_code="CS",
         course_number="200",
         course_key="CS200",
@@ -143,6 +145,8 @@ def _builder_section(
     registered: int | None = 0,
 ) -> TermSection:
     row = TermSection.objects.create(
+        academic_year="1448",
+        term="1",
         course_code=course_key,
         course_number="",
         course_key=course_key,

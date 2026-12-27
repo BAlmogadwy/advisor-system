@@ -49,7 +49,7 @@ from core.services.exam_timetable import (
     is_heavy_credit_day,
 )
 from core.services.linked_exams import LinkedExams
-from tests.exam_source_factory import scraped_exam_registration
+from tests.exam_source_factory import EXAM_TERM, scraped_exam_registration
 
 AI1 = ("slot", "AI1")
 
@@ -155,7 +155,7 @@ def two_on_ai1():
     _register("AI481", IOT, [6, 7])
     _map("AI1", "AI463")
     _map("AI1", "AI481")
-    return build_enrolled_sets_with_meta()
+    return build_enrolled_sets_with_meta(of=EXAM_TERM)
 
 
 @pytest.mark.django_db
@@ -181,7 +181,7 @@ def test_a_course_on_two_slots_of_one_term_is_a_mate_of_every_course_there():
     _map("AI2", "AI463")
     _map("AI2", "AI481")
     _map("AI3", "AI481")
-    enrolled, meta = build_enrolled_sets_with_meta()
+    enrolled, meta = build_enrolled_sets_with_meta(of=EXAM_TERM)
 
     term_10 = build_plan_term_buckets(set(enrolled), meta)[0][("AI", 10)]
 
@@ -194,7 +194,9 @@ def test_optimise_fix_and_move_suggestions_load_the_alternatives(two_on_ai1):
     enrolled, meta = two_on_ai1
     base = [{"course_code": code, **meta[code]} for code in ("AI433", "AI463", "AI481")]
 
-    inputs = _loaded_solver_inputs(base, ["Sun", "Mon"], ["08:00-10:00"], None, None, 0)
+    inputs = _loaded_solver_inputs(
+        base, ["Sun", "Mon"], ["08:00-10:00"], None, None, 0, of=EXAM_TERM
+    )
 
     assert mates_of(inputs.plan_term_buckets[("AI", 9)], "AI481") == {"AI433"}
 
@@ -205,7 +207,7 @@ def test_optimise_fix_and_move_suggestions_load_the_alternatives(two_on_ai1):
 @pytest.mark.django_db
 def test_build_seats_a_term_whose_two_days_fit_only_with_the_alternatives_together(two_on_ai1):
     result = build_exam_timetable(
-        "two days", ["Sun", "Mon"], ["08:00-10:00"], assign_rooms=False, persist=False
+        "two days", ["Sun", "Mon"], ["08:00-10:00"], assign_rooms=False, persist=False, of=EXAM_TERM
     )
 
     assert result["status"] == "ok"
@@ -246,6 +248,7 @@ def _check(meta: dict, placed: dict[str, tuple[str, str]]) -> dict:
         assign_rooms=False,
         seed=None,
         thin_conflict_threshold=0,
+        of=EXAM_TERM,
     )
 
 

@@ -39,13 +39,13 @@ from core.services.exam_timetable import (
     build_enrolled_sets_with_meta,
     schedule,
 )
+from core.services.real_sections import Term
 
 #: The refusal codes; each ``AddCoursesError`` carries one.
 INVALID = "add_courses_invalid"
 NONE = "add_courses_none"
 SOURCE_REQUIRED = "add_courses_source_required"
 UNSAVED_CHANGES = "add_courses_unsaved_changes"
-TERM_CHANGED = "add_courses_term_changed"
 ALREADY_IN_TIMETABLE = "add_courses_already_in_timetable"
 OUTSIDE_SCOPE = "add_courses_outside_scope"
 UNAVAILABLE = "add_courses_unavailable"
@@ -55,7 +55,6 @@ REFUSAL_CODES = (
     NONE,
     SOURCE_REQUIRED,
     UNSAVED_CHANGES,
-    TERM_CHANGED,
     ALREADY_IN_TIMETABLE,
     OUTSIDE_SCOPE,
     UNAVAILABLE,
@@ -239,39 +238,6 @@ def require_clean_board(
         raise refuse("exam_locks")
 
 
-def source_term(source: Mapping[str, Any]) -> set[tuple[str, str]]:
-    """The registrar terms a saved run's section rows were taken from.
-
-    Read where locks read it: ``schedule[].term`` held a study-plan term on
-    every run saved before 2026-09-26, and would make every older run look as
-    if it belonged to another term.
-    """
-    terms: set[tuple[str, str]] = set()
-    for rows in (source.get("section_enrollment") or {}).values():
-        for row in rows if isinstance(rows, list) else []:
-            if isinstance(row, dict) and (row.get("academic_year") or row.get("term")):
-                terms.add((str(row.get("academic_year", "")), str(row.get("term", ""))))
-    return terms
-
-
-def term_changed(source: Mapping[str, Any], current: tuple[str, str] | None) -> bool:
-    """The run was built for another academic term than today's registrations."""
-    terms = source_term(source)
-    if not terms or current is None:
-        return False
-    return terms != {(str(current[0]), str(current[1]))}
-
-
-def require_same_term(source: Mapping[str, Any], current: tuple[str, str] | None) -> None:
-    if term_changed(source, current):
-        raise AddCoursesError(
-            "This timetable was built for another academic term. "
-            "Build a new timetable for this term.",
-            code=TERM_CHANGED,
-            field="previous_run_id",
-        )
-
-
 # ── the courses of a scope ───────────────────────────────────────────────────
 
 
@@ -312,10 +278,12 @@ def assign_add_codes(
 
 
 def live_courses(
-    programs: list[str] | None, sections: list[str] | None
+    programs: list[str] | None, sections: list[str] | None, *, of: Term
 ) -> dict[str, dict[str, Any]]:
-    """Each live course of the scope, by identity, with its display code."""
-    _enrolled, course_meta = build_enrolled_sets_with_meta(programs=programs, sections=sections)
+    """Each live course of the scope in one term, by identity, with its display code."""
+    _enrolled, course_meta = build_enrolled_sets_with_meta(
+        programs=programs, sections=sections, of=of
+    )
     return {
         str(meta["course_identity"]): {"course_code": code, **meta}
         for code, meta in course_meta.items()
@@ -328,9 +296,11 @@ def resolve_added_courses(
     source: Mapping[str, Any],
     programs: list[str] | None,
     sections: list[str] | None,
+    of: Term,
 ) -> list[dict]:
     """The new exams' board entries, or the refusal naming the first course that cannot be added.
 
+    ``of`` is the timetable's own term: only courses of that term join it.
     Each is refused in request order: one already in the timetable, one of
     another scope (it has students, but none in this timetable's programmes
     and sections), one with no registrations at all.
@@ -340,7 +310,7 @@ def resolve_added_courses(
         for entry in source.get("schedule") or []
         if isinstance(entry, dict)
     }
-    live = live_courses(programs, sections)
+    live = live_courses(programs, sections, of=of)
     unscoped: dict[str, dict[str, Any]] | None = None
     for index, identity in enumerate(identities):
         field = f"added_courses[{index}]"
@@ -354,7 +324,7 @@ def resolve_added_courses(
         if identity in live:
             continue
         if unscoped is None:
-            unscoped = live_courses(None, None)
+            unscoped = live_courses(None, None, of=of)
         if identity in unscoped:
             raise AddCoursesError(
                 f"{unscoped[identity]['course_code']} has no students in this timetable's "
@@ -381,12 +351,7 @@ def resolve_added_courses(
     ]
 
 
-def scope_courses(
-    source: Mapping[str, Any],
-    *,
-    rows: list[dict],
-    current_term: tuple[str, str] | None,
-) -> dict[str, Any]:
+def scope_courses(source: Mapping[str, Any], *, rows: list[dict]) -> dict[str, Any]:
     """What the Add courses list shows for a saved run: every live course of its scope.
 
     Courses already in the run are marked ``in_timetable``, by identity, with
@@ -440,7 +405,6 @@ def scope_courses(
     ]
     return {
         "scope": {"programs": programs, "sections": sections},
-        "term_changed": term_changed(source, current_term),
         "courses": courses,
         "missing": missing,
     }

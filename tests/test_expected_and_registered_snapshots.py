@@ -8,7 +8,8 @@ the specific defect it pins:
     were given, i.e. exactly the overlap the comparison is about;
   * the scrape deleted ``Q(source=<scraper>) | Q(year, term)``, the second half
     matching EVERY source for the scraped term, so the first scrape of a planned
-    term destroyed that term's plan;
+    term destroyed that term's plan. (The first half swept every OTHER term: the
+    registration of this term went when the next one was read.);
   * ``timetable_snapshot_kind`` classified any non-plan source as registration
     evidence, so the staff planner's own mappings were shown to the student under
     "My weekly timetable" with no disclaimer.
@@ -33,6 +34,7 @@ from core.models import (
     TermSectionMeeting,
 )
 from core.services import student_otp
+from core.services.academic_settings import save_defaults
 from core.services.rbac import ensure_role_groups
 from core.services.student_sections import (
     clear_student_section_snapshot,
@@ -48,6 +50,8 @@ from core.services.timetable_snapshots import (
     select,
     timetable_snapshot_kind,
 )
+from tests.exam_source_factory import EXAM_TERM
+from tests.section_terms import in_term
 
 SID = 4970001
 PROG = "SHM"
@@ -154,6 +158,8 @@ def student_with_sections(db):
             defaults={"programme_term": 1, "credit_hours": 3, "type": "Mandatory"},
         )
         section = TermSection.objects.create(
+            academic_year=YEAR,
+            term=TERM,
             source_tag="other",
             course_name=code,
             course_code=code[:2],
@@ -213,7 +219,6 @@ def test_a_scrape_does_not_delete_the_expected_plan(student_with_sections):
         TERM,
         [student_with_sections["SA101"].id],
         source="scraper_timetable",
-        replace_source_across_terms="scraper_timetable",
     )
 
     surviving = set(
@@ -225,8 +230,11 @@ def test_a_scrape_does_not_delete_the_expected_plan(student_with_sections):
     )
 
 
-def test_a_scrape_still_clears_an_older_scrape_across_terms(student_with_sections):
-    _link(student_with_sections["SC201"], "scraper_timetable", year="1447", term="2")
+def test_a_scrape_leaves_the_registration_of_another_term_alone(student_with_sections):
+    """One term is over and the next is read, or the next is read while this one still runs:
+    what the student was registered in there stays on file."""
+    before = in_term(student_with_sections["SC201"], "1447", "2")
+    _link(before, "scraper_timetable", year="1447", term="2")
 
     replace_student_term_sections(
         SID,
@@ -234,13 +242,18 @@ def test_a_scrape_still_clears_an_older_scrape_across_terms(student_with_section
         TERM,
         [student_with_sections["SA101"].id],
         source="scraper_timetable",
-        replace_source_across_terms="scraper_timetable",
     )
 
-    rows = list(
-        StudentTermSection.objects.filter(student_id=SID).values_list("academic_year", "term")
-    )
-    assert rows == [(YEAR, TERM)]
+    rows = StudentTermSection.objects.filter(student_id=SID)
+    assert set(rows.values_list("academic_year", "term")) == {("1447", "2"), (YEAR, TERM)}
+
+
+def test_a_section_of_another_term_is_refused(student_with_sections):
+    """Its times are not those of this term, though it can have the same label."""
+    other = in_term(student_with_sections["SA101"], "1448", "2")
+    with pytest.raises(ValueError, match="is no section of 1448/1"):
+        replace_student_term_sections(SID, YEAR, TERM, [other.pk], source="planner")
+    assert not StudentTermSection.objects.filter(student_id=SID).exists()
 
 
 def test_a_planner_write_does_not_delete_the_expected_plan(student_with_sections):
@@ -253,18 +266,6 @@ def test_a_planner_write_does_not_delete_the_expected_plan(student_with_sections
     assert set(
         StudentTermSection.objects.filter(student_id=SID).values_list("source", flat=True)
     ) == {PLAN_SOURCE, "planner"}
-
-
-def test_replace_refuses_a_source_that_disagrees_with_the_sweep(student_with_sections):
-    with pytest.raises(ValueError, match="must equal source"):
-        replace_student_term_sections(
-            SID,
-            YEAR,
-            TERM,
-            [student_with_sections["SA101"].id],
-            source="planner",
-            replace_source_across_terms="scraper_timetable",
-        )
 
 
 def test_clearing_the_registrar_snapshot_keeps_the_plan(student_with_sections):
@@ -312,15 +313,7 @@ def test_baseline_filters_by_snapshot(student_with_sections):
 
 
 def _home(monkeypatch, language="en"):
-    monkeypatch.setattr(
-        "core.student_auth_views.load_defaults",
-        lambda: {
-            "academic_year": int(YEAR),
-            "term": int(TERM),
-            "currentYear": int(YEAR),
-            "currentTerm": int(TERM),
-        },
-    )
+    save_defaults(int(YEAR), int(TERM), int(YEAR), int(TERM))
     client = Client()
     client.force_login(student_otp.provision_student_user(SID))
     response = client.get(
@@ -524,6 +517,8 @@ def test_exam_section_enrolment_counts_registrar_rows_only(student_with_sections
 
     registered = student_with_sections["SA101"]
     planned = TermSection.objects.create(
+        academic_year=YEAR,
+        term=TERM,
         source_tag="other",
         course_name="SA101",
         course_code="SA",
@@ -534,7 +529,7 @@ def test_exam_section_enrolment_counts_registrar_rows_only(student_with_sections
     _link(registered, "scraper_timetable")
     _link(planned, PLAN_SOURCE)
 
-    result = build_section_enrollment({"SA101"})
+    result = build_section_enrollment({"SA101"}, of=EXAM_TERM)
 
     assert [(row["section"], row["student_count"]) for row in result["SA101"]] == [("M1", 1)]
 
@@ -694,10 +689,10 @@ def test_exam_enrolment_excludes_a_plan_only_database(student_with_sections):
 
     _link(student_with_sections["SA101"], PLAN_SOURCE)
 
-    result = build_section_enrollment({"SA101"})
+    result = build_section_enrollment({"SA101"}, of=EXAM_TERM)
 
     assert result == {}
-    assert build_enrolled_sets_with_meta() == ({}, {})
+    assert build_enrolled_sets_with_meta(of=EXAM_TERM) == ({}, {})
 
 
 def test_exam_enrolment_sets_resolve_per_student(student_with_sections):
@@ -706,6 +701,8 @@ def test_exam_enrolment_sets_resolve_per_student(student_with_sections):
     from core.services.exam_timetable import build_enrolled_sets_with_meta
 
     planned = TermSection.objects.create(
+        academic_year=YEAR,
+        term=TERM,
         source_tag="other",
         course_name="SA101",
         course_code="SA",
@@ -716,32 +713,28 @@ def test_exam_enrolment_sets_resolve_per_student(student_with_sections):
     _link(student_with_sections["SA101"], "scraper_timetable")
     _link(planned, PLAN_SOURCE)
 
-    enrolled, _meta = build_enrolled_sets_with_meta()
+    enrolled, _meta = build_enrolled_sets_with_meta(of=EXAM_TERM)
 
     assert enrolled["SA101"] == {SID}
 
 
-def test_the_published_timetable_fallback_never_becomes_the_configured_terms_hours(
+def test_a_term_that_is_over_is_not_shown_and_never_becomes_this_terms_hours(
     student_with_sections, monkeypatch
 ):
-    """The fallback draws ANOTHER term's week when the configured one is empty.
+    """The registrar has this student in an earlier term only.
 
-    Those rows belong to the panel and nowhere else. Letting them reach the
-    academic cards makes «الساعات المسجّلة» — a card labelled with the configured
-    term — report hours from a term the student has already finished, and drops
-    the courses they took then out of their own recommendations.
+    Letting those rows reach the academic cards would make «الساعات المسجّلة» report hours
+    from a term the student has already finished, and drop the courses they took then out of
+    their own recommendations.
     """
     from core.services.student_home_cards import build_student_home_cards
 
-    # Registrar rows exist ONLY in an earlier term, which is the single published
-    # (year, term) in the database, so the fallback fires.
-    _link(student_with_sections["SA101"], "scraper_timetable", year="1447", term="2")
+    before = in_term(student_with_sections["SA101"], "1447", "2")
+    _link(before, "scraper_timetable", year="1447", term="2")
 
     response = _home(monkeypatch)
 
-    assert response.context["timetable_is_fallback"] is True
-    assert [p["kind"] for p in response.context["timetable_panels"]] == ["registered"]
-    assert response.context["timetable_panels"][0]["academic_year"] == "1447"
+    assert response.context["timetable_panels"] == []
 
     cards = response.context["home_cards"]
     assert cards["registered_hours"]["known"] is False, (

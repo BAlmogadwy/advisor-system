@@ -82,6 +82,7 @@ from core.services.exam_run_schema import (
     load_normalised_run,
     stamp_schema_version,
 )
+from core.services.real_sections import Term
 
 # ---------------------------------------------------------------------------
 # Public types
@@ -417,6 +418,7 @@ def _candidate_label(base: str, role_winners: list[CandidateRole], seed: int) ->
 
 def run_multistart(
     *,
+    of: Term,
     label: str,
     days: list[str],
     periods: list[str],
@@ -490,6 +492,7 @@ def run_multistart(
             break
 
         result = build_exam_timetable(
+            of=of,
             label=label,
             days=days,
             periods=periods,

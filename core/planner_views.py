@@ -23,11 +23,10 @@ from core.models import (
     ProgrammeRequirement,
     Student,
     StudentCourse,
-    StudentTermSection,
     TermSection,
     TermSectionMeeting,
 )
-from core.services.academic_settings import load_defaults
+from core.services import real_sections
 from core.services.access.catalogue import STUDENTS_ADVISE
 from core.services.access.gate import passed
 from core.services.access.resolver import access_of, enabled
@@ -236,7 +235,9 @@ def _student_holds(
     baseline = list(
         get_student_term_baseline(str(student_id), year, term, snapshot=Snapshot.EFFECTIVE) or []
     )
-    rows = append_unmapped_studying_courses(str(student_id), baseline)
+    rows = append_unmapped_studying_courses(
+        str(student_id), baseline, academic_year=year, term=term
+    )
     courses: dict[str, dict[str, object]] = {}
     meetings: dict[str, list[tuple[object, object, object]]] = {}
     for row in rows:
@@ -279,11 +280,13 @@ def planner_page(request: HttpRequest) -> HttpResponse:
     deny = _require_staff(request)
     if deny:
         return HttpResponse(deny.content, status=deny.status_code, content_type="application/json")
-    _defs = load_defaults()
+    planned, running = real_sections.planned(), real_sections.running()
     ctx = {
         **get_sidebar_context(request),
-        "default_year": _defs["currentYear"],
-        "default_term": _defs["currentTerm"],
+        "default_year": planned.year,
+        "default_term": planned.term,
+        # For a later term than this one, what is being studied now will be passed by then.
+        "running_term": running,
         "can_save_sections": not enabled() or access_of(request.user).has(STUDENTS_ADVISE),
     }
     # The board is the only planner page (the old page was retired 2026-11-25); ?layout= changes nothing.
@@ -406,8 +409,9 @@ def _planner_context_inner(
     gender = student_gender(student_id_int)
 
     baseline = get_student_term_baseline(student_id, year, term, snapshot=Snapshot.EFFECTIVE)
-    if not baseline:
-        # Auto-repair: build current snapshot mappings from studying courses when possible.
+    if not baseline and real_sections.is_running(year, term):
+        # Auto-repair: build current snapshot mappings from studying courses when possible. What
+        # is being studied now is in the running term's sections and in no other's.
         studying_codes_qs = (
             StudentCourse.objects.filter(
                 student_id=student_id,
@@ -423,11 +427,7 @@ def _planner_context_inner(
             from django.db.models import Min
 
             mapped_qs = filter_sections_for_program(
-                TermSection.objects.filter(
-                    scenario__isnull=True,
-                    course_key__in=wanted,
-                ),
-                program,
+                real_sections.of_term(year, term).filter(course_key__in=wanted), program
             )
             if gender:
                 mapped_qs = mapped_qs.filter(gender_section_filter(gender))
@@ -448,7 +448,7 @@ def _planner_context_inner(
                         "Auto-map sections failed for student %s", student_id, exc_info=True
                     )
 
-    baseline = append_unmapped_studying_courses(student_id, baseline)
+    baseline = append_unmapped_studying_courses(student_id, baseline, academic_year=year, term=term)
 
     recommendation_warning = None
     try:
@@ -649,12 +649,7 @@ def planner_save_student_sections_view(request: HttpRequest) -> JsonResponse:
             )
         selected_sections: list[TermSection] = []
         if cleaned:
-            selected_sections = list(
-                TermSection.objects.filter(
-                    id__in=cleaned,
-                    scenario__isnull=True,
-                )
-            )
+            selected_sections = list(real_sections.of_term(year, term).filter(id__in=cleaned))
             valid_ids = {int(section.id) for section in selected_sections}
             invalid = [sid for sid in cleaned if sid not in valid_ids]
             if invalid:
@@ -686,13 +681,8 @@ def planner_save_student_sections_view(request: HttpRequest) -> JsonResponse:
         # before-state and report the difference.
         previous = {
             int(row.term_section_id): row
-            for row in StudentTermSection.objects.filter(
-                student_id=student_id_int,
-                academic_year=year,
-                term=term,
-                term_section__scenario__isnull=True,
-            )
-            .filter(snapshot_class_filter(SnapshotClass.WORKING))
+            for row in real_sections.links_of_term(year, term)
+            .filter(snapshot_class_filter(SnapshotClass.WORKING), student_id=student_id_int)
             .select_related("term_section")
         }
         removed = [
@@ -874,9 +864,7 @@ def planner_sections_catalog_view(request: HttpRequest) -> JsonResponse:
                 if row.get("term_section_id")
             }
         # A closed section is offered to nobody; whoever is in it keeps it.
-        ts_qs = TermSection.objects.filter(
-            Q(closed=False) | Q(id__in=held_ids), scenario__isnull=True
-        )
+        ts_qs = real_sections.of_term(year, term).filter(Q(closed=False) | Q(id__in=held_ids))
         # Gender-segregated sections: only surface the student's own cohort
         # (M/F) sections. Gender is derived server-side from Student.section.
         #
@@ -1336,7 +1324,12 @@ def planner_build_view(request: HttpRequest) -> JsonResponse:
         kept_credits = 0
         if keep_registered and student_id_for_baseline is not None:
             _kept_courses, kept_credits = _registered_load(
-                append_unmapped_studying_courses(str(student_id_for_baseline), effective_baseline)
+                append_unmapped_studying_courses(
+                    str(student_id_for_baseline),
+                    effective_baseline,
+                    academic_year=year,
+                    term=term,
+                )
             )
         result = build_plans(
             year,

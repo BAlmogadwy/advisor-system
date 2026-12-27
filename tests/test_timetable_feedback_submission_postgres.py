@@ -74,6 +74,8 @@ def seed_one_section_student() -> str:
         program=PROG, course_code="SA101", course_name="INTRO", type="Mandatory", credit_hours=3
     )
     section = TermSection.objects.create(
+        academic_year=YEAR,
+        term=TERM,
         source_tag="other",
         course_name="INTRO",
         course_code="SA",

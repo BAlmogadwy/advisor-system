@@ -18,17 +18,20 @@ from django.urls import reverse
 
 from core.models import Student, StudentTermSection, TermSection, TermSectionMeeting
 from core.services import student_otp, student_sections, student_term_timetable
+from core.services.academic_settings import save_defaults
 from core.services.rbac import ensure_role_groups
 from core.services.student_term_timetable import (
     StudentTermTimetable,
     TimetableUnavailable,
     read_student_term_timetable,
 )
+from tests.section_terms import in_term
 
 SID = 4980201
 OTHER_SID = 4980202
 YEAR = "1448"
 TERM = "1"
+BEFORE = ("1447", "2")
 PLAN = "registration_plan_1448_t1"
 REGISTRAR = "scraper_timetable"
 AR_SA101 = "مقدمة في البرمجة"
@@ -140,6 +143,8 @@ def sections(db):
         ("SB201", "YM1", "DATA STRUCTURES"),
     ):
         section = TermSection.objects.create(
+            academic_year=YEAR,
+            term=TERM,
             source_tag="other",
             course_name=name,
             course_code=code[:2],
@@ -158,6 +163,8 @@ def sections(db):
         made[f"{code}-{label}"] = section
     # The authoritative Arabic name for SA101, on a section nobody is linked to.
     TermSection.objects.create(
+        academic_year=YEAR,
+        term=TERM,
         source_tag="other",
         course_name=AR_SA101,
         course_code="SA",
@@ -168,12 +175,13 @@ def sections(db):
     return made
 
 
-def _link(sections, key, source, student_id=SID, year=YEAR, term=TERM):
+def _link(sections, key, source, year=YEAR, term=TERM, student_id=SID):
+    own_term = (year, term) == (YEAR, TERM)
     StudentTermSection.objects.create(
         student_id=student_id,
         academic_year=year,
         term=term,
-        term_section=sections[key],
+        term_section=sections[key] if own_term else in_term(sections[key], year, term),
         source=source,
     )
 
@@ -324,11 +332,8 @@ def test_an_error_after_the_read_is_not_converted(sections, monkeypatch):
 # ---------------------------------------------------------------------------
 
 
-def _get_home(monkeypatch, language="en"):
-    monkeypatch.setattr(
-        "core.student_auth_views.load_defaults",
-        lambda: {"academic_year": int(YEAR), "term": int(TERM)},
-    )
+def _get_home(language="en", running=(YEAR, TERM)):
+    save_defaults(int(YEAR), int(TERM), int(running[0]), int(running[1]))
     client = Client()
     client.force_login(student_otp.provision_student_user(SID))
     return client.get(
@@ -349,7 +354,7 @@ def test_the_home_screen_degrades_when_the_service_refuses(sections, monkeypatch
     monkeypatch.setattr("core.student_auth_views.read_student_term_timetable", refusing)
 
     with caplog.at_level(logging.ERROR, logger="core.student_auth_views"):
-        response = _get_home(monkeypatch)
+        response = _get_home()
 
     assert response.status_code == 200
     assert response.context["timetable_panels"] == []
@@ -357,40 +362,18 @@ def test_the_home_screen_degrades_when_the_service_refuses(sections, monkeypatch
     assert f"student timetable load failed for {SID}" in _messages(caplog)
 
 
-def test_a_defect_in_the_configured_terms_read_path_is_not_hidden(sections, monkeypatch):
-    """The configured term feeds every card. Only a failed READ may pass as "no
-    timetable"; a broken name swap must surface, as it did before the service."""
-    _link(sections, "SA101-M1", PLAN)
-
-    def broken_swap(_rows):
-        raise ValueError("bad name data")
-
-    monkeypatch.setattr(student_term_timetable, "prefer_arabic_timetable_course_names", broken_swap)
-
-    with pytest.raises(ValueError, match="bad name data"):
-        _get_home(monkeypatch, language="ar")
-
-
-def test_any_failure_in_the_fallback_term_only_drops_its_panel(sections, monkeypatch, caplog):
-    """The fallback is a best-effort stand-in for another term: whatever breaks in
-    it, the page still renders, labelled with that term, and the failure is logged."""
-    _link(sections, "SA101-M1", PLAN, year="1447", term="2")
+@pytest.mark.parametrize("term", [(YEAR, TERM), BEFORE])
+def test_a_defect_in_the_read_path_of_an_open_term_is_not_hidden(sections, monkeypatch, term):
+    """The planned term feeds the suggestions, the running one the summary cards. Only a failed
+    READ may pass as "no timetable"; a broken name swap must surface."""
+    _link(sections, "SA101-M1", REGISTRAR, *term)
 
     def broken_swap(rows):
-        if rows:  # the configured term is empty; only the fallback has rows
+        if rows:
             raise ValueError("bad name data")
         return rows
 
     monkeypatch.setattr(student_term_timetable, "prefer_arabic_timetable_course_names", broken_swap)
 
-    with caplog.at_level(logging.ERROR, logger="core.student_auth_views"):
-        response = _get_home(monkeypatch, language="ar")
-
-    assert response.status_code == 200
-    assert (str(response.context["timetable_year"]), str(response.context["timetable_term"])) == (
-        "1447",
-        "2",
-    )
-    assert response.context["timetable_is_fallback"] is True
-    assert response.context["timetable_panels"] == []
-    assert f"student fallback timetable failed for {SID}" in _messages(caplog)
+    with pytest.raises(ValueError, match="bad name data"):
+        _get_home("ar", running=BEFORE)

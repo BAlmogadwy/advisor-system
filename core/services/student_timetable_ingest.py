@@ -10,6 +10,7 @@ from bs4 import BeautifulSoup
 from bs4.element import Tag
 
 from core.models import Course, StudentCourse, TermSection, TermSectionMeeting
+from core.services.real_sections import Term, as_term, of_term, running
 from core.services.student_helpers import normalize_code
 from core.services.student_sections import replace_student_term_sections
 
@@ -442,8 +443,10 @@ def _ensure_term_section(
     section: str,
     meetings: list[dict[str, str]] | None,
     source_tag: str = "scraper_timetable",
+    *,
+    of: Term,
 ) -> int:
-    """Get or create a TermSection and replace its current meeting snapshot.
+    """Get or create a real section of the term ``of`` and replace its meeting snapshot.
 
     ``meetings=None`` means LEAVE THE SNAPSHOT ALONE, and it is not the same as
     ``[]``. An unscheduled registration — a Program Elective placeholder, a
@@ -453,12 +456,11 @@ def _ensure_term_section(
     erase timetable data another source had imported.
     """
     now_str = datetime.now(UTC).isoformat()
-    # Look up global (non-scenario) sections for imported/scraped data
-    ts = TermSection.objects.filter(
-        scenario__isnull=True, course_key=course_key, section=section
-    ).first()
+    ts = of_term(*of).filter(course_key=course_key, section=section).first()
     if ts is None:
         ts = TermSection.objects.create(
+            academic_year=of.year,
+            term=of.term,
             source_tag=source_tag,
             course_name=course_name,
             course_code=course_code,
@@ -572,6 +574,11 @@ def ingest_student_timetable_html(
         term = validated_response["term"]
         rows = validated_response["rows"]
 
+    of = as_term(year, term)
+    # A course is "being studied" in the running term only. The next one's timetable says what
+    # the student has registered in, not what they are taking now.
+    studied_now = of == running()
+
     missing: list[dict[str, str]] = []
     section_ids: list[int] = []
     external_created: list[str] = []
@@ -632,7 +639,8 @@ def ingest_student_timetable_html(
                 course_name=meta["course_name"],
                 credits_str=meta["credits"],
             )
-            _ensure_student_course_studying(student_id, course_obj)
+            if studied_now:
+                _ensure_student_course_studying(student_id, course_obj)
             if course_key not in external_created:
                 external_created.append(course_key)
 
@@ -644,6 +652,7 @@ def ingest_student_timetable_html(
             section=section,
             meetings=meetings,
             source_tag="external" if is_external else "scraper_timetable",
+            of=of,
         )
         section_ids.append(ts_id)
 
@@ -673,7 +682,8 @@ def ingest_student_timetable_html(
                 course_name=entry.get("course_name", ""),
                 credits_str=entry.get("credits", ""),
             )
-            _ensure_student_course_studying(student_id, course_obj)
+            if studied_now:
+                _ensure_student_course_studying(student_id, course_obj)
             if course_key not in external_created:
                 external_created.append(course_key)
         section_ids.append(
@@ -686,6 +696,7 @@ def ingest_student_timetable_html(
                 # None, not []: see `_ensure_term_section`.
                 meetings=None,
                 source_tag="external" if is_external else "scraper_timetable",
+                of=of,
             )
         )
 
@@ -695,7 +706,6 @@ def ingest_student_timetable_html(
         term,
         section_ids,
         source="scraper_timetable",
-        replace_source_across_terms="scraper_timetable",
     )
 
     if report_path is not None and missing:

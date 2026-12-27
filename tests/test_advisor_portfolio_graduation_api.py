@@ -10,6 +10,7 @@ from django.urls import reverse
 from openpyxl import load_workbook
 
 from core.models import Student
+from core.services.academic_settings import save_defaults
 from core.services.advisor_graduation_optimization import OPTIMIZED_CURRENT_OFFERINGS
 from core.services.rbac import ROLE_ADVISOR, ROLE_STUDENT, set_user_scope
 from core.services.student_graduation import (
@@ -124,16 +125,7 @@ def _install_successful_services(monkeypatch, baseline_kind: str = REGISTERED_TI
     monkeypatch.setattr(
         "core.portfolio_views.graduation_presentation_from_tool_results", presentation
     )
-    monkeypatch.setattr(
-        "core.portfolio_views.load_defaults",
-        lambda: {
-            "currentYear": "1448",
-            "currentTerm": "2",
-            # These legacy values deliberately disagree. The endpoint must not use them.
-            "academic_year": "9999",
-            "term": "3",
-        },
-    )
+    save_defaults(1448, 2, 1448, 2)
     return build, presentation
 
 
@@ -318,19 +310,47 @@ def test_endpoint_rejects_unknown_baseline(portfolio_student, monkeypatch, inval
     build.assert_not_called()
 
 
-def test_endpoint_rejects_non_main_global_current_term(portfolio_student, monkeypatch):
+@pytest.mark.parametrize(
+    ("planned", "running", "starts"),
+    [
+        # What is registered is that of the running term; a suggestion is for the planned one.
+        ((1449, 1), (1448, 2), {"registered": (1448, 2), "best": (1449, 1)}),
+        # Nobody plans the degree from a summer term: from the main one that is running.
+        ((1448, 3), (1448, 2), {"registered": (1448, 2), "best": (1448, 2)}),
+        ((1449, 1), (1448, 3), {"registered": None, "best": (1449, 1)}),
+        ((1448, 3), (1448, 3), {"registered": None, "best": None}),
+    ],
+)
+def test_the_term_the_forecast_starts_from(
+    portfolio_student, monkeypatch, planned, running, starts
+):
+    build, _presentation = _install_successful_services(monkeypatch)
+    optimized = Mock(return_value=_report(OPTIMIZED_CURRENT_OFFERINGS))
+    monkeypatch.setattr("core.portfolio_views.build_optimized_current_offerings_report", optimized)
+    save_defaults(*planned, *running)
+    client = _client("starting-term")
+
+    for baseline, service, kind in (
+        (REGISTERED_TIMETABLE, build, "registered"),
+        (RECOMMENDED_CURRENT_TERM, build, "best"),
+        (OPTIMIZED_CURRENT_OFFERINGS, optimized, "best"),
+    ):
+        service.reset_mock()
+        response = client.get(_url(), {"baseline": baseline})
+        if starts[kind] is None:
+            assert response.status_code == 400, baseline
+            assert response.json()["code"] == "UNSUPPORTED_GRADUATION_TERM"
+            service.assert_not_called()
+        else:
+            assert response.status_code == 200, baseline
+            assert (response.json()["academic_year"], response.json()["term"]) == starts[kind]
+            assert service.call_args.args == (STUDENT_ID, *starts[kind])
+
+
+def test_endpoint_rejects_a_summer_term(portfolio_student, monkeypatch):
     build = Mock()
     monkeypatch.setattr("core.portfolio_views.build_graduation_report", build)
-    monkeypatch.setattr(
-        "core.portfolio_views.load_defaults",
-        lambda: {
-            "currentYear": "1448",
-            "currentTerm": "3",
-            # A valid legacy term must not hide the unsupported global current term.
-            "academic_year": "1448",
-            "term": "1",
-        },
-    )
+    save_defaults(1448, 3, 1448, 3)
 
     response = _client("summer-term").get(_url(), {"baseline": RECOMMENDED_CURRENT_TERM})
 
@@ -408,15 +428,7 @@ def test_advisor_only_optimized_mode_uses_verified_section_snapshot_and_preserve
     monkeypatch.setattr(
         "core.portfolio_views.graduation_presentation_from_tool_results", presentation
     )
-    monkeypatch.setattr(
-        "core.portfolio_views.load_defaults",
-        lambda: {
-            "currentYear": "1448",
-            "currentTerm": "2",
-            "academic_year": "1448",
-            "term": "2",
-        },
-    )
+    save_defaults(1448, 2, 1448, 2)
 
     response = _client("optimized-api").get(_url(), {"baseline": OPTIMIZED_CURRENT_OFFERINGS})
 
@@ -426,13 +438,7 @@ def test_advisor_only_optimized_mode_uses_verified_section_snapshot_and_preserve
     assert payload["report"]["planning_baseline_kind"] == OPTIMIZED_CURRENT_OFFERINGS
     assert payload["report"]["planning_baseline"]["kind"] == OPTIMIZED_CURRENT_OFFERINGS
     assert payload["presentation"]["planning_baseline_kind"] == OPTIMIZED_CURRENT_OFFERINGS
-    optimized.assert_called_once_with(
-        STUDENT_ID,
-        1448,
-        2,
-        section_snapshot_academic_year=1448,
-        section_snapshot_term=2,
-    )
+    optimized.assert_called_once_with(STUDENT_ID, 1448, 2)
     normal.assert_not_called()
 
 
@@ -447,15 +453,7 @@ def test_optimized_export_uses_distinct_filename_and_source_label(portfolio_stud
         "core.portfolio_views.graduation_presentation_from_tool_results",
         Mock(return_value={"graph": {"extraNodes": []}}),
     )
-    monkeypatch.setattr(
-        "core.portfolio_views.load_defaults",
-        lambda: {
-            "currentYear": "1448",
-            "currentTerm": "2",
-            "academic_year": "1448",
-            "term": "2",
-        },
-    )
+    save_defaults(1448, 2, 1448, 2)
 
     response = _client("optimized-export").get(
         _export_url(), {"baseline": OPTIMIZED_CURRENT_OFFERINGS}

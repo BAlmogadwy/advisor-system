@@ -12,6 +12,7 @@ from core.models import (
     TermSection,
     TermSectionProgram,
 )
+from core.services import real_sections
 from core.services.course_identity import SharedCodes, normalize_course_name
 from core.services.eligibility import (
     evaluate_prerequisites,
@@ -22,13 +23,16 @@ from core.services.student_graduation import (
     DEFAULT_MAX_CREDITS_PER_TERM,
     REGISTERED_TIMETABLE,
     _course_term_positions,
+    _programme_plan_rows,
     build_graduation_report,
+    record_by_then,
 )
 from core.services.student_helpers import (
     get_program_prerequisites,
     get_student_passed_and_studying,
     normalize_code,
 )
+from core.services.student_plan import current_courses_will_be_done
 from core.services.student_sections import get_student_term_baseline, section_course_key
 from core.services.timetable_snapshots import Snapshot, SnapshotClass, effective_class
 
@@ -309,7 +313,7 @@ def compare_planner_graduation(
     section_ids = retained_ids | (
         {_section_id(mapping) for option in options for mapping in option["mappings"]} - {None}
     )
-    sections = TermSection.objects.filter(scenario__isnull=True).in_bulk(section_ids)
+    sections = real_sections.of_term(year, term).in_bulk(section_ids)
 
     student_row = (
         Student.objects.filter(student_id=student_id)
@@ -358,14 +362,28 @@ def compare_planner_graduation(
     }
     prerequisites = get_program_prerequisites(program) if program and plan else {}
     passed, studying = get_student_passed_and_studying(student_id) if plan else (set(), set())
-    earned = scenario_effective_credits(
-        student_row[1] if student_row else 0,
-        sum(plan[code][1] for code in passed & plan.keys()),
-    )
     query_cache: dict[object, object] = {
         ("graduation_student", student_id): student_row,
         ("passed_and_studying", student_id): (passed, studying),
     }
+    earned_by_then = int(student_row[1] or 0) if student_row else 0
+    if student_row and plan and current_courses_will_be_done(str(year), str(term)):
+        # What is being studied now is done when that term starts, and rests on nothing it adds.
+        passed, earned_by_then, _studied = record_by_then(
+            student_id,
+            year,
+            term,
+            program=str(program),
+            plan_rows=_programme_plan_rows(str(program), query_cache),
+            passed=passed,
+            earned=earned_by_then,
+            query_cache=query_cache,
+        )
+        studying = set()
+    earned = scenario_effective_credits(
+        earned_by_then,
+        sum(plan[code][1] for code in passed & plan.keys()),
+    )
     reports: dict[tuple[str, ...], dict] = {}
 
     def forecast(names: dict[str, str], *, factual: bool = False) -> tuple[dict, list[dict]]:

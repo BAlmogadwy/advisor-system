@@ -67,6 +67,7 @@ from core.services.exam_run_store import (
     audit_overwrite,
     overwrite_run,
 )
+from core.services.exam_sections import terms_to_show
 from core.services.job_runtime import HOLDER_EXAM_JOB, SolverBusy, solver_holder, solver_slot
 from core.services.job_runtime import shutting_down as _shutting_down
 
@@ -813,6 +814,7 @@ def result(job_id, *, user) -> tuple[int, dict]:
     # stands now: a colleague's later Save of it is what the page is shown.
     body["run_revision"] = run.revision
     body["saved_at"] = run.saved_at.isoformat()
+    body.update(terms_to_show(body))
     return 200, body
 
 

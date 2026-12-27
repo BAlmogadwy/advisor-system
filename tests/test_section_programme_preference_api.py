@@ -142,7 +142,12 @@ def test_a_section_this_scenario_does_not_own_is_marked_where_it_is_owned(http, 
     other = TimetableScenario.objects.create(name="Owner elsewhere")
     sections = [
         TermSection.objects.create(
-            course_key="ENGL214", course_code="ENGL214", course_number="214", section="M1"
+            academic_year="1448",
+            term="1",
+            course_key="ENGL214",
+            course_code="ENGL214",
+            course_number="214",
+            section="M1",
         ),
         TermSection.objects.create(
             scenario=other,
@@ -229,7 +234,12 @@ def test_placements_carry_the_mark_only_under_the_flag(http, board) -> None:
         preferred_programme="AI2"
     )
     global_section = TermSection.objects.create(
-        course_key="ENGL214", course_code="ENGL214", course_number="214", section="M1"
+        academic_year="1448",
+        term="1",
+        course_key="ENGL214",
+        course_code="ENGL214",
+        course_number="214",
+        section="M1",
     )
     SectionPlacement.objects.create(
         board=board_row,

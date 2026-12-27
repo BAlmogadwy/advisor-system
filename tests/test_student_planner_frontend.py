@@ -124,6 +124,20 @@ def test_the_page_as_a_student_uses_it(tmp_path: Path, language: str) -> None:
     )
 
 
+@pytest.mark.django_db
+def test_the_page_is_told_when_it_plans_the_term_after_the_running_one() -> None:
+    """Its sentences then say "next term": see the test of that name in the script's own."""
+    sp.build_world()
+    planned = int(sp.YEAR), int(sp.TERM)
+    html = {}
+    for running in (planned, (planned[0] - 1, planned[1])):
+        save_defaults(*planned, *running)
+        html[running == planned] = _Student(sp.SID, "en").html()
+
+    assert 'data-later="true"' in html[False]
+    assert "data-later" not in html[True]
+
+
 def test_the_week_both_sides_of_a_plan_are_drawn_with() -> None:
     _run("tests/frontend/plan-week.test.cjs")
 

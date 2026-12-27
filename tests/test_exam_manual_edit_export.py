@@ -13,7 +13,7 @@ from openpyxl import load_workbook
 from core import exam_views
 from core.models import Course, ExamTimetableRun, ProgrammeRequirement, Room, Student, StudentCourse
 from core.services import exam_timetable
-from tests.exam_source_factory import scraped_exam_registration
+from tests.exam_source_factory import EXAM_TERM, scraped_exam_registration
 from tests.test_exam_export_source import FUNDAMENTALS, PROGRAMMING
 from tests.test_exam_export_source import export_client as export_client
 from tests.test_exam_export_source import export_courses as export_courses
@@ -215,7 +215,7 @@ def test_check_save_export_agree_without_pinning_manual_moves(
         )
     monkeypatch.setattr(exam_timetable, "RUNTIME_DIR", tmp_path)
     scope = {"programs": ["AI", "AI2"], "sections": ["F"]}
-    _, metadata = exam_timetable.build_enrolled_sets_with_meta(**scope)
+    _, metadata = exam_timetable.build_enrolled_sets_with_meta(**scope, of=EXAM_TERM)
     code_by_name = {entry["course_name"]: code for code, entry in metadata.items()}
     programming = code_by_name[PROGRAMMING]
     fundamentals = code_by_name[FUNDAMENTALS]

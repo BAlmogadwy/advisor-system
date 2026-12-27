@@ -175,11 +175,19 @@ class OnlyShown(admin.ModelAdmin):
         return [(name, {**options, "description": note}), *rest]
 
 
+@admin.register(TermSection)
+class TermSectionAdmin(admin.ModelAdmin):
+    """The real sections of two terms carry one label: the list says of which term each is."""
+
+    list_display = ("course_key", "section", "academic_year", "term", "scenario")
+    list_filter = ("academic_year", "term")
+    search_fields = ("course_key", "section")
+
+
 admin.site.register(Student)
 admin.site.register(Course)
 admin.site.register(StudentCourse)
 admin.site.register(Prerequisite)
-admin.site.register(TermSection)
 admin.site.register(TermSectionMeeting)
 admin.site.register(StudentTermSection)
 admin.site.register(AuditLog)

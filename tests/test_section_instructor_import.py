@@ -74,8 +74,14 @@ def _row(
     return "<tr>" + "".join(f"<td>{c}</td>" for c in cells) + "</tr>"
 
 
-def _page(*rows: str) -> bytes:
-    return ("<html><body><table>" + "".join(rows) + "</table></body></html>").encode("utf-8")
+#: The page says of what term it is.
+_THIS_TERM = (
+    "<tr><td>الأول</td><td>:الفصل الدراسي</td><td>1448 هـ</td><td>:السنة الدراسية</td></tr>"
+)
+
+
+def _page(*rows: str, header: str = _THIS_TERM) -> bytes:
+    return f"<html><body><table>{header}{''.join(rows)}</table></body></html>".encode()
 
 
 # --------------------------------------------------------------------------
@@ -156,7 +162,7 @@ def test_summary_counts_are_per_section_not_per_row():
 def test_course_key_and_section_are_normalised_on_write():
     person = Instructor.objects.create(full_name="Dr A", normalised_name="dr a")
     link = SectionInstructor.objects.create(
-        course_key=" cs111 ", section=" m27 ", instructor=person
+        academic_year="1448", term="1", course_key=" cs111 ", section=" m27 ", instructor=person
     )
     link.refresh_from_db()
     assert link.course_key == "CS111"
@@ -169,17 +175,25 @@ def test_one_primary_per_global_section():
     the defect that migration 0035 fixed at course level."""
     a = Instructor.objects.create(full_name="Dr A", normalised_name="dr a")
     b = Instructor.objects.create(full_name="Dr B", normalised_name="dr b")
-    SectionInstructor.objects.create(course_key="CS111", section="M27", instructor=a)
+    SectionInstructor.objects.create(
+        academic_year="1448", term="1", course_key="CS111", section="M27", instructor=a
+    )
     with pytest.raises(IntegrityError), transaction.atomic():
-        SectionInstructor.objects.create(course_key="CS111", section="M27", instructor=b)
+        SectionInstructor.objects.create(
+            academic_year="1448", term="1", course_key="CS111", section="M27", instructor=b
+        )
 
 
 @pytest.mark.django_db
 def test_a_second_non_primary_instructor_is_allowed():
     a = Instructor.objects.create(full_name="Dr A", normalised_name="dr a")
     b = Instructor.objects.create(full_name="Dr B", normalised_name="dr b")
-    SectionInstructor.objects.create(course_key="CS111", section="M27", instructor=a)
-    SectionInstructor.objects.create(course_key="CS111", section="M27", instructor=b, role="co")
+    SectionInstructor.objects.create(
+        academic_year="1448", term="1", course_key="CS111", section="M27", instructor=a
+    )
+    SectionInstructor.objects.create(
+        academic_year="1448", term="1", course_key="CS111", section="M27", instructor=b, role="co"
+    )
     assert SectionInstructor.objects.filter(course_key="CS111", section="M27").count() == 2
 
 
@@ -188,16 +202,27 @@ def test_the_same_person_cannot_be_linked_twice_to_one_global_section():
     """A plain unique constraint would NOT enforce this: ``scenario`` is nullable
     and SQL treats NULLs as distinct.  The partial index is what makes it hold."""
     a = Instructor.objects.create(full_name="Dr A", normalised_name="dr a")
-    SectionInstructor.objects.create(course_key="CS111", section="M27", instructor=a)
+    SectionInstructor.objects.create(
+        academic_year="1448", term="1", course_key="CS111", section="M27", instructor=a
+    )
     with pytest.raises(IntegrityError), transaction.atomic():
-        SectionInstructor.objects.create(course_key="CS111", section="M27", instructor=a, role="co")
+        SectionInstructor.objects.create(
+            academic_year="1448",
+            term="1",
+            course_key="CS111",
+            section="M27",
+            instructor=a,
+            role="co",
+        )
 
 
 @pytest.mark.django_db
 def test_a_scenario_section_is_independent_of_the_global_one():
     a = Instructor.objects.create(full_name="Dr A", normalised_name="dr a")
     scenario = TimetableScenario.objects.create(name="s1")
-    SectionInstructor.objects.create(course_key="CS111", section="M27", instructor=a)
+    SectionInstructor.objects.create(
+        academic_year="1448", term="1", course_key="CS111", section="M27", instructor=a
+    )
     SectionInstructor.objects.create(
         scenario=scenario, course_key="CS111", section="M27", instructor=a
     )
@@ -210,9 +235,16 @@ def test_an_assignment_survives_deletion_of_the_section_row():
     rows; an assignment must not be collateral damage of any of them."""
     a = Instructor.objects.create(full_name="Dr A", normalised_name="dr a")
     ts = TermSection.objects.create(
-        course_code="CS", course_number="111", course_key="CS111", section="M27"
+        academic_year="1448",
+        term="1",
+        course_code="CS",
+        course_number="111",
+        course_key="CS111",
+        section="M27",
     )
-    SectionInstructor.objects.create(course_key="CS111", section="M27", instructor=a)
+    SectionInstructor.objects.create(
+        academic_year="1448", term="1", course_key="CS111", section="M27", instructor=a
+    )
     ts.delete()
     assert SectionInstructor.objects.filter(course_key="CS111", section="M27").exists()
 
@@ -325,7 +357,12 @@ def test_import_touches_nothing_else(report):
     broke": it is that the import writes to exactly two tables and no others.
     """
     ts = TermSection.objects.create(
-        course_code="CS", course_number="111", course_key="CS111", section="M27"
+        academic_year="1448",
+        term="1",
+        course_code="CS",
+        course_number="111",
+        course_key="CS111",
+        section="M27",
     )
     TermSectionMeeting.objects.create(
         term_section=ts, day="SUN", start_time="10:30", end_time="11:45", room="A1"
@@ -467,7 +504,9 @@ def test_blank_identity_is_rejected(field):
     a = Instructor.objects.create(full_name="Dr A", normalised_name="dr a")
     kwargs = {"course_key": "CS111", "section": "M27", field: "   "}
     with pytest.raises(IntegrityError), transaction.atomic():
-        SectionInstructor.objects.bulk_create([SectionInstructor(instructor=a, **kwargs)])
+        SectionInstructor.objects.bulk_create(
+            [SectionInstructor(academic_year="1448", term="1", instructor=a, **kwargs)]
+        )
 
 
 @pytest.mark.django_db
@@ -478,10 +517,16 @@ def test_bulk_create_cannot_bypass_normalisation():
     have sat beside the canonical row as a second primary.
     """
     a = Instructor.objects.create(full_name="Dr A", normalised_name="dr a")
-    SectionInstructor.objects.create(course_key="CS111", section="M27", instructor=a)
+    SectionInstructor.objects.create(
+        academic_year="1448", term="1", course_key="CS111", section="M27", instructor=a
+    )
     with pytest.raises(IntegrityError), transaction.atomic():
         SectionInstructor.objects.bulk_create(
-            [SectionInstructor(course_key="cs111", section="m27", instructor=a)]
+            [
+                SectionInstructor(
+                    academic_year="1448", term="1", course_key="cs111", section="m27", instructor=a
+                )
+            ]
         )
 
 
@@ -492,7 +537,16 @@ def test_an_invalid_role_is_rejected_by_the_database():
     a = Instructor.objects.create(full_name="Dr A", normalised_name="dr a")
     with pytest.raises(IntegrityError), transaction.atomic():
         SectionInstructor.objects.bulk_create(
-            [SectionInstructor(course_key="CS111", section="M27", instructor=a, role="Primary")]
+            [
+                SectionInstructor(
+                    academic_year="1448",
+                    term="1",
+                    course_key="CS111",
+                    section="M27",
+                    instructor=a,
+                    role="Primary",
+                )
+            ]
         )
 
 
@@ -500,7 +554,7 @@ def test_an_invalid_role_is_rejected_by_the_database():
 def test_role_is_normalised_on_save():
     a = Instructor.objects.create(full_name="Dr A", normalised_name="dr a")
     link = SectionInstructor.objects.create(
-        course_key="CS111", section="M27", instructor=a, role=" CO "
+        academic_year="1448", term="1", course_key="CS111", section="M27", instructor=a, role=" CO "
     )
     link.refresh_from_db()
     assert link.role == "co"
@@ -556,7 +610,12 @@ def test_promoting_an_existing_co_instructor_does_not_crash(report, tmp_path):
     call_command("import_section_instructors", "--file", report, stdout=io.StringIO())
     newcomer = Instructor.objects.create(full_name="Dr New", normalised_name="dr new")
     SectionInstructor.objects.create(
-        course_key="CS111", section="M27", instructor=newcomer, role="co"
+        academic_year="1448",
+        term="1",
+        course_key="CS111",
+        section="M27",
+        instructor=newcomer,
+        role="co",
     )
     promoted = tmp_path / "promoted.html"
     promoted.write_bytes(_page(_row(section="M27", instructor="Dr New")))
@@ -669,7 +728,12 @@ def test_only_known_sections_imports_nothing_for_sections_we_lack(report):
     nothing more to give".
     """
     TermSection.objects.create(
-        course_code="CS", course_number="111", course_key="CS111", section="M27"
+        academic_year="1448",
+        term="1",
+        course_code="CS",
+        course_number="111",
+        course_key="CS111",
+        section="M27",
     )
     out = io.StringIO()
     call_command(
@@ -683,7 +747,12 @@ def test_only_known_sections_imports_nothing_for_sections_we_lack(report):
 def test_only_known_sections_still_writes_no_meetings(report):
     """The explicit instruction: match sections, take instructors, touch nothing else."""
     ts = TermSection.objects.create(
-        course_code="CS", course_number="111", course_key="CS111", section="M27"
+        academic_year="1448",
+        term="1",
+        course_code="CS",
+        course_number="111",
+        course_key="CS111",
+        section="M27",
     )
     TermSectionMeeting.objects.create(
         term_section=ts, day="SUN", start_time="10:30", end_time="11:45", room="A1"

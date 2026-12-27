@@ -216,7 +216,7 @@
               <option value="">{% if LANGUAGE_CODE == 'ar' %}اختر مقررًا لإضافته…{% else %}Select a course to add…{% endif %}</option>
               {% for option in graduation_plan_options %}
               <option value="{{ option.code }}"{% if not option.selectable %} disabled{% endif %}>
-                {% if option.term %}{% if LANGUAGE_CODE == 'ar' %}الفصل{% else %}Term{% endif %} {{ option.term }} · {% endif %}{% for e in option.electives %}{% if not forloop.first %} / {% endif %}{{ e.course_code }}{% empty %}{{ option.code }}{% endfor %} · {{ option.name }} · {{ option.credits }} {% if LANGUAGE_CODE == 'ar' %}ساعات{% else %}cr{% endif %}{% if option.status == 'passed' %} · {% if LANGUAGE_CODE == 'ar' %}مجتاز{% else %}Passed{% endif %}{% elif option.status == 'starting_source' %} · {% if LANGUAGE_CODE == 'ar' %}موجود في المصدر{% else %}Already in source{% endif %}{% elif option.status == 'elective_placeholder' %} · {% if LANGUAGE_CODE == 'ar' %}خانة اختيارية{% else %}Elective placeholder{% endif %}{% endif %}
+                {% if option.term %}{% if LANGUAGE_CODE == 'ar' %}الفصل{% else %}Term{% endif %} {{ option.term }} · {% endif %}{% for e in option.electives %}{% if not forloop.first %} / {% endif %}{{ e.course_code }}{% empty %}{{ option.code }}{% endfor %} · {{ option.name }} · {{ option.credits }} {% if LANGUAGE_CODE == 'ar' %}ساعات{% else %}cr{% endif %}{% if option.status == 'passed' %} · {% if LANGUAGE_CODE == 'ar' %}مجتاز{% else %}Passed{% endif %}{% elif option.status == 'starting_source' %} · {% if LANGUAGE_CODE == 'ar' %}موجود في المصدر{% else %}Already in source{% endif %}{% elif option.status == 'studied_now' %} · {% if LANGUAGE_CODE == 'ar' %}يدرسه الآن{% else %}Being taken now{% endif %}{% elif option.status == 'elective_placeholder' %} · {% if LANGUAGE_CODE == 'ar' %}خانة اختيارية{% else %}Elective placeholder{% endif %}{% endif %}
               </option>
               {% endfor %}
             </select>
@@ -276,6 +276,7 @@
           {% elif error.kind == 'MUST_HAVE_COURSE_NOT_IN_PLAN' %}{% if LANGUAGE_CODE == 'ar' %}المقرر {{ error.course_code }} ليس ضمن خطة الطالب.{% else %}{{ error.course_code }} is not in this student's degree plan.{% endif %}
           {% elif error.kind == 'ELECTIVE_PLACEHOLDER_NOT_A_COURSE' %}{% if LANGUAGE_CODE == 'ar' %}{{ error.course_code }} خانة اختيارية وليست مقررًا محددًا.{% else %}{{ error.course_code }} is an elective placeholder, not a concrete course.{% endif %}
           {% elif error.kind == 'ALREADY_PASSED' %}{% if LANGUAGE_CODE == 'ar' %}الطالب اجتاز {{ error.course_code }} بالفعل.{% else %}The student has already passed {{ error.course_code }}.{% endif %}
+          {% elif error.kind == 'ALREADY_STUDYING' %}{% if LANGUAGE_CODE == 'ar' %}يدرس الطالب {{ error.course_code }} الآن، وهو مفترض الاجتياز قبل فصل البداية.{% else %}{{ error.course_code }} is being taken now, and is assumed passed before the starting term.{% endif %}
           {% elif error.kind == 'SCENARIO_EXCEEDS_CREDIT_CAP' %}{% if LANGUAGE_CODE == 'ar' %}يتجاوز السيناريو الحد البالغ {{ error.maximum }} ساعة.{% else %}The scenario exceeds the {{ error.maximum }}-credit limit.{% endif %}
           {% elif error.kind == 'MUST_HAVE_COURSES_EXCEED_CREDIT_CAP' %}{% if LANGUAGE_CODE == 'ar' %}تتجاوز المقررات الإلزامية ومتطلباتها وحدها الحد البالغ {{ error.maximum }} ساعة، لذلك لا يمكن إزاحة مقررات أخرى لحل ذلك.{% else %}The must-have courses and their prerequisites alone exceed the {{ error.maximum }}-credit limit, so displacing other courses cannot make the scenario fit.{% endif %}
           {% elif error.kind == 'ADDED_COURSE_PREREQUISITES_UNMET' or error.kind == 'MUST_HAVE_PREREQUISITES_UNMET' %}{% if LANGUAGE_CODE == 'ar' %}متطلبات {{ error.course_code }} غير مستوفاة: {% else %}Prerequisites for {{ error.course_code }} are not met: {% endif %}{% for code in error.missing_prerequisites %}<bdi dir="ltr">{{ code }}</bdi>{% if not forloop.last %}, {% endif %}{% endfor %}
@@ -364,6 +365,10 @@
           {% endif %}
         </dl>
       </div>
+      {% if grad.studied_before_planning_baseline.courses %}
+        <p class="ap-grad-muted mt-2" id="agStudiedNow">{% if LANGUAGE_CODE == 'ar' %}مقررات الفصل <bdi dir="ltr">{{ grad.studied_before_planning_baseline.academic_year }}/{{ grad.studied_before_planning_baseline.term }}</bdi> التي يدرسها الطالب الآن مفترضة الاجتياز قبل فصل البداية:{% else %}The courses being taken now, in <bdi dir="ltr">{{ grad.studied_before_planning_baseline.academic_year }}/{{ grad.studied_before_planning_baseline.term }}</bdi>, are assumed passed before the starting term:{% endif %}
+          {% for course in grad.studied_before_planning_baseline.courses %}{% if not forloop.first %} · {% endif %}{% include "core/partials/_course_code.html" with c=course only %}{% endfor %}</p>
+      {% endif %}
       <h4>{% if LANGUAGE_CODE == 'ar' %}مقررات فصل البداية المفترض اجتيازها{% else %}Starting-term courses assumed passed{% endif %}</h4>
       {% if grad.planning_baseline_courses_assumed_passed %}
         <ul class="ap-grad-course-list">

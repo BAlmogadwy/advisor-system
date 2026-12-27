@@ -66,7 +66,7 @@ from core.models import (
     TimetableFeedbackPoint,
     TimetableFeedbackReason,
 )
-from core.services import rate_limit
+from core.services import rate_limit, real_sections
 from core.services.course_identity import planner_course_key
 from core.services.eligibility import evaluate_prerequisites
 from core.services.planner_drafts import planning_term
@@ -271,8 +271,10 @@ def _requirements(programme: str) -> dict[str, ProgrammeRequirement]:
     return out
 
 
-def _recorded_names(codes: Iterable[str]) -> dict[str, set[str]]:
-    """Every distinct name each bare code is recorded under, across GLOBAL sections."""
+def _recorded_names(
+    codes: Iterable[str], academic_year: object, term: object
+) -> dict[str, set[str]]:
+    """Every distinct name each bare code is recorded under, across the term's real sections."""
     wanted = {normalize_code(code) for code in codes if normalize_code(code)}
     if not wanted:
         return {}
@@ -280,9 +282,11 @@ def _recorded_names(codes: Iterable[str]) -> dict[str, set[str]]:
     for code in sorted(wanted):
         predicate |= Q(course_key__iexact=code)
     names: dict[str, set[str]] = defaultdict(set)
-    for raw_key, raw_name in TermSection.objects.filter(
-        predicate, scenario__isnull=True
-    ).values_list("course_key", "course_name"):
+    for raw_key, raw_name in (
+        real_sections.of_term(academic_year, term)
+        .filter(predicate)
+        .values_list("course_key", "course_name")
+    ):
         code = normalize_code(raw_key)
         name = _normalise_name(raw_name)
         if code in wanted and name:
@@ -304,7 +308,7 @@ def seen_sections(
 
     codes = {normalize_code(rows[0].get("course_code")) for rows in by_section.values()}
     requirements = _requirements(programme)
-    recorded = _recorded_names(codes)
+    recorded = _recorded_names(codes, timetable.academic_year, timetable.term)
     shown = {section_id: rows[0] for section_id, rows in by_section.items()}
     if language == "ar":
         shown = dict(
@@ -474,8 +478,10 @@ def validate_point_snapshot(snapshot: dict[str, Any]) -> None:
 # ---------------------------------------------------------------------------
 
 
-def catalogue_sections_for(student_id: int, programme: str) -> list[TermSection]:
-    """Global sections the student could take: their programme's, their cohort's,
+def catalogue_sections_for(
+    student_id: int, programme: str, academic_year: object, term: object
+) -> list[TermSection]:
+    """The term's sections the student could take: their programme's, their cohort's,
     and only those with a complete meeting time. The planner's own catalogue rule.
 
     A student whose cohort is not recorded is offered nothing: guessing a cohort
@@ -486,7 +492,7 @@ def catalogue_sections_for(student_id: int, programme: str) -> list[TermSection]
     except UnknownStudentGender:
         return []
     sections = (
-        filter_sections_for_program(TermSection.objects.filter(scenario__isnull=True), programme)
+        filter_sections_for_program(real_sections.of_term(academic_year, term), programme)
         .filter(gender_section_filter(gender))
         .prefetch_related("meetings")
         .order_by("course_key", "section")
@@ -499,7 +505,7 @@ def catalogue_sections_for(student_id: int, programme: str) -> list[TermSection]
 
 
 def alternative_sections_for(
-    student_id: int, programme: str, anchor: SeenSection
+    student_id: int, programme: str, anchor: SeenSection, academic_year: object, term: object
 ) -> list[TermSection]:
     """The other sections of the anchor's course the student could take instead.
 
@@ -510,7 +516,7 @@ def alternative_sections_for(
     """
     return [
         section
-        for section in catalogue_sections_for(student_id, programme)
+        for section in catalogue_sections_for(student_id, programme, academic_year, term)
         if section.pk != anchor.term_section_id
         and section_course_identity(section_course_key(section), section.course_name)
         == anchor.section_course_identity
@@ -629,13 +635,15 @@ def _requested_section(
     programme: str,
     anchor: SeenSection,
     requested_id: object,
+    academic_year: object,
+    term: object,
 ) -> TermSection:
     """One of the alternatives the form offered for this anchor, or NOT_OFFERED."""
     text = str(requested_id).strip()
     if not text.isdecimal():
         raise FeedbackRefused("NOT_OFFERED")
     wanted = int(text)
-    for section in alternative_sections_for(student_id, programme, anchor):
+    for section in alternative_sections_for(student_id, programme, anchor, academic_year, term):
         if section.pk != wanted:
             continue
         try:
@@ -902,13 +910,18 @@ def submit_point(
             programme=programme,
             anchor=anchor_section,
             requested_id=requested_term_section_id,
+            academic_year=academic_year,
+            term=term,
         )
     if wants_course:
         if reason != R.MISSING_COURSE:
             raise FeedbackRefused("NOT_OFFERED")
         requested_code = normalize_code(requested_course_key)
         candidates = missing_course_candidates(
-            student_id, programme, timetable, catalogue_sections_for(student_id, programme)
+            student_id,
+            programme,
+            timetable,
+            catalogue_sections_for(student_id, programme, academic_year, term),
         )
         candidate = next((c for c in candidates if c["course_key"] == requested_code), None)
         if candidate is None:

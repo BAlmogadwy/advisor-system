@@ -311,7 +311,9 @@ def replace_mappings(year: Any, term: Any, program: Any, mappings: Any) -> dict[
                 ]
             )
         from core.services.reporting import clear_aggregate_cache
+        from core.services.section_programmes import give_electives_their_sections
 
+        give_electives_their_sections(year, term, program)
         transaction.on_commit(clear_aggregate_cache)
         return {
             "ok": True,

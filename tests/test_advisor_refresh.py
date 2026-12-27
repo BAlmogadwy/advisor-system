@@ -10,13 +10,13 @@ from __future__ import annotations
 
 import pytest
 
-from core.management.commands.scrape_students import _process_student
 from core.models import AcademicAdvisor, Student
 from core.services.advisors import stored_advisor_for_portal_name
 from core.services.student_delta import advisor_identity
 from core.services.student_parser import parse_timetable_info
 from tests.test_scrape_student_course_transitions import (
     _STUDENT_ID,
+    _process_student,
     _seed_existing_course,
     _study_html,
     _timetable_html,

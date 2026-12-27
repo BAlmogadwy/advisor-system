@@ -61,7 +61,9 @@ def teacher(name: str, side: str = "", department: str = "CS") -> Instructor:
         department=department,
     )
     if side:
-        SectionInstructor.objects.create(course_key="CS111", section=f"{side}1", instructor=row)
+        SectionInstructor.objects.create(
+            academic_year="1448", term="1", course_key="CS111", section=f"{side}1", instructor=row
+        )
     return row
 
 

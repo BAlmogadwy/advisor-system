@@ -143,6 +143,8 @@ def test_registered_passed_retake_does_not_count_twice_toward_hour_gate():
     )
     StudentCourse.objects.create(student=student, course=retake, status="passed")
     section = TermSection.objects.create(
+        academic_year="1448",
+        term="1",
         course_code="GRT101",
         course_number="GRT101",
         course_key="GRT101",
@@ -243,6 +245,8 @@ def test_plan_credits_survive_a_registrar_total_that_undercounts_a_passed_course
     )
     StudentCourse.objects.create(student=student, course=undercounted, status="passed")
     section = TermSection.objects.create(
+        academic_year="1448",
+        term="1",
         course_code="ZSG201",
         course_number="ZSG201",
         course_key="ZSG201",

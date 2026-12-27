@@ -117,16 +117,6 @@ def test_pins_are_compared_as_a_set_not_as_a_list():
     assert refused.value.field == "pinned"
 
 
-def test_the_term_comes_from_the_section_rows():
-    run = saved_run({"AA101": ("W1-Sun", "08:00-10:00")})
-    assert adding.source_term(run) == {("1448", "1")}
-    for entry in run["schedule"]:
-        entry["term"] = "5"  # the stray study-plan term of older runs
-    assert not adding.term_changed(run, ("1448", "1"))
-    assert adding.term_changed(run, ("1449", "1"))
-    assert not adding.term_changed(run, None)
-
-
 # ── rooms kept where nothing changed ─────────────────────────────────────────
 
 ROOMS = [

@@ -25,6 +25,7 @@ from core.services.timetable_board_persistence import (
     snapshot_scenario,
     sync_meetings_from_placements,
 )
+from tests.section_terms import term_of
 
 
 def _make_section(
@@ -42,8 +43,10 @@ def _make_section(
     global_section: bool = False,
 ) -> TermSection:
     """Create a section with one placement and one matching meeting."""
+    owner = None if global_section else scenario
     ts = TermSection.objects.create(
-        scenario=None if global_section else scenario,
+        scenario=owner,
+        **term_of(owner),
         course_code=course,
         course_number=course,
         course_key=course,

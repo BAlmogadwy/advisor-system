@@ -312,9 +312,11 @@ def _list_rows(
         gone = TimetableRequest.objects.filter(pk__in=named).filter(service.handler_gone_q())
         named -= set(gone.values_list("pk", flat=True))
     today = timezone.localdate(now)
+    planned = planning_term()
     rows = []
     for case in cases:
         student = students.get(case.student_id)
+        its_term = (str(case.academic_year), str(case.term))
         changes = list(case.changes.all())
         report = reports.get(case.pk)
         hours_now, hours_after = _hours(case, changes, report)
@@ -341,6 +343,8 @@ def _list_rows(
                 "hours_now": hours_now,
                 "hours_after": hours_after,
                 "check": _verdict(case, changes, report, language),
+                # The page is headed by the term being planned: a request for another says so.
+                "term": "" if its_term == planned else copy.term_text(*its_term, language),
                 "sent": _date(case.created_at),
                 "ago": scopy.ago_text(
                     max(0, (today - timezone.localdate(case.created_at)).days), language

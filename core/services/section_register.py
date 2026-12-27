@@ -33,6 +33,7 @@ from core.models import (
     StudentTermSection,
     TermSection,
 )
+from core.services import real_sections
 from core.services.class_week import Meeting, TimedSection, label_order, read_meetings
 from core.services.course_identity import SharedCodes, registrar_course_name
 from core.services.mapped_electives import elective_codes
@@ -137,7 +138,7 @@ class Register:
         self._names: dict[str, tuple[str, str]] = {}
         self._tied: dict[str, bool] = {}
         self._open: dict[tuple[int, str, str], bool] = {}
-        self._shared = SharedCodes(term=(self.academic_year, self.term))
+        self._shared = SharedCodes()
 
     # -- sections ---------------------------------------------------------------
 
@@ -168,7 +169,7 @@ class Register:
         """
         named: dict[str, dict[str, list[int]]] = defaultdict(lambda: defaultdict(list))
         running = self.students_in
-        for row in TermSection.objects.filter(scenario__isnull=True).only(
+        for row in real_sections.of_term(self.academic_year, self.term).only(
             "id", "course_key", "course_code", "course_number", "course_name"
         ):
             if row.pk in running and (key := section_course_key(row)):
