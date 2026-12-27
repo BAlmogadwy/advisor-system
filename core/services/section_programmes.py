@@ -1,12 +1,21 @@
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections import defaultdict
+from collections.abc import Iterable, Mapping
 
 from django.db.models import Q, QuerySet
 
-from core.models import Student, StudentTermSection, TermSectionProgram
+from core.models import (
+    ElectiveTermMapping,
+    ProgrammeRequirement,
+    Student,
+    StudentTermSection,
+    TermSectionProgram,
+)
 from core.services import real_sections
-from core.services.course_identity import SharedCodes
+from core.services.course_identity import SharedCodes, name_in_arabic, registrar_course_name
+from core.services.elective_validation import programme_variants
+from core.services.student_helpers import normalize_code
 
 
 def normalize_section_program(value: object) -> str:
@@ -15,6 +24,61 @@ def normalize_section_program(value: object) -> str:
     if len(program) > 32:
         raise ValueError("Programme code cannot exceed 32 characters")
     return program
+
+
+def is_the_course(section_name: object, name_in_plan: object) -> bool:
+    """CS111, CS112 and PHYS103 are two courses each: the plan must mean this one."""
+    arabic = name_in_arabic(name_in_plan)
+    return not arabic or registrar_course_name(arabic) == registrar_course_name(section_name)
+
+
+def plans_of_electives(
+    year: object, term: object, program: object = None
+) -> Mapping[str, list[tuple[str, str]]]:
+    """Course code to (programme, the course's name), for the courses mapped to an elective of
+    that term, all of them or those of one programme. A new plan goes by the mapping of the old
+    one: what is mapped for AI is for AI2 too.
+    """
+    plans = {
+        normalize_section_program(plan)
+        for plan in ProgrammeRequirement.objects.values_list("program", flat=True).distinct()
+    }
+    found: dict[str, list[tuple[str, str]]] = defaultdict(list)
+    for owner, code, name in ElectiveTermMapping.objects.filter(
+        academic_year=str(year), term=int(str(term))
+    ).values_list("programme", "elective__course_code", "elective__course_name"):
+        owner = normalize_section_program(owner)
+        if program is None or owner == normalize_section_program(program):
+            for plan in {owner} | {plan for plan in plans if owner in programme_variants(plan)}:
+                found[normalize_code(code)].append((plan, name or ""))
+    return found
+
+
+def give_electives_their_sections(year: object, term: object, program: object) -> None:
+    """A real section of the term is for the plans that take its course as an elective.
+
+    A section gets its programmes when the college's page is stored, and the department may map
+    its electives weeks after that. What a section has stays: a course taken off the list is not
+    offered, whatever its sections say.
+    """
+    plans = plans_of_electives(year, term, program)
+    links = {
+        (section_id, plan)
+        for section_id, code, name in real_sections.of_term(year, term).values_list(
+            "pk", "course_key", "course_name"
+        )
+        for plan, called in plans.get(normalize_code(code), ())
+        if is_the_course(name, called)
+    }
+    TermSectionProgram.objects.bulk_create(
+        [
+            TermSectionProgram(term_section_id=section_id, program=plan, assignment_source="import")
+            for section_id, plan in sorted(links)
+        ],
+        update_conflicts=True,
+        unique_fields=["term_section", "program"],
+        update_fields=["assignment_source"],
+    )
 
 
 def filter_sections_for_program(

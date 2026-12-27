@@ -36,7 +36,6 @@ from typing import Any
 from django.db import transaction
 
 from core.models import (
-    ElectiveTermMapping,
     Instructor,
     ProgrammeRequirement,
     StudentTermSection,
@@ -45,14 +44,18 @@ from core.models import (
     TermSectionProgram,
 )
 from core.services import people_names, real_sections
-from core.services.course_identity import name_in_arabic, registrar_course_name
+from core.services.course_identity import registrar_course_name
 from core.services.faculty_sections_import import (
     FacultySectionRow,
     PageHeader,
     parse_college_page,
 )
 from core.services.people_names import KNOWN, NEW, QUESTION, TEACHER, Found, Incoming
-from core.services.section_programmes import normalize_section_program
+from core.services.section_programmes import (
+    is_the_course,
+    normalize_section_program,
+    plans_of_electives,
+)
 from core.services.section_snapshot_guard import section_snapshot_operation_guard
 from core.services.student_helpers import normalize_code
 from core.services.student_sections import section_gender
@@ -212,19 +215,9 @@ def _programmes_of(header: PageHeader, codes: Iterable[str]) -> Mapping[str, lis
     ):
         if normalize_code(code) in wanted:
             found[normalize_code(code)].append((normalize_section_program(program), name or ""))
-    mapped = ElectiveTermMapping.objects.filter(academic_year=str(header.year), term=header.term)
-    for program, code, name in mapped.values_list(
-        "programme", "elective__course_code", "elective__course_name"
-    ):
-        if normalize_code(code) in wanted:
-            found[normalize_code(code)].append((normalize_section_program(program), name or ""))
+    for code, plans in plans_of_electives(header.year, header.term).items():
+        found[code] += plans
     return found
-
-
-def _serves(name_on_page: str, name_in_plan: str) -> bool:
-    """CS111, CS112 and PHYS103 are two courses each: the plan must mean this one."""
-    arabic = name_in_arabic(name_in_plan)
-    return not arabic or registrar_course_name(arabic) == registrar_course_name(name_on_page)
 
 
 def _compare(page: CollegePage) -> _Plan:
@@ -260,7 +253,7 @@ def _compare(page: CollegePage) -> _Plan:
         served = {
             program
             for program, name in plans.get(row.course_key, ())
-            if program and _serves(row.course_name, name)
+            if program and is_the_course(row.course_name, name)
         }
         lines.append(
             _Line(
