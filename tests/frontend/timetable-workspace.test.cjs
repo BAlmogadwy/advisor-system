@@ -6143,11 +6143,11 @@ test('M15 the gate’s first condition wins for Move; the note gives the first h
   refresh = null;
   await refreshing;
   assert.deepEqual([moveAlert(n), moveNote(n)], ['', [false, 'Chosen: No clash found']]);
-  // The keys line says what M does, in both languages, before R.
+  // The keys line says what M and T do, in both languages, before R.
   const keys = /<p id="twGridKeys"[^>]*>{% if LANGUAGE_CODE == 'ar' %}([^{]*){% else %}([^{]*){% endif %}<\/p>/.exec(template);
   assert.ok(keys, 'the keys line, with its two languages');
-  assert.match(keys[1], / · Esc: إلغاء التحديد · M: النقل · R: تغيير القاعة · L: المسار · G: المجموعة$/);
-  assert.match(keys[2], / · Esc: clear the selection · M: move · R: change the room · L: lane · G: group$/);
+  assert.match(keys[1], / · Esc: إلغاء التحديد · M: النقل · T: تغيير الوقت · R: تغيير القاعة · L: المسار · G: المجموعة$/);
+  assert.match(keys[2], / · Esc: clear the selection · M: move · T: change the time · R: change the room · L: lane · G: group$/);
 });
 
 test('M16 the pattern chooser gives the keyboard back where it was opened: a list row drawn again meanwhile is the list’s, never the board’s', async t => {

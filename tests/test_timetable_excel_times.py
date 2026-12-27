@@ -14,7 +14,9 @@ packed by time (no student demand is stored) and as the level's student groups.
 * XT5 a class that holds no room itself prints the room of its own meeting, not
   of another one its section has that day;
 * XT6 the name of a room can be read on its table: a lab's is dark on its light
-  fill, a lecture room's white on its green.
+  fill, a lecture room's white on its green;
+* XT7 a class that starts a few minutes off its slot is in its slot's column and
+  prints its own time, on every sheet.
 """
 
 from __future__ import annotations
@@ -198,6 +200,40 @@ def test_the_time_a_class_prints() -> None:
     assert (own_time(lab, second), own_time(odd, first)) == ("", "")
     assert own_time(lab, first) == "09:00-10:40"
     assert own_time(lab, None) == "09:00-10:40"  # a merged cell has no heading
+
+
+# ── XT7: a few minutes off its slot ───────────────────────────────────────────
+
+
+@every_export
+def test_a_class_a_few_minutes_off_its_slot_is_in_its_column_with_its_time(kind) -> None:
+    """A lecture and a lab, before and after they start off their slots: the same
+    columns on every sheet, and their real times. Mutation: find it by its start."""
+    made = _timetable(
+        {"CS111 S1": "SUN 09:00-10:15 R1, TUE 09:00-10:15 R1", "CS211 S1": "SUN 13:00-14:40 R2"},
+        grouped=kind == BY_GROUP,
+    )
+
+    def columns(workbook) -> dict[str, list[int]]:
+        sheets = (SHEET, "Rooms", "Instructors")
+        return {name: sorted(_day_cells(workbook[name], "Sunday")) for name in sheets}
+
+    regular = columns(_workbook(made, kind))
+    for slot, start, end in (("09:00", "08:50", "10:05"), ("13:00", "13:15", "14:55")):
+        SectionPlacement.objects.filter(day="SUN", start_time=slot).update(
+            start_time=start, end_time=end, own_start=start, regular_start=slot
+        )
+    workbook = _workbook(made, kind)
+
+    assert columns(workbook) == regular
+    reports = _read(workbook, made, kind)
+    assert [fault for report in reports.values() for fault in report.faults()] == []
+    assert [report.compared for report in reports.values()] == [3, 3, 3]
+    for name in regular:
+        cells = [cell for row in workbook[name].iter_rows() for cell in row]
+        written = " ".join(str(cell.value) for cell in cells if cell.value)
+        assert "08:50-10:05" in written and "13:15-14:55" in written, name
+        assert "time slots: " not in written, name
 
 
 # ── XT2: no class is left out ────────────────────────────────────────────────

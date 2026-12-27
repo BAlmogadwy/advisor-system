@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
 const { JSDOM } = require('jsdom');
+const { loadSharedUtils } = require('./shared-utils-harness.cjs');
 const root = path.join(__dirname, '../..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 const strip = html => html.replace(/{%[\s\S]*?%}/g, '').replace(/{{[\s\S]*?}}/g, '');
@@ -29,6 +30,7 @@ async function harness(t, intercept = () => undefined) {
   w.eval("const LANGUAGE_CODE = 'en';");
   w._injectCsrf = value => value;
   w.esc = value => String(value ?? '').replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character]));
+  w.safeHtml = loadSharedUtils().safeHtml;
   w.debounce = callback => callback;
   w.notify = Object.fromEntries(['error', 'warning', 'success'].map(type => [type, text => notices.push({ type, text })]));
   w.dlg = { confirm: async () => false };

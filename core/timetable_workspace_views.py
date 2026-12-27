@@ -161,6 +161,7 @@ from core.services.timetable_own_times import (
     preview_change,
     restore,
     stored_start,
+    unlocked_count,
     write_change,
 )
 from core.services.timetable_plan_lens import build_scenario_plan_lens
@@ -1684,7 +1685,9 @@ def tw_scenario_copy_view(request: HttpRequest, scenario_id: int) -> JsonRespons
 @login_required(login_url="login")
 @require_GET
 def tw_scenario_detail_view(request: HttpRequest, scenario_id: int) -> JsonResponse:
-    """Return the full detail of a single scenario."""
+    """Return the full detail of a single scenario, and how many of its classes start
+    off their regular slot with no lock (``own_times_unlocked``): an optimiser run puts
+    them back, and the pages say so before they start one."""
     deny = _require_general_advisor(request)
     if deny:
         return deny
@@ -1703,7 +1706,13 @@ def tw_scenario_detail_view(request: HttpRequest, scenario_id: int) -> JsonRespo
         if job is not None:
             active_job = serialize_planner_job(job)
     shown = _with_access(request, [_scenario_to_dict(scenario)])[0]
-    return _ok({"scenario": shown, "active_job": active_job})
+    return _ok(
+        {
+            "scenario": shown,
+            "active_job": active_job,
+            "own_times_unlocked": unlocked_count(scenario_id),
+        }
+    )
 
 
 @login_required(login_url="login")

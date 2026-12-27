@@ -75,7 +75,7 @@ function splitScenarioHarness(initial = '665', scenarios = {}) {
   const defaultScenario = { id: 662, name: 'Term 1 default', status: 'draft', academic_year: '1448', term: '1' };
   const context = vm.createContext({ DEFAULT_YEAR: 1448, DEFAULT_TERM: 1, INITIAL_SCENARIO: initial, IS_AR: false, URLSearchParams,
     window: { history: { state: null } },
-    S: { scenarioId: null, scenarios: [] }, T: { selectScenario: 'Select scenario' }, document: dom.window.document,
+    S: { scenarioId: null, scenarios: [] }, T: { selectScenario: 'Select scenario' }, document: dom.window.document, OWN_TIME: null,
     $: id => dom.window.document.getElementById(id), notify: { warning: message => warnings.push(message) },
     onScenarioChange: async () => opened.push(dom.window.document.getElementById('twsScenario').value),
     api: async url => {

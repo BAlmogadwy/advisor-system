@@ -1360,14 +1360,15 @@ def _resolve_cell_verdict(
 
 
 def _slot_verdict(
-    items: list[dict], students: int, *, own_section_meeting: bool | None = None
+    items: list[dict], students: int | None = None, *, own_section_meeting: bool | None = None
 ) -> dict:
     """A candidate's verdict: its worst severity, counts over ALL its items,
     and the first eight items (worst first) with how many more there are.
 
     Items are ordered by severity, then by kind (:data:`_VERDICT_KINDS`), then
     by students, most first; ties keep the order they were found in.
-    ``own_section_meeting`` is set on move candidates only.
+    ``students`` (the distinct ones) belongs to a whole candidate, not to a part
+    of its items; ``own_section_meeting`` is set on move candidates only.
     """
     ordered = sorted(
         items,
@@ -1383,13 +1384,51 @@ def _slot_verdict(
     verdict = {
         "severity": next((severity for severity in _VERDICT_SEVERITIES if counts[severity]), "ok"),
         "counts": counts,
-        "students": students,
+        **({} if students is None else {"students": students}),
         "items": ordered[:_VERDICT_ITEMS_SHOWN],
         "more": max(0, len(ordered) - _VERDICT_ITEMS_SHOWN),
     }
     if own_section_meeting is not None:
         verdict["own_section_meeting"] = own_section_meeting
     return verdict
+
+
+def _verdict_change(before: list[dict], after: list[dict]) -> dict:
+    """What a change of time does to a class's clashes: the ``new`` ones and the
+    ones that are ``gone`` (each a verdict of its own), and the counts of those
+    ``staying``.
+
+    Two items are the same clash when the same check found them with the same
+    class, room and teacher. One that gets worse (students who still had another
+    pair of sections now have none) is new; one that gets lighter is the worse
+    one gone, and stays as the lighter one.
+    """
+
+    def key(item: dict) -> tuple:
+        return (item["source"], item["room"], item["teacher"], *(item["other"] or {}).values())
+
+    def beyond(items: list[dict], others: list[dict]) -> list[dict]:
+        worst: dict[tuple, int] = {}
+        for other in others:
+            rank = _VERDICT_SEVERITY_RANK[other["severity"]]
+            worst[key(other)] = max(rank, worst.get(key(other), 0))
+        return [
+            item
+            for item in items
+            if _VERDICT_SEVERITY_RANK[item["severity"]] > worst.get(key(item), 0)
+        ]
+
+    new = beyond(after, before)
+    counts = dict.fromkeys(_VERDICT_SEVERITIES, 0)
+    for item in after:
+        counts[item["severity"]] += 1
+    for item in new:
+        counts[item["severity"]] -= 1
+    return {
+        "new": _slot_verdict(new),
+        "gone": _slot_verdict(beyond(before, after)),
+        "staying": counts,
+    }
 
 
 def _rank_by_verdict(candidates: list[dict]) -> None:
@@ -1587,8 +1626,9 @@ def preview_placement_slot_candidates(
     A class with its own time (``timetable_own_times``) is in the column it belongs
     to: that one is not offered.
     ``change`` (with ``include_verdict``) asks about a change of time this class is
-    in, not about the columns: ``change_verdict`` judges the class at its new time,
-    the other classes of the change at theirs, and there are no candidates.
+    in, not about the columns: ``change`` says which clashes the class gets and
+    loses at its new time (:func:`_verdict_change`), the other classes of the change
+    at theirs, and there are no candidates.
 
     Warning: that verdict is a PLACE verdict. It judges the section's new
     pattern beside what is placed, with no H15 effects: it does not see that
@@ -2238,14 +2278,15 @@ def preview_placement_slot_candidates(
         "hard_student_threshold": HARD_OVERLAP_THRESHOLD,
         "candidates": candidates,
     }
+    items_now: list[dict] = []
     if current_cell is not None:
         _rank_by_verdict(candidates)
         # Where the meeting is now: its direct items (a move's effects are
         # what changes, and nothing changes here).
-        result["current_verdict"] = _slot_verdict(
-            _resolve_cell_verdict(current_cell, masks_after(current_cell.mask), course_masks),
-            len(current_cell.students),
+        items_now = _resolve_cell_verdict(
+            current_cell, masks_after(current_cell.mask), course_masks
         )
+        result["current_verdict"] = _slot_verdict(items_now, len(current_cell.students))
     if change is not None:
         # The classes that change with this one stand at their new times: in the
         # rows read above, and in the mask of this section's other classes.
@@ -2270,11 +2311,11 @@ def preview_placement_slot_candidates(
         _impact, cell = score_slot(placement.day, mine.start, mine.end, mine.regular_start)
         if cell is not None:
             after = masks_after(cell.mask)
-            result["change_verdict"] = _slot_verdict(
-                _resolve_cell_verdict(cell, after, course_masks) + effect_items(after),
-                len(cell.students),
-                own_section_meeting=(placement.day, mine.start) in own_slots,
-            )
+            items_then = _resolve_cell_verdict(cell, after, course_masks) + effect_items(after)
+            result["change"] = {
+                "own_section_meeting": (placement.day, mine.start) in own_slots,
+                **_verdict_change(items_now, items_then),
+            }
     return result
 
 

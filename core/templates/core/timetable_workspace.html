@@ -12,6 +12,7 @@
 {% block extra_css %}
   <link href="{% static 'css/timetable-workspace.css' %}?v=35" rel="stylesheet">
   <link href="{% static 'css/timetable-meeting-policy.css' %}?v=4" rel="stylesheet">
+  <link href="{% static 'css/timetable-own-time.css' %}?v=1" rel="stylesheet">
 {% endblock %}
 
 {% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}محطة بناء الجدول{% else %}Timetable Workspace{% endif %}{% endblock %}
@@ -287,7 +288,7 @@ Issues tab, sections to place on the list's count, publish blockers on the Publi
       </div>
       <div class="tw-grid d-none" id="twGrid" tabindex="-1"></div>
     </div>
-    <p id="twGridKeys" class="ux-keys" hidden>{% if LANGUAGE_CODE == 'ar' %}الأسهم: الأوقات والأيام والشعب في الوقت نفسه · Page Up/Down: الجدول التالي · Enter: التحديد · Esc: إلغاء التحديد · M: النقل · R: تغيير القاعة · L: المسار · G: المجموعة{% else %}Arrows: times, days and the sections at one time · Page Up/Down: next table · Enter: select · Esc: clear the selection · M: move · R: change the room · L: lane · G: group{% endif %}</p>
+    <p id="twGridKeys" class="ux-keys" hidden>{% if LANGUAGE_CODE == 'ar' %}الأسهم: الأوقات والأيام والشعب في الوقت نفسه · Page Up/Down: الجدول التالي · Enter: التحديد · Esc: إلغاء التحديد · M: النقل · T: تغيير الوقت · R: تغيير القاعة · L: المسار · G: المجموعة{% else %}Arrows: times, days and the sections at one time · Page Up/Down: next table · Enter: select · Esc: clear the selection · M: move · T: change the time · R: change the room · L: lane · G: group{% endif %}</p>
     <p id="twBoardStatus" class="visually-hidden" role="status" aria-live="polite"></p>
     {# Why a card is dimmed, named by its aria-describedby; outside #twGrid, so writing them never touches the board. #}
     <span id="twDimNoteFilter" class="visually-hidden"></span>
@@ -620,6 +621,7 @@ Issues tab, sections to place on the list's count, publish blockers on the Publi
   </div>
 </dialog>
 
+{% include "core/partials/timetable_own_time.html" %}
 {% include "core/partials/pr8_async_job_card.html" %}
 
 {% endblock %}
@@ -636,7 +638,7 @@ Issues tab, sections to place on the list's count, publish blockers on the Publi
 <script src="{% static 'js/timetable-access.js' %}?v=1"></script>
 <script src="{% static 'js/timetable-request-failure.js' %}?v=1"></script>
 <script src="{% static 'js/timetable-meeting-policy.js' %}?v=4"></script>
-<script src="{% static 'js/timetable-slot-config.js' %}?v=5"></script>
+<script src="{% static 'js/timetable-slot-config.js' %}?v=6"></script>
 <script src="{% static 'js/timetable-section-teacher.js' %}?v=3"></script>
 <script src="{% static 'js/timetable-programme-mark.js' %}?v=1"></script>
 <script src="{% static 'js/timetable-room-choice.js' %}?v=2"></script>
@@ -644,6 +646,7 @@ Issues tab, sections to place on the list's count, publish blockers on the Publi
 <script src="{% static 'js/timetable-course-editor.js' %}?v=4"></script>
 <script src="{% static 'js/timetable-lane-groups.js' %}?v=1"></script>
 <script src="{% static 'js/timetable-group-week.js' %}?v=2"></script>
-<script src="{% static 'js/page-timetable-workspace.js' %}?v=94"></script>
+<script src="{% static 'js/timetable-own-time.js' %}?v=1"></script>
+<script src="{% static 'js/page-timetable-workspace.js' %}?v=95"></script>
 <script src="{% static 'js/timetable-workspace-panes.js' %}?v=2"></script>
 {% endblock %}

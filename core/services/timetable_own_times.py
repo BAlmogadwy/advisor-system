@@ -215,11 +215,12 @@ def preview_change(anchor: SectionPlacement, change: TimeChange) -> dict[str, An
     """What a change of time would do, before it is saved: reads only.
 
     Each class with its time now and then, the regular time it would belong to
-    (None when the new one is regular) and the clashes of both times, worded as
-    in the Move dialog (``current_verdict``, ``verdict``). ``moves``: every copy
-    that changes, as ``student-outcome-candidates`` takes them for the students'
-    numbers. ``in_break``: it would start in the midday break, where none of the
-    timetable's columns does.
+    (None when the new one is regular), the clashes it gets (``new``), loses
+    (``gone``) and keeps (``staying``, their counts), and whether another class of
+    its section starts then already (``own_section_meeting``: the change would be
+    refused). ``moves``: every copy that changes, as ``student-outcome-candidates``
+    takes them for the students' numbers. ``in_break``: the midday break (its start
+    and end) when a class would start in it and none of the timetable's columns does.
     """
     from core.services.timetable_workspace import preview_placement_slot_candidates
 
@@ -237,11 +238,13 @@ def preview_change(anchor: SectionPlacement, change: TimeChange) -> dict[str, An
                 "new_start": one.start,
                 "new_end": one.end,
                 "regular_slot": {"start": regular, "end": _end(row, regular)} if regular else None,
-                "current_verdict": judged["current_verdict"],
-                "verdict": judged["change_verdict"],
+                **judged["change"],
             }
         )
     columns = Columns.of(anchor.board.scenario)
+    in_break = any(_in_break(one.start) for one in change.classes) and not any(
+        map(_in_break, _starts([*columns.lecture, *columns.lab]))
+    )
     return {
         "classes": classes,
         "locked": [{"day": row.day, "start": row.start_time} for row in change.locked],
@@ -250,8 +253,7 @@ def preview_change(anchor: SectionPlacement, change: TimeChange) -> dict[str, An
             for one in change.classes
             for row in one.rows
         ],
-        "in_break": any(_in_break(one.start) for one in change.classes)
-        and not any(map(_in_break, _starts([*columns.lecture, *columns.lab]))),
+        "in_break": BREAK if in_break else None,
     }
 
 
@@ -315,44 +317,66 @@ def stored_start(value: object) -> str:
     return text
 
 
-def put_back_unlocked(scenario_id: int) -> int:
-    """Put every own time that no lock keeps back in its column, before an
-    optimiser run. Returns how many classes went back.
+def _going_back(scenario_id: int) -> list[tuple[SectionPlacement, tuple[str, str]]]:
+    """The placements whose own time no lock keeps, each with its regular times.
 
     One locked class keeps its whole section's times, as in the engines; a section
     another scenario also places is not this scenario's to change. A class stays
-    where it is when another class of its section already starts there that day. It
-    keeps its room: the run gives rooms as it always does.
+    where it is when another class of its section already starts there that day.
     """
     from core.services.board_ownership import external_shared_section_ids
     from core.services.timetable_board_persistence import locked_physical_section_ids
 
+    marked = list(
+        SectionPlacement.objects.filter(board__scenario_id=scenario_id)
+        .exclude(own_start="")
+        .select_related("board__scenario")
+        .order_by("id")
+    )
+    if not marked:
+        return []
+    columns = Columns.of(marked[0].board.scenario)
+    kept = locked_physical_section_ids(scenario_id) | external_shared_section_ids(scenario_id)
+    taken = set(
+        SectionPlacement.objects.filter(
+            board__scenario_id=scenario_id,
+            term_section_id__in={row.term_section_id for row in marked},
+        ).values_list("board_id", "term_section_id", "day", "start_time")
+    )
+    going = []
+    for row in marked:
+        regular = columns.regular_times(row)
+        if regular is None or row.term_section_id in kept:
+            continue
+        there = (row.board_id, row.term_section_id, row.day, regular[0])
+        if there in taken:
+            continue
+        taken.add(there)
+        going.append((row, regular))
+    return going
+
+
+def _classes(rows: Iterable[SectionPlacement]) -> int:
+    """How many classes the placements are: a copy on another board is no other class."""
+    return len({(row.term_section_id, row.day, row.start_time) for row in rows})
+
+
+def unlocked_count(scenario_id: int) -> int:
+    """How many classes an optimiser run would put back (:func:`put_back_unlocked`):
+    the pages say it before they start one."""
+    return _classes(row for row, _regular in _going_back(scenario_id))
+
+
+def put_back_unlocked(scenario_id: int) -> int:
+    """Put every own time that no lock keeps back in its column, before an
+    optimiser run (:func:`_going_back`). Returns how many classes went back. A
+    class keeps its room: the run gives rooms as it always does.
+    """
     with transaction.atomic():
-        marked = list(
-            SectionPlacement.objects.filter(board__scenario_id=scenario_id)
-            .exclude(own_start="")
-            .select_related("board__scenario")
-            .order_by("id")
-        )
-        if not marked:
-            return 0
-        columns = Columns.of(marked[0].board.scenario)
-        kept = locked_physical_section_ids(scenario_id) | external_shared_section_ids(scenario_id)
-        back: set[tuple[int, str, str]] = set()
-        for row in marked:
-            regular = columns.regular_times(row)
-            if regular is None or row.term_section_id in kept:
-                continue
-            already_there = SectionPlacement.objects.filter(
-                board_id=row.board_id,
-                term_section_id=row.term_section_id,
-                day=row.day,
-                start_time=regular[0],
-            )
-            if already_there.exists():
-                continue
-            back.add((row.term_section_id, row.day, row.start_time))
+        going = _going_back(scenario_id)
+        count = _classes(row for row, _regular in going)
+        for row, regular in going:
             row.start_time, row.end_time = regular
             row.own_start = row.regular_start = ""
             row.save(update_fields=[*_STATE_FIELDS, "updated_at"])
-        return len(back)
+        return count
