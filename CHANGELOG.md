@@ -7,13 +7,6 @@ and how each change was checked. How a change gets online is in
 
 ## Waiting for the next release
 
-- **The rest of the timetable split view speaks Arabic, too.** No English sentence or label is
-  left on its Arabic page: the boards and their menus, every tab of the side panel, the fix queue
-  and the guided fix, placing a new section, the optimiser's results, the drawer, the windows and
-  the notices. What the server says (next actions, publish checks, reasons, refusals) is put into
-  Arabic when it is shown; what is stored stays English. Codes stay in Latin letters, and a name
-  that a person typed stays as it was typed. Where the English page cuts a label with dots, the
-  Arabic one shows it whole. The English page does not change (#449).
 - **What students ask for.** A new page adds the open timetable requests up. A head of department
   and a general advisor see how many students wait, the department's courses by how many ask for
   them, each section of a course with who wants in, who wants out and the seats short, the
@@ -48,7 +41,7 @@ and how each change was checked. How a change gets online is in
 
 ## 21 to 28 December 2026
 
-All of this is online since release **A1228** (28 December 2026, commit `3cca68c1`, last
+All of this is online since release **B1228** (28 December 2026, commit `fc95f7c4`, last
 migration `0101`).
 
 ### For students
@@ -131,6 +124,14 @@ migration `0101`).
   said in Arabic, too. What is stored stays English, and codes stay in Latin letters. In both
   languages the number boxes stand two by two in the narrow panel, where their words ran into each
   other, and a course's long key goes on in the next line instead of widening the panel (#445, #446).
+- **The rest of the timetable split view speaks Arabic, too.** No English sentence or label is left
+  on its Arabic page: the boards and their menus, every tab of the side panel, the fix queue and
+  the guided fix, placing a new section, the optimiser's results, the drawer, the windows and the
+  notices. What the server says (next actions, publish checks, reasons, refusals) is put into
+  Arabic when it is shown; what is stored stays English. Codes stay in Latin letters, and a name
+  that a person typed stays as it was typed. A class without a room and a student without a
+  programme are said in words. Where the English page cuts a label with dots, the Arabic one shows
+  it whole. The English page does not change (#449, #451).
 - **Repair in the split view: "Lectures only" works from a lab, too.** "Analyse move" looks for new
   times for the section's lectures and leaves the lab where it is; before, it ended in "Repair
   analysis failed". The times that the board offers for a selected lab are the lab's own, also while
