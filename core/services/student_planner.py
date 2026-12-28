@@ -66,7 +66,26 @@ KEEP_CURRENT_SECTIONS = "keep_current_sections"
 DAY_ORDER = ("SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT")
 
 
-class PlannerUnavailable(Exception):
+#: Why no plan can be opened at all, in Arabic and in English.
+NO_SIDE_ON_FILE = (
+    "تعذّر تحديد شطر الدراسة (طلاب أو طالبات) من بيانات ملفك، ولا يمكن "
+    "افتراضه. راجع القسم الأكاديمي لتحديث بياناتك.",
+    "Your file does not say whether you study with the men or with the women, and it cannot be"
+    " assumed. Please ask the academic department to update your data.",
+)
+
+
+class SaidOnAPage(Exception):
+    """A refusal that a page prints as it is, in the language of the reader (`words`: English
+    first). `str()` is the Arabic sentence: the planner's own script has its words for both.
+    """
+
+    def __init__(self, arabic: str, english: str = "") -> None:
+        super().__init__(arabic)
+        self.words = (english or arabic, arabic)
+
+
+class PlannerUnavailable(SaidOnAPage):
     """The request cannot be answered, and guessing would be worse than refusing."""
 
 
@@ -424,10 +443,7 @@ def build_student_options(request: PlannerRequest) -> dict[str, Any]:
         # — which is internal reasoning about a database query, and it was going
         # straight to the student. The cause is chained for the log; the student
         # gets the thing they can act on.
-        raise PlannerUnavailable(
-            "تعذّر تحديد شطر الدراسة (طلاب أو طالبات) من بيانات ملفك، ولا يمكن "
-            "افتراضه. راجع القسم الأكاديمي لتحديث بياناتك."
-        ) from exc
+        raise PlannerUnavailable(*NO_SIDE_ON_FILE) from exc
 
     program = str(
         Student.objects.filter(student_id=student_id).values_list("program", flat=True).first()
@@ -436,7 +452,9 @@ def build_student_options(request: PlannerRequest) -> dict[str, Any]:
     if not program:
         raise PlannerUnavailable(
             "لا يظهر برنامج دراسي في ملفك، لذلك لا يمكن تحديد الخطة التي سيُبنى "
-            "عليها الجدول المقترح. راجع القسم الأكاديمي لتحديث بياناتك."
+            "عليها الجدول المقترح. راجع القسم الأكاديمي لتحديث بياناتك.",
+            "Your file names no programme, so there is no study plan to build a timetable from."
+            " Please ask the academic department to update your data.",
         )
     credits = _course_credits(program)
     for raw_code, raw_credits in request.course_credits_override:
@@ -1041,7 +1059,7 @@ def build_student_options(request: PlannerRequest) -> dict[str, Any]:
 # ── drafts: carrying a selection across a navigation ─────────────
 
 
-class DraftRejected(ValueError):
+class DraftRejected(SaidOnAPage, ValueError):
     """The draft names something this student may not take."""
 
 
@@ -1075,10 +1093,7 @@ def validate_draft_selection(
     try:
         student_gender_strict(student_id)
     except UnknownStudentGender as exc:
-        raise DraftRejected(
-            "تعذّر تحديد شطر الدراسة (طلاب أو طالبات) من بيانات ملفك، ولا يمكن "
-            "افتراضه. راجع القسم الأكاديمي لتحديث بياناتك."
-        ) from exc
+        raise DraftRejected(*NO_SIDE_ON_FILE) from exc
 
     program = str(
         Student.objects.filter(student_id=student_id).values_list("program", flat=True).first()
@@ -1092,7 +1107,10 @@ def validate_draft_selection(
         if not code:
             continue
         if code not in permitted:
-            raise DraftRejected(f"المقرر {code} غير مدرج في بيانات خطتك الدراسية.")
+            raise DraftRejected(
+                f"المقرر {code} غير مدرج في بيانات خطتك الدراسية.",
+                f"{code} is not in the data of your study plan.",
+            )
         if code not in codes:
             codes.append(code)
 

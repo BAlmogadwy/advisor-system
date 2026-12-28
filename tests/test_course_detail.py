@@ -204,13 +204,15 @@ def test_an_hour_gate_reason_carries_the_numbers(plan):
 
 def test_every_reason_kind_is_translated_never_echoed(plan):
     """Including one that does not exist yet."""
-    from core.services.course_detail import REASON_AR, _reason_ar
+    from core.services.course_detail import REASON, _reason
 
-    for kind in list(REASON_AR) + ["SOME_FUTURE_KIND", ""]:
-        text = _reason_ar({"kind": kind, "code": "CA101"}, {"CA101": "Alpha"})
-        assert text and " " in text
-        if kind:
-            assert kind not in text and kind.lower() not in text
+    for kind in list(REASON) + ["SOME_FUTURE_KIND", ""]:
+        english, arabic = _reason({"kind": kind, "code": "CA101"}, {"CA101": "Alpha"})
+        assert ARABIC.search(arabic) and not ARABIC.search(english)
+        for text in (english, arabic):
+            assert " " in text
+            if kind:
+                assert kind not in text and kind.lower() not in text
 
 
 def test_a_prerequisite_carries_the_students_own_state(plan):
@@ -337,7 +339,10 @@ def test_a_student_with_no_programme_gets_a_sentence_not_a_crash(client_as_stude
     Student.objects.filter(student_id=SID).update(program="")
     response = _get(client_as_student, "CB201")
     assert response.status_code == 409
-    assert response.json()["error"]
+    assert response.json()["error"].startswith("Your file names no programme")
+    url = reverse("student_course_detail", args=["CB201"])
+    arabic = client_as_student.get(url, HTTP_ACCEPT_LANGUAGE="ar").json()["error"]
+    assert arabic.startswith("لا يظهر برنامج دراسي في ملفك")
 
 
 def test_the_endpoint_spends_the_read_budget_not_the_expensive_ones(client_as_student):
@@ -354,8 +359,18 @@ def test_the_endpoint_spends_the_read_budget_not_the_expensive_ones(client_as_st
 # ── the screen ───────────────────────────────────────────────────
 
 
-def _page(client, code):
-    return client.get(reverse("student_course_detail_page", args=[code]))
+def _page(client, code, **headers):
+    return client.get(reverse("student_course_detail_page", args=[code]), **headers)
+
+
+#: The site answers in English unless the reader asks for Arabic.
+IN_ARABIC = {"HTTP_ACCEPT_LANGUAGE": "ar"}
+ARABIC = re.compile("[\u0600-\u06ff]")
+
+
+def _main(response):
+    """The page without its menu, which names the other language."""
+    return response.content.decode().split("<main", 1)[1].split("</main>", 1)[0]
 
 
 def test_no_raw_template_syntax_reaches_the_student(client_as_student):
@@ -371,10 +386,120 @@ def test_no_raw_template_syntax_reaches_the_student(client_as_student):
 
 
 def test_a_course_page_shows_status_reasons_and_prerequisites(client_as_student):
-    body = _page(client_as_student, "CB201").content.decode()
+    body = _page(client_as_student, "CB201", **IN_ARABIC).content.decode()
     assert "CA101" in body
     assert "لم تُستوفَ متطلباته السابقة بعد." in body
     assert "يتطلب اجتياز" in body
+
+    body = _page(client_as_student, "CB201").content.decode()
+    assert "CA101" in body
+    assert "Its prerequisites are not met yet." in body
+    assert "It requires passing CA101 Alpha." in body
+    assert "Not passed yet; its own prerequisites are met" in body
+
+
+def test_the_page_speaks_the_language_of_its_reader(client_as_student):
+    """Every sentence of this page was written in Arabic alone, and the page in English
+    printed it as it was: the status, the reasons, the state of a prerequisite."""
+    _locked_twice()
+    codes = ("CA101", "CB201", "CC301", "CCAP", "CE1", "ZZ999")
+
+    def check():
+        for code in codes:
+            shown = _main(_page(client_as_student, code))
+            assert not ARABIC.search(shown), f"{code}: Arabic on the page in English"
+            assert ARABIC.search(_main(_page(client_as_student, code, **IN_ARABIC))), code
+
+    check()
+    # Lists of codes, with the commas of the language: what else a course waits for, and what
+    # an elective of the slot requires.
+    for prereq in ("CA101", "CB201", "GS104", "120(HOURS)"):
+        Prerequisite.objects.update_or_create(
+            program=PROG, course_code="CCAP", prerequisite_course_code=prereq
+        )
+    elective = ElectiveCourse.objects.create(
+        course_code="CX401",
+        course_name="Extra",
+        credit_hours=3,
+        programme=PROG,
+        prerequisites_csv="CA101, CB201",
+    )
+    ElectiveTermMapping.objects.create(
+        programme=PROG,
+        placeholder_code="CE1",
+        elective_id=elective.id,
+        academic_year=YEAR,
+        term=TERM,
+    )
+
+    def words(code, **language):
+        shown = re.sub(r"<[^>]+>", "", _main(_page(client_as_student, code, **language)))
+        return re.sub(r"\s+", " ", shown)
+
+    assert "— also waiting on CB201, GS104, credit hours" in words("CA101")
+    assert "CB201، GS104، الحد المطلوب من الساعات المعتمدة" in words("CA101", **IN_ARABIC)
+    assert "requires CA101, CB201" in words("CE1")
+    assert "المتطلبات السابقة: CA101، CB201" in words("CE1", **IN_ARABIC)
+    check()
+
+
+def _locked_twice():
+    """CC301 needs CB201, which needs CA101: a prerequisite that is itself locked."""
+    Course.objects.update_or_create(
+        course_code="CC301", defaults={"description": "Gamma", "credit_hours": 3}
+    )
+    ProgrammeRequirement.objects.update_or_create(
+        program=PROG,
+        course_code="CC301",
+        defaults={
+            "programme_term": 5,
+            "credit_hours": 3,
+            "type": "Mandatory",
+            "course_name": "Gamma",
+        },
+    )
+    Prerequisite.objects.update_or_create(
+        program=PROG, course_code="CC301", prerequisite_course_code="CB201,90(HOURS)"
+    )
+
+
+def test_a_prerequisite_that_is_itself_locked_has_words(plan):
+    """The report calls it "locked", the words were filed under "blocked", and the student
+    read «غير معروف»: that the system does not know."""
+    _locked_twice()
+    (prereq,) = _detail("CC301")["prerequisites"]
+    assert (prereq["course_code"], prereq["student_status"]) == ("CB201", "blocked")
+    assert prereq["student_status_en"] == "Not passed yet; its own prerequisites are not met"
+    assert prereq["student_status_ar"] == "لم يُجتز بعد، ومتطلباته السابقة غير مستوفاة"
+
+
+def test_the_condition_on_credit_hours_is_shown(client_as_student):
+    """It is on file as "90(HOURS)" and no link of the graph: read from the graph, the page
+    said that the course has no prerequisites."""
+    _locked_twice()
+    assert _detail("CCAP")["credit_hours_required"] == 120
+    alone = _main(_page(client_as_student, "CCAP"))
+    assert "Requires at least 120 completed credit hours." in alone
+    assert "This course has no prerequisites." not in alone
+    alone = _main(_page(client_as_student, "CCAP", **IN_ARABIC))
+    assert 'يشترط إكمال ما لا يقل عن <span dir="ltr">120</span> ساعة معتمدة.' in alone
+    assert "لا توجد متطلبات سابقة لهذا المقرر." not in alone
+
+    detail = _detail("CC301")
+    assert detail["credit_hours_required"] == 90
+    assert [p["course_code"] for p in detail["prerequisites"]] == ["CB201"]
+    beside = _main(_page(client_as_student, "CC301"))
+    assert "Also requires at least 90 completed credit hours." in beside
+    beside = _main(_page(client_as_student, "CC301", **IN_ARABIC))
+    assert 'يشترط أيضًا إكمال ما لا يقل عن <span dir="ltr">90</span> ساعة معتمدة.' in beside
+
+    assert _detail("CA101")["credit_hours_required"] == 0
+    assert "This course has no prerequisites." in _main(_page(client_as_student, "CA101"))
+
+    # Without a report on the student the file itself is asked.
+    unread = _detail("CC301", report={})
+    assert unread["credit_hours_required"] == 90
+    assert [p["course_code"] for p in unread["prerequisites"]] == ["CB201"]
 
 
 def test_a_course_page_keeps_the_student_navigation(client_as_student):
@@ -391,9 +516,10 @@ def test_an_unready_slot_shows_one_sentence_and_no_option_cards(client_as_studen
 
     No empty option cards, no greyed-out list, no guessed alternatives.
     """
-    response = _page(client_as_student, "CE1")
-    body = response.content.decode()
+    body = _page(client_as_student, "CE1", **IN_ARABIC).content.decode()
     assert "لم تُنشر خيارات هذا المتطلب الاختياري بعد" in body
+    body = _page(client_as_student, "CE1").content.decode()
+    assert "The options for this elective have not been published yet." in body
     assert 'class="cd-options"' not in body, "an option list rendered for an unready slot"
     assert 'class="cd-option"' not in body
 
@@ -410,6 +536,9 @@ def test_a_ready_slot_shows_its_options(client_as_student):
         term=TERM,
     )
     body = _page(client_as_student, "CE1").content.decode()
+    assert "CX401" in body
+    assert "have not been published yet" not in body
+    body = _page(client_as_student, "CE1", **IN_ARABIC).content.decode()
     assert "CX401" in body
     assert "لم تُنشر خيارات" not in body
 
@@ -485,6 +614,9 @@ def test_a_refusal_renders_as_a_page_not_a_line_of_json(client_as_student):
     assert response.status_code == 409
     body = response.content.decode()
     assert "<html" in body.lower(), "an HTML route answered with something else"
+    assert "Your file names no programme" in body
+    assert not ARABIC.search(_main(response))
+    body = _page(client_as_student, "CB201", **IN_ARABIC).content.decode()
     assert "لا يظهر برنامج دراسي في ملفك" in body
 
 
@@ -564,7 +696,7 @@ def test_every_non_ready_state_tells_the_student_exactly_the_same_thing(client_a
 
     messages = {student_message(s) for s in (NOT_PUBLISHED, INVALID_MAPPING, MAPPED_BUT_EMPTY)}
     assert len(messages) == 1, f"a non-ready state has its own wording: {messages}"
-    assert student_message(READY) == "", "a ready slot renders options, not a sentence"
+    assert student_message(READY) == ("", ""), "a ready slot renders options, not a sentence"
     assert MAPPED_BUT_EMPTY in RESERVED_STATUSES, "the reserved state must be marked as such"
     assert NOT_PUBLISHED not in RESERVED_STATUSES
 
@@ -626,11 +758,11 @@ PERMISSION_WORDINGS = (
 
 def test_no_registration_permission_wording_in_any_payload(plan):
     """Neither an answer nor the vocabularies behind it may say a student MAY register."""
-    from core.services.course_detail import PREREQ_STATUS_AR, REASON_AR, STATUS_AR
+    from core.services.course_detail import PREREQ_STATUS, REASON, STATUS
 
     _passed("CA101")
     bodies = [json.dumps(_detail(c), ensure_ascii=False) for c in ("CA101", "CB201", "CCAP", "CE1")]
-    bodies += [json.dumps(v, ensure_ascii=False) for v in (STATUS_AR, PREREQ_STATUS_AR, REASON_AR)]
+    bodies += [json.dumps(v, ensure_ascii=False) for v in (STATUS, PREREQ_STATUS, REASON)]
     for body in bodies:
         for wording in PERMISSION_WORDINGS:
             assert wording not in body, f"a permission claim reached the payload: {wording}"
@@ -647,9 +779,10 @@ def test_no_registration_permission_wording_on_any_rendered_page(client_as_stude
 
     def check(stage):
         for code in codes:
-            body = _page(client_as_student, code).content.decode()
-            for wording in PERMISSION_WORDINGS:
-                assert wording not in body, f"{stage} {code}: permission claim: {wording}"
+            for language in ({}, IN_ARABIC):
+                body = _page(client_as_student, code, **language).content.decode()
+                for wording in PERMISSION_WORDINGS:
+                    assert wording not in body, f"{stage} {code}: permission claim: {wording}"
 
     # CA101 has no prerequisites, so it is `open` — and CB201 lists it.
     assert _detail("CB201")["prerequisites"][0]["student_status"] == "open"
@@ -660,9 +793,13 @@ def test_no_registration_permission_wording_on_any_rendered_page(client_as_stude
 
 
 def test_a_satisfied_prerequisite_describes_itself_not_what_you_may_do(plan):
-    from core.services.course_detail import PREREQ_STATUS_AR
+    from core.services.course_detail import PREREQ_STATUS
 
-    assert PREREQ_STATUS_AR["open"] == "متطلباته السابقة مستوفاة"
+    # Not «متطلباته السابقة مستوفاة» alone: that was read as a prerequisite that is met.
+    assert PREREQ_STATUS["open"] == (
+        "Not passed yet; its own prerequisites are met",
+        "لم يُجتز بعد، ومتطلباته السابقة مستوفاة",
+    )
     _passed("CA101")
     prereqs = {p["course_code"]: p for p in _detail("CB201")["prerequisites"]}
     assert prereqs["CA101"]["student_status_ar"] == "مجتاز"
@@ -735,7 +872,7 @@ def test_the_html_page_eventually_refuses_and_does_so_in_arabic_html(client_as_s
     limit = LIMITS[HISTORY][0]
     response = None
     for _ in range(limit + 1):
-        response = _page(client_as_student, "CB201")
+        response = _page(client_as_student, "CB201", **IN_ARABIC)
         if response.status_code == 429:
             break
     else:
@@ -819,7 +956,7 @@ def test_the_planner_form_refuses_in_arabic_html_not_json(client_as_student):
 
     response = None
     for _ in range(limit + 2):
-        response = client_as_student.post(url)
+        response = client_as_student.post(url, **IN_ARABIC)
         if response.status_code == 429:
             break
     else:
@@ -937,15 +1074,15 @@ def test_the_throttle_describes_what_was_actually_refused(client_as_student):
     something they had not done.
     """
     from core.course_detail_views import (
-        THROTTLED_ACTION_AR,
-        THROTTLED_ACTION_HEADING_AR,
-        THROTTLED_PAGE_AR,
-        THROTTLED_PAGE_HEADING_AR,
+        THROTTLED_ACTION,
+        THROTTLED_ACTION_HEADING,
+        THROTTLED_PAGE,
+        THROTTLED_PAGE_HEADING,
     )
     from core.services.rate_limit import CONVERSATION, HISTORY, LIMITS
 
-    assert THROTTLED_PAGE_AR != THROTTLED_ACTION_AR
-    assert THROTTLED_PAGE_HEADING_AR != THROTTLED_ACTION_HEADING_AR
+    assert not set(THROTTLED_PAGE) & set(THROTTLED_ACTION)
+    assert not set(THROTTLED_PAGE_HEADING) & set(THROTTLED_ACTION_HEADING)
 
     # Reading pages: refused as a page.
     page = None
@@ -954,9 +1091,14 @@ def test_the_throttle_describes_what_was_actually_refused(client_as_student):
         if page.status_code == 429:
             break
     assert page.status_code == 429
-    page_body = page.content.decode()
-    assert THROTTLED_PAGE_AR in page_body and THROTTLED_PAGE_HEADING_AR in page_body
-    assert THROTTLED_ACTION_AR not in page_body
+    for said, response in (
+        (0, page),
+        (1, _page(client_as_student, "CB201", **IN_ARABIC)),
+    ):
+        page_body = response.content.decode()
+        assert THROTTLED_PAGE[said] in page_body and THROTTLED_PAGE_HEADING[said] in page_body
+        assert THROTTLED_PAGE[1 - said] not in page_body
+        assert THROTTLED_ACTION[said] not in page_body
 
     # Pressing the button: refused as an action.
     _passed("CA101")
@@ -967,10 +1109,12 @@ def test_the_throttle_describes_what_was_actually_refused(client_as_student):
         if post.status_code == 429:
             break
     assert post.status_code == 429
-    post_body = post.content.decode()
-    assert THROTTLED_ACTION_AR in post_body and THROTTLED_ACTION_HEADING_AR in post_body
-    assert THROTTLED_PAGE_AR not in post_body
-    assert THROTTLED_PAGE_HEADING_AR not in post_body
+    for said, response in ((0, post), (1, client_as_student.post(url, **IN_ARABIC))):
+        post_body = response.content.decode()
+        assert THROTTLED_ACTION[said] in post_body and THROTTLED_ACTION_HEADING[said] in post_body
+        assert THROTTLED_ACTION[1 - said] not in post_body
+        assert THROTTLED_PAGE[said] not in post_body
+        assert THROTTLED_PAGE_HEADING[said] not in post_body
 
 
 # -- the declared type decides, AT THE SURFACE A STUDENT READS ----

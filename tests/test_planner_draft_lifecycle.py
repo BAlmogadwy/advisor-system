@@ -1224,6 +1224,28 @@ def test_the_student_timetable_entry_point_is_scoped_to_the_session(
     assert response.url == reverse("student_planner_page", args=[str(created.id)])
 
 
+def test_a_plan_that_cannot_be_opened_says_why_in_the_language_of_the_page(owner_client, world):
+    """The page in English gave the reason in Arabic. The button "add to planner" of the page of
+    a course meets the same refusals."""
+
+    def said(response, language, english, arabic):
+        assert response.status_code == 409
+        page = response.content.decode()
+        assert (english in page) is (language == "en")
+        assert (arabic in page) is (language == "ar")
+
+    add = reverse("student_course_to_planner", args=["CS113"])
+    no_side = ("Your file does not say whether you study with", "تعذّر تحديد شطر الدراسة")
+    not_in_the_plan = ("CS113 is not in the data of your", "المقرر CS113 غير مدرج في بيانات خطتك")
+    for language in ("en", "ar"):
+        asks = {"HTTP_ACCEPT_LANGUAGE": language}
+        Student.objects.filter(student_id=OWNER).update(section="", program="CS")
+        said(owner_client.get(reverse("student_timetable_start"), **asks), language, *no_side)
+        said(owner_client.post(add, **asks), language, *no_side)
+        Student.objects.filter(student_id=OWNER).update(section="M", program="")
+        said(owner_client.post(add, **asks), language, *not_in_the_plan)
+
+
 def test_the_workspace_exposes_planning_controls_but_no_save_control(owner_client, world, draft):
     detail = owner_client.get(_url("planner_draft_detail", draft)).json()
     assert detail["workspace"]["can_save_timetable"] is False

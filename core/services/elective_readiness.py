@@ -71,15 +71,20 @@ RESERVED_STATUSES = frozenset({MAPPED_BUT_EMPTY})
 NOT_READY_AR = (
     "لم تُنشر خيارات هذا المتطلب الاختياري بعد. راجع مرشدك الأكاديمي لمعرفة الخيارات المعتمدة."
 )
+NOT_READY_EN = (
+    "The options for this elective have not been published yet. Please ask your academic advisor"
+    " which ones are approved."
+)
 
 
-def student_message(status: str) -> str:
-    """What a student is told. Identical for every non-ready state, by construction.
+def student_message(status: str) -> tuple[str, str]:
+    """What a student is told, in English and in Arabic. Identical for every non-ready state,
+    by construction.
 
     A function rather than a lookup table: a table invites a second entry, which is
     exactly how the leak got in the first time.
     """
-    return "" if status == READY else NOT_READY_AR
+    return ("", "") if status == READY else (NOT_READY_EN, NOT_READY_AR)
 
 
 def _problems(program: str, slot_credits: int, options: list[dict[str, Any]]) -> list[str]:

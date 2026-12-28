@@ -486,13 +486,19 @@ def test_stale_rate_limit_rows_do_not_outlive_their_window():
 
 @pytest.mark.django_db
 def test_the_status_labels_cover_every_state():
-    """A missing label falls back to the internal name, which is not Arabic and
-    not an explanation."""
-    from core.advisor_conversation_views import STATUS_LABELS_AR
+    """A missing label falls back to the internal name, which is no explanation. And each
+    page reads its own language: the one in English showed the Arabic words."""
+    from django.utils import translation
+
+    from core.advisor_conversation_views import _status_label
 
     for value, _display in AdvisorEscalation.Status.choices:
-        assert STATUS_LABELS_AR.get(value), value
-        assert not STATUS_LABELS_AR[value].isascii(), value
+        with translation.override("ar"):
+            arabic = _status_label(value)
+        with translation.override("en"):
+            english = _status_label(value)
+        assert not arabic.isascii(), value
+        assert english.isascii() and english != value, value
 
 
 @pytest.mark.django_db

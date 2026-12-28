@@ -4,7 +4,7 @@ from django.http import HttpRequest, JsonResponse
 from core.models import Student
 from core.services.access import guards
 from core.services.access.catalogue import STUDENTS_VIEW
-from core.services.access.refusals import is_arabic, why_not
+from core.services.access.refusals import in_language, is_arabic, why_not
 from core.services.access.resolver import ANY_PROGRAMME, enabled, pairs_of
 from core.services.access.targets import Place, codes_of
 from core.services.audit import log_audit_event
@@ -147,6 +147,13 @@ def students_of_advisor(
     return students.filter(advisor_id=own) if own else students.none()
 
 
+PROGRAMME_NEEDED = (
+    "Please choose a programme: your role covers some of them only.",
+    "يُرجى اختيار البرنامج، لأن دورك يشمل بعض البرامج فقط.",
+)
+PROGRAMME_NOT_YOURS = ("Your role does not cover this programme.", "لا يشمل دورك هذا البرنامج.")
+
+
 def require_program_scope(
     request: HttpRequest,
     program: str | None,
@@ -178,7 +185,7 @@ def require_program_scope(
             request,
             action="policy.program_scope",
             reason_code="PROGRAM_SCOPE_MISSING_PROGRAM",
-            error="program is required for your role scope.",
+            error=in_language(request, PROGRAMME_NEEDED),
             status=400,
             details={"allowed_programs": sorted(allowed)},
         )
@@ -188,7 +195,7 @@ def require_program_scope(
             request,
             action="policy.program_scope",
             reason_code="PROGRAM_SCOPE_OUTSIDE_ALLOWED",
-            error="program is outside your role scope.",
+            error=in_language(request, PROGRAMME_NOT_YOURS),
             status=403,
             details={"allowed_programs": sorted(allowed), "program": p},
         )

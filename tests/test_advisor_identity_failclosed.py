@@ -143,6 +143,7 @@ def test_a_student_whose_record_was_reimported_away_is_told_so(client):
             reverse("advisor_conversation_send", args=[str(conversation.id)]),
             data=json.dumps({"message": "سؤال"}),
             content_type="application/json",
+            HTTP_ACCEPT_LANGUAGE="ar",
         )
 
     assert response.status_code == 409, response.content

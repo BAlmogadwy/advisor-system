@@ -256,7 +256,7 @@ def test_a_student_whose_record_is_missing_is_not_also_rate_limited(client):
         for _ in range(limit * 2):
             response = _post(client, url, {"message": "سؤال"})
             assert response.status_code == 409, response.content
-            assert "عمادة القبول والتسجيل" in response.json()["error"]
+            assert "Deanship of Admission and Registration" in response.json()["error"]
 
 
 # ── through the endpoints ────────────────────────────────────────

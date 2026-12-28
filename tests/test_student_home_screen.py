@@ -136,6 +136,62 @@ def test_the_unlock_card_counts_only_what_this_course_alone_blocks(student):
     ), "the count still promises a course that stays blocked"
 
 
+@pytest.mark.parametrize("credits", [1, 3])
+def test_one_course_and_one_credit_are_not_said_in_the_plural(student, monkeypatch, credits):
+    """The page in English said "opens 1 additional courses" and "1 credits"."""
+    from core import student_auth_views as views
+
+    save_defaults(1448, 1, 1448, 1)
+    real = views.build_student_home_cards
+
+    def with_one(*args, **kwargs):
+        cards = real(*args, **kwargs)
+        cards["unlock"]["frees_now_count"] = credits
+        return cards
+
+    monkeypatch.setattr(views, "build_student_home_cards", with_one)
+    Course.objects.update(credit_hours=credits)
+    Student.objects.create(student_id=4460001, name="Fourth year", program=PROG, section="M")
+    page = BeautifulSoup(_page(language="en", sid=4460001), "html.parser")
+    listed = {" ".join(row.get_text(" ").split()) for row in page.select(".student-course-credits")}
+    assert listed == {"1 credit" if credits == 1 else "3 credits"}
+    courses = "1 additional course" if credits == 1 else "3 additional courses"
+    words = " ".join(page.select_one("main").get_text(" ").split())
+    assert f"opens {courses} waiting on this prerequisite alone" in words
+
+
+def test_the_other_pages_count_one_credit_in_the_singular_too(student):
+    """The courses page with what is open, what is locked and an elective; the graduation page
+    with a term of one course, and one that is being studied."""
+    save_defaults(1448, 1, 1448, 1)
+    Course.objects.update(credit_hours=1)
+    ProgrammeRequirement.objects.update(credit_hours=1)
+    ProgrammeRequirement.objects.exclude(
+        course_code__in=("SA101", "SB201", "SP1", "SE101")
+    ).delete()
+    sid = 4460001
+    Student.objects.create(student_id=sid, name="Fourth year", program=PROG, section="M")
+    client = Client()
+    client.force_login(student_otp.provision_student_user(sid))
+
+    def words(name):
+        page = client.get(reverse(name), headers={"accept-language": "en"}).content.decode()
+        return " ".join(BeautifulSoup(page, "html.parser").select_one("main").get_text(" ").split())
+
+    courses = words("student_courses")
+    assert (
+        "It directly unlocks 1 course and sits on the prerequisite chain of 1 remaining course."
+        in (courses.replace(" .", "."))
+    )
+    StudentCourse.objects.create(
+        student_id=sid, course=Course.objects.get(course_code="SA101"), status="studying"
+    )
+    graduation = words("student_graduation")
+    for page in (courses, words("student_courses"), graduation):
+        assert "1 credit" in page
+        assert not re.search(r"\b1 (credits|courses|remaining courses)\b", page)
+
+
 # ── the plan state ───────────────────────────────────────────────
 
 

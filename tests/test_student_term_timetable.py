@@ -16,7 +16,14 @@ import pytest
 from django.test import Client
 from django.urls import reverse
 
-from core.models import Student, StudentTermSection, TermSection, TermSectionMeeting
+from core.models import (
+    Course,
+    ProgrammeRequirement,
+    Student,
+    StudentTermSection,
+    TermSection,
+    TermSectionMeeting,
+)
 from core.services import student_otp, student_sections, student_term_timetable
 from core.services.academic_settings import save_defaults
 from core.services.rbac import ensure_role_groups
@@ -287,6 +294,76 @@ def test_arabic_names_are_used_only_when_asked_for_in_both_snapshots(
 
     assert [row["course_name"] for row in timetable.forecast_rows] == [expected]
     assert [row["course_name"] for row in timetable.registered_rows] == [expected]
+
+
+def _in_the_plan(program, code, name):
+    ProgrammeRequirement.objects.create(
+        program=program,
+        course_code=code,
+        course_name=name,
+        programme_term=1,
+        credit_hours=3,
+        type="Mandatory",
+    )
+
+
+def test_a_page_in_english_names_the_courses_in_english(sections):
+    """The registrar names every section in Arabic, and the list beside the week of the home
+    page showed those names in English too."""
+    TermSection.objects.filter(course_key="SA101").update(course_name=AR_SA101)
+    TermSection.objects.filter(course_key="SB201").update(course_name="تراكيب البيانات")
+    _in_the_plan("CHR", "SA101", "Introduction to Programming")
+    Course.objects.create(course_code="SA101", description="PROGRAMMING, OLD NAME", credit_hours=3)
+    Course.objects.create(course_code="SB201", description="Data Structures", credit_hours=3)
+    for key in ("SA101-M1", "SB201-M1", "SC201-M1"):
+        _link(sections, key, PLAN)
+        _link(sections, key, REGISTRAR)
+
+    def names(**asked):
+        timetable = read_student_term_timetable(SID, YEAR, TERM, **asked)
+        found = [
+            {row["course_code"]: row["course_name"] for row in rows}
+            for rows in (timetable.forecast_rows, timetable.registered_rows)
+        ]
+        assert found[0] == found[1]
+        return found[0]
+
+    assert names(english_names_of="CHR") == {
+        "SA101": "Introduction to Programming",  # the plan before the course table
+        "SB201": "Data Structures",  # not in the plan
+        "SC201": "DISCRETE MATHEMATICS",  # in English already
+    }
+    # Without a programme on file the course table still knows both.
+    assert names(english_names_of="")["SA101"] == "PROGRAMMING, OLD NAME"
+    assert names()["SA101"] == AR_SA101, "as recorded, for everybody who does not ask"
+
+    # The home page: the planned term, and the running one beside it.
+    _link(sections, "SB201-M1", REGISTRAR, *BEFORE)
+    for running in ((YEAR, TERM), BEFORE):
+        page = _get_home(running=running).content.decode()
+        assert "Introduction to Programming" in page and "Data Structures" in page
+        assert AR_SA101 not in page and "تراكيب البيانات" not in page
+    page = _get_home("ar", running=BEFORE).content.decode()
+    assert AR_SA101 in page and "تراكيب البيانات" in page
+
+
+def test_a_name_that_nobody_has_in_english_stays(sections):
+    """And where one code is the code of two courses, the course table knows only one of them:
+    its name may be the other course's."""
+    for code, name in (("SA101", AR_SA101), ("SB201", "تراكيب البيانات")):
+        TermSection.objects.filter(course_key=code).update(course_name=name)
+        _link(sections, f"{code}-M1", PLAN)
+    Course.objects.create(course_code="SA101", description="PROGRAMMING I", credit_hours=3)
+    _in_the_plan("OLD", "SA101", "Programming I")
+    _in_the_plan("NEW", "SA101", "Fundamentals of Programming")
+    Course.objects.create(course_code="SB201", description="هياكل البيانات", credit_hours=3)
+
+    rows = read_student_term_timetable(SID, YEAR, TERM, english_names_of="CHR").forecast_rows
+
+    assert {row["course_code"]: row["course_name"] for row in rows} == {
+        "SA101": AR_SA101,
+        "SB201": "تراكيب البيانات",
+    }
 
 
 # ---------------------------------------------------------------------------

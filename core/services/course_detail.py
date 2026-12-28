@@ -5,10 +5,11 @@ options" screen; `_exec_course_prerequisites` already showed they are one thing
 branching on whether the code names a real course or a placeholder slot, and
 splitting them would have meant two endpoints resolving the same code two ways.
 
-**The Arabic is written here, before anything is assembled.** Every vocabulary on
-this surface is closed — the status of a course, the status of a prerequisite, why
-a course is blocked, whether a slot has published options — and every one of them
-is translated from its CODE. Nothing derives a sentence from a solver string, a
+**The words are written here, in English and in Arabic, before anything is assembled.**
+Every vocabulary on this surface is closed — the status of a course, the status of a
+prerequisite, why a course is blocked, whether a slot has published options — and every
+one of them is translated from its CODE, into both languages side by side: a page picks
+the one of its reader. Nothing derives a sentence from a solver string, a
 requirement type, or an English label. The adviser shipped with every server error
 rendering in English on an Arabic page, and a one-line rule in a design document
 did not prevent that; writing the strings did.
@@ -34,52 +35,92 @@ KIND_COURSE = "COURSE"
 KIND_ELECTIVE_SLOT = "ELECTIVE_SLOT"
 KIND_NOT_IN_PLAN = "NOT_IN_PLAN"
 
+#: The same sentence in English and in Arabic.
+Words = tuple[str, str]
+
 #: Where the student stands. `UNKNOWN` is a real answer and is not permission.
-STATUS_AR: dict[str, str] = {
-    "passed": "حالة المقرر في سجلك: مجتاز.",
-    "studying": "حالة المقرر في سجلك: قيد الدراسة، ويلزم اجتيازه.",
-    "open_now": "المتطلبات السابقة لهذا المقرر مستوفاة وفق البيانات المتاحة.",
-    "blocked": "لم تُستوفَ متطلباته السابقة بعد.",
-    "unknown": "لا يمكن تحديد حالة هذا المقرر في سجلك من البيانات المتاحة.",
+STATUS: dict[str, Words] = {
+    "passed": ("In your record: passed.", "حالة المقرر في سجلك: مجتاز."),
+    "studying": (
+        "In your record: in progress. You still have to pass it.",
+        "حالة المقرر في سجلك: قيد الدراسة، ويلزم اجتيازه.",
+    ),
+    "open_now": (
+        "Its prerequisites are met, by the data on file.",
+        "المتطلبات السابقة لهذا المقرر مستوفاة وفق البيانات المتاحة.",
+    ),
+    "blocked": ("Its prerequisites are not met yet.", "لم تُستوفَ متطلباته السابقة بعد."),
+    "unknown": (
+        "The data on file do not say where you stand with this course.",
+        "لا يمكن تحديد حالة هذا المقرر في سجلك من البيانات المتاحة.",
+    ),
 }
 
-#: A prerequisite's own state, said in one word so a list of five reads at a glance.
-PREREQ_STATUS_AR: dict[str, str] = {
-    "passed": "مجتاز",
-    "studying": "قيد الدراسة حاليًا",
+#: A prerequisite's own state, short enough for a list of five to be read at a glance.
+PREREQ_STATUS: dict[str, Words] = {
+    "passed": ("Passed", "مجتاز"),
+    "studying": ("In progress", "قيد الدراسة حاليًا"),
     # NOT «تستطيع تسجيله الآن». That is a personalised registration-permission
     # claim — the very thing this surface refuses to make — wearing the clothes of a
     # status badge. It says what is true of the PREREQUISITE, not what the student
-    # may do about it.
-    "open": "متطلباته السابقة مستوفاة",
-    "blocked": "متطلباته غير مستوفاة أيضًا",
-    "unknown": "غير معروف",
+    # may do about it. And it says first that it is not passed: "its prerequisites are
+    # met" alone was read as a prerequisite that is met.
+    "open": (
+        "Not passed yet; its own prerequisites are met",
+        "لم يُجتز بعد، ومتطلباته السابقة مستوفاة",
+    ),
+    "blocked": (
+        "Not passed yet; its own prerequisites are not met",
+        "لم يُجتز بعد، ومتطلباته السابقة غير مستوفاة",
+    ),
+    "unknown": ("Unknown", "غير معروف"),
 }
+#: What the report calls a course whose prerequisites are not met.
+_REPORT_WORD = {"locked": "blocked"}
 
 #: Why a course is blocked. FOUR members with DIFFERENT payloads — see
 #: `student_unlock.py`. A flat `{code, text}` reason cannot carry three of them:
 #: `MISSING_HOURS` has no course and is entirely numbers, `ASK_ADVISOR` has no
 #: payload, and `UNKNOWN_PREREQ` names a code that is by definition not in the
 #: plan, so it has no name and no chain to point at.
-REASON_AR: dict[str, str] = {
-    "MISSING_COURSE": "يتطلب اجتياز {course}.",
+REASON_DEFAULT: Words = (
+    "The reason why its prerequisites are not met could not be found out. Please ask your"
+    " academic advisor.",
+    "تعذّر تحديد سبب عدم استيفاء المتطلبات؛ راجع مرشدك الأكاديمي.",
+)
+REASON: dict[str, Words] = {
+    "MISSING_COURSE": ("It requires passing {course}.", "يتطلب اجتياز {course}."),
     "MISSING_HOURS": (
+        "It requires {required} completed credit hours. Counted for you: {effective}. Still"
+        " missing: {remaining}.",
         "يتطلب إكمال {required} ساعة معتمدة. الساعات المحتسبة لك: {effective}، "
-        "والمتبقي لاستيفاء الشرط: {remaining}."
+        "والمتبقي لاستيفاء الشرط: {remaining}.",
     ),
     "UNKNOWN_PREREQ": (
+        "It requires {course}, but that course is not in the data of your plan. Please check"
+        " with your academic advisor.",
         "تتضمن متطلبات المقرر {course}، لكن هذا المقرر غير موجود في بيانات خطتك. "
-        "راجع مرشدك الأكاديمي للتحقق."
+        "راجع مرشدك الأكاديمي للتحقق.",
     ),
-    "ASK_ADVISOR": "تعذّر تحديد سبب عدم استيفاء المتطلبات؛ راجع مرشدك الأكاديمي.",
+    "ASK_ADVISOR": REASON_DEFAULT,
 }
-REASON_AR_DEFAULT = "تعذّر تحديد سبب عدم استيفاء المتطلبات؛ راجع مرشدك الأكاديمي."
 
-NOT_IN_PLAN_AR = "هذا المقرر غير مدرج في بيانات خطتك الدراسية، لذلك لا يمكن تحديد حالته لك."
-NO_PROGRAMME_AR = (
-    "لا يظهر برنامج دراسي في ملفك، لذلك لا يمكن الرجوع إلى خطة دراسية محددة. "
-    "راجع القسم الأكاديمي لتحديث بياناتك."
+NOT_IN_PLAN: Words = (
+    "This course is not in the data of your study plan, so its status for you is not known.",
+    "هذا المقرر غير مدرج في بيانات خطتك الدراسية، لذلك لا يمكن تحديد حالته لك.",
 )
+NO_PROGRAMME: Words = (
+    "Your file names no programme, so there is no study plan to read. Please ask the academic"
+    " department to update your data.",
+    "لا يظهر برنامج دراسي في ملفك، لذلك لا يمكن الرجوع إلى خطة دراسية محددة. "
+    "راجع القسم الأكاديمي لتحديث بياناتك.",
+)
+NO_CODE: Words = ("No course code was given.", "لم يُحدّد رمز المقرر المطلوب.")
+
+
+def _both(name: str, words: Words) -> dict[str, str]:
+    """A sentence of the answer: ``name_en`` and ``name_ar``."""
+    return {f"{name}_en": words[0], f"{name}_ar": words[1]}
 
 
 class CourseDetailUnavailable(Exception):
@@ -89,6 +130,10 @@ class CourseDetailUnavailable(Exception):
     programme on file gets a sentence they can act on, not a report built from
     whichever programme happened to sort first.
     """
+
+    def __init__(self, words: Words) -> None:
+        super().__init__(words[0])
+        self.words = words
 
 
 #: The two states that mean the student has settled a requirement themselves,
@@ -126,18 +171,16 @@ def _own_status(student_id: int, code: str) -> str:
     return ""
 
 
-def _reason_ar(reason: dict[str, Any], names: dict[str, str]) -> str:
-    kind = str(reason.get("kind") or "")
-    template = REASON_AR.get(kind)
-    if template is None:
-        return REASON_AR_DEFAULT
+def _reason(reason: dict[str, Any], names: dict[str, str]) -> Words:
     code = normalize_code(reason.get("code") or "")
-    return template.format(
-        course=f"{code} {names.get(code, '')}".strip(),
-        required=reason.get("required", ""),
-        effective=reason.get("effective", ""),
-        remaining=reason.get("remaining", ""),
-    )
+    given = {
+        "course": f"{code} {names.get(code, '')}".strip(),
+        "required": reason.get("required", ""),
+        "effective": reason.get("effective", ""),
+        "remaining": reason.get("remaining", ""),
+    }
+    english, arabic = REASON.get(str(reason.get("kind") or ""), REASON_DEFAULT)
+    return english.format(**given), arabic.format(**given)
 
 
 def build_course_detail(
@@ -165,14 +208,14 @@ def build_course_detail(
 
     code = normalize_code(course_code)
     if not code:
-        raise CourseDetailUnavailable("لم يُحدّد رمز المقرر المطلوب.")
+        raise CourseDetailUnavailable(NO_CODE)
 
     program = str(
         Student.objects.filter(student_id=int(student_id)).values_list("program", flat=True).first()
         or ""
     ).strip()
     if not program:
-        raise CourseDetailUnavailable(NO_PROGRAMME_AR)
+        raise CourseDetailUnavailable(NO_PROGRAMME)
 
     # The term is resolved ONCE, here, and echoed in every response. Three code
     # paths in this project pick a term three different ways and agree today only
@@ -216,7 +259,7 @@ def build_course_detail(
         # against the whole catalogue would turn a plan-scoped surface into a
         # course search, one step from answering about a programme this student is
         # not in.
-        return {**base, "kind": KIND_NOT_IN_PLAN, "message_ar": NOT_IN_PLAN_AR}
+        return {**base, "kind": KIND_NOT_IN_PLAN, **_both("message", NOT_IN_PLAN)}
 
     if is_elective_slot(row["type"]):
         from core.services.student_sections import arabic_term_section_course_names
@@ -242,13 +285,13 @@ def build_course_detail(
                 "course_name": slot_arabic_name or str(row.get("course_name") or ""),
                 "credit_hours": row.get("credit_hours") or 0,
                 "your_status": settled,
-                "status_ar": STATUS_AR.get(settled, STATUS_AR["unknown"]),
+                **_both("status", STATUS[settled]),
                 # No `slot_status` call, and deliberately no options: "choose one of
                 # these" is not something to say to a student who already did. It
                 # also costs nothing to answer, which is the right shape — the
                 # cheapest answer for the student with the least to decide.
                 "mapping_ready": False,
-                "message_ar": "",
+                **_both("message", ("", "")),
                 "options": [],
             }
 
@@ -276,7 +319,7 @@ def build_course_detail(
             # it hands them exactly that, one view-source away. The detailed state
             # stays in `readiness()`, where an operator reads it.
             "mapping_ready": status == READY,
-            "message_ar": student_message(status),
+            **_both("message", student_message(status)),
             "options": [
                 {
                     "course_code": normalize_code(o.get("course_code") or ""),
@@ -344,9 +387,11 @@ def _course_detail(
         and normalize_code(item.get("prerequisite_course_code"))
     ]
     graph_codes = {normalize_code(value) for value in graph.get("extraNodes") or []}
-    prereq_codes, hours_gate = split_hour_prereqs(
-        graph_prerequisites if code in graph_codes else get_prerequisites(code, program)
-    )
+    if code in graph_codes:
+        prereq_codes = graph_prerequisites
+        hours_gate = int((report.get("hours_required") or {}).get(code, 0))
+    else:
+        prereq_codes, hours_gate = split_hour_prereqs(get_prerequisites(code, program))
 
     # "If I pass this, what opens?" — read from the report's own `dependents`
     # rather than recounted from `graph.items` here.
@@ -379,28 +424,27 @@ def _course_detail(
             )
         )
 
+    def of_a_prerequisite(prereq: str) -> dict[str, str]:
+        found = str(status_of.get(prereq) or "unknown")
+        state = _REPORT_WORD.get(found, found)
+        return {
+            "course_code": prereq,
+            "course_name": names.get(prereq, ""),
+            "student_status": state,
+            **_both("student_status", PREREQ_STATUS.get(state, PREREQ_STATUS["unknown"])),
+        }
+
     return {
         **base,
         "kind": KIND_COURSE,
         "course_name": names.get(code) or str(row.get("course_name") or ""),
         "credit_hours": row.get("credit_hours") or 0,
         "your_status": status,
-        "status_ar": STATUS_AR.get(status, STATUS_AR["unknown"]),
-        "prerequisites": [
-            {
-                "course_code": normalize_code(c),
-                "course_name": names.get(normalize_code(c), ""),
-                "student_status": str(status_of.get(normalize_code(c)) or "unknown"),
-                "student_status_ar": PREREQ_STATUS_AR.get(
-                    str(status_of.get(normalize_code(c)) or "unknown"),
-                    PREREQ_STATUS_AR["unknown"],
-                ),
-            }
-            for c in prereq_codes
-        ],
+        **_both("status", STATUS[status]),
+        "prerequisites": [of_a_prerequisite(normalize_code(c)) for c in prereq_codes],
         "credit_hours_required": hours_gate or 0,
         "reasons": [
-            {"kind": str(r.get("kind") or ""), "text_ar": _reason_ar(r, names)} for r in reasons
+            {"kind": str(r.get("kind") or ""), **_both("text", _reason(r, names))} for r in reasons
         ],
         "unlocks": [
             {

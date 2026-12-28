@@ -24,6 +24,7 @@ from django.views.decorators.http import require_http_methods, require_POST
 from core.models import Course, Student
 from core.services import real_sections
 from core.services.academic_settings import load_defaults
+from core.services.access.refusals import in_language
 from core.services.advisor_presentations import graduation_presentation_from_tool_results
 from core.services.client_address import client_address
 from core.services.course_identity import programme_course_names
@@ -67,6 +68,14 @@ from core.student_timetable_request_views import home_request_entry
 
 logger = logging.getLogger(__name__)
 _MODEL_BACKEND = "django.contrib.auth.backends.ModelBackend"
+
+
+#: What the sign-in page says, in English and in Arabic.
+NOT_A_STUDENT_ID = ("Please enter a valid student ID.", "يرجى إدخال رقم جامعي صحيح.")
+NO_SIGN_IN = (
+    "This account cannot be used to sign in.",
+    "تعذّر تسجيل الدخول باستخدام هذا الحساب.",
+)
 
 
 def _request_prefers_arabic(request: HttpRequest) -> bool:
@@ -395,7 +404,7 @@ def student_login_view(request: HttpRequest) -> HttpResponse:
             "core/student_login.html",
             {
                 "step": "id",
-                "error": "يرجى إدخال رقم جامعي صحيح.",
+                "error": in_language(request, NOT_A_STUDENT_ID),
             },
         )
 
@@ -507,7 +516,7 @@ def student_otp_verify_view(request: HttpRequest) -> HttpResponse:
                 "core/student_login.html",
                 {
                     "step": "id",
-                    "error": "تعذّر تسجيل الدخول باستخدام هذا الحساب.",
+                    "error": in_language(request, NO_SIGN_IN),
                 },
             )
         login(request, user, backend=_MODEL_BACKEND)
@@ -771,8 +780,14 @@ def student_home_view(request: HttpRequest) -> HttpResponse:
     # registration), with the department's LATEST forecast (WORKING over the
     # imported EXPECTED plan) and one cohort rule applied to both.
     timetable_read_failed = False
+    # The registrar names every section in Arabic.
+    names: dict[str, Any] = (
+        {"prefer_arabic_names": True}
+        if arabic
+        else {"english_names_of": student.program if student else ""}
+    )
     try:
-        timetable = read_student_term_timetable(student_id, year, term, prefer_arabic_names=arabic)
+        timetable = read_student_term_timetable(student_id, year, term, **names)
     except TimetableUnavailable:
         # The page degrades to "no timetable", as it always has. The read itself
         # no longer pretends it succeeded, so a caller that must tell "could not
@@ -783,7 +798,7 @@ def student_home_view(request: HttpRequest) -> HttpResponse:
     current = timetable
     if running != planned:
         try:
-            current = read_student_term_timetable(student_id, *running, prefer_arabic_names=arabic)
+            current = read_student_term_timetable(student_id, *running, **names)
         except TimetableUnavailable:
             logger.exception("student running timetable load failed for %s", student_id)
             current = StudentTermTimetable.empty(*running)

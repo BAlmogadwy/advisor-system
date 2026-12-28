@@ -35,6 +35,7 @@ from .advisor_http import forbidden as _forbidden
 from .advisor_http import json_body as _body
 from .advisor_http import over_budget as _over_budget
 from .advisor_http import student_principal as _principal
+from .services.access.refusals import in_language
 from .services.planner_drafts import (
     ConfirmationRequired,
     DraftConflict,
@@ -749,7 +750,7 @@ def student_timetable_start_view(request: HttpRequest):
             "core/student_planner_unavailable.html",
             {
                 **get_sidebar_context(request),
-                "planner_error": str(exc),
+                "planner_error": in_language(request, exc.words),
             },
             status=409,
         )

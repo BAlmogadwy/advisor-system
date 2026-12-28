@@ -9,6 +9,7 @@ keeps its own reasons — which may be none at all.
 from __future__ import annotations
 
 import json
+import re
 from unittest import mock
 
 import pytest
@@ -400,6 +401,55 @@ def test_a_satisfactory_answer_is_not_escalated_unless_the_student_asks(client):
     assert AdvisorEscalation.objects.count() == 0
 
     assert _escalate(client, message, student_requested=True).status_code == 201
+
+
+@pytest.mark.parametrize("language", ["en", "ar"])
+def test_the_chat_is_answered_in_the_language_of_its_page(client, monkeypatch, language):
+    """The state of a case and the refusals were Arabic on the page in English too."""
+    from core import advisor_conversation_views as views
+    from core.services import advisor_turn
+
+    client.defaults["HTTP_ACCEPT_LANGUAGE"] = language
+    _student(client)
+    message = _turn(
+        disposition=FinalDisposition.PASS,
+        reason_codes=[ReasonCode.POLICY_NOT_FOUND],
+        answer="باقي لك ٣ مواد.",
+    )
+    arabic = re.compile("[\u0600-\u06ff]")
+
+    def said(response, status):
+        assert response.status_code == status
+        return response.json()["error"]
+
+    refusals = [said(_escalate(client, message), 409)]
+    created = _escalate(client, message, student_requested=True)
+    assert created.status_code == 201
+    states = [created.json()["escalation"]["status_label"]]
+    shown = client.get(
+        reverse("advisor_conversation_messages", args=[str(message.conversation_id)])
+    ).json()["messages"]
+    states += [row["escalation"]["status_label"] for row in shown if row.get("escalation")]
+    assert states == [{"en": "New", "ar": "جديدة"}[language]] * 2
+
+    limited = advisor_turn.EscalationResult(advisor_turn.ESCALATION_RATE_LIMITED, retry_after=9)
+    monkeypatch.setattr(views.advisor_turn, "escalate_turn", lambda **_kw: limited)
+    refusals.append(said(_escalate(client, message), 429))
+    for outcome, status in (
+        (advisor_turn.RATE_LIMITED, 429),
+        (advisor_turn.NO_STUDENT_RECORD, 409),
+        (advisor_turn.GENERATION_FAILED, 503),
+    ):
+        turn = advisor_turn.TurnResult(outcome, conversation=message.conversation, retry_after=9)
+        monkeypatch.setattr(views.advisor_turn, "run_advisor_turn", lambda turn=turn, **_kw: turn)
+        response = client.post(
+            reverse("advisor_conversation_send", args=[str(message.conversation_id)]),
+            data=json.dumps({"message": "?"}),
+            content_type="application/json",
+        )
+        refusals.append(said(response, status))
+    for refusal in refusals:
+        assert bool(arabic.search(refusal)) is (language == "ar"), refusal
 
 
 # ── 10. what the student may read ────────────────────────────────

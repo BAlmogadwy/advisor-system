@@ -14,6 +14,19 @@ and how each change was checked. How a change gets online is in
   Arabic when it is shown; what is stored stays English. Codes stay in Latin letters, and a name
   that a person typed stays as it was typed. Where the English page cuts a label with dots, the
   Arabic one shows it whole. The English page does not change (#449).
+- **Repairs of what a trial with a whole college found.** 100 students, 12 advisors, five heads,
+  two general advisors and the vice dean, all made up, worked at the same time on a private copy
+  with PostgreSQL.
+  - Handing a question of the AI adviser to an advisor failed online every time, and nobody saw
+    it: PostgreSQL refuses to lock a row that may be missing, SQLite does not. The tests of these
+    cases now run on PostgreSQL, too. No student had met it: the live site had no question yet.
+  - The page of a course says how many credit hours it requires. It said "no prerequisites" where
+    hours were the only one.
+  - The pages in English are in English: a course's page, the names on the home page, the state of
+    a case in the chat, the sign-in page, and why a plan cannot be opened. A programme that a role
+    does not reach is refused in Arabic on the Arabic page.
+  - The page of a case has words in place of codes, and offers a case only to an advisor who does
+    not have it yet.
 
 ## 21 to 28 December 2026
 

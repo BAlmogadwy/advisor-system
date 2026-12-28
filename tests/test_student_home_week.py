@@ -168,8 +168,8 @@ def test_the_page_gives_the_drawing_each_class_and_says_it_in_words_too(world):
         ("SP203", "THU", "19:00", "20:40", True),
     ]
     assert _words(page.select_one(".wk-list h3")) == "Your courses and rooms 3 courses"
-    # A course has the name the university wrote on its section, here an Arabic one.
-    name = {code: arabic for code, (_english, arabic, *_rest) in sp.COURSES.items()}
+    # The university names the sections in Arabic; a page in English has the names of the plan.
+    name = {code: english for code, (english, *_rest) in sp.COURSES.items()}
     assert [_words(item) for item in page.select(".wk-list li")] == [
         f"SP201 M1 {name['SP201']} TEACHER NAME"
         " Sunday 09:00–10:15 ROOM-77 Tuesday 09:00–10:15 ROOM-77",

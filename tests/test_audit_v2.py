@@ -83,6 +83,13 @@ def test_policy_reason_code_and_hash_chain_present(monkeypatch: pytest.MonkeyPat
     body = resp.json()
     assert body.get("reason_code") == "PROGRAM_SCOPE_MISSING_PROGRAM"
     assert body.get("decision") == "deny"
+    assert body["error"] == "Please choose a programme: your role covers some of them only."
+    arabic = client.get("/report/summary/?year=1448&semester=0", HTTP_ACCEPT_LANGUAGE="ar")
+    assert arabic.json()["error"] == "يُرجى اختيار البرنامج، لأن دورك يشمل بعض البرامج فقط."
+    outside = "/report/summary/?year=1448&semester=0&program=CS"
+    assert client.get(outside).json()["error"] == "Your role does not cover this programme."
+    arabic = client.get(outside, HTTP_ACCEPT_LANGUAGE="ar")
+    assert arabic.json()["error"] == "لا يشمل دورك هذا البرنامج."
 
     rows = query_audit_logs(action="policy.program_scope", actor_username="audit-general", limit=20)
     assert rows

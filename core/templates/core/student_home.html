@@ -104,7 +104,7 @@ feedback, so it shows whatever the flags say about sending more.{% endcomment %}
   {% if home_cards and home_cards.unlock %}
     <div class="student-next-step mt-2" dir="auto">
       <span class="student-next-step-label">{% if LANGUAGE_CODE == 'ar' %}مقرر مؤثر في تقدمك{% else %}A course that opens new options{% endif %}</span>
-      <span>{% if LANGUAGE_CODE == 'ar' %}اجتياز <strong dir="ltr">{{ home_cards.unlock.course_code }}</strong> يستوفي آخر متطلب سابق متبقٍ لمقررات إضافية. عددها: <strong>{{ home_cards.unlock.frees_now_count }}</strong>.{% else %}Passing <strong dir="ltr">{{ home_cards.unlock.course_code }}</strong> opens {{ home_cards.unlock.frees_now_count }} additional courses that are waiting on this prerequisite alone.{% endif %}</span>
+      <span>{% if LANGUAGE_CODE == 'ar' %}اجتياز <strong dir="ltr">{{ home_cards.unlock.course_code }}</strong> يستوفي آخر متطلب سابق متبقٍ لمقررات إضافية. عددها: <strong>{{ home_cards.unlock.frees_now_count }}</strong>.{% else %}Passing <strong dir="ltr">{{ home_cards.unlock.course_code }}</strong> opens {{ home_cards.unlock.frees_now_count }} additional course{{ home_cards.unlock.frees_now_count|pluralize }} waiting on this prerequisite alone.{% endif %}</span>
     </div>
   {% endif %}
 </section>
@@ -291,7 +291,7 @@ a timetable of their own has already told their advisor what they want.{% endcom
           <a class="student-course-row" href="{% url 'student_course_detail_page' r.code %}">
             <span class="student-course-code"><bdi dir="ltr">{{ r.code }}</bdi></span>
             <span class="student-course-name" dir="auto">{{ r.name|default:"—" }}</span>
-            {% if r.credits is not None %}<span class="student-course-credits">{% if LANGUAGE_CODE == 'ar' %}الساعات المعتمدة: <strong dir="ltr">{{ r.credits }}</strong>{% else %}<strong dir="ltr">{{ r.credits }}</strong> credits{% endif %}</span>{% endif %}
+            {% if r.credits is not None %}<span class="student-course-credits">{% if LANGUAGE_CODE == 'ar' %}الساعات المعتمدة: <strong dir="ltr">{{ r.credits }}</strong>{% else %}<strong dir="ltr">{{ r.credits }}</strong> credit{{ r.credits|pluralize }}{% endif %}</span>{% endif %}
             <span class="badge text-bg-secondary student-course-status">{% if LANGUAGE_CODE == 'ar' %}عرض التفاصيل{% else %}View details{% endif %}</span>
           </a>
         </li>

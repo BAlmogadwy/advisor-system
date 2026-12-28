@@ -419,6 +419,8 @@ def build_unlock_report(
 
     return {
         "graph": graph,
+        # The graph links courses alone. The credit hours a course requires stand here.
+        "hours_required": {c: i["gate"]["required"] for c, i in info.items() if i["gate"]},
         "dependents": dependents,
         # Every open course with its two forward counts, not just the winner.
         # `top_blocker` is a `max()` over this list and answers only "which one
