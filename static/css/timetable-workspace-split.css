@@ -1141,6 +1141,9 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
 .tws-fix-card-actions .tws-fix-apply {
   border-color: rgba(46,201,160,.34); color: var(--tws-ok-ink); background: rgba(46,201,160,.08);
 }
+/* While it says "Checking...": global.css gives a waiting button two rings, and the one at
+   its end would lie on the dots. */
+.tws-fix-card-actions .tws-fix-apply.ux-loading::after { content: none; }
 .tws-builder-console,
 .tws-builder-panel {
   border: 1px solid var(--line); border-radius: 6px; padding: 8px;
@@ -1359,11 +1362,6 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
 .tws-blocker-meta .danger { color:var(--tws-bad-ink); border-color:rgba(240,96,96,.28); background:rgba(240,96,96,.06); }
 .tws-blocker-meta .warn { color:var(--tws-warn-ink); border-color:rgba(245,183,49,.28); background:rgba(245,183,49,.06); }
 .tws-blocker-meta .ok { color:var(--tws-ok-ink); border-color:rgba(46,201,160,.25); background:rgba(46,201,160,.055); }
-.tws-fix-bundle {
-  margin-top: 6px; border: 1px solid rgba(80,104,240,.28); border-radius: 4px;
-  background: rgba(80,104,240,.08); color: var(--tws-info-ink); padding: 4px 6px;
-  font-family: var(--font-mono, 'JetBrains Mono'), monospace; font-size: var(--text-micro); font-weight: 800;
-}
 .tws-fix-evidence {
   margin-top: 6px; color: var(--t4); font-family: var(--font-mono, 'JetBrains Mono'), monospace;
   font-size: var(--text-micro); line-height: 1.35;

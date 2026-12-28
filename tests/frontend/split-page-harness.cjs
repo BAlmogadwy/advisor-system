@@ -7,7 +7,7 @@ const vm = require('node:vm');
 const { JSDOM } = require('jsdom');
 const { read, settle, inLanguage } = require('./student-groups-harness.cjs');
 const { run, option, LONG_KEY } = require('./repair-panel-harness.cjs');
-const { answerTo, started, ACTIONS, at, BLOCKED_RUN, BLOCKERS, BOARDS, BUDGET, CAPACITY, FULL, KEYS, keyOf, LABS, LECTURES, MOVES, NO_ANSWER, OLD_RUN, outcome, placed,
+const { answerTo, started, ACTIONS, at, BLOCKED_RUN, BLOCKERS, BOARDS, BUDGET, CAPACITY, FULL, KEYS, keyOf, LABS, LECTURES, MOVES, NO_ANSWER, nothingAgainst, OLD_RUN, outcome, placed,
   PLACEMENTS, plus, refusal, RESULT, ROOMS, SAME_RUN, SCENARIO, TIMES, WORSE_RUN } = require('./split-page-server.cjs');
 
 const SCRIPTS = ['shared-utils', 'ux-controls', 'dialog', 'timetable-access', 'timetable-request-failure', 'timetable-meeting-policy', 'timetable-slot-config',
@@ -56,12 +56,13 @@ async function open(language = 'en', { page = read(PAGE), template = read(TEMPLA
   const w = dom.window, d = w.document;
   const h = { w, d, arabic, notices: [], asked: [], passed: new Map(), errors: [], sent: [], agrees: true, busy: 0, held: 0, ...started(),
     on: (address, answer) => h.answers.unshift([address, typeof answer === 'function' ? answer : () => answer]),
-    // Keeps back the answers of an address: each question it was asked, to be answered by `give`.
+    // Keeps back the answers of an address: each question it was asked, to be answered by
+    // `give`, with an answer or, as with `on`, what makes one of the question.
     hold: address => {
       const asked = [];
       h.on(address, (_h, found, body) => new Promise(done => {
         h.held += 1;
-        asked.push({ found, body, give: answer => { h.held -= 1; done(answer); } });
+        asked.push({ found, body, give: answer => { h.held -= 1; done(typeof answer === 'function' ? answer(h, found, body) : answer); } });
       }));
       return asked;
     } };
@@ -520,9 +521,12 @@ const PANEL_SCREENS = {
     await again('a time, being applied', { applying: true }, false);
     await again('a time and a room that only fits', { room: { ...ROOMS[1], schedule_clean: false, slot_clean: false } }, false);
     await again('a time and no room', { room: null }, false);
-    await again('a time for two classes', { candidate: { pair: { companion: PLACEMENTS()[2][1], relation: 'after', start: '13:00', end: '14:15', critical: 0, warning: 0 } } }, false);
     await again('a time, paused', { candidate: { student_outcome: outcome(4) } });
     await again('a time, not proven', { candidate: { student_outcome: null, critical_improvement: 0 } });
+    h.RP.fixQueue.exact = {};
+    h.on(/\/repair\/analyse\/$/, NO_ANSWER);
+    await again('a time, its analysis without an answer');
+    h.answers.shift();
     h.on(/\/move\/$/, NO_ANSWER);
     await again('a time, not saved');
     h.answers.shift();
@@ -542,28 +546,40 @@ const PANEL_SCREENS = {
     await guide('no section left of one meeting', { ...ACTIONS[6], course_code: 'CS112', course_key: keyOf('CS112') });
   },
   async 'fix queue'(h, look) {
-    const pair = { companion: PLACEMENTS()[2][1], relation: 'after', start: '13:00', end: '14:15', critical: 0, warning: 0 };
     await h.tab('issues');
     look('its cards');
     await h.click('.tws-fix-preview');
     look('a move previewed');
     await h.tab('issues');
     const items = [['critical', { student_improvement: 0, current_student_affected_count: 0, student_affected_count: 0 }], ['warning', { student_improvement: 0, current_student_affected_count: 0, student_affected_count: 0, critical_improvement: 0 }],
-      ['improve', { student_improvement: -2, current_student_affected_count: 1, student_affected_count: 3, critical_improvement: 0, warning_improvement: 0 }], ['bundle', { pair }],
-      ['protected pair', { pair: { ...pair, protected: h.w.placementProtectionReasons({ ...pair.companion, is_locked: true }) } }], ['pair with a clash', { pair: { ...pair, critical: 2 } }], ['pair with a warning', { pair: { ...pair, warning: 1 } }]];
+      ['improve', { student_improvement: -2, current_student_affected_count: 1, student_affected_count: 3, critical_improvement: 0, warning_improvement: 0 }]];
     h.$('#twsFixQueueBody').innerHTML = items.map(([, extra], i) => h.w.fixQueueCardHtml({ placementId: 10, paneIdx: 0, label: 'CS112 S1', placement: PLACEMENTS()[2][0], candidate: { ...h.w.normaliseStudentAwareCandidate(TIMES[0]), ...extra } }, i)).join('');
     look('every kind of card');
-    h.RP.fixQueue.against[h.w.moveKey({ id: 10 }, { kind: 'lect', day: 'MON', start: '14:30' })] = h.own('PAGE_WORDS').worse.lost(2);
-    for (const [name, extra] of [['worse', { student_outcome: outcome(4) }], ['not proven', { student_outcome: null }], ['its time is taken', { day: 'SUN', start: '09:00', end: '10:15' }],
-      ['refused by its analysis', { day: 'MON', start: '14:30', end: '15:45' }], ['made', {}], ['gone', {}]]) {
+    // The move is made only once the exact analysis has answered.
+    const ANALYSE = /\/repair\/analyse\/$/, analyses = h.hold(ANALYSE);
+    h.RP.fixQueue.exact = {};
+    await h.tab('issues');
+    await h.click('.tws-fix-apply');
+    look('a move being checked');
+    h.answers.shift();
+    analyses[0].give(NO_ANSWER);
+    await rest(h);
+    look('a move without an answer');
+    const loses = answer => ({ ...answer, candidates: answer.candidates.map(row => ({ ...row, metrics: { exact_repair: { enabled: true, existing_lost: 2 } } })) });
+    for (const [name, extra, answer] of [['worse', { student_outcome: outcome(4) }], ['not proven', { student_outcome: null }], ['its time is blocked', { day: 'THU', start: '16:00', end: '17:15' }],
+      ['refused by its analysis', {}, (...asked) => loses(nothingAgainst(...asked))],
+      ['another timetable meanwhile', {}, (...asked) => { h.RP.fixQueue.exact = {}; return nothingAgainst(...asked); }], ['made', {}], ['gone', {}]]) {
+      h.RP.fixQueue.exact = {};
+      h.on(ANALYSE, answer || nothingAgainst);
       h.RP.fixQueue.items = [{ placementId: name === 'gone' ? 999 : 10, paneIdx: 0, label: 'CS112 S1', placement: PLACEMENTS()[2][0], candidate: { ...h.w.normaliseStudentAwareCandidate(TIMES[0]), ...extra } }];
       await h.w.applyFixQueueItem(0);
       await rest(h);
       look(`applied: ${name}`);
+      h.answers.shift();
     }
     const worse = [{}, { teacher_rule_blocked: true }, { student_outcome: outcome(0, { unresolved_course_delta: 2 }) }, { student_outcome: outcome(0, { blocked_students_delta: 2 }) }, { student_outcome: outcome(0, { worsened_student_count: 2 }) },
       { student_outcome: null, critical_improvement: -2 }, { student_outcome: null, critical_improvement: 0, student_outcome_tone: 'worsens' }, { student_outcome: null, critical_improvement: 0, evidence: TIMES[3].evidence },
-      { student_outcome: null, critical_improvement: 0, critical_count: 1, tone: 'avoid' }, { pair: { ...pair, critical: 2 } }, { exact_repair: { enabled: true, existing_lost: 2 } }, { exact_repair: { enabled: true, existing_lost: 0, solver_status: 'unknown' } }, { deepRepair: true }];
+      { student_outcome: null, critical_improvement: 0, critical_count: 1, tone: 'avoid' }, { pair: { critical: 2 } }, { exact_repair: { enabled: true, existing_lost: 2 } }, { exact_repair: { enabled: true, existing_lost: 0, solver_status: 'unknown' } }, { deepRepair: true }];
     h.notices.push(...[null, ...worse.map(extra => ({ ...TIMES[0], ...extra }))].map(one => h.w.candidateRegressionReason(one)).filter(Boolean));
     look('why a move is not made');
     for (const [name, answer] of [['no move to make', { candidates: [] }], ['no answer about the moves', NO_ANSWER], ['no student numbers', { student_outcome_available: false, candidates: [] }]]) {

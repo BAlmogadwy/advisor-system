@@ -35,6 +35,10 @@ const outcome = (asked, day, saved) => ({
     student_outcome_tone: 'improves',
   })),
 });
+// The exact analysis of a class that is pressed: it has nothing against any other day.
+const ANALYSIS = { ok: true, candidates: ['MON', 'TUE', 'WED', 'THU'].map(day => ({
+  day, start_time: '09:00', end_time: '10:15', status: 'feasible', solver_status: 'optimal', metrics: { exact_repair: { enabled: true, existing_lost: 0 } },
+})) };
 const USUAL = { 10: ['MON', 2], 11: ['WED', 2] };
 const USUAL_CARDS = ['Save 2 AI10 S1 MON 09:00-10:15', 'Save 2 AI11 S1 WED 09:00-10:15'];
 
@@ -63,6 +67,7 @@ async function harness(t, answer = () => undefined) {
     const fix = url.match(FIX_READ);
     let body;
     if (fix) body = outcome(JSON.parse(options.body).candidates, ...(await answer(Number(fix[1])) ?? USUAL[fix[1]]));
+    else if (url === '/ops/tw/repair/analyse/') body = ANALYSIS;
     else if (url.startsWith('/ops/tw/scenarios/?')) body = { scenarios: [] };
     else if (url === '/ops/tw/boards/2/') body = boardData();
     else if (url.startsWith('/ops/tw/boards/?')) body = { boards: [board] };

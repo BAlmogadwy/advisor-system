@@ -48,15 +48,28 @@ class SplitMovesBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase):
                 for row in rows.select_related("term_section")
             )
 
-    def test_a_time_clash_gets_moves_and_the_guided_fix_solves_it(self) -> None:
-        page, _sent, errors = self._load("en", "light", 1440, 900, ready=READY)
+    def _solves_the_clash(self, press) -> None:
+        """With the two moves on the list, `press` makes one, which the exact analysis has
+        judged first."""
+        page, sent, errors = self._load("en", "light", 1440, 900, ready=READY)
         page.evaluate("toggleRpanel(true); setRpanelTab('issues')")
         self.assertEqual(page.wait_for_function(QUEUE).json_value(), ["2", 2])
         before = self._times()
-        page.locator(".tws-builder-action", has_text="Fix time clash").click()
-        page.click("#twsApplyGuidedFix")
+        press(page)
         page.wait_for_function("!document.querySelector('.tws-pane .cell.clash')")
         after = self._times()
         self.assertEqual(len(set(before) - set(after)), 1)
         self.assertEqual([time for time in after if "SUN 09:00" in time][1:], [])
+        asked = [url.split("/")[-2] for url in sent]
+        self.assertEqual([one for one in asked if one in ("analyse", "move")], ["analyse", "move"])
         self.assertEqual(errors, [])
+
+    def test_the_guided_fix_solves_a_time_clash(self) -> None:
+        def press(page) -> None:
+            page.locator(".tws-builder-action", has_text="Fix time clash").click()
+            page.click("#twsApplyGuidedFix")
+
+        self._solves_the_clash(press)
+
+    def test_a_move_of_the_queue_solves_a_time_clash(self) -> None:
+        self._solves_the_clash(lambda page: page.locator(".tws-fix-apply").first.click())

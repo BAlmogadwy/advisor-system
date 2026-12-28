@@ -256,8 +256,10 @@ const RP = {
   fixQueue: {
     token: 0,
     cache: {},
+    unread: {}, // how often a class gave no answer
     items: [],
-    against: {}, // what the exact analysis has against a time (exactReasonAgainst)
+    exact: {}, // by class, what the exact analysis has against its times (keepExactVerdicts)
+    applying: false,
   },
   builder: {
     token: 0,
@@ -840,6 +842,8 @@ function renderPlanLensControls() {
   wrap.querySelectorAll('[data-plan]').forEach(btn => {
     btn.addEventListener('click', () => {
       S.planLens.active = btn.dataset.plan || 'ALL';
+      // The exact analysis leaves out what the lens hides.
+      RP.fixQueue.exact = {};
       renderPlanLensControls();
       for (let i = 0; i < paneCount(); i++) renderPane(i);
       if (SB.open) renderSidebar();
@@ -2198,8 +2202,7 @@ function candidateIsValidatedSafe(candidate) {
 function quickFixCandidateRank(candidate) {
   const outcome = candidateOutcome(candidate) || {};
   return (
-    (canBundleCandidate(candidate) ? 160000 : 0)
-    + Math.max(0, -Number(outcome.actual_clash_delta || 0)) * 6000
+    Math.max(0, -Number(outcome.actual_clash_delta || 0)) * 6000
     + Math.max(0, -Number(outcome.unresolved_course_delta || 0)) * 1400
     + Math.max(0, -Number(outcome.blocked_students_delta || 0)) * 350
     + Number(outcome.improved_student_count || 0) * 25
@@ -3302,10 +3305,12 @@ function moveOutcomeCandidatePayload(candidate, placement) {
 }
 
 /* What moving a class to each of its empty times does to the students, for a move that one
-   press applies: candidateIsValidatedSafe accepts none without it. One read has them all, the
-   blocked ones too, for they can be opened while the answer is kept. Not asked, so nothing is
-   offered: on a timetable that cannot be changed, and for an English class (the read moves
-   one of its meetings, a move all of them). `failed`: why there is no answer. */
+   press applies: candidateIsValidatedSafe accepts none without it. It moves this class alone.
+   By hand a second section of the course can move along, to stay beside it, but the exact
+   analysis cannot judge such a pair. One read has all the times, the blocked ones too, for
+   they can be opened while the answer is kept. Not asked, so nothing is offered: on a
+   timetable that cannot be changed, and for an English class (the read moves one of its
+   meetings, a move all of them). `failed`: why there is no answer. */
 async function readMovesToOffer({ paneIdx, placement }) {
   const times = splitReadOnly() || globalThis.TimetableMeetingPolicy?.isEnglish(placement) ? []
     : buildSplitSlotCandidates(paneIdx, placement).filter(c => moveTargetIsEmpty(paneIdx, placement, c));
@@ -3314,7 +3319,7 @@ async function readMovesToOffer({ paneIdx, placement }) {
   const data = await api(`/ops/tw/placements/${placement.id}/student-outcome-candidates/`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ candidates: times.map(c => moveOutcomeCandidatePayload(c, placement)) }),
+    body: JSON.stringify({ candidates: times.map(c => moveOutcomeCandidatePayload({ ...c, pair: null }, placement)) }),
     _preview: true,
   }, why => { failed = why; });
   if (data?.student_outcome_available === false) failed = PAGE_WORDS.noStudents;
@@ -3325,9 +3330,12 @@ async function readMovesToOffer({ paneIdx, placement }) {
    read once until the timetable changes (that empties the cache), also while its answer is on
    its way. Only after a failure it is asked for again. */
 function movesToOffer(located) {
-  const { cache } = RP.fixQueue, { id } = located.placement;
+  const { cache, unread } = RP.fixQueue, { id } = located.placement;
   cache[id] ||= readMovesToOffer(located).then(data => {
-    if (data.failed) delete cache[id];
+    if (data.failed) {
+      delete cache[id];
+      unread[id] = (unread[id] || 0) + 1;
+    }
     return data;
   });
   return cache[id];
@@ -3443,7 +3451,6 @@ function normaliseDeepRepairCandidate(row, runId) {
     room: row?.room || '',
     status: row?.status || '',
     solver_status: row?.solver_status || '',
-    rejection_reasons: row?.rejection_reasons || [],
     score_rank: row?.score_rank || null,
     metrics,
     exact_repair: metrics.exact_repair || {},
@@ -3456,41 +3463,48 @@ function normaliseDeepRepairCandidate(row, runId) {
 }
 
 /* For beginSlotAssist: the analysis judges the move of this one meeting, whatever the tab
-   Repair is set to. The guided fix and the queue of moves offer no more than that. */
+   Repair is set to. That is what one press moves in the guided fix and the queue of moves. */
 const ONE_MEETING = { sticky: true, moveScope: 'single_session' };
+
+/* The server takes one such question at a time, and keeps the answer until the timetable
+   changes. `times`: how many the class has. */
+function askExactAnalysis(placementId, times, moveScope, options, onError) {
+  return api('/ops/tw/repair/analyse/', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      placement_id: placementId,
+      blocked_student_ids: [],
+      blocked_requests: [],
+      mode: 'conservative',
+      move_scope: moveScope,
+      // These are the class's own times: "Lectures only" does not move a lab.
+      selected_moves: true,
+      active_plan_filter: activePlanFilter(),
+      limits: {
+        max_candidates: Math.min(80, Math.max(1, times)),
+        max_solver_seconds: 5,
+        max_total_solver_seconds: 45,
+      },
+    }),
+    ...options,
+  }, onError);
+}
 
 async function refreshDeepRepairSlotAssist(placementId, token, opts = {}) {
   const localCandidates = Array.from(S.slotAssist.candidates.values());
   if (!localCandidates.length) return;
   S.slotAssist.deepRepairLoading = true;
   const moveScope = opts.moveScope || RP.repair.moveScope;
-  const requestedCandidateCount = Math.min(80, Math.max(1, localCandidates.length));
+  const { exact } = RP.fixQueue;
   let data = null;
   try {
-    data = await api('/ops/tw/repair/analyse/', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        placement_id: placementId,
-        blocked_student_ids: [],
-        blocked_requests: [],
-        mode: 'conservative',
-        move_scope: moveScope,
-        // These are the selected class's own times: "Lectures only" does not move a lab.
-        selected_moves: true,
-        active_plan_filter: activePlanFilter(),
-        limits: {
-          max_candidates: requestedCandidateCount,
-          max_solver_seconds: 5,
-          max_total_solver_seconds: 45,
-        },
-      }),
-      // A selection is analysed only once the clicking stops.
-      _preview: { kind: 'slot-analysis', debounce: true },
-    });
+    // A selection is analysed only once the clicking stops.
+    data = await askExactAnalysis(placementId, localCandidates.length, moveScope, { _preview: { kind: 'slot-analysis', debounce: true } });
   } catch {
     data = null;
   }
+  if (data && moveScope === ONE_MEETING.moveScope) keepExactVerdicts(exact, placementId, data);
   // One given up for another class says nothing of that one's.
   if (token === S.slotAssist.requestToken) S.slotAssist.deepRepairLoading = false;
   if (!data || !S.slotAssist.active || token !== S.slotAssist.requestToken || String(S.slotAssist.placementId) !== String(placementId)) {
@@ -3518,13 +3532,6 @@ async function refreshDeepRepairSlotAssist(placementId, token, opts = {}) {
     if (existing.deepRepair && rank(existing) <= rank(deep)) return;
     S.slotAssist.candidates.set(key, { ...existing, ...deep, kind: existing.kind || S.slotAssist.kind });
   });
-  // Kept for the moves that one press applies: what speaks against each time.
-  if (moveScope === ONE_MEETING.moveScope) {
-    S.slotAssist.candidates.forEach(slot => {
-      const why = exactReasonAgainst(slot);
-      if (why || candidateExactRepairSolved(slot)) RP.fixQueue.against[moveKey(located.placement, slot)] = why;
-    });
-  }
   clearSlotAssistDecorations();
   const candidates = Array.from(S.slotAssist.candidates.values()).sort(compareOutcomeCandidates);
   paintSlotAssistCandidates(S.slotAssist.paneIdx, located.placement, candidates, {
@@ -3738,8 +3745,9 @@ async function loadSplitScenario() {
   };
   if ($('twsRpCountStudents')) $('twsRpCountStudents').textContent = '0';
   RP.fixQueue.cache = {};
+  RP.fixQueue.unread = {};
   RP.fixQueue.items = [];
-  RP.fixQueue.against = {};
+  RP.fixQueue.exact = {};
   RP.fixQueue.token += 1;
   RP.builder.token += 1;
   RP.builder.resolverToken += 1;
@@ -5212,8 +5220,9 @@ async function refreshBoardsSummary() {
     activeCourse: RP.studentBlockers.activeCourse,
   };
   RP.fixQueue.cache = {};
+  RP.fixQueue.unread = {};
   RP.fixQueue.items = [];
-  RP.fixQueue.against = {};
+  RP.fixQueue.exact = {};
   RP.fixQueue.token += 1;
   RP.builder.token += 1;
   RP.builder.resolverToken += 1;
@@ -5894,8 +5903,8 @@ async function buildGuidedRoomResolver(action, locatedItems) {
 
 /* The moves that would solve a time clash are compared first, class by class. Then the class
    with the best one is analysed, and offered is its best time that the analysis has nothing
-   against. With none left, the next class has its turn. Analysed is the class on the screen,
-   so none once the user has chosen another there than `chosen`, the one the fix has selected. */
+   against. With none left, the next class has its turn. The class is selected for that while
+   the user leaves the one there that the fix has `chosen`; else it is only asked about. */
 async function buildGuidedTimeResolver(action, locatedItems, wanted, chosen) {
   const classes = [];
   let failed = '';
@@ -5909,8 +5918,9 @@ async function buildGuidedTimeResolver(action, locatedItems, wanted, chosen) {
     if (candidate) classes.push({ placement, paneIdx, data, candidate });
   }
   classes.sort((a, b) => guidedCandidateRank(b) - guidedCandidateRank(a));
+  const left = () => String(S.selectedPlacementId) !== String(chosen);
   for (const { placement, paneIdx, data } of classes) {
-    if (chosen && String(S.selectedPlacementId) === String(chosen)) {
+    if (!left()) {
       const another = chosen !== placement.id;
       chosen = placement.id;
       selectPlacementForGuidance(chosen, paneIdx);
@@ -5918,6 +5928,8 @@ async function buildGuidedTimeResolver(action, locatedItems, wanted, chosen) {
       if (another && RP.open && RP.tab === 'selection') renderRpanel();
     }
     await slotAnalysisBack();
+    if (!wanted()) return null;
+    if (left()) await judgeMoves({ placement, paneIdx });
     if (!wanted()) return null;
     const candidate = bestVisibleQueueCandidate(paneIdx, placement, data);
     if (!candidate) continue;
@@ -5955,7 +5967,7 @@ function paintGuidedResolverTarget(resolver) {
   const { placement, paneIdx } = located;
   const key = slotAssistKey(offered.kind || slotKindForPlacement(placement), offered.day, offered.start);
   const slot = S.slotAssist.candidates.get(key);
-  const candidate = candidateExactRepairSolved(slot) ? { ...offered, ...slot } : offered;
+  const candidate = candidateExactRepairSolved(slot) ? { ...offered, ...slot, pair: null } : offered;
   S.slotAssist.candidates.set(key, candidate);
   S.slotAssist.pendingMove = { placementId, paneIdx, day: candidate.day, start: candidate.start, end: candidate.end };
   clearSlotAssistDecorations();
@@ -6123,8 +6135,7 @@ function guidedResolverHtml(placement) {
       <span><b>${after}</b> ${IS_AR ? 'بعد' : 'after'}</span>
       <span><b>${safeHtml`${saidHtml(repairCode(saved > 0 ? `-${saved}` : `${saved}`))}`}</b> ${IS_AR ? 'الطلاب' : 'students'}</span>
     </div>
-    ${tags.length ? `<div class="tws-fix-tags">${tags.map(tag => `<span>${esc(tag)}</span>`).join('')}</div>` : ''}
-    ${canBundleCandidate(c) ? `<div class="tws-fix-bundle">${safeHtml`${saidHtml(PAGE_WORDS.bundle(c.pair))}`}</div>` : ''}`;
+    ${tags.length ? `<div class="tws-fix-tags">${tags.map(tag => `<span>${esc(tag)}</span>`).join('')}</div>` : ''}`;
   }
   return `<div class="tws-guided-resolver ready">
     <div class="tws-guided-head"><b>${IS_AR ? 'الحل الموجَّه' : 'Guided resolver'}</b><span>${esc(resolver.mode === 'room' ? (IS_AR ? 'القاعة' : 'room') : (IS_AR ? 'الوقت' : 'time'))}</span></div>
@@ -6150,31 +6161,35 @@ async function applyGuidedResolver() {
     const data = await applyRoomCandidate(resolver.placementId, resolver.room, resolver.slot);
     ok = data !== null;
   } else {
-    const located = findPlacement(resolver.placementId);
-    let why = candidateRegressionReason(resolver.candidate) || exactVerdictAgainst(resolver.placement, resolver.candidate);
-    if (!why && !candidateIsValidatedSafe(resolver.candidate)) why = PAGE_WORDS.unchecked;
-    if (!why && located && !moveTargetIsFree(located.paneIdx, located.placement, resolver.candidate)) why = PAGE_WORDS.taken;
-    if (why) {
+    const { placementId, candidate } = resolver;
+    const why = candidateRegressionReason(candidate) || (candidateIsValidatedSafe(candidate) ? '' : PAGE_WORDS.unchecked);
+    const pause = why ? PAGE_WORDS.fixPaused(why) : await lastLook(placementId, candidate, PAGE_WORDS.fixPaused);
+    if (pause) notify.warning(pause);
+    // Another fix was begun meanwhile, or the timetable has changed.
+    if (RP.builder.resolver !== resolver) return;
+    if (pause) {
       resolver.applying = false;
-      notify.warning(PAGE_WORDS.fixPaused(why));
+      // There may be another move, but not when the analysis failed: then this one can be pressed again.
+      if (RP.fixQueue.exact[placementId] || isPlacementProtected(resolver.placement)) replaceGuidedMove();
       if (RP.open && RP.tab === 'selection') renderRpanel();
       return;
     }
-    const roomCode = resolver.room?.room_code && roomCodeKey(resolver.room.room_code) !== roomCodeKey(located?.placement?.room)
+    const located = findPlacement(placementId);
+    const roomCode = resolver.room?.room_code && roomCodeKey(resolver.room.room_code) !== roomCodeKey(located.placement.room)
       ? resolver.room.room_code
       : undefined;
     const data = await applyCandidateMove({
-      placementId: resolver.placementId,
-      targetPaneIdx: resolver.paneIdx,
-      sourcePaneIdx: resolver.paneIdx,
-      candidate: resolver.candidate,
+      placementId,
+      targetPaneIdx: located.paneIdx,
+      sourcePaneIdx: located.paneIdx,
+      candidate,
       room: roomCode,
       auto: true,
     });
     ok = !!data;
   }
   if (ok) {
-    const needsGuidedToast = resolver.mode === 'time' && !canBundleCandidate(resolver.candidate);
+    const needsGuidedToast = resolver.mode === 'time';
     RP.builder.activeAction = null;
     RP.builder.resolver = null;
     if (needsGuidedToast) notify.success(IS_AR ? 'طُبِّق الحل الموجَّه' : 'Guided fix applied');
@@ -6231,34 +6246,75 @@ function moveTargetIsEmpty(paneIdx, placement, candidate) {
   return !!cell && !cell.classList.contains('filled');
 }
 
-/* Whether a move can go there: the cell is empty and not blocked, nor blocked for the
-   class that moves along with it. */
+// Whether a move can go there: the cell is empty and not blocked.
 function moveTargetIsFree(paneIdx, placement, candidate) {
-  const { blocked } = splitBlockContext();
-  const starts = canBundleCandidate(candidate) ? [candidate.start, candidate.pair.start] : [candidate.start];
-  return moveTargetIsEmpty(paneIdx, placement, candidate) && !starts.some(start => blocked.has(`${candidate.day}|${start}`));
+  return moveTargetIsEmpty(paneIdx, placement, candidate) && !splitBlockContext().blocked.has(moveTime(candidate));
 }
 
-function moveKey(placement, candidate) {
-  return `${placement.id}|${slotAssistKey(candidate.kind || slotKindForPlacement(placement), candidate.day, candidate.start)}`;
-}
+const moveTime = candidate => `${candidate.day}|${candidate.start}`;
 
 /* What the exact analysis has against a time: someone would lose a course there, or a rule
    of the timetable refuses it. That nobody gains is nothing against it, for the clash is gone
    all the same; nor is a time it could not judge: too many students, no time left, or no room
    to put the class in. */
 const ONLY_FOR_WANT_OF_A_ROOM = ['NO_POLICY_CLEAN_ROOM', 'LOCK_RESPECT'];
-function exactReasonAgainst(slot) {
+function exactReasonAgainst(row) {
   const { worse } = PAGE_WORDS;
-  const lost = Number(candidateExactRepair(slot)?.existing_lost || 0);
+  const lost = Number(candidateExactRepair(row)?.existing_lost || 0);
   if (lost > 0) return worse.lost(lost);
-  const refused = slot.solver_status === 'infeasible' || (slot.rejection_reasons || []).some(({ code }) => !ONLY_FOR_WANT_OF_A_ROOM.includes(code));
+  const refused = row.solver_status === 'infeasible' || (row.rejection_reasons || []).some(({ code }) => !ONLY_FOR_WANT_OF_A_ROOM.includes(code));
   return refused ? worse.noExact : '';
 }
 
-// Known once the class has been analysed, and until the timetable changes.
+/* Kept from an analysis of one class: by time, what it has against moving the class there, or
+   ''. An option that moves a second class as well says nothing of moving this one alone. What
+   was found before stays where this analysis could not judge the time. */
+function keepExactVerdicts(exact, placementId, data) {
+  const before = exact[placementId];
+  const verdicts = (data.candidates || []).filter(row => !row.metrics?.generation?.partner).map(row => {
+    const time = moveTime({ day: row.day, start: row.start_time });
+    return [time, exactReasonAgainst(row) || (candidateExactRepairSolved(row) ? '' : before?.[time] || '')];
+  });
+  exact[placementId] = Object.fromEntries(verdicts);
+}
+
+/* '' for a class that has not been analysed since the timetable changed. In one that has, a
+   time the analysis says nothing of (it has a limit) is not safe either. */
 function exactVerdictAgainst(placement, candidate) {
-  return RP.fixQueue.against[moveKey(placement, candidate)] || '';
+  const verdicts = RP.fixQueue.exact[placement.id];
+  return verdicts ? verdicts[moveTime(candidate)] ?? PAGE_WORDS.unchecked : '';
+}
+
+/* The exact analysis of a class that need not be selected, unless there is one already.
+   Answers why it failed, or ''. */
+async function judgeMoves({ placement, paneIdx }) {
+  const { exact } = RP.fixQueue;
+  let failed = '';
+  if (!exact[placement.id]) {
+    const times = buildSplitSlotCandidates(paneIdx, placement).length;
+    const data = await askExactAnalysis(placement.id, times, ONE_MEETING.moveScope, { _preview: true }, why => { failed = why; });
+    if (data) keepExactVerdicts(exact, placement.id, data);
+  }
+  return failed;
+}
+
+/* Before one press makes a move, which it does only once the exact analysis has judged that
+   very move. If its class has not been analysed, that comes first and takes a while, in which
+   the timetable can change. Answers what to say when the move is not made (`paused` puts the
+   reason into a sentence), or ''. */
+async function lastLook(placementId, candidate, paused) {
+  const { exact } = RP.fixQueue;
+  // Not on the tables any more, or protected since the move was offered: null.
+  const movable = () => { const found = findPlacement(placementId); return found && !isPlacementProtected(found.placement) ? found : null; };
+  const before = movable();
+  const failed = before && await judgeMoves(before);
+  if (exact !== RP.fixQueue.exact) return paused(PAGE_WORDS.changed);
+  const located = movable();
+  if (!located) return IS_AR ? 'لم يعد التطبيق السريع متاحاً لهذه الشعبة.' : 'This section is no longer available for quick apply.';
+  if (failed) return PAGE_WORDS.moveUnread(failed);
+  const why = exactVerdictAgainst(located.placement, candidate)
+    || (moveTargetIsFree(located.paneIdx, located.placement, candidate) ? '' : PAGE_WORDS.taken);
+  return why && paused(why);
 }
 
 function bestVisibleQueueCandidate(paneIdx, placement, data) {
@@ -6270,7 +6326,7 @@ function bestVisibleQueueCandidate(paneIdx, placement, data) {
   const candidates = (data?.candidates || []).map(row => {
     const normal = normaliseStudentAwareCandidate(row);
     const local = localBySlot.get(slotAssistKey(normal.kind || kind, normal.day, normal.start)) || {};
-    return { ...local, ...normal, pair: local.pair };
+    return { ...local, ...normal, pair: null };
   });
   return candidates
     // (Without a count of its clashes it is a time the server never offers, such as an evening window.)
@@ -6294,9 +6350,6 @@ function fixQueueCardHtml(item, idx) {
     : critical > 0 ? (IS_AR ? 'يقلل التعارضات الحرجة' : 'Reduce critical')
     : warning > 0 ? (IS_AR ? 'يقلل التحذيرات' : 'Reduce warning') : SPLIT_MOVE_WORDS.improve;
   const studentDelta = saved > 0 ? `-${saved}` : saved < 0 ? `+${Math.abs(saved)}` : '0';
-  const bundle = canBundleCandidate(c)
-    ? `<div class="tws-fix-bundle">${safeHtml`${saidHtml(PAGE_WORDS.bundle(c.pair))}`}</div>`
-    : '';
   const tags = candidateSignalTags(c);
   const tagHtml = tags.length
     ? `<div class="tws-fix-tags">${tags.slice(0, 4).map(tag => `<span>${esc(tag)}</span>`).join('')}</div>`
@@ -6314,7 +6367,6 @@ function fixQueueCardHtml(item, idx) {
       <span>${IS_AR ? 'الطلاب' : 'Students'} <b>${safeHtml`${saidHtml(repairCode(studentDelta))}`}</b></span>
     </div>
     ${tagHtml}
-    ${bundle}
     <div class="tws-fix-evidence">${safeHtml`${saidHtml(splitSlotDetail(c))}`}</div>
     <div class="tws-fix-card-actions">
       <button type="button" class="tws-mini-action tws-fix-preview" data-fix-idx="${idx}">${IS_AR ? 'معاينة' : 'Preview'}</button>
@@ -6342,16 +6394,19 @@ async function refreshFixQueue(boards) {
   const current = () => token === RP.fixQueue.token && container.isConnected;
   container.innerHTML = `<div class="tws-fix-empty">${IS_AR ? 'جاري حساب أفضل النقلات...' : 'Calculating best moves...'}</div>`;
   // One preview at a time: a burst of up to 18 would fill the server's
-  // preview lane and be turned away. When a second one fails, it is not the
-  // class: the others are not asked.
-  const moves = new Map(), failed = [];
-  for (const id of placementIds) {
+  // preview lane and be turned away. When two in a row fail, it is not the
+  // class: the others are not asked. They are first the next time.
+  const moves = new Map(), unread = id => RP.fixQueue.unread[id] || 0;
+  let failed = '', inRow = 0;
+  for (const id of [...placementIds].sort((a, b) => unread(a) - unread(b))) {
     const located = findPlacement(id);
     if (!located) continue;
     const data = await movesToOffer(located);
     if (!current()) return;
     moves.set(id, data);
-    if (data.failed && failed.push(data.failed) > 1) break;
+    failed = data.failed || failed;
+    inRow = data.failed ? inRow + 1 : 0;
+    if (inRow > 1) break;
   }
   await slotAnalysisBack();
   if (!current()) return;
@@ -6389,7 +6444,7 @@ async function refreshFixQueue(boards) {
   // are on the page.
   RP.fixQueue.items = dedupedItems.slice(0, 6);
   $('twsFixQueueCount').textContent = String(RP.fixQueue.items.length);
-  const note = failed.length ? PAGE_WORDS.movesUnread(failed[0]) : RP.fixQueue.items.length ? ''
+  const note = failed ? PAGE_WORDS.movesUnread(failed) : RP.fixQueue.items.length ? ''
     : (IS_AR ? 'لا توجد نقلة محسنة إلى خانة فارغة حالياً.' : 'No improving move to an empty visible slot right now.');
   container.innerHTML = RP.fixQueue.items.map(fixQueueCardHtml).join('')
     + (note ? `<div class="tws-fix-empty">${safeHtml`${saidHtml(note)}`}</div>` : '');
@@ -6410,9 +6465,20 @@ async function refreshFixQueue(boards) {
     btn.addEventListener('click', async (e) => {
       e.preventDefault();
       e.stopPropagation();
-      await applyFixQueueItem(parseInt(btn.dataset.fixIdx));
+      const { textContent } = btn;
+      btn.textContent = IS_AR ? 'جارٍ الفحص…' : 'Checking...';
+      RP.fixQueue.applying = true;
+      syncFixQueueApply();
+      try {
+        await applyFixQueueItem(parseInt(btn.dataset.fixIdx));
+      } finally {
+        btn.textContent = textContent;
+        RP.fixQueue.applying = false;
+        syncFixQueueApply();
+      }
     });
   });
+  syncFixQueueApply();
 }
 
 // The timetable is the same, but not what may be offered on it: the queue anew, from what was read.
@@ -6446,7 +6512,7 @@ function previewFixQueueItem(idx) {
 
 /* "Apply" waits, too, while the class just previewed is being analysed. */
 function syncFixQueueApply() {
-  const waits = S.slotAssist.deepRepairLoading;
+  const waits = S.slotAssist.deepRepairLoading || RP.fixQueue.applying;
   document.querySelectorAll('.tws-fix-apply').forEach(button => {
     button.disabled = waits;
     if (waits) button.title = SPLIT_MOVE_WORDS.exactIsRunning;
@@ -6468,26 +6534,18 @@ async function applyFixQueueItem(idx) {
     previewFixQueueItem(idx);
     return;
   }
-  const current = findPlacement(item.placementId);
-  if (!current || isPlacementProtected(current.placement)) {
-    notify.warning(IS_AR ? 'لم يعد التطبيق السريع متاحاً لهذه الشعبة.' : 'This section is no longer available for quick apply.');
-    return;
-  }
-  if (!moveTargetIsFree(current.paneIdx, current.placement, item.candidate)) {
-    notify.warning(IS_AR ? 'لم تعد الخانة فارغة. أعد حساب القائمة.' : 'Target slot is no longer empty. Recalculate the queue.');
-    return;
-  }
-  // Analysed since it was offered (Preview does that): the class has its next time instead.
-  const against = exactVerdictAgainst(current.placement, item.candidate);
-  if (against) {
-    notify.warning(PAGE_WORDS.moveAgainst(against));
+  const pause = await lastLook(item.placementId, item.candidate, PAGE_WORDS.moveAgainst);
+  if (pause) {
+    notify.warning(pause);
+    // The class has its next time instead, if there is one.
     rejudgeFixQueue();
     return;
   }
+  const { paneIdx } = findPlacement(item.placementId);
   const result = await applyCandidateMove({
     placementId: item.placementId,
-    targetPaneIdx: current.paneIdx,
-    sourcePaneIdx: current.paneIdx,
+    targetPaneIdx: paneIdx,
+    sourcePaneIdx: paneIdx,
     candidate: item.candidate,
     auto: true,
   });
@@ -7923,7 +7981,6 @@ const PAGE_WORDS = {
   },
   currentSlot: IS_AR ? 'الخانة الحالية' : 'Current slot',
   cleanRooms: IS_AR ? 'تعيين القاعات المناسبة' : 'Assign clean rooms',
-  bundle: pair => `${SPLIT_MOVE_WORDS.bundle}${IS_AR ? ' مع' : ''} ${repairCode(placementShortLabel(pair.companion))} ${SPLIT_MOVE_WORDS.beside(pair.relation, pair.start, pair.end)}`,
   // Placing a new section
   critical: repairCount('التعارضات الحرجة', n => `${n} critical conflict(s)`),
   warnings: repairCount('التحذيرات', n => `${n} warning(s)`),
@@ -7954,6 +8011,8 @@ const PAGE_WORDS = {
   movePaused: why => (IS_AR ? `أُوقف النقل: ${why}. عاينه يدوياً أولاً.` : `Move paused: ${why}. Preview it manually first.`),
   moveAgainst: why => (IS_AR ? `أُوقف النقل: ${why}.` : `Move paused: ${why}.`),
   movesUnread: why => `${IS_AR ? 'تعذّر فحص بعض النقلات.' : 'Some moves could not be checked.'} ${SPLIT_MOVE_WORDS.evidence(why)}`,
+  moveUnread: why => `${IS_AR ? 'تعذّر فحص النقلة، فلم تُنفَّذ.' : 'The move could not be checked, so it was not made.'} ${SPLIT_MOVE_WORDS.evidence(why)}`,
+  changed: IS_AR ? 'تغيّر الجدول المعروض في هذه الأثناء' : 'the timetable on the screen has changed meanwhile',
   noStudents: IS_AR ? 'لا أعداد طلاب محفوظة لهذا الجدول.' : 'This timetable holds no student numbers.',
   unchecked: IS_AR ? 'لم يثبت أنه آمن' : 'not validated safe',
   taken: IS_AR ? 'لم تعد الخانة فارغة' : 'the target slot is no longer empty',

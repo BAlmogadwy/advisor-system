@@ -7,14 +7,18 @@ and how each change was checked. How a change gets online is in
 
 ## Waiting for the next release
 
-All of this is about the timetable split view (#455).
+All of this is about the timetable split view (#456).
 
 - **It suggests moves again.** On the tab "Issues", the fix queue and the guided fix for a time
   clash had found nothing on any real timetable since June. They accept a time only when they know
   what it does to the students, and they never asked the server for that. Now they do, once for
-  each class. They offer no blocked time, also not for a second class that would move along, and
-  they leave out protected and English classes. On a timetable that is published or open to view
-  only they offer nothing.
+  each class. Each suggestion moves one class. They offer no blocked time, and they leave out
+  protected and English classes. On a timetable that is published or open to view only they offer
+  nothing.
+- **"Apply" moves a class only after the exact analysis has checked that very move.** If the class
+  has not been analysed yet, the analysis runs first, which can take some seconds. When somebody
+  would lose a course, the next best time is offered instead. When there is no answer, or the
+  timetable has changed meanwhile, nothing is moved either. The page says why.
 - **The guided fix no longer says no too early.** It says "Building a guided fix..." until the
   exact analysis of the class is back, and the fix queue waits for it, too. Then the answer comes,
   also when the analysis failed. A time where the analysis finds that somebody would lose a course

@@ -3,11 +3,12 @@
    list of another one. The guided fix and the queue of moves have no answer while the
    selected class is being analysed, for no time counts as safe then: they wait for it.
    They ask what each time does to the students: without that none counts as safe either.
+   And one press makes a move only once the exact analysis has judged that very move.
    On the whole page, against the pretend server (split-page-server.cjs). */
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { open } = require('./split-page-harness.cjs');
-const { ACTIONS, CAPACITY, NO_ANSWER, outcome, plus, QUICK_TIMES, refusal, ROOMS, TIMES } = require('./split-page-server.cjs');
+const { ACTIONS, CAPACITY, NO_ANSWER, nothingAgainst, outcome, QUICK_TIMES, refusal, ROOMS, TIMES } = require('./split-page-server.cjs');
 
 const page = async t => {
   const h = await open();
@@ -106,12 +107,19 @@ const when = one => `${one.day} ${one.start}`;
 const NOTHING = { ok: true, candidates: [] };
 // As many students as said are better off at these times, and nobody at the others.
 const helping = times => (_h, _found, { candidates }) => ({ ok: true, candidates: candidates.map(one => ({ ...one, critical_count: 0, student_outcome: outcome(-(times[when(one)] || 0)) })) });
-/* The exact analysis of a class, with what it says of some times. */
-const ANALYSED = { ok: true, candidates: [] };
-const analysis = times => ({ ok: true, run: { id: 1 }, candidates: Object.entries(times).map(([time, { exact, ...found }]) => {
-  const [day, start] = time.split(' ');
-  return { candidate_id: time, day, start_time: start, end_time: plus(start, 75), status: 'feasible', solver_status: 'optimal', metrics: exact ? { exact_repair: { enabled: true, ...exact } } : {}, ...found };
-}) });
+/* The exact analysis of a class: it judges every time, and has nothing against any but what
+   is said here of some. `null`: nothing at all about that time. */
+const ANALYSED = nothingAgainst;
+const analysis = times => (h, found, body) => {
+  const answer = nothingAgainst(h, found, body);
+  const rows = answer.candidates.map(row => {
+    const said = times[row.candidate_id];
+    if (!said) return said === null ? null : row;
+    const { exact, ...others } = said;
+    return { ...row, metrics: exact ? { exact_repair: { enabled: true, ...exact } } : {}, ...others };
+  });
+  return { ...answer, candidates: rows.filter(Boolean) };
+};
 const LOSES = { exact: { existing_lost: 3 } }, NOBODY_GAINS = { exact: { existing_lost: 0, blocked_recovered: 0 } };
 const notSolved = solver_status => ({ exact: { solver_status }, status: 'not_solved', solver_status });
 const rejected = code => ({ status: 'rejected_before_solver', solver_status: 'not_run_readonly_phase', rejection_reasons: [{ code, message: 'Why' }] });
@@ -132,8 +140,8 @@ const fix = async (h, action = FIX) => {
   await h.click([...h.d.querySelectorAll('.tws-builder-action')].find(one => one.textContent.includes(action)));
 };
 
-for (const [how, answer] of [['is back', ANALYSED], ['has failed', NO_ANSWER]]) {
-  test(`guided fix: the time is offered once the analysis of its class ${how}, and can be applied at once`, async t => {
+for (const [how, answer, asked] of [['is back', ANALYSED, []], ['has failed', NO_ANSWER, [10]]]) {
+  test(`guided fix: the time is offered once the analysis of its class ${how}`, async t => {
     const h = await page(t);
     const analyses = h.hold(ANALYSE);
     await fix(h);
@@ -145,8 +153,10 @@ for (const [how, answer] of [['is back', ANALYSED], ['has failed', NO_ANSWER]]) 
     await h.rest();
     assert.equal(h.w.candidateIsValidatedSafe(TIMES[0]), true);
     assert.deepEqual([offer(h), target(h), analyses.length], [OFFERED, ['MON 10:30'], 1]);
+    // At the press it is there, or asked for again.
     await h.click('#twsApplyGuidedFix');
-    assert.deepEqual([moves(h), h.notices.at(-1)], [[[10, 'MON', '10:30']], 'Guided fix applied']);
+    assert.deepEqual(analysed(analyses.splice(1)), asked);
+    if (!asked.length) assert.deepEqual([moves(h), h.notices.at(-1)], [[[10, 'MON', '10:30']], 'Guided fix applied']);
   });
 }
 
@@ -213,14 +223,19 @@ test('the analysis judges the one meeting that is offered, whatever move the tab
   await h.click(h.card(10));
   assert.deepEqual(scopes(), ['all_sessions']);
   await giveAll(h, analyses, analysis({ 'MON 10:30': LOSES }));
-  assert.deepEqual([offer(h), Object.keys(h.RP.fixQueue.against)], [OFFERED, []]);
+  assert.deepEqual(offer(h), OFFERED);
 
   await h.tab('issues');
   await h.click('.tws-fix-preview');
   assert.deepEqual(scopes(), ['single_session']);
   await giveAll(h, analyses, analysis({ 'MON 10:30': LOSES }));
   await h.tab('selection');
-  assert.deepEqual([offer(h), Object.keys(h.RP.fixQueue.against)], [['ready', 'CS112 S1', 'TUE 14:30-15:45'], ['10|lect:MON:10:30']]);
+  assert.deepEqual(offer(h), ['ready', 'CS112 S1', 'TUE 14:30-15:45']);
+  // Nor what is asked at the press of "Apply".
+  await h.w.refreshBoardsSummary();
+  await h.tab('issues');
+  await h.click('.tws-fix-apply');
+  assert.deepEqual(scopes(), ['single_session']);
 });
 
 test('guided fix: with every time of a class refused the next class has its turn, and then nothing is offered', async t => {
@@ -243,9 +258,6 @@ test('guided fix: with every time of a class refused the next class has its turn
   await giveAll(h, analyses, analysis({ 'MON 10:30': LOSES }));
   assert.match(box(h)[1], NO_TIME);
   assert.deepEqual([h.S.selectedPlacementId, analyses.length, marks(h) > 10], [40, 0, true]);
-  h.w.loadSplitScenario();
-  await h.rest();
-  assert.deepEqual(Object.keys(h.RP.fixQueue.against), []);
 });
 
 test('guided fix: one that was left asks no more and changes nothing', async t => {
@@ -259,7 +271,7 @@ test('guided fix: one that was left asks no more and changes nothing', async t =
   const asked = h.hold(outcomesOf(10)), analyses = h.hold(ANALYSE);
   await guide(10, 12);
   await guide(13);
-  await giveAll(h, asked, helping({ 'MON 10:30': 9 })(h, null, asked[0].body));
+  await giveAll(h, asked, helping({ 'MON 10:30': 9 }));
   assert.deepEqual([box(h)[0], analysed(analyses)], ['warn', [13]]);
   await giveAll(h, analyses, ANALYSED);
   assert.deepEqual(judgedFor(h), [10, 13]);
@@ -269,6 +281,16 @@ test('guided fix: one that was left asks no more and changes nothing', async t =
   await h.w.refreshBoardsSummary();
   await giveAll(h, analyses, analysis({ 'MON 10:30': LOSES }));
   assert.deepEqual([box(h)[0], h.S.selectedPlacementId, analyses.length], [undefined, 10, 0]);
+  // Left while the class that was pressed meanwhile is analysed: its own is not asked about any more.
+  await guide(10, 12);
+  await giveAll(h, asked, helping({ 'MON 10:30': 9 }));
+  await h.click(h.card(12));
+  assert.deepEqual(analysed(analyses), [10, 12]);
+  await guide(13);
+  await giveAll(h, analyses, ANALYSED);
+  assert.deepEqual([box(h)[0], analysed(analyses)], ['warn', [13]]);
+  await giveAll(h, analyses, ANALYSED);
+  assert.equal(analyses.length, 0);
   // Left while it looks for a room.
   const rooms = h.hold(/\/room-candidates\//);
   await guide(12);
@@ -277,6 +299,26 @@ test('guided fix: one that was left asks no more and changes nothing', async t =
   await guide(13);
   await giveAll(h, rooms, { ok: true, candidates: ROOMS });
   assert.deepEqual([box(h)[0], h.S.selectedPlacementId, target(h)], ['warn', 13, []]);
+});
+
+test('guided fix: begun anew while its class is asked about, only the new one goes on to the next class', async t => {
+  const h = await page(t);
+  h.on(outcomesOf(10), helping({ 'MON 10:30': 9 }));
+  h.on(outcomesOf(12), helping({ 'MON 10:30': 1 }));
+  const analyses = h.hold(ANALYSE);
+  await fix(h);
+  await h.click(h.card(12));
+  await giveAll(h, analyses, ANALYSED);
+  assert.deepEqual([h.S.selectedPlacementId, analysed(analyses)], [12, [10]]);
+  await fix(h);
+  assert.deepEqual([h.S.selectedPlacementId, analysed(analyses)], [10, [10, 10]]);
+  analyses.shift().give(analysis({ 'MON 10:30': LOSES }));
+  await h.rest();
+  assert.deepEqual([box(h), h.S.selectedPlacementId, analysed(analyses)], [BUILDING, 10, [10]]);
+  await giveAll(h, analyses, analysis({ 'MON 10:30': LOSES }));
+  assert.deepEqual([box(h), h.S.selectedPlacementId, analysed(analyses)], [BUILDING, 12, [12]]);
+  await giveAll(h, analyses, ANALYSED);
+  assert.deepEqual(offer(h), ['ready', 'CS163 S1', 'MON 10:30-11:45']);
 });
 
 test('guided fix: with the selection taken back meanwhile nothing is shown on the table', async t => {
@@ -299,8 +341,11 @@ test('guided fix: a class pressed while the times are read stays the selected on
   await h.rest();
   assert.deepEqual([box(h), h.S.selectedPlacementId, analyses.length], [BUILDING, 10, 0]);
   await h.click(h.card(12));
-  await giveAll(h, asked, helping({ 'MON 10:30': 9, 'TUE 14:30': 5 })(h, null, asked.at(-1).body));
+  await giveAll(h, asked, helping({ 'MON 10:30': 9, 'TUE 14:30': 5 }));
   assert.deepEqual([box(h), analysed(analyses)], [BUILDING, [12]]);
+  await giveAll(h, analyses, ANALYSED);
+  // The one with the best time is not on the screen: it is asked about all the same.
+  assert.deepEqual([box(h), analysed(analyses)], [BUILDING, [10]]);
   await giveAll(h, analyses, ANALYSED);
   const held = () => [h.S.selectedPlacementId, ...texts(h, '.tws-assist-main b')];
   assert.deepEqual([offer(h), held(), target(h), h.S.slotAssist.pendingMove], [OFFERED, [12, 'CS163 S1'], [], null]);
@@ -335,18 +380,68 @@ test('guided fix: a time that a second analysis of its class turns down makes wa
 });
 
 test('guided fix: a class pressed while the first one is analysed stays the selected one, and the time is offered all the same', async t => {
+  for (const answer of [ANALYSED, NO_ANSWER]) {
+    const h = await page(t);
+    const analyses = h.hold(ANALYSE);
+    await fix(h);
+    await h.click(h.card(12));
+    assert.deepEqual([box(h), analysed(analyses)], [BUILDING, [10, 12]]);
+    // The first analysis was given up for the second: it is asked for again, once.
+    analyses[0].give(ANALYSED);
+    await h.rest();
+    assert.deepEqual([box(h), analyses.length], [BUILDING, 2]);
+    analyses[1].give(ANALYSED);
+    await h.rest();
+    const table = marks(h);
+    assert.deepEqual([box(h), analysed(analyses), table > 10], [BUILDING, [10, 12, 10], true]);
+    analyses[2].give(answer);
+    await h.rest();
+    assert.deepEqual([offer(h), h.S.selectedPlacementId, target(h), marks(h), analyses.length], [OFFERED, 12, [], table, 3]);
+  }
+});
+
+test('guided fix: with every time of the offered class turned down later, the next class is asked about before it is offered', async t => {
   const h = await page(t);
+  h.on(outcomesOf(10), helping({ 'MON 10:30': 9 }));
+  h.on(outcomesOf(12), helping({ 'MON 10:30': 1, 'TUE 14:30': 1 }));
   const analyses = h.hold(ANALYSE);
   await fix(h);
-  await h.click(h.card(12));
-  assert.deepEqual([box(h), analysed(analyses)], [BUILDING, [10, 12]]);
-  // The first analysis was given up for the second.
-  analyses[0].give(ANALYSED);
-  await h.rest();
-  assert.deepEqual(box(h), BUILDING);
-  analyses[1].give(ANALYSED);
-  await h.rest();
-  assert.deepEqual([offer(h), h.S.selectedPlacementId, target(h)], [OFFERED, 12, []]);
+  await giveAll(h, analyses, ANALYSED);
+  assert.deepEqual(offer(h), OFFERED);
+  await h.click(h.card(10));
+  await giveAll(h, analyses, analysis({ 'MON 10:30': LOSES }));
+  assert.deepEqual([box(h), h.S.selectedPlacementId, analysed(analyses)], [BUILDING, 10, [12]]);
+  assert.deepEqual([analyses[0].body.move_scope, analyses[0].body.selected_moves], ['single_session', true]);
+  await giveAll(h, analyses, analysis({ 'MON 10:30': LOSES }));
+  assert.deepEqual([offer(h), h.S.selectedPlacementId, target(h)], [['ready', 'CS163 S1', 'TUE 14:30-15:45'], 10, []]);
+  await h.click('#twsApplyGuidedFix');
+  assert.deepEqual([moves(h), analyses.length], [[[12, 'TUE', '14:30']], 0]);
+});
+
+/* The reads and the page judge the move of one class, and so does the exact analysis. */
+test('a suggested move takes one class only, and an answer about two is none about it', async t => {
+  const h = await page(t);
+  // A second section of the course stands beside the first: by hand they move together.
+  Object.assign(h.w.findPlacement(13).placement, { course_code: 'CS112', section: 'S2' });
+  h.on(outcomesOf(10), helping({ 'MON 10:30': 9, 'WED 10:30': 5, 'MON 09:00': 4, 'TUE 14:30': 2 }));
+  h.on(outcomesOf(12), NOTHING);
+  h.on(outcomesOf(40), NOTHING);
+  // Two classes would fit on Monday, where this one alone does not.
+  const both = { ...LOSES, exact: { blocked_recovered: 9 }, metrics: { exact_repair: { enabled: true, blocked_recovered: 9 }, generation: { partner: { term_section_id: 9 } } } };
+  h.on(ANALYSE, (...asked) => {
+    const answer = analysis({ 'MON 10:30': BY_A_RULE, 'WED 10:30': both })(...asked), [alone] = analysis({ 'MON 10:30': both })(...asked).candidates.filter(row => row.candidate_id === 'MON 10:30');
+    return { ...answer, candidates: [alone, ...answer.candidates] };
+  });
+  await h.tab('issues');
+  assert.deepEqual([cards(h), h.$('#twsFixQueueBody').textContent.includes('Bundle')], [['CS112 S1 MON 10:30-11:45'], false]);
+  const { candidates } = h.sent.find(([url]) => outcomesOf(10).test(url))[1];
+  assert.deepEqual(candidates.filter(one => 'pair' in one), []);
+  await fix(h);
+  assert.deepEqual([offer(h), target(h), h.$('.tws-guided-resolver').textContent.includes('Bundle')], [['ready', 'CS112 S1', 'MON 09:00-10:15'], ['MON 09:00'], false]);
+  // Nor does the line about it name a second section at the end.
+  assert.match(h.$('#twsStatusHover').textContent, /^Guided fix preview CS112 S1 -> MON 09:00-10:15: .* signals: Exact repair: no change$/);
+  await h.click('#twsApplyGuidedFix');
+  assert.deepEqual(moves(h), [[10, 'MON', '09:00']]);
 });
 
 test('the queue and the guided fix ask for each class once, one after the other', async t => {
@@ -375,7 +470,7 @@ test('the queue and the guided fix ask for each class once, one after the other'
   assert.deepEqual([moves(h).length, judgedFor(h).slice(4)[0]], [1, 10]);
 });
 
-test('guided fix: of all empty times the one that helps most is offered, but no blocked one, none with a clash and none that is on no table', async t => {
+test('of all empty times the one that helps most is offered, but no blocked one, none with a clash and none that is on no table', async t => {
   const h = await page(t);
   // Thursday at 16:00 is blocked on this timetable. The server offers no evening window by itself.
   const best = helping({ 'THU 16:00': 9, 'MON 10:30': 8, 'WED 14:30': 7, 'MON 14:30': 6, 'TUE 14:30': 2 });
@@ -387,6 +482,8 @@ test('guided fix: of all empty times the one that helps most is offered, but no 
   });
   h.on(outcomesOf(12), helping({ 'MON 10:30': 1 }));
   const analyses = h.hold(ANALYSE);
+  await h.tab('issues');
+  assert.deepEqual(cards(h).filter(one => one.startsWith('CS112')), ['CS112 S1 MON 14:30-15:45']);
   await fix(h);
   const [asked] = h.sent.filter(([url]) => outcomesOf(10).test(url)).map(([, body]) => body.candidates.map(when));
   assert.deepEqual([asked.includes('THU 16:00'), asked.includes('SUN 09:00'), asked.includes('TUE 09:00'), asked.length], [true, false, false, 21]);
@@ -394,51 +491,125 @@ test('guided fix: of all empty times the one that helps most is offered, but no 
   assert.deepEqual(offer(h), ['ready', 'CS112 S1', 'MON 14:30-15:45']);
 });
 
-test('guided fix: the class that moves along is never put on a blocked time either', async t => {
+test('guided fix: a time the exact analysis says nothing of is not offered', async t => {
   const h = await page(t);
-  const guide = async () => { h.w.beginGuidedAction({ ...ACTIONS[1], placement_ids: [10] }); await h.rest(); return offer(h); };
-  h.on(outcomesOf(10), helping({ 'MON 10:30': 9, 'WED 10:30': 5 }));
-  // A second section of the course moves along, beside the first.
-  Object.assign(h.w.findPlacement(13).placement, { course_code: 'CS112', section: 'S2' });
-  h.RP.open = true;
-  assert.deepEqual(await guide(), OFFERED);
-  const { candidates } = h.sent.find(([url]) => outcomesOf(10).test(url))[1];
-  assert.deepEqual(candidates.filter(one => one.pair).map(one => [when(one), when(one.pair)]).slice(0, 4), [['MON 09:00', 'MON 10:30'], ['WED 09:00', 'WED 10:30'], ['MON 10:30', 'MON 09:00'], ['WED 10:30', 'WED 09:00']]);
-  h.S.scenarioMeta.blocked_slots = [{ day: 'MON', start: '09:00' }];
-  assert.deepEqual(await guide(), ['ready', 'CS112 S1', 'WED 10:30-11:45']);
+  h.on(outcomesOf(10), helping({ 'MON 10:30': 9, 'TUE 14:30': 5 }));
+  h.on(ANALYSE, analysis({ 'MON 10:30': null }));
+  await fix(h);
+  assert.deepEqual(offer(h), ['ready', 'CS112 S1', 'TUE 14:30-15:45']);
 });
 
 test('guided fix: at the press its time is judged once more', async t => {
   const h = await page(t);
+  h.on(outcomesOf(10), helping({ 'MON 10:30': 9, 'TUE 14:30': 5, 'WED 14:30': 4 }));
+  h.on(outcomesOf(12), NOTHING);
+  const FIRST = 'MON 10:30-11:45', SECOND = 'TUE 14:30-15:45';
   await fix(h);
-  const { resolver } = h.RP.builder, { candidate } = resolver;
-  const pressed = async (now, why) => {
-    resolver.candidate = { ...candidate, ...now };
+  // What is wrong with it, what is said then, and what is offered instead.
+  const pressed = async (now, why, next) => {
+    const { resolver } = h.RP.builder;
+    resolver.candidate = { ...resolver.candidate, ...now };
     h.notices.length = 0;
     await h.click('#twsApplyGuidedFix');
-    assert.deepEqual([moves(h), h.notices, box(h)[0]], [[], [`Guided fix paused: ${why}. Review manually.`], 'ready']);
+    assert.deepEqual([moves(h), h.notices, offer(h)], [[], [why], ['ready', 'CS112 S1', next]]);
   };
-  await pressed({ student_outcome: outcome(2) }, 'adds 2 real student clashes');
-  await pressed({ student_outcome: null }, 'not validated safe');
+  const paused = why => `Guided fix paused: ${why}. Review manually.`, taken = paused('the target slot is no longer empty');
+  await pressed({ student_outcome: outcome(2) }, paused('adds 2 real student clashes'), FIRST);
+  await pressed({ student_outcome: null }, paused('not validated safe'), FIRST);
   h.S.scenarioMeta.blocked_slots = [{ day: 'MON', start: '10:30' }];
-  await pressed({}, 'the target slot is no longer empty');
-  h.S.scenarioMeta.blocked_slots = [];
+  await pressed({}, taken, SECOND);
   const cell = h.$('.tws-pane .cell.assist-preview');
+  assert.equal(when(cell.dataset), 'TUE 14:30');
   cell.classList.add('filled');
-  await pressed({}, 'the target slot is no longer empty');
+  await pressed({}, taken, 'WED 14:30-15:45');
   cell.classList.remove('filled');
-  h.RP.fixQueue.against[h.w.moveKey(resolver.placement, candidate)] = 'would lose 3 existing courses';
-  await pressed({}, 'would lose 3 existing courses');
+  // Protected since it was offered: nothing of it moves, and there is no other class.
+  h.w.findPlacement(10).placement.is_locked = true;
+  h.notices.length = 0;
+  await h.click('#twsApplyGuidedFix');
+  assert.deepEqual([moves(h), h.notices, box(h)[0]], [[], ['This section is no longer available for quick apply.'], 'warn']);
+});
+
+/* A move whose class has no exact analysis, for that failed: Apply asks for it first. */
+const UNCHECKED = 'The move could not be checked, so it was not made. The server answered with error 500. Try again.';
+const CHANGED = 'the timetable on the screen has changed meanwhile';
+const pressApply = async (h, button, press = () => h.$(button).click()) => {
+  const analyses = h.hold(ANALYSE);
+  await h.click(button);
+  assert.deepEqual([analysed(analyses), moves(h), h.notices], [[10], [], []]);
+  // (A question, though it is sent by POST: it changes nothing.)
+  assert.deepEqual([analyses[0].body.move_scope, h.$(button).disabled, h.own('COPY_ACTIVITY.writes')], ['single_session', true, 0]);
+  // Pressed twice, it is still one question and one move.
+  press();
+  await h.rest();
+  assert.equal(analyses.length, 1);
+  return analyses;
+};
+const asked = h => h.sent.filter(([url]) => ANALYSE.test(url)).length;
+
+test('guided fix: Apply asks for the analysis that has failed before, and makes the move only once it is there', async t => {
+  const h = await page(t);
+  h.on(outcomesOf(10), helping({ 'MON 10:30': 9, 'TUE 14:30': 5 }));
+  h.on(outcomesOf(12), NOTHING);
+  h.on(ANALYSE, NO_ANSWER);
+  const press = async () => { await fix(h); assert.deepEqual(offer(h), OFFERED); h.notices.length = 0; return pressApply(h, '#twsApplyGuidedFix', h.w.applyGuidedResolver); };
+  const said = () => [moves(h), h.notices, offer(h)];
+
+  // It fails again: the offer stays, to be pressed once more.
+  let analyses = await press();
+  assert.equal(h.$('#twsApplyGuidedFix').textContent, 'Applying...');
+  await giveAll(h, analyses, NO_ANSWER);
+  assert.deepEqual([said(), h.$('#twsApplyGuidedFix').disabled], [[[], [UNCHECKED], OFFERED], false]);
+  h.answers.shift();
+
+  // The timetable is changed meanwhile. That ends every guided fix.
+  analyses = await press();
+  await h.w.refreshBoardsSummary();
+  await giveAll(h, analyses, ANALYSED);
+  assert.deepEqual([moves(h), h.notices, box(h)[0]], [[], [`Guided fix paused: ${CHANGED}. Review manually.`], undefined]);
+  h.answers.shift();
+
+  // Another fix is begun meanwhile: that one stays.
+  analyses = await press();
+  h.w.beginGuidedAction({ ...ACTIONS[1], placement_ids: [13] });
+  await h.rest();
+  await giveAll(h, analyses, ANALYSED);
+  assert.deepEqual([moves(h), h.notices, offer(h)], [[], [], ['ready', 'CS163 S1', 'MON 10:30-11:45']]);
+  h.answers.shift();
+
+  // The class is protected before the press: nothing is asked for, and nothing else is offered.
+  await h.w.refreshBoardsSummary();
+  await fix(h);
+  h.w.findPlacement(10).placement.is_locked = true;
+  h.notices.length = 0;
+  const before = asked(h);
+  await h.click('#twsApplyGuidedFix');
+  assert.deepEqual([moves(h), h.notices, box(h)[0], asked(h)], [[], ['This section is no longer available for quick apply.'], 'warn', before]);
+  h.w.findPlacement(10).placement.is_locked = false;
+
+  // It speaks against the time: the next one is offered.
+  await h.w.refreshBoardsSummary();
+  analyses = await press();
+  await giveAll(h, analyses, analysis({ 'MON 10:30': LOSES }));
+  assert.deepEqual(said(), [[], ['Guided fix paused: would lose 3 existing courses. Review manually.'], ['ready', 'CS112 S1', 'TUE 14:30-15:45']]);
+  h.answers.shift();
+
+  // It has nothing against it.
+  await h.w.refreshBoardsSummary();
+  analyses = await press();
+  await giveAll(h, analyses, ANALYSED);
+  assert.deepEqual([moves(h), h.notices.at(-1)], [[[10, 'MON', '10:30']], 'Guided fix applied']);
 });
 
 test('guided fix: no move for a protected class, nor for an English one, which moves as a whole week', async t => {
   const h = await page(t);
   const guide = async (...ids) => { h.w.beginGuidedAction({ ...ACTIONS[1], placement_ids: ids }); await h.rest(); return offer(h).slice(0, 2); };
-  h.w.toggleRpanel(true);
+  h.RP.open = true;
   h.w.findPlacement(10).placement.is_locked = true;
   assert.deepEqual(await guide(10, 12), ['ready', 'CS163 S1']);
   assert.deepEqual(await guide(10), ['warn']);
   assert.deepEqual(await guide(15), ['warn']);
+  assert.deepEqual(judgedFor(h), [12]);
 });
 
 for (const [how, meta] of [['published', { status: 'published' }], ['open to view only', { can_edit: false }]]) {
@@ -542,6 +713,27 @@ test('fix queue: a class without an answer is named as unchecked and asked for a
   assert.deepEqual([queue(h), judgedFor(h).slice(4)], [ALL, [12]]);
 });
 
+test('fix queue: two classes that never get an answer do not keep the others from theirs', async t => {
+  const h = await page(t);
+  h.on(outcomesOf(10), NO_ANSWER);
+  h.on(outcomesOf(12), NO_ANSWER);
+  // Two in a row: then it may be the server, and the others are not asked, until the queue is drawn anew.
+  await h.tab('issues');
+  assert.deepEqual([queue(h), judgedFor(h)], [['0', 0, UNREAD], [10, 12]]);
+  for (const asked of [[21, 40, 10, 12], [10, 12]]) {
+    const before = judgedFor(h).length;
+    await h.tab('issues');
+    assert.deepEqual([cards(h), queue(h)[2], judgedFor(h).slice(before)], [['CS240 S1 MON 10:30-11:45'], UNREAD, asked]);
+  }
+  // Two that are not in a row are two classes.
+  h.on(outcomesOf(12), NOTHING);
+  h.on(outcomesOf(21), NO_ANSWER);
+  h.sent.length = 0;
+  await h.w.refreshBoardsSummary();
+  await h.rest();
+  assert.deepEqual([queue(h), judgedFor(h)], [['1', 1, UNREAD], [10, 12, 21, 40]]);
+});
+
 test('no answer for any class: the queue asks twice, and it and the guided fix say why', async t => {
   const h = await page(t);
   const why = 'Student outcomes need every English section on one complete weekly pattern; ENG102 S1 is not. Remove it and place it again.';
@@ -598,29 +790,123 @@ test('fix queue: a time blocked by hand goes, and one opened again comes, withou
   assert.equal(judgedFor(h).length, read);
 });
 
-test('fix queue: at the press a blocked time is not taken', async t => {
+// One class with two times to offer.
+const only10 = h => { h.on(outcomesOf(10), helping({ 'MON 10:30': 9, 'TUE 14:30': 5 })); h.on(outcomesOf(12), NOTHING); h.on(outcomesOf(40), NOTHING); };
+const FIRST = ['CS112 S1 MON 10:30-11:45'], SECOND = ['CS112 S1 TUE 14:30-15:45'];
+
+const applyButton = h => [h.$('.tws-fix-apply').textContent, h.$('.tws-fix-apply').disabled], READY = ['Apply', false];
+
+test('fix queue: at the press a move that is not safe any more is not made', async t => {
   const h = await page(t);
+  await h.tab('issues');
+  const [{ candidate }] = h.RP.fixQueue.items;
+  for (const [now, why] of [[outcome(2), 'adds 2 real student clashes'], [null, 'not validated safe']]) {
+    candidate.student_outcome = now;
+    h.notices.length = 0;
+    await h.click('.tws-fix-apply');
+    assert.deepEqual([moves(h), h.notices, applyButton(h)], [[], [`Move paused: ${why}. Preview it manually first.`], READY]);
+  }
+});
+
+test('fix queue: at the press a blocked time is not taken, nor a protected class', async t => {
+  const h = await page(t);
+  only10(h);
   await h.tab('issues');
   h.S.scenarioMeta.blocked_slots = [{ day: 'MON', start: '10:30' }];
   await h.click('.tws-fix-apply');
-  assert.deepEqual([moves(h), h.notices], [[], ['Target slot is no longer empty. Recalculate the queue.']]);
+  assert.deepEqual([moves(h), h.notices, cards(h)], [[], ['Move paused: the target slot is no longer empty.'], SECOND]);
+  h.w.findPlacement(10).placement.is_locked = true;
+  await h.click('.tws-fix-apply');
+  assert.deepEqual([moves(h), h.notices.slice(1), queue(h)], [[], ['This section is no longer available for quick apply.'], NO_MOVE]);
+});
+
+test('fix queue: a class that was never analysed is analysed at the press, and moves only then', async t => {
+  const h = await page(t);
+  only10(h);
+  await h.tab('issues');
+  const table = marks(h);
+  const press = async () => { h.notices.length = 0; const analyses = await pressApply(h, '.tws-fix-apply'); assert.deepEqual([applyButton(h), marks(h), h.S.selectedPlacementId], [['Checking...', true], table, null]); return analyses; };
+
+  // No answer: the move stays on the list, to be pressed once more.
+  let analyses = await press();
+  await giveAll(h, analyses, NO_ANSWER);
+  assert.deepEqual([moves(h), h.notices, cards(h), applyButton(h)], [[], [UNCHECKED], FIRST, READY]);
+  h.answers.shift();
+
+  // The timetable is changed meanwhile, or the class protected.
+  analyses = await press();
+  await h.w.refreshBoardsSummary();
+  await giveAll(h, analyses, ANALYSED);
+  assert.deepEqual([moves(h), h.notices, cards(h), applyButton(h)], [[], [`Move paused: ${CHANGED}.`], FIRST, READY]);
+  h.answers.shift();
+  analyses = await press();
+  h.w.findPlacement(10).placement.is_locked = true;
+  await giveAll(h, analyses, ANALYSED);
+  assert.deepEqual([moves(h), h.notices, queue(h)], [[], ['This section is no longer available for quick apply.'], NO_MOVE]);
+  h.w.findPlacement(10).placement.is_locked = false;
+  h.answers.shift();
+
+  // It speaks against the time: the class has its next one, and that is known then.
+  await h.w.refreshBoardsSummary();
+  await h.tab('issues');
+  analyses = await press();
+  await giveAll(h, analyses, analysis({ 'MON 10:30': LOSES }));
+  assert.deepEqual([moves(h), h.notices, cards(h), applyButton(h)], [[], ['Move paused: would lose 3 existing courses.'], SECOND, READY]);
+  await h.click('.tws-fix-apply');
+  assert.deepEqual([moves(h), analyses.length], [[[10, 'TUE', '14:30']], 0]);
+});
+
+test('fix queue: an analysis that has nothing against the move makes it, and it counts until the timetable or the plan lens changes', async t => {
+  const h = await page(t);
+  only10(h);
+  await h.tab('issues');
+  const analyses = h.hold(ANALYSE);
+  h.on(/\/move\/$/, NO_ANSWER);
+  const press = async () => {
+    await h.click('.tws-fix-apply');
+    const questions = analyses.map(one => [one.body.placement_id, one.body.active_plan_filter]);
+    await giveAll(h, analyses, ANALYSED);
+    assert.deepEqual(applyButton(h), READY);
+    return [questions, moves(h).length];
+  };
+  // The move itself fails here, so the timetable stays as it is, and the button can be pressed again.
+  assert.deepEqual(await press(), [[[10, 'ALL']], 1]);
+  assert.deepEqual(await press(), [[], 2]);
+  await h.click('#twsPlanLens [data-plan="AI"]');
+  assert.deepEqual(await press(), [[[10, 'AI']], 3]);
+  await h.w.refreshBoardsSummary();
+  await h.rest();
+  assert.deepEqual(await press(), [[[10, 'AI']], 4]);
+  h.w.loadSplitScenario();
+  await h.rest();
+  await h.tab('issues');
+  assert.deepEqual(await press(), [[[10, 'ALL']], 5]);
+});
+
+test('fix queue: drawn anew while a move is checked, it takes no second press, and the move is made', async t => {
+  const h = await page(t);
+  only10(h);
+  await h.tab('issues');
+  const analyses = await pressApply(h, '.tws-fix-apply');
+  await h.tab('capacity');
+  await h.tab('issues');
+  assert.deepEqual([cards(h), applyButton(h)], [FIRST, ['Apply', true]]);
+  await giveAll(h, analyses, ANALYSED);
+  assert.deepEqual(moves(h), [[10, 'MON', '10:30']]);
 });
 
 test('fix queue: a time that the analysis after its preview turns down is not applied, and the class has its next one', async t => {
   const h = await page(t);
-  h.on(outcomesOf(10), helping({ 'MON 10:30': 9, 'TUE 14:30': 5 }));
-  h.on(outcomesOf(12), NOTHING);
-  h.on(outcomesOf(40), NOTHING);
+  only10(h);
   h.on(ANALYSE, analysis({ 'MON 10:30': LOSES }));
   await h.tab('issues');
   await h.click('.tws-fix-preview');
   // Another class pressed since: what was found is not forgotten.
   await h.click(h.card(11));
   await h.click('.tws-fix-apply');
-  const next = ['CS112 S1 TUE 14:30-15:45'];
-  assert.deepEqual([moves(h), h.notices, cards(h)], [[], ['Move paused: would lose 3 existing courses.'], next]);
-  // The last analysis that has judged it counts, as with another plan lens on.
-  for (const [found, shown] of [[notSolved('unknown'), next], [NOBODY_GAINS, ['CS112 S1 MON 10:30-11:45']], [LOSES, next]]) {
+  assert.deepEqual([moves(h), h.notices, cards(h)], [[], ['Move paused: would lose 3 existing courses.'], SECOND]);
+  // The last analysis that has judged the time counts.
+  for (const [found, shown] of [[notSolved('unknown'), SECOND], [NOBODY_GAINS, FIRST], [notSolved('unknown'), FIRST], [LOSES, SECOND]]) {
     h.on(ANALYSE, analysis({ 'MON 10:30': found }));
     await h.click('.tws-fix-preview');
     await h.tab('issues');
@@ -628,8 +914,6 @@ test('fix queue: a time that the analysis after its preview turns down is not ap
   }
   await h.click('.tws-fix-apply');
   assert.deepEqual(moves(h), [[10, 'TUE', '14:30']]);
-  // The timetable has changed: what was found before it holds no more.
-  assert.deepEqual(Object.keys(h.RP.fixQueue.against), []);
 });
 
 test('fix queue: a class no longer on the tables is passed over', async t => {

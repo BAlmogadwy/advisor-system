@@ -193,6 +193,15 @@ const OLD_RUN = { ...RESULT, baseline_score: [1, 50, 9, 2, 15000, 3], final_scor
 const refusal = (message, httpError = 409, code = 'CONFLICT', details = {}) => ({ httpError, ok: false, error: { code, message, details } });
 const NO_ANSWER = { httpError: 500, ok: false };
 const placed = (h, id) => Object.values(h.placements).flat().find(row => row.id === Number(id));
+/* The exact analysis of a class: it has judged every time the class can move to, and has
+   nothing against any. Nobody loses a course there, and nobody gains one. */
+const nothingAgainst = (h, _found, { placement_id: id }) => {
+  const own = placed(h, id);
+  const slots = plus(own.start_time, 75) === own.end_time ? LECTURES : LABS.filter(slot => own.is_online || !slot.online_only);
+  const times = ['SUN', 'MON', 'TUE', 'WED', 'THU'].flatMap(day => slots.map(({ start, end }) => ({ day, start_time: start, end_time: end })));
+  return { ok: true, run: { id: 1 }, candidates: times.filter(one => one.day !== own.day || one.start_time !== own.start_time).map(one => ({
+    candidate_id: `${one.day} ${one.start_time}`, ...one, status: 'feasible', solver_status: 'optimal', metrics: { exact_repair: { enabled: true, existing_lost: 0, blocked_recovered: 0 } } })) };
+};
 /* The pretend server, first match first; h.on(address, answer) puts one before them. */
 const ANSWERS = [
   [/^\/ops\/tw\/scenarios\/\?/, () => ({ scenarios: [SCENARIO, { ...SCENARIO, id: 9, name: 'Old term', status: 'published' }] })],
@@ -216,6 +225,7 @@ const ANSWERS = [
   [/\/safe-time-moves\//, () => MOVES],
   [/\/placements\/\d+\/slot-candidates\//, () => ({ ok: true, current_impact: { student_affected_count: 25 }, candidates: QUICK_TIMES })],
   [/\/placements\/\d+\/student-outcome-candidates\//, (_h, _found, { candidates }) => ({ ok: true, current_impact: { student_affected_count: 25 }, candidates: judged(candidates) })],
+  [/\/repair\/analyse\/$/, nothingAgainst],
   [/\/placements\/(\d+)\/room-candidates\//, (h, [, id]) => {
     const row = placed(h, id), target = { day: row.day, start: row.start_time, end: row.end_time, required_capacity: 30, required_type: 'lecture', required_gender: 'M', is_online: row.is_online };
     return { ok: true, target, summary: { is_online: row.is_online }, candidates: row.is_online ? [] : ROOMS };
@@ -252,4 +262,4 @@ async function answerTo(h, url, body) {
 }
 
 module.exports = { answerTo, started,
-  ACTIONS, at, BLOCKED_RUN, BLOCKERS, BOARDS, BUDGET, CAPACITY, FULL, KEYS, keyOf, LABS, LECTURES, MOVES, NO_ANSWER, OLD_RUN, outcome, placed, PLACEMENTS, plus, QUICK_TIMES, refusal, RESULT, ROOMS, SAME_RUN, SCENARIO, TIMES, WORSE_RUN };
+  ACTIONS, at, BLOCKED_RUN, BLOCKERS, BOARDS, BUDGET, CAPACITY, FULL, KEYS, keyOf, LABS, LECTURES, MOVES, NO_ANSWER, nothingAgainst, OLD_RUN, outcome, placed, PLACEMENTS, plus, QUICK_TIMES, refusal, RESULT, ROOMS, SAME_RUN, SCENARIO, TIMES, WORSE_RUN };
