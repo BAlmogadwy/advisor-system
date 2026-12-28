@@ -190,6 +190,8 @@ def _post_preview(
     programs: list[str] | None = None,
     is_department: bool = True,
     upload: SimpleUploadedFile | None = None,
+    term: str = "",
+    language: str = "en",
 ) -> _TestResponse:
     return client.post(
         "/ops/sections-import/preview/",
@@ -197,7 +199,9 @@ def _post_preview(
             "oracle_file": upload or _upload(),
             "is_department": "1" if is_department else "0",
             "default_programs": programs or [],
+            "term": term,
         },
+        headers={"accept-language": language},
     )
 
 
@@ -303,6 +307,69 @@ def test_preview_rejects_invalid_upload_before_parsing(
     assert response.status_code == 400
     assert expected in response.json()["error"]
     assert import_harness["preview_calls"] == []
+
+
+def _report(year: str, term: str) -> SimpleUploadedFile:
+    """The top of the registrar's report, in the portal's letters and words."""
+    top = f"<td>العام الدراسي :</td><td>{year}</td><td>الفصل الدراسي :</td><td>{term}</td>"
+    return _upload(content=f"<table><tr>{top}</tr></table>".encode("cp1256"))
+
+
+#: The portal stretches this word on every page.
+SECOND = "الث" + "ـ" * 6 + "اني"
+
+
+@pytest.mark.parametrize(
+    ("year", "word", "chosen", "said"),
+    [
+        ("1448هـ", SECOND, "1448/1", "1448/2"),
+        ("1448هـ", "الأول", "1448/2", "1448/1"),
+        ("1447هـ", SECOND, "1448/2", "1447/2"),
+    ],
+)
+def test_a_report_goes_under_no_other_term_than_its_own(
+    admin_client: Client,
+    import_harness: dict[str, Any],
+    year: str,
+    word: str,
+    chosen: str,
+    said: str,
+) -> None:
+    for language, words in (("en", "The report is of term"), ("ar", "التقرير للفصل")):
+        response = _post_preview(
+            admin_client,
+            programs=["AI"],
+            upload=_report(year, word),
+            term=chosen,
+            language=language,
+        )
+
+        assert (response.status_code, response.json()["code"]) == (400, "OTHER_TERM")
+        error = response.json()["error"]
+        assert words in error and said in error and chosen in error
+    assert import_harness["preview_calls"] == []
+    assert list((Path(settings.BASE_DIR) / "tmp" / "sections_import").glob("*")) == []
+
+
+@pytest.mark.parametrize(
+    ("year", "word", "chosen"),
+    [
+        ("1448هـ", SECOND, "1448/2"),
+        ("1448هـ", "الأول", "1448/1"),
+        ("", SECOND, "1448/1"),  # it does not say its year: the choice stands
+    ],
+)
+def test_a_report_of_the_chosen_term_or_without_a_term_is_previewed(
+    admin_client: Client,
+    import_harness: dict[str, Any],
+    year: str,
+    word: str,
+    chosen: str,
+) -> None:
+    response = _post_preview(admin_client, programs=["AI"], upload=_report(year, word), term=chosen)
+
+    assert response.status_code == 200
+    assert len(import_harness["preview_calls"]) == 1
 
 
 def test_preview_enforces_upload_size_before_parsing(

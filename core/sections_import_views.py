@@ -9,6 +9,7 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
+from bs4 import BeautifulSoup
 from django.conf import settings
 from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import render
@@ -22,10 +23,12 @@ from core.services.audit import audit_actor, log_audit_event
 from core.services.caretaker_marks import BackupMissing, needs_backup
 from core.services.oracle_sections_parser import (
     extract_rows_from_oracle_html,
+    read_html,
     write_rows_to_csv,
 )
 from core.services.rbac import ROLE_SUPER_ADMIN
 from core.services.section_programmes import normalize_section_program
+from core.services.student_timetable_ingest import year_and_term
 from core.services.term_sections import (
     import_term_sections_from_csv,
     preview_term_sections_from_csv,
@@ -174,7 +177,7 @@ def sections_import_preview_view(request: HttpRequest) -> JsonResponse:
 
     try:
         default_programs = _normalize_programs(request.POST.getlist("default_programs"))
-        # The Oracle file does not say its term; the college's page does, and is read by it.
+        # The Oracle report goes under the term chosen here; the college's page under its own.
         of = real_sections.chosen(request.POST.get("term"), real_sections.planned())
     except ValueError as exc:
         return JsonResponse({"error": str(exc)}, status=400)
@@ -198,6 +201,7 @@ def sections_import_preview_view(request: HttpRequest) -> JsonResponse:
         raw = html_path.read_bytes()
         if suffix in _WHOLE_PAGE_SUFFIXES or college_page.looks_like_college_page(raw):
             return JsonResponse(_preview_college_page(raw, token, metadata_path))
+        _refuse_report_of_another_term(html_path, of)
         rows = extract_rows_from_oracle_html(html_path)
         write_rows_to_csv(rows, csv_path)
         preview = preview_term_sections_from_csv(
@@ -234,6 +238,20 @@ def sections_import_preview_view(request: HttpRequest) -> JsonResponse:
     except Exception as exc:
         _cleanup_temp_token(token)
         return JsonResponse({"error": f"Parse failed: {exc}"}, status=400)
+
+
+def _refuse_report_of_another_term(html_path: Path, of: real_sections.Term) -> None:
+    """A report that says its term goes under no other one. Not every report says it."""
+    said = year_and_term(BeautifulSoup(read_html(html_path), "html.parser").get_text(" "))
+    if all(said) and said != of:
+        report = "/".join(said)
+        raise college_page.PageRefused(
+            f"The report is of term {report}, and you chose {of}. Nothing was read. "
+            "Choose the term of the report, or another file.",
+            f"التقرير للفصل {report}، وقد اخترت الفصل {of}. لم يُقرأ شيء. "
+            "اختر فصل التقرير أو ملفًا آخر.",
+            "OTHER_TERM",
+        )
 
 
 def _said(request: HttpRequest, exc: college_page.PageRefused) -> str:
