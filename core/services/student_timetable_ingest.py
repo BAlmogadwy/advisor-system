@@ -68,7 +68,7 @@ def year_and_term(text: str) -> tuple[str, str]:
         # the rest of this project (term values are constrained to 1/2/3).
         "\u0627\u0644\u0635\u064a\u0641\u064a": "3",
     }
-    year = y.group(1) if y else ""
+    year = str(int(y.group(1))) if y else ""  # int() also reads the Arabic-Indic digits
     term = term_map.get(term_ar.group(1), "") if term_ar else ""
     return year, term
 

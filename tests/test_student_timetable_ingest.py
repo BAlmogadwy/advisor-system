@@ -6,6 +6,7 @@ from core.models import Student, TermSection, TermSectionMeeting
 from core.services.student_timetable_ingest import (
     ingest_student_timetable_html,
     validate_timetable_response,
+    year_and_term,
 )
 
 # Minimal portal-shaped timetable: one course (CS112 F13) whose single row marks
@@ -118,3 +119,16 @@ def test_summer_field_training_is_a_complete_term_three_schedule() -> None:
         ("SUN", "AI", "490"),
         ("MON", "AI", "490"),
     }
+
+
+@pytest.mark.parametrize(
+    ("text", "said"),
+    [
+        ("العام الدراسي : 1448هـ الفصل الدراسي : الث" + "ـ" * 6 + "اني", ("1448", "2")),
+        ("العام الدراسي : ١٤٤٨هـ الفصل الدراسي : الأول", ("1448", "1")),
+        ("الفصل الدراسي : الصيفي", ("", "3")),
+        ("شعب المقررات لكلية", ("", "")),
+    ],
+)
+def test_the_year_and_the_term_in_the_words_of_the_portal(text: str, said: tuple[str, str]) -> None:
+    assert year_and_term(text) == said
