@@ -43,24 +43,24 @@ const SKIPPED = {
 
 test('a candidate the budget skipped reads Not tested, never Not feasible', () => {
   const w = load();
-  assert.match(w.repairStatusBadge(SKIPPED, ''), />Not tested</);
-  const gate = w.repairDecisionGateHtml(SKIPPED);
+  assert.match(String(w.repairStatusBadge(SKIPPED, '')), />Not tested</);
+  const gate = String(w.repairDecisionGateHtml(SKIPPED));
   assert.match(gate, /Not tested \(time ran out\)/);
   assert.doesNotMatch(gate, /Not feasible|Not solved/);
   assert.equal(w.repairSolverStrategyLabel('not_tested'), 'Not tested');
   // A candidate the solver did run keeps its own status.
-  assert.match(w.repairStatusBadge({ status: 'not_solved', solver_status: 'infeasible' }, ''), />infeasible</);
+  assert.match(String(w.repairStatusBadge({ status: 'not_solved', solver_status: 'infeasible' }, '')), />infeasible</);
 });
 
 test('the run summary counts the candidates the budget left untested', () => {
   const w = load();
   const evaluation = { mode: 'in_memory_then_audited_bulk_persist', budget: { limit_seconds: 45, budget_skipped_solver_count: 4 } };
   const run = { run: { mode: 'simulation' }, summary: { feasible_candidate_count: 0, candidate_evaluation: evaluation } };
-  assert.match(w.repairRunSummaryHtml(run), /<b>4<\/b><span>Not tested<\/span>/);
-  assert.match(w.repairCandidateEvaluationSummaryHtml(run.summary), /4 not tested \(time ran out\)/);
+  assert.match(String(w.repairRunSummaryHtml(run)), /<b>4<\/b><span>Not tested<\/span>/);
+  assert.match(String(w.repairCandidateEvaluationSummaryHtml(run.summary)), /4 not tested \(time ran out\)/);
   const none = { ...run, summary: { ...run.summary, candidate_evaluation: { ...evaluation, budget: { limit_seconds: 45, budget_skipped_solver_count: 0 } } } };
-  assert.doesNotMatch(w.repairRunSummaryHtml(none), /Not tested/);
-  assert.doesNotMatch(w.repairCandidateEvaluationSummaryHtml(none.summary), /not tested/);
+  assert.doesNotMatch(String(w.repairRunSummaryHtml(none)), /Not tested/);
+  assert.doesNotMatch(String(w.repairCandidateEvaluationSummaryHtml(none.summary)), /not tested/);
 });
 
 test('a day-pattern candidate names every meeting it moves', () => {
@@ -71,7 +71,7 @@ test('a day-pattern candidate names every meeting it moves', () => {
   ];
   const pattern = { candidate_id: 'cand_001', day: 'SUN', start_time: '16:00', end_time: '17:15', status: 'feasible', metrics: { move_scope: { moves } } };
   assert.equal(w.repairCandidateWhen(pattern), 'SUN 16:00-17:15 · MON 16:00-17:15');
-  assert.match(w.repairCandidateCardHtml(pattern, { run: { mode: 'simulation' } }, false), /SUN 16:00-17:15 · MON 16:00-17:15/);
+  assert.match(String(w.repairCandidateCardHtml(pattern, { run: { mode: 'simulation' } }, false)), /SUN 16:00-17:15 · MON 16:00-17:15/);
   w.repairCandidateDetailModal(pattern, { run: { mode: 'simulation' }, student_changes: [] });
   assert.equal(w.document.getElementById('twsModalSub').textContent, 'SUN 16:00-17:15 · MON 16:00-17:15');
   const single = { ...pattern, metrics: { move_scope: { moves: moves.slice(1) } } };
@@ -88,9 +88,9 @@ test('a two-section candidate names each section and its new times', () => {
   ];
   const pair = { candidate_id: 'cand_002', day: 'MON', start_time: '11:00', end_time: '12:15', status: 'feasible', metrics: { move_scope: { moves } } };
   assert.equal(w.repairCandidateWhen(pair), 'AI352 S1: MON 11:00-12:15 · WED 11:00-12:15 | AI371 S1: SUN 09:00-10:15 · TUE 09:00-10:15');
-  const gate = w.repairDecisionGateHtml({ decision: { risk_level: 'review', cautions: [{ code: 'REPAIR_MOVES_ANOTHER_SECTION' }] } });
+  const gate = String(w.repairDecisionGateHtml({ decision: { risk_level: 'review', cautions: [{ code: 'REPAIR_MOVES_ANOTHER_SECTION' }] } }));
   assert.match(gate, /Moves another section too/);
-  const unchecked = w.repairDecisionGateHtml({ decision: { risk_level: 'blocked', blocked_reasons: [{ code: 'REPAIR_PARTNER_NOT_FULLY_CHECKED' }] } });
+  const unchecked = String(w.repairDecisionGateHtml({ decision: { risk_level: 'blocked', blocked_reasons: [{ code: 'REPAIR_PARTNER_NOT_FULLY_CHECKED' }] } }));
   assert.match(unchecked, /Other section not fully checked/);
   assert.equal(
     w.repairPairNote(pair),

@@ -1547,7 +1547,7 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
   margin-top: 6px; color: var(--t4); font-family: var(--font-mono, 'JetBrains Mono'), monospace;
   font-size: var(--text-micro); line-height: 1.35;
 }
-.tws-repair-panel { display: grid; gap: 10px; }
+.tws-repair-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .tws-repair-target,
 .tws-repair-summary,
 .tws-repair-candidate,
@@ -1579,9 +1579,12 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
 }
 .tws-repair-form textarea { resize: vertical; }
 .tws-repair-form select { min-height: 36px; }
+/* Four boxes in a row, and two where a quarter of it is too narrow for the longest
+   word ("Conservative"), as in the panel; never three and one. A box is at least
+   about a quarter of a row of 470px or more, and about a half of a shorter one. */
 .tws-repair-metrics {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(clamp(25% - 5px, (470px - 100%) * 999, 50% - 4px), 1fr));
   gap: 6px;
 }
 .tws-repair-metric {
@@ -1616,8 +1619,12 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
   gap: 6px;
   min-width: 0;
 }
-.tws-repair-candidate .hd { justify-content: space-between; }
+/* A badge that finds no room beside the time stands below it. */
+.tws-repair-candidate .hd { justify-content: space-between; flex-wrap: wrap; }
+.tws-repair-candidate .acts { flex-wrap: wrap; }
+.tws-repair-candidate .acts .tws-mini-action { padding-inline: 6px; }
 .tws-repair-candidate .when {
+  flex: 1 1 0;
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -1648,6 +1655,9 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
   background: var(--tws-wash-2);
   color: var(--t3);
   padding: 2px 7px;
+  flex: none;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   font-family: var(--font-mono, 'JetBrains Mono'), monospace;
   font-size: var(--text-micro);
   font-weight: 800;
@@ -1664,6 +1674,7 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
   background: var(--tws-wash-1);
   padding: 8px;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
 }
 .tws-repair-section-title {
@@ -1698,6 +1709,7 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
 }
 .tws-repair-change-row:first-child { border-top: 0; }
 .tws-repair-change-row em {
+  overflow-wrap: anywhere;
   color: var(--t3);
   font-style: normal;
   font-family: var(--font-mono, 'JetBrains Mono'), monospace;
@@ -2204,6 +2216,16 @@ html[dir="rtl"] .tws-pane .block-head .note { text-align: end; }
 html[dir="rtl"] .tws-pane .pane-hd .gtab-lane { direction: ltr; unicode-bidi: isolate; }
 html[dir="rtl"] .tws-pane .pane-status > span { unicode-bidi: plaintext; }
 html[dir="rtl"] .tws-drawer .field .value.mono { direction: ltr; unicode-bidi: isolate; }
+/* The repair panel's small labels are set in the code font, whose own fallback for
+   Arabic letters is Courier New on Windows: here they are Naskh, as on the rest of
+   the site, and codes stay in a monospace. A time is never broken over two lines,
+   and a chip with a code is no flex box: that drops the spaces beside the code. */
+html[dir="rtl"] :is(.tws-repair-panel, #twsGlobalRepairActions) {
+  --font-mono: 'JetBrains Mono', 'Cascadia Code', Consolas, 'Noto Naskh Arabic', monospace;
+}
+html[dir="rtl"] .tws-repair-chip:has(bdi) { display: inline-block; }
+html[dir="rtl"] .tws-repair-chip bdi { font-size: .92em; }
+html[dir="rtl"] .tws-repair-candidate .when bdi { white-space: nowrap; }
 /* The mark of a time is put in the middle from the left. */
 html[dir="rtl"] .tws-pane .block-grid .cell .slot-assist-badge { left: 50%; right: auto; }
 html[dir="rtl"] .tws-pane .block-grid .cell.assist-preview::after { content: 'تأكيد'; }

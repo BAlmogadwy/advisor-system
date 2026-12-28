@@ -10,6 +10,12 @@ and how each change was checked. How a change gets online is in
 - **Sections Import: a report goes under no other term than its own.** The older registrar report is
   stored under the term chosen on the page. Where the report says its term and another one is chosen,
   it is refused before anything is read (#444).
+- **The repair panel speaks Arabic on the Arabic page.** In the timetable split view this is "Analyse
+  move" with the details of an option, the questions before Approve, Apply and Rollback, and the
+  whole-board plan for unresolved students. The reasons and cautions that come from the server are
+  said in Arabic, too. What is stored stays English, and codes stay in Latin letters. In both
+  languages the number boxes stand two by two in the narrow panel, where their words ran into each
+  other (#445).
 
 ## 21 to 28 December 2026
 
