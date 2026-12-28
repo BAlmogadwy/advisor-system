@@ -61,7 +61,7 @@ test('word for word, where the check above cannot tell: each name and count in i
   await h.tab('repair');
   assert.match(reads(h.$('.tws-repair-target')), / · بلا قاعة · ‹DISCRETE STRUCTURES›$/);
   const badges = id => [...h.card(id).querySelectorAll('.plan-badges')].map(one => [one.textContent, one.title]);
-  assert.deepEqual([badges(14), badges(19)], [[['DS2', 'DS2، بلا برنامج | للعدد الزائد']], []]);
+  assert.deepEqual([badges(14), badges(15), badges(19)], [[['DS2', 'DS2، بلا برنامج | للعدد الزائد']], [['مشتركة', 'مشتركة | زائدة']], []]);
   assert.equal(reads(h.$('#twsPlanLens [data-plan="UNKNOWN"]')), 'بلا برنامج');
 
   await h.click(h.card(19));

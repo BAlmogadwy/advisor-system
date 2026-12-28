@@ -145,7 +145,7 @@ const EVIDENCE = { ok: true, source: 'scenario_course_requests', affected_studen
 const LENS = {
   scenario_id: 1, plans: ['AI', 'AI2', 'DS2', 'UNKNOWN'],
   courses: Object.fromEntries([['CS163', true], ['GS104', false], ['CS112', false]].map(([code, shared_overflow]) => [keyOf(code), { course_key: keyOf(code), course_code: code, plans: { AI: 0, AI2: 20, DS2: 15, UNKNOWN: 1 }, allocation: { AI2: 1, shared: 1 }, shared: shared_overflow, shared_overflow }])),
-  sections: Object.fromEntries([[110, 'AI2', 'core', { AI2: 14, DS2: 2 }], [112, 'SHARED', 'shared', { AI2: 9, DS2: 8 }], [114, 'DS2', 'overflow', { DS2: 5, UNKNOWN: 1 }], [115, 'SHARED', 'shared', {}], [119, 'UNKNOWN', 'extra', {}]].map(([id, owner, role, actual_plans]) => [id,
+  sections: Object.fromEntries([[110, 'AI2', 'core', { AI2: 14, DS2: 2 }], [112, 'SHARED', 'shared', { AI2: 9, DS2: 8 }], [114, 'DS2', 'overflow', { DS2: 5, UNKNOWN: 1 }], [115, 'SHARED', 'extra', {}], [119, 'UNKNOWN', 'extra', {}]].map(([id, owner, role, actual_plans]) => [id,
     { term_section_id: id, owner, owner_label: owner === 'SHARED' ? 'Shared' : owner, role, filter_plans: owner === 'SHARED' ? ['AI2', 'DS2'] : [owner], actual_plans,
       actual_total: Object.values(actual_plans).reduce((a, b) => a + b, 0), shared: owner === 'SHARED', shared_contributors: [] }])),
 };

@@ -807,7 +807,8 @@ function planLensBadgesHtml(placement) {
   const lens = sectionLensForPlacement(placement);
   if (!lens) return '';
   const labels = planLensPlanLabels(placement);
-  // The small badge has no room for the words "no programme"; its title and the panels have them.
+  // The small badge has no room for the words "no programme": it names programmes only (a class with
+  // none has no badge), and its title and the panels say the rest.
   const label = labels.filter(name => !IS_AR || name !== planLensName('UNKNOWN')).slice(0, 3).join(' ');
   if (!label) return '';
   const cls = lens.shared ? ' shared' : '';
