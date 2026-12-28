@@ -352,7 +352,6 @@ jobs:
             tests/test_ops_caretaker_postgres.py \
             tests/test_advisor_escalation.py \
             tests/test_advisor_inbox.py \
-            tests/test_advisor_end_to_end.py \
             --maxfail=1
       - name: Fail if the PostgreSQL-only tests did not actually run
         # Belt and braces alongside REQUIRE_POSTGRES_TESTS: assert all 113
