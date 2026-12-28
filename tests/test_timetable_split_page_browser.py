@@ -205,6 +205,8 @@ FAULTS = r"""name => {
     if (!/flex|grid/.test(getComputedStyle(code.parentElement).display)) return;
     if ((/\s$/.test(code.previousSibling?.data || '') && beside(code.previousSibling)) || (/^\s/.test(code.nextSibling?.data || '') && beside(code.nextSibling))) bad.push(`${say(code.parentElement.textContent)} loses its spaces`);
   });
+  // Stretched, a box to tick takes the room of the name beside it.
+  if ([...root.querySelectorAll('input[type="checkbox"], input[type="radio"]')].some(box => box.offsetWidth > box.offsetHeight + 4)) bad.push('a wide box to tick');
   SEEN.set(said, name);
   return [...new Set(bad)];
 }"""

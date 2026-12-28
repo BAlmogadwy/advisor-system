@@ -89,6 +89,8 @@ const TIMES = [
 ];
 // The quick read of the times does not say what they do to the students.
 const QUICK_TIMES = TIMES.map(({ student_outcome, ...row }) => row);
+/* The other read says it of the times it is asked for: any other one changes nothing for them. */
+const judged = asked => asked.map(one => ({ ...(TIMES.find(row => ['kind', 'day', 'start'].every(name => row[name] === one[name])) || time(one.day, one.start, 'risky', [])), ...one }));
 const room = (room_code, tone, extra = {}) => ({ room_code, room_type: 'lecture', capacity: 40, section: 'M', available: tone !== 'block', slot_clean: tone === 'clean', tone, score: 10,
   resource_available: true, schedule_clean: tone === 'clean', policy_clean: true, fits_type: true, fits_gender: true, fits_capacity: true, occupied_by: [], reasons: [],
   validation: { critical_count: 0, warning_count: 0, room_clashes: 0 }, ...extra });
@@ -213,7 +215,7 @@ const ANSWERS = [
   [/\/safe-time-moves\/apply\/$/, () => ({ ok: true, applied_count: 1, applied: [{ ...MOVES.moves[0], english_access_delta: 5 }], held: MOVES.held, skipped: [] })],
   [/\/safe-time-moves\//, () => MOVES],
   [/\/placements\/\d+\/slot-candidates\//, () => ({ ok: true, current_impact: { student_affected_count: 25 }, candidates: QUICK_TIMES })],
-  [/\/placements\/\d+\/student-outcome-candidates\//, () => ({ ok: true, current_impact: { student_affected_count: 25 }, candidates: TIMES })],
+  [/\/placements\/\d+\/student-outcome-candidates\//, (_h, _found, { candidates }) => ({ ok: true, current_impact: { student_affected_count: 25 }, candidates: judged(candidates) })],
   [/\/placements\/(\d+)\/room-candidates\//, (h, [, id]) => {
     const row = placed(h, id), target = { day: row.day, start: row.start_time, end: row.end_time, required_capacity: 30, required_type: 'lecture', required_gender: 'M', is_online: row.is_online };
     return { ok: true, target, summary: { is_online: row.is_online }, candidates: row.is_online ? [] : ROOMS };

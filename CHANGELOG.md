@@ -11,12 +11,16 @@ All of this is about the timetable split view (#455).
 
 - **It suggests moves again.** On the tab "Issues", the fix queue and the guided fix for a time
   clash had found nothing on any real timetable since June. They accept a time only when they know
-  what it does to the students, and they never asked the server for that. Now they do. They offer
-  no blocked time, also not for a second class that would move along, and they leave out protected
-  and English classes. On a timetable that is published or open to view only they offer nothing.
+  what it does to the students, and they never asked the server for that. Now they do, once for
+  each class. They offer no blocked time, also not for a second class that would move along, and
+  they leave out protected and English classes. On a timetable that is published or open to view
+  only they offer nothing.
 - **The guided fix no longer says no too early.** It says "Building a guided fix..." until the
-  analysis of the class is back, and the fix queue waits for it, too. Then the answer comes, also
-  when the analysis failed. A class that is pressed meanwhile stays selected.
+  exact analysis of the class is back, and the fix queue waits for it, too. Then the answer comes,
+  also when the analysis failed. A time where the analysis finds that somebody would lose a course
+  makes way for the next best one. A class that is pressed meanwhile stays selected.
+- **No answer is not a "no" any more.** When the server cannot say what a move does to the
+  students, the fix queue and the guided fix say so, and why.
 - **Each tab shows its own list.** With slow answers, or when a class was pressed while the side
   panel was closed, a tab could show the list of another one and keep it. A tab now starts with
   "Loading…", and a list is drawn only under its own name.

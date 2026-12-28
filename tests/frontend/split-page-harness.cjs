@@ -502,7 +502,7 @@ const PANEL_SCREENS = {
     look('no problem');
   },
   async 'guided fix'(h, look) {
-    const guide = async (name, action, before = () => {}) => { before(); await h.w.beginGuidedAction(action); await rest(h); await h.tab('selection'); look(name); };
+    const guide = async (name, action, before = () => {}) => { before(); h.w.beginGuidedAction(action); await rest(h); await h.tab('selection'); look(name); };
     const state = async (name, resolver) => { h.RP.builder.resolver = resolver; await h.tab('selection'); look(name); };
     const analyses = h.hold(/\/repair\/analyse\/$/);
     await guide('a time, its class not analysed yet', ACTIONS[1]);
@@ -535,7 +535,7 @@ const PANEL_SCREENS = {
     h.RP.builder.activeAction = { ...ACTIONS[1], title: '', detail: '' };
     await state('nothing to apply', { status: 'empty', action: ACTIONS[1] });
     await guide('no room', ACTIONS[4], () => { h.on(/\/room-candidates\//, { candidates: [] }); h.RP.builder.roomCache = {}; });
-    await guide('no time', ACTIONS[1], () => h.on(/\/slot-candidates\//, { candidates: [] }));
+    for (const [name, answer] of [['no time', { candidates: [] }], ['no answer about the times', NO_ANSWER]]) await guide(name, ACTIONS[1], () => { h.on(/student-outcome-candidates/, answer); h.RP.fixQueue.cache = {}; });
     await guide('a class that is not shown', { ...ACTIONS[1], placement_ids: [999] });
     await guide('done by hand', ACTIONS[0]);
     await guide('no section left', { ...ACTIONS[5], course_code: 'CS112', course_key: keyOf('CS112') });
@@ -553,7 +553,9 @@ const PANEL_SCREENS = {
       ['protected pair', { pair: { ...pair, protected: h.w.placementProtectionReasons({ ...pair.companion, is_locked: true }) } }], ['pair with a clash', { pair: { ...pair, critical: 2 } }], ['pair with a warning', { pair: { ...pair, warning: 1 } }]];
     h.$('#twsFixQueueBody').innerHTML = items.map(([, extra], i) => h.w.fixQueueCardHtml({ placementId: 10, paneIdx: 0, label: 'CS112 S1', placement: PLACEMENTS()[2][0], candidate: { ...h.w.normaliseStudentAwareCandidate(TIMES[0]), ...extra } }, i)).join('');
     look('every kind of card');
-    for (const [name, extra] of [['worse', { student_outcome: outcome(4) }], ['not proven', { student_outcome: null }], ['its time is taken', { day: 'SUN', start: '09:00', end: '10:15' }], ['made', {}], ['gone', {}]]) {
+    h.RP.fixQueue.against[h.w.moveKey({ id: 10 }, { kind: 'lect', day: 'MON', start: '14:30' })] = h.own('PAGE_WORDS').worse.lost(2);
+    for (const [name, extra] of [['worse', { student_outcome: outcome(4) }], ['not proven', { student_outcome: null }], ['its time is taken', { day: 'SUN', start: '09:00', end: '10:15' }],
+      ['refused by its analysis', { day: 'MON', start: '14:30', end: '15:45' }], ['made', {}], ['gone', {}]]) {
       h.RP.fixQueue.items = [{ placementId: name === 'gone' ? 999 : 10, paneIdx: 0, label: 'CS112 S1', placement: PLACEMENTS()[2][0], candidate: { ...h.w.normaliseStudentAwareCandidate(TIMES[0]), ...extra } }];
       await h.w.applyFixQueueItem(0);
       await rest(h);
@@ -564,10 +566,12 @@ const PANEL_SCREENS = {
       { student_outcome: null, critical_improvement: 0, critical_count: 1, tone: 'avoid' }, { pair: { ...pair, critical: 2 } }, { exact_repair: { enabled: true, existing_lost: 2 } }, { exact_repair: { enabled: true, existing_lost: 0, solver_status: 'unknown' } }, { deepRepair: true }];
     h.notices.push(...[null, ...worse.map(extra => ({ ...TIMES[0], ...extra }))].map(one => h.w.candidateRegressionReason(one)).filter(Boolean));
     look('why a move is not made');
-    h.on(/\/slot-candidates\//, { candidates: [] });
-    h.RP.fixQueue.cache = {};
-    await h.tab('issues');
-    look('no move to make');
+    for (const [name, answer] of [['no move to make', { candidates: [] }], ['no answer about the moves', NO_ANSWER], ['no student numbers', { student_outcome_available: false, candidates: [] }]]) {
+      h.on(/student-outcome-candidates/, answer);
+      h.RP.fixQueue.cache = {};
+      await h.tab('issues');
+      look(name);
+    }
   },
   async 'fix windows'(h, look) {
     await h.tab('issues');
