@@ -23,7 +23,7 @@ from core.models import TimetableRequest, TimetableRequestChange
 from core.services import timetable_request as requests
 from core.services import timetable_request_checks as checks
 from core.services import timetable_request_copy as copy
-from core.services.open_sections import Choice, OpenSections, beside
+from core.services.open_sections import Choice, OpenSections, beside, fewest_free
 from core.services.real_sections import Term
 from core.services.student_home_cards import arabic_count
 from core.services.student_plan import (
@@ -340,7 +340,6 @@ def of_request(
         now = [one for one in sections.get(code, ()) if one["label"] in labels]
         gone = len(now) < len(labels)
         full = any(one["full"] for one in now)
-        free = [one["free"] for one in now if one["free"] is not None]
         others = [
             one
             for one in sections.get(code, ())
@@ -352,7 +351,7 @@ def of_request(
             "title": text("others_title", language, course=copy.bdi(code)),
             "seats": text("gone", language)
             if gone
-            else seats_text(min(free) if free else None, full, language),
+            else seats_text(fewest_free(now), full, language),
             "wanting": gone or full,
             "open": gone or full or change.told_reason == Change.Reason.FULL,
             **folded(lines, language),
@@ -392,7 +391,16 @@ def with_section(typed: str, others: Mapping[str, Mapping[str, Any]], pressed: s
     return f"{typed.rstrip()}\n{says}" if typed.strip() else says
 
 
-def instead(case: TimetableRequest, report: checks.Report, language: str) -> dict[str, SafeString]:
+@dataclass(frozen=True)
+class Others:
+    """The other sections of a course in one sentence for staff."""
+
+    text: SafeString
+    #: It tells how many seats are free in one of them, so the page says from which day.
+    seats: bool
+
+
+def instead(case: TimetableRequest, report: checks.Report, language: str) -> dict[str, Others]:
     """For staff, by course: the other sections that are open to the student, are not full and
     meet nothing in the week that was checked, where the one asked for cannot be had."""
     wanting = {problem.course for problem in report.problems if problem.code in WANTING}
@@ -402,7 +410,7 @@ def instead(case: TimetableRequest, report: checks.Report, language: str) -> dic
     if not (wanting and open_to.known):
         return {}
     sections = open_to.of(wanting)
-    found: dict[str, SafeString] = {}
+    found: dict[str, Others] = {}
     for change in case.changes.all():
         code = change.course_code
         if code not in wanting:
@@ -428,20 +436,23 @@ def _times_and_seats(one: Choice, language: str) -> SafeString:
     return format_html("{}{}{}", times, comma, free_text(one.free, language))
 
 
-def _named(choices: Sequence[Choice], language: str) -> SafeString:
+def _named(choices: Sequence[Choice], language: str) -> Others:
     if not choices:
-        return text("instead_none", language)
+        return Others(text("instead_none", language), seats=False)
+    told = choices[:NAMED_TO_STAFF]
     named = copy.listed(
         [
             format_html("{} ({})", copy.bdi(one.label), _times_and_seats(one, language))
-            for one in choices[:NAMED_TO_STAFF]
+            for one in told
         ],
         language,
     )
-    more = len(choices) - NAMED_TO_STAFF
+    more = len(choices) - len(told)
     if more > 0:
         named = text("instead_more", language, sections=named, n=copy.bdi(more))
-    return text("instead", language, sections=named)
+    return Others(
+        text("instead", language, sections=named), seats=any(one.free is not None for one in told)
+    )
 
 
 __all__ = [
@@ -450,6 +461,7 @@ __all__ = [
     "BUILD",
     "EXPECTED",
     "NO_SECTIONS",
+    "Others",
     "OwnWeek",
     "REGISTERED",
     "WANTING",

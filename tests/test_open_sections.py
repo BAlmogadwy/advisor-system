@@ -11,6 +11,7 @@ from core.services.open_sections import (
     SEATS_FRESH_DAYS,
     OpenSections,
     beside,
+    fewest_free,
     seats_uploaded,
 )
 from core.services.real_sections import Term
@@ -153,8 +154,8 @@ def test_staff_read_the_numbers_at_any_age_as_their_checks_do(world):
 
 
 def test_the_day_of_each_side_is_the_one_of_its_last_upload_for_the_term():
-    def log(side: str, stamp: str, *, term: str = "1", status: str = "success") -> None:
-        page = f'{{"page": {{"side": "{side}", "year": "1448", "term": "{term}"}}}}'
+    def log(side: str, stamp: str, *, term: str = "1", status: str = "success", of: str = ""):
+        page = f'{{"page": {{"side": "{side}", "year": "1448", "term": "{term}", "department": "{of}"}}}}'
         AuditLog.objects.create(
             ts_utc=stamp, action="sections_import.college_page", status=status, details_json=page
         )
@@ -167,7 +168,9 @@ def test_the_day_of_each_side_is_the_one_of_its_last_upload_for_the_term():
     log("M", "2026-12-26T21:30:00+00:00")
     log("M", "2026-12-28T09:00:00+00:00", status="error")
     log("M", "2026-12-28T09:00:00+00:00", term="2")
-    for broken in ("", "[]", '{"page": null}', '{"page": {"year": "1448"}}'):
+    # The page of one department: the numbers of the others are as old as before.
+    log("M", "2026-12-28T09:00:00+00:00", of="Computer Science")
+    for broken in ("", "[]", '{"page": null}', '{"page": []}', '{"page": {"year": "1448"}}'):
         AuditLog.objects.create(
             ts_utc="?", action="sections_import.college_page", status="success", details_json=broken
         )
@@ -186,6 +189,14 @@ def test_many_courses_are_read_with_as_many_questions_as_one(world):
         return len(seen)
 
     assert asked({code for code, _label in sp.SECTIONS}) == asked({"SP201"})
+
+
+@pytest.mark.parametrize(
+    ("free", "told"),
+    [((3, 2), 2), ((2,), 2), ((0, 4), 0), ((3, None), None), ((None,), None), ((), None)],
+)
+def test_a_course_taken_in_several_sections_has_the_seats_of_the_fullest(free, told):
+    assert fewest_free([{"free": one} for one in free]) == told
 
 
 # ── beside a week ────────────────────────────────────────────────────────────

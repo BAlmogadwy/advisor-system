@@ -47,7 +47,8 @@ _PAGE_UPLOADED = "sections_import.college_page"
 
 def seats_uploaded(term: Term) -> dict[str, date]:
     """The day the college's page of each side ('M', 'F') was last uploaded for ``term``. Only the
-    log says it: the sections themselves are also written when a student's timetable is read."""
+    log says it: the sections themselves are also written when a student's timetable is read. The
+    page of one department says nothing of the others, whose numbers stay as old as they were."""
     found: dict[str, date] = {}
     for stamp, details in (
         AuditLog.objects.filter(action=_PAGE_UPLOADED, status="success")
@@ -57,6 +58,8 @@ def seats_uploaded(term: Term) -> dict[str, date]:
         try:
             page = json.loads(details)["page"]
             side = str(page["side"])
+            if page.get("department"):
+                continue
             if (str(page["year"]), str(page["term"])) == term and side not in found:
                 found[side] = timezone.localdate(datetime.fromisoformat(stamp))
         except (KeyError, TypeError, ValueError):
@@ -152,6 +155,13 @@ class OpenSections:
         return found
 
 
+def fewest_free(sections: Collection[Mapping[str, Any]]) -> int | None:
+    """The free seats of a course that is taken in all of those sections, as a lecture with its
+    lab: as many as the fewest of them has, and not known where one of them is not known."""
+    free = [section["free"] for section in sections]
+    return min(free) if free and None not in free else None
+
+
 @dataclass(frozen=True)
 class Choice:
     """One of a course's open sections, beside the week a student has."""
@@ -193,4 +203,11 @@ def beside(
     )
 
 
-__all__ = ["Choice", "OpenSections", "SEATS_FRESH_DAYS", "beside", "seats_uploaded"]
+__all__ = [
+    "Choice",
+    "OpenSections",
+    "SEATS_FRESH_DAYS",
+    "beside",
+    "fewest_free",
+    "seats_uploaded",
+]

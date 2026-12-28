@@ -28,7 +28,7 @@ from core.services.class_week import (
     minutes_of,
     read_rows,
 )
-from core.services.open_sections import OpenSections
+from core.services.open_sections import OpenSections, fewest_free
 from core.services.student_helpers import (
     get_student_passed_and_studying,
     is_elective_slot,
@@ -636,7 +636,6 @@ def compare_options(
                 for own in (courses.get(course["code"]) or {}).get("sections") or ()
                 if own["id"] in wanted
             ]
-            known = [own["free"] for own in needed if own["free"] is not None]
             rows.append(
                 {
                     "course_code": course["code"],
@@ -646,8 +645,8 @@ def compare_options(
                     "change": change,
                     "from_section": held.section if held and change == "moved" else "",
                     # Of the seats the student would need: in a section they are registered in
-                    # they have theirs.
-                    "free": min(known) if known else None,
+                    # they have theirs. Of one that is not open to them nothing is known.
+                    "free": fewest_free(needed) if len(needed) == len(wanted) else None,
                     "full": any(own["full"] for own in needed),
                 }
             )

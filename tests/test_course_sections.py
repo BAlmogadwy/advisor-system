@@ -30,8 +30,10 @@ from core.services import course_sections, registration_day
 from core.services import timetable_request as requests
 from core.services import timetable_request_checks as checks
 from core.services import timetable_request_copy as copy
+from core.services import timetable_request_demand_copy as sums_copy
 from core.services import timetable_request_staff as staff_service
 from core.services.planner_drafts import planning_term
+from core.services.student_plan import joined_labels
 from tests import student_planner_support as sp
 from tests import timetable_request_support as tr
 
@@ -392,6 +394,15 @@ def test_a_section_with_seats_says_how_many_and_the_others_stay_closed(world, ca
     assert not page.select_one("#ttrOthers-SP211").has_attr("open")
 
 
+def test_a_course_in_two_sections_has_the_seats_of_the_fuller_one_if_both_are_known(world, case):
+    sp.upload_seats()
+    exercises = sp.add_section("SP211", "M1E", (("THU", "12:00", "12:50"),))
+    case.changes.update(to_section=joined_labels(["M1", "M1E"]))
+    for taken, told in ((23, "2 free seats"), (None, None), (25, words("full"))):
+        sp.seats(exercises, 25, taken)
+        assert today(request_of(case)).get("SP211") == told, taken
+
+
 def test_where_the_seats_are_not_known_the_page_says_who_knows(case):
     page = request_of(case)
     assert today(page) == {}
@@ -641,6 +652,24 @@ def test_the_others_are_named_below_a_section_that_is_gone(case, people, change,
     assert [one.code for one in report.problems] == [problem]
     (line,) = instead(case, people)
     assert "M2" in line
+
+
+@LANGUAGES
+def test_seats_named_to_staff_are_told_with_their_day(world, case, people, language):
+    """Also where nothing is called full: the section asked for is closed here."""
+
+    def note() -> str:
+        return read(staff_page(case, people, language).select_one("#ttrChecksSeats"))
+
+    TermSection.objects.filter(pk=section_id("SP211", "M1")).update(closed=True)
+    assert course_sections.free_text(13, language) in instead(case, people, language)[0]
+    assert note() == said(sums_copy.text("seats_undated", language))
+    day = copy.date_html(sp.upload_seats(days_ago=40).isoformat())
+    assert note() == said(sums_copy.text("seats_on", language, date=day))
+    # Without a number there is no day to tell.
+    TermSection.objects.filter(pk=section_id("SP211", "M2")).update(registered_count=None)
+    assert "M2" in instead(case, people, language)[0]
+    assert staff_page(case, people, language).select_one("#ttrChecksSeats") is None
 
 
 def test_a_problem_of_another_kind_names_no_section(case, people):

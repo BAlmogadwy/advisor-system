@@ -190,11 +190,18 @@ def test_a_course_in_two_sections_needs_a_seat_in_each():
     sp.hold(exercises, source=sp.FORECAST)
     full(world)
     page = open_page()
-    for taken, told in ((23, (2, False)), (12, (4, False)), (25, (0, True))):
+    # Where the page says nothing of the exercises, nobody knows whether there is a seat.
+    for taken, told in ((23, (2, False)), (12, (4, False)), (25, (0, True)), (None, (None, False))):
         sp.seats(exercises, 25, taken)
         page.save("SP211")
         own = rows_of(page.build()["alternatives"][0])["SP202"]
         assert (own["free"], own["full"]) == told, taken
+    # Nor where one of the two is closed: it is among no numbers a student is told.
+    sp.seats(exercises, 25, 12)
+    TermSection.objects.filter(pk=exercises.pk).update(closed=True)
+    page.save("SP211")
+    own = rows_of(page.build()["alternatives"][0])["SP202"]
+    assert (own["section"], own["free"]) == ("M1 + M1E", None)
 
 
 # ── when the college's page is uploaded again ────────────────────────────────

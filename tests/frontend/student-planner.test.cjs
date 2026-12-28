@@ -2168,6 +2168,21 @@ seating('a section is chosen by when it meets and its seats, and of the student\
   assert.doesNotMatch(page.text(page.row('stpPlan', 'SP201')), new RegExp(IS_FULL));
 });
 
+seating('a course expected in two sections has the seats of the fuller one, if both are known', async (t) => {
+  const first = copy(REPLIES.start);
+  const held = first.workspace.plan.held.find((course) => course.course_code === 'SP202');
+  const both = first.workspace.catalog.find((row) => row.course_code === 'SP202').sections;
+  Object.assign(held, { registered: false, section_ids: both.map((section) => section.id) });
+  const said = [];
+  for (const free of [[1, 4], [4, 1], [null, 4], [4, null]]) {
+    both.forEach((section, i) => Object.assign(section, { free: free[i], full: false }));
+    said.push(meta(await open(t, { first }), 'stpPlan', 'SP202').slice(1).includes(ONE_SEAT));
+  }
+  assert.deepEqual(said, [true, true, false, false]);
+  const page = await open(t, { first });
+  assert.doesNotMatch(page.text(page.row('stpPlan', 'SP202')), /seat|مقعد|مقاعد/, 'nothing at all, and not the seats of the other');
+});
+
 seating('the plan says when a course meets, and its seats, once its section is sure', async (t) => {
   const page = await open(t);
   const NEW = say('New', 'جديد');

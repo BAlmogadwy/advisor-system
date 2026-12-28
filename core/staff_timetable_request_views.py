@@ -397,11 +397,17 @@ def _hours(
 
 
 def _seats_named(
-    case: TimetableRequest, student: Mapping[str, Any] | None, report: checks.Report | None
+    case: TimetableRequest,
+    student: Mapping[str, Any] | None,
+    report: checks.Report | None,
+    *,
+    others: bool = False,
 ) -> tuple[Term, str] | None:
-    """Whose seats the checks speak of, the term and the side: the page then says how old the
-    numbers are. None where no section is called full."""
-    if report is None or all(p.code != checks.SECTION_FULL for p in report.problems):
+    """Whose seats are spoken of, the term and the side: the page then says how old the numbers
+    are. None where no section is called full, and none of ``others`` is told with its seats."""
+    if report is None:
+        return None
+    if not others and all(p.code != checks.SECTION_FULL for p in report.problems):
         return None
     side = cohort_of_student_section((student or {}).get("section"))
     return Term(str(case.academic_year), str(case.term)), side
@@ -755,6 +761,7 @@ def _checks_view(
     without = [change.course_code for change in changes if change.answer == Answer.NOT_POSSIBLE]
     # For the problem of the section itself, not for another one of the same course.
     others = course_sections.instead(case, report, language)
+    seats_told = any(one.seats for one in others.values())
     untimed = (
         scopy.text("check_untimed", language, courses=scopy.listed(report.untimed, language))
         if report.untimed
@@ -764,15 +771,15 @@ def _checks_view(
         "problems": [
             {
                 "text": scopy.problem_text(problem, language),
-                "instead": others.get(problem.course)
-                if problem.code in course_sections.WANTING
+                "instead": others[problem.course].text
+                if problem.code in course_sections.WANTING and problem.course in others
                 else "",
             }
             for problem in report.problems
         ],
         "untimed": untimed,
         "fine": scopy.fine_lines(report, language),
-        "seats": _seats_note([_seats_named(case, student, report)], language),
+        "seats": _seats_note([_seats_named(case, student, report, others=seats_told)], language),
         "without": scopy.text("check_without", language, courses=scopy.listed(without, language))
         if without
         else "",

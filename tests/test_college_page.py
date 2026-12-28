@@ -203,6 +203,34 @@ def test_an_empty_cell_changes_nothing_and_a_missing_section_stays():
     assert (TermSection.objects.count(), result["page"]["not_on_page"]) == (2, 1)
 
 
+def taken() -> dict[str, int | None]:
+    return dict(TermSection.objects.values_list("section", "registered_count"))
+
+
+def test_a_number_the_page_does_not_say_is_not_known_any_more():
+    """Students are told the free seats with the day of the last page of the whole college."""
+    men = [section(label, "", registered="5", serial=label[1]) for label in ("M1", "M2", "M3")]
+    read(page(*men))
+    read(page(section("F1", registered="5"), header=head("F")))
+    assert taken() == {"M1": 5, "M2": 5, "M3": 5, "F1": 5}
+    unread = section("M2", "", registered="?", serial="2")
+    # One department's page leaves the day as it was, and the numbers of that day too.
+    read(page(section(registered="6"), unread, header=head(department="علوم الحاسب")))
+    assert taken() == {"M1": 6, "M2": 5, "M3": 5, "F1": 5}
+    read(page(section(registered="7"), unread))
+    assert taken() == {"M1": 7, "M2": None, "M3": None, "F1": 5}
+
+
+def test_a_number_that_changed_after_the_preview_asks_for_a_new_one():
+    read(page(section(), section("M2", AHMAD, serial="2")))
+    raw = page(section())
+    shown = college_page.preview(raw)["preview_fingerprint"]
+    TermSection.objects.filter(section="M2").update(registered_count=9)
+    with pytest.raises(college_page.PageChanged):
+        college_page.store(raw, expected_fingerprint=shown, by="tester")
+    assert taken()["M2"] == 9
+
+
 def bare(label: str, serial: str = "9", **cells) -> str:
     """A row as the page prints a closed section: no time, no teacher, nobody registered."""
     return section(label, "", serial=serial, **{"sun": "", "wed": "", "registered": "0", **cells})

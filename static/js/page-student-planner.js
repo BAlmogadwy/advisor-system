@@ -939,11 +939,12 @@
   const seatsKnown = () => Boolean(space().seats_on);
   const dayOfSeats = (sentence) => say(sentence, { d: ltr(space().seats_on) });
   /* What is known of the seats of a section, or of the sections one course needs. Nothing, while
-     the college's page has no number or is too old: that is not the same as a free seat. */
+     the college's page has no number for one of them or is too old: that is not the same as a free
+     seat. */
   function seatsOf(...sections) {
     if (sections.some((section) => section.full)) return el('span', 'stp-full', T.full);
-    const free = sections.map((section) => section.free).filter((seats) => typeof seats === 'number');
-    return free.length ? el('span', 'stp-nb', N.seats(Math.min(...free))) : null;
+    const free = sections.map((section) => section.free);
+    return free.length && free.every((seats) => typeof seats === 'number') ? el('span', 'stp-nb', N.seats(Math.min(...free))) : null;
   }
   /* When classes meet, and what is known of the seats there. */
   const meets = (meetings, ...sections) => listed([when(meetings, LANG), seatsOf(...sections)].filter((part) => part && part.length !== 0));
