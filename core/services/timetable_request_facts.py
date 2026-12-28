@@ -98,6 +98,8 @@ def since(stand: Stand, language: str) -> list[SafeString]:
     """How far they are, and since when."""
     said = []
     key = _SINCE.get(stand.state)
+    if stand.state == State.PASSED_ON and not stand.passed_by_advisor:
+        key = "since_with_them"
     if key:
         said.append(copy.text(key, language, day=_day(stand.since, language)))
     # Of the department nobody can say that "it" has opened something.
@@ -182,7 +184,7 @@ def _dates(
         else:
             say(
                 "by_late_department" if stand.department_would_help else "by_late",
-                day=copy.day_html(wait.answer_by(came), language),
+                day=copy.day_html(wait.late_from(came), language),
                 **_department(stand, language),
             )
     if can.report:

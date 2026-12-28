@@ -118,6 +118,8 @@ class Stand:
     since: datetime
     #: The department has it, and not the student's advisor.
     department: bool = False
+    #: The advisor who passed it on is the one the student has today.
+    passed_by_advisor: bool = False
     #: Whoever has it now has begun.
     begun: bool = False
     #: When the advisor who has it first opened it after it came to them. None: not yet, or the
@@ -167,6 +169,7 @@ class _Line:
     kind: str
     at: datetime
     actor: int | None
+    from_value: str
     to_value: str
 
 
@@ -174,9 +177,9 @@ def _histories(cases: Collection[TimetableRequest]) -> dict[uuid.UUID, list[_Lin
     found: dict[uuid.UUID, list[_Line]] = defaultdict(list)
     kinds = {*_HANDED_OVER, *_WORK, Event.VIEWED}
     rows = TimetableRequestEvent.objects.filter(case__in=cases, kind__in=kinds)
-    columns = rows.values_list("case_id", "kind", "created_at", "actor_id", "to_value")
-    for case, kind, at, actor, to_value in columns:
-        found[case].append(_Line(kind, at, actor, to_value))
+    columns = ("kind", "created_at", "actor_id", "from_value", "to_value")
+    for case, *line in rows.values_list("case_id", *columns):
+        found[case].append(_Line(*line))
     for lines in found.values():
         # What was marked in the same write as a hand-over was marked before it.
         lines.sort(key=lambda line: (line.at, line.kind in _HANDED_OVER))
@@ -191,8 +194,9 @@ def _stand(
     place: Place,
     now: datetime,
 ) -> Stand:
-    sent = _Line(Event.SUBMITTED, case.created_at, None, S.SUBMITTED)
-    came = next((line.at for line in reversed(history) if line.kind in wait.CAME_AGAIN), sent.at)
+    sent = _Line(Event.SUBMITTED, case.created_at, None, "", S.SUBMITTED)
+    again = [line.at for line in history if wait.comes_to_staff(line.from_value, line.to_value)]
+    came = again[-1] if again else sent.at
 
     def stands(state: State, since: datetime | None, **more: object) -> Stand:
         return Stand(
@@ -236,7 +240,8 @@ def _stand(
     if state == State.GIVEN_BACK and department:
         # Given back to an advisor who has no account any more.
         state = State.WAITING
-    return stands(state, handed.at, opened=seen)
+    by_advisor = state == State.PASSED_ON and handed.actor in place.holders
+    return stands(state, handed.at, opened=seen, passed_by_advisor=by_advisor)
 
 
 def stands(

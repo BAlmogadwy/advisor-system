@@ -46,6 +46,7 @@ pytestmark = pytest.mark.django_db
 
 LANGUAGES = ("en", "ar")
 MON, TUE, WED, THU = "2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31"
+FRI = "2027-01-01"
 LAST_DAY = date(2027, 1, 14)
 
 
@@ -188,7 +189,7 @@ UNKNOWN = (
 
 
 def due(english: str, arabic: str, *, department: bool = True) -> tuple[str, str]:
-    """Until when an answer is in time, and who could give one after it."""
+    """Before which day an answer is in time, and who could give one from then on."""
     more = (
         (
             ", and the department of Made-up Studies can answer it too",
@@ -198,15 +199,17 @@ def due(english: str, arabic: str, *, department: bool = True) -> tuple[str, str
         else ("", "")
     )
     return (
-        f"If there is no answer by the end of {english}, the request is listed as late{more[0]}.",
-        f"إذا لم يصدر الرد حتى نهاية يوم {arabic} فسيُدرج الطلب ضمن الطلبات المتأخرة{more[1]}.",
+        f"If there is no answer before {english}, the request is listed as late{more[0]}.",
+        f"إذا لم يصدر الرد قبل يوم {arabic} فسيُدرج الطلب ضمن الطلبات المتأخرة{more[1]}.",
     )
 
 
-#: What came on Monday is answered in time until Wednesday; on Wednesday, until Sunday.
-BY_WEDNESDAY = due("Wednesday 2026-12-30", "الأربعاء 2026-12-30")
-BY_WEDNESDAY_THEMSELVES = due("Wednesday 2026-12-30", "الأربعاء 2026-12-30", department=False)
-BY_SUNDAY = due("Sunday 2027-01-03", "الأحد 2027-01-03")
+#: What came on Monday is late from Thursday, on Tuesday from Sunday, on Wednesday from Monday.
+THURSDAY = due("Thursday 2026-12-31", "الخميس 2026-12-31")
+THURSDAY_THEMSELVES = due("Thursday 2026-12-31", "الخميس 2026-12-31", department=False)
+SUNDAY = due("Sunday 2027-01-03", "الأحد 2027-01-03")
+MONDAY = due("Monday 2027-01-04", "الاثنين 2027-01-04")
+NEXT_SUNDAY_THEMSELVES = due("Sunday 2027-01-10", "الأحد 2027-01-10", department=False)
 UNTIL = (
     "A problem can be reported until Tuesday 2027-01-12.",
     "يمكن الإبلاغ عن أي خطأ حتى يوم الثلاثاء 2027-01-12.",
@@ -227,13 +230,13 @@ SCENES = {
         ((MON, _sent),),
         who=(ADVISOR, UNOPENED),
         next=(CHECKED, NOT_YET),
-        dates=(BY_WEDNESDAY, LAST),
+        dates=(THURSDAY, LAST),
     ),
     "opened": Scene(
         ((MON, _sent), (TUE, _opened), (WED, _opened)),
         who=(ADVISOR, ("Opened on Tuesday 2026-12-29.", "فُتح يوم الثلاثاء 2026-12-29.")),
         next=(CHECKED, NOT_YET),
-        dates=(BY_WEDNESDAY, LAST),
+        dates=(THURSDAY, LAST),
     ),
     "worked on": Scene(
         ((MON, _sent), (TUE, _marked), (WED, _marked)),
@@ -245,7 +248,7 @@ SCENES = {
             ),
         ),
         next=(TOGETHER,),
-        dates=(BY_WEDNESDAY, LAST),
+        dates=(THURSDAY, LAST),
     ),
     "late": Scene(
         ((MON, _sent), (THU, _nothing)),
@@ -259,6 +262,12 @@ SCENES = {
             ("You can write a message below.", "يمكنك كتابة رسالة أدناه."),
             LAST,
         ),
+    ),
+    "at the weekend": Scene(
+        ((TUE, _sent), (FRI, _nothing)),
+        who=(ADVISOR, UNOPENED),
+        next=(CHECKED, NOT_YET),
+        dates=(SUNDAY, LAST),
     ),
     "asked": Scene(
         ((MON, _sent), (TUE, _asked), ("2027-01-05", _nothing)),
@@ -299,7 +308,7 @@ SCENES = {
             UNOPENED_SINCE,
         ),
         next=(GOES_ON,),
-        dates=(BY_SUNDAY, LAST),
+        dates=(MONDAY, LAST),
     ),
     "passed on": Scene(
         ((MON, _sent), (TUE, _passed_on)),
@@ -317,7 +326,26 @@ SCENES = {
                 "يقرر القسم ما يمكن إجراؤه، ثم يظهر الرد هنا وفي صفحتك الرئيسية.",
             ),
         ),
-        dates=(BY_WEDNESDAY_THEMSELVES, LAST),
+        dates=(THURSDAY_THEMSELVES, LAST),
+    ),
+    "passed on before the student answered": Scene(
+        ((MON, _sent), (TUE, _asked), ("2027-01-05", _passed_on), ("2027-01-06", _nothing)),
+        who=(
+            DEPARTMENT,
+            (
+                "Your advisor passed it to them on Tuesday 2027-01-05.",
+                "أحاله مرشدك إلى القسم يوم الثلاثاء 2027-01-05.",
+            ),
+        ),
+        next=(
+            (
+                "The department decides what can be done. The answer appears here and on your home"
+                " page.",
+                "يقرر القسم ما يمكن إجراؤه، ثم يظهر الرد هنا وفي صفحتك الرئيسية.",
+            ),
+        ),
+        # Until then it waited for the student, and nobody was late.
+        dates=(NEXT_SUNDAY_THEMSELVES, LAST),
     ),
     "the department works on what it was passed": Scene(
         ((MON, _sent), (TUE, _passed_on), (WED, _marked_by_the_department)),
@@ -329,7 +357,7 @@ SCENES = {
             ),
         ),
         next=(TOGETHER,),
-        dates=(BY_WEDNESDAY_THEMSELVES, LAST),
+        dates=(THURSDAY_THEMSELVES, LAST),
     ),
     "the department took it up": Scene(
         ((MON, _sent), (TUE, _marked_by_the_department)),
@@ -341,7 +369,7 @@ SCENES = {
             ),
         ),
         next=(TOGETHER,),
-        dates=(BY_WEDNESDAY_THEMSELVES, LAST),
+        dates=(THURSDAY_THEMSELVES, LAST),
     ),
     "given back": Scene(
         ((MON, _sent), (TUE, _passed_on), (WED, _given_back)),
@@ -355,7 +383,7 @@ SCENES = {
         ),
         next=(GOES_ON,),
         # Whoever passes it on or back does not make the student wait from the beginning.
-        dates=(BY_WEDNESDAY, LAST),
+        dates=(THURSDAY, LAST),
     ),
     "given back and opened": Scene(
         ((MON, _sent), (MON, _opened), (TUE, _passed_on), (TUE, _given_back), (WED, _opened)),
@@ -371,7 +399,7 @@ SCENES = {
             ),
         ),
         next=(GOES_ON,),
-        dates=(BY_WEDNESDAY, LAST),
+        dates=(THURSDAY, LAST),
     ),
     "answered": Scene(
         ((MON, _sent), (TUE, _made)),
@@ -429,7 +457,7 @@ SCENES = {
             ),
             EARLIER,
         ),
-        dates=(BY_SUNDAY, LAST),
+        dates=(MONDAY, LAST),
     ),
     "being corrected": Scene(
         ((MON, _sent), (TUE, _made), (WED, _corrected)),
@@ -441,7 +469,7 @@ SCENES = {
             ),
         ),
         next=(EARLIER,),
-        dates=(BY_SUNDAY, LAST),
+        dates=(MONDAY, LAST),
     ),
 }
 
@@ -524,6 +552,13 @@ def test_what_an_earlier_advisor_did_is_not_told_of_the_one_they_have_now(place,
     assert who(place.case) == ["Your academic advisor", "Opened on Tuesday 2026-12-29."]
 
 
+def test_what_an_earlier_advisor_passed_on_was_not_passed_on_by_the_one_they_have_now(place):
+    play(place, (MON, _sent), (TUE, _passed_on))
+    Student.objects.filter(student_id=sp.SID).update(advisor_id=support.OTHER_ADVISOR)
+    assert who(place.case) == [DEPARTMENT[0], "It was passed to them on Tuesday 2026-12-29."]
+    assert who(place.case, "ar") == [DEPARTMENT[1], "أُحيل إلى القسم يوم الثلاثاء 2026-12-29."]
+
+
 def test_an_advisor_who_was_replaced_is_named_nowhere(place):
     play(place, (MON, _sent), (TUE, _made))
     assert "Omar" not in see(url(place.case)).html, "it is the student's turn"
@@ -550,7 +585,7 @@ def test_a_student_whose_advisor_has_no_account_reads_of_their_department(place)
     # Nothing was passed on, and nobody has "not opened" it.
     assert facts["who"] == [DEPARTMENT[0]]
     assert facts["next"] == [CHECKED[0], NOT_YET[0]]
-    assert facts["dates"] == [BY_WEDNESDAY_THEMSELVES[0], LAST[0]]
+    assert facts["dates"] == [THURSDAY_THEMSELVES[0], LAST[0]]
 
 
 def test_given_back_to_an_advisor_who_has_no_account_any_more_it_is_the_departments(place):
@@ -586,7 +621,7 @@ def test_of_an_advisor_who_never_signed_in_only_what_helps_is_told(place):
     assert facts["who"] == [ADVISOR[0], UNOPENED[0]]
     assert facts["next"] == [CHECKED[0], NOT_YET[0], DEPARTMENT_TOO[0]]
     # Said once: not again as what happens when it is late.
-    assert facts["dates"] == [BY_WEDNESDAY_THEMSELVES[0], LAST[0]]
+    assert facts["dates"] == [THURSDAY_THEMSELVES[0], LAST[0]]
     assert "signed" not in see(url(place.case)).html.lower()
 
 
@@ -609,7 +644,7 @@ def dates(case: TimetableRequest) -> list[str]:
 def test_a_day_that_is_not_on_file_is_said_only_to_whoever_waits(place):
     registration_day.take_away()
     play(place, (MON, _sent))
-    assert dates(place.case) == [BY_WEDNESDAY[0], UNKNOWN[0]]
+    assert dates(place.case) == [THURSDAY[0], UNKNOWN[0]]
     _asked(place)
     assert dates(place.case) == ["The work waits for your answer."]
     _replied(place)

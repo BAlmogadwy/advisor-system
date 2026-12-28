@@ -105,6 +105,8 @@ STRINGS: Mapping[str, tuple[str, str]] = {
         "Your advisor passed it to them on {day}.",
         "أحاله مرشدك إلى القسم يوم {day}.",
     ),
+    # The same, by an advisor the student no longer has.
+    "since_with_them": ("It was passed to them on {day}.", "أُحيل إلى القسم يوم {day}."),
     "since_given_back": (
         "The department gave it back to your advisor on {day}.",
         "أعاده القسم إلى مرشدك يوم {day}.",
@@ -167,14 +169,14 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     ),
     # Until when
     "by_late": (
-        "If there is no answer by the end of {day}, the request is listed as late.",
-        "إذا لم يصدر الرد حتى نهاية يوم {day} فسيُدرج الطلب ضمن الطلبات المتأخرة.",
+        "If there is no answer before {day}, the request is listed as late.",
+        "إذا لم يصدر الرد قبل يوم {day} فسيُدرج الطلب ضمن الطلبات المتأخرة.",
     ),
     "by_late_department": (
-        "If there is no answer by the end of {day}, the request is listed as late, and"
-        " {department} can answer it too.",
-        "إذا لم يصدر الرد حتى نهاية يوم {day} فسيُدرج الطلب ضمن الطلبات المتأخرة، ويمكن أن يرد"
-        " عليه {department} أيضًا.",
+        "If there is no answer before {day}, the request is listed as late, and {department}"
+        " can answer it too.",
+        "إذا لم يصدر الرد قبل يوم {day} فسيُدرج الطلب ضمن الطلبات المتأخرة، ويمكن أن يرد عليه"
+        " {department} أيضًا.",
     ),
     "by_late_since": (
         "It has been listed as late since {day}.",

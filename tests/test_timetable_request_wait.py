@@ -60,15 +60,23 @@ def test_the_days_as_somebody_counts_them():
     """The day it came does not count, nor do Friday and Saturday: two working days to answer it
     in, late on the third."""
     by_hand = {
-        SUN: (NEXT_TUE, date(2027, 1, 6)),
-        MON: (WED, THU),
-        TUE: (THU, SUN),
-        WED: (SUN, NEXT_MON),
-        THU: (NEXT_MON, NEXT_TUE),
-        FRI: (NEXT_MON, NEXT_TUE),
-        SAT: (NEXT_MON, NEXT_TUE),
+        SUN: date(2027, 1, 6),
+        MON: THU,
+        TUE: SUN,
+        WED: NEXT_MON,
+        THU: NEXT_TUE,
+        FRI: NEXT_TUE,
+        SAT: NEXT_TUE,
     }
-    assert {day: (wait.answer_by(day), wait.late_from(day)) for day in by_hand} == by_hand
+    assert {day: wait.late_from(day) for day in by_hand} == by_hand
+
+
+def test_the_day_a_student_is_told_is_still_to_come_until_the_request_is_late():
+    """At the weekend too: what came on a Tuesday is told of Sunday, not of the Thursday before."""
+    for came, later in itertools.product((MON + timedelta(days=n) for n in range(7)), range(10)):
+        today = came + timedelta(days=later)
+        late = wait.is_late("SUBMITTED", at(came, 9), at(today, 9))
+        assert (wait.late_from(came) > today) is not late, (came, today)
 
 
 def late_by_hand(came: datetime, now: datetime) -> bool:
@@ -128,8 +136,10 @@ def _answered(case, people) -> None:
 
 
 def _asked_and_answered(case, people) -> None:
-    by_staff(staff_service.ask, case, people.advisor, message="Which one?")
-    requests.reply(student_id=sp.SID, reference=case.reference, body="This one")
+    """Twice: the second time counts."""
+    for body in ("This one", "No, that one"):
+        by_staff(staff_service.ask, case, people.advisor, message="Which one?")
+        requests.reply(student_id=sp.SID, reference=case.reference, body=body)
 
 
 def _sent_back(case, people) -> None:
@@ -157,6 +167,11 @@ def _passed_on(case, people) -> None:
     by_staff(staff_service.forward, case, people.advisor, note="Between us")
 
 
+def _passed_on_unanswered(case, people) -> None:
+    by_staff(staff_service.ask, case, people.advisor, message="Which one?")
+    _passed_on(case, people)
+
+
 def _passed_there_and_back(case, people) -> None:
     _passed_on(case, people)
     by_staff(staff_service.give_back, case, people.department, note="Between us")
@@ -168,6 +183,7 @@ def _passed_there_and_back(case, people) -> None:
         (_asked_and_answered, True),
         (_sent_back, True),
         (_corrected, True),
+        (_passed_on_unanswered, True),
         (_reminded, False),
         (_opened_and_marked, False),
         (_passed_on, False),
@@ -199,6 +215,21 @@ def test_the_clock_starts_afresh_only_when_it_comes_to_staff_again(
         assert (counted.late, counted.waited) == (late, waited), now
         stand = where.stand_of(case, now=now)
         assert (stand.late, stand.came) == (late, came), now
+
+
+def test_every_step_from_the_students_turn_to_the_staffs_starts_it(settings):
+    """Of all the steps there are, so that a new one is thought of."""
+    steps = {
+        (before, after)
+        for table in requests.MOVES.values()
+        for before, afters in table.items()
+        for after in afters
+    }
+    assert {step for step in steps if wait.comes_to_staff(*step)} == {
+        ("NEEDS_INFORMATION", "IN_REVIEW"),
+        ("NEEDS_INFORMATION", "FORWARDED"),
+        ("FINISHED", "IN_REVIEW"),
+    }
 
 
 def test_nobody_is_late_with_what_waits_for_the_student(settings, monkeypatch):

@@ -1601,7 +1601,7 @@
     return el('div', 'stp-send',
       el('div', 'stp-send-t', el('strong', '', icon(clear ? 'check' : 'info', 18, 2.4), el('span', '', claim)), el('p', '', facts(parts)),
         also.length ? el('p', '', say(T.expectedToo, { list: listed(also.map((course) => ltr(`${course.course_code} ${course.section}`.trim()))) })) : null,
-        pending() ? el('p', '', T.oneAtATime, ' ', requestLink(pending().url)) : null, shut),
+        pending() ? el('p', '', anotherLater(), requestLink(pending().url)) : null, shut),
       button('btn btn-outline-secondary', 'copy', [icon('copy', 16), T.copy], () => copyList(option)),
       maySend() && !asksNothing(option) && !shut.length ? button('btn btn-primary', 'send', T.review, () => openSend(option)) : null);
   }
@@ -1638,6 +1638,8 @@
   const lastSent = () => (asks() || {}).latest || null;
   const pending = () => (lastSent() && lastSent().open ? lastSent() : null);
   const maySend = () => Boolean($('stpSend') && asks() && asks().accepting && !pending() && !S.ended);
+  /* Not after the last day to change registration: then no other one can be sent at all. */
+  const anotherLater = () => (asks().accepting ? `${T.oneAtATime} ` : null);
 
   function requestLink(url, className) {
     const link = el('a', className || '', T.seeRequest);
@@ -1654,7 +1656,7 @@
     fill(box, box.hidden ? null : [
       icon({ NEEDS_INFORMATION: 'msg', FINISHED: 'check' }[last.status] || 'clock', 18),
       el('div', '', el('p', '', el('strong', '', last.title)),
-        el('p', '', say(T.requestNo, { r: ltr(last.reference) }), last.open ? ` ${T.oneAtATime}` : null)),
+        el('p', '', say(T.requestNo, { r: ltr(last.reference) }), ' ', last.open ? anotherLater() : null)),
       requestLink(last.url, 'btn btn-sm btn-outline-secondary'),
     ]);
   }

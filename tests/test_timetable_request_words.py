@@ -309,6 +309,7 @@ OF_ONE_OF_THEM = {
         "with_advisor",
         "with_advisor_named",
         "since_passed_on",
+        "since_with_them",
         "since_given_back",
         "next_department",
     )
