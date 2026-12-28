@@ -12,6 +12,8 @@ cutover which:
 * deletes every student timetable-feedback case with its points, messages and
   events (written by test students against a test timetable), while keeping the
   case-number counter, as the adviser case numbers are kept;
+* deletes every timetable request and every course a student said they need, in the
+  same way;
 * preserves Telegram links and update-id receipts, while cancelling active
   QUESTION jobs and removing question/delivery bodies from every QUESTION receipt;
 * deletes WhatsApp channel history while preserving its verified user links;
@@ -43,6 +45,7 @@ from core.models import (
     AdvisorMessage,
     AdvisorMessageCitation,
     AuditLog,
+    CourseNeed,
     PlannerDraft,
     Student,
     StudentLoginOTP,
@@ -147,6 +150,7 @@ def _counts(database: str) -> dict[str, int]:
         "timetable_request_changes": TimetableRequestChange.objects.using(database).count(),
         "timetable_request_messages": TimetableRequestMessage.objects.using(database).count(),
         "timetable_request_events": TimetableRequestEvent.objects.using(database).count(),
+        "course_needs": CourseNeed.objects.using(database).count(),
         # Preserved anti-replay rows, with active/body-bearing subsets reported.
         "telegram_update_receipts": TelegramUpdateReceipt.objects.using(database).count(),
         "telegram_active_questions": question_receipts.filter(
@@ -185,6 +189,7 @@ def _lock_cutover_rows(database: str, student_session_keys: Iterable[str]) -> No
     )
     list(TimetableFeedback.objects.using(database).select_for_update().values_list("pk", flat=True))
     list(TimetableRequest.objects.using(database).select_for_update().values_list("pk", flat=True))
+    list(CourseNeed.objects.using(database).select_for_update().values_list("pk", flat=True))
     list(StudentLoginOTP.objects.using(database).select_for_update().values_list("pk", flat=True))
     list(
         WhatsAppOtpChallenge.objects.using(database)
@@ -248,6 +253,7 @@ def _apply_cutover(database: str) -> None:
         TimetableFeedback.objects.using(database).all().delete()
         # The same: every change, message and event goes with its request.
         TimetableRequest.objects.using(database).all().delete()
+        CourseNeed.objects.using(database).all().delete()
         StudentLoginOTP.objects.using(database).all().delete()
         WhatsAppOtpChallenge.objects.using(database).all().delete()
         WhatsAppConversation.objects.using(database).all().delete()

@@ -1,11 +1,11 @@
-{# Courses that somebody else teaches, and how many of the reader's students ask for each. #}
+{# Courses that somebody else teaches: how many of the reader's students ask for each, or find no seat in it. #}
 {% if outside.rows %}
 <section class="ttr-card" aria-labelledby="rqdOutside">
   <h2 id="rqdOutside">{{ outside.title }}</h2>
   <p class="rqd-say">{{ outside.note }}</p>
   <ul class="rqd-who rqd-who--course" role="list">
     {% for row in outside.rows %}
-    <li><span><a href="{{ row.url }}"><bdi dir="ltr" class="plb-cd">{{ row.code }}</bdi></a><small>{{ row.name }}</small>{% if row.short %}<small class="rqd-less">{{ row.short }}</small>{% endif %}</span>{% include "core/partials/rqd_run.html" with n=row.students width=row.width %}</li>
+    <li><span>{% if row.url %}<a href="{{ row.url }}"><bdi dir="ltr" class="plb-cd">{{ row.code }}</bdi></a>{% else %}<bdi dir="ltr" class="plb-cd">{{ row.code }}</bdi>{% endif %}<small>{{ row.name }}</small>{% if row.short %}<small class="rqd-less">{{ row.short }}</small>{% endif %}{% if row.needing %}<small class="rqd-less">{{ row.needing }}</small>{% endif %}</span>{% include "core/partials/rqd_run.html" with n=row.students width=row.width %}</li>
     {% endfor %}
   </ul>
   {% if outside.more %}<p class="rqd-more"><a href="{{ outside.more.url }}">{{ outside.more.text }}</a></p>{% endif %}

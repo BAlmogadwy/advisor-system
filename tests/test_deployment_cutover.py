@@ -19,6 +19,7 @@ from core.models import (
     AdvisorMessage,
     AdvisorMessageCitation,
     AuditLog,
+    CourseNeed,
     PlannerDraft,
     Student,
     StudentLoginOTP,
@@ -60,11 +61,13 @@ REQUEST_TABLES = {
     "timetable_request_changes": TimetableRequestChange,
     "timetable_request_messages": TimetableRequestMessage,
     "timetable_request_events": TimetableRequestEvent,
+    "course_needs": CourseNeed,
 }
 
 
 def _build_request() -> TimetableRequest:
-    """One test student's timetable request with a change, a message and an event."""
+    """One test student's timetable request with a change, a message and an event, and a course
+    that they said they need."""
     case = TimetableRequest.objects.create(
         student_id=880004, academic_year="1448", term="1", held_kind="REGISTERED"
     )
@@ -75,6 +78,14 @@ def _build_request() -> TimetableRequest:
         case=case, audience="STUDENT_VISIBLE", author_kind="STUDENT", body=REQUEST_SECRET
     )
     TimetableRequestEvent.objects.create(case=case, kind="SUBMITTED")
+    CourseNeed.objects.create(
+        student_id=880004,
+        academic_year="1448",
+        term="1",
+        course_code="AI434",
+        course_name=REQUEST_SECRET,
+        said_at=timezone.now(),
+    )
     return case
 
 

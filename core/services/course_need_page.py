@@ -292,6 +292,7 @@ def in_planner(
     plannable = {
         row["course_code"]
         for row in courses
+        # With a section that is not full there is nothing to ask.
         if all(section["full"] for section in row["sections"])
         and not ((held := plan.held.get(row["course_code"])) and held.registered)
         and (

@@ -54,6 +54,9 @@
 .ttr-needs h3 { margin: 0; font-size: var(--text-md); font-weight: 600; line-height: 1.5; }
 .ttr-needs h3 > a { color: var(--text-brand); text-decoration: underline; text-underline-offset: 3px; }
 .ttr-needs p { margin: 4px 0 0; }
+/* A course without a section has an English name alone: beside the code it would read as one phrase
+   with it, from the wrong end. */
+html[dir="rtl"] .ttr-needs h3 > a > span { display: block; text-align: right; }
 
 /* The last day to change registration, for whoever sets it. */
 .rgd > * { max-inline-size: 640px; }

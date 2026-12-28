@@ -103,7 +103,7 @@ def _throttled_page(
     *,
     message: tuple[str, str] = THROTTLED_PAGE,
     heading: tuple[str, str] = THROTTLED_PAGE_HEADING,
-):
+) -> HttpResponse:
     """The limiter's OWN answer, rendered as a page, about the thing that was refused.
 
     The first version collapsed `over_budget` to a boolean and then hard-coded

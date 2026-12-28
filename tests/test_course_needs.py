@@ -19,6 +19,7 @@ from core.models import (
     Student,
     StudentCourse,
     StudentTermSection,
+    TermSection,
     TermSectionMeeting,
     TimetableRequest,
 )
@@ -99,6 +100,12 @@ def test_a_course_whose_sections_are_all_full_can_be_needed(world):
     )
 
 
+def test_a_closed_section_is_none(world):
+    TermSection.objects.filter(pk=world.sections["SP212", "M1"].pk).update(closed=True)
+    say(sp.SID, "SP212")
+    assert needed()["SP212"].wall == "NO_SECTION"
+
+
 def test_where_nobody_here_knows_of_a_seat_the_student_is_believed(world):
     say(sp.SID, "SP211")
     assert needed()["SP211"].wall == "SEATS_UNKNOWN"
@@ -171,9 +178,8 @@ def test_before_the_sections_of_the_term_are_here_nobody_is_without_one(world):
 
 
 def test_what_the_open_request_asks_for_is_asked_for_there(people):
-    tr.sent_request("SP211", pins={}, drop=["SP203"])
-    full_word = refusal("SP211")
-    assert full_word == "ASKED_FOR"
+    tr.sent_request("SP211", drop=["SP203"])
+    assert refusal("SP211") == "ASKED_FOR"
     say(sp.SID, "SP213")
 
 
@@ -242,7 +248,7 @@ def answered(people, answer: str, *, code: str = "SP211", **more) -> TimetableRe
     return case
 
 
-def test_who_was_told_that_the_section_is_full_needs_the_course_still(people):
+def test_who_was_told_that_the_section_is_full_needs_the_course_still(people, monkeypatch):
     case = answered(people, "NOT_POSSIBLE:FULL")
     need = needed()["SP211"]
     assert (need.reference, need.wall, need.since) == (case.reference, "", case.finished_at)
@@ -252,6 +258,18 @@ def test_who_was_told_that_the_section_is_full_needs_the_course_still(people):
     # Saying it once more changes nothing, and it does not count among those they said.
     say(sp.SID, "SP211")
     assert CourseNeed.objects.count() == 0
+    monkeypatch.setattr(course_needs, "MOST_AT_ONCE", 1)
+    say(sp.SID, "SP213")
+    assert refusal("SP212") == "TOO_MANY"
+
+    # That the answer is clear to them does not give them a seat.
+    requests.confirm(student_id=sp.SID, reference=case.reference, version=case.version)
+    case.refresh_from_db()
+    assert case.status == "CLOSED" and list(needed()) == ["SP211", "SP213"]
+    # It was about this term.
+    TimetableRequest.objects.update(term="2")
+    assert list(needed()) == ["SP213"]
+    assert list(standing(Term(sp.YEAR, "2"))[sp.SID]) == ["SP211"]
 
 
 @pytest.mark.parametrize(
@@ -267,6 +285,10 @@ def test_who_may_not_change_their_section_has_a_seat_in_the_course(people):
     kinds = dict(case.changes.values_list("course_code", "kind"))
     assert kinds == {"SP202": "CHANGE", "SP212": "ADD"}
     tr.finish(case, people.advisor, SP202="NOT_POSSIBLE:FULL", SP212="NOT_POSSIBLE:FULL")
+    assert list(needed()) == ["SP212"]
+    # Having left that section since changes nothing: the answer was not about the course.
+    StudentTermSection.objects.filter(term_section__course_key="SP202").delete()
+    StudentCourse.objects.filter(course__course_code="SP202").delete()
     assert list(needed()) == ["SP212"]
 
 
@@ -323,9 +345,13 @@ def test_an_open_request_counts_for_the_course_alone(people):
     assert needed() == {}
     requests.withdraw(student_id=sp.SID, reference=case.reference)
     assert list(needed()) == ["SP211"]
-    # One that gives up a course does not ask for it.
+    # One that gives up a course does not ask for it. Out of it, they may need it again.
     tr.sent_request("SP212", any_section=["SP202"], drop=["SP203"])
     assert list(needed()) == ["SP211"]
+    StudentTermSection.objects.filter(term_section__course_key="SP203").delete()
+    StudentCourse.objects.filter(course__course_code="SP203").delete()
+    say(sp.SID, "SP203")
+    assert list(needed()) == ["SP211", "SP203"]
 
 
 # ── what ends it ─────────────────────────────────────────────────────────────

@@ -38,9 +38,11 @@ READERS = {
     "core/models.py",
     "core/planner_draft_views.py",
     "core/registration_day_views.py",
-    # Who was told that the section is full needs the course still. Both only read requests, and
-    # the courses that students need have a guard of their own (`test_course_needs_guard`).
+    # Who was told that the section is full needs the course still, and the sums give a free seat to
+    # an open request first. They only read requests, and the courses that students need have a guard
+    # of their own (`test_course_needs_guard`).
     "core/services/course_need_page.py",
+    "core/services/course_need_sums.py",
     "core/services/course_needs.py",
     # Which other sections go with the week of a request. It only reads one.
     "core/services/course_sections.py",

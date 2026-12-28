@@ -458,7 +458,7 @@ def delete_students(program: str | None = None, section: str | None = None) -> d
         student_courses_deleted = StudentCourse.objects.filter(student_id__in=student_ids).delete()[
             0
         ]
-        scenario_rows = delete_rows_of_students(student_ids)
+        loose_rows = delete_rows_of_students(student_ids)
         qs.delete()
         reconcile_observed_section_programs(affected_term_section_ids)
 
@@ -469,7 +469,7 @@ def delete_students(program: str | None = None, section: str | None = None) -> d
         "deleted_students": len(student_ids),
         "deleted_student_courses": student_courses_deleted,
         "deleted_student_term_sections": student_term_sections_deleted,
-        **{f"deleted_{name}": count for name, count in scenario_rows.items()},
+        **{f"deleted_{name}": count for name, count in loose_rows.items()},
     }
 
 

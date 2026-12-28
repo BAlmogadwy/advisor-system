@@ -13,7 +13,14 @@ from bs4 import BeautifulSoup, Tag
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import AuditLog, CourseNeed, Department, Programme, TermSectionMeeting
+from core.models import (
+    AuditLog,
+    CourseNeed,
+    Department,
+    Programme,
+    TermSectionMeeting,
+    TimetableRequest,
+)
 from core.services import course_need_page, course_needs, course_sections, registration_day
 from core.services import timetable_request_copy as copy
 from core.services.course_needs import NeedRefused, say, standing
@@ -192,6 +199,15 @@ def test_after_an_answer_that_the_section_is_full(people, language):
 
     assert press(part, language).status_code == 302
     assert not request_of(case, language).select("p[data-need]")
+
+
+def test_an_answer_of_another_term_leaves_no_note(people):
+    """The department counts who needs a course in the term that is being planned."""
+    case = tr.sent_request(SECTIONS)
+    tr.finish(case, people.advisor, SP211="NOT_POSSIBLE:FULL")
+    assert request_of(case).select("p[data-need]")
+    TimetableRequest.objects.update(term="2")
+    assert not request_of(case).select("p[data-need]")
 
 
 def test_an_answer_about_something_else_leaves_no_note(people):
@@ -439,6 +455,19 @@ def test_an_expected_course_with_no_seat_left_can_be_needed(world):
     assert in_the_list(space) == by_their_pages(codes, sid=other)
     # SP202 has a seat in the other section.
     assert set(in_the_list(space)) == {"SP201", "SP203", NO_SECTION}
+
+
+def test_the_planner_looks_for_seats_only_where_none_was_seen(world, monkeypatch):
+    """Every change in the planner is judged anew: a course with a seat costs no question."""
+    looked: list[set[str]] = []
+    seen = course_needs.in_a_list
+    monkeypatch.setattr(
+        course_needs, "in_a_list", lambda who, codes: looked.append(set(codes)) or seen(who, codes)
+    )
+    full(world, "M1", "M2")
+    sp.seats(world.sections["SP212", "M1"], 30, 29)
+    planner()
+    assert looked == [{NO_SECTION, SECTIONS}]
 
 
 def test_the_planner_leads_nowhere_where_nothing_can_be_said(world):

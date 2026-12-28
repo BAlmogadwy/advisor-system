@@ -10,6 +10,7 @@
   display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 4px 0 20px;
   border-block: 1px solid var(--rule-strong); background: var(--card);
 }
+.rqd-figs:has(> :nth-child(5)) { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .rqd-figs > div { position: relative; min-width: 0; padding: 14px 20px 13px; border-inline-start: 1px solid var(--line); }
 .rqd-figs > div:first-child { border-inline-start: 0; }
 .rqd-figs dt { font-size: var(--text-sm); font-weight: 600; color: var(--t2); }
@@ -58,14 +59,14 @@
 .rqd-0 { color: var(--t3); }
 .rqd-t small.rqd-swaps { display: flex; align-items: center; gap: 5px; margin-block-start: 2px; color: var(--t2); }
 .rqd-swaps > svg { flex: none; }
-.rqd-who small.rqd-less { font-weight: 600; color: var(--sev-warning-ink); }
+:is(.rqd-who, .rqd-t) small.rqd-less { font-weight: 600; color: var(--sev-warning-ink); }
 .rqd :is(.rqd-t th, .rqd-who, .rqd-names) a { font-weight: 600; color: var(--text-brand); text-decoration: underline; text-underline-offset: 3px; }
 .rqd :is(.rqd-t th, .rqd-who) .plb-cd { font-size: var(--text-sm); }
 .rqd a > .plb-cd { color: inherit; }
 .rqd-t--group tbody th { inline-size: 26%; }
 .rqd-t--group td:nth-child(2) { inline-size: 26%; }
-.rqd-t--course tbody th { inline-size: 40%; }
-.rqd-t--course td:nth-child(2) { inline-size: 32%; }
+.rqd-t--course tbody th { inline-size: 36%; }
+.rqd-t--course td:nth-child(2) { inline-size: 28%; }
 .rqd-t--course tr[aria-current] > * { background: var(--sev-ok-bg); }
 .rqd-t--course tr[aria-current] > :first-child { border-start-start-radius: var(--radius-sm); border-end-start-radius: var(--radius-sm); }
 .rqd-t--course tr[aria-current] > :last-child { border-start-end-radius: var(--radius-sm); border-end-end-radius: var(--radius-sm); }
@@ -74,6 +75,8 @@
 .rqd-t--sec :is(th, td):first-child { padding-inline-start: 10px; }
 .rqd-t--sec :is(th, td):last-child { padding-inline-end: 10px; }
 .rqd-gone { color: var(--sev-warning-ink); }
+.rqd-t--none tbody th { inline-size: 28%; }
+.rqd-t--none td:last-child { inline-size: 40%; }
 
 /* A bar with its number at the end, on one scale in every row. */
 .rqd-run { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -99,6 +102,9 @@
 /* Beside the courses there is no need to go to it; under them there is. */
 .rqd-pane { scroll-margin-block-start: 100vh; }
 .rqd-pane > h2 > .plb-cd { font-size: var(--text-md); }
+/* A course without a section has an English name alone: beside the code it would read as one phrase
+   with it, from the wrong end. */
+html[dir="rtl"] .rqd-pane > h2 > bdi + bdi { display: block; text-align: right; }
 .rqd-pane > .btn { margin-block-start: 14px; white-space: normal; }
 .rqd-who { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; font-size: var(--text-sm); color: var(--t1); }
 .rqd-who > li { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); align-items: center; gap: 10px; }
@@ -160,10 +166,11 @@
 }
 /* A card for each row, each value under its column's name. */
 @container plb (max-width: 620px) {
-  .rqd-figs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rqd-figs.rqd-figs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .rqd-figs > div { padding: 12px 14px; }
   .rqd-figs > div:nth-child(odd) { border-inline-start: 0; }
   .rqd-figs > div:nth-child(n+3) { border-block-start: 1px solid var(--line); }
+  .rqd-figs > div:last-child:nth-child(odd) { grid-column: 1 / -1; }
   .rqd-t { inline-size: 100%; margin-inline: 0; }
   .rqd-t, .rqd-t tbody { display: block; }
   .rqd-t thead { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -172,16 +179,18 @@
   .rqd-t.rqd-t tbody > tr > :is(th, td) { inline-size: auto; padding: 0; border: 0; text-align: start; white-space: normal; }
   .rqd-t.rqd-t tbody > tr > :is(th, td:nth-child(2)) { grid-column: 1 / -1; }
   .rqd-t [data-label]::before { content: attr(data-label); display: block; font-size: var(--text-xs); font-weight: 600; color: var(--t3); }
-  .rqd-t:not(.rqd-t--sec) td:nth-child(2)::before { content: none; }
+  .rqd-t:not(.rqd-t--sec, .rqd-t--none) td:nth-child(2)::before { content: none; }
   /* The last value has words under it, so it has more room; an advisor has one value less. */
   .rqd-t.rqd-t--group tbody > tr { grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.4fr); }
   .rqd-t.rqd-t--group tbody > tr > td:last-child { grid-column-end: -1; }
   .rqd-t.rqd-t--group tbody > tr > td:nth-child(4):nth-last-child(2) { grid-column-end: span 2; }
   .rqd-of + small { white-space: normal; }
-  .rqd-t.rqd-t--course tbody > tr { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rqd-t.rqd-t--course tbody > tr { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .rqd-t.rqd-t--course tr[aria-current] { margin-inline: -8px; padding-inline: 8px; border-radius: var(--radius-sm); background: var(--sev-ok-bg); }
   .rqd-t.rqd-t--course tr[aria-current] > * { background: none; }
   .rqd-t.rqd-t--sec tbody > tr > td:nth-child(2) { grid-column: auto; }
+  .rqd-t.rqd-t--none tbody > tr { grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(0, 2.4fr); }
+  .rqd-t.rqd-t--none tbody > tr > td:nth-child(2) { grid-column: auto; }
   .rqd-t.rqd-t--sec .rqd-gone { grid-column: span 2; align-self: end; }
   .rqd-t.rqd-t--sec th > small { display: inline; margin-inline-start: 8px; }
   .rqd-t.rqd-t--asked tbody { padding-block: 4px 10px; border-block-end: 1px solid var(--line); }
@@ -200,6 +209,7 @@
   /* A finger's size for words that are pressed on their own: the room around them is pressed
      too, and nothing moves for it. */
   .rqd :is(.rqd-figs dt, .rqd-t th, .rqd-who li, .rqd-more, .rqd-names li) > a { display: inline-block; min-inline-size: 44px; margin-block: -12px; padding-block: 12px; }
+  .rqd .rqd-say > a { display: inline-block; margin: -12px -6px; padding: 12px 6px; }
   :is(.rqd .rqd-who li > span, .rqd-day) > a { display: inline-block; min-inline-size: 44px; margin-block: -12px; padding-block: 12px; }
   .rqd-names { row-gap: 14px; }
 }

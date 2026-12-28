@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from core.services import open_sections
 from core.services import timetable_request_checks as checks
 from core.services import timetable_request_demand as demand
 from core.services import timetable_request_demand_copy as copy
@@ -185,6 +186,25 @@ def test_two_seats_take_the_form_their_sentence_asks_for():
         assert copy.seats_text(n, "ar") == copy.seats_more(n, "ar")
 
 
+def test_so_do_two_courses():
+    assert (copy.courses_text(2, "ar"), copy.in_courses(2, "ar")) == ("مقرران", "مقررين")
+    assert [copy.in_courses(n, "en") for n in (1, 2)] == ["1 course", "2 courses"]
+    for n in (1, 3, 11, 100, 103):
+        assert copy.courses_text(n, "ar") == copy.in_courses(n, "ar")
+
+
+def test_what_students_meet_in_a_course_without_a_seat_has_words():
+    met = {
+        open_sections.SEAT,
+        open_sections.SEATS_UNKNOWN,
+        open_sections.ALL_FULL,
+        open_sections.NO_SECTION,
+    }
+    assert set(copy.WALLS) == met
+    for language in LANGUAGES:
+        assert len({copy.wall_label(one, language) for one in met}) == len(met)
+
+
 def test_the_courses_with_one_student_each_are_counted_in_words():
     arabic = {4: "4 مقررات", 10: "10 مقررات", 11: "11 مقررًا", 100: "100 مقرر"}
     for n, courses in arabic.items():
@@ -208,6 +228,14 @@ def test_a_section_and_how_many_stand_on_one_line():
     [
         ("course", "more course", "مقرر آخر", "مقرران آخران", "3 مقررات أخرى", "11 مقررًا آخر"),
         ("section", "more section", "شعبة أخرى", "شعبتان أخريان", "3 شعب أخرى", "11 شعبة أخرى"),
+        (
+            "group",
+            "more group",
+            "مجموعة أخرى",
+            "مجموعتان أخريان",
+            "3 مجموعات أخرى",
+            "11 مجموعة أخرى",
+        ),
         ("advisor", "more advisor", "مرشد آخر", "مرشدان آخران", "3 مرشدين آخرين", "11 مرشدًا آخر"),
         (
             "swap",
@@ -267,6 +295,12 @@ def test_a_sentence_holds_for_every_number(language):
             copy.text("together", language, course=course, students=copy.of_students(n, language)),
             copy.text("swap", language, a=copy.bdi("M1"), b=copy.bdi("M2"), students=students),
             copy.text("short_note", language, sections=copy.in_sections(n, language)),
+            copy.text("needing_note", language, courses=copy.in_courses(n, language)),
+            copy.text("needing_most", language, course=course, students=students),
+            copy.text("needing_there", language, n=copy.bdi(n)),
+            copy.text("needing_of_course", language, n=copy.bdi(n)),
+            copy.text("asked_by_nobody", language, students=students),
+            copy.text("served", language, n=copy.bdi(n)),
             copy.text("advisors_never", language, students=students),
             copy.text("singles", language, courses=copy.courses_text(n, language)),
         ]

@@ -127,9 +127,7 @@ def walls(term: Term, seekers: Iterable[Seeker], fresh: Collection[str]) -> dict
     shared = SharedCodes(codes)
     offered: dict[str, list[TermSection]] = defaultdict(list)
     for section in (
-        real_sections.of_term(*term)
-        .filter(course_key__in=codes, closed=False)
-        .prefetch_related("program_links")
+        real_sections.of_term(*term).filter(course_key__in=codes).prefetch_related("program_links")
     ):
         offered[normalize_code(section.course_key)].append(section)
     here: dict[str, bool] = {}

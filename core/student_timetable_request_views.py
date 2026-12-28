@@ -528,9 +528,7 @@ def request_page(
                 case, changes, colours, language, sections=sections["by_course"]
             ),
             sections=sections,
-            needed=course_need_page.after_answer(case, language)
-            if this_term and case.status in (S.FINISHED, S.CLOSED)
-            else [],
+            needed=course_need_page.after_answer(case, language) if this_term else [],
             show_answers=case.status != S.WITHDRAWN,
             stays=copy.text("stays", language, courses=drawing.listed_courses(unchanged))
             if unchanged

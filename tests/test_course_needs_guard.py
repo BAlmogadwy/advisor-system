@@ -17,17 +17,21 @@ from tests import timetable_request_support as tr
 from tests.test_timetable_request_guard import WRITE
 
 ROOT = Path(__file__).resolve().parents[1]
-#: Everything that may name them: their own two modules, the student's pages that show them, the
+#: Everything that may name them: their own three modules, the student's pages that show them, the
 #: sums of the staff, and what clears them away with the students.
 READERS = {
     "core/course_detail_views.py",
+    "core/management/commands/deployment_cutover.py",
     "core/migrations/0103_course_needs.py",
     "core/models.py",
     # The planner's page and the form about the expected timetable lead to where it is said.
     "core/planner_draft_views.py",
     "core/services/access/routes.py",
     "core/services/course_need_page.py",
+    "core/services/course_need_sums.py",
     "core/services/course_needs.py",
+    "core/services/student_scenario_rows.py",
+    "core/services/timetable_request_demand.py",
     "core/student_auth_views.py",
     "core/student_timetable_feedback_views.py",
     "core/student_timetable_request_views.py",

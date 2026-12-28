@@ -8640,6 +8640,7 @@ a.dcc-kpi:hover strong {
   border-bottom: 1px solid var(--rule);
 }
 .dcc-asks .dcc-kpis {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   margin-bottom: 0;
   padding-bottom: 0;
   border-bottom: 0;
@@ -8925,19 +8926,18 @@ html[data-theme="dark"] a.dcc-kpi:hover { border-color: var(--teal); }
   }
   .dcc-kpis > .dcc-kpi:last-child { border-bottom: 0; }
   .dcc-kpis { padding-bottom: 0.4rem; }
-  /* Two rows of two, so that the figures below them are not a screen away. */
+  /* Two in a row and the last alone, so that the figures below them are not a screen away. */
   .dcc-asks .dcc-kpis {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     column-gap: 1rem;
   }
-  .dcc-asks .dcc-kpi:nth-last-child(-n + 2) { border-bottom: 0; }
+  .dcc-asks .dcc-kpi:last-child { grid-column: 1 / -1; }
   /* A finger's room, the words where they were. */
   .dcc-asks .dcc-link { min-height: 44px; }
   .dcc-asks-line a {
     display: inline-block;
-    min-inline-size: 44px;
-    margin-block: -12px;
-    padding-block: 12px;
+    margin: -12px -6px;
+    padding: 12px 6px;
   }
   .dcc-kpi strong { font-size: var(--text-xl); }
   .dcc-panel-wide { grid-column: auto; }

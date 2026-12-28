@@ -51,7 +51,6 @@ from core.services.student_sections import snapshot_class_filter
 from core.services.timetable_feedback_workflow import WorkflowRefused
 from core.services.timetable_snapshots import SnapshotClass
 
-S = TimetableRequest.Status
 Change = TimetableRequestChange
 
 #: So many courses a student can say that they need, at one time.
@@ -119,12 +118,9 @@ def standing(term: Term, student_id: int | None = None) -> dict[int, dict[str, N
 
 
 def _last_answers(term: Term, student_id: int | None) -> dict[tuple[int, str], _Told]:
-    """What each student was told last about each course they had asked something for. A request
-    that is open again is being answered again, and one that was taken back says nothing."""
+    """What each student was told last about each course they had asked something for."""
     told = TimetableRequestChange.objects.filter(
-        case__academic_year=term.year,
-        case__term=term.term,
-        case__status__in=(S.FINISHED, S.CLOSED),
+        case__academic_year=term.year, case__term=term.term
     ).exclude(told_answer="")
     if student_id is not None:
         told = told.filter(case__student_id=student_id)

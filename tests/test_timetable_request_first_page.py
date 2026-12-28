@@ -20,7 +20,7 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from core import views
-from core.models import Student, TermSection, TimetableRequest
+from core.models import CourseNeed, Student, TermSection, TimetableRequest
 from core.services import timetable_request_demand as demand
 from core.services.rbac import ROLE_ADVISOR, ROLE_GENERAL_ADVISOR, ROLE_SUPER_ADMIN
 from tests import timetable_request_support as tr
@@ -39,6 +39,7 @@ from tests.request_demand_support import (
     advisors,
     college,
     head,
+    need,
     random_college,
     read_page,
     section,
@@ -55,7 +56,7 @@ pytestmark = pytest.mark.django_db
 
 HOME = "/"
 UPLOAD = "/ops/sections-import/"
-KEYS = ["waiting", "final", "long", "short"]
+KEYS = ["waiting", "final", "long", "short", "needing"]
 
 
 @pytest.fixture(autouse=True)
@@ -178,6 +179,8 @@ def test_the_numbers_of_a_head_as_somebody_counted_them(sent):
         "final": ("1", "among those waiting", f"{of_ours}&final=1"),
         "long": ("2", "the oldest came 5 days ago", f"{of_ours}&long=1"),
         "short": ("4", "in 2 sections, where the numbers are known", f"{SUMS}#rqdCourses"),
+        # Student 6 was told that the section is full, and stands in no request that is open.
+        "needing": ("1", "in 1 course", f"{SUMS}#rqdCourses"),
     }
     assert list(figures(found)) == KEYS
     assert "Our students waiting" in found.words and "Seats short in our courses" in found.words
@@ -219,7 +222,7 @@ def test_each_number_opens_the_requests_it_counted(settings, advisors, who):
         client = tr.client_of(tr.staff_user(who, ROLE_GENERAL_ADVISOR, departments="CS,CS2,IS"))
     opened = 0
     for key, (value, _note, link) in figures(band(client)).items():
-        if key == "short" or value == "0":
+        if key in ("short", "needing") or value == "0":
             continue
         assert requests_opened(client, link) == (int(value), int(value)), (key, link)
         opened += 1
@@ -262,6 +265,7 @@ def test_a_number_of_nobody_opens_nothing(advisors):
         "final": ("0", "among those waiting", ""),
         "long": ("0", "the oldest came today", ""),
         "short": ("0", "", ""),
+        "needing": ("0", "", ""),
     }
 
 
@@ -297,7 +301,7 @@ def test_the_most_is_the_most_of_the_page_of_sums_and_one_side_is_named_for_a_ne
     for number in (21, 22, 23):
         student(NO + number)
         send(NO + number, add("CS211", "M2"))
-    short = {row[0].split()[0]: row[-1] for row in read_page(head(), SUMS).cells("rqdCourses")}
+    short = {row[0].split()[0]: row[3] for row in read_page(head(), SUMS).cells("rqdCourses")}
     assert short == {"CS323": "4", "CS211": "3"}
     line = "Most seats short: CS323, 4 seats in 2 sections."
     assert says(band(head()), "dccAsksFirst") == line
@@ -327,6 +331,26 @@ def test_two_courses_that_need_as_many_seats_leave_the_line_to_the_one_asked_for
     assert says(band(vice_dean()), "dccAsksFirst") == (
         "CS323 is asked for most: 6 students, 2 of them in their final term."
     )
+
+
+def test_the_course_in_which_most_find_no_seat_is_named_too(sent):
+    line = "dccAsksNeeded"
+    # In one course one of them, who was told that its section is full.
+    assert says(band(head()), line) == "Most without a seat: CS211 (men), 1 student."
+    section("CS340", "F1", 25, 25, programmes=("CS",))
+    for number, side in ((21, "F"), (22, "F"), (23, "M")):
+        student(NO + number, side=side)
+        need(NO + number, "CS340")
+    for client in (head(), vice_dean()):
+        (needed,) = band(client).all(id=line)
+        assert needed.words == "Most without a seat: CS340, 3 students."
+        page = read_page(client, needed.links["CS340"])
+        assert page.says("rqdCourseName").startswith("CS340") and page.part("rqdCourse")
+        # What it needs in seats is said of the course that others ask for.
+        assert says(band(client), "dccAsksFirst").startswith("Most seats short: CS323")
+    assert says(band(head("F")), line) == "Most without a seat: CS340 (women), 2 students."
+    # One in each of two courses: neither has the most.
+    assert says(band(head("M")), line) == ""
 
 
 def test_who_waits_for_an_advisor_who_never_signed_in_is_told(sent):
@@ -438,6 +462,7 @@ def test_it_costs_the_same_for_a_few_requests_and_for_many(settings, advisors):
         TimetableRequest.objects.all().delete()
         TermSection.objects.all().delete()
         Student.objects.all().delete()
+        CourseNeed.objects.all().delete()
         random_college(7, students, ("9001", "9002", "9003"))
         counted.append([asked(client) for client in readers])
     few, many = counted
@@ -448,8 +473,9 @@ def test_it_costs_the_same_for_a_few_requests_and_for_many(settings, advisors):
         with CaptureQueriesContext(connection) as captured:
             client.get(HOME)
         without.append(len(captured))
-    assert few == many, (few, many)
-    assert all(n - bare <= 14 for n, bare in zip(many, without, strict=True)), (many, without)
+    # Two are asked only where somebody finds no section of a course.
+    assert all(b <= a + 2 for a, b in zip(few, many, strict=True)), (few, many)
+    assert all(n - bare <= 28 for n, bare in zip(many, without, strict=True)), (many, without)
 
 
 @pytest.mark.parametrize("numbers", ["known", "unknown", "nothing"])
@@ -462,7 +488,7 @@ def test_in_arabic_it_is_arabic(sent, numbers):
     for client in (head(), vice_dean(), superuser):
         words = band(client, "ar").words
         # Codes stay as they are written; every other word is Arabic.
-        assert set(re.findall(r"[A-Za-z][A-Za-z0-9]*", words)) <= {"CS323"}, words
+        assert set(re.findall(r"[A-Za-z][A-Za-z0-9]*", words)) <= {"CS211", "CS323"}, words
         assert "ما يطلبه الطلاب" in words and "فتح الصفحة كاملة" in words
     if numbers == "known":
         assert says(band(head(), "ar"), "dccAsksFirst") == (

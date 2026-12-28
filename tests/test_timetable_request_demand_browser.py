@@ -29,10 +29,12 @@ from tests.request_demand_support import (
     advisors,
     college,
     move,
+    need,
     section,
     send,
     student,
     ten_students,
+    uploaded,
 )
 from tests.test_timetable_request_browser import (
     DESK,
@@ -107,6 +109,19 @@ class ThePagesOfTheSumsTests(_Browsers):
         student(NO + 320, advisor="9001", name=LONG)
         codes = ("CS390", "CS391", "CS392", "CS393", "CS394", "CS395", "CS396")
         send(NO + 320, *(add(code, "M1", **COURSE) for code in codes))
+        # Students who need a course and ask for it in no request: of more programmes than there is
+        # room for; where a seat is free for some of them; and where another college teaches it.
+        section("CS455", "F1", 25, 25, programmes=("CS", "CS2", "AI"))
+        section("CS455", "F2", 25, 24, programmes=("CS",))
+        programmes = ("CS", "CS2", "AI", "AI2", "DS", "DS2", "IS", "IS2", "COE", "COE2")
+        for n in range(1, 21):
+            sid = NO + 400 + n
+            student(sid, programmes[n % 10], "F" if n % 3 else "M", final=n % 4 == 0)
+            need(sid, "CS455", name=COURSE["course_name"], days=n % 7)
+            if n < 6:
+                need(sid, "CS340", "PHYS140", "IS302", name=COURSE["course_name"])
+        for side in "MF":
+            uploaded(side, timezone.now().isoformat())
         section("CS323", "M9", term=RUNNING)
         student(NO + 210, advisor="9001")
         send(NO + 210, add("CS323", "M9"), term=RUNNING)
@@ -122,6 +137,7 @@ class ThePagesOfTheSumsTests(_Browsers):
     PAGES = (
         ("a head's department", "head", SUMS),
         ("a head's department, all of it", "head", f"{SUMS}?course=CS323&all=1"),
+        ("a course in which students find no seat", "head", f"{SUMS}?course=CS455"),
         ("the college", "vice", SUMS),
         ("a department of the college", "vice", f"{SUMS}?department=IS"),
         ("the college, without its last day", "admin", SUMS),
@@ -163,7 +179,7 @@ class ThePagesOfTheSumsTests(_Browsers):
     def test_without_seat_numbers_and_without_requests_the_pages_fit_too(self):
         with live_server_paused(self.server_thread):
             TermSection.objects.update(available_capacity=None, registered_count=None)
-        few = [one for one in self.PAGES if one[1] != "advisor"][:3]
+        few = [one for one in self.PAGES if one[1] != "advisor"][:4]
         wrong = self._wrong("ar", few)
         with live_server_paused(self.server_thread):
             TimetableRequest.objects.all().delete()
@@ -191,6 +207,32 @@ class ThePagesOfTheSumsTests(_Browsers):
                 wrong += [one for one in found if not digits.search(one)]
         self.assertEqual(self.trouble, [])
         self.assertEqual(wrong, [], "\n".join(["", *wrong]))
+
+    def test_the_five_numbers_stand_in_one_row_and_on_a_phone_the_last_has_its_own(self):
+        boxes = "(all) => all.map((x) => x.getBoundingClientRect())"
+        for path, each in ((SUMS, "#rqdFigures > div"), ("/", "#dccAsks .dcc-kpi")):
+            for viewport, rows in ((DESK, [5]), (PHONE, [2, 2, 1])):
+                page = self._page(self.people["head"], viewport=viewport)
+                self._go(page, path)
+                page.add_style_tag(content=STILL)
+                seen = page.locator(each).evaluate_all(boxes)
+                tops = [round(one["top"]) for one in seen]
+                self.assertEqual([tops.count(top) for top in sorted(set(tops))], rows, path)
+                if viewport is PHONE:
+                    self.assertGreater(seen[-1]["width"], 1.9 * seen[0]["width"], path)
+                self._close()
+        self.assertEqual(self.trouble, [])
+
+    def test_in_arabic_an_english_name_does_not_run_into_the_code(self):
+        """Side by side the two would be read as one English phrase, from its wrong end."""
+        for viewport in (PHONE, DESK):
+            page = self._page(self.people["head"], "ar", viewport=viewport)
+            self._go(page, f"{SUMS}?course=CS455")
+            code, name = page.locator("#rqdCourseName > bdi").evaluate_all(
+                "(all) => all.map((x) => x.getBoundingClientRect())"
+            )
+            self.assertGreaterEqual(name["top"], code["bottom"] - 1)
+            self._close()
 
     def test_only_a_number_that_opens_something_answers_the_mouse(self):
         """In light and in dark: a figure of nobody must not look like a link."""

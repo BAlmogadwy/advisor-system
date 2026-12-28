@@ -42,6 +42,6 @@
    the lines apart. */
 @media (max-width: 768px) {
   a.cd-code { display: inline-flex; align-items: center; min-inline-size: 44px; min-block-size: 44px; }
-  :is(.cs-note, .cs-need > p) > a { display: inline-block; min-inline-size: 44px; margin-block: -14px; padding-block: 14px; }
-  .cs-need .btn { inline-size: 100%; min-block-size: 44px; }
+  :is(.cs-note, .cs-need > p) > a { display: inline-block; margin: -14px -6px; padding: 14px 6px; }
+  .cs-need .btn { inline-size: 100%; }
 }
