@@ -7,7 +7,9 @@ and how each change was checked. How a change gets online is in
 
 ## Waiting for the next release
 
-Nothing yet.
+- **Sections Import: a report goes under no other term than its own.** The older registrar report is
+  stored under the term chosen on the page. Where the report says its term and another one is chosen,
+  it is refused before anything is read (#444).
 
 ## 21 to 28 December 2026
 
