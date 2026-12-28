@@ -255,7 +255,7 @@ const BOARD_SCREENS = {
   },
   async 'an English class'(h, look) {
     const ids = h.w.TimetableMeetingPolicy.patterns.map(one => one.pattern_id);
-    const rows = [{ reason: '' }, { critical_count: 2, reason: 'Instructor clash: Dr. One' }, { status: 'blocked', detail: 'Same course section CS112-S2' }, { primary_reason: { detail: 'The complete section uses adjacent teaching days.' } }];
+    const rows = [{ reason: '' }, { critical_count: 2, reason: 'Instructor clash: Dr. One' }, { status: 'blocked', detail: 'Same course section CS112-S2' }, { primary_reason: 'Consecutive-day pattern: The complete section uses adjacent teaching days.' }];
     h.on(/\/placements\/15\/slot-candidates\//, { ok: true, section_policy: { current_pattern_id: ids[0] }, candidates: ids.map((pattern_id, i) => ({ pattern_id, ...rows[i % rows.length] })) });
     h.on(/\/switch-pattern\/$/, (_h, _found, { pattern_id }) => ({ ok: true, before_section_policy: { current_pattern_id: ids[0] }, section_policy: { current_pattern_id: pattern_id }, placements: h.placements[2].filter(row => row.term_section_id === 115), validation: {} }));
     const press = async pattern => { const button = h.$(pattern ? `.tw-pattern-choice[data-pattern-id="${pattern}"]` : '.tw-pattern-cancel'); await h.click(button); };
@@ -749,7 +749,9 @@ const PANEL_SCREENS = {
     await results('a tradeoff in overlaps', { ...WORSE_RUN, cross_board_affected_students_before: null, optimisation_policy: 'student_first' }, 'current');
     await results('no better, overlaps left', { ...SAME_RUN, cross_board_affected_students_before: null }, 'current');
     await results('an older score', OLD_RUN, 'current');
-    for (const [name, jobs] of [['failed', [{ status: 'running' }, { status: 'running', last_stage_seen: 'greedy' }, { status: 'failed', error_message: 'No placements found — nothing to optimise' }]], ['stopped', [{ status: 'cancelled' }]]]) {
+    const refused = 'ValueError: Cannot rebuild a scenario with physical section copies on another scenario; resolve shared section ownership first.\n...\n    raise ValueError(';
+    for (const [name, jobs] of [['failed', [{ status: 'running' }, { status: 'running', last_stage_seen: 'greedy' }, { status: 'failed', error_message: 'No placements found — nothing to optimise' }]],
+      ['refused by a rule', [{ status: 'failed', error_message: refused }]], ['stopped', [{ status: 'cancelled' }]]]) {
       h.jobs = jobs;
       const texts = new Set(), button = h.$('#twsOptimise');
       new h.w.MutationObserver(() => texts.add(button.textContent)).observe(button, { childList: true, characterData: true, subtree: true });
@@ -958,11 +960,12 @@ function shown(h) {
 }
 
 /* Codes: courses, departments and programmes; sections, groups, panes and lab periods;
-   risk letters; rooms; an option of a run and the names of its solvers. */
+   risk letters; rooms; an option of a run. */
 const CODE = new RegExp(`^(?:${[...Object.keys(KEYS), ...Object.values(KEYS), 'AI2E', 'AI371', 'AI411', 'AI463', 'CS3\\d\\d', 'PROGRAM_ELECTIVE_COURSE_II', ...LONG_KEY.split('::'),
-  'CS', 'ENG', 'GS', 'MATH', 'STAT', 'AI2?', 'DS2?', 'COE', 'S[123]', 'M1?', 'G\\d', 'P\\d', 'L\\d', '[ABCD]', 'D10', ...ROOMS.map(one => one.room_code), 'cand_00\\d', 'CP', 'SAT', 'LNS'].join('|')})$`);
-/* Keys of the keyboard, and in a place of their own the name a column was saved under. */
-const KEYBOARD = /\(Ctrl\+(?:Shift\+)?Z\)|\[Tab\]/g;
+  'CS', 'ENG', 'GS', 'MATH', 'STAT', 'AI2?', 'DS2?', 'COE', 'S[123]', 'M1?', 'G\\d', 'P\\d', 'L\\d', '[ABCD]', 'D10', ...ROOMS.map(one => one.room_code), 'cand_00\\d'].join('|')})$`);
+/* Keys of the keyboard and the names of the solvers; and in a place of their own the name a
+   column was saved under. */
+const NAMED = /\(Ctrl\+(?:Shift\+)?Z\)|\[Tab\]|\bCP-SAT\b|\bLNS\b/g;
 const OWN_PLACE = /^(?:Page Up\/Down|Enter|Esc|Delete|DEL|Shift\+L|[LTIS])$|^ESC$|\b(?:Lab|Online) \d/g;
 const LATIN = /[0-9A-Za-z_]*[A-Za-z][0-9A-Za-z_]*/g;
 /* In an Arabic line the parts of a time range, a size, a signed number or a room change
@@ -979,7 +982,7 @@ function faultsIn(text, inOrder) {
   if (!judged.has(key)) {
     const beside = /[\u0600-\u06FF]/.test(text), open = text.replace(APART, ' ');
     const loose = [...(beside || !inOrder ? open.match(LOOSE) || [] : []), ...(beside ? open.match(ROOM) || [] : [])];
-    const named = NAMES.reduce((left, name) => left.split(name).join(' '), text.replace(KEYBOARD, ' '));
+    const named = NAMES.reduce((left, name) => left.split(name).join(' '), text.replace(NAMED, ' '));
     const words = (named.match(LATIN) || []).filter(word => !CODE.test(word));
     judged.set(key, [...words, ...loose.map(part => `not set apart: ${part}`)]);
   }

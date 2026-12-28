@@ -4153,9 +4153,9 @@ function renderPane(idx) {
           <span class="caret">▾</span>
           <span class="lab-tag">▣ ${week ? SPLIT_GROUP_WORDS.labTimes : T.labs}</span>
           <span class="spacer"></span>
-          <span class="note">${safeHtml`${week || groupLab.length
+          <span class="note">${safeHtml`${saidHtml(week || groupLab.length
             ? [...(week ? [] : [`${groupLab.length} ${T.placed.toLowerCase()}`]), ...labSlots.map(s => repairCode(`${s.start}–${s.end}`))].join(' · ')
-            : T.noLab}`}</span>
+            : T.noLab)}`}</span>
         </div>
         ${safeHtml`${renderGridHTML(labSlots, groupLab, issueMap, 'lab')}`}
       </div>
@@ -4306,7 +4306,7 @@ function splitCardHtml(placement, day, slot, issueMap, toggle, inWeek = null) {
   const colour = board ? `border-color:${accent}` : `background:${courseColor(placement.course_code)};border-inline-start-color:${accent}`;
   return safeHtml`<div class="cell filled${issues.length ? ` clash clash-${tone}` : ''}${placement.is_locked ? ' locked' : ''}${board ? ' away' : ''}${inWeek?.sameTime ? ' week-clash' : ''}" data-day="${day}" data-start="${slot.start}" data-end="${slot.end}" title="${title}" data-placement-id="${placement.id}" draggable="${placement.is_locked || board || splitViewOnly() ? 'false' : 'true'}" style="${inWeek?.style || ''}${colour}"><span class="cid">${placement.course_code} ${placement.section || ''}</span>${
     ownTime ? safeHtml`<bdi class="ctime" dir="ltr">${time}</bdi>` : ''}${
-    english ? safeHtml`<span class="tw-pattern-label">${TimetableMeetingPolicy.label(placement, IS_AR)}</span>` : ''}<span class="cmeta">${room}${seats ? `·${seats}` : ''}</span>${
+    english ? safeHtml`<span class="tw-pattern-label">${saidHtml(TimetableMeetingPolicy.label(placement, IS_AR))}</span>` : ''}<span class="cmeta">${room}${seats ? `·${seats}` : ''}</span>${
     board ? safeHtml`<span class="cboard">${board}</span>` : planLensBadgesHtml(placement)}${toggle}</div>`;
 }
 
@@ -6068,7 +6068,7 @@ function guidedResolverHtml(placement) {
     <div class="tws-guided-detail">${safeHtml`${saidHtml(detail)}`}</div>
     <div class="tws-guided-steps">
       <span><b>1</b>${IS_AR ? 'تحديد' : 'Select'} ${esc(repairCode(placementShortLabel(placement)))}</span>
-      <span><b>2</b>${esc(slot.label || (IS_AR ? 'الخانة' : 'Target'))}${IS_AR ? ':' : ''} ${esc(SPLIT_MOVE_WORDS.when(slot.day || '', slot.start || '', slot.end || ''))}</span>
+      <span><b>2</b>${esc(slot.label || (IS_AR ? 'الخانة' : 'Target'))}${IS_AR ? ':' : ''} ${safeHtml`${saidHtml(SPLIT_MOVE_WORDS.when(slot.day || '', slot.start || '', slot.end || ''))}`}</span>
       <span><b>3</b>${IS_AR ? 'القاعة:' : 'Room'} ${esc(roomText)}</span>
     </div>
     ${impactHtml}
@@ -6203,7 +6203,7 @@ function fixQueueCardHtml(item, idx) {
   const critical = Number(c.critical_improvement || 0);
   const warning = Number(c.warning_improvement || 0);
   const badge = saved > 0 ? (IS_AR ? SPLIT_MOVE_WORDS.fewer(saved) : `Save ${saved}`)
-    : critical > 0 ? (IS_AR ? 'يقلل الحرجة' : 'Reduce critical')
+    : critical > 0 ? (IS_AR ? 'يقلل التعارضات الحرجة' : 'Reduce critical')
     : warning > 0 ? (IS_AR ? 'يقلل التحذيرات' : 'Reduce warning') : SPLIT_MOVE_WORDS.improve;
   const studentDelta = saved > 0 ? `-${saved}` : saved < 0 ? `+${Math.abs(saved)}` : '0';
   const bundle = canBundleCandidate(c)
@@ -7839,7 +7839,7 @@ const PAGE_WORDS = {
     teacher: IS_AR ? 'المدرس غير متاح في هذا الوقت' : 'the teacher is not available at this time',
     lost: repairCount('مقررات مسجلة تُفقد', n => `would lose ${n} existing course${n === 1 ? '' : 's'}`),
     noExact: IS_AR ? 'لا حل بالإصلاح الدقيق' : 'no exact repair solution',
-    pair: repairCount('تعارضات الشعبة المرافقة', n => `adds ${n} pair conflict${n === 1 ? '' : 's'}`),
+    pair: repairCount('تعارضات زائدة مع الشعبة المرافقة', n => `adds ${n} pair conflict${n === 1 ? '' : 's'}`),
     clashes: repairCount('تعارضات زائدة لطلاب', n => `adds ${n} real student clash${n === 1 ? '' : 'es'}`),
     requests: repairCount('طلبات مقررات عالقة زائدة', n => `adds ${n} blocked course request${n === 1 ? '' : 's'}`),
     blocked: repairCount('طلاب عالقون زائدون', n => `adds ${n} blocked student${n === 1 ? '' : 's'}`),
@@ -7949,6 +7949,8 @@ const SERVER_SAID_AR = {
   'Some time slots are not valid': 'بعض الأوقات غير صالحة',
   'Flagged default columns (online windows, policy columns) must stay as they are': 'تبقى الأعمدة الخاصة (أوقات المقررات عن بُعد وأعمدة الإنجليزية) كما هي',
   'Unknown timetable engine': 'محرك الجدولة غير معروف',
+  'Cannot rebuild a scenario with physical section copies on another scenario; resolve shared section ownership first.':
+    'لا يمكن إعادة بناء هذا السيناريو: بعض شعبه موضوعة في سيناريو آخر أيضاً. حدّد أولاً أي سيناريو يملك هذه الشعب المشتركة.',
   'The new scheduler engine builds on its own fixed grid: custom time slots need the current generator.': 'للمحرك الجديد أوقاته الثابتة؛ استخدم المولّد الحالي مع الأوقات المخصصة.',
   "Choose M or F for the scheduler's single-gender timetable.": `اختر ${ltrIsolate('M')} أو ${ltrIsolate('F')}؛ جدول المحرك الجديد لشطر واحد.`,
   'Scheduler requires 1-8 runs, positive finite search/confirmation budgets, and clash_tolerance between 0 and 1.': 'إعدادات المحرك الجديد غير صالحة.',
@@ -7968,6 +7970,7 @@ const SERVER_SAID_AR = {
   'Placement is locked. Pass override: true to force.': 'اللقاء مقفل.', 'Placement is locked: its time cannot change. Unlock it first.': 'اللقاء مقفل: لا يتغير وقته. افتح القفل أولاً.',
   'English section contains locked placements. Pass override: true to force.': 'في شعبة الإنجليزية لقاءات مقفلة.',
   'An English section moves by its own weekly patterns.': 'تُنقل شعبة الإنجليزية بنمطها الأسبوعي كاملاً.',
+  'English sections require exactly four continuous 180-minute meetings in one complete pattern.': 'لشعبة الإنجليزية أربعة لقاءات متصلة، مدة كل منها 180 دقيقة، بنمط واحد كامل.',
   'English section switches keep SUN, MON, WED and THU unchanged.': 'تبقى شعبة الإنجليزية في أيامها: الأحد والاثنين والأربعاء والخميس.',
   'This course does not have a fixed weekly section pattern.': 'ليس لهذا المقرر نمط أسبوعي ثابت.', 'Select an English morning or afternoon section pattern.': 'اختر النمط الصباحي أو المسائي لشعبة الإنجليزية.',
   'Pattern history contains a placement outside this section.': 'في المواعيد السابقة لقاء ليس من هذه الشعبة.',
@@ -8012,25 +8015,28 @@ function saidExamples(text, words) {
   const [, named, more] = /^(.*?)(?: \+(\d+) more)?$/.exec(text);
   return `${named.split('; ').map(words).join('؛ ')}${more ? ` (وغيرها: ${more})` : ''}`;
 }
+/* A name inside its sentence (a board, a teacher, a scenario) stays as it was typed, also one
+   that is a word of the server's own, such as a board called F. */
+const saidName = name => SPLIT_MOVE_WORDS.evidence(name);
 /* Its sentences with a number, a code or a name in them. */
 const SERVER_SAID_PATTERNS_AR = [
   // A time, two times, and where they are
   [`^${SAID_WHEN}$`, (day, start, end) => SPLIT_MOVE_WORDS.when(day, start, end)],
-  [`^(?:(.+): )?${SAID_DAY} ${SAID_TIME}(?:-${SAID_TIME})? vs ${SAID_DAY} ${SAID_TIME}(?:-${SAID_TIME})?$`, (who, day, start, end, day2, start2, end2) => {
+  [`^(?:(Room )?(.+): )?${SAID_DAY} ${SAID_TIME}(?:-${SAID_TIME})? vs ${SAID_DAY} ${SAID_TIME}(?:-${SAID_TIME})?$`, (room, who, day, start, end, day2, start2, end2) => {
     const [one, other] = [[day, start, end], [day2, start2, end2]].map(at => (at[2] ? SPLIT_MOVE_WORDS.when(...at) : PAGE_WORDS.at(...at)));
-    return `${who ? `${serverSaid(who)}: ` : ''}${one} مع ${other}`;
+    return `${who ? `${room ? `القاعة ${repairCode(who)}` : saidName(who)}: ` : ''}${one} مع ${other}`;
   }],
   [`^Same-board overlap at (.+)$`, when => `تداخل داخل اللوحة: ${saidTimes(when)}`],
-  [`^(?:(.+): )?(\\S+) is at ${SAID_WHEN}$`, (board, section, ...at) => `${board ? `${serverSaid(board)}: ` : ''}${repairCode(section)}، ${SPLIT_MOVE_WORDS.when(...at)}`],
-  [`^(.+) at ${SAID_WHEN}$`, (where, ...at) => `${serverSaid(where)}، ${SPLIT_MOVE_WORDS.when(...at)}`],
-  [`^(.+?):? ${SAID_WHEN}$`, (where, ...at) => `${serverSaid(where)}: ${SPLIT_MOVE_WORDS.when(...at)}`],
+  [`^(?:(.+): )?(\\S+) is at ${SAID_WHEN}$`, (board, section, ...at) => `${board ? `${saidName(board)}: ` : ''}${repairCode(section)}، ${SPLIT_MOVE_WORDS.when(...at)}`],
+  [`^(.+) at ${SAID_WHEN}$`, (where, ...at) => `${saidName(where)}، ${SPLIT_MOVE_WORDS.when(...at)}`],
+  [`^(.+?):? ${SAID_WHEN}$`, (where, ...at) => `${saidName(where)}: ${SPLIT_MOVE_WORDS.when(...at)}`],
   // The evidence of a time or a room
   [/^Same course section (.+)$/, section => `شعبة أخرى من المقرر نفسه: ${repairCode(section)}`],
   [/^(\d+) students also need (.+)$/, (n, section) => `طلاب يحتاجون إلى ${repairCode(section)} أيضاً: ${n}`],
-  [/^Instructor clash: (.+)$/, who => `تعارض مدرس: ${serverSaid(who)}`],
+  [/^Instructor clash: (.+)$/, who => `تعارض مدرس: ${saidName(who)}`],
   [/^Room clash: (.+)$/, room => `تعارض قاعة: ${repairCode(room)}`],
   [/^(\S+) already uses this room$/, section => `${repairCode(section)} في هذه القاعة`],
-  [/^Room occupied on (.+): (.+)$/, (board, room) => `القاعة ${repairCode(room)} مشغولة على ${serverSaid(board)}`],
+  [/^Room occupied on (.+): (.+)$/, (board, room) => `القاعة ${repairCode(room)} مشغولة على ${saidName(board)}`],
   [/^Room (.+)$/, room => `القاعة ${repairCode(room)}`],
   [/^(\d+) affected student\(s\)$/, n => PAGE_WORDS.affected(n)],
   [/^Soft quality penalty \+(\d+)\.$/, n => `نقص في الجودة بمقدار ${n}.`],
@@ -8038,22 +8044,22 @@ const SERVER_SAID_PATTERNS_AR = [
   [/^capacity (\d+) < (\d+)$/, (seats, wanted) => `مقاعدها ${seats}، والمطلوب ${wanted}`],
   [/^(\d+) time\/instructor issue\(s\)$/, n => `مشكلات في الوقت أو المدرس: ${n}`],
   // The next actions
-  [/^Fix time clash on (.+)$/, board => `حل تعارض زمني على ${serverSaid(board)}`],
-  [/^Free instructor on (.+)$/, board => `حل تعارض مدرس على ${serverSaid(board)}`],
-  [/^Assign another room on (.+)$/, board => `تعيين قاعة أخرى على ${serverSaid(board)}`],
+  [/^Fix time clash on (.+)$/, board => `حل تعارض زمني على ${saidName(board)}`],
+  [/^Free instructor on (.+)$/, board => `حل تعارض مدرس على ${saidName(board)}`],
+  [/^Assign another room on (.+)$/, board => `تعيين قاعة أخرى على ${saidName(board)}`],
   [/^Choose room for (.+)$/, section => `اختيار قاعة للشعبة ${repairCode(section)}`],
   [/^Place (\d+) more section\(s\) of (.+)$/, (n, course) => `وضع شعب أخرى من ${repairCode(course)}: ${n}`],
   [/^Demand (\d+); planned (\d+); used (\d+)$/, (demand, planned, used) => `الطلب: ${demand}؛ الشعب المخططة: ${planned}؛ الموضوعة: ${used}`],
-  [/^([^:]*): (\S+(?: \/ \S+)+)$/, (who, sections) => `${serverSaid(who)}: ${saidSections(sections)}`],
+  [/^([^:]*): (\S+(?: \/ \S+)+)$/, (who, sections) => `${saidName(who)}: ${saidSections(sections)}`],
   [/^(\S+(?: \/ \S+)+)$/, sections => saidSections(sections)],
   // The publish checks
-  [/^Board '(.*)' has no placements$/, board => `اللوحة «${serverSaid(board)}» بلا شعب موضوعة`],
-  [/^Board '(.*)': (\d+) critical conflicts$/, (board, n) => `اللوحة «${serverSaid(board)}»، التعارضات الحرجة: ${n}`],
-  [/^Board '(.*)': (\d+) placement\(s\) on blocked slots$/, (board, n) => `اللوحة «${serverSaid(board)}»، لقاءات في أوقات محجوبة: ${n}`],
-  [/^Board '(.*)': (\d+) room conflicts$/, (board, n) => `اللوحة «${serverSaid(board)}»، قاعات محجوزة مرتين: ${n}`],
-  [/^Board '(.*)': (\d+) sections without rooms$/, (board, n) => `اللوحة «${serverSaid(board)}»، لقاءات بلا قاعة: ${n}`],
-  [/^Board '(.*)': (\d+) warnings$/, (board, n) => `اللوحة «${serverSaid(board)}»، التحذيرات: ${n}`],
-  [/^Board “(.*)”: (\d+) meeting\(s\) outside the teacher’s teaching times\.$/, (board, n) => `اللوحة «${serverSaid(board)}»، لقاءات خارج أوقات تدريس المدرس: ${n}`],
+  [/^Board '(.*)' has no placements$/, board => `اللوحة «${saidName(board)}» بلا شعب موضوعة`],
+  [/^Board '(.*)': (\d+) critical conflicts$/, (board, n) => `اللوحة «${saidName(board)}»، التعارضات الحرجة: ${n}`],
+  [/^Board '(.*)': (\d+) placement\(s\) on blocked slots$/, (board, n) => `اللوحة «${saidName(board)}»، لقاءات في أوقات محجوبة: ${n}`],
+  [/^Board '(.*)': (\d+) room conflicts$/, (board, n) => `اللوحة «${saidName(board)}»، قاعات محجوزة مرتين: ${n}`],
+  [/^Board '(.*)': (\d+) sections without rooms$/, (board, n) => `اللوحة «${saidName(board)}»، لقاءات بلا قاعة: ${n}`],
+  [/^Board '(.*)': (\d+) warnings$/, (board, n) => `اللوحة «${saidName(board)}»، التحذيرات: ${n}`],
+  [/^Board “(.*)”: (\d+) meeting\(s\) outside the teacher’s teaching times\.$/, (board, n) => `اللوحة «${saidName(board)}»، لقاءات خارج أوقات تدريس المدرس: ${n}`],
   [/^(\d+) cross-board conflicts with (\d+)\+ shared students$/, (n, shared) => `تداخلات بين اللوحات، يشترك في كل منها ${shared} طالباً أو أكثر: ${n}`],
   [/^English access: (.+) × (.+): (\d+) students? who needs? both cannot take both$/, (english, course, n) => (
     `إتاحة الإنجليزية: ${repairCode(english)} × ${repairCode(course)}: ${pluralAr(Number(n), {
@@ -8066,17 +8072,16 @@ const SERVER_SAID_PATTERNS_AR = [
   [/^(.+) meets (.+) a week, and this scenario has no in-person 100-minute column for its in-person sections$/, (course, lengths) => (
     `المقرر ${repairCode(course)} مضبوط على ${saidLengths(lengths)} أسبوعياً، وليس في هذا السيناريو عمود مدته ١٠٠ دقيقة للمحاضرات الحضورية`)],
   [/^Board '(.*)': (\S+ \S+) meets ([\d +]+ min) a week; this scenario teaches \S+ as (.+)$/, (board, section, placed, expected) => (
-    `اللوحة «${serverSaid(board)}»: تجتمع ${repairCode(section)} بواقع ${saidLengths(placed)}، لكن المقرر مضبوط على ${saidLengths(expected)}`)],
+    `اللوحة «${saidName(board)}»: تجتمع ${repairCode(section)} بواقع ${saidLengths(placed)}، لكن المقرر مضبوط على ${saidLengths(expected)}`)],
   [new RegExp(`^Board '(.*)': (\\S+ \\S+) meets in (.+) \\(${SAID_WHEN}\\), a window kept for online courses$`), (board, section, window, ...at) => (
-    `اللوحة «${serverSaid(board)}»: تجتمع ${repairCode(section)} في «${serverSaid(window)}» (${SPLIT_MOVE_WORDS.when(...at)})، وهي فترة مخصصة للمقررات عن بُعد`)],
-  [/^Online (\d+(?::\d\d)?)$/, window => `عن بُعد ${window}`],
+    `اللوحة «${saidName(board)}»: تجتمع ${repairCode(section)} في «${saidName(window.replace(/^Online (?=\d)/, 'عن بُعد '))}» (${SPLIT_MOVE_WORDS.when(...at)})، وهي فترة مخصصة للمقررات عن بُعد`)],
   [/^(\d+) sections? at different days or times on different boards: (.+)$/, (n, list) => (
     `شعب في أيام أو أوقات مختلفة بين اللوحات: ${n}. ${saidExamples(list, one => one.replace(/^(\S+ \S+) \((.+)\)$/, (_, section, boards) => (
-      `${repairCode(section)} (${boards.split(' / ').map(board => board.replace(/^(.*?): (.+)$/, (__, name, times) => `${serverSaid(name)}: ${saidTimes(times).replace(/, /g, '، ')}`)).join(' / ')})`)))}`)],
+      `${repairCode(section)} (${boards.split(' / ').map(board => board.replace(/^(.*?): (.+)$/, (__, name, times) => `${saidName(name)}: ${saidTimes(times).replace(/, /g, '، ')}`)).join(' / ')})`)))}`)],
   [/^(\d+) meetings in a room also booked on another board at that time: (.+)$/, (n, list) => (
     `لقاءات في قاعة محجوزة على لوحة أخرى في الوقت نفسه: ${n}. ${saidExamples(list, one => one.replace(new RegExp(`^(.+) ${SAID_WHEN} \\((.+)\\)$`), (_, room, day, start, end, classes) => (
       `${repairCode(room)} ${SPLIT_MOVE_WORDS.when(day, start, end)} (${classes.split(', ').map(held => held.replace(/^(\S+ \S+) on (.+)$/, (__, section, boards) => (
-        `${repairCode(section)} على ${boards.split(' + ').map(serverSaid).join(' + ')}`))).join('، ')})`)))}`)],
+        `${repairCode(section)} على ${boards.split(' + ').map(saidName).join(' + ')}`))).join('، ')})`)))}`)],
   // A run
   [/^Planner finalisation failed: ([\s\S]+)$/, why => `تعذّر حفظ نتيجة الجدولة: ${ltrIsolate(why)}`],
   [/^(?:Optimiser|Teacher map|Teacher recompute) error: ([\s\S]+)$/, why => serverArabic(why) || `خطأ في الحساب: ${ltrIsolate(why)}`],
@@ -8099,23 +8104,24 @@ const SERVER_SAID_PATTERNS_AR = [
   [/^(\d+) 'mainly for programme' mark\(s\) were on sections this run no longer has and were dropped: (.+)$/, (n, list) => (
     `علامات «لبرنامج معين» على شعب لم تعد في هذا الجدول، فأُزيلت: ${n}. ${list.split(', ').map(repairCode).join('، ')}`)],
   [/^instructor teaching-time rules (?:left no timetable|.+?); the sections of (.+) were released \(left unassigned\) so every class is still placed$/,
-    names => `لم تسمح أوقات تدريس بعض المدرسين بجدول كامل، فتُركت شعبهم بلا مدرس لتوضع كل اللقاءات: ${names.split(', ').map(serverSaid).join('، ')}`],
+    names => `لم تسمح أوقات تدريس بعض المدرسين بجدول كامل، فتُركت شعبهم بلا مدرس لتوضع كل اللقاءات: ${names.split(', ').map(saidName).join('، ')}`],
   [/^teaching-time rules kept instructors off sections they would otherwise have taught .+?: ([\s\S]+)$/, list => (
-    `منعت أوقات التدريس بعض المدرسين من شعب كانت ستُسند إليهم؛ أُسندت كل منها إلى مدرس آخر أو بقيت بلا مدرس: ${saidExamples(list, one => one.replace(/^(.*?): (.+)$/, (_, who, sections) => `${serverSaid(who)}: ${sections.split(', ').map(repairCode).join('، ')}`))}`)],
+    `منعت أوقات التدريس بعض المدرسين من شعب كانت ستُسند إليهم؛ أُسندت كل منها إلى مدرس آخر أو بقيت بلا مدرس: ${saidExamples(list, one => one.replace(/^(.*?): (.+)$/, (_, who, sections) => `${saidName(who)}: ${sections.split(', ').map(repairCode).join('، ')}`))}`)],
   [/^no timetable keeps every section within (.+) of itself; the rule was dropped$/, () => 'لا يوجد جدول يجعل كل شعبة في الوقت نفسه من كل يوم، فتُركت هذه القاعدة'],
   [/^dropping the same-hour rule did not help either — this cohort is infeasible for another reason; run sch_validate$/, () => 'لم يفد ترك قاعدة الوقت الواحد أيضاً: لا جدول ممكناً لسبب آخر'],
   [/^dropping the same-hour rule did not help either — this cohort is unsolved after (\d+)s .*$/, n => `لم يفد ترك قاعدة الوقت الواحد أيضاً: لم يوجد حل خلال ${n} ثانية. جرّب وقتاً أطول`],
-  // A failure of the program itself keeps its own technical words.
-  [/^(\w*(?:Error|Exception)|[A-Z]\w*[a-z][A-Z]\w*): ([\s\S]+?)(?:\n\.\.\.\n[\s\S]*)?$/, (name, why) => serverArabic(why) || `خطأ في الحساب: ${ltrIsolate(`${name}: ${why}`)}`],
+  // A failure of the program itself, as a run stores it (its last lines come after the
+  // dots), keeps its own technical words.
+  [/^(\w+): ([\s\S]+?)\n\.\.\.\n[\s\S]*$/, (name, why) => serverArabic(why) || `خطأ في الحساب: ${ltrIsolate(`${name}: ${why}`)}`],
   // What a run would have made worse
   [/^Instructor (.+) (working days|idle minutes)( evidence missing)?$/, (who, what, missing) => (
-    `${missing ? 'لا بيانات ل' : ''}${what === 'idle minutes' ? 'دقائق انتظار' : 'أيام عمل'} المدرس ${serverSaid(who)}`)],
+    `${missing ? 'لا بيانات ل' : ''}${what === 'idle minutes' ? 'دقائق انتظار' : 'أيام عمل'} المدرس ${saidName(who)}`)],
   [/^Idle minutes over (\d+) per spare day given up$/, n => `دقائق انتظار تزيد على ${n} لكل يوم راحة تُرك`],
   // Refusals
   [/^Insufficient role: requires \w+$/, () => serverSaid('Your roles do not include this.')],
-  [/^Scenario '(.*)' already exists for (.+)$/, (name, term) => `يوجد سيناريو باسم «${serverSaid(name)}» في ${ltrIsolate(term)}`],
+  [/^Scenario '(.*)' already exists for (.+)$/, (name, term) => `يوجد سيناريو باسم «${saidName(name)}» في ${ltrIsolate(term)}`],
   [/^Cannot publish: (\d+) blockers?$/, n => `لا يمكن النشر. حواجز النشر: ${n}`],
-  [/^Board '(.*)' already exists in this scenario$/, name => `توجد لوحة باسم «${serverSaid(name)}» في هذا السيناريو`],
+  [/^Board '(.*)' already exists in this scenario$/, name => `توجد لوحة باسم «${saidName(name)}» في هذا السيناريو`],
   [/^This change would leave (\d+) meeting\(s\) off the grid and remove (\d+) flagged column\(s\)$/, (n, columns) => `بهذا التعديل تبقى لقاءات خارج الجدول: ${n}، وتُحذف أعمدة خاصة: ${columns}`],
   [/^This timetable is for (.+)\. A board for (.+) belongs in a timetable of its own\.$/, (has, other) => `هذا الجدول لبرامج ${ltrIsolate(has)}. ولوحة ${ltrIsolate(other)} مكانها جدول آخر.`],
   [/^(.+) is not in this scenario's section budget\.$/, course => `${course === 'This course' ? 'المقرر' : `المقرر ${repairCode(course)}`} ليس بين شعب هذا السيناريو.`],
@@ -8130,7 +8136,7 @@ const SERVER_SAID_PATTERNS_AR = [
   [/^Unknown weekly meeting pattern: (.*)\.$/, pattern => `نمط لقاءات أسبوعي غير معروف: ${ltrIsolate(pattern)}.`],
   [/^(.+) has (.+) credit hours; (?:(.+) a week is|its weekly meetings can be chosen) only for (\d+)-credit courses\.$/, (course, hours, lengths, wanted) => (
     `ساعات ${course === 'This course' ? 'المقرر' : repairCode(course)}: ${hours === 'unknown' ? 'غير معروفة' : hours}. ${lengths ? `${saidLengths(lengths)} أسبوعياً` : 'اختيار اللقاءات الأسبوعية'} للمقررات ذات الساعات ${wanted} فقط.`)],
-  [/^name must be text of at most (\d+) characters\.$/, n => `لا يزيد الاسم على ${n} حرفاً.`],
+  [/^name must be text of at most (\d+) characters\.$/, n => `الحد الأقصى لعدد أحرف الاسم: ${n}.`],
   [/^seed must be an integer between 0 and (\d+)$/, n => `بذرة التشغيل رقم من 0 إلى ${n}`],
   [/^The day (.+) is not on the timetable\. Use one of .+\.$/, day => `اليوم ${ltrIsolate(day)} ليس في الجدول. الأيام من الأحد إلى الخميس.`],
   [/^The (start|end) time (.+) is not a time of day\. Use HH:MM, from 00:00 to 23:59\.$/, (name, time) => (
@@ -8138,7 +8144,7 @@ const SERVER_SAID_PATTERNS_AR = [
   [/^A class from (.+) to (.+) is not possible\. The end must be later than the start\.$/, (start, end) => `لا يمكن لقاء من ${ltrIsolate(start)} إلى ${ltrIsolate(end)}: النهاية بعد البداية.`],
   [/^The start time (.+) is not possible\. Use a time that ends in 0 or 5: the students' seating counts in steps of five minutes\.$/, start => `لا يمكن البدء في ${ltrIsolate(start)}. اختر وقتاً آخره 0 أو 5؛ يُحسب جدول الطلاب كل خمس دقائق.`],
   [/^The capacity (.+) is not possible\. Use a whole number from (\d+) to (\d+)\.$/, (seats, from, to) => `السعة ${ltrIsolate(seats)} غير ممكنة. اكتب رقماً من ${from} إلى ${to}.`],
-  [/^The (.+?) (".*"|\S+) is too long\. Use at most (\d+) characters\.$/, (_name, text, n) => `النص ${ltrIsolate(text)} طويل. لا يزيد على ${n} حرفاً.`],
+  [/^The (.+?) (".*"|\S+) is too long\. Use at most (\d+) characters\.$/, (_name, text, n) => `النص ${ltrIsolate(text)} طويل. الحد الأقصى لعدد الأحرف: ${n}.`],
   [/^catalogue entry has no programme: (.+)$/, list => `مقررات اختيارية بلا برنامج: ${ltrIsolate(list)}`],
   [/^cross-programme mapping from (.+)$/, list => `المقرر الاختياري لبرنامج آخر: ${ltrIsolate(list)}`],
   [/^course credits must be a verified positive integer: (.+)$/, list => `ساعات المقرر غير معروفة: ${ltrIsolate(list)}`],
@@ -11666,10 +11672,7 @@ function englishPatternTarget(idx) {
 }
 
 /* The dialog of the English patterns shows a pattern's reason as it gets it. */
-const saidPatterns = rows => (IS_AR ? rows.map(row => ({
-  ...row, reason: serverSaid(row.reason), detail: serverSaid(row.detail),
-  primary_reason: { ...row.primary_reason, detail: serverSaid(row.primary_reason?.detail) },
-})) : rows);
+const saidPatterns = rows => (IS_AR ? rows.map(row => ({ ...row, reason: serverSaid(row.reason), detail: serverSaid(row.detail) })) : rows);
 
 async function switchEnglishSplitPattern(placementId, patternId = null, replay = null, opts = {}) {
   const { room, refresh = true, clearAssist = true, notifyResult = true, recordUndo = true, reportBackstop = true, allowProtected = false } = opts;

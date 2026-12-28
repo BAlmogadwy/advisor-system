@@ -2,10 +2,10 @@
 timetable with one of each thing they show (tests/frontend/split-page-server.cjs, which
 answers the page in place of the server).
 
-In the wide font, in both languages and themes, on three widths of the window: no text over
-another, no code or time in two pieces, no time range the wrong way round, and in Arabic no
-text cut off, but for the places the English page cuts, too. The repair panel has its own
-test (test_timetable_split_repair_browser.py).
+In the wide font, in both languages and themes, on three widths of the window, and in Arabic
+in the page's own letters, too: no text over another, no code or time in two pieces, no time
+range the wrong way round, and in Arabic no text cut off, but on the small cards. The repair
+panel has its own test (test_timetable_split_repair_browser.py).
 """
 
 from __future__ import annotations
@@ -26,6 +26,14 @@ pytest.importorskip("playwright.sync_api")
 
 SERVER = Path(__file__).with_name("frontend") / "split-page-server.cjs"
 WIDTHS = (1280, 1500, 1920)
+#: Naskh is narrower than the wide font, but its tails reach into the next line.
+LOOKS = (
+    ("en", "light", WIDE_FONT),
+    ("en", "dark", WIDE_FONT),
+    ("ar", "light", WIDE_FONT),
+    ("ar", "dark", WIDE_FONT),
+    ("ar", "light", ""),
+)
 
 #: The pretend server in the page, and what opens a screen and waits for its answers.
 PRETEND = (
@@ -117,10 +125,19 @@ FAULTS = r"""name => {
   const arabic = document.documentElement.lang === 'ar', modal = document.getElementById('twsModal');
   const root = document.querySelector('dialog[open]') || (modal.classList.contains('open') && modal)
     || document.querySelector('.tws-drawer.open, #twsLayoutDropdown:not([hidden]), details[open]:is(.tws-presets, .tws-shortcuts) > :not(summary)') || document.body;
-  // Cut with an ellipsis in both languages: the list of the lab periods and the small cards.
-  const cutInBoth = '.block-head .note, .block-grid .cell';
+  // Cut with dots in both languages where the window is narrow: the lab periods while they are
+  // folded, and on a small card the codes of the class and of its programmes, which their
+  // tooltips have in full.
+  const cutInBoth = (text, owner) => innerWidth < 1900 && (owner.closest('.lab-block.collapsed .note')
+    || (!/[\u0621-\u064a]/.test(text) && owner.closest('.block-grid .cell > :is(.cid, .plan-badges)')));
   const bad = [], lines = [], range = document.createRange(), say = text => `"${text.trim().replace(/\s+/g, ' ').slice(0, 40)}"`;
   const ends = ({ left, right, top, bottom }) => ({ left, right, top, bottom });
+  // In two pieces, although its box has the room for it in one.
+  const broken = (rects, box) => {
+    while (/^inline/.test(getComputedStyle(box).display)) box = box.parentElement;
+    const css = getComputedStyle(box), room = box.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight);
+    return new Set(rects.map(at => Math.round(at.top))).size > 1 && rects.reduce((sum, at) => sum + at.width, 0) <= room;
+  };
   const texts = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   while (texts.nextNode()) {
     const node = texts.currentNode, owner = node.parentElement;
@@ -141,8 +158,13 @@ FAULTS = r"""name => {
         }
         if (css.position === 'fixed') break;
       }
-      if (cut && arabic && !owner.closest(cutInBoth)) bad.push(`${say(node.data)} is cut`);
+      if (cut && arabic && !cutInBoth(node.data, owner)) bad.push(`${say(node.data)} is cut`);
       if (whole.right - whole.left > 1 && whole.bottom - whole.top > 2) lines.push({ text: node.data, owner, scroller, whole, inView, tall: at.height });
+    }
+    // A code or a time that is set apart in a plain text; those in a <bdi> come below.
+    for (const { 0: code, index } of node.data.matchAll(/(?<=\u2066)[^\u2066\u2069]{2,15}(?=\u2069)/g)) {
+      range.setStart(node, index); range.setEnd(node, index + code.length);
+      if (broken([...range.getClientRects()], owner)) bad.push(`${say(code)} is broken`);
     }
     for (const { 0: all, 1: from, 2: to, index } of node.data.matchAll(/(\d\d:\d\d)\s*[–-]\s*(\d\d:\d\d)/g)) {
       const [first, last] = [[index, from], [index + all.length - to.length, to]].map(([start, time]) => { range.setStart(node, start); range.setEnd(node, start + time.length); return range.getBoundingClientRect(); });
@@ -162,7 +184,8 @@ FAULTS = r"""name => {
   root.querySelectorAll('bdi').forEach(code => {
     const lies = [...code.getClientRects()], beside = node => { if (!node?.data?.trim()) return false; range.selectNodeContents(node); const at = range.getBoundingClientRect(); return Math.min(Math.abs(at.left - lies[0].right), Math.abs(lies[0].left - at.right)) < 2; };
     if (!lies.length) return;
-    if (code.textContent.length < 16 && new Set(lies.map(at => Math.round(at.top))).size > 1) bad.push(`${say(code.textContent)} is broken`);
+    range.selectNodeContents(code);
+    if (code.textContent.length < 16 && broken([...range.getClientRects()], code)) bad.push(`${say(code.textContent)} is broken`);
     // A flex box drops the spaces between its words and a code.
     if (!/flex|grid/.test(getComputedStyle(code.parentElement).display)) return;
     if ((/\s$/.test(code.previousSibling?.data || '') && beside(code.previousSibling)) || (/^\s/.test(code.nextSibling?.data || '') && beside(code.nextSibling))) bad.push(`${say(code.parentElement.textContent)} loses its spaces`);
@@ -191,7 +214,7 @@ class SplitPageBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase):
         super().setUp()
         self.path = "/timetable-workspace/split/?scenario=1"
 
-    def _open(self, language: str, theme: str, *, font: str = WIDE_FONT):
+    def _open(self, language: str, theme: str, font: str):
         ready = "S.panes[1]?.boardData && S.planLens.loaded && S.studentGroups.held"
         page, _sent, errors = self._load(
             language, theme, WIDTHS[0], 900, font=f"{font};{PRETEND}", ready=ready
@@ -208,17 +231,17 @@ class SplitPageBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase):
 
     def test_nothing_overlaps_or_is_cut(self) -> None:
         problems: dict[str, list[str]] = {}
-        for language in ("en", "ar"):
-            for theme in ("light", "dark"):
-                page, errors = self._open(language, theme)
-                for width in WIDTHS:
-                    page.set_viewport_size({"width": width, "height": 900})
-                    for name, found in self._found(page, FAULTS):
-                        problems[f"{name}, {language} {theme} {width}"] = found
-                self.assertEqual(errors, [], f"{language} {theme}")
-                page.context.close()
+        for language, theme, font in LOOKS:
+            letters = "wide" if font else "own"
+            page, errors = self._open(language, theme, font)
+            for width in WIDTHS:
+                page.set_viewport_size({"width": width, "height": 900})
+                for name, found in self._found(page, FAULTS):
+                    problems[f"{name}, {language} {theme} {width}, {letters} letters"] = found
+            self.assertEqual(errors, [], f"{language} {theme}, {letters} letters")
+            page.context.close()
         self.assertEqual(problems, {})
 
     def test_arabic_words_are_in_naskh(self) -> None:
-        page, _errors = self._open("ar", "light", font="")
+        page, _errors = self._open("ar", "light", "")
         self.assertEqual(dict(self._found(page, NOT_NASKH)), {})

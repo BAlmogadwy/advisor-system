@@ -41,6 +41,7 @@ SAMPLES: dict[str, str | tuple[str, ...]] = {
     "section": "S1",
     "room": "LIB830",
     "instructor": "Dr. X",
+    "name": "Dr. X",
     "day": "SUN",
     "start": "09:00",
     "start_time": "09:00",
@@ -71,8 +72,12 @@ UNASKED = """
 
 SPEAKERS = {
     # A label in use and an incomplete pattern: the page says these two by their codes.
-    "core/services/timetable_workspace.py": _page(silent="__init__", names="badge slots"),
+    "core/services/timetable_workspace.py": _page(
+        {"window['label']": "Online 1"}, silent="__init__", names="badge slots"
+    ),
     "core/services/timetable_quality.py": PAGE,
+    "core/services/board_ownership.py": PAGE,
+    "core/services/timetable_solver.py": _page(functions="persist_solver_result"),
     "core/services/timetable_section_policy.py": PAGE,
     "core/services/timetable_edit_values.py": _page({"name": ("start", "end")}, silent="not_an_id"),
     "core/services/timetable_own_times.py": PAGE,
@@ -190,8 +195,11 @@ def _said() -> dict[str, str]:
                 warning = _warning("", head, count=7, examples=[], named=[one, one], more=more)
                 said[warning.text] = checks
     # A failure of the engine itself, as a run stores it with its last lines.
-    failed = "IncompletePolicyPattern: English section requires a complete weekly pattern\n...\n  x"
-    said[failed] = "core/services/planner_job_runner.py"
+    for failed in (
+        "IncompletePolicyPattern: English section requires a complete weekly pattern",
+        "KeyError: 17",
+    ):
+        said[f"{failed}\n...\n  x"] = "core/services/planner_job_runner.py"
     return said
 
 
@@ -203,6 +211,21 @@ def test_the_arabic_page_says_in_arabic_what_the_server_says() -> None:
     )
     english = not_arabic(said, answers)
     assert not english, "give each its Arabic in SERVER_SAID_AR, or say why it is not shown"
+
+
+def test_a_name_is_never_taken_for_a_word_of_the_server() -> None:
+    """A board called F is not the women's side: a name in a sentence stays as it is."""
+    a_name = re.compile(r"Term 2|Dr\. X")  # as SAMPLES has it
+    named = [a_name.sub("Qq", text) for text in _said() if a_name.search(text)]
+    assert len(named) > 20, "the sentences with a name in them were not found"
+    words = ("Qq", "F", "lab", "morning", "Online 1")
+    answers = in_node(
+        "const { serverSaid } = panel.load('ar'); return given.map(serverSaid);",
+        [text.replace("Qq", word) for word in words for text in named],
+    )
+    for i, word in enumerate(words):
+        said = answers[i * len(named) : (i + 1) * len(named)]
+        assert said == [answer.replace("Qq", word) for answer in answers[: len(named)]]
 
 
 def _codes() -> set[str]:

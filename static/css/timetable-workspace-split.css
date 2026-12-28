@@ -2206,13 +2206,22 @@ html[dir="rtl"] .tws-drawer.open { transform: translateX(0); visibility: visible
    "10:40-09:00" inside an Arabic line. Sizes follow --text-micro / --text-xs,
    which are 12px in Arabic. */
 html[dir="rtl"] body.tws-root * { letter-spacing: 0 !important; }
-html[dir="rtl"] .tws-pane .block-head .note,
 html[dir="rtl"] .tws-pane .slot-row .slbl,
 html[dir="rtl"] .tws-drawer .meeting-row .t,
 html[dir="rtl"] .tws-pane .cell .cid {
   direction: ltr; unicode-bidi: isolate;
 }
-html[dir="rtl"] .tws-pane .block-head .note { text-align: end; }
+/* The list of the lab periods, in the page's own letters, which are narrower than the
+   code font. Over an open grid it may take a second line, each period whole; folded it
+   keeps to one. */
+html[dir="rtl"] .tws-pane .block-head .lab-tag { flex: none; }
+html[dir="rtl"] .tws-pane .block-head .note { font-family: var(--font-body); word-spacing: -.1em; }
+html[dir="rtl"] .tws-pane .lab-block:not(.collapsed) .note { white-space: normal; }
+/* The card of an English class: its time stays whole, but where the card is narrower than
+   it, under the tail of the word before it; and its badge may take a whole line. */
+html[dir="rtl"] .tws-pane .cell.filled .tw-pattern-label { line-height: 1.45; }
+html[dir="rtl"] .tws-pane .cell .tw-pattern-label bdi { display: inline-block; white-space: normal; text-align: right; font-size: .92em; }
+html[dir="rtl"] .tws-pane .block-grid .cell .plan-badges { max-width: 100%; }
 /* A lane's tab ("AI2 4") is all Latin: read it left to right, and a status
    count ("79+61 st") takes the direction of its first letter. */
 html[dir="rtl"] .tws-pane .pane-hd .gtab-lane { direction: ltr; unicode-bidi: isolate; }
