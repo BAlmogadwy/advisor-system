@@ -71,7 +71,13 @@ from core.services.access.catalogue import (
     REQUESTS_VIEW,
     STUDENTS_VIEW,
 )
-from core.services.access.resolver import Access, access_of, advisor_accounts, enabled
+from core.services.access.resolver import (
+    Access,
+    access_of,
+    advisor_accounts,
+    enabled,
+    in_charge,
+)
 from core.services.rbac import (
     ROLE_ADVISOR,
     ROLE_EXAM_COMMITTEE,
@@ -391,9 +397,35 @@ def advisors_with_accounts() -> dict[str, tuple[str, bool]]:
 
 def accounts_holding(advisor_id: str) -> int:
     """How many active advisor accounts hold ``advisor_id``: each sees its cases."""
+    return len(holders_of(advisor_id))
+
+
+def holders_of(advisor_id: str) -> dict[int, bool]:
+    """The active advisor accounts that hold ``advisor_id``, and whether each was ever signed
+    in to."""
     if not advisor_id:
-        return 0
-    return _advisor_scopes().filter(held=advisor_id).count()
+        return {}
+    held = _advisor_scopes().filter(held=advisor_id)
+    return {
+        user_id: last is not None
+        for user_id, last in held.values_list("user_id", "user__last_login")
+    }
+
+
+def department_can_answer(student: Mapping[str, Any]) -> bool:
+    """Whether anybody in charge of this student's programme may answer their requests: a head
+    of department or a general advisor. The system administrator, who may do everything, is not
+    their department. ``student``: a mapping with program and section."""
+    if enabled():
+        return in_charge(REQUESTS_ANSWER, student)
+    programme = bare_text(student.get("program")).upper()
+    general = UserScope.objects.filter(
+        user__is_active=True, user__is_superuser=False, user__groups__name=ROLE_GENERAL_ADVISOR
+    ).exclude(user__groups__name__in=(ROLE_SUPER_ADMIN, ROLE_EXAM_COMMITTEE))
+    return bool(programme) and any(
+        programme in {code.strip().upper() for code in str(text).replace(";", ",").split(",")}
+        for text in general.values_list("departments", flat=True)
+    )
 
 
 def advisor_id_exists(advisor_id: object) -> bool:

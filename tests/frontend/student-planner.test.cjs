@@ -1856,6 +1856,19 @@ for (const [name, open_] of [['submitted', true], ['question', true], ['finished
   });
 }
 
+sending('once nothing can be sent any more, an open request does not say that another one can be', async (t) => {
+  const { T } = await wordsOf(t);
+  const state = copy(inState('submitted'));
+  for (const reply of Object.values(state)) reply.request.accepting = false;
+  const page = await open(t, state);
+  const { latest } = state.first.request;
+  await build(page);
+  for (const place of [page.$('stpRequest'), sendBar(page)]) {
+    assert.equal(link(place).getAttribute('href'), latest.url);
+    assert.ok(!page.text(place).includes(T.oneAtATime));
+  }
+});
+
 sending('a request the student has closed and read leaves no strip', async (t) => {
   const page = await open(t, inState('closed'));
   assert.equal(REPLIES.reads.closed.request.latest.status, 'CLOSED');

@@ -54,7 +54,7 @@ from core.models import (
     TimetableRequestEvent,
     TimetableRequestMessage,
 )
-from core.services import rate_limit, real_sections
+from core.services import rate_limit, real_sections, registration_day
 from core.services.student_helpers import get_student_passed_and_studying, normalize_code
 from core.services.timetable_feedback_workflow import (
     STUDENT_TEXT_MAX_CHARS,
@@ -147,12 +147,22 @@ def enabled() -> bool:
     return bool(settings.TIMETABLE_REQUESTS_ENABLED)
 
 
-def accepting_for(programme: object) -> bool:
-    """Whether students of this programme can send a timetable now."""
+def _switched_on_for(programme: object) -> bool:
     if not (settings.TIMETABLE_REQUESTS_ENABLED and settings.TIMETABLE_REQUESTS_ACCEPTING):
         return False
     pilot = settings.TIMETABLE_REQUESTS_PROGRAMMES
     return not pilot or str(programme or "").strip().upper() in pilot
+
+
+def _registration_is_over() -> bool:
+    """After the last day to change it nothing can be changed in the portal, so nothing new is
+    taken. What was sent before goes on."""
+    return registration_day.is_over(registration_day.of_planned_term())
+
+
+def accepting_for(programme: object) -> bool:
+    """Whether students of this programme can send a timetable now."""
+    return _switched_on_for(programme) and not _registration_is_over()
 
 
 def accepting_from(student_id: int) -> bool:
@@ -465,8 +475,10 @@ def send(
             draft = owned_draft(student_id, draft_id, lock=True)
             student = Student.objects.filter(student_id=student_id).first()
             programme = str(getattr(student, "program", "") or "").strip()
-            if student is None or not accepting_for(programme):
+            if student is None or not _switched_on_for(programme):
                 raise RequestRefused("NOT_ACCEPTING")
+            if _registration_is_over():
+                raise RequestRefused("REGISTRATION_OVER")
             already = open_request(student_id, year, term)
             if already is not None:
                 raise RequestRefused("ALREADY_OPEN", reference=already.reference)

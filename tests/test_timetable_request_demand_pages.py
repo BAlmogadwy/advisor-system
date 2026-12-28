@@ -77,7 +77,7 @@ def _here(settings, monkeypatch):
     tr.switch_on(settings)
     settings.TIME_ZONE = "Asia/Riyadh"
     settings.ACCESS_ROLES_ENABLED = True
-    tr.moving_clock(monkeypatch)
+    tr.moving_clock(monkeypatch, at=tr.THURSDAY)
     college()
 
 
@@ -175,7 +175,7 @@ def test_the_page_of_a_head_as_somebody_counted_it(sent):
         # Students 1, 2, 3, 4, 5 and 10; student 6 has an answer and student 7 took it back.
         "waiting": ("6", "of 8 requests this term, 1 withdrawn"),
         "final": ("1", "among those waiting"),
-        "long": ("2", "the oldest sent 5 days ago"),
+        "long": ("2", "the oldest came 5 days ago"),
         # M1: 1, 2 and 8 want in, 3 leaves, none is free. F1: 4 and 9 want in, none is free.
         "short": ("4", "in 2 sections, where the numbers are known"),
     }
@@ -224,12 +224,13 @@ def test_the_page_of_a_head_as_somebody_counted_it(sent):
             "Their advisor has no account Their requests wait on the department",
             "1",
             "0",
-            "2 days ago",
+            # Nobody there keeps this one waiting: a question waits for the student.
+            "–",
             "0 of 1",
         ],
     ]
     assert (
-        "Omar Sami has the most waiting: 3 students, the oldest sent 5 days ago." in page.root.words
+        "Omar Sami has the most waiting: 3 students, the oldest came 5 days ago." in page.root.words
     )
     assert page.says("rqdNever") == (
         "Waiting for advisors who have not signed in yet: 2 students. The department can answer"
@@ -398,7 +399,7 @@ def test_the_page_of_the_college_as_somebody_counted_it(sent):
     assert page.figures == {
         "waiting": ("8", "of 10 requests this term, 1 withdrawn"),
         "final": ("2", "among those waiting"),
-        "long": ("3", "the oldest sent 5 days ago"),
+        "long": ("3", "the oldest came 5 days ago"),
         "short": ("4", "in 2 sections, where the numbers are known"),
     }
     assert page.cells("rqdDepartments") == [

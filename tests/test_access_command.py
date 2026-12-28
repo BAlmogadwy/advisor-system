@@ -293,7 +293,7 @@ OLD_COMPARISONS: dict[str, int] = {
     "core/services/virtual_advisor.py": 7,
     "core/services/virtual_advisor_capabilities.py": 12,
     "core/settings_views.py": 1,
-    "core/sidebar_context.py": 10,
+    "core/sidebar_context.py": 9,
     "core/staff_timetable_feedback_views.py": 2,
     "core/student_auth_views.py": 6,
     "core/student_timetable_feedback_views.py": 1,

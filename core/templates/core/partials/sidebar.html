@@ -360,8 +360,15 @@
         <a class="nav-a nav-link" href="{% url 'student_timetable_start' %}" tabindex="0">
           <span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M8 2v4M16 2v4M3 10h18M8 14h3M13 14h3M8 18h3"/></svg></span>
           <span class="nav-t">{% if LANGUAGE_CODE == 'ar' %}أنشئ جدولًا مقترحًا{% else %}Build a timetable{% endif %}</span>
-          {% if timetable_requests_unread %}{# The timetables they sent have something new. The planner is where they are found. #}<span class="nav-badge" aria-hidden="true">{{ timetable_requests_unread }}</span><span class="visually-hidden"> ({% if LANGUAGE_CODE == 'ar' %}جديد: {{ timetable_requests_unread }}{% else %}New: {{ timetable_requests_unread }}{% endif %})</span>{% endif %}
         </a>
+        {% if can_timetable_requests %}
+        {# The timetables they sent, there before the first one is, so that it is known where to look. Its pages are lit here, as the next entry's are. #}
+        <a class="nav-a nav-link{% if '/student/timetable-requests/' in request.path %} active{% endif %}" href="{% url 'student_timetable_request_list' %}" tabindex="0"{% if '/student/timetable-requests/' in request.path %} aria-current="page"{% endif %}>
+          <span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg></span>
+          <span class="nav-t">{% if LANGUAGE_CODE == 'ar' %}طلباتي{% else %}My requests{% endif %}</span>
+          {% if timetable_requests_unread %}<span class="nav-badge" aria-hidden="true">{{ timetable_requests_unread }}</span><span class="visually-hidden"> ({% if LANGUAGE_CODE == 'ar' %}جديد: {{ timetable_requests_unread }}{% else %}New: {{ timetable_requests_unread }}{% endif %})</span>{% endif %}
+        </a>
+        {% endif %}
         {% if can_timetable_feedback %}
         {% comment %}Its sub-pages (the form and each case) are lit here, server-side, so the
         shared active-link script below stays as it is on every page.{% endcomment %}
@@ -452,9 +459,7 @@
   for (const link of sidebar.querySelectorAll('.nav-a[href]')) {
     const href = link.getAttribute('href');
     if (href.startsWith('/#')) continue;
-    const isStudentPlanner = (
-      path.startsWith('/student/planner/') || path.startsWith('/student/timetable-requests/')
-    ) && href === '/student/timetable/';
+    const isStudentPlanner = path.startsWith('/student/planner/') && href === '/student/timetable/';
     const isStudentCoursesSubpage = (
       path === '/student/plan-map/' || path.startsWith('/student/courses/')
     ) && href === '/student/courses/';

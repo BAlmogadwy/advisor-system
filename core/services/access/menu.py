@@ -42,4 +42,5 @@ def flags(access: Access) -> dict[str, bool]:
         "nav_import": access.has(can.DATA_IMPORT),
         "can_admin_advisors": access.has(can.USERS_MANAGE),
         "can_db_admin": access.has(can.DATABASE),
+        "can_set_registration_day": access.has(can.SETTINGS_COLLEGE),
     }

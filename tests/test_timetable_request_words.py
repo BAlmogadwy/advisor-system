@@ -16,6 +16,7 @@ import inspect
 import re
 import string
 import warnings
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import pytest
@@ -35,13 +36,16 @@ from core.models import (
     TimetableRequestEventKind,
     TimetableRequestStatus,
 )
+from core.services import real_sections, registration_day
 from core.services import timetable_feedback_copy as shared
 from core.services import timetable_request as requests
 from core.services import timetable_request_checks as checks
 from core.services import timetable_request_copy as copy
 from core.services import timetable_request_staff as service
 from core.services import timetable_request_staff_copy as scopy
+from core.services import timetable_request_where as where
 from core.services.academic_settings import save_defaults
+from core.services.timetable_request_wait import WITH_STAFF
 from tests import student_planner_support as sp
 from tests import timetable_request_support as rs
 
@@ -151,8 +155,8 @@ def world():
 @pytest.mark.parametrize(
     ("table", "codes"),
     [
-        (copy.STATUS, S.values),
-        (copy.EXPLAINED, set(S.values) - {S.CLOSED}),
+        # While staff have it the heading says who, and an answered one what came of it.
+        (copy.STATUS, set(S.values) - WITH_STAFF - {S.FINISHED}),
         (copy.EXPLAINED_CLOSED, TimetableRequestCloseReason.values),
         (copy.STEPS_DONE, set(S.values) - {S.WITHDRAWN}),
         (copy.OUTCOME, ("ALL", "SOME", "NONE")),
@@ -168,7 +172,6 @@ def world():
     ],
     ids=[
         "student-status",
-        "student-explained",
         "student-closed",
         "student-steps",
         "student-outcome",
@@ -294,16 +297,34 @@ def test_the_student_reads_the_students_glossary(deck, key, pair):
     assert not re.search(r"\b(staff|the advisor|feedback)\b", english, re.IGNORECASE)
 
 
+#: The place a request has, by its name, and what only the one can have done with it. Where each
+#: is told: `test_timetable_request_facts`.
+OF_ONE_OF_THEM = {
+    f"STRINGS.{key}"
+    for key in (
+        "department_named",
+        "department_named_first",
+        "has_advisor",
+        "has_advisor_named",
+        "with_advisor",
+        "with_advisor_named",
+        "since_passed_on",
+        "since_with_them",
+        "since_given_back",
+        "next_department",
+    )
+}
+
+
 @pytest.mark.parametrize(
     ("deck", "key", "pair"), STUDENT_PAIRS, ids=lambda v: v if isinstance(v, str) else "words"
 )
 def test_who_answers_is_named_by_one_table_alone(deck, key, pair):
     """A student whose advisor has no account here is answered by the department. A sentence that
     names one of the two by itself would be wrong for the students of the other."""
-    named = re.search(r"advisor|department", pair[0], re.I) or re.search("مرشد|القسم", pair[1])
-    # Only an advisor passes a request on, and then the department has it.
-    by_itself = key.startswith("WHO.") or key in {"STATUS.FORWARDED", "EXPLAINED.FORWARDED"}
-    assert bool(named) == by_itself
+    english, arabic = (re.sub(r"\{\w+\}", "", text) for text in pair)
+    named = re.search(r"advisor|department", english, re.I) or re.search("مرشد|القسم", arabic)
+    assert bool(named) == (key.startswith("WHO.") or key in OF_ONE_OF_THEM)
     # The Arabic «ل» would join the name: «لـ{who}» reads «لالقسم».
     assert not re.search(r"\S\{[wW]ho\}", pair[1])
 
@@ -351,6 +372,7 @@ def test_plain_text_is_filled_without_markup():
 
 
 def _refusal_texts(language: str) -> list[tuple[str, str]]:
+    registration_day.set_day(real_sections.planned(), date(2026, 1, 8))
     student = {"course": TYPED, "reference": TYPED, "retry_after": 300}
     return [
         (code, copy.refusal(code, language, **student, department=yes, can_send=yes))
@@ -522,13 +544,18 @@ def _told(*answers: str) -> list[TimetableRequestChange]:
     ]
 
 
-#: How each heading, step and sentence reads when their advisor has it, and the department.
+def _stand(*, department: bool = False, begun: bool = False) -> where.Stand:
+    day = datetime(2026, 1, 8, tzinfo=UTC)
+    return where.Stand(where.State.WAITING, day, department=department, begun=begun)
+
+
+#: How the heading reads before and after they have begun, of their advisor and the department.
 HEADED = {
-    S.SUBMITTED: (
+    False: (
         ("Waiting for your advisor", "بانتظار مرشدك"),
         ("Waiting for the department", "بانتظار القسم"),
     ),
-    S.IN_REVIEW: (
+    True: (
         ("Your advisor is on it", "يعمل مرشدك على طلبك"),
         ("The department is on it", "يعمل القسم على طلبك"),
     ),
@@ -536,14 +563,16 @@ HEADED = {
 
 
 @pytest.mark.parametrize("status", [s for s in S.values if s != S.FINISHED])
-def test_an_unfinished_or_closed_request_is_headed_by_its_status(status):
+@pytest.mark.parametrize("begun", [False, True])
+def test_an_unfinished_or_closed_request_is_headed_by_its_status_and_who_is_on_it(status, begun):
     # Whatever the marks are: they are not the student's to read yet.
     for n, language in enumerate(LANGUAGES):
         for department in (False, True):
-            words = HEADED.get(status, (copy.STATUS[status],) * 2)[department][n]
+            words = copy.STATUS.get(status) or HEADED[begun][department]
             for answers in ([], ["DONE"], ["DONE", "NOT_POSSIBLE"]):
                 case, changes = TimetableRequest(status=status), _told(*answers)
-                assert copy.headline(case, changes, language, department=department) == words
+                stand = _stand(department=department, begun=begun)
+                assert copy.headline(case, changes, language, stand=stand) == words[n]
 
 
 def test_the_step_a_request_waits_in_names_whoever_has_it():
@@ -596,55 +625,41 @@ def test_a_finished_request_is_headed_by_what_came_of_it(answers, outcome, engli
     case, changes = TimetableRequest(status=S.FINISHED), _told(*answers)
     assert copy.outcome(changes) == outcome
     for department in (False, True):
-        assert copy.headline(case, changes, "en", department=department) == english
-        assert copy.headline(case, changes, "ar", department=department) == arabic
+        stand = _stand(department=department)
+        assert copy.headline(case, changes, "en", stand=stand) == english
+        assert copy.headline(case, changes, "ar", stand=stand) == arabic
 
 
 @pytest.mark.parametrize("language", LANGUAGES)
-def test_what_happens_next_fits_the_status_the_outcome_and_the_way_it_closed(language):
-    def said(status, close_reason="", answers=("DONE",)):
+def test_a_request_that_is_over_is_explained_in_a_sentence_and_no_other_is(language):
+    """Of any other the three facts are told, and nothing is said twice."""
+
+    def said(status, close_reason=""):
         case = TimetableRequest(status=status, close_reason=close_reason)
-        return copy.explained(case, _told(*answers), language, department=False, can_send=False)
+        return copy.explained(case, language, can_send=False)
 
-    def words(pair):
-        return shared._pick(pair, language).format(**copy.who(False, language))
-
-    for status in set(S.values) - {S.CLOSED}:
-        assert said(status) == words(copy.EXPLAINED[status])
-    assert said(S.FINISHED, answers=("DONE", "NOT_POSSIBLE")) == words(copy.EXPLAINED[S.FINISHED])
-    # Nothing was made, so there is nothing to look for in the portal.
-    assert said(S.FINISHED, answers=("NOT_POSSIBLE",)) == words(copy.EXPLAINED_NONE_DONE)
+    for status in set(S.values) - {S.CLOSED, S.WITHDRAWN}:
+        assert said(status) == ""
+    assert said(S.WITHDRAWN) == shared._pick(copy.EXPLAINED_WITHDRAWN, language)
     for reason in TimetableRequestCloseReason.values:
-        assert said(S.CLOSED, reason, ("NOT_POSSIBLE",)) == words(copy.EXPLAINED_CLOSED[reason])
+        assert said(S.CLOSED, reason) == shared._pick(copy.EXPLAINED_CLOSED[reason], language)
 
 
 @pytest.mark.parametrize("language", LANGUAGES)
 def test_another_timetable_is_offered_only_where_this_one_is_over_and_it_can_be_sent(language):
     another = shared._pick(copy.SEND_ANOTHER, language)
     offered = {
-        (status, reason, answer)
+        (status, reason)
         for status in S.values
         for reason in (TimetableRequestCloseReason.values if status == S.CLOSED else ("",))
-        for answer in ("DONE", "NOT_POSSIBLE")
         for can_send in (False, True)
         if another
         in copy.explained(
-            TimetableRequest(status=status, close_reason=reason),
-            _told(answer),
-            language,
-            department=False,
-            can_send=can_send,
+            TimetableRequest(status=status, close_reason=reason), language, can_send=can_send
         )
         and (can_send or pytest.fail(f"{status} offers what would be refused"))
     }
-    assert offered == {
-        (S.WITHDRAWN, "", "DONE"),
-        (S.WITHDRAWN, "", "NOT_POSSIBLE"),
-        (S.CLOSED, "CONFIRMED", "DONE"),
-        (S.CLOSED, "CONFIRMED", "NOT_POSSIBLE"),
-        # Nothing was made: there is nothing to look for in the portal.
-        (S.FINISHED, "", "NOT_POSSIBLE"),
-    }
+    assert offered == {(S.WITHDRAWN, ""), (S.CLOSED, "CONFIRMED")}
     late = [copy.refusal("REOPEN_WINDOW_PASSED", language, can_send=x) for x in (False, True)]
     assert [another in sentence for sentence in late] == [False, True]
 
@@ -665,7 +680,7 @@ def test_the_students_words_change_only_when_the_advisor_finishes(world):
     def words():
         case.refresh_from_db()
         changes = list(case.changes.all())
-        heading = copy.headline(case, changes, "en", department=False)
+        heading = copy.headline(case, changes, "en", stand=where.stand_of(case))
         return [copy.answer_label(c, "en") for c in changes], heading
 
     advisor = rs.staff(world.people.advisor)
@@ -684,7 +699,7 @@ def test_the_students_words_change_only_when_the_advisor_finishes(world):
     assert words() == (["Registered"], "Your advisor is on it")
 
 
-def test_the_students_words_can_name_no_member_of_staff():
+def test_the_students_words_name_nobody_but_the_advisor_who_has_it_and_a_department():
     forbidden = re.compile("username|advisor_id|author|actor|handled|staff|label$")
     for name, function in inspect.getmembers(copy, inspect.isfunction):
         if function.__module__ == copy.__name__:
@@ -702,10 +717,17 @@ def test_the_students_words_can_name_no_member_of_staff():
         for name in read - {"author_label"}
         if re.search("username|advisor_id|author|actor|handled", name)
     }
-    assert not {n for _, _, pair in STUDENT_PAIRS for n in _placeholders(pair[0])} & {
-        "name",
-        "advisor",
-        "id",
+    named = {
+        key: _placeholders(pair[0]) & {"name", "advisor", "id"} for _, key, pair in STUDENT_PAIRS
+    }
+    assert {key: names for key, names in named.items() if names} == {
+        f"STRINGS.{key}": {"name"}
+        for key in (
+            "has_advisor_named",
+            "with_advisor_named",
+            "department_named",
+            "department_named_first",
+        )
     }
 
 

@@ -42,8 +42,11 @@ def get_sidebar_context(request: HttpRequest) -> dict[str, object]:
     ensure_scope_schema()
     scope = get_user_scope(request.user)
     role = str(scope.get("role", ROLE_ADVISOR))
+    is_student = role == ROLE_STUDENT
+    # Who may do everything where the roles are switched off.
+    runs_the_site = role == ROLE_SUPER_ADMIN
     # A setting, not a query: staff pages pay nothing.
-    timetable_feedback = role == ROLE_STUDENT and bool(settings.TIMETABLE_FEEDBACK_ENABLED)
+    timetable_feedback = is_student and bool(settings.TIMETABLE_FEEDBACK_ENABLED)
     # Who answers students: by the abilities, or by the older single role.
     access = access_of(request.user) if enabled() else None
     answers_students = role in _FEEDBACK_STAFF_ROLES
@@ -76,7 +79,8 @@ def get_sidebar_context(request: HttpRequest) -> dict[str, object]:
         "can_admin_advisors": role == ROLE_SUPER_ADMIN,
         "can_view_portfolio": role in {ROLE_SUPER_ADMIN, ROLE_GENERAL_ADVISOR, ROLE_ADVISOR},
         "can_graduation_planning": role == ROLE_SUPER_ADMIN,
-        "can_db_admin": role == ROLE_SUPER_ADMIN,
+        "can_db_admin": runs_the_site,
+        "can_set_registration_day": runs_the_site,
         "can_exam_timetable": role in {ROLE_SUPER_ADMIN, ROLE_EXAM_COMMITTEE},
         "can_delete_exam_timetable": role == ROLE_SUPER_ADMIN,
         "can_section_planning": role in {ROLE_SUPER_ADMIN, ROLE_GENERAL_ADVISOR},
@@ -88,9 +92,11 @@ def get_sidebar_context(request: HttpRequest) -> dict[str, object]:
         ),
         "can_timetable_feedback_staff": feedback_staff,
         "timetable_feedback_staff_count": feedback_waiting,
+        # The student's own page of the timetables they sent.
+        "can_timetable_requests": is_student and requests_on,
         # Requests with something new for this student: one indexed query, for them only.
         "timetable_requests_unread": (
-            _unread_requests(scope.get("student_id")) if role == ROLE_STUDENT and requests_on else 0
+            _unread_requests(scope.get("student_id")) if is_student and requests_on else 0
         ),
         "can_timetable_requests_staff": requests_staff,
         "can_request_demand": adds_requests_up and requests_on,

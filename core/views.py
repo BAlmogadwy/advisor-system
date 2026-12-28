@@ -11,7 +11,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from core.models import ProgrammeRequirement
-from core.services import caretaker_marks, real_sections
+from core.services import caretaker_marks, real_sections, registration_day
 from core.services.academic_settings import load_defaults
 from core.services.access.display import home_of, roles_in_words
 from core.services.access.refusals import is_arabic
@@ -106,7 +106,11 @@ def _what_students_ask(
     try:
         staff = staff_of(request.user)
         language = "ar" if is_arabic(request) else "en"
-        return first_page(staff, language, timezone.now()) if staff else None
+        asks = first_page(staff, language, timezone.now()) if staff else None
+        if asks and sidebar["can_set_registration_day"]:
+            # Whoever can write the day is told that there is none.
+            asks["last_day_missing"] = registration_day.of_planned_term() is None
+        return asks
     except Exception:  # noqa: BLE001 - a number must never break the page
         logger.exception("timetable requests: the numbers of the first page failed")
         return None

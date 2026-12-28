@@ -538,6 +538,12 @@
               </div>
             </div>
           </div>
+          {% if can_set_registration_day %}
+          <div class="dba-section">
+            <div class="dba-section-title">{% if LANGUAGE_CODE == 'ar' %}آخر يوم للحذف والإضافة{% else %}Last day to change registration{% endif %}</div>
+            <p class="mb-0" id="dLastDay">{{ registration_last_day }} <a href="{% url 'registration_day' %}">{% if LANGUAGE_CODE == 'ar' %}تغيير اليوم{% else %}Change the day{% endif %}</a></p>
+          </div>
+          {% endif %}
 
           <pre id="dOut" class="dba-output" aria-live="polite">{% if LANGUAGE_CODE == 'ar' %}جارٍ تحميل الإعدادات الحالية...{% else %}Loading current defaults...{% endif %}</pre>
         </div>

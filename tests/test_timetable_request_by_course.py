@@ -80,7 +80,7 @@ def _here(settings, monkeypatch):
     tr.switch_on(settings)
     settings.TIME_ZONE = "Asia/Riyadh"
     settings.ACCESS_ROLES_ENABLED = True
-    tr.moving_clock(monkeypatch)
+    tr.moving_clock(monkeypatch, at=tr.THURSDAY)
     college()
 
 
@@ -901,7 +901,7 @@ def test_the_numbers_over_the_list_of_an_advisor(sent, omar, advisors):
         # Students 1, 2 and 10; student 6 has an answer and student 7 took it back.
         "waiting": ("3", "of 5 requests this term, 1 withdrawn"),
         "final": ("1", "among those waiting"),
-        "long": ("1", "the oldest sent 5 days ago"),
+        "long": ("1", "the oldest came 5 days ago"),
         # Only to drop CS211: CS323 is full.
         "ready": ("1", "nothing stands in the way"),
     }
@@ -944,7 +944,7 @@ def test_a_number_over_the_list_opens_the_requests_it_counts(sent, omar, view):
     }
     for key, whom, chip in (
         ("final", {1}, []),
-        ("long", {1}, ["Waiting 3 days or more"]),
+        ("long", {1}, ["Waiting 3 working days or more"]),
         ("ready", {10}, ["Ready to register"]),
     ):
         narrowed = listed(omar, url=LIST + links[key].attributes["href"])
@@ -1017,7 +1017,7 @@ def test_the_numbers_count_an_advisors_requests_for_another_term_too(sent, omar)
     send(NO + 20, add("CS323", "M9"), term=RUNNING, days=30)
     figures = listed(omar).figures
     assert figures["waiting"] == ("4", "1 of them for another term")
-    assert figures["long"] == ("2", "the oldest sent 30 days ago")
+    assert figures["long"] == ("2", "the oldest came 30 days ago")
 
 
 def test_with_nothing_waiting_there_are_no_numbers(sent, advisors, omar, monkeypatch):

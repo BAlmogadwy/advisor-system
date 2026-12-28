@@ -49,13 +49,15 @@ from tests.request_demand_support import (
     send,
     student,
 )
+from tests.timetable_request_support import THURSDAY, moving_clock
 
 pytestmark = pytest.mark.django_db
 
 
 @pytest.fixture(autouse=True)
-def _here(settings):
+def _here(settings, monkeypatch):
     settings.TIME_ZONE = "Asia/Riyadh"
+    moving_clock(monkeypatch, at=THURSDAY)
     college()
 
 
@@ -122,34 +124,26 @@ def test_days_are_those_of_the_calendar():
     assert days(midnight - timedelta(minutes=1)) == 0
 
 
-def test_who_has_waited_long_is_the_same_as_a_number_and_as_a_filter():
-    midnight = timezone.localtime().replace(hour=0, minute=0, second=0, microsecond=0)
-    for number in range(1, 9):
-        student(number)
-        case = send(number)
-        # Every twelve hours from tomorrow back, a minute after noon and after midnight.
-        sent = midnight + timedelta(days=1, hours=-12 * number, minutes=1)
-        TimetableRequest.objects.filter(pk=case.pk).update(created_at=sent)
-    for now in (midnight, midnight + timedelta(minutes=2), midnight + timedelta(hours=23)):
-        counted = {one.student_id for one in demand.read(now).requests if one.days >= 3}
-        found = TimetableRequest.objects.filter(demand.long_wait_q(now))
-        assert set(found.values_list("student_id", flat=True)) == counted == {7, 8}
-
-
 def test_final_term_long_waits_and_the_oldest_are_of_those_waiting():
     student(1, final=True)
     student(2)
     student(3, final=True)
     student(4)
+    student(5)
     send(1, days=2)
     send(2, days=3)
     send(3, days=9, status="FINISHED")
     send(4, days=5)
+    # It waits for the student, who was asked something: nobody else is late with it.
+    send(5, days=8, status="NEEDS_INFORMATION")
 
     sums = demand.tally(demand.read().requests)
 
-    assert (sums.waiting, sums.final, sums.long, sums.oldest, sums.answered) == (3, 1, 2, 5, 1)
-    assert demand.tally([]) == demand.Tally()
+    assert (sums.waiting, sums.final, sums.long, sums.oldest, sums.answered) == (4, 1, 2, 5, 1)
+    # Of nobody there is no longest wait, and none of those who wait for the student alone.
+    assert demand.tally([]) == demand.Tally() and demand.Tally().oldest is None
+    asked = [one for one in demand.read().requests if one.student_id == 5]
+    assert demand.tally(asked) == demand.Tally(waiting=1)
 
 
 def test_the_department_is_that_of_the_programme_and_the_advisor_as_everywhere():

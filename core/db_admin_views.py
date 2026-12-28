@@ -9,7 +9,8 @@ from django.views.decorators.http import require_GET, require_POST
 
 from core.authz import role_required, throttle
 from core.models import ElectiveTermMapping, ProgrammeRequirement, TermSectionProgram
-from core.services import real_sections
+from core.services import real_sections, registration_day
+from core.services.access.refusals import is_arabic
 from core.services.audit import audit_actor, log_audit_event
 from core.services.caretaker_marks import needs_backup
 from core.services.db_admin_ops import (
@@ -44,6 +45,7 @@ from core.services.section_limits import (
 from core.services.section_programmes import normalize_section_program
 from core.services.student_helpers import is_elective_slot, normalize_code
 from core.services.student_sections import snapshot_class_filter
+from core.services.timetable_request_copy import last_day_text
 from core.services.timetable_snapshots import SnapshotClass
 from core.sidebar_context import get_sidebar_context
 from core.utils import parse_json_body as _parse_json_body
@@ -122,6 +124,9 @@ def db_admin_page(request: HttpRequest) -> HttpResponse:
     context["section_terms"] = [str(one) for one in on_file]
     terms = sorted({*on_file, *real_sections.open_terms()}, key=lambda one: one.order)
     context["here_for_terms"] = [_here_for(one) for one in terms]
+    context["registration_last_day"] = last_day_text(
+        registration_day.of_planned_term(), "ar" if is_arabic(request) else "en"
+    )
     context["nightly_backups"] = backups_are_nightly()
     return render(request, "core/db_admin.html", context)
 

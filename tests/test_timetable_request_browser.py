@@ -19,6 +19,7 @@ from __future__ import annotations
 import html
 import os
 import re
+from datetime import timedelta
 
 # Playwright's synchronous API runs through a greenlet; the fixtures are written synchronously
 # while Django serves the page on its own thread.
@@ -32,9 +33,18 @@ from django.contrib.auth.models import User
 from django.contrib.staticfiles.testing import StaticLiveServerTestCase
 from django.test import override_settings
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.html import strip_tags
 
-from core.models import Student, TimetableRequest, TimetableRequestChange
+from core.models import (
+    AcademicAdvisor,
+    Department,
+    Programme,
+    Student,
+    TimetableRequest,
+    TimetableRequestChange,
+)
+from core.services import real_sections, registration_day
 from core.services import timetable_request as requests
 from core.services import timetable_request_copy as copy
 from core.services import timetable_request_staff as staff_service
@@ -506,13 +516,13 @@ class TheWholeRoundTests(_Browsers):
         self._go(student, f"{STUDENT_PAGES}{reference}/")
         expect(heading).to_have_text("يعمل مرشدك على طلبك")
         self.assertEqual(set(self._answers(student).values()), {"wait"})
-        expect(self._sidebar_count(student, planner_link)).to_have_count(0)
+        expect(self._sidebar_count(student, STUDENT_PAGES)).to_have_count(0)
         expect(student.locator("main")).not_to_contain_text(ar["week_after"])
         # The home page says where it stands, without calling.
         self._go(student, reverse("student_home"))
         banner = student.locator("#student-home-request-banner")
         expect(banner).to_have_attribute("data-kind", "open")
-        expect(banner).to_contain_text("يعمل مرشدك على طلبك")
+        expect(banner).to_contain_text("لدى مرشدك الأكاديمي. العمل عليه جارٍ منذ يوم")
 
         # The advisor asks a question.
         advisor.locator("#ttrMessage").fill("Would an evening section do?")
@@ -527,14 +537,14 @@ class TheWholeRoundTests(_Browsers):
         expect(banner).to_have_attribute("data-kind", "question")
         expect(banner).to_contain_text(ar["banner_question_title"])
         expect(banner).to_contain_text(reference)
-        expect(self._sidebar_count(student, planner_link)).to_have_text("1")
+        expect(self._sidebar_count(student, STUDENT_PAGES)).to_have_text("1")
         student.locator(".sidebar-toggle").click()  # on a phone the count is in the drawer
-        expect(self._sidebar_count(student, planner_link)).to_be_in_viewport()
+        expect(self._sidebar_count(student, STUDENT_PAGES)).to_be_in_viewport()
         student.reload()
         banner.get_by_role("link", name=ar["see_request"]).click()
         student.wait_for_url(f"**{STUDENT_PAGES}{reference}/")
         # Opening it reads it: this very page's sidebar no longer counts it.
-        expect(self._sidebar_count(student, planner_link)).to_have_count(0)
+        expect(self._sidebar_count(student, STUDENT_PAGES)).to_have_count(0)
         expect(student.locator("#ttrMessages")).to_contain_text("Would an evening section do?")
         first_card = student.locator("#ttrRoot .ttr-main > section").first
         expect(first_card).to_have_id("ttrMessages")
@@ -570,7 +580,7 @@ class TheWholeRoundTests(_Browsers):
         # The student reads the answer, and says there is still a problem.
         self._go(student, reverse("student_home"))
         expect(banner).to_have_attribute("data-kind", "answer")
-        expect(self._sidebar_count(student, planner_link)).to_have_text("1")
+        expect(self._sidebar_count(student, STUDENT_PAGES)).to_have_text("1")
         banner.get_by_role("link").click()
         expect(heading).to_have_text(copy.OUTCOME["SOME"][1][1].format(done=3, all=4))
         self.assertEqual(
@@ -698,6 +708,22 @@ class TheLayoutTests(_Browsers):
 
     ADVISOR_NAME = ("Abdulrahman Abdulmohsen", "Al-Mutairi Al-Harbi Al-Shammari")
 
+    def _who_answers(self) -> None:
+        """An advisor and a department with long names, and the last day to change registration."""
+        AcademicAdvisor.objects.create(
+            advisor_id=rq.ADVISOR,
+            full_name=" ".join(self.ADVISOR_NAME),
+            email="advisor@example.invalid",
+        )
+        department = Department.objects.create(
+            code="MADEUP",
+            name="Computer Engineering and Information Networks",
+            name_ar="هندسة الحاسبات وشبكات المعلومات والاتصالات",
+        )
+        Programme.objects.create(code=sp.PROGRAM, name="M", name_ar="M", department=department)
+        in_a_week = timezone.localdate() + timedelta(days=7)
+        registration_day.set_day(real_sections.planned(), in_a_week)
+
     def _another(self, sid: int, name: str, advisor: str = rq.ADVISOR, **fields) -> int:
         sp.add_student(sid)
         for code, label in sp.HELD:
@@ -720,6 +746,7 @@ class TheLayoutTests(_Browsers):
         people, advisor = self.people, rq.staff(self.people.advisor)
         people.advisor.first_name, people.advisor.last_name = self.ADVISOR_NAME
         people.advisor.save()
+        self._who_answers()
 
         # Finished, some done: a change of section and a drop beside two additions.
         some = rq.sent_request("SP211", "SP212", any_section=("SP202",), drop=("STAT201",))
@@ -772,8 +799,18 @@ class TheLayoutTests(_Browsers):
         # Nobody's account: only the department answers for them.
         unrouted_sid = self._another(sp.SID + 15, "SAMPLE NO ADVISOR", advisor="0000")
         rq.sent_request("SP211", sid=unrouted_sid)
+        # One that is late, beside one of another term that was answered and one withdrawn.
+        late_sid = self._another(sp.SID + 17, "SAMPLE LATE")
+        answered = rq.sent_request("SP211", sid=late_sid)
+        rq.finish(answered, people.advisor, SP211="DONE")
+        TimetableRequest.objects.filter(pk=answered.pk).update(academic_year="1447")
+        withdrawn = rq.sent_request("SP211", sid=late_sid)
+        requests.withdraw(student_id=late_sid, reference=withdrawn.reference)
+        late = rq.sent_request("SP211", sid=late_sid)
+        long_ago = timezone.now() - timedelta(days=20)
+        TimetableRequest.objects.filter(pk=late.pk).update(created_at=long_ago)
         cases = {"some": some, "question": question, "sent": sent, "none": nothing}
-        cases |= {"working": working, "back": back, "passed": passed}
+        cases |= {"working": working, "back": back, "passed": passed, "late": late}
         for case in cases.values():
             case.refresh_from_db()
         return cases
@@ -788,6 +825,9 @@ class TheLayoutTests(_Browsers):
             ("student, finished", *student(cases["some"])),
             ("student, nothing possible", *student(cases["none"])),
             ("student, withdraw?", *student(cases["sent"], "withdraw/")),
+            ("student, late", *student(cases["late"])),
+            ("student, all of theirs", cases["late"].student_id, STUDENT_PAGES),
+            ("the last day", self.people.admin, reverse("registration_day")),
             ("list, department", self.people.department, f"{LIST_URL}?tab=all"),
             ("list, finished", advisor, f"{LIST_URL}?tab=finished"),
             ("staff, being answered", advisor, f"{LIST_URL}{cases['working'].reference}/"),
@@ -822,6 +862,9 @@ class TheLayoutTests(_Browsers):
     def test_the_send_box_and_the_home_banner_fit_every_width(self):
         question_sid = sp.OTHER_SID
         with live_server_paused(self.server_thread):
+            self._who_answers()
+            open_sid = self._another(sp.SID + 18, "SAMPLE OPEN")
+            rq.sent_request("SP211", sid=open_sid)
             for code, label in sp.HELD:
                 sp.hold(self.world.sections[code, label], sid=question_sid)
                 sp.record(code, "studying", sid=question_sid)
@@ -849,7 +892,15 @@ class TheLayoutTests(_Browsers):
             page.locator('#stpRoot [data-key="send"]').click()
             expect(page.locator("#stpSend")).to_be_visible()
             page.locator("#stpSendNote").fill(LINK)
+            expect(page.locator("#stpLastDay")).to_be_visible()
             wrong += self._misfits(page, f"{language}: the send box", "#stpSend")
+            home = self._page(open_sid, language)
+            self._go(home, reverse("student_home"))
+            home.add_style_tag(content=STILL)
+            expect(home.locator("#student-home-request-banner")).to_contain_text("Abdulrahman")
+            wrong += self._misfits(
+                home, f"{language}: the banner of an open one", "#student-home-request-banner"
+            )
             home = self._page(question_sid, language)
             self._go(home, reverse("student_home"))
             home.add_style_tag(content=STILL)
@@ -977,7 +1028,12 @@ class TheLayoutTests(_Browsers):
     def test_every_control_has_a_fingers_size_on_a_phone(self):
         pages = self._stand()
         small = []
-        for name in ("list, department", "staff, being answered", "student, sent"):
+        for name in (
+            "list, department",
+            "staff, being answered",
+            "student, sent",
+            "student, all of theirs",
+        ):
             page = self._open_state(pages, name, "en", 390)
             small += [f"{name}: {line}" for line in page.evaluate(SMALL_TARGETS)]
         self.assertEqual(small, [], "\n".join(["", *small]))
