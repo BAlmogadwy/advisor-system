@@ -12,7 +12,7 @@ from django.http import HttpRequest
 
 from core.models import AdvisorEscalation, TimetableFeedback
 from core.services.access import menu
-from core.services.access.catalogue import REQUESTS_VIEW, STUDENTS_VIEW
+from core.services.access.catalogue import REQUESTS_ANSWER, REQUESTS_VIEW, STUDENTS_VIEW
 from core.services.access.display import role_list
 from core.services.access.refusals import is_arabic
 from core.services.access.resolver import access_of, enabled
@@ -48,10 +48,15 @@ def get_sidebar_context(request: HttpRequest) -> dict[str, object]:
     access = access_of(request.user) if enabled() else None
     answers_students = role in _FEEDBACK_STAFF_ROLES
     reads_cases = role in _INBOX_ROLES
-    moves_students = role in {ROLE_SUPER_ADMIN, ROLE_GENERAL_ADVISOR}
+    moves_students = adds_requests_up = role in {ROLE_SUPER_ADMIN, ROLE_GENERAL_ADVISOR}
+    # Somebody who reads requests and answers none has the sums in the place of the list, which
+    # nothing waits in for them. The page of the sums leads to it.
+    only_reads = False
     if access is not None:
         answers_students = reads_cases = access.has(REQUESTS_VIEW)
         moves_students = access.has_area(STUDENTS_VIEW)
+        adds_requests_up = access.has_area(REQUESTS_VIEW)
+        only_reads = adds_requests_up and not access.has(REQUESTS_ANSWER)
     feedback_staff = answers_students and bool(settings.TIMETABLE_FEEDBACK_ENABLED)
     # The timetables students send to their advisor: the same rules, their own switch.
     requests_on = bool(settings.TIMETABLE_REQUESTS_ENABLED)
@@ -88,6 +93,8 @@ def get_sidebar_context(request: HttpRequest) -> dict[str, object]:
             _unread_requests(scope.get("student_id")) if role == ROLE_STUDENT and requests_on else 0
         ),
         "can_timetable_requests_staff": requests_staff,
+        "can_request_demand": adds_requests_up and requests_on,
+        "only_reads_requests": only_reads,
         "timetable_requests_staff_count": requests_waiting,
         "can_advisor_inbox": advisor_inbox,
         "advisor_inbox_waiting": cases_waiting,

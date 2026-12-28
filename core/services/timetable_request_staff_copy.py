@@ -40,9 +40,14 @@ STRINGS: Mapping[str, tuple[str, str]] = {
         "جداول يطلبها الطلاب. تُجرى التغييرات في بوابة الجامعة ويُسجَّل الرد على كل تغيير هنا،"
         " فيظهر للطالب.",
     ),
+    "list_intro_reader": (
+        "Timetables students would like. Your roles let you read the requests, not answer them.",
+        "جداول يطلبها الطلاب. أدوارك تتيح لك الاطلاع على الطلبات دون الرد عليها.",
+    ),
     "tabs_label": ("Groups of requests", "مجموعات الطلبات"),
     "tab_action": ("Waiting on you", "بانتظار إجرائك"),
     "tab_others": ("Waiting for others", "بانتظار غيرك"),
+    "tab_open": ("Not finished", "غير المنتهية"),
     "tab_finished": ("Finished", "المنتهية"),
     "tab_all": ("All", "الكل"),
     "filter_search": ("Name, student ID or request number", "الاسم أو الرقم الجامعي أو رقم الطلب"),
@@ -62,6 +67,7 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     "col_sent": ("Sent", "تاريخ الإرسال"),
     "col_status": ("Status", "الحالة"),
     "all_clear": ("All clear", "لا مشكلات"),
+    "all_marked": ("Marked, not finished yet", "سُجّل الرد ولم يُنهَ الطلب بعد"),
     "and_more": ("and {count} more", "و{count} غيرها"),
     "done_of": ("{done} of {all} done", "تم {done} من {all}"),
     "final_term": ("Final term", "الفصل الأخير"),
@@ -77,6 +83,7 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     ),
     "empty_action": ("No request is waiting on you.", "لا طلبات بانتظار إجرائك."),
     "empty_others": ("No request is waiting for others.", "لا طلبات بانتظار غيرك."),
+    "empty_open": ("Every request is finished.", "لا توجد طلبات غير منتهية."),
     "empty_finished": ("No request is finished yet.", "لا توجد طلبات منتهية بعد."),
     "empty_all": ("No request has been sent yet.", "لم يُرسل أي طلب بعد."),
     "empty_filtered": ("No request matches this search.", "لا يوجد طلب يطابق هذا البحث."),
@@ -361,6 +368,10 @@ PROBLEM: Mapping[str, tuple[str, str]] = {
     checks.HOURS: (
         "{hours}, over the limit of {limit}",
         "{hours}، أعلى من الحد وهو {limit}",
+    ),
+    checks.SECTION_FULL: (
+        "Section {section} of {course} is full",
+        "الشعبة {section} من {course} ممتلئة",
     ),
     checks.NOT_REGISTERED_NOW: (
         "{course} is no longer in the registration on file",

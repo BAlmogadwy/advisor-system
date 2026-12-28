@@ -1,0 +1,39 @@
+{% comment %}
+  The open requests course by course. Under each course the sections that are asked for, with the
+  students who ask, how many others want them and the seats that are free now; many courses that
+  one student each asks for share one heading at the end. Takes: asked, from
+  timetable_request_demand_page.by_course; words, its words; t, the list's own.
+{% endcomment %}
+<section class="ttr-card rqd-asked" aria-label="{{ t.list_title }}">
+{% if asked.groups or asked.back or asked.marked %}
+{% if asked.say %}<p class="rqd-say rqd-say--top" id="ttrTogether">{{ asked.say }}</p>{% endif %}
+{# The roles are written out: as cards the table is displayed otherwise, and a browser then drops them. #}
+<table class="rqd-t rqd-t--asked" id="ttrByCourse" role="table" aria-label="{{ t.list_title }}">
+  <thead role="rowgroup">
+    <tr role="row">
+      <th scope="col" role="columnheader">{{ words.col_wanted }}</th>
+      <th scope="col" role="columnheader">{{ asked.students_label }}</th>
+      {% if asked.others %}<th scope="col" role="columnheader" class="n">{{ asked.others_label }}</th>{% endif %}
+      <th scope="col" role="columnheader" class="n">{{ words.col_free }}</th>
+    </tr>
+  </thead>
+  {% if asked.back %}{% include "core/partials/rqd_apart.html" with id="ttrSentBack" title=words.back note=words.back_note people=asked.back %}{% endif %}
+  {% for group in asked.groups %}
+  <tbody role="rowgroup">
+    <tr class="rqd-grp" role="row"><th scope="rowgroup" role="rowheader" colspan="{% if asked.others %}4{% else %}3{% endif %}">{% if group.code %}<span class="rqd-count">{{ group.count }}</span><bdi dir="ltr" class="plb-cd">{{ group.code }}</bdi> <span class="rqd-name">{{ group.name }}</span>{% else %}<strong>{{ group.name }}</strong>{% endif %}</th></tr>
+    {% for row in group.rows %}
+    <tr role="row">
+      <th scope="row" role="rowheader">{% if row.code %}<span class="rqd-alone"><bdi dir="ltr" class="plb-cd">{{ row.code }}</bdi> <span class="rqd-name">{{ row.name }}</span></span> {% endif %}{% if row.label %}<bdi dir="ltr" class="plb-cd">{{ row.label }}</bdi>{% if row.times %} <small>{{ row.times }}</small>{% endif %}{% else %}<small>{{ words.drop_course }}</small>{% endif %}</th>
+      <td role="cell" data-label="{{ asked.students_label }}"><ul class="rqd-names" role="list">{% for one in row.students %}{% include "core/partials/rqd_person.html" %}{% endfor %}</ul></td>
+      {% if asked.others %}<td role="cell" class="n" data-label="{{ asked.others_label }}">{% include "core/partials/rqd_n.html" with n=row.others %}</td>{% endif %}
+      <td role="cell" class="n" data-label="{{ words.col_free }}">{% if row.full %}<b class="rqd-short">{{ words.full }}</b>{% elif row.gone %}<span class="rqd-gone">{{ words.not_offered }}</span>{% else %}{% include "core/partials/rqd_n.html" with n=row.free %}{% endif %}{% if row.which %} <small><bdi dir="ltr" class="plb-cd">{{ row.which }}</bdi></small>{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+  {% endfor %}
+  {% if asked.marked %}{% include "core/partials/rqd_apart.html" with id="ttrMarked" title=words.marked note=words.marked_note people=asked.marked %}{% endif %}
+</table>
+{% elif not elsewhere %}
+<p class="ttr-empty" id="ttrEmpty">{{ empty_list }}</p>
+{% endif %}
+</section>

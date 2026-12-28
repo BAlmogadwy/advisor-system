@@ -1,0 +1,11 @@
+{% comment %}
+  Requests of which no change is left to make, in the list by course: they stand under no course.
+  Takes: id, title, note, people; asked, t, words.
+{% endcomment %}
+  <tbody role="rowgroup" id="{{ id }}">
+    <tr class="rqd-grp" role="row"><th scope="rowgroup" role="rowheader" colspan="{% if asked.others %}4{% else %}3{% endif %}"><span class="rqd-count">{{ people|length }}</span><strong>{{ title }}</strong></th></tr>
+    <tr role="row">
+      <th scope="row" role="rowheader"><small>{{ note }}</small></th>
+      <td role="cell" colspan="{% if asked.others %}3{% else %}2{% endif %}" data-label="{{ asked.students_label }}"><ul class="rqd-names" role="list">{% for one in people %}{% include "core/partials/rqd_person.html" %}{% endfor %}</ul></td>
+    </tr>
+  </tbody>

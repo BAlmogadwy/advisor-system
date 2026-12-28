@@ -242,6 +242,7 @@ from .student_timetable_request_views import (
     request_withdraw_view,
 )
 from .timetable_part_views import timetable_part_page
+from .timetable_request_demand_views import demand_view
 from .timetable_workspace_views import (
     timetable_workspace_graph_page,
     timetable_workspace_page,
@@ -669,6 +670,12 @@ urlpatterns = [
         r"^ops/timetable-requests/(?P<reference>TTR-[0-9]{4}-[0-9]{5,})/action/$",
         login_required(role_required(ROLE_ADVISOR)(staff_requests.action_view), login_url="login"),
         name="staff_timetable_request_action",
+    ),
+    # The same requests added up, for whoever is in charge of programmes: it only looks.
+    path(
+        "ops/timetable-demand/",
+        login_required(role_required(ROLE_ADVISOR)(demand_view), login_url="login"),
+        name="timetable_request_demand",
     ),
     # Who would be better off in another section. For a head of department and the system
     # administrator; both pages only look.

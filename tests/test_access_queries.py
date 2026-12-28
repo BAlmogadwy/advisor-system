@@ -42,6 +42,8 @@ PAGES = [
     ("report_summary", None, {"year": 1448, "semester": 1, "program": "IS"}),
     ("recommend", "student", {"year": 1448, "semester": 1}),
     ("staff_timetable_requests", None, {}),
+    ("staff_timetable_requests", None, {"view": "course", "tab": "open"}),
+    ("timetable_request_demand", None, {}),
     ("staff_timetable_feedback_queue", None, {}),
     ("advisor_inbox", None, {}),
     ("profile_page", None, {}),
@@ -75,7 +77,7 @@ def questions(user: User, name: str, number: str | None, asked: dict) -> int:
     return len(seen)
 
 
-@pytest.mark.parametrize("name, number, asked", PAGES, ids=[page[0] for page in PAGES])
+@pytest.mark.parametrize("name, number, asked", PAGES, ids=["-".join([x[0], *x[2]]) for x in PAGES])
 def test_a_page_asks_at_most_two_questions_more(settings, name, number, asked):
     ensure_role_groups()
     before = User.objects.create_user("former.head")
