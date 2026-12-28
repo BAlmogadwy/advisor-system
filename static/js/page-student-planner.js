@@ -1073,10 +1073,13 @@
     fill(list, list.hidden ? null : shut.map((course) => row(course.course_code, false, course.course_name, el('span', '', whyNot(course)))));
   }
 
-  /* The sections in which the student is expected and not registered: they have no seat there. */
+  /* The sections in which the student is expected and not registered: they have no seat there. Of
+     one that is not in the list, as it is closed or has no time, no seat is known. */
   function expectedSections(code) {
     const held = heldOf(code);
-    return held && !held.registered ? courseOf(code).sections.filter((section) => held.section_ids.includes(section.id)) : [];
+    if (!held || held.registered) return [];
+    const { sections } = courseOf(code);
+    return held.section_ids.map((id) => sections.find((section) => section.id === id) || { free: null, full: false });
   }
 
   /* What a section chooser offers. A course with a single section has nothing to choose. */

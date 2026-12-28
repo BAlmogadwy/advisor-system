@@ -2179,8 +2179,18 @@ seating('a course expected in two sections has the seats of the fuller one, if b
     said.push(meta(await open(t, { first }), 'stpPlan', 'SP202').slice(1).includes(ONE_SEAT));
   }
   assert.deepEqual(said, [true, true, false, false]);
-  const page = await open(t, { first });
-  assert.doesNotMatch(page.text(page.row('stpPlan', 'SP202')), /seat|مقعد|مقاعد/, 'nothing at all, and not the seats of the other');
+  // Nothing at all, and not the seats of the other; so too where one of them is not in the list.
+  const SEATS = /seat|مقعد|مقاعد/;
+  let page = await open(t, { first });
+  assert.doesNotMatch(page.text(page.row('stpPlan', 'SP202')), SEATS);
+  held.section_ids[1] = 9999;
+  page = await open(t, { first });
+  assert.doesNotMatch(page.text(page.row('stpPlan', 'SP202')), SEATS);
+  await page.press('section:SP202');
+  assert.deepEqual([both[0].free, menu(page)[0]], [4, AT_NINE]);
+  // One without a seat is enough to know that there is none.
+  Object.assign(both[0], { free: 0, full: true });
+  assert.equal(meta(await open(t, { first }), 'stpPlan', 'SP202').includes(IS_FULL), true);
 });
 
 seating('the plan says when a course meets, and its seats, once its section is sure', async (t) => {

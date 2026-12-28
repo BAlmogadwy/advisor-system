@@ -215,9 +215,13 @@ def test_a_number_the_page_does_not_say_is_not_known_any_more():
     assert taken() == {"M1": 5, "M2": 5, "M3": 5, "F1": 5}
     unread = section("M2", "", registered="?", serial="2")
     # One department's page leaves the day as it was, and the numbers of that day too.
-    read(page(section(registered="6"), unread, header=head(department="علوم الحاسب")))
+    done = read(page(section(registered="6"), unread, header=head(department="علوم الحاسب")))
     assert taken() == {"M1": 6, "M2": 5, "M3": 5, "F1": 5}
-    read(page(section(registered="7"), unread))
+    assert done["page"]["seats_unknown"] == 0
+    whole = page(section(registered="7"), unread)
+    # Whoever uploads it reads first how many numbers go.
+    assert college_page.preview(whole)["page"]["seats_unknown"] == 2
+    read(whole)
     assert taken() == {"M1": 7, "M2": None, "M3": None, "F1": 5}
 
 

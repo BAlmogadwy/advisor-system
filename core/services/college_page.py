@@ -429,6 +429,7 @@ def _summary(plan: _Plan) -> dict[str, Any]:
             "teachers_replaced": sum(_other_teacher(line, plan.names) for line in lines),
             "without_teacher": sum(not line.key for line in lines),
             "not_on_page": plan.not_on_page,
+            "seats_unknown": len(plan.outdated),
             "closed": [
                 {
                     "course_key": one.row.course_key,
