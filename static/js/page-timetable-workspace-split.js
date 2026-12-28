@@ -4804,7 +4804,7 @@ function openDeepRepairCandidateFromSlot(candidate, placementId) {
   RP.repair.busy = false;
   toggleRpanel(true);
   setRpanelTab('repair');
-  $('twsStatusHover').textContent = `Move optimisation ${candidate.deepRepairCandidateId} loaded. Review, approve, then apply from the repair panel.`;
+  $('twsStatusHover').textContent = REPAIR_WORDS.slotLoaded(candidate.deepRepairCandidateId);
   return true;
 }
 
@@ -4852,25 +4852,25 @@ async function applyDeepRepairCandidateFromSlot(candidate, placementId, cell = n
     return true;
   }
   const ok = await confirmRepairAction({
-    title: `Apply optimisation ${candidateId}`,
-    sub: 'This will move the selected section and apply the audited student reassignment for this slot.',
-    body: `<div class="tws-repair-panel">
+    title: REPAIR_WORDS.applyOne(candidateId),
+    sub: REPAIR_WORDS.slotSub,
+    body: String(safeHtml`<div class="tws-repair-panel">
       ${repairActionMetricsHtml(fullCandidate)}
       ${repairDecisionGateHtml(fullCandidate)}
       ${repairPreflightGateHtml(fullCandidate)}
       <div class="tws-repair-explain">
-        <div class="tws-repair-section-title">Direct slot optimisation</div>
-        <div class="tws-repair-explain-row"><b>Click target</b><span>${esc(repairCandidateWhen({ start_time: candidate.start, end_time: candidate.end, ...fullCandidate }))}${fullCandidate.room ? ` · ${esc(fullCandidate.room)}` : ''}</span></div>
-        <div class="tws-repair-explain-row"><b>Safety</b><span>The existing approval preflight and transactional apply checks will run before any write.</span></div>
-        <div class="tws-repair-explain-row"><b>Rollback</b><span>The optimisation remains rollbackable from the repair panel after apply.</span></div>
-        ${repairPairNote(fullCandidate) ? `<div class="tws-repair-explain-row"><b>Two sections</b><span>${esc(repairPairNote(fullCandidate))}</span></div>` : ''}
+        <div class="tws-repair-section-title">${REPAIR_WORDS.slotTitle}</div>
+        ${repairExplainRow(REPAIR_WORDS.slotTarget, `${repairCandidateWhen({ start_time: candidate.start, end_time: candidate.end, ...fullCandidate })}${fullCandidate.room ? ` · ${repairCode(fullCandidate.room)}` : ''}`)}
+        ${repairExplainRow(REPAIR_WORDS.safety, REPAIR_WORDS.slotSafety)}
+        ${repairExplainRow(REPAIR_WORDS.rollback, REPAIR_WORDS.slotRollback)}
+        ${repairPairNote(fullCandidate) ? repairExplainRow(REPAIR_WORDS.twoSections, repairPairNote(fullCandidate)) : ''}
       </div>
-    </div>`,
-    confirmLabel: 'Apply optimisation',
+    </div>`),
+    confirmLabel: REPAIR_WORDS.applyConfirm,
   });
   if (!ok) return true;
   if (cell) cell.classList.add('assist-loading');
-  $('twsStatusHover').textContent = `Applying optimisation ${candidateId}...`;
+  $('twsStatusHover').textContent = REPAIR_WORDS.slotApplying(candidateId);
   const runId = run?.run?.id;
   if (!runId) {
     if (cell) cell.classList.remove('assist-loading');
@@ -4906,7 +4906,7 @@ async function applyDeepRepairCandidateFromSlot(candidate, placementId, cell = n
   S.slotAssist.deepRepairRun = applied;
   await refreshAfterRepairMutation();
   clearSlotAssist();
-  $('twsStatusHover').textContent = `Optimisation ${candidateId} applied. Rollback is available from the repair panel.`;
+  $('twsStatusHover').textContent = REPAIR_WORDS.slotApplied(candidateId);
   notify.success(IS_AR ? 'تم تطبيق الإصلاح' : `Optimisation ${candidateId} applied`);
   if (RP.open) renderRpanel();
   return true;
@@ -7173,7 +7173,7 @@ function _renderCapacityNow(body, boards) {
 function parseRepairBlockedIds(raw) {
   const seen = new Set();
   return String(raw || '')
-    .split(/[\s,;]+/)
+    .split(/[\s,;،؛]+/)
     .map(v => v.trim())
     .filter(Boolean)
     .map(v => Number.parseInt(v, 10))
@@ -7207,20 +7207,551 @@ function bestRepairCandidate(run) {
   return (run?.candidates || []).find(c => c.status === 'feasible') || null;
 }
 
+/* ── The repair panel's words ──────────────────────────────────
+   The panel ("Analyse move"), its questions and the whole-board plan, in both
+   languages. A count follows its word in Arabic, so no number takes a wrong
+   plural. What a text isolates (a code, a time) repairHtml draws in <bdi>. */
+const repairCount = (arabic, english) => (IS_AR ? n => `${arabic}: ${n}` : english);
+const REPAIR_WORDS = {
+  // The form
+  noRoom: IS_AR ? 'بلا قاعة' : 'No room',
+  conservative: IS_AR ? 'متحفظ' : 'Conservative',
+  balanced: IS_AR ? 'متوازن' : 'Balanced',
+  simulation: IS_AR ? 'محاكاة' : 'Simulation',
+  simulationOnly: IS_AR ? 'محاكاة فقط' : 'Simulation only',
+  oneSession: IS_AR ? 'اللقاء المحدد فقط' : 'Selected session only',
+  allSessions: IS_AR ? 'كل اللقاءات مع المعمل' : 'All sessions + lab',
+  lecturesOnly: IS_AR ? 'المحاضرات فقط' : 'Lectures only',
+  blockedIds: IS_AR ? 'أرقام الطلاب العالقين (اختياري)، بينها فواصل' : 'Optional blocked student IDs, separated by commas',
+  analysing: IS_AR ? 'جارٍ التحليل…' : 'Analysing...',
+  analyse: IS_AR ? 'تحليل النقل' : 'Analyse move',
+  // The number boxes
+  feasible: IS_AR ? 'خيارات ممكنة' : 'Feasible',
+  untested: IS_AR ? 'خيارات لم تُختبر' : 'Not tested',
+  recovered: IS_AR ? 'لم يعودوا عالقين' : 'Recovered',
+  lost: IS_AR ? 'مقررات تُفقد' : 'Lost',
+  moved: IS_AR ? 'طلاب يُنقلون' : 'Moved',
+  unresolved: IS_AR ? 'ما زالوا عالقين' : 'Unresolved',
+  mode: IS_AR ? 'الوضع' : 'Mode',
+  // An analysis, and one of its options
+  best: IS_AR ? id => `أفضل خيار: ${ltrIsolate(id)}` : id => `Best candidate ${id}`,
+  appliedOne: IS_AR ? id => `تم التطبيق: ${ltrIsolate(id)}` : id => `Applied ${id}`,
+  rolledBackOne: IS_AR ? id => `تم الاسترجاع: ${ltrIsolate(id)}` : id => `Rolled back ${id}`,
+  cached: IS_AR ? 'نتيجة محفوظة من تحليل سابق' : 'Cached result reused',
+  runReport: IS_AR ? 'تقرير التحليل' : 'Run report',
+  rollbackApplied: IS_AR ? 'استرجاع ما قبل الإصلاح' : 'Rollback applied repair',
+  applied: IS_AR ? 'تم التطبيق' : 'Applied',
+  approved: IS_AR ? 'تم الاعتماد' : 'Approved',
+  rolledBack: IS_AR ? 'تم الاسترجاع' : 'Rolled back',
+  lossBlocked: IS_AR ? 'مرفوض: مقررات تُفقد' : 'Loss blocked',
+  notTested: IS_AR ? 'لم يُختبر' : 'Not tested',
+  rejected: IS_AR ? 'مرفوض' : 'Rejected',
+  inRoom: IS_AR ? room => `القاعة ${ltrIsolate(room)} · ` : room => `Room ${room} · `,
+  changeRows: repairCount('سجلات تغيير الطلاب', n => `${n} audited student change row(s)`),
+  details: IS_AR ? 'التفاصيل' : 'Details',
+  report: IS_AR ? 'التقرير' : 'Report',
+  approve: IS_AR ? 'اعتماد' : 'Approve',
+  apply: IS_AR ? 'تطبيق' : 'Apply',
+  fromTo: IS_AR
+    ? (before, after) => (before && after ? `من ${before} إلى ${after}` : after ? `تسجيل جديد في ${after}` : before ? `خروج من ${before}` : 'بلا شعبة')
+    : (before, after, arrow = '→', none = '—') => `${before || 'new'} ${arrow} ${after || none}`,
+  // Its states
+  counted: IS_AR ? (what, n) => `${what}: ${n}` : (what, n) => `${what} ${n}`,
+  decision: IS_AR ? state => `القرار: ${state}` : state => `Decision ${state}`,
+  preflightIs: IS_AR ? state => `الفحص المسبق: ${state}` : state => `Preflight ${state}`,
+  rollbackIs: IS_AR ? state => `الاسترجاع: ${state}` : state => `Rollback ${state}`,
+  runIs: IS_AR ? state => `التحليل: ${state}` : state => `Run ${state}`,
+  approvalReady: IS_AR ? 'جاهز للاعتماد' : 'approval ready',
+  approvalBlocked: IS_AR ? 'الاعتماد موقوف' : 'approval blocked',
+  applyReady: IS_AR ? 'جاهز للتطبيق' : 'apply ready',
+  applyBlocked: IS_AR ? 'التطبيق موقوف' : 'apply blocked',
+  rerun: IS_AR ? 'يلزم تحليل جديد' : 're-run required',
+  snapshotMatch: IS_AR ? 'لم تتغير البيانات منذ التحليل' : 'snapshot match',
+  fingerprintMatch: IS_AR ? 'لم تتغير البيانات منذ التحليل' : 'fingerprint match',
+  fingerprintChanged: IS_AR ? 'تغيّرت البيانات منذ التحليل' : 'fingerprint changed',
+  status: IS_AR ? 'الحالة' : 'Status',
+  skipped: IS_AR ? 'لم يُجرَ' : 'Skipped',
+  preflightTitle: IS_AR ? 'الفحص المسبق للوضع الحالي' : 'Current-state preflight',
+  rollbackTitle: IS_AR ? 'جاهزية الاسترجاع' : 'Rollback readiness',
+  freshnessTitle: IS_AR ? 'حداثة التحليل' : 'Run freshness',
+  timelineTitle: IS_AR ? 'سجل الإصلاح' : 'Audit timeline',
+  timelineCut: IS_AR ? 'السجل مختصر' : 'log list truncated',
+  // Its rank, its search and the requests behind it
+  rank: repairCount('الترتيب', n => `Rank ${n}`),
+  rankingTitle: IS_AR ? 'أسباب الترتيب' : 'Ranking evidence',
+  reason: IS_AR ? 'السبب' : 'Reason',
+  criterion: IS_AR ? (sense, value) => `${ltrIsolate(value)} (${sense})` : (sense, value) => `${sense} ${value}`,
+  candidates: IS_AR ? (some, all) => `الخيارات: ${some}/${all}` : (some, all) => `${some}/${all} candidates`,
+  solved: repairCount('خيارات حُسبت', n => `${n} solved`),
+  ms: IS_AR ? n => `${n} ملّي ثانية` : n => `${n} ms`,
+  budget: IS_AR ? n => `المهلة: ${n} ثانية` : n => `${n}s budget`,
+  untestedInTime: repairCount('لم تُختبر (انتهى الوقت)', n => `${n} not tested (time ran out)`),
+  demandTitle: IS_AR ? 'الطلبات العالقة' : 'Blocked demand',
+  activeRequests: repairCount('طلبات قائمة', n => `${n} active request${n === 1 ? '' : 's'}`),
+  explicitRequests: repairCount('أُدخلت يدوياً', n => `explicit ${n}`),
+  scenarioRequests: repairCount('من السيناريو', n => `scenario ${n}`),
+  alreadyRegistered: repairCount('مسجلون من قبل', n => `${n} already registered`),
+  registered: IS_AR ? 'مسجل من قبل' : 'already registered',
+  ignored: repairCount('مستبعدة', n => `${n} ignored`),
+  cascade: IS_AR ? 'تغيير بالتتابع' : 'Cascade',
+  courseCount: repairCount('المقررات', n => `${n} courses`),
+  cascadeStudents: repairCount('طلاب تتغير لهم عدة مقررات', n => `${n} multi-course student${n === 1 ? '' : 's'}`),
+  rejectedTitle: IS_AR ? 'مرفوض قبل الحساب' : 'Rejected before solver',
+  unresolvedTitle: IS_AR ? 'لماذا بقوا عالقين' : 'Unresolved reason',
+  eligibilityTitle: IS_AR ? 'فحص الأهلية' : 'Eligibility checks',
+  stagesTitle: IS_AR ? 'مراحل الحساب' : 'Objective stages',
+  stage: IS_AR
+    ? (value, ms, branches) => `القيمة ${ltrIsolate(value)} · ${ms} ملّي ثانية · التفرعات ${branches}`
+    : (value, ms, branches) => `${value} · ${ms} ms · ${branches} branches`,
+  // How the solver worked
+  flowArcs: repairCount('مسارات التدفق', n => `${n} flow arcs`),
+  relaxed: repairCount('طلاب يمكن نقلهم', n => `${n} relaxed`),
+  patterns: repairCount('الأنماط', n => `${n} patterns`),
+  hints: repairCount('التلميحات', n => `${n} hints`),
+  strategyTitle: IS_AR ? 'طريقة الحساب' : 'Solver strategy',
+  activeVars: repairCount('المتغيرات المستخدمة', n => `${n} active vars`),
+  studentVars: repairCount('المتغيرات لكل طالب وحده', n => `${n} student vars baseline`),
+  budgetTitle: IS_AR ? 'مهلة الحساب' : 'Solver budget',
+  candidateBudget: IS_AR ? n => `للخيار الواحد: ${n} ثانية` : n => `${n}s candidate budget`,
+  stageBudget: IS_AR ? n => `للمرحلة الواحدة: ${n} ثانية` : n => `${n}s per stage`,
+  runtime: IS_AR ? n => `زمن الحساب: ${n} ملّي ثانية` : n => `${n} ms runtime`,
+  proved: IS_AR ? 'نتيجة مثبتة' : 'proved',
+  bounded: IS_AR ? 'أفضل ما وُجد في المهلة' : 'bounded result',
+  warmTitle: IS_AR ? 'البدء من الوضع الحالي' : 'Warm start',
+  used: IS_AR ? 'مستخدم' : 'Used',
+  notUsed: IS_AR ? 'غير مستخدم' : 'Not used',
+  stableProfiles: repairCount('أنماط بلا تغيير', n => `${n} stable profiles`),
+  currentAssignments: repairCount('الشعب الحالية', n => `${n} current assignments`),
+  flowTitle: IS_AR ? 'اختصار التدفق الأقل كلفة' : 'Min-cost flow shortcut',
+  studentCount: repairCount('الطلاب', n => `${n} students`),
+  sectionCount: repairCount('الشعب', n => `${n} sections`),
+  arcs: repairCount('المسارات', n => `${n} arcs`),
+  lnsTitle: IS_AR ? `البحث المحدود (${ltrIsolate('LNS')})` : 'Bounded LNS fallback',
+  neighbourhood: IS_AR ? 'مجموعة طلاب' : 'neighbourhood',
+  vars: repairCount('المتغيرات', n => `${n} vars`),
+  recoveredCount: repairCount('لم يعودوا عالقين', n => `${n} recovered`),
+  fixed: repairCount('طلاب ثابتون', n => `${n} fixed`),
+  attempts: repairCount('المحاولات', n => `${n} attempts`),
+  cascadeTitle: IS_AR ? 'أثر التغيير بالتتابع' : 'Cascade impact',
+  multiCourse: IS_AR ? 'تغيير عدة مقررات بالتتابع' : 'Multi-course cascade',
+  direct: IS_AR ? 'إصلاح مباشر' : 'Direct repair',
+  touchedCourses: repairCount('المقررات المتأثرة', n => `${n} touched courses`),
+  requiredChanges: repairCount('التغييرات اللازمة', n => `${n} required changes`),
+  courses: IS_AR ? 'المقررات' : 'Courses',
+  compressionTitle: IS_AR ? 'جمع الطلاب المتشابهين' : 'Profile compression',
+  profileCount: repairCount('الأنماط', n => `${n} profiles`),
+  fewerVars: repairCount('متغيرات أقل', n => `${n} fewer vars later`),
+  profileSolver: IS_AR ? 'استُخدم الحساب بالأنماط' : 'profile solver used',
+  profileStudents: repairCount('الطلاب', n => `${n} student${n === 1 ? '' : 's'}`),
+  conflictTitle: IS_AR ? 'قيود التعارض' : 'Conflict constraints',
+  conflictEdges: repairCount('أزواج متعارضة', n => `${n} conflict edges`),
+  grouped: repairCount('قيود جماعية', n => `${n} grouped`),
+  pairwise: repairCount('قيود ثنائية', n => `${n} pairwise`),
+  limitReached: IS_AR ? 'بلغ الحد الأعلى' : 'limit reached',
+  // The questions before approve, apply and rollback
+  repairOne: IS_AR ? id => `الإصلاح ${ltrIsolate(id)}` : id => `Repair ${id}`,
+  noChanges: IS_AR ? 'لا يغيّر هذا الخيار شعبة أي طالب.' : 'No student changes were proposed for this candidate.',
+  confirmTitle: IS_AR ? 'تأكيد الإصلاح' : 'Confirm repair action',
+  confirm: IS_AR ? 'تأكيد' : 'Confirm',
+  cancel: IS_AR ? 'إلغاء' : 'Cancel',
+  close: IS_AR ? 'إغلاق' : 'Close',
+  twoSections: IS_AR ? 'شعبتان' : 'Two sections',
+  bothMove: IS_AR ? 'تُنقل الشعبتان معاً، والاسترجاع يعيدهما معاً.' : 'Both sections move together, and Rollback restores both.',
+  safety: IS_AR ? 'الأمان' : 'Safety',
+  rollback: IS_AR ? 'الاسترجاع' : 'Rollback',
+  approveOne: IS_AR ? id => `اعتماد الإصلاح ${ltrIsolate(id)}` : id => `Approve repair ${id}`,
+  approveSub: IS_AR ? 'يتحقق الاعتماد من الجدول الحالي ومن شعب الطلاب قبل أن يُتاح التطبيق.' : 'Approval validates current timetable and student assignments before enabling apply.',
+  approveGate: IS_AR ? 'قبل الاعتماد' : 'Approval gate',
+  preflight: IS_AR ? 'الفحص المسبق' : 'Preflight',
+  approvePreflight: IS_AR ? 'يُعاد الآن فحص موعد الشعبة والقاعة وشعب الطلاب.' : 'Placement, room feasibility, and student assignment state will be rechecked now.',
+  approveNoWrite: IS_AR ? 'لا يغيّر الاعتماد شيئاً في الجدول ولا في التسجيل.' : 'No timetable or registration write happens during approval.',
+  approvalNotes: IS_AR ? 'ملاحظات الاعتماد (اختياري)' : 'Approval notes',
+  applyOne: IS_AR ? id => `تطبيق الإصلاح ${ltrIsolate(id)}` : id => `Apply optimisation ${id}`,
+  applySub: IS_AR ? 'يُحفظ نقل الشعبة وما يلزمه من تغيير شعب الطلاب.' : 'This writes the section move and audited student assignment changes.',
+  applyWrite: IS_AR ? 'ما الذي يُحفظ' : 'Controlled write',
+  transaction: IS_AR ? 'دفعة واحدة' : 'Transaction',
+  applyTogether: IS_AR ? 'تُطبَّق تغييرات الجدول وشعب الطلاب معاً.' : 'Timetable and student assignment changes are applied together.',
+  applyRollback: IS_AR ? 'يبقى الاسترجاع متاحاً ما لم تُغيَّر يدوياً شعب الطلاب التي وضعها الإصلاح.' : 'Rollback stays available as long as repair-owned assignments are not manually changed.',
+  applyConfirm: IS_AR ? 'تطبيق الإصلاح' : 'Apply optimisation',
+  rollbackOne: IS_AR ? id => `استرجاع ما قبل الإصلاح ${ltrIsolate(id)}` : id => `Rollback repair ${id}`,
+  rollbackConfirm: IS_AR ? 'استرجاع ما قبل الإصلاح' : 'Rollback repair',
+  rollbackSub: IS_AR ? 'تعود الشعبة إلى موعدها السابق، ويُلغى ما غيّره الإصلاح في شعب الطلاب.' : 'This restores the original placement and reverses repair-owned assignment changes.',
+  rollbackSafety: IS_AR ? 'أمان الاسترجاع' : 'Rollback safety',
+  ownership: IS_AR ? 'تغييرات الإصلاح وحدها' : 'Ownership check',
+  ownershipRule: IS_AR ? 'لا يُسترجع إلا ما غيّره هذا الإصلاح في شعب الطلاب.' : 'Only assignments written by this repair run are rolled back.',
+  manualEdits: IS_AR ? 'التعديلات اليدوية' : 'Manual edits',
+  manualEditsRule: IS_AR ? 'إذا غُيّرت يدوياً شعبة طالب وضعها الإصلاح، يتوقف الاسترجاع للمراجعة.' : 'If a repair-owned assignment was changed manually, rollback stops for review.',
+  // An option pressed on the board
+  slotLoaded: IS_AR ? id => `تم تحميل الإصلاح ${ltrIsolate(id)}. راجعه في لوحة الإصلاح، ثم اعتمده وطبّقه منها.` : id => `Move optimisation ${id} loaded. Review, approve, then apply from the repair panel.`,
+  slotSub: IS_AR ? 'تُنقل الشعبة المحددة، ويُطبَّق ما حُسب لهذه الخانة من تغيير شعب الطلاب.' : 'This will move the selected section and apply the audited student reassignment for this slot.',
+  slotTitle: IS_AR ? 'إصلاح من الخانة مباشرة' : 'Direct slot optimisation',
+  slotTarget: IS_AR ? 'الخانة المختارة' : 'Click target',
+  slotSafety: IS_AR ? 'تُجرى فحوص الاعتماد والتطبيق كلها قبل أي حفظ.' : 'The existing approval preflight and transactional apply checks will run before any write.',
+  slotRollback: IS_AR ? 'يبقى الاسترجاع متاحاً من لوحة الإصلاح بعد التطبيق.' : 'The optimisation remains rollbackable from the repair panel after apply.',
+  slotApplying: IS_AR ? id => `جارٍ تطبيق الإصلاح ${ltrIsolate(id)}…` : id => `Applying optimisation ${id}...`,
+  slotApplied: IS_AR ? id => `تم تطبيق الإصلاح ${ltrIsolate(id)}. الاسترجاع متاح من لوحة الإصلاح.` : id => `Optimisation ${id} applied. Rollback is available from the repair panel.`,
+  // The whole-board plan
+  planTitle: IS_AR ? 'خطة إصلاح الطلاب غير المحلولين' : 'Global unresolved-student repair',
+  planSub: IS_AR ? 'خطة للسيناريو كله من إصلاحات محسوبة على طلابه' : 'Scenario-level plan using actual student repair runs',
+  planAbout: IS_AR ? 'خطة إصلاح للسيناريو كله' : 'Global unresolved-student repair plan',
+  planIntro: IS_AR ? 'تُبنى الخطة من طلبات السيناريو الحالية، ولا يُطبَّق شيء قبل اعتمادها. هدفها الأول تقليل عدد الطلاب العالقين.' : 'Build an approval-first plan from current scenario demand. The primary objective is to reduce unresolved students.',
+  maxPlacements: IS_AR ? 'أقصى عدد للشعب' : 'Max placements',
+  solverSeconds: IS_AR ? 'ثواني الحساب' : 'Solver seconds',
+  courseKeys: IS_AR ? 'رموز المقررات (اختياري)، بينها فواصل' : 'Optional course keys, separated by commas',
+  planHint: IS_AR ? 'اترك المقررات فارغة ليختار النظام أكثرها طلاباً عالقين. لا يُطبَّق شيء إلا بعد الاعتماد والفحص المسبق.' : 'Leave courses blank to let the system choose unresolved-student hotspots. Apply still requires approval and guarded preflight.',
+  newPlan: IS_AR ? 'خطة جديدة' : 'New plan',
+  buildPlan: IS_AR ? 'بناء الخطة' : 'Build plan',
+  approvePlan: IS_AR ? 'اعتماد الخطة' : 'Approve plan',
+  applyPlan: IS_AR ? 'تطبيق الخطة' : 'Apply plan',
+  rollbackPlan: IS_AR ? 'استرجاع ما قبل الخطة' : 'Rollback plan',
+  scenarioFirst: IS_AR ? 'اختر سيناريو أولاً' : 'Select a scenario first',
+  before: IS_AR ? 'العالقون الآن' : 'Scenario unresolved',
+  after: IS_AR ? 'العالقون بعد الخطة' : 'After plan',
+  studentsRecovered: IS_AR ? 'لم يعودوا عالقين' : 'Students recovered',
+  existingLost: IS_AR ? 'مقررات تُفقد' : 'Existing lost',
+  items: IS_AR ? 'بنود الخطة' : 'Items',
+  objective: IS_AR ? 'الهدف: الطلاب العالقون' : 'Objective: unresolved students',
+  selectedOf: IS_AR ? (some, all) => `إصلاحات مختارة: ${some} (عمليات البحث: ${all})` : (some, all) => `${some} selected from ${all} scans`,
+  searchesOf: IS_AR ? (some, all) => `عمليات البحث المكتملة: ${some} من ${all}` : (some, all) => `${some} of ${all} searches checked`,
+  searchesFailed: repairCount('عمليات بحث لم تكتمل', n => `${n} search${n === 1 ? '' : 'es'} could not finish`),
+  optionsUntested: repairCount('خيارات لم تُختبر (انتهى الوقت)', n => `${n} option${n === 1 ? '' : 's'} not tested (time ran out)`),
+  pairItems: repairCount('بنود تنقل شعبتين', n => `${n} item${n === 1 ? '' : 's'} move${n === 1 ? 's' : ''} two sections`),
+  approvalRequired: IS_AR ? 'يلزم الاعتماد' : 'approval required',
+  crossBoard: IS_AR ? 'التعارض بين اللوحات للعلم فقط' : 'cross-board diagnostic only',
+  skippedTitle: IS_AR ? 'إصلاحات تُركت' : 'Skipped opportunities',
+  noItems: IS_AR
+    ? 'لا يوجد إصلاح جاهز للتطبيق في الشعب التي فُحصت. افحص شعباً أكثر، أو استخدم «تحسين الحالي» لتقليل الطلاب العالقين في السيناريو كله.'
+    : 'No apply-ready repair items were found for the scanned actual unresolved-student hotspots. Try a wider scan or use Optimise current for scenario-level unresolved-student improvement.',
+  placement: IS_AR ? id => `اللقاء ${ltrIsolate(id)}` : id => `Placement ${id}`,
+  course: IS_AR ? 'المقرر' : 'Course',
+  movesToo: IS_AR ? section => `ينقل ${section} أيضاً` : section => `Moves ${section} too`,
+  anotherSection: IS_AR ? 'شعبة أخرى' : 'another section',
+  changes: IS_AR ? 'تغييرات الشعب' : 'Changes',
+  itemRecovered: repairCount('طلاب لم يعودوا عالقين بهذا البند', n => `${n} distinct target student sample(s) recovered in this item.`),
+  // Its building
+  building: IS_AR ? 'جارٍ بناء الخطة' : 'Building the plan',
+  buildingHow: IS_AR
+    ? 'تُفحص كل شعبة مختارة بطريقتين: اللقاء وحده، ثم محاضراتها كلها معاً. وتدخل في ذلك الإصلاحات التي تنقل شعبتين، وتُجرَّب الإصلاحات المختارة معاً قبل عرضها.'
+    : 'Every picked section is checked two ways: the meeting alone, and all its lectures together. Repairs that move two sections are included, and the chosen repairs are tried together before you see them.',
+  someOf: IS_AR ? (some, all) => `${some} من ${all}` : (some, all) => `${some} of ${all}`,
+  searchesDone: IS_AR ? 'عمليات بحث مكتملة' : 'Searches checked',
+  choosing: IS_AR ? 'جارٍ اختيار الشعب التي ستُفحص…' : 'Choosing the sections to check…',
+  trying: IS_AR ? 'جارٍ تجربة الإصلاحات المختارة معاً…' : 'Checking the chosen repairs together…',
+  checking: IS_AR
+    ? (section, how, some, all) => `جارٍ فحص ${ltrIsolate(section)}، ${how} (${some} من ${all})…`
+    : (section, how, some, all) => `Checking ${section}, ${how} (${some} of ${all})…`,
+  tooLong: IS_AR ? 'استغرق بناء الخطة وقتاً أطول من المسموح به.' : 'The plan took too long to build.',
+  notBuilt: IS_AR
+    ? why => `تعذّر بناء الخطة. راجع حالة السيناريو ثم حاول مرة أخرى.${why ? ` السبب: ${why}` : ''}`
+    : why => `The plan could not be built${why ? `: ${why}` : ''}. Check the current scenario state and try again.`,
+  planFailed: IS_AR ? 'فشل بناء خطة الإصلاح' : 'Global repair plan failed',
+  planReady: IS_AR ? 'خطة الإصلاح جاهزة' : 'Global repair plan ready',
+  planApproveFailed: IS_AR ? 'فشل اعتماد خطة الإصلاح' : 'Global repair approval failed',
+  planApproved: IS_AR ? 'تم اعتماد خطة الإصلاح' : 'Global repair plan approved',
+  planApplyFailed: IS_AR ? 'فشل تطبيق خطة الإصلاح' : 'Global repair apply failed',
+  planApplied: IS_AR ? 'تم تطبيق خطة الإصلاح' : 'Global repair plan applied',
+  planRollbackFailed: IS_AR ? 'فشل استرجاع ما قبل خطة الإصلاح' : 'Global repair rollback failed',
+  planRolledBack: IS_AR ? 'تم استرجاع ما قبل خطة الإصلاح' : 'Global repair plan rolled back',
+  // The questions before the plan is applied or rolled back
+  planApplyTitle: IS_AR ? 'تطبيق خطة الإصلاح' : 'Apply global repair plan',
+  planApplySub: IS_AR ? 'تُطبَّق البنود المعتمدة كلها، وتُحفظ تغييرات الجدول وشعب الطلاب.' : 'This applies all approved repair items and writes timetable/student assignment changes.',
+  planWrite: IS_AR ? 'ما الذي يُحفظ' : 'Controlled global write',
+  planTarget: IS_AR ? 'الهدف الأول' : 'Primary target',
+  planTargetRule: IS_AR ? 'تقليل عدد الطلاب العالقين بإصلاحات حديثة معتمدة.' : 'Reduce unresolved students using fresh approved repair runs.',
+  planSafetyRule: IS_AR ? 'يُفحص كل بند من جديد قبل حفظه.' : 'Each item uses the existing candidate preflight before write.',
+  planPairRule: IS_AR ? 'بعض البنود تنقل شعبتين معاً، والاسترجاع يعيدهما معاً.' : 'Some items move two sections together; Rollback restores both.',
+  planRollbackTitle: IS_AR ? 'استرجاع ما قبل خطة الإصلاح' : 'Rollback global repair plan',
+  planRollbackSub: IS_AR ? 'يُلغى ما حفظته الخطة، من آخره إلى أوله.' : 'This rolls back the repair-owned writes in reverse order.',
+  planOwnership: IS_AR ? 'تغييرات الخطة وحدها' : 'Ownership',
+  planOwnershipRule: IS_AR ? 'لا يُسترجع إلا ما حفظته هذه الخطة.' : 'Only changes written by this global repair plan are rolled back.',
+};
+
+/* What the server says to this panel, on the Arabic page: its codes and its
+   sentences, each by its exact text. They stay English in the server and in
+   what it stores (core/services/timetable_repair.py and the services it asks);
+   tests/test_timetable_repair_arabic.py collects them there and fails when one
+   has no Arabic here. */
+const REPAIR_SAID_AR = {
+  // States
+  safe: 'آمن', caution: 'يحتاج إلى مراجعة', blocked: 'موقوف', fresh: 'حديث', stale: 'قديم', not_applicable: 'لا ينطبق', ready: 'جاهز',
+  passed: 'ناجح', failed: 'فشل', informational: 'للعلم', pending: 'قيد الانتظار', running: 'قيد التنفيذ', completed: 'مكتمل', cancelled: 'أُلغي',
+  approved: 'تم الاعتماد', rejected: 'مرفوض', applied: 'تم التطبيق', rolled_back: 'تم الاسترجاع', skipped: 'متروك', Skipped: 'متروك', SKIPPED: 'متروك',
+  draft: 'مسودة', building: 'قيد البناء', empty: 'لا إصلاحات جاهزة',
+  // The solver's answer
+  optimal: 'الحل الأمثل', feasible: 'حل ممكن', infeasible: 'لا حل', model_invalid: 'مسألة غير صالحة', unknown: 'غير معروف', not_solved: 'لم يُحل',
+  'Not solved': 'لم يُحل', solver_unavailable: 'المحرك غير متاح', data_unavailable: 'لا بيانات كافية', data_invalid: 'بيانات غير صالحة',
+  too_large: 'أكبر من حد الحساب', budget_exhausted: 'انتهى الوقت', candidate_solver_error: 'خطأ في الحساب', candidate_worker_error: 'خطأ في الحساب',
+  not_run_readonly_phase: 'لم يُحسب', not_run: 'لم يُحسب', rejected_before_solver: 'مرفوض قبل الحساب',
+  // How it was found
+  min_cost_flow: 'التدفق الأقل كلفة', profile_pattern_cp_sat: `أنماط الطلاب (${ltrIsolate('CP-SAT')})`,
+  large_neighbourhood_cp_sat: `بحث محدود (${ltrIsolate('LNS')})`, student_level_cp_sat: `لكل طالب وحده (${ltrIsolate('CP-SAT')})`,
+  not_tested: 'لم يُختبر', solver: 'المحرك', 'solver hint': 'تلميح للمحرك',
+  current_assignment_cp_sat_hint: 'تلميحات من الشعب الحالية', profile_current_pattern_cp_sat_hint: 'تلميحات من أنماط الطلاب الحالية',
+  hint_api_unavailable_or_rejected: 'المحرك لا يقبل التلميحات', profile_solver_used: 'استُخدم الحساب بالأنماط',
+  not_simple_one_course_case: 'ليست حالة بسيطة بمقرر واحد', single_course_capacity_min_cost_flow: 'مقاعد مقرر واحد',
+  'simple one-course cases only': 'للحالات البسيطة بمقرر واحد فقط', not_applicable_to_selected_solver: 'لا ينطبق على الطريقة المستخدمة',
+  min_cost_flow_used: 'استُخدم التدفق الأقل كلفة', not_needed: 'لم يُحتج إليه', 'not needed': 'لم يُحتج إليه',
+  no_feasible_bounded_neighbourhood: 'لا حل في المجموعات التي جُرّبت', in_memory_then_audited_bulk_persist: 'حساب ثم حفظ النتائج دفعة واحدة',
+  target_course_direct: 'طلاب المقرر المطلوب', capacity_pressure: 'الشعب شبه الممتلئة', target_conflict_frontier: 'المتعارضون مع المقرر المطلوب',
+  multi_course_frontier: 'طلاب عدة مقررات', whole_component_capped: 'أكبر مجموعة مسموح بها', blocked_only: 'الطلاب العالقون وحدهم',
+  'blocked students plus students currently occupying the target course': 'الطلاب العالقون ومن يدرسون المقرر المطلوب الآن',
+  'students occupying target-course sections with limited remaining capacity': 'طلاب شعب المقرر المطلوب التي قلّت مقاعدها',
+  'students in sections that overlap candidate target-course options': 'طلاب الشعب التي تتعارض مع شعب المقرر المطلوب',
+  'multi-course students most likely to participate in a cascade': 'طلاب عدة مقررات، وهم الأقرب إلى التغيير بالتتابع',
+  'largest bounded component allowed by interactive limits': 'أكبر مجموعة تسمح بها حدود الحساب',
+  'blocked students only; no existing student movement': 'الطلاب العالقون وحدهم، بلا نقل لأي طالب مسجل',
+  'incumbent changed students plus blocked target-course demand': 'من غيّرهم أفضل حل حتى الآن والطلاب العالقون',
+  'incumbent changed students plus current target-course occupants': 'من غيّرهم أفضل حل حتى الآن ومن يدرسون المقرر المطلوب الآن',
+  current_section_missing_from_options: 'شعبة حالية ليست بين الخيارات', variable_limit_exceeded: 'تجاوز حد المتغيرات',
+  fixed_occupancy_exceeds_capacity: 'الطلاب الثابتون أكثر من المقاعد', conflict_edge_limit_exceeded: 'تجاوز حد التعارضات',
+  current_assignment_variable_missing: 'شعبة حالية غير موجودة في الحساب', solver_status_not_feasible: 'لم يجد المحرك حلاً',
+  // Its goals, in order, and the criteria of the rank
+  min: 'الأقل أفضل', max: 'الأكثر أفضل', ranking: 'الترتيب', exact_repair_lexicographic: 'ترتيب بالإصلاح الدقيق', preview_fallback_lexicographic: 'ترتيب بالأثر المتوقع',
+  maximize_blocked_recovery: 'أكبر عدد من الطلاب الذين لم يعودوا عالقين', maximize_requested_course_recovery: 'تسجيل أكبر عدد من المقررات المطلوبة', minimize_moved_students: 'نقل أقل عدد من الطلاب',
+  minimize_section_changes: 'أقل تغيير في الشعب', minimize_timetable_quality_penalty: 'أقل نقص في جودة الجدول', protect_existing: 'مقررات مسجلة تُفقد', minimize_unresolved: 'طلاب ما زالوا عالقين',
+  recover_blocked: 'طلاب لم يعودوا عالقين', recover_requested_courses: 'مقررات مطلوبة تحققت', minimize_quality_penalty: 'نقص جودة الجدول',
+  minimize_unresolved_students_delta: 'تغيّر عدد الطلاب العالقين', minimize_unresolved_courses_delta: 'تغيّر عدد الطلبات العالقة',
+  maximize_newly_unblocked_students: 'طلاب لم يعودوا عالقين', maximize_improved_students: 'طلاب يتحسّن وضعهم', avoid_worsened_students: 'طلاب يسوء وضعهم',
+  avoid_newly_blocked: 'طلاب يصبحون عالقين', avoid_clash_increase: 'تعارضات زائدة', quick_critical: 'التعارضات الحرجة', quick_warning: 'التحذيرات', quick_impact: 'مقدار الأثر',
+  'Keeps existing registrations protected and leaves no blocked students unresolved.': 'يحفظ التسجيل الحالي كله، ولا يبقى طالب عالقاً.',
+  'Requires no existing-student section movement.': 'لا ينقل أي طالب مسجل إلى شعبة أخرى.',
+  'Best lexicographic balance of protection, recovery and disruption.': 'أفضل موازنة بين حفظ التسجيل وتقليل الطلاب العالقين وقلة التغيير.',
+  'Rejected before solver by hard feasibility checks.': 'مرفوض قبل الحساب لمخالفته القيود الأساسية.',
+  'Student repair solver did not produce an applicable solution.': 'لم يجد الحساب حلاً يمكن تطبيقه.',
+  'Ranked by preview impact because no exact solved repair metrics were available.': 'رُتّب بالأثر المتوقع لعدم وجود نتيجة دقيقة.',
+  // A student's change, and the requests
+  unchanged: 'بلا تغيير', moved_section: 'نقل إلى شعبة أخرى', newly_registered: 'تسجيل جديد', unresolved: 'ما زال عالقاً', lost_course: 'مقرر يُفقد', locked: 'مقفل',
+  explicit_request: 'طلب مُدخل', explicit_student_id: 'رقم مُدخل', scenario_course_demand: 'طلبات السيناريو', split_repair_panel: 'لوحة الإصلاح',
+  manual_repair_panel: 'أُدخل في لوحة الإصلاح', manual_request: 'طلب مُدخل يدوياً', manual_blocked_student_list: 'قائمة مُدخلة يدوياً', scenario_request_rows_target_course: 'طلب المقرر في السيناريو',
+  normal: 'عادي', manual_approval: 'تلزمه موافقة', special_case: 'حالة خاصة', cannot_move: 'لا يُنقل', graduating: 'متوقع تخرجه', fixed: 'ثابت', priority_minimise_disruption: 'أقل تغيير ممكن',
+  // Why an option cannot be approved, or needs care
+  UNKNOWN: 'سبب غير معروف', REPAIR_SIMULATION_ONLY: 'محاكاة فقط', REPAIR_CANDIDATE_NOT_FEASIBLE: 'غير ممكن', REPAIR_CANDIDATE_NOT_SOLVED: 'لم يُحل',
+  REPAIR_CANDIDATE_NOT_TESTED: 'لم يُختبر (انتهى الوقت)', REPAIR_MOVES_ANOTHER_SECTION: 'ينقل شعبة أخرى أيضاً', REPAIR_PARTNER_NOT_FULLY_CHECKED: 'الشعبة الأخرى لم تُفحص كاملة',
+  REPAIR_EXISTING_LOSS_BLOCKED: 'مقررات مسجلة تُفقد', REPAIR_NO_STUDENT_CHANGES: 'لا تغيير لأي طالب', REPAIR_ALREADY_APPLIED: 'سبق تطبيقه', REPAIR_ALREADY_ROLLED_BACK: 'سبق استرجاعه',
+  REPAIR_UNRESOLVED_REMAIN: 'يبقى طلاب عالقون', REPAIR_MOVES_EXISTING_STUDENTS: 'ينقل طلاباً مسجلين', REPAIR_MULTI_COURSE_CASCADE: 'يغيّر عدة مقررات بالتتابع', REPAIR_RUN_STALE: 'التحليل قديم',
+  REPAIR_RUN_NOT_COMPLETED: 'التحليل لم يكتمل', REPAIR_RUN_FINGERPRINT_MISSING: 'لا بصمة للتحليل', REPAIR_RUN_FINGERPRINT_ERROR: 'تعذّر حساب البصمة', REPAIR_CANDIDATE_STALE: 'الخيار قديم',
+  REPAIR_STALE_PLACEMENT: 'تغيّر موعد الشعبة', REPAIR_TARGET_PLACEMENT_MISSING: 'اللقاء غير موجود', REPAIR_SNAPSHOT_INCOMPLETE: 'الموعد السابق غير محفوظ',
+  REPAIR_STALE_STUDENT_ASSIGNMENT: 'تغيّرت شعبة طالب', REPAIR_CHANGE_INVALID: 'تغيير غير صالح', REPAIR_ROLLBACK_STALE_PLACEMENT: 'تغيّر موعد الشعبة بعد الإصلاح',
+  REPAIR_ROLLBACK_STALE_STUDENT_ASSIGNMENT: 'تغيّرت شعبة طالب بعد الإصلاح', REPAIR_ROLLBACK_CHANGE_INVALID: 'تغيير لا يمكن استرجاعه', SCENARIO_PUBLISHED: 'السيناريو منشور',
+  REPAIR_BASELINE_UNAVAILABLE: 'الشعب الحالية غير متاحة', REPAIR_NOT_APPROVED: 'غير معتمد', REPAIR_CANDIDATE_NOT_FOUND: 'الخيار غير موجود',
+  REPAIR_GLOBAL_PLAN_INVALID_OPPORTUNITY: 'لا خيار للإصلاح', REPAIR_GLOBAL_PLAN_TRIAL_TIME: 'انتهى وقت التجربة', REPAIR_GLOBAL_PLAN_TRIAL_ERROR: 'خطأ أثناء التجربة',
+  DESTINATION_ROOM_OVERLAP: 'القاعة لإصلاح آخر في الخطة',
+  'Simulation runs are analysis-only.': 'المحاكاة للتحليل فقط.',
+  "The run's time budget ran out before this candidate was tested.": 'انتهى وقت التحليل قبل اختبار هذا الخيار.',
+  'Only feasible candidates can be approved.': 'لا يُعتمد إلا خيار ممكن.',
+  'The student repair solver did not produce an applicable solution.': 'لم يجد الحساب حلاً يمكن تطبيقه.',
+  'The candidate would lose existing registrations.': 'يفقد بعض الطلاب بهذا الخيار مقررات مسجلة.',
+  'No audited student changes are available to apply.': 'لا يوجد تغيير لأي طالب يمكن تطبيقه.',
+  'This candidate has already been applied.': 'سبق تطبيق هذا الخيار.',
+  'This candidate was already rolled back.': 'سبق استرجاع هذا الخيار.',
+  'Some blocked students remain unresolved.': 'يبقى بعض الطلاب عالقين.',
+  'Existing students will be moved between sections.': 'يُنقل طلاب مسجلون بين الشعب.',
+  'The solution requires a multi-course cascade.': 'يحتاج الحل إلى تغيير عدة مقررات بالتتابع.',
+  'the other section': 'الشعبة الأخرى', 'another section': 'شعبة أخرى',
+  // The checks before approve and apply
+  target_placement_snapshot: 'موعد الشعبة', hard_feasibility: 'القيود الأساسية', student_assignments: 'شعب الطلاب', candidate_is_not_actionable: 'لا يمكن اعتماد هذا الخيار',
+  'Scoped placement snapshot still matches the analysis snapshot.': 'لم يتغير موعد الشعبة منذ التحليل.',
+  'Room, instructor, lock and timetable feasibility still pass for the selected scope.': 'القاعة والمدرس والأقفال والجدول ما زالت تسمح بالنقل.',
+  'Current student assignments still match the audited proposal.': 'لم تتغير شعب الطلاب منذ التحليل.',
+  'Candidate is no longer feasible; run a fresh analysis': 'لم يعد هذا الخيار ممكناً؛ أجرِ تحليلاً جديداً',
+  'Target placement changed after analysis; run a fresh repair analysis': 'تغيّر موعد الشعبة بعد التحليل؛ أجرِ تحليلاً جديداً',
+  'One or more scoped placements no longer exist': 'لم يعد أحد اللقاءات المنقولة موجوداً',
+  'Target placement no longer exists': 'لم يعد اللقاء موجوداً',
+  'Repair run has no target placement': 'لا لقاء محدد لهذا التحليل',
+  'Before snapshot does not contain the target placement': 'الموعد السابق للشعبة غير محفوظ',
+  'Candidate includes lost-course changes and cannot be applied': 'يفقد بعض الطلاب بهذا الخيار مقررات، فلا يمكن تطبيقه',
+  'The seating this repair was worked out from is no longer on the board; run a fresh repair analysis': 'تغيّر توزيع الطلاب الذي حُسب عليه الإصلاح؛ أجرِ تحليلاً جديداً',
+  'Student assignment changed after analysis; run a fresh repair analysis': 'تغيّرت شعبة طالب بعد التحليل؛ أجرِ تحليلاً جديداً',
+  'Destination assignment already exists for a proposed move': 'أحد الطلاب مسجل من قبل في الشعبة التي يُنقل إليها',
+  'Student already has this course after analysis; run a fresh repair analysis': 'سُجّل المقرر لأحد الطلاب بعد التحليل؛ أجرِ تحليلاً جديداً',
+  'Existing-course change is missing a before section': 'تغيير بلا شعبة سابقة',
+  'Moved-section change is missing an after section': 'نقل بلا شعبة جديدة',
+  'New registration change is missing an after section': 'تسجيل جديد بلا شعبة',
+  // The checks before a rollback
+  scenario_mutable: 'السيناريو قابل للتعديل', target_placement_applied: 'موعد الشعبة بعد الإصلاح', before_snapshot_available: 'الموعد السابق محفوظ', repair_owned_assignments: 'تغييرات الإصلاح',
+  no_applied_repair_candidate: 'لا إصلاح مطبَّق',
+  'Cannot rollback a published scenario': 'لا يمكن الاسترجاع في سيناريو منشور',
+  'Scenario is still mutable.': 'ما زال السيناريو قابلاً للتعديل.',
+  'Scoped placements still match the applied repair candidate.': 'ما زالت الشعبة في الموعد الذي وضعها فيه الإصلاح.',
+  'Original placement snapshots are available for rollback.': 'الموعد السابق محفوظ ويمكن استرجاعه.',
+  'Scoped placement changed after repair was applied; manual review is required': 'تغيّر موعد الشعبة بعد تطبيق الإصلاح؛ تلزم مراجعة يدوية',
+  'Rollback change is missing an applied section': 'تغيير بلا شعبة مطبَّقة',
+  'Rollback move is missing a before or after section': 'نقل بلا شعبة سابقة أو جديدة',
+  'Applied student assignment is missing; manual review is required': 'لم تعد موجودة شعبة طالب وضعها الإصلاح؛ تلزم مراجعة يدوية',
+  'Applied student assignment was modified after repair; manual review is required': 'غُيّرت شعبة طالب بعد أن وضعها الإصلاح؛ تلزم مراجعة يدوية',
+  'Rollback destination already exists; manual review is required': 'الطالب مسجل من قبل في الشعبة السابقة؛ تلزم مراجعة يدوية',
+  'Repair-owned student assignment changes are still rollback-safe.': 'ما زال استرجاع تغييرات الإصلاح آمناً.',
+  // Whether the analysis still holds
+  analysis_completed: 'اكتمال التحليل', scenario_fingerprint: 'بيانات السيناريو', repair_lifecycle: 'حالة الإصلاح',
+  'Repair analysis completed successfully.': 'اكتمل التحليل بنجاح.',
+  'Only completed repair analyses can be trusted for approval.': 'لا يُعتمد إلا على تحليل مكتمل.',
+  'No analysis fingerprint was stored for this repair run.': 'لم تُحفظ بصمة لهذا التحليل.',
+  'Run a fresh analysis so the recommendation can be tied to a scenario fingerprint.': 'أجرِ تحليلاً جديداً لتُحفظ معه بصمة السيناريو.',
+  'Current scenario fingerprint could not be calculated.': 'تعذّر حساب بصمة السيناريو الحالي.',
+  'Run a fresh analysis; current scenario fingerprint could not be calculated.': 'أجرِ تحليلاً جديداً؛ تعذّر حساب بصمة السيناريو الحالي.',
+  'Current timetable, assignments, rooms and eligibility inputs match the analysis snapshot.': 'الجدول وشعب الطلاب والقاعات والأهلية كما كانت عند التحليل.',
+  'Current timetable, assignments, rooms or eligibility inputs changed after the analysis.': 'تغيّر الجدول أو شعب الطلاب أو القاعات أو الأهلية بعد التحليل.',
+  'Current scenario state changed after this analysis; run a fresh repair analysis before approval.': 'تغيّر السيناريو بعد هذا التحليل؛ أجرِ تحليلاً جديداً قبل الاعتماد.',
+  'No applied or rolled-back repair blocks this analysis from being reviewed.': 'لا يمنع مراجعةَ هذا التحليل إصلاحٌ مطبَّق ولا مسترجَع.',
+  'The repair candidate has already been applied; use rollback readiness for the operational state.': 'سبق تطبيق الإصلاح؛ انظر جاهزية الاسترجاع لمعرفة وضعه الآن.',
+  'The applied repair has been rolled back; run a fresh analysis for new recommendations.': 'استُرجع ما قبل الإصلاح؛ أجرِ تحليلاً جديداً للحصول على خيارات جديدة.',
+  'Run a fresh repair analysis before trusting or applying this recommendation.': 'أجرِ تحليلاً جديداً قبل اعتماد هذا الخيار أو تطبيقه.',
+  'This repair run still matches the current scenario inputs.': 'ما زال هذا التحليل مطابقاً للسيناريو الحالي.',
+  // The timeline
+  repair_analysis_started: 'بدأ التحليل', repair_analysis_completed: 'اكتمل التحليل', repair_analysis_failed: 'فشل التحليل', 'Analysis failed': 'فشل التحليل',
+  repair_candidate_approved: 'اعتُمد خيار', repair_candidate_applied: 'طُبّق خيار', repair_candidate_rolled_back: 'استُرجع ما قبل الخيار',
+  repair_candidate_student_solver_completed: 'حُسب خيار', repair_candidate_student_solver_not_solved: 'خيار لم يُحل',
+  repair_evaluator_baseline_materialized: 'حُفظت شعب الطلاب الحالية', repair_partner_moves_dropped: 'تُركت خيارات تنقل شعبتين',
+  repair_approval_pending: 'الاعتماد: قيد الانتظار', repair_approval_approved: 'الاعتماد: تم', repair_approval_rejected: 'الاعتماد: مرفوض',
+  repair_approval_applied: 'الاعتماد: تم التطبيق', repair_approval_rolled_back: 'الاعتماد: تم الاسترجاع',
+  'Not tested: the time budget ran out first': 'لم يُختبر: انتهى الوقت قبله',
+  'Read-only analysis created. Applying changes is disabled in this phase.': 'أُنشئ تحليل للقراءة فقط. التطبيق غير متاح في هذه المرحلة.',
+  'Superseded by another approved repair candidate.': 'حلّ محله خيار آخر معتمد.',
+  'Candidate approved for controlled repair application.': 'اعتُمد الخيار للتطبيق.',
+  'Repair candidate applied.': 'طُبّق الخيار.', 'Repair candidate rolled back.': 'استُرجع ما قبل الخيار.',
+  'Approved from split workspace repair panel': 'اعتُمد من لوحة الإصلاح', 'Approved from direct slot optimisation click': 'اعتُمد من الخانة مباشرة',
+  'Approved from split workspace global repair plan.': 'اعتُمد ضمن خطة الإصلاح.',
+  // Why the solver gave nothing
+  'OR-Tools CP-SAT is not installed': 'محرك الحساب غير مثبّت على الخادم',
+  'No affected students were available for exact repair': 'لا طلاب يشملهم الإصلاح الدقيق',
+  'No exact StudentTermSection rows or whole-scenario evaluator assignment baseline exist for this scenario': 'لا توجد شعب محددة للطلاب في هذا السيناريو',
+  'Duplicate current section assignments exist for at least one student/course': 'لطالب واحد على الأقل شعبتان في المقرر نفسه',
+  'Current section assignments were not available as solver options': 'شعب الطلاب الحالية ليست بين خيارات الحساب',
+  'Affected component exceeded the interactive solver variable limit': 'الطلاب المتأثرون أكثر من حد الحساب',
+  'Affected component exceeded the interactive conflict-edge limit': 'التعارضات أكثر من حد الحساب',
+  'Current assignment variable was not created': 'شعبة حالية غير موجودة في الحساب',
+  'Not tested: the time budget ran out before this candidate was checked': 'لم يُختبر: انتهى الوقت قبل فحص هذا الخيار',
+  // Why a student stays blocked, and why a section does not suit a student
+  NO_ELIGIBLE_TARGET_SECTION: 'لا شعبة مناسبة', NO_TARGET_SECTION_OPTIONS: 'لا شعب للمقرر', NO_CAPACITY_AFTER_REPAIR: 'لا مقاعد بعد الإصلاح',
+  TIMETABLE_CLASH_WITH_PROTECTED_COURSES: 'تعارض مع مقررات محمية', CAPACITY_OR_TIMETABLE_BLOCKED: 'لا مقاعد أو تعارض', CONSERVATIVE_SOLVER_NOT_SELECTED: 'لم يشمله أفضل حل',
+  'No target section satisfies eligibility and protection rules': 'لا توجد شعبة تحقق شروط الأهلية والحماية',
+  'No target course sections were available in the affected component': 'لا توجد شعب للمقرر المطلوب بين الشعب المتأثرة',
+  'All eligible target sections are full after protecting existing registrations': 'كل الشعب المناسبة ممتلئة بعد حفظ التسجيل الحالي',
+  "Every eligible target section clashes with the student's protected courses": 'كل الشعب المناسبة تتعارض مع مقررات الطالب المحمية',
+  'Eligible target sections are blocked by capacity or timetable clashes': 'الشعب المناسبة ممتلئة أو متعارضة',
+  'The conservative solver could not include this student at the optimum': 'لم يتسع أفضل حل لهذا الطالب',
+  PROTECTED_STUDENT: 'طالب محمي', PROTECTED_ASSIGNMENT: 'تسجيل محمي', LOCKED_SECTION: 'شعبة مقفلة', CLOSED_SECTION: 'شعبة مغلقة', UNPLACED_SECTION: 'شعبة بلا موعد',
+  PROGRAM_MISMATCH: 'برنامج آخر', SECTION_GENDER_MISMATCH: 'شعبة الشطر الآخر', COHORT_TERM_MISMATCH: 'مستوى آخر', MANUAL_COHORT_RESTRICTION: 'شعبة لدفعة محددة', CAMPUS_MISMATCH: 'مقر آخر',
+  INSTRUCTOR_CONFLICT: 'تعارض المدرس', ONLINE_SECTION_HAS_PHYSICAL_ROOM: 'شعبة عن بُعد لها قاعة', PHYSICAL_ROOM_REQUIRED: 'تلزمها قاعة', ROOM_INVENTORY_MISSING: 'قاعة غير مسجلة',
+  ROOM_SECTION_MISMATCH: 'قاعة الشطر الآخر', ROOM_TYPE_MISMATCH: 'نوع القاعة غير مناسب', ROOM_CAPACITY_MISMATCH: 'القاعة أصغر من الشعبة', ROOM_DEPARTMENT_MISMATCH: 'قاعة قسم آخر',
+  COURSE_ALREADY_TAKEN_OR_STUDYING: 'مقرر منجز أو قيد الدراسة', MISSING_PREREQUISITES: 'متطلبات سابقة ناقصة',
+  // Why an option was refused before the solver
+  TARGET_PLACEMENT_LOCKED: 'اللقاء مقفل', TIME_OR_INSTRUCTOR_CONFLICT: 'تعارض في الوقت أو المدرس', INSTRUCTOR_UNAVAILABLE: 'المدرس غير متاح', NO_POLICY_CLEAN_ROOM: 'لا قاعة متاحة',
+  MOVE_SCOPE_INVALID_DAY: 'يوم غير صالح', MOVE_SCOPE_SOURCE_DAY_INVALID: 'اليوم الحالي غير صالح', MOVE_SCOPE_COMPANION_OUT_OF_WEEK: 'لقاء خارج أيام الأسبوع',
+  MOVE_SCOPE_COMPANION_TIME_INVALID: 'لقاء خارج أوقات اليوم', MOVE_SCOPE_PLACEMENT_MISSING: 'لقاء غير موجود', MOVE_SCOPE_SELF_OVERLAP: 'لقاءات الشعبة تتعارض', H15_OVERLAP_EFFECT: 'تعارض يصبح حرجاً',
+  PARTNER_SECTION_EXTERNAL: 'الشعبة الأخرى مشتركة', PARTNER_SECTION_ON_ANOTHER_BOARD: 'الشعبة الأخرى على لوحة أخرى', COURSE_SECTION_PATTERN_REQUIRED: 'يلزم النمط الأسبوعي الكامل',
+  'Target placement is locked': 'اللقاء مقفل',
+  "The section's instructor cannot teach at this time": 'مدرس الشعبة غير متاح في هذا الوقت',
+  'No clean room is available': 'لا توجد قاعة متاحة بلا تعارض',
+  'Move scope cannot map the selected session to the target day': 'لا يمكن نقل اللقاء المحدد إلى هذا اليوم',
+  'A session in this move scope has an invalid current day': 'أحد اللقاءات المنقولة في يوم غير صالح',
+  'A scoped companion session would move outside the teaching week': 'يقع أحد اللقاءات المنقولة خارج أيام الدراسة',
+  'A scoped companion session would move outside a valid day time': 'يقع أحد اللقاءات المنقولة خارج أوقات الدراسة',
+  'A scoped placement no longer exists': 'لم يعد أحد اللقاءات المنقولة موجوداً',
+  'The scoped section sessions would overlap each other': 'تتعارض لقاءات الشعبة المنقولة فيما بينها',
+  'The other section is now shared with another scenario': 'أصبحت الشعبة الأخرى مشتركة مع سيناريو آخر',
+  'The other section is now placed on another board too': 'أصبحت الشعبة الأخرى موضوعة على لوحة أخرى أيضاً',
+  'ENG101/ENG102 require four continuous 180-minute meetings on SUN, MON, WED, THU, all 09:00–12:00 or all 13:00–16:00. Switch the complete section pattern.':
+    `يحتاج ${ltrIsolate('ENG101')} و${ltrIsolate('ENG102')} إلى أربعة لقاءات مدة كل منها 180 دقيقة، أيام الأحد والاثنين والأربعاء والخميس، كلها ${ltrIsolate('09:00–12:00')} أو كلها ${ltrIsolate('13:00–16:00')}. غيّر نمط الشعبة كاملاً.`,
+  'A complete English section needs exactly four meetings per board.': 'تحتاج شعبة الإنجليزية الكاملة إلى أربعة لقاءات في اللوحة.',
+  'The complete English pattern intersects a blocked teaching interval.': 'يقع نمط الإنجليزية الكامل في وقت محجوب.',
+  // What the whole-board plan leaves out, and why it is not built
+  'Global plan opportunity has no repair candidate': 'لا يوجد خيار لهذا الإصلاح',
+  'Candidate destination overlaps another selected global-plan room/time.': 'يتعارض موعد هذا الخيار أو قاعته مع إصلاح آخر في الخطة.',
+  'Not tried with the items before it in time; build a new plan once this one is applied.': 'انتهى الوقت قبل تجربته مع البنود السابقة؛ ابنِ خطة جديدة بعد تطبيق هذه.',
+  'Simulation repair runs are analysis-only and cannot be approved or applied': 'المحاكاة للتحليل فقط، فلا تُعتمد ولا تُطبَّق',
+  "The run's time budget ran out before this candidate was tested": 'انتهى وقت التحليل قبل اختبار هذا الخيار',
+  'Only feasible solved candidates can be approved or applied': 'لا يُعتمد ولا يُطبَّق إلا خيار له حل',
+  'Candidate has no exact solved student repair proposal': 'لا حل دقيق لهذا الخيار',
+  'Candidate would lose existing registrations and cannot be applied': 'يفقد بعض الطلاب بهذا الخيار مقررات مسجلة، فلا يمكن تطبيقه',
+  'Candidate has no audited student changes to apply': 'لا يوجد في هذا الخيار تغيير لأي طالب',
+  'Cannot modify a published scenario': 'لا يمكن تعديل سيناريو منشور',
+  'This repair run has already been applied': 'سبق تطبيق هذا الإصلاح',
+  'Candidate must be approved before it can be applied': 'لا يُطبَّق الخيار قبل اعتماده',
+  'Cannot materialize evaluator assignment baseline without scenario demand students': 'لا طلبات للطلاب في هذا السيناريو',
+  'Current evaluator assignment baseline is unavailable for apply': 'شعب الطلاب الحالية غير متاحة للتطبيق',
+  'Repair candidate not found': 'الخيار غير موجود',
+  'Scenario not found': 'السيناريو غير موجود', 'Global repair plan not found': 'خطة الإصلاح غير موجودة', 'Invalid global repair plan payload': 'طلب بناء الخطة غير صالح',
+  'scenario_id is required': 'لم يُحدد السيناريو', 'course_keys must be an array': 'قائمة المقررات غير صالحة', 'limits must be an object': 'حدود الحساب غير صالحة',
+  'Your roles do not include this.': 'لا تشمل أدوارك هذا الإجراء.', 'General Advisor access required': 'يلزم دور المرشد العام',
+};
+
+/* Its sentences with a number, a code or a name in them. */
+const REPAIR_SAID_PATTERNS_AR = [
+  [/^(\d+) critical timetable issue\(s\)$/, n => `مشكلات حرجة في الجدول: ${n}`],
+  [/^The move leaves (\d+) students who need both courses no clash-free pair of sections, so an overlap it does not touch becomes critical$/,
+    n => `بعد النقل لا تبقى شعبتان بلا تعارض لطلاب يحتاجون إلى المقررين معاً (عددهم ${n})، فيصبح تعارض لم يمسه النقل حرجاً`],
+  [/^Not approvable: (.+)\.$/, gap => `لا يمكن اعتماده: ${repairSaid(gap)}.`],
+  [/^This two-section move cannot be approved: (.+)$/, gap => `لا يمكن اعتماد نقل الشعبتين: ${repairSaid(gap)}`],
+  [/^the search has no record that it saw (.+)$/, section => `لا يُعرف هل شمل الحساب ${repairSaid(section)}`],
+  [/^(.+) has more students than the search could check$/, section => `طلاب ${repairSaid(section)} أكثر مما يتسع له الحساب`],
+  [/^the search had to leave students out to check (.+) too$/, section => `ترك الحساب بعض الطلاب ليشمل ${repairSaid(section)}`],
+  [/^It also moves (.+): both move together\.$/, section => `ينقل ${repairSaid(section)} أيضاً، وتُنقل الشعبتان معاً.`],
+  [/^Repair analysis status is (\w+)\.$/, state => `حالة التحليل: ${repairSaid(state)}.`],
+  [/^Repair lifecycle is already (\w+)\.$/, state => `حالة الإصلاح: ${repairSaid(state)}.`],
+  [/^Approval status: (\w*)$/, state => `حالة الاعتماد: ${repairSaid(state)}`],
+  [/^(\S+) (\S*); recovered (\d+), requested (\d+), moved (\d+)$/, (how, state, recovered, requested, moved) => (
+    `${repairSaid(how)}، ${repairSaid(state)}؛ لم يعودوا عالقين: ${recovered}، مقررات مطلوبة تحققت: ${requested}، طلاب يُنقلون: ${moved}`)],
+  [/^(\d+) feasible \/ (\d+) candidates$/, (some, all) => `خيارات ممكنة: ${some} من ${all}`],
+  [/^(\d+) feasible \/ (\d+) candidates; (\d+) not tested \(time ran out\)$/, (some, all, untested) => `خيارات ممكنة: ${some} من ${all}؛ لم تُختبر (انتهى الوقت): ${untested}`],
+  [/^Applied (\S*); rollback available$/, id => `تم تطبيق ${ltrIsolate(id)}؛ الاسترجاع متاح`],
+  [/^Rolled back (\S*)$/, id => `تم الاسترجاع: ${ltrIsolate(id)}`],
+  [/^Approved (\S*)$/, id => `تم اعتماد ${ltrIsolate(id)}`],
+  [/^Approved by global repair plan (\S+)\.$/, id => `اعتُمد ضمن خطة الإصلاح ${ltrIsolate(id)}.`],
+  [/^Mode (\w*); target placement (\d*)$/, (mode, id) => `الوضع: ${repairModeLabel(mode)}${id ? `؛ اللقاء ${id}` : ''}`],
+  [/^No section options exist for required course (.+)$/, course => `لا شعب متاحة للمقرر المطلوب ${ltrIsolate(course)}`],
+  [/^No (\w+) no-loss assignment was found for this candidate$/, mode => `لا حل لهذا الخيار من دون فقد مقررات (${repairModeLabel(mode)})`],
+  [/^Recovers (\d+) blocked student\(s\) with no existing registration loss\.$/, n => `لا يُفقد أي مقرر مسجل. طلاب لم يعودوا عالقين: ${n}.`],
+  [/^Recovers (\d+) blocked student\(s\) plus (\d+) additional requested course\(s\) with no existing registration loss\.$/,
+    (n, more) => `لا يُفقد أي مقرر مسجل. طلاب لم يعودوا عالقين: ${n}، ومقررات مطلوبة أخرى تحققت: ${more}.`],
+  [/^adaptive_incumbent_cascade_g(\d+)$/, n => `توسيع أفضل حل بالتتابع، الجولة ${n}`],
+  [/^adaptive_incumbent_target_frontier_g(\d+)$/, n => `توسيع أفضل حل بطلاب المقرر المطلوب، الجولة ${n}`],
+  [/^adaptive_union_\w+_g(\d+)$/, n => `دمج مجموعتين، الجولة ${n}`],
+  [/^hybrid of incumbent neighbourhood and (\S+)$/, name => `دمج أفضل حل حتى الآن مع: ${repairSaid(name)}`],
+  [/^Not applyable after the items before it: (.+)$/, why => `لا يمكن تطبيقه بعد البنود السابقة: ${repairSaid(why)}`],
+  // A failure of the program itself keeps its own technical words.
+  [/^([A-Z]\w*(?:Error|Exception)\b.*)$/, error => `خطأ في الحساب: ${ltrIsolate(error)}`],
+];
+
+/* What the server said, in the page's language. English stays as it came
+   (`english`: as the panel has always written it). A text with no Arabic here,
+   such as a note a person typed, is shown as it is. */
+function repairSaid(said, english = said) {
+  if (!IS_AR) return english;
+  const text = String(said ?? '');
+  if (Object.hasOwn(REPAIR_SAID_AR, text)) return REPAIR_SAID_AR[text];
+  for (const [pattern, arabic] of REPAIR_SAID_PATTERNS_AR) {
+    const found = pattern.exec(text);
+    if (found) return arabic(...found.slice(1));
+  }
+  return SPLIT_MOVE_WORDS.evidence(text);
+}
+/* The same for a code the English panel writes with spaces: "moved section". */
+const repairState = code => repairSaid(code, String(code || '').replace(/_/g, ' '));
+/* A code (a section, a room, an option) among Arabic words. */
+const repairCode = text => (IS_AR && text ? ltrIsolate(text) : text);
+/* A text of the panel as HTML: each part it isolates stands in <bdi>. */
+const REPAIR_ISOLATE = new RegExp(`[${String.fromCharCode(0x2066, 0x2069)}]`);
+function repairHtml(text) {
+  return safeHtml`${String(text ?? '').split(REPAIR_ISOLATE).map((part, i) => (i % 2 ? safeHtml`<bdi>${part}</bdi>` : part))}`;
+}
+const repairChip = (text, tone = '') => safeHtml`<span class="tws-repair-chip${tone && ` ${tone}`}">${repairHtml(text)}</span>`;
+
 function repairMetricHtml(label, value, cls = '') {
-  return `<div class="tws-repair-metric ${cls}"><b>${esc(value ?? 0)}</b><span>${esc(label)}</span></div>`;
+  return safeHtml`<div class="tws-repair-metric ${cls}"><b>${value ?? 0}</b><span>${label}</span></div>`;
 }
 
 function repairModeLabel(mode) {
   const labels = {
-    conservative: 'Conservative',
-    balanced: 'Balanced',
-    simulation: 'Simulation',
+    conservative: REPAIR_WORDS.conservative,
+    balanced: REPAIR_WORDS.balanced,
+    simulation: REPAIR_WORDS.simulation,
   };
-  return labels[String(mode || '').toLowerCase()] || 'Conservative';
+  return labels[String(mode || '').toLowerCase()] || REPAIR_WORDS.conservative;
 }
 
 function repairSolverStrategyLabel(strategy) {
+  if (IS_AR) return repairSaid(strategy || 'Not solved');
   const labels = {
     min_cost_flow: 'Min-cost flow',
     profile_pattern_cp_sat: 'Profile CP-SAT',
@@ -7238,15 +7769,13 @@ function repairSolverStrategyChipsHtml(exact) {
   const profile = exact.profile_solver || {};
   const warm = exact.warm_start || {};
   const budget = exact.solver_budget || {};
-  const chips = [
-    `<span class="tws-repair-chip good">${esc(repairSolverStrategyLabel(exact.solver_strategy))}</span>`,
-  ];
-  if (flow.used) chips.push(`<span class="tws-repair-chip">${Number(flow.arc_count || 0)} flow arcs</span>`);
-  if (lns.used) chips.push(`<span class="tws-repair-chip">${Number(lns.relaxed_student_count || 0)} relaxed</span>`);
-  if (profile.strategy) chips.push(`<span class="tws-repair-chip">${Number(profile.pattern_count || 0)} patterns</span>`);
-  if (warm.used) chips.push(`<span class="tws-repair-chip">${Number(warm.hint_count || 0)} hints</span>`);
-  if (budget.total_seconds) chips.push(`<span class="tws-repair-chip muted">${Number(budget.total_seconds || 0)}s budget</span>`);
-  return `<div class="tws-repair-reasons">${chips.join('')}</div>`;
+  const chips = [repairChip(repairSolverStrategyLabel(exact.solver_strategy), 'good')];
+  if (flow.used) chips.push(repairChip(REPAIR_WORDS.flowArcs(Number(flow.arc_count || 0))));
+  if (lns.used) chips.push(repairChip(REPAIR_WORDS.relaxed(Number(lns.relaxed_student_count || 0))));
+  if (profile.strategy) chips.push(repairChip(REPAIR_WORDS.patterns(Number(profile.pattern_count || 0))));
+  if (warm.used) chips.push(repairChip(REPAIR_WORDS.hints(Number(warm.hint_count || 0))));
+  if (budget.total_seconds) chips.push(repairChip(REPAIR_WORDS.budget(Number(budget.total_seconds || 0)), 'muted'));
+  return safeHtml`<div class="tws-repair-reasons">${chips}</div>`;
 }
 
 function repairSolverStrategyCountsHtml(summary) {
@@ -7254,26 +7783,27 @@ function repairSolverStrategyCountsHtml(summary) {
   const entries = Object.entries(counts).filter(([, value]) => Number(value || 0) > 0);
   if (!entries.length) return '';
   const rows = entries.slice(0, 4).map(([strategy, value]) => (
-    `<span class="tws-repair-chip">${esc(repairSolverStrategyLabel(strategy))} ${Number(value)}</span>`
-  )).join('');
-  return `<div class="tws-repair-reasons">${rows}</div>`;
+    repairChip(REPAIR_WORDS.counted(repairSolverStrategyLabel(strategy), Number(value)))
+  ));
+  return safeHtml`<div class="tws-repair-reasons">${rows}</div>`;
 }
 
 function repairStatusBadge(candidate, approvalStatus) {
   const exact = candidate?.metrics?.exact_repair || {};
-  if (approvalStatus === 'applied') return `<span class="badge good">Applied</span>`;
-  if (approvalStatus === 'approved') return `<span class="badge good">Approved</span>`;
-  if (approvalStatus === 'rolled_back') return `<span class="badge">Rolled back</span>`;
+  if (approvalStatus === 'applied') return safeHtml`<span class="badge good">${REPAIR_WORDS.applied}</span>`;
+  if (approvalStatus === 'approved') return safeHtml`<span class="badge good">${REPAIR_WORDS.approved}</span>`;
+  if (approvalStatus === 'rolled_back') return safeHtml`<span class="badge">${REPAIR_WORDS.rolledBack}</span>`;
   if (candidate?.status === 'feasible' && ['optimal', 'feasible'].includes(candidate?.solver_status)) {
-    if (Number(exact.existing_lost || 0) === 0) return `<span class="badge good">${esc(candidate.solver_status)}</span>`;
-    return `<span class="badge bad">Loss blocked</span>`;
+    if (Number(exact.existing_lost || 0) === 0) return safeHtml`<span class="badge good">${repairSaid(candidate.solver_status)}</span>`;
+    return safeHtml`<span class="badge bad">${REPAIR_WORDS.lossBlocked}</span>`;
   }
-  if (candidate?.solver_status === 'budget_exhausted') return `<span class="badge warn">Not tested</span>`;
-  if (candidate?.status === 'rejected_before_solver') return `<span class="badge bad">Rejected</span>`;
-  return `<span class="badge warn">${esc(candidate?.solver_status || candidate?.status || 'Not solved')}</span>`;
+  if (candidate?.solver_status === 'budget_exhausted') return safeHtml`<span class="badge warn">${REPAIR_WORDS.notTested}</span>`;
+  if (candidate?.status === 'rejected_before_solver') return safeHtml`<span class="badge bad">${REPAIR_WORDS.rejected}</span>`;
+  return safeHtml`<span class="badge warn">${repairHtml(repairSaid(candidate?.solver_status || candidate?.status || 'Not solved'))}</span>`;
 }
 
 function repairDecisionLabel(code) {
+  if (IS_AR) return repairSaid(code || 'UNKNOWN');
   const labels = {
     REPAIR_SIMULATION_ONLY: 'Simulation only',
     REPAIR_CANDIDATE_NOT_FEASIBLE: 'Not feasible',
@@ -7302,81 +7832,79 @@ function repairDecisionGateHtml(candidate) {
   const cautions = Array.isArray(decision.cautions) ? decision.cautions : [];
   const chips = [];
   if (decision.risk_level) {
-    chips.push(`<span class="tws-repair-chip${decision.risk_level === 'safe' ? ' good' : decision.risk_level === 'blocked' ? ' muted' : ''}">Decision ${esc(decision.risk_level)}</span>`);
+    const tone = decision.risk_level === 'safe' ? 'good' : decision.risk_level === 'blocked' ? 'muted' : '';
+    chips.push(repairChip(REPAIR_WORDS.decision(repairSaid(decision.risk_level)), tone));
   }
-  blocked.slice(0, 3).forEach(row => chips.push(`<span class="tws-repair-chip muted">${esc(repairDecisionLabel(row.code))}</span>`));
-  cautions.slice(0, 3).forEach(row => chips.push(`<span class="tws-repair-chip">${esc(repairDecisionLabel(row.code))}</span>`));
-  return chips.length ? `<div class="tws-repair-reasons">${chips.join('')}</div>` : '';
+  blocked.slice(0, 3).forEach(row => chips.push(repairChip(repairDecisionLabel(row.code), 'muted')));
+  cautions.slice(0, 3).forEach(row => chips.push(repairChip(repairDecisionLabel(row.code))));
+  return chips.length ? safeHtml`<div class="tws-repair-reasons">${chips}</div>` : '';
 }
 
 function repairPreflightGateHtml(candidate) {
   const preflight = candidate?.preflight || {};
   if (!preflight.status) return '';
   const blocked = Array.isArray(preflight.blocking_reasons) ? preflight.blocking_reasons : [];
-  const tone = preflight.status === 'fresh' ? ' good' : preflight.status === 'stale' ? ' muted' : '';
-  const chips = [
-    `<span class="tws-repair-chip${tone}">Preflight ${esc(preflight.status)}</span>`,
-  ];
-  if (preflight.approve_ready) chips.push('<span class="tws-repair-chip good">approval ready</span>');
-  if (preflight.apply_ready) chips.push('<span class="tws-repair-chip good">apply ready</span>');
-  blocked.slice(0, 3).forEach(row => chips.push(`<span class="tws-repair-chip muted">${esc(repairDecisionLabel(row.code))}</span>`));
-  return `<div class="tws-repair-reasons">${chips.join('')}</div>`;
+  const tone = preflight.status === 'fresh' ? 'good' : preflight.status === 'stale' ? 'muted' : '';
+  const chips = [repairChip(REPAIR_WORDS.preflightIs(repairSaid(preflight.status)), tone)];
+  if (preflight.approve_ready) chips.push(repairChip(REPAIR_WORDS.approvalReady, 'good'));
+  if (preflight.apply_ready) chips.push(repairChip(REPAIR_WORDS.applyReady, 'good'));
+  blocked.slice(0, 3).forEach(row => chips.push(repairChip(repairDecisionLabel(row.code), 'muted')));
+  return safeHtml`<div class="tws-repair-reasons">${chips}</div>`;
+}
+
+/* The checks behind an approve, an apply, a rollback or an analysis that still
+   holds, and what stands in the way. */
+function repairChecksHtml(checks) {
+  return safeHtml`${(checks || []).map(row => safeHtml`<div class="tws-repair-change-row">
+    <span>${repairHtml(repairState(row.name))} - ${repairHtml(repairSaid(row.status || ''))}</span>
+    <em>${repairHtml(repairSaid(row.message || ''))}</em>
+  </div>`)}`;
+}
+function repairBlockersHtml(reasons) {
+  return safeHtml`${(reasons || []).map(row => safeHtml`<div class="tws-repair-explain-row">
+    <b>${repairHtml(repairDecisionLabel(row.code))}</b><span>${repairHtml(repairSaid(row.message || ''))}</span>
+  </div>`)}`;
 }
 
 function repairPreflightDetailHtml(candidate) {
   const preflight = candidate?.preflight || {};
   if (!preflight.status) return '';
   const checks = Array.isArray(preflight.checks) ? preflight.checks : [];
-  const rows = checks.map(row => `<div class="tws-repair-change-row">
-    <span>${esc(String(row.name || '').replace(/_/g, ' '))} - ${esc(row.status || '')}</span>
-    <em>${esc(row.message || '')}</em>
-  </div>`).join('');
-  const blockers = (preflight.blocking_reasons || []).map(row => `<div class="tws-repair-explain-row">
-    <b>${esc(repairDecisionLabel(row.code))}</b><span>${esc(row.message || '')}</span>
-  </div>`).join('');
-  return `<div class="tws-repair-explain">
-    <div class="tws-repair-section-title">Current-state preflight</div>
+  const skipped = !checks.length && preflight.skipped_reason;
+  return safeHtml`<div class="tws-repair-explain">
+    <div class="tws-repair-section-title">${REPAIR_WORDS.preflightTitle}</div>
     <div class="tws-repair-reasons">
-      <span class="tws-repair-chip${preflight.current_state_valid ? ' good' : ' muted'}">${esc(preflight.status)}</span>
-      <span class="tws-repair-chip">${preflight.approve_ready ? 'approval ready' : 'approval blocked'}</span>
-      <span class="tws-repair-chip">${preflight.apply_ready ? 'apply ready' : 'apply blocked'}</span>
+      ${repairChip(repairSaid(preflight.status), preflight.current_state_valid ? 'good' : 'muted')}
+      ${repairChip(preflight.approve_ready ? REPAIR_WORDS.approvalReady : REPAIR_WORDS.approvalBlocked)}
+      ${repairChip(preflight.apply_ready ? REPAIR_WORDS.applyReady : REPAIR_WORDS.applyBlocked)}
     </div>
-    ${rows || (preflight.skipped_reason ? `<div class="tws-repair-explain-row"><b>Skipped</b><span>${esc(String(preflight.skipped_reason).replace(/_/g, ' '))}</span></div>` : '')}
-    ${blockers}
+    ${skipped ? safeHtml`<div class="tws-repair-explain-row"><b>${REPAIR_WORDS.skipped}</b><span>${repairHtml(repairState(preflight.skipped_reason))}</span></div>` : repairChecksHtml(checks)}
+    ${repairBlockersHtml(preflight.blocking_reasons)}
   </div>`;
 }
 
 function repairRollbackReadinessHtml(run) {
   const readiness = run?.rollback_preflight || {};
   if (!readiness.status || readiness.status === 'not_applicable') return '';
-  const chips = [
-    `<span class="tws-repair-chip${readiness.rollback_ready ? ' good' : ' muted'}">Rollback ${esc(readiness.status)}</span>`,
-  ];
-  if (readiness.candidate_id) chips.push(`<span class="tws-repair-chip">${esc(readiness.candidate_id)}</span>`);
+  const chips = [repairChip(REPAIR_WORDS.rollbackIs(repairSaid(readiness.status)), readiness.rollback_ready ? 'good' : 'muted')];
+  if (readiness.candidate_id) chips.push(repairChip(repairCode(readiness.candidate_id)));
   (readiness.blocking_reasons || []).slice(0, 3).forEach(row => {
-    chips.push(`<span class="tws-repair-chip muted">${esc(repairDecisionLabel(row.code))}</span>`);
+    chips.push(repairChip(repairDecisionLabel(row.code), 'muted'));
   });
-  return `<div class="tws-repair-reasons">${chips.join('')}</div>`;
+  return safeHtml`<div class="tws-repair-reasons">${chips}</div>`;
 }
 
 function repairRollbackReadinessDetailHtml(run) {
   const readiness = run?.rollback_preflight || {};
   if (!readiness.status || readiness.status === 'not_applicable') return '';
-  const rows = (readiness.checks || []).map(row => `<div class="tws-repair-change-row">
-    <span>${esc(String(row.name || '').replace(/_/g, ' '))} - ${esc(row.status || '')}</span>
-    <em>${esc(row.message || '')}</em>
-  </div>`).join('');
-  const blockers = (readiness.blocking_reasons || []).map(row => `<div class="tws-repair-explain-row">
-    <b>${esc(repairDecisionLabel(row.code))}</b><span>${esc(row.message || '')}</span>
-  </div>`).join('');
-  return `<div class="tws-repair-explain">
-    <div class="tws-repair-section-title">Rollback readiness</div>
+  return safeHtml`<div class="tws-repair-explain">
+    <div class="tws-repair-section-title">${REPAIR_WORDS.rollbackTitle}</div>
     <div class="tws-repair-reasons">
-      <span class="tws-repair-chip${readiness.rollback_ready ? ' good' : ' muted'}">${esc(readiness.status)}</span>
-      ${readiness.candidate_id ? `<span class="tws-repair-chip">${esc(readiness.candidate_id)}</span>` : ''}
+      ${repairChip(repairSaid(readiness.status), readiness.rollback_ready ? 'good' : 'muted')}
+      ${readiness.candidate_id ? repairChip(repairCode(readiness.candidate_id)) : ''}
     </div>
-    ${rows}
-    ${blockers}
+    ${repairChecksHtml(readiness.checks)}
+    ${repairBlockersHtml(readiness.blocking_reasons)}
   </div>`;
 }
 
@@ -7384,41 +7912,32 @@ function repairRunFreshnessHtml(run) {
   const freshness = run?.run_freshness || {};
   if (!freshness.status) return '';
   const status = String(freshness.status || '');
-  const tone = freshness.recommendation_current ? ' good' : status === 'stale' || status === 'blocked' ? ' muted' : '';
-  const chips = [
-    `<span class="tws-repair-chip${tone}">Run ${esc(status.replace(/_/g, ' '))}</span>`,
-  ];
-  if (freshness.requires_rerun) chips.push('<span class="tws-repair-chip muted">re-run required</span>');
-  if (freshness.fingerprint_matches_analysis) chips.push('<span class="tws-repair-chip good">snapshot match</span>');
+  const tone = freshness.recommendation_current ? 'good' : status === 'stale' || status === 'blocked' ? 'muted' : '';
+  const chips = [repairChip(REPAIR_WORDS.runIs(repairState(status)), tone)];
+  if (freshness.requires_rerun) chips.push(repairChip(REPAIR_WORDS.rerun, 'muted'));
+  if (freshness.fingerprint_matches_analysis) chips.push(repairChip(REPAIR_WORDS.snapshotMatch, 'good'));
   if (freshness.approval_state && freshness.approval_state !== 'none') {
-    chips.push(`<span class="tws-repair-chip">${esc(String(freshness.approval_state).replace(/_/g, ' '))}</span>`);
+    chips.push(repairChip(IS_AR ? repairSaid(`repair_approval_${freshness.approval_state}`) : repairState(freshness.approval_state)));
   }
   (freshness.blocking_reasons || []).slice(0, 2).forEach(row => {
-    chips.push(`<span class="tws-repair-chip muted">${esc(repairDecisionLabel(row.code))}</span>`);
+    chips.push(repairChip(repairDecisionLabel(row.code), 'muted'));
   });
-  return `<div class="tws-repair-reasons">${chips.join('')}</div>`;
+  return safeHtml`<div class="tws-repair-reasons">${chips}</div>`;
 }
 
 function repairRunFreshnessDetailHtml(run) {
   const freshness = run?.run_freshness || {};
   if (!freshness.status) return '';
-  const rows = (freshness.checks || []).map(row => `<div class="tws-repair-change-row">
-    <span>${esc(String(row.name || '').replace(/_/g, ' '))} - ${esc(row.status || '')}</span>
-    <em>${esc(row.message || '')}</em>
-  </div>`).join('');
-  const blockers = (freshness.blocking_reasons || []).map(row => `<div class="tws-repair-explain-row">
-    <b>${esc(repairDecisionLabel(row.code))}</b><span>${esc(row.message || '')}</span>
-  </div>`).join('');
-  return `<div class="tws-repair-explain">
-    <div class="tws-repair-section-title">Run freshness</div>
+  return safeHtml`<div class="tws-repair-explain">
+    <div class="tws-repair-section-title">${REPAIR_WORDS.freshnessTitle}</div>
     <div class="tws-repair-reasons">
-      <span class="tws-repair-chip${freshness.recommendation_current ? ' good' : ' muted'}">${esc(String(freshness.status).replace(/_/g, ' '))}</span>
-      ${freshness.requires_rerun ? '<span class="tws-repair-chip muted">re-run required</span>' : ''}
-      ${freshness.fingerprint_matches_analysis ? '<span class="tws-repair-chip good">fingerprint match</span>' : '<span class="tws-repair-chip muted">fingerprint changed</span>'}
+      ${repairChip(repairState(freshness.status), freshness.recommendation_current ? 'good' : 'muted')}
+      ${freshness.requires_rerun ? repairChip(REPAIR_WORDS.rerun, 'muted') : ''}
+      ${freshness.fingerprint_matches_analysis ? repairChip(REPAIR_WORDS.fingerprintMatch, 'good') : repairChip(REPAIR_WORDS.fingerprintChanged, 'muted')}
     </div>
-    ${freshness.message ? `<div class="tws-repair-explain-row"><b>Status</b><span>${esc(freshness.message)}</span></div>` : ''}
-    ${rows}
-    ${blockers}
+    ${freshness.message ? safeHtml`<div class="tws-repair-explain-row"><b>${REPAIR_WORDS.status}</b><span>${repairHtml(repairSaid(freshness.message))}</span></div>` : ''}
+    ${repairChecksHtml(freshness.checks)}
+    ${repairBlockersHtml(freshness.blocking_reasons)}
   </div>`;
 }
 
@@ -7426,14 +7945,14 @@ function repairAuditTimelineHtml(run, opts = {}) {
   const timeline = Array.isArray(run?.audit_timeline) ? run.audit_timeline : [];
   if (!timeline.length) return '';
   const limit = opts.limit || 8;
-  const rows = timeline.slice(-limit).reverse().map(row => `<div class="tws-repair-change-row">
-    <span>${esc(String(row.event || '').replace(/_/g, ' '))}${row.candidate_id ? ` - ${esc(row.candidate_id)}` : ''}</span>
-    <em>${esc(row.summary || row.actor || row.created_at || '')}</em>
-  </div>`).join('');
-  return `<div class="tws-repair-explain">
-    <div class="tws-repair-section-title">Audit timeline</div>
+  const rows = timeline.slice(-limit).reverse().map(row => safeHtml`<div class="tws-repair-change-row">
+    <span>${repairHtml(repairState(row.event))}${row.candidate_id ? safeHtml` - ${repairHtml(repairCode(row.candidate_id))}` : ''}</span>
+    <em>${repairHtml(repairSaid(row.summary || row.actor || row.created_at || ''))}</em>
+  </div>`);
+  return safeHtml`<div class="tws-repair-explain">
+    <div class="tws-repair-section-title">${REPAIR_WORDS.timelineTitle}</div>
     ${rows}
-    ${run?.audit_logs_truncated ? '<div class="tws-repair-reasons"><span class="tws-repair-chip muted">log list truncated</span></div>' : ''}
+    ${run?.audit_logs_truncated ? safeHtml`<div class="tws-repair-reasons">${repairChip(REPAIR_WORDS.timelineCut, 'muted')}</div>` : ''}
   </div>`;
 }
 
@@ -7441,26 +7960,26 @@ function repairRankingChipsHtml(candidate) {
   const ranking = candidate?.metrics?.ranking || {};
   if (!ranking.strategy && !ranking.primary_reason) return '';
   const chips = [];
-  if (ranking.score_rank) chips.push(`<span class="tws-repair-chip good">Rank ${Number(ranking.score_rank)}</span>`);
-  chips.push(`<span class="tws-repair-chip">${esc(String(ranking.strategy || 'ranking').replace(/_/g, ' '))}</span>`);
-  if (ranking.primary_reason) chips.push(`<span class="tws-repair-chip">${esc(ranking.primary_reason)}</span>`);
-  return `<div class="tws-repair-reasons">${chips.join('')}</div>`;
+  if (ranking.score_rank) chips.push(repairChip(REPAIR_WORDS.rank(Number(ranking.score_rank)), 'good'));
+  chips.push(repairChip(repairState(ranking.strategy || 'ranking')));
+  if (ranking.primary_reason) chips.push(repairChip(repairSaid(ranking.primary_reason)));
+  return safeHtml`<div class="tws-repair-reasons">${chips}</div>`;
 }
 
 function repairRankingDetailHtml(candidate) {
   const ranking = candidate?.metrics?.ranking || {};
   if (!ranking.strategy) return '';
-  const rows = (ranking.criteria || []).map(row => `<div class="tws-repair-change-row">
-    <span>${esc(String(row.name || '').replace(/_/g, ' '))}</span>
-    <em>${esc(row.sense || '')} ${esc(row.value ?? '')}</em>
-  </div>`).join('');
-  return `<div class="tws-repair-explain">
-    <div class="tws-repair-section-title">Ranking evidence</div>
+  const rows = (ranking.criteria || []).map(row => safeHtml`<div class="tws-repair-change-row">
+    <span>${repairHtml(repairState(row.name))}</span>
+    <em>${repairHtml(REPAIR_WORDS.criterion(repairSaid(row.sense || ''), row.value ?? ''))}</em>
+  </div>`);
+  return safeHtml`<div class="tws-repair-explain">
+    <div class="tws-repair-section-title">${REPAIR_WORDS.rankingTitle}</div>
     <div class="tws-repair-reasons">
-      ${ranking.score_rank ? `<span class="tws-repair-chip good">Rank ${Number(ranking.score_rank)}</span>` : ''}
-      <span class="tws-repair-chip">${esc(String(ranking.strategy || '').replace(/_/g, ' '))}</span>
+      ${ranking.score_rank ? repairChip(REPAIR_WORDS.rank(Number(ranking.score_rank)), 'good') : ''}
+      ${repairChip(repairState(ranking.strategy))}
     </div>
-    ${ranking.primary_reason ? `<div class="tws-repair-explain-row"><b>Reason</b><span>${esc(ranking.primary_reason)}</span></div>` : ''}
+    ${ranking.primary_reason ? safeHtml`<div class="tws-repair-explain-row"><b>${REPAIR_WORDS.reason}</b><span>${repairHtml(repairSaid(ranking.primary_reason))}</span></div>` : ''}
     ${rows}
   </div>`;
 }
@@ -7470,14 +7989,14 @@ function repairCandidateEvaluationSummaryHtml(summary) {
   if (!evaluation.mode) return '';
   const budget = evaluation.budget || {};
   const budgetSkipped = Number(budget.budget_skipped_solver_count || 0);
-  return `<div class="tws-repair-reasons">
-    <span class="tws-repair-chip">${Number(evaluation.selected_candidate_count || 0)}/${Number(evaluation.prepared_candidate_count || 0)} candidates</span>
-    <span class="tws-repair-chip">${Number(evaluation.solver_invoked_count || 0)} solved</span>
-    <span class="tws-repair-chip">${Number(evaluation.total_evaluation_runtime_ms || 0)} ms</span>
-    ${budget.limit_seconds ? `<span class="tws-repair-chip muted">${Number(budget.limit_seconds)}s budget</span>` : ''}
-    ${budgetSkipped ? `<span class="tws-repair-chip muted">${budgetSkipped} not tested (time ran out)</span>` : ''}
-    <span class="tws-repair-chip muted">${esc(String(evaluation.mode).replace(/_/g, ' '))}</span>
-  </div>${evaluation.best_candidate_reason ? `<span>${esc(evaluation.best_candidate_reason)}</span>` : ''}`;
+  return safeHtml`<div class="tws-repair-reasons">
+    ${repairChip(REPAIR_WORDS.candidates(Number(evaluation.selected_candidate_count || 0), Number(evaluation.prepared_candidate_count || 0)))}
+    ${repairChip(REPAIR_WORDS.solved(Number(evaluation.solver_invoked_count || 0)))}
+    ${repairChip(REPAIR_WORDS.ms(Number(evaluation.total_evaluation_runtime_ms || 0)))}
+    ${budget.limit_seconds ? repairChip(REPAIR_WORDS.budget(Number(budget.limit_seconds)), 'muted') : ''}
+    ${budgetSkipped ? repairChip(REPAIR_WORDS.untestedInTime(budgetSkipped), 'muted') : ''}
+    ${repairChip(repairState(evaluation.mode), 'muted')}
+  </div>${evaluation.best_candidate_reason ? safeHtml`<span>${repairHtml(repairSaid(evaluation.best_candidate_reason))}</span>` : ''}`;
 }
 
 function repairBlockedDemandHtml(summary, opts = {}) {
@@ -7487,27 +8006,28 @@ function repairBlockedDemandHtml(summary, opts = {}) {
   const limit = opts.limit || 0;
   const active = Number(demand.active_request_count || 0);
   const chips = [
-    `<span class="tws-repair-chip${active ? ' good' : ' muted'}">${active} active request${active === 1 ? '' : 's'}</span>`,
-    `<span class="tws-repair-chip">${esc(demand.target_course_key || '')}</span>`,
+    repairChip(REPAIR_WORDS.activeRequests(active), active ? 'good' : 'muted'),
+    repairChip(repairCode(demand.target_course_key || '')),
   ];
   if (demand.explicit_request_count || demand.explicit_student_count) {
-    chips.push(`<span class="tws-repair-chip">explicit ${Number(demand.explicit_request_count || demand.explicit_student_count || 0)}</span>`);
+    chips.push(repairChip(REPAIR_WORDS.explicitRequests(Number(demand.explicit_request_count || demand.explicit_student_count || 0))));
   }
-  if (demand.inferred_request_count) chips.push(`<span class="tws-repair-chip">scenario ${Number(demand.inferred_request_count)}</span>`);
-  if (demand.already_registered_count) chips.push(`<span class="tws-repair-chip muted">${Number(demand.already_registered_count)} already registered</span>`);
-  if (demand.ignored_request_count) chips.push(`<span class="tws-repair-chip muted">${Number(demand.ignored_request_count)} ignored</span>`);
-  const detailRows = limit ? rows.slice(0, limit).map(row => `<div class="tws-repair-change-row">
-    <span>${esc(row.student_id)} - ${esc(row.course_key)} - ${esc(row.source || '')}</span>
-    <em>${row.already_registered_target ? 'already registered' : esc(row.reason || row.priority || '')}</em>
-  </div>`).join('') : '';
-  return `<div class="tws-repair-explain">
-    <div class="tws-repair-section-title">Blocked demand</div>
-    <div class="tws-repair-reasons">${chips.join('')}</div>
+  if (demand.inferred_request_count) chips.push(repairChip(REPAIR_WORDS.scenarioRequests(Number(demand.inferred_request_count))));
+  if (demand.already_registered_count) chips.push(repairChip(REPAIR_WORDS.alreadyRegistered(Number(demand.already_registered_count)), 'muted'));
+  if (demand.ignored_request_count) chips.push(repairChip(REPAIR_WORDS.ignored(Number(demand.ignored_request_count)), 'muted'));
+  const detailRows = rows.slice(0, limit).map(row => safeHtml`<div class="tws-repair-change-row">
+    <span>${row.student_id} - ${repairHtml(repairCode(row.course_key))} - ${repairHtml(repairSaid(row.source || ''))}</span>
+    <em>${row.already_registered_target ? REPAIR_WORDS.registered : repairHtml(repairSaid(row.reason || row.priority || ''))}</em>
+  </div>`);
+  return safeHtml`<div class="tws-repair-explain">
+    <div class="tws-repair-section-title">${REPAIR_WORDS.demandTitle}</div>
+    <div class="tws-repair-reasons">${chips}</div>
     ${detailRows}
   </div>`;
 }
 
 function repairReasonLabel(code) {
+  if (IS_AR) return repairSaid(code || 'UNKNOWN');
   const labels = {
     NO_ELIGIBLE_TARGET_SECTION: 'No eligible target section',
     NO_TARGET_SECTION_OPTIONS: 'No target sections',
@@ -7534,10 +8054,10 @@ function repairReasonCountsHtml(counts, opts = {}) {
   if (!entries.length) return '';
   const limit = opts.limit || 4;
   const rows = entries.slice(0, limit).map(([code, value]) => (
-    `<span class="tws-repair-chip">${esc(repairReasonLabel(code))}${Number(value || 0) > 1 ? ` ${Number(value)}` : ''}</span>`
-  )).join('');
-  const extra = entries.length > limit ? `<span class="tws-repair-chip muted">+${entries.length - limit}</span>` : '';
-  return `<div class="tws-repair-reasons">${rows}${extra}</div>`;
+    repairChip(Number(value || 0) > 1 ? REPAIR_WORDS.counted(repairReasonLabel(code), Number(value)) : repairReasonLabel(code))
+  ));
+  const extra = entries.length > limit ? repairChip(repairCode(`+${entries.length - limit}`), 'muted') : '';
+  return safeHtml`<div class="tws-repair-reasons">${rows}${extra}</div>`;
 }
 
 function repairRejectionCounts(candidate) {
@@ -7565,21 +8085,21 @@ function repairCascadeCardHtml(candidate) {
   if (!cascade.requires_multi_course_cascade) return '';
   const courses = cascade.touched_course_count || (cascade.touched_courses || []).length || 0;
   const students = cascade.multi_course_student_count || 0;
-  return `<div class="tws-repair-reasons">
-    <span class="tws-repair-chip good">Cascade</span>
-    <span class="tws-repair-chip">${Number(courses)} courses</span>
-    <span class="tws-repair-chip">${Number(students)} multi-course student${Number(students) === 1 ? '' : 's'}</span>
+  return safeHtml`<div class="tws-repair-reasons">
+    ${repairChip(REPAIR_WORDS.cascade, 'good')}
+    ${repairChip(REPAIR_WORDS.courseCount(Number(courses)))}
+    ${repairChip(REPAIR_WORDS.cascadeStudents(Number(students)))}
   </div>`;
 }
 
 function repairRejectedDetailHtml(candidate) {
   const reasons = candidate?.rejection_reasons || [];
   if (!reasons.length) return '';
-  const rows = reasons.slice(0, 12).map(reason => `<div class="tws-repair-explain-row">
-    <b>${esc(repairReasonLabel(reason.code))}</b>
-    <span>${esc(reason.message || reason.code || '')}</span>
-  </div>`).join('');
-  return `<div class="tws-repair-explain"><div class="tws-repair-section-title">Rejected before solver</div>${rows}</div>`;
+  const rows = reasons.slice(0, 12).map(reason => safeHtml`<div class="tws-repair-explain-row">
+    <b>${repairHtml(repairReasonLabel(reason.code))}</b>
+    <span>${repairHtml(repairSaid(reason.message || reason.code || ''))}</span>
+  </div>`);
+  return safeHtml`<div class="tws-repair-explain"><div class="tws-repair-section-title">${REPAIR_WORDS.rejectedTitle}</div>${rows}</div>`;
 }
 
 function repairUnresolvedDetailHtml(exact) {
@@ -7587,12 +8107,12 @@ function repairUnresolvedDetailHtml(exact) {
   const students = data.students || [];
   const counts = data.reason_counts || {};
   if (!students.length && !Object.keys(counts).length) return '';
-  const studentRows = students.slice(0, 20).map(row => `<div class="tws-repair-explain-row">
-    <b>${esc(row.student_id)} - ${esc(repairReasonLabel(row.code))}</b>
-    <span>${esc(row.message || '')}</span>
-  </div>`).join('');
-  return `<div class="tws-repair-explain">
-    <div class="tws-repair-section-title">Unresolved reason</div>
+  const studentRows = students.slice(0, 20).map(row => safeHtml`<div class="tws-repair-explain-row">
+    <b>${row.student_id} - ${repairHtml(repairReasonLabel(row.code))}</b>
+    <span>${repairHtml(repairSaid(row.message || ''))}</span>
+  </div>`);
+  return safeHtml`<div class="tws-repair-explain">
+    <div class="tws-repair-section-title">${REPAIR_WORDS.unresolvedTitle}</div>
     ${repairReasonCountsHtml(counts, { limit: 6 })}
     ${studentRows}
   </div>`;
@@ -7605,28 +8125,23 @@ function repairEligibilityDetailHtml(exact) {
   const priorityCounts = policy.priority_group_counts || {};
   const mobilityCounts = policy.mobility_policy_counts || {};
   if (!samples.length && !Object.keys(counts).length && !Object.keys(priorityCounts).length) return '';
-  const priorityRows = Object.entries(priorityCounts)
+  const groups = [...Object.entries(priorityCounts), ...Object.entries(mobilityCounts)]
     .filter(([, value]) => Number(value || 0) > 0)
-    .map(([label, value]) => `<span class="tws-repair-chip">${esc(String(label).replace(/_/g, ' '))} ${Number(value)}</span>`)
-    .join('');
-  const mobilityRows = Object.entries(mobilityCounts)
-    .filter(([, value]) => Number(value || 0) > 0)
-    .map(([label, value]) => `<span class="tws-repair-chip">${esc(String(label).replace(/_/g, ' '))} ${Number(value)}</span>`)
-    .join('');
+    .map(([label, value]) => repairChip(REPAIR_WORDS.counted(repairState(label), Number(value))));
   const rows = samples.slice(0, 8).map(sample => {
     const reasonCounts = {};
     (sample.reasons || []).forEach(reason => {
       const code = reason?.code || 'UNKNOWN';
       reasonCounts[code] = (reasonCounts[code] || 0) + 1;
     });
-    return `<div class="tws-repair-explain-row">
-      <b>${esc(sample.student_id)} - ${esc(sample.course_key || '')} - ${esc(sample.section || '')}</b>
+    return safeHtml`<div class="tws-repair-explain-row">
+      <b>${sample.student_id} - ${repairHtml(repairCode(sample.course_key || ''))} - ${repairHtml(repairCode(sample.section || ''))}</b>
       ${repairReasonCountsHtml(reasonCounts, { limit: 3 })}
     </div>`;
-  }).join('');
-  return `<div class="tws-repair-explain">
-    <div class="tws-repair-section-title">Eligibility checks</div>
-    ${priorityRows || mobilityRows ? `<div class="tws-repair-reasons">${priorityRows}${mobilityRows}</div>` : ''}
+  });
+  return safeHtml`<div class="tws-repair-explain">
+    <div class="tws-repair-section-title">${REPAIR_WORDS.eligibilityTitle}</div>
+    ${groups.length ? safeHtml`<div class="tws-repair-reasons">${groups}</div>` : ''}
     ${repairReasonCountsHtml(counts, { limit: 6 })}
     ${rows}
   </div>`;
@@ -7635,22 +8150,22 @@ function repairEligibilityDetailHtml(exact) {
 function repairObjectiveTraceHtml(exact) {
   const trace = exact?.objective?.trace || [];
   if (!trace.length) return '';
-  const rows = trace.map(stage => `<div class="tws-repair-change-row">
-    <span>${esc(stage.stage)} - ${esc(stage.name || '')} - ${esc(stage.status || '')}</span>
-    <em>${esc(stage.value ?? '-')} · ${Number(stage.runtime_ms || 0)} ms · ${Number(stage.branches || 0)} branches</em>
-  </div>`).join('');
-  return `<div class="tws-repair-explain"><div class="tws-repair-section-title">Objective stages</div>${rows}</div>`;
+  const rows = trace.map(stage => safeHtml`<div class="tws-repair-change-row">
+    <span>${stage.stage} - ${repairHtml(repairSaid(stage.name || ''))} - ${repairHtml(repairSaid(stage.status || ''))}</span>
+    <em>${repairHtml(REPAIR_WORDS.stage(stage.value ?? '-', Number(stage.runtime_ms || 0), Number(stage.branches || 0)))}</em>
+  </div>`);
+  return safeHtml`<div class="tws-repair-explain"><div class="tws-repair-section-title">${REPAIR_WORDS.stagesTitle}</div>${rows}</div>`;
 }
 
 function repairSolverStrategyDetailHtml(exact) {
   if (!exact?.solver_strategy) return '';
-  return `<div class="tws-repair-explain">
-    <div class="tws-repair-section-title">Solver strategy</div>
+  return safeHtml`<div class="tws-repair-explain">
+    <div class="tws-repair-section-title">${REPAIR_WORDS.strategyTitle}</div>
     <div class="tws-repair-reasons">
-      <span class="tws-repair-chip good">${esc(repairSolverStrategyLabel(exact.solver_strategy))}</span>
-      <span class="tws-repair-chip">${Number(exact.variables || 0)} active vars</span>
-      <span class="tws-repair-chip">${Number(exact.student_level_variables || 0)} student vars baseline</span>
-      <span class="tws-repair-chip">${Number(exact.runtime_ms || 0)} ms</span>
+      ${repairChip(repairSolverStrategyLabel(exact.solver_strategy), 'good')}
+      ${repairChip(REPAIR_WORDS.activeVars(Number(exact.variables || 0)))}
+      ${repairChip(REPAIR_WORDS.studentVars(Number(exact.student_level_variables || 0)))}
+      ${repairChip(REPAIR_WORDS.ms(Number(exact.runtime_ms || 0)))}
     </div>
   </div>`;
 }
@@ -7658,13 +8173,13 @@ function repairSolverStrategyDetailHtml(exact) {
 function repairSolverBudgetDetailHtml(exact) {
   const budget = exact?.solver_budget || {};
   if (!budget.enabled) return '';
-  return `<div class="tws-repair-explain">
-    <div class="tws-repair-section-title">Solver budget</div>
+  return safeHtml`<div class="tws-repair-explain">
+    <div class="tws-repair-section-title">${REPAIR_WORDS.budgetTitle}</div>
     <div class="tws-repair-reasons">
-      <span class="tws-repair-chip">${Number(budget.total_seconds || 0)}s candidate budget</span>
-      <span class="tws-repair-chip">${Number(budget.stage_seconds || 0)}s per stage</span>
-      <span class="tws-repair-chip">${Number(budget.runtime_ms || 0)} ms runtime</span>
-      <span class="tws-repair-chip${budget.proof_complete ? ' good' : ' muted'}">${budget.proof_complete ? 'proved' : 'bounded result'}</span>
+      ${repairChip(REPAIR_WORDS.candidateBudget(Number(budget.total_seconds || 0)))}
+      ${repairChip(REPAIR_WORDS.stageBudget(Number(budget.stage_seconds || 0)))}
+      ${repairChip(REPAIR_WORDS.runtime(Number(budget.runtime_ms || 0)))}
+      ${budget.proof_complete ? repairChip(REPAIR_WORDS.proved, 'good') : repairChip(REPAIR_WORDS.bounded, 'muted')}
     </div>
   </div>`;
 }
@@ -7672,14 +8187,14 @@ function repairSolverBudgetDetailHtml(exact) {
 function repairWarmStartDetailHtml(exact) {
   const warm = exact?.warm_start || {};
   if (!warm.enabled) return '';
-  return `<div class="tws-repair-explain">
-    <div class="tws-repair-section-title">Warm start</div>
+  return safeHtml`<div class="tws-repair-explain">
+    <div class="tws-repair-section-title">${REPAIR_WORDS.warmTitle}</div>
     <div class="tws-repair-reasons">
-      <span class="tws-repair-chip${warm.used ? ' good' : ' muted'}">${warm.used ? 'Used' : 'Not used'}</span>
-      <span class="tws-repair-chip">${esc(String(warm.strategy || warm.reason || 'solver hint').replace(/_/g, ' '))}</span>
-      <span class="tws-repair-chip">${Number(warm.hint_count || 0)} hints</span>
-      ${warm.profile_current_pattern_count ? `<span class="tws-repair-chip">${Number(warm.profile_current_pattern_count)} stable profiles</span>` : ''}
-      ${warm.current_assignment_hint_count ? `<span class="tws-repair-chip">${Number(warm.current_assignment_hint_count)} current assignments</span>` : ''}
+      ${warm.used ? repairChip(REPAIR_WORDS.used, 'good') : repairChip(REPAIR_WORDS.notUsed, 'muted')}
+      ${repairChip(repairState(warm.strategy || warm.reason || 'solver hint'))}
+      ${repairChip(REPAIR_WORDS.hints(Number(warm.hint_count || 0)))}
+      ${warm.profile_current_pattern_count ? repairChip(REPAIR_WORDS.stableProfiles(Number(warm.profile_current_pattern_count))) : ''}
+      ${warm.current_assignment_hint_count ? repairChip(REPAIR_WORDS.currentAssignments(Number(warm.current_assignment_hint_count))) : ''}
     </div>
   </div>`;
 }
@@ -7687,14 +8202,14 @@ function repairWarmStartDetailHtml(exact) {
 function repairMinCostFlowDetailHtml(exact) {
   const flow = exact?.min_cost_flow || {};
   if (!flow.enabled && !flow.used) return '';
-  return `<div class="tws-repair-explain">
-    <div class="tws-repair-section-title">Min-cost flow shortcut</div>
+  return safeHtml`<div class="tws-repair-explain">
+    <div class="tws-repair-section-title">${REPAIR_WORDS.flowTitle}</div>
     <div class="tws-repair-reasons">
-      <span class="tws-repair-chip${flow.used ? ' good' : ' muted'}">${flow.used ? 'Used' : 'Not used'}</span>
-      <span class="tws-repair-chip">${esc(flow.reason || flow.strategy || 'simple one-course cases only')}</span>
-      <span class="tws-repair-chip">${Number(flow.student_count || 0)} students</span>
-      <span class="tws-repair-chip">${Number(flow.section_count || 0)} sections</span>
-      <span class="tws-repair-chip">${Number(flow.arc_count || 0)} arcs</span>
+      ${flow.used ? repairChip(REPAIR_WORDS.used, 'good') : repairChip(REPAIR_WORDS.notUsed, 'muted')}
+      ${repairChip(repairSaid(flow.reason || flow.strategy || 'simple one-course cases only'))}
+      ${repairChip(REPAIR_WORDS.studentCount(Number(flow.student_count || 0)))}
+      ${repairChip(REPAIR_WORDS.sectionCount(Number(flow.section_count || 0)))}
+      ${repairChip(REPAIR_WORDS.arcs(Number(flow.arc_count || 0)))}
     </div>
   </div>`;
 }
@@ -7704,23 +8219,27 @@ function repairLargeNeighbourhoodDetailHtml(exact) {
   if (!lns.enabled && !lns.used) return '';
   const attempts = Array.isArray(lns.attempts) ? lns.attempts : [];
   const rows = attempts.slice(0, 8).map(row => {
-    const status = row.status || 'not_solved';
-    const detail = row.failure_reason || row.reason || '';
-    const vars = row.variables == null ? '' : ` - ${Number(row.variables)} vars`;
+    const name = row.name ? repairSaid(row.name) : REPAIR_WORDS.neighbourhood;
+    const detail = repairSaid(row.failure_reason || row.reason || '');
     const recovered = Number(row.blocked_recovered || 0);
-    return `<div class="tws-repair-change-row" title="${esc(detail)}">
-    <span>${esc(row.name || 'neighbourhood')} - ${esc(status)}${detail ? ` - ${esc(detail)}` : ''}</span>
-    <em>${Number(row.relaxed_student_count || 0)} relaxed${vars}${recovered ? ` - ${recovered} recovered` : ''}</em>
+    const found = [
+      REPAIR_WORDS.relaxed(Number(row.relaxed_student_count || 0)),
+      row.variables == null ? '' : REPAIR_WORDS.vars(Number(row.variables)),
+      recovered ? REPAIR_WORDS.recoveredCount(recovered) : '',
+    ].filter(Boolean).join(' - ');
+    return safeHtml`<div class="tws-repair-change-row" title="${detail}">
+    <span>${repairHtml([name, repairSaid(row.status || 'not_solved'), detail].filter(Boolean).join(' - '))}</span>
+    <em>${found}</em>
   </div>`;
-  }).join('');
-  return `<div class="tws-repair-explain">
-    <div class="tws-repair-section-title">Bounded LNS fallback</div>
+  });
+  return safeHtml`<div class="tws-repair-explain">
+    <div class="tws-repair-section-title">${repairHtml(REPAIR_WORDS.lnsTitle)}</div>
     <div class="tws-repair-reasons">
-      <span class="tws-repair-chip${lns.used ? ' good' : ' muted'}">${lns.used ? 'Used' : 'Not used'}</span>
-      <span class="tws-repair-chip">${esc(lns.reason || lns.neighbourhood || 'not needed')}</span>
-      <span class="tws-repair-chip">${Number(lns.relaxed_student_count || 0)} relaxed</span>
-      <span class="tws-repair-chip">${Number(lns.fixed_student_count || 0)} fixed</span>
-      <span class="tws-repair-chip">${Number(lns.neighbourhood_count || attempts.length || 0)} attempts</span>
+      ${lns.used ? repairChip(REPAIR_WORDS.used, 'good') : repairChip(REPAIR_WORDS.notUsed, 'muted')}
+      ${repairChip(repairSaid(lns.reason || lns.neighbourhood || 'not needed'))}
+      ${repairChip(REPAIR_WORDS.relaxed(Number(lns.relaxed_student_count || 0)))}
+      ${repairChip(REPAIR_WORDS.fixed(Number(lns.fixed_student_count || 0)))}
+      ${repairChip(REPAIR_WORDS.attempts(Number(lns.neighbourhood_count || attempts.length || 0)))}
     </div>
     ${rows}
   </div>`;
@@ -7729,19 +8248,19 @@ function repairLargeNeighbourhoodDetailHtml(exact) {
 function repairCascadeDetailHtml(exact) {
   const cascade = exact?.cascade || {};
   if (!cascade.required_change_count && !cascade.requires_multi_course_cascade) return '';
-  const courses = (cascade.touched_courses || []).join(', ') || '-';
-  const rows = (cascade.required_change_samples || []).slice(0, 20).map(row => `<div class="tws-repair-change-row">
-    <span>${esc(row.student_id)} - ${esc(row.course_key)} - ${esc(String(row.change_type || '').replace(/_/g, ' '))}</span>
-    <em>${esc(row.before_section_id || 'new')} -> ${esc(row.after_section_id || '-')}</em>
-  </div>`).join('');
-  return `<div class="tws-repair-explain">
-    <div class="tws-repair-section-title">Cascade impact</div>
+  const courses = (cascade.touched_courses || []).map(repairCode).join(IS_AR ? '، ' : ', ') || '-';
+  const rows = (cascade.required_change_samples || []).slice(0, 20).map(row => safeHtml`<div class="tws-repair-change-row">
+    <span>${row.student_id} - ${repairHtml(repairCode(row.course_key))} - ${repairHtml(repairState(row.change_type))}</span>
+    <em>${REPAIR_WORDS.fromTo(row.before_section_id, row.after_section_id, '->', '-')}</em>
+  </div>`);
+  return safeHtml`<div class="tws-repair-explain">
+    <div class="tws-repair-section-title">${REPAIR_WORDS.cascadeTitle}</div>
     <div class="tws-repair-reasons">
-      <span class="tws-repair-chip${cascade.requires_multi_course_cascade ? ' good' : ''}">${cascade.requires_multi_course_cascade ? 'Multi-course cascade' : 'Direct repair'}</span>
-      <span class="tws-repair-chip">${Number(cascade.touched_course_count || 0)} touched courses</span>
-      <span class="tws-repair-chip">${Number(cascade.required_change_count || 0)} required changes</span>
+      ${cascade.requires_multi_course_cascade ? repairChip(REPAIR_WORDS.multiCourse, 'good') : repairChip(REPAIR_WORDS.direct)}
+      ${repairChip(REPAIR_WORDS.touchedCourses(Number(cascade.touched_course_count || 0)))}
+      ${repairChip(REPAIR_WORDS.requiredChanges(Number(cascade.required_change_count || 0)))}
     </div>
-    <div class="tws-repair-explain-row"><b>Courses</b><span>${esc(courses)}</span></div>
+    <div class="tws-repair-explain-row"><b>${REPAIR_WORDS.courses}</b><span>${repairHtml(courses)}</span></div>
     ${rows}
   </div>`;
 }
@@ -7750,17 +8269,17 @@ function repairCompressionDetailHtml(exact) {
   const data = exact?.profile_compression || {};
   if (!data.enabled) return '';
   const profiles = data.sample_profiles || [];
-  const rows = profiles.slice(0, 8).map(row => `<div class="tws-repair-change-row">
-    <span>${esc(row.profile_id)} - ${Number(row.student_count || 0)} student${Number(row.student_count || 0) === 1 ? '' : 's'}</span>
-    <em>${Number(row.option_variable_count || 0)} vars</em>
-  </div>`).join('');
-  return `<div class="tws-repair-explain">
-    <div class="tws-repair-section-title">Profile compression</div>
+  const rows = profiles.slice(0, 8).map(row => safeHtml`<div class="tws-repair-change-row">
+    <span>${repairHtml(repairCode(row.profile_id))} - ${REPAIR_WORDS.profileStudents(Number(row.student_count || 0))}</span>
+    <em>${REPAIR_WORDS.vars(Number(row.option_variable_count || 0))}</em>
+  </div>`);
+  return safeHtml`<div class="tws-repair-explain">
+    <div class="tws-repair-section-title">${REPAIR_WORDS.compressionTitle}</div>
     <div class="tws-repair-reasons">
-      <span class="tws-repair-chip">${Number(data.student_count || 0)} students</span>
-      <span class="tws-repair-chip">${Number(data.profile_count || 0)} profiles</span>
-      <span class="tws-repair-chip">${Number(data.estimated_variable_reduction || 0)} fewer vars later</span>
-      ${data.solver_used ? '<span class="tws-repair-chip good">profile solver used</span>' : ''}
+      ${repairChip(REPAIR_WORDS.studentCount(Number(data.student_count || 0)))}
+      ${repairChip(REPAIR_WORDS.profileCount(Number(data.profile_count || 0)))}
+      ${repairChip(REPAIR_WORDS.fewerVars(Number(data.estimated_variable_reduction || 0)))}
+      ${data.solver_used ? repairChip(REPAIR_WORDS.profileSolver, 'good') : ''}
     </div>
     ${rows}
   </div>`;
@@ -7769,13 +8288,13 @@ function repairCompressionDetailHtml(exact) {
 function repairConflictPolicyDetailHtml(exact) {
   const policy = exact?.conflict_policy || {};
   if (!policy.strategy) return '';
-  return `<div class="tws-repair-explain">
-    <div class="tws-repair-section-title">Conflict constraints</div>
+  return safeHtml`<div class="tws-repair-explain">
+    <div class="tws-repair-section-title">${REPAIR_WORDS.conflictTitle}</div>
     <div class="tws-repair-reasons">
-      <span class="tws-repair-chip">${Number(policy.logical_conflict_edges || 0)} conflict edges</span>
-      <span class="tws-repair-chip">${Number(policy.at_most_one_constraints || 0)} grouped</span>
-      <span class="tws-repair-chip">${Number(policy.pairwise_constraints || 0)} pairwise</span>
-      ${policy.too_large ? '<span class="tws-repair-chip muted">limit reached</span>' : ''}
+      ${repairChip(REPAIR_WORDS.conflictEdges(Number(policy.logical_conflict_edges || 0)))}
+      ${repairChip(REPAIR_WORDS.grouped(Number(policy.at_most_one_constraints || 0)))}
+      ${repairChip(REPAIR_WORDS.pairwise(Number(policy.pairwise_constraints || 0)))}
+      ${policy.too_large ? repairChip(REPAIR_WORDS.limitReached, 'muted') : ''}
     </div>
   </div>`;
 }
@@ -7786,16 +8305,16 @@ function repairConflictPolicyDetailHtml(exact) {
 // section (2026-12-21) names each section's new times under its label.
 function repairCandidateWhen(candidate) {
   const moves = candidate?.metrics?.move_scope?.moves || [];
-  if (moves.length < 2) return `${candidate.day} ${candidate.start_time}-${candidate.end_time}`;
+  if (moves.length < 2) return SPLIT_MOVE_WORDS.when(candidate.day, candidate.start_time, candidate.end_time);
   const times = list => [...new Set([...list]
     .sort((a, b) => DAYS.indexOf(a.day) - DAYS.indexOf(b.day) || String(a.start).localeCompare(String(b.start)))
-    .map(move => `${move.day} ${move.start}-${move.end}`))].join(' · ');
+    .map(move => SPLIT_MOVE_WORDS.when(move.day, move.start, move.end)))].join(' · ');
   const sections = [...new Set(moves.map(move => String(move.term_section_id ?? '')))];
   if (sections.length < 2) return times(moves);
   return sections.map(id => {
     const own = moves.filter(move => String(move.term_section_id ?? '') === id);
     const label = own.find(move => move.section_label)?.section_label;
-    return label ? `${label}: ${times(own)}` : times(own);
+    return label ? `${repairCode(label)}: ${times(own)}` : times(own);
   }).join(' | ');
 }
 
@@ -7804,7 +8323,7 @@ function repairCandidateWhen(candidate) {
 function repairPairNote(candidate) {
   const moves = candidate?.metrics?.move_scope?.moves || [];
   if (new Set(moves.map(move => String(move.term_section_id ?? ''))).size < 2) return '';
-  return `Both sections move together, and Rollback restores both. ${repairCandidateWhen(candidate)}`;
+  return `${REPAIR_WORDS.bothMove} ${repairCandidateWhen(candidate)}`;
 }
 
 function repairCandidateCardHtml(candidate, run, isBest) {
@@ -7828,37 +8347,36 @@ function repairCandidateCardHtml(candidate, run, isBest) {
     .filter(ch => !['unchanged', 'unresolved'].includes(ch.change_type))
     .slice(0, 4);
   const changeRows = changes.length
-    ? `<div class="tws-repair-changes">${changes.map(ch => `<div class="tws-repair-change-row">
-        <span>${esc(ch.student_id)} · ${esc(ch.course_key)} · ${esc(ch.change_type.replace(/_/g, ' '))}</span>
-        <em>${esc(ch.before_section_id || 'new')} → ${esc(ch.after_section_id || '—')}</em>
-      </div>`).join('')}</div>`
+    ? safeHtml`<div class="tws-repair-changes">${changes.map(ch => safeHtml`<div class="tws-repair-change-row">
+        <span>${ch.student_id} · ${repairHtml(repairCode(ch.course_key))} · ${repairHtml(repairState(ch.change_type))}</span>
+        <em>${REPAIR_WORDS.fromTo(ch.before_section_id, ch.after_section_id)}</em>
+      </div>`)}</div>`
     : '';
-  const reasonsHtml = repairCandidateReasonHtml(candidate);
-  return `<div class="tws-repair-candidate ${isBest ? 'best' : ''} ${rejected ? 'rejected' : ''}">
+  return safeHtml`<div class="tws-repair-candidate ${isBest ? 'best' : ''} ${rejected ? 'rejected' : ''}">
     <div class="hd">
-      <div class="when"><b>${esc(candidate.candidate_id)}</b><span>${esc(repairCandidateWhen(candidate))}</span></div>
+      <div class="when"><b>${repairHtml(repairCode(candidate.candidate_id))}</b><span>${repairHtml(repairCandidateWhen(candidate))}</span></div>
       ${repairStatusBadge(candidate, approvalStatus)}
     </div>
     <div class="tws-repair-metrics">
-      ${repairMetricHtml('Recovered', exact.blocked_recovered ?? '—')}
-      ${repairMetricHtml('Lost', exact.existing_lost ?? '—')}
-      ${repairMetricHtml('Moved', exact.students_moved ?? '—')}
-      ${repairMetricHtml('Unresolved', exact.unresolved_blocked ?? '—')}
+      ${repairMetricHtml(REPAIR_WORDS.recovered, exact.blocked_recovered ?? '—')}
+      ${repairMetricHtml(REPAIR_WORDS.lost, exact.existing_lost ?? '—')}
+      ${repairMetricHtml(REPAIR_WORDS.moved, exact.students_moved ?? '—')}
+      ${repairMetricHtml(REPAIR_WORDS.unresolved, exact.unresolved_blocked ?? '—')}
     </div>
-    <span>${candidate.room ? `Room ${esc(candidate.room)} · ` : ''}${candidate.student_change_count || 0} audited student change row(s)</span>
+    <span>${candidate.room ? repairHtml(REPAIR_WORDS.inRoom(candidate.room)) : ''}${REPAIR_WORDS.changeRows(candidate.student_change_count || 0)}</span>
     ${repairSolverStrategyChipsHtml(exact)}
     ${repairCascadeCardHtml(candidate)}
     ${repairDecisionGateHtml(candidate)}
     ${repairPreflightGateHtml(candidate)}
     ${repairRankingChipsHtml(candidate)}
-    ${simulationOnly ? '<div class="tws-repair-reasons"><span class="tws-repair-chip muted">Simulation only</span></div>' : ''}
-    ${reasonsHtml}
+    ${simulationOnly ? safeHtml`<div class="tws-repair-reasons">${repairChip(REPAIR_WORDS.simulationOnly, 'muted')}</div>` : ''}
+    ${repairCandidateReasonHtml(candidate)}
     ${changeRows}
     <div class="acts">
-      <button class="tws-mini-action" data-repair-detail="${esc(candidate.candidate_id)}" type="button">Details</button>
-      <button class="tws-mini-action" data-repair-report="${esc(candidate.candidate_id)}" type="button">Report</button>
-      <button class="tws-mini-action" data-repair-approve="${esc(candidate.candidate_id)}" type="button" ${canApprove ? '' : 'disabled'}>Approve</button>
-      <button class="tws-mini-action" data-repair-apply="${esc(candidate.candidate_id)}" type="button" ${canApply ? '' : 'disabled'}>Apply</button>
+      <button class="tws-mini-action" data-repair-detail="${candidate.candidate_id}" type="button">${REPAIR_WORDS.details}</button>
+      <button class="tws-mini-action" data-repair-report="${candidate.candidate_id}" type="button">${REPAIR_WORDS.report}</button>
+      <button class="tws-mini-action" data-repair-approve="${candidate.candidate_id}" type="button" ${canApprove ? '' : 'disabled'}>${REPAIR_WORDS.approve}</button>
+      <button class="tws-mini-action" data-repair-apply="${candidate.candidate_id}" type="button" ${canApply ? '' : 'disabled'}>${REPAIR_WORDS.apply}</button>
     </div>
   </div>`;
 }
@@ -7875,44 +8393,47 @@ function repairRunSummaryHtml(run) {
   const mode = run?.run?.mode || RP.repair.mode || 'conservative';
   const cacheHit = !!run?.cache?.hit;
   const notTested = Number(summary.candidate_evaluation?.budget?.budget_skipped_solver_count || 0);
-  return `<div class="tws-repair-summary">
+  const outcome = applied ? REPAIR_WORDS.appliedOne(summary.application.candidate_id || '')
+    : rolledBack ? REPAIR_WORDS.rolledBackOne(summary.rollback.candidate_id || '')
+      : REPAIR_WORDS.best(summary.best_candidate_id || '—');
+  return safeHtml`<div class="tws-repair-summary">
     <div class="tws-repair-metrics">
-      ${repairMetricHtml('Feasible', summary.feasible_candidate_count ?? 0)}
-      ${notTested ? `<div class="tws-repair-metric"><b>${Number(notTested)}</b><span>Not tested</span></div>` : ''}
-      ${repairMetricHtml('Recovered', exact.blocked_recovered ?? 0)}
-      ${repairMetricHtml('Moved', exact.students_moved ?? 0)}
-      ${repairMetricHtml('Mode', repairModeLabel(mode))}
+      ${repairMetricHtml(REPAIR_WORDS.feasible, summary.feasible_candidate_count ?? 0)}
+      ${notTested ? repairMetricHtml(REPAIR_WORDS.untested, notTested) : ''}
+      ${repairMetricHtml(REPAIR_WORDS.recovered, exact.blocked_recovered ?? 0)}
+      ${repairMetricHtml(REPAIR_WORDS.moved, exact.students_moved ?? 0)}
+      ${repairMetricHtml(REPAIR_WORDS.mode, repairModeLabel(mode))}
     </div>
-    <span>${applied ? `Applied ${esc(summary.application.candidate_id || '')}` : rolledBack ? `Rolled back ${esc(summary.rollback.candidate_id || '')}` : `Best candidate ${esc(summary.best_candidate_id || '—')}`}</span>
+    <span>${repairHtml(outcome)}</span>
     ${repairSolverStrategyCountsHtml(summary)}
     ${repairRunFreshnessHtml(run)}
     ${repairBlockedDemandHtml(summary)}
     ${repairCandidateEvaluationSummaryHtml(summary)}
     ${repairRollbackReadinessHtml(run)}
-    ${cacheHit ? '<div class="tws-repair-reasons"><span class="tws-repair-chip good">Cached result reused</span></div>' : ''}
+    ${cacheHit ? safeHtml`<div class="tws-repair-reasons">${repairChip(REPAIR_WORDS.cached, 'good')}</div>` : ''}
     ${repairAuditTimelineHtml(run, { limit: 5 })}
-    ${run ? '<div style="margin-top:8px"><button class="tws-mini-action" id="twsRepairReport" type="button">Run report</button></div>' : ''}
-    ${applied ? `<div style="margin-top:8px"><button class="tws-mini-action danger" id="twsRepairRollback" type="button" ${rollbackReady ? '' : 'disabled'}>Rollback applied repair</button></div>` : ''}
+    <div style="margin-top:8px"><button class="tws-mini-action" id="twsRepairReport" type="button">${REPAIR_WORDS.runReport}</button></div>
+    ${applied ? safeHtml`<div style="margin-top:8px"><button class="tws-mini-action danger" id="twsRepairRollback" type="button" ${rollbackReady ? '' : 'disabled'}>${REPAIR_WORDS.rollbackApplied}</button></div>` : ''}
   </div>`;
 }
 
 function repairCandidateDetailModal(candidate, run) {
   const exact = candidate.metrics?.exact_repair || {};
   const changes = (run.student_changes || []).filter(ch => String(ch.candidate_id) === String(candidate.candidate_id));
-  const rows = changes.slice(0, 80).map(ch => `<div class="tws-repair-change-row">
-    <span>${esc(ch.student_id)} · ${esc(ch.course_key)} · ${esc(ch.change_type.replace(/_/g, ' '))}</span>
-    <em>${esc(ch.before_section_id || 'new')} → ${esc(ch.after_section_id || '—')}</em>
-  </div>`).join('');
+  const rows = changes.slice(0, 80).map(ch => safeHtml`<div class="tws-repair-change-row">
+    <span>${ch.student_id} · ${repairHtml(repairCode(ch.course_key))} · ${repairHtml(repairState(ch.change_type))}</span>
+    <em>${REPAIR_WORDS.fromTo(ch.before_section_id, ch.after_section_id)}</em>
+  </div>`);
   openModal({
-    title: `Repair ${candidate.candidate_id}`,
-    sub: `${repairCandidateWhen(candidate)}${candidate.room ? ` · ${candidate.room}` : ''}`,
+    title: REPAIR_WORDS.repairOne(candidate.candidate_id),
+    sub: `${repairCandidateWhen(candidate)}${candidate.room ? ` · ${repairCode(candidate.room)}` : ''}`,
     width: 'wide',
-    body: `<div class="tws-repair-panel">
+    body: String(safeHtml`<div class="tws-repair-panel">
       <div class="tws-repair-metrics">
-        ${repairMetricHtml('Recovered', exact.blocked_recovered ?? 0)}
-        ${repairMetricHtml('Lost', exact.existing_lost ?? 0)}
-        ${repairMetricHtml('Moved', exact.students_moved ?? 0)}
-        ${repairMetricHtml('Mode', repairModeLabel(run?.run?.mode || exact.mode || RP.repair.mode))}
+        ${repairMetricHtml(REPAIR_WORDS.recovered, exact.blocked_recovered ?? 0)}
+        ${repairMetricHtml(REPAIR_WORDS.lost, exact.existing_lost ?? 0)}
+        ${repairMetricHtml(REPAIR_WORDS.moved, exact.students_moved ?? 0)}
+        ${repairMetricHtml(REPAIR_WORDS.mode, repairModeLabel(run?.run?.mode || exact.mode || RP.repair.mode))}
       </div>
       ${repairSolverStrategyDetailHtml(exact)}
       ${repairSolverBudgetDetailHtml(exact)}
@@ -7931,9 +8452,9 @@ function repairCandidateDetailModal(candidate, run) {
       ${repairConflictPolicyDetailHtml(exact)}
       ${repairEligibilityDetailHtml(exact)}
       ${repairObjectiveTraceHtml(exact)}
-      <div class="tws-repair-changes">${rows || '<span>No student changes were proposed for this candidate.</span>'}</div>
-    </div>`,
-    buttons: [{ label: 'Close' }],
+      <div class="tws-repair-changes">${rows.length ? rows : safeHtml`<span>${REPAIR_WORDS.noChanges}</span>`}</div>
+    </div>`),
+    buttons: [{ label: REPAIR_WORDS.close }],
   });
 }
 
@@ -7944,13 +8465,16 @@ function repairCandidateById(candidateId) {
 
 function repairActionMetricsHtml(candidate) {
   const exact = candidate?.metrics?.exact_repair || {};
-  return `<div class="tws-repair-metrics">
-    ${repairMetricHtml('Recovered', exact.blocked_recovered ?? 0)}
-    ${repairMetricHtml('Lost', exact.existing_lost ?? 0)}
-    ${repairMetricHtml('Moved', exact.students_moved ?? 0)}
-    ${repairMetricHtml('Unresolved', exact.unresolved_blocked ?? 0)}
+  return safeHtml`<div class="tws-repair-metrics">
+    ${repairMetricHtml(REPAIR_WORDS.recovered, exact.blocked_recovered ?? 0)}
+    ${repairMetricHtml(REPAIR_WORDS.lost, exact.existing_lost ?? 0)}
+    ${repairMetricHtml(REPAIR_WORDS.moved, exact.students_moved ?? 0)}
+    ${repairMetricHtml(REPAIR_WORDS.unresolved, exact.unresolved_blocked ?? 0)}
   </div>`;
 }
+
+/* One line of a question: what it is about, and what will happen. */
+const repairExplainRow = (title, text) => safeHtml`<div class="tws-repair-explain-row"><b>${title}</b><span>${repairHtml(text)}</span></div>`;
 
 function confirmRepairAction(opts) {
   return new Promise(resolve => {
@@ -7961,15 +8485,15 @@ function confirmRepairAction(opts) {
       resolve(value);
     };
     openModal({
-      title: opts.title || 'Confirm repair action',
+      title: opts.title || REPAIR_WORDS.confirmTitle,
       sub: opts.sub || '',
       width: opts.width || '',
       body: opts.body || '',
       onClose: () => done(null),
       buttons: [
-        { label: opts.cancelLabel || 'Cancel', onClick: () => done(null) },
+        { label: opts.cancelLabel || REPAIR_WORDS.cancel, onClick: () => done(null) },
         {
-          label: opts.confirmLabel || 'Confirm',
+          label: opts.confirmLabel || REPAIR_WORDS.confirm,
           variant: 'primary',
           onClick: modal => {
             if (opts.collect) done(opts.collect(modal));
@@ -8014,30 +8538,34 @@ async function runRepairAnalysisFromPanel() {
   renderRpanel();
 }
 
+/* The note an approval keeps when nobody typed one: stored in English, and said
+   in Arabic by the timeline. */
+const REPAIR_APPROVAL_NOTE = 'Approved from split workspace repair panel';
+
 async function approveRepairCandidateFromPanel(candidateId) {
   const runId = RP.repair.run?.run?.id;
   if (!runId || !candidateId) return;
   const candidate = repairCandidateById(candidateId);
   if (!candidate) return;
   const notes = await confirmRepairAction({
-    title: `Approve repair ${candidateId}`,
-    sub: 'Approval validates current timetable and student assignments before enabling apply.',
-    body: `<div class="tws-repair-panel">
+    title: REPAIR_WORDS.approveOne(candidateId),
+    sub: REPAIR_WORDS.approveSub,
+    body: String(safeHtml`<div class="tws-repair-panel">
       ${repairActionMetricsHtml(candidate)}
       ${repairDecisionGateHtml(candidate)}
       ${repairPreflightGateHtml(candidate)}
       <div class="tws-repair-explain">
-        <div class="tws-repair-section-title">Approval gate</div>
-        <div class="tws-repair-explain-row"><b>Preflight</b><span>Placement, room feasibility, and student assignment state will be rechecked now.</span></div>
-        <div class="tws-repair-explain-row"><b>Apply</b><span>No timetable or registration write happens during approval.</span></div>
-        ${repairPairNote(candidate) ? `<div class="tws-repair-explain-row"><b>Two sections</b><span>${esc(repairPairNote(candidate))}</span></div>` : ''}
+        <div class="tws-repair-section-title">${REPAIR_WORDS.approveGate}</div>
+        ${repairExplainRow(REPAIR_WORDS.preflight, REPAIR_WORDS.approvePreflight)}
+        ${repairExplainRow(REPAIR_WORDS.apply, REPAIR_WORDS.approveNoWrite)}
+        ${repairPairNote(candidate) ? repairExplainRow(REPAIR_WORDS.twoSections, repairPairNote(candidate)) : ''}
       </div>
       <div class="tws-repair-form">
-        <textarea id="twsRepairApprovalNotes" placeholder="Approval notes">Approved from split workspace repair panel</textarea>
+        <textarea id="twsRepairApprovalNotes" placeholder="${REPAIR_WORDS.approvalNotes}">${IS_AR ? '' : REPAIR_APPROVAL_NOTE}</textarea>
       </div>
-    </div>`,
-    confirmLabel: 'Approve',
-    collect: modal => modal.querySelector('#twsRepairApprovalNotes')?.value || 'Approved from split workspace repair panel',
+    </div>`),
+    confirmLabel: REPAIR_WORDS.approve,
+    collect: modal => modal.querySelector('#twsRepairApprovalNotes')?.value || REPAIR_APPROVAL_NOTE,
   });
   if (notes == null) return;
   const data = await api(`/ops/tw/repair/runs/${runId}/candidates/${candidateId}/approve/`, {
@@ -8060,20 +8588,20 @@ async function applyRepairCandidateFromPanel(candidateId) {
   const candidate = repairCandidateById(candidateId);
   if (!candidate) return;
   const ok = await confirmRepairAction({
-    title: `Apply optimisation ${candidateId}`,
-    sub: 'This writes the section move and audited student assignment changes.',
-    body: `<div class="tws-repair-panel">
+    title: REPAIR_WORDS.applyOne(candidateId),
+    sub: REPAIR_WORDS.applySub,
+    body: String(safeHtml`<div class="tws-repair-panel">
       ${repairActionMetricsHtml(candidate)}
       ${repairDecisionGateHtml(candidate)}
       ${repairPreflightGateHtml(candidate)}
       <div class="tws-repair-explain">
-        <div class="tws-repair-section-title">Controlled write</div>
-        <div class="tws-repair-explain-row"><b>Transaction</b><span>Timetable and student assignment changes are applied together.</span></div>
-        <div class="tws-repair-explain-row"><b>Rollback</b><span>Rollback stays available as long as repair-owned assignments are not manually changed.</span></div>
-        ${repairPairNote(candidate) ? `<div class="tws-repair-explain-row"><b>Two sections</b><span>${esc(repairPairNote(candidate))}</span></div>` : ''}
+        <div class="tws-repair-section-title">${REPAIR_WORDS.applyWrite}</div>
+        ${repairExplainRow(REPAIR_WORDS.transaction, REPAIR_WORDS.applyTogether)}
+        ${repairExplainRow(REPAIR_WORDS.rollback, REPAIR_WORDS.applyRollback)}
+        ${repairPairNote(candidate) ? repairExplainRow(REPAIR_WORDS.twoSections, repairPairNote(candidate)) : ''}
       </div>
-    </div>`,
-    confirmLabel: 'Apply optimisation',
+    </div>`),
+    confirmLabel: REPAIR_WORDS.applyConfirm,
   });
   if (!ok) return;
   const data = await api(`/ops/tw/repair/runs/${runId}/candidates/${candidateId}/apply/`, {
@@ -8097,18 +8625,18 @@ async function rollbackRepairFromPanel() {
   const appliedId = RP.repair.run?.summary?.application?.candidate_id || '';
   const candidate = appliedId ? repairCandidateById(appliedId) : null;
   const ok = await confirmRepairAction({
-    title: appliedId ? `Rollback repair ${appliedId}` : 'Rollback repair',
-    sub: 'This restores the original placement and reverses repair-owned assignment changes.',
-    body: `<div class="tws-repair-panel">
+    title: appliedId ? REPAIR_WORDS.rollbackOne(appliedId) : REPAIR_WORDS.rollbackConfirm,
+    sub: REPAIR_WORDS.rollbackSub,
+    body: String(safeHtml`<div class="tws-repair-panel">
       ${candidate ? repairActionMetricsHtml(candidate) : ''}
       ${repairRollbackReadinessDetailHtml(RP.repair.run)}
       <div class="tws-repair-explain">
-        <div class="tws-repair-section-title">Rollback safety</div>
-        <div class="tws-repair-explain-row"><b>Ownership check</b><span>Only assignments written by this repair run are rolled back.</span></div>
-        <div class="tws-repair-explain-row"><b>Manual edits</b><span>If a repair-owned assignment was changed manually, rollback stops for review.</span></div>
+        <div class="tws-repair-section-title">${REPAIR_WORDS.rollbackSafety}</div>
+        ${repairExplainRow(REPAIR_WORDS.ownership, REPAIR_WORDS.ownershipRule)}
+        ${repairExplainRow(REPAIR_WORDS.manualEdits, REPAIR_WORDS.manualEditsRule)}
       </div>
-    </div>`,
-    confirmLabel: 'Rollback repair',
+    </div>`),
+    confirmLabel: REPAIR_WORDS.rollbackConfirm,
   });
   if (!ok) return;
   const data = await api(`/ops/tw/repair/runs/${runId}/rollback/`, {
@@ -8138,6 +8666,7 @@ function globalRepairMetricHtml(label, value, cls = '') {
 }
 
 function globalRepairPlanStatusLabel(status) {
+  if (IS_AR) return repairSaid(String(status || 'draft').toLowerCase());
   const map = {
     draft: 'Draft',
     approved: 'Approved',
@@ -8179,30 +8708,30 @@ function globalRepairPlanSummaryHtml(plan) {
   const scenarioUnresolved = summary.scenario_unresolved || {};
   const unresolvedBefore = totals.scenario_unresolved_students_before ?? scenarioUnresolved.student_count;
   const unresolvedAfter = totals.scenario_unresolved_students_after_plan ?? unresolvedBefore;
-  return `<div class="tws-repair-summary">
+  return safeHtml`<div class="tws-repair-summary">
     <div class="tws-repair-metrics">
-      ${globalRepairMetricHtml('Scenario unresolved', unresolvedBefore ?? 0, Number(unresolvedBefore || 0) ? 'bad' : 'good')}
-      ${globalRepairMetricHtml('After plan', unresolvedAfter ?? 0, Number(unresolvedAfter || 0) ? '' : 'good')}
-      ${globalRepairMetricHtml('Students recovered', totals.distinct_target_students_recovered ?? 0, 'good')}
-      ${globalRepairMetricHtml('Existing lost', totals.existing_lost ?? 0, Number(totals.existing_lost || 0) ? 'bad' : '')}
-      ${globalRepairMetricHtml('Items', summary.active_item_count ?? 0)}
+      ${globalRepairMetricHtml(REPAIR_WORDS.before, unresolvedBefore ?? 0, Number(unresolvedBefore || 0) ? 'bad' : 'good')}
+      ${globalRepairMetricHtml(REPAIR_WORDS.after, unresolvedAfter ?? 0, Number(unresolvedAfter || 0) ? '' : 'good')}
+      ${globalRepairMetricHtml(REPAIR_WORDS.studentsRecovered, totals.distinct_target_students_recovered ?? 0, 'good')}
+      ${globalRepairMetricHtml(REPAIR_WORDS.existingLost, totals.existing_lost ?? 0, Number(totals.existing_lost || 0) ? 'bad' : '')}
+      ${globalRepairMetricHtml(REPAIR_WORDS.items, summary.active_item_count ?? 0)}
     </div>
     <div class="tws-repair-reasons">
-      <span class="tws-repair-chip good">Objective: unresolved students</span>
-      <span class="tws-repair-chip">${esc(globalRepairPlanStatusLabel(status))}</span>
-      <span class="tws-repair-chip">${Number(selected)} selected from ${Number(scanned)} scans</span>
-      ${searchTotal ? safeHtml`<span class="tws-repair-chip">${Number(searches.finished || 0)} of ${searchTotal} searches checked</span>` : ''}
-      ${failed ? safeHtml`<span class="tws-repair-chip muted">${failed} search${failed === 1 ? '' : 'es'} could not finish</span>` : ''}
-      ${untested ? safeHtml`<span class="tws-repair-chip muted">${untested} option${untested === 1 ? '' : 's'} not tested (time ran out)</span>` : ''}
-      ${pairs ? safeHtml`<span class="tws-repair-chip">${pairs} item${pairs === 1 ? '' : 's'} move${pairs === 1 ? 's' : ''} two sections</span>` : ''}
-      ${governance.approval_required ? '<span class="tws-repair-chip">approval required</span>' : ''}
-      ${governance.cross_board_is_not_primary_objective ? '<span class="tws-repair-chip muted">cross-board diagnostic only</span>' : ''}
+      ${repairChip(REPAIR_WORDS.objective, 'good')}
+      ${repairChip(globalRepairPlanStatusLabel(status))}
+      ${repairChip(REPAIR_WORDS.selectedOf(Number(selected), Number(scanned)))}
+      ${searchTotal ? repairChip(REPAIR_WORDS.searchesOf(Number(searches.finished || 0), searchTotal)) : ''}
+      ${failed ? repairChip(REPAIR_WORDS.searchesFailed(failed), 'muted') : ''}
+      ${untested ? repairChip(REPAIR_WORDS.optionsUntested(untested), 'muted') : ''}
+      ${pairs ? repairChip(REPAIR_WORDS.pairItems(pairs)) : ''}
+      ${governance.approval_required ? repairChip(REPAIR_WORDS.approvalRequired) : ''}
+      ${governance.cross_board_is_not_primary_objective ? repairChip(REPAIR_WORDS.crossBoard, 'muted') : ''}
     </div>
-    ${skipped.length ? `<div class="tws-repair-explain">
-      <div class="tws-repair-section-title">Skipped opportunities</div>
-      ${skipped.slice(0, 5).map(row => `<div class="tws-repair-explain-row">
-        <b>${esc(row.course_key || row.code || 'Skipped')}</b><span>${esc(row.message || row.code || '')}</span>
-      </div>`).join('')}
+    ${skipped.length ? safeHtml`<div class="tws-repair-explain">
+      <div class="tws-repair-section-title">${REPAIR_WORDS.skippedTitle}</div>
+      ${skipped.slice(0, 5).map(row => safeHtml`<div class="tws-repair-explain-row">
+        <b>${repairHtml(row.course_key ? repairCode(row.course_key) : repairSaid(row.code || 'Skipped'))}</b><span>${repairHtml(repairSaid(row.message || row.code || ''))}</span>
+      </div>`)}
     </div>` : ''}
   </div>`;
 }
@@ -8222,67 +8751,61 @@ function globalRepairItemWhen(item) {
   });
 }
 
-function globalRepairMetricSafe(label, value) {
-  return safeHtml`<div class="tws-repair-metric"><b>${value ?? 0}</b><span>${label}</span></div>`;
-}
-
 function globalRepairPlanItemHtml(item) {
   const metrics = item.metrics || {};
   const impact = item.impact || {};
   const recovered = impact.target_recovered_student_ids || [];
   const when = globalRepairItemWhen(item);
-  const where = when ? `${when} · ` : `Placement ${item.placement_id || ''} · `;
+  const where = `${when || REPAIR_WORDS.placement(item.placement_id || '')} · `;
   const partner = metrics.partner;
   const report = item.links?.run_report;
   return safeHtml`<div class="tws-repair-candidate ${item.status === 'applied' ? 'best' : ''}">
     <div class="hd">
-      <div class="when"><b>${metrics.section_label || item.course_key || 'Course'}</b><span>${where}${item.status || ''}</span></div>
-      <span class="tws-repair-chip">${item.candidate_id || ''}</span>
+      <div class="when"><b>${repairHtml(repairCode(metrics.section_label || item.course_key) || REPAIR_WORDS.course)}</b><span>${repairHtml(where)}${repairSaid(item.status || '')}</span></div>
+      ${repairChip(repairCode(item.candidate_id || ''))}
     </div>
-    ${partner ? safeHtml`<div class="tws-repair-reasons"><span class="tws-repair-chip">Moves ${partner.label || partner.course_key || 'another section'} too</span><span>Both sections move together, and Rollback restores both.</span></div>` : ''}
+    ${partner ? safeHtml`<div class="tws-repair-reasons">${repairChip(REPAIR_WORDS.movesToo(repairCode(partner.label || partner.course_key) || REPAIR_WORDS.anotherSection))}<span>${REPAIR_WORDS.bothMove}</span></div>` : ''}
     <div class="tws-repair-metrics">
-      ${globalRepairMetricSafe('Recovered', metrics.blocked_recovered)}
-      ${globalRepairMetricSafe('Unresolved', metrics.unresolved_blocked)}
-      ${globalRepairMetricSafe('Moved', metrics.students_moved)}
-      ${globalRepairMetricSafe('Changes', metrics.section_changes)}
+      ${globalRepairMetricHtml(REPAIR_WORDS.recovered, metrics.blocked_recovered)}
+      ${globalRepairMetricHtml(REPAIR_WORDS.unresolved, metrics.unresolved_blocked)}
+      ${globalRepairMetricHtml(REPAIR_WORDS.moved, metrics.students_moved)}
+      ${globalRepairMetricHtml(REPAIR_WORDS.changes, metrics.section_changes)}
     </div>
-    <span>${Number(recovered.length || 0)} distinct target student sample(s) recovered in this item.</span>
+    <span>${REPAIR_WORDS.itemRecovered(Number(recovered.length || 0))}</span>
     <div class="acts">
-      ${report ? safeHtml`<button class="tws-mini-action" data-global-repair-report="${report}" type="button">Report</button>` : ''}
+      ${report ? safeHtml`<button class="tws-mini-action" data-global-repair-report="${report}" type="button">${REPAIR_WORDS.report}</button>` : ''}
     </div>
   </div>`;
 }
 
 function globalRepairPlanItemsHtml(plan) {
   const items = plan?.items || [];
-  if (!items.length) {
-    return `<div class="tws-fix-empty">No apply-ready repair items were found for the scanned actual unresolved-student hotspots. Try a wider scan or use Optimise current for scenario-level unresolved-student improvement.</div>`;
-  }
+  if (!items.length) return safeHtml`<div class="tws-fix-empty">${REPAIR_WORDS.noItems}</div>`;
   return safeHtml`<div class="tws-repair-list">${items.map(item => globalRepairPlanItemHtml(item))}</div>`;
 }
 
 function globalRepairPlanFormHtml() {
-  return `<div class="tws-repair-panel">
+  return safeHtml`<div class="tws-repair-panel">
     <div class="tws-repair-target">
-      <b>Global unresolved-student repair plan</b><br>
-      <span>Build an approval-first plan from current scenario demand. The primary objective is to reduce unresolved students.</span>
+      <b>${REPAIR_WORDS.planAbout}</b><br>
+      <span>${REPAIR_WORDS.planIntro}</span>
     </div>
     <div class="tws-repair-form">
       <select id="twsGlobalRepairMode" class="tws-repair-mode">
-        <option value="conservative" ${RP.globalRepair.mode === 'conservative' ? 'selected' : ''}>Conservative</option>
-        <option value="balanced" ${RP.globalRepair.mode === 'balanced' ? 'selected' : ''}>Balanced</option>
+        <option value="conservative" ${RP.globalRepair.mode === 'conservative' ? 'selected' : ''}>${REPAIR_WORDS.conservative}</option>
+        <option value="balanced" ${RP.globalRepair.mode === 'balanced' ? 'selected' : ''}>${REPAIR_WORDS.balanced}</option>
       </select>
-      <input id="twsGlobalRepairMaxPlacements" type="number" min="1" max="25" step="1" value="${Number(RP.globalRepair.maxPlacements || 8)}" placeholder="Max placements">
-      <input id="twsGlobalRepairSolverSeconds" type="number" min="1" max="30" step="1" value="${Number(RP.globalRepair.maxSolverSeconds || 5)}" placeholder="Solver seconds">
-      <textarea id="twsGlobalRepairCourseKeys" placeholder="Optional course keys, separated by commas">${esc(RP.globalRepair.courseKeysText || '')}</textarea>
-      <span>Leave courses blank to let the system choose unresolved-student hotspots. Apply still requires approval and guarded preflight.</span>
+      <input id="twsGlobalRepairMaxPlacements" type="number" min="1" max="25" step="1" value="${Number(RP.globalRepair.maxPlacements || 8)}" placeholder="${REPAIR_WORDS.maxPlacements}">
+      <input id="twsGlobalRepairSolverSeconds" type="number" min="1" max="30" step="1" value="${Number(RP.globalRepair.maxSolverSeconds || 5)}" placeholder="${REPAIR_WORDS.solverSeconds}">
+      <textarea id="twsGlobalRepairCourseKeys" placeholder="${REPAIR_WORDS.courseKeys}">${RP.globalRepair.courseKeysText || ''}</textarea>
+      <span>${REPAIR_WORDS.planHint}</span>
       <div id="twsGlobalRepairStatus" class="tws-fix-empty" style="display:none"></div>
     </div>
   </div>`;
 }
 
 function globalRepairPlanResultHtml(plan) {
-  return `<div class="tws-repair-panel">
+  return safeHtml`<div class="tws-repair-panel">
     ${globalRepairPlanSummaryHtml(plan)}
     ${globalRepairPlanItemsHtml(plan)}
   </div>`;
@@ -8302,9 +8825,9 @@ function updateGlobalRepairPlanActionBar(modal, plan) {
   const bar = modal.querySelector('#twsGlobalRepairActions');
   if (!bar) return;
   bar.innerHTML = `
-    <button class="tws-mini-action" id="twsGlobalRepairApprove" type="button" ${globalRepairPlanCanApprove(plan) ? '' : 'disabled'}>Approve plan</button>
-    <button class="tws-mini-action" id="twsGlobalRepairApply" type="button" ${globalRepairPlanCanApply(plan) ? '' : 'disabled'}>Apply plan</button>
-    <button class="tws-mini-action danger" id="twsGlobalRepairRollback" type="button" ${globalRepairPlanCanRollback(plan) ? '' : 'disabled'}>Rollback plan</button>
+    <button class="tws-mini-action" id="twsGlobalRepairApprove" type="button" ${globalRepairPlanCanApprove(plan) ? '' : 'disabled'}>${REPAIR_WORDS.approvePlan}</button>
+    <button class="tws-mini-action" id="twsGlobalRepairApply" type="button" ${globalRepairPlanCanApply(plan) ? '' : 'disabled'}>${REPAIR_WORDS.applyPlan}</button>
+    <button class="tws-mini-action danger" id="twsGlobalRepairRollback" type="button" ${globalRepairPlanCanRollback(plan) ? '' : 'disabled'}>${REPAIR_WORDS.rollbackPlan}</button>
   `;
   bar.querySelector('#twsGlobalRepairApprove')?.addEventListener('click', () => approveGlobalRepairPlanFromModal(modal));
   bar.querySelector('#twsGlobalRepairApply')?.addEventListener('click', () => applyGlobalRepairPlanFromModal(modal));
@@ -8314,10 +8837,10 @@ function updateGlobalRepairPlanActionBar(modal, plan) {
 function setGlobalRepairPlanModalResult(modal, plan) {
   const body = modal.querySelector('#twsModalBody');
   if (!body) return;
-  body.innerHTML = `
+  body.innerHTML = String(safeHtml`
     <div id="twsGlobalRepairActions" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px"></div>
     ${globalRepairPlanResultHtml(plan)}
-  `;
+  `);
   wireGlobalRepairPlanModal(modal, plan);
 }
 
@@ -8328,7 +8851,7 @@ function readGlobalRepairPlanPayload(modal) {
   const maxPlacements = Math.max(1, Math.min(25, Number.isFinite(rawMaxPlacements) ? rawMaxPlacements : 8));
   const maxSolverSeconds = Math.max(1, Math.min(30, Number.isFinite(rawSolverSeconds) ? rawSolverSeconds : 5));
   const courseKeysText = modal.querySelector('#twsGlobalRepairCourseKeys')?.value || '';
-  const courseKeys = courseKeysText.split(',').map(part => part.trim()).filter(Boolean);
+  const courseKeys = courseKeysText.split(/[,،]/).map(part => part.trim()).filter(Boolean);
   RP.globalRepair.mode = mode;
   RP.globalRepair.maxPlacements = maxPlacements;
   RP.globalRepair.maxSolverSeconds = maxSolverSeconds;
@@ -8359,8 +8882,8 @@ const GLOBAL_REPAIR_BUSY_MS = 5000;
 const GLOBAL_REPAIR_MAX_FAILURES = 3;
 const GLOBAL_REPAIR_MAX_ADVANCES = 2000;
 const GLOBAL_REPAIR_SCOPE_LABELS = {
-  single_session: 'the meeting alone',
-  lectures_only: 'all lectures together',
+  single_session: IS_AR ? 'اللقاء وحده' : 'the meeting alone',
+  lectures_only: IS_AR ? 'كل محاضراتها معاً' : 'all lectures together',
 };
 
 function globalRepairWait(ms) {
@@ -8375,24 +8898,24 @@ function globalRepairPlanProgressText(plan) {
   const build = plan?.build || {};
   const total = Number(build.total || 0);
   const finished = Number(build.finished || 0);
-  if (!plan) return 'Choosing the sections to check…';
+  if (!plan) return REPAIR_WORDS.choosing;
   const current = build.current;
-  if (!current) return 'Checking the chosen repairs together…';
-  const how = GLOBAL_REPAIR_SCOPE_LABELS[current.move_scope] || String(current.move_scope || '').replace(/_/g, ' ');
-  return `Checking ${current.course_key} ${current.section}, ${how} (${Math.min(finished + 1, total)} of ${total})…`;
+  if (!current) return REPAIR_WORDS.trying;
+  const how = GLOBAL_REPAIR_SCOPE_LABELS[current.move_scope] || repairState(current.move_scope);
+  return REPAIR_WORDS.checking(`${current.course_key} ${current.section}`, how, Math.min(finished + 1, total), total);
 }
 
 function globalRepairPlanProgressHtml(plan) {
   const build = plan?.build || {};
   return safeHtml`<div class="tws-repair-panel" id="twsGlobalRepairProgress">
     <div class="tws-repair-target">
-      <b>Building the plan</b><br>
-      <span>Every picked section is checked two ways: the meeting alone, and all its lectures together. Repairs that move two sections are included, and the chosen repairs are tried together before you see them.</span>
+      <b>${REPAIR_WORDS.building}</b><br>
+      <span>${REPAIR_WORDS.buildingHow}</span>
     </div>
     <div class="tws-repair-metrics">
-      <div class="tws-repair-metric"><b>${Number(build.finished || 0)} of ${Number(build.total || 0)}</b><span>Searches checked</span></div>
+      ${repairMetricHtml(REPAIR_WORDS.searchesDone, REPAIR_WORDS.someOf(Number(build.finished || 0), Number(build.total || 0)))}
     </div>
-    <div class="tws-fix-empty" data-global-repair-progress>${globalRepairPlanProgressText(plan)}</div>
+    <div class="tws-fix-empty" data-global-repair-progress>${repairHtml(globalRepairPlanProgressText(plan))}</div>
   </div>`;
 }
 
@@ -8423,7 +8946,7 @@ async function buildGlobalRepairPlan(modal, payload) {
   const url = `/ops/tw/repair/global-plans/${encodeURIComponent(plan.plan?.id || '')}/advance/`;
   let failures = 0;
   for (let advances = 0; globalRepairPlanBuilding(plan); advances += 1) {
-    if (advances >= GLOBAL_REPAIR_MAX_ADVANCES) return { plan, error: 'The plan took too long to build.' };
+    if (advances >= GLOBAL_REPAIR_MAX_ADVANCES) return { plan, error: REPAIR_WORDS.tooLong };
     refusal = null;
     const next = await api(url, {
       method: 'POST',
@@ -8462,7 +8985,7 @@ async function createGlobalRepairPlanFromModal(modal) {
   const body = modal.querySelector('#twsModalBody');
   if (body) body.innerHTML = String(globalRepairPlanProgressHtml(null));
   modal.querySelectorAll('#twsModalFooter button').forEach(btn => {
-    if (btn.textContent === 'Build plan') btn.disabled = true;
+    if (btn.textContent === REPAIR_WORDS.buildPlan) btn.disabled = true;
   });
   const { plan, error, stale } = await buildGlobalRepairPlan(modal, payload);
   if (stale || token !== RP.globalRepair.token) return false;
@@ -8470,20 +8993,20 @@ async function createGlobalRepairPlanFromModal(modal) {
   const shown = globalRepairBuildShown(modal);
   if (!plan || error) {
     RP.globalRepair.plan = null;
-    notify.error('Global repair plan failed');
+    notify.error(REPAIR_WORDS.planFailed);
     if (shown) {
       openGlobalRepairPlanModal();
       const status = $('twsModal')?.querySelector('#twsGlobalRepairStatus');
       if (status) {
         status.style.display = '';
-        status.textContent = `The plan could not be built${error && error !== 'failed' ? `: ${error}` : ''}. Check the current scenario state and try again.`;
+        status.textContent = REPAIR_WORDS.notBuilt(error && error !== 'failed' ? repairSaid(error) : '');
       }
     }
     return false;
   }
   RP.globalRepair.plan = plan;
   if (shown) openGlobalRepairPlanModal(plan);
-  notify.success('Global repair plan ready');
+  notify.success(REPAIR_WORDS.planReady);
   return false;
 }
 
@@ -8496,30 +9019,30 @@ async function approveGlobalRepairPlanFromModal(modal) {
     body: JSON.stringify({ notes: 'Approved from split workspace global repair plan.' }), _quiet: true,
   });
   if (!data) {
-    notify.error('Global repair approval failed');
+    notify.error(REPAIR_WORDS.planApproveFailed);
     return;
   }
   RP.globalRepair.plan = data;
   setGlobalRepairPlanModalResult(modal, data);
-  notify.success('Global repair plan approved');
+  notify.success(REPAIR_WORDS.planApproved);
 }
 
 async function applyGlobalRepairPlanFromModal(modal) {
   const planId = RP.globalRepair.plan?.plan?.id;
   if (!planId) return;
   const ok = await confirmRepairAction({
-    title: 'Apply global repair plan',
-    sub: 'This applies all approved repair items and writes timetable/student assignment changes.',
-    body: `<div class="tws-repair-panel">
+    title: REPAIR_WORDS.planApplyTitle,
+    sub: REPAIR_WORDS.planApplySub,
+    body: String(safeHtml`<div class="tws-repair-panel">
       ${globalRepairPlanSummaryHtml(RP.globalRepair.plan)}
       <div class="tws-repair-explain">
-        <div class="tws-repair-section-title">Controlled global write</div>
-        <div class="tws-repair-explain-row"><b>Primary target</b><span>Reduce unresolved students using fresh approved repair runs.</span></div>
-        <div class="tws-repair-explain-row"><b>Safety</b><span>Each item uses the existing candidate preflight before write.</span></div>
-        ${Number(RP.globalRepair.plan?.summary?.searches?.two_section_items || 0) ? '<div class="tws-repair-explain-row"><b>Two sections</b><span>Some items move two sections together; Rollback restores both.</span></div>' : ''}
+        <div class="tws-repair-section-title">${REPAIR_WORDS.planWrite}</div>
+        ${repairExplainRow(REPAIR_WORDS.planTarget, REPAIR_WORDS.planTargetRule)}
+        ${repairExplainRow(REPAIR_WORDS.safety, REPAIR_WORDS.planSafetyRule)}
+        ${Number(RP.globalRepair.plan?.summary?.searches?.two_section_items || 0) ? repairExplainRow(REPAIR_WORDS.twoSections, REPAIR_WORDS.planPairRule) : ''}
       </div>
-    </div>`,
-    confirmLabel: 'Apply plan',
+    </div>`),
+    confirmLabel: REPAIR_WORDS.applyPlan,
   });
   if (!ok) {
     openGlobalRepairPlanModal(RP.globalRepair.plan);
@@ -8531,13 +9054,13 @@ async function applyGlobalRepairPlanFromModal(modal) {
     body: JSON.stringify({}), _quiet: true,
   });
   if (!data) {
-    notify.error('Global repair apply failed');
+    notify.error(REPAIR_WORDS.planApplyFailed);
     openGlobalRepairPlanModal(RP.globalRepair.plan);
     return;
   }
   RP.globalRepair.plan = data;
   await refreshAfterRepairMutation();
-  notify.success('Global repair plan applied');
+  notify.success(REPAIR_WORDS.planApplied);
   openGlobalRepairPlanModal(data);
 }
 
@@ -8545,16 +9068,16 @@ async function rollbackGlobalRepairPlanFromModal(modal) {
   const planId = RP.globalRepair.plan?.plan?.id;
   if (!planId) return;
   const ok = await confirmRepairAction({
-    title: 'Rollback global repair plan',
-    sub: 'This rolls back the repair-owned writes in reverse order.',
-    body: `<div class="tws-repair-panel">
+    title: REPAIR_WORDS.planRollbackTitle,
+    sub: REPAIR_WORDS.planRollbackSub,
+    body: String(safeHtml`<div class="tws-repair-panel">
       ${globalRepairPlanSummaryHtml(RP.globalRepair.plan)}
       <div class="tws-repair-explain">
-        <div class="tws-repair-section-title">Rollback safety</div>
-        <div class="tws-repair-explain-row"><b>Ownership</b><span>Only changes written by this global repair plan are rolled back.</span></div>
+        <div class="tws-repair-section-title">${REPAIR_WORDS.rollbackSafety}</div>
+        ${repairExplainRow(REPAIR_WORDS.planOwnership, REPAIR_WORDS.planOwnershipRule)}
       </div>
-    </div>`,
-    confirmLabel: 'Rollback plan',
+    </div>`),
+    confirmLabel: REPAIR_WORDS.rollbackPlan,
   });
   if (!ok) {
     openGlobalRepairPlanModal(RP.globalRepair.plan);
@@ -8566,55 +9089,55 @@ async function rollbackGlobalRepairPlanFromModal(modal) {
     body: JSON.stringify({}), _quiet: true,
   });
   if (!data) {
-    notify.error('Global repair rollback failed');
+    notify.error(REPAIR_WORDS.planRollbackFailed);
     openGlobalRepairPlanModal(RP.globalRepair.plan);
     return;
   }
   RP.globalRepair.plan = data;
   await refreshAfterRepairMutation();
-  notify.success('Global repair plan rolled back');
+  notify.success(REPAIR_WORDS.planRolledBack);
   openGlobalRepairPlanModal(data);
 }
 
 function openGlobalRepairPlanModal(plan = null) {
   if (!S.scenarioId) {
-    notify.warning('Select a scenario first');
+    notify.warning(REPAIR_WORDS.scenarioFirst);
     return;
   }
   const existing = plan || RP.globalRepair.plan;
   if (RP.globalRepair.busy) {
     openModal({
-      title: 'Global unresolved-student repair',
-      sub: 'Scenario-level plan using actual student repair runs',
+      title: REPAIR_WORDS.planTitle,
+      sub: REPAIR_WORDS.planSub,
       width: 'wide',
       body: String(globalRepairPlanProgressHtml(existing)),
-      buttons: [{ label: 'Close' }],
+      buttons: [{ label: REPAIR_WORDS.close }],
     });
     return;
   }
   const replaceable = ['draft', 'empty', 'rolled_back', 'failed'].includes(String(existing?.plan?.status || '').toLowerCase());
   openModal({
-    title: 'Global unresolved-student repair',
-    sub: 'Scenario-level plan using actual student repair runs',
+    title: REPAIR_WORDS.planTitle,
+    sub: REPAIR_WORDS.planSub,
     width: 'wide',
-    body: existing
-      ? `<div id="twsGlobalRepairActions" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px"></div>${globalRepairPlanResultHtml(existing)}`
-      : globalRepairPlanFormHtml(),
+    body: String(existing
+      ? safeHtml`<div id="twsGlobalRepairActions" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px"></div>${globalRepairPlanResultHtml(existing)}`
+      : globalRepairPlanFormHtml()),
     buttons: existing
       ? [
           ...(replaceable ? [{
-            label: 'New plan',
+            label: REPAIR_WORDS.newPlan,
             onClick: () => {
               RP.globalRepair.plan = null;
               openGlobalRepairPlanModal();
               return false;
             },
           }] : []),
-          { label: 'Close' },
+          { label: REPAIR_WORDS.close },
         ]
       : [
-          { label: 'Cancel' },
-          { label: 'Build plan', variant: 'primary', onClick: createGlobalRepairPlanFromModal },
+          { label: REPAIR_WORDS.cancel },
+          { label: REPAIR_WORDS.buildPlan, variant: 'primary', onClick: createGlobalRepairPlanFromModal },
         ],
   });
   const modal = $('twsModal');
@@ -8654,34 +9177,37 @@ function renderRpanelRepair(body) {
   const labStays = String(run?.run?.target_placement_id ?? placement.id) !== String(placement.id);
   const candidates = run?.candidates || [];
   const bestId = run?.summary?.best_candidate_id || bestRepairCandidate(run)?.candidate_id || '';
-  body.innerHTML = `<div class="tws-repair-panel">
+  const room = globalThis.TimetableMeetingPolicy?.roomLabel(placement, IS_AR, REPAIR_WORDS.noRoom) || placement.room || REPAIR_WORDS.noRoom;
+  const place = [SPLIT_MOVE_WORDS.when(placement.day, placement.start_time, placement.end_time),
+    ...[room, placement.course_name || ''].map(SPLIT_MOVE_WORDS.evidence)].join(' · ');
+  body.innerHTML = String(safeHtml`<div class="tws-repair-panel">
     <div class="tws-repair-target">
-      <b>${esc(placement.course_code)} ${esc(placement.section || '')}</b><br>
-      <span>${esc(placement.day)} ${esc(placement.start_time)}-${esc(placement.end_time)} · ${esc(globalThis.TimetableMeetingPolicy?.roomLabel(placement, IS_AR, 'No room') || placement.room || 'No room')} · ${esc(placement.course_name || '')}</span>
-      ${labStays ? `<br><span>${IS_AR ? 'تُنقل محاضرات الشعبة، ويبقى هذا المعمل في وقته.' : 'The section’s lectures move; this lab stays at its time.'}</span>` : ''}
+      <b>${repairHtml(repairCode(`${placement.course_code} ${placement.section || ''}`))}</b><br>
+      <span>${repairHtml(place)}</span>
+      ${labStays ? safeHtml`<br><span>${IS_AR ? 'تُنقل محاضرات الشعبة، ويبقى هذا المعمل في وقته.' : 'The section’s lectures move; this lab stays at its time.'}</span>` : ''}
     </div>
     <div class="tws-repair-form">
       <select id="twsRepairMode" class="tws-repair-mode">
-        <option value="conservative" ${RP.repair.mode === 'conservative' ? 'selected' : ''}>Conservative</option>
-        <option value="balanced" ${RP.repair.mode === 'balanced' ? 'selected' : ''}>Balanced</option>
-        <option value="simulation" ${RP.repair.mode === 'simulation' ? 'selected' : ''}>Simulation only</option>
+        <option value="conservative" ${RP.repair.mode === 'conservative' ? 'selected' : ''}>${REPAIR_WORDS.conservative}</option>
+        <option value="balanced" ${RP.repair.mode === 'balanced' ? 'selected' : ''}>${REPAIR_WORDS.balanced}</option>
+        <option value="simulation" ${RP.repair.mode === 'simulation' ? 'selected' : ''}>${REPAIR_WORDS.simulationOnly}</option>
       </select>
       <select id="twsRepairMoveScope" class="tws-repair-mode">
-        <option value="single_session" ${RP.repair.moveScope === 'single_session' ? 'selected' : ''}>Selected session only</option>
-        <option value="all_sessions" ${RP.repair.moveScope === 'all_sessions' ? 'selected' : ''}>All sessions + lab</option>
-        <option value="lectures_only" ${RP.repair.moveScope === 'lectures_only' ? 'selected' : ''}>Lectures only</option>
+        <option value="single_session" ${RP.repair.moveScope === 'single_session' ? 'selected' : ''}>${REPAIR_WORDS.oneSession}</option>
+        <option value="all_sessions" ${RP.repair.moveScope === 'all_sessions' ? 'selected' : ''}>${REPAIR_WORDS.allSessions}</option>
+        <option value="lectures_only" ${RP.repair.moveScope === 'lectures_only' ? 'selected' : ''}>${REPAIR_WORDS.lecturesOnly}</option>
       </select>
-      <textarea id="twsRepairBlockedIds" placeholder="Optional blocked student IDs, separated by commas">${esc(RP.repair.blockedIdsText || '')}</textarea>
-      <button class="tws-btn primary" id="twsRunRepair" type="button" ${RP.repair.busy ? 'disabled' : ''}>${RP.repair.busy ? 'Analysing...' : 'Analyse move'}</button>
+      <textarea id="twsRepairBlockedIds" placeholder="${REPAIR_WORDS.blockedIds}">${RP.repair.blockedIdsText || ''}</textarea>
+      <button class="tws-btn primary" id="twsRunRepair" type="button" ${RP.repair.busy ? 'disabled' : ''}>${RP.repair.busy ? REPAIR_WORDS.analysing : REPAIR_WORDS.analyse}</button>
       <span>${IS_AR ? 'اترك القائمة فارغة لاستخدام طلبات المقرر من السيناريو.' : 'Leave blank to use scenario course demand as the recovery target.'}</span>
     </div>
     ${repairRunSummaryHtml(run)}
     <div class="tws-repair-list">
       ${candidates.length
-        ? candidates.map(candidate => repairCandidateCardHtml(candidate, run, String(candidate.candidate_id) === String(bestId))).join('')
-        : `<div class="tws-fix-empty">${IS_AR ? 'لم يتم تشغيل تحليل الإصلاح بعد.' : 'No repair analysis has been run for this selected section yet.'}</div>`}
+        ? candidates.map(candidate => repairCandidateCardHtml(candidate, run, String(candidate.candidate_id) === String(bestId)))
+        : safeHtml`<div class="tws-fix-empty">${IS_AR ? 'لم يتم تشغيل تحليل الإصلاح بعد.' : 'No repair analysis has been run for this selected section yet.'}</div>`}
     </div>
-  </div>`;
+  </div>`);
   body.querySelector('#twsRepairBlockedIds')?.addEventListener('input', e => {
     RP.repair.blockedIdsText = e.target.value || '';
   });
