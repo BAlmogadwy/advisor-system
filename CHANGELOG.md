@@ -7,19 +7,11 @@ and how each change was checked. How a change gets online is in
 
 ## Waiting for the next release
 
-- **Sections Import: a report goes under no other term than its own.** The older registrar report is
-  stored under the term chosen on the page. Where the report says its term and another one is chosen,
-  it is refused before anything is read (#444).
-- **The repair panel speaks Arabic on the Arabic page.** In the timetable split view this is "Analyse
-  move" with the details of an option, the questions before Approve, Apply and Rollback, and the
-  whole-board plan for unresolved students. The reasons and cautions that come from the server are
-  said in Arabic, too. What is stored stays English, and codes stay in Latin letters. In both
-  languages the number boxes stand two by two in the narrow panel, where their words ran into each
-  other, and a course's long key goes on in the next line instead of widening the panel (#445, #446).
+Nothing yet.
 
 ## 21 to 28 December 2026
 
-All of this is online since release **C1228** (28 December 2026, commit `8c9bca7f`, last
+All of this is online since release **A1228** (28 December 2026, commit `3cca68c1`, last
 migration `0101`).
 
 ### For students
@@ -96,6 +88,12 @@ migration `0101`).
 
 ### For timetables
 
+- **The repair panel speaks Arabic on the Arabic page.** In the timetable split view this is "Analyse
+  move" with the details of an option, the questions before Approve, Apply and Rollback, and the
+  whole-board plan for unresolved students. The reasons and cautions that come from the server are
+  said in Arabic, too. What is stored stays English, and codes stay in Latin letters. In both
+  languages the number boxes stand two by two in the narrow panel, where their words ran into each
+  other, and a course's long key goes on in the next line instead of widening the panel (#445, #446).
 - **Repair in the split view: "Lectures only" works from a lab, too.** "Analyse move" looks for new
   times for the section's lectures and leaves the lab where it is; before, it ended in "Repair
   analysis failed". The times that the board offers for a selected lab are the lab's own, also while
@@ -143,6 +141,9 @@ migration `0101`).
   term at a time. The steps, their order and the way back are in
   [docs/CHANGE-OF-TERM.md](docs/CHANGE-OF-TERM.md) (migrations `0100` and `0101`,
   ADR-024, #440).
+- **Sections Import: a report goes under no other term than its own.** The older registrar report is
+  stored under the term chosen on the page. Where the report says its term and another one is chosen,
+  it is refused before anything is read (#444).
 - **Sections Import reads the portal's page of a second term.** The portal prints the term's name
   stretched (الثــــــاني) there, and the page was refused as one that does not say its term (#443).
 - **Open the student pages as any student**, without an emailed code, to test the site before the
