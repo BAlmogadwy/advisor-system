@@ -259,6 +259,12 @@ test('in Arabic the drawer and the selection panel speak Arabic', async t => {
   // A signed figure inside Arabic prose is isolated, or it is painted «20−».
   assert.equal(h.block().querySelector('.tws-programme-note bdi[dir="ltr"]').textContent, '−20');
   assert.equal(h.d.getElementById('twsDrawerProgrammeMix').querySelector('bdi[dir="ltr"]').textContent, '6: AI2 6');
+  // Students whose record names no programme are counted under a mark; the page says it in words.
+  const mixed = { actual_total: 7, actual_plans: { AI2: 6, UNKNOWN: 1 } };
+  assert.match(h.w.TimetableProgrammeMark.mixHtml(mixed), /<bdi>AI2<\/bdi> 6 · <bdi>بلا برنامج<\/bdi> 1/);
+  h.w.LANGUAGE_CODE = 'en';
+  assert.match(h.w.TimetableProgrammeMark.mixHtml(mixed), /<bdi>AI2<\/bdi> 6 · <bdi>UNKNOWN<\/bdi> 1/);
+  h.w.LANGUAGE_CODE = 'ar';
   assert.equal(h.select().options[0].textContent, 'أي برنامج');
   h.state.selectedPlacementId = 11; h.state.selectedPaneIdx = 0;
   Object.assign(h.w.__splitAudit.RP, { open: true, tab: 'selection' });

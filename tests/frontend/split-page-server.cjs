@@ -25,10 +25,13 @@ const at = (id, section, code, label, day, start, minutes, extra = {}) => ({
   available_capacity: 30, registered_count: 25, max_students: null, max_students_source: 'course', course_max_students: 30, max_students_editable: true,
   meetings: [{ day, start_time: start, end_time: plus(start, minutes), building: '', room: '172FB012', instructor: 'Dr. One' }], ...extra,
 });
+/* A class the placer found no room for is stored with this mark; one nobody gave a room, with nothing. */
+const NO_ROOM = 'UNASSIGNED';
 const PLACEMENTS = () => ({
   2: [
     at(10, 110, 'CS112', 'S1', 'SUN', '09:00', 75), at(11, 110, 'CS112', 'S1', 'TUE', '09:00', 75),
-    at(12, 112, 'CS163', 'S1', 'SUN', '09:00', 75), at(13, 112, 'CS163', 'S1', 'TUE', '10:30', 75),
+    at(12, 112, 'CS163', 'S1', 'SUN', '09:00', 75), at(13, 112, 'CS163', 'S1', 'TUE', '10:30', 75, { room: NO_ROOM, room_state: 'unassigned',
+      meetings: [{ day: 'TUE', start_time: '10:30', end_time: '11:45', building: '', room: NO_ROOM, instructor: 'Dr. One' }] }),
     at(14, 114, 'GS104', 'S1', 'WED', '14:45', 100, { room: '', room_state: 'unassigned' }),
     ...['SUN', 'MON', 'WED', 'THU'].map((day, i) => at(15 + i, 115, 'ENG102', 'S1', day, '13:00', 180, { room: '', needs_room: false })),
     at(19, 119, 'STAT103', 'S1', 'THU', '09:00', 75, { is_locked: true, instructor: 'Dr. Two' }),
@@ -138,10 +141,11 @@ const BLOCKERS = { ok: true, scenario_id: 1, available: true, summary: { blocked
 const EVIDENCE = { ok: true, source: 'scenario_course_requests', affected_student_count: 25, conflicts: [
   { kind: 'students', scope: 'same_board', board_id: 2, board_label: 'Term 2', placement_id: 12, course_code: 'CS163', section: 'S1', time: 'SUN 09:00-10:15', affected_count: 25, students: [student(1), student(2, { total_earned_credits: null })] },
   { kind: 'students', scope: 'cross_board', board_id: 4, board_label: 'Term 4', placement_id: 40, course_code: 'CS240', section: 'S1', time: 'SUN 09:00-10:15', affected_count: 8, students: [student(3)] }] };
+/* UNKNOWN: students whose record names no programme. */
 const LENS = {
-  scenario_id: 1, plans: ['AI', 'AI2', 'DS2'],
-  courses: Object.fromEntries([['CS163', true], ['GS104', false], ['CS112', false]].map(([code, shared_overflow]) => [keyOf(code), { course_key: keyOf(code), course_code: code, plans: { AI: 0, AI2: 20, DS2: 15 }, allocation: { AI2: 1, shared: 1 }, shared: shared_overflow, shared_overflow }])),
-  sections: Object.fromEntries([[110, 'AI2', 'core', { AI2: 14, DS2: 2 }], [112, 'SHARED', 'shared', { AI2: 9, DS2: 8 }], [114, 'DS2', 'overflow', { DS2: 5 }], [115, 'SHARED', 'shared', {}], [119, 'AI2', 'extra', {}]].map(([id, owner, role, actual_plans]) => [id,
+  scenario_id: 1, plans: ['AI', 'AI2', 'DS2', 'UNKNOWN'],
+  courses: Object.fromEntries([['CS163', true], ['GS104', false], ['CS112', false]].map(([code, shared_overflow]) => [keyOf(code), { course_key: keyOf(code), course_code: code, plans: { AI: 0, AI2: 20, DS2: 15, UNKNOWN: 1 }, allocation: { AI2: 1, shared: 1 }, shared: shared_overflow, shared_overflow }])),
+  sections: Object.fromEntries([[110, 'AI2', 'core', { AI2: 14, DS2: 2 }], [112, 'SHARED', 'shared', { AI2: 9, DS2: 8 }], [114, 'DS2', 'overflow', { DS2: 5, UNKNOWN: 1 }], [115, 'SHARED', 'shared', {}], [119, 'UNKNOWN', 'extra', {}]].map(([id, owner, role, actual_plans]) => [id,
     { term_section_id: id, owner, owner_label: owner === 'SHARED' ? 'Shared' : owner, role, filter_plans: owner === 'SHARED' ? ['AI2', 'DS2'] : [owner], actual_plans,
       actual_total: Object.values(actual_plans).reduce((a, b) => a + b, 0), shared: owner === 'SHARED', shared_contributors: [] }])),
 };

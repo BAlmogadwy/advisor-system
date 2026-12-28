@@ -49,6 +49,9 @@ const T = {
    api() says with the server's own words. */
 const TEACHER_RULE_KIND = IS_AR ? 'المدرّس غير متاح في هذا الوقت' : 'Teacher not available at this time';
 const ltrIsolate = text => `${String.fromCharCode(0x2066)}${text}${String.fromCharCode(0x2069)}`;
+/* The room as the page says it. A class without one is stored with the placer's mark UNASSIGNED (or with
+   nothing): the Arabic page says so in words, the English one shows what is stored. */
+const roomSaid = room => (IS_AR && String(room || '').trim().toUpperCase() === 'UNASSIGNED' ? 'بلا قاعة' : room);
 function serverRefusalWords(error) {
   const code = error && typeof error === 'object' ? error.code : '';
   if (code === 'PLACEMENT_EXTERNALLY_OWNED') {
@@ -760,7 +763,7 @@ function planLensLabelForPlacement(placement) {
   const lens = sectionLensForPlacement(placement);
   if (!lens) return '';
   if (lens.shared) return LANE_WORDS.shared;
-  if (lens.owner && lens.owner !== 'UNALLOCATED') return lens.owner;
+  if (lens.owner && lens.owner !== 'UNALLOCATED') return planLensName(lens.owner);
   return '';
 }
 
@@ -774,7 +777,7 @@ function planLensActualEntries(placement) {
 }
 
 function planLensPlanLabels(placement) {
-  const labels = planLensActualEntries(placement).map(([plan]) => String(plan));
+  const labels = planLensActualEntries(placement).map(([plan]) => planLensName(plan));
   if (labels.length) return labels;
   const label = planLensLabelForPlacement(placement);
   return label ? [label] : [];
@@ -782,7 +785,7 @@ function planLensPlanLabels(placement) {
 
 function planLensCountsText(placement) {
   return planLensActualEntries(placement)
-    .map(([plan, count]) => repairCode(`${plan} ${count}`))
+    .map(([plan, count]) => repairCode(`${planLensName(plan)} ${count}`))
     .join(' · ');
 }
 
@@ -804,16 +807,17 @@ function planLensBadgesHtml(placement) {
   const lens = sectionLensForPlacement(placement);
   if (!lens) return '';
   const labels = planLensPlanLabels(placement);
-  const label = labels.length ? labels.slice(0, 3).join(' ') : planLensLabelForPlacement(placement);
+  // The small badge has no room for the words "no programme"; its title and the panels have them.
+  const label = labels.filter(name => !IS_AR || name !== planLensName('UNKNOWN')).slice(0, 3).join(' ');
   if (!label) return '';
   const cls = lens.shared ? ' shared' : '';
   const roles = { core: 'أساسية', shared: LANE_WORDS.shared, overflow: 'للعدد الزائد', extra: 'زائدة' };
   const role = (IS_AR && roles[lens.role]) || lens.role;
-  const title = `${labels.length ? labels.join(PAGE_WORDS.comma) : label}${role ? ` | ${role}` : ''}`;
+  const title = `${labels.join(PAGE_WORDS.comma)}${role ? ` | ${role}` : ''}`;
   return safeHtml`<span class="plan-badges${cls}" title="${title}"><span>${label}</span></span>`;
 }
 
-const planLensName = plan => (plan === 'ALL' ? (IS_AR ? 'الكل' : 'All') : plan === 'SHARED' ? LANE_WORDS.shared : plan);
+const planLensName = plan => (plan === 'ALL' ? (IS_AR ? 'الكل' : 'All') : plan === 'SHARED' ? LANE_WORDS.shared : IS_AR && plan === 'UNKNOWN' ? 'بلا برنامج' : plan);
 function renderPlanLensControls() {
   const wrap = $('twsPlanLens');
   if (!wrap) return;
@@ -4288,14 +4292,14 @@ function splitCardHtml(placement, day, slot, issueMap, toggle, inWeek = null) {
   const issues = inWeek?.board ? [] : placementIssuesFromMap(issueMap, placement.id);
   const tone = issues.some(i => i.tone === 'critical') ? 'critical' : issues.some(i => i.tone === 'warn') ? 'warn' : 'cross';
   const english = globalThis.TimetableMeetingPolicy?.isEnglish(placement);
-  const room = english ? TimetableMeetingPolicy.roomLabel(placement, IS_AR) : placement.room || '';
+  const room = english ? TimetableMeetingPolicy.roomLabel(placement, IS_AR) : roomSaid(placement.room) || '';
   const seats = splitSeatLimit(placement) || '';
   const board = inWeek?.board ? SPLIT_GROUP_WORDS.onBoard(inWeek.board) : '';
   const time = `${placement.start_time}–${placement.end_time}`;
   const ownTime = inWeek ? inWeek.ownTime : toMinutes(placement.start_time) !== toMinutes(slot.start);
   const what = [
     placementShortLabel(placement),
-    english && IS_AR ? room : room ? `${IS_AR ? 'قاعة' : 'Room'} ${repairCode(room)}` : '',
+    IS_AR && (english || room !== placement.room) ? room : room ? `${IS_AR ? 'قاعة' : 'Room'} ${repairCode(room)}` : '',
     seats ? PAGE_WORDS.seats(seats) : '',
     ...(inWeek || ownTime ? [ltrIsolate(time)] : []),
     ...(inWeek ? [board, inWeek.sameTime ? SPLIT_GROUP_WORDS.sameTime : ''] : []),
@@ -9609,7 +9613,7 @@ function renderRpanelRepair(body) {
   const labStays = String(run?.run?.target_placement_id ?? placement.id) !== String(placement.id);
   const candidates = run?.candidates || [];
   const bestId = run?.summary?.best_candidate_id || bestRepairCandidate(run)?.candidate_id || '';
-  const room = globalThis.TimetableMeetingPolicy?.roomLabel(placement, IS_AR, REPAIR_WORDS.noRoom) || placement.room || REPAIR_WORDS.noRoom;
+  const room = roomSaid(globalThis.TimetableMeetingPolicy?.roomLabel(placement, IS_AR, REPAIR_WORDS.noRoom) || placement.room || REPAIR_WORDS.noRoom);
   const place = [SPLIT_MOVE_WORDS.when(placement.day, placement.start_time, placement.end_time),
     ...[room, placement.course_name || ''].map(SPLIT_MOVE_WORDS.evidence)].join(' · ');
   body.innerHTML = String(safeHtml`<div class="tws-repair-panel">
@@ -9918,7 +9922,7 @@ function renderRpanelSelection(body) {
     <div class="tws-sel-field"><span class="label">${IS_AR ? 'اليوم' : 'Day'}</span><span class="value">${esc(PAGE_WORDS.day(p.day))}</span></div>
     <div class="tws-sel-field"><span class="label">${IS_AR ? 'الوقت' : 'Time'}</span><span class="value">${safeHtml`${saidHtml(repairCode(`${p.start_time} – ${p.end_time}`))}`}</span></div>
     ${safeHtml`${splitTimeHtml(p, 'twsSelTime')}`}
-    <div class="tws-sel-field"><span class="label">${IS_AR ? 'القاعة' : 'Room'}</span><span class="value">${esc(globalThis.TimetableMeetingPolicy?.roomLabel(p, IS_AR) || p.room || '—')}</span></div>
+    <div class="tws-sel-field"><span class="label">${IS_AR ? 'القاعة' : 'Room'}</span><span class="value">${esc(roomSaid(globalThis.TimetableMeetingPolicy?.roomLabel(p, IS_AR) || p.room || '—'))}</span></div>
     <div class="tws-sel-field"><span class="label">${IS_AR ? 'المدرس' : 'Instructor'}</span><span class="value" id="twsSelInstructor">${safeHtml`${instructorHtml}`}</span></div>
     <div class="tws-sel-field"><span class="label">${IS_AR ? 'السعة' : 'Capacity'}</span><span class="value">${esc(String(splitSeatLimit(p) || '—'))}</span></div>
     <div class="tws-sel-field"><span class="label">${IS_AR ? 'مقفل' : 'Locked'}</span><span class="value">${p.is_locked ? (IS_AR ? 'نعم' : 'Yes') : (IS_AR ? 'لا' : 'No')}</span></div>
@@ -10180,7 +10184,7 @@ function renderSidebar() {
     const chip = globalThis.TimetableCourseEditor?.programmeChip?.(b, IS_AR) || '';
     const courseLens = courseLensForItem(b);
     const planBits = courseLens && courseLens.plans
-      ? Object.entries(courseLens.plans).filter(([, count]) => Number(count) > 0).map(([plan, count]) => repairCode(`${plan} ${count}`)).join(' ')
+      ? Object.entries(courseLens.plans).filter(([, count]) => Number(count) > 0).map(([plan, count]) => repairCode(`${planLensName(plan)} ${count}`)).join(' ')
       : '';
     // Store payload as an id; the real object lives in a side map so we
     // don't have to round-trip JSON through a double-quoted attribute,
@@ -11007,7 +11011,7 @@ function openDrawer(paneIdx, placementId) {
     .sort((a, b) => DAYS.indexOf(a.day) - DAYS.indexOf(b.day) || toMinutes(a.start_time) - toMinutes(b.start_time))
     .map(row => ({ ...row, instructor: listed.find(m => m.day === row.day)?.instructor ?? placementInstructor(row) }));
   const meetings = (placed.length >= listed.length ? placed : listed).map(m =>
-    `<div class="meeting-row"><span class="d">${esc(PAGE_WORDS.day(m.day))}</span><span class="t">${esc(m.start_time)}–${esc(m.end_time)}</span><span class="r">${esc(globalThis.TimetableMeetingPolicy?.isEnglish(p) ? TimetableMeetingPolicy.roomLabel(p, IS_AR) : m.room || '—')}${safeHtml`${meetingTeacher(m)}`}</span></div>`
+    `<div class="meeting-row"><span class="d">${esc(PAGE_WORDS.day(m.day))}</span><span class="t">${esc(m.start_time)}–${esc(m.end_time)}</span><span class="r">${esc(globalThis.TimetableMeetingPolicy?.isEnglish(p) ? TimetableMeetingPolicy.roomLabel(p, IS_AR) : roomSaid(m.room) || '—')}${safeHtml`${meetingTeacher(m)}`}</span></div>`
   ).join('') || '<div class="meeting-row"><span class="r">—</span></div>';
 
   $('twsDrawerBody').innerHTML = `
@@ -11019,7 +11023,7 @@ function openDrawer(paneIdx, placementId) {
     <div class="field"><span class="label">${IS_AR ? 'اليوم' : 'Day'}</span><span class="value mono">${esc(PAGE_WORDS.day(p.day))}</span></div>
     <div class="field"><span class="label">${IS_AR ? 'الوقت' : 'Time'}</span><span class="value mono">${esc(p.start_time)}–${esc(p.end_time)}</span></div>
     ${safeHtml`${splitTimeHtml(p, 'twsDrawerTime')}`}
-    <div class="field"><span class="label">${IS_AR ? 'القاعة' : 'Room'}</span><span class="value mono">${esc(globalThis.TimetableMeetingPolicy?.roomLabel(p, IS_AR) || p.room || '—')}</span></div>
+    <div class="field"><span class="label">${IS_AR ? 'القاعة' : 'Room'}</span><span class="value mono">${esc(roomSaid(globalThis.TimetableMeetingPolicy?.roomLabel(p, IS_AR) || p.room || '—'))}</span></div>
     <div class="field"><span class="label">${IS_AR ? 'المدرسون' : 'Instructors'}</span><span class="value" id="twsDrawerInstrChips"></span></div>
     ${splitReadOnly() || hasSectionTeacher(p) ? '' : `
     <div class="tws-drawer-instr-edit">

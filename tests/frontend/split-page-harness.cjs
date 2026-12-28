@@ -611,7 +611,7 @@ const PANEL_SCREENS = {
     for (const tab of RP_TABS) { await h.tab(tab); look(`no timetable, ${tab}`); }
   },
   async drawer(h, look) {
-    for (const [pane, id] of [[0, 10], [0, 14], [0, 15], [0, 19], [0, 20], [1, 42]]) { h.w.openDrawer(pane, id); await rest(h); look(`class ${id}`); }
+    for (const [pane, id] of [[0, 10], [0, 13], [0, 14], [0, 15], [0, 19], [0, 20], [1, 42]]) { h.w.openDrawer(pane, id); await rest(h); look(`class ${id}`); }
     await h.click('#twsDrawerLock');
     look('locked');
     await h.click('#twsDrawerLock');

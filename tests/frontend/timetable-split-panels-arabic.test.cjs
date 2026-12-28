@@ -51,6 +51,19 @@ test('word for word, where the check above cannot tell: each name and count in i
   for (const id of [10, 15]) { await h.click(h.card(id)); await h.tab('selection'); plans[id] = all('#twsSelLens .value'); }
   assert.deepEqual(plans, { 10: ['‹AI2› · ‹DS2›', '‹AI2 14› · ‹DS2 2› · المجموع 16'], 15: ['مشتركة', '—'] });
 
+  // A class without a room, and a student without a programme: in words, not with the stored mark.
+  await h.w.loadAndRenderPane(0);
+  assert.equal(reads(h.card(13).title), 'CS163 S1 · بلا قاعة · المقاعد: 30');
+  assert.equal(reads(h.card(13).getAttribute('aria-label')), '‹CS163 S1›، الثلاثاء ‹10:30–11:45›، بلا قاعة');
+  await h.click(h.card(13));
+  await h.tab('selection');
+  assert.ok(all('.tws-sel-field').includes('القاعةبلا قاعة'), all('.tws-sel-field').join(' | '));
+  await h.tab('repair');
+  assert.match(reads(h.$('.tws-repair-target')), / · بلا قاعة · ‹DISCRETE STRUCTURES›$/);
+  const badges = id => [...h.card(id).querySelectorAll('.plan-badges')].map(one => [one.textContent, one.title]);
+  assert.deepEqual([badges(14), badges(19)], [[['DS2', 'DS2، بلا برنامج | للعدد الزائد']], []]);
+  assert.equal(reads(h.$('#twsPlanLens [data-plan="UNKNOWN"]')), 'بلا برنامج');
+
   await h.click(h.card(19));
   await h.tab('selection');
   assert.ok(all('.tws-conflict-evidence strong').includes('‹Dr. Two› | ‹STAT103-S1›'));
@@ -74,7 +87,7 @@ test('word for word, where the check above cannot tell: each name and count in i
 
   h.w.toggleSidebar(true);
   await h.rest();
-  assert.match(reads(h.$('.tws-sec-item[data-code="GS104"]')), /‹AI2 20› ‹DS2 15›$/);
+  assert.match(reads(h.$('.tws-sec-item[data-code="GS104"]')), /‹AI2 20› ‹DS2 15› ‹بلا برنامج 1›$/);
   await h.click('.tws-sec-item[data-code="GS104"]');
   assert.equal(reads(h.$('.tws-create-assist-summary b')), '‹GS104 S2›');
   assert.match(reads(h.$('#twsStatusHover')), /^أفضل هدف ‹GS104 S2›: اللوحة ‹A› · المستوى 2 · معمل الأحد ‹10:45› \| /);
