@@ -513,6 +513,64 @@ class StudentPlannerBrowserTests(StaticLiveServerTestCase):
             weak = page.evaluate(UNREADABLE)
             self.assertEqual(weak["weak"], [], theme)
 
+    def _seats(self) -> None:
+        """The college's page of today: SP202 M1, where the student is, and two others are full,
+        one more section of SP211 is full beside them, and the rest have many seats."""
+        full = {("SP202", "M1"), ("SP211", "M1"), ("SP212", "M1")}
+        for key, section in self.world.sections.items():
+            sp.seats(section, 140, 140 if key in full else 27)
+        three = (("SUN", "13:00", "13:50"), ("TUE", "14:00", "14:50"), ("THU", "11:00", "11:50"))
+        sp.seats(sp.add_section("SP211", "M28", three), 140, 141)
+        sp.seats(sp.add_section("SP212", "M27", three), 140, 140)
+        sp.upload_seats()
+
+    def test_seats_fit_every_width_and_can_be_read(self) -> None:
+        self._seats()
+        wrong: list[str] = []
+        weak: list[str] = []
+        m2 = self.world.id_of("SP202", "M2")
+        for language, theme in (("en", "light"), ("ar", "dark")):
+            page = self._open(language, theme=theme)
+
+            def look(state: str, page=page, at=f"{language}, {theme}") -> None:
+                wrong.extend(self._misfits(page, f"{at}: {state}"))
+                weak.extend(f"{at}: {state}: {line}" for line in page.evaluate(UNREADABLE)["weak"])
+
+            expect(page.locator("#stpSeats")).to_be_visible()
+            look("the courses that can be added")
+            self._press(page, "add:SP211", "add:SP212", "section:SP211")
+            look("choosing a section")
+            page.keyboard.press("Escape")
+            self._press(page, "section:SP202", f"choice:SP202:{m2}")
+            look("a plan with a course that has no seat")
+            self._show(page)
+            page.locator("#stpOutcome summary").click()
+            expect(page.locator("#stpOutcome .stp-try")).to_have_count(2)
+            look("two full sections offered, and seats beside what changes")
+        self.assertEqual(wrong, [], "\n".join(["", *wrong]))
+        self.assertEqual(weak, [], "\n".join(["", *weak]))
+
+    def test_a_course_without_a_seat_is_let_in_by_the_section_the_student_chooses(self) -> None:
+        self._seats()
+        page = self._open()
+        self._press(page, "add:SP212", "show")
+        box = page.locator("#stpOutcome")
+        expect(box).to_contain_text("SP212 is in no timetable: every section is full.")
+        page.locator('#stpRoot [data-key="try:above-full:SP212:0"]').focus()
+        page.keyboard.press("Enter")
+        expect(page.locator("#stpTabs")).to_be_visible()
+        expect(page.locator("#stpShow")).to_have_attribute("aria-busy", "false")
+        expect(page.locator("#stpTimetablesTitle")).to_be_focused()
+        expect(box).to_be_hidden()
+        change = page.locator("#stpPane .stp-chs li").filter(has_text="SP212")
+        expect(change).to_contain_text("full")
+        with live_server_paused(self.server_thread):
+            draft = PlannerDraft.objects.get()
+        self.assertEqual(list(draft.fixed_sections), ["SP212"])
+        placed = {c["course_code"]: c["section"] for c in draft.alternatives[0]["courses"]}
+        # The other full one meets a class they keep, so it was not offered.
+        self.assertEqual(placed["SP212"], "M27")
+
     def test_a_choice_made_just_before_leaving_is_kept(self) -> None:
         page = self._open()
         plan = page.url

@@ -1355,12 +1355,18 @@ def _plan(**changes) -> StudentPlan:
     return replace(plan, **changes)
 
 
-def _course(*classes: tuple[tuple[str, str, str], ...], credits: int = 3) -> dict:
+def _course(
+    *classes: tuple[tuple[str, str, str], ...], credits: int = 3, full: tuple[int, ...] = ()
+) -> dict:
+    """A course with those sections, 11, 12 and so on. Of ``full`` it is known that no seat is
+    left."""
     return {
         "credits": credits,
         "sections": [
             {
                 "id": index,
+                "free": 0 if index in full else None,
+                "full": index in full,
                 "meetings": [
                     {"day": day, "start": start, "end": end, "online": False}
                     for day, start, end in meetings
@@ -1369,6 +1375,11 @@ def _course(*classes: tuple[tuple[str, str, str], ...], credits: int = 3) -> dic
             for index, meetings in enumerate(classes, 11)
         ],
     }
+
+
+def _said(why: student_plan_page.LeftOut) -> str:
+    """The reason, and the full sections the student could choose all the same."""
+    return " ".join([why.reason, *map(str, why.full_sections)])
 
 
 BUSY = (("SUN", "10:00", "11:00"),)
@@ -1394,10 +1405,41 @@ OTHER_DAY = (("TUE", "09:00", "10:15"),)
         # A course that may move is in nobody's way.
         (_course(BUSY), {"kept": (), "movable": ("AA1",)}, "together"),
         (_course(BUSY), {"kept": (), "dropped": ("AA1",)}, "together"),
+        # Without a seat anywhere nothing else matters: neither the hours nor another course.
+        # What would fit all the same can be chosen, and nothing where there are no hours for it.
+        (_course(FREE, OTHER_DAY, full=(11, 12)), {}, "full 11 12"),
+        (_course(BUSY, OTHER_DAY, full=(11, 12)), {}, "full 12"),
+        (_course(FREE, credits=17, full=(11,)), {}, "full"),
+        (_course(BUSY, full=(11,)), {}, "full"),
+        # The one with a seat clashes, the one that fits has none.
+        (_course(BUSY, FREE, full=(12,)), {}, "full 12"),
+        # No section fits, full or not: a seat would change nothing.
+        (_course(BUSY, BUSY, full=(11,)), {}, "clash"),
+        # The student chose the full one, so it is looked at like any other.
+        (_course(FREE, full=(11,)), {"pins": {"BB2": 11}}, "together"),
+        (_course(BUSY, full=(11,)), {"pins": {"BB2": 11}}, "clash"),
     ],
 )
 def test_the_first_thing_that_rules_a_course_out_is_the_reason_given(course, changes, why):
-    assert student_plan_page.why_in_none("BB2", course, _plan(**changes)) == why
+    assert _said(student_plan_page.why_in_none("BB2", course, _plan(**changes))) == why
+
+
+@pytest.mark.parametrize(
+    ("course", "made_without", "why"),
+    [
+        # Left aside at the build for want of a seat, and there is one now.
+        (_course(BUSY, FREE), (12,), "seat_again"),
+        (_course(FREE, OTHER_DAY, full=(12,)), (11, 12), "seat_again"),
+        (_course(FREE, OTHER_DAY), (11, 12), "seat_again"),
+        # Another one that fits had a seat all along: that was not the reason.
+        (_course(FREE, OTHER_DAY), (12,), "together"),
+        # It has a seat now and still does not fit.
+        (_course(BUSY, FREE, full=(12,)), (11, 12), "full 12"),
+        (_course(BUSY, BUSY, full=(11,)), (11, 12), "clash"),
+    ],
+)
+def test_a_seat_that_came_free_after_the_build_is_a_reason_of_its_own(course, made_without, why):
+    assert _said(student_plan_page.why_in_none("BB2", course, _plan(), made_without)) == why
 
 
 def _option(hours: int, *classes: tuple[str, str, str]) -> dict:
@@ -1419,6 +1461,10 @@ def _option(hours: int, *classes: tuple[str, str, str]) -> dict:
         (17, _course(FREE), "limit"),
         (6, _course(BUSY), "clash"),
         (6, _course(BUSY, FREE), "choice"),
+        (17, _course(FREE, full=(11,)), "full"),
+        (6, _course(BUSY, FREE, full=(12,)), "full 12"),
+        (6, _course(BUSY, BUSY, full=(11,)), "clash"),
+        (6, _course(BUSY, FREE, OTHER_DAY, full=(12,)), "seat_again"),
     ],
 )
 def test_each_timetable_says_why_a_course_is_not_in_it(hours, course, reason):
@@ -1427,8 +1473,14 @@ def test_each_timetable_says_why_a_course_is_not_in_it(hours, course, reason):
         [_option(hours, ("SUN", "09:00", "10:15"))],
         {"BB2": course},
         {"options": {}},
+        # The third had no seat when the timetables were made.
+        made_without=(13,),
     )
-    assert compared[0]["left_out"] == [{"course_code": "BB2", "reason": reason, "ways": None}]
+    (left_out,) = compared[0]["left_out"]
+    assert set(left_out) == {"course_code", "reason", "full_sections", "ways"}
+    assert (left_out["course_code"], left_out["ways"]) == ("BB2", None)
+    why = student_plan_page.LeftOut(left_out["reason"], left_out["full_sections"])
+    assert _said(why) == reason
 
 
 def _ranked(*options: tuple[str, dict, int | None], tried_for: str = "") -> list[str]:

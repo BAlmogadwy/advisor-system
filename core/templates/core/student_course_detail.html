@@ -3,6 +3,8 @@
 
 {% block title %}{{ detail.course_code }}{% endblock %}
 
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/course-sections.css' %}?v=1">{% endblock %}
+
 {% block page_heading %}{% if refusal %}{% if LANGUAGE_CODE == 'ar' %}المقرر{% else %}Course{% endif %}{% else %}{{ detail.course_code }}{% if detail.course_name %} — {{ detail.course_name }}{% endif %}{% endif %}{% endblock %}
 
 {% block page_chips %}
@@ -64,7 +66,7 @@
       <ul class="cd-options">
         {% for option in detail.options %}
           <li class="cd-option">
-            <span class="cd-code" dir="ltr">{{ option.course_code }}</span>
+            <a class="cd-code" dir="ltr" href="{% url 'student_course_detail_page' option.course_code %}">{{ option.course_code }}</a>
             <span class="cd-name" dir="auto">{{ option.course_name }}</span>
             {% if option.credit_hours %}<span class="cd-muted">{% if LANGUAGE_CODE == 'ar' %}الساعات المعتمدة: <bdi dir="ltr">{{ option.credit_hours }}</bdi>{% else %}<bdi dir="ltr">{{ option.credit_hours }}</bdi>h{% endif %}</span>{% endif %}
             {% comment %}
@@ -104,7 +106,23 @@
         {% endfor %}
       </ul>
     {% endif %}
+    {% if detail.counts_for %}<p class="cd-muted mb-0" id="cdCountsFor" dir="auto">{% if LANGUAGE_CODE == 'ar' %}مقرر اختياري، ويُحتسب في خطتك عن{% else %}An elective. In your plan it counts for{% endif %} {% for slot in detail.counts_for %}<bdi dir="ltr">{{ slot }}</bdi>{% if not forloop.last %}{% if LANGUAGE_CODE == 'ar' %} أو {% else %} or {% endif %}{% endif %}{% endfor %}.</p>{% endif %}
   </section>
+
+  {% if sections.known %}
+  <section class="card p-3 mb-3" id="cdSections" aria-labelledby="cdSectionsHeading">
+    <h2 class="h6 mb-2" id="cdSectionsHeading">{{ sections.title }}</h2>
+    {% if sections.none %}
+      <p class="cd-muted mb-0">{{ sections.none }}</p>
+    {% else %}
+      {% if sections.can_plan and not sections.open_request %}{% url 'student_course_to_planner' detail.course_code as to_planner %}{% endif %}
+      {% include "core/partials/course_sections.html" with part=sections %}
+      <p class="cs-note">{% if sections.beside %}{{ sections.beside }} {% endif %}{{ sections.seats }}</p>
+    {% endif %}
+    {% if sections.open_request %}<p class="cs-note" id="cdOpenRequest">{{ sections.open_request.text }} <a href="{% url 'student_timetable_request' sections.open_request.reference %}">{{ sections.open_request.link }}</a></p>{% endif %}
+    {% if sections.after_passing %}<p class="cs-note" id="cdAfterPassing">{{ sections.after_passing }}</p>{% endif %}
+  </section>
+  {% endif %}
 
   <section class="card p-3 mb-3" aria-labelledby="cdPrereqHeading">
     <h2 class="h6 mb-2" id="cdPrereqHeading">{% if LANGUAGE_CODE == 'ar' %}المتطلبات السابقة{% else %}Prerequisites{% endif %}</h2>
@@ -161,9 +179,9 @@
     PLANNING rather than permission: the planner arranges a week, it does not
     decide eligibility, and «إضافة إلى الجدول المقترح» says only what the button does.
     Anything stronger would be the `eligible_now` claim this surface refuses to
-    make.
+    make. Nor is it offered where the planner would not take the course yet.
   {% endcomment %}
-  {% if detail.your_status == "open_now" %}
+  {% if detail.your_status == "open_now" and sections.can_plan %}
     <form method="post" action="{% url 'student_course_to_planner' detail.course_code %}" class="cd-actions">
       {% csrf_token %}
       <button type="submit" class="btn btn-primary">

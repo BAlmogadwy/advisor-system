@@ -11,10 +11,10 @@ the request came through. These views parse, spend a budget, call it, and shape
 the reply.
 
 **What goes on the wire.** Course code and name, section label, day, start and
-end, and whether a class is online. Not rooms, not instructors, not registered
-counts, not the solver baseline, and not the fingerprint. Section ids cross only
-for the explicit pin control and are re-authorised against the signed-in
-student's cohort when posted back.
+end, whether a class is online, and the free seats while the college's page is new
+enough. Not rooms, not instructors, not registered counts, not the solver baseline,
+and not the fingerprint. Section ids cross only for the explicit pin control and are
+re-authorised against the signed-in student's cohort when posted back.
 
 Sending a timetable to the advisor is `student_timetable_request_views`; what these
 views say of a request is only whether one can be sent and where the last one stands.
@@ -23,6 +23,7 @@ views say of a request is only whether one can be sent and where the last one st
 from __future__ import annotations
 
 import logging
+from datetime import date
 from typing import Any
 
 from django.core.exceptions import PermissionDenied
@@ -36,6 +37,7 @@ from .advisor_http import json_body as _body
 from .advisor_http import over_budget as _over_budget
 from .advisor_http import student_principal as _principal
 from .services.access.refusals import in_language
+from .services.open_sections import OpenSections
 from .services.planner_drafts import (
     ConfirmationRequired,
     DraftConflict,
@@ -53,6 +55,7 @@ from .services.planner_drafts import (
 )
 from .services.rate_limit import CONVERSATION, HISTORY, PLANNER_EDIT, PLANNING
 from .services.rate_limit import release as _refund_budget
+from .services.real_sections import Term
 from .services.student_plan import (
     StudentPlan,
     current_courses_will_be_done,
@@ -60,6 +63,7 @@ from .services.student_plan import (
     read_plan,
 )
 from .services.student_plan_page import (
+    LeftOut,
     campus_facts,
     catalogue,
     compare_options,
@@ -175,6 +179,7 @@ def _workspace_json(
     courses: list[dict[str, Any]],
     outlook: dict[str, Any],
     names: dict[str, str],
+    seats_on: date | None,
     *,
     prefer_arabic_names: bool = False,
 ) -> dict[str, Any]:
@@ -182,7 +187,7 @@ def _workspace_json(
 
     This is deliberately not the staff planner catalogue.  Identity and term come
     from the owned draft; sections are cohort-filtered server-side; and rooms,
-    instructors, capacity, enrolment counts and internal source fields never cross
+    instructors, limits, enrolment counts and internal source fields never cross
     the HTTP boundary.
     """
     from core.services.student_sections import (
@@ -230,8 +235,9 @@ def _workspace_json(
         "registered_timetable": _public_timetable(registered_rows),
         "expected_timetable": _public_timetable(expected_rows),
         "timetable_kind": plan.held_kind,
-        # The sections are those recorded for the draft's term. That one has a seat for the
-        # student is for the university portal to say.
+        # The day the free seats are from, None while nothing is known of them. That one is
+        # there for the student is for the university portal to say.
+        "seats_on": seats_on.isoformat() if seats_on else None,
         "section_catalog_term_known": True,
         "clash_check_scope": "recorded_complete_meeting_times",
         "workspace_persistence": "temporary_draft",
@@ -358,9 +364,11 @@ def _draft_json(draft: Any, *, prefer_arabic_names: bool = False) -> dict[str, A
     shown = draft.has_current_generation and not stale
     built = list(draft.alternatives or []) if shown else []
     made_from = draft.generated_inputs or {}
+    made_without = list(made_from.get("without_section_ids") or [])
     unplaced = list(made_from.get("unplaced") or []) if shown else []
 
-    courses = catalogue(plan, draft)
+    open_to = OpenSections(plan.student_id, Term(str(draft.academic_year), str(draft.term)))
+    courses = catalogue(plan, draft, open_to)
     by_code = {row["course_code"]: row for row in courses}
     outlook = graduation(
         plan,
@@ -369,7 +377,9 @@ def _draft_json(draft: Any, *, prefer_arabic_names: bool = False) -> dict[str, A
         [row["course_code"] for row in courses if row["status"] == "ready" and not row["held"]],
     )
     tried_for = str(made_from.get("tried_for") or "")
-    compared = compare_options(plan, built, by_code, outlook, tried_for=tried_for)
+    compared = compare_options(
+        plan, built, by_code, outlook, tried_for=tried_for, made_without=made_without
+    )
     # What lets in a course that no timetable has stands above them all. It is what is so beside
     # the first one, or beside what is held when there is none to show.
     first = compared[0]["option"] if compared else made_from
@@ -430,11 +440,17 @@ def _draft_json(draft: Any, *, prefer_arabic_names: bool = False) -> dict[str, A
                 # Which of the page's own sentences applies, in either language, and what the
                 # student could do about it. A course refused before the build has its reason in
                 # `workspace.plan.refused`.
-                "why": why_in_none(code, by_code[code], plan) if code in by_code else "",
+                "why": why.reason,
+                "full_sections": why.full_sections,
                 "ways": said_above.get(code),
             }
             for item in unplaced
             for code in [str(item.get("course_code") or "")]
+            for why in [
+                why_in_none(code, by_code[code], plan, made_without)
+                if code in by_code
+                else LeftOut("")
+            ]
         ],
         "workspace": _workspace_json(
             draft,
@@ -442,6 +458,7 @@ def _draft_json(draft: Any, *, prefer_arabic_names: bool = False) -> dict[str, A
             courses,
             outlook,
             names,
+            open_to.seats_on,
             prefer_arabic_names=prefer_arabic_names,
         ),
         "request": _request_json(draft, plan.program, prefer_arabic=prefer_arabic_names),
@@ -464,6 +481,7 @@ UNPLACED_AR: dict[str, str] = {
         "تتعارض مواعيد كل الشُعب المدرجة لهذا المقرر في بيانات النظام مع موعد آخر "
         "في هذا الجدول المقترح."
     ),
+    "ALL_SECTIONS_FULL": "كل الشُعب المدرجة لهذا المقرر في بيانات النظام ممتلئة.",
     "MEETING_DATA_INCOMPLETE": (
         "بيانات مواعيد إحدى شُعب هذا المقرر ناقصة أو غير صالحة؛ لذلك تعذّر التحقق من التعارضات."
     ),

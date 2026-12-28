@@ -36,6 +36,9 @@ from django.db import transaction
 from django.utils import timezone
 
 from core.models import PlannerDraft
+from core.services.open_sections import OpenSections
+from core.services.real_sections import Term
+from core.services.student_helpers import normalize_code
 from core.services.student_plan import codes_of, held_rows, held_section_ids, read_plan
 from core.services.student_planner import (
     DraftRejected,
@@ -144,7 +147,7 @@ def owned_draft(student_id: int, draft_id: Any, *, lock: bool = False) -> Planne
     return draft
 
 
-def planning_term() -> tuple[str, str]:
+def planning_term() -> Term:
     """The term a new draft plans for: the one being planned (`real_sections.planned`)."""
     from core.services import real_sections
 
@@ -275,25 +278,37 @@ def open_draft(student_id: int) -> PlannerDraft:
     return latest_draft(student_id) or create_draft(student_id=student_id, course_codes=[])
 
 
-def add_course(student_id: int, course_code: str) -> PlannerDraft:
-    """Put one more course into the plan in progress, or start a plan with it.
+def add_course(student_id: int, course_code: str, section_id: Any = None) -> PlannerDraft:
+    """Put one more course into the plan in progress, or start a plan with it. ``section_id`` is
+    the section to take it in: then a course the student holds already is not added, but moves.
 
     A choice in that plan that is no longer possible is left behind. It was made on another
     day, and a refusal about it would answer a question the student is not asking.
     """
+    course_code = normalize_code(course_code)
+    chosen = {} if section_id is None else _open_section(student_id, course_code, section_id)
+
+    def without(codes: Any) -> list[str]:
+        return [code for code in codes_of(codes) if code != course_code]
+
     for last_try in (False, False, True):
         draft = latest_draft(student_id)
-        if draft is None:
+        if draft is None and not chosen:
             return create_draft(student_id=student_id, course_codes=[course_code])
+        draft = draft or open_draft(student_id)
         plan = read_plan(draft)
         withdrawn = {item.code for item in plan.refused if item.code in plan.gone}
         codes = [code for code in codes_of(draft.course_codes) if code not in withdrawn]
         pins = _stored_pins(draft, codes)
+        moves = bool(chosen) and course_code in plan.held
         try:
             return edit_draft(
                 draft,
-                course_codes=[*codes, course_code],
-                fixed_sections={code: pins[code] for code in pins if code not in plan.gone},
+                course_codes=codes if moves else [*codes, course_code],
+                fixed_sections={code: pins[code] for code in pins if code not in plan.gone}
+                | chosen,
+                open_courses=without(draft.open_courses) if moves else None,
+                dropped_courses=without(draft.dropped_courses) if moves else None,
                 version=draft.version,
             )
         except DraftConflict:
@@ -302,6 +317,19 @@ def add_course(student_id: int, course_code: str) -> PlannerDraft:
             if last_try:
                 raise
     raise AssertionError("unreachable")
+
+
+def _open_section(student_id: int, course_code: str, section_id: Any) -> dict[str, int]:
+    """The section of the course that a page's button named, as the choice of it. One that is not
+    open to the student, or that nobody offered them, is refused."""
+    offered = OpenSections(int(student_id), planning_term()).of({course_code})
+    for section in offered.get(course_code, ()):
+        if str(section_id) == str(section["id"]):
+            return {course_code: section["id"]}
+    raise DraftRejected(
+        f"هذه الشعبة من {course_code} لم تعد متاحة لك.",
+        f"That section of {course_code} is no longer open to you.",
+    )
 
 
 def _without_generation() -> dict[str, Any]:
@@ -518,6 +546,9 @@ def generation_is_stale(
     built around a baseline that no longer exists — for up to `DRAFT_TTL`, with
     nothing on the screen saying so.
 
+    A seat that is taken or free again since is no such thing: a timetable with a full
+    section can still be asked for, and the page marks it.
+
     This is what the fingerprint was for. It was computed over exactly this
     material, written into `generated_inputs`, and then never compared to anything,
     which made it a value that described the problem instead of detecting it.
@@ -588,9 +619,10 @@ def generate(
     returns that result rather than running the solver again. Two tabs otherwise
     produce two different sets of timetables, and the student compares one while
     looking at the other. The one exception is a result whose registrations have moved
-    since: asked for again, it is built again, under a new version. Serving it would keep
-    showing timetables around a section the student is no longer in, with no way out but
-    to change a choice they had no wish to change.
+    since, or that was made without other full sections than there are now: asked for again,
+    it is built again, under a new version. Serving it would keep showing timetables around a
+    section the student is no longer in, or hide one that has a seat again, with no way out
+    but to change a choice they had no wish to change.
 
     That is enforced by CLAIMING the version with a conditional UPDATE before the
     solver runs, not by the row lock alone — `select_for_update` is real on
@@ -632,9 +664,13 @@ def generate(
         # stored inputs. A second read could be of a different registration, with a scrape
         # landing between the two.
         baseline = held_rows(locked.student_id, year, term)
+        plan = read_plan(locked, rows=baseline)
+        open_to = OpenSections(locked.student_id, Term(year, term))
+        full = plan.full_sections(open_to.of({*selection["course_codes"], *plan.held}))
 
         if locked.has_current_generation:
-            if not _describes_another_registration(locked, baseline):
+            made_without = (locked.generated_inputs or {}).get("without_section_ids") or []
+            if list(full) == made_without and not _describes_another_registration(locked, baseline):
                 # Someone else already generated this exact version.
                 return locked
             moved_on = PlannerDraft.objects.filter(
@@ -662,7 +698,6 @@ def generate(
             locked.refresh_from_db()
             return locked
 
-        plan = read_plan(locked, rows=baseline)
         refused = {item.code for item in plan.refused}
         keep = locked.keep_current_sections
         planned = PlannerRequest(
@@ -693,6 +728,7 @@ def generate(
             # preferred it, and the page then said "no clash" about it.
             require_complete_meetings=True,
             suggest_swaps=True,
+            without_section_ids=full,
         )
         result = build_student_options(planned)
         tried_for = with_course if with_course in planned.must_include else ""
@@ -722,6 +758,7 @@ def generate(
             ],
             "swap_suggestions": result.get("swap_suggestions") or [],
             "tried_for": tried_for,
+            "without_section_ids": list(full),
             "generated_count": result["generated"],
             "fingerprint": generation_fingerprint(
                 version=locked.version,

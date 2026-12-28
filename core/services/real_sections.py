@@ -121,6 +121,12 @@ def free_seats(limit: int | None, taken: int | None) -> int | None:
     return None if limit is None or taken is None else limit - taken
 
 
+def is_full(limit: int | None, taken: int | None) -> bool:
+    """Whether no seat is left. Never where one of the two numbers is not known."""
+    left = free_seats(limit, taken)
+    return left is not None and left <= 0
+
+
 def terms_on_file() -> list[Term]:
     """The terms that have real sections here, the newest first."""
     found = of_any_term().values_list("academic_year", "term").distinct()

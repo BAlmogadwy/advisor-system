@@ -49,6 +49,7 @@ from core.models import (
     TimetableRequestEvent,
     TimetableRequestMessage,
 )
+from core.services import course_sections
 from core.services import timetable_request as requests
 from core.services import timetable_request_checks as checks
 from core.services import timetable_request_copy as copy
@@ -752,13 +753,23 @@ def _checks_view(
     if report is None:
         return None
     without = [change.course_code for change in changes if change.answer == Answer.NOT_POSSIBLE]
+    # For the problem of the section itself, not for another one of the same course.
+    others = course_sections.instead(case, report, language)
     untimed = (
         scopy.text("check_untimed", language, courses=scopy.listed(report.untimed, language))
         if report.untimed
         else ""
     )
     return {
-        "problems": [scopy.problem_text(problem, language) for problem in report.problems],
+        "problems": [
+            {
+                "text": scopy.problem_text(problem, language),
+                "instead": others.get(problem.course)
+                if problem.code in course_sections.WANTING
+                else "",
+            }
+            for problem in report.problems
+        ],
         "untimed": untimed,
         "fine": scopy.fine_lines(report, language),
         "seats": _seats_note([_seats_named(case, student, report)], language),

@@ -156,7 +156,8 @@ def catalogue_sections(
     course: str, options: Iterable[Mapping[str, Any]], online: Collection[tuple[int, str, str]]
 ) -> tuple[Section, ...]:
     """The sections of a course as the builder's catalogue has them. ``online`` is what
-    `student_plan.online_meetings` says of them."""
+    `student_plan.online_meetings` says of them. One the build does without is passed over like
+    one whose times are only half known (`section_swaps`)."""
     found = []
     for option in options:
         section_id = int(option.get("term_section_id") or 0)
@@ -164,7 +165,7 @@ def catalogue_sections(
             (m.day, m.start, m.end, (section_id, str(m.day).upper()[:3], m.start) in online)
             for m in option.get("meetings") or []
         )
-        complete = complete and not option.get("meeting_issue_codes")
+        complete = complete and not (option.get("meeting_issue_codes") or option.get("left_aside"))
         label = str(option.get("section") or "").strip()
         found.append(Section(section_id, course, label, meetings, complete))
     return tuple(found)
@@ -307,8 +308,9 @@ def for_build(
     A course of the ``shortlist`` that is ``only_tried`` is in every option although it is not
     required: like any other new one it may go for another.
 
-    ``usable`` are the sections the build could choose from, and with them any it had to leave
-    aside because their times are unknown. ``kept`` are the registered rows it worked around.
+    ``usable`` are the sections the build could choose from, and with them any it left aside,
+    because their times are unknown or as it was told to. ``kept`` are the registered rows it
+    worked around.
     Where registered courses are rows of the shortlist instead, ``held_ids`` are their sections.
     ``open_to_held`` are all the sections of the registered courses, of unknown times too.
     """

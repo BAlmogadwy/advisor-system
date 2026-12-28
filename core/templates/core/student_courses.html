@@ -122,7 +122,7 @@
       <div class="student-course-list" role="list">
         {% for e in elective_courses %}
           {% if e.slots %}
-            <a class="student-course-row" role="listitem" href="{% url 'student_course_detail_page' e.slots.0 %}">
+            <a class="student-course-row" role="listitem" href="{% url 'student_course_detail_page' e.course_code %}">
               <span class="student-course-code" dir="ltr">{{ e.course_code }}</span>
               <span class="student-course-name"><span dir="auto">{{ e.course_name|default:"—" }}</span> <small class="text-secondary">{% if LANGUAGE_CODE == 'ar' %}اختياري{% else %}elective{% endif %} <bdi dir="ltr">{{ e.slots|join:", " }}</bdi></small></span>
               <div class="student-course-credits">{% if LANGUAGE_CODE == 'ar' %}الساعات المعتمدة: <strong dir="ltr">{{ e.credit_hours }}</strong>{% else %}<strong dir="ltr">{{ e.credit_hours }}</strong> credit{{ e.credit_hours|pluralize }}{% endif %}</div>

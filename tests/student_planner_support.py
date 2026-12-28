@@ -30,6 +30,7 @@ graduates two terms sooner than one who waits a year for it.
 
 from __future__ import annotations
 
+from datetime import date, timedelta
 from types import SimpleNamespace
 from typing import Any
 
@@ -37,7 +38,10 @@ from django.test import Client
 from django.utils import timezone
 
 from core.models import (
+    AuditLog,
     Course,
+    ElectiveCourse,
+    ElectiveTermMapping,
     Prerequisite,
     ProgrammeRequirement,
     Student,
@@ -158,6 +162,43 @@ def add_section(
             instructor="TEACHER NAME",
         )
     return section
+
+
+def name_elective(code: str, *, name: str = "", needs: str = "") -> None:
+    """The department names a course for the elective SPE1 of the plan, for this term."""
+    ElectiveTermMapping.objects.create(
+        academic_year=YEAR,
+        term=int(TERM),
+        programme=PROGRAM,
+        placeholder_code="SPE1",
+        elective=ElectiveCourse.objects.create(
+            programme=PROGRAM,
+            course_code=code,
+            course_name=name or f"{code} TOPICS",
+            credit_hours=3,
+            prerequisites_csv=needs,
+        ),
+    )
+
+
+def seats(section: TermSection, limit: int | None, taken: int | None) -> None:
+    """What the college's page said of the seats of a section."""
+    TermSection.objects.filter(pk=section.pk).update(
+        available_capacity=limit, registered_count=taken
+    )
+
+
+def upload_seats(*, days_ago: int = 0, side: str = "M", term: str = TERM) -> date:
+    """The college's page of one side was uploaded on that day. Until then no seat is known."""
+    moment = timezone.now() - timedelta(days=days_ago)
+    page = f'{{"page": {{"side": "{side}", "year": "{YEAR}", "term": "{term}"}}}}'
+    AuditLog.objects.create(
+        ts_utc=moment.isoformat(),
+        action="sections_import.college_page",
+        status="success",
+        details_json=page,
+    )
+    return timezone.localdate(moment)
 
 
 def hold(section: TermSection, *, sid: int = SID, source: str = REGISTERED) -> None:

@@ -44,7 +44,7 @@ from core.models import (
     TimetableRequestMessage,
     UserScope,
 )
-from core.services import rate_limit
+from core.services import course_sections, rate_limit
 from core.services import timetable_request as requests
 from core.services import timetable_request_copy as copy
 from core.services import timetable_request_staff as staff_service
@@ -528,7 +528,13 @@ def test_what_was_asked_is_drawn_from_the_request_and_not_from_todays_sections(k
     TermSection.objects.all().delete()
     screen = see(url(case), language)
     asked = screen.id("ttrAsked")
-    assert asked.text() == first.id("ttrAsked").text()
+    # What is known of a section today stands apart, below what was asked.
+    today = asked.all("small", class_="ttr-now")
+    read = asked.text(lambda node: node in today)
+    assert read.split() == first.id("ttrAsked").text().split()
+    wanted = [change for change in case.changes.all() if change.kind != "DROP"]
+    gone = plain(course_sections.text("gone", language))
+    assert [node.text() for node in today] == [gone] * len(wanted)
 
     words = copy.strings(language)
     expected = {c["code"] for c in case.held["courses"] if not c["registered"]}

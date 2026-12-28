@@ -36,7 +36,7 @@ from core.models import (
     TimetableRequestEventKind,
     TimetableRequestStatus,
 )
-from core.services import real_sections, registration_day
+from core.services import course_sections, real_sections, registration_day
 from core.services import timetable_feedback_copy as shared
 from core.services import timetable_request as requests
 from core.services import timetable_request_checks as checks
@@ -79,12 +79,17 @@ def _pairs(module) -> list[tuple[str, str, tuple[str, str]]]:
     return found
 
 
+def _each(pairs: list[tuple[str, str, tuple[str, str]]]):
+    return pytest.mark.parametrize(
+        ("deck", "key", "pair"), pairs, ids=lambda v: v if isinstance(v, str) else "words"
+    )
+
+
 STUDENT_PAIRS, STAFF_PAIRS = _pairs(copy), _pairs(scopy)
-PAIRS = pytest.mark.parametrize(
-    ("deck", "key", "pair"),
-    STUDENT_PAIRS + STAFF_PAIRS,
-    ids=lambda v: v if isinstance(v, str) else "words",
-)
+#: What both read of the seats and the other sections of a course.
+SECTION_PAIRS = _pairs(course_sections)
+PAIRS = _each(STUDENT_PAIRS + STAFF_PAIRS)
+EVERY_PAIR = _each(STUDENT_PAIRS + STAFF_PAIRS + SECTION_PAIRS)
 #: Punctuation and placeholders in both languages.
 NOT_WORDS = {
     "STRINGS.list_separator",
@@ -255,7 +260,7 @@ def test_a_refusal_whose_words_name_something_is_raised_with_it(table, raised):
 # ---------------------------------------------------------------------------
 
 
-@PAIRS
+@EVERY_PAIR
 def test_an_entry_has_both_languages_with_the_same_placeholders(deck, key, pair):
     english, arabic = pair
     assert english.strip() and arabic.strip()
@@ -275,7 +280,7 @@ COMMAND = re.compile(
 )
 
 
-@PAIRS
+@EVERY_PAIR
 def test_no_arabic_entry_commands_one_gender(deck, key, pair):
     # «أرسل الطالب» is "the student sent", not a command.
     assert not COMMAND.search(pair[1].replace("أرسل الطالب", ""))
@@ -286,9 +291,7 @@ def test_the_command_pattern_finds_a_command(text):
     assert COMMAND.search(text)
 
 
-@pytest.mark.parametrize(
-    ("deck", "key", "pair"), STUDENT_PAIRS, ids=lambda v: v if isinstance(v, str) else "words"
-)
+@_each(STUDENT_PAIRS)
 def test_the_student_reads_the_students_glossary(deck, key, pair):
     english, arabic = pair
     assert "ملاحظ" not in arabic, "what a student writes in a request is a «رسالة»"
@@ -316,9 +319,7 @@ OF_ONE_OF_THEM = {
 }
 
 
-@pytest.mark.parametrize(
-    ("deck", "key", "pair"), STUDENT_PAIRS, ids=lambda v: v if isinstance(v, str) else "words"
-)
+@_each(STUDENT_PAIRS)
 def test_who_answers_is_named_by_one_table_alone(deck, key, pair):
     """A student whose advisor has no account here is answered by the department. A sentence that
     names one of the two by itself would be wrong for the students of the other."""
@@ -333,6 +334,13 @@ def test_who_answers_is_named_by_one_table_alone(deck, key, pair):
 def test_no_entry_promises_a_seat(deck, key, pair):
     assert not re.search(r"\b(seats?|reserved?|guarantee[ds]?|held for you)\b", pair[0], re.I)
     assert not re.search("مقعد|حجز|محجوز|مضمون|نضمن", pair[1])
+
+
+@_each(SECTION_PAIRS)
+def test_where_seats_are_told_the_portal_is_named(deck, key, pair):
+    english, arabic = pair
+    assert ("seat" in english) == ("university portal" in english), english
+    assert bool(re.search("مقعد|مقاعد", arabic)) == ("بوابة الجامعة" in arabic), arabic
 
 
 def test_a_comment_for_colleagues_is_marked_as_staff_only():

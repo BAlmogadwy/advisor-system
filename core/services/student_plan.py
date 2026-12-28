@@ -14,7 +14,7 @@ Nothing here writes.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -119,6 +119,28 @@ class StudentPlan:
         """Where the student has a seat in those courses. A forecast is no seat."""
         own = (self.held[code] for code in self.movable)
         return tuple(sid for course in own if course.registered for sid in course.section_ids)
+
+    def settled_sections(self, code: str) -> set[int]:
+        """The sections of a course for which it does not matter that they are full: the one the
+        student chose, and those they are registered in. A forecast is no seat."""
+        held = self.held.get(code)
+        own = set(held.section_ids) if held and held.registered else set()
+        return own | {self.pins[code]} if code in self.pins else own
+
+    def full_sections(self, sections: Mapping[str, Sequence[Mapping[str, Any]]]) -> tuple[int, ...]:
+        """Of the sections open to the student, by course, those that no timetable takes them
+        into because they are full (`open_sections.OpenSections.of`).
+
+        A course that is only expected and may take any section is in every timetable: where all
+        of its sections are full, all of them stay.
+        """
+        found: set[int] = set()
+        for code, offered in sections.items():
+            settled = self.settled_sections(code)
+            full = {section["id"] for section in offered if section["full"]} - settled
+            if settled or code not in self.movable or len(full) < len(offered):
+                found |= full
+        return tuple(sorted(found))
 
 
 def _row_code(row: Mapping[str, Any]) -> str:
@@ -370,6 +392,29 @@ def missing_prerequisites(
     return facts.missing(codes, passed_only=not current_courses_will_be_done(academic_year, term))
 
 
+def refusals(
+    student_id: int, program: str, codes: Collection[str], *, academic_year: str, term: str
+) -> tuple[Refusal, ...]:
+    """Why the student cannot add those courses to a plan for that term, in the order of the
+    codes. One that is not here can be added. Not to be asked about a course they hold."""
+    from core.services.student_planner import permitted_course_codes
+
+    if not codes:
+        return ()
+    offered = permitted_course_codes(program, academic_year=academic_year, term=term)
+    passed = {normalize_code(code) for code in get_student_passed_and_studying(student_id)[0]}
+    gaps = missing_prerequisites(student_id, program, codes, academic_year=academic_year, term=term)
+    found: list[Refusal] = []
+    for code in codes:
+        if code in passed:
+            found.append(Refusal(code, ALREADY_PASSED))
+        elif code not in offered:
+            found.append(Refusal(code, NOT_OFFERED))
+        elif gaps[code]:
+            found.append(Refusal(code, PREREQUISITES, tuple(gaps[code])))
+    return tuple(found)
+
+
 def _open_pins(
     student_id: int, pins: Mapping[str, int], academic_year: str, term: str
 ) -> dict[str, int]:
@@ -407,7 +452,6 @@ def read_plan(draft: Any, *, rows: list[dict[str, Any]] | None = None) -> Studen
     """
     from core.models import Student
     from core.services.planner_drafts import credit_ceiling
-    from core.services.student_planner import permitted_course_codes
 
     year, term = str(draft.academic_year), str(draft.term)
     student_id = int(draft.student_id)
@@ -441,17 +485,7 @@ def read_plan(draft: Any, *, rows: list[dict[str, Any]] | None = None) -> Studen
     kept = tuple(code for code in held if code not in dropped and code not in movable)
 
     asked = [code for code in codes_of(draft.course_codes) if code not in held]
-    offered = permitted_course_codes(program, academic_year=year, term=term) if asked else set()
-    passed = {normalize_code(code) for code in get_student_passed_and_studying(student_id)[0]}
-    gaps = missing_prerequisites(student_id, program, asked, academic_year=year, term=term)
-    refused: list[Refusal] = []
-    for code in asked:
-        if code in passed:
-            refused.append(Refusal(code, ALREADY_PASSED))
-        elif code not in offered:
-            refused.append(Refusal(code, NOT_OFFERED))
-        elif gaps[code]:
-            refused.append(Refusal(code, PREREQUISITES, tuple(gaps[code])))
+    refused = refusals(student_id, program, asked, academic_year=year, term=term)
     refused_codes = {item.code for item in refused}
     added = tuple(code for code in asked if code not in refused_codes)
 
@@ -464,7 +498,7 @@ def read_plan(draft: Any, *, rows: list[dict[str, Any]] | None = None) -> Studen
         movable=movable,
         dropped=dropped,
         added=added,
-        refused=tuple(refused),
+        refused=refused,
         pins={code: pins[code] for code in (*added, *movable) if code in pins},
         limit=credit_ceiling(int(term)) if term.isdigit() else 0,
         held_hours=sum(course.credits for course in held.values()),
@@ -512,5 +546,6 @@ __all__ = [
     "online_meetings",
     "prerequisite_facts",
     "read_plan",
+    "refusals",
     "split_labels",
 ]

@@ -36,6 +36,7 @@ from core.services.access.catalogue import REQUESTS_VIEW
 from core.services.access.people import advisor_names
 from core.services.access.resolver import SIDES
 from core.services.natural_order import natural_key
+from core.services.open_sections import seats_uploaded
 from core.services.real_sections import Term
 from core.services.student_plan import joined_labels, split_labels
 from core.services.student_sections import section_gender
@@ -399,7 +400,7 @@ def seats_of_day(term: Term, sides: Collection[str], language: str) -> SafeStrin
     """From which day the seat numbers on file are, for a page that shows some."""
     days = {
         side: copy.date_html(day.isoformat())
-        for side, day in counts.seats_uploaded(term).items()
+        for side, day in seats_uploaded(term).items()
         if side in sides
     }
     if len(days) == 2 and days["M"] != days["F"]:

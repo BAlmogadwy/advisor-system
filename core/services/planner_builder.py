@@ -3,6 +3,7 @@ from __future__ import annotations
 import random
 import threading
 import time
+from collections.abc import Collection
 from dataclasses import dataclass
 from typing import Any
 
@@ -1504,6 +1505,10 @@ def build_plans(
     # The student's own programme, for ``suggest_swaps``. ``program`` is empty in a build that
     # may use the sections of every programme, and a registered course is still one of theirs.
     student_program: str = "",
+    # Sections the caller does without: the student's planner leaves out those the college's page
+    # shows full, but none the student chose or is in, which ``consider_capacity`` cannot tell.
+    # None of them is used or suggested, and nothing else about a timetable changes with them.
+    without_section_ids: Collection[int] = (),
 ) -> dict[str, Any]:
     must_take_codes = {
         str(item.get("course_code", "")).replace(" ", "").upper()
@@ -1530,6 +1535,19 @@ def build_plans(
         for code, section_options in catalog.items()
         if any(int(option.get("term_section_id") or 0) in held_ids for option in section_options)
     }
+    left_aside = {int(sid) for sid in without_section_ids}
+
+    def _marked(options: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """The sections with those left aside marked, for whoever has to know that they exist."""
+        return [
+            {**option, "left_aside": True}
+            if int(option.get("term_section_id") or 0) in left_aside
+            else option
+            for option in options
+        ]
+
+    if left_aside:
+        catalog = {code: _marked(options) for code, options in catalog.items()}
     on_file = catalog
     incomplete_meetings: dict[str, list[dict[str, Any]]] = {}
     if require_complete_meetings:
@@ -1558,7 +1576,10 @@ def build_plans(
             options = [o for o in options if int(o.get("term_section_id") or 0) in allowed]
         return _with_a_seat(options)
 
-    catalog = {code: _may_be_chosen(code, options) for code, options in catalog.items()}
+    catalog = {
+        code: [o for o in _may_be_chosen(code, options) if not o.get("left_aside")]
+        for code, options in catalog.items()
+    }
 
     # Build course → credits mapping for max-credit enforcement
     credits_map: dict[str, int] = {}
@@ -1798,6 +1819,10 @@ def build_plans(
                 item["reason"] = "Section meeting data is incomplete or invalid"
                 item["reason_code"] = "MEETING_DATA_INCOMPLETE"
                 item["details"] = details
+            elif not catalog.get(code) and any(o.get("left_aside") for o in on_file.get(code, ())):
+                item["reason"] = "Every section of this course is full"
+                item["reason_code"] = "ALL_SECTIONS_FULL"
+                item["details"] = []
             elif not catalog.get(code):
                 # No section at all is a different problem from "did not fit",
                 # and the adviser's next move differs: chase the timetable, not
@@ -2024,8 +2049,8 @@ def build_plans(
     if suggest_swaps and target_credits is None and best["scheduled"] < len(shortlist):
         kept_rows = baseline if keep_registered else []
         registered = held_codes | {_norm_course_key(row.get("course_key")) for row in kept_rows}
-        # The sections whose times are unknown go with the others: none of them is offered, and
-        # while there is one, nobody can say that no change helps.
+        # The sections whose times are unknown go with the others, and so do those left aside:
+        # none of them is offered, and while there is one, nobody can say that no change helps.
         open_to_held = _catalog_for_courses(
             year, term, sorted(registered - {""}), gender, program, extra_section_ids=held_ids
         )
@@ -2035,7 +2060,9 @@ def build_plans(
             usable={code: _may_be_chosen(code, found) for code, found in on_file.items()},
             kept=kept_rows,
             held_ids=held_ids,
-            open_to_held={code: _with_a_seat(found) for code, found in open_to_held.items()},
+            open_to_held={
+                code: _marked(_with_a_seat(found)) for code, found in open_to_held.items()
+            },
             program=program or student_program,
             hours=credits_map,
             room=credit_room if capped else None,

@@ -7,7 +7,6 @@ for one thing.
 
 from __future__ import annotations
 
-import json
 from collections import Counter
 from datetime import timedelta
 from unittest import mock
@@ -19,11 +18,12 @@ from django.db.models import F
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
-from core.models import AuditLog, Student, TermSection, TimetableRequest, TimetableRequestChange
+from core.models import Student, TermSection, TimetableRequest, TimetableRequestChange
 from core.services import timetable_request as requests
 from core.services import timetable_request_checks as checks
 from core.services import timetable_request_demand as demand
 from core.services.academic_settings import save_defaults
+from core.services.open_sections import seats_uploaded
 from core.services.real_sections import Term
 from core.services.timetable_request_checks import SECTION_FULL as FULL
 from core.services.timetable_request_demand import (
@@ -913,39 +913,10 @@ def test_nothing_is_written():
     with CaptureQueriesContext(connection) as asked:
         found = demand.read()
         demand.in_the_way(found, found.requests)
-        demand.seats_uploaded(found.term)
+        seats_uploaded(found.term)
 
     assert asked.captured_queries
     assert all(one["sql"].lstrip().upper().startswith("SELECT") for one in asked.captured_queries)
-
-
-def log(side: str, stamp: str, *, term=PLANNED, status="success", **page) -> None:
-    details = {"page": {"year": term[0], "term": term[1], "side": side, **page}}
-    AuditLog.objects.create(
-        ts_utc=stamp,
-        action="sections_import.college_page",
-        status=status,
-        details_json=json.dumps(details),
-    )
-
-
-def test_the_day_each_side_was_uploaded_is_the_last_one_of_this_term():
-    assert demand.seats_uploaded(Term(*PLANNED)) == {}
-
-    log("F", "2026-12-20T09:00:00+00:00")
-    log("M", "2026-12-20T09:00:00+00:00")
-    # 21:30 in London is the next day in Madinah.
-    log("M", "2026-12-26T21:30:00+00:00")
-    log("M", "2026-12-28T09:00:00+00:00", status="error")
-    log("M", "2026-12-28T09:00:00+00:00", term=RUNNING)
-    for broken in ("", "[]", '{"page": null}', '{"page": {"year": "1448"}}'):
-        AuditLog.objects.create(
-            ts_utc="?", action="sections_import.college_page", status="success", details_json=broken
-        )
-
-    days = demand.seats_uploaded(Term(*PLANNED))
-
-    assert {side: str(day) for side, day in days.items()} == {"M": "2026-12-27", "F": "2026-12-20"}
 
 
 def test_the_term_that_is_planned_is_read_each_time():

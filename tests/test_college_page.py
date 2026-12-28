@@ -32,9 +32,9 @@ from core.models import (
 )
 from core.services import college_page, people_names
 from core.services.db_admin_ops import set_elective_term_mapping
+from core.services.open_sections import seats_uploaded
 from core.services.real_sections import Term
 from core.services.student_timetable_ingest import _ensure_term_section
-from core.services.timetable_request_demand import seats_uploaded
 from tests.section_terms import term_of
 from tests.test_section_instructor_import import _row
 

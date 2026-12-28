@@ -3,7 +3,7 @@
 
 {% block title %}{% if LANGUAGE_CODE == 'ar' %}بناء جدولي{% else %}Build my timetable{% endif %}{% endblock %}
 
-{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-student-planner.css' %}?v=5">
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-student-planner.css' %}?v=6">
 {% include "core/partials/week_files.html" %}{% endblock %}
 
 {% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}بناء جدولي{% else %}Build my timetable{% endif %}{% endblock %}
@@ -46,6 +46,7 @@
         <ul class="stp-list" id="stpPlan"></ul>
       </div>
     </div>
+    <p class="stp-seats" id="stpSeats" hidden></p>
     <div class="stp-go" id="stpGo">
       <p id="stpGoHelp">{% if LANGUAGE_CODE == 'ar' %}للحصول على أوقات أفضل يمكن السماح بأي شعبة لمقرر في خطتك، وعندها قد تغيّر الجداول شعبته.{% else %}Want better times? Let a course take any section, and the timetables may change its section.{% endif %}</p>
       <button type="button" class="btn btn-outline-secondary" id="stpReset" data-key="reset" hidden>{% if LANGUAGE_CODE == 'ar' %}البدء من جديد{% else %}Start again{% endif %}</button>
@@ -100,5 +101,5 @@
 {% endblock %}
 
 {% block extra_js %}
-<script src="{% static 'js/page-student-planner.js' %}?v=15" defer></script>
+<script src="{% static 'js/page-student-planner.js' %}?v=16" defer></script>
 {% endblock %}

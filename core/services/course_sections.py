@@ -1,0 +1,470 @@
+"""The sections of one course as a page without a script lists them: when each meets, whether a
+seat is free, and whether it goes with the week the student has.
+
+For the page of a course, the student's page of a request and the one staff see. `open_sections`
+knows which sections there are, what is known of their seats and what meets what; here are the
+words for it, in English and in Arabic.
+
+NOTHING IS PROMISED. A number of seats is told with the day it is from and that the portal
+decides, and where no number counts any more the page says who knows.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import date
+from typing import Any
+
+from django.utils.html import format_html, format_html_join
+from django.utils.safestring import SafeString
+
+from core.models import TimetableRequest, TimetableRequestChange
+from core.services import timetable_request as requests
+from core.services import timetable_request_checks as checks
+from core.services import timetable_request_copy as copy
+from core.services.open_sections import Choice, OpenSections, beside
+from core.services.real_sections import Term
+from core.services.student_home_cards import arabic_count
+from core.services.student_plan import (
+    PREREQUISITES,
+    held_courses,
+    held_rows,
+    refusals,
+    split_labels,
+)
+from core.services.student_plan_page import class_times
+
+Classes = Mapping[str, Sequence[Mapping[str, Any]]]
+Change = TimetableRequestChange
+
+#: The week a section is compared with: the one asked for, the one the answers to it left, or
+#: else the one the student has.
+ASKED, ANSWERED, REGISTERED, EXPECTED = "asked", "answered", "registered", "expected"
+#: So many sections that could be taken are shown at once.
+SHOWN_AT_ONCE = 8
+#: And so many are named to staff in one line.
+NAMED_TO_STAFF = 4
+#: What a student can do with a section, by the words of its button.
+BUILD, WRITE = "build_with", "write_that"
+#: The problems of a request that another section of the course would solve.
+WANTING = (checks.SECTION_GONE, checks.SECTION_NOT_OPEN, checks.SECTION_FULL)
+#: What `of_request` gives for a request with nothing to show.
+NO_SECTIONS: Mapping[str, Any] = {"by_course": {}, "note": ""}
+
+WORDS: Mapping[str, tuple[str, str]] = {
+    "title": ("Sections open to you", "الشُعب المتاحة لك"),
+    "none": (
+        "The data of this term has no section of this course that is open to you.",
+        "لا توجد في بيانات هذا الفصل شعبة من هذا المقرر متاحة لك.",
+    ),
+    "others_title": ("Other sections of {course}", "شُعب أخرى من {course}"),
+    "none_other": (
+        "The data of this term has no other section of it that is open to you.",
+        "لا توجد في بيانات هذا الفصل شعبة أخرى منه متاحة لك.",
+    ),
+    "beside_asked": (
+        "Compared with the timetable you asked for.",
+        "قورنت بالجدول الذي طلبته.",
+    ),
+    "beside_answered": (
+        "Compared with your timetable as the answers leave it.",
+        "قورنت بجدولك بعد الردود.",
+    ),
+    "beside_registered": (
+        "Compared with your registered timetable.",
+        "قورنت بجدولك المسجّل.",
+    ),
+    "beside_expected": (
+        "Compared with your expected timetable.",
+        "قورنت بجدولك المتوقع.",
+    ),
+    "fits": ("No clash", "لا تعارض"),
+    "clash": ("At the same time as {courses}", "تتعارض مع {courses}"),
+    "own_asked": ("The one you asked for", "الشعبة التي طلبتها"),
+    "own_registered": ("The one you are registered in", "الشعبة المسجّلة لك"),
+    "own_expected": ("The one in your expected timetable", "الشعبة التي في جدولك المتوقع"),
+    "full": ("Full", "ممتلئة"),
+    "gone": ("No longer open to you", "لم تعد متاحة لك"),
+    "seats_on": (
+        "Free seats as the college's page showed them on {date}. The university portal decides.",
+        "المقاعد الشاغرة كما ظهرت في صفحة الكلية بتاريخ {date}، والمرجع هو بوابة الجامعة.",
+    ),
+    "seats_unknown": (
+        "Only the university portal shows whether a section has a seat.",
+        "بوابة الجامعة وحدها تبيّن إن كان في الشعبة مقعد.",
+    ),
+    "rest": (
+        "Full, or at the same time as another class: {n}",
+        "ممتلئة أو متعارضة مع محاضرة أخرى: {n}",
+    ),
+    "more": ("More sections: {n}", "شُعب أخرى: {n}"),
+    "build_with": ("Build a timetable with {section}", "بناء جدول بالشعبة {section}"),
+    # It writes `suits_me` into the message, which the student then sends or changes.
+    "write_that": ("Write that {section} suits me too", "كتابة أن {section} تناسبني أيضًا"),
+    "suits_me": (
+        "Section {section} of {course} ({times}) suits me too.",
+        "الشعبة {section} من {course} ({times}) مناسبة لي أيضًا.",
+    ),
+    # For the staff, below a problem with the section that was asked for.
+    "instead": (
+        "Open to this student, with no clash in this timetable: {sections}.",
+        "شُعب أخرى متاحة للطالب ولا تتعارض مع هذا الجدول: {sections}.",
+    ),
+    "instead_more": ("{sections} and {n} more", "{sections} و{n} غيرها"),
+    "instead_none": (
+        "No other section that is open to this student goes with this timetable.",
+        "لا توجد شعبة أخرى متاحة للطالب تتوافق مع هذا الجدول.",
+    ),
+    "after_passing": (
+        "It can be planned for this term once you have passed {courses}.",
+        "يمكن إدراجه في جدول هذا الفصل بعد اجتياز {courses}.",
+    ),
+    "request_open": (
+        "Your request {reference} is open. No other timetable can be sent until it is answered.",
+        "طلبك {reference} ما زال مفتوحًا، ولا يمكن إرسال جدول آخر قبل الرد عليه.",
+    ),
+    "see_request": ("See the request", "عرض الطلب"),
+}
+_FREE_SEATS = {
+    "zero": "مقاعد شاغرة",
+    "one": "مقعد شاغر واحد",
+    "two": "مقعدان شاغران",
+    "few": "مقاعد شاغرة",
+    "many": "مقعدًا شاغرًا",
+    "other": "مقعد شاغر",
+}
+
+
+def text(key: str, language: str, **params: object) -> SafeString:
+    return copy.render_pair(WORDS[key], language, **params)
+
+
+def free_text(free: int, language: str) -> str:
+    if language == "ar":
+        return arabic_count(free, _FREE_SEATS)
+    return f"{free} free {'seat' if free == 1 else 'seats'}"
+
+
+def seats_text(free: int | None, full: bool, language: str) -> str:
+    """What is known of the seats: that there is none, how many are free, or '' for nothing."""
+    if full:
+        return str(text("full", language))
+    return "" if free is None else free_text(free, language)
+
+
+def seats_line(seats_on: date | None, language: str) -> SafeString:
+    """From which day the seat numbers are, or who knows of them."""
+    if seats_on is None:
+        return text("seats_unknown", language)
+    return text("seats_on", language, date=copy.bdi(seats_on.isoformat()))
+
+
+@dataclass(frozen=True)
+class OwnWeek:
+    """The week a student has in a term. Nothing of it is known where ``kind`` is ''."""
+
+    kind: str = ""
+    #: The classes of each course, as far as they are on file.
+    classes: Classes = field(default_factory=dict)
+    #: The labels of the sections of each course.
+    labels: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+
+    def without(self, code: str) -> Classes:
+        return {other: classes for other, classes in self.classes.items() if other != code}
+
+
+def asked_week(week: Mapping[str, Any] | None, *, answered: bool = False) -> OwnWeek:
+    """The week of a request, as it was sent or as its answers left it."""
+    kind = ANSWERED if answered else ASKED
+    classes: dict[str, list[Mapping[str, Any]]] = {}
+    for meeting in (week or {}).get("meetings") or ():
+        classes.setdefault(meeting["code"], []).append(meeting)
+    courses = (week or {}).get("courses") or ()
+    return OwnWeek(
+        kind if courses else "",
+        classes,
+        {course["code"]: split_labels(course.get("section")) for course in courses},
+    )
+
+
+def held_week(student_id: int, program: str, term: Term) -> OwnWeek:
+    """The timetable the student is registered in for that term, or else the one expected."""
+    rows = held_rows(student_id, *term)
+    held = held_courses(program, rows)
+    kind = REGISTERED if any(course.registered for course in held.values()) else EXPECTED
+    return OwnWeek(
+        kind if held else "",
+        class_times(held, rows),
+        {code: split_labels(course.section) for code, course in held.items()},
+    )
+
+
+def rows(
+    choices: Sequence[Choice], week: OwnWeek, code: str, language: str, *, act: str = ""
+) -> list[dict[str, Any]]:
+    """A line for each section, those of the student's own week first. ``act`` is what the student
+    can do with one."""
+    own = week.labels.get(code, ())
+    lines = [
+        {
+            "id": one.id,
+            "label": one.label,
+            "times": copy.times_html(one.meetings, language),
+            "own": one.label in own,
+            "usable": one.fits,
+            "full": one.full,
+            "seats": seats_text(one.free, one.full, language),
+            "beside": (
+                text(f"own_{week.kind}", language)
+                if one.label in own
+                else text("clash", language, courses=copy.listed(one.clashes, language))
+                if one.clashes
+                else text("fits", language)
+                if week.without(code)
+                else ""
+            ),
+            "act": text(act, language, section=copy.bdi(one.label)) if act else "",
+            "says": _suits_me(code, one, language) if act == WRITE and one.fits else "",
+        }
+        for one in choices
+    ]
+    return sorted(lines, key=lambda line: not line["own"])
+
+
+def _suits_me(code: str, one: Choice, language: str) -> str:
+    """The sentence for the student's message, as plain text."""
+    return WORDS["suits_me"][language == "ar"].format(
+        section=one.label, course=code, times=copy.times_text(one.meetings, language)
+    )
+
+
+def folded(lines: Sequence[dict[str, Any]], language: str) -> dict[str, Any]:
+    """The lines to show at once, and behind a line of their own the others: what is full or
+    meets another class, while there is something better, and all beyond the first few."""
+    own = [line for line in lines if line["own"]]
+    usable = [line for line in lines if line["usable"] and not line["own"]]
+    others = [line for line in lines if not (line["usable"] or line["own"])]
+    at_once = [*own, *(usable or others)[:SHOWN_AT_ONCE]]
+    rest = [line for line in lines if line not in at_once]
+    title = "rest" if usable and len(usable) <= SHOWN_AT_ONCE else "more"
+    return {
+        "lines": at_once,
+        "rest": rest,
+        "rest_title": text(title, language, n=copy.bdi(len(rest))) if rest else "",
+    }
+
+
+def of_course(
+    student_id: int, program: str, code: str, term: Term, *, language: str, status: str
+) -> dict[str, Any]:
+    """What the page of a course says of its sections, and whether the student can plan it now.
+
+    ``status`` is where they stand in the course by `course_detail`. A request that is open is
+    the week they are waiting for, and no other can be sent before it is answered: its page is
+    where they write which other section suits them.
+    """
+    case = requests.open_request(student_id, *term) if requests.enabled() else None
+    held = held_week(student_id, program, term)
+    week = asked_week(case.asked) if case is not None else held
+    open_to = OpenSections(student_id, term)
+    choices = beside(open_to.of({code}).get(code, ()), week.without(code))
+    refused = (
+        ()
+        if code in held.labels
+        else refusals(student_id, program, [code], academic_year=term.year, term=term.term)
+    )
+    missing = next((one.missing for one in refused if one.reason_code == PREREQUISITES), ())
+    can_plan = code in held.labels or (status == "open_now" and not refused)
+    return {
+        # Without a programme or a side on file nobody can say which sections are open to them.
+        "known": open_to.known,
+        "title": text("title", language),
+        **folded(rows(choices, week, code, language, act=BUILD), language),
+        "none": "" if choices else text("none", language),
+        "beside": text(f"beside_{week.kind}", language) if choices and week.without(code) else "",
+        "seats": seats_line(open_to.seats_on, language) if choices else "",
+        "can_plan": can_plan,
+        # Its prerequisites are being taken now, which "My courses" counts and a plan for the
+        # running term does not.
+        "after_passing": text(
+            "after_passing", language, courses=copy.still_to_pass(missing, language)
+        )
+        if missing and status == "open_now"
+        else "",
+        "open_request": {
+            "text": text("request_open", language, reference=copy.bdi(case.reference)),
+            "reference": case.reference,
+            "link": text("see_request", language),
+        }
+        if case is not None and can_plan
+        else None,
+    }
+
+
+def of_request(
+    case: TimetableRequest,
+    changes: Sequence[TimetableRequestChange],
+    week: Mapping[str, Any],
+    *,
+    answered: bool,
+    act: str,
+    language: str,
+) -> dict[str, Any]:
+    """For the student's page of a request: what is known today of each section they asked for and
+    did not get, and which others of that course are open to them.
+
+    ``week`` is the one the page draws. ``act`` is what they can do with a section now, '' for
+    nothing. A change that the registration on file already shows is not looked at.
+    """
+    term = Term(str(case.academic_year), str(case.term))
+    open_to = OpenSections(int(case.student_id), term)
+    held = held_courses(
+        open_to.program, held_rows(int(case.student_id), *term, registered_only=True)
+    )
+    missing = [
+        change
+        for change in changes
+        if change.kind != Change.Kind.DROP
+        and change.told_answer != Change.Answer.DONE
+        and not checks.is_there(change, held)
+    ]
+    if not (missing and open_to.known):
+        return {**NO_SECTIONS}
+    own_week = asked_week(week, answered=answered)
+    sections = open_to.of({change.course_code for change in missing})
+    found: dict[str, dict[str, Any]] = {}
+    for change in missing:
+        code = change.course_code
+        labels = split_labels(change.to_section)
+        now = [one for one in sections.get(code, ()) if one["label"] in labels]
+        gone = len(now) < len(labels)
+        full = any(one["full"] for one in now)
+        free = [one["free"] for one in now if one["free"] is not None]
+        others = [
+            one
+            for one in sections.get(code, ())
+            if one["label"] not in (*labels, *split_labels(change.from_section))
+        ]
+        lines = rows(beside(others, own_week.without(code)), own_week, code, language, act=act)
+        found[code] = {
+            "code": code,
+            "title": text("others_title", language, course=copy.bdi(code)),
+            "seats": text("gone", language)
+            if gone
+            else seats_text(min(free) if free else None, full, language),
+            "wanting": gone or full,
+            "open": gone or full or change.told_reason == Change.Reason.FULL,
+            **folded(lines, language),
+            "none": "" if others else text("none_other", language),
+        }
+    compared = own_week.kind and any(one["lines"] for one in found.values())
+    return {
+        "by_course": found,
+        "note": format_html_join(
+            " ",
+            "{}",
+            (
+                (sentence,)
+                for sentence in (
+                    text(f"beside_{own_week.kind}", language) if compared else "",
+                    seats_line(open_to.seats_on, language),
+                )
+                if sentence
+            ),
+        ),
+    }
+
+
+def with_section(typed: str, others: Mapping[str, Mapping[str, Any]], pressed: str) -> str:
+    """What the student typed, and below it the sentence of the section they pressed."""
+    says = next(
+        (
+            line["says"]
+            for one in others.values()
+            for line in (*one["lines"], *one["rest"])
+            if str(line["id"]) == pressed
+        ),
+        "",
+    )
+    if not says or says in typed:
+        return typed
+    return f"{typed.rstrip()}\n{says}" if typed.strip() else says
+
+
+def instead(case: TimetableRequest, report: checks.Report, language: str) -> dict[str, SafeString]:
+    """For staff, by course: the other sections that are open to the student, are not full and
+    meet nothing in the week that was checked, where the one asked for cannot be had."""
+    wanting = {problem.course for problem in report.problems if problem.code in WANTING}
+    open_to = OpenSections(
+        int(case.student_id), Term(str(case.academic_year), str(case.term)), any_age=True
+    )
+    if not (wanting and open_to.known):
+        return {}
+    sections = open_to.of(wanting)
+    found: dict[str, SafeString] = {}
+    for change in case.changes.all():
+        code = change.course_code
+        if code not in wanting:
+            continue
+        others = {other: classes for other, classes in report.times.items() if other != code}
+        known = (*split_labels(change.to_section), *split_labels(change.from_section))
+        found[code] = _named(
+            [
+                one
+                for one in beside(sections.get(code, ()), others)
+                if one.fits and one.label not in known
+            ],
+            language,
+        )
+    return found
+
+
+def _times_and_seats(one: Choice, language: str) -> SafeString:
+    times = copy.times_html(one.meetings, language)
+    if one.free is None:
+        return times
+    comma = copy.strings(language)["list_separator"]
+    return format_html("{}{}{}", times, comma, free_text(one.free, language))
+
+
+def _named(choices: Sequence[Choice], language: str) -> SafeString:
+    if not choices:
+        return text("instead_none", language)
+    named = copy.listed(
+        [
+            format_html("{} ({})", copy.bdi(one.label), _times_and_seats(one, language))
+            for one in choices[:NAMED_TO_STAFF]
+        ],
+        language,
+    )
+    more = len(choices) - NAMED_TO_STAFF
+    if more > 0:
+        named = text("instead_more", language, sections=named, n=copy.bdi(more))
+    return text("instead", language, sections=named)
+
+
+__all__ = [
+    "ANSWERED",
+    "ASKED",
+    "BUILD",
+    "EXPECTED",
+    "NO_SECTIONS",
+    "OwnWeek",
+    "REGISTERED",
+    "WANTING",
+    "WORDS",
+    "WRITE",
+    "asked_week",
+    "folded",
+    "free_text",
+    "held_week",
+    "instead",
+    "of_course",
+    "of_request",
+    "rows",
+    "seats_line",
+    "seats_text",
+    "text",
+    "with_section",
+]

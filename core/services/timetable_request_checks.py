@@ -29,7 +29,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from django.db.models import Prefetch
@@ -42,6 +42,7 @@ from core.models import (
     TimetableRequestChange,
 )
 from core.services import real_sections
+from core.services.class_week import clash_days
 from core.services.course_identity import SharedCodes
 from core.services.credit_policy import MAIN_TERMS
 from core.services.real_sections import Term
@@ -55,7 +56,7 @@ from core.services.student_plan import (
     prerequisite_facts,
     split_labels,
 )
-from core.services.student_plan_page import clash_days, class_times, readable
+from core.services.student_plan_page import class_times, readable
 from core.services.student_sections import (
     cohort_of_student_section,
     section_course_key,
@@ -134,6 +135,8 @@ class Report:
     limit: int | None
     #: A registration is on file, and it is the one there was when the request was sent.
     unmoved: bool
+    #: The week that was checked: the classes of each course in it. Not a finding.
+    times: Mapping[str, Times] = field(default_factory=dict, compare=False)
 
 
 @dataclass(frozen=True)
@@ -268,8 +271,8 @@ def slots(times: Times) -> set[tuple[str, str, str]]:
 
 def is_full(section: TermSection) -> bool:
     """Whether no seat is left in a section that is offered, as far as the numbers are on file."""
-    left = real_sections.free_seats(section.available_capacity, section.registered_count)
-    return left is not None and left <= 0 and not section.closed
+    full = real_sections.is_full(section.available_capacity, section.registered_count)
+    return full and not section.closed
 
 
 def is_there(change: TimetableRequestChange, held: Mapping[str, HeldCourse]) -> bool:
@@ -380,6 +383,7 @@ def _report(
         hours_after=hours_after,
         limit=limit,
         unmoved=bool(held) and now_held == before,
+        times=times,
     )
 
 

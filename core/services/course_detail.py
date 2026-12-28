@@ -25,7 +25,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from core.services.student_helpers import get_prerequisites, is_elective_slot, normalize_code
+from core.services.student_helpers import (
+    get_prerequisites,
+    get_student_passed_and_studying,
+    is_elective_slot,
+    normalize_code,
+)
 
 #: What this course IS. Three values, not two: a code can name a real course, an
 #: elective placeholder, or nothing in this student's programme at all — and that
@@ -171,6 +176,46 @@ def _own_status(student_id: int, code: str) -> str:
     return ""
 
 
+def _approved_elective(
+    student_id: int, program: str, code: str, academic_year: str, term: str
+) -> dict[str, Any] | None:
+    """The course as an elective of this student's plan: where they stand in it, and the rows of
+    the plan it can be taken for this term. None when the department has not named it for one."""
+    from core.models import Student
+    from core.services.mapped_electives import electives_for_student, mapped_electives
+
+    options = {
+        slot: option
+        for slot, named in mapped_electives(program, academic_year, term).items()
+        for option in named
+        if option["course_code"] == code
+    }
+    if not options:
+        return None
+    passed, studying = get_student_passed_and_studying(student_id)
+    earned, registered = Student.objects.filter(student_id=student_id).values_list(
+        "total_earned_credits", "current_registered_credits"
+    ).first() or (0, 0)
+    option = next(iter(options.values()))
+    own = electives_for_student(
+        [option], passed=passed, studying=studying, credits=(earned or 0, registered or 0)
+    )[0]
+    return {**own, "slots": sorted(options)}
+
+
+def _standing(student_id: int, elective: dict[str, Any]) -> tuple[str, list[dict[str, Any]]]:
+    """The status of an elective in this surface's words, and what is still missing before it."""
+    from core.services.eligibility import hour_gate, split_hour_prereqs
+
+    if elective["status"] in SETTLED_STATUSES:
+        return SETTLED_STATUSES[elective["status"]], []
+    courses, hours = split_hour_prereqs(elective["missing_prereqs"])
+    reasons: list[dict[str, Any]] = [{"kind": "MISSING_COURSE", "code": code} for code in courses]
+    if hours:
+        reasons.append({"kind": "MISSING_HOURS", **hour_gate(student_id, hours)})
+    return ("blocked" if reasons else "open_now"), reasons
+
+
 def _reason(reason: dict[str, Any], names: dict[str, str]) -> Words:
     code = normalize_code(reason.get("code") or "")
     given = {
@@ -191,8 +236,13 @@ def build_course_detail(
     term: str = "",
     report: dict[str, Any] | None = None,
     prefer_arabic_names: bool = False,
+    named_electives: bool = False,
 ) -> dict[str, Any]:
     """Everything this surface shows, for one code, for one student.
+
+    With ``named_electives`` a course that the department has named for an elective of the plan
+    this term is a course like any other, with ``counts_for``, the rows it can be taken for. The
+    pages ask for that. The adviser speaks of the row of the plan instead.
 
     `report` is an already-built `build_unlock_report`, and it is a parameter for a
     measured reason: the report costs 118–158 queries, and the obvious journey —
@@ -259,7 +309,27 @@ def build_course_detail(
         # against the whole catalogue would turn a plan-scoped surface into a
         # course search, one step from answering about a programme this student is
         # not in.
-        return {**base, "kind": KIND_NOT_IN_PLAN, **_both("message", NOT_IN_PLAN)}
+        elective = (
+            _approved_elective(int(student_id), program, code, academic_year, term)
+            if named_electives
+            else None
+        )
+        if elective is None:
+            return {**base, "kind": KIND_NOT_IN_PLAN, **_both("message", NOT_IN_PLAN)}
+        if report is None:
+            report = build_unlock_report(int(student_id), int(academic_year), int(term)) or {}
+        return {
+            **_course_detail(
+                code,
+                program,
+                elective,
+                report,
+                base,
+                prefer_arabic_names=prefer_arabic_names,
+                elective=_standing(int(student_id), elective),
+            ),
+            "counts_for": elective["slots"],
+        }
 
     if is_elective_slot(row["type"]):
         from core.services.student_sections import arabic_term_section_course_names
@@ -360,7 +430,10 @@ def _course_detail(
     base: dict[str, Any],
     *,
     prefer_arabic_names: bool = False,
+    elective: tuple[str, list[dict[str, Any]]] | None = None,
 ) -> dict[str, Any]:
+    """A real course. ``elective`` is the student's standing in one that no plan lists, so the
+    report does not know it; ``row`` then has its own prerequisites."""
     from core.services.eligibility import split_hour_prereqs
     from core.services.virtual_advisor import _course_names
 
@@ -387,7 +460,10 @@ def _course_detail(
         and normalize_code(item.get("prerequisite_course_code"))
     ]
     graph_codes = {normalize_code(value) for value in graph.get("extraNodes") or []}
-    if code in graph_codes:
+    if elective is not None:
+        status, reasons = elective
+        prereq_codes, hours_gate = split_hour_prereqs(row["prerequisites"])
+    elif code in graph_codes:
         prereq_codes = graph_prerequisites
         hours_gate = int((report.get("hours_required") or {}).get(code, 0))
     else:

@@ -12,10 +12,12 @@ midnight, and whether it is held online. Nothing here reads the database or know
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from functools import cached_property
-from typing import Any
+from typing import Any, TypeVar
+
+_Row = TypeVar("_Row", bound=Mapping[str, Any])
 
 DAYS = ("SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT")
 _DAY_INDEX = {day: index for index, day in enumerate(DAYS)}
@@ -86,6 +88,32 @@ def read_meetings(
             continue
         found.add(Meeting(day, start, end, online))
     return tuple(sorted(found)), complete
+
+
+def read_rows(classes: Iterable[Mapping[str, Any]]) -> tuple[Meeting, ...]:
+    """Classes as rows with a "day", a "start" and an "end", as far as their times can be read."""
+    rows = ((m["day"], m["start"], m["end"], bool(m.get("online"))) for m in classes)
+    return read_meetings(rows)[0]
+
+
+def clash_days(
+    one: Iterable[Mapping[str, Any]], other: Iterable[Mapping[str, Any]]
+) -> tuple[str, ...]:
+    """The days on which two courses' classes overlap, in the order of the week."""
+    theirs = read_rows(other)
+    return tuple(
+        dict.fromkeys(
+            DAYS[m.day] for m in read_rows(one) if any(m.meets(their) for their in theirs)
+        )
+    )
+
+
+def in_week_order(classes: Iterable[_Row]) -> list[_Row]:
+    """Classes as rows with a "day" and a "start", in the order of the week. One on a day that is
+    none comes last."""
+    return sorted(
+        classes, key=lambda row: (_DAY_INDEX.get(str(row["day"]), len(DAYS)), row["start"])
+    )
 
 
 class TimedSection:

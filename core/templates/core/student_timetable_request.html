@@ -4,8 +4,9 @@
 {% block title %}{{ case.page_title }}{% endblock %}
 
 {% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-student-feedback.css' %}?v=7">
-<link rel="stylesheet" href="{% static 'css/page-student-planner.css' %}?v=5">
-<link rel="stylesheet" href="{% static 'css/page-timetable-request.css' %}?v=3">
+<link rel="stylesheet" href="{% static 'css/page-student-planner.css' %}?v=6">
+<link rel="stylesheet" href="{% static 'css/course-sections.css' %}?v=1">
+<link rel="stylesheet" href="{% static 'css/page-timetable-request.css' %}?v=4">
 {% include "core/partials/week_files.html" %}{% endblock %}
 
 {% block page_heading %}{{ case.headline }}{% endblock %}
@@ -18,9 +19,9 @@
 {% comment %}
   A timetable the student sent to their advisor: who has it, what comes next and until when, what
   they asked for with the answer to each change, the messages, and what they can do now. Drawn from
-  the request's own copy, never from today's sections. Every form is one the service would take now, and a
-  refused one comes back here with its sentence at the top and at its field. Every word comes
-  from the copy deck.
+  the request's own copy; only the seats and the other sections are today's. Every form is one the
+  service would take now, and a refused one comes back here with its sentence at the top and at its
+  field. Every word comes from the copy decks.
 {% endcomment %}
 <div class="plb stp ttr" id="ttrRoot" data-language="{{ language }}" data-status="{{ case.status_code }}">
 {% if notice %}
@@ -81,6 +82,7 @@
             {% else %}<strong><bdi dir="ltr">{{ row.to|default:row.from|default:"—" }}</bdi></strong>{% endif %}
             {% if row.times %}<small>{{ row.times }}</small>{% endif %}
             {% if row.expected %}<small>{{ t.as_expected }}</small>{% endif %}
+            {% if row.now.seats %}<small class="ttr-now"{% if row.now.wanting %} data-wanting="true"{% endif %}>{{ row.now.seats }}</small>{% endif %}
           </td>
           {% if show_answers %}
           <td role="cell" data-label="{{ t.col_answer }}"><span class="stp-res" data-r="{{ row.answer.state }}">{% if row.answer.state == "done" %}{% include "core/partials/stp_icon.html" with name="check" weight=2.4 %}{% elif row.answer.state == "no" %}{% include "core/partials/stp_icon.html" with name="x" weight=2.4 %}{% else %}{% include "core/partials/stp_icon.html" with name="clock" %}{% endif %}<span>{{ row.answer.label }}{% if row.answer.reason %}<small>{{ row.answer.reason }}</small>{% endif %}</span></span></td>
@@ -90,6 +92,15 @@
       </tbody>
     </table>
     {% if stays %}<p class="stp-same">{% include "core/partials/stp_icon.html" with name="lock" size=14 %}<span>{{ stays }}</span></p>{% endif %}
+    {# What the page was opened for when a section is full, so that one is open by itself. #}
+    {% for one in sections.by_course.values %}
+    <details class="ttr-more ttr-others" id="ttrOthers-{{ one.code }}"{% if one.open %} open{% endif %}>
+      <summary>{{ one.title }}</summary>
+      {% if sections.build %}{% url 'student_course_to_planner' one.code as to_planner %}{% endif %}
+      {% if one.none %}<p class="cs-note">{{ one.none }}</p>{% else %}{% include "core/partials/course_sections.html" with part=one write=sections.write %}{% endif %}
+    </details>
+    {% endfor %}
+    {% if sections.note %}<p class="ttr-note" id="ttrSectionsNote">{{ sections.note }}</p>{% endif %}
   </section>
 
   {% if check %}
