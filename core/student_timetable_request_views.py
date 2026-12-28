@@ -35,7 +35,7 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 
 from core.advisor_http import forbidden, json_body, over_budget, student_principal
 from core.models import TimetableRequest, TimetableRequestChange, TimetableRequestMessage
-from core.services import course_sections, registration_day
+from core.services import course_need_page, course_sections, registration_day
 from core.services import timetable_request as requests
 from core.services import timetable_request_copy as copy
 from core.services import timetable_request_facts as told
@@ -257,6 +257,7 @@ def request_list_view(request: HttpRequest) -> HttpResponse:
             rows=rows,
             none=copy.text("mine_none" if can_send else "mine_none_closed", language, **who),
             last_day=copy.last_day_text(last_day, language) if last_day else "",
+            needs=course_need_page.among_requests(student_id, language),
             can_build=can_send,
             build=words["build_another" if rows else "back"],
         ),
@@ -527,6 +528,9 @@ def request_page(
                 case, changes, colours, language, sections=sections["by_course"]
             ),
             sections=sections,
+            needed=course_need_page.after_answer(case, language)
+            if this_term and case.status in (S.FINISHED, S.CLOSED)
+            else [],
             show_answers=case.status != S.WITHDRAWN,
             stays=copy.text("stays", language, courses=drawing.listed_courses(unchanged))
             if unchanged

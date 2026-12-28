@@ -31,6 +31,8 @@ from .authz import role_required
 from .course_detail_views import (
     course_detail_page,
     course_detail_view,
+    course_need_back_view,
+    course_need_view,
     course_to_planner_view,
 )
 from .db_admin_views import (
@@ -393,6 +395,16 @@ urlpatterns = [
         "student/courses/<str:course_code>/plan/",
         login_required(course_to_planner_view, login_url="student_login"),
         name="student_course_to_planner",
+    ),
+    path(
+        "student/courses/<str:course_code>/need/",
+        login_required(course_need_view, login_url="student_login"),
+        name="student_course_need",
+    ),
+    path(
+        "student/courses/<str:course_code>/need/back/",
+        login_required(course_need_back_view, login_url="student_login"),
+        name="student_course_need_back",
     ),
     path(
         "student/graduation/",

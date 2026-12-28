@@ -3987,6 +3987,50 @@ def allocate_request_reference(*, year: int | None = None) -> str:
         return f"TTR-{year}-{counter.last_number:05d}"
 
 
+# ── Courses that students need and find no seat in ──────────────
+
+
+class CourseNeed(models.Model):
+    """A student says that they need a course of one term and find no seat in it.
+
+    One row for each course: said, taken back, said again. It is no registration, no request and
+    no place in a queue. What has become of it is worked out whenever it is read
+    (`core.services.course_needs`) and stands nowhere here.
+    """
+
+    #: A plain number, as on a request: the roster is replaced as a whole.
+    student_id = models.IntegerField()
+    academic_year = models.CharField(max_length=8)
+    term = models.CharField(max_length=4)
+    course_code = models.TextField()
+    course_name = models.TextField(blank=True, default="")
+    course_name_ar = models.TextField(blank=True, default="")
+    #: What the student met on the day they said it (`core.services.open_sections`).
+    wall = models.CharField(max_length=16, blank=True, default="")
+    #: Empty where it was taken back without a word before: what an answer to their request says
+    #: for them.
+    said_at = models.DateTimeField(null=True, blank=True)
+    #: Empty while it stands.
+    withdrawn_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = "course_needs"
+        constraints = [
+            # In this order it also finds all of a term, and those of one student in it.
+            models.UniqueConstraint(
+                fields=["academic_year", "term", "student_id", "course_code"],
+                name="uq_course_need",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(said_at__isnull=False) | models.Q(withdrawn_at__isnull=False),
+                name="ck_course_need_says_something",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.course_code} {self.academic_year}/{self.term}"
+
+
 # ── Departments, programmes and staff roles ─────────────────────
 #
 # Who may do what, and where: core.services.access is the only reader and

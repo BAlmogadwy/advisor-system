@@ -3,9 +3,9 @@
 
 {% block title %}{{ t.my_requests }}{% endblock %}
 
-{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-student-feedback.css' %}?v=7">
-<link rel="stylesheet" href="{% static 'css/page-student-planner.css' %}?v=6">
-<link rel="stylesheet" href="{% static 'css/page-timetable-request.css' %}?v=4">{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-student-feedback.css' %}?v=8">
+<link rel="stylesheet" href="{% static 'css/page-student-planner.css' %}?v=7">
+<link rel="stylesheet" href="{% static 'css/page-timetable-request.css' %}?v=5">{% endblock %}
 
 {% block page_heading %}{{ t.my_requests }}{% endblock %}
 
@@ -33,6 +33,22 @@
 <section class="ttr-card" aria-labelledby="ttrNoneTitle">
   <h2 id="ttrNoneTitle">{{ t.mine_none_title }}</h2>
   <p id="ttrNone">{{ none }}</p>
+</section>
+{% endif %}
+{% if needs %}
+<section class="ttr-card" id="ttrNeeds" aria-labelledby="ttrNeedsTitle">
+  <h2 id="ttrNeedsTitle">{{ needs.title }}</h2>
+  <p class="ttr-note">{{ needs.intro }}</p>
+  <ul class="ttr-needs" role="list">
+    {% for row in needs.rows %}
+    <li>
+      <h3><a href="{{ row.url }}"><bdi dir="ltr">{{ row.code }}</bdi>{% if row.name %} <span dir="auto">{{ row.name }}</span>{% endif %}</a></h3>
+      {% if row.now %}<p><strong>{{ row.now }}</strong></p>{% endif %}
+      <p class="ttr-note">{{ row.since }}</p>
+    </li>
+    {% endfor %}
+  </ul>
+  {% if needs.seats %}<p class="ttr-note">{{ needs.seats }}</p>{% endif %}
 </section>
 {% endif %}
 {% if can_build %}<div class="ttr-acts ttr-next"><a class="btn {% if rows %} btn-outline-secondary {% else %} btn-primary {% endif %}" href="{% url 'student_timetable_start' %}">{{ build }}</a></div>{% endif %}

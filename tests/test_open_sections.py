@@ -8,11 +8,20 @@ from django.test.utils import CaptureQueriesContext
 
 from core.models import AuditLog, Student, TermSection, TermSectionMeeting
 from core.services.open_sections import (
+    ALL_FULL,
+    NO_SECTION,
+    NOT_PUBLISHED,
+    SEAT,
     SEATS_FRESH_DAYS,
+    SEATS_UNKNOWN,
     OpenSections,
+    Seeker,
+    Wall,
     beside,
     fewest_free,
+    fresh_sides,
     seats_uploaded,
+    walls,
 )
 from core.services.real_sections import Term
 from tests import student_planner_support as sp
@@ -197,6 +206,107 @@ def test_many_courses_are_read_with_as_many_questions_as_one(world):
 )
 def test_a_course_taken_in_several_sections_has_the_seats_of_the_fullest(free, told):
     assert fewest_free([{"free": one} for one in free]) == told
+
+
+# ── whether there is a seat ──────────────────────────────────────────────────
+
+
+def wall(code: str) -> Wall | None:
+    return OpenSections(sp.SID, TERM).wall(code)
+
+
+@pytest.mark.parametrize(
+    ("seats", "kind", "free"),
+    [
+        ((), NO_SECTION, ()),
+        (((30, 30),), ALL_FULL, ()),
+        # The registrar let in more than the limit.
+        (((30, 30), (30, 33)), ALL_FULL, ()),
+        # One whose numbers are not on file may have a seat.
+        (((30, 30), (None, None)), SEATS_UNKNOWN, ()),
+        (((30, None),), SEATS_UNKNOWN, ()),
+        (((None, None), (30, 29)), SEAT, (("M2", 1),)),
+        # The one with the most seats first, and M2 before M11.
+        (((30, 28), (30, 30), (30, 25)), SEAT, (("M3", 5), ("M1", 2))),
+        (((30, 28), (30, 28)), SEAT, (("M1", 2), ("M2", 2))),
+    ],
+)
+def test_what_somebody_meets_who_looks_for_a_seat(world, seats, kind, free):
+    sp.upload_seats()
+    for n, (limit, taken) in enumerate(seats, start=1):
+        sp.seats(sp.add_section("SP213", f"M{n}", MON_WED), limit, taken)
+
+    assert wall("SP213") == Wall(kind, free)
+
+
+def test_nobody_says_full_by_numbers_that_no_longer_count(world):
+    sp.seats(world.sections["SP201", "M1"], 30, 30)
+    assert wall("SP201") == Wall(SEATS_UNKNOWN)
+    sp.upload_seats(days_ago=SEATS_FRESH_DAYS + 1)
+    assert wall("SP201") == Wall(SEATS_UNKNOWN)
+    sp.upload_seats(side="F")
+    assert wall("SP201") == Wall(SEATS_UNKNOWN) and fresh_sides(TERM) == {"F"}
+    sp.upload_seats()
+    assert wall("SP201") == Wall(ALL_FULL) and fresh_sides(TERM) == {"M", "F"}
+
+
+def test_a_section_without_its_times_is_a_section_all_the_same(world):
+    """No timetable can be planned with it, and nobody may say that there is none."""
+    section = sp.add_section("SP213", "M1", ())
+    assert of("SP213") == [] and wall("SP213") == Wall(SEATS_UNKNOWN)
+    sp.upload_seats()
+    sp.seats(section, 30, 30)
+    assert wall("SP213") == Wall(ALL_FULL)
+
+
+def test_before_the_sections_of_the_term_are_here_nobody_says_that_there_is_none(world):
+    assert wall("SP213") == Wall(NO_SECTION)
+    # Those of the women alone, and one of the men without a single class yet.
+    TermSectionMeeting.objects.all().delete()
+    sp.add_section("SP211", "F1", MON_WED)
+
+    assert wall("SP213") == Wall(NOT_PUBLISHED)
+    assert wall("SP201") == Wall(SEATS_UNKNOWN)
+    women = {Seeker(sp.PROGRAM, "F", code) for code in ("SP211", "SP213")}
+    assert {one.code: found.kind for one, found in walls(TERM, women, ()).items()} == {
+        "SP211": SEATS_UNKNOWN,
+        "SP213": NO_SECTION,
+    }
+
+
+def test_the_same_sections_are_judged_that_are_listed(world):
+    """Two readers of one rule: a section for others is no seat for this student."""
+    sp.upload_seats()
+    for label, more in (("M2", {}), ("F1", {}), ("YM1", {}), ("M3", {"programs": ("OTHER",)})):
+        sp.seats(sp.add_section("SP201", label, MON_WED, **more), 30, 20)
+    closed = sp.add_section("SP201", "M4", MON_WED)
+    TermSection.objects.filter(pk=closed.pk).update(closed=True)
+    later = sp.add_section("SP201", "M5", MON_WED)
+    TermSection.objects.filter(pk=later.pk).update(term="2")
+    sp.add_section("SP201", "S1", MON_WED)
+
+    listed = {one["label"]: one["free"] for one in of("SP201")}
+    assert listed == {"M1": 13, "M2": 10, "S1": 13}
+    assert dict(wall("SP201").free) == listed
+
+
+@pytest.mark.parametrize("missing", [{"program": ""}, {"section": ""}])
+def test_nothing_is_judged_for_a_student_whose_record_does_not_say_enough(world, missing):
+    Student.objects.filter(student_id=sp.SID).update(**missing)
+    assert wall("SP201") is None and OpenSections(sp.SID, TERM).walls({"SP201"}) == {}
+
+
+def test_everybody_is_judged_with_as_many_questions_as_one(world):
+    def asked(seekers: set[Seeker]) -> int:
+        with CaptureQueriesContext(connection) as seen:
+            walls(TERM, seekers, {"M"})
+        return len(seen)
+
+    # One course with sections and one without.
+    few = {Seeker(sp.PROGRAM, "M", code) for code in ("SP201", "SP213")}
+    many = {Seeker(plan, "M", code) for plan in (sp.PROGRAM, "OTHER") for code in sp.COURSES}
+    assert asked(many) == asked(few)
+    assert asked(set()) == 0
 
 
 # ── beside a week ────────────────────────────────────────────────────────────

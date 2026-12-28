@@ -50,6 +50,7 @@ from core.models import (
 from core.services import timetable_feedback as feedback
 from core.services import timetable_feedback_copy as copy
 from core.services import timetable_feedback_workflow as workflow
+from core.services.course_need_page import beside_missing
 from core.services.rbac import ROLE_STUDENT, get_user_scope
 from core.services.student_term_timetable import (
     StudentTermTimetable,
@@ -476,6 +477,7 @@ def _render_form(
                 ),
             )
             choices = extra["candidates"]
+            extra["beside_missing"] = beside_missing(programme, language)
         extra["reasons"] = _reasons(kind, section, language, has_choices=bool(choices))
     return render(
         request,

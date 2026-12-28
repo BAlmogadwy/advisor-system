@@ -5,7 +5,7 @@
 
 {% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}بوابة الطالب{% else %}Student Portal{% endif %}{% endblock %}
 
-{% block extra_css %}{% if feedback_entry or request_entry %}<link rel="stylesheet" href="{% static 'css/page-student-feedback.css' %}?v=7">{% endif %}
+{% block extra_css %}{% if feedback_entry or request_entry or need_entry %}<link rel="stylesheet" href="{% static 'css/page-student-feedback.css' %}?v=8">{% endif %}
 {% include "core/partials/week_files.html" %}{% endblock %}
 
 {% block page_chips %}
@@ -36,7 +36,7 @@
 {% else %}
 
 {# The timetable they sent to their advisor waits on them, or has an answer they have not read. #}
-{% if request_entry and request_entry.kind != 'open' %}{% include "core/partials/ttr_home_banner.html" %}{% endif %}
+{% if request_entry and request_entry.kind != 'open' %}{% include "core/partials/ttr_home_banner.html" with entry=request_entry place="request" %}{% endif %}
 
 {% if feedback_entry and feedback_entry.banner %}
 {% comment %}What this term's feedback waits on the student for, or has that they have
@@ -51,8 +51,11 @@ feedback, so it shows whatever the flags say about sending more.{% endcomment %}
 </section>
 {% endif %}
 
+{# There is a section now for a course they said they need. #}
+{% if need_entry %}{% if feedback_entry.banner or request_entry and request_entry.kind != 'open' %}{% include "core/partials/ttr_home_banner.html" with entry=need_entry place="need" quiet=True %}{% else %}{% include "core/partials/ttr_home_banner.html" with entry=need_entry place="need" %}{% endif %}{% endif %}
+
 {# It waits on somebody else: where it stands, after what waits on the student. #}
-{% if request_entry.kind == 'open' %}{% include "core/partials/ttr_home_banner.html" %}{% endif %}
+{% if request_entry.kind == 'open' %}{% include "core/partials/ttr_home_banner.html" with entry=request_entry place="request" quiet=True %}{% endif %}
 
 <nav class="student-course-jumps student-home-jumps mb-3" aria-label="{% if LANGUAGE_CODE == 'ar' %}أقسام الصفحة{% else %}Page sections{% endif %}">
   <a href="#student-home-summary">{% if LANGUAGE_CODE == 'ar' %}الملخص الأكاديمي{% else %}Academic summary{% endif %}</a>

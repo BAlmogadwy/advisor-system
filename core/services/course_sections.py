@@ -14,6 +14,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
+from functools import cached_property
 from typing import Any
 
 from django.utils.html import format_html, format_html_join
@@ -23,11 +24,21 @@ from core.models import TimetableRequest, TimetableRequestChange
 from core.services import timetable_request as requests
 from core.services import timetable_request_checks as checks
 from core.services import timetable_request_copy as copy
-from core.services.open_sections import Choice, OpenSections, beside, fewest_free
+from core.services.open_sections import (
+    NO_SECTION,
+    NOT_PUBLISHED,
+    Choice,
+    OpenSections,
+    Wall,
+    beside,
+    fewest_free,
+)
 from core.services.real_sections import Term
+from core.services.student_helpers import get_student_passed_and_studying
 from core.services.student_home_cards import arabic_count
 from core.services.student_plan import (
     PREREQUISITES,
+    Refusal,
     held_courses,
     held_rows,
     refusals,
@@ -57,6 +68,14 @@ WORDS: Mapping[str, tuple[str, str]] = {
     "none": (
         "The data of this term has no section of this course that is open to you.",
         "لا توجد في بيانات هذا الفصل شعبة من هذا المقرر متاحة لك.",
+    ),
+    "none_published": (
+        "The sections of this term are not on this site yet.",
+        "لم تُدرج شُعب هذا الفصل في الموقع بعد.",
+    ),
+    "none_timed": (
+        "A section of this course is open to you, but its times are not on this site yet.",
+        "توجد شعبة من هذا المقرر متاحة لك، ولم تُدرج مواعيدها في الموقع بعد.",
     ),
     "others_title": ("Other sections of {course}", "شُعب أخرى من {course}"),
     "none_other": (
@@ -169,6 +188,8 @@ class OwnWeek:
     classes: Classes = field(default_factory=dict)
     #: The labels of the sections of each course.
     labels: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    #: The courses of it in which the student has a seat. A forecast is no seat.
+    registered: frozenset[str] = frozenset()
 
     def without(self, code: str) -> Classes:
         return {other: classes for other, classes in self.classes.items() if other != code}
@@ -197,6 +218,64 @@ def held_week(student_id: int, program: str, term: Term) -> OwnWeek:
         kind if held else "",
         class_times(held, rows),
         {code: split_labels(course.section) for code, course in held.items()},
+        frozenset(code for code, course in held.items() if course.registered),
+    )
+
+
+@dataclass(frozen=True)
+class Look:
+    """One course before one student, read once: what the page of the course shows and what the
+    student can do there are judged by the same facts."""
+
+    student_id: int
+    program: str
+    code: str
+    term: Term
+    #: The request that is open. No other timetable can be sent before it is answered.
+    case: TimetableRequest | None
+    #: The timetable they are registered in, or else the one expected.
+    held: OwnWeek
+    open_to: OpenSections
+    #: Why it cannot be planned now. Not asked of a course of that timetable.
+    refused: tuple[Refusal, ...]
+    #: Whether they are taking it now.
+    studying: bool
+
+    @property
+    def can_plan(self) -> bool:
+        """Whether they can plan it for this term, as far as their record goes."""
+        return self.code in self.held.labels or not (self.refused or self.studying)
+
+    @property
+    def asked_for(self) -> bool:
+        """Whether the open request asks for it. What staff marked there is not told yet, so it
+        changes nothing here."""
+        return self.case is not None and any(
+            change.course_code == self.code and change.kind != Change.Kind.DROP
+            for change in self.case.changes.all()
+        )
+
+    @cached_property
+    def wall(self) -> Wall | None:
+        """What they meet who look for a seat in it."""
+        return self.open_to.wall(self.code)
+
+
+def look_at(student_id: int, program: str, code: str, term: Term) -> Look:
+    held = held_week(student_id, program, term)
+    _passed, studying = get_student_passed_and_studying(student_id)
+    return Look(
+        student_id=student_id,
+        program=program,
+        code=code,
+        term=term,
+        case=requests.open_request(student_id, *term) if requests.enabled() else None,
+        held=held,
+        open_to=OpenSections(student_id, term),
+        refused=()
+        if code in held.labels
+        else refusals(student_id, program, [code], academic_year=term.year, term=term.term),
+        studying=code in studying,
     )
 
 
@@ -255,36 +334,34 @@ def folded(lines: Sequence[dict[str, Any]], language: str) -> dict[str, Any]:
     }
 
 
-def of_course(
-    student_id: int, program: str, code: str, term: Term, *, language: str, status: str
-) -> dict[str, Any]:
+#: What is said where no section is listed, by what the student meets.
+_NONE = {NO_SECTION: "none", NOT_PUBLISHED: "none_published"}
+
+
+def of_course(look: Look, *, language: str, status: str) -> dict[str, Any]:
     """What the page of a course says of its sections, and whether the student can plan it now.
 
     ``status`` is where they stand in the course by `course_detail`. A request that is open is
     the week they are waiting for, and no other can be sent before it is answered: its page is
     where they write which other section suits them.
     """
-    case = requests.open_request(student_id, *term) if requests.enabled() else None
-    held = held_week(student_id, program, term)
-    week = asked_week(case.asked) if case is not None else held
-    open_to = OpenSections(student_id, term)
+    code, case, open_to = look.code, look.case, look.open_to
+    week = asked_week(case.asked) if case is not None else look.held
     choices = beside(open_to.of({code}).get(code, ()), week.without(code))
-    refused = (
-        ()
-        if code in held.labels
-        else refusals(student_id, program, [code], academic_year=term.year, term=term.term)
-    )
-    missing = next((one.missing for one in refused if one.reason_code == PREREQUISITES), ())
-    can_plan = code in held.labels or (status == "open_now" and not refused)
+    missing = next((one.missing for one in look.refused if one.reason_code == PREREQUISITES), ())
     return {
         # Without a programme or a side on file nobody can say which sections are open to them.
         "known": open_to.known,
         "title": text("title", language),
         **folded(rows(choices, week, code, language, act=BUILD), language),
-        "none": "" if choices else text("none", language),
+        "none": ""
+        if choices or look.wall is None
+        else text(_NONE.get(look.wall.kind, "none_timed"), language),
         "beside": text(f"beside_{week.kind}", language) if choices and week.without(code) else "",
         "seats": seats_line(open_to.seats_on, language) if choices else "",
-        "can_plan": can_plan,
+        "can_plan": look.can_plan,
+        # The planner can do nothing with a course that has no section.
+        "can_add": look.can_plan and (look.wall is None or look.wall.kind != NO_SECTION),
         # Its prerequisites are being taken now, which "My courses" counts and a plan for the
         # running term does not.
         "after_passing": text(
@@ -297,7 +374,7 @@ def of_course(
             "reference": case.reference,
             "link": text("see_request", language),
         }
-        if case is not None and can_plan
+        if case is not None and look.can_plan
         else None,
     }
 
@@ -460,6 +537,7 @@ __all__ = [
     "ASKED",
     "BUILD",
     "EXPECTED",
+    "Look",
     "NO_SECTIONS",
     "Others",
     "OwnWeek",
@@ -472,6 +550,7 @@ __all__ = [
     "free_text",
     "held_week",
     "instead",
+    "look_at",
     "of_course",
     "of_request",
     "rows",

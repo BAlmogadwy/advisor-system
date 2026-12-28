@@ -31,7 +31,6 @@ IT ONLY READS. No registration, section or timetable is written here.
 
 from __future__ import annotations
 
-import re
 import uuid
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping, Sequence
@@ -45,12 +44,11 @@ from django.utils import timezone
 
 from core.models import (
     TIMETABLE_REQUEST_DONE_STATUSES,
-    Programme,
     Student,
     TimetableRequest,
     TimetableRequestChange,
 )
-from core.services import real_sections
+from core.services import course_department, real_sections
 from core.services import timetable_request as service
 from core.services import timetable_request_checks as checks
 from core.services import timetable_request_wait as wait
@@ -62,7 +60,6 @@ from core.services.course_identity import (
 from core.services.credit_policy import EXPECTED_GRADUATE_STATUS
 from core.services.natural_order import natural_key
 from core.services.real_sections import Term
-from core.services.section_planning import LOCAL_DEPARTMENTS
 from core.services.student_helpers import normalize_code
 from core.services.student_plan import joined_labels, split_labels
 from core.services.student_sections import cohort_of_student_section, section_gender
@@ -90,9 +87,6 @@ ASKED = "ASKED"
 SENT_BACK = "SENT_BACK"
 MARKED = "MARKED"
 UNTIMED = "UNTIMED"
-
-#: The letters of a course code where the programme of that name is written otherwise.
-_PROGRAMME_OF_LETTERS = {"CYB": "CYP"}
 
 
 # ---------------------------------------------------------------------------
@@ -218,11 +212,7 @@ class Demand:
 
     def taught_by(self, code: str) -> str:
         """The department that teaches a course, '' when that is another college's."""
-        letters = re.match(r"[A-Z]*", code)
-        word = letters[0] if letters else ""
-        if word not in LOCAL_DEPARTMENTS:
-            return ""
-        return self.homes.get(_PROGRAMME_OF_LETTERS.get(word, word), "")
+        return course_department.taught_by(code, self.homes)
 
 
 def read(now: datetime | None = None) -> Demand:
@@ -231,7 +221,7 @@ def read(now: datetime | None = None) -> Demand:
     sent = TimetableRequest.objects.filter(
         Q(academic_year=term.year, term=term.term) | service.OPEN
     )
-    homes = dict(Programme.objects.values_list("code", "department__code"))
+    homes = course_department.homes()
     students = {
         number: (bare_text(programme).upper(), cohort_of_student_section(side), status, advisor)
         for number, programme, side, status, advisor in Student.objects.filter(

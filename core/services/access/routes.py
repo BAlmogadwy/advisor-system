@@ -85,7 +85,8 @@ _OWN = (
 )
 _STUDENT = (
     "student_advisor student_courses student_plan_map student_course_detail "
-    "student_course_detail_page student_course_to_planner student_graduation "
+    "student_course_detail_page student_course_to_planner student_course_need "
+    "student_course_need_back student_graduation "
     "student_timetable_feedback_list student_timetable_feedback_new "
     "student_timetable_feedback_detail student_timetable_feedback_reply "
     "student_timetable_feedback_follow_up student_timetable_feedback_confirm "

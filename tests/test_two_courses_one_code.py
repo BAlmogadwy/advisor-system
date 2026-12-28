@@ -50,9 +50,11 @@ from core.services.course_identity import (
 )
 from core.services.exam_roster_view import build_roster_view
 from core.services.exam_student_export import arabic_exam_names
+from core.services.open_sections import OpenSections
 from core.services.planner_builder import _catalog_for_courses
 from core.services.planner_graduation import compare_planner_graduation
 from core.services.rbac import ROLE_STUDENT, ROLE_SUPER_ADMIN
+from core.services.real_sections import Term
 from core.services.section_programmes import filter_sections_for_program
 from core.services.section_register import Register
 from core.services.student_advisor_v2 import answer_student_advisor_v2, execute_student_v2_tool
@@ -616,6 +618,17 @@ def test_the_planner_builds_with_the_students_own_course(sections):
     options = page.build()["alternatives"]
     assert options
     assert {course["section"] for option in options for course in option["courses"]} <= {"M1", "M2"}
+
+
+@pytest.mark.parametrize(
+    ("sid", "own"), [(OLD_STUDENT, {"M1", "M2"}), (NEW_STUDENT, {"M11", "M12", "M13"})]
+)
+def test_a_seat_in_the_other_course_is_no_seat(sections, sid, own):
+    """Whoever looks for one in their own is told of the sections they are offered."""
+    sp.upload_seats()
+    open_to = OpenSections(sid, Term(sp.YEAR, sp.TERM))
+    assert {one["label"] for one in open_to.of({"SP211"})["SP211"]} == own
+    assert {label for label, _free in open_to.wall("SP211").free} == own
 
 
 def test_a_section_of_the_other_course_cannot_be_pinned(sections):

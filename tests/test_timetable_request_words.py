@@ -36,7 +36,13 @@ from core.models import (
     TimetableRequestEventKind,
     TimetableRequestStatus,
 )
-from core.services import course_sections, real_sections, registration_day
+from core.services import (
+    course_need_page,
+    course_needs,
+    course_sections,
+    real_sections,
+    registration_day,
+)
 from core.services import timetable_feedback_copy as shared
 from core.services import timetable_request as requests
 from core.services import timetable_request_checks as checks
@@ -88,8 +94,10 @@ def _each(pairs: list[tuple[str, str, tuple[str, str]]]):
 STUDENT_PAIRS, STAFF_PAIRS = _pairs(copy), _pairs(scopy)
 #: What both read of the seats and the other sections of a course.
 SECTION_PAIRS = _pairs(course_sections)
+#: What a student reads of the courses they need.
+NEED_PAIRS = _pairs(course_need_page)
 PAIRS = _each(STUDENT_PAIRS + STAFF_PAIRS)
-EVERY_PAIR = _each(STUDENT_PAIRS + STAFF_PAIRS + SECTION_PAIRS)
+EVERY_PAIR = _each(STUDENT_PAIRS + STAFF_PAIRS + SECTION_PAIRS + NEED_PAIRS)
 #: Punctuation and placeholders in both languages.
 NOT_WORDS = {
     "STRINGS.list_separator",
@@ -195,6 +203,16 @@ def test_the_table_has_words_for_exactly_the_codes_there_are(table, codes):
     assert set(table) == set(codes)
 
 
+def test_every_reason_not_to_take_the_word_of_a_student_has_words():
+    asked = ast.parse(inspect.getsource(course_needs.why_not))
+    codes = {
+        n.value.value
+        for n in ast.walk(asked)
+        if isinstance(n, ast.Return) and isinstance(n.value, ast.Constant)
+    } - {""}
+    assert len(codes) > 5 and set(course_need_page.REFUSED) == codes
+
+
 def test_every_answer_has_words_on_both_sides():
     for answer in ("", *TimetableRequestAnswer.values):
         change = TimetableRequestChange(kind="ADD", told_answer=answer)
@@ -282,8 +300,8 @@ COMMAND = re.compile(
 
 @EVERY_PAIR
 def test_no_arabic_entry_commands_one_gender(deck, key, pair):
-    # «أرسل الطالب» is "the student sent", not a command.
-    assert not COMMAND.search(pair[1].replace("أرسل الطالب", ""))
+    # «أرسل الطالب» is "the student sent" and «لم أعد» is "I no longer": no commands.
+    assert not COMMAND.search(pair[1].replace("أرسل الطالب", "").replace("لم أعد ", ""))
 
 
 @pytest.mark.parametrize("text", ["اختر شعبة", "ثم أضف المقرر.", "وراجع الجدول"])

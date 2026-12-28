@@ -92,6 +92,17 @@
   margin: 0 0 8px;
 }
 
+/* What is asked for on another page. The link has a finger's height and moves no line. */
+.ttf-elsewhere {
+  margin-block: 12px 0;
+}
+
+.ttf-elsewhere > a {
+  display: inline-block;
+  margin-block: -14px;
+  padding-block: 14px;
+}
+
 .ttf-choice-list {
   display: grid;
   gap: 8px;

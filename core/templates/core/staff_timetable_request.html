@@ -3,10 +3,10 @@
 
 {% block title %}{{ case.page_title }}{% endblock %}
 
-{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-student-feedback.css' %}?v=7">
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-student-feedback.css' %}?v=8">
 <link rel="stylesheet" href="{% static 'css/page-staff-feedback.css' %}?v=6">
-<link rel="stylesheet" href="{% static 'css/page-student-planner.css' %}?v=6">
-<link rel="stylesheet" href="{% static 'css/page-timetable-request.css' %}?v=4">
+<link rel="stylesheet" href="{% static 'css/page-student-planner.css' %}?v=7">
+<link rel="stylesheet" href="{% static 'css/page-timetable-request.css' %}?v=5">
 {% include "core/partials/week_files.html" %}{% endblock %}
 
 {% block page_heading %}{% if student_name %}<span dir="auto">{{ student_name }}</span>{% else %}{{ t.unknown_student }}{% endif %}{% endblock %}
