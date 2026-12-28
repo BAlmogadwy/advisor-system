@@ -5,6 +5,25 @@ and how each change was checked. How a change gets online is in
 [RELEASE_RUNBOOK.md](RELEASE_RUNBOOK.md); why something is the way it is, in
 [DECISIONS.md](DECISIONS.md).
 
+## Waiting for the next release
+
+All of this is about the timetable split view (#455).
+
+- **It suggests moves again.** On the tab "Issues", the fix queue and the guided fix for a time
+  clash had found nothing on any real timetable since June. They accept a time only when they know
+  what it does to the students, and they never asked the server for that. Now they do. They offer
+  no blocked time, also not for a second class that would move along, and they leave out protected
+  and English classes. On a timetable that is published or open to view only they offer nothing.
+- **The guided fix no longer says no too early.** It says "Building a guided fix..." until the
+  analysis of the class is back, and the fix queue waits for it, too. Then the answer comes, also
+  when the analysis failed. A class that is pressed meanwhile stays selected.
+- **Each tab shows its own list.** With slow answers, or when a class was pressed while the side
+  panel was closed, a tab could show the list of another one and keep it. A tab now starts with
+  "Loading…", and a list is drawn only under its own name.
+- **Names are no longer cut on the English page either:** the tabs of the side panel, the numbered
+  targets over a table, and the names of the electives. In both languages a long course name on
+  the tab "Students" now has a tooltip.
+
 ## 21 to 28 December 2026
 
 All of this is online since release **D1228** (28 December 2026, commit `51f72f64`, last

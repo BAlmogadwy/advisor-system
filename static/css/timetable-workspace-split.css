@@ -922,11 +922,10 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
   border-top-color: rgba(134,163,255,.28); border-bottom-color: rgba(134,163,255,.22);
   background: rgba(134,163,255,.06);
 }
-.tws-assist-main { min-width: 0; display: flex; align-items: center; gap: 8px; overflow: hidden; }
+.tws-assist-main { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; overflow: hidden; }
 .tws-assist-main b,
-.tws-assist-main span {
-  font-family: var(--font-mono, 'JetBrains Mono'), monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
+.tws-assist-main span { font-family: var(--font-mono, 'JetBrains Mono'), monospace; }
+.tws-assist-main b { white-space: nowrap; }
 .tws-assist-main b { color: var(--ink); font-size: var(--text-micro); font-weight: 900; }
 .tws-assist-main span { color: var(--t3); font-size: var(--text-micro); font-weight: 700; }
 .tws-assist-counts { display: inline-flex; align-items: center; gap: 4px; }
@@ -952,11 +951,11 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
   display: flex; align-items: center; gap: 5px; overflow: auto; padding-top: 1px;
 }
 .tws-create-target {
-  height: 22px; max-width: 220px; padding: 0 7px; border-radius: 999px;
+  height: 22px; flex-shrink: 0; padding: 0 7px; border-radius: 999px;
   border: 1px solid rgba(46,201,160,.28); background: rgba(46,201,160,.08);
   color: var(--ink); display: inline-flex; align-items: center; gap: 5px;
   font: 800 var(--text-micro)/1 var(--font-mono, 'JetBrains Mono'), monospace;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer;
+  white-space: nowrap; cursor: pointer;
 }
 .tws-create-target span {
   width: 14px; height: 14px; border-radius: 999px; display: inline-flex;
@@ -1048,15 +1047,15 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
   background: var(--tws-wash-1); border-bottom: 1px solid var(--line);
   flex-shrink: 0; min-width: 0;
 }
+/* No name of a tab is cut: they take a second row where one is too narrow. */
 .tws-rpanel-tabs {
-  display: flex; flex: 1 1 auto; min-width: 0;
+  display: flex; flex-wrap: wrap; flex: 1 1 auto; min-width: 0;
 }
 .tws-rpanel-tab {
-  flex: 1; min-width: 0; padding: 9px 4px; text-align: center; cursor: pointer;
+  flex: 1 1 auto; min-width: min-content; padding: 9px 2px; text-align: center; cursor: pointer;
   font-family: var(--font-mono, 'JetBrains Mono'), monospace; font-size: var(--text-micro);
   color: var(--t3); text-transform: uppercase; letter-spacing: 0.02em; font-weight: 700;
   border-bottom: 2px solid transparent; transition: color 0.15s, border-color 0.15s;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .tws-rpanel-tab:hover { color: var(--ink); }
 .tws-rpanel-tab.active { color: var(--text-brand); border-bottom-color: var(--teal); }
@@ -1998,6 +1997,7 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
   width: 100%; padding: 7px 9px; background: var(--tws-field-bg); border: 1px solid var(--control-edge);
   border-radius: 6px; color: var(--ink); font-family: inherit; font-size: var(--text-xs);
 }
+.tws-form-grid .elec-chk { flex: none; width: auto; } /* the room is for its elective's name */
 .tws-form-grid input:focus, .tws-form-grid select:focus, .tws-form-grid textarea:focus {
   outline: 2px solid var(--teal); outline-offset: -1px; border-color: var(--teal);
 }
@@ -2239,21 +2239,12 @@ html[dir="rtl"] body.tws-root {
 html[dir="rtl"] .tws-repair-chip:has(bdi) { display: inline-block; }
 html[dir="rtl"] .tws-repair-chip bdi { font-size: .92em; }
 .tws-root bdi.tws-one { white-space: nowrap; }
-/* Where the English cuts a label with an ellipsis, the Arabic stays whole: a tab is
-   as wide as its own word, the strip over a table takes a second line, its row of
-   numbered targets scrolls, and an elective's name has the room its checkbox took
-   (a longer one is cut at its end: it is in English). */
-html[dir="rtl"] .tws-rpanel-tab {
-  flex-basis: auto; min-width: min-content; padding-inline: 2px;
-  font-family: inherit; letter-spacing: 0; white-space: normal;
-}
-html[dir="rtl"] .tws-assist-main { flex-wrap: wrap; }
-html[dir="rtl"] .tws-assist-main span { white-space: normal; }
-html[dir="rtl"] .tws-create-target { flex-shrink: 0; max-width: none; }
+/* These words are shorter: the tabs fit in one row, a name of two words on two lines. */
+html[dir="rtl"] .tws-rpanel-tabs { flex-wrap: nowrap; }
+html[dir="rtl"] .tws-rpanel-tab { font-family: inherit; }
 /* The programmes on a small card are cut as in English: the last of them, and only
    at the side (the letters of an Arabic word hang below its line). */
 html[dir="rtl"] .tws-pane .block-grid .cell .plan-badges > span { overflow: clip visible; unicode-bidi: plaintext; }
-html[dir="rtl"] .tws-form-grid .elec-chk { flex: none; width: auto; }
 html[dir="rtl"] .tws-form-grid .elec-chk ~ span { unicode-bidi: plaintext; }
 /* The mark of a time is put in the middle from the left. */
 html[dir="rtl"] .tws-pane .block-grid .cell .slot-assist-badge { left: 50%; right: auto; }

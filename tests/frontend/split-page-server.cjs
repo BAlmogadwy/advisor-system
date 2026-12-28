@@ -87,6 +87,8 @@ const TIMES = [
   time('TUE', '14:30', 'risky', [evidence('room', 'warning', 'Room clash: 172FB012', 'CS163-S1 already uses this room')], { warning_count: 1 }),
   time('WED', '16:00', 'avoid', [evidence('student_pressure', 'warning', '4 affected student(s)', 'Students share another course at this time.', { student_count: 4 })], { critical_count: 2, teacher_rule_blocked: true }),
 ];
+// The quick read of the times does not say what they do to the students.
+const QUICK_TIMES = TIMES.map(({ student_outcome, ...row }) => row);
 const room = (room_code, tone, extra = {}) => ({ room_code, room_type: 'lecture', capacity: 40, section: 'M', available: tone !== 'block', slot_clean: tone === 'clean', tone, score: 10,
   resource_available: true, schedule_clean: tone === 'clean', policy_clean: true, fits_type: true, fits_gender: true, fits_capacity: true, occupied_by: [], reasons: [],
   validation: { critical_count: 0, warning_count: 0, room_clashes: 0 }, ...extra });
@@ -210,7 +212,7 @@ const ANSWERS = [
   [/\/clean-room-assignments\//, () => ASSIGNMENTS],
   [/\/safe-time-moves\/apply\/$/, () => ({ ok: true, applied_count: 1, applied: [{ ...MOVES.moves[0], english_access_delta: 5 }], held: MOVES.held, skipped: [] })],
   [/\/safe-time-moves\//, () => MOVES],
-  [/\/placements\/\d+\/slot-candidates\//, () => ({ ok: true, current_impact: { student_affected_count: 25 }, candidates: TIMES })],
+  [/\/placements\/\d+\/slot-candidates\//, () => ({ ok: true, current_impact: { student_affected_count: 25 }, candidates: QUICK_TIMES })],
   [/\/placements\/\d+\/student-outcome-candidates\//, () => ({ ok: true, current_impact: { student_affected_count: 25 }, candidates: TIMES })],
   [/\/placements\/(\d+)\/room-candidates\//, (h, [, id]) => {
     const row = placed(h, id), target = { day: row.day, start: row.start_time, end: row.end_time, required_capacity: 30, required_type: 'lecture', required_gender: 'M', is_online: row.is_online };
@@ -235,7 +237,7 @@ const ANSWERS = [
   [/\/optimise-v2\/$/, () => ({ ok: true, job_id: 'job-1', seed: 7 })],
   [/\/planner-jobs\/[\w-]+\/result\/$/, h => ({ ok: true, result: h.result })],
   [/\/planner-jobs\/[\w-]+\/$/, h => ({ id: 'job-1', last_stage_seen: '', ...h.jobs[h.jobs.length > 1 ? 'shift' : 'at'](0) })],
-  [/^\/ops\/electives\/catalogue\//, () => ({ ok: true, items: [['AI411', 'Expert Systems'], ['AI463', 'Information Retrieval']].map(([course_code, course_name], i) => ({ id: i + 1, course_code, course_name, programme: 'AI', category: 'AI', credit_hours: 3 })) })],
+  [/^\/ops\/electives\/catalogue\//, () => ({ ok: true, items: [['AI411', 'Expert Systems'], ['AI463', 'Information Retrieval'], ['AI487', 'Selected Topics in Natural Language Processing and Speech']].map(([course_code, course_name], i) => ({ id: i + 1, course_code, course_name, programme: 'AI', category: 'AI', credit_hours: 3 })) })],
   [/^\/ops\/electives\/mapping\/set\/$/, () => ({ ok: true })],
   [/^\/ops\/electives\/mapping\//, () => ({ ok: true, items: [{ id: 67, placeholder_code: 'AI1', elective_id: 2, course_code: 'AI463', course_name: 'Information Retrieval' }] })],
   [/^\/ops\/electives\/placeholders\//, () => ({ ok: true, items: [{ course_code: 'AI1', type: 'Program Elective', programme_term: 9, credit_hours: 3 }, { course_code: 'AI2E', type: '', programme_term: 10, credit_hours: 3 }] })],
@@ -248,4 +250,4 @@ async function answerTo(h, url, body) {
 }
 
 module.exports = { answerTo, started,
-  ACTIONS, at, BLOCKED_RUN, BLOCKERS, BOARDS, BUDGET, CAPACITY, FULL, KEYS, keyOf, LABS, LECTURES, MOVES, NO_ANSWER, OLD_RUN, outcome, placed, PLACEMENTS, plus, refusal, RESULT, ROOMS, SAME_RUN, SCENARIO, TIMES, WORSE_RUN };
+  ACTIONS, at, BLOCKED_RUN, BLOCKERS, BOARDS, BUDGET, CAPACITY, FULL, KEYS, keyOf, LABS, LECTURES, MOVES, NO_ANSWER, OLD_RUN, outcome, placed, PLACEMENTS, plus, QUICK_TIMES, refusal, RESULT, ROOMS, SAME_RUN, SCENARIO, TIMES, WORSE_RUN };

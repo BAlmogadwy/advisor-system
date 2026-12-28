@@ -23,7 +23,8 @@ const TEXTS = ['title', 'placeholder', 'aria-label', 'data-slot-assist-title'];
 
 /* What stays in Latin letters: names a person or the catalogue wrote. */
 const NAMES = ['AI Draft 3', 'Old term', 'New draft', 'A copy', 'Dr. One', 'Dr. Two', 'PROGRAMMING I', 'DISCRETE STRUCTURES', 'CALCULUS II', 'ISLAMIC VALUES', 'ENGLISH LANGUAGE SKILLS II',
-  'PRINCIPLES OF STATISTICS', 'AI PROGRAMMING', 'COMPUTER ORGANIZATION', 'DATABASE SYSTEMS', 'PROGRAM ELECTIVE COURSE I', 'Expert Systems', 'Information Retrieval'];
+  'PRINCIPLES OF STATISTICS', 'AI PROGRAMMING', 'COMPUTER ORGANIZATION', 'DATABASE SYSTEMS', 'PROGRAM ELECTIVE COURSE I', 'Expert Systems', 'Information Retrieval',
+  'Selected Topics in Natural Language Processing and Speech'];
 
 /* The exact repair of CS112 S1's Sunday class: one of each mark a time can have. */
 const mended = (n, day, start, exact, extra = {}) => {
@@ -53,8 +54,17 @@ async function open(language = 'en', { page = read(PAGE), template = read(TEMPLA
   const html = inLanguage(template.replace(/{% include "core\/partials\/timetable_own_time.html" %}/, () => read(OWN_TIME)), arabic).replace(/{% block (?:title|main_padding) %}[\s\S]*?{% endblock %}/g, '').replace(/<script[\s\S]*?<\/script>/g, '').replace(/{%[\s\S]*?%}/g, '').replace(/{{[\s\S]*?}}/g, '');
   const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://split.test/timetable-workspace/split/', pretendToBeVisual: true });
   const w = dom.window, d = w.document;
-  const h = { w, d, arabic, notices: [], asked: [], passed: new Map(), errors: [], sent: [], agrees: true, busy: 0, ...started(),
-    on: (address, answer) => h.answers.unshift([address, typeof answer === 'function' ? answer : () => answer]) };
+  const h = { w, d, arabic, notices: [], asked: [], passed: new Map(), errors: [], sent: [], agrees: true, busy: 0, held: 0, ...started(),
+    on: (address, answer) => h.answers.unshift([address, typeof answer === 'function' ? answer : () => answer]),
+    // Keeps back the answers of an address: each question it was asked, to be answered by `give`.
+    hold: address => {
+      const asked = [];
+      h.on(address, (_h, found, body) => new Promise(done => {
+        h.held += 1;
+        asked.push({ found, body, give: answer => { h.held -= 1; done(answer); } });
+      }));
+      return asked;
+    } };
   w.addEventListener('error', event => h.errors.push(event.error));
   Object.assign(d.documentElement, { lang: language, dir: arabic ? 'rtl' : 'ltr' });
   Object.assign(w, { LANGUAGE_CODE: language, djCsrfToken: 'token', INITIAL_SCENARIO: '1', INITIAL_BOARD: '', DEFAULT_YEAR: '1448', DEFAULT_TERM: '2' });
@@ -123,12 +133,13 @@ async function until(condition, what) {
 }
 async function rest(h) {
   await settle();
-  // An answer is read, drawn, and may ask for the next: twice without one is at rest.
+  // An answer is read, drawn, and may ask for the next: twice without one is at rest,
+  // but for those a test keeps back.
   for (let quiet = 0; quiet < 2;) {
-    await until(() => !h.busy, 'the page rests');
+    await until(() => h.busy <= h.held, 'the page rests');
     await new Promise(resolve => setTimeout(resolve, 8));
     await settle();
-    quiet = h.busy ? 0 : quiet + 1;
+    quiet = h.busy > h.held ? 0 : quiet + 1;
   }
 }
 
@@ -493,9 +504,10 @@ const PANEL_SCREENS = {
   async 'guided fix'(h, look) {
     const guide = async (name, action, before = () => {}) => { before(); await h.w.beginGuidedAction(action); await rest(h); await h.tab('selection'); look(name); };
     const state = async (name, resolver) => { h.RP.builder.resolver = resolver; await h.tab('selection'); look(name); };
-    await guide('a time, no answer yet of its analysis', ACTIONS[1]);
-    // The time is offered once the class's own analysis is back.
-    h.on(/\/slot-candidates\//, async () => { await until(() => !h.S.slotAssist.deepRepairLoading, 'the analysis is back'); return { ok: true, candidates: TIMES }; });
+    const analyses = h.hold(/\/repair\/analyse\/$/);
+    await guide('a time, its class not analysed yet', ACTIONS[1]);
+    h.answers.shift();
+    analyses.forEach(one => one.give(ANALYSIS));
     for (const n of [0, 1]) { await h.tab('issues'); await h.click(h.d.querySelectorAll('.tws-cross-fix')[n]); look(`a time for an overlap of two boards, ${n}`); }
     await guide('a time', ACTIONS[1]);
     const ready = { ...h.RP.builder.resolver };
@@ -521,7 +533,6 @@ const PANEL_SCREENS = {
     look('a room, applied');
     h.S.selectedPlacementId = 10;
     h.RP.builder.activeAction = { ...ACTIONS[1], title: '', detail: '' };
-    await state('working', { status: 'loading', action: ACTIONS[1] });
     await state('nothing to apply', { status: 'empty', action: ACTIONS[1] });
     await guide('no room', ACTIONS[4], () => { h.on(/\/room-candidates\//, { candidates: [] }); h.RP.builder.roomCache = {}; });
     await guide('no time', ACTIONS[1], () => h.on(/\/slot-candidates\//, { candidates: [] }));
@@ -961,7 +972,7 @@ function shown(h) {
 
 /* Codes: courses, departments and programmes; sections, groups, panes and lab periods;
    risk letters; rooms; an option of a run. */
-const CODE = new RegExp(`^(?:${[...Object.keys(KEYS), ...Object.values(KEYS), 'AI2E', 'AI371', 'AI411', 'AI463', 'CS3\\d\\d', 'PROGRAM_ELECTIVE_COURSE_II', ...LONG_KEY.split('::'),
+const CODE = new RegExp(`^(?:${[...Object.keys(KEYS), ...Object.values(KEYS), 'AI2E', 'AI371', 'AI411', 'AI463', 'AI487', 'CS3\\d\\d', 'PROGRAM_ELECTIVE_COURSE_II', ...LONG_KEY.split('::'),
   'CS', 'ENG', 'GS', 'MATH', 'STAT', 'AI2?', 'DS2?', 'COE', 'S[123]', 'M1?', 'G\\d', 'P\\d', 'L\\d', '[ABCD]', 'D10', ...ROOMS.map(one => one.room_code), 'cand_00\\d'].join('|')})$`);
 /* Keys of the keyboard and the names of the solvers; and in a place of their own the name a
    column was saved under. */

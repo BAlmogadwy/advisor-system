@@ -23,6 +23,7 @@ def test_timetable_outcome_frontend_regressions() -> None:
             "tests/frontend/timetable-split-lock.test.cjs",
             "tests/frontend/timetable-split-locked-room.test.cjs",
             "tests/frontend/timetable-split-fix-queue.test.cjs",
+            "tests/frontend/timetable-split-panels.test.cjs",
             "tests/frontend/timetable-copy.test.cjs",
             "tests/frontend/timetable-course-editor.test.cjs",
             "tests/frontend/timetable-meeting-pattern.test.cjs",

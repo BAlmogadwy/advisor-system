@@ -22,13 +22,13 @@ const wait = async condition => { for (let i = 0; i < 1000; i++) { if (condition
 const plain = value => JSON.parse(JSON.stringify(value));
 const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; };
 
-// The queue's two reads: a meeting's slot candidates, then one move's outcome.
+// The queue's two reads: a meeting's slot candidates, then the outcome of those not refused.
 const FIX_READ = /^\/ops\/tw\/placements\/(\d+)\/(slot-candidates|student-outcome-candidates)\/$/;
 // A move that clears a real student clash: validated safe, and useful.
 const SAFE = { actual_clash_delta: -1, unresolved_course_delta: 0, blocked_students_delta: 0, worsened_student_count: 0, improved_student_count: 1 };
 const move = day => ({ kind: 'lect', day, start: '09:00', end: '10:15' });
 // The slot candidates of a meeting: one empty slot, `day` at 09:00.
-const slots = day => ({ ok: true, candidates: [{ ...move(day), critical_count: 0, warning_count: 0, student_affected_count: 0, student_outcome: SAFE, student_outcome_tone: 'improves' }] });
+const slots = day => ({ ok: true, candidates: [{ ...move(day), critical_count: 0, warning_count: 0, student_affected_count: 0 }] });
 // The outcome of the move asked about: `saved` students fewer in a clash.
 const outcome = (asked, saved) => ({
   ok: true,
@@ -122,7 +122,7 @@ test('FQ1 a refresh left to finish fills the count and the cards', async t => {
   await wait(() => h.count() === '2');
   assert.deepEqual(h.cards(), USUAL_CARDS);
   assert.deepEqual(h.saved(), [[10, 'MON', 2], [11, 'WED', 2]]);
-  assert.deepEqual(h.fixReads(), ['slots 10', 'slots 11', 'outcome 10', 'outcome 11']);
+  assert.deepEqual(h.fixReads(), ['slots 10', 'outcome 10', 'slots 11', 'outcome 11']);
   assert.deepEqual(await h.settled(), [null]);
 });
 
@@ -134,7 +134,7 @@ for (const [held, words] of [['slots', 'a slot-candidates read'], ['outcome', 'a
     h.w.toggleRpanel(true);
     await wait(() => h.fixReads().includes(`${held} 10`));
     const reads = h.fixReads();
-    assert.deepEqual(reads, held === 'slots' ? ['slots 10'] : ['slots 10', 'slots 11', 'outcome 10']);
+    assert.deepEqual(reads, held === 'slots' ? ['slots 10'] : ['slots 10', 'outcome 10']);
     const cache = Object.keys(h.panel.fixQueue.cache);
     const queue = h.queue();
     const cell = h.d.querySelector('.tws-pane[data-idx="0"] .lect-grid .cell[data-day="SUN"][data-start="09:00"]');
@@ -191,7 +191,7 @@ for (const [held, words] of [['slots', 'slot-candidates'], ['outcome', 'outcome'
     await wait(() => h.count() === '2');
     assert.deepEqual(h.cards(), USUAL_CARDS);
     assert.deepEqual(h.saved(), [[10, 'MON', 2], [11, 'WED', 2]]);
-    assert.deepEqual(h.fixReads().slice(reads.length), ['slots 10', 'slots 11', 'outcome 10', 'outcome 11']);
+    assert.deepEqual(h.fixReads().slice(reads.length), ['slots 10', 'outcome 10', 'slots 11', 'outcome 11']);
     assert.deepEqual(await h.settled(), [null, null]);
   });
 }

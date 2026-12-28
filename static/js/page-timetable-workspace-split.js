@@ -172,6 +172,7 @@ const S = {
     pendingMove: null,
     deepRepairRun: null,
     deepRepairLoading: false,
+    analysis: null, // a promise of the newest one (slotAnalysisBack)
   },
   createAssist: {
     active: false,
@@ -244,6 +245,7 @@ function viewportMaxRows() {
 const RP = {
   open: false,
   tab: 'issues',
+  drawn: null, // the tab that began the panel's content (startTab)
   capacity: {}, // boardId -> capacity response
   studentBlockers: {
     token: 0,
@@ -290,6 +292,7 @@ const RP = {
 const BP = {
   open: false,
   tab: 'demand',
+  drawn: null,
 };
 
 // Left sidebar state
@@ -2191,32 +2194,6 @@ function candidateIsValidatedSafe(candidate) {
     || Number(outcome.improved_student_count || 0) > 0;
 }
 
-function candidateHasUsefulImprovement(candidate) {
-  if (!candidate) return false;
-  if (slotAssistExactRepairLoading(candidate)) return false;
-  const exact = candidateExactRepair(candidate);
-  if (exact?.enabled) {
-    return candidateExactRepairSolved(candidate)
-      && Number(exact.existing_lost || 0) === 0
-      && (
-        Number(exact.blocked_recovered || 0) > 0
-        || Number(exact.requested_courses_recovered || 0) > 0
-      );
-  }
-  if (candidateHasDeepRepair(candidate)) return false;
-  const outcome = candidateOutcome(candidate);
-  if (outcome) {
-    if (Number(outcome.actual_clash_delta || 0) < 0) return true;
-    if (Number(outcome.unresolved_course_delta || 0) < 0) return true;
-    if (Number(outcome.blocked_students_delta || 0) < 0) return true;
-    if (Number(outcome.improved_student_count || 0) > 0) return true;
-  }
-  return Number(candidate.impact_improvement || 0) > 0
-    || Number(candidate.student_improvement || 0) > 0
-    || Number(candidate.critical_improvement || 0) > 0
-    || Number(candidate.warning_improvement || 0) > 0;
-}
-
 function quickFixCandidateRank(candidate) {
   const outcome = candidateOutcome(candidate) || {};
   return (
@@ -3323,25 +3300,22 @@ function moveOutcomeCandidatePayload(candidate, placement) {
   return row;
 }
 
-async function enrichMoveCandidate(placementId, placement, candidate) {
-  if (!placementId || !placement || !candidate) return candidate;
-  try {
-    const data = await api(`/ops/tw/placements/${placementId}/student-outcome-candidates/`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ candidates: [moveOutcomeCandidatePayload(candidate, placement)] }),
-      _preview: true,
-    });
-    const row = (data?.candidates || [])[0];
-    if (!row) return candidate;
-    const normal = normaliseStudentAwareCandidate(row);
-    const pair = normal.pair && candidate.pair
-      ? { ...candidate.pair, ...normal.pair, companion: candidate.pair.companion || normal.pair.companion }
-      : (candidate.pair || normal.pair);
-    return { ...candidate, ...normal, pair };
-  } catch {
-    return candidate;
-  }
+/* The empty times of a class, for a move that one press applies. The quick read knows
+   their clashes only, and candidateIsValidatedSafe accepts no time without what it does
+   to the students: asked in one read, for every time that is not refused yet. Not asked,
+   so none is offered: on a timetable that cannot be changed, and for an English class
+   (that read moves one of its meetings, a move all of them). */
+async function readMovesToOffer({ paneIdx, placement }, wanted = () => true) {
+  const data = await api(`/ops/tw/placements/${placement.id}/slot-candidates/`, { _preview: true });
+  if (!data || !wanted() || splitReadOnly() || globalThis.TimetableMeetingPolicy?.isEnglish(placement)) return data;
+  const open = emptyMoveCandidates(paneIdx, placement, data).filter(c => !candidateIsHardRegression(c));
+  if (!open.length) return data;
+  return api(`/ops/tw/placements/${placement.id}/student-outcome-candidates/`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ candidates: open.map(c => moveOutcomeCandidatePayload(c, placement)) }),
+    _preview: true,
+  });
 }
 
 /* The best seating before and after the previewed move (the Move preview):
@@ -3496,7 +3470,8 @@ async function refreshDeepRepairSlotAssist(placementId, token, opts = {}) {
   } catch {
     data = null;
   }
-  S.slotAssist.deepRepairLoading = false;
+  // One given up for another class says nothing of that one's.
+  if (token === S.slotAssist.requestToken) S.slotAssist.deepRepairLoading = false;
   if (!data || !S.slotAssist.active || token !== S.slotAssist.requestToken || String(S.slotAssist.placementId) !== String(placementId)) {
     if (S.slotAssist.active && token === S.slotAssist.requestToken && String(S.slotAssist.placementId) === String(placementId)) {
       const retryLocated = findPlacement(placementId);
@@ -3555,7 +3530,24 @@ function beginSlotAssist(paneIdx, placementId, opts = {}) {
   S.slotAssist.candidates = new Map(candidates.map(c => [slotAssistKey(c.kind, c.day, c.start), c]));
   paintSlotAssistCandidates(sourcePaneIdx, placement, candidates, opts);
   if (!opts.sticky) refreshStudentAwareSlotAssist(placementId, token, opts);
-  if (opts.sticky) refreshDeepRepairSlotAssist(placementId, token, opts);
+  if (opts.sticky) {
+    S.slotAssist.analysis = refreshDeepRepairSlotAssist(placementId, token, opts).then(() => {
+      syncFixQueueApply();
+      // A guided fix on the screen has waited for it (guidedResolverHtml).
+      if (RP.builder.resolver?.status === 'ready' && document.querySelector('.tws-guided-resolver.loading')) renderRpanel();
+    });
+  }
+  syncFixQueueApply();
+}
+
+/* While a class is being analysed no time counts as safe (candidateIsValidatedSafe),
+   so whatever looks for a safe one waits: until the newest analysis is back, also
+   when it failed or was given up. */
+async function slotAnalysisBack() {
+  for (let last = null; last !== S.slotAssist.analysis;) {
+    last = S.slotAssist.analysis;
+    await last;
+  }
 }
 
 function applySlotDragHint(cell) {
@@ -5519,10 +5511,19 @@ function aggregateVisibleBoardsData() {
   });
   return items;
 }
+/* A tab starts empty: the list of the last one never stands under its name,
+   also while its own answers are on their way. */
+function startTab(panel, body, meta = null) {
+  if (panel.drawn === panel.tab) return;
+  panel.drawn = panel.tab;
+  body.innerHTML = `<div class="tws-empty-state"><span class="ic">◌</span>${IS_AR ? 'جارٍ التحميل…' : 'Loading…'}</div>`;
+  if (meta) meta.textContent = '';
+}
 function renderRpanel() {
   if (!RP.open) return;
   const body = $('twsRpanelBody');
   if (!body) return;
+  startTab(RP, body);
   if (RP.tab === 'issues') renderRpanelIssues(body);
   else if (RP.tab === 'students') renderRpanelStudentBlockers(body);
   else if (RP.tab === 'capacity') renderRpanelCapacity(body);
@@ -5715,7 +5716,7 @@ async function ensureActionBoardVisible(action) {
   return targetPane;
 }
 
-function selectPlacementForGuidance(placementId, paneIdx, opts = {}) {
+function selectPlacementForGuidance(placementId, paneIdx) {
   openWeeksOf(p => String(p.id) === String(placementId));
   document.querySelectorAll('.tws-pane .cell.selected').forEach(c => c.classList.remove('selected'));
   const sourceCell = document.querySelector(`.tws-pane .cell[data-placement-id="${placementId}"]`);
@@ -5725,7 +5726,6 @@ function selectPlacementForGuidance(placementId, paneIdx, opts = {}) {
   }
   S.selectedPaneIdx = paneIdx;
   S.selectedPlacementId = placementId;
-  if (opts.slotAssist) beginSlotAssist(paneIdx, placementId, { sticky: true });
 }
 
 function roomCodeKey(roomCode) {
@@ -5859,12 +5859,11 @@ async function buildGuidedRoomResolver(action, locatedItems) {
 
 async function buildGuidedTimeResolver(action, locatedItems) {
   const options = [];
-  await Promise.all(locatedItems.map(async item => {
-    const data = await api(`/ops/tw/placements/${item.placement.id}/slot-candidates/`, { _preview: true });
-    let candidate = bestVisibleQueueCandidate(item.paneIdx, item.placement, data);
+  await Promise.all(locatedItems.filter(item => !isPlacementProtected(item.placement)).map(async item => {
+    const data = await readMovesToOffer(item);
+    await slotAnalysisBack();
+    const candidate = bestVisibleQueueCandidate(item.paneIdx, item.placement, data);
     if (!candidate) return;
-    candidate = await enrichMoveCandidate(item.placement.id, item.placement, candidate);
-    if (!candidateIsValidatedSafe(candidate)) return;
     const slot = guidedSlotFromCandidate(candidate);
     const roomData = await roomCandidatesForGuidedSlot(item.placement.id, slot);
     options.push({
@@ -5960,7 +5959,7 @@ async function beginGuidedAction(action) {
   if (!action) return;
   const token = ++RP.builder.resolverToken;
   RP.builder.activeAction = action;
-  RP.builder.resolver = { status: 'loading', action, message: IS_AR ? 'جارٍ إعداد الحل الموجَّه…' : 'Building a guided fix...' };
+  RP.builder.resolver = { status: 'loading', action };
 
   const placementIds = actionPlacementIds(action);
   if (!placementIds.length) {
@@ -6004,7 +6003,11 @@ async function beginGuidedAction(action) {
   }
 
   const first = locatedItems[0];
-  selectPlacementForGuidance(first.placement.id, first.paneIdx, { slotAssist: isTimeGuidedAction(action) });
+  const timed = isTimeGuidedAction(action);
+  // The move is chosen first, while no class is being analysed; then only the
+  // class it moves is, and the move is offered once that is back.
+  if (timed) { clearSlotAssist(); clearCreateSectionAssist(); }
+  selectPlacementForGuidance(first.placement.id, first.paneIdx);
   setRpanelTab('selection');
 
   const resolver = isRoomGuidedAction(action)
@@ -6012,9 +6015,15 @@ async function beginGuidedAction(action) {
     : await buildGuidedTimeResolver(action, locatedItems);
   if (token !== RP.builder.resolverToken) return;
   RP.builder.resolver = resolver;
-  if (resolver.placementId) {
-    selectPlacementForGuidance(resolver.placementId, resolver.paneIdx, { slotAssist: false });
-    paintGuidedResolverTarget(resolver);
+  // A class the user has chosen meanwhile stays chosen.
+  if (String(S.selectedPlacementId) === String(first.placement.id)) {
+    if (resolver.placementId) {
+      selectPlacementForGuidance(resolver.placementId, resolver.paneIdx);
+      paintGuidedResolverTarget(resolver);
+    } else if (timed) {
+      // No move to offer: its other times, for a choice by hand.
+      beginSlotAssist(first.paneIdx, first.placement.id, { sticky: true });
+    }
   }
   if (RP.open && RP.tab === 'selection') renderRpanel();
 }
@@ -6029,11 +6038,12 @@ function guidedResolverHtml(placement) {
 
   const title = action.title ? serverSaid(action.title) : (IS_AR ? 'الحل الموجَّه' : 'Guided resolver');
   const detail = serverSaid(action.detail || '');
-  if (resolver.status === 'loading') {
+  // A time is offered with the button that applies it, so not while a class is being analysed.
+  if (resolver.status === 'loading' || (resolver.status === 'ready' && resolver.mode === 'time' && S.slotAssist.deepRepairLoading)) {
     return `<div class="tws-guided-resolver loading">
       <div class="tws-guided-head"><b>${IS_AR ? 'الحل الموجَّه' : 'Guided resolver'}</b><span>${IS_AR ? 'قيد العمل' : 'working'}</span></div>
       <div class="tws-guided-title">${safeHtml`${saidHtml(title)}`}</div>
-      <div class="tws-guided-detail">${esc(resolver.message || (IS_AR ? 'جارٍ حساب أفضل خيار يمكن تطبيقه…' : 'Computing the best applicable option...'))}</div>
+      <div class="tws-guided-detail">${IS_AR ? 'جارٍ إعداد الحل الموجَّه…' : 'Building a guided fix...'}</div>
     </div>`;
   }
   if (resolver.status !== 'ready') {
@@ -6072,7 +6082,7 @@ function guidedResolverHtml(placement) {
     <div class="tws-guided-title">${safeHtml`${saidHtml(title)}`}</div>
     <div class="tws-guided-detail">${safeHtml`${saidHtml(detail)}`}</div>
     <div class="tws-guided-steps">
-      <span><b>1</b>${IS_AR ? 'تحديد' : 'Select'} ${esc(repairCode(placementShortLabel(placement)))}</span>
+      <span><b>1</b>${IS_AR ? 'تحديد' : 'Select'} ${esc(repairCode(placementShortLabel(resolver.placement)))}</span>
       <span><b>2</b>${esc(slot.label || (IS_AR ? 'الخانة' : 'Target'))}${IS_AR ? ':' : ''} ${safeHtml`${saidHtml(SPLIT_MOVE_WORDS.when(slot.day || '', slot.start || '', slot.end || ''))}`}</span>
       <span><b>3</b>${IS_AR ? 'القاعة:' : 'Room'} ${esc(roomText)}</span>
     </div>
@@ -6091,20 +6101,16 @@ async function applyGuidedResolver() {
     const data = await applyRoomCandidate(resolver.placementId, resolver.room, resolver.slot);
     ok = data !== null;
   } else {
-    const regression = candidateRegressionReason(resolver.candidate);
-    if (regression) {
-      resolver.applying = false;
-      notify.warning(PAGE_WORDS.fixPaused(regression));
-      if (RP.open && RP.tab === 'selection') renderRpanel();
-      return;
-    }
-    if (!candidateIsValidatedSafe(resolver.candidate)) {
-      resolver.applying = false;
-      notify.warning(PAGE_WORDS.fixPaused(PAGE_WORDS.unchecked));
-      if (RP.open && RP.tab === 'selection') renderRpanel();
-      return;
-    }
     const located = findPlacement(resolver.placementId);
+    let why = candidateRegressionReason(resolver.candidate);
+    if (!why && !candidateIsValidatedSafe(resolver.candidate)) why = PAGE_WORDS.unchecked;
+    if (!why && located && !moveTargetIsFree(located.paneIdx, located.placement, resolver.candidate)) why = PAGE_WORDS.taken;
+    if (why) {
+      resolver.applying = false;
+      notify.warning(PAGE_WORDS.fixPaused(why));
+      if (RP.open && RP.tab === 'selection') renderRpanel();
+      return;
+    }
     const roomCode = resolver.room?.room_code && roomCodeKey(resolver.room.room_code) !== roomCodeKey(located?.placement?.room)
       ? resolver.room.room_code
       : undefined;
@@ -6171,33 +6177,36 @@ function collectFixQueuePlacementIds(boards) {
   });
 }
 
-function bestVisibleQueueCandidate(paneIdx, placement, data) {
+/* Whether the cell a move goes to is empty and not blocked, nor blocked for the class
+   that moves along with it. */
+function moveTargetIsFree(paneIdx, placement, candidate) {
+  const cell = slotCellForCandidate(paneIdx, candidate, candidate.kind || slotKindForPlacement(placement));
+  if (!cell || cell.classList.contains('filled')) return false;
+  const { blocked } = splitBlockContext();
+  const starts = canBundleCandidate(candidate) ? [candidate.start, candidate.pair.start] : [candidate.start];
+  return !starts.some(start => blocked.has(`${candidate.day}|${start}`));
+}
+
+// The times of a class, as a read has them, that are free on its table.
+function emptyMoveCandidates(paneIdx, placement, data) {
   const kind = slotKindForPlacement(placement);
   const localBySlot = new Map(
     buildSplitSlotCandidates(paneIdx, placement)
       .map(c => [slotAssistKey(c.kind, c.day, c.start), c])
   );
-  const candidates = (data?.candidates || []).map(row => {
+  return (data?.candidates || []).map(row => {
     const normal = normaliseStudentAwareCandidate(row);
     const local = localBySlot.get(slotAssistKey(normal.kind || kind, normal.day, normal.start)) || {};
     return { ...local, ...normal, pair: local.pair };
-  });
-  return candidates
-    .filter(c => {
-      const cell = slotCellForCandidate(paneIdx, c, c.kind || kind);
-      if (!cell || cell.classList.contains('filled')) return false;
-      return candidateIsValidatedSafe(c);
-    })
-    .sort(compareQuickFixCandidates)[0] || null;
+  }).filter(c => moveTargetIsFree(paneIdx, placement, c));
+}
+
+function bestVisibleQueueCandidate(paneIdx, placement, data) {
+  return emptyMoveCandidates(paneIdx, placement, data).filter(candidateIsValidatedSafe).sort(compareQuickFixCandidates)[0] || null;
 }
 
 function compareFixQueueItems(a, b) {
   return compareQuickFixCandidates(a.candidate, b.candidate);
-}
-
-async function enrichFixQueueItem(item) {
-  const candidate = await enrichMoveCandidate(item.placementId, item.placement, item.candidate);
-  return { ...item, candidate };
 }
 
 function fixQueueCardHtml(item, idx) {
@@ -6261,20 +6270,23 @@ async function refreshFixQueue(boards) {
   // One preview at a time: a burst of up to 18 would fill the server's
   // preview lane and be turned away.
   for (const id of placementIds) {
-    if (RP.fixQueue.cache[id]) continue;
-    const data = await api(`/ops/tw/placements/${id}/slot-candidates/`, { _preview: true });
+    const located = findPlacement(id);
+    if (RP.fixQueue.cache[id] || !located) continue;
+    const data = await readMovesToOffer(located, current);
     if (!current()) return;
     if (data) RP.fixQueue.cache[id] = data;
   }
+  await slotAnalysisBack();
+  if (!current()) return;
 
-  const preliminaryItems = [];
+  const items = [];
   placementIds.forEach(id => {
     const located = findPlacement(id);
     const data = RP.fixQueue.cache[id];
     if (!located || !data) return;
     const candidate = bestVisibleQueueCandidate(located.paneIdx, located.placement, data);
     if (!candidate) return;
-    preliminaryItems.push({
+    items.push({
       placementId: id,
       paneIdx: located.paneIdx,
       label: placementShortLabel(located.placement),
@@ -6283,15 +6295,6 @@ async function refreshFixQueue(boards) {
     });
   });
 
-  preliminaryItems.sort(compareFixQueueItems);
-  const items = [];
-  for (const item of preliminaryItems.slice(0, 12)) {
-    const enriched = await enrichFixQueueItem(item);
-    if (!current()) return;
-    if (candidateIsHardRegression(enriched.candidate)) continue;
-    if (!candidateHasUsefulImprovement(enriched.candidate)) continue;
-    items.push(enriched);
-  }
   items.sort(compareFixQueueItems);
   const seenMoveKeys = new Set();
   const dedupedItems = [];
@@ -6361,6 +6364,16 @@ function previewFixQueueItem(idx) {
   if (sourceCell) sourceCell.scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 
+/* "Apply" waits, too, while the class just previewed is being analysed. */
+function syncFixQueueApply() {
+  const waits = S.slotAssist.deepRepairLoading;
+  document.querySelectorAll('.tws-fix-apply').forEach(button => {
+    button.disabled = waits;
+    if (waits) button.title = SPLIT_MOVE_WORDS.exactIsRunning;
+    else button.removeAttribute('title');
+  });
+}
+
 async function applyFixQueueItem(idx) {
   const item = RP.fixQueue.items[idx];
   if (!item) return;
@@ -6380,12 +6393,7 @@ async function applyFixQueueItem(idx) {
     notify.warning(IS_AR ? 'لم يعد التطبيق السريع متاحاً لهذه الشعبة.' : 'This section is no longer available for quick apply.');
     return;
   }
-  const targetCell = slotCellForCandidate(
-    current.paneIdx,
-    item.candidate,
-    item.candidate.kind || slotKindForPlacement(current.placement)
-  );
-  if (!targetCell || targetCell.classList.contains('filled')) {
+  if (!moveTargetIsFree(current.paneIdx, current.placement, item.candidate)) {
     notify.warning(IS_AR ? 'لم تعد الخانة فارغة. أعد حساب القائمة.' : 'Target slot is no longer empty. Recalculate the queue.');
     return;
   }
@@ -7087,7 +7095,7 @@ function studentBlockerCourseHtml(row) {
     <div class="tws-blocker-main">
       <div class="tws-blocker-title">
         <b>${esc(row.course_code || row.course_key)}</b>
-        <span>${esc(row.course_name || row.course_key || '')}</span>
+        <span title="${esc(row.course_name || row.course_key || '')}">${esc(row.course_name || row.course_key || '')}</span>
       </div>
       <div class="tws-blocker-count"><b>${Number(row.issue_student_count || row.unique_student_count || 0)}</b>${IS_AR ? 'طالب' : 'students'}</div>
     </div>
@@ -7183,10 +7191,11 @@ function renderRpanelCapacity(body) {
     .map(b => api(`/ops/tw/boards/${b.boardId}/capacity/`).then(d => {
       if (d && S.scenarioId === token) RP.capacity[b.boardId] = d;
     }));
+  if (!fetches.length) { _renderCapacityNow(body, boards); return; }
   Promise.all(fetches).then(() => {
-    if (S.scenarioId === token) _renderCapacityNow(body, boards);
+    // Another tab since, or closed: this one is drawn when it is opened again.
+    if (S.scenarioId === token && RP.open && RP.tab === 'capacity') _renderCapacityNow(body, boards);
   });
-  if (!fetches.length) _renderCapacityNow(body, boards);
 }
 function _renderCapacityNow(body, boards) {
   const { courses, totals } = aggregateCapacityCourses(boards);
@@ -7857,6 +7866,7 @@ const PAGE_WORDS = {
   fixPaused: why => (IS_AR ? `أُوقف الحل الموجَّه: ${why}. راجعه يدوياً.` : `Guided fix paused: ${why}. Review manually.`),
   movePaused: why => (IS_AR ? `أُوقف النقل: ${why}. عاينه يدوياً أولاً.` : `Move paused: ${why}. Preview it manually first.`),
   unchecked: IS_AR ? 'لم يثبت أنه آمن' : 'not validated safe',
+  taken: IS_AR ? 'لم تعد الخانة فارغة' : 'the target slot is no longer empty',
   // Students who cannot register a course
   blockers: {
     clash: repairCount('كل الشعب تتعارض', n => `all clash ${n}`),
@@ -10810,7 +10820,7 @@ async function loadElectivesInto(listEl) {
           <label style="display:flex;gap:6px;align-items:center;font-size:var(--text-xs);cursor:pointer;padding:2px 0">
             <input type="checkbox" class="elec-chk" data-ph="${ph.course_code}" data-code="${c.course_code}"${selected.has(c.course_code) ? ' checked' : ''}>
             <span style="font-family:'JetBrains Mono',monospace;font-weight:700">${c.course_code}</span>
-            <span style="color:var(--t3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${c.course_name || ''}</span>
+            <span style="color:var(--t3)">${c.course_name || ''}</span>
           </label>
         `)}
       </div>
@@ -10840,6 +10850,7 @@ function renderBpanel() {
   const body = $('twsBpanelBody');
   const meta = $('twsBpanelMeta');
   if (!body) return;
+  startTab(BP, body, meta);
   if (BP.tab === 'demand') renderBpanelDemand(body, meta);
   else if (BP.tab === 'resources') renderBpanelResources(body, meta);
 }
@@ -10857,10 +10868,10 @@ function renderBpanelDemand(body, meta) {
     .map(b => api(`/ops/tw/boards/${b.boardId}/capacity/`).then(d => {
       if (d && S.scenarioId === token) RP.capacity[b.boardId] = d;
     }));
+  if (!fetches.length) { _renderDemandNow(body, meta, boards); return; }
   Promise.all(fetches).then(() => {
-    if (S.scenarioId === token) _renderDemandNow(body, meta, boards);
+    if (S.scenarioId === token && BP.open && BP.tab === 'demand') _renderDemandNow(body, meta, boards);
   });
-  if (!fetches.length) _renderDemandNow(body, meta, boards);
 }
 function _renderDemandNow(body, meta, boards) {
   const { courses, totals } = aggregateCapacityCourses(boards);
