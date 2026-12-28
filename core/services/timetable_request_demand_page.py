@@ -950,7 +950,8 @@ def _most_short(courses: Sequence[Course], language: str) -> SafeString | str:
     has, in a sentence that opens its sections and who asks for them. A new section is for one
     side of the college, so that side is named where the whole need is on it."""
     first = sorted(courses, key=lambda course: -(course.short or 0))[:2]
-    if not _stands_out([course.short or 0 for course in first]):
+    needs = [course.short or 0 for course in first]
+    if not _stands_out(needs):
         return ""
     course = first[0]
     address = sums_address(department=course.department, course=course.key) + f"#{COURSE_ANCHOR}"
@@ -963,7 +964,7 @@ def _most_short(courses: Sequence[Course], language: str) -> SafeString | str:
         "short_most",
         language,
         course=name,
-        seats=copy.seats_text(course.short, language),
+        seats=copy.seats_text(needs[0], language),
         sections=copy.in_sections(len(full), language),
     )
 
