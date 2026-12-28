@@ -18,9 +18,13 @@ All of this is about the timetable split view (#456).
 - **"Apply" asks the exact analysis about that very move first.** If the class has not been
   analysed yet, this can take some seconds. When somebody would lose a course, the move is not made
   and the next best time is offered. When there is no answer, or the timetable has changed
-  meanwhile, nothing is moved either. The page says why. A move that the analysis cannot judge, for
-  example for want of time or of a room, is made for what the server has said it does to the
-  students.
+  meanwhile, nothing is moved either. The page says why.
+- **The page says when a move could not be fully checked.** The analysis cannot judge every move:
+  there are too many students, there is no time left, or no room. Such a move is still made, for
+  what the server has said it does to the students. A line on the offer says so as soon as the page
+  knows it. After "Apply" the message is a warning with the reason, and the same words stay above
+  the tabs "Issues" and "Selection" until the timetable changes again. A move that was checked has
+  no such note.
 - **The guided fix no longer says no too early.** It says "Building a guided fix..." until the
   exact analysis of the class is back, and the fix queue waits for it, too. Then the answer comes,
   also when the analysis failed. A time where the analysis finds that somebody would lose a course

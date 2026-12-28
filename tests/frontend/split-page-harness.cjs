@@ -54,7 +54,7 @@ async function open(language = 'en', { page = read(PAGE), template = read(TEMPLA
   const html = inLanguage(template.replace(/{% include "core\/partials\/timetable_own_time.html" %}/, () => read(OWN_TIME)), arabic).replace(/{% block (?:title|main_padding) %}[\s\S]*?{% endblock %}/g, '').replace(/<script[\s\S]*?<\/script>/g, '').replace(/{%[\s\S]*?%}/g, '').replace(/{{[\s\S]*?}}/g, '');
   const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://split.test/timetable-workspace/split/', pretendToBeVisual: true });
   const w = dom.window, d = w.document;
-  const h = { w, d, arabic, notices: [], asked: [], passed: new Map(), errors: [], sent: [], agrees: true, busy: 0, held: 0, ...started(),
+  const h = { w, d, arabic, notices: [], told: [], asked: [], passed: new Map(), errors: [], sent: [], agrees: true, busy: 0, held: 0, ...started(),
     on: (address, answer) => h.answers.unshift([address, typeof answer === 'function' ? answer : () => answer]),
     // Keeps back the answers of an address: each question it was asked, to be answered by
     // `give`, with an answer or, as with `on`, what makes one of the question.
@@ -69,7 +69,12 @@ async function open(language = 'en', { page = read(PAGE), template = read(TEMPLA
   w.addEventListener('error', event => h.errors.push(event.error));
   Object.assign(d.documentElement, { lang: language, dir: arabic ? 'rtl' : 'ltr' });
   Object.assign(w, { LANGUAGE_CODE: language, djCsrfToken: 'token', INITIAL_SCENARIO: '1', INITIAL_BOARD: '', DEFAULT_YEAR: '1448', DEFAULT_TERM: '2' });
-  w.notify = Object.fromEntries(['success', 'warning', 'error', 'info'].map(kind => [kind, text => h.notices.push(String(text))]));
+  // `notices` has each line of a notice, `told` its kind and its lines.
+  w.notify = Object.fromEntries(['success', 'warning', 'error', 'info'].map(kind => [kind, (text, more) => {
+    const lines = [text, ...(more ? [more] : [])].map(String);
+    h.notices.push(...lines);
+    h.told.push([kind, ...lines]);
+  }]));
   // What was on the page between two looks counts too, such as "Loading…".
   const passed = (el, holder, text) => { if (text?.trim() && !['script', 'style'].includes(el.localName)) h.passed.set(`${holder} ${text}`, [el, holder, text]); };
   const added = (nodes, parent) => {
@@ -144,6 +149,11 @@ async function rest(h) {
   }
 }
 
+/* The exact analysis of a class could not judge any of its times, and why. */
+const notJudged = why => (...asked) => {
+  const answer = nothingAgainst(...asked);
+  return { ...answer, candidates: answer.candidates.map(row => ({ ...row, metrics: {}, ...why })) };
+};
 /* Every screen: `look(name)` is called with the page as it then stands. */
 const RP_TABS = ['issues', 'students', 'capacity', 'selection'];
 const field = (h, id, value) => { h.$(`#${id}`).value = value; };
@@ -530,6 +540,11 @@ const PANEL_SCREENS = {
     h.on(/\/move\/$/, NO_ANSWER);
     await again('a time, not saved');
     h.answers.shift();
+    await guide('a time that could not be judged', ACTIONS[1], () => h.on(/\/repair\/analyse\/$/, notJudged({ solver_status: 'too_large' })));
+    await h.click('#twsApplyGuidedFix');
+    look('a time that could not be judged, applied');
+    h.answers.shift();
+    await h.click('#twsUndo');
     await again('a time, applied');
     h.S.selectedPlacementId = 14;
     await guide('a room', ACTIONS[4]);
@@ -565,6 +580,15 @@ const PANEL_SCREENS = {
     analyses[0].give(NO_ANSWER);
     await rest(h);
     look('a move without an answer');
+    for (const why of [{ solver_status: 'unknown' }, { rejection_reasons: [{ code: 'NO_POLICY_CLEAN_ROOM' }] }, { solver_status: 'data_unavailable' }, { solver_status: 'too_large' }]) {
+      h.on(ANALYSE, notJudged(why));
+      await h.click('.tws-fix-preview');
+      look(`a move that could not be judged: ${JSON.stringify(why)}`);
+      h.answers.shift();
+    }
+    await h.click('.tws-fix-apply');
+    look('a move that could not be judged, made');
+    await h.click('#twsUndo');
     const loses = answer => ({ ...answer, candidates: answer.candidates.map(row => ({ ...row, metrics: { exact_repair: { enabled: true, existing_lost: 2 } } })) });
     for (const [name, extra, answer] of [['worse', { student_outcome: outcome(4) }], ['not proven', { student_outcome: null }], ['its time is blocked', { day: 'THU', start: '16:00', end: '17:15' }],
       ['refused by its analysis', {}, (...asked) => loses(nothingAgainst(...asked))],

@@ -258,9 +258,10 @@ const RP = {
     cache: {},
     unread: {}, // how often a class gave no answer
     items: [],
-    exact: {}, // by class, what the exact analysis has against its times (keepExactVerdicts)
+    exact: {}, // by class, what the exact analysis has found of its times (keepExactVerdicts)
     changing: 0, // writes under way that may change the timetable (lastLook)
     applying: false,
+    unjudgedMove: null, // the suggested move just made, if it could not be fully checked
   },
   builder: {
     token: 0,
@@ -415,7 +416,8 @@ async function previewFetch(url, options, { kind = '', debounce = false } = {}) 
 
    `_search`: a POST that only looks for something. Any other may change the
    timetable: once it is back, what the exact analysis has found counts no
-   more, nor does what was asked for meanwhile. */
+   more, nor does what was asked for meanwhile. Once it is made, the note
+   about the move before it goes as well. */
 async function api(url, opts = {}, onError = null) {
   const { _copyToken, _preview, _search, _worded, ...requestOptions } = opts;
   const writes = !['GET', 'HEAD'].includes((opts.method || 'GET').toUpperCase());
@@ -481,7 +483,9 @@ async function api(url, opts = {}, onError = null) {
       else if (failure && !failure.ended && !_worded && !opts._quiet) REQUEST_FAILURE.say(msg, writes);
       return null;
     }
-    return await r.json();
+    const answer = await r.json();
+    if (changes) keepUnjudgedMove(null);
+    return answer;
   } catch (e) {
     console.error(e);
     const failure = REQUEST_FAILURE?.read(null, null, e);
@@ -490,7 +494,7 @@ async function api(url, opts = {}, onError = null) {
     return null;
   } finally {
     if (writes) { COPY_ACTIVITY.writes--; syncCopyScenarioControl(); }
-    if (changes) { RP.fixQueue.changing -= 1; RP.fixQueue.exact = {}; }
+    if (changes) { RP.fixQueue.changing -= 1; forgetExactVerdicts(); }
   }
 }
 
@@ -676,7 +680,7 @@ function activePlanFilter() {
 // The exact analysis leaves out what the lens hides: what it found counts for that lens only.
 function setPlanLens(plan) {
   S.planLens.active = plan;
-  RP.fixQueue.exact = {};
+  forgetExactVerdicts();
 }
 
 function sectionLensForPlacement(placement) {
@@ -3759,7 +3763,8 @@ async function loadSplitScenario() {
   RP.fixQueue.cache = {};
   RP.fixQueue.unread = {};
   RP.fixQueue.items = [];
-  RP.fixQueue.exact = {};
+  forgetExactVerdicts();
+  keepUnjudgedMove(null);
   RP.fixQueue.token += 1;
   RP.builder.token += 1;
   RP.builder.resolverToken += 1;
@@ -4023,6 +4028,7 @@ async function loadSplitPane(idx) {
         student_impact: cdata.student_impact || {} }
     : {};
   renderPane(currentIndex);
+  showUnjudgedMove();
   if (S.createAssist.active) paintCreateSectionTargets();
   if (activeSplitSearch()) refreshSplitSearch();
   return !!cdata;
@@ -4675,6 +4681,8 @@ async function movePlacementToSlot({
   // suppression applied to routine success toasts. Only a rollback leg sets
   // this false, since it restores the prior position and already reports an error.
   reportBackstop = true,
+  // A suggested move that could not be fully checked: what to say of it.
+  unjudged = '',
 }) {
   const located = findPlacement(placementId);
   if (!located) { notify.error(IS_AR ? 'تعذر تحديد الموقع' : 'Source placement not found'); return null; }
@@ -4725,6 +4733,7 @@ async function movePlacementToSlot({
     S.redoStack = [];
     updateUndoRedoButtons();
   }
+  if (unjudged) keepUnjudgedMove({ placementId, day, start, end, unjudged });
 
   const v = data.validation || {};
   if (notifyResult) {
@@ -4768,7 +4777,7 @@ function canBundleCandidate(candidate) {
   );
 }
 
-async function applyCandidateMove({ placementId, targetPaneIdx, sourcePaneIdx, candidate, day, start, end, room, auto = false }) {
+async function applyCandidateMove({ placementId, targetPaneIdx, sourcePaneIdx, candidate, day, start, end, room, auto = false, unjudged = '' }) {
   const scenarioHistory = S.undoStack;
   const located = findPlacement(placementId);
   if (!located) return null;
@@ -4815,6 +4824,7 @@ async function applyCandidateMove({ placementId, targetPaneIdx, sourcePaneIdx, c
     clearAssist: !pair,
     notifyResult: !auto && !pair,
     recordUndo: !pair,
+    unjudged,
   });
   if (!first) return null;
 
@@ -5234,7 +5244,7 @@ async function refreshBoardsSummary() {
   RP.fixQueue.cache = {};
   RP.fixQueue.unread = {};
   RP.fixQueue.items = [];
-  RP.fixQueue.exact = {};
+  forgetExactVerdicts();
   RP.fixQueue.token += 1;
   RP.builder.token += 1;
   RP.builder.resolverToken += 1;
@@ -5581,6 +5591,7 @@ function renderRpanel() {
   else if (RP.tab === 'capacity') renderRpanelCapacity(body);
   else if (RP.tab === 'repair') renderRpanelRepair(body);
   else if (RP.tab === 'selection') renderRpanelSelection(body);
+  showUnjudgedMove();
 }
 
 /* Opened first and turned to its tab after that, the panel would ask the server for the
@@ -6147,7 +6158,8 @@ function guidedResolverHtml(placement) {
       <span><b>${after}</b> ${IS_AR ? 'بعد' : 'after'}</span>
       <span><b>${safeHtml`${saidHtml(repairCode(saved > 0 ? `-${saved}` : `${saved}`))}`}</b> ${IS_AR ? 'الطلاب' : 'students'}</span>
     </div>
-    ${tags.length ? `<div class="tws-fix-tags">${tags.map(tag => `<span>${esc(tag)}</span>`).join('')}</div>` : ''}`;
+    ${tags.length ? `<div class="tws-fix-tags">${tags.map(tag => `<span>${esc(tag)}</span>`).join('')}</div>` : ''}
+    ${safeHtml`${unjudgedHtml(resolver.placementId, moveTime(c))}`}`;
   }
   return `<div class="tws-guided-resolver ready">
     <div class="tws-guided-head"><b>${IS_AR ? 'الحل الموجَّه' : 'Guided resolver'}</b><span>${esc(resolver.mode === 'room' ? (IS_AR ? 'القاعة' : 'room') : (IS_AR ? 'الوقت' : 'time'))}</span></div>
@@ -6168,7 +6180,7 @@ async function applyGuidedResolver() {
   if (!resolver || resolver.status !== 'ready' || resolver.applying) return;
   resolver.applying = true;
   if (RP.open && RP.tab === 'selection') renderRpanel();
-  let ok = false;
+  let ok = false, unjudged = '';
   if (resolver.mode === 'room') {
     const data = await applyRoomCandidate(resolver.placementId, resolver.room, resolver.slot);
     ok = data !== null;
@@ -6186,6 +6198,7 @@ async function applyGuidedResolver() {
       if (RP.open && RP.tab === 'selection') renderRpanel();
       return;
     }
+    unjudged = unjudgedSaid(placementId, moveTime(candidate));
     const located = findPlacement(placementId);
     const roomCode = resolver.room?.room_code && roomCodeKey(resolver.room.room_code) !== roomCodeKey(located.placement.room)
       ? resolver.room.room_code
@@ -6197,6 +6210,7 @@ async function applyGuidedResolver() {
       candidate,
       room: roomCode,
       auto: true,
+      unjudged,
     });
     ok = !!data;
   }
@@ -6204,7 +6218,7 @@ async function applyGuidedResolver() {
     const needsGuidedToast = resolver.mode === 'time';
     RP.builder.activeAction = null;
     RP.builder.resolver = null;
-    if (needsGuidedToast) notify.success(IS_AR ? 'طُبِّق الحل الموجَّه' : 'Guided fix applied');
+    if (needsGuidedToast) sayMoveMade(IS_AR ? 'طُبِّق الحل الموجَّه' : 'Guided fix applied', unjudged);
   } else if (RP.builder.resolver) {
     RP.builder.resolver.applying = false;
     if (RP.open && RP.tab === 'selection') renderRpanel();
@@ -6265,36 +6279,74 @@ function moveTargetIsFree(paneIdx, placement, candidate) {
 
 const moveTime = candidate => `${candidate.day}|${candidate.start}`;
 
-/* What the exact analysis has against a time: someone would lose a course there, or a rule
-   of the timetable refuses it. That nobody gains is nothing against it, for the clash is gone
-   all the same; nor is a time it could not judge: too many students, no time left, or no room
-   to put the class in. */
+/* What the exact analysis says of a time. It has something `against` it when someone would
+   lose a course there, or a rule of the timetable refuses it. That nobody gains is nothing
+   against it, for the clash is gone all the same; nor is a time it could not judge: too many
+   students, no time left, or no room to put the class in. That one is `unjudged`: the
+   sentence with which the page says so. */
 const ONLY_FOR_WANT_OF_A_ROOM = ['NO_POLICY_CLEAN_ROOM', 'LOCK_RESPECT'];
-function exactReasonAgainst(row) {
-  const { worse } = PAGE_WORDS;
+function exactVerdict(row) {
+  const { worse, unjudged } = PAGE_WORDS;
+  const refusals = (row.rejection_reasons || []).map(({ code }) => code);
   const lost = Number(candidateExactRepair(row)?.existing_lost || 0);
-  if (lost > 0) return worse.lost(lost);
-  const refused = row.solver_status === 'infeasible' || (row.rejection_reasons || []).some(({ code }) => !ONLY_FOR_WANT_OF_A_ROOM.includes(code));
-  return refused ? worse.noExact : '';
+  const refused = row.solver_status === 'infeasible' || refusals.some(code => !ONLY_FOR_WANT_OF_A_ROOM.includes(code));
+  const against = lost > 0 ? worse.lost(lost) : refused ? worse.noExact : '';
+  return against || candidateExactRepairSolved(row) ? { against } : { against, unjudged: unjudged(refusals[0] || row.solver_status) };
 }
 
-/* Kept from an analysis of one class: by time, what it has against moving the class there, or
-   ''. An option that moves a second class as well says nothing of moving this one alone. What
-   was found before stays where this analysis could not judge the time. */
+/* Kept from an analysis of one class: by time, what it says of moving the class there. An
+   option that moves a second class as well says nothing of moving this one alone. What was
+   found before stays where this analysis could not judge the time. */
 function keepExactVerdicts(exact, placementId, data) {
   const before = exact[placementId];
   const verdicts = (data.candidates || []).filter(row => !row.metrics?.generation?.partner).map(row => {
     const time = moveTime({ day: row.day, start: row.start_time });
-    return [time, exactReasonAgainst(row) || (candidateExactRepairSolved(row) ? '' : before?.[time] || '')];
+    const verdict = exactVerdict(row), known = before?.[time];
+    return [time, verdict.unjudged && known && !known.unjudged ? known : verdict];
   });
   exact[placementId] = Object.fromEntries(verdicts);
+  sayUnjudged();
+}
+function forgetExactVerdicts() {
+  RP.fixQueue.exact = {};
+  sayUnjudged();
 }
 
 /* '' for a class that has not been analysed since the timetable changed. In one that has, a
    time the analysis says nothing of (it has a limit) is not safe either. */
 function exactVerdictAgainst(placement, candidate) {
   const verdicts = RP.fixQueue.exact[placement.id];
-  return verdicts ? verdicts[moveTime(candidate)] ?? PAGE_WORDS.unchecked : '';
+  return verdicts ? verdicts[moveTime(candidate)]?.against ?? PAGE_WORDS.unchecked : '';
+}
+
+/* ── A suggested move that could not be fully checked ──────────
+   Before the press its offer has a line that says so, as soon as the page knows; empty, it is
+   not seen (the style sheet). */
+const unjudgedSaid = (placementId, time) => RP.fixQueue.exact[placementId]?.[time]?.unjudged || '';
+const unjudgedHtml = (placementId, time) => safeHtml`<div class="tws-unjudged" data-placement-id="${placementId}" data-time="${time}">${unjudgedSaid(placementId, time)}</div>`;
+function sayUnjudged() {
+  document.querySelectorAll('.tws-unjudged').forEach(line => { line.textContent = unjudgedSaid(line.dataset.placementId, line.dataset.time); });
+}
+
+/* After the press it is said with the notice that the move is made. That is gone in seconds,
+   so it stays above the tabs where such moves are made, too: until the timetable changes, and
+   while the class stands there. An offer on the screen speaks for itself. */
+function sayMoveMade(text, unjudged) {
+  if (unjudged) notify.warning(text, unjudged);
+  else notify.success(text);
+}
+function keepUnjudgedMove(move) {
+  RP.fixQueue.unjudgedMove = move;
+  showUnjudgedMove();
+}
+function showUnjudgedMove() {
+  const strip = $('twsUnjudgedMove');
+  if (!strip) return;
+  const { placementId, day, start, end, unjudged } = RP.fixQueue.unjudgedMove || {};
+  const placement = unjudged && findPlacement(placementId)?.placement;
+  const shown = placement && placement.day === day && placement.start_time === start
+    && ['issues', 'selection'].includes(RP.tab) && !document.querySelector('.tws-guided-resolver');
+  strip.innerHTML = shown ? safeHtml`<b>${saidHtml(PAGE_WORDS.moved(placementShortLabel(placement), SPLIT_MOVE_WORDS.when(day, start, end)))}</b> ${unjudged}` : '';
 }
 
 /* The exact analysis of a class that need not be selected, unless there is one already.
@@ -6312,7 +6364,7 @@ async function judgeMoves({ placement, paneIdx }) {
 
 /* Before one press makes a move: what the exact analysis has against that very move. If its
    class has not been analysed, that comes first and takes a while, in which the timetable can
-   change. A time the analysis could not judge has nothing against it (exactReasonAgainst).
+   change. A time the analysis could not judge has nothing against it (exactVerdict).
    Answers what to say when the move is not made (`paused` puts the reason into a sentence), or ''. */
 async function lastLook(placementId, candidate, paused) {
   const { exact } = RP.fixQueue;
@@ -6380,6 +6432,7 @@ function fixQueueCardHtml(item, idx) {
     </div>
     ${tagHtml}
     <div class="tws-fix-evidence">${safeHtml`${saidHtml(splitSlotDetail(c))}`}</div>
+    ${safeHtml`${unjudgedHtml(item.placementId, moveTime(c))}`}
     <div class="tws-fix-card-actions">
       <button type="button" class="tws-mini-action tws-fix-preview" data-fix-idx="${idx}">${IS_AR ? 'معاينة' : 'Preview'}</button>
       <button type="button" class="tws-mini-action tws-fix-apply" data-fix-idx="${idx}">${IS_AR ? 'تطبيق' : 'Apply'}</button>
@@ -6553,6 +6606,7 @@ async function applyFixQueueItem(idx) {
     rejudgeFixQueue();
     return;
   }
+  const unjudged = unjudgedSaid(item.placementId, moveTime(item.candidate));
   const { paneIdx } = findPlacement(item.placementId);
   const result = await applyCandidateMove({
     placementId: item.placementId,
@@ -6560,10 +6614,10 @@ async function applyFixQueueItem(idx) {
     sourcePaneIdx: paneIdx,
     candidate: item.candidate,
     auto: true,
+    unjudged,
   });
   if (result) {
-    const when = SPLIT_MOVE_WORDS.when(item.candidate.day, item.candidate.start, item.candidate.end);
-    notify.success(IS_AR ? `نُقلت ${ltrIsolate(item.label)} إلى ${when}` : `Applied ${item.label} to ${when}`);
+    sayMoveMade(PAGE_WORDS.moved(item.label, SPLIT_MOVE_WORDS.when(item.candidate.day, item.candidate.start, item.candidate.end)), unjudged);
     await refreshBoardsSummary();
   }
 }
@@ -8024,6 +8078,17 @@ const PAGE_WORDS = {
   moveAgainst: why => (IS_AR ? `أُوقف النقل: ${why}.` : `Move paused: ${why}.`),
   movesUnread: why => `${IS_AR ? 'تعذّر فحص بعض النقلات.' : 'Some moves could not be checked.'} ${SPLIT_MOVE_WORDS.evidence(why)}`,
   moveUnread: why => `${IS_AR ? 'تعذّر فحص النقلة، فلم تُنفَّذ.' : 'The move could not be checked, so it was not made.'} ${SPLIT_MOVE_WORDS.evidence(why)}`,
+  moved: (label, when) => (IS_AR ? `نُقلت ${ltrIsolate(label)} إلى ${when}` : `Applied ${label} to ${when}`),
+  /* A suggested move that the exact analysis could not judge. With why, for the answers of the
+     server that say something to a planner; in Arabic in the repair panel's words. */
+  unjudged: state => {
+    const outOfTime = IS_AR ? 'انتهى الوقت' : 'time ran out', noRoom = IS_AR ? 'لا توجد قاعة متاحة بلا تعارض' : 'no clean room is available';
+    const why = {
+      too_large: IS_AR ? 'الطلاب المتأثرون أكثر من حد الحساب' : 'too many students are affected',
+      budget_exhausted: outOfTime, unknown: outOfTime, NO_POLICY_CLEAN_ROOM: noRoom, LOCK_RESPECT: noRoom,
+    }[state];
+    return `${IS_AR ? 'تعذّر فحص هذه النقلة فحصاً كاملاً' : 'This move could not be fully checked'}${why ? `: ${why}` : ''}.`;
+  },
   changed: IS_AR ? 'تغيّر الجدول المعروض في هذه الأثناء' : 'the timetable on the screen has changed meanwhile',
   noStudents: IS_AR ? 'لا أعداد طلاب محفوظة لهذا الجدول.' : 'This timetable holds no student numbers.',
   unchecked: IS_AR ? 'لم يثبت أنه آمن' : 'not validated safe',

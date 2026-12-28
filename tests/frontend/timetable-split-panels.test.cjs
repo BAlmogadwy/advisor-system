@@ -7,15 +7,9 @@
    On the whole page, against the pretend server (split-page-server.cjs). */
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { open } = require('./split-page-harness.cjs');
-const { ACTIONS, answerTo, CAPACITY, NO_ANSWER, nothingAgainst, outcome, QUICK_TIMES, refusal, ROOMS, TIMES } = require('./split-page-server.cjs');
-
-const page = async t => {
-  const h = await open();
-  t.after(() => { h.w.close(); assert.deepEqual(h.errors, []); });
-  return h;
-};
-const texts = (h, selector) => [...h.d.querySelectorAll(selector)].map(one => one.textContent.replace(/\s+/g, ' ').trim());
+const { ACTIONS, answerTo, CAPACITY, NO_ANSWER, outcome, QUICK_TIMES, refusal, ROOMS, TIMES } = require('./split-page-server.cjs');
+const { analysed, ANALYSE, ANALYSED, analysis, box, BUILDING, BY_A_RULE, fix, giveAll, helping, LOSES, moves, NO_ROOM, NOBODY_GAINS, NOTHING, notSolved,
+  offer, OFFERED, only10, OUTCOMES, outcomesOf, page, ROOM_TAKEN, texts, when } = require('./split-offers.cjs');
 
 /* What only one tab draws. A panel reads as its open tab and whose lists it shows. */
 const SIDE = { issues: '.tws-issue', students: '.tws-blocker-course', capacity: '.tws-cap-row', selection: '.tws-sel-field' };
@@ -24,7 +18,6 @@ const reads = (h, bar, body, own) => [h.$(`${bar}.active`).dataset.tab, ...Objec
 const side = h => reads(h, '.tws-rpanel-tab', '#twsRpanelBody', SIDE);
 const low = h => [...reads(h, '.tws-bpanel-tab', '#twsBpanelBody', LOW), h.$('#twsBpanelMeta').textContent];
 const lower = async (h, tab) => { h.w.setBpanelTab(tab); await h.rest(); };
-const giveAll = async (h, asked, answer) => { asked.splice(0).forEach(one => one.give(answer)); await h.rest(); };
 
 test('a class pressed while the side panel is closed on Capacity: it opens with the class', async t => {
   const h = await page(t);
@@ -101,44 +94,10 @@ test('bottom panel: a late table is drawn under its own tab only, and so is the 
 
 /* The guided fix. The first of the two classes of ACTIONS[1] is CS112 S1 (10), the
    second CS163 S1 (12). One read has what each time of a class does to the students. */
-const OUTCOMES = /\/placements\/(\d+)\/student-outcome-candidates\/$/, ANALYSE = /\/repair\/analyse\/$/;
-const outcomesOf = id => new RegExp(`/placements/${id}/student-outcome-candidates/$`);
-const when = one => `${one.day} ${one.start}`;
-const NOTHING = { ok: true, candidates: [] };
-// As many students as said are better off at these times, and nobody at the others.
-const helping = times => (_h, _found, { candidates }) => ({ ok: true, candidates: candidates.map(one => ({ ...one, critical_count: 0, student_outcome: outcome(-(times[when(one)] || 0)) })) });
-/* The exact analysis of a class: it judges every time, and has nothing against any but what
-   is said here of some. `null`: nothing at all about that time. */
-const ANALYSED = nothingAgainst;
-const analysis = times => (h, found, body) => {
-  const answer = nothingAgainst(h, found, body);
-  const rows = answer.candidates.map(row => {
-    const said = times[row.candidate_id];
-    if (!said) return said === null ? null : row;
-    const { exact, ...others } = said;
-    return { ...row, metrics: exact ? { exact_repair: { enabled: true, ...exact } } : {}, ...others };
-  });
-  return { ...answer, candidates: rows.filter(Boolean) };
-};
-const LOSES = { exact: { existing_lost: 3 } }, NOBODY_GAINS = { exact: { existing_lost: 0, blocked_recovered: 0 } };
-const notSolved = solver_status => ({ exact: { solver_status }, status: 'not_solved', solver_status });
-const rejected = code => ({ status: 'rejected_before_solver', solver_status: 'not_run_readonly_phase', rejection_reasons: [{ code, message: 'Why' }] });
-const BY_A_RULE = rejected('TIME_OR_INSTRUCTOR_CONFLICT'), NO_ROOM = rejected('NO_POLICY_CLEAN_ROOM'), ROOM_TAKEN = rejected('LOCK_RESPECT');
-
-const FIX = 'Fix time clash on Term 2', NO_TIME = /^No automatically applicable improving empty slot is visible/;
-const analysed = asked => asked.map(one => one.body.placement_id);
+const NO_TIME = /^No automatically applicable improving empty slot is visible/;
 const judgedFor = h => h.sent.flatMap(([url]) => OUTCOMES.exec(url)?.slice(1).map(Number) ?? []);
-const box = h => [h.$('.tws-guided-resolver')?.classList[1], h.$('.tws-guided-detail')?.textContent];
-const BUILDING = ['loading', 'Building a guided fix...'];
-const offer = h => [box(h)[0], ...texts(h, '.tws-guided-steps span').slice(0, 2).map(text => text.replace(/^1Select |^2.*?(?=[A-Z]{3} \d)/, ''))];
-const OFFERED = ['ready', 'CS112 S1', 'MON 10:30-11:45'];
 const marks = h => h.d.querySelectorAll('.tws-pane .cell[data-slot-assist-key]').length;
 const target = h => [...h.d.querySelectorAll('.tws-pane .cell.assist-preview')].map(cell => when(cell.dataset));
-const moves = h => h.sent.filter(([url]) => url.endsWith('/move/')).map(([url, body]) => [Number(url.match(/\d+/)[0]), body.day, body.start_time]);
-const fix = async (h, action = FIX) => {
-  await h.tab('issues');
-  await h.click([...h.d.querySelectorAll('.tws-builder-action')].find(one => one.textContent.includes(action)));
-};
 
 for (const [how, answer, asked] of [['is back', ANALYSED, []], ['has failed', NO_ANSWER, [10]]]) {
   test(`guided fix: the time is offered once the analysis of its class ${how}`, async t => {
@@ -803,8 +762,7 @@ test('fix queue: a time blocked by hand goes, and one opened again comes, withou
   assert.equal(judgedFor(h).length, read);
 });
 
-// One class with two times to offer.
-const only10 = h => { h.on(outcomesOf(10), helping({ 'MON 10:30': 9, 'TUE 14:30': 5 })); h.on(outcomesOf(12), NOTHING); h.on(outcomesOf(40), NOTHING); };
+// What the queue offers of `only10`.
 const FIRST = ['CS112 S1 MON 10:30-11:45'], SECOND = ['CS112 S1 TUE 14:30-15:45'];
 
 const applyButton = h => [h.$('.tws-fix-apply').textContent, h.$('.tws-fix-apply').disabled], READY = ['Apply', false];
@@ -982,7 +940,7 @@ test('fix queue: a time that the analysis after its preview turns down is not ap
   await h.click('.tws-fix-apply');
   assert.deepEqual([moves(h), h.notices, cards(h)], [[], ['Move paused: would lose 3 existing courses.'], SECOND]);
   // The last analysis that has judged the time counts.
-  for (const [found, shown] of [[notSolved('unknown'), SECOND], [NOBODY_GAINS, FIRST], [notSolved('unknown'), FIRST], [LOSES, SECOND]]) {
+  for (const [found, shown] of [[notSolved('unknown'), SECOND], [NOBODY_GAINS, FIRST], [notSolved('unknown'), FIRST], [BY_A_RULE, SECOND]]) {
     h.on(ANALYSE, analysis({ 'MON 10:30': found }));
     await h.click('.tws-fix-preview');
     await h.tab('issues');

@@ -64,6 +64,9 @@ PRETEND = (
     },
     fresh: async () => {
       closeModal(); closeDrawer(); clearCreateSectionAssist();
+      while (held.answers.length > made.started().answers.length) held.answers.shift();
+      forgetExactVerdicts(); keepUnjudgedMove(null);
+      RP.builder.activeAction = RP.builder.resolver = null;
       // As with Esc, which also ends the question a window asks.
       document.querySelectorAll('dialog[open]').forEach(one => { one.dispatchEvent(new Event('cancel', { cancelable: true })); one.close(); });
       document.querySelectorAll('details[open]:is(.tws-presets, .tws-shortcuts)').forEach(one => { one.open = false; });
@@ -83,6 +86,16 @@ PRETEND = (
       }
     },
     pick: async id => { press(`.tws-pane .cell[data-placement-id="${id}"]`); await tab('selection'); },
+    // The exact analysis cannot judge the times of a class.
+    notJudged: () => held.answers.unshift([/\\/repair\\/analyse\\/$/, (...asked) => {
+      const answer = made.nothingAgainst(...asked);
+      return { ...answer, candidates: answer.candidates.map(row => ({ ...row, metrics: {}, solver_status: 'too_large' })) };
+    }]),
+    // The class 10 stands where a move that could not be judged has put it.
+    movedUnjudged: () => {
+      const { day, start_time: start, end_time: end } = findPlacement(10).placement;
+      keepUnjudgedMove({ placementId: 10, day, start, end, unjudged: PAGE_WORDS.unjudged('too_large') });
+    },
     place: code => { toggleSidebar(true); press(`.tws-sec-item[data-code="${code}"]`); },
     patterns: () => chooseEnglishSplitCreate(
       { ...createPayloadFromBudgetRow(made.BUDGET.find(row => row.course_code === 'ENG102')), programme_term: null }),
@@ -101,6 +114,11 @@ SCREENS = {
     "a protected class": "await pick(19)",
     "issues": "await tab('issues')",
     "a guided fix": "await beginGuidedAction(MADE_UP.ACTIONS[1]); await tab('selection', '.tws-guided-resolver.ready')",
+    "a move not judged": "notJudged(); await tab('issues'); press('.tws-fix-preview'); await tab('issues')",
+    "a guided fix, not judged": """notJudged(); await beginGuidedAction(MADE_UP.ACTIONS[1]);
+      await tab('selection', '.tws-guided-resolver.ready')""",
+    "issues, moved unjudged": "movedUnjudged(); await tab('issues')",
+    "a class moved unjudged": "movedUnjudged(); await pick(10)",
     "students": "await tab('students')",
     "capacity": "await tab('capacity')",
     "demand": "await tab('demand')",
@@ -205,6 +223,9 @@ FAULTS = r"""name => {
     if (!/flex|grid/.test(getComputedStyle(code.parentElement).display)) return;
     if ((/\s$/.test(code.previousSibling?.data || '') && beside(code.previousSibling)) || (/^\s/.test(code.nextSibling?.data || '') && beside(code.nextSibling))) bad.push(`${say(code.parentElement.textContent)} loses its spaces`);
   });
+  // What does not wrap in there is not cut, but out of sight.
+  const side = document.getElementById('twsRpanelBody');
+  if (side.scrollWidth > side.clientWidth + 1) bad.push('the side panel scrolls sideways');
   // Stretched, a box to tick takes the room of the name beside it.
   if ([...root.querySelectorAll('input[type="checkbox"], input[type="radio"]')].some(box => box.offsetWidth > box.offsetHeight + 4)) bad.push('a wide box to tick');
   SEEN.set(said, name);
