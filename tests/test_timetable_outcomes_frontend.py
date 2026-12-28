@@ -23,6 +23,8 @@ def test_timetable_outcome_frontend_regressions() -> None:
             "tests/frontend/timetable-split-lock.test.cjs",
             "tests/frontend/timetable-split-locked-room.test.cjs",
             "tests/frontend/timetable-split-fix-queue.test.cjs",
+            "tests/frontend/timetable-split-panels.test.cjs",
+            "tests/frontend/timetable-split-unjudged.test.cjs",
             "tests/frontend/timetable-copy.test.cjs",
             "tests/frontend/timetable-course-editor.test.cjs",
             "tests/frontend/timetable-meeting-pattern.test.cjs",
@@ -54,10 +56,10 @@ def test_timetable_outcome_frontend_regressions() -> None:
         capture_output=True,
         text=True,
         encoding="utf-8",
-        # Twenty-five jsdom files with the workspace's dialogs; a shared CI runner
-        # takes several times a laptop's ~20 s. The suite's own failures fail
-        # the test; this only stops a hung run.
-        timeout=240,
+        # A guard against a hung run, not a budget: the suites' own failures fail
+        # the test. On a CI runner, three files at a time, they took 166 s before
+        # the last file came (2026-12-28); here, also three at a time, 113 s now.
+        timeout=360,
         check=False,
     )
     assert result.returncode == 0, result.stdout + result.stderr

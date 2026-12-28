@@ -4,8 +4,8 @@ answers the page in place of the server).
 
 In the wide font, in both languages and themes, on three widths of the window, and in Arabic
 in the page's own letters, too: no text over another, no code or time in two pieces, no time
-range the wrong way round, and in Arabic no text cut off, but on the small cards. The repair
-panel has its own test (test_timetable_split_repair_browser.py).
+range the wrong way round, and no text cut off, but on the small cards. The repair panel has
+its own test (test_timetable_split_repair_browser.py).
 """
 
 from __future__ import annotations
@@ -53,6 +53,9 @@ PRETEND = (
     return new Response(JSON.stringify(said), { headers: { 'Content-Type': 'application/json' } });
   };
   const press = selector => document.querySelector(selector).click();
+  // What only one tab draws.
+  const OWN = { issues: '.tws-fix-card', students: '.tws-blocker-course', capacity: '.tws-cap-row', selection: '.tws-sel-field',
+    demand: '#twsBpanelBody tfoot', resources: '#twsBpanelBody .section-head' };
   Object.assign(window, {
     press,
     // At rest: twice without a question to the server.
@@ -61,6 +64,9 @@ PRETEND = (
     },
     fresh: async () => {
       closeModal(); closeDrawer(); clearCreateSectionAssist();
+      while (held.answers.length > made.started().answers.length) held.answers.shift();
+      forgetExactVerdicts(); keepUnjudgedMove(null);
+      RP.builder.activeAction = RP.builder.resolver = null;
       // As with Esc, which also ends the question a window asks.
       document.querySelectorAll('dialog[open]').forEach(one => { one.dispatchEvent(new Event('cancel', { cancelable: true })); one.close(); });
       document.querySelectorAll('details[open]:is(.tws-presets, .tws-shortcuts)').forEach(one => { one.open = false; });
@@ -69,8 +75,27 @@ PRETEND = (
       await rested();
     },
     group: by => press(`#twsGroupByToggle [data-group-by="${by}"]`),
-    tab: name => { toggleRpanel(true); setRpanelTab(name); },
-    pick: id => { press(`.tws-pane .cell[data-placement-id="${id}"]`); tab('selection'); },
+    // At rest a tab shows what is its own: the list of another one would stay.
+    tab: async (name, own = OWN[name]) => {
+      if (OWN[name].startsWith('#twsBpanel')) setBpanelTab(name);
+      else { toggleRpanel(true); setRpanelTab(name); }
+      await rested();
+      for (let tries = 0; !document.querySelector(own); tries += 1) {
+        if (tries > 300) throw new Error(`no ${own} on the tab ${name}`);
+        await rested();
+      }
+    },
+    pick: async id => { press(`.tws-pane .cell[data-placement-id="${id}"]`); await tab('selection'); },
+    // The exact analysis cannot judge the times of a class.
+    notJudged: () => held.answers.unshift([/\\/repair\\/analyse\\/$/, (...asked) => {
+      const answer = made.nothingAgainst(...asked);
+      return { ...answer, candidates: answer.candidates.map(row => ({ ...row, metrics: {}, solver_status: 'too_large' })) };
+    }]),
+    // The class 10 stands where a move that could not be judged has put it.
+    movedUnjudged: () => {
+      const { day, start_time: start, end_time: end } = findPlacement(10).placement;
+      keepUnjudgedMove({ placementId: 10, day, start, end, unjudged: PAGE_WORDS.unjudged('too_large') });
+    },
     place: code => { toggleSidebar(true); press(`.tws-sec-item[data-code="${code}"]`); },
     patterns: () => chooseEnglishSplitCreate(
       { ...createPayloadFromBudgetRow(made.BUDGET.find(row => row.course_code === 'ENG102')), programme_term: null }),
@@ -83,16 +108,21 @@ SCREENS = {
     "student groups": "group('groups')",
     "programmes": "group('programme')",
     "sections": "group('section')",
-    "a class": "pick(10)",
-    "a class without a room": "pick(14)",
-    "an English class": "pick(15)",
-    "a protected class": "pick(19)",
-    "issues": "tab('issues')",
-    "a guided fix": "await beginGuidedAction(MADE_UP.ACTIONS[1]); tab('selection')",
-    "students": "tab('students')",
-    "capacity": "tab('capacity')",
-    "demand": "setBpanelTab('demand')",
-    "resources": "setBpanelTab('resources')",
+    "a class": "await pick(10)",
+    "a class without a room": "await pick(14)",
+    "an English class": "await pick(15)",
+    "a protected class": "await pick(19)",
+    "issues": "await tab('issues')",
+    "a guided fix": "await beginGuidedAction(MADE_UP.ACTIONS[1]); await tab('selection', '.tws-guided-resolver.ready')",
+    "a move not judged": "notJudged(); await tab('issues'); press('.tws-fix-preview'); await tab('issues')",
+    "a guided fix, not judged": """notJudged(); await beginGuidedAction(MADE_UP.ACTIONS[1]);
+      await tab('selection', '.tws-guided-resolver.ready')""",
+    "issues, moved unjudged": "movedUnjudged(); await tab('issues')",
+    "a class moved unjudged": "movedUnjudged(); await pick(10)",
+    "students": "await tab('students')",
+    "capacity": "await tab('capacity')",
+    "demand": "await tab('demand')",
+    "resources": "await tab('resources')",
     "drawer": "openDrawer(0, 10)",
     "drawer, no room": "openDrawer(0, 14)",
     "courses": "toggleSidebar(true)",
@@ -125,11 +155,14 @@ FAULTS = r"""name => {
   const arabic = document.documentElement.lang === 'ar', modal = document.getElementById('twsModal');
   const root = document.querySelector('dialog[open]') || (modal.classList.contains('open') && modal)
     || document.querySelector('.tws-drawer.open, #twsLayoutDropdown:not([hidden]), details[open]:is(.tws-presets, .tws-shortcuts) > :not(summary)') || document.body;
-  // Cut with dots in both languages where the window is narrow: the lab periods while they are
-  // folded, and on a small card the codes of the class and of its programmes, which their
-  // tooltips have in full.
-  const cutInBoth = (text, owner) => innerWidth < 1900 && (owner.closest('.lab-block.collapsed .note')
-    || (!/[\u0621-\u064a]/.test(text) && owner.closest('.block-grid .cell > :is(.cid, .plan-badges)')));
+  // What ends in dots where the window is narrow: the lab periods (in Arabic only while they are
+  // folded), and on a small card the codes of the class and of its programmes, which their
+  // tooltips have in full. The longest of these, "UNKNOWN", does so in a wide window, too.
+  const mayBeCut = (text, owner) => {
+    const periods = owner.closest('.lab-block .note');
+    if (periods) return innerWidth < 1900 && (!arabic || periods.closest('.collapsed'));
+    return (innerWidth < 1900 || text.includes('UNKNOWN')) && !/[\u0621-\u064a]/.test(text) && owner.closest('.block-grid .cell > :is(.cid, .plan-badges)');
+  };
   const bad = [], lines = [], range = document.createRange(), say = text => `"${text.trim().replace(/\s+/g, ' ').slice(0, 40)}"`;
   const ends = ({ left, right, top, bottom }) => ({ left, right, top, bottom });
   // In two pieces, which only a small card may do that is narrower than the whole.
@@ -158,7 +191,7 @@ FAULTS = r"""name => {
         }
         if (css.position === 'fixed') break;
       }
-      if (cut && arabic && !cutInBoth(node.data, owner)) bad.push(`${say(node.data)} is cut`);
+      if (cut && !mayBeCut(node.data, owner)) bad.push(`${say(node.data)} is cut`);
       if (whole.right - whole.left > 1 && whole.bottom - whole.top > 2) lines.push({ text: node.data, owner, scroller, whole, inView, tall: at.height });
     }
     // A code or a time that is set apart in a plain text; those in a <bdi> come below.
@@ -190,6 +223,11 @@ FAULTS = r"""name => {
     if (!/flex|grid/.test(getComputedStyle(code.parentElement).display)) return;
     if ((/\s$/.test(code.previousSibling?.data || '') && beside(code.previousSibling)) || (/^\s/.test(code.nextSibling?.data || '') && beside(code.nextSibling))) bad.push(`${say(code.parentElement.textContent)} loses its spaces`);
   });
+  // What does not wrap in there is not cut, but out of sight.
+  const side = document.getElementById('twsRpanelBody');
+  if (side.scrollWidth > side.clientWidth + 1) bad.push('the side panel scrolls sideways');
+  // Stretched, a box to tick takes the room of the name beside it.
+  if ([...root.querySelectorAll('input[type="checkbox"], input[type="radio"]')].some(box => box.offsetWidth > box.offsetHeight + 4)) bad.push('a wide box to tick');
   SEEN.set(said, name);
   return [...new Set(bad)];
 }"""

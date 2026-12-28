@@ -246,6 +246,7 @@ test('MB7 Arabic: every state in Arabic, the arrow pointing from now to after', 
 test('MB8 the guided fix preview reads its best seating too, and the drag never asks', async t => {
   const h = await harness(t, () => ({ before: TIERED, after: { ...TIERED, flexible: 0, total: 24 } }));
   const located = h.w.findPlacement(10);
+  await h.select();
   h.w.paintGuidedResolverTarget({ mode: 'time', placementId: 10, candidate: { kind: 'lect', day: 'WED', start: '09:00', end: '10:15' } });
   await settle();
   assert.equal(h.state.slotAssist.pendingMove.day, 'WED');

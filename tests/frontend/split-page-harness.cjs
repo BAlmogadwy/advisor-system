@@ -7,7 +7,7 @@ const vm = require('node:vm');
 const { JSDOM } = require('jsdom');
 const { read, settle, inLanguage } = require('./student-groups-harness.cjs');
 const { run, option, LONG_KEY } = require('./repair-panel-harness.cjs');
-const { answerTo, started, ACTIONS, at, BLOCKED_RUN, BLOCKERS, BOARDS, BUDGET, CAPACITY, FULL, KEYS, keyOf, LABS, LECTURES, MOVES, NO_ANSWER, OLD_RUN, outcome, placed,
+const { answerTo, started, ACTIONS, at, BLOCKED_RUN, BLOCKERS, BOARDS, BUDGET, CAPACITY, FULL, KEYS, keyOf, LABS, LECTURES, MOVES, NO_ANSWER, nothingAgainst, OLD_RUN, outcome, placed,
   PLACEMENTS, plus, refusal, RESULT, ROOMS, SAME_RUN, SCENARIO, TIMES, WORSE_RUN } = require('./split-page-server.cjs');
 
 const SCRIPTS = ['shared-utils', 'ux-controls', 'dialog', 'timetable-access', 'timetable-request-failure', 'timetable-meeting-policy', 'timetable-slot-config',
@@ -23,7 +23,8 @@ const TEXTS = ['title', 'placeholder', 'aria-label', 'data-slot-assist-title'];
 
 /* What stays in Latin letters: names a person or the catalogue wrote. */
 const NAMES = ['AI Draft 3', 'Old term', 'New draft', 'A copy', 'Dr. One', 'Dr. Two', 'PROGRAMMING I', 'DISCRETE STRUCTURES', 'CALCULUS II', 'ISLAMIC VALUES', 'ENGLISH LANGUAGE SKILLS II',
-  'PRINCIPLES OF STATISTICS', 'AI PROGRAMMING', 'COMPUTER ORGANIZATION', 'DATABASE SYSTEMS', 'PROGRAM ELECTIVE COURSE I', 'Expert Systems', 'Information Retrieval'];
+  'PRINCIPLES OF STATISTICS', 'AI PROGRAMMING', 'COMPUTER ORGANIZATION', 'DATABASE SYSTEMS', 'PROGRAM ELECTIVE COURSE I', 'Expert Systems', 'Information Retrieval',
+  'Selected Topics in Natural Language Processing and Speech'];
 
 /* The exact repair of CS112 S1's Sunday class: one of each mark a time can have. */
 const mended = (n, day, start, exact, extra = {}) => {
@@ -53,12 +54,27 @@ async function open(language = 'en', { page = read(PAGE), template = read(TEMPLA
   const html = inLanguage(template.replace(/{% include "core\/partials\/timetable_own_time.html" %}/, () => read(OWN_TIME)), arabic).replace(/{% block (?:title|main_padding) %}[\s\S]*?{% endblock %}/g, '').replace(/<script[\s\S]*?<\/script>/g, '').replace(/{%[\s\S]*?%}/g, '').replace(/{{[\s\S]*?}}/g, '');
   const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://split.test/timetable-workspace/split/', pretendToBeVisual: true });
   const w = dom.window, d = w.document;
-  const h = { w, d, arabic, notices: [], asked: [], passed: new Map(), errors: [], sent: [], agrees: true, busy: 0, ...started(),
-    on: (address, answer) => h.answers.unshift([address, typeof answer === 'function' ? answer : () => answer]) };
+  const h = { w, d, arabic, notices: [], told: [], asked: [], passed: new Map(), errors: [], sent: [], agrees: true, busy: 0, held: 0, ...started(),
+    on: (address, answer) => h.answers.unshift([address, typeof answer === 'function' ? answer : () => answer]),
+    // Keeps back the answers of an address: each question it was asked, to be answered by
+    // `give`, with an answer or, as with `on`, what makes one of the question.
+    hold: address => {
+      const asked = [];
+      h.on(address, (_h, found, body) => new Promise(done => {
+        h.held += 1;
+        asked.push({ found, body, give: answer => { h.held -= 1; done(typeof answer === 'function' ? answer(h, found, body) : answer); } });
+      }));
+      return asked;
+    } };
   w.addEventListener('error', event => h.errors.push(event.error));
   Object.assign(d.documentElement, { lang: language, dir: arabic ? 'rtl' : 'ltr' });
   Object.assign(w, { LANGUAGE_CODE: language, djCsrfToken: 'token', INITIAL_SCENARIO: '1', INITIAL_BOARD: '', DEFAULT_YEAR: '1448', DEFAULT_TERM: '2' });
-  w.notify = Object.fromEntries(['success', 'warning', 'error', 'info'].map(kind => [kind, text => h.notices.push(String(text))]));
+  // `notices` has each line of a notice, `told` its kind and its lines.
+  w.notify = Object.fromEntries(['success', 'warning', 'error', 'info'].map(kind => [kind, (text, more) => {
+    const lines = [text, ...(more ? [more] : [])].map(String);
+    h.notices.push(...lines);
+    h.told.push([kind, ...lines]);
+  }]));
   // What was on the page between two looks counts too, such as "Loading…".
   const passed = (el, holder, text) => { if (text?.trim() && !['script', 'style'].includes(el.localName)) h.passed.set(`${holder} ${text}`, [el, holder, text]); };
   const added = (nodes, parent) => {
@@ -123,15 +139,21 @@ async function until(condition, what) {
 }
 async function rest(h) {
   await settle();
-  // An answer is read, drawn, and may ask for the next: twice without one is at rest.
+  // An answer is read, drawn, and may ask for the next: twice without one is at rest,
+  // but for those a test keeps back.
   for (let quiet = 0; quiet < 2;) {
-    await until(() => !h.busy, 'the page rests');
+    await until(() => h.busy <= h.held, 'the page rests');
     await new Promise(resolve => setTimeout(resolve, 8));
     await settle();
-    quiet = h.busy ? 0 : quiet + 1;
+    quiet = h.busy > h.held ? 0 : quiet + 1;
   }
 }
 
+/* The exact analysis of a class could not judge any of its times, and why. */
+const notJudged = why => (...asked) => {
+  const answer = nothingAgainst(...asked);
+  return { ...answer, candidates: answer.candidates.map(row => ({ ...row, metrics: {}, ...why })) };
+};
 /* Every screen: `look(name)` is called with the page as it then stands. */
 const RP_TABS = ['issues', 'students', 'capacity', 'selection'];
 const field = (h, id, value) => { h.$(`#${id}`).value = value; };
@@ -491,11 +513,12 @@ const PANEL_SCREENS = {
     look('no problem');
   },
   async 'guided fix'(h, look) {
-    const guide = async (name, action, before = () => {}) => { before(); await h.w.beginGuidedAction(action); await rest(h); await h.tab('selection'); look(name); };
+    const guide = async (name, action, before = () => {}) => { before(); h.w.beginGuidedAction(action); await rest(h); await h.tab('selection'); look(name); };
     const state = async (name, resolver) => { h.RP.builder.resolver = resolver; await h.tab('selection'); look(name); };
-    await guide('a time, no answer yet of its analysis', ACTIONS[1]);
-    // The time is offered once the class's own analysis is back.
-    h.on(/\/slot-candidates\//, async () => { await until(() => !h.S.slotAssist.deepRepairLoading, 'the analysis is back'); return { ok: true, candidates: TIMES }; });
+    const analyses = h.hold(/\/repair\/analyse\/$/);
+    await guide('a time, its class not analysed yet', ACTIONS[1]);
+    h.answers.shift();
+    analyses.forEach(one => one.give(ANALYSIS));
     for (const n of [0, 1]) { await h.tab('issues'); await h.click(h.d.querySelectorAll('.tws-cross-fix')[n]); look(`a time for an overlap of two boards, ${n}`); }
     await guide('a time', ACTIONS[1]);
     const ready = { ...h.RP.builder.resolver };
@@ -508,12 +531,20 @@ const PANEL_SCREENS = {
     await again('a time, being applied', { applying: true }, false);
     await again('a time and a room that only fits', { room: { ...ROOMS[1], schedule_clean: false, slot_clean: false } }, false);
     await again('a time and no room', { room: null }, false);
-    await again('a time for two classes', { candidate: { pair: { companion: PLACEMENTS()[2][1], relation: 'after', start: '13:00', end: '14:15', critical: 0, warning: 0 } } }, false);
     await again('a time, paused', { candidate: { student_outcome: outcome(4) } });
     await again('a time, not proven', { candidate: { student_outcome: null, critical_improvement: 0 } });
+    h.RP.fixQueue.exact = {};
+    h.on(/\/repair\/analyse\/$/, NO_ANSWER);
+    await again('a time, its analysis without an answer');
+    h.answers.shift();
     h.on(/\/move\/$/, NO_ANSWER);
     await again('a time, not saved');
     h.answers.shift();
+    await guide('a time that could not be judged', ACTIONS[1], () => h.on(/\/repair\/analyse\/$/, notJudged({ solver_status: 'too_large' })));
+    await h.click('#twsApplyGuidedFix');
+    look('a time that could not be judged, applied');
+    h.answers.shift();
+    await h.click('#twsUndo');
     await again('a time, applied');
     h.S.selectedPlacementId = 14;
     await guide('a room', ACTIONS[4]);
@@ -521,42 +552,66 @@ const PANEL_SCREENS = {
     look('a room, applied');
     h.S.selectedPlacementId = 10;
     h.RP.builder.activeAction = { ...ACTIONS[1], title: '', detail: '' };
-    await state('working', { status: 'loading', action: ACTIONS[1] });
     await state('nothing to apply', { status: 'empty', action: ACTIONS[1] });
     await guide('no room', ACTIONS[4], () => { h.on(/\/room-candidates\//, { candidates: [] }); h.RP.builder.roomCache = {}; });
-    await guide('no time', ACTIONS[1], () => h.on(/\/slot-candidates\//, { candidates: [] }));
+    for (const [name, answer] of [['no time', { candidates: [] }], ['no answer about the times', NO_ANSWER]]) await guide(name, ACTIONS[1], () => { h.on(/student-outcome-candidates/, answer); h.RP.fixQueue.cache = {}; });
     await guide('a class that is not shown', { ...ACTIONS[1], placement_ids: [999] });
     await guide('done by hand', ACTIONS[0]);
     await guide('no section left', { ...ACTIONS[5], course_code: 'CS112', course_key: keyOf('CS112') });
     await guide('no section left of one meeting', { ...ACTIONS[6], course_code: 'CS112', course_key: keyOf('CS112') });
   },
   async 'fix queue'(h, look) {
-    const pair = { companion: PLACEMENTS()[2][1], relation: 'after', start: '13:00', end: '14:15', critical: 0, warning: 0 };
     await h.tab('issues');
     look('its cards');
     await h.click('.tws-fix-preview');
     look('a move previewed');
     await h.tab('issues');
     const items = [['critical', { student_improvement: 0, current_student_affected_count: 0, student_affected_count: 0 }], ['warning', { student_improvement: 0, current_student_affected_count: 0, student_affected_count: 0, critical_improvement: 0 }],
-      ['improve', { student_improvement: -2, current_student_affected_count: 1, student_affected_count: 3, critical_improvement: 0, warning_improvement: 0 }], ['bundle', { pair }],
-      ['protected pair', { pair: { ...pair, protected: h.w.placementProtectionReasons({ ...pair.companion, is_locked: true }) } }], ['pair with a clash', { pair: { ...pair, critical: 2 } }], ['pair with a warning', { pair: { ...pair, warning: 1 } }]];
+      ['improve', { student_improvement: -2, current_student_affected_count: 1, student_affected_count: 3, critical_improvement: 0, warning_improvement: 0 }]];
     h.$('#twsFixQueueBody').innerHTML = items.map(([, extra], i) => h.w.fixQueueCardHtml({ placementId: 10, paneIdx: 0, label: 'CS112 S1', placement: PLACEMENTS()[2][0], candidate: { ...h.w.normaliseStudentAwareCandidate(TIMES[0]), ...extra } }, i)).join('');
     look('every kind of card');
-    for (const [name, extra] of [['worse', { student_outcome: outcome(4) }], ['not proven', { student_outcome: null }], ['its time is taken', { day: 'SUN', start: '09:00', end: '10:15' }], ['made', {}], ['gone', {}]]) {
+    // The move is made only once the exact analysis has answered.
+    const ANALYSE = /\/repair\/analyse\/$/, analyses = h.hold(ANALYSE);
+    h.RP.fixQueue.exact = {};
+    await h.tab('issues');
+    await h.click('.tws-fix-apply');
+    look('a move being checked');
+    h.answers.shift();
+    analyses[0].give(NO_ANSWER);
+    await rest(h);
+    look('a move without an answer');
+    for (const why of [{ solver_status: 'unknown' }, { rejection_reasons: [{ code: 'NO_POLICY_CLEAN_ROOM' }] }, { solver_status: 'data_unavailable' }, { solver_status: 'too_large' }]) {
+      h.on(ANALYSE, notJudged(why));
+      await h.click('.tws-fix-preview');
+      look(`a move that could not be judged: ${JSON.stringify(why)}`);
+      h.answers.shift();
+    }
+    await h.click('.tws-fix-apply');
+    look('a move that could not be judged, made');
+    await h.click('#twsUndo');
+    const loses = answer => ({ ...answer, candidates: answer.candidates.map(row => ({ ...row, metrics: { exact_repair: { enabled: true, existing_lost: 2 } } })) });
+    for (const [name, extra, answer] of [['worse', { student_outcome: outcome(4) }], ['not proven', { student_outcome: null }], ['its time is blocked', { day: 'THU', start: '16:00', end: '17:15' }],
+      ['refused by its analysis', {}, (...asked) => loses(nothingAgainst(...asked))],
+      ['another timetable meanwhile', {}, (...asked) => { h.RP.fixQueue.exact = {}; return nothingAgainst(...asked); }], ['made', {}], ['gone', {}]]) {
+      h.RP.fixQueue.exact = {};
+      h.on(ANALYSE, answer || nothingAgainst);
       h.RP.fixQueue.items = [{ placementId: name === 'gone' ? 999 : 10, paneIdx: 0, label: 'CS112 S1', placement: PLACEMENTS()[2][0], candidate: { ...h.w.normaliseStudentAwareCandidate(TIMES[0]), ...extra } }];
       await h.w.applyFixQueueItem(0);
       await rest(h);
       look(`applied: ${name}`);
+      h.answers.shift();
     }
     const worse = [{}, { teacher_rule_blocked: true }, { student_outcome: outcome(0, { unresolved_course_delta: 2 }) }, { student_outcome: outcome(0, { blocked_students_delta: 2 }) }, { student_outcome: outcome(0, { worsened_student_count: 2 }) },
       { student_outcome: null, critical_improvement: -2 }, { student_outcome: null, critical_improvement: 0, student_outcome_tone: 'worsens' }, { student_outcome: null, critical_improvement: 0, evidence: TIMES[3].evidence },
-      { student_outcome: null, critical_improvement: 0, critical_count: 1, tone: 'avoid' }, { pair: { ...pair, critical: 2 } }, { exact_repair: { enabled: true, existing_lost: 2 } }, { exact_repair: { enabled: true, existing_lost: 0, solver_status: 'unknown' } }, { deepRepair: true }];
+      { student_outcome: null, critical_improvement: 0, critical_count: 1, tone: 'avoid' }, { pair: { critical: 2 } }, { exact_repair: { enabled: true, existing_lost: 2 } }, { exact_repair: { enabled: true, existing_lost: 0, solver_status: 'unknown' } }, { deepRepair: true }];
     h.notices.push(...[null, ...worse.map(extra => ({ ...TIMES[0], ...extra }))].map(one => h.w.candidateRegressionReason(one)).filter(Boolean));
     look('why a move is not made');
-    h.on(/\/slot-candidates\//, { candidates: [] });
-    h.RP.fixQueue.cache = {};
-    await h.tab('issues');
-    look('no move to make');
+    for (const [name, answer] of [['no move to make', { candidates: [] }], ['no answer about the moves', NO_ANSWER], ['no student numbers', { student_outcome_available: false, candidates: [] }]]) {
+      h.on(/student-outcome-candidates/, answer);
+      h.RP.fixQueue.cache = {};
+      await h.tab('issues');
+      look(name);
+    }
   },
   async 'fix windows'(h, look) {
     await h.tab('issues');
@@ -961,7 +1016,7 @@ function shown(h) {
 
 /* Codes: courses, departments and programmes; sections, groups, panes and lab periods;
    risk letters; rooms; an option of a run. */
-const CODE = new RegExp(`^(?:${[...Object.keys(KEYS), ...Object.values(KEYS), 'AI2E', 'AI371', 'AI411', 'AI463', 'CS3\\d\\d', 'PROGRAM_ELECTIVE_COURSE_II', ...LONG_KEY.split('::'),
+const CODE = new RegExp(`^(?:${[...Object.keys(KEYS), ...Object.values(KEYS), 'AI2E', 'AI371', 'AI411', 'AI463', 'AI487', 'CS3\\d\\d', 'PROGRAM_ELECTIVE_COURSE_II', ...LONG_KEY.split('::'),
   'CS', 'ENG', 'GS', 'MATH', 'STAT', 'AI2?', 'DS2?', 'COE', 'S[123]', 'M1?', 'G\\d', 'P\\d', 'L\\d', '[ABCD]', 'D10', ...ROOMS.map(one => one.room_code), 'cand_00\\d'].join('|')})$`);
 /* Keys of the keyboard and the names of the solvers; and in a place of their own the name a
    column was saved under. */

@@ -87,6 +87,10 @@ const TIMES = [
   time('TUE', '14:30', 'risky', [evidence('room', 'warning', 'Room clash: 172FB012', 'CS163-S1 already uses this room')], { warning_count: 1 }),
   time('WED', '16:00', 'avoid', [evidence('student_pressure', 'warning', '4 affected student(s)', 'Students share another course at this time.', { student_count: 4 })], { critical_count: 2, teacher_rule_blocked: true }),
 ];
+// The quick read of the times does not say what they do to the students.
+const QUICK_TIMES = TIMES.map(({ student_outcome, ...row }) => row);
+/* The other read says it of the times it is asked for: any other one changes nothing for them. */
+const judged = asked => asked.map(one => ({ ...(TIMES.find(row => ['kind', 'day', 'start'].every(name => row[name] === one[name])) || time(one.day, one.start, 'risky', [])), ...one }));
 const room = (room_code, tone, extra = {}) => ({ room_code, room_type: 'lecture', capacity: 40, section: 'M', available: tone !== 'block', slot_clean: tone === 'clean', tone, score: 10,
   resource_available: true, schedule_clean: tone === 'clean', policy_clean: true, fits_type: true, fits_gender: true, fits_capacity: true, occupied_by: [], reasons: [],
   validation: { critical_count: 0, warning_count: 0, room_clashes: 0 }, ...extra });
@@ -189,6 +193,15 @@ const OLD_RUN = { ...RESULT, baseline_score: [1, 50, 9, 2, 15000, 3], final_scor
 const refusal = (message, httpError = 409, code = 'CONFLICT', details = {}) => ({ httpError, ok: false, error: { code, message, details } });
 const NO_ANSWER = { httpError: 500, ok: false };
 const placed = (h, id) => Object.values(h.placements).flat().find(row => row.id === Number(id));
+/* The exact analysis of a class: it has judged every time the class can move to, and has
+   nothing against any. Nobody loses a course there, and nobody gains one. */
+const nothingAgainst = (h, _found, { placement_id: id }) => {
+  const own = placed(h, id);
+  const slots = plus(own.start_time, 75) === own.end_time ? LECTURES : LABS.filter(slot => own.is_online || !slot.online_only);
+  const times = ['SUN', 'MON', 'TUE', 'WED', 'THU'].flatMap(day => slots.map(({ start, end }) => ({ day, start_time: start, end_time: end })));
+  return { ok: true, run: { id: 1 }, candidates: times.filter(one => one.day !== own.day || one.start_time !== own.start_time).map(one => ({
+    candidate_id: `${one.day} ${one.start_time}`, ...one, status: 'feasible', solver_status: 'optimal', metrics: { exact_repair: { enabled: true, existing_lost: 0, blocked_recovered: 0 } } })) };
+};
 /* The pretend server, first match first; h.on(address, answer) puts one before them. */
 const ANSWERS = [
   [/^\/ops\/tw\/scenarios\/\?/, () => ({ scenarios: [SCENARIO, { ...SCENARIO, id: 9, name: 'Old term', status: 'published' }] })],
@@ -210,8 +223,9 @@ const ANSWERS = [
   [/\/clean-room-assignments\//, () => ASSIGNMENTS],
   [/\/safe-time-moves\/apply\/$/, () => ({ ok: true, applied_count: 1, applied: [{ ...MOVES.moves[0], english_access_delta: 5 }], held: MOVES.held, skipped: [] })],
   [/\/safe-time-moves\//, () => MOVES],
-  [/\/placements\/\d+\/slot-candidates\//, () => ({ ok: true, current_impact: { student_affected_count: 25 }, candidates: TIMES })],
-  [/\/placements\/\d+\/student-outcome-candidates\//, () => ({ ok: true, current_impact: { student_affected_count: 25 }, candidates: TIMES })],
+  [/\/placements\/\d+\/slot-candidates\//, () => ({ ok: true, current_impact: { student_affected_count: 25 }, candidates: QUICK_TIMES })],
+  [/\/placements\/\d+\/student-outcome-candidates\//, (_h, _found, { candidates }) => ({ ok: true, current_impact: { student_affected_count: 25 }, candidates: judged(candidates) })],
+  [/\/repair\/analyse\/$/, nothingAgainst],
   [/\/placements\/(\d+)\/room-candidates\//, (h, [, id]) => {
     const row = placed(h, id), target = { day: row.day, start: row.start_time, end: row.end_time, required_capacity: 30, required_type: 'lecture', required_gender: 'M', is_online: row.is_online };
     return { ok: true, target, summary: { is_online: row.is_online }, candidates: row.is_online ? [] : ROOMS };
@@ -235,7 +249,7 @@ const ANSWERS = [
   [/\/optimise-v2\/$/, () => ({ ok: true, job_id: 'job-1', seed: 7 })],
   [/\/planner-jobs\/[\w-]+\/result\/$/, h => ({ ok: true, result: h.result })],
   [/\/planner-jobs\/[\w-]+\/$/, h => ({ id: 'job-1', last_stage_seen: '', ...h.jobs[h.jobs.length > 1 ? 'shift' : 'at'](0) })],
-  [/^\/ops\/electives\/catalogue\//, () => ({ ok: true, items: [['AI411', 'Expert Systems'], ['AI463', 'Information Retrieval']].map(([course_code, course_name], i) => ({ id: i + 1, course_code, course_name, programme: 'AI', category: 'AI', credit_hours: 3 })) })],
+  [/^\/ops\/electives\/catalogue\//, () => ({ ok: true, items: [['AI411', 'Expert Systems'], ['AI463', 'Information Retrieval'], ['AI487', 'Selected Topics in Natural Language Processing and Speech']].map(([course_code, course_name], i) => ({ id: i + 1, course_code, course_name, programme: 'AI', category: 'AI', credit_hours: 3 })) })],
   [/^\/ops\/electives\/mapping\/set\/$/, () => ({ ok: true })],
   [/^\/ops\/electives\/mapping\//, () => ({ ok: true, items: [{ id: 67, placeholder_code: 'AI1', elective_id: 2, course_code: 'AI463', course_name: 'Information Retrieval' }] })],
   [/^\/ops\/electives\/placeholders\//, () => ({ ok: true, items: [{ course_code: 'AI1', type: 'Program Elective', programme_term: 9, credit_hours: 3 }, { course_code: 'AI2E', type: '', programme_term: 10, credit_hours: 3 }] })],
@@ -248,4 +262,4 @@ async function answerTo(h, url, body) {
 }
 
 module.exports = { answerTo, started,
-  ACTIONS, at, BLOCKED_RUN, BLOCKERS, BOARDS, BUDGET, CAPACITY, FULL, KEYS, keyOf, LABS, LECTURES, MOVES, NO_ANSWER, OLD_RUN, outcome, placed, PLACEMENTS, plus, refusal, RESULT, ROOMS, SAME_RUN, SCENARIO, TIMES, WORSE_RUN };
+  ACTIONS, at, BLOCKED_RUN, BLOCKERS, BOARDS, BUDGET, CAPACITY, FULL, KEYS, keyOf, LABS, LECTURES, MOVES, NO_ANSWER, nothingAgainst, OLD_RUN, outcome, placed, PLACEMENTS, plus, QUICK_TIMES, refusal, RESULT, ROOMS, SAME_RUN, SCENARIO, TIMES, WORSE_RUN };
