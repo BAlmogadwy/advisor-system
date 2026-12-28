@@ -49,10 +49,10 @@ class Needing:
     seat: bool
 
 
-def read(term: Term, moves: Mapping[tuple[str, str], int]) -> tuple[Needing, ...]:
+def read(term: Term, entering: Mapping[tuple[str, str], int]) -> tuple[Needing, ...]:
     """Everybody who needs a course in ``term``, in a fixed number of questions. Where no section
-    of the term is here yet nobody looks for one. ``moves``: how many more students the open
-    requests would put into a section, by course code and label, than they take out of it."""
+    of the term is here yet nobody looks for one. ``entering``: how many students would enter a
+    section by the open requests, by course code and label."""
     needed = course_needs.standing(term)
     if not needed:
         return ()
@@ -73,7 +73,7 @@ def read(term: Term, moves: Mapping[tuple[str, str], int]) -> tuple[Needing, ...
     found = []
     for code, own in looking.items():
         own.sort(key=lambda one: (one[0].since, one[1]))
-        served = _first_served([met[who] for *_, who in own], code, moves)
+        served = _first_served([met[who] for *_, who in own], code, entering)
         for place, (need, student, who) in enumerate(own):
             if met[who].kind == NOT_PUBLISHED:
                 continue
@@ -95,14 +95,14 @@ def read(term: Term, moves: Mapping[tuple[str, str], int]) -> tuple[Needing, ...
 
 
 def _first_served(
-    looking: Sequence[Wall], code: str, moves: Mapping[tuple[str, str], int]
+    looking: Sequence[Wall], code: str, entering: Mapping[tuple[str, str], int]
 ) -> Collection[int]:
     """For whom of those who look for a seat in one course a free one is left, by their places in
     ``looking``: for as many as there can be, and for those who stand first."""
     # Of a free seat somebody else asks for already nothing is left. One that somebody would leave
-    # is not free yet.
+    # is not free yet, not even for whoever would enter in their place.
     left = {
-        label: min(free, free - moves.get((code, label), 0))
+        label: free - entering.get((code, label), 0)
         for wall in looking
         for label, free in wall.free
     }

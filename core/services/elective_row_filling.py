@@ -47,7 +47,7 @@ from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from core.models import ElectiveCourse
+from core.models import ElectiveCourse, ProgrammeRequirement
 from core.services.elective_validation import programme_variants
 from core.services.student_helpers import is_elective_slot, normalize_code
 
@@ -102,6 +102,26 @@ def is_university_elective_row(requirement_type: object) -> bool:
 def is_free_elective_row(requirement_type: object) -> bool:
     """An FE row of the plan: met by a course outside the plan and the department."""
     return str(requirement_type or "").strip().upper().startswith("FREE")
+
+
+def is_choice_row(requirement_type: object) -> bool:
+    """A row that is no course, because any one of several courses fills it. A plain `Elective`
+    (SCI100) is one course."""
+    return (
+        is_elective_slot(requirement_type)
+        or is_university_elective_row(requirement_type)
+        or is_free_elective_row(requirement_type)
+    )
+
+
+def choice_rows() -> frozenset[str]:
+    """The codes of those rows in the plans (AI1, GSE1, FE1). No plan has one of them as a course."""
+    rows = ProgrammeRequirement.objects.filter(type__icontains="elective")
+    return frozenset(
+        normalize_code(code)
+        for code, kind in rows.values_list("course_code", "type")
+        if is_choice_row(kind)
+    )
 
 
 def _term_mapping(

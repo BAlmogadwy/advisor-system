@@ -200,6 +200,19 @@ def test_who_needed_a_course_longest_is_asked_course_by_course():
     assert [one.student_id for one in demand.read().needs if one.seat] == [2]
 
 
+def test_whoever_was_told_that_it_is_full_keeps_their_place():
+    section("CS340", "M1", 30, 29, programmes=("CS",))
+    for sid in (1, 2, 3):
+        student(sid)
+    need(1, "CS340", days=9)
+    need(2, "CS340", days=5)
+    refused = {"answer": "NOT_POSSIBLE:FULL", "told": "NOT_POSSIBLE:FULL"}
+    for sid, days in ((3, 7), (1, 2)):
+        send(sid, add("CS340", "M1", **refused), status="FINISHED", days=days)
+    found = demand.read().needs
+    assert [(one.student_id, one.seat) for one in found] == [(1, True), (3, False), (2, False)]
+
+
 def test_whoever_asks_in_a_request_has_the_seat_first():
     section("CS340", "F1", 25, 25, programmes=("CS",))
     section("CS340", "F2", 25, 23, programmes=("CS",))
@@ -225,9 +238,9 @@ def test_a_seat_that_somebody_wants_to_leave_is_not_free_yet():
     # More of them leave the other one than come: there is the one seat all the same.
     send(12, drop("CS340", "F2"))
     assert counted() == {"CS340": (2, 1)}
-    # As many go in as come out.
+    # Whoever would enter it has the free seat first. The one that is left is not free before.
     send(13, move("CS340", "F1", "F2"))
-    assert counted() == {"CS340": (2, 1)}
+    assert counted() == {"CS340": (3, 0)}
 
 
 def test_the_seats_are_those_that_count_for_the_students():
@@ -252,15 +265,15 @@ def test_as_many_get_a_seat_as_can_and_the_first_of_them_first(seed):
     dice = random.Random(seed)
     labels = ("F1", "F2", "F3")[: dice.randint(1, 3)]
     free = {label: dice.randint(1, 2) for label in labels}
-    moves = {("CS340", label): dice.randint(-1, 1) for label in labels}
+    entering = {("CS340", label): dice.randint(0, 2) for label in labels}
     looking = [
         Wall(SEAT, tuple((label, free[label]) for label in labels if dice.random() < 0.6))
         for _ in range(dice.randint(1, 5))
     ]
 
-    served = sums._first_served(looking, "CS340", moves)
+    served = sums._first_served(looking, "CS340", entering)
 
-    left = {label: min(n, n - moves["CS340", label]) for label, n in free.items()}
+    left = {label: n - entering["CS340", label] for label, n in free.items()}
 
     def most(among: int) -> int:
         ways = product(*([None, *(label for label, _n in one.free)] for one in looking[:among]))

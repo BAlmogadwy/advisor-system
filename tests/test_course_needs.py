@@ -125,6 +125,12 @@ def test_an_elective_that_the_department_named_can_be_needed(world):
     assert needed()["EL900"].name == "LOGIC"
 
 
+def test_an_elective_that_is_one_course_can_be_needed(world):
+    sp.add_course("SPU1", hours=2, kind="Elective")
+    say(sp.SID, "SPU1")
+    assert list(needed()) == ["SPU1"]
+
+
 def test_said_twice_it_was_said_once(world):
     say(sp.SID, "SP213")
     first = needed()
@@ -155,6 +161,21 @@ def test_a_course_they_could_not_plan_now_is_not_one_they_find_no_seat_in(world,
 def test_a_course_they_are_taking_now_is_not_needed(world):
     sp.record("SP212", "studying")
     assert refusal("SP212") == "NOT_THIS_COURSE"
+
+
+@pytest.mark.parametrize("kind", ["University Elective", "Free Elective"])
+def test_a_row_of_the_plan_that_any_of_several_courses_fills_is_no_course(world, kind):
+    """That there is no section of GSE1 says nothing of a seat: GS303 fills it too."""
+    sp.add_course("SPU1", hours=2, kind=kind)
+    assert refusal("SPU1") == "ANY_OF_SEVERAL"
+    section = sp.add_section("SPU1", "M1", sp.MON_WED_13)
+    assert refusal("SPU1") == "ANY_OF_SEVERAL"
+    sp.upload_seats()
+    assert refusal("SPU1") == "SEAT_FREE"
+    sp.seats(section, 30, 30)
+    assert refusal("SPU1") == "ANY_OF_SEVERAL"
+    registration_day.set_day(TERM, timezone.localdate() - timedelta(days=1))
+    assert refusal("SPU1") == "TOO_LATE"
 
 
 @pytest.mark.parametrize("missing", ["program", "section"])
@@ -280,6 +301,13 @@ def test_another_answer_says_nothing_of_a_seat(people, answer):
     assert needed() == {}
 
 
+def test_told_so_of_a_row_that_other_courses_fill_too_they_need_no_course(people):
+    sp.add_course("SPU1", hours=2, kind="University Elective")
+    sp.add_section("SPU1", "M1", sp.MON_WED_13)
+    answered(people, "NOT_POSSIBLE:FULL", code="SPU1")
+    assert needed() == {}
+
+
 def test_who_may_not_change_their_section_has_a_seat_in_the_course(people):
     case = tr.sent_request("SP212", any_section=["SP202"])
     kinds = dict(case.changes.values_list("course_code", "kind"))
@@ -329,6 +357,43 @@ def test_the_last_answer_about_a_course_decides(people):
     assert needed() == {}
     say(sp.SID, "SP211")
     assert needed()["SP211"].reference == ""
+
+
+def test_a_course_is_needed_since_the_first_of_what_was_said_of_it(people):
+    """Whoever has needed it longest gets a free seat first: asking for it costs them nothing."""
+    say(sp.SID, "SP211")
+    first = needed()["SP211"].since
+    for _ in range(2):
+        case = answered(people, "NOT_POSSIBLE:FULL")
+        need = needed()["SP211"]
+        assert (need.since, need.reference) == (first, case.reference)
+    answered(people, "NOT_POSSIBLE:OTHER")
+    assert needed()["SP211"].since == first
+    # Taken back, it is over.
+    take_back(sp.SID, "SP211")
+    again = answered(people, "NOT_POSSIBLE:FULL")
+    assert needed()["SP211"].since == again.finished_at > first
+
+
+@pytest.mark.parametrize("between", ["DONE", "NOT_POSSIBLE:OTHER"])
+def test_answers_that_it_is_full_count_from_the_first_with_no_other_between(people, between):
+    first = answered(people, "NOT_POSSIBLE:FULL")
+    answered(people, "NOT_POSSIBLE:FULL")
+    assert needed()["SP211"].since == first.finished_at
+    answered(people, between)
+    assert needed() == {}
+    last = answered(people, "NOT_POSSIBLE:FULL")
+    assert needed()["SP211"].since == last.finished_at > first.finished_at
+
+
+def test_a_seat_ends_what_was_said_before_it(people):
+    say(sp.SID, "SP211")
+    first = needed()["SP211"].since
+    answered(people, "DONE")
+    answered(people, "NOT_POSSIBLE:OTHER")
+    assert needed() == {}
+    last = answered(people, "NOT_POSSIBLE:FULL")
+    assert needed()["SP211"].since == last.finished_at > first
 
 
 def test_while_a_request_is_answered_again_it_is_the_request_that_asks(people):
@@ -415,4 +480,4 @@ def test_everybodys_are_read_with_as_many_questions_as_one(people):
         sp.add_student(sid)
         say(sid, "SP213")
         say(sid, "SP211")
-    assert asked() == asked(sp.SID) == few == 6
+    assert asked() == asked(sp.SID) == few == 7

@@ -7,7 +7,12 @@ teaches the course reads how many need it, and no name (`timetable_request_deman
 
 WITHOUT A PRESS. Who asked for the course and was told that the section is full needs it still: the
 answer ends the request and not the need. The last answer about a course decides, and what follows
-from it can be taken back like a word of the student's own.
+from it can be taken back like a word of the student's own. Somebody who had said it before needs
+the course since then: asking for it does not cost them their place.
+
+ONLY A COURSE CAN BE NEEDED. Any of several courses fills a university or a free elective of the
+plan (GSE1 is met by GS303): that GSE1 has no section, or only full ones, says nothing of a seat.
+Without this rule such rows stood first in what the departments read, and nobody was without one.
 
 HOW IT STANDS is worked out by `standing` whenever it is read, for one student and for all: what
 was passed, is being taken or is registered for the term is not needed any more, and what an open
@@ -19,7 +24,7 @@ NO CODE THAT MAKES A TIMETABLE READS THIS, as with the requests.
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -38,6 +43,7 @@ from core.models import (
 from core.services import real_sections
 from core.services import timetable_request as requests
 from core.services.course_sections import Look, look_at
+from core.services.elective_row_filling import choice_rows
 from core.services.open_sections import (
     ALL_FULL,
     NO_SECTION,
@@ -68,7 +74,7 @@ class Need:
     code: str
     name: str
     name_ar: str
-    #: When the student said it, or was told that the section is full.
+    #: When the student said it or was told that the section is full, whichever came first.
     since: datetime
     #: The request with that answer, '' where the student said it.
     reference: str = ""
@@ -78,7 +84,7 @@ class Need:
 
 @dataclass(frozen=True)
 class _Told:
-    """The last answer to a student about a course."""
+    """One answer to a student about a course."""
 
     at: datetime
     done: bool
@@ -101,54 +107,64 @@ def standing(term: Term, student_id: int | None = None) -> dict[int, dict[str, N
     if student_id is not None:
         said = said.filter(student_id=student_id)
     words = {(one.student_id, one.course_code): one for one in said}
-    answers = _last_answers(term, student_id)
+    answers = _answers(term, student_id)
     needed = {
         key: need
         for key in {*words, *answers}
-        if (need := _left_of(key[1], words.get(key), answers.get(key))) is not None
+        if (need := _left_of(key[1], words.get(key), answers.get(key, ()))) is not None
     }
     if not needed:
         return {}
     settled = _settled(term, {student for student, _ in needed}, {code for _, code in needed})
+    no_course = choice_rows()
     found: dict[int, dict[str, Need]] = defaultdict(dict)
     for (student, code), need in sorted(needed.items(), key=lambda one: (one[1].since, one[0])):
-        if (student, code) not in settled:
+        if code not in no_course and (student, code) not in settled:
             found[student][code] = need
     return dict(found)
 
 
-def _last_answers(term: Term, student_id: int | None) -> dict[tuple[int, str], _Told]:
-    """What each student was told last about each course they had asked something for."""
+def _answers(term: Term, student_id: int | None) -> dict[tuple[int, str], list[_Told]]:
+    """What each student was told about each course they had asked something for, in its order."""
     told = TimetableRequestChange.objects.filter(
         case__academic_year=term.year, case__term=term.term
     ).exclude(told_answer="")
     if student_id is not None:
         told = told.filter(case__student_id=student_id)
-    found: dict[tuple[int, str], _Told] = {}
+    found: dict[tuple[int, str], list[_Told]] = defaultdict(list)
     for change in told.select_related("case").order_by("case__finished_at", "case__created_at"):
-        found[change.case.student_id, change.course_code] = _Told(
-            at=change.case.finished_at or change.case.created_at,
-            done=change.told_answer == Change.Answer.DONE,
-            full=change.kind == Change.Kind.ADD and change.told_reason == Change.Reason.FULL,
-            reference=change.case.reference,
-            name=change.course_name,
-            name_ar=change.course_name_ar,
+        found[change.case.student_id, change.course_code].append(
+            _Told(
+                at=change.case.finished_at or change.case.created_at,
+                done=change.told_answer == Change.Answer.DONE,
+                full=change.kind == Change.Kind.ADD and change.told_reason == Change.Reason.FULL,
+                reference=change.case.reference,
+                name=change.course_name,
+                name_ar=change.course_name_ar,
+            )
         )
-    return found
+    return dict(found)
 
 
-def _left_of(code: str, word: CourseNeed | None, told: _Told | None) -> Need | None:
-    """What a student needs still of one course, by their own word and the last answer to them,
-    whichever came later. A refusal for another reason leaves their word as it is."""
-    last = None if word is None else word.withdrawn_at or word.said_at
-    if told is not None and (last is None or told.at > last):
+def _left_of(code: str, word: CourseNeed | None, answers: Sequence[_Told]) -> Need | None:
+    """What a student needs still of one course, by their own word and what they were told after
+    it. A seat ends the need. A refusal for another reason leaves their word as it is."""
+    own = None
+    spoken = None if word is None else word.withdrawn_at or word.said_at
+    if word is not None and spoken is not None and word.withdrawn_at is None:
+        own = Need(code, word.course_name, word.course_name_ar, spoken, wall=word.wall)
+    need = own
+    for told in answers:
+        if spoken is not None and told.at <= spoken:
+            continue
         if told.full:
-            return Need(code, told.name, told.name_ar, told.at, reference=told.reference)
-        if told.done:
-            return None
-    if word is None or last is None or word.withdrawn_at is not None:
-        return None
-    return Need(code, word.course_name, word.course_name_ar, last, wall=word.wall)
+            since = need.since if need else told.at
+            need = Need(code, told.name, told.name_ar, since, reference=told.reference)
+        elif told.done:
+            need = own = None
+        else:
+            need = own
+    return need
 
 
 def _settled(term: Term, students: Collection[int], codes: Collection[str]) -> set[tuple[int, str]]:
@@ -198,7 +214,7 @@ def in_a_list(open_to: OpenSections, plannable: Collection[str]) -> tuple[set[st
     if not requests.accepting_for(open_to.program):
         return needed, set()
     asked = _asked_for(term, [student_id]).values_list("course_code", flat=True)
-    walls = open_to.walls(set(plannable) - needed - set(asked))
+    walls = open_to.walls(set(plannable) - needed - set(asked) - choice_rows())
     return needed, {code for code, wall in walls.items() if wall.kind in (NO_SECTION, ALL_FULL)}
 
 
@@ -223,6 +239,8 @@ def why_not(look: Look, needed: Mapping[str, Need]) -> str:
         return "NOT_PUBLISHED"
     if requests.registration_is_over():
         return "TOO_LATE"
+    if look.code in choice_rows():
+        return "ANY_OF_SEVERAL"
     if sum(not one.reference for one in needed.values()) >= MOST_AT_ONCE:
         return "TOO_MANY"
     return ""

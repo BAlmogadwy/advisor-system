@@ -155,6 +155,12 @@ REFUSED: Mapping[str, tuple[str, str]] = {
     ),
     "NOT_PUBLISHED": course_sections.WORDS["none_published"],
     "TOO_LATE": copy.STRINGS["last_day_over"],
+    "ANY_OF_SEVERAL": (
+        "Several courses can fill this place in your plan, so there may be a seat in another one."
+        " Your academic advisor can tell you which courses count.",
+        "يُستوفى هذا المتطلب الاختياري بأي مقرر من عدة مقررات، فقد يتوفر مقعد في مقرر آخر منها."
+        " ويمكن الاستفسار من مرشدك الأكاديمي عن المقررات المحتسبة له.",
+    ),
     "TOO_MANY": WORDS["most"],
 }
 _COURSES = {
@@ -227,18 +233,24 @@ def on_course_page(look: Look, language: str) -> dict[str, Any] | None:
     need = needed.get(look.code)
     who = _department(look.code, course_department.names(), language)
     if need is not None:
-        seat = look.wall is not None and look.wall.kind == SEAT
+        # Nobody can register any more after the last day, whatever is free.
+        over = requests.registration_is_over()
+        seat = not over and look.wall is not None and look.wall.kind == SEAT
         said = _said(need, who, language)
+        if not seat:
+            said = _joined(
+                said, refusal("TOO_LATE", language) if over else text("keep_looking", language)
+            )
         return {
             "state": "said",
             "first": _joined(_seat_now(look.wall, language), text("register", language))
             if seat and look.wall
             else "",
-            "lines": [said if seat else _joined(said, text("keep_looking", language))],
+            "lines": [said],
             "button": text("take_back", language),
         }
     why = course_needs.why_not(look, needed)
-    if why in ("TOO_LATE", "TOO_MANY"):
+    if why in ("TOO_LATE", "ANY_OF_SEVERAL", "TOO_MANY"):
         return {"state": "withheld", "lines": [refusal(why, language)]}
     if why or look.wall is None:
         return None
@@ -329,7 +341,7 @@ def beside_missing(programme: str, language: str) -> SafeString:
 
 def _news(need: Need, wall: Wall | None) -> str:
     """What has changed for a student who needs a course: a seat is free, a section is there where
-    there was none, or '' for nothing."""
+    there was none, or '' for nothing. Not to be asked after the last day to register."""
     if wall is None:
         return ""
     if wall.kind == SEAT:
@@ -348,7 +360,7 @@ def among_requests(student_id: int, language: str) -> dict[str, Any] | None:
     if not needed:
         return None
     open_to = OpenSections(student_id, term)
-    walls = open_to.walls(needed)
+    walls = {} if requests.registration_is_over() else open_to.walls(needed)
     rows: list[dict[str, Any]] = []
     for code, need in needed.items():
         wall = walls.get(code)

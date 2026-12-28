@@ -306,12 +306,8 @@ def read(now: datetime | None = None, *, needs: bool = True) -> Demand:
         )
     needed: tuple[Needing, ...] = ()
     if needs:
-        moves: Counter[Section] = Counter()
-        for one in here:
-            for ask in one.asks:
-                moves.update(ask.enters)
-                moves.subtract(ask.leaves)
-        needed = course_need_sums.read(term, moves)
+        entering = Counter(there for one in here for ask in one.asks for there in ask.enters)
+        needed = course_need_sums.read(term, entering)
     wanted = {ask.code for one in here for ask in one.asks} | {need.code for need in needed}
     return Demand(
         term, tuple(here), _seats(term, wanted), homes, tuple(elsewhere), tuple(withdrawn), needed

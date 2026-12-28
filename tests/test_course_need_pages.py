@@ -248,6 +248,37 @@ def test_nothing_is_offered_where_requests_are_not_taken(world, settings, switch
 
 
 @LANGUAGES
+def test_a_row_that_any_of_several_courses_fills_is_no_course_to_need(world, language):
+    """Nobody is counted for it, and the student reads why a section is not all there is."""
+    sp.add_course("SPU1", name="UNIVERSITY ELECTIVE I", hours=2, kind="University Elective")
+    part = need_of(page_of("SPU1", language))
+    assert lines(part) == [said(course_need_page.refusal("ANY_OF_SEVERAL", language))]
+    assert part["data-state"] == "withheld" and not part.select("form, button")
+    # The planner has it in its list and does not lead there.
+    space = planner(language)
+    assert {"SPU1", NO_SECTION} <= {row["course_code"] for row in space["catalog"]}
+    assert in_the_list(space, language) == {NO_SECTION: "say"}
+
+
+@LANGUAGES
+def test_after_the_last_day_nobody_is_sent_to_a_free_seat(world, language):
+    full(world, "M1", "M2")
+    say(sp.SID, SECTIONS)
+    sp.seats(world.sections[SECTIONS, "M2"], 30, 28)
+    assert news(need_of(page_of(SECTIONS, language))) and len(listed(language)[0]["says"]) == 2
+    yesterday = timezone.localdate() - timedelta(days=1)
+    registration_day.set_day(TERM, yesterday)
+    part = need_of(page_of(SECTIONS, language))
+    college = course_need_page.text("college", language)
+    since = words("said", language, day=today(language), Department=college)
+    assert lines(part) == [f"{since} {said(copy.last_day_text(yesterday, language))}"]
+    assert not news(part) and read(part.select_one("button")) == words("take_back", language)
+    (row,) = listed(language)
+    assert row["says"] == [words("mine_said", language, day=today(language))]
+    assert lines(list_of(language))[-1] == row["says"][0], "nor is there a word about the numbers"
+
+
+@LANGUAGES
 def test_after_the_last_day_there_is_no_button_but_for_taking_it_back(world, language):
     say(sp.SID, NO_SECTION)
     yesterday = timezone.localdate() - timedelta(days=1)
