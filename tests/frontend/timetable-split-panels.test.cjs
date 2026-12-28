@@ -3,12 +3,12 @@
    list of another one. The guided fix and the queue of moves have no answer while the
    selected class is being analysed, for no time counts as safe then: they wait for it.
    They ask what each time does to the students: without that none counts as safe either.
-   And one press makes a move only once the exact analysis has judged that very move.
+   And before one press makes a move the exact analysis is asked about that very move.
    On the whole page, against the pretend server (split-page-server.cjs). */
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { open } = require('./split-page-harness.cjs');
-const { ACTIONS, CAPACITY, NO_ANSWER, nothingAgainst, outcome, QUICK_TIMES, refusal, ROOMS, TIMES } = require('./split-page-server.cjs');
+const { ACTIONS, answerTo, CAPACITY, NO_ANSWER, nothingAgainst, outcome, QUICK_TIMES, refusal, ROOMS, TIMES } = require('./split-page-server.cjs');
 
 const page = async t => {
   const h = await open();
@@ -591,7 +591,20 @@ test('guided fix: Apply asks for the analysis that has failed before, and makes 
   await h.w.refreshBoardsSummary();
   analyses = await press();
   await giveAll(h, analyses, analysis({ 'MON 10:30': LOSES }));
-  assert.deepEqual(said(), [[], ['Guided fix paused: would lose 3 existing courses. Review manually.'], ['ready', 'CS112 S1', 'TUE 14:30-15:45']]);
+  const LOST = [[], ['Guided fix paused: would lose 3 existing courses. Review manually.'], ['ready', 'CS112 S1', 'TUE 14:30-15:45']];
+  assert.deepEqual(said(), LOST);
+  h.answers.shift();
+
+  // The class is pressed meanwhile, and that analysis is back first: the next time is offered at
+  // once, and the press is answered as soon as its own is back, whatever that one found.
+  await h.w.refreshBoardsSummary();
+  analyses = await press();
+  await h.click(h.card(10));
+  assert.deepEqual(analysed(analyses), [10, 10]);
+  await giveAll(h, analyses.splice(1), analysis({ 'MON 10:30': LOSES }));
+  assert.deepEqual(said(), [[], [], LOST[2]]);
+  await giveAll(h, analyses, analysis({ 'MON 10:30': notSolved('unknown') }));
+  assert.deepEqual(said(), LOST);
   h.answers.shift();
 
   // It has nothing against it.
@@ -856,31 +869,94 @@ test('fix queue: a class that was never analysed is analysed at the press, and m
   assert.deepEqual([moves(h), analyses.length], [[[10, 'TUE', '14:30']], 0]);
 });
 
+/* Presses Apply, answers the analysis it asks for, if any, and tells what it asked and how many
+   moves there were so far. The move itself fails, so its button can be pressed again. */
+const pressing = h => {
+  const analyses = h.hold(ANALYSE);
+  h.on(/\/move\/$/, NO_ANSWER);
+  const answered = async () => {
+    const questions = analyses.map(one => [one.body.placement_id, one.body.active_plan_filter]);
+    await giveAll(h, analyses, ANALYSED);
+    return questions;
+  };
+  return {
+    // Its class is analysed before, by a look at the move.
+    look: async () => { await h.click('.tws-fix-preview'); assert.equal((await answered()).length, 1); },
+    press: async () => { await h.click('.tws-fix-apply'); const questions = await answered(); assert.deepEqual(applyButton(h), READY); return [questions, moves(h).length]; },
+  };
+};
+
 test('fix queue: an analysis that has nothing against the move makes it, and it counts until the timetable or the plan lens changes', async t => {
   const h = await page(t);
   only10(h);
   await h.tab('issues');
-  const analyses = h.hold(ANALYSE);
-  h.on(/\/move\/$/, NO_ANSWER);
-  const press = async () => {
-    await h.click('.tws-fix-apply');
-    const questions = analyses.map(one => [one.body.placement_id, one.body.active_plan_filter]);
-    await giveAll(h, analyses, ANALYSED);
-    assert.deepEqual(applyButton(h), READY);
-    return [questions, moves(h).length];
-  };
-  // The move itself fails here, so the timetable stays as it is, and the button can be pressed again.
+  const { look, press } = pressing(h);
+  // Any write may have changed the timetable, also one that failed: then the class is analysed anew.
   assert.deepEqual(await press(), [[[10, 'ALL']], 1]);
-  assert.deepEqual(await press(), [[], 2]);
-  await h.click('#twsPlanLens [data-plan="AI"]');
-  assert.deepEqual(await press(), [[[10, 'AI']], 3]);
-  await h.w.refreshBoardsSummary();
-  await h.rest();
-  assert.deepEqual(await press(), [[[10, 'AI']], 4]);
-  h.w.loadSplitScenario();
-  await h.rest();
+  assert.deepEqual(await press(), [[[10, 'ALL']], 2]);
+  await look();
+  assert.deepEqual(await press(), [[], 3]);
+  let made = 3;
+  for (const [plan, change] of [
+    ['AI', () => h.click('#twsPlanLens [data-plan="AI"]')],
+    // That plan is gone when the lens is read again: it shows all of them.
+    ['ALL', async () => { h.on(/\/plan-lens\//, { plan_lens: { plans: ['AI2'], courses: {}, sections: {} } }); await h.w.loadPlanLens(); h.answers.shift(); }],
+    ['ALL', () => h.w.api('/ops/electives/mapping/set/', { method: 'POST', body: '{}' })],
+    ['ALL', () => h.w.refreshBoardsSummary()],
+    ['ALL', async () => { h.w.loadSplitScenario(); await h.rest(); await h.tab('issues'); }],
+  ]) {
+    await look();
+    await change();
+    await h.rest();
+    assert.deepEqual(await press(), [[[10, plan]], made += 1]);
+  }
+});
+
+test('fix queue: a change that is on its way while a move is checked counts as one', async t => {
+  const h = await page(t);
+  only10(h);
   await h.tab('issues');
-  assert.deepEqual(await press(), [[[10, 'ALL']], 5]);
+  const byHand = () => { h.w.movePlacementToSlot({ placementId: 13, targetPaneIdx: 0, sourcePaneIdx: 0, day: 'THU', start: '14:30', end: '15:45' }); return h.rest(); };
+  const back = one => { one.give({ ok: true, placement: {}, validation: {} }); return h.rest(); };
+  const paused = () => { assert.deepEqual([moves(h).map(([id]) => id), h.notices.filter(text => /paused/.test(text))], [[13], [`Move paused: ${CHANGED}.`]]); };
+  // The class dropped by hand, the press and the analysis, in three orders. The page has read
+  // nothing anew in any of them: its reads are held back.
+  for (const order of [['press', 'hand', 'analysis', 'back'], ['hand', 'press', 'analysis', 'back'], ['hand', 'press', 'back', 'analysis']]) {
+    h.sent.length = h.notices.length = 0;
+    const analyses = h.hold(ANALYSE), written = h.hold(/\/placements\/13\/move\/$/), reads = h.hold(/\/boards\/\d+\/$/);
+    for (const step of order) {
+      if (step === 'press') await h.click('.tws-fix-apply');
+      if (step === 'hand') await byHand();
+      if (step === 'analysis') { await giveAll(h, analyses, ANALYSED); paused(); }
+      if (step === 'back') await back(written[0]);
+    }
+    assert.equal(reads.length, 1, order.join(', '));
+    h.answers.splice(0, 3);
+    reads[0].give(answerTo(h, reads[0].found.input, {}));
+    await h.rest();
+    paused();
+  }
+});
+
+test('fix queue: the search for a repair plan takes minutes and changes nothing', async t => {
+  const h = await page(t);
+  only10(h);
+  await h.tab('issues');
+  const { look, press } = pressing(h);
+  const plan = building => ({ plan: { id: 'p1' }, build: { building, finished: 0, total: 2 } });
+  const searches = [h.hold(/\/global-plans\/$/), h.hold(/\/global-plans\/p1\/advance\/$/)];
+  await look();
+  const built = h.w.buildGlobalRepairPlan(null, {});
+  await h.rest();
+  // The move goes ahead while the plan is started, and while each of its searches runs.
+  assert.deepEqual(await press(), [[], 1]);
+  for (const [asked, building, made] of [[searches[0], true, 2], [searches[1], true, 3]]) {
+    await look();
+    await giveAll(h, asked, plan(building));
+    assert.deepEqual([searches.map(one => one.length), await press()], [[0, 1], [[], made]]);
+  }
+  await giveAll(h, searches[1], plan(false));
+  assert.equal((await built).error, '');
 });
 
 test('fix queue: drawn anew while a move is checked, it takes no second press, and the move is made', async t => {

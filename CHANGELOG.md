@@ -15,10 +15,12 @@ All of this is about the timetable split view (#456).
   each class. Each suggestion moves one class. They offer no blocked time, and they leave out
   protected and English classes. On a timetable that is published or open to view only they offer
   nothing.
-- **"Apply" moves a class only after the exact analysis has checked that very move.** If the class
-  has not been analysed yet, the analysis runs first, which can take some seconds. When somebody
-  would lose a course, the next best time is offered instead. When there is no answer, or the
-  timetable has changed meanwhile, nothing is moved either. The page says why.
+- **"Apply" asks the exact analysis about that very move first.** If the class has not been
+  analysed yet, this can take some seconds. When somebody would lose a course, the move is not made
+  and the next best time is offered. When there is no answer, or the timetable has changed
+  meanwhile, nothing is moved either. The page says why. A move that the analysis cannot judge, for
+  example for want of time or of a room, is made for what the server has said it does to the
+  students.
 - **The guided fix no longer says no too early.** It says "Building a guided fix..." until the
   exact analysis of the class is back, and the fix queue waits for it, too. Then the answer comes,
   also when the analysis failed. A time where the analysis finds that somebody would lose a course

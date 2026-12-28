@@ -259,6 +259,7 @@ const RP = {
     unread: {}, // how often a class gave no answer
     items: [],
     exact: {}, // by class, what the exact analysis has against its times (keepExactVerdicts)
+    changing: 0, // writes under way that may change the timetable (lastLook)
     applying: false,
   },
   builder: {
@@ -410,9 +411,13 @@ async function previewFetch(url, options, { kind = '', debounce = false } = {}) 
    the server's words or a sentence, never a bare status). `_quiet`: the
    caller says its own, or can do without the answer. A preview the server
    refuses (a 4xx) offers nothing and stays in the console: nobody asked for
-   it by hand. The end of the session is always said, with the way back in. */
+   it by hand. The end of the session is always said, with the way back in.
+
+   `_search`: a POST that only looks for something. Any other may change the
+   timetable: once it is back, what the exact analysis has found counts no
+   more, nor does what was asked for meanwhile. */
 async function api(url, opts = {}, onError = null) {
-  const { _copyToken, _preview, _worded, ...requestOptions } = opts;
+  const { _copyToken, _preview, _search, _worded, ...requestOptions } = opts;
   const writes = !['GET', 'HEAD'].includes((opts.method || 'GET').toUpperCase());
   const held = writes ? globalThis.TimetableAccess?.holdsBack(S.scenarioMeta, url) : '';
   if (held) {
@@ -451,7 +456,9 @@ async function api(url, opts = {}, onError = null) {
     if (onError) onError(message); else notify.warning(message);
     return null;
   }
+  const changes = writes && !_search;
   if (writes) { COPY_ACTIVITY.writes++; syncCopyScenarioControl(); }
+  if (changes) RP.fixQueue.changing += 1;
   const o = Object.assign({ credentials: 'same-origin', headers: {} }, requestOptions);
   if (opts.method && opts.method !== 'GET') {
     o.headers['X-CSRFToken'] = CSRF;
@@ -483,6 +490,7 @@ async function api(url, opts = {}, onError = null) {
     return null;
   } finally {
     if (writes) { COPY_ACTIVITY.writes--; syncCopyScenarioControl(); }
+    if (changes) { RP.fixQueue.changing -= 1; RP.fixQueue.exact = {}; }
   }
 }
 
@@ -665,6 +673,12 @@ function activePlanFilter() {
   return S.planLens.active || 'ALL';
 }
 
+// The exact analysis leaves out what the lens hides: what it found counts for that lens only.
+function setPlanLens(plan) {
+  S.planLens.active = plan;
+  RP.fixQueue.exact = {};
+}
+
 function sectionLensForPlacement(placement) {
   const sid = placement?.term_section_id == null ? '' : String(placement.term_section_id);
   return S.planLens.sections[sid] || null;
@@ -841,9 +855,7 @@ function renderPlanLensControls() {
   wrap.innerHTML = buttons;
   wrap.querySelectorAll('[data-plan]').forEach(btn => {
     btn.addEventListener('click', () => {
-      S.planLens.active = btn.dataset.plan || 'ALL';
-      // The exact analysis leaves out what the lens hides.
-      RP.fixQueue.exact = {};
+      setPlanLens(btn.dataset.plan || 'ALL');
       renderPlanLensControls();
       for (let i = 0; i < paneCount(); i++) renderPane(i);
       if (SB.open) renderSidebar();
@@ -891,7 +903,7 @@ async function loadPlanLens({ rerender = false, resort = false } = {}) {
   const active = S.planLens.active || 'ALL';
   S.planLens = Object.assign({ plans: [], courses: {}, sections: {}, active, loaded: true, loading: false }, data.plan_lens);
   if (S.planLens.active !== 'ALL' && !S.planLens.plans.includes(S.planLens.active) && S.planLens.active !== 'SHARED') {
-    S.planLens.active = 'ALL';
+    setPlanLens('ALL');
   }
   const lanesMoved = lanes ? takeSplitLanes(data.board_lanes, resort) : false;
   renderPlanLensControls();
@@ -6298,17 +6310,17 @@ async function judgeMoves({ placement, paneIdx }) {
   return failed;
 }
 
-/* Before one press makes a move, which it does only once the exact analysis has judged that
-   very move. If its class has not been analysed, that comes first and takes a while, in which
-   the timetable can change. Answers what to say when the move is not made (`paused` puts the
-   reason into a sentence), or ''. */
+/* Before one press makes a move: what the exact analysis has against that very move. If its
+   class has not been analysed, that comes first and takes a while, in which the timetable can
+   change. A time the analysis could not judge has nothing against it (exactReasonAgainst).
+   Answers what to say when the move is not made (`paused` puts the reason into a sentence), or ''. */
 async function lastLook(placementId, candidate, paused) {
   const { exact } = RP.fixQueue;
   // Not on the tables any more, or protected since the move was offered: null.
   const movable = () => { const found = findPlacement(placementId); return found && !isPlacementProtected(found.placement) ? found : null; };
   const before = movable();
   const failed = before && await judgeMoves(before);
-  if (exact !== RP.fixQueue.exact) return paused(PAGE_WORDS.changed);
+  if (exact !== RP.fixQueue.exact || RP.fixQueue.changing) return paused(PAGE_WORDS.changed);
   const located = movable();
   if (!located) return IS_AR ? 'لم يعد التطبيق السريع متاحاً لهذه الشعبة.' : 'This section is no longer available for quick apply.';
   if (failed) return PAGE_WORDS.moveUnread(failed);
@@ -9533,7 +9545,7 @@ async function buildGlobalRepairPlan(modal, payload) {
   let plan = await api('/ops/tw/repair/global-plans/', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
+    body: JSON.stringify(payload), _search: true,
   }, onError);
   if (token !== RP.globalRepair.token) return { plan: null, error: '', stale: true };
   if (!plan) return { plan: null, error: refusal?.message || 'failed' };
@@ -9547,7 +9559,7 @@ async function buildGlobalRepairPlan(modal, payload) {
     const next = await api(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: '{}',
+      body: '{}', _search: true,
     }, onError);
     if (token !== RP.globalRepair.token) return { plan: null, error: '', stale: true };
     if (next) {
