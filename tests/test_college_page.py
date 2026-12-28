@@ -342,7 +342,12 @@ def test_a_page_of_one_department_says_which():
     assert college_page.preview(page(section()))["page"]["department"] == ""
 
 
-def test_the_page_of_the_next_term_is_read_beside_this_ones():
+#: As the portal prints it on the pages of 1448/2: stretched to the width of its cell.
+SECOND_TERM = "الث" + chr(0x640) * 6 + "اني"
+
+
+@pytest.mark.parametrize("second", ["الثاني", SECOND_TERM])
+def test_the_page_of_the_next_term_is_read_beside_this_ones(second):
     """While the exams of this term are held. The same label in both is two sections."""
     read(page(section()))
     held = TermSection.objects.get()
@@ -351,7 +356,7 @@ def test_the_page_of_the_next_term_is_read_beside_this_ones():
     next_page = page(
         section(teacher=AHMAD, sun="", mon="13:00-14:15", capacity="40"),
         section("M2", HUDA, serial="2"),
-        header=head(term="الثاني"),
+        header=head(term=second),
     )
     shown = college_page.preview(next_page)
     assert (shown["page"]["year"], shown["page"]["term"]) == (1448, 2)

@@ -255,13 +255,16 @@ _SIDE_LABEL, _COLLEGE_LABEL = "نوع الدراسة", "الكلية"
 _DEPARTMENT_LABEL = "القسم"
 _TERMS = {"الأول": 1, "الثاني": 2, "الصيفي": 3, "الثالث": 3}
 _YEAR_RE = re.compile(r"^(1[45][0-9]{2})(?:\s|$)")
+#: The portal stretches a word to fill its cell: the second term's name has six of these inside.
+_TATWEEL = chr(0x640)
 
 
 def _parse_header(soup: Any) -> PageHeader:
     said: dict[str, str] = {}
     for tr in soup.find_all("tr"):
         cells = [
-            _clean(c.get_text(" ", strip=True)) for c in tr.find_all(["th", "td"], recursive=False)
+            _clean(c.get_text(" ", strip=True).replace(_TATWEEL, ""))
+            for c in tr.find_all(["th", "td"], recursive=False)
         ]
         for value, label in zip(cells, cells[1:], strict=False):
             if label.startswith(":"):
