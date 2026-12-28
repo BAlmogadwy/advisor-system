@@ -6,7 +6,8 @@
 {% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-student-feedback.css' %}?v=7">
 <link rel="stylesheet" href="{% static 'css/page-staff-feedback.css' %}?v=6">
 <link rel="stylesheet" href="{% static 'css/page-student-planner.css' %}?v=5">
-<link rel="stylesheet" href="{% static 'css/page-timetable-request.css' %}?v=2">{% endblock %}
+<link rel="stylesheet" href="{% static 'css/page-timetable-request.css' %}?v=2">
+<link rel="stylesheet" href="{% static 'css/page-request-demand.css' %}?v=1">{% endblock %}
 
 {% block page_heading %}{{ t.list_title }}{% endblock %}
 
@@ -20,12 +21,15 @@
 {% comment %}
   The timetables students sent, already narrowed by the view to the ones this person may see:
   the tabs group them by who they wait on. Every value was built by the view from the copy
-  deck. One table that becomes a card for each request where it has no room.
+  deck. One table that becomes a card for each request where it has no room, or the open ones
+  course by course (rqd_by_course.html).
 {% endcomment %}
-<div class="plb stp ttr" id="ttrRoot">
+<div class="plb stp ttr rqd" id="ttrRoot">
+{% if back %}<p class="ttr-back ttr-back--top"><a href="{{ back }}" id="ttrBack">{{ words.title }}</a></p>{% endif %}
 {% if unreachable %}
 <div class="ttf-notice" id="ttrUnreachable" role="status">{{ unreachable }}</div>
 {% endif %}
+{% if figures %}{% include "core/partials/rqd_figures.html" %}{% endif %}
 
 <div class="ttr-bar">
 <nav class="ttfs-tabs" aria-label="{{ t.tabs_label }}">
@@ -36,7 +40,7 @@
   </ul>
 </nav>
 <form method="get" class="ttr-find" id="ttrFind" role="search">
-  <input type="hidden" name="tab" value="{{ filters.tab }}">
+  {% for name, value in filters.kept.items %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
   <label class="visually-hidden" for="ttrSearch">{{ t.filter_search }}</label>
   <input class="form-control" type="search" id="ttrSearch" name="q" value="{{ filters.search }}" placeholder="{{ t.filter_placeholder }}" maxlength="100" dir="auto" autocomplete="off">
   <button class="btn btn-outline-secondary" type="submit">{{ t.filter_apply }}</button>
@@ -45,6 +49,16 @@
 </form>
 </div>
 
+{% if views or chips %}
+<div class="rqd-head">
+  {% if views %}<div class="rqd-view"><span id="ttrViewLabel">{{ words.view_label }}</span><div class="rqd-switch" role="group" aria-labelledby="ttrViewLabel">{% for view in views %}<a href="?{{ view.query }}" id="ttrView-{{ view.key }}"{% if view.current %} aria-current="true"{% endif %}>{{ view.label }}</a>{% endfor %}</div></div>{% endif %}
+  {% if chips %}<ul class="rqd-chips" id="ttrFilters" role="list">{% for chip in chips %}<li><span>{{ chip.label }}</span><a href="?{{ chip.query }}" title="{{ words.chip_off }}">{% include "core/partials/stp_icon.html" with name="x" size=14 weight=2.4 %}<span class="visually-hidden">{{ words.chip_off }}: {{ chip.label }}</span></a></li>{% endfor %}</ul>{% endif %}
+</div>
+{% endif %}
+
+{% if asked %}
+{% include "core/partials/rqd_by_course.html" %}
+{% else %}
 <section class="ttr-card ttr-card--list" aria-label="{{ t.list_title }}">
 {% if rows %}
 {# The roles are written out: as cards the table is displayed otherwise, and a browser then drops them. #}
@@ -80,14 +94,17 @@
 <p class="ttr-empty" id="ttrEmpty">{{ empty_list }}</p>
 {% endif %}
 </section>
+{% endif %}
 
-{% if page.paginator.num_pages > 1 %}
+{% if pages > 1 %}
 <nav class="ttfs-pages mb-3" aria-label="{{ t.pages_label }}">
   {% if previous_query %}<a class="btn btn-outline-secondary" href="?{{ previous_query }}" rel="prev">{{ t.page_previous }}</a>{% endif %}
   <span>{{ page_label }}</span>
   {% if next_query %}<a class="btn btn-outline-secondary" href="?{{ next_query }}" rel="next">{{ t.page_next }}</a>{% endif %}
 </nav>
 {% endif %}
-{% if foot and rows %}<p class="ttr-note" id="ttrFoot">{{ foot }}</p>{% endif %}
+{% if elsewhere %}<p class="ttr-note" id="ttrElsewhere">{{ elsewhere }}</p>{% endif %}
+{% if foot %}{% if rows or asked.groups %}<p class="ttr-note" id="ttrFoot">{{ foot }}</p>{% endif %}{% endif %}
+{% if seats %}<p class="ttr-note" id="ttrSeats">{{ seats }}</p>{% endif %}
 </div>
 {% endblock %}

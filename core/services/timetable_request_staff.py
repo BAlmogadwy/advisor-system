@@ -50,7 +50,7 @@ from core.models import (
 )
 from core.services import timetable_request as requests
 from core.services.access.catalogue import REQUESTS_ANSWER, REQUESTS_VIEW
-from core.services.rbac import ROLE_ADVISOR, ROLE_GENERAL_ADVISOR, ROLE_SUPER_ADMIN
+from core.services.rbac import ROLE_ADVISOR
 from core.services.timetable_feedback_staff import (
     STAFF_TEXT_MAX_CHARS,
     VIEW_EVENT_EVERY,
@@ -95,15 +95,24 @@ def visible_to(staff: Staff | None) -> QuerySet[TimetableRequest]:
         return cases.none()
     if staff.access is not None:
         return cases.filter(of_students(staff.access.students(REQUESTS_VIEW, spelt=bare)))
-    if staff.role == ROLE_SUPER_ADMIN:
+    if staff.programmes is None:
         return cases
-    if staff.role == ROLE_GENERAL_ADVISOR and staff.departments:
-        return cases.filter(student_id__in=students_in(staff.departments).values("student_id"))
+    if staff.is_department:
+        return cases.filter(student_id__in=students_in(staff.programmes).values("student_id"))
     if staff.role == ROLE_ADVISOR and staff.advisor_id:
         return cases.filter(
             student_id__in=students_advised_by(staff.advisor_id).values("student_id")
         )
     return cases.none()
+
+
+def in_area(staff: Staff) -> QuerySet[TimetableRequest]:
+    """The requests ``staff`` sees through the programmes they are in charge of, and not as
+    somebody's advisor."""
+    if staff.access is None:
+        return visible_to(staff) if staff.is_department else TimetableRequest.objects.none()
+    students = staff.access.students(REQUESTS_VIEW, in_area=True, spelt=bare)
+    return TimetableRequest.objects.filter(of_students(students))
 
 
 def _routed_students() -> QuerySet[Student]:
@@ -188,12 +197,26 @@ def waits_on(staff: Staff, case: TimetableRequest) -> bool:
     return TimetableRequest.objects.filter(pk=case.pk).filter(needs_action_q(staff)).exists()
 
 
-#: The list's tabs, in order.
+#: The tabs of an advisor's list, in order.
 TABS = ("action", "others", "finished", "all")
+#: Of somebody in charge of programmes, "open" is the first two together: what the page that adds
+#: the requests up counts, and what its links open.
+DEPARTMENT_TABS = ("action", "others", "open", "finished", "all")
+#: Nothing ever waits on somebody who only reads.
+READER_TABS = ("open", "finished", "all")
+#: Of requests that are not finished.
+OPEN_TABS = frozenset({"action", "others", "open"})
+
+
+def tabs_of(staff: Staff) -> tuple[str, ...]:
+    """The tabs of ``staff``'s list. It opens on the first."""
+    if not staff.may_act:
+        return READER_TABS
+    return DEPARTMENT_TABS if staff.sees_department else TABS
 
 
 def in_tab(staff: Staff, tab: str) -> QuerySet[TimetableRequest]:
-    """The requests of one tab, in its order; an unknown tab is the first."""
+    """The requests of one tab, in its order; an unknown tab is what waits on ``staff``."""
     cases = visible_to(staff)
     if tab == "all":
         return cases.order_by("-created_at", "-reference")
@@ -202,7 +225,9 @@ def in_tab(staff: Staff, tab: str) -> QuerySet[TimetableRequest]:
             "-updated_at", "-reference"
         )
     mine = cases.filter(needs_action_q(staff))
-    if tab == "others":
+    if tab == "open":
+        cases = cases.filter(requests.OPEN)
+    elif tab == "others":
         # Through the ids: a NOT over conditions with empty columns would lose rows.
         cases = cases.filter(requests.OPEN).exclude(pk__in=mine.values("pk"))
     else:
@@ -691,6 +716,9 @@ __all__ = [
     "STAFF_ACTIONS",
     "STAFF_TEXT_MAX_CHARS",
     "Staff",
+    "DEPARTMENT_TABS",
+    "OPEN_TABS",
+    "READER_TABS",
     "TABS",
     "WAITING_ON_STAFF",
     "action_count",
@@ -700,6 +728,7 @@ __all__ = [
     "finish",
     "forward",
     "give_back",
+    "in_area",
     "in_tab",
     "needs_action_q",
     "next_waiting",

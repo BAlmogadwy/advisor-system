@@ -1,6 +1,6 @@
 """The staff list of timetable requests and the sidebar beside every page, through the real URLs.
 
-The list: who may open it and what each person finds on it; its four tabs, search, filter and
+The list: who may open it and what each person finds on it; its tabs, search, filter and
 pages; what a row and an empty tab say, in both languages; what it costs in queries. The
 sidebar: the staff count and link, the student's count, and a count that fails.
 
@@ -296,6 +296,27 @@ def test_four_tabs_count_their_requests_and_mark_the_current_one(people, languag
         assert ('id="ttrFoot"' in html) == (tab in ("action", "others"))
 
 
+@pytest.mark.parametrize("language", LANGUAGES)
+def test_a_department_also_has_the_two_that_are_open_in_one_tab(people, language):
+    """What the page that adds the requests up counts, and what its links open."""
+    waits = request_row(sp.SID, status="FORWARDED")
+    advised = request_row(sp.OTHER_SID)
+    over = request_row(sp.SID, term="2", status="FINISHED", told="DONE")
+    deck = scopy.strings(language)
+    counts = {"action": 1, "others": 1, "open": 2, "finished": 1, "all": 3}
+    for user in (people.department, people.admin):
+        client = tr.client_of(user)
+        html = page(client, language, tab="open")
+        assert tab_counts(html) == counts and list(counts) == list(service.DEPARTMENT_TABS)
+        assert current_tabs(html) == ["open"] and words(deck["tab_open"]) in words(html)
+        assert list(rows(html)) == [waits.reference, advised.reference]
+        assert 'id="ttrFoot"' in html and deck["col_checks"] in html
+        assert current_tabs(page(client, language)) == ["action"]
+        assert over.reference not in html
+    # An advisor has no such tab: they do not read of students others advise.
+    assert current_tabs(page(tr.client_of(people.advisor), language, tab="open")) == ["action"]
+
+
 @pytest.mark.parametrize("tab", ["", "ACTION", "Finished", " all", "nonsense", "all\x00"])
 def test_an_unknown_tab_is_the_first(people, tab):
     waiting = request_row(term="1")
@@ -434,7 +455,7 @@ def test_odd_search_text_finds_nothing_and_breaks_nothing(people, typed):
     with CaptureQueriesContext(connection) as captured:
         html = page(client, tab="all", q=typed)
     assert not rows(html) and empty_line(html) == T["empty_filtered"]
-    assert tab_counts(html) == dict.fromkeys(service.TABS, 0)
+    assert tab_counts(html) == dict.fromkeys(service.DEPARTMENT_TABS, 0)
     if typed.isascii() and typed.isdigit() and int(typed) > 2**31:
         # PostgreSQL refuses to compare its column with a number it cannot hold.
         assert not [sql for sql in feature_queries(captured) if typed in sql]
@@ -759,6 +780,9 @@ def test_an_empty_tab_says_why(people, language):
         html = page(client, language, tab=tab)
         assert empty_line(html) == deck[f"empty_{tab}"]
         assert 'id="ttrUnreachable"' not in html and 'id="ttrList"' not in html
+        assert 'id="ttrFoot"' not in html and 'id="rqdFigures"' not in html
+    html = page(tr.client_of(people.department), language, tab="open")
+    assert empty_line(html) == deck["empty_open"]
     for narrowed in ({"q": "nobody"}, {"final": "1"}):
         assert empty_line(page(client, language, **narrowed)) == deck["empty_filtered"]
 
@@ -792,7 +816,7 @@ def test_the_list_is_whole_in_one_language(people, language):
     )
     html = page(tr.client_of(people.admin), language, tab="all")
     assert set(rows(html)) == {case.reference, over.reference}
-    body = re.search(r'<div class="plb stp ttr" id="ttrRoot">.*?</main>', html, re.S)[0]
+    body = re.search(r'<div class="plb stp ttr rqd" id="ttrRoot">.*?</main>', html, re.S)[0]
     body = re.sub(r"<svg.*?</svg>", "", body, flags=re.S)
     if language == "ar":
         for isolated in (r"<bdi[^>]*>.*?</bdi>", r'<span dir="auto">.*?</span>'):
@@ -979,6 +1003,20 @@ def test_the_student_is_told_how_many_requests_have_news_until_they_open_them(pe
     # Opening one reads it: the count on that very page no longer has it.
     assert told(client, f"/student/timetable-requests/{case.reference}/") == 1
     assert told(client) == 1
+
+
+def test_figures_that_fail_leave_the_list_to_work_on(people, monkeypatch, caplog):
+    case = request_row()
+    client = tr.client_of(people.advisor)
+    assert 'id="rqdFigures"' in page(client)
+
+    def broken(*_args, **_more):
+        raise RuntimeError("sums failed")
+
+    monkeypatch.setattr("core.services.timetable_request_demand.read", broken)
+    html = page(client)
+    assert list(rows(html)) == [case.reference] and 'id="rqdFigures"' not in html
+    assert "sums failed" in caplog.text
 
 
 def test_a_count_that_fails_never_takes_a_page_down(people, monkeypatch, caplog):

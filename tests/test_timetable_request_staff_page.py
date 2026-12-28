@@ -22,19 +22,23 @@ from django.urls import reverse
 from core.models import (
     AuditLog,
     Student,
+    TermSection,
     TermSectionMeeting,
     TimetableRequest,
     TimetableRequestChange,
 )
 from core.services import student_otp
 from core.services import timetable_request as requests
+from core.services import timetable_request_checks as checks
 from core.services import timetable_request_copy as copy
+from core.services import timetable_request_demand_copy as demand_copy
 from core.services import timetable_request_staff as service
 from core.services import timetable_request_staff_copy as scopy
 from core.services.academic_settings import save_defaults
 from core.services.credit_policy import EXPECTED_GRADUATE_STATUS
 from tests import student_planner_support as sp
 from tests import timetable_request_support as tr
+from tests.request_demand_support import uploaded
 from tests.test_timetable_request_send import every_kind_of_change, hold_a_lab
 from tests.test_timetable_request_staff import SIDS, STATUSES, everything, row
 
@@ -506,6 +510,32 @@ def test_what_is_not_possible_is_said_to_be_left_out_of_the_checks(people, case,
     assert words(page.select_one("#ttrChecksWithout")) == same_words(said)
     # Drawn as stored: there is nothing for the script to save.
     assert stored_marks(page) == shown_marks(page) == {**dict.fromkeys(ALL, ""), **SOME}
+
+
+@LANGUAGES
+def test_a_full_section_is_told_with_the_day_of_the_numbers(people, case, world, language):
+    page = read(people.advisor, case, language)
+    before = [words(line) for line in page.select("#ttrChecks [data-r=no]")]
+    assert page.select_one("#ttrChecksSeats") is None
+    section = world.sections["SP212", "M1"]
+    TermSection.objects.filter(pk=section.pk).update(available_capacity=20, registered_count=20)
+    page = read(people.advisor, case, language)
+    (told,) = [
+        line
+        for line in (words(one) for one in page.select("#ttrChecks [data-r=no]"))
+        if line not in before
+    ]
+    assert told == same_words(
+        scopy.problem_text(checks.Problem(checks.SECTION_FULL, "SP212", "M1"), language)
+    )
+    assert words(page.select_one("#ttrChecksSeats")) == same_words(
+        demand_copy.text("seats_undated", language)
+    )
+    uploaded("M", "2026-12-21T09:00:00+00:00", term=(case.academic_year, case.term))
+    page = read(people.advisor, case, language)
+    assert words(page.select_one("#ttrChecksSeats")) == same_words(
+        demand_copy.text("seats_on", language, date=copy.date_html("2026-12-21"))
+    )
 
 
 # ── a refused press ──────────────────────────────────────────────

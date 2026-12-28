@@ -43,6 +43,7 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     "tabs_label": ("Groups of requests", "مجموعات الطلبات"),
     "tab_action": ("Waiting on you", "بانتظار إجرائك"),
     "tab_others": ("Waiting for others", "بانتظار غيرك"),
+    "tab_open": ("Not finished", "غير المنتهية"),
     "tab_finished": ("Finished", "المنتهية"),
     "tab_all": ("All", "الكل"),
     "filter_search": ("Name, student ID or request number", "الاسم أو الرقم الجامعي أو رقم الطلب"),
@@ -77,6 +78,7 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     ),
     "empty_action": ("No request is waiting on you.", "لا طلبات بانتظار إجرائك."),
     "empty_others": ("No request is waiting for others.", "لا طلبات بانتظار غيرك."),
+    "empty_open": ("Every request is finished.", "لا توجد طلبات غير منتهية."),
     "empty_finished": ("No request is finished yet.", "لا توجد طلبات منتهية بعد."),
     "empty_all": ("No request has been sent yet.", "لم يُرسل أي طلب بعد."),
     "empty_filtered": ("No request matches this search.", "لا يوجد طلب يطابق هذا البحث."),
@@ -361,6 +363,10 @@ PROBLEM: Mapping[str, tuple[str, str]] = {
     checks.HOURS: (
         "{hours}, over the limit of {limit}",
         "{hours}، أعلى من الحد وهو {limit}",
+    ),
+    checks.SECTION_FULL: (
+        "Section {section} of {course} is full",
+        "الشعبة {section} من {course} ممتلئة",
     ),
     checks.NOT_REGISTERED_NOW: (
         "{course} is no longer in the registration on file",

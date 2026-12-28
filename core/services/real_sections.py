@@ -114,6 +114,13 @@ def of_any_term() -> QuerySet[TermSection]:
     return TermSection.objects.filter(scenario__isnull=True)
 
 
+def free_seats(limit: int | None, taken: int | None) -> int | None:
+    """The free seats of a section, by its ``available_capacity``, which is its limit, and its
+    ``registered_count``. Below zero where more are registered than the limit, and None where the
+    college's page did not give both: that is not known, and never 0."""
+    return None if limit is None or taken is None else limit - taken
+
+
 def terms_on_file() -> list[Term]:
     """The terms that have real sections here, the newest first."""
     found = of_any_term().values_list("academic_year", "term").distinct()

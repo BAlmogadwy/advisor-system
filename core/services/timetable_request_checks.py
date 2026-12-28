@@ -16,6 +16,11 @@ WHICH REGISTRATION. The registrar's rows as last imported, and never a forecast.
 date, so nothing here says how old they are, and the page says they are the ones on file rather
 than the portal's.
 
+SEATS. A section is called full where the college's page gave its limit and the number
+registered, and no seat is left. Only a seat the student still needs is looked for: not one in a
+section they are in already, nor one an advisor marked done, which the portal has given. Where a
+number is missing nothing is said of the seats.
+
 WHAT IS SAID TO BE IN ORDER. Only what was looked at. A class with no time on file cannot be
 compared, and a request that only drops courses places nothing, so neither is called clear.
 """
@@ -68,6 +73,7 @@ SECTION_MOVED = "SECTION_MOVED"
 CLASH = "CLASH"
 PREREQUISITES = "PREREQUISITES"
 HOURS = "HOURS"
+SECTION_FULL = "SECTION_FULL"
 NOT_REGISTERED_NOW = "NOT_REGISTERED_NOW"
 REGISTERED_SINCE = "REGISTERED_SINCE"
 OTHER_SECTION_NOW = "OTHER_SECTION_NOW"
@@ -79,6 +85,7 @@ PROBLEMS = (
     CLASH,
     PREREQUISITES,
     HOURS,
+    SECTION_FULL,
     NOT_REGISTERED_NOW,
     REGISTERED_SINCE,
     OTHER_SECTION_NOW,
@@ -259,6 +266,12 @@ def slots(times: Times) -> set[tuple[str, str, str]]:
     return {(str(m["day"]), str(m["start"]), str(m["end"])) for m in times}
 
 
+def is_full(section: TermSection) -> bool:
+    """Whether no seat is left in a section that is offered, as far as the numbers are on file."""
+    left = real_sections.free_seats(section.available_capacity, section.registered_count)
+    return left is not None and left <= 0 and not section.closed
+
+
 def is_there(change: TimetableRequestChange, held: Mapping[str, HeldCourse]) -> bool:
     """Whether the registration on file already shows the change."""
     now = held.get(change.course_code)
@@ -312,6 +325,14 @@ def _report(
             problems.append(
                 Problem(SECTION_GONE if gone else SECTION_NOT_OPEN, code, change.to_section)
             )
+
+    for change in placed:
+        code = change.course_code
+        kept = split_labels(held[code].section) if code in held else ()
+        full = [section.section for section in sections.get(change.pk, ()) if is_full(section)]
+        wanting = joined_labels(label for label in full if label not in kept)
+        if wanting and change.answer != Answer.DONE:
+            problems.append(Problem(SECTION_FULL, code, wanting))
 
     problems += _clashes([change.course_code for change in placed], times)
 
@@ -405,11 +426,13 @@ __all__ = [
     "Problem",
     "REGISTERED_SINCE",
     "Report",
+    "SECTION_FULL",
     "SECTION_GONE",
     "SECTION_MOVED",
     "SECTION_NOT_OPEN",
     "check",
     "check_many",
+    "is_full",
     "is_there",
     "slots",
     "times_of",

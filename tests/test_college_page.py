@@ -13,6 +13,7 @@ from django.contrib.auth.models import User
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client
 from django.urls import reverse
+from django.utils import timezone
 
 from core.models import (
     AcademicSettings,
@@ -33,6 +34,7 @@ from core.services import college_page, people_names
 from core.services.db_admin_ops import set_elective_term_mapping
 from core.services.real_sections import Term
 from core.services.student_timetable_ingest import _ensure_term_section
+from core.services.timetable_request_demand import seats_uploaded
 from tests.section_terms import term_of
 from tests.test_section_instructor_import import _row
 
@@ -624,6 +626,9 @@ def test_the_upload_page_reads_the_college_page_without_programmes(boss, tmp_pat
     assert not list((tmp_path / "tmp" / "sections_import").iterdir())
     again = confirm(boss, token=shown["token"], confirmation="IMPORT 1")
     assert again.status_code == 400
+    # The page that adds up what students ask for says from which day its seats are.
+    assert seats_uploaded(Term("1448", "1")) == {"M": timezone.localdate()}
+    assert seats_uploaded(Term("1448", "2")) == {}
 
 
 def test_the_upload_page_reads_a_whole_saved_page_and_says_why_it_refuses(boss):

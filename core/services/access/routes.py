@@ -216,6 +216,7 @@ ROUTES: dict[str, Route] = {
     "staff_timetable_requests": _read(can.REQUESTS_VIEW, in_view=True),
     "staff_timetable_request": _read(can.REQUESTS_VIEW, in_view=True),
     "staff_timetable_request_action": _post(can.REQUESTS_ANSWER, in_view=True),
+    "timetable_request_demand": _read(can.REQUESTS_VIEW, in_view=True),
     # ── Section planning ──
     "section_plan_page": _read(can.SECTIONS_VIEW),
     "section_plan_generate": _post(can.SECTIONS_VIEW, targets.section_plan, each=True),

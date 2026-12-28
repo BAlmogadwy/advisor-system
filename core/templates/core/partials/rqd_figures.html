@@ -1,0 +1,4 @@
+{% comment %}
+  The numbers over a page of timetable requests, side by side. Takes: figures, each with its
+  key, label, value and note.
+{% endcomment %}<dl class="rqd-figs" id="rqdFigures">{% for one in figures %}<div data-key="{{ one.key }}"><dt>{{ one.label }}</dt><dd><bdi>{{ one.value }}</bdi></dd>{% if one.note %}<dd class="rqd-note">{{ one.note }}</dd>{% endif %}</div>{% endfor %}</dl>

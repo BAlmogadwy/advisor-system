@@ -1,0 +1,22 @@
+{% comment %}
+  What the open requests meet, and why changes were not possible. Takes: way, from
+  timetable_request_demand_page.
+{% endcomment %}
+<section class="ttr-card rqd-way" aria-labelledby="rqdWay">
+  <h2 id="rqdWay">{{ t.way }}</h2>
+  <div>
+    <div>
+      <h3>{{ way.title }}</h3>
+      {% if way.open %}
+      <ul class="rqd-who" role="list">{% for row in way.open %}<li><span>{{ row.label }}</span>{% if row.clear %}{% include "core/partials/rqd_run.html" with n=row.n width=row.width %}{% else %}{% include "core/partials/rqd_run.html" with n=row.n width=row.width warn=1 %}{% endif %}</li>{% endfor %}</ul>
+      {% if way.unknown %}<p class="rqd-from">{{ t.way_unknown }}</p>{% endif %}
+      {% else %}<p class="ttr-note">{{ t.way_none }}</p>{% endif %}
+    </div>
+    <div>
+      <h3>{{ t.refused }}</h3>
+      {% if way.refused %}
+      <ul class="rqd-who" role="list">{% for row in way.refused %}<li><span>{{ row.label }}</span>{% include "core/partials/rqd_run.html" with n=row.n width=row.width warn=1 %}</li>{% endfor %}</ul>
+      {% else %}<p class="ttr-note">{{ t.refused_none }}</p>{% endif %}
+    </div>
+  </div>
+</section>
