@@ -49,8 +49,9 @@ def _normalize_ar_text(t: str) -> str:
     return re.sub(r"\s+", " ", t).strip()
 
 
-def _parse_year_term(soup: BeautifulSoup) -> tuple[str, str]:
-    txt = _normalize_ar_text(soup.get_text(" ", strip=True))
+def year_and_term(text: str) -> tuple[str, str]:
+    """The year and the term that a page of the portal says; "" for what it does not say."""
+    txt = _normalize_ar_text(text)
     y = re.search(
         r"\u0627\u0644\u0639\u0627\u0645\s*\u0627\u0644\u062f\u0631\u0627\u0633\u064a\s*:?\s*(\d{4})",
         txt,
@@ -67,9 +68,13 @@ def _parse_year_term(soup: BeautifulSoup) -> tuple[str, str]:
         # the rest of this project (term values are constrained to 1/2/3).
         "\u0627\u0644\u0635\u064a\u0641\u064a": "3",
     }
-    year = y.group(1) if y else ""
+    year = str(int(y.group(1))) if y else ""  # int() also reads the Arabic-Indic digits
     term = term_map.get(term_ar.group(1), "") if term_ar else ""
     return year, term
+
+
+def _parse_year_term(soup: BeautifulSoup) -> tuple[str, str]:
+    return year_and_term(soup.get_text(" ", strip=True))
 
 
 def _find_timetable_table(soup: BeautifulSoup) -> Tag | None:
