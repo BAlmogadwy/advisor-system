@@ -58,7 +58,7 @@ test('no English is left in the panel, its questions and the plan', async () => 
 test('a text without Arabic is shown as it came, set apart; a missing one leaves nothing', () => {
   const { w } = load('ar');
   assert.equal(w.repairSaid('Ask Dr. X first'), `${OPEN}Ask Dr. X first${CLOSE}`);
-  assert.equal(String(w.repairHtml(w.repairSaid('<b>x</b>'))), '<bdi>&lt;b&gt;x&lt;/b&gt;</bdi>');
+  assert.equal(String(w.repairHtml(w.repairSaid('<b>x</b>'))), '<bdi class="tws-one">&lt;b&gt;x&lt;/b&gt;</bdi>');
   assert.equal(w.repairSaid('راجعته مع القسم'), 'راجعته مع القسم');
   assert.equal(w.repairSaid(''), '');
   assert.equal(w.repairSaid(undefined), '');
@@ -72,7 +72,9 @@ test('a long code may go on in the next line at its joints; a short one stays wh
     const html = code => String(w.repairHtml(language === 'ar' ? `${OPEN}${code}${CLOSE}` : code));
     assert.equal(html('AI2::PROGRAM_ELECTIVE_COURSE_II'), `${open}AI2::<wbr>PROGRAM_<wbr>ELECTIVE_<wbr>COURSE_<wbr>II${close}`);
     assert.equal(html('scenario_course_demand'), `${open}scenario_<wbr>course_<wbr>demand${close}`);
-    for (const code of ['cand_001', 'CS112 F1', '227FC003', '59a74c404642', 'LIB830 / A']) assert.equal(html(code), `${open}${code}${close}`);
+    // The style sheet keeps one with this class on one line.
+    const whole = open.replace('>', ' class="tws-one">');
+    for (const code of ['cand_001', 'CS112 F1', '227FC003', '59a74c404642', 'LIB830 / A', '09:00–10:15']) assert.equal(html(code), `${whole}${code}${close}`);
     // What is typed stays text, also in a long code.
     assert.equal(html('<b>_a_very_long_code</b>'), `${open}&lt;b&gt;_<wbr>a_<wbr>very_<wbr>long_<wbr>code&lt;/b&gt;${close}`);
   }

@@ -166,7 +166,7 @@ test('in Arabic the names are Arabic, with codes and times isolated, and the arr
   const h = await splitView(t, { arabic: true, change: boards => { boards[2][0].is_locked = true; } });
   const isolated = text => text.replace(/\u2066/g, '<').replace(/\u2069/g, '>');
   assert.equal(isolated(card(h, 10).getAttribute('aria-label')), '<CS112 S1>، الأحد <09:00–10:15>، قاعة <R1>، مقفلة');
-  assert.equal(plain(card(h, 80).getAttribute('aria-label')), 'AI201 S1، الأربعاء 16:00–17:15، قاعة R1، على Term 8، فيها تعارض');
+  assert.equal(plain(card(h, 80).getAttribute('aria-label')), 'AI201 S1، الأربعاء 16:00–17:15، قاعة R1، على المستوى 8، فيها تعارض');
   assert.equal(plain(card(h, 15).getAttribute('aria-label')), 'ENG102 S1، الاثنين 13:00–16:00، لا يحتاج إلى قاعة');
   assert.equal(plain(cellAt(h, 'THU', '10:30').getAttribute('aria-label')), 'الخميس 10:30–11:45، وقت خالٍ');
   tabTo(h, card(h, 10));
@@ -611,8 +611,8 @@ const TIMES = [
   ['avoid', { pair: { ...pair, relation: 'before', critical: 1 } }, 'Bundle', 'Block', 'No local clash | signals: Bundle; S2 before 10:30-11:45 (1 pair conflicts)'],
   ['clean', { pair: { ...pair, warning: 2 } }, 'Bundle', '+1', 'No local clash | signals: Bundle; S2 after 10:30-11:45 (2 pair warnings)'],
   ['risky', { pair: { ...pair, protected: ['…'] } }, 'Clean', 'Pair', 'No local clash | signals: Pair blocked; pair blocked (…)'],
-  ['risky', { badge: '3 students', studentAware: true, student_affected_count: 3, evidence: [{ kind: 'room', title: 'Room B12 is busy', detail: 'CS113 S1' }] },
-    '3 students', 'Room', '3 affected students | Room B12 is busy | CS113 S1 | signals: Room busy, Students 3'],
+  ['risky', { badge: '3 students', studentAware: true, student_affected_count: 3, evidence: [{ kind: 'room', title: 'Room clash: B12', detail: 'CS113-S1 already uses this room' }] },
+    '3 students', 'Room', '3 affected students | Room clash: B12 | CS113-S1 already uses this room | signals: Room busy, Students 3'],
   ['avoid', { badge: 'Avoid', critical: 1, evidence: [{ kind: 'instructor', title: 'Same teacher' }] }, 'Avoid', 'Inst', 'Same teacher | signals: Instructor'],
   ['avoid', { critical_count: 2, student_outcome: { before: {}, after: {} }, evidence: [{ kind: 'same_course', title: 'Same course' }] }, 'Clean', 'Course', 'No local clash | signals: Same course'],
   ['clean', { rank: 2, studentAware: true, impact_improvement: 4, student_improvement: 3, current_impact_score: 9, current_student_affected_count: 5, student_affected_count: 2, current_critical_count: 2, critical_count: 1, current_warning_count: 3, warning_count: 1,
@@ -648,14 +648,15 @@ test('what a time would mean is said in both languages, with the same numbers', 
     assert.deepEqual([latin(text), numbers(text)], [[], numbers(before[i][j])], text);
     assert.doesNotMatch(text, /undefined|NaN|\[object|=>/);
   }));
-  // The server's evidence is said as it comes; so is a word of its own that the page does not know.
-  assert.match(apart(words[8][2]), /<Room B12 is busy \| CS113 S1>/);
+  // The server's evidence is said in Arabic, its codes apart; a text the page has no Arabic for stays as it came.
+  assert.match(apart(words[8][2]), /\| تعارض قاعة: <B12> \| <CS113-S1> في هذه القاعة \|/);
   for (const badge of ['Best', 'Least bad', 'Clean', 'Risky', 'Avoid', 'Pending', 'No change', '12 students', '+2 clash', '3 unblocked', '4 helped', '+5 blocked', '+6 students']) {
     const word = h.w.splitSlotLabel({ badge });
     assert.deepEqual([/[\u0600-\u06FF]/.test(word), latin(word), numbers(word)], [true, [], numbers(badge)], badge);
     assert.equal(english.w.splitSlotLabel({ badge }), badge);
   }
-  assert.equal(apart(h.w.splitSlotLabel({ badge: 'Best pattern' })), '<Best pattern>');
+  assert.equal(apart(h.w.splitSlotLabel({ badge: 'Best pattern' })), 'أفضل نمط');
+  assert.equal(apart(h.w.splitSlotLabel({ badge: 'A word of its own' })), '<A word of its own>');
   // One table, the same entries in both languages.
   const entries = table => Object.entries(table).flatMap(([key, word]) => (typeof word === 'object' ? entries(word).map(one => `${key}.${one}`) : `${key}: ${typeof word}`));
   assert.deepEqual(entries(h.w.__split.SPLIT_MOVE_WORDS), entries(english.w.__split.SPLIT_MOVE_WORDS));

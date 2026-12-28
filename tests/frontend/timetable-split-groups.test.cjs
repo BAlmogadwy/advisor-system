@@ -834,7 +834,7 @@ test('in Arabic the panes speak Arabic, with the numbers in their own forms', as
   const h = await splitView(t, { arabic: true });
   assert.deepEqual(tabs(h), ['AI2 2-1 · 14 طالباً منتظماً · تعارض واحد', 'AI2 2-2 · 13 طالباً منتظماً', 'DS2 2-1 · طالب منتظم واحد', 'شعب أخرى · 1']);
   assert.deepEqual(notes(h), ['لقاءان في الوقت نفسه: GS104 S1 وAI201 S1، الأربعاء 16:00–16:25', 'غير موضوعة بعد: STAT101']);
-  assert.equal(plain(card(h, 80).querySelector('.cboard').textContent), 'على Term 8');
+  assert.equal(plain(card(h, 80).querySelector('.cboard').textContent), 'على المستوى 8');
   assert.deepEqual(notes(h, 1), ['لا مجموعات لطلاب منتظمين في هذه اللوحة. تُعرض مسارات البرامج بدلاً منها.']);
   assert.doesNotMatch(plain(`${pane(h).querySelector('.week-tabs').textContent} ${[...pane(h).querySelectorAll('.gtab')].map(tab => tab.title).join(' ')}`).replace(/AI2|DS2|CS112/g, ''), /[A-Za-z]{3,}/, 'no English word is left');
 });

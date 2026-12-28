@@ -5,6 +5,7 @@ const vm = require('node:vm');
 const { test } = require('node:test');
 const { JSDOM } = require('jsdom');
 const { loadSharedUtils } = require('./shared-utils-harness.cjs');
+const { loadSplitWords } = require('./split-words.cjs');
 const read = name => fs.readFileSync(path.join(__dirname, '../../static/js', name), 'utf8');
 const main = read('page-timetable-workspace.js'), split = read('page-timetable-workspace-split.js');
 const slice = (source, begin, end) => source.slice(source.indexOf(begin), source.indexOf(end, source.indexOf(begin)));
@@ -77,6 +78,7 @@ test('split renders all English meetings in continuous three-hour lecture cells'
     boardLectureSlots: () => [], boardLabSlots: () => [], splitViewOnly: () => false,
     placementShortLabel: p => `${p.course_code} ${p.section}`,
   });
+  loadSplitWords(context);
   vm.runInContext(slice(split, 'function splitSeatLimit(', 'function splitBoardLanes('), context);
   vm.runInContext(slice(split, 'const columnStart = ', 'function durationMinutes('), context);
   vm.runInContext(slice(split, 'function renderGridHTML(', 'function bindPaneControls('), context);
@@ -95,12 +97,13 @@ test('English room picker reports no room required without a shortage message an
   const h = harness();
   const body = h.dom.window.document.createElement('div');
   body.innerHTML = '<div id="twsRoomCandidates"></div><div id="twsStudentEvidence"></div>';
-  const context = vm.createContext({ TimetableMeetingPolicy: h.policy, S: { selectedPlacementId: 1 }, IS_AR: false, esc,
+  const context = vm.createContext({ TimetableMeetingPolicy: h.policy, S: { selectedPlacementId: 1 }, IS_AR: false, esc, safeHtml: loadSharedUtils().safeHtml,
     RP: { open: true, tab: 'selection', builder: { token: 0, roomCache: {}, studentCache: {} } }, URLSearchParams,
     selectionRoomSlot: () => ({ day: 'SUN', start: '09:00', end: '12:00', label: 'Morning pattern' }),
     roomCacheKey: () => '1:SUN:09:00', studentEvidenceHtml: () => '',
     api: async url => url.includes('/room-candidates/') ? { summary: { room_required: false }, candidates: [] } : {},
   });
+  loadSplitWords(context);
   vm.runInContext(slice(split, 'async function refreshSelectionBuilderPanels(', 'function renderRpanelSelection('), context);
   await context.refreshSelectionBuilderPanels(body, { id: 1, course_code: 'ENG101', room: 'Old room' }, null);
   assert.match(body.querySelector('#twsRoomCandidates').textContent, /No room required/);
@@ -218,6 +221,7 @@ test('split whole-section create, switch and removal history survives undo/redo 
       await refresh(); return { placement: rows.find(row => row.id === id), placements: rows };
     },
   });
+  vm.runInContext(slice(split, 'function boardName(', '/* An answer for a window'), context);
   vm.runInContext(slice(split, 'function englishPatternTarget(', 'async function chooseEnglishSplitCreate('), context);
   vm.runInContext(slice(split, 'async function apiCreateWithBackstop(', '/* ── Top-bar actions'), context);
   await context.doUndo(); await context.doUndo();

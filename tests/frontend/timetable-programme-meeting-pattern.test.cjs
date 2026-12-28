@@ -721,15 +721,16 @@ for (const arabic of [false, true]) test(`(${arabic ? 'ar' : 'en'}) split sideba
   const h = await split(t, { arabic, budget: () => [...BUDGET, exhausted] });
   const [stu, cap] = arabic ? ['30 طالب', 'حد 40'] : ['30 stu', 'cap 40'];
   const two = arabic ? '٢ × ١٠٠ دقيقة' : '2 × 100 min';
-  assert.deepEqual(h.chips(STAT103.course_key), [stu, '3h', arabic ? 'افتراضي البرامج ٢ × ١٠٠ دقيقة' : 'programme default 2 × 100 min', cap]);
-  assert.deepEqual(h.chips(MATH243.course_key), [stu, '3h', two, cap]);
-  assert.deepEqual(h.chips(COE226.course_key), [stu, '3h', arabic ? 'البرامج مختلفة' : 'programmes differ', cap]);
-  assert.deepEqual(h.chips(AI333.course_key), [stu, '3h', two, arabic ? 'افتراضي البرامج قياسي' : 'programme default standard', cap]);
-  assert.deepEqual(h.chips(AI201.course_key), [stu, '3h', two, cap]);
+  const hours = arabic ? '3 ساعات' : '3h';
+  assert.deepEqual(h.chips(STAT103.course_key), [stu, hours, arabic ? 'افتراضي البرامج ٢ × ١٠٠ دقيقة' : 'programme default 2 × 100 min', cap]);
+  assert.deepEqual(h.chips(MATH243.course_key), [stu, hours, two, cap]);
+  assert.deepEqual(h.chips(COE226.course_key), [stu, hours, arabic ? 'البرامج مختلفة' : 'programmes differ', cap]);
+  assert.deepEqual(h.chips(AI333.course_key), [stu, hours, two, arabic ? 'افتراضي البرامج قياسي' : 'programme default standard', cap]);
+  assert.deepEqual(h.chips(AI201.course_key), [stu, hours, two, cap]);
   assert.ok(h.card('STAT104::PLACED').classList.contains('exhausted'));
-  assert.deepEqual(h.chips('STAT104::PLACED'), [stu, '3h', arabic ? 'افتراضي البرامج ٢ × ١٠٠ دقيقة' : 'programme default 2 × 100 min', cap]);
-  assert.equal(h.card(STAT103.course_key).querySelector('.meta').textContent.trim(), 'MATH · T7');
-  assert.equal(h.card(STAT103.course_key).getAttribute('title'), 'MATH · 3h');
+  assert.deepEqual(h.chips('STAT104::PLACED'), [stu, hours, arabic ? 'افتراضي البرامج ٢ × ١٠٠ دقيقة' : 'programme default 2 × 100 min', cap]);
+  assert.equal(h.card(STAT103.course_key).querySelector('.meta').textContent.trim(), arabic ? 'MATH · المستوى 7' : 'MATH · T7');
+  assert.equal(h.card(STAT103.course_key).getAttribute('title'), `MATH · ${hours}`);
 });
 
 test('split: the weekly-meetings line over the sidebar opens the dialog on a course, and “Use programme defaults” saves each in turn, then reads the sidebar again', async t => {

@@ -28,7 +28,7 @@ window.TimetableSplitKeys = (() => {
     ar: {
       days: ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس'], comma: '، ',
       week: 'الأسبوع', lect: 'المحاضرات', english: 'الإنجليزية', lab: 'المعامل',
-      room: room => `قاعة ${room}`, locked: 'مقفلة', clash: 'فيها تعارض', free: 'وقت خالٍ', blocked: 'وقت محجوب',
+      room: room => (/UNASSIGNED/i.test(room) ? 'بلا قاعة' : `قاعة ${room}`), locked: 'مقفلة', clash: 'فيها تعارض', free: 'وقت خالٍ', blocked: 'وقت محجوب',
       selected: name => `تم تحديد ${name}. اضغط Enter مرة أخرى لنقلها.`,
       carried: name => `نقل ${name}: اختر الوقت بالأسهم، ثم Enter لوضعها فيه، أو Esc لتبقى في مكانها.`,
       aimed: (name, time) => `نقل ${name} إلى ${time}. اضغط Enter لوضعها فيه.`,

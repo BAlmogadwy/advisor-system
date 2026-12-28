@@ -276,11 +276,13 @@ for (const arabic of [false, true]) test(`Issues lists a critical overlap under 
   h.panel.tab = 'issues'; h.w.renderRpanel();
   await settle();
   const heads = OVERLAP_HEADS[arabic ? 'ar' : 'en'];
+  // The Arabic page isolates each section in the title (<bdi>).
+  const words = node => [...node.childNodes].filter(child => ['#text', 'BDI'].includes(child.nodeName)).map(child => child.textContent).join('').trim();
   const section = label => {
     const head = [...h.d.querySelectorAll('#twsRpanelBody .section-head')].find(node => node.firstChild.textContent === label);
     assert.ok(head, label);
     const row = head.nextElementSibling;
-    return { tone: head.className, count: head.querySelector('.n').textContent, title: row.querySelector('.title').firstChild.textContent, dot: row.querySelector('.dot').className };
+    return { tone: head.className, count: head.querySelector('.n').textContent, title: words(row.querySelector('.title')), dot: row.querySelector('.dot').className };
   };
   assert.deepEqual(section(heads.critical), { tone: 'section-head danger', count: '1', title: 'AI10-S1 / AI11-S1', dot: 'dot critical' });
   assert.deepEqual(section(heads.warning), { tone: 'section-head warn', count: '1', title: 'AI10-S1 / AI12-S1', dot: 'dot warn' });

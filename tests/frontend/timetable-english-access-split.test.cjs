@@ -116,12 +116,12 @@ test('Arabic: the same rows in Arabic words, the codes, times and cost isolated'
   const result = applied([CS, FORCED], { skipped: [SKIPPED], skipped_count: 1, held: [HELD] });
   const h = await splitHarness(t, { preview: previewWith([CS, FORCED]), result, arabic: true });
   await confirmAndApply(h);
-  assert.deepEqual(h.modal(), { open: true, title: 'إتاحة الإنجليزية', sub: 'Term 2' });
+  assert.deepEqual(h.modal(), { open: true, title: 'إتاحة الإنجليزية', sub: 'المستوى 2' });
   assert.match(h.d.querySelector('#twsModalBody p.note').textContent, /^لا يُجري الإصلاح التلقائي نقلة تحجب إتاحة الإنجليزية، إلا لحل تعارض مدرّس\./);
   assert.deepEqual(h.lines(), [
-    ['not_moved', `${ISO('STAT103-S2')} إلى ${ISO('MON 14:45-16:00')}: لم تُنقل، لأنها تحجب إتاحة الإنجليزية (${ISO('+27')}).`],
-    ['not_moved', `${ISO('STAT103-S1')} إلى ${ISO('WED 13:00-14:15')}: لم تُنقل، لأنها تحجب إتاحة الإنجليزية (${ISO('+100')}).`],
-    ['moved', `${ISO('PHYS101-S1')} إلى ${ISO('SUN 13:00-14:15')}: نُقلت لحل تعارض مدرّس، وهي تحجب إتاحة الإنجليزية (${ISO('+5')}).`],
+    ['not_moved', `${ISO('STAT103-S2')} إلى الاثنين ${ISO('14:45–16:00')}: لم تُنقل، لأنها تحجب إتاحة الإنجليزية (${ISO('+27')}).`],
+    ['not_moved', `${ISO('STAT103-S1')} إلى الأربعاء ${ISO('13:00–14:15')}: لم تُنقل، لأنها تحجب إتاحة الإنجليزية (${ISO('+100')}).`],
+    ['moved', `${ISO('PHYS101-S1')} إلى الأحد ${ISO('13:00–14:15')}: نُقلت لحل تعارض مدرّس، وهي تحجب إتاحة الإنجليزية (${ISO('+5')}).`],
   ]);
   assert.equal(h.d.querySelector('#twsModalFooter button').textContent, 'حسناً');
 });

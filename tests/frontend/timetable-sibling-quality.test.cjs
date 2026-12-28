@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { test } = require('node:test');
+const { loadSplitWords } = require('./split-words.cjs');
 const read = name => fs.readFileSync(path.join(__dirname, '../../static/js', name), 'utf8');
 const slice = (source, begin, end) => source.slice(source.indexOf(begin), source.indexOf(end, source.indexOf(begin)));
 const graph = read('page-timetable-graph.js');
@@ -24,7 +25,7 @@ test('graph cross-board detail labels course demand without mutating graph evide
 test('split aggregate cross-board KPI does not claim actual assigned student clashes', () => {
   const metric = { title: '' }, elements = {};
   for (const id of ['twsStStudents', 'twsStLinks', 'twsStPlaced', 'twsStCross']) elements[id] = { closest: () => metric };
-  const context = vm.createContext({ S: { boards: [], scenarioSummary: { cross_board_affected_students: 12, cross_board_conflicts: 4, cross_board_student_conflict_incidences: 16 } }, $: id => elements[id] });
+  const context = vm.createContext({ IS_AR: false, S: { boards: [], scenarioSummary: { cross_board_affected_students: 12, cross_board_conflicts: 4, cross_board_student_conflict_incidences: 16 } }, $: id => elements[id] });
   vm.runInContext(slice(split, 'function updateAggregateMetrics()', '/* ── Slot bar'), context);
   context.updateAggregateMetrics();
   assert.equal(elements.twsStCross.textContent, '12 potential');
@@ -73,7 +74,7 @@ function splitScenarioHarness(initial = '665', scenarios = {}) {
   const dom = new JSDOM('<select id="twsScenario"></select>');
   const calls = [], opened = [], warnings = [];
   const defaultScenario = { id: 662, name: 'Term 1 default', status: 'draft', academic_year: '1448', term: '1' };
-  const context = vm.createContext({ DEFAULT_YEAR: 1448, DEFAULT_TERM: 1, INITIAL_SCENARIO: initial, IS_AR: false, URLSearchParams,
+  const context = vm.createContext({ DEFAULT_YEAR: 1448, DEFAULT_TERM: 1, INITIAL_SCENARIO: initial, IS_AR: false, URLSearchParams, safeHtml: String.raw,
     window: { history: { state: null } },
     S: { scenarioId: null, scenarios: [] }, T: { selectScenario: 'Select scenario' }, document: dom.window.document, OWN_TIME: null,
     $: id => dom.window.document.getElementById(id), notify: { warning: message => warnings.push(message) },
@@ -87,6 +88,7 @@ function splitScenarioHarness(initial = '665', scenarios = {}) {
       return { scenarios: Object.values(scenarios).filter(row => row.academic_year === scope.get('year') && row.term === scope.get('term')) };
     },
   });
+  loadSplitWords(context);
   vm.runInContext(slice(split, 'const COPY_ACTIVITY =', 'async function api('), context);
   vm.runInContext(slice(split, 'async function loadScenarios(', 'async function onScenarioChange('), context);
   return { context, calls, opened, warnings, dom };

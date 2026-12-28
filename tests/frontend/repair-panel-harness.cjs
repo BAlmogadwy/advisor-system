@@ -21,15 +21,15 @@ function load(language = 'en', page = read('static/js/page-timetable-workspace-s
     w.eval(read(`static/js/${file}.js`));
   }
   // The declarations only: the closing init() boots the whole page.
-  w.eval(`${page.slice(0, page.lastIndexOf('(function init() {'))}\n;globalThis.__page = { S, RP };`);
-  const { S, RP } = w.__page;
+  w.eval(`${page.slice(0, page.lastIndexOf('(function init() {'))}\n;globalThis.__page = { S, RP, serverSaid, badge: SPLIT_MOVE_WORDS.badge };`);
+  const { S, RP, serverSaid, badge } = w.__page;
   S.scenarioId = 7;
   S.panes[0].boardData = { board: { id: 2 }, placements: [
     { id: 4, course_code: 'CS112', section: 'F1', course_name: 'Programming I', day: 'SUN', start_time: '09:00', end_time: '10:15', room: 'LIB830' },
     { id: 5, course_code: 'CS112', section: 'F1', course_name: 'Programming I', day: 'TUE', start_time: '13:00', end_time: '14:40', room: '' },
   ] };
   S.selectedPlacementId = 5;
-  return { w, S, RP };
+  return { w, S, RP, serverSaid, badge };
 }
 
 /* A course's key as the server has it, of the longest: its words stand together. */
@@ -238,4 +238,4 @@ async function planScreens({ w, RP }) {
   return screens;
 }
 
-module.exports = { load, read, run, plan, option, building, dialog, runScreens, planScreens };
+module.exports = { load, read, run, plan, option, building, dialog, runScreens, planScreens, LONG_KEY };

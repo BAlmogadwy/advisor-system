@@ -49,6 +49,9 @@ const T = {
    api() says with the server's own words. */
 const TEACHER_RULE_KIND = IS_AR ? 'المدرّس غير متاح في هذا الوقت' : 'Teacher not available at this time';
 const ltrIsolate = text => `${String.fromCharCode(0x2066)}${text}${String.fromCharCode(0x2069)}`;
+/* The room as the page says it. A class without one is stored with the placer's mark UNASSIGNED (or with
+   nothing): the Arabic page says so in words, the English one shows what is stored. */
+const roomSaid = room => (IS_AR && String(room || '').trim().toUpperCase() === 'UNASSIGNED' ? 'بلا قاعة' : room);
 function serverRefusalWords(error) {
   const code = error && typeof error === 'object' ? error.code : '';
   if (code === 'PLACEMENT_EXTERNALLY_OWNED') {
@@ -207,12 +210,7 @@ function splitGroupBy() {
 
 // 16 pane labels (A..P) so every visible pane has a stable, readable name
 // in the board-bar and status ribbon.
-const POS_LABELS = [
-  'Pane A', 'Pane B', 'Pane C', 'Pane D',
-  'Pane E', 'Pane F', 'Pane G', 'Pane H',
-  'Pane I', 'Pane J', 'Pane K', 'Pane L',
-  'Pane M', 'Pane N', 'Pane O', 'Pane P',
-];
+const POS_LABELS = Array.from('ABCDEFGHIJKLMNOP', letter => (IS_AR ? `اللوحة ${ltrIsolate(letter)}` : `Pane ${letter}`));
 
 /* Number of panes currently visible = cols × rows. */
 function paneCount() {
@@ -310,6 +308,9 @@ const SB = {
 /* ── API helpers ── */
 const REQUEST_FAILURE = window.TimetableRequestFailure;
 const failureWords = answer => [answer.error?.message, answer.error, answer.message].find(text => text && typeof text === 'string');
+/* A refusal in the page's language; one with no Arabic (serverArabic) goes on as
+   it came, and who shows it sets it apart. */
+const refusalSaid = text => (IS_AR && text && serverArabic(text)) || text;
 // Copy needs a stable, loaded source. Keep the scenario picker on that
 // source during a save so its completion updates the correct board and undo history.
 const COPY_ACTIVITY = { pending: null, writes: 0, loading: 0, optimising: false,
@@ -423,7 +424,7 @@ async function api(url, opts = {}, onError = null) {
       if (!r.ok) {
         let msg = REQUEST_FAILURE?.sentence(r.status) || `${r.status}`;
         let answer = body;
-        try { answer ||= await r.json(); msg = failureWords(answer) || msg; } catch {}
+        try { answer ||= await r.json(); msg = refusalSaid(failureWords(answer)) || msg; } catch {}
         console.error('api error', url, msg);
         const failure = REQUEST_FAILURE?.read(r, answer);
         if (onError) onError(failure?.ended ? failure.text : msg);
@@ -455,7 +456,7 @@ async function api(url, opts = {}, onError = null) {
       let msg = REQUEST_FAILURE?.sentence(r.status) || `${r.status}`;
       let body = null;
       try {
-        const d = await r.json(); body = d; msg = failureWords(d) || msg;
+        const d = await r.json(); body = d; msg = refusalSaid(failureWords(d)) || msg;
         const seedLabel = runSeedText(d.error?.details || d);
         if (seedLabel) msg += ` · ${seedLabel}`;
       } catch {}
@@ -514,7 +515,7 @@ async function pollPlannerJob(jobId, onTick, { intervalMs = 2000, maxMs = 180000
       // these before giving up.
       if (++consecutiveErrors >= maxConsecutiveErrors) {
         await cancelPlannerJob(jobId);
-        return { status: 'failed', error_message: 'lost contact with the planner job' };
+        return { status: 'failed', error_message: IS_AR ? 'انقطع الاتصال بعملية الجدولة' : 'lost contact with the planner job' };
       }
     } else {
       consecutiveErrors = 0;
@@ -528,7 +529,7 @@ async function pollPlannerJob(jobId, onTick, { intervalMs = 2000, maxMs = 180000
     await sleep(intervalMs);
   }
   await cancelPlannerJob(jobId);
-  return { status: 'failed', error_message: 'optimisation timed out while polling' };
+  return { status: 'failed', error_message: IS_AR ? 'انتهت مدة الانتظار قبل انتهاء التحسين' : 'optimisation timed out while polling' };
 }
 
 /* Timetable outcome helpers — pure renderers, also used by the split workspace. */
@@ -761,8 +762,8 @@ function refreshSplitSearch() {
 function planLensLabelForPlacement(placement) {
   const lens = sectionLensForPlacement(placement);
   if (!lens) return '';
-  if (lens.shared) return 'Shared';
-  if (lens.owner && lens.owner !== 'UNALLOCATED') return lens.owner;
+  if (lens.shared) return LANE_WORDS.shared;
+  if (lens.owner && lens.owner !== 'UNALLOCATED') return planLensName(lens.owner);
   return '';
 }
 
@@ -776,7 +777,7 @@ function planLensActualEntries(placement) {
 }
 
 function planLensPlanLabels(placement) {
-  const labels = planLensActualEntries(placement).map(([plan]) => String(plan));
+  const labels = planLensActualEntries(placement).map(([plan]) => planLensName(plan));
   if (labels.length) return labels;
   const label = planLensLabelForPlacement(placement);
   return label ? [label] : [];
@@ -784,7 +785,7 @@ function planLensPlanLabels(placement) {
 
 function planLensCountsText(placement) {
   return planLensActualEntries(placement)
-    .map(([plan, count]) => `${plan} ${count}`)
+    .map(([plan, count]) => repairCode(`${planLensName(plan)} ${count}`))
     .join(' · ');
 }
 
@@ -792,13 +793,13 @@ function planLensDetailsFieldsHtml(placement, fieldClass = 'tws-sel-field') {
   const lens = sectionLensForPlacement(placement);
   if (!lens) return '';
   const labels = planLensPlanLabels(placement);
-  const plans = labels.length ? labels.join(' · ') : '—';
+  const plans = labels.length ? labels.map(SPLIT_MOVE_WORDS.evidence).join(' · ') : '—';
   const counts = planLensCountsText(placement) || '—';
   const total = Number(lens.actual_total || 0);
-  const countText = total > 0 && counts !== '—' ? `${counts} · total ${total}` : counts;
+  const countText = total > 0 && counts !== '—' ? `${counts} · ${IS_AR ? 'المجموع' : 'total'} ${total}` : counts;
   return `
-    <div class="${fieldClass}"><span class="label">Plans</span><span class="value">${esc(plans)}</span></div>
-    <div class="${fieldClass}"><span class="label">Plan counts</span><span class="value mono">${esc(countText)}</span></div>
+    <div class="${fieldClass}"><span class="label">${IS_AR ? 'الخطط' : 'Plans'}</span><span class="value">${safeHtml`${saidHtml(plans)}`}</span></div>
+    <div class="${fieldClass}"><span class="label">${IS_AR ? 'الطلاب حسب الخطة' : 'Plan counts'}</span><span class="value${IS_AR ? '' : ' mono'}">${safeHtml`${saidHtml(countText)}`}</span></div>
   `;
 }
 
@@ -806,14 +807,18 @@ function planLensBadgesHtml(placement) {
   const lens = sectionLensForPlacement(placement);
   if (!lens) return '';
   const labels = planLensPlanLabels(placement);
-  const label = labels.length ? labels.slice(0, 3).join(' ') : planLensLabelForPlacement(placement);
+  // The small badge has no room for the words "no programme": it names programmes only (a class with
+  // none has no badge), and its title and the panels say the rest.
+  const label = labels.filter(name => !IS_AR || name !== planLensName('UNKNOWN')).slice(0, 3).join(' ');
   if (!label) return '';
   const cls = lens.shared ? ' shared' : '';
-  const title = `${labels.length ? labels.join(', ') : label}${lens.role ? ` | ${lens.role}` : ''}`;
+  const roles = { core: 'أساسية', shared: LANE_WORDS.shared, overflow: 'للعدد الزائد', extra: 'زائدة' };
+  const role = (IS_AR && roles[lens.role]) || lens.role;
+  const title = `${labels.join(PAGE_WORDS.comma)}${role ? ` | ${role}` : ''}`;
   return safeHtml`<span class="plan-badges${cls}" title="${title}"><span>${label}</span></span>`;
 }
 
-const planLensName = plan => (plan === 'ALL' ? (IS_AR ? 'الكل' : 'All') : plan === 'SHARED' ? LANE_WORDS.shared : plan);
+const planLensName = plan => (plan === 'ALL' ? (IS_AR ? 'الكل' : 'All') : plan === 'SHARED' ? LANE_WORDS.shared : IS_AR && plan === 'UNKNOWN' ? 'بلا برنامج' : plan);
 function renderPlanLensControls() {
   const wrap = $('twsPlanLens');
   if (!wrap) return;
@@ -1129,7 +1134,7 @@ const SPLIT_GROUP_WORDS = IS_AR ? {
 const SPLIT_WEEK_WORDS = IS_AR ? {
   notPlaced: list => `غير موضوعة بعد: ${list}`,
   notDrawn: list => `لا خانة لها في هذه الجداول: ${list}`,
-  changeThere: board => `هذا اللقاء على ${board}؛ عدّله في تلك اللوحة.`,
+  changeThere: board => `هذا اللقاء على ${SPLIT_MOVE_WORDS.evidence(board)}؛ عدّله في تلك اللوحة.`,
   eveningOnly: 'الأوقات المسائية في هذا الصف للمقررات عن بُعد فقط. أفلت اللقاء في صف آخر.',
 } : {
   notPlaced: list => `Not placed yet: ${list}`,
@@ -1138,14 +1143,25 @@ const SPLIT_WEEK_WORDS = IS_AR ? {
   eveningOnly: 'The evening times in this row are for online classes only. Drop the class on another row.',
 };
 
+/* A board the system named ("Term 4", timetable_generate.py) in the page's
+   language, as the graph page has it; a name a person typed stays as they typed it. */
+function boardName(label) {
+  return IS_AR ? String(label ?? '').replace(/^Term (\d+)$/, 'المستوى $1') : label;
+}
+/* An answer for a window both workspace pages share, which shows the boards'
+   names as it gets them. */
+function withBoardNames(answer) {
+  return IS_AR && answer ? JSON.parse(JSON.stringify(answer), (key, value) => (key === 'board_label' ? boardName(value) : value)) : answer;
+}
+
 /* Selecting a class, trying a time and moving it there: the line at the foot of
-   the page, the ribbon over a table and the marks in its cells. The server's
-   evidence is said as it comes. */
+   the page, the ribbon over a table and the marks in its cells. What the server
+   says of a time is said by serverSaid. */
 const SPLIT_MOVE_WORDS = IS_AR ? {
-  when: (day, start, end) => `${DAY_LABELS[DAYS.indexOf(day)] || day} ${ltrIsolate(`${start}–${end}`)}`,
+  when: (day, start, end) => `${PAGE_WORDS.day(day)} ${ltrIsolate(`${start}–${end}`)}`,
   beside: (relation, start, end) => `${relation === 'before' ? 'قبلها' : 'بعدها'} ${ltrIsolate(`${start}–${end}`)}`,
   name: text => ltrIsolate(text),
-  evidence: text => (!text || /[\u0600-\u06FF]/.test(text) ? text : ltrIsolate(text)),
+  evidence: text => { const name = boardName(text); return !name || /[\u0600-\u06FF]/.test(name) ? name : ltrIsolate(name); },
   uses: (other, when) => `${ltrIsolate(other)} تشغل ${when}`,
   teaches: (teacher, one, other) => `${ltrIsolate(one)} و${ltrIsolate(other)} للمدرس نفسه (${teacher})`,
   occupied: room => `القاعة ${ltrIsolate(room)} مشغولة`,
@@ -1187,7 +1203,7 @@ const SPLIT_MOVE_WORDS = IS_AR ? {
       '# students': 'الطلاب المتأثرون: #', '+# clash': 'تعارضات زائدة: #', '# unblocked': 'طلبات لم تعد عالقة: #', '# helped': 'طلاب لم يعودوا عالقين: #',
       '+# blocked': 'طلبات عالقة زائدة: #', '+# students': 'طلاب عالقون زائدون: #',
     }[text.replace(/\d+/, '#')];
-    return words ? words.replace('#', /\d+/.exec(text)?.[0]) : ltrIsolate(text);
+    return words ? words.replace('#', /\d+/.exec(text)?.[0]) : serverSaid(text);
   },
   // And in detail
   exactRunning: 'يُحسب الإصلاح الدقيق للطلاب',
@@ -1204,7 +1220,7 @@ const SPLIT_MOVE_WORDS = IS_AR ? {
   exactLost: n => `مقررات تُفقد ${n}`,
   exactMoved: n => `طلاب يُنقلون ${n}`,
   cascade: n => `مقررات تتأثر بالتتابع ${n}`,
-  exactStatus: (status, solver) => `الإصلاح الدقيق: ${ltrIsolate(`${status} (${solver})`)}`,
+  exactStatus: (status, solver) => `الإصلاح الدقيق: ${serverSaid(status)} (${serverSaid(solver)})`,
   outcome: text => `النتيجة: ${text}`,
   from: (what, before, after) => `${{
     blocked: 'الطلاب العالقون', courses: 'طلبات المقررات غير المحلولة', all_clash: 'مقررات تتعارض كل شعبها', mixed: 'عوائق مختلطة',
@@ -1214,7 +1230,7 @@ const SPLIT_MOVE_WORDS = IS_AR ? {
   fewer: n => `أقل بمقدار ${n}`,
   more: n => `أكثر بمقدار ${n}`,
   moreCritical: n => `تعارضات حرجة زائدة ${n}`,
-  quality: (label, n) => `${label ? ltrIsolate(label) : 'الجودة'} ${n}`,
+  quality: (label, n) => `${label || 'الجودة'} ${n}`,
   affected: n => `الطلاب المتأثرون ${n}`,
   noLocal: 'لا تعارض في هذه اللوحة',
   signals: tags => `إشارات: ${tags.join('، ')}`,
@@ -1497,7 +1513,9 @@ function splitWeekTab({ week }, index, on) {
 function splitPaneNotes(boardId, week, undrawn) {
   const note = (tone, words) => safeHtml`<p class="pane-note" data-tone="${tone}">${tone === 'warning' ? safeHtml`<span class="ux-tone-icon" data-tone="warning" aria-hidden="true"></span>` : ''}<span>${words}</span></p>`;
   const noCell = undrawn.length
-    ? [note('info', SPLIT_WEEK_WORDS.notDrawn(undrawn.map(p => ltrIsolate(`${placementShortLabel(p)} ${p.day} ${p.start_time}–${p.end_time}`)).join(SPLIT_GROUP_WORDS.comma)))]
+    ? [note('info', SPLIT_WEEK_WORDS.notDrawn(undrawn.map(p => (IS_AR
+      ? `${ltrIsolate(placementShortLabel(p))} ${SPLIT_MOVE_WORDS.when(p.day, p.start_time, p.end_time)}`
+      : ltrIsolate(`${placementShortLabel(p)} ${p.day} ${p.start_time}–${p.end_time}`))).join(SPLIT_GROUP_WORDS.comma)))]
     : [];
   if (!week) {
     const instead = splitGroupsInstead(boardId);
@@ -1516,7 +1534,7 @@ function splitPaneNotes(boardId, week, undrawn) {
   if (missing.length) notes.push(note('info', SPLIT_WEEK_WORDS.notPlaced(missing.join(SPLIT_GROUP_WORDS.comma))));
   return [...notes, ...noCell];
 }
-const splitBoardLabel = id => S.boards.find(board => String(board.id) === String(id))?.label || '';
+const splitBoardLabel = id => boardName(S.boards.find(board => String(board.id) === String(id))?.label || '');
 /* The rows of a week a class is drawn in, the first and the last: the one it
    shares most minutes with, for an English class every one it meets in (the
    Excel's rules, TimetableGroupWeek). */
@@ -1560,7 +1578,7 @@ function renderWeekHTML(slots, { week, away, placements }, issueMap, blockCtx = 
     if (held.length === 1 && parts.length === 1) return card(held[0], area, toggles);
     return splitSharedCellHtml(day, parts, held.map(one => card(one, '', '')), toggles, area);
   };
-  return safeHtml`<div class="block-grid lect-grid week-grid">${splitRulerHtml('SLOT', blockCtx)}<div class="week-rows">${slots.map((slot, index) => safeHtml`<div class="slot-row" title="${slot.start}–${slot.end}">${splitPeriodHtml(index + 1, slot, blockCtx, `grid-area:${index + 1}/1`)}${DAYS.map((day, column) => cellHtml(day, column, index))}</div>`)}</div></div>`;
+  return safeHtml`<div class="block-grid lect-grid week-grid">${splitRulerHtml('SLOT', blockCtx)}<div class="week-rows">${slots.map((slot, index) => safeHtml`<div class="slot-row" title="${repairCode(`${slot.start}–${slot.end}`)}">${splitPeriodHtml(index + 1, slot, blockCtx, `grid-area:${index + 1}/1`)}${DAYS.map((day, column) => cellHtml(day, column, index))}</div>`)}</div></div>`;
 }
 /* The lab times a lab can take in a row of a week: those drawn in it, else the
    nearest one (TimetableGroupWeek.labTimes); none when only online classes may
@@ -1796,9 +1814,9 @@ function placementProtectionReasons(placement) {
   const room = protectionValue(placement.room);
   const time = timeProtectionKey(placement.day, columnStart(placement));
   if (placement.is_locked) reasons.push(IS_AR ? 'مقفلة' : 'locked section');
-  if (instructor && S.protections.instructors.has(instructor)) reasons.push(`${IS_AR ? 'مدرس محمي' : 'protected instructor'} ${placementTeacherName(placement)}`);
-  if (room && room !== 'UNASSIGNED' && S.protections.rooms.has(room)) reasons.push(`${IS_AR ? 'قاعة محمية' : 'protected room'} ${placement.room}`);
-  if (S.protections.times.has(time)) reasons.push(`${IS_AR ? 'وقت محمي' : 'protected time'} ${placement.day} ${columnStart(placement)}`);
+  if (instructor && S.protections.instructors.has(instructor)) reasons.push(`${IS_AR ? 'مدرس محمي' : 'protected instructor'} ${SPLIT_MOVE_WORDS.evidence(placementTeacherName(placement))}`);
+  if (room && room !== 'UNASSIGNED' && S.protections.rooms.has(room)) reasons.push(`${IS_AR ? 'قاعة محمية' : 'protected room'} ${repairCode(placement.room)}`);
+  if (S.protections.times.has(time)) reasons.push(`${IS_AR ? 'وقت محمي' : 'protected time'} ${PAGE_WORDS.at(placement.day, columnStart(placement))}`);
   return reasons;
 }
 
@@ -2016,7 +2034,7 @@ function candidateQualitySignal(candidate) {
   const reasons = Array.isArray(quality.reasons) ? quality.reasons : [];
   const top = reasons.find(row => Number(row.penalty || 0) > 0);
   if (!top) return '';
-  return SPLIT_MOVE_WORDS.quality(String(top.label || top.component || ''), Number(top.penalty || 0));
+  return SPLIT_MOVE_WORDS.quality(serverSaid(String(top.label || top.component || '')), Number(top.penalty || 0));
 }
 
 function compareScoreLists(a = [], b = []) {
@@ -2108,36 +2126,37 @@ function candidateOutcomeImpact(candidate) {
 }
 
 function candidateRegressionReason(candidate) {
-  if (!candidate) return 'missing candidate';
+  const { worse } = PAGE_WORDS;
+  if (!candidate) return worse.missing;
   // The server's writers' check: the teacher's rules forbid this time (or a
   // companion's / another meeting's in a bundle). A human may still choose it.
-  if (candidate.teacher_rule_blocked) return 'the teacher is not available at this time';
+  if (candidate.teacher_rule_blocked) return worse.teacher;
   const exact = candidateExactRepair(candidate);
   if (exact?.enabled) {
     const lost = Number(exact.existing_lost || 0);
-    if (lost > 0) return `would lose ${lost} existing course${lost === 1 ? '' : 's'}`;
-    if (!candidateExactRepairSolved(candidate)) return 'no exact repair solution';
+    if (lost > 0) return worse.lost(lost);
+    if (!candidateExactRepairSolved(candidate)) return worse.noExact;
     return '';
   }
-  if (candidateHasDeepRepair(candidate)) return 'no exact repair solution';
+  if (candidateHasDeepRepair(candidate)) return worse.noExact;
   const pairCritical = Number(candidate.pair?.critical || 0);
-  if (pairCritical > 0) return `adds ${pairCritical} pair conflict${pairCritical === 1 ? '' : 's'}`;
+  if (pairCritical > 0) return worse.pair(pairCritical);
   const outcome = candidateOutcome(candidate);
   if (outcome) {
     const clashDelta = Number(outcome.actual_clash_delta || 0);
     const unresolvedDelta = Number(outcome.unresolved_course_delta || 0);
     const blockedDelta = Number(outcome.blocked_students_delta || 0);
     const worsened = Number(outcome.worsened_student_count || 0);
-    if (clashDelta > 0) return `adds ${clashDelta} real student clash${clashDelta === 1 ? '' : 'es'}`;
-    if (unresolvedDelta > 0) return `adds ${unresolvedDelta} blocked course request${unresolvedDelta === 1 ? '' : 's'}`;
-    if (blockedDelta > 0) return `adds ${blockedDelta} blocked student${blockedDelta === 1 ? '' : 's'}`;
-    if (worsened > 0) return `worsens ${worsened} student${worsened === 1 ? '' : 's'}`;
+    if (clashDelta > 0) return worse.clashes(clashDelta);
+    if (unresolvedDelta > 0) return worse.requests(unresolvedDelta);
+    if (blockedDelta > 0) return worse.blocked(blockedDelta);
+    if (worsened > 0) return worse.worsens(worsened);
   }
   const criticalDelta = Number(candidate.critical_improvement || 0);
-  if (criticalDelta < 0) return `adds ${Math.abs(criticalDelta)} critical issue${criticalDelta === -1 ? '' : 's'}`;
-  if (candidate?.student_outcome_tone === 'worsens') return 'worsens student outcome';
-  if (candidateHasEvidence(candidate, ['instructor', 'same_course'])) return 'creates a hard local conflict';
-  if (slotAssistTone(candidate) === 'avoid') return 'keeps a critical target conflict';
+  if (criticalDelta < 0) return worse.critical(Math.abs(criticalDelta));
+  if (candidate?.student_outcome_tone === 'worsens') return worse.outcome;
+  if (candidateHasEvidence(candidate, ['instructor', 'same_course'])) return worse.local;
+  if (slotAssistTone(candidate) === 'avoid') return worse.target;
   return '';
 }
 
@@ -2339,7 +2358,7 @@ function candidateEvidenceList(candidate) {
 
 function candidateEvidenceText(evidence) {
   if (!evidence) return '';
-  return `${evidence.title || ''}${evidence.detail ? ` | ${evidence.detail}` : ''}`.trim();
+  return `${serverSaid(evidence.title || '')}${evidence.detail ? ` | ${serverSaid(evidence.detail)}` : ''}`.trim();
 }
 
 function candidateRankingReasons(candidate) {
@@ -2361,8 +2380,10 @@ function candidateRankingReasons(candidate) {
 }
 
 function candidatePrimaryReason(candidate) {
-  if (candidate?.primary_reason) return String(candidate.primary_reason);
   const reason = candidateRankingReasons(candidate)[0];
+  // The server's sentence is the title and the detail of its first reason.
+  if (IS_AR && reason) return [reason.title, reason.detail].filter(Boolean).map(serverSaid).join(': ');
+  if (candidate?.primary_reason) return serverSaid(String(candidate.primary_reason));
   if (reason) return candidateEvidenceText(reason);
   return candidateEvidenceText(candidatePrimaryEvidence(candidate));
 }
@@ -2377,12 +2398,10 @@ function candidateReasonToneClass(reason) {
 function candidateReasonChipsHtml(candidate, limit = 3) {
   const reasons = candidateRankingReasons(candidate).slice(0, limit);
   if (!reasons.length) return '';
-  return `<div class="tws-repair-reasons">${reasons.map(reason => {
-    const label = reason.kind === 'quality' && reason.penalty
-      ? `${reason.title} +${Number(reason.penalty)}`
-      : reason.title;
-    return `<span class="tws-repair-chip${candidateReasonToneClass(reason)}">${esc(label || reason.kind)}</span>`;
-  }).join('')}</div>`;
+  const label = reason => (reason.kind === 'quality' && reason.penalty
+    ? `${serverSaid(reason.title)} ${repairCode(`+${Number(reason.penalty)}`)}`
+    : serverSaid(reason.title || reason.kind));
+  return `<div class="tws-repair-reasons">${reasons.map(reason => `<span class="tws-repair-chip${candidateReasonToneClass(reason)}">${safeHtml`${saidHtml(label(reason))}`}</span>`).join('')}</div>`;
 }
 
 function candidateHasEvidence(candidate, kinds) {
@@ -2549,7 +2568,7 @@ function createPayloadFromBudgetRow(b, usedOverride = null) {
 }
 
 function createAssistLabel(payload) {
-  return `${payload?.course_code || 'Course'} ${payload?.section_label || ''}`.trim();
+  return `${payload?.course_code || PAGE_WORDS.course} ${payload?.section_label || ''}`.trim();
 }
 
 function createAssistCandidateKey(candidate) {
@@ -2587,13 +2606,13 @@ function createAssistDetail(candidate) {
   const tags = candidateSignalTags(candidate).slice(0, 4);
   const affected = Number(candidate.student_affected_count || 0);
   const base = candidate.critical_count
-    ? (reasonText || evidenceText || `${candidate.critical_count} critical conflict(s)`)
+    ? (reasonText || evidenceText || PAGE_WORDS.critical(candidate.critical_count))
     : candidate.warning_count
-      ? (reasonText || evidenceText || `${candidate.warning_count} warning(s)`)
+      ? (reasonText || evidenceText || PAGE_WORDS.warnings(candidate.warning_count))
       : affected
-        ? (reasonText || `${affected} affected student(s)`)
-        : (reasonText || 'Clean target');
-  return [base, tags.length ? tags.join(', ') : ''].filter(Boolean).join(' | ');
+        ? (reasonText || PAGE_WORDS.affected(affected))
+        : (reasonText || serverSaid('Clean target'));
+  return [base, tags.length ? tags.join(PAGE_WORDS.comma) : ''].filter(Boolean).join(' | ');
 }
 
 function createAssistCandidateMeetings(candidate) {
@@ -2614,19 +2633,19 @@ function createAssistCandidateMeetings(candidate) {
 
 function createAssistTargetLabel(candidate) {
   if (!candidate) return '';
-  const pane = POS_LABELS[Number(candidate.paneIdx || 0)] || `Pane ${Number(candidate.paneIdx || 0) + 1}`;
-  const board = candidate.boardLabel || S.panes[candidate.paneIdx]?.boardData?.board?.label || '';
+  const pane = POS_LABELS[Number(candidate.paneIdx || 0)] || `${IS_AR ? 'اللوحة' : 'Pane'} ${Number(candidate.paneIdx || 0) + 1}`;
+  const board = SPLIT_MOVE_WORDS.evidence(candidate.boardLabel || S.panes[candidate.paneIdx]?.boardData?.board?.label || '');
   const meetings = createAssistCandidateMeetings(candidate);
   if (meetings.length > 1) {
-    const pattern = meetings.map(m => `${m.day} ${m.start}`).join(', ');
-    return `${pane}${board ? ` - ${board}` : ''} - Pattern ${pattern}`;
+    const pattern = meetings.map(m => PAGE_WORDS.at(m.day, m.start)).join(PAGE_WORDS.comma);
+    return `${pane}${board ? ` - ${board}` : ''} - ${PAGE_WORDS.pattern} ${pattern}`;
   }
   // A meeting that names its room type (only a course set to a weekly shape
   // does: 2 × 100 min meets in a lecture room, in a 100-minute column of the
   // lab grid) is tagged by it; any other by its column's kind, as before.
   const lab = candidate.room_type ? candidate.room_type === 'lab' : normaliseSlotKind(candidate.kind) === 'lab';
-  const kind = lab ? 'Lab' : 'Slot';
-  return `${pane}${board ? ` · ${board}` : ''} · ${kind} ${candidate.day} ${candidate.start}`;
+  const kind = lab ? PAGE_WORDS.lab : PAGE_WORDS.slot;
+  return `${pane}${board ? ` · ${board}` : ''} · ${kind} ${PAGE_WORDS.at(candidate.day, candidate.start)}`;
 }
 
 function createAssistTargetPanes(payload) {
@@ -2660,8 +2679,8 @@ function renderCreateSectionSummary(targetPane, payload, highlighted, candidates
   summary.setAttribute('role', 'status');
   summary.innerHTML = `
     <div class="tws-assist-main">
-      <b>${esc(createAssistLabel(payload))}</b>
-      <span>${esc(highlighted ? `${highlighted} empty target slot(s)` : 'No empty target slots visible')}</span>
+      <b>${safeHtml`${saidHtml(repairCode(createAssistLabel(payload)))}`}</b>
+      <span></span>
     </div>
     <div class="tws-assist-counts" aria-label="${esc(IS_AR ? 'ملخص وضع الشعبة' : 'Section placement summary')}">
       <span class="clean"><em>${IS_AR ? 'ضع' : 'Place'}</em>${highlighted}</span>
@@ -2669,20 +2688,20 @@ function renderCreateSectionSummary(targetPane, payload, highlighted, candidates
     <button type="button" class="tws-assist-clear" aria-label="${esc(IS_AR ? 'إلغاء' : 'Clear placement mode')}" title="${esc(IS_AR ? 'إلغاء' : 'Clear placement mode')}">×</button>
   `;
   const targetText = S.createAssist.loading
-    ? 'Finding best target slots...'
+    ? (IS_AR ? 'جارٍ البحث عن أفضل الخانات…' : 'Finding best target slots...')
     : topTargets.length
-      ? `${topTargets.length} ranked target(s), ${counts.clean} clean`
+      ? PAGE_WORDS.rankedSlots(topTargets.length, counts.clean)
       : highlighted
-        ? `${highlighted} empty fallback target(s)`
-        : 'No empty target slots visible';
+        ? PAGE_WORDS.otherSlots(highlighted)
+        : PAGE_WORDS.noSlots;
   const mainText = summary.querySelector('.tws-assist-main span');
   if (mainText) mainText.textContent = targetText;
   const countsBox = summary.querySelector('.tws-assist-counts');
   if (countsBox && topTargets.length) {
     countsBox.innerHTML = `
-      <span class="clean"><em>Clean</em>${counts.clean}</span>
-      <span class="risky"><em>Risk</em>${counts.risky}</span>
-      <span class="avoid"><em>Avoid</em>${counts.avoid}</span>
+      <span class="clean"><em>${IS_AR ? 'سليمة' : 'Clean'}</em>${counts.clean}</span>
+      <span class="risky"><em>${IS_AR ? 'مخاطرة' : 'Risk'}</em>${counts.risky}</span>
+      <span class="avoid"><em>${IS_AR ? 'يُفضَّل تجنّبها' : 'Avoid'}</em>${counts.avoid}</span>
     `;
   }
   if (topTargets.length) {
@@ -2718,7 +2737,7 @@ function renderCreateSectionSummary(targetPane, payload, highlighted, candidates
     const diagnostics = document.createElement('div');
     diagnostics.className = 'tws-create-diagnostics';
     diagnostics.innerHTML = `
-      <div><b>Why this target</b><span>${esc(primaryReason || createAssistDetail(best))}</span></div>
+      <div><b>${IS_AR ? 'لماذا هذه الخانة؟' : 'Why this target'}</b><span>${safeHtml`${saidHtml(primaryReason || createAssistDetail(best))}`}</span></div>
       ${candidateReasonChipsHtml(best, 4)}
     `;
     summary.appendChild(diagnostics);
@@ -2736,7 +2755,7 @@ function paintCreateSectionTargets() {
   clearCreateSectionAssistDecorations();
   const targets = createAssistTargetPanes(payload);
   S.createAssist.targetPaneIdxs = targets.map(item => item.idx);
-  const label = createAssistLabel(payload);
+  const label = repairCode(createAssistLabel(payload));
   let highlighted = 0;
   let firstPaneEl = null;
   const rankedCandidates = Array.from(S.createAssist.candidates.values()).sort(compareCreateAssistCandidates);
@@ -2753,7 +2772,7 @@ function paintCreateSectionTargets() {
       cell.dataset.createAssist = '1';
       cell.classList.add('assist-clean', 'assist-create');
       if (highlighted === 1) cell.classList.add('assist-best');
-      cell.title = `${IS_AR ? 'ضع' : 'Place'} ${label} | ${cell.dataset.day} ${cell.dataset.start}-${cell.dataset.end}`;
+      cell.title = `${IS_AR ? 'ضع' : 'Place'} ${label} | ${SPLIT_MOVE_WORDS.when(cell.dataset.day, cell.dataset.start, cell.dataset.end)}`;
       if (highlighted <= 10) {
         const badge = document.createElement('span');
         badge.className = 'slot-assist-badge';
@@ -2814,7 +2833,7 @@ function paintCreateSectionTargets() {
   if (status) {
     status.textContent = highlighted
       ? `${IS_AR ? 'اختر خانة فارغة لوضع' : 'Click a highlighted empty slot to place'} ${label}`
-      : `${label}: ${IS_AR ? 'لا توجد خانات فارغة ظاهرة' : 'no empty target slots visible'}`;
+      : `${label}: ${IS_AR ? PAGE_WORDS.noSlots : 'no empty target slots visible'}`;
     const best = rankedCandidates.find(candidate => {
       const cell = slotCellForCandidate(candidate.paneIdx, candidate, candidate.kind || 'lect');
       return cell && !cell.classList.contains('filled') && createAssistTone(candidate) !== 'avoid';
@@ -2852,7 +2871,7 @@ async function refreshCreateSectionCandidates(token) {
     if (!boardId) return;
     const data = await api(`/ops/tw/boards/${boardId}/planned-slot-candidates/?${params.toString()}`, { _preview: `create-assist-${idx}` });
     if (!data) return;
-    if (data.message && data.status !== 'ready') messages.push(data.message);
+    if (data.message && data.status !== 'ready') messages.push(serverSaid(data.message));
     (data.candidates || []).forEach(candidate => {
       rows.push({
         ...candidate,
@@ -2908,7 +2927,7 @@ function splitSlotDetail(candidate) {
   if (!candidate) return '';
   const students = Number(candidate.student_affected_count || candidate.studentAffected || 0);
   const impact = candidateImpactSummary(candidate);
-  const evidenceText = SPLIT_MOVE_WORDS.evidence(candidateEvidenceText(candidatePrimaryEvidence(candidate)));
+  const evidenceText = candidateEvidenceText(candidatePrimaryEvidence(candidate));
   const tags = candidateSignalTags(candidate);
   const signals = tags.length ? SPLIT_MOVE_WORDS.signals(tags) : '';
   const main = students
@@ -3640,7 +3659,7 @@ async function loadSplitScenarios(preferredScenarioId = null) {
   sel.innerHTML = `<option value="">${T.selectScenario}</option>`;
   S.scenarios.forEach(s => {
     const opt = document.createElement('option');
-    const text = `${s.name} (${s.status})`;
+    const text = `${s.name} (${serverSaid(s.status)})`;
     opt.value = s.id; opt.textContent = globalThis.TimetableAccess?.optionText(s, text) || text;
     sel.appendChild(opt);
   });
@@ -3762,8 +3781,9 @@ async function loadSplitScenario() {
     if (idx >= 0) S.panes[0].boardId = S.boards[idx].id;
   }
 
-  $('twsSub').textContent =
-    `${data.scenario.name} · ${data.scenario.status.toUpperCase()} · ${S.boards.length} boards`;
+  $('twsSub').textContent = IS_AR
+    ? `${SPLIT_MOVE_WORDS.evidence(data.scenario.name)} · ${serverSaid(data.scenario.status)} · اللوحات: ${S.boards.length}`
+    : `${data.scenario.name} · ${data.scenario.status.toUpperCase()} · ${S.boards.length} boards`;
   $('twsStBoards').textContent = S.boards.length;
   syncSplitScenarioActions();
 
@@ -3842,10 +3862,12 @@ function updateAggregateMetrics() {
     const affected = Number(summary.cross_board_affected_students ?? S.crossBoardAffectedCount ?? 0);
     const pairs = Number(summary.cross_board_conflicts ?? S.crossBoardClashCount ?? 0);
     const incidences = Number(summary.cross_board_student_conflict_incidences || 0);
-    $('twsStCross').textContent = affected ? `${affected} potential` : String(pairs || 0);
+    $('twsStCross').textContent = affected ? (IS_AR ? `محتمل: ${affected}` : `${affected} potential`) : String(pairs || 0);
     const metric = $('twsStCross').closest('.metric');
     if (metric) {
-      metric.title = affected
+      metric.title = IS_AR
+        ? `${affected ? `طلاب يحتاجون إلى مقررين متداخلين بين اللوحات: ${affected}. حالات الطلب: ${incidences}. ` : ''}التداخلات المحتملة بين اللوحات: ${pairs}. لا يعني ذلك أن الطالب مسجل في الشعبتين.`
+        : affected
         ? `${affected} students with common course demand across ${pairs} potential cross-board overlaps (${incidences} demand incidences). Assignment to both sections is not confirmed.`
         : `${pairs} potential course-demand overlaps across boards; section assignment is not confirmed`;
     }
@@ -3865,14 +3887,14 @@ function renderSlotBar() {
   wrap.innerHTML = S.panes.slice(0, paneCount()).map((p, i) => {
     const paneLetter = String.fromCharCode(65 + i);
     const opts = ['<option value="">—</option>']
-      .concat(S.boards.map(b => `<option value="${b.id}"${b.id === p.boardId ? ' selected' : ''}>${esc(b.label)}</option>`))
+      .concat(S.boards.map(b => `<option value="${b.id}"${b.id === p.boardId ? ' selected' : ''}>${esc(boardName(b.label))}</option>`))
       .join('');
     const off = !p.boardId;
     return `
       <div class="tws-bslot t${i}${off ? ' off' : ''}" data-pane="${i}">
         <div class="pos" title="${esc(POS_LABELS[i])}">${paneLetter}</div>
         <div class="seg">
-          <select data-role="board-select" aria-label="${esc(POS_LABELS[i])} board">${opts}</select>
+          <select data-role="board-select" aria-label="${esc(IS_AR ? `${POS_LABELS[i]}: اختر لوحة` : `${POS_LABELS[i]} board`)}">${opts}</select>
         </div>
         <button class="off-toggle" data-role="off-toggle"
                 aria-label="${off ? (IS_AR ? 'عرض اللوحة' : 'Show pane') : (IS_AR ? 'إخفاء اللوحة' : 'Hide pane')}"
@@ -4110,8 +4132,8 @@ function renderPane(idx) {
   const scrolled = ['.pane-body', '.lab-grid'].map(part => [part, el.querySelector(part)?.scrollTop || 0]);
   el.innerHTML = `
     <div class="pane-hd">
-      <span class="term-pick" title="${esc(board.label)}">
-        ${esc(board.label)}<span class="caret">▾</span>
+      <span class="term-pick" title="${esc(boardName(board.label))}">
+        ${esc(boardName(board.label))}<span class="caret">▾</span>
       </span>
       <div class="gtabs${week ? ' week-tabs' : ''}">${gtabsHtml || '<span class="gtab on">—</span>'}</div>
       <span class="kpis">
@@ -4136,16 +4158,16 @@ function renderPane(idx) {
           <span class="caret">▾</span>
           <span class="lab-tag">▣ ${week ? SPLIT_GROUP_WORDS.labTimes : T.labs}</span>
           <span class="spacer"></span>
-          <span class="note">${safeHtml`${week || groupLab.length
-            ? [...(week ? [] : [`${groupLab.length} ${T.placed.toLowerCase()}`]), ...labSlots.map(s => `${s.start}–${s.end}`)].join(' · ')
-            : T.noLab}`}</span>
+          <span class="note">${safeHtml`${saidHtml(week || groupLab.length
+            ? [...(week ? [] : [`${groupLab.length} ${T.placed.toLowerCase()}`]), ...labSlots.map(s => repairCode(`${s.start}–${s.end}`))].join(' · ')
+            : T.noLab)}`}</span>
         </div>
         ${safeHtml`${renderGridHTML(labSlots, groupLab, issueMap, 'lab')}`}
       </div>
     </div>
     <div class="pane-status">
       <span class="dot${hasGroupClash ? ' warn' : ''}"></span>
-      <span>${esc(board.label)} · ${esc(groupWord)}${p.laneGroup ? ` · ${esc(LANE_WORDS.group(p.laneGroup))}` : ''}</span>
+      <span>${esc(boardName(board.label))} · ${esc(groupWord)}${p.laneGroup ? ` · ${esc(LANE_WORDS.group(p.laneGroup))}` : ''}</span>
       ${safeHtml`${week?.group ? safeHtml`<span>${SPLIT_GROUP_WORDS.regular(week.group.students)}</span>` : ''}${S.groupBy === 'groups' ? safeHtml`<span class="pane-groups">${splitGroupsStatusHtml(p.boardId)}</span>` : ''}`}
       ${laneMode && splitLaneHealth(p.boardId, activeGroup.id) ? `<span class="pane-health">${esc(LANE_WORDS.cantRegister(splitLaneHealth(p.boardId, activeGroup.id)))}</span>` : ''}
       <span>${(board.primary_count || 0)}${(board.visitor_count || 0) ? '+' + board.visitor_count : ''} ${T.students}</span>
@@ -4219,7 +4241,7 @@ function renderGridHTML(slots, placements, issueMap, kind, blockCtx = splitBlock
     const cell = `${pl.day}|${gridRowOf(slots, pl)}`;
     held.set(cell, [...(held.get(cell) || []), pl]);
   });
-  const rows = slots.map((slot, si) => safeHtml`<div class="slot-row" title="${slot.start}–${slot.end}">${kind === 'english'
+  const rows = slots.map((slot, si) => safeHtml`<div class="slot-row" title="${repairCode(`${slot.start}–${slot.end}`)}">${kind === 'english'
     // The English table's rows come from its meetings, not from the columns,
     // so they are no period of their own to block (syncBlockHeads).
     ? safeHtml`<div class="slbl">${slot.start}–${slot.end}</div>`
@@ -4246,7 +4268,8 @@ function gridRowOf(slots, p) {
 /* The parts of a pane's tables. In block mode a day name blocks its whole day
    and a period number its whole period (syncBlockHeads). */
 function splitRulerHtml(corner, blockCtx) {
-  return safeHtml`<div class="pane-ruler"><div class="cor">${corner}</div>${DAYS.map((day, di) => safeHtml`<div class="dh${blockCtx.dayFull.has(day) ? ' blocked-all' : ''}" data-block-day="${day}">${DAY_LABELS[di]}${splitBlockToggleHtml('day', day, '', '', blockCtx.dayFull.has(day))}</div>`)}</div>`;
+  const word = IS_AR ? (corner === 'LAB' ? PAGE_WORDS.lab : PAGE_WORDS.slot) : corner;
+  return safeHtml`<div class="pane-ruler"><div class="cor">${word}</div>${DAYS.map((day, di) => safeHtml`<div class="dh${blockCtx.dayFull.has(day) ? ' blocked-all' : ''}" data-block-day="${day}">${DAY_LABELS[di]}${splitBlockToggleHtml('day', day, '', '', blockCtx.dayFull.has(day))}</div>`)}</div>`;
 }
 function splitPeriodHtml(label, slot, blockCtx, style = '') {
   const full = blockCtx.periodFull.has(slot.start);
@@ -4259,7 +4282,7 @@ function splitSharedCellHtml(day, covers, cards, toggles, style = '') {
   return safeHtml`<div class="week-slot" style="${style}" data-day="${day}" data-covers="${covers.map(slot => slot.start).join(' ')}">${cards}${toggles}</div>`;
 }
 function splitFreeCellHtml(day, slot, isBlocked, toggle, style = '') {
-  return safeHtml`<div class="cell${isBlocked ? ' blocked' : ''}" style="${style}" data-day="${day}" data-start="${slot.start}" data-end="${slot.end}" title="${isBlocked ? BLOCK_WORDS.cellBlocked : `${slot.start}–${slot.end}`}">${toggle}</div>`;
+  return safeHtml`<div class="cell${isBlocked ? ' blocked' : ''}" style="${style}" data-day="${day}" data-start="${slot.start}" data-end="${slot.end}" title="${isBlocked ? BLOCK_WORDS.cellBlocked : repairCode(`${slot.start}–${slot.end}`)}">${toggle}</div>`;
 }
 /* A class's cell, in its course's colour (the XLSX export's). `inWeek`: what a
    student group's week adds: its place in the table (`style`), `ownTime` when
@@ -4270,15 +4293,15 @@ function splitCardHtml(placement, day, slot, issueMap, toggle, inWeek = null) {
   const issues = inWeek?.board ? [] : placementIssuesFromMap(issueMap, placement.id);
   const tone = issues.some(i => i.tone === 'critical') ? 'critical' : issues.some(i => i.tone === 'warn') ? 'warn' : 'cross';
   const english = globalThis.TimetableMeetingPolicy?.isEnglish(placement);
-  const room = english ? TimetableMeetingPolicy.roomLabel(placement, IS_AR) : placement.room || '';
+  const room = english ? TimetableMeetingPolicy.roomLabel(placement, IS_AR) : roomSaid(placement.room) || '';
   const seats = splitSeatLimit(placement) || '';
   const board = inWeek?.board ? SPLIT_GROUP_WORDS.onBoard(inWeek.board) : '';
   const time = `${placement.start_time}–${placement.end_time}`;
   const ownTime = inWeek ? inWeek.ownTime : toMinutes(placement.start_time) !== toMinutes(slot.start);
   const what = [
     placementShortLabel(placement),
-    room ? `${IS_AR ? 'قاعة' : 'Room'} ${room}` : '',
-    seats ? `${seats} ${IS_AR ? 'مقاعد' : 'seats'}` : '',
+    IS_AR && (english || room !== placement.room) ? room : room ? `${IS_AR ? 'قاعة' : 'Room'} ${repairCode(room)}` : '',
+    seats ? PAGE_WORDS.seats(seats) : '',
     ...(inWeek || ownTime ? [ltrIsolate(time)] : []),
     ...(inWeek ? [board, inWeek.sameTime ? SPLIT_GROUP_WORDS.sameTime : ''] : []),
   ].filter(Boolean).join(' · ');
@@ -4288,7 +4311,7 @@ function splitCardHtml(placement, day, slot, issueMap, toggle, inWeek = null) {
   const colour = board ? `border-color:${accent}` : `background:${courseColor(placement.course_code)};border-inline-start-color:${accent}`;
   return safeHtml`<div class="cell filled${issues.length ? ` clash clash-${tone}` : ''}${placement.is_locked ? ' locked' : ''}${board ? ' away' : ''}${inWeek?.sameTime ? ' week-clash' : ''}" data-day="${day}" data-start="${slot.start}" data-end="${slot.end}" title="${title}" data-placement-id="${placement.id}" draggable="${placement.is_locked || board || splitViewOnly() ? 'false' : 'true'}" style="${inWeek?.style || ''}${colour}"><span class="cid">${placement.course_code} ${placement.section || ''}</span>${
     ownTime ? safeHtml`<bdi class="ctime" dir="ltr">${time}</bdi>` : ''}${
-    english ? safeHtml`<span class="tw-pattern-label">${TimetableMeetingPolicy.label(placement, IS_AR)}</span>` : ''}<span class="cmeta">${room}${seats ? `·${seats}` : ''}</span>${
+    english ? safeHtml`<span class="tw-pattern-label">${saidHtml(TimetableMeetingPolicy.label(placement, IS_AR))}</span>` : ''}<span class="cmeta">${room}${seats ? `·${seats}` : ''}</span>${
     board ? safeHtml`<span class="cboard">${board}</span>` : planLensBadgesHtml(placement)}${toggle}</div>`;
 }
 
@@ -4613,7 +4636,7 @@ async function movePlacementToSlot({
   if (!located) { notify.error(IS_AR ? 'تعذر تحديد الموقع' : 'Source placement not found'); return null; }
   const reasons = placementProtectionReasons(located.placement);
   if (!allowProtected && reasons.length) {
-    notify.warning(`${placementShortLabel(located.placement)} ${IS_AR ? 'محمي' : 'is protected'}: ${reasons.join(', ')}`);
+    notify.warning(`${repairCode(placementShortLabel(located.placement))} ${IS_AR ? 'محمية' : 'is protected'}: ${reasons.join(PAGE_WORDS.comma)}`);
     return null;
   }
   const oldDay = located.placement.day;
@@ -4986,7 +5009,9 @@ async function createPlannedPlacementFromMeetings(boardId, payload, meetings) {
     notify.warning(IS_AR ? `تم الوضع مع ${conflicts} تعارض` : `Placed with ${conflicts} conflict(s)`);
   } else {
     const count = Array.isArray(data.placements) ? data.placements.length : 1;
-    notify.success(count > 1 ? `Placed full ${count}-meeting pattern` : (IS_AR ? 'Placed' : 'Placed'));
+    notify.success(count > 1
+      ? (IS_AR ? `وُضعت الشعبة بنمطها الكامل، اللقاءات: ${count}` : `Placed full ${count}-meeting pattern`)
+      : (IS_AR ? 'تم الوضع' : 'Placed'));
   }
   notifyInstructorClashBackstop(data);
   return data;
@@ -4996,7 +5021,7 @@ async function createPlannedPlacementFromCell(paneIdx, cell, payload) {
   if (globalThis.TimetableMeetingPolicy?.isEnglish(payload)) return chooseEnglishSplitCreate(payload, paneIdx);
   const boardId = S.panes[paneIdx].boardId;
   if (!boardId) {
-    notify.error(IS_AR ? 'Select a board in this pane first' : 'Select a board in this pane first');
+    notify.error(IS_AR ? 'اختر لوحة هنا أولاً' : 'Select a board in this pane first');
     return null;
   }
   // A filled cell is a clash with the section already there: a drop places
@@ -5270,7 +5295,7 @@ function applyLayout(cols, rows, opts = {}) {
   });
   // Update trigger label + status ribbon.
   const lbl = $('twsLayoutTriggerLbl');
-  if (lbl) lbl.textContent = `${c}×${r}`;
+  if (lbl) lbl.textContent = repairCode(`${c}×${r}`);
   const sl = $('twsStatusLayout');
   if (sl) sl.textContent = IS_AR ? `التخطيط ${ltrIsolate(`${c}×${r}`)}` : `Layout ${c}×${r}`;
   // Growing the pane count? Seed the newly-visible slots with unused
@@ -5346,7 +5371,7 @@ function initLayoutMatrix() {
       cell.dataset.c = String(c);
       cell.dataset.r = String(r);
       cell.setAttribute('role', 'gridcell');
-      cell.setAttribute('aria-label', `${c}×${r}`);
+      cell.setAttribute('aria-label', repairCode(`${c}×${r}`));
       matrix.appendChild(cell);
     }
   }
@@ -5354,10 +5379,11 @@ function initLayoutMatrix() {
 
   function setCaption(c, r, disabled) {
     if (!caption) return;
+    const size = repairCode(`${c}×${r}`);
     if (disabled) {
-      caption.innerHTML = `<span class="warn">${c}×${r} — ${LANGUAGE_CODE === 'ar' ? 'لا يتسع للشاشة' : 'too big for screen'}</span>`;
+      caption.innerHTML = `<span class="warn">${esc(size)} — ${LANGUAGE_CODE === 'ar' ? 'لا يتسع للشاشة' : 'too big for screen'}</span>`;
     } else {
-      caption.textContent = `${c}×${r} (${c * r} ${LANGUAGE_CODE === 'ar' ? 'لوحات' : 'panes'})`;
+      caption.textContent = `${size} (${c * r} ${LANGUAGE_CODE === 'ar' ? 'لوحات' : 'panes'})`;
     }
   }
 
@@ -5486,7 +5512,7 @@ function aggregateVisibleBoardsData() {
     items.push({
       paneIdx: i,
       boardId: p.boardId,
-      boardLabel: (S.boards.find(b => b.id === p.boardId) || {}).label || '—',
+      boardLabel: boardName((S.boards.find(b => b.id === p.boardId) || {}).label) || '—',
       data: p.boardData,
       conflicts: p.boardData.conflicts || {},
     });
@@ -5511,7 +5537,8 @@ function openSelectionInspector() {
 }
 
 function teacherRuleWhen(row) {
-  return row?.start && row?.end ? `${row.day || ''} ${ltrIsolate(`${row.start}–${row.end}`)}`.trim() : '';
+  if (!row?.start || !row?.end) return '';
+  return IS_AR ? SPLIT_MOVE_WORDS.when(row.day || '', row.start, row.end).trim() : `${row.day || ''} ${ltrIsolate(`${row.start}–${row.end}`)}`.trim();
 }
 
 function issueRowIds(row) {
@@ -5538,40 +5565,39 @@ function placementIssuesFromMap(map, placementId) {
 
 function placementIssueMap(conflicts, boardId) {
   const map = new Map();
+  const kinds = PAGE_WORDS.issue;
+  const sectionsOf = row => (row.sections || []).map(repairCode).join(' / ');
   (conflicts.overlaps || []).forEach(row => {
-    const sections = (row.sections || []).join(' / ');
-    const shared = row.shared_students != null
-      ? ` | ${row.shared_students} students with common course demand`
-      : '';
+    const shared = row.shared_students != null ? ` | ${PAGE_WORDS.bothCourses(row.shared_students)}` : '';
     issueRowIds(row).forEach(id => addPlacementIssue(map, id, {
-      kind: 'Same-board time clash',
+      kind: kinds.overlap,
       tone: isWarningOverlap(row) ? 'warn' : 'critical',
-      title: sections || 'Same-board time clash',
-      detail: `${row.detail || ''}${shared}`,
+      title: sectionsOf(row) || kinds.overlap,
+      detail: `${serverSaid(row.detail || '')}${shared}`,
     }));
   });
   (conflicts.instructor_clashes || []).forEach(row => {
     issueRowIds(row).forEach(id => addPlacementIssue(map, id, {
-      kind: 'Instructor clash',
+      kind: kinds.instructor,
       tone: 'critical',
-      title: `${row.instructor || 'Instructor'} | ${(row.sections || []).join(' / ')}`,
-      detail: row.detail || '',
+      title: `${row.instructor ? SPLIT_MOVE_WORDS.evidence(row.instructor) : (IS_AR ? 'المدرس' : 'Instructor')} | ${sectionsOf(row)}`,
+      detail: serverSaid(row.detail || ''),
     }));
   });
   (conflicts.room_clashes || []).forEach(row => {
     issueRowIds(row).forEach(id => addPlacementIssue(map, id, {
-      kind: 'Room clash',
+      kind: kinds.room,
       tone: 'warn',
-      title: `${row.room || 'Room'} | ${(row.sections || []).join(' / ')}`,
-      detail: row.detail || '',
+      title: `${row.room ? repairCode(row.room) : (IS_AR ? 'القاعة' : 'Room')} | ${sectionsOf(row)}`,
+      detail: serverSaid(row.detail || ''),
     }));
   });
   (conflicts.teacher_rule_violations || []).forEach(row => {
     issueRowIds(row).forEach(id => addPlacementIssue(map, id, {
       kind: TEACHER_RULE_KIND,
       tone: 'warn',
-      title: `${row.instructor || '—'} | ${ltrIsolate(row.section || '')}`,
-      detail: teacherRuleWhen(row) || row.detail || '',
+      title: `${SPLIT_MOVE_WORDS.evidence(row.instructor || '—')} | ${ltrIsolate(row.section || '')}`,
+      detail: teacherRuleWhen(row) || serverSaid(row.detail || ''),
     }));
   });
   (conflicts.cross_board || []).forEach(row => {
@@ -5581,10 +5607,14 @@ function placementIssueMap(conflicts, boardId) {
     const otherSection = isBoardA ? row.section_b : row.section_a;
     const otherBoard = isBoardA ? row.board_b_label : row.board_a_label;
     issueRowIds(row).forEach(id => addPlacementIssue(map, id, {
-      kind: 'Potential course-demand overlap across boards',
+      kind: kinds.cross,
       tone: 'cross',
-      title: `${isBoardA ? row.section_a : row.section_b} vs ${otherSection}`,
-      detail: `${row.overlap_count || 0} students with common course demand | across boards with ${otherBoard || 'Other board'}${row.time ? ' | ' + row.time : ''}`,
+      title: PAGE_WORDS.versus(isBoardA ? row.section_a : row.section_b, otherSection),
+      detail: [
+        PAGE_WORDS.bothCourses(row.overlap_count || 0),
+        `${IS_AR ? 'بين هذه اللوحة و' : 'across boards with '}${otherBoard ? SPLIT_MOVE_WORDS.evidence(otherBoard) : (IS_AR ? 'لوحة أخرى' : 'Other board')}`,
+        ...(row.time ? [serverSaid(row.time)] : []),
+      ].join(' | '),
     }));
   });
   return map;
@@ -5609,7 +5639,7 @@ function readinessConsoleHtml(readiness) {
       ${rows.map(row => `<span class="${row.tone}"><b>${esc(row.value)}</b>${esc(row.label)}</span>`).join('')}
     </div>
     ${details.length
-      ? `<div class="tws-builder-notes">${details.map(d => `<div class="${d.tone}">${esc(d.text)}</div>`).join('')}</div>`
+      ? `<div class="tws-builder-notes">${details.map(d => `<div class="${d.tone}">${safeHtml`${saidHtml(serverSaid(d.text))}`}</div>`).join('')}</div>`
       : `<div class="tws-builder-notes"><div class="ok">${IS_AR ? 'لا توجد حواجز نشر حالياً.' : 'No publish blockers right now.'}</div></div>`}
   </div>`;
 }
@@ -5641,16 +5671,16 @@ function isTimeGuidedAction(action) {
 function actionCardHtml(action, idx) {
   const ids = (action.placement_ids || []).join(',');
   const severity = action.severity || 'warn';
-  const board = action.board_label ? `<span>${esc(action.board_label)}</span>` : '';
+  const board = action.board_label ? `<span>${esc(boardName(action.board_label))}</span>` : '';
   const course = action.course_code ? `<span>${esc(action.course_code)}</span>` : '';
   const active = RP.builder.activeAction && builderActionKey(RP.builder.activeAction) === builderActionKey(action) ? ' active' : '';
   return `<div class="tws-builder-action ${severity}${active}" data-action-idx="${idx}" data-placement-ids="${esc(ids)}" data-kind="${esc(action.kind || '')}">
     <div class="tws-builder-action-main">
-      <b>${esc(action.title || '')}</b>
-      <em>${esc(action.cta || '')}</em>
+      <b>${safeHtml`${saidHtml(serverSaid(action.title || ''))}`}</b>
+      <em>${esc(serverSaid(action.cta || ''))}</em>
     </div>
-    <div class="tws-builder-action-detail">${esc(action.detail || '')}</div>
-    <div class="tws-builder-action-meta">${board}${course}<span>${esc(action.kind || '')}</span></div>
+    <div class="tws-builder-action-detail">${safeHtml`${saidHtml(serverSaid(action.detail || ''))}`}</div>
+    <div class="tws-builder-action-meta">${board}${course}<span>${esc(serverSaid(action.kind || ''))}</span></div>
   </div>`;
 }
 
@@ -5757,7 +5787,7 @@ function bestRoomCandidate(roomData, currentRoom) {
 
 function guidedSlotFromPlacement(placement) {
   return {
-    label: 'Current slot',
+    label: PAGE_WORDS.currentSlot,
     day: placement.day,
     start: placement.start_time,
     end: placement.end_time,
@@ -5820,7 +5850,7 @@ async function buildGuidedRoomResolver(action, locatedItems) {
       status: 'empty',
       mode: 'room',
       action,
-      message: 'No available room candidate was found for the affected section.',
+      message: IS_AR ? 'لا توجد قاعة متاحة للشعبة المتأثرة.' : 'No available room candidate was found for the affected section.',
     };
   }
   options.sort((a, b) => guidedRoomRank(b) - guidedRoomRank(a));
@@ -5855,7 +5885,9 @@ async function buildGuidedTimeResolver(action, locatedItems) {
       status: 'empty',
       mode: 'time',
       action,
-      message: 'No automatically applicable improving empty slot is visible for this action. Open another board pane or review the section manually.',
+      message: IS_AR
+        ? 'لا توجد خانة فارغة ظاهرة تحسّن الوضع وتُطبَّق تلقائياً. اعرض لوحة أخرى أو راجع الشعبة يدوياً.'
+        : 'No automatically applicable improving empty slot is visible for this action. Open another board pane or review the section manually.',
     };
   }
   options.sort((a, b) => guidedCandidateRank(b) - guidedCandidateRank(a));
@@ -5889,7 +5921,8 @@ function paintGuidedResolverTarget(resolver) {
     end: candidate.end,
   };
   loadPendingMoveBest(S.slotAssist.pendingMove, placement, candidate);
-  $('twsStatusHover').textContent = `Guided fix preview ${placementShortLabel(placement)} -> ${candidate.day} ${candidate.start}-${candidate.end}: ${splitSlotDetail(candidate)}`;
+  const [name, when] = [repairCode(placementShortLabel(placement)), SPLIT_MOVE_WORDS.when(candidate.day, candidate.start, candidate.end)];
+  $('twsStatusHover').textContent = `${IS_AR ? `معاينة الحل الموجَّه: نقل ${name} إلى ${when}` : `Guided fix preview ${name} -> ${when}`}: ${splitSlotDetail(candidate)}`;
 }
 
 async function focusMissingSectionAction(action) {
@@ -5908,15 +5941,18 @@ async function focusMissingSectionAction(action) {
     return sameCourse && remaining > 0;
   });
   if (!target) {
-    notify.warning && notify.warning(`No remaining required section was found for ${action.course_code || 'this course'}`);
+    notify.warning && notify.warning(IS_AR
+      ? `لا توجد شعبة مطلوبة لم توضع من ${repairCode(action.course_code) || 'هذا المقرر'}`
+      : `No remaining required section was found for ${action.course_code || 'this course'}`);
     return null;
   }
   const payload = createPayloadFromBudgetRow(target);
   beginCreateSectionAssist(payload);
   const required = target.required_meetings_per_section || action.required_meetings_per_section || 1;
+  const section = repairCode(createAssistLabel(payload));
   notify.info && notify.info(required > 1
-    ? `Select a ranked full ${required}-meeting pattern for ${createAssistLabel(payload)}`
-    : `Select a highlighted slot for ${createAssistLabel(payload)}`);
+    ? (IS_AR ? `اختر نمطاً كاملاً للشعبة ${section}، اللقاءات: ${required}` : `Select a ranked full ${required}-meeting pattern for ${section}`)
+    : (IS_AR ? `اختر خانة مضاءة للشعبة ${section}` : `Select a highlighted slot for ${section}`));
   return payload;
 }
 
@@ -5924,7 +5960,7 @@ async function beginGuidedAction(action) {
   if (!action) return;
   const token = ++RP.builder.resolverToken;
   RP.builder.activeAction = action;
-  RP.builder.resolver = { status: 'loading', action, message: 'Building a guided fix...' };
+  RP.builder.resolver = { status: 'loading', action, message: IS_AR ? 'جارٍ إعداد الحل الموجَّه…' : 'Building a guided fix...' };
 
   const placementIds = actionPlacementIds(action);
   if (!placementIds.length) {
@@ -5938,11 +5974,11 @@ async function beginGuidedAction(action) {
       action,
       message: action.kind === 'missing_section'
         ? ((action.requires_full_section_pattern && !createPayload)
-          ? 'This course needs a complete multi-meeting section pattern; single-slot placement is disabled.'
+          ? (IS_AR ? 'يحتاج هذا المقرر إلى وضع الشعبة بكل لقاءاتها معاً، ولا يوضع لقاء واحد منها.' : 'This course needs a complete multi-meeting section pattern; single-slot placement is disabled.')
           : createPayload
-          ? 'Click a highlighted empty slot to place the missing required section.'
-          : 'No remaining required section is available in the sidebar budget.')
-        : 'This action needs a manual step before a placement can be selected.',
+          ? (IS_AR ? 'انقر خانة فارغة مضاءة لوضع الشعبة الناقصة.' : 'Click a highlighted empty slot to place the missing required section.')
+          : (IS_AR ? 'لا توجد في القائمة الجانبية شعبة مطلوبة لم توضع.' : 'No remaining required section is available in the sidebar budget.'))
+        : (IS_AR ? 'تحتاج هذه الخطوة إلى إجراء يدوي قبل تحديد لقاء.' : 'This action needs a manual step before a placement can be selected.'),
     };
     if (RP.open) renderRpanel();
     return;
@@ -5961,7 +5997,7 @@ async function beginGuidedAction(action) {
     RP.builder.resolver = {
       status: 'empty',
       action,
-      message: 'The affected placement is not visible yet. Load its board and try again.',
+      message: IS_AR ? 'اللقاء المتأثر غير ظاهر بعد. اعرض لوحته ثم حاول مرة أخرى.' : 'The affected placement is not visible yet. Load its board and try again.',
     };
     if (RP.open) renderRpanel();
     return;
@@ -5991,30 +6027,31 @@ function guidedResolverHtml(placement) {
   const selectedMatches = !ids.length || ids.includes(String(placement.id)) || String(resolver.placementId || '') === String(placement.id);
   if (!selectedMatches) return '';
 
-  const title = action.title || 'Guided resolver';
-  const detail = action.detail || '';
+  const title = action.title ? serverSaid(action.title) : (IS_AR ? 'الحل الموجَّه' : 'Guided resolver');
+  const detail = serverSaid(action.detail || '');
   if (resolver.status === 'loading') {
     return `<div class="tws-guided-resolver loading">
-      <div class="tws-guided-head"><b>Guided resolver</b><span>working</span></div>
-      <div class="tws-guided-title">${esc(title)}</div>
-      <div class="tws-guided-detail">${esc(resolver.message || 'Computing the best applicable option...')}</div>
+      <div class="tws-guided-head"><b>${IS_AR ? 'الحل الموجَّه' : 'Guided resolver'}</b><span>${IS_AR ? 'قيد العمل' : 'working'}</span></div>
+      <div class="tws-guided-title">${safeHtml`${saidHtml(title)}`}</div>
+      <div class="tws-guided-detail">${esc(resolver.message || (IS_AR ? 'جارٍ حساب أفضل خيار يمكن تطبيقه…' : 'Computing the best applicable option...'))}</div>
     </div>`;
   }
   if (resolver.status !== 'ready') {
     return `<div class="tws-guided-resolver warn">
-      <div class="tws-guided-head"><b>Guided resolver</b><span>manual</span></div>
-      <div class="tws-guided-title">${esc(title)}</div>
-      <div class="tws-guided-detail">${esc(resolver.message || detail || 'No automatic fix is ready.')}</div>
+      <div class="tws-guided-head"><b>${IS_AR ? 'الحل الموجَّه' : 'Guided resolver'}</b><span>${IS_AR ? 'يدوي' : 'manual'}</span></div>
+      <div class="tws-guided-title">${safeHtml`${saidHtml(title)}`}</div>
+      <div class="tws-guided-detail">${safeHtml`${saidHtml(resolver.message || detail || (IS_AR ? 'لا يوجد حل تلقائي جاهز.' : 'No automatic fix is ready.'))}`}</div>
     </div>`;
   }
 
   const slot = resolver.slot || {};
   const room = resolver.room;
   const roomClean = room ? roomIsScheduleClean(room) : false;
+  const roomNote = roomClean ? (IS_AR ? 'جدولها بلا تعارض' : 'clean schedule') : (IS_AR ? 'مناسبة' : 'room fits');
   const roomText = room
-    ? `${room.room_code}${room.capacity ? ` | ${room.capacity} seats` : ''}${roomClean ? ' | clean schedule' : roomIsAssignable(room) ? ' | room fits' : ''}`
-    : 'No room change suggested';
-  const buttonText = resolver.applying ? 'Applying...' : 'Apply guided fix';
+    ? `${repairCode(room.room_code)}${room.capacity ? ` | ${PAGE_WORDS.seats(room.capacity)}` : ''}${roomClean || roomIsAssignable(room) ? ` | ${roomNote}` : ''}`
+    : (IS_AR ? 'بلا تغيير' : 'No room change suggested');
+  const buttonText = resolver.applying ? (IS_AR ? 'جارٍ التطبيق…' : 'Applying...') : (IS_AR ? 'تطبيق الحل الموجَّه' : 'Apply guided fix');
   let impactHtml = '';
   if (resolver.mode === 'time') {
     const c = resolver.candidate || {};
@@ -6023,21 +6060,21 @@ function guidedResolverHtml(placement) {
     const saved = Number(c.student_improvement || before - after || 0);
     const tags = candidateSignalTags(c).slice(0, 4);
     impactHtml = `<div class="tws-guided-metrics">
-      <span><b>${before}</b> before</span>
-      <span><b>${after}</b> after</span>
-      <span><b>${saved > 0 ? `-${saved}` : saved}</b> students</span>
+      <span><b>${before}</b> ${IS_AR ? 'قبل' : 'before'}</span>
+      <span><b>${after}</b> ${IS_AR ? 'بعد' : 'after'}</span>
+      <span><b>${safeHtml`${saidHtml(repairCode(saved > 0 ? `-${saved}` : `${saved}`))}`}</b> ${IS_AR ? 'الطلاب' : 'students'}</span>
     </div>
     ${tags.length ? `<div class="tws-fix-tags">${tags.map(tag => `<span>${esc(tag)}</span>`).join('')}</div>` : ''}
-    ${canBundleCandidate(c) ? `<div class="tws-fix-bundle">Bundle ${esc(placementShortLabel(c.pair.companion))} ${esc(c.pair.relation)} ${esc(c.pair.start)}-${esc(c.pair.end)}</div>` : ''}`;
+    ${canBundleCandidate(c) ? `<div class="tws-fix-bundle">${safeHtml`${saidHtml(PAGE_WORDS.bundle(c.pair))}`}</div>` : ''}`;
   }
   return `<div class="tws-guided-resolver ready">
-    <div class="tws-guided-head"><b>Guided resolver</b><span>${esc(resolver.mode === 'room' ? 'room' : 'time')}</span></div>
-    <div class="tws-guided-title">${esc(title)}</div>
-    <div class="tws-guided-detail">${esc(detail)}</div>
+    <div class="tws-guided-head"><b>${IS_AR ? 'الحل الموجَّه' : 'Guided resolver'}</b><span>${esc(resolver.mode === 'room' ? (IS_AR ? 'القاعة' : 'room') : (IS_AR ? 'الوقت' : 'time'))}</span></div>
+    <div class="tws-guided-title">${safeHtml`${saidHtml(title)}`}</div>
+    <div class="tws-guided-detail">${safeHtml`${saidHtml(detail)}`}</div>
     <div class="tws-guided-steps">
-      <span><b>1</b>Select ${esc(placementShortLabel(placement))}</span>
-      <span><b>2</b>${esc(slot.label || 'Target')} ${esc(slot.day || '')} ${esc(slot.start || '')}-${esc(slot.end || '')}</span>
-      <span><b>3</b>Room ${esc(roomText)}</span>
+      <span><b>1</b>${IS_AR ? 'تحديد' : 'Select'} ${esc(repairCode(placementShortLabel(placement)))}</span>
+      <span><b>2</b>${esc(slot.label || (IS_AR ? 'الخانة' : 'Target'))}${IS_AR ? ':' : ''} ${safeHtml`${saidHtml(SPLIT_MOVE_WORDS.when(slot.day || '', slot.start || '', slot.end || ''))}`}</span>
+      <span><b>3</b>${IS_AR ? 'القاعة:' : 'Room'} ${esc(roomText)}</span>
     </div>
     ${impactHtml}
     <button class="tws-btn primary tws-guided-apply" id="twsApplyGuidedFix" ${resolver.applying ? 'disabled' : ''}>${esc(buttonText)}</button>
@@ -6057,13 +6094,13 @@ async function applyGuidedResolver() {
     const regression = candidateRegressionReason(resolver.candidate);
     if (regression) {
       resolver.applying = false;
-      notify.warning(`Guided fix paused: ${regression}. Review manually.`);
+      notify.warning(PAGE_WORDS.fixPaused(regression));
       if (RP.open && RP.tab === 'selection') renderRpanel();
       return;
     }
     if (!candidateIsValidatedSafe(resolver.candidate)) {
       resolver.applying = false;
-      notify.warning('Guided fix paused: not validated safe. Review manually.');
+      notify.warning(PAGE_WORDS.fixPaused(PAGE_WORDS.unchecked));
       if (RP.open && RP.tab === 'selection') renderRpanel();
       return;
     }
@@ -6085,7 +6122,7 @@ async function applyGuidedResolver() {
     const needsGuidedToast = resolver.mode === 'time' && !canBundleCandidate(resolver.candidate);
     RP.builder.activeAction = null;
     RP.builder.resolver = null;
-    if (needsGuidedToast) notify.success('Guided fix applied');
+    if (needsGuidedToast) notify.success(IS_AR ? 'طُبِّق الحل الموجَّه' : 'Guided fix applied');
   } else if (RP.builder.resolver) {
     RP.builder.resolver.applying = false;
     if (RP.open && RP.tab === 'selection') renderRpanel();
@@ -6170,10 +6207,12 @@ function fixQueueCardHtml(item, idx) {
   const saved = Number(c.student_improvement || before - after);
   const critical = Number(c.critical_improvement || 0);
   const warning = Number(c.warning_improvement || 0);
-  const badge = saved > 0 ? `Save ${saved}` : critical > 0 ? `Reduce critical` : warning > 0 ? 'Reduce warning' : 'Improve';
+  const badge = saved > 0 ? (IS_AR ? SPLIT_MOVE_WORDS.fewer(saved) : `Save ${saved}`)
+    : critical > 0 ? (IS_AR ? 'يقلل التعارضات الحرجة' : 'Reduce critical')
+    : warning > 0 ? (IS_AR ? 'يقلل التحذيرات' : 'Reduce warning') : SPLIT_MOVE_WORDS.improve;
   const studentDelta = saved > 0 ? `-${saved}` : saved < 0 ? `+${Math.abs(saved)}` : '0';
   const bundle = canBundleCandidate(c)
-    ? `<div class="tws-fix-bundle">${IS_AR ? 'حزمة متتالية' : 'Bundle'} ${esc(placementShortLabel(c.pair.companion))} ${esc(c.pair.relation)} ${esc(c.pair.start)}-${esc(c.pair.end)}</div>`
+    ? `<div class="tws-fix-bundle">${safeHtml`${saidHtml(PAGE_WORDS.bundle(c.pair))}`}</div>`
     : '';
   const tags = candidateSignalTags(c);
   const tagHtml = tags.length
@@ -6184,19 +6223,19 @@ function fixQueueCardHtml(item, idx) {
     <div class="tws-fix-main">
       <span class="tws-fix-badge">${esc(badge)}</span>
       <b>${esc(item.label)}</b>
-      <span>${esc(c.day)} ${esc(c.start)}-${esc(c.end)}</span>
+      <span>${safeHtml`${saidHtml(SPLIT_MOVE_WORDS.when(c.day, c.start, c.end))}`}</span>
     </div>
     <div class="tws-fix-impact">
       <span>${IS_AR ? 'قبل' : 'Before'} <b>${before}</b></span>
       <span>${IS_AR ? 'بعد' : 'After'} <b>${after}</b></span>
-      <span>${IS_AR ? 'الطلاب' : 'Students'} <b>${studentDelta}</b></span>
+      <span>${IS_AR ? 'الطلاب' : 'Students'} <b>${safeHtml`${saidHtml(repairCode(studentDelta))}`}</b></span>
     </div>
     ${tagHtml}
     ${bundle}
-    <div class="tws-fix-evidence">${esc(splitSlotDetail(c))}</div>
+    <div class="tws-fix-evidence">${safeHtml`${saidHtml(splitSlotDetail(c))}`}</div>
     <div class="tws-fix-card-actions">
-      <button type="button" class="tws-mini-action tws-fix-preview" data-fix-idx="${idx}">Preview</button>
-      <button type="button" class="tws-mini-action tws-fix-apply" data-fix-idx="${idx}">Apply</button>
+      <button type="button" class="tws-mini-action tws-fix-preview" data-fix-idx="${idx}">${IS_AR ? 'معاينة' : 'Preview'}</button>
+      <button type="button" class="tws-mini-action tws-fix-apply" data-fix-idx="${idx}">${IS_AR ? 'تطبيق' : 'Apply'}</button>
     </div>
   </div>`;
 }
@@ -6327,18 +6366,18 @@ async function applyFixQueueItem(idx) {
   if (!item) return;
   const regression = candidateRegressionReason(item.candidate);
   if (regression) {
-    notify.warning(`Move paused: ${regression}. Preview it manually first.`);
+    notify.warning(PAGE_WORDS.movePaused(regression));
     previewFixQueueItem(idx);
     return;
   }
   if (!candidateIsValidatedSafe(item.candidate)) {
-    notify.warning('Move paused: not validated safe. Preview it manually first.');
+    notify.warning(PAGE_WORDS.movePaused(PAGE_WORDS.unchecked));
     previewFixQueueItem(idx);
     return;
   }
   const current = findPlacement(item.placementId);
   if (!current || isPlacementProtected(current.placement)) {
-    notify.warning('This section is no longer available for quick apply.');
+    notify.warning(IS_AR ? 'لم يعد التطبيق السريع متاحاً لهذه الشعبة.' : 'This section is no longer available for quick apply.');
     return;
   }
   const targetCell = slotCellForCandidate(
@@ -6347,7 +6386,7 @@ async function applyFixQueueItem(idx) {
     item.candidate.kind || slotKindForPlacement(current.placement)
   );
   if (!targetCell || targetCell.classList.contains('filled')) {
-    notify.warning('Target slot is no longer empty. Recalculate the queue.');
+    notify.warning(IS_AR ? 'لم تعد الخانة فارغة. أعد حساب القائمة.' : 'Target slot is no longer empty. Recalculate the queue.');
     return;
   }
   const result = await applyCandidateMove({
@@ -6358,7 +6397,8 @@ async function applyFixQueueItem(idx) {
     auto: true,
   });
   if (result) {
-    notify.success(`Applied ${item.label} to ${item.candidate.day} ${item.candidate.start}-${item.candidate.end}`);
+    const when = SPLIT_MOVE_WORDS.when(item.candidate.day, item.candidate.start, item.candidate.end);
+    notify.success(IS_AR ? `نُقلت ${ltrIsolate(item.label)} إلى ${when}` : `Applied ${item.label} to ${when}`);
     await refreshBoardsSummary();
   }
 }
@@ -6377,8 +6417,8 @@ function confirmAutoFixModal({ boardLabel, moves, bundleCount }) {
       const bundle = canBundleCandidate(c) ? ` + ${placementShortLabel(c.pair.companion)}` : '';
       return `<div class="tws-auto-row">
         <b>${esc(item.label)}${esc(bundle)}</b>
-        <span>${esc(c.day)} ${esc(c.start)}-${esc(c.end)}</span>
-        <em>${saved > 0 ? `save ${saved}` : 'improve'}</em>
+        <span>${safeHtml`${saidHtml(SPLIT_MOVE_WORDS.when(c.day, c.start, c.end))}`}</span>
+        <em>${esc(saved > 0 ? SPLIT_MOVE_WORDS.fewer(saved) : (IS_AR ? 'تحسين' : 'improve'))}</em>
       </div>`;
     }).join('');
     openModal({
@@ -6406,7 +6446,7 @@ async function collectCleanRoomAssignments(limit = BULK_ROOM_ASSIGN_LIMIT) {
     ...item,
     placementId: item.placement_id,
     boardId: item.board_id,
-    boardLabel: item.board_label || `Board ${item.board_id}`,
+    boardLabel: item.board_label || PAGE_WORDS.board(item.board_id),
     slot: item.slot || { day: item.day, start: item.start, end: item.end },
   }));
   return {
@@ -6428,21 +6468,21 @@ function confirmBulkRoomModal({ items, totalActions, remaining = null }) {
     };
     const rows = items.map(item => `<div class="tws-auto-row">
       <b>${esc(item.label)}</b>
-      <span>${esc(item.boardLabel)} · ${esc(item.slot.day)} ${esc(item.slot.start)}-${esc(item.slot.end)}</span>
+      <span>${safeHtml`${saidHtml(`${SPLIT_MOVE_WORDS.evidence(item.boardLabel)} · ${SPLIT_MOVE_WORDS.when(item.slot.day, item.slot.start, item.slot.end)}`)}`}</span>
       <em>${esc(item.room.room_code)}</em>
     </div>`).join('');
     const more = remaining ?? Math.max(0, totalActions - items.length);
     openModal({
-      title: IS_AR ? 'Assign clean rooms' : 'Assign clean rooms',
-      sub: `${items.length} clean assignment${items.length === 1 ? '' : 's'}`,
+      title: PAGE_WORDS.cleanRooms,
+      sub: IS_AR ? `القاعات الجاهزة للتعيين: ${items.length}` : `${items.length} clean assignment${items.length === 1 ? '' : 's'}`,
       body: `<div class="tws-auto-confirm">
-        <p>${IS_AR ? 'This applies only room candidates that fit requirements and have a clean schedule. Undo remains available for each assignment.' : 'This applies only room candidates that fit requirements and have a clean schedule. Undo remains available for each assignment.'}</p>
-        ${more ? `<p class="note">${more} more room action(s) can be handled in another batch.</p>` : ''}
+        <p>${IS_AR ? 'تُعيَّن القاعات التي تستوفي المتطلبات ولا تعارض في جدولها فقط. يمكن التراجع عن كل تعيين من زر التراجع.' : 'This applies only room candidates that fit requirements and have a clean schedule. Undo remains available for each assignment.'}</p>
+        ${more ? `<p class="note">${IS_AR ? `لقاءات أخرى تُعيَّن قاعاتها في دفعة تالية: ${esc(more)}.` : `${esc(more)} more room action(s) can be handled in another batch.`}</p>` : ''}
         ${rows}
       </div>`,
       buttons: [
-        { label: IS_AR ? 'Cancel' : 'Cancel', onClick: () => finish(false) },
-        { label: IS_AR ? 'Assign rooms' : 'Assign rooms', variant: 'primary', onClick: () => finish(true) },
+        { label: IS_AR ? 'إلغاء' : 'Cancel', onClick: () => finish(false) },
+        { label: IS_AR ? 'تعيين القاعات' : 'Assign rooms', variant: 'primary', onClick: () => finish(true) },
       ],
       onClose: () => finish(false),
     });
@@ -6457,7 +6497,7 @@ async function bulkAssignCleanRooms() {
   let totalActions = 0;
   let remaining = null;
   try {
-    if (btn) btn.textContent = IS_AR ? 'Checking...' : 'Checking...';
+    if (btn) btn.textContent = IS_AR ? 'جارٍ الفحص…' : 'Checking...';
     const result = await collectCleanRoomAssignments();
     items = result.items || [];
     totalActions = result.totalActions || 0;
@@ -6465,11 +6505,11 @@ async function bulkAssignCleanRooms() {
   } finally {
     if (btn) {
       btn.disabled = false;
-      btn.textContent = IS_AR ? 'Assign clean rooms' : 'Assign clean rooms';
+      btn.textContent = PAGE_WORDS.cleanRooms;
     }
   }
   if (!items.length) {
-    notify.warning(IS_AR ? 'No clean room assignments are ready.' : 'No clean room assignments are ready.');
+    notify.warning(IS_AR ? 'لا توجد قاعات مناسبة جاهزة للتعيين.' : 'No clean room assignments are ready.');
     return;
   }
   const ok = await confirmBulkRoomModal({ items, totalActions, remaining });
@@ -6519,9 +6559,9 @@ async function bulkAssignCleanRooms() {
   await loadSidebarBudget();
   if (RP.open && RP.tab === 'issues') renderRpanel();
   if (applied) {
-    notify.success(`Assigned ${applied} clean room${applied === 1 ? '' : 's'}`);
+    notify.success(IS_AR ? `القاعات التي عُيِّنت: ${applied}` : `Assigned ${applied} clean room${applied === 1 ? '' : 's'}`);
   } else {
-    notify.warning(IS_AR ? 'No rooms were assigned.' : 'No rooms were assigned.');
+    notify.warning(IS_AR ? 'لم تُعيَّن أي قاعة.' : 'No rooms were assigned.');
   }
 }
 
@@ -6544,7 +6584,8 @@ function englishAccessAutoFixRows(preview, result) {
 
 function englishAccessAutoFixText({ row, moved }) {
   const label = ltrIsolate(row.label || [row.course_code, row.section].filter(Boolean).join('-'));
-  const slot = ltrIsolate(`${row.new_day || ''} ${row.new_start || ''}-${row.new_end || ''}`);
+  const slot = IS_AR ? SPLIT_MOVE_WORDS.when(row.new_day || '', row.new_start || '', row.new_end || '')
+    : ltrIsolate(`${row.new_day || ''} ${row.new_start || ''}-${row.new_end || ''}`);
   const cost = ltrIsolate(`+${Number(row.english_access_delta) || 0}`);
   if (moved) {
     return IS_AR
@@ -6591,10 +6632,10 @@ async function autoFixOneBoard() {
   )) || RP.fixQueue.items[0];
   const boardId = selectedBoardId || Number(seed ? S.panes[seed.paneIdx]?.boardId || 0 : 0);
   if (!boardId) {
-    notify.warning(IS_AR ? 'No board selected.' : 'No board is selected.');
+    notify.warning(IS_AR ? 'لم تُحدَّد لوحة.' : 'No board is selected.');
     return;
   }
-  const boardLabel = (S.boards.find(b => Number(b.id) === Number(boardId)) || {}).label || `Board ${boardId}`;
+  const boardLabel = boardName((S.boards.find(b => Number(b.id) === Number(boardId)) || {}).label) || PAGE_WORDS.board(boardId);
   const btn = $('twsAutoFixBoard');
   if (btn) btn.disabled = true;
   let preview = null;
@@ -6608,7 +6649,7 @@ async function autoFixOneBoard() {
     ...row,
     placementId: row.placement_id,
     boardId: row.board_id,
-    label: row.label || `${row.course_code || 'Course'}-${row.section || ''}`,
+    label: row.label || `${row.course_code || PAGE_WORDS.course}-${row.section || ''}`,
     candidate: row.candidate || {
       day: row.new_day,
       start: row.new_start,
@@ -6617,7 +6658,7 @@ async function autoFixOneBoard() {
     },
   }));
   if (!moves.length) {
-    notify.warning(IS_AR ? 'No clean safe moves are ready for this board.' : 'No clean safe moves are ready for this board.');
+    notify.warning(IS_AR ? 'لا توجد نقلات آمنة جاهزة لهذه اللوحة.' : 'No clean safe moves are ready for this board.');
     showEnglishAccessAutoFix(englishAccessAutoFixRows(preview, null), boardLabel);
     return;
   }
@@ -6664,9 +6705,9 @@ async function autoFixOneBoard() {
     if (Number(S.panes[i].boardId) === Number(boardId)) await loadAndRenderPane(i);
   }
   if (applied) {
-    notify.success(IS_AR ? `Applied ${applied} move(s)` : `Auto-fix applied ${applied} move(s)`);
+    notify.success(IS_AR ? `النقلات التي طُبِّقت: ${applied}` : `Auto-fix applied ${applied} move(s)`);
   } else {
-    notify.warning(IS_AR ? 'No moves were applied.' : 'No moves were applied.');
+    notify.warning(IS_AR ? 'لم تُطبَّق أي نقلة.' : 'No moves were applied.');
   }
   await refreshBoardsSummary();
   if (RP.open && RP.tab === 'issues') renderRpanel();
@@ -6713,7 +6754,7 @@ function renderRpanelIssues(body) {
   if (total === 0) {
     body.innerHTML = `<div id="twsReadinessConsole">${readinessConsoleHtml(RP.builder.readiness)}</div>
       <div class="tws-fix-actions">
-        <button class="tws-mini-action" id="twsBulkCleanRooms" type="button"${splitViewOnly() ? ' disabled' : ''}>${IS_AR ? 'Assign clean rooms' : 'Assign clean rooms'}</button>
+        <button class="tws-mini-action" id="twsBulkCleanRooms" type="button"${splitViewOnly() ? ' disabled' : ''}>${PAGE_WORDS.cleanRooms}</button>
       </div>
       <div class="section-head fix">${IS_AR ? 'الخطوات التالية' : 'Next best actions'}<span class="n" id="twsNextActionsCount">...</span></div>
       <div id="twsNextActions" class="tws-builder-actions">${renderBuilderActionsHtml(RP.builder.actions.length ? RP.builder.actions : null)}</div>
@@ -6727,8 +6768,8 @@ function renderRpanelIssues(body) {
     return `<div class="tws-issue" data-ids='${JSON.stringify(ids || [])}' data-pane="${paneIdx ?? ''}">
       <span class="dot ${kind}"></span>
       <div class="body">
-        <div class="title">${esc(title)}${pane}</div>
-        <div class="meta">${esc(meta || '')}</div>
+        <div class="title">${safeHtml`${saidHtml(title)}`}${pane}</div>
+        <div class="meta">${safeHtml`${saidHtml(meta || '')}`}</div>
       </div>
     </div>`;
   };
@@ -6740,15 +6781,17 @@ function renderRpanelIssues(body) {
     const paneBadges = panesInvolved.map(n => `<span class="pane-badge">P${n}</span>`).join(' ');
     const ids = issueRowIds(c);
     const count = Number(c.overlap_count || c.affected_student_count || 0);
-    const headline = `${count} students with common course demand`;
+    const headline = PAGE_WORDS.bothCourses(count);
+    const pair = PAGE_WORDS.versus(c.section_a, c.section_b);
     const timeParts = String(c.time || '').split(' vs ');
     const timeA = c.time_a || timeParts[0] || '';
     const timeB = c.time_b || timeParts[1] || '';
+    const place = (board, time) => `${SPLIT_MOVE_WORDS.evidence(board || '')} ${serverSaid(time)}`;
     const students = Array.isArray(c.affected_students) ? c.affected_students : [];
     const visibleStudents = students.slice(0, 6);
-    const studentChips = students.slice(0, 6).map(s => `<span>${esc(s.student_id)} · ${esc(s.program || '')}${s.primary_term ? ` T${esc(s.primary_term)}` : ''}${s.section ? ` · ${esc(s.section)}` : ''}</span>`).join('');
+    const studentChips = students.slice(0, 6).map(s => `<span>${esc(s.student_id)} · ${safeHtml`${saidHtml(repairCode(s.program || ''))}`}${s.primary_term ? ` ${IS_AR ? 'المستوى ' : 'T'}${esc(s.primary_term)}` : ''}${s.section ? ` · ${safeHtml`${saidHtml(repairCode(s.section))}`}` : ''}</span>`).join('');
     const hiddenStudentCount = Math.max(0, count - visibleStudents.length);
-    const moreStudents = hiddenStudentCount ? `<em>+${hiddenStudentCount} more</em>` : '';
+    const moreStudents = hiddenStudentCount ? `<em>${esc(PAGE_WORDS.moreStudents(hiddenStudentCount))}</em>` : '';
     const crossPayload = { a: c.board_a_id, b: c.board_b_id, sa: c.section_a, sb: c.section_b, ids };
     const fixPayloadA = {
       a: c.board_a_id,
@@ -6757,7 +6800,7 @@ function renderRpanelIssues(body) {
       placement_id: c.placement_a_id,
       placement_ids: ids,
       title: headline,
-      detail: `${c.section_a} vs ${c.section_b} | ${count} students with common course demand`,
+      detail: `${pair} | ${headline}`,
     };
     const fixPayloadB = {
       a: c.board_a_id,
@@ -6766,18 +6809,18 @@ function renderRpanelIssues(body) {
       placement_id: c.placement_b_id,
       placement_ids: ids,
       title: headline,
-      detail: `${c.section_a} vs ${c.section_b} | ${count} students with common course demand`,
+      detail: `${pair} | ${headline}`,
     };
     return `<div class="tws-issue tws-student-clash" data-cross='${esc(JSON.stringify(crossPayload))}'>
       <span class="dot cross"></span>
       <div class="body">
         <div class="title"><b>${esc(headline)}</b>${paneBadges}</div>
-        <div class="tws-clash-pair">${esc(c.section_a)} vs ${esc(c.section_b)}</div>
-        <div class="meta">${esc(c.board_a_label || '')} ${esc(timeA)} vs ${esc(c.board_b_label || '')} ${esc(timeB)}</div>
+        <div class="tws-clash-pair">${safeHtml`${saidHtml(pair)}`}</div>
+        <div class="meta">${safeHtml`${saidHtml(`${place(c.board_a_label, timeA)} ${IS_AR ? 'مع' : 'vs'} ${place(c.board_b_label, timeB)}`)}`}</div>
         <div class="tws-student-preview">${studentChips}${moreStudents}</div>
         <div class="tws-clash-actions">
-          <button type="button" class="tws-mini-action tws-cross-fix" data-cross-fix='${esc(JSON.stringify(fixPayloadA))}'>Review move ${esc(c.section_a || 'A')}</button>
-          <button type="button" class="tws-mini-action tws-cross-fix" data-cross-fix='${esc(JSON.stringify(fixPayloadB))}'>Review move ${esc(c.section_b || 'B')}</button>
+          <button type="button" class="tws-mini-action tws-cross-fix" data-cross-fix='${esc(JSON.stringify(fixPayloadA))}'>${IS_AR ? 'مراجعة نقل' : 'Review move'} ${safeHtml`${saidHtml(repairCode(c.section_a || 'A'))}`}</button>
+          <button type="button" class="tws-mini-action tws-cross-fix" data-cross-fix='${esc(JSON.stringify(fixPayloadB))}'>${IS_AR ? 'مراجعة نقل' : 'Review move'} ${safeHtml`${saidHtml(repairCode(c.section_b || 'B'))}`}</button>
         </div>
       </div>
     </div>`;
@@ -6789,13 +6832,15 @@ function renderRpanelIssues(body) {
     <div class="section-head fix">${IS_AR ? 'قائمة الإصلاح' : 'Fix queue'}<span class="n" id="twsFixQueueCount">...</span></div>
     <div class="tws-fix-actions">
       <button class="tws-mini-action" id="twsAutoFixBoard" type="button"${splitViewOnly() ? ' disabled' : ''}>${IS_AR ? 'إصلاح لوحة واحدة' : 'Auto-fix one board'}</button>
-      <button class="tws-mini-action" id="twsBulkCleanRooms" type="button"${splitViewOnly() ? ' disabled' : ''}>${IS_AR ? 'Assign clean rooms' : 'Assign clean rooms'}</button>
+      <button class="tws-mini-action" id="twsBulkCleanRooms" type="button"${splitViewOnly() ? ' disabled' : ''}>${PAGE_WORDS.cleanRooms}</button>
       <button class="tws-mini-action" id="twsClearProtections" type="button">${IS_AR ? 'مسح الحماية' : 'Clear protections'}</button>
     </div>
     <div id="twsFixQueueBody" class="tws-fix-queue">
       <div class="tws-fix-empty">${IS_AR ? 'جاري حساب أفضل النقلات...' : 'Calculating best moves...'}</div>
     </div>`;
-  const overlapRow = (o, kind) => issueRow(kind, (o.sections || []).join(' / '), `${o._boardLabel}${o.detail ? ' · ' + o.detail : ''}`, o.ids, o._paneIdx);
+  const sectionsOf = o => (o.sections || []).map(repairCode).join(' / ');
+  const whereOf = o => `${SPLIT_MOVE_WORDS.evidence(o._boardLabel)}${o.detail ? ` · ${serverSaid(o.detail)}` : ''}`;
+  const overlapRow = (o, kind) => issueRow(kind, sectionsOf(o), whereOf(o), o.ids, o._paneIdx);
   const criticalOverlaps = overlaps.filter(o => !isWarningOverlap(o));
   const warningOverlaps = overlaps.filter(isWarningOverlap);
   if (criticalOverlaps.length) {
@@ -6804,7 +6849,7 @@ function renderRpanelIssues(body) {
   }
   if (iClashes.length) {
     html += `<div class="section-head danger">${IS_AR ? 'تعارض مدرس' : 'Instructor clash'}<span class="n">${iClashes.length}</span></div>`;
-    html += iClashes.map(o => issueRow('critical', `${o.instructor || '—'} · ${(o.sections || []).join(' / ')}`, `${o._boardLabel}${o.detail ? ' · ' + o.detail : ''}`, o.ids, o._paneIdx)).join('');
+    html += iClashes.map(o => issueRow('critical', `${SPLIT_MOVE_WORDS.evidence(o.instructor || '—')} · ${sectionsOf(o)}`, whereOf(o), o.ids, o._paneIdx)).join('');
   }
   if (warningOverlaps.length) {
     html += `<div class="section-head warn">${IS_AR ? 'تداخل زمني داخل اللوحة لا يمنع النشر' : 'Same-board overlap (non-blocking)'}<span class="n">${warningOverlaps.length}</span></div>`;
@@ -6812,11 +6857,11 @@ function renderRpanelIssues(body) {
   }
   if (rClashes.length) {
     html += `<div class="section-head warn">${IS_AR ? 'تعارض قاعة' : 'Room clash'}<span class="n">${rClashes.length}</span></div>`;
-    html += rClashes.map(o => issueRow('warn', `${o.room || '—'} · ${(o.sections || []).join(' / ')}`, `${o._boardLabel}${o.detail ? ' · ' + o.detail : ''}`, o.ids, o._paneIdx)).join('');
+    html += rClashes.map(o => issueRow('warn', `${repairCode(o.room || '—')} · ${sectionsOf(o)}`, whereOf(o), o.ids, o._paneIdx)).join('');
   }
   if (tRules.length) {
     html += `<div class="section-head warn">${esc(TEACHER_RULE_KIND)}<span class="n">${tRules.length}</span></div>`;
-    html += tRules.map(o => issueRow('warn', `${o.instructor || '—'} · ${ltrIsolate(o.section || '')}`, `${o._boardLabel} · ${teacherRuleWhen(o)}`, o.ids, o._paneIdx)).join('');
+    html += tRules.map(o => issueRow('warn', `${SPLIT_MOVE_WORDS.evidence(o.instructor || '—')} · ${ltrIsolate(o.section || '')}`, `${SPLIT_MOVE_WORDS.evidence(o._boardLabel)} · ${teacherRuleWhen(o)}`, o.ids, o._paneIdx)).join('');
   }
   if (crossBoard.length) {
     html += `<div class="section-head cross">${IS_AR ? 'تداخل محتمل في طلب المقررات عبر اللوحات' : 'Potential course-demand overlaps across boards'}<span class="n">${crossBoard.length}</span></div>`;
@@ -6908,7 +6953,7 @@ async function beginCrossBoardStudentFix(action) {
     return;
   }
   if (isPlacementProtected(located.placement)) {
-    notify.warning && notify.warning(`${placementShortLabel(located.placement)} ${IS_AR ? 'محمي' : 'is protected'}`);
+    notify.warning && notify.warning(`${repairCode(placementShortLabel(located.placement))} ${IS_AR ? 'محمية' : 'is protected'}`);
     return;
   }
   await beginGuidedAction({
@@ -6960,7 +7005,7 @@ function renderStudentBlockersFailure(body, errorBody) {
   const el = $('twsRpCountStudents');
   if (el) el.textContent = '—';
   const said = errorBody?.error?.message;
-  const words = (typeof said === 'string' && said)
+  const words = (typeof said === 'string' && said && serverSaid(said))
     || (IS_AR ? 'تعذّر حساب تعارضات الطلاب الفعلية. حاول مرة أخرى.' : 'Student blockers could not be calculated. Try again.');
   body.innerHTML = `<div class="tws-empty-state" role="status"><span class="ic" aria-hidden="true">ⓘ</span>${esc(words)}</div>`;
 }
@@ -6991,7 +7036,7 @@ function renderStudentBlockersNow(body, data) {
   </div>
   <div class="section-head cross">${IS_AR ? 'المقررات حسب الطلاب المتأثرين' : 'Courses by actual student impact'}<span class="n">${courses.length}</span></div>
   ${rows}
-  ${courses.length > 60 ? `<div class="tws-empty-state" style="padding:8px 0">+${courses.length - 60} more</div>` : ''}`;
+  ${courses.length > 60 ? `<div class="tws-empty-state" style="padding:8px 0">${esc(IS_AR ? `وغيرها: ${courses.length - 60}` : `+${courses.length - 60} more`)}</div>` : ''}`;
 
   body.querySelectorAll('.tws-blocker-course').forEach(row => {
     row.addEventListener('click', () => {
@@ -7001,17 +7046,21 @@ function renderStudentBlockersNow(body, data) {
       let ids = [];
       try { ids = JSON.parse(row.dataset.placementIds || '[]'); } catch {}
       const visible = highlightCoursePlacements(row.dataset.courseKey || '', ids);
-      const label = row.dataset.courseCode || row.dataset.courseKey || 'course';
+      const label = repairCode(row.dataset.courseCode || row.dataset.courseKey) || (IS_AR ? 'المقرر' : 'course');
       const students = Number(row.dataset.students || 0);
       const requests = Number(row.dataset.requests || 0);
-      $('twsStatusHover').textContent = visible
-        ? `${label}: ${students} students, ${requests} blocked request(s). Highlighted ${visible} visible placement(s).`
-        : `${label}: ${students} students, ${requests} blocked request(s). No visible placement for this course on the canvas.`;
+      const stuck = IS_AR
+        ? `${label} | الطلاب: ${students} | الطلبات العالقة: ${requests} | `
+        : `${label}: ${students} students, ${requests} blocked request(s). `;
+      $('twsStatusHover').textContent = stuck + (visible
+        ? (IS_AR ? `لقاءاته المضاءة على اللوحات: ${visible}` : `Highlighted ${visible} visible placement(s).`)
+        : (IS_AR ? 'لا يظهر له لقاء على اللوحات المعروضة' : 'No visible placement for this course on the canvas.'));
     });
   });
 }
 
 function studentBlockerCourseHtml(row) {
+  const words = PAGE_WORDS.blockers;
   const reasonCounts = row.reason_counts || {};
   const allClash = Number(reasonCounts.all_clash || 0);
   const mixed = Number(reasonCounts.mixed_blockers || 0);
@@ -7022,12 +7071,12 @@ function studentBlockerCourseHtml(row) {
     .map(s => `<span>${esc(s.student_id)}${s.program ? ` · ${esc(s.program)}` : ''}${s.risk_tier ? ` · ${esc(s.risk_tier)}` : ''}</span>`)
     .join('');
   const meta = [
-    `<span class="danger" title="Every current section for this course clashes with the student's assigned timetable.">all clash ${allClash}</span>`,
-    mixed ? `<span class="warn" title="A mix of time, capacity, reserve, or other blockers prevents assignment.">mixed ${mixed}</span>` : '',
-    full ? `<span class="warn" title="All currently usable sections are full.">full ${full}</span>` : '',
-    reserve ? `<span title="Only reserved seats remain under the current priority policy.">reserve ${reserve}</span>` : '',
-    assignedClashStudents ? `<span class="danger" title="Students currently assigned to overlapping sections.">assigned clash ${assignedClashStudents}</span>` : '',
-    `<span class="ok">${Number(row.section_count || 0)} section(s)</span>`,
+    `<span class="danger" title="${IS_AR ? 'كل شعب هذا المقرر تتعارض مع جدول الطالب.' : `Every current section for this course clashes with the student's assigned timetable.`}">${esc(words.clash(allClash))}</span>`,
+    mixed ? `<span class="warn" title="${IS_AR ? 'أسباب مختلفة تمنع التسجيل: الوقت أو السعة أو المقاعد المحجوزة أو غيرها.' : 'A mix of time, capacity, reserve, or other blockers prevents assignment.'}">${esc(words.mixed(mixed))}</span>` : '',
+    full ? `<span class="warn" title="${IS_AR ? 'كل الشعب التي يمكنه أخذها ممتلئة.' : 'All currently usable sections are full.'}">${esc(words.full(full))}</span>` : '',
+    reserve ? `<span title="${IS_AR ? 'لم تبقَ إلا مقاعد محجوزة حسب سياسة الأولوية.' : 'Only reserved seats remain under the current priority policy.'}">${esc(words.reserve(reserve))}</span>` : '',
+    assignedClashStudents ? `<span class="danger" title="${IS_AR ? 'طلاب معيَّنون في شعبتين متداخلتين.' : 'Students currently assigned to overlapping sections.'}">${esc(words.assigned(assignedClashStudents))}</span>` : '',
+    `<span class="ok">${esc(words.sections(Number(row.section_count || 0)))}</span>`,
   ].filter(Boolean).join('');
   return `<div class="tws-blocker-course${RP.studentBlockers.activeCourse === row.course_key ? ' active' : ''}"
       data-course-key="${esc(row.course_key)}"
@@ -7159,13 +7208,13 @@ function _renderCapacityNow(body, boards) {
     html += `<div class="tws-cap-row">
       <div class="hd">
         <span class="code" title="${esc(c.course_key || c.course_code)}">${esc(c.course_code)}${name}</span>
-        <span class="nums">${c.demand} / ${c.raw_capacity}${c.deficit > 0 ? ` · <b class="deficit">-${c.deficit}</b>` : ''}</span>
+        <span class="nums">${c.demand} / ${c.raw_capacity}${c.deficit > 0 ? ` · <b class="deficit">${esc(repairCode(`-${c.deficit}`))}</b>` : ''}</span>
       </div>
       <div class="bar${c.deficit > 0 ? ' deficit' : ''}"><span style="width:${pct}%"></span></div>
     </div>`;
   });
   if (courses.length > 30) {
-    html += `<div class="tws-empty-state" style="padding:8px 0">${IS_AR ? '' : '+'} ${courses.length - 30} ${IS_AR ? 'أكثر' : 'more'}</div>`;
+    html += `<div class="tws-empty-state" style="padding:8px 0">${IS_AR ? 'وغيرها:' : '+'} ${courses.length - 30}${IS_AR ? '' : ' more'}</div>`;
   }
   body.innerHTML = html;
 }
@@ -7730,10 +7779,12 @@ function repairSaid(said, english = said) {
 const repairState = code => repairSaid(code, String(code || '').replace(/_/g, ' '));
 /* A code (a section, a room, an option) among Arabic words. */
 const repairCode = text => (IS_AR && text ? ltrIsolate(text) : text);
-/* A text of the panel as HTML: each part it isolates stands in <bdi>. */
+/* A text of the panel as HTML: each part it isolates stands in <bdi>. The style
+   sheet keeps a short part (a code, a section, a time) on one line. */
 const REPAIR_ISOLATE = new RegExp(`[${String.fromCharCode(0x2066, 0x2069)}]`);
+const repairPart = part => (part.length < 16 ? safeHtml`<bdi class="tws-one">${part}</bdi>` : safeHtml`<bdi>${repairJoints(part)}</bdi>`);
 function repairHtml(text) {
-  return safeHtml`${String(text ?? '').split(REPAIR_ISOLATE).map((part, i) => (i % 2 ? safeHtml`<bdi>${repairJoints(part)}</bdi>` : repairJoints(part)))}`;
+  return safeHtml`${String(text ?? '').split(REPAIR_ISOLATE).map((part, i) => (i % 2 ? repairPart(part) : repairJoints(part)))}`;
 }
 /* A long code, such as a course's key ("AI2::PROGRAM_ELECTIVE_COURSE_II"), may go on
    in the next line after its "::" and "_". As one word it took the row, and left the
@@ -7741,6 +7792,387 @@ function repairHtml(text) {
 const repairJoints = text => text.split(/(\S{16,})/).map((word, i) => (i % 2
   ? word.split(/(::|_)/).map((part, j) => (j % 2 ? safeHtml`${part}<wbr>` : part)) : word));
 const repairChip = (text, tone = '') => safeHtml`<span class="tws-repair-chip${tone && ` ${tone}`}">${repairHtml(text)}</span>`;
+/* The same for the rest of the page, whose English stays as it was written. In a
+   flex box use esc(text) instead: its parts would lose the spaces between them. */
+const saidHtml = text => (IS_AR ? repairHtml(text) : text);
+
+/* ── The rest of the page in both languages ────────────────────
+   What its own lists, buttons and notices say more than once, or with a value
+   in it. A count follows its word in Arabic, as in the repair panel. */
+const PAGE_WORDS = {
+  // The code font: in Arabic the style sheet's, which has Naskh letters.
+  mono: IS_AR ? 'var(--font-mono)' : safeHtml`'JetBrains Mono',monospace`,
+  // (A stored class may be on a day the tables have no column for.)
+  day: day => (IS_AR && (DAY_LABELS[DAYS.indexOf(day)] || { FRI: 'الجمعة', SAT: 'السبت' }[day])) || day,
+  at: (day, start) => `${PAGE_WORDS.day(day)} ${repairCode(start)}`,
+  hours: (start, end) => (IS_AR ? ltrIsolate(`${start}–${end}`) : `${start}-${end}`),
+  // The four days an English section meets on
+  englishDays: () => ['SUN', 'MON', 'WED', 'THU'].map(PAGE_WORDS.day).join(' / '),
+  seconds: n => (IS_AR ? `${n} ث` : `${n}s`),
+  credits: n => (IS_AR ? pluralAr(n, { one: 'ساعة واحدة', two: 'ساعتان', few: '{n} ساعات', many: '{n} ساعة', other: '{n} ساعة' }) : `${n}h`),
+  term: n => (IS_AR ? `المستوى ${n}` : `T${n}`),
+  comma: IS_AR ? '، ' : ', ',
+  course: IS_AR ? 'المقرر' : 'Course',
+  board: id => `${IS_AR ? 'اللوحة' : 'Board'} ${id}`,
+  versus: (one, other) => `${repairCode(one)} ${IS_AR ? 'مع' : 'vs'} ${repairCode(other)}`,
+  seats: repairCount('المقاعد', n => `${n} seats`),
+  students: repairCount('الطلاب', n => `${n} students`),
+  moreStudents: repairCount('وآخرون', n => `+${n} more`),
+  bothCourses: repairCount('طلاب يحتاجون إلى المقررين', n => `${n} students with common course demand`),
+  issue: {
+    overlap: IS_AR ? 'تعارض زمني داخل اللوحة' : 'Same-board time clash',
+    instructor: IS_AR ? 'تعارض مدرس' : 'Instructor clash',
+    room: IS_AR ? 'تعارض قاعة' : 'Room clash',
+    cross: IS_AR ? 'تداخل محتمل في طلب المقررات عبر اللوحات' : 'Potential course-demand overlap across boards',
+  },
+  currentSlot: IS_AR ? 'الخانة الحالية' : 'Current slot',
+  cleanRooms: IS_AR ? 'تعيين القاعات المناسبة' : 'Assign clean rooms',
+  bundle: pair => `${SPLIT_MOVE_WORDS.bundle}${IS_AR ? ' مع' : ''} ${repairCode(placementShortLabel(pair.companion))} ${SPLIT_MOVE_WORDS.beside(pair.relation, pair.start, pair.end)}`,
+  // Placing a new section
+  critical: repairCount('التعارضات الحرجة', n => `${n} critical conflict(s)`),
+  warnings: repairCount('التحذيرات', n => `${n} warning(s)`),
+  affected: repairCount('الطلاب المتأثرون', n => `${n} affected student(s)`),
+  pattern: IS_AR ? 'النمط:' : 'Pattern',
+  lab: IS_AR ? 'معمل' : 'Lab',
+  slot: IS_AR ? 'خانة' : 'Slot',
+  noSlots: IS_AR ? 'لا توجد خانات فارغة ظاهرة' : 'No empty target slots visible',
+  otherSlots: repairCount('خانات فارغة أخرى', n => `${n} empty fallback target(s)`),
+  rankedSlots: (n, clean) => (IS_AR ? `الخانات المرشحة: ${n}، السليمة منها: ${clean}` : `${n} ranked target(s), ${clean} clean`),
+  // Why a move is not made for the user
+  worse: {
+    missing: IS_AR ? 'لم يعد هذا الخيار موجوداً' : 'missing candidate',
+    teacher: IS_AR ? 'المدرس غير متاح في هذا الوقت' : 'the teacher is not available at this time',
+    lost: repairCount('مقررات مسجلة تُفقد', n => `would lose ${n} existing course${n === 1 ? '' : 's'}`),
+    noExact: IS_AR ? 'لا حل بالإصلاح الدقيق' : 'no exact repair solution',
+    pair: repairCount('تعارضات زائدة مع الشعبة المرافقة', n => `adds ${n} pair conflict${n === 1 ? '' : 's'}`),
+    clashes: repairCount('تعارضات زائدة لطلاب', n => `adds ${n} real student clash${n === 1 ? '' : 'es'}`),
+    requests: repairCount('طلبات مقررات عالقة زائدة', n => `adds ${n} blocked course request${n === 1 ? '' : 's'}`),
+    blocked: repairCount('طلاب عالقون زائدون', n => `adds ${n} blocked student${n === 1 ? '' : 's'}`),
+    worsens: repairCount('طلاب يسوء وضعهم', n => `worsens ${n} student${n === 1 ? '' : 's'}`),
+    critical: repairCount('مشكلات حرجة زائدة', n => `adds ${n} critical issue${n === 1 ? '' : 's'}`),
+    outcome: IS_AR ? 'يسوء وضع الطلاب' : 'worsens student outcome',
+    local: IS_AR ? 'تعارض مع المدرس أو المقرر نفسه' : 'creates a hard local conflict',
+    target: IS_AR ? 'يبقى تعارض حرج في هذه الخانة' : 'keeps a critical target conflict',
+  },
+  fixPaused: why => (IS_AR ? `أُوقف الحل الموجَّه: ${why}. راجعه يدوياً.` : `Guided fix paused: ${why}. Review manually.`),
+  movePaused: why => (IS_AR ? `أُوقف النقل: ${why}. عاينه يدوياً أولاً.` : `Move paused: ${why}. Preview it manually first.`),
+  unchecked: IS_AR ? 'لم يثبت أنه آمن' : 'not validated safe',
+  // Students who cannot register a course
+  blockers: {
+    clash: repairCount('كل الشعب تتعارض', n => `all clash ${n}`),
+    mixed: repairCount('أسباب مختلفة', n => `mixed ${n}`),
+    full: repairCount('الشعب ممتلئة', n => `full ${n}`),
+    reserve: repairCount('مقاعد محجوزة فقط', n => `reserve ${n}`),
+    assigned: repairCount('في شعبتين متداخلتين', n => `assigned clash ${n}`),
+    sections: repairCount('الشعب', n => `${n} section(s)`),
+  },
+};
+
+/* What the server says outside the repair panel: its next actions, publish
+   checks, evidence of a time or a room, results of a run and refusals, each by
+   its exact text. They stay English in the server and in what it stores;
+   tests/test_timetable_split_page_arabic.py collects them there and fails when
+   one has no Arabic here or among the repair panel's (REPAIR_SAID_AR). */
+const SERVER_SAID_AR = {
+  // The next actions
+  'Publish blocker': 'حاجز نشر', 'Resolve before publishing': 'يُحل قبل النشر', 'Preview candidate slots': 'معاينة الخانات المرشحة',
+  'Move one section': 'نقل إحدى الشعبتين', 'Open room mode': 'اختيار القاعة', 'Full-section wizard required': 'توضع الشعبة بكل لقاءاتها معاً',
+  'Click required section': 'انقر الشعبة المطلوبة',
+  readiness_blocker: 'جاهزية النشر', student_time_clash: 'تعارض زمني', instructor_clash: 'تعارض مدرس', room_clash: 'تعارض قاعة',
+  unassigned_room: 'بلا قاعة', missing_section: 'شعبة ناقصة',
+  // The publish checks
+  'No boards in this scenario': 'السيناريو بلا لوحات',
+  // The evidence of a time
+  'Placement evidence': 'ملاحظة', 'Clean target': 'خانة سليمة', 'Timetable quality pressure': 'نقص في جودة الجدول',
+  'Students share another course at this time.': 'لهؤلاء الطلاب مقرر آخر في هذا الوقت.',
+  'No direct conflict, student pressure, or quality penalty detected.': 'لا تعارض ولا طلاب متأثرون ولا نقص في جودة الجدول.',
+  'Consecutive-day pattern': 'أيام متتالية', 'The complete section uses adjacent teaching days.': 'لقاءات الشعبة في أيام دراسية متتالية.',
+  'Mixed slot pattern': 'أوقات مختلفة',
+  'The complete section cannot keep the same time index for all meetings.': 'لا يمكن أن تجتمع الشعبة في الوقت نفسه في كل أيامها.',
+  'Clean full pattern': 'نمط كامل سليم',
+  'All required meetings fit without direct conflict or student pressure.': 'كل اللقاءات المطلوبة بلا تعارض ولا طلاب متأثرين.',
+  'Uses weaker teaching slots': 'أوقات أقل تفضيلاً', weak_slot: 'أوقات أقل تفضيلاً',
+  'Uneven day distribution': 'توزيع غير متوازن على الأيام', day_balance: 'توزيع غير متوازن على الأيام',
+  'Consumes spare capacity': 'شعب قلّت مقاعدها الشاغرة', spare_capacity: 'شعب قلّت مقاعدها الشاغرة',
+  'Uneven same-course section load': 'شعب المقرر غير متوازنة', section_balance: 'شعب المقرر غير متوازنة',
+  'Requires room changes': 'يحتاج إلى تغيير القاعات', room_change: 'تغيير القاعات',
+  'Creates heavy student days': 'أيام مزدحمة للطلاب', student_day_overload: 'أيام مزدحمة للطلاب',
+  // A room
+  lecture: 'قاعة محاضرات', lab: 'معمل', M: 'شطر الطلاب', F: 'شطر الطالبات',
+  'needs lecture room': 'تلزمها قاعة محاضرات', 'needs lab room': 'يلزمها معمل', 'needs M room': 'تلزمها قاعة في شطر الطلاب', 'needs F room': 'تلزمها قاعة في شطر الطالبات',
+  'outside board programme pool': 'ليست من قاعات برنامج اللوحة', 'room occupied at this time': 'القاعة مشغولة في هذا الوقت',
+  scenario_course_requests: 'طلبات السيناريو',
+  // The mark of a complete pattern
+  'Best pattern': 'أفضل نمط', 'Least bad pattern': 'أقل الأنماط ضرراً', 'Clean pattern': 'نمط سليم', 'Risky pattern': 'نمط فيه مخاطرة',
+  // A scenario, and the rows of a plan
+  published: 'منشور',
+  'Program Elective': 'اختياري تخصص', 'Free Elective': 'اختياري حر', 'University Elective': 'اختياري جامعة', Elective: 'اختياري',
+  // The ways a rebuild tries
+  compact: 'مضغوط', morning: 'صباحي', balanced: 'متوازن', load_balanced: 'موزون الأعباء', hybrid: 'مختلط', adaptive: 'تكيّفي',
+  // A run: how far it is, how it ended
+  queued: 'في الانتظار', succeeded: 'اكتمل', greedy: 'بناء أولي', sa: 'تحسين متدرج', cpsat: 'تحسين دقيق', chain: 'نقلات متسلسلة', rooming_repair: 'توزيع القاعات',
+  snapshot: 'قراءة البيانات', solve: 'حساب الجدول', rooming: 'توزيع القاعات', seating: 'تعيين الطلاب', persist: 'حفظ الجدول',
+  'planner result missing': 'لا توجد نتيجة', 'No student profiles found for scenario': 'لا بيانات طلاب لهذا السيناريو',
+  'No candidates generated': 'لم يُبنَ أي جدول مرشح', 'No placements found — nothing to optimise': 'لا شعب موضوعة، فلا شيء يُحسَّن',
+  'the server restarted before the job could start; nothing was changed': 'أُعيد تشغيل الخادم قبل بدء العملية، فلم يتغير شيء',
+  'the solver was busy before the job could start; nothing was changed': 'كان محرك الحساب مشغولاً فلم تبدأ العملية، ولم يتغير شيء',
+  'the planner process failed before the job could start; nothing was changed': 'توقفت عملية الجدولة قبل أن تبدأ، فلم يتغير شيء',
+  'the planner process stopped unexpectedly before the job finished; nothing was changed': 'توقفت عملية الجدولة قبل أن تنتهي، فلم يتغير شيء',
+  'reconciled: the server stopped before the job finished (stale job swept)': 'توقف الخادم قبل انتهاء العملية',
+  'The person who started this no longer has a role for it, so nothing was changed. لم يعد لدى من بدأ هذه العملية دور يسمح بها، فلم يتغير شيء.':
+    'لم يعد لدى من بدأ هذه العملية دور يسمح بها، فلم يتغير شيء.',
+  'English section requires a complete weekly pattern': 'إحدى شعب الإنجليزية بلا نمط أسبوعي كامل',
+  'English board copies must each use the same complete weekly pattern': 'لإحدى شعب الإنجليزية نمط ناقص، أو نمطان مختلفان على لوحتين',
+  // What a run would have made worse
+  'Same-board time overlaps (same course)': 'تداخل شعب المقرر نفسه داخل اللوحة', 'Same-board instructor clashes': 'تعارض المدرسين داخل اللوحة',
+  'Same-board room clashes': 'تعارض القاعات داخل اللوحة', 'Instructor double-bookings (all boards)': 'مدرسون في مكانين معاً (كل اللوحات)',
+  'High-risk unresolved (T1/T2)': 'طلاب الخطر (الفئتان 1 و2)', 'Student time clashes': 'تعارضات الطلاب الزمنية',
+  'Tier-1 unassigned (core)': 'مقررات أساسية غير معينة (الفئة 1)', 'Tier-2 over tolerance': 'الفئة 2 فوق الحد المسموح',
+  'Tier-A unresolved students': 'طلاب الخطر A', 'Unresolved students': 'طلاب غير محلولين', 'Unassigned courses': 'مقررات غير معينة',
+  'English access violations': 'مخالفات إتاحة الإنجليزية', 'Sections left without a teacher': 'شعب بلا مدرس', 'Required sections dropped': 'شعب مطلوبة أُسقطت',
+  'Instructor teaching-time rules broken by this run': 'مخالفات أوقات تدريس المدرسين',
+  'Instructor day-off evidence missing': 'لا بيانات لأيام راحة المدرسين', 'Instructors given a fifth working day': 'مدرسون صار لهم يوم عمل خامس',
+  'Spare days off given up without a student gain': 'أيام راحة تُركت بلا فائدة للطلاب',
+  'Instructor idle rose while total instructor idle did not fall': 'زاد انتظار مدرسين ولم ينقص مجموع الانتظار',
+  'A section without a teacher would be handed to a teacher at a blocked week': 'شعبة بلا مدرس ستُسند إلى مدرس في أوقات لا يدرّس فيها',
+  'Total instructor working days': 'مجموع أيام عمل المدرسين', 'Total instructor idle minutes': 'مجموع دقائق انتظار المدرسين',
+  'Total instructor working days evidence missing': 'لا بيانات لمجموع أيام عمل المدرسين', 'Total instructor idle minutes evidence missing': 'لا بيانات لمجموع دقائق انتظار المدرسين',
+  // What the new engine says of its timetable
+  'student seating could not be confirmed within the time budget': 'لم يتأكد تعيين الطلاب في الوقت المحدد',
+  // Refusals: who asks
+  'Authentication required': 'سجّل الدخول مرة أخرى.', 'Set your own password on your profile page first.': 'عيّن أولاً كلمة مرور خاصة بك من صفحة حسابك.',
+  'Your account has no role yet. Please contact the administrator.': 'لم يُحدَّد لحسابك دور بعد. يُرجى التواصل مع مدير النظام.',
+  'Exam Committee access is limited to exam timetables and your account.': 'دور لجنة الاختبارات لجداول الاختبارات وحسابك فقط.',
+  'Rate limit exceeded. Please try again later.': 'طلبات كثيرة في وقت قصير. حاول مرة أخرى بعد قليل.',
+  // Refusals: the scenario and its boards
+  'Cannot modify published scenario': 'لا يمكن تعديل سيناريو منشور', 'Cannot modify published scenario.': 'لا يمكن تعديل سيناريو منشور.',
+  'Cannot edit published scenario': 'لا يمكن تعديل سيناريو منشور', 'Scenario is already published': 'السيناريو منشور من قبل',
+  'Board not found': 'اللوحة غير موجودة', 'Placement not found': 'اللقاء غير موجود', 'TermSection not found': 'الشعبة غير موجودة', 'Section not found': 'الشعبة غير موجودة',
+  'Slot template not found': 'قالب الأوقات غير موجود', 'name is required': 'الاسم مطلوب', 'scenario_id and label are required': 'السيناريو واسم اللوحة مطلوبان',
+  'year, semester, and program are required': 'السنة والفصل والبرنامج مطلوبة', 'year and semester must be integers': 'السنة والفصل يُكتبان بالأرقام',
+  'academic_year must be 4 digits': 'تُكتب السنة بأربعة أرقام', 'term must be 1, 2, or 3': 'الفصل 1 أو 2 أو 3',
+  'Some time slots are not valid': 'بعض الأوقات غير صالحة',
+  'Flagged default columns (online windows, policy columns) must stay as they are': 'تبقى الأعمدة الخاصة (أوقات المقررات عن بُعد وأعمدة الإنجليزية) كما هي',
+  'Unknown timetable engine': 'محرك الجدولة غير معروف',
+  'Cannot rebuild a scenario with physical section copies on another scenario; resolve shared section ownership first.':
+    'لا يمكن إعادة بناء هذا السيناريو: بعض شعبه موضوعة في سيناريو آخر أيضاً. حدّد أولاً أي سيناريو يملك هذه الشعب المشتركة.',
+  'The new scheduler engine builds on its own fixed grid: custom time slots need the current generator.': 'للمحرك الجديد أوقاته الثابتة؛ استخدم المولّد الحالي مع الأوقات المخصصة.',
+  "Choose M or F for the scheduler's single-gender timetable.": `اختر ${ltrIsolate('M')} أو ${ltrIsolate('F')}؛ جدول المحرك الجديد لشطر واحد.`,
+  'Scheduler requires 1-8 runs, positive finite search/confirmation budgets, and clash_tolerance between 0 and 1.': 'إعدادات المحرك الجديد غير صالحة.',
+  'This scenario has no columns to block': 'لا أعمدة أوقات في هذا السيناريو لحجبها', 'start must be a column start of this scenario': 'الوقت ليس بداية عمود في هذا السيناريو',
+  'This scenario is being updated by a planner job. Wait for it to finish.': 'تعمل عملية جدولة على هذا السيناريو الآن. انتظر حتى تنتهي.',
+  'Another timetable action is using the solver. Retrying shortly.': 'محرك الحساب مشغول بعملية أخرى. ستُعاد المحاولة بعد قليل.',
+  'The server is busy with other previews. Retrying shortly.': 'الخادم مشغول بمعاينات أخرى. ستُعاد المحاولة بعد قليل.',
+  // Refusals: a section and its time
+  'Duplicate placement for this section/day/time': 'لهذه الشعبة لقاء في هذا اليوم والوقت من قبل', 'Duplicate placement for this section/day/time on this board': 'لهذه الشعبة لقاء في هذا اليوم والوقت على هذه اللوحة',
+  'Duplicate placement at new position': 'لهذه الشعبة لقاء في الموعد الجديد من قبل', 'Duplicate English section placement': 'شعبة الإنجليزية موضوعة من قبل',
+  'Duplicate placement at English pattern destination': 'لشعبة الإنجليزية لقاء في الموعد الجديد من قبل',
+  "TermSection is outside this board's scenario or programme": 'الشعبة ليست من سيناريو هذه اللوحة أو برنامجها',
+  "Section is outside the target board's scenario or programme.": 'الشعبة ليست من سيناريو هذه اللوحة أو برنامجها.',
+  'This section is also placed by another scenario.': 'هذه الشعبة موضوعة في سيناريو آخر أيضاً.',
+  'This section is also placed by another scenario, which owns its time and room.': 'هذه الشعبة موضوعة في سيناريو آخر، وهو الذي يحدد وقتها وقاعتها.',
+  'Placement is locked: its days and times cannot change (its room can). Pass override: true to force.': 'اللقاء مقفل: لا يتغير يومه ولا وقته، ويمكن تغيير قاعته.',
+  'Placement is locked. Pass override: true to force.': 'اللقاء مقفل.', 'Placement is locked: its time cannot change. Unlock it first.': 'اللقاء مقفل: لا يتغير وقته. افتح القفل أولاً.',
+  'English section contains locked placements. Pass override: true to force.': 'في شعبة الإنجليزية لقاءات مقفلة.',
+  'An English section moves by its own weekly patterns.': 'تُنقل شعبة الإنجليزية بنمطها الأسبوعي كاملاً.',
+  'English sections require exactly four continuous 180-minute meetings in one complete pattern.': 'يلزم لشعبة الإنجليزية أربعة لقاءات متصلة، مدة كل منها 180 دقيقة، بنمط واحد كامل.',
+  'English section switches keep SUN, MON, WED and THU unchanged.': 'تبقى شعبة الإنجليزية في أيامها: الأحد والاثنين والأربعاء والخميس.',
+  'This course does not have a fixed weekly section pattern.': 'ليس لهذا المقرر نمط أسبوعي ثابت.', 'Select an English morning or afternoon section pattern.': 'اختر النمط الصباحي أو المسائي لشعبة الإنجليزية.',
+  'Pattern history contains a placement outside this section.': 'في المواعيد السابقة لقاء ليس من هذه الشعبة.',
+  'This section already has a class that starts then on that day': 'لهذه الشعبة لقاء يبدأ في الوقت نفسه من ذلك اليوم',
+  'This is not a start time a class had. Use HH:MM.': `ليس هذا وقت بداية سابقاً للقاء. اكتبه بالصيغة ${ltrIsolate('HH:MM')}.`,
+  'At least one planned meeting is required.': 'يلزم لقاء واحد على الأقل.', 'A complete planned section pattern must use one meeting per day.': 'لا يكون لنمط الشعبة أكثر من لقاء في اليوم الواحد.',
+  'Duplicate planned section meeting target.': 'تكرر أحد اللقاءات في النمط.',
+  // Refusals: a course and its demand
+  'Sections must be between 1 and 100.': 'عدد الشعب من 1 إلى 100.', 'A course code is required (maximum 100 characters).': 'رمز المقرر مطلوب، ولا يزيد على 100 حرف.',
+  'Enter a course code, 1–12 credit hours and capacity 1–1000.': `أدخل رمز المقرر، والساعات من ${ltrIsolate('1–12')}، والسعة من ${ltrIsolate('1–1000')}.`,
+  'Programme term must be between 1 and 20.': 'المستوى من 1 إلى 20.', "Change the weekly meetings with the course's weekly-meetings control.": 'غيّر اللقاءات الأسبوعية من خيار اللقاءات في المقرر.',
+  'Grouping sections by programme is not enabled.': 'ترتيب الشعب حسب البرنامج غير مفعّل.',
+  'This section belongs to another scenario or to the registrar; mark it there.': 'هذه الشعبة لسيناريو آخر أو للقبول والتسجيل؛ غيّرها هناك.',
+  "Choose one of this scenario's programmes, or Any.": 'اختر أحد برامج هذا السيناريو، أو «الكل».',
+  // Refusals: a copy
+  'Could not reserve a copy name. Please try again.': 'تعذّر حجز اسم للنسخة. حاول مرة أخرى.',
+  'A scenario with this name already exists for this year and term.': 'يوجد سيناريو بهذا الاسم في السنة والفصل نفسيهما.',
+  'Different physical sections share the same course key and section label. Resolve those section identities before copying this scenario.': 'في السيناريو شعبتان مختلفتان بالمقرر والرقم نفسيهما. صحّحهما قبل النسخ.',
+  'A referenced section has conflicting instructor allocations in different scopes. Resolve those allocations before copying this scenario.': 'لإحدى الشعب مدرسون مختلفون في أكثر من نطاق. صحّح إسنادها قبل النسخ.',
+  'name must not contain a null character.': 'في الاسم رمز غير صالح.', 'name must contain valid Unicode text.': 'في الاسم رمز غير صالح.',
+  // Refusals: the electives
+  'academic_year must contain four digits': 'تُكتب السنة بأربعة أرقام', 'term must be 1, 2 or 3': 'الفصل 1 أو 2 أو 3', 'programme is required': 'البرنامج مطلوب', 'programme required': 'البرنامج مطلوب',
+  'programme has no declared requirements': 'لا خطة مسجلة لهذا البرنامج', 'duplicate normalized mapping': 'ربط مكرر',
+  'placeholder_code and course_code must be nonempty': 'خانة المقرر الاختياري ورمز المقرر مطلوبان',
+  'slot credits must be a verified positive integer': 'ساعات الخانة غير معروفة', 'course not found in catalogue': 'المقرر ليس في قائمة المقررات الاختيارية',
+  'not an elective slot for this programme': 'ليست خانة مقرر اختياري في هذا البرنامج', 'course has no compatible catalogue owner': 'المقرر الاختياري لبرنامج آخر',
+  'mapping resolves to no course': 'ربط بلا مقرر', 'catalogue course code is missing': 'مقرر اختياري بلا رمز', 'ambiguous canonical placeholder identity': 'للخانة أكثر من تعريف',
+  'ambiguous canonical catalogue identity': 'للمقرر أكثر من تعريف', 'ambiguous normalized option in one publication': 'المقرر مكرر في الربط نفسه',
+};
+const SAID_DAY = '(SUN|MON|TUE|WED|THU|FRI|SAT)';
+const SAID_TIME = '(\\d\\d:\\d\\d)';
+const SAID_WHEN = `${SAID_DAY} ${SAID_TIME}-${SAID_TIME}`;
+/* The days and times inside a sentence of the server, as the page writes them. */
+const saidTimes = text => text
+  .replace(new RegExp(SAID_WHEN, 'g'), (_, day, start, end) => SPLIT_MOVE_WORDS.when(day, start, end))
+  .replace(new RegExp(`${SAID_DAY} ${SAID_TIME}`, 'g'), (_, day, start) => PAGE_WORDS.at(day, start));
+/* "2 × 100 min" in the digits the course list writes it with. */
+const saidLengths = text => `${text.replace(/ min$/, '').replace(/\d/g, digit => '٠١٢٣٤٥٦٧٨٩'[digit])} دقيقة`;
+const saidSections = text => text.split(' / ').map(repairCode).join(' / ');
+/* What the server names of a longer list, and how many it does not. */
+function saidExamples(text, words) {
+  const [, named, more] = /^(.*?)(?: \+(\d+) more)?$/.exec(text);
+  return `${named.split('; ').map(words).join('؛ ')}${more ? ` (وغيرها: ${more})` : ''}`;
+}
+/* A name inside its sentence (a board, a teacher, a scenario) stays as it was typed, also one
+   that is a word of the server's own, such as a board called F. */
+const saidName = name => SPLIT_MOVE_WORDS.evidence(name);
+/* Its sentences with a number, a code or a name in them. */
+const SERVER_SAID_PATTERNS_AR = [
+  // A time, two times, and where they are
+  [`^${SAID_WHEN}$`, (day, start, end) => SPLIT_MOVE_WORDS.when(day, start, end)],
+  [`^(?:(Room )?(.+): )?${SAID_DAY} ${SAID_TIME}(?:-${SAID_TIME})? vs ${SAID_DAY} ${SAID_TIME}(?:-${SAID_TIME})?$`, (room, who, day, start, end, day2, start2, end2) => {
+    const [one, other] = [[day, start, end], [day2, start2, end2]].map(at => (at[2] ? SPLIT_MOVE_WORDS.when(...at) : PAGE_WORDS.at(...at)));
+    return `${who ? `${room ? `القاعة ${repairCode(who)}` : saidName(who)}: ` : ''}${one} مع ${other}`;
+  }],
+  [`^Same-board overlap at (.+)$`, when => `تداخل داخل اللوحة: ${saidTimes(when)}`],
+  [`^(?:(.+): )?(\\S+) is at ${SAID_WHEN}$`, (board, section, ...at) => `${board ? `${saidName(board)}: ` : ''}${repairCode(section)}، ${SPLIT_MOVE_WORDS.when(...at)}`],
+  [`^(.+) at ${SAID_WHEN}$`, (where, ...at) => `${saidName(where)}، ${SPLIT_MOVE_WORDS.when(...at)}`],
+  [`^(.+?):? ${SAID_WHEN}$`, (where, ...at) => `${saidName(where)}: ${SPLIT_MOVE_WORDS.when(...at)}`],
+  // The evidence of a time or a room
+  [/^Same course section (.+)$/, section => `شعبة أخرى من المقرر نفسه: ${repairCode(section)}`],
+  [/^(\d+) students also need (.+)$/, (n, section) => `طلاب يحتاجون إلى ${repairCode(section)} أيضاً: ${n}`],
+  [/^Instructor clash: (.+)$/, who => `تعارض مدرس: ${saidName(who)}`],
+  [/^Room clash: (.+)$/, room => `تعارض قاعة: ${repairCode(room)}`],
+  [/^(\S+) already uses this room$/, section => `${repairCode(section)} في هذه القاعة`],
+  [/^Room occupied on (.+): (.+)$/, (board, room) => `القاعة ${repairCode(room)} مشغولة على ${saidName(board)}`],
+  [/^Room (.+)$/, room => `القاعة ${repairCode(room)}`],
+  [/^(\d+) affected student\(s\)$/, n => PAGE_WORDS.affected(n)],
+  [/^Soft quality penalty \+(\d+)\.$/, n => `نقص في الجودة بمقدار ${n}.`],
+  [/^needs (.+) room$/, type => `يلزمها نوع آخر من القاعات: ${serverSaid(type)}`],
+  [/^capacity (\d+) < (\d+)$/, (seats, wanted) => `مقاعدها ${seats}، والمطلوب ${wanted}`],
+  [/^(\d+) time\/instructor issue\(s\)$/, n => `مشكلات في الوقت أو المدرس: ${n}`],
+  // The next actions
+  [/^Fix time clash on (.+)$/, board => `حل تعارض زمني على ${saidName(board)}`],
+  [/^Free instructor on (.+)$/, board => `حل تعارض مدرس على ${saidName(board)}`],
+  [/^Assign another room on (.+)$/, board => `تعيين قاعة أخرى على ${saidName(board)}`],
+  [/^Choose room for (.+)$/, section => `اختيار قاعة للشعبة ${repairCode(section)}`],
+  [/^Place (\d+) more section\(s\) of (.+)$/, (n, course) => `وضع شعب أخرى من ${repairCode(course)}: ${n}`],
+  [/^Demand (\d+); planned (\d+); used (\d+)$/, (demand, planned, used) => `الطلب: ${demand}؛ الشعب المخططة: ${planned}؛ الموضوعة: ${used}`],
+  [/^([^:]*): (\S+(?: \/ \S+)+)$/, (who, sections) => `${saidName(who)}: ${saidSections(sections)}`],
+  [/^(\S+(?: \/ \S+)+)$/, sections => saidSections(sections)],
+  // The publish checks
+  [/^Board '(.*)' has no placements$/, board => `اللوحة «${saidName(board)}» بلا شعب موضوعة`],
+  [/^Board '(.*)': (\d+) critical conflicts$/, (board, n) => `اللوحة «${saidName(board)}»، التعارضات الحرجة: ${n}`],
+  [/^Board '(.*)': (\d+) placement\(s\) on blocked slots$/, (board, n) => `اللوحة «${saidName(board)}»، لقاءات في أوقات محجوبة: ${n}`],
+  [/^Board '(.*)': (\d+) room conflicts$/, (board, n) => `اللوحة «${saidName(board)}»، قاعات محجوزة مرتين: ${n}`],
+  [/^Board '(.*)': (\d+) sections without rooms$/, (board, n) => `اللوحة «${saidName(board)}»، لقاءات بلا قاعة: ${n}`],
+  [/^Board '(.*)': (\d+) warnings$/, (board, n) => `اللوحة «${saidName(board)}»، التحذيرات: ${n}`],
+  [/^Board “(.*)”: (\d+) meeting\(s\) outside the teacher’s teaching times\.$/, (board, n) => `اللوحة «${saidName(board)}»، لقاءات خارج أوقات تدريس المدرس: ${n}`],
+  [/^(\d+) cross-board conflicts with (\d+)\+ shared students$/, (n, shared) => `تداخلات بين اللوحات، يشترك في كل منها ${shared} طالباً أو أكثر: ${n}`],
+  [/^English access: (.+) × (.+): (\d+) students? who needs? both cannot take both$/, (english, course, n) => (
+    `إتاحة الإنجليزية: ${repairCode(english)} × ${repairCode(course)}: ${pluralAr(Number(n), {
+      one: 'طالب واحد يحتاج المقررين ولا يستطيع أخذهما معاً', two: 'طالبان يحتاجان المقررين ولا يستطيعان أخذهما معاً',
+      few: '{n} طلاب يحتاجون المقررين ولا يستطيعون أخذهما معاً', many: '{n} طالباً يحتاجون المقررين ولا يستطيعون أخذهما معاً', other: '{n} طالب يحتاجون المقررين ولا يستطيعون أخذهما معاً' })}`)],
+  [/^Missing required section: (.+) needs (\d+) more \(planned (\d+), used (\d+)\)$/, (course, n, planned, used) => (
+    `شعب مطلوبة من ${repairCode(course)} لم توضع: ${n} (المخططة: ${planned}، الموضوعة: ${used})`)],
+  [/^Incomplete section pattern: (.+) has (\d+)\/(\d+) meetings$/, (section, placed, expected) => `شعبة غير مكتملة: ${repairCode(section)}، لقاءاتها الموضوعة ${placed} من ${expected}`],
+  [/^Invalid English section pattern (\S+): (.+)$/, (section, why) => `نمط غير مسموح لشعبة الإنجليزية ${repairCode(section)}: ${serverSaid(why)}`],
+  [/^(.+) meets (.+) a week, and this scenario has no in-person 100-minute column for its in-person sections$/, (course, lengths) => (
+    `المقرر ${repairCode(course)} مضبوط على ${saidLengths(lengths)} أسبوعياً، وليس في هذا السيناريو عمود مدته ١٠٠ دقيقة للمحاضرات الحضورية`)],
+  [/^Board '(.*)': (\S+ \S+) meets ([\d +]+ min) a week; this scenario teaches \S+ as (.+)$/, (board, section, placed, expected) => (
+    `اللوحة «${saidName(board)}»: تجتمع ${repairCode(section)} بواقع ${saidLengths(placed)}، لكن المقرر مضبوط على ${saidLengths(expected)}`)],
+  [new RegExp(`^Board '(.*)': (\\S+ \\S+) meets in (.+) \\(${SAID_WHEN}\\), a window kept for online courses$`), (board, section, window, ...at) => (
+    `اللوحة «${saidName(board)}»: تجتمع ${repairCode(section)} في «${saidName(window.replace(/^Online (?=\d)/, 'عن بُعد '))}» (${SPLIT_MOVE_WORDS.when(...at)})، وهي فترة مخصصة للمقررات عن بُعد`)],
+  [/^(\d+) sections? at different days or times on different boards: (.+)$/, (n, list) => (
+    `شعب في أيام أو أوقات مختلفة بين اللوحات: ${n}. ${saidExamples(list, one => one.replace(/^(\S+ \S+) \((.+)\)$/, (_, section, boards) => (
+      `${repairCode(section)} (${boards.split(' / ').map(board => board.replace(/^(.*?): (.+)$/, (__, name, times) => `${saidName(name)}: ${saidTimes(times).replace(/, /g, '، ')}`)).join(' / ')})`)))}`)],
+  [/^(\d+) meetings in a room also booked on another board at that time: (.+)$/, (n, list) => (
+    `لقاءات في قاعة محجوزة على لوحة أخرى في الوقت نفسه: ${n}. ${saidExamples(list, one => one.replace(new RegExp(`^(.+) ${SAID_WHEN} \\((.+)\\)$`), (_, room, day, start, end, classes) => (
+      `${repairCode(room)} ${SPLIT_MOVE_WORDS.when(day, start, end)} (${classes.split(', ').map(held => held.replace(/^(\S+ \S+) on (.+)$/, (__, section, boards) => (
+        `${repairCode(section)} على ${boards.split(' + ').map(saidName).join(' + ')}`))).join('، ')})`)))}`)],
+  // A run
+  [/^Planner finalisation failed: ([\s\S]+)$/, why => `تعذّر حفظ نتيجة الجدولة: ${ltrIsolate(why)}`],
+  [/^(?:Optimiser|Teacher map|Teacher recompute) error: ([\s\S]+)$/, why => serverArabic(why) || `خطأ في الحساب: ${ltrIsolate(why)}`],
+  [/^the scheduler produced no timetable \((\w*)\)\. ?([\s\S]*)$/, (status, note) => `لم يجد المحرك الجديد جدولاً (${ltrIsolate(status)}). ${serverSaid(note)}`.trim()],
+  [/^INFEASIBLE: no timetable satisfies these rules/, () => 'لا جدول يحقق هذه القواعد مهما طال الوقت؛ يلزم تغيير أحد القيود أو البيانات.'],
+  [/^no assignment found within (\d+)s$/, n => `لم يوجد حل خلال ${n} ثانية.`],
+  [/^(.+) must use one complete English weekly pattern$/, course => `يلزم ${repairCode(course.split('::')[0])} نمط أسبوعي كامل للإنجليزية`],
+  [/^(.+) contains an invalid English teaching day$/, course => `في ${repairCode(course.split('::')[0])} يوم ليس من أيام شعب الإنجليزية`],
+  [/^this scenario is for (\S+)(?: genders)? but the build was asked for (\w)\. A timetable is single-gender/, (has, asked) => (
+    `السيناريو ${has === 'ALL' ? 'للشطرين معاً' : `ل${serverSaid(has)}`}، والبناء مطلوب ل${serverSaid(asked)}. الجدول لشطر واحد؛ أعد التوليد مع تحديد الشعبة ${ltrIsolate(asked)}.`)],
+  [/^(\d+) placement\(s\) in this scenario are locked\. This engine rebuilds the whole week/, n => (
+    `في هذا السيناريو لقاءات مقفلة: ${n}. يبني المحرك الجديد الأسبوع كله ويحذفها؛ افتح أقفالها أولاً، أو ابنِ في سيناريو جديد.`)],
+  [/^no (M|F) students in \[(.*)\] — nothing to schedule$/, (side, programmes) => `لا طلاب في ${serverSaid(side)} لهذه البرامج: ${ltrIsolate(programmes.replace(/'/g, ''))}`],
+  [/^(\d+) course\(s\) were withheld from the board because fewer than (\d+) students wanted them, and must be taken in another section elsewhere in the college: (.+)\. Every figure below is computed without them\.$/,
+    (n, limit, list) => `مقررات لم توضع لأن من يطلبونها أقل من ${limit}: ${n}. تُؤخذ مع شعبة أخرى في الكلية: ${list.split(', ').map(repairCode).join('، ')}. الأرقام أدناه لا تشملها.`],
+  [/^(\d+) student\(s\) wanted ONLY withheld courses and have no timetable at all; no per-student figure counts them$/, n => `طلاب لا يطلبون إلا هذه المقررات، فلا جدول لهم ولا تشملهم الأرقام: ${n}`],
+  [/^(\d+) meeting\(s\) have no legal slot and were not placed; the figures below cover only what was placed$/, n => `لقاءات لا وقت مسموحاً لها فلم توضع: ${n}. الأرقام أدناه لما وُضع فقط`],
+  [/^(\d+) meeting\(s\) could not be placed at all — every figure below is measured over what WAS placed, so it flatters this board: (.*)$/,
+    (n, list) => `لقاءات تعذّر وضعها: ${n}. الأرقام أدناه لما وُضع فقط، فتبدو أفضل من الواقع: ${ltrIsolate(list)}`],
+  [/^(\d+) 'mainly for programme' mark\(s\) were on sections this run no longer has and were dropped: (.+)$/, (n, list) => (
+    `علامات «لبرنامج معين» على شعب لم تعد في هذا الجدول، فأُزيلت: ${n}. ${list.split(', ').map(repairCode).join('، ')}`)],
+  [/^instructor teaching-time rules (?:left no timetable|.+?); the sections of (.+) were released \(left unassigned\) so every class is still placed$/,
+    names => `لم تسمح أوقات تدريس بعض المدرسين بجدول كامل، فتُركت شعبهم بلا مدرس لتوضع كل اللقاءات: ${names.split(', ').map(saidName).join('، ')}`],
+  [/^teaching-time rules kept instructors off sections they would otherwise have taught .+?: ([\s\S]+)$/, list => (
+    `منعت أوقات التدريس بعض المدرسين من شعب كانت ستُسند إليهم؛ أُسندت كل منها إلى مدرس آخر أو بقيت بلا مدرس: ${saidExamples(list, one => one.replace(/^(.*?): (.+)$/, (_, who, sections) => `${saidName(who)}: ${sections.split(', ').map(repairCode).join('، ')}`))}`)],
+  [/^no timetable keeps every section within (.+) of itself; the rule was dropped$/, () => 'لا يوجد جدول يجعل كل شعبة في الوقت نفسه من كل يوم، فتُركت هذه القاعدة'],
+  [/^dropping the same-hour rule did not help either — this cohort is infeasible for another reason; run sch_validate$/, () => 'لم يفد ترك قاعدة الوقت الواحد أيضاً: لا جدول ممكناً لسبب آخر'],
+  [/^dropping the same-hour rule did not help either — this cohort is unsolved after (\d+)s .*$/, n => `لم يفد ترك قاعدة الوقت الواحد أيضاً: لم يوجد حل خلال ${n} ثانية. جرّب وقتاً أطول`],
+  // A failure of the program itself, as a run stores it (its last lines come after the
+  // dots), keeps its own technical words.
+  [/^(\w+): ([\s\S]+?)\n\.\.\.\n[\s\S]*$/, (name, why) => serverArabic(why) || `خطأ في الحساب: ${ltrIsolate(`${name}: ${why}`)}`],
+  // What a run would have made worse
+  [/^Instructor (.+) (working days|idle minutes)( evidence missing)?$/, (who, what, missing) => (
+    `${missing ? 'لا بيانات ل' : ''}${what === 'idle minutes' ? 'دقائق انتظار' : 'أيام عمل'} المدرس ${saidName(who)}`)],
+  [/^Idle minutes over (\d+) per spare day given up$/, n => `دقائق انتظار تزيد على ${n} لكل يوم راحة تُرك`],
+  // Refusals
+  [/^Insufficient role: requires \w+$/, () => serverSaid('Your roles do not include this.')],
+  [/^Scenario '(.*)' already exists for (.+)$/, (name, term) => `يوجد سيناريو باسم «${saidName(name)}» في ${ltrIsolate(term)}`],
+  [/^Cannot publish: (\d+) blockers?$/, n => `لا يمكن النشر. حواجز النشر: ${n}`],
+  [/^Board '(.*)' already exists in this scenario$/, name => `توجد لوحة باسم «${saidName(name)}» في هذا السيناريو`],
+  [/^This change would leave (\d+) meeting\(s\) off the grid and remove (\d+) flagged column\(s\)$/, (n, columns) => `بهذا التعديل تبقى لقاءات خارج الجدول: ${n}، وتُحذف أعمدة خاصة: ${columns}`],
+  [/^This timetable is for (.+)\. A board for (.+) belongs in a timetable of its own\.$/, (has, other) => `هذا الجدول لبرامج ${ltrIsolate(has)}. ولوحة ${ltrIsolate(other)} مكانها جدول آخر.`],
+  [/^(.+) is not in this scenario's section budget\.$/, course => `${course === 'This course' ? 'المقرر' : `المقرر ${repairCode(course)}`} ليس بين شعب هذا السيناريو.`],
+  [/^(.+)'s programme default has changed since the page was drawn; it was not saved\. Read the list again\.$/, course => `تغيّر إعداد ${repairCode(course)} في البرنامج بعد فتح الصفحة، فلم يُحفظ. حدّث القائمة.`],
+  [/^(.+)'s programmes differ on its weekly meetings, so there is no programme default to use\.$/, course => `تختلف برامج ${repairCode(course)} في لقاءاته الأسبوعية، فلا إعداد واحداً لها.`],
+  [/^No programme of this scenario has set (.+)'s weekly meetings\.$/, course => `لم يحدد أي برنامج في هذا السيناريو لقاءات ${repairCode(course)} الأسبوعية.`],
+  [/^(.+) names two courses in this scenario's programmes, so its programme default cannot be told; open the course by its name\.$/, course => `الرمز ${repairCode(course)} لمقررين في برامج هذا السيناريو، فلا يُعرف إعداده؛ افتح المقرر باسمه.`],
+  [/^(.+) needs a complete (\d+)-meeting section pattern\.$/, (course, n) => `يحتاج ${repairCode(course)} إلى نمط كامل للشعبة، لقاءاته: ${n}.`],
+  [/^(.+) only needs one planned meeting target\.$/, course => `يحتاج ${repairCode(course)} إلى لقاء واحد فقط.`],
+  [/^(.+) meets in its fixed English weekly pattern; its weekly meetings cannot be changed\.$/, course => `للمقرر ${repairCode(course)} نمط أسبوعي ثابت للإنجليزية، فلا تتغير لقاءاته.`],
+  [/^Invalid planned meeting time: (.*)\.$/, when => `وقت لقاء غير صالح: ${ltrIsolate(when)}.`],
+  [/^Unknown weekly meeting pattern: (.*)\.$/, pattern => `نمط لقاءات أسبوعي غير معروف: ${ltrIsolate(pattern)}.`],
+  [/^(.+) has (.+) credit hours; (?:(.+) a week is|its weekly meetings can be chosen) only for (\d+)-credit courses\.$/, (course, hours, lengths, wanted) => (
+    `ساعات ${course === 'This course' ? 'المقرر' : repairCode(course)}: ${hours === 'unknown' ? 'غير معروفة' : hours}. ${lengths ? `${saidLengths(lengths)} أسبوعياً` : 'اختيار اللقاءات الأسبوعية'} للمقررات ذات الساعات ${wanted} فقط.`)],
+  [/^name must be text of at most (\d+) characters\.$/, n => `الحد الأقصى لعدد أحرف الاسم: ${n}.`],
+  [/^seed must be an integer between 0 and (\d+)$/, n => `بذرة التشغيل رقم من 0 إلى ${n}`],
+  [/^The day (.+) is not on the timetable\. Use one of .+\.$/, day => `اليوم ${ltrIsolate(day)} ليس في الجدول. الأيام من الأحد إلى الخميس.`],
+  [/^The (start|end) time (.+) is not a time of day\. Use HH:MM, from 00:00 to 23:59\.$/, (name, time) => (
+    `وقت ${name === 'start' ? 'البداية' : 'النهاية'} ${ltrIsolate(time)} غير صحيح. اكتبه بالصيغة ${ltrIsolate('HH:MM')}، من ${ltrIsolate('00:00')} إلى ${ltrIsolate('23:59')}.`)],
+  [/^A class from (.+) to (.+) is not possible\. The end must be later than the start\.$/, (start, end) => `لا يمكن لقاء من ${ltrIsolate(start)} إلى ${ltrIsolate(end)}: النهاية بعد البداية.`],
+  [/^The start time (.+) is not possible\. Use a time that ends in 0 or 5: the students' seating counts in steps of five minutes\.$/, start => `لا يمكن البدء في ${ltrIsolate(start)}. اختر وقتاً آخره 0 أو 5؛ يُحسب جدول الطلاب كل خمس دقائق.`],
+  [/^The capacity (.+) is not possible\. Use a whole number from (\d+) to (\d+)\.$/, (seats, from, to) => `السعة ${ltrIsolate(seats)} غير ممكنة. اكتب رقماً من ${from} إلى ${to}.`],
+  [/^The (.+?) (".*"|\S+) is too long\. Use at most (\d+) characters\.$/, (_name, text, n) => `النص ${ltrIsolate(text)} طويل. الحد الأقصى لعدد الأحرف: ${n}.`],
+  [/^catalogue entry has no programme: (.+)$/, list => `مقررات اختيارية بلا برنامج: ${ltrIsolate(list)}`],
+  [/^cross-programme mapping from (.+)$/, list => `المقرر الاختياري لبرنامج آخر: ${ltrIsolate(list)}`],
+  [/^course credits must be a verified positive integer: (.+)$/, list => `ساعات المقرر غير معروفة: ${ltrIsolate(list)}`],
+  [/^credit mismatch \(slot (\d+)h\): (.+)$/, (hours, list) => `ساعات المقرر غير ساعات الخانة (${hours}): ${ltrIsolate(list)}`],
+  [/^(\S+) -> (\S+): ([^;]+)$/, (slot, course, why) => `${repairCode(slot)} ← ${repairCode(course)}: ${serverSaid(why)}`],
+].map(([pattern, arabic]) => [new RegExp(pattern), arabic]);
+
+/* The Arabic of a text of the server; '' when the page has none. */
+function serverArabic(said) {
+  const text = String(said ?? '');
+  const exact = [SERVER_SAID_AR, REPAIR_SAID_AR].find(table => Object.hasOwn(table, text));
+  if (exact) return exact[text];
+  for (const [pattern, arabic] of SERVER_SAID_PATTERNS_AR.concat(REPAIR_SAID_PATTERNS_AR)) {
+    const found = pattern.exec(text);
+    if (found) return arabic(...found.slice(1));
+  }
+  // Several sentences in one (the electives' refusals): all of them, or none.
+  const parts = text.split('; ').map((part, _i, all) => (all.length > 1 ? serverArabic(part) : ''));
+  return parts.every(Boolean) ? parts.join('؛ ') : '';
+}
+/* What the server said, in the page's language; a text with no Arabic here, such
+   as a name a person typed, stays as it is. */
+const serverSaid = text => (IS_AR ? serverArabic(text) || SPLIT_MOVE_WORDS.evidence(String(text ?? '')) : text);
 
 function repairMetricHtml(label, value, cls = '') {
   return safeHtml`<div class="tws-repair-metric ${cls}"><b>${value ?? 0}</b><span>${label}</span></div>`;
@@ -9182,7 +9614,7 @@ function renderRpanelRepair(body) {
   const labStays = String(run?.run?.target_placement_id ?? placement.id) !== String(placement.id);
   const candidates = run?.candidates || [];
   const bestId = run?.summary?.best_candidate_id || bestRepairCandidate(run)?.candidate_id || '';
-  const room = globalThis.TimetableMeetingPolicy?.roomLabel(placement, IS_AR, REPAIR_WORDS.noRoom) || placement.room || REPAIR_WORDS.noRoom;
+  const room = roomSaid(globalThis.TimetableMeetingPolicy?.roomLabel(placement, IS_AR, REPAIR_WORDS.noRoom) || placement.room || REPAIR_WORDS.noRoom);
   const place = [SPLIT_MOVE_WORDS.when(placement.day, placement.start_time, placement.end_time),
     ...[room, placement.course_name || ''].map(SPLIT_MOVE_WORDS.evidence)].join(' · ');
   body.innerHTML = String(safeHtml`<div class="tws-repair-panel">
@@ -9244,8 +9676,8 @@ function renderRpanelRepair(body) {
 
 function selectionRoomSlot(placement, pending) {
   return pending
-    ? { day: pending.day, start: pending.start, end: pending.end, label: 'Preview slot' }
-    : { day: placement.day, start: placement.start_time, end: placement.end_time, label: 'Current slot' };
+    ? { day: pending.day, start: pending.start, end: pending.end, label: IS_AR ? 'خانة المعاينة' : 'Preview slot' }
+    : { day: placement.day, start: placement.start_time, end: placement.end_time, label: PAGE_WORDS.currentSlot };
 }
 
 function roomCacheKey(placementId, slot) {
@@ -9253,19 +9685,17 @@ function roomCacheKey(placementId, slot) {
 }
 
 function roomCandidateStatusText(room) {
-  const reasons = Array.isArray(room?.reasons) ? room.reasons.filter(Boolean) : [];
-  if (!roomFitsSection(room)) {
-    return reasons.slice(0, 3).join(' | ') || 'Blocked for this section';
-  }
-  if (roomIsScheduleClean(room)) return 'Room fits and the schedule is clean';
-  if (reasons.length) return reasons.slice(0, 3).join(' | ');
+  const reasons = (Array.isArray(room?.reasons) ? room.reasons.filter(Boolean) : []).slice(0, 3).map(serverSaid).join(' | ');
+  if (!roomFitsSection(room)) return reasons || (IS_AR ? 'لا تصلح لهذه الشعبة' : 'Blocked for this section');
+  if (roomIsScheduleClean(room)) return IS_AR ? 'القاعة مناسبة وجدولها بلا تعارض' : 'Room fits and the schedule is clean';
+  if (reasons) return reasons;
   if (Number(room.validation?.critical_count || 0) > 0) {
-    return reasons.slice(0, 3).join(' | ') || 'Room fits, but time/instructor conflict remains';
+    return IS_AR ? 'القاعة مناسبة، ويبقى تعارض في الوقت أو المدرس' : 'Room fits, but time/instructor conflict remains';
   }
   if (Number(room.validation?.warning_count || 0) > 0) {
-    return reasons.slice(0, 3).join(' | ') || 'Room fits, with schedule warning';
+    return IS_AR ? 'القاعة مناسبة، وفي الجدول تحذير' : 'Room fits, with schedule warning';
   }
-  return reasons.slice(0, 3).join(' | ') || 'Room fits this section';
+  return IS_AR ? 'القاعة مناسبة لهذه الشعبة' : 'Room fits this section';
 }
 
 function roomCandidateCardHtml(room, idx, currentRoom) {
@@ -9278,36 +9708,36 @@ function roomCandidateCardHtml(room, idx, currentRoom) {
     ? ` title="${esc(IS_AR ? 'القاعة مشغولة في هذا الوقت: سيُحفظ التعيين مع تعارض قاعة' : 'Room occupied at this time: assigning it keeps a room clash')}"`
     : '';
   const apply = roomFitsSection(room)
-    ? `<button class="tws-room-apply" data-room-idx="${idx}" type="button"${clashTitle}>${isCurrent ? 'Keep' : 'Apply'}</button>`
-    : `<button class="tws-room-apply" type="button" disabled>Blocked</button>`;
+    ? `<button class="tws-room-apply" data-room-idx="${idx}" type="button"${clashTitle}>${esc(isCurrent ? (IS_AR ? 'إبقاء' : 'Keep') : (IS_AR ? 'تطبيق' : 'Apply'))}</button>`
+    : `<button class="tws-room-apply" type="button" disabled>${IS_AR ? 'لا تصلح' : 'Blocked'}</button>`;
   return `<div class="tws-room-card ${tone}">
     <div class="tws-room-main">
       <b>${esc(room.room_code)}</b>
-      <span>${esc(room.room_type)} · ${esc(room.section || 'Any')} · ${room.capacity || 0}</span>
+      <span>${esc(serverSaid(room.room_type))} · ${esc(room.section ? serverSaid(room.section) : (IS_AR ? 'الشطران' : 'Any'))} · ${room.capacity || 0}</span>
       ${apply}
     </div>
     <div class="tws-room-detail">${esc(detail)}</div>
     ${room.occupied_by && room.occupied_by.length
-      ? `<div class="tws-room-occupied">${room.occupied_by.slice(0, 2).map(o => `${esc(o.board_label)} ${esc(o.section)} ${esc(o.start)}-${esc(o.end)}`).join('<br>')}</div>`
+      ? `<div class="tws-room-occupied">${room.occupied_by.slice(0, 2).map(o => `${safeHtml`${saidHtml(`${SPLIT_MOVE_WORDS.evidence(o.board_label)} ${repairCode(o.section)} ${PAGE_WORDS.hours(o.start, o.end)}`)}`}`).join('<br>')}</div>`
       : ''}
   </div>`;
 }
 
 function studentEvidenceHtml(data) {
-  if (!data) return `<div class="tws-fix-empty">Loading student evidence...</div>`;
+  if (!data) return `<div class="tws-fix-empty">${IS_AR ? 'جارٍ تحميل بيانات الطلاب…' : 'Loading student evidence...'}</div>`;
   const conflicts = data.conflicts || [];
   if (!conflicts.length) {
-    return `<div class="tws-fix-empty">No direct student evidence for this placement's current time.</div>`;
+    return `<div class="tws-fix-empty">${IS_AR ? 'لا طلاب متأثرون في الوقت الحالي لهذا اللقاء.' : `No direct student evidence for this placement's current time.`}</div>`;
   }
   const rows = conflicts.slice(0, 4).map(c => `<div class="tws-student-evidence-row">
     <div class="tws-student-evidence-main">
       <b>${esc(c.course_code)}-${esc(c.section)}</b>
-      <span>${esc(c.board_label)} · ${esc(c.time)}</span>
-      <em>${c.affected_count || 0} students</em>
+      <span>${safeHtml`${saidHtml(`${SPLIT_MOVE_WORDS.evidence(c.board_label)} · ${serverSaid(c.time)}`)}`}</span>
+      <em>${esc(PAGE_WORDS.students(c.affected_count || 0))}</em>
     </div>
-    ${(c.students || []).slice(0, 5).map(s => `<div class="tws-student-chip">${esc(s.student_id)} · ${esc(s.program || '')}${s.section ? ` ${esc(s.section)}` : ''}${s.total_earned_credits != null ? ` · ${s.total_earned_credits}cr` : ''}</div>`).join('')}
+    ${(c.students || []).slice(0, 5).map(s => `<div class="tws-student-chip">${esc(s.student_id)} · ${safeHtml`${saidHtml(repairCode(`${s.program || ''}${s.section ? ` ${s.section}` : ''}`))}`}${s.total_earned_credits != null ? ` · ${esc(IS_AR ? PAGE_WORDS.credits(s.total_earned_credits) : `${s.total_earned_credits}cr`)}` : ''}</div>`).join('')}
   </div>`).join('');
-  return `<div class="tws-student-evidence-summary"><b>${data.affected_student_count || 0}</b> affected unique students · ${esc(data.source || '')}</div>${rows}`;
+  return `<div class="tws-student-evidence-summary">${IS_AR ? 'الطلاب المتأثرون: ' : ''}<b>${data.affected_student_count || 0}</b>${IS_AR ? '' : ' affected unique students'} · ${esc(serverSaid(data.source || ''))}</div>${rows}`;
 }
 
 async function applyRoomCandidate(placementId, room, slot, opts = {}) {
@@ -9320,11 +9750,11 @@ async function applyRoomCandidate(placementId, room, slot, opts = {}) {
   const located = findPlacement(placementId);
   if (!located || !room?.room_code) return null;
   if (requireScheduleClean && !roomIsScheduleClean(room)) {
-    if (notifyResult) notify.warning('This room is not clean enough for bulk assignment.');
+    if (notifyResult) notify.warning(IS_AR ? 'في جدول القاعة ملاحظات، فلا تُعيَّن ضمن دفعة.' : 'This room is not clean enough for bulk assignment.');
     return null;
   }
   if (!roomFitsSection(room)) {
-    if (notifyResult) notify.warning('This room does not meet the section requirements.');
+    if (notifyResult) notify.warning(IS_AR ? 'لا تستوفي هذه القاعة متطلبات الشعبة.' : 'This room does not meet the section requirements.');
     return null;
   }
   const p = located.placement;
@@ -9346,13 +9776,13 @@ async function applyRoomCandidate(placementId, room, slot, opts = {}) {
     return null;
   }
   if (oldRoom === room.room_code && oldDay === slot.day && oldStart === slot.start) {
-    if (notifyResult) notify.success('Room already assigned');
+    if (notifyResult) notify.success(IS_AR ? 'القاعة معيَّنة من قبل' : 'Room already assigned');
     return { already_assigned: true };
   }
   let failure = '';
   const data = await doMove(placementId, slot.day, slot.start, slot.end, room.room_code, true, message => { failure = message; });
   if (!data) {
-    if (notifyResult) notify.error(failure ? `Room assignment failed: ${failure}` : 'Room assignment failed');
+    if (notifyResult) notify.error([IS_AR ? 'تعذّر تعيين القاعة' : 'Room assignment failed', SPLIT_MOVE_WORDS.evidence(failure)].filter(Boolean).join(': '));
     return null;
   }
   if (recordUndo) {
@@ -9386,10 +9816,10 @@ async function applyRoomCandidate(placementId, room, slot, opts = {}) {
     const conflicts = manualConflictCount(data.validation);
     if (conflicts > 0) {
       notify.warning(IS_AR
-        ? `تم تعيين القاعة ${room.room_code} مع ${conflicts} تعارض`
+        ? `تم تعيين القاعة ${ltrIsolate(room.room_code)} مع ${conflicts} تعارض`
         : `Assigned room ${room.room_code} with ${conflicts} conflict(s)`);
     } else {
-      notify.success(`Assigned room ${room.room_code}`);
+      notify.success(IS_AR ? `عُيِّنت القاعة ${ltrIsolate(room.room_code)}` : `Assigned room ${room.room_code}`);
     }
   }
   return data;
@@ -9401,7 +9831,8 @@ async function refreshSelectionBuilderPanels(body, placement, pending) {
   const placementId = placement.id;
   const slot = selectionRoomSlot(placement, pending);
   const token = ++RP.builder.token;
-  if (roomBox) roomBox.innerHTML = `<div class="tws-fix-empty">Finding rooms for ${esc(slot.day)} ${esc(slot.start)}-${esc(slot.end)}...</div>`;
+  const when = SPLIT_MOVE_WORDS.when(slot.day, slot.start, slot.end);
+  if (roomBox) roomBox.innerHTML = `<div class="tws-fix-empty">${safeHtml`${saidHtml(IS_AR ? `جارٍ البحث عن قاعات: ${when}…` : `Finding rooms for ${when}...`)}`}</div>`;
   if (studentBox) studentBox.innerHTML = studentEvidenceHtml(RP.builder.studentCache[placementId]);
 
   const key = roomCacheKey(placementId, slot);
@@ -9426,19 +9857,19 @@ async function refreshSelectionBuilderPanels(body, placement, pending) {
     const onlineRoom = !!(target.is_online || roomData?.summary?.is_online);
     const noRoomRequired = globalThis.TimetableMeetingPolicy?.isEnglish(placement) || roomData?.summary?.room_required === false;
     roomBox.innerHTML = noRoomRequired
-      ? `<div class="tws-room-target"><b>${esc(slot.label)}</b><span>${esc(slot.day)} ${esc(slot.start)}-${esc(slot.end)} · ${IS_AR ? 'لا يحتاج إلى قاعة' : 'No room required'}</span></div>
+      ? `<div class="tws-room-target"><b>${esc(slot.label)}</b><span>${safeHtml`${saidHtml(when)}`} · ${IS_AR ? 'لا يحتاج إلى قاعة' : 'No room required'}</span></div>
          <div class="tws-fix-empty">${IS_AR ? 'محاضرة الإنجليزية لا تحتاج إلى قاعة. تبقى مواعيد اللقاءات وفحوص المحاضر سارية.' : 'No room required. Meeting times and instructor checks still apply.'}</div>`
       : onlineRoom
       ? `<div class="tws-room-target">
           <b>${esc(slot.label)}</b>
-          <span>${esc(slot.day)} ${esc(slot.start)}-${esc(slot.end)} · online</span>
+          <span>${safeHtml`${saidHtml(when)}`} · ${IS_AR ? 'عن بُعد' : 'online'}</span>
         </div>
         <div class="tws-fix-empty">${IS_AR ? 'مقرر إلكتروني، لا يحتاج إلى قاعة.' : 'Online course, no physical room needed.'}</div>`
       : `<div class="tws-room-target">
           <b>${esc(slot.label)}</b>
-          <span>${esc(slot.day)} ${esc(slot.start)}-${esc(slot.end)} · ${esc(target.required_type || '')} · ${target.required_capacity || 0} seats${target.required_gender ? ` · ${esc(target.required_gender)}` : ''}</span>
+          <span>${safeHtml`${saidHtml(when)}`} · ${esc(serverSaid(target.required_type || ''))} · ${esc(PAGE_WORDS.seats(target.required_capacity || 0))}${target.required_gender ? ` · ${esc(serverSaid(target.required_gender))}` : ''}</span>
         </div>
-        ${rooms.length ? rooms.slice(0, 8).map((room, idx) => roomCandidateCardHtml(room, idx, placement.room)).join('') : `<div class="tws-fix-empty">No rooms found.</div>`}`;
+        ${rooms.length ? rooms.slice(0, 8).map((room, idx) => roomCandidateCardHtml(room, idx, placement.room)).join('') : `<div class="tws-fix-empty">${IS_AR ? 'لا توجد قاعات.' : 'No rooms found.'}</div>`}`;
     roomBox.querySelectorAll('.tws-room-apply[data-room-idx]').forEach(btn => {
       btn.addEventListener('click', () => {
         const room = rooms[parseInt(btn.dataset.roomIdx || '-1')];
@@ -9484,15 +9915,15 @@ function renderRpanelSelection(body) {
     <div class="tws-sel-field"><span class="label">${IS_AR ? 'المقرر' : 'Course'}</span><span class="value">${esc(p.course_code)}</span></div>
     <div class="tws-sel-field"><span class="label">${IS_AR ? 'الاسم' : 'Name'}</span><span class="value">${esc(p.course_name || '—')}</span></div>
     <div class="tws-sel-field"><span class="label">${IS_AR ? 'الشعبة' : 'Section'}</span><span class="value">${esc(p.section || '—')}</span></div>
-    ${globalThis.TimetableMeetingPolicy?.isEnglish(p) ? `<div class="tw-pattern-label">${esc(TimetableMeetingPolicy.label(p, IS_AR))} · SUN / MON / WED / THU</div><button type="button" class="tw-pattern-action" id="twsEnglishPattern">${IS_AR ? 'تغيير نمط الشعبة' : 'Change section pattern'}</button>` : ''}
+    ${globalThis.TimetableMeetingPolicy?.isEnglish(p) ? `<div class="tw-pattern-label">${esc(TimetableMeetingPolicy.label(p, IS_AR))} · ${esc(PAGE_WORDS.englishDays())}</div><button type="button" class="tw-pattern-action" id="twsEnglishPattern">${IS_AR ? 'تغيير نمط الشعبة' : 'Change section pattern'}</button>` : ''}
     <div id="twsSelLens" class="tws-sel-group" data-placement-id="${esc(p.id)}">${planLensDetailsFieldsHtml(p)}</div>
     ${programmeMarkHostHtml(p, PM_VIEWS.selection)}
-    <div class="tws-sel-field"><span class="label">${IS_AR ? 'اللوحة' : 'Board'}</span><span class="value">${esc(board.label)}</span></div>
+    <div class="tws-sel-field"><span class="label">${IS_AR ? 'اللوحة' : 'Board'}</span><span class="value">${esc(boardName(board.label))}</span></div>
     ${safeHtml`${splitGroupsFieldHtml(p)}`}
-    <div class="tws-sel-field"><span class="label">${IS_AR ? 'اليوم' : 'Day'}</span><span class="value">${esc(p.day)}</span></div>
-    <div class="tws-sel-field"><span class="label">${IS_AR ? 'الوقت' : 'Time'}</span><span class="value">${esc(p.start_time)} – ${esc(p.end_time)}</span></div>
+    <div class="tws-sel-field"><span class="label">${IS_AR ? 'اليوم' : 'Day'}</span><span class="value">${esc(PAGE_WORDS.day(p.day))}</span></div>
+    <div class="tws-sel-field"><span class="label">${IS_AR ? 'الوقت' : 'Time'}</span><span class="value">${safeHtml`${saidHtml(repairCode(`${p.start_time} – ${p.end_time}`))}`}</span></div>
     ${safeHtml`${splitTimeHtml(p, 'twsSelTime')}`}
-    <div class="tws-sel-field"><span class="label">${IS_AR ? 'القاعة' : 'Room'}</span><span class="value">${esc(globalThis.TimetableMeetingPolicy?.roomLabel(p, IS_AR) || p.room || '—')}</span></div>
+    <div class="tws-sel-field"><span class="label">${IS_AR ? 'القاعة' : 'Room'}</span><span class="value">${esc(roomSaid(globalThis.TimetableMeetingPolicy?.roomLabel(p, IS_AR) || p.room || '—'))}</span></div>
     <div class="tws-sel-field"><span class="label">${IS_AR ? 'المدرس' : 'Instructor'}</span><span class="value" id="twsSelInstructor">${safeHtml`${instructorHtml}`}</span></div>
     <div class="tws-sel-field"><span class="label">${IS_AR ? 'السعة' : 'Capacity'}</span><span class="value">${esc(String(splitSeatLimit(p) || '—'))}</span></div>
     <div class="tws-sel-field"><span class="label">${IS_AR ? 'مقفل' : 'Locked'}</span><span class="value">${p.is_locked ? (IS_AR ? 'نعم' : 'Yes') : (IS_AR ? 'لا' : 'No')}</span></div>
@@ -9505,12 +9936,12 @@ function renderRpanelSelection(body) {
         <button class="tws-protect-btn${roomProtected ? ' on' : ''}" data-protect="room" ${roomKey && roomKey !== 'UNASSIGNED' ? '' : 'disabled'}>${IS_AR ? 'حماية القاعة' : 'Protect room'}</button>
         <button class="tws-protect-btn${timeProtected ? ' on' : ''}" data-protect="time">${IS_AR ? 'حماية الوقت' : 'Protect time'}</button>
       </div>
-      <div class="tws-protect-note">${protectionReasons.length ? esc(protectionReasons.join(' · ')) : (IS_AR ? 'غير محمي من الإصلاح التلقائي.' : 'Not protected from auto-fix.')}</div>
+      <div class="tws-protect-note">${safeHtml`${saidHtml(protectionReasons.join(' · ') || (IS_AR ? 'غير محمي من الإصلاح التلقائي.' : 'Not protected from auto-fix.'))}`}</div>
     </div>
     ${guidedResolverHtml(p)}
     <div class="tws-sel-action">
       ${pending
-        ? `<b>${IS_AR ? 'معاينة النقل' : 'Move preview'}:</b> ${esc(pending.day)} ${esc(pending.start)}-${esc(pending.end)} · ${esc(splitSlotDetail(pendingCandidate))}${pendingBest ? `<br><span class="tws-move-best" title="${esc(pendingBest.title)}">${esc(pendingBest.text)}</span>` : ''}<br>${IS_AR ? 'انقر نفس الخلية مرة أخرى للتطبيق.' : 'Click the same highlighted slot again to apply.'}`
+        ? `<b>${IS_AR ? 'معاينة النقل' : 'Move preview'}:</b> ${safeHtml`${saidHtml(`${SPLIT_MOVE_WORDS.when(pending.day, pending.start, pending.end)} · ${splitSlotDetail(pendingCandidate)}`)}`}${pendingBest ? `<br><span class="tws-move-best" title="${esc(pendingBest.title)}">${esc(pendingBest.text)}</span>` : ''}<br>${IS_AR ? 'انقر نفس الخلية مرة أخرى للتطبيق.' : 'Click the same highlighted slot again to apply.'}`
         : splitViewOnly() ? esc(splitReadOnlyWords()) : `<b>${IS_AR ? 'إجراء سريع' : 'Quick action'}:</b> ${IS_AR ? 'بعد تحديد الشعبة، انقر خانة مضاءة للمعاينة ثم انقرها مرة ثانية للنقل.' : 'After selecting this section, click a highlighted empty slot to preview, then click it again to move.'}`}
     </div>
     <div class="tws-builder-panel">
@@ -9566,8 +9997,8 @@ function selectionConflictEvidenceHtml(issues) {
     <span class="dot"></span>
     <div>
       <b>${esc(issue.kind)}</b>
-      <strong>${esc(issue.title || '')}</strong>
-      <em>${esc(issue.detail || '')}</em>
+      <strong>${safeHtml`${saidHtml(issue.title || '')}`}</strong>
+      <em>${safeHtml`${saidHtml(issue.detail || '')}`}</em>
     </div>
   </div>`).join('');
   return `<div class="tws-conflict-evidence">
@@ -9605,7 +10036,7 @@ function openSplitCourseEditor(courseKey = '') {
     // The server's error goes with its words: its code says why a programme
     // default was not used, in the page's words.
     request: (url, opts, onError) => api(url, opts, onError && ((message, body) =>
-      onError(body?.error?.message || (body === undefined && COPY_ACTIVITY.pending ? message : ''), body?.error || null))),
+      onError(refusalSaid(body?.error?.message) || (body === undefined && COPY_ACTIVITY.pending ? message : ''), body?.error || null))),
     // A programme default gone or changed since the sidebar was read: it is
     // read again, and the dialog shows its course as read now (never another
     // scenario's rows).
@@ -9686,7 +10117,7 @@ async function applySplitProgrammeDefaults(rows) {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(editor.programmeDefaultBody(row)),
       }, (message, body) => {
-        refusal = body?.error?.message || (body === undefined && COPY_ACTIVITY.pending ? message : '');
+        refusal = refusalSaid(body?.error?.message) || (body === undefined && COPY_ACTIVITY.pending ? message : '');
         error = body?.error || null;
       });
       if (!result?.ok) { stopped = { row, refusal, error }; break; }
@@ -9754,25 +10185,25 @@ function renderSidebar() {
     const chip = globalThis.TimetableCourseEditor?.programmeChip?.(b, IS_AR) || '';
     const courseLens = courseLensForItem(b);
     const planBits = courseLens && courseLens.plans
-      ? Object.entries(courseLens.plans).filter(([, count]) => Number(count) > 0).map(([plan, count]) => `${plan} ${count}`).join(' ')
+      ? Object.entries(courseLens.plans).filter(([, count]) => Number(count) > 0).map(([plan, count]) => repairCode(`${planLensName(plan)} ${count}`)).join(' ')
       : '';
     // Store payload as an id; the real object lives in a side map so we
     // don't have to round-trip JSON through a double-quoted attribute,
     // which would mis-escape any single-quote character in the string.
-    return `<div class="tws-sec-item${exhausted ? ' exhausted' : ''}" draggable="${exhausted || splitViewOnly() ? 'false' : 'true'}" data-key="${esc(key)}" data-code="${esc(b.course_code)}" data-used="${used}" title="${esc(b.department || b.course_code)} · ${b.credit_hours || 0}h">
+    return `<div class="tws-sec-item${exhausted ? ' exhausted' : ''}" draggable="${exhausted || splitViewOnly() ? 'false' : 'true'}" data-key="${esc(key)}" data-code="${esc(b.course_code)}" data-used="${used}" title="${esc(b.department || b.course_code)} · ${esc(PAGE_WORDS.credits(b.credit_hours || 0))}">
       <div class="code">
         <span>${esc(b.course_code)}</span>
         <span class="count${exhausted ? ' exhausted' : ''}"><span class="used">${used}</span>/${planned}</span>
       </div>
       <div class="meta">
-        <span>${esc(b.department || '')} · T${b.programme_term || '?'}</span>
+        <span>${esc(b.department || '')} · ${esc(PAGE_WORDS.term(b.programme_term || '?'))}</span>
       </div>
       <div class="meta">
         ${b.total_demand ? `<span class="dem">${b.total_demand} ${IS_AR ? 'طالب' : 'stu'}</span>` : ''}
-        ${b.credit_hours ? `<span class="dem">${b.credit_hours}h</span>` : ''}${shape ? `<span class="dem">${esc(shape)}</span>` : ''}${chip ? `<span class="dem">${esc(chip)}</span>` : ''}
+        ${b.credit_hours ? `<span class="dem">${esc(PAGE_WORDS.credits(b.credit_hours))}</span>` : ''}${shape ? `<span class="dem">${esc(shape)}</span>` : ''}${chip ? `<span class="dem">${esc(chip)}</span>` : ''}
         ${b.max_per_section ? `<span class="dem">${IS_AR ? 'حد' : 'cap'} ${b.max_per_section}</span>` : ''}
       </div>
-      ${planBits ? `<div class="meta plan-line">${esc(planBits)}${courseLens.shared_overflow ? ' | shared overflow' : ''}</div>` : ''}
+      ${planBits ? `<div class="meta plan-line">${safeHtml`${saidHtml(planBits)}`}${esc(courseLens.shared_overflow ? (IS_AR ? ' | العدد الزائد مشترك' : ' | shared overflow') : '')}</div>` : ''}
     </div>`;
   }).join('');
   // Wire drag sources — look up the budget row by code + used count at
@@ -9965,11 +10396,11 @@ async function openGenerateModal() {
         if (data.build_job_id) {
           const building = IS_AR ? 'جاري بناء الجدول ومقارنة المرشحين…' : 'Building timetable and comparing candidates…';
           const job = await pollPlannerJob(data.build_job_id, (progress, ms) => {
-            statusEl.textContent = `${building} ${Math.round(ms / 1000)}s${progress.last_stage_seen ? ` · ${progress.last_stage_seen}` : ''}`;
+            statusEl.textContent = `${building} ${PAGE_WORDS.seconds(Math.round(ms / 1000))}${progress.last_stage_seen ? ` · ${serverSaid(progress.last_stage_seen)}` : ''}`;
           });
           submitBtn.disabled = false;
           if (job.status !== 'succeeded') {
-            statusEl.textContent = [job.error_message || job.status, runSeedText({ seed: job.seed ?? data.seed })].filter(Boolean).join(' · ');
+            statusEl.textContent = [serverSaid(job.error_message || job.status), runSeedText({ seed: job.seed ?? data.seed })].filter(Boolean).join(' · ');
             notify.error(statusEl.textContent);
             return false;
           }
@@ -9998,7 +10429,7 @@ async function openGenerateModal() {
               body: `<div style="line-height:1.8">${esc(schedulerOutcomeText(buildResult || {}))}</div>`,
               buttons: [{ label: IS_AR ? 'إغلاق' : 'Close' }],
             });
-            (buildResult?.warnings || []).forEach(warning => notify.warning(warning));
+            (buildResult?.warnings || []).forEach(warning => notify.warning(serverSaid(warning)));
             return false; // Keep the newly opened results modal visible.
         } else if (buildResult?.final_score) {
           showOptimiseResults(buildResult, 'full');
@@ -10065,7 +10496,7 @@ function openCopyScenarioModal() {
           copied = data.scenario;
           COPY_ACTIVITY.copiedScenarioId = copied.id;
           const option = document.createElement('option');
-          option.value = copied.id; option.textContent = `${copied.name} (${copied.status})`;
+          option.value = copied.id; option.textContent = `${copied.name} (${serverSaid(copied.status)})`;
           selector.appendChild(option);
           S.scenarios.push(copied);
           selector.value = String(copied.id);
@@ -10081,7 +10512,7 @@ function openCopyScenarioModal() {
             clearLoadedSplitScenario();
             notify.warning(IS_AR ? `حُفظت النسخة «${copied.name}» (رقم ${copied.id}). تعذر فتحها؛ اخترها من قائمة السيناريوهات.` : `Copy “${copied.name}” (ID ${copied.id}) was saved but could not be opened. Select it from the scenario list.`);
           }
-          else { status.textContent = error.message; notify.error(error.message); return false; }
+          else { status.textContent = serverSaid(error.message); notify.error(serverSaid(error.message)); return false; }
         } finally {
           COPY_ACTIVITY.pending = null;
           submit.disabled = false; input.disabled = false; selector.disabled = false;
@@ -10146,7 +10577,7 @@ async function openNewBoardModal() {
   const body = `
     <div class="tws-form-grid">
       <div class="full"><label for="twsBLabel">${IS_AR ? 'اسم اللوحة' : 'Board label'}</label>
-        <input id="twsBLabel" type="text" placeholder="Term 5 Group B"></div>
+        <input id="twsBLabel" type="text" placeholder="${IS_AR ? 'مثال: المستوى 5، المجموعة ب' : 'Term 5 Group B'}"></div>
       <div><label for="twsBTerm">${IS_AR ? 'المستوى' : 'Nominal term'}</label>
         <input id="twsBTerm" type="text" inputmode="numeric" placeholder="5"></div>
       <div style="grid-column:span 4"><label for="twsBNotes">${IS_AR ? 'ملاحظات' : 'Notes'}</label>
@@ -10204,7 +10635,7 @@ function openSlotEditorModal() {
         <label for="twsSlotLab">${IS_AR ? '🔬 فترات المعامل (100 دقيقة)' : '🔬 Lab slots (100 min)'}</label>
         <textarea id="twsSlotLab" rows="6" dir="ltr">${esc(SC.rowsToText(labSlots))}</textarea>
       </div>
-      <div class="hint">${IS_AR ? 'كل سطر: الاسم [Tab] البداية [Tab] النهاية — مثال: 09:00-10:15[Tab]09:00[Tab]10:15' : 'One per line: label [Tab] start [Tab] end — e.g. 09:00-10:15[Tab]09:00[Tab]10:15'}</div>
+      <div class="hint">${IS_AR ? 'كل سطر: الاسم [Tab] البداية [Tab] النهاية — مثال: <bdi dir="ltr">09:00-10:15[Tab]09:00[Tab]10:15</bdi>' : 'One per line: label [Tab] start [Tab] end — e.g. 09:00-10:15[Tab]09:00[Tab]10:15'}</div>
       ${flagged ? `<div class="hint">${esc(flagged)}</div>` : ''}
     </div>
   `;
@@ -10238,7 +10669,7 @@ function openSlotEditorModal() {
           },
           confirm: details => dlg.confirm({
             title: IS_AR ? 'تأكيد تغيير الأعمدة' : 'Confirm the column change',
-            body: SC.confirmationHtml(details),
+            body: SC.confirmationHtml(withBoardNames(details)),
             kind: 'danger',
             confirmText: IS_AR ? 'حفظ على أي حال' : 'Save anyway',
           }),
@@ -10302,7 +10733,7 @@ function openElectivesModal() {
           body: JSON.stringify({ academic_year: y, term: t, programme: prog, mappings }),
         }, message => notify.error(message));
         if (!data) return false;
-        if (!data.ok) { notify.error(data.error || (IS_AR ? 'تعذّر حفظ الربط' : 'Mappings were not saved')); return false; }
+        if (!data.ok) { notify.error(data.error ? serverSaid(data.error) : (IS_AR ? 'تعذّر حفظ الربط' : 'Mappings were not saved')); return false; }
         notify.success(IS_AR ? `تم حفظ ${data.total} ربط` : `${data.total} mappings saved`);
       } },
     ],
@@ -10370,9 +10801,9 @@ async function loadElectivesInto(listEl) {
   listEl.innerHTML = placeholders.map(ph => {
     const selected = mapLookup[ph.course_code] || new Set();
     return safeHtml`<div style="padding:10px;margin-bottom:10px;border:1px solid var(--line);border-radius:8px;background:rgba(255,255,255,0.02)">
-      <div style="font-weight:700;color:var(--text-brand);font-family:'JetBrains Mono',monospace;font-size:12px;margin-bottom:6px">
+      <div style="font-weight:700;color:var(--text-brand);font-family:${PAGE_WORDS.mono};font-size:12px;margin-bottom:6px">
         ${ph.course_code}
-        <span style="font-weight:400;color:var(--t4);font-size:var(--text-micro)">· T${ph.programme_term || '?'} · ${ph.type || 'Elective'} · ${ph.credit_hours || 3}cr</span>
+        <span style="font-weight:400;color:var(--t4);font-size:var(--text-micro)">· ${PAGE_WORDS.term(ph.programme_term || '?')} · ${serverSaid(ph.type || 'Elective')} · ${IS_AR ? PAGE_WORDS.credits(ph.credit_hours || 3) : `${ph.credit_hours || 3}cr`}</span>
       </div>
       <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:4px 12px">
         ${catalogue.map(c => safeHtml`
@@ -10456,7 +10887,7 @@ function _renderDemandNow(body, meta, boards) {
       <td>${c.demand}</td>
       <td>${c.raw_capacity}</td>
       <td>${c.placed_sections}</td>
-      <td${c.deficit > 0 ? ' class="deficit"' : ''}>${c.deficit > 0 ? '-' + c.deficit : '0'}</td>
+      <td${c.deficit > 0 ? ' class="deficit"' : ''}>${c.deficit > 0 ? esc(repairCode(`-${c.deficit}`)) : '0'}</td>
     </tr>`;
   });
   html += `</tbody><tfoot><tr>
@@ -10464,7 +10895,7 @@ function _renderDemandNow(body, meta, boards) {
     <td>${totDemand}</td>
     <td>${totCap}</td>
     <td>${courses.length}</td>
-    <td${totDeficit > 0 ? ' class="deficit"' : ''}>${totDeficit > 0 ? '-' + totDeficit : '0'}</td>
+    <td${totDeficit > 0 ? ' class="deficit"' : ''}>${totDeficit > 0 ? esc(repairCode(`-${totDeficit}`)) : '0'}</td>
   </tr></tfoot></table>`;
   body.innerHTML = html;
   if (meta) meta.textContent = `${courses.length} ${IS_AR ? 'مقرر' : 'courses'} · ${boards.length} ${IS_AR ? 'لوحات' : 'boards'}`;
@@ -10499,9 +10930,9 @@ function renderBpanelResources(body, meta) {
     iClashes.forEach(c => {
       html += `<tr data-ids='${JSON.stringify(c.ids || [])}'>
         <td class="code">${esc(c.instructor || '—')}</td>
-        <td>${esc((c.sections || []).join(', '))}</td>
+        <td>${safeHtml`${saidHtml((c.sections || []).map(repairCode).join(PAGE_WORDS.comma))}`}</td>
         <td>${esc(c._boardLabel)} <span class="pane-badge">P${c._paneIdx + 1}</span></td>
-        <td>${esc(c.detail || '')}</td>
+        <td>${safeHtml`${saidHtml(serverSaid(c.detail || ''))}`}</td>
       </tr>`;
     });
     html += '</tbody></table>';
@@ -10517,9 +10948,9 @@ function renderBpanelResources(body, meta) {
     rClashes.forEach(c => {
       html += `<tr data-ids='${JSON.stringify(c.ids || [])}'>
         <td class="code">${esc(c.room || '—')}</td>
-        <td>${esc((c.sections || []).join(', '))}</td>
+        <td>${safeHtml`${saidHtml((c.sections || []).map(repairCode).join(PAGE_WORDS.comma))}`}</td>
         <td>${esc(c._boardLabel)} <span class="pane-badge">P${c._paneIdx + 1}</span></td>
-        <td>${esc(c.detail || '')}</td>
+        <td>${safeHtml`${saidHtml(serverSaid(c.detail || ''))}`}</td>
       </tr>`;
     });
     html += '</tbody></table>';
@@ -10556,7 +10987,7 @@ function openDrawer(paneIdx, placementId) {
 
   $('twsDrawerTitle').textContent = `${p.course_code} ${p.section || ''}`.trim();
   const board = S.boards.find(b => b.id === S.panes[paneIdx].boardId);
-  $('twsDrawerSub').textContent = `${board ? board.label : '—'} · ${p.day} · ${p.start_time}–${p.end_time}`;
+  $('twsDrawerSub').textContent = [SPLIT_MOVE_WORDS.evidence(board ? board.label : '—'), PAGE_WORDS.day(p.day), repairCode(`${p.start_time}–${p.end_time}`)].join(' · ');
 
   const conflicts = S.panes[paneIdx].boardData?.conflicts || {};
   const clashIds = new Set();
@@ -10565,10 +10996,10 @@ function openDrawer(paneIdx, placementId) {
   (conflicts.room_clashes || []).forEach(o => (o.ids || []).forEach(id => clashIds.add(id)));
 
   const statusPill = p.is_locked
-    ? '<span class="pill locked">🔒 Locked</span>'
+    ? `<span class="pill locked">🔒 ${IS_AR ? 'مقفلة' : 'Locked'}</span>`
     : clashIds.has(p.id)
-      ? '<span class="pill clash">⚠ Conflict</span>'
-      : '<span class="pill ok">● Clean</span>';
+      ? `<span class="pill clash">⚠ ${IS_AR ? 'تعارض' : 'Conflict'}</span>`
+      : `<span class="pill ok">● ${IS_AR ? 'سليمة' : 'Clean'}</span>`;
 
   // With one teacher per section the Instructors field above names the
   // section's teacher; a meeting row can carry a stale name (or, for an
@@ -10581,7 +11012,7 @@ function openDrawer(paneIdx, placementId) {
     .sort((a, b) => DAYS.indexOf(a.day) - DAYS.indexOf(b.day) || toMinutes(a.start_time) - toMinutes(b.start_time))
     .map(row => ({ ...row, instructor: listed.find(m => m.day === row.day)?.instructor ?? placementInstructor(row) }));
   const meetings = (placed.length >= listed.length ? placed : listed).map(m =>
-    `<div class="meeting-row"><span class="d">${esc(m.day)}</span><span class="t">${esc(m.start_time)}–${esc(m.end_time)}</span><span class="r">${esc(globalThis.TimetableMeetingPolicy?.isEnglish(p) ? TimetableMeetingPolicy.roomLabel(p, IS_AR) : m.room || '—')}${safeHtml`${meetingTeacher(m)}`}</span></div>`
+    `<div class="meeting-row"><span class="d">${esc(PAGE_WORDS.day(m.day))}</span><span class="t">${esc(m.start_time)}–${esc(m.end_time)}</span><span class="r">${esc(globalThis.TimetableMeetingPolicy?.isEnglish(p) ? TimetableMeetingPolicy.roomLabel(p, IS_AR) : roomSaid(m.room) || '—')}${safeHtml`${meetingTeacher(m)}`}</span></div>`
   ).join('') || '<div class="meeting-row"><span class="r">—</span></div>';
 
   $('twsDrawerBody').innerHTML = `
@@ -10590,10 +11021,10 @@ function openDrawer(paneIdx, placementId) {
     <div class="field"><span class="label">${IS_AR ? 'الشعبة' : 'Section'}</span><span class="value mono">${esc(p.section || '—')}</span></div>
     ${planLensDetailsFieldsHtml(p, 'field')}
     ${programmeMarkHostHtml(p, PM_VIEWS.drawer)}
-    <div class="field"><span class="label">${IS_AR ? 'اليوم' : 'Day'}</span><span class="value mono">${esc(p.day)}</span></div>
+    <div class="field"><span class="label">${IS_AR ? 'اليوم' : 'Day'}</span><span class="value mono">${esc(PAGE_WORDS.day(p.day))}</span></div>
     <div class="field"><span class="label">${IS_AR ? 'الوقت' : 'Time'}</span><span class="value mono">${esc(p.start_time)}–${esc(p.end_time)}</span></div>
     ${safeHtml`${splitTimeHtml(p, 'twsDrawerTime')}`}
-    <div class="field"><span class="label">${IS_AR ? 'القاعة' : 'Room'}</span><span class="value mono">${esc(globalThis.TimetableMeetingPolicy?.roomLabel(p, IS_AR) || p.room || '—')}</span></div>
+    <div class="field"><span class="label">${IS_AR ? 'القاعة' : 'Room'}</span><span class="value mono">${esc(roomSaid(globalThis.TimetableMeetingPolicy?.roomLabel(p, IS_AR) || p.room || '—'))}</span></div>
     <div class="field"><span class="label">${IS_AR ? 'المدرسون' : 'Instructors'}</span><span class="value" id="twsDrawerInstrChips"></span></div>
     ${splitReadOnly() || hasSectionTeacher(p) ? '' : `
     <div class="tws-drawer-instr-edit">
@@ -10605,7 +11036,7 @@ function openDrawer(paneIdx, placementId) {
     <div class="field"><span class="label">${IS_AR ? 'المسجلون' : 'Registered'}</span><span class="value mono">${p.registered_count || '—'}</span></div>
     <div class="field"><span class="label">${IS_AR ? 'الحالة' : 'Status'}</span><span class="value">${statusPill}</span></div>
     <div class="section-title">${IS_AR ? 'جميع اللقاءات' : 'All meetings'}</div>
-    ${globalThis.TimetableMeetingPolicy?.isEnglish(p) ? `<div class="tw-pattern-label">${esc(TimetableMeetingPolicy.label(p, IS_AR))} · SUN / MON / WED / THU</div>${splitViewOnly() ? '' : `<button type="button" class="tw-pattern-action" id="twsDrawerEnglishPattern">${IS_AR ? 'تغيير نمط الشعبة' : 'Change section pattern'}</button>`}` : ''}
+    ${globalThis.TimetableMeetingPolicy?.isEnglish(p) ? `<div class="tw-pattern-label">${esc(TimetableMeetingPolicy.label(p, IS_AR))} · ${esc(PAGE_WORDS.englishDays())}</div>${splitViewOnly() ? '' : `<button type="button" class="tw-pattern-action" id="twsDrawerEnglishPattern">${IS_AR ? 'تغيير نمط الشعبة' : 'Change section pattern'}</button>`}` : ''}
     ${meetings}
   `;
 
@@ -10952,7 +11383,7 @@ async function doToggleLock(placementId, paneIdx, activation) {
     if (refreshFailed) notify.warning(IS_AR ? 'حُفظ القفل، لكن تعذّر تحديث بعض البيانات. أعد تحميل اللوحة.' : 'Lock saved, but some views could not refresh. Reload the board.');
   } catch (error) {
     if (saved) notify.warning(IS_AR ? 'حُفظ القفل، لكن تعذّر تحديث بعض البيانات. أعد تحميل اللوحة.' : 'Lock saved, but some views could not refresh. Reload the board.');
-    else notify.error(error.message || String(error));
+    else notify.error(serverSaid(error.message || String(error)));
   } finally {
     pendingLockPlacements.delete(key);
     syncPlacementLockControls(placementId);
@@ -10990,7 +11421,7 @@ const OWN_TIME = window.TimetableOwnTime?.start({
   read: (url, body) => api(url, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     _preview: `change-time:${url.split('/').at(-2)}`, _quiet: true,
-  }),
+  }).then(withBoardNames),
   async write(url, body) {
     let code = '';
     const data = await api(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) },
@@ -11245,6 +11676,9 @@ function englishPatternTarget(idx) {
   };
 }
 
+/* The dialog of the English patterns shows a pattern's reason as it gets it. */
+const saidPatterns = rows => (IS_AR ? rows.map(row => ({ ...row, reason: serverSaid(row.reason), detail: serverSaid(row.detail) })) : rows);
+
 async function switchEnglishSplitPattern(placementId, patternId = null, replay = null, opts = {}) {
   const { room, refresh = true, clearAssist = true, notifyResult = true, recordUndo = true, reportBackstop = true, allowProtected = false } = opts;
   const located = findPlacement(placementId);
@@ -11260,7 +11694,7 @@ async function switchEnglishSplitPattern(placementId, patternId = null, replay =
     const current = choices.section_policy?.current_pattern_id || TimetableMeetingPolicy.identify(bundle);
     if (!current) { notify.warning(IS_AR ? 'هذا الجدول المحفوظ لا يستخدم نمط الإنجليزية الجديد.' : 'This saved section does not use the new English pattern.'); return null; }
     const selected = patternId ? TimetableMeetingPolicy.patterns.find(row => row.pattern_id === patternId)
-      : await TimetableMeetingPolicy.choose(located.placement.course_code, { arabic: IS_AR, candidates: choices.candidates || [], currentPatternId: current });
+      : await TimetableMeetingPolicy.choose(located.placement.course_code, { arabic: IS_AR, candidates: saidPatterns(choices.candidates || []), currentPatternId: current });
     if (!selected || (!replay && selected.pattern_id === current) || !target.isCurrent()) return null;
     const snapshots = replay || (room === undefined ? null : TimetableMeetingPolicy.snapshot(bundle).map(row => ({ ...row, room: row.id === placementId ? room : row.room })));
     const data = await api(`/ops/tw/placements/${placementId}/switch-pattern/`, {
@@ -11293,7 +11727,7 @@ async function chooseEnglishSplitCreate(payload, paneIdx = null) {
     for (const target of targets) {
       const data = await api(`/ops/tw/boards/${target.boardId}/planned-slot-candidates/?${createAssistPreviewParams(payload)}`, { _preview: true });
       if (!targets.every(row => row.isCurrent())) return null;
-      if (data) boards.push({ id: target.boardId, label: data.board?.label || target.label || `Board ${target.boardId}`, candidates: data.candidates || [] });
+      if (data) boards.push({ id: target.boardId, label: boardName(data.board?.label || target.label) || PAGE_WORDS.board(target.boardId), candidates: saidPatterns(data.candidates || []) });
     }
     if (!boards.length) return null;
     const selected = await TimetableMeetingPolicy.choose(payload.course_code, { arabic: IS_AR, boards });
@@ -11499,7 +11933,7 @@ async function doUndo() {
     const result = await removePlacementList(action.placement_ids || []);
     if (!result.ok) { S.undoStack.push(action); return; }
     S.redoStack.push(action);
-    notify.success('Full pattern undone');
+    notify.success(IS_AR ? 'تم التراجع عن وضع الشعبة كاملة' : 'Full pattern undone');
   } else if (action.type === 'own_time') {
     if (!await restoreOwnTime(action, true)) { S.undoStack.push(action); return; }
     S.redoStack.push(action);
@@ -11552,7 +11986,7 @@ async function doRedo() {
     const placements = Array.isArray(data.placements) ? data.placements : [];
     if (action.meetings) globalThis.TimetableMeetingPolicy?.remapHistory([action, ...S.undoStack, ...S.redoStack], action.meetings, placements);
     S.undoStack.push({ ...action, placement_ids: placements.map(item => item.id) });
-    notify.success('Full pattern redone');
+    notify.success(IS_AR ? 'أُعيد وضع الشعبة كاملة' : 'Full pattern redone');
   } else if (action.type === 'own_time') {
     if (!await restoreOwnTime(action, false)) { S.redoStack.push(action); return; }
     S.undoStack.push(action);
@@ -11627,7 +12061,7 @@ async function doOptimise(mode = 'current') {
           // run surface elapsed seconds (with the stage if/when available) to
           // signal the long rebuild is still alive.
           const secs = Math.round((elapsedMs || 0) / 1000);
-          const detail = j.last_stage_seen ? ` (${j.last_stage_seen})` : (secs ? ` (${secs}s)` : '');
+          const detail = j.last_stage_seen ? ` (${serverSaid(j.last_stage_seen)})` : (secs ? ` (${PAGE_WORDS.seconds(secs)})` : '');
           btn.textContent = busyText + detail;
         });
         if (job.status === 'succeeded') {
@@ -11636,7 +12070,7 @@ async function doOptimise(mode = 'current') {
         } else if (job.status === 'cancelled') {
           failMsg = [IS_AR ? 'أُلغي التحسين' : 'Optimisation cancelled', runSeedText({ seed: job.seed ?? sub.seed })].filter(Boolean).join(' · ');
         } else {
-          failMsg = (IS_AR ? 'فشل التحسين: ' : 'Optimisation failed: ') + [job.error_message || '', runSeedText({ seed: job.seed ?? sub.seed })].filter(Boolean).join(' · ');
+          failMsg = (IS_AR ? 'فشل التحسين: ' : 'Optimisation failed: ') + [serverSaid(job.error_message || ''), runSeedText({ seed: job.seed ?? sub.seed })].filter(Boolean).join(' · ');
         }
       } else if (sub && sub.optimisation) {
         // No job_id: the PR7 flag is off, so the view IGNORED async_run and ran
@@ -11680,6 +12114,58 @@ async function doOptimise(mode = 'current') {
   if (S.scenarioId !== scenarioAtStart) return;
   showOptimiseResults(optimisation, mode);
 }
+
+/* The window with the results of a run. The tables read from the other side in
+   Arabic; the English words stay as they were. */
+const RESULT_WORDS = {
+  near: IS_AR ? 'right' : 'left',
+  far: IS_AR ? 'left' : 'right',
+  arrow: IS_AR ? '←' : '→',
+  strategy: IS_AR ? 'الطريقة' : 'Strategy',
+  tierA: IS_AR ? 'الخطر A' : 'Tier-A',
+  unresolvedShort: IS_AR ? 'غير محلول' : 'Unres.',
+  clash: IS_AR ? 'تعارض' : 'Clash',
+  gapsShort: IS_AR ? 'فراغ' : 'Gaps',
+  quality: IS_AR ? 'الجودة' : 'Quality',
+  localSearch: IS_AR ? ' + بحث محلي' : ' + local search',
+  notApplied: IS_AR ? 'لم تُطبَّق النتيجة' : 'Result not applied',
+  notAppliedWhy: IS_AR
+    ? 'رُفضت نتيجة المحسّن لأنها تضر بتسجيل الطلاب أو بالقيود الأساسية أو بأيام عمل المدرسين.'
+    : "The optimiser candidate was rejected because it worsened protected student enrolment, hard operational constraints, or an instructor's working days.",
+  unchanged: IS_AR ? 'لم يتغير شيء في الجدول.' : 'No timetable changes were applied.',
+  // One thing the run made worse. Rows that concern courses (a dropped required
+  // section) name the first few.
+  regression(row) {
+    const [before, after] = [row.before, row.after].map(n => Number(n || 0).toLocaleString('en-US'));
+    const labels = Array.isArray(row.course_labels) ? row.course_labels : [];
+    const more = labels.length > 3 ? (IS_AR ? `${PAGE_WORDS.comma}وغيرها: ${labels.length - 3}` : ` +${labels.length - 3}`) : '';
+    const courses = labels.length ? ` (${labels.slice(0, 3).map(repairCode).join(PAGE_WORDS.comma)}${more})` : '';
+    return `${serverSaid(row.label || row.metric)}: ${IS_AR ? `من ${before} إلى ${after}` : `${before} -> ${after}`}${courses}`;
+  },
+  tradeoff: (students, before, after) => (IS_AR
+    ? `في المقابل زاد عدد ${students ? 'الطلاب الذين قد تتداخل مقرراتهم' : 'التداخلات عبر اللوحات'} من ${before} إلى ${after}.`
+    : `Tradeoff: ${students ? 'students with potential course-demand overlaps' : 'cross-board overlaps'} increased from ${before} to ${after}.`),
+  instructorsFirst: IS_AR
+    ? 'تُقدَّم أيام المدرسين وانتظارهم عند الاختيار، مع حماية تسجيل الطلاب.'
+    : 'Instructor days and idle lead quality selection, with hard student enrolment protected.',
+  studentsFirst: IS_AR
+    ? 'يبقى تقليل عدد الطلاب غير المحلولين هو الهدف الأول.'
+    : 'Student unresolved outcome remains the primary optimisation target.',
+  unresolved: IS_AR ? 'طلاب غير محلولين' : 'Unresolved',
+  clashes: IS_AR ? 'التعارضات' : 'Clashes',
+  gaps: IS_AR ? 'دقائق الفراغ' : 'Gaps',
+  crossStudents: IS_AR ? 'طلاب قد تتداخل مقرراتهم' : 'Potential demand overlap students',
+  crossBoards: IS_AR ? 'التداخلات عبر اللوحات' : 'Cross-board demand overlaps',
+  overlaps: repairCount('التداخلات المحتملة في طلب المقررات', n => `${n} potential course-demand overlaps`),
+  stillStudents: IS_AR ? 'ما زالت مقررات بعض الطلاب قد تتداخل، وعددهم' : 'Students with potential course-demand overlaps remain',
+  stillBoards: IS_AR ? 'بقيت تداخلات عبر اللوحات، وعددها' : 'Cross-board overlaps remain',
+  stillHelp: IS_AR ? 'لتقليل العدد استخدم الحل الموجَّه أو «إعادة بناء كاملة».' : 'Use guided fixes or Full rebuild to target this metric.',
+  // A way to build ("compact_0"), and a part of the timetable's quality ("weak_slot")
+  way: id => serverSaid(String(id || '').replace(/_\d+$/, '')),
+  // A section's key ("CS112::PROGRAMMING_I_S2") is said by its code on the Arabic page.
+  section: key => (IS_AR ? repairCode(String(key || '').replace(/^([^:_]+)(?:::.*)?_([^_]+)$/, '$1 $2')) : key),
+  part: name => (IS_AR ? serverSaid(name) : String(name).replace(/_/g, ' ')),
+};
 
 function showOptimiseResults(o, mode) {
   const isFull = mode === 'full';
@@ -11729,14 +12215,14 @@ function showOptimiseResults(o, mode) {
     : [];
   const candList = (o.all_scores && o.all_scores.length > 1) ? `
     <div class="section-title">${IS_AR ? 'مقارنة المرشحين' : 'Candidate comparison'} (${o.candidates_evaluated || o.all_scores.length})</div>
-    <table style="width:100%;border-collapse:collapse;font-family:'JetBrains Mono',monospace;font-size:var(--text-xs)">
+    <table style="width:100%;border-collapse:collapse;font-family:${PAGE_WORDS.mono};font-size:var(--text-xs)">
       <thead><tr style="color:var(--t4);border-bottom:1px solid var(--line)">
-        <th style="text-align:left;padding:4px 6px;font-size:var(--text-micro);text-transform:uppercase">Strategy</th>
-        <th style="text-align:right;padding:4px 6px;font-size:var(--text-micro);text-transform:uppercase">Tier-A</th>
-        <th style="text-align:right;padding:4px 6px;font-size:var(--text-micro);text-transform:uppercase">Unres.</th>
-        <th style="text-align:right;padding:4px 6px;font-size:var(--text-micro);text-transform:uppercase">Clash</th>
-        <th style="text-align:right;padding:4px 6px;font-size:var(--text-micro);text-transform:uppercase">Gaps</th>
-        <th style="text-align:right;padding:4px 6px;font-size:var(--text-micro);text-transform:uppercase">Quality</th>
+        <th style="text-align:${RESULT_WORDS.near};padding:4px 6px;font-size:var(--text-micro);text-transform:uppercase">${RESULT_WORDS.strategy}</th>
+        <th style="text-align:${RESULT_WORDS.far};padding:4px 6px;font-size:var(--text-micro);text-transform:uppercase">${RESULT_WORDS.tierA}</th>
+        <th style="text-align:${RESULT_WORDS.far};padding:4px 6px;font-size:var(--text-micro);text-transform:uppercase">${RESULT_WORDS.unresolvedShort}</th>
+        <th style="text-align:${RESULT_WORDS.far};padding:4px 6px;font-size:var(--text-micro);text-transform:uppercase">${RESULT_WORDS.clash}</th>
+        <th style="text-align:${RESULT_WORDS.far};padding:4px 6px;font-size:var(--text-micro);text-transform:uppercase">${RESULT_WORDS.gapsShort}</th>
+        <th style="text-align:${RESULT_WORDS.far};padding:4px 6px;font-size:var(--text-micro);text-transform:uppercase">${RESULT_WORDS.quality}</th>
       </tr></thead>
       <tbody>
         ${o.all_scores.map(s => {
@@ -11745,12 +12231,12 @@ function showOptimiseResults(o, mode) {
           const row = isBest ? 'background:rgba(10,142,110,0.08);font-weight:700' : '';
           const clashClr = d.clashes > 0 ? '#F06060' : 'var(--teal)';
           return `<tr style="border-bottom:1px solid var(--line);${row}">
-            <td style="padding:4px 6px">${esc(String(s.id).replace(/_\d+$/, ''))}${isBest ? ' ★' : ''}</td>
-            <td style="text-align:right;padding:4px 6px">${d.highrisk}</td>
-            <td style="text-align:right;padding:4px 6px">${d.unresolved}</td>
-            <td style="text-align:right;padding:4px 6px;color:${clashClr}">${d.clashes}</td>
-            <td style="text-align:right;padding:4px 6px">${esc((d.gap || 0).toLocaleString('en-US'))}</td>
-            <td style="text-align:right;padding:4px 6px">${esc(Number(s.quality_penalty || 0).toLocaleString('en-US'))}</td>
+            <td style="padding:4px 6px">${esc(RESULT_WORDS.way(s.id))}${isBest ? ' ★' : ''}</td>
+            <td style="text-align:${RESULT_WORDS.far};padding:4px 6px">${d.highrisk}</td>
+            <td style="text-align:${RESULT_WORDS.far};padding:4px 6px">${d.unresolved}</td>
+            <td style="text-align:${RESULT_WORDS.far};padding:4px 6px;color:${clashClr}">${d.clashes}</td>
+            <td style="text-align:${RESULT_WORDS.far};padding:4px 6px">${esc((d.gap || 0).toLocaleString('en-US'))}</td>
+            <td style="text-align:${RESULT_WORDS.far};padding:4px 6px">${esc(Number(s.quality_penalty || 0).toLocaleString('en-US'))}</td>
           </tr>`;
         }).join('')}
       </tbody>
@@ -11758,7 +12244,7 @@ function showOptimiseResults(o, mode) {
   ` : '';
   const finalLabel = mode === 'current'
     ? (IS_AR ? 'النتيجة بعد التحسين' : 'Score after optimisation')
-    : `${IS_AR ? 'النتيجة النهائية' : 'Final score'} (${String(o.best_candidate_id || '').replace(/_\d+$/, '')}${o.local_search_applied ? ' + local search' : ''})`;
+    : `${IS_AR ? 'النتيجة النهائية' : 'Final score'} (${RESULT_WORDS.way(o.best_candidate_id)}${o.local_search_applied ? RESULT_WORDS.localSearch : ''})`;
   const scoreLabels = [
     IS_AR ? 'طلاب الخطر A' : 'Tier-A unresolved',
     IS_AR ? 'طلاب غير محلولين' : 'Unresolved students',
@@ -11771,10 +12257,10 @@ function showOptimiseResults(o, mode) {
   if (score.length === 9) {
     // Tiered objective breakdown (course-tier-aware).
     const tieredRows = [
-      [IS_AR ? 'طلاب الخطر (Tier-1/2)' : 'High-risk unresolved (T1/T2)', score[0], true],
+      [IS_AR ? 'طلاب الخطر (الفئتان 1 و2)' : 'High-risk unresolved (T1/T2)', score[0], true],
       [IS_AR ? 'تعارضات زمنية' : 'Time clashes', score[1], true],
-      [IS_AR ? 'مقررات أساسية غير معينة (Tier-1)' : 'Tier-1 unassigned (core)', score[2], true],
-      [IS_AR ? 'Tier-2 فوق الحد المسموح' : 'Tier-2 over tolerance', score[3], true],
+      [IS_AR ? 'مقررات أساسية غير معينة (الفئة 1)' : 'Tier-1 unassigned (core)', score[2], true],
+      [IS_AR ? 'الفئة 2 فوق الحد المسموح' : 'Tier-2 over tolerance', score[3], true],
       [IS_AR ? 'تكلفة الطالب (فراغ + عام)' : 'Student cost (gap + gen-ed)', score[4], false],
       [IS_AR ? 'غير محلول (اختياري/ضمن الحد)' : 'Soft unresolved (T3 / within-tol)', score[5], false],
       [IS_AR ? 'احتياط مستخدم' : 'Reserve used', score[6], false],
@@ -11796,7 +12282,7 @@ function showOptimiseResults(o, mode) {
   const qualityRows = Object.entries(qualityComponents)
     .filter(([, value]) => Number(value || 0) > 0)
     .sort((a, b) => Number(b[1] || 0) - Number(a[1] || 0))
-    .map(([name, value]) => `<span class="tws-repair-chip">${esc(String(name).replace(/_/g, ' '))}: ${esc(Number(value || 0).toLocaleString('en-US'))}</span>`)
+    .map(([name, value]) => `<span class="tws-repair-chip">${esc(RESULT_WORDS.part(name))}: ${esc(Number(value || 0).toLocaleString('en-US'))}</span>`)
     .join('');
   const qualityBlock = quality.penalty != null ? `
     <div style="margin-bottom:10px">
@@ -11808,21 +12294,14 @@ function showOptimiseResults(o, mode) {
     </div>` : '';
   const safetyBlock = safetyBlocked ? `
     <div style="padding:10px 12px;border-radius:6px;background:rgba(240,96,96,0.1);border:1px solid rgba(240,96,96,0.3);margin:10px 0">
-      <div style="font-weight:800;color:var(--tws-bad);margin-bottom:5px">Result not applied</div>
-      <div style="font-size:var(--text-xs);color:var(--t3)">The optimiser candidate was rejected because it worsened protected student enrolment, hard operational constraints, or an instructor's working days.</div>
-      ${safetyRegressions.length ? `<div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:7px">${safetyRegressions.map(r => {
-        // Rows that concern courses (a dropped required section) name the first few.
-        const labels = Array.isArray(r.course_labels) ? r.course_labels : [];
-        const courses = labels.length
-          ? ` (${esc(labels.slice(0, 3).join(', '))}${labels.length > 3 ? ` +${labels.length - 3}` : ''})`
-          : '';
-        return `<span class="tws-repair-chip" style="border-color:rgba(240,96,96,0.35);color:var(--tws-bad)">${esc(r.label || r.metric)}: ${esc(Number(r.before || 0).toLocaleString('en-US'))} -> ${esc(Number(r.after || 0).toLocaleString('en-US'))}${courses}</span>`;
-      }).join('')}</div>` : ''}
+      <div style="font-weight:800;color:var(--tws-bad);margin-bottom:5px">${RESULT_WORDS.notApplied}</div>
+      <div style="font-size:var(--text-xs);color:var(--t3)">${RESULT_WORDS.notAppliedWhy}</div>
+      ${safetyRegressions.length ? `<div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:7px">${safetyRegressions.map(row => safeHtml`<span class="tws-repair-chip" style="border-color:rgba(240,96,96,0.35);color:var(--tws-bad)">${saidHtml(RESULT_WORDS.regression(row))}</span>`).join('')}</div>` : ''}
     </div>` : '';
   const crossTradeoffBlock = (!safetyBlocked && hasCrossMetric && crossPrimaryDelta < 0) ? `
     <div style="padding:8px 12px;border-radius:6px;background:rgba(245,183,49,0.08);border:1px solid rgba(245,183,49,.25);margin-top:10px;color:var(--tws-warn);font-weight:600">
-      Tradeoff: ${hasCrossAffectedMetric ? 'students with potential course-demand overlaps' : 'cross-board overlaps'} increased from ${crossPrimaryBefore} to ${crossPrimaryAfter}.
-      <div style="margin-top:4px;font-size:var(--text-xs);color:var(--t3);font-weight:500">${o.optimisation_policy === 'instructor_first' ? 'Instructor days and idle lead quality selection, with hard student enrolment protected.' : 'Student unresolved outcome remains the primary optimisation target.'}</div>
+      ${esc(RESULT_WORDS.tradeoff(hasCrossAffectedMetric, crossPrimaryBefore, crossPrimaryAfter))}
+      <div style="margin-top:4px;font-size:var(--text-xs);color:var(--t3);font-weight:500">${o.optimisation_policy === 'instructor_first' ? RESULT_WORDS.instructorsFirst : RESULT_WORDS.studentsFirst}</div>
     </div>` : '';
   let diffBlock = '';
   if (mode === 'current' && Array.isArray(o.baseline_score) && Array.isArray(o.final_score)
@@ -11834,33 +12313,33 @@ function showOptimiseResults(o, mode) {
     const safeToLocale = v => (typeof v === 'number' ? v.toLocaleString('en-US') : String(v ?? '—'));
     diffBlock = safetyBlocked
       ? `<div style="padding:8px 12px;border-radius:6px;background:rgba(240,96,96,0.08);border:1px solid rgba(240,96,96,.24);margin-top:10px;color:var(--tws-bad);font-weight:700">
-          No timetable changes were applied.
+          ${RESULT_WORDS.unchanged}
         </div>`
       : improved
       ? `<div style="padding:8px 12px;border-radius:6px;background:rgba(10,142,110,0.1);border:1px solid rgba(10,142,110,0.25);margin-top:10px">
           <div style="font-weight:700;color:var(--text-brand);margin-bottom:4px">✓ ${IS_AR ? 'تم التحسين' : 'Board improved'}</div>
-          <div style="font-size:var(--text-xs)">Unresolved: <b>${bs.unresolved}</b> → <b style="color:var(--text-brand)">${fs.unresolved}</b></div>
-          ${bs.clashes !== fs.clashes ? `<div style="font-size:var(--text-xs)">Clashes: <b>${bs.clashes}</b> → <b style="color:var(--text-brand)">${fs.clashes}</b></div>` : ''}
-          ${hasCrossMetric && crossPrimaryBefore !== crossPrimaryAfter ? `<div style="font-size:var(--text-xs)">${hasCrossAffectedMetric ? 'Potential demand overlap students' : 'Cross-board demand overlaps'}: <b>${crossPrimaryBefore}</b> → <b style="color:${crossPrimaryDelta > 0 ? 'var(--text-brand)' : 'var(--tws-bad)'}">${crossPrimaryAfter}</b>${hasCrossAffectedMetric ? ` <span style="color:var(--t4)">(${crossAfter} potential course-demand overlaps)</span>` : ''}</div>` : ''}
-          <div style="font-size:var(--text-xs)">Gaps: <b>${safeToLocale(bs.gap)}</b> → <b>${safeToLocale(fs.gap)}</b></div>
+          <div style="font-size:var(--text-xs)">${RESULT_WORDS.unresolved}: <b>${bs.unresolved}</b> ${RESULT_WORDS.arrow} <b style="color:var(--text-brand)">${fs.unresolved}</b></div>
+          ${bs.clashes !== fs.clashes ? `<div style="font-size:var(--text-xs)">${RESULT_WORDS.clashes}: <b>${bs.clashes}</b> ${RESULT_WORDS.arrow} <b style="color:var(--text-brand)">${fs.clashes}</b></div>` : ''}
+          ${hasCrossMetric && crossPrimaryBefore !== crossPrimaryAfter ? `<div style="font-size:var(--text-xs)">${hasCrossAffectedMetric ? RESULT_WORDS.crossStudents : RESULT_WORDS.crossBoards}: <b>${crossPrimaryBefore}</b> ${RESULT_WORDS.arrow} <b style="color:${crossPrimaryDelta > 0 ? 'var(--text-brand)' : 'var(--tws-bad)'}">${crossPrimaryAfter}</b>${hasCrossAffectedMetric ? ` <span style="color:var(--t4)">(${esc(RESULT_WORDS.overlaps(crossAfter))})</span>` : ''}</div>` : ''}
+          <div style="font-size:var(--text-xs)">${RESULT_WORDS.gaps}: <b>${safeToLocale(bs.gap)}</b> ${RESULT_WORDS.arrow} <b>${safeToLocale(fs.gap)}</b></div>
         </div>`
       : `<div style="padding:8px 12px;border-radius:6px;background:rgba(80,104,240,0.08);border:1px solid rgba(80,104,240,.22);margin-top:10px;color:var(--tws-info-ink);font-weight:600">
           ━ ${IS_AR ? 'لم يتم العثور على تحسين تلقائي' : 'No automatic improvement was found'}
-          ${hasCrossMetric && crossPrimaryAfter > 0 ? `<div style="margin-top:5px;font-size:var(--text-xs);color:var(--t3);font-weight:500">${hasCrossAffectedMetric ? 'Students with potential course-demand overlaps' : 'Cross-board overlaps'} remain <b style="color:var(--tws-bad)">${crossPrimaryAfter}</b>. Use guided fixes or Full rebuild to target this metric.</div>` : ''}
+          ${hasCrossMetric && crossPrimaryAfter > 0 ? `<div style="margin-top:5px;font-size:var(--text-xs);color:var(--t3);font-weight:500">${hasCrossAffectedMetric ? RESULT_WORDS.stillStudents : RESULT_WORDS.stillBoards} <b style="color:var(--tws-bad)">${crossPrimaryAfter}</b>. ${RESULT_WORDS.stillHelp}</div>` : ''}
         </div>`;
   }
   const crossCard = hasCrossMetric ? `
       <div style="padding:12px;border-radius:8px;background:rgba(240,96,96,0.08);text-align:center">
         <div style="font-size:var(--text-micro);color:var(--t4);text-transform:uppercase;letter-spacing:0.08em">${IS_AR ? 'عبر اللوحات' : 'Cross'}</div>
         <div style="font-weight:700;color:${crossPrimaryAfter > 0 ? 'var(--tws-bad)' : 'var(--text-brand)'};font-size:20px">${crossPrimaryAfter}<span style="color:var(--t4);font-size:12px;font-weight:400">${crossPrimaryBefore !== crossPrimaryAfter ? `/${crossPrimaryBefore}` : ''}</span></div>
-        ${hasCrossAffectedMetric ? `<div style="font-size:var(--text-micro);color:var(--t4);margin-top:2px">${crossAfter} potential course-demand overlaps</div>` : ''}
+        ${hasCrossAffectedMetric ? `<div style="font-size:var(--text-micro);color:var(--t4);margin-top:2px">${esc(RESULT_WORDS.overlaps(crossAfter))}</div>` : ''}
       </div>` : '';
   // Courses that left students without a section (shared with the classic page).
   const hotspots = window.TimetableHotspots?.html(o, IS_AR) || '';
   const reservePressure = (o.reserve_heavy_sections || []).length ? `
     <div class="section-title" style="color:var(--tws-warn);margin-top:12px">${IS_AR ? 'ضغط احتياطي' : 'Reserve pressure'}</div>
     <div style="display:flex;flex-wrap:wrap;gap:4px">${o.reserve_heavy_sections.slice(0, 8).map(s =>
-      `<span style="padding:3px 9px;border-radius:999px;background:rgba(245,183,49,0.12);color:var(--tws-warn);font-weight:700;font-family:'JetBrains Mono',monospace;font-size:var(--text-xs)">${esc(s.section)} ${Math.round(s.ratio * 100)}%</span>`
+      `<span style="padding:3px 9px;border-radius:999px;background:rgba(245,183,49,0.12);color:var(--tws-warn);font-weight:700;font-family:'JetBrains Mono',monospace;font-size:var(--text-xs)">${esc(RESULT_WORDS.section(s.section))} ${Math.round(s.ratio * 100)}%</span>`
     ).join('')}</div>
   ` : '';
   const putBack = Number(o.own_times_put_back) || 0;
@@ -11878,12 +12357,12 @@ function showOptimiseResults(o, mode) {
       </div>
       <div style="padding:12px;border-radius:8px;background:rgba(80,104,240,0.08);text-align:center">
         <div style="font-size:var(--text-micro);color:var(--t4);text-transform:uppercase;letter-spacing:0.08em">${IS_AR ? 'الوقت' : 'Time'}</div>
-        <div style="font-weight:700;color:var(--sev-info);font-size:20px">${o.elapsed_seconds || '?'}s</div>
+        <div style="font-weight:700;color:var(--sev-info);font-size:20px">${esc(PAGE_WORDS.seconds(o.elapsed_seconds || '?'))}</div>
       </div>
       ${crossCard}
     </div>
     ${candList}
-    <div class="section-title" style="color:var(--text-brand);margin-top:12px">${finalLabel}</div>
+    <div class="section-title" style="color:var(--text-brand);margin-top:12px">${esc(finalLabel)}</div>
     <table style="width:100%;border-collapse:collapse;font-size:12px">${scoreRows}</table>
     ${qualityBlock}
     ${safetyBlock}
@@ -11903,7 +12382,7 @@ function showOptimiseResults(o, mode) {
   if (safetyBlocked) {
     const footerBtn = $('twsModalFooter')?.querySelector('button');
     if (footerBtn) {
-      footerBtn.textContent = 'Close';
+      footerBtn.textContent = IS_AR ? 'إغلاق' : 'Close';
       footerBtn.classList.remove('primary');
     }
   }

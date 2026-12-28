@@ -49,7 +49,8 @@
       .filter(([, count]) => Number(count) > 0)
       .sort((a, b) => Number(b[1]) - Number(a[1]) || String(a[0]).localeCompare(String(b[0])));
     if (!sectionLens || !total || !entries.length) return '';
-    const parts = entries.map(([plan, count]) => `<bdi>${escapeHtml(plan)}</bdi> ${Number(count)}`).join(' · ');
+    const named = plan => (plan === 'UNKNOWN' && isArabic() ? 'بلا برنامج' : plan);
+    const parts = entries.map(([plan, count]) => `<bdi>${escapeHtml(named(plan))}</bdi> ${Number(count)}`).join(' · ');
     // One LTR isolate: the figure leads with digits, which an Arabic page
     // would otherwise paint as «23 AI2 :23».
     return `<bdi dir="ltr">${total}: ${parts}</bdi>`;
