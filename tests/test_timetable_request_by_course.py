@@ -265,8 +265,8 @@ def test_the_list_of_an_advisor_as_somebody_counted_it(settings, sent, omar, rol
         ],
     }
     assert page.says("ttrTogether") == (
-        "CS323 is in the requests of 2 students of yours. Open it in the portal once and answer"
-        " them together."
+        "CS323 is in the requests of 2 students of yours. Open it in the portal once, then answer"
+        " each request on its page."
     )
     head_row = page.root.all("table")[0].all("thead")[0].all("th")
     assert [one.words for one in head_row] == [
@@ -320,8 +320,8 @@ def test_the_list_of_a_head_is_that_of_the_department(sent):
     }
     # They are not the head's own students.
     assert page.says("ttrTogether") == (
-        "CS323 is in the requests of 4 students. Open it in the portal once and answer them"
-        " together."
+        "CS323 is in the requests of 4 students. Open it in the portal once, then answer each"
+        " request on its page."
     )
     assert "Your students" not in page.root.words
     assert "Students of other programmes" in page.root.words

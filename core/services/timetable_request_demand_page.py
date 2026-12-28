@@ -406,11 +406,9 @@ def overview(demand: Demand, reach: Reach, language: str, *, everything: bool = 
     taken_back = Counter(one.department for one in demand.withdrawn if one.pk in reach.seen)
     withdrawn = sum(taken_back.values())
     taught = _taught(demand, reach, reach.departments)
-    # Another college's courses: of the students only the reader's are counted, whom the link
-    # opens. The seats are everybody's, so what is short is counted among all who ask.
     outside = [course for course in counts.courses(demand, seen) if not course.department]
-    everybody = _of_sides(demand, reach.sides_of(reach.departments))
-    short_of = {course.key: course.short for course in counts.courses(demand, everybody)}
+    sides = reach.sides_of(reach.departments)
+    seats = _seats_lines(demand, sides, language)
     sums = counts.tally(seen)
 
     groups = [
@@ -431,8 +429,6 @@ def overview(demand: Demand, reach: Reach, language: str, *, everything: bool = 
     _ranked(groups, language)
 
     limit = len(taught) if everything else MOST_COURSES_OF_ALL
-    limit_outside = len(outside) if everything else MOST_OUTSIDE
-    most_outside = max((course.students for course in outside), default=0)
     return {
         "figures": [
             *_waiting_figures(sums, "waiting", _of_sent(sums, withdrawn, language), language),
@@ -464,28 +460,54 @@ def overview(demand: Demand, reach: Reach, language: str, *, everything: bool = 
         "courses_more": _more(
             "course", len(taught), limit, language, page(all="1") + f"#{COURSES_ANCHOR}"
         ),
-        "outside": [
-            {
-                "code": course.code,
-                "name": copy.course_name(course.name, course.name_ar, language),
-                "url": list_address(course=course.key),
-                "students": course.students,
-                "short": copy.text("short_of_course", language, n=copy.bdi(short))
-                if (short := short_of.get(course.key))
-                else "",
-                "width": _width(course.students, most_outside),
-            }
-            for course in outside[:limit_outside]
-        ],
-        "outside_more": _more(
-            "course", len(outside), limit_outside, language, page(all="1") + f"#{OUTSIDE_ANCHOR}"
-        ),
+        "outside": {
+            "title": t["outside"],
+            "note": t["outside_note"],
+            "rows": _outside_rows(demand, outside, sides, language, everything=everything),
+            "more": _outside_more(outside, page(all="1"), language, everything=everything),
+            "seats": [] if taught else seats,
+        },
         "way": _way(demand, seen, language),
-        "seats": _seats_lines(demand, reach.sides_of(reach.departments), language)
-        if taught
-        else [],
+        "seats": seats if taught else [],
         "elsewhere": _open_elsewhere(demand, reach, "", language),
     }
+
+
+def _outside_rows(
+    demand: Demand,
+    courses: Sequence[Course],
+    sides: Collection[str],
+    language: str,
+    *,
+    everything: bool,
+    department: str = "",
+) -> list[Row]:
+    """Courses that others teach. Of the students only the reader's are counted, whom the link
+    opens. The seats are everybody's, so what is short is counted among all who ask."""
+    short_of = {
+        course.key: course.short for course in counts.courses(demand, _of_sides(demand, sides))
+    }
+    longest = max((course.students for course in courses), default=0)
+    return [
+        {
+            "code": course.code,
+            "name": copy.course_name(course.name, course.name_ar, language),
+            "url": list_address(department=department, course=course.key),
+            "students": course.students,
+            "short": copy.text("short_of_course", language, n=copy.bdi(short))
+            if (short := short_of.get(course.key))
+            else "",
+            "width": _width(course.students, longest),
+        }
+        for course in (courses if everything else courses[:MOST_OUTSIDE])
+    ]
+
+
+def _outside_more(
+    courses: Sequence[Course], address: str, language: str, *, everything: bool
+) -> Row | None:
+    limit = len(courses) if everything else MOST_OUTSIDE
+    return _more("course", len(courses), limit, language, f"{address}#{OUTSIDE_ANCHOR}")
 
 
 #: Where a link to another row or a longer table lands.
@@ -555,6 +577,9 @@ def department(
         one for one in demand.withdrawn if one.pk in reach.seen and one.department == code
     ]
     taught = _taught(demand, reach, [code])
+    # What its own students want elsewhere: without it more would wait than there are courses.
+    outside = [one for one in counts.courses(demand, mine) if one.department != code]
+    seats = _seats_lines(demand, reach.sides[code], language)
     chosen = _chosen(taught, course)
     sums = counts.tally(mine)
     kept = {"course": chosen.key if chosen and course else "", "all": "1"}
@@ -600,6 +625,20 @@ def department(
         )
         if chosen
         else None,
+        "outside": {
+            "title": t["others_ours" if ours else "others_department"],
+            "note": t["others_note"],
+            "rows": _outside_rows(
+                demand,
+                outside,
+                reach.sides[code],
+                language,
+                everything=everything,
+                department=code,
+            ),
+            "more": _outside_more(outside, page(**kept), language, everything=everything),
+            "seats": [] if taught else seats,
+        },
         "advisors_title": t["advisors_ours" if ours else "advisors_department"],
         "advisors": advisors[:limit_advisors],
         "advisors_say": _most_waiting(advisors, language),
@@ -612,7 +651,7 @@ def department(
             "advisor", len(advisors), limit_advisors, language, page(**kept) + f"#{ADVISORS_ANCHOR}"
         ),
         "way": _way(demand, mine, language, department=code),
-        "seats": _seats_lines(demand, reach.sides[code], language) if taught else [],
+        "seats": seats if taught else [],
         "elsewhere": _open_elsewhere(demand, reach, code, language),
     }
 

@@ -104,23 +104,12 @@
 </section>
 {% if not department %}
 <div class="rqd-side">
-  {% if page.outside %}
-  <section class="ttr-card" aria-labelledby="rqdOutside">
-    <h2 id="rqdOutside">{{ t.outside }}</h2>
-    <p class="rqd-say">{{ t.outside_note }}</p>
-    <ul class="rqd-who rqd-who--course" role="list">
-      {% for row in page.outside %}
-      <li><span><a href="{{ row.url }}"><bdi dir="ltr" class="plb-cd">{{ row.code }}</bdi></a><small>{{ row.name }}</small>{% if row.short %}<small class="rqd-less">{{ row.short }}</small>{% endif %}</span>{% include "core/partials/rqd_run.html" with n=row.students width=row.width %}</li>
-      {% endfor %}
-    </ul>
-    {% if page.outside_more %}<p class="rqd-more"><a href="{{ page.outside_more.url }}">{{ page.outside_more.text }}</a></p>{% endif %}
-  </section>
-  {% endif %}
+  {% include "core/partials/rqd_outside.html" with outside=page.outside %}
   {% include "core/partials/rqd_way.html" with way=page.way %}
 </div>
-{% elif page.chosen %}
+{% elif page.chosen or page.outside.rows %}
 <div class="rqd-side">
-  {% with one=page.chosen %}
+  {% if page.chosen %}{% with one=page.chosen %}
   <section class="ttr-card rqd-pane" id="rqdCourse" aria-labelledby="rqdCourseName">
     <h2 id="rqdCourseName"><bdi dir="ltr" class="plb-cd">{{ one.code }}</bdi> {{ one.name }}</h2>
     <p class="rqd-say rqd-say--top">{{ one.say }}</p>
@@ -165,7 +154,8 @@
     {% if one.open %}<a class="btn btn-outline-secondary" id="rqdOpen" href="{{ one.open.url }}"><span>{{ one.open.text }}</span></a>{% endif %}
     {% for line in page.seats %}<p class="rqd-from">{{ line }}</p>{% endfor %}
   </section>
-  {% endwith %}
+  {% endwith %}{% endif %}
+  {% include "core/partials/rqd_outside.html" with outside=page.outside %}
 </div>
 {% endif %}
 {% if department and page.advisors %}

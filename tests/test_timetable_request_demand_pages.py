@@ -473,6 +473,52 @@ def test_a_course_of_another_college_says_how_many_seats_are_short(sent):
     assert rows(vice_dean()) == [f"{college} 3"]
 
 
+def the_others(page: Page) -> list[str]:
+    return [one.words for one in page.section_of("rqdOutside").all("li")]
+
+
+def test_a_department_reads_which_courses_of_others_its_students_want(sent):
+    """They wait for them as for its own courses. Without them a page would say that students wait
+    and that no course is asked for."""
+    page = read(head())
+    others = page.section_of("rqdOutside")
+    assert others.words == (
+        "Other courses our students ask for Taught by another department or college. Only the"
+        " department's own students are counted. MATH101 MATH101 IN THE PLAN 1"
+    )
+    assert others.links == {"MATH101": f"{LIST}?tab=open&department=CS&course=MATH101"}
+
+    page = read(somebody("aids", role("head", of("AIDS"))))
+    assert "None of these courses is asked for now." in page.root.words
+    # Student 8 alone is counted, and the seats are short for all who want in.
+    assert the_others(page) == ["CS323 ALGORITHMS Seats short: 4 1"]
+    assert page.section_of("rqdOutside").links == {
+        "CS323": f"{LIST}?tab=open&department=AIDS&course=CS323"
+    }
+
+    # A course of its own is in its own list, and a reader from elsewhere has other words.
+    page = read(vice_dean(), department="IS")
+    assert [row[0] for row in page.cells("rqdCourses")] == ["IS301 IS301 IN THE PLAN"]
+    assert the_others(page) == ["CS323 ALGORITHMS Seats short: 4 1"]
+    assert page.section_of("rqdOutside").words.startswith("Other courses its students ask for ")
+    # Whoever has the women alone reads the seats of the women.
+    page = read(somebody("women", role("head", of("IS", "F"))))
+    assert the_others(page) == ["CS323 ALGORITHMS Seats short: 2 1"]
+
+
+def test_the_seats_are_explained_once_wherever_their_number_stands(sent):
+    readers = [head(), somebody("aids", role("head", of("AIDS"))), vice_dean()]
+    for page in map(read, readers):
+        assert page.root.words.count("Seats: the numbers on file here.") == 1
+        assert page.root.words.count("Seats short in a section: those who want in") == 1
+
+
+def test_without_a_course_of_others_there_is_no_heading_for_them(sent):
+    TimetableRequest.objects.filter(student_id=NO + 5).delete()
+    page = read(head())
+    assert page.part("rqdOutside") is None and page.part("rqdCourse") is not None
+
+
 def test_a_department_of_the_college_counts_its_own_requests_alone(sent):
     """Student 7 of Computer Science took a request back."""
     client = vice_dean()
@@ -980,13 +1026,16 @@ def test_a_long_table_says_how_many_rows_more_there_are(many):
         "3 more courses": f"{SUMS}?all=1#rqdCourses",
         "2 more sections": f"{SUMS}?all=1#rqdCourse",
         "2 more advisors": f"{SUMS}?all=1#rqdAdvisors",
+        "2 more courses": f"{SUMS}?all=1#rqdOutside",
     }
+    assert len(the_others(page)) == pages.MOST_OUTSIDE == 6
     assert more.items() <= page.root.links.items()
 
     whole_page = read(client, all="1")
     assert len(whole_page.table("rqdCourses")) == 12
     assert len(whole_page.table("rqdCourseName")) == 9
     assert len(whole_page.table("rqdAdvisors")) == 12
+    assert len(the_others(whole_page)) == 8
     assert not [words for words in whole_page.root.links if " more " in words]
     # The same numbers, and the other rows open with all of them still there.
     assert whole_page.figures == page.figures
@@ -995,6 +1044,7 @@ def test_a_long_table_says_how_many_rows_more_there_are(many):
     # Each of the links keeps the course that stands open.
     other = read(client, course="CS305")
     assert other.root.links["3 more courses"] == f"{SUMS}?course=CS305&all=1#rqdCourses"
+    assert other.root.links["2 more courses"] == f"{SUMS}?course=CS305&all=1#rqdOutside"
     assert other.says("rqdCourseName").startswith("CS305")
 
 
@@ -1047,6 +1097,16 @@ def the_way(page: Page) -> dict[str, int]:
     return lines
 
 
+def the_others_opened(page: Page) -> dict[str, int]:
+    """The courses that others teach: where each leads, and how many ask for it."""
+    if page.part("rqdOutside") is None:
+        return {}
+    return {
+        row.all("a")[0].attributes["href"]: int(row.words.split()[-1])
+        for row in page.section_of("rqdOutside").all("li")
+    }
+
+
 READERS = {
     "the-superuser": (),
     "vice-dean": (role("vice_dean", whole()),),
@@ -1075,8 +1135,7 @@ def test_each_number_opens_the_requests_it_counted(settings, advisors, who):
     departments = first.cells("rqdDepartments")
     if departments:
         assert sum(int(row[1]) for row in departments) == int(first.figures["waiting"][0])
-        for row in first.section_of("rqdOutside").all("li"):
-            numbers[row.all("a")[0].attributes["href"]] = int(row.words.split()[-1])
+        numbers |= the_others_opened(first)
         numbers |= the_way(first)
     waiting = {row[0]: row[1] for row in departments}
     links = first.section_of("rqdDepartments").links if departments else {"": f"{SUMS}?"}
@@ -1084,6 +1143,7 @@ def test_each_number_opens_the_requests_it_counted(settings, advisors, who):
         page = read(client, url=f"{address}&all=1")
         assert page.figures["waiting"][0] == waiting.get(name, page.figures["waiting"][0])
         numbers |= the_way(page)
+        numbers |= the_others_opened(page)
         advised = page.table("rqdAdvisors")
         on_them = [int(row.all("td")[0].words) for row in advised]
         assert sum(on_them) == int(page.figures["waiting"][0])

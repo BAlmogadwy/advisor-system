@@ -138,6 +138,15 @@ STRINGS: Mapping[str, tuple[str, str]] = {
         "More seats here need a word with the other college.",
         "زيادة المقاعد هنا تحتاج إلى التواصل مع الكلية الأخرى.",
     ),
+    "others_ours": ("Other courses our students ask for", "مقررات أخرى يطلبها طلابنا"),
+    "others_department": (
+        "Other courses its students ask for",
+        "مقررات أخرى يطلبها طلاب القسم",
+    ),
+    "others_note": (
+        "Taught by another department or college. Only the department's own students are counted.",
+        "يدرّسها قسم آخر أو كلية أخرى، والعدد هنا لطلاب القسم وحدهم.",
+    ),
     # One course and its sections
     "asked": ("Asked for by {students}.", "يطلبه {students}."),
     "asked_short": (
@@ -254,16 +263,16 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     "on_student": staff_copy.STATUS[Status.NEEDS_INFORMATION],
     "from_section": ("from {section}", "من {section}"),
     "together_yours": (
-        "{course} is in the requests of {students} of yours. Open it in the portal once and"
-        " answer them together.",
-        "المقرر {course} وارد في طلبات {students} من طلابك. ويمكن فتحه في البوابة مرة واحدة والرد"
-        " عليهم معًا.",
+        "{course} is in the requests of {students} of yours. Open it in the portal once, then"
+        " answer each request on its page.",
+        "المقرر {course} وارد في طلبات {students} من طلابك. ويمكن فتحه في البوابة مرة واحدة، ثم"
+        " الرد على كل طلب في صفحته.",
     ),
     "together": (
-        "{course} is in the requests of {students}. Open it in the portal once and answer them"
-        " together.",
-        "المقرر {course} وارد في طلبات {students}. ويمكن فتحه في البوابة مرة واحدة والرد عليهم"
-        " معًا.",
+        "{course} is in the requests of {students}. Open it in the portal once, then answer each"
+        " request on its page.",
+        "المقرر {course} وارد في طلبات {students}. ويمكن فتحه في البوابة مرة واحدة، ثم الرد على كل"
+        " طلب في صفحته.",
     ),
     "list_elsewhere": (
         "Still open for another term, and shown only by student: {requests}.",
