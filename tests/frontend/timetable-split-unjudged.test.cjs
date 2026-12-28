@@ -44,6 +44,24 @@ const press = async (h, button, why, { said = SAID.en, notice } = {}) => {
   assert.deepEqual([id, told(h), strip(h)], [10, ['warning', notice || moved, said[why]], `${moved} ${said[why]}`]);
 };
 
+/* On the table: pressed twice (the first press shows what the move would mean), or dragged there. The
+   keyboard puts a class down as a drag does (timetable-split-keys.test.cjs). */
+const cellAt = (h, day, start) => h.$(`.tws-pane .cell[data-day="${day}"][data-start="${start}"]`);
+const pressed = async (h, _id, day, start) => { for (const _ of [1, 2]) await h.click(cellAt(h, day, start)); };
+const dragged = async (h, id, day, start) => {
+  const data = {}, dataTransfer = { setData: (type, text) => { data[type] = text; }, getData: type => data[type] };
+  const fire = (type, node) => node.dispatchEvent(Object.assign(new h.w.Event(type, { bubbles: true, cancelable: true }), { dataTransfer }));
+  const card = h.card(id);
+  fire('dragstart', card);
+  await h.rest();
+  fire('drop', cellAt(h, day, start));
+  fire('dragend', card);
+  await h.rest();
+};
+// The moves that it sends, and what the page says then.
+const madeBy = async (h, make) => { const before = moves(h).length; await make(); return [moves(h).slice(before), told(h), strip(h)]; };
+const noteOf = time => `${SAID.en.moved[time]} ${SAID.en.time}`;
+
 for (const [language, said] of Object.entries(SAID)) {
   test(`${language}: a move that could not be fully checked is made, and before and after it the page says so, and why`, async t => {
     const h = await page(t, language);
@@ -155,38 +173,58 @@ test('a suggested move that is made on the table has its note as well, and no ot
   const h = await page(t);
   only10(h);
   h.on(ANALYSE, TOO_LATE);
-  const made = () => [moves(h).at(-1), told(h), strip(h)];
-  const noted = time => `${SAID.en.moved[time]} ${SAID.en.time}`;
-  // The time that is offered says "Confirm" there: one press. One's own is previewed by the first press.
+  // The time that is offered says "Confirm" there: one press is enough.
   const confirm = () => h.click('.tws-pane .cell.assist-preview');
-  const own = async (day, start) => { for (const _ of [1, 2]) await h.click(`.tws-pane .cell[data-day="${day}"][data-start="${start}"]`); };
+  const back = async () => { await h.w.doUndo(); await h.rest(); };
   // Not offered, though the analysis could not judge it either. (The queue has not been drawn yet.)
   await h.tab('selection');
-  await guide(h);
-  assert.deepEqual([offer(h), lines(h)], [OFFERED, [SAID.en.time]]);
-  await own('TUE', '14:30');
-  assert.deepEqual(made(), [[10, 'TUE', '14:30'], ['success', 'Moved'], '']);
-  await guide(h);
-  await confirm();
-  assert.deepEqual(made(), [[10, 'MON', '10:30'], ['warning', 'Moved', SAID.en.time], noted('MON 10:30')]);
+  for (const moved of [pressed, dragged]) {
+    await guide(h);
+    assert.deepEqual([offer(h), lines(h)], [OFFERED, [SAID.en.time]]);
+    assert.deepEqual(await madeBy(h, () => moved(h, 10, 'TUE', '14:30')), [[[10, 'TUE', '14:30']], ['success', 'Moved'], '']);
+    await back();
+  }
+  for (const make of [confirm, () => dragged(h, 10, 'MON', '10:30')]) {
+    await guide(h);
+    assert.deepEqual(await madeBy(h, make), [[[10, 'MON', '10:30']], ['warning', 'Moved', SAID.en.time], noteOf('MON 10:30')]);
+    await back();
+  }
   await h.tab('issues');
   await h.click('.tws-fix-preview');
   h.validation = { critical_count: 1 };
-  await confirm();
-  assert.deepEqual(made(), [[10, 'TUE', '14:30'], ['warning', 'Moved with 1 conflict(s)', SAID.en.time], noted('TUE 14:30')]);
+  assert.deepEqual(await madeBy(h, confirm), [[[10, 'MON', '10:30']], ['warning', 'Moved with 1 conflict(s)', SAID.en.time], noteOf('MON 10:30')]);
   // Offered to this class, but not to the other one that goes there.
   h.validation = {};
   await h.tab('issues');
-  assert.match(texts(h, '.tws-fix-main').join(), /^\S+ CS112 S1 MON 10:30-11:45$/);
+  assert.match(texts(h, '.tws-fix-main').join(), /^\S+ CS112 S1 TUE 14:30-15:45$/);
   await h.click(h.card(12));
-  await own('MON', '10:30');
-  assert.deepEqual(made(), [[12, 'MON', '10:30'], ['success', 'Moved'], '']);
+  assert.deepEqual(await madeBy(h, () => pressed(h, 12, 'TUE', '14:30')), [[[12, 'TUE', '14:30']], ['success', 'Moved'], '']);
   // A guided fix may also offer a room, and no time.
   await guide(h, ACTIONS[4]);
   await h.click(h.card(14));
   assert.equal(box(h)[0], 'ready');
-  await own('THU', '14:45');
-  assert.deepEqual(made(), [[14, 'THU', '14:45'], ['success', 'Moved'], '']);
+  assert.deepEqual(await madeBy(h, () => pressed(h, 14, 'THU', '14:45')), [[[14, 'THU', '14:45']], ['success', 'Moved'], '']);
+});
+
+test('two sections that move together have the note of the one that is suggested', async t => {
+  const h = await page(t);
+  only10(h);
+  h.on(ANALYSE, TOO_LATE);
+  // Chosen on the table, a class takes another section of its course along, to the time beside it.
+  Object.assign(placed(h, 12), { course_code: 'CS112', section: 'S2' });
+  await h.w.loadAndRenderPane(0);
+  const together = async () => {
+    await h.tab('issues');
+    assert.match(texts(h, '.tws-fix-main').join(), /^\S+ CS112 S1 MON 10:30-11:45$/);
+    await h.click(h.card(10));
+    return madeBy(h, () => pressed(h, 10, 'MON', '10:30'));
+  };
+  const BOTH = [[10, 'MON', '10:30'], [12, 'MON', '09:00']];
+  // The second one is refused: the first one is taken back, and nothing is left to say of it.
+  h.on(/\/placements\/12\/move\/$/, NO_ANSWER);
+  assert.deepEqual(await together(), [[...BOTH, [10, 'SUN', '09:00']], ['error', 'Bundle move failed; first section was restored.'], '']);
+  h.answers.shift();
+  assert.deepEqual(await together(), [BOTH, ['warning', 'Bundled back-to-back move: CS112 S1 + CS112 S2', SAID.en.time], noteOf('MON 10:30')]);
 });
 
 // Moves of the queue, each with its note.

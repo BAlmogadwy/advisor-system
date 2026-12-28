@@ -4681,8 +4681,8 @@ async function movePlacementToSlot({
   // suppression applied to routine success toasts. Only a rollback leg sets
   // this false, since it restores the prior position and already reports an error.
   reportBackstop = true,
-  // A suggested move that could not be fully checked: what to say of it.
-  unjudged = '',
+  // The suggested move that this write is part of, if it could not be fully checked.
+  unjudgedMove = null,
 }) {
   const located = findPlacement(placementId);
   if (!located) { notify.error(IS_AR ? 'تعذر تحديد الموقع' : 'Source placement not found'); return null; }
@@ -4733,15 +4733,15 @@ async function movePlacementToSlot({
     S.redoStack = [];
     updateUndoRedoButtons();
   }
-  if (unjudged) keepUnjudgedMove({ placementId, day, start, end, unjudged });
+  if (unjudgedMove) keepUnjudgedMove(unjudgedMove);
 
   const v = data.validation || {};
   if (notifyResult) {
     const conflicts = manualConflictCount(v);
     if (conflicts > 0) {
-      notify.warning(IS_AR ? `تم النقل مع ${conflicts} تعارض` : `Moved with ${conflicts} conflict(s)`, unjudged);
+      notify.warning(IS_AR ? `تم النقل مع ${conflicts} تعارض` : `Moved with ${conflicts} conflict(s)`, unjudgedMove?.unjudged);
     } else {
-      sayMoveMade(T.moveOk, unjudged);
+      sayMoveMade(T.moveOk, unjudgedMove?.unjudged);
     }
   }
   // OUTSIDE the notifyResult gate on purpose. That gate suppresses the routine
@@ -4812,6 +4812,8 @@ async function applyCandidateMove({ placementId, targetPaneIdx, sourcePaneIdx, c
     new_end: pair.end,
     new_room: pair.companion.room || '',
   } : null;
+  // With both writes: each takes away the note of the move before it.
+  const unjudgedMove = unjudged ? { placementId, day: firstMove.new_day, start: firstMove.new_start, end: firstMove.new_end, unjudged } : null;
   const first = await movePlacementToSlot({
     placementId,
     targetPaneIdx,
@@ -4824,7 +4826,7 @@ async function applyCandidateMove({ placementId, targetPaneIdx, sourcePaneIdx, c
     clearAssist: !pair,
     notifyResult: !auto && !pair,
     recordUndo: !pair,
-    unjudged,
+    unjudgedMove,
   });
   if (!first) return null;
 
@@ -4840,6 +4842,7 @@ async function applyCandidateMove({ placementId, targetPaneIdx, sourcePaneIdx, c
       clearAssist: true,
       notifyResult: false,
       recordUndo: false,
+      unjudgedMove,
     });
     if (!second) {
       await movePlacementToSlot({
@@ -4866,9 +4869,9 @@ async function applyCandidateMove({ placementId, targetPaneIdx, sourcePaneIdx, c
     S.undoStack.push({ type: 'bundle_move', moves: [firstMove, secondMove], label: bundleLabel });
     S.redoStack = [];
     updateUndoRedoButtons();
-    notify.success(auto
+    sayMoveMade(auto
       ? `${IS_AR ? 'تم نقل الحزمة' : 'Bundled move applied'}: ${bundleLabel}`
-      : `${IS_AR ? 'تم نقل الحزمة' : 'Bundled back-to-back move'}: ${bundleLabel}`);
+      : `${IS_AR ? 'تم نقل الحزمة' : 'Bundled back-to-back move'}: ${bundleLabel}`, unjudged);
   }
   return first;
 }
@@ -5208,6 +5211,7 @@ async function onCellDrop(paneIdx, cell, e) {
     day,
     start,
     end,
+    unjudged: suggestedUnjudged(payload.placement_id, moveTime({ day, start })),
   });
 }
 
@@ -6329,8 +6333,8 @@ function sayUnjudged() {
   document.querySelectorAll('.tws-unjudged').forEach(line => { line.textContent = unjudgedSaid(line.dataset.placementId, line.dataset.time); });
 }
 
-/* The same of a move that is made on the table, if it is one that the page suggests: its cell
-   says "Confirm" there. Any other is the planner's own. */
+/* The same of a move that is made on the table (pressed, dragged or with the keys), if it is one
+   that the page suggests. Any other is the planner's own. */
 function suggestedUnjudged(placementId, time) {
   const suggested = [...RP.fixQueue.items, RP.builder.resolver].some(offer => offer?.candidate
     && String(offer.placementId) === String(placementId) && moveTime(offer.candidate) === time);
