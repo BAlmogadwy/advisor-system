@@ -8,7 +8,7 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { ACTIONS, answerTo, NO_ANSWER, placed } = require('./split-page-server.cjs');
-const { ANALYSE, ANALYSED, analysis, box, fix, helping, moves, NO_ROOM, NOTHING, notSolved, offer, OFFERED, only10, outcomesOf, page, ROOM_TAKEN, texts } = require('./split-offers.cjs');
+const { ANALYSE, ANALYSED, analysis, box, BUILDING, fix, giveAll, helping, moves, NO_ROOM, NOTHING, notSolved, offer, OFFERED, only10, outcomesOf, page, ROOM_TAKEN, texts } = require('./split-offers.cjs');
 
 const FULL = 'This move could not be fully checked', FULL_AR = 'تعذّر فحص هذه النقلة فحصاً كاملاً';
 const SAID = {
@@ -151,6 +151,44 @@ test('a move whose class is first analysed at the press has its note, also with 
   assert.equal(h.S.selectedPlacementId, 12);
 });
 
+test('a suggested move that is made on the table has its note as well, and no other one', async t => {
+  const h = await page(t);
+  only10(h);
+  h.on(ANALYSE, TOO_LATE);
+  const made = () => [moves(h).at(-1), told(h), strip(h)];
+  const noted = time => `${SAID.en.moved[time]} ${SAID.en.time}`;
+  // The time that is offered says "Confirm" there: one press. One's own is previewed by the first press.
+  const confirm = () => h.click('.tws-pane .cell.assist-preview');
+  const own = async (day, start) => { for (const _ of [1, 2]) await h.click(`.tws-pane .cell[data-day="${day}"][data-start="${start}"]`); };
+  // Not offered, though the analysis could not judge it either. (The queue has not been drawn yet.)
+  await h.tab('selection');
+  await guide(h);
+  assert.deepEqual([offer(h), lines(h)], [OFFERED, [SAID.en.time]]);
+  await own('TUE', '14:30');
+  assert.deepEqual(made(), [[10, 'TUE', '14:30'], ['success', 'Moved'], '']);
+  await guide(h);
+  await confirm();
+  assert.deepEqual(made(), [[10, 'MON', '10:30'], ['warning', 'Moved', SAID.en.time], noted('MON 10:30')]);
+  await h.tab('issues');
+  await h.click('.tws-fix-preview');
+  h.validation = { critical_count: 1 };
+  await confirm();
+  assert.deepEqual(made(), [[10, 'TUE', '14:30'], ['warning', 'Moved with 1 conflict(s)', SAID.en.time], noted('TUE 14:30')]);
+  // Offered to this class, but not to the other one that goes there.
+  h.validation = {};
+  await h.tab('issues');
+  assert.match(texts(h, '.tws-fix-main').join(), /^\S+ CS112 S1 MON 10:30-11:45$/);
+  await h.click(h.card(12));
+  await own('MON', '10:30');
+  assert.deepEqual(made(), [[12, 'MON', '10:30'], ['success', 'Moved'], '']);
+  // A guided fix may also offer a room, and no time.
+  await guide(h, ACTIONS[4]);
+  await h.click(h.card(14));
+  assert.equal(box(h)[0], 'ready');
+  await own('THU', '14:45');
+  assert.deepEqual(made(), [[14, 'THU', '14:45'], ['success', 'Moved'], '']);
+});
+
 // Moves of the queue, each with its note.
 const noted = async t => {
   const h = await page(t);
@@ -170,9 +208,17 @@ test('the note stays on Issues and Selection, but not beside another guided fix'
   h.w.toggleRpanel(true);
   await h.click('#twsPlanLens [data-plan="AI"]');
   assert.equal(strip(h), note);
+  // It gives way only to one that has a move to offer.
   h.on(ANALYSE, ANALYSED);
-  h.on(outcomesOf(13), helping({ 'WED 14:30': 3 }));
-  await guide(h, { ...ACTIONS[1], placement_ids: [13] });
+  const another = { ...ACTIONS[1], placement_ids: [13] };
+  h.on(outcomesOf(13), NOTHING);
+  await guide(h, another);
+  assert.deepEqual([box(h)[0], strip(h)], ['warn', note]);
+  h.RP.fixQueue.cache = {};
+  const times = h.hold(outcomesOf(13));
+  await guide(h, another);
+  assert.deepEqual([box(h), strip(h)], [BUILDING, note]);
+  await giveAll(h, times, helping({ 'WED 14:30': 3 }));
   assert.deepEqual([box(h)[0], lines(h), strip(h)], ['ready', [''], '']);
   // With the last issue the queue is gone, but not the note.
   h.on(/\/conflicts\/$/, {});

@@ -22,9 +22,9 @@ All of this is about the timetable split view (#456).
 - **The page says when a move could not be fully checked.** The analysis cannot judge every move:
   there are too many students, there is no time left, or no room. Such a move is still made, for
   what the server has said it does to the students. A line on the offer says so as soon as the page
-  knows it. After "Apply" the message is a warning with the reason, and the same words stay above
-  the tabs "Issues" and "Selection" until the timetable changes again. A move that was checked has
-  no such note.
+  knows it. When the move is made, the message is a warning with the reason, and the same words
+  stay above the tabs "Issues" and "Selection" until the timetable changes again. A move that was
+  checked has no such note.
 - **The guided fix no longer says no too early.** It says "Building a guided fix..." until the
   exact analysis of the class is back, and the fix queue waits for it, too. Then the answer comes,
   also when the analysis failed. A time where the analysis finds that somebody would lose a course

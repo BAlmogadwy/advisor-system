@@ -4739,9 +4739,9 @@ async function movePlacementToSlot({
   if (notifyResult) {
     const conflicts = manualConflictCount(v);
     if (conflicts > 0) {
-      notify.warning(IS_AR ? `تم النقل مع ${conflicts} تعارض` : `Moved with ${conflicts} conflict(s)`);
+      notify.warning(IS_AR ? `تم النقل مع ${conflicts} تعارض` : `Moved with ${conflicts} conflict(s)`, unjudged);
     } else {
-      notify.success(T.moveOk);
+      sayMoveMade(T.moveOk, unjudged);
     }
   }
   // OUTSIDE the notifyResult gate on purpose. That gate suppresses the routine
@@ -5026,6 +5026,7 @@ function previewSelectedMoveToSlot(paneIdx, cell) {
       day,
       start,
       end,
+      unjudged: suggestedUnjudged(S.selectedPlacementId, moveTime({ day, start })),
     }).finally(() => {
       if (S.slotAssist.pendingMove) S.slotAssist.pendingMove.applying = false;
     });
@@ -6328,9 +6329,17 @@ function sayUnjudged() {
   document.querySelectorAll('.tws-unjudged').forEach(line => { line.textContent = unjudgedSaid(line.dataset.placementId, line.dataset.time); });
 }
 
+/* The same of a move that is made on the table, if it is one that the page suggests: its cell
+   says "Confirm" there. Any other is the planner's own. */
+function suggestedUnjudged(placementId, time) {
+  const suggested = [...RP.fixQueue.items, RP.builder.resolver].some(offer => offer?.candidate
+    && String(offer.placementId) === String(placementId) && moveTime(offer.candidate) === time);
+  return suggested ? unjudgedSaid(placementId, time) : '';
+}
+
 /* After the press it is said with the notice that the move is made. That is gone in seconds,
    so it stays above the tabs where such moves are made, too: until the timetable changes, and
-   while the class stands there. An offer on the screen speaks for itself. */
+   while the class stands there. A guided fix on the screen speaks for itself. */
 function sayMoveMade(text, unjudged) {
   if (unjudged) notify.warning(text, unjudged);
   else notify.success(text);
@@ -6345,7 +6354,7 @@ function showUnjudgedMove() {
   const { placementId, day, start, end, unjudged } = RP.fixQueue.unjudgedMove || {};
   const placement = unjudged && findPlacement(placementId)?.placement;
   const shown = placement && placement.day === day && placement.start_time === start
-    && ['issues', 'selection'].includes(RP.tab) && !document.querySelector('.tws-guided-resolver');
+    && ['issues', 'selection'].includes(RP.tab) && !document.querySelector('.tws-guided-resolver.ready');
   strip.innerHTML = shown ? safeHtml`<b>${saidHtml(PAGE_WORDS.moved(placementShortLabel(placement), SPLIT_MOVE_WORDS.when(day, start, end)))}</b> ${unjudged}` : '';
 }
 
