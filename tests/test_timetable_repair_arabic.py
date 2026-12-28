@@ -7,7 +7,8 @@ reworded or added in a service would come out in English there, and nothing else
 notice. So this test collects from the source what the services can say, and asks the page.
 
 A new text counts by itself. One that the panel does not draw is left out by the name it
-is given in the answer (NAMES), or by the function that says it (FUNCTIONS).
+is given in the answer (NAMES), or by the function that says it (FUNCTIONS). A code in
+small letters looks like any key of an answer: it counts where a name of STATES holds it.
 """
 
 from __future__ import annotations
@@ -29,12 +30,14 @@ from tests.repair_panel_support import ROOT, in_node
 
 CODE = r"[A-Z][A-Z0-9]+(?:_[A-Z0-9]+)+"
 SENTENCE = r".*[A-Za-z]{2,}[,;:]? [A-Za-z0-9].*"
+STATE = r"[a-z]+(?:_[a-z0-9]+)*"
 
 
 class Speaker(NamedTuple):
     says: str = f"{CODE}|{SENTENCE}"
     #: Only these functions of the file; empty for all of them.
     functions: frozenset[str] = frozenset()
+    states: bool = True
 
 
 SPEAKERS = {
@@ -53,6 +56,7 @@ SPEAKERS = {
         functions=frozenset(
             {"tw_repair_global_plan_create_view", "tw_repair_global_plan_advance_view"}
         ),
+        states=False,
     ),
 }
 #: Parts of the answers that the panel does not draw.
@@ -68,27 +72,44 @@ FUNCTIONS = frozenset(
     " approve_global_repair_plan apply_global_repair_plan rollback_global_repair_plan"
     # The plan shows how many searches failed, and an item's own note
     " _claim_global_plan_step _global_plan_trial_apply"
-    # The scan's own choice, and settings
+    # The scan's own choice, the inner steps, and settings
     " _simulation_batch_nonselection_skip _simulation_batch_plan simulate_timetable_repair_scope"
-    " _repair_candidate_worker_plan _running_under_pytest".split()
+    " _simulation_batch_greedy_selection _run_global_plan_step _release_saved_seating"
+    " _repair_planning_scope _repair_candidate_worker_plan _running_under_pytest".split()
+)
+#: What holds a code in small letters that the panel draws. "strategy" does so in three of
+#: some twenty places: the DOM test has those.
+STATES = frozenset(
+    "status solver_status solver_strategy reason failure_reason skipped_reason name check_name"
+    " source sense risk_level candidate_loop_mode".split()
+)
+#: Codes under these names that it does not draw: whose demand was read, why a seating was
+#: not written, the last criteria of the rank, and a course that was asked for besides.
+SILENT = frozenset(
+    "current_assignment_evaluator current_assignment_unresolved explicit_or_scenario_demand"
+    " trial_apply candidate_used_persistent_assignment_source persistent_assignments_already_exist"
+    " day start_time requested_course_not_selected".split()
 )
 #: A value of a sentence for which a number does not do.
 SAMPLES = {"counts": "3 feasible / 79 candidates"}
 
 
 def _place(node: ast.AST, parents: dict[ast.AST, ast.AST]) -> tuple[str, str]:
-    """The name a text is given ("" when it is handed on as it is), and its function."""
+    """The name a text is given ("status", as an argument "status="; "" when it is handed
+    on as it is), and its function."""
     name = None
     while (up := parents.get(node)) is not None:
         if name is None:
-            if isinstance(up, ast.Dict) and node in up.values:
-                key = up.keys[up.values.index(node)]
+            if isinstance(up, ast.Dict):
+                key = up.keys[up.values.index(node)] if node in up.values else None
                 name = "" if key is None else ast.unparse(key).strip("'\"")
             elif isinstance(up, ast.Assign):
                 target = up.targets[0]
                 name = ast.unparse(target.slice if isinstance(target, ast.Subscript) else target)
                 name = name.strip("'\"")
-            elif isinstance(up, ast.keyword | ast.Call | ast.Return):
+            elif isinstance(up, ast.keyword):
+                name = f"{up.arg}="
+            elif isinstance(up, ast.Call | ast.Return | ast.Compare):
                 name = ""
         if isinstance(up, ast.FunctionDef):
             return name or "", up.name
@@ -101,8 +122,8 @@ def _texts(path: str, speaker: Speaker) -> Iterator[str]:
     parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
     for node in ast.walk(tree):
         up = parents.get(node)
-        if isinstance(up, ast.Expr | ast.JoinedStr | ast.FormattedValue):
-            continue  # a docstring, or a part of a sentence with values
+        if isinstance(up, ast.Expr | ast.JoinedStr | ast.FormattedValue | ast.Subscript):
+            continue  # a docstring, a part of a sentence with values, or a key
         if isinstance(node, ast.JoinedStr):
             text = "".join(
                 part.value
@@ -115,11 +136,15 @@ def _texts(path: str, speaker: Speaker) -> Iterator[str]:
         else:
             continue
         name, function = _place(node, parents)
+        if function in FUNCTIONS or (speaker.functions and function not in speaker.functions):
+            continue
+        if re.fullmatch(speaker.says, text) and name not in NAMES:
+            yield text
         if (
-            re.fullmatch(speaker.says, text)
-            and name not in NAMES
-            and function not in FUNCTIONS
-            and (not speaker.functions or function in speaker.functions)
+            speaker.states
+            and re.fullmatch(STATE, text)
+            and name.rstrip("=") in STATES
+            and text not in SILENT
         ):
             yield text
 
@@ -147,7 +172,7 @@ def _states() -> Iterator[str]:
 def test_the_arabic_page_says_in_arabic_what_the_repair_services_say() -> None:
     spoken = {text for path, speaker in SPEAKERS.items() for text in _texts(path, speaker)}
     said = sorted(spoken | set(_events()) | set(_states()))
-    assert len(said) > 200, "the services' texts were not found"
+    assert len(said) > 300, "the services' texts were not found"
     answers = in_node(
         "const { w } = panel.load('ar'); return given.map(text => w.repairSaid(text));", said
     )
