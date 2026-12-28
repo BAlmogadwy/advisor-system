@@ -7,31 +7,12 @@ and how each change was checked. How a change gets online is in
 
 ## Waiting for the next release
 
-- **The system can hold two terms side by side.** The sections of the next term are loaded beside
-  those of the running one and change nothing of it. A change of term is two settings on the DB
-  Admin page, weeks apart: first the term that is planned, and when its classes start, the term that
-  runs. In between, a student's home page has the week of each term, and the planners, the
-  suggestions, "Missing High Priority" and the forecasts are for the next term: they count what is
-  being studied as done until its result is in. An exam timetable always reads the students of its
-  own term. The AI adviser says which term it speaks of, also while only one is on file, and its
-  answer is held against that term before it is sent. The students' registrations go online one
-  term at a time. The steps, their order and the way back are in
-  [docs/CHANGE-OF-TERM.md](docs/CHANGE-OF-TERM.md) (migrations `0100` and `0101`,
-  ADR-024, #440).
-- **Sections Import reads the portal's page of a second term.** The portal prints the term's name
-  stretched (الثــــــاني) there, and the page was refused as one that does not say its term (#443).
-- **Repair in the split view: "Lectures only" works from a lab, too.** "Analyse move" looks for new
-  times for the section's lectures and leaves the lab where it is; before, it ended in "Repair
-  analysis failed". The times that the board offers for a selected lab are the lab's own, also while
-  the panel stands on "Lectures only". Each time on the board now shows the best of its options, and
-  before one is applied the question names every class that moves (#442).
-- **Rollback of a repair that moved two lectures.** When one lecture had taken the time the other
-  one left, Rollback could end in an error and the move stayed. Apply could end the same way (#442).
+Nothing yet.
 
-## 21 to 27 December 2026
+## 21 to 28 December 2026
 
-All of this is online since release **T1227** (27 December 2026, commit `b3004989`, last
-migration `0099`).
+All of this is online since release **C1228** (28 December 2026, commit `8c9bca7f`, last
+migration `0101`).
 
 ### For students
 
@@ -107,6 +88,13 @@ migration `0099`).
 
 ### For timetables
 
+- **Repair in the split view: "Lectures only" works from a lab, too.** "Analyse move" looks for new
+  times for the section's lectures and leaves the lab where it is; before, it ended in "Repair
+  analysis failed". The times that the board offers for a selected lab are the lab's own, also while
+  the panel stands on "Lectures only". Each time on the board now shows the best of its options, and
+  before one is applied the question names every class that moves (#442).
+- **Rollback of a repair that moved two lectures.** When one lecture had taken the time the other
+  one left, Rollback could end in an error and the move stayed. Apply could end the same way (#442).
 - **Start one class a few minutes off its slot.** "Change time" (or T) on a class of the timetable
   workspace or its split view gives it another start, alone or with its section's other classes at
   that time. The end moves with it, so the class keeps its length. Before it is saved, the window
@@ -136,6 +124,19 @@ migration `0099`).
 
 ### For the administrator
 
+- **The system can hold two terms side by side.** The sections of the next term are loaded beside
+  those of the running one and change nothing of it. A change of term is two settings on the DB
+  Admin page, weeks apart: first the term that is planned, and when its classes start, the term that
+  runs. In between, a student's home page has the week of each term, and the planners, the
+  suggestions, "Missing High Priority" and the forecasts are for the next term: they count what is
+  being studied as done until its result is in. An exam timetable always reads the students of its
+  own term. The AI adviser says which term it speaks of, also while only one is on file, and its
+  answer is held against that term before it is sent. The students' registrations go online one
+  term at a time. The steps, their order and the way back are in
+  [docs/CHANGE-OF-TERM.md](docs/CHANGE-OF-TERM.md) (migrations `0100` and `0101`,
+  ADR-024, #440).
+- **Sections Import reads the portal's page of a second term.** The portal prints the term's name
+  stretched (الثــــــاني) there, and the page was refused as one that does not say its term (#443).
 - **Open the student pages as any student**, without an emailed code, to test the site before the
   term begins. Only for the superusers that `STUDENT_TEST_SIGN_IN_USERS` names; empty, as it is
   by default, the page does not exist. What is saved or sent there is kept in the student's name.
@@ -170,6 +171,8 @@ migration `0099`).
 
 ### Still open
 
+- The next term, 1448/2, is not on file yet. It needs the college's two pages of the portal, men and
+  women, then the steps of [docs/CHANGE-OF-TERM.md](docs/CHANGE-OF-TERM.md).
 - The registrar's page has to be uploaded on the live Sections Import page. Until then no section
   is marked as closed there.
 - The Telegram adviser is built and tested, and switched off online.

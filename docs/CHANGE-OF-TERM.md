@@ -30,9 +30,9 @@ Classes of 1448/2 start after the break. **Confirm the day with the owner**: it 
 
 ## Before step 1
 
-1. The program with ADR-024 is online, released while 1448/1 is the only term on file. Its
-   migrations `0100` and `0101` write "1448/1" on every real section, so look at the running term
-   on DB Admin → System Defaults **before** the release: it must say 1448 and 1.
+1. The program with ADR-024 is online. **Done: release C1228, 28 December 2026.** It had to come while
+   1448/1 was the only term on file, because its migrations `0100` and `0101` write the running term on
+   every real section.
 2. The page works as before the release. Accept the release. Going back to an older program is
    easy up to here, and not after step 1.
 3. A fresh backup, online and locally. The pages of step 1 ask for one.
@@ -47,9 +47,12 @@ Classes of 1448/2 start after the break. **Confirm the day with the owner**: it 
 Do each of these online **and** in the local database, in the same order. The local one is where the
 students' pages are read, and it can only register a student in a section it knows.
 
-1. **The sections.** Save the college's two pages of 1448/2 from the portal, one for men and one for
-   women. Upload each on **Sections Import** (`/ops/sections-import/`), read the preview, store it.
-   The page says its own term, so nothing has to be chosen. Use the same two files in both places.
+1. **The sections.** Save the college's two pages of 1448/2 from the portal (شعب المقررات لكلية), one for
+   men and one for women. Leave the **department empty** there, then the page holds the whole college.
+   In Chrome, save it as "Webpage, HTML Only". Upload each on **Sections Import**
+   (`/ops/sections-import/`), read the preview, store it. The page says its own term, so nothing has to
+   be chosen here. Use the same two files in both places. They may be uploaded again whenever the portal
+   has more sections or teachers: what is there is renewed, and a section that is not on the page stays.
 2. **Look at the counts** on DB Admin → System Defaults, under "What is on file for each term": the
    sections of 1448/2, and how many have a time. The row of 1448/1 must not have moved.
 3. **The electives.** Map the courses of each elective for 1448/2, in the "Map electives" window
