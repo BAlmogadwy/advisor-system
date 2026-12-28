@@ -16,7 +16,7 @@ from django.contrib.auth.models import User
 from django.test import override_settings
 from django.utils import timezone
 
-from core.models import AcademicAdvisor, TermSection, TimetableRequest
+from core.models import AcademicAdvisor, Student, TermSection, TimetableRequest
 from tests.access_kit import college as whole
 from tests.access_kit import department, person, role
 from tests.live_server_idle import live_server_paused
@@ -188,6 +188,28 @@ class ThePagesOfTheSumsTests(_Browsers):
                 wrong += [one for one in found if not digits.search(one)]
         self.assertEqual(self.trouble, [])
         self.assertEqual(wrong, [], "\n".join(["", *wrong]))
+
+    def test_only_a_number_that_opens_something_answers_the_mouse(self):
+        """In light and in dark: a figure of nobody must not look like a link."""
+        with live_server_paused(self.server_thread):
+            Student.objects.update(status="ACTIVE")
+        looks = "(x) => { const s = getComputedStyle(x); return [s.color, s.textDecorationLine]; }"
+        for theme in ("light", "dark"):
+            page = self._page(self.people["head"], theme=theme)
+            self._go(page, "/")
+            page.add_style_tag(content=STILL)
+            answers = {}
+            for key in ("long", "final"):
+                box = page.locator(f"#dccAsks [data-key='{key}']")
+                parts = [box.locator(".dcc-kpi-label"), box.locator("strong")]
+                page.mouse.move(0, 0)
+                before = [part.evaluate(looks) for part in parts]
+                box.hover()
+                answers[key] = [
+                    part.evaluate(looks) != was for part, was in zip(parts, before, strict=True)
+                ]
+            self.assertEqual(answers, {"long": [True, True], "final": [False, False]}, theme)
+        self.assertEqual(self.trouble, [])
 
     def test_from_the_first_page_to_the_requests_behind_a_number(self):
         for who, viewport in (("head", DESK), ("vice", PHONE)):

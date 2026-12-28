@@ -946,36 +946,25 @@ def first_page(staff: service.Staff, language: str, now: datetime) -> Row | None
 
 
 def _most_short(courses: Sequence[Course], language: str) -> SafeString | str:
-    """The course that needs seats more than any other: on one side of the college, because a new
-    section is for one side, or on both where it takes both to stand out."""
-    for by_side in (True, False):
-        short: dict[tuple[str, str], list[int]] = defaultdict(list)
-        for course in courses:
-            for one in course.sections:
-                if one.short:
-                    side = section_gender(one.label) if by_side else ""
-                    short[course.key, side].append(one.short)
-        first = sorted(short, key=lambda place: -sum(short[place]))[:2]
-        if _stands_out([sum(short[place]) for place in first]):
-            return _short_most(courses, *first[0], short[first[0]], language)
-    return ""
-
-
-def _short_most(
-    courses: Iterable[Course], key: str, side: str, short: Sequence[int], language: str
-) -> SafeString:
-    """In a sentence, which opens the sections of the course and who asks for them."""
-    course = next(one for one in courses if one.key == key)
-    address = sums_address(department=course.department, course=key) + f"#{COURSE_ANCHOR}"
+    """The course that needs seats more than any other, by the number its line on the page of sums
+    has, in a sentence that opens its sections and who asks for them. A new section is for one
+    side of the college, so that side is named where the whole need is on it."""
+    first = sorted(courses, key=lambda course: -(course.short or 0))[:2]
+    if not _stands_out([course.short or 0 for course in first]):
+        return ""
+    course = first[0]
+    address = sums_address(department=course.department, course=course.key) + f"#{COURSE_ANCHOR}"
     name: SafeString = format_html('<a href="{}">{}</a>', address, copy.bdi(course.code))
-    if side in SIDES:
+    full = [one.label for one in course.sections if one.short]
+    side, *others = {section_gender(label) for label in full}
+    if side in SIDES and not others:
         name = copy.text("with_side", language, place=name, side=copy.side_label(side, language))
     return copy.text(
         "short_most",
         language,
         course=name,
-        seats=copy.seats_text(sum(short), language),
-        sections=copy.in_sections(len(short), language),
+        seats=copy.seats_text(course.short, language),
+        sections=copy.in_sections(len(full), language),
     )
 
 

@@ -8540,10 +8540,11 @@ html[data-theme="dark"] .plb-req[aria-pressed="true"] { background: rgba(46,201,
 }
 .dcc-kpis > .dcc-kpi:first-child { border-inline-start: 0; padding-inline-start: 0; }
 /* No lift on hover: nothing is floating, so there is nothing to lift. The rule
-   the figure already sits against is what responds. */
-.dcc-kpi:hover { border-color: var(--teal); }
-.dcc-kpi:hover .dcc-kpi-label { color: var(--text-brand); }
-.dcc-kpi:hover strong {
+   the figure already sits against is what responds. A figure that opens nothing
+   is no link, and does not respond. */
+a.dcc-kpi:hover { border-color: var(--teal); }
+a.dcc-kpi:hover .dcc-kpi-label { color: var(--text-brand); }
+a.dcc-kpi:hover strong {
   text-decoration: underline;
   text-decoration-color: var(--teal);
   text-underline-offset: 6px;
@@ -8885,7 +8886,7 @@ html[data-theme="dark"] .dcc-empty {
    all there. */
 html[data-theme="dark"] .dcc-triage-row:hover,
 html[data-theme="dark"] .dcc-activity-row:hover { background: rgba(10,142,110,0.14); }
-html[data-theme="dark"] .dcc-kpi:hover { border-color: var(--teal); }
+html[data-theme="dark"] a.dcc-kpi:hover { border-color: var(--teal); }
 /* ── Student context sidebar ── */
 .student-ctx-sidebar { width: 280px; flex-shrink: 0; transition: transform 0.25s var(--ease), opacity 0.25s var(--ease); }
 .student-ctx-sidebar.hidden {

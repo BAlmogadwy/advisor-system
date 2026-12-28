@@ -28,7 +28,6 @@ from tests.access_kit import college as whole
 from tests.access_kit import department as of
 from tests.access_kit import person, role
 from tests.request_demand_support import (
-    ALGORITHMS,
     LIST,
     NO,
     RUNNING,
@@ -277,14 +276,9 @@ def test_it_names_no_student(sent):
 
 def test_the_course_that_needs_seats_most_is_named_and_opens_its_sections(sent):
     # 1, 2 and 8 want into M1 and 3 leaves it; 4 and 9 want into F1; no seat is free in either.
-    both = "Most seats short: CS323, 4 seats in 2 sections."
-    assert says(band(head()), "dccAsksFirst") == both
-    # A new section is for one side: that side is named as soon as it needs more than the other.
-    student(NO + 11)
-    send(NO + 11, add("CS323", "M1", **ALGORITHMS))
     for client in (head(), vice_dean()):
         (line,) = band(client).all(id="dccAsksFirst")
-        assert line.words == "Most seats short: CS323 (men), 3 seats in 1 section."
+        assert line.words == "Most seats short: CS323, 4 seats in 2 sections."
         address = line.links["CS323"]
         assert address == f"{SUMS}?department=CS&course=CS323#rqdCourse"
         page = read_page(client, address)
@@ -292,6 +286,29 @@ def test_the_course_that_needs_seats_most_is_named_and_opens_its_sections(sent):
     # Somebody who has the women's side alone reads of that side.
     line = "Most seats short: CS323 (women), 2 seats in 1 section."
     assert says(band(vice_dean("F")), "dccAsksFirst") == line
+
+
+def test_the_most_is_the_most_of_the_page_of_sums_and_one_side_is_named_for_a_need_of_one_side(
+    sent,
+):
+    # Three seats short in one section are more than CS323 needs on either side, and fewer than it
+    # needs in all, which is what its line on the page of sums says.
+    section("CS211", "M2", 20, 20, programmes=("CS",))
+    for number in (21, 22, 23):
+        student(NO + number)
+        send(NO + number, add("CS211", "M2"))
+    short = {row[0].split()[0]: row[-1] for row in read_page(head(), SUMS).cells("rqdCourses")}
+    assert short == {"CS323": "4", "CS211": "3"}
+    line = "Most seats short: CS323, 4 seats in 2 sections."
+    assert says(band(head()), "dccAsksFirst") == line
+    # As many as CS323: neither is the most. One more: all of it is on the side of the men.
+    for number, line in (
+        (24, "CS323 is asked for most: 6 students from 3 departments."),
+        (25, "Most seats short: CS211 (men), 5 seats in 1 section."),
+    ):
+        student(NO + number)
+        send(NO + number, add("CS211", "M2"))
+        assert says(band(head()), "dccAsksFirst") == line
 
 
 def test_two_courses_that_need_as_many_seats_leave_the_line_to_the_one_asked_for_most(sent):
