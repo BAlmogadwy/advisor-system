@@ -21,10 +21,12 @@ from django.views.decorators.http import require_GET, require_POST
 from .advisor_http import forbidden as _forbidden
 from .advisor_http import over_budget as _over_budget
 from .advisor_http import student_principal as _principal
+from .services import course_sections
 from .services.access.refusals import in_language
-from .services.course_detail import CourseDetailUnavailable, build_course_detail
+from .services.course_detail import KIND_COURSE, CourseDetailUnavailable, build_course_detail
 from .services.planner_drafts import DraftRejected
 from .services.rate_limit import CONVERSATION, HISTORY
+from .services.real_sections import Term
 from .services.student_planner import PlannerUnavailable
 from .sidebar_context import get_sidebar_context
 
@@ -57,6 +59,7 @@ def course_detail_view(request: HttpRequest, course_code: str) -> JsonResponse:
             principal.student_id,
             course_code,
             prefer_arabic_names=_prefer_arabic_course_names(request),
+            named_electives=True,
         )
     except CourseDetailUnavailable as exc:
         # A refusal with a sentence the student can act on, not a 500 and not a
@@ -127,7 +130,7 @@ def course_detail_page(request: HttpRequest, course_code: str):
     is a page that has no browser code at all.
     """
     principal = _principal(request)
-    if principal is None:
+    if principal is None or principal.student_id is None:
         # An HTML route, so an HTML answer. A JsonResponse here would render as a
         # line of JSON in the window where a page should be.
         raise PermissionDenied("This page is for signed-in students.")
@@ -145,6 +148,7 @@ def course_detail_page(request: HttpRequest, course_code: str):
             principal.student_id,
             course_code,
             prefer_arabic_names=_prefer_arabic_course_names(request),
+            named_electives=True,
         )
     except CourseDetailUnavailable as exc:
         return render(
@@ -153,16 +157,27 @@ def course_detail_page(request: HttpRequest, course_code: str):
             {**get_sidebar_context(request), "refusal": in_language(request, exc.words)},
             status=409,
         )
+    sections = None
+    if detail["kind"] == KIND_COURSE and detail["your_status"] != "passed":
+        sections = course_sections.of_course(
+            principal.student_id,
+            detail["program"],
+            detail["course_code"],
+            Term(detail["academic_year"], detail["term"]),
+            language="ar" if _prefer_arabic_course_names(request) else "en",
+            status=detail["your_status"],
+        )
     return render(
         request,
         "core/student_course_detail.html",
-        {**get_sidebar_context(request), "detail": detail},
+        {**get_sidebar_context(request), "detail": detail, "sections": sections},
     )
 
 
 @require_POST
 def course_to_planner_view(request: HttpRequest, course_code: str):
-    """Put ONE course into the student's plan, then redirect to the planner.
+    """Put ONE course into the student's plan, then redirect to the planner. A page that lists
+    its sections posts the ``section`` to take it in as well.
 
     Post/Redirect/Get, because the page it is posted from has no JavaScript. It
     goes through the same service as the JSON endpoints — one service, two doors —
@@ -193,7 +208,7 @@ def course_to_planner_view(request: HttpRequest, course_code: str):
     from .services.planner_drafts import DraftError, add_course
 
     try:
-        draft = add_course(principal.student_id, course_code)
+        draft = add_course(principal.student_id, course_code, request.POST.get("section"))
     except (DraftError, DraftRejected, PlannerUnavailable) as exc:
         return render(
             request,

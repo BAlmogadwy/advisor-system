@@ -141,6 +141,13 @@ test('no closed section, no list; a page of one department says so and why secti
   assert.match(one.$('impactDetails').textContent, say(/it is one department's page, so they stay\): 4/, /الصفحة لقسم واحد، فتبقى كما هي\): 4/));
 });
 
+test('the page says how many sections will have no number of free seats any more', async t => {
+  const told = async count => (await college(t, DONE, { seats_unknown: count })).$('impactDetails').textContent;
+  const line = say('sections whose free seats will not be known any more', 'شعب لن تُعرف مقاعدها الشاغرة بعد الإدخال');
+  assert.equal((await told(7)).includes(`${line}: 7`), true);
+  assert.equal((await told(0)).includes(line), false);
+});
+
 test('only the answers that were given are sent, and the open names are counted', async t => {
   const ui = await college(t, DONE);
   const [sam, kim] = ui.$('namesQuestions').querySelectorAll('select');

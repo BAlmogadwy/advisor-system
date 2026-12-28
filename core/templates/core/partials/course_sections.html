@@ -1,0 +1,14 @@
+{% comment %}
+  The sections of one course (`course_sections.folded`): those to look at first, and the others
+  behind a line of their own. The button of a line posts `to_planner`, where the student can plan
+  the course; or, with `write`, it belongs to the form of a message and puts a sentence into it.
+{% endcomment %}
+<div class="cs">
+{% include "core/partials/course_sections_lines.html" with lines=part.lines %}
+{% if part.rest %}
+<details class="cs-rest">
+  <summary>{{ part.rest_title }}</summary>
+  {% include "core/partials/course_sections_lines.html" with lines=part.rest %}
+</details>
+{% endif %}
+</div>

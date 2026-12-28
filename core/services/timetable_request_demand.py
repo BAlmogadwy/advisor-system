@@ -31,13 +31,12 @@ IT ONLY READS. No registration, section or timetable is written here.
 
 from __future__ import annotations
 
-import json
 import re
 import uuid
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import astuple, dataclass
-from datetime import date, datetime
+from datetime import datetime
 from time import time
 
 from django.core.cache import cache
@@ -46,7 +45,6 @@ from django.utils import timezone
 
 from core.models import (
     TIMETABLE_REQUEST_DONE_STATUSES,
-    AuditLog,
     Programme,
     Student,
     TimetableRequest,
@@ -95,8 +93,6 @@ UNTIMED = "UNTIMED"
 
 #: The letters of a course code where the programme of that name is written otherwise.
 _PROGRAMME_OF_LETTERS = {"CYB": "CYP"}
-#: The entry the upload of the college's page leaves in the log.
-_PAGE_UPLOADED = "sections_import.college_page"
 
 
 # ---------------------------------------------------------------------------
@@ -362,27 +358,6 @@ def _seats(term: Term, codes: Iterable[str]) -> dict[Section, Seats]:
         .filter(course_key__in=set(codes))
         .values_list("course_key", "section", "available_capacity", "registered_count", "closed")
     }
-
-
-def seats_uploaded(term: Term) -> dict[str, date]:
-    """The day the college's page of each side ('M', 'F') was last uploaded for ``term``. Only the
-    log says it: the sections themselves are also written when a student's timetable is read."""
-    found: dict[str, date] = {}
-    for stamp, details in (
-        AuditLog.objects.filter(action=_PAGE_UPLOADED, status="success")
-        .order_by("-pk")
-        .values_list("ts_utc", "details_json")[:200]
-    ):
-        try:
-            page = json.loads(details)["page"]
-            side = str(page["side"])
-            if (str(page["year"]), str(page["term"])) == term and side not in found:
-                found[side] = timezone.localdate(datetime.fromisoformat(stamp))
-        except (KeyError, TypeError, ValueError):
-            continue
-        if len(found) == 2:
-            break
-    return found
 
 
 # ---------------------------------------------------------------------------
@@ -673,6 +648,5 @@ __all__ = [
     "read",
     "refusals",
     "seats_unknown",
-    "seats_uploaded",
     "tally",
 ]

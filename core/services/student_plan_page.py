@@ -5,24 +5,30 @@ timetable changes, what it leaves out and when the student would graduate are al
 from the student's own record and the stored result of the build, so the browser never holds a
 second copy of a rule.
 
-What the page must never receive is not produced here either: no room, no teacher, no seat count
-and no other student. That a class is ONLINE is the one fact about its place that crosses, because
-it decides whether the student has to be on campus that day.
+What the page must never receive is not produced here either: no room, no teacher, no number of
+students registered and no other student. That a class is ONLINE is the one fact about its place
+that crosses, because it decides whether the student has to be on campus that day.
+
+FREE SEATS are those of the college's page, while it is new enough (`open_sections`). They are read
+each time a page is shown and never kept with a timetable, so what a build did without and what is
+full now are two things, and `why_in_none` tells them apart.
 """
 
 from __future__ import annotations
 
 import logging
-from collections.abc import Collection, Iterable, Mapping
-from typing import Any
+from collections.abc import Collection, Iterable, Mapping, Sequence
+from typing import Any, NamedTuple
 
 from core.services.class_week import (
     DAYS,
-    Meeting,
+    clash_days,
     facts_of_meetings,
+    in_week_order,
     minutes_of,
-    read_meetings,
+    read_rows,
 )
+from core.services.open_sections import OpenSections, fewest_free
 from core.services.student_helpers import (
     get_student_passed_and_studying,
     is_elective_slot,
@@ -33,7 +39,6 @@ from core.services.student_plan import (
     StudentPlan,
     codes_of,
     current_courses_will_be_done,
-    is_online,
     joined_labels,
     online_meetings,
     prerequisite_facts,
@@ -53,18 +58,19 @@ LEFT_OUT_NO_SECTION = "no_section"
 LEFT_OUT_CHOICE = "choice"
 #: Nothing rules it out by itself; it does not fit beside everything else that was asked for.
 LEFT_OUT_TOGETHER = "together"
+#: Every section it could be in is full. The student can still choose one, and ask for it.
+LEFT_OUT_FULL = "full"
+#: One that fits was full when the timetables were made, and is not any more.
+LEFT_OUT_SEAT_AGAIN = "seat_again"
 
 
-def _in_week_order(meetings: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    from core.services.student_planner import DAY_ORDER
+class LeftOut(NamedTuple):
+    """Why a course is not in a timetable."""
 
-    return sorted(
-        meetings,
-        key=lambda row: (
-            DAY_ORDER.index(row["day"]) if row["day"] in DAY_ORDER else len(DAY_ORDER),
-            row["start"],
-        ),
-    )
+    reason: str
+    #: The full sections that would fit there. The student can choose one all the same and ask
+    #: for it.
+    full_sections: tuple[int, ...] = ()
 
 
 def readable(classes: Iterable[Mapping[str, Any]]) -> bool:
@@ -141,55 +147,6 @@ def _elective_choices(program: str, academic_year: str, term: str) -> dict[str, 
     return choices
 
 
-def _sections(
-    plan: StudentPlan, codes: Collection[str], academic_year: str, term: str
-) -> dict[str, list[dict[str, Any]]]:
-    """Each course's sections this student may take in that term, by label.
-
-    Only sections whose every class has a usable day and time. The page's one promise about a
-    timetable is that no two classes clash, and a section with a missing time can be promised
-    nothing about; the build leaves the same ones out.
-    """
-    from core.services import real_sections
-    from core.services.planner_builder import meetings_complete
-    from core.services.section_programmes import filter_sections_for_program
-    from core.services.student_sections import gender_section_filter, student_gender_strict
-
-    gender = student_gender_strict(plan.student_id)
-    found: dict[str, list[dict[str, Any]]] = {}
-    for section in (
-        filter_sections_for_program(real_sections.of_term(academic_year, term), plan.program)
-        .filter(gender_section_filter(gender))
-        .prefetch_related("meetings")
-        .order_by("course_key", "section")
-    ):
-        code = normalize_code(
-            section.course_key or f"{section.course_code or ''}{section.course_number or ''}"
-        )
-        if code not in codes:
-            continue
-        meetings = list(section.meetings.all())
-        if not meetings_complete([(m.day, m.start_time, m.end_time) for m in meetings]):
-            continue
-        rows = [
-            {
-                "day": str(m.day).strip().upper()[:3],
-                "start": str(m.start_time),
-                "end": str(m.end_time),
-                "online": is_online(m.building),
-            }
-            for m in meetings
-        ]
-        found.setdefault(code, []).append(
-            {
-                "id": int(section.id),
-                "label": str(section.section or ""),
-                "meetings": _in_week_order(rows),
-            }
-        )
-    return found
-
-
 def _counted_for(plan: StudentPlan, academic_year: str, term: str) -> dict[str, str]:
     """Elective row -> the registered course the forecast already counts for it.
 
@@ -214,8 +171,9 @@ def _counted_for(plan: StudentPlan, academic_year: str, term: str) -> dict[str, 
     }
 
 
-def catalogue(plan: StudentPlan, draft: Any) -> list[dict[str, Any]]:
+def catalogue(plan: StudentPlan, draft: Any, open_to: OpenSections) -> list[dict[str, Any]]:
     """Every course the page may name: the ones to offer, the held ones and the ones asked for.
+    ``open_to`` are the sections of the draft's term that are open to its student.
 
     Recommended first, then what can be added, then by code.
     """
@@ -251,7 +209,7 @@ def catalogue(plan: StudentPlan, draft: Any) -> list[dict[str, Any]]:
     listed = (
         ((set(permitted) | recommended | unnamed) - passed - closed) | asked | set(plan.held)
     ) - {""}
-    sections = _sections(plan, listed, year, term)
+    sections = open_to.of(listed)
     # A forecast is not a registration, so an expected course is asked for like an added one.
     unregistered = listed - {code for code, course in plan.held.items() if course.registered}
     needs = prerequisite_facts(plan.student_id, plan.program, unregistered)
@@ -321,7 +279,7 @@ def class_times(
                 "online": (row.get("term_section_id"), day, start) in online,
             }
         )
-    return {code: _in_week_order(rows) for code, rows in meetings.items() if readable(rows)}
+    return {code: in_week_order(rows) for code, rows in meetings.items() if readable(rows)}
 
 
 def plan_progress(student_id: int, program: str) -> dict[str, Any] | None:
@@ -427,28 +385,13 @@ def graduation(
     }
 
 
-def _week(meetings: Iterable[Mapping[str, Any]]) -> tuple[Meeting, ...]:
-    classes = ((m["day"], m["start"], m["end"], bool(m.get("online"))) for m in meetings)
-    return read_meetings(classes)[0]
-
-
-def clash_days(
-    one: Iterable[Mapping[str, Any]], other: Iterable[Mapping[str, Any]]
-) -> tuple[str, ...]:
-    """The days on which two courses' classes overlap, in the order of the week."""
-    theirs = _week(other)
-    return tuple(
-        dict.fromkeys(DAYS[m.day] for m in _week(one) if any(m.meets(their) for their in theirs))
-    )
-
-
 def _clash(one: Iterable[Mapping[str, Any]], other: Iterable[Mapping[str, Any]]) -> bool:
     return bool(clash_days(one, other))
 
 
 def campus_facts(meetings: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
     """Days, first and last class and idle time, over the classes the student must travel to."""
-    facts = facts_of_meetings(_week(meetings))
+    facts = facts_of_meetings(read_rows(meetings))
     return {"days": [DAYS[day] for day in facts.days], **facts.row}
 
 
@@ -463,51 +406,86 @@ def _usable_sections(
     ]
 
 
+def _ruled_out(
+    code: str,
+    course: Mapping[str, Any],
+    plan: StudentPlan,
+    *,
+    no_hours_left: bool,
+    beside: Sequence[Mapping[str, Any]],
+    made_without: Collection[int],
+) -> LeftOut | None:
+    """What keeps the course out beside those classes, and None where one of its sections fits.
+
+    ``made_without`` are the sections the timetables were made without, because they were full."""
+    sections = _usable_sections(code, course, plan)
+    if not sections:
+        return LeftOut(LEFT_OUT_NO_SECTION)
+    settled = plan.settled_sections(code)
+    seated = {s["id"] for s in sections if not s["full"] or s["id"] in settled}
+    if no_hours_left:
+        return LeftOut(LEFT_OUT_LIMIT if seated else LEFT_OUT_FULL)
+    fitting = [s["id"] for s in sections if not _clash(s["meetings"], beside)]
+    if seated and not fitting:
+        return LeftOut(LEFT_OUT_CLASH)
+    if seated.isdisjoint(fitting):
+        return LeftOut(LEFT_OUT_FULL, tuple(fitting))
+    if seated.intersection(fitting) <= set(made_without):
+        return LeftOut(LEFT_OUT_SEAT_AGAIN)
+    return None
+
+
 def _why_left_out(
     code: str,
     option: Mapping[str, Any],
     meetings: list[dict[str, Any]],
     course: Mapping[str, Any],
     plan: StudentPlan,
-) -> str:
+    made_without: Collection[int],
+) -> LeftOut:
     """The reason ONE timetable does not have a course the student asked for."""
-    sections = _usable_sections(code, course, plan)
-    if not sections:
-        return LEFT_OUT_NO_SECTION
-    if int(option.get("credit_hours") or 0) + int(course["credits"]) > plan.cap:
-        return LEFT_OUT_LIMIT
-    if all(_clash(section["meetings"], meetings) for section in sections):
-        return LEFT_OUT_CLASH
-    return LEFT_OUT_CHOICE
+    hours = int(option.get("credit_hours") or 0) + int(course["credits"])
+    return _ruled_out(
+        code,
+        course,
+        plan,
+        no_hours_left=hours > plan.cap,
+        beside=meetings,
+        made_without=made_without,
+    ) or LeftOut(LEFT_OUT_CHOICE)
 
 
-def why_in_none(code: str, course: Mapping[str, Any], plan: StudentPlan) -> str:
+def why_in_none(
+    code: str,
+    course: Mapping[str, Any],
+    plan: StudentPlan,
+    made_without: Collection[int] = (),
+) -> LeftOut:
     """Why NO timetable has the course: the first thing that rules it out on its own.
 
     The builder reports that a course did not fit and no more. What the student can do about it
-    differs: drop something when the hours are used up, or let a registered course change its
-    section when it is that course's hours that are in the way.
+    differs: drop something when the hours are used up, let a registered course change its
+    section when it is that course's hours that are in the way, or choose a full section and ask
+    for it when the others are.
     """
-    sections = _usable_sections(code, course, plan)
-    if not sections:
-        return LEFT_OUT_NO_SECTION
-    if code not in plan.held:
-        staying = sum(plan.held[held].credits for held in (*plan.kept, *plan.movable))
-        if staying + int(course["credits"]) > plan.cap:
-            return LEFT_OUT_LIMIT
+    staying = sum(plan.held[held].credits for held in (*plan.kept, *plan.movable))
     meetings = held_meetings(plan)
-    kept = [meeting for held in plan.kept for meeting in meetings.get(held, [])]
-    if all(_clash(section["meetings"], kept) for section in sections):
-        return LEFT_OUT_CLASH
-    return LEFT_OUT_TOGETHER
+    return _ruled_out(
+        code,
+        course,
+        plan,
+        no_hours_left=code not in plan.held and staying + int(course["credits"]) > plan.cap,
+        beside=[meeting for held in plan.kept for meeting in meetings.get(held, [])],
+        made_without=made_without,
+    ) or LeftOut(LEFT_OUT_TOGETHER)
 
 
 def ways_in(suggestions: Iterable[Mapping[str, Any]]) -> dict[str, list[dict[str, Any]]]:
     """By course, what the student could change so that a timetable has it, the best way first.
 
     No way at all says that nothing helps. Of a course that is not here nobody knows, or a change
-    decides nothing, and the page says nothing of it. Only the portal knows which section has a
-    seat.
+    decides nothing, and the page says nothing of it. None leads into a section that was known to
+    be full; whether a seat is left in it the portal decides.
     """
     return {
         code: [
@@ -616,6 +594,7 @@ def compare_options(
     outlook: Mapping[str, Any],
     *,
     tried_for: str = "",
+    made_without: Collection[int] = (),
 ) -> list[dict[str, Any]]:
     """The timetables to choose between, the suggested one first.
 
@@ -651,6 +630,12 @@ def compare_options(
             held = plan.held.get(course["code"])
             section = joined_labels(course["labels"])
             change = _change_of(held, course["ids"], section)
+            wanted = course["ids"] - set(held.section_ids if held and held.registered else ())
+            needed = [
+                own
+                for own in (courses.get(course["code"]) or {}).get("sections") or ()
+                if own["id"] in wanted
+            ]
             rows.append(
                 {
                     "course_code": course["code"],
@@ -659,6 +644,10 @@ def compare_options(
                     "source": course["source"],
                     "change": change,
                     "from_section": held.section if held and change == "moved" else "",
+                    # Of the seats the student would need: in a section they are registered in
+                    # they have theirs. Of one that is not open to them nothing is known.
+                    "free": fewest_free(needed) if len(needed) == len(wanted) else None,
+                    "full": any(own["full"] for own in needed),
                 }
             )
         meetings = [
@@ -699,13 +688,14 @@ def compare_options(
                 "left_out": [
                     {
                         "course_code": code,
-                        "reason": _why_left_out(
+                        **_why_left_out(
                             code,
                             option,
                             meetings,
                             courses.get(code) or {"credits": 0},
                             plan,
-                        ),
+                            made_without,
+                        )._asdict(),
                         "ways": ways.get(code),
                     }
                     for code in plan.added
@@ -733,13 +723,15 @@ def compare_options(
 __all__ = [
     "LEFT_OUT_CHOICE",
     "LEFT_OUT_CLASH",
+    "LEFT_OUT_FULL",
     "LEFT_OUT_LIMIT",
     "LEFT_OUT_NO_SECTION",
+    "LEFT_OUT_SEAT_AGAIN",
     "LEFT_OUT_TOGETHER",
+    "LeftOut",
     "MAX_WAITING_ASKED",
     "campus_facts",
     "catalogue",
-    "clash_days",
     "class_times",
     "compare_options",
     "graduation",

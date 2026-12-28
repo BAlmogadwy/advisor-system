@@ -123,6 +123,7 @@
 .stp .stp-x { min-width: 36px; padding: 0; box-shadow: none; color: var(--t3); }
 .stp :is(.stp-add, .stp-x):hover { background: var(--brand-soft); color: var(--text-brand); }
 .stp-one { font-size: var(--text-xs); color: var(--t3); }
+.stp-full { font-weight: 600; color: var(--sev-warning-ink); }
 .stp :is(.stp-add, .stp-sec, .stp-x, .stp-opt, .stp-fold, .stp-more):focus-visible { outline: 2px solid var(--text-brand); outline-offset: 2px; }
 
 .stp :is(.stp-fold, .stp-more) {

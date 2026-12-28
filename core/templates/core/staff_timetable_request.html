@@ -5,8 +5,8 @@
 
 {% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-student-feedback.css' %}?v=7">
 <link rel="stylesheet" href="{% static 'css/page-staff-feedback.css' %}?v=6">
-<link rel="stylesheet" href="{% static 'css/page-student-planner.css' %}?v=5">
-<link rel="stylesheet" href="{% static 'css/page-timetable-request.css' %}?v=3">
+<link rel="stylesheet" href="{% static 'css/page-student-planner.css' %}?v=6">
+<link rel="stylesheet" href="{% static 'css/page-timetable-request.css' %}?v=4">
 {% include "core/partials/week_files.html" %}{% endblock %}
 
 {% block page_heading %}{% if student_name %}<span dir="auto">{{ student_name }}</span>{% else %}{{ t.unknown_student }}{% endif %}{% endblock %}
@@ -152,7 +152,7 @@
 <section class="ttr-card" id="ttrChecks" aria-labelledby="ttrChecksTitle">
   <h2 id="ttrChecksTitle">{{ t.checks_title }}</h2>
   <ul class="stp-checks ttr-checks" role="list">
-    {% for line in checked.problems %}<li data-r="no">{% include "core/partials/stp_icon.html" with name="warn" %}<span>{{ line }}</span></li>{% endfor %}
+    {% for line in checked.problems %}<li data-r="no">{% include "core/partials/stp_icon.html" with name="warn" %}<span>{{ line.text }}{% if line.instead %} <small class="ttr-instead">{{ line.instead }}</small>{% endif %}</span></li>{% endfor %}
     {% if checked.untimed %}<li data-r="no">{% include "core/partials/stp_icon.html" with name="info" %}<span>{{ checked.untimed }}</span></li>{% endif %}
     {% for line in checked.fine %}<li>{% include "core/partials/stp_icon.html" with name="check" weight=2.4 %}<span>{{ line }}</span></li>{% endfor %}
   </ul>

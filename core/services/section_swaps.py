@@ -20,8 +20,9 @@ or a place of work; and a course held in two sections, a lecture and its lab.
 WHAT IS PASSED OVER, because too little is on file to offer it: a section with a class at an
 unknown time; and, where a registered course would have to make room, every other section of one
 whose own times are only half known, and of an elective under the code it has in the plan (AI1),
-which does not say what course it is. While one of these could make room, nobody can say that
-nothing does (`Steps.passed_over`).
+which does not say what course it is. So is a section the caller does without, a full one in the
+student's planner. While one of these could make room, nobody can say that nothing does
+(`Steps.passed_over`).
 
 WHAT COUNTS AS BETTER. A day less on campus, or at least `CLEAR_WAITING` minutes less waiting
 between classes in the week, with neither of the two clearly worse. The first and the last class

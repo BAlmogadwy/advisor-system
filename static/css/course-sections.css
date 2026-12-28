@@ -1,0 +1,41 @@
+/* The sections of one course, a line for each (core/partials/course_sections.html): on the page of
+   a course and on the student's page of a timetable request.
+
+   Colours are tokens, which flip for the Deep Navy theme, and distances are logical, so neither
+   the dark theme nor right to left needs a rule of its own. The width of the list itself decides
+   its form, because the two pages leave it a different share of the window. */
+
+/* The heading is the code and the name of the course: on a phone it takes the lines it needs. */
+.page-header-module { overflow: visible; white-space: normal; }
+
+.cs { container: cs / inline-size; }
+.cs-list { margin: 0; padding: 0; list-style: none; }
+.cs-line {
+  display: grid; grid-template-columns: 60px minmax(0, 1fr) auto auto; gap: 4px 18px; align-items: center;
+  padding-block: 11px; border-block-start: 1px solid var(--line);
+}
+.cs-list > .cs-line:first-child { border-block-start: 0; }
+.cs-label { font-weight: 700; color: var(--t0); }
+.cs-when { min-width: 0; font-size: var(--text-sm); color: var(--t1); }
+.cs-when > small { display: block; font-size: var(--text-xs); color: var(--t3); }
+.cs-seats { grid-column: 3; font-size: var(--text-sm); font-weight: 600; white-space: nowrap; color: var(--text-brand); }
+.cs-line[data-full="true"] > .cs-seats { color: var(--sev-warning-ink); }
+.cs-line > :is(form, .btn) { grid-column: 4; justify-self: end; }
+.cs-line[data-own="true"] small { font-weight: 600; color: var(--text-brand); }
+.cs-rest > summary { padding-block: 12px; border-block-start: 1px solid var(--line); font-size: var(--text-sm); font-weight: 600; color: var(--ink); cursor: pointer; }
+.cs-rest > summary:focus-visible { outline: 2px solid var(--text-brand); outline-offset: 2px; }
+.cs-note { margin: 10px 0 0; font-size: var(--text-sm); color: var(--t3); }
+
+/* The button takes a line of its own, and a finger's height. */
+@container cs (max-width: 620px) {
+  .cs-line { grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 14px; }
+  .cs-line > :is(form, .btn) { grid-column: 1 / -1; justify-self: stretch; }
+  .cs-line .btn.btn-sm { inline-size: 100%; min-block-size: 44px; margin-block-start: 6px; }
+}
+
+/* A link has a finger's height too: a code in its row, and one inside a sentence without moving
+   the lines apart. */
+@media (max-width: 768px) {
+  a.cd-code { display: inline-flex; align-items: center; min-inline-size: 44px; min-block-size: 44px; }
+  .cs-note > a { display: inline-block; min-inline-size: 44px; margin-block: -14px; padding-block: 14px; }
+}

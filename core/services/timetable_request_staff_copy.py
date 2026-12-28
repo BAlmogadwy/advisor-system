@@ -8,10 +8,9 @@ verbal nouns, and «يُرجى» with a verbal noun instead of a command. A note
 
 from __future__ import annotations
 
-import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
 
-from django.utils.html import format_html, format_html_join
+from django.utils.html import format_html
 from django.utils.safestring import SafeString
 
 from core.models import TimetableRequest, TimetableRequestChange
@@ -26,6 +25,7 @@ Answer = TimetableRequestChange.Answer
 Reason = TimetableRequestChange.Reason
 
 bdi = shared.bdi
+listed = copy.listed
 times_html = copy.times_html
 _pick = shared._pick
 _render = shared._render
@@ -311,7 +311,7 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     "unsent_title": copy.STRINGS["unsent_title"],
     "unsent_help": copy.STRINGS["unsent_help"],
     "list_separator": (", ", "، "),
-    "and": (" and ", " و"),
+    "and": copy.STRINGS["and"],
     "unavailable_title": ("Timetable requests are not available", "طلبات الجداول غير متاحة"),
     "unavailable_body": (
         "This page is not available. Timetable requests may be switched off.",
@@ -491,8 +491,6 @@ _AGO_DAYS = {
     "many": "يومًا",
     "other": "يوم",
 }
-#: An hour gate of the study plan, "90(HOURS)".
-_HOUR_GATE = re.compile(r"(\d+)\(HOURS\)")
 
 
 def strings(language: str) -> dict[str, str]:
@@ -553,22 +551,6 @@ def person(name: object) -> SafeString:
     return format_html("<bdi>{}</bdi>", name)
 
 
-def listed(items: Iterable[object], language: str, *, last: str = "") -> SafeString:
-    """``items`` one after the other, each isolated; ``last`` goes before the last one."""
-    shown = [item if isinstance(item, SafeString) else bdi(item) for item in items]
-    comma = _pick(STRINGS["list_separator"], language)
-    if last and len(shown) > 1:
-        return format_html("{}{}{}", listed(shown[:-1], language), last, shown[-1])
-    return format_html_join(comma, "{}", ((item,) for item in shown))
-
-
-def _still_to_pass(item: str, language: str) -> SafeString:
-    gate = _HOUR_GATE.fullmatch(item)
-    if gate is None:
-        return bdi(item)
-    return format_html("{}", copy.credits_text(int(gate[1]), language))
-
-
 def problem_text(problem: checks.Problem, language: str) -> SafeString:
     """One problem as a sentence."""
     joined = _pick(STRINGS["and"], language)
@@ -580,9 +562,7 @@ def problem_text(problem: checks.Problem, language: str) -> SafeString:
         {
             "course": bdi(problem.course),
             "section": bdi(problem.section),
-            "others": listed(
-                [_still_to_pass(item, language) for item in problem.others], language, last=joined
-            ),
+            "others": copy.still_to_pass(problem.others, language),
             "days": listed(
                 [format_html("{}", shared.day_label(day, language)) for day in problem.days],
                 language,
@@ -609,13 +589,12 @@ def fine_lines(report: checks.Report, language: str) -> list[SafeString]:
             )
         )
     for course, others in report.this_term_first:
-        needed = [_still_to_pass(item, language) for item in others]
         lines.append(
             text(
                 "check_this_term",
                 language,
                 course=bdi(course),
-                others=listed(needed, language, last=joined),
+                others=copy.still_to_pass(others, language),
             )
         )
     if report.no_clash:

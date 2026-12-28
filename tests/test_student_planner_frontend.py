@@ -71,13 +71,13 @@ class _Student:
     def read(self) -> dict:
         return self.client.get(reverse("planner_draft_detail", args=[self.draft_id])).json()
 
-    def build(self, *add: str, any_section=(), drop=()) -> dict:
+    def build(self, *add: str, any_section=(), drop=(), pins=None) -> dict:
         for name, payload in (
             (
                 "planner_draft_edit",
                 {
                     "course_codes": list(add),
-                    "fixed_sections": {},
+                    "fixed_sections": pins or {},
                     "open_courses": list(any_section),
                     "dropped_courses": list(drop),
                 },
@@ -191,13 +191,16 @@ def _generate(student: _Student) -> dict:
     return response.json()
 
 
-def _send_suite(tmp_path: Path, html: str, replies: dict, language: str) -> None:
+def _suite(name: str, tmp_path: Path, html: str, replies: dict, language: str) -> None:
+    """The tests of the script whose name begins with ``name``."""
     page, data = tmp_path / "page.html", tmp_path / "replies.json"
     page.write_text(html, encoding="utf-8")
     data.write_text(json.dumps(replies, ensure_ascii=False), encoding="utf-8")
     env = {"STP_HTML": str(page), "STP_REPLIES": str(data), "STP_LANGUAGE": language}
-    output = _run("tests/frontend/student-planner.test.cjs", env | {"STP_SEND": "1"}, "^send: ")
-    assert "send: " in output, "no test ran"
+    output = _run(
+        "tests/frontend/student-planner.test.cjs", env | {"STP_SUITE": name}, f"^{name}: "
+    )
+    assert f"{name}: " in output, "no test ran"
 
 
 @pytest.mark.django_db
@@ -339,4 +342,45 @@ def test_sending_a_timetable_from_the_planner(
         "other_window": other_window,
         "later": next_term,
     }
-    _send_suite(tmp_path, html, replies, language)
+    _suite("send", tmp_path, html, replies, language)
+
+
+# -- the free seats of the college's page --------------------------------------
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("language", ["en", "ar"])
+def test_the_free_seats_on_the_page(tmp_path: Path, language: str, settings, monkeypatch) -> None:
+    _node()
+    tr.moving_clock(monkeypatch)
+    world = sp.build_world()
+    tr.make_people()
+    tr.switch_on(settings)
+
+    def upload(*full: tuple[str, str]) -> None:
+        """The college's page of today. Besides those, two of the student's own sections are full;
+        SP211 M2 has one seat left and every other section four."""
+        for key, section in world.sections.items():
+            taken = 24 if key == ("SP211", "M2") else 21
+            sp.seats(section, 25, 25 if key in (("SP201", "M1"), ("SP202", "M1"), *full) else taken)
+        sp.upload_seats()
+
+    student = _Student(sp.SID, language)
+    html = student.html()
+    upload(("SP211", "M1"), ("SP212", "M1"))
+    replies = {"start": student.read()}
+    replies["built"] = student.build(*ADDED, any_section=["SP202"])
+    chosen = {"SP212": world.id_of("SP212", "M1")}
+    replies["chosen"] = student.build(*ADDED, any_section=["SP202"], pins=chosen)
+
+    upload(("SP211", "M1"), ("SP211", "M2"))
+    replies["none"] = student.build("SP211")
+    student.build("SP211", drop=["SP203"])
+    sp.seats(world.sections["SP211", "M2"], 25, 24)
+    replies["again"] = student.read()
+
+    # Expected in SP202 M1, which is no seat there.
+    forecast = _forecast_student(EXPECTED_SID, world, language, *sp.HELD)
+    replies["expected"] = forecast.read()
+    replies["expected_built"] = forecast.build("SP211")
+    _suite("seats", tmp_path, html, replies, language)

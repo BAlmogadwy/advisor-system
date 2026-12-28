@@ -152,6 +152,9 @@ class PlannerRequest:
     #: Whether to say which change of section would let in a course that is left out
     #: (`planner_swaps`). It is only said: a course that stays put stays put here too.
     suggest_swaps: bool = False
+    #: The sections no timetable takes the student into: full ones, as far as the college's page
+    #: says. The caller keeps any section the student chose or is registered in out of it.
+    without_section_ids: tuple[int, ...] = ()
     #: A course to have in every alternative this once, because the student tries a change for
     #: it. They can still do without it: where ``suggest_swaps`` says which course another one
     #: fits instead of, this is one of them like any other new course.
@@ -172,6 +175,7 @@ def run_solver(
     require_complete_meetings: bool = False,
     held_section_ids: tuple[int, ...] = (),
     suggest_swaps: bool = False,
+    without_section_ids: tuple[int, ...] = (),
 ) -> dict[str, Any]:
     """THE one place student-facing code reaches the solver.
 
@@ -201,12 +205,11 @@ def run_solver(
         keep_registered=keep_current_sections,
         suggest_swaps=suggest_swaps,
         strict_per_course=False,  # unusable on real data: returns scheduled=0
-        # Seats are NOT promised. The reason used to read "available_capacity is
-        # NULL on every row", which was true before the 50-section import and is
-        # false now — all 50 live rows carry a number. The decision stands on a
-        # current reason instead: capacity is a snapshot with no reservation behind
-        # it, and a screen that shows "25 seats" is read as "a seat for you".
+        # Shut, although the numbers are here now. It would also throw out a full section the
+        # student chose, believe a number of any age, and weigh free seats against the days and
+        # hours of the week. The planner names the full sections to do without itself.
         consider_capacity=False,
+        without_section_ids=without_section_ids,
         max_credits=int(max_credits or 0),
         target_credits=target_credits,
         gender=gender,
@@ -776,6 +779,7 @@ def build_student_options(request: PlannerRequest) -> dict[str, Any]:
             require_complete_meetings=request.require_complete_meetings,
             held_section_ids=request.held_section_ids,
             suggest_swaps=request.suggest_swaps,
+            without_section_ids=request.without_section_ids,
         )
         swap_suggestions = list(result.get("swap_suggestions") or [])
         raw_solver_options = list(result.get("options") or [])

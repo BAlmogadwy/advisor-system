@@ -80,7 +80,7 @@ STILL = (
 LAYOUT = r"""(part) => {
   const root = document.querySelector(part || 'main');
   const limit = document.documentElement.clientWidth;
-  const BOX = 'button, .btn, .ttr-card, .ttf-notice, .ttf-error-summary, .ttf-message, .ttf-tag, '
+  const BOX = 'button, .btn, .card, .cs-line, .ttr-card, .ttf-notice, .ttf-error-summary, .ttf-message, .ttf-tag, '
     + '.stp-tag, .stp-kd, .stp-res, .ttf-status, .wk-b, .ttr-ans label, td, th';
   const name = (el) => el.tagName.toLowerCase() + (el.id ? `#${el.id}` : '')
     + (typeof el.className === 'string' && el.className.trim()

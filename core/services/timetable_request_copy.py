@@ -75,6 +75,7 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     "step_current": ("current step", "المرحلة الحالية"),
     "step_next": ("to come", "قادمة"),
     "list_separator": (", ", "، "),
+    "and": (" and ", " و"),
     # Who has it. In English as a line of its own and after "is"; in Arabic one form does both.
     "facts": ("Where the request stands", "حالة الطلب"),
     "fact_who": ("Who has it", "أين الطلب الآن؟"),
@@ -542,6 +543,10 @@ _TERMS = {
 }
 
 
+#: An hour gate of the study plan, "90(HOURS)".
+_HOUR_GATE = re.compile(r"(\d+)\(HOURS\)")
+
+
 def _count(n: int, english: tuple[str, str], arabic: Mapping[str, str], language: str) -> str:
     if language == "ar":
         return arabic_count(n, dict(arabic))
@@ -672,10 +677,33 @@ def reason_label(code: str, language: str) -> str:
     return _pick(REASON[code], language) if code in REASON else ""
 
 
-def times_html(meetings: Iterable[Mapping[str, object]], language: str) -> SafeString:
-    """When a section meets, the days of one hour together: "Mon, Wed 10:30–11:45 · Thu
-    10:45–12:25". A line may end between two hours, never inside one. The words that
-    plan-week.js gives a class time (`when`), for a page that comes from the server."""
+def listed(items: Iterable[object], language: str, *, last: str = "") -> SafeString:
+    """``items`` one after the other, each isolated; ``last`` goes before the last one."""
+    shown = [item if isinstance(item, SafeString) else bdi(item) for item in items]
+    comma = _pick(STRINGS["list_separator"], language)
+    if last and len(shown) > 1:
+        return format_html("{}{}{}", listed(shown[:-1], language), last, shown[-1])
+    return format_html_join(comma, "{}", ((item,) for item in shown))
+
+
+def still_to_pass(items: Iterable[str], language: str) -> SafeString:
+    """Courses that are not passed yet, and hours, which a plan writes "90(HOURS)"."""
+    gates = ((item, _HOUR_GATE.fullmatch(item)) for item in items)
+    return listed(
+        [
+            bdi(item) if gate is None else format_html("{}", credits_text(int(gate[1]), language))
+            for item, gate in gates
+        ],
+        language,
+        last=_pick(STRINGS["and"], language),
+    )
+
+
+def _hours(
+    meetings: Iterable[Mapping[str, object]], language: str
+) -> list[tuple[str, str, str, str]]:
+    """When a section meets, the days of one hour together: each with the names of its days, its
+    two times, and what is said of an online one."""
     days = list(SHORT_DAY)
     in_order = sorted(
         meetings,
@@ -687,14 +715,31 @@ def times_html(meetings: Iterable[Mapping[str, object]], language: str) -> SafeS
         key = (str(m["start"]), str(m["end"]), bool(m.get("online")))
         hours.setdefault(key, []).append(_pick(SHORT_DAY.get(day, (day, day)), language))
     comma, online = (_pick(STRINGS[key], language) for key in ("list_separator", "online"))
+    return [
+        (comma.join(names), start, end, f" ({online})" if away else "")
+        for (start, end, away), names in hours.items()
+    ]
+
+
+def times_html(meetings: Iterable[Mapping[str, object]], language: str) -> SafeString:
+    """When a section meets: "Mon, Wed 10:30–11:45 · Thu 10:45–12:25". A line may end between two
+    hours, never inside one. The words that plan-week.js gives a class time (`when`), for a page
+    that comes from the server."""
     return format_html_join(
         " · ",
         '<span class="wk-nb">{} {}{}</span>',
         (
-            (comma.join(names), bdi(f"{start}–{end}"), f" ({online})" if away else "")
-            for (start, end, away), names in hours.items()
+            (names, bdi(f"{start}–{end}"), away)
+            for names, start, end, away in _hours(meetings, language)
         ),
     ) or format_html("{}", _pick(STRINGS["no_times"], language))
+
+
+def times_text(meetings: Iterable[Mapping[str, object]], language: str) -> str:
+    """The same inside a message a student writes. In plain Arabic nothing keeps "10:30–11:45" in
+    its order, so words stand between the two times."""
+    between = "{} من {} إلى {}{}" if language == "ar" else "{} {}–{}{}"
+    return " · ".join(between.format(*hours) for hours in _hours(meetings, language))
 
 
 def term_text(academic_year: object, term: object, language: str) -> SafeString:

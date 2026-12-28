@@ -5,6 +5,8 @@ no rooms; those come with the students' own timetables. One reading makes or ren
 and gives every teacher's name its person (``core.services.people_names``).
 
 - What the page says wins; an empty cell changes nothing.
+- How many are registered in a section is known for the day of the last page and no longer: where
+  the page of the whole college does not say it, the number we have is taken away.
 - Of two classes on one day it often prints only one: ours stay on a day where it prints
   nothing new. A section known only from the page may lack such a class until its students
   are read.
@@ -12,8 +14,8 @@ and gives every teacher's name its person (``core.services.people_names``).
 - A row without a time, a teacher and a registered student is no section yet: skipped, counted.
   Where we do have times for it, the registrar has closed it since: it is marked closed, and
   offered to nobody until it has a time or a student again. Its times and rooms stay.
-- A section we have and the page does not is counted for the reader and never touched: with it
-  would go the registrations of its students.
+- A section we have and the page does not is counted for the reader and stays: with it would go
+  the registrations of its students.
 - Programmes come from the study plans, for a section that has none. The page has no such column.
   A section of the NEXT term gets them too when all it has is what its first students showed:
   they say who is in it so far, and it would be offered to nobody else.
@@ -129,6 +131,8 @@ class _Plan:
     closed: list[_Closed] = field(default_factory=list)
     #: Closed here, and the page has a time or a student for it again.
     opened: list[TermSection] = field(default_factory=list)
+    #: With a number of registered students from an older page, which this one does not give.
+    outdated: list[TermSection] = field(default_factory=list)
 
 
 # ── Reading the file ─────────────────────────────────────────────
@@ -278,6 +282,16 @@ def _compare(page: CollegePage) -> _Plan:
         if key in courses and section_gender(label) == side and (key, label) not in on_page
     )
     plan.closed, plan.opened = _closed_and_opened(page, ours, times)
+    if not page.header.department:
+        # Students are told the free seats of this side with the day of this page.
+        said = {(row.course_key, row.section) for row in page.rows if row.registered is not None}
+        plan.outdated = [
+            section
+            for key, section in ours.items()
+            if section.registered_count is not None
+            and section_gender(section.section) == side
+            and key not in said
+        ]
     return plan
 
 
@@ -362,7 +376,8 @@ def _fingerprint(plan: _Plan) -> str:
     header = plan.page.header
     closed = [[one.section.pk, one.section.closed] for one in plan.closed]
     opened = [section.pk for section in plan.opened]
-    whole = [header.year, header.term, header.side, said, names, closed, opened]
+    outdated = [[section.pk, section.registered_count] for section in plan.outdated]
+    whole = [header.year, header.term, header.side, said, names, closed, opened, outdated]
     return hashlib.sha256(json.dumps(whole, ensure_ascii=True).encode()).hexdigest()
 
 
@@ -414,6 +429,7 @@ def _summary(plan: _Plan) -> dict[str, Any]:
             "teachers_replaced": sum(_other_teacher(line, plan.names) for line in lines),
             "without_teacher": sum(not line.key for line in lines),
             "not_on_page": plan.not_on_page,
+            "seats_unknown": len(plan.outdated),
             "closed": [
                 {
                     "course_key": one.row.course_key,
@@ -582,6 +598,9 @@ def store(
             )
             _mark([one.section for one in plan.closed if not one.section.closed], closed=True)
             _mark(plan.opened, closed=False)
+            TermSection.objects.filter(pk__in=[one.pk for one in plan.outdated]).update(
+                registered_count=None, updated_at=datetime.now(UTC).isoformat()
+            )
             counts = {"created": 0, "updated": 0, "unchanged": 0}
             term = _term_of(page.header)
             for line in plan.lines:

@@ -76,6 +76,7 @@
           `sections of a course in no study plan: ${impact.predicted_fully_unassigned_sections}`];
       if (page.unreadable_rows) parts.push(IS_AR ? `صفوف لم تُقرأ: ${page.unreadable_rows}` : `rows that could not be read: ${page.unreadable_rows}`);
       if (page.other_side_rows) parts.push(IS_AR ? `صفوف من الشطر الآخر تُركت: ${page.other_side_rows}` : `rows of the other side left out: ${page.other_side_rows}`);
+      if (page.seats_unknown) parts.push(IS_AR ? `شعب لن تُعرف مقاعدها الشاغرة بعد الإدخال: ${page.seats_unknown}` : `sections whose free seats will not be known any more: ${page.seats_unknown}`);
       if (page.contradictions) parts.push(IS_AR ? `شعب طُبعت مرتين باختلاف (تُؤخذ الأولى): ${page.contradictions}` : `sections printed twice in two ways (the first is taken): ${page.contradictions}`);
       return parts.join(' · ');
     },

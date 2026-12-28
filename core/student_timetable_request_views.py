@@ -35,7 +35,7 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 
 from core.advisor_http import forbidden, json_body, over_budget, student_principal
 from core.models import TimetableRequest, TimetableRequestChange, TimetableRequestMessage
-from core.services import registration_day
+from core.services import course_sections, registration_day
 from core.services import timetable_request as requests
 from core.services import timetable_request_copy as copy
 from core.services import timetable_request_facts as told
@@ -56,6 +56,12 @@ NOTICE_TAG = "ttr"
 ACTIONS = ("reply", "follow_up", "withdraw", "confirm", "reopen")
 #: Refusals about the text the student wrote, which are said at its field too.
 _TEXT_CODES = frozenset({"BODY_REQUIRED", "BODY_TOO_LONG", "BODY_INVALID"})
+#: The text field a message is written in, by what the student can do: its form, the address of
+#: that, and the field itself.
+_FIELDS = {
+    "reply": ("ttrReplyForm", "student_timetable_request_reply", "ttrReply"),
+    "follow_up": ("ttrMessageForm", "student_timetable_request_message", "ttrMessage"),
+}
 #: Actions no longer offered whose reason the page says in their place.
 _SAID_WHERE_WITHHELD = frozenset({"TOO_MANY_FOLLOW_UPS", "REOPEN_WINDOW_PASSED"})
 
@@ -300,8 +306,11 @@ def _answered_rows(
     changes: Sequence[TimetableRequestChange],
     colours: Mapping[str, int],
     language: str,
+    *,
+    sections: Mapping[str, Mapping[str, Any]],
 ) -> list[dict[str, Any]]:
-    """The changes with what the student was told of each, never with a mark still being made."""
+    """The changes with what the student was told of each, never with a mark still being made, and
+    with what is known today of the section of one that was not made."""
     states = {Answer.DONE: "done", Answer.NOT_POSSIBLE: "no"}
     return [
         {
@@ -311,6 +320,7 @@ def _answered_rows(
                 "label": copy.answer_label(change, language),
                 "reason": copy.reason_label(change.told_reason, language),
             },
+            "now": sections.get(change.course_code),
         }
         for change, row in zip(
             changes, drawing.change_rows(case, changes, colours, language), strict=True
@@ -344,21 +354,62 @@ def _graduation(
     return drawing.graduation(case, language)
 
 
+def _week_now(
+    case: TimetableRequest, changes: Sequence[TimetableRequestChange]
+) -> tuple[Mapping[str, Any], bool]:
+    """The week asked for or, once the answers are in, the one they left, and which of the two it
+    is. A withdrawn request shows no answers, though one that was opened again can have some."""
+    if case.status != S.WITHDRAWN and any(change.told_answer for change in changes):
+        return requests.week_after(case, changes), True
+    return case.asked or {}, False
+
+
 def _week(
     case: TimetableRequest,
     changes: Sequence[TimetableRequestChange],
     colours: Mapping[str, int],
     language: str,
 ) -> dict[str, Any]:
-    """The week asked for or, once the answers are in, the one they left. A withdrawn request
-    shows no answers, though one that was opened again can have some."""
-    answered = case.status != S.WITHDRAWN and any(change.told_answer for change in changes)
-    shown = requests.week_after(case, changes) if answered else case.asked or {}
+    shown, answered = _week_now(case, changes)
     return {
         **drawing.week_view(changes, shown, colours, language, answered=answered),
         "title": copy.strings(language)["week_after" if answered else "week_asked"],
         "answered": answered,
     }
+
+
+def _sections(
+    case: TimetableRequest,
+    changes: Sequence[TimetableRequestChange],
+    language: str,
+    *,
+    may: Mapping[str, bool],
+    can_send: bool,
+) -> dict[str, Any]:
+    """The sections of what was not registered, and what the student can do with one: tell the
+    advisor that it suits them too, or start a new timetable with it.
+
+    Of the request that counts this term only, while the registration can still be changed. A
+    withdrawn one, or one that another came after, is over and done with.
+    """
+    latest = requests.latest_request(case.student_id, *planning_term())
+    is_over = registration_day.is_over(registration_day.of_planned_term())
+    if case.status == S.WITHDRAWN or is_over or latest is None or latest.pk != case.pk:
+        return {**course_sections.NO_SECTIONS}
+    field = next((_FIELDS[action] for action in _FIELDS if may[action]), None)
+    build = can_send and not requests.is_open(case)
+    act = course_sections.WRITE if field else course_sections.BUILD if build else ""
+    week, answered = _week_now(case, changes)
+    found = course_sections.of_request(
+        case, changes, week, answered=answered, act=act, language=language
+    )
+    if field:
+        form, address, name = field
+        found["write"] = {
+            "form": form,
+            "to": f"{reverse(address, args=[case.reference])}#{name}",
+        }
+    return {**found, "build": build}
 
 
 def request_page(
@@ -370,6 +421,7 @@ def request_page(
     notice: str = "",
     refused: requests.WorkflowRefused | None = None,
     typed: str | None = None,
+    pressed: str = "",
 ) -> HttpResponse:
     """One request: where it stands, what was asked, what was answered, and what can be done.
 
@@ -378,6 +430,9 @@ def request_page(
     ``refused`` comes back with its sentence and the words ``typed``, never lost: the page has one
     text field at most, so they fill the one the request takes now. A reply to a question that was
     taken back becomes a message, and where nothing can be written any more they are shown.
+
+    The section ``pressed`` in the list of the others adds a sentence to what was typed. Nothing
+    is sent by that: the student reads it in the field and sends it, or not.
 
     Nothing on it says that an advisor has the request when the department does, that they are on
     it before they have begun, or that another timetable can be sent when it would be refused.
@@ -420,6 +475,13 @@ def request_page(
             "withheld": withheld("reopen"),
         }
     has_field = may["reply"] or may["follow_up"] or may["reopen"]
+    sections = (
+        _sections(case, changes, language, may=may, can_send=can_send)
+        if this_term
+        else {**course_sections.NO_SECTIONS}
+    )
+    if pressed:
+        typed = course_sections.with_section(typed or "", sections["by_course"], pressed)
     error = {"id": "ttfError-1", "html": said(refused)} if refused else None
     headline = copy.headline(case, changes, language, stand=stand)
     unchanged = drawing.unchanged(case, changes)
@@ -461,7 +523,10 @@ def request_page(
                 last_day=registration_day.of_planned_term() if this_term else None,
                 can=told.Offered(write=may["follow_up"], report=may["reopen"], send=can_send),
             ),
-            changes=_answered_rows(case, changes, colours, language),
+            changes=_answered_rows(
+                case, changes, colours, language, sections=sections["by_course"]
+            ),
+            sections=sections,
             show_answers=case.status != S.WITHDRAWN,
             stays=copy.text("stays", language, courses=drawing.listed_courses(unchanged))
             if unchanged
@@ -540,12 +605,22 @@ def _write(
     of_the_answers: bool = False,
 ) -> HttpResponse:
     """One press of a button, of a form that has a text field or none. One that says something
-    ``of_the_answers`` names the version of the request its page showed."""
+    ``of_the_answers`` names the version of the request its page showed.
+
+    The buttons beside the other sections belong to the form of the text field as well, so what is
+    typed in it is not lost. They bring the page back with a sentence more in the field.
+    """
     begun = _begin_case(request, reference)
     if isinstance(begun, HttpResponse):
         return begun
     language, student_id, case = begun
     body = _normalise_newlines(request.POST.get("body")) if with_text else None
+    pressed = request.POST.get("section") if with_text else None
+    if pressed:
+        requests.mark_seen(case)
+        return request_page(
+            request, case, student_id=student_id, language=language, typed=body, pressed=pressed
+        )
     posted = {"body": body} if with_text else {}
     if of_the_answers:
         posted["version"] = request.POST.get("version")

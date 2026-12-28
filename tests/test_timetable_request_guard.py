@@ -38,6 +38,8 @@ READERS = {
     "core/models.py",
     "core/planner_draft_views.py",
     "core/registration_day_views.py",
+    # Which other sections go with the week of a request. It only reads one.
+    "core/services/course_sections.py",
     # The addresses of the staff pages, with the role each one needs.
     "core/services/access/routes.py",
     "core/services/people_repair.py",

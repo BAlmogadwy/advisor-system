@@ -27,7 +27,7 @@ from core.models import (
     TimetableRequest,
     TimetableRequestChange,
 )
-from core.services import student_otp
+from core.services import course_sections, student_otp
 from core.services import timetable_request as requests
 from core.services import timetable_request_checks as checks
 from core.services import timetable_request_copy as copy
@@ -525,9 +525,8 @@ def test_a_full_section_is_told_with_the_day_of_the_numbers(people, case, world,
         for line in (words(one) for one in page.select("#ttrChecks [data-r=no]"))
         if line not in before
     ]
-    assert told == same_words(
-        scopy.problem_text(checks.Problem(checks.SECTION_FULL, "SP212", "M1"), language)
-    )
+    full = scopy.problem_text(checks.Problem(checks.SECTION_FULL, "SP212", "M1"), language)
+    assert told == same_words(f"{full} {course_sections.text('instead_none', language)}")
     assert words(page.select_one("#ttrChecksSeats")) == same_words(
         demand_copy.text("seats_undated", language)
     )
