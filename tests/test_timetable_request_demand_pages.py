@@ -54,6 +54,7 @@ from tests.request_demand_support import (
     add,
     advisors,
     college,
+    drop,
     head,
     in_plan,
     move,
@@ -185,7 +186,8 @@ def test_the_page_of_a_head_as_somebody_counted_it(sent):
             "2",
             "4",
         ],
-        ["CS211 CS211 IN THE PLAN", "1 (Not in the course yet: 1)", "–", "–"],
+        # Nobody in their final term is a number; the seats of a section without any are not known.
+        ["CS211 CS211 IN THE PLAN", "1 (Not in the course yet: 1)", "0", "–"],
     ]
     assert "CS323 is asked for most: 6 students from 3 departments." in page.root.words
     # Somebody with one department has nowhere to go back to.
@@ -198,8 +200,8 @@ def test_the_page_of_a_head_as_somebody_counted_it(sent):
     assert page.says("rqdCourseName") == "CS323 ALGORITHMS"
     assert page.cells("rqdCourseName") == [
         ["M1 Sun 08:00–08:50", "3", "1", "25 of 25", "2"],
-        ["F1 Sun 10:00–10:50", "2", "–", "25 of 25", "2"],
-        ["M2 Mon 08:00–08:50", "1", "–", "23 of 25", "–"],
+        ["F1 Sun 10:00–10:50", "2", "0", "25 of 25", "2"],
+        ["M2 Mon 08:00–08:50", "1", "0", "23 of 25", "0"],
     ]
     pane = page.part("rqdCourse")
     assert (
@@ -216,18 +218,22 @@ def test_the_page_of_a_head_as_somebody_counted_it(sent):
         "Open our 4 requests for CS323": f"{LIST}?tab=open&department=CS&course=CS323"
     }
     assert page.cells("rqdAdvisors") == [
-        ["Omar Sami", "3", "1", "5 days ago", "1 of 4"],
-        ["Amina Salem Has not signed in yet", "2", "–", "3 days ago", "0 of 2"],
+        ["Omar Sami", "3", "1", "5 days ago", "1 of 4 1 withdrawn"],
+        ["Amina Salem Has not signed in yet", "2", "0", "3 days ago", "0 of 2"],
         [
             "Their advisor has no account Their requests wait on the department",
             "1",
-            "–",
+            "0",
             "2 days ago",
             "0 of 1",
         ],
     ]
     assert (
         "Omar Sami has the most waiting: 3 students, the oldest sent 5 days ago." in page.root.words
+    )
+    assert page.says("rqdNever") == (
+        "Waiting for advisors who have not signed in yet: 2 students. The department can answer"
+        " them."
     )
     # 3 and 10 could be registered now, 1, 2 and 4 find a full section, 5 owes an answer.
     assert [one.words for one in page.section_of("rqdWay").all("li")] == [
@@ -236,6 +242,28 @@ def test_the_page_of_a_head_as_somebody_counted_it(sent):
         "Waiting for the student's reply 1",
         "The section is full 1",
     ]
+
+
+def test_each_part_of_a_page_says_how_it_is_counted(sent):
+    everybody = "Students of every department are counted here, because they share the seats."
+    short = (
+        "Seats short in a section: those who want in, less those who want out, less the free seats."
+    )
+    once = "Each request is counted once. A clash or a prerequisite is told before a full section."
+    two = somebody("two", role("general_advisor", of("CS"), of("IS")))
+    for client, query, others in (
+        (head(), {}, True),
+        (vice_dean(), {"department": "CS"}, True),
+        (two, {}, True),
+        # The whole college has no other students.
+        (vice_dean(), {}, False),
+    ):
+        page = read(client, **query)
+        assert short in page.root.words and once in page.section_of("rqdWay").words
+        assert (everybody in page.section_of("rqdCourses").words) is others
+    # Without a number of seats there is nothing to count them from.
+    TermSection.objects.update(available_capacity=None)
+    assert short not in read(head()).root.words
 
 
 def test_a_head_reads_no_student_and_no_other_departments_advisor(sent):
@@ -275,7 +303,7 @@ def test_whoever_has_one_side_of_the_college_reads_that_side_alone(sent):
     assert page.figures["waiting"] == ("1", "of 1 request this term")
     assert page.figures["short"] == ("2", "in 1 section")
     assert [row[0] for row in page.cells("rqdCourses")] == ["CS323 ALGORITHMS"]
-    assert page.cells("rqdCourseName") == [["F1 Sun 10:00–10:50", "2", "–", "25 of 25", "2"]]
+    assert page.cells("rqdCourseName") == [["F1 Sun 10:00–10:50", "2", "0", "25 of 25", "2"]]
     assert [one.words for one in page.part("rqdCourse").all("li")] == [
         "Computer Science 1",
         "Information Systems 1",
@@ -354,7 +382,7 @@ def test_two_courses_of_one_code_are_two_rows(advisors):
     both = read(client, url=LIST, tab="open", view="course", course="CS111")
     assert [row.words for row in both.table("ttrByCourse") if "class" in row.attributes] == [
         "2 CS111 PROGRAMMING I",
-        "1 One student each",
+        "1 CS111 FUNDAMENTALS OF PROGRAMMING",
     ]
     one = read(client, url=LIST, tab="open", view="course", course="CS111::PROGRAMMING_I")
     assert tab_count(one) == 2 and "FUNDAMENTALS" not in one.html
@@ -374,11 +402,13 @@ def test_the_page_of_the_college_as_somebody_counted_it(sent):
         "short": ("4", "in 2 sections, where the numbers are known"),
     }
     assert page.cells("rqdDepartments") == [
-        ["Computer Science", "6", "1", "2", "4", "1 of 7"],
-        ["AI and Data Science", "1", "1", "1", "–", "0 of 1"],
-        ["Information Systems", "1", "–", "–", "–", "0 of 1"],
-        ["Computer Engineering", "0", "–", "–", "–", "–"],
-        ["Cybersecurity", "0", "–", "–", "–", "–"],
+        ["Computer Science", "6", "1", "2", "4", "1 of 7 1 withdrawn"],
+        # None of its courses is asked for, so no seat of them is short.
+        ["AI and Data Science", "1", "1", "1", "0", "0 of 1"],
+        ["Information Systems", "1", "0", "0", "0", "0 of 1"],
+        # Nobody there has sent a request: there is nothing of which some were answered.
+        ["Computer Engineering", "0", "0", "0", "0", "–"],
+        ["Cybersecurity", "0", "0", "0", "0", "–"],
     ]
     assert page.section_of("rqdDepartments").links == {
         "Computer Science": f"{SUMS}?department=CS",
@@ -409,6 +439,38 @@ def test_the_page_of_the_college_as_somebody_counted_it(sent):
     assert one.root.links["All departments"] == SUMS
     assert "Courses of the department" in one.root.words
     assert "Open the department's 1 request for IS301" in one.part("rqdCourse").links
+
+
+def test_where_nobody_waits_there_is_a_number_and_no_bar(sent):
+    """The shortest bar has a length that can be seen, and looks like somebody."""
+    drawn = {}
+    for row in read(vice_dean()).table("rqdDepartments"):
+        waiting = row.all("td")[0]
+        drawn[row.all("th")[0].words] = (waiting.words, len(waiting.all("i")))
+    assert drawn["Information Systems"] == ("1", 1)
+    assert drawn["Cybersecurity"] == ("0", 0)
+
+
+def test_a_course_of_another_college_says_how_many_seats_are_short(sent):
+    """The students are the reader's own, and the seats everybody's, on the sides they have."""
+
+    def rows(client: Client) -> list[str]:
+        return [one.words for one in read(client).section_of("rqdOutside").all("li")]
+
+    two = somebody("two", role("general_advisor", of("CS"), of("IS")))
+    college = "MATH101 MATH101 IN THE PLAN"
+    assert rows(two) == rows(vice_dean()) == [f"{college} 1"]
+    TermSection.objects.filter(course_key="MATH101").update(registered_count=40)
+    section("MATH101", "F1", 40, 40)
+    for number, side in ((21, "M"), (22, "F")):
+        student(NO + number, "AI", side=side)
+        send(NO + number, add("MATH101", f"{side}1"))
+    assert rows(two) == [f"{college} Seats short: 3 1"]
+    assert rows(vice_dean()) == [f"{college} Seats short: 3 3"]
+    assert rows(vice_dean("M")) == [f"{college} Seats short: 2 2"]
+    # Where the numbers are not known nothing is said.
+    TermSection.objects.filter(course_key="MATH101").update(registered_count=None)
+    assert rows(vice_dean()) == [f"{college} 3"]
 
 
 def test_a_department_of_the_college_counts_its_own_requests_alone(sent):
@@ -509,6 +571,48 @@ def test_two_accounts_of_one_advisor_are_one_row(sent):
     assert rows[:2] == ["Omar Sami", "Amina Salem"]
 
 
+def test_how_many_wait_for_somebody_who_never_signed_in(sent):
+    """One sentence for all of them, whose rows may stand far apart or not be shown."""
+    person("new", role("advisor"), advisor_id="9004")
+    for number in (31, 32):
+        student(NO + number, advisor="9004")
+        send(NO + number, add("CS323", "M1"))
+    client = head()
+    told = "Waiting for advisors who have not signed in yet: {}. The department can answer them."
+    assert read(client).says("rqdNever") == told.format("4 students")
+    # A request that was answered waits for nobody.
+    TimetableRequest.objects.filter(student_id__in=(NO + 3, NO + 4, NO + 31)).update(
+        status="FINISHED"
+    )
+    page = read(client)
+    assert page.says("rqdNever") == told.format("1 student")
+    assert sum("Has not signed in yet" in row[0] for row in page.cells("rqdAdvisors")) == 2
+    User.objects.filter(username="new").update(last_login=timezone.now())
+    assert read(client).part("rqdNever") is None
+
+
+def test_the_requests_taken_back_are_told_where_they_are_missing(sent):
+    """All that were sent are more than those waiting and those answered."""
+    student(NO + 21, "XYZ")
+    student(NO + 22, "XYZ")
+    send(NO + 21, add("CS323", "M1"), status="WITHDRAWN")
+    send(NO + 22, add("CS323", "M1"))
+    student(NO + 23, advisor="9999")
+    send(NO + 23, add("CS323", "M1"), status="WITHDRAWN")
+    page = read(vice_dean())
+    assert page.figures["waiting"] == ("9", "of 13 requests this term, 3 withdrawn")
+    answered = {row[0]: row[-1] for row in page.cells("rqdDepartments")}
+    assert answered["Computer Science"] == "1 of 7 2 withdrawn"
+    assert answered["No department on file"] == "0 of 1 1 withdrawn"
+    assert answered["Information Systems"] == "0 of 1"
+    answered = {row[0].split()[0]: row[-1] for row in read(head()).cells("rqdAdvisors")}
+    assert answered == {
+        "Omar": "1 of 4 1 withdrawn",
+        "Amina": "0 of 2",
+        "Their": "0 of 1 1 withdrawn",
+    }
+
+
 def test_an_advisor_is_called_as_the_college_calls_them(sent):
     User.objects.filter(username="omar").update(first_name="Another", last_name="Name")
 
@@ -543,7 +647,8 @@ def test_students_of_no_department_have_a_row_of_their_own(sent):
     send(NO + 20, add("CS323", "M1", **ALGORITHMS))
     page = read(vice_dean())
     rows = page.cells("rqdDepartments")
-    assert ["No department on file", "1", "–", "–", "–", "0 of 1"] in rows
+    # It has no courses whose seats could be counted.
+    assert ["No department on file", "1", "0", "0", "–", "0 of 1"] in rows
     assert "No department on file" not in page.section_of("rqdDepartments").links
     assert sum(int(row[1]) for row in rows) == int(page.figures["waiting"][0]) == 9
     assert "Computer Science has the most waiting: 6 students." in page.root.words
@@ -675,6 +780,30 @@ def test_a_section_that_students_only_leave_is_not_asked_for(advisors):
     # That its numbers are not known takes nothing from what is said of the others.
     assert page.figures["short"] == ("0", "")
     assert "Asked for by 1 student, and the seats there are enough." in page.root.words
+    assert "Sections that students only want to leave: M2 (1)" in page.root.words
+
+
+def test_sections_that_students_only_want_to_leave_are_named_with_how_many(sent):
+    """The table has those that somebody wants. Without the others more students want another
+    section than the table has wanting out."""
+    only = "Sections that students only want to leave"
+    assert only not in read(head()).root.words
+    for label in ("M3", "M10", "M20"):
+        section("CS323", label, 25, 20)
+    changes = [move("CS323", held, "M2") for held in ("M20", "M3", "M10", "M20")]
+    for number, change in enumerate([*changes, drop("CS323", "M10"), drop("CS211", "M1")]):
+        student(NO + 30 + number, advisor="9001")
+        send(NO + 30 + number, change)
+    page = read(head())
+    (told,) = [one for one in page.part("rqdCourse").all("p") if one.words.startswith(only)]
+    assert [one.words for one in told.all("span")] == ["M10 (2)", "M20 (2)", "M3 (1)"]
+    # M1 is wanted too, so it stands in the table: student 3 leaves it.
+    wanting_out = {row[0].split()[0]: row[2] for row in page.cells("rqdCourseName")}
+    assert wanting_out == {"M1": "1", "M2": "0", "F1": "0"}
+    # So does the section of the other course, which two students drop.
+    page = read(head(), course="CS211")
+    assert only not in page.root.words
+    assert [row[:3] for row in page.cells("rqdCourseName")] == [["M1 Tue 08:00–08:50", "1", "2"]]
 
 
 def test_a_section_without_a_seat_and_one_that_is_closed(sent):
@@ -685,8 +814,8 @@ def test_a_section_without_a_seat_and_one_that_is_closed(sent):
     page = read(head())
     assert page.cells("rqdCourseName") == [
         ["M1 Sun 08:00–08:50", "3", "1", "25 of 25", "2"],
-        ["M2 Mon 08:00–08:50", "1", "–", "0 of 0", "1"],
-        ["F1 Sun 10:00–10:50", "2", "–", "No longer offered"],
+        ["M2 Mon 08:00–08:50", "1", "0", "0 of 0", "1"],
+        ["F1 Sun 10:00–10:50", "2", "0", "No longer offered"],
     ]
     # A section with no seat at all is a full one.
     assert lengths(page.part("rqdCourse")) == ["100.0", "100.0", "100.0", "25.0", "25.0"]
@@ -725,10 +854,21 @@ def test_only_the_largest_swaps_are_told(advisors):
             number += 1
             student(NO + number, advisor="9001")
             send(NO + number, move("CS323", f"M{held}", f"M{wanted}"))
-    tips = read(head()).root.all("ul", _class="rqd-tips")[0].all("li")
-    assert [one.words.split(":")[0] for one in tips] == [
-        f"A swap is possible between M{n} and M{n + 1}" for n in (1, 3, 5)
-    ]
+    page = read(head())
+
+    def told(page: Page) -> list[str]:
+        tips = page.root.all("ul", _class="rqd-tips")[0].all("li")
+        return [one.words.split(":")[0] for one in tips]
+
+    swaps = [f"A swap is possible between M{n} and M{n + 1}" for n in (1, 3, 5, 7)]
+    assert told(page) == swaps[:3]
+    # The course says how many there are, and a link shows the others.
+    assert page.cells("rqdCourses")[0][0].endswith("Swaps possible: 4")
+    link = page.part("rqdCourse").links["1 more possible swap"]
+    assert link == f"{SUMS}?all=1#rqdCourse"
+    all_of_them = read(head(), url=link)
+    assert told(all_of_them) == swaps
+    assert not [one for one in all_of_them.root.links if "possible swap" in one]
 
 
 def test_students_who_could_swap_are_told(advisors):
@@ -740,6 +880,28 @@ def test_students_who_could_swap_are_told(advisors):
     page = read(head())
     assert [one.words for one in page.root.all("ul", _class="rqd-tips")[0].all("li")] == [
         "A swap is possible between M1 and M2: 1 student on each side."
+    ]
+    assert page.cells("rqdCourses")[0][0] == "CS323 CS323 IN THE PLAN Swaps possible: 1"
+    # The vice dean reads it beside the course too, and nothing where there is none.
+    assert read(vice_dean()).cells("rqdCourses")[0][0].endswith("Swaps possible: 1")
+    TimetableRequest.objects.filter(student_id=NO).delete()
+    assert read(head()).cells("rqdCourses")[0][0] == "CS323 CS323 IN THE PLAN"
+
+
+def test_what_is_answered_and_not_finished_has_a_line_of_its_own(sent):
+    """Nothing of it is left to register, so it is not ready, whatever the checks say."""
+    for number, more in enumerate(
+        ({}, {"reopened_at": timezone.now()}, {"reopened_at": timezone.now()}), start=31
+    ):
+        student(NO + number, advisor="9001")
+        send(NO + number, add("CS323", "M2", answer="DONE"), status="IN_REVIEW", **more)
+    lines = [one.words for one in read(head()).section_of("rqdWay").all("ul")[0].all("li")]
+    assert lines == [
+        "Nothing: ready to register 2",
+        "The section is full 3",
+        "Sent back by the student 2",
+        "Marked, not finished yet 1",
+        "Waiting for the student's reply 1",
     ]
 
 
@@ -874,6 +1036,17 @@ def requests_opened(client: Client, address: str) -> tuple[int, int]:
     return tab_count(page), len(shown)
 
 
+def the_way(page: Page) -> dict[str, int]:
+    """The lines of "What stands in the way" of the open requests: where each leads, and its
+    number. Each request is counted on one of them."""
+    lines = {
+        one.all("a")[0].attributes["href"]: int(one.words.split()[-1])
+        for one in page.section_of("rqdWay").all("ul")[0].all("li")
+    }
+    assert sum(lines.values()) == int(page.figures["waiting"][0])
+    return lines
+
+
 READERS = {
     "the-superuser": (),
     "vice-dean": (role("vice_dean", whole()),),
@@ -884,10 +1057,19 @@ READERS = {
 }
 
 
-@pytest.mark.parametrize("who", READERS)
-def test_each_number_opens_the_requests_it_counted(advisors, who):
+@pytest.mark.parametrize("who", [*READERS, "older-general-advisor"])
+def test_each_number_opens_the_requests_it_counted(settings, advisors, who):
     random_college(len(who), 45, ("9001", "9002", "9003", "9999", ""))
-    client = somebody(who, *READERS[who])
+    # What is open for another term is in no number, so it is behind no link either.
+    section("CS211", "M9", term=RUNNING, programmes=("CS",))
+    for number in range(101, 104):
+        student(number, advisor="9001")
+        send(number, add("CS211", "M9"), term=RUNNING)
+    if who in READERS:
+        client = somebody(who, *READERS[who])
+    else:
+        older_roles(settings)
+        client = tr.client_of(tr.staff_user(who, ROLE_GENERAL_ADVISOR, departments="CS,CS2,IS"))
     numbers: dict[str, int] = {}
     first = read(client, all="1")
     departments = first.cells("rqdDepartments")
@@ -895,11 +1077,13 @@ def test_each_number_opens_the_requests_it_counted(advisors, who):
         assert sum(int(row[1]) for row in departments) == int(first.figures["waiting"][0])
         for row in first.section_of("rqdOutside").all("li"):
             numbers[row.all("a")[0].attributes["href"]] = int(row.words.split()[-1])
+        numbers |= the_way(first)
     waiting = {row[0]: row[1] for row in departments}
     links = first.section_of("rqdDepartments").links if departments else {"": f"{SUMS}?"}
     for name, address in links.items():
         page = read(client, url=f"{address}&all=1")
         assert page.figures["waiting"][0] == waiting.get(name, page.figures["waiting"][0])
+        numbers |= the_way(page)
         advised = page.table("rqdAdvisors")
         on_them = [int(row.all("td")[0].words) for row in advised]
         assert sum(on_them) == int(page.figures["waiting"][0])
@@ -912,7 +1096,8 @@ def test_each_number_opens_the_requests_it_counted(advisors, who):
             for label, address_of_list in pane.links.items():
                 if label.startswith("Open"):
                     numbers[address_of_list] = int(re.search(r"(\d+) request", label)[1])
-    for kind in ("advisor=900", f"advisor={pages.NO_ADVISOR}", "course="):
+    kinds = ["advisor=900", f"advisor={pages.NO_ADVISOR}", "course=", "way=CLEAR"]
+    for kind in [*kinds, "way=MARKED"] if departments else kinds:
         assert any(kind in address for address in numbers), kind
     for address, number in numbers.items():
         assert requests_opened(client, address) == (number, number), address
@@ -941,6 +1126,21 @@ def test_a_page_costs_the_same_for_a_few_requests_and_for_many(advisors):
 
 
 def test_in_arabic_the_whole_page_is_arabic(sent):
+    # Every sentence of its own: swaps, a section that is only left, seats short of another
+    # college, a request taken back in each row, and answers that wait to be finished.
+    TermSection.objects.filter(course_key="MATH101").update(registered_count=40)
+    section("CS323", "M3", 25, 25)
+    student(NO + 20, "XYZ")
+    send(NO + 20, add("CS323", "M1"), status="WITHDRAWN")
+    for number, change, more in (
+        (31, move("CS323", "M2", "M1"), {}),
+        (32, move("CS323", "M3", "M1"), {}),
+        (33, add("CS211", "M1", answer="DONE"), {"reopened_at": timezone.now()}),
+        (34, add("CS211", "M1", answer="DONE"), {"status": "IN_REVIEW"}),
+        (35, move("CS999", "M1", "M2"), {}),
+    ):
+        student(NO + number, advisor="9002")
+        send(NO + number, change, **more)
     for client, query in ((head(), {}), (vice_dean(), {}), (vice_dean(), {"department": "IS"})):
         page = read(client, "ar", **query)
         left = re.sub(r"\b(?:CS|IS|MATH)\d{3}\b|\b[MF]\d\b", "", page.root.words)
@@ -967,6 +1167,14 @@ def test_the_length_of_a_bar_is_written_as_a_style_sheet_reads_it(sent, language
         assert all(0 <= float(one) <= 100 for one in found)
         lengths += found
     assert "16.7" in lengths and "92.0" in lengths and "100.0" in lengths
+
+
+@pytest.mark.parametrize("address", [f"{SUMS}?course=CS323", f"{LIST}?tab=open&view=course"])
+def test_a_class_time_looks_as_it_does_everywhere(sent, address):
+    """One style says where a line of class times may end, and the page loads it."""
+    page = read(head(), url=address)
+    assert page.root.all("span", class_="wk-nb")
+    assert "css/plan-week.css" in page.whole
 
 
 def test_what_people_and_plans_are_called_is_only_text(advisors):

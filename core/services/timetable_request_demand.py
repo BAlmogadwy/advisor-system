@@ -20,9 +20,11 @@ of the seats that would let in everybody who asks for it, once those who ask to 
 left. Where the page did not give both numbers nothing is said: None is not known, and never 0.
 
 WHAT STANDS IN THE WAY. The checks of `timetable_request_checks` say it, as they do on the list
-of requests and on the page of one. What they found is kept for a few minutes, because a check
-reads the database a dozen times; a request that changed, or whose sections have other seats
-since, is checked again at once.
+of requests and on the page of one. Each request is counted once, with what they tell first.
+Before them come a question the student has not answered yet, and an answer to every change: of
+such a request nothing is left to register, whether it is not finished yet or its student sent it
+back. What the checks found is kept for a few minutes, because a check reads the database a dozen
+times; a request that changed, or whose sections have other seats since, is checked again at once.
 
 IT ONLY READS. No registration, section or timetable is written here.
 """
@@ -35,7 +37,7 @@ import uuid
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import astuple, dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from time import time
 
 from django.core.cache import cache
@@ -66,6 +68,7 @@ from core.services.student_helpers import normalize_code
 from core.services.student_plan import joined_labels, split_labels
 from core.services.student_sections import cohort_of_student_section, section_gender
 from core.services.timetable_feedback_staff import bare_text
+from core.services.timetable_request_staff import student_wrote_since
 
 S = TimetableRequest.Status
 Kind = TimetableRequestChange.Kind
@@ -82,9 +85,13 @@ MOST_CHECKED = 300
 _KEPT_SECONDS = 300
 _KEPT_KEY = "timetable-request-demand:checked"
 
-#: What stands in the way of an open request, beside the problems of the checks.
+#: What an open request meets, beside the problems of the checks: nothing, so it can be
+#: registered; a question to its student; an answer to every change, and then either its student
+#: sent it back or nobody has finished it yet; and a class that could not be compared.
 CLEAR = "CLEAR"
 ASKED = "ASKED"
+SENT_BACK = "SENT_BACK"
+MARKED = "MARKED"
 UNTIMED = "UNTIMED"
 
 #: The letters of a course code where the programme of that name is written otherwise.
@@ -167,6 +174,10 @@ class Sent:
     #: The department of the student's programme, '' for a programme of none.
     department: str
     advisor_id: str
+    #: It was finished, and the student says that something is not right.
+    sent_back: bool = False
+    #: The student wrote something that staff have not acted on yet.
+    wrote: bool = False
     asks: tuple[Ask, ...] = ()
     #: Why the student was told that a change is not possible, once for each.
     told: tuple[str, ...] = ()
@@ -174,6 +185,11 @@ class Sent:
     @property
     def waiting(self) -> bool:
         return self.status not in TIMETABLE_REQUEST_DONE_STATUSES
+
+    @property
+    def marked(self) -> bool:
+        """Open, with an answer to every change: nothing of it is left to register."""
+        return self.waiting and all(ask.refused for ask in self.asks)
 
 
 @dataclass(frozen=True)
@@ -235,10 +251,30 @@ def read(now: datetime | None = None) -> Demand:
     here: list[Sent] = []
     elsewhere: list[Sent] = []
     withdrawn: list[Sent] = []
-    for pk, reference, year, number, version, status, student_id, sent_at in sent.order_by(
-        "created_at", "reference"
-    ).values_list(
-        "pk", "reference", "academic_year", "term", "version", "status", "student_id", "created_at"
+    for (
+        pk,
+        reference,
+        year,
+        number,
+        version,
+        status,
+        student_id,
+        sent_at,
+        back,
+        wrote,
+        acted,
+    ) in sent.order_by("created_at", "reference").values_list(
+        "pk",
+        "reference",
+        "academic_year",
+        "term",
+        "version",
+        "status",
+        "student_id",
+        "created_at",
+        "reopened_at",
+        "last_student_activity_at",
+        "last_staff_action_at",
     ):
         programme, side, standing, advisor = students.get(student_id, ("", "", "", ""))
         its_term = Term(str(year), str(number))
@@ -257,6 +293,8 @@ def read(now: datetime | None = None) -> Demand:
                 side=side,
                 department=homes.get(programme, ""),
                 advisor_id=bare_text(advisor),
+                sent_back=back is not None,
+                wrote=student_wrote_since(wrote, acted, back),
                 asks=tuple(asks.get(pk, ())),
                 told=tuple(told.get(pk, ())),
             )
@@ -371,6 +409,12 @@ def tally(requests: Iterable[Sent]) -> Tally:
     )
 
 
+def long_wait_q(now: datetime) -> Q:
+    """The requests that were sent `LONG_WAIT_DAYS` ago or before."""
+    after = timezone.localdate(now) - timedelta(days=LONG_WAIT_DAYS - 1)
+    return Q(created_at__lt=timezone.make_aware(datetime(after.year, after.month, after.day)))
+
+
 @dataclass(frozen=True)
 class Wanted:
     """A section that somebody asks to enter or to leave."""
@@ -414,6 +458,11 @@ class Course:
         """The seats short in the sections whose numbers are known; None when none is."""
         known = [one.short for one in self.sections if one.short is not None]
         return sum(known) if known else None
+
+    @property
+    def could_swap(self) -> int:
+        """How many pairs of students could give each other their sections."""
+        return sum(n for n, _here, _there in self.swaps)
 
 
 def courses(demand: Demand, requests: Iterable[Sent]) -> list[Course]:
@@ -519,18 +568,32 @@ def course_key(value: object) -> str:
 # ---------------------------------------------------------------------------
 
 
-def in_the_way(demand: Demand, requests: Iterable[Sent]) -> tuple[Counter[str], int]:
-    """What each open request of ``requests`` meets first, counted, and how many were looked at:
-    at most `MOST_CHECKED`, the longest waiting first."""
+@dataclass(frozen=True)
+class Finding:
+    """What the checks say of one open request, as the list of requests tells it."""
+
+    problems: tuple[checks.Problem, ...] = ()
+    #: Courses with no time on file, so a clash with them cannot be seen.
+    untimed: tuple[str, ...] = ()
+
+    @property
+    def first(self) -> str:
+        """What is told first, '' where there is nothing to tell."""
+        return self.problems[0].code if self.problems else UNTIMED if self.untimed else ""
+
+
+def in_the_way(demand: Demand, requests: Iterable[Sent]) -> dict[uuid.UUID, str]:
+    """What each open request of ``requests`` meets first. Of more than `MOST_CHECKED` only those
+    that have waited longest are looked at."""
     waiting = [one for one in requests if one.waiting]
     looked = sorted(waiting, key=lambda one: one.sent_at)[:MOST_CHECKED]
-    # The answer to a question comes first, whatever the checks say.
-    checked = _checked(demand, [one for one in looked if one.status != S.NEEDS_INFORMATION])
-    found = Counter(
-        ASKED if one.status == S.NEEDS_INFORMATION else checked.get(one.pk) or CLEAR
-        for one in looked
-    )
-    return found, len(looked)
+    # Whatever the checks say, there is nothing to register in these now.
+    met = {one.pk: SENT_BACK if one.sent_back else MARKED for one in looked if one.marked}
+    met |= {one.pk: ASKED for one in looked if one.status == S.NEEDS_INFORMATION}
+    found = findings(demand, [one for one in looked if one.pk not in met])
+    return {
+        one.pk: met.get(one.pk) or found.get(one.pk, Finding()).first or CLEAR for one in looked
+    }
 
 
 def _needed(demand: Demand, request: Sent) -> list[Seats]:
@@ -553,25 +616,23 @@ def seats_unknown(demand: Demand, requests: Iterable[Sent]) -> bool:
     )
 
 
-def _checked(demand: Demand, requests: Sequence[Sent]) -> dict[uuid.UUID, str]:
-    """The first problem `timetable_request_checks` finds in each of ``requests``, `UNTIMED` where
-    it could not compare a class, or ''."""
+def findings(demand: Demand, requests: Sequence[Sent]) -> dict[uuid.UUID, Finding]:
+    """What `timetable_request_checks` finds in each of ``requests``, all of them open."""
     now = time()
     # What a finding holds for: the request as it is, and the seats it still needs.
     stands = {
         one.pk: (one.version, [astuple(seats) for seats in _needed(demand, one)])
         for one in requests
     }
-    kept: dict[uuid.UUID, tuple[object, str, float]] = {
+    kept: dict[uuid.UUID, tuple[object, Finding, float]] = {
         pk: one for pk, one in (cache.get(_KEPT_KEY) or {}).items() if one[2] > now
     }
     missing = [pk for pk, now_so in stands.items() if pk not in kept or kept[pk][0] != now_so]
     if missing:
         cases = TimetableRequest.objects.filter(pk__in=missing).prefetch_related("changes")
         for pk, report in checks.check_many(cases).items():
-            first = report.problems[0].code if report.problems else ""
-            code = first or (UNTIMED if report.untimed else "")
-            kept[pk] = (stands[pk], code, now + _KEPT_SECONDS)
+            found = Finding(report.problems, report.untimed)
+            kept[pk] = (stands[pk], found, now + _KEPT_SECONDS)
         cache.set(_KEPT_KEY, kept, _KEPT_SECONDS)
     return {one.pk: kept[one.pk][1] for one in requests if one.pk in kept}
 
@@ -585,12 +646,15 @@ __all__ = [
     "ASKED",
     "CLEAR",
     "LONG_WAIT_DAYS",
+    "MARKED",
     "MOST_CHECKED",
     "NOT_OFFERED",
+    "SENT_BACK",
     "UNTIMED",
     "Ask",
     "Course",
     "Demand",
+    "Finding",
     "Seats",
     "Section",
     "Sent",
@@ -599,7 +663,9 @@ __all__ = [
     "asking_for",
     "course_key",
     "courses",
+    "findings",
     "in_the_way",
+    "long_wait_q",
     "ranked",
     "read",
     "refusals",

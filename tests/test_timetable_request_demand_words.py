@@ -76,9 +76,9 @@ def test_no_arabic_entry_commands_one_gender(key, pair):
 def test_the_pages_and_the_deck_name_the_same_words():
     """A name that is written differently in the two is a gap on the page of whoever comes there."""
     sums = {TEMPLATES / "timetable_request_demand.html", *TEMPLATES.glob("partials/rqd_*.html")}
-    lists = {TEMPLATES / "staff_timetable_requests.html", TEMPLATES / "partials/rqd_by_course.html"}
     # On the list "t" is the list's own deck, and "words" this one.
     shared = {TEMPLATES / "partials/rqd_person.html", TEMPLATES / "partials/rqd_by_course.html"}
+    lists = {TEMPLATES / "staff_timetable_requests.html", *shared}
     in_templates = {
         name
         for paths, called in ((sums - shared, "t"), (lists, "words"))
@@ -103,7 +103,7 @@ def test_the_pages_and_the_deck_name_the_same_words():
 
 
 def test_every_finding_of_the_checks_has_a_line():
-    ours = {demand.CLEAR, demand.ASKED, demand.UNTIMED}
+    ours = {demand.CLEAR, demand.ASKED, demand.SENT_BACK, demand.MARKED, demand.UNTIMED}
     lines = {copy.way_line(code) for code in {*checks.PROBLEMS, *ours}}
     assert lines == set(copy.WAY)
     for language in LANGUAGES:
@@ -173,12 +173,38 @@ def test_a_noun_agrees_with_its_number(
         assert count(n, "en") == f"{n} {noun}{'' if n == 1 else 's'}"
 
 
+def test_the_courses_with_one_student_each_are_counted_in_words():
+    arabic = {4: "4 مقررات", 10: "10 مقررات", 11: "11 مقررًا", 100: "100 مقرر"}
+    for n, courses in arabic.items():
+        said = {
+            language: plain(copy.text("singles", language, courses=copy.courses_text(n, language)))
+            for language in LANGUAGES
+        }
+        assert said["en"] == f"{n} courses with one student each"
+        assert said["ar"] == f"{courses}، لكل منها طالب واحد"
+
+
+def test_a_section_and_how_many_stand_on_one_line():
+    """In a list of them, "F27 (1)" is not cut in two."""
+    html = copy.counted("F27", 1)
+    assert plain(html) == "F27 (1)" and html.startswith('<span class="stp-nb">')
+    assert "&lt;b&gt;" in copy.counted("<b>", 2)
+
+
 @pytest.mark.parametrize(
     ("what", "english", "one", "two", "few", "many"),
     [
         ("course", "more course", "مقرر آخر", "مقرران آخران", "3 مقررات أخرى", "11 مقررًا آخر"),
         ("section", "more section", "شعبة أخرى", "شعبتان أخريان", "3 شعب أخرى", "11 شعبة أخرى"),
         ("advisor", "more advisor", "مرشد آخر", "مرشدان آخران", "3 مرشدين آخرين", "11 مرشدًا آخر"),
+        (
+            "swap",
+            "more possible swap",
+            "تبادل آخر ممكن",
+            "تبادلان آخران ممكنان",
+            "3 تبادلات أخرى ممكنة",
+            "11 تبادلًا آخر ممكنًا",
+        ),
     ],
 )
 def test_the_rows_left_out_are_counted_in_words(what, english, one, two, few, many):
@@ -229,6 +255,8 @@ def test_a_sentence_holds_for_every_number(language):
             copy.text("together", language, course=course, students=copy.of_students(n, language)),
             copy.text("swap", language, a=copy.bdi("M1"), b=copy.bdi("M2"), students=students),
             copy.text("short_note", language, sections=copy.in_sections(n, language)),
+            copy.text("advisors_never", language, students=students),
+            copy.text("singles", language, courses=copy.courses_text(n, language)),
         ]
         for sentence in map(plain, sentences):
             assert "{" not in sentence and "  " not in sentence, sentence

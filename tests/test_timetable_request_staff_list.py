@@ -648,7 +648,7 @@ def test_a_row_is_done_only_by_what_the_student_was_told(people):
     refused = request_row(term="2", status="FINISHED")
     refused.changes.update(told_answer="NOT_POSSIBLE", told_reason="FULL")
     withdrawn = request_row(term="3", status="WITHDRAWN", told="DONE")
-    # Marked, and not yet finished: the live checks still speak for it.
+    # Marked, and not yet finished: the student has been told nothing.
     working = request_row(term="4", status="IN_REVIEW")
     working.changes.update(answer="DONE")
     html = page(tr.client_of(people.advisor), tab="all")
@@ -657,8 +657,42 @@ def test_a_row_is_done_only_by_what_the_student_was_told(people):
     assert words(check[withdrawn.reference]) == "—"
     assert words(check[refused.reference]) == said(scopy.text("done_of", "en", done=0, all=1))
     assert 'data-r="no"' in check[refused.reference]
-    assert said(scopy.text("done_of", "en", done=1, all=1)) != words(check[working.reference])
-    assert "data-r=" in check[working.reference]
+    assert words(check[working.reference]) == T["all_marked"]
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
+def test_a_row_with_an_answer_to_every_change_is_not_called_clear(people, language):
+    """Clear is what can be registered now. Of these nothing is left to register, so the numbers
+    of the requests that are ready do not hold them either."""
+    deck = scopy.strings(language)
+    case = real_request()
+    client = tr.client_of(people.advisor)
+
+    def verdict() -> tuple[str, bool]:
+        cell = cells(rows(page(client, language))[case.reference])[2]
+        return words(cell), "data-r=" in cell
+
+    def mark(**answers: str) -> None:
+        case.refresh_from_db()
+        advisor = tr.staff(people.advisor)
+        service.save(advisor, case.reference, version=case.version, marks=tr.marks(case, **answers))
+
+    assert verdict() == (deck["all_clear"], True)
+    # Some of them: the checks speak for what is left.
+    mark(SP211="DONE", SP212="NOT_POSSIBLE:FULL")
+    assert verdict() == (deck["all_clear"], True)
+    mark(SP211="DONE", SP212="NOT_POSSIBLE:FULL", SP202="DONE")
+    # Neither a tick nor a warning.
+    assert verdict() == (deck["all_marked"], False)
+    tr.finish(case, people.advisor, SP211="DONE", SP212="NOT_POSSIBLE:FULL", SP202="DONE")
+    requests.reopen(
+        student_id=sp.SID, reference=case.reference, version=case.version, body="It is not there"
+    )
+    assert verdict() == (deck["sent_back"], False)
+    # The advisor takes one answer back, to do it again.
+    case.refresh_from_db()
+    TimetableRequestChange.objects.filter(case=case, course_code="SP211").update(answer="")
+    assert verdict() == (deck["all_clear"], True)
 
 
 @pytest.mark.parametrize("language", LANGUAGES)

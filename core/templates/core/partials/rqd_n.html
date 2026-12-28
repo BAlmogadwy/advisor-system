@@ -1,0 +1,4 @@
+{% comment %}
+  A number in a table: 0 is quiet, and "–" is a number nobody knows. Takes: n; short, where it is
+  of seats that are missing, which stand out.
+{% endcomment %}{% if n is None %}–{% elif not n %}<span class="rqd-0">0</span>{% elif short %}<b class="rqd-short">{{ n }}</b>{% else %}{{ n }}{% endif %}

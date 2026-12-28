@@ -44,7 +44,7 @@ student. Nothing here writes a timetable: no section, meeting or registration ro
 from __future__ import annotations
 
 import uuid
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any
@@ -283,7 +283,7 @@ def students_advised_by(advisor_id: str) -> QuerySet[Student]:
     return Student.objects.annotate(live_advisor=bare("advisor_id")).filter(live_advisor=advisor_id)
 
 
-def students_in(programmes: Sequence[str]) -> QuerySet[Student]:
+def students_in(programmes: Iterable[str]) -> QuerySet[Student]:
     return Student.objects.annotate(live_programme=Upper(bare("program"))).filter(
         live_programme__in=list(programmes)
     )

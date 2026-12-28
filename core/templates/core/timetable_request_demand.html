@@ -7,7 +7,8 @@
 <link rel="stylesheet" href="{% static 'css/page-staff-feedback.css' %}?v=6">
 <link rel="stylesheet" href="{% static 'css/page-student-planner.css' %}?v=5">
 <link rel="stylesheet" href="{% static 'css/page-timetable-request.css' %}?v=2">
-<link rel="stylesheet" href="{% static 'css/page-request-demand.css' %}?v=1">{% endblock %}
+<link rel="stylesheet" href="{% static 'css/page-request-demand.css' %}?v=1">
+{% include "core/partials/week_files.html" %}{% endblock %}
 
 {% block page_heading %}{{ t.title }}{% endblock %}
 
@@ -57,10 +58,10 @@
       <tr role="row">
         <th scope="row" role="rowheader">{% if row.url %}<a href="{{ row.url }}"><bdi>{{ row.name }}</bdi></a>{% else %}<bdi>{{ row.name }}</bdi>{% endif %}</th>
         <td role="cell" data-label="{{ t.col_waiting }}">{% include "core/partials/rqd_run.html" with n=row.waiting width=row.width %}</td>
-        <td role="cell" class="n" data-label="{{ t.col_final }}">{{ row.final|default:"–" }}</td>
-        <td role="cell" class="n" data-label="{{ page.col_long }}">{{ row.long|default:"–" }}</td>
-        <td role="cell" class="n" data-label="{{ t.col_short }}">{% if row.short %}<b class="rqd-short">{{ row.short }}</b>{% else %}–{% endif %}</td>
-        <td role="cell" data-label="{{ t.col_answered }}">{% include "core/partials/rqd_of.html" with of=row.done_of width=row.done %}</td>
+        <td role="cell" class="n" data-label="{{ t.col_final }}">{% include "core/partials/rqd_n.html" with n=row.final %}</td>
+        <td role="cell" class="n" data-label="{{ page.col_long }}">{% include "core/partials/rqd_n.html" with n=row.long %}</td>
+        <td role="cell" class="n" data-label="{{ t.col_short }}">{% include "core/partials/rqd_n.html" with n=row.short short=1 %}</td>
+        <td role="cell" data-label="{{ t.col_answered }}">{% include "core/partials/rqd_of.html" with of=row.done_of width=row.done %}{% if row.withdrawn %}<small>{{ row.withdrawn }}</small>{% endif %}</td>
       </tr>
       {% endfor %}
     </tbody>
@@ -74,6 +75,7 @@
   </div>
   {% if page.courses %}
   {% if page.courses_say %}<p class="rqd-say">{{ page.courses_say }}</p>{% endif %}
+  {% if page.courses_note %}<p class="rqd-from rqd-from--top">{{ page.courses_note }}</p>{% endif %}
   <table class="rqd-t rqd-t--course" role="table" aria-labelledby="rqdCourses">
     <thead role="rowgroup">
       <tr role="row">
@@ -86,16 +88,16 @@
     <tbody role="rowgroup">
       {% for row in page.courses %}
       <tr role="row"{% if row.current %} aria-current="true"{% endif %}>
-        <th scope="row" role="rowheader"><a href="{{ row.url }}"><bdi dir="ltr" class="plb-cd">{{ row.code }}</bdi></a><small>{{ row.name }}</small></th>
+        <th scope="row" role="rowheader"><a href="{{ row.url }}"><bdi dir="ltr" class="plb-cd">{{ row.code }}</bdi></a><small>{{ row.name }}</small>{% if row.swaps %}<small class="rqd-swaps">{% include "core/partials/stp_icon.html" with name="swap" size=13 weight=2.2 %} {{ row.swaps }}</small>{% endif %}</th>
         <td role="cell" data-label="{{ t.col_students }}"><span class="rqd-run" title="{{ row.split }}"><span class="rqd-two" style="--w: {{ row.width }}">{% if row.adding %}<i data-k="add" style="flex: {{ row.adding }}"></i>{% endif %}{% if row.changing %}<i data-k="chg" style="flex: {{ row.changing }}"></i>{% endif %}</span><b>{{ row.students }}</b><span class="visually-hidden"> ({{ row.split }})</span></span></td>
-        <td role="cell" class="n" data-label="{{ t.col_final }}">{{ row.final|default:"–" }}</td>
-        <td role="cell" class="n" data-label="{{ t.col_short }}">{% if row.short %}<b class="rqd-short">{{ row.short }}</b>{% else %}–{% endif %}</td>
+        <td role="cell" class="n" data-label="{{ t.col_final }}">{% include "core/partials/rqd_n.html" with n=row.final %}</td>
+        <td role="cell" class="n" data-label="{{ t.col_short }}">{% include "core/partials/rqd_n.html" with n=row.short short=1 %}</td>
       </tr>
       {% endfor %}
     </tbody>
   </table>
   {% if page.courses_more %}<p class="rqd-more"><a href="{{ page.courses_more.url }}">{{ page.courses_more.text }}</a></p>{% endif %}
-  {% if not department and page.seats %}<p class="rqd-from">{{ page.seats }}</p>{% endif %}
+  {% if not department %}{% for line in page.seats %}<p class="rqd-from">{{ line }}</p>{% endfor %}{% endif %}
   {% else %}
   <p class="ttr-empty">{{ t.courses_none }}</p>
   {% endif %}
@@ -108,7 +110,7 @@
     <p class="rqd-say">{{ t.outside_note }}</p>
     <ul class="rqd-who rqd-who--course" role="list">
       {% for row in page.outside %}
-      <li><span><a href="{{ row.url }}"><bdi dir="ltr" class="plb-cd">{{ row.code }}</bdi></a><small>{{ row.name }}</small></span>{% include "core/partials/rqd_run.html" with n=row.students width=row.width %}</li>
+      <li><span><a href="{{ row.url }}"><bdi dir="ltr" class="plb-cd">{{ row.code }}</bdi></a><small>{{ row.name }}</small>{% if row.short %}<small class="rqd-less">{{ row.short }}</small>{% endif %}</span>{% include "core/partials/rqd_run.html" with n=row.students width=row.width %}</li>
       {% endfor %}
     </ul>
     {% if page.outside_more %}<p class="rqd-more"><a href="{{ page.outside_more.url }}">{{ page.outside_more.text }}</a></p>{% endif %}
@@ -138,10 +140,10 @@
         <tr role="row">
           <th scope="row" role="rowheader"><bdi dir="ltr" class="plb-cd">{{ row.label }}</bdi>{% if row.times %} <small>{{ row.times }}</small>{% endif %}</th>
           <td role="cell" class="n" data-label="{{ t.col_in }}"><b>{{ row.entering }}</b></td>
-          <td role="cell" class="n" data-label="{{ t.col_out }}">{{ row.leaving|default:"–" }}</td>
+          <td role="cell" class="n" data-label="{{ t.col_out }}">{% include "core/partials/rqd_n.html" with n=row.leaving %}</td>
           {% if row.offered %}
           <td role="cell" data-label="{{ t.col_taken }}">{% include "core/partials/rqd_of.html" with of=row.taken_of width=row.width %}</td>
-          <td role="cell" class="n" data-label="{{ t.col_less }}">{% if row.short %}<b class="rqd-short">{{ row.short }}</b>{% else %}–{% endif %}</td>
+          <td role="cell" class="n" data-label="{{ t.col_less }}">{% include "core/partials/rqd_n.html" with n=row.short short=1 %}</td>
           {% else %}
           <td role="cell" colspan="2" class="rqd-gone">{{ t.not_offered }}</td>
           {% endif %}
@@ -151,7 +153,9 @@
     </table>
     {% if one.more %}<p class="rqd-more"><a href="{{ one.more.url }}">{{ one.more.text }}</a></p>{% endif %}
     {% endif %}
+    {% if one.only_left %}<p class="rqd-from">{{ one.only_left }}</p>{% endif %}
     {% if one.swaps %}<ul class="rqd-tips" role="list">{% for swap in one.swaps %}<li>{{ swap }}</li>{% endfor %}</ul>{% endif %}
+    {% if one.swaps_more %}<p class="rqd-more"><a href="{{ one.swaps_more.url }}">{{ one.swaps_more.text }}</a></p>{% endif %}
     <h3>{{ t.who }}</h3>
     <ul class="rqd-who" role="list">
       {% for row in one.who %}
@@ -159,7 +163,7 @@
       {% endfor %}
     </ul>
     {% if one.open %}<a class="btn btn-outline-secondary" id="rqdOpen" href="{{ one.open.url }}"><span>{{ one.open.text }}</span></a>{% endif %}
-    {% if page.seats %}<p class="rqd-from">{{ page.seats }}</p>{% endif %}
+    {% for line in page.seats %}<p class="rqd-from">{{ line }}</p>{% endfor %}
   </section>
   {% endwith %}
 </div>
@@ -168,6 +172,7 @@
 <section class="ttr-card" aria-labelledby="rqdAdvisors">
   <h2 id="rqdAdvisors">{{ page.advisors_title }}</h2>
   {% if page.advisors_say %}<p class="rqd-say">{{ page.advisors_say }}</p>{% endif %}
+  {% if page.advisors_never %}<p class="rqd-say" id="rqdNever">{{ page.advisors_never }}</p>{% endif %}
   <table class="rqd-t rqd-t--group" role="table" aria-labelledby="rqdAdvisors">
     <thead role="rowgroup">
       <tr role="row">
@@ -183,9 +188,9 @@
       <tr role="row">
         <th scope="row" role="rowheader">{% if row.url %}<a href="{{ row.url }}"><bdi>{{ row.name }}</bdi></a>{% else %}<bdi>{{ row.name }}</bdi>{% endif %}{% if row.never %}<small class="rqd-never">{% include "core/partials/stp_icon.html" with name="warn" size=13 weight=2.2 %} {{ t.never }}</small>{% elif row.unrouted %}<small>{{ t.unrouted_note }}</small>{% endif %}</th>
         <td role="cell" data-label="{{ t.col_waiting }}">{% include "core/partials/rqd_run.html" with n=row.waiting width=row.width %}</td>
-        <td role="cell" class="n" data-label="{{ t.col_final }}">{{ row.final|default:"–" }}</td>
+        <td role="cell" class="n" data-label="{{ t.col_final }}">{% include "core/partials/rqd_n.html" with n=row.final %}</td>
         <td role="cell" class="n" data-label="{{ t.col_oldest }}">{{ row.ago|default:"–" }}</td>
-        <td role="cell" data-label="{{ t.col_answered }}">{% include "core/partials/rqd_of.html" with of=row.done_of width=row.done %}</td>
+        <td role="cell" data-label="{{ t.col_answered }}">{% include "core/partials/rqd_of.html" with of=row.done_of width=row.done %}{% if row.withdrawn %}<small>{{ row.withdrawn }}</small>{% endif %}</td>
       </tr>
       {% endfor %}
     </tbody>

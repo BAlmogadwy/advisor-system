@@ -26,7 +26,15 @@ from core.services import timetable_request_demand as demand
 from core.services.academic_settings import save_defaults
 from core.services.real_sections import Term
 from core.services.timetable_request_checks import SECTION_FULL as FULL
-from core.services.timetable_request_demand import CLEAR, UNTIMED, Ask, Seats
+from core.services.timetable_request_demand import (
+    ASKED,
+    CLEAR,
+    MARKED,
+    SENT_BACK,
+    UNTIMED,
+    Ask,
+    Seats,
+)
 from tests.request_demand_support import (
     PLANNED,
     RUNNING,
@@ -112,6 +120,20 @@ def test_days_are_those_of_the_calendar():
     assert days(midnight + timedelta(days=1)) == 1
     # A clock that is behind makes nobody wait less than no day.
     assert days(midnight - timedelta(minutes=1)) == 0
+
+
+def test_who_has_waited_long_is_the_same_as_a_number_and_as_a_filter():
+    midnight = timezone.localtime().replace(hour=0, minute=0, second=0, microsecond=0)
+    for number in range(1, 9):
+        student(number)
+        case = send(number)
+        # Every twelve hours from tomorrow back, a minute after noon and after midnight.
+        sent = midnight + timedelta(days=1, hours=-12 * number, minutes=1)
+        TimetableRequest.objects.filter(pk=case.pk).update(created_at=sent)
+    for now in (midnight, midnight + timedelta(minutes=2), midnight + timedelta(hours=23)):
+        counted = {one.student_id for one in demand.read(now).requests if one.days >= 3}
+        found = TimetableRequest.objects.filter(demand.long_wait_q(now))
+        assert set(found.values_list("student_id", flat=True)) == counted == {7, 8}
 
 
 def test_final_term_long_waits_and_the_oldest_are_of_those_waiting():
@@ -425,7 +447,9 @@ def test_students_who_could_swap():
     send(10, move("CS323", "", "M2"))
     send(11, add("CS323", "M1"))
 
-    assert the_course("CS323").swaps == ((2, "M1", "M2"), (1, "M2", "M10"))
+    course = the_course("CS323")
+    assert course.swaps == ((2, "M1", "M2"), (1, "M2", "M10"))
+    assert course.could_swap == 3
 
 
 def test_a_lecture_and_its_lab_are_the_same_two_in_either_order():
@@ -523,8 +547,9 @@ def test_every_sum_agrees_with_every_other():
             out = [r for r in rows if wanted.label in r.from_section.split(" + ")]
             assert wanted.entering == len([r for r in into if r not in out])
             assert wanted.leaving == len([r for r in out if r not in into])
-    ways, looked = demand.in_the_way(found, found.requests)
-    assert looked == whole.waiting == sum(ways.values())
+    met = demand.in_the_way(found, found.requests)
+    assert set(met) == {one.pk for one in found.requests if one.waiting}
+    assert len(met) == whole.waiting
 
 
 def test_the_real_planners_request_is_read_like_these(settings):
@@ -543,7 +568,7 @@ def test_the_real_planners_request_is_read_like_these(settings):
     assert (ask.code, ask.kind, ask.held) == ("SP211", "ADD", "")
     assert ask.enters == (("SP211", ask.section),)
     assert found.seats_of(ask.enters[0]) == Seats(30, 17)
-    assert demand.in_the_way(found, found.requests) == (Counter({CLEAR: 1}), 1)
+    assert demand.in_the_way(found, found.requests) == {case.pk: CLEAR}
 
 
 # ---------------------------------------------------------------------------
@@ -553,7 +578,7 @@ def test_the_real_planners_request_is_read_like_these(settings):
 
 def ways() -> dict[str, int]:
     found = demand.read()
-    return dict(demand.in_the_way(found, found.requests)[0])
+    return dict(Counter(demand.in_the_way(found, found.requests).values()))
 
 
 def test_each_open_request_is_counted_once_by_what_it_meets_first():
@@ -592,7 +617,74 @@ def test_each_open_request_is_counted_once_by_what_it_meets_first():
         checks.CLASH: 1,
         checks.PREREQUISITES: 1,
         UNTIMED: 1,
-        demand.ASKED: 1,
+        ASKED: 1,
+    }
+
+
+def test_of_a_request_with_an_answer_to_every_change_nothing_is_left_to_register():
+    section("CS211", "M1", 30, 10, programmes=("CS",))
+    section("CS323", "M1", 30, 30, programmes=("CS",))
+    done, refused = {"answer": "DONE"}, {"answer": "NOT_POSSIBLE:FULL"}
+    back = {"reopened_at": timezone.now()}
+    asked = {
+        # What the advisor marked and has not finished yet, whatever they marked.
+        MARKED: [
+            ([add("CS211", "M1", **done)], {}),
+            ([add("CS211", "M1", **done), add("CS323", "M1", **refused)], {}),
+            ([add("CS323", "M1", **refused)], {}),
+        ],
+        # Its student read the answers, and says that something is not right.
+        SENT_BACK: [
+            ([add("CS211", "M1", **done)], back),
+            ([add("CS323", "M1", **refused)], back),
+        ],
+        # The question comes first: until it is answered, nothing can be done.
+        ASKED: [([add("CS211", "M1", **done)], {"status": "NEEDS_INFORMATION", **back})],
+        # One change is left, and it is measured as in any other request.
+        CLEAR: [
+            ([add("CS323", "M1", **refused), add("CS211", "M1")], {}),
+            ([add("CS323", "M1", **done), add("CS211", "M1")], back),
+        ],
+        FULL: [([add("CS211", "M1", **done), add("CS323", "M1")], back)],
+    }
+    expected = {}
+    for way, cases in asked.items():
+        for changes, more in cases:
+            number = len(expected) + 1
+            student(number)
+            case = send(number, *changes, **{"status": "IN_REVIEW", **more})
+            expected[case.pk] = way
+    # Of one that is over nothing is in the way.
+    student(99)
+    send(99, add("CS211", "M1", **done), status="FINISHED")
+    found = demand.read()
+
+    assert demand.in_the_way(found, found.requests) == expected
+    marked = {one.pk for one in found.requests if one.marked}
+    assert marked == {pk for pk, way in expected.items() if way in (MARKED, SENT_BACK, ASKED)}
+
+
+def test_everything_that_was_found_about_a_request_is_kept():
+    student(1)
+    student(2)
+    section("CS323", "M1", 30, 30, at=("SUN", "08:00", "08:50"), programmes=("CS",))
+    section("CS211", "M1", 30, 10, at=("SUN", "08:30", "09:20"), programmes=("CS",))
+    section("CS285", "M1", 30, 10, at=None, programmes=("CS",))
+    first = send(1, add("CS323", "M1"), add("CS211", "M1"), add("CS285", "M1"))
+    second = send(2, add("CS285", "M1"))
+    found = demand.read()
+
+    told = demand.findings(found, found.requests)
+
+    assert {one.code for one in told[first.pk].problems} == {checks.CLASH, FULL}
+    assert told[first.pk].untimed == told[second.pk].untimed == ("CS285",)
+    # What is told first is what the request is counted with.
+    assert told[first.pk].first == told[first.pk].problems[0].code
+    assert (told[second.pk].problems, told[second.pk].first) == ((), UNTIMED)
+    assert demand.Finding().first == ""
+    assert demand.in_the_way(found, found.requests) == {
+        first.pk: told[first.pk].first,
+        second.pk: UNTIMED,
     }
 
 
@@ -623,10 +715,12 @@ def test_each_request_is_in_the_way_as_the_check_of_it_alone_says():
         case = TimetableRequest.objects.get(pk=one.pk)
         problems = checks.check(case).problems
         first = problems[0].code if problems else ""
-        (way,) = demand.in_the_way(found, [one])[0]
+        (way,) = demand.in_the_way(found, [one]).values()
         seen[way] += 1
         if one.status == "NEEDS_INFORMATION":
-            assert way == demand.ASKED
+            assert way == ASKED
+        elif all(change.answer for change in case.changes.all()):
+            assert way == MARKED
         else:
             assert way == first or (not first and way in (CLEAR, UNTIMED))
         # By hand: the sections a change still asks for, less those that are left alone.
@@ -654,7 +748,7 @@ def test_each_request_is_in_the_way_as_the_check_of_it_alone_says():
             for label in problem.section.split(" + ")
         }
         assert told == full
-    assert seen[FULL] > 5 and seen[demand.ASKED]
+    assert seen[FULL] > 5 and seen[ASKED] and seen[MARKED]
 
 
 def test_the_lab_that_stays_is_not_in_the_way_however_full():
@@ -747,13 +841,14 @@ def test_only_so_many_are_checked_and_the_oldest_of_them(monkeypatch):
     monkeypatch.setattr(demand, "MOST_CHECKED", 2)
     section("CS211", "M1", 30, 10, programmes=("CS",))
     section("CS323", "M1", 30, 30, programmes=("CS",))
+    sent = {}
     for number, (code, days) in enumerate((("CS323", 1), ("CS211", 5), ("CS211", 3)), start=1):
         student(number)
-        send(number, add(code, "M1"), days=days)
+        sent[days] = send(number, add(code, "M1"), days=days).pk
 
     found = demand.read()
 
-    assert demand.in_the_way(found, found.requests) == (Counter({CLEAR: 2}), 2)
+    assert demand.in_the_way(found, found.requests) == {sent[5]: CLEAR, sent[3]: CLEAR}
 
 
 def test_a_request_for_another_term_is_not_measured_by_the_seats_of_this_one():
@@ -761,17 +856,17 @@ def test_a_request_for_another_term_is_not_measured_by_the_seats_of_this_one():
     student(2)
     section("CS211", "M1", 30, 30, programmes=("CS",))
     section("CS211", "M1", 30, 10, term=RUNNING, programmes=("CS",))
-    send(1, add("CS211", "M1"), term=RUNNING)
-    send(2, add("CS211", "M1"))
+    other = send(1, add("CS211", "M1"), term=RUNNING).pk
+    this = send(2, add("CS211", "M1")).pk
 
     found = demand.read()
 
-    assert demand.in_the_way(found, found.requests) == (Counter({FULL: 1}), 1)
-    assert demand.in_the_way(found, found.elsewhere) == (Counter({CLEAR: 1}), 1)
+    assert demand.in_the_way(found, found.requests) == {this: FULL}
+    assert demand.in_the_way(found, found.elsewhere) == {other: CLEAR}
     # It has seats of its own.
     TermSection.objects.filter(term=RUNNING[1]).update(registered_count=30)
     cache.clear()
-    assert demand.in_the_way(found, found.elsewhere) == (Counter({FULL: 1}), 1)
+    assert demand.in_the_way(found, found.elsewhere) == {other: FULL}
 
 
 def test_whether_free_seats_are_on_file_is_asked_for_each_side():

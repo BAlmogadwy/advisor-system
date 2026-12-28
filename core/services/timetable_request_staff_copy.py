@@ -40,6 +40,10 @@ STRINGS: Mapping[str, tuple[str, str]] = {
         "جداول يطلبها الطلاب. تُجرى التغييرات في بوابة الجامعة ويُسجَّل الرد على كل تغيير هنا،"
         " فيظهر للطالب.",
     ),
+    "list_intro_reader": (
+        "Timetables students would like. Your roles let you read the requests, not answer them.",
+        "جداول يطلبها الطلاب. أدوارك تتيح لك الاطلاع على الطلبات دون الرد عليها.",
+    ),
     "tabs_label": ("Groups of requests", "مجموعات الطلبات"),
     "tab_action": ("Waiting on you", "بانتظار إجرائك"),
     "tab_others": ("Waiting for others", "بانتظار غيرك"),
@@ -63,6 +67,7 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     "col_sent": ("Sent", "تاريخ الإرسال"),
     "col_status": ("Status", "الحالة"),
     "all_clear": ("All clear", "لا مشكلات"),
+    "all_marked": ("Marked, not finished yet", "سُجّل الرد ولم يُنهَ الطلب بعد"),
     "and_more": ("and {count} more", "و{count} غيرها"),
     "done_of": ("{done} of {all} done", "تم {done} من {all}"),
     "final_term": ("Final term", "الفصل الأخير"),

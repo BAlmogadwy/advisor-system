@@ -1,1 +1,1 @@
-{% comment %}A bar with its number at the end. Takes: n, width (in hundredths, as text), warn.{% endcomment %}<span class="rqd-run"><i class="rqd-one"{% if warn %} data-warn{% endif %} style="--w: {{ width }}"></i><b>{{ n }}</b></span>
+{% comment %}A bar with its number at the end, and for 0 the number alone: the shortest bar still looks like something. Takes: n, width (in hundredths, as text), warn.{% endcomment %}<span class="rqd-run">{% if n %}<i class="rqd-one"{% if warn %} data-warn{% endif %} style="--w: {{ width }}"></i>{% endif %}<b>{{ n }}</b></span>

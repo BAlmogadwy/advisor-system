@@ -9,8 +9,11 @@ long as real ones get. How it is measured is told in `test_timetable_request_bro
 
 from __future__ import annotations
 
+from datetime import timedelta
+
 from django.contrib.auth.models import User
 from django.test import override_settings
+from django.utils import timezone
 
 from core.models import AcademicAdvisor, TermSection, TimetableRequest
 from tests.access_kit import college as whole
@@ -73,10 +76,36 @@ class ThePagesOfTheSumsTests(_Browsers):
             if n % 3 == 0:
                 wanted = move("CS340", "M1 + M21", where, **COURSE)
             send(NO + 100 + n, wanted, add("STAT201", f"M{(n - 1) % 9 + 1}"), days=n)
-        # One of each other kind: marked and not finished, refused, and for another term.
-        for n, change in ((1, "DONE"), (2, "NOT_POSSIBLE:FULL")):
+        # One of each other kind: marked and not finished, refused, sent back with a message
+        # since, and for another term.
+        back = {
+            "reopened_at": timezone.now() - timedelta(hours=2),
+            "last_staff_action_at": timezone.now() - timedelta(hours=1),
+            "last_student_activity_at": timezone.now(),
+        }
+        for n, answer, more in (
+            (1, "DONE", {}),
+            (2, "NOT_POSSIBLE:FULL", {}),
+            (3, "DONE", back),
+            (4, "NOT_POSSIBLE:FULL", back),
+        ):
             student(NO + 200 + n, advisor="9001", name=LONG)
-            send(NO + 200 + n, add("CS323", "M1", answer=change), status="IN_REVIEW")
+            change = add("CS323", "M1", answer=answer)
+            send(NO + 200 + n, change, status="IN_REVIEW", **more)
+        # Swaps, more of them than there is room for; sections that students only want to leave;
+        # and all that the checks can find about one student at once.
+        for n in range(1, 10):
+            student(NO + 300 + n, advisor="9001", name=LONG)
+            here, there = (n + 1) // 2 * 2 - 1, (n + 1) // 2 * 2
+            held, wanted = (here, there) if n % 2 else (there, here)
+            change = move("CS340", f"M{held}", f"M{wanted}" if n < 9 else "M8", **COURSE)
+            send(NO + 300 + n, change)
+        section("CS390", "M1", at=("SUN", "08:10", "09:00"), programmes=("CS",))
+        section("CS391", "M1", at=("SUN", "08:30", "09:20"), programmes=("IS",))
+        section("CS392", "M1", at=None, programmes=("CS",))
+        student(NO + 320, advisor="9001", name=LONG)
+        codes = ("CS390", "CS391", "CS392", "CS393", "CS394", "CS395", "CS396")
+        send(NO + 320, *(add(code, "M1", **COURSE) for code in codes))
         section("CS323", "M9", term=RUNNING)
         student(NO + 210, advisor="9001")
         send(NO + 210, add("CS323", "M9"), term=RUNNING)
@@ -94,12 +123,14 @@ class ThePagesOfTheSumsTests(_Browsers):
         ("a department of the college", "vice", f"{SUMS}?department=IS"),
         ("an advisor's list", "advisor", LIST),
         ("an advisor's list by course", "advisor", f"{LIST}?view=course"),
+        ("a list that one of its own numbers opened", "advisor", f"{LIST}?view=course&long=1"),
         (
             "a list that a number opened",
             "head",
             f"{LIST}?tab=open&view=course&department=CS&course=CS340&advisor=9001",
         ),
         ("a list to look at", "vice", f"{LIST}?tab=open&view=course"),
+        ("a line of what stands in the way", "vice", f"{LIST}?tab=open&way=SECTION_FULL"),
     )
 
     def _wrong(self, language: str, pages) -> list[str]:
@@ -151,6 +182,24 @@ class ThePagesOfTheSumsTests(_Browsers):
                 weak += [f"{theme}, {name}: {one}" for one in seen["weak"]]
         self.assertEqual(self.trouble, [])
         self.assertEqual(weak, [], "\n".join(["", *weak]))
+
+    def test_an_advisor_presses_a_number_and_presses_it_again(self):
+        for viewport in (DESK, PHONE):
+            page = self._page(self.people["advisor"], viewport=viewport)
+            self._go(page, f"{LIST}?view=course")
+            box = page.locator("#rqdFigures [data-key='long']")
+            number = int(box.locator("dd").first.inner_text())
+            self.assertGreater(number, 3)
+            box.get_by_role("link").click()
+            # Its number is the one of the tab now, and it is seen to be the one pressed.
+            expect(page.locator("#ttrTab-action .ttfs-count")).to_have_text(str(number))
+            expect(page.locator("#ttrFilters")).to_contain_text("Waiting 3 days or more")
+            link = page.locator("#rqdFigures [data-key='long'] a")
+            expect(link).to_have_attribute("aria-current", "true")
+            link.click()
+            expect(page.locator("#ttrFilters")).to_have_count(0)
+            expect(page.locator("#ttrByCourse")).to_be_visible()
+        self.assertEqual(self.trouble, [])
 
     def test_from_the_college_to_the_requests_behind_a_number_and_back(self):
         for viewport in (DESK, PHONE):

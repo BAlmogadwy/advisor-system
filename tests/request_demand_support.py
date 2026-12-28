@@ -256,8 +256,11 @@ def _sections_of(change: dict[str, Any], term: tuple[str, str]) -> list[TermSect
     )
 
 
-def random_college(seed: int, students: int, advisors: Sequence[str] = ("",)) -> None:
-    """Requests of every kind, status and age from every department, and one of no department."""
+def random_college(
+    seed: int, students: int, advisors: Sequence[str] = ("",), first: int = 1
+) -> None:
+    """Requests of every kind, status and age from every department, and one of no department.
+    ``first``: the number of the first student."""
     dice = random.Random(seed)
     programmes = ("CS", "CS2", "IS", "AI", "DS2", "COE", "CYP", "XYZ")
     codes = ("CS323", "CS211", "IS301", "AI331", "COE332", "CYB386", "STAT301", "GS111")
@@ -268,7 +271,7 @@ def random_college(seed: int, students: int, advisors: Sequence[str] = ("",)) ->
             closed = dice.random() < 0.1
             section(code, label, limit, taken, closed=closed, programmes=programmes[:-1])
     statuses = ("SUBMITTED",) * 4 + ("IN_REVIEW", "NEEDS_INFORMATION", "FORWARDED", "FINISHED")
-    for number in range(1, students + 1):
+    for number in range(first, first + students):
         student(
             number,
             dice.choice(programmes),

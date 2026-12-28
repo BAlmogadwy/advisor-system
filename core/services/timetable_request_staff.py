@@ -705,10 +705,12 @@ def record_view(staff: Staff, case: TimetableRequest, *, now: datetime | None = 
         _event(case, staff, Event.VIEWED)
 
 
-def student_wrote_last(case: TimetableRequest) -> bool:
-    """Whether the student did something after staff last did."""
-    wrote, acted = case.last_student_activity_at, case.last_staff_action_at
-    return wrote is not None and acted is not None and wrote > acted
+def student_wrote_since(
+    wrote: datetime | None, acted: datetime | None, sent_back: datetime | None
+) -> bool:
+    """Whether the student wrote after staff last did something. Sending a request back is
+    itself writing, so only what came after that is said."""
+    return wrote is not None and acted is not None and wrote > acted and wrote != sent_back
 
 
 __all__ = [
@@ -737,7 +739,7 @@ __all__ = [
     "reply_goes_to_advisor",
     "save",
     "staff_of",
-    "student_wrote_last",
+    "student_wrote_since",
     "waits_on",
     "unrouted_q",
     "visible_to",

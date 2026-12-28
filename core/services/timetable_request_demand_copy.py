@@ -13,7 +13,7 @@ from collections.abc import Mapping
 from django.utils.html import format_html
 from django.utils.safestring import SafeString
 
-from core.models import TimetableRequestChange
+from core.models import TimetableRequest, TimetableRequestChange
 from core.services import timetable_feedback_copy as shared
 from core.services import timetable_request_checks as checks
 from core.services import timetable_request_copy as requests_copy
@@ -21,6 +21,7 @@ from core.services import timetable_request_demand as demand
 from core.services import timetable_request_staff_copy as staff_copy
 
 Kind = TimetableRequestChange.Kind
+Status = TimetableRequest.Status
 
 bdi = shared.bdi
 date_html = shared.date_html
@@ -66,13 +67,14 @@ STRINGS: Mapping[str, tuple[str, str]] = {
         "of {requests} this term, {n} withdrawn",
         "من أصل {requests} هذا الفصل، سُحب منها {n}",
     ),
+    "withdrawn": ("{n} withdrawn", "المسحوب: {n}"),
     "waiting_elsewhere": ("{n} of them for another term", "منها لفصل آخر: {n}"),
     "final": ("In their final term", "في فصلهم الأخير"),
     "final_note": ("among those waiting", "من بين المنتظرين"),
     "long": ("Waiting {days} days or more", "ينتظرون {days} أيام فأكثر"),
     "long_note": ("the oldest sent {ago}", "أقدمها أُرسل {ago}"),
-    "short": ("Seats short", "مقاعد ناقصة"),
     "short_ours": ("Seats short in our courses", "مقاعد ناقصة في مقرراتنا"),
+    "short_theirs": ("Seats short in its courses", "مقاعد ناقصة في مقرراته"),
     "short_note": ("in {sections}", "في {sections}"),
     "short_note_known": (
         "in {sections}, where the numbers are known",
@@ -80,6 +82,12 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     ),
     "short_known": ("where the numbers are known", "حيث تتوفر الأرقام"),
     "short_unknown": ("no seat numbers yet", "لا تتوفر أرقام المقاعد بعد"),
+    "short_means": (
+        "Seats short in a section: those who want in, less those who want out, less the free"
+        " seats.",
+        "المقاعد الناقصة في الشعبة: عدد من يريدونها، ناقص من يتركونها، ناقص المقاعد الشاغرة.",
+    ),
+    "short_of_course": ("Seats short: {n}", "المقاعد الناقصة: {n}"),
     "ready": ("Ready to register", "جاهزة للتسجيل"),
     "ready_note": ("nothing stands in the way", "لا يعيقها شيء"),
     "ready_note_unknown": ("not all free seats are known", "لا تتوفر أرقام كل المقاعد"),
@@ -112,6 +120,10 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     "course_most_final": (
         "{course} is asked for most: {students}, {final} of them in their final term.",
         "الأكثر طلبًا {course}: {students}، منهم {final} في الفصل الأخير.",
+    ),
+    "courses_note": (
+        "Students of every department are counted here, because they share the seats.",
+        "تشمل هذه الأرقام طلاب كل الأقسام، لأن المقاعد مشتركة بينهم.",
     ),
     "courses_none": (
         "None of these courses is asked for now.",
@@ -151,6 +163,11 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     "col_less": ("Seats short", "الناقص"),
     "of": ("{a} of {b}", "{a} من {b}"),
     "not_offered": ("No longer offered", "لم تعد مطروحة"),
+    "only_left": (
+        "Sections that students only want to leave: {sections}",
+        "شعب يُطلب تركها فقط: {sections}",
+    ),
+    "swaps": ("Swaps possible: {n}", "تبادل ممكن: {n}"),
     "swap": (
         "A swap is possible between {a} and {b}: {students} on each side.",
         "تبادل ممكن بين {a} و{b}: {students} من كل طرف.",
@@ -189,6 +206,11 @@ STRINGS: Mapping[str, tuple[str, str]] = {
         "{name} has the most waiting: {students}, the oldest sent {ago}.",
         "أكبر عدد من المنتظرين لدى {name}: {students}، وأقدم طلب أُرسل {ago}.",
     ),
+    "advisors_never": (
+        "Waiting for advisors who have not signed in yet: {students}. The department can answer"
+        " them.",
+        "بانتظار مرشدين لم يُسجَّل لهم أي دخول بعد: {students}. ويمكن للقسم الرد عليهم.",
+    ),
     "col_advisor": ("Advisor", "المرشد"),
     "col_oldest": ("Oldest", "الأقدم"),
     "never": ("Has not signed in yet", "لم يُسجَّل أي دخول بعد"),
@@ -202,6 +224,10 @@ STRINGS: Mapping[str, tuple[str, str]] = {
         "أقدم الطلبات المفتوحة، وعددها {n}",
     ),
     "way_none": ("No request is open.", "لا توجد طلبات مفتوحة."),
+    "way_once": (
+        "Each request is counted once. A clash or a prerequisite is told before a full section.",
+        "يُحسب كل طلب مرة واحدة، ويُذكر التعارض أو المتطلب السابق قبل امتلاء الشعبة.",
+    ),
     "way_unknown": (
         "A section whose free seats are not known is not counted as full.",
         "لا تُحسب الشعبة ممتلئة إذا لم تتوفر أرقام مقاعدها.",
@@ -215,11 +241,17 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     "col_wanted": ("Section they want", "الشعبة المطلوبة"),
     "col_yours": ("Your students", "طلابك"),
     "col_theirs": ("Students", "الطلاب"),
-    "col_others": ("Others want it", "يطلبها غيرهم"),
+    "col_others_yours": ("Other advisors' students", "طلاب مرشدين آخرين"),
+    "col_others": ("Students of other programmes", "طلاب برامج أخرى"),
     "col_free": ("Free seats", "مقاعد شاغرة"),
     "full": ("Full", "ممتلئة"),
-    "singles": ("One student each", "طالب واحد لكل مقرر"),
+    "singles": ("{courses} with one student each", "{courses}، لكل منها طالب واحد"),
+    "unchecked": (
+        "Not checked here. The request's own page has the checks.",
+        "لم يُفحص هنا، ونتائج الفحص في صفحة الطلب.",
+    ),
     "drop_course": ("Drop the course", "حذف المقرر"),
+    "on_student": staff_copy.STATUS[Status.NEEDS_INFORMATION],
     "from_section": ("from {section}", "من {section}"),
     "together_yours": (
         "{course} is in the requests of {students} of yours. Open it in the portal once and"
@@ -239,10 +271,17 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     ),
     "list_foot": (
         "A request stands under each course it names. Students in their final term come first,"
-        " then those who have waited longest.",
-        "يظهر الطلب تحت كل مقرر فيه. ويأتي أولًا الطلاب في فصلهم الأخير، ثم الأقدم فالأحدث.",
+        " then those who have waited longest. What the checks found stands under the name.",
+        "يظهر الطلب تحت كل مقرر فيه. ويأتي أولًا الطلاب في فصلهم الأخير، ثم الأقدم فالأحدث."
+        " وتظهر نتائج الفحص تحت اسم الطالب.",
     ),
     # Requests of which nothing is left to do in the portal.
+    "back": staff_copy.STRINGS["sent_back"],
+    "back_note": (
+        "Every change was made, and the student says that something is not right. What they wrote"
+        " is in the request.",
+        "تم تنفيذ كل التغييرات، ويرى الطالب أن فيها خطأً. وما كتبه موجود في الطلب.",
+    ),
     "marked": ("Marked done, not finished yet", "تم تنفيذها ولم تُنهَ بعد"),
     "marked_note": (
         "The student reads the answer once the request is finished.",
@@ -258,6 +297,8 @@ STRINGS: Mapping[str, tuple[str, str]] = {
 #: What stands in the way, in the order it is told where two are as frequent.
 WAY: Mapping[str, tuple[str, str]] = {
     demand.CLEAR: ("Nothing: ready to register", "لا شيء: جاهزة للتسجيل"),
+    demand.SENT_BACK: staff_copy.STRINGS["sent_back"],
+    demand.MARKED: staff_copy.STRINGS["all_marked"],
     demand.ASKED: ("Waiting for the student's reply", "بانتظار رد الطالب"),
     checks.SECTION_FULL: ("The section is full", "الشعبة ممتلئة"),
     checks.CLASH: ("Two classes clash", "تعارض بين محاضرتين"),
@@ -302,6 +343,14 @@ _REQUESTS = {
     "other": "طلب",
 }
 _REQUESTS_OF = {**_REQUESTS, "two": "طلبين"}
+_COURSES = {
+    "zero": "مقررات",
+    "one": "مقرر واحد",
+    "two": "مقرران",
+    "few": "مقررات",
+    "many": "مقررًا",
+    "other": "مقرر",
+}
 _SECTIONS_IN = {
     "zero": "شعب",
     "one": "شعبة واحدة",
@@ -350,6 +399,17 @@ _MORE: Mapping[str, tuple[tuple[str, str], Mapping[str, str]]] = {
             "other": "شعبة أخرى",
         },
     ),
+    "swap": (
+        ("more possible swap", "more possible swaps"),
+        {
+            "zero": "تبادلات أخرى ممكنة",
+            "one": "تبادل آخر ممكن",
+            "two": "تبادلان آخران ممكنان",
+            "few": "تبادلات أخرى ممكنة",
+            "many": "تبادلًا آخر ممكنًا",
+            "other": "تبادل آخر ممكن",
+        },
+    ),
     "advisor": (
         ("more advisor", "more advisors"),
         {
@@ -394,6 +454,10 @@ def of_requests(n: int, language: str) -> str:
     return _count(n, ("request", "requests"), _REQUESTS_OF, language)
 
 
+def courses_text(n: int, language: str) -> str:
+    return _count(n, ("course", "courses"), _COURSES, language)
+
+
 def in_sections(n: int, language: str) -> str:
     return _count(n, ("section", "sections"), _SECTIONS_IN, language)
 
@@ -418,6 +482,11 @@ def split_text(adding: int, changing: int, language: str) -> str:
     t = strings(language)
     parts = [("key_add", adding), ("key_change", changing)]
     return t["list_separator"].join(f"{t[key]}: {n}" for key, n in parts if n)
+
+
+def counted(what: object, n: int) -> SafeString:
+    """ "M3 (2)": something, and how many. A line does not end between the two."""
+    return format_html('<span class="stp-nb">{} ({})</span>', bdi(what), bdi(n))
 
 
 def of_text(a: int, b: int, language: str) -> SafeString:
