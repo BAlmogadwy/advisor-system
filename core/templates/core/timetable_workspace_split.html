@@ -2,12 +2,12 @@
 {% load i18n static %}
 {% get_current_language as LANGUAGE_CODE %}
 
-{% block title %}{% if LANGUAGE_CODE == 'ar' %}مقارنة مقسّمة{% else %}Split Compare{% endif %} · Timetable Workspace{% endblock %}
+{% block title %}{% if LANGUAGE_CODE == 'ar' %}مقارنة مقسّمة · محطة بناء الجدول{% else %}Split Compare · Timetable Workspace{% endif %}{% endblock %}
 
 {% block main_padding %}p-0{% endblock %}
 
 {% block extra_css %}
-<link href="{% static 'css/timetable-workspace-split.css' %}?v=23" rel="stylesheet">
+<link href="{% static 'css/timetable-workspace-split.css' %}?v=24" rel="stylesheet">
 <link href="{% static 'css/timetable-meeting-policy.css' %}?v=4" rel="stylesheet">
 <link href="{% static 'css/timetable-own-time.css' %}?v=1" rel="stylesheet">
 {% endblock %}
@@ -54,7 +54,7 @@
             <div class="tws-layout-dropdown" id="twsLayoutDropdown" hidden>
               <div class="tws-layout-matrix" id="twsLayoutMatrix" role="grid"
                    aria-label="{% if LANGUAGE_CODE == 'ar' %}اختيار شبكة التخطيط{% else %}Pick layout grid{% endif %}"></div>
-              <div class="tws-layout-caption" id="twsLayoutCaption">2×2 (4 {% if LANGUAGE_CODE == 'ar' %}لوحات{% else %}panes{% endif %})</div>
+              <div class="tws-layout-caption" id="twsLayoutCaption">{% if LANGUAGE_CODE == 'ar' %}<bdi dir="ltr">2×2</bdi> (4 لوحات){% else %}2×2 (4 panes){% endif %}</div>
             </div>
           </div>
           <label class="tws-searchbox" for="twsSearch">
@@ -361,7 +361,7 @@
   <div class="card">
     <div class="eyebrow">{% if LANGUAGE_CODE == 'ar' %}مساحة مقارنة واسعة{% else %}Wide comparison workspace{% endif %}</div>
     <h2>{% if LANGUAGE_CODE == 'ar' %}عرض الحاسوب فقط{% else %}Desktop view only{% endif %}</h2>
-    <p>{% if LANGUAGE_CODE == 'ar' %}يحتاج العرض المقسّم إلى شاشة بعرض{% else %}Split compare needs at least{% endif %} <code>1100 px</code> {% if LANGUAGE_CODE == 'ar' %}على الأقل لعرض 4 لوحات جنبًا إلى جنب.{% else %}of horizontal canvas to lay out 2×2 term panes side by side.{% endif %}</p>
+    <p>{% if LANGUAGE_CODE == 'ar' %}يحتاج العرض المقسّم إلى شاشة بعرض{% else %}Split compare needs at least{% endif %} {% if LANGUAGE_CODE == 'ar' %}<code>1100</code> بكسل{% else %}<code>1100 px</code>{% endif %} {% if LANGUAGE_CODE == 'ar' %}على الأقل لعرض 4 لوحات جنبًا إلى جنب.{% else %}of horizontal canvas to lay out 2×2 term panes side by side.{% endif %}</p>
     <p>{% if LANGUAGE_CODE == 'ar' %}وسّع النافذة أو استخدم شاشة أكبر، ثم ستظهر مساحة المقارنة تلقائياً.{% else %}Expand the window or use a larger display, and the split workspace will appear automatically.{% endif %}</p>
     <div class="width-note">
       <span>{% if LANGUAGE_CODE == 'ar' %}العرض الحالي{% else %}Current width{% endif %}</span>
@@ -378,7 +378,7 @@
   (function () {
     const updateWidth = () => {
       const el = document.getElementById('twsCurrentWidth');
-      if (el) el.textContent = window.innerWidth + ' px';
+      if (el) el.textContent = window.innerWidth + '{% if LANGUAGE_CODE == 'ar' %} بكسل{% else %} px{% endif %}';
     };
     updateWidth();
     window.addEventListener('resize', updateWidth);
@@ -420,5 +420,5 @@
 <script src="{% static 'js/timetable-group-week.js' %}?v=3"></script>
 <script src="{% static 'js/timetable-split-keys.js' %}?v=3"></script>
 <script src="{% static 'js/timetable-own-time.js' %}?v=1"></script>
-<script src="{% static 'js/page-timetable-workspace-split.js' %}?v=171"></script>
+<script src="{% static 'js/page-timetable-workspace-split.js' %}?v=172"></script>
 {% endblock %}

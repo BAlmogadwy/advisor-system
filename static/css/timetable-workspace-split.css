@@ -2218,16 +2218,33 @@ html[dir="rtl"] .tws-pane .block-head .note { text-align: end; }
 html[dir="rtl"] .tws-pane .pane-hd .gtab-lane { direction: ltr; unicode-bidi: isolate; }
 html[dir="rtl"] .tws-pane .pane-status > span { unicode-bidi: plaintext; }
 html[dir="rtl"] .tws-drawer .field .value.mono { direction: ltr; unicode-bidi: isolate; }
-/* The repair panel's small labels are set in the code font, whose own fallback for
-   Arabic letters is Courier New on Windows: here they are Naskh, as on the rest of
-   the site, and codes stay in a monospace. A time is never broken over two lines,
-   and a chip with a code is no flex box: that drops the spaces beside the code. */
-html[dir="rtl"] :is(.tws-repair-panel, #twsGlobalRepairActions) {
+/* The page's small labels are set in the code font, whose own fallback for Arabic
+   letters is Courier New on Windows: here they are Naskh, as on the rest of the
+   site, and codes stay in a monospace. A code or a time is never broken over two
+   lines, and a chip with a code is no flex box: that drops the spaces beside the
+   code. */
+html[dir="rtl"] body.tws-root {
   --font-mono: 'JetBrains Mono', 'Cascadia Code', Consolas, 'Noto Naskh Arabic', monospace;
 }
 html[dir="rtl"] .tws-repair-chip:has(bdi) { display: inline-block; }
 html[dir="rtl"] .tws-repair-chip bdi { font-size: .92em; }
-html[dir="rtl"] .tws-repair-candidate .when bdi { white-space: nowrap; }
+.tws-root bdi.tws-one { white-space: nowrap; }
+/* Where the English cuts a label with an ellipsis, the Arabic stays whole: a tab is
+   as wide as its own word, the strip over a table takes a second line, its row of
+   numbered targets scrolls, and an elective's name has the room its checkbox took
+   (a longer one is cut at its end: it is in English). */
+html[dir="rtl"] .tws-rpanel-tab {
+  flex-basis: auto; min-width: min-content; padding-inline: 2px;
+  font-family: inherit; letter-spacing: 0; white-space: normal;
+}
+html[dir="rtl"] .tws-assist-main { flex-wrap: wrap; }
+html[dir="rtl"] .tws-assist-main span { white-space: normal; }
+html[dir="rtl"] .tws-create-target { flex-shrink: 0; max-width: none; }
+/* The programmes on a small card are cut as in English: the last of them, and only
+   at the side (the letters of an Arabic word hang below its line). */
+html[dir="rtl"] .tws-pane .block-grid .cell .plan-badges > span { overflow: clip visible; unicode-bidi: plaintext; }
+html[dir="rtl"] .tws-form-grid .elec-chk { flex: none; width: auto; }
+html[dir="rtl"] .tws-form-grid .elec-chk ~ span { unicode-bidi: plaintext; }
 /* The mark of a time is put in the middle from the left. */
 html[dir="rtl"] .tws-pane .block-grid .cell .slot-assist-badge { left: 50%; right: auto; }
 html[dir="rtl"] .tws-pane .block-grid .cell.assist-preview::after { content: 'تأكيد'; }

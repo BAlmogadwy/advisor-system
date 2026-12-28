@@ -4,6 +4,7 @@ const path = require('node:path');
 const { test } = require('node:test');
 const vm = require('node:vm');
 const { loadSharedUtils } = require('./shared-utils-harness.cjs');
+const { loadSplitWords } = require('./split-words.cjs');
 
 const sources = Object.fromEntries(['page-timetable-workspace.js', 'page-timetable-workspace-split.js']
   .map(name => [name, fs.readFileSync(path.join(__dirname, '../../static/js', name), 'utf8')]));
@@ -21,7 +22,7 @@ function harness(name, arabic = false) {
   };
   const dialogs = [], notices = { error: [], success: [], warning: [] };
   const context = vm.createContext({
-    IS_AR: arabic, $, esc: escapeHtml, safeHtml, Number, console,
+    IS_AR: arabic, $, esc: escapeHtml, safeHtml, pluralAr, Number, console,
     document: { getElementById: $, createElement: () => ({}) },
     window: { dispatchEvent: () => {} }, CustomEvent: class {},
     notify: Object.fromEntries(Object.keys(notices).map(kind => [kind, message => notices[kind].push(message)])),
@@ -39,6 +40,7 @@ function harness(name, arabic = false) {
   });
   vm.runInContext(slice(source, '/* Timetable outcome helpers', '/* End timetable outcome helpers. */'), context);
   if (name.endsWith('-split.js')) {
+    loadSplitWords(context);
     vm.runInContext(slice(source, 'function showOptimiseResults(', 'async function doPublish('), context);
     vm.runInContext(slice(source, 'async function openGenerateModal(', '/* ── New empty scenario'), context);
   } else {
@@ -249,9 +251,9 @@ test('split rollback chip counts dropped required sections and names the courses
   ] } };
   h.context.showOptimiseResults(outcome, 'current');
   const body = h.dialogs[0].body;
-  assert.match(body, /Required sections dropped: 1 -> 6 \(AI124 - AI PROGRAMMING, CS112 - PROGRAMMING II, DS331 - DATA MINING &amp; WAREHOUSING \+1\)<\/span>/);
+  assert.match(body, /Required sections dropped: 1 -&gt; 6 \(AI124 - AI PROGRAMMING, CS112 - PROGRAMMING II, DS331 - DATA MINING &amp; WAREHOUSING \+1\)<\/span>/);
   assert.doesNotMatch(body, /IS345/);
-  assert.match(body, /Unresolved students: 3 -> 5<\/span>/);
+  assert.match(body, /Unresolved students: 3 -&gt; 5<\/span>/);
   assert.doesNotMatch(body, /NaN/);
 });
 

@@ -255,7 +255,8 @@ for (const arabic of [false, true]) test(`J-S1 a teaching-time row tones the cel
   assert.equal(head.className, 'section-head warn');
   assert.equal(head.querySelector('.n').textContent, '1');
   assert.ok(head.nextElementSibling.querySelector('.title').textContent.includes('Dr A'));
-  assert.ok(head.nextElementSibling.querySelector('.meta').textContent.includes('⁦09:00–10:15⁩'), 'the time is isolated');
+  const meta = head.nextElementSibling.querySelector('.meta');
+  assert.ok(arabic ? [...meta.querySelectorAll('bdi')].some(node => node.textContent === '09:00–10:15') : meta.textContent.includes('⁦09:00–10:15⁩'), 'the time is isolated');
   assert.equal(h.d.getElementById('twsRpCountIssues').textContent, '1');
   h.state.selectedPlacementId = 10; h.state.selectedPaneIdx = 0; h.panel.tab = 'selection'; h.w.renderRpanel();
   assert.ok(h.d.getElementById('twsRpanelBody').textContent.includes(kind), 'Selection shows the evidence');

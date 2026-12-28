@@ -7,7 +7,13 @@ and how each change was checked. How a change gets online is in
 
 ## Waiting for the next release
 
-Nothing yet.
+- **The rest of the timetable split view speaks Arabic, too.** No English sentence or label is
+  left on its Arabic page: the boards and their menus, every tab of the side panel, the fix queue
+  and the guided fix, placing a new section, the optimiser's results, the drawer, the windows and
+  the notices. What the server says (next actions, publish checks, reasons, refusals) is put into
+  Arabic when it is shown; what is stored stays English. Codes stay in Latin letters, and a name
+  that a person typed stays as it was typed. Where the English page cuts a label with dots, the
+  Arabic one shows it whole. The English page does not change (#449).
 
 ## 21 to 28 December 2026
 

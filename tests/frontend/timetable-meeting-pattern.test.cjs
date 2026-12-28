@@ -666,7 +666,7 @@ test('split sidebar: the shape is a chip next to the credit hours; a course on i
   assert.deepEqual(h.chips('STAT103::PROBABILITY'), ['70 stu', '3h', '2 × 100 min', 'cap 40']);
   assert.deepEqual(h.chips('AI222::SEARCH'), ['30 stu', '3h', 'cap 35']);
   const ar = await split(t, { arabic: true });
-  assert.deepEqual(ar.chips('STAT103::PROBABILITY'), ['70 طالب', '3h', '٢ × ١٠٠ دقيقة', 'حد 40']);
+  assert.deepEqual(ar.chips('STAT103::PROBABILITY'), ['70 طالب', '3 ساعات', '٢ × ١٠٠ دقيقة', 'حد 40']);
 });
 
 test('split create-assist: a target names Lab by its room type when named, else by its column, as before', async t => {
@@ -733,6 +733,12 @@ const as2x100 = row => ({ ...shaped(row, '2x100'), requires_full_section_pattern
 const SINGLE = 'Pane A · Term 7 · Slot SUN 09:00';
 const PATTERN_75 = 'Pane A - Term 7 - Pattern SUN 09:00, TUE 09:00';
 const PATTERN_100 = 'Pane A - Term 7 - Pattern MON 09:00, WED 09:00';
+// The same three targets on the Arabic page
+const TARGET_AR = {
+  [SINGLE]: `اللوحة ${iso('A')} · المستوى 7 · خانة الأحد ${iso('09:00')}`,
+  [PATTERN_75]: `اللوحة ${iso('A')} - المستوى 7 - النمط: الأحد ${iso('09:00')}، الثلاثاء ${iso('09:00')}`,
+  [PATTERN_100]: `اللوحة ${iso('A')} - المستوى 7 - النمط: الاثنين ${iso('09:00')}، الأربعاء ${iso('09:00')}`,
+};
 const placeAssist = (h, key) => h.d.querySelector(`.tws-sec-item[data-key="${key}"]`).click();
 const createdMeetings = posts => posts.map(body => body.meetings.map(m => `${m.day} ${m.start_time}-${m.end_time}`));
 
@@ -783,6 +789,7 @@ for (const [lang, before, refused, said, label] of [
   ['en', AI222_NONE, 'count', 'AI222 needs a complete 2-meeting section pattern.', SINGLE],
   ['ar', AI222_NONE, 'count', 'لم يُوضع شيء: يحتاج هذا المقرر الآن إلى نمطه الأسبوعي كاملاً.', SINGLE],
 ]) test(`split (${lang}): a target refused for its weekly ${refused === 'shape' ? 'shape' : 'number of meetings'} (changed in another tab) is said, and the placing starts again for the course’s weekly meetings now`, async t => {
+  const target = text => (lang === 'ar' ? TARGET_AR[text] : text);
   let budget = [STAT103, before, CS240];
   const creates = [];
   // The server's refusals (core/timetable_workspace_views.py): MeetingShapeMismatch
@@ -803,16 +810,16 @@ for (const [lang, before, refused, said, label] of [
   });
   placeAssist(h, 'AI222::SEARCH');
   await wait(() => h.targets().length);
-  assert.deepEqual(h.targets(), [label]);
+  assert.deepEqual(h.targets(), [target(label)]);
   // Another tab sets AI222 to 2 × 100 min; this one still shows the old targets.
   budget = [STAT103, as2x100(before), CS240];
   const reads = h.budgetReads();
   h.d.querySelector('.tws-create-target').click();
-  await waitTimers(() => h.targets()[0] === PATTERN_100);
+  await waitTimers(() => h.targets()[0] === target(PATTERN_100));
   assert.deepEqual(createdMeetings(creates), [refused === 'shape' ? ['SUN 09:00-10:15', 'TUE 09:00-10:15'] : ['SUN 09:00-10:15']]);
   assert.deepEqual(h.notices, [{ kind: 'warning', message: said }], 'said once, as a warning; never only to the console');
   assert.equal(h.budgetReads(), reads + 1, 'the budget is read again');
-  assert.deepEqual(h.targets(), [PATTERN_100]);
+  assert.deepEqual(h.targets(), [target(PATTERN_100)]);
   const payload = h.state.createAssist.payload;
   assert.deepEqual([payload.section_label, payload.required_meetings_per_section, payload.requires_full_section_pattern], [before.used_sections ? 'S2' : 'S1', 2, true]);
 });
