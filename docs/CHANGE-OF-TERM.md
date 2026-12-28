@@ -31,8 +31,8 @@ Classes of 1448/2 start after the break. **Confirm the day with the owner**: it 
 ## Before step 1
 
 1. The program with ADR-024 is online. **Done: release C1228, 28 December 2026.** It had to come while
-   1448/1 was the only term on file, because its migrations `0100` and `0101` write the running term on
-   every real section.
+   1448/1 was the only term on file, because its migration `0100` writes a term on every real section:
+   that of its registrations, or the running one where there are none.
 2. The page works as before the release. Accept the release. Going back to an older program is
    easy up to here, and not after step 1.
 3. A fresh backup, online and locally. The pages of step 1 ask for one.
