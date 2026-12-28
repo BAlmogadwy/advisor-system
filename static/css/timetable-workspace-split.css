@@ -1662,6 +1662,8 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
   font-size: var(--text-micro);
   font-weight: 800;
 }
+/* A code that may go on in the next line is one text: a flex box would set its parts side by side. */
+.tws-repair-chip:has(wbr) { display: inline-block; }
 .tws-repair-chip.muted { color: var(--t4); }
 .tws-repair-chip.good {
   border-color: rgba(10,142,110,.28);

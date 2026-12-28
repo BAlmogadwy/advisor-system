@@ -15,7 +15,7 @@ and how each change was checked. How a change gets online is in
   whole-board plan for unresolved students. The reasons and cautions that come from the server are
   said in Arabic, too. What is stored stays English, and codes stay in Latin letters. In both
   languages the number boxes stand two by two in the narrow panel, where their words ran into each
-  other (#445).
+  other, and a course's long key goes on in the next line instead of widening the panel (#445, #446).
 
 ## 21 to 28 December 2026
 

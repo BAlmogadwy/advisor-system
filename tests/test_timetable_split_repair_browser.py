@@ -6,7 +6,8 @@ the panel. Here every screen of it is drawn with a made-up run and a made-up pla
 every part (tests/frontend/repair-panel-harness.cjs): the panel, an option's details, the
 questions before Approve, Apply and Rollback, and the whole-board plan. In the wide font,
 in both languages and themes, on three widths of the window: no text over another or out of
-its box, no word of a number box in two lines, two or four boxes in a row and never three.
+its box, no word of a number box, a chip or a row in two lines (a long code breaks at its
+joints), two or four boxes in a row and never three.
 """
 
 from __future__ import annotations
@@ -65,8 +66,8 @@ FAULTS = r"""() => {
     if (!node.data.trim() || owner.closest('select, textarea')) continue;
     range.selectNodeContents(node);
     for (const at of range.getClientRects()) if (at.width > 1) lines.push({ text: node.data, owner, at });
-    if (!owner.closest('.tws-repair-metric')) continue;
-    for (const word of node.data.matchAll(/\S+/g)) {
+    if (!owner.closest('.tws-repair-metric, .tws-repair-chip, .tws-repair-change-row')) continue;
+    for (const word of node.data.matchAll(/[^\s-]+/g)) {
       range.setStart(node, word.index);
       range.setEnd(node, word.index + word[0].length);
       if (new Set([...range.getClientRects()].map(at => Math.round(at.top))).size > 1) bad.push(`${say(word[0])} is broken`);
@@ -100,6 +101,10 @@ FAULTS = r"""() => {
   });
   root.querySelectorAll('.tws-repair-candidate .when bdi').forEach(time => {
     if (time.getClientRects().length > 1) bad.push(`the time ${say(time.textContent)} is broken`);
+  });
+  // A flex box sets the parts of a code side by side, each in its own column.
+  root.querySelectorAll('wbr').forEach(joint => {
+    if (/flex|grid/.test(getComputedStyle(joint.parentElement).display)) bad.push(`${say(joint.parentElement.textContent)} stands in pieces`);
   });
   // A flex box drops the spaces between its words and a code.
   root.querySelectorAll('bdi').forEach(code => {

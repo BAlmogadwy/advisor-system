@@ -66,6 +66,18 @@ test('a text without Arabic is shown as it came, set apart; a missing one leaves
   assert.equal(w.repairSaid('constructor'), `${OPEN}constructor${CLOSE}`);
 });
 
+test('a long code may go on in the next line at its joints; a short one stays whole', () => {
+  for (const [language, open, close] of [['en', '', ''], ['ar', '<bdi>', '</bdi>']]) {
+    const { w } = load(language);
+    const html = code => String(w.repairHtml(language === 'ar' ? `${OPEN}${code}${CLOSE}` : code));
+    assert.equal(html('AI2::PROGRAM_ELECTIVE_COURSE_II'), `${open}AI2::<wbr>PROGRAM_<wbr>ELECTIVE_<wbr>COURSE_<wbr>II${close}`);
+    assert.equal(html('scenario_course_demand'), `${open}scenario_<wbr>course_<wbr>demand${close}`);
+    for (const code of ['cand_001', 'CS112 F1', '227FC003', '59a74c404642', 'LIB830 / A']) assert.equal(html(code), `${open}${code}${close}`);
+    // What is typed stays text, also in a long code.
+    assert.equal(html('<b>_a_very_long_code</b>'), `${open}&lt;b&gt;_<wbr>a_<wbr>very_<wbr>long_<wbr>code&lt;/b&gt;${close}`);
+  }
+});
+
 test('what the Arabic panel sends stays English', async () => {
   const { w, S, RP } = load('ar');
   const sent = [];

@@ -7733,8 +7733,13 @@ const repairCode = text => (IS_AR && text ? ltrIsolate(text) : text);
 /* A text of the panel as HTML: each part it isolates stands in <bdi>. */
 const REPAIR_ISOLATE = new RegExp(`[${String.fromCharCode(0x2066, 0x2069)}]`);
 function repairHtml(text) {
-  return safeHtml`${String(text ?? '').split(REPAIR_ISOLATE).map((part, i) => (i % 2 ? safeHtml`<bdi>${part}</bdi>` : part))}`;
+  return safeHtml`${String(text ?? '').split(REPAIR_ISOLATE).map((part, i) => (i % 2 ? safeHtml`<bdi>${repairJoints(part)}</bdi>` : repairJoints(part)))}`;
 }
+/* A long code, such as a course's key ("AI2::PROGRAM_ELECTIVE_COURSE_II"), may go on
+   in the next line after its "::" and "_". As one word it took the row, and left the
+   text beside it one letter a line. */
+const repairJoints = text => text.split(/(\S{16,})/).map((word, i) => (i % 2
+  ? word.split(/(::|_)/).map((part, j) => (j % 2 ? safeHtml`${part}<wbr>` : part)) : word));
 const repairChip = (text, tone = '') => safeHtml`<span class="tws-repair-chip${tone && ` ${tone}`}">${repairHtml(text)}</span>`;
 
 function repairMetricHtml(label, value, cls = '') {

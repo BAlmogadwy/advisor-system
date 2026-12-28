@@ -32,6 +32,8 @@ function load(language = 'en', page = read('static/js/page-timetable-workspace-s
   return { w, S, RP };
 }
 
+/* A course's key as the server has it, of the longest: its words stand together. */
+const LONG_KEY = 'MGT324::ENTREPRENEURSHIP_AND_SMALL_BUSINESS_MANAGEMENT';
 const move = (id, section, label, day, start, end) => ({ placement_id: id, term_section_id: section, section_label: label, day, start, end });
 const TWO_SECTIONS = [move(4, 10, 'CS112 F1', 'MON', '10:30', '11:45'), move(6, 10, 'CS112 F1', 'WED', '10:30', '11:45'), move(9, 20, 'AI371 F2', 'SUN', '09:00', '10:15')];
 const check = (name, status, message) => ({ name, status, message });
@@ -52,7 +54,7 @@ const exact = (extra = {}) => ({
   cascade: { requires_multi_course_cascade: true, touched_course_count: 2, touched_courses: ['CS112', 'AI371'], multi_course_student_count: 1, required_change_count: 3,
     required_change_samples: [
       { student_id: 900001, course_key: 'CS112', change_type: 'newly_registered', before_section_id: '', after_section_id: 10 },
-      { student_id: 900002, course_key: 'AI371', change_type: 'moved_section', before_section_id: 21, after_section_id: 20 },
+      { student_id: 900002, course_key: LONG_KEY, change_type: 'moved_section', before_section_id: 48211, after_section_id: 48190 },
       { student_id: 900003, course_key: 'AI371', change_type: 'lost_course', before_section_id: 21, after_section_id: '' },
     ] },
   unresolved_diagnostics: { reason_counts: { NO_CAPACITY_AFTER_REPAIR: 2, TIMETABLE_CLASH_WITH_PROTECTED_COURSES: 1 },
@@ -86,10 +88,10 @@ const run = ({ mode = 'conservative', state = '', freshness = {}, target = 4 } =
     candidate_evaluation: { mode: 'in_memory_then_audited_bulk_persist', selected_candidate_count: 17, prepared_candidate_count: 79, solver_invoked_count: 31,
       total_evaluation_runtime_ms: 45100, budget: { limit_seconds: 45, budget_skipped_solver_count: 48 },
       best_candidate_reason: 'Recovers 7 blocked student(s) plus 2 additional requested course(s) with no existing registration loss.' },
-    blocked_demand: { version: 'blocked-demand-v1', target_course_key: 'AI2::PROGRAM_ELECTIVE_COURSE_II', active_request_count: 9, explicit_request_count: 2, inferred_request_count: 7,
+    blocked_demand: { version: 'blocked-demand-v1', target_course_key: LONG_KEY, active_request_count: 9, explicit_request_count: 2, inferred_request_count: 7,
       already_registered_count: 1, ignored_request_count: 3, rows: [
         { student_id: 900001, course_key: 'CS112', source: 'scenario_course_demand', reason: 'scenario_request_rows_target_course', priority: 'normal' },
-        { student_id: 900002, course_key: 'CS112', source: 'split_repair_panel', reason: 'manual_repair_panel', priority: 'normal' },
+        { student_id: 900002, course_key: LONG_KEY, source: 'split_repair_panel', reason: 'manual_repair_panel', priority: 'normal' },
         { student_id: 900003, course_key: 'CS112', source: 'explicit_student_id', already_registered_target: true }] },
     ...(state === 'applied' ? { application: { status: 'applied', candidate_id: 'cand_001' } } : {}),
     ...(state === 'rolled_back' ? { rollback: { status: 'rolled_back', candidate_id: 'cand_001' } } : {}),
@@ -120,8 +122,8 @@ const run = ({ mode = 'conservative', state = '', freshness = {}, target = 4 } =
     { event: 'repair_candidate_applied', candidate_id: 'cand_001', summary: 'Applied cand_001; rollback available' },
   ],
   student_changes: [
-    { candidate_id: 'cand_001', student_id: 900001, course_key: 'CS112', change_type: 'newly_registered', before_section_id: '', after_section_id: 10 },
-    { candidate_id: 'cand_001', student_id: 900002, course_key: 'AI371', change_type: 'moved_section', before_section_id: 21, after_section_id: 20 },
+    { candidate_id: 'cand_001', student_id: 900001, course_key: 'AI2::PROGRAM_ELECTIVE_COURSE_II', change_type: 'newly_registered', before_section_id: '', after_section_id: 48190 },
+    { candidate_id: 'cand_001', student_id: 900002, course_key: LONG_KEY, change_type: 'moved_section', before_section_id: 48211, after_section_id: 48190 },
     { candidate_id: 'cand_001', student_id: 900004, course_key: 'CS112', change_type: 'unresolved', before_section_id: '', after_section_id: '' },
     { candidate_id: 'cand_001', student_id: 900005, course_key: 'STAT101', change_type: 'unchanged', before_section_id: 31, after_section_id: 31 },
   ],
