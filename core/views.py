@@ -1,3 +1,4 @@
+import logging
 import os
 from typing import Any, cast
 
@@ -6,6 +7,7 @@ from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import Group
 from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
+from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from core.models import ProgrammeRequirement
@@ -30,7 +32,11 @@ from core.services.rbac import (
 )
 from core.services.recommender import recommend_next_courses
 from core.services.student_plan import current_courses_will_be_done
+from core.services.timetable_request_demand_page import first_page
+from core.services.timetable_request_staff import staff_of
 from core.sidebar_context import get_sidebar_context
+
+logger = logging.getLogger(__name__)
 
 
 def health(request: HttpRequest) -> JsonResponse:
@@ -89,6 +95,23 @@ def dev_role_switch_view(request: HttpRequest) -> JsonResponse:
     )
 
 
+def _what_students_ask(
+    request: HttpRequest, sidebar: dict[str, object]
+) -> dict[str, object] | None:
+    """The main numbers of the page that adds the timetable requests up, for whoever may open it.
+    They are a help on this page: a count that fails is logged and left out, and never takes the
+    page down with it."""
+    if not sidebar["can_request_demand"]:
+        return None
+    try:
+        staff = staff_of(request.user)
+        language = "ar" if is_arabic(request) else "en"
+        return first_page(staff, language, timezone.now()) if staff else None
+    except Exception:  # noqa: BLE001 - a number must never break the page
+        logger.exception("timetable requests: the numbers of the first page failed")
+        return None
+
+
 @login_required(login_url="login")
 def dashboard(request: HttpRequest) -> HttpResponse:
     if get_user_role(request.user) == ROLE_EXAM_COMMITTEE:
@@ -141,8 +164,10 @@ def dashboard(request: HttpRequest) -> HttpResponse:
     else:
         role_scope_hint = f"Advisor scope: {advisor_scope or 'none assigned'}"
 
+    sidebar = get_sidebar_context(request)
     context: dict[str, object] = {
-        **get_sidebar_context(request),
+        **sidebar,
+        "asks": _what_students_ask(request, sidebar),
         "student_id": student_id_raw,
         "year": year_raw,
         "semester": semester_raw,

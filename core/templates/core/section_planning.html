@@ -12,6 +12,8 @@
   <span class="ph-chip ph-chip-gray">{% if LANGUAGE_CODE == 'ar' %}توصيات ← حساب الشعب ← تصدير{% else %}Recommendations → Section Calc → Export{% endif %}</span>
 {% endblock %}
 
+{% block page_header_right %}{% if can_request_demand %}<a class="btn btn-outline-secondary" id="spAsked" href="{% url 'timetable_request_demand' %}">{% if LANGUAGE_CODE == 'ar' %}ما يطلبه الطلاب{% else %}What students ask for{% endif %}</a>{% endif %}{% endblock %}
+
 {% block page_intro %}
   <h2>{% if LANGUAGE_CODE == 'ar' %}تخطيط شعب الفصل القادم{% else %}Next Semester Section Planning{% endif %}</h2>
   <div class="panel-sub">{% if LANGUAGE_CODE == 'ar' %}حساب عدد الشعب المطلوبة لكل مقرر بناءً على توصيات الطلاب ومعايير الطاقة الاستيعابية.{% else %}Calculate required sections per course based on student recommendations and capacity rules.{% endif %}</div>

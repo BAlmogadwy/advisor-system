@@ -75,7 +75,11 @@ def test_no_arabic_entry_commands_one_gender(key, pair):
 
 def test_the_pages_and_the_deck_name_the_same_words():
     """A name that is written differently in the two is a gap on the page of whoever comes there."""
-    sums = {TEMPLATES / "timetable_request_demand.html", *TEMPLATES.glob("partials/rqd_*.html")}
+    sums = {
+        TEMPLATES / "timetable_request_demand.html",
+        TEMPLATES / "partials/dashboard/_asks.html",
+        *TEMPLATES.glob("partials/rqd_*.html"),
+    }
     # On the list "t" is the list's own deck, and "words" this one.
     shared = {TEMPLATES / "partials/rqd_person.html", TEMPLATES / "partials/rqd_by_course.html"}
     lists = {TEMPLATES / "staff_timetable_requests.html", *shared}
@@ -171,6 +175,13 @@ def test_a_noun_agrees_with_its_number(
     for (count, wanted), noun in zip(arabic.items(), nouns, strict=True):
         assert count(n, "ar") == wanted
         assert count(n, "en") == f"{n} {noun}{'' if n == 1 else 's'}"
+
+
+def test_two_seats_take_the_form_their_sentence_asks_for():
+    assert (copy.seats_text(2, "ar"), copy.seats_more(2, "ar")) == ("مقعدان", "مقعدين")
+    assert [copy.seats_text(n, "en") for n in (1, 2)] == ["1 seat", "2 seats"]
+    for n in (1, 3, 11, 100, 103):
+        assert copy.seats_text(n, "ar") == copy.seats_more(n, "ar")
 
 
 def test_the_courses_with_one_student_each_are_counted_in_words():

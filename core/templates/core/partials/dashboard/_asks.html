@@ -1,0 +1,31 @@
+{% comment %}
+  What students ask for, in the main numbers, for whoever is in charge of programmes. Built by
+  core.services.timetable_request_demand_page.first_page. A number opens the very requests that it
+  counted, and the line under them the course that needs seats most.
+{% endcomment %}
+      <section class="dcc-panel dcc-asks" id="dccAsks" aria-labelledby="dccAsksTitle">
+        <div class="dcc-panel-head">
+          <div>
+            <div class="dcc-panel-kicker">{{ asks.place }} · {{ asks.term }}</div>
+            <h3 id="dccAsksTitle">{{ asks.t.title }}</h3>
+          </div>
+          <a href="{{ asks.url }}" class="dcc-link">{{ asks.t.open_page }}</a>
+        </div>
+        {% if asks.nothing %}
+        <p class="dcc-asks-line">{{ asks.t.nothing_sent }}</p>
+        {% else %}
+        <div class="dcc-kpis">
+          {% for one in asks.figures %}
+          {% if one.url %}<a class="dcc-kpi" data-key="{{ one.key }}" href="{{ one.url }}">{% else %}<div class="dcc-kpi" data-key="{{ one.key }}">{% endif %}
+            <span class="dcc-kpi-label">{{ one.label }}</span>
+            <strong><bdi>{{ one.value }}</bdi></strong>
+            <span class="dcc-kpi-note">{{ one.note }}</span>
+          {% if one.url %}</a>{% else %}</div>{% endif %}
+          {% endfor %}
+        </div>
+        {% if asks.say %}<p class="dcc-asks-line is-first" id="dccAsksFirst">{{ asks.say }}</p>{% endif %}
+        {% if asks.never %}<p class="dcc-asks-line" id="dccAsksNever">{{ asks.never }}</p>{% endif %}
+        {% if asks.seats %}<p class="dcc-asks-line" id="dccAsksSeats">{{ asks.seats }}{% if asks.seats_missing %}{% if can_db_admin or nav_import %} <a href="{% url 'sections_import_page' %}">{{ asks.t.upload_seats }}</a>{% endif %}{% endif %}</p>{% endif %}
+        {% endif %}
+        {% if asks.elsewhere %}<p class="dcc-asks-line" id="dccAsksElsewhere">{{ asks.elsewhere }}</p>{% endif %}
+      </section>

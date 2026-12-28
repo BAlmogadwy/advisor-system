@@ -126,8 +126,9 @@ A student sends a timetable from the planner to their advisor, who registers it 
 university portal and answers each change. This site registers nothing itself. Student:
 `/student/timetable-requests/`; staff: `/ops/timetable-requests/`, by student or course by
 course. `/ops/timetable-demand/` adds the open requests up for whoever is in charge of
-programmes: a department's courses, sections and advisors, or the whole college. Switched on
-with `TIMETABLE_REQUESTS_ENABLED` and `TIMETABLE_REQUESTS_ACCEPTING`.
+programmes: a department's courses, sections and advisors, or the whole college. Its main
+numbers open their first page. Switched on with `TIMETABLE_REQUESTS_ENABLED` and
+`TIMETABLE_REQUESTS_ACCEPTING`.
 
 ### 8. Move students
 Opens one section and shows which of its students would gain, not notice, lose, or cannot

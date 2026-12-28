@@ -528,6 +528,19 @@ def test_a_department_of_the_college_counts_its_own_requests_alone(sent):
     assert page.figures["waiting"] == ("6", "of 8 requests this term, 1 withdrawn")
 
 
+def test_the_numbers_say_whose_they_are(sent):
+    def called(client: Client, **query: str) -> list[str]:
+        figures = read(client, **query).part("rqdFigures")
+        return [one.words for one in figures.all("dt")][::3]
+
+    ours = ["Our students waiting", "Seats short in our courses"]
+    assert called(head()) == called(head(), department="CS") == ours
+    assert called(vice_dean()) == ["Students waiting", "Seats short in our courses"]
+    # A department of the college is not the reader's own.
+    theirs = ["Students waiting", "Seats short in its courses"]
+    assert called(vice_dean(), department="CS") == theirs
+
+
 def test_a_course_opened_from_the_college_is_the_one_of_its_department(sent):
     page = read(vice_dean())
     links = page.section_of("rqdCourses").links
