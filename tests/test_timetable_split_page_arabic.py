@@ -73,7 +73,7 @@ UNASKED = """
 SPEAKERS = {
     # A label in use and an incomplete pattern: the page says these two by their codes.
     "core/services/timetable_workspace.py": _page(
-        {"window['label']": "Online 1"}, silent="__init__", names="badge slots"
+        {"window['label']": ("Online 1", "Term 2")}, silent="__init__", names="badge slots"
     ),
     "core/services/timetable_quality.py": PAGE,
     "core/services/board_ownership.py": PAGE,
@@ -125,10 +125,14 @@ SPEAKERS = {
     "core/middleware.py": PAGE,
     "scheduler/bridge.py": _page(silent="declared_grid_for"),
     "scheduler/solve.py": _page(
-        names="because released_because notes=", silent="reason_to_discard_gap_pass"
+        {"released": "Dr. X, Dr. X"},
+        names="because released_because notes=",
+        silent="reason_to_discard_gap_pass",
     ),
     "scheduler/intake.py": _page({"gender": "M", "program_set": "['AI', 'DS']"}),
-    "scheduler/time_rules.py": _page(names="sections"),
+    "scheduler/time_rules.py": _page(
+        {"parts": "Dr. X: CS112 S1, CS163 S1; Dr. X: ENG101 S2"}, names="sections"
+    ),
 }
 
 #: Refusals of a request that is not whole, or that the page or its view stops before.
@@ -218,7 +222,8 @@ def test_a_name_is_never_taken_for_a_word_of_the_server() -> None:
     a_name = re.compile(r"Term 2|Dr\. X")  # as SAMPLES has it
     named = [a_name.sub("Qq", text) for text in _said() if a_name.search(text)]
     assert len(named) > 20, "the sentences with a name in them were not found"
-    words = ("Qq", "F", "lab", "morning", "Online 1")
+    named.append("Qq: CS112-S1 / CS163-S1")  # a teacher's classes: no word of the server in it
+    words = ("Qq", "F", "lab", "morning")
     answers = in_node(
         "const { serverSaid } = panel.load('ar'); return given.map(serverSaid);",
         [text.replace("Qq", word) for word in words for text in named],

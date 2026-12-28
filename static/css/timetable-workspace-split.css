@@ -2218,9 +2218,10 @@ html[dir="rtl"] .tws-pane .block-head .lab-tag { flex: none; }
 html[dir="rtl"] .tws-pane .block-head .note { font-family: var(--font-body); word-spacing: -.1em; }
 html[dir="rtl"] .tws-pane .lab-block:not(.collapsed) .note { white-space: normal; }
 /* The card of an English class: its time stays whole, but where the card is narrower than
-   it, under the tail of the word before it; and its badge may take a whole line. */
+   it, and clear of the tail of the word above it. */
 html[dir="rtl"] .tws-pane .cell.filled .tw-pattern-label { line-height: 1.45; }
 html[dir="rtl"] .tws-pane .cell .tw-pattern-label bdi { display: inline-block; white-space: normal; text-align: right; font-size: .92em; }
+/* A card's badge takes the room that its class's name leaves, or a line of its own. */
 html[dir="rtl"] .tws-pane .block-grid .cell .plan-badges { max-width: 100%; }
 /* A lane's tab ("AI2 4") is all Latin: read it left to right, and a status
    count ("79+61 st") takes the direction of its first letter. */

@@ -7970,7 +7970,7 @@ const SERVER_SAID_AR = {
   'Placement is locked. Pass override: true to force.': 'اللقاء مقفل.', 'Placement is locked: its time cannot change. Unlock it first.': 'اللقاء مقفل: لا يتغير وقته. افتح القفل أولاً.',
   'English section contains locked placements. Pass override: true to force.': 'في شعبة الإنجليزية لقاءات مقفلة.',
   'An English section moves by its own weekly patterns.': 'تُنقل شعبة الإنجليزية بنمطها الأسبوعي كاملاً.',
-  'English sections require exactly four continuous 180-minute meetings in one complete pattern.': 'لشعبة الإنجليزية أربعة لقاءات متصلة، مدة كل منها 180 دقيقة، بنمط واحد كامل.',
+  'English sections require exactly four continuous 180-minute meetings in one complete pattern.': 'يلزم لشعبة الإنجليزية أربعة لقاءات متصلة، مدة كل منها 180 دقيقة، بنمط واحد كامل.',
   'English section switches keep SUN, MON, WED and THU unchanged.': 'تبقى شعبة الإنجليزية في أيامها: الأحد والاثنين والأربعاء والخميس.',
   'This course does not have a fixed weekly section pattern.': 'ليس لهذا المقرر نمط أسبوعي ثابت.', 'Select an English morning or afternoon section pattern.': 'اختر النمط الصباحي أو المسائي لشعبة الإنجليزية.',
   'Pattern history contains a placement outside this section.': 'في المواعيد السابقة لقاء ليس من هذه الشعبة.',

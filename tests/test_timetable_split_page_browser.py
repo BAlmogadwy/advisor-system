@@ -132,11 +132,11 @@ FAULTS = r"""name => {
     || (!/[\u0621-\u064a]/.test(text) && owner.closest('.block-grid .cell > :is(.cid, .plan-badges)')));
   const bad = [], lines = [], range = document.createRange(), say = text => `"${text.trim().replace(/\s+/g, ' ').slice(0, 40)}"`;
   const ends = ({ left, right, top, bottom }) => ({ left, right, top, bottom });
-  // In two pieces, although its box has the room for it in one.
-  const broken = (rects, box) => {
-    while (/^inline/.test(getComputedStyle(box).display)) box = box.parentElement;
-    const css = getComputedStyle(box), room = box.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight);
-    return new Set(rects.map(at => Math.round(at.top))).size > 1 && rects.reduce((sum, at) => sum + at.width, 0) <= room;
+  // In two pieces, which only a small card may do that is narrower than the whole.
+  const broken = (rects, owner) => {
+    if (new Set(rects.map(at => Math.round(at.top))).size < 2) return false;
+    const card = owner.closest('.block-grid .cell'), css = card && getComputedStyle(card);
+    return !card || rects.reduce((sum, at) => sum + at.width, 0) <= card.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight);
   };
   const texts = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   while (texts.nextNode()) {
