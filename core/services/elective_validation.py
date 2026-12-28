@@ -50,11 +50,17 @@ def catalogue_electives(program: str, codes: Collection[str]) -> dict[str, Elect
     """The catalogue's entry of each of those courses for one plan: its own, or else that of the
     plan it is a later version of. AI2 takes the electives of AI, and so what comes before them."""
     variants = programme_variants(program)
-    found: dict[str, ElectiveCourse] = {}
-    entries = ElectiveCourse.objects.filter(programme__in=variants, course_code__in=codes)
-    for entry in sorted(entries, key=lambda one: variants.index(one.programme)):
-        found.setdefault(normalize_code(entry.course_code), entry)
-    return found
+    owned: dict[str, dict[str, ElectiveCourse]] = {owner: {} for owner in variants}
+    for entry in ElectiveCourse.objects.filter(course_code__in=codes):
+        if (owner := normalize_code(entry.programme)) in owned:
+            owned[owner][normalize_code(entry.course_code)] = entry
+    return {code: entry for owner in reversed(variants) for code, entry in owned[owner].items()}
+
+
+def prerequisites_of(elective: ElectiveCourse) -> list[str]:
+    """What the catalogue asks before an elective: courses, or a number of hours."""
+    parts = str(elective.prerequisites_csv or "").split(",")
+    return [code for part in parts if (code := normalize_code(part))]
 
 
 def validate_scope(year: Any, term: Any, program: Any) -> tuple[str, int, str]:

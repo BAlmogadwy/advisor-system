@@ -328,17 +328,14 @@ def prerequisite_facts(student_id: int, program: str, codes: Collection[str]) ->
     read when no course is asked about.
     """
     from core.models import Student
-    from core.services.elective_validation import catalogue_electives
+    from core.services.elective_validation import catalogue_electives, prerequisites_of
 
     wanted = {normalize_code(code) for code in codes} - {""}
     if not wanted:
         return PrerequisiteFacts({}, set(), set(), 0, 0)
     required = get_program_prerequisites(program) if program else {}
     for code, elective in catalogue_electives(program, wanted).items():
-        cell = str(elective.prerequisites_csv or "")
-        required.setdefault(
-            code, [part for raw in cell.split(",") if (part := normalize_code(raw))]
-        )
+        required.setdefault(code, prerequisites_of(elective))
 
     passed, studying = get_student_passed_and_studying(student_id)
     earned, registered = Student.objects.filter(student_id=student_id).values_list(

@@ -537,6 +537,14 @@ def test_what_a_later_plan_says_of_an_elective_itself_comes_first(world):
     assert catalogue_of(open_page().read())["SPX41"]["missing_prerequisites"] == []
 
 
+def test_the_catalogue_is_read_however_its_programme_is_spelt(world):
+    """As where the elective is offered from (`ElectiveSelection`)."""
+    _name_the_elective(prerequisites="SP101, SP201")
+    ElectiveCourse.objects.update(programme=f" {sp.PROGRAM.lower()} ")
+    row = catalogue_of(open_page().read())["SPX41"]
+    assert (row["status"], row["missing_prerequisites"]) == ("blocked", ["SP201"])
+
+
 def test_no_second_elective_is_offered_for_a_row_that_is_taken(world):
     _name_the_elective()
     sp.record("SPE1", "studying")

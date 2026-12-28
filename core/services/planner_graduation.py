@@ -13,7 +13,7 @@ from core.models import (
 )
 from core.services import real_sections
 from core.services.course_identity import SharedCodes, normalize_course_name
-from core.services.elective_validation import catalogue_electives
+from core.services.elective_validation import catalogue_electives, prerequisites_of
 from core.services.eligibility import (
     evaluate_prerequisites,
     scenario_effective_credits,
@@ -344,11 +344,7 @@ def compare_planner_graduation(
         if elective.credit_hours <= 0:
             continue
         catalogue[code] = (elective.course_name, elective.credit_hours)
-        elective_prerequisites[code] = [
-            value
-            for part in (elective.prerequisites_csv or "").split(",")
-            if (value := normalize_code(part))
-        ]
+        elective_prerequisites[code] = prerequisites_of(elective)
     metadata = catalogue | plan
     unsafe_ids = _unsafe_offering_ids(
         [section for sid, section in sections.items() if sid not in registered_ids],
