@@ -841,9 +841,10 @@ def escalate_turn(
 
     with transaction.atomic():
         # Locked for the whole decision: without it two taps of the button both see
-        # no open case and both try to create one.
+        # no open case and both try to create one. The message alone: PostgreSQL refuses
+        # to lock a row that may be missing, and `in_reply_to` may be.
         locked = (
-            AdvisorMessage.objects.select_for_update()
+            AdvisorMessage.objects.select_for_update(of=("self",))
             .select_related("in_reply_to", "conversation")
             .get(pk=message.pk)
         )

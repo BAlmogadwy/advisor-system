@@ -52,6 +52,19 @@ def name_in_arabic(name: object | None) -> str:
     return _IN_ARABIC.get(normalize_course_name(name), "")
 
 
+def codes_of_two_courses(codes: Iterable[object]) -> frozenset[str]:
+    """Those of ``codes`` that the plans give to two courses known to be two, as CS111. Two
+    spellings of one course are one course."""
+    from core.models import ProgrammeRequirement
+
+    known: dict[str, set[str]] = defaultdict(set)
+    for code, name in ProgrammeRequirement.objects.filter(
+        course_code__in={normalize_code(code) for code in codes}
+    ).values_list("course_code", "course_name"):
+        known[normalize_code(code)].add(name_in_arabic(name))
+    return frozenset(code for code, names in known.items() if len(names - {""}) > 1)
+
+
 def planner_course_key(course_code: object | None, course_name: object | None = None) -> str:
     """Build the internal identity used by timetable planning.
 

@@ -40,6 +40,7 @@ from core.services.student_plan import codes_of, held_rows, held_section_ids, re
 from core.services.student_planner import (
     DraftRejected,
     PlannerRequest,
+    SaidOnAPage,
     build_student_options,
     validate_draft_selection,
 )
@@ -82,7 +83,7 @@ def credit_ceiling(term: int) -> int:
     return REGULATORY_MAX_CREDITS if int(term) in MAIN_TERMS else SUMMER_MAX_CREDITS_BOUND
 
 
-class DraftError(Exception):
+class DraftError(SaidOnAPage):
     """The draft cannot be used this way."""
 
 
@@ -99,7 +100,10 @@ class DraftConflict(DraftError):
 
 
 #: Said by every write that finds the plan has moved on.
-_CHANGED_ELSEWHERE = "تغيّرت مساحة التخطيط في نافذة أخرى. أعد تحميل الصفحة، ثم حاول مرة أخرى."
+_CHANGED_ELSEWHERE = (
+    "تغيّرت مساحة التخطيط في نافذة أخرى. أعد تحميل الصفحة، ثم حاول مرة أخرى.",
+    "The plan was changed in another window. Reload the page and try again.",
+)
 
 
 def _lock(draft: PlannerDraft) -> PlannerDraft:
@@ -381,7 +385,7 @@ def edit_draft(
             # the student had just been given.
             return locked
         if version is not None and version != locked.version:
-            raise DraftConflict(_CHANGED_ELSEWHERE)
+            raise DraftConflict(*_CHANGED_ELSEWHERE)
 
         updated = PlannerDraft.objects.filter(pk=locked.pk, version=locked.version).update(
             **selection,
@@ -395,7 +399,7 @@ def edit_draft(
             # `select_for_update` is silently a no-op, this guard is the whole
             # defence. Refuse rather than overwrite: the caller re-reads and the
             # student is shown what the draft actually says.
-            raise DraftConflict(_CHANGED_ELSEWHERE)
+            raise DraftConflict(*_CHANGED_ELSEWHERE)
         locked.refresh_from_db()
         return locked
 
@@ -439,7 +443,7 @@ def issue_rebuild_token(draft: PlannerDraft) -> str:
             rebuild_token_expires_at=timezone.now() + TOKEN_TTL,
         )
         if not updated:
-            raise DraftConflict(_CHANGED_ELSEWHERE)
+            raise DraftConflict(*_CHANGED_ELSEWHERE)
         draft.refresh_from_db()
     # Returned once. Only the hash is stored, so a database reader cannot confirm
     # a rebuild on the student's behalf.
@@ -776,7 +780,9 @@ def _require_live(draft: PlannerDraft) -> None:
     if not draft.is_live:
         raise DraftExpired(
             "انتهت صلاحية مساحة التخطيط. افتح أداة التخطيط من جديد من قائمة "
-            "مقرراتك؛ فقد تكون بيانات الشُعب قد تغيّرت منذ فتح المساحة السابقة."
+            "مقرراتك؛ فقد تكون بيانات الشُعب قد تغيّرت منذ فتح المساحة السابقة.",
+            "This plan is too old. Open the planner again from the list of your courses: the"
+            " sections may have changed since.",
         )
 
 

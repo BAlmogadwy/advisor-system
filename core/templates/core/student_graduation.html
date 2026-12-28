@@ -118,7 +118,7 @@
           {% endif %}
         </span>
         <strong dir="ltr">{{ grad.planning_baseline_courses_assumed_passed|length }}</strong>
-        <small>{% if LANGUAGE_CODE == 'ar' %}إجمالي ساعاتها المعتمدة: {{ grad.planning_baseline_credits }}؛ ولم تُحتسب هذه المقررات مجتازة بعد{% else %}{{ grad.planning_baseline_credits }} credits; not counted as passed yet{% endif %}</small>
+        <small>{% if LANGUAGE_CODE == 'ar' %}إجمالي ساعاتها المعتمدة: {{ grad.planning_baseline_credits }}؛ ولم تُحتسب هذه المقررات مجتازة بعد{% else %}{{ grad.planning_baseline_credits }} credit{{ grad.planning_baseline_credits|pluralize }}; not counted as passed yet{% endif %}</small>
       </div>
     </div>
 
@@ -243,7 +243,7 @@
             </span>
             <strong dir="ltr">{{ grad.planning_baseline_academic_year }}/{{ grad.planning_baseline_term }}</strong>
           </div>
-          <span>{% if LANGUAGE_CODE == 'ar' %}الساعات المعتمدة: {{ grad.planning_baseline_credits }}{% else %}{{ grad.planning_baseline_credits }} credits{% endif %}</span>
+          <span>{% if LANGUAGE_CODE == 'ar' %}الساعات المعتمدة: {{ grad.planning_baseline_credits }}{% else %}{{ grad.planning_baseline_credits }} credit{{ grad.planning_baseline_credits|pluralize }}{% endif %}</span>
         </div>
         <ul class="student-grad-term-courses">
           {% for course in grad.planning_baseline_courses_assumed_passed %}
@@ -263,7 +263,7 @@
         <article class="student-grad-term" role="listitem">
           <div class="student-grad-term-head">
             <div><span>{% if LANGUAGE_CODE == 'ar' %}الفصل الإضافي رقم {{ planned.sequence }}{% else %}Additional term {{ planned.sequence }}{% endif %}</span><strong dir="ltr">{{ planned.academic_year }}/{{ planned.term }}</strong></div>
-            <span>{% if LANGUAGE_CODE == 'ar' %}الساعات المعتمدة: {{ planned.credits }}{% else %}{{ planned.credits }} credits{% endif %}</span>
+            <span>{% if LANGUAGE_CODE == 'ar' %}الساعات المعتمدة: {{ planned.credits }}{% else %}{{ planned.credits }} credit{{ planned.credits|pluralize }}{% endif %}</span>
           </div>
           <ul class="student-grad-term-courses">
             {% for course in planned.courses %}

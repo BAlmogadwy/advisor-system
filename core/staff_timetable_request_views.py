@@ -19,8 +19,10 @@ action goes to the audit log, and the request's own history keeps them too.
 from __future__ import annotations
 
 import html
+import logging
 import re
 import unicodedata
+import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -39,6 +41,8 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_http_methods
 
 from core.models import (
+    Department,
+    Programme,
     Student,
     TimetableRequest,
     TimetableRequestChange,
@@ -48,6 +52,9 @@ from core.models import (
 from core.services import timetable_request as requests
 from core.services import timetable_request_checks as checks
 from core.services import timetable_request_copy as copy
+from core.services import timetable_request_demand as demand
+from core.services import timetable_request_demand_copy as demand_copy
+from core.services import timetable_request_demand_page as sums
 from core.services import timetable_request_page as drawing
 from core.services import timetable_request_staff as service
 from core.services import timetable_request_staff_copy as scopy
@@ -55,10 +62,19 @@ from core.services.access import guards
 from core.services.audit import log_audit_event
 from core.services.credit_policy import EXPECTED_GRADUATE_STATUS
 from core.services.planner_drafts import planning_term
+from core.services.real_sections import Term
 from core.services.student_plan_page import plan_progress
-from core.services.timetable_feedback_staff import VIEWS_ONLY, may_open_student_record
+from core.services.student_sections import cohort_of_student_section
+from core.services.timetable_feedback_staff import (
+    VIEWS_ONLY,
+    may_open_student_record,
+    students_advised_by,
+    students_in,
+)
 from core.sidebar_context import get_sidebar_context
 from core.staff_timetable_feedback_views import _date, _moment, _normalise_newlines, _students
+
+logger = logging.getLogger(__name__)
 
 S = TimetableRequest.Status
 Kind = TimetableRequestChange.Kind
@@ -169,30 +185,84 @@ def _change_text(change: TimetableRequestChange, *, arrow: str = "") -> str:
 # ---------------------------------------------------------------------------
 
 
+def _typed(query: QueryDict, name: str) -> str:
+    return str(query.get(name) or "").replace("\x00", "").strip()[:_SEARCH_MAX]
+
+
 @dataclass(frozen=True)
 class _Filters:
     tab: str
     search: str
     final: bool
     page: str
+    #: 'course' for the open requests course by course.
+    view: str = ""
+    #: What a link of the page that adds the requests up narrowed the list to: it opens the very
+    #: requests that its number counted. ``way`` is a line of "What stands in the way".
+    course: str = ""
+    department: str = ""
+    advisor: str = ""
+    way: str = ""
+    #: Only those that have waited long.
+    long: bool = False
 
     @classmethod
-    def read(cls, query: QueryDict) -> _Filters:
+    def read(cls, query: QueryDict, staff: service.Staff) -> _Filters:
+        tabs = service.tabs_of(staff)
         tab = str(query.get("tab") or "")
+        way = _typed(query, "way").upper()
         return cls(
-            tab=tab if tab in service.TABS else service.TABS[0],
-            search=str(query.get("q") or "").replace("\x00", "").strip()[:_SEARCH_MAX],
+            tab=tab if tab in tabs else tabs[0],
+            search=_typed(query, "q"),
             final=query.get("final") == "1",
             page=str(query.get("page") or "1"),
+            view="course" if query.get("view") == "course" else "",
+            course=demand.course_key(query.get("course")),
+            # An advisor's list is their own students', of whatever department.
+            department=_typed(query, "department").upper() if staff.sees_department else "",
+            advisor=_typed(query, "advisor") if staff.sees_department else "",
+            way=way if way in demand_copy.WAY else "",
+            long=query.get("long") == "1",
         )
 
     @property
-    def narrowed(self) -> bool:
-        return bool(self.search or self.final)
+    def by_course(self) -> bool:
+        return self.view == "course" and self.tab in service.OPEN_TABS
 
-    def q(self) -> Q:
-        """Everything but the tab."""
-        q = Q()
+    @property
+    def narrowed(self) -> bool:
+        return self.values_for() != self.cleared
+
+    def linked(self, staff: service.Staff) -> bool:
+        """Whether a link of the page of sums led here. An advisor has no such page: the numbers
+        over their own list open what waits on them, of whatever term."""
+        return bool(
+            self.course or self.department or self.advisor or (self.way and staff.sees_department)
+        )
+
+    def _counted_q(self, staff: service.Staff) -> Q:
+        """What the sums count: the term being planned, and of the students somebody is in charge
+        of, not one they only advise."""
+        year, term = planning_term()
+        q = Q(academic_year=year, term=term)
+        if staff.sees_department:
+            q &= Q(pk__in=service.in_area(staff).values("pk"))
+        if self.course:
+            q &= demand.asking_for(self.course)
+        if self.department:
+            programmes = Programme.objects.filter(department__code=self.department)
+            students = students_in(list(programmes.values_list("code", flat=True)))
+            q &= Q(student_id__in=students.values("student_id"))
+        if self.advisor == sums.NO_ADVISOR:
+            q &= service.unrouted_q()
+        elif self.advisor:
+            advised = students_advised_by(self.advisor)
+            q &= Q(student_id__in=advised.values("student_id"))
+        return q
+
+    def q(self, staff: service.Staff, now: datetime) -> Q:
+        """Everything but the tab, and but ``way``, which only the checks can tell."""
+        q = self._counted_q(staff) if self.linked(staff) else Q()
         if self.search:
             # Digits as an Arabic keyboard types them are the same numbers.
             typed = "".join(
@@ -209,13 +279,38 @@ class _Filters:
         if self.final:
             graduating = Student.objects.filter(status=EXPECTED_GRADUATE_STATUS)
             q &= Q(student_id__in=graduating.values("student_id"))
+        if self.long:
+            q &= demand.long_wait_q(now)
         return q
+
+    @property
+    def kept(self) -> dict[str, str]:
+        """What a search leaves as it is."""
+        values = {
+            "tab": self.tab,
+            "view": self.view,
+            "course": self.course,
+            "department": self.department,
+            "advisor": self.advisor,
+            "way": self.way,
+            "long": "1" if self.long else "",
+        }
+        return {key: value for key, value in values.items() if value}
+
+    def values_for(self, **changes: object) -> dict[str, str]:
+        """These filters with ``changes``, as an address names them."""
+        values = {**self.kept, "q": self.search, "final": "1" if self.final else ""}
+        values.update({key: str(value) for key, value in changes.items()})
+        return {key: value for key, value in values.items() if value}
 
     def query_for(self, **changes: object) -> str:
         """The query string for these filters with ``changes``, for links."""
-        values = {"tab": self.tab, "q": self.search, "final": "1" if self.final else ""}
-        values.update({key: str(value) for key, value in changes.items()})
-        return urlencode({key: value for key, value in values.items() if value})
+        return urlencode(self.values_for(**changes))
+
+    @property
+    def cleared(self) -> dict[str, str]:
+        """The same tab, seen the same way, narrowed by nothing."""
+        return {key: value for key, value in self.kept.items() if key in ("tab", "view")}
 
 
 def _tags(
@@ -226,10 +321,10 @@ def _tags(
     waiting = requests.is_open(case)
     held = {
         "sent_back": waiting and case.reopened_at is not None,
-        # Sending it back is itself writing, so only what came after that is said.
         "wrote": waiting
-        and service.student_wrote_last(case)
-        and case.last_student_activity_at != case.reopened_at,
+        and service.student_wrote_since(
+            case.last_student_activity_at, case.last_staff_action_at, case.reopened_at
+        ),
         "final_term": (student or {}).get("status") == EXPECTED_GRADUATE_STATUS,
         "unrouted": waiting and unrouted,
     }
@@ -255,6 +350,10 @@ def _verdict(
             ),
             "more": "",
         }
+    if all(change.answer for change in changes):
+        # Nothing of it is left to register, whatever the checks say.
+        key = "sent_back" if case.reopened_at else "all_marked"
+        return {"state": "", "text": scopy.strings(language)[key], "more": ""}
     lines = [scopy.problem_text(problem, language) for problem in report.problems]
     if report.untimed:
         courses = scopy.listed(report.untimed, language)
@@ -285,6 +384,27 @@ def _hours(
         return before, int((case.facts or {}).get("hours") or 0)
     left = requests.week_after(case, changes)["courses"]
     return before, sum(int(course.get("credits") or 0) for course in left)
+
+
+def _seats_named(
+    case: TimetableRequest, student: Mapping[str, Any] | None, report: checks.Report | None
+) -> tuple[Term, str] | None:
+    """Whose seats the checks speak of, the term and the side: the page then says how old the
+    numbers are. None where no section is called full."""
+    if report is None or all(p.code != checks.SECTION_FULL for p in report.problems):
+        return None
+    side = cohort_of_student_section((student or {}).get("section"))
+    return Term(str(case.academic_year), str(case.term)), side
+
+
+def _seats_note(named: Sequence[tuple[Term, str] | None], language: str) -> object:
+    """From which day those seats are, '' where none are spoken of."""
+    told = [one for one in named if one is not None]
+    if not told:
+        return ""
+    term = told[0][0]
+    sides = sums.sides_among(side for its_term, side in told if its_term == term)
+    return sums.seats_of_day(term, sides, language)
 
 
 def _list_rows(
@@ -343,6 +463,7 @@ def _list_rows(
                 "hours_now": hours_now,
                 "hours_after": hours_after,
                 "check": _verdict(case, changes, report, language),
+                "seats": _seats_named(case, student, report),
                 # The page is headed by the term being planned: a request for another says so.
                 "term": "" if its_term == planned else copy.term_text(*its_term, language),
                 "sent": _date(case.created_at),
@@ -366,6 +487,86 @@ def _handler(case: TimetableRequest) -> str:
     return (person.get_full_name() if person else "") or case.handled_by_username
 
 
+def _chips(filters: _Filters, staff: service.Staff, language: str) -> list[dict[str, Any]]:
+    """What a link narrowed the list to, each with a way to take it off."""
+    chips: list[dict[str, Any]] = []
+
+    def chip(name: str, label: object) -> None:
+        chips.append({"label": label, "query": filters.query_for(**{name: ""})})
+
+    if filters.course:
+        course = copy.bdi(filters.course.replace("::", " · "))
+        chip("course", demand_copy.text("chip_course", language, course=course))
+    if filters.department:
+        column = "name_ar" if language == "ar" else "name"
+        rows = Department.objects.filter(code=filters.department)
+        name = rows.values_list(column, flat=True).first() or filters.department
+        label = demand_copy.text("chip_department", language, name=scopy.person(name))
+        chip("department", label)
+    if filters.advisor == sums.NO_ADVISOR:
+        chip("advisor", demand_copy.strings(language)["unrouted"])
+    elif filters.advisor:
+        name = filters.advisor
+        # The name of an advisor is told only to whoever reads requests of their students.
+        theirs = students_advised_by(filters.advisor).values("student_id")
+        if service.in_area(staff).filter(student_id__in=theirs).exists():
+            name = sums.advisor_name(filters.advisor)
+        chip("advisor", demand_copy.text("chip_advisor", language, name=scopy.person(name)))
+    if filters.way == demand.CLEAR:
+        chip("way", demand_copy.strings(language)["ready"])
+    elif filters.way:
+        chip("way", demand_copy.way_label(filters.way, language))
+    if filters.long:
+        chip("long", demand_copy.text("long", language, days=demand.LONG_WAIT_DAYS))
+    return chips
+
+
+def _meeting(staff: service.Staff, whole: demand.Demand, wanted: Q, line: str) -> set[uuid.UUID]:
+    """The open requests that one line of "What stands in the way" counts."""
+    seen = set(service.visible_to(staff).filter(wanted).values_list("pk", flat=True))
+    found = demand.in_the_way(
+        whole, [one for one in (*whole.requests, *whole.elsewhere) if one.pk in seen]
+    )
+    return {pk for pk, code in found.items() if demand_copy.way_line(code) == line}
+
+
+#: What each number over an advisor's list narrows it to.
+_FIGURE_OPENS = {"final": ("final", "1"), "long": ("long", "1"), "ready": ("way", demand.CLEAR)}
+
+
+def _figures(
+    staff: service.Staff,
+    filters: _Filters,
+    whole: demand.Demand | None,
+    language: str,
+    now: datetime,
+) -> list[dict[str, Any]]:
+    """The four numbers over an advisor's own list, three of which open the requests they count.
+    Beside what somebody looks for they would only be other numbers. Whoever is in charge of
+    programmes has them on the page that adds the requests up. The list is there to work on:
+    numbers that fail are logged and left out, and never take it down."""
+    if staff.sees_department or filters.search or filters.course:
+        return []
+    try:
+        waiting = list(service.in_tab(staff, "action").values_list("pk", flat=True))
+        if not waiting:
+            return []
+        mine = service.visible_to(staff).values_list("pk", flat=True)
+        figures = sums.advisor_figures(whole or demand.read(now), waiting, mine, language)
+    except Exception:  # noqa: BLE001 - a number must never break the list
+        logger.exception("timetable requests: the figures of an advisor failed")
+        return []
+    everything = {**filters.cleared, "tab": "action"}
+    for one in figures:
+        name, value = _FIGURE_OPENS.get(one["key"], ("", ""))
+        if name and one["value"]:
+            alone = {**everything, name: value}
+            one["current"] = filters.values_for() == alone
+            # Pressed again, it shows all of them.
+            one["query"] = urlencode(everything if one["current"] else alone)
+    return figures
+
+
 @never_cache
 @require_GET
 def list_view(request: HttpRequest) -> HttpResponse:
@@ -373,16 +574,45 @@ def list_view(request: HttpRequest) -> HttpResponse:
     if isinstance(begun, HttpResponse):
         return begun
     language, staff = begun
-    filters = _Filters.read(request.GET)
-    wanted = filters.q()
+    now = timezone.now()
+    filters = _Filters.read(request.GET, staff)
+    wanted = filters.q(staff, now)
+    linked = filters.linked(staff)
     t = scopy.strings(language)
-    page = Paginator(
-        service.in_tab(staff, filters.tab)
-        .filter(wanted)
-        .select_related("handled_by")
-        .prefetch_related("changes"),
-        PAGE_SIZE,
-    ).get_page(filters.page)
+    words = demand_copy.strings(language)
+    # The sums read every request of the term: they are asked for only where they are needed.
+    whole = demand.read(now) if filters.by_course or filters.way else None
+    if whole is not None and filters.way:
+        wanted &= Q(pk__in=_meeting(staff, whole, wanted, filters.way))
+    cases = service.in_tab(staff, filters.tab).filter(wanted)
+    rows: list[dict[str, Any]] = []
+    asked: dict[str, Any] | None = None
+    elsewhere: object = ""
+    seats: object = ""
+    if filters.by_course and whole is not None:
+        shown = set(cases.values_list("pk", flat=True))
+        asked = sums.by_course(
+            whole,
+            [one for one in whole.requests if one.pk in shown],
+            language,
+            own=set(service.visible_to(staff).values_list("pk", flat=True)),
+            only=filters.course,
+            number=filters.page,
+            reader="look" if not staff.may_act else "theirs" if staff.sees_department else "yours",
+        )
+        in_tab, number, last = len(shown), asked["number"], asked["pages"]
+        seats = asked["seats"]
+        left_out = sum(one.pk in shown for one in whole.elsewhere)
+        if left_out:
+            counted = demand_copy.requests_text(left_out, language)
+            elsewhere = demand_copy.text("list_elsewhere", language, requests=counted)
+    else:
+        page = Paginator(
+            cases.select_related("handled_by").prefetch_related("changes"), PAGE_SIZE
+        ).get_page(filters.page)
+        in_tab, number, last = page.paginator.count, page.number, page.paginator.num_pages
+        rows = _list_rows(staff, list(page.object_list), language, now)
+        seats = _seats_note([row["seats"] for row in rows], language)
     empty = service.why_nothing_is_visible(staff)
     # Where no request can reach this person, the notice says why, and "nothing is waiting on
     # you" would not be the reason.
@@ -399,34 +629,51 @@ def list_view(request: HttpRequest) -> HttpResponse:
                 {
                     "key": tab,
                     "label": t[f"tab_{tab}"],
-                    "count": page.paginator.count
+                    "count": in_tab
                     if tab == filters.tab
                     else service.in_tab(staff, tab).filter(wanted).count(),
                     "current": tab == filters.tab,
                     "query": filters.query_for(tab=tab),
                 }
-                for tab in service.TABS
+                for tab in service.tabs_of(staff)
             ],
-            rows=_list_rows(staff, list(page.object_list), language, timezone.now()),
+            intro=t["list_intro" if staff.may_act else "list_intro_reader"],
+            figures=_figures(staff, filters, whole, language, now),
+            words=words,
+            views=[
+                {
+                    "key": view or "student",
+                    "label": words[f"view_{view or 'student'}"],
+                    "current": (view == "course") is filters.by_course,
+                    "query": filters.query_for(view=view),
+                }
+                for view in ("", "course")
+            ]
+            if filters.tab in service.OPEN_TABS
+            else [],
+            chips=_chips(filters, staff, language),
+            # Back to the sums, for whoever came from one of their links.
+            back=sums.sums_address(department=filters.department, course=filters.course)
+            if linked and staff.sees_department
+            else "",
+            rows=rows,
+            asked=asked,
+            elsewhere=elsewhere,
+            seats=seats,
             verdict_label=t[
                 {"finished": "col_answer", "all": "col_result"}.get(filters.tab, "col_checks")
             ],
-            foot=t["list_foot"] if filters.tab in ("action", "others") else "",
-            term=copy.term_text(year, term, language),
-            page=page,
-            page_label=scopy.text(
-                "page_of",
-                language,
-                page=copy.bdi(page.number),
-                pages=copy.bdi(page.paginator.num_pages),
-            ),
-            previous_query=filters.query_for(page=page.previous_page_number())
-            if page.has_previous()
+            foot=(words if filters.by_course else t)["list_foot"]
+            if filters.tab in service.OPEN_TABS
             else "",
-            next_query=filters.query_for(page=page.next_page_number()) if page.has_next() else "",
+            term=copy.term_text(year, term, language),
+            pages=last,
+            page_label=scopy.text("page_of", language, page=copy.bdi(number), pages=copy.bdi(last)),
+            previous_query=filters.query_for(page=number - 1) if number > 1 else "",
+            next_query=filters.query_for(page=number + 1) if number < last else "",
             unreachable=t[f"empty_{empty}"] if unreachable else "",
             empty_list=t["empty_filtered" if filters.narrowed else f"empty_{filters.tab}"],
-            clear_query=urlencode({"tab": filters.tab}),
+            clear_query=urlencode(filters.cleared),
         ),
     )
 
@@ -485,7 +732,11 @@ def _rows(
 
 
 def _checks_view(
-    report: checks.Report | None, changes: Sequence[TimetableRequestChange], language: str
+    case: TimetableRequest,
+    student: Mapping[str, Any] | None,
+    changes: Sequence[TimetableRequestChange],
+    report: checks.Report | None,
+    language: str,
 ) -> dict[str, Any] | None:
     if report is None:
         return None
@@ -499,6 +750,7 @@ def _checks_view(
         "problems": [scopy.problem_text(problem, language) for problem in report.problems],
         "untimed": untimed,
         "fine": scopy.fine_lines(report, language),
+        "seats": _seats_note([_seats_named(case, student, report)], language),
         "without": scopy.text("check_without", language, courses=scopy.listed(without, language))
         if without
         else "",
@@ -828,7 +1080,7 @@ def request_page(
                     )
                 },
             },
-            checked=_checks_view(report, changes, language),
+            checked=_checks_view(case, student, changes, report, language),
             week=drawing.week_view(changes, case.asked or {}, colours, language),
             stays=scopy.text("stays", language, courses=drawing.listed_courses(stays))
             if stays

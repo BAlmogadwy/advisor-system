@@ -24,6 +24,7 @@ from typing import Any
 
 from django.http import HttpRequest, JsonResponse
 from django.shortcuts import get_object_or_404
+from django.utils.translation import get_language
 from django.views.decorators.http import require_GET, require_POST
 
 from .advisor_http import forbidden as _forbidden
@@ -157,7 +158,7 @@ def _message_json(message: AdvisorMessage, *, language: str = "") -> dict[str, A
             data["escalation"] = {
                 "reference": case.reference,
                 "status": case.status,
-                "status_label": STATUS_LABELS_AR.get(case.status, case.status),
+                "status_label": _status_label(case.status),
                 # A finished case stays on screen — the student wants the outcome —
                 # but it stops standing in the way of raising the question again.
                 "is_open": case.status not in AdvisorEscalation.TERMINAL_STATUSES,
@@ -309,6 +310,12 @@ def conversation_post_message_view(request: HttpRequest, conversation_id: str) -
         return _busy_response(request, busy)
 
 
+TOO_MANY = (
+    "لقد أرسلت طلبات كثيرة. يرجى المحاولة بعد قليل.",
+    "You have sent many requests. Please try again shortly.",
+)
+
+
 def _in_page_language(request: HttpRequest, arabic: str, english: str) -> str:
     return arabic if str(getattr(request, "LANGUAGE_CODE", "")).startswith("ar") else english
 
@@ -357,7 +364,7 @@ def _post_message(request: HttpRequest, principal, conversation_id: str) -> Json
         )
     if result.outcome == advisor_turn.RATE_LIMITED:
         body = {
-            "error": "لقد أرسلت طلبات كثيرة. يرجى المحاولة بعد قليل.",
+            "error": _in_page_language(request, *TOO_MANY),
             "retry_after": result.retry_after,
         }
         if result.code:
@@ -375,7 +382,12 @@ def _post_message(request: HttpRequest, principal, conversation_id: str) -> Json
         return JsonResponse(
             _turn_json(
                 result,
-                error="تعذر العثور على سجلك الأكاديمي. يرجى التواصل مع عمادة القبول والتسجيل.",
+                error=_in_page_language(
+                    request,
+                    "تعذر العثور على سجلك الأكاديمي. يرجى التواصل مع عمادة القبول والتسجيل.",
+                    "Your academic record was not found. Please contact the Deanship of"
+                    " Admission and Registration.",
+                ),
             ),
             status=409,
         )
@@ -386,7 +398,11 @@ def _post_message(request: HttpRequest, principal, conversation_id: str) -> Json
                 # No exception class name: varying the input and reading back
                 # `ConnectionError` vs `OperationalError` is a free map of which
                 # subsystem the student just broke.
-                error="The adviser could not answer just now. Your question was saved.",
+                error=_in_page_language(
+                    request,
+                    "تعذّرت الإجابة الآن، وقد حُفظ سؤالك.",
+                    "The adviser could not answer just now. Your question was saved.",
+                ),
             ),
             status=503,
         )
@@ -456,13 +472,22 @@ def message_feedback_view(request: HttpRequest, message_id: str) -> JsonResponse
 #: What a student is told a case is doing. The internal names are a workflow
 #: vocabulary — "OPEN" tells someone waiting on a decision nothing about whether a
 #: person has looked at it yet.
-STATUS_LABELS_AR = {
-    AdvisorEscalation.Status.OPEN: "جديدة",
-    AdvisorEscalation.Status.ASSIGNED: "قيد المراجعة",
-    AdvisorEscalation.Status.NEEDS_INFORMATION: "مطلوب معلومات إضافية",
-    AdvisorEscalation.Status.RESOLVED: "تمت المعالجة",
-    AdvisorEscalation.Status.CLOSED: "مغلقة",
+STATUS_LABELS: dict[Any, tuple[str, str]] = {
+    AdvisorEscalation.Status.OPEN: ("New", "جديدة"),
+    AdvisorEscalation.Status.ASSIGNED: ("Being looked at", "قيد المراجعة"),
+    AdvisorEscalation.Status.NEEDS_INFORMATION: (
+        "More information is needed",
+        "مطلوب معلومات إضافية",
+    ),
+    AdvisorEscalation.Status.RESOLVED: ("Answered", "تمت المعالجة"),
+    AdvisorEscalation.Status.CLOSED: ("Closed", "مغلقة"),
 }
+
+
+def _status_label(status: str) -> str:
+    """The state in the language of the page that asked."""
+    english, arabic = STATUS_LABELS.get(status, (status, status))
+    return arabic if (get_language() or "").startswith("ar") else english
 
 
 def _escalation_json(escalation: AdvisorEscalation) -> dict[str, Any]:
@@ -478,7 +503,7 @@ def _escalation_json(escalation: AdvisorEscalation) -> dict[str, Any]:
     return {
         "reference": escalation.reference,
         "status": escalation.status,
-        "status_label": STATUS_LABELS_AR.get(escalation.status, escalation.status),
+        "status_label": _status_label(escalation.status),
         "reason_code": escalation.reason_code,
         "student_note": escalation.student_note,
         "generated_summary": escalation.generated_summary,
@@ -542,9 +567,12 @@ def escalation_create_view(request: HttpRequest, message_id: str) -> JsonRespons
     if result.outcome == advisor_turn.ESCALATION_NOT_WARRANTED:
         return JsonResponse(
             {
-                "error": (
+                "error": _in_page_language(
+                    request,
                     "هذه الإجابة لا تحتاج إلى مراجعة المرشد الأكاديمي. "
-                    "يمكنك طلب المراجعة صراحةً إذا رغبت."
+                    "يمكنك طلب المراجعة صراحةً إذا رغبت.",
+                    "This answer does not need a review by your academic advisor. "
+                    "You can still ask for one.",
                 )
             },
             status=409,
@@ -552,7 +580,7 @@ def escalation_create_view(request: HttpRequest, message_id: str) -> JsonRespons
     if result.outcome == advisor_turn.ESCALATION_RATE_LIMITED:
         response = JsonResponse(
             {
-                "error": "لقد أرسلت طلبات كثيرة. يرجى المحاولة بعد قليل.",
+                "error": _in_page_language(request, *TOO_MANY),
                 "retry_after": result.retry_after,
             },
             status=429,

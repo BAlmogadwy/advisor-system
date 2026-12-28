@@ -47,9 +47,9 @@
     <h2 class="ai-case-h">{% if LANGUAGE_CODE == 'ar' %}سبب الإحالة{% else %}Why it was escalated{% endif %}</h2>
     <dl class="ai-case-meta">
       <dt>{% if LANGUAGE_CODE == 'ar' %}سبب إحالتها إلى شخص مختص{% else %}Sent to a person because{% endif %}</dt><dd>{{ reason_label }}</dd>
-      <dt>{% if LANGUAGE_CODE == 'ar' %}الإجابة نفسها{% else %}The answer itself{% endif %}</dt><dd>{% if LANGUAGE_CODE == 'ar' %}{{ disposition_label|default:"—" }}{% else %}{{ evidence.final_disposition|default:"—" }}{% endif %}</dd>
+      <dt>{% if LANGUAGE_CODE == 'ar' %}الإجابة نفسها{% else %}The answer itself{% endif %}</dt><dd>{{ disposition_label|default:"—" }}</dd>
       <dt>{% if LANGUAGE_CODE == 'ar' %}ما قيّد الإجابة{% else %}What limited it{% endif %}</dt>
-      <dd>{% if reason_codes %}{% if LANGUAGE_CODE == 'ar' %}<bdi dir="ltr">{{ reason_codes|join:"، " }}</bdi>{% else %}{{ reason_codes|join:", " }}{% endif %}{% else %}—{% endif %}</dd>
+      <dd>{% for limit in limits %}{{ limit }}{% if not forloop.last %}<br>{% endif %}{% empty %}—{% endfor %}</dd>
     </dl>
     {% if missing %}
       <h3 class="ai-case-sub">{% if LANGUAGE_CODE == 'ar' %}المعلومات المسجّلة على أنها ناقصة{% else %}Recorded as missing{% endif %}</h3>
@@ -69,10 +69,10 @@
     {% csrf_token %}
 
     <div class="ai-action-row">
-      <button class="btn btn-neutral" type="button" data-ai-action="assign_to_me">{% if LANGUAGE_CODE == 'ar' %}الإسناد إليّ{% else %}Assign to me{% endif %}</button>
+      {% if may_take %}<button class="btn btn-neutral" type="button" data-ai-action="assign_to_me">{% if LANGUAGE_CODE == 'ar' %}الإسناد إليّ{% else %}Assign to me{% endif %}</button>{% endif %}
       {% for status, status_text in next_status_labels %}
         <button class="btn btn-neutral" type="button" data-ai-action="set_status" data-ai-status="{{ status }}">
-          {% if LANGUAGE_CODE == 'ar' %}تغيير الحالة إلى: {{ status_text }}{% else %}Mark {{ status|lower }}{% endif %}
+          {% if LANGUAGE_CODE == 'ar' %}تغيير الحالة إلى: {{ status_text }}{% else %}Mark {{ status_text|lower }}{% endif %}
         </button>
       {% endfor %}
     </div>
@@ -103,7 +103,7 @@
         <li>
           <span class="ai-event-kind">{{ row.kind_label }}</span>
           <span class="ai-muted">{{ event.actor_label|default:"—" }} · {% if LANGUAGE_CODE == 'ar' %}{{ event.created_at|date:"j M Y، H:i" }}{% else %}{{ event.created_at|date:"j M Y, H:i" }}{% endif %}</span>
-          {% if event.to_status %}<span class="ai-muted">{% if LANGUAGE_CODE == 'ar' %}{{ row.from_label|default:"—" }} ← {{ row.to_label }}{% else %}{{ event.from_status }} → {{ event.to_status }}{% endif %}</span>{% endif %}
+          {% if event.to_status %}<span class="ai-muted">{% if LANGUAGE_CODE == 'ar' %}{{ row.from_label|default:"—" }} ← {{ row.to_label }}{% else %}{{ row.from_label|default:"—" }} → {{ row.to_label }}{% endif %}</span>{% endif %}
         </li>
       {% endwith %}{% empty %}
         <li class="ai-muted">{% if LANGUAGE_CODE == 'ar' %}لم يُسجَّل شيء بعد.{% else %}Nothing recorded yet.{% endif %}</li>

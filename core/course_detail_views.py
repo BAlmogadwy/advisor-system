@@ -21,6 +21,7 @@ from django.views.decorators.http import require_GET, require_POST
 from .advisor_http import forbidden as _forbidden
 from .advisor_http import over_budget as _over_budget
 from .advisor_http import student_principal as _principal
+from .services.access.refusals import in_language
 from .services.course_detail import CourseDetailUnavailable, build_course_detail
 from .services.planner_drafts import DraftRejected
 from .services.rate_limit import CONVERSATION, HISTORY
@@ -60,11 +61,11 @@ def course_detail_view(request: HttpRequest, course_code: str) -> JsonResponse:
     except CourseDetailUnavailable as exc:
         # A refusal with a sentence the student can act on, not a 500 and not a
         # report built from whichever programme sorted first.
-        return JsonResponse({"error": str(exc)}, status=409)
+        return JsonResponse({"error": in_language(request, exc.words)}, status=409)
     return JsonResponse(detail)
 
 
-#: Said on an HTML route, in Arabic, as a PAGE. `over_budget` answers JSON, which
+#: Said on an HTML route, in the reader's language, as a PAGE. `over_budget` answers JSON, which
 #: is right for a fetch and wrong in a browser window — the planner learned the
 #: same lesson about refusals on page routes.
 #:
@@ -72,21 +73,27 @@ def course_detail_view(request: HttpRequest, course_code: str) -> JsonResponse:
 #: described only the first. A student who pressed "add to planner" was told they
 #: had opened too many PAGES, under the heading "cannot show the course" — an
 #: accurate refusal about an action they did not take.
-THROTTLED_PAGE_AR = "لقد فتحت صفحات كثيرة في وقت قصير. يرجى المحاولة بعد قليل."
-THROTTLED_ACTION_AR = "لقد أرسلت طلبات كثيرة في وقت قصير. يرجى المحاولة بعد قليل."
+THROTTLED_PAGE = (
+    "You have opened many pages in a short time. Please try again shortly.",
+    "لقد فتحت صفحات كثيرة في وقت قصير. يرجى المحاولة بعد قليل.",
+)
+THROTTLED_ACTION = (
+    "You have sent many requests in a short time. Please try again shortly.",
+    "لقد أرسلت طلبات كثيرة في وقت قصير. يرجى المحاولة بعد قليل.",
+)
 
 #: The heading has to move with the message, or the page still says "cannot show
 #: the course" over a sentence about sending requests.
-THROTTLED_PAGE_HEADING_AR = "تعذّر عرض المقرر"
-THROTTLED_ACTION_HEADING_AR = "تعذّر تنفيذ الطلب"
+THROTTLED_PAGE_HEADING = ("Cannot show this course", "تعذّر عرض المقرر")
+THROTTLED_ACTION_HEADING = ("The request was not carried out", "تعذّر تنفيذ الطلب")
 
 
 def _throttled_page(
     request: HttpRequest,
     over: JsonResponse,
     *,
-    message: str = THROTTLED_PAGE_AR,
-    heading: str = THROTTLED_PAGE_HEADING_AR,
+    message: tuple[str, str] = THROTTLED_PAGE,
+    heading: tuple[str, str] = THROTTLED_PAGE_HEADING,
 ):
     """The limiter's OWN answer, rendered as a page, about the thing that was refused.
 
@@ -101,8 +108,8 @@ def _throttled_page(
         "core/student_course_detail.html",
         {
             **get_sidebar_context(request),
-            "refusal": message,
-            "refusal_heading": heading,
+            "refusal": in_language(request, message),
+            "refusal_heading": in_language(request, heading),
             "retry_after": over["Retry-After"],
         },
         status=429,
@@ -143,7 +150,7 @@ def course_detail_page(request: HttpRequest, course_code: str):
         return render(
             request,
             "core/student_course_detail.html",
-            {**get_sidebar_context(request), "refusal": str(exc)},
+            {**get_sidebar_context(request), "refusal": in_language(request, exc.words)},
             status=409,
         )
     return render(
@@ -177,8 +184,8 @@ def course_to_planner_view(request: HttpRequest, course_code: str):
         return _throttled_page(
             request,
             over,
-            message=THROTTLED_ACTION_AR,
-            heading=THROTTLED_ACTION_HEADING_AR,
+            message=THROTTLED_ACTION,
+            heading=THROTTLED_ACTION_HEADING,
         )
 
     from django.shortcuts import redirect
@@ -191,7 +198,7 @@ def course_to_planner_view(request: HttpRequest, course_code: str):
         return render(
             request,
             "core/student_course_detail.html",
-            {**get_sidebar_context(request), "refusal": str(exc)},
+            {**get_sidebar_context(request), "refusal": in_language(request, exc.words)},
             status=409,
         )
     return redirect("student_planner_page", draft_id=str(draft.id))

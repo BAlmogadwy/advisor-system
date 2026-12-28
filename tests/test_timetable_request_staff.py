@@ -876,11 +876,24 @@ def test_the_first_and_last_staff_action_are_timed(people, students):
 
 
 def test_a_student_who_wrote_after_staff_last_acted_shows_as_such(people, case):
+    def wrote() -> bool:
+        case.refresh_from_db()
+        return staff_service.student_wrote_since(
+            case.last_student_activity_at, case.last_staff_action_at, case.reopened_at
+        )
+
+    # Nobody has done anything yet, so what came with the request is nothing new.
+    assert not wrote()
     act(people.advisor, "save", case)
-    assert not staff_service.student_wrote_last(case)
+    assert not wrote()
     requests.follow_up(student_id=sp.SID, reference=case.reference, body="Any news?")
-    case.refresh_from_db()
-    assert staff_service.student_wrote_last(case)
+    assert wrote()
+    act(people.advisor, "finish", case, **ALL_DONE)
+    # Sending it back is told by itself.
+    send_back(case)
+    assert not wrote()
+    requests.follow_up(student_id=sp.SID, reference=case.reference, body="Any news now?")
+    assert wrote()
 
 
 def test_a_reply_goes_to_whoever_the_page_says_it_will(people, students):

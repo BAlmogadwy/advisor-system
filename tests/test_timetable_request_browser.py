@@ -349,6 +349,22 @@ class _Browsers(StaticLiveServerTestCase):
             for i in range(rows.count())
         }
 
+    def _misfits(self, page, where: str, part: str = "main") -> list[str]:
+        found = []
+        for fonts in ("normal", "wide"):
+            if fonts == "wide":
+                page.evaluate(WIDE_FONTS)
+                page.evaluate("document.fonts.ready")
+            for width in WIDTHS:
+                page.set_viewport_size({"width": width, "height": 900})
+                page.wait_for_function(SETTLED, arg=width)
+                seen = page.evaluate(LAYOUT, part)
+                self.assertGreater(seen["lines"], 2, "there was nothing to measure")
+                small = page.evaluate(SMALL_TARGETS, part) if width in PHONES else []
+                found += [f"{where}, {fonts}, {width}: {p}" for p in seen["problems"]]
+                found += [f"{where}, {fonts}, {width}: too small: {p}" for p in small]
+        return found
+
 
 class TheWholeRoundTests(_Browsers):
     def test_a_mark_made_before_the_script_is_there_is_saved_when_it_comes(self):
@@ -785,22 +801,6 @@ class TheLayoutTests(_Browsers):
             ),
             ("staff, finished", advisor, f"{LIST_URL}{cases['some'].reference}/"),
         ]
-
-    def _misfits(self, page, where: str, part: str = "main") -> list[str]:
-        found = []
-        for fonts in ("normal", "wide"):
-            if fonts == "wide":
-                page.evaluate(WIDE_FONTS)
-                page.evaluate("document.fonts.ready")
-            for width in WIDTHS:
-                page.set_viewport_size({"width": width, "height": 900})
-                page.wait_for_function(SETTLED, arg=width)
-                seen = page.evaluate(LAYOUT, part)
-                self.assertGreater(seen["lines"], 2, "there was nothing to measure")
-                small = page.evaluate(SMALL_TARGETS, part) if width in PHONES else []
-                found += [f"{where}, {fonts}, {width}: {p}" for p in seen["problems"]]
-                found += [f"{where}, {fonts}, {width}: too small: {p}" for p in small]
-        return found
 
     def test_nothing_is_cut_overlaps_or_scrolls_and_a_finger_can_hit_every_control(self):
         with live_server_paused(self.server_thread):

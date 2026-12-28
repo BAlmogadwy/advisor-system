@@ -229,7 +229,8 @@ def test_every_tab_and_every_reason_to_see_nothing_has_words():
         if isinstance(n, ast.Return) and isinstance(n.value, ast.Constant)
     } - {"", "NOT_STAFF"}
     assert reasons
-    wanted = {f"tab_{tab}" for tab in service.TABS} | {f"empty_{tab}" for tab in service.TABS}
+    tabs = {*service.TABS, *service.DEPARTMENT_TABS, *service.READER_TABS}
+    wanted = {f"{kind}_{tab}" for tab in tabs for kind in ("tab", "empty")}
     assert wanted | {f"empty_{reason}" for reason in reasons} <= set(scopy.STRINGS)
 
 

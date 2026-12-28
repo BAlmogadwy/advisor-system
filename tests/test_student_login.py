@@ -287,6 +287,32 @@ def test_student_explicit_language_choice_is_respected():
     assert '<html lang="en" dir="ltr" data-portal="student">' in response.content.decode()
 
 
+@override_settings(EMAIL_BACKEND=LOCMEM, ALLOWED_HOSTS=["testserver"])
+@pytest.mark.parametrize("language", ["en", "ar"])
+def test_a_refusal_is_in_the_language_of_the_page(students, monkeypatch, language):
+    """Two of them were Arabic on the page in English."""
+    from core import student_auth_views as views
+
+    _use_locmem_for_http_student_login(monkeypatch)
+    client = Client()
+    client.cookies[settings.LANGUAGE_COOKIE_NAME] = language
+
+    def said(url_name, words, **typed):
+        page = client.post(reverse(url_name), typed).content.decode()
+        mine = 1 if language == "ar" else 0
+        assert words[mine] in page and words[1 - mine] not in page
+
+    said("student_login", views.NOT_A_STUDENT_ID, student_id="12a")
+
+    def no_account(_student_id):
+        raise student_otp.OTPError("a member of staff has this name")
+
+    client.post(reverse("student_login"), {"student_id": str(SID)})
+    monkeypatch.setattr(views, "verify_otp", lambda *_args: student_otp.CodeCheck.RIGHT)
+    monkeypatch.setattr(views, "provision_student_user", no_account)
+    said("student_otp_verify", views.NO_SIGN_IN, code="123456")
+
+
 def test_staff_login_keeps_the_existing_language_and_theme_defaults():
     response = Client().get(reverse("login"), HTTP_ACCEPT_LANGUAGE="en-US,en;q=0.9")
     html = response.content.decode()

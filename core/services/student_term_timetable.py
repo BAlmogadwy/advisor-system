@@ -45,7 +45,10 @@ from functools import cached_property
 from typing import Any
 
 from core.services.student_helpers import normalize_code
-from core.services.student_sections import prefer_arabic_timetable_course_names
+from core.services.student_sections import (
+    prefer_arabic_timetable_course_names,
+    prefer_english_timetable_course_names,
+)
 from core.services.timetable_snapshots import Snapshot, classify_source
 from core.services.timetable_snapshots import forecast_rows as latest_forecast
 from core.services.timetable_snapshots import select as select_snapshot
@@ -144,8 +147,11 @@ def read_student_term_timetable(
     term: object,
     *,
     prefer_arabic_names: bool = False,
+    english_names_of: object = None,
 ) -> StudentTermTimetable:
-    """Read one student's term as they are shown it.
+    """Read one student's term as they are shown it. The names of the courses are as recorded,
+    unless a page asks for them in Arabic, or in English as the plan of a programme has them
+    (``english_names_of``).
 
     Raises :class:`TimetableUnavailable` when the reader fails. Only the read is
     converted: an error in the Arabic-name swap propagates as itself, as it did
@@ -165,6 +171,8 @@ def read_student_term_timetable(
 
     if prefer_arabic_names:
         rows = prefer_arabic_timetable_course_names(rows)
+    elif english_names_of is not None:
+        rows = prefer_english_timetable_course_names(rows, english_names_of)
 
     # Split by PROVENANCE CLASS. A staff mapping (``planner``,
     # ``auto_from_studying``) is a forecast, never a registration.

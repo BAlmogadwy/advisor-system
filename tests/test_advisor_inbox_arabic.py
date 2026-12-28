@@ -10,6 +10,7 @@ entry fails here.
 from __future__ import annotations
 
 import json
+import re
 
 import pytest
 from django.conf import settings
@@ -156,6 +157,15 @@ def test_every_code_has_both_languages_and_english_is_the_model_label(table, cho
         assert not any("a" <= ch.lower() <= "z" for ch in arabic), (value, arabic)
 
 
+def test_every_limit_of_an_answer_has_both_languages():
+    """All the codes that the runtime may record, not only those that open a case: two of
+    them reached the page as SEMANTIC_PLAN_INCOMPLETE and CAPABILITY_UNSUPPORTED."""
+    assert set(copy.LIMIT) == ReasonCode.ALL
+    for code, (english, arabic) in copy.LIMIT.items():
+        assert english.strip() and english.isascii(), code
+        assert arabic.strip() and not any("a" <= ch.lower() <= "z" for ch in arabic), code
+
+
 def test_every_message_has_both_languages_with_the_same_placeholders():
     import string
 
@@ -225,6 +235,44 @@ def test_the_arabic_case_page_shows_arabic_labels(client):
         assert english not in body, english
     for _value, label in AdvisorEscalationEvent.Kind.choices:
         assert f">{label}<" not in body, label
+
+
+@pytest.mark.parametrize("language", ["en", "ar"])
+def test_no_code_is_printed_where_a_word_belongs(client, language):
+    case = _case()
+    case.evidence_snapshot["reason_codes"] = sorted(ReasonCode.ALL)
+    case.status = AdvisorEscalation.Status.ASSIGNED
+    case.save()
+    page = _client(client, language).get(reverse("advisor_inbox_case", args=[case.reference]))
+    shown = re.sub(r"<[^>]+>", " ", page.content.decode().split('class="ai-case"', 1)[1])
+    for code in ReasonCode.ALL:
+        assert code not in shown, code
+        assert copy.limit_label(code, language) in shown, code
+    for code in ("ABSTAIN", "ASSIGNED", "needs_information", "NEEDS_INFORMATION"):
+        assert code not in shown, code
+    if language == "en":
+        assert "Mark needs information" in shown
+
+
+def test_a_case_that_is_mine_offers_no_button_to_take_it(client):
+    """And whoever has no advisor number cannot take one: the button only refused them."""
+    take = 'data-ai-action="assign_to_me"'
+    case = _case()
+    page = reverse("advisor_inbox_case", args=[case.reference])
+    assert take in _client(client, "en").get(page).content.decode()
+    done = client.post(
+        reverse("advisor_inbox_case_action", args=[case.reference]),
+        data=json.dumps({"action": "assign_to_me"}),
+        content_type="application/json",
+    )
+    assert done.status_code == 200
+    mine = client.get(page).content.decode()
+    assert take not in mine and 'data-ai-action="add_note"' in mine
+
+    AdvisorEscalation.objects.update(assigned_adviser_id="A2")
+    assert take in client.get(page).content.decode(), "a colleague's case can be taken over"
+    client.force_login(User.objects.create_superuser("no-number", password="x"))
+    assert take not in client.get(page).content.decode()
 
 
 def test_an_arabic_refusal_is_in_arabic(client):
@@ -300,9 +348,9 @@ def test_the_english_case_page_is_unchanged(client):
         assert english in body, english
     assert "Mark assigned" in body
     assert "edition 1447, p. 24" in body
-    assert "<dd>ABSTAIN</dd>" in body
-    assert "<dd>PROHIBITED_FOR_DECISION</dd>" in body
-    assert "OPEN → ASSIGNED" in body
+    assert "<dd>Declined to answer</dd>" in body
+    assert body.count("<dd>The regulation reserves this decision to a person</dd>") == 2
+    assert "Open → Assigned" in body
     assert "Status changed" in body
     assert "Opened by an adviser" in body
     assert "تغيير الحالة" not in body

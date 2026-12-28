@@ -44,6 +44,11 @@ READERS = {
     "core/services/timetable_request.py",
     "core/services/timetable_request_checks.py",
     "core/services/timetable_request_copy.py",
+    # What the requests ask for, added up for a head of department and the college. It reads the
+    # registrar's sections and writes nothing; no code that makes a timetable reads it.
+    "core/services/timetable_request_demand.py",
+    "core/services/timetable_request_demand_copy.py",
+    "core/services/timetable_request_demand_page.py",
     "core/services/timetable_request_page.py",
     "core/services/timetable_request_staff.py",
     "core/services/timetable_request_staff_copy.py",
@@ -51,6 +56,7 @@ READERS = {
     "core/staff_timetable_request_views.py",
     "core/student_auth_views.py",
     "core/student_timetable_request_views.py",
+    "core/timetable_request_demand_views.py",
     "core/urls.py",
 }
 #: The tables a request may write to, the student's allowances among them.

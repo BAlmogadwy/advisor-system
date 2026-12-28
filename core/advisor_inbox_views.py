@@ -198,6 +198,7 @@ def inbox_case_view(request: HttpRequest, reference: str) -> HttpResponse:
     language = _language(request)
     events = list(case.events.select_related("actor")[:100])
     next_statuses = sorted(s for s in dict(AdvisorEscalation.Status.choices) if _can(case, s))
+    own_number = str(get_user_scope(request.user).get("advisor_id") or "").strip()
     context = {
         **get_sidebar_context(request),
         "case": case,
@@ -205,10 +206,12 @@ def inbox_case_view(request: HttpRequest, reference: str) -> HttpResponse:
         "evidence": evidence,
         "citations": evidence.get("citations") or [],
         "missing": evidence.get("missing_information") or [],
-        "reason_codes": evidence.get("reason_codes") or [],
+        "limits": [copy.limit_label(code, language) for code in evidence.get("reason_codes") or []],
         "events": events,
         "next_statuses": next_statuses,
         "may_act": may_act_on(request.user, case),
+        # Whoever has no advisor number cannot take a case, and one's own is taken already.
+        "may_take": own_number not in ("", case.assigned_adviser_id),
         "status_label": copy.status_label(case.status, language),
         "reason_label": copy.reason_label(case.reason_code, language),
         "disposition_label": copy.disposition_label(evidence.get("final_disposition"), language),

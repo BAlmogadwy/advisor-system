@@ -185,6 +185,15 @@ def _heavy(world) -> None:
     set_hours("SP201", 12)
 
 
+def set_seats(world, code: str, label: str, limit: int | None, taken: int | None) -> None:
+    row = world.sections[code, label]
+    TermSection.objects.filter(pk=row.pk).update(available_capacity=limit, registered_count=taken)
+
+
+def _full(world) -> None:
+    set_seats(world, "SP211", "M1", 25, 25)
+
+
 def _dropped_since(world) -> None:
     forget("SP203")
 
@@ -219,6 +228,7 @@ def _other_section(world) -> None:
         (_clashing, checks.Problem(checks.CLASH, "SP211", others=("SP203",), days=("SUN",))),
         (_unmet, checks.Problem(checks.PREREQUISITES, "SP211", others=("SP201",))),
         (_heavy, checks.Problem(checks.HOURS, hours=20, limit=19)),
+        (_full, checks.Problem(checks.SECTION_FULL, "SP211", "M1")),
         (_dropped_since, checks.Problem(checks.NOT_REGISTERED_NOW, "SP203", "M1")),
         (_registered_since, checks.Problem(checks.REGISTERED_SINCE, "SP301", "M1")),
         (_other_section, checks.Problem(checks.OTHER_SECTION_NOW, "SP202", "M2")),
@@ -238,6 +248,7 @@ def test_problems_of_different_kinds_are_told_most_telling_first(world):
     set_times(world.sections[second.course_code, second.to_section], ("SUN", "09:30", "10:00"))
     needs("SP212", "SP201")
     set_hours("SP201", 15)
+    set_seats(world, second.course_code, second.to_section, 20, 20)
     forget("SP203")
     codes = [code for code, _course in found(checks.check(case))]
     assert codes == [
@@ -246,6 +257,7 @@ def test_problems_of_different_kinds_are_told_most_telling_first(world):
         checks.CLASH,
         checks.PREREQUISITES,
         checks.HOURS,
+        checks.SECTION_FULL,
         checks.NOT_REGISTERED_NOW,
     ]
     assert codes == sorted(codes, key=checks.PROBLEMS.index)
@@ -300,6 +312,113 @@ def test_problems_come_in_their_stated_order(world, happens):
     ranks = [checks.PROBLEMS.index(code) for code, _course in found(report)]
     assert len(ranks) >= 2
     assert ranks == sorted(ranks), found(report)
+
+
+# -- free seats ----------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "limit, taken, full",
+    [
+        # One seat is enough for the one student who asks.
+        (25, 24, False),
+        (25, 25, True),
+        (25, 27, True),
+        (0, 0, True),
+        # A number the college's page did not give says nothing.
+        (None, 25, False),
+        (25, None, False),
+        (None, None, False),
+    ],
+)
+def test_a_section_is_full_only_where_both_numbers_say_so(world, limit, taken, full):
+    case = add_211()
+    set_seats(world, "SP211", "M1", limit, taken)
+    report = checks.check(case)
+    assert found(report) == ([(checks.SECTION_FULL, "SP211")] if full else [])
+    # It is still there, at the times the student chose.
+    assert report.sections_hold and report.no_clash
+
+
+def test_a_section_nobody_can_join_is_not_called_full_as_well(world):
+    case = add_211()
+    _full(world)
+    TermSection.objects.filter(pk=world.sections["SP211", "M1"].pk).update(closed=True)
+    assert found(checks.check(case)) == [(checks.SECTION_GONE, "SP211")]
+
+
+def test_who_is_in_a_full_section_already_needs_no_seat_in_it(world):
+    case = add_211()
+    _full(world)
+    _added(world)
+    assert checks.check(case).problems == ()
+
+
+@pytest.mark.parametrize("answer", ["DONE", "NOT_POSSIBLE:FULL"])
+def test_a_full_section_an_advisor_has_answered_for_is_not_told_again(world, answer):
+    """Done, the portal has given the seat; not possible, nobody looks for it any more."""
+    case = add_211()
+    _full(world)
+    mark(case, SP211=answer)
+    assert checks.SECTION_FULL not in [code for code, _course in found(checks.check(case))]
+
+
+def test_only_the_section_a_course_is_moved_to_needs_a_seat(world):
+    """SP202 leaves M1 for M2, and SP212 is new."""
+    case = add_212()
+    set_seats(world, "SP202", "M1", 20, 20)
+    set_seats(world, "SP212", "M1", 20, 19)
+    assert checks.check(case).problems == ()
+    set_seats(world, "SP202", "M2", 20, 20)
+    assert checks.check(case).problems == (checks.Problem(checks.SECTION_FULL, "SP202", "M2"),)
+
+
+@pytest.mark.parametrize(
+    "full, told", [("M1", ""), ("ML1", ""), ("ML2", "ML2"), ("M1 ML1 ML2", "ML2")]
+)
+def test_who_keeps_the_lecture_needs_a_seat_in_the_other_lab_alone(world, full, told):
+    """What they are in is read from the registration on file."""
+    labs = [
+        sp.add_section("SP202", label, ((day, "17:00", "18:40"),))
+        for label, day in (("ML1", "MON"), ("ML2", "WED"))
+    ]
+    sp.hold(labs[0])
+    case = add_211()
+    lecture = world.sections["SP202", "M1"]
+    case.changes.create(
+        position=9,
+        kind="CHANGE",
+        course_code="SP202",
+        course_name="SAMPLE",
+        credits=3,
+        from_section="M1 + ML1",
+        to_section="M1 + ML2",
+        to_section_ids=[lecture.pk, labs[1].pk],
+        to_meetings=checks.times_of([lecture, labs[1]]),
+    )
+    TermSection.objects.filter(course_key="SP202", section__in=full.split()).update(
+        available_capacity=20, registered_count=20
+    )
+    report = checks.check(TimetableRequest.objects.get(pk=case.pk))
+    assert [(p.code, p.course, p.section) for p in report.problems] == (
+        [(checks.SECTION_FULL, "SP202", told)] if told else []
+    )
+
+
+def test_every_full_section_of_a_course_is_named(world):
+    lab = sp.add_section("SP211", "ML1", (("THU", "17:00", "18:40"),))
+    case = add_211()
+    lecture = world.sections["SP211", "M1"]
+    case.changes.filter(course_code="SP211").update(
+        to_section="M1 + ML1",
+        to_section_ids=[lecture.pk, lab.pk],
+        to_meetings=checks.times_of([lecture, lab]),
+    )
+    TermSection.objects.filter(course_key="SP211").update(
+        available_capacity=20, registered_count=20
+    )
+    report = checks.check(TimetableRequest.objects.get(pk=case.pk))
+    assert report.problems == (checks.Problem(checks.SECTION_FULL, "SP211", "M1 + ML1"),)
 
 
 # -- who may be in a section ---------------------------------------------------

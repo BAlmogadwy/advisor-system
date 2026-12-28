@@ -18,7 +18,11 @@ from core.models import (
     TermSection,
 )
 from core.services import real_sections
-from core.services.course_identity import SharedCodes, planner_course_key
+from core.services.course_identity import (
+    SharedCodes,
+    planner_course_key,
+    programme_course_names,
+)
 from core.services.elective_validation import programme_variants
 from core.services.section_programmes import (
     normalize_section_program,
@@ -128,6 +132,42 @@ def prefer_arabic_timetable_course_names(rows: list[dict]) -> list[dict]:
             if _ARABIC_LETTER_RE.search(own(row))
             else names.get(code_of(row)) or own(row),
         }
+        for row in rows
+    ]
+
+
+def prefer_english_timetable_course_names(rows: list[dict], program: object) -> list[dict]:
+    """Copy timetable rows for a page in English: the registrar names a section in Arabic.
+
+    The plan of the student comes first, then the course table. That one has a single name for a
+    code, so where a code stands for two courses it is not asked. A name nobody has in English
+    stays as it is.
+    """
+
+    def code_of(row: dict) -> str:
+        return normalize_code(row.get("course_key") or row.get("course_code") or "")
+
+    def in_arabic(name: object) -> bool:
+        return bool(_ARABIC_LETTER_RE.search(str(name or "")))
+
+    wanted = {code_of(row) for row in rows if in_arabic(row.get("course_name"))} - {""}
+    if not wanted:
+        return rows
+    names = programme_course_names(program, wanted)
+    left = wanted - set(names)
+    if left:
+        shared = SharedCodes(left)
+        for raw, name in Course.objects.filter(course_code__in=sorted(left)).values_list(
+            "course_code", "description"
+        ):
+            code = normalize_code(raw)
+            if code not in shared:
+                names[code] = str(name or "").strip()
+    english = {code: name for code, name in names.items() if name and not in_arabic(name)}
+    return [
+        {**row, "course_name": english.get(code_of(row), row.get("course_name"))}
+        if in_arabic(row.get("course_name"))
+        else row
         for row in rows
     ]
 

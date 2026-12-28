@@ -44,7 +44,7 @@ student. Nothing here writes a timetable: no section, meeting or registration ro
 from __future__ import annotations
 
 import uuid
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any
@@ -149,6 +149,15 @@ class Staff:
         if self.access is not None:
             return self.access.has_area(REQUESTS_VIEW)
         return self.is_department
+
+    @property
+    def programmes(self) -> frozenset[str] | None:
+        """The programmes they are in charge of; None is every programme."""
+        if self.access is not None:
+            return self.access.programmes(REQUESTS_VIEW)
+        if self.role == ROLE_SUPER_ADMIN:
+            return None
+        return frozenset(self.departments if self.is_department else ())
 
     @property
     def may_act(self) -> bool:
@@ -262,11 +271,19 @@ def bare(field: str) -> Trim:
     return Trim(value)
 
 
+def bare_text(value: object) -> str:
+    """A value that was read already, as `bare` reads its column."""
+    text = str(value or "")
+    for character in _STRAY_WHITESPACE:
+        text = text.replace(character, "")
+    return text.strip(" ")
+
+
 def students_advised_by(advisor_id: str) -> QuerySet[Student]:
     return Student.objects.annotate(live_advisor=bare("advisor_id")).filter(live_advisor=advisor_id)
 
 
-def students_in(programmes: Sequence[str]) -> QuerySet[Student]:
+def students_in(programmes: Iterable[str]) -> QuerySet[Student]:
     return Student.objects.annotate(live_programme=Upper(bare("program"))).filter(
         live_programme__in=list(programmes)
     )
@@ -291,12 +308,10 @@ def visible_to(staff: Staff | None) -> QuerySet[TimetableFeedback]:
         if mine != Q() and staff.advisor_id:
             mine |= Q(assigned_advisor_id=staff.advisor_id)
         return cases.filter(mine)
-    if staff.role == ROLE_SUPER_ADMIN:
+    if staff.programmes is None:
         return cases
-    if staff.role == ROLE_GENERAL_ADVISOR:
-        if not staff.departments:
-            return cases.none()
-        return cases.filter(student_id__in=students_in(staff.departments).values("student_id"))
+    if staff.is_department:
+        return cases.filter(student_id__in=students_in(staff.programmes).values("student_id"))
     if staff.role == ROLE_ADVISOR and staff.advisor_id:
         return cases.filter(
             Q(student_id__in=students_advised_by(staff.advisor_id).values("student_id"))
@@ -330,10 +345,10 @@ def may_open_student_record(staff: Staff, student: Mapping[str, Any] | None) -> 
         return False
     if staff.access is not None:
         return staff.access.covers_student(STUDENTS_VIEW, student)
-    if staff.role == ROLE_SUPER_ADMIN:
+    if staff.programmes is None:
         return True
-    if staff.role == ROLE_GENERAL_ADVISOR:
-        return str(student.get("program") or "").strip().upper() in staff.departments
+    if staff.is_department:
+        return str(student.get("program") or "").strip().upper() in staff.programmes
     return (
         bool(staff.advisor_id) and staff.advisor_id == str(student.get("advisor_id") or "").strip()
     )
@@ -361,6 +376,17 @@ def _advisor_scopes() -> QuerySet[UserScope]:
 def active_advisor_ids() -> QuerySet[UserScope]:
     """The advisor ids some active advisor account holds, as a subquery."""
     return _advisor_scopes().values("held")
+
+
+def advisors_with_accounts() -> dict[str, tuple[str, bool]]:
+    """Each advisor id an active advisor account holds: the name on the account, '' when it has
+    none, and whether anybody has ever signed in with one."""
+    found: dict[str, tuple[str, bool]] = {}
+    for scope in _advisor_scopes().select_related("user"):
+        advisor, user = bare_text(scope.advisor_id), scope.user
+        name, before = found.get(advisor, ("", False))
+        found[advisor] = (name or user.get_full_name(), before or user.last_login is not None)
+    return found
 
 
 def accounts_holding(advisor_id: str) -> int:

@@ -26,12 +26,14 @@ from core.services.timetable_feedback_copy import language_of
 __all__ = [
     "DISPOSITION",
     "EVENT",
+    "LIMIT",
     "MESSAGES",
     "REASON",
     "STATUS",
     "disposition_label",
     "event_label",
     "language_of",
+    "limit_label",
     "message",
     "reason_label",
     "status_label",
@@ -84,6 +86,20 @@ REASON: Mapping[str, tuple[str, str]] = {
     ),
 }
 
+#: What limited the answer (advisor_outcome.ReasonCode): the reasons above, and two that never
+#: send a case to a person by themselves.
+LIMIT: Mapping[str, tuple[str, str]] = {
+    **REASON,
+    "CAPABILITY_UNSUPPORTED": (
+        "The student asked for something the virtual adviser cannot do",
+        "طلب الطالب أمرًا لا يستطيع المرشد الافتراضي تنفيذه",
+    ),
+    "SEMANTIC_PLAN_INCOMPLETE": (
+        "The answer would not have covered the whole question",
+        "لم تكن الإجابة لتغطي السؤال كاملًا",
+    ),
+}
+
 #: Each entry of a case's history (AdvisorEscalationEvent.Kind).
 EVENT: Mapping[str, tuple[str, str]] = {
     "OPENED": ("Opened by the student", "فتحها الطالب"),
@@ -94,8 +110,7 @@ EVENT: Mapping[str, tuple[str, str]] = {
     "RESPONSE_RECORDED": ("Reply to the student recorded", "تسجيل الرد على الطالب"),
 }
 
-#: What the virtual adviser's answer did (FinalDisposition). The English page
-#: prints the bare code here, as it always has; these are for the Arabic one.
+#: What the virtual adviser's answer did (FinalDisposition).
 DISPOSITION: Mapping[str, tuple[str, str]] = {
     "PASS": ("Answered", "تمت الإجابة"),
     "ABSTAIN": ("Declined to answer", "الامتناع عن الإجابة"),
@@ -142,6 +157,10 @@ def status_label(code: object, language: str) -> str:
 
 def reason_label(code: object, language: str) -> str:
     return _lookup(REASON, code, language)
+
+
+def limit_label(code: object, language: str) -> str:
+    return _lookup(LIMIT, code, language)
 
 
 def event_label(code: object, language: str) -> str:
