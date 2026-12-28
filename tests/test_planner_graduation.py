@@ -6,6 +6,7 @@ import pytest
 
 from core.models import (
     Course,
+    ElectiveCourse,
     Prerequisite,
     ProgrammeRequirement,
     Student,
@@ -299,6 +300,27 @@ def test_adding_a_course_reports_its_forecast_and_what_cannot_be_forecast():
         "status": "unavailable",
         "reason_code": "section_metadata_unavailable",
     }
+
+
+@pytest.mark.parametrize("version", ["", "2"])
+def test_an_elective_is_forecast_only_after_what_comes_before_it(version):
+    """The electives of a later version of the plan (AI2) are those of the first."""
+    sections = _seed_curriculum()
+    ElectiveCourse.objects.create(
+        programme="PLN", course_code="AI463", course_name="Robotics", prerequisites_csv="AI331"
+    )
+    Course.objects.create(course_code="AI463", description="Robotics", credit_hours=3)
+    for model in (ProgrammeRequirement, Prerequisite, Student, TermSectionProgram):
+        model.objects.filter(program="PLN").update(program=f"PLN{version}")
+    robotics = sections["STAT305", "M1"]
+    robotics.course_key, robotics.course_name = "AI463", "Robotics"
+    robotics.course_code, robotics.course_number = "AI", "463"
+    robotics.save()
+    option = _compare([_option("E1", robotics)])["options"]["E1"]
+    assert (option["status"], [reason["code"] for reason in option["reasons"]]) == (
+        "unavailable",
+        ["unmet_course_prerequisites"],
+    )
 
 
 def test_an_added_course_that_changes_nothing_has_a_zero_delta():

@@ -22,6 +22,7 @@ from core.models import (
     ElectiveCourse,
     ElectiveTermMapping,
     PlannerDraft,
+    Prerequisite,
     ProgrammeRequirement,
     Student,
     StudentTermSection,
@@ -504,6 +505,47 @@ def test_an_elective_answers_to_its_own_prerequisites(world):
     """It is in no programme plan, and reading the plan alone reported it as free to take."""
     _name_the_elective(prerequisites="SP101, SP201")
     assert catalogue_of(open_page().read())["SPX41"]["missing_prerequisites"] == ["SP201"]
+
+
+def _move_to_a_later_plan() -> str:
+    """The student is in a later version of the plan, as AI2 is of AI. It has the same rows."""
+    later = f"{sp.PROGRAM}2"
+    for rows in (ProgrammeRequirement, Prerequisite):
+        for row in rows.objects.filter(program=sp.PROGRAM):
+            row.pk, row.program = None, later
+            row.save()
+    for link in TermSectionProgram.objects.filter(program=sp.PROGRAM):
+        TermSectionProgram.objects.create(term_section=link.term_section, program=later)
+    Student.objects.filter(student_id=sp.SID).update(program=later)
+    return later
+
+
+def test_a_later_plan_takes_the_electives_of_the_first_and_what_comes_before_them(world):
+    """Every student of AI2, CS2 and DS2 could add an elective without its prerequisites."""
+    _name_the_elective(prerequisites="SP101, SP201")
+    _move_to_a_later_plan()
+    row = catalogue_of(open_page().read())["SPX41"]
+    assert (row["status"], row["missing_prerequisites"]) == ("blocked", ["SP201"])
+
+
+def test_what_a_later_plan_says_of_an_elective_itself_comes_first(world):
+    _name_the_elective(prerequisites="SP101, SP201")
+    later = _move_to_a_later_plan()
+    ElectiveCourse.objects.create(
+        course_code="SPX41", course_name="ROBOTICS", programme=later, prerequisites_csv="SP101"
+    )
+    assert catalogue_of(open_page().read())["SPX41"]["missing_prerequisites"] == []
+
+
+@pytest.mark.parametrize(
+    "spelt", [{"programme": f" {sp.PROGRAM.lower()} "}, {"course_code": "spx 41"}]
+)
+def test_the_catalogue_is_read_however_it_is_spelt(world, spelt):
+    """As where the elective is offered from (`ElectiveSelection`)."""
+    _name_the_elective(prerequisites="SP101, SP201")
+    ElectiveCourse.objects.update(**spelt)
+    row = catalogue_of(open_page().read())["SPX41"]
+    assert (row["status"], row["missing_prerequisites"]) == ("blocked", ["SP201"])
 
 
 def test_no_second_elective_is_offered_for_a_row_that_is_taken(world):

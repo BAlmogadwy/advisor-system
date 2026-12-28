@@ -27,6 +27,7 @@ from core.services.course_identity import (
     normalize_course_name,
     planner_course_key,
 )
+from core.services.elective_validation import catalogue_electives, prerequisites_of
 from core.services.eligibility import evaluate_prerequisites, split_hour_prereqs
 from core.services.section_snapshot_guard import section_snapshot_operation_guard
 from core.services.student_graduation import (
@@ -558,19 +559,8 @@ def build_optimized_current_offerings_report(
                 or int(option.credit_hours or 0) != plan_credits
             ):
                 continue
-            elective_row = (
-                ElectiveCourse.objects.filter(
-                    programme__iexact=option.mapping_programme,
-                    course_code__iexact=actual_code,
-                )
-                .values_list("prerequisites_csv", flat=True)
-                .first()
-            )
-            elective_prerequisites = [
-                normalize_code(value)
-                for value in str(elective_row or "").split(",")
-                if normalize_code(value)
-            ]
+            entry = catalogue_electives(program, {actual_code}).get(actual_code)
+            elective_prerequisites = prerequisites_of(entry) if entry else []
             if not _strictly_met(
                 prerequisite_map.get(plan_code, []),
                 passed=passed,

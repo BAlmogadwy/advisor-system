@@ -7,6 +7,7 @@ reader in academic_state and is deliberately not rewritten by this service.
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Collection
 from dataclasses import asdict, dataclass
 from typing import Any
 
@@ -43,6 +44,25 @@ def programme_variants(program: str) -> tuple[str, ...]:
     if program.endswith("2") and len(program) > 1:
         return program, program[:-1]
     return (program,)
+
+
+def catalogue_electives(program: str, codes: Collection[str]) -> dict[str, ElectiveCourse]:
+    """The catalogue's entry of each of those courses for one plan: its own, or else that of the
+    plan it is a later version of. AI2 takes the electives of AI, and so what comes before them."""
+    variants = programme_variants(program)
+    owned: dict[str, dict[str, ElectiveCourse]] = {owner: {} for owner in variants}
+    # A few dozen in all, and typed by hand: they are compared as `ElectiveSelection` does.
+    for entry in ElectiveCourse.objects.all():
+        owner, code = normalize_code(entry.programme), normalize_code(entry.course_code)
+        if owner in owned and code in codes:
+            owned[owner][code] = entry
+    return {code: entry for owner in reversed(variants) for code, entry in owned[owner].items()}
+
+
+def prerequisites_of(elective: ElectiveCourse) -> list[str]:
+    """What the catalogue asks before an elective: courses, or a number of hours."""
+    parts = str(elective.prerequisites_csv or "").split(",")
+    return [code for part in parts if (code := normalize_code(part))]
 
 
 def validate_scope(year: Any, term: Any, program: Any) -> tuple[str, int, str]:

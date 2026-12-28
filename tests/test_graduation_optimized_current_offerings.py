@@ -484,6 +484,46 @@ def test_exact_term_mapped_offered_elective_fulfils_its_plan_placeholder() -> No
     assert row["recorded_section_programmes"] == ["ELECT"]
 
 
+@pytest.mark.parametrize(("passed", "offered"), [(False, "EL200"), (True, "EL461")])
+def test_a_later_plan_that_maps_an_elective_of_the_first_asks_what_comes_before_it(
+    passed: bool, offered: str
+) -> None:
+    """The mapping is the later plan's own; the catalogue's entry is the first plan's."""
+    student = _student(program="ELECT2")
+    _requirement("ELECT2", "EL200", name="Statistics", programme_term=3)
+    _requirement(
+        "ELECT2",
+        "EL1",
+        name="Programme Elective I",
+        programme_term=6,
+        credits=3,
+        requirement_type="Program Elective",
+    )
+    if passed:
+        _student_course(student, "EL200", StudentCourse.Status.PASSED)
+    concrete = ElectiveCourse.objects.create(
+        course_code="EL461",
+        course_name="Applied Data Mining",
+        programme="ELECT",
+        category="Program Elective",
+        credit_hours=3,
+        prerequisites_csv="EL200",
+    )
+    ElectiveTermMapping.objects.create(
+        academic_year=str(YEAR),
+        term=TERM,
+        programme="ELECT2",
+        placeholder_code="EL1",
+        elective=concrete,
+    )
+    _section("EL200", name="Statistics", programs=("ELECT2",))
+    _section("EL461", name="Applied Data Mining", label="M7", programs=("ELECT2",))
+
+    optimization = _optimized_report(student)["optimization"]
+    assert optimization["candidate_count"] == 1
+    assert optimization["selected_offered_course_codes"] == [offered]
+
+
 def test_wrong_term_and_credit_mismatched_elective_mappings_are_not_candidates() -> None:
     student = _student(program="EMAP")
     _requirement("EMAP", "ANCHOR", name="Trusted direct course", programme_term=6)

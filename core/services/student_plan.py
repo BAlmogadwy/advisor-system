@@ -349,18 +349,15 @@ def prerequisite_facts(student_id: int, program: str, codes: Collection[str]) ->
     catalogue; reading the plan alone reported every one of them as free to take. Nothing is
     read when no course is asked about.
     """
-    from core.models import ElectiveCourse, Student
+    from core.models import Student
+    from core.services.elective_validation import catalogue_electives, prerequisites_of
 
     wanted = {normalize_code(code) for code in codes} - {""}
     if not wanted:
         return PrerequisiteFacts({}, set(), set(), 0, 0)
     required = get_program_prerequisites(program) if program else {}
-    for raw_code, cell in ElectiveCourse.objects.filter(
-        programme__iexact=program, course_code__in=wanted
-    ).values_list("course_code", "prerequisites_csv"):
-        code = normalize_code(raw_code)
-        parts = [part for raw in str(cell or "").split(",") if (part := normalize_code(raw))]
-        required.setdefault(code, parts)
+    for code, elective in catalogue_electives(program, wanted).items():
+        required.setdefault(code, prerequisites_of(elective))
 
     passed, studying = get_student_passed_and_studying(student_id)
     earned, registered = Student.objects.filter(student_id=student_id).values_list(
