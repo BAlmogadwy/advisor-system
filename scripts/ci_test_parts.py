@@ -22,10 +22,11 @@ As a command::
 SELECTION is what the choice wrote, for example
 ``{"everything": false, "files": ["tests/test_a.py"], "rules": ["tests/test_b.py::test_x"]}``.
 
-``ci_test_seconds.json`` beside this script holds measured seconds.  They only decide
-how EVEN the parts are, never whether a test runs: a test that was never measured gets
-an assumed time.  When ``check`` says that one part takes much longer than the others,
-fetch the records of a few runs of the whole suite, each into its own folder, and ``learn``::
+``ci_test_seconds.json`` beside this script holds measured seconds.  They decide how many
+machines a change gets and how EVEN the parts are, never whether a test runs: a test that
+was never measured gets an assumed time.  When ``check`` says that one part takes much
+longer than the others, fetch the records of a few runs of the whole suite, each into its
+own folder, and ``learn``::
 
     gh run download <run id> --pattern "tests-part-*" --dir run-1
 """
