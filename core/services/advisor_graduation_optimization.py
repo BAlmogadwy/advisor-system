@@ -559,7 +559,7 @@ def build_optimized_current_offerings_report(
                 or int(option.credit_hours or 0) != plan_credits
             ):
                 continue
-            entry = catalogue_electives(option.mapping_programme, {actual_code}).get(actual_code)
+            entry = catalogue_electives(program, {actual_code}).get(actual_code)
             elective_prerequisites = prerequisites_of(entry) if entry else []
             if not _strictly_met(
                 prerequisite_map.get(plan_code, []),

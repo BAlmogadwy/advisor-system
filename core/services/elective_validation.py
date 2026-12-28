@@ -51,9 +51,11 @@ def catalogue_electives(program: str, codes: Collection[str]) -> dict[str, Elect
     plan it is a later version of. AI2 takes the electives of AI, and so what comes before them."""
     variants = programme_variants(program)
     owned: dict[str, dict[str, ElectiveCourse]] = {owner: {} for owner in variants}
-    for entry in ElectiveCourse.objects.filter(course_code__in=codes):
-        if (owner := normalize_code(entry.programme)) in owned:
-            owned[owner][normalize_code(entry.course_code)] = entry
+    # A few dozen in all, and typed by hand: they are compared as `ElectiveSelection` does.
+    for entry in ElectiveCourse.objects.all():
+        owner, code = normalize_code(entry.programme), normalize_code(entry.course_code)
+        if owner in owned and code in codes:
+            owned[owner][code] = entry
     return {code: entry for owner in reversed(variants) for code, entry in owned[owner].items()}
 
 
