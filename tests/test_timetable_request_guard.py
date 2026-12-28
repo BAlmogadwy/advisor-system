@@ -58,6 +58,8 @@ READERS = {
     "core/student_timetable_request_views.py",
     "core/timetable_request_demand_views.py",
     "core/urls.py",
+    # The first page of whoever is in charge shows the main numbers of the sums.
+    "core/views.py",
 }
 #: The tables a request may write to, the student's allowances among them.
 OWN_TABLES = {

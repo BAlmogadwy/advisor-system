@@ -205,6 +205,8 @@ class _Filters:
     way: str = ""
     #: Only those that have waited long.
     long: bool = False
+    #: Only what the page of sums counts: a number of all its departments together leads here.
+    counted: bool = False
 
     @classmethod
     def read(cls, query: QueryDict, staff: service.Staff) -> _Filters:
@@ -223,6 +225,7 @@ class _Filters:
             advisor=_typed(query, "advisor") if staff.sees_department else "",
             way=way if way in demand_copy.WAY else "",
             long=query.get("long") == "1",
+            counted=query.get("counted") == "1" and staff.sees_department,
         )
 
     @property
@@ -237,7 +240,11 @@ class _Filters:
         """Whether a link of the page of sums led here. An advisor has no such page: the numbers
         over their own list open what waits on them, of whatever term."""
         return bool(
-            self.course or self.department or self.advisor or (self.way and staff.sees_department)
+            self.course
+            or self.department
+            or self.advisor
+            or self.counted
+            or (self.way and staff.sees_department)
         )
 
     def _counted_q(self, staff: service.Staff) -> Q:
@@ -294,6 +301,7 @@ class _Filters:
             "advisor": self.advisor,
             "way": self.way,
             "long": "1" if self.long else "",
+            "counted": "1" if self.counted else "",
         }
         return {key: value for key, value in values.items() if value}
 
@@ -518,6 +526,8 @@ def _chips(filters: _Filters, staff: service.Staff, language: str) -> list[dict[
         chip("way", demand_copy.way_label(filters.way, language))
     if filters.long:
         chip("long", demand_copy.text("long", language, days=demand.LONG_WAIT_DAYS))
+    if filters.counted:
+        chip("counted", copy.term_text(*planning_term(), language))
     return chips
 
 

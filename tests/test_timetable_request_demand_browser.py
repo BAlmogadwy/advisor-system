@@ -9,6 +9,7 @@ long as real ones get. How it is measured is told in `test_timetable_request_bro
 
 from __future__ import annotations
 
+import re
 from datetime import timedelta
 
 from django.contrib.auth.models import User
@@ -166,6 +167,45 @@ class ThePagesOfTheSumsTests(_Browsers):
         wrong += self._wrong("en", few)
         self.assertEqual(self.trouble, [])
         self.assertEqual(wrong, [], "\n".join(["", *wrong]))
+
+    def test_the_main_numbers_on_the_first_page_fit_and_can_be_read(self):
+        """The rest of that page has tests of its own, so it is taken off before the measuring."""
+        alone = "document.querySelectorAll('#overview > :not(#dccAsks)').forEach((x) => x.remove())"
+        wrong: list[str] = []
+        for who in ("head", "vice"):
+            for language, theme in (("en", "light"), ("ar", "dark")):
+                where = f"the first page of the {who}, {language}, {theme}"
+                page = self._page(self.people[who], language, theme=theme)
+                self._go(page, "/")
+                page.add_style_tag(content=STILL)
+                page.evaluate(alone)
+                seen = page.evaluate(UNREADABLE)
+                self.assertGreater(seen["checked"], 14, where)
+                wrong += [f"{where}: {one}" for one in seen["weak"]]
+                # Nothing of a digit reaches below its line, only the box of its large font.
+                digits = re.compile(r'text on text: bdi "[\d–]+" / span\.dcc-kpi-note ')
+                found = self._misfits(page, where, "#dccAsks")
+                wrong += [one for one in found if not digits.search(one)]
+        self.assertEqual(self.trouble, [])
+        self.assertEqual(wrong, [], "\n".join(["", *wrong]))
+
+    def test_from_the_first_page_to_the_requests_behind_a_number(self):
+        for who, viewport in (("head", DESK), ("vice", PHONE)):
+            page = self._page(self.people[who], viewport=viewport)
+            self._go(page, "/")
+            box = page.locator("#dccAsks [data-key='long']")
+            number = int(box.locator("strong").inner_text())
+            self.assertGreater(number, 3)
+            box.click()
+            expect(page.locator("#ttrTab-open .ttfs-count")).to_have_text(str(number))
+            expect(page.locator("#ttrFilters")).to_contain_text("Waiting 3 days or more")
+            # From there back to the sums, and from the first page to the course in its first line.
+            page.locator("#ttrBack").click()
+            expect(page.locator("#rqdFigures [data-key='long'] dd").first).to_have_text(str(number))
+            self._go(page, "/")
+            page.locator("#dccAsksFirst a").click()
+            expect(page.locator("#rqdCourse")).to_be_in_viewport()
+        self.assertEqual(self.trouble, [])
 
     def test_every_text_can_be_read_in_light_and_dark(self):
         weak: list[str] = []

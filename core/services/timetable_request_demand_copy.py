@@ -88,9 +88,16 @@ STRINGS: Mapping[str, tuple[str, str]] = {
         "المقاعد الناقصة في الشعبة: عدد من يريدونها، ناقص من يتركونها، ناقص المقاعد الشاغرة.",
     ),
     "short_of_course": ("Seats short: {n}", "المقاعد الناقصة: {n}"),
+    "short_most": (
+        "Most seats short: {course}, {seats} in {sections}.",
+        "أكبر نقص في المقاعد: {course}، {seats} في {sections}.",
+    ),
     "ready": ("Ready to register", "جاهزة للتسجيل"),
     "ready_note": ("nothing stands in the way", "لا يعيقها شيء"),
     "ready_note_unknown": ("not all free seats are known", "لا تتوفر أرقام كل المقاعد"),
+    # On the first page of whoever is in charge
+    "open_page": ("Open the full page", "فتح الصفحة كاملة"),
+    "upload_seats": ("Upload it", "رفع الصفحة"),
     # By department
     "departments": ("By department", "حسب القسم"),
     "departments_most": (
@@ -384,6 +391,7 @@ _SEATS_MORE = {
     "many": "مقعدًا",
     "other": "مقعد",
 }
+_SEATS = {**_SEATS_MORE, "two": "مقعدان"}
 #: The rows a table has no room for: English one and many, and the Arabic forms.
 _MORE: Mapping[str, tuple[tuple[str, str], Mapping[str, str]]] = {
     "course": (
@@ -473,6 +481,10 @@ def in_sections(n: int, language: str) -> str:
 
 def from_departments(n: int, language: str) -> str:
     return _count(n, ("department", "departments"), _DEPARTMENTS_FROM, language)
+
+
+def seats_text(n: int, language: str) -> str:
+    return _count(n, ("seat", "seats"), _SEATS, language)
 
 
 def seats_more(n: int, language: str) -> str:
