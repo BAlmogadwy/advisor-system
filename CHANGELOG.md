@@ -5,44 +5,14 @@ and how each change was checked. How a change gets online is in
 [RELEASE_RUNBOOK.md](RELEASE_RUNBOOK.md); why something is the way it is, in
 [DECISIONS.md](DECISIONS.md).
 
-## Waiting for the next release
-
-- **What students ask for.** A new page adds the open timetable requests up. A head of department
-  and a general advisor see how many students wait, the department's courses by how many ask for
-  them, each section of a course with who wants in, who wants out and the seats short, the
-  department's students by advisor, and what stands in the way. The vice dean sees the whole
-  college, department by department, and opens any of them. For somebody who only reads requests
-  it takes the place of the list in the menu, where nothing ever waits on them. A number that is
-  a link opens the very requests it counted, and nothing on the page changes a registration
-  (#450).
-- **Timetable requests, course by course.** The list has a switch "By student / By course": the
-  open requests stand under the section they ask for, the final term and the longest waiting
-  first, with what the checks found about each student, how many others want that section and its
-  free seats. What a student sent back comes before everything. An advisor also has four figures
-  over the list, and three of them open the requests they count (#450).
-- **The checks of a request say when a section is full.** They compare the limit with the number
-  registered, as the college's page gave them, and say from which day the numbers are. Where a
-  number is missing nothing is said of the seats. A request with an answer to every change is not
-  called clear any more: the list says that it is not finished yet, or that the student sent it
-  back (#450).
-- **Repairs of what a trial with a whole college found.** 100 students, 12 advisors, five heads,
-  two general advisors and the vice dean, all made up, worked at the same time on a private copy
-  with PostgreSQL.
-  - Handing a question of the AI adviser to an advisor failed online every time, and nobody saw
-    it: PostgreSQL refuses to lock a row that may be missing, SQLite does not. The tests of these
-    cases now run on PostgreSQL, too. No student had met it: the live site had no question yet.
-  - The page of a course says how many credit hours it requires. It said "no prerequisites" where
-    hours were the only one.
-  - The pages in English are in English: a course's page, the names on the home page, the state of
-    a case in the chat, the sign-in page, and why a plan cannot be opened. A programme that a role
-    does not reach is refused in Arabic on the Arabic page.
-  - The page of a case has words in place of codes, and offers a case only to an advisor who does
-    not have it yet (#452).
-
 ## 21 to 28 December 2026
 
-All of this is online since release **B1228** (28 December 2026, commit `fc95f7c4`, last
+All of this is online since release **D1228** (28 December 2026, commit `51f72f64`, last
 migration `0101`).
+
+The repairs marked #452 were found by a trial with a whole college: 100 students, 12 advisors,
+five heads, two general advisors and the vice dean, all made up, at work at the same time on a
+private copy with PostgreSQL.
 
 ### For students
 
@@ -83,6 +53,14 @@ migration `0101`).
 - **Closed sections are not offered.** Whoever is registered in one keeps it (#417).
 - **Two courses with one code are told apart** (CS111, CS112, PHYS103), also before anybody has
   registered (#411, #413).
+- **Handing a question of the AI adviser to an advisor works.** It failed online every time, and
+  nobody saw it: PostgreSQL refuses to lock a row that may be missing, SQLite does not. The tests
+  of these cases now run on PostgreSQL, too. No student had met it: the live site had no question
+  yet (#452).
+- **The page of a course says how many credit hours it requires.** It said "no prerequisites" where
+  hours were the only one (#452).
+- **The pages in English are in English:** a course's page, the names on the home page, the state of
+  a case in the chat, the sign-in page, and why a plan cannot be opened (#452).
 - **Sign-in codes** are sent in the background and shared fairly between networks. The page says
   when no code was sent (#377, #380).
 - **The AI adviser** answers one question at a time, has a limit for each day, and keeps whole
@@ -92,6 +70,27 @@ migration `0101`).
 
 ### For advisors and heads of department
 
+- **What students ask for.** A new page adds the open timetable requests up. A head of department
+  and a general advisor see how many students wait, the department's courses by how many ask for
+  them, each section of a course with who wants in, who wants out and the seats short, the
+  department's students by advisor, and what stands in the way. The vice dean sees the whole
+  college, department by department, and opens any of them. For somebody who only reads requests
+  it takes the place of the list in the menu, where nothing ever waits on them. A number that is
+  a link opens the very requests it counted, and nothing on the page changes a registration
+  (#450).
+- **Timetable requests, course by course.** The list has a switch "By student / By course": the
+  open requests stand under the section they ask for, the final term and the longest waiting
+  first, with what the checks found about each student, how many others want that section and its
+  free seats. What a student sent back comes before everything. An advisor also has four figures
+  over the list, and three of them open the requests they count (#450).
+- **The checks of a request say when a section is full.** They compare the limit with the number
+  registered, as the college's page gave them, and say from which day the numbers are. Where a
+  number is missing nothing is said of the seats. A request with an answer to every change is not
+  called clear any more: the list says that it is not finished yet, or that the student sent it
+  back (#450).
+- **The page of a case** has words in place of codes, and offers a case only to an advisor who does
+  not have it yet. A programme that a role does not reach is refused in Arabic on the Arabic page
+  (#452).
 - **Move students.** Open a section and see who would gain by leaving it, and why. The page only
   looks; it moves nobody (#409).
 - **Advisor portfolio:** sorting, a phone view, and a directory to start from (#368). Every report
