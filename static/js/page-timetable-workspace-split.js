@@ -7507,8 +7507,8 @@ const REPAIR_SAID_AR = {
   current_assignment_variable_missing: 'شعبة حالية غير موجودة في الحساب', solver_status_not_feasible: 'لم يجد المحرك حلاً',
   // Its goals, in order, and the criteria of the rank
   min: 'الأقل أفضل', max: 'الأكثر أفضل', ranking: 'الترتيب', exact_repair_lexicographic: 'ترتيب بالإصلاح الدقيق', preview_fallback_lexicographic: 'ترتيب بالأثر المتوقع',
-  maximize_blocked_recovery: 'أقل عدد من الطلاب العالقين', maximize_requested_course_recovery: 'تسجيل أكبر عدد من المقررات المطلوبة', minimize_moved_students: 'نقل أقل عدد من الطلاب',
-  minimize_section_changes: 'أقل تغيير في الشعب', minimize_timetable_quality_penalty: 'أفضل جودة للجدول', protect_existing: 'مقررات مسجلة تُفقد', minimize_unresolved: 'طلاب ما زالوا عالقين',
+  maximize_blocked_recovery: 'أكبر عدد من الطلاب الذين لم يعودوا عالقين', maximize_requested_course_recovery: 'تسجيل أكبر عدد من المقررات المطلوبة', minimize_moved_students: 'نقل أقل عدد من الطلاب',
+  minimize_section_changes: 'أقل تغيير في الشعب', minimize_timetable_quality_penalty: 'أقل نقص في جودة الجدول', protect_existing: 'مقررات مسجلة تُفقد', minimize_unresolved: 'طلاب ما زالوا عالقين',
   recover_blocked: 'طلاب لم يعودوا عالقين', recover_requested_courses: 'مقررات مطلوبة تحققت', minimize_quality_penalty: 'نقص جودة الجدول',
   minimize_unresolved_students_delta: 'تغيّر عدد الطلاب العالقين', minimize_unresolved_courses_delta: 'تغيّر عدد الطلبات العالقة',
   maximize_newly_unblocked_students: 'طلاب لم يعودوا عالقين', maximize_improved_students: 'طلاب يتحسّن وضعهم', avoid_worsened_students: 'طلاب يسوء وضعهم',

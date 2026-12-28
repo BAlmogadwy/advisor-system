@@ -26,6 +26,11 @@ from core.models import (
     TimetableRepairRun,
     TimetableRepairStudentChange,
 )
+from core.services.timetable_repair_eligibility import (
+    GRADUATION_STATUS_MARKERS,
+    PROTECTED_STATUS_MARKERS,
+    classify_repair_student_policy,
+)
 from tests.repair_panel_support import ROOT, in_node
 
 CODE = r"[A-Z][A-Z0-9]+(?:_[A-Z0-9]+)+"
@@ -81,7 +86,7 @@ FUNCTIONS = frozenset(
 #: some twenty places: the DOM test has those.
 STATES = frozenset(
     "status solver_status solver_strategy reason failure_reason skipped_reason name check_name"
-    " source sense risk_level candidate_loop_mode".split()
+    " source sense risk_level priority mobility_policy candidate_loop_mode".split()
 )
 #: Codes under these names that it does not draw: whose demand was read, why a seating was
 #: not written, the last criteria of the rank, and a course that was asked for besides.
@@ -150,7 +155,9 @@ def _texts(path: str, speaker: Speaker) -> Iterator[str]:
 
 
 def _events() -> Iterator[str]:
-    """What the log of a run names; the timeline shows it."""
+    """What the timeline of a run shows: its log and its approvals."""
+    for status, _label in TimetableRepairApproval._meta.get_field("status").choices:
+        yield f"repair_approval_{status}"
     source = (ROOT / "core/services/timetable_repair.py").read_text(encoding="utf-8")
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Call) and ast.unparse(node.func) == "_log":
@@ -158,6 +165,9 @@ def _events() -> Iterator[str]:
 
 
 def _states() -> Iterator[str]:
+    """The states a run is stored with, and the groups a student can be in."""
+    for status in ("", *PROTECTED_STATUS_MARKERS, *GRADUATION_STATUS_MARKERS):
+        yield classify_repair_student_policy(status=status)[0]
     for model, field in (
         (TimetableRepairRun, "status"),
         (TimetableRepairCandidate, "status"),
