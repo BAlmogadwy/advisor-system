@@ -18,7 +18,7 @@ from django.utils import timezone
 
 from core.models import AcademicAdvisor, Student, TermSection, TimetableRequest
 from tests.access_kit import college as whole
-from tests.access_kit import department, person, role
+from tests.access_kit import department, keep_superuser, person, role
 from tests.live_server_idle import live_server_paused
 from tests.request_demand_support import (
     LIST,
@@ -115,6 +115,8 @@ class ThePagesOfTheSumsTests(_Browsers):
             "advisor": made.omar,
             "head": person("head", role("head", department("CS"))),
             "vice": person("vice", role("vice_dean", whole())),
+            # Whoever may set the last day to change registration, which nobody has.
+            "admin": keep_superuser(),
         }
 
     PAGES = (
@@ -122,6 +124,7 @@ class ThePagesOfTheSumsTests(_Browsers):
         ("a head's department, all of it", "head", f"{SUMS}?course=CS323&all=1"),
         ("the college", "vice", SUMS),
         ("a department of the college", "vice", f"{SUMS}?department=IS"),
+        ("the college, without its last day", "admin", SUMS),
         ("an advisor's list", "advisor", LIST),
         ("an advisor's list by course", "advisor", f"{LIST}?view=course"),
         ("a list that one of its own numbers opened", "advisor", f"{LIST}?view=course&long=1"),
@@ -172,7 +175,7 @@ class ThePagesOfTheSumsTests(_Browsers):
         """The rest of that page has tests of its own, so it is taken off before the measuring."""
         alone = "document.querySelectorAll('#overview > :not(#dccAsks)').forEach((x) => x.remove())"
         wrong: list[str] = []
-        for who in ("head", "vice"):
+        for who in ("head", "vice", "admin"):
             for language, theme in (("en", "light"), ("ar", "dark")):
                 where = f"the first page of the {who}, {language}, {theme}"
                 page = self._page(self.people[who], language, theme=theme)
@@ -220,7 +223,7 @@ class ThePagesOfTheSumsTests(_Browsers):
             self.assertGreater(number, 3)
             box.click()
             expect(page.locator("#ttrTab-open .ttfs-count")).to_have_text(str(number))
-            expect(page.locator("#ttrFilters")).to_contain_text("Waiting 3 days or more")
+            expect(page.locator("#ttrFilters")).to_contain_text("Waiting 3 working days or more")
             # From there back to the sums, and from the first page to the course in its first line.
             page.locator("#ttrBack").click()
             expect(page.locator("#rqdFigures [data-key='long'] dd").first).to_have_text(str(number))
@@ -255,7 +258,7 @@ class ThePagesOfTheSumsTests(_Browsers):
             box.get_by_role("link").click()
             # Its number is the one of the tab now, and it is seen to be the one pressed.
             expect(page.locator("#ttrTab-action .ttfs-count")).to_have_text(str(number))
-            expect(page.locator("#ttrFilters")).to_contain_text("Waiting 3 days or more")
+            expect(page.locator("#ttrFilters")).to_contain_text("Waiting 3 working days or more")
             link = page.locator("#rqdFigures [data-key='long'] a")
             expect(link).to_have_attribute("aria-current", "true")
             link.click()

@@ -80,6 +80,14 @@ Marks = Mapping[str, tuple[str, str]]
 
 #: Statuses in which the next step is the advisor's.
 WAITING_ON_STAFF = (S.SUBMITTED, S.IN_REVIEW)
+#: What puts a request into other hands than before, or into the same ones afresh.
+CAME_OVER = (
+    Event.SUBMITTED,
+    Event.FORWARDED,
+    Event.GIVEN_BACK,
+    Event.STUDENT_REPLY,
+    Event.REOPENED,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -697,11 +705,16 @@ def change_answers(
 
 def record_view(staff: Staff, case: TimetableRequest, *, now: datetime | None = None) -> None:
     """Note in the history that ``staff`` opened it, at most once an hour each. Not a claim:
-    opening a request changes nothing about it."""
+    opening a request changes nothing about it.
+
+    One that came to them again within the hour is noted again: the student reads whether it has
+    been opened since (`timetable_request_where`)."""
     now = now or timezone.now()
-    if not case.events.filter(
+    seen = case.events.filter(
         kind=Event.VIEWED, actor=staff.user, created_at__gte=now - VIEW_EVENT_EVERY
-    ).exists():
+    )
+    last = seen.order_by("-created_at").values_list("created_at", flat=True).first()
+    if last is None or case.events.filter(kind__in=CAME_OVER, created_at__gt=last).exists():
         _event(case, staff, Event.VIEWED)
 
 
@@ -714,6 +727,7 @@ def student_wrote_since(
 
 
 __all__ = [
+    "CAME_OVER",
     "Marks",
     "STAFF_ACTIONS",
     "STAFF_TEXT_MAX_CHARS",

@@ -18,10 +18,12 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET
 
+from core.services import registration_day
 from core.services import timetable_request_demand as counts
 from core.services import timetable_request_demand_copy as copy
 from core.services import timetable_request_demand_page as pages
 from core.services import timetable_request_staff_copy as scopy
+from core.services.timetable_request_copy import last_day_text
 from core.sidebar_context import get_sidebar_context
 from core.staff_timetable_request_views import _begin, _not_found
 
@@ -49,6 +51,7 @@ def demand_view(request: HttpRequest) -> HttpResponse:
         )
     else:
         page = pages.overview(demand, reach, language, everything=everything)
+    last_day = registration_day.of_planned_term()
     return render(
         request,
         "core/timetable_request_demand.html",
@@ -65,6 +68,7 @@ def demand_view(request: HttpRequest) -> HttpResponse:
             "department": department,
             # Back to the departments side by side, for whoever has more than one.
             "others": bool(department) and not reach.own,
+            "last_day": last_day_text(last_day, language) if last_day else "",
             "page": page,
         },
     )

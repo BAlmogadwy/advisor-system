@@ -92,6 +92,7 @@ STUDENT_LINKS = (
     ("/student/courses/", None),
     ("/student/graduation/", None),
     ("/student/timetable/", None),
+    ("/student/timetable-requests/", "can_timetable_requests"),
     ("/student/timetable-feedback/", "can_timetable_feedback"),
     ("/student/advisor/", None),
     # Only in a session that a tester opened.
@@ -265,7 +266,11 @@ def test_the_exam_committee_sees_only_the_exam_timetable(partial) -> None:
 @pytest.mark.parametrize(
     ("role", "href", "flags"),
     [
-        ("STUDENT", "/student/timetable/", {"timetable_requests_unread": 2}),
+        (
+            "STUDENT",
+            "/student/timetable-requests/",
+            {"can_timetable_requests": True, "timetable_requests_unread": 2},
+        ),
         (
             "ADVISOR",
             "/ops/timetable-requests/",

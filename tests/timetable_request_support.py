@@ -6,7 +6,7 @@ the real service, so what the tests read is what a student's request really hold
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
@@ -46,14 +46,21 @@ def switch_on(settings: Any, **changes: Any) -> None:
         setattr(settings, name, value)
 
 
-def moving_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+#: Noon of a Thursday in Madinah. The three days before it are working days, so what came three
+#: days before is late, whatever day the tests run on.
+THURSDAY = datetime(2026, 12, 31, 9, tzinfo=UTC)
+
+
+def moving_clock(monkeypatch: pytest.MonkeyPatch, *, at: datetime | None = None) -> None:
     """Make no two moments alike. Windows reads its clock in steps of 16 ms, so two writes of a
-    test could carry one time there, which two requests to the server never do."""
+    test could carry one time there, which two requests to the server never do. ``at``: begin at
+    this moment and not now, for what depends on the day of the week."""
     real = timezone.now
-    last = [real()]
+    ahead = at - real() if at else timedelta()
+    last = [real() + ahead]
 
     def now() -> datetime:
-        last[0] = max(real(), last[0] + timedelta(microseconds=1))
+        last[0] = max(real() + ahead, last[0] + timedelta(microseconds=1))
         return last[0]
 
     monkeypatch.setattr(timezone, "now", now)

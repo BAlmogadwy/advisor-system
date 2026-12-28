@@ -162,6 +162,7 @@ from .profile_views import (
     profile_me_view,
     profile_page,
 )
+from .registration_day_views import registration_day_view
 from .report_views import (
     conflict_matrix_view,
     course_eligibility_view,
@@ -205,7 +206,7 @@ from .sections_import_views import (
     sections_import_page,
     sections_import_preview_view,
 )
-from .services.rbac import ROLE_ADVISOR, ROLE_GENERAL_ADVISOR
+from .services.rbac import ROLE_ADVISOR, ROLE_GENERAL_ADVISOR, ROLE_SUPER_ADMIN
 from .settings_views import defaults_settings_view
 from .student_auth_views import (
     student_advisor_view,
@@ -970,6 +971,11 @@ urlpatterns = [
         name="db_save_programme_limits",
     ),
     path("ops/settings/defaults/", defaults_settings_view, name="settings_defaults"),
+    path(
+        "ops/settings/registration-day/",
+        login_required(role_required(ROLE_SUPER_ADMIN)(registration_day_view), login_url="login"),
+        name="registration_day",
+    ),
     path("ops/users/list/", users_list_view, name="users_list"),
     path("user-management/", user_management_page, name="user_management_page"),
     path("user-management/new/", person_create, name="person_create"),

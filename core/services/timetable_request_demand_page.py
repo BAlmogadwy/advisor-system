@@ -42,7 +42,6 @@ from core.services.student_sections import section_gender
 from core.services.timetable_feedback_staff import advisors_with_accounts
 from core.services.timetable_request_checks import CLASH, SECTION_FULL, SECTION_GONE, times_of
 from core.services.timetable_request_demand import (
-    LONG_WAIT_DAYS,
     Ask,
     Course,
     Demand,
@@ -53,6 +52,7 @@ from core.services.timetable_request_demand import (
 from core.services.timetable_request_page import KIND_ICON, KIND_KEY
 from core.services.timetable_request_staff_copy import problem_text
 from core.services.timetable_request_staff_copy import text as staff_text
+from core.services.timetable_request_wait import LONG_WAIT_DAYS
 
 S = TimetableRequest.Status
 Kind = TimetableRequestChange.Kind
@@ -191,7 +191,7 @@ def _waiting_figures(sums: Tally, label: str, note: object, language: str) -> li
             copy.text("long", language, days=LONG_WAIT_DAYS),
             sums.long,
             copy.text("long_note", language, ago=copy.ago_text(sums.oldest, language))
-            if sums.waiting
+            if sums.oldest is not None
             else "",
         ),
     ]
@@ -881,7 +881,7 @@ def _advisor_rows(
             )
         )
     for row in _ranked(rows, language):
-        row["ago"] = copy.ago_text(row["oldest"], language) if row["waiting"] else ""
+        row["ago"] = "" if row["oldest"] is None else copy.ago_text(row["oldest"], language)
     return rows
 
 
@@ -891,13 +891,13 @@ def _most_waiting(advisors: Sequence[Row], language: str) -> object:
     first = advisors[0]
     if first["unrouted"]:
         return ""
-    return copy.text(
-        "advisors_most",
-        language,
-        name=copy.person(first["name"]),
-        students=copy.students_text(first["waiting"], language),
-        ago=first["ago"],
-    )
+    said = {
+        "name": copy.person(first["name"]),
+        "students": copy.students_text(first["waiting"], language),
+    }
+    if not first["ago"]:
+        return copy.text("advisors_most_only", language, **said)
+    return copy.text("advisors_most", language, ago=first["ago"], **said)
 
 
 # ---------------------------------------------------------------------------

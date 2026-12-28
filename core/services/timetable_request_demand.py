@@ -37,7 +37,7 @@ import uuid
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import astuple, dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from time import time
 
 from django.core.cache import cache
@@ -55,6 +55,7 @@ from core.models import (
 from core.services import real_sections
 from core.services import timetable_request as service
 from core.services import timetable_request_checks as checks
+from core.services import timetable_request_wait as wait
 from core.services.course_identity import (
     codes_of_two_courses,
     normalize_course_name,
@@ -77,8 +78,6 @@ Answer = TimetableRequestChange.Answer
 #: One of the registrar's sections of the term: the code of its course, and its label.
 Section = tuple[str, str]
 
-#: From this many days on a request has waited long.
-LONG_WAIT_DAYS = 3
 #: The most requests of one page that are checked, those that have waited longest.
 MOST_CHECKED = 300
 #: How long what a check found is kept, unless its request changes.
@@ -168,6 +167,10 @@ class Sent:
     sent_at: datetime
     #: Since it was sent, as the list of requests counts them.
     days: int
+    #: Since it last came to staff, None while it waits on nobody of them.
+    waited: int | None
+    #: It has waited on them for too long (`timetable_request_wait`).
+    late: bool
     final: bool
     #: 'M' or 'F', '' where the record does not say.
     side: str
@@ -247,7 +250,9 @@ def read(now: datetime | None = None) -> Demand:
         .values_list("case_id", "told_reason")
     ):
         told[case].append(reason)
+    now = now or timezone.now()
     today = timezone.localdate(now)
+    came_again = wait.came_again(sent)
     here: list[Sent] = []
     elsewhere: list[Sent] = []
     withdrawn: list[Sent] = []
@@ -279,6 +284,7 @@ def read(now: datetime | None = None) -> Demand:
         programme, side, standing, advisor = students.get(student_id, ("", "", "", ""))
         its_term = Term(str(year), str(number))
         kept = here if its_term == term else elsewhere
+        came = came_again.get(pk, sent_at)
         (withdrawn if status == S.WITHDRAWN else kept).append(
             Sent(
                 pk=pk,
@@ -289,6 +295,10 @@ def read(now: datetime | None = None) -> Demand:
                 student_id=student_id,
                 sent_at=sent_at,
                 days=max(0, (today - timezone.localdate(sent_at)).days),
+                waited=max(0, (today - timezone.localdate(came)).days)
+                if status in wait.WITH_STAFF
+                else None,
+                late=wait.is_late(status, came, now),
                 final=standing == EXPECTED_GRADUATE_STATUS,
                 side=side,
                 department=homes.get(programme, ""),
@@ -385,11 +395,12 @@ class Tally:
     """How one group of requests stands."""
 
     waiting: int = 0
-    #: Of those waiting: in their final term, and sent `LONG_WAIT_DAYS` ago or before.
+    #: Of those waiting: in their final term, and late (`timetable_request_wait`).
     final: int = 0
     long: int = 0
-    #: How many days ago the oldest of those waiting was sent.
-    oldest: int = 0
+    #: How many days ago the one that has waited longest on staff came to them, None where all
+    #: that are open wait for their students.
+    oldest: int | None = None
     answered: int = 0
 
     @property
@@ -403,16 +414,10 @@ def tally(requests: Iterable[Sent]) -> Tally:
     return Tally(
         waiting=len(waiting),
         final=sum(one.final for one in waiting),
-        long=sum(one.days >= LONG_WAIT_DAYS for one in waiting),
-        oldest=max((one.days for one in waiting), default=0),
+        long=sum(one.late for one in waiting),
+        oldest=max((one.waited for one in waiting if one.waited is not None), default=None),
         answered=len(requests) - len(waiting),
     )
-
-
-def long_wait_q(now: datetime) -> Q:
-    """The requests that were sent `LONG_WAIT_DAYS` ago or before."""
-    after = timezone.localdate(now) - timedelta(days=LONG_WAIT_DAYS - 1)
-    return Q(created_at__lt=timezone.make_aware(datetime(after.year, after.month, after.day)))
 
 
 @dataclass(frozen=True)
@@ -645,7 +650,6 @@ def refusals(requests: Iterable[Sent]) -> Counter[str]:
 __all__ = [
     "ASKED",
     "CLEAR",
-    "LONG_WAIT_DAYS",
     "MARKED",
     "MOST_CHECKED",
     "NOT_OFFERED",
@@ -665,7 +669,6 @@ __all__ = [
     "courses",
     "findings",
     "in_the_way",
-    "long_wait_q",
     "ranked",
     "read",
     "refusals",

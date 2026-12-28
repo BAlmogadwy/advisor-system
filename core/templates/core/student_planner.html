@@ -12,7 +12,7 @@
 
 {% block page_header_right %}{% if has_requests %}<a class="btn btn-outline-secondary" href="{% url 'student_timetable_request_list' %}">{% if LANGUAGE_CODE == 'ar' %}طلباتي{% else %}My requests{% endif %}</a>{% endif %}{% endblock %}
 
-{% block page_intro %}<p class="mb-0">{% if can_send %}{% if LANGUAGE_CODE == 'ar' %}يمكنك تجربة جداول مختلفة ثم إرسال الأنسب إلى {{ who }}. لا يتغيّر تسجيلك حتى يُجري {{ who }} التغييرات.{% else %}Try out timetables, then send the one you want to {{ who }}. Your registration stays as it is until {{ who }} makes the changes.{% endif %}{% elif LANGUAGE_CODE == 'ar' %}يمكنك تجربة جداول مختلفة ومقارنتها قبل التسجيل. لا تغيّر هذه الصفحة تسجيلك في بوابة الجامعة.{% else %}Try out timetables and compare them before you register. Nothing on this page changes your registration in the university portal.{% endif %}</p>{% endblock %}
+{% block page_intro %}<p class="mb-0">{% if can_send %}{% if LANGUAGE_CODE == 'ar' %}يمكنك تجربة جداول مختلفة ثم إرسال الأنسب إلى {{ who }}. لا يتغيّر تسجيلك حتى يُجري {{ who }} التغييرات.{% else %}Try out timetables, then send the one you want to {{ who }}. Your registration stays as it is until {{ who }} makes the changes.{% endif %}{% elif over %}<span id="stpOver">{{ over }}</span>{% elif LANGUAGE_CODE == 'ar' %}يمكنك تجربة جداول مختلفة ومقارنتها قبل التسجيل. لا تغيّر هذه الصفحة تسجيلك في بوابة الجامعة.{% else %}Try out timetables and compare them before you register. Nothing on this page changes your registration in the university portal.{% endif %}</p>{% endblock %}
 
 {% block content %}
 {# `plb` brings the staff planner's course colours and its student band; everything else is stp-. #}
@@ -85,6 +85,7 @@
       <div class="stp-info">{% include "core/partials/stp_icon.html" with name="info" size=18 %}<div>
         <p>{% if LANGUAGE_CODE == 'ar' %}يطّلع {{ who }} على هذا الجدول وعلى جدولك الآن وعلى رسالتك، ولا يُرسل شيء قبل الضغط على زر الإرسال.{% else %}{{ Who }} sees this timetable, the one you have now and your note. Nothing is sent until you press Send.{% endif %}</p>
         <p>{% if LANGUAGE_CODE == 'ar' %}الإرسال لا يسجّلك ولا يحجز لك مقعدًا. يُجري {{ who }} التغييرات الممكنة في بوابة الجامعة ثم يرد عليك هنا.{% else %}Sending does not register you and does not hold a seat. {{ Who }} makes the changes that are possible in the university portal and answers you here.{% endif %}</p>
+        {% if last_day %}<p id="stpLastDay">{{ last_day }}</p>{% endif %}
       </div></div>
       <div class="stp-notice" id="stpSendError" role="alert" hidden></div>
     </div>

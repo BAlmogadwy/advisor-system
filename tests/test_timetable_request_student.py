@@ -21,7 +21,9 @@ from django.utils import timezone
 from core.models import Student, TimetableRequest
 from core.services import timetable_request as requests
 from core.services import timetable_request_copy as copy
+from core.services import timetable_request_facts as facts
 from core.services import timetable_request_staff as staff_service
+from core.services import timetable_request_where as where
 from tests import student_planner_support as sp
 from tests import timetable_request_support as support
 
@@ -137,11 +139,17 @@ def reads(case: TimetableRequest) -> dict[str, Any]:
     """Everything the student's pages can draw from a request, in both languages."""
     case.refresh_from_db()
     changes = list(case.changes.all())
+    stand = where.stand_of(case)
+    everything = {
+        "this_term": True,
+        "last_day": None,
+        "can": facts.Offered(write=True, report=True, send=True),
+    }
     return {
         "words": [
             (
-                copy.headline(case, changes, language, department=False),
-                copy.explained(case, changes, language, department=False, can_send=True),
+                copy.headline(case, changes, language, stand=stand),
+                facts.facts(case, changes, stand, language, **everything),
                 [copy.answer_label(c, language) for c in changes],
             )
             for language in ("en", "ar")
@@ -734,9 +742,8 @@ def test_the_first_mark_changes_only_where_the_request_stands(people):
     before = told(case)
     staff_does("save", case, people.advisor, SP211="DONE")
     assert told(case) == before
-    assert copy.headline(case, case.changes.all(), "en", department=False) == (
-        "Your advisor is on it"
-    )
+    heading = copy.headline(case, case.changes.all(), "en", stand=where.stand_of(case))
+    assert heading == "Your advisor is on it"
 
 
 @pytest.mark.parametrize("looked", [True, False], ids=["seen", "not seen"])

@@ -71,8 +71,9 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     "waiting_elsewhere": ("{n} of them for another term", "منها لفصل آخر: {n}"),
     "final": ("In their final term", "في فصلهم الأخير"),
     "final_note": ("among those waiting", "من بين المنتظرين"),
-    "long": ("Waiting {days} days or more", "ينتظرون {days} أيام فأكثر"),
-    "long_note": ("the oldest sent {ago}", "أقدمها أُرسل {ago}"),
+    "long": ("Waiting {days} working days or more", "ينتظرون {days} أيام عمل فأكثر"),
+    # Counted from the day it came to staff: sent, or answered or sent back by the student.
+    "long_note": ("the oldest came {ago}", "أقدمها وصل {ago}"),
     "short_ours": ("Seats short in our courses", "مقاعد ناقصة في مقرراتنا"),
     "short_theirs": ("Seats short in its courses", "مقاعد ناقصة في مقرراته"),
     "short_note": ("in {sections}", "في {sections}"),
@@ -98,6 +99,12 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     # On the first page of whoever is in charge
     "open_page": ("Open the full page", "فتح الصفحة كاملة"),
     "upload_seats": ("Upload it", "رفع الصفحة"),
+    # Read by whoever may set the day
+    "last_day_missing": (
+        "The last day to change registration is not on this site yet, and students are told so.",
+        "لم يُدرج آخر يوم للحذف والإضافة في الموقع بعد، ويظهر ذلك للطلاب.",
+    ),
+    "last_day_set": ("Set the day", "إدراج اليوم"),
     # By department
     "departments": ("By department", "حسب القسم"),
     "departments_most": (
@@ -108,7 +115,7 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     "col_department": ("Department", "القسم"),
     "col_waiting": ("Waiting", "ينتظرون"),
     "col_final": ("Final term", "الفصل الأخير"),
-    "col_long": ("{days} days or more", "{days} أيام فأكثر"),
+    "col_long": ("{days} working days or more", "{days} أيام عمل فأكثر"),
     "col_short": ("Seats short", "مقاعد ناقصة"),
     "col_answered": ("Answered", "تم الرد"),
     # The courses
@@ -219,8 +226,12 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     "advisors_ours": ("Our students, by advisor", "طلاب القسم حسب المرشد"),
     "advisors_department": ("Students of the department, by advisor", "طلاب القسم حسب المرشد"),
     "advisors_most": (
-        "{name} has the most waiting: {students}, the oldest sent {ago}.",
-        "أكبر عدد من المنتظرين لدى {name}: {students}، وأقدم طلب أُرسل {ago}.",
+        "{name} has the most waiting: {students}, the oldest came {ago}.",
+        "أكبر عدد من المنتظرين لدى {name}: {students}، وأقدم طلب وصل {ago}.",
+    ),
+    "advisors_most_only": (
+        "{name} has the most waiting: {students}.",
+        "أكبر عدد من المنتظرين لدى {name}: {students}.",
     ),
     "advisors_never": (
         "Waiting for advisors who have not signed in yet: {students}. The department can answer"

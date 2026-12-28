@@ -319,7 +319,7 @@ def _request_json(
     nothing at all while requests are switched off."""
     from .services import timetable_request as requests
     from .services import timetable_request_copy as copy
-    from .services.timetable_request_staff import with_department
+    from .services.timetable_request_where import stand_of
 
     if not requests.enabled():
         return None
@@ -335,7 +335,7 @@ def _request_json(
                 latest,
                 list(latest.changes.all()),
                 "ar" if prefer_arabic else "en",
-                department=latest.pk in with_department([latest]),
+                stand=stand_of(latest),
             ),
             "url": reverse("student_timetable_request", args=[latest.reference]),
         }
@@ -771,13 +771,17 @@ def student_planner_page(request: HttpRequest, draft_id: str):
         # line of JSON in the browser window where a page should be.
         raise PermissionDenied("هذه الصفحة متاحة للطلاب الذين سجّلوا دخولهم فقط.")
     from .models import TimetableRequest
+    from .services import registration_day
     from .services import timetable_request as requests
     from .services import timetable_request_copy as copy
     from .services.timetable_request_staff import advisor_can_see
 
     draft = owned_draft(principal.student_id, draft_id)
+    language = "ar" if _request_prefers_arabic(request) else "en"
     requests_on = requests.enabled()
     to_department = requests_on and not advisor_can_see(principal.student_id)
+    last_day = registration_day.last_day(draft.academic_year, draft.term) if requests_on else None
+    over = registration_day.is_over(last_day)
     return render(
         request,
         "core/student_planner.html",
@@ -792,8 +796,12 @@ def student_planner_page(request: HttpRequest, draft_id: str):
             "later": current_courses_will_be_done(draft.academic_year, draft.term),
             "requests_on": requests_on,
             "can_send": requests.accepting_from(principal.student_id),
+            # Told where it is on file: over, in the place of the invitation to send; to come,
+            # in the box that sends.
+            "over": copy.refusal("REGISTRATION_OVER", language) if over else "",
+            "last_day": copy.last_day_text(last_day, language) if last_day and not over else "",
             "to_department": to_department,
-            **copy.who(to_department, "ar" if _request_prefers_arabic(request) else "en"),
+            **copy.who(to_department, language),
             "has_requests": requests_on
             and TimetableRequest.objects.filter(student_id=principal.student_id).exists(),
             "note_max": requests.STUDENT_TEXT_MAX_CHARS,

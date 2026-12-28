@@ -23,6 +23,12 @@ class AcademicSettings(models.Model):
     term = models.PositiveSmallIntegerField(default=1)
     current_year = models.PositiveSmallIntegerField(default=1448)
     current_term = models.PositiveSmallIntegerField(default=1)
+    #: The last day to change registration, and the term it is for, as "1448/2". Of any other
+    #: term it says nothing (core.services.registration_day).
+    registration_last_day = models.DateField(null=True, blank=True)
+    registration_last_day_term = models.CharField(
+        max_length=8, blank=True, default="", db_default=""
+    )
 
     class Meta:
         db_table = "academic_settings"
@@ -37,6 +43,16 @@ class AcademicSettings(models.Model):
             models.CheckConstraint(
                 condition=models.Q(term__lte=3, current_term__lte=3),
                 name="academic_settings_valid_terms",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(
+                    registration_last_day__isnull=True, registration_last_day_term=""
+                )
+                | (
+                    models.Q(registration_last_day__isnull=False)
+                    & ~models.Q(registration_last_day_term="")
+                ),
+                name="academic_settings_day_has_term",
             ),
         ]
 

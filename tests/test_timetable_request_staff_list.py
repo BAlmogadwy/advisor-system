@@ -1018,12 +1018,14 @@ def test_the_staff_link_and_count_are_for_staff_only(people, who, offered):
 def test_the_student_is_told_how_many_requests_have_news_until_they_open_them(people, language):
     case = real_request()
     client, other = sp.student_client(), sp.student_client(sp.OTHER_SID)
-    start = reverse("student_timetable_start")
     new = {"en": "New", "ar": "جديد"}[language]
 
     def told(who: Client, url: str = STUDENT_PAGE) -> int | None:
-        link = nav_link(page(who, language, url), start)
+        html = page(who, language, url)
+        link = nav_link(html, reverse("student_timetable_request_list"))
         assert link
+        # One number for one thing: the page that builds a timetable carries none.
+        assert badge(nav_link(html, reverse("student_timetable_start"))) is None
         number = badge(link)
         if number is not None:
             assert f"{new}: {number}" in words(link)

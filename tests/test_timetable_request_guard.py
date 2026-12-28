@@ -32,8 +32,12 @@ READERS = {
     "core/migrations/0092_timetable_requests.py",
     # Its name alone: the migration after it.
     "core/migrations/0093_user_types.py",
+    # The panel of the terms shows the last day to change registration, in the students' words, and
+    # the page that sets it does too.
+    "core/db_admin_views.py",
     "core/models.py",
     "core/planner_draft_views.py",
+    "core/registration_day_views.py",
     # The addresses of the staff pages, with the role each one needs.
     "core/services/access/routes.py",
     "core/services/people_repair.py",
@@ -49,9 +53,13 @@ READERS = {
     "core/services/timetable_request_demand.py",
     "core/services/timetable_request_demand_copy.py",
     "core/services/timetable_request_demand_page.py",
+    # Who has a request, since when it waits, and what a student is told of both.
+    "core/services/timetable_request_facts.py",
     "core/services/timetable_request_page.py",
     "core/services/timetable_request_staff.py",
     "core/services/timetable_request_staff_copy.py",
+    "core/services/timetable_request_wait.py",
+    "core/services/timetable_request_where.py",
     "core/sidebar_context.py",
     "core/staff_timetable_request_views.py",
     "core/student_auth_views.py",

@@ -200,6 +200,6 @@
   /* A finger's size for words that are pressed on their own: the room around them is pressed
      too, and nothing moves for it. */
   .rqd :is(.rqd-figs dt, .rqd-t th, .rqd-who li, .rqd-more, .rqd-names li) > a { display: inline-block; min-inline-size: 44px; margin-block: -12px; padding-block: 12px; }
-  .rqd :is(.rqd-who li > span) > a { display: inline-block; min-inline-size: 44px; margin-block: -12px; padding-block: 12px; }
+  :is(.rqd .rqd-who li > span, .rqd-day) > a { display: inline-block; min-inline-size: 44px; margin-block: -12px; padding-block: 12px; }
   .rqd-names { row-gap: 14px; }
 }

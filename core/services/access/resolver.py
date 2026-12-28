@@ -234,20 +234,23 @@ class Access:
 NOBODY = Access()
 
 
-#: The account and its roles with their areas, departments spelt out: one query.
-_HELD = "user__role_assignments__"
+#: One role with one of its areas, departments spelt out, as ``_grants_of`` reads it.
+_ROLE = (
+    "role",
+    "ends_on",
+    "ended_at",
+    "areas__kind",
+    "areas__side",
+    "areas__programme__code",
+    "areas__department__programmes__code",
+)
+#: The account and its roles with their areas: one query.
 _ACCOUNT = (
     "advisor_id",
     "access_version",
     "student_id",
     "staff_account",
-    f"{_HELD}role",
-    f"{_HELD}ends_on",
-    f"{_HELD}ended_at",
-    f"{_HELD}areas__kind",
-    f"{_HELD}areas__side",
-    f"{_HELD}areas__programme__code",
-    f"{_HELD}areas__department__programmes__code",
+    *(f"user__role_assignments__{field}" for field in _ROLE),
 )
 
 
@@ -329,6 +332,25 @@ def advisor_accounts() -> QuerySet[UserScope]:
         user__is_superuser=False,
         staff_account=True,
         user_id__in=held.values("user_id"),
+    )
+
+
+def in_charge(ability: str, student: Any) -> bool:
+    """Whether anybody has ``ability`` for this student through a department or programme they
+    are in charge of. Not their advisor, and not a superuser, who has everything. ``student``: a
+    mapping with program and section. One query."""
+    roles = [role for role in catalogue.AREA_ROLES if ability in catalogue.BUNDLES[role]]
+    held = RoleAssignment.objects.filter(
+        role__in=roles,
+        user__is_active=True,
+        user__is_superuser=False,
+        user__userscope__staff_account=True,
+    )
+    people: dict[int, list[tuple]] = {}
+    for user_id, *row in held.values_list("user_id", *_ROLE):
+        people.setdefault(user_id, []).append(tuple(row))
+    return any(
+        access_with(rows).covers_student(ability, student, in_area=True) for rows in people.values()
     )
 
 

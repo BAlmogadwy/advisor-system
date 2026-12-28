@@ -77,6 +77,7 @@ def get_sidebar_context(request: HttpRequest) -> dict[str, object]:
         "can_view_portfolio": role in {ROLE_SUPER_ADMIN, ROLE_GENERAL_ADVISOR, ROLE_ADVISOR},
         "can_graduation_planning": role == ROLE_SUPER_ADMIN,
         "can_db_admin": role == ROLE_SUPER_ADMIN,
+        "can_set_registration_day": role == ROLE_SUPER_ADMIN,
         "can_exam_timetable": role in {ROLE_SUPER_ADMIN, ROLE_EXAM_COMMITTEE},
         "can_delete_exam_timetable": role == ROLE_SUPER_ADMIN,
         "can_section_planning": role in {ROLE_SUPER_ADMIN, ROLE_GENERAL_ADVISOR},
@@ -88,6 +89,8 @@ def get_sidebar_context(request: HttpRequest) -> dict[str, object]:
         ),
         "can_timetable_feedback_staff": feedback_staff,
         "timetable_feedback_staff_count": feedback_waiting,
+        # The student's own page of the timetables they sent.
+        "can_timetable_requests": role == ROLE_STUDENT and requests_on,
         # Requests with something new for this student: one indexed query, for them only.
         "timetable_requests_unread": (
             _unread_requests(scope.get("student_id")) if role == ROLE_STUDENT and requests_on else 0

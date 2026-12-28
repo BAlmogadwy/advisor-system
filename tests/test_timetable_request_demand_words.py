@@ -18,6 +18,7 @@ from core.services import timetable_request_checks as checks
 from core.services import timetable_request_demand as demand
 from core.services import timetable_request_demand_copy as copy
 from core.services import timetable_request_demand_page as pages
+from core.services import timetable_request_wait as wait
 from tests.test_timetable_request_words import (
     ARABIC_LETTER,
     COMMAND,
@@ -290,10 +291,10 @@ def test_a_course_is_called_as_the_reader_reads():
 
 
 def test_the_number_in_the_words_is_the_one_the_sums_go_by():
-    """The Arabic noun after it is that of 3 to 10."""
-    assert 3 <= demand.LONG_WAIT_DAYS <= 10
+    """The Arabic noun after it is that of 3 to 10, and the days are working days."""
+    assert 3 <= wait.LONG_WAIT_DAYS <= 10
     for key in ("long", "col_long"):
-        for language in LANGUAGES:
-            shown = plain(copy.text(key, language, days=demand.LONG_WAIT_DAYS))
-            assert str(demand.LONG_WAIT_DAYS) in shown
-    assert pages.LONG_WAIT_DAYS is demand.LONG_WAIT_DAYS
+        for language, days in (("en", "working days"), ("ar", "أيام عمل")):
+            shown = plain(copy.text(key, language, days=wait.LONG_WAIT_DAYS))
+            assert f"{wait.LONG_WAIT_DAYS} {days}" in shown
+    assert pages.LONG_WAIT_DAYS is wait.LONG_WAIT_DAYS

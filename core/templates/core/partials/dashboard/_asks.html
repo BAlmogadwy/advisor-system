@@ -28,4 +28,5 @@
         {% if asks.seats %}<p class="dcc-asks-line" id="dccAsksSeats">{{ asks.seats }}{% if asks.seats_missing %}{% if can_db_admin or nav_import %} <a href="{% url 'sections_import_page' %}">{{ asks.t.upload_seats }}</a>{% endif %}{% endif %}</p>{% endif %}
         {% endif %}
         {% if asks.elsewhere %}<p class="dcc-asks-line" id="dccAsksElsewhere">{{ asks.elsewhere }}</p>{% endif %}
+        {% if asks.last_day_missing %}<p class="dcc-asks-line" id="dccAsksLastDay">{{ asks.t.last_day_missing }} <a href="{% url 'registration_day' %}">{{ asks.t.last_day_set }}</a></p>{% endif %}
       </section>

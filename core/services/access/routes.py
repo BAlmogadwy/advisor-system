@@ -172,6 +172,7 @@ ROUTES: dict[str, Route] = {
     **_named(_OWN, _both(OWN)),
     **_named(_STUDENT, _both(STUDENT)),
     "settings_defaults": Route(OWN, need(can.SETTINGS_COLLEGE)),
+    "registration_day": _both(need(can.SETTINGS_COLLEGE)),
     # ── Students, their plans and their advisors ──
     **_named(_REPORTS, _read(can.REPORTS_VIEW, in_view=True)),
     "recommend": _both(need(can.STUDENTS_VIEW, in_view=True)),

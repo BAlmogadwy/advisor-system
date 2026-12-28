@@ -21,7 +21,7 @@ off, or a programme outside the pilot, nothing can be sent, and what was sent go
 
 from __future__ import annotations
 
-from collections.abc import Callable, Container, Iterable, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from functools import wraps
 from typing import Any
 
@@ -29,15 +29,18 @@ from django.contrib import messages
 from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
-from django.utils.html import format_html
+from django.utils.html import format_html, format_html_join
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from core.advisor_http import forbidden, json_body, over_budget, student_principal
 from core.models import TimetableRequest, TimetableRequestChange, TimetableRequestMessage
+from core.services import registration_day
 from core.services import timetable_request as requests
 from core.services import timetable_request_copy as copy
+from core.services import timetable_request_facts as told
 from core.services import timetable_request_page as drawing
+from core.services import timetable_request_where as where
 from core.services.planner_drafts import planning_term
 from core.services.rate_limit import PLANNER_EDIT
 from core.services.timetable_request_staff import advisor_can_see, with_department
@@ -197,19 +200,61 @@ def _notice(request: HttpRequest, case: TimetableRequest) -> str:
 # ---------------------------------------------------------------------------
 
 
+def _is_planned(case: TimetableRequest, planning: tuple[str, str]) -> bool:
+    """Whether the request is about the term that is being planned."""
+    return (str(case.academic_year), str(case.term)) == planning
+
+
 @never_cache
 @require_GET
 def request_list_view(request: HttpRequest) -> HttpResponse:
-    """The student's requests, without a list to read first: the open one, or else the last."""
+    """All the student's requests, the newest first: where each one stands and who has it. It
+    only looks: what is new on a request stays new until that request is opened."""
     begun = _begin(request)
     if isinstance(begun, HttpResponse):
         return begun
-    _language, student_id = begun
-    own = TimetableRequest.objects.filter(student_id=student_id).order_by("-created_at")
-    case = own.filter(requests.OPEN).first() or own.first()
-    if case is None:
-        return redirect("student_timetable_start")
-    return redirect("student_timetable_request", reference=case.reference)
+    language, student_id = begun
+    words = copy.strings(language)
+    planning = planning_term()
+    cases = list(
+        TimetableRequest.objects.filter(student_id=student_id)
+        .prefetch_related("changes")
+        .order_by("-created_at")
+    )
+    found = where.stands(cases)
+    rows = [
+        {
+            "reference": case.reference,
+            "url": _url(case.reference),
+            "title": copy.headline(case, list(case.changes.all()), language, stand=found[case.pk]),
+            "place": told.place(found[case.pk], language, after_is=True),
+            "since": told.since(found[case.pk], language),
+            "sent": copy.text("sent_on", language, date=copy.date_html(_date(case.created_at))),
+            "term": ""
+            if _is_planned(case, planning)
+            else copy.term_text(case.academic_year, case.term, language),
+            "open": requests.is_open(case),
+            "unread": requests.has_unread(case),
+        }
+        for case in cases
+    ]
+    is_open = any(requests.is_open(case) and _is_planned(case, planning) for case in cases)
+    can_send = not is_open and requests.accepting_from(student_id)
+    last_day = registration_day.of_planned_term()
+    who = copy.who(not advisor_can_see(student_id), language)
+    return render(
+        request,
+        "core/student_timetable_requests.html",
+        _context(
+            request,
+            language,
+            rows=rows,
+            none=copy.text("mine_none" if can_send else "mine_none_closed", language, **who),
+            last_day=copy.last_day_text(last_day, language) if last_day else "",
+            can_build=can_send,
+            build=words["build_another" if rows else "back"],
+        ),
+    )
 
 
 @never_cache
@@ -316,26 +361,6 @@ def _week(
     }
 
 
-def _others(
-    others: Iterable[TimetableRequest], language: str, *, departments: Container[object]
-) -> list[dict[str, Any]]:
-    return [
-        {
-            "reference": other.reference,
-            "url": _url(other.reference),
-            "title": copy.headline(
-                other,
-                list(other.changes.all()),
-                language,
-                department=other.pk in departments,
-            ),
-            "sent": _date(other.created_at),
-            "unread": requests.has_unread(other),
-        }
-        for other in others
-    ]
-
-
 def request_page(
     request: HttpRequest,
     case: TimetableRequest,
@@ -354,26 +379,19 @@ def request_page(
     text field at most, so they fill the one the request takes now. A reply to a question that was
     taken back becomes a message, and where nothing can be written any more they are shown.
 
-    Nothing on it says that an advisor has the request when the department does, or that another
-    timetable can be sent when it would be refused.
+    Nothing on it says that an advisor has the request when the department does, that they are on
+    it before they have begun, or that another timetable can be sent when it would be refused.
     """
     changes = list(case.changes.all())
     colours = drawing.hues(case, changes)
     words = copy.strings(language)
-    others = list(
-        TimetableRequest.objects.filter(student_id=student_id)
-        .exclude(pk=case.pk)
-        .prefetch_related("changes")
-        .order_by("-created_at")
-    )
-    departments = with_department([case, *others])
-    department = case.pk in departments
+    stand = where.stand_of(case)
+    department = stand.department
     who = copy.who(department, language)
     planning = planning_term()
-    another_is_open = any(
-        requests.is_open(other) and (str(other.academic_year), str(other.term)) == planning
-        for other in others
-    )
+    this_term = _is_planned(case, planning)
+    open_now = requests.open_request(student_id, *planning)
+    another_is_open = open_now is not None and open_now.pk != case.pk
     can_send = not another_is_open and requests.accepting_from(student_id)
     refusals = {action: requests.student_refusal(case, action) for action in ACTIONS}
     may = {action: refusal is None for action, refusal in refusals.items()}
@@ -395,23 +413,15 @@ def request_page(
     check = None
     if case.status == S.FINISHED:
         key = "none" if copy.outcome(changes) == "NONE" else "check"
-        until = copy.date_html(_date(requests.reopen_until(case)))
-        # Sent back, it is nobody's until somebody who can see the student takes it up.
-        again = copy.who(not advisor_can_see(student_id), language)
         check = {
             "none": key == "none",
             "title": words[f"{key}_title"],
-            # Past the last day the sentence below says so, and a date gone by helps nobody.
-            "body": copy.text(f"{key}_body", language, date=until, **again)
-            if may["reopen"]
-            else "",
             "yes": words[f"{key}_yes"],
             "withheld": withheld("reopen"),
         }
-    this_term = (str(case.academic_year), str(case.term)) == planning
     has_field = may["reply"] or may["follow_up"] or may["reopen"]
     error = {"id": "ttfError-1", "html": said(refused)} if refused else None
-    headline = copy.headline(case, changes, language, department=department)
+    headline = copy.headline(case, changes, language, stand=stand)
     unchanged = drawing.unchanged(case, changes)
     text_max = copy.bdi(requests.STUDENT_TEXT_MAX_CHARS)
     response = render(
@@ -426,9 +436,7 @@ def request_page(
                 "version": case.version,
                 "status_code": case.status,
                 "headline": headline,
-                "explained": copy.explained(
-                    case, changes, language, department=department, can_send=can_send
-                ),
+                "explained": copy.explained(case, language, can_send=can_send),
                 "sent": copy.text("sent_on", language, date=copy.date_html(_date(case.created_at))),
                 "page_title": f"{headline} · {case.reference}",
                 "kicker": copy.text("kicker", language, reference=copy.bdi(case.reference)),
@@ -444,6 +452,15 @@ def request_page(
             typed=typed or "",
             unsent=[typed] if typed and not has_field else [],
             progress=_progress(case, language, department=department),
+            facts=told.facts(
+                case,
+                changes,
+                stand,
+                language,
+                this_term=this_term,
+                last_day=registration_day.of_planned_term() if this_term else None,
+                can=told.Offered(write=may["follow_up"], report=may["reopen"], send=can_send),
+            ),
             changes=_answered_rows(case, changes, colours, language),
             show_answers=case.status != S.WITHDRAWN,
             stays=copy.text("stays", language, courses=drawing.listed_courses(unchanged))
@@ -477,8 +494,7 @@ def request_page(
             week=_week(case, changes, colours, language),
             graduation=_graduation(case, changes, language),
             # A finished request does not stand in the way of the next one.
-            can_build=not requests.is_open(case) and not another_is_open,
-            others=_others(others, language, departments=departments),
+            can_build=not requests.is_open(case) and can_send,
         ),
         status=refused.status if refused else 200,
     )
@@ -637,13 +653,16 @@ def home_request_entry(*, student_id: int, language: str) -> dict[str, Any] | No
     if case is None:
         return None
     params = {"reference": format_html('<span class="plb-nb">{}</span>', copy.bdi(case.reference))}
+    also: list[Any] = []
     if kind == "open":
-        department = case.pk in with_department([case])
-        params["status"] = copy.headline(case, [], language, department=department)
+        stand = where.stand_of(case)
+        params["place"] = format_html("{}", told.place(stand, language, after_is=True))
+        also = told.since(stand, language)
+    said = [copy.text(f"banner_{kind}_body", language, **params), *also]
     return {
         "kind": kind,
         "title": copy.strings(language)[f"banner_{kind}_title"],
-        "body": copy.text(f"banner_{kind}_body", language, **params),
+        "body": format_html_join(" ", "{}", ((sentence,) for sentence in said)),
         "url": _url(case.reference),
         "link": copy.strings(language)["see_request"],
     }

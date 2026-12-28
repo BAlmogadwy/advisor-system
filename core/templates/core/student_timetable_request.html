@@ -5,20 +5,20 @@
 
 {% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-student-feedback.css' %}?v=7">
 <link rel="stylesheet" href="{% static 'css/page-student-planner.css' %}?v=5">
-<link rel="stylesheet" href="{% static 'css/page-timetable-request.css' %}?v=2">
+<link rel="stylesheet" href="{% static 'css/page-timetable-request.css' %}?v=3">
 {% include "core/partials/week_files.html" %}{% endblock %}
 
 {% block page_heading %}{{ case.headline }}{% endblock %}
 
 {% block page_chips %}<span class="plb-kicker">{{ case.kicker }}</span>{% endblock %}
 
-{% block page_intro %}<p class="mb-0" id="ttrExplained">{{ case.explained }} {{ case.sent }}</p>{% endblock %}
+{% block page_intro %}<p class="mb-0" id="ttrExplained">{% if case.explained %}{{ case.explained }} {% endif %}{{ case.sent }}</p>{% endblock %}
 
 {% block content %}
 {% comment %}
-  A timetable the student sent to their advisor: where it stands, what they asked for with the
-  answer to each change, the messages, and what they can do now. Drawn from the request's own
-  copy, never from today's sections. Every form is one the service would take now, and a
+  A timetable the student sent to their advisor: who has it, what comes next and until when, what
+  they asked for with the answer to each change, the messages, and what they can do now. Drawn from
+  the request's own copy, never from today's sections. Every form is one the service would take now, and a
   refused one comes back here with its sentence at the top and at its field. Every word comes
   from the copy deck.
 {% endcomment %}
@@ -41,6 +41,17 @@
   <li class="ttf-step{% if step.done %} is-done{% endif %}{% if step.current %} is-current{% endif %}{% if step.waiting %} is-waiting{% endif %}"{% if step.current %} aria-current="step"{% endif %}><span class="ttf-step-dot" aria-hidden="true"></span><span class="ttf-step-label">{{ step.label }}</span><span class="visually-hidden">{{ t.list_separator }}{{ step.state }}</span></li>
   {% endfor %}
 </ol>
+{% endif %}
+
+{% if facts %}
+<dl class="ttr-card ttr-facts" id="ttrFacts">
+  {% for fact in facts %}
+  <div data-fact="{{ fact.key }}">
+    <dt>{{ fact.label }}</dt>
+    <dd>{% if fact.main %}<strong>{{ fact.main }}</strong>{% endif %}{% for line in fact.lines %} <span>{{ line }}</span>{% endfor %}</dd>
+  </div>
+  {% endfor %}
+</dl>
 {% endif %}
 
 <div class="ttr-cols">
@@ -84,7 +95,6 @@
   {% if check %}
   <section class="ttr-card" id="ttrCheck" aria-labelledby="ttrCheckTitle">
     <h2 id="ttrCheckTitle">{{ check.title }}</h2>
-    {% if check.body %}<p>{{ check.body }}</p>{% endif %}
     {% if check.withheld %}<p class="ttr-quiet" id="ttrProblemWithheld">{{ check.withheld }}</p>{% endif %}
     <div class="ttr-acts">
       {% if check.none and can_build %}<a class="btn btn-primary" href="{% url 'student_timetable_start' %}">{{ t.build_another }}</a>{% endif %}
@@ -138,21 +148,10 @@
     <p class="ttr-note">{{ t.graduate_note }}</p>
   </section>
   {% endif %}
-
-  {% if others %}
-  <section class="ttr-card" aria-labelledby="ttrOthersTitle">
-    <h2 id="ttrOthersTitle">{{ t.others_title }}</h2>
-    <ul class="ttr-others" id="ttrOthers">
-      {% for other in others %}
-      <li><a href="{{ other.url }}"><bdi dir="ltr">{{ other.reference }}</bdi></a>{% if other.unread %} <span class="ttf-unread"><span class="ttf-unread-dot" aria-hidden="true"></span>{{ t.unread }}</span>{% endif %}<small>{{ other.title }} · <bdi dir="ltr">{{ other.sent }}</bdi></small></li>
-      {% endfor %}
-    </ul>
-  </section>
-  {% endif %}
 </div>
 </div>
 
-<p class="ttr-back"><a href="{% url 'student_timetable_start' %}">{{ t.back }}</a></p>
+<p class="ttr-back"><a href="{% url 'student_timetable_request_list' %}">{{ t.all_requests }}</a> <a href="{% url 'student_timetable_start' %}">{{ t.back }}</a></p>
 </div>
 {% endblock %}
 

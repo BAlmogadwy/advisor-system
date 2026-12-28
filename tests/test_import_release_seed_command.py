@@ -8,7 +8,7 @@ import json
 import os
 import sqlite3
 from contextlib import contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace
@@ -391,7 +391,15 @@ def test_success_replaces_allowed_data_and_removes_runtime_rows(tmp_path, monkey
     migrations_before = set(MigrationRecorder.Migration.objects.values_list("app", "name"))
 
     with _sqlite_rehearsal_target(tmp_path / "target.sqlite3") as alias:
-        target_terms = {"academic_year": 1450, "term": 2, "current_year": 1449, "current_term": 3}
+        target_terms = {
+            "academic_year": 1450,
+            "term": 2,
+            "current_year": 1449,
+            "current_term": 3,
+            # The day somebody wrote there stays with them.
+            "registration_last_day": date(2029, 1, 14),
+            "registration_last_day_term": "1450/2",
+        }
         AcademicSettings.objects.using(alias).filter(pk=1).update(**target_terms)
         output = _replace(fixture, manifest, database=alias)
 

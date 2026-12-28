@@ -71,6 +71,7 @@ from core.services.timetable_feedback_staff import (
     students_advised_by,
     students_in,
 )
+from core.services.timetable_request_wait import LONG_WAIT_DAYS, late_q
 from core.sidebar_context import get_sidebar_context
 from core.staff_timetable_feedback_views import _date, _moment, _normalise_newlines, _students
 
@@ -203,7 +204,7 @@ class _Filters:
     department: str = ""
     advisor: str = ""
     way: str = ""
-    #: Only those that have waited long.
+    #: Only those that are late (`timetable_request_wait`).
     long: bool = False
     #: Only what the page of sums counts: a number of all its departments together leads here.
     counted: bool = False
@@ -287,7 +288,7 @@ class _Filters:
             graduating = Student.objects.filter(status=EXPECTED_GRADUATE_STATUS)
             q &= Q(student_id__in=graduating.values("student_id"))
         if self.long:
-            q &= demand.long_wait_q(now)
+            q &= late_q(now)
         return q
 
     @property
@@ -525,7 +526,7 @@ def _chips(filters: _Filters, staff: service.Staff, language: str) -> list[dict[
     elif filters.way:
         chip("way", demand_copy.way_label(filters.way, language))
     if filters.long:
-        chip("long", demand_copy.text("long", language, days=demand.LONG_WAIT_DAYS))
+        chip("long", demand_copy.text("long", language, days=LONG_WAIT_DAYS))
     if filters.counted:
         chip("counted", copy.term_text(*planning_term(), language))
     return chips

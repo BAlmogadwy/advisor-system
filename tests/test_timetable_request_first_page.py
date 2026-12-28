@@ -63,7 +63,7 @@ def _here(settings, monkeypatch):
     tr.switch_on(settings)
     settings.TIME_ZONE = "Asia/Riyadh"
     settings.ACCESS_ROLES_ENABLED = True
-    tr.moving_clock(monkeypatch)
+    tr.moving_clock(monkeypatch, at=tr.THURSDAY)
     college()
 
 
@@ -176,7 +176,7 @@ def test_the_numbers_of_a_head_as_somebody_counted_them(sent):
     assert figures(found) == {
         "waiting": ("6", "of 8 requests this term, 1 withdrawn", of_ours),
         "final": ("1", "among those waiting", f"{of_ours}&final=1"),
-        "long": ("2", "the oldest sent 5 days ago", f"{of_ours}&long=1"),
+        "long": ("2", "the oldest came 5 days ago", f"{of_ours}&long=1"),
         "short": ("4", "in 2 sections, where the numbers are known", f"{SUMS}#rqdCourses"),
     }
     assert list(figures(found)) == KEYS
@@ -260,7 +260,7 @@ def test_a_number_of_nobody_opens_nothing(advisors):
     assert figures(band(head())) == {
         "waiting": ("1", "of 1 request this term", f"{LIST}?tab=open&department=CS"),
         "final": ("0", "among those waiting", ""),
-        "long": ("0", "the oldest sent today", ""),
+        "long": ("0", "the oldest came today", ""),
         "short": ("0", "", ""),
     }
 
