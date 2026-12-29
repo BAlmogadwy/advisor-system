@@ -7,7 +7,38 @@ and how each change was checked. How a change gets online is in
 
 ## Waiting for the next release
 
-All of this is about the timetable split view (#456).
+It brings the migrations `0102` (the last day to change registration) and `0103` (the courses that
+students need). Two things then have to be done in the site itself, with step 1 of the
+[change of term](docs/CHANGE-OF-TERM.md): the two college pages with the seats are uploaded, again
+every few days while students register, and a superuser enters that day once the planning term has
+moved. Until then students see no free seat, and a request that waits says that the day is not known.
+
+### What a whole college asked for in the trial of 28 December
+
+- **A request says who has it, what comes next and until when** (#457). The student reads the name
+  of their advisor or of the department, whether the request was opened, from which day it counts
+  as late (three working days), and the last day to change registration. After that day no request
+  is taken any more, and the planner says why. "My requests" has a line of its own in the menu.
+- **Free seats, and the other sections** (#458). The planner, the page of a course and the page of
+  a request show the sections that are open to the student, when they meet, and how many seats are
+  free. Timetables are made without full sections, unless the student has or chooses one. Staff
+  read beside a request which other sections would do. For students the numbers count for seven days
+  after the upload of the college's page. Without them the timetables are those of before.
+- **"I need this course"** (#460), on the page of a course that has no section for the student, or
+  only full ones. Where the seats are not known, the page asks the student to look in the portal
+  first. It registers nobody and keeps no seat. Whoever asked for a course and was told that its
+  section is full counts without a press. Heads, general advisors and the vice dean read how many
+  students find no seat, by course, programme and side, without names. The home page tells the
+  student when there is a free seat.
+- **The main figures on the first page** (#455) of heads, general advisors and the vice dean: how
+  many students wait, how many of them are in their final term, how many have waited for three
+  working days or more, how many seats are short, and how many students find no seat (#460). Each
+  number opens what it counts.
+- **Electives of the plans AI2, CS2 and DS2 ask for what comes before them** (#459). The student
+  planner, the checks beside a request, "Move students" and the forecast of a planned timetable had
+  let them through.
+
+### The timetable split view (#456)
 
 - **It suggests moves again.** On the tab "Issues", the fix queue and the guided fix for a time
   clash had found nothing on any real timetable since June. They accept a time only when they know

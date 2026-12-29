@@ -208,8 +208,8 @@ html[dir="rtl"] .rqd-pane > h2 > bdi + bdi { display: block; text-align: right; 
   .rqd-chips a { min-inline-size: 44px; }
   /* A finger's size for words that are pressed on their own: the room around them is pressed
      too, and nothing moves for it. */
-  .rqd :is(.rqd-figs dt, .rqd-t th, .rqd-who li, .rqd-more, .rqd-names li) > a { display: inline-block; min-inline-size: 44px; margin-block: -12px; padding-block: 12px; }
-  .rqd .rqd-say > a { display: inline-block; margin: -12px -6px; padding: 12px 6px; }
-  :is(.rqd .rqd-who li > span, .rqd-day) > a { display: inline-block; min-inline-size: 44px; margin-block: -12px; padding-block: 12px; }
+  .rqd :is(.rqd-figs dt, .rqd-t th, .rqd-who li, .rqd-more, .rqd-names li) > a { display: inline-block; min-inline-size: 44px; margin-block: -13px; padding-block: 13px; }
+  .rqd .rqd-say > a { display: inline-block; margin: -13px -6px; padding: 13px 6px; }
+  :is(.rqd .rqd-who li > span, .rqd-day) > a { display: inline-block; min-inline-size: 44px; margin-block: -13px; padding-block: 13px; }
   .rqd-names { row-gap: 14px; }
 }

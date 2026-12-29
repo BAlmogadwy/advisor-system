@@ -171,7 +171,8 @@ class ACourseWithoutASeatTests(_Browsers):
             ((code, name),) = page.locator("#ttrNeeds h3 > a").evaluate_all(
                 "(all) => all.map((x) => [...x.children].map((y) => y.getBoundingClientRect()))"
             )
-            self.assertGreaterEqual(name["top"], code["bottom"] - 1)
+            # On a line of its own: how far the two lines' boxes reach differs from browser to browser.
+            self.assertGreater(name["top"], code["top"] + code["height"] / 2)
             self._close()
 
     def test_said_on_a_phone_found_again_and_taken_back(self):
