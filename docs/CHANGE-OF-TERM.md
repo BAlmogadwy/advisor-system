@@ -66,7 +66,8 @@ students' pages are read, and it can only register a student in a section it kno
    changes and asks before it saves.
 5. **The last day to change registration.** A superuser enters it on `/ops/settings/registration-day/`,
    after the planning term has moved: the day belongs to the term that is planned, and one that was
-   entered for 1448/1 is not shown any more. Without it students read that the day is not known here.
+   entered for 1448/1 is not shown any more. Without it a request that waits says that the day is not
+   known here, and requests are taken without an end.
 6. **Look at the pages**: a student's home page has the week of 1448/1 and a card for 1448/2; the
    planner offers sections of 1448/2 only; "Missing High Priority" and the graduation page name 1448/2.
    "Move students" stays with 1448/1 until the first registration of 1448/2 is on file.

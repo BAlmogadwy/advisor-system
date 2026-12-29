@@ -11,7 +11,7 @@ It brings the migrations `0102` (the last day to change registration) and `0103`
 students need). Two things then have to be done in the site itself, with step 1 of the
 [change of term](docs/CHANGE-OF-TERM.md): the two college pages with the seats are uploaded, again
 every few days while students register, and a superuser enters that day once the planning term has
-moved. Until then the student pages say that the day is not known, and show no free seat.
+moved. Until then students see no free seat, and a request that waits says that the day is not known.
 
 ### What a whole college asked for in the trial of 28 December
 
@@ -22,16 +22,18 @@ moved. Until then the student pages say that the day is not known, and show no f
 - **Free seats, and the other sections** (#458). The planner, the page of a course and the page of
   a request show the sections that are open to the student, when they meet, and how many seats are
   free. Timetables are made without full sections, unless the student has or chooses one. Staff
-  read beside a request which other sections would do. The numbers count for seven days after the
-  upload of the college's page. Without them the timetables are those of before.
+  read beside a request which other sections would do. For students the numbers count for seven days
+  after the upload of the college's page. Without them the timetables are those of before.
 - **"I need this course"** (#460), on the page of a course that has no section for the student, or
-  only full ones. It registers nobody and keeps no seat. Whoever was told that a section is full
-  counts without a press. Heads, general advisors and the vice dean read how many students find no
-  seat, by course, programme and side, without names. The home page tells the student when there is
-  a free seat.
+  only full ones. Where the seats are not known, the page asks the student to look in the portal
+  first. It registers nobody and keeps no seat. Whoever asked for a course and was told that its
+  section is full counts without a press. Heads, general advisors and the vice dean read how many
+  students find no seat, by course, programme and side, without names. The home page tells the
+  student when there is a free seat.
 - **The main figures on the first page** (#455) of heads, general advisors and the vice dean: how
-  many students wait, how many of them for three working days or more, how many seats are short, and
-  how many students find no seat (#460). Each number opens what it counts.
+  many students wait, how many of them are in their final term, how many have waited for three
+  working days or more, how many seats are short, and how many students find no seat (#460). Each
+  number opens what it counts.
 - **Electives of the plans AI2, CS2 and DS2 ask for what comes before them** (#459). The student
   planner, the checks beside a request, "Move students" and the forecast of a planned timetable had
   let them through.
