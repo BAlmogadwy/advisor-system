@@ -101,6 +101,18 @@ def test_the_email_gives_no_tries_beyond_those_of_the_username():
         assert _message(typed, RIGHT).startswith("Too many wrong passwords")
 
 
+def test_the_limit_does_not_tell_which_emails_have_an_account():
+    _person("emara", EMAIL)
+    _person("first", "shared@university.example")
+    _person("second", "shared@university.example")
+    _person("old", "old@university.example", is_active=False)
+    for name in ("aemara", "nobody", "shared", "old"):
+        email = f"{name}@university.example"
+        for typed in (email, email.upper(), email.title(), email, email.upper()):
+            assert _message(typed, "wrong") == WRONG
+        assert _message(email.title(), "wrong").startswith("Too many wrong passwords")
+
+
 def test_the_record_names_the_account_and_never_what_was_typed():
     user = _person("emara", EMAIL)
     _signed_in(EMAIL)
