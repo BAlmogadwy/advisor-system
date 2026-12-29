@@ -85,6 +85,8 @@ from django.db import transaction
 
 from core.services import real_sections
 from core.services.instructor_availability import EMPTY_AVAILABILITY
+from core.services.natural_order import natural_key
+from core.services.section_names import kept_section_names, next_section_names
 from core.services.timetable_instructor_availability import (
     OnlineExemption,
     availability_for,
@@ -184,11 +186,6 @@ def _day_off_max_days() -> int | None:
     )
 
     return MAX_WORKING_DAYS if is_day_off_policy_active() else None
-
-
-def _label_order(label: str) -> tuple[int, str]:
-    tail = label[1:] if label[:1].upper() == "S" else label
-    return (int(tail) if tail.isdigit() else 10**6, label)
 
 
 def _norm(value: object) -> str:
@@ -936,6 +933,14 @@ def _nominal_for(budget, course_key: str) -> tuple[int, Any]:
     return len(pattern), policy
 
 
+def _labels_by_course(rows: Iterable[tuple[Any, ...]]) -> dict[str, set[str]]:
+    """The section labels in ``_collect``'s rows, by course."""
+    labels: dict[str, set[str]] = defaultdict(set)
+    for row in rows:
+        labels[row[2] or row[3]].add(row[5])
+    return labels
+
+
 def _collect(
     scenario_id: int,
     *,
@@ -1023,13 +1028,8 @@ def _collect(
 
     states_by_id = {state.section_id: state for state in sections}
     universe: dict[str, tuple[str, str]] = {}
-    for course_key, budget in static.budgets.items():
-        for n in range(1, int(budget.planned_sections or 0) + 1):
-            universe[f"{course_key}_S{n}"] = (course_key, f"S{n}")
     ts_section_ids = {f"{ck}_{label}": (ck, label) for (ck, label) in ts_by_key}
     for section_id, state in states_by_id.items():
-        if section_id in universe:
-            continue
         pair = ts_section_ids.get(section_id)
         if pair is None:
             prefix = f"{state.course_code}_"
@@ -1041,6 +1041,21 @@ def _collect(
     for (ck, label), row in ts_by_key.items():
         if row[0] in unknown_ids:
             universe.setdefault(f"{ck}_{label}", (ck, label))
+    # The planned sections that are not among them, under the names the placer
+    # will give them: a teacher is kept free for each.
+    labels: dict[str, set[str]] = defaultdict(set)
+    for course_key, label in universe.values():
+        labels[course_key].add(label)
+    own = _labels_by_course(own_rows)
+    on_boards = _labels_by_course(placed_rows)
+    for course_key, budget in static.budgets.items():
+        for label in next_section_names(
+            int(budget.planned_sections or 0) - len(labels[course_key]),
+            in_use=labels[course_key],
+            timetabled=on_boards[course_key] | kept_section_names(scenario_id, course_key),
+            others=own[course_key],
+        ):
+            universe[f"{course_key}_{label}"] = (course_key, label)
 
     ts_ids = [row[0] for key, row in ts_by_key.items() if f"{key[0]}_{key[1]}" in universe]
     meeting_names: dict[int, list[str]] = defaultdict(list)
@@ -1083,7 +1098,7 @@ def _collect(
     for key, (course_key, _label) in universe.items():
         by_course[course_key].append(key)
     for course_key in by_course:
-        by_course[course_key].sort(key=lambda k: _label_order(universe[k][1]))
+        by_course[course_key].sort(key=lambda k: natural_key(universe[k][1]))
 
     slots: list[Slot] = []
     seen_row_keys: set[tuple[str, str]] = set()
@@ -1302,9 +1317,10 @@ def collect_slots(scenario_id: int, *, sections=None, placed_filter=None) -> lis
     """The slot universe of ``scenario_id`` on a layout.
 
     Every placed section (``build_section_states_for_scenario``, or the
-    in-memory ``sections`` given) and every budget label ``S1..S{planned}``,
-    placed or not. ``placed_filter`` (term-section ids) limits what counts as
-    placed — a rebuild sees only the locked sections that survive its reset.
+    in-memory ``sections`` given), and the planned ones that are still to be
+    placed, under the names the placer gives them (``section_names``).
+    ``placed_filter`` (term-section ids) limits what counts as placed — a
+    rebuild sees only the locked sections that survive its reset.
     """
     return _collect(scenario_id, sections=sections, placed_filter=placed_filter)[0]
 
@@ -3517,7 +3533,7 @@ def persist_bridge_assignment(scenario_id: int, rows: Mapping[tuple[str, str], i
                 ledger.add(slot, slot.stored)
         accepted, rejected = [], []
         for (course_key, label), teacher in sorted(
-            rows.items(), key=lambda kv: (_norm(kv[0][0]), _label_order(_norm(kv[0][1])))
+            rows.items(), key=lambda kv: (_norm(kv[0][0]), natural_key(_norm(kv[0][1])))
         ):
             slot = by_row.get((_norm(course_key), _norm(label)))
             reason = None

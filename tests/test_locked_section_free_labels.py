@@ -97,4 +97,3 @@ def test_board_solver_names_new_sections_around_the_lock() -> None:
     result = solve_board(board.id, time_limit_seconds=5)
 
     assert sorted(p["section"] for p in result["placements"]) == ["S1", "S3"]
-    assert sorted(p["sec_num"] for p in result["placements"]) == [1, 3]

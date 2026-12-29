@@ -40,11 +40,11 @@ from core.models import (
     TimetableScenario,
 )
 from core.services.rbac import ROLE_SUPER_ADMIN, ensure_role_groups
+from core.services.section_names import first_free_section_labels
 from core.services.timetable_section_policy import create_policy_section_bundle
 from core.services.timetable_workspace import (
     SectionLabelInUse,
     create_planned_section_placements,
-    first_free_section_labels,
     placed_section_labels,
 )
 

@@ -762,7 +762,7 @@ def optimize_board(
         }
 
     # Build sections list and initial schedule
-    sections = []
+    sections: list[dict] = []
     schedule: dict[int, list[dict]] = {}
     sec_map: dict[tuple[str, str], int] = {}  # (code, section) -> index
 
@@ -772,11 +772,6 @@ def optimize_board(
         if key not in sec_map:
             idx = len(sections)
             sec_map[key] = idx
-            # Extract sec_num from section label "S1" -> 1
-            sec_label = p.term_section.section
-            sec_num = (
-                int(sec_label[1:]) if sec_label.startswith("S") and sec_label[1:].isdigit() else 1
-            )
             sections.append(
                 {
                     "code": course_display_code(
@@ -784,8 +779,7 @@ def optimize_board(
                         p.term_section.course_code,
                         p.term_section.course_number,
                     ),
-                    "sec_num": sec_num,
-                    "label": sec_label,
+                    "label": p.term_section.section,
                     "term_section_id": p.term_section_id,
                     "course_key": p.term_section.course_key,
                     "is_online": normalise_course_code(p.term_section.course_code) in online_codes,

@@ -25,7 +25,7 @@ import uuid
 from collections import Counter
 from collections.abc import Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import timedelta
 from pathlib import Path
 from threading import Lock
@@ -42,6 +42,7 @@ from core.services.access.resolver import enabled
 from core.services.access.targets import timetable
 from core.services.access.write_guard import REVOKED, AccessRevoked, confirm
 from core.services.job_runtime import HOLDER_PLANNER, SolverBusy, shutting_down, solver_slot
+from core.services.section_names import keeping_section_names
 from core.services.timetable_flags import is_one_teacher_active
 from core.services.timetable_run_seed import parse_run_seed, resolve_run_seed, seeded_timetable_run
 
@@ -658,11 +659,13 @@ def _run_planner_job(job_id: uuid.UUID | str) -> None:
             # Keep an in-process cancellation request and last progress visible even
             # when a solver raises. Only the proposal is discarded on failure.
             try:
-                if job.mode == PlannerJob.MODE_FULL_REBUILD:
-                    _clear_scenario_placements(job.scenario_id)
-                result = _execute_engine(
-                    job, lambda stage: _report_stage(job.id, stage, separate_progress)
-                )
+                rebuild = job.mode == PlannerJob.MODE_FULL_REBUILD
+                with keeping_section_names(job.scenario_id) if rebuild else nullcontext():
+                    if rebuild:
+                        _clear_scenario_placements(job.scenario_id)
+                    result = _execute_engine(
+                        job, lambda stage: _report_stage(job.id, stage, separate_progress)
+                    )
                 if not (isinstance(result, dict) and result.get("error")):
                     proposal.capture()
             except Exception as exc:

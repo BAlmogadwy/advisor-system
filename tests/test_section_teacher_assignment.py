@@ -157,14 +157,17 @@ def test_u4b_a_placed_stale_label_does_not_switch_d10(flags) -> None:
     link("AI", "AI202", person)
     budget(sc, on, 5)
     budget(sc, off, 3)
-    # A stale S7 is placed for both; placements never count toward N_c.
+    # A stale S7 is placed for both; placements never count toward N_c. Of the
+    # first course it is one of the five, of the second one more than planned.
     place(board, section(sc, on, "S7"), [("SUN", "08:00", "09:15")])
-    place(board, section(sc, off, "S7"), [("MON", "08:00", "09:15")])
+    for label, day in (("S1", "TUE"), ("S2", "WED"), ("S3", "THU"), ("S7", "MON")):
+        place(board, section(sc, off, label), [(day, "08:00", "09:15")])
 
     a = sta.load_assignment(sc.id)
 
     on_slots = [s for s in a.slots if s.course_key == on]
     off_slots = [s for s in a.slots if s.course_key == off]
+    assert (len(on_slots), len(off_slots)) == (5, 4)
     assert {s.course_sections for s in on_slots} == {5}
     assert {s.course_sections for s in off_slots} == {3}
     assert sum(1 for s in on_slots if a.teacher[s.key] == person.id) == 2

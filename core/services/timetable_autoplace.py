@@ -96,6 +96,7 @@ from core.services.course_instructor_assignment import (
     apply_primary_instructor as _apply_course_instructor,
 )
 from core.services.instructor_availability import EMPTY_AVAILABILITY
+from core.services.section_names import kept_section_names, next_section_names
 from core.services.section_source_tags import AUTO_SECTION_SOURCE_TAG
 from core.services.timetable_board_persistence import locked_physical_section_ids
 from core.services.timetable_constraints import days_form_day_run
@@ -206,11 +207,7 @@ from core.services.timetable_warm_start import (
     compute_perturbation_metric,
     is_warm_start_enabled,
 )
-from core.services.timetable_workspace import (
-    _drop_stale_workspace_meetings,
-    _time_mask,
-    first_free_section_labels,
-)
+from core.services.timetable_workspace import _drop_stale_workspace_meetings, _time_mask
 
 logger = logging.getLogger(__name__)
 
@@ -488,21 +485,35 @@ DEFAULT_LAB_SLOTS = [
 
 
 def free_section_labels(board: DeliveryBoard, course_key: str, count: int) -> list[str]:
-    """The labels for ``count`` new sections of a course on ``board``.
+    """The names of the ``count`` sections of a course that ``board`` places next.
 
-    The first S-numbers the board's placed sections of that course do not
-    hold. Numbering on from how many are placed (``already + 1``) collides
-    when the kept ones are not S1..Sn: with S2 alone locked it named the new
-    sections S2 and S3, so every pass of a full rebuild added another meeting
-    pattern to the locked S2 (18 meetings after eight passes) and S1 was never
-    placed (scenario 52, STAT103).
+    The course's own sections first, then new S-numbers (``section_names``),
+    never a name the board holds. Numbering on from how many are placed
+    (``already + 1``) collides when the kept ones are not S1..Sn: with S2 alone
+    locked it named the new sections S2 and S3, so every pass of a full rebuild
+    added another meeting pattern to the locked S2 (18 meetings after eight
+    passes) and S1 was never placed (scenario 52, STAT103).
     """
-    used = (
-        SectionPlacement.objects.filter(board=board, term_section__course_key=course_key)
-        .values_list("term_section__section", flat=True)
+    scenario_id = board.scenario_id
+    in_use: set[str] = set()
+    timetabled = kept_section_names(scenario_id, course_key)
+    for board_id, owner_id, name in (
+        SectionPlacement.objects.filter(
+            board__scenario_id=scenario_id, term_section__course_key=course_key
+        )
+        .values_list("board_id", "term_section__scenario_id", "term_section__section")
         .distinct()
+    ):
+        # Another owner's section can only be placed as it is, not by its name.
+        here = board_id == board.pk or owner_id != scenario_id
+        (in_use if here else timetabled).add(name)
+    own = TermSection.objects.filter(scenario_id=scenario_id, course_key=course_key)
+    return next_section_names(
+        count,
+        in_use=in_use,
+        timetabled=timetabled,
+        others=own.values_list("section", flat=True),
     )
-    return first_free_section_labels(used, count)
 
 
 def placeable_slots(slots: list[dict] | None) -> list[dict]:

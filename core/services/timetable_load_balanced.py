@@ -135,7 +135,7 @@ def _build_schedule_from_db(
         h, m = t.split(":")
         return int(h) * 60 + int(m)
 
-    sections = []
+    sections: list[dict] = []
     schedule: dict[int, list[dict]] = {}
     sec_map: dict[tuple[str, str], int] = {}
 
@@ -145,10 +145,6 @@ def _build_schedule_from_db(
         if key not in sec_map:
             idx = len(sections)
             sec_map[key] = idx
-            sec_label = p.term_section.section
-            sec_num = (
-                int(sec_label[1:]) if sec_label.startswith("S") and sec_label[1:].isdigit() else 1
-            )
             sections.append(
                 {
                     "code": course_display_code(
@@ -157,8 +153,7 @@ def _build_schedule_from_db(
                         p.term_section.course_number,
                     ),
                     "course_key": p.term_section.course_key or p.term_section.course_code,
-                    "sec_num": sec_num,
-                    "label": sec_label,
+                    "label": p.term_section.section,
                     "term_section_id": p.term_section_id,
                     "is_online": normalise_course_code(p.term_section.course_code) in online_codes,
                     "is_locked": False,

@@ -501,3 +501,25 @@
   - Migration `0101` cannot be taken back while two terms are on file, nor may an older program run
     on them. Going back means taking the new term out first:
     [docs/CHANGE-OF-TERM.md](docs/CHANGE-OF-TERM.md), which also has the steps of the change.
+
+## ADR-025: A section can carry any name, and one rule names the next ones
+- **Decision:** A course's sections are the ones it has in the timetable, whatever they are called.
+  `core/services/section_names.py` is the one rule for the names of those that are still to be
+  placed. The placers, the teacher step, the rows that both workspace pages read and the refusal of
+  a name in use all ask it. First come the course's sections that are part of the timetable, then
+  those that somebody took off the boards. Only then does it make new ones, with the first
+  S-numbers that no section of the course has. A rebuild notes the names on the boards before it
+  empties them, and places the sections again under those names.
+- **Status:** Accepted
+- **Date:** 2026-12-29
+- **Rationale:** The engines took a course's sections for S1 to S<planned>. The registrar calls
+  them M26, an imported timetable F3. Beside each course with such names stood as many sections
+  that do not exist. Some had a teacher charged for them, so a real one could be left without. A
+  rebuild placed the made-up ones and left the real ones empty.
+- **Consequences:** For a course whose sections are S1 to Sn the rule gives the numbers it always
+  gave. How many sections a board places has not changed: as many as are planned, less those that
+  stand on it. The rule only names them. Whoever needs the name of a section that is not placed yet
+  asks the rule or reads `next_section_labels`, and nobody reads a number out of a name.
+  `tests/test_section_names.py` fails for new code that makes an S-number. A section that
+  was taken off the boards comes back with the next run while the plan still counts it, now under
+  its own name: to leave it out, lower the planned number of its course.

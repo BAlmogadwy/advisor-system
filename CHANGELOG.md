@@ -7,7 +7,14 @@ and how each change was checked. How a change gets online is in
 
 ## Waiting for the next release
 
-Nothing yet.
+### The timetable workspace
+
+- **A section can carry any name** (#463), such as the registrar's M26. The program knew only S1,
+  S2 and so on. Beside sections with other names it counted as many that do not exist, charged
+  teachers for some of them, and a rebuild placed those instead of the real ones. Now "Optimise",
+  a rebuild and the list of what is still to be placed use the names that the sections have. A new
+  S-number is made only for a course that has fewer sections than planned. Timetables with ordinary
+  numbers get what they got before.
 
 ## 29 December 2026
 

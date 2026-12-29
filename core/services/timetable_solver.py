@@ -722,7 +722,7 @@ def solve_board(
     window_opts = _online_window_options(scenario, online_codes, blocked_set)
 
     # Build sections to place
-    sections = []
+    sections: list[dict] = []
     for budget in budgets:
         code = budget.course_key or budget.course_code
         display_code = budget.course_code
@@ -753,7 +753,6 @@ def solve_board(
                     "code": code,
                     "display_code": display_code,
                     "course_name": budget.course_name or display_code,
-                    "sec_num": int(label[1:]),
                     "label": label,
                     "pattern": pattern,
                     "meeting_policy": policy,
@@ -1122,7 +1121,6 @@ def solve_board(
                 "display_code": sec["display_code"],
                 "course_name": sec.get("course_name", sec["display_code"]),
                 "section": sec["label"],
-                "sec_num": sec["sec_num"],
                 "meetings": meetings,
                 "is_online": sec["is_online"],
             }
@@ -1363,7 +1361,7 @@ def solve_board_with_hints(
     # window keeps today's options).
     window_opts = _online_window_options(scenario, online_codes, blocked_set)
 
-    sections = []
+    sections: list[dict] = []
     for budget in budgets:
         code = budget.course_key or budget.course_code
         display_code = budget.course_code
@@ -1394,7 +1392,6 @@ def solve_board_with_hints(
                     "code": code,
                     "display_code": display_code,
                     "course_name": budget.course_name or display_code,
-                    "sec_num": int(label[1:]),
                     "label": label,
                     "pattern": pattern,
                     "meeting_policy": policy,
@@ -1663,13 +1660,12 @@ def solve_board_with_hints(
         model.minimize(sum(penalties))
 
     # ── Warm-start hints from greedy placements ─────────────────
-    greedy_lookup: dict[tuple[str, int], list[dict]] = {}
-    for gp in greedy_placements:
-        sec_num = int(gp.get("section", "S1").replace("S", "") or 1)
-        greedy_lookup[(gp["course_code"], sec_num)] = gp.get("meetings", [])
+    greedy_lookup: dict[tuple[str, str], list[dict]] = {
+        (gp["course_code"], gp["section"]): gp.get("meetings", []) for gp in greedy_placements
+    }
 
     for i, sec in enumerate(sections):
-        meetings = greedy_lookup.get((sec["code"], sec["sec_num"]))
+        meetings = greedy_lookup.get((sec["code"], sec["label"]))
         if not meetings:
             continue
         for m_idx, meeting in enumerate(meetings):
@@ -1723,7 +1719,6 @@ def solve_board_with_hints(
                 "display_code": sec["display_code"],
                 "course_name": sec.get("course_name", sec["display_code"]),
                 "section": sec["label"],
-                "sec_num": sec["sec_num"],
                 "meetings": meetings,
                 "is_online": sec["is_online"],
             }
