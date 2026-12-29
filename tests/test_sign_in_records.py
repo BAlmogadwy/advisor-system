@@ -27,7 +27,7 @@ pytestmark = pytest.mark.django_db
 
 RIGHT = "RightOne!48213"
 WRONG_PASSWORD = "Nearly-RightOne!4821"
-WRONG = "Invalid username or password."
+WRONG = "Invalid username, email or password."
 HOME = "198.51.100.4"
 
 

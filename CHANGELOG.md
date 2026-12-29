@@ -7,7 +7,11 @@ and how each change was checked. How a change gets online is in
 
 ## Waiting for the next release
 
-Nothing yet.
+- **Staff sign in with their username or their email.** The sign-in page takes either, with the
+  same password; capital letters in the email do not matter. The email is the one on the
+  account, which only an administrator sets. Wrong passwords are counted together, whichever of
+  the two was typed. An email that two active accounts share opens neither of them, and nobody
+  can choose somebody else's email as their own username. Students still sign in with a code.
 
 ## 29 December 2026
 

@@ -150,10 +150,10 @@ def refusal_text(request: HttpRequest, admission: Admission) -> str:
 
 
 def wrong_password_text(request: HttpRequest) -> str:
-    """The same for a username that nobody has."""
+    """The same for a username or an email that nobody has."""
     if _is_arabic(request):
-        return "اسم المستخدم أو كلمة المرور غير صحيحة."
-    return "Invalid username or password."
+        return "اسم المستخدم أو البريد الإلكتروني أو كلمة المرور غير صحيحة."
+    return "Invalid username, email or password."
 
 
 def _is_arabic(request: HttpRequest) -> bool:
