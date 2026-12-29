@@ -7,8 +7,19 @@ and how each change was checked. How a change gets online is in
 
 ## Waiting for the next release
 
-Online already: #463, since release **B1229** (29 December 2026, commit `95ee5446`, no migration).
-Everything else in this part waits.
+Nothing yet.
+
+## 29 December 2026
+
+All of this is online since release **C1229** (29 December 2026, commit `a0034df6`, last
+migration `0103`). It came in three releases on one day: most of it with A1229, #463 with B1229 and
+#464 with C1229. The last two brought no migration.
+
+A1229 brought the migrations `0102` (the last day to change registration) and `0103` (the courses
+that students need). Two things have still to be done in the site itself, with step 1 of the
+[change of term](docs/CHANGE-OF-TERM.md): the two college pages with the seats are uploaded, again
+every few days while students register, and a superuser enters that day once the planning term has
+moved. Until then students see no free seat, and a request that waits says that the day is not known.
 
 ### The timetable workspace
 
@@ -27,17 +38,6 @@ Everything else in this part waits.
   points to the left. Names a person typed, codes and a program error stay as they are, and the
   English page is unchanged. The words that both workspace pages use stand in one file,
   `static/js/timetable-said.js`.
-
-## 29 December 2026
-
-All of this is online since release **A1229** (29 December 2026, commit `6ce83b9e`, last
-migration `0103`).
-
-It brought the migrations `0102` (the last day to change registration) and `0103` (the courses that
-students need). Two things have still to be done in the site itself, with step 1 of the
-[change of term](docs/CHANGE-OF-TERM.md): the two college pages with the seats are uploaded, again
-every few days while students register, and a superuser enters that day once the planning term has
-moved. Until then students see no free seat, and a request that waits says that the day is not known.
 
 ### What a whole college asked for in the trial of 28 December
 
