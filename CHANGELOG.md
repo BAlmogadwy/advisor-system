@@ -7,6 +7,9 @@ and how each change was checked. How a change gets online is in
 
 ## Waiting for the next release
 
+Online already: #463, since release **B1229** (29 December 2026, commit `95ee5446`, no migration).
+Everything else in this part waits.
+
 ### The timetable workspace
 
 - **A section can carry any name** (#463), such as the registrar's M26. The program knew only S1,
