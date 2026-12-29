@@ -1,0 +1,135 @@
+/* The Generate dialog of the timetable workspace: what is asked on one side, the day of
+   the chosen class times on the other, and the editor of a list of times
+   (static/js/timetable-generate-times.js). Its frame, fields and buttons are the design
+   system's (.ux-dialog, .ux-field, .ux-seg, .ux-choice, .chip-toggle). */
+.gen-dialog { width: min(1060px, calc(100vw - 32px)); max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); }
+.gen-dialog bdi[dir="ltr"] { white-space: nowrap; }
+.gen-dialog .ux-dialog-head { padding: 18px 24px 14px; border-bottom: 1px solid var(--line); }
+.gen-dialog .ux-dialog-title { font-size: var(--text-lg); }
+.gen-dialog .ux-dialog-foot { padding-inline: 24px; }
+.gen-dialog .ux-dialog-body.gen-body { grid-template-columns: minmax(0, 1fr) 348px; gap: 0; padding: 0; }
+.gen-form { display: grid; align-content: start; gap: 18px; min-width: 0; padding: 18px 24px 22px; }
+.gen-dialog .ux-field-label { color: var(--t1); font-size: var(--text-sm); font-weight: 600; }
+.gen-hint { margin-inline-start: 6px; color: var(--t3); font-size: var(--text-xs); font-weight: 400; }
+.gen-section { margin-inline-start: auto; }
+.gen-note:empty { position: absolute; }
+
+.gen-programmes { display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 6px; }
+.gen-programmes .chip-toggle { justify-content: center; min-height: 32px; border-width: 1px; border-color: var(--control-edge); border-radius: var(--radius); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+
+/* ── The lists of times to choose from ── */
+.gen-sets { border: 1px solid var(--control-edge); border-radius: var(--radius-md); overflow: hidden; }
+/* Five lists are in view; more scroll here, so the rest of the form stays near. */
+.gen-sets-list { max-height: 19rem; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.gen-set {
+  position: relative; display: grid; grid-template-columns: 18px minmax(0, 1fr) 168px; align-items: center; gap: 12px;
+  min-height: 54px; padding: 7px 14px; cursor: pointer;
+}
+.gen-set + .gen-set { border-top: 1px solid var(--line); }
+.gen-set:hover { background: var(--teal-dim); }
+.gen-set:has(input:checked) { background: color-mix(in srgb, var(--teal) 9%, var(--card)); }
+.gen-set:has(input:disabled) { opacity: .5; cursor: not-allowed; }
+.gen-set:focus-within { outline: 2px solid var(--teal); outline-offset: -2px; }
+.gen-set input { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); border: 0; }
+.gen-dot { width: 18px; height: 18px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--control-edge); }
+.gen-set input:checked + .gen-dot { box-shadow: inset 0 0 0 5.5px var(--btn-primary-bg); }
+.gen-set-words { display: grid; min-width: 0; }
+.gen-set-name { color: var(--t0); font-size: var(--text-base); font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; }
+.gen-set-meta { color: var(--t2); font-size: var(--text-xs); line-height: 1.5; overflow-wrap: anywhere; }
+.gen-sets-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 44px; padding: 4px 8px; border-top: 1px solid var(--line); background: var(--surface); }
+.gen-link {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 8px; border: 0; border-radius: var(--radius-sm);
+  background: none; color: var(--text-brand); font: inherit; font-size: var(--text-sm); font-weight: 600; cursor: pointer;
+}
+.gen-link:hover { background: var(--teal-dim); }
+.gen-link:focus-visible { outline: 2px solid var(--teal); outline-offset: 1px; }
+.gen-link:disabled { opacity: .5; cursor: not-allowed; }
+.gen-link[data-tone="danger"] { color: var(--sev-critical); }
+.gen-link-end { margin-inline-start: auto; }
+
+/* A day as two thin lines: lectures over labs. */
+.gen-strip { display: grid; gap: 3px; }
+.gen-strip-line { position: relative; display: block; height: 9px; border-radius: 3px; background: var(--btn-neutral-bg); overflow: hidden; }
+.gen-strip-bar { position: absolute; border-radius: 2px; background: var(--teal); box-shadow: 0 0 0 1px var(--card); }
+.gen-strip-line[data-kind="lab"] .gen-strip-bar { background: var(--royal); }
+
+/* ── The day beside them ── */
+.gen-side { min-width: 0; padding: 18px 22px 20px; border-inline-start: 1px solid var(--line); background: var(--surface); }
+.gen-side-title { margin: 0; color: var(--t0); font-size: var(--text-base); font-weight: 700; line-height: 1.5; }
+.gen-side-name { margin: 0 0 12px; color: var(--t2); font-size: var(--text-xs); overflow-wrap: anywhere; text-align: start; }
+.gen-day { display: grid; grid-template-columns: 42px 13fr 10fr 10fr; column-gap: 6px; }
+.gen-day[data-columns="2"] { grid-template-columns: 42px 13fr 10fr; }
+.gen-day-head { padding-bottom: 6px; color: var(--t2); font-size: var(--text-xs); font-weight: 600; text-align: center; }
+.gen-track, .gen-hours { position: relative; display: block; height: clamp(22rem, 58vh, 30rem); }
+.gen-track { border-radius: var(--radius-sm); background: color-mix(in srgb, var(--card) 72%, transparent); overflow: hidden; }
+.gen-hours { color: var(--t2); font-family: var(--font-mono); font-size: var(--text-2xs); }
+.gen-hours > span { position: absolute; inset-inline-end: 3px; line-height: 1; transform: translateY(-50%); }
+.gen-line { position: absolute; inset-inline: 0; height: 1px; background: var(--line); }
+.gen-prayer { background: repeating-linear-gradient(135deg, transparent 0 5px, color-mix(in srgb, var(--amber) 34%, transparent) 5px 6.5px); }
+.gen-track .gen-prayer { position: absolute; inset-inline: 0; }
+.gen-block {
+  position: absolute; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; overflow: hidden;
+  border-radius: var(--radius-sm); background: color-mix(in srgb, var(--teal) 20%, var(--card)); box-shadow: inset 0 0 0 1px var(--teal);
+  color: var(--t0); font-family: var(--font-mono); font-size: var(--text-2xs); font-weight: 600; line-height: 1.25; text-align: center;
+}
+.gen-block[data-kind="lab"] { background: color-mix(in srgb, var(--royal) 16%, var(--card)); box-shadow: inset 0 0 0 1px var(--royal); }
+.gen-block:is([data-kind="online"], [data-kind="fixed"]) { background: var(--card); border: 1px dashed var(--control-edge); box-shadow: none; }
+.gen-key { display: flex; align-items: center; gap: 8px; margin: 12px 0 0; color: var(--t2); font-size: var(--text-xs); }
+.gen-key i { flex: none; width: 22px; height: 13px; border-radius: 3px; box-shadow: inset 0 0 0 1px var(--line-strong); }
+
+/* ── The editor ── */
+.gen-name, .gen-time {
+  box-sizing: border-box; border: 1px solid var(--control-edge); border-radius: var(--radius-sm);
+  background: var(--card); color: var(--t0); font: inherit; font-weight: 600;
+}
+.gen-name { width: 100%; min-height: 36px; padding: 4px 10px; font-size: var(--text-base); text-align: start; }
+.gen-name::placeholder { color: var(--t3); font-weight: 400; }
+.gen-lists { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
+.gen-list h3 { margin: 0 0 4px; }
+.gen-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 0 10px; padding: 3px 0; }
+.gen-row > .ux-field-error { grid-column: 1 / -1; }
+.gen-times { display: inline-flex; align-items: center; gap: 6px; color: var(--t2); }
+.gen-time { inline-size: 74px; min-height: 34px; padding: 0 4px; font-family: var(--font-mono); font-size: var(--text-sm); text-align: center; }
+.gen-length { color: var(--t2); font-size: var(--text-xs); }
+.gen-locked { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding-top: 12px; border-top: 1px solid var(--line); color: var(--t2); font-size: var(--text-xs); }
+.gen-locked svg { flex: none; margin-top: 2px; }
+
+/* ── Under the body ── */
+.gen-dialog .tw-gen-error { flex: none; margin: 0 24px 10px; }
+.gen-ask { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 24px; border-top: 1px solid var(--line); background: var(--sev-warning-bg); }
+.gen-ask p { flex: 1 1 16rem; margin: 0; color: var(--t0); font-size: var(--text-sm); font-weight: 600; overflow-wrap: anywhere; }
+.gen-summary { flex: 1 1 14rem; min-width: 0; color: var(--t1); font-size: var(--text-sm); font-weight: 600; overflow-wrap: anywhere; }
+.gen-back { margin-inline-end: auto; }
+
+@media (max-width: 860px) {
+  .gen-dialog .ux-dialog-body.gen-body { grid-template-columns: minmax(0, 1fr); }
+  .gen-side { border-inline-start: 0; border-top: 1px solid var(--line); }
+  .gen-track, .gen-hours { height: 26rem; }
+}
+@media (max-width: 560px) {
+  .gen-dialog { width: calc(100vw - 16px); max-height: calc(100vh - 16px); max-height: calc(100dvh - 16px); }
+  .gen-form { padding: 16px; }
+  .gen-side { padding: 16px; }
+  .gen-dialog .ux-dialog-head { padding: 14px 16px 12px; }
+  .gen-dialog .ux-dialog-foot, .gen-ask { padding-inline: 16px; }
+  .gen-dialog .tw-gen-error { margin-inline: 16px; }
+  .gen-section { flex: 1 1 100%; margin: 0; }
+  .gen-section .ux-seg-item { flex: 1 1 0; justify-content: center; min-height: 40px; padding-inline: 4px; }
+  .gen-programmes { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .gen-programmes .chip-toggle { min-height: 44px; padding-inline: 2px; }
+  .gen-sets-list { max-height: none; }
+  .gen-set { grid-template-columns: 18px minmax(0, 1fr) 84px; min-height: 60px; padding-inline: 12px; }
+  .gen-link, .gen-name, .gen-time { min-height: 44px; }
+  .gen-lists { grid-template-columns: minmax(0, 1fr); }
+  .gen-name, .gen-time { font-size: var(--text-md); }
+  .gen-time { inline-size: 84px; }
+  .gen-summary { flex-basis: 100%; }
+  .gen-dialog .ux-dialog-foot .btn { min-height: 44px; }
+}
+/* Forced colours drop shadows and tints: the chosen list, the bars and the blocks get borders. */
+@media (forced-colors: active) {
+  .gen-dot { border: 1px solid CanvasText; }
+  .gen-set input:checked + .gen-dot { border: 5px solid Highlight; }
+  .gen-strip-bar { background: CanvasText; forced-color-adjust: none; }
+  .gen-block { border: 1px solid CanvasText; }
+}

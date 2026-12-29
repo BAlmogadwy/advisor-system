@@ -234,7 +234,10 @@ ROUTES: dict[str, Route] = {
     "timetable_workspace_graph_page": _read(can.TIMETABLE_VIEW),
     "tw_graph_status": _read(can.TIMETABLE_VIEW),
     "tw_slot_templates_list": _read(can.TIMETABLE_VIEW),
-    "tw_slot_template_create": _post(can.SETTINGS_COLLEGE),
+    # Everyone who makes timetables saves times; the view keeps each person to their own.
+    "tw_slot_template_create": _post(can.TIMETABLE_EDIT),
+    "tw_slot_template_update": _post(can.TIMETABLE_EDIT),
+    "tw_slot_template_delete": _post(can.TIMETABLE_EDIT),
     "tw_scenarios_list": _read(can.TIMETABLE_VIEW, in_view=True),
     "tw_scenario_create": _post(can.TIMETABLE_EDIT, targets.new_timetable),
     "tw_generate_workspace": _post(can.TIMETABLE_EDIT, targets.new_timetable),

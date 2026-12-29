@@ -778,7 +778,7 @@ def test_what_has_no_area_is_asked_again_by_its_ability(loses_it):
             held = RoleAssignment.objects.filter(user=user, role="superuser")
             assert held.update(ended_at=timezone.now()) == 1
 
-    assert saves_after(user, reverse("tw_slot_template_create"), meanwhile) is not loses_it
+    assert saves_after(user, reverse("registration_day"), meanwhile) is not loses_it
 
 
 @pytest.mark.parametrize(

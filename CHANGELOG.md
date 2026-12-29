@@ -7,7 +7,12 @@ and how each change was checked. How a change gets online is in
 
 ## Waiting for the next release
 
-Nothing yet.
+- **The Generate window is new, and class times can be saved under a name.** The window shows a
+  picture of the day beside the choices. Class times are chosen from a list: the default ones,
+  those of the open scenario, and every list somebody saved. A new list starts as a copy, is
+  changed row by row, and is there the next time, for everybody who makes timetables. Only the
+  person who saved a list, or a person with the college settings, changes or deletes it; a
+  timetable already made with it never changes. Migration `0104` (three columns, one rule).
 
 ## 29 December 2026
 

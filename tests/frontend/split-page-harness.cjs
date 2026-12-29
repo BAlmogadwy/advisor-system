@@ -1036,8 +1036,9 @@ const LATIN = /[0-9A-Za-z_]*[A-Za-z][0-9A-Za-z_]*/g;
 /* In an Arabic line the parts of a time range, a size, a sum, a signed number or a room change
    places unless they are set apart: by marks, by <bdi>, or by the style sheet. Those of a
    room do so only beside Arabic letters. */
-const [OPEN, CLOSE] = [0x2066, 0x2069].map(code => String.fromCharCode(code));
-const APART = new RegExp(`${OPEN}[^${OPEN}${CLOSE}]*${CLOSE}`, 'g');
+// (Opened by U+2066 when it is Latin, by U+2068 when a person wrote it, in either language.)
+const [OPEN, CLOSE] = [[0x2066, 0x2068], [0x2069]].map(codes => String.fromCharCode(...codes));
+const APART = new RegExp(`[${OPEN}][^${OPEN}${CLOSE}]*${CLOSE}`, 'g');
 const leftToRight = style => ['bdi', '[dir="ltr"]', ...[...read(style).replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{[^{}]*direction: ltr[^{}]*\}/g)].map(rule => rule[1].trim())].join(', ');
 const LTR = leftToRight(STYLE);
 const LOOSE = new RegExp(`\\d\\d:\\d\\d\\s*[–-]\\s*\\d\\d:\\d\\d|\\d×\\d|\\d+ ?\\+ ?\\d+|(?<![\\w\\u0600-\\u06FF-])[-+]\\d+|[${OPEN}${CLOSE}]`, 'g');

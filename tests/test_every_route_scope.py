@@ -55,6 +55,7 @@ from core.models import (
     StudentTermSection,
     TermSection,
     TermSectionMeeting,
+    TimeSlotTemplate,
     TimetableFeedback,
     TimetableRepairCandidate,
     TimetableRepairGlobalPlan,
@@ -338,6 +339,8 @@ def world(settings, monkeypatch) -> SimpleNamespace:
         "user_id": [User.objects.create_user(username="somebody").id],
         # Their names (person_names and its repairs).
         "person_id": [people_names.new_person("Somebody Else", source="tests").pk],
+        # Class times somebody saved under a name (tw_slot_template_update, _delete).
+        "template_id": [TimeSlotTemplate.objects.create(name="Morning", created_by="somebody").id],
     }
     return SimpleNamespace(values=values)
 

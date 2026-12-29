@@ -42,6 +42,7 @@ SHEETS = (
     "page-timetable-request.css",
     "page-section-moves.css",
     "timetable-workspace.css",
+    "timetable-generate-times.css",
     "page-read-timetable.css",
     "page-people.css",
 )

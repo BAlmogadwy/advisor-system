@@ -54,6 +54,8 @@ Placements
 Slot Templates
     GET  tw_slot_templates_list_view     -- list slot templates
     POST tw_slot_template_create_view    -- create a slot template
+    POST tw_slot_template_update_view    -- save a slot template over itself
+    POST tw_slot_template_delete_view    -- delete a slot template
 """
 
 from __future__ import annotations
@@ -70,6 +72,7 @@ from typing import Any
 from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.db import IntegrityError, transaction
+from django.db.models.functions import Lower
 from django.http import FileResponse, HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import render
 from django.urls import reverse
@@ -187,6 +190,13 @@ from core.services.timetable_repair_jobs import (
     submit_repair_simulation_job,
 )
 from core.services.timetable_run_seed import parse_run_seed, resolve_run_seed
+from core.services.timetable_saved_times import (
+    MAX_SAVED_TIMES,
+    clean_times_name,
+    may_change_times,
+    may_set_default_times,
+    names_of_savers,
+)
 from core.services.timetable_scenario_copy import ScenarioCopyError, copy_timetable_scenario
 from core.services.timetable_section_capacity import (
     DEFAULT_COURSE_MAX,
@@ -1613,10 +1623,12 @@ def tw_scenario_create_view(request: HttpRequest) -> JsonResponse:
 
     # Seed slot_config from template if provided
     slot_config: list[object] = []
+    lab_slot_config: list[object] = []
     if template_id:
         try:
             tpl = TimeSlotTemplate.objects.get(id=int(template_id))
             slot_config = tpl.slots  # type: ignore[assignment]
+            lab_slot_config = tpl.lab_slots
         except TimeSlotTemplate.DoesNotExist:
             return _err("Slot template not found", code="TEMPLATE_NOT_FOUND", status=404)
     else:
@@ -1631,6 +1643,7 @@ def tw_scenario_create_view(request: HttpRequest) -> JsonResponse:
             term=term,
             name=name,
             slot_config=slot_config,
+            lab_slot_config=lab_slot_config,
             created_by=request.user.username,
             notes=notes,
             **_new_timetable_area(payload),
@@ -4962,37 +4975,88 @@ def _block_scope(scenario_id: int, payload: dict) -> JsonResponse:
 # ── Slot Template Endpoints ──────────────────────────────────────
 
 
+def _template_row(tpl: TimeSlotTemplate, request: HttpRequest, names: dict[str, str]) -> dict:
+    return {
+        "id": tpl.id,
+        "name": tpl.name,
+        "slots": tpl.slots,
+        "lab_slots": tpl.lab_slots,
+        "is_default": tpl.is_default,
+        "revision": tpl.revision,
+        "created_by": names.get(tpl.created_by, tpl.created_by),
+        "can_edit": may_change_times(request.user, tpl),
+        "created_at": tpl.created_at.isoformat() if tpl.created_at else "",
+    }
+
+
+def _template_answer(
+    tpl: TimeSlotTemplate, request: HttpRequest, status: int = 200
+) -> JsonResponse:
+    row = _template_row(tpl, request, names_of_savers([tpl]))
+    return _ok({"template": row}, status=status)
+
+
+def _template_values(
+    payload: dict[str, object], *, but: int | None = None
+) -> tuple[dict[str, object], JsonResponse | None]:
+    """The name and both lists of a save, or the answer that refuses them.
+
+    The lists are held to what Generate accepts (``_generate_slot_lists``): what is
+    saved here must be usable there, the online windows in their place included.
+    """
+    name, problem = clean_times_name(payload.get("name"), but=but)
+    if problem:
+        return {}, _err(problem.message, code=problem.code, status=problem.status)
+    if not isinstance(payload.get("slots"), list) or not payload["slots"]:
+        return {}, _err("slots must name a column", code="VALIDATION_SLOTS", status=400)
+    lists, errors, dropped = _generate_slot_lists(
+        {"slot_config": payload["slots"], "lab_slot_config": payload.get("lab_slots")}
+    )
+    if errors:
+        return {}, _err(
+            "Some time slots are not valid",
+            code="VALIDATION_SLOTS",
+            status=400,
+            details={"errors": [error.as_dict() for error in errors]},
+        )
+    if dropped:
+        return {}, _err(
+            "Flagged default columns (online windows, policy columns) must stay as they are",
+            code="SLOT_FLAGS_DROPPED",
+            status=400,
+            details={"dropped_flags": dropped},
+        )
+    return {
+        "name": name,
+        "slots": lists["slot_config"],
+        "lab_slots": lists.get("lab_slot_config", []),
+    }, None
+
+
+def _name_taken() -> JsonResponse:
+    return _err("Another saved list has this name", code="NAME_TAKEN", status=409)
+
+
 @login_required(login_url="login")
 @require_GET
 def tw_slot_templates_list_view(request: HttpRequest) -> JsonResponse:
-    """List all saved slot templates, ordered newest first."""
+    """The saved class times, by name, with what this person may change."""
     deny = _require_general_advisor(request)
     if deny:
         return deny
-    templates = TimeSlotTemplate.objects.all().order_by("-created_at")
-    return _ok(
-        {
-            "templates": [
-                {
-                    "id": t.id,
-                    "name": t.name,
-                    "slots": t.slots,
-                    "is_default": t.is_default,
-                    "created_at": t.created_at.isoformat() if t.created_at else "",
-                }
-                for t in templates
-            ]
-        }
-    )
+    templates = list(TimeSlotTemplate.objects.order_by(Lower("name"), "id"))
+    names = names_of_savers(templates)
+    return _ok({"templates": [_template_row(tpl, request, names) for tpl in templates]})
 
 
 @login_required(login_url="login")
 @require_POST
 def tw_slot_template_create_view(request: HttpRequest) -> JsonResponse:
-    """Create a new slot template.
+    """Save class times under a new name.
 
-    Accepts ``name``, ``slots`` (array), and optional ``is_default``.
-    If ``is_default`` is true, all other templates are un-defaulted first.
+    Accepts ``name``, ``slots`` (lecture columns), optional ``lab_slots`` (left out:
+    the default ones) and optional ``is_default``, which changes every new draft and
+    so needs the college's settings.
     """
     deny = _require_general_advisor(request)
     if deny:
@@ -5000,38 +5064,110 @@ def tw_slot_template_create_view(request: HttpRequest) -> JsonResponse:
     payload, err = _safe_json(request)
     if err:
         return err
+    values, refused = _template_values(payload)
+    if refused:
+        return refused
+    is_default = payload.get("is_default") is True
+    if is_default and not may_set_default_times(request.user):
+        return _err(
+            "Only the college's settings change the default times", code="ROLE_REQUIRED", status=403
+        )
+    if TimeSlotTemplate.objects.count() >= MAX_SAVED_TIMES:
+        return _err("Too many saved lists", code="TOO_MANY_SAVED", status=409)
+    try:
+        with transaction.atomic():
+            if is_default:
+                TimeSlotTemplate.objects.filter(is_default=True).update(is_default=False)
+            tpl = TimeSlotTemplate.objects.create(
+                **values, is_default=is_default, created_by=request.user.username
+            )
+    except IntegrityError:
+        return _name_taken()
+    _log_template(request, "create", tpl)
+    return _template_answer(tpl, request, status=201)
 
-    name = str(payload.get("name", "")).strip()
-    slots = payload.get("slots")
-    is_default = bool(payload.get("is_default", False))
 
-    if not name:
-        return _err("name is required", code="VALIDATION_NAME", status=400)
-    if not isinstance(slots, list):
-        return _err("slots must be an array", code="VALIDATION_SLOTS", status=400)
-
-    if is_default:
-        TimeSlotTemplate.objects.filter(is_default=True).update(is_default=False)
-
-    tpl = TimeSlotTemplate.objects.create(name=name, slots=slots, is_default=is_default)
-
+def _log_template(request: HttpRequest, what: str, tpl: TimeSlotTemplate) -> None:
     log_audit_event(
         request,
-        action="tw.slot_template.create",
+        action=f"tw.slot_template.{what}",
         status="success",
-        details={"template_id": tpl.id, "name": name, "slot_count": len(slots)},
-    )
-    return _ok(
-        {
-            "template": {
-                "id": tpl.id,
-                "name": tpl.name,
-                "slots": tpl.slots,
-                "is_default": tpl.is_default,
-            }
+        details={
+            "template_id": tpl.id,
+            "name": tpl.name,
+            "slot_count": len(tpl.slots),
+            "lab_slot_count": len(tpl.lab_slots),
         },
-        status=201,
     )
+
+
+def _template_to_change(
+    request: HttpRequest, template_id: int, payload: dict[str, object]
+) -> TimeSlotTemplate | JsonResponse:
+    """The saved list a change names, or why this person cannot change it now."""
+    tpl = TimeSlotTemplate.objects.select_for_update().filter(id=template_id).first()
+    if tpl is None:
+        return _err("Saved times not found", code="TEMPLATE_NOT_FOUND", status=404)
+    if not may_change_times(request.user, tpl):
+        return _err(
+            "Only the person who saved these times may change them", code="NOT_YOURS", status=403
+        )
+    if payload.get("revision") != tpl.revision:
+        return _err(
+            "These times were changed since you opened them", code="TEMPLATE_CHANGED", status=409
+        )
+    return tpl
+
+
+@login_required(login_url="login")
+@require_POST
+def tw_slot_template_update_view(request: HttpRequest, template_id: int) -> JsonResponse:
+    """Save a list over itself: ``name``, ``slots``, ``lab_slots`` and the ``revision`` read.
+
+    Timetables generated with it keep the columns they were given.
+    """
+    deny = _require_general_advisor(request)
+    if deny:
+        return deny
+    payload, err = _safe_json(request)
+    if err:
+        return err
+    try:
+        with transaction.atomic():
+            tpl = _template_to_change(request, template_id, payload)
+            if isinstance(tpl, JsonResponse):
+                return tpl
+            values, refused = _template_values(payload, but=tpl.id)
+            if refused:
+                return refused
+            for field, value in values.items():
+                setattr(tpl, field, value)
+            tpl.revision += 1
+            tpl.save(update_fields=[*values, "revision"])
+    except IntegrityError:
+        return _name_taken()
+    _log_template(request, "update", tpl)
+    return _template_answer(tpl, request)
+
+
+@login_required(login_url="login")
+@require_POST
+def tw_slot_template_delete_view(request: HttpRequest, template_id: int) -> JsonResponse:
+    """Delete a saved list. Timetables generated with it stay as they are."""
+    deny = _require_general_advisor(request)
+    if deny:
+        return deny
+    payload, err = _safe_json(request)
+    if err:
+        return err
+    with transaction.atomic():
+        tpl = _template_to_change(request, template_id, payload)
+        if isinstance(tpl, JsonResponse):
+            return tpl
+        tpl.delete()
+    tpl.id = template_id
+    _log_template(request, "delete", tpl)
+    return _ok({"deleted": template_id})
 
 
 # ── V2 Optimiser ────────────────────────────────────────────────

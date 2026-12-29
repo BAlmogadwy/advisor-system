@@ -131,7 +131,7 @@ def test_the_page_carries_the_defaults_the_dialog_starts_from(generate):
     http, _, _ = generate
     page = http.get("/timetable-workspace/").content.decode()
     assert 'id="twGenDefaultSlots"' in page
-    assert 'name="twGenSlots" value="custom"' in page
+    assert "js/timetable-generate-times.js" in page
     payload = page.split('id="twGenDefaultSlots" type="application/json">', 1)[1].split(
         "</script>"
     )[0]
