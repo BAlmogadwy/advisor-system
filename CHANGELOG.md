@@ -16,7 +16,7 @@ and how each change was checked. How a change gets online is in
   S-number is made only for a course that has fewer sections than planned. A course with the
   ordinary numbers S1, S2, S3 gets the numbers it always got. Two things differ there. A rebuild
   brings back the sections that stood on the boards, and no longer one that was taken off instead.
-  And a section that is locked on the board of another term is not placed a second time.
+  And a section that is locked on one board is not placed a second time on another.
 
 ## 29 December 2026
 

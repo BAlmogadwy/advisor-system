@@ -441,7 +441,8 @@ def test_a_new_number_is_never_the_name_of_a_section_another_owner_placed(flags)
     [
         pytest.param({"here": ["M22"], "off": ["M21"]}, 3, {"M21", "S1"}, id="its own, a new one"),
         pytest.param({"here": ["M4"], "off": ["M3"]}, 1, set(), id="none to place"),
-        # On the other term's board; the board of the course's own term counts what stands on it.
+        # On the other term's board, not locked: the course's own board does not count it, as it
+        # never did, and places one more than are planned.
         pytest.param({"here": ["M2"], "later": ["M3"], "off": ["M1"]}, 2, {"M1"}, id="elsewhere"),
         pytest.param({"here": ["M4"], "college": ["S1"]}, 3, {"S2", "S3"}, id="a college section"),
         pytest.param({"twin": ["M5"], "off": ["M1"]}, 1, {"M1"}, id="two boards of one term"),
@@ -812,8 +813,9 @@ def test_section_numbers_are_made_in_one_place() -> None:
 
 
 def test_the_pages_take_the_names_from_the_server() -> None:
-    """``next_section_labels``. A number of the page's own is only for an answer without it, in
-    ``freeSectionLabels`` and in the split view's ``createPayloadFromBudgetRow``."""
+    """``next_section_labels``. A number of the page's own is only for an answer without the names,
+    in ``usedSectionLabels``, ``freeSectionLabels`` and the split view's
+    ``createPayloadFromBudgetRow``."""
     made = re.compile(r"""(?<![A-Za-z0-9])S\$\{|(['"])S\1\s*\+""")
     found = {
         path.name: len(made.findall(path.read_text(encoding="utf-8")))

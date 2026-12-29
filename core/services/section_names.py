@@ -20,8 +20,8 @@ workspace pages read, and the refusal of a name in use. In this order:
 A course whose sections are S1..Sn, none missing between, gets the first
 S-numbers its board does not hold, as it did before there was a rule for other
 names. Two things differ: a rebuild brings back the sections that stood there, not
-the lowest numbers, and a section that is locked on another term's board is not
-placed a second time.
+the lowest numbers, and a section that is locked on another board is not placed a
+second time.
 """
 
 from __future__ import annotations
@@ -121,10 +121,11 @@ def names_to_place(
 
     As many as are planned, less those that stand on the board, less those that
     are locked on another one: a locked section stays where it is, and placed
-    here as well it would meet at two times of the week. One that is not locked
-    there does not count, the board of the course's own term gets its copy of it
-    (``timetable_autoplace.aligning_shared_section_days``). Without a board
-    (None) the question is for the timetable as a whole.
+    here as well it would meet at two times of the week. One that stands on
+    another board without a lock is not counted, as it never was: this board gets
+    the course's next names all the same, be it a copy of that section
+    (``timetable_autoplace.aligning_shared_section_days``) or another one.
+    Without a board (None) the question is for the timetable as a whole.
 
     The placers ask this for the board they fill (:func:`board_names_to_place`),
     and before them the teacher step, to keep a teacher free for each: both

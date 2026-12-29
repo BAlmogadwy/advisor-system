@@ -510,7 +510,7 @@
   M10). Only then does it make new ones, with the first S-numbers that no section of the course
   has. A rebuild notes the names on the boards before it empties them, and brings back those
   sections before any other. The same file says how many a board still gets: as many as are
-  planned, less those that stand on it, less those that are locked on the board of another term.
+  planned, less those that stand on it, less those that are locked on another board.
 - **Status:** Accepted
 - **Date:** 2026-12-29
 - **Rationale:** The engines took a course's sections for S1 to S<planned>. The registrar calls
@@ -519,13 +519,17 @@
   rebuild placed the made-up ones and left the real ones empty.
 - **Consequences:** For a course whose sections are S1 to Sn, none missing between, a board places
   the numbers it always placed. Two things differ. A rebuild brings back the sections that stood on
-  the boards, not the lowest numbers. And a section that is locked on another term's board is no
-  longer placed a second time, at another hour of the week. One that stands there without a lock
-  still gets its copy on the board of the course's own term, as before. The teacher step asks the
-  same function as the placers, board by board. So it keeps a teacher free for each section that
-  they will place, and no longer for one that nobody will. Whoever needs the name of a section that
-  is not placed yet asks the rule or reads `next_section_labels`, and nobody reads a number out of a
-  name. `tests/test_section_names.py` fails for new Python code, or a new line of a page's script,
-  that makes an S-number. A section that was taken off the boards comes back with the next run while
-  the plan still counts it, now under its own name: to leave it out, lower the planned number of its
+  the boards, not the lowest numbers. And a section that is locked on another board is no longer
+  placed a second time, at another hour of the week. One that stands on another board without a lock
+  is still not counted, as before: the course's own board gets a copy of it or another section, so
+  the course can have more on the boards than planned. Counting over the whole timetable would end
+  that, but it changes what every rebuild does, and is a decision of its own. The teacher step asks
+  the same function as the placers, board by board. So it keeps a teacher free for each section that
+  they are going to place, and no longer for every number up to the planned one. It also keeps one
+  free for a planned section that only a person can place, because its term has no board or no time
+  is possible for it. Whoever needs the name of a section that is not placed yet asks the rule or
+  reads `next_section_labels`, and nobody reads a number out of a name.
+  `tests/test_section_names.py` fails for new Python code, or a new line of a page's script, that
+  makes an S-number. A section that was taken off the boards comes back with the next run while the
+  plan still counts it, now under its own name: to leave it out, lower the planned number of its
   course.
