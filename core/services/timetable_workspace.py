@@ -3389,7 +3389,7 @@ def assert_section_label_free(
         raise SectionLabelInUse(
             course_code=str(course_code or course_key).strip().upper(),
             label=wanted,
-            next_free=next_section_names(1, in_use=holders, others=own)[0],
+            next_free=next_section_names(1, in_use=holders, own=own)[0],
         )
 
 
@@ -5702,7 +5702,7 @@ def compute_scenario_budget(
                 "next_section_labels": next_section_names(
                     max(1, b.planned_sections - used),
                     in_use=used_sections.get(key, ()),
-                    others=own_names.get(normalise_section_label(key), ()),
+                    own=own_names.get(normalise_section_label(key), ()),
                 ),
                 "remaining_sections": max(0, b.planned_sections - used),
                 "boards_using": sorted(board_usage.get(key, set())),

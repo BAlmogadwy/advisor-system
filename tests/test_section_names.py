@@ -16,7 +16,8 @@ from __future__ import annotations
 
 import ast
 import re
-from itertools import combinations, pairwise
+from contextlib import nullcontext
+from itertools import pairwise, product
 from pathlib import Path
 
 import pytest
@@ -33,7 +34,8 @@ from core.models import (
 )
 from core.services import section_teacher_assignment as sta
 from core.services.course_identity import planner_course_key
-from core.services.timetable_autoplace import auto_place_scenario, free_section_labels
+from core.services.section_names import board_names_to_place
+from core.services.timetable_autoplace import auto_place_scenario
 from core.services.timetable_workspace import compute_scenario_budget
 from tests.one_teacher_support import (
     FLAG_ON,
@@ -102,6 +104,23 @@ def _timetable(placed=(), *, off=(), planned, locked=(), other_term=()):
     return sc, board, key
 
 
+def _college(board, key, name) -> TermSection:
+    """A section of the college's list on ``board``: it belongs to no timetable."""
+    ts = TermSection.objects.create(
+        scenario=None,
+        academic_year="1448",
+        term="2",
+        course_key=key,
+        course_code="AI201",
+        course_number="AI201",
+        course_name="ML",
+        section=name,
+        source_tag="registrar",
+    )
+    place(board, ts, [("THU", "08:00", "09:15")])
+    return ts
+
+
 def _listed(sc) -> list[str]:
     """The sections the teacher step sees, in its own order."""
     return [slot.label for slot in sta.load_assignment(sc.id).slots]
@@ -137,11 +156,14 @@ def _rename(sc, to) -> None:
 
 
 @pytest.mark.parametrize(
-    ("count", "in_use", "timetabled", "others", "expected"),
+    ("count", "in_use", "kept", "own", "expected"),
     [
         pytest.param(2, ["S1"], [], [], ["S2", "S3"], id="nothing of its own: new numbers"),
         pytest.param(2, ["M26"], [], ["S4", "M27"], ["M27", "S4"], id="its own before a new one"),
-        pytest.param(1, ["M26"], ["M31"], ["M27"], ["M31"], id="in the timetable before taken off"),
+        pytest.param(1, ["S1"], [], ["S1", "S7"], ["S7"], id="a number left over before a new one"),
+        pytest.param(
+            1, ["M26"], ["M31"], ["M27"], ["M31"], id="a rebuild brings back its own first"
+        ),
         pytest.param(3, ["M26"], [], ["M27"], ["M27", "S1", "S2"], id="its own, then new ones"),
         pytest.param(2, [], [], ["M10", "M2", "M3"], ["M2", "M3"], id="M2 before M10"),
         pytest.param(2, ["S1"], [], ["S1", "S3"], ["S2", "S3"], id="a new number fills the gap"),
@@ -152,31 +174,100 @@ def _rename(sc, to) -> None:
         pytest.param(-1, ["S1"], ["S2"], ["S3"], [], id="more placed than planned"),
     ],
 )
-def test_the_next_names_of_a_course(count, in_use, timetabled, others, expected) -> None:
+def test_the_next_names_of_a_course(count, in_use, kept, own, expected) -> None:
     from core.services.section_names import next_section_names
 
-    assert (
-        next_section_names(count, in_use=in_use, timetabled=timetabled, others=others) == expected
-    )
+    assert next_section_names(count, in_use=in_use, kept=kept, own=own) == expected
 
 
-def test_a_course_with_numbered_sections_keeps_the_numbers_it_always_had() -> None:
-    """The rule before this one was "the first S-numbers the board does not hold". For a
-    course whose sections are S1..Sn it still is, whatever stands on the board."""
-    from core.services.section_names import first_free_section_labels, next_section_names
+HERE, ELSEWHERE = 1, 2
 
-    compared = 0
-    for made in range(6):
-        own = [f"S{n}" for n in range(1, made + 1)]
-        for held in range(made + 1):
-            for on_board in combinations(own, held):
-                for planned in range(made, made + 3):
-                    count = planned - held
-                    assert next_section_names(
-                        count, in_use=on_board, others=own
-                    ) == first_free_section_labels(on_board, count)
-                    compared += 1
-    assert compared > 150
+
+@pytest.mark.parametrize(
+    ("placed", "expected"),
+    [
+        pytest.param([], ["M1", "M2", "M3"], id="nothing stands"),
+        pytest.param([(HERE, 7, True, False, "M2")], ["M1", "M3"], id="on this board"),
+        pytest.param(
+            [(ELSEWHERE, 7, True, False, "M2")], ["M1", "M2", "M3"], id="on another, it can move"
+        ),
+        pytest.param([(ELSEWHERE, 7, True, True, "M2")], ["M1", "M3"], id="on another, locked"),
+        pytest.param(
+            [(ELSEWHERE, 7, True, False, "M2"), (ELSEWHERE, 7, True, True, "M2")],
+            ["M1", "M3"],
+            id="one of its meetings is locked",
+        ),
+        pytest.param(
+            [(HERE, 7, True, False, "M2"), (ELSEWHERE, 7, True, True, "M2")],
+            ["M1", "M3"],
+            id="on both: one section",
+        ),
+        # Not one this timetable places by its name: it cannot be M2, and M2 is not free.
+        pytest.param(
+            [(ELSEWHERE, 7, False, False, "M2")], ["M1", "M3", "S1"], id="another owner's"
+        ),
+        pytest.param(
+            [(ELSEWHERE, 7, False, True, "M2")], ["M1", "M3"], id="another owner's, locked"
+        ),
+        pytest.param(
+            [(HERE, 7, True, False, "M2"), (HERE, 8, False, False, "M2")],
+            ["M1"],
+            id="two sections of one name",
+        ),
+    ],
+)
+def test_the_names_a_board_places(placed, expected) -> None:
+    """Three are planned, and the course has M1, M2 and M3."""
+    from core.services.section_names import Placed, names_to_place
+
+    own = ["M1", "M2", "M3"]
+
+    assert names_to_place(3, HERE, [Placed(*row) for row in placed], own=own) == expected
+
+
+def test_without_a_board_the_whole_timetable_is_asked() -> None:
+    from core.services.section_names import Placed, names_to_place
+
+    placed = [Placed(HERE, 7, True, False, "M2"), Placed(ELSEWHERE, 8, True, False, "M3")]
+
+    assert names_to_place(3, None, placed, own=["M1", "M2", "M3"]) == ["M1"]
+
+
+@pytest.mark.django_db
+def test_a_course_with_numbered_sections_keeps_the_numbers_it_always_had(flags) -> None:
+    """The rule before this one: a board places "the first S-numbers it does not hold", and the
+    teacher step listed S1..S<planned> beside what stands. For a course whose sections are
+    S1..Sn, none of them locked, the placers still say so, wherever each section stands; the
+    teacher step too, unless a number above the plan stands on the board, for then it listed
+    one that nobody places."""
+    from core.services.section_names import first_free_section_labels
+
+    sc, board, key = _timetable(planned=0)
+    later = DeliveryBoard.objects.get(scenario=sc, label="Term 4")
+    compared = same_list = 0
+    for made in range(4):
+        if made:
+            section(sc, key, f"S{made}")
+        own = list(TermSection.objects.filter(scenario=sc).order_by("section"))
+        for boards in product((board, later, None), repeat=made):
+            SectionPlacement.objects.filter(board__scenario=sc).delete()
+            for ts, on, week in zip(own, boards, _weeks(), strict=False):
+                if on is not None:
+                    place(on, ts, week)
+            here = [ts.section for ts, on in zip(own, boards, strict=True) if on == board]
+            for planned in range(made + 2):
+                rows = ScenarioSectionBudget.objects.filter(scenario=sc, course_key=key)
+                rows.update(planned_sections=planned)
+                count = max(planned - len(here), 0)
+                names = board_names_to_place(board, key, planned)
+                assert names == first_free_section_labels(here, count)
+                before = {f"S{n + 1}" for n in range(planned)} | _placed(sc)
+                assert set(_listed(sc)) <= before
+                if all(int(name[1:]) <= planned for name in here):
+                    assert set(_listed(sc)) == before
+                    same_list += 1
+                compared += 1
+    assert (compared, same_list) == (182, 130)
 
 
 # ── The teacher step ──────────────────────────────────────────────────────
@@ -242,9 +333,11 @@ def test_english_sections_without_a_full_week_are_listed_and_counted(flags) -> N
 
 @pytest.mark.django_db
 def test_a_layout_in_memory_is_listed_by_its_own_sections(flags) -> None:
+    """The winner of a rebuild, before it is stored: it lacks M9, which stood on the boards.
+    M8 stood on none."""
+    from core.services.section_names import keeping_section_names
     from core.services.timetable_optimizer_v2 import build_section_states_for_scenario
 
-    # M9 is on the stored boards and not in the layout; M8 is on no board at all.
     sc, _board, key = _timetable(["M4", "M9", "M10"], off=["M8"], planned=3)
     without_m9 = [
         state
@@ -252,13 +345,27 @@ def test_a_layout_in_memory_is_listed_by_its_own_sections(flags) -> None:
         if state.section_id != f"{key}_M9"
     ]
 
-    slots = sta.collect_slots(sc.id, sections=without_m9)
+    with keeping_section_names(sc.id):
+        slots = sta.collect_slots(sc.id, sections=without_m9)
 
     assert [(slot.label, slot.placed) for slot in slots] == [
         ("M4", True),
         ("M9", False),
         ("M10", True),
     ]
+
+
+@pytest.mark.django_db
+def test_a_section_only_the_layout_has_is_one_of_the_planned(flags) -> None:
+    from core.services.timetable_optimizer_v2 import build_section_states_for_scenario
+
+    sc, _board, key = _timetable(["M4", "M9"], off=["M8"], planned=2)
+    layout = build_section_states_for_scenario(sc.id)
+    unplace(TermSection.objects.get(scenario=sc, course_key=key, section="M9"))
+
+    slots = sta.collect_slots(sc.id, sections=layout)
+
+    assert [(slot.label, slot.placed) for slot in slots] == [("M4", True), ("M9", True)]
 
 
 # ── One name for a section that is still to be placed ─────────────────────
@@ -273,13 +380,13 @@ def test_every_reader_names_the_missing_section_the_same_way(flags) -> None:
     sc, board, key = _timetable(["M22", "M23"], off=["S4"], planned=4)
 
     assert _listed(sc) == ["M22", "M23", "S1", "S4"]
-    assert free_section_labels(board, key, 2) == ["S1", "S4"]
+    assert board_names_to_place(board, key, 4) == ["S1", "S4"]
     assert _row(sc, key)["next_section_labels"] == ["S1", "S4"]
 
     TermSection.objects.filter(scenario=sc, section="S4").update(section="M21")
 
     assert _listed(sc) == ["M21", "M22", "M23", "S1"]
-    assert free_section_labels(board, key, 1) == ["M21"]
+    assert board_names_to_place(board, key, 3) == ["M21"]
     assert _row(sc, key)["next_section_labels"] == ["M21", "S1"]
     with pytest.raises(SectionLabelInUse) as refused:
         assert_section_label_free(sc.id, course_key=key, course_code="AI201", label="m22")
@@ -300,14 +407,19 @@ def test_a_course_placed_in_full_still_names_one_more(flags) -> None:
 def test_a_section_on_another_terms_board_is_named_the_same_way_whatever_its_name(flags) -> None:
     """One section of the course stands on the next term's board. The board of the
     course's own term takes that one and the one on no board, as it always did;
-    a new number beside them would be a section too many."""
+    a new number beside them would be a section too many. Once it is locked there
+    it is not placed a second time."""
     sc, board, key = _timetable(["S2"], other_term=["S3"], off=["S1"], planned=3)
-    assert free_section_labels(board, key, 2) == ["S1", "S3"]
+    assert board_names_to_place(board, key, 3) == ["S1", "S3"]
 
     for old, new in (("S2", "M4"), ("S3", "M3")):
         TermSection.objects.filter(scenario=sc, section=old).update(section=new)
 
-    assert free_section_labels(board, key, 2) == ["M3", "S1"]
+    assert board_names_to_place(board, key, 3) == ["M3", "S1"]
+
+    SectionPlacement.objects.filter(term_section__section="M3").update(is_locked=True)
+
+    assert board_names_to_place(board, key, 3) == ["S1"]
 
 
 @pytest.mark.django_db
@@ -315,24 +427,88 @@ def test_a_new_number_is_never_the_name_of_a_section_another_owner_placed(flags)
     """A college section (it belongs to no timetable) stands on the other board as
     S1. This timetable cannot place it by its name, and must not call another S1."""
     sc, board, key = _timetable(["M4"], planned=3)
-    later = DeliveryBoard.objects.get(scenario=sc, label="Term 4")
-    college = TermSection.objects.create(
-        scenario=None,
-        academic_year="1448",
-        term="2",
-        course_key=key,
-        course_code="AI201",
-        course_number="AI201",
-        course_name="ML",
-        section="S1",
-        source_tag="registrar",
-    )
-    place(later, college, [("THU", "08:00", "09:15")])
+    _college(DeliveryBoard.objects.get(scenario=sc, label="Term 4"), key, "S1")
 
-    assert free_section_labels(board, key, 2) == ["S2", "S3"]
+    assert board_names_to_place(board, key, 3) == ["S2", "S3"]
 
 
 # ── The placers ───────────────────────────────────────────────────────────
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("where", "planned", "added"),
+    [
+        pytest.param({"here": ["M22"], "off": ["M21"]}, 3, {"M21", "S1"}, id="its own, a new one"),
+        pytest.param({"here": ["M4"], "off": ["M3"]}, 1, set(), id="none to place"),
+        # On the other term's board; the board of the course's own term counts what stands on it.
+        pytest.param({"here": ["M2"], "later": ["M3"], "off": ["M1"]}, 2, {"M1"}, id="elsewhere"),
+        pytest.param({"here": ["M4"], "college": ["S1"]}, 3, {"S2", "S3"}, id="a college section"),
+        pytest.param({"twin": ["M5"], "off": ["M1"]}, 1, {"M1"}, id="two boards of one term"),
+        pytest.param({"here": ["M5"], "twin": [], "off": ["M1"]}, 1, {"M1"}, id="the other empty"),
+        # Locked on the other term's board: it stays there, and is one of the planned.
+        pytest.param(
+            {"here": ["M4"], "locked": ["M3"], "off": ["M1"]},
+            3,
+            {"M1"},
+            id="locked elsewhere",
+        ),
+        pytest.param(
+            {"locked": ["M3"], "off": ["M1"]}, 1, set(), id="the only one is locked there"
+        ),
+        # In a rebuild what is locked stays, and the others were taken off to be placed again.
+        pytest.param({"kept": ["M1", "M2"]}, 2, {"M1", "M2"}, id="a rebuild"),
+        pytest.param({"kept": ["M2"], "off": ["M1"]}, 1, {"M2"}, id="a rebuild, one taken off"),
+        pytest.param(
+            {"kept": ["M4"], "locked": ["M3"], "off": ["S1"]}, 2, {"M4"}, id="a rebuild, one locked"
+        ),
+    ],
+)
+def test_the_teacher_step_lists_what_the_placers_place(flags, where, planned, added) -> None:
+    """A teacher is kept free for each section that is still to be placed. So before the placers
+    run the teacher step lists what stands and what they are going to place, and nothing else.
+    A locked section is not among those: placed again it would meet at two times of the week."""
+    from core.services.section_names import keeping_section_names
+
+    locked = where.get("locked", ())
+    sc, board, key = _timetable(
+        [*where.get("here", ()), *where.get("kept", ())],
+        other_term=[*where.get("later", ()), *locked],
+        off=where.get("off", ()),
+        planned=planned,
+        locked=locked,
+    )
+    later = DeliveryBoard.objects.get(scenario=sc, label="Term 4")
+    for name in where.get("college", ()):
+        _college(later, key, name)
+    if "twin" in where:
+        twin = DeliveryBoard.objects.create(
+            scenario=sc, label="Term 2 B", nominal_term=board.nominal_term, program="AI"
+        )
+        for name in where["twin"]:
+            place(twin, section(sc, key, name), [("THU", "08:00", "09:15")])
+
+    with keeping_section_names(sc.id) if "kept" in where else nullcontext():
+        for ts in TermSection.objects.filter(scenario=sc, section__in=where.get("kept", ())):
+            unplace(ts)
+        standing, listed = _placed(sc), _listed(sc)
+        auto_place_scenario(sc.id, strategy="compact")
+
+    assert set(listed) == standing | added
+    assert _placed(sc) == set(listed)
+    assert len(listed) == len(set(listed))
+    meetings = SectionPlacement.objects.filter(board__scenario=sc, term_section__section__in=locked)
+    assert meetings.count() == 2 * len(locked)
+
+
+@pytest.mark.django_db
+def test_a_course_whose_term_has_no_board_is_counted_over_the_whole_timetable(flags) -> None:
+    """The placers put such a course on another term's board, and only when nothing of it
+    stands. What is planned beside those that stand is for a person to place, once."""
+    sc, board, _key = _timetable(["M4"], other_term=["M3"], off=["M1", "M2"], planned=3)
+    DeliveryBoard.objects.filter(pk=board.pk).update(nominal_term=6)
+
+    assert _listed(sc) == ["M1", "M3", "M4"]
 
 
 @pytest.mark.django_db
@@ -356,6 +532,21 @@ def test_the_board_solver_places_sections_with_any_name(flags) -> None:
     persist_solver_result(board.id, result)
 
     assert _names(sc, key) == {"M27", "M2A", "GROUP B"}
+
+
+@pytest.mark.django_db
+def test_the_board_solver_leaves_a_section_locked_elsewhere_where_it_is(flags) -> None:
+    from core.services.timetable_solver import solve_board, solve_board_with_hints
+
+    _sc, board, _key = _timetable(
+        ["M4"], other_term=["M3"], locked=["M3"], off=["M1", "M2"], planned=3
+    )
+
+    for result in (
+        solve_board(board.id, time_limit_seconds=5),
+        solve_board_with_hints(board.id, [], time_limit_seconds=5),
+    ):
+        assert [row["section"] for row in result["placements"]] == ["M1"]
 
 
 @pytest.mark.django_db
@@ -524,13 +715,13 @@ def test_the_names_a_rebuild_keeps_are_those_it_began_with(flags) -> None:
 
     with keeping_section_names(sc.id):
         SectionPlacement.objects.filter(board=board).delete()
-        assert free_section_labels(board, key, 2) == ["M30", "M31"]
+        assert board_names_to_place(board, key, 2) == ["M30", "M31"]
         with keeping_section_names(sc.id):  # a step inside opens it again: still the first
-            assert free_section_labels(board, key, 2) == ["M30", "M31"]
+            assert board_names_to_place(board, key, 2) == ["M30", "M31"]
         assert _listed(sc) == ["M30", "M31"]
         assert not kept_section_names(other.id, key)
     assert not kept_section_names(sc.id, key)
-    assert free_section_labels(board, key, 2) == ["M29", "M30"]
+    assert board_names_to_place(board, key, 2) == ["M29", "M30"]
 
 
 # ── Nobody else makes up numbers ──────────────────────────────────────────
@@ -618,3 +809,18 @@ def test_section_numbers_are_made_in_one_place() -> None:
     }
 
     assert found == set(NUMBERS)
+
+
+def test_the_pages_take_the_names_from_the_server() -> None:
+    """``next_section_labels``. A number of the page's own is only for an answer without it, in
+    ``freeSectionLabels`` and in the split view's ``createPayloadFromBudgetRow``."""
+    made = re.compile(r"""(?<![A-Za-z0-9])S\$\{|(['"])S\1\s*\+""")
+    found = {
+        path.name: len(made.findall(path.read_text(encoding="utf-8")))
+        for path in sorted((ROOT / "static" / "js").rglob("*.js"))
+    }
+
+    assert {name: number for name, number in found.items() if number} == {
+        "page-timetable-workspace.js": 3,
+        "page-timetable-workspace-split.js": 2,
+    }

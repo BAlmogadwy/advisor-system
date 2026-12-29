@@ -8,27 +8,31 @@ ones it has, never "S1 to S<planned>".
 
 One rule (:func:`next_section_names`) names the sections a course still has to
 get, for everyone who needs their names before they stand on a board: the
-placers, the teacher step, the budget rows both workspace pages read, and the
-refusal of a name in use. In this order:
+placers and the teacher step (:func:`names_to_place`), the budget rows both
+workspace pages read, and the refusal of a name in use. In this order:
 
-1. the course's sections that are part of the timetable: those the rebuild under
-   way took off its boards (:func:`keeping_section_names`), and those on another
-   board than the one asked about;
-2. its other sections, which are on no board: somebody took them off;
+1. in a rebuild, the sections that stood on the boards when it began
+   (:func:`keeping_section_names`);
+2. the course's other own sections, those that somebody took off the boards among
+   them;
 3. only then new ones, called by the first S-numbers no section of it has.
 
-A course whose sections are S1..Sn gets the first S-numbers its board does not
-hold, as it did before there was a rule for other names.
+A course whose sections are S1..Sn, none missing between, gets the first
+S-numbers its board does not hold, as it did before there was a rule for other
+names. Two things differ: a rebuild brings back the sections that stood there, not
+the lowest numbers, and a section that is locked on another term's board is not
+placed a second time.
 """
 
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Iterable, Iterator
+from collections.abc import Collection, Iterable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
+from typing import NamedTuple
 
-from core.models import SectionPlacement
+from core.models import DeliveryBoard, SectionPlacement, TermSection
 from core.services.natural_order import natural_key
 
 #: The rebuild under way: its scenario, and the names each course had on the boards.
@@ -71,27 +75,105 @@ def next_section_names(
     count: int,
     *,
     in_use: Iterable[str],
-    timetabled: Iterable[str] = (),
-    others: Iterable[str] = (),
+    kept: Iterable[str] = (),
+    own: Iterable[str] = (),
 ) -> list[str]:
     """The names of the ``count`` sections a course gets next, in natural order.
 
     ``in_use`` are the names that are taken where the question is asked (a board,
-    or the whole timetable). ``timetabled`` and ``others`` are the course's own
-    sections, first those that are part of the timetable (see the module's rule).
-    A name may stand in more than one of the three.
+    or the whole timetable), ``kept`` those a rebuild brings back
+    (:func:`kept_section_names`), ``own`` all sections of the course in this
+    timetable, on a board or not. A name may stand in more than one of the three.
     """
-    wanted = max(count, 0)
+    if count <= 0:
+        return []
     taken = {normalise_section_label(name) for name in in_use}
     names: list[str] = []
-    for own in (timetabled, others):
-        for name in sorted(own, key=lambda name: (natural_key(name), name)):
+    for group in (kept, own):
+        for name in sorted(group, key=lambda name: (natural_key(name), name)):
             label = normalise_section_label(name)
             if label and label not in taken:
                 taken.add(label)
                 names.append(name)
-    names += first_free_section_labels(taken, wanted - len(names))
-    return sorted(names[:wanted], key=natural_key)
+    names += first_free_section_labels(taken, count - len(names))
+    return sorted(names[:count], key=natural_key)
+
+
+class Placed(NamedTuple):
+    """A section of a course on a board of its timetable."""
+
+    board_id: int | None
+    section_id: object
+    own: bool  # the timetable's own; another owner's is placed as it is, never by its name
+    locked: bool
+    name: str
+
+
+def names_to_place(
+    planned: int,
+    board_id: int | None,
+    placed: Collection[Placed],
+    *,
+    kept: Iterable[str] = (),
+    own: Iterable[str] = (),
+) -> list[str]:
+    """The names of the sections of a course that a board places next.
+
+    As many as are planned, less those that stand on the board, less those that
+    are locked on another one: a locked section stays where it is, and placed
+    here as well it would meet at two times of the week. One that is not locked
+    there does not count, the board of the course's own term gets its copy of it
+    (``timetable_autoplace.aligning_shared_section_days``). Without a board
+    (None) the question is for the timetable as a whole.
+
+    The placers ask this for the board they fill (:func:`board_names_to_place`),
+    and before them the teacher step, to keep a teacher free for each: both
+    have to mean the same sections.
+
+    Numbering on from how many are placed (``already + 1``) collides when the
+    kept ones are not S1..Sn: with S2 alone locked it named the new sections S2
+    and S3, so every pass of a full rebuild added another meeting pattern to the
+    locked S2 (18 meetings after eight passes) and S1 was never placed
+    (scenario 52, STAT103).
+    """
+    settled = {
+        p.section_id for p in placed if board_id is None or p.locked or p.board_id == board_id
+    }
+    return next_section_names(
+        planned - len(settled),
+        in_use=[p.name for p in placed if p.section_id in settled or not p.own],
+        kept=kept,
+        own=own,
+    )
+
+
+def board_names_to_place(board: DeliveryBoard, course_key: str, planned: int) -> list[str]:
+    """:func:`names_to_place` for ``board`` as it is stored now."""
+    scenario_id = board.scenario_id
+    rows = (
+        SectionPlacement.objects.filter(
+            board__scenario_id=scenario_id, term_section__course_key=course_key
+        )
+        .values_list(
+            "board_id",
+            "term_section_id",
+            "term_section__scenario_id",
+            "is_locked",
+            "term_section__section",
+        )
+        .distinct()
+    )
+    own = TermSection.objects.filter(scenario_id=scenario_id, course_key=course_key)
+    return names_to_place(
+        planned,
+        board.pk,
+        [
+            Placed(on, pk, owner == scenario_id, locked, name)
+            for on, pk, owner, locked, name in rows
+        ],
+        kept=kept_section_names(scenario_id, course_key),
+        own=own.values_list("section", flat=True),
+    )
 
 
 @contextmanager

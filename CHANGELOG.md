@@ -13,8 +13,10 @@ and how each change was checked. How a change gets online is in
   S2 and so on. Beside sections with other names it counted as many that do not exist, charged
   teachers for some of them, and a rebuild placed those instead of the real ones. Now "Optimise",
   a rebuild and the list of what is still to be placed use the names that the sections have. A new
-  S-number is made only for a course that has fewer sections than planned. Timetables with ordinary
-  numbers get what they got before.
+  S-number is made only for a course that has fewer sections than planned. A course with the
+  ordinary numbers S1, S2, S3 gets the numbers it always got. Two things differ there. A rebuild
+  brings back the sections that stood on the boards, and no longer one that was taken off instead.
+  And a section that is locked on the board of another term is not placed a second time.
 
 ## 29 December 2026
 

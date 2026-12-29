@@ -37,6 +37,7 @@ from core.services.cpsat_resources import (
     tighter_model_limit,
 )
 from core.services.instructor_availability import EMPTY_AVAILABILITY
+from core.services.section_names import board_names_to_place
 from core.services.section_source_tags import AUTO_SECTION_SOURCE_TAG
 from core.services.timetable_autoplace import (
     DEFAULT_LAB_SLOTS,
@@ -47,7 +48,6 @@ from core.services.timetable_autoplace import (
     _time_mask,
     availability_complete_options,
     availability_section_options,
-    free_section_labels,
     get_meeting_pattern,
     placeable_slots,
 )
@@ -601,7 +601,7 @@ def _board_fixed_locked_meetings(board) -> list[dict]:
     Flag-gated by ``TIMETABLE_ENFORCE_LOCKS`` — returns ``[]`` when off so the
     model is byte-identical to the pre-lock build. Each entry is
     ``{course_code(key), day_idx, mask}``. Locked sections are excluded from the
-    decision ``sections`` via the already-count, so these records add their
+    decision ``sections`` (``board_names_to_place``), so these records add their
     occupancy back into the model as constants.
     """
     from core.services.timetable_validation import is_lock_enforcement_enabled
@@ -740,14 +740,8 @@ def solve_board(
             if policy is not None
             else None
         )
-        already = (
-            SectionPlacement.objects.filter(board=board, term_section__course_key=code)
-            .values("term_section_id")
-            .distinct()
-            .count()
-        )
-        to_place = max(0, budget.planned_sections - already)
-        for position, label in enumerate(free_section_labels(board, code, to_place)):
+        labels = board_names_to_place(board, code, budget.planned_sections)
+        for position, label in enumerate(labels):
             sections.append(
                 {
                     "code": code,
@@ -931,7 +925,7 @@ def solve_board(
     penalties.extend(student_overlap_penalties)
 
     # Reserve locked-section occupancy (flag-gated). Locked sections are not in
-    # `sections` (excluded by the already-count), so add their occupancy back:
+    # `sections` (``board_names_to_place``), so add their occupancy back:
     # same-course siblings cannot overlap a locked section (HARD); cross-course
     # sections are softly pushed off its slot (SOFT).
     _add_locked_reservations(
@@ -1379,14 +1373,8 @@ def solve_board_with_hints(
             if policy is not None
             else None
         )
-        already = (
-            SectionPlacement.objects.filter(board=board, term_section__course_key=code)
-            .values("term_section_id")
-            .distinct()
-            .count()
-        )
-        to_place = max(0, budget.planned_sections - already)
-        for position, label in enumerate(free_section_labels(board, code, to_place)):
+        labels = board_names_to_place(board, code, budget.planned_sections)
+        for position, label in enumerate(labels):
             sections.append(
                 {
                     "code": code,
