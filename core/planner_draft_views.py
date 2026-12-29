@@ -37,6 +37,7 @@ from .advisor_http import json_body as _body
 from .advisor_http import over_budget as _over_budget
 from .advisor_http import student_principal as _principal
 from .services.access.refusals import in_language
+from .services.course_need_page import in_planner
 from .services.open_sections import OpenSections
 from .services.planner_drafts import (
     ConfirmationRequired,
@@ -180,6 +181,7 @@ def _workspace_json(
     outlook: dict[str, Any],
     names: dict[str, str],
     seats_on: date | None,
+    needs: dict[str, dict[str, str]],
     *,
     prefer_arabic_names: bool = False,
 ) -> dict[str, Any]:
@@ -238,6 +240,8 @@ def _workspace_json(
         # The day the free seats are from, None while nothing is known of them. That one is
         # there for the student is for the university portal to say.
         "seats_on": seats_on.isoformat() if seats_on else None,
+        # For a course with no seat left: the link to where the student says that they need it.
+        "needs": needs,
         "section_catalog_term_known": True,
         "clash_check_scope": "recorded_complete_meeting_times",
         "workspace_persistence": "temporary_draft",
@@ -459,6 +463,7 @@ def _draft_json(draft: Any, *, prefer_arabic_names: bool = False) -> dict[str, A
             outlook,
             names,
             open_to.seats_on,
+            in_planner(plan, courses, open_to, "ar" if prefer_arabic_names else "en"),
             prefer_arabic_names=prefer_arabic_names,
         ),
         "request": _request_json(draft, plan.program, prefer_arabic=prefer_arabic_names),

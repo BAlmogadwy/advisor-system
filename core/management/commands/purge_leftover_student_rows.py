@@ -1,4 +1,4 @@
-"""Remove scenario rows whose student is no longer on the roster. Dry-run unless --apply."""
+"""Remove rows whose student is no longer on the roster. Dry-run unless --apply."""
 
 from __future__ import annotations
 
@@ -7,11 +7,14 @@ from typing import Any
 from django.core.management.base import BaseCommand
 from django.db import transaction
 
-from core.services.student_scenario_rows import SCENARIO_STUDENT_TABLES, leftover_rows
+from core.services.student_scenario_rows import LOOSE_STUDENT_TABLES, leftover_rows
 
 
 class Command(BaseCommand):
-    help = "Delete scenario rows of students who are not on the roster. Dry-run unless --apply."
+    help = (
+        "Delete rows of scenarios and of needed courses whose student is not on the roster. "
+        "Dry-run unless --apply."
+    )
 
     def add_arguments(self, parser: Any) -> None:
         parser.add_argument(
@@ -23,7 +26,7 @@ class Command(BaseCommand):
     def handle(self, *args: Any, **options: Any) -> None:
         apply = options["apply"]
         with transaction.atomic():
-            for name in SCENARIO_STUDENT_TABLES:
+            for name in LOOSE_STUDENT_TABLES:
                 rows = leftover_rows(name)
                 students = rows.values("student_id").distinct().count()
                 count = rows.delete()[0] if apply else rows.count()

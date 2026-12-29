@@ -1,7 +1,8 @@
 {% comment %}
   What students ask for, in the main numbers, for whoever is in charge of programmes. Built by
   core.services.timetable_request_demand_page.first_page. A number opens the very requests that it
-  counted, and the line under them the course that needs seats most.
+  counted, and the lines under them the course that needs seats most and the one in which the most
+  students find none.
 {% endcomment %}
       <section class="dcc-panel dcc-asks" id="dccAsks" aria-labelledby="dccAsksTitle">
         <div class="dcc-panel-head">
@@ -24,6 +25,7 @@
           {% endfor %}
         </div>
         {% if asks.say %}<p class="dcc-asks-line is-first" id="dccAsksFirst">{{ asks.say }}</p>{% endif %}
+        {% if asks.needed %}<p class="dcc-asks-line is-first" id="dccAsksNeeded">{{ asks.needed }}</p>{% endif %}
         {% if asks.never %}<p class="dcc-asks-line" id="dccAsksNever">{{ asks.never }}</p>{% endif %}
         {% if asks.seats %}<p class="dcc-asks-line" id="dccAsksSeats">{{ asks.seats }}{% if asks.seats_missing %}{% if can_db_admin or nav_import %} <a href="{% url 'sections_import_page' %}">{{ asks.t.upload_seats }}</a>{% endif %}{% endif %}</p>{% endif %}
         {% endif %}

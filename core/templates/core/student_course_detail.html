@@ -3,7 +3,7 @@
 
 {% block title %}{{ detail.course_code }}{% endblock %}
 
-{% block extra_css %}<link rel="stylesheet" href="{% static 'css/course-sections.css' %}?v=1">{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/course-sections.css' %}?v=2">{% endblock %}
 
 {% block page_heading %}{% if refusal %}{% if LANGUAGE_CODE == 'ar' %}المقرر{% else %}Course{% endif %}{% else %}{{ detail.course_code }}{% if detail.course_name %} — {{ detail.course_name }}{% endif %}{% endif %}{% endblock %}
 
@@ -36,6 +36,7 @@
         {% if LANGUAGE_CODE == 'ar' %}الثواني المتبقية قبل إمكان إعادة المحاولة: <span dir="ltr">{{ retry_after }}</span>.{% else %}You can try again in {{ retry_after }} seconds.{% endif %}
       </p>
     {% endif %}
+    {% if back %}<p class="cs-note"><a href="{{ back.url }}">{{ back.label }}</a></p>{% endif %}
   </section>
 
 {% elif detail.kind == "NOT_IN_PLAN" %}
@@ -121,6 +122,18 @@
     {% endif %}
     {% if sections.open_request %}<p class="cs-note" id="cdOpenRequest">{{ sections.open_request.text }} <a href="{% url 'student_timetable_request' sections.open_request.reference %}">{{ sections.open_request.link }}</a></p>{% endif %}
     {% if sections.after_passing %}<p class="cs-note" id="cdAfterPassing">{{ sections.after_passing }}</p>{% endif %}
+    {% if need %}
+    <div class="cs-need" id="cdNeed" data-state="{{ need.state }}">
+      {% if need.first %}<p><strong>{{ need.first }}</strong></p>{% endif %}
+      {% for line in need.lines %}<p>{{ line }}</p>{% endfor %}
+      {% if need.button %}
+      <form method="post" action="{% if need.state == 'said' %}{% url 'student_course_need_back' detail.course_code %}{% else %}{% url 'student_course_need' detail.course_code %}{% endif %}">
+        {% csrf_token %}
+        <button type="submit" class="btn {% if need.sure %} btn-primary {% else %} btn-outline-secondary {% endif %}">{{ need.button }}</button>
+      </form>
+      {% endif %}
+    </div>
+    {% endif %}
   </section>
   {% endif %}
 
@@ -181,10 +194,10 @@
     Anything stronger would be the `eligible_now` claim this surface refuses to
     make. Nor is it offered where the planner would not take the course yet.
   {% endcomment %}
-  {% if detail.your_status == "open_now" and sections.can_plan %}
+  {% if detail.your_status == "open_now" and sections.can_add %}
     <form method="post" action="{% url 'student_course_to_planner' detail.course_code %}" class="cd-actions">
       {% csrf_token %}
-      <button type="submit" class="btn btn-primary">
+      <button type="submit" class="btn {% if need.sure %} btn-outline-secondary {% else %} btn-primary {% endif %}">
         {% if LANGUAGE_CODE == 'ar' %}إضافة إلى الجدول المقترح{% else %}Add it to the timetable planner{% endif %}
       </button>
       <span class="cd-muted" dir="auto">

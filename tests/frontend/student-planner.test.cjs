@@ -2132,9 +2132,38 @@ const SUNDAY_1030 = say('Sun, Tue 10:30–11:45', 'الأحد، الثلاثاء
 const IS_FULL = say('full', 'ممتلئة');
 const ONE_SEAT = say('1 free seat', 'مقعد شاغر واحد');
 const FOUR_SEATS = say('4 free seats', '4 مقاعد شاغرة');
+const INEED = say('I need this course', 'أحتاج هذا المقرر');
 const meta = (page, id, code) => [...page.row(id, code).querySelector('.stp-m').children].map((node) => page.text(node));
 const menu = (page) => [...menuOf(page).children].map((node) => page.text(node.querySelector('small')));
 const sectionId = (page, code, label) => page.now.workspace.catalog.find((row) => row.course_code === code).sections.find((section) => section.label === label).id;
+
+seating('a course with no seat left leads to where the student says that they need it', async (t) => {
+  const page = await open(t);
+  const { needs } = page.now.workspace;
+  assert.deepEqual(Object.keys(needs), ['SP212', 'SP213'], 'one is full and one has no section');
+  const link = (part) => [...part.querySelectorAll('a.stp-need')].map((node) => [page.text(node), node.getAttribute('href'), node.getAttribute('aria-label')]);
+  const to = (code, name, words = INEED) => [[words, `/student/courses/${code}/#cdNeed`, `${words}: ${code} ${name}`]];
+  const STATISTICS = say('STATISTICS', 'الإحصاء');
+  assert.deepEqual(link(page.row('stpAvailable', 'SP212')), to('SP212', STATISTICS));
+  assert.deepEqual(link(page.row('stpAvailable', 'SP211')), [], 'it has a seat');
+  await page.press('blocked');
+  // The Arabic name comes with the sections, and there is none.
+  assert.deepEqual(link(page.$('stpBlocked')), to('SP213', 'ETHICS'), 'and not where something is to be passed first');
+  // It stays with the course in the plan, and where no timetable can hold it.
+  await build(page, 'add:SP212');
+  assert.deepEqual(link(page.$('stpOutcome')), to('SP212', STATISTICS));
+  await page.document.getElementById('stpEdit').click();
+  assert.deepEqual(link(page.row('stpPlan', 'SP212')), to('SP212', STATISTICS));
+
+  const first = copy(REPLIES.start);
+  first.workspace.needs.SP212.label = say('You said that you need it', 'وصلت إفادتك بالحاجة إليه');
+  const after = await open(t, { first });
+  assert.deepEqual(link(after.row('stpAvailable', 'SP212')), to('SP212', STATISTICS, first.workspace.needs.SP212.label));
+  // Of an expected course too: a forecast is no seat.
+  const expected = copy(REPLIES.expected);
+  expected.workspace.needs.SP201 = { label: INEED, url: '/student/courses/SP201/#cdNeed' };
+  assert.equal(link((await open(t, { first: expected })).row('stpPlan', 'SP201')).length, 1);
+});
 
 seating('the list says how many seats a course has, or that none is left', async (t) => {
   const page = await open(t);
@@ -2197,7 +2226,7 @@ seating('the plan says when a course meets, and its seats, once its section is s
   const page = await open(t);
   const NEW = say('New', 'جديد');
   await page.press('add:SP212');
-  assert.deepEqual(meta(page, 'stpPlan', 'SP212').slice(1), [NEW, `${AT_NINE} · ${IS_FULL}`], 'it has one section');
+  assert.deepEqual(meta(page, 'stpPlan', 'SP212').slice(1), [NEW, `${AT_NINE} · ${IS_FULL}`, INEED], 'it has one section');
   await page.press('add:SP211');
   assert.deepEqual(meta(page, 'stpPlan', 'SP211').slice(1), [NEW], 'it may be in either');
   await page.press('section:SP211');

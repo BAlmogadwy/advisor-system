@@ -1,7 +1,8 @@
-<section class="ttf-banner mb-3" id="student-home-request-banner" aria-labelledby="student-request-banner-title" data-kind="{{ request_entry.kind }}">
-  <h2 class="ttf-banner-title" id="student-request-banner-title">{{ request_entry.title }}</h2>
-  <p class="mb-2" dir="auto">{{ request_entry.body }}</p>
+{# One line of the home page about something that waits for the student: `entry`, and `place`, the word in its ids. #}
+<section class="ttf-banner mb-3" id="student-home-{{ place }}-banner" aria-labelledby="student-{{ place }}-banner-title" data-kind="{{ entry.kind }}">
+  <h2 class="ttf-banner-title" id="student-{{ place }}-banner-title">{{ entry.title }}</h2>
+  <p class="mb-2" dir="auto">{{ entry.body }}</p>
   <div class="student-page-actions ttf-actions">
-    <a class="btn {% if request_entry.kind == 'open' %} btn-outline-secondary {% else %} btn-primary {% endif %}" href="{{ request_entry.url }}">{{ request_entry.link }}</a>
+    <a class="btn {% if quiet %} btn-outline-secondary {% else %} btn-primary {% endif %}" href="{{ entry.url }}">{{ entry.link }}</a>
   </div>
 </section>

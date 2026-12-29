@@ -28,6 +28,7 @@ from django.utils.html import VOID_ELEMENTS
 from core.models import (
     AcademicAdvisor,
     AuditLog,
+    CourseNeed,
     ProgrammeRequirement,
     Student,
     StudentTermSection,
@@ -183,6 +184,19 @@ def drop(code: str, held: str, **more: Any) -> dict[str, Any]:
     return {"kind": "DROP", "course_code": code, "from_section": held, **more}
 
 
+def need(sid: int, *codes: str, days: float = 0, name: str = "") -> None:
+    """The student said ``days`` ago that they need these courses and find no seat in them."""
+    for code in codes:
+        CourseNeed.objects.create(
+            student_id=sid,
+            academic_year=PLANNED[0],
+            term=PLANNED[1],
+            course_code=code,
+            course_name=name or f"{code} IN THE PLAN",
+            said_at=timezone.now() - timedelta(days=days),
+        )
+
+
 _numbers = count(1)
 
 
@@ -259,9 +273,9 @@ def _sections_of(change: dict[str, Any], term: tuple[str, str]) -> list[TermSect
 def random_college(
     seed: int, students: int, advisors: Sequence[str] = ("",), first: int = 1
 ) -> None:
-    """Requests of every kind, status and age from every department, and one of no department.
-    ``first``: the number of the first student."""
-    dice = random.Random(seed)
+    """Requests of every kind, status and age from every department, and one of no department, and
+    beside them courses that students need. ``first``: the number of the first student."""
+    dice, others = random.Random(seed), random.Random(seed + 1)
     programmes = ("CS", "CS2", "IS", "AI", "DS2", "COE", "CYP", "XYZ")
     codes = ("CS323", "CS211", "IS301", "AI331", "COE332", "CYB386", "STAT301", "GS111")
     for code in codes:
@@ -292,6 +306,9 @@ def random_college(
                 )
             )
         send(number, *changes, days=dice.randint(0, 9), status=dice.choice(statuses))
+        asked = {change["course_code"] for change in changes}
+        for code in others.sample([one for one in codes if one not in asked], others.randint(0, 2)):
+            need(number, code, days=others.randint(0, 9))
 
 
 # ── a small college, counted by hand ─────────────────────────────

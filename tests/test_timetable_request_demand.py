@@ -902,7 +902,7 @@ def test_reading_costs_the_same_for_one_request_and_for_forty():
         student(number)
         send(number, add("CS211", "M1"), drop("CS323", "M1"))
 
-    assert questions() == one <= 9
+    assert questions() == one <= 11
 
 
 def test_nothing_is_written():

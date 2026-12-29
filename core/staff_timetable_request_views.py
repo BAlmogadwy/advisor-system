@@ -570,7 +570,9 @@ def _figures(
         if not waiting:
             return []
         mine = service.visible_to(staff).values_list("pk", flat=True)
-        figures = sums.advisor_figures(whole or demand.read(now), waiting, mine, language)
+        figures = sums.advisor_figures(
+            whole or demand.read(now, needs=False), waiting, mine, language
+        )
     except Exception:  # noqa: BLE001 - a number must never break the list
         logger.exception("timetable requests: the figures of an advisor failed")
         return []
@@ -599,7 +601,7 @@ def list_view(request: HttpRequest) -> HttpResponse:
     t = scopy.strings(language)
     words = demand_copy.strings(language)
     # The sums read every request of the term: they are asked for only where they are needed.
-    whole = demand.read(now) if filters.by_course or filters.way else None
+    whole = demand.read(now, needs=False) if filters.by_course or filters.way else None
     if whole is not None and filters.way:
         wanted &= Q(pk__in=_meeting(staff, whole, wanted, filters.way))
     cases = service.in_tab(staff, filters.tab).filter(wanted)

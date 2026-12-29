@@ -19,6 +19,10 @@ number registered are those of the college's page on the day it was uploaded. A 
 of the seats that would let in everybody who asks for it, once those who ask to leave it have
 left. Where the page did not give both numbers nothing is said: None is not known, and never 0.
 
+WHO FINDS NO SEAT. Students who need a course and have no open request for it, because no section
+of it has a seat for them (`course_need_sums`). They stand beside the students who ask, and are
+never added to them.
+
 WHAT STANDS IN THE WAY. The checks of `timetable_request_checks` say it, as they do on the list
 of requests and on the page of one. Each request is counted once, with what they tell first.
 Before them come a question the student has not answered yet, and an answer to every change: of
@@ -31,13 +35,13 @@ IT ONLY READS. No registration, section or timetable is written here.
 
 from __future__ import annotations
 
-import re
 import uuid
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import astuple, dataclass
 from datetime import datetime
 from time import time
+from typing import Any
 
 from django.core.cache import cache
 from django.db.models import Q, QuerySet
@@ -45,12 +49,11 @@ from django.utils import timezone
 
 from core.models import (
     TIMETABLE_REQUEST_DONE_STATUSES,
-    Programme,
     Student,
     TimetableRequest,
     TimetableRequestChange,
 )
-from core.services import real_sections
+from core.services import course_department, course_need_sums, real_sections
 from core.services import timetable_request as service
 from core.services import timetable_request_checks as checks
 from core.services import timetable_request_wait as wait
@@ -59,10 +62,10 @@ from core.services.course_identity import (
     normalize_course_name,
     planner_course_key,
 )
+from core.services.course_need_sums import Needing
 from core.services.credit_policy import EXPECTED_GRADUATE_STATUS
 from core.services.natural_order import natural_key
 from core.services.real_sections import Term
-from core.services.section_planning import LOCAL_DEPARTMENTS
 from core.services.student_helpers import normalize_code
 from core.services.student_plan import joined_labels, split_labels
 from core.services.student_sections import cohort_of_student_section, section_gender
@@ -90,9 +93,6 @@ ASKED = "ASKED"
 SENT_BACK = "SENT_BACK"
 MARKED = "MARKED"
 UNTIMED = "UNTIMED"
-
-#: The letters of a course code where the programme of that name is written otherwise.
-_PROGRAMME_OF_LETTERS = {"CYB": "CYP"}
 
 
 # ---------------------------------------------------------------------------
@@ -204,6 +204,8 @@ class Demand:
     elsewhere: tuple[Sent, ...] = ()
     #: Requests for this term that their students took back.
     withdrawn: tuple[Sent, ...] = ()
+    #: Who needs a course and does not ask for it in a request.
+    needs: tuple[Needing, ...] = ()
 
     def seats_of(self, section: Section) -> Seats:
         return self.seats.get(section, NOT_OFFERED)
@@ -218,20 +220,17 @@ class Demand:
 
     def taught_by(self, code: str) -> str:
         """The department that teaches a course, '' when that is another college's."""
-        letters = re.match(r"[A-Z]*", code)
-        word = letters[0] if letters else ""
-        if word not in LOCAL_DEPARTMENTS:
-            return ""
-        return self.homes.get(_PROGRAMME_OF_LETTERS.get(word, word), "")
+        return course_department.taught_by(code, self.homes)
 
 
-def read(now: datetime | None = None) -> Demand:
-    """The requests as they stand, in a fixed number of questions."""
+def read(now: datetime | None = None, *, needs: bool = True) -> Demand:
+    """The requests as they stand, in a fixed number of questions. ``needs``: and who finds no
+    seat, which a list of requests has no place for."""
     term = real_sections.planned()
     sent = TimetableRequest.objects.filter(
         Q(academic_year=term.year, term=term.term) | service.OPEN
     )
-    homes = dict(Programme.objects.values_list("code", "department__code"))
+    homes = course_department.homes()
     students = {
         number: (bare_text(programme).upper(), cohort_of_student_section(side), status, advisor)
         for number, programme, side, status, advisor in Student.objects.filter(
@@ -305,9 +304,13 @@ def read(now: datetime | None = None) -> Demand:
                 told=tuple(told.get(pk, ())),
             )
         )
-    wanted = {ask.code for one in here for ask in one.asks}
+    needed: tuple[Needing, ...] = ()
+    if needs:
+        entering = Counter(there for one in here for ask in one.asks for there in ask.enters)
+        needed = course_need_sums.read(term, entering)
+    wanted = {ask.code for one in here for ask in one.asks} | {need.code for need in needed}
     return Demand(
-        term, tuple(here), _seats(term, wanted), homes, tuple(elsewhere), tuple(withdrawn)
+        term, tuple(here), _seats(term, wanted), homes, tuple(elsewhere), tuple(withdrawn), needed
     )
 
 
@@ -410,8 +413,20 @@ class Wanted:
 
 
 @dataclass(frozen=True)
+class Seatless:
+    """The students of one programme and side who find no seat in a course, and what they meet
+    there (`open_sections`), which is the same for all of them."""
+
+    programme: str
+    side: str
+    wall: str
+    students: int
+    final: int
+
+
+@dataclass(frozen=True)
 class Course:
-    """What the open requests ask of one course."""
+    """What the open requests ask of one course, and who finds no seat in it."""
 
     key: str
     code: str
@@ -428,10 +443,18 @@ class Course:
     sections: tuple[Wanted, ...]
     #: Students who could give each other their sections: how many on each side, and the two.
     swaps: tuple[tuple[int, str, str], ...]
+    seatless: tuple[Seatless, ...] = ()
+    #: Of the others who need it, for how many a free seat is left.
+    served: int = 0
 
     @property
     def students(self) -> int:
         return self.adding + self.changing
+
+    @property
+    def needing(self) -> int:
+        """How many find no seat in it."""
+        return sum(one.students for one in self.seatless)
 
     @property
     def short(self) -> int | None:
@@ -445,27 +468,39 @@ class Course:
         return sum(n for n, _here, _there in self.swaps)
 
 
-def courses(demand: Demand, requests: Iterable[Sent]) -> list[Course]:
-    """What ``requests`` still ask for, course by course, the most wanted first. A course that is
-    only dropped is not asked for."""
+def courses(
+    demand: Demand, requests: Iterable[Sent], needs: Iterable[Needing] = ()
+) -> list[Course]:
+    """What ``requests`` still ask for and who of ``needs`` finds no seat, course by course, the
+    most wanted first. A course that is only dropped is not asked for."""
     asked: dict[str, list[tuple[Sent, Ask]]] = defaultdict(list)
     for request in requests:
         for ask in request.asks:
             asked[ask.course].append((request, ask))
-    found = [
-        _course(demand, key, own)
-        for key, own in asked.items()
-        if any(ask.kind != Kind.DROP for _request, ask in own)
-    ]
-    return ranked(found)
+    needed: dict[str, list[Needing]] = defaultdict(list)
+    for need in needs:
+        needed[need.course].append(need)
+    return ranked(
+        _course(demand, key, asked[key], needed[key])
+        for key in {*asked, *needed}
+        if any(ask.kind != Kind.DROP for _request, ask in asked[key])
+        or not all(need.seat for need in needed[key])
+    )
 
 
 def ranked(courses: Iterable[Course]) -> list[Course]:
-    """The most wanted first."""
-    return sorted(courses, key=lambda one: (-one.students, -one.final, natural_key(one.key)))
+    """The most wanted first: by who asks for it and who finds no seat in it."""
+
+    def order(one: Course) -> tuple[Any, ...]:
+        final = one.final + sum(group.final for group in one.seatless)
+        return -one.students - one.needing, -final, natural_key(one.key)
+
+    return sorted(courses, key=order)
 
 
-def _course(demand: Demand, key: str, asked: Sequence[tuple[Sent, Ask]]) -> Course:
+def _course(
+    demand: Demand, key: str, asked: Sequence[tuple[Sent, Ask]], needed: Sequence[Needing]
+) -> Course:
     wanting = [(request, ask) for request, ask in asked if ask.kind != Kind.DROP]
     entering = Counter(section for _request, ask in asked for section in ask.enters)
     leaving = Counter(section for _request, ask in asked for section in ask.leaves)
@@ -473,12 +508,13 @@ def _course(demand: Demand, key: str, asked: Sequence[tuple[Sent, Ask]]) -> Cour
         Wanted(section[1], entering[section], leaving[section], demand.seats_of(section))
         for section in {*entering, *leaving}
     ]
-    code = asked[0][1].code
+    called = [ask for _request, ask in wanting] or needed
+    code = called[0].code
     return Course(
         key=key,
         code=code,
-        name=_most_used(ask.name for _request, ask in wanting),
-        name_ar=_most_used(ask.name_ar for _request, ask in wanting),
+        name=_most_used(one.name for one in called),
+        name_ar=_most_used(one.name_ar for one in called),
         department=demand.taught_by(code),
         adding=sum(ask.kind == Kind.ADD for _request, ask in wanting),
         changing=sum(ask.kind == Kind.CHANGE for _request, ask in wanting),
@@ -496,6 +532,22 @@ def _course(demand: Demand, key: str, asked: Sequence[tuple[Sent, Ask]]) -> Cour
             )
         ),
         swaps=_swaps(demand, [ask for _request, ask in wanting]),
+        seatless=_seatless(needed),
+        served=sum(need.seat for need in needed),
+    )
+
+
+def _seatless(needed: Iterable[Needing]) -> tuple[Seatless, ...]:
+    """Those of one course without a seat, the most first."""
+    same: dict[tuple[str, str, str], list[bool]] = defaultdict(list)
+    for need in needed:
+        if not need.seat:
+            same[need.programme, need.side, need.wall].append(need.final)
+    return tuple(
+        sorted(
+            (Seatless(*who, len(final), sum(final)) for who, final in same.items()),
+            key=lambda one: (-one.students, -one.final, natural_key(one.programme), one.side),
+        )
     )
 
 
@@ -634,6 +686,8 @@ __all__ = [
     "Course",
     "Demand",
     "Finding",
+    "Needing",
+    "Seatless",
     "Seats",
     "Section",
     "Sent",

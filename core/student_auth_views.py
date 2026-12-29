@@ -22,7 +22,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST
 
 from core.models import Course, Student
-from core.services import real_sections
+from core.services import course_need_page, real_sections
 from core.services.academic_settings import load_defaults
 from core.services.access.refusals import in_language
 from core.services.advisor_presentations import graduation_presentation_from_tool_results
@@ -921,6 +921,12 @@ def student_home_view(request: HttpRequest) -> HttpResponse:
     except Exception:  # noqa: BLE001 — one card block degrades, the page does not
         logger.exception("student timetable request entry failed for %s", student_id)
         request_entry = None
+    # A section that is there now for a course they said they need.
+    try:
+        need_entry = course_need_page.home_entry(student_id, getattr(request, "LANGUAGE_CODE", ""))
+    except Exception:  # noqa: BLE001 — one card block degrades, the page does not
+        logger.exception("student course need entry failed for %s", student_id)
+        need_entry = None
 
     # base.html includes the shared sidebar partial, which hides its staff navigation
     # for a STUDENT role (see partials/sidebar.html) — the student gets the app shell.
@@ -954,5 +960,6 @@ def student_home_view(request: HttpRequest) -> HttpResponse:
             "home_cards": home_cards,
             "feedback_entry": feedback_entry,
             "request_entry": request_entry,
+            "need_entry": need_entry,
         },
     )

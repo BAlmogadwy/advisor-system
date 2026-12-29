@@ -1,4 +1,5 @@
-"""PostgreSQL only: a timetable request that two people write to at the same moment.
+"""PostgreSQL only: a timetable request that two people write to at the same moment, and a course
+that a student says they need from two pages at once.
 
 The student and their advisor work on one request from two pages, and a student may have the
 planner open in two windows. Whoever is second waits for the first, and is then told what
@@ -20,13 +21,15 @@ from django.db import connection
 from django.utils import timezone
 
 from core.models import (
+    CourseNeed,
+    TermSection,
     TimetableRequest,
     TimetableRequestChange,
     TimetableRequestCounter,
     TimetableRequestEvent,
     TimetableRequestMessage,
 )
-from core.services import planner_drafts
+from core.services import course_needs, planner_drafts, real_sections
 from core.services import timetable_request as requests
 from core.services import timetable_request_staff as staff_service
 from tests import student_planner_support as sp
@@ -363,3 +366,54 @@ def test_answers_replaced_by_a_new_timetable_are_not_opened_again(people):
     case.refresh_from_db()
     assert (case.status, case.close_reason) == (S.CLOSED, "REPLACED")
     assert TimetableRequest.objects.get(requests.OPEN).reference == first
+
+
+# ---------------------------------------------------------------------------
+# A course that a student needs
+# ---------------------------------------------------------------------------
+
+
+def pressing(action: Callable[[int, str], None], code: str) -> Callable[[], str]:
+    """``action`` as one side of a race: whether it was taken, or what it was refused with."""
+
+    def run() -> str:
+        try:
+            action(sp.SID, code)
+        except course_needs.NeedRefused as refused:
+            return refused.code
+        return "taken"
+
+    return run
+
+
+def needed() -> list[str]:
+    return list(course_needs.standing(real_sections.planned()).get(sp.SID, {}))
+
+
+def test_a_course_said_twice_at_once_is_needed_once(people):
+    said = pressing(course_needs.say, "SP213")
+
+    first, second = _race(said, said)
+
+    assert first == second == "taken"
+    assert CourseNeed.objects.count() == 1 and needed() == ["SP213"]
+
+
+def test_two_pages_do_not_say_more_courses_than_there_may_be(people, monkeypatch):
+    """Each of them was drawn while there was room for one more."""
+    monkeypatch.setattr(course_needs, "MOST_AT_ONCE", 1)
+    sp.upload_seats()
+    sp.seats(TermSection.objects.get(course_key="SP212"), 30, 30)
+
+    first, second = _race(pressing(course_needs.say, "SP213"), pressing(course_needs.say, "SP212"))
+
+    assert (first, second, needed()) == ("taken", "TOO_MANY", ["SP213"])
+
+
+def test_a_course_taken_back_while_it_is_said_is_not_needed(people):
+    first, second = _race(
+        pressing(course_needs.say, "SP213"), pressing(course_needs.take_back, "SP213")
+    )
+
+    assert first == second == "taken"
+    assert CourseNeed.objects.get().withdrawn_at is not None and needed() == []

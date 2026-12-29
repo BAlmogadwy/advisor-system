@@ -124,6 +124,7 @@
 .stp :is(.stp-add, .stp-x):hover { background: var(--brand-soft); color: var(--text-brand); }
 .stp-one { font-size: var(--text-xs); color: var(--t3); }
 .stp-full { font-weight: 600; color: var(--sev-warning-ink); }
+.stp-need { font-weight: 600; color: var(--text-brand); text-decoration: underline; text-underline-offset: 3px; }
 .stp :is(.stp-add, .stp-sec, .stp-x, .stp-opt, .stp-fold, .stp-more):focus-visible { outline: 2px solid var(--text-brand); outline-offset: 2px; }
 
 .stp :is(.stp-fold, .stp-more) {
@@ -383,6 +384,7 @@
   .stp-row > .stp-acts { gap: 2px; }
   .stp :is(.stp-add, .stp-sec, .stp-x) { min-height: 44px; }
   .stp-ways summary { padding-block: 12px; }
+  .stp-need { display: inline-block; min-inline-size: 44px; margin-block: -14px; padding-block: 14px; }
   /* The compact button is 40px on a phone: right in a dense toolbar, not alone under a thumb. */
   .stp :is(.stp-zh, .stp-notice) .btn.btn-sm { min-height: var(--control-h-lg); }
   .stp .stp-x { min-width: 44px; }

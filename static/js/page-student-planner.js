@@ -968,6 +968,17 @@
     return T.noSection;
   }
 
+  /* The way to the page of a course with no seat left, where the student says that they need it. */
+  function needLink(code) {
+    const need = (space().needs || {})[code];
+    if (!need) return null;
+    const link = el('a', 'stp-need', need.label);
+    link.href = need.url;
+    // The same words stand beside other courses.
+    link.setAttribute('aria-label', `${need.label}: ${code} ${nameOf(code)}`.trim());
+    return link;
+  }
+
   /* Why an expected course could not be registered: a forecast may hold one passed since, or one
      that rests on a course not passed. Of a registered course nobody asks. */
   function whyShut(code) {
@@ -1057,7 +1068,7 @@
       if (course.waiting_terms) place = tag('warn', say(T.waiting, { n: N.delay(course.waiting_terms) }));
       else if (course.recommended) place = tag('ok', T.next);
       const tags = [place, course.counted_by ? tag('', say(T.countedBy, { c: ltr(course.counted_by) })) : null];
-      return row(code, false, course.course_name, [el('span', '', sectionsNote(course)), tags],
+      return row(code, false, course.course_name, [el('span', '', sectionsNote(course)), tags, needLink(code)],
         button('stp-add', `add:${code}`, [icon('plus', 15, 2.2), T.add], () => add(code),
           say(T.addLabel, { c: `${code} ${course.course_name}` })));
     }));
@@ -1070,7 +1081,8 @@
       shut.length === 1 ? el('span', '', ltr(shut[0].course_code), ' · ', whyNot(shut[0])) : null);
     const list = $('stpBlocked');
     list.hidden = !shut.length || !S.showBlocked;
-    fill(list, list.hidden ? null : shut.map((course) => row(course.course_code, false, course.course_name, el('span', '', whyNot(course)))));
+    fill(list, list.hidden ? null : shut.map((course) => row(course.course_code, false, course.course_name,
+      [el('span', '', whyNot(course)), needLink(course.course_code)])));
   }
 
   /* The sections in which the student is expected and not registered: they have no seat there. Of
@@ -1189,6 +1201,7 @@
       tag('', icon('lock', 11, 2.4), el('span', '', held.section ? say(words[0], { s: ltr(held.section) }) : words[1])),
       placeOf(code),
       problem ? tag('warn', icon('warn', 12, 2.2), el('span', '', problem)) : null,
+      needLink(code),
     ], [
       chooser(code),
       button('stp-x', `drop:${code}`, icon('x', 16), () => drop(code), say(T.dropLabel, { c: `${code} ${nameOf(code)}` })),
@@ -1209,6 +1222,7 @@
       problem ? null : tag('new', T.new),
       place,
       warning ? tag('warn', icon('warn', 12, 2.2), el('span', '', warning)) : null,
+      needLink(code),
     ], [
       problem ? null : chooser(code),
       button('stp-x', `remove:${code}`, icon('x', 16), () => remove(code), say(T.removeLabel, { c: `${code} ${course.course_name}` })),
@@ -1966,7 +1980,7 @@
       const known = Array.isArray(ways) && (ways.length > 0 || !pinOf(code));
       const advice = refused || known ? null : reasonFor(T.advice, why, code);
       return [el('p', 'stp-why', say(T.inNone, { c: ltr(code) }), ' ', reason || T.whyNone.together, advice ? [' ', advice] : null),
-        waysIn('above', code, ways), refused ? null : seatWays('above', course, why)];
+        waysIn('above', code, ways), refused ? null : seatWays('above', course, why), needLink(code)];
     });
     const box = $('stpOutcome');
     const message = outcome();

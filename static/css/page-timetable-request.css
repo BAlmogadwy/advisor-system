@@ -46,6 +46,17 @@
 .ttr-mine h2 { margin-block: 2px 4px; }
 .ttr-mine h2 > a { color: var(--text-brand); text-decoration: underline; text-underline-offset: 3px; }
 #ttrMine > .ttr-quiet { max-inline-size: 760px; margin-block-end: 14px; }
+#ttrMine > .ttr-card { max-inline-size: 760px; }
+/* The courses the student needs and has no seat in. */
+.ttr-needs { margin: 10px 0 0; padding: 0; list-style: none; }
+.ttr-needs > li { padding-block: 12px; border-block-start: 1px solid var(--line); }
+.ttr-needs > li:last-child { padding-block-end: 0; }
+.ttr-needs h3 { margin: 0; font-size: var(--text-md); font-weight: 600; line-height: 1.5; }
+.ttr-needs h3 > a { color: var(--text-brand); text-decoration: underline; text-underline-offset: 3px; }
+.ttr-needs p { margin: 4px 0 0; }
+/* A course without a section has an English name alone: beside the code it would read as one phrase
+   with it, from the wrong end. */
+html[dir="rtl"] .ttr-needs h3 > a > span { display: block; text-align: right; }
 
 /* The last day to change registration, for whoever sets it. */
 .rgd > * { max-inline-size: 640px; }
@@ -168,7 +179,7 @@
   /* A finger's size for the small controls, and for words that are pressed on their own: the
      room around them is pressed too, and nothing moves for it. */
   .ttr .btn.btn-sm { min-block-size: 44px; }
-  .ttr :is(.ttr-back, .ttr-find, .ttr-list th, .ttr-card > h2, .ttr-card-h) > a { display: inline-block; min-inline-size: 44px; margin-block: -13px; padding-block: 13px; }
+  .ttr :is(.ttr-back, .ttr-find, .ttr-list th, .ttr-card > h2, .ttr-card-h, .ttr-needs h3) > a { display: inline-block; min-inline-size: 44px; margin-block: -13px; padding-block: 13px; }
   .ttr-more > summary { margin-block: -12px; padding-block: 12px; }
   .ttr-more[open] > summary { margin-block-end: -4px; }
 }

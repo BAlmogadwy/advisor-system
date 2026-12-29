@@ -1,13 +1,15 @@
-"""Deleting students takes their scenario rows with them, and the command removes
-rows that are left without a student."""
+"""Deleting students takes their scenario rows and the courses they said they need with them, and
+the command removes rows that are left without a student."""
 
 from io import StringIO
 
 import pytest
 from django.core.management import call_command
+from django.utils import timezone
 
 from core.models import (
     BoardStudentLink,
+    CourseNeed,
     DeliveryBoard,
     ScenarioStudentCourseRequest,
     ScenarioStudentMap,
@@ -18,7 +20,7 @@ from core.services.db_admin_ops import delete_students
 
 pytestmark = pytest.mark.django_db
 
-TABLES = (ScenarioStudentCourseRequest, ScenarioStudentMap, BoardStudentLink)
+TABLES = (ScenarioStudentCourseRequest, ScenarioStudentMap, BoardStudentLink, CourseNeed)
 
 
 def _rows_for(*student_ids: int) -> None:
@@ -31,6 +33,13 @@ def _rows_for(*student_ids: int) -> None:
             )
         ScenarioStudentMap.objects.create(scenario=scenario, student_id=student_id, primary_term=1)
         BoardStudentLink.objects.create(board=board, student_id=student_id)
+        CourseNeed.objects.create(
+            student_id=student_id,
+            academic_year="1448",
+            term="1",
+            course_code="CS111",
+            said_at=timezone.now(),
+        )
 
 
 def _students_in_each_table() -> list[set[int]]:
@@ -48,7 +57,8 @@ def test_deleting_students_takes_their_scenario_rows(monkeypatch) -> None:
     assert answer["deleted_scenario_course_requests"] == 2
     assert answer["deleted_scenario_student_maps"] == 1
     assert answer["deleted_board_student_links"] == 1
-    assert _students_in_each_table() == [{2}, {2}, {2}]
+    assert answer["deleted_course_needs"] == 1
+    assert _students_in_each_table() == [{2}] * 4
 
 
 def test_the_command_reports_first_and_deletes_only_with_apply() -> None:
@@ -59,9 +69,10 @@ def test_the_command_reports_first_and_deletes_only_with_apply() -> None:
     call_command("purge_leftover_student_rows", stdout=out)
     assert "Would delete 4 scenario_course_requests row(s) of 2 student(s)." in out.getvalue()
     assert "Would delete 2 board_student_links row(s) of 2 student(s)." in out.getvalue()
-    assert _students_in_each_table() == [{1, 2, 3}] * 3
+    assert "Would delete 2 course_needs row(s) of 2 student(s)." in out.getvalue()
+    assert _students_in_each_table() == [{1, 2, 3}] * 4
 
     out = StringIO()
     call_command("purge_leftover_student_rows", "--apply", stdout=out)
     assert "Deleted 2 scenario_student_maps row(s) of 2 student(s)." in out.getvalue()
-    assert _students_in_each_table() == [{2}] * 3
+    assert _students_in_each_table() == [{2}] * 4

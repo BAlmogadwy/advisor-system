@@ -26,6 +26,7 @@ from django.utils import timezone
 
 from core.models import (
     AcademicAdvisor,
+    CourseNeed,
     Prerequisite,
     Student,
     StudentTermSection,
@@ -1025,7 +1026,9 @@ def test_with_nothing_waiting_there_are_no_numbers(sent, advisors, omar, monkeyp
         status="NEEDS_INFORMATION"
     )
     read, times = demand.read, []
-    monkeypatch.setattr(demand, "read", lambda now=None: times.append(now) or read(now))
+    monkeypatch.setattr(
+        demand, "read", lambda now=None, **more: times.append(now) or read(now, **more)
+    )
     page = listed(omar)
     assert not page.figures and page.says("ttrEmpty") == T["empty_action"]
     # Nor is anything added up for them.
@@ -1259,7 +1262,7 @@ def test_by_course_costs_the_same_for_a_few_and_for_many(advisors, omar):
     readers = [(omar, "action"), (head(), "open")]
     asked = []
     for students in (12, 60):
-        for model in (TimetableRequest, TermSection, Student):
+        for model in (TimetableRequest, TermSection, Student, CourseNeed):
             model.objects.all().delete()
         random_college(7, students, ("9001",))
         for client, tab in readers:
@@ -1282,6 +1285,18 @@ def test_the_sums_are_read_only_where_they_are_shown(sent, omar, monkeypatch):
         for tab in ("open", "finished", "all"):
             listed(client, tab=tab)
         listed(client, tab="open", course="CS323")
+
+
+def test_who_finds_no_seat_is_not_read_for_a_list_of_requests(sent, omar, monkeypatch):
+    """It is not told there, and an advisor opens the list more often than any other page."""
+    times: list[int] = []
+    monkeypatch.setattr(demand.course_need_sums, "read", lambda *_args: times.append(1) or ())
+    assert listed(omar).figures
+    for client in (omar, head()):
+        by_course(client, tab="open")
+        listed(client, tab="open", way="SECTION_FULL")
+    assert times == []
+    assert head().get(SUMS).status_code == 200 and times == [1]
 
 
 # ── the two languages ────────────────────────────────────────────

@@ -12,16 +12,18 @@ the Arabic. This view parses, spends a read budget, and shapes the reply.
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 
 from django.core.exceptions import PermissionDenied
-from django.http import HttpRequest, JsonResponse
-from django.shortcuts import render
+from django.http import HttpRequest, HttpResponse, JsonResponse
+from django.shortcuts import redirect, render
+from django.urls import reverse
 from django.views.decorators.http import require_GET, require_POST
 
 from .advisor_http import forbidden as _forbidden
 from .advisor_http import over_budget as _over_budget
 from .advisor_http import student_principal as _principal
-from .services import course_sections
+from .services import course_need_page, course_needs, course_sections
 from .services.access.refusals import in_language
 from .services.course_detail import KIND_COURSE, CourseDetailUnavailable, build_course_detail
 from .services.planner_drafts import DraftRejected
@@ -36,6 +38,10 @@ logger = logging.getLogger(__name__)
 def _prefer_arabic_course_names(request: HttpRequest) -> bool:
     """Use the university's Arabic section names on the Arabic student UI."""
     return str(getattr(request, "LANGUAGE_CODE", "")).lower().startswith("ar")
+
+
+def _language(request: HttpRequest) -> str:
+    return "ar" if _prefer_arabic_course_names(request) else "en"
 
 
 @require_GET
@@ -97,7 +103,7 @@ def _throttled_page(
     *,
     message: tuple[str, str] = THROTTLED_PAGE,
     heading: tuple[str, str] = THROTTLED_PAGE_HEADING,
-):
+) -> HttpResponse:
     """The limiter's OWN answer, rendered as a page, about the thing that was refused.
 
     The first version collapsed `over_budget` to a boolean and then hard-coded
@@ -157,20 +163,21 @@ def course_detail_page(request: HttpRequest, course_code: str):
             {**get_sidebar_context(request), "refusal": in_language(request, exc.words)},
             status=409,
         )
-    sections = None
+    sections = need = None
     if detail["kind"] == KIND_COURSE and detail["your_status"] != "passed":
-        sections = course_sections.of_course(
+        language = _language(request)
+        look = course_sections.look_at(
             principal.student_id,
             detail["program"],
             detail["course_code"],
             Term(detail["academic_year"], detail["term"]),
-            language="ar" if _prefer_arabic_course_names(request) else "en",
-            status=detail["your_status"],
         )
+        sections = course_sections.of_course(look, language=language, status=detail["your_status"])
+        need = course_need_page.on_course_page(look, language)
     return render(
         request,
         "core/student_course_detail.html",
-        {**get_sidebar_context(request), "detail": detail, "sections": sections},
+        {**get_sidebar_context(request), "detail": detail, "sections": sections, "need": need},
     )
 
 
@@ -203,8 +210,6 @@ def course_to_planner_view(request: HttpRequest, course_code: str):
             heading=THROTTLED_ACTION_HEADING,
         )
 
-    from django.shortcuts import redirect
-
     from .services.planner_drafts import DraftError, add_course
 
     try:
@@ -219,4 +224,57 @@ def course_to_planner_view(request: HttpRequest, course_code: str):
     return redirect("student_planner_page", draft_id=str(draft.id))
 
 
-__all__ = ["course_detail_page", "course_detail_view", "course_to_planner_view"]
+@require_POST
+def course_need_view(request: HttpRequest, course_code: str) -> HttpResponse:
+    """The student needs this course and finds no seat in it (`course_needs`)."""
+    return _about_need(request, course_code, course_needs.say)
+
+
+@require_POST
+def course_need_back_view(request: HttpRequest, course_code: str) -> HttpResponse:
+    """The student no longer needs it."""
+    return _about_need(request, course_code, course_needs.take_back)
+
+
+def _about_need(
+    request: HttpRequest, course_code: str, act: Callable[[int, str], None]
+) -> HttpResponse:
+    """One of the two presses, and then the course again at the place where they stand. Refused,
+    it is said in a sentence, with the way back to the course as it is now."""
+    principal = _principal(request)
+    if principal is None or principal.student_id is None:
+        raise PermissionDenied("This page is for signed-in students.")
+    over = _over_budget(CONVERSATION, principal.student_id)
+    if over:
+        return _throttled_page(
+            request, over, message=THROTTLED_ACTION, heading=THROTTLED_ACTION_HEADING
+        )
+    course = reverse("student_course_detail_page", args=[course_code])
+    try:
+        act(principal.student_id, course_code)
+    except course_needs.NeedRefused as refused:
+        language = _language(request)
+        return render(
+            request,
+            "core/student_course_detail.html",
+            {
+                **get_sidebar_context(request),
+                "refusal": course_need_page.refusal(refused.code, language),
+                "refusal_heading": in_language(request, THROTTLED_ACTION_HEADING),
+                "back": {
+                    "url": course,
+                    "label": course_need_page.text("back_to_course", language),
+                },
+            },
+            status=refused.status,
+        )
+    return redirect(f"{course}#{course_need_page.ON_COURSE_PAGE}")
+
+
+__all__ = [
+    "course_detail_page",
+    "course_detail_view",
+    "course_need_back_view",
+    "course_need_view",
+    "course_to_planner_view",
+]

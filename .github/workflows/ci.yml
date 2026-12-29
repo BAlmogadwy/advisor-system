@@ -354,7 +354,7 @@ jobs:
             tests/test_advisor_inbox.py \
             --maxfail=1
       - name: Fail if the PostgreSQL-only tests did not actually run
-        # Belt and braces alongside REQUIRE_POSTGRES_TESTS: assert all 113
+        # Belt and braces alongside REQUIRE_POSTGRES_TESTS: assert all 116
         # PostgreSQL-only tests reported as PASSED, not merely that the job exited 0.
         run: |
           pytest -q -p no:randomly \
@@ -381,7 +381,7 @@ jobs:
             --no-header -rA 2>&1 | tee /tmp/conc.txt
           passed=$(grep -c '^PASSED' /tmp/conc.txt || true)
           echo "concurrency tests passed: $passed"
-          test "$passed" -eq 113 || { echo "expected 113 passing PostgreSQL tests"; exit 1; }
+          test "$passed" -eq 116 || { echo "expected 116 passing PostgreSQL tests"; exit 1; }
 
   production-preflight:
     # This job mirrors the dependency boundary Render actually deploys. The

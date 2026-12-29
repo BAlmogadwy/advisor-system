@@ -147,14 +147,15 @@ def enabled() -> bool:
     return bool(settings.TIMETABLE_REQUESTS_ENABLED)
 
 
-def _switched_on_for(programme: object) -> bool:
+def switched_on_for(programme: object) -> bool:
+    """Whether requests are taken from students of this programme at all."""
     if not (settings.TIMETABLE_REQUESTS_ENABLED and settings.TIMETABLE_REQUESTS_ACCEPTING):
         return False
     pilot = settings.TIMETABLE_REQUESTS_PROGRAMMES
     return not pilot or str(programme or "").strip().upper() in pilot
 
 
-def _registration_is_over() -> bool:
+def registration_is_over() -> bool:
     """After the last day to change it nothing can be changed in the portal, so nothing new is
     taken. What was sent before goes on."""
     return registration_day.is_over(registration_day.of_planned_term())
@@ -162,7 +163,7 @@ def _registration_is_over() -> bool:
 
 def accepting_for(programme: object) -> bool:
     """Whether students of this programme can send a timetable now."""
-    return _switched_on_for(programme) and not _registration_is_over()
+    return switched_on_for(programme) and not registration_is_over()
 
 
 def accepting_from(student_id: int) -> bool:
@@ -247,7 +248,7 @@ def _spend(budget: str, student_id: int, now: datetime) -> None:
         raise RequestRefused("RATE_LIMITED", status=429, retry_after=decision.retry_after)
 
 
-def _names(codes: Iterable[str], programme: str) -> tuple[dict[str, str], dict[str, str]]:
+def names_of(codes: Iterable[str], programme: str) -> tuple[dict[str, str], dict[str, str]]:
     """The courses' names in English and in Arabic, from the planner's own two sources.
 
     Both are kept: the student and the advisor may read the request in different languages.
@@ -475,9 +476,9 @@ def send(
             draft = owned_draft(student_id, draft_id, lock=True)
             student = Student.objects.filter(student_id=student_id).first()
             programme = str(getattr(student, "program", "") or "").strip()
-            if student is None or not _switched_on_for(programme):
+            if student is None or not switched_on_for(programme):
                 raise RequestRefused("NOT_ACCEPTING")
-            if _registration_is_over():
+            if registration_is_over():
                 raise RequestRefused("REGISTRATION_OVER")
             already = open_request(student_id, year, term)
             if already is not None:
@@ -533,7 +534,7 @@ def send(
             _spend(rate_limit.TIMETABLE_REQUEST, student_id, now)
             _spend(rate_limit.TIMETABLE_REQUEST_DAILY, student_id, now)
             _replace_finished(student_id, year, term, now)
-            names, names_ar = _names(placed | set(plan.held), programme)
+            names, names_ar = names_of(placed | set(plan.held), programme)
             held_times = held_meetings(plan)
             case = TimetableRequest.objects.create(
                 student_id=student_id,

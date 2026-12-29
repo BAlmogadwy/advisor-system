@@ -27,11 +27,12 @@ from core.models import (
     TimetableScenario,
     UserScope,
 )
-from core.services import rate_limit, student_otp
+from core.services import course_need_page, rate_limit, registration_day, student_otp
 from core.services import timetable_feedback as feedback
 from core.services import timetable_feedback_copy as copy
 from core.services.academic_settings import save_defaults
 from core.services.rbac import ROLE_ADVISOR, ensure_role_groups
+from core.services.real_sections import Term
 from core.services.student_term_timetable import TimetableUnavailable
 from tests.section_terms import in_term
 from tests.test_timetable_feedback_submission import _section as _submission_section
@@ -521,6 +522,20 @@ def test_step_two_for_the_timetable_offers_only_courses_that_can_be_listed(world
     html = _html(_describe(_client(), world, "TIMETABLE")[0])
     assert re.findall(r'name="requested_course" value="([A-Z0-9]+)"', html) == ["SC201"]
     assert 'value="MISSING_COURSE"' in html and 'value="TIME_CLASH"' not in html
+
+
+@pytest.mark.parametrize("language", ["en", "ar"])
+def test_a_course_without_a_section_is_asked_for_on_its_own_page(world, language, settings):
+    """Only courses with a section are listed here, so the form leads to where the others are."""
+    beside = f'<a href="{reverse("student_courses")}">'
+    assert beside not in _html(_describe(_client(), world, "TIMETABLE", language)[0])
+    settings.TIMETABLE_REQUESTS_ENABLED = settings.TIMETABLE_REQUESTS_ACCEPTING = True
+    html = _html(_describe(_client(), world, "TIMETABLE", language)[0])
+    assert course_need_page.beside_missing(PROG, language) in html and beside in html
+    # It is about no section of the timetable, and nothing can be said after the last day.
+    assert beside not in _html(_describe(_client(), world, language=language)[0])
+    registration_day.set_day(Term(YEAR, TERM), timezone.localdate() - timedelta(days=1))
+    assert beside not in _html(_describe(_client(), world, "TIMETABLE", language)[0])
 
 
 @pytest.mark.parametrize("language", ["en", "ar"])
