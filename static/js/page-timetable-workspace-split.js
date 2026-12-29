@@ -36,7 +36,7 @@ const T = {
   maximisePane: IS_AR ? 'تكبير اللوحة' : 'Maximise pane',
   restorePanes: IS_AR ? 'استعادة العرض المقسّم' : 'Restore split layout',
   search: IS_AR ? 'بحث' : 'Search',
-  students: n => (IS_AR ? `الطلاب: ${n}` : `${n} st`),
+  students: n => (IS_AR ? `الطلاب: ${ltrIsolate(n)}` : `${n} st`),
   hiddenByLens: IS_AR ? 'مخفية بالعدسة' : 'hidden by lens',
   hiddenBySearch: IS_AR ? 'مخفية بالبحث' : 'hidden by search',
 };
@@ -4209,12 +4209,12 @@ function renderPane(idx) {
       <span>${esc(boardName(board.label))} · ${esc(groupWord)}${p.laneGroup ? ` · ${esc(LANE_WORDS.group(p.laneGroup))}` : ''}</span>
       ${safeHtml`${week?.group ? safeHtml`<span>${SPLIT_GROUP_WORDS.regular(week.group.students)}</span>` : ''}${S.groupBy === 'groups' ? safeHtml`<span class="pane-groups">${splitGroupsStatusHtml(p.boardId)}</span>` : ''}`}
       ${laneMode && splitLaneHealth(p.boardId, activeGroup.id) ? `<span class="pane-health">${esc(LANE_WORDS.cantRegister(splitLaneHealth(p.boardId, activeGroup.id)))}</span>` : ''}
-      <span>${T.students(`${board.primary_count || 0}${(board.visitor_count || 0) ? '+' + board.visitor_count : ''}`)}</span>
+      ${safeHtml`<span>${T.students(`${board.primary_count || 0}${board.visitor_count ? `+${board.visitor_count}` : ''}`)}</span>`}
       ${lensHidden ? `<span>${lensHidden} ${T.hiddenByLens}</span>` : ''}
       ${searchHidden ? `<span>${searchHidden} ${T.hiddenBySearch}</span>` : ''}
       <span class="sp"></span>
       ${week ? '' : groups.length > 1
-        ? `<span>${laneMode ? LANE_WORDS.moreLanes(groups.length - 1) : IS_AR ? `مجموعات أخرى: ${groups.length - 1}` : `${groups.length - 1} more groups`} ↓</span>`
+        ? safeHtml`<span>${laneMode ? LANE_WORDS.moreLanes(groups.length - 1) : IS_AR ? `مجموعات أخرى: ${groups.length - 1}` : `${groups.length - 1} more groups`} ↓</span>`
         : `<span>${(board.placement_count || placements.length)} ${T.placed.toLowerCase()}</span>`
       }
     </div>
@@ -6647,7 +6647,7 @@ function confirmAutoFixModal({ boardLabel, moves, bundleCount }) {
       sub: boardLabel,
       body: `<div class="tws-auto-confirm">
         <p>${IS_AR ? 'سيتم تطبيق النقلات التالية على اللوحة فقط. يمكن التراجع عنها من زر التراجع.' : `This will apply ${moves.length} move(s) on this board only. Undo remains available after applying.`}</p>
-        ${bundleCount ? `<p class="note">${IS_AR ? `حزم متتالية: ${bundleCount}` : `${bundleCount} back-to-back bundle(s)`}.</p>` : ''}
+        ${bundleCount ? safeHtml`<p class="note">${IS_AR ? `حزم متتالية: ${bundleCount}` : `${bundleCount} back-to-back bundle(s)`}.</p>` : ''}
         ${rows}
       </div>`,
       buttons: [
@@ -9841,7 +9841,7 @@ function renderSidebar() {
         <span>${esc(b.department || '')} · ${esc(PAGE_WORDS.term(b.programme_term || '?'))}</span>
       </div>
       <div class="meta">
-        ${b.total_demand ? `<span class="dem">${IS_AR ? `الطلاب: ${b.total_demand}` : `${b.total_demand} stu`}</span>` : ''}
+        ${b.total_demand ? safeHtml`<span class="dem">${IS_AR ? `الطلاب: ${b.total_demand}` : `${b.total_demand} stu`}</span>` : ''}
         ${b.credit_hours ? `<span class="dem">${esc(PAGE_WORDS.credits(b.credit_hours))}</span>` : ''}${shape ? `<span class="dem">${esc(shape)}</span>` : ''}${chip ? `<span class="dem">${esc(chip)}</span>` : ''}
         ${b.max_per_section ? `<span class="dem">${IS_AR ? 'حد' : 'cap'} ${b.max_per_section}</span>` : ''}
       </div>

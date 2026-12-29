@@ -64,6 +64,7 @@ OUT_OF_VIEW = """() => {
     for (const part of dialog.querySelectorAll('.ux-dialog-head, [role=alert]:not([hidden]), .ux-dialog-foot, .ux-dialog-foot button')) {
       const box = part.getBoundingClientRect(), top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
       if (box.top < at.top - 1 || box.bottom > at.bottom + 1 || !part.contains(top)) found.push(`${part.className || part.getAttribute('role')} out of view`);
+      if (part.scrollHeight > part.clientHeight + 1) found.push(`${part.className || part.getAttribute('role')} is cut`);
     }
   }
   return found;
@@ -192,7 +193,8 @@ class MeetingPatternBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase
         # For a new course, for a course's weekly meetings and with the line
         # that says why it was not added: no field beyond the window, which has
         # a margin on a phone too, no text cut or over another, and the buttons
-        # and that line in view however far the fields are scrolled.
+        # and that line in view however far the fields are scrolled. The note of
+        # an ended session, which goes into an open window, is not cut either.
         problems: dict[str, list[str]] = {}
         for language in ("en", "ar"):
             page, _sent, errors = self._load(language, "light", 1440, 900)
@@ -224,6 +226,16 @@ class MeetingPatternBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase
                             problems[f"{name}, {state}, {language} {width}"] = found
                     dialog.locator(".ux-dialog-head button").click()
                     self.assertEqual(page.locator("dialog[open]").count(), 0)
+                page.evaluate(
+                    "openCourseEditor(); TimetableRequestFailure.read({ status: 401 }, null)"
+                )
+                found = page.evaluate(FAULTS, "session ended") + page.evaluate(OUT_OF_VIEW)
+                if found:
+                    problems[f"session ended, {language} {width}"] = found
+                page.evaluate(
+                    "document.querySelector('dialog[open]').close();"
+                    "document.getElementById('twSessionEnded').remove()"
+                )
             self.assertEqual(errors, [])
             page.context.close()
         self.assertEqual(problems, {})

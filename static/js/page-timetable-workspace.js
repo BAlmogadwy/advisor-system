@@ -2786,7 +2786,7 @@ function renderBoardTabs() {
     const students = `${b.primary_count || 0}${b.visitor_count ? ` + ${b.visitor_count}` : ''}`;
     const meetings = active ? TW.placements.length : (b.placement_count || 0);
     const parts = [
-      IS_AR ? `الطلاب: ${students}` : `${students} students`,
+      IS_AR ? `الطلاب: ${isolatedText(students)}` : `${students} students`,
       IS_AR ? `اللقاءات: ${meetings}` : `${meetings} meetings`,
     ];
     if (critical) parts.push(IS_AR ? `موانع النشر: ${critical}` : `${critical} ${critical === 1 ? 'issue blocks' : 'issues block'} publishing`);

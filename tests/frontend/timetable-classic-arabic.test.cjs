@@ -69,8 +69,8 @@ test('word for word, where the check above cannot tell: each name and count in i
   const h = await open('ar');
   const all = (selector, within = h.d) => [...within.querySelectorAll(selector)].map(reads);
   assert.deepEqual(all('#twBoardTabs [data-board-id] .tw-tab-name, #twBoardTabs [data-board-id] > bdi').slice(0, 2), ['المستوى 2', 'المستوى 4']);
-  assert.deepEqual(tabsSay(h), [['الطلاب: 40 + 3 · اللقاءات: 12 · موانع النشر: 5 · شعب لم توضع: 5', 'المستوى 2: الطلاب: 40 + 3، اللقاءات: 12، موانع النشر: 5، شعب لم توضع: 5'],
-    ['الطلاب: 25 · اللقاءات: 3 · موانع النشر: 1', 'المستوى 4: الطلاب: 25، اللقاءات: 3، موانع النشر: 1']]);
+  assert.deepEqual(tabsSay(h).map(one => one.map(reads)), [['الطلاب: ‹40 + 3› · اللقاءات: 12 · موانع النشر: 5 · شعب لم توضع: 5', 'المستوى 2: الطلاب: ‹40 + 3›، اللقاءات: 12، موانع النشر: 5، شعب لم توضع: 5'],
+    ['الطلاب: ‹25› · اللقاءات: 3 · موانع النشر: 1', 'المستوى 4: الطلاب: ‹25›، اللقاءات: 3، موانع النشر: 1']]);
 
   // The issue list: a line that begins with a code still runs from right to left.
   await h.click('#twRightTabs [data-tab="issues"], [data-panel-tab="issues"], #twTabIssues');
