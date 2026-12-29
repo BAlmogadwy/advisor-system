@@ -7,15 +7,19 @@ and how each change was checked. How a change gets online is in
 
 ## Waiting for the next release
 
-### The timetable workspace
+Nothing yet.
 
-- **The window "Add course / section" looks like the other windows** (#467), on both workspace
-  pages. Its fields stuck out at the side and its buttons had no style. It now has the title with a
-  cross, the fields and the buttons of the site, it fits a phone, and its red line shows only when
-  something was refused. What can be entered and what is sent are unchanged.
-- **An Arabic count follows its word** (#467): "التحذيرات: 1", where it read "1 تحذيرات". Both
-  workspace pages put the number first in about 45 places, and the word then had the wrong form for
-  most numbers. The English pages are unchanged.
+## 29 December 2026
+
+All of this is online since release **D1229** (29 December 2026, commit `80c7fb14`, last
+migration `0103`). It came in four releases on one day: most of it with A1229, #463 with B1229, #464
+with C1229, and #467 and #468 with D1229. The last three brought no migration.
+
+A1229 brought the migrations `0102` (the last day to change registration) and `0103` (the courses
+that students need). Two things have still to be done in the site itself, with step 1 of the
+[change of term](docs/CHANGE-OF-TERM.md): the two college pages with the seats are uploaded, again
+every few days while students register, and a superuser enters that day once the planning term has
+moved. Until then students see no free seat, and a request that waits says that the day is not known.
 
 ### Signing in
 
@@ -24,18 +28,6 @@ and how each change was checked. How a change gets online is in
   account, which only an administrator sets. Wrong passwords are counted together, whichever of
   the two was typed. An email that two active accounts share opens neither of them, and nobody
   can choose somebody else's email as their own username. Students still sign in with a code.
-
-## 29 December 2026
-
-All of this is online since release **C1229** (29 December 2026, commit `a0034df6`, last
-migration `0103`). It came in three releases on one day: most of it with A1229, #463 with B1229 and
-#464 with C1229. The last two brought no migration.
-
-A1229 brought the migrations `0102` (the last day to change registration) and `0103` (the courses
-that students need). Two things have still to be done in the site itself, with step 1 of the
-[change of term](docs/CHANGE-OF-TERM.md): the two college pages with the seats are uploaded, again
-every few days while students register, and a superuser enters that day once the planning term has
-moved. Until then students see no free seat, and a request that waits says that the day is not known.
 
 ### The timetable workspace
 
@@ -54,6 +46,13 @@ moved. Until then students see no free seat, and a request that waits says that 
   points to the left. Names a person typed, codes and a program error stay as they are, and the
   English page is unchanged. The words that both workspace pages use stand in one file,
   `static/js/timetable-said.js`.
+- **The window "Add course / section" looks like the other windows** (#467), on both workspace
+  pages. Its fields stuck out at the side and its buttons had no style. It now has the title with a
+  cross, the fields and the buttons of the site, it fits a phone, and its red line shows only when
+  something was refused. What can be entered and what is sent are unchanged.
+- **An Arabic count follows its word** (#467): "التحذيرات: 1", where it read "1 تحذيرات". Both
+  workspace pages put the number first in about 45 places, and the word then had the wrong form for
+  most numbers. The English pages are unchanged.
 
 ### What a whole college asked for in the trial of 28 December
 
