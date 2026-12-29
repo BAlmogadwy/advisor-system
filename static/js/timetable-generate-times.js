@@ -296,7 +296,6 @@
         const again = el('button', { type: 'button', class: 'gen-link' }, WORDS.retry);
         again.addEventListener('click', load);
         note.replaceChildren(`${WORDS.failed} `, again);
-        tell(WORDS.failed);
       } else note.textContent = state.saved ? '' : WORDS.loading;
       drawChosen();
     }
@@ -316,12 +315,15 @@
     async function load() {
       const asked = ++state.asked;
       state.failed = false;
+      if (!state.saved) tell(WORDS.loading);
       drawList();
       const answer = await page.read();
       if (asked !== state.asked) return;
       if (answer?.defaults) page.setDefaults(answer.defaults);
       if (Array.isArray(answer?.templates)) state.saved = answer.templates;
       else state.failed = true;
+      if (state.failed) tell(WORDS.failed);
+      else if ($('twGenTimesStatus').textContent === WORDS.loading) tell('');
       // Now their name is known, if they have one; a choice made meanwhile stays.
       if (!state.touched) state[state.onlyDefault ? 'before' : 'chosen'] = first();
       drawList();
@@ -662,19 +664,20 @@
         load();
       },
       /* The new engine builds on its own grid: the default times only. What was chosen
-         comes back with the other engine. */
-      onlyDefault(on) {
+         comes back with the other engine. `text` says so. */
+      onlyDefault(on, text) {
         if (state.onlyDefault === on) return;
         state.onlyDefault = on;
         if (on) { state.before = state.chosen; state.chosen = 'default'; } else { state.chosen = state.before || 'default'; state.before = ''; }
         stopAsking();
         drawList();
+        tell(text);
       },
       /* What goes with the request: nothing for the default times. */
       values: () => (state.chosen === 'default' ? null : { slot_config: chosen().lists.slot_config, lab_slot_config: chosen().lists.lab_slot_config }),
       name: () => chosen().name,
       editing: () => Boolean(state.editing),
-      save, leave, tell,
+      save, leave,
     };
   }
 

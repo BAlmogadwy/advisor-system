@@ -94,12 +94,12 @@ test('the open timetable’s own times are offered and chosen, by their saved na
 test('a choice made while the saved times are on their way stays', async t => {
   let list;
   const h = await dialog(t, { own: { slot_config: EARLY }, before: page => { list = page.hold(/\/slot-templates\/$/); } });
-  assert.equal(h.text('twGenTimesNote'), 'Loading the saved times…');
+  assert.deepEqual([h.text('twGenTimesNote'), h.text('twGenTimesStatus')], ['Loading the saved times…', 'Loading the saved times…']);
   assert.equal(h.chosen(), 'open');
   await h.choose('default');
   list[0].give({ ok: true, templates: [saved(1, 'Ramadan')] });
   await h.rest();
-  assert.deepEqual([h.names(), h.chosen(), h.text('twGenTimesNote')], [['Default times', 'Ramadan'], 'default', '']);
+  assert.deepEqual([h.names(), h.chosen(), h.text('twGenTimesNote'), h.text('twGenTimesStatus')], [['Default times', 'Ramadan'], 'default', '', '']);
 });
 
 test('a list that comes late neither takes the editor’s picture nor loses what was saved before it came', async t => {
@@ -443,6 +443,15 @@ test('when the saved times cannot be read the default ones still work, and it ca
   assert.match(h.text('twGenTimesNote'), /could not be loaded/);
   assert.match(h.text('twGenTimesStatus'), /could not be loaded/, 'spoken too');
   assert.deepEqual(h.told, []);
+  // Spoken again when it fails again, and not at every choice: that would drown what is said next.
+  const heard = [];
+  new h.w.MutationObserver(() => heard.push(h.text('twGenTimesStatus').split(' ')[0])).observe(h.$('#twGenTimesStatus'), { childList: true });
+  await h.click('#twGenTimesNote button');
+  assert.deepEqual(heard, ['Loading', 'The']);
+  h.$('#twGenTimesStatus').textContent = 'Times saved';
+  await h.engine('scheduler');
+  await h.engine('classic');
+  assert.doesNotMatch(h.text('twGenTimesStatus'), /could not be loaded/);
   h.answers.shift();
   await h.click('#twGenTimesNote button');
   assert.deepEqual([h.names(), h.text('twGenTimesNote')], [['Default times', 'Ramadan'], '']);

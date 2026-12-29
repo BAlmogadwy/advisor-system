@@ -1170,10 +1170,9 @@ function syncGenerateDialog() {
       if (male) male.checked = true;
     }
   }
-  TW.generateTimes?.onlyDefault(scheduler);
   const note = $('twGenSlotsEngineNote');
   if (note) setText(note, scheduler ? note.dataset.message || '' : '');
-  TW.generateTimes?.tell(note?.textContent || '');
+  TW.generateTimes?.onlyDefault(scheduler, note?.textContent || '');
   drawGenerateSummary();
 }
 function openGenerateDialog() {
