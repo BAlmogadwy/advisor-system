@@ -7,7 +7,19 @@ and how each change was checked. How a change gets online is in
 
 ## Waiting for the next release
 
-- **Staff sign in with their username or their email.** The sign-in page takes either, with the
+### The timetable workspace
+
+- **The window "Add course / section" looks like the other windows** (#467), on both workspace
+  pages. Its fields stuck out at the side and its buttons had no style. It now has the title with a
+  cross, the fields and the buttons of the site, it fits a phone, and its red line shows only when
+  something was refused. What can be entered and what is sent are unchanged.
+- **An Arabic count follows its word** (#467): "التحذيرات: 1", where it read "1 تحذيرات". Both
+  workspace pages put the number first in about 45 places, and the word then had the wrong form for
+  most numbers. The English pages are unchanged.
+
+### Signing in
+
+- **Staff sign in with their username or their email** (#468). The sign-in page takes either, with the
   same password; capital letters in the email do not matter. The email is the one on the
   account, which only an administrator sets. Wrong passwords are counted together, whichever of
   the two was typed. An email that two active accounts share opens neither of them, and nobody

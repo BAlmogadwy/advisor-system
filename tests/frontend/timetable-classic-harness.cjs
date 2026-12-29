@@ -2,7 +2,7 @@
 /* The classic timetable workspace in jsdom, answered by the split view's pretend server
    (split-page-server.cjs) and, for what only this page asks, by the answers here. SCREENS
    opens its boards, tabs and windows and the result of each kind of run. */
-const { begin, leftToRight, until, rest, english } = require('./split-page-harness.cjs');
+const { begin, leftToRight, until, rest, english, miscounted } = require('./split-page-harness.cjs');
 const { read } = require('./student-groups-harness.cjs');
 const { ACTIONS, BLOCKED_RUN, FULL, LANES, LENS, NO_ANSWER, OLD_RUN, placed, plus, refusal, ROOMS, SAME_RUN, SCENARIO, TIMES, WORSE_RUN } = require('./split-page-server.cjs');
 
@@ -264,7 +264,7 @@ async function walk(language, group, look, sources) {
 }
 async function inArabic(group, sources, most = 40) {
   const lines = new Set(), screens = [];
-  const { errors, sent } = await walk('ar', group, (h, name) => { screens.push(name); english(h).forEach(one => lines.add(`${name}: ${one}`)); }, sources);
+  const { errors, sent } = await walk('ar', group, (h, name) => { screens.push(name); [...english(h), ...miscounted(h)].forEach(one => lines.add(`${name}: ${one}`)); }, sources);
   return { faults: [...errors.map(error => String(error?.stack || error)), ...lines].slice(0, most), sent, screens };
 }
 

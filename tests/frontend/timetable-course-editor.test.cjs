@@ -61,6 +61,35 @@ test("a refused add says the server’s own words in the dialog", async t => {
   assert.equal(form.querySelector('[type=submit]').disabled, false);
 });
 
+for (const arabic of [false, true]) test(`(${arabic ? 'ar' : 'en'}) the window has the frame, the fields and the buttons of the site’s other windows`, t => {
+  const { w, form } = setup(t, { arabic });
+  const looks = selector => [...new Set([...form.querySelectorAll(selector)].map(one => one.className))];
+  assert.equal(form.parentElement.className, 'ux-dialog ux-dialog-scroll');
+  assert.deepEqual([...form.children].map(part => part.getAttribute('role') || part.className), ['ux-dialog-head', 'ux-dialog-body', 'alert', 'ux-dialog-foot']);
+  assert.deepEqual([looks('select'), looks('input'), looks('button').sort()],
+    [['form-select'], ['form-control'], ['btn btn-sm btn-neutral', 'btn btn-sm btn-neutral btn-icon', 'btn btn-sm btn-primary']]);
+  assert.deepEqual([...form.querySelectorAll('.btn-primary')], [form.querySelector('[type=submit]')]);
+  assert.equal(w.document.activeElement, form.querySelector('select'), 'the keyboard starts in the first field, not on the cross');
+  // The cross in the head and the button below close it.
+  for (const place of ['head', 'foot']) {
+    const again = setup(t, { arabic }), button = again.form.querySelector(`.ux-dialog-${place} button[type=button]`);
+    assert.equal(button.getAttribute('aria-label') || button.textContent, arabic ? 'إغلاق' : 'Close');
+    button.click();
+    assert.equal(again.w.document.querySelector('dialog'), null, place);
+  }
+});
+
+test('the red line is there only while it says something', async t => {
+  const { form } = setup(t, { request: async () => null });
+  const line = form.querySelector('[role=alert]'), [select] = form.querySelectorAll('select');
+  assert.deepEqual([line.hidden, line.textContent], [true, '']);
+  form.querySelector('input').value = 'AI101';
+  await form.onsubmit({ preventDefault() {} });
+  assert.deepEqual([line.hidden, line.textContent.startsWith('Could not add.')], [false, true]);
+  select.value = 'AI101::PLAN'; select.onchange();
+  assert.deepEqual([line.hidden, line.textContent], [true, '']);
+});
+
 test('published scenarios explain the draft-copy route and prevent saving', t => {
   const { form, w } = setup(t, { published: true });
   assert.equal(form.querySelector('[type=submit]').disabled, true);

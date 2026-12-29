@@ -36,7 +36,7 @@ const T = {
   maximisePane: IS_AR ? 'تكبير اللوحة' : 'Maximise pane',
   restorePanes: IS_AR ? 'استعادة العرض المقسّم' : 'Restore split layout',
   search: IS_AR ? 'بحث' : 'Search',
-  students: IS_AR ? 'طالب' : 'st',
+  students: n => (IS_AR ? `الطلاب: ${ltrIsolate(n)}` : `${n} st`),
   hiddenByLens: IS_AR ? 'مخفية بالعدسة' : 'hidden by lens',
   hiddenBySearch: IS_AR ? 'مخفية بالبحث' : 'hidden by search',
 };
@@ -927,14 +927,14 @@ const SPLIT_SHARED = 'SHARED';
 const SPLIT_UNSORTED = 'UNSORTED';
 const LANE_WORDS = IS_AR
   ? {
-    shared: 'مشتركة', unsorted: 'لم تُفرز بعد', moreLanes: 'مسارات أخرى', cantRegister: n => `تعذّر التسجيل: ${n}`,
+    shared: 'مشتركة', unsorted: 'لم تُفرز بعد', moreLanes: n => `مسارات أخرى: ${n}`, cantRegister: n => `تعذّر التسجيل: ${n}`,
     group: n => `G${n}`,
     allGroups: 'كل المجموعات',
     groupLabel: (n, clashes) => (clashes ? `G${n} · ${pluralAr(clashes, { one: 'تعارض واحد', two: 'تعارضان', few: '{n} تعارضات', many: '{n} تعارضاً', other: '{n} تعارض' })}` : `G${n}`),
     groupsOf: lane => `مجموعات ${lane}`,
   }
   : {
-    shared: 'Shared', unsorted: 'Not sorted yet', moreLanes: 'more lanes', cantRegister: n => `Can't register: ${n}`,
+    shared: 'Shared', unsorted: 'Not sorted yet', moreLanes: n => `${n} more lanes`, cantRegister: n => `Can't register: ${n}`,
     group: n => `G${n}`,
     allGroups: 'All groups',
     groupLabel: (n, clashes) => (clashes ? `G${n} · ${clashes} ${clashes === 1 ? 'clash' : 'clashes'}` : `G${n}`),
@@ -4209,12 +4209,12 @@ function renderPane(idx) {
       <span>${esc(boardName(board.label))} · ${esc(groupWord)}${p.laneGroup ? ` · ${esc(LANE_WORDS.group(p.laneGroup))}` : ''}</span>
       ${safeHtml`${week?.group ? safeHtml`<span>${SPLIT_GROUP_WORDS.regular(week.group.students)}</span>` : ''}${S.groupBy === 'groups' ? safeHtml`<span class="pane-groups">${splitGroupsStatusHtml(p.boardId)}</span>` : ''}`}
       ${laneMode && splitLaneHealth(p.boardId, activeGroup.id) ? `<span class="pane-health">${esc(LANE_WORDS.cantRegister(splitLaneHealth(p.boardId, activeGroup.id)))}</span>` : ''}
-      <span>${(board.primary_count || 0)}${(board.visitor_count || 0) ? '+' + board.visitor_count : ''} ${T.students}</span>
+      ${safeHtml`<span>${T.students(`${board.primary_count || 0}${board.visitor_count ? `+${board.visitor_count}` : ''}`)}</span>`}
       ${lensHidden ? `<span>${lensHidden} ${T.hiddenByLens}</span>` : ''}
       ${searchHidden ? `<span>${searchHidden} ${T.hiddenBySearch}</span>` : ''}
       <span class="sp"></span>
       ${week ? '' : groups.length > 1
-        ? `<span>${groups.length - 1} ${laneMode ? LANE_WORDS.moreLanes : IS_AR ? 'مجموعات أخرى' : 'more groups'} ↓</span>`
+        ? safeHtml`<span>${laneMode ? LANE_WORDS.moreLanes(groups.length - 1) : IS_AR ? `مجموعات أخرى: ${groups.length - 1}` : `${groups.length - 1} more groups`} ↓</span>`
         : `<span>${(board.placement_count || placements.length)} ${T.placed.toLowerCase()}</span>`
       }
     </div>
@@ -4648,7 +4648,7 @@ function notifyInstructorClashBackstop(data) {
   const rows = b.involving_this_section || [];
   if (!rows.length) return;
   notify.warning(IS_AR
-    ? `تعارض للمحاضر: ${rows.length} حصة متداخلة عبر اللوحات`
+    ? `تعارض للمحاضر، حصص متداخلة عبر اللوحات: ${rows.length}`
     : `Instructor double-booked — ${rows.length} overlapping session(s) across boards`);
 }
 
@@ -4728,7 +4728,7 @@ async function movePlacementToSlot({
   if (notifyResult) {
     const conflicts = manualConflictCount(v);
     if (conflicts > 0) {
-      notify.warning(IS_AR ? `تم النقل مع ${conflicts} تعارض` : `Moved with ${conflicts} conflict(s)`, unjudgedMove?.unjudged);
+      notify.warning(IS_AR ? `تم النقل. التعارضات: ${conflicts}` : `Moved with ${conflicts} conflict(s)`, unjudgedMove?.unjudged);
     } else {
       sayMoveMade(T.moveOk, unjudgedMove?.unjudged);
     }
@@ -5051,7 +5051,7 @@ async function createPlannedPlacementFromMeetings(boardId, payload, meetings) {
   if (!data) return null;
   const conflicts = manualConflictCount(data.validation);
   if (conflicts > 0) {
-    notify.warning(IS_AR ? `تم الوضع مع ${conflicts} تعارض` : `Placed with ${conflicts} conflict(s)`);
+    notify.warning(IS_AR ? `تم الوضع. التعارضات: ${conflicts}` : `Placed with ${conflicts} conflict(s)`);
   } else {
     const count = Array.isArray(data.placements) ? data.placements.length : 1;
     notify.success(count > 1
@@ -5431,7 +5431,7 @@ function initLayoutMatrix() {
     if (disabled) {
       caption.innerHTML = `<span class="warn">${esc(size)} — ${LANGUAGE_CODE === 'ar' ? 'لا يتسع للشاشة' : 'too big for screen'}</span>`;
     } else {
-      caption.textContent = `${size} (${c * r} ${LANGUAGE_CODE === 'ar' ? 'لوحات' : 'panes'})`;
+      caption.textContent = `${size} (${IS_AR ? pluralAr(c * r, { one: 'لوحة واحدة', two: 'لوحتان', few: '{n} لوحات', many: '{n} لوحةً', other: '{n} لوحة' }) : `${c * r} panes`})`;
     }
   }
 
@@ -5691,7 +5691,7 @@ function readinessConsoleHtml(readiness) {
   const ready = !!readiness.ready;
   const rows = [
     { label: IS_AR ? 'الحواجز' : 'Blockers', value: blockers.length, tone: blockers.length ? 'block' : 'ok' },
-    { label: IS_AR ? 'تحذيرات' : 'Warnings', value: warnings.length, tone: warnings.length ? 'warn' : 'ok' },
+    { label: IS_AR ? 'التحذيرات' : 'Warnings', value: warnings.length, tone: warnings.length ? 'warn' : 'ok' },
     { label: IS_AR ? 'النشر' : 'Publish', value: ready ? (IS_AR ? 'جاهز' : 'Ready') : (IS_AR ? 'غير جاهز' : 'Blocked'), tone: ready ? 'ok' : 'block' },
   ];
   const details = [...blockers.slice(0, 3).map(text => ({ tone: 'block', text })), ...warnings.slice(0, 2).map(text => ({ tone: 'warn', text }))];
@@ -6647,7 +6647,7 @@ function confirmAutoFixModal({ boardLabel, moves, bundleCount }) {
       sub: boardLabel,
       body: `<div class="tws-auto-confirm">
         <p>${IS_AR ? 'سيتم تطبيق النقلات التالية على اللوحة فقط. يمكن التراجع عنها من زر التراجع.' : `This will apply ${moves.length} move(s) on this board only. Undo remains available after applying.`}</p>
-        ${bundleCount ? `<p class="note">${bundleCount} ${IS_AR ? 'حزمة متتالية' : 'back-to-back bundle(s)'}.</p>` : ''}
+        ${bundleCount ? safeHtml`<p class="note">${IS_AR ? `حزم متتالية: ${bundleCount}` : `${bundleCount} back-to-back bundle(s)`}.</p>` : ''}
         ${rows}
       </div>`,
       buttons: [
@@ -7242,18 +7242,18 @@ function renderStudentBlockersNow(body, data) {
   }
   if (!courses.length) {
     body.innerHTML = `<div class="tws-blocker-totals">
-      <div class="m"><b>0</b><span>${IS_AR ? 'طلاب عالقون' : 'blocked students'}</span></div>
-      <div class="m"><b>${Number(summary.actual_assigned_clashes || 0)}</b><span>${IS_AR ? 'تعارضات فعلية' : 'assigned clashes'}</span></div>
+      <div class="m"><b>0</b><span>${IS_AR ? 'الطلاب العالقون' : 'blocked students'}</span></div>
+      <div class="m"><b>${Number(summary.actual_assigned_clashes || 0)}</b><span>${IS_AR ? 'التعارضات الفعلية' : 'assigned clashes'}</span></div>
     </div>
     <div class="tws-empty-state"><span class="ic">✓</span>${IS_AR ? 'لا توجد تعارضات طلاب فعلية' : 'No actual student blockers'}</div>`;
     return;
   }
   const rows = courses.slice(0, 60).map(studentBlockerCourseHtml).join('');
   body.innerHTML = `<div class="tws-blocker-totals">
-    <div class="m"><b>${Number(summary.blocked_students || 0)}</b><span>${IS_AR ? 'طلاب عالقون' : 'blocked students'}</span></div>
-    <div class="m"><b>${Number(summary.blocked_course_requests || summary.unresolved_courses || 0)}</b><span>${IS_AR ? 'طلبات عالقة' : 'blocked requests'}</span></div>
-    <div class="m"><b>${Number(summary.actual_assigned_clashes || 0)}</b><span>${IS_AR ? 'تعارضات مسجلة' : 'assigned clashes'}</span></div>
-    <div class="m"><b>${Number(summary.course_count || courses.length)}</b><span>${IS_AR ? 'مقررات' : 'courses'}</span></div>
+    <div class="m"><b>${Number(summary.blocked_students || 0)}</b><span>${IS_AR ? 'الطلاب العالقون' : 'blocked students'}</span></div>
+    <div class="m"><b>${Number(summary.blocked_course_requests || summary.unresolved_courses || 0)}</b><span>${IS_AR ? 'الطلبات العالقة' : 'blocked requests'}</span></div>
+    <div class="m"><b>${Number(summary.actual_assigned_clashes || 0)}</b><span>${IS_AR ? 'التعارضات المسجلة' : 'assigned clashes'}</span></div>
+    <div class="m"><b>${Number(summary.course_count || courses.length)}</b><span>${IS_AR ? 'المقررات' : 'courses'}</span></div>
   </div>
   <div class="section-head cross">${IS_AR ? 'المقررات حسب الطلاب المتأثرين' : 'Courses by actual student impact'}<span class="n">${courses.length}</span></div>
   ${rows}
@@ -7310,7 +7310,7 @@ function studentBlockerCourseHtml(row) {
         <b>${esc(row.course_code || row.course_key)}</b>
         <span title="${esc(row.course_name || row.course_key || '')}">${esc(row.course_name || row.course_key || '')}</span>
       </div>
-      <div class="tws-blocker-count"><b>${Number(row.issue_student_count || row.unique_student_count || 0)}</b>${IS_AR ? 'طالب' : 'students'}</div>
+      <div class="tws-blocker-count"><b>${Number(row.issue_student_count || row.unique_student_count || 0)}</b>${IS_AR ? 'الطلاب' : 'students'}</div>
     </div>
     <div class="tws-blocker-meta">${meta}</div>
     ${samples ? `<div class="tws-blocker-students">${samples}</div>` : ''}
@@ -7496,11 +7496,11 @@ const REPAIR_WORDS = {
   analysing: IS_AR ? 'جارٍ التحليل…' : 'Analysing...',
   analyse: IS_AR ? 'تحليل النقل' : 'Analyse move',
   // The number boxes
-  feasible: IS_AR ? 'خيارات ممكنة' : 'Feasible',
-  untested: IS_AR ? 'خيارات لم تُختبر' : 'Not tested',
+  feasible: IS_AR ? 'الخيارات الممكنة' : 'Feasible',
+  untested: IS_AR ? 'الخيارات غير المختبرة' : 'Not tested',
   recovered: IS_AR ? 'لم يعودوا عالقين' : 'Recovered',
-  lost: IS_AR ? 'مقررات تُفقد' : 'Lost',
-  moved: IS_AR ? 'طلاب يُنقلون' : 'Moved',
+  lost: IS_AR ? 'المقررات المفقودة' : 'Lost',
+  moved: IS_AR ? 'الطلاب المنقولون' : 'Moved',
   unresolved: IS_AR ? 'ما زالوا عالقين' : 'Unresolved',
   mode: IS_AR ? 'الوضع' : 'Mode',
   // An analysis, and one of its options
@@ -7678,7 +7678,7 @@ const REPAIR_WORDS = {
   before: IS_AR ? 'العالقون الآن' : 'Scenario unresolved',
   after: IS_AR ? 'العالقون بعد الخطة' : 'After plan',
   studentsRecovered: IS_AR ? 'لم يعودوا عالقين' : 'Students recovered',
-  existingLost: IS_AR ? 'مقررات تُفقد' : 'Existing lost',
+  existingLost: IS_AR ? 'المقررات المفقودة' : 'Existing lost',
   items: IS_AR ? 'بنود الخطة' : 'Items',
   objective: IS_AR ? 'الهدف: الطلاب العالقون' : 'Objective: unresolved students',
   selectedOf: IS_AR ? (some, all) => `إصلاحات مختارة: ${some} (عمليات البحث: ${all})` : (some, all) => `${some} selected from ${all} scans`,
@@ -9458,7 +9458,7 @@ async function applyRoomCandidate(placementId, room, slot, opts = {}) {
     const conflicts = manualConflictCount(data.validation);
     if (conflicts > 0) {
       notify.warning(IS_AR
-        ? `تم تعيين القاعة ${ltrIsolate(room.room_code)} مع ${conflicts} تعارض`
+        ? `تم تعيين القاعة ${ltrIsolate(room.room_code)}. التعارضات: ${conflicts}`
         : `Assigned room ${room.room_code} with ${conflicts} conflict(s)`);
     } else {
       notify.success(IS_AR ? `عُيِّنت القاعة ${ltrIsolate(room.room_code)}` : `Assigned room ${room.room_code}`);
@@ -9841,7 +9841,7 @@ function renderSidebar() {
         <span>${esc(b.department || '')} · ${esc(PAGE_WORDS.term(b.programme_term || '?'))}</span>
       </div>
       <div class="meta">
-        ${b.total_demand ? `<span class="dem">${b.total_demand} ${IS_AR ? 'طالب' : 'stu'}</span>` : ''}
+        ${b.total_demand ? safeHtml`<span class="dem">${IS_AR ? `الطلاب: ${b.total_demand}` : `${b.total_demand} stu`}</span>` : ''}
         ${b.credit_hours ? `<span class="dem">${esc(PAGE_WORDS.credits(b.credit_hours))}</span>` : ''}${shape ? `<span class="dem">${esc(shape)}</span>` : ''}${chip ? `<span class="dem">${esc(chip)}</span>` : ''}
         ${b.max_per_section ? `<span class="dem">${IS_AR ? 'حد' : 'cap'} ${b.max_per_section}</span>` : ''}
       </div>
@@ -10054,7 +10054,7 @@ async function openGenerateModal() {
         }
         const ss = data.student_summary || {};
         if (data.build_job_id || buildResult) notify.success(IS_AR
-          ? `تم التوليد والبناء — ${data.boards.length} لوحة · ${ss.classified || 0} طالب`
+          ? `تم التوليد والبناء — اللوحات: ${data.boards.length} · الطلاب: ${ss.classified || 0}`
           : `Generated + built — ${data.boards.length} boards · ${ss.classified || 0} students`);
         // Refresh scenarios list and jump to the new scenario
         await loadScenarios(String(data.scenario.id));
@@ -10320,7 +10320,7 @@ function openSlotEditorModal() {
         if (!data || S.scenarioId !== scenarioId) return false;
         S.scenarioMeta = data.scenario;
         notify.success(IS_AR
-          ? `تم الحفظ — ${newLect.length} محاضرة · ${newLab.length} معمل`
+          ? `تم الحفظ — أعمدة المحاضرات: ${newLect.length} · أعمدة المعامل: ${newLab.length}`
           : `Saved — ${newLect.length} lecture + ${newLab.length} lab slots`);
         // Board data has its own copy of the columns; reload each pane
         for (let i = 0; i < paneCount(); i++) await loadAndRenderPane(i);
@@ -10376,7 +10376,7 @@ function openElectivesModal() {
         }, message => notify.error(message));
         if (!data) return false;
         if (!data.ok) { notify.error(data.error ? serverSaid(data.error) : (IS_AR ? 'تعذّر حفظ الربط' : 'Mappings were not saved')); return false; }
-        notify.success(IS_AR ? `تم حفظ ${data.total} ربط` : `${data.total} mappings saved`);
+        notify.success(IS_AR ? `تم حفظ الربط. العدد: ${data.total}` : `${data.total} mappings saved`);
       } },
     ],
   });
@@ -10541,7 +10541,7 @@ function _renderDemandNow(body, meta, boards) {
     <td${totDeficit > 0 ? ' class="deficit"' : ''}>${totDeficit > 0 ? esc(repairCode(`-${totDeficit}`)) : '0'}</td>
   </tr></tfoot></table>`;
   body.innerHTML = html;
-  if (meta) meta.textContent = `${courses.length} ${IS_AR ? 'مقرر' : 'courses'} · ${boards.length} ${IS_AR ? 'لوحات' : 'boards'}`;
+  if (meta) meta.textContent = IS_AR ? `المقررات: ${courses.length} · اللوحات: ${boards.length}` : `${courses.length} courses · ${boards.length} boards`;
 }
 function renderBpanelResources(body, meta) {
   const boards = aggregateVisibleBoardsData();
@@ -10599,7 +10599,7 @@ function renderBpanelResources(body, meta) {
     html += '</tbody></table>';
   }
   body.innerHTML = html;
-  if (meta) meta.textContent = `${iClashes.length + rClashes.length} ${IS_AR ? 'تعارض' : 'clashes'}`;
+  if (meta) meta.textContent = IS_AR ? `التعارضات: ${iClashes.length + rClashes.length}` : `${iClashes.length + rClashes.length} clashes`;
   // Wire row clicks to highlight placements
   body.querySelectorAll('tr[data-ids]').forEach(row => {
     row.addEventListener('click', () => {

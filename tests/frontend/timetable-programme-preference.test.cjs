@@ -256,7 +256,7 @@ test('in Arabic the drawer and the selection panel speak Arabic', async t => {
     ? LENS({ programme_grouping: { students_regrouped: 3, student_gap_minutes_change: -20 } }) : undefined));
   assert.match(h.block().textContent, /مخصّصة أساساً لبرنامج/);
   assert.match(h.block().textContent, /المقاعد/);
-  assert.match(h.block().textContent, /نقل التجميع 3 طالباً؛ إجمالي انتظار الطلاب −20 دقيقة/);
+  assert.match(h.block().textContent, /الطلاب الذين نقلهم التجميع: 3؛ إجمالي انتظار الطلاب بالدقائق: −20/);
   // A signed figure inside Arabic prose is isolated, or it is painted «20−».
   assert.equal(h.block().querySelector('.tws-programme-note bdi[dir="ltr"]').textContent, '−20');
   assert.equal(h.d.getElementById('twsDrawerProgrammeMix').querySelector('bdi[dir="ltr"]').textContent, '6: AI2 6');

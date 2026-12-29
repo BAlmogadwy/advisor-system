@@ -272,7 +272,7 @@ test('Arabic: the row, its source, the dialog and the saved words, with the code
   assert.equal(h.d.getElementById('twCapacityAlert').textContent, 'أدخل عدداً صحيحاً من 1 إلى 500.');
   input(h).value = '30';
   await submit(h);
-  assert.ok(h.notes.some(([, text]) => /^\u2066CS289 S1\u2069: الحد الأقصى 30 طالباً$/.test(text)), JSON.stringify(h.notes));
+  assert.ok(h.notes.some(([, text]) => /^\u2066CS289 S1\u2069: الحد الأقصى للطلاب 30$/.test(text)), JSON.stringify(h.notes));
   assert.equal(row(h).querySelector('.tw-sel-hint').textContent, 'محدد لهذه الشعبة');
 });
 
