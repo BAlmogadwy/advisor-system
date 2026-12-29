@@ -96,7 +96,7 @@ async function classic(t, { lanes = () => LANES(), arabic = false, groupBy = nul
     return { ok: true, status: 200, json: async () => answer };
   };
   d.getElementById('twYear').value = '1448'; d.getElementById('twTerm').value = '1';
-  for (const file of ['timetable-meeting-policy.js', 'timetable-slot-config.js', 'timetable-section-teacher.js', 'timetable-programme-mark.js', 'timetable-room-choice.js', 'timetable-hotspots.js', 'ux-controls.js', 'timetable-lane-groups.js', 'timetable-group-week.js', 'page-timetable-workspace.js']) {
+  for (const file of ['timetable-meeting-policy.js', 'timetable-slot-config.js', 'timetable-section-teacher.js', 'timetable-programme-mark.js', 'timetable-said.js', 'timetable-room-choice.js', 'timetable-hotspots.js', 'ux-controls.js', 'timetable-lane-groups.js', 'timetable-group-week.js', 'page-timetable-workspace.js']) {
     w.eval(read(`static/js/${file}`));
   }
   await wait(() => d.getElementById('twScenario').options.length === 2);
@@ -703,7 +703,7 @@ async function split(t, { lanes = () => LANES(), groupBy = null, arabic = false,
     } else body = { ok: true, candidates: [], instructors: [], summary: {} };
     return { ok: true, status: 200, headers: { get: () => null }, json: async () => body };
   };
-  for (const file of ['shared-utils.js', 'timetable-meeting-policy.js', 'timetable-slot-config.js', 'timetable-section-teacher.js', 'timetable-programme-mark.js', 'timetable-lane-groups.js']) w.eval(read(`static/js/${file}`));
+  for (const file of ['shared-utils.js', 'timetable-meeting-policy.js', 'timetable-slot-config.js', 'timetable-section-teacher.js', 'timetable-programme-mark.js', 'timetable-said.js', 'timetable-lane-groups.js']) w.eval(read(`static/js/${file}`));
   w.eval(read('static/js/page-timetable-workspace-split.js') + '\n;globalThis.__splitAudit = { S };');
   await settle();
   const { S } = w.__splitAudit;

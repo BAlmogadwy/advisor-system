@@ -61,6 +61,7 @@ async function harness(t, intercept = () => undefined, extra = {}, arabic = fals
   w.eval(fs.readFileSync(path.join(root, 'static/js/timetable-slot-config.js'), 'utf8'));
   w.eval(fs.readFileSync(path.join(root, 'static/js/timetable-section-teacher.js'), 'utf8'));
   w.eval(fs.readFileSync(path.join(root, 'static/js/timetable-programme-mark.js'), 'utf8'));
+  w.eval(fs.readFileSync(path.join(root, 'static/js/timetable-said.js'), 'utf8'));
   w.eval(fs.readFileSync(path.join(root, 'static/js/timetable-room-choice.js'), 'utf8'));
   w.eval(fs.readFileSync(path.join(root, 'static/js/timetable-hotspots.js'), 'utf8'));
   // base.html loads the design system's controls (menus, tabs, disclosures) on every page.
@@ -2139,7 +2140,7 @@ test('PK7 the strip in Arabic: the time left to right, Friday and Saturday named
       '<bdi>الاثنين <bdi dir="ltr">18:30–19:45</bdi> · أسفل جدوله</bdi>',
       '<bdi>السبت <bdi dir="ltr">09:00–10:15</bdi> · أسفل جدوله</bdi>',
       '<bdi>الجمعة <bdi dir="ltr">09:00–10:15</bdi> · أسفل جدوله</bdi>',
-      '<bdi>\u2066X&lt;y\u2069 <bdi dir="ltr">09:00–10:15</bdi> · أسفل جدوله</bdi>',
+      '<bdi><bdi dir="ltr">X&lt;y</bdi> <bdi dir="ltr">09:00–10:15</bdi> · أسفل جدوله</bdi>',
     ] : [
       '<bdi>Mon <bdi dir="ltr">18:30–19:45</bdi> · under its table</bdi>',
       '<bdi>Sat <bdi dir="ltr">09:00–10:15</bdi> · under its table</bdi>',
@@ -4847,7 +4848,7 @@ test('RC23 judged by the audit: free, lowering quality (a choosable warning, too
     for (const [code, said] of Object.entries(W.verdicts)) assert.equal(radioWords(h, code), said, `${language} ${code}`);
     // Seats against the audit's need, not the legacy one.
     for (const [code, facts] of Object.entries(W.facts)) assert.match(radioWords(h, code, 1), facts, `${language} ${code}`);
-    assert.equal(strip(radioWords(h, 'R8', 2)), language === 'ar' ? 'تستخدمها CS103-S1 (Term 3) في 09:00–10:15' : 'Used by CS103-S1 (Term 3) at 09:00–10:15');
+    assert.equal(strip(radioWords(h, 'R8', 2)), language === 'ar' ? 'تستخدمها CS103-S1 (المستوى 3) في 09:00–10:15' : 'Used by CS103-S1 (Term 3) at 09:00–10:15');
     // Refused: rows with their reasons, never radios.
     const misfits = [...h.d.querySelectorAll('#twRoomMisfits .ux-choice-static')];
     assert.deepEqual(misfits.map(row => [row.querySelector('bdi').textContent, row.querySelector('.ux-choice-desc').textContent]), W.misfits, language);
@@ -6484,7 +6485,7 @@ test('PL4 in Arabic: every time isolated in rows and options, counts in their fo
   assert.match(placeRow(three).textContent, /3 لقاءات أسبوعياً/);
   await placeByKey(three);
   await placesSettled(three);
-  assert.equal(three.d.getElementById('twPlaceSub').textContent, 'Term 7 · 3 لقاءات أسبوعياً · النمط الأسبوعي كاملاً');
+  assert.equal(three.d.getElementById('twPlaceSub').textContent, 'المستوى 7 · 3 لقاءات أسبوعياً · النمط الأسبوعي كاملاً');
   // In English, the row says it too.
   const en = await placeHarness(t);
   await en.select();
@@ -7152,7 +7153,7 @@ test('PL13 reads: ranking is said with the list busy and the keyboard on the bod
   await placeByKey(oar);
   await placesSettled(oar);
   assert.deepEqual([oar.d.getElementById('twPlaceSub').textContent, placeStatus(oar), oar.d.querySelector('#twPlaceBody fieldset:last-of-type > legend').textContent],
-    ['Term 7 · لقاء واحد أسبوعياً', '3 أوقات، الأفضل أولاً · وقتان بلا تعارض', 'الأوقات، الأفضل أولاً']);
+    ['المستوى 7 · لقاء واحد أسبوعياً', '3 أوقات، الأفضل أولاً · وقتان بلا تعارض', 'الأوقات، الأفضل أولاً']);
   assert.equal(placeName(oar, placeRadio(oar, 'TUE@13:00-15:30')), 'الثلاثاء 13:00–15:30 · معمل');
   const timesReply = deferred();
   const ranking = await placeHarness(t, { budget: made => placeBudget(made, once), patterns: () => timesReply.promise });
@@ -8601,7 +8602,7 @@ test('J-C4 the publish dialogs word the teaching-time warning and never count it
   assert.equal(en.w.readinessItemText({ ...item, count: 3, params: { teachers: [] } }), 'Board “Term 7”: 3 meetings outside the teacher’s teaching times.');
   const ar = await modelHarness(t, { placements: [at(10)], arabic: true });
   await ar.select();
-  assert.equal(ar.w.readinessItemText({ ...item, count: 2 }), 'اللوحة «Term 7»: لقاءان خارج أوقات تدريس المدرّس (\u2066Dr A\u2069).');
+  assert.equal(ar.w.readinessItemText({ ...item, count: 2 }), 'اللوحة «المستوى 7»: لقاءان خارج أوقات تدريس المدرّس (\u2066Dr A\u2069).');
   const ready = { ready: true, blockers: [], warnings: ['x'], blocker_items: [], warning_items: [item] };
   const h = await modelHarness(t, { placements: [at(10)], readiness: ready });
   await h.select();

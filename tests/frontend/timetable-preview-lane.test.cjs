@@ -61,6 +61,7 @@ async function splitHarness(t, intercept = () => undefined) {
   w.eval(read('static/js/timetable-slot-config.js'));
   w.eval(read('static/js/timetable-section-teacher.js'));
   w.eval(read('static/js/timetable-programme-mark.js'));
+  w.eval(read('static/js/timetable-said.js'));
   w.eval(read('static/js/page-timetable-workspace-split.js') + '\n;globalThis.__splitAudit = { S, RP };');
   await settle();
   const { S: state, RP: panel } = w.__splitAudit;
@@ -447,6 +448,7 @@ test('classic workspace retries a busy read and never retries a write', async ()
     return { ok: !answer.httpError, status: answer.httpError || 200, headers, json: async () => answer };
   };
   w.document.getElementById('twYear').value = '1448'; w.document.getElementById('twTerm').value = '1';
+  w.eval(read('static/js/timetable-said.js'));
   w.eval(read('static/js/page-timetable-workspace.js'));
   const data = await w.twFetch('/ops/tw/placements/10/slot-candidates/');
   assert.deepEqual(data.candidates, [{ day: 'SUN' }]);

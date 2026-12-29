@@ -15,7 +15,7 @@ const { read, settle, plain, inLanguage, LECTURES, LABS, scenario, BOARDS, PLACE
 
 const wait = async (condition, what) => { for (let i = 0; i < 1500; i++) { if (condition()) return; await settle(); await new Promise(resolve => setTimeout(resolve, 2)); } assert.fail(`Did not settle: ${what}`); };
 const DIALOG = '{% include "core/partials/timetable_own_time.html" %}';
-const SHARED = ['timetable-meeting-policy', 'timetable-slot-config', 'timetable-section-teacher', 'timetable-programme-mark', 'timetable-lane-groups', 'timetable-group-week'];
+const SHARED = ['timetable-meeting-policy', 'timetable-slot-config', 'timetable-section-teacher', 'timetable-programme-mark', 'timetable-said', 'timetable-lane-groups', 'timetable-group-week'];
 const PAGES = {
   workspace: { template: 'timetable_workspace', url: 'http://tw.test/timetable-workspace/', card: '.tw-card', cell: '.tw-cell', time: '.tw-card-time, .ct', undo: 'twUndo', redo: 'twRedo',
     scripts: ['shared-utils', ...SHARED, 'timetable-room-choice', 'timetable-hotspots', 'ux-controls', 'timetable-own-time', 'page-timetable-workspace'] },
@@ -494,7 +494,8 @@ test('the window says a clash as the workspace’s Move window does, and split v
             if (source === 'h15_effect' && issue_kind !== 'time') continue; // the server’s effects are time clashes
             const item = { issue_kind, source, severity: 'critical', other: met, students, blocked_students, teacher: students === 1 ? '' : 'Dr <A>', room: students === 2 ? '' : 'R1' };
             if (issue_kind === 'blocked' || issue_kind === 'teacherRule') item.other = null;
-            assert.equal(String(clashLine(item, 2)), h.page.moveDetailHtml(item, 2), JSON.stringify(item));
+            // Both pages hand the window the server's answer with its boards named (`withBoardNames`).
+            assert.equal(String(clashLine(h.w.TimetableSaid.withBoardNames(item), 2)), h.page.moveDetailHtml(item, 2), JSON.stringify(item));
             compared += 1;
           }
         }

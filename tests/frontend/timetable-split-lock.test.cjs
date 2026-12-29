@@ -58,6 +58,7 @@ async function harness(t, intercept = () => undefined, { arabic = false } = {}) 
   w.eval(read('static/js/timetable-slot-config.js'));
   w.eval(read('static/js/timetable-section-teacher.js'));
   w.eval(read('static/js/timetable-programme-mark.js'));
+  w.eval(read('static/js/timetable-said.js'));
   w.eval(source + '\n;globalThis.__splitAudit = { S, RP, DRAWER };');
   await settle();
   const { S: state, RP: panel } = w.__splitAudit;

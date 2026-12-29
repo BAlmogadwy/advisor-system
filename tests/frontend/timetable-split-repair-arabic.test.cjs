@@ -57,19 +57,19 @@ test('no English is left in the panel, its questions and the plan', async () => 
 
 test('a text without Arabic is shown as it came, set apart; a missing one leaves nothing', () => {
   const { w } = load('ar');
-  assert.equal(w.repairSaid('Ask Dr. X first'), `${OPEN}Ask Dr. X first${CLOSE}`);
-  assert.equal(String(w.repairHtml(w.repairSaid('<b>x</b>'))), '<bdi class="tws-one">&lt;b&gt;x&lt;/b&gt;</bdi>');
-  assert.equal(w.repairSaid('راجعته مع القسم'), 'راجعته مع القسم');
-  assert.equal(w.repairSaid(''), '');
-  assert.equal(w.repairSaid(undefined), '');
+  assert.equal(w.TimetableSaid.repairSaid('Ask Dr. X first'), `${OPEN}Ask Dr. X first${CLOSE}`);
+  assert.equal(String(w.TimetableSaid.repairHtml(w.TimetableSaid.repairSaid('<b>x</b>'))), '<bdi class="tws-one">&lt;b&gt;x&lt;/b&gt;</bdi>');
+  assert.equal(w.TimetableSaid.repairSaid('راجعته مع القسم'), 'راجعته مع القسم');
+  assert.equal(w.TimetableSaid.repairSaid(''), '');
+  assert.equal(w.TimetableSaid.repairSaid(undefined), '');
   // A word every object knows ("constructor") is no entry of the table.
-  assert.equal(w.repairSaid('constructor'), `${OPEN}constructor${CLOSE}`);
+  assert.equal(w.TimetableSaid.repairSaid('constructor'), `${OPEN}constructor${CLOSE}`);
 });
 
 test('a long code may go on in the next line at its joints; a short one stays whole', () => {
   for (const [language, open, close] of [['en', '', ''], ['ar', '<bdi>', '</bdi>']]) {
     const { w } = load(language);
-    const html = code => String(w.repairHtml(language === 'ar' ? `${OPEN}${code}${CLOSE}` : code));
+    const html = code => String(w.TimetableSaid.repairHtml(language === 'ar' ? `${OPEN}${code}${CLOSE}` : code));
     assert.equal(html('AI2::PROGRAM_ELECTIVE_COURSE_II'), `${open}AI2::<wbr>PROGRAM_<wbr>ELECTIVE_<wbr>COURSE_<wbr>II${close}`);
     assert.equal(html('scenario_course_demand'), `${open}scenario_<wbr>course_<wbr>demand${close}`);
     // The style sheet keeps one with this class on one line.

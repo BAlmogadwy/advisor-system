@@ -1071,3 +1071,11 @@ html[data-theme="dark"] .tw-card-overlay { color: var(--t1); }
 .tw-cap-input:disabled { color: var(--t3); }
 .tw-cap-input[aria-invalid="true"] { border-color: var(--sev-critical); }
 .tw-cap-default { margin-top: 12px; }
+
+/* The code font's own fallback for Arabic letters is Courier New on Windows: here,
+   as in the split view, they are Naskh, and codes stay in a monospace. A code is
+   never broken over two lines (saidHtml, timetable-said.js). */
+html[dir="rtl"] body {
+  --font-mono: 'JetBrains Mono', 'Cascadia Code', Consolas, 'Noto Naskh Arabic', monospace;
+}
+bdi.tws-one { white-space: nowrap; }

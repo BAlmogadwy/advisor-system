@@ -2,7 +2,7 @@
 
 The services answer with codes and English sentences, and store them so. On the Arabic
 page the panel says each in Arabic, by its exact text (REPAIR_SAID_AR and
-REPAIR_SAID_PATTERNS_AR in static/js/page-timetable-workspace-split.js). A sentence
+REPAIR_SAID_PATTERNS_AR in static/js/timetable-said.js). A sentence
 reworded or added in a service would come out in English there, and nothing else would
 notice. So this test collects from the source what the services can say, and asks the page.
 
@@ -118,7 +118,8 @@ def test_the_arabic_page_says_in_arabic_what_the_repair_services_say() -> None:
         said |= {text: at for text, at in texts(path, speaker).items() if text not in SILENT}
     assert len(said) > 300, "the services' texts were not found"
     answers = in_node(
-        "const { w } = panel.load('ar'); return given.map(text => w.repairSaid(text));", [*said]
+        "const { w } = panel.load('ar'); return given.map(text => w.TimetableSaid.repairSaid(text));",
+        [*said],
     )
     english = not_arabic(said, answers)
     assert not english, "give each its Arabic in REPAIR_SAID_AR, or say why it is not drawn"

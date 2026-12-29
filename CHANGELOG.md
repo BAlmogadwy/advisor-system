@@ -20,6 +20,13 @@ Everything else in this part waits.
   ordinary numbers S1, S2, S3 gets the numbers it always got. Two things differ there. A rebuild
   brings back the sections that stood on the boards, and no longer one that was taken off instead.
   And a section that is locked on one board is not placed a second time on another.
+- **The timetable workspace is in Arabic on the Arabic page** (#464). What was still English there
+  now reads in Arabic, in the words of the split view: the window with the result of a run, the
+  tabs of the levels ("المستوى 4"), what the server says about a time, a room or a refusal, the
+  suggested moves, the electives, and the card that follows a run. The arrow from before to after
+  points to the left. Names a person typed, codes and a program error stay as they are, and the
+  English page is unchanged. The words that both workspace pages use stand in one file,
+  `static/js/timetable-said.js`.
 
 ## 29 December 2026
 

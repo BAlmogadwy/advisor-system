@@ -4,7 +4,7 @@ const path = require('node:path');
 const { test } = require('node:test');
 const vm = require('node:vm');
 const { loadSharedUtils } = require('./shared-utils-harness.cjs');
-const { loadSplitWords } = require('./split-words.cjs');
+const { loadSaid, loadSplitWords } = require('./split-words.cjs');
 
 const sources = Object.fromEntries(['page-timetable-workspace.js', 'page-timetable-workspace-split.js']
   .map(name => [name, fs.readFileSync(path.join(__dirname, '../../static/js', name), 'utf8')]));
@@ -44,6 +44,7 @@ function harness(name, arabic = false) {
     vm.runInContext(slice(source, 'function showOptimiseResults(', 'async function doPublish('), context);
     vm.runInContext(slice(source, 'async function openGenerateModal(', '/* ── New empty scenario'), context);
   } else {
+    loadSaid(context);
     vm.runInContext(slice(source, 'async function runOptimiseV2(', '/* End V2 optimiser. */'), context);
     vm.runInContext(slice(source, "async function runGenerate(engine =", '/* debounce()'), context);
   }
@@ -122,8 +123,10 @@ for (const name of Object.keys(sources)) {
       }
       assert.deepEqual(h.notices.error, []);
       const body = h.dialogs[0].body;
-      assert.match(body, /3 → 2/);
-      assert.match(body, /105 → 15/);
+      // Before, then after: the arrow follows the direction of reading.
+      assert.match(body, arabic ? /3 ← 2/ : /3 → 2/);
+      assert.match(body, arabic ? /105 ← 15/ : /105 → 15/);
+      assert.doesNotMatch(body, arabic ? /→|&rarr;/ : /←/);
       assert.match(body, arabic ? /تم التحسين/ : /Board [Ii]mproved/);
       assert.match(body, arabic ? /الأولوية/ : /Priority: fewer instructor days/);
       assert.doesNotMatch(body, /already optimal|No automatic improvement/);
@@ -169,8 +172,10 @@ for (const arabic of [false, true]) {
     const label = arabic ? 'ضغط احتياطي' : 'Reserve Pressure';
     // Today's markup for a plain label, byte for byte (as master builds it).
     const chip = text => '<span class="fs-sm fw-semibold" style="padding:2px 8px; border-radius:999px; background:rgba(217,119,6,.1); color:var(--amber)">' + text + '</span>';
+    // In Arabic a section is said by its code, set apart.
+    const code = text => (arabic ? `<bdi class="tws-one">${text.replace('_', ' ')}</bdi>` : text);
     const plain = '<div><span class="fs-sm fw-bold text-caps" style="color:var(--amber)">' + label + '</span>'
-      + '<div class="d-flex flex-wrap" style="gap:4px; margin-top:4px">' + chip('Z_S1 90%') + chip('&lt;b&gt;Z_S2&lt;/b&gt; 67%') + '</div></div>';
+      + '<div class="d-flex flex-wrap" style="gap:4px; margin-top:4px">' + chip(`${code('Z_S1')} 90%`) + chip(`${code('&lt;b&gt;Z_S2&lt;/b&gt;')} 67%`) + '</div></div>';
     const outcome = { ...result(), reserve_heavy_sections: [{ section: 'Z_S1', ratio: 0.9 }, { section: '<b>Z_S2</b>', ratio: 0.666 }] };
     h.context.runOptimiseRequest = async () => ({ ok: true, optimisation: outcome });
     await h.context.runOptimiseV2('current');
@@ -187,7 +192,8 @@ for (const arabic of [false, true]) {
 /* The page's own words for an item of the publish check. */
 function readinessWords(arabic) {
   const source = sources['page-timetable-workspace.js'];
-  const context = vm.createContext({ IS_AR: arabic, pluralAr });
+  const context = vm.createContext({ IS_AR: arabic, pluralAr, safeHtml });
+  loadSaid(context);
   for (const [begin, end] of [
     ['const DAY_LABELS = ', '/* ── State ── */'],
     ['const DAY_NAMES_EN = ', 'const minutesOf = '],
@@ -225,14 +231,14 @@ test('boards that disagree are named in English', () => {
 
 test('boards that disagree are named in Arabic, each count in its own form', () => {
   const words = readinessWords(true);
-  const section = `${isolated('DS225 S1')} (${isolated('Term 1')}: الأحد ${isolated('09:00–10:15')}، الثلاثاء ${isolated('09:00–10:15')} / ${isolated('Term 5')}: الاثنين ${isolated('13:00–14:15')})`;
+  const section = `${isolated('DS225 S1')} (${isolated('المستوى 1')}: الأحد ${isolated('09:00–10:15')}، الثلاثاء ${isolated('09:00–10:15')} / ${isolated('المستوى 5')}: الاثنين ${isolated('13:00–14:15')})`;
   for (const [count, sections] of [[1, 'شعبة واحدة'], [2, 'شعبتان'], [3, '3 شعب'], [11, '11 شعبةً'], [100, '100 شعبة']]) {
     assert.equal(words('cross_board_section_times', count, [TWO_TIMES]),
       `${sections} في أيام أو أوقات مختلفة بين اللوحات: ${section}.`);
   }
   assert.equal(words('cross_board_section_times', 5, [TWO_TIMES, TWO_TIMES], 3),
     `5 شعب في أيام أو أوقات مختلفة بين اللوحات: ${section}؛ ${section} و3 غيرها.`);
-  const room = `${isolated('R1')} الأربعاء ${isolated('10:00–10:15')} (${isolated('DS225 S1')} على ${isolated('Term 1')} + ${isolated('Term 3')}، ${isolated('FE1 S2')} على ${isolated('Term 5')})`;
+  const room = `${isolated('R1')} الأربعاء ${isolated('10:00–10:15')} (${isolated('DS225 S1')} على ${isolated('المستوى 1')} + ${isolated('المستوى 3')}، ${isolated('FE1 S2')} على ${isolated('المستوى 5')})`;
   for (const [count, meetings] of [[2, 'لقاءان'], [4, '4 لقاءات'], [14, '14 لقاءً'], [100, '100 لقاء']]) {
     assert.equal(words('cross_board_room_conflicts', count, [ONE_ROOM]),
       `${meetings} في قاعة محجوزة في لوحة أخرى في الوقت نفسه: ${room}.`);

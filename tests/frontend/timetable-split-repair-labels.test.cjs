@@ -23,7 +23,7 @@ function load(extra = '') {
   const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://split.test/' });
   const w = dom.window;
   Object.assign(w, { LANGUAGE_CODE: 'en', djCsrfToken: 'audit', INITIAL_SCENARIO: '', INITIAL_BOARD: '', DEFAULT_YEAR: '1448', DEFAULT_TERM: '1' });
-  for (const file of ['shared-utils', 'timetable-meeting-policy', 'timetable-slot-config', 'timetable-section-teacher', 'timetable-programme-mark']) {
+  for (const file of ['shared-utils', 'timetable-meeting-policy', 'timetable-slot-config', 'timetable-section-teacher', 'timetable-programme-mark', 'timetable-said']) {
     w.eval(read(`static/js/${file}.js`));
   }
   const source = read('static/js/page-timetable-workspace-split.js');

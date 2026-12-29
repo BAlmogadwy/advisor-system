@@ -151,9 +151,10 @@ SCREENS = {
 }
 
 #: What is wrong with the open window, menu or drawer, or with the page when none is open.
+#: (tests/test_timetable_classic_results_browser.py asks this of the classic page's windows.)
 FAULTS = r"""name => {
   const arabic = document.documentElement.lang === 'ar', modal = document.getElementById('twsModal');
-  const root = document.querySelector('dialog[open]') || (modal.classList.contains('open') && modal)
+  const root = document.querySelector('dialog[open], .dlg-backdrop.open') || (modal?.classList.contains('open') && modal)
     || document.querySelector('.tws-drawer.open, #twsLayoutDropdown:not([hidden]), details[open]:is(.tws-presets, .tws-shortcuts) > :not(summary)') || document.body;
   // What ends in dots where the window is narrow: the lab periods (in Arabic only while they are
   // folded), and on a small card the codes of the class and of its programmes, which their
@@ -225,7 +226,7 @@ FAULTS = r"""name => {
   });
   // What does not wrap in there is not cut, but out of sight.
   const side = document.getElementById('twsRpanelBody');
-  if (side.scrollWidth > side.clientWidth + 1) bad.push('the side panel scrolls sideways');
+  if (side && side.scrollWidth > side.clientWidth + 1) bad.push('the side panel scrolls sideways');
   // Stretched, a box to tick takes the room of the name beside it.
   if ([...root.querySelectorAll('input[type="checkbox"], input[type="radio"]')].some(box => box.offsetWidth > box.offsetHeight + 4)) bad.push('a wide box to tick');
   SEEN.set(said, name);

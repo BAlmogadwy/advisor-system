@@ -437,7 +437,7 @@ async function classic(t, { arabic = false, budget = () => BUDGET, readiness = R
     return { ok: true, status: 200, json: async () => body };
   };
   d.getElementById('twYear').value = '1448'; d.getElementById('twTerm').value = '1';
-  for (const file of ['timetable-meeting-policy', 'timetable-slot-config', 'timetable-section-teacher', 'timetable-programme-mark',
+  for (const file of ['timetable-meeting-policy', 'timetable-slot-config', 'timetable-section-teacher', 'timetable-programme-mark', 'timetable-said',
     'timetable-room-choice', 'timetable-hotspots', 'ux-controls', 'timetable-course-editor']) w.eval(read(`static/js/${file}.js`));
   w.eval(read('static/js/page-timetable-workspace.js'));
   await wait(() => d.getElementById('twScenario').options.length === 2);
@@ -486,7 +486,7 @@ test('Place: a 2 × 100 meeting is a lecture in a 100-minute column, so no Lab t
   assert.deepEqual(h.placeTimes(), ['Any time', iso('09:00–10:40')]);
   const ar = await classic(t, { arabic: true, candidates: key => candidatesFor(key, [long('SUN', { room_type: 'lecture' }), long('TUE', { room_type: 'lecture' })]) });
   await ar.place('STAT103::PROBABILITY');
-  assert.equal(ar.d.getElementById('twPlaceSub').textContent, 'Term 7 · ٢ × ١٠٠ دقيقة · لقاءان أسبوعياً · النمط الأسبوعي كاملاً');
+  assert.equal(ar.d.getElementById('twPlaceSub').textContent, 'المستوى 7 · ٢ × ١٠٠ دقيقة · لقاءان أسبوعياً · النمط الأسبوعي كاملاً');
   assert.doesNotMatch(ar.placeLines().join(' '), /معمل/);
 });
 
@@ -632,7 +632,7 @@ async function split(t, { arabic = false, budget = () => BUDGET, save = body => 
     return { ok: !body.httpError, status: body.httpError || 200, headers: { get: () => null }, json: async () => body };
   };
   w.eval(read('static/js/shared-utils.js'));
-  for (const file of ['timetable-request-failure', 'timetable-meeting-policy', 'timetable-slot-config', 'timetable-section-teacher', 'timetable-programme-mark', 'timetable-course-editor']) {
+  for (const file of ['timetable-request-failure', 'timetable-meeting-policy', 'timetable-slot-config', 'timetable-section-teacher', 'timetable-programme-mark', 'timetable-said', 'timetable-course-editor']) {
     w.eval(read(`static/js/${file}.js`));
   }
   w.eval(`${read('static/js/page-timetable-workspace-split.js')}\n;globalThis.__splitAudit = { S, SB, COPY_ACTIVITY };`);

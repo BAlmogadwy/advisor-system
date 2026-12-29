@@ -11,7 +11,7 @@ const { answerTo, started, ACTIONS, at, BLOCKED_RUN, BLOCKERS, BOARDS, BUDGET, C
   PLACEMENTS, plus, refusal, RESULT, ROOMS, SAME_RUN, SCENARIO, TIMES, WORSE_RUN } = require('./split-page-server.cjs');
 
 const SCRIPTS = ['shared-utils', 'ux-controls', 'dialog', 'timetable-access', 'timetable-request-failure', 'timetable-meeting-policy', 'timetable-slot-config',
-  'timetable-section-teacher', 'timetable-programme-mark', 'timetable-hotspots', 'timetable-course-editor', 'timetable-lane-groups', 'timetable-group-week',
+  'timetable-section-teacher', 'timetable-programme-mark', 'timetable-said', 'timetable-hotspots', 'timetable-course-editor', 'timetable-lane-groups', 'timetable-group-week',
   'timetable-split-keys', 'timetable-own-time'];
 const PAGE = 'static/js/page-timetable-workspace-split.js';
 const TEMPLATE = 'core/templates/core/timetable_workspace_split.html';
@@ -19,7 +19,7 @@ const OWN_TIME = 'core/templates/core/partials/timetable_own_time.html';
 const STYLE = 'static/css/timetable-workspace-split.css';
 
 /* Where a text is, besides the text nodes. */
-const TEXTS = ['title', 'placeholder', 'aria-label', 'data-slot-assist-title'];
+const TEXTS = ['title', 'placeholder', 'aria-label', 'data-slot-assist-title', 'data-drop-hint'];
 
 /* What stays in Latin letters: names a person or the catalogue wrote. */
 const NAMES = ['AI Draft 3', 'Old term', 'New draft', 'A copy', 'Dr. One', 'Dr. Two', 'PROGRAMMING I', 'DISCRETE STRUCTURES', 'CALCULUS II', 'ISLAMIC VALUES', 'ENGLISH LANGUAGE SKILLS II',
@@ -49,10 +49,12 @@ function textsAmong(nodes) {
 
 /* The page in one language, drawn and at rest. `page` and `template` are its source
    (an older one, to compare). */
-async function open(language = 'en', { page = read(PAGE), template = read(TEMPLATE) } = {}) {
+/* A workspace page in jsdom, with its scripts loaded: `h`, and `load` for one more script.
+   timetable-classic-harness.cjs opens the classic page with it. */
+function begin(language, { template, url, globals, scripts }) {
   const arabic = language === 'ar';
-  const html = inLanguage(template.replace(/{% include "core\/partials\/timetable_own_time.html" %}/, () => read(OWN_TIME)), arabic).replace(/{% block (?:title|main_padding) %}[\s\S]*?{% endblock %}/g, '').replace(/<script[\s\S]*?<\/script>/g, '').replace(/{%[\s\S]*?%}/g, '').replace(/{{[\s\S]*?}}/g, '');
-  const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://split.test/timetable-workspace/split/', pretendToBeVisual: true });
+  const html = inLanguage(template.replace(/{% include "core\/partials\/timetable_own_time.html" %}/, () => read(OWN_TIME)), arabic).replace(/{% block (?:title|main_padding|content_width|content_fill|page_heading) %}[\s\S]*?{% endblock %}/g, '').replace(/<script[\s\S]*?<\/script>/g, '').replace(/{%[\s\S]*?%}/g, '').replace(/{{[\s\S]*?}}/g, '');
+  const dom = new JSDOM(html, { runScripts: 'outside-only', url: `http://split.test${url}`, pretendToBeVisual: true });
   const w = dom.window, d = w.document;
   const h = { w, d, arabic, notices: [], told: [], asked: [], passed: new Map(), errors: [], sent: [], agrees: true, busy: 0, held: 0, ...started(),
     on: (address, answer) => h.answers.unshift([address, typeof answer === 'function' ? answer : () => answer]),
@@ -68,7 +70,7 @@ async function open(language = 'en', { page = read(PAGE), template = read(TEMPLA
     } };
   w.addEventListener('error', event => h.errors.push(event.error));
   Object.assign(d.documentElement, { lang: language, dir: arabic ? 'rtl' : 'ltr' });
-  Object.assign(w, { LANGUAGE_CODE: language, djCsrfToken: 'token', INITIAL_SCENARIO: '1', INITIAL_BOARD: '', DEFAULT_YEAR: '1448', DEFAULT_TERM: '2' });
+  Object.assign(w, { LANGUAGE_CODE: language, djCsrfToken: 'token', ...globals });
   // `notices` has each line of a notice, `told` its kind and its lines.
   w.notify = Object.fromEntries(['success', 'warning', 'error', 'info'].map(kind => [kind, (text, more) => {
     const lines = [text, ...(more ? [more] : [])].map(String);
@@ -106,9 +108,8 @@ async function open(language = 'en', { page = read(PAGE), template = read(TEMPLA
   // As scripts of one page, so each sees what the ones before it declared. Their waits are
   // shorter here: after a key, before a preview is asked for, and between two looks at a run.
   const load = (source, filename) => new vm.Script(source, { filename }).runInContext(dom.getInternalVMContext());
-  for (const name of SCRIPTS) load(read(`static/js/${name}.js`).replace('PAUSE = 350', 'PAUSE = 5'), `${name}.js`);
-  load(page.replace('PREVIEW_DEBOUNCE_MS = 280', 'PREVIEW_DEBOUNCE_MS = 5').replace('intervalMs = 2000', 'intervalMs = 5'), 'split-page.js');
-  Object.assign(h, load('({ S, RP, SB, BP, DRAWER })'), {
+  for (const name of scripts) load(read(`static/js/${name}.js`).replace('PAUSE = 350', 'PAUSE = 5'), `${name}.js`);
+  Object.assign(h, {
     own: name => load(name),
     rest: () => rest(h),
     $: selector => d.querySelector(selector),
@@ -119,6 +120,15 @@ async function open(language = 'en', { page = read(PAGE), template = read(TEMPLA
       node.dispatchEvent(new w.MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
       await rest(h);
     },
+  });
+  return { h, load };
+}
+async function open(language = 'en', { page = read(PAGE), template = read(TEMPLATE) } = {}) {
+  const { h, load } = begin(language, { template, url: '/timetable-workspace/split/', scripts: SCRIPTS,
+    globals: { INITIAL_SCENARIO: '1', INITIAL_BOARD: '', DEFAULT_YEAR: '1448', DEFAULT_TERM: '2' } });
+  const { w, d } = h;
+  load(page.replace('PREVIEW_DEBOUNCE_MS = 280', 'PREVIEW_DEBOUNCE_MS = 5').replace('intervalMs = 2000', 'intervalMs = 5'), 'split-page.js');
+  Object.assign(h, load('({ S, RP, SB, BP, DRAWER })'), {
     card: id => d.querySelector(`.tws-pane .cell[data-placement-id="${id}"]`),
     tab: async name => { if (!h.RP.open) w.toggleRpanel(true); w.setRpanelTab(name); await rest(h); },
     window: async button => {
@@ -1028,7 +1038,8 @@ const LATIN = /[0-9A-Za-z_]*[A-Za-z][0-9A-Za-z_]*/g;
    room do so only beside Arabic letters. */
 const [OPEN, CLOSE] = [0x2066, 0x2069].map(code => String.fromCharCode(code));
 const APART = new RegExp(`${OPEN}[^${OPEN}${CLOSE}]*${CLOSE}`, 'g');
-const LTR = ['bdi', '[dir="ltr"]', ...[...read(STYLE).replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{[^{}]*direction: ltr[^{}]*\}/g)].map(rule => rule[1].trim())].join(', ');
+const leftToRight = style => ['bdi', '[dir="ltr"]', ...[...read(style).replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{[^{}]*direction: ltr[^{}]*\}/g)].map(rule => rule[1].trim())].join(', ');
+const LTR = leftToRight(STYLE);
 const LOOSE = new RegExp(`\\d\\d:\\d\\d\\s*[–-]\\s*\\d\\d:\\d\\d|\\d×\\d|(?<![\\w\\u0600-\\u06FF-])[-+]\\d+|[${OPEN}${CLOSE}]`, 'g');
 const ROOM = /\b\d+[A-Za-z][\w-]*/g;
 const judged = new Map();
@@ -1045,12 +1056,20 @@ function faultsIn(text, inOrder) {
 }
 /* What is not Arabic on the Arabic page as it stands, one line each. */
 function english(h) {
-  const lines = [];
+  const lines = [], ltr = h.ltr || LTR;
   for (const [el, holder, text] of shown(h)) {
     // (Of what is gone from the page nobody can tell where it stood.)
-    const inOrder = holder === 'text' && (!el.isConnected || Boolean(el.closest(LTR)));
-    const faults = faultsIn(el?.matches('bdi, .kbd, textarea') ? text.replace(OWN_PLACE, ' ') : text, inOrder);
-    if (faults.length) lines.push(`${el ? `<${[el.localName + (el.id && `#${el.id}`), ...el.classList].join('.')}> ` : ''}${holder} «${text.replace(/\s+/g, ' ').trim()}»: ${faults.join(', ')}`);
+    const inOrder = holder === 'text' && (!el.isConnected || Boolean(el.closest(ltr)));
+    // (`known`: what one page says in Latin letters on purpose.)
+    const said = el?.matches('bdi, .kbd, textarea') ? text.replace(OWN_PLACE, ' ') : text;
+    const faults = faultsIn(h.known ? said.replace(h.known, ' ') : said, inOrder);
+    // What is set apart takes its direction from its first letter: an element in there is
+    // passed over, marks are not.
+    if (h.known && holder === 'text' && el.closest('bdi:not([dir]), [dir="auto"]') && /[\u0600-\u06FF]/.test(text)
+      && /^[^A-Za-z\u0600-\u06FF]*[A-Za-z]/.test(text)) lines.push(`laid out from left to right: ${el.outerHTML.slice(0, 200)}`);
+    // (What only a screen reader says has no order to lose.)
+    const heard = Boolean(h.known && el?.closest('.visually-hidden'));
+    if (heard ? faults.some(one => !one.startsWith('not set apart')) : faults.length) lines.push(`${el ? `<${[el.localName + (el.id && `#${el.id}`), ...el.classList].join('.')}> ` : ''}${holder} «${text.replace(/\s+/g, ' ').trim()}»: ${faults.join(', ')}`);
   }
   return lines;
 }
@@ -1064,4 +1083,4 @@ async function inArabic(group, sources) {
   return { faults: [...errors.map(error => String(error?.stack || error)), ...lines].slice(0, 40), sent };
 }
 
-module.exports = { open, walk, shown, english, inArabic, BOARD_SCREENS, PANEL_SCREENS, SCREENS };
+module.exports = { begin, leftToRight, rest, until, open, walk, shown, english, inArabic, BOARD_SCREENS, PANEL_SCREENS, SCREENS };

@@ -91,7 +91,7 @@ async function splitPage(t, { blocked = [], hold = null, occupied = 0, arabic = 
     return { ok: true, status: 200, headers: { get: () => null }, json: async () => body };
   };
   // base.html loads shared-utils.js first; the page loads its modules before its own script.
-  for (const file of ['shared-utils.js', 'timetable-meeting-policy.js', 'timetable-slot-config.js', 'timetable-section-teacher.js', 'timetable-programme-mark.js']) {
+  for (const file of ['shared-utils.js', 'timetable-meeting-policy.js', 'timetable-slot-config.js', 'timetable-section-teacher.js', 'timetable-programme-mark.js', 'timetable-said.js']) {
     w.eval(read(`static/js/${file}`));
   }
   w.eval(read('static/js/page-timetable-workspace-split.js') + '\n;globalThis.__blockAudit = { S, DRAWER };');
@@ -477,7 +477,7 @@ async function classicPage(t, { blocked = [], status = 'draft', occupied = 0, ho
   };
   d.getElementById('twYear').value = '1448';
   d.getElementById('twTerm').value = '1';
-  for (const file of ['timetable-meeting-policy.js', 'timetable-slot-config.js', 'timetable-section-teacher.js', 'timetable-programme-mark.js',
+  for (const file of ['timetable-meeting-policy.js', 'timetable-slot-config.js', 'timetable-section-teacher.js', 'timetable-programme-mark.js', 'timetable-said.js',
     'timetable-room-choice.js', 'timetable-hotspots.js', 'ux-controls.js', 'page-timetable-workspace.js']) {
     w.eval(read(`static/js/${file}`));
   }

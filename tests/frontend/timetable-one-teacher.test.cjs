@@ -65,6 +65,7 @@ async function drawer(t, teacher, { arabic = false, meetingName = '', route = nu
   w.eval(read('static/js/timetable-slot-config.js'));
   w.eval(read('static/js/timetable-section-teacher.js'));
   w.eval(read('static/js/timetable-programme-mark.js'));
+  w.eval(read('static/js/timetable-said.js'));
   w.eval(split + '\n;globalThis.__splitAudit = { S };');
   await settle();
   const { S: state } = w.__splitAudit;

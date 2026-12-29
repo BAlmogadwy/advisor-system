@@ -71,7 +71,7 @@ async function workspace(t, { groups = () => GROUPS(), lanes = () => LANES(), ti
     return { ok: true, status: 200, headers: { get: () => null }, json: async () => JSON.parse(sent) };
   };
   d.getElementById('twYear').value = '1448'; d.getElementById('twTerm').value = '2';
-  for (const file of ['timetable-meeting-policy', 'timetable-slot-config', 'timetable-section-teacher', 'timetable-programme-mark', 'timetable-room-choice', 'timetable-hotspots', 'ux-controls', 'timetable-lane-groups', 'timetable-group-week', 'page-timetable-workspace']) {
+  for (const file of ['timetable-meeting-policy', 'timetable-slot-config', 'timetable-section-teacher', 'timetable-programme-mark', 'timetable-said', 'timetable-room-choice', 'timetable-hotspots', 'ux-controls', 'timetable-lane-groups', 'timetable-group-week', 'page-timetable-workspace']) {
     w.eval(read(`static/js/${file}.js`));
   }
   await wait(() => d.getElementById('twScenario').options.length === 2);
@@ -604,7 +604,7 @@ test('in Arabic the groups speak Arabic, with the numbers in their own forms', a
   ]);
   assert.match(plain(h.d.querySelector('#twGrid .tw-week-clash').textContent), /^لقاءان في الوقت نفسه: GS104 S1 وAI201 S1، الأربعاء 16:00–16:25$/);
   assert.equal(courses(h, 'AI2|2|1')[4], 'STAT101 | غير موضوعة | 14');
-  assert.equal(plain(card(h, 'AI2|2|1', 80).querySelector('.tw-card-overlay').textContent), 'على Term 8');
+  assert.equal(plain(card(h, 'AI2|2|1', 80).querySelector('.tw-card-overlay').textContent), 'على المستوى 8');
 });
 
 /* ── The module on its own ── */

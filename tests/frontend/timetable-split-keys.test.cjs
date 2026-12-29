@@ -21,7 +21,7 @@ const wait = async (condition, what = 'the page') => { for (let i = 0; i < 1500;
 // What the page asks for by POST to show it; nothing is saved by these.
 const ANALYSES = /\/repair\/analyse\/$|\/student-outcome-candidates\//;
 const NAMES = ['shared-utils', 'ux-controls', 'timetable-access', 'timetable-request-failure', 'timetable-meeting-policy', 'timetable-slot-config', 'timetable-section-teacher',
-  'timetable-programme-mark', 'timetable-lane-groups', 'timetable-group-week', 'timetable-split-keys'];
+  'timetable-programme-mark', 'timetable-said', 'timetable-lane-groups', 'timetable-group-week', 'timetable-split-keys'];
 
 /* Timetable 1 is open: Term 2 in pane A, by student groups, Term 8 in pane B,
    by programme lanes. `change(boards)` edits the classes first. `viewOnly`: the

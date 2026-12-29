@@ -56,7 +56,7 @@ async function harness(t, { placements, q = quality, readiness = null, arabic = 
     return { ok: true, status: 200, json: async () => answer };
   };
   d.getElementById('twYear').value = '1448'; d.getElementById('twTerm').value = '1';
-  for (const name of ['timetable-meeting-policy.js', 'timetable-slot-config.js', 'timetable-section-teacher.js', 'timetable-programme-mark.js',
+  for (const name of ['timetable-meeting-policy.js', 'timetable-slot-config.js', 'timetable-section-teacher.js', 'timetable-programme-mark.js', 'timetable-said.js',
     'timetable-room-choice.js', 'timetable-hotspots.js', 'ux-controls.js']) {
     w.eval(fs.readFileSync(path.join(root, 'static/js', name), 'utf8'));
   }
