@@ -295,6 +295,7 @@ def test_a_sentence_holds_for_every_number(language):
             copy.text("together", language, course=course, students=copy.of_students(n, language)),
             copy.text("swap", language, a=copy.bdi("M1"), b=copy.bdi("M2"), students=students),
             copy.text("short_note", language, sections=copy.in_sections(n, language)),
+            copy.text("short_note_known", language, sections=copy.in_sections(n, language)),
             copy.text("needing_note", language, courses=copy.in_courses(n, language)),
             copy.text("needing_most", language, course=course, students=students),
             copy.text("needing_there", language, n=copy.bdi(n)),

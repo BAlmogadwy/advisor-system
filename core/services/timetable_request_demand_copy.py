@@ -82,10 +82,13 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     "short_note": ("in {sections}, for open requests", "في {sections}، للطلبات المفتوحة"),
     "short_none": ("for open requests", "للطلبات المفتوحة"),
     "short_note_known": (
-        "in {sections}, where the numbers are known",
-        "في {sections}، حيث تتوفر الأرقام",
+        "in {sections}, for open requests, where the numbers are known",
+        "في {sections}، للطلبات المفتوحة، حيث تتوفر الأرقام",
     ),
-    "short_known": ("where the numbers are known", "حيث تتوفر الأرقام"),
+    "short_known": (
+        "for open requests, where the numbers are known",
+        "للطلبات المفتوحة، حيث تتوفر الأرقام",
+    ),
     "short_unknown": ("no seat numbers yet", "لا تتوفر أرقام المقاعد بعد"),
     "short_means": (
         "Seats short in a section: those who want in, less those who want out, less the free"

@@ -179,7 +179,7 @@ def test_the_page_of_a_head_as_somebody_counted_it(sent):
         "final": ("1", "among those waiting"),
         "long": ("2", "the oldest came 5 days ago"),
         # M1: 1, 2 and 8 want in, 3 leaves, none is free. F1: 4 and 9 want in, none is free.
-        "short": ("4", "in 2 sections, where the numbers are known"),
+        "short": ("4", "in 2 sections, for open requests, where the numbers are known"),
         # Student 6 was told that the section of CS211 is full.
         "needing": ("1", "in 1 course, without an open request"),
     }
@@ -405,7 +405,7 @@ def test_the_page_of_the_college_as_somebody_counted_it(sent):
         "waiting": ("8", "of 10 requests this term, 1 withdrawn"),
         "final": ("2", "among those waiting"),
         "long": ("3", "the oldest came 5 days ago"),
-        "short": ("4", "in 2 sections, where the numbers are known"),
+        "short": ("4", "in 2 sections, for open requests, where the numbers are known"),
         "needing": ("1", "in 1 course, without an open request"),
     }
     assert page.cells("rqdDepartments") == [
@@ -784,7 +784,10 @@ def test_a_vice_dean_of_the_men_reads_the_men(sent):
     page = read(vice_dean("M"))
     assert "Whole college (men) ·" in page.root.words
     assert page.figures["waiting"] == ("6", "of 8 requests this term, 1 withdrawn")
-    assert page.figures["short"] == ("2", "in 1 section, where the numbers are known")
+    assert page.figures["short"] == (
+        "2",
+        "in 1 section, for open requests, where the numbers are known",
+    )
     assert page.cells("rqdCourses")[0][1].startswith("4 ")
     sections = read(vice_dean("M"), department="CS").cells("rqdCourseName")
     assert [row[0].split()[0] for row in sections] == ["M1", "M2"]
@@ -1032,7 +1035,7 @@ def test_without_the_colleges_page_no_seat_number_is_made_up(sent):
         (
             (None, None),
             "Asked for by 3 students. Seats short where the numbers are known: 1.",
-            ("1", "in 1 section, where the numbers are known"),
+            ("1", "in 1 section, for open requests, where the numbers are known"),
         ),
     ],
 )
@@ -1056,7 +1059,7 @@ def test_a_course_says_whether_the_seats_are_enough(advisors, second, says, shor
     )
     assert page.figures["short"] == (
         "0",
-        "for open requests" if second[0] else "where the numbers are known",
+        "for open requests" if second[0] else "for open requests, where the numbers are known",
     )
 
 
@@ -1110,7 +1113,10 @@ def test_a_section_without_a_seat_and_one_that_is_closed(sent):
     # A section with no seat at all is a full one.
     assert lengths(page.part("rqdCourse")) == ["100.0", "100.0", "100.0", "25.0", "25.0"]
     # No seat can be added to a section that is gone.
-    assert page.figures["short"] == ("3", "in 2 sections, where the numbers are known")
+    assert page.figures["short"] == (
+        "3",
+        "in 2 sections, for open requests, where the numbers are known",
+    )
     TermSection.objects.filter(course_key="CS211").update(available_capacity=5, registered_count=1)
     assert read(head()).figures["short"] == ("3", "in 2 sections, for open requests")
     # More than its limit are in it: the bar ends where it ends.

@@ -178,7 +178,11 @@ def test_the_numbers_of_a_head_as_somebody_counted_them(sent):
         "waiting": ("6", "of 8 requests this term, 1 withdrawn", of_ours),
         "final": ("1", "among those waiting", f"{of_ours}&final=1"),
         "long": ("2", "the oldest came 5 days ago", f"{of_ours}&long=1"),
-        "short": ("4", "in 2 sections, where the numbers are known", f"{SUMS}#rqdCourses"),
+        "short": (
+            "4",
+            "in 2 sections, for open requests, where the numbers are known",
+            f"{SUMS}#rqdCourses",
+        ),
         # Student 6 was told that the section is full, and stands in no request that is open.
         "needing": ("1", "in 1 course, without an open request", f"{SUMS}#rqdCourses"),
     }

@@ -34,7 +34,9 @@ from core.services.elective_row_filling import (
     BASIS_CATALOGUE,
     BASIS_HOURS,
     BASIS_MAPPING,
+    choice_rows,
     elective_rows_filled,
+    is_choice_row,
     is_elective_row,
 )
 from core.services.planner_graduation import compare_planner_graduation
@@ -348,6 +350,23 @@ def test_a_named_course_key_is_read_by_its_code() -> None:
 def test_which_rows_are_elective_rows() -> None:
     assert all(map(is_elective_row, (PE, FREE, UNIVERSITY, "Elective", "programme elective")))
     assert not any(map(is_elective_row, (MANDATORY, "", None)))
+
+
+def test_which_rows_any_one_of_several_courses_fills() -> None:
+    """Not a plain Elective: SCI100 is one course, with sections of its own."""
+    kinds = {
+        "ER1": PE,
+        "ER2": "programme elective",
+        "ERFE1": FREE,
+        "ERGSE1": UNIVERSITY,
+        "ER100": "Elective",
+        "ER201": MANDATORY,
+    }
+    for code, kind in kinds.items():
+        _plan(code, code, 2, 5, kind)
+    assert [code for code, kind in kinds.items() if is_choice_row(kind)] == list(kinds)[:4]
+    assert not any(map(is_choice_row, ("", None)))
+    assert choice_rows() == {"ER1", "ER2", "ERFE1", "ERGSE1"}
 
 
 # ---------------------------------------------------------------------------
