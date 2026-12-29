@@ -7,7 +7,7 @@ and how each change was checked. How a change gets online is in
 
 ## Waiting for the next release
 
-- **The timetable workspace is in Arabic on the Arabic page** (PRNUM). What was still English there
+- **The timetable workspace is in Arabic on the Arabic page** (#464). What was still English there
   now reads in Arabic, in the words of the split view: the window with the result of a run, the
   tabs of the levels ("المستوى 4"), what the server says about a time, a room or a refusal, the
   suggested moves, the electives, and the card that follows a run. The arrow from before to after
