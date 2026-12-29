@@ -82,6 +82,7 @@ async function harness(t, answer = () => undefined) {
   w.eval(read('static/js/timetable-slot-config.js'));
   w.eval(read('static/js/timetable-section-teacher.js'));
   w.eval(read('static/js/timetable-programme-mark.js'));
+  w.eval(read('static/js/timetable-said.js'));
   w.eval(source + '\n;globalThis.__splitAudit = { S, RP };');
   await settle();
   // Each refresh's own promise, settled: null, or the error it threw (the

@@ -110,7 +110,7 @@ async function harness(t, { suggest = () => answer(), arabic = false, extra = {}
     return { ok: !body.httpError, status: body.httpError || 200, headers: { get: () => null }, json: async () => body };
   };
   d.getElementById('twYear').value = '1448'; d.getElementById('twTerm').value = '1';
-  for (const file of ['timetable-meeting-policy', 'timetable-slot-config', 'timetable-section-teacher', 'timetable-programme-mark', 'timetable-room-choice', 'timetable-hotspots', 'ux-controls']) {
+  for (const file of ['timetable-meeting-policy', 'timetable-slot-config', 'timetable-section-teacher', 'timetable-programme-mark', 'timetable-said', 'timetable-room-choice', 'timetable-hotspots', 'ux-controls']) {
     w.eval(read(`static/js/${file}.js`));
   }
   w.eval(read('static/js/page-timetable-workspace.js'));

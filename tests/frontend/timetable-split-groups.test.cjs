@@ -79,7 +79,7 @@ async function splitView(t, { groups = null, lanes = () => LANES(), lens = null,
     const sent = JSON.stringify(answer);
     return { ok: true, status: 200, headers: { get: () => null }, json: async () => JSON.parse(sent) };
   };
-  for (const file of ['shared-utils', 'timetable-meeting-policy', 'timetable-slot-config', 'timetable-section-teacher', 'timetable-programme-mark', 'timetable-lane-groups', 'timetable-group-week']) w.eval(read(`static/js/${file}.js`));
+  for (const file of ['shared-utils', 'timetable-meeting-policy', 'timetable-slot-config', 'timetable-section-teacher', 'timetable-programme-mark', 'timetable-said', 'timetable-lane-groups', 'timetable-group-week']) w.eval(read(`static/js/${file}.js`));
   w.eval(`${split}\n;globalThis.__splitAudit = { S, RP, reading: () => splitGroupsRead.promise };`);
   const { S: state, RP: panel, reading } = w.__splitAudit;
   const h = { w, d, state, panel, reading, requests, writes, toasts, boards, busy: () => busy };

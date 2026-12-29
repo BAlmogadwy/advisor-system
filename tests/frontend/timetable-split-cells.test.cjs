@@ -18,7 +18,7 @@ const { read, settle, plain, LECTURES, LABS, scenario, BOARDS, at, PLACEMENTS, G
 const wait = async (condition, what) => { const end = Date.now() + 10000; while (!condition()) { if (Date.now() > end) assert.fail(`Did not settle: ${what}`); await settle(); await new Promise(resolve => setTimeout(resolve, 2)); } };
 const ANALYSES = /\/repair\/analyse\/$|\/student-outcome-candidates\//; // asked by POST; they save nothing
 const NAMES = ['shared-utils', 'ux-controls', 'timetable-access', 'timetable-request-failure', 'timetable-meeting-policy', 'timetable-slot-config', 'timetable-section-teacher',
-  'timetable-programme-mark', 'timetable-lane-groups', 'timetable-group-week', 'timetable-split-keys'];
+  'timetable-programme-mark', 'timetable-said', 'timetable-lane-groups', 'timetable-group-week', 'timetable-split-keys'];
 const VIEWS = ['section', 'programme', 'groups'];
 
 /* Term 2 with a second, and a third, class at the time of one it had; and a

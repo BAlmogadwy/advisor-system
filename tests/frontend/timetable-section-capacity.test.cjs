@@ -67,7 +67,7 @@ async function classic(t, { arabic = false, refuse = null, extra = {} } = {}) {
     return { ok: status < 400, status, json: async () => answer };
   };
   d.getElementById('twYear').value = '1448'; d.getElementById('twTerm').value = '1';
-  for (const file of ['timetable-meeting-policy.js', 'timetable-slot-config.js', 'timetable-section-teacher.js', 'timetable-programme-mark.js', 'timetable-room-choice.js', 'timetable-hotspots.js', 'ux-controls.js', 'timetable-lane-groups.js', 'page-timetable-workspace.js']) {
+  for (const file of ['timetable-meeting-policy.js', 'timetable-slot-config.js', 'timetable-section-teacher.js', 'timetable-programme-mark.js', 'timetable-said.js', 'timetable-room-choice.js', 'timetable-hotspots.js', 'ux-controls.js', 'timetable-lane-groups.js', 'page-timetable-workspace.js']) {
     w.eval(read(`static/js/${file}`));
   }
   await wait(() => d.getElementById('twScenario').options.length === 2);

@@ -61,6 +61,7 @@ async function harness(t, intercept = () => undefined, extra = {}, arabic = fals
   w.eval(fs.readFileSync(path.join(root, 'static/js/timetable-slot-config.js'), 'utf8'));
   w.eval(fs.readFileSync(path.join(root, 'static/js/timetable-section-teacher.js'), 'utf8'));
   w.eval(fs.readFileSync(path.join(root, 'static/js/timetable-programme-mark.js'), 'utf8'));
+  w.eval(fs.readFileSync(path.join(root, 'static/js/timetable-said.js'), 'utf8'));
   w.eval(fs.readFileSync(path.join(root, 'static/js/timetable-room-choice.js'), 'utf8'));
   w.eval(fs.readFileSync(path.join(root, 'static/js/timetable-hotspots.js'), 'utf8'));
   // base.html loads the design system's controls (menus, tabs, disclosures) on every page.

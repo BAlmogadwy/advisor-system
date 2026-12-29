@@ -11,7 +11,7 @@ const { answerTo, started, ACTIONS, at, BLOCKED_RUN, BLOCKERS, BOARDS, BUDGET, C
   PLACEMENTS, plus, refusal, RESULT, ROOMS, SAME_RUN, SCENARIO, TIMES, WORSE_RUN } = require('./split-page-server.cjs');
 
 const SCRIPTS = ['shared-utils', 'ux-controls', 'dialog', 'timetable-access', 'timetable-request-failure', 'timetable-meeting-policy', 'timetable-slot-config',
-  'timetable-section-teacher', 'timetable-programme-mark', 'timetable-hotspots', 'timetable-course-editor', 'timetable-lane-groups', 'timetable-group-week',
+  'timetable-section-teacher', 'timetable-programme-mark', 'timetable-said', 'timetable-hotspots', 'timetable-course-editor', 'timetable-lane-groups', 'timetable-group-week',
   'timetable-split-keys', 'timetable-own-time'];
 const PAGE = 'static/js/page-timetable-workspace-split.js';
 const TEMPLATE = 'core/templates/core/timetable_workspace_split.html';

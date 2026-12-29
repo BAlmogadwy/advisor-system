@@ -5,7 +5,7 @@ const vm = require('node:vm');
 const { test } = require('node:test');
 const { JSDOM } = require('jsdom');
 const { loadSharedUtils } = require('./shared-utils-harness.cjs');
-const { loadSplitWords } = require('./split-words.cjs');
+const { loadSaid, loadSplitWords } = require('./split-words.cjs');
 const read = name => fs.readFileSync(path.join(__dirname, '../../static/js', name), 'utf8');
 const main = read('page-timetable-workspace.js'), split = read('page-timetable-workspace-split.js');
 const slice = (source, begin, end) => source.slice(source.indexOf(begin), source.indexOf(end, source.indexOf(begin)));
@@ -221,7 +221,7 @@ test('split whole-section create, switch and removal history survives undo/redo 
       await refresh(); return { placement: rows.find(row => row.id === id), placements: rows };
     },
   });
-  vm.runInContext(slice(split, 'function boardName(', '/* An answer for a window'), context);
+  loadSaid(context);
   vm.runInContext(slice(split, 'function englishPatternTarget(', 'async function chooseEnglishSplitCreate('), context);
   vm.runInContext(slice(split, 'async function apiCreateWithBackstop(', '/* ── Top-bar actions'), context);
   await context.doUndo(); await context.doUndo();

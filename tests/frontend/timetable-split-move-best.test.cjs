@@ -77,6 +77,7 @@ async function harness(t, best = () => ({ before: TIERED, after: TIERED }), { ar
   w.eval(read('static/js/timetable-slot-config.js'));
   w.eval(read('static/js/timetable-section-teacher.js'));
   w.eval(read('static/js/timetable-programme-mark.js'));
+  w.eval(read('static/js/timetable-said.js'));
   w.eval(source + '\n;globalThis.__splitAudit = { S, RP };');
   await settle();
   const { S: state, RP: panel } = w.__splitAudit;

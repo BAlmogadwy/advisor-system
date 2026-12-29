@@ -71,7 +71,7 @@ async function workspace(t, { groups = () => GROUPS(), lanes = () => LANES(), ti
     return { ok: true, status: 200, headers: { get: () => null }, json: async () => JSON.parse(sent) };
   };
   d.getElementById('twYear').value = '1448'; d.getElementById('twTerm').value = '2';
-  for (const file of ['timetable-meeting-policy', 'timetable-slot-config', 'timetable-section-teacher', 'timetable-programme-mark', 'timetable-room-choice', 'timetable-hotspots', 'ux-controls', 'timetable-lane-groups', 'timetable-group-week', 'page-timetable-workspace']) {
+  for (const file of ['timetable-meeting-policy', 'timetable-slot-config', 'timetable-section-teacher', 'timetable-programme-mark', 'timetable-said', 'timetable-room-choice', 'timetable-hotspots', 'ux-controls', 'timetable-lane-groups', 'timetable-group-week', 'page-timetable-workspace']) {
     w.eval(read(`static/js/${file}.js`));
   }
   await wait(() => d.getElementById('twScenario').options.length === 2);

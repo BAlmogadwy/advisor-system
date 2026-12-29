@@ -93,7 +93,7 @@ async function split(t, { arabic = false, answer = () => undefined, initial = ''
     }
     return answered(body);
   };
-  h.modules('timetable-request-failure', 'timetable-meeting-policy', 'timetable-slot-config', 'timetable-section-teacher', 'timetable-programme-mark');
+  h.modules('timetable-request-failure', 'timetable-meeting-policy', 'timetable-slot-config', 'timetable-section-teacher', 'timetable-programme-mark', 'timetable-said');
   w.eval(`${read('static/js/page-timetable-workspace-split.js')}\n;globalThis.__split = { S };`);
   const state = w.__split.S;
   const pane = index => d.querySelector(`.tws-pane[data-idx="${index}"]`);
@@ -365,7 +365,7 @@ function classic(t, { arabic = false } = {}) {
   w.dlg = { confirm: async () => true };
   w.fetch = async (url, options) => answered(await reply.now(url, options));
   d.getElementById('twYear').value = '1448'; d.getElementById('twTerm').value = '1';
-  h.modules('timetable-request-failure', 'timetable-meeting-policy', 'timetable-slot-config', 'timetable-section-teacher', 'timetable-programme-mark',
+  h.modules('timetable-request-failure', 'timetable-meeting-policy', 'timetable-slot-config', 'timetable-section-teacher', 'timetable-programme-mark', 'timetable-said',
     'timetable-room-choice', 'timetable-hotspots', 'ux-controls', 'page-timetable-workspace');
   return { ...h, reply };
 }

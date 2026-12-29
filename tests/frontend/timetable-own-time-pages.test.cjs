@@ -15,7 +15,7 @@ const { read, settle, plain, inLanguage, LECTURES, LABS, scenario, BOARDS, PLACE
 
 const wait = async (condition, what) => { for (let i = 0; i < 1500; i++) { if (condition()) return; await settle(); await new Promise(resolve => setTimeout(resolve, 2)); } assert.fail(`Did not settle: ${what}`); };
 const DIALOG = '{% include "core/partials/timetable_own_time.html" %}';
-const SHARED = ['timetable-meeting-policy', 'timetable-slot-config', 'timetable-section-teacher', 'timetable-programme-mark', 'timetable-lane-groups', 'timetable-group-week'];
+const SHARED = ['timetable-meeting-policy', 'timetable-slot-config', 'timetable-section-teacher', 'timetable-programme-mark', 'timetable-said', 'timetable-lane-groups', 'timetable-group-week'];
 const PAGES = {
   workspace: { template: 'timetable_workspace', url: 'http://tw.test/timetable-workspace/', card: '.tw-card', cell: '.tw-cell', time: '.tw-card-time, .ct', undo: 'twUndo', redo: 'twRedo',
     scripts: ['shared-utils', ...SHARED, 'timetable-room-choice', 'timetable-hotspots', 'ux-controls', 'timetable-own-time', 'page-timetable-workspace'] },

@@ -2,7 +2,7 @@
 
 The services answer with codes and English sentences, and store them so. On the Arabic
 page the panel says each in Arabic, by its exact text (REPAIR_SAID_AR and
-REPAIR_SAID_PATTERNS_AR in static/js/page-timetable-workspace-split.js). A sentence
+REPAIR_SAID_PATTERNS_AR in static/js/timetable-said.js). A sentence
 reworded or added in a service would come out in English there, and nothing else would
 notice. So this test collects from the source what the services can say, and asks the page.
 

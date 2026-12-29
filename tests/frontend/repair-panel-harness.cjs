@@ -17,7 +17,7 @@ function load(language = 'en', page = read('static/js/page-timetable-workspace-s
   Object.assign(w, { LANGUAGE_CODE: language, djCsrfToken: 'audit', INITIAL_SCENARIO: '', INITIAL_BOARD: '', DEFAULT_YEAR: '1448', DEFAULT_TERM: '2' });
   w.notices = [];
   w.notify = Object.fromEntries(['success', 'warning', 'error', 'info'].map(kind => [kind, message => w.notices.push(message)]));
-  for (const file of ['shared-utils', 'timetable-meeting-policy', 'timetable-slot-config', 'timetable-section-teacher', 'timetable-programme-mark']) {
+  for (const file of ['shared-utils', 'timetable-meeting-policy', 'timetable-slot-config', 'timetable-section-teacher', 'timetable-programme-mark', 'timetable-said']) {
     w.eval(read(`static/js/${file}.js`));
   }
   // The declarations only: the closing init() boots the whole page.

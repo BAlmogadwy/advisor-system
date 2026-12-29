@@ -119,7 +119,7 @@ async function classic(t, { arabic = false, answer = () => undefined, budget = (
     return { ok: !body.httpError, status: body.httpError || 200, json: async () => body };
   };
   d.getElementById('twYear').value = '1448'; d.getElementById('twTerm').value = '1';
-  for (const file of ['timetable-request-failure', 'timetable-meeting-policy', 'timetable-slot-config', 'timetable-section-teacher', 'timetable-programme-mark',
+  for (const file of ['timetable-request-failure', 'timetable-meeting-policy', 'timetable-slot-config', 'timetable-section-teacher', 'timetable-programme-mark', 'timetable-said',
     'timetable-room-choice', 'timetable-hotspots', 'ux-controls']) w.eval(read(`static/js/${file}.js`));
   w.eval(read('static/js/page-timetable-workspace.js'));
   await wait(() => d.getElementById('twScenario').options.length === 2);
@@ -354,7 +354,7 @@ async function split(t, { arabic = false, answer = () => undefined } = {}) {
     }
     return { ok: !body.httpError, status: body.httpError || 200, json: async () => body };
   };
-  for (const file of ['timetable-request-failure', 'timetable-meeting-policy', 'timetable-slot-config', 'timetable-section-teacher', 'timetable-programme-mark']) w.eval(read(`static/js/${file}.js`));
+  for (const file of ['timetable-request-failure', 'timetable-meeting-policy', 'timetable-slot-config', 'timetable-section-teacher', 'timetable-programme-mark', 'timetable-said']) w.eval(read(`static/js/${file}.js`));
   w.eval(`${read('static/js/page-timetable-workspace-split.js')}\n;globalThis.__splitAudit = { S };`);
   await settle();
   const { S: state } = w.__splitAudit;
