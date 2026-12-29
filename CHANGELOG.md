@@ -7,8 +7,15 @@ and how each change was checked. How a change gets online is in
 
 ## Waiting for the next release
 
-It brings the migrations `0102` (the last day to change registration) and `0103` (the courses that
-students need). Two things then have to be done in the site itself, with step 1 of the
+Nothing yet.
+
+## 29 December 2026
+
+All of this is online since release **A1229** (29 December 2026, commit `6ce83b9e`, last
+migration `0103`).
+
+It brought the migrations `0102` (the last day to change registration) and `0103` (the courses that
+students need). Two things have still to be done in the site itself, with step 1 of the
 [change of term](docs/CHANGE-OF-TERM.md): the two college pages with the seats are uploaded, again
 every few days while students register, and a superuser enters that day once the planning term has
 moved. Until then students see no free seat, and a request that waits says that the day is not known.
@@ -34,9 +41,9 @@ moved. Until then students see no free seat, and a request that waits says that 
   many students wait, how many of them are in their final term, how many have waited for three
   working days or more, how many seats are short, and how many students find no seat (#460). Each
   number opens what it counts.
-- **Electives of the plans AI2, CS2 and DS2 ask for what comes before them** (#459). The student
-  planner, the checks beside a request, "Move students" and the forecast of a planned timetable had
-  let them through.
+- **Electives that a newer plan takes from the older one ask for what comes before them** (#459):
+  AI2 from AI, and so CS2, CYP2, DS2 and IS2. The student planner, the checks beside a request,
+  "Move students" and the forecast of a planned timetable had let them through.
 
 ### The timetable split view (#456)
 
