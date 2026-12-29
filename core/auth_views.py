@@ -10,6 +10,7 @@ from django.views.decorators.http import require_http_methods, require_POST
 
 from core.services.password_limits import (
     admit,
+    could_be_email,
     password_was_right,
     refusal_text,
     remember_browser,
@@ -53,7 +54,7 @@ def _username_of(typed: str) -> str:
     the same: people choose their own username, while only an administrator sets an
     email. An email that two active accounts share signs in to neither.
     """
-    if "@" not in typed:
+    if not could_be_email(typed):
         return typed
     accounts = get_user_model()._default_manager.filter(email__iexact=typed, is_active=True)
     names = list(accounts.values_list("username", flat=True)[:2])

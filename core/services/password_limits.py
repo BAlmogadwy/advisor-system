@@ -61,6 +61,12 @@ class Admission:
         return self.person == _person(user)
 
 
+def could_be_email(typed: str) -> bool:
+    """Only plain letters: about capitals such as that of the German sharp s, Python and
+    the database do not agree, and then the counts would tell which emails exist."""
+    return "@" in typed and typed.isascii()
+
+
 def admit(request: HttpRequest, username: str) -> Admission:
     """Count one try for this account from this place, unless a limit is full."""
     users = get_user_model()
@@ -70,7 +76,7 @@ def admit(request: HttpRequest, username: str) -> Admission:
     except users.DoesNotExist:
         # Counted like a real one, so the page does not tell which names exist.
         # The capitals of an email make no difference for a real one, so not here either.
-        name = username.upper() if "@" in username else username
+        name = username.upper() if could_be_email(username) else username
         person, account = "", _keyed_hash("password-username", name)
     else:
         # With the stored hash in it a new password starts with fresh counts, however

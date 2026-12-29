@@ -113,6 +113,21 @@ def test_the_limit_does_not_tell_which_emails_have_an_account():
         assert _message(email.title(), "wrong").startswith("Too many wrong passwords")
 
 
+@pytest.mark.parametrize("letter", [0xDF, 0x17F, 0x131, 0xFB01], ids=hex)
+def test_nor_does_it_with_letters_whose_capitals_are_plain_letters(letter):
+    """The capitals of these are SS, S, I and FI."""
+    odd = chr(letter)
+    for name, first in (("real", "x"), ("nobody", "y")):
+        plain = f"{first}{odd.upper().lower()}@university.example"
+        if name == "real":
+            _person("real", plain)
+        for _ in range(5):
+            assert _message(plain, "wrong") == WRONG
+        assert _message(plain, "wrong").startswith("Too many wrong passwords")
+        # Another spelling is another name, whether or not the plain one has an account.
+        assert _message(f"{first}{odd}@university.example", RIGHT) == WRONG
+
+
 def test_the_record_names_the_account_and_never_what_was_typed():
     user = _person("emara", EMAIL)
     _signed_in(EMAIL)
