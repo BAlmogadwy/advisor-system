@@ -60,6 +60,6 @@ user closes it). It holds the page's only Cancel for a running job.
     {{ pr8_config_json|default:'{"pollIntervalMs": 2000}'|safe }}
   </script>
   {{ pr8_job|json_script:"pr8-initial-job" }}
-  <script src="{% static 'core/js/pr8_async_job_adapter.js' %}?v=6" defer></script>
+  <script src="{% static 'core/js/pr8_async_job_adapter.js' %}?v=7" defer></script>
 </section>
 {% endif %}

@@ -262,4 +262,4 @@ async function answerTo(h, url, body) {
 }
 
 module.exports = { answerTo, started,
-  ACTIONS, at, BLOCKED_RUN, BLOCKERS, BOARDS, BUDGET, CAPACITY, FULL, KEYS, keyOf, LABS, LECTURES, MOVES, NO_ANSWER, nothingAgainst, OLD_RUN, outcome, placed, PLACEMENTS, plus, QUICK_TIMES, refusal, RESULT, ROOMS, SAME_RUN, SCENARIO, TIMES, WORSE_RUN };
+  ACTIONS, at, BLOCKED_RUN, BLOCKERS, BOARDS, BUDGET, CAPACITY, FULL, KEYS, keyOf, LABS, LANES, LECTURES, LENS, MOVES, NO_ANSWER, nothingAgainst, OLD_RUN, outcome, placed, PLACEMENTS, plus, QUICK_TIMES, refusal, RESULT, ROOMS, SAME_RUN, SCENARIO, TIMES, WORSE_RUN };

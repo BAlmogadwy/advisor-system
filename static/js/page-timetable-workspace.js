@@ -16,7 +16,7 @@ const IS_AR = (typeof LANGUAGE_CODE === 'string' ? LANGUAGE_CODE : 'en') === 'ar
 /* What the server said, a board's name and the words of a run's results, in the
    page's language: one table for both workspace pages (timetable-said.js). */
 const {
-  boardName, withBoardNames, planSaid, saidDay, saidWhen, secondsSaid, creditsSaid, saidHtml, serverSaid, refusalSaid, RESULT_WORDS,
+  boardName, withBoardNames, planSaid, saidDay, saidAt, saidWhen, secondsSaid, creditsSaid, saidHtml, serverSaid, refusalSaid, RESULT_WORDS,
 } = window.TimetableSaid;
 const T = {
   draft: IS_AR ? 'مسودة' : 'Draft',
@@ -2371,20 +2371,20 @@ const READINESS_ITEM_TEXT = {
   board_no_placements: p => IS_AR ? `اللوحة «${p.board_label}» بلا شعب موضوعة.` : `Board “${p.board_label}” has no sections placed.`,
   board_critical_conflicts: p => IS_AR ? `اللوحة «${p.board_label}»: ${p.count} تعارضات مانعة.` : `Board “${p.board_label}”: ${plural(p.count, 'blocking clash', 'blocking clashes')}.`,
   board_blocked_slot_placements: p => {
-    const slots = (p.slots || []).map(serverSaid).join('، ');
+    const slots = (p.slots || []).map(slot => saidAt(...slot.split(' '))).join('، ');
     return IS_AR ? `اللوحة «${p.board_label}»: ${p.count} لقاءات في أوقات محجوبة${slots ? ` (${slots})` : ''}.`
       : `Board “${p.board_label}”: ${plural(p.count, 'meeting', 'meetings')} on blocked times${slots ? ` (${(p.slots || []).join(', ')})` : ''}.`;
   },
   board_room_conflicts: p => IS_AR ? `اللوحة «${p.board_label}»: ${p.count} قاعات محجوزة مرتين.` : `Board “${p.board_label}”: ${plural(p.count, 'room double-booked', 'rooms double-booked')}.`,
   board_sections_without_rooms: p => IS_AR ? `اللوحة «${p.board_label}»: ${p.count} لقاءات بلا قاعة.` : `Board “${p.board_label}”: ${plural(p.count, 'meeting', 'meetings')} without a room.`,
   missing_required_section: p => IS_AR
-    ? `${p.course_code}: ${p.count} من ${p.planned_sections} شعب لم توضع (المستوى ${p.programme_term}).`
+    ? `${isolatedText(p.course_code)}: ${p.count} من ${p.planned_sections} شعب لم توضع (المستوى ${p.programme_term}).`
     : `${p.course_code}: ${p.count} of ${p.planned_sections} sections not placed (term ${p.programme_term}).`,
   incomplete_section_pattern: p => IS_AR
-    ? `${p.course_code} ${p.section}: ${p.placed_meetings} من ${p.expected_meetings} لقاءات موضوعة.`
+    ? `${isolatedText(`${p.course_code} ${p.section}`)}: ${p.placed_meetings} من ${p.expected_meetings} لقاءات موضوعة.`
     : `${p.course_code} ${p.section}: ${p.placed_meetings} of ${p.expected_meetings} meetings placed.`,
   invalid_section_pattern: p => IS_AR
-    ? `${p.course_code} ${p.section}: نمط اللقاءات غير مسموح${p.detail ? ` (${serverSaid(p.detail)})` : ''}.`
+    ? `${isolatedText(`${p.course_code} ${p.section}`)}: نمط اللقاءات غير مسموح${p.detail ? ` (${serverSaid(p.detail)})` : ''}.`
     : `${p.course_code} ${p.section}: meeting pattern not allowed${p.detail ? ` (${p.detail})` : ''}.`,
   board_warnings: p => IS_AR ? `اللوحة «${p.board_label}»: ${p.count} تحذيرات.` : `Board “${p.board_label}”: ${plural(p.count, 'warning', 'warnings')}.`,
   cross_board_conflicts: p => IS_AR
@@ -7826,7 +7826,7 @@ function suggestRowHtml(row, group, list, index) {
   const showOnly = row.locked || TW.scenario?.status === 'published' || viewOnlyScenario();
   const said = [`${id}-title`, `${id}-when`, counts ? `${id}-counts` : '', split ? `${id}-split` : ''].filter(Boolean).join(' ');
   // Every listed move was admitted, so it has a verdict, and its tone.
-  return safeHtml`<div class="ux-choice ux-choice-static" data-tone="${tone}"><span class="ux-choice-title" id="${id}-title">${tone ? safeHtml`<span class="ux-tone-icon" data-tone="${tone}" aria-hidden="true"></span>` : ''}<bdi>${row.course_code} ${row.section}</bdi>${row.locked ? safeHtml`<span class="pill-status pill-b">${W.locked}</span>` : ''}<span class="tw-move-verdict">${moveVerdictWords(verdict)}</span></span><span class="ux-choice-desc" id="${id}-when">${when(row.from)} ${arrow} ${when(row.to)} · <bdi>${row.board_label || ''}</bdi></span>${counts ? safeHtml`<span class="ux-choice-desc" id="${id}-counts">${counts}</span>` : ''}${split ? safeHtml`<span class="ux-choice-desc" id="${id}-split">${split}</span>` : ''}${row.locked ? safeHtml`<span class="ux-choice-desc">${W.lockedNote}</span>` : ''}<p class="tw-move-action"><button type="button" class="btn btn-sm btn-neutral" data-tw-suggest-go data-group="${group}" data-list="${list}" data-index="${index}" data-focus-key="suggest-go:${group}:${list}:${index}" aria-describedby="${said}">${showOnly ? W.show : MOVE_WORDS.action}</button></p></div>`;
+  return safeHtml`<div class="ux-choice ux-choice-static" data-tone="${tone}"><span class="ux-choice-title" id="${id}-title">${tone ? safeHtml`<span class="ux-tone-icon" data-tone="${tone}" aria-hidden="true"></span>` : ''}<bdi>${row.course_code} ${row.section}</bdi>${row.locked ? safeHtml`<span class="pill-status pill-b">${W.locked}</span>` : ''}<span class="tw-move-verdict">${moveVerdictWords(verdict)}</span></span><span class="ux-choice-desc" id="${id}-when">${when(row.from)} ${arrow} ${when(row.to)} · <bdi>${boardName(row.board_label || '')}</bdi></span>${counts ? safeHtml`<span class="ux-choice-desc" id="${id}-counts">${counts}</span>` : ''}${split ? safeHtml`<span class="ux-choice-desc" id="${id}-split">${split}</span>` : ''}${row.locked ? safeHtml`<span class="ux-choice-desc">${W.lockedNote}</span>` : ''}<p class="tw-move-action"><button type="button" class="btn btn-sm btn-neutral" data-tw-suggest-go data-group="${group}" data-list="${list}" data-index="${index}" data-focus-key="suggest-go:${group}:${list}:${index}" aria-describedby="${said}">${showOnly ? W.show : MOVE_WORDS.action}</button></p></div>`;
 }
 
 /* The body: the best seating now, the list switch (only when a locked
@@ -9476,6 +9476,9 @@ const REGISTRATION_REASONS = {
   no_sections:    { en: 'No section placed',         ar: 'لا شعبة موضوعة' },
   unknown:        { en: 'Not seated',                ar: 'لم يُقبَلوا في شعبة' },
 };
+/* A code or a section's name in an Arabic line, set apart: a line that begins with a code is
+   otherwise laid out from left to right, and a count after a code stands on its wrong side. */
+const inLine = code => (IS_AR ? isolatedText(code) : code);
 /* The registration group's rows for the open board, from the quality check
    (`registration_blockers`): a course drawn on this board, or blocked by a
    section drawn on it. Subject: the course and how many cannot register.
@@ -9512,7 +9515,7 @@ function registrationRows(fresh) {
     const name = b => {
       const elsewhere = (b.placements || []).find(p => String(p.board_id) !== here);
       const board = elsewhere && !onBoard(b.placements).length ? boardLabel(elsewhere.board_id) : '';
-      return `${b.course_code} ${b.section}${board ? ` (${board})` : ''}`;
+      return `${inLine(`${b.course_code} ${b.section}`)}${board ? ` (${board})` : ''}`;
     };
     // A section that takes every section of the course is the one to move:
     // when there is one, only such sections are named.
@@ -9532,7 +9535,7 @@ function registrationRows(fresh) {
     const bestShown = bestCount !== null && bestCount !== course.students;
     return [{
       ids: [...new Set(ids)],
-      subject: `${course.course_code} · ${studentsCount(course.students)}${bestShown ? ` · ${IS_AR ? 'الأفضل' : 'best'} ${bestCount}` : ''}`,
+      subject: `${inLine(course.course_code)} · ${studentsCount(course.students)}${bestShown ? ` · ${IS_AR ? 'الأفضل' : 'best'} ${bestCount}` : ''}`,
       detail: parts.join(' · '),
       extra: { pending: !fresh, label: IS_AR ? words.ar : words.en, ...(bestShown ? { title: bestTip(bestCount) } : {}) },
     }];
@@ -9565,10 +9568,10 @@ function englishAccessRows(fresh) {
     if (!drawn.length) return [];
     const ids = drawn.filter(p => keyOf(p) === pair.english || binding.has(`${keyOf(p)}_${p.section}`)).map(p => String(p.id));
     const label = sid => (sid.startsWith(`${coCourse}_`) ? `${codeOf(coCourse)} ${sid.slice(coCourse.length + 1)}` : sid);
-    const held = [...binding].map(label).join(IS_AR ? '، ' : ', ');
+    const held = [...binding].map(sid => inLine(label(sid))).join(IS_AR ? '، ' : ', ');
     return [{
       ids: [...new Set(ids)],
-      subject: `${codeOf(pair.english)} × ${codeOf(pair.course)} · ${studentsCount(Number(pair.shortfall))}`,
+      subject: `${inLine(codeOf(pair.english))} × ${inLine(codeOf(pair.course))} · ${studentsCount(Number(pair.shortfall))}`,
       detail: held ? (IS_AR ? `في ساعات الإنجليزية: ${held}` : `In the English hours: ${held}`) : '',
       extra: { pending: !fresh },
     }];

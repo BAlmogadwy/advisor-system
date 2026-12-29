@@ -38,6 +38,7 @@ PAGES = (
 SUITES = (
     "tests/frontend/timetable-split-boards-arabic.test.cjs",
     "tests/frontend/timetable-split-panels-arabic.test.cjs",
+    "tests/frontend/timetable-classic-arabic.test.cjs",
 )
 
 SAMPLES: dict[str, str | tuple[str, ...]] = {
