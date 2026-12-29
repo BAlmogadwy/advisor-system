@@ -53,6 +53,8 @@ students' pages are read, and it can only register a student in a section it kno
    (`/ops/sections-import/`), read the preview, store it. The page says its own term, so nothing has to
    be chosen here. Use the same two files in both places. They may be uploaded again whenever the portal
    has more sections or teachers: what is there is renewed, and a section that is not on the page stays.
+   The free seats that students read come from these pages too, and count for seven days after the
+   upload: while students register, upload both pages online again every few days.
 2. **Look at the counts** on DB Admin → System Defaults, under "What is on file for each term": the
    sections of 1448/2, and how many have a time. The row of 1448/1 must not have moved.
 3. **The electives.** Map the courses of each elective for 1448/2, in the "Map electives" window
@@ -62,7 +64,10 @@ students' pages are read, and it can only register a student in a section it kno
    `python manage.py elective_mapping_readiness --year 1448 --term 2 --with-students` lists what is missing.
 4. **The planning term** becomes 1448 and 2. The running term stays 1448 and 1. The page shows what
    changes and asks before it saves.
-5. **Look at the pages**: a student's home page has the week of 1448/1 and a card for 1448/2; the
+5. **The last day to change registration.** A superuser enters it on `/ops/settings/registration-day/`,
+   after the planning term has moved: the day belongs to the term that is planned, and one that was
+   entered for 1448/1 is not shown any more. Without it students read that the day is not known here.
+6. **Look at the pages**: a student's home page has the week of 1448/1 and a card for 1448/2; the
    planner offers sections of 1448/2 only; "Missing High Priority" and the graduation page name 1448/2.
    "Move students" stays with 1448/1 until the first registration of 1448/2 is on file.
 
