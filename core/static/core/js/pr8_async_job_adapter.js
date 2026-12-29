@@ -9,6 +9,8 @@
   var TERMINAL = { succeeded: 1, failed: 1, cancelled: 1 };
   var AR = document.documentElement.lang === "ar";
   function say(en, ar) { return AR ? ar : en; }
+  // What the server sent, in the page's words (static/js/timetable-said.js).
+  function said(text) { return AR && text && window.TimetableSaid ? window.TimetableSaid.serverSaid(String(text)) : text; }
   function qs(root, sel) { return root.querySelector(sel); }
   function same(a, b) { return String(a == null ? "" : a) === String(b == null ? "" : b); }
   function parse(node) {
@@ -69,9 +71,8 @@
       pill.className = "pr8-status-pill pill-status " + (TONES[status] || "pill-n") + " status-" + status;
     }
     setField(state.card, "scenario", scenarioLabel(state.scenarioId));
-    ["submitted_at", "started_at", "finished_at", "last_stage_seen", "error_message"].forEach(function (key) {
-      setField(state.card, key, job[key]);
-    });
+    ["submitted_at", "started_at", "finished_at"].forEach(function (key) { setField(state.card, key, job[key]); });
+    ["last_stage_seen", "error_message"].forEach(function (key) { setField(state.card, key, said(job[key])); });
     state.card.querySelectorAll("[data-pr8-error-row]").forEach(function (node) { node.hidden = !job.error_message; });
     var active = !!ACTIVE[job.status];
     var blocked = !!state.inFlight || state.externalPending || state.externalBusy || readOnly(state);
@@ -118,7 +119,7 @@
       return response.json().catch(function () { return {}; }).then(function (body) {
         if (!response.ok) {
           var error = body.error;
-          throw Object.assign(new Error((error && (error.message || error.code)) || body.detail || body.message || say("Request failed", "فشل الطلب") + " (HTTP " + response.status + ")"),
+          throw Object.assign(new Error(said((error && (error.message || error.code)) || body.detail || body.message) || say("Request failed", "فشل الطلب") + " (HTTP " + response.status + ")"),
             { status: response.status, response: body });
         }
         return body;

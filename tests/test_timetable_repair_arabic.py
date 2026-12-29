@@ -118,7 +118,8 @@ def test_the_arabic_page_says_in_arabic_what_the_repair_services_say() -> None:
         said |= {text: at for text, at in texts(path, speaker).items() if text not in SILENT}
     assert len(said) > 300, "the services' texts were not found"
     answers = in_node(
-        "const { w } = panel.load('ar'); return given.map(text => w.repairSaid(text));", [*said]
+        "const { w } = panel.load('ar'); return given.map(text => w.TimetableSaid.repairSaid(text));",
+        [*said],
     )
     english = not_arabic(said, answers)
     assert not english, "give each its Arabic in REPAIR_SAID_AR, or say why it is not drawn"

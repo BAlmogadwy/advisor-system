@@ -382,7 +382,8 @@ for (const lang of ['en', 'ar']) test(`main workspace (${lang}): an ended sessio
   assert.deepEqual(h.toasts(), [words.failed(502), words.noAnswer]);
   h.reply.now = () => ({ httpError: 409, error: { code: 'X', message: 'Refused by the server' } });
   assert.equal(await ask(), null);
-  assert.deepEqual(h.toasts().slice(2), ['Refused by the server']);
+  // A text with no Arabic is set apart among Arabic words (serverSaid).
+  assert.deepEqual(h.toasts().slice(2), [lang === 'ar' ? '\u2066Refused by the server\u2069' : 'Refused by the server']);
   assert.equal(h.notices().length, 0);
 
   h.reply.now = signInPage;

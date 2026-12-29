@@ -5,7 +5,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { test } = require('node:test');
 const { JSDOM } = require('jsdom');
-const { loadSplitWords } = require('./split-words.cjs');
+const { loadSaid, loadSplitWords } = require('./split-words.cjs');
 
 const settle = () => new Promise(resolve => setImmediate(resolve));
 const catalogue = [{ id: 1, course_code: 'VX401', course_name: 'Valid elective' }];
@@ -65,7 +65,7 @@ async function dialog(t, split, mappings, data = {}) {
   });
   // base.html loads shared-utils (esc, safeHtml) on every page, before the page.
   vm.runInContext(sharedUtils, context, { filename: 'shared-utils.js' });
-  if (split) loadSplitWords(context);
+  (split ? loadSplitWords : loadSaid)(context);
   const name = `page-timetable-workspace${split ? '-split' : ''}.js`;
   const source = fs.readFileSync(path.join(__dirname, '../../static/js', name), 'utf8');
   const start = source.indexOf(split ? 'function openElectivesModal()' : "$('twMapElectives').addEventListener");

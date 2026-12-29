@@ -11,8 +11,8 @@
 const IS_AR = LANGUAGE_CODE === 'ar';
 /* What both workspace pages say the same way (timetable-said.js). */
 const {
-  ltrIsolate, roomSaid, boardName, withBoardNames, saidName, saidDay, saidAt, saidWhen, repairCount, repairModeLabel,
-  repairSaid, repairState, repairCode, repairHtml, saidHtml, serverSaid, refusalSaid, RESULT_WORDS,
+  ltrIsolate, roomSaid, boardName, withBoardNames, saidName, saidDay, saidAt, saidWhen, secondsSaid, creditsSaid, repairCount,
+  repairModeLabel, repairSaid, repairState, repairCode, repairHtml, saidHtml, serverSaid, refusalSaid, RESULT_WORDS,
 } = window.TimetableSaid;
 const CSRF = document.querySelector('[name=csrfmiddlewaretoken]')?.value || djCsrfToken;
 const $ = id => document.getElementById(id);
@@ -588,8 +588,8 @@ function renderSecondaryRecoveryOutcome(result) {
   const number = value => Number.isFinite(value) ? value.toLocaleString('en-US') : '—';
   return `<div style="padding:10px 12px;margin-bottom:12px;border:1px solid var(--line);border-radius:8px">
     <b>${IS_AR ? 'تحسين المقاعد والقاعات' : 'Seat and room recovery'}</b>
-    <div>${IS_AR ? 'مقاعد المقررات المرنة غير المعينة' : 'Soft-course unresolved seats'}: ${number(recovery.soft_unresolved_before)} → ${number(recovery.soft_unresolved_after)}</div>
-    <div>${IS_AR ? 'الاجتماعات دون قاعة مناسبة' : 'Meetings without a suitable room'}: ${number(recovery.room_shortages_before)} → ${number(recovery.room_shortages_after)}</div>
+    <div>${IS_AR ? 'مقاعد المقررات المرنة غير المعينة' : 'Soft-course unresolved seats'}: ${number(recovery.soft_unresolved_before)} ${IS_AR ? '←' : '→'} ${number(recovery.soft_unresolved_after)}</div>
+    <div>${IS_AR ? 'الاجتماعات دون قاعة مناسبة' : 'Meetings without a suitable room'}: ${number(recovery.room_shortages_before)} ${IS_AR ? '←' : '→'} ${number(recovery.room_shortages_after)}</div>
     <div style="font-size:var(--text-xs);color:var(--t3)">${IS_AR ? 'يشمل نقص القاعات القاعات الأصغر من السعة المطلوبة. تمت حماية أيام وفراغات كل مدرس.' : 'Room shortages include undersized rooms. Each instructor’s days and gaps were protected.'}</div>
   </div>`;
 }
@@ -618,7 +618,7 @@ function renderInstructorOutcome(result) {
   const coverage = teacherCoverageOf(result);
   if (!after && !priority && !coverage) return '';
   const number = value => Number.isFinite(value) ? value.toLocaleString('en-US') : '—';
-  const row = (label, key) => `<div>${label}: <b>${before ? `${number(before[key])} → ` : ''}${number(after?.[key])}</b></div>`;
+  const row = (label, key) => `<div>${label}: <b>${before ? `${number(before[key])} ${IS_AR ? '←' : '→'} ` : ''}${number(after?.[key])}</b></div>`;
   return `<div style="padding:10px 12px;margin-bottom:12px;border:1px solid var(--line);border-radius:8px">
     <div style="font-weight:700;color:var(--text-brand)">${IS_AR ? 'جدول المدرسين' : 'Instructor schedule'}</div>
     ${row(IS_AR ? 'مجموع أيام العمل' : 'Total working days', 'working_days')}
@@ -7747,8 +7747,8 @@ const PAGE_WORDS = {
   hours: (start, end) => (IS_AR ? ltrIsolate(`${start}–${end}`) : `${start}-${end}`),
   // The four days an English section meets on
   englishDays: () => ['SUN', 'MON', 'WED', 'THU'].map(PAGE_WORDS.day).join(' / '),
-  seconds: n => (IS_AR ? `${n} ث` : `${n}s`),
-  credits: n => (IS_AR ? pluralAr(n, { one: 'ساعة واحدة', two: 'ساعتان', few: '{n} ساعات', many: '{n} ساعة', other: '{n} ساعة' }) : `${n}h`),
+  seconds: secondsSaid,
+  credits: creditsSaid,
   term: n => (IS_AR ? `المستوى ${n}` : `T${n}`),
   comma: IS_AR ? '، ' : ', ',
   course: IS_AR ? 'المقرر' : 'Course',
@@ -10443,7 +10443,7 @@ async function loadElectivesInto(listEl) {
     return safeHtml`<div style="padding:10px;margin-bottom:10px;border:1px solid var(--line);border-radius:8px;background:rgba(255,255,255,0.02)">
       <div style="font-weight:700;color:var(--text-brand);font-family:${PAGE_WORDS.mono};font-size:12px;margin-bottom:6px">
         ${ph.course_code}
-        <span style="font-weight:400;color:var(--t4);font-size:var(--text-micro)">· ${PAGE_WORDS.term(ph.programme_term || '?')} · ${serverSaid(ph.type || 'Elective')} · ${IS_AR ? PAGE_WORDS.credits(ph.credit_hours || 3) : `${ph.credit_hours || 3}cr`}</span>
+        <span style="font-weight:400;color:var(--t4);font-size:var(--text-micro)">· ${PAGE_WORDS.term(ph.programme_term || '?')} · ${serverSaid(ph.type || 'Elective')} · ${creditsSaid(ph.credit_hours || 3, 'cr')}</span>
       </div>
       <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:4px 12px">
         ${catalogue.map(c => safeHtml`

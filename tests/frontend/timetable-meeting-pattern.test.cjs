@@ -486,7 +486,7 @@ test('Place: a 2 × 100 meeting is a lecture in a 100-minute column, so no Lab t
   assert.deepEqual(h.placeTimes(), ['Any time', iso('09:00–10:40')]);
   const ar = await classic(t, { arabic: true, candidates: key => candidatesFor(key, [long('SUN', { room_type: 'lecture' }), long('TUE', { room_type: 'lecture' })]) });
   await ar.place('STAT103::PROBABILITY');
-  assert.equal(ar.d.getElementById('twPlaceSub').textContent, 'Term 7 · ٢ × ١٠٠ دقيقة · لقاءان أسبوعياً · النمط الأسبوعي كاملاً');
+  assert.equal(ar.d.getElementById('twPlaceSub').textContent, 'المستوى 7 · ٢ × ١٠٠ دقيقة · لقاءان أسبوعياً · النمط الأسبوعي كاملاً');
   assert.doesNotMatch(ar.placeLines().join(' '), /معمل/);
 });
 

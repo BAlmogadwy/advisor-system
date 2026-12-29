@@ -25,6 +25,8 @@ const roomSaid = room => (IS_AR && String(room || '').trim().toUpperCase() === '
 function boardName(label) {
   return IS_AR ? String(label ?? '').replace(/^Term (\d+)$/, 'المستوى $1') : label;
 }
+/* The programme a student is in; one without any is stored as UNKNOWN. */
+const planSaid = plan => (IS_AR && plan === 'UNKNOWN' ? 'بلا برنامج' : plan);
 /* An answer for a window both workspace pages share, which shows the boards'
    names as it gets them. */
 function withBoardNames(answer) {
@@ -42,6 +44,10 @@ const DAYS_AR = { SUN: 'الأحد', MON: 'الاثنين', TUE: 'الثلاثا
 const saidDay = day => (IS_AR && DAYS_AR[day]) || day;
 const saidAt = (day, start) => `${saidDay(day)} ${repairCode(start)}`;
 const saidWhen = (day, start, end) => (IS_AR ? `${saidDay(day)} ${ltrIsolate(`${start}–${end}`)}` : `${day} ${start}-${end}`);
+const secondsSaid = n => (IS_AR ? `${n} ث` : `${n}s`);
+/* The credit hours of a course; the English pages shorten them each in its own way. */
+const creditsSaid = (n, english = 'h') => (IS_AR
+  ? pluralAr(n, { one: 'ساعة واحدة', two: 'ساعتان', few: '{n} ساعات', many: '{n} ساعة', other: '{n} ساعة' }) : `${n}${english}`);
 /* A number with its word: in Arabic the number follows, so none takes a wrong plural. */
 const repairCount = (arabic, english) => (IS_AR ? n => `${arabic}: ${n}` : english);
 function repairModeLabel(mode) {
@@ -339,6 +345,9 @@ const saidHtml = text => (IS_AR ? repairHtml(text) : text);
    tests/test_timetable_split_page_arabic.py collects them there and fails when
    one has no Arabic here or among the repair panel's (REPAIR_SAID_AR). */
 const SERVER_SAID_AR = {
+  // The card of a run
+  'PR7 async planner disabled': 'التشغيل في الخلفية متوقف', 'cannot cancel': 'لم يعد بالإمكان إلغاء هذا التشغيل',
+  'authentication required': 'سجّل الدخول أولاً', 'not found': 'التشغيل غير موجود', 'result not ready': 'النتيجة غير جاهزة',
   // The next actions
   'Publish blocker': 'حاجز نشر', 'Resolve before publishing': 'يُحل قبل النشر', 'Preview candidate slots': 'معاينة الخانات المرشحة',
   'Move one section': 'نقل إحدى الشعبتين', 'Open room mode': 'اختيار القاعة', 'Full-section wizard required': 'توضع الشعبة بكل لقاءاتها معاً',
@@ -453,6 +462,11 @@ const SERVER_SAID_AR = {
   'Enter a course code, 1–12 credit hours and capacity 1–1000.': `أدخل رمز المقرر، والساعات من ${ltrIsolate('1–12')}، والسعة من ${ltrIsolate('1–1000')}.`,
   'Programme term must be between 1 and 20.': 'المستوى من 1 إلى 20.', "Change the weekly meetings with the course's weekly-meetings control.": 'غيّر اللقاءات الأسبوعية من خيار اللقاءات في المقرر.',
   'Grouping sections by programme is not enabled.': 'ترتيب الشعب حسب البرنامج غير مفعّل.',
+  'This section belongs to the registrar; cap it in a scenario that owns it.': 'هذه الشعبة لدى القبول والتسجيل؛ لا يُضبط حدها إلا في سيناريو يملكها.',
+  'Max students must be a whole number from 1 to 500, or empty for the course default.': 'الحد الأعلى للطلاب عدد صحيح من 1 إلى 500، أو اتركه فارغاً ليكون حد المقرر.',
+  'This section is not on this board.': 'هذه الشعبة ليست على هذه اللوحة.', 'A section is not on this board.': 'إحدى الشعب ليست على هذه اللوحة.',
+  "Choose one of this scenario's programmes, Shared, or automatic.": 'اختر أحد برامج السيناريو، أو «مشتركة»، أو «تلقائي».',
+  "Choose a group from 1 to 30, or the lane's own packing.": 'اختر مجموعة من 1 إلى 30، أو التوزيع التلقائي للمسار.',
   'This section belongs to another scenario or to the registrar; mark it there.': 'هذه الشعبة لسيناريو آخر أو للقبول والتسجيل؛ غيّرها هناك.',
   "Choose one of this scenario's programmes, or Any.": 'اختر أحد برامج هذا السيناريو، أو «الكل».',
   // Refusals: a copy
@@ -692,7 +706,7 @@ const RESULT_WORDS = {
 };
 
 globalThis.TimetableSaid = {
-  ltrIsolate, roomSaid, boardName, withBoardNames, saidName, saidDay, saidAt, saidWhen, repairCount, repairModeLabel,
-  repairSaid, repairState, repairCode, repairHtml, saidHtml, serverArabic, serverSaid, refusalSaid, RESULT_WORDS,
+  ltrIsolate, roomSaid, planSaid, boardName, withBoardNames, saidName, saidDay, saidAt, saidWhen, secondsSaid, creditsSaid, repairCount,
+  repairModeLabel, repairSaid, repairState, repairCode, repairHtml, saidHtml, serverArabic, serverSaid, refusalSaid, RESULT_WORDS,
 };
 }());

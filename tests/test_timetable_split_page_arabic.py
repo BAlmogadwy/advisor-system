@@ -1,13 +1,13 @@
-"""What the server says to the timetable split view has its Arabic in the page.
+"""What the server says to the two timetable workspace pages has its Arabic in the page.
 
 The server answers with English sentences and codes, and stores them so. On the Arabic page
 each is shown in Arabic, by its exact text (SERVER_SAID_AR and SERVER_SAID_PATTERNS_AR in
-static/js/page-timetable-workspace-split.js). A sentence reworded or added in a service would
-come out in English there, and nothing else would notice. So this test collects from the source
-what the page can be told, and asks the page. The repair panel's texts are in
+static/js/timetable-said.js, which the split view and the classic page both load). A sentence
+reworded or added in a service would come out in English there, and nothing else would notice.
+So this test collects from the source what a page can be told, and asks the page. The repair panel's texts are in
 tests/test_timetable_repair_arabic.py.
 
-That no other English is left on any screen is what the two suites run here check.
+That no other English is left on any screen is what the suites run here check.
 """
 
 from __future__ import annotations
@@ -27,7 +27,14 @@ from core.services.timetable_stage_telemetry import STAGE_KEYS
 from tests.repair_panel_support import ROOT, in_node
 from tests.server_texts_support import SENTENCE, Speaker, not_arabic, texts
 
-PAGE_SCRIPT = "static/js/page-timetable-workspace-split.js"
+PAGES = (
+    "static/js/page-timetable-workspace.js",
+    "static/js/page-timetable-workspace-split.js",
+    "static/js/timetable-own-time.js",
+    "static/js/timetable-course-editor.js",
+    "core/templates/core/timetable_workspace.html",
+    "core/templates/core/timetable_workspace_split.html",
+)
 SUITES = (
     "tests/frontend/timetable-split-boards-arabic.test.cjs",
     "tests/frontend/timetable-split-panels-arabic.test.cjs",
@@ -61,9 +68,8 @@ def _page(samples: dict[str, str | tuple[str, ...]] | None = None, **limits: str
     return PAGE._replace(samples=SAMPLES | (samples or {}), **sets)
 
 
-#: Views that the page never asks (test_the_page_never_asks_the_views_left_out).
+#: Views that neither page asks (test_the_pages_never_ask_the_views_left_out).
 UNASKED = """
-    tw_scenario_export_view tw_section_capacity_view tw_section_lane_view tw_section_group_view
     tw_slot_template_create_view tw_repair_simulate_view tw_repair_run_detail_view
     tw_repair_candidate_detail_view tw_repair_job_submit_view tw_repair_job_recover_stale_view
     tw_repair_job_list_view tw_repair_job_poll_view tw_repair_job_result_view
@@ -117,6 +123,11 @@ SPEAKERS = {
         " tw_repair_run_report_view tw_repair_candidate_approve_view"
         " tw_repair_candidate_apply_view tw_repair_run_rollback_view",
     ),
+    # The card of a run asks these itself.
+    "core/planner_job_views.py": _page(
+        functions="_flag_off_404 _deny_unless_general_advisor planner_job_poll"
+        " planner_job_result planner_job_cancel"
+    ),
     "core/db_admin_views.py": _page(
         functions="elective_catalogue_list_view elective_mapping_list_view"
         " elective_mapping_set_view elective_placeholders_view"
@@ -138,6 +149,9 @@ SPEAKERS = {
 #: Refusals of a request that is not whole, or that the page or its view stops before.
 UNSENT = """
 course_code is required
+term_section_id and max_students are required.
+board_id and term_section_id are required.
+board_id and one to 200 assignments, each a distinct term_section_id, are required.
 course_code, course_key, and section_label are required.
 Each planned meeting needs day, start_time, and end_time.
 7 is not a meeting. Each one needs day, start_time and end_time.
@@ -267,12 +281,9 @@ def test_a_time_s_badge_is_said_in_arabic() -> None:
     assert not not_arabic(badges, answers)
 
 
-def test_the_page_never_asks_the_views_left_out() -> None:
-    """The refusals of these views have no Arabic in the page: it must not ask them."""
-    page = "".join(
-        (ROOT / path).read_text(encoding="utf-8")
-        for path in (PAGE_SCRIPT, "core/templates/core/timetable_workspace_split.html")
-    )
+def test_the_pages_never_ask_the_views_left_out() -> None:
+    """The refusals of these views have no Arabic in the pages: they must not ask them."""
+    page = "".join((ROOT / path).read_text(encoding="utf-8") for path in PAGES)
     routes = {
         pattern.callback.__name__: str(pattern.pattern)
         for pattern in get_resolver("core.urls").url_patterns
@@ -280,7 +291,7 @@ def test_the_page_never_asks_the_views_left_out() -> None:
     }
     for view in UNASKED.split():
         address = r"[^/`'\"]+".join(map(re.escape, re.split(r"<[^>]+>", "/" + routes[view])))
-        assert not re.search(f"{address}[`'\"?$]", page), f"{view} has no Arabic in the page"
+        assert not re.search(f"{address}[`'\"?$]", page), f"{view} has no Arabic in the pages"
 
 
 @pytest.mark.parametrize("suite", SUITES)

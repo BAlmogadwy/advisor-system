@@ -494,7 +494,8 @@ test('the window says a clash as the workspace’s Move window does, and split v
             if (source === 'h15_effect' && issue_kind !== 'time') continue; // the server’s effects are time clashes
             const item = { issue_kind, source, severity: 'critical', other: met, students, blocked_students, teacher: students === 1 ? '' : 'Dr <A>', room: students === 2 ? '' : 'R1' };
             if (issue_kind === 'blocked' || issue_kind === 'teacherRule') item.other = null;
-            assert.equal(String(clashLine(item, 2)), h.page.moveDetailHtml(item, 2), JSON.stringify(item));
+            // Both pages hand the window the server's answer with its boards named (`withBoardNames`).
+            assert.equal(String(clashLine(h.w.TimetableSaid.withBoardNames(item), 2)), h.page.moveDetailHtml(item, 2), JSON.stringify(item));
             compared += 1;
           }
         }
