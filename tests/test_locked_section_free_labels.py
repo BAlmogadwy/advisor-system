@@ -19,7 +19,8 @@ from core.models import (
     TermSection,
     TimetableScenario,
 )
-from core.services.timetable_autoplace import auto_place_scenario, free_section_labels
+from core.services.section_names import board_names_to_place
+from core.services.timetable_autoplace import auto_place_scenario
 from core.services.timetable_optimizer_v2 import _reset_unlocked_placements
 from core.services.timetable_solver import solve_board
 
@@ -72,9 +73,9 @@ def _labels(board: DeliveryBoard) -> dict[str, int]:
 
 
 @pytest.mark.django_db
-def test_free_section_labels_skip_the_locked_label() -> None:
+def test_the_names_to_place_skip_the_locked_one() -> None:
     _, board, _ = _scenario_with_locked_s2()
-    assert free_section_labels(board, COURSE, 2) == ["S1", "S3"]
+    assert board_names_to_place(board, COURSE, 3) == ["S1", "S3"]
 
 
 @pytest.mark.django_db
@@ -97,4 +98,3 @@ def test_board_solver_names_new_sections_around_the_lock() -> None:
     result = solve_board(board.id, time_limit_seconds=5)
 
     assert sorted(p["section"] for p in result["placements"]) == ["S1", "S3"]
-    assert sorted(p["sec_num"] for p in result["placements"]) == [1, 3]

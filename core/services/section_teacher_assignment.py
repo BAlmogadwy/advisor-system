@@ -85,6 +85,8 @@ from django.db import transaction
 
 from core.services import real_sections
 from core.services.instructor_availability import EMPTY_AVAILABILITY
+from core.services.natural_order import natural_key
+from core.services.section_names import Placed, kept_section_names, names_to_place
 from core.services.timetable_instructor_availability import (
     OnlineExemption,
     availability_for,
@@ -184,11 +186,6 @@ def _day_off_max_days() -> int | None:
     )
 
     return MAX_WORKING_DAYS if is_day_off_policy_active() else None
-
-
-def _label_order(label: str) -> tuple[int, str]:
-    tail = label[1:] if label[:1].upper() == "S" else label
-    return (int(tail) if tail.isdigit() else 10**6, label)
 
 
 def _norm(value: object) -> str:
@@ -936,6 +933,54 @@ def _nominal_for(budget, course_key: str) -> tuple[int, Any]:
     return len(pattern), policy
 
 
+def _still_to_place(
+    static: _Static,
+    layout: set[tuple[str, str]],
+    terms: Mapping[int, int | None],
+    on_boards: list[tuple[int, bool, tuple]],
+    own_rows: list[tuple],
+) -> list[tuple[str, str]]:
+    """The planned sections still to be placed, as ``(course key, name)``.
+
+    ``names_to_place``, the placers' own question, for each board of the course's
+    term: so the list holds every section a board places next, and no other. A
+    course whose term has no board is asked about for the timetable as a whole.
+
+    ``layout`` holds the ``(course key, name)`` of the sections that stand,
+    ``terms`` each board's term, ``on_boards`` the ``(board, locked, section
+    row)`` stored on them. A section only the layout has counts on every board.
+    """
+    boards: dict[int | None, list[int | None]] = defaultdict(list)
+    for board_id, term in terms.items():
+        boards[term].append(board_id)
+    placed: dict[str, list[Placed]] = defaultdict(list)
+    only_layout = set(layout)
+    for board_id, locked, row in on_boards:
+        course_key, name = row[2] or row[3], row[5]
+        if (course_key, name) in layout:
+            only_layout.discard((course_key, name))
+            is_own = row[1] == static.scenario_id
+            placed[course_key].append(Placed(board_id, row[0], is_own, locked, name))
+    for course_key, name in only_layout:
+        placed[course_key].append(Placed(None, name, True, True, name))
+    own: dict[str, set[str]] = defaultdict(set)
+    for row in own_rows:
+        own[row[2] or row[3]].add(row[5])
+
+    return [
+        (course_key, name)
+        for course_key, budget in static.budgets.items()
+        for board in boards.get(budget.programme_term) or [None]
+        for name in names_to_place(
+            int(budget.planned_sections or 0),
+            board,
+            placed[course_key],
+            kept=kept_section_names(static.scenario_id, course_key),
+            own=own[course_key],
+        )
+    ]
+
+
 def _collect(
     scenario_id: int,
     *,
@@ -950,7 +995,7 @@ def _collect(
     section without one complete weekly pattern a ``STATUS_UNKNOWN`` slot and
     lists its error in ``info["incomplete"]``; ``"raise"`` raises.
     """
-    from core.models import SectionPlacement, TermSection, TermSectionMeeting
+    from core.models import DeliveryBoard, TermSection, TermSectionMeeting
     from core.services.board_ownership import teacher_frozen_section_ids
     from core.services.course_identity import course_display_code
     from core.services.timetable_course_policy import get_course_meeting_policy
@@ -981,21 +1026,30 @@ def _collect(
     unknown_ids = {exc.term_section_id for exc in info["incomplete"]}
 
     # Physical sections behind the keys: this scenario's own first, then any
-    # section placed on its boards (another scenario's, or a global one).
-    placed_rows = list(
-        SectionPlacement.objects.filter(board__scenario_id=scenario_id)
+    # section placed on its boards (another scenario's, or a global one). An
+    # empty board gives one row, without a section.
+    terms: dict[int, int | None] = {}
+    on_boards: list[tuple[int, bool, tuple]] = []
+    for board_id, nominal_term, is_locked, *section_row in (
+        DeliveryBoard.objects.filter(scenario_id=scenario_id)
         .values_list(
-            "term_section_id",
-            "term_section__scenario_id",
-            "term_section__course_key",
-            "term_section__course_code",
-            "term_section__course_number",
-            "term_section__section",
-            "term_section__academic_year",
-            "term_section__term",
+            "pk",
+            "nominal_term",
+            "placements__is_locked",
+            "placements__term_section_id",
+            "placements__term_section__scenario_id",
+            "placements__term_section__course_key",
+            "placements__term_section__course_code",
+            "placements__term_section__course_number",
+            "placements__term_section__section",
+            "placements__term_section__academic_year",
+            "placements__term_section__term",
         )
         .distinct()
-    )
+    ):
+        terms[board_id] = nominal_term
+        if section_row[0] is not None:
+            on_boards.append((board_id, is_locked, tuple(section_row)))
     own_rows = list(
         TermSection.objects.filter(scenario_id=scenario_id).values_list(
             "id",
@@ -1011,7 +1065,7 @@ def _collect(
     ts_by_key: dict[tuple[str, str], tuple] = {}
     for row in own_rows:
         ts_by_key[((row[2] or row[3]), row[5])] = row
-    for row in placed_rows:
+    for row in dict.fromkeys(row for _board_id, _locked, row in on_boards):
         key = ((row[2] or row[3]), row[5])
         existing = ts_by_key.get(key)
         if existing is not None and existing[0] != row[0]:
@@ -1023,13 +1077,8 @@ def _collect(
 
     states_by_id = {state.section_id: state for state in sections}
     universe: dict[str, tuple[str, str]] = {}
-    for course_key, budget in static.budgets.items():
-        for n in range(1, int(budget.planned_sections or 0) + 1):
-            universe[f"{course_key}_S{n}"] = (course_key, f"S{n}")
     ts_section_ids = {f"{ck}_{label}": (ck, label) for (ck, label) in ts_by_key}
     for section_id, state in states_by_id.items():
-        if section_id in universe:
-            continue
         pair = ts_section_ids.get(section_id)
         if pair is None:
             prefix = f"{state.course_code}_"
@@ -1041,6 +1090,10 @@ def _collect(
     for (ck, label), row in ts_by_key.items():
         if row[0] in unknown_ids:
             universe.setdefault(f"{ck}_{label}", (ck, label))
+    # The planned sections still to be placed: a teacher is kept free for each.
+    layout = set(universe.values())
+    for course_key, label in _still_to_place(static, layout, terms, on_boards, own_rows):
+        universe.setdefault(f"{course_key}_{label}", (course_key, label))
 
     ts_ids = [row[0] for key, row in ts_by_key.items() if f"{key[0]}_{key[1]}" in universe]
     meeting_names: dict[int, list[str]] = defaultdict(list)
@@ -1083,7 +1136,7 @@ def _collect(
     for key, (course_key, _label) in universe.items():
         by_course[course_key].append(key)
     for course_key in by_course:
-        by_course[course_key].sort(key=lambda k: _label_order(universe[k][1]))
+        by_course[course_key].sort(key=lambda k: natural_key(universe[k][1]))
 
     slots: list[Slot] = []
     seen_row_keys: set[tuple[str, str]] = set()
@@ -1302,9 +1355,10 @@ def collect_slots(scenario_id: int, *, sections=None, placed_filter=None) -> lis
     """The slot universe of ``scenario_id`` on a layout.
 
     Every placed section (``build_section_states_for_scenario``, or the
-    in-memory ``sections`` given) and every budget label ``S1..S{planned}``,
-    placed or not. ``placed_filter`` (term-section ids) limits what counts as
-    placed — a rebuild sees only the locked sections that survive its reset.
+    in-memory ``sections`` given), and the planned ones that are still to be
+    placed, under the names the placer gives them (``section_names``).
+    ``placed_filter`` (term-section ids) limits what counts as placed — a
+    rebuild sees only the locked sections that survive its reset.
     """
     return _collect(scenario_id, sections=sections, placed_filter=placed_filter)[0]
 
@@ -3517,7 +3571,7 @@ def persist_bridge_assignment(scenario_id: int, rows: Mapping[tuple[str, str], i
                 ledger.add(slot, slot.stored)
         accepted, rejected = [], []
         for (course_key, label), teacher in sorted(
-            rows.items(), key=lambda kv: (_norm(kv[0][0]), _label_order(_norm(kv[0][1])))
+            rows.items(), key=lambda kv: (_norm(kv[0][0]), natural_key(_norm(kv[0][1])))
         ):
             slot = by_row.get((_norm(course_key), _norm(label)))
             reason = None

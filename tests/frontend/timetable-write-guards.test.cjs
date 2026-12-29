@@ -143,6 +143,30 @@ test('the free-label rule is the server’s: one table runs both', async t => {
   }
 });
 
+/* A course whose sections carry the registrar's names: M22 is placed, M21 was taken off
+   the board, and one more is planned. The first free S-number would be a section too many. */
+const NAMED = { ...AI201, used_sections: 1, used_section_labels: ['M22'], next_section_labels: ['M21', 'S1'], remaining_sections: 2 };
+
+test('classic: the next sections are the ones the server names, whatever they are called', async t => {
+  const h = await classic(t, { budget: () => [NAMED] });
+  const listed = () => [...h.d.querySelectorAll('#twSectionList [data-focus-key^="place:AI201|"]')].map(row => row.dataset.focusKey);
+  await wait(() => listed().length > 0);
+  assert.deepEqual(listed(), ['place:AI201|M21', 'place:AI201|S1']);
+  // A course placed in full still names one more (for the split view and the
+  // refusal of a name in use); the list shows only what is left to place.
+  assert.deepEqual(Array.from(h.w.freeSectionLabels({ ...NAMED, remaining_sections: 0 })), []);
+});
+
+test('split: the next section is the one the server names, whatever it is called', async t => {
+  const h = await split(t);
+  const next = row => h.w.createPayloadFromBudgetRow(row).section_label;
+  assert.equal(next(NAMED), 'M21');
+  // A gap in the numbers is filled first, as the other page and the placers do.
+  assert.equal(next({ ...AI201, used_sections: 2, used_section_labels: ['S1', 'S3'], next_section_labels: ['S2'] }), 'S2');
+  // An older server without the names: the next number no placed section holds.
+  assert.equal(next({ ...AI201, used_sections: 1, used_section_labels: ['S2'] }), 'S3');
+});
+
 for (const lang of ['en', 'ar']) test(`classic (${lang}): a drop refused for a label in use says so with the free label and reads the budget again`, async t => {
   const h = await classic(t, { arabic: lang === 'ar', answer: url => (url === '/ops/tw/placements/create-planned/' ? LABEL_IN_USE() : undefined) });
   const budgets = h.budgetReads();

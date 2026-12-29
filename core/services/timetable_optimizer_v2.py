@@ -35,6 +35,7 @@ from core.models import (
 from core.services.course_classifier import FAILING_LETTER_GRADES
 from core.services.course_identity import course_display_code
 from core.services.instructor_availability import EMPTY_AVAILABILITY, InstructorAvailability
+from core.services.section_names import keeping_section_names
 from core.services.section_programme_preference import normalise_programme
 from core.services.student_helpers import normalize_code
 from core.services.timetable_assignment_models import (
@@ -1886,6 +1887,8 @@ def optimise_scenario_timetable_v2(
         "checkpoint": checkpoint,
     }
     with ExitStack() as stack:
+        # The boards are emptied and filled several times: the sections keep their names.
+        stack.enter_context(keeping_section_names(scenario_id))
         # Teaching-time rules: one load for the whole run (re-entrant under the runner).
         stack.enter_context(availability_scope(scenario_id))
         result = _optimise_scenario_timetable_v2(

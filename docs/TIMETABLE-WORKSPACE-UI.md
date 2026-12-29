@@ -609,7 +609,9 @@ findings changed the plan:
    without the spec's blank-instructor guard, since one-teacher mode writes
    the engine's names into those rows and they are derived. The page
    proposes the first free labels (S2 with S1 and S3 placed; an older server:
-   the first `used_sections` count as used), a drop names the course (key and
+   the first `used_sections` count as used; since ADR-025 the server names
+   them, `next_section_labels`: the course's own sections that are on no
+   board come first, whatever they are called), a drop names the course (key and
    name), and a drop of a course that meets N times a week is refused before
    any request — and the server's own "complete pattern" refusal reads the
    same, re-reading the budget (with no count invented when the message has

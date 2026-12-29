@@ -19,14 +19,35 @@ for (const group of Object.keys(SCREENS)) {
 }
 
 test('the English page has the same screens in English and sends the same', async () => {
-  for (const group of ['windows of a class', 'windows of the timetable']) {
+  for (const group of Object.keys(SCREENS)) {
     const screens = [];
     const page = await walk('en', group, (h, name) => screens.push([name, english(h).length, shown(h).filter(([, , text]) => /[\u0600-\u06FF]/.test(text)).map(([, , text]) => text)]));
-    assert.ok(page.sent.length > 1, group);
+    if (group.startsWith('windows')) assert.ok(page.sent.length > 1, group);
     assert.deepEqual(sent[group] ?? (await inArabic(group)).sent, page.sent, group);
     // The check of the Arabic page finds English on each of these, and nothing is Arabic there.
     for (const [name, found, arabic] of screens) assert.deepEqual([found > 100, arabic], [true, []], `${group}, ${name}`);
   }
+});
+
+const ENGLISH = {
+  issues: ['CS163 · 14 students · best 3', 'ENG102 × CS112 · 3 students'],
+  table: [['Strategy', 'Tier-A', 'Unresolved', 'Clashes', 'Gaps', 'Quality'], ['compact', 'morning', 'balanced', 'load_balanced', 'optimal', 'hybrid', 'adaptive ★']],
+  result: ['Run seed: 7', 'Total working days: 42 → 40', 'Time93s', 'Candidate Comparison (3 strategies)', 'Final Score (adaptive + local search)', 'Penalty: 10,740', 'student day overload: 5,250', 'room change: 12', 'Reserve Pressure', 'AI124::AI_PROGRAMMING_S1 100%'],
+  publish: ['Board “Term 2”: 1 meeting on blocked times (SUN 09:00, THU 16:00).', 'CS163: 1 of 3 sections not placed (term 2).', 'CS163 S1: 1 of 2 meetings placed.', 'meeting pattern not allowed (English section requires a complete weekly pattern).'],
+};
+test('the English page says what it said before', async () => {
+  const h = await open('en');
+  const all = (selector, within = h.d) => [...within.querySelectorAll(selector)].map(one => one.textContent.trim());
+  assert.deepEqual(all('#twBoardTabs [data-board-id] > bdi'), ['Term 2', 'Term 4']);
+  assert.deepEqual(all('.tw-issue-subject').slice(0, 2), ENGLISH.issues);
+  await run(h, 'full', FULL);
+  const table = h.said().querySelector('table');
+  assert.deepEqual([all('th', table), all('tbody tr td:first-child', table)], ENGLISH.table);
+  for (const part of ENGLISH.result) assert.ok(h.said().textContent.replace(/\s+/g, ' ').includes(part), part);
+  await h.leave();
+  await h.click('#twPublish');
+  for (const part of ENGLISH.publish) assert.ok(h.said().textContent.includes(part), part);
+  h.w.close();
 });
 
 /* A text as it reads: what is set apart, by <bdi> or by marks, stands between ‹ and ›. */

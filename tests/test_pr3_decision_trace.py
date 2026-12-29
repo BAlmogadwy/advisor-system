@@ -35,6 +35,7 @@ Per the PR3 DoR (docs/PR3-DOR.md):
 from __future__ import annotations
 
 import unittest
+from contextlib import nullcontext
 from dataclasses import FrozenInstanceError
 
 import pytest
@@ -413,6 +414,7 @@ class TestV2DecisionTracePreservation(SimpleTestCase):
                 "core.services.timetable_optimizer_v2.build_course_rigidity_for_scenario",
                 return_value={},
             ),
+            patch("core.services.timetable_optimizer_v2.keeping_section_names", nullcontext),
         ):
             result = optimise_scenario_timetable_v2(scenario_id=999_999)
 
@@ -437,6 +439,7 @@ class TestV2DecisionTracePreservation(SimpleTestCase):
                 "core.services.timetable_optimizer_v2.build_course_rigidity_for_scenario",
                 return_value={},
             ),
+            patch("core.services.timetable_optimizer_v2.keeping_section_names", nullcontext),
             patch(
                 "core.services.timetable_optimizer_v2._generate_candidates_for_scenario",
                 return_value=[],

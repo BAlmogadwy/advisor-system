@@ -2140,7 +2140,7 @@ test('PK7 the strip in Arabic: the time left to right, Friday and Saturday named
       '<bdi>الاثنين <bdi dir="ltr">18:30–19:45</bdi> · أسفل جدوله</bdi>',
       '<bdi>السبت <bdi dir="ltr">09:00–10:15</bdi> · أسفل جدوله</bdi>',
       '<bdi>الجمعة <bdi dir="ltr">09:00–10:15</bdi> · أسفل جدوله</bdi>',
-      '<bdi>\u2066X&lt;y\u2069 <bdi dir="ltr">09:00–10:15</bdi> · أسفل جدوله</bdi>',
+      '<bdi><bdi dir="ltr">X&lt;y</bdi> <bdi dir="ltr">09:00–10:15</bdi> · أسفل جدوله</bdi>',
     ] : [
       '<bdi>Mon <bdi dir="ltr">18:30–19:45</bdi> · under its table</bdi>',
       '<bdi>Sat <bdi dir="ltr">09:00–10:15</bdi> · under its table</bdi>',
