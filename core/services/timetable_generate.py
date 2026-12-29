@@ -209,19 +209,22 @@ def default_generate_slots() -> tuple[list[dict], list[dict]]:
     """The lecture and lab columns a new draft gets when none are chosen.
 
     Lectures: the admin-configured default template, else ``DEFAULT_SLOTS``.
-    Labs: ``DEFAULT_LAB_SLOTS`` (with the online evening windows). The Generate
+    Labs: that template's too when it has some, else ``DEFAULT_LAB_SLOTS`` (both with
+    the online evening windows). The Generate
     dialog prefills its time slots from these, so what it shows as the defaults
     is what a draft generated without its own columns gets.
     """
     from core.services.timetable_autoplace import DEFAULT_LAB_SLOTS, DEFAULT_SLOTS
 
     lectures: list[dict] = []
+    labs: list[dict] = []
     default_tpl = TimeSlotTemplate.objects.filter(is_default=True).first()
     if default_tpl and isinstance(default_tpl.slots, list):
         lectures = [dict(slot) for slot in default_tpl.slots if isinstance(slot, dict)]
+        labs = [dict(slot) for slot in default_tpl.lab_slots if isinstance(slot, dict)]
     return (
         lectures or [dict(slot) for slot in DEFAULT_SLOTS],
-        [dict(slot) for slot in DEFAULT_LAB_SLOTS],
+        labs or [dict(slot) for slot in DEFAULT_LAB_SLOTS],
     )
 
 

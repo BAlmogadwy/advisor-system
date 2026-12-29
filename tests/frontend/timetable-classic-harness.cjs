@@ -8,7 +8,7 @@ const { ACTIONS, BLOCKED_RUN, FULL, LANES, LENS, NO_ANSWER, OLD_RUN, placed, plu
 
 const SCRIPTS = ['shared-utils', 'ux-controls', 'dialog', 'timetable-access', 'timetable-request-failure', 'timetable-meeting-policy', 'timetable-slot-config',
   'timetable-section-teacher', 'timetable-programme-mark', 'timetable-said', 'timetable-room-choice', 'timetable-hotspots', 'timetable-course-editor', 'timetable-lane-groups',
-  'timetable-group-week', 'timetable-own-time'];
+  'timetable-group-week', 'timetable-own-time', 'timetable-generate-times'];
 const PAGE = 'static/js/page-timetable-workspace.js';
 const CARD = 'core/static/core/js/pr8_async_job_adapter.js';
 const TEMPLATE = 'core/templates/core/timetable_workspace.html';
@@ -16,7 +16,7 @@ const PARTS = { own_time: 'core/templates/core/partials/timetable_own_time.html'
 const LTR = leftToRight('static/css/timetable-workspace.css');
 /* Said in Latin letters on purpose: the keys of the keyboard, a kind of file, the women's side,
    the name a column was saved under. */
-const KNOWN = /Page Up\/Down:|Enter:|Esc:|\b[MTRLG]:|\bXLSX\b|\(R على البطاقة\)|طالبات \(F\)|M أو F\b|(?:Lab|Online) \d(?=\u2069)/g;
+const KNOWN = /Page Up\/Down:|Enter:|Esc:|\b[MTRLG]:|\bXLSX\b|\(R على البطاقة\)|طالبات \(F\)|M أو F\b|(?:Lab|Online) \d(?=\u2069| \(\d\d:\d\d–\d\d:\d\d\)\u2069)/g;
 const JOB = '00000000-0000-0000-0000-000000000001';
 
 /* Why a time is not free, one of each kind. */
@@ -81,8 +81,23 @@ const REASONS = [['AI2', 'share'], ['SHARED', 'mixed'], ['DS2', 'mark', 'DS2'], 
 const LANES_HERE = { 2: { ...LANES[2], health: { AI2: { students: 4, courses: [{ code: 'CS163', students: 3, reasons: { full: 1, clash: 2 } }, { code: 'GS104', students: 1, reasons: { both: 1 } }, { code: 'STAT103', students: 1, reasons: { other: 1 } }] } },
   sections: Object.fromEntries(Object.entries(LANES[2].sections).map(([id, row], i) => { const [lane, reason, mark = '', chosen = ''] = REASONS[i]; return [id, { ...row, lane, reason, mark, placed: chosen, mix: i === 5 ? { UNKNOWN: 5, DS2: 1 } : row.mix, group: i === 3 ? 1 : null }]; })) } };
 
+/* The class times saved under a name (core/timetable_workspace_views.py): kept in `h.times`. */
+const SAVED = { id: 1, name: 'Old term', slots: [{ label: '10:00-10:50', start: '10:00', end: '10:50' }, { label: '11:00-11:50', start: '11:00', end: '11:50' }], lab_slots: [], is_default: false, revision: 3, created_by: 'Dr. One', can_edit: true };
+const saveTimes = (h, id, body) => {
+  const row = { ...SAVED, id: Number(id), name: body.name, slots: body.slots, lab_slots: body.lab_slots, revision: (body.revision || 0) + 1 };
+  h.times = [...h.times.filter(one => one.id !== row.id), row];
+  return { ok: true, template: row };
+};
+const TIMES_ANSWERS = [
+  [/\/slot-templates\/$/, h => ({ ok: true, templates: h.times })],
+  [/\/slot-templates\/create\/$/, (h, _found, body) => saveTimes(h, 40 + h.times.length, body)],
+  [/\/slot-templates\/(\d+)\/update\/$/, (h, [, id], body) => saveTimes(h, id, body)],
+  [/\/slot-templates\/(\d+)\/delete\/$/, (h, [, id]) => { h.times = h.times.filter(one => one.id !== Number(id)); return { ok: true, deleted: Number(id) }; }],
+];
+
 /* What the server answers only this page. */
 const ANSWERS = [
+  ...TIMES_ANSWERS,
   [/\/scenarios\/1\/quality\/\?(.*)$/, (_h, [, asked]) => quality({ ...(/lens=1/.test(asked) && { plan_lens: LENS }), ...(/lanes=1/.test(asked) && { board_lanes: LANES_HERE }) })],
   [/\/scenarios\/1\/best-seating\/$/, () => ({ ok: true, best_seats: seats(1, 4, 20) })],
   [/\/scenarios\/1\/readiness\/$/, () => READINESS],
@@ -112,6 +127,7 @@ async function open(language = 'en', { page = read(PAGE), card = read(CARD) } = 
   const { w, d } = h;
   h.ltr = LTR;
   h.known = KNOWN;
+  h.times = [{ ...SAVED }];
   // This page is told how many students a section takes, whoever set the number.
   Object.values(h.placements).flat().forEach(row => { row.max_students ??= row.course_max_students; });
   ANSWERS.forEach(([address, answer]) => h.on(address, answer));
@@ -221,6 +237,51 @@ const SCREENS = {
     look('a blocked time');
     await h.click('#twBlockDone');
     look('blocked times, done');
+  },
+  'class times of a new draft': async (h, look) => {
+    const type = async (selector, value) => { const input = h.$(selector); input.value = value; input.dispatchEvent(new h.w.Event('input', { bubbles: true })); await h.rest(); };
+    await h.click('#twGenerate');
+    look('opened');
+    await h.click('input[name="twGenEngine"][value="scheduler"]');
+    look('the new engine');
+    await h.click('input[name="twGenEngine"][value="classic"]');
+    await h.click('input[name="twGenTimes"][value="saved-1"]');
+    look('saved times');
+    await h.click('#twGenTimesDelete');
+    look('delete?');
+    await h.click('#twGenAsk button:last-child');
+    await h.click('#twGenTimesEdit');
+    look('edit');
+    await h.click('[data-gen-add="lab_slot_config"]');
+    await type('#twGenLectures [data-gen-field="end"]', '09:00');
+    await h.click('#twGenTimesSave');
+    look('a wrong time');
+    await h.click('#twGenTimesBack');
+    look('leave?');
+    await h.click('#twGenAsk button:last-child');
+    await type('#twGenLectures [data-gen-field="end"]', '10:55');
+    for (const code of ['NAME_TAKEN', 'NAME_TOO_LONG', 'VALIDATION_NAME', 'TOO_MANY_SAVED', 'FAILED', 'TEMPLATE_CHANGED', 'TEMPLATE_NOT_FOUND', 'NOT_YOURS']) {
+      const refused = [/\/slot-templates\/.*(?:create|update)\/$/, () => refusal('Not saved', 409, code)];
+      h.answers.unshift(refused);
+      await h.click('#twGenTimesSave');
+      look(code);
+      h.answers.splice(h.answers.indexOf(refused), 1);
+    }
+    while (h.$('#twGenLectures .gen-remove')) await h.click('#twGenLectures .gen-remove');
+    await h.click('#twGenTimesOnce');
+    look('no lecture');
+    await h.click('[data-gen-add="slot_config"]');
+    await h.click('#twGenTimesOnce');
+    look('used once');
+    for (const [code, details] of [['SLOTS_NEED_CLASSIC', {}], ['VALIDATION_SLOTS', { errors: [{ list: 'slot_config', index: 0, field: 'end', message: 'must be after the start' }] }],
+      ['SLOT_FLAGS_DROPPED', { dropped_flags: [{ list: 'lab_slot_config', label: 'Online 1', start: '15:50', end: '17:30', flags: ['online_only'] }, { list: 'slot_config', label: 'Lab 9', start: '09:00', end: '12:00', flags: ['policy_only'] }] }]]) {
+      h.on(/\/generate-workspace\/$/, refusal('Not generated', 400, code, details));
+      Object.assign(h.$('input[name="twGenProgramme"]'), { value: 'AI', checked: true });
+      h.$('#twGenerateForm').dispatchEvent(new h.w.Event('submit', { cancelable: true }));
+      await h.rest();
+      look(`Generate refused: ${code}`);
+    }
+    await h.leave();
   },
   'results of a run': async (h, look) => {
     for (const [name, mode, result] of [['rebuilt', 'full', FULL], ['better', 'current', FULL], ['held back', 'current', BLOCKED_RUN], ['the same', 'current', SAME_RUN], ['worse', 'current', WORSE_RUN], ['of an older kind', 'current', OLD_RUN]]) {

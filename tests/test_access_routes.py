@@ -166,7 +166,13 @@ def test_the_timetable_pages_hold_back_every_change_of_a_timetable_only_viewed()
     before anything is sent, and is not kept from what they may do."""
     script = (Path(project.BASE_DIR) / "static/js/timetable-access.js").read_text("utf-8")
     rule = re.compile(re.search(r"const CHANGES = /(.+)/;", script)[1].replace("\\/", "/"))
-    not_this_one = {"tw_scenario_create", "tw_generate_workspace", "tw_slot_template_create"}
+    not_this_one = {
+        "tw_scenario_create",
+        "tw_generate_workspace",
+        "tw_slot_template_create",
+        "tw_slot_template_update",
+        "tw_slot_template_delete",
+    }
     wrong, held = [], 0
     for name, _parameters, route in _patterns():
         need = ROUTES[name].change if name in ROUTES else None

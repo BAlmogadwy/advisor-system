@@ -23,6 +23,8 @@ READERS = {
     "core/course_detail_views.py",
     "core/management/commands/deployment_cutover.py",
     "core/migrations/0103_course_needs.py",
+    # Names it only as the migration before its own.
+    "core/migrations/0104_saved_class_times.py",
     "core/models.py",
     # The planner's page and the form about the expected timetable lead to where it is said.
     "core/planner_draft_views.py",

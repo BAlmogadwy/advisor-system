@@ -325,6 +325,8 @@ from .timetable_workspace_views import (
     tw_section_group_view,
     tw_section_lane_view,
     tw_slot_template_create_view,
+    tw_slot_template_delete_view,
+    tw_slot_template_update_view,
     tw_slot_templates_list_view,
 )
 from .user_admin_views import (
@@ -1534,6 +1536,16 @@ urlpatterns = [
         "ops/tw/slot-templates/create/",
         tw_slot_template_create_view,
         name="tw_slot_template_create",
+    ),
+    path(
+        "ops/tw/slot-templates/<int:template_id>/update/",
+        tw_slot_template_update_view,
+        name="tw_slot_template_update",
+    ),
+    path(
+        "ops/tw/slot-templates/<int:template_id>/delete/",
+        tw_slot_template_delete_view,
+        name="tw_slot_template_delete",
     ),
     path(
         "ops/tw/scenarios/<int:scenario_id>/optimise-v2/",

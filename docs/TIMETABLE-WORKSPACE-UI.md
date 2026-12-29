@@ -238,6 +238,23 @@ programme chips from the known programmes, M / F / Both (Both disabled for the
 new engine) and the engine choice; Generate is primary only there and in the
 empty state. Portfolio (a one-option select the server ignores) is removed.
 
+*Class times (2026-12-30, owner: the dialog must look premium, and custom times
+must be savable).* The dialog has a list of class times on one side and a picture
+of the day on the other (`timetable-generate-times.js` and `.css`). The list:
+the default times, the times of the open scenario (unless they are saved
+already), times used once, and every list saved under a name. A saved list is
+seen and used by everybody who makes timetables; the person who saved it, or a
+person with the college settings, changes or deletes it
+(`core/services/timetable_saved_times.py`). Rules:
+
+- the default times send nothing, so the server's own defaults stay the source;
+- a saved list goes through the same check as a list sent to Generate, and the
+  online windows and the policy column are always there, shown but not editable;
+- saving over a list somebody else changed meanwhile is refused (`revision`);
+  the person keeps what they typed and can save it as a new list;
+- changing or deleting a list never touches a timetable already made with it;
+- the new engine builds on its own grid: it takes the default times only.
+
 **Publish.** Readiness is fetched on scenario load and after each edit —
 debounced, one request per data version (callers share it), quiet when it
 fails — never on board switches. Board buttons and the Issues count include the

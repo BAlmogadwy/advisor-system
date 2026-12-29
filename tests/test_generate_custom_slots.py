@@ -124,6 +124,9 @@ def test_defaults_are_the_admin_template_then_the_built_in_grid():
     lectures, labs = default_generate_slots()
     assert lectures == MORNING[:1]
     assert labs == list(DEFAULT_LAB_SLOTS)
+    # With lab times of its own, those are the default ones.
+    TimeSlotTemplate.objects.update(lab_slots=list(DEFAULT_LAB_SLOTS)[1:])
+    assert default_generate_slots() == (MORNING[:1], list(DEFAULT_LAB_SLOTS)[1:])
 
 
 @pytest.mark.django_db
@@ -131,7 +134,7 @@ def test_the_page_carries_the_defaults_the_dialog_starts_from(generate):
     http, _, _ = generate
     page = http.get("/timetable-workspace/").content.decode()
     assert 'id="twGenDefaultSlots"' in page
-    assert 'name="twGenSlots" value="custom"' in page
+    assert "js/timetable-generate-times.js" in page
     payload = page.split('id="twGenDefaultSlots" type="application/json">', 1)[1].split(
         "</script>"
     )[0]

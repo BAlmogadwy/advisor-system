@@ -4,7 +4,7 @@ from typing import Any
 from django.conf import settings
 from django.db import models, transaction
 from django.db.models import F
-from django.db.models.functions import Cast, Concat, Now, Trim, Upper
+from django.db.models.functions import Cast, Concat, Lower, Now, Trim, Upper
 from django.utils import timezone
 
 
@@ -1487,13 +1487,28 @@ class ScenarioSectionCapacity(models.Model):
 
 
 class TimeSlotTemplate(models.Model):
+    """Class times saved under a name, to generate a timetable with them again.
+
+    ``slots`` are the lecture columns and ``lab_slots`` the lab columns; no lab
+    columns means the default ones. ``is_default`` makes the lectures the ones every
+    new draft starts from. ``revision`` counts the saves: a save names the one it read.
+    """
+
     name = models.TextField()
     slots = models.JSONField(default=list)
+    lab_slots = models.JSONField(
+        default=list, db_default=models.Value([], output_field=models.JSONField())
+    )
     is_default = models.BooleanField(default=False)
+    created_by = models.TextField(blank=True, default="", db_default="")
+    revision = models.PositiveIntegerField(default=1, db_default=1)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         db_table = "time_slot_templates"
+        constraints = [
+            models.UniqueConstraint(Lower("name"), name="uq_time_slot_template_name"),
+        ]
 
     def __str__(self) -> str:
         return f"SlotTemplate({self.id}/{self.name})"
