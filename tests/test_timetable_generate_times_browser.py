@@ -134,6 +134,31 @@ class GenerateTimesBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase)
     def test_gt1_arabic_dark(self) -> None:
         self._screens("ar", "dark")
 
+    def test_gt3_escape_pressed_again_and_again_never_drops_what_was_typed(self) -> None:
+        # A browser may close a dialog at a later Escape whatever the page says to `cancel`.
+        page, sent, errors = self._dialog("en", "light", 1440, 900)
+        page.click("#twGenTimesNew")
+        page.fill("#twGenTimesName", "Mine")
+        for turn in range(8):
+            page.keyboard.press("Escape")
+            self.assertEqual(
+                page.evaluate(
+                    "[document.getElementById('twGenerateDialog').open,"
+                    " document.getElementById('twGenAsk').hidden]"
+                ),
+                [True, bool(turn % 2)],
+                turn,
+            )
+        self.assertEqual(page.input_value("#twGenTimesName"), "Mine")
+        self.assertEqual([sent, errors], [[], []])
+        # A save that fails: the fields come back, and the keyboard to the one it was in.
+        page.route("**/slot-templates/create/", lambda route: route.fulfill(status=500, body="{}"))
+        page.focus("#twGenLabs [data-gen-field='end']")
+        page.evaluate("window.wasIn = document.activeElement")
+        page.keyboard.press("Enter")
+        page.wait_for_selector("#twGenError", state="visible")
+        self.assertTrue(page.evaluate("document.activeElement === window.wasIn"))
+
     def test_gt2_times_saved_by_the_keyboard_are_there_the_next_time(self) -> None:
         page, sent, errors = self._dialog("ar", "light", 1440, 900)
         keys = page.keyboard

@@ -124,6 +124,9 @@ def test_defaults_are_the_admin_template_then_the_built_in_grid():
     lectures, labs = default_generate_slots()
     assert lectures == MORNING[:1]
     assert labs == list(DEFAULT_LAB_SLOTS)
+    # With lab times of its own, those are the default ones.
+    TimeSlotTemplate.objects.update(lab_slots=list(DEFAULT_LAB_SLOTS)[1:])
+    assert default_generate_slots() == (MORNING[:1], list(DEFAULT_LAB_SLOTS)[1:])
 
 
 @pytest.mark.django_db

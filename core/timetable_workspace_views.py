@@ -1636,6 +1636,7 @@ def tw_scenario_create_view(request: HttpRequest) -> JsonResponse:
         default_tpl = TimeSlotTemplate.objects.filter(is_default=True).first()
         if default_tpl:
             slot_config = default_tpl.slots  # type: ignore[assignment]
+            lab_slot_config = default_tpl.lab_slots
 
     try:
         scenario = TimetableScenario.objects.create(
@@ -5026,6 +5027,11 @@ def _template_values(
             status=400,
             details={"dropped_flags": dropped},
         )
+    # The fixed windows alone hold no class: a list of nothing else leaves none a place.
+    for list_name in ("slot_config", "lab_slot_config"):
+        columns = lists.get(list_name, [])
+        if columns and all(one.get("online_only") or one.get("policy_only") for one in columns):
+            return {}, _err("slots must name a column", code="VALIDATION_SLOTS", status=400)
     return {
         "name": name,
         "slots": lists["slot_config"],
@@ -5046,7 +5052,13 @@ def tw_slot_templates_list_view(request: HttpRequest) -> JsonResponse:
         return deny
     templates = list(TimeSlotTemplate.objects.order_by(Lower("name"), "id"))
     names = names_of_savers(templates)
-    return _ok({"templates": [_template_row(tpl, request, names) for tpl in templates]})
+    lectures, labs = default_generate_slots()
+    return _ok(
+        {
+            "templates": [_template_row(tpl, request, names) for tpl in templates],
+            "defaults": {"slot_config": lectures, "lab_slot_config": labs},
+        }
+    )
 
 
 @login_required(login_url="login")

@@ -1231,6 +1231,7 @@ function wireGenerateDialog() {
   if (!dialog) return;
   TW.generateTimes = window.TimetableGenerateTimes?.start({
     defaults: generateDefaultSlots,
+    setDefaults: lists => { $('twGenDefaultSlots').textContent = JSON.stringify(lists); },
     read: () => twFetch('/ops/tw/slot-templates/', { _quiet: true }),
     // Saved times are no part of the open timetable: what was read of it stays current.
     write: (url, body, refused) => twFetch(url, {

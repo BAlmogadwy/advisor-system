@@ -236,7 +236,7 @@
   }
 
   /* ── The dialog's part ──
-     page: { defaults() -> both lists, read() -> the saved lists' answer or null,
+     page: { defaults() -> both lists, setDefaults(both), read() -> the saved lists' answer or null,
      write(url, body, refused(error)) -> the answer or null, changed() } */
   function start(page) {
     const $ = id => document.getElementById(id);
@@ -315,6 +315,7 @@
       drawList();
       const answer = await page.read();
       if (asked !== state.asked) return;
+      if (answer?.defaults) page.setDefaults(answer.defaults);
       if (Array.isArray(answer?.templates)) state.saved = answer.templates;
       else state.failed = true;
       // Now their name is known, if they have one; a choice made meanwhile stays.
@@ -354,17 +355,17 @@
       state.pending = false;
       if (answer || code === 'TEMPLATE_NOT_FOUND') {
         state.saved = (state.saved || []).filter(one => one.id !== saved.id);
-        state.touched = false;
-        state.chosen = first();
         tell(WORDS.deleted(isolate(saved.name)));
       } else alert(code === 'TEMPLATE_CHANGED' ? WORDS.deleteChanged : code === 'NOT_YOURS' ? WORDS.notYours : WORDS.notDeleted);
       load();
-      $('twGenTimesList').querySelector('input:checked')?.focus();
+      // The button that had the keyboard may be gone; whoever went on meanwhile is left alone.
+      if (!state.editing && [null, document.body, dialog].includes(document.activeElement)) $('twGenTimesList').querySelector('input:checked')?.focus();
     }
 
     /* ── The editor ── */
     let serial = 0;
     function startEditing(saved) {
+      if (state.pending) return;
       const from = chosen();
       const lists = {};
       const locked = {};
@@ -543,7 +544,8 @@
       LISTS.forEach(list => { $(`twGenError-${list}`).hidden = true; });
       if (mark(check())) return null;
       const lists = payload();
-      const empty = LISTS.find(list => !(list === 'slot_config' ? state.editing.lists[list] : lists[list]).length);
+      // (The fixed online windows are no lab time: no lab is placed in them.)
+      const empty = LISTS.find(list => !state.editing.lists[list].length);
       if (!empty) return lists;
       const line = $(`twGenError-${empty}`);
       line.textContent = WORDS.none[empty];
@@ -578,13 +580,17 @@
       if (!name) { nameError(WORDS.name); return; }
       let refusal = null;
       state.pending = true;
+      // What is typed now would be in no list: nothing can be, until the answer is there.
+      const held = document.activeElement;
       $('twGenEdit').setAttribute('aria-busy', 'true');
+      $('twGenEdit').toggleAttribute('inert', true);
       ['twGenTimesSave', 'twGenTimesOnce'].forEach(id => $(id).setAttribute('aria-disabled', 'true'));
       const { saved } = mine;
       const answer = await page.write(saved ? `/ops/tw/slot-templates/${saved.id}/update/` : '/ops/tw/slot-templates/create/',
         { name, slots: lists.slot_config, lab_slots: lists.lab_slot_config, ...(saved ? { revision: saved.revision } : {}) }, error => { refusal = error || {}; });
       state.pending = false;
       $('twGenEdit').removeAttribute('aria-busy');
+      $('twGenEdit').removeAttribute('inert');
       ['twGenTimesSave', 'twGenTimesOnce'].forEach(id => $(id).removeAttribute('aria-disabled'));
       if (answer?.template) {
         const { template } = answer;
@@ -596,6 +602,7 @@
         return;
       }
       if (state.editing !== mine) return;
+      held?.focus?.();
       const code = refusal?.code;
       if (code === 'NAME_TAKEN') nameError(WORDS.taken);
       else if (code === 'NAME_TOO_LONG') nameError(WORDS.long);
@@ -625,11 +632,15 @@
     $('twGenTimesBack').addEventListener('click', back);
     $('twGenTimesOnce').addEventListener('click', useOnce);
     $('twGenTimesName').addEventListener('input', () => { nameError(''); drawEdited(); });
-    dialog.addEventListener('cancel', event => {
-      // Escape leaves a question first, then the editor; only then the dialog.
-      if (!$('twGenAsk').hidden) { event.preventDefault(); $('twGenAsk').lastElementChild.click(); return; }
-      if (state.editing) { event.preventDefault(); back(); }
-    });
+    // Escape leaves a question first, then the editor; only then the dialog. By its key, too:
+    // a browser may close a dialog at the next Escape although the page stopped the first.
+    const stepBack = event => {
+      if ($('twGenAsk').hidden && !state.editing) return;
+      event.preventDefault();
+      if (!$('twGenAsk').hidden) $('twGenAsk').lastElementChild.click(); else back();
+    };
+    dialog.addEventListener('cancel', stepBack);
+    dialog.addEventListener('keydown', event => { if (event.key === 'Escape' && !event.isComposing) stepBack(event); });
 
     return {
       /* The dialog opens: own = the open timetable's columns, or null. */
@@ -658,7 +669,6 @@
       name: () => chosen().name,
       editing: () => Boolean(state.editing),
       save, leave,
-      closed() { stopEditing(); stopAsking(); },
     };
   }
 

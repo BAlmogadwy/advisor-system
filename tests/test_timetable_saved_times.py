@@ -25,6 +25,7 @@ pytestmark = pytest.mark.django_db
 
 EARLY = [{"label": "", "start": "07:30", "end": "08:45"}]
 STORED = [{"label": "07:30-08:45", "start": "07:30", "end": "08:45"}]
+EMPTY = {"academic_year": "1448", "term": "2", "name": "Empty one"}
 LABS = [
     {"label": "Lab 1", "start": "07:30", "end": "09:10"},
     *(
@@ -277,3 +278,28 @@ def test_each_change_is_in_the_audit_log(head):
         ("tw.slot_template.update", "head.is", tpl["id"], "Ramadan 2"),
         ("tw.slot_template.delete", "head.is", tpl["id"], "Ramadan 2"),
     ]
+
+
+def test_a_list_of_fixed_windows_only_holds_no_class_and_is_not_saved(head):
+    windows = [s for s in DEFAULT_LAB_SLOTS if s.get("online_only")]
+    assert windows
+    refused = save(head, lab_slots=windows)
+    assert (refused.status_code, refused.json()["error"]["code"]) == (400, "VALIDATION_SLOTS")
+    assert save(head, lab_slots=[*LABS[:1], *windows]).status_code == 201
+
+
+def test_the_list_says_what_the_default_times_are_now(boss):
+    def defaults():
+        return boss.get(reverse("tw_slot_templates_list")).json()["defaults"]
+
+    built_in = defaults()
+    assert built_in["lab_slot_config"] == list(DEFAULT_LAB_SLOTS)
+    assert save(boss, "The college", is_default=True, lab_slots=LABS).status_code == 201
+    now = defaults()
+    assert [s["start"] for s in now["slot_config"] if not s.get("policy_only")] == ["07:30"]
+    assert now["lab_slot_config"][0] == LABS[0]
+    assert now != built_in
+    made = send(boss, "tw_scenario_create", {**EMPTY, "programs": ["IS"], "gender": "M"})
+    assert made.status_code == 201, made.content
+    kept = TimetableScenario.objects.get(name="Empty one")
+    assert kept.lab_slot_config == now["lab_slot_config"]
