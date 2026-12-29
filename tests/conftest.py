@@ -1,5 +1,11 @@
 import pytest
 
+# The module of every page, and the one that only the advisor chat loads, are loaded before the
+# first test. A module that takes a function by name (`from ... import recommend_next_courses`)
+# and was first loaded while a test had a fake in its place kept that fake for every test file
+# after it: two tests of the chat passed or failed by the order of the files.
+import config.urls  # noqa: F401
+import core.services.course_choice_comparison  # noqa: F401
 from core.services import llm_backend, rbac
 from tests import browser_isolation, live_server_idle
 
