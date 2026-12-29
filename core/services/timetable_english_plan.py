@@ -12,7 +12,7 @@ A plan maps an English course key to the number of its sections a build places
 in the morning. Inside :func:`english_bundle_plan` the placers (the greedy and
 the per-board solver) give a planned course's section only the options of its
 planned bundle: the section at position ``i`` among the course's sections the
-board still has to place (``free_section_labels`` order, which is the order both
+board still has to place (``board_names_to_place`` order, which is the order both
 placers use) is AM when ``i < plan[course]`` and PM otherwise. A course the plan
 does not name, and every non-English course, keep every option. When no option
 of the planned bundle is left (blocked slots, teaching-time rules) the section

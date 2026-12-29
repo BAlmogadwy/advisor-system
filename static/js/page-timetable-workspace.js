@@ -2269,10 +2269,13 @@ function usedSectionLabels(c) {
     : Array.from({ length: Number(c.used_sections) || 0 }, (_, i) => `S${i + 1}`);
   return new Set(placed.map(label => String(label).trim().toUpperCase()));
 }
-/* The labels a course's next sections take: the first free S1, S2, … (with
-   S1 and S3 placed the next are S2 and S4, never S3 again). */
+/* The labels of the sections a course still has to get, as the server names
+   them: its own sections that are on no board, then new numbers. An older
+   server without them: the first free S1, S2, … (with S1 and S3 placed the
+   next are S2 and S4, never S3 again). */
 function freeSectionLabels(c) {
   const count = Math.max(Number(c.remaining_sections) || 0, 0);
+  if (Array.isArray(c.next_section_labels)) return c.next_section_labels.slice(0, count);
   const used = usedSectionLabels(c);
   const free = [];
   for (let n = 1; free.length < count && n <= count + used.size; n++) {

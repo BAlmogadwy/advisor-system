@@ -75,6 +75,7 @@ from core.services.programme_meeting_patterns import (
     resolve_for_keys,
     scenario_programmes,
 )
+from core.services.section_names import next_section_names, normalise_section_label
 from core.services.section_source_tags import (
     PLANNED_SECTION_SOURCE_TAG,
     WORKSPACE_SECTION_SOURCE_TAGS,
@@ -3337,36 +3338,6 @@ class MeetingShapeMismatch(ValueError):
         self.placed_minutes = placed_minutes
 
 
-def normalise_section_label(value: object) -> str:
-    """A section label (or a course key) as the page compares it: trimmed, upper case."""
-
-    return str(value or "").strip().upper()
-
-
-def first_free_section_labels(used: Iterable[object], count: object) -> list[str]:
-    """The first ``count`` labels S1, S2, … that ``used`` does not hold.
-
-    The page's rule (``freeSectionLabels`` in page-timetable-workspace.js): with
-    S1 and S3 used the next are S2 and S4, never S3 again. A label is compared
-    trimmed and upper-cased; any other label (M1, A, S01) takes no S-number.
-    ``tests/fixtures/section_label_cases.json`` runs both against one table.
-    """
-
-    taken = {normalise_section_label(label) for label in used}
-    try:
-        wanted = max(int(count), 0)  # type: ignore[call-overload]
-    except (TypeError, ValueError):
-        wanted = 0
-    free: list[str] = []
-    number = 1
-    while len(free) < wanted:
-        label = f"S{number}"
-        if label not in taken:
-            free.append(label)
-        number += 1
-    return free
-
-
 def placed_section_labels(scenario_id: int, course_key: str) -> dict[str, set[int]]:
     """The labels of one course placed on any board of the scenario, with their sections.
 
@@ -3406,19 +3377,33 @@ def assert_section_label_free(
     placing it again (on another board, or back where it was) adds no second
     section, so its own placements do not hold the label against it. A planned
     create passes none: any section placed under the label holds it, the one
-    the create would reuse too. Raises ``SectionLabelInUse`` with the first
-    free label.
+    the create would reuse too. Raises ``SectionLabelInUse`` with the name the
+    course's next section gets (``section_names``).
     """
 
     holders = placed_section_labels(scenario_id, course_key)
     wanted = normalise_section_label(label)
     others = holders.get(wanted, set()) - {term_section_id}
     if others:
+        own = _own_section_names(scenario_id).get(normalise_section_label(course_key), ())
         raise SectionLabelInUse(
             course_code=str(course_code or course_key).strip().upper(),
             label=wanted,
-            next_free=first_free_section_labels(holders, 1)[0],
+            next_free=next_section_names(1, in_use=holders, own=own)[0],
         )
+
+
+def _own_section_names(scenario_id: int) -> dict[str, set[str]]:
+    """The names of the scenario's own sections, on a board or not, by course
+    (its key as ``placed_section_labels`` compares it)."""
+
+    names: dict[str, set[str]] = defaultdict(set)
+    rows = TermSection.objects.filter(scenario_id=scenario_id).values_list(
+        "course_key", "course_code", "section"
+    )
+    for key, code, name in rows:
+        names[normalise_section_label(key) or normalise_section_label(code)].add(name)
+    return names
 
 
 def _drop_stale_workspace_meetings(term_section: TermSection, scenario_id: int) -> None:
@@ -5637,8 +5622,11 @@ def compute_scenario_budget(
     Returns:
         List of per-course dicts sorted by ``(programme_term, course_code)``.
         ``used_section_labels`` lists the labels in use for the course on any
-        board of the scenario, in natural order (S1, S3, S10), so a page can
-        name the next section without colliding with one already taken.
+        board of the scenario, in natural order (S1, S3, S10).
+        ``next_section_labels`` names the sections that are still to be placed,
+        one for each and always at least one, as the placers name them
+        (``section_names``): the course's own sections that are on no board
+        first, then new S-numbers.
 
         The course's weekly shape, read from the same row (no other query):
         ``meeting_pattern`` is the shape that applies (``"2x100"``), or ``""``
@@ -5683,6 +5671,7 @@ def compute_scenario_budget(
         used_sections[code].add(sec)
         board_usage[code].add(p.board_id)
     used_counts: Counter[str] = Counter({k: len(v) for k, v in used_sections.items()})
+    own_names = _own_section_names(scenario_id)
 
     result = []
     for b in budgets:
@@ -5710,6 +5699,11 @@ def compute_scenario_budget(
                 "total_demand": b.total_demand,
                 "used_sections": used,
                 "used_section_labels": sorted(used_sections.get(key, ()), key=natural_key),
+                "next_section_labels": next_section_names(
+                    max(1, b.planned_sections - used),
+                    in_use=used_sections.get(key, ()),
+                    own=own_names.get(normalise_section_label(key), ()),
+                ),
                 "remaining_sections": max(0, b.planned_sections - used),
                 "boards_using": sorted(board_usage.get(key, set())),
                 "required_meetings_per_section": required_meetings,

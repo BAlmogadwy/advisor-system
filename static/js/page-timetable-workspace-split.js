@@ -2540,6 +2540,8 @@ function renderSlotAssistSummary(pane, placement, candidates, opts = {}) {
   pane.querySelector('.pane-body')?.before(summary);
 }
 
+/* The section is called what the server calls the course's next one. An older
+   server without that: the next number no placed section holds. */
 function createPayloadFromBudgetRow(b, usedOverride = null) {
   const code = String(b?.course_code || '').trim().toUpperCase();
   const used = Number.isFinite(usedOverride) ? usedOverride : parseInt(b?.used_sections || '0', 10);
@@ -2551,7 +2553,7 @@ function createPayloadFromBudgetRow(b, usedOverride = null) {
     course_code: code,
     course_key: courseKeyOf(b) || code,
     course_name: b?.course_name || code,
-    section_label: `S${nextLabel}`,
+    section_label: b?.next_section_labels?.[0] || `S${nextLabel}`,
     department: b?.department || '',
     credit_hours: b?.credit_hours || 0,
     max_per_section: b?.max_per_section || 40,

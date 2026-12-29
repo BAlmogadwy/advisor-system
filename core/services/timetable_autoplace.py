@@ -96,6 +96,7 @@ from core.services.course_instructor_assignment import (
     apply_primary_instructor as _apply_course_instructor,
 )
 from core.services.instructor_availability import EMPTY_AVAILABILITY
+from core.services.section_names import board_names_to_place
 from core.services.section_source_tags import AUTO_SECTION_SOURCE_TAG
 from core.services.timetable_board_persistence import locked_physical_section_ids
 from core.services.timetable_constraints import days_form_day_run
@@ -206,11 +207,7 @@ from core.services.timetable_warm_start import (
     compute_perturbation_metric,
     is_warm_start_enabled,
 )
-from core.services.timetable_workspace import (
-    _drop_stale_workspace_meetings,
-    _time_mask,
-    first_free_section_labels,
-)
+from core.services.timetable_workspace import _drop_stale_workspace_meetings, _time_mask
 
 logger = logging.getLogger(__name__)
 
@@ -485,24 +482,6 @@ DEFAULT_LAB_SLOTS = [
     {"label": "Online 2", "start": "17:40", "end": "19:20", "online_only": True},
     {"label": "Online 3", "start": "19:30", "end": "21:10", "online_only": True},
 ]
-
-
-def free_section_labels(board: DeliveryBoard, course_key: str, count: int) -> list[str]:
-    """The labels for ``count`` new sections of a course on ``board``.
-
-    The first S-numbers the board's placed sections of that course do not
-    hold. Numbering on from how many are placed (``already + 1``) collides
-    when the kept ones are not S1..Sn: with S2 alone locked it named the new
-    sections S2 and S3, so every pass of a full rebuild added another meeting
-    pattern to the locked S2 (18 meetings after eight passes) and S1 was never
-    placed (scenario 52, STAT103).
-    """
-    used = (
-        SectionPlacement.objects.filter(board=board, term_section__course_key=course_key)
-        .values_list("term_section__section", flat=True)
-        .distinct()
-    )
-    return first_free_section_labels(used, count)
 
 
 def placeable_slots(slots: list[dict] | None) -> list[dict]:
@@ -1721,9 +1700,10 @@ def _auto_place_board(
     # preload loop (below, after occupancy structures are initialised)
     # (1) collects locked SectionPlacement rows up front, (2) seeds the
     # same occupancy state the planner consults for conflict scoring and
-    # room assignment, and (3) lets the existing `already = count()`
-    # logic skip those sections in the round-robin iteration — so no
-    # parallel "locked cells" path is checked in isolation.
+    # room assignment, and (3) lets the count of what is still to be
+    # placed (`board_names_to_place`) skip those sections in the
+    # round-robin iteration — so no parallel "locked cells" path is
+    # checked in isolation.
     #
     # Telemetry honesty: in PR1 ``pr1_lock_rejections`` records
     # lock-respect events from preloaded protected placements (one entry
@@ -2143,10 +2123,9 @@ def _auto_place_board(
     # into a room this board already used at that time, on top of its
     # students' other classes here (scenario 667: CS112 PROGRAMMING II in
     # AI124 S2's and CS114 S1's rooms).
-    # The round-robin skip is automatic: ``already = count()`` below
-    # already counts these rows, so ``to_place = planned_sections
-    # - already`` excludes them and the sec_round loop never retries
-    # that section index. One LOCK_RESPECT telemetry row is emitted per
+    # The round-robin skip is automatic: ``board_names_to_place`` below
+    # counts these rows as placed, so the sec_round loop never retries
+    # those sections. One LOCK_RESPECT telemetry row is emitted per
     # protected cell (TIMETABLE_ENFORCE_LOCKS on) without changing its
     # original is_locked flag.
     protected_sections = locked_physical_section_ids(scenario.pk) if lock_rule_on else set()
@@ -2243,13 +2222,8 @@ def _auto_place_board(
             if policy
             else get_meeting_pattern(credit_hours, meeting_pattern=budget.meeting_pattern)
         )
-        already = (
-            SectionPlacement.objects.filter(board=board, term_section__course_key=code)
-            .values("term_section_id")
-            .distinct()
-            .count()
-        )
-        to_place = max(0, budget.planned_sections - already)
+        new_labels = board_names_to_place(board, code, budget.planned_sections)
+        to_place = len(new_labels)
         if to_place == 0:
             continue
         blocked = scenario.blocked_slots if scenario.blocked_slots else []
@@ -2285,9 +2259,8 @@ def _auto_place_board(
                 "credit_hours": credit_hours,
                 "pattern": pattern,
                 "meeting_policy": policy,
-                "already": already,
                 "to_place": to_place,
-                "new_labels": free_section_labels(board, code, to_place),
+                "new_labels": new_labels,
                 "all_options": all_options,
                 "students": course_students.get(code, set()),
                 "is_online": is_online_course,
