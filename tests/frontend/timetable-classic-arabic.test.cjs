@@ -32,7 +32,7 @@ test('the English page has the same screens in English and sends the same', asyn
 /* A text as it reads: what is set apart, by <bdi> or by marks, stands between ‹ and ›. */
 const reads = said => {
   const copy = said.cloneNode?.(true);
-  copy?.querySelectorAll('bdi').forEach(one => one.replaceWith(`‹${one.textContent}›`));
+  [...copy?.querySelectorAll('bdi') ?? []].reverse().forEach(one => one.replaceWith(`‹${one.textContent}›`));
   return (copy ? copy.textContent : said).replace(/\u2066/g, '‹').replace(/\u2069/g, '›').replace(/\s+/g, ' ').trim();
 };
 

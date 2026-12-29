@@ -9581,8 +9581,10 @@ const seatsNeeded = n => (IS_AR
   ? pluralAr(n, { one: 'يحتاج مقعداً واحداً', two: 'يحتاج مقعدين', few: 'يحتاج {n} مقاعد', many: 'يحتاج {n} مقعداً', other: 'يحتاج {n} مقعد' })
   : `needs ${n} ${n === 1 ? 'seat' : 'seats'}`);
 /* Escaped text with every time range isolated left to right: inside an
-   Arabic line "09:00–10:15" is otherwise painted "10:15–09:00". */
-const isolateTimes = text => esc(text).replace(/(\d{1,2}:\d{2})–(\d{1,2}:\d{2})/g, '<bdi dir="ltr">$1–$2</bdi>');
+   Arabic line "09:00–10:15" is otherwise painted "10:15–09:00". In Arabic, what stands
+   between marks (inLine) becomes a <bdi>, too: the line takes its direction from its first
+   letter, and a browser passes over an element there, but not over marks. */
+const isolateTimes = text => (IS_AR ? esc(text).replace(/\u2066([^\u2066\u2069]*)\u2069/g, '<bdi dir="ltr">$1</bdi>') : esc(text)).replace(/(\d{1,2}:\d{2})–(\d{1,2}:\d{2})/g, '<bdi dir="ltr">$1–$2</bdi>');
 
 /* The grid's rule (timetable_slot_config.is_on_grid): a teaching day and a
    column start of the meeting's kind — a lab runs more than 80 minutes —

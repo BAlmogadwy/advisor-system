@@ -1063,9 +1063,10 @@ function english(h) {
     // (`known`: what one page says in Latin letters on purpose.)
     const said = el?.matches('bdi, .kbd, textarea') ? text.replace(OWN_PLACE, ' ') : text;
     const faults = faultsIn(h.known ? said.replace(h.known, ' ') : said, inOrder);
-    // What is set apart takes its direction from its first letter outside the marks.
+    // What is set apart takes its direction from its first letter: an element in there is
+    // passed over, marks are not.
     if (h.known && holder === 'text' && el.closest('bdi:not([dir]), [dir="auto"]') && /[\u0600-\u06FF]/.test(text)
-      && /^[^A-Za-z\u0600-\u06FF]*[A-Za-z]/.test(text.replace(APART, ' '))) lines.push(`laid out from left to right «${text}»`);
+      && /^[^A-Za-z\u0600-\u06FF]*[A-Za-z]/.test(text)) lines.push(`laid out from left to right: ${el.outerHTML.slice(0, 200)}`);
     // (What only a screen reader says has no order to lose.)
     const heard = Boolean(h.known && el?.closest('.visually-hidden'));
     if (heard ? faults.some(one => !one.startsWith('not set apart')) : faults.length) lines.push(`${el ? `<${[el.localName + (el.id && `#${el.id}`), ...el.classList].join('.')}> ` : ''}${holder} «${text.replace(/\s+/g, ' ').trim()}»: ${faults.join(', ')}`);
