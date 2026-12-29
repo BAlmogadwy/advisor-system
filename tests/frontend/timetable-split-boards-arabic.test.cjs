@@ -3,14 +3,14 @@
    label is left. Codes (a course, a section, a programme, a room), the keys of the
    keyboard and names that people or the catalogue wrote stay as they are. A time
    range, a room and a signed number are each set apart: in an Arabic line their parts
-   change places otherwise.
+   change places otherwise. And a word fits the number before it (3 طلاب, 25 طالباً).
    This suite opens the boards and what is done on them; the side panel, the drawer,
    the windows and the optimiser are in timetable-split-panels-arabic, the repair panel
    in timetable-split-repair-arabic. Every text the server can send is in
    tests/test_timetable_split_page_arabic.py. */
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { BOARD_SCREENS, open, walk, shown, english, inArabic } = require('./split-page-harness.cjs');
+const { BOARD_SCREENS, open, walk, shown, english, miscounted, inArabic } = require('./split-page-harness.cjs');
 
 for (const group of Object.keys(BOARD_SCREENS)) {
   test(`no English is left: ${group}`, async () => {
@@ -28,6 +28,16 @@ test('the same check finds English on every screen of the English page, where no
       assert.deepEqual(arabic.map(([, , text]) => text), [], `${group}, ${name}`);
     }
   }
+});
+
+test('a number before the wrong form of its word is found, in one piece or in two', async () => {
+  const h = await open('ar');
+  assert.deepEqual(miscounted(h), []);
+  const right = ['3 طلاب', '110 طلاب', '25 طالباً', '100 طالب', '0 طالب', '37 ساعة', 'الطلاب: 25', '(المستوى 2 شعب أخرى)', 'S1 طلاب', '<b>3</b> طلاب', '<span>طلاب <b>25</b> لوحات</span>', '<b>2</b> <span>الطلاب</span>'];
+  const wrong = ['1 طلاب', '2 لوحات', '7 طالب', '12 طلاب', '25 طالب', '1,000 شعب', '<b>31</b> طالب', '<b>1</b><span>شعب لم توضع</span>'];
+  h.d.body.insertAdjacentHTML('beforeend', [...right, ...wrong].map(line => `<p>${line}</p>`).join(''));
+  assert.deepEqual(miscounted(h).sort(), ['1 طلاب', '2 لوحات', '7 طالب', '12 طلاب', '25 طالب', '1,000 شعب', '31 طالب', '1 شعب'].map(said => `the wrong form: «${said}»`).sort());
+  h.w.close();
 });
 
 test('a sentence of the server without Arabic is shown as it came, set apart; an Arabic one as it is', async () => {

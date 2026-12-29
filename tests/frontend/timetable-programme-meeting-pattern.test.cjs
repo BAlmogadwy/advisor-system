@@ -466,7 +466,7 @@ for (const arabic of [false, true]) test(`(${arabic ? 'ar' : 'en'}) classic list
   const complete = { ...STAT103, course_code: 'STAT104', course_key: 'STAT104::PLACED', used_sections: 1, used_section_labels: ['S1'], remaining_sections: 0 };
   const h = await classic(t, { arabic, budget: () => [...BUDGET, complete] });
   const facts = Object.fromEntries([...BUDGET, complete].map(c => [c.course_code, h.facts(c.course_key)]));
-  const [cr, cap, meets, placed, demand] = arabic ? ['3 س', 'سعة 40', 'لقاءان أسبوعياً', '1/1 موضوعة', '30 طالب'] : ['3 cr', 'cap 40', '2 meetings a week', '1/1 placed', 'demand 30'];
+  const [cr, cap, meets, placed, demand] = arabic ? ['3 س', 'سعة 40', 'لقاءان أسبوعياً', '1/1 موضوعة', 'الطلاب: 30'] : ['3 cr', 'cap 40', '2 meetings a week', '1/1 placed', 'demand 30'];
   const two = arabic ? '٢ × ١٠٠ دقيقة' : '2 × 100 min';
   assert.deepEqual(facts.STAT103[0], ['MATH', cr, arabic ? 'افتراضي البرامج ٢ × ١٠٠ دقيقة' : 'programme default 2 × 100 min', cap, meets]);
   assert.deepEqual(facts.MATH243[0], ['MATH', cr, two, cap, meets], 'in its programmes’ shape: nothing new');
@@ -719,7 +719,7 @@ async function split(t, { arabic = false, budget = () => BUDGET, save = body => 
 for (const arabic of [false, true]) test(`(${arabic ? 'ar' : 'en'}) split sidebar: the chip where a course differs or its programmes differ, placed in full or not; its department line as it was`, async t => {
   const exhausted = { ...STAT103, course_code: 'STAT104', course_key: 'STAT104::PLACED', used_sections: 1, remaining_sections: 0 };
   const h = await split(t, { arabic, budget: () => [...BUDGET, exhausted] });
-  const [stu, cap] = arabic ? ['30 طالب', 'حد 40'] : ['30 stu', 'cap 40'];
+  const [stu, cap] = arabic ? ['الطلاب: 30', 'حد 40'] : ['30 stu', 'cap 40'];
   const two = arabic ? '٢ × ١٠٠ دقيقة' : '2 × 100 min';
   const hours = arabic ? '3 ساعات' : '3h';
   assert.deepEqual(h.chips(STAT103.course_key), [stu, hours, arabic ? 'افتراضي البرامج ٢ × ١٠٠ دقيقة' : 'programme default 2 × 100 min', cap]);

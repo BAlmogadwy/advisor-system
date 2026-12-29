@@ -82,7 +82,10 @@ test('word for word, where the check above cannot tell: each name and count in i
   await h.tab('students');
   await h.click('.tws-blocker-course');
   assert.equal(reads(h.$('#twsStatusHover')), '‹CS163› | الطلاب: 10 | الطلبات العالقة: 10 | لقاءاته المضاءة على اللوحات: 2');
-  for (const tab of ['demand', 'resources']) { h.w.setBpanelTab(tab); await h.rest(); }
+  assert.deepEqual([all('.tws-blocker-totals .m'), all('.tws-blocker-count')], [['17الطلاب العالقون', '18الطلبات العالقة', '3التعارضات المسجلة', '2المقررات'], ['10الطلاب', '7الطلاب']]);
+  const counted = [];
+  for (const tab of ['demand', 'resources']) { h.w.setBpanelTab(tab); await h.rest(); counted.push(reads(h.$('#twsBpanelMeta'))); }
+  assert.deepEqual(counted, ['المقررات: 2 · اللوحات: 2', 'التعارضات: 2']);
   assert.deepEqual(all('#twsBpanelBody td:nth-child(2)'), ['‹CS163-S1›، ‹MATH105-S2›', '‹CS112-S1›، ‹MATH105-S2›']);
 
   h.w.toggleSidebar(true);

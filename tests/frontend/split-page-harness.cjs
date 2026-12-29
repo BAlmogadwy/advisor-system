@@ -768,7 +768,7 @@ const PANEL_SCREENS = {
       if (h.sent.length === before) throw new Error(`${name}: nothing was sent`);
       look(name);
     };
-    const press = name => answered(name, () => h.click([...h.d.querySelectorAll('dialog[open] button')].find(one => one.type === 'button' && !one.closest('[hidden]'))));
+    const press = name => answered(name, () => h.click([...h.d.querySelectorAll('dialog[open] button')].find(one => one.type === 'button' && !one.closest('[hidden], .ux-dialog-head'))));
     const add = async (name, answer) => {
       h.on(/\/budget\/$/, (_h, _found, body) => (body.course_key ? answer : { ok: true, budget: BUDGET }));
       const [code] = h.d.querySelectorAll('dialog[open] input');
@@ -1033,14 +1033,14 @@ const CODE = new RegExp(`^(?:${[...Object.keys(KEYS), ...Object.values(KEYS), 'A
 const NAMED = /\(Ctrl\+(?:Shift\+)?Z\)|\[Tab\]|\bCP-SAT\b|\bLNS\b/g;
 const OWN_PLACE = /^(?:Page Up\/Down|Enter|Esc|Delete|DEL|Shift\+L|[LTIS])$|^ESC$|\b(?:Lab|Online) \d/g;
 const LATIN = /[0-9A-Za-z_]*[A-Za-z][0-9A-Za-z_]*/g;
-/* In an Arabic line the parts of a time range, a size, a signed number or a room change
+/* In an Arabic line the parts of a time range, a size, a sum, a signed number or a room change
    places unless they are set apart: by marks, by <bdi>, or by the style sheet. Those of a
    room do so only beside Arabic letters. */
 const [OPEN, CLOSE] = [0x2066, 0x2069].map(code => String.fromCharCode(code));
 const APART = new RegExp(`${OPEN}[^${OPEN}${CLOSE}]*${CLOSE}`, 'g');
 const leftToRight = style => ['bdi', '[dir="ltr"]', ...[...read(style).replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{[^{}]*direction: ltr[^{}]*\}/g)].map(rule => rule[1].trim())].join(', ');
 const LTR = leftToRight(STYLE);
-const LOOSE = new RegExp(`\\d\\d:\\d\\d\\s*[–-]\\s*\\d\\d:\\d\\d|\\d×\\d|(?<![\\w\\u0600-\\u06FF-])[-+]\\d+|[${OPEN}${CLOSE}]`, 'g');
+const LOOSE = new RegExp(`\\d\\d:\\d\\d\\s*[–-]\\s*\\d\\d:\\d\\d|\\d×\\d|\\d+ ?\\+ ?\\d+|(?<![\\w\\u0600-\\u06FF-])[-+]\\d+|[${OPEN}${CLOSE}]`, 'g');
 const ROOM = /\b\d+[A-Za-z][\w-]*/g;
 const judged = new Map();
 function faultsIn(text, inOrder) {
@@ -1073,14 +1073,31 @@ function english(h) {
   }
   return lines;
 }
-/* The Arabic screens of one group: the page's own errors and what is not Arabic (the
-   first forty of them), and what the page sent. */
+/* The form of a word fits the number before it: «3 طلاب», «25 طالباً», «100 طالب», and no number
+   before «طالب واحد» and «طالبان»; also where the two are separate pieces, «<b>25</b> طالباً». */
+const FORMS = new Map(['طلاب طالباً طالب', 'لقاءات لقاءً لقاء', 'شعب شعبةً شعبة', 'مقررات مقرراً مقرر', 'لوحات لوحةً لوحة', 'تعارضات تعارضاً تعارض', 'تداخلات تداخلاً تداخل',
+  'تحذيرات تحذيراً تحذير', 'موانع مانعاً مانع', 'قاعات قاعةً قاعة', 'مقاعد مقعداً مقعد', 'مجموعات مجموعةً مجموعة', 'مسارات مساراً مسار', 'خيارات خياراً خيار', 'طلبات طلباً طلب',
+  'نقلات نقلةً نقلة', 'حزم حزمةً حزمة', 'حصص حصةً حصة', 'ساعات ساعةً ساعة', 'دقائق دقيقةً دقيقة'].flatMap(forms => forms.split(' ').map((word, form) => [word, form])));
+function miscounted(h, root = h.d.body, texts = shown(h).map(([, , text]) => text)) {
+  // (Not the first piece of its line, a number belongs to the word before it; the first cell of a row to none.)
+  root.querySelectorAll(':not([role="row"], tr)').forEach(el => {
+    const [first, word] = [...el.childNodes].map(one => one.textContent.trim()).filter(Boolean);
+    if (word && /^\d[\d,]*$/.test(first)) texts.push(`${first} ${word}`);
+  });
+  return [...new Set(texts)].flatMap(text => [...text.matchAll(/(?<![\w:.,–×-]|المستوى )(\d[\d,]*)\s+([\u0621-\u0652]+)/g)]).filter(([, number, word]) => {
+    const n = Number(number.replaceAll(',', '')), last = n % 100, form = FORMS.get(word);
+    if (last > 10) return form === 0 || (form === 2 && !word.endsWith('ة'));
+    return last > 2 ? form > 0 : form < 2 || (form === 2 && (n === 1 || n === 2));
+  }).map(([said]) => `the wrong form: «${said.replace(/\s+/g, ' ')}»`);
+}
+/* The Arabic screens of one group: the page's own errors, what is not Arabic and what is
+   counted in a wrong form (the first forty of them), and what the page sent. */
 async function inArabic(group, sources) {
   const lines = new Set();
   let screens = 0;
-  const { errors, sent } = await walk('ar', group, (h, name) => { screens += 1; english(h).forEach(line => lines.add(`${name}: ${line}`)); }, sources);
+  const { errors, sent } = await walk('ar', group, (h, name) => { screens += 1; [...english(h), ...miscounted(h)].forEach(line => lines.add(`${name}: ${line}`)); }, sources);
   if (!screens) lines.add('no screen was drawn');
   return { faults: [...errors.map(error => String(error?.stack || error)), ...lines].slice(0, 40), sent };
 }
 
-module.exports = { begin, leftToRight, rest, until, open, walk, shown, english, inArabic, BOARD_SCREENS, PANEL_SCREENS, SCREENS };
+module.exports = { begin, leftToRight, rest, until, open, walk, shown, english, miscounted, inArabic, BOARD_SCREENS, PANEL_SCREENS, SCREENS };

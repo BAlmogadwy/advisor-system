@@ -78,7 +78,7 @@
           const row = evidence();
           button.disabled = (Array.isArray(available()) && !row) || row?.allowed === false || row?.disabled === true || row?.status === 'blocked';
           const unavailable = button.disabled ? (arabic ? 'غير متاح في هذه اللوحة' : 'Unavailable on this board') : '';
-          const conflicts = row?.critical_count ? (arabic ? `${row.critical_count} تعارض` : `${row.critical_count} conflict(s)`) : '';
+          const conflicts = row?.critical_count ? (arabic ? `التعارضات: ${row.critical_count}` : `${row.critical_count} conflict(s)`) : '';
           button.textContent = [optionLabel, unavailable || conflicts].filter(Boolean).join(' · ');
           button.title = row?.reason || row?.detail || row?.primary_reason?.detail || unavailable;
         };
