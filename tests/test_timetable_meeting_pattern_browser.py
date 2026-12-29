@@ -6,8 +6,8 @@ columns and a lecture room. These drive the classic Timetable Workspace page
 against the real server: the Place dialog offers such a course whole 2 x 100
 patterns that are lectures (no "Lab" tag), placing one writes two 100-minute
 meetings, and the Add course / section dialog changes a course's weekly
-meetings and says which placed section still meets the old way, and reads in
-the dark theme too.
+meetings and says which placed section still meets the old way, fits its
+window on a wide screen and on a phone, and reads in the dark theme too.
 
 The fixture (``WorkspaceBrowserMixin``): AI111 has S1 placed SUN/TUE
 09:00-10:15; AI222 has S1 placed MON/WED 13:00-14:15 and S2 still to place.
@@ -20,6 +20,7 @@ import json
 from django.contrib.staticfiles.testing import StaticLiveServerTestCase
 
 from core.models import ScenarioSectionBudget, SectionPlacement
+from tests.test_timetable_split_page_browser import FAULTS
 from tests.timetable_workspace_browser_support import WorkspaceBrowserMixin
 
 AI111 = "AI111::INTRO_AI"
@@ -51,6 +52,21 @@ DIALOG_CONTRAST = """() => {
       return [`${node.tagName.toLowerCase()} ${node.textContent.trim().slice(0, 40)}`,
         Math.round(((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)) * 100) / 100];
     });
+}"""
+#: What of the open window's head, line and buttons is out of view, or a margin
+#: that is too small, with its fields scrolled to the first and to the last.
+OUT_OF_VIEW = """() => {
+  const dialog = document.querySelector('dialog[open]'), body = dialog.querySelector('.ux-dialog-body'), found = [];
+  const at = dialog.getBoundingClientRect();
+  if (Math.min(at.left, at.top, innerWidth - at.right, innerHeight - at.bottom) < 8) found.push('no margin');
+  for (const to of [body.scrollHeight, 0]) {
+    body.scrollTop = to;
+    for (const part of dialog.querySelectorAll('.ux-dialog-head, [role=alert]:not([hidden]), .ux-dialog-foot, .ux-dialog-foot button')) {
+      const box = part.getBoundingClientRect(), top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+      if (box.top < at.top - 1 || box.bottom > at.bottom + 1 || !part.contains(top)) found.push(`${part.className || part.getAttribute('role')} out of view`);
+    }
+  }
+  return found;
 }"""
 #: The default grid's 100-minute columns an automatic placer may use.
 DAYTIME_100 = {
@@ -164,13 +180,53 @@ class MeetingPatternBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase
             ),
             [("MON", "13:00", "14:15"), ("WED", "13:00", "14:15")],
         )
-        dialog.get_by_role("button", name="Close").click()
+        dialog.locator(".ux-dialog-foot").get_by_role("button", name="Close").click()
         # The section still to place (S2) names the course's new weekly meetings.
         page.wait_for_function(
             """() => [...document.querySelectorAll('#twSectionList [data-course="AI222"]')]
                   .some(el => el.textContent.includes('2 × 100 min'))"""
         )
         self.assertEqual(errors, [])
+
+    def test_the_add_dialog_fits_its_window(self) -> None:
+        # For a new course, for a course's weekly meetings and with the line
+        # that says why it was not added: no field beyond the window, which has
+        # a margin on a phone too, no text cut or over another, and the buttons
+        # and that line in view however far the fields are scrolled.
+        problems: dict[str, list[str]] = {}
+        for language in ("en", "ar"):
+            page, _sent, errors = self._load(language, "light", 1440, 900)
+            page.route(
+                "**/budget/",
+                lambda route: route.fulfill(
+                    status=400,
+                    content_type="application/json",
+                    body='{"ok": false, "error": {"code": "X", "message": "Sections must be between 1 and 100."}}',
+                ),
+            )
+            for width, height in ((1440, 900), (390, 640)):
+                page.set_viewport_size({"width": width, "height": height})
+                page.evaluate("window.SEEN = new Map()")
+                for name, course in (("a new course", ""), ("weekly meetings", AI222)):
+                    page.evaluate("course => openCourseEditor(course)", course)
+                    dialog = page.locator("dialog[open]")
+                    for state in ("opened", "refused"):
+                        if state == "refused":
+                            if not course:
+                                dialog.locator("input").first.fill("AI999")
+                                dialog.locator("input").nth(1).fill("A new course")
+                            dialog.locator("[type=submit]").click()
+                            dialog.locator("[role=alert]").wait_for()
+                        found = page.evaluate(FAULTS, f"{name}, {state}") + page.evaluate(
+                            OUT_OF_VIEW
+                        )
+                        if found:
+                            problems[f"{name}, {state}, {language} {width}"] = found
+                    dialog.locator(".ux-dialog-head button").click()
+                    self.assertEqual(page.locator("dialog[open]").count(), 0)
+            self.assertEqual(errors, [])
+            page.context.close()
+        self.assertEqual(problems, {})
 
     def test_the_add_dialog_reads_in_the_dark_theme(self) -> None:
         # The dialog sits on the theme's --surface, which is dark in the dark

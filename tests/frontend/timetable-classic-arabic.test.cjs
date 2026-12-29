@@ -2,8 +2,10 @@
 /* The classic timetable workspace on the Arabic page: no English is left on any screen but
    names, codes and a program error's own words. What the check asks for is said in
    timetable-split-boards-arabic; both workspace pages say the server's texts with the
-   words of timetable-said.js. */
+   words of timetable-said.js. Of both pages, too: no number stands before what it counts. */
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const { test } = require('node:test');
 const { inArabic, open, run, SCREENS, walk } = require('./timetable-classic-harness.cjs');
 const { english, shown } = require('./split-page-harness.cjs');
@@ -33,12 +35,17 @@ const ENGLISH = {
   issues: ['CS163 · 14 students · best 3', 'ENG102 × CS112 · 3 students'],
   table: [['Strategy', 'Tier-A', 'Unresolved', 'Clashes', 'Gaps', 'Quality'], ['compact', 'morning', 'balanced', 'load_balanced', 'optimal', 'hybrid', 'adaptive ★']],
   result: ['Run seed: 7', 'Total working days: 42 → 40', 'Time93s', 'Candidate Comparison (3 strategies)', 'Final Score (adaptive + local search)', 'Penalty: 10,740', 'student day overload: 5,250', 'room change: 12', 'Reserve Pressure', 'AI124::AI_PROGRAMMING_S1 100%'],
-  publish: ['Board “Term 2”: 1 meeting on blocked times (SUN 09:00, THU 16:00).', 'CS163: 1 of 3 sections not placed (term 2).', 'CS163 S1: 1 of 2 meetings placed.', 'meeting pattern not allowed (English section requires a complete weekly pattern).'],
+  publish: ['Board “Term 2”: 2 blocking clashes.', 'Board “Term 2”: 1 meeting on blocked times (SUN 09:00, THU 16:00).', 'Board “Term 2”: 1 room double-booked.', 'Board “Term 2”: 1 meeting without a room.',
+    'CS163: 1 of 3 sections not placed (term 2).', 'CS163 S1: 1 of 2 meetings placed.', 'meeting pattern not allowed (English section requires a complete weekly pattern).',
+    'Board “Term 2”: 3 warnings.', '1 cross-board overlap shared by 20 or more students.'],
+  tabs: ['40 + 3 students · 12 meetings · 5 issues block publishing · 5 sections to place', '25 students · 3 meetings · 1 issue blocks publishing'],
 };
+const tabsSay = h => [...h.d.querySelectorAll('#twBoardTabs [data-board-id]')].map(one => [one.title, one.getAttribute('aria-label')]);
 test('the English page says what it said before', async () => {
   const h = await open('en');
   const all = (selector, within = h.d) => [...within.querySelectorAll(selector)].map(one => one.textContent.trim());
   assert.deepEqual(all('#twBoardTabs [data-board-id] > bdi'), ['Term 2', 'Term 4']);
+  assert.deepEqual(tabsSay(h), ENGLISH.tabs.map((said, i) => [said, `Term ${i ? 4 : 2}: ${said.replaceAll(' · ', ', ')}`]));
   assert.deepEqual(all('.tw-issue-subject').slice(0, 2), ENGLISH.issues);
   await run(h, 'full', FULL);
   const table = h.said().querySelector('table');
@@ -47,6 +54,7 @@ test('the English page says what it said before', async () => {
   await h.leave();
   await h.click('#twPublish');
   for (const part of ENGLISH.publish) assert.ok(h.said().textContent.includes(part), part);
+  assert.equal(h.$('#twPublishLabel').textContent, 'Publish · 9 blockers');
   h.w.close();
 });
 
@@ -61,6 +69,8 @@ test('word for word, where the check above cannot tell: each name and count in i
   const h = await open('ar');
   const all = (selector, within = h.d) => [...within.querySelectorAll(selector)].map(reads);
   assert.deepEqual(all('#twBoardTabs [data-board-id] .tw-tab-name, #twBoardTabs [data-board-id] > bdi').slice(0, 2), ['المستوى 2', 'المستوى 4']);
+  assert.deepEqual(tabsSay(h), [['الطلاب: 40 + 3 · اللقاءات: 12 · موانع النشر: 5 · شعب لم توضع: 5', 'المستوى 2: الطلاب: 40 + 3، اللقاءات: 12، موانع النشر: 5، شعب لم توضع: 5'],
+    ['الطلاب: 25 · اللقاءات: 3 · موانع النشر: 1', 'المستوى 4: الطلاب: 25، اللقاءات: 3، موانع النشر: 1']]);
 
   // The issue list: a line that begins with a code still runs from right to left.
   await h.click('#twRightTabs [data-tab="issues"], [data-panel-tab="issues"], #twTabIssues');
@@ -80,9 +90,15 @@ test('word for word, where the check above cannot tell: each name and count in i
   assert.doesNotMatch(reads(h.said()), /→/);
   await h.leave();
 
-  // A time in the publish check and the board of a suggested move.
+  // The publish check, whose counts stand after their words, and the board of a suggested move.
   await h.click('#twPublish');
-  assert.ok(reads(h.said()).includes('1 لقاءات في أوقات محجوبة (الأحد ‹09:00›، الخميس ‹16:00›)'), reads(h.said()));
+  const checked = all('li', h.said());
+  assert.deepEqual([...checked.slice(2, 8), ...checked.slice(9, 11)], ['اللوحة «المستوى 2»، التعارضات المانعة: 2.', 'اللوحة «المستوى 2»، لقاءات في أوقات محجوبة: 1 (الأحد ‹09:00›، الخميس ‹16:00›).',
+    'اللوحة «المستوى 2»، قاعات محجوزة مرتين: 1.', 'اللوحة «المستوى 2»، لقاءات بلا قاعة: 1.', '‹CS163›، شعب لم توضع: 1 من 3 (المستوى 2).', '‹CS163 S1›، لقاءاتها الموضوعة: 1 من 2.',
+    'اللوحة «المستوى 2»، التحذيرات: 3.', 'تداخلات بين اللوحات، يشترك في كل منها 20 طالباً أو أكثر: 1.']);
+  // (Such a number stays on the line of its word.)
+  assert.ok(h.said().textContent.includes('أو أكثر:\u00a01.'));
+  assert.equal(h.$('#twPublishLabel').textContent, 'نشر · الموانع: 9');
   await h.leave();
   await h.click('#twSuggestMoves');
   assert.ok(all('.ux-choice-desc', h.said())[0].endsWith('· ‹المستوى 2›'), all('.ux-choice-desc', h.said())[0]);
@@ -113,4 +129,27 @@ test('the card of a run says the stage and the failure in Arabic, and a program 
   h.w.dispatchEvent(new h.w.CustomEvent('tw:planner-job', { detail: { scenarioId: 1, jobId: job.job_id, job: { ...job, error_message: 'KeyError: 17' } } }));
   assert.match(reads(h.$('[data-pr8-field="error_message"]')), /‹KeyError: 17›/);
   h.w.close();
+});
+
+/* In Arabic the word after a number changes with it (طالب واحد، طالبان، 3 طلاب، 11 طالباً): a sentence puts
+   the number after its word («الطلاب: 3»), or asks pluralAr() for the form that fits. */
+const COUNTED = /(?:\}(?:<\/?\w[^<>]*>)*\s*(?:\$\{[^{}]*\? ['"`])?|\+\s*['"`]\s+)((?:طالب|طلاب|لقاء|شعب|مقرر|لوح|تعارض|تداخل|تحذير|مانع|موانع|قاع|حصة|حصص|حزم|محاضر|معمل|معامل|عمود|أعمدة|ربط|روابط|مقعد|مقاعد|مجموع|نقلة|نقلات|محسوب|طلب)[\u0621-\u0652]*)/g;
+const counts = source => [...source.matchAll(COUNTED)].map(({ 0: all, 1: word, index }) => {
+  if (all[0] === '+') return `+ ${word}`;
+  // Back to the brace it closes: pluralAr's own «{n} طلاب» has no $ before it.
+  let from = index, open = 0;
+  do { open += { '}': 1, '{': -1 }[source[from]] || 0; from -= 1; } while (open);
+  const number = source.slice(from, index + 1);
+  // (A choice of two texts is no number.)
+  return number[0] === '$' && !/\? '[^']*' : '/.test(number) ? `${number} ${word}` : '';
+}).filter(Boolean);
+test('no number stands before the Arabic word it counts, on either page', () => {
+  assert.deepEqual(counts("`${a[0].n} طالب` `<b>${n}</b>${IS_AR ? 'طلاب' : 'students'}` `${m} ${lanes ? W.more : LANGUAGE_CODE === 'ar' ? 'لوحات' : 'panes'}` n + ' لقاءات' `${IS_AR ? 'جدول' : 'Table'} ${IS_AR ? 'مجموع' : 'total'}` pluralAr(n, { few: '{n} طلاب' }) `الطلاب: ${n}`"), ['${a[0].n} طالب', '${n} طلاب', '${m} لوحات', '+ لقاءات']);
+  const root = path.join(__dirname, '../..');
+  const scripts = new Set(['timetable_workspace', 'timetable_workspace_split'].flatMap(page =>
+    [...fs.readFileSync(path.join(root, `core/templates/core/${page}.html`), 'utf8').matchAll(/{% static '(js\/[\w-]+\.js)' %}/g)].map(([, script]) => script)));
+  assert.ok(scripts.size > 15 && scripts.has('js/page-timetable-workspace-split.js') && scripts.has('js/page-timetable-workspace.js'), [...scripts].join());
+  // These are limits, always the same number.
+  assert.deepEqual([...scripts].flatMap(script => counts(fs.readFileSync(path.join(root, 'static', script), 'utf8'))).sort(),
+    ['${p.threshold} طالباً', '${shared} طالباً', '${shown} قاعة', '${tooMany[1]} عموداً']);
 });

@@ -666,7 +666,7 @@ test('split sidebar: the shape is a chip next to the credit hours; a course on i
   assert.deepEqual(h.chips('STAT103::PROBABILITY'), ['70 stu', '3h', '2 × 100 min', 'cap 40']);
   assert.deepEqual(h.chips('AI222::SEARCH'), ['30 stu', '3h', 'cap 35']);
   const ar = await split(t, { arabic: true });
-  assert.deepEqual(ar.chips('STAT103::PROBABILITY'), ['70 طالب', '3 ساعات', '٢ × ١٠٠ دقيقة', 'حد 40']);
+  assert.deepEqual(ar.chips('STAT103::PROBABILITY'), ['الطلاب: 70', '3 ساعات', '٢ × ١٠٠ دقيقة', 'حد 40']);
 });
 
 test('split create-assist: a target names Lab by its room type when named, else by its column, as before', async t => {

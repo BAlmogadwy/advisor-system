@@ -4,8 +4,9 @@ answers the page in place of the server).
 
 In the wide font, in both languages and themes, on three widths of the window, and in Arabic
 in the page's own letters, too: no text over another, no code or time in two pieces, no time
-range the wrong way round, and no text cut off, but on the small cards. The repair panel has
-its own test (test_timetable_split_repair_browser.py).
+range the wrong way round, no text cut off, but on the small cards, and no field or button
+beyond the box that holds it. The repair panel has its own test
+(test_timetable_split_repair_browser.py).
 """
 
 from __future__ import annotations
@@ -151,7 +152,8 @@ SCREENS = {
 }
 
 #: What is wrong with the open window, menu or drawer, or with the page when none is open.
-#: (tests/test_timetable_classic_results_browser.py asks this of the classic page's windows.)
+#: (tests/test_timetable_classic_results_browser.py asks this of the classic page's windows, and
+#: tests/test_timetable_meeting_pattern_browser.py of its Add course / section window.)
 FAULTS = r"""name => {
   const arabic = document.documentElement.lang === 'ar', modal = document.getElementById('twsModal');
   const root = document.querySelector('dialog[open], .dlg-backdrop.open') || (modal?.classList.contains('open') && modal)
@@ -227,6 +229,15 @@ FAULTS = r"""name => {
   // What does not wrap in there is not cut, but out of sight.
   const side = document.getElementById('twsRpanelBody');
   if (side && side.scrollWidth > side.clientWidth + 1) bad.push('the side panel scrolls sideways');
+  // A field or a button beyond the box that holds it, or a window beyond the screen.
+  for (const one of [root, ...root.querySelectorAll('input, select, textarea, button')]) {
+    let holds = one === root ? document.documentElement : one.parentElement;
+    while (/^(inline|contents)$/.test(getComputedStyle(holds).display)) holds = holds.parentElement;
+    const at = one.getBoundingClientRect(), box = one === root ? { left: 0, right: innerWidth } : holds.getBoundingClientRect(), css = getComputedStyle(one);
+    const scrolls = one !== root && /auto|scroll/.test(getComputedStyle(holds).overflowX) && holds.scrollWidth > holds.clientWidth;
+    if (at.width < 2 || scrolls || css.visibility !== 'visible' || (one !== root && /absolute|fixed/.test(css.position))) continue;
+    if (at.left < box.left - 1 || at.right > box.right + 1) bad.push(`${one.localName} ${say(one.getAttribute('aria-label') || one.labels?.[0]?.textContent || one.textContent)} sticks out`);
+  }
   // Stretched, a box to tick takes the room of the name beside it.
   if ([...root.querySelectorAll('input[type="checkbox"], input[type="radio"]')].some(box => box.offsetWidth > box.offsetHeight + 4)) bad.push('a wide box to tick');
   SEEN.set(said, name);

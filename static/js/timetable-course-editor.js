@@ -319,29 +319,49 @@
       || lengthsText(row.meeting_durations, arabic) || patternWords(row.meeting_pattern || '');
     const rows = new Map(budget.map(row => [row.course_key, row]));
     const opener = document.activeElement;
-    const dialog = document.createElement('dialog');
+    // The site's own window (.ux-dialog in global.css), as the pages' other
+    // windows have it: the head and the buttons stay in view, the fields
+    // between them scroll on a low screen.
+    const node = (tag, className, said = '') => {
+      const made = document.createElement(tag);
+      made.className = className;
+      made.textContent = said;
+      return made;
+    };
+    const press = (said, look = 'btn-neutral', type = 'button') => {
+      const made = node('button', `btn btn-sm ${look}`, said);
+      made.type = type;
+      return made;
+    };
+    const dialog = node('dialog', 'ux-dialog ux-dialog-scroll');
     dialog.dir = arabic ? 'rtl' : 'ltr';
-    // --t1 is the design system's text colour in both themes (global.css): in
-    // the dark one the dialog's --surface is dark, and a fallback ink of the
-    // light theme on it would leave the dialog unreadable.
-    dialog.style.cssText = 'width:min(480px,92vw);padding:24px;border:1px solid #64748b;border-radius:12px;background:var(--surface,#fff);color:var(--t1,#172033)';
-    const title = document.createElement('h2');
-    title.textContent = t('Add course / section', 'إضافة مقرر / شعبة');
+    dialog.style.width = 'min(480px, calc(100vw - 32px))';
+    const form = document.createElement('form');
+    const title = node('h2', 'ux-dialog-title', t('Add course / section', 'إضافة مقرر / شعبة'));
     dialog.setAttribute('aria-label', title.textContent);
-    dialog.append(title);
-    const note = document.createElement('p');
-    note.textContent = !scenarioId ? t('Select a scenario first.', 'اختر سيناريو أولاً.')
+    const note = node('p', 'ux-dialog-sub', !scenarioId ? t('Select a scenario first.', 'اختر سيناريو أولاً.')
       : viewOnly ? viewOnly
       : published ? t('Copy this published scenario into a draft to add courses or sections.', 'انسخ السيناريو المنشور إلى مسودة لإضافة مقررات أو شعب.')
-        : t('Add to the required sections list, then choose a board and time to place each section.', 'أضف إلى قائمة الشعب المطلوبة، ثم اختر اللوحة والوقت لوضع كل شعبة.');
-    dialog.append(note);
-    const form = document.createElement('form');
-    form.style.cssText = 'display:grid;gap:12px';
-    const field = (labelText, input, parent = form) => {
-      const label = document.createElement('label');
-      label.textContent = labelText;
-      input.style.cssText = 'display:block;width:100%;padding:8px;color:inherit;background:inherit;border:1px solid #94a3b8;border-radius:5px';
-      label.append(input); parent.append(label); return input;
+        : t('Add to the required sections list, then choose a board and time to place each section.', 'أضف إلى قائمة الشعب المطلوبة، ثم اختر اللوحة والوقت لوضع كل شعبة.'));
+    const heading = document.createElement('div');
+    heading.append(title, note);
+    const cross = press('', 'btn-neutral btn-icon');
+    cross.setAttribute('aria-label', t('Close', 'إغلاق'));
+    cross.onclick = () => dialog.close();
+    const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    Object.entries({ viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '2.2', 'stroke-linecap': 'round', 'aria-hidden': 'true' })
+      .forEach(([name, value]) => icon.setAttribute(name, value));
+    icon.append(document.createElementNS(icon.namespaceURI, 'path'));
+    icon.firstChild.setAttribute('d', 'M18 6 6 18M6 6l12 12');
+    cross.append(icon);
+    const head = node('div', 'ux-dialog-head');
+    head.append(heading, cross);
+    const body = node('div', 'ux-dialog-body');
+    form.append(head, body);
+    const field = (labelText, input, parent = body) => {
+      const label = node('label', 'ux-field');
+      input.className = input.tagName === 'SELECT' ? 'form-select' : 'form-control';
+      label.append(node('span', 'ux-field-label', labelText), input); parent.append(label); return input;
     };
     const options = (input, values, named = patternWords) => input.replaceChildren(...values.map(value => new Option(named(value), value)));
     const select = document.createElement('select');
@@ -354,22 +374,28 @@
     // its own. A course with one choice only shows it. Under what it meets
     // now, what its programmes decided, and, when it differs from a value
     // they agreed on, "Use programme default".
+    const line = () => {
+      const made = document.createElement('p');
+      made.style.cssText = 'margin:0;font-size:var(--text-sm)';
+      return made;
+    };
     const weekly = document.createElement('div');
-    weekly.style.cssText = 'display:grid;gap:8px';
+    weekly.style.cssText = 'display:grid;gap:10px';
     weekly.hidden = true;
-    const now = document.createElement('p'); now.style.margin = '0';
-    const programmes = document.createElement('p'); programmes.style.margin = '0'; programmes.hidden = true;
+    const now = line();
+    const programmes = line(); programmes.hidden = true;
     weekly.append(now, programmes);
     const shape = field(t('Weekly meetings', 'اللقاءات الأسبوعية'), document.createElement('select'), weekly);
-    const saveShape = document.createElement('button'); saveShape.type = 'button';
-    saveShape.textContent = t('Save weekly meetings', 'حفظ اللقاءات الأسبوعية');
+    const saveShape = press(t('Save weekly meetings', 'حفظ اللقاءات الأسبوعية'));
     saveShape.disabled = !scenarioId || published;
-    const useDefault = document.createElement('button'); useDefault.type = 'button'; useDefault.hidden = true;
-    useDefault.textContent = t('Use programme default', 'استخدام افتراضي البرامج');
+    const useDefault = press(t('Use programme default', 'استخدام افتراضي البرامج')); useDefault.hidden = true;
     useDefault.disabled = !scenarioId || published;
-    const status = document.createElement('p'); status.setAttribute('role', 'status'); status.style.margin = '0';
-    weekly.append(saveShape, useDefault, status);
-    form.append(weekly);
+    const saves = document.createElement('div');
+    saves.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px';
+    saves.append(saveShape, useDefault);
+    const status = line(); status.setAttribute('role', 'status');
+    weekly.append(saves, status);
+    body.append(weekly);
 
     const text = (label, required = false) => {
       const input = document.createElement('input'); input.required = required; input.maxLength = 100;
@@ -387,12 +413,11 @@
     // the server gives the credit hours' pattern there).
     const pattern = field(t('Weekly meetings', 'اللقاءات الأسبوعية'), document.createElement('select'));
     options(pattern, ['', 'standard', '2x100'], value => NEW_COURSE_WORDS[value]);
-    const patternHint = document.createElement('small');
+    const patternHint = node('small', 'ux-field-hint', t('2 × 100 min is only for 3-credit courses.', '٢ × ١٠٠ دقيقة للمقررات ذات ٣ ساعات معتمدة فقط.'));
     patternHint.id = 'twCourseEditorPatternHint';
-    patternHint.style.cssText = 'margin-top:-8px;color:var(--t3,#475569)';
-    patternHint.textContent = t('2 × 100 min is only for 3-credit courses.', '٢ × ١٠٠ دقيقة للمقررات ذات ٣ ساعات معتمدة فقط.');
+    patternHint.style.marginTop = '-10px';
     pattern.setAttribute('aria-describedby', patternHint.id);
-    form.append(patternHint);
+    body.append(patternHint);
     const capacity = number(t('Section capacity', 'سعة الشعبة'), 40, 1, 1000);
     const term = number(t('Programme term (optional)', 'المستوى (اختياري)'), '', 1, 20); term.required = false;
     const count = number(t('Sections to add', 'عدد الشعب المضافة'), 1, 1, 100);
@@ -428,7 +453,11 @@
       return '';
     };
 
-    const alert = document.createElement('p'); alert.setAttribute('role', 'alert');
+    // What went wrong stands above the buttons, in view wherever the fields
+    // are scrolled; the line is there only while it says something.
+    const alert = document.createElement('p'); alert.setAttribute('role', 'alert'); alert.hidden = true;
+    alert.style.cssText = 'margin:0 20px 10px;padding:8px 10px;border-radius:var(--radius-sm);background:var(--sev-critical-bg);color:var(--sev-critical);font-size:var(--text-sm);font-weight:600';
+    const complain = said => { alert.textContent = said; alert.hidden = !said; };
     const showWeekly = () => {
       const row = rows.get(select.value);
       weekly.hidden = !row;
@@ -449,7 +478,7 @@
       });
       pattern.parentElement.hidden = !!select.value;
       syncPattern();
-      alert.textContent = '';
+      complain('');
       showWeekly();
     };
 
@@ -475,7 +504,7 @@
     const saveWeekly = async (bodyFor, trigger) => {
       const row = rows.get(select.value);
       if (!row || !scenarioId || published || trigger.disabled) return;
-      saveShape.disabled = useDefault.disabled = true; alert.textContent = ''; status.textContent = '';
+      saveShape.disabled = useDefault.disabled = true; complain(''); status.textContent = '';
       let refusal = '';
       let error = null;
       try {
@@ -488,8 +517,8 @@
         });
         if (!result?.ok) {
           const why = refusalWords(error, arabic);
-          alert.textContent = (why && t(`Not saved: ${why}`, `لم يُحفظ: ${why}`)) || refusal
-            || t('Could not save the weekly meetings. Check the scenario status, then retry.', 'تعذر حفظ اللقاءات الأسبوعية. تحقق من حالة السيناريو ثم أعد المحاولة.');
+          complain((why && t(`Not saved: ${why}`, `لم يُحفظ: ${why}`)) || refusal
+            || t('Could not save the weekly meetings. Check the scenario status, then retry.', 'تعذر حفظ اللقاءات الأسبوعية. تحقق من حالة السيناريو ثم أعد المحاولة.'));
           if (programmeDefaultRefused(error) && typeof reread === 'function') {
             const fresh = await reread();
             if (Array.isArray(fresh) && dialog.isConnected) {
@@ -504,7 +533,7 @@
         showWeekly();
         status.textContent = savedWords(rows.get(row.course_key), result);
         await onSaved(result.budget, { action: 'meeting_pattern', course_key: row.course_key });
-      } catch (error) { alert.textContent = error.message; }
+      } catch (error) { complain(error.message); }
       finally {
         saveShape.disabled = useDefault.disabled = false;
         // A button disabled while it has the keyboard loses it to the page;
@@ -536,12 +565,12 @@
       return '';
     };
 
-    form.append(alert);
-    const save = document.createElement('button'); save.type = 'submit';
-    save.textContent = t('Add to scenario', 'إضافة إلى السيناريو');
-    save.disabled = !scenarioId || published; form.append(save);
-    const cancel = document.createElement('button'); cancel.type = 'button';
-    cancel.textContent = t('Close', 'إغلاق'); cancel.onclick = () => dialog.close(); form.append(cancel);
+    const cancel = press(t('Close', 'إغلاق')); cancel.onclick = () => dialog.close();
+    const save = press(t('Add to scenario', 'إضافة إلى السيناريو'), 'btn-primary', 'submit');
+    save.disabled = !scenarioId || published;
+    const foot = node('div', 'ux-dialog-foot');
+    foot.append(cancel, save);
+    form.append(alert, foot);
     form.onsubmit = async event => {
       event.preventDefault();
       if (!scenarioId || published || save.disabled) return;
@@ -552,12 +581,12 @@
       // one choice (an English bundle, a 4-credit course) is never held.
       const chosen = rows.get(select.value);
       if (chosen && !saveShape.hidden && shape.value !== (chosen.meeting_pattern || '')) {
-        alert.textContent = t('The weekly meetings are changed but not saved: use Save weekly meetings first, or set them back, then add sections.',
-          'تغيّرت اللقاءات الأسبوعية ولم تُحفظ: استخدم «حفظ اللقاءات الأسبوعية» أولاً، أو أعدها كما كانت، ثم أضف الشعب.');
+        complain(t('The weekly meetings are changed but not saved: use Save weekly meetings first, or set them back, then add sections.',
+          'تغيّرت اللقاءات الأسبوعية ولم تُحفظ: استخدم «حفظ اللقاءات الأسبوعية» أولاً، أو أعدها كما كانت، ثم أضف الشعب.'));
         shape.focus();
         return;
       }
-      save.disabled = true; alert.textContent = '';
+      save.disabled = true; complain('');
       try {
         const body = { course_key: select.value || code.value.trim().toUpperCase(),
           course_code: code.value, course_name: name.value, credit_hours: hours.value,
@@ -573,10 +602,10 @@
         const result = await request(`/ops/tw/scenarios/${scenarioId}/budget/`, {
           method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
         }, message => { refusal = typeof message === 'string' ? message : ''; });
-        if (!result?.ok) { alert.textContent = refusal || t('Could not add. Check the values and scenario status, then retry.', 'تعذرت الإضافة. تحقق من القيم وحالة السيناريو ثم أعد المحاولة.'); return; }
+        if (!result?.ok) { complain(refusal || t('Could not add. Check the values and scenario status, then retry.', 'تعذرت الإضافة. تحقق من القيم وحالة السيناريو ثم أعد المحاولة.')); return; }
         const message = addedWords(result.meeting_pattern_applied, body.course_key);
         await onSaved(result.budget, message ? { action: 'add', course_key: body.course_key, message } : undefined); dialog.close();
-      } catch (error) { alert.textContent = error.message; }
+      } catch (error) { complain(error.message); }
       finally { save.disabled = false; }
     };
     dialog.append(form); document.body.append(dialog);
@@ -589,6 +618,8 @@
     // Opened on a course of the plan (the page's summary line): that course is chosen.
     if (courseKey && rows.has(courseKey)) { select.value = courseKey; select.onchange(); }
     dialog.showModal();
+    // The first field has the keyboard, not the head's cross before it.
+    select.focus();
   }
 
   globalThis.TimetableCourseEditor = {

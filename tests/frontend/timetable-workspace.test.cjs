@@ -2301,7 +2301,7 @@ test('Selection carries the programme mark where the feature does, with the seat
     assert.equal(h.body().querySelector('label[for="twSelProgramme"]')?.textContent, arabic ? 'مخصّصة أساساً لبرنامج' : 'Mainly for programme');
     // The figure in one LTR isolate (an Arabic panel would paint «38: … :38» otherwise).
     assert.equal(h.body().querySelector('.tw-sel-field bdi[dir="ltr"]')?.textContent, '38: AI2 30 · AI 6');
-    assert.match(h.body().textContent, arabic ? /نقل التجميع 3 طالباً/ : /Grouping moved 3 students/);
+    assert.match(h.body().textContent, arabic ? /الطلاب الذين نقلهم التجميع: 3؛/ : /Grouping moved 3 students/);
     assert.equal(h.body().querySelector('[data-tw-lens-refresh]'), null, 'a fresh lens offers no Refresh');
     // A definition list holds only its groups.
     assert.deepEqual([...h.body().querySelectorAll('dl')].flatMap(dl => [...dl.children].filter(c => c.tagName !== 'DIV').map(c => c.tagName)), []);
@@ -5838,7 +5838,7 @@ test('M12 a move the user left (Escape, then R or M again) ends where the user i
     landed.resolve();
     await wait(() => !line.hidden && atRest(h));
     assert.deepEqual([line.textContent, line.dataset.tone], arabic
-      ? ['\u2066CS323\u2069 \u2066S1\u2069: نُقلت إلى الأربعاء \u206610:30–11:45\u2069. · تعارض للمحاضر: 1 حصة متداخلة عبر اللوحات', 'warning']
+      ? ['\u2066CS323\u2069 \u2066S1\u2069: نُقلت إلى الأربعاء \u206610:30–11:45\u2069. · تعارض للمحاضر، حصص متداخلة عبر اللوحات: 1', 'warning']
       : ['\u2066CS323\u2069 \u2066S1\u2069: Moved to Wednesday \u206610:30–11:45\u2069. · Instructor double-booked — 1 overlapping session(s) across boards', 'warning']);
     assert.deepEqual(h.notices.slice(toasts), [], 'no toast behind the dialog');
     assert.equal(h.w.TW.undoStack.length, 1);

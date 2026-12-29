@@ -60,7 +60,7 @@ class ProgrammeMeetingPatternBrowserTests(WorkspaceBrowserMixin, StaticLiveServe
         programmes = dialog.locator("p", has_text="Programme default:")
         self.assertEqual(programmes.text_content(), "Programme default: 2 × 100 min (⁦AI⁩)")
         self.assertTrue(dialog.get_by_role("button", name="Use programme default").is_visible())
-        dialog.get_by_role("button", name="Close").click()
+        dialog.locator(".ux-dialog-foot").get_by_role("button", name="Close").click()
 
         # "Use programme defaults (1)": saved through the weekly-meetings endpoint.
         summary.get_by_role("button", name="Use programme defaults (1)").click()

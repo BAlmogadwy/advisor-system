@@ -74,7 +74,7 @@
     // The signed figure is isolated so Arabic prose never paints «450+».
     const signed = `<bdi dir="ltr">${minutes > 0 ? '+' : minutes < 0 ? '−' : '±'}${Math.abs(minutes)}</bdi>`;
     return isArabic()
-      ? `نقل التجميع ${moved} طالباً؛ إجمالي انتظار الطلاب ${signed} دقيقة`
+      ? `الطلاب الذين نقلهم التجميع: ${moved}؛ إجمالي انتظار الطلاب بالدقائق: ${signed}`
       : `Grouping moved ${moved} student${moved === 1 ? '' : 's'}; total student waiting ${signed} min`;
   }
 

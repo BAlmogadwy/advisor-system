@@ -3,11 +3,13 @@
    Apply and Rollback, and the whole-board plan on the Arabic page (2026-12-28):
    no English sentence or label is left. Codes (an option, a section, a course, a
    room) stay in Latin letters, each set apart; a course's name is as the catalogue
-   has it. What the panel sends and stores stays English.
+   has it. What the panel sends and stores stays English. And a word fits the number
+   before it (3 طلاب, 25 طالباً).
    tests/test_timetable_repair_arabic.py has every text the server can send. */
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { load, run, plan, dialog, runScreens, planScreens } = require('./repair-panel-harness.cjs');
+const { miscounted } = require('./split-page-harness.cjs');
 
 const [OPEN, CLOSE] = [0x2066, 0x2069].map(code => String.fromCharCode(code));
 const NAMES = new Set(['Programming I']);
@@ -35,6 +37,13 @@ function english(w, { title = '', sub = '', html = '', buttons = [] }) {
   return left;
 }
 
+function wrongForms(w, { title = '', sub = '', html = '', buttons = [] }) {
+  const holder = w.document.createElement('div');
+  holder.innerHTML = html;
+  const own = [holder, ...holder.querySelectorAll('*')].flatMap(el => [...el.childNodes].filter(one => one.nodeType === 3).map(one => one.data));
+  return miscounted(null, holder, [title, sub, ...buttons, ...own]);
+}
+
 test('no English is left in the panel, its questions and the plan', async () => {
   for (const [language, expected] of [['ar', false], ['en', true]]) {
     const page = load(language);
@@ -50,7 +59,7 @@ test('no English is left in the panel, its questions and the plan', async () => 
       const left = english(page.w, screen);
       // The same check finds English on every screen of the English page.
       if (expected) assert.notDeepEqual(left, [], name);
-      else assert.deepEqual(left, [], name);
+      else assert.deepEqual([...left, ...wrongForms(page.w, screen)], [], name);
     }
   }
 });

@@ -1592,7 +1592,7 @@ async function runGenerate(engine = 'classic', request = {}) {
 
     const ss = TW.studentSummary;
     $('twGenStatus').textContent = IS_AR
-      ? `${ss.classified || 0} طالب | خطة: ${ss.on_plan || 0} | متقاطع: ${ss.cross_term || 0} | ${TW.boards.length} لوحات`
+      ? `الطلاب: ${ss.classified || 0} | خطة: ${ss.on_plan || 0} | متقاطع: ${ss.cross_term || 0} | اللوحات: ${TW.boards.length}`
       : `${ss.classified || 0} students | On-plan: ${ss.on_plan || 0} | Cross-term: ${ss.cross_term || 0} | ${TW.boards.length} boards`;
 
     updateValidationBadge();
@@ -2211,7 +2211,7 @@ function renderBudgetSidebar() {
         const chip = programmeChip(c);
         div.innerHTML = `
           <span class="code"><span class="ux-tone-icon" data-tone="ok" aria-hidden="true"></span>${esc(c.course_code)}</span>
-          <span class="meta ux-meta"><span>${IS_AR ? `${used}/${planned} موضوعة` : `${used}/${planned} placed`}</span><span>${IS_AR ? `${c.total_demand} طالب` : `demand ${c.total_demand}`}</span>${chip ? `<span>${esc(chip)}</span>` : ''}</span>
+          <span class="meta ux-meta"><span>${IS_AR ? `${used}/${planned} موضوعة` : `${used}/${planned} placed`}</span><span>${IS_AR ? `الطلاب: ${c.total_demand}` : `demand ${c.total_demand}`}</span>${chip ? `<span>${esc(chip)}</span>` : ''}</span>
         `;
         return;
       }
@@ -2232,7 +2232,7 @@ function renderBudgetSidebar() {
         div.innerHTML = `
           <span class="tw-section-head"><span class="code">${esc(c.course_code)} <bdi>${esc(secLabel)}</bdi></span><span class="tw-place-hint" aria-hidden="true">${esc(PLACE_WORDS.hint)}</span></span>
           <span class="meta ux-meta">${facts.filter(Boolean).map(part => `<span>${esc(part)}</span>`).join('')}</span>
-          <span class="meta ux-meta"><span>${IS_AR ? `${used}/${planned} موضوعة` : `${used}/${planned} placed`}</span><span>${IS_AR ? `${c.total_demand} طالب` : `demand ${c.total_demand}`}</span></span>
+          <span class="meta ux-meta"><span>${IS_AR ? `${used}/${planned} موضوعة` : `${used}/${planned} placed`}</span><span>${IS_AR ? `الطلاب: ${c.total_demand}` : `demand ${c.total_demand}`}</span></span>
         `;
         div.addEventListener('dragstart', (e) => {
           if (!workspaceCanEdit()) { e.preventDefault(); return; }
@@ -2367,31 +2367,32 @@ async function loadConflicts() {
 // Bilingual wording for every blocker/warning code the server returns
 // (core/services/timetable_workspace.py, check_publish_readiness, whose
 // docstring lists the vocabulary). An unknown code falls back to the server's
-// English sentence, so a new server-side check is never shown blank.
+// English sentence, so a new server-side check is never shown blank. In Arabic
+// the number follows its word, so none takes a wrong plural.
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const READINESS_ITEM_TEXT = {
   no_boards: () => IS_AR ? 'السيناريو بلا لوحات.' : 'The scenario has no boards.',
   board_no_placements: p => IS_AR ? `اللوحة «${p.board_label}» بلا شعب موضوعة.` : `Board “${p.board_label}” has no sections placed.`,
-  board_critical_conflicts: p => IS_AR ? `اللوحة «${p.board_label}»: ${p.count} تعارضات مانعة.` : `Board “${p.board_label}”: ${plural(p.count, 'blocking clash', 'blocking clashes')}.`,
+  board_critical_conflicts: p => IS_AR ? `اللوحة «${p.board_label}»، التعارضات المانعة: ${p.count}.` : `Board “${p.board_label}”: ${plural(p.count, 'blocking clash', 'blocking clashes')}.`,
   board_blocked_slot_placements: p => {
     const slots = (p.slots || []).map(slot => saidAt(...slot.split(' '))).join('، ');
-    return IS_AR ? `اللوحة «${p.board_label}»: ${p.count} لقاءات في أوقات محجوبة${slots ? ` (${slots})` : ''}.`
+    return IS_AR ? `اللوحة «${p.board_label}»، لقاءات في أوقات محجوبة: ${p.count}${slots ? ` (${slots})` : ''}.`
       : `Board “${p.board_label}”: ${plural(p.count, 'meeting', 'meetings')} on blocked times${slots ? ` (${(p.slots || []).join(', ')})` : ''}.`;
   },
-  board_room_conflicts: p => IS_AR ? `اللوحة «${p.board_label}»: ${p.count} قاعات محجوزة مرتين.` : `Board “${p.board_label}”: ${plural(p.count, 'room double-booked', 'rooms double-booked')}.`,
-  board_sections_without_rooms: p => IS_AR ? `اللوحة «${p.board_label}»: ${p.count} لقاءات بلا قاعة.` : `Board “${p.board_label}”: ${plural(p.count, 'meeting', 'meetings')} without a room.`,
+  board_room_conflicts: p => IS_AR ? `اللوحة «${p.board_label}»، قاعات محجوزة مرتين: ${p.count}.` : `Board “${p.board_label}”: ${plural(p.count, 'room double-booked', 'rooms double-booked')}.`,
+  board_sections_without_rooms: p => IS_AR ? `اللوحة «${p.board_label}»، لقاءات بلا قاعة: ${p.count}.` : `Board “${p.board_label}”: ${plural(p.count, 'meeting', 'meetings')} without a room.`,
   missing_required_section: p => IS_AR
-    ? `${isolatedText(p.course_code)}: ${p.count} من ${p.planned_sections} شعب لم توضع (المستوى ${p.programme_term}).`
+    ? `${isolatedText(p.course_code)}، شعب لم توضع: ${p.count} من ${p.planned_sections} (المستوى ${p.programme_term}).`
     : `${p.course_code}: ${p.count} of ${p.planned_sections} sections not placed (term ${p.programme_term}).`,
   incomplete_section_pattern: p => IS_AR
-    ? `${isolatedText(`${p.course_code} ${p.section}`)}: ${p.placed_meetings} من ${p.expected_meetings} لقاءات موضوعة.`
+    ? `${isolatedText(`${p.course_code} ${p.section}`)}، لقاءاتها الموضوعة: ${p.placed_meetings} من ${p.expected_meetings}.`
     : `${p.course_code} ${p.section}: ${p.placed_meetings} of ${p.expected_meetings} meetings placed.`,
   invalid_section_pattern: p => IS_AR
     ? `${isolatedText(`${p.course_code} ${p.section}`)}: نمط اللقاءات غير مسموح${p.detail ? ` (${serverSaid(p.detail)})` : ''}.`
     : `${p.course_code} ${p.section}: meeting pattern not allowed${p.detail ? ` (${p.detail})` : ''}.`,
-  board_warnings: p => IS_AR ? `اللوحة «${p.board_label}»: ${p.count} تحذيرات.` : `Board “${p.board_label}”: ${plural(p.count, 'warning', 'warnings')}.`,
+  board_warnings: p => IS_AR ? `اللوحة «${p.board_label}»، التحذيرات: ${p.count}.` : `Board “${p.board_label}”: ${plural(p.count, 'warning', 'warnings')}.`,
   cross_board_conflicts: p => IS_AR
-    ? `${p.count} تداخلات بين اللوحات يشترك فيها ${p.threshold} طالباً أو أكثر.`
+    ? `تداخلات بين اللوحات، يشترك في كل منها ${p.threshold} طالباً أو أكثر: ${p.count}.`
     : `${plural(p.count, 'cross-board overlap', 'cross-board overlaps')} shared by ${p.threshold} or more students.`,
   // An English course and a co-course whose shared students cannot all take
   // both (the English access rule, docs/ENGLISH-ACCESS-DOR.md): a warning,
@@ -2496,7 +2497,9 @@ function readinessItemText(item) {
   if (!item) return '';
   const params = { ...(item.params || {}), board_label: boardName(item.board_label || ''), count: item.count };
   const render = READINESS_ITEM_TEXT[item.code];
-  return render ? render(params) : serverSaid(item.message || item.code || '');
+  const said = render ? render(params) : serverSaid(item.message || item.code || '');
+  // A count at the end stays on the line of its word.
+  return IS_AR ? said.replace(/: (?=\d+\.$)/, ':\u00a0') : said;
 }
 /* The board a readiness item is about: its own, or for a section not yet
    placed anywhere, the board of its programme term. */
@@ -2607,7 +2610,7 @@ function renderPublishState() {
   if (icon) icon.hidden = !(known && blockers > 0);
   let text = T.publish;
   if (published) text = T.published;
-  else if (known && blockers > 0) text = IS_AR ? `نشر · ${blockers} موانع` : `Publish · ${blockers} ${blockers === 1 ? 'blocker' : 'blockers'}`;
+  else if (known && blockers > 0) text = IS_AR ? `نشر · الموانع: ${blockers}` : `Publish · ${blockers} ${blockers === 1 ? 'blocker' : 'blockers'}`;
   if (label) label.textContent = text;
   button.title = published
     ? (IS_AR ? 'هذا السيناريو منشور ولا يمكن تعديله.' : 'This scenario is published and read-only.')
@@ -2783,13 +2786,13 @@ function renderBoardTabs() {
     const students = `${b.primary_count || 0}${b.visitor_count ? ` + ${b.visitor_count}` : ''}`;
     const meetings = active ? TW.placements.length : (b.placement_count || 0);
     const parts = [
-      IS_AR ? `${students} طالب` : `${students} students`,
-      IS_AR ? `${meetings} لقاء` : `${meetings} meetings`,
+      IS_AR ? `الطلاب: ${students}` : `${students} students`,
+      IS_AR ? `اللقاءات: ${meetings}` : `${meetings} meetings`,
     ];
     if (critical) parts.push(IS_AR ? `موانع النشر: ${critical}` : `${critical} ${critical === 1 ? 'issue blocks' : 'issues block'} publishing`);
-    if (left) parts.push(IS_AR ? `${left} شعب لم توضع` : `${left} sections to place`);
+    if (left) parts.push(IS_AR ? `شعب لم توضع: ${left}` : `${left} sections to place`);
     btn.title = parts.join(' · ');
-    btn.setAttribute('aria-label', `${boardName(b.label)}: ${parts.join(', ')}`);
+    btn.setAttribute('aria-label', `${boardName(b.label)}: ${parts.join(IS_AR ? '، ' : ', ')}`);
     btn.innerHTML = `<bdi>${esc(boardName(b.label))}</bdi>`
       + (critical ? `<span class="ux-seg-flag" data-tone="critical"><span class="ux-tone-icon" data-tone="critical" aria-hidden="true"></span>${critical}</span>` : '')
       + (left ? `<span class="ux-seg-meta">${IS_AR ? `${left} متبقية` : `${left} left`}</span>` : '');
@@ -5745,7 +5748,7 @@ function instructorBackstopWords(data) {
   const rows = b.involving_this_section || [];
   if (!rows.length) return '';
   return IS_AR
-    ? `تعارض للمحاضر: ${rows.length} حصة متداخلة عبر اللوحات`
+    ? `تعارض للمحاضر، حصص متداخلة عبر اللوحات: ${rows.length}`
     : `Instructor double-booked — ${rows.length} overlapping session(s) across boards`;
 }
 
@@ -6230,7 +6233,7 @@ const CAP_WORDS = IS_AR ? {
   useDefault: number => `استخدم افتراضي المقرر (${number})`,
   invalid: 'أدخل عدداً صحيحاً من 1 إلى 500.',
   saveFailed: 'تعذّر حفظ العدد؛ بقي كما كان.',
-  saved: (what, number) => `${what}: الحد الأقصى ${number} طالباً`,
+  saved: (what, number) => `${what}: الحد الأقصى للطلاب ${number}`,
   backToCourse: (what, number) => `${what}: عاد إلى افتراضي المقرر (${number})`,
 } : {
   label: 'Max students',
@@ -8944,7 +8947,7 @@ function renderRightPanel(tab) {
         <div class="tw-cap-bar"><i style="width:${pct}%"></i></div>
       </div>`;
     });
-    if (courses.length > 30) html += `<p class="tw-pane-note">${IS_AR ? `${courses.length - 30} مقرراً آخر في تبويب الطلب.` : `${courses.length - 30} more courses in the Demand tab.`}</p>`;
+    if (courses.length > 30) html += `<p class="tw-pane-note">${IS_AR ? `مقررات أخرى في تبويب الطلب: ${courses.length - 30}.` : `${courses.length - 30} more courses in the Demand tab.`}</p>`;
     body.innerHTML = html;
   } else if (tab === 'demand') {
     renderDemandTable(body);
@@ -9273,14 +9276,14 @@ function renderWorkspaceQuality() {
   const roomsBlock = (rooms?.missing || 0) + (rooms?.clashes || 0) > 0;
   put('twQualityRooms', rooms?.assessed ? rooms.shortages : null, { tone: roomsBlock ? 'critical' : rooms?.shortages > 0 ? 'warning' : rooms?.assessed ? 'ok' : null, danger: rooms?.shortages > 0,
     title: rooms?.assessed
-      ? (IS_AR ? `بلا قاعة: ${number(rooms.missing)} · أصغر من اللازم: ${number(rooms.undersized)} · غير مناسبة: ${number(rooms.incompatible)} · تعارض: ${number(rooms.clashes)} من ${number(rooms.physical_meetings)} لقاء` : `No room ${number(rooms.missing)} · too small ${number(rooms.undersized)} · wrong type ${number(rooms.incompatible)} · double-booked ${number(rooms.clashes)} — of ${number(rooms.physical_meetings)} meetings`)
+      ? (IS_AR ? `بلا قاعة: ${number(rooms.missing)} · أصغر من اللازم: ${number(rooms.undersized)} · غير مناسبة: ${number(rooms.incompatible)} · تعارض: ${number(rooms.clashes)} — مجموع اللقاءات: ${number(rooms.physical_meetings)}` : `No room ${number(rooms.missing)} · too small ${number(rooms.undersized)} · wrong type ${number(rooms.incompatible)} · double-booked ${number(rooms.clashes)} — of ${number(rooms.physical_meetings)} meetings`)
       : (IS_AR ? 'غير مُقيّم' : 'Not assessed') });
 
   // Instructors: days and idle cover only the instructors the data knows.
   const instructor = quality?.instructor;
   const counted = instructor?.assessed ? instructor.instructors : null;
   if ($('twStatInstructorCount')) $('twStatInstructorCount').textContent = Number.isFinite(counted)
-    ? (IS_AR ? `· ${counted.toLocaleString('en-US')} محسوب` : `· ${counted.toLocaleString('en-US')} counted`) : '';
+    ? (IS_AR ? `· المحسوب منهم: ${counted.toLocaleString('en-US')}` : `· ${counted.toLocaleString('en-US')} counted`) : '';
   const noData = instructor?.assessed && counted === 0;
   const noDataTitle = IS_AR ? 'لا توجد بيانات مدرسين لهذا السيناريو.' : 'No instructor data for this scenario.';
   put('twQualityInstructorDays', instructor?.assessed && !noData ? instructor.working_days : null,
@@ -10380,7 +10383,7 @@ $('twMapElectives').addEventListener('click', async () => {
     body: JSON.stringify({academic_year: year, term: parseInt(term), programme, mappings}),
   });
   if (data && data.ok) {
-    notify.success(IS_AR ? `تم حفظ ${data.total} ربط` : `${data.total} mappings saved`);
+    notify.success(IS_AR ? `تم حفظ الربط. العدد: ${data.total}` : `${data.total} mappings saved`);
   }
 });
 
