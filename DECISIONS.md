@@ -526,9 +526,10 @@
   that, but it changes what every rebuild does, and is a decision of its own. The teacher step asks
   the same function as the placers, board by board. So it keeps a teacher free for each section that
   they are going to place, and no longer for every number up to the planned one. It also keeps one
-  free for a planned section that only a person can place, because its term has no board or no time
-  is possible for it. Whoever needs the name of a section that is not placed yet asks the rule or
-  reads `next_section_labels`, and nobody reads a number out of a name.
+  free for a planned section that only a person can place, because no time is possible for it, or
+  because its term has no board and a section of the course already stands on another. Whoever needs
+  the name of a section that is not placed yet asks the rule or reads `next_section_labels`, and
+  nobody reads a number out of a name.
   `tests/test_section_names.py` fails for new Python code, or a new line of a page's script, that
   makes an S-number. A section that was taken off the boards comes back with the next run while the
   plan still counts it, now under its own name: to leave it out, lower the planned number of its
