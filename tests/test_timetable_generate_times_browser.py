@@ -56,7 +56,7 @@ FITS = r"""() => {
     // (A name typed in its field may be longer than the field.)
     if (!el.matches('input') && css.overflowX !== 'visible' && el.scrollWidth > el.clientWidth + 1) bad.push(`cut off by ${el.scrollWidth - el.clientWidth}px: ${name(el)}`);
     if (el.matches('.gen-time') && el.scrollWidth > el.clientWidth + 1) bad.push(`the time does not fit: ${el.value}`);
-    if (el.matches('.gen-block') && el.scrollHeight > el.clientHeight + 1) bad.push(`too low for its times: ${name(el)}`);
+    if (el.matches('.gen-block') && el.scrollHeight > el.clientHeight + 1) bad.push(`too low by ${el.scrollHeight - el.clientHeight}px for its times: ${name(el)}`);
     if ([...el.childNodes].some(one => one.nodeType === 3 && one.data.trim()) && parseFloat(css.fontSize) < 11) bad.push(`${css.fontSize}: ${name(el)}`);
   }
   for (const part of dialog.querySelectorAll('.ux-dialog-head, .ux-dialog-foot, #twGenAsk')) {
@@ -87,12 +87,19 @@ class GenerateTimesBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase)
             ("أوقات طلاب CS", ("09:00-10:15", "14:45-16:00"), "huda"),
         ):
             TimeSlotTemplate.objects.create(name=name, slots=_times(*lectures), created_by=by)
+        # As a real timetable has them: four lab times at once.
+        TimeSlotTemplate.objects.create(
+            name="Registrar",
+            slots=_times("08:30-09:45", "09:00-10:15", "09:15-10:30"),
+            lab_slots=_times("08:30-10:10", "09:55-11:35", "10:15-11:55", "10:20-12:00"),
+            created_by="huda",
+        )
 
     def _dialog(self, *view):
         page, sent, errors = self._load(*view)
         page.click("#twNewMenu")
         page.click("#twGenerate")
-        page.wait_for_function("document.querySelectorAll('.gen-set').length === 3")
+        page.wait_for_function("document.querySelectorAll('.gen-set').length === 4")
         return page, sent, errors
 
     def _screens(self, language: str, theme: str) -> None:
@@ -107,6 +114,15 @@ class GenerateTimesBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase)
                 if found:
                     problems[f"{view} {screen}"] = found
 
+            page.click(".gen-set:has-text('Registrar')")
+            look("many at once", CHOOSING)
+            starts = page.evaluate(
+                "[...document.querySelectorAll('.gen-block[data-kind=lab] > span:first-child')]"
+                ".filter(one => one.getClientRects().length).map(one => one.textContent)"
+            )
+            if starts != ["08:30", "09:55", "10:15", "10:20"]:
+                problems[f"{language} {theme} {width} starts"] = starts
+            page.click(".gen-set:first-child")
             look("choosing", CHOOSING)
             page.click(f".gen-set:has-text('{LONG}')")
             page.click("#twGenTimesDelete")
@@ -158,6 +174,18 @@ class GenerateTimesBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase)
         page.keyboard.press("Enter")
         page.wait_for_selector("#twGenError", state="visible")
         self.assertTrue(page.evaluate("document.activeElement === window.wasIn"))
+        # Nor while a save is on its way.
+        held: list = []
+        page.unroute("**/slot-templates/create/")
+        page.route("**/slot-templates/create/", lambda route: held.append(route))
+        page.keyboard.press("Enter")
+        page.wait_for_function("document.getElementById('twGenEdit').inert")
+        for _ in range(5):
+            page.keyboard.press("Escape")
+        self.assertTrue(page.evaluate("document.getElementById('twGenerateDialog').open"))
+        held[0].fulfill(status=500, body="{}")
+        page.wait_for_function("!document.getElementById('twGenEdit').inert")
+        self.assertEqual(page.input_value("#twGenTimesName"), "Mine")
 
     def test_gt2_times_saved_by_the_keyboard_are_there_the_next_time(self) -> None:
         page, sent, errors = self._dialog("ar", "light", 1440, 900)
@@ -188,7 +216,7 @@ class GenerateTimesBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase)
         page.wait_for_function("document.querySelectorAll('.tw-card').length === 4")
         page.click("#twNewMenu")
         page.click("#twGenerate")
-        page.wait_for_function("document.querySelectorAll('.gen-set').length === 4")
+        page.wait_for_function("document.querySelectorAll('.gen-set').length === 5")
         page.click(".gen-set:has-text('أوقات الصباح')")
         self.assertIn("أوقات الصباح", page.inner_text("#twGenSummary"))
         self.assertEqual(page.inner_text(".gen-block >> nth=0").split(), ["08:00", "09:15"])

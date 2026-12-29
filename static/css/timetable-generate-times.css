@@ -57,10 +57,9 @@
 .gen-side { min-width: 0; padding: 18px 22px 20px; border-inline-start: 1px solid var(--line); background: var(--surface); }
 .gen-side-title { margin: 0; color: var(--t0); font-size: var(--text-base); font-weight: 700; line-height: 1.5; }
 .gen-side-name { margin: 0 0 12px; color: var(--t2); font-size: var(--text-xs); overflow-wrap: anywhere; text-align: start; }
-.gen-day { display: grid; grid-template-columns: 42px 13fr 10fr 10fr; column-gap: 6px; }
-.gen-day[data-columns="2"] { grid-template-columns: 42px 13fr 10fr; }
+.gen-day { display: grid; column-gap: 6px; }
 .gen-day-head { padding-bottom: 6px; color: var(--t2); font-size: var(--text-xs); font-weight: 600; text-align: center; }
-.gen-track, .gen-hours { position: relative; display: block; height: clamp(22rem, 58vh, 30rem); }
+.gen-track, .gen-hours { position: relative; display: block; height: 31.5rem; }
 .gen-track { border-radius: var(--radius-sm); background: color-mix(in srgb, var(--card) 72%, transparent); overflow: hidden; }
 .gen-hours { color: var(--t2); font-family: var(--font-mono); font-size: var(--text-2xs); }
 .gen-hours > span { position: absolute; inset-inline-end: 3px; line-height: 1; transform: translateY(-50%); }
@@ -68,10 +67,13 @@
 .gen-prayer { background: repeating-linear-gradient(135deg, transparent 0 5px, color-mix(in srgb, var(--amber) 34%, transparent) 5px 6.5px); }
 .gen-track .gen-prayer { position: absolute; inset-inline: 0; }
 .gen-block {
-  position: absolute; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; overflow: hidden;
+  position: absolute; container-type: inline-size; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; overflow: hidden;
   border-radius: var(--radius-sm); background: color-mix(in srgb, var(--teal) 20%, var(--card)); box-shadow: inset 0 0 0 1px var(--teal);
   color: var(--t0); font-family: var(--font-mono); font-size: var(--text-2xs); font-weight: 600; line-height: 1.25; text-align: center;
 }
+/* Too narrow for its times: when it starts, sideways; narrower still, colour alone (its title says it). */
+@container (max-width: 37px) { .gen-block > span { writing-mode: vertical-rl; font-size: var(--text-micro); } .gen-block > span + span { display: none; } }
+@container (max-width: 15px) { .gen-block > span:first-child { display: none; } }
 .gen-block[data-kind="lab"] { background: color-mix(in srgb, var(--royal) 16%, var(--card)); box-shadow: inset 0 0 0 1px var(--royal); }
 .gen-block:is([data-kind="online"], [data-kind="fixed"]) { background: var(--card); border: 1px dashed var(--control-edge); box-shadow: none; }
 .gen-key { display: flex; align-items: center; gap: 8px; margin: 12px 0 0; color: var(--t2); font-size: var(--text-xs); }
@@ -104,7 +106,6 @@
 @media (max-width: 860px) {
   .gen-dialog .ux-dialog-body.gen-body { grid-template-columns: minmax(0, 1fr); }
   .gen-side { border-inline-start: 0; border-top: 1px solid var(--line); }
-  .gen-track, .gen-hours { height: 26rem; }
 }
 @media (max-width: 560px) {
   .gen-dialog { width: calc(100vw - 16px); max-height: calc(100vh - 16px); max-height: calc(100dvh - 16px); }

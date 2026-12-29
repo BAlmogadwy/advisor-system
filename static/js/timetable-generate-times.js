@@ -218,17 +218,20 @@
     const hours = [];
     for (let hour = Math.ceil(from / 60) + 1; hour * 60 < to; hour++) hours.push(hour);
     const block = kind => one => el('span', {
-      class: 'gen-block', 'data-kind': one.slot.policy_only ? 'fixed' : kind,
+      class: 'gen-block', 'data-kind': one.slot.policy_only ? 'fixed' : kind, title: isolate(`${clock(one.from)}–${clock(one.to)}`),
       style: { 'inset-block-start': at(one.from), 'block-size': tall(one),
         'inset-inline-start': `calc(${(one.lane / one.of) * 100}% + 3px)`, 'inline-size': `calc(${100 / one.of}% - ${one.of > 1 ? 5 : 6}px)` },
     }, el('span', {}, clock(one.from)), el('span', {}, clock(one.to)));
-    const picture = el('div', { class: 'gen-day', 'data-columns': String(shown.length), 'aria-hidden': 'true' },
+    // A column whose times meet gets more of the width.
+    const drawn = Object.fromEntries(shown.map(kind => [kind, lanes(spans(of[kind]))]));
+    const width = kind => `minmax(0, ${8 + 5 * Math.max(1, ...drawn[kind].map(one => one.of))}fr)`;
+    const picture = el('div', { class: 'gen-day', style: { 'grid-template-columns': ['42px', ...shown.map(width)].join(' ') }, 'aria-hidden': 'true' },
       el('span', { class: 'gen-day-head' }), ...shown.map(kind => el('span', { class: 'gen-day-head' }, WORDS[kind])),
       el('span', { class: 'gen-hours' }, ...hours.filter(hour => hour % 2).map(hour => el('span', { style: { 'inset-block-start': at(hour * 60) } }, `${PAD(hour)}:00`))),
       ...shown.map(kind => el('span', { class: 'gen-track' },
         ...hours.map(hour => el('span', { class: 'gen-line', style: { 'inset-block-start': at(hour * 60) } })),
         el('span', { class: 'gen-prayer', style: { 'inset-block-start': at(PRAYER[0]), 'block-size': `${((PRAYER[1] - PRAYER[0]) / (to - from)) * 100}%` } }),
-        ...lanes(spans(of[kind])).map(block(kind)))));
+        ...drawn[kind].map(block(kind)))));
     // The same in words, for who does not see it.
     const said = [[of.lecture, 'slot_config'], [of.lab, 'lab_slot_config'], [of.online, 'online']].filter(([slots]) => slots.length)
       .map(([slots, list]) => `${WORDS.listed[list]}: ${spans(slots).map(one => isolate(`${clock(one.from)}–${clock(one.to)}`)).join(WORDS.comma)}.`).join(' ');
@@ -581,7 +584,9 @@
       let refusal = null;
       state.pending = true;
       // What is typed now would be in no list: nothing can be, until the answer is there.
+      // (The keyboard waits in the dialog: from outside it, Escape would close the window.)
       const held = document.activeElement;
+      dialog.querySelector('.ux-dialog-body').focus({ preventScroll: true });
       $('twGenEdit').setAttribute('aria-busy', 'true');
       $('twGenEdit').toggleAttribute('inert', true);
       ['twGenTimesSave', 'twGenTimesOnce'].forEach(id => $(id).setAttribute('aria-disabled', 'true'));
