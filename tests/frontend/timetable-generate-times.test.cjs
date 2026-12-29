@@ -143,6 +143,7 @@ test('the new engine takes the default times only, says so, and gives the choice
   assert.deepEqual([...h.d.querySelectorAll('input[name="twGenTimes"]')].map(one => one.disabled), [false, true]);
   assert.deepEqual([h.$('#twGenTimesNew').disabled, h.shown('twGenTimesEdit')], [true, false]);
   assert.equal(h.text('twGenSlotsEngineNote'), h.$('#twGenSlotsEngineNote').dataset.message);
+  assert.equal(h.text('twGenTimesStatus'), h.text('twGenSlotsEngineNote'), 'spoken too');
   assert.equal(h.$('input[name="twGenSection"][value=""]').disabled, true);
   await h.leave();
   // The engine stays as it was left; the choice is still kept for the other one.
@@ -440,6 +441,7 @@ test('when the saved times cannot be read the default ones still work, and it ca
   const h = await dialog(t, { times: [saved(1, 'Ramadan')], before: page => page.on(/\/slot-templates\/$/, refusal('x', 500, 'X')) });
   assert.deepEqual(h.names(), ['Default times']);
   assert.match(h.text('twGenTimesNote'), /could not be loaded/);
+  assert.match(h.text('twGenTimesStatus'), /could not be loaded/, 'spoken too');
   assert.deepEqual(h.told, []);
   h.answers.shift();
   await h.click('#twGenTimesNote button');

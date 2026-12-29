@@ -4,7 +4,7 @@
    system's (.ux-dialog, .ux-field, .ux-seg, .ux-choice, .chip-toggle). */
 .gen-dialog { width: min(1060px, calc(100vw - 32px)); max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); }
 .gen-dialog bdi[dir="ltr"] { white-space: nowrap; }
-.gen-dialog .ux-dialog-head { padding: 18px 24px 14px; border-bottom: 1px solid var(--line); }
+.gen-dialog .ux-dialog-head { padding-block: 18px 14px; padding-inline: 24px 20px; border-bottom: 1px solid var(--line); }
 .gen-dialog .ux-dialog-title { font-size: var(--text-lg); }
 .gen-dialog .ux-dialog-foot { padding-inline: 24px; }
 .gen-dialog .ux-dialog-body.gen-body { grid-template-columns: minmax(0, 1fr) 348px; gap: 0; padding: 0; }

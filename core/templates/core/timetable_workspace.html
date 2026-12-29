@@ -367,9 +367,9 @@ Issues tab, sections to place on the list's count, publish blockers on the Publi
               <button type="button" class="gen-link" id="twGenTimesDelete" data-tone="danger" hidden><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/></svg>{% if LANGUAGE_CODE == 'ar' %}حذف{% else %}Delete{% endif %}</button>
             </div>
           </div>
-          <p class="ux-field-hint gen-note" id="twGenTimesNote" role="status"></p>
-          {# Empty with the current generator; the page writes data-message into it with the new engine, so it is said as it appears. #}
-          <p class="ux-field-hint gen-note" id="twGenSlotsEngineNote" role="status" data-message="{% if LANGUAGE_CODE == 'ar' %}المحرك الجديد يبني على شبكته الثابتة، فيأخذ الأوقات الافتراضية فقط.{% else %}The new scheduler engine builds on its own fixed grid, so it takes the default times only.{% endif %}"></p>
+          <p class="ux-field-hint gen-note" id="twGenTimesNote"></p>
+          {# Empty with the current generator; the page writes data-message into it with the new engine. #}
+          <p class="ux-field-hint gen-note" id="twGenSlotsEngineNote" data-message="{% if LANGUAGE_CODE == 'ar' %}المحرك الجديد يبني على شبكته الثابتة، فيأخذ الأوقات الافتراضية فقط.{% else %}The new scheduler engine builds on its own fixed grid, so it takes the default times only.{% endif %}"></p>
         </fieldset>
         <fieldset class="ux-field">
           <legend class="ux-field-label">{% if LANGUAGE_CODE == 'ar' %}المحرك{% else %}Engine{% endif %}</legend>
@@ -414,6 +414,7 @@ Issues tab, sections to place on the list's count, publish blockers on the Publi
     <p class="tw-gen-error" id="twGenError" role="alert" hidden></p>
     {# "Delete these times?" and "Leave without saving?": asked here, above the buttons. #}
     <div class="gen-ask" id="twGenAsk" role="alertdialog" aria-labelledby="twGenAskText" hidden></div>
+    {# What the notes above say is spoken from here: outside the part that scrolls. #}
     <p class="visually-hidden" id="twGenTimesStatus" role="status"></p>
     <div class="ux-dialog-foot" id="twGenFoot">
       <p class="ux-dialog-foot-note gen-summary" id="twGenSummary"></p>

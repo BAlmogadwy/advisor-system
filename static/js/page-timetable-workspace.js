@@ -1173,6 +1173,7 @@ function syncGenerateDialog() {
   TW.generateTimes?.onlyDefault(scheduler);
   const note = $('twGenSlotsEngineNote');
   if (note) setText(note, scheduler ? note.dataset.message || '' : '');
+  TW.generateTimes?.tell(note?.textContent || '');
   drawGenerateSummary();
 }
 function openGenerateDialog() {

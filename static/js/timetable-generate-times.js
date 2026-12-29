@@ -296,6 +296,7 @@
         const again = el('button', { type: 'button', class: 'gen-link' }, WORDS.retry);
         again.addEventListener('click', load);
         note.replaceChildren(`${WORDS.failed} `, again);
+        tell(WORDS.failed);
       } else note.textContent = state.saved ? '' : WORDS.loading;
       drawChosen();
     }
@@ -343,7 +344,7 @@
       line.textContent = text || '';
       line.hidden = !text;
     }
-    const tell = text => { $('twGenTimesStatus').textContent = text; };
+    function tell(text) { if ($('twGenTimesStatus').textContent !== text) $('twGenTimesStatus').textContent = text; }
 
     function askDelete() {
       const now = chosen();
@@ -673,7 +674,7 @@
       values: () => (state.chosen === 'default' ? null : { slot_config: chosen().lists.slot_config, lab_slot_config: chosen().lists.lab_slot_config }),
       name: () => chosen().name,
       editing: () => Boolean(state.editing),
-      save, leave,
+      save, leave, tell,
     };
   }
 
