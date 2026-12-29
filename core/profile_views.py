@@ -12,6 +12,7 @@ from django.contrib.auth.models import User
 from django.contrib.auth.password_validation import validate_password
 from django.contrib.auth.validators import UnicodeUsernameValidator
 from django.core.exceptions import ValidationError
+from django.db.models import Q
 from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import render
 from django.views.decorators.http import require_GET, require_POST
@@ -143,7 +144,9 @@ def profile_change_username_view(request: HttpRequest) -> JsonResponse:
     if new_username.isdecimal() and Student.objects.filter(student_id=int(new_username)).exists():
         return _error(request, "This username is reserved.", "اسم المستخدم هذا محجوز.")
 
-    if User.objects.filter(username=new_username).exclude(id=user.id).exists():
+    # Nor somebody else's email: at the sign-in page that leads to their account.
+    taken = Q(username=new_username) | Q(email__iexact=new_username)
+    if User.objects.filter(taken).exclude(id=user.id).exists():
         return _error(request, "Username already taken", "اسم المستخدم مستخدم لحساب آخر.")
 
     old_username = user.username

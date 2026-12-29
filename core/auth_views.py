@@ -1,7 +1,7 @@
 import logging
 import unicodedata
 
-from django.contrib.auth import authenticate, login, logout
+from django.contrib.auth import authenticate, get_user_model, login, logout
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import redirect, render
 from django.utils.http import url_has_allowed_host_and_scheme
@@ -10,6 +10,7 @@ from django.views.decorators.http import require_http_methods, require_POST
 
 from core.services.password_limits import (
     admit,
+    could_be_email,
     password_was_right,
     refusal_text,
     remember_browser,
@@ -45,6 +46,21 @@ def _safe_login_destination(request: HttpRequest) -> str:
     return ""
 
 
+def _username_of(typed: str) -> str:
+    """The username of the account with this email, or else what was typed.
+
+    Everything after it goes by the username, so an account has one count of wrong
+    passwords however its owner signs in. The email comes before a username that looks
+    the same: people choose their own username, while only an administrator sets an
+    email. An email that two active accounts share signs in to neither.
+    """
+    if not could_be_email(typed):
+        return typed
+    accounts = get_user_model()._default_manager.filter(email__iexact=typed, is_active=True)
+    names = list(accounts.values_list("username", flat=True)[:2])
+    return names[0] if len(names) == 1 else typed
+
+
 @never_cache
 @require_http_methods(["GET", "POST"])
 def login_view(request: HttpRequest) -> HttpResponse:
@@ -76,6 +92,7 @@ def login_view(request: HttpRequest) -> HttpResponse:
         # An empty field leaves nothing to check, so it costs no try. Nor does a name
         # with a control character: no account has one, and PostgreSQL refuses a null.
         if username and password and all(unicodedata.category(c) != "Cc" for c in username):
+            username = _username_of(username)
             admission = admit(request, username)
             if admission.wait:
                 error = refusal_text(request, admission)

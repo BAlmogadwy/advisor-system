@@ -40,13 +40,13 @@ CAMPUS = "203.0.113.1"
 HOME = "198.51.100.4"
 COOKIE = "known_browser"
 
-WRONG = "Invalid username or password."
+WRONG = "Invalid username, email or password."
 WAIT = (
     "Too many wrong passwords for this account. Try again in {wait}. "
     "If you forgot it, ask the administrator for a new one."
 )
 ELSEWHERE = " If it was not you, use another connection such as mobile data."
-WRONG_AR = "اسم المستخدم أو كلمة المرور غير صحيحة."
+WRONG_AR = "اسم المستخدم أو البريد الإلكتروني أو كلمة المرور غير صحيحة."
 WAIT_AR = (
     "محاولات كثيرة بكلمة مرور خاطئة لهذا الحساب. حاول بعد {wait}. "
     "إن نسيت كلمة المرور، فاطلب من مدير النظام تعيين كلمة جديدة."

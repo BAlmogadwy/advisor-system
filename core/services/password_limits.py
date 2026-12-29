@@ -61,6 +61,12 @@ class Admission:
         return self.person == _person(user)
 
 
+def could_be_email(typed: str) -> bool:
+    """Only plain letters: about capitals such as that of the German sharp s, Python and
+    the database do not agree, and then the counts would tell which emails exist."""
+    return "@" in typed and typed.isascii()
+
+
 def admit(request: HttpRequest, username: str) -> Admission:
     """Count one try for this account from this place, unless a limit is full."""
     users = get_user_model()
@@ -69,7 +75,9 @@ def admit(request: HttpRequest, username: str) -> Admission:
         user = users._default_manager.get_by_natural_key(username)
     except users.DoesNotExist:
         # Counted like a real one, so the page does not tell which names exist.
-        person, account = "", _keyed_hash("password-username", username)
+        # The capitals of an email make no difference for a real one, so not here either.
+        name = username.upper() if could_be_email(username) else username
+        person, account = "", _keyed_hash("password-username", name)
     else:
         # With the stored hash in it a new password starts with fresh counts, however
         # it was set. The id, not the name: people can change their own username.
@@ -150,10 +158,10 @@ def refusal_text(request: HttpRequest, admission: Admission) -> str:
 
 
 def wrong_password_text(request: HttpRequest) -> str:
-    """The same for a username that nobody has."""
+    """The same for a username or an email that nobody has."""
     if _is_arabic(request):
-        return "اسم المستخدم أو كلمة المرور غير صحيحة."
-    return "Invalid username or password."
+        return "اسم المستخدم أو البريد الإلكتروني أو كلمة المرور غير صحيحة."
+    return "Invalid username, email or password."
 
 
 def _is_arabic(request: HttpRequest) -> bool:

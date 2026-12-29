@@ -17,6 +17,14 @@ and how each change was checked. How a change gets online is in
   workspace pages put the number first in about 45 places, and the word then had the wrong form for
   most numbers. The English pages are unchanged.
 
+### Signing in
+
+- **Staff sign in with their username or their email** (#468). The sign-in page takes either, with the
+  same password; capital letters in the email do not matter. The email is the one on the
+  account, which only an administrator sets. Wrong passwords are counted together, whichever of
+  the two was typed. An email that two active accounts share opens neither of them, and nobody
+  can choose somebody else's email as their own username. Students still sign in with a code.
+
 ## 29 December 2026
 
 All of this is online since release **C1229** (29 December 2026, commit `a0034df6`, last
