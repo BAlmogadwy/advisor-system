@@ -236,7 +236,7 @@ def _seats_figure(courses: Sequence[Course], label: str, language: str) -> Row:
     sections = sum(n > 0 for n in known)
     counted = copy.in_sections(sections, language)
     if not sections:
-        note = t["short_known"] if unknown else ""
+        note = t["short_known"] if unknown else t["short_none"]
     else:
         key = "short_note_known" if unknown else "short_note"
         note = copy.text(key, language, sections=counted)

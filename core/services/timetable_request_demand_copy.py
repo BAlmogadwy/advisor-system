@@ -77,7 +77,10 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     "long_note": ("the oldest came {ago}", "أقدمها وصل {ago}"),
     "short_ours": ("Seats short in our courses", "مقاعد ناقصة في مقرراتنا"),
     "short_theirs": ("Seats short in its courses", "مقاعد ناقصة في مقرراته"),
-    "short_note": ("in {sections}", "في {sections}"),
+    # The two figures of a seat stand side by side: the one counts those who ask in a request, the
+    # other those who could not even do that. Their notes say so.
+    "short_note": ("in {sections}, for open requests", "في {sections}، للطلبات المفتوحة"),
+    "short_none": ("for open requests", "للطلبات المفتوحة"),
     "short_note_known": (
         "in {sections}, where the numbers are known",
         "في {sections}، حيث تتوفر الأرقام",
@@ -97,7 +100,7 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     # Students who need a course, and ask for it in no request because it has no seat for them
     "needing_ours": ("Find no seat in our courses", "لم يجدوا مقعدًا في مقرراتنا"),
     "needing_theirs": ("Find no seat in its courses", "لم يجدوا مقعدًا في مقرراته"),
-    "needing_note": ("in {courses}", "في {courses}"),
+    "needing_note": ("in {courses}, without an open request", "في {courses}، دون طلب مفتوح"),
     "needing_means": (
         "Find no seat: students who said that they need the course, or were told that the section"
         " is full, and have no open request for it.",
@@ -142,16 +145,16 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     "courses_college": ("Asked for most in the college", "الأكثر طلبًا في الكلية"),
     "courses_departments": ("Asked for most in these departments", "الأكثر طلبًا في هذه الأقسام"),
     "course_most": (
-        "{course} is asked for most: {students}.",
-        "الأكثر طلبًا {course}: {students}.",
+        "Most in open requests: {course}, {students}.",
+        "أكبر عدد في الطلبات المفتوحة: {course}، {students}.",
     ),
     "course_most_from": (
-        "{course} is asked for most: {students} from {departments}.",
-        "الأكثر طلبًا {course}: {students} من {departments}.",
+        "Most in open requests: {course}, {students} from {departments}.",
+        "أكبر عدد في الطلبات المفتوحة: {course}، {students} من {departments}.",
     ),
     "course_most_final": (
-        "{course} is asked for most: {students}, {final} of them in their final term.",
-        "الأكثر طلبًا {course}: {students}، منهم {final} في الفصل الأخير.",
+        "Most in open requests: {course}, {students}, {final} of them in their final term.",
+        "أكبر عدد في الطلبات المفتوحة: {course}، {students}، منهم {final} في الفصل الأخير.",
     ),
     "courses_note": (
         "Students of every department are counted here, because they share the seats.",

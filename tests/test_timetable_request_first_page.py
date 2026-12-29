@@ -180,7 +180,7 @@ def test_the_numbers_of_a_head_as_somebody_counted_them(sent):
         "long": ("2", "the oldest came 5 days ago", f"{of_ours}&long=1"),
         "short": ("4", "in 2 sections, where the numbers are known", f"{SUMS}#rqdCourses"),
         # Student 6 was told that the section is full, and stands in no request that is open.
-        "needing": ("1", "in 1 course", f"{SUMS}#rqdCourses"),
+        "needing": ("1", "in 1 course, without an open request", f"{SUMS}#rqdCourses"),
     }
     assert list(figures(found)) == KEYS
     assert "Our students waiting" in found.words and "Seats short in our courses" in found.words
@@ -264,7 +264,7 @@ def test_a_number_of_nobody_opens_nothing(advisors):
         "waiting": ("1", "of 1 request this term", f"{LIST}?tab=open&department=CS"),
         "final": ("0", "among those waiting", ""),
         "long": ("0", "the oldest came today", ""),
-        "short": ("0", "", ""),
+        "short": ("0", "for open requests", ""),
         "needing": ("0", "", ""),
     }
 
@@ -307,7 +307,7 @@ def test_the_most_is_the_most_of_the_page_of_sums_and_one_side_is_named_for_a_ne
     assert says(band(head()), "dccAsksFirst") == line
     # As many as CS323: neither is the most. One more: all of it is on the side of the men.
     for number, line in (
-        (24, "CS323 is asked for most: 6 students from 3 departments."),
+        (24, "Most in open requests: CS323, 6 students from 3 departments."),
         (25, "Most seats short: CS211 (men), 5 seats in 1 section."),
     ):
         student(NO + number)
@@ -325,11 +325,11 @@ def test_two_courses_that_need_as_many_seats_leave_the_line_to_the_one_asked_for
             send(sid, add("CS211", f"{side}2"))
     # 1, 2, 4, 8 and 9 want into CS323, and 3 to another section of it.
     assert says(band(head()), "dccAsksFirst") == (
-        "CS323 is asked for most: 6 students from 3 departments."
+        "Most in open requests: CS323, 6 students from 3 departments."
     )
     # Over several departments the final term is told, as on their page of sums.
     assert says(band(vice_dean()), "dccAsksFirst") == (
-        "CS323 is asked for most: 6 students, 2 of them in their final term."
+        "Most in open requests: CS323, 6 students, 2 of them in their final term."
     )
 
 
@@ -394,7 +394,7 @@ def test_without_seat_numbers_the_way_to_them_is_shown_to_whoever_can_go_it(sent
         assert says(found, "dccAsksSeats") == unknown
         assert UPLOAD not in found.links.values()
         # Without a number the line above it names the course asked for most.
-        assert says(found, "dccAsksFirst").startswith("CS323 is asked for most: 6 students")
+        assert says(found, "dccAsksFirst").startswith("Most in open requests: CS323, 6 students")
     superuser = tr.client_of(User.objects.get(username="the-superuser"))
     assert says(band(superuser), "dccAsksSeats") == f"{unknown} Upload it"
     assert band(superuser).links["Upload it"] == UPLOAD

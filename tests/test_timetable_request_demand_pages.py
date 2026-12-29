@@ -181,7 +181,7 @@ def test_the_page_of_a_head_as_somebody_counted_it(sent):
         # M1: 1, 2 and 8 want in, 3 leaves, none is free. F1: 4 and 9 want in, none is free.
         "short": ("4", "in 2 sections, where the numbers are known"),
         # Student 6 was told that the section of CS211 is full.
-        "needing": ("1", "in 1 course"),
+        "needing": ("1", "in 1 course, without an open request"),
     }
     assert page.cells("rqdCourses") == [
         [
@@ -194,7 +194,7 @@ def test_the_page_of_a_head_as_somebody_counted_it(sent):
         # Nobody in their final term is a number; the seats of a section without any are not known.
         ["CS211 CS211 IN THE PLAN", "1 (Not in the course yet: 1)", "0", "–", "1"],
     ]
-    assert "CS323 is asked for most: 6 students from 3 departments." in page.root.words
+    assert "Most in open requests: CS323, 6 students from 3 departments." in page.root.words
     # Somebody with one department has nowhere to go back to.
     assert "All departments" not in page.root.links
     # The most wanted course is the one that stands open.
@@ -307,7 +307,7 @@ def test_whoever_has_one_side_of_the_college_reads_that_side_alone(sent):
     assert "Computer Science (women) ·" in page.root.words
     # Of the college, student 4 is theirs and student 9 asks for their course.
     assert page.figures["waiting"] == ("1", "of 1 request this term")
-    assert page.figures["short"] == ("2", "in 1 section")
+    assert page.figures["short"] == ("2", "in 1 section, for open requests")
     assert [row[0] for row in page.cells("rqdCourses")] == ["CS323 ALGORITHMS"]
     assert page.cells("rqdCourseName") == [["F1 Sun 10:00–10:50", "2", "0", "25 of 25", "2"]]
     assert [one.words for one in page.part("rqdCourse").all("li")] == [
@@ -406,7 +406,7 @@ def test_the_page_of_the_college_as_somebody_counted_it(sent):
         "final": ("2", "among those waiting"),
         "long": ("3", "the oldest came 5 days ago"),
         "short": ("4", "in 2 sections, where the numbers are known"),
-        "needing": ("1", "in 1 course"),
+        "needing": ("1", "in 1 course, without an open request"),
     }
     assert page.cells("rqdDepartments") == [
         [
@@ -437,7 +437,10 @@ def test_the_page_of_the_college_as_somebody_counted_it(sent):
         ["CS211 CS211 IN THE PLAN", "1 (Not in the course yet: 1)"],
         ["IS301 IS301 IN THE PLAN", "1 (Not in the course yet: 1)"],
     ]
-    assert "CS323 is asked for most: 6 students, 2 of them in their final term." in page.root.words
+    assert (
+        "Most in open requests: CS323, 6 students, 2 of them in their final term."
+        in page.root.words
+    )
     outside = page.section_of("rqdOutside")
     assert [one.words for one in outside.all("li")] == ["MATH101 MATH101 IN THE PLAN 1"]
     assert outside.links == {"MATH101": f"{LIST}?tab=open&course=MATH101"}
@@ -574,7 +577,7 @@ def test_a_head_reads_who_finds_no_seat(seatless):
 
     # In CS340 there is a seat for 20, and for 21 to 25 none; in CS323 none for 21, who is one
     # student all the same; and 6 was told that the section of CS211 is full.
-    assert page.figures["needing"] == ("6", "in 3 courses")
+    assert page.figures["needing"] == ("6", "in 3 courses, without an open request")
     # They are not among those who ask.
     assert page.figures["waiting"] == ("6", "of 8 requests this term, 1 withdrawn")
     rows = {row[0].split()[0]: [row[1][0], *row[2:]] for row in page.cells("rqdCourses")}
@@ -585,7 +588,7 @@ def test_a_head_reads_who_finds_no_seat(seatless):
     }
     # The one with the most who ask or find no seat stands first.
     assert list(rows) == ["CS323", "CS340", "CS211"]
-    assert "CS323 is asked for most: 6 students from 3 departments." in page.root.words
+    assert "Most in open requests: CS323, 6 students from 3 departments." in page.root.words
     assert page.says("rqdNeeded") == "Most without a seat: CS340, 5 students."
     assert page.part("rqdNeeded").links == {"CS340": f"{SUMS}?department=CS&course=CS340#rqdCourse"}
     assert page.root.words.count("Find no seat: students who said that they need the course") == 1
@@ -618,7 +621,7 @@ def test_a_head_reads_who_finds_no_seat(seatless):
 def test_the_college_reads_it_department_by_department(seatless):
     page = read(vice_dean())
     # Of MATH101 and MATH999 more would find no seat, where another college teaches.
-    assert page.figures["needing"] == ("7", "in 4 courses")
+    assert page.figures["needing"] == ("7", "in 4 courses, without an open request")
     assert page.part("rqdFigures").all("dt")[-1].words == "Find no seat in our courses"
     names = [row[0] for row in page.cells("rqdDepartments")]
     assert names[:3] == [
@@ -642,7 +645,7 @@ def test_the_college_reads_it_department_by_department(seatless):
     assert outside.links == {"MATH101": f"{LIST}?tab=open&course=MATH101"}
 
     one = read(vice_dean(), department="CS")
-    assert one.figures["needing"] == ("6", "in 3 courses")
+    assert one.figures["needing"] == ("6", "in 3 courses, without an open request")
     assert one.part("rqdFigures").all("dt")[-1].words == "Find no seat in its courses"
 
 
@@ -662,10 +665,10 @@ def test_a_department_reads_what_its_own_students_need_elsewhere(seatless):
 
 def test_whoever_has_one_side_reads_who_finds_no_seat_there(seatless):
     page = read(head("F"))
-    assert page.figures["needing"] == ("4", "in 2 courses")
+    assert page.figures["needing"] == ("4", "in 2 courses, without an open request")
     assert page.says("rqdNeeded") == "Most without a seat: CS340 (women), 4 students."
     page = read(vice_dean("M"))
-    assert page.figures["needing"] == ("3", "in 3 courses")
+    assert page.figures["needing"] == ("3", "in 3 courses, without an open request")
     assert page.part("rqdNeeded") is None
     assert the_others(page) == [
         "MATH101 MATH101 IN THE PLAN Find no seat: 1 1",
@@ -673,7 +676,10 @@ def test_whoever_has_one_side_reads_who_finds_no_seat_there(seatless):
     ]
     # Their own students of one programme, and everybody who needs a course of the department.
     one = somebody("both", role("general_advisor", of("IS"), of("CS", "M")))
-    assert read(one, department="CS").figures["needing"] == ("2", "in 2 courses")
+    assert read(one, department="CS").figures["needing"] == (
+        "2",
+        "in 2 courses, without an open request",
+    )
     assert the_others(read(one)) == [
         "MATH101 MATH101 IN THE PLAN 1",
         "MATH999 MATH999 IN THE PLAN Find no seat: 1 0",
@@ -684,9 +690,14 @@ def test_with_no_request_at_all_the_page_still_says_who_finds_no_seat(seatless):
     TimetableRequest.objects.all().delete()
     page = read(head())
     assert page.part("rqdNothing") is None
-    assert page.figures["waiting"][0] == "0" and page.figures["needing"] == ("5", "in 2 courses")
+    assert page.figures["waiting"][0] == "0" and page.figures["needing"] == (
+        "5",
+        "in 2 courses, without an open request",
+    )
     assert page.says("rqdCourseName") == "CS340 CS340 IN THE PLAN"
-    assert "asked for most" not in page.root.words and "No request is open." in page.root.words
+    assert (
+        "Most in open requests" not in page.root.words and "No request is open." in page.root.words
+    )
     # A department whose own courses nobody needs, and whose students need others.
     page = read(somebody("aids", role("head", of("AIDS"))))
     assert page.part("rqdNothing") is None and len(the_others(page)) == 3
@@ -701,7 +712,7 @@ def test_the_course_asked_for_most_is_named_where_more_find_no_seat_in_another(s
         need(NO + number, "CS340")
     page = read(head())
     assert [row[0].split()[0] for row in page.cells("rqdCourses")] == ["CS340", "CS323", "CS211"]
-    assert "CS323 is asked for most: 6 students from 3 departments." in page.root.words
+    assert "Most in open requests: CS323, 6 students from 3 departments." in page.root.words
     assert page.says("rqdNeeded") == "Most without a seat: CS340 (women), 8 students."
 
 
@@ -719,7 +730,7 @@ def test_more_groups_than_there_is_room_for(advisors):
 
 def test_who_finds_no_seat_in_arabic(seatless):
     page = read(head(), "ar", course="CS340")
-    assert page.figures["needing"] == ("6", "في 3 مقررات")
+    assert page.figures["needing"] == ("6", "في 3 مقررات، دون طلب مفتوح")
     assert page.cells("rqdSeatless") == [
         ["CS (الطالبات)", "3", "1", "المقاعد الشاغرة أقل من عددهم"],
         ["CS (الطلاب)", "1", "0", "كل الشعب المتاحة لهم ممتلئة"],
@@ -826,7 +837,7 @@ def test_nobody_stands_first_among_equals(sent):
         send(NO + number, add(code, "M1"))
     page = read(head())
     assert [row[0].split()[0] for row in page.cells("rqdCourses")] == ["CS211", "CS323"]
-    assert "is asked for most" not in page.root.words
+    assert "Most in open requests" not in page.root.words
 
 
 def test_a_department_that_is_no_more_is_shown_only_while_somebody_waits_there(sent):
@@ -928,7 +939,7 @@ def test_students_of_no_department_have_a_row_of_their_own(sent):
     assert sum(int(row[1]) for row in rows) == int(page.figures["waiting"][0]) == 9
     assert "Computer Science has the most waiting: 6 students." in page.root.words
     # It is no department to be named among those that ask, or as the one with the most.
-    assert "CS323 is asked for most: 7 students from 3 departments." in read(head()).root.words
+    assert "Most in open requests: CS323, 7 students from 3 departments." in read(head()).root.words
     for number in range(40, 46):
         student(NO + number, "XYZ")
         send(NO + number, add("CS323", "M1", **ALGORITHMS))
@@ -984,7 +995,7 @@ def test_when_every_request_was_taken_back(advisors):
         "waiting": ("0", "of 1 request this term, 1 withdrawn"),
         "final": ("0", ""),
         "long": ("0", ""),
-        "short": ("0", ""),
+        "short": ("0", "for open requests"),
         "needing": ("0", ""),
     }
     assert "None of these courses is asked for now." in page.root.words
@@ -1016,7 +1027,7 @@ def test_without_the_colleges_page_no_seat_number_is_made_up(sent):
         (
             (25, 24),
             "Asked for by 3 students. 1 more seat would give everybody the section they want.",
-            ("1", "in 1 section"),
+            ("1", "in 1 section, for open requests"),
         ),
         (
             (None, None),
@@ -1043,7 +1054,10 @@ def test_a_course_says_whether_the_seats_are_enough(advisors, second, says, shor
         if second[0]
         else "Asked for by 3 students. The seats are enough where the numbers are known."
     )
-    assert page.figures["short"] == ("0", "" if second[0] else "where the numbers are known")
+    assert page.figures["short"] == (
+        "0",
+        "for open requests" if second[0] else "where the numbers are known",
+    )
 
 
 def test_a_section_that_students_only_leave_is_not_asked_for(advisors):
@@ -1054,7 +1068,7 @@ def test_a_section_that_students_only_leave_is_not_asked_for(advisors):
     page = read(head())
     assert [row[0].split()[0] for row in page.cells("rqdCourseName")] == ["M1"]
     # That its numbers are not known takes nothing from what is said of the others.
-    assert page.figures["short"] == ("0", "")
+    assert page.figures["short"] == ("0", "for open requests")
     assert "Asked for by 1 student, and the seats there are enough." in page.root.words
     assert "Sections that students only want to leave: M2 (1)" in page.root.words
 
@@ -1098,7 +1112,7 @@ def test_a_section_without_a_seat_and_one_that_is_closed(sent):
     # No seat can be added to a section that is gone.
     assert page.figures["short"] == ("3", "in 2 sections, where the numbers are known")
     TermSection.objects.filter(course_key="CS211").update(available_capacity=5, registered_count=1)
-    assert read(head()).figures["short"] == ("3", "in 2 sections")
+    assert read(head()).figures["short"] == ("3", "in 2 sections, for open requests")
     # More than its limit are in it: the bar ends where it ends.
     TermSection.objects.filter(course_key="CS323", section="M1").update(registered_count=30)
     page = read(head())
