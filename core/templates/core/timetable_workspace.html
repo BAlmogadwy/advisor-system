@@ -10,7 +10,7 @@
 {% block content_fill %} data-fill="viewport"{% endblock %}
 
 {% block extra_css %}
-  <link href="{% static 'css/timetable-workspace.css' %}?v=38" rel="stylesheet">
+  <link href="{% static 'css/timetable-workspace.css' %}?v=39" rel="stylesheet">
   <link href="{% static 'css/timetable-meeting-policy.css' %}?v=4" rel="stylesheet">
   <link href="{% static 'css/timetable-own-time.css' %}?v=1" rel="stylesheet">
   <link href="{% static 'css/timetable-generate-times.css' %}?v=1" rel="stylesheet">
@@ -370,7 +370,7 @@ Issues tab, sections to place on the list's count, publish blockers on the Publi
           <p class="ux-field-hint gen-note" id="twGenTimesNote"></p>
           {# Empty with the current generator; the page writes data-message into it with the new engine. #}
           <p class="ux-field-hint gen-note" id="twGenSlotsEngineNote" data-message="{% if LANGUAGE_CODE == 'ar' %}المحرك الجديد يبني على شبكته الثابتة، فيأخذ الأوقات الافتراضية فقط.{% else %}The new scheduler engine builds on its own fixed grid, so it takes the default times only.{% endif %}"></p>
-        </fieldset>
+        </fieldset>{% if not classic_engine_only %}
         <fieldset class="ux-field">
           <legend class="ux-field-label">{% if LANGUAGE_CODE == 'ar' %}المحرك{% else %}Engine{% endif %}</legend>
           <div class="ux-choice-grid">
@@ -383,7 +383,7 @@ Issues tab, sections to place on the list's count, publish blockers on the Publi
               <span class="ux-choice-desc">{% if LANGUAGE_CODE == 'ar' %}يضيف القاعات وتأكيد تعيين الطلاب، لشعبة واحدة (M أو F){% else %}Adds rooms and confirmed student seating, for one section (M or F){% endif %}</span>
             </label>
           </div>
-        </fieldset>
+        </fieldset>{% endif %}
       </div>
       {# The editor of one list of times; timetable-generate-times.js draws its rows. #}
       <div class="gen-form" id="twGenEdit" hidden>
@@ -662,9 +662,9 @@ Issues tab, sections to place on the list's count, publish blockers on the Publi
 <script src="{% static 'js/timetable-request-failure.js' %}?v=2"></script>
 <script src="{% static 'js/timetable-meeting-policy.js' %}?v=5"></script>
 <script src="{% static 'js/timetable-slot-config.js' %}?v=6"></script>
-<script src="{% static 'js/timetable-section-teacher.js' %}?v=3"></script>
+<script src="{% static 'js/timetable-section-teacher.js' %}?v=4"></script>
 <script src="{% static 'js/timetable-programme-mark.js' %}?v=3"></script>
-<script src="{% static 'js/timetable-said.js' %}?v=2"></script>
+<script src="{% static 'js/timetable-said.js' %}?v=3"></script>
 <script src="{% static 'js/timetable-room-choice.js' %}?v=2"></script>
 <script src="{% static 'js/timetable-hotspots.js' %}?v=1"></script>
 <script src="{% static 'js/timetable-course-editor.js' %}?v=5"></script>
@@ -672,6 +672,6 @@ Issues tab, sections to place on the list's count, publish blockers on the Publi
 <script src="{% static 'js/timetable-group-week.js' %}?v=3"></script>
 <script src="{% static 'js/timetable-own-time.js' %}?v=1"></script>
 <script src="{% static 'js/timetable-generate-times.js' %}?v=1"></script>
-<script src="{% static 'js/page-timetable-workspace.js' %}?v=99"></script>
+<script src="{% static 'js/page-timetable-workspace.js' %}?v=100"></script>
 <script src="{% static 'js/timetable-workspace-panes.js' %}?v=2"></script>
 {% endblock %}

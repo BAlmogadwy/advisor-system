@@ -59,6 +59,7 @@ from core.services.timetable_pr4_instructor import (
     is_instructor_daily_cap_enabled,
 )
 from core.services.timetable_run_seed import seed_for
+from core.services.timetable_section_holders import may_meet
 from core.services.timetable_solver_codes import CPSAT_IMPROVED, is_stage_trace_enabled
 from core.services.timetable_stage_telemetry import (
     is_stage_telemetry_enabled,
@@ -430,6 +431,8 @@ def polish_scenario_with_cpsat(
             for ib in range(ia + 1, len(indices)):
                 i_a = indices[ia]
                 i_b = indices[ib]
+                if may_meet(sections_to_polish[i_a].section_id, sections_to_polish[i_b].section_id):
+                    continue  # two teachers (same-time rule in force)
                 for m_a in range(len(sec_durations[i_a])):
                     for m_b in range(len(sec_durations[i_b])):
                         opts_a = sec_options[i_a][m_a]
@@ -451,6 +454,8 @@ def polish_scenario_with_cpsat(
         for i_a, sec_a in enumerate(sections_to_polish):
             if sec_a.course_code != fixed_sec.course_code:
                 continue
+            if may_meet(sec_a.section_id, fixed_sec.section_id):
+                continue  # two teachers (same-time rule in force)
             for m_a in range(len(sec_durations[i_a])):
                 opts_a = sec_options[i_a][m_a]
                 for fixed_meeting in fixed_sec.meetings:

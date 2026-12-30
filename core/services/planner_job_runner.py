@@ -43,7 +43,11 @@ from core.services.access.targets import timetable
 from core.services.access.write_guard import REVOKED, AccessRevoked, confirm
 from core.services.job_runtime import HOLDER_PLANNER, SolverBusy, shutting_down, solver_slot
 from core.services.section_names import keeping_section_names
-from core.services.timetable_flags import is_one_teacher_active
+from core.services.timetable_flags import (
+    SCHEDULER_NOT_WITH_SAME_TIME,
+    is_one_teacher_active,
+    is_same_time_teachers_active,
+)
 from core.services.timetable_run_seed import parse_run_seed, resolve_run_seed, seeded_timetable_run
 
 logger = logging.getLogger(__name__)
@@ -561,6 +565,8 @@ def _execute_engine(job, progress=None):
         # planner never carries the dependency: if the subsystem is broken or
         # absent, every existing mode above still runs untouched, and this
         # one fails as a failed job rather than as an import error.
+        if is_same_time_teachers_active():  # queued before the rule was switched on
+            raise ValueError(SCHEDULER_NOT_WITH_SAME_TIME)
         from scheduler.bridge import build_into_scenario
 
         p = job.params or {}

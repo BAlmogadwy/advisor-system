@@ -436,6 +436,7 @@ const SERVER_SAID_AR = {
   'Cannot rebuild a scenario with physical section copies on another scenario; resolve shared section ownership first.':
     'لا يمكن إعادة بناء هذا السيناريو: بعض شعبه موضوعة في سيناريو آخر أيضاً. حدّد أولاً أي سيناريو يملك هذه الشعب المشتركة.',
   'The new scheduler engine builds on its own fixed grid: custom time slots need the current generator.': 'للمحرك الجديد أوقاته الثابتة؛ استخدم المولّد الحالي مع الأوقات المخصصة.',
+  'The new scheduler engine does not know which sections of a course may be at the same time: use the current generator.': 'لا يعرف المحرك الجديد أي شعب المقرر يجوز أن تكون في وقت واحد: استخدم المولّد الحالي.',
   "Choose M or F for the scheduler's single-gender timetable.": `اختر ${ltrIsolate('M')} أو ${ltrIsolate('F')}؛ جدول المحرك الجديد لشطر واحد.`,
   'Scheduler requires 1-8 runs, positive finite search/confirmation budgets, and clash_tolerance between 0 and 1.': 'إعدادات المحرك الجديد غير صالحة.',
   'This scenario has no columns to block': 'لا أعمدة أوقات في هذا السيناريو لحجبها', 'start must be a column start of this scenario': 'الوقت ليس بداية عمود في هذا السيناريو',
@@ -546,6 +547,7 @@ const SERVER_SAID_PATTERNS_AR = [
   [/^Board '(.*)': (\d+) sections without rooms$/, (board, n) => `اللوحة «${saidName(board)}»، لقاءات بلا قاعة: ${n}`],
   [/^Board '(.*)': (\d+) warnings$/, (board, n) => `اللوحة «${saidName(board)}»، التحذيرات: ${n}`],
   [/^Board “(.*)”: (\d+) meeting\(s\) outside the teacher’s teaching times\.$/, (board, n) => `اللوحة «${saidName(board)}»، لقاءات خارج أوقات تدريس المدرس: ${n}`],
+  [/^(\S+): (\d+) more teacher\(s\) needed than one for each two sections without a teacher$/, (code, n) => `${ltrIsolate(code)}، مدرّسون مطلوبون أكثر من مدرّس لكل شعبتين بلا مدرّس: ${n}`],
   [/^(\d+) cross-board conflicts with (\d+)\+ shared students$/, (n, shared) => `تداخلات بين اللوحات، يشترك في كل منها ${shared} طالباً أو أكثر: ${n}`],
   [/^English access: (.+) × (.+): (\d+) students? who needs? both cannot take both$/, (english, course, n) => (
     `إتاحة الإنجليزية: ${repairCode(english)} × ${repairCode(course)}: ${pluralAr(Number(n), {

@@ -78,6 +78,7 @@ from __future__ import annotations
 
 import logging
 from collections import defaultdict
+from collections.abc import Iterable
 from itertools import islice, product
 from operator import itemgetter
 
@@ -99,6 +100,7 @@ from core.services.timetable_flags import (
 )
 from core.services.timetable_pr4_instructor import is_instructor_gap_penalty_enabled
 from core.services.timetable_same_course import (
+    SameCourseMeetingWindow,
     make_meeting_window,
     same_course_section_spread_penalty,
 )
@@ -1529,15 +1531,22 @@ def _compute_same_course_section_spread(
     Expressed in "minutes-equivalent" so the result can be folded into
     ``total_gap_minutes`` without changing the tuple shape.
     """
-    by_course = defaultdict(list)
-    for sec in sections_by_id.values():
+    return same_course_section_spread_penalty(same_course_windows(sections_by_id.values()))
+
+
+def same_course_windows(
+    sections: Iterable[SectionState],
+) -> dict[str, list[list[SameCourseMeetingWindow]]]:
+    """The meetings of each section, by course, as ``timetable_same_course`` reads them."""
+    by_course: dict[str, list[list[SameCourseMeetingWindow]]] = defaultdict(list)
+    for sec in sections:
         by_course[sec.course_code].append(
             [
                 make_meeting_window(sec.course_code, m.day, m.start_min, m.end_min, sec.section_id)
                 for m in sec.meetings
             ]
         )
-    return same_course_section_spread_penalty(by_course)
+    return by_course
 
 
 # ── Objective tuple layouts ──────────────────────────────────────────────

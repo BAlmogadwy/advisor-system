@@ -1041,7 +1041,10 @@ def enforce_english_access_after_build(scenario_id: int, result: dict) -> dict[s
     not touched."""
     if not is_english_access_rule_enabled():
         return None
-    report = repair_english_access(scenario_id, mode="current")
+    from core.services.section_teacher_assignment import board_holders_scope
+
+    with board_holders_scope(scenario_id):  # the build's own scope is closed by now
+        report = repair_english_access(scenario_id, mode="current")
     if report.get("ran") or report.get("stop_reason") == "error":
         # Attached only when the pass did something (or failed), so a build with
         # nothing English to repair keeps its result exactly as before.

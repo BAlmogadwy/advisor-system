@@ -281,6 +281,13 @@ def _times(slots: frozenset[tuple]) -> frozenset[tuple]:
 
 def measure_board(scenario_id: int) -> dict[str, Any]:
     """Measure the stored board with the project's own evaluators (None where unreadable)."""
+    from core.services.section_teacher_assignment import board_holders_scope
+
+    with board_holders_scope(scenario_id):  # scored as a run scores it
+        return _measure_board(scenario_id)
+
+
+def _measure_board(scenario_id: int) -> dict[str, Any]:
     from core.services.timetable_candidate_eval import evaluate_generated_timetable_candidate
     from core.services.timetable_flags import is_tiered_objective_enabled
     from core.services.timetable_optimizer_v2 import (

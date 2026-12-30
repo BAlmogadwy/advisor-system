@@ -145,6 +145,15 @@ planner charges clashes and the daily cap to that teacher only.
   session, no teacher's days rising (a swap buys students nothing, so no teacher gives up a
   day for another's day off), and a no-worse (teachers with no day off, idle net of
   allowances, days, idle); refused re-picks report `reason="day_off_policy"`.
+- **With the same-time rule** (`TIMETABLE_SAME_TIME_TEACHERS`, see
+  `TIMETABLE-CONSTRAINTS.md` §1.5) two sections of a course may stand at one time when
+  different people teach them. The solve starts with one more stage: as few sections of one
+  person at one time as the week allows. When the teachers in force have such a pair already
+  (a move by hand made it), no section loses its teacher for it: the first stage only adds
+  none, and a stage after the idle time clears those that cost nothing. A section that no
+  name fits any more stays "to be decided" (reason `same_time`). The pairs of supposed
+  teachers are kept with the map while a run works with it, and worked out again on the
+  finished week.
 - **Link edits.** Adding, removing or deactivating a link writes nothing: a stored row that no
   longer holds is ignored when the map is read, and the section gets a teacher it can have.
 - **Display.** The drawer shows the section's teacher (or "to be decided" with the reason); the

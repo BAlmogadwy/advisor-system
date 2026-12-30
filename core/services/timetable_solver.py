@@ -82,7 +82,14 @@ from core.services.timetable_same_course import (
     SAME_COURSE_MISSING_ADJACENT_PAIR_PENALTY,
     SAME_COURSE_OVERLAP_PENALTY,
     is_back_to_back_gap,
+    make_meeting_window,
+    meeting_distance,
     same_day_gap_penalty,
+)
+from core.services.timetable_section_holders import (
+    SectionHolders,
+    holders_in_force,
+    may_meet,
 )
 from core.services.timetable_work_budget import deterministic_limit, record_cpsat_stop
 
@@ -549,6 +556,106 @@ def _same_course_option_penalty(option_a: tuple, option_b: tuple) -> int:
     return 0 if is_back_to_back_gap(gap) else same_day_gap_penalty(gap)
 
 
+def _section_id(sec: dict) -> str:
+    """The V2 section id of a section of the model."""
+    return f"{sec['code']}_{sec['label']}"
+
+
+#: With the same-time rule in force: what two sections of different people at one
+#: time cost. Small, so they meet when it makes the better week, not by accident.
+SAME_TIME_PRICE = 30
+
+
+def _forbid_same_course_overlaps(
+    model: cp_model.CpModel, assign: list, sec_options: list, sections: list[dict]
+) -> None:
+    """HARD: two sections of one course never overlap (the ENG intensive policy
+    fixes its own week), except, with the same-time rule in force, the sections
+    of different people."""
+    by_course: dict[str, list[int]] = defaultdict(list)
+    for i, sec in enumerate(sections):
+        if sec.get("meeting_policy") is None:
+            by_course[sec["code"]].append(i)
+
+    for indices in by_course.values():
+        for a_pos in range(len(indices)):
+            for b_pos in range(a_pos + 1, len(indices)):
+                i_a, i_b = indices[a_pos], indices[b_pos]
+                if may_meet(_section_id(sections[i_a]), _section_id(sections[i_b])):
+                    continue
+                for m_a in range(len(sections[i_a]["pattern"])):
+                    for m_b in range(len(sections[i_b]["pattern"])):
+                        for oa, opt_a in enumerate(sec_options[i_a][m_a]):
+                            for ob, opt_b in enumerate(sec_options[i_b][m_b]):
+                                if opt_a[5] & opt_b[5]:
+                                    model.add(assign[i_a][m_a][oa] + assign[i_b][m_b][ob] <= 1)
+
+
+def _add_same_person_adjacency_penalties(
+    model: cp_model.CpModel,
+    penalties: list,
+    assign: list,
+    sec_options: list,
+    sections: list[dict],
+    holders: SectionHolders,
+) -> None:
+    """:func:`_add_same_course_adjacency_penalties` under the same-time rule: the
+    sections of one person want to stand back to back (at least one pair of them),
+    two sections of different people only pay a little for standing at one time."""
+    by_course: dict[str, list[int]] = defaultdict(list)
+    for idx, sec in enumerate(sections):
+        if sec.get("meeting_policy") is None:
+            by_course[sec["code"]].append(idx)
+
+    for indices in by_course.values():
+        adjacent_pairs: dict[object, list] = defaultdict(list)  # person -> pairs of his
+        for pos_a, i_a in enumerate(indices):
+            for i_b in indices[pos_a + 1 :]:
+                id_a, id_b = _section_id(sections[i_a]), _section_id(sections[i_b])
+                together = holders.one_person(id_a, id_b)
+                if not together and not holders.may_meet(id_a, id_b):
+                    continue
+                adjacent_terms = []
+                for m_a, options_a in enumerate(sec_options[i_a]):
+                    for m_b, options_b in enumerate(sec_options[i_b]):
+                        for o_a, opt_a in enumerate(options_a):
+                            for o_b, opt_b in enumerate(options_b):
+                                if together:
+                                    price, adjacent = meeting_distance(
+                                        make_meeting_window(
+                                            "", opt_a[0], opt_a[6], _option_end_min(opt_a), id_a
+                                        ),
+                                        make_meeting_window(
+                                            "", opt_b[0], opt_b[6], _option_end_min(opt_b), id_b
+                                        ),
+                                        holders,
+                                    )
+                                elif opt_a[5] & opt_b[5]:
+                                    price, adjacent = SAME_TIME_PRICE, False
+                                else:
+                                    continue
+                                both = model.new_bool_var(
+                                    f"same_course_{i_a}_{m_a}_{o_a}_{i_b}_{m_b}_{o_b}"
+                                )
+                                model.add(assign[i_a][m_a][o_a] + assign[i_b][m_b][o_b] - 1 <= both)
+                                if adjacent:
+                                    model.add(both <= assign[i_a][m_a][o_a])
+                                    model.add(both <= assign[i_b][m_b][o_b])
+                                    adjacent_terms.append(both)
+                                if price:
+                                    penalties.append(both * price)
+                if together:
+                    pair_adjacent = model.new_bool_var(f"same_course_pair_adjacent_{i_a}_{i_b}")
+                    model.add_max_equality(pair_adjacent, [*adjacent_terms, 0])
+                    for person in holders.team[id_a] & holders.team[id_b]:
+                        adjacent_pairs[person].append(pair_adjacent)
+
+        for number, pairs in enumerate(adjacent_pairs.values()):
+            has_pair = model.new_bool_var(f"same_person_pair_{indices[0]}_{number}")
+            model.add_max_equality(has_pair, pairs)
+            penalties.append((1 - has_pair) * SAME_COURSE_MISSING_ADJACENT_PAIR_PENALTY)
+
+
 def _add_same_course_adjacency_penalties(
     model: cp_model.CpModel,
     penalties: list,
@@ -556,6 +663,12 @@ def _add_same_course_adjacency_penalties(
     sec_options: list,
     sections: list[dict],
 ) -> None:
+    holders = holders_in_force()
+    if holders is not None:
+        _add_same_person_adjacency_penalties(
+            model, penalties, assign, sec_options, sections, holders
+        )
+        return
     by_course: dict[str, list[int]] = defaultdict(list)
     for idx, sec in enumerate(sections):
         if sec.get("meeting_policy") is None:
@@ -600,7 +713,7 @@ def _board_fixed_locked_meetings(board) -> list[dict]:
 
     Flag-gated by ``TIMETABLE_ENFORCE_LOCKS`` — returns ``[]`` when off so the
     model is byte-identical to the pre-lock build. Each entry is
-    ``{course_code(key), day_idx, mask}``. Locked sections are excluded from the
+    ``{course_code(key), section_id, day_idx, mask}``. Locked sections are excluded from the
     decision ``sections`` (``board_names_to_place``), so these records add their
     occupancy back into the model as constants.
     """
@@ -617,9 +730,11 @@ def _board_fixed_locked_meetings(board) -> list[dict]:
             day_idx = WEEKDAYS.index((lp.day or "").upper())
         except ValueError:
             continue
+        course = lp.term_section.course_key or lp.term_section.course_code
         fixed.append(
             {
-                "course_code": lp.term_section.course_key or lp.term_section.course_code,
+                "course_code": course,
+                "section_id": f"{course}_{lp.term_section.section}",
                 "day_idx": day_idx,
                 "mask": _time_mask(lp.day, lp.start_time, lp.end_time),
             }
@@ -647,6 +762,8 @@ def _add_locked_reservations(
             same_course = fm["course_code"] == code
             if same_course and sec.get("meeting_policy") is not None:
                 continue  # institutional siblings may share the complete bundle
+            if same_course and may_meet(_section_id(sec), fm.get("section_id", "")):
+                continue  # another teacher's section (same-time rule in force)
             shared = 0 if same_course else _ssc(overlap_matrix, code, fm["course_code"])
             if not same_course and shared <= 0:
                 continue
@@ -852,25 +969,7 @@ def solve_board(
     # The soft student-overlap penalty is added in the objective section.
 
     # ── Hard: same course different sections don't overlap ────────
-    by_course: dict[str, list[int]] = defaultdict(list)
-    for i, sec in enumerate(sections):
-        if sec.get("meeting_policy") is None:
-            by_course[sec["code"]].append(i)
-
-    for _code, indices in by_course.items():
-        if len(indices) <= 1:
-            continue
-        for a_pos in range(len(indices)):
-            for b_pos in range(a_pos + 1, len(indices)):
-                i_a, i_b = indices[a_pos], indices[b_pos]
-                for m_a in range(len(sections[i_a]["pattern"])):
-                    for m_b in range(len(sections[i_b]["pattern"])):
-                        opts_a = sec_options[i_a][m_a]
-                        opts_b = sec_options[i_b][m_b]
-                        for oa, opt_a in enumerate(opts_a):
-                            for ob, opt_b in enumerate(opts_b):
-                                if opt_a[5] & opt_b[5]:
-                                    model.add(assign[i_a][m_a][oa] + assign[i_b][m_b][ob] <= 1)
+    _forbid_same_course_overlaps(model, assign, sec_options, sections)
 
     # ── Soft objective: directly model idle gaps ───────────────────
     #
@@ -1480,22 +1579,7 @@ def solve_board_with_hints(
     # Student overlap is SOFT — added in the objective section below
 
     # Hard: same course different sections don't overlap
-    by_course: dict[str, list[int]] = defaultdict(list)
-    for i, sec in enumerate(sections):
-        if sec.get("meeting_policy") is None:
-            by_course[sec["code"]].append(i)
-    for _code, indices in by_course.items():
-        if len(indices) <= 1:
-            continue
-        for a_pos in range(len(indices)):
-            for b_pos in range(a_pos + 1, len(indices)):
-                i_a, i_b = indices[a_pos], indices[b_pos]
-                for m_a in range(len(sections[i_a]["pattern"])):
-                    for m_b in range(len(sections[i_b]["pattern"])):
-                        for oa, opt_a in enumerate(sec_options[i_a][m_a]):
-                            for ob, opt_b in enumerate(sec_options[i_b][m_b]):
-                                if opt_a[5] & opt_b[5]:
-                                    model.add(assign[i_a][m_a][oa] + assign[i_b][m_b][ob] <= 1)
+    _forbid_same_course_overlaps(model, assign, sec_options, sections)
 
     # (0b) SOFT student-overlap time penalty (same as solve_board)
     penalties = []

@@ -18,7 +18,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 from itertools import combinations, product
 from time import perf_counter
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import UUID, uuid4
 
 from django.conf import settings
@@ -71,7 +71,10 @@ from core.services.section_move_optimisation_components import (
 )
 from core.services.student_helpers import normalize_code
 from core.services.timetable_demand import load_scenario_course_demands
-from core.services.timetable_flags import is_section_programme_preference_enabled
+from core.services.timetable_flags import (
+    is_same_time_teachers_active,
+    is_section_programme_preference_enabled,
+)
 from core.services.timetable_instructor_availability import (
     RuleChecker,
     rules_enabled,
@@ -94,6 +97,7 @@ from core.services.timetable_repair_eligibility import (
     repair_section_id_ineligibility_reasons,
 )
 from core.services.timetable_repair_h15 import RepairH15Judge, move_masks
+from core.services.timetable_repair_same_time import RepairSameTimeJudge
 from core.services.timetable_section_policy import (
     placement_snapshot,
     policy_move_rejections,
@@ -106,6 +110,9 @@ from core.services.timetable_workspace import (
     preview_placement_slot_candidates,
     validate_placement,
 )
+
+if TYPE_CHECKING:
+    from core.services.section_teacher_assignment import SameTimeAnswer
 
 
 def _rule_scope(fn: Callable[..., Any]) -> Callable[..., Any]:
@@ -3792,6 +3799,12 @@ def _repair_state_fingerprint(scenario_id: int, blocked_ids: list[int]) -> str:
     rule_checker = section_rule_checker(scenario_id)
     if rule_checker is not None:
         payload["instructor_availability"] = rule_checker.fingerprint()
+    # Under the same-time rule, who has each section decides which sections of a
+    # course a class may stand beside. With the rule off nothing is added.
+    from core.services.section_teacher_assignment import who_has_each_section
+
+    if (held := who_has_each_section(scenario_id)) is not None:
+        payload["same_time_teachers"] = held
     encoded = json.dumps(payload, sort_keys=True, default=str, separators=(",", ":"))
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
@@ -5838,12 +5851,15 @@ def hard_feasibility_rejections(
     room_reasons: list[dict[str, Any]],
     planning_scope: dict[str, Any] | None = None,
     rule_checker: RuleChecker | None = None,
+    same_time: SameTimeAnswer | None = None,
 ) -> list[dict[str, Any]]:
     """Reject impossible candidates before any future student solver.
 
     ``rule_checker`` (``TIMETABLE_INSTRUCTOR_AVAILABILITY``): a destination the
     section's teacher may not teach is rejected with its own code,
     ``INSTRUCTOR_UNAVAILABLE`` (never folded into the validation's critical count).
+    ``same_time``: what ``validate_placement`` is told of the same-time rule, by a
+    caller that judges the whole move set itself (:class:`RepairSameTimeJudge`).
     """
 
     reasons: list[dict[str, Any]] = []
@@ -5879,6 +5895,7 @@ def hard_feasibility_rejections(
         ignore_overlap_term_section_ids=set(
             (planning_scope or {}).get("ignore_overlap_term_section_ids") or []
         ),
+        **({"same_time": same_time} if same_time is not None else {}),
     )
     if validation.get("critical_count", 0):
         reasons.append(
@@ -7696,6 +7713,7 @@ def _build_move_scope_payload(
     read_shape: Callable[[], MeetingShape | None],
     targets: dict[int, tuple[str, str, str]] | None = None,
     h15: RepairH15Judge | None = None,
+    same_time: RepairSameTimeJudge | None = None,
     kinds: dict[int, str] | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]], dict[str, Any]]:
     """The move set, its rejections and the selected meeting's room payload.
@@ -7703,8 +7721,8 @@ def _build_move_scope_payload(
     ``day``/``start``/``end`` are the selected meeting's new time. Without
     ``targets`` every scoped meeting moves by its day and time shift
     (:func:`_shift_move_targets`); ``targets`` gives each scoped placement its
-    own ``(day, start, end)`` instead (a day pattern). ``h15`` is the
-    analysis's shared judge (:func:`_hard_feasibility_rejections_for_move_set`).
+    own ``(day, start, end)`` instead (a day pattern). ``h15`` and ``same_time`` are
+    the analysis's shared judges (:func:`_hard_feasibility_rejections_for_move_set`).
     ``kinds`` names the lecture/lab kind of placements of another section (a
     two-section candidate's partner), read from that section's own shape.
     """
@@ -7782,6 +7800,7 @@ def _build_move_scope_payload(
                 moves=moves,
                 planning_scope=planning_scope,
                 h15=h15,
+                same_time=same_time,
             )
         )
     rejections.extend(_move_scope_self_overlap_rejections(moves))
@@ -8041,6 +8060,7 @@ def _hard_feasibility_rejections_for_move_set(
     moves: list[dict[str, Any]],
     planning_scope: dict[str, Any] | None,
     h15: RepairH15Judge | None = None,
+    same_time: RepairSameTimeJudge | None = None,
 ) -> list[dict[str, Any]]:
     """Why a move set cannot be made, judged as the publish check judges.
 
@@ -8049,13 +8069,17 @@ def _hard_feasibility_rejections_for_move_set(
     move, and an overlap the move does not touch counts too once the move takes
     the last pair away (:class:`RepairH15Judge`). The analysis passes one
     ``h15`` judge for all its candidates; approve and apply make their own, so
-    all three judge alike.
+    all three judge alike. Two sections of one course are judged after the whole
+    move too, by ``same_time``, while the same-time rule is on
+    (:class:`RepairSameTimeJudge`).
     """
     moving_ids = {int(move.get("placement_id") or 0) for move in moves}
     rejections: list[dict[str, Any]] = []
     rule_checker = _move_set_rule_checker(placements_by_id)
     if h15 is None:
         h15 = _move_set_h15_judge(placements_by_id, planning_scope)
+    if same_time is None:
+        same_time = _move_set_same_time_judge(placements_by_id, planning_scope)
     moved = move_masks(moves)
     for move in moves:
         placement_id = int(move.get("placement_id") or 0)
@@ -8069,6 +8093,11 @@ def _hard_feasibility_rejections_for_move_set(
                 }
             )
             continue
+        judges: dict[str, Any] = {}  # only those in force
+        if rule_checker is not None:
+            judges["rule_checker"] = rule_checker
+        if same_time is not None:
+            judges["same_time"] = same_time.one_class(placement)
         scoped_rejections = hard_feasibility_rejections(
             placement,
             day=str(move.get("day") or ""),
@@ -8077,7 +8106,7 @@ def _hard_feasibility_rejections_for_move_set(
             room=str(move.get("room") or ""),
             room_reasons=list(move.get("room_reasons") or []),
             planning_scope=planning_scope,
-            **({"rule_checker": rule_checker} if rule_checker is not None else {}),
+            **judges,
         )
         for reason in scoped_rejections:
             if h15 is not None and reason.get("code") == "TIME_OR_INSTRUCTOR_CONFLICT":
@@ -8095,6 +8124,8 @@ def _hard_feasibility_rejections_for_move_set(
                 rejections.append(filtered)
     if h15 is not None:
         rejections.extend(h15.effect_rejections(moved))
+    if same_time is not None:
+        rejections.extend(same_time.rejections(placements_by_id, moves))
     rejections.extend(policy_move_rejections(placements_by_id, moves))
     return rejections
 
@@ -8112,6 +8143,31 @@ def _move_set_h15_judge(
 
 def _scenario_h15_judge(scenario_id: int, planning_scope: dict[str, Any] | None) -> RepairH15Judge:
     return RepairH15Judge(
+        scenario_id,
+        ignored_section_ids=(planning_scope or {}).get("ignore_overlap_term_section_ids") or [],
+    )
+
+
+def _move_set_same_time_judge(
+    placements_by_id: dict[int, SectionPlacement],
+    planning_scope: dict[str, Any] | None,
+) -> RepairSameTimeJudge | None:
+    """The same-time judge of the move set's scenario. None while the rule is off,
+    without touching a placement's board, and for a set across two scenarios."""
+    if not is_same_time_teachers_active():
+        return None
+    scenario_ids = {row.board.scenario_id for row in placements_by_id.values()}
+    if len(scenario_ids) != 1:
+        return None
+    return _scenario_same_time_judge(scenario_ids.pop(), planning_scope)
+
+
+def _scenario_same_time_judge(
+    scenario_id: int, planning_scope: dict[str, Any] | None
+) -> RepairSameTimeJudge | None:
+    if not is_same_time_teachers_active():
+        return None
+    return RepairSameTimeJudge(
         scenario_id,
         ignored_section_ids=(planning_scope or {}).get("ignore_overlap_term_section_ids") or [],
     )
@@ -8289,6 +8345,7 @@ def _repair_partner_rows(
     planning_scope: dict[str, Any] | None,
     read_shape: Callable[[], MeetingShape | None],
     h15: RepairH15Judge | None,
+    same_time: RepairSameTimeJudge | None,
     source_count: int,
     scan_limit: int,
 ) -> list[dict[str, Any]]:
@@ -8404,6 +8461,7 @@ def _repair_partner_rows(
                     read_shape=read_shape,
                     targets={**anchor_targets, **partner_targets},
                     h15=h15,
+                    same_time=same_time,
                     kinds=kinds,
                 )
                 if rejections:
@@ -8681,6 +8739,7 @@ def _prepare_repair_candidate_rows(
     max_candidates = int(limits.get("max_candidates", DEFAULT_LIMITS["max_candidates"]))
     scan_limit = _repair_candidate_scan_limit(max_candidates, len(source_rows))
     h15 = _scenario_h15_judge(placement.board.scenario_id, planning_scope)
+    same_time = _scenario_same_time_judge(placement.board.scenario_id, planning_scope)
     prepared: list[dict[str, Any]] = []
 
     for source_index, row in enumerate(source_rows[:scan_limit], start=1):
@@ -8696,6 +8755,7 @@ def _prepare_repair_candidate_rows(
             read_shape=read_shape,
             targets=row.get("targets"),
             h15=h15,
+            same_time=same_time,
         )
         prepared.append(
             _prepared_candidate(
@@ -8723,6 +8783,7 @@ def _prepare_repair_candidate_rows(
                 planning_scope=planning_scope,
                 read_shape=read_shape,
                 h15=h15,
+                same_time=same_time,
                 source_count=len(source_rows),
                 scan_limit=scan_limit,
             )

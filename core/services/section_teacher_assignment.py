@@ -67,6 +67,15 @@ layout, so a manual edit never changes or drops a stored row.
 consumer that reads it from the database sees the very object the others were
 handed; ``assignment_scope`` memoises the layout-independent reads for one
 request.
+
+**Two sections of one course at the same time** (``TIMETABLE_SAME_TIME_TEACHERS``,
+through ``timetable_section_holders``). With it on, the map also says which two
+sections of a course may meet (``holders_of``): a pin puts that answer in force for
+the run, ``board_holders_scope`` for a page read. No pick of this module may make
+two sections meet that were allowed to until then: the exact solve counts such
+pairs first of all (L0), the closure leaves a section to be decided (reason
+``same_time``) rather than cause one, and a re-pick that still does gives way to the
+map in force. Off, nothing here is read or added and every result is byte-identical.
 """
 
 from __future__ import annotations
@@ -74,10 +83,11 @@ from __future__ import annotations
 import logging
 import time
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Container, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
+from itertools import combinations
 from typing import Any
 
 from django.conf import settings
@@ -87,6 +97,7 @@ from core.services import real_sections
 from core.services.instructor_availability import EMPTY_AVAILABILITY
 from core.services.natural_order import natural_key
 from core.services.section_names import Placed, kept_section_names, names_to_place
+from core.services.timetable_flags import is_same_time_teachers_active
 from core.services.timetable_instructor_availability import (
     OnlineExemption,
     availability_for,
@@ -96,9 +107,21 @@ from core.services.timetable_instructor_availability import (
     online_exemption,
     record_release,
     released_sections,
+    reset_released,
     rule_ids,
     rules_enabled,
     section_online_exempt,
+)
+from core.services.timetable_section_holders import (
+    NOT_KNOWN,
+    SectionFacts,
+    SectionHolders,
+    build_holders,
+    forbidden_pairs,
+    holders_in_force,
+    holders_scope,
+    is_large,
+    meetings_clash,
 )
 from core.services.timetable_work_budget import WALL_CEILING, record_search_stop
 
@@ -144,7 +167,11 @@ TBD_REASONS = ("d10", "weekly_ceiling", "clash", "daily_cap", "bound")
 #: its count only while the rules bind some slot, so no payload gains a key
 #: with them off.
 AVAILABILITY_REASON = "availability"
-_LAYOUT_REASONS = frozenset({"clash", "daily_cap", "bound", AVAILABILITY_REASON})
+#: Somebody could take the section, but then two others of its course would stand
+#: at one time with one supposed teacher. Only with the same-time rule on, and like
+#: ``AVAILABILITY_REASON`` counted only where it occurs.
+SAME_TIME_REASON = "same_time"
+_LAYOUT_REASONS = frozenset({"clash", "daily_cap", "bound", AVAILABILITY_REASON, SAME_TIME_REASON})
 _STAGES = ("L1", "L2", "L3", "L4", "L5", "L6", "L7")
 
 
@@ -225,6 +252,14 @@ class Slot:
     whose legal weekly options differ from ``options``, those legal options —
     ``(teacher, ())`` when the teacher has no legal week for the course at all
     (on a placed slot only that case is stored).
+
+    The same-time rule (empty with it off): ``named`` are the people in the meeting
+    rows of a section the map charges to nobody (no linked teacher, or shared from a
+    timetable that does not say): an instructor's id, or a typed name nobody
+    carries; ``helpers`` the other people busy with it: those of its co-teaching
+    and lab rows, and the further names in the classes of a shared section;
+    ``twice`` says that two sections of the timetable have this course and label, so
+    what is known of one may not be true of the other.
     """
 
     course_key: str
@@ -251,6 +286,9 @@ class Slot:
     options: tuple[tuple[tuple[int, int, int], ...], ...] = ()
     teacher_options: tuple[tuple[int, tuple[tuple[tuple[int, int, int], ...], ...]], ...] = ()
     blocked_teachers: tuple[int, ...] = ()
+    named: tuple[int | str, ...] = ()
+    helpers: tuple[int | str, ...] = ()
+    twice: bool = False
 
     def cap_for(self, teacher: int) -> int | None:
         """The most sections of this course ``teacher`` may hold (None: no
@@ -303,6 +341,11 @@ class TeacherAssignment:
     #: errors, ``load_assignment(incomplete="collect")``); their slots are
     #: ``STATUS_UNKNOWN``. Always empty for an engine read, which raises instead.
     incomplete: tuple = ()
+    #: Its ``SectionHolders`` once asked for (``holders_of``): one map always gives
+    #: one answer. Not carried over by ``replace``: another map, other holders.
+    _holders: list[SectionHolders] = field(
+        default_factory=list, init=False, repr=False, compare=False
+    )
 
     def v2_map(self) -> dict[str, frozenset[int]]:
         """``{section_id: frozenset({teacher})}`` for every charged section."""
@@ -348,18 +391,303 @@ def pinned_assignment(scenario_id: int, assignment: TeacherAssignment) -> Iterat
     database — charges the same teachers; nothing is re-derived mid-run (a
     repair unplacing a meeting cannot change who teaches what). A nested pin
     replaces the outer one for its scenario until it exits.
+
+    With the same-time rule on, who holds each section (``holders_of``) is in force
+    inside too.
     """
+    holders = holders_of(scenario_id, assignment)
     pins = dict(_PINNED.get() or {})
     pins[scenario_id] = assignment
     token = _PINNED.set(pins)
     try:
-        yield
+        if holders is None:
+            yield
+        else:
+            with holders_scope(holders):
+                _follow_releases(scenario_id)
+                yield
     finally:
         _PINNED.reset(token)
 
 
 def current_pin(scenario_id: int) -> TeacherAssignment | None:
     return (_PINNED.get() or {}).get(scenario_id)
+
+
+# ── Who holds each section (the same-time rule) ──────────────────────────
+
+
+def section_facts(assignment: TeacherAssignment) -> list[SectionFacts]:
+    """What the same-time rule needs to know about each section of ``assignment``.
+
+    A course with a meeting policy (English) is left out: its sections may meet as
+    it is, and nobody asks. A section shared from a timetable that does not say who
+    teaches it has somebody, not known. So have two sections with one course and
+    label: the map keeps one teacher for the two."""
+    from core.services.timetable_course_policy import get_course_meeting_policy
+
+    out: list[SectionFacts] = []
+    policy: dict[str, bool] = {}
+    for slot in assignment.slots:
+        status = assignment.status.get(slot.key)
+        if status is None:
+            continue
+        if slot.course_key not in policy:
+            policy[slot.course_key] = bool(
+                get_course_meeting_policy(slot.display_code, slot.course_key)
+            )
+        if policy[slot.course_key]:
+            continue
+        teacher = assignment.teacher.get(slot.key)
+        people: tuple[int | str, ...] = ()
+        if slot.twice:
+            pass
+        elif status in CHARGED and teacher is not None:
+            people = (teacher,)
+        elif status in (STATUS_NO_LINKS, STATUS_FROZEN_UNKNOWN):
+            people = slot.named
+        out.append(
+            SectionFacts(
+                key=slot.key,
+                course_key=slot.course_key,
+                rank=slot.rank,
+                course_sections=max(slot.course_sections, slot.n_c),
+                people=frozenset(people),
+                helpers=frozenset(slot.helpers),
+                unknown=slot.twice
+                or (not people and status in (STATUS_FROZEN_UNKNOWN, STATUS_UNKNOWN)),
+                typed=bool(people) and status != STATUS_ENGINE,
+                meetings=slot.meetings,
+            )
+        )
+    return out
+
+
+def _facts_by_course(assignment: TeacherAssignment) -> dict[str, list[SectionFacts]]:
+    out: dict[str, list[SectionFacts]] = defaultdict(list)
+    for fact in section_facts(assignment):
+        out[fact.course_key].append(fact)
+    return out
+
+
+def _forbidden_same_times(facts: list[SectionFacts]) -> int:
+    """How many pairs of sections of one course stand at one time although they may
+    not, by the names and the week in ``facts``."""
+    return len(forbidden_pairs(facts, build_holders(facts)))
+
+
+def _class_times(scenario_id: int) -> tuple[tuple[int, int], ...]:
+    """The class times of the timetable's grids ``(start, end)``, lectures and labs,
+    without the evening windows of online classes."""
+    from core.models import TimetableScenario
+    from core.services.timetable_autoplace import (
+        DEFAULT_LAB_SLOTS,
+        DEFAULT_SLOTS,
+        placeable_slots,
+    )
+
+    grids: tuple[Any, Any] = (
+        TimetableScenario.objects.filter(pk=scenario_id)
+        .values_list("slot_config", "lab_slot_config")
+        .first()
+    ) or (None, None)
+    defaults: tuple[Any, Any] = (DEFAULT_SLOTS, DEFAULT_LAB_SLOTS)
+    rows = [
+        row
+        for own, default in zip(grids, defaults, strict=True)
+        for row in placeable_slots(own or default)
+    ]
+    return tuple(sorted({(_minutes(row["start"]), _minutes(row["end"])) for row in rows}))
+
+
+def holders_of(scenario_id: int, assignment: TeacherAssignment) -> SectionHolders | None:
+    """Who holds each section under ``assignment``, on the layout it was read on: the
+    answer to "may these two sections of one course meet?". None with the same-time
+    rule off. Worked out once per map."""
+    if not is_same_time_teachers_active():
+        return None
+    if not assignment._holders:
+        assignment._holders.append(
+            build_holders(
+                section_facts(assignment),
+                windows=_class_times(scenario_id),
+                scenario_id=scenario_id,
+            )
+        )
+    return assignment._holders[0]
+
+
+@contextmanager
+def map_holders_scope(scenario_id: int, assignment: TeacherAssignment) -> Iterator[None]:
+    """Inside, the same-course rule knows who holds each section under ``assignment``:
+    for a board judged under a map that is not pinned any more. The old rule with the
+    same-time rule off."""
+    with holders_scope(holders_of(scenario_id, assignment)):
+        yield
+
+
+@contextmanager
+def board_holders_scope(scenario_id: int) -> Iterator[None]:
+    """Inside, the same-course rule knows who holds each section of ``scenario_id``:
+    for a page, a report or a pass outside a run's pin. A run's own answer stays in
+    force; otherwise it is read from the week as it stands now. A pass-through with
+    the same-time rule off."""
+    if not is_same_time_teachers_active():
+        yield
+        return
+    held = holders_in_force()
+    if held is not None and held.scenario_id == scenario_id and current_pin(scenario_id):
+        yield
+        return
+    with (
+        assignment_scope(scenario_id),
+        holders_scope(holders_of(scenario_id, load_assignment(scenario_id, incomplete="collect"))),
+    ):
+        yield
+
+
+@dataclass(frozen=True)
+class SameTimeAnswer:
+    """What the same-course rule says once one section stands at other times
+    (:meth:`CourseWeek.once`), or now that it does (:meth:`CourseWeek.since`)."""
+
+    key: str
+    known: frozenset[str]
+    #: Why the section may not stand beside each other section it then meets.
+    mine: dict[str, str]
+    #: The pairs that could stand together before the change and no longer may, and
+    #: why: the supposed teachers are worked out from the week, so moving one section
+    #: can leave two others, or itself and another, with one of them. The section
+    #: itself always comes second.
+    broken: tuple[tuple[str, str, str], ...] = ()
+
+    def refuses(self, other: str) -> bool:
+        """Whether the section may not stand at the time of ``other`` (V2 id), a
+        section of its course: its own other class, one the rule does not know, or
+        one of the same person."""
+        return other == self.key or other not in self.known or other in self.mine
+
+    def why(self, other: str) -> str:
+        return self.mine.get(other, NOT_KNOWN)
+
+
+class CourseWeek:
+    """One course's sections as they stand, with who teaches each, for a page that
+    asks what the same-course rule says once some of them stand at other times: the
+    answer the board itself gives after the change."""
+
+    def __init__(self, scenario_id: int, course_key: str) -> None:
+        self.scenario_id = scenario_id
+        self.course_key = course_key
+        self.facts = [
+            fact
+            for fact in section_facts(load_assignment(scenario_id, incomplete="collect"))
+            if fact.course_key == course_key
+        ]
+        self.windows = _class_times(scenario_id)
+        #: ``{(V2 id, V2 id): why}``: the sections at one time now that may not be.
+        self.wrong = self._wrong(self.facts)
+
+    def _wrong(self, facts: list[SectionFacts]) -> dict[tuple[str, str], str]:
+        holders = build_holders(facts, windows=self.windows)
+        return {pair: holders.why_not(*pair) for pair in forbidden_pairs(facts, holders)}
+
+    def _moved(self, weeks: Mapping[str, Iterable[tuple[int, int, int]]]) -> list[SectionFacts]:
+        """The sections, each of ``weeks`` (label -> its meetings ``(day index, start
+        minute, end minute)``: all of them, on every board) there. One the timetable
+        does not have yet joins them."""
+        placed = {
+            f"{self.course_key}_{label}": tuple(sorted(set(meetings)))
+            for label, meetings in weeks.items()
+        }
+        facts = [replace(f, meetings=placed.pop(f.key, f.meetings)) for f in self.facts]
+        for key, meetings in placed.items():
+            count = len(facts) + 1
+            facts.append(
+                SectionFacts(
+                    key=key,
+                    course_key=self.course_key,
+                    rank=count,
+                    course_sections=count,
+                    meetings=meetings,
+                )
+            )
+        return facts
+
+    def wrong_once(
+        self, weeks: Mapping[str, Iterable[tuple[int, int, int]]]
+    ) -> dict[tuple[str, str], str]:
+        """:attr:`wrong` once each section of ``weeks`` stands there (:meth:`_moved`)."""
+        return self._wrong(self._moved(weeks))
+
+    def once(self, label: str, meetings: Iterable[tuple[int, int, int]]) -> SameTimeAnswer:
+        """The rule's answer once section ``label`` stands at ``meetings`` ``(day
+        index, start minute, end minute)``: all its meetings, on every board."""
+        facts = self._moved({label: meetings})
+        return self._answer(label, facts, self._wrong(facts), self.wrong)
+
+    def since(self, before: CourseWeek, label: str) -> SameTimeAnswer:
+        """The rule's answer for section ``label`` where it stands, after a change to
+        it made since ``before`` was read."""
+        return self._answer(label, self.facts, self.wrong, before.wrong)
+
+    def unjudged(self, label: str) -> SameTimeAnswer:
+        """An answer that lets section ``label`` stand beside every other one: for the
+        check of one class by a caller that judges the sections together itself."""
+        return self._answer(label, self.facts, {}, {})
+
+    def _answer(
+        self,
+        label: str,
+        facts: list[SectionFacts],
+        wrong: Mapping[tuple[str, str], str],
+        before: Mapping[tuple[str, str], str],
+    ) -> SameTimeAnswer:
+        key = f"{self.course_key}_{label}"
+        return SameTimeAnswer(
+            key=key,
+            known=frozenset(fact.key for fact in facts),
+            mine={(a if b == key else b): why for (a, b), why in wrong.items() if key in (a, b)},
+            broken=tuple(
+                (b, a, why) if a == key else (a, b, why)
+                for (a, b), why in sorted(wrong.items())
+                if (a, b) not in before
+            ),
+        )
+
+
+def course_week(scenario_id: int, course_key: str) -> CourseWeek | None:
+    """:class:`CourseWeek` of one course, or None: the old rule (no two sections of
+    the course ever meet), with the same-time rule off."""
+    return CourseWeek(scenario_id, course_key) if is_same_time_teachers_active() else None
+
+
+def who_has_each_section(scenario_id: int) -> list[list] | None:
+    """Who has each section as the same-time rule sees it, in plain values: for a saved
+    answer that must not outlive it. None with the rule off."""
+    if not is_same_time_teachers_active():
+        return None
+    return [
+        [
+            fact.key,
+            fact.course_sections,
+            sorted(map(str, fact.people)),
+            sorted(map(str, fact.helpers)),
+            fact.unknown,
+            fact.typed,
+        ]
+        for fact in section_facts(load_assignment(scenario_id, incomplete="collect"))
+    ]
+
+
+def teachers_still_to_find(scenario_id: int) -> dict[str, int]:
+    """``{course key: how many}``: the people a course's sections without a teacher
+    need, at the times they have, beyond one for each two of them. Empty with the
+    same-time rule off."""
+    if not is_same_time_teachers_active():
+        return {}
+    holders = holders_of(scenario_id, load_assignment(scenario_id, incomplete="collect"))
+    return dict(holders.extra) if holders is not None else {}
 
 
 # ── Sections a run released from their engine teacher (fix plan D-B) ─────
@@ -376,8 +704,31 @@ def release_in_run(scenario_id: int, section_id: str, instructor_ids) -> None:
     (:func:`propose_layout_assignment`, :func:`close_on_layout`), until a map
     closure-complete on the real layout is stored (``_persist``) and chooses the
     section's teacher there: another eligible teacher with a legal free option,
-    else TBD. Kept on the run's teaching-time rule scope."""
+    else TBD. Kept on the run's teaching-time rule scope.
+
+    With the same-time rule on, nobody is known to hold it from here on, so it is
+    placed at the time of no other section of its course."""
     record_release(scenario_id, section_id, instructor_ids, current_pin(scenario_id))
+    _follow_releases(scenario_id)
+
+
+def _follow_releases(scenario_id: int) -> None:
+    """The holders in force see the sections the run has released under its pin."""
+    holders = holders_in_force()
+    if holders is None or holders.scenario_id != scenario_id:
+        return
+    pin = current_pin(scenario_id)
+    holders.released.clear()
+    holders.released.update(
+        key for key, (_ids, under) in released_sections(scenario_id).items() if under is pin
+    )
+
+
+def restore_releases(scenario_id: int, released: Mapping[str, tuple[tuple[int, ...], Any]]) -> None:
+    """The run releases exactly ``released`` (a ``released_sections`` read) again,
+    after an attempt was undone."""
+    reset_released(scenario_id, released)
+    _follow_releases(scenario_id)
 
 
 def released_view(assignment: TeacherAssignment, released: Mapping[str, Iterable[int]]):
@@ -561,6 +912,9 @@ class _Static:
     active: set[int]
     names: dict[int, str]
     by_normalised: dict[str, int]
+    # The same for every instructor, active or not (an active one first): who a name
+    # in a class IS, never whom to choose.
+    anybody: dict[str, int] = field(default_factory=dict)
     grids: tuple[list, list, list] = ([], [], [])
     limit: Any = None
     resolved: dict[tuple[str, str], tuple[int, ...]] = field(default_factory=dict)
@@ -843,10 +1197,12 @@ def _load_static(scenario_id: int) -> _Static | None:
     active: set[int] = set()
     names: dict[int, str] = {}
     by_normalised: dict[str, int] = {}
+    anybody: dict[str, int] = {}
     for pk, full_name, normalised, is_active in Instructor.objects.values_list(
         "id", "full_name", "normalised_name", "is_active"
     ):
         names[pk] = full_name
+        anybody.setdefault(normalised, pk)
         if is_active:
             active.add(pk)
             by_normalised[normalised] = pk
@@ -863,6 +1219,7 @@ def _load_static(scenario_id: int) -> _Static | None:
         active=active,
         names=names,
         by_normalised=by_normalised,
+        anybody={**anybody, **by_normalised},
         grids=(
             list(scenario.slot_config or []),
             list(scenario.lab_slot_config or []),
@@ -1115,6 +1472,7 @@ def _collect(
     own_primary: dict[tuple[str, str], tuple[int, str]] = {}
     non_primary: dict[tuple[str, str], set[int]] = defaultdict(set)
     owner_primary: dict[tuple[object, ...], int] = {}
+    owner_helpers: dict[tuple[object, ...], set[int]] = defaultdict(set)
     for _pk, row_scenario, course_key, label, instructor_id, role, source, *term in rows:
         row_key = (_norm(course_key), _norm(label))
         if row_scenario == scenario_id:
@@ -1124,6 +1482,35 @@ def _collect(
                 non_primary[row_key].add(instructor_id)
         if role == ROLE_PRIMARY:
             owner_primary[(row_scenario, *term, *row_key)] = instructor_id
+        else:
+            owner_helpers[(row_scenario, *term, *row_key)].add(instructor_id)
+
+    same_time = is_same_time_teachers_active()
+    collided = set(info["key_collisions"]) if same_time else set()
+
+    def named_people(ts_id: int | None) -> tuple[int | str, ...]:
+        """The people in a section's meeting rows, in their order. A rebuild deletes
+        the rows of a section that is neither locked nor shared, and the names with
+        them, so there such a section has none."""
+        survives = placed_filter is None or ts_id in placed_filter or ts_id in frozen_ids
+        if ts_id is None or not survives:
+            return ()
+        found = [normalise_instructor(name) for name in meeting_names.get(ts_id, ())]
+        return tuple(dict.fromkeys(static.anybody.get(name, name) for name in found if name))
+
+    def busy_with(
+        ts: tuple | None, row_key: tuple[str, str], fixed: int | None, origin: str
+    ) -> tuple[int | str, ...]:
+        """The people busy with a section beside its teacher ``fixed``. A section of
+        another timetable, or the registrar's, has its co-teachers and lab people in
+        its own timetable's rows; one whose teacher is read from its classes
+        (``origin``) may have a further name there."""
+        people: set[int | str] = set(non_primary.get(row_key, ()))
+        if ts is not None and ts[0] in frozen_ids:
+            people |= owner_helpers.get((ts[1], *ts[6:], *row_key), set())
+            if origin == "meeting" and fixed is not None:
+                people |= {*named_people(ts[0])} - {fixed}
+        return tuple(sorted(people, key=str))
 
     def name_teacher(ts_id: int | None) -> int | None:
         for name in meeting_names.get(ts_id, ()) if ts_id is not None else ():
@@ -1260,6 +1647,11 @@ def _collect(
                     display_code=display,
                     source=origin,
                     options=options,
+                    named=named_people(ts_id)
+                    if same_time and (fixed_kind == STATUS_FROZEN_UNKNOWN or not eligible)
+                    else (),
+                    helpers=busy_with(ts, row_key, fixed, origin) if same_time else (),
+                    twice=key in collided,
                 )
             )
     for row_key, (_teacher, source) in sorted(own_primary.items()):
@@ -1556,10 +1948,19 @@ def _greedy_fill(
     todo: Iterable[Slot],
     current: Mapping[str, int],
     bounds=None,
+    last: Container[str] = (),
 ) -> dict[str, int | None]:
     picks: dict[str, int | None] = {}
     order = sorted(
-        todo, key=lambda s: (len(s.eligible), not s.placed, s.course_key, s.rank, s.label)
+        todo,
+        key=lambda s: (
+            s.key in last,
+            len(s.eligible),
+            not s.placed,
+            s.course_key,
+            s.rank,
+            s.label,
+        ),
     )
     for slot in order:
         best = None
@@ -1584,7 +1985,12 @@ def _greedy_fill(
 
 
 def greedy_assign(
-    slots, *, current=None, bounds=None, seed: Mapping[str, int] | None = None
+    slots,
+    *,
+    current=None,
+    bounds=None,
+    seed: Mapping[str, int] | None = None,
+    last: Container[str] = (),
 ) -> TeacherAssignment:
     """Most constrained section first; each to the eligible teacher that keeps
     the day-off target, adds the fewest campus days, then the least idle, then
@@ -1592,7 +1998,7 @@ def greedy_assign(
 
     Every hard rule is a filter, so the result is always hard-feasible. With
     ``seed`` (key -> teacher) those sections are fixed load and only the rest
-    are filled: that is the closure.
+    are filled: that is the closure. The sections ``last`` come after the others.
     """
     slots = list(slots)
     cur = _current_map(slots, current)
@@ -1604,13 +2010,13 @@ def greedy_assign(
     ledger = _fixed_ledger(slots, seed)
     todo = [s for s in slots if s.is_choice and s.key not in seed]
     picks = dict(seed)
-    picks.update(_greedy_fill(ledger, todo, cur, bounds))
+    picks.update(_greedy_fill(ledger, todo, cur, bounds, last))
     report = {"engine": "greedy", "bounded": bounds is not None}
     return _assemble(slots, picks, cur, bounds=bounds, kept=frozenset(), report=report)
 
 
 def _closure(
-    slots: list[Slot], seed: Mapping[str, int], *, released: Iterable[str] = ()
+    slots: list[Slot], seed: Mapping[str, int], *, released: Iterable[str] = (), bounds: Any = None
 ) -> tuple[TeacherAssignment, list[str]]:
     """Fill every choice section without a seed that some teacher can still take
     on this layout. Returns the map and the keys the closure filled.
@@ -1619,9 +2025,20 @@ def _closure(
     placed meetings, or the run ``released`` it) is filled only by a teacher whose
     week passes the instructor-week gate (:func:`_gate_released`, B2-4): it stays
     to be decided otherwise. Every closure applies it, so a map that is closure-
-    complete stays so."""
-    filled = greedy_assign(slots, seed=seed)
-    return _gated_closure(slots, filled, seed, released)
+    complete stays so. The same with the sections the same-time rule leaves to be
+    decided (:func:`_keep_apart`): the rest is filled first, then they are asked
+    again until none finds a teacher."""
+    given, added = dict(seed), []
+    last: set[str] = set()
+    while True:
+        filled = greedy_assign(slots, seed=given, bounds=bounds, last=last)
+        filled, more = _gated_closure(slots, filled, given, released)
+        added += more
+        given.update({key: teacher for key in more if (teacher := filled.teacher[key]) is not None})
+        left = {key for key, why in filled.tbd_reason.items() if why == SAME_TIME_REASON}
+        if left <= last:
+            return filled, added
+        last |= left
 
 
 def _gated_closure(
@@ -1642,16 +2059,143 @@ def _gated_closure(
     if gated is not filled:
         filled = gated
         added = [key for key in added if filled.status.get(key) == STATUS_ENGINE]
+    if added and is_same_time_teachers_active():
+        filled, added = _keep_apart(filled, added)
     return filled, added
+
+
+def _keep_apart(filled: TeacherAssignment, added: list[str]) -> tuple[TeacherAssignment, list[str]]:
+    """The sections ``added`` to the map, without those whose teacher would make two
+    sections of the course stand at one time that may not.
+
+    A name on one section of a supposed pair leaves the other alone, and two left
+    alone at one time are one supposed teacher's: the week was right and would show a
+    clash because a teacher was found. Such a section stays to be decided (reason
+    ``same_time``)."""
+    new = set(added)
+    refused: set[str] = set()
+    for facts in _facts_by_course(filled).values():
+        waiting = [f.key for f in sorted(facts, key=lambda f: (f.rank, f.key)) if f.key in new]
+        if not waiting:
+            continue
+
+        def without(open_keys: set[str], facts: list[SectionFacts] = facts) -> int:
+            return _forbidden_same_times(
+                [replace(f, people=frozenset()) if f.key in open_keys else f for f in facts]
+            )
+
+        # All the names together, else one after the other in label order.
+        now = without(set(waiting))
+        while waiting:
+            for group in (waiting, *([key] for key in waiting)):
+                then = without(set(waiting) - set(group))
+                if then <= now:
+                    now, waiting = then, [key for key in waiting if key not in group]
+                    break
+            else:
+                break
+        refused.update(waiting)
+    if not refused:
+        return filled, added
+    return replace(
+        filled,
+        teacher={**filled.teacher, **dict.fromkeys(refused)},
+        status={**filled.status, **dict.fromkeys(refused, STATUS_TBD)},
+        tbd_reason={**filled.tbd_reason, **dict.fromkeys(refused, SAME_TIME_REASON)},
+    ), [key for key in added if key not in refused]
 
 
 # ── Exact: the staged lexicographic CP-SAT ───────────────────────────────
 
 
-def _components(choice: list[Slot]) -> list[list[Slot]]:
+def _same_time_courses(
+    slots: list[Slot], picks: Mapping[str, int | None]
+) -> dict[str, list[SectionFacts]]:
+    """The courses with two sections at one time, each with its sections as they are
+    before anybody is chosen (``picks``: the teachers already fixed). Empty with the
+    same-time rule off."""
+    if not is_same_time_teachers_active():
+        return {}
+    teacher, status = _who(slots, picks)
+    before = TeacherAssignment(
+        teacher=teacher,
+        status=status,
+        tbd_reason={},
+        kept=frozenset(),
+        universe=frozenset(),
+        slots=tuple(slots),
+    )
+    return {
+        course: facts
+        for course, facts in _facts_by_course(before).items()
+        if any(meetings_clash(a.meetings, b.meetings) for a, b in combinations(facts, 2))
+    }
+
+
+def _same_time_terms(
+    model: Any, courses: Iterable[list[SectionFacts]], x: Mapping, t: Mapping
+) -> list:
+    """The pairs of sections of one course that stand at one time although they may
+    not, as the picks decide it: what ``forbidden_pairs`` counts, so 1 for a pair
+    that no pick changes. ``t[key]`` is 1 while a section has no teacher."""
+    terms: list = []
+    for facts in courses:
+        apart: list[tuple[SectionFacts, SectionFacts]] = []
+        meeting: list[tuple[SectionFacts, SectionFacts]] = []
+        for a, b in combinations(facts, 2):
+            (meeting if meetings_clash(a.meetings, b.meetings) else apart).append((a, b))
+        large = is_large(facts)
+        for a, b in meeting:
+            always = a.unknown or b.unknown
+            always = always or bool((a.people | a.helpers) & (b.people | b.helpers))
+            # Nobody helps in one section and teaches the other.
+            wrong_if = [
+                x[(one.key, h)]
+                for one, other in ((a, b), (b, a))
+                for h in sorted(other.helpers, key=str)
+                if (one.key, h) in x
+            ]
+            if not large:  # without a teacher a section of a small course meets no other
+                always = always or any(f.is_nameless and f.key not in t for f in (a, b))
+                wrong_if += [t[f.key] for f in (a, b) if f.key in t]
+            if always:
+                terms.append(1)
+            elif len(wrong_if) == 1:
+                terms += wrong_if
+            elif wrong_if:
+                wrong = model.new_bool_var("")
+                for literal in wrong_if:
+                    model.add_implication(literal, wrong)
+                terms.append(wrong)
+        if not large or not any(a.is_nameless and b.is_nameless for a, b in meeting):
+            continue
+        # Two by two: ``pairs`` of nameless sections that do not meet have one supposed
+        # teacher; of those left alone, two more than the rule allows are one person's.
+        pairs: dict[str, list] = defaultdict(list)
+        for a, b in apart:
+            if a.is_nameless and b.is_nameless:
+                pair = model.new_bool_var("")
+                pairs[a.key].append(pair)
+                pairs[b.key].append(pair)
+        alone = []
+        for fact in facts:
+            if fact.is_nameless:
+                nameless_here = t.get(fact.key, 1)
+                if pairs[fact.key]:
+                    model.add(sum(pairs[fact.key]) <= nameless_here)
+                alone.append(nameless_here - sum(pairs[fact.key]))
+        wrong = model.new_int_var(0, len(alone), "")
+        model.add(2 * wrong >= sum(alone) - sum(1 for f in facts if f.typed) - 1)
+        terms.append(wrong)
+    return terms
+
+
+def _components(choice: list[Slot], one_course: Container[str] = ()) -> list[list[Slot]]:
     """Connected components of sections <-> eligible teachers, in ascending
-    order of each component's smallest teacher id."""
+    order of each component's smallest teacher id. The sections of a course in
+    ``one_course`` are in one component whoever may teach them."""
     parent: dict[int, int] = {}
+    first_of: dict[str, int] = {}
 
     def find(i: int) -> int:
         while parent.setdefault(i, i) != i:
@@ -1659,12 +2203,17 @@ def _components(choice: list[Slot]) -> list[list[Slot]]:
             i = parent[i]
         return i
 
+    def join(one: int, other: int) -> None:
+        a, b = find(one), find(other)
+        if a != b:
+            parent[max(a, b)] = min(a, b)
+
     for slot in choice:
         first = slot.eligible[0]
         for other in slot.eligible[1:]:
-            a, b = find(first), find(other)
-            if a != b:
-                parent[max(a, b)] = min(a, b)
+            join(first, other)
+        if slot.course_key in one_course:
+            join(first, first_of.setdefault(slot.course_key, first))
     groups: dict[int, list[Slot]] = defaultdict(list)
     for slot in choice:
         groups[find(slot.eligible[0])].append(slot)
@@ -1681,6 +2230,7 @@ def _solve_component(
     deadline: float,
     stages_out: list,
     exempt: frozenset[str] = frozenset(),
+    same_time: Mapping[str, list[SectionFacts]] | None = None,
 ) -> tuple[dict[str, int | None], dict[str, Any]]:
     from ortools.sat.python import cp_model
 
@@ -1916,6 +2466,27 @@ def _solve_component(
         if (s.key, teacher) in x and index
     ]
 
+    stages = list(zip(_STAGES, (l1, l2, l3, l4, l5, l6, l7), strict=True))
+    same_time = same_time or {}
+    together = [same_time[c] for c in sorted({s.course_key for s in comp} & set(same_time))]
+    wrong = _same_time_terms(model, together, x, t)
+    if any(not isinstance(term, int) for term in wrong):
+        named = {s.key: frozenset({current[s.key]}) for s in comp if s.key in current}
+        most = sum(
+            _forbidden_same_times([replace(f, people=named.get(f.key, f.people)) for f in facts])
+            for facts in (together if named else ())
+        )
+        if most:
+            # A person made them, by moving a class. The week is there to be moved
+            # again, so no teacher is given up for them: the pick only adds none, and
+            # clears those it can for nothing.
+            pairs = sum(len(facts) * (len(facts) - 1) // 2 for facts in together)
+            more = model.new_int_var(0, pairs, "")
+            model.add(more >= sum(wrong) - most)
+            stages[5:5] = [("L5b", wrong)]
+            wrong = [more]
+        stages.insert(0, ("L0", wrong))
+
     for slot in comp:
         chosen = hint.get(slot.key)
         for teacher in cand[slot.key]:
@@ -1931,7 +2502,7 @@ def _solve_component(
     variables = list(x.values()) + list(t.values())
     solution: dict[str, int | None] | None = None
     meta = {"proven": True, "wall_capped": False, "elements": model.elements}
-    for name, terms in zip(_STAGES, (l1, l2, l3, l4, l5, l6, l7), strict=True):
+    for name, terms in stages:
         if not terms:
             stages_out.append([name, "EMPTY", 0, 0.0])
             continue
@@ -1990,7 +2561,10 @@ def solve_layout_aware(
 ) -> TeacherAssignment:
     """The exact assignment on the slots' layout (staged lexicographic CP-SAT).
 
-    Stages: L1 TBD count, L2 TBD position (unplaced before placed, then the
+    Stages: L0 (only with the same-time rule, for a course with two sections at one
+    time) the pairs of one course that stand at one time and may not, past those the
+    ``current`` teachers have already (L5b, after L5: those too),
+    L1 TBD count, L2 TBD position (unplaced before placed, then the
     highest rank of its course), L3 sessions over the day-off target (with the
     day-off policy: teachers left with no day off, R1), L4 campus working days,
     L5 campus idle, L6 changes from ``current``, L7 the lowest instructor id.
@@ -2032,14 +2606,24 @@ def solve_layout_aware(
     big = max((s.n_c for s in slots), default=0) + 1
     budget = float(getattr(settings, "TIMETABLE_ONE_TEACHER_TIME_LIMIT_SECONDS", 10.0))
     deadline = started + max(0.05, budget)
-    components = _components(choice)
+    same_time = _same_time_courses(slots, kept_map)
+    components = _components(choice, same_time)
     report["components"] = len(components)
     fallbacks = 0
     for index, comp in enumerate(components):
         stages: list = []
         try:
             solution, meta = _solve_component(
-                comp, ledger, cur, bounds, big, hint, deadline, stages, exempt=exempt
+                comp,
+                ledger,
+                cur,
+                bounds,
+                big,
+                hint,
+                deadline,
+                stages,
+                exempt=exempt,
+                same_time=same_time,
             )
             report["elements_max"] = max(report["elements_max"], meta["elements"])
             report["proven"] = report["proven"] and meta["proven"]
@@ -2081,15 +2665,10 @@ def solve_layout_aware(
 # ── Assembly, reasons and measurement ────────────────────────────────────
 
 
-def _assemble(
-    slots: list[Slot],
-    picks: Mapping[str, int | None],
-    current: Mapping[str, int],
-    *,
-    bounds,
-    kept: frozenset[str],
-    report: dict[str, Any],
-) -> TeacherAssignment:
+def _who(
+    slots: Iterable[Slot], picks: Mapping[str, int | None]
+) -> tuple[dict[str, int | None], dict[str, str]]:
+    """The teacher and the status of every section, given the ``picks``."""
     teacher: dict[str, int | None] = {}
     status: dict[str, str] = {}
     for slot in slots:
@@ -2108,6 +2687,19 @@ def _assemble(
             chosen = chosen if chosen in slot.eligible else None
             teacher[slot.key] = chosen
             status[slot.key] = STATUS_ENGINE if chosen is not None else STATUS_TBD
+    return teacher, status
+
+
+def _assemble(
+    slots: list[Slot],
+    picks: Mapping[str, int | None],
+    current: Mapping[str, int],
+    *,
+    bounds,
+    kept: frozenset[str],
+    report: dict[str, Any],
+) -> TeacherAssignment:
+    teacher, status = _who(slots, picks)
     ledger = _Ledger()
     for slot in slots:
         if teacher.get(slot.key) is not None:
@@ -2141,7 +2733,7 @@ def _assemble(
     )
     report = dict(report)
     report["tbd_blockers"] = blockers
-    return TeacherAssignment(
+    out = TeacherAssignment(
         teacher=teacher,
         status=status,
         tbd_reason=reasons,
@@ -2150,6 +2742,23 @@ def _assemble(
         report=report,
         slots=tuple(slots),
     )
+    if is_same_time_teachers_active():
+        # Somebody could take the section and it still has nobody: is it this rule?
+        free = {
+            k: next(int(i) for i, why in per.items() if why is None)
+            for k, per in blockers.items()
+            if None in per.values()
+        }
+        for facts in _facts_by_course(out).values() if free else ():
+            now = None
+            for fact in facts:
+                if fact.key not in free:
+                    continue
+                now = _forbidden_same_times(facts) if now is None else now
+                named = replace(fact, people=frozenset({free[fact.key]}))
+                if _forbidden_same_times([named if f is fact else f for f in facts]) > now:
+                    reasons[fact.key] = SAME_TIME_REASON
+    return out
 
 
 def _charged_windows(a: TeacherAssignment) -> dict[int, list[tuple[int, int, int, str]]]:
@@ -2191,6 +2800,8 @@ def violations(a: TeacherAssignment) -> dict[str, Any]:
             and a.status.get(s.key) in CHARGED
             and a.teacher.get(s.key) in s.blocked_teachers
         )
+    if is_same_time_teachers_active():
+        out["same_time"] = _forbidden_same_times(section_facts(a))
     return out
 
 
@@ -2343,6 +2954,7 @@ def adds_violations(candidate: TeacherAssignment, incumbent: TeacherAssignment) 
         new["clash_pairs"] > old["clash_pairs"]
         or new["over_cap_sessions"] > old["over_cap_sessions"]
         or new.get("availability", 0) > old.get("availability", 0)
+        or new.get("same_time", 0) > old.get("same_time", 0)
     )
 
 
@@ -2420,6 +3032,8 @@ def coverage_of(a: TeacherAssignment) -> dict[str, Any]:
     tbd_reasons = {reason: reasons.get(reason, 0) for reason in TBD_REASONS}
     if _availability_active(a.slots):
         tbd_reasons[AVAILABILITY_REASON] = reasons.get(AVAILABILITY_REASON, 0)
+    if is_same_time_teachers_active():
+        tbd_reasons[SAME_TIME_REASON] = reasons.get(SAME_TIME_REASON, 0)
     return {
         "sections_total": len(a.slots),
         "sections_with_links": sum(1 for s in a.slots if s.eligible or s.fixed is not None),
@@ -2901,8 +3515,7 @@ def close_on_layout(scenario_id: int, assignment: TeacherAssignment, *, bounds=N
     released = _run_released(scenario_id)
     if released:  # a teacher the run released is not kept as a seed (D-B)
         seed = _without_released(seed, released)
-    closed = greedy_assign(slots, seed=seed, bounds=bounds)
-    closed, _added = _gated_closure(slots, closed, seed, released)  # the week gate (B2-4)
+    closed, _added = _closure(slots, seed, released=released, bounds=bounds)
     closed.report.update(engine="closure", programmes_source=info["programmes_source"])
     return closed
 
@@ -2914,12 +3527,18 @@ def propose_layout_assignment(
     current=None,
     bounds=None,
     keep_violations_of=None,
+    built_under=None,
 ) -> TeacherAssignment:
     """The exact assignment on a layout, in memory only.
 
     ``sections`` is an in-memory layout (a ranked candidate); default the saved
     board. ``current`` anchors stability; ``keep_violations_of`` names the map
     in force whose clashing/over-cap sections are kept (the kept rule).
+
+    With the same-time rule on, a pick that makes more pairs of one course stand at
+    one time against the rule than the map the layout was made under
+    (``built_under``, else ``keep_violations_of``) gives way to that map, closed on
+    the layout: the week is right, only its names would make it wrong.
     """
     slots, info = _collect(scenario_id, sections=sections)
     cur = _current_map(slots, current) if current is not None else None
@@ -2936,6 +3555,16 @@ def propose_layout_assignment(
     )
     if released:  # a re-pick of a released section passes the week gate (B2-4)
         result = _gate_released(result, released)
+    made_under = built_under if built_under is not None else keep_violations_of
+    if made_under is not None and is_same_time_teachers_active():
+        wrong = _forbidden_same_times(section_facts(result))
+        if wrong:
+            left = _run_released(scenario_id)
+            seed = _without_released(_current_map(slots, made_under), left)
+            stay, _added = _closure(slots, seed, released=left, bounds=bounds)
+            if _forbidden_same_times(section_facts(stay)) < wrong:
+                stay.report.update(engine="same_time_kept", components=0, stages=[])
+                result = stay
     result.report.update(
         programmes_source=info["programmes_source"],
         pins_orphaned=info["pins_orphaned"],
@@ -3479,7 +4108,9 @@ def section_teacher_display(scenario_id: int) -> dict[int, dict[str, Any]]:
     ``frozen_unknown`` the name is the meeting's free text. ``reason`` is the
     TBD reason, or ``REASON_INCOMPLETE_PATTERN`` for an ``unknown`` section (an
     English section without one complete weekly pattern: a display read never
-    raises for it, and every other section keeps its teacher).
+    raises for it, and every other section keeps its teacher). ``with`` (only with
+    the same-time rule on, for a section without a teacher): the labels of the
+    sections the rule supposes the same teacher for.
     """
     return section_teacher_view(scenario_id)[0]
 
@@ -3491,6 +4122,8 @@ def section_teacher_view(scenario_id: int) -> tuple[dict[int, dict[str, Any]], t
     from core.models import Instructor
 
     assignment = load_assignment(scenario_id, incomplete="collect")
+    holders = holders_of(scenario_id, assignment)
+    label_of = {slot.key: slot.label for slot in assignment.slots}
     names = dict(
         Instructor.objects.filter(
             pk__in={t for t in assignment.teacher.values() if t is not None}
@@ -3517,6 +4150,9 @@ def section_teacher_view(scenario_id: int) -> tuple[dict[int, dict[str, Any]], t
             "source": source,
             "reason": assignment.tbd_reason.get(slot.key),
         }
+        if holders is not None and slot.key in holders.mates:
+            # Without a teacher: the sections the same supposed teacher has.
+            out[slot.term_section_id]["with"] = [label_of[k] for k in holders.mates[slot.key]]
     # Every unknown section, slot or not (a foreign one sharing a local label
     # has none), reads unknown with its reason, never another's teacher.
     for exc in assignment.incomplete:

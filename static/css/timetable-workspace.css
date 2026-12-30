@@ -655,7 +655,8 @@ html[dir="rtl"] .tw-sel-title { direction: ltr; unicode-bidi: isolate; text-alig
   border-bottom: 1px solid var(--line);
   font-size: var(--text-sm);
 }
-.tw-sel-field dt { color: var(--t3); font-weight: 500; }
+/* A long note under the value never squeezes the label. */
+.tw-sel-field dt { flex: none; color: var(--t3); font-weight: 500; }
 .tw-sel-field dd { margin: 0; color: var(--t1); font-weight: 600; text-align: end; }
 /* A field that holds a control or several lines: its label above, the value
    the full width, read from the start edge. */
@@ -781,8 +782,6 @@ html[dir="rtl"] .tw-sel-title { direction: ltr; unicode-bidi: isolate; text-alig
    level with them. */
 .tw-sel-inline { margin-inline-start: 6px; }
 .tw-sel-field:has(.tw-sel-inline) { align-items: center; }
-/* (A long note under the value never squeezes the label.) */
-.tw-sel-field:has(.tw-sel-inline) dt { flex: none; }
 
 @media (prefers-reduced-motion: reduce) {
   .tw-card, .tw-cell { transition: none; }

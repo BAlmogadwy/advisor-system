@@ -136,12 +136,10 @@ from core.services.timetable_flags import (
 from core.services.timetable_instructor_availability import (
     availability_for,
     availability_scope,
-    clear_released,
     fixed_section_keys,
     online_exemption,
     option_blocked,
     option_meetings,
-    record_release,
     released_sections,
     rule_ids,
     rules_enabled,
@@ -188,6 +186,7 @@ from core.services.timetable_same_course import (
     make_meeting_window,
     same_course_candidate_penalty,
 )
+from core.services.timetable_section_holders import belong_together
 from core.services.timetable_stage_telemetry import (
     empty_stage_telemetry,
     is_stage_telemetry_enabled,
@@ -786,31 +785,35 @@ def _to_min(t: str) -> int:
 
 
 def _placed_same_course_windows(
-    placed_schedule: list[tuple[str, str, str, str]],
+    placed_schedule: list[tuple[str, str, str, str, str]],
     my_code: str,
 ):
     return [
-        make_meeting_window(my_code, entry[0], entry[1], entry[2])
+        make_meeting_window(
+            my_code, entry[0], entry[1], entry[2], entry[4] if len(entry) > 4 else ""
+        )
         for entry in placed_schedule
         if len(entry) > 3 and entry[3] == my_code
     ]
 
 
-def _option_same_course_windows(option: list[dict], my_code: str):
+def _option_same_course_windows(option: list[dict], my_code: str, my_section: str = ""):
     return [
-        make_meeting_window(my_code, meeting["day"], meeting["start"], meeting["end"])
+        make_meeting_window(my_code, meeting["day"], meeting["start"], meeting["end"], my_section)
         for meeting in option
     ]
 
 
 def _same_course_overlap_context(
     option: list[dict],
-    placed_schedule: list[tuple[str, str, str, str]],
+    placed_schedule: list[tuple[str, str, str, str, str]],
     my_code: str,
+    my_section: str = "",
 ) -> dict | None:
-    """Return trace context if this option overlaps an existing same-course section."""
+    """Return trace context if this option overlaps an existing same-course section
+    it may not share a time with. ``my_section``: the V2 id of the section."""
     overlap = first_overlapping_same_course_window(
-        _option_same_course_windows(option, my_code),
+        _option_same_course_windows(option, my_code, my_section),
         _placed_same_course_windows(placed_schedule, my_code),
     )
     if overlap is not None:
@@ -929,11 +932,12 @@ def _option_instructor_gap_delta(
 
 def _same_course_back_to_back_penalty(
     option: list[dict],
-    placed_schedule: list[tuple[str, str, str, str]],
+    placed_schedule: list[tuple[str, str, str, str, str]],
     my_code: str,
+    my_section: str = "",
 ) -> int:
     return same_course_candidate_penalty(
-        _option_same_course_windows(option, my_code),
+        _option_same_course_windows(option, my_code, my_section),
         _placed_same_course_windows(placed_schedule, my_code),
     )
 
@@ -1029,13 +1033,14 @@ def _score_option(
     course_students: dict[str, set[int]],
     my_students: set[int],
     my_code: str = "",
-    placed_schedule: list[tuple[str, str, str, str]] | None = None,
+    placed_schedule: list[tuple[str, str, str, str, str]] | None = None,
     other_sections_masks: list[tuple[str, int]] | None = None,
     is_online: bool = False,
     online_codes_in_group: set[str] | None = None,
     overlap_matrix: dict | None = None,
     slot_density: dict[str, int] | None = None,
     late_nudge: bool = True,
+    my_section: str = "",
 ) -> tuple[int, int, int, int, int, int]:
     """Score a candidate meeting option.  **Lower is better.**
 
@@ -1096,6 +1101,9 @@ def _score_option(
         (``instructor_spread``). False when its options are the online evening
         windows (``TIMETABLE_ONLINE_EVENING_WINDOWS``): they are all after
         campus hours, so the nudge would only make Online 3 win every tie.
+    my_section : str
+        The V2 id of the section being placed: with the same-time rule in force
+        only the sections of its own teacher pull it onto their days.
 
     Returns
     -------
@@ -1131,7 +1139,10 @@ def _score_option(
     # ── (2) Same-course overlap across ALL groups ─────────────────────
     # Prevents the same instructor from being double-booked, and pushes
     # sibling sections (S1/S2/S3 of the same course) onto the same day
-    # so the instructor isn't scattered across the week.
+    # so the instructor isn't scattered across the week. With the same-time
+    # rule in force the hard filter lets through an overlap with a section of
+    # another teacher: it costs 1 here, so it is taken when it is the better
+    # week, not by accident.
     same_course_overlap = 0
     if other_sections_masks:
         for other_code, other_mask in other_sections_masks:
@@ -1147,7 +1158,9 @@ def _score_option(
         same_course_days: dict[str, bool] = {}
         for entry in placed_schedule:
             entry_code = entry[3] if len(entry) > 3 else ""
-            if entry_code != my_code:
+            if entry_code != my_code or not belong_together(
+                my_section, entry[4] if len(entry) > 4 else ""
+            ):
                 continue
             entry_day = entry[0]
             same_course_days.setdefault(entry_day, False)
@@ -1259,7 +1272,7 @@ def _score_option(
 
 def _classify_pr3_alternative(
     option: tuple[dict, ...],
-    placed_schedule: list[tuple[str, str, str, str]],
+    placed_schedule: list[tuple[str, str, str, str, str]],
     course_students: dict[str, set],
     my_students: set,
 ) -> tuple[str, dict] | None:
@@ -1353,7 +1366,7 @@ def _build_pr3_alternatives(
     *,
     scored_options: list[tuple[tuple, tuple[dict, ...]]],
     winning_option: tuple[dict, ...],
-    placed_schedule: list[tuple[str, str, str, str]],
+    placed_schedule: list[tuple[str, str, str, str, str]],
     course_students: dict[str, set],
     my_students: set,
     my_code: str,
@@ -1522,11 +1535,9 @@ def _restore_run_state(scenario_id: int, released: dict) -> None:
     in-memory state as the board's call found it. The sections the run released
     from their engine teacher (``release_in_run``) are those of before the
     attempt, and the one-teacher scope reads the restored board again."""
-    from core.services.section_teacher_assignment import invalidate_scope
+    from core.services.section_teacher_assignment import invalidate_scope, restore_releases
 
-    clear_released(scenario_id)
-    for section_id, (instructor_ids, pin) in released.items():
-        record_release(scenario_id, section_id, instructor_ids, pin)
+    restore_releases(scenario_id, released)
     invalidate_scope(scenario_id)
 
 
@@ -1898,11 +1909,12 @@ def _auto_place_board(
     # ── Placement tracking structures ─────────────────────────────────
     # placed_masks: flat list of (course_code, bitmask) for ALL placed sections
     #               Used for hard conflict detection via real student overlap.
-    # placed_schedule: flat list of (day, start, end, course_code) for gap calc.
+    # placed_schedule: flat list of (day, start, end, course_code, V2 section id)
+    #                  for gap calc and the same-course checks.
     #                  Gap only computed between courses that share students.
     # all_placed_masks: alias for same-course overlap detection (unchanged).
     placed_masks: list[tuple[str, int]] = []
-    placed_schedule: list[tuple[str, str, str, str]] = []
+    placed_schedule: list[tuple[str, str, str, str, str]] = []
     all_placed_masks: list[tuple[str, int]] = []
     # Slot density: count how many sections use each start_time.
     # Used to break ties by pushing courses to less-populated slots.
@@ -2148,7 +2160,9 @@ def _auto_place_board(
         cc = lp.term_section.course_key or lp.term_section.course_code
         mask = _time_mask(lp.day, lp.start_time, lp.end_time)
         placed_masks.append((cc, mask))
-        placed_schedule.append((lp.day, lp.start_time, lp.end_time, cc))
+        placed_schedule.append(
+            (lp.day, lp.start_time, lp.end_time, cc, f"{cc}_{lp.term_section.section}")
+        )
         if gap_penalty_on:
             _lp_s = _hhmm_to_min(lp.start_time)
             _lp_e = _hhmm_to_min(lp.end_time)
@@ -2366,7 +2380,8 @@ def _auto_place_board(
 
         # Same-course instructor clash: two sections of the same
         # course cannot overlap because the same instructor
-        # typically teaches all sections of a course.
+        # typically teaches all sections of a course (with the
+        # same-time rule in force: when one teacher has both).
         # This is independent of the INSTRUCTOR_CLASH filter above
         # (which requires the ``instructor_id`` field to be set) —
         # here we rely on the registrar's convention that course
@@ -2375,7 +2390,9 @@ def _auto_place_board(
         # Interval-overlap detection (catches e.g. 10:30-11:45 vs
         # 10:50-12:05) via the shared same-course window helper.
         same_course_ctx = (
-            None if meeting_policy else _same_course_overlap_context(option, placed_schedule, code)
+            None
+            if meeting_policy
+            else _same_course_overlap_context(option, placed_schedule, code, f"{code}_{sec_label}")
         )
         if same_course_ctx is not None:
             return SAME_COURSE_INSTRUCTOR_CLASH, same_course_ctx
@@ -2790,6 +2807,7 @@ def _auto_place_board(
                     overlap_matrix=overlap_matrix,
                     slot_density=slot_density,
                     late_nudge=not cd.get("online_windows", False),
+                    my_section=f"{code}_{sec_label}",
                 )
                 if meeting_policy:
                     # An English course's bundle balance (rule and
@@ -2843,6 +2861,7 @@ def _auto_place_board(
                     option,
                     placed_schedule,
                     code,
+                    f"{code}_{sec_label}",
                 )
 
                 # Two- and three-meeting day spacing (flag-gated): in the soft
@@ -3263,7 +3282,9 @@ def _auto_place_board(
                 )
                 mask = _time_mask(m["day"], m["start"], m["end"])
                 placed_masks.append((code, mask))
-                placed_schedule.append((m["day"], m["start"], m["end"], code))
+                placed_schedule.append(
+                    (m["day"], m["start"], m["end"], code, f"{code}_{sec_label}")
+                )
                 if gap_penalty_on:
                     _ms = _hhmm_to_min(m["start"])
                     _me = _hhmm_to_min(m["end"])

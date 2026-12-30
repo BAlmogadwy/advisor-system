@@ -94,8 +94,9 @@ def test_a_course_stands_on_the_board_of_its_own_term_only(strategy) -> None:
 
 
 def test_a_board_the_exact_solver_leaves_empty_takes_no_course_of_another_term() -> None:
-    """``optimal`` solves each board from the board's own courses. One that stays empty, here
-    because it has no course of its own, is filled by the greedy placer after the others."""
+    """``optimal`` solves each board from the board's own courses. One that stays empty is
+    filled by the greedy placer after the others: here the first board, which has no course of
+    its own, and also the later one when its solve gives nothing in the time it has."""
     sc, course = _timetable(own_term=4)
     sc.section_budgets.filter(programme_term=2).delete()
 

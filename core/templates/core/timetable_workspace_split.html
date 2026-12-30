@@ -406,21 +406,22 @@
   const INITIAL_SCENARIO = "{{ initial_scenario|escapejs }}";
   const INITIAL_BOARD = "{{ initial_board|escapejs }}";
   const DEFAULT_YEAR = "{{ default_year|default:''|escapejs }}";
-  const DEFAULT_TERM = "{{ default_term|default:''|escapejs }}";
+  const DEFAULT_TERM = "{{ default_term|default:''|escapejs }}";{% if classic_engine_only %}
+  window.TWS_CLASSIC_ONLY = true;{% endif %}
 </script>
 {% if timetable_access %}{{ timetable_access|json_script:"timetableAccess" }}{% endif %}
 <script src="{% static 'js/timetable-access.js' %}?v=1"></script>
 <script src="{% static 'js/timetable-request-failure.js' %}?v=2"></script>
 <script src="{% static 'js/timetable-meeting-policy.js' %}?v=5"></script>
 <script src="{% static 'js/timetable-slot-config.js' %}?v=6"></script>
-<script src="{% static 'js/timetable-section-teacher.js' %}?v=3"></script>
+<script src="{% static 'js/timetable-section-teacher.js' %}?v=4"></script>
 <script src="{% static 'js/timetable-programme-mark.js' %}?v=3"></script>
-<script src="{% static 'js/timetable-said.js' %}?v=2"></script>
+<script src="{% static 'js/timetable-said.js' %}?v=3"></script>
 <script src="{% static 'js/timetable-hotspots.js' %}?v=1"></script>
 <script src="{% static 'js/timetable-course-editor.js' %}?v=5"></script>
 <script src="{% static 'js/timetable-lane-groups.js' %}?v=1"></script>
 <script src="{% static 'js/timetable-group-week.js' %}?v=3"></script>
 <script src="{% static 'js/timetable-split-keys.js' %}?v=4"></script>
 <script src="{% static 'js/timetable-own-time.js' %}?v=1"></script>
-<script src="{% static 'js/page-timetable-workspace-split.js' %}?v=176"></script>
+<script src="{% static 'js/page-timetable-workspace-split.js' %}?v=177"></script>
 {% endblock %}

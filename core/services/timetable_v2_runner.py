@@ -386,6 +386,7 @@ def _measure_english_access(result: dict, scenario_id: int) -> None:
 
 
 def _measure_english_access_band(result: dict, scenario_id: int) -> None:
+    from core.services.section_teacher_assignment import board_holders_scope
     from core.services.timetable_candidate_eval import evaluate_generated_timetable_candidate
     from core.services.timetable_flags import is_tiered_objective_enabled
     from core.services.timetable_optimizer_v2 import (
@@ -400,16 +401,17 @@ def _measure_english_access_band(result: dict, scenario_id: int) -> None:
     sections = build_section_states_for_scenario(scenario_id)
     if not profiles or not sections:
         return
-    final = evaluate_generated_timetable_candidate(
-        candidate_id="english_access_final",
-        generated_sections=sections,
-        student_profiles=profiles,
-        course_rigidity=build_course_rigidity_for_scenario(scenario_id),
-        section_instructor_ids=build_section_instructor_map_for_scenario(scenario_id),
-        course_tiers=build_course_tier_map_for_scenario(scenario_id)
-        if is_tiered_objective_enabled()
-        else None,
-    )
+    with board_holders_scope(scenario_id):
+        final = evaluate_generated_timetable_candidate(
+            candidate_id="english_access_final",
+            generated_sections=sections,
+            student_profiles=profiles,
+            course_rigidity=build_course_rigidity_for_scenario(scenario_id),
+            section_instructor_ids=build_section_instructor_map_for_scenario(scenario_id),
+            course_tiers=build_course_tier_map_for_scenario(scenario_id)
+            if is_tiered_objective_enabled()
+            else None,
+        )
     band = (final.quality_score or {}).get("english_access")
     if isinstance(band, dict):
         result["english_access"] = {**(result.get("english_access") or {}), **band}
@@ -534,15 +536,16 @@ def _availability_pairs(scenario_id: int):
     return pair_counts(report)
 
 
-#: Why a teacher cannot take a section on this layout: he is busy at its time.
-_BUSY_REASONS = ("clash", "daily_cap")
+#: Why a teacher cannot take a section on this layout: he is busy at its time, or
+#: two sections of the course would stand at one time that may not.
+_BUSY_REASONS = ("clash", "daily_cap", "same_time")
 
 
 def _rule_attributed_tbd(saved, final, repair: dict | None) -> list[str]:
     """Sections left "to be decided" by this run because of a teaching-time rule
     (B2-5, H12): newly TBD after the run, and either released by the rule and not
     re-picked (reason ``availability``) or charged before the run to a teacher the
-    availability repair moved and who is now busy at its time (clash, daily cap).
+    availability repair moved and who is now busy at its time (``_BUSY_REASONS``).
     Attributed per section, never by comparing two estimators; any other TBD
     rise still blocks."""
     from core.services.section_teacher_assignment import AVAILABILITY_REASON, STATUS_TBD
@@ -737,6 +740,7 @@ def _week_gate(scenario_id: int, instructor_before: dict, result: dict, teachers
 
 def _refresh_after_teacher_recompute(result: dict, scenario_id: int, final) -> None:
     """Re-score the persisted board under the map C7 kept (it changed)."""
+    from core.services.section_teacher_assignment import map_holders_scope
     from core.services.timetable_flags import is_tiered_objective_enabled
     from core.services.timetable_optimizer_v2 import (
         build_course_rigidity_for_scenario,
@@ -745,15 +749,18 @@ def _refresh_after_teacher_recompute(result: dict, scenario_id: int, final) -> N
         refresh_final_score_after_teacher_recompute,
     )
 
-    refresh_final_score_after_teacher_recompute(
-        result,
-        scenario_id,
-        build_student_profiles_for_scenario(scenario_id),
-        build_course_rigidity_for_scenario(scenario_id),
-        final.v2_map(),
-        build_course_tier_map_for_scenario(scenario_id) if is_tiered_objective_enabled() else None,
-        changed=True,
-    )
+    with map_holders_scope(scenario_id, final):
+        refresh_final_score_after_teacher_recompute(
+            result,
+            scenario_id,
+            build_student_profiles_for_scenario(scenario_id),
+            build_course_rigidity_for_scenario(scenario_id),
+            final.v2_map(),
+            build_course_tier_map_for_scenario(scenario_id)
+            if is_tiered_objective_enabled()
+            else None,
+            changed=True,
+        )
 
 
 def _score_restored_board(result: dict, scenario_id: int, teachers: _RunTeachers) -> None:
@@ -762,6 +769,7 @@ def _score_restored_board(result: dict, scenario_id: int, teachers: _RunTeachers
     changed who teaches what the restored board is re-judged under it."""
     if teachers.start is None or teachers.start.v2_map() == teachers.saved.v2_map():
         return
+    from core.services.section_teacher_assignment import map_holders_scope
     from core.services.timetable_candidate_eval import evaluate_generated_timetable_candidate
     from core.services.timetable_flags import is_tiered_objective_enabled
     from core.services.timetable_optimizer_v2 import (
@@ -775,16 +783,17 @@ def _score_restored_board(result: dict, scenario_id: int, teachers: _RunTeachers
     sections = build_section_states_for_scenario(scenario_id)
     if not profiles or not sections:
         return
-    restored = evaluate_generated_timetable_candidate(
-        candidate_id="restored",
-        generated_sections=sections,
-        student_profiles=profiles,
-        course_rigidity=build_course_rigidity_for_scenario(scenario_id),
-        section_instructor_ids=teachers.saved.v2_map(),
-        course_tiers=build_course_tier_map_for_scenario(scenario_id)
-        if is_tiered_objective_enabled()
-        else None,
-    )
+    with map_holders_scope(scenario_id, teachers.saved):
+        restored = evaluate_generated_timetable_candidate(
+            candidate_id="restored",
+            generated_sections=sections,
+            student_profiles=profiles,
+            course_rigidity=build_course_rigidity_for_scenario(scenario_id),
+            section_instructor_ids=teachers.saved.v2_map(),
+            course_tiers=build_course_tier_map_for_scenario(scenario_id)
+            if is_tiered_objective_enabled()
+            else None,
+        )
     result["final_score"] = list(restored.lexicographic_score)
 
 
@@ -906,6 +915,9 @@ def _attempt_evaluation(scenario_id: int, teachers: _RunTeachers | None):
     """The persisted board judged under the map the attempt ended with (None: no evidence).
     Without the one-teacher map (``teachers`` None) every attempt is judged under the
     stored teacher links, the same for every board compared."""
+    from contextlib import nullcontext
+
+    from core.services.section_teacher_assignment import map_holders_scope
     from core.services.timetable_candidate_eval import evaluate_generated_timetable_candidate
     from core.services.timetable_flags import is_tiered_objective_enabled
     from core.services.timetable_optimizer_v2 import (
@@ -923,18 +935,21 @@ def _attempt_evaluation(scenario_id: int, teachers: _RunTeachers | None):
         from core.services.timetable_optimizer_v2 import build_section_instructor_map_for_scenario
 
         section_map = build_section_instructor_map_for_scenario(scenario_id)
+        holders = nullcontext()
     else:
         section_map = teachers.final.v2_map()
-    return evaluate_generated_timetable_candidate(
-        candidate_id="second_try",
-        generated_sections=sections,
-        student_profiles=profiles,
-        course_rigidity=build_course_rigidity_for_scenario(scenario_id),
-        section_instructor_ids=section_map,
-        course_tiers=build_course_tier_map_for_scenario(scenario_id)
-        if is_tiered_objective_enabled()
-        else None,
-    )
+        holders = map_holders_scope(scenario_id, teachers.final)
+    with holders:
+        return evaluate_generated_timetable_candidate(
+            candidate_id="second_try",
+            generated_sections=sections,
+            student_profiles=profiles,
+            course_rigidity=build_course_rigidity_for_scenario(scenario_id),
+            section_instructor_ids=section_map,
+            course_tiers=build_course_tier_map_for_scenario(scenario_id)
+            if is_tiered_objective_enabled()
+            else None,
+        )
 
 
 def _second_is_better(second_eval, first_eval, second: dict) -> bool:
@@ -1064,17 +1079,14 @@ def _english_bundle_tries(scenario_id: int, first: dict, capture: dict, options:
     """
     import time
 
-    from core.services.section_teacher_assignment import invalidate_scope
+    from core.services.section_teacher_assignment import invalidate_scope, restore_releases
     from core.services.timetable_english_plan import english_bundle_plan
     from core.services.timetable_flags import get_english_bundle_choice_finalists
-    from core.services.timetable_instructor_availability import (
-        released_sections,
-        reset_released,
-    )
+    from core.services.timetable_instructor_availability import released_sections
 
     def put_back(snapshot, released) -> None:
         restore_scenario(scenario_id, snapshot)
-        reset_released(scenario_id, released)
+        restore_releases(scenario_id, released)
         invalidate_scope(scenario_id)
 
     survey = first.get("english_bundle_survey") or {}

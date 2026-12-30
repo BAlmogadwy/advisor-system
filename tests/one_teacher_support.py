@@ -54,7 +54,8 @@ def course(
 ) -> list[Slot]:
     """One course's slots. Each section dict may set label, meetings
     [(day, start, end)], placed, fixed, kind, current, nominal, eligible, campus,
-    and options (a section not placed yet: the placer's weekly options)."""
+    options (a section not placed yet: the placer's weekly options), and for the
+    same-time rule named (the people of its meeting rows) and helpers (of its lab)."""
     rows = list(sections)
     n_c = len(rows)
     n_course = planned if planned is not None else n_c
@@ -83,6 +84,8 @@ def course(
                 course_sections=n_course,
                 course_cap=course_cap,
                 options=tuple(tuple(option) for option in row.get("options", ())),
+                named=tuple(row.get("named", ())),
+                helpers=tuple(row.get("helpers", ())),
             )
         )
     return out
