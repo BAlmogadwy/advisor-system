@@ -7,6 +7,12 @@ and how each change was checked. How a change gets online is in
 
 ## Waiting for the next release
 
+- **Students wait less on a timetable of several departments.** After everybody has a seat, the
+  page moves students between the sections of a course so that regular students wait less between
+  classes. On a large timetable this step worked for 40 seconds and changed almost nothing. Now it
+  takes a few seconds and finds the best answer: on a copy of timetable 82, regular students wait
+  about an hour and a half less a week, in the same classes with the same seats. Nothing about
+  classes, rooms or teachers changes, and a timetable of one department is solved as before.
 - **The Generate window is new, and class times can be saved under a name.** The window shows a
   picture of the day beside the choices. Class times are chosen from a list: the default ones,
   those of the open scenario, and every list somebody saved. A new list starts as a copy, is
