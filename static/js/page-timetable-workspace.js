@@ -2151,6 +2151,11 @@ const READINESS_ITEM_TEXT = {
   cross_board_conflicts: p => IS_AR
     ? `تداخلات بين اللوحات، يشترك في كل منها ${p.threshold} طالباً أو أكثر: ${p.count}.`
     : `${plural(p.count, 'cross-board overlap', 'cross-board overlaps')} shared by ${p.threshold} or more students.`,
+  // The sections of a course without a teacher stand at one time more often than
+  // one teacher for each two allows: a warning, never a blocker.
+  too_few_teachers: p => IS_AR
+    ? `${isolatedText(p.course_code)}، مدرّسون مطلوبون أكثر من مدرّس لكل شعبتين بلا مدرّس: ${p.count}.`
+    : `${p.course_code}: ${plural(p.count, 'more teacher', 'more teachers')} needed than one for each two sections without a teacher.`,
   // An English course and a co-course whose shared students cannot all take
   // both (the English access rule, docs/ENGLISH-ACCESS-DOR.md): a warning,
   // never a blocker. A manual move into the English hours is saved, and said
@@ -7060,10 +7065,12 @@ function moveDetailHtml(item, boardId = MOVE.boardId) {
     parts.push(`${course}${board}`, when, students === '' ? '' : esc(studentsNeedBoth(students)));
   } else {
     // time and softOverlap; an H15 effect counts the students it leaves
-    // with no clash-free pair.
+    // with no clash-free pair, and two sections of one course say which
+    // teacher has both (the time may be another day's than the one offered).
     const effect = item.source === 'h15_effect';
     const students = count(effect ? item.blocked_students : item.students);
-    parts.push(`${course}${elsewhere}`, when, students === '' ? '' : esc(effect ? MOVE_WORDS.blockedNoPair(students) : studentsNeedBoth(students)));
+    parts.push(`${course}${elsewhere}`, when, students === '' ? '' : esc(effect ? MOVE_WORDS.blockedNoPair(students) : studentsNeedBoth(students)),
+      esc(window.TimetableSectionTeacher.sameTimeWords(item)));
   }
   return `${label}: ${parts.filter(Boolean).join(' · ')}`;
 }
@@ -8627,7 +8634,7 @@ function renderRightPanel(tab) {
     const teacher = window.TimetableSectionTeacher.teacherOf(p);
     const teacherWords = window.TimetableSectionTeacher.words;
     const teacherHint = teacher.hint ? `<span class="tw-sel-hint">${esc(teacher.hint)}</span>` : '';
-    const teacherHtml = teacher.state === 'tbd' ? `${esc(teacherWords.tbd)}${teacherHint}`
+    const teacherHtml = teacher.state === 'tbd' ? `${esc(teacherWords.tbdOf(teacher))}${teacherHint}`
       // Not shown, and why (an English section with no one complete pattern).
       : teacher.state === 'unknown' ? `${esc(teacherWords.unknown)}${teacherHint}`
       : teacher.state === 'named' ? `<bdi>${esc(teacher.name)}</bdi>` : esc(teacherWords.none);
@@ -9390,7 +9397,8 @@ function computeBoardIssues() {
     (conflicts.overlaps || []).filter(o => !isWarningOverlap(o)).forEach(o => {
       const ps = placementsOf(o.ids);
       const subject = (o.sections && o.sections.length ? o.sections : ps.map(name)).join(' / ');
-      const detail = [ps[0] ? when(ps[0]) : '', o.shared_students ? studentsNeedBoth(o.shared_students) : ''].filter(Boolean).join(' · ');
+      const detail = [ps[0] ? when(ps[0]) : '', o.shared_students ? studentsNeedBoth(o.shared_students) : '',
+        window.TimetableSectionTeacher.sameTimeWords(o)].filter(Boolean).join(' · ');
       add('time', o.ids, subject, detail);
     });
     (conflicts.instructor_clashes || []).forEach(c => {

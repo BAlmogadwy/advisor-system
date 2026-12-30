@@ -131,7 +131,9 @@ from core.services.timetable_edit_values import (
     seat_count,
 )
 from core.services.timetable_flags import (
+    SCHEDULER_NOT_WITH_SAME_TIME,
     is_one_teacher_active,
+    is_same_time_teachers_active,
     is_section_programme_preference_enabled,
 )
 from core.services.timetable_generate import default_generate_slots, generate_workspace_scenario
@@ -241,6 +243,7 @@ from core.services.timetable_workspace import (
     compute_scenario_budget,
     compute_scenario_safety_summary,
     course_meeting_shape_mismatches,
+    course_week_of,
     create_planned_section_placements,
     detect_board_conflicts,
     detect_cross_board_conflicts,
@@ -251,6 +254,7 @@ from core.services.timetable_workspace import (
     preview_placement_slot_candidates,
     preview_placement_student_evidence,
     preview_planned_section_slot_candidates,
+    revalidate_new_classes,
     summarize_cross_board_conflict_impact,
     validate_budget_meeting_pattern,
     validate_placement,
@@ -790,6 +794,7 @@ def timetable_workspace_page(request: HttpRequest) -> HttpResponse:
         # DISTINCT query: the Generate dialog's chips, not student data.
         "programme_choices": _programmes_to_make(request),
         **_editor_choices(request),
+        "classic_engine_only": is_same_time_teachers_active(),
         # The columns a draft is generated with when the dialog sets none:
         # the Generate dialog's time slots start from these.
         "generate_default_slots": _generate_default_slots_payload(),
@@ -816,6 +821,7 @@ def timetable_workspace_split_page(request: HttpRequest) -> HttpResponse:
         **get_sidebar_context(request),
         **_workspace_page_scope(request),
         **_editor_choices(request),
+        "classic_engine_only": is_same_time_teachers_active(),
     }
     return render(request, "core/timetable_workspace_split.html", context)
 
@@ -973,6 +979,8 @@ def tw_generate_workspace_view(request: HttpRequest) -> JsonResponse:
             code="SLOTS_NEED_CLASSIC",
             status=400,
         )
+    if engine == "scheduler" and is_same_time_teachers_active():
+        return _err(SCHEDULER_NOT_WITH_SAME_TIME, code="SAME_TIME_NEEDS_CLASSIC", status=400)
     scheduler_params: dict | None = None
     if engine == "scheduler":
         if section not in {"M", "F"}:
@@ -3089,6 +3097,8 @@ def tw_placement_create_view(request: HttpRequest) -> JsonResponse:
         verify_persisted_scenario,
     )
 
+    # The course as it is, for the same-time rule (None with it off).
+    before = course_week_of(board, ts)
     try:
         placement = SectionPlacement.objects.create(
             board=board,
@@ -3125,6 +3135,9 @@ def tw_placement_create_view(request: HttpRequest) -> JsonResponse:
         from core.services.section_teacher_assignment import name_new_section
 
         name_new_section(board.scenario_id, ts, board)
+        if before is not None:
+            # Which other sections of the course it may meet depends on that teacher.
+            (validation,) = revalidate_new_classes([placement], before)
     backstop = verify_persisted_scenario(board.scenario_id, context="manual_placement_create")
     backstop["involving_this_section"] = clashes_involving(backstop, section_id_for(ts))
     return _ok(

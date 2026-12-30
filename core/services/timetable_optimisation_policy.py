@@ -23,6 +23,7 @@ from django.conf import settings
 
 from core.services.timetable_assignment_models import SectionState, TimetableEvaluationResult
 from core.services.timetable_flags import is_english_access_rule_enabled
+from core.services.timetable_student_assignment import is_tiered_score
 
 
 def is_instructor_priority_enabled() -> bool:
@@ -100,9 +101,32 @@ def instructor_focus_courses(
     )[: max(0, limit)]
 
 
+#: The same-time rule: what a ranking charges for one class that stands apart from its
+#: teacher's other section of the course, in minutes of waiting a week. Two sections
+#: have about 50 students, so each of them may wait 8 minutes more to keep such a class
+#: beside its partner. Measured on whole weeks of 186 sections (2026-12-30): with it 68
+#: to 80 % of these classes are back to back, without it 60 to 72 %, with as many seats
+#: and the same waiting.
+CLASS_APART_MINUTES = 400
+_WAITING = 4  # where both score layouts hold the students' waiting
+
+
+def ranked_score(evaluation: TimetableEvaluationResult) -> tuple[int, ...]:
+    """The student score as the rankings read it: with ``CLASS_APART_MINUTES`` on the
+    waiting for each class apart (the ``section_pairs`` band). Without the band (the
+    same-time rule off) it is the score. The gates, the saved result and the pages keep
+    the score itself."""
+    score = tuple(evaluation.lexicographic_score)
+    pairs = (evaluation.quality_score or {}).get("section_pairs")
+    if not pairs:
+        return score
+    waiting = score[_WAITING] + CLASS_APART_MINUTES * pairs["apart"]
+    return (*score[:_WAITING], waiting, *score[_WAITING + 1 :])
+
+
 def evaluation_order_key(evaluation: TimetableEvaluationResult) -> tuple:
     """Rank comparable evaluations without changing their serialized scores."""
-    score = tuple(evaluation.lexicographic_score)
+    score = ranked_score(evaluation)
     metrics = schedule_metrics_of(evaluation)
     if not is_instructor_priority_enabled() or not metrics.get("affected_instructors"):
         return score
@@ -371,6 +395,48 @@ def english_access_verdict(
     return "better"
 
 
+def section_pairs_refuse(
+    candidate: TimetableEvaluationResult,
+    incumbent: TimetableEvaluationResult,
+    base: TimetableEvaluationResult,
+) -> bool:
+    """The same-time rule's say in one optional step (owner, 2026-12-30: "we try our
+    best to keep each 2 sections back to back"): a step that takes the classes of one
+    teacher's two sections apart is refused, unless it buys something that comes
+    first: a seat, a teacher's first free day, or an English gain. (Their price in the
+    ranking, ``ranked_score``, says whether that is worth it.) The steps of the
+    searches ask it (``evaluation_is_better``); the stage boundaries, the stages that
+    look for seats and the repairs of a hard rule never do. No say with the rule off
+    (no ``section_pairs`` band)."""
+    mine = (candidate.quality_score or {}).get("section_pairs")
+    here = (base.quality_score or {}).get("section_pairs")
+    if not mine or not here or mine["apart"] <= here["apart"]:
+        return False
+    return not (
+        _seats_somebody(tuple(candidate.lexicographic_score), tuple(base.lexicographic_score))
+        or _without_a_free_day(candidate) < _without_a_free_day(base)
+        or english_access_verdict(candidate, incumbent, base) == "better"
+    )
+
+
+def _seats_somebody(new: tuple[int, ...], old: tuple[int, ...]) -> bool:
+    """A seat that counts more (the hard positions, in their order: a student at high
+    risk, a main course), or fewer courses without a seat in all."""
+    if len(new) != len(old):
+        return False
+    if new[:_WAITING] < old[:_WAITING]:
+        return True
+    # Tiered: T1, T2 over the tolerance, and the soft rest. Legacy: one count.
+    counts = (2, 3, 5) if is_tiered_score(new) else (2,)
+    return sum(new[i] for i in counts) < sum(old[i] for i in counts)
+
+
+def _without_a_free_day(evaluation: TimetableEvaluationResult) -> int:
+    """How many teachers work more than ``MAX_WORKING_DAYS`` days on this board."""
+    days = schedule_metrics_of(evaluation).get("working_days_by_instructor") or {}
+    return sum(1 for value in days.values() if int(value) > MAX_WORKING_DAYS)
+
+
 def evaluation_is_better(
     candidate: TimetableEvaluationResult,
     incumbent: TimetableEvaluationResult,
@@ -402,6 +468,10 @@ def evaluation_is_better(
     when the four hard student positions are each no worse than the board in
     hand's (with priority off too, where they are otherwise not gated).
 
+    With the same-time rule on, a candidate that takes a teacher's two sections apart
+    and buys nothing that comes first is not better (``section_pairs_refuse``, on the
+    same ceilings).
+
     The relation is its vetoes, then its ranking, in one body
     (``_evaluation_relation``); ``evaluation_vetoes`` asks the vetoes alone.
     """
@@ -412,6 +482,10 @@ def evaluation_is_better(
         idle_ceilings=idle_ceilings,
         feasibility_ceilings=feasibility_ceilings,
         rank=True,
+    ) and not section_pairs_refuse(
+        candidate,
+        incumbent,
+        feasibility_ceilings if feasibility_ceilings is not None else incumbent,
     )
 
 
@@ -460,7 +534,7 @@ def _evaluation_relation(
             return True
         if english is not None:  # 'better' or 'worse': (V,) + the score
             return english == "better"
-        return bool(candidate.lexicographic_score < incumbent.lexicographic_score)
+        return ranked_score(candidate) < ranked_score(incumbent)
     feasibility = base
     old_score, new_score = feasibility.lexicographic_score, candidate.lexicographic_score
     if len(old_score) != len(new_score) or len(incumbent.lexicographic_score) != len(new_score):
@@ -784,8 +858,8 @@ class DayOffPolicy:
 
     ``key`` ranks the four hard student positions, then instructors with no day
     off (R1), then instructor idle net of the R3 and saved-day allowances, then
-    the rest of the student score, then total working days (spare days) and raw
-    idle. ``core`` judges a stage's output against its input: hard positions,
+    the rest of the student score (``ranked_score``), then total working days (spare
+    days) and raw idle. ``core`` judges a stage's output against its input: hard positions,
     overloads and V can only shrink, no 5th day is added, and the key falls (a
     strict partial order, so committed stages compose). ``step`` judges a move
     inside a scan: ``core`` against the board in hand, plus R2 per move (a day
@@ -854,8 +928,8 @@ class DayOffPolicy:
         )
 
     def key(self, evaluation: TimetableEvaluationResult) -> tuple:
-        score = tuple(evaluation.lexicographic_score)
-        return self._key(score, self.measure(schedule_metrics_of(evaluation), score))
+        measured = self.measure(schedule_metrics_of(evaluation), evaluation.lexicographic_score)
+        return self._key(ranked_score(evaluation), measured)
 
     def core(self, out: TimetableEvaluationResult, inp: TimetableEvaluationResult) -> bool:
         """A stage's output against its input (stage boundaries, persist gates)."""
@@ -892,7 +966,7 @@ class DayOffPolicy:
             return True
         if english is not None:
             return english == "better"
-        return self._key(new, after) < self._key(old, before)
+        return self._key(ranked_score(out), after) < self._key(ranked_score(inp), before)
 
     def step(
         self,
@@ -952,7 +1026,7 @@ class DayOffPolicy:
         # (V,) + _key against the incumbent, as the key itself is ranked.
         if english is not None:
             return english == "better"
-        return self._key(new, after) < self.key(incumbent)
+        return self._key(ranked_score(candidate), after) < self.key(incumbent)
 
     def keeps_breaches(
         self, out: TimetableEvaluationResult, inp: TimetableEvaluationResult
@@ -1332,7 +1406,7 @@ def _finished_key(evaluation: TimetableEvaluationResult) -> tuple:
     strategies' builds are ranked in."""
     if not is_day_off_policy_active():
         return evaluation_order_key(evaluation)
-    score = tuple(evaluation.lexicographic_score)
+    score = ranked_score(evaluation)
     per = _per_teacher(schedule_metrics_of(evaluation))
     if per is None:  # nothing is known of its teachers' weeks: it loses every tie so far
         return score[:_HARD] + (inf, inf) + score[_HARD:] + (inf,)

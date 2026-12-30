@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Iterable, Mapping
 from typing import Any, cast
 
 from django.db import transaction
@@ -75,6 +76,7 @@ from core.services.timetable_pr4_instructor import (
     is_instructor_daily_cap_enabled,
 )
 from core.services.timetable_rooming import assign_rooms_to_board
+from core.services.timetable_section_holders import holders_in_force, may_meet
 from core.services.timetable_validation import is_lock_enforcement_enabled
 from core.services.timetable_work_budget import WALL_CEILING, record_search_stop
 
@@ -348,9 +350,50 @@ def record_mandatory_repair_english_access(result: dict) -> dict[str, int]:
     return rises
 
 
+def _may_meet(p: SectionPlacement, q: SectionPlacement) -> bool:
+    """Whether the sections of two placements of one course may stand at one time:
+    never, except for two teachers with the same-time rule in force."""
+    if holders_in_force() is None:
+        return False
+    ids = [
+        f"{section.course_key or section.course_code}_{section.section}"
+        for section in (p.term_section, q.term_section)
+    ]
+    return may_meet(*ids)
+
+
+def _course_cell_taken(
+    p: SectionPlacement,
+    day2: str,
+    s2: str,
+    e2: str,
+    course_slots: Mapping[str, set[tuple[str, str]]],
+    placements: Iterable[SectionPlacement],
+) -> bool:
+    """Whether a section of ``p``'s course keeps ``p`` off the cell: one starts
+    there. With the same-time rule in force it is asked of the live placements
+    (a cell may hold two sections then): one that ``p``'s section may not meet
+    overlaps the cell, on any board."""
+    course = _offering_key(p.term_section)
+    if holders_in_force() is None:
+        return (day2, s2) in course_slots.get(course, set())
+    start, end = _to_min(s2), _to_min(e2)
+    return any(
+        q is not p
+        and (q.day or "").upper() == day2
+        and _to_min(q.start_time) < end
+        and start < _to_min(q.end_time)
+        and _offering_key(q.term_section) == course
+        and not _may_meet(p, q)
+        for q in placements
+    )
+
+
 def _creates_board_interval_overlap(p, day2, s2_min, e2_min, iid_set, placements, instr_ids_fn):
     """True if relocating ``p`` to ``[s2_min, e2_min)`` on ``day2`` would create a
-    same-course-same-board OR same-instructor INTERVAL overlap.
+    same-course-same-board OR same-instructor INTERVAL overlap (with the same-time
+    rule in force, two sections of one course may overlap when different people
+    hold them).
 
     The candidate generators key occupancy on the exact START time ``(day, start)``,
     but the board conflict metric (``detect_board_conflicts``) counts INTERVAL
@@ -370,7 +413,7 @@ def _creates_board_interval_overlap(p, day2, s2_min, e2_min, iid_set, placements
         qs, qe = _to_min(q.start_time), _to_min(q.end_time)
         if s2_min >= qe or e2_min <= qs:
             continue  # disjoint in time
-        if q.board_id == bid and _offering_key(q.term_section) == course:
+        if q.board_id == bid and _offering_key(q.term_section) == course and not _may_meet(p, q):
             return True  # sibling section of the same course overlaps on this board
         if iid_set and (instr_ids_fn(q) & iid_set):
             return True  # the instructor is double-booked across the overlap
@@ -512,7 +555,6 @@ def repair_instructor_daily_overloads(scenario_id: int) -> dict:
 
         slots = _repair_slot_domain(scenario, p, online_lookup)
         cur_section_days = section_days.get(p.term_section_id, set())
-        course = _offering_key(p.term_section)
         cur_day = (p.day or "").upper()
         for day2 in WEEKDAYS:
             if day2 == cur_day or day2 in cur_section_days:
@@ -526,7 +568,7 @@ def repair_instructor_daily_overloads(scenario_id: int) -> dict:
                     continue
                 if any((day2, s2) in instr_slots.get(iid, set()) for iid in iid_set):
                     continue
-                if (day2, s2) in course_slots.get(course, set()):
+                if _course_cell_taken(p, day2, s2, e2, course_slots, placements):
                     continue
                 if _creates_board_interval_overlap(
                     p, day2, _to_min(s2), _to_min(e2), iid_set, placements, _instr_ids
@@ -1225,7 +1267,6 @@ def repair_instructor_clashes(scenario_id: int) -> dict:
     def _candidates(p, iid_set):
         slots = _repair_slot_domain(scenario, p, online_lookup)
         others = section_days.get(p.term_section_id, set()) - {(p.day or "").upper()}
-        course = _offering_key(p.term_section)
         cur_day = (p.day or "").upper()
         for day2 in WEEKDAYS:
             if day2 == cur_day or day2 in others:
@@ -1239,7 +1280,7 @@ def repair_instructor_clashes(scenario_id: int) -> dict:
                     continue
                 if any(slot_count.get((iid, day2, s2), 0) > 0 for iid in iid_set):
                     continue  # clash-free target
-                if (day2, s2) in course_slots.get(course, set()):
+                if _course_cell_taken(p, day2, s2, e2, course_slots, placements):
                     continue
                 if _creates_board_interval_overlap(
                     p, day2, _to_min(s2), _to_min(e2), iid_set, placements, _instr_ids
@@ -1631,7 +1672,6 @@ def repair_instructor_availability(scenario_id: int) -> dict:
         slots = _repair_slot_domain(scenario, p, online_lookup)
         cur_day = (p.day or "").upper()
         others = section_days.get(p.term_section_id, set()) - {cur_day}
-        course = _offering_key(p.term_section)
         for day2 in WEEKDAYS:
             if day2 in others:
                 continue
@@ -1648,7 +1688,7 @@ def repair_instructor_availability(scenario_id: int) -> dict:
                     continue
                 if any(slot_count.get((iid, day2, s2), 0) > 0 for iid in iid_set):
                     continue
-                if (day2, s2) in course_slots.get(course, set()):
+                if _course_cell_taken(p, day2, s2, e2, course_slots, placements):
                     continue
                 if _creates_board_interval_overlap(
                     p, day2, _to_min(s2), _to_min(e2), iid_set, placements, _instr_ids

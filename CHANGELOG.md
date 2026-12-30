@@ -27,6 +27,14 @@ and how each change was checked. How a change gets online is in
   a main course of their programme, then by the teachers without a free day and their waiting. The
   students' waiting comes after that, with the seats missing in general courses and a few in
   shared ones.
+- **Two sections of one course may be at the same time when their teachers differ. Switched off.**
+  The planner, the boards, the Move window, Repair and the check before publishing now know who
+  has each section. In a course with more than three sections, each two without a name count as
+  one teacher's; with three or fewer, a section without a name stays apart from all others. The
+  two sections of one teacher stand back to back where the week allows it. A name a person typed
+  never changes, and a move by hand is never refused. Nothing on the site changes until
+  `TIMETABLE_SAME_TIME_TEACHERS` is set. No migration. The rule is in
+  [docs/TIMETABLE-CONSTRAINTS.md](docs/TIMETABLE-CONSTRAINTS.md), section 1.5.
 
 ## 30 December 2026
 

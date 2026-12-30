@@ -47,7 +47,7 @@ Key models used:
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
@@ -89,7 +89,10 @@ from core.services.timetable_demand import (
     compute_course_students_index,
     load_scenario_course_demands,
 )
-from core.services.timetable_flags import is_english_access_rule_enabled, is_one_teacher_active
+from core.services.timetable_flags import (
+    is_english_access_rule_enabled,
+    is_one_teacher_active,
+)
 from core.services.timetable_meeting_shape import (
     STANDARD,
     MeetingShape,
@@ -110,6 +113,7 @@ from core.services.timetable_quality import (
     meeting_weak_slot_penalty,
     quality_reason_rows,
 )
+from core.services.timetable_section_holders import holders_in_force, may_meet
 from core.services.timetable_section_policy import (
     SectionPolicyError,
     assert_policy_rows,
@@ -120,6 +124,7 @@ from core.services.timetable_section_policy import (
 )
 
 if TYPE_CHECKING:
+    from core.services.section_teacher_assignment import CourseWeek, SameTimeAnswer
     from core.services.timetable_own_times import TimeChange
     from core.services.timetable_room_audit import MeetingRoomAudit
 
@@ -150,6 +155,124 @@ def _parallel_policy_sections(code_a: object | None, code_b: object | None) -> b
     return normalize_code(code_a) == normalize_code(code_b) and bool(
         get_course_meeting_policy(str(code_a or ""))
     )
+
+
+def _section_key(item: PlacementInfo) -> str:
+    """A placed section's V2 id: how the same-time rule names it."""
+    return f"{item.course_key}_{item.section}"
+
+
+def _section_key_of(section: TermSection) -> str:
+    return f"{section.course_key or section.course_code}_{section.section}"
+
+
+def _week_span(day: object, start: object, end: object) -> tuple[int, int, int]:
+    """A meeting as the same-time rule reads it: day index, start and end minute."""
+    return _DAY_INDEX.get(str(day).upper(), 99), _to_minutes(str(start)), _to_minutes(str(end))
+
+
+def _same_time_why(a: PlacementInfo, b: PlacementInfo, same_course: bool) -> dict[str, str]:
+    """``{"same_time": why}`` for an alarm about two sections of one course, while the
+    same-time rule is on: which teacher, real or supposed, has both."""
+    holders = holders_in_force() if same_course else None
+    key_a, key_b = _section_key(a), _section_key(b)
+    if holders is None or key_a == key_b or not {key_a, key_b} <= holders.of.keys():
+        return {}
+    return {"same_time": holders.why_not(key_a, key_b)}
+
+
+def course_week_of(board: DeliveryBoard | None, section: TermSection | None) -> CourseWeek | None:
+    """The section's course as the same-time rule sees it, or None: the old rule (the
+    rule off, or an English course, whose sections may always meet)."""
+    if board is None or section is None or section_policy(section):
+        return None
+    from core.services.section_teacher_assignment import course_week
+
+    return course_week(board.scenario_id, section.course_key or section.course_code)
+
+
+def _same_time_at(
+    week: CourseWeek,
+    label: str,
+    times: Iterable[tuple[object, object, object]],
+    others: Iterable[SectionPlacement] = (),
+) -> SameTimeAnswer:
+    """What the same-course rule says once section ``label`` stands at ``times``
+    ``(day, start, end)``, its ``others`` where they are."""
+    return week.once(
+        label,
+        [
+            *(_week_span(*time) for time in times),
+            *(_week_span(row.day, row.start_time, row.end_time) for row in others),
+        ],
+    )
+
+
+def course_classes(scenario_id: int, course_key: str) -> list[SectionPlacement]:
+    """Every placed class of the course, on every board of the timetable."""
+    return [
+        row
+        for row in SectionPlacement.objects.filter(board__scenario_id=scenario_id)
+        .select_related("board", "term_section")
+        .order_by("board__display_order", "id")
+        if (row.term_section.course_key or row.term_section.course_code) == course_key
+    ]
+
+
+def _pairs_at_one_time(
+    classes: Iterable[SectionPlacement],
+    pairs: Iterable[tuple[str, str, str]],
+    *,
+    board_id: int,
+    apart: Collection[int | None] = (),
+) -> list[tuple[SectionPlacement, SectionPlacement, str]]:
+    """Where the two sections of each ``(V2 id, V2 id, why)`` stand together on one
+    board, whichever board it is, those on ``board_id`` first. The placements
+    ``apart`` are left out: each of those is judged by itself."""
+    by_section: dict[str, list[SectionPlacement]] = defaultdict(list)
+    for row in classes:
+        if row.id not in apart:
+            by_section[_section_key_of(row.term_section)].append(row)
+    met = [
+        (a, b, why)
+        for left, right, why in pairs
+        for a in by_section.get(left, ())
+        for b in by_section.get(right, ())
+        if a.board_id == b.board_id
+        and _time_mask(a.day, a.start_time, a.end_time)
+        & _time_mask(b.day, b.start_time, b.end_time)
+    ]
+    return sorted(met, key=lambda pair: pair[0].board_id != board_id)
+
+
+def _pair_label(a: SectionPlacement, b: SectionPlacement) -> str:
+    code = a.term_section.course_code
+    return f"{code}-{a.term_section.section} / {code}-{b.term_section.section}"
+
+
+def _pair_overlaps(
+    pairs: Iterable[tuple[SectionPlacement, SectionPlacement, str]], board_id: int
+) -> list[dict]:
+    """The pairs of :func:`_pairs_at_one_time` as rows of :func:`validate_placement`;
+    one on another board than ``board_id`` names its board."""
+    rows = []
+    for a, b, why in pairs:
+        when, elsewhere = f"{a.day} {a.start_time}-{a.end_time}", {}
+        if a.board_id != board_id:
+            when = f"{a.board.label}: {a.day} {a.start_time}-{a.end_time}"
+            elsewhere = {"board_id": a.board_id, "board_label": a.board.label}
+        rows.append(
+            {
+                "id": a.id,
+                "section": _pair_label(a, b),
+                "detail": when,
+                "severity": "critical",
+                "shared_students": None,
+                "same_time": why,
+                **elsewhere,
+            }
+        )
+    return rows
 
 
 def _room_key(room: object | None) -> str:
@@ -647,6 +770,7 @@ def _scan_board_conflicts(board_id: int, stack: ExitStack) -> tuple:
     scenario id)``. With the rules on, the scenario's assignment scope is entered
     on ``stack`` right after the board is read, so the link map and the display
     door share one map read."""
+    from core.services.section_teacher_assignment import board_holders_scope
     from core.services.timetable_instructor_availability import display_scope
 
     items = _placements_for_conflict_checks(board_id)
@@ -675,6 +799,8 @@ def _scan_board_conflicts(board_id: int, stack: ExitStack) -> tuple:
         board = DeliveryBoard.objects.select_related("scenario").get(id=board_id)
         scenario_id = board.scenario_id
         stack.enter_context(display_scope(scenario_id))
+        # Who holds each section, for the same-course rule (nothing with it off).
+        stack.enter_context(board_holders_scope(scenario_id))
         # Demand rows are keyed by the planner identity ("CS112::PROGRAMMING_II"),
         # so the matrix must be too: display codes match no row, which left the
         # matrix empty and every cross-course student overlap invisible.
@@ -735,6 +861,8 @@ def _scan_board_conflicts(board_id: int, stack: ExitStack) -> tuple:
             if pk in seen_pairs:
                 continue
             same_course = _same_course_code(a.course_key, b.course_key)
+            if same_course and may_meet(_section_key(a), _section_key(b)):
+                continue  # a teacher each, real or supposed (owner, 2026-12-30)
             shared = (
                 _ssc(overlap_matrix, a.course_key, b.course_key)
                 if not same_course
@@ -757,6 +885,7 @@ def _scan_board_conflicts(board_id: int, stack: ExitStack) -> tuple:
                         "same_course": same_course,
                         "shared_students": shared if not same_course else None,
                         "blocked_students": None,
+                        **_same_time_why(a, b, same_course),
                     }
                 )
 
@@ -937,6 +1066,7 @@ class _PlacementTimeCheck:
         term_section_id: int,
         exclude_placement_id: int | None = None,
         ignore_overlap_term_section_ids: set[int] | None = None,
+        same_time: SameTimeAnswer | None = None,
     ) -> None:
         self.board_id = board_id
         self.exclude_placement_id = exclude_placement_id
@@ -988,6 +1118,16 @@ class _PlacementTimeCheck:
 
         overlaps: list[dict] = []
         instructor_clashes: list[dict] = []
+        week = course_week_of(board_obj, ts) if same_time is None else None
+        if board_obj is not None and ts is not None and week is not None:
+            others = [
+                row
+                for row in SectionPlacement.objects.filter(
+                    board__scenario_id=board_obj.scenario_id, term_section_id=ts.id
+                )
+                if row.pk != exclude_placement_id
+            ]
+            same_time = _same_time_at(week, ts.section, [(day, start_time, end_time)], others)
         # Same-board items the target overlaps in time: the room half's first part.
         self._same_board_timed: list[PlacementInfo] = []
 
@@ -1010,6 +1150,12 @@ class _PlacementTimeCheck:
                 ignore_student_overlap = (
                     item.term_section_id in ignored_overlap_term_sections
                     or _parallel_policy_sections(item.course_key, ts_key)
+                    # Two sections of the course, with a teacher each.
+                    or (
+                        same_course
+                        and same_time is not None
+                        and not same_time.refuses(_section_key(item))
+                    )
                 )
                 if not ignore_student_overlap:
                     shared = (
@@ -1027,6 +1173,11 @@ class _PlacementTimeCheck:
                                 "detail": f"{item.day} {item.start_time}-{item.end_time}",
                                 "severity": "critical" if is_critical else "warning",
                                 "shared_students": shared if not same_course else None,
+                                **(
+                                    {"same_time": same_time.why(_section_key(item))}
+                                    if same_course and same_time is not None
+                                    else {}
+                                ),
                             }
                         )
 
@@ -1054,6 +1205,24 @@ class _PlacementTimeCheck:
                     )
 
                 self._same_board_timed.append(item)
+
+        # Two sections of the course the change leaves with one supposed teacher, on
+        # whichever board they stand.
+        if board_obj is not None and week is not None and same_time and same_time.broken:
+            met = _pairs_at_one_time(
+                course_classes(board_obj.scenario_id, week.course_key),
+                same_time.broken,
+                board_id=board_id,
+                apart={exclude_placement_id},
+            )
+            overlaps += _pair_overlaps(
+                (
+                    (a, b, why)
+                    for a, b, why in met
+                    if not ignored_overlap_term_sections & {a.term_section_id, b.term_section_id}
+                ),
+                board_id,
+            )
 
         self.overlaps = overlaps
         self.instructor_clashes = instructor_clashes
@@ -1156,6 +1325,7 @@ def validate_placement(
     term_section_id: int,
     exclude_placement_id: int | None = None,
     ignore_overlap_term_section_ids: set[int] | None = None,
+    same_time: SameTimeAnswer | None = None,
 ) -> dict:
     """Pre-flight validation for a new or moved placement.
 
@@ -1173,6 +1343,9 @@ def validate_placement(
         term_section_id:      PK of the ``TermSection`` being placed.
         exclude_placement_id: If moving an existing placement, pass its
                               PK here to skip self-comparison.
+        same_time:            What the same-time rule says of the section, from a
+                              caller that has judged its whole course. Its
+                              ``broken`` pairs are the caller's to report.
 
     Returns:
         A dict with the shape::
@@ -1198,7 +1371,47 @@ def validate_placement(
         term_section_id,
         exclude_placement_id=exclude_placement_id,
         ignore_overlap_term_section_ids=ignore_overlap_term_section_ids,
+        same_time=same_time,
     ).result(room)
+
+
+def revalidate_new_classes(
+    placements: Sequence[SectionPlacement], before: CourseWeek
+) -> list[dict]:
+    """:func:`validate_placement` of the classes one save gave a section, where they
+    stand and with the teacher the section got (the same-time rule is on).
+
+    ``before`` is the section's course as it was before the save: two other sections,
+    or the section's older classes and another, that the new classes leave with one
+    supposed teacher are reported too, once, with the first of them."""
+    from core.services.section_teacher_assignment import CourseWeek
+
+    first = placements[0]
+    scenario_id, board_id = before.scenario_id, first.board_id
+    now = CourseWeek(scenario_id, before.course_key).since(before, first.term_section.section)
+    checks = [
+        validate_placement(
+            board_id=placement.board_id,
+            day=placement.day,
+            start_time=placement.start_time,
+            end_time=placement.end_time,
+            room=placement.room,
+            term_section_id=placement.term_section_id,
+            exclude_placement_id=placement.id,
+            same_time=now,
+        )
+        for placement in placements
+    ]
+    if now.broken:
+        new = {placement.id for placement in placements}
+        classes = course_classes(scenario_id, before.course_key)
+        left = _pair_overlaps(
+            _pairs_at_one_time(classes, now.broken, board_id=board_id, apart=new), board_id
+        )
+        checks[0]["overlaps"] += left
+        checks[0]["critical_count"] += len(left)
+        checks[0]["valid"] = not checks[0]["critical_count"]
+    return checks
 
 
 # ── Slot verdict (the Move and Place dialogs) ────────────────────
@@ -1281,6 +1494,7 @@ def _verdict_item(
     teacher: str | None = None,
     students: int | None = None,
     blocked_students: int | None = None,
+    same_time: str | None = None,
 ) -> dict:
     """One verdict item. ``source`` names the check: the legacy evidence kind
     of the same check (``same_course``, ``students``, ``instructor``, ``room``,
@@ -1289,7 +1503,9 @@ def _verdict_item(
     by its own rules, so an item need not have a legacy evidence row: an
     ``instructor`` item follows the publish check's teachers, while the
     legacy ``instructor`` evidence keeps its own test. ``meeting`` is the
-    index of the meeting it belongs to in a planned pattern, else None."""
+    index of the meeting it belongs to in a planned pattern, else None.
+    ``same_time``, only with the same-time rule on, is why two sections of one
+    course may not be at one time."""
     return {
         "issue_kind": issue_kind,
         "severity": severity,
@@ -1300,7 +1516,38 @@ def _verdict_item(
         "teacher": teacher,
         "students": students,
         "blocked_students": blocked_students,
+        **({"same_time": same_time} if same_time else {}),
     }
+
+
+def _pair_evidence(evidence: Callable[..., dict], a: SectionPlacement, b: SectionPlacement) -> dict:
+    """The legacy evidence row of a pair of sections a change leaves with one supposed
+    teacher at one time (``SameTimeAnswer.broken``)."""
+    return evidence(
+        "same_course",
+        "critical",
+        f"Same course section {_pair_label(a, b)}",
+        f"{a.day} {a.start_time}-{a.end_time}",
+    )
+
+
+def _pair_verdict_item(a: SectionPlacement, b: SectionPlacement, why: str) -> dict:
+    """The same pair as a verdict item: both labels, their board and time, and why."""
+    return _verdict_item(
+        "time",
+        "critical",
+        "same_course",
+        other=_verdict_other(
+            a.term_section.course_code,
+            f"{a.term_section.section} / {b.term_section.section}",
+            a.board_id,
+            a.board.label,
+            a.day,
+            a.start_time,
+            a.end_time,
+        ),
+        same_time=why,
+    )
 
 
 @dataclass
@@ -1752,6 +1999,9 @@ def preview_placement_slot_candidates(
         if other.id != placement.id and _DAY_INDEX.get(str(other.day).upper(), 99) < len(days)
     )
 
+    # The same-time rule (None with it off: no two sections of the course ever meet).
+    week = course_week_of(placement.board, placement.term_section)
+
     def shared_students(other_code: str) -> set[int]:
         if normalize_code(other_code) == course_norm:
             return set()
@@ -1921,6 +2171,21 @@ def preview_placement_slot_candidates(
         room_warning = 0
         cross_critical = 0
         cross_warning = 0
+        same_time = (
+            _same_time_at(
+                week,
+                placement.term_section.section,
+                [(day, start, end)],
+                (
+                    other
+                    for other in scenario_placements
+                    if other.term_section_id == placement.term_section_id
+                    and other.id != placement.id
+                ),
+            )
+            if week is not None
+            else None
+        )
 
         for item in board_items:
             if item.id == placement.id or not (candidate_mask & item.mask):
@@ -1940,19 +2205,26 @@ def preview_placement_slot_candidates(
                 else None
             )
             if _same_course_code(item.course_key, course_key):
-                overlap_critical += 1
-                candidate_evidence.append(
-                    evidence(
-                        "same_course",
-                        "critical",
-                        f"Same course section {item.course_code}-{item.section}",
-                        f"{item.day} {item.start_time}-{item.end_time}",
+                if same_time is None or same_time.refuses(_section_key(item)):
+                    overlap_critical += 1
+                    candidate_evidence.append(
+                        evidence(
+                            "same_course",
+                            "critical",
+                            f"Same course section {item.course_code}-{item.section}",
+                            f"{item.day} {item.start_time}-{item.end_time}",
+                        )
                     )
-                )
-                if cell is not None:
-                    cell.items.append(
-                        _verdict_item("time", "critical", "same_course", other=item_other)
-                    )
+                    if cell is not None:
+                        cell.items.append(
+                            _verdict_item(
+                                "time",
+                                "critical",
+                                "same_course",
+                                other=item_other,
+                                same_time=same_time.why(_section_key(item)) if same_time else None,
+                            )
+                        )
             else:
                 shared = shared_students(item.course_key)
                 if shared:
@@ -2039,6 +2311,18 @@ def preview_placement_slot_candidates(
                             "room", "critical", "room", other=item_other, room=placement.room
                         )
                     )
+
+        # Two sections of the course that the move leaves with one supposed teacher.
+        for a, b, why in _pairs_at_one_time(
+            scenario_placements,
+            same_time.broken if same_time else (),
+            board_id=placement.board_id,
+            apart={placement.id},
+        ):
+            overlap_critical += 1
+            candidate_evidence.append(_pair_evidence(evidence, a, b))
+            if cell is not None:
+                cell.items.append(_pair_verdict_item(a, b, why))
 
         for other in scenario_placements:
             if other.id == placement.id or other.board_id == placement.board_id:
@@ -2577,6 +2861,13 @@ def preview_planned_section_slot_candidates(
         if _DAY_INDEX.get(str(other.day).upper(), 99) < len(days)
     )
 
+    # The same-time rule (None with it off: no two sections of the course ever meet).
+    week = None
+    if not policy:
+        from core.services.section_teacher_assignment import course_week
+
+        week = course_week(scenario.id, key)
+
     def shared_students(other_code: str) -> set[int]:
         if normalize_code(other_code) == normalize_code(key):
             return set()
@@ -2663,19 +2954,40 @@ def preview_planned_section_slot_candidates(
     # One request's memo: a cell is scored once however many patterns use it
     # (a two-meeting course reuses each cell in a pattern per other day and
     # column). The kind is part of the key: a lecture and a lab column can share
-    # a window and score differently. Callers never change what it returns.
-    cell_scores: dict[tuple[str, str, str, str], tuple[dict, _CellVerdict | None]] = {}
+    # a window and score differently. So is what the same-time rule refuses there,
+    # which depends on the whole pattern. Callers never change what it returns.
+    cell_scores: dict[tuple, tuple[dict, _CellVerdict | None]] = {}
 
-    def score_slot(
-        slot_kind: str, day: str, start: str, end: str
-    ) -> tuple[dict, _CellVerdict | None]:
-        cell_key = (slot_kind, day, start, end)
-        if cell_key not in cell_scores:
-            cell_scores[cell_key] = score_cell(slot_kind, day, start, end)
-        return cell_scores[cell_key]
+    def score_meetings(meetings: list[dict]) -> list[tuple[dict, _CellVerdict | None]]:
+        """The score of each of ``meetings``, together the section's whole week."""
+        same_time = None
+        if week is not None:
+            same_time = _same_time_at(
+                week, section, ((m["day"], m["start"], m["end"]) for m in meetings)
+            )
+        scores = []
+        for index, meeting in enumerate(meetings):
+            cell_key = (
+                meeting["kind"],
+                meeting["day"],
+                meeting["start"],
+                meeting["end"],
+                frozenset(same_time.mine) if same_time is not None else None,
+                # What the pattern does to two other sections is said once.
+                same_time.broken if same_time is not None and not index else (),
+            )
+            if cell_key not in cell_scores:
+                cell_scores[cell_key] = score_cell(*cell_key[:4], same_time, cell_key[5])
+            scores.append(cell_scores[cell_key])
+        return scores
 
     def score_cell(
-        slot_kind: str, day: str, start: str, end: str
+        slot_kind: str,
+        day: str,
+        start: str,
+        end: str,
+        same_time: SameTimeAnswer | None,
+        broken: tuple[tuple[str, str, str], ...],
     ) -> tuple[dict, _CellVerdict | None]:
         """The legacy score of one meeting at this cell, and with
         include_verdict its verdict evidence (H15 still to apply)."""
@@ -2711,19 +3023,26 @@ def preview_planned_section_slot_candidates(
                 else None
             )
             if _same_course_code(item.course_key, key):
-                overlap_critical += 1
-                candidate_evidence.append(
-                    evidence(
-                        "same_course",
-                        "critical",
-                        f"Same course section {item.course_code}-{item.section}",
-                        f"{item.day} {item.start_time}-{item.end_time}",
+                if same_time is None or same_time.refuses(_section_key(item)):
+                    overlap_critical += 1
+                    candidate_evidence.append(
+                        evidence(
+                            "same_course",
+                            "critical",
+                            f"Same course section {item.course_code}-{item.section}",
+                            f"{item.day} {item.start_time}-{item.end_time}",
+                        )
                     )
-                )
-                if cell is not None:
-                    cell.items.append(
-                        _verdict_item("time", "critical", "same_course", other=item_other)
-                    )
+                    if cell is not None:
+                        cell.items.append(
+                            _verdict_item(
+                                "time",
+                                "critical",
+                                "same_course",
+                                other=item_other,
+                                same_time=same_time.why(_section_key(item)) if same_time else None,
+                            )
+                        )
             else:
                 shared = shared_students(item.course_key)
                 if shared:
@@ -2793,6 +3112,13 @@ def preview_planned_section_slot_candidates(
                             teacher=teacher,
                         )
                     )
+
+        # Two other sections of the course that the new one leaves with one supposed teacher.
+        for a, b, why in _pairs_at_one_time(scenario_placements, broken, board_id=board.id):
+            overlap_critical += 1
+            candidate_evidence.append(_pair_evidence(evidence, a, b))
+            if cell is not None:
+                cell.items.append(_pair_verdict_item(a, b, why))
 
         for other in scenario_placements:
             if other.board_id == board.id:
@@ -2941,8 +3267,7 @@ def preview_planned_section_slot_candidates(
         of its meeting."""
         cells: list[_CellVerdict] = []
         pattern_mask = 0
-        for row in meetings:
-            cell = score_slot(row["kind"], row["day"], row["start"], row["end"])[1]
+        for _score, cell in score_meetings(meetings):
             assert cell is not None  # include_verdict built it
             cells.append(cell)
             pattern_mask |= cell.mask
@@ -2990,16 +3315,12 @@ def preview_planned_section_slot_candidates(
 
     def score_pattern(option: list[dict], index: int) -> dict:
         meetings: list[dict] = []
-        slot_scores: list[dict] = []
         for row in option:
             day = str(row.get("day", "")).upper()
             start = str(row.get("start", ""))
             end = str(row.get("end", ""))
-            kind_ = meeting_kind(start, end)
-            slot_score, _cell = score_slot(kind_, day, start, end)
-            slot_scores.append(slot_score)
             meeting = {
-                "kind": kind_,
+                "kind": meeting_kind(start, end),
                 "day": day,
                 "start": start,
                 "end": end,
@@ -3011,6 +3332,7 @@ def preview_planned_section_slot_candidates(
                     shape.credit_hours, _to_minutes(end) - _to_minutes(start)
                 )
             meetings.append(meeting)
+        slot_scores = [slot_score for slot_score, _cell in score_meetings(meetings)]
 
         critical = sum(int(row.get("critical_count") or 0) for row in slot_scores)
         warning = sum(int(row.get("warning_count") or 0) for row in slot_scores)
@@ -3200,7 +3522,8 @@ def preview_planned_section_slot_candidates(
                 if not start or not end:
                     continue
                 # A copy: the memo's own dict must not take a rank or a badge.
-                candidates.append(dict(score_slot(slot_kind, day, start, end)[0]))
+                meeting = {"kind": slot_kind, "day": day, "start": start, "end": end}
+                candidates.append(dict(score_meetings([meeting])[0][0]))
 
     candidates.sort(
         key=lambda c: (
@@ -3550,6 +3873,8 @@ def create_planned_section_placements(
         )
         if not _created:
             _drop_stale_workspace_meetings(term_section, board.scenario_id)
+        # The course as it is, for the same-time rule (None with it off).
+        before = course_week_of(board, term_section)
         placements: list[SectionPlacement] = []
         validations = []
         if policy:
@@ -3602,6 +3927,10 @@ def create_planned_section_placements(
         from core.services.section_teacher_assignment import name_new_section
 
         name_new_section(board.scenario_id, term_section, board)
+        if before is not None:
+            # Which other sections of the course it may meet depends on that teacher
+            # and on all its classes: what the board says now.
+            validations = revalidate_new_classes(placements, before)
 
     # Populate involving_this_section HERE rather than at the view, so every
     # caller gets the actionable field without re-deriving the section_id
@@ -4546,6 +4875,12 @@ def preview_placement_student_evidence(placement_id: int, *, limit: int = 40) ->
 
     conflicts: list[dict] = []
     affected_total: set[int] = set()
+    week = course_week_of(placement.board, placement.term_section)
+    if week is not None:
+        own = SectionPlacement.objects.filter(
+            board__scenario=scenario, term_section_id=placement.term_section_id
+        )
+        same_time = _same_time_at(week, placement.term_section.section, (), own)
     for other in scenario_placements:
         if not _time_overlap(
             placement.day,
@@ -4558,6 +4893,8 @@ def preview_placement_student_evidence(placement_id: int, *, limit: int = 40) ->
             continue
         other_norm = normalize_code(other.term_section.course_key or other.term_section.course_code)
         if other_norm == course_norm:
+            if week is not None and not same_time.refuses(_section_key_of(other.term_section)):
+                continue  # the two sections have a teacher each, real or supposed
             shared: set[int] = set()
             kind = "same_course"
         else:
@@ -6190,7 +6527,18 @@ def detect_cross_board_conflicts(scenario_id: int) -> list[dict]:
     boards = list(DeliveryBoard.objects.filter(scenario_id=scenario_id).order_by("display_order"))
     if len(boards) < 2:
         return []
+    from core.services.section_teacher_assignment import board_holders_scope
 
+    # Who holds each section, for the same-course rule (nothing with it off).
+    with board_holders_scope(scenario_id):
+        return _cross_board_conflicts(scenario_id, boards)
+
+
+def _cross_board_conflicts(scenario_id: int, boards: list[DeliveryBoard]) -> list[dict]:
+    """:func:`detect_cross_board_conflicts` of ``boards``, inside the scenario's
+    holders. While the same-time rule is on, two sections of one course that may
+    stand together are no conflict, and a row for two that may not says why
+    (``same_time``)."""
     # Load all placements per board
     board_placements: dict[int, list[PlacementInfo]] = {}
     for b in boards:
@@ -6224,6 +6572,9 @@ def detect_cross_board_conflicts(scenario_id: int) -> list[dict]:
                 for pb in pb_list:
                     # Bitmask AND: non-zero means the two slots overlap
                     if pa.mask & pb.mask:
+                        same_course = _same_course_code(pa.course_key, pb.course_key)
+                        if same_course and may_meet(_section_key(pa), _section_key(pb)):
+                            continue
                         # Students needing BOTH courses
                         shared = course_students.get(pa.course_key, set()) & course_students.get(
                             pb.course_key, set()
@@ -6257,6 +6608,7 @@ def detect_cross_board_conflicts(scenario_id: int) -> list[dict]:
                                     "affected_students": [],  # filled below
                                     "time": f"{pa.day} {pa.start_time}-{pa.end_time} vs "
                                     f"{pb.day} {pb.start_time}-{pb.end_time}",
+                                    **_same_time_why(pa, pb, same_course),
                                 }
                             )
 
@@ -6595,6 +6947,31 @@ def _readiness_item(
     }
 
 
+def _same_time_readiness_items(scenario_id: int) -> list[tuple[str, dict]]:
+    """The publish check's warning per course whose sections without a teacher stand
+    at one time more often than one supposed teacher for each two allows: more people
+    must be found for it. (Without a name typed on some of its sections, such a time
+    is an alarm of the board instead.) Empty with the same-time rule off."""
+    from core.services.section_teacher_assignment import teachers_still_to_find
+
+    rows = []
+    for course_key, count in sorted(teachers_still_to_find(scenario_id).items()):
+        code = _english_access_code(course_key)
+        rows.append(
+            (
+                f"{code}: {count} more teacher(s) needed than one for each two sections "
+                "without a teacher",
+                _readiness_item(
+                    "too_few_teachers",
+                    count=count,
+                    course_code=code,
+                    course_key=course_key,
+                ),
+            )
+        )
+    return rows
+
+
 def check_publish_readiness(
     scenario_id: int,
     *,
@@ -6623,6 +7000,10 @@ def check_publish_readiness(
           affected student can route round through sibling sections.
         - Cross-board overlaps that share at least ``HARD_OVERLAP_THRESHOLD``
           students.
+        - A course whose sections without a teacher need more people than one
+          for each two of them, at the times they have (only with
+          TIMETABLE_SAME_TIME_TEACHERS). Never a blocker: the department that
+          gives the course finds the person.
         - An English course and a co-course whose shared students cannot all
           take both (the English access rule, docs/ENGLISH-ACCESS-DOR.md;
           only with TIMETABLE_ENGLISH_ACCESS_RULE). Never a blocker, and no
@@ -6701,6 +7082,12 @@ def check_publish_readiness(
         ``cross_board_conflicts``
             no board / cross-board pairs at or over the threshold /
             ``threshold``: ``HARD_OVERLAP_THRESHOLD`` (shared students).
+        ``too_few_teachers``
+            no board / the teachers the course's sections without one need beyond
+            one for each two of them (``SectionHolders.extra``) /
+            ``course_code``, ``course_key``. One item per course, by course key,
+            right after ``cross_board_conflicts``. Only with
+            TIMETABLE_SAME_TIME_TEACHERS on.
         ``english_access_blocked``
             no board / the pair's shortfall (students who need both and cannot
             take both) / ``english_code``, ``english_key``, ``course_code``,
@@ -6710,7 +7097,7 @@ def check_publish_readiness(
             item per pair of ``timetable_english_access.english_access_report``
             with a shortfall, largest first, read off the saved board (an
             English section that breaks its pattern is left out: it blocks as
-            ``invalid_section_pattern``). Right after ``cross_board_conflicts``.
+            ``invalid_section_pattern``). Right after the two codes above.
             Only with TIMETABLE_ENGLISH_ACCESS_RULE on.
         ``meeting_pattern_no_window``
             no board / none / ``course_code``, ``course_key``,
@@ -6914,6 +7301,9 @@ def check_publish_readiness(
                 threshold=HARD_OVERLAP_THRESHOLD,
             ),
         )
+
+    for text, item in _same_time_readiness_items(scenario_id):
+        warn(text, item)
 
     # English access (docs/ENGLISH-ACCESS-DOR.md H.37): a warning per pair whose
     # shared students cannot all take both, never a blocker; no write refuses it.

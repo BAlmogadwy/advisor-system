@@ -34,6 +34,8 @@ from core.services.timetable_pr4_instructor import (
     is_instructor_daily_cap_enabled,
 )
 from core.services.timetable_quality import evaluate_timetable_quality
+from core.services.timetable_same_course import section_pairs
+from core.services.timetable_section_holders import holders_in_force
 
 
 def _working_copy(sections: list[SectionState]) -> list[SectionState]:
@@ -149,6 +151,16 @@ def evaluate_generated_timetable_candidate(
                 ],
             )
         }
+    # Side-band only (``TIMETABLE_SAME_TIME_TEACHERS``, inside a run's holders): how
+    # many classes want one of the same teacher's other section right before or
+    # after them, and how many of those stand apart. The rankings charge for each
+    # (``ranked_score``), and an optional move raises ``apart`` only for something that
+    # comes first (``section_pairs_refuse``). Never part of ``score``; absent with the
+    # rule off.
+    holders = holders_in_force()
+    if holders is not None:
+        pairs = section_pairs(ssa.same_course_windows(working_sections), holders)
+        quality_score["section_pairs"] = {"wanted": pairs.wanted, "apart": pairs.apart}
     # Side-band only (``TIMETABLE_ENGLISH_ACCESS_RULE``, docs/ENGLISH-ACCESS-DOR.md
     # C.12): the English access measure V, the blocked students B, the seating's
     # English time losses E_time, and their explanation, JSON-ready. Present only

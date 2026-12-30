@@ -5628,9 +5628,11 @@ function placementIssuesFromMap(map, placementId) {
 function placementIssueMap(conflicts, boardId) {
   const map = new Map();
   const kinds = PAGE_WORDS.issue;
+  const sameTime = window.TimetableSectionTeacher.sameTimeWords;
   const sectionsOf = row => (row.sections || []).map(repairCode).join(' / ');
   (conflicts.overlaps || []).forEach(row => {
-    const shared = row.shared_students != null ? ` | ${PAGE_WORDS.bothCourses(row.shared_students)}` : '';
+    const said = row.shared_students != null ? PAGE_WORDS.bothCourses(row.shared_students) : sameTime(row);
+    const shared = said ? ` | ${said}` : '';
     issueRowIds(row).forEach(id => addPlacementIssue(map, id, {
       kind: kinds.overlap,
       tone: isWarningOverlap(row) ? 'warn' : 'critical',
@@ -5673,7 +5675,7 @@ function placementIssueMap(conflicts, boardId) {
       tone: 'cross',
       title: PAGE_WORDS.versus(isBoardA ? row.section_a : row.section_b, otherSection),
       detail: [
-        PAGE_WORDS.bothCourses(row.overlap_count || 0),
+        sameTime(row) || PAGE_WORDS.bothCourses(row.overlap_count || 0),
         `${IS_AR ? 'بين هذه اللوحة و' : 'across boards with '}${otherBoard ? SPLIT_MOVE_WORDS.evidence(otherBoard) : (IS_AR ? 'لوحة أخرى' : 'Other board')}`,
         ...(row.time ? [serverSaid(row.time)] : []),
       ].join(' | '),
@@ -7002,16 +7004,18 @@ function renderRpanelIssues(body) {
     const paneBadges = panesInvolved.map(n => `<span class="pane-badge">P${n}</span>`).join(' ');
     const ids = issueRowIds(c);
     const count = Number(c.overlap_count || c.affected_student_count || 0);
-    const headline = PAGE_WORDS.bothCourses(count);
+    // Two sections of one course: what is wrong is their teacher, not a student.
+    const oneCourse = window.TimetableSectionTeacher.sameTimeWords(c);
+    const headline = oneCourse || PAGE_WORDS.bothCourses(count);
     const pair = PAGE_WORDS.versus(c.section_a, c.section_b);
     const timeParts = String(c.time || '').split(' vs ');
     const timeA = c.time_a || timeParts[0] || '';
     const timeB = c.time_b || timeParts[1] || '';
     const place = (board, time) => `${SPLIT_MOVE_WORDS.evidence(board || '')} ${serverSaid(time)}`;
-    const students = Array.isArray(c.affected_students) ? c.affected_students : [];
+    const students = !oneCourse && Array.isArray(c.affected_students) ? c.affected_students : [];
     const visibleStudents = students.slice(0, 6);
     const studentChips = students.slice(0, 6).map(s => `<span>${esc(s.student_id)} · ${safeHtml`${saidHtml(repairCode(s.program || ''))}`}${s.primary_term ? ` ${IS_AR ? 'المستوى ' : 'T'}${esc(s.primary_term)}` : ''}${s.section ? ` · ${safeHtml`${saidHtml(repairCode(s.section))}`}` : ''}</span>`).join('');
-    const hiddenStudentCount = Math.max(0, count - visibleStudents.length);
+    const hiddenStudentCount = oneCourse ? 0 : Math.max(0, count - visibleStudents.length);
     const moreStudents = hiddenStudentCount ? `<em>${esc(PAGE_WORDS.moreStudents(hiddenStudentCount))}</em>` : '';
     const crossPayload = { a: c.board_a_id, b: c.board_b_id, sa: c.section_a, sb: c.section_b, ids };
     const fixPayloadA = {
@@ -7061,7 +7065,8 @@ function renderRpanelIssues(body) {
     </div>`;
   const sectionsOf = o => (o.sections || []).map(repairCode).join(' / ');
   const whereOf = o => `${SPLIT_MOVE_WORDS.evidence(o._boardLabel)}${o.detail ? ` · ${serverSaid(o.detail)}` : ''}`;
-  const overlapRow = (o, kind) => issueRow(kind, sectionsOf(o), whereOf(o), o.ids, o._paneIdx);
+  const overlapRow = (o, kind) => issueRow(kind, sectionsOf(o),
+    [whereOf(o), window.TimetableSectionTeacher.sameTimeWords(o)].filter(Boolean).join(' · '), o.ids, o._paneIdx);
   const criticalOverlaps = overlaps.filter(o => !isWarningOverlap(o));
   const warningOverlaps = overlaps.filter(isWarningOverlap);
   if (criticalOverlaps.length) {
@@ -9990,7 +9995,7 @@ async function openGenerateModal() {
       <div class="full"><label for="twsGenEngine">${IS_AR ? 'المحرك' : 'Engine'}</label>
         <select id="twsGenEngine">
           <option value="classic">${IS_AR ? 'المولد الحالي · مقارنة 7 استراتيجيات' : 'Classic · portfolio of 7 strategies'}</option>
-          <option value="scheduler">${IS_AR ? 'محرك الجدولة · مقارنة عدة محاولات' : 'Scheduler · multiple-run portfolio'}</option>
+          ${window.TWS_CLASSIC_ONLY ? '' : `<option value="scheduler">${IS_AR ? 'محرك الجدولة · مقارنة عدة محاولات' : 'Scheduler · multiple-run portfolio'}</option>`}
         </select></div>
       <div class="full"><label for="twsGenStrategy">${IS_AR ? 'المقارنة' : 'Portfolio'}</label>
         <select id="twsGenStrategy">
@@ -10887,7 +10892,7 @@ function sectionTeacherHtml(p) {
   const teacher = window.TimetableSectionTeacher.teacherOf(p);
   const words = window.TimetableSectionTeacher.words;
   const hint = teacher.hint ? safeHtml`<span class="tws-instr-hint">${teacher.hint}</span>` : '';
-  if (teacher.state === 'tbd') return safeHtml`<span class="tws-instr-tbd">${words.tbd}</span>${hint}`;
+  if (teacher.state === 'tbd') return safeHtml`<span class="tws-instr-tbd">${words.tbdOf(teacher)}</span>${hint}`;
   if (teacher.state === 'unknown') {
     // Not shown, and why (an English section with no one complete pattern).
     return safeHtml`<span class="tws-instr-none">${words.unknown}</span>${hint}`;

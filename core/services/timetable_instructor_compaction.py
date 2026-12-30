@@ -66,6 +66,7 @@ from core.services.timetable_pr4_instructor import (
     is_instructor_compaction_enabled,
     is_instructor_day_trade_active,
 )
+from core.services.timetable_section_holders import holders_in_force, may_meet
 from core.services.timetable_work_budget import WALL_CEILING, record_search_stop
 
 logger = logging.getLogger(__name__)
@@ -345,12 +346,26 @@ def compact_instructor_schedules(scenario_id: int) -> dict:
     instr_slots: dict = defaultdict(set)
     course_slots: dict = defaultdict(set)
     section_days: dict = defaultdict(set)
+    course_sections: dict = defaultdict(list)
     for sid, s in sbi.items():
+        course_sections[code_of[sid]].append(sid)
         for m in s.meetings:
             section_days[sid].add(m.day)
             course_slots[code_of[sid]].add((m.day, m.start_min, m.end_min))
             for iid in cap_map.get(sid, frozenset()):
                 instr_slots[iid].add((m.day, m.start_min, m.end_min))
+
+    def _course_busy(sid: str, day2: int, s2: int, e2: int) -> bool:
+        """A section of the same course keeps ``sid`` off the interval. With the
+        same-time rule in force it is asked of the live board (an interval may hold
+        two sections then): only a section ``sid`` may not meet keeps it off."""
+        if holders_in_force() is None:
+            return _interval_busy(course_slots[code_of[sid]], day2, s2, e2)
+        return any(
+            any(m.day == day2 and m.start_min < e2 and s2 < m.end_min for m in sbi[other].meetings)
+            and not may_meet(sid, other)
+            for other in course_sections[code_of[sid]]
+        )
 
     def _relocation_moves(sid, midx, iids):
         """Neighbourhood generator: feasible (day2, s2, e2) targets for one
@@ -362,7 +377,6 @@ def compact_instructor_schedules(scenario_id: int) -> dict:
         dur = meeting.end_min - meeting.start_min
         slots = lab if dur > 75 else lec
         others = section_days[sid] - {meeting.day}
-        course = code_of[sid]
         # TIMETABLE_SECTION_DAY_SPREAD: compaction is optional, so it never makes
         # a three-meeting section newly sit on three consecutive days (a run the
         # section already had may stay).
@@ -396,7 +410,7 @@ def compact_instructor_schedules(scenario_id: int) -> dict:
                     continue
                 if any(_interval_busy(instr_slots[iid], day2, s2, e2) for iid in iids):
                     continue
-                if _interval_busy(course_slots[course], day2, s2, e2):
+                if _course_busy(sid, day2, s2, e2):
                     continue
                 yield day2, s2, e2
 

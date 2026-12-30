@@ -38,6 +38,7 @@ from core.services.timetable_same_course import (
 )
 from core.services.timetable_same_course import (
     make_meeting_window,
+    stand_at_one_time_wrongly,
 )
 
 # An instructor time window: (day, start_min, end_min, section_id).
@@ -304,8 +305,9 @@ def move_exceeds_instructor_daily_cap(
 # interval-aware via the timetable_same_course window primitives; the engine owns
 # the board-level + delta forms so every stage shares one home. With one teacher
 # per section (TIMETABLE_ONE_TEACHER_PER_SECTION) siblings may have different
-# teachers, but the rule stays: it also keeps a student's choice of section
-# open, and relaxing it is a separate owner decision (Q5).
+# teachers, but the rule stays until TIMETABLE_SAME_TIME_TEACHERS is on (owner,
+# 2026-12-30, the old Q5): then two siblings may overlap when different people hold
+# them (timetable_section_holders.may_meet, asked of the holders in force).
 
 
 def _same_course_windows_by_course(sections_by_id: Mapping[str, Any]) -> dict[str, list]:
@@ -356,8 +358,7 @@ def move_introduces_same_course_overlap(
                 if wa.section_key == wb.section_key:
                     continue
                 if (wa.section_key in moved or wb.section_key in moved) and (
-                    wa.day == wb.day
-                    and _intervals_overlap(wa.start_min, wa.end_min, wb.start_min, wb.end_min)
+                    stand_at_one_time_wrongly(wa, wb)
                 ):
                     return True
     return False

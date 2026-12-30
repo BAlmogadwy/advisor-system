@@ -48,6 +48,7 @@ from core.services.timetable_optimisation_policy import (
     english_access_verdict,
     instructor_schedule_metrics,
     instructor_schedule_regressions,
+    ranked_score,
     schedule_metrics_of,
 )
 from core.services.timetable_pr4_instructor import (
@@ -363,7 +364,7 @@ def recover_secondary_quality(
                 candidate_soft = soft_unresolved_count(candidate)
                 if not _student_safety_ok(candidate, current) or candidate_soft > soft_before:
                     continue
-                student_improvement = candidate.lexicographic_score < current.lexicographic_score
+                student_improvement = ranked_score(candidate) < ranked_score(current)
                 if candidate_soft == soft_before and not (
                     phase == "polish" and student_improvement
                 ):
@@ -382,7 +383,7 @@ def recover_secondary_quality(
                     same_counts and not (phase == "polish" and student_improvement)
                 ):
                     continue
-                key = (candidate_soft, candidate_rooms, candidate.lexicographic_score)
+                key = (candidate_soft, candidate_rooms, ranked_score(candidate))
                 if best is None or key < best[0]:
                     best = (key, move, candidate, room_candidate, signature)
                     if first_improvement:

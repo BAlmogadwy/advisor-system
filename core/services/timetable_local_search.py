@@ -129,9 +129,12 @@ def _same_course_windows_by_course(schedule: dict[int, list[dict]], sections: li
     for idx, meetings in schedule.items():
         sec = sections[idx]
         code = _course_identity(sec)
-        label = sec.get("label", str(idx))
+        section_id = f"{code}_{sec.get('label', idx)}"
         by_course[code].append(
-            [make_meeting_window(code, m["day"], m["start"], m["end"], label) for m in meetings]
+            [
+                make_meeting_window(code, m["day"], m["start"], m["end"], section_id)
+                for m in meetings
+            ]
         )
     return by_course
 

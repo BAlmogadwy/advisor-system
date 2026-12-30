@@ -32,7 +32,7 @@ assignment are frozen upstream. See `docs/` cohort briefing for input shape.
 | H7 | **Instructor clash** | An instructor is never double-booked. **Interval-aware** (not exact-start): a 10:30–11:45 lecture and a 10:45–12:25 lab *do* conflict. With **one teacher per section** a section is charged to its own teacher only (nobody while its teacher is to be decided), and the assignment never chooses a teacher who would clash | `has_instructor_clash` / `count_instructor_clashes` / `move_introduces_instructor_clash` / `list_instructor_clashes` — `timetable_constraints.py`; flag `TIMETABLE_PR4_INSTRUCTOR_CLASH_ENABLED` (**true**); assignment `section_teacher_assignment.py` |
 | H8 | **Instructor daily cap** | An instructor teaches **≤ 3 sessions/day** (lectures *and* labs count). A 4th is forbidden; the cap **wins against students**. With **one teacher per section** the cap is also hard inside the assignment, alongside **≤ 15 sessions a week** (nominal, from the budget pattern) and **D10**: a course running more than 3 sections gives one teacher at most 2 of them (a number stored for a teacher on a course, `CourseInstructor.max_sections`, replaces that 2 for him at any section count; the smallest number among his rows of the course counts, and the meeting-policy cap still applies); a section not placed yet goes only to a teacher who keeps one of its placer options free of clash and the cap | `exceeds_instructor_daily_cap` / `count_instructor_daily_overloads` / `move_exceeds_instructor_daily_cap`; flags `TIMETABLE_INSTRUCTOR_DAILY_CAP_ENABLED` (**true**), `TIMETABLE_INSTRUCTOR_DAILY_CAP` (**3**) |
 | H9 | **Room exclusivity** | No two meetings share a room at overlapping times | `detect_board_conflicts` → `room_clashes`; persist-time checks |
-| H10 | **Same-course separation** | Sibling sections of one course must **not overlap** in time | `has_same_course_overlap` / `move_introduces_same_course_overlap` — `timetable_constraints.py`, `timetable_same_course.py` |
+| H10 | **Same-course separation** | Sibling sections of one course must **not overlap** in time. With `TIMETABLE_SAME_TIME_TEACHERS` (§1.5) only the two sections of **one person** must not | `has_same_course_overlap` / `move_introduces_same_course_overlap` — `timetable_constraints.py`, `timetable_same_course.py` |
 
 ### 1.3 Room compatibility
 
@@ -77,6 +77,55 @@ assignment are frozen upstream. See `docs/` cohort briefing for input shape.
 > blocked (each could take a sibling section) and the seated assignment had
 > **0** clashes. The threshold now applies to blocked students only; a blocked
 > overlap below it stays a warning, as it was.
+
+### 1.5 Two sections of one course at one time (`TIMETABLE_SAME_TIME_TEACHERS`, owner 2026-12-30)
+
+Off by default: H10 as it always was. On, H10 asks **who teaches** the two
+sections. `core/services/timetable_section_holders.py` holds the rule and
+`section_teacher_assignment.py` applies it to a scenario's teachers. With *n* =
+all the sections of the course in the timetable, on every board:
+
+| The two sections | May they meet? |
+|---|---|
+| Each has a teacher | Yes, when the teachers differ |
+| One or both have none, *n* ≤ 3 | No: the one still to be found may be the other's |
+| Neither has one, *n* > 3 | Yes, but not the two of one **supposed teacher** |
+| One has none, *n* > 3 | Yes |
+| The teacher of one is not known by name | No |
+
+- **Supposed teachers.** The sections without a teacher go two by two, and each
+  two have one supposed teacher. The pairs are worked out from the week (as many
+  as can be made without a clash, then those that stand back to back) and never
+  stored. Two that belong to one supposed teacher at one time are a clash.
+- **How many may stand at one time:** one for each two of the sections that no
+  one has, where a name a person typed counts as a section no one had. So typing a
+  name never makes a correct week wrong.
+- **Naming a teacher** never makes a new clash either: the planner leaves such a
+  section to be decided (reason `same_time`).
+- **More sections at one time than that** are an alarm of the board and block
+  publishing; on two boards they are a warning of the publish check, like every
+  clash between two boards. The extra sections that typed names leave over are never
+  more than a warning: the check says how many more teachers the course needs
+  (`too_few_teachers`).
+- **A change is judged on the week after it**, with all its classes moved, because
+  which two share a supposed teacher depends on the whole week. The Move and Place
+  dialogs, the answer to a save and Repair (`timetable_repair_same_time.py`) also
+  name two other sections the change leaves with one, on any board.
+- **Closeness** (§2.3) is asked only between the sections of one person, real or
+  supposed: back to back first, over the noon break second. A class **stands apart**
+  when it has no class of the person's other section right before or after it. Every
+  ranking of two weeks charges `CLASS_APART_MINUTES` (400) minutes of waiting for each
+  such class (`ranked_score`; the score itself does not change). An optional step may
+  add one only for something that comes first (`section_pairs_refuse`): a seat, a
+  teacher's first free day, or an English gain. Changes by hand are not weighed.
+- **Outside the rule:** ENG101 and ENG102, whose sections have times of their
+  own, and the new scheduler engine, which keeps every two sections of a course
+  apart. Generate refuses that engine while the rule is on (`SAME_TIME_NEEDS_CLASSIC`).
+- Every copy of H10 asks `timetable_section_holders.may_meet`. Outside a
+  `holders_scope` it answers "no": a stage that forgets the scope is strict, never
+  wrong.
+- **Turned off again,** a week built with the rule shows its same times as
+  clashes.
 
 ---
 
@@ -137,7 +186,8 @@ strict quality-first.
 2. **Instructor daily cap wins against students** — a section may go unplaced rather than create a 4th same-day session.
 2a. **English access (H-EA)** — V = 0 before the student score, but only among boards that place no fewer sections and keep every hard student position no worse; a hard rule (instructor clash, cap, teaching time, day off) always wins.
 3. High-risk unresolved → student clashes → Tier-1 → Tier-2-over-tolerance.
-4. Student cost (gap ⟷ soft enrolment, bounded trade).
+4. Student cost (gap ⟷ soft enrolment, bounded trade). With the same-time rule on, a
+   class apart from its teacher's other section counts here as 400 minutes (§1.5).
 5. Soft count → reserve → same-course spread → instructor idle.
 
 The mandatory instructor repairs (cap, clash) are **exempt from both rollback
@@ -172,7 +222,8 @@ candidate for Generate):
 
 Ranking (one key for every optional stage): the four hard student positions,
 then instructors with no day off, then instructor idle net of the R3 and
-first-day allowances, then the rest of the student score, then total working
+first-day allowances, then the rest of the student score (with the same-time rule
+on, plus the price of each class that stands apart, §1.5), then total working
 days (spare days), then raw idle. Stage boundaries use a strict partial order
 with a breach ratchet (a breach can only shrink), moves add R2 per move, and
 a change of who teaches what (one teacher per section) is admitted only with no
@@ -214,6 +265,7 @@ Boards without teachers and runs with the policy off are unchanged. The constant
 | `TIMETABLE_ONE_TEACHER_PER_SECTION` | **false** | one teacher per section (or "to be decided"): H7/H8 charged per section, the 15-session weekly ceiling and D10; needs `TIMETABLE_INSTRUCTOR_LINKS_ENABLED`. Off: byte-identical to before |
 | `TIMETABLE_ONE_TEACHER_TIME_LIMIT_SECONDS` | **10** | wall budget of one whole assignment solve |
 | `TIMETABLE_ONE_TEACHER_STAGE_DETERMINISTIC_TIME` | **1.0** | deterministic time of each of the assignment's lexicographic stages |
+| `TIMETABLE_SAME_TIME_TEACHERS` | **false** | two sections of one course may meet when different people teach them (§1.5); needs `TIMETABLE_ONE_TEACHER_PER_SECTION` and `TIMETABLE_PR4_INSTRUCTOR_CLASH_ENABLED`. Off: byte-identical to before |
 | `TIMETABLE_INSTRUCTOR_DAY_OFF_POLICY` | **false** | the owner's day-off rulings R1–R5 (§3.1) instead of the strict per-instructor day/idle veto; needs `TIMETABLE_INSTRUCTOR_PRIORITY_ENABLED` |
 | `TIMETABLE_ENGLISH_ACCESS_RULE` | **true** | H-EA English access (off = byte-identical to before) |
 | `TIMETABLE_ENGLISH_BUNDLE_BALANCE` | **true** | The arrangement Generate's strategies start from: English sections split across AM and PM (only with the rule on) |

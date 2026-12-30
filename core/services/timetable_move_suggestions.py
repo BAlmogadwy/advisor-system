@@ -20,7 +20,8 @@ Not candidates:
 - a meeting parked off the week (Friday, Saturday): no student is seated in
   it, as the seating's state builder skips it;
 - the slot the meeting is in now, a blocked time, and a slot that overlaps a
-  section of the same course on the board (all three critical in the verdict).
+  section of the same course on the board (all three critical in the verdict);
+  with the same-time rule on, only a section it may not stand beside.
 
 A locked meeting is a candidate, flagged ``locked``: it moves only once it is
 unlocked. So each group has two lists, ``best`` (any meeting) and ``unlocked``
@@ -35,7 +36,7 @@ from __future__ import annotations
 import logging
 from collections import Counter, defaultdict
 from time import perf_counter
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from core.models import SectionPlacement, TimetableScenario
 from core.services.board_ownership import external_shared_section_ids
@@ -63,10 +64,16 @@ from core.services.timetable_slot_config import (
 from core.services.timetable_validation import blocked_slot_keys
 from core.services.timetable_workspace import (
     _same_course_code,
+    _same_time_at,
+    _section_key_of,
     _time_mask,
     _to_minutes,
+    course_week_of,
     preview_placement_slot_candidates,
 )
+
+if TYPE_CHECKING:
+    from core.services.section_teacher_assignment import CourseWeek
 
 logger = logging.getLogger(__name__)
 
@@ -277,8 +284,8 @@ class _Candidates:
         self.excluded: Counter[str] = Counter()
         self.meetings = 0
         by_section: dict[int, list[SectionPlacement]] = defaultdict(list)
-        # Each board's meetings, for the same-course test: (course key, time, id).
-        on_board: dict[int, list[tuple[str, int, int]]] = defaultdict(list)
+        # Each board's meetings, for the same-course test: (course key, time, id, section).
+        on_board: dict[int, list[tuple[str, int, int, str]]] = defaultdict(list)
         for row in rows:
             by_section[row.term_section_id].append(row)
             on_board[row.board_id].append(
@@ -286,12 +293,14 @@ class _Candidates:
                     row.term_section.course_key or row.term_section.course_code,
                     _time_mask(row.day, row.start_time, row.end_time),
                     row.id,
+                    _section_key_of(row.term_section),
                 )
             )
         external = external_shared_section_ids(scenario.id)
         states = {state.section_id: state for state in sections}
         lectures, labs = effective_lecture_slots(scenario), effective_lab_slots(scenario)
         blocked = blocked_slot_keys(scenario.blocked_slots)
+        weeks: dict[str, CourseWeek | None] = {}  # by course: its sections and teachers
         for term_section_id, placed in by_section.items():
             term_section = placed[0].term_section
             if term_section_id in external:
@@ -307,6 +316,9 @@ class _Candidates:
                 continue
             state = states.get(_section_id_for_placement(placed[0]))
             course_key = term_section.course_key or term_section.course_code
+            if course_key not in weeks:
+                weeks[course_key] = course_week_of(placed[0].board, term_section)
+            week = weeks[course_key]
             for placement in placed:
                 # The state builder's own test: a meeting parked off the week
                 # is not in the state, and a section with no other meeting
@@ -321,8 +333,8 @@ class _Candidates:
                     labs if minutes > LAB_OVER_MINUTES else lectures, here
                 )
                 same_course = [
-                    mask
-                    for key, mask, other in on_board[placement.board_id]
+                    (mask, section)
+                    for key, mask, other, section in on_board[placement.board_id]
                     if other != placement.id and _same_course_code(key, course_key)
                 ]
                 for day in WEEKDAYS:
@@ -335,8 +347,18 @@ class _Candidates:
                         if (day, start) in blocked:
                             continue
                         mask = _time_mask(day, start, end)
-                        if any(mask & other for other in same_course):
-                            continue
+                        met = [section for other, section in same_course if mask & other]
+                        if met:
+                            if week is None:
+                                continue
+                            answer = _same_time_at(
+                                week,
+                                term_section.section,
+                                [(day, start, end)],
+                                [row for row in placed if row.id != placement.id],
+                            )
+                            if any(answer.refuses(section) for section in met):
+                                continue
                         (moved,) = apply_candidate_move(
                             [state], placement, day=day, start=start, end=end
                         )

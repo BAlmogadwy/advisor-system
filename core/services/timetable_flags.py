@@ -140,6 +140,33 @@ def is_one_teacher_active() -> bool:
     )
 
 
+SAME_TIME_TEACHERS_SETTING = "TIMETABLE_SAME_TIME_TEACHERS"
+
+
+def is_same_time_teachers_active() -> bool:
+    """Two sections of one course may meet when different people teach them — default OFF.
+
+    ``core.services.timetable_section_holders`` holds the rule (owner, 2026-12-30).
+    It asks who teaches each section, so it needs one teacher per section too: with
+    that off every linked teacher is charged with every section of the course, and
+    two of them at one time are a clash for all of them. And it needs the teacher
+    clash filter: without it nothing keeps the two sections of one person apart.
+    """
+    return (
+        bool(getattr(settings, SAME_TIME_TEACHERS_SETTING, False))
+        and bool(getattr(settings, "TIMETABLE_PR4_INSTRUCTOR_CLASH_ENABLED", False))
+        and is_one_teacher_active()
+    )
+
+
+#: Said when the new scheduler engine is asked for while the rule above is on: it keeps
+#: every two sections of a course apart, and knows no supposed teacher.
+SCHEDULER_NOT_WITH_SAME_TIME = (
+    "The new scheduler engine does not know which sections of a course may be at the same "
+    "time: use the current generator."
+)
+
+
 SECTION_PROGRAMME_PREFERENCE_SETTING = "TIMETABLE_SECTION_PROGRAMME_PREFERENCE"
 
 
@@ -322,6 +349,8 @@ __all__ = [
     "INSTRUCTOR_AVAILABILITY_SETTING",
     "ONE_TEACHER_PER_SECTION_SETTING",
     "REQUIRED_SECTION_GUARANTEE_SETTING",
+    "SAME_TIME_TEACHERS_SETTING",
+    "SCHEDULER_NOT_WITH_SAME_TIME",
     "SECTION_DAY_SPREAD_SETTING",
     "SECTION_DAY_SPREAD_WEIGHT_SETTING",
     "SECTION_PROGRAMME_PREFERENCE_SETTING",
@@ -347,6 +376,7 @@ __all__ = [
     "is_instructor_availability_enabled",
     "is_one_teacher_active",
     "is_required_section_guarantee_enabled",
+    "is_same_time_teachers_active",
     "is_section_day_spread_enabled",
     "is_section_programme_preference_enabled",
     "is_stage_telemetry_enabled",

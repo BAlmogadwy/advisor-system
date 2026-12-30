@@ -1413,7 +1413,7 @@ def _survey_english_bundle_plans(
     under a plan), no English section to place, or ``max_plans`` 0.
     ``candidates`` and ``ranked`` are never changed.
     """
-    from core.services.section_teacher_assignment import invalidate_scope
+    from core.services.section_teacher_assignment import invalidate_scope, restore_releases
     from core.services.timetable_board_persistence import restore_scenario, snapshot_scenario
     from core.services.timetable_candidate_eval import rank_evaluated_candidates
     from core.services.timetable_english_plan import (
@@ -1425,10 +1425,7 @@ def _survey_english_bundle_plans(
         get_english_bundle_choice_max_plans,
         is_english_bundle_choice_enabled,
     )
-    from core.services.timetable_instructor_availability import (
-        released_sections,
-        reset_released,
-    )
+    from core.services.timetable_instructor_availability import released_sections
 
     if (
         not ranked
@@ -1473,7 +1470,7 @@ def _survey_english_bundle_plans(
     finally:
         # The builds wrote the board and may have released sections: put both back.
         restore_scenario(scenario_id, board)
-        reset_released(scenario_id, released)
+        restore_releases(scenario_id, released)
         invalidate_scope(scenario_id)
     by_id = {candidate["id"]: (candidate, plan) for candidate, plan in built}
     results = rank_evaluated_candidates(
@@ -1673,7 +1670,10 @@ class _FullRunTeachers:
         from core.services.section_teacher_assignment import propose_layout_assignment
 
         self.win = propose_layout_assignment(
-            self.scenario_id, sections=best_sections, current=self.previous
+            self.scenario_id,
+            sections=best_sections,
+            current=self.previous,
+            built_under=self.build,
         )
         self.report["winner"] = _teacher_stage(self.win)
         self._pin(self.win)

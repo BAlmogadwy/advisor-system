@@ -930,6 +930,22 @@ TIMETABLE_ONE_TEACHER_STAGE_DETERMINISTIC_TIME = float(
     os.getenv("TIMETABLE_ONE_TEACHER_STAGE_DETERMINISTIC_TIME", "1.0")
 )
 
+# TIMETABLE_SAME_TIME_TEACHERS: two sections of one course may stand at the same
+# time when different people teach them (owner, 2026-12-30). A section without a
+# teacher: in a course of up to 3 sections it still meets no other section; in a
+# larger one the sections without a teacher go two by two, each two have one
+# supposed teacher, and only those two never meet
+# (core/services/timetable_section_holders.py). Needs one teacher per section and
+# the teacher clash filter.
+# Default OFF: no two sections of one course ever meet, byte for byte as before.
+# Turned off again, a week built with it shows its same times as clashes.
+TIMETABLE_SAME_TIME_TEACHERS = os.getenv("TIMETABLE_SAME_TIME_TEACHERS", "false").lower() in (
+    "1",
+    "true",
+    "yes",
+    "on",
+)
+
 # Repeatable searches: the same stored board, flags and seed give the same final board because the
 # searches stop on WORK (a count), not on the clock. The wall-clock limits
 # (TIMETABLE_LOCAL_SEARCH_TIME_LIMIT_SECONDS, TIMETABLE_SECONDARY_RECOVERY_SECONDS, the room
