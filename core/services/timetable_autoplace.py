@@ -1731,6 +1731,7 @@ def _auto_place_board(
         get_board_gender,
         get_capacity_buffer,
         get_programme_rooms,
+        own_chairs,
     )
 
     capacity_buffer = get_capacity_buffer()
@@ -2677,6 +2678,13 @@ def _auto_place_board(
                 else budget.max_per_section
             )
             section_cap = int(raw_cap * capacity_buffer)
+            # No chairs are counted in a lab: the students take turns there.
+            lab_cap, room_buffer = 0, capacity_buffer
+            # A section with a size of its own asks every room for it, no more.
+            sized = own_chairs(repair_budget_map, code, sec_label)
+            if sized is not None:
+                raw_cap = section_cap = lab_cap = sized
+                room_buffer = 1.0
             # Only 4-credit courses have actual lab meetings. 2-credit
             # courses have 100-min meetings that are long lectures, not labs.
             meeting_policy = cd.get("meeting_policy")
@@ -2784,7 +2792,7 @@ def _auto_place_board(
                             )
                         else:
                             rtype = "lab" if (duration > 80 and is_lab_course) else "lecture"
-                        room_cap = 0 if rtype == "lab" else section_cap
+                        room_cap = lab_cap if rtype == "lab" else section_cap
                         if not room_tracker.is_feasible(
                             m["day"],
                             m["start"],
@@ -3058,9 +3066,7 @@ def _auto_place_board(
                     refined = (
                         check_type_feasibility(section_dict, room_tracker.rooms)
                         or check_gender_feasibility(section_dict, room_tracker.rooms)
-                        or check_capacity_feasibility(
-                            section_dict, room_tracker.rooms, capacity_buffer
-                        )
+                        or check_capacity_feasibility(section_dict, room_tracker.rooms, room_buffer)
                     )
                 if refined is None:
                     refined = RoomFailureReason(
@@ -3116,7 +3122,7 @@ def _auto_place_board(
                     "course_code": display_code,
                     "course_number": display_code,
                     "course_name": cd.get("course_name") or display_code,
-                    "available_capacity": cd["budget"].max_per_section,
+                    "available_capacity": sized or cd["budget"].max_per_section,
                     "source_tag": AUTO_SECTION_SOURCE_TAG,
                 },
             )
@@ -3181,7 +3187,7 @@ def _auto_place_board(
                         # For lab meetings, don't filter by capacity — lab rooms
                         # have fixed physical size. Section demand may exceed lab
                         # capacity because students rotate through lab slots.
-                        room_cap = 0 if rtype == "lab" else section_cap
+                        room_cap = lab_cap if rtype == "lab" else section_cap
                         best_fit = room_tracker.assign_best_fit(
                             m["day"],
                             m["start"],
@@ -3210,7 +3216,7 @@ def _auto_place_board(
                                 "day": m["day"],
                                 "start_time": m["start"],
                                 "end_time": m["end"],
-                                "demand": 0 if rtype == "lab" else raw_cap,
+                                "demand": lab_cap if rtype == "lab" else raw_cap,
                                 "room_type_required": rtype,
                                 "gender_required": board_gender,
                             }
@@ -3222,7 +3228,7 @@ def _auto_place_board(
                                     or check_capacity_feasibility(
                                         m_section_dict,
                                         room_tracker.rooms,
-                                        capacity_buffer,
+                                        room_buffer,
                                     )
                                     or check_occupancy(
                                         m_section_dict,
@@ -3254,7 +3260,7 @@ def _auto_place_board(
                                     "day": m["day"],
                                     "start": m["start"],
                                     "end": m["end"],
-                                    "demand": 0 if rtype == "lab" else raw_cap,
+                                    "demand": lab_cap if rtype == "lab" else raw_cap,
                                     "room_type": rtype,
                                     "gender": board_gender,
                                     "course_key": code,

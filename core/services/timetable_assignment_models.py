@@ -27,6 +27,10 @@ class StudentProfile:
     # TIMETABLE_REGULAR_FIRST_SEATING (else always False) and read only by the
     # regular-first re-seating (``timetable_regular_first``). Not ``is_visitor``.
     is_regular: bool = False
+    # The code of the student's department (``department`` above holds the PROGRAMME).
+    # Set only in a timetable whose sections belong to departments
+    # (``SectionState.home``), else "": its own sections seat the student first.
+    home: str = ""
 
 
 @dataclass(frozen=True)
@@ -83,6 +87,11 @@ class SectionState:
     # "" and the grouping pass in ``assign_students_to_sections`` never runs.
     # Every rebuild of a state (the CP-SAT polisher) must carry it, as ``is_online``.
     preferred_programme: str = ""
+    # The code of the department that opened the section (``ScenarioSectionHome``), "" =
+    # nobody's. Resolved once when states are built and only ever set under
+    # TIMETABLE_DEPARTMENT_SECTIONS, so with the flag off seating knows no department.
+    # Every rebuild of a state must carry it, like the mark above.
+    home: str = ""
 
     def __post_init__(self) -> None:
         if self.max_capacity < 0:

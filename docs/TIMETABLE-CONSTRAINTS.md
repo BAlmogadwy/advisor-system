@@ -127,6 +127,54 @@ all the sections of the course in the timetable, on every board:
 - **Turned off again,** a week built with the rule shows its same times as
   clashes.
 
+### 1.6 Sections by department (`TIMETABLE_DEPARTMENT_SECTIONS`, owner 2026-12-30)
+
+Off by default: all students of a timetable are counted together, as always. On,
+and only in a timetable whose programmes belong to **two departments or more**
+(the college's own list, `course_department.homes()`: AI and DS are one
+department, and a new plan such as AI2 is of its old one's), each department opens
+the sections of its own students. `core/services/section_homes.py` holds the rule and
+`section_home_plan.py` gives it the numbers. One course at a time:
+
+1. A department opens a section for every full limit of its students, regular and
+   irregular.
+2. Of the students left over, half a section or more opens one more at home.
+3. Fewer than that take the free seats of the other departments' sections, the
+   irregular ones first.
+4. Only when those seats are too few do more sections open, each in a department with
+   students still over: as few as possible, where the fewest regular students have to
+   leave their department.
+
+- **The limit** is each department's own: what its programmes declare, and for a course
+  taught in a lab never more than its largest lab holds. A limit a person typed for the
+  course holds for everybody.
+- **What is kept:** which department opened a section (`ScenarioSectionHome`), and its
+  limit where the departments' limits differ (`ScenarioSectionCapacity`). The course's
+  own limit is the lowest of them. The departments take turns with the names S1, S2,
+  ..., so a name says nothing about its department.
+- **Seating.** Its own students get a department's seats first (`_Doors`); once they have
+  had their turn, the seats still free are for anybody. A seat in another department
+  counts as `SEAT_ELSEWHERE_MINUTES` (15) more minutes of waiting: a price, never a
+  refusal, so a student goes there for a seat or for a clearly better week. The searches
+  take the students in their usual order (at risk first); that regular students come first is for
+  the last seating (`TIMETABLE_REGULAR_FIRST_SEATING`), which has the same price.
+- **Rooms.** A section with a limit of its own asks for a room with that many chairs,
+  with nothing added for late students. Any other asks as before (H12).
+- **Section Planning counts the same way,** so it shows the sections that Generate
+  makes. Only the electives that a slot stands for may differ, as they do for one
+  department.
+- **By hand.** A new section says which department opens it, and gets that department's
+  own limit. A section taken off the timetable stays its department's: a new one never takes
+  its name. The Departments window lists
+  the sections, seats, students without a seat at home and free seats of each
+  department, and what a person may want to change: a limit a few seats higher that
+  saves a section, a section for 5 students or fewer, a limit above the largest lab, more
+  students than seats.
+- **Students are never locked to a department,** and no teacher belongs to one: a
+  teacher's limits (H7, H8) are counted over all sections, as before.
+- **Turned off again,** a timetable built with it keeps its sections and their limits;
+  only whose section it is is no longer asked.
+
 ---
 
 ## 2. Soft constraints (the objective)
@@ -266,6 +314,7 @@ Boards without teachers and runs with the policy off are unchanged. The constant
 | `TIMETABLE_ONE_TEACHER_TIME_LIMIT_SECONDS` | **10** | wall budget of one whole assignment solve |
 | `TIMETABLE_ONE_TEACHER_STAGE_DETERMINISTIC_TIME` | **1.0** | deterministic time of each of the assignment's lexicographic stages |
 | `TIMETABLE_SAME_TIME_TEACHERS` | **false** | two sections of one course may meet when different people teach them (§1.5); needs `TIMETABLE_ONE_TEACHER_PER_SECTION` and `TIMETABLE_PR4_INSTRUCTOR_CLASH_ENABLED`. Off: byte-identical to before |
+| `TIMETABLE_DEPARTMENT_SECTIONS` | **false** | in a timetable of several departments each opens the sections of its own students, with its own limits, and seats them there first (§1.6); needs `TIMETABLE_SAME_TIME_TEACHERS`. Off: byte-identical to before |
 | `TIMETABLE_INSTRUCTOR_DAY_OFF_POLICY` | **false** | the owner's day-off rulings R1–R5 (§3.1) instead of the strict per-instructor day/idle veto; needs `TIMETABLE_INSTRUCTOR_PRIORITY_ENABLED` |
 | `TIMETABLE_ENGLISH_ACCESS_RULE` | **true** | H-EA English access (off = byte-identical to before) |
 | `TIMETABLE_ENGLISH_BUNDLE_BALANCE` | **true** | The arrangement Generate's strategies start from: English sections split across AM and PM (only with the rule on) |

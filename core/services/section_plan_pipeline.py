@@ -16,6 +16,10 @@ when lower (``slot_declared_limits`` + ``fold_slot_limits``), then the
 25/40/50 rules. A limit belongs to the programme, not the section: both
 sections of a programme are sized by the same limits. The timetable builder
 sizes a section's scenario with the same functions.
+
+Programmes of several departments planned together (``TIMETABLE_DEPARTMENT_SECTIONS``):
+each department opens the sections of its own students, as the builder does
+(``section_home_plan``), and a row says how many each of them opens.
 """
 
 from __future__ import annotations
@@ -33,6 +37,15 @@ from core.services.reporting import (
     StudentDemand,
     build_planning_demand,
 )
+from core.services.section_home_plan import (
+    PlannedStudent,
+    Sizes,
+    count_by_department,
+    departments_apart,
+    own_terms,
+    with_departments,
+)
+from core.services.section_home_report import short_name
 from core.services.section_planning import (
     compute_plan_summary,
     compute_section_plan,
@@ -42,6 +55,7 @@ from core.services.section_planning import (
     slot_declared_limits,
 )
 from core.services.student_helpers import normalize_code
+from core.services.timetable_course_exclusion import is_generate_excluded_course
 
 __all__ = [
     "PLANNING_SECTIONS",
@@ -71,6 +85,8 @@ class _Aggregates:
     programs_of: dict[str, set[str]]
     #: course identity -> the students counted in it, in the order they were counted.
     students_of: dict[str, list[int]]
+    #: student -> their courses, each its code and its identity.
+    courses_of: dict[int, list[tuple[str, str]]]
 
 
 def _department(code: str) -> str:
@@ -105,7 +121,9 @@ def _aggregate(students: Iterable[StudentDemand]) -> _Aggregates:
     metadata: dict[str, dict[str, object]] = {}
     programs_of: dict[str, set[str]] = defaultdict(set)
     students_of: dict[str, list[int]] = defaultdict(list)
+    courses_of: dict[int, list[tuple[str, str]]] = {}
     for student in students:
+        own = courses_of[student.student_id] = []
         for code in student.courses:
             meta = dict(requirement_meta.get((student.program, code), {}))
             if not meta:
@@ -116,9 +134,69 @@ def _aggregate(students: Iterable[StudentDemand]) -> _Aggregates:
             metadata.setdefault(key, meta)
             demand[key] += 1
             students_of[key].append(student.student_id)
+            own.append((code, key))
             if student.program:
                 programs_of[key].add(student.program)
-    return _Aggregates(demand, metadata, programs_of, students_of)
+    return _Aggregates(demand, metadata, programs_of, students_of, courses_of)
+
+
+def _by_department(
+    rows: list[dict[str, Any]],
+    demands: list[PlanningDemand],
+    aggregates: _Aggregates,
+    rules: SizingRules,
+    *,
+    programs: Iterable[str],
+    section: str,
+) -> list[dict[str, Any]]:
+    """The rows with the sections each department opens for its own students.
+
+    As the timetable builder counts them, so for the students it counts: it opens no
+    section of a graduation project or a training, and those rows stay as they are. The
+    same rows when the programmes are of one department, or nobody counts them apart.
+
+    One thing can still differ. For an elective slot with nothing published the builder
+    plans the slot by its own name, and this page leaves it out and says so. That can make
+    another student regular, so of two departments with like needs the other one may open
+    the last section. How many sections a course has is the same.
+    """
+    students = {s.student_id: s.program for d in demands for s in d.students}
+    homes = departments_apart(sorted({*programs, *students.values()}))
+    if not homes:
+        return rows
+    planned = {
+        sid: [
+            (code, key)
+            for code, key in courses
+            if not is_generate_excluded_course(code, aggregates.metadata[key].get("course_name"))
+        ]
+        for sid, courses in aggregates.courses_of.items()
+    }
+    terms = own_terms(
+        {sid: (students[sid], [code for code, _key in own]) for sid, own in planned.items()},
+        {sid: slots for d in demands for sid, slots in d.slot_of.items()},
+    )
+    shares = count_by_department(
+        homes,
+        [
+            PlannedStudent(sid, students[sid], terms.get(sid), tuple(own))
+            for sid, own in planned.items()
+        ],
+        aggregates.metadata,
+        [pick for d in demands for pick in d.elective_picks],
+        Sizes(
+            rules.max_local_4cr, rules.max_local_other, rules.max_external, rules.course_overrides
+        ),
+        gender=section,
+    )
+    programmes_of = defaultdict(list)
+    for program, department in homes.items():
+        programmes_of[department].append(program)
+    counted = with_departments(rows, shares)
+    for row in counted:
+        for its in row.get("departments", ()):
+            its["short"] = short_name(programmes_of[its["department"]])
+    return counted
 
 
 def _dropped_report(dropped: Iterable[tuple[str, str, str, int]]) -> dict[str, Any]:
@@ -171,6 +249,7 @@ def size_demand(
     so the page's own result never carries a student list it does not show.
     """
     demands = list(demands)
+    capacity_programs = list(capacity_programs)
     sections = {demand.section for demand in demands}
     if len(sections) != 1:
         raise ValueError(f"a plan is for one section, not {sorted(sections)}")
@@ -194,9 +273,14 @@ def size_demand(
         programme_capacities=capacities,
         course_metadata=aggregates.metadata,
     )
+    rows = _by_department(
+        rows, demands, aggregates, rules, programs=capacity_programs, section=section
+    )
     rows.sort(key=lambda r: (r["department"], r["course_code"], r["course_name"]))
     for row in rows:
         row["limit_source"] = sources.get(row["course_key"], "rule")
+        if "departments" in row and row["limit_source"] != "draft":
+            row["limit_source"] = "department"  # each its own, said with its sections
         slot = slots.get(row["course_code"])
         row["slots"] = sorted(slot["slots"]) if slot else []
         if with_programs:

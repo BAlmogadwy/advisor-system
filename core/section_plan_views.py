@@ -40,6 +40,7 @@ from core.services.programme_meeting_pattern_editor import (
 )
 from core.services.programme_meeting_patterns import programme_pattern_label
 from core.services.rbac import ROLE_GENERAL_ADVISOR, get_user_role
+from core.services.section_home_plan import students_a_section
 from core.services.section_limits import SOURCE_SECTION_PLANNING, LimitSaveContext, save_limits
 from core.services.section_plan_pipeline import (
     PLANNING_SECTIONS,
@@ -656,6 +657,13 @@ def _limit_source_text(row: dict) -> str:
         return "Draft (what-if)"
     if source == "programme":
         return "Programme limit"
+    if source == "department":
+        opened = (
+            f"{its['short']} {its['sections']} × {its['max_per_section']}"
+            for its in row["departments"]
+            if its["sections"]
+        )
+        return f"By department: {', '.join(opened)}"
     return "Rule"
 
 
@@ -793,12 +801,16 @@ def _export_section_plan_xlsx(
                 c.font = Font(color="2980B9", bold=True)
             _cell(ws, r, 7, int(row["total_students"]), font=Font(bold=True, size=10))
             # Max/Section (editable — the section count follows it)
-            _cell(ws, r, 8, row["max_per_section"], font=num_font)
+            _cell(ws, r, 8, students_a_section(row), font=num_font)
             # As the page: sections = ceil(students / max), avg = ceil(students /
-            # sections), fill = avg / max.
-            _cell(ws, r, 9, f"=IF(G{r}>0,CEILING(G{r}/H{r},1),0)", font=Font(bold=True, size=10))
+            # sections), fill = avg / max. Each department opens its own: then the page's
+            # count and fill are written, no formula of the row's one limit gives them.
+            apart = "departments" in row
+            sections = row["num_sections"] if apart else f"=IF(G{r}>0,CEILING(G{r}/H{r},1),0)"
+            fill = f'=IF(AND(H{r}>0,I{r}>0),ROUND(J{r}/H{r}*100,0)&"%","")'
+            _cell(ws, r, 9, sections, font=Font(bold=True, size=10))
             _cell(ws, r, 10, f"=IF(I{r}>0,CEILING(G{r}/I{r},1),0)", font=num_font)
-            c = _cell(ws, r, 11, f'=IF(AND(H{r}>0,I{r}>0),ROUND(J{r}/H{r}*100,0)&"%","")')
+            c = _cell(ws, r, 11, f"{row['fill_percent']}%" if apart else fill)
             # Conditional formatting via static check (formulas recalculate in Excel)
             fill_pct = row.get("fill_percent", 0)
             if fill_pct >= 90:

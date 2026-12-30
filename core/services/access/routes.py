@@ -140,7 +140,8 @@ _BOARD_READS = (
 _SCENARIO_READS = (
     "tw_scenario_quality tw_scenario_readiness tw_scenario_builder_actions "
     "tw_scenario_clean_room_assignments tw_scenario_safe_time_moves "
-    "tw_scenario_graph_summary tw_scenario_move_suggestions tw_scenario_best_seating"
+    "tw_scenario_graph_summary tw_scenario_move_suggestions tw_scenario_best_seating "
+    "tw_scenario_departments"
 )
 #: Their answers hold student numbers or names.
 _SCENARIO_STUDENTS = (

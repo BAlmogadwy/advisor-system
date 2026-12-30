@@ -11,6 +11,10 @@ wait as little as possible between classes, and only then everyone else. Another
 student may get a worse week for it, but keeps every seat and gains no clash, so
 they can still register (owner, 2026-12-15).
 
+Where sections belong to departments (``SectionState.home``), a seat in another
+department counts as the seating counts it: some minutes more waiting
+(``minutes_elsewhere``). So a student leaves the own department for a better week only.
+
 What it never changes (the guard re-checks each one; a failure restores the
 seating exactly as it was):
 
@@ -191,6 +195,8 @@ class _Board:
         self.regular = {
             sid: bool(getattr(profiles.get(sid), "is_regular", False)) for sid in states
         }
+        #: The department of each programme, "" where no section belongs to one.
+        self.home = {self.programme[sid]: getattr(profiles.get(sid), "home", "") for sid in states}
 
     def grouping_cost(self, programme: str, courses: tuple[str, ...], week: Week) -> int:
         return sum(
@@ -201,6 +207,13 @@ class _Board:
             )
             for course, section_id in zip(courses, week, strict=True)
         )
+
+    def minutes_elsewhere(self, programme: str, week: Week) -> int:
+        """What the week's seats in other departments cost a student of ``programme``."""
+        home = self.home[programme]
+        if not home:
+            return 0
+        return sum(ssa.minutes_elsewhere(home, self.sections_by_id[sid]) for sid in week)
 
     def clash_pairs(self, section_ids) -> int:
         return ssa._meeting_pairs([self.infos.seated(sid).dm for sid in section_ids])
@@ -293,7 +306,7 @@ def _run(
             continue
         cost_now = board.grouping_cost(programme, courses, current)
         allowed = [
-            (week, gap)
+            (week, gap + board.minutes_elsewhere(programme, week))
             for week, gap in weeks
             if (not regular or gap <= gap_now)
             and board.grouping_cost(programme, courses, week) <= cost_now

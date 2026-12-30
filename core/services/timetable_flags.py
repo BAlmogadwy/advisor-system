@@ -167,6 +167,22 @@ SCHEDULER_NOT_WITH_SAME_TIME = (
 )
 
 
+DEPARTMENT_SECTIONS_SETTING = "TIMETABLE_DEPARTMENT_SECTIONS"
+
+
+def is_department_sections_active() -> bool:
+    """Each department opens the sections of its own students — default OFF.
+
+    ``core.services.section_homes`` counts them, ``section_home_plan`` keeps whose they
+    are (owner, 2026-12-30). It comes with the rule above: with every two sections of a
+    course apart, a week of several departments has no room for the sections it counts,
+    and the new scheduler engine, which seats by its own rules, stays out with it.
+    """
+    return bool(getattr(settings, DEPARTMENT_SECTIONS_SETTING, False)) and (
+        is_same_time_teachers_active()
+    )
+
+
 SECTION_PROGRAMME_PREFERENCE_SETTING = "TIMETABLE_SECTION_PROGRAMME_PREFERENCE"
 
 
@@ -337,6 +353,7 @@ def is_async_job_ui_effective() -> bool:
 __all__ = [
     "ASYNC_JOB_UI_SETTING",
     "ASYNC_PLANNER_SETTING",
+    "DEPARTMENT_SECTIONS_SETTING",
     "ENGLISH_ACCESS_REPAIR_MAX_EVALUATIONS_SETTING",
     "ENGLISH_ACCESS_REPAIR_SECONDS_SETTING",
     "ENGLISH_ACCESS_RULE_SETTING",
@@ -369,6 +386,7 @@ __all__ = [
     "is_async_job_ui_effective",
     "is_async_job_ui_enabled",
     "is_async_planner_enabled",
+    "is_department_sections_active",
     "is_english_access_rule_enabled",
     "is_english_bundle_balance_enabled",
     "is_exact_optimise_enabled",

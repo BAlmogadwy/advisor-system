@@ -136,6 +136,8 @@ NEUTRAL_TEMPLATE_SITES = {
     ("core/templates/core/timetable_workspace.html", "twExport"),
     ("core/templates/core/timetable_workspace.html", "twExportMenu"),
     ("core/templates/core/timetable_workspace.html", "twPublish"),
+    # Sections by department (2026-12-30): the window of the departments' figures.
+    ("core/templates/core/timetable_workspace.html", "twDepartments"),
     ("core/templates/core/timetable_workspace.html", "twNewBoard"),
     ("core/templates/core/timetable_workspace.html", "twAddCourse"),
     ("core/templates/core/timetable_workspace.html", "twUndo"),

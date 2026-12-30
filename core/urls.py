@@ -304,6 +304,7 @@ from .timetable_workspace_views import (
     tw_scenario_clean_room_assignments_view,
     tw_scenario_copy_view,
     tw_scenario_create_view,
+    tw_scenario_departments_view,
     tw_scenario_detail_view,
     tw_scenario_export_per_plan_view,
     tw_scenario_export_view,
@@ -1181,6 +1182,11 @@ urlpatterns = [
         "ops/tw/scenarios/<int:scenario_id>/student-groups/",
         tw_scenario_student_groups_view,
         name="tw_scenario_student_groups",
+    ),
+    path(
+        "ops/tw/scenarios/<int:scenario_id>/departments/",
+        tw_scenario_departments_view,
+        name="tw_scenario_departments",
     ),
     path(
         "ops/tw/scenarios/<int:scenario_id>/export.xlsx",

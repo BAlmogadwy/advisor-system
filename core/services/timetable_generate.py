@@ -57,6 +57,14 @@ from core.services.reporting import (
     get_student_ids,
     resolve_elective_recommendations,
 )
+from core.services.section_home_plan import (
+    PlannedStudent,
+    Sizes,
+    count_by_department,
+    departments_apart,
+    save_section_homes,
+    with_departments,
+)
 from core.services.section_planning import (
     DEFAULT_MAX_EXTERNAL,
     DEFAULT_MAX_LOCAL_4CR,
@@ -598,6 +606,29 @@ def generate_workspace_scenario(
         programme_capacities=programme_capacities,
         course_metadata=course_metadata,
     )
+    # Several departments: each opens the sections of its own students, with its own
+    # limits (``section_homes``). Empty for one department, and with the switch off.
+    homes = departments_apart(programs)
+    shares = {}
+    if homes and aggregate:
+        own_terms = {student["student_id"]: student["primary_term"] for student in classified}
+        shares = count_by_department(
+            homes,
+            [
+                PlannedStudent(
+                    student_id=int(sid),
+                    program=student_program_map[int(sid)],
+                    own_term=own_terms.get(sid),
+                    courses=tuple(zip(recs, student_course_keys[sid], strict=True)),
+                )
+                for sid, recs in student_recs.items()
+            ],
+            course_metadata,
+            [(prog, slot, course, n) for (prog, slot, course), n in trace.picks.items()],
+            Sizes(max_local_4cr, max_local_other, max_external, norm_overrides or {}),
+            gender=section if section in ("M", "F") else "",
+        )
+        plan = with_departments(plan, shares)
     summary = compute_plan_summary(plan)
 
     # ── Step 4: Create scenario + boards ─────────────────────────
@@ -726,6 +757,8 @@ def generate_workspace_scenario(
             )
         )
     ScenarioSectionBudget.objects.bulk_create(budget_objs, ignore_conflicts=True)
+    if shares:
+        save_section_homes(scenario, shares)
 
     # 5c. BoardStudentLink — connects students to boards.
     #     Two link types:

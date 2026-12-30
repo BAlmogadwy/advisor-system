@@ -72,6 +72,7 @@ from typing import Any
 from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.db import IntegrityError, transaction
+from django.db.models import F
 from django.db.models.functions import Lower
 from django.http import FileResponse, HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import render
@@ -106,6 +107,7 @@ from core.services.job_runtime import (
     SolverBusy,
     solver_slot,
 )
+from core.services.natural_order import natural_key
 from core.services.programme_meeting_patterns import (
     budget_value,
     resolve_for_keys,
@@ -113,6 +115,12 @@ from core.services.programme_meeting_patterns import (
 )
 from core.services.rbac import ROLE_GENERAL_ADVISOR, ROLE_SUPER_ADMIN, get_user_role
 from core.services.request_lanes import preview_lane, server_busy_response
+from core.services.section_home_plan import open_for_department, section_homes
+from core.services.section_home_report import (
+    department_of_each_section,
+    department_report,
+    departments_of,
+)
 from core.services.section_move_optimisation import section_move_optimisation_engine
 from core.services.section_programme_preference import allowed_programmes, normalise_programme
 from core.services.section_programmes import (
@@ -542,6 +550,8 @@ class PlacementPayloadContext:
     #: ``timetable_section_capacity``), read once for the scenario.
     capacities: dict[tuple[str, str], int] = field(default_factory=dict)
     course_max: dict[str, int] = field(default_factory=dict)
+    #: The department that opened each section; empty unless its timetable has them.
+    departments: dict[tuple[str, str], dict[str, str]] = field(default_factory=dict)
     #: The board's scenario: a section is capped here only if it owns it.
     scenario_id: int | None = None
     #: Read only when a class has its own time: the scenario's columns, and the
@@ -577,6 +587,7 @@ class PlacementPayloadContext:
             boards=boards,
             capacities=capacity_overrides(scenario_id),
             course_max=course_max_students(scenario_id),
+            departments=department_of_each_section(scenario_id),
             scenario_id=scenario_id,
             columns=columns,
             going_back=going_back,
@@ -660,6 +671,9 @@ def _placement_to_dict(
     the start and end it has in its column (the grid draws it there) and whether the
     next optimiser run puts it back (``goes_back``). ``own_start`` and
     ``regular_start`` are the stored texts, for the undo of a removal.
+
+    In a timetable whose sections have a department, ``department`` is the one that
+    opened the section (``code`` and ``short``), or None for a section of nobody.
     """
     ts = p.term_section
     if ctx is None:
@@ -698,6 +712,8 @@ def _placement_to_dict(
         "shared_with_other_scenario": ts.id in ctx.shared,
         **_capacity_fields(ts, ctx),
     }
+    if ctx.departments:
+        out["department"] = ctx.departments.get(section_capacity_key(ts))
     if p.own_start:
         out["own_start"], out["regular_start"] = p.own_start, p.regular_start
         regular = ctx.columns.regular_times(p) if ctx.columns else None
@@ -1146,6 +1162,37 @@ def tw_generate_workspace_view(request: HttpRequest) -> JsonResponse:
     return _ok(result, status=201)
 
 
+def _names_to_come(scenario_id: int, course_key: str) -> set[str]:
+    """The names the sections get that a course still has to place."""
+    row = next(
+        (r for r in compute_scenario_budget(scenario_id) if r["course_key"] == course_key), None
+    )
+    return set(row["next_section_labels"][: row["remaining_sections"]]) if row else set()
+
+
+def _open_sections(
+    scenario: TimetableScenario, course_key: str, count: int, department: str, before: set[str]
+) -> None:
+    """Give this department the names of the ``count`` sections it has just added.
+
+    ``before``: the names that were still to be placed already. The plan first gives out
+    the name of a section somebody took off the timetable. Where that section is another
+    department's, it comes back as theirs, and the plan grows by one more, so that the new
+    section has a name nobody holds.
+    """
+    homes = section_homes(scenario.pk)
+    new: list[str] = []
+    for _try in range(len(homes) + 1):
+        names = sorted(_names_to_come(scenario.pk, course_key) - before, key=natural_key)
+        new = [n for n in names if homes.get((course_key, n), department) == department]
+        if len(new) >= count:
+            break
+        ScenarioSectionBudget.objects.filter(scenario=scenario, course_key=course_key).update(
+            planned_sections=F("planned_sections") + count - len(new)
+        )
+    open_for_department(scenario, course_key, new, department)
+
+
 @login_required(login_url="login")
 @require_http_methods(["GET", "POST"])
 @guard_manual_scenario_write
@@ -1171,6 +1218,13 @@ def tw_scenario_budget_view(request: HttpRequest, scenario_id: int) -> JsonRespo
 
     Every answer's rows carry the programmes' decision for each course
     (``compute_scenario_budget`` with ``department_for``).
+
+    In a timetable whose sections have a department (``section_home_plan``) every
+    answer also has its ``departments``, each row the department of every section still to
+    be placed (``next_section_departments``, beside ``next_section_labels``), and a POST
+    names the one that opens the new sections (``department``, its code): without one of
+    them it is refused with ``VALIDATION_DEPARTMENT``. The new sections get that
+    department and its limit.
     """
     deny = _require_general_advisor(request)
     if deny:
@@ -1181,6 +1235,10 @@ def tw_scenario_budget_view(request: HttpRequest, scenario_id: int) -> JsonRespo
         return _err("Scenario not found", code="NOT_FOUND", status=404)
 
     answer: dict[str, object] = {}
+    departments = departments_of(scenario)
+    if departments:
+        answer["departments"] = departments
+    opened_for, named_before = "", set()
     if request.method == "POST":
         if scenario.status == "published":
             return _err("Cannot modify published scenario.", code="SCENARIO_PUBLISHED")
@@ -1223,6 +1281,13 @@ def tw_scenario_budget_view(request: HttpRequest, scenario_id: int) -> JsonRespo
                 )
         except (TypeError, ValueError) as exc:
             return _err(str(exc), code="VALIDATION_BUDGET")
+        if departments:
+            opened_for = str(payload.get("department") or "").strip().upper()
+            if opened_for not in {row["code"] for row in departments}:
+                return _err(
+                    "Choose the department that opens the section.", code="VALIDATION_DEPARTMENT"
+                )
+            named_before = _names_to_come(scenario_id, key)
         applied: dict[str, str] | None = None
         if existing:
             used = next(
@@ -1272,6 +1337,9 @@ def tw_scenario_budget_view(request: HttpRequest, scenario_id: int) -> JsonRespo
         # exactly as before.
         if applied is not None and applied["source"] == "programmes":
             details["meeting_pattern_source"] = "programmes"
+        if opened_for:
+            _open_sections(scenario, key, count, opened_for, named_before)
+            details["department"] = opened_for
         log_audit_event(
             request,
             action="tw.scenario.budget.add",
@@ -1280,6 +1348,12 @@ def tw_scenario_budget_view(request: HttpRequest, scenario_id: int) -> JsonRespo
         )
         answer["meeting_pattern_applied"] = applied
     budget = compute_scenario_budget(scenario_id, department_for=scenario)
+    if departments:
+        opened_by = department_of_each_section(scenario_id)
+        for row in budget:
+            row["next_section_departments"] = [
+                opened_by.get((row["course_key"], label)) for label in row["next_section_labels"]
+            ]
     return _ok({"budget": budget, **answer})
 
 
@@ -1571,6 +1645,21 @@ def tw_scenario_student_groups_view(request: HttpRequest, scenario_id: int) -> J
             _placement_to_dict(placement, teachers, marks, ctx) for placement in meetings
         ]
     return _ok({"student_groups": groups})
+
+
+@login_required(login_url="login")
+@require_GET
+def tw_scenario_departments_view(request: HttpRequest, scenario_id: int) -> JsonResponse:
+    """What each department has in a timetable of several departments, and what to look at
+    (``section_home_report.department_report``); null for any other timetable."""
+    deny = _require_general_advisor(request)
+    if deny:
+        return deny
+    try:
+        scenario = TimetableScenario.objects.get(id=scenario_id)
+    except TimetableScenario.DoesNotExist:
+        return _err("Scenario not found", code="NOT_FOUND", status=404)
+    return _ok({"departments": department_report(scenario)})
 
 
 # ── Scenario Endpoints ───────────────────────────────────────────

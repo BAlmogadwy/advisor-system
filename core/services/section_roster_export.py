@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from core.models import Student
+from core.services.section_home_plan import students_a_section
 from core.services.section_plan_pipeline import not_planned_note
 from core.services.student_helpers import normalize_code
 from core.services.temp_files import save_to_temp
@@ -101,7 +102,7 @@ def build_roster_rows(plan: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     "course_name": str(course.get("course_name") or ""),
                     "credit_hours": course.get("credit_hours") or 0,
                     "num_sections": int(course.get("num_sections") or 0),
-                    "max_per_section": int(course.get("max_per_section") or 0),
+                    "max_per_section": students_a_section(course),
                     "student_id": sid,
                     "student_name": name,
                     "programme": programme,
@@ -297,7 +298,7 @@ def export_course_rosters_xlsx(
             cell.font = Font(color="2980B9", bold=True)
         _cell(ws2, r, 7, int(course.get("total_students") or 0), font=Font(bold=True, size=10))
         _cell(ws2, r, 8, len(ids), font=num_font)
-        _cell(ws2, r, 9, int(course.get("max_per_section") or 0), font=num_font)
+        _cell(ws2, r, 9, students_a_section(course), font=num_font)
         _cell(ws2, r, 10, int(course.get("num_sections") or 0), font=Font(bold=True, size=10))
         _cell(ws2, r, 11, ", ".join(str(sid) for sid in ids), font=num_font, align=left_center)
         row_fill = ext_fill if is_ext else (alt_fill if i % 2 == 0 else None)

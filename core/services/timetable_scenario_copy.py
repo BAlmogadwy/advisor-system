@@ -21,6 +21,7 @@ from core.models import (
     DeliveryBoard,
     ScenarioSectionBudget,
     ScenarioSectionCapacity,
+    ScenarioSectionHome,
     ScenarioStudentCourseRequest,
     ScenarioStudentMap,
     SectionInstructor,
@@ -247,6 +248,10 @@ def _copy_locked(
         .filter(scenario_id=source.pk)
         .order_by("pk")
     )
+    # The department that opened each section (a real seating input), keyed the same.
+    homes = list(
+        ScenarioSectionHome.objects.select_for_update().filter(scenario_id=source.pk).order_by("pk")
+    )
     section_ids = [section.pk for section in sections]
     meetings = list(
         TermSectionMeeting.objects.select_for_update()
@@ -390,6 +395,10 @@ def _copy_locked(
     )
     ScenarioSectionCapacity.objects.bulk_create(
         [ScenarioSectionCapacity(**_values(row, scenario_id=target.pk)) for row in capacities],
+        batch_size=500,
+    )
+    ScenarioSectionHome.objects.bulk_create(
+        [ScenarioSectionHome(**_values(row, scenario_id=target.pk)) for row in homes],
         batch_size=500,
     )
     # Never copy StudentTermSection. Those rows can be registration evidence or
