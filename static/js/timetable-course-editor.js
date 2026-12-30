@@ -298,7 +298,9 @@
     return [said, ...lines].join(' ');
   }
 
-  function open({ scenarioId, published, viewOnly = '', budget, request, onSaved, reread = null, arabic = false, courseKey = '', returnFocus = null, departments = [] }) {
+  // `fixedMeetings`: this person adds sections, and the weekly meetings of a course in the
+  // plan, which are for all its sections, are only shown.
+  function open({ scenarioId, published, viewOnly = '', fixedMeetings = false, budget, request, onSaved, reread = null, arabic = false, courseKey = '', returnFocus = null, departments = [] }) {
     const t = words(arabic);
     // The weekly patterns there are (core/services/timetable_meeting_shape.py):
     // '' is the credit hours' standard pattern, the server's default.
@@ -480,8 +482,8 @@
       programmes.textContent = programmeLine(row);
       programmes.hidden = !programmes.textContent;
       const values = Array.isArray(row.meeting_pattern_choices) ? row.meeting_pattern_choices : [];
-      shape.parentElement.hidden = saveShape.hidden = values.length < 2;
-      useDefault.hidden = programmeState(row) !== 'drift';
+      shape.parentElement.hidden = saveShape.hidden = fixedMeetings || values.length < 2;
+      useDefault.hidden = fixedMeetings || programmeState(row) !== 'drift';
       options(shape, values);
       shape.value = row.meeting_pattern || '';
     };

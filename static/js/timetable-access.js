@@ -19,16 +19,34 @@
   const programmes = () => read().programmes || [];
   const sides = () => read().sides || ['M', 'F'];
 
-  /* A timetable that is open but not theirs to change. */
-  const viewOnly = scenario => scenario?.can_edit === false;
-  const viewOnlyWords = () => say(
-    'You can view this timetable. Your roles do not include changing it.',
-    'يمكنك عرض هذا الجدول، ولا تشمل أدوارك تعديله.');
+  /* A timetable that is open but not theirs to change. In one of several departments the
+     sections of some may be (`edit_departments`): ask with a section, which says its
+     `department`, or with OWN whether any of them are. */
+  const OWN = {};
+  const theirs = scenario => scenario?.edit_departments || [];
+  const viewOnly = (scenario, section = null) => scenario?.can_edit === false
+    && !(section === OWN ? theirs(scenario).length : theirs(scenario).includes(section?.department?.code));
+  const viewOnlyWords = scenario => (theirs(scenario).length
+    ? say('In this timetable you can change the sections of your own department only.',
+      'يمكنك في هذا الجدول تعديل شعب قسمك فقط.')
+    : say('You can view this timetable. Your roles do not include changing it.',
+      'يمكنك عرض هذا الجدول، ولا تشمل أدوارك تعديله.'));
+  /* The mark beside the timetable's name. */
+  function mark(chip, scenario) {
+    if (!chip) return;
+    chip.hidden = !viewOnly(scenario);
+    chip.textContent = theirs(scenario).length ? say('Your sections only', 'شعب قسمك فقط') : say('View only', 'عرض فقط');
+  }
+  /* Somebody of one of its departments reads no student's name there. */
+  const namesStudents = scenario => !scenario?.edit_departments;
 
   /* Requests that change one timetable; asking for its export is not one. */
   const CHANGES = /^\/ops\/tw\/(?:placements|boards|sections|section-\w+|repair|scenarios\/\d+)\/(?!export)/;
+  /* Of these, the ones about single sections: the server knows whose each one is. */
+  const OF_SECTIONS = /^\/ops\/tw\/(?:placements\/|section-\w+\/|scenarios\/\d+\/budget\/(?!meeting))/;
   /* Why a page does not even send this change, or ''. */
-  const holdsBack = (scenario, url) => (viewOnly(scenario) && CHANGES.test(url) ? viewOnlyWords() : '');
+  const holdsBack = (scenario, url) => (viewOnly(scenario, OF_SECTIONS.test(url) ? OWN : null) && CHANGES.test(url)
+    ? viewOnlyWords(scenario) : '');
 
   /* One covered only partly has a page of its own, without students. */
   const optionText = (scenario, text) => (scenario?.part_url ? `${text} · ${say('view only', 'عرض فقط')}` : text);
@@ -78,7 +96,7 @@
   const chooseProgramme = () => say('Choose at least one programme.', 'اختر برنامجاً واحداً على الأقل.');
 
   root.TimetableAccess = {
-    asksForArea, canMake, programmes, sides, viewOnly, viewOnlyWords, holdsBack,
+    OWN, asksForArea, canMake, programmes, sides, viewOnly, viewOnlyWords, mark, namesStudents, holdsBack,
     optionText, openPart, drawArea, areaValues, chooseProgramme, applyTo,
   };
 })(typeof window === 'undefined' ? globalThis : window);

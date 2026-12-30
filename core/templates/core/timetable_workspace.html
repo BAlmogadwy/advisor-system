@@ -620,7 +620,7 @@ Issues tab, sections to place on the list's count, publish blockers on the Publi
       <p class="ux-dialog-foot-note" id="twSlotNote"></p>
       <button type="button" class="btn btn-sm btn-neutral" data-dialog-close>{% if LANGUAGE_CODE == 'ar' %}إلغاء{% else %}Cancel{% endif %}</button>
       <button type="button" class="btn btn-sm btn-neutral" id="twSlotBack" hidden>{% if LANGUAGE_CODE == 'ar' %}العودة إلى التعديل{% else %}Back to editing{% endif %}</button>
-      <button type="submit" class="btn btn-sm btn-primary" id="twSlotSave" data-tw-mutation aria-describedby="twSlotNote" data-review-label="{% if LANGUAGE_CODE == 'ar' %}حفظ على أي حال{% else %}Save anyway{% endif %}">{% if LANGUAGE_CODE == 'ar' %}حفظ{% else %}Save{% endif %}</button>
+      <button type="submit" class="btn btn-sm btn-primary" id="twSlotSave" data-tw-mutation="whole" aria-describedby="twSlotNote" data-review-label="{% if LANGUAGE_CODE == 'ar' %}حفظ على أي حال{% else %}Save anyway{% endif %}">{% if LANGUAGE_CODE == 'ar' %}حفظ{% else %}Save{% endif %}</button>
     </div>
   </form>
 </dialog>
@@ -659,7 +659,7 @@ Issues tab, sections to place on the list's count, publish blockers on the Publi
 </script>
 {{ generate_default_slots|json_script:"twGenDefaultSlots" }}
 {% if timetable_access %}{{ timetable_access|json_script:"timetableAccess" }}{% endif %}
-<script src="{% static 'js/timetable-access.js' %}?v=1"></script>
+<script src="{% static 'js/timetable-access.js' %}?v=2"></script>
 <script src="{% static 'js/timetable-request-failure.js' %}?v=2"></script>
 <script src="{% static 'js/timetable-meeting-policy.js' %}?v=5"></script>
 <script src="{% static 'js/timetable-slot-config.js' %}?v=6"></script>
@@ -668,12 +668,12 @@ Issues tab, sections to place on the list's count, publish blockers on the Publi
 <script src="{% static 'js/timetable-said.js' %}?v=4"></script>
 <script src="{% static 'js/timetable-room-choice.js' %}?v=2"></script>
 <script src="{% static 'js/timetable-hotspots.js' %}?v=1"></script>
-<script src="{% static 'js/timetable-course-editor.js' %}?v=6"></script>
+<script src="{% static 'js/timetable-course-editor.js' %}?v=7"></script>
 <script src="{% static 'js/timetable-departments.js' %}?v=1"></script>
 <script src="{% static 'js/timetable-lane-groups.js' %}?v=1"></script>
 <script src="{% static 'js/timetable-group-week.js' %}?v=3"></script>
 <script src="{% static 'js/timetable-own-time.js' %}?v=1"></script>
 <script src="{% static 'js/timetable-generate-times.js' %}?v=1"></script>
-<script src="{% static 'js/page-timetable-workspace.js' %}?v=101"></script>
+<script src="{% static 'js/page-timetable-workspace.js' %}?v=102"></script>
 <script src="{% static 'js/timetable-workspace-panes.js' %}?v=2"></script>
 {% endblock %}

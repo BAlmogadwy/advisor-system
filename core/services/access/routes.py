@@ -9,6 +9,9 @@ A need says which ability it takes and where it works:
 * ``at``: ``targets`` finds the thing the request names; one role must cover it whole.
 * ``partly``: a role that covers only a part of it may open the reduced view the page
   builds itself (``gate`` refuses the answer when the page did not).
+* ``part``: a timetable of several departments may be looked at by whoever covers one of
+  them whole. The answer names no student, or the page leaves them out then
+  (``guards.sees_students``).
 * ``each``: a sum over programmes; different roles may cover different ones.
 * ``in_view``: the page checks the area itself (``guards``), for lists, students and
   teachers. A change is refused when the page recorded no check.
@@ -32,6 +35,7 @@ class Need:
     in_view: bool = False
     #: Reads a sum over several programmes: each covered by some role is enough.
     each: bool = False
+    part: bool = False
     #: "" for an ability; else who may pass without one.
     who: str = ""
 
@@ -51,8 +55,9 @@ def need(
     partly: bool = False,
     in_view: bool = False,
     each: bool = False,
+    part: bool = False,
 ) -> Need:
-    return Need(ability, at, partly, in_view, each)
+    return Need(ability, at, partly, in_view, each, part)
 
 
 @dataclass(frozen=True)
@@ -132,7 +137,8 @@ _USERS = (
     "users_set_active users_delete advisor_upsert ensure_students_advisor_column "
     "assign_students_advisors seed_advisors seed_advisors_preview dev_role_switch"
 )
-#: Read by whoever sees the timetable; they name no student.
+#: Read by whoever sees the timetable. They name no student; the clashes of a board do,
+#: only to who may see all of them (``guards.sees_students``).
 _BOARD_READS = (
     "tw_board_summary tw_board_conflicts tw_board_capacity tw_board_unplaced "
     "tw_board_planned_slot_candidates"
@@ -140,14 +146,11 @@ _BOARD_READS = (
 _SCENARIO_READS = (
     "tw_scenario_quality tw_scenario_readiness tw_scenario_builder_actions "
     "tw_scenario_clean_room_assignments tw_scenario_safe_time_moves "
-    "tw_scenario_graph_summary tw_scenario_move_suggestions tw_scenario_best_seating "
-    "tw_scenario_departments"
+    "tw_scenario_move_suggestions tw_scenario_best_seating tw_scenario_departments"
 )
-#: Their answers hold student numbers or names.
-_SCENARIO_STUDENTS = (
-    "tw_scenario_plan_lens tw_scenario_student_groups tw_scenario_graph_view "
-    "tw_scenario_student_blockers"
-)
+#: How many students of which programme and term. The blockers name some of them, only to
+#: who may see all of them.
+_SCENARIO_COUNTS = "tw_scenario_plan_lens tw_scenario_student_groups tw_scenario_student_blockers"
 _SCENARIO_CHANGES = (
     "tw_scenario_budget_meeting_pattern tw_scenario_copy tw_scenario_slots_update "
     "tw_scenario_publish tw_scenario_clean_room_assignments_apply tw_scenario_graph_sync "
@@ -158,10 +161,11 @@ _PLACEMENT_CHANGES = (
     "tw_placement_programme_preference tw_placement_student_outcome_candidates "
     "tw_placement_own_time tw_placement_own_time_preview"
 )
+#: Of the sections the body names.
+_SECTION_CHANGES = "tw_placement_create tw_section_lane tw_section_capacity tw_section_group"
 _BODY_CHANGES = (
-    "tw_board_create tw_placement_create tw_placement_create_planned tw_repair_analyse "
-    "tw_repair_simulate tw_repair_job_submit tw_repair_global_plan_create tw_section_lane "
-    "tw_section_capacity tw_section_group planner_job_submit"
+    "tw_board_create tw_repair_analyse tw_repair_simulate tw_repair_job_submit "
+    "tw_repair_global_plan_create planner_job_submit"
 )
 
 
@@ -244,26 +248,32 @@ ROUTES: dict[str, Route] = {
     "tw_generate_workspace": _post(can.TIMETABLE_EDIT, targets.new_timetable),
     # A timetable covered only partly opens here alone, without a word about students.
     "timetable_part_page": _read(can.TIMETABLE_VIEW, targets.scenario, partly=True),
-    "tw_scenario_detail": _read(can.TIMETABLE_VIEW, targets.scenario),
-    "tw_boards_list": _read(can.TIMETABLE_VIEW, targets.scenario_in_query),
-    "tw_board_detail": _read(can.TIMETABLE_VIEW, targets.board),
+    "tw_scenario_detail": _read(can.TIMETABLE_VIEW, targets.scenario, part=True),
+    "tw_boards_list": _read(can.TIMETABLE_VIEW, targets.scenario_in_query, part=True),
+    "tw_board_detail": _read(can.TIMETABLE_VIEW, targets.board, part=True),
     "tw_scenario_budget": Route(
-        need(can.TIMETABLE_VIEW, targets.scenario), need(can.TIMETABLE_EDIT, targets.scenario)
+        need(can.TIMETABLE_VIEW, targets.scenario, part=True),
+        need(can.TIMETABLE_EDIT, targets.more_sections),
     ),
     "tw_blocked_slots": Route(
         need(can.TIMETABLE_VIEW, targets.scenario), need(can.TIMETABLE_EDIT, targets.scenario)
     ),
-    "tw_scenario_export": _read(can.TIMETABLE_EXPORT, targets.scenario),
-    "tw_scenario_export_per_plan": _both(need(can.TIMETABLE_EXPORT, targets.scenario)),
-    **_named(_SCENARIO_READS, _read(can.TIMETABLE_VIEW, targets.scenario)),
-    **_named(_SCENARIO_STUDENTS, _read(can.TIMETABLE_STUDENTS, targets.scenario)),
+    "tw_scenario_export": _read(can.TIMETABLE_EXPORT, targets.scenario, part=True),
+    "tw_scenario_export_per_plan": _both(need(can.TIMETABLE_EXPORT, targets.scenario, part=True)),
+    **_named(_SCENARIO_READS, _read(can.TIMETABLE_VIEW, targets.scenario, part=True)),
+    **_named(_SCENARIO_COUNTS, _read(can.TIMETABLE_STUDENTS, targets.scenario, part=True)),
+    # These hold student numbers.
+    "tw_scenario_graph_summary": _read(can.TIMETABLE_VIEW, targets.scenario),
+    "tw_scenario_graph_view": _read(can.TIMETABLE_STUDENTS, targets.scenario),
     **_named(_SCENARIO_CHANGES, _post(can.TIMETABLE_EDIT, targets.scenario)),
     "tw_scenario_safe_time_moves_apply": _post(can.TIMETABLE_EDIT, targets.scenario_and_body),
-    **_named(_BOARD_READS, _read(can.TIMETABLE_VIEW, targets.board)),
-    "tw_placement_slot_candidates": _read(can.TIMETABLE_VIEW, targets.placement),
-    "tw_placement_room_candidates": _read(can.TIMETABLE_VIEW, targets.placement),
+    **_named(_BOARD_READS, _read(can.TIMETABLE_VIEW, targets.board, part=True)),
+    "tw_placement_slot_candidates": _read(can.TIMETABLE_VIEW, targets.placement, part=True),
+    "tw_placement_room_candidates": _read(can.TIMETABLE_VIEW, targets.placement, part=True),
     "tw_placement_student_evidence": _read(can.TIMETABLE_STUDENTS, targets.placement),
-    **_named(_PLACEMENT_CHANGES, _post(can.TIMETABLE_EDIT, targets.placement)),
+    **_named(_PLACEMENT_CHANGES, _post(can.TIMETABLE_EDIT, targets.placed_section)),
+    **_named(_SECTION_CHANGES, _post(can.TIMETABLE_EDIT, targets.sections_in_body)),
+    "tw_placement_create_planned": _post(can.TIMETABLE_EDIT, targets.planned_section),
     **_named(_BODY_CHANGES, _post(can.TIMETABLE_EDIT, targets.in_body)),
     "tw_repair_job_list": _read(can.TIMETABLE_VIEW, in_view=True),
     "tw_repair_job_poll": _read(can.TIMETABLE_VIEW, targets.repair_job),
@@ -281,7 +291,7 @@ ROUTES: dict[str, Route] = {
     "tw_repair_candidate_approve": _post(can.TIMETABLE_EDIT, targets.repair_run),
     "tw_repair_candidate_apply": _post(can.TIMETABLE_EDIT, targets.repair_run),
     "tw_repair_run_rollback": _post(can.TIMETABLE_EDIT, targets.repair_run),
-    "planner_job_poll": _read(can.TIMETABLE_VIEW, targets.planner_job),
+    "planner_job_poll": _read(can.TIMETABLE_VIEW, targets.planner_job, part=True),
     "planner_job_result": _read(can.TIMETABLE_STUDENTS, targets.planner_job),
     "planner_job_cancel": _post(can.TIMETABLE_EDIT, targets.planner_job),
     # ── Teachers ──

@@ -151,6 +151,10 @@ programmes, for men, women or both. The one list of what a role may do is
 | Vice Dean for Academic Affairs | Views everything in the chosen area and changes nothing |
 | Superuser | Everything, users and settings too |
 
+A class timetable of several departments is a superuser's. With `TIMETABLE_DEPARTMENT_SECTIONS`
+(off) whoever has a role in one of its departments sees the whole of it: how many students, never
+which ones. The roles that build timetables change that department's sections in it.
+
 Entry: `/user-management/`. Switched on with `ACCESS_ROLES_ENABLED`; how to switch it on or
 off is in [RELEASE_RUNBOOK.md](RELEASE_RUNBOOK.md), "Roles of the staff accounts".
 

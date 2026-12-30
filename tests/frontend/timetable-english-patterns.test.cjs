@@ -151,7 +151,7 @@ test('create then switch then remove can undo and redo every action using recrea
   const remove = { ...create, type: 'remove', start_time: '13:00', end_time: '16:00', meetings: h.policy.snapshot(afternoon) };
   let rows = [], nextId = 101;
   const state = { scenarioId: 1, boardId: 10, undoStack: [create, pattern, remove], redoStack: [] };
-  const context = vm.createContext({ TW: state, TimetableMeetingPolicy: h.policy, workspaceCanEdit: () => true,
+  const context = vm.createContext({ TW: state, TimetableMeetingPolicy: h.policy, workspaceCanEdit: () => true, OWN_SECTIONS: {},
     beginWorkspaceOperation: () => ({ scenarioId: 1 }), finishWorkspaceOperation: () => {}, selectBoard: async () => {},
     twFetch: async (url, options) => {
       const body = JSON.parse(options.body); calls.push({ url, body });

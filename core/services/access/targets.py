@@ -6,13 +6,18 @@ placement, a job or a repair run is followed to the timetable it really belongs 
 An empty area means "cannot say": a timetable without programmes or without a side,
 one whose boards name a programme it does not list, one that crosses departments.
 Only a superuser opens those (``Grant.covers`` refuses an empty area).
+
+A timetable of several departments whose sections each have one (``ScenarioSectionHome``)
+stays the superuser's as a whole. Its ``parts`` are its departments: somebody of one of
+them may look at all of it (``routes``, ``part``) and change that department's sections
+(``placed_section`` and the finders after it).
 """
 
 from __future__ import annotations
 
 import json
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import reduce
 from operator import or_
 from typing import Any
@@ -27,6 +32,8 @@ from core.models import (
     ExamTimetableRun,
     PlannerJob,
     Programme,
+    ScenarioSectionBudget,
+    ScenarioSectionHome,
     SectionPlacement,
     TermSection,
     TimetableRepairGlobalPlan,
@@ -34,9 +41,16 @@ from core.models import (
     TimetableRepairRun,
     TimetableScenario,
 )
+from core.services import course_department
 from core.services.access.resolver import ANY_PROGRAMME, SIDES, Access, Pair, pairs_of
+from core.services.timetable_flags import is_department_sections_active
 
 _MAX_ID = 2**63 - 1
+
+#: The departments of one timetable by their codes, each with its programmes and side.
+Parts = dict[str, frozenset[Pair]]
+#: A section by its course and number, as its department is kept.
+SectionKey = tuple[str, str]
 
 
 @dataclass(frozen=True)
@@ -47,6 +61,10 @@ class Place:
     pairs: frozenset[Pair] = frozenset()
     exists: bool = True
     thing: str = "thing"
+    #: The departments of a timetable of several, whose ``pairs`` are empty.
+    parts: Parts = field(default_factory=dict)
+    #: Of one timetable: which.
+    timetable_id: int = 0
 
 
 NOWHERE = Place(exists=False)
@@ -80,7 +98,9 @@ def scenario_areas(
     return _areas(Q(pk__in=[pk for pk in scenario_ids if 0 < pk <= _MAX_ID]))
 
 
-def _areas(which: Q) -> dict[int, frozenset[Pair]]:
+def _listed(which: Q) -> dict[int, frozenset[Pair]]:
+    """The programmes and the side each timetable says it is for, whatever their
+    departments; nothing for one that says none, or whose boards name another."""
     rows = TimetableScenario.objects.filter(which).order_by()
     listed: dict[int, tuple[frozenset[str], str]] = {}
     on_boards: dict[int, set[str]] = {}
@@ -89,15 +109,41 @@ def _areas(which: Q) -> dict[int, frozenset[Pair]]:
     ):
         listed[pk] = (codes_of(programmes), str(side or "").strip().upper())
         on_boards.setdefault(pk, set()).update(codes_of(board))
+    return {
+        pk: pairs_of(codes, side) if side in SIDES and on_boards[pk] <= codes else frozenset()
+        for pk, (codes, side) in listed.items()
+    }
+
+
+def _areas(which: Q) -> dict[int, frozenset[Pair]]:
+    listed = _listed(which)
     departments = dict(Programme.objects.values_list("code", "department_id")) if listed else {}
     areas = {}
-    for pk, (codes, side) in listed.items():
-        known = codes and side in SIDES and on_boards[pk] <= codes
-        of = {departments.get(code) for code in codes}
-        areas[pk] = (
-            pairs_of(codes, side) if known and None not in of and len(of) == 1 else frozenset()
-        )
+    for pk, pairs in listed.items():
+        of = {departments.get(code) for code, _ in pairs}
+        areas[pk] = pairs if None not in of and len(of) == 1 else frozenset()
     return areas
+
+
+def scenario_parts(scenario_ids: Iterable[int]) -> dict[int, Parts]:
+    """The departments of each of these timetables that has several and whose sections each
+    have one. Any other timetable is left out, and all of them with
+    ``TIMETABLE_DEPARTMENT_SECTIONS`` off, without a query."""
+    if not is_department_sections_active():
+        return {}
+    counted = ScenarioSectionHome.objects.filter(
+        scenario_id__in=[pk for pk in scenario_ids if 0 < pk <= _MAX_ID]
+    )
+    listed = _listed(Q(pk__in=counted.values("scenario_id")))
+    home = course_department.homes() if listed else {}
+    found: dict[int, Parts] = {}
+    for pk, pairs in listed.items():
+        parts: dict[str, set[Pair]] = {}
+        for code, side in pairs:
+            parts.setdefault(home.get(code, ""), set()).add((code, side))
+        if "" not in parts and len(parts) > 1:
+            found[pk] = {code: frozenset(own) for code, own in sorted(parts.items())}
+    return found
 
 
 def _timetables(named: Iterable[Q | None]) -> Place:
@@ -109,9 +155,24 @@ def _timetables(named: Iterable[Q | None]) -> Place:
     areas = _areas(reduce(or_, wanted))
     if not areas:
         return NOWHERE
+    if len(areas) == 1:
+        return next(iter(_places(areas).values()))
     if any(not area for area in areas.values()):
         return Place(thing="timetable")
     return Place(frozenset().union(*areas.values()), thing="timetable")
+
+
+def _places(areas: dict[int, frozenset[Pair]]) -> dict[int, Place]:
+    parts = scenario_parts(pk for pk, area in areas.items() if not area)
+    return {
+        pk: Place(area, thing="timetable", parts=parts.get(pk, {}), timetable_id=pk)
+        for pk, area in areas.items()
+    }
+
+
+def scenario_places(scenario_ids: Iterable[int]) -> dict[int, Place]:
+    """What each of these timetables covers now."""
+    return _places(scenario_areas(scenario_ids))
 
 
 def timetable(scenario_id: int) -> Place:
@@ -205,6 +266,14 @@ def scenario_in_query(request: HttpRequest, kwargs: dict[str, Any]) -> Place:
     return _timetables([_named(request.GET.get("scenario_id"))])
 
 
+def _sections_in(values: dict[str, Any]) -> list[object]:
+    """The ids of the sections a body names, as they were sent."""
+    items = values.get("assignments")
+    several = items if isinstance(items, list) else []
+    named = [values, *(item for item in several if isinstance(item, dict))]
+    return [one["term_section_id"] for one in named if one.get("term_section_id") is not None]
+
+
 def _in(values: dict[str, Any]) -> Place:
     """Every timetable a body or query points at, by whichever id it names."""
     named = [
@@ -212,15 +281,96 @@ def _in(values: dict[str, Any]) -> Place:
         _of_board(values.get("board_id")),
         _of_placement(values.get("placement_id")),
     ]
-    sections = [values.get("term_section_id")]
-    items = values.get("assignments")
-    if isinstance(items, list):
-        sections += [item.get("term_section_id") for item in items if isinstance(item, dict)]
-    return _timetables([*named, _of_sections(sections)])
+    return _timetables([*named, _of_sections(_sections_in(values))])
 
 
 def in_body(request: HttpRequest, kwargs: dict[str, Any]) -> Place:
     return _in(body_of(request))
+
+
+# ── One section of a timetable of several departments ──
+#
+# Each finder below is one of those above for any other timetable. In one of several
+# departments, a change of single sections is a matter of the departments they are of.
+
+
+def _of_departments(joint: Place, sections: Iterable[SectionKey | None]) -> Place:
+    """The departments of these sections. One without a department, or not of this
+    timetable (None), leaves the change to the superuser."""
+    from core.services.section_home_plan import section_homes
+
+    homes, wanted = section_homes(joint.timetable_id), set(sections)
+    areas = [joint.parts.get(homes.get(one, "") if one else "") for one in wanted]
+    known = [area for area in areas if area]
+    if len(known) < len(wanted):
+        return Place(thing="section")
+    return Place(frozenset().union(*known), thing="section")
+
+
+def _keys(joint: Place, section_ids: Iterable[object]) -> list[SectionKey | None]:
+    from core.services.timetable_section_capacity import section_capacity_key
+
+    ids = [_whole(value) for value in section_ids]
+    owned = TermSection.objects.filter(
+        pk__in=[pk for pk in ids if pk is not None], scenario_id=joint.timetable_id
+    )
+    found = {section.pk: section_capacity_key(section) for section in owned}
+    return [found.get(pk) if pk is not None else None for pk in ids]
+
+
+def placed_section(request: HttpRequest, kwargs: dict[str, Any]) -> Place:
+    """The section of the class in the address."""
+    place = placement(request, kwargs)
+    if not place.parts:
+        return place
+    row = SectionPlacement.objects.filter(pk=kwargs["placement_id"])  # `placement` found it
+    return _of_departments(place, _keys(place, row.values_list("term_section_id", flat=True)))
+
+
+def sections_in_body(request: HttpRequest, kwargs: dict[str, Any]) -> Place:
+    """Every section the body names."""
+    body = body_of(request)
+    place = _in(body)
+    return _of_departments(place, _keys(place, _sections_in(body))) if place.parts else place
+
+
+def planned_of(body: dict[str, Any]) -> tuple[str, str, str]:
+    """The course code, course key and number of the planned section a body places. The
+    gate and the page read it here, so they cannot differ."""
+    code = str(body.get("course_code", "")).strip().upper()
+    key = str(body.get("course_key") or code).strip().upper()
+    return code, key, str(body.get("section_label", "")).strip().upper()
+
+
+def planned_section(request: HttpRequest, kwargs: dict[str, Any]) -> Place:
+    """The planned section the body places. The code it sends must be the course's own:
+    the new section would be stored under it."""
+    body = body_of(request)
+    place = _in(body)
+    if not place.parts:
+        return place
+    code, key, label = planned_of(body)
+    own_code = {
+        str(course_key or course_code).upper(): str(course_code).upper()
+        for course_key, course_code in ScenarioSectionBudget.objects.filter(
+            scenario_id=place.timetable_id
+        ).values_list("course_key", "course_code")
+    }.get(key)
+    return _of_departments(place, [(key, label) if code and own_code == code else None])
+
+
+def department_of(body: dict[str, Any]) -> str:
+    """The department a body asks more sections for; the page reads it here too."""
+    return str(body.get("department") or "").strip().upper()
+
+
+def more_sections(request: HttpRequest, kwargs: dict[str, Any]) -> Place:
+    """More sections of a course, for the department the body names."""
+    place = scenario(request, kwargs)
+    if not place.parts:
+        return place
+    own = place.parts.get(department_of(body_of(request)), frozenset())
+    return Place(own, thing="section")
 
 
 def scenario_and_body(request: HttpRequest, kwargs: dict[str, Any]) -> Place:

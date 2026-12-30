@@ -14,6 +14,7 @@ from core.services.access.targets import Place
 
 _THINGS = {
     "timetable": ("This timetable", "هذا الجدول"),
+    "section": ("This section", "هذه الشعبة"),
     "new_timetable": ("The new timetable", "الجدول الجديد"),
     "section_plan": ("This section plan", "خطة الشعب هذه"),
     "exam_timetable": ("This exam timetable", "جدول الاختبارات هذا"),
@@ -79,6 +80,15 @@ def why_not(access: Access, ability: str, place: Place, *, arabic: bool = False)
             else f"{thing} does not say which programmes it covers, so only the superuser "
             "can open it."
         )
+    if place.parts:
+        return _of_several(access, ability, place, arabic)
+    if not place.pairs and place.thing == "section":
+        return (
+            "ليس لهذه الشعبة قسم محدد في هذا الجدول، لذلك لا يعدّلها إلا مدير النظام."
+            if arabic
+            else "This section has no department of its own in this timetable, so only the "
+            "superuser can change it."
+        )
     if not place.pairs:
         if place.thing == "new_timetable":
             return (
@@ -105,6 +115,29 @@ def why_not(access: Access, ability: str, place: Place, *, arabic: bool = False)
     if arabic:
         return f"{thing} يخص {covers}. {'يمكنك تعديل' if changes else 'يمكنك فتح'} {mine} فقط."
     return f"{thing} covers {covers}. You can {'change' if changes else 'open'} {mine} only."
+
+
+def _of_several(access: Access, ability: str, place: Place, arabic: bool) -> str:
+    """Of a timetable of several departments, what is not one department's alone."""
+    if not access.covers_one(ability, place.parts.values()):
+        return (
+            "هذا الجدول لعدة أقسام، وليس بينها قسم ضمن نطاقك."
+            if arabic
+            else "This timetable is for several departments. None of them is in your area."
+        )
+    if ability in CHANGING:
+        return (
+            "هذا الجدول لعدة أقسام. يمكنك تعديل شعب قسمك فقط، وما عدا ذلك لمدير النظام."
+            if arabic
+            else "This timetable is for several departments. You can change the sections of "
+            "your own department only. The rest is for the superuser."
+        )
+    return (
+        "هذا الجدول لعدة أقسام، وهذا الجزء منه لا يفتحه إلا مدير النظام."
+        if arabic
+        else "This timetable is for several departments. Only the superuser can open this "
+        "part of it."
+    )
 
 
 def wants_page(request: HttpRequest) -> bool:
