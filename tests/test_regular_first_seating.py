@@ -20,7 +20,10 @@ hold so that REGULAR students wait least between classes, then everyone else.
 * RF6 — off (the default), nothing changes: the regular flag alone moves nobody,
   the profiles carry no flag, the reads carry no report, and Optimise's trial
   evaluations never ask for the pass;
-* RF7 — who is regular (``timetable_regular_students``).
+* RF7 — who is regular (``timetable_regular_students``);
+* RF8 — a large timetable is solved from the weeks that can help only: the same
+  totals as the whole model, every rule kept, equal answers move nobody, a stage
+  without an answer keeps the one before it, and the search is counted work.
 """
 
 from __future__ import annotations
@@ -30,8 +33,10 @@ import re
 from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
+from ortools.math_opt.python import mathopt
 
 from core.services import timetable_regular_first as rf
 from core.services import timetable_student_assignment as ssa
@@ -433,6 +438,302 @@ def test_rf4c_the_real_boards_seat_regular_students_with_less_waiting(settings):
     _states, _by_id, report, _shift = _seat(case.sections, profiles, tiers=case.tiers)
     assert report["outcome"] == "moved"
     assert report["regular_gap_minutes_after"] < report["regular_gap_minutes_before"]
+
+
+# ── RF8: a large timetable ───────────────────────────────────────────────
+
+
+def _totals(report):
+    return report["regular_gap_minutes_after"], report["other_gap_minutes_after"]
+
+
+def _assert_the_large_way_agrees(sections, profiles, tiers, instructors, monkeypatch):
+    _states, _by_id, whole, _shift = _seat(sections, profiles, tiers=tiers)
+    monkeypatch.setattr(rf, "MAX_MODEL_WEEKS", -1)
+    _assert_rules_hold(sections, profiles, tiers, instructors)
+    _states, _by_id, large, _shift = _seat(sections, profiles, tiers=tiers)
+    assert whole["proven"] and large["proven"]
+    assert _totals(large) == _totals(whole)
+    # Among equal answers both keep the most students where they are.
+    assert large["students_moved"] == whole["students_moved"]
+
+
+@pytest.mark.parametrize("seed", range(60))
+def test_rf8_the_large_way_agrees_with_the_whole_model(seed, settings, monkeypatch):
+    for name, value in FLAG_COMBOS[seed % len(FLAG_COMBOS)].items():
+        setattr(settings, name, value)
+    case = _synthetic_case(seed)
+    sections, profiles = _marked_case(case, seed) if seed % 2 else (case.sections, case.profiles)
+    tiers = case.tiers if settings.TIMETABLE_TIERED_OBJECTIVE_ENABLED else None
+    profiles = _with_regular_flags(profiles, seed)
+    _assert_the_large_way_agrees(sections, profiles, tiers, case.instructors, monkeypatch)
+
+
+@pytest.mark.parametrize("key", ["663", "666"])
+@pytest.mark.parametrize("seed", range(4))
+def test_rf8a_the_large_way_agrees_on_real_boards(key, seed, settings, monkeypatch):
+    for name, value in FLAG_COMBOS[0].items():
+        setattr(settings, name, value)
+    case = _perturbed_real_case(key, seed)
+    profiles = _with_regular_flags(case.profiles, seed)
+    _assert_the_large_way_agrees(case.sections, profiles, case.tiers, case.instructors, monkeypatch)
+
+
+def _many_weeks():
+    """Six courses of five sections for 90 students: far too many weeks for one model."""
+    rng = random.Random(7)
+    sections = [
+        _section(
+            f"{course}{n}",
+            course,
+            [(day, 480 + 75 * slot, 540 + 75 * slot) for day in rng.sample(range(5), 2)],
+            20,
+        )
+        for course in "ABCDEF"
+        for n in range(5)
+        for slot in [rng.randrange(8)]
+    ]
+    profiles = {
+        f"s{i:03d}": _student(f"s{i:03d}", rng.sample("ABCDEF", 5), regular=i % 3 > 0)
+        for i in range(90)
+    }
+    return sections, profiles
+
+
+def test_rf8b_past_the_limit_the_large_way_is_taken(monkeypatch):
+    sections, profiles = _many_weeks()
+    seen = []
+    real_whole, real_large = rf._solve_whole, rf._solve_large
+
+    def weeks_in(movable):
+        return sum(len(allowed) for _key, allowed in movable)
+
+    def whole(board, groups, movable):
+        seen.append(("whole", weeks_in(movable)))
+        return real_whole(board, groups, movable)
+
+    def large(board, groups, movable):
+        seen.append(("large", weeks_in(movable)))
+        return real_large(board, groups, movable)
+
+    monkeypatch.setattr(rf, "_solve_whole", whole)
+    monkeypatch.setattr(rf, "_solve_large", large)
+    _states, _by_id, report, _shift = _seat(sections, profiles)
+    ((way, weeks),) = seen
+    assert way == "large" and weeks > rf.MAX_MODEL_WEEKS == 10_000
+    assert report["outcome"] == "moved" and report["proven"] is True
+    assert report["regular_gap_minutes_after"] < report["regular_gap_minutes_before"]
+
+    seen.clear()
+    for most in (2, 1):  # a student with two weeks: at the limit, and past it
+        monkeypatch.setattr(rf, "MAX_MODEL_WEEKS", most)
+        _seat(_board(A1, A2, B1), {"x": _student("x", ["A", "B"])})
+    assert seen == [("whole", 2), ("large", 2)]
+
+
+def test_rf8g_only_the_weeks_that_can_help_join(monkeypatch):
+    sections, profiles = _many_weeks()
+    real, joined = rf._linear_answer, []
+
+    def counted(table, stage, rows):
+        answer = real(table, stage, rows)
+        joined.append((len(rows), len(table.index)))
+        return answer
+
+    monkeypatch.setattr(rf, "_linear_answer", counted)
+    _seat(sections, profiles)
+    assert len(joined) == 2
+    assert all(few * 10 < every for few, every in joined), joined
+
+
+def test_rf8c_equal_answers_move_nobody(monkeypatch):
+    # A meets on Sunday and B on Monday: no week has any waiting, so any other seating
+    # is as good as this one.
+    monkeypatch.setattr(rf, "MAX_MODEL_WEEKS", -1)
+    sections = [
+        _section("A0", "A", [(0, 480, 540)], 1),
+        _section("A1", "A", [(0, 540, 600)], 1),
+        _section("B0", "B", [(1, 780, 840)], 2),
+        _section("B1", "B", [(1, 540, 600)], 2),
+    ]
+    profiles = {
+        "both": _student("both", ["A", "B"], tier=3, regular=True),
+        "one": _student("one", ["A"]),
+        "other": _student("other", ["B"]),
+    }
+    states, _by_id, report, _shift = _seat(sections, profiles)
+    before, _by_id, _report, _shift = _seat(sections, profiles, regular_first=False)
+    assert report["students_moved"] == 0 and report["proven"] is True
+    assert _states_sig(states) == _states_sig(before)
+
+
+def _regular_and_other(report, when):
+    return report[f"regular_gap_minutes_{when}"], report[f"other_gap_minutes_{when}"]
+
+
+@pytest.mark.parametrize("stage", [1, 2])
+def test_rf8d_a_stage_without_prices_keeps_the_answer_before_it(stage, monkeypatch):
+    monkeypatch.setattr(rf, "MAX_MODEL_WEEKS", -1)
+    sections, profiles = _many_weeks()
+    before, _by_id, _report, _shift = _seat(sections, profiles, regular_first=False)
+    _states, _by_id, full, _shift = _seat(sections, profiles)
+    real, calls = rf._linear_answer, []
+
+    def none_at_this_stage(*args):
+        calls.append(args)
+        return None if len(calls) == stage else real(*args)
+
+    monkeypatch.setattr(rf, "_linear_answer", none_at_this_stage)
+    states, _by_id, report, _shift = _seat(sections, profiles)
+    assert len(calls) == stage and report["proven"] is False
+    if stage == 1:  # the weeks the students have now
+        assert report["outcome"] == "unchanged"
+        assert _states_sig(states) == _states_sig(before)
+    else:  # what the first stage won for the regular students
+        regular, others = _regular_and_other(report, "after")
+        assert regular == full["regular_gap_minutes_after"] < full["regular_gap_minutes_before"]
+        assert others > full["other_gap_minutes_after"]
+
+
+class _NoAnswer:
+    """What the solver says when the clock stops it before it has a whole answer."""
+
+    termination = SimpleNamespace(limit=mathopt.Limit.TIME)
+
+    def has_primal_feasible_solution(self):
+        return False
+
+
+class _WorseAnswer:
+    """The solver's best answer, when that is worse than the one it started from."""
+
+    termination = SimpleNamespace(limit=mathopt.Limit.NODE)
+
+    def has_primal_feasible_solution(self):
+        return True
+
+    def objective_value(self):
+        return 1e9
+
+
+@pytest.mark.parametrize("poor", [_NoAnswer, _WorseAnswer])
+@pytest.mark.parametrize("stage", [1, 2])
+def test_rf8e_a_search_that_finds_nothing_better_keeps_the_answer_before_it(
+    stage, poor, monkeypatch, caplog
+):
+    monkeypatch.setattr(rf, "MAX_MODEL_WEEKS", -1)
+    sections, profiles = _many_weeks()
+    _states, _by_id, full, _shift = _seat(sections, profiles)
+    real, calls = mathopt.solve, []
+
+    def solve(*args, **kwargs):
+        calls.append(args)
+        return poor() if len(calls) == stage else real(*args, **kwargs)
+
+    monkeypatch.setattr(mathopt, "solve", solve)
+    _states, _by_id, report, _shift = _seat(sections, profiles)
+    assert len(calls) == 2
+    assert (report["outcome"], report["proven"]) == ("moved", False)
+    assert ("stopped by the clock" in caplog.text) is (poor is _NoAnswer)
+    regular_before, others_before = _regular_and_other(report, "before")
+    regular, others = _regular_and_other(report, "after")
+    if stage == 1:  # the others still win what they can without a loss to the regular
+        assert full["regular_gap_minutes_after"] < regular <= regular_before
+        assert others < others_before
+    else:
+        assert regular == full["regular_gap_minutes_after"]
+        assert others > full["other_gap_minutes_after"]
+
+
+def test_rf8i_the_weeks_that_matter_most_are_searched_first(monkeypatch):
+    import numpy as np
+
+    # Group 0 is whole in the linear answer, group 1 is split, group 2 is whole.
+    table = SimpleNamespace(index=range(9), group=np.array([0, 0, 0, 0, 1, 1, 1, 2, 2]))
+    linear = rf._Linear(
+        total=0.0,
+        used={0: 2.0, 4: 0.5, 5: 0.5, 7: 1.0},
+        above=np.array([0.0, 3.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 4.0]),
+    )
+    joined, before = {0, 1, 3, 4, 5, 7}, {0: 2, 5: 1, 8: 1}
+
+    def searched(most):
+        monkeypatch.setattr(rf, "WEEKS_SEARCHED", most)
+        return rf._weeks_to_search(table, linear, joined, before)
+
+    # The linear answer's weeks, the split group's joined ones, those students have now.
+    assert sorted(searched(1)) == [0, 4, 5, 7, 8]
+    joined.add(6)
+    assert sorted(searched(1)) == [0, 4, 5, 6, 7, 8]
+    # Then what an answer pays the least for; at one price, what has joined already.
+    assert searched(7)[6:] == [3]
+    assert searched(8)[6:] == [3, 2]
+    assert searched(50)[6:] == [3, 2, 1]
+
+
+def test_rf8j_a_board_past_the_search_keeps_every_rule(monkeypatch):
+    # The search sees a part of the weeks only: no more than ten beside the linear
+    # answer's. The regular students still get the best total.
+    sections, profiles = _many_weeks()
+    monkeypatch.setattr(rf, "MAX_MODEL_WEEKS", -1)
+    _states, _by_id, full, _shift = _seat(sections, profiles)
+    real, asked = rf._whole_answer, []
+
+    def whole(table, stage, rows, before):
+        asked.append((len(rows), len(table.index)))
+        return real(table, stage, rows, before)
+
+    monkeypatch.setattr(rf, "_whole_answer", whole)
+    monkeypatch.setattr(rf, "WEEKS_SEARCHED", 1)
+    _assert_rules_hold(sections, profiles, None, {})
+    assert asked and all(few * 10 < every for few, every in asked), asked
+    _states, _by_id, report, _shift = _seat(sections, profiles)
+    assert report["regular_gap_minutes_after"] == full["regular_gap_minutes_after"]
+
+
+def test_rf8h_the_search_is_counted_and_starts_from_the_answer_before(monkeypatch):
+    # Two totals differ by one step at least; in the last stage, by one student who
+    # stays in place. An allowed gap as wide as that would end the search too early.
+    sections, profiles = _many_weeks()
+    tables, asked = [], []
+    real_table, real_solve = rf._WeekTable, mathopt.solve
+
+    def table_of(*args):
+        tables.append(real_table(*args))
+        return tables[-1]
+
+    def solve(model, solver, *, params, model_params):
+        (start,) = model_params.solution_hints
+        objective = model.objective.as_linear_expression()
+        asked.append((params, start.variable_values, objective.evaluate(start.variable_values)))
+        return real_solve(model, solver, params=params, model_params=model_params)
+
+    monkeypatch.setattr(rf, "_WeekTable", table_of)
+    monkeypatch.setattr(mathopt, "solve", solve)
+    _states, _by_id, report, _shift = _seat(sections, profiles)
+    (table,) = tables
+    (first, now, waiting), (last, won, _waiting) = asked
+    assert first.node_limit == last.node_limit == rf.SEARCH_BRANCHES == 40
+    assert first.relative_gap_tolerance == last.relative_gap_tolerance == 0.0
+    assert 0 < first.absolute_gap_tolerance < table.step
+    assert 0 < last.absolute_gap_tolerance < table.stay < table.step / len(profiles)
+    # Every student who may move starts where they are, then where stage one put them.
+    assert sum(now.values()) == sum(won.values()) == sum(table.sizes)
+    kept = report["regular_students"] and waiting
+    assert kept == sum(table.stages[0][table.current] * table.sizes)
+
+
+def test_rf8f_an_answer_above_the_bound_is_not_called_proven(monkeypatch):
+    sections, profiles = _many_weeks()
+    real = rf._linear_answer
+
+    def lower(table, *args):
+        linear = real(table, *args)  # as if an answer one step better might exist
+        return replace(linear, total=linear.total - table.step)
+
+    monkeypatch.setattr(rf, "_linear_answer", lower)
+    _states, _by_id, report, _shift = _seat(sections, profiles)
+    assert (report["outcome"], report["proven"]) == ("moved", False)
 
 
 # ── RF5: the safety nets ─────────────────────────────────────────────────

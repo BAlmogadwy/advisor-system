@@ -45,6 +45,13 @@ gives the same seating on every read. A stage stopped by its budget keeps the
 best answer found, which is never worse than today's (today's seating is the
 solver's first answer); with no answer the seating stays as it was.
 
+A timetable of several departments has too many weeks for that model (scenario
+82, 1,142 students: up to 126,000, where one department has some 2,000): it used
+its whole budget and moved almost nobody. Past ``MAX_MODEL_WEEKS`` the two stages
+are the same, but the model is given only the weeks that can shorten the waiting
+(``_solve_large``); its search is counted work too. The linear relaxation says how
+good any answer can be: ``proven`` means that no answer has less waiting.
+
 Only the quality panel and the plan lens ask for it (the ``regular_first`` flag),
 on the seating that the pages and exports show. Optimise's trial seatings never
 run it: it would make Optimise several times slower, and it never changes a
@@ -54,8 +61,12 @@ count that Optimise ranks first.
 from __future__ import annotations
 
 import logging
+import time
 from collections import defaultdict
 from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import timedelta
+from typing import Any
 
 from core.services import timetable_student_assignment as ssa
 from core.services.timetable_assignment_models import (
@@ -74,6 +85,17 @@ MAX_WEEK_STEPS = 20_000
 STAGE_WORK = 10.0
 #: A wall-clock ceiling per stage: a safety net only, never reached on a normal board.
 STAGE_SECONDS = 30.0
+#: The most (group, week) numbers one model is given at once. The boards of one
+#: department have up to 2,400 and are proven in a second.
+MAX_MODEL_WEEKS = 10_000
+#: Past it: how many weeks a group may add in one round, and the least a week must
+#: save (minutes, by the linear model's prices) to be added.
+WEEKS_PER_GROUP = 5
+LEAST_SAVING = 1e-6
+#: The search for whole students gets this many weeks and may branch this many times:
+#: counted work, so the same board always gets the same seating.
+WEEKS_SEARCHED = 5_000
+SEARCH_BRANCHES = 40
 
 Week = tuple[str, ...]
 
@@ -298,21 +320,51 @@ def _solve(
     groups: dict[tuple, list[str]],
     movable: list[tuple[tuple, list[tuple[Week, int]]]],
 ) -> tuple[dict[tuple[int, int], int] | None, bool]:
-    """CP-SAT, two lexicographic stages. Returns ``{(group, week): count}``."""
+    """Two lexicographic stages. Returns ``{(group, week): count}`` (a week left out
+    has nobody) and whether both stages are proven."""
+    if sum(len(allowed) for _key, allowed in movable) > MAX_MODEL_WEEKS:
+        return _solve_large(board, groups, movable)
+    return _solve_whole(board, groups, movable)
+
+
+def _seats_for_movers(
+    board: _Board,
+    groups: dict[tuple, list[str]],
+    movable: list[tuple[tuple, list[tuple[Week, int]]]],
+) -> dict[str, int]:
+    """Each section's seats for the students who may move: those they hold and those free.
+
+    Never past capacity, and never more reserve than today.
+    """
+    movers_in: dict[str, int] = defaultdict(int)
+    for key, _allowed in movable:
+        for section_id in key[3]:
+            movers_in[section_id] += len(groups[key])
+    seats = {}
+    for section_id in {s for _key, allowed in movable for week, _gap in allowed for s in week}:
+        section = board.sections_by_id[section_id]
+        limit = max(section.current_enrollment, section.regular_limit())
+        seats[section_id] = limit - (section.current_enrollment - movers_in[section_id])
+    return seats
+
+
+def _solve_whole(
+    board: _Board,
+    groups: dict[tuple, list[str]],
+    movable: list[tuple[tuple, list[tuple[Week, int]]]],
+) -> tuple[dict[tuple[int, int], int] | None, bool]:
+    """CP-SAT on every week at once."""
     from ortools.sat.python import cp_model
 
     model = cp_model.CpModel()
     counts: dict[tuple[int, int], cp_model.IntVar] = {}
     load: dict[str, list] = defaultdict(list)
     regular_terms, other_terms, kept_terms = [], [], []
-    movers_in: dict[str, int] = defaultdict(int)
     students = 0
     for g, (key, allowed) in enumerate(movable):
         size = len(groups[key])
         students += size
         current = key[3]
-        for section_id in current:
-            movers_in[section_id] += size
         row = []
         for w, (week, gap) in enumerate(allowed):
             var = model.NewIntVar(0, size, f"g{g}w{w}")
@@ -325,12 +377,9 @@ def _solve(
                 load[section_id].append(var)
             model.AddHint(var, size if week == current else 0)
         model.Add(sum(row) == size)
+    seats = _seats_for_movers(board, groups, movable)
     for section_id in sorted(load):
-        section = board.sections_by_id[section_id]
-        # Never past capacity, and never more reserve than today.
-        limit = max(section.current_enrollment, section.regular_limit())
-        fixed = section.current_enrollment - movers_in[section_id]
-        model.Add(sum(load[section_id]) <= limit - fixed)
+        model.Add(sum(load[section_id]) <= seats[section_id])
 
     solver = cp_model.CpSolver()
     solver.parameters.num_search_workers = 1
@@ -359,6 +408,243 @@ def _solve(
     return solution, proven
 
 
+class _WeekTable:
+    """Every (group, allowed week) of a large board as one row, to price all at once."""
+
+    def __init__(
+        self,
+        board: _Board,
+        groups: dict[tuple, list[str]],
+        movable: list[tuple[tuple, list[tuple[Week, int]]]],
+    ) -> None:
+        import numpy as np
+
+        seats = _seats_for_movers(board, groups, movable)
+        section_ids = sorted(seats)
+        number = {section_id: i for i, section_id in enumerate(section_ids)}
+        self.seats = [seats[section_id] for section_id in section_ids]
+        self.sizes = [len(groups[key]) for key, _allowed in movable]
+        #: Each row's place in ``movable``: (group, week of its list).
+        self.index = [
+            (g, w) for g, (_key, allowed) in enumerate(movable) for w in range(len(allowed))
+        ]
+        self.group = np.array([g for g, _w in self.index], dtype=np.int64)
+        width = max(len(key[0]) for key, _allowed in movable)
+        # A short week is filled with one more section, which has no price.
+        self.sections = np.full((len(self.index), width), len(section_ids), dtype=np.int64)
+        gaps = np.zeros(len(self.index), dtype=np.int64)
+        regular = np.zeros(len(self.index), dtype=bool)
+        #: Is this the week the group's students have now?
+        self.current = np.zeros(len(self.index), dtype=bool)
+        for row, (g, w) in enumerate(self.index):
+            key, allowed = movable[g]
+            week, gap = allowed[w]
+            self.sections[row, : len(week)] = [number[section_id] for section_id in week]
+            gaps[row], regular[row], self.current[row] = gap, key[2], week == key[3]
+        #: The waiting each stage counts: the regular students' and everyone else's.
+        self.stages = (np.where(regular, gaps, 0), np.where(regular, 0, gaps))
+        #: Every total is a multiple of this many minutes.
+        self.step = max(1, int(np.gcd.reduce(gaps)))
+        #: Taken off a student's present week in the last stage: too little, all
+        #: together, to be worth one step, so it only decides between equal answers.
+        self.stay = self.step / (2 * (sum(self.sizes) + 1))
+
+    def sections_of(self, row: int) -> list[int]:
+        return [int(s) for s in self.sections[row] if s < len(self.seats)]
+
+
+@dataclass(frozen=True)
+class _Stage:
+    """What one stage lowers (``costs``, one per row) and what it may not pass."""
+
+    costs: Any
+    held: tuple[Any, int] | None  # the stage before: its costs and the total it reached
+
+
+@dataclass(frozen=True)
+class _Linear:
+    """The best answer of a stage in fractions of students."""
+
+    total: float  # no whole answer is below it
+    used: dict[int, float]  # its weeks: {row: students}
+    above: Any  # by how much a student in a week makes an answer worse, one per row
+
+
+def _solve_large(
+    board: _Board,
+    groups: dict[tuple, list[str]],
+    movable: list[tuple[tuple, list[tuple[Week, int]]]],
+) -> tuple[dict[tuple[int, int], int], bool]:
+    """The two stages of ``_solve_whole``, each on the weeks that can help it.
+
+    The weeks the students have now are the first answer. In each stage every week that
+    can lower the total joins (``_linear_answer``), and then a better whole answer is
+    searched (``_whole_answer``) among those that matter most (``_weeks_to_search``).
+    A stage that finds nothing keeps the answer before it. Proven: no answer has less
+    waiting, because the linear total is less than one step below.
+    """
+    table = _WeekTable(board, groups, movable)
+    answer = {row: table.sizes[g] for row, (g, _w) in enumerate(table.index) if table.current[row]}
+    joined = set(answer)
+    proven = True
+    held: tuple[Any, int] | None = None
+    for costs in table.stages:
+        last = held is not None
+        stage = _Stage(costs - table.stay * table.current if last else costs, held)
+        linear = _linear_answer(table, stage, joined)
+        if linear is None:
+            proven = False
+            break
+        answer = _whole_answer(
+            table, stage, _weeks_to_search(table, linear, joined, answer), answer
+        )
+        total = sum(int(costs[row]) * count for row, count in answer.items())
+        proven = proven and total < linear.total + table.step - LEAST_SAVING
+        held = (costs, total)
+    return {table.index[row]: count for row, count in answer.items()}, proven
+
+
+def _linear_answer(table: _WeekTable, stage: _Stage, joined: set[int]) -> _Linear | None:
+    """The best answer in fractions of students, ``None`` when the solver has none.
+
+    The linear model of the joined weeks prices each seat and each group's place. A
+    week that costs less than its seats and its place are worth lowers the total: it
+    is added to ``joined`` and the model is solved again, until there is none left.
+    """
+    import numpy as np
+    from ortools.math_opt.python import mathopt  # type: ignore[import-untyped]
+
+    model = mathopt.Model(name="reseat_large")
+    places = [model.add_linear_constraint(lb=size, ub=size) for size in table.sizes]
+    seats = [model.add_linear_constraint(ub=free) for free in table.seats]
+    held: Any = None
+    limit: Any = None
+    if stage.held:
+        held, most = stage.held
+        limit = model.add_linear_constraint(ub=most)
+    active = np.zeros(len(table.index), dtype=bool)
+    parts = {}
+
+    def join(row: int) -> None:
+        var = parts[row] = model.add_variable(lb=0)
+        active[row] = True
+        places[table.group[row]].set_coefficient(var, 1.0)
+        for section in table.sections_of(row):
+            seats[section].set_coefficient(var, 1.0)
+        if stage.costs[row]:
+            model.objective.set_linear_coefficient(var, float(stage.costs[row]))
+        if held is not None and held[row]:
+            limit.set_coefficient(var, float(held[row]))
+
+    for row in sorted(joined):
+        join(row)
+    solver = mathopt.IncrementalSolver(model, mathopt.SolverType.GLOP)
+    until = time.monotonic() + STAGE_SECONDS
+    while True:
+        seconds = max(0.0, until - time.monotonic())
+        params = mathopt.SolveParameters(time_limit=timedelta(seconds=seconds), threads=1)
+        result = solver.solve(params=params)
+        if result.termination.reason != mathopt.TerminationReason.OPTIMAL:
+            logger.warning("regular-first re-seating: linear model %s", result.termination.reason)
+            return None
+        worth = np.append(np.array(result.dual_values(seats)), 0.0)
+        left = stage.costs - np.array(result.dual_values(places))[table.group]
+        left = left - worth[table.sections].sum(axis=1)
+        if held is not None:
+            left = left - result.dual_values(limit) * held
+        fresh = np.nonzero((left < -LEAST_SAVING) & ~active)[0]
+        if not len(fresh):
+            joined.update(parts)
+            values = result.variable_values(list(parts.values()))
+            used = {row: x for row, x in zip(parts, values, strict=True) if x > LEAST_SAVING}
+            return _Linear(result.objective_value(), used, left)
+        added: dict[int, int] = defaultdict(int)
+        for row in fresh[np.argsort(left[fresh], kind="stable")]:
+            group = int(table.group[row])
+            if added[group] < WEEKS_PER_GROUP:
+                added[group] += 1
+                join(int(row))
+
+
+def _weeks_to_search(
+    table: _WeekTable, linear: _Linear, joined: set[int], before: dict[int, int]
+) -> list[int]:
+    """The rows that can be part of a good whole answer, ``WEEKS_SEARCHED`` of them.
+
+    First the weeks of the linear answer (most groups are whole in it already), every
+    joined week of the groups it splits, and the weeks of the answer ``before``. Then
+    the others, those that make an answer the least worse first.
+    """
+    import numpy as np
+
+    split = {
+        int(table.group[row]) for row, x in linear.used.items() if abs(x - round(x)) > LEAST_SAVING
+    }
+    has_joined = np.zeros(len(table.index), dtype=bool)
+    has_joined[list(joined)] = True
+    first = has_joined & np.isin(table.group, list(split))
+    first[[*linear.used, *before]] = True
+    order = np.lexsort((~has_joined, np.round(linear.above, 6), ~first))
+    return [int(row) for row in order[: max(WEEKS_SEARCHED, int(first.sum()))]]
+
+
+def _whole_answer(
+    table: _WeekTable, stage: _Stage, rows: list[int], before: dict[int, int]
+) -> dict[int, int]:
+    """Whole students on these weeks, ``{row: students}``, searched from the answer
+    ``before`` (its weeks are among them) and never worse than it. HiGHS, one thread."""
+    from ortools.math_opt.python import mathopt
+
+    model = mathopt.Model(name="reseat_large_whole")
+    counts = {}
+    of_group: dict[int, list] = defaultdict(list)
+    load: dict[int, list] = defaultdict(list)
+    for row in sorted(rows):
+        group = int(table.group[row])
+        var = model.add_variable(lb=0, ub=table.sizes[group], is_integer=True)
+        counts[row] = var
+        of_group[group].append(var)
+        for section in table.sections_of(row):
+            load[section].append(var)
+    for group, size in enumerate(table.sizes):
+        model.add_linear_constraint(mathopt.fast_sum(of_group[group]) == size)
+    for section in sorted(load):
+        model.add_linear_constraint(mathopt.fast_sum(load[section]) <= table.seats[section])
+
+    def total_of(costs: Any) -> Any:
+        return mathopt.fast_sum(
+            [float(costs[row]) * var for row, var in counts.items() if costs[row]]
+        )
+
+    if stage.held and stage.held[0][list(counts)].any():
+        model.add_linear_constraint(total_of(stage.held[0]) <= stage.held[1])
+    model.minimize(total_of(stage.costs))
+    params = mathopt.SolveParameters(
+        time_limit=timedelta(seconds=STAGE_SECONDS),
+        relative_gap_tolerance=0.0,
+        # The last stage must also be right about who stays in place.
+        absolute_gap_tolerance=(table.stay if stage.held else table.step) / 2,
+        node_limit=SEARCH_BRANCHES,
+    )
+    # HiGHS keeps one thread scheduler per process: like its other callers, ask for one
+    # thread, through its own options.
+    params.highs.int_options["threads"] = 1
+    start = mathopt.SolutionHint({var: float(before.get(row, 0)) for row, var in counts.items()})
+    result = mathopt.solve(
+        model,
+        mathopt.SolverType.HIGHS,
+        params=params,
+        model_params=mathopt.ModelSolveParameters(solution_hints=[start]),
+    )
+    if result.termination.limit == mathopt.Limit.TIME:  # another read may end elsewhere
+        logger.warning("regular-first re-seating: the search was stopped by the clock")
+    total = sum(float(stage.costs[row]) * count for row, count in before.items())
+    if not result.has_primal_feasible_solution() or result.objective_value() > total:
+        return before
+    values = result.variable_values(list(counts.values()))
+    return {row: round(x) for row, x in zip(counts, values, strict=True) if round(x)}
+
+
 def _moves(
     groups: dict[tuple, list[str]],
     movable: list[tuple[tuple, list[tuple[Week, int]]]],
@@ -370,13 +656,14 @@ def _moves(
         courses, _programme, _regular, current = key
         members = groups[key]
         stay = next(
-            (solution[g, w] for w, (week, _gap) in enumerate(allowed) if week == current), 0
+            (solution.get((g, w), 0) for w, (week, _gap) in enumerate(allowed) if week == current),
+            0,
         )
         queue = iter(members[stay:])
         for w, (week, _gap) in enumerate(allowed):
             if week == current:
                 continue
-            for _ in range(solution[g, w]):
+            for _ in range(solution.get((g, w), 0)):
                 moves.append((next(queue), courses, week))
     return moves
 
