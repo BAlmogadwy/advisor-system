@@ -638,7 +638,7 @@ def test_without_the_solver_the_level_with_the_fewest_weeks_chooses_first(no_sol
 
 def test_without_the_solver_programmes_go_around_each_others_students(no_solver) -> None:
     """Eight programmes at once found no groups in the time allowed (online, 2026-12-30),
-    and neither the Excel nor the boards could be made. GS112 S1, the one with no waiting,
+    so the boards could show none and the Excel packed by time. GS112 S1, the one with no waiting,
     holds one group; S2 is used by DS alone and holds one more."""
     table = Table()
     for program in ("AI", "DS", "IS"):
