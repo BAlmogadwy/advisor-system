@@ -113,14 +113,15 @@ _WAITING = 4  # where both score layouts hold the students' waiting
 
 def ranked_score(evaluation: TimetableEvaluationResult) -> tuple[int, ...]:
     """The student score as the rankings read it: with ``CLASS_APART_MINUTES`` on the
-    waiting for each class apart (the ``section_pairs`` band). Without the band (the
+    waiting for each class apart (the ``section_pairs`` band), and with what the distances
+    cost while weeks are planned group by group (its ``price``). Without the band (the
     same-time rule off) it is the score. The gates, the saved result and the pages keep
     the score itself."""
     score = tuple(evaluation.lexicographic_score)
     pairs = (evaluation.quality_score or {}).get("section_pairs")
     if not pairs:
         return score
-    waiting = score[_WAITING] + CLASS_APART_MINUTES * pairs["apart"]
+    waiting = score[_WAITING] + CLASS_APART_MINUTES * pairs["apart"] + pairs.get("price", 0)
     return (*score[:_WAITING], waiting, *score[_WAITING + 1 :])
 
 

@@ -2,7 +2,8 @@
    students, and its free seats are there for the others.
 
    Shared by the Timetable Workspace and its split view: the department on a class, the
-   button beside "+ Course / section", and its window with what each department has.
+   button beside "+ Course / section", its window with what each department has, and what
+   the result of a full rebuild says about a week planned group by group.
 
    The server sends `department` with a class, and `departments` with the section budget,
    only for a timetable whose sections have one; without them nothing here shows. */
@@ -189,5 +190,24 @@
     else status.textContent = t('This could not be read. Close and try again.', 'تعذرت القراءة. أغلق النافذة وحاول مجدداً.');
   }
 
-  globalThis.TimetableDepartments = { short, opened, show, open };
+  /* What a full rebuild says of the week planned group by group: whether it is the one kept,
+     and who comes on all five days because nothing else is possible. A list of sentences,
+     empty for any other run and for one whose result was not applied. */
+  function weekSaid(result, arabic) {
+    const week = result?.safety_blocked ? null : result?.group_week;
+    if (!week) return [];
+    const t = words(arabic);
+    const names = (week.no_free_day || []).map(apart).join(t(', ', '، '));
+    return [
+      week.kept
+        ? t(`This week was planned group by group. Groups of students: ${number(week.groups)}.`,
+          `خُطط هذا الأسبوع مجموعة بعد مجموعة. مجموعات الطلاب: ${number(week.groups)}.`)
+        : week.weeks > 0 && t('A week planned group by group was tried too, but another one was better.',
+          'جُرّب أيضاً أسبوع مخطط مجموعة بعد مجموعة، لكن أسبوعاً آخر كان أفضل.'),
+      names && t(`With their hours and sections these teachers can have no free day: ${names}.`,
+        `لا يمكن أن يكون لهؤلاء المدرسين يوم فارغ مع أوقاتهم وشعبهم الحالية: ${names}.`),
+    ].filter(Boolean);
+  }
+
+  globalThis.TimetableDepartments = { short, opened, show, open, weekSaid };
 })();

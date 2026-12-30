@@ -79,9 +79,11 @@ In a timetable of several departments each section belongs to the one that opene
 it (``SectionState.home``, set only under ``TIMETABLE_DEPARTMENT_SECTIONS``; owner,
 2026-12-30). Its own students come first: while the first pass goes on, a student of
 another department gets a seat there only if one is left for each own student still
-to come (``_Doors``). The repair pass gives the seats that stay free to anybody. And
-a seat in another department is chosen for a better week only: it counts as
-``SEAT_ELSEWHERE_MINUTES`` more of waiting. With no home both change nothing.
+to come (``_Doors``). The repair pass gives the seats that stay free to anybody. A
+seat in another department is chosen for a better week only: it counts as
+``SEAT_ELSEWHERE_MINUTES`` more of waiting. And who has no seat in the end gets one
+through exchanges of seated students (``timetable_seat_search``). With no home nothing
+of this changes anything.
 """
 
 from __future__ import annotations
@@ -396,12 +398,10 @@ class _Doors:
     of a course: while the first pass goes on, only when more seats are free there than
     students of its own are still to come."""
 
-    __slots__ = ("to_come", "waiting")
+    __slots__ = ("to_come",)
 
     def __init__(self, profiles: Iterable[StudentProfile]) -> None:
         self.to_come: dict[str, Counter[str]] = defaultdict(Counter)
-        #: Who found a free seat kept for somebody else, in the order of their turns.
-        self.waiting: dict[str, set[str]] = defaultdict(set)
         for student in profiles:
             for course_code in set(student.recommended_courses):
                 self.to_come[course_code][student.home] += 1
@@ -426,14 +426,11 @@ class _Doors:
         for section, _info in pairs:
             free[section.home] += section.max_capacity - section.current_enrollment
         to_come = self.to_come[course_code]
-        now = [
+        return [
             option
             for option in seatable
             if option[0].home in ("", home) or free[option[0].home] > to_come[option[0].home]
         ]
-        if len(now) < len(seatable):
-            self.waiting[student.student_id].add(course_code)
-        return now
 
 
 def _pick_among(
@@ -746,63 +743,6 @@ def _repair(
             if not repaired and unres_course not in state.assigned_sections:
                 reason = _diagnose(candidate_pairs, state.occupied_mask_by_day, allow_reserve)
                 state.unresolved_courses[unres_course] = UnresolvedReason(unres_course, reason)
-
-
-def _seat_who_waited(
-    doors: _Doors,
-    states: dict[str, StudentAssignmentState],
-    profiles: dict[str, StudentProfile],
-    pairs_by_course: _CoursePairs,
-    seats: dict[str, _Seat],
-) -> None:
-    """The seats kept for others that stayed free, for whoever waited for one.
-
-    Meanwhile they took their other courses, and two of those may now stand in the way:
-    ``_repair`` moves only one. Here every course in the way moves to another section
-    with a free seat, or none does.
-    """
-    for student_id, waited_for in doors.waiting.items():
-        state, home = states[student_id], profiles[student_id].home
-        for course in [c for c in state.unresolved_courses if c in waited_for]:
-            for section, info, _reserve in _seatable(pairs_by_course[course], True):
-                if _make_way(state, seats[student_id], home, section, info, pairs_by_course):
-                    break
-
-
-def _make_way(
-    state: StudentAssignmentState,
-    seat: _Seat,
-    home: str,
-    section: SectionState,
-    info: _SecInfo,
-    pairs_by_course: _CoursePairs,
-) -> bool:
-    """Seat a student in ``section`` and move all that stands in its way, or change nothing."""
-    infos = pairs_by_course.infos
-    reason = state.unresolved_courses[section.course_code]
-    in_the_way = [
-        infos.sections_by_id[state.assigned_sections[course]]
-        for course in sorted(set(_blocking_courses(state, info, infos)))
-    ]
-    for other in in_the_way:
-        _remove(state, seat, other, infos)
-    _apply(state, seat, section, info)
-    moved = [section]
-    for other in in_the_way:
-        elsewhere = [pair for pair in pairs_by_course[other.course_code] if pair[0] is not other]
-        best = _pick_among(_seatable(elsewhere, True), state.occupied_mask_by_day, seat, home)
-        if best is None:
-            break
-        _apply(state, seat, best[0], best[1])
-        moved.append(best[0])
-    else:
-        return True
-    for taken in moved:
-        _remove(state, seat, taken, infos)
-    for other in in_the_way:
-        _apply(state, seat, other, infos.of(other))
-    state.unresolved_courses[section.course_code] = reason
-    return False
 
 
 # ── Programme grouping ("mainly for programme") ──────────────────────────
@@ -1401,7 +1341,9 @@ def assign_students_to_sections(
 
     _repair(states, profiles, pairs_by_course, seats, course_tiers)
     if doors is not None:
-        _seat_who_waited(doors, states, profiles, pairs_by_course, seats)
+        from core.services.timetable_seat_search import seat_the_rest
+
+        seat_the_rest(states, profiles, pairs_by_course, seats, course_tiers)
 
     # O(sections) check: with no mark the pass is never entered (byte-identical).
     if any(getattr(sec, "preferred_programme", "") for sec in sections_by_id.values()):

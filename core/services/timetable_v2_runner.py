@@ -1144,6 +1144,9 @@ def _english_bundle_tries(scenario_id: int, first: dict, capture: dict, options:
             put_back(best_snapshot, best_released)
         else:
             put_back(capture["snapshot"], start_released)
+    if "group_week" in first:
+        # A try plans no week group by group again; what the first run found out stays said.
+        best["group_week"] = first["group_week"]
     best["english_bundle_survey"] = survey
     best["english_bundle_choice"] = {
         "first_arrangement": survey.get("start", {}).get("arrangement"),

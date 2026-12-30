@@ -13,6 +13,9 @@ in ``config/settings.py`` and overridable via env vars.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+from typing import Any
+
 from django.conf import settings
 
 STAGE_TELEMETRY_SETTING = "TIMETABLE_PR6_STAGE_TELEMETRY_ENABLED"
@@ -181,6 +184,33 @@ def is_department_sections_active() -> bool:
     return bool(getattr(settings, DEPARTMENT_SECTIONS_SETTING, False)) and (
         is_same_time_teachers_active()
     )
+
+
+GROUP_WEEK_SETTING = "TIMETABLE_GROUP_WEEK"
+
+
+def is_group_week_active() -> bool:
+    """Generate also plans the week group by group — default OFF.
+
+    ``core.services.timetable_group_week`` plans it, ``timetable_group_week_candidates``
+    puts it among the candidates (owner, 2026-12-30). It comes with the two rules above:
+    the groups are the regular students of a department, and two sections of one teacher
+    stand back to back while others may meet.
+    """
+    return bool(getattr(settings, GROUP_WEEK_SETTING, False)) and is_department_sections_active()
+
+
+def is_planned_by_groups(sections: Iterable[Any]) -> bool:
+    """Whether the week of these sections (``SectionState``) is planned group by group: the
+    switch is on and their timetable is of several departments, so that a section has one.
+    A timetable of one department is built and ranked as before."""
+    return is_group_week_active() and any(section.home for section in sections)
+
+
+def get_group_week_ceiling_seconds() -> float:
+    """The most seconds the planning may take. It stops on counted tries long before; a
+    machine that needs longer keeps the weeks finished by then, and the run says so."""
+    return float(getattr(settings, "TIMETABLE_GROUP_WEEK_CEILING_SECONDS", 600.0))
 
 
 SECTION_PROGRAMME_PREFERENCE_SETTING = "TIMETABLE_SECTION_PROGRAMME_PREFERENCE"

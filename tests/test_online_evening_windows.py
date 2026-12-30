@@ -1142,6 +1142,7 @@ def test_only_the_automatic_placers_and_movers_ask_for_the_windows() -> None:
         "core/services/timetable_load_balanced.py",
         "core/services/timetable_instructor_cap_repair.py",
         "core/services/section_teacher_assignment.py",
+        "core/services/timetable_group_week_candidates.py",
     }
 
 

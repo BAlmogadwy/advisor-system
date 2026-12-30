@@ -11973,6 +11973,7 @@ function showOptimiseResults(o, mode) {
   const putBack = Number(o.own_times_put_back) || 0;
   const body = `
     ${safeHtml`${putBack > 0 && safeHtml`<p>${window.TimetableOwnTime?.WORDS.afterRun(putBack)}</p>`}`}
+    ${safeHtml`${(window.TimetableDepartments?.weekSaid(o, IS_AR) || []).map(said => safeHtml`<p>${said}</p>`)}`}
     ${renderRunSeed(o)}${renderInstructorOutcome(o)}${renderSecondaryRecoveryOutcome(o)}
     <div style="display:grid;grid-template-columns:repeat(${hasCrossMetric ? 4 : 3},1fr);gap:8px;margin-bottom:14px">
       <div style="padding:12px;border-radius:8px;background:rgba(10,142,110,0.08);text-align:center">

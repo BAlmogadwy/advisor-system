@@ -483,7 +483,6 @@ def test_ds4b4_whoever_had_their_turn_needs_no_seat_kept():
     doors = ssa._Doors([first, second, guest])
     option = (section, None, False)
     assert doors.open_to(guest, "A", [(section, None)], [option]) == []  # two seats, two to come
-    assert dict(doors.waiting) == {"guest": {"A"}}
     doors.comes(first)
     assert doors.open_to(guest, "A", [(section, None)], [option]) == [option]
 

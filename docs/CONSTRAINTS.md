@@ -83,6 +83,7 @@ unrelated to prayer.)
 | `TIMETABLE_ONE_TEACHER_PER_SECTION` | **false** | charge each section to ONE linked teacher (or "to be decided") instead of every linked teacher; needs the links flag; off → byte parity |
 | `TIMETABLE_SAME_TIME_TEACHERS` | **false** | two sections of one course may stand at one time when different people teach them (`docs/TIMETABLE-CONSTRAINTS.md` §1.5); needs one teacher per section; off → byte parity |
 | `TIMETABLE_DEPARTMENT_SECTIONS` | **false** | in a timetable of several departments each opens the sections of its own students and seats them there first (`docs/TIMETABLE-CONSTRAINTS.md` §1.6); needs the switch above; off → byte parity |
+| `TIMETABLE_GROUP_WEEK` | **false** | Generate also plans whole weeks, group by group (`docs/TIMETABLE-CONSTRAINTS.md` §1.7); needs the switch above; off → byte parity |
 | `TIMETABLE_INSTRUCTOR_GAP_PENALTY_ENABLED` | **false** | soft objective minimising instructor daily idle gaps; needs `TIMETABLE_INSTRUCTOR_LINKS_ENABLED`; off → 6-element score (byte parity) |
 | `TIMETABLE_LAB_HEURISTIC_UNIFIED` | true | unified lab-room predicate |
 | `TIMETABLE_PR3_WARM_START_ENABLED` / decision-trace / stage-telemetry / async (PR6/7/8) | true | observability + async shims |

@@ -20,6 +20,7 @@ from core.services.timetable_english_access import (
 from core.services.timetable_flags import (
     is_english_access_rule_enabled,
     is_gap_regular_students_only_enabled,
+    is_planned_by_groups,
     is_tiered_objective_enabled,
 )
 from core.services.timetable_instructor_availability import bound_availability
@@ -161,6 +162,11 @@ def evaluate_generated_timetable_candidate(
     if holders is not None:
         pairs = section_pairs(ssa.same_course_windows(working_sections), holders)
         quality_score["section_pairs"] = {"wanted": pairs.wanted, "apart": pairs.apart}
+        if ssa.is_tiered_score(score) and is_planned_by_groups(working_sections):
+            # What the distances cost. It stands in the tiered score too, but after the
+            # waiting, where nothing pays for it; the rankings read it from here. (The
+            # older score has it in the waiting.)
+            quality_score["section_pairs"]["price"] = pairs.price
     # Side-band only (``TIMETABLE_ENGLISH_ACCESS_RULE``, docs/ENGLISH-ACCESS-DOR.md
     # C.12): the English access measure V, the blocked students B, the seating's
     # English time losses E_time, and their explanation, JSON-ready. Present only

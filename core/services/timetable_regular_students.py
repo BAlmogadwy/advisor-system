@@ -19,8 +19,11 @@ programmes use for different courses (CS112) cannot mix their plans up here.
 
 This is NOT the cross-term "visitor" of ``TIMETABLE_GAP_REGULAR_STUDENTS_ONLY``
 (``StudentProfile.is_visitor``): a student whose chosen elective sits in another
-term's slot is cross-term there and regular here. Read only by the regular-first
-re-seating (``timetable_regular_first``), and only under its switch.
+term's slot is cross-term there and regular here. Read by the regular-first re-seating
+(``timetable_regular_first``), by the counting of each department's sections
+(``section_home_plan``, ``section_home_report``), by the planner of whole weeks
+(``timetable_group_week_candidates``), each only under its switch, and by the student
+groups that the Excel and the boards show.
 """
 
 from __future__ import annotations

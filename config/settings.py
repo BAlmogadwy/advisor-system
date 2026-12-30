@@ -961,6 +961,26 @@ TIMETABLE_DEPARTMENT_SECTIONS = os.getenv("TIMETABLE_DEPARTMENT_SECTIONS", "fals
     "on",
 )
 
+# TIMETABLE_GROUP_WEEK: Generate also plans the week of a timetable of several departments
+# group by group (owner, 2026-12-30): the regular students of a department in groups, each
+# with one full week, then everybody else, with each two sections of one teacher back to back
+# and a free day for every teacher (core/services/timetable_group_week.py). The planned weeks
+# are ranked with the others, and the best one is kept. While it is on, the ranking of such a
+# timetable also charges for the distance between the two sections of one teacher. Needs the
+# switch above.
+# Default OFF: Generate and Optimise byte for byte as before. On, too, for a timetable of one
+# department.
+TIMETABLE_GROUP_WEEK = os.getenv("TIMETABLE_GROUP_WEEK", "false").lower() in (
+    "1",
+    "true",
+    "yes",
+    "on",
+)
+# The planning stops on counted tries; this is only the ceiling for a very slow machine.
+TIMETABLE_GROUP_WEEK_CEILING_SECONDS = float(
+    os.getenv("TIMETABLE_GROUP_WEEK_CEILING_SECONDS", "600")
+)
+
 # Repeatable searches: the same stored board, flags and seed give the same final board because the
 # searches stop on WORK (a count), not on the clock. The wall-clock limits
 # (TIMETABLE_LOCAL_SEARCH_TIME_LIMIT_SECONDS, TIMETABLE_SECONDARY_RECOVERY_SECONDS, the room

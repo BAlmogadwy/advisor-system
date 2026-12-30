@@ -2065,10 +2065,10 @@ def _optimise_scenario_timetable_v2(
         section_instructor_ids=section_instructor_ids,
         course_tiers=course_tiers,
     )
-    # Owner decision D19: the English bundles are chosen by the finished score,
-    # never forced. The other AM/PM splits are surveyed here (they never join
-    # this rank); the runner finishes the best-ranked ones and keeps the best.
-    english_survey = _survey_english_bundle_plans(
+    # The weeks planned group by group join this rank (None: their switch is off).
+    from core.services.timetable_group_week_candidates import add_group_weeks
+
+    group_weeks = add_group_weeks(
         scenario_id,
         candidates,
         ranked,
@@ -2077,8 +2077,36 @@ def _optimise_scenario_timetable_v2(
         section_instructor_ids=section_instructor_ids,
         course_tiers=course_tiers,
         locked_section_ids=locked_section_ids,
-        align_shared_days=teachers is not None and is_day_off_policy_active(),
+        availability=availability,
         checkpoint=checkpoint,
+    )
+    if group_weeks is not None:
+        ranked = group_weeks.ranked
+    by_groups = group_weeks is not None and group_weeks.kept
+    if by_groups:
+        # The two long searches look for what this week was planned for, in the same
+        # order, and on timetable 82 they found nothing more in it (2026-12-30). The
+        # local search does: it moves a section for the students who are left.
+        run_chain_search = run_cpsat_polish = False
+    # Owner decision D19: the English bundles are chosen by the finished score,
+    # never forced. The other AM/PM splits are surveyed here (they never join
+    # this rank); the runner finishes the best-ranked ones and keeps the best.
+    # A week planned group by group has chosen its own, so nothing is surveyed.
+    english_survey = (
+        None
+        if by_groups
+        else _survey_english_bundle_plans(
+            scenario_id,
+            candidates,
+            ranked,
+            student_profiles=student_profiles,
+            course_rigidity=course_rigidity,
+            section_instructor_ids=section_instructor_ids,
+            course_tiers=course_tiers,
+            locked_section_ids=locked_section_ids,
+            align_shared_days=teachers is not None and is_day_off_policy_active(),
+            checkpoint=checkpoint,
+        )
     )
     best = ranked[0]
     if teachers is not None:
@@ -2750,6 +2778,8 @@ def _optimise_scenario_timetable_v2(
                 changed=section_instructor_ids != scored_with,
             )
         result["section_teachers"] = teachers.report
+    if group_weeks is not None:
+        result["group_week"] = group_weeks.report(result["quality_score"], section_instructor_ids)
 
     elapsed = time.time() - t0
     result["elapsed_seconds"] = round(elapsed, 1)
