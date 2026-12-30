@@ -36,6 +36,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from ortools.math_opt.python import mathopt
 
 from core.services import timetable_regular_first as rf
 from core.services import timetable_student_assignment as ssa
@@ -595,7 +596,9 @@ def test_rf8d_a_stage_without_prices_keeps_the_answer_before_it(stage, monkeypat
 
 
 class _NoAnswer:
-    """What the solver says when its budget ends before it has a whole answer."""
+    """What the solver says when the clock stops it before it has a whole answer."""
+
+    termination = SimpleNamespace(limit=mathopt.Limit.TIME)
 
     def has_primal_feasible_solution(self):
         return False
@@ -603,6 +606,8 @@ class _NoAnswer:
 
 class _WorseAnswer:
     """The solver's best answer, when that is worse than the one it started from."""
+
+    termination = SimpleNamespace(limit=mathopt.Limit.NODE)
 
     def has_primal_feasible_solution(self):
         return True
@@ -614,10 +619,8 @@ class _WorseAnswer:
 @pytest.mark.parametrize("poor", [_NoAnswer, _WorseAnswer])
 @pytest.mark.parametrize("stage", [1, 2])
 def test_rf8e_a_search_that_finds_nothing_better_keeps_the_answer_before_it(
-    stage, poor, monkeypatch
+    stage, poor, monkeypatch, caplog
 ):
-    from ortools.math_opt.python import mathopt
-
     monkeypatch.setattr(rf, "MAX_MODEL_WEEKS", -1)
     sections, profiles = _many_weeks()
     _states, _by_id, full, _shift = _seat(sections, profiles)
@@ -631,6 +634,7 @@ def test_rf8e_a_search_that_finds_nothing_better_keeps_the_answer_before_it(
     _states, _by_id, report, _shift = _seat(sections, profiles)
     assert len(calls) == 2
     assert (report["outcome"], report["proven"]) == ("moved", False)
+    assert ("stopped by the clock" in caplog.text) is (poor is _NoAnswer)
     regular_before, others_before = _regular_and_other(report, "before")
     regular, others = _regular_and_other(report, "after")
     if stage == 1:  # the others still win what they can without a loss to the regular
@@ -690,8 +694,6 @@ def test_rf8j_a_board_past_the_search_keeps_every_rule(monkeypatch):
 def test_rf8h_the_search_is_counted_and_starts_from_the_answer_before(monkeypatch):
     # Two totals differ by one step at least; in the last stage, by one student who
     # stays in place. An allowed gap as wide as that would end the search too early.
-    from ortools.math_opt.python import mathopt
-
     sections, profiles = _many_weeks()
     tables, asked = [], []
     real_table, real_solve = rf._WeekTable, mathopt.solve

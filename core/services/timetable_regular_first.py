@@ -635,6 +635,8 @@ def _whole_answer(
         params=params,
         model_params=mathopt.ModelSolveParameters(solution_hints=[start]),
     )
+    if result.termination.limit == mathopt.Limit.TIME:  # another read may end elsewhere
+        logger.warning("regular-first re-seating: the search was stopped by the clock")
     total = sum(float(stage.costs[row]) * count for row, count in before.items())
     if not result.has_primal_feasible_solution() or result.objective_value() > total:
         return before

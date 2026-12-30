@@ -82,10 +82,10 @@ one from the weeks the students have now:
 
 A stage that finds nothing better keeps the answer before it. The search stops
 after a number of branches (`SEARCH_BRANCHES`), not after a time, so this way too
-gives the same seating for the same board; the 30 seconds of a stage are only a
-safety net. `proven` means that no answer has less waiting. Among equal answers the
-most students stay where they are: always on a board of at most 5,000 weeks,
-within the weeks searched on a larger one.
+gives the same seating for the same board. The 30 seconds of a stage are only a
+safety net; a search they stop leaves a warning in the log. `proven` means that no
+answer has less waiting. Among equal answers the most students stay where they are,
+as far as the weeks searched allow.
 
 ## Where it runs
 
