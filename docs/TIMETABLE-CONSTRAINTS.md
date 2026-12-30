@@ -158,6 +158,10 @@ the sections of its own students. `core/services/section_homes.py` holds the rul
   refusal, so a student goes there for a seat or for a clearly better week. The searches
   take the students in their usual order (at risk first); that regular students come first is for
   the last seating (`TIMETABLE_REGULAR_FIRST_SEATING`), which has the same price.
+- **A seat by exchange** (`timetable_seat_search.py`). Whoever still has no seat gets one when
+  seated students can change section for it: one after another in the same course, or with
+  the classes that stand in their way. Whole or not at all: nobody loses a seat, no section
+  passes its capacity, nobody gets a clash. Only a timetable of departments has this step.
 - **Rooms.** A section with a limit of its own asks for a room with that many chairs,
   with nothing added for late students. Any other asks as before (H12).
 - **Section Planning counts the same way,** so it shows the sections that Generate
@@ -182,6 +186,54 @@ the sections of its own students. `core/services/section_homes.py` holds the rul
   teacher's limits (H7, H8) are counted over all sections, as before.
 - **Turned off again,** a timetable built with it keeps its sections and their limits;
   only whose section it is is no longer asked.
+
+### 1.7 The week, group by group (`TIMETABLE_GROUP_WEEK`, owner 2026-12-30)
+
+Off by default: Generate builds a week course by course and then makes it better one or two
+sections at a time. On (it needs the switch above), it also plans whole weeks of a timetable
+of several departments: `core/services/timetable_group_week.py` holds the search and
+`timetable_group_week_candidates.py` gives it the timetable. A timetable of one department
+is built and ranked as before.
+
+1. **Groups.** The regular students of one department and programme who need the same
+   courses move as one, 25 at most. So whole groups get a full week without a clash
+   before any single student is looked at. Whoever takes intensive English is in a group too:
+   it fills half of the week.
+2. **Students.** The groups are taken apart, the irregular students join, and everybody may
+   change section alone.
+
+Four such weeks are planned, each from another beginning. They join the weeks of the other
+strategies, and **the site's own ranking (§3) says which of them are better** than the best of
+those. Of the better ones the run goes on with the one that has the lowest price below.
+
+- **When wishes disagree.** Everything has one price, in minutes of one student's waiting a
+  week. From dear to cheap: a request without a seat, and a teacher without a free day; a
+  section whose classes are more than one class time apart; two days in a row; a class away
+  from the teacher's other section of the course (§1.5); a class time beside the usual one; a
+  teacher's day at work and waiting; a seat in another department. The numbers are at the top
+  of the module.
+- **What it never does** is what no search may do: move a locked section, use a blocked time
+  or an hour a teacher does not have, put a person in two places or over the classes of a
+  day (H7, H8), put two sections of a course at one time that may not meet (§1.5), or an online
+  class outside its windows. Three days in a row only when the teacher's hours leave nothing
+  else. It counts the rooms of each size, so a class is not planned where no room is left.
+- **After it** only the search that moves one section goes over the kept week. The chain
+  search, the exact polish and the other English arrangements (D19) are left out: the groups' weeks
+  have tried all of these at once. When none of its weeks is better, everything runs as
+  without it, and nothing is planned again for the other English arrangements.
+- **The two sections of one teacher stay together** afterwards, in Optimise too: with this
+  switch the ranking charges, next to the 400 minutes for a class apart (§1.5), what the
+  distance costs: 60 minutes over the noon break, about the time between the two classes on
+  one day, 1,000 on two different days. (The older 6-number score has this in its waiting
+  already.)
+- **The groups are for planning only.** Nobody is seated by them and nothing is locked:
+  the seats follow §1.6, and the student groups of the pages stay display only.
+- **What the result says:** that the week was planned group by group and for how many groups, or
+  that another week was better; and by name the teachers whose sections and hours leave no
+  day of the week free. They need another section or more hours, not another week.
+- **How long.** The search stops on counted tries, so the same timetable and the same start
+  number give the same week. `TIMETABLE_GROUP_WEEK_CEILING_SECONDS` (600) is only for a machine
+  that is far too slow: then the weeks finished by then are used, and the run says so.
 
 ---
 
@@ -323,6 +375,8 @@ Boards without teachers and runs with the policy off are unchanged. The constant
 | `TIMETABLE_ONE_TEACHER_STAGE_DETERMINISTIC_TIME` | **1.0** | deterministic time of each of the assignment's lexicographic stages |
 | `TIMETABLE_SAME_TIME_TEACHERS` | **false** | two sections of one course may meet when different people teach them (§1.5); needs `TIMETABLE_ONE_TEACHER_PER_SECTION` and `TIMETABLE_PR4_INSTRUCTOR_CLASH_ENABLED`. Off: byte-identical to before |
 | `TIMETABLE_DEPARTMENT_SECTIONS` | **false** | in a timetable of several departments each opens the sections of its own students, with its own limits, and seats them there first (§1.6); needs `TIMETABLE_SAME_TIME_TEACHERS`. Off: byte-identical to before |
+| `TIMETABLE_GROUP_WEEK` | **false** | Generate also plans whole weeks, group by group (§1.7); needs `TIMETABLE_DEPARTMENT_SECTIONS`. Off: byte-identical to before |
+| `TIMETABLE_GROUP_WEEK_CEILING_SECONDS` | **600** | wall backstop of that search; it normally ends on counted tries |
 | `TIMETABLE_INSTRUCTOR_DAY_OFF_POLICY` | **false** | the owner's day-off rulings R1–R5 (§3.1) instead of the strict per-instructor day/idle veto; needs `TIMETABLE_INSTRUCTOR_PRIORITY_ENABLED` |
 | `TIMETABLE_ENGLISH_ACCESS_RULE` | **true** | H-EA English access (off = byte-identical to before) |
 | `TIMETABLE_ENGLISH_BUNDLE_BALANCE` | **true** | The arrangement Generate's strategies start from: English sections split across AM and PM (only with the rule on) |

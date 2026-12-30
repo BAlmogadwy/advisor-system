@@ -2,8 +2,9 @@
 /* A timetable of several departments (TIMETABLE_DEPARTMENT_SECTIONS), as both workspace
    pages show it, in English and Arabic: the department on a class, in Selection and on the
    sections still to place; the question "which department opens it?" when a section is
-   added; and the Departments window (static/js/timetable-departments.js). Any other
-   timetable shows nothing of it. The server's side: tests/test_department_sections.py. */
+   added; the Departments window (static/js/timetable-departments.js); and what the result
+   of a full rebuild says of a week planned group by group. Any other timetable shows
+   nothing of it. The server's side: tests/test_department_sections.py. */
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { JSDOM } = require('jsdom');
@@ -108,6 +109,26 @@ test('the window has no list when there is nothing to look at', async t => {
   assert.deepEqual([...w.document.querySelector('.ux-dialog-body').children].map(part => part.querySelectorAll('table').length), [1, 1]);
 });
 
+/* The week planned group by group, as the result of a full rebuild says it. */
+const WEEK = { groups: 1290, weeks: 4, kept: true, no_free_day: ['\u0623\u062d\u0645\u062f <b>X</b>', 'Dr. Two'] };
+const WEEK_SAID = [
+  ['This week was planned group by group. Groups of students: 1,290.', 'With their hours and sections these teachers can have no free day: \u0623\u062d\u0645\u062f <b>X</b>, Dr. Two.'],
+  ['\u062e\u064f\u0637\u0637 \u0647\u0630\u0627 \u0627\u0644\u0623\u0633\u0628\u0648\u0639 \u0645\u062c\u0645\u0648\u0639\u0629 \u0628\u0639\u062f \u0645\u062c\u0645\u0648\u0639\u0629. \u0645\u062c\u0645\u0648\u0639\u0627\u062a \u0627\u0644\u0637\u0644\u0627\u0628: 1,290.', '\u0644\u0627 \u064a\u0645\u0643\u0646 \u0623\u0646 \u064a\u0643\u0648\u0646 \u0644\u0647\u0624\u0644\u0627\u0621 \u0627\u0644\u0645\u062f\u0631\u0633\u064a\u0646 \u064a\u0648\u0645 \u0641\u0627\u0631\u063a \u0645\u0639 \u0623\u0648\u0642\u0627\u062a\u0647\u0645 \u0648\u0634\u0639\u0628\u0647\u0645 \u0627\u0644\u062d\u0627\u0644\u064a\u0629: \u0623\u062d\u0645\u062f <b>X</b>\u060c Dr. Two.'],
+];
+
+test('a run says that its week was planned group by group, and who can have no free day', t => {
+  const dom = new JSDOM('<!doctype html>', { runScripts: 'outside-only' });
+  t.after(() => dom.window.close());
+  dom.window.eval(read('static/js/timetable-departments.js'));
+  const said = (result, arabic = false) => [...dom.window.TimetableDepartments.weekSaid(result, arabic)].map(plain);
+  LANGUAGES.forEach(([, at]) => assert.deepEqual(said({ group_week: WEEK }, Boolean(at)), WEEK_SAID[at]));
+  assert.deepEqual(said({ group_week: { ...WEEK, kept: false, no_free_day: [] } }), ['A week planned group by group was tried too, but another one was better.']);
+  // Every planned week was left out: none of them was compared.
+  assert.deepEqual(said({ group_week: { ...WEEK, kept: false, weeks: 0 } }), [WEEK_SAID[0][1]]);
+  // Any other run, and one whose result was not applied.
+  for (const none of [null, undefined, {}, { group_week: null }, { group_week: WEEK, safety_blocked: true }]) assert.deepEqual(said(none), []);
+});
+
 for (const [language, at] of LANGUAGES) {
   test(`a report that cannot be read is said in the window (${language})`, async t => {
     for (const answer of [null, { departments: null }]) {
@@ -196,6 +217,26 @@ for (const [language, at] of LANGUAGES) {
         h.known = new RegExp([h.known?.source, 'PROGRAMMING I{1,2}|<b>Vision</b>'].filter(Boolean).join('|'), 'g');
         assert.deepEqual(split.english(h), []);
       }
+    });
+
+    test(`${name} says in the result of a rebuild that the week was planned group by group (${language})`, async t => {
+      const h = await page(t);
+      const run = { total_students: 9, unresolved_students: 0, elapsed_seconds: 2, best_candidate_id: 'morning_7', baseline_score: [0, 0, 0, 0, 0, 0], final_score: [0, 0, 0, 0, 0, 0], all_scores: [] };
+      const lines = async result => {
+        if (kind === split) h.w.showOptimiseResults(result, 'full');
+        else {
+          h.on(/\/optimise-v2\/$/, { ok: true, optimisation: result });
+          h.w.runOptimiseV2('full');
+          await h.rest();
+        }
+        const shown = kind === split ? h.$('#twsModal') : h.said();
+        assert.equal(shown.querySelector('p b'), null, 'a name is written, never read as a page');
+        const rows = [...shown.querySelectorAll('p')].map(row => plain(row.textContent));
+        if (kind === classic) await h.agree();
+        return rows;
+      };
+      const other = await lines(run);
+      assert.deepEqual((await lines({ ...run, group_week: WEEK })).filter(row => !other.includes(row)), WEEK_SAID[at]);
     });
 
     test(`${name} asks which department opens a new section, and sends it (${language})`, async t => {

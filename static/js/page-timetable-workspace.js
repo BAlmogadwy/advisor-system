@@ -10325,6 +10325,7 @@ async function runOptimiseV2(mode = 'current') {
     if (o.own_times_put_back > 0) {
       body += String(safeHtml`<p class="mb-2">${window.TimetableOwnTime?.WORDS.afterRun(o.own_times_put_back)}</p>`);
     }
+    body += String(safeHtml`${(window.TimetableDepartments?.weekSaid(o, IS_AR) || []).map(said => safeHtml`<p class="mb-2">${said}</p>`)}`);
     if (o.safety_blocked) {
       body += `<div style="padding:10px;margin-bottom:10px;color:var(--danger)">${IS_AR ? 'لم تُطبق النتيجة: أعيد الجدول لحماية التسجيل والقيود وأيام المدرسين.' : 'Result not applied: the board was restored to protect enrolment, hard constraints and instructor days.'}</div>`;
     }
