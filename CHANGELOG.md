@@ -7,19 +7,45 @@ and how each change was checked. How a change gets online is in
 
 ## Waiting for the next release
 
-- **The Generate window is new, and class times can be saved under a name.** The window shows a
-  picture of the day beside the choices. Class times are chosen from a list: the default ones,
-  those of the open scenario, and every list somebody saved. A new list starts as a copy, is
-  changed row by row, and is there the next time, for everybody who makes timetables. Only the
-  person who saved a list, or a person with the college settings, changes or deletes it; a
-  timetable already made with it never changes. Migration `0104` (three columns, one rule).
-- **Generate keeps the best of the timetables it finishes.** It makes up to three whole
+### The timetable workspace
+
+- **A course is placed on one board only** (#471). Generate put a course on the board of its own term,
+  and a second time on an earlier board when most of its students were there. The same section
+  then had classes at two times of the week. A timetable that is saved already stays as it is;
+  a full rebuild puts it right.
+- **Students wait less on a timetable of several departments** (#472). After everybody has a seat, the
+  page moves students between the sections of a course so that regular students wait less between
+  classes. On a large timetable this step worked for 40 seconds and changed almost nothing. Now it
+  takes a few seconds and finds the best answer, or one very close to it: on a copy of timetable
+  82, regular students wait about an hour and a half less a week, in the same classes with the
+  same seats. Nothing about classes, rooms or teachers changes, and a timetable of one department
+  is solved as before.
+- **Generate keeps the best of the timetables it finishes** (#473). It makes up to three whole
   timetables, with the English sections split in another way each time, and keeps one. It used to
   keep the first whenever a later one gave a single teacher a longer week, also when the later one
   had a seat for many more students. Now they are ranked: first by the students without a seat in
   a main course of their programme, then by the teachers without a free day and their waiting. The
   students' waiting comes after that, with the seats missing in general courses and a few in
   shared ones.
+
+## 30 December 2026
+
+All of this is online since release **B1230** (30 December 2026, commit `f680f3d9`, last migration
+`0104`). A1230, the first try, stopped by itself before the switch because of the timetable that #474
+repairs; the version online did not change then.
+
+### The timetable workspace
+
+- **The Generate window is new, and class times can be saved under a name** (#470). The window shows a
+  picture of the day beside the choices. Class times are chosen from a list: the default ones,
+  those of the open scenario, and every list somebody saved. A new list starts as a copy, is
+  changed row by row, and is there the next time, for everybody who makes timetables. Only the
+  person who saved a list, or a person with the college settings, changes or deletes it; a
+  timetable already made with it never changes. Migration `0104` (three columns, one rule).
+- **The student groups of a very large timetable.** A timetable of eight programmes at once had
+  no student groups (#474): the boards said that they could not be chosen, and the Excel per plan
+  packed its sheets by time. Such a timetable is now worked out one group after another. Every
+  timetable that had its groups keeps exactly the same ones.
 
 ## 29 December 2026
 

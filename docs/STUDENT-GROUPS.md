@@ -69,6 +69,12 @@ groups. On 17 live timetables every goal was proven best, and the planning took
 0.05 to 1.4 seconds. A level with more than 10,000 possible weeks would first drop
 the sections that clash most; the largest measured has under 5,000.
 
+A timetable too large for that budget (eight programmes at once: 30 levels, 30,000 weeks) is
+chosen one group after another: each takes the week that is best for the same goals in the same
+order, around the students of the groups before it. For the live one that took a quarter of a
+second after the solver had given up, and was as good as the solver with ten times the time.
+Until 30 December 2026 such a timetable had no groups at all.
+
 ## What the Excel shows
 
 `timetable_per_plan_export` writes one file per programme and

@@ -521,14 +521,134 @@ def test_a_level_with_too_many_weeks_drops_the_sections_that_clash_most(monkeypa
     assert [len(week.sections) for week in groups_module._level_weeks(level, {}, by_course)] == [2]
 
 
-def test_no_answer_in_time_is_an_error_never_an_empty_plan(monkeypatch) -> None:
+@pytest.fixture
+def no_solver(monkeypatch) -> None:
+    """The solver finds nothing in the time allowed."""
     from ortools.sat.python import cp_model
 
     monkeypatch.setattr(cp_model.CpSolver, "Solve", lambda *_args: cp_model.UNKNOWN)
+
+
+def test_no_answer_in_time_still_gives_the_groups(no_solver) -> None:
     table = Table()
-    table.add("A", "S1", _hour(0))
-    with pytest.raises(RuntimeError, match="no student groups"):
-        plan_groups([_level("AI", 2, 20, A=20)], table.sections)
+    for section in range(1, 4):
+        table.add("A", f"S{section}", _hour(section), limit=20)
+    table.add("B", "S1", _hour(1))  # with A S1 at the same time
+    table.add("B", "S2", _hour(5))
+    plan = plan_groups([_level("AI", 2, 60, A=60, B=60)], table.sections)
+    assert not plan.proven
+    groups = table.groups(plan, "AI", 2)
+    assert [group["A"] for group in groups] == ["S1", "S2", "S3"]
+    assert all(not group.clashes for group in plan.levels["AI", 2].groups)
+    assert groups[0]["B"] == "S2"
+
+
+@pytest.mark.parametrize(
+    "takers",
+    [{"E1": 10, "E2": 30}, {"E1": 40}, {"E1": 13, "E2": 13, "E3": 14}, {"E1": 1, "E2": 39}],
+)
+def test_the_electives_keep_their_groups_when_the_solver_finds_nothing(no_solver, takers) -> None:
+    table = Table()
+    for section in range(1, 5):
+        table.add("A", f"S{section}", _hour(section), limit=10)
+    for n, course in enumerate(takers):
+        table.add(course, "S1", _hour(10 + n))
+    level = _level("AI", 8, 40, takers, A=40)
+    plan = plan_groups([level], table.sections)
+    groups = table.groups(plan, "AI", 8)
+    held = Counter(course for group in groups for course in group if course != "A")
+    assert held == elective_shares(level, len(groups))
+    assert sorted(group["A"] for group in groups) == ["S1", "S2", "S3", "S4"]
+
+
+@pytest.mark.parametrize(
+    ("limit_s1", "in_s1"),
+    [
+        (20, 1),  # S1 holds one group of 20: the third goes to S2 too
+        (60, 2),  # room for all in S1, with no waiting: S2 is used once all the same
+    ],
+)
+def test_without_the_solver_a_section_is_filled_and_none_left_empty(
+    no_solver, limit_s1, in_s1
+) -> None:
+    table = Table()
+    table.add("A", "S1", "SUN 09:00-10:00", limit=60)
+    table.add("B", "S1", "SUN 10:00-11:00", limit=limit_s1)
+    table.add("B", "S2", "SUN 15:00-16:00", limit=60)
+    course_a, *course_b = table.sections
+    level = _level("AI", 2, 60, A=60, B=60)
+    weeks, _proven = groups_module.choose_weeks(
+        [level], {level.key: 3}, {"A": [course_a], "B": course_b}
+    )
+    taken = Counter({2: "S1", 3: "S2"}[week[1]] for week in weeks[level.key])
+    assert taken == {"S1": in_s1, "S2": 3 - in_s1}
+
+
+@pytest.mark.parametrize(
+    ("groups", "clashing", "takers"),
+    [
+        # One each: E1, the only one without a clash, is not taken twice.
+        (3, "E2 E3", {"E1": 10, "E2": 10, "E3": 10}),
+        # Two each: E3, which clashes, is in both groups.
+        (2, "E3", {"E1": 10, "E2": 10, "E3": 20}),
+    ],
+)
+def test_without_the_solver_an_elective_that_clashes_keeps_its_groups(
+    no_solver, groups, clashing, takers
+) -> None:
+    table = Table()
+    for section in range(groups):
+        table.add("A", f"S{section + 1}", _hour(0), limit=10)
+    for number, course in enumerate(takers, start=1):
+        table.add(course, "S1", _hour(0 if course in clashing else number))
+    level = _level("AI", 8, 10 * groups, takers, A=10 * groups)
+    plan = plan_groups([level], table.sections)
+    made = table.groups(plan, "AI", 8)
+    assert len(made) == groups
+    held = Counter(course for group in made for course in group if course != "A")
+    assert held == elective_shares(level, groups)
+
+
+@pytest.mark.parametrize(
+    ("s1", "s2"),
+    [
+        (("SUN 10:00-11:00", "DS"), ("SUN 15:00-16:00", "AI")),  # its own, before no waiting
+        (("SUN 15:00-16:00", ""), ("SUN 10:00-11:00", "")),  # the least waiting
+    ],
+)
+def test_without_the_solver_marks_come_before_waiting(no_solver, s1, s2) -> None:
+    table = Table()
+    table.add("A", "S1", "SUN 09:00-10:00")
+    for label, (time, mark) in (("S1", s1), ("S2", s2)):
+        table.add("B", label, time, mark=mark)
+    assert _one_week(table, A=20, B=20)["B"] == "S2"
+
+
+def test_without_the_solver_the_level_with_the_fewest_weeks_chooses_first(no_solver) -> None:
+    table = Table()
+    for section in (1, 2):
+        table.add("GS112", f"S{section}", _hour(section), limit=20)
+        table.add("AI101", f"S{section}", _hour(10 + section), limit=20)
+    plan = plan_groups(
+        [_level("AI", 2, 20, GS112=20, AI101=20), _level("DS", 2, 20, GS112=20)], table.sections
+    )
+    assert table.groups(plan, "DS", 2) == [{"GS112": "S1"}]
+    assert table.groups(plan, "AI", 2)[0]["GS112"] == "S2"
+
+
+def test_without_the_solver_programmes_go_around_each_others_students(no_solver) -> None:
+    """Eight programmes at once found no groups in the time allowed (online, 2026-12-30),
+    so the boards could show none and the Excel packed by time. GS112 S1, the one with no waiting,
+    holds one group; S2 is used by DS alone and holds one more."""
+    table = Table()
+    for program in ("AI", "DS", "IS"):
+        table.add(f"{program}101", "S1", "SUN 09:00-10:00", limit=20)
+    table.add("GS112", "S1", "SUN 10:00-11:00", limit=20)
+    table.add("GS112", "S2", "SUN 15:00-16:00", limit=40)
+    levels = [_level(p, 2, 20, **{f"{p}101": 20, "GS112": 20}) for p in ("AI", "DS", "IS")]
+    plan = plan_groups(levels, table.sections)
+    taken = [table.groups(plan, program, 2)[0]["GS112"] for program in ("AI", "DS", "IS")]
+    assert taken == ["S1", "S2", "S2"]
 
 
 # ── SG4: what is read of a scenario ──────────────────────────────────────────
