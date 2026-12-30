@@ -131,6 +131,7 @@ from core.services.timetable_flags import (
     is_english_access_rule_enabled,
     is_english_bundle_balance_enabled,
     is_one_teacher_active,
+    is_same_time_teachers_active,
     is_section_day_spread_enabled,
 )
 from core.services.timetable_instructor_availability import (
@@ -514,8 +515,17 @@ def _get_slots(slot_config: list[dict]) -> list[dict]:
 # ── Auto-Placement ───────────────────────────────────────────────
 
 
-def _nearest_places(grid: list[tuple], others: list[tuple]) -> list[int | None]:
-    """For each class time of a grid the place in the other one that is nearest to it."""
+def _matching_places(grid: list[tuple], others: list[tuple]) -> list[int | None]:
+    """For each class time of a grid the place in the other one that goes with it: the
+    nearest by the clock.
+
+    Without the same-time rule it is the same place in the list, whatever the hour, as it
+    always was. No two sections of a course may then be at one time, so with every lab at
+    the hour of its lectures a course would have a time for as many sections as there are
+    lab times, and none for the others.
+    """
+    if not is_same_time_teachers_active():
+        return [place if place < len(others) else None for place in range(len(grid))]
     starts = [_to_min(pos[1]) for pos in others]
     return [
         min(range(len(starts)), key=lambda i: abs(starts[i] - _to_min(pos[1])), default=None)
@@ -577,8 +587,9 @@ def _generate_meeting_options(
     -----
     * 75 min meetings use the lecture slot grid.
     * 100 min meetings use the dedicated lab slot grid (separate time slots).
-    * A lab goes with its lectures by the clock, not by its place in the grid: a new
-      timetable has seven lecture times and five for labs. ``hour_idx``, only where it
+    * With the same-time rule a lab goes with its lectures by the clock, not by its place
+      in the grid (:func:`_matching_places`): a new timetable has seven lecture times and
+      five for labs. ``hour_idx``, only where it
       differs from ``slot_idx``: the place of the lecture time that the lab is at, or a
       number below zero where it is at the time of no lecture.
     * Labs must be on a different day than lectures of the same course.
@@ -633,8 +644,8 @@ def _generate_meeting_options(
 
     lab_positions = [(i, s["start"], s["end"]) for i, s in enumerate(lab_slots)]
 
-    lab_at = _nearest_places(lecture_positions, lab_positions)
-    lecture_at = _nearest_places(lab_positions, lecture_positions)
+    lab_at = _matching_places(lecture_positions, lab_positions)
+    lecture_at = _matching_places(lab_positions, lecture_positions)
 
     def _same_hour(place: int, first_grid: list[tuple], grid: list[tuple]) -> int | None:
         """The place in ``grid`` of the class time at ``place`` of the first meeting's grid."""

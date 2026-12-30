@@ -118,6 +118,13 @@ all the sections of the course in the timetable, on every board:
   such class (`ranked_score`; the score itself does not change). An optional step may
   add one only for something that comes first (`section_pairs_refuse`): a seat, a
   teacher's first free day, or an English gain. Changes by hand are not weighed.
+- **The lab of a course is at the hour of its lectures:** at the lab time nearest to
+  them (`_matching_places`). A lab whose hour is closed takes the first open time of its
+  day. With the rule off the lab has the same place in the list of lab times as
+  the lectures in theirs, whatever the hour: a new timetable has seven lecture times
+  and five for labs, so lectures at 13:00 have their lab at 14:45. It stays like that
+  there, because then no two sections of a course may meet: with every lab at the
+  hour of its lectures five sections of a course have a time, and like this seven.
 - **Outside the rule:** ENG101 and ENG102, whose sections have times of their
   own, and the new scheduler engine, which keeps every two sections of a course
   apart. Generate refuses that engine while the rule is on (`SAME_TIME_NEEDS_CLASSIC`).

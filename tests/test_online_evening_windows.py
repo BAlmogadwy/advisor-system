@@ -50,7 +50,6 @@ from core.models import (
     TimetableScenario,
 )
 from core.services.course_identity import planner_course_key
-from tests._labs_by_place import labs_by_place
 from tests._online_windows_fixture import (
     GREEDY_CASES,
     ONLINE_FLAGS,
@@ -759,7 +758,6 @@ def test_flag_on_cpsat_option_domains_are_the_window_cells(flag_on, monkeypatch,
 
 
 @pytest.mark.django_db
-@labs_by_place()
 def test_flag_on_relocate_repair_and_guard_domains(flag_on, monkeypatch) -> None:
     from core.services.timetable_autoplace import auto_place_scenario
     from core.services.timetable_online_windows import online_window_meeting_options

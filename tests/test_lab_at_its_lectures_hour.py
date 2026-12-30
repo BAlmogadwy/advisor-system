@@ -1,8 +1,11 @@
-"""The lab of a course stands at the hour of its lectures (``_generate_meeting_options``).
+"""The lab of a course stands at the hour of its lectures (``_generate_meeting_options``),
+with the same-time rule.
 
 A new timetable has seven lecture times (10:30 and 10:50 are one class time, 14:30 and 14:45
-too) and five for labs. The generator took the lab at the same PLACE of its own grid: lectures
-at 10:50 had their lab at 13:00, those at 13:00 at 14:45, and the last two at 09:00.
+too) and five for labs. Without the rule the generator takes the lab at the same PLACE of its
+own grid: lectures at 10:50 have their lab at 13:00, those at 13:00 at 14:45, and the last two at
+09:00. There it must stay so. No two sections of a course may meet then, and with every lab at the
+hour of its lectures only five sections of a course would have a time.
 """
 
 from __future__ import annotations
@@ -19,6 +22,7 @@ from core.services.timetable_autoplace import (
     _score_option,
 )
 from core.services.timetable_pattern_catalog import build_canonical_pattern_catalog
+from tests.one_teacher_support import FLAG_ON
 from tests.test_timetable_workspace_room_availability import _workspace
 
 #: The class times of the saved timetables: as many for labs as for lectures.
@@ -38,6 +42,13 @@ LAB_OF = {
     "14:45": "14:45",
     "16:00": "16:30",
 }
+
+
+@pytest.fixture(autouse=True)
+def rule_on(settings):
+    for name, value in {**FLAG_ON, "TIMETABLE_SAME_TIME_TEACHERS": True}.items():
+        setattr(settings, name, value)
+    return settings
 
 
 def _hours(option: list[dict], labs=DEFAULT_LAB_SLOTS) -> tuple[tuple[str, ...], str]:
@@ -92,15 +103,59 @@ def test_the_improvement_searches_have_the_same_weeks() -> None:
 @pytest.mark.parametrize("blocked", [(), (("TUE", "13:00"),), (("TUE", "09:00"), ("SUN", "10:45"))])
 @pytest.mark.parametrize("pattern", [[75, 75, 100], [75, 75], [100, 100], [75]])
 def test_grids_of_the_same_times_give_the_same_weeks_as_before(pattern, blocked) -> None:
-    """The place in the grid was right there: every week, its order and its keys stay."""
+    """The place in the grid is right there: every week, its order and its keys stay."""
     lectures, labs = EQUAL
     shut = [{"day": day, "start": start} for day, start in blocked]
     made = _generate_meeting_options(pattern, lectures, labs, shut)
     assert made == _by_place(pattern, lectures, labs, set(blocked))
 
 
+@pytest.mark.parametrize("blocked", [(), (("THU", "09:00"), ("THU", "10:45"), ("TUE", "10:50"))])
+@pytest.mark.parametrize("pattern", [[75, 75, 100], [100, 100], [75]])
+def test_without_the_rule_a_lab_keeps_its_place_in_the_list(rule_on, pattern, blocked) -> None:
+    """Every week, its order and its keys, with the class times of a new timetable too."""
+    rule_on.TIMETABLE_SAME_TIME_TEACHERS = False
+    labs = [slot for slot in DEFAULT_LAB_SLOTS if not slot.get("online_only")]
+    shut = [{"day": day, "start": start} for day, start in blocked]
+    made = _generate_meeting_options(pattern, DEFAULT_SLOTS, DEFAULT_LAB_SLOTS, shut)
+    assert made == _by_place(pattern, DEFAULT_SLOTS, labs, set(blocked))
+    everything = _generate_meeting_options(pattern, DEFAULT_SLOTS, DEFAULT_LAB_SLOTS, complete=True)
+    assert not [meeting for week in everything for meeting in week if "hour_idx" in meeting]
+
+
+@pytest.mark.parametrize(("on", "most"), [(True, 5), (False, 7)])
+def test_how_many_sections_of_a_course_fit_side_by_side(rule_on, on, most) -> None:
+    """Why the rule decides it: this many weeks of a course with a lab have no hour in
+    common. With the rule sections of different teachers may have one."""
+    from ortools.sat.python import cp_model
+
+    rule_on.TIMETABLE_SAME_TIME_TEACHERS = on
+    weeks = _generate_meeting_options([75, 75, 100], DEFAULT_SLOTS, DEFAULT_LAB_SLOTS)
+
+    def cells(week) -> set[tuple[str, int]]:
+        clock = [
+            (m["day"], *(int(t[:2]) * 60 + int(t[3:]) for t in (m["start"], m["end"])))
+            for m in week
+        ]
+        return {(day, at) for day, start, end in clock for at in range(start, end, 5)}
+
+    model = cp_model.CpModel()
+    chosen = {cell: [] for week in weeks for cell in cells(week)}
+    picks = [model.new_bool_var("") for _ in weeks]
+    for week, pick in zip(weeks, picks, strict=True):
+        for cell in cells(week):
+            chosen[cell].append(pick)
+    for at_once in chosen.values():
+        model.add_at_most_one(at_once)
+    model.maximize(sum(picks))
+    solver = cp_model.CpSolver()
+    solver.parameters.num_workers = 1
+    assert solver.solve(model) == cp_model.OPTIMAL
+    assert solver.objective_value == most
+
+
 def _by_place(pattern, lectures, labs, blocked) -> list[list[dict]]:
-    """The generator as it was: the same place in both grids, else the first open cell."""
+    """The generator without the rule: the same place in both grids, else the first open cell."""
     days = ("SUN", "MON", "TUE", "WED", "THU")
     combos = sorted(
         itertools.combinations(days, len(pattern)),
