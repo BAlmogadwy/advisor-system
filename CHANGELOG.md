@@ -7,7 +7,17 @@ and how each change was checked. How a change gets online is in
 
 ## Waiting for the next release
 
-- **The Generate window is new, and class times can be saved under a name.** The window shows a
+Nothing yet.
+
+## 30 December 2026
+
+All of this is online since release **B1230** (30 December 2026, commit `f680f3d9`, last migration
+`0104`). A1230, the first try, stopped by itself before the switch because of the timetable that #474
+repairs; the version online did not change then.
+
+### The timetable workspace
+
+- **The Generate window is new, and class times can be saved under a name** (#470). The window shows a
   picture of the day beside the choices. Class times are chosen from a list: the default ones,
   those of the open scenario, and every list somebody saved. A new list starts as a copy, is
   changed row by row, and is there the next time, for everybody who makes timetables. Only the
