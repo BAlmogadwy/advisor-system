@@ -3845,6 +3845,7 @@ def create_planned_section_placements(
     # Same shape as the drag-drop path: validate_placement below is board-scoped
     # and free-text-instructor keyed, so it cannot see a cross-board instructor
     # clash. The scenario-wide backstop after the write covers what it misses.
+    from core.services.section_home_plan import chairs_by_section
     from core.services.timetable_instructor_backstop import (
         clashes_involving,
         section_id_for,
@@ -3860,7 +3861,9 @@ def create_planned_section_placements(
                 "course_code": code,
                 "course_number": code,
                 "course_name": name,
-                "available_capacity": capacity,
+                "available_capacity": chairs_by_section(board.scenario_id).get(
+                    (key, section), capacity
+                ),
                 "source_tag": PLANNED_SECTION_SOURCE_TAG,
             },
         )
@@ -4142,6 +4145,7 @@ def preview_placement_room_candidates(
     from core.services.timetable_rooming import (
         _build_rooming_budget_maps,
         get_capacity_buffer,
+        own_chairs,
         room_type_for_placement,
     )
 
@@ -4245,6 +4249,12 @@ def preview_placement_room_candidates(
             get_capacity_buffer(),
         )
     )
+    # A section with a size of its own asks for it, as the audit and the engines do.
+    chairs = own_chairs(
+        budget_maps or {}, term_section.course_key or term_section.course_code, term_section.section
+    )
+    if chairs is not None:
+        required_capacity = chairs
     board_gender = board_gender_memo()
     required_type = room_type_for_placement(
         placement,

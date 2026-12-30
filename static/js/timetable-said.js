@@ -466,6 +466,7 @@ const SERVER_SAID_AR = {
   // Refusals: a course and its demand
   'Sections must be between 1 and 100.': 'عدد الشعب من 1 إلى 100.', 'A course code is required (maximum 100 characters).': 'رمز المقرر مطلوب، ولا يزيد على 100 حرف.',
   'Enter a course code, 1–12 credit hours and capacity 1–1000.': `أدخل رمز المقرر، والساعات من ${ltrIsolate('1–12')}، والسعة من ${ltrIsolate('1–1000')}.`,
+  'Choose the department that opens the section.': 'اختر القسم الذي يفتح الشعبة.',
   'Programme term must be between 1 and 20.': 'المستوى من 1 إلى 20.', "Change the weekly meetings with the course's weekly-meetings control.": 'غيّر اللقاءات الأسبوعية من خيار اللقاءات في المقرر.',
   'Grouping sections by programme is not enabled.': 'ترتيب الشعب حسب البرنامج غير مفعّل.',
   'This section belongs to the registrar; cap it in a scenario that owns it.': 'هذه الشعبة لدى القبول والتسجيل؛ لا يُضبط حدها إلا في سيناريو يملكها.',

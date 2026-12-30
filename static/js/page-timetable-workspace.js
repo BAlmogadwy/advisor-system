@@ -57,6 +57,7 @@ const TW = {
   capacityData: null,
   generatedPlan: null,       // section plan from generate
   sectionBudget: null,       // budget per course
+  departments: [],           // whose sections it holds (timetable-departments.js)
   studentSummary: null,      // student classification summary
   // The plan lens, from the quality read (6d): see resetPlanLens and takeLens.
   planLens: {
@@ -1048,6 +1049,9 @@ async function showSchedulerOutcome(jobId) {
   $('twBlockMode')?.addEventListener('click', toggleBlockMode);
   $('twBlockDone')?.addEventListener('click', endBlockMode);
   $('twAddCourse')?.addEventListener('click', () => openCourseEditor());
+  $('twDepartments')?.addEventListener('click', () => TimetableDepartments.open({
+    scenarioId: TW.scenarioId, arabic: IS_AR, request: url => twFetch(url, { _onError: () => true }),
+  }));
   // The filter is a view over the board (§7.2 item 6, 6c): it folds and dims in
   // place (applyGridView, which also writes the count), never redraws it, so
   // a drag or a focused card survives typing. A programme or SHARED typed
@@ -1539,6 +1543,7 @@ async function onScenarioChange(requestedBoardId = null) {
     if (!sameScenario) {
       TW.undoStack = []; TW.redoStack = []; TW.plannerJob = null;
       TW.sectionBudget = null; TW.unplacedSections = [];
+      takeDepartments();
     }
     if (data.active_job) TW.plannerJob = data.active_job;
     else if (!TW_ACTIVITY.owner && ACTIVE_PLANNER_STATUSES.has(TW.plannerJob?.status)) TW.plannerJob = null;
@@ -1788,7 +1793,7 @@ function openCourseEditor(courseKey = '') {
   TimetableCourseEditor.open({
     scenarioId: TW.scenarioId, published: TW.scenario?.status === 'published' || viewOnlyScenario(),
     viewOnly: viewOnlyScenario() ? REFUSAL.viewOnly : '',
-    budget: TW.sectionBudget || [], arabic: IS_AR, courseKey,
+    budget: TW.sectionBudget || [], arabic: IS_AR, courseKey, departments: TW.departments,
     // The line is drawn again when a save changes what it says: the keyboard
     // goes back to the same course there, else to the list.
     returnFocus: () => TimetableCourseEditor.focusSummary($('twMeetingSummary'), { key: courseKey, fallback: $('twSectionList') }),
@@ -1880,6 +1885,12 @@ async function applyProgrammeDefaults(rows) {
   }
 }
 
+/* The departments whose sections the timetable shown holds, sent with its budget: none for
+   any other timetable, and then nothing on the page speaks of them (timetable-departments.js). */
+function takeDepartments(list) {
+  TW.departments = globalThis.TimetableDepartments?.show($('twDepartments'), list) || [];
+}
+
 async function loadBudget() {
   if (!TW.scenarioId) return;
   const scenarioId = TW.scenarioId;
@@ -1888,6 +1899,7 @@ async function loadBudget() {
   if (TW.scenarioId !== scenarioId) return;
   if (data) {
     TW.sectionBudget = data.budget || [];
+    takeDepartments(data.departments);
     TW.unplacedSections = [];
     if (!TW.sectionBudget.length && boardId) {
       const sections = await twFetch(`/ops/tw/boards/${boardId}/unplaced/`);
@@ -1973,7 +1985,7 @@ function renderBudgetSidebar() {
         return;
       }
 
-      freeSectionLabels(c).forEach(secLabel => {
+      freeSectionLabels(c).forEach((secLabel, i) => {
         const div = listRow(termGrid, `place:${c.course_key}|${secLabel}`);
         div.className = 'tw-section-item';
         div.dataset.course = c.course_code;
@@ -1984,7 +1996,7 @@ function renderBudgetSidebar() {
         // opens Place… (an English row: its pattern chooser), a dialog
         // either way. A click anywhere else on it is still a drag.
         div.setAttribute('aria-haspopup', 'dialog');
-        const facts = [c.department || '', `${c.credit_hours || '?'} ${IS_AR ? 'س' : 'cr'}`, meetingShapeLabel(c), programmeChip(c),
+        const facts = [c.next_section_departments?.[i]?.short || c.department || '', `${c.credit_hours || '?'} ${IS_AR ? 'س' : 'cr'}`, meetingShapeLabel(c), programmeChip(c),
           `${IS_AR ? 'سعة' : 'cap'} ${c.max_per_section || '?'}`, meetings > 1 ? PLACE_WORDS.meetingsWeek(meetings) : ''];
         div.innerHTML = `
           <span class="tw-section-head"><span class="code">${esc(c.course_code)} <bdi>${esc(secLabel)}</bdi></span><span class="tw-place-hint" aria-hidden="true">${esc(PLACE_WORDS.hint)}</span></span>
@@ -2488,6 +2500,7 @@ function resetWorkspace() {
   TW.readiness = null; TW.readinessVersion = -1; TW.qualityVersion = -1;
   TW.bestSeating = null; TW.bestSeatingRead = null;
   TW.sectionBudget = null; TW.unplacedSections = [];
+  takeDepartments();
   resetPlanLens();
   renderMeetingSummary();
   $('twBoardTabs').innerHTML = '';
@@ -4294,7 +4307,7 @@ function placementText(p) {
     p.course_key,
     p.course_name,
     p.section,
-    p.department,
+    globalThis.TimetableDepartments?.short(p),
     p.day,
     p.start_time,
     p.end_time,
@@ -5214,6 +5227,7 @@ function createPlacementCard(p, { parked = false, ownTime = false, clash = false
     + (p.is_locked ? `<span class="ux-icon" data-icon="lock" role="img" aria-label="${lockWords}" title="${lockWords}"></span>` : '')
     + (p.shared_with_other_scenario ? `<span class="ux-icon" data-icon="shared" role="img" aria-label="${sharedWords}" title="${sharedWords}"></span>` : '');
   const roomState = p.room_state === 'unassigned' && p.needs_room !== false ? 'unassigned' : '';
+  const department = globalThis.TimetableDepartments?.short(p);
   const when = `${dayText(p.day, { long: true })} \u2066${p.start_time}–${p.end_time}\u2069`;
   // Parked: the day in the line's own direction and the time left to right,
   // as Selection, Issues and Move write a meeting's time.
@@ -5223,7 +5237,7 @@ function createPlacementCard(p, { parked = false, ownTime = false, clash = false
     <div class="cc"><span class="tw-card-code">${esc(p.course_code)}</span>${TW.cardsShowSection === false ? '' : `<bdi class="tw-card-section">${esc(p.section)}</bdi>`}</div>
     ${whenLine}${english ? `<div class="tw-pattern-label">${esc(TimetableMeetingPolicy.label(p, IS_AR))}</div>` : ''}
     ${showCourseName ? `<div class="tw-card-name" dir="auto">${esc(courseName)}</div>` : ''}
-    <div class="ci">${room ? `<bdi class="tw-card-room"${roomState ? ` data-room-state="${roomState}"` : ''}>${esc(room)}</bdi>` : ''}${teacher ? `<bdi class="tw-card-teacher">${esc(teacher)}</bdi>` : ''}<span class="tw-card-marks">${marks}</span></div>
+    <div class="ci">${room ? `<bdi class="tw-card-room"${roomState ? ` data-room-state="${roomState}"` : ''}>${esc(room)}</bdi>` : ''}${department ? `<bdi class="tw-card-department" title="${esc(TimetableDepartments.opened(p, IS_AR))}">${esc(department)}</bdi>` : ''}${teacher ? `<bdi class="tw-card-teacher">${esc(teacher)}</bdi>` : ''}<span class="tw-card-marks">${marks}</span></div>
     ${parked ? '' : `<span class="visually-hidden">${esc(when)}</span>`}
   `;
   // Programme lanes: who sits there, under the room, when the lane holds a
@@ -8658,6 +8672,7 @@ function renderRightPanel(tab) {
     const roomAction = roomActionHtml(p);
     const timeAction = timeActionHtml(p);
     const slotNote = window.TimetableOwnTime?.slotNote(p);
+    const department = globalThis.TimetableDepartments?.short(p);
     const moveAction = moveActionHtml(p);
     const registrarLabel = hasCapacity(p) ? CAP_WORDS.registrarCapacity : (IS_AR ? 'السعة' : 'Capacity');
     const registrarValue = Number.isFinite(Number(p.available_capacity)) && p.available_capacity !== null && p.available_capacity !== '' ? Number(p.available_capacity).toLocaleString('en-US') : '—';
@@ -8674,6 +8689,7 @@ function renderRightPanel(tab) {
         ${field(IS_AR ? 'الوقت' : 'Time', `<bdi>${esc(p.start_time)}–${esc(p.end_time)}</bdi>${safeHtml`${timeAction}${slotNote && safeHtml`<span class="tw-sel-hint">${slotNote}</span>`}`}`)}
         ${field(IS_AR ? 'القاعة' : 'Room', `<bdi>${esc(placementRoomText(p) || (IS_AR ? 'لم تُحدَّد' : 'Not set'))}</bdi>${roomAction}`)}
         ${field(IS_AR ? 'المدرس' : 'Teacher', teacherHtml)}
+        ${department ? `<div class="tw-sel-field"><dt>${IS_AR ? 'القسم' : 'Department'}</dt><dd><bdi>${esc(department)}</bdi></dd></div>` : ''}
         ${capacityEditable(p) || p.max_students_lock === 'shared' ? '' : `<div class="tw-sel-field"><dt>${esc(registrarLabel)}</dt><dd>${esc(registrarValue)}</dd></div>`}
         ${field(IS_AR ? 'المسجلون' : 'Registered', count(p.registered_count))}
       </dl>

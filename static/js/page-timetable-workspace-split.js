@@ -311,6 +311,7 @@ const SB = {
   budget: [],
   budgetFor: null,
   budgetReads: 0,
+  departments: [],
   search: '',
 };
 
@@ -723,7 +724,7 @@ function splitPlacementSearchText(placement) {
     placement?.course_key,
     placement?.course_name,
     placement?.section,
-    placement?.department,
+    globalThis.TimetableDepartments?.short(placement),
     placement?.day,
     placement?.start_time,
     placement?.end_time,
@@ -3767,6 +3768,7 @@ async function loadSplitScenario() {
   RP.globalRepair.busy = false;
   RP.globalRepair.token += 1;
   SB.budget = [];
+  takeDepartments();
   SB.budgetFor = null;
   SB.budgetReads += 1;
   // The weekly-meetings line said the previous scenario's courses, and its
@@ -4341,6 +4343,7 @@ function splitCardHtml(placement, day, slot, issueMap, toggle, inWeek = null) {
     placementShortLabel(placement),
     IS_AR && (english || room !== placement.room) ? room : room ? `${IS_AR ? 'قاعة' : 'Room'} ${repairCode(room)}` : '',
     seats ? PAGE_WORDS.seats(seats) : '',
+    globalThis.TimetableDepartments?.opened(placement, IS_AR),
     ...(inWeek || ownTime ? [ltrIsolate(time)] : []),
     ...(inWeek ? [board, inWeek.sameTime ? SPLIT_GROUP_WORDS.sameTime : ''] : []),
   ].filter(Boolean).join(' · ');
@@ -9539,6 +9542,7 @@ function renderRpanelSelection(body) {
   // (as the drawer and classic show it): never a meeting row's name.
   const instructor = placementTeacherName(p);
   const instructorHtml = hasSectionTeacher(p) ? sectionTeacherHtml(p) : safeHtml`${instructor || '—'}`;
+  const department = globalThis.TimetableDepartments?.short(p);
   const board = S.boards.find(b => b.id === S.panes[located.paneIdx].boardId) || { label: '—' };
   const pending = S.slotAssist.pendingMove && String(S.slotAssist.pendingMove.placementId) === String(p.id)
     ? S.slotAssist.pendingMove
@@ -9572,6 +9576,7 @@ function renderRpanelSelection(body) {
     ${safeHtml`${splitTimeHtml(p, 'twsSelTime')}`}
     <div class="tws-sel-field"><span class="label">${IS_AR ? 'القاعة' : 'Room'}</span><span class="value">${esc(roomSaid(globalThis.TimetableMeetingPolicy?.roomLabel(p, IS_AR) || p.room || '—'))}</span></div>
     <div class="tws-sel-field"><span class="label">${IS_AR ? 'المدرس' : 'Instructor'}</span><span class="value" id="twsSelInstructor">${safeHtml`${instructorHtml}`}</span></div>
+    ${department ? `<div class="tws-sel-field"><span class="label">${IS_AR ? 'القسم' : 'Department'}</span><span class="value"><bdi>${esc(department)}</bdi></span></div>` : ''}
     <div class="tws-sel-field"><span class="label">${IS_AR ? 'السعة' : 'Capacity'}</span><span class="value">${esc(String(splitSeatLimit(p) || '—'))}</span></div>
     <div class="tws-sel-field"><span class="label">${IS_AR ? 'مقفل' : 'Locked'}</span><span class="value">${p.is_locked ? (IS_AR ? 'نعم' : 'Yes') : (IS_AR ? 'لا' : 'No')}</span></div>
     ${selectionConflictEvidenceHtml(selectedIssues)}
@@ -9670,7 +9675,7 @@ function openSplitCourseEditor(courseKey = '') {
   const scenarioId = S.scenarioId;
   TimetableCourseEditor.open({
     scenarioId: S.scenarioId, published: splitReadOnly(), viewOnly: splitViewOnly() ? splitReadOnlyWords() : '',
-    budget: SB.budget || [], arabic: IS_AR, courseKey,
+    budget: SB.budget || [], arabic: IS_AR, courseKey, departments: SB.departments,
     // The line is drawn again when a save changes what it says: the keyboard
     // goes back to the same course there, else to the sidebar's filter.
     returnFocus: () => TimetableCourseEditor.focusSummary($('twsMeetingSummary'), { key: courseKey, fallback: $('twsSectionSearch') }),
@@ -9791,6 +9796,12 @@ async function applySplitProgrammeDefaults(rows) {
 /* The sidebar's rows, read for the scenario shown. An answer that comes back
    after the page moved to (or started loading) another scenario is dropped:
    it is never drawn under, nor acted on for, the scenario chosen since. */
+/* The departments whose sections the timetable shown holds, sent with its budget: none for
+   any other timetable, and then nothing on the page speaks of them (timetable-departments.js). */
+function takeDepartments(list) {
+  SB.departments = globalThis.TimetableDepartments?.show($('twsDepartments'), list) || [];
+}
+
 async function loadSidebarBudget() {
   if (!S.scenarioId) { renderSidebar(); return; }
   const scenarioId = S.scenarioId;
@@ -9798,6 +9809,7 @@ async function loadSidebarBudget() {
   const data = await api(`/ops/tw/scenarios/${scenarioId}/budget/`);
   if (S.scenarioId !== scenarioId || SB.budgetReads !== reads) return;
   SB.budget = (data && data.budget) || [];
+  takeDepartments(data?.departments);
   SB.budgetFor = scenarioId;
   renderSidebar();
 }
@@ -9843,7 +9855,7 @@ function renderSidebar() {
         <span class="count${exhausted ? ' exhausted' : ''}"><span class="used">${used}</span>/${planned}</span>
       </div>
       <div class="meta">
-        <span>${esc(b.department || '')} · ${esc(PAGE_WORDS.term(b.programme_term || '?'))}</span>
+        <span>${esc(b.next_section_departments?.[0]?.short || b.department || '')} · ${esc(PAGE_WORDS.term(b.programme_term || '?'))}</span>
       </div>
       <div class="meta">
         ${b.total_demand ? safeHtml`<span class="dem">${IS_AR ? `الطلاب: ${b.total_demand}` : `${b.total_demand} stu`}</span>` : ''}
@@ -12144,6 +12156,9 @@ const SPLIT_KEYS = window.TimetableSplitKeys?.start({
   // Sidebar toggle + search
   $('twsSidebarToggle')?.addEventListener('click', () => toggleSidebar());
   $('twsAddCourse')?.addEventListener('click', () => openSplitCourseEditor());
+  $('twsDepartments')?.addEventListener('click', () => TimetableDepartments.open({
+    scenarioId: S.scenarioId, arabic: IS_AR, request: url => api(url, {}, () => {}),
+  }));
   $('twsSearch')?.addEventListener('input', (e) => {
     S.search = e.target.value || '';
     for (let i = 0; i < paneCount(); i++) renderPane(i);

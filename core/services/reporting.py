@@ -70,6 +70,8 @@ class PlanningDemand:
     elective_picks: tuple[tuple[str, str, str, int], ...] = ()
     #: (programme, slot, reason, students): slot demand that became no course.
     dropped_slots: tuple[tuple[str, str, str, int], ...] = ()
+    #: student -> the courses that fill a slot of theirs, and which one (``ElectiveTrace``).
+    slot_of: Mapping[int, Mapping[str, str]] = field(default_factory=dict, compare=False)
 
 
 _planning_cache: dict[tuple, tuple[float, PlanningDemand]] = {}
@@ -174,6 +176,7 @@ def build_planning_demand(
         dropped_slots=tuple(
             (prog, slot, reason, n) for (prog, slot, reason), n in sorted(trace.dropped.items())
         ),
+        slot_of=trace.slot_of,
     )
     _planning_cache[cache_key] = (time.time(), demand)
     if len(_planning_cache) > 20:

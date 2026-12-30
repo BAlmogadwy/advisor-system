@@ -7,7 +7,7 @@ const { read } = require('./student-groups-harness.cjs');
 const { ACTIONS, BLOCKED_RUN, FULL, LANES, LENS, NO_ANSWER, OLD_RUN, placed, plus, refusal, ROOMS, SAME_RUN, SCENARIO, TIMES, WORSE_RUN } = require('./split-page-server.cjs');
 
 const SCRIPTS = ['shared-utils', 'ux-controls', 'dialog', 'timetable-access', 'timetable-request-failure', 'timetable-meeting-policy', 'timetable-slot-config',
-  'timetable-section-teacher', 'timetable-programme-mark', 'timetable-said', 'timetable-room-choice', 'timetable-hotspots', 'timetable-course-editor', 'timetable-lane-groups',
+  'timetable-section-teacher', 'timetable-programme-mark', 'timetable-said', 'timetable-room-choice', 'timetable-hotspots', 'timetable-course-editor', 'timetable-departments', 'timetable-lane-groups',
   'timetable-group-week', 'timetable-own-time', 'timetable-generate-times'];
 const PAGE = 'static/js/page-timetable-workspace.js';
 const CARD = 'core/static/core/js/pr8_async_job_adapter.js';

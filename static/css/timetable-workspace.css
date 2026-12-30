@@ -467,6 +467,8 @@ body.tw-block-mode .tw-cell:not(:has(.tw-card)):hover {
 .tw-card-teacher { display: none; flex: 1 1 6em; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .tw-card-teacher::before { content: '· '; color: #6b7280; }
 @container tw-cell (min-width: 130px) { .tw-card-teacher { display: inline; } }
+/* The department that opened the section, in a timetable of several departments. */
+.tw-card-department { flex: none; padding: 0 3px; border: 1px solid currentColor; border-radius: var(--radius-xs); font-size: var(--text-2xs); font-weight: 700; line-height: 1.3; }
 .tw-card-marks { display: inline-flex; align-items: center; gap: 3px; flex: none; margin-inline-start: auto; }
 /* No visible mark (the tone mark is there but hidden): no box, no gap. */
 .tw-card-marks:not(:has(> :not([hidden]))) { display: none; }

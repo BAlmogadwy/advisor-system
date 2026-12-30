@@ -104,6 +104,9 @@ def _build_rooming_budget_maps(budgets: list[object], buffer_multiplier: float) 
     Visible ``course_code`` is used only as a legacy fallback when exactly one
     budget row has that display code. Duplicate display codes are intentionally
     not guessed because their course keys may carry different demand/credits.
+
+    ``chairs_by_section`` holds the sections that ask for a size of their own: those of
+    a timetable whose sections have a department (``own_chairs``). Empty for any other.
     """
     maps: dict[str, dict] = {
         "raw_by_key": {},
@@ -112,6 +115,7 @@ def _build_rooming_budget_maps(budgets: list[object], buffer_multiplier: float) 
         "raw_by_code": {},
         "buffered_by_code": {},
         "credit_by_code": {},
+        "chairs_by_section": _chairs_by_section(budgets),
     }
     by_code: dict[str, list[tuple[int, int, int]]] = defaultdict(list)
     for budget in budgets:
@@ -137,12 +141,39 @@ def _build_rooming_budget_maps(budgets: list[object], buffer_multiplier: float) 
     return maps
 
 
+def _chairs_by_section(budgets: list[object]) -> dict[tuple[str, str], int]:
+    """The sections of the budgets' timetable that ask for a size of their own."""
+    from core.services.section_home_plan import chairs_by_section
+
+    scenario_id = next((getattr(b, "scenario_id", None) for b in budgets), None)
+    return chairs_by_section(scenario_id) if scenario_id else {}
+
+
+def own_chairs(maps: dict[str, dict], course_key: object, label: object) -> int | None:
+    """The chairs a room must have for this section, None when its course's average decides.
+
+    A number here is exact (``section_home_plan.chairs_by_section``): nothing is added for
+    late students, and it counts in a lab too, where a class may fill the last chair. The
+    average counts no chairs in a lab, because there the students take turns.
+    """
+    found = maps.get("chairs_by_section", {}).get(
+        (_rooming_identity(course_key), _rooming_identity(label))
+    )
+    return None if found is None else int(found)
+
+
+def _own_chairs_of(placement: SectionPlacement, maps: dict[str, dict]) -> int | None:
+    return own_chairs(maps, _placement_identity(placement), placement.term_section.section)
+
+
 def _budget_value_for_placement(
     placement: SectionPlacement,
     maps: dict[str, dict],
     bucket: str,
     default: _D,
 ) -> int | _D:
+    if bucket != "credit" and (own := _own_chairs_of(placement, maps)) is not None:
+        return own
     key = _placement_identity(placement)
     by_key = maps.get(f"{bucket}_by_key", {})
     if key and key in by_key:
@@ -772,8 +803,10 @@ def assign_rooms_to_board(board_id: int, *, respect_locked: bool = False) -> dic
         room_type = room_type_for_placement(p, budget_maps=budget_maps)
 
         # For lab meetings, don't filter by capacity — lab rooms have a
-        # fixed physical size (computers/benches).
-        room_cap = 0 if room_type == "lab" else cap
+        # fixed physical size (computers/benches). A section with a size of its
+        # own asks a lab for it too (``own_chairs``).
+        sized = _own_chairs_of(p, budget_maps) is not None
+        room_cap = 0 if room_type == "lab" and not sized else cap
         # Prefer per-section gender (exam-style sections like 'M1'/'F1');
         # fall back to the board-level gender (timetable-style 'S1'/'S2').
         gender = _section_gender(p.term_section.section) or board_gender
@@ -881,7 +914,7 @@ def assign_rooms_to_board(board_id: int, *, respect_locked: bool = False) -> dic
                         check_type_feasibility(section_dict, tracker.rooms)
                         or check_gender_feasibility(section_dict, tracker.rooms)
                         or check_capacity_feasibility(
-                            section_dict, tracker.rooms, buffer_multiplier
+                            section_dict, tracker.rooms, 1.0 if sized else buffer_multiplier
                         )
                         or check_occupancy(
                             section_dict,
@@ -1039,9 +1072,10 @@ def simulate_buffer_impact(board_id: int, buffers: list[float]) -> dict:
 
         for p in targets:
             raw_cap = _budget_value_for_placement(p, budget_maps, "raw", 40)
-            buffered_cap = int(raw_cap * buf)
+            sized = _own_chairs_of(p, budget_maps) is not None
+            buffered_cap = raw_cap if sized else int(raw_cap * buf)
             room_type = room_type_for_placement(p, budget_maps=budget_maps)
-            room_cap = 0 if room_type == "lab" else buffered_cap
+            room_cap = 0 if room_type == "lab" and not sized else buffered_cap
             gender = _section_gender(p.term_section.section) or board_gender
             _s = (
                 p.start_time.strftime("%H:%M")

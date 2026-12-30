@@ -946,6 +946,21 @@ TIMETABLE_SAME_TIME_TEACHERS = os.getenv("TIMETABLE_SAME_TIME_TEACHERS", "false"
     "on",
 )
 
+# TIMETABLE_DEPARTMENT_SECTIONS: a timetable of several departments counts the
+# sections of a course department by department (owner, 2026-12-30): each opens
+# sections for its own students with its own limit, the few left over take the free
+# seats of the others, and its own students get its seats first
+# (core/services/section_homes.py, section_home_plan.py). Needs the switch above.
+# Default OFF: all students are counted together, byte for byte as before.
+# Turned off again, a timetable built with it keeps its sections and their limits;
+# only whose section it is is no longer asked.
+TIMETABLE_DEPARTMENT_SECTIONS = os.getenv("TIMETABLE_DEPARTMENT_SECTIONS", "false").lower() in (
+    "1",
+    "true",
+    "yes",
+    "on",
+)
+
 # Repeatable searches: the same stored board, flags and seed give the same final board because the
 # searches stop on WORK (a count), not on the clock. The wall-clock limits
 # (TIMETABLE_LOCAL_SEARCH_TIME_LIMIT_SECONDS, TIMETABLE_SECONDARY_RECOVERY_SECONDS, the room

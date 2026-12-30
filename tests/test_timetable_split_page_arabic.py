@@ -32,6 +32,7 @@ PAGES = (
     "static/js/page-timetable-workspace-split.js",
     "static/js/timetable-own-time.js",
     "static/js/timetable-course-editor.js",
+    "static/js/timetable-departments.js",
     "core/templates/core/timetable_workspace.html",
     "core/templates/core/timetable_workspace_split.html",
 )

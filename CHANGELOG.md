@@ -35,6 +35,15 @@ and how each change was checked. How a change gets online is in
   never changes, and a move by hand is never refused. Nothing on the site changes until
   `TIMETABLE_SAME_TIME_TEACHERS` is set. No migration. The rule is in
   [docs/TIMETABLE-CONSTRAINTS.md](docs/TIMETABLE-CONSTRAINTS.md), section 1.5.
+- **Each department opens the sections of its own students. Switched off.** In a timetable of
+  several departments Generate counts the students of each department by themselves, with the
+  department's own limit. The few left over take free seats in another department's sections; from
+  half a section on, one more opens at home. A section's own students get its seats first. The
+  boards and lists show the department of a section, the new window "Departments" adds up the
+  sections and seats of each one and says where a limit a few seats higher saves a section, and
+  Section Planning counts the same way. Nothing on the site changes until
+  `TIMETABLE_DEPARTMENT_SECTIONS` is set, which needs the switch above. Migration `0105` (one new
+  table). The rule is in [docs/TIMETABLE-CONSTRAINTS.md](docs/TIMETABLE-CONSTRAINTS.md), section 1.6.
 
 ## 30 December 2026
 

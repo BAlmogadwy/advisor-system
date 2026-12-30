@@ -35,6 +35,7 @@ from core.models import (
 from core.services.course_classifier import FAILING_LETTER_GRADES
 from core.services.course_identity import course_display_code
 from core.services.instructor_availability import EMPTY_AVAILABILITY, InstructorAvailability
+from core.services.section_home_plan import departments_of_programmes, section_homes
 from core.services.section_names import keeping_section_names
 from core.services.section_programme_preference import normalise_programme
 from core.services.student_helpers import normalize_code
@@ -171,6 +172,9 @@ def build_student_profiles_for_scenario(
             {sid: meta.get("program") or "" for sid, meta in student_meta.items()},
         )
 
+    # Whose sections seat a student first, in a timetable whose sections have a department.
+    departments = departments_of_programmes(scenario_id)
+
     # A failed status is authoritative. A currently studied course with a
     # failing historical symbol is a retake; D/D+ and W are deliberately absent
     # because they are pass/withdrawal outcomes, not failed attempts.
@@ -213,6 +217,7 @@ def build_student_profiles_for_scenario(
             intra_tier_score=round(intra_score, 3),
             is_visitor=mark_visitors and sid in visitor_sids,
             is_regular=sid in regular_sids,
+            home=departments.get(program, ""),
         )
 
     logger.info(
@@ -342,10 +347,11 @@ def build_section_states_for_scenario(
     any other error still raises.
 
     ``seat_caps=False`` skips reading the sections' own seat caps (the
-    workspace's "Max students"), so every section's ``max_capacity`` and
-    ``reserve_capacity`` are its course's. Only for a reader that seats nobody
-    and never reads either field (the one-teacher map's slots): it saves that
-    reader one query. Seating and every engine keep the default.
+    workspace's "Max students") and their departments, so every section's
+    ``max_capacity`` and ``reserve_capacity`` are its course's and its ``home`` is
+    "". Only for a reader that seats nobody and never reads these fields (the
+    one-teacher map's slots): it saves that reader the queries. Seating and every
+    engine keep the default.
     """
     if incomplete not in INCOMPLETE_MODES:
         raise ValueError(f"incomplete must be one of {INCOMPLETE_MODES}, not {incomplete!r}")
@@ -366,6 +372,7 @@ def build_section_states_for_scenario(
     }
 
     capacity_overrides = read_capacity_overrides(scenario_id) if seat_caps else {}
+    homes = section_homes(scenario_id) if seat_caps else {}
 
     # Group placements by term_section
     grouped: dict[int, list] = defaultdict(list)
@@ -436,7 +443,11 @@ def build_section_states_for_scenario(
         # This drives room sizing — use real demand, not max_per_section,
         # so a course with 25 recommended students gets a 25-cap room,
         # not a 50-cap room based on the budget ceiling.
-        if budget and budget.planned_sections > 0 and budget.total_demand > 0:
+        # A department's section asks for its own limit instead (``chairs_by_section``).
+        home = homes.get((course_code, str(ts.section or "")), "")
+        if home:
+            per_section_demand = max_cap
+        elif budget and budget.planned_sections > 0 and budget.total_demand > 0:
             # Deferred import: hoisting to module scope risks a circular
             # import because timetable_rooming pulls in models/helpers that
             # eventually reference optimizer state. Keep this local.
@@ -493,6 +504,7 @@ def build_section_states_for_scenario(
                 preferred_programme=(
                     normalise_programme(ts.preferred_programme) if programme_marks else ""
                 ),
+                home=home,
             )
         )
 

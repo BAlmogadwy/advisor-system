@@ -26,7 +26,7 @@ re-seating (``timetable_regular_first``), and only under its switch.
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 
 from core.models import ProgrammeRequirement, StudentCourse, TermSection
 from core.services.student_helpers import normalize_code
@@ -42,6 +42,8 @@ def regular_student_ids(
     scenario_id: int,
     demand_rows: Iterable[StudentCourseDemand],
     programs: Mapping[int, str],
+    *,
+    offered: Collection[str] | None = None,
 ) -> set[int]:
     """The ids of the scenario's regular students (see the module docstring).
 
@@ -49,6 +51,9 @@ def regular_student_ids(
     ``programs`` maps each student id to their programme (``Student.program``). A
     student with no own term, or whose programme has no plan courses at that term,
     cannot be shown to take their term and is not regular.
+
+    ``offered``: the courses that get sections, for whoever counts the sections before
+    there are any; without it, those the scenario has a section of.
     """
     own_term: dict[int, int] = {}
     requested: dict[int, set[str]] = defaultdict(set)
@@ -67,12 +72,13 @@ def regular_student_ids(
         programme_term__isnull=False,
     ).values_list("program", "course_code", "programme_term"):
         plan[(program, int(term))].add(_code(code))
-    offered = {
-        _code(code)
-        for code in TermSection.objects.filter(scenario_id=scenario_id).values_list(
-            "course_code", flat=True
+    if offered is None:
+        offered = set(
+            TermSection.objects.filter(scenario_id=scenario_id).values_list(
+                "course_code", flat=True
+            )
         )
-    }
+    timetabled = {_code(code) for code in offered}
     passed: dict[int, set[str]] = defaultdict(set)
     for student_id, code in StudentCourse.objects.filter(
         student_id__in=list(own_term), status=StudentCourse.Status.PASSED
@@ -84,6 +90,6 @@ def regular_student_ids(
         own = plan.get((student_programs[student_id], term))
         if not own:
             continue
-        if (own & offered) - passed[student_id] <= requested[student_id]:
+        if (own & timetabled) - passed[student_id] <= requested[student_id]:
             regular.add(student_id)
     return regular

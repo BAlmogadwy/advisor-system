@@ -728,6 +728,31 @@ test('a resolved elective names its slot and where its limit comes from', async 
   ));
 });
 
+test('each department\'s own sections and limit are said in the row, and the limits it stands between', async t => {
+  const its = (short, sections, max_per_section) => ({ department: short.replace('/', ''), short, sections, max_per_section, regular: 30, irregular: 0, away: 0, free: 0 });
+  const plan = [
+    planRow('GS112', { num_sections: 4, max_per_section: 20, limit_source: 'department', departments: [its('AI/DS', 0, 30), its('CS', 2, 20), its('IS', 2, 25)] }),
+    planRow('CS112', { num_sections: 2, max_per_section: 25, limit_source: 'draft', departments: [its('CS', 1, 25), its('IS', 1, 25)] }),
+    planRow('AI491', { limit_source: 'programme' }),
+  ];
+  const ui = await page(t, { program: 'AI', generate: () => answer(generated(plan)) });
+  ui.$('spGenerate').click();
+  await settle();
+  const said = [...ui.window.document.querySelectorAll('#spTable tbody tr')].map(row => ['.sp-c-sections', '.sp-c-max'].map(cell => {
+    const [count, ...lines] = [...row.querySelector(cell).childNodes].map(node => node.textContent);
+    return [count, ...lines];
+  }));
+  assert.deepEqual(said, [
+    // A department that opens none is not named, and its limit is no section's.
+    [['4', 'CS 2 × 20', 'IS 2 × 25'], ['20–25']],
+    [['2', 'CS 1 × 25', 'IS 1 × 25'], ['25', say('draft', 'مسودة')]],
+    [['1'], ['40', say('saved', 'محفوظ')]],
+  ]);
+  // The codes and numbers read from left to right on the Arabic page too.
+  const lines = [...ui.window.document.querySelectorAll('#spTable .sp-c-sections .sp-cell-sub')];
+  assert.ok(lines.length === 4 && lines.every(line => line.children.length === 1 && line.firstChild.localName === 'bdi'));
+});
+
 /* ── The real confirmation dialog: Enter on "Keep editing" never writes ── */
 
 test('Enter on "Keep editing" cancels a save: only the preview is sent, focus returns to Save', async t => {

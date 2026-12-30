@@ -10,7 +10,7 @@
 {% block content_fill %} data-fill="viewport"{% endblock %}
 
 {% block extra_css %}
-  <link href="{% static 'css/timetable-workspace.css' %}?v=39" rel="stylesheet">
+  <link href="{% static 'css/timetable-workspace.css' %}?v=40" rel="stylesheet">
   <link href="{% static 'css/timetable-meeting-policy.css' %}?v=4" rel="stylesheet">
   <link href="{% static 'css/timetable-own-time.css' %}?v=1" rel="stylesheet">
   <link href="{% static 'css/timetable-generate-times.css' %}?v=1" rel="stylesheet">
@@ -245,6 +245,7 @@ Issues tab, sections to place on the list's count, publish blockers on the Publi
       <label class="visually-hidden" for="twSectionSearch">{% if LANGUAGE_CODE == 'ar' %}تصفية الشعب المطلوبة{% else %}Filter required sections{% endif %}</label>
       <input type="search" class="tw-search" id="twSectionSearch" placeholder="{% if LANGUAGE_CODE == 'ar' %}تصفية المقررات…{% else %}Filter courses…{% endif %}">
       <button type="button" class="btn btn-sm btn-neutral" id="twAddCourse" data-tw-mutation>+ {% if LANGUAGE_CODE == 'ar' %}مقرر / شعبة{% else %}Course / section{% endif %}</button>
+      <button type="button" class="btn btn-sm btn-neutral" id="twDepartments" style="margin-block-start:4px" hidden>{% if LANGUAGE_CODE == 'ar' %}الأقسام{% else %}Departments{% endif %}</button>
     </div>
     {# The programmes' weekly meetings for this scenario's courses, drawn by the page only when a course has something to say. #}
     <div id="twMeetingSummary" style="max-height:30vh;overflow-y:auto;padding:6px 10px;border-bottom:1px solid var(--line);color:var(--t2);font-size:var(--text-xs)" hidden></div>
@@ -664,14 +665,15 @@ Issues tab, sections to place on the list's count, publish blockers on the Publi
 <script src="{% static 'js/timetable-slot-config.js' %}?v=6"></script>
 <script src="{% static 'js/timetable-section-teacher.js' %}?v=4"></script>
 <script src="{% static 'js/timetable-programme-mark.js' %}?v=3"></script>
-<script src="{% static 'js/timetable-said.js' %}?v=3"></script>
+<script src="{% static 'js/timetable-said.js' %}?v=4"></script>
 <script src="{% static 'js/timetable-room-choice.js' %}?v=2"></script>
 <script src="{% static 'js/timetable-hotspots.js' %}?v=1"></script>
-<script src="{% static 'js/timetable-course-editor.js' %}?v=5"></script>
+<script src="{% static 'js/timetable-course-editor.js' %}?v=6"></script>
+<script src="{% static 'js/timetable-departments.js' %}?v=1"></script>
 <script src="{% static 'js/timetable-lane-groups.js' %}?v=1"></script>
 <script src="{% static 'js/timetable-group-week.js' %}?v=3"></script>
 <script src="{% static 'js/timetable-own-time.js' %}?v=1"></script>
 <script src="{% static 'js/timetable-generate-times.js' %}?v=1"></script>
-<script src="{% static 'js/page-timetable-workspace.js' %}?v=100"></script>
+<script src="{% static 'js/page-timetable-workspace.js' %}?v=101"></script>
 <script src="{% static 'js/timetable-workspace-panes.js' %}?v=2"></script>
 {% endblock %}

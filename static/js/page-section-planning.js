@@ -1313,6 +1313,18 @@ const CARD_ROLE = ['mc-hide', 'mc-hide', 'mc-primary', 'mc-primary', 'mc-hide', 
 const PLAN_COLUMNS = CARD_ROLE.length;
 wireSortOnce($('spTable'));   // after the header is read: the copies start unsorted
 
+/* What each department opens of a course, "CS 2 × 20", when each opens the sections of its
+ * own students (programmes of several departments planned together). And the row's Max, with
+ * the highest of their limits where they differ: "20–25". */
+function departmentsHtml(row) {
+  const opened = (row.departments || []).filter(its => its.sections);
+  return opened.map(its => safeHtml`<div class="sp-cell-sub"><bdi>${its.short} ${its.sections} × ${its.max_per_section}</bdi></div>`);
+}
+function maxHtml(row) {
+  const most = Math.max(row.max_per_section, ...(row.departments || []).filter(its => its.sections).map(its => its.max_per_section));
+  return most > row.max_per_section ? safeHtml`<bdi>${row.max_per_section}–${most}</bdi>` : row.max_per_section;
+}
+
 /* ── Build table rows HTML from a plan array ── */
 function buildPlanRows(plan) {
   if (!plan.length) {
@@ -1345,8 +1357,8 @@ function buildPlanRows(plan) {
       [`${programTags}<span>${esc(courseName)}</span>`],
       [esc(row.credit_hours), 'text-center'],
       [`<strong>${esc(row.total_students)}</strong>`, 'text-center'],
-      [`<strong>${esc(row.num_sections)}</strong>`, 'text-center'],
-      [`${esc(row.max_per_section)}${source ? `<div class="sp-cell-sub sp-limit-src">${esc(source)}</div>` : ''}`, 'text-center'],
+      [safeHtml`<strong>${row.num_sections}</strong>${departmentsHtml(row)}`, 'text-center'],
+      [safeHtml`${maxHtml(row)}${source && safeHtml`<div class="sp-cell-sub sp-limit-src">${source}</div>`}`, 'text-center'],
       [esc(row.avg_per_section), 'text-center'],
       [`<div class="d-flex align-items-center gap-1">
           <div class="sp-fill-wrap"><div class="sp-fill ${fillCls}" style="width:${row.fill_percent}%"></div></div>

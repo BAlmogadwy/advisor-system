@@ -298,7 +298,7 @@
     return [said, ...lines].join(' ');
   }
 
-  function open({ scenarioId, published, viewOnly = '', budget, request, onSaved, reread = null, arabic = false, courseKey = '', returnFocus = null }) {
+  function open({ scenarioId, published, viewOnly = '', budget, request, onSaved, reread = null, arabic = false, courseKey = '', returnFocus = null, departments = [] }) {
     const t = words(arabic);
     // The weekly patterns there are (core/services/timetable_meeting_shape.py):
     // '' is the credit hours' standard pattern, the server's default.
@@ -368,6 +368,19 @@
     select.add(new Option(t('New course', 'مقرر جديد'), ''));
     budget.forEach(row => select.add(new Option(`${row.course_code} · ${row.course_name || row.course_key}`, row.course_key)));
     field(t('Course', 'المقرر'), select);
+
+    // A timetable whose sections have a department (the server says which ones,
+    // timetable-departments.js): the one that opens the new sections is chosen,
+    // never guessed.
+    let department = null;
+    if (departments?.length) {
+      department = document.createElement('select');
+      department.required = true;
+      department.add(new Option(t('Choose a department', 'اختر القسم'), ''));
+      departments.forEach(row => department.add(new Option(
+        `${iso(row.short)} · ${arabic ? row.name_ar : row.name}`, row.code)));
+      field(t('Department that opens the section', 'القسم الذي يفتح الشعبة'), department);
+    }
 
     // A course already in the plan: its weekly meetings now and, when its
     // credit hours allow another (meeting_pattern_choices), a choice saved on
@@ -595,6 +608,7 @@
         // default" is the server's default and is not sent, so a typed code
         // already in the plan only gains sections, as before.
         if (!select.value && pattern.value) body.meeting_pattern = pattern.value;
+        if (department) body.department = department.value;
         // A refusal is said in the dialog, in the server's words (a toast would
         // sit under the modal dialog): e.g. a typed code already in the plan
         // with other weekly meetings, which its own Save changes.

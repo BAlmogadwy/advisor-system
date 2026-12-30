@@ -1486,6 +1486,49 @@ class ScenarioSectionCapacity(models.Model):
         return f"SSC({self.scenario_id}/{self.course_key} {self.section_label}={self.max_students})"
 
 
+class ScenarioSectionHome(models.Model):
+    """The department that opened ONE section of a timetable of several departments.
+
+    A real engine input: the seating gives a department's own students its seats
+    first. Written when the sections are counted (Generate, "Add section") by
+    ``core.services.section_home_plan``. A section without a row is of no
+    department: anybody may take its seats.
+
+    Keyed by the section's course and number, never by its row, as its limit is
+    (``ScenarioSectionCapacity``). A row whose section does not exist is inert.
+    """
+
+    scenario = models.ForeignKey(
+        TimetableScenario,
+        on_delete=models.CASCADE,
+        related_name="section_homes",
+    )
+    #: The section's ``course_key`` (its code when it has none), as placed.
+    course_key = models.TextField()
+    #: The section's number (``TermSection.section``), as placed.
+    section_label = models.TextField()
+    department = models.ForeignKey(
+        "Department",
+        on_delete=models.PROTECT,
+        related_name="timetable_sections",
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "scenario_section_homes"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["scenario", "course_key", "section_label"],
+                name="ux_ssh_scenario_course_section",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return (
+            f"SSH({self.scenario_id}/{self.course_key} {self.section_label}@{self.department_id})"
+        )
+
+
 class TimeSlotTemplate(models.Model):
     """Class times saved under a name, to generate a timetable with them again.
 

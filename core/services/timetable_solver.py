@@ -1301,7 +1301,9 @@ def persist_solver_result(board_id: int, result: dict) -> dict:
     }
 
     from core.services.course_instructor_assignment import apply_primary_instructor
+    from core.services.section_home_plan import chairs_by_section
 
+    chairs = chairs_by_section(scenario.id)
     for p in result["placements"]:
         code = p["course_code"]
         display_code = p.get("display_code", code)
@@ -1317,7 +1319,7 @@ def persist_solver_result(board_id: int, result: dict) -> dict:
                 "course_number": display_code,
                 "course_name": p.get("course_name")
                 or (budget.course_name if budget else display_code),
-                "available_capacity": cap,
+                "available_capacity": chairs.get((code, p["section"]), cap),
                 "source_tag": AUTO_SECTION_SOURCE_TAG,
             },
         )
