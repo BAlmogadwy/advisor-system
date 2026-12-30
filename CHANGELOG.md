@@ -13,6 +13,10 @@ and how each change was checked. How a change gets online is in
   changed row by row, and is there the next time, for everybody who makes timetables. Only the
   person who saved a list, or a person with the college settings, changes or deletes it; a
   timetable already made with it never changes. Migration `0104` (three columns, one rule).
+- **A course is placed on one board only.** Generate put a course on the board of its own term,
+  and a second time on an earlier board when most of its students were there. The same section
+  then had classes at two times of the week. A timetable that is saved already stays as it is;
+  a full rebuild puts it right.
 
 ## 29 December 2026
 

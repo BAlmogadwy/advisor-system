@@ -23,6 +23,7 @@ assignment are frozen upstream. See `docs/` cohort briefing for input shape.
 | H4 | **Blocked slots** | Scenario `blocked_slots` cells are never used | `blocked_slot_keys()` in `timetable_validation.py` |
 | H5 | **Prayer compliance** | No lecture starts in **11:30–12:59**, no lab in **11:10–12:59**. NOT enforced in code — holds only by curated grid construction (the earlier grid validator was unused and removed) | `DEFAULT_SLOTS` / `DEFAULT_LAB_SLOTS` (curated start times) |
 | H6 | **Locked placements** | `is_locked` placements' days/times are never moved and the rows are never deleted; their rooms may be reassigned | gated by `TIMETABLE_ENFORCE_LOCKS` (default **true**) |
+| H6a | **One board per course** | The board of a course's own term places the course (Generate makes one board per term). Another term's board places it only when no board of the scenario has that term, and then the one with most of its students: placed twice, a section would meet at two times of the week | the cross-term step of `auto_place_board`, `timetable_autoplace.py` |
 
 ### 1.2 Resource exclusivity
 
