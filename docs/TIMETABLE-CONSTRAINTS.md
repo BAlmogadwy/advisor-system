@@ -173,7 +173,9 @@ the sections of its own students. `core/services/section_homes.py` holds the rul
   with nothing added for late students. Any other asks as before (H12).
 - **Section Planning counts the same way,** so it shows the sections that Generate
   makes. Only the electives that a slot stands for may differ, as they do for one
-  department.
+  department. With no programme on screen its list of limits names what each department
+  declares, where that differs; a number typed there holds for all of them. The list is for
+  men and women alike, so it does not know the largest lab: the plan below it does.
 - **By hand.** A new section says which department opens it, and gets that department's
   own limit. A section taken off the timetable stays its department's: a new one never takes
   its name. The Departments window lists

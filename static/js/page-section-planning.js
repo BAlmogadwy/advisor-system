@@ -254,8 +254,10 @@ function latinDigits(text) {
 /* The limit a row starts from. With programmes on screen: their saved limit
  * when every programme that teaches the course agrees, "mixed" otherwise.
  * With none: the lowest limit any programme declares, which is what Generate
- * applies to every student (nothing can be saved or removed from there). */
+ * applies to every student (nothing can be saved or removed from there); "mixed"
+ * where each department has its own. */
 function savedLimitOf(course) {
+  if (course.limit_scope === 'by_department') return { value: null, mixed: true, any: false, lowest: false };
   if (course.limit_scope === 'lowest_declared') {
     const value = Number.isInteger(course.programme_max) ? course.programme_max : null;
     return { value, mixed: false, any: false, lowest: value != null };
@@ -316,7 +318,7 @@ function renderAdvancedTable(courses) {
     const code = esc(c.course_code);
     const dispVal = saved.value != null ? saved.value : '';
     const placeholder = saved.mixed ? TL.mixed : c.default_max;
-    const lowestNote = saved.lowest ? `<span class="sp-cell-sub sp-adv-src">${esc(TL.lowest)}</span>` : '';
+    const own = Object.entries(c.department_limits || {}).map(([name, limit]) => `${name}\u00a0${limit}`).join(' · ');
     return `<tr data-code="${code}" data-saved="${saved.value ?? ''}" data-mixed="${saved.mixed ? '1' : ''}">
     <td><span class="cr-id">${code}</span></td>
     <td>${esc(c.department)}</td>
@@ -328,7 +330,9 @@ function renderAdvancedTable(courses) {
         value="${esc(dispVal)}"
         placeholder="${esc(placeholder)}"
         aria-label="${esc(TL.limitAria(c.course_code))}"
-        data-code="${code}" data-default="${esc(c.default_max)}">${lowestNote}
+        data-code="${code}" data-default="${esc(c.default_max)}">${own
+          ? `<span class="sp-cell-sub sp-adv-src"><bdi>${esc(own)}</bdi></span>`
+          : saved.lowest ? `<span class="sp-cell-sub sp-adv-src">${esc(TL.lowest)}</span>` : ''}
       <span class="sp-adv-state" aria-live="polite"></span></td>
     <td class="text-center"${EVERY_PROGRAMME ? '' : ' hidden'}><label class="sp-adv-all"><input type="checkbox" class="adv-all"
         aria-label="${esc(TL.allAria(c.course_code))}"><span aria-hidden="true">${esc(TL.allProgs)}</span></label></td>

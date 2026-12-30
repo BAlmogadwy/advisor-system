@@ -1284,8 +1284,8 @@ def _score_option(
                 instructor_spread += slot_density.get(m["start"], 0) * 2
 
     # ── (5) Time consistency across days ──────────────────────────────
-    # Zero if all meetings share the same class time; +1 for each additional
-    # one. (A lab has the place of its lectures' time, ``hour_idx``.)
+    # Zero if all meetings have the same place in their list of class times; +1
+    # for each additional one. (A lab with ``hour_idx``: its lectures' place.)
     slot_indices = [m.get("hour_idx", m["slot_idx"]) for m in option]
     time_variance = len(set(slot_indices)) - 1
 

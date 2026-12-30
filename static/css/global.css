@@ -10323,7 +10323,7 @@ html[data-theme="dark"] .btn-export {
     .sp-adv-table th { font-size: var(--text-micro); text-transform: uppercase; letter-spacing: .04em; color: var(--t3); font-weight: 700; font-family: var(--font-mono); padding: 5px 8px; border-bottom: 1.5px solid var(--t5); text-align: start; white-space: nowrap; }
     .sp-adv-table td { padding: 4px 8px; border-bottom: 1px solid var(--t5); vertical-align: middle; }
     .sp-adv-table tr:hover { background: color-mix(in srgb, var(--teal) 3%, transparent); }
-    .sp-adv-table .adv-input { width: 60px; text-align: center; padding: 2px 4px; font-size: var(--text-sm); }
+    .sp-adv-table .adv-input { width: 76px; text-align: center; padding: 2px 4px; font-size: var(--text-sm); }
     .sp-adv-table .adv-input:not(:placeholder-shown) { border-color: var(--teal); background: color-mix(in srgb, var(--teal) 4%, transparent); font-weight: 700; }
     .sp-adv-table .adv-default { color: var(--t3); font-size: var(--text-xs); }
     .sp-adv-wrap { max-height: 400px; overflow-y: auto; border: var(--border-subtle); border-radius: var(--radius); padding: 0; }
@@ -10346,6 +10346,7 @@ html[data-theme="dark"] .btn-export {
     .sp-limit-review { margin-top: 8px; }
     /* A line under a cell's value (where a limit comes from) */
     .sp-cell-sub { font-size: var(--text-xs); color: var(--t3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .sp-adv-src bdi { white-space: normal; }
     /* A resolved elective names the slot it fills */
     .sp-slot { font-size: var(--text-xs); color: var(--t3); white-space: nowrap; }
     .sp-adv-table tr.sp-adv-sub td { font-size: var(--text-xs); padding-inline-start: 24px; color: var(--t2); border-bottom-style: dashed; }

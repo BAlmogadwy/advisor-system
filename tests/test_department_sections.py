@@ -1013,6 +1013,36 @@ def test_ds7d_any_other_timetable_answers_as_before(college, owner):
     assert report.json() == {"ok": True, "departments": None}
 
 
+def test_ds7d2_the_limits_of_section_planning_are_each_departments(college, switched_on, owner):
+    """With no programme on screen the page starts from the limit that the plan applies.
+    Mutations: the lowest of all, whoever teaches the course; a department that does not
+    teach it is asked too; a department without a limit of its own is left out."""
+
+    def shown() -> dict[str, tuple]:
+        answer = owner.get("/ops/section-planning/courses/").json()["courses"]
+        return {
+            c["course_code"]: (c["limit_scope"], c["programme_max"], c.get("department_limits"))
+            for c in answer
+        }
+
+    assert shown() == {
+        "GS112": ("by_department", 20, {"CS": 20, "IS": 25}),
+        "CS112": ("by_department", 20, {"CS": 40, "IS": 20}),
+        "IS201": ("lowest_declared", None, None),
+    }
+    of_cs = ProgrammeRequirement.objects.filter(program="CS")
+    of_cs.filter(course_code="GS112").update(max_capacity=None)  # by the rule: 50
+    of_cs.filter(course_code="CS112").update(max_capacity=20)  # as IS
+    ProgrammeRequirement.objects.filter(course_code="IS201").update(max_capacity=30)  # IS alone
+    assert shown() == {
+        "GS112": ("by_department", 25, {"CS": 50, "IS": 25}),
+        "CS112": ("lowest_declared", 20, None),
+        "IS201": ("lowest_declared", 30, None),
+    }
+    switched_on.TIMETABLE_DEPARTMENT_SECTIONS = False
+    assert shown()["GS112"] == ("lowest_declared", 25, None)
+
+
 def test_ds7e_the_report_has_its_address(college, switched_on, owner):
     scenario = build()
     url = f"/ops/tw/scenarios/{scenario.pk}/departments/"

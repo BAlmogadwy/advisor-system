@@ -112,9 +112,13 @@ def test_grids_of_the_same_times_give_the_same_weeks_as_before(pattern, blocked)
 
 @pytest.mark.parametrize("blocked", [(), (("THU", "09:00"), ("THU", "10:45"), ("TUE", "10:50"))])
 @pytest.mark.parametrize("pattern", [[75, 75, 100], [100, 100], [75]])
-def test_without_the_rule_a_lab_keeps_its_place_in_the_list(rule_on, pattern, blocked) -> None:
-    """Every week, its order and its keys, with the class times of a new timetable too."""
-    rule_on.TIMETABLE_SAME_TIME_TEACHERS = False
+@pytest.mark.parametrize(
+    "off", ["TIMETABLE_SAME_TIME_TEACHERS", "TIMETABLE_PR4_INSTRUCTOR_CLASH_ENABLED"]
+)
+def test_without_the_rule_a_lab_keeps_its_place_in_the_list(rule_on, off, pattern, blocked) -> None:
+    """Every week, its order and its keys, with the class times of a new timetable too. The
+    rule is off as well while a switch it needs is off."""
+    setattr(rule_on, off, False)
     labs = [slot for slot in DEFAULT_LAB_SLOTS if not slot.get("online_only")]
     shut = [{"day": day, "start": start} for day, start in blocked]
     made = _generate_meeting_options(pattern, DEFAULT_SLOTS, DEFAULT_LAB_SLOTS, shut)

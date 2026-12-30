@@ -3337,7 +3337,8 @@ def preview_planned_section_slot_candidates(
         critical = sum(int(row.get("critical_count") or 0) for row in slot_scores)
         warning = sum(int(row.get("warning_count") or 0) for row in slot_scores)
         affected = sum(int(row.get("student_affected_count") or 0) for row in slot_scores)
-        # One class time all week: a lab counts at its lectures' one (``hour_idx``).
+        # One place in the list of class times all week; a lab with ``hour_idx`` counts
+        # at the place of its lectures' time.
         hours = {row.get("hour_idx", row.get("slot_idx")) or 0 for row in option}
         slot_index_penalty = 25 * max(0, len(hours) - 1)
         day_spacing_penalty = spacing_penalty(option)

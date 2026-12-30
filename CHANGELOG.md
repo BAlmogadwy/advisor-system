@@ -41,7 +41,8 @@ and how each change was checked. How a change gets online is in
   half a section on, one more opens at home. A section's own students get its seats first. The
   boards and lists show the department of a section, the new window "Departments" adds up the
   sections and seats of each one and says where a limit a few seats higher saves a section, and
-  Section Planning counts the same way. Nothing on the site changes until
+  Section Planning counts the same way: with no programme chosen, its list of limits names
+  each department's own where they differ. Nothing on the site changes until
   `TIMETABLE_DEPARTMENT_SECTIONS` is set, which needs the switch above. Migration `0105` (one new
   table). The rule is in [docs/TIMETABLE-CONSTRAINTS.md](docs/TIMETABLE-CONSTRAINTS.md), section 1.6.
 - **A head of department works in a timetable of several departments. Switched off** with the change

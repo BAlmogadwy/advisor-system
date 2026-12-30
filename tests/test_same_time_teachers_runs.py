@@ -99,13 +99,32 @@ def test_the_english_repair_after_a_build_knows_who_holds_a_section(rule_on, mon
     asked: list = []
     monkeypatch.setattr(
         repair,
-        "repair_english_access",
+        "_repair_english_access",
         lambda *_args, **_kwargs: asked.append(th.holders_in_force()) or {"ran": False},
     )
     rule_on.TIMETABLE_ENGLISH_ACCESS_RULE = True
     sc, *_ = _five_sections()
     repair.enforce_english_access_after_build(sc.id, {})
     assert [held.scenario_id for held in asked] == [sc.id]
+
+
+def test_a_build_stands_when_the_english_repair_cannot_read_the_teachers(
+    rule_on, monkeypatch
+) -> None:
+    """The pass is optional: it says that it failed, and the build does not fail with it.
+    Mutation: open ``board_holders_scope`` outside the pass's own ``try``."""
+    from core.services import timetable_english_access_repair as repair
+
+    def broken(*_args, **_kwargs):
+        raise RuntimeError("no teachers")
+
+    rule_on.TIMETABLE_ENGLISH_ACCESS_RULE = True
+    sc, *_ = _five_sections()
+    monkeypatch.setattr(sta, "load_assignment", broken)
+    result: dict = {}
+    report = repair.enforce_english_access_after_build(sc.id, result)
+    assert (report["stop_reason"], report["error"]) == ("error", "RuntimeError: no teachers")
+    assert result == {"english_access_repair": report}
 
 
 def _rows(sc) -> list[tuple]:
