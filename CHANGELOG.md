@@ -14,9 +14,9 @@ and how each change was checked. How a change gets online is in
   person who saved a list, or a person with the college settings, changes or deletes it; a
   timetable already made with it never changes. Migration `0104` (three columns, one rule).
 - **The student groups of a very large timetable.** A timetable of eight programmes at once had
-  no student groups: the Excel per plan and the boards said that none were found in the time
-  allowed. Such a timetable is now worked out one group after another. Every timetable that had
-  its groups keeps exactly the same ones.
+  no student groups (#474): the boards said that they could not be chosen, and the Excel per plan
+  packed its sheets by time. Such a timetable is now worked out one group after another. Every
+  timetable that had its groups keeps exactly the same ones.
 
 ## 29 December 2026
 

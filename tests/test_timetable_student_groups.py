@@ -609,6 +609,33 @@ def test_without_the_solver_an_elective_that_clashes_keeps_its_groups(
     assert held == elective_shares(level, groups)
 
 
+@pytest.mark.parametrize(
+    ("s1", "s2"),
+    [
+        (("SUN 10:00-11:00", "DS"), ("SUN 15:00-16:00", "AI")),  # its own, before no waiting
+        (("SUN 15:00-16:00", ""), ("SUN 10:00-11:00", "")),  # the least waiting
+    ],
+)
+def test_without_the_solver_marks_come_before_waiting(no_solver, s1, s2) -> None:
+    table = Table()
+    table.add("A", "S1", "SUN 09:00-10:00")
+    for label, (time, mark) in (("S1", s1), ("S2", s2)):
+        table.add("B", label, time, mark=mark)
+    assert _one_week(table, A=20, B=20)["B"] == "S2"
+
+
+def test_without_the_solver_the_level_with_the_fewest_weeks_chooses_first(no_solver) -> None:
+    table = Table()
+    for section in (1, 2):
+        table.add("GS112", f"S{section}", _hour(section), limit=20)
+        table.add("AI101", f"S{section}", _hour(10 + section), limit=20)
+    plan = plan_groups(
+        [_level("AI", 2, 20, GS112=20, AI101=20), _level("DS", 2, 20, GS112=20)], table.sections
+    )
+    assert table.groups(plan, "DS", 2) == [{"GS112": "S1"}]
+    assert table.groups(plan, "AI", 2)[0]["GS112"] == "S2"
+
+
 def test_without_the_solver_programmes_go_around_each_others_students(no_solver) -> None:
     """Eight programmes at once found no groups in the time allowed (online, 2026-12-30),
     and neither the Excel nor the boards could be made. GS112 S1, the one with no waiting,

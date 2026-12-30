@@ -16,7 +16,8 @@ NOT the seated students. They show what the level's REGULAR students
   Electives stand for each other: when half the level takes DS482 and half DS484,
   half the groups hold each.
 * **Which sections go together.** All the groups of the timetable are chosen at
-  once (:func:`choose_weeks`), because programmes share sections. In order: no
+  once (:func:`choose_weeks`), because programmes share sections; one after another
+  only where the solver finds nothing in its budget (:func:`_group_by_group`). In order: no
   section gets more students than it holds; no group has two classes at one
   time; a section marked mainly for a programme goes to that programme's groups;
   every section is used if it can be; and the weeks have the least waiting and
