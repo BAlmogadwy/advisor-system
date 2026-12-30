@@ -35,11 +35,13 @@ from __future__ import annotations
 
 import logging
 from collections import Counter, defaultdict
+from itertools import chain
 from time import perf_counter
 from typing import TYPE_CHECKING, Any
 
 from core.models import SectionPlacement, TimetableScenario
 from core.services.board_ownership import external_shared_section_ids
+from core.services.section_home_report import department_of_each_section
 from core.services.timetable_assignment_models import SectionState
 from core.services.timetable_autoplace import WEEKDAYS
 from core.services.timetable_flags import is_tiered_objective_enabled
@@ -112,7 +114,8 @@ def suggest_moves(
     A row is a move: the meeting (``placement_id``, its section and board),
     ``from`` and ``to`` (day, start, end), ``locked``, ``after`` (the counts
     after it, as ``before``), ``change`` (after minus before), ``goals`` and
-    the slot ``verdict`` the Move dialog shows for it.
+    the slot ``verdict`` the Move dialog shows for it; in a timetable of several
+    departments also the section's ``department``.
 
     ``coverage``: the ``meetings`` that were candidates, the ``moves`` made of
     them, how many ``may_improve`` (left by the bound and dominance), were
@@ -178,6 +181,9 @@ def _suggest(scenario_id: int, *, keep: int, time_limit: float) -> dict[str, Any
         }
         for name, lists in found["groups"].items()
     }
+    if departments := department_of_each_section(scenario_id):
+        for row in chain.from_iterable(chain(*lists.values()) for lists in groups.values()):
+            row["department"] = departments.get((row["course_key"], row["section"]))
     coverage.update(
         may_improve=found["may_improve"],
         checked=found["checked"],

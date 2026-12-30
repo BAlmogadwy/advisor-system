@@ -96,7 +96,15 @@ from core.services.access import guards
 from core.services.access.catalogue import ELECTIVES_EDIT, TIMETABLE_EDIT, TIMETABLE_VIEW
 from core.services.access.gate import passed
 from core.services.access.resolver import access_of, enabled
-from core.services.access.targets import codes_of, new_side, scenario_areas
+from core.services.access.targets import (
+    Place,
+    codes_of,
+    department_of,
+    new_side,
+    planned_of,
+    scenario_areas,
+    scenario_places,
+)
 from core.services.access.targets import timetable as timetable_area
 from core.services.audit import log_audit_event
 from core.services.board_ownership import external_shared_section_ids
@@ -352,7 +360,8 @@ def _covered_scenarios(request: HttpRequest) -> list[int]:
 
 
 def _with_access(request: HttpRequest, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Each timetable with what the person may do in it. One they cover only partly
+    """Each timetable with what the person may do in it. One of several departments says
+    whose sections they may change (``edit_departments``). One they cover only partly
     keeps its name, and opens on its own page (``timetable_part_page``); one they do
     not cover at all is left out."""
     if not enabled():
@@ -360,14 +369,18 @@ def _with_access(request: HttpRequest, rows: list[dict[str, Any]]) -> list[dict[
     mine = access_of(request.user)
     looked_at = guards.place_of(request)
     if looked_at is not None and len(rows) == 1:
-        areas = {rows[0]["id"]: looked_at.pairs}
+        places = {rows[0]["id"]: looked_at}
     else:
-        areas = scenario_areas([row["id"] for row in rows])
+        places = scenario_places([row["id"] for row in rows])
     shown = []
     for row in rows:
-        area = areas.get(row["id"], frozenset())
+        place = places.get(row["id"], Place())
+        area = place.pairs
         if mine.covers(TIMETABLE_VIEW, area):
             shown.append({**row, "can_edit": mine.covers(TIMETABLE_EDIT, area)})
+        elif mine.covers_one(TIMETABLE_VIEW, place.parts.values()):
+            own = [code for code, one in place.parts.items() if mine.covers(TIMETABLE_EDIT, one)]
+            shown.append({**row, "can_edit": False, "edit_departments": own})
         elif mine.touches(TIMETABLE_VIEW, area):
             shown.append(
                 {
@@ -755,8 +768,10 @@ def _workspace_page_scope(request: HttpRequest) -> dict[str, str]:
         TimetableScenario.objects.filter(pk=scenario_id).values("academic_year", "term").first()
     )
     if scenario and enabled():
-        area = scenario_areas([scenario_id]).get(scenario_id, frozenset())
-        if not access_of(request.user).covers(TIMETABLE_VIEW, area):
+        mine, place = access_of(request.user), timetable_area(scenario_id)
+        if not mine.covers(TIMETABLE_VIEW, place.pairs) and not mine.covers_one(
+            TIMETABLE_VIEW, place.parts.values()
+        ):
             return scope
     if scenario:
         scope.update(
@@ -1282,7 +1297,7 @@ def tw_scenario_budget_view(request: HttpRequest, scenario_id: int) -> JsonRespo
         except (TypeError, ValueError) as exc:
             return _err(str(exc), code="VALIDATION_BUDGET")
         if departments:
-            opened_for = str(payload.get("department") or "").strip().upper()
+            opened_for = department_of(payload)
             if opened_for not in {row["code"] for row in departments}:
                 return _err(
                     "Choose the department that opens the section.", code="VALIDATION_DEPARTMENT"
@@ -2445,18 +2460,25 @@ def tw_scenario_export_per_plan_view(request: HttpRequest, scenario_id: int) -> 
 @login_required(login_url="login")
 @require_GET
 def tw_scenario_student_blockers_view(request: HttpRequest, scenario_id: int) -> JsonResponse:
-    """Return actual student blockers grouped by course for the inspector."""
+    """Return actual student blockers grouped by course for the inspector.
+
+    Somebody of one department of a timetable of several reads how many, and no student.
+    """
     deny = _require_general_advisor(request)
     if deny:
         return deny
     if not TimetableScenario.objects.filter(id=scenario_id).exists():
         return _err("Scenario not found", code="NOT_FOUND", status=404)
     try:
-        return _ok(build_scenario_student_blockers(scenario_id))
+        blockers = build_scenario_student_blockers(scenario_id)
     except IncompletePolicyPattern as exc:
         # Seating needs every section's meetings; one English section has no
         # one complete pattern, so the blockers cannot be counted honestly.
         return _incomplete_english_refusal(request, exc, what="student_blockers")
+    if not guards.sees_students(request):
+        for course in blockers["courses"]:
+            course["sample_students"] = []
+    return _ok(blockers)
 
 
 @login_required(login_url="login")
@@ -2693,6 +2715,8 @@ def tw_board_conflicts_view(request: HttpRequest, board_id: int) -> JsonResponse
 
     Includes time-slot overlaps, instructor clashes, room clashes, the
     student impact count, and cross-board conflicts involving this board.
+    Somebody of one department of a timetable of several reads how many
+    students each one has, and no student.
     """
     deny = _require_general_advisor(request)
     if deny:
@@ -2709,6 +2733,13 @@ def tw_board_conflicts_view(request: HttpRequest, board_id: int) -> JsonResponse
         for c in detect_cross_board_conflicts(board.scenario_id)
         if c["board_a_id"] == board_id or c["board_b_id"] == board_id
     ]
+    if not guards.sees_students(request):
+        for overlap in student_impact["overlap_details"]:
+            overlap["students"] = []
+        for clash in cross_board:
+            for listed in ("affected_student_ids", "affected_student_ids_sample"):
+                clash[listed] = []
+            clash["affected_students"] = []
 
     return _ok(
         {
@@ -2789,6 +2820,7 @@ def tw_board_unplaced_view(request: HttpRequest, board_id: int) -> JsonResponse:
     )
 
     search = request.GET.get("search", "").strip().upper()
+    departments = department_of_each_section(board.scenario_id)
 
     unplaced = []
     for ts in all_sections:
@@ -2827,6 +2859,8 @@ def tw_board_unplaced_view(request: HttpRequest, board_id: int) -> JsonResponse:
                 "meetings": meetings,
             }
         )
+        if departments:
+            unplaced[-1]["department"] = departments.get(section_capacity_key(ts))
 
     return _ok({"unplaced": unplaced, "count": len(unplaced)})
 
@@ -2905,10 +2939,8 @@ def tw_placement_create_planned_view(request: HttpRequest) -> JsonResponse:
         return err
 
     board_id = payload.get("board_id")
-    course_code = str(payload.get("course_code", "")).strip().upper()
-    course_key = str(payload.get("course_key") or course_code).strip().upper()
+    course_code, course_key, section_label = planned_of(payload)
     course_name = str(payload.get("course_name") or course_code).strip()
-    section_label = str(payload.get("section_label", "")).strip().upper()
     day = str(payload.get("day", "")).strip().upper()
     start_time = str(payload.get("start_time", "")).strip()
     end_time = str(payload.get("end_time", "")).strip()

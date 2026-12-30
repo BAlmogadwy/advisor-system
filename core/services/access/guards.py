@@ -14,6 +14,7 @@ from django.http import HttpRequest, HttpResponse
 
 from core.models import Student
 from core.services.access import refusals
+from core.services.access.catalogue import TIMETABLE_STUDENTS
 from core.services.access.gate import refuse, state_of
 from core.services.access.resolver import Access, Pair, access_of, pairs_of
 from core.services.access.targets import Place
@@ -124,6 +125,15 @@ def place_of(request: HttpRequest) -> Place | None:
     """What the gate followed this address to; None where the page looks for itself."""
     state = state_of(request)
     return state.place if state is not None else None
+
+
+def sees_students(request: HttpRequest) -> bool:
+    """Whether this timetable's answer may name its students. Somebody of one department
+    of a timetable of several sees the timetable, and no other department's students."""
+    place = place_of(request)
+    if place is None or not place.parts:
+        return True
+    return access(request).covers(TIMETABLE_STUDENTS, place.pairs)
 
 
 def partial_built(request: HttpRequest) -> None:

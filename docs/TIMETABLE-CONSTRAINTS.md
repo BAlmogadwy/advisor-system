@@ -170,6 +170,14 @@ the sections of its own students. `core/services/section_homes.py` holds the rul
   department, and what a person may want to change: a limit a few seats higher that
   saves a section, a section for 5 students or fewer, a limit above the largest lab, more
   students than seats.
+- **Who may change what** (with the roles on, `core/services/access/`). Whoever has a role
+  in one of the departments sees the whole timetable: how many students, never which ones
+  (`part=True` in `routes.py`). Who builds the timetables of that department changes
+  its sections there: time, room, lock, limit, place, remove, one more section. A change of
+  two sections needs both to be of departments of one role. The rest is of the whole
+  timetable and stays with a superuser: Generate, Optimise, Repair, copying, publishing, the
+  class times, blocked times, the boards and the weekly meetings of a course. So does a
+  section without a department. The pages hold the same back and say why.
 - **Students are never locked to a department,** and no teacher belongs to one: a
   teacher's limits (H7, H8) are counted over all sections, as before.
 - **Turned off again,** a timetable built with it keeps its sections and their limits;

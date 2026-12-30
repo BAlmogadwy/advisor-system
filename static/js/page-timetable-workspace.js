@@ -248,9 +248,9 @@ function activateListRow(cell) {
     return;
   }
   if (typeof cell._twEnglish === 'function') {
-    if (!workspaceCanEdit()) {
+    if (!workspaceCanEdit(cell._twSection)) {
       announceBoard(TW.scenario?.status === 'published' ? REFUSAL.published
-        : viewOnlyScenario() ? REFUSAL.viewOnly : REFUSAL.busy);
+        : viewOnlyScenario(cell._twSection) ? REFUSAL.viewOnly : REFUSAL.busy);
       return;
     }
     // Back on the list after the chooser, unless the user went elsewhere.
@@ -279,7 +279,7 @@ function activateListRow(cell) {
    whatever answers to that key when it closes. */
 const REFUSAL = {
   published: IS_AR ? 'هذا السيناريو منشور ولا يمكن تعديله.' : 'This scenario is published and read-only.',
-  viewOnly: globalThis.TimetableAccess?.viewOnlyWords() || '',
+  get viewOnly() { return globalThis.TimetableAccess?.viewOnlyWords(TW.scenario) || ''; },
   loading: IS_AR ? 'اللوحة ما زالت قيد التحميل.' : 'The board is still loading.',
   job: IS_AR ? 'مهمة المخطِّط قيد التشغيل؛ يمكن التعديل بعد انتهائها.' : 'A planner job is running; edits wait until it ends.',
   busy: IS_AR ? 'انتظر انتهاء العملية الحالية.' : 'Wait for the current operation to finish.',
@@ -341,7 +341,7 @@ const drawnMeetings = () => [...TW.placements, ...TW.away.values()];
 function cardActionRefusal(kind, p) {
   let code = '';
   if (TW.scenario?.status === 'published') code = 'published';
-  else if (viewOnlyScenario()) code = 'viewOnly';
+  else if (viewOnlyScenario(p)) code = 'viewOnly';
   else if (!TW.boardId || TW.loadedBoardId !== TW.boardId) code = 'loading';
   else if (ACTIVE_PLANNER_STATUSES.has(TW.plannerJob?.status)) code = 'job';
   // A Shared section drawn in a programme lane for reference (With Shared):
@@ -412,9 +412,9 @@ function resolveOrigin(origin) {
 /* Why the page cannot write now, in the gate's words (a key of REFUSAL), or ''. */
 function writeHold() {
   if (TW.scenario?.status === 'published') return 'published';
-  if (viewOnlyScenario()) return 'viewOnly';
+  if (viewOnlyScenario(OWN_SECTIONS)) return 'viewOnly';
   if (ACTIVE_PLANNER_STATUSES.has(TW.plannerJob?.status)) return 'job';
-  return workspaceCanEdit() ? '' : 'busy';
+  return workspaceCanEdit(OWN_SECTIONS) ? '' : 'busy';
 }
 
 /* A dialog's commit (contract C): {data}, or {code, status, error} for
@@ -553,18 +553,23 @@ function workspaceBusy() {
   return Boolean(TW_ACTIVITY.owner || TW_ACTIVITY.writes || TW_ACTIVITY.adapterPending
     || TW_ACTIVITY.refresh || TW_ACTIVITY.loading || TW_ACTIVITY.boardLoading || ACTIVE_PLANNER_STATUSES.has(TW.plannerJob?.status));
 }
-function viewOnlyScenario() {
-  return Boolean(globalThis.TimetableAccess?.viewOnly(TW.scenario));
+/* May this person change the timetable or, with a class or a section to place, that one?
+   A head of department may change their own sections in a timetable of several
+   departments: OWN_SECTIONS asks for any of them. */
+const OWN_SECTIONS = globalThis.TimetableAccess?.OWN;
+function viewOnlyScenario(section) {
+  return Boolean(globalThis.TimetableAccess?.viewOnly(TW.scenario, section));
 }
-function workspaceCanEdit() {
-  return Boolean(TW.scenarioId && TW.scenario?.status !== 'published' && !viewOnlyScenario() && !workspaceBusy());
+function workspaceCanEdit(section) {
+  return Boolean(TW.scenarioId && TW.scenario?.status !== 'published' && !viewOnlyScenario(section) && !workspaceBusy());
 }
 function syncWorkspaceControls() {
   const busy = workspaceBusy();
   TW.busy = busy;
   const editable = workspaceCanEdit();
+  const sections = workspaceCanEdit(OWN_SECTIONS);
   if ($('twCopyScenario')) $('twCopyScenario').disabled = !TW.scenarioId || !TW.scenario || busy || viewOnlyScenario();
-  if ($('twViewOnly')) $('twViewOnly').hidden = !viewOnlyScenario();
+  globalThis.TimetableAccess?.mark($('twViewOnly'), TW.scenario);
   // Suggest moves is a read, so it stays open on a published scenario. Its
   // menu's caret does too; the optimiser runs in that menu (.tw-opt-item,
   // below) and the Optimise button itself still need an editable scenario.
@@ -583,12 +588,15 @@ function syncWorkspaceControls() {
   if (TW.blockMode && (!TW.scenarioId || TW.scenario?.status === 'published' || viewOnlyScenario())) setBlockMode(false, { redraw: false });
   // Nor are there hover block toggles then: the ones drawn go (addBlockToggle).
   if (!blockTogglesDrawn()) document.querySelectorAll('#twGrid .tw-block-toggle').forEach(toggle => toggle.remove());
-  if ($('twUndo')) $('twUndo').disabled = !editable || !TW.undoStack.length;
-  if ($('twRedo')) $('twRedo').disabled = !editable || !TW.redoStack.length;
+  if ($('twUndo')) $('twUndo').disabled = !sections || !TW.undoStack.length;
+  if ($('twRedo')) $('twRedo').disabled = !sections || !TW.redoStack.length;
   // `data-tw-hold`: a control that is off for its own reason as well (a
-  // save in flight, a section another scenario owns) stays off.
-  document.querySelectorAll('.tw-opt-item, [data-tw-mutation]').forEach(el => { el.disabled = !editable || el.hasAttribute('data-tw-hold'); });
-  document.querySelectorAll('[data-tw-draggable]').forEach(el => { el.draggable = editable && el.dataset.twMovable !== 'false' && !el.classList.contains('locked'); });
+  // save in flight, a section another scenario owns) stays off. One that
+  // changes more than single sections is `data-tw-mutation="whole"`.
+  document.querySelectorAll('.tw-opt-item, [data-tw-mutation]').forEach(el => {
+    el.disabled = !(el.matches('.tw-opt-item, [data-tw-mutation="whole"]') ? editable : sections) || el.hasAttribute('data-tw-hold');
+  });
+  document.querySelectorAll('[data-tw-draggable]').forEach(el => { el.draggable = sections && el.dataset.twMovable !== 'false' && !el.classList.contains('locked'); });
   const workspaceEl = document.querySelector('.tw-workspace');
   if (workspaceEl) workspaceEl.dataset.busy = String(busy);
   updateOpenLinks();
@@ -616,7 +624,11 @@ function workspaceViewHref(path, withBoard = true) {
   return path + (query ? `?${query}` : '');
 }
 function updateOpenLinks() {
-  if ($('twGraphPage')) $('twGraphPage').href = workspaceViewHref('/timetable-workspace/graph/', false);
+  if ($('twGraphPage')) {
+    $('twGraphPage').href = workspaceViewHref('/timetable-workspace/graph/', false);
+    // It names the students, so it does not open for somebody of one of the departments.
+    $('twGraphPage').hidden = globalThis.TimetableAccess?.namesStudents(TW.scenario) === false;
+  }
   if ($('twSplitPage')) $('twSplitPage').href = workspaceViewHref('/timetable-workspace/split/');
 }
 function beginWorkspaceOperation(kind) {
@@ -1791,9 +1803,10 @@ async function createBoardPrompt() {
 function openCourseEditor(courseKey = '') {
   const scenarioId = TW.scenarioId;
   TimetableCourseEditor.open({
-    scenarioId: TW.scenarioId, published: TW.scenario?.status === 'published' || viewOnlyScenario(),
-    viewOnly: viewOnlyScenario() ? REFUSAL.viewOnly : '',
-    budget: TW.sectionBudget || [], arabic: IS_AR, courseKey, departments: TW.departments,
+    scenarioId: TW.scenarioId, published: TW.scenario?.status === 'published' || viewOnlyScenario(OWN_SECTIONS),
+    viewOnly: viewOnlyScenario() ? REFUSAL.viewOnly : '', fixedMeetings: viewOnlyScenario(),
+    budget: TW.sectionBudget || [], arabic: IS_AR, courseKey,
+    departments: TW.departments?.filter(row => !viewOnlyScenario({ department: row })),
     // The line is drawn again when a save changes what it says: the keyboard
     // goes back to the same course there, else to the list.
     returnFocus: () => TimetableCourseEditor.focusSummary($('twMeetingSummary'), { key: courseKey, fallback: $('twSectionList') }),
@@ -1838,7 +1851,7 @@ function renderMeetingSummary() {
     fallback: $('twSectionList'),
   });
   // A write: off while the workspace is busy or the scenario published.
-  if (apply) apply.dataset.twMutation = '';
+  if (apply) apply.dataset.twMutation = 'whole';
 }
 
 /* "Use programme defaults (N)": each course that differs from what its
@@ -1990,8 +2003,10 @@ function renderBudgetSidebar() {
         div.className = 'tw-section-item';
         div.dataset.course = c.course_code;
         const meetings = Number(c.required_meetings_per_section) || 1;
-        div.draggable = workspaceCanEdit();
+        const section = div._twSection = { department: c.next_section_departments?.[i] };
+        div.draggable = workspaceCanEdit(section);
         div.dataset.twDraggable = 'true';
+        div.dataset.twMovable = String(!viewOnlyScenario(section));
         // The row is the control (5f): Enter, or a click on its "Place…",
         // opens Place… (an English row: its pattern chooser), a dialog
         // either way. A click anywhere else on it is still a drag.
@@ -2004,7 +2019,7 @@ function renderBudgetSidebar() {
           <span class="meta ux-meta"><span>${IS_AR ? `${used}/${planned} موضوعة` : `${used}/${planned} placed`}</span><span>${IS_AR ? `الطلاب: ${c.total_demand}` : `demand ${c.total_demand}`}</span></span>
         `;
         div.addEventListener('dragstart', (e) => {
-          if (!workspaceCanEdit()) { e.preventDefault(); return; }
+          if (!workspaceCanEdit(section)) { e.preventDefault(); return; }
           e.dataTransfer.setData('text/plain', JSON.stringify({
             type: 'create_planned',
             course_code: c.course_code,
@@ -2012,7 +2027,7 @@ function renderBudgetSidebar() {
             course_number: c.course_number,
             course_name: c.course_name,
             section_label: secLabel,
-            department: c.department || '',
+            department: section.department,
             credit_hours: c.credit_hours || 0,
             max_per_section: c.max_per_section || 40,
             total_students: c.total_demand || 0,
@@ -2022,9 +2037,9 @@ function renderBudgetSidebar() {
           e.dataTransfer.effectAllowed = 'copy';
         });
         if (globalThis.TimetableMeetingPolicy?.isEnglish(c)) {
-          div._twEnglish = () => chooseEnglishWorkspacePattern({ ...c, type: 'create_planned', section_label: secLabel });
+          div._twEnglish = () => chooseEnglishWorkspacePattern({ ...c, ...section, type: 'create_planned', section_label: secLabel });
         } else {
-          div._twPlace = placeRequestOf(c, secLabel);
+          div._twPlace = placeRequestOf({ ...c, ...section }, secLabel);
         }
       });
     });
@@ -2072,12 +2087,12 @@ function programmeChip(c) {
 }
 
 /* What Place… is asked to place (5f), from a budget row or a list row's
-   drag payload: the course's identity, the label, the seats, how many
-   meetings a week it needs and its programme term. */
+   drag payload: the course's identity, the label, the department it is of,
+   the seats, how many meetings a week it needs and its programme term. */
 function placeRequestOf(c, label = c.section_label) {
   return {
     course_code: c.course_code, course_key: c.course_key || c.course_code, course_name: c.course_name || c.course_code,
-    section_label: label, capacity: Number(c.max_per_section) || 40,
+    section_label: label, department: c.department, capacity: Number(c.max_per_section) || 40,
     required: Number(c.required_meetings_per_section) || 1, programme_term: c.programme_term,
   };
 }
@@ -2695,7 +2710,7 @@ function addBlockToggle(host, scope, pressed) {
   toggle.type = 'button';
   toggle.className = 'tw-block-toggle';
   toggle.tabIndex = -1;
-  toggle.dataset.twMutation = '';
+  toggle.dataset.twMutation = 'whole';
   toggle.disabled = !workspaceCanEdit();
   toggle.dataset.blockScope = scope.kind;
   if (scope.day) toggle.dataset.blockDay = scope.day;
@@ -3397,13 +3412,17 @@ function renderLaneBar() {
   }
   const focus = lanes && TW.laneFocus ? TW.cohorts.get(TW.laneFocus) : null;
   if (focus && (focus.groups.length > 1 || focus.pinned.length)) {
+    // Resetting changes every section put in a group by hand: not with one among them
+    // that this person may not change.
+    const resets = focus.pinned.length
+      && !TW.placements.some(p => focus.pinned.includes(p.term_section_id) && viewOnlyScenario(p));
     if (TW.laneGroup > focus.groups.length) TW.laneGroup = null;
     const picks = focus.groups.map((_ids, index) => {
       const number = index + 1;
       const clash = focus.clashes[index].length;
       return safeHtml`<button type="button" class="tw-lane-pick tw-group-pick" data-group-pick="${number}" data-focus-key="group-pick:${number}" aria-pressed="${TW.laneGroup === number ? 'true' : 'false'}" aria-label="${LANE_WORDS.groupLabel(number, clash)}">${LANE_WORDS.group(number)}${clash ? safeHtml` <span class="ux-tone-icon tw-group-clash" data-tone="warning" aria-hidden="true"></span>` : ''}</button>`;
     });
-    chipsHtml = safeHtml`${chipsHtml}<span class="tw-group-sep" aria-hidden="true"></span><button type="button" class="tw-lane-pick tw-group-pick" data-group-pick="0" data-focus-key="group-pick:0" aria-pressed="${TW.laneGroup ? 'false' : 'true'}">${LANE_WORDS.allGroups}</button>${picks}${focus.pinned.length && !viewOnlyScenario() ? safeHtml`<button type="button" class="btn btn-sm btn-neutral tw-group-reset" data-focus-key="group-reset">${LANE_WORDS.resetGroups}</button>` : ''}`;
+    chipsHtml = safeHtml`${chipsHtml}<span class="tw-group-sep" aria-hidden="true"></span><button type="button" class="tw-lane-pick tw-group-pick" data-group-pick="0" data-focus-key="group-pick:0" aria-pressed="${TW.laneGroup ? 'false' : 'true'}">${LANE_WORDS.allGroups}</button>${picks}${resets ? safeHtml`<button type="button" class="btn btn-sm btn-neutral tw-group-reset" data-focus-key="group-reset">${LANE_WORDS.resetGroups}</button>` : ''}`;
   } else TW.laneGroup = null;
   if (lanes && isProgrammeLane(TW.laneFocus) && sharedOverlay(TW.laneFocus, lanes).length) {
     chipsHtml = safeHtml`${chipsHtml}<span class="tw-group-sep" aria-hidden="true"></span><button type="button" class="tw-lane-pick tw-with-shared" data-with-shared data-focus-key="with-shared" aria-pressed="${TW.withShared ? 'true' : 'false'}" title="${LANE_WORDS.withSharedTitle(TW.laneFocus)}">${LANE_WORDS.withShared}</button>`;
@@ -3896,7 +3915,7 @@ function syncGroupCommit() {
   const choice = document.querySelector('#twGroupBody input[name="twGroupChoice"]:checked');
   const hold = !choice || choice.value === GROUP_MOVE.current;
   commit.toggleAttribute('data-tw-hold', hold);
-  commit.disabled = hold || !workspaceCanEdit();
+  commit.disabled = hold || !workspaceCanEdit(OWN_SECTIONS);
 }
 /* The held lanes take saved groups: [[term section id, group or null]]. */
 function applyGroupLocally(boardId, pairs) {
@@ -3999,7 +4018,7 @@ function syncLaneCommit() {
   const choice = document.querySelector('#twLaneBody input[name="twLaneChoice"]:checked');
   const hold = !choice || choice.value === LANE_MOVE.current;
   commit.toggleAttribute('data-tw-hold', hold);
-  commit.disabled = hold || !workspaceCanEdit();
+  commit.disabled = hold || !workspaceCanEdit(OWN_SECTIONS);
 }
 /* The held lanes take a saved lane (and the latest answer, so "would
    change lane" stays true to it): a hand lane, or '' for the rule's. */
@@ -5188,8 +5207,8 @@ function createPlacementCard(p, { parked = false, ownTime = false, clash = false
   // A Shared section drawn in a programme lane (With Shared) is for reference.
   const overlay = Boolean(TW.overlayIds?.has(p.term_section_id));
   const away = TW.away.has(p.id);
-  const movable = !overlay && !away && !p.is_locked && !p.shared_with_other_scenario;
-  card.draggable = workspaceCanEdit() && movable;
+  const movable = !overlay && !away && !p.is_locked && !p.shared_with_other_scenario && !viewOnlyScenario(p);
+  card.draggable = workspaceCanEdit(p) && movable;
   card.dataset.twDraggable = 'true';
   card.dataset.twMovable = String(movable);
   card.dataset.placementId = p.id;
@@ -5276,7 +5295,7 @@ function createPlacementCard(p, { parked = false, ownTime = false, clash = false
   }
 
   card.addEventListener('dragstart', (e) => {
-    if (!workspaceCanEdit() || !movable) { e.preventDefault(); return; }
+    if (!workspaceCanEdit(p) || !movable) { e.preventDefault(); return; }
     e.dataTransfer.setData('text/plain', JSON.stringify({type:'move', placement_id: p.id}));
     e.dataTransfer.effectAllowed = 'move';
     TW.dragPlacementId = p.id;
@@ -5368,8 +5387,10 @@ function renderUnplacedList() {
   items.slice(0, visibleLimit).forEach(s => {
     const div = listRow(unplacedGrid, `ts:${s.term_section_id}`);
     div.className = 'tw-section-item';
-    div.draggable = workspaceCanEdit();
+    div.draggable = workspaceCanEdit(s);
     div.dataset.twDraggable = 'true';
+    div.dataset.twMovable = String(!viewOnlyScenario(s));
+    div._twSection = s;
     const instructor = (s.meetings && s.meetings[0]) ? s.meetings[0].instructor : '';
     const meetingInfo = (s.meetings || []).map(m => saidWhen(m.day, m.start_time, m.end_time)).join(IS_AR ? '، ' : ', ');
     div.innerHTML = `
@@ -5379,14 +5400,15 @@ function renderUnplacedList() {
     `;
     if (globalThis.TimetableMeetingPolicy?.isEnglish(s)) {
       const choose = document.createElement('button'); choose.type = 'button'; choose.className = 'tw-pattern-action'; choose.dataset.twMutation = '';
-      choose.disabled = !workspaceCanEdit(); choose.textContent = IS_AR ? 'اختر النمط الأسبوعي' : 'Choose weekly pattern';
+      choose.toggleAttribute('data-tw-hold', viewOnlyScenario(s));
+      choose.disabled = !workspaceCanEdit(s); choose.textContent = IS_AR ? 'اختر النمط الأسبوعي' : 'Choose weekly pattern';
       choose.tabIndex = -1;
       div._twEnglish = () => chooseEnglishWorkspacePattern({ ...s, type: 'create', section_label: s.section });
       choose.addEventListener('click', () => div._twEnglish());
       div.appendChild(choose);
     }
     div.addEventListener('dragstart', (e) => {
-      if (!workspaceCanEdit()) { e.preventDefault(); return; }
+      if (!workspaceCanEdit(s)) { e.preventDefault(); return; }
       const firstMeeting = (s.meetings && s.meetings[0]) || {};
       e.dataTransfer.setData('text/plain', JSON.stringify({
         type: 'create',
@@ -5430,10 +5452,10 @@ function setLeftCount(count) {
 
 /* Fixed English patterns are chosen as one section action. */
 async function chooseEnglishWorkspacePattern(payload) {
-  if (!workspaceCanEdit() || TW.englishPicker) return null;
-  const policy = globalThis.TimetableMeetingPolicy;
   const placement = payload.type === 'move' ? TW.placements.find(row => row.id === payload.placement_id) : null;
   const source = placement || payload;
+  if (!workspaceCanEdit(source) || TW.englishPicker) return null;
+  const policy = globalThis.TimetableMeetingPolicy;
   if (isOverlayPlacement(placement)) { notify.warning(REFUSAL.overlay); return null; }
   if (!policy?.isEnglish(source)) return null;
   const scenarioId = TW.scenarioId, boardId = TW.boardId;
@@ -5455,7 +5477,7 @@ async function chooseEnglishWorkspacePattern(payload) {
     // board's own stop takes it (D16b).
     const active = document.activeElement;
     if (fromBoard && (!active || active === document.body || !active.isConnected)) boardNav?.restore();
-    if (!selected || TW.scenarioId !== scenarioId || TW.boardId !== boardId || !workspaceCanEdit()) return null;
+    if (!selected || TW.scenarioId !== scenarioId || TW.boardId !== boardId || !workspaceCanEdit(source)) return null;
     if (selected.pattern_id === current) return null;
     const token = beginWorkspaceOperation(placement ? 'switch-pattern' : 'create-pattern');
     if (!token) return null;
@@ -5502,7 +5524,7 @@ async function chooseEnglishWorkspacePattern(payload) {
 
 /* ── Drag & Drop ── */
 function onDragOver(e) {
-  if (!workspaceCanEdit()) return;
+  if (!workspaceCanEdit(OWN_SECTIONS)) return;
   e.preventDefault();
   e.currentTarget.classList.add('drop-valid');
 }
@@ -5663,7 +5685,7 @@ function weekDropTimes(column, start, end) {
 }
 async function onDrop(e) {
   e.preventDefault();
-  if (!workspaceCanEdit()) return;
+  if (!workspaceCanEdit(OWN_SECTIONS)) return;
   const boardAtStart = TW.boardId;
   const scenarioAtStart = TW.scenarioId;
   const cell = e.currentTarget;
@@ -5882,7 +5904,7 @@ async function undoSectionCreate(action, post) {
   return { ok: true };
 }
 async function runHistoryAction(undo) {
-  if (!workspaceCanEdit()) return;
+  if (!workspaceCanEdit(OWN_SECTIONS)) return;
   const from = undo ? TW.undoStack : TW.redoStack;
   const to = undo ? TW.redoStack : TW.undoStack;
   const action = from.at(-1);
@@ -6390,16 +6412,16 @@ function syncSelectionActions() {
   if (!body) return;
   const reasons = [];
   // Lock, Remove and the English pattern have no gate of their own: an overlay
-  // card (only) holds them, in the overlay's words.
+  // card holds them, and a section of another department, in their words.
   body.querySelectorAll('[data-focus-key="lock"], [data-focus-key="remove"], [data-focus-key="pattern"]').forEach(button => {
     const id = /(\d+)\D*$/.exec(button.getAttribute('onclick') || '');
     const p = id ? TW.placements.find(row => String(row.id) === id[1]) : null;
-    const held = isOverlayPlacement(p);
-    button.toggleAttribute('data-tw-hold', held);
-    button.disabled = held || !workspaceCanEdit();
+    const held = isOverlayPlacement(p) ? REFUSAL.overlay : viewOnlyScenario(p) ? REFUSAL.viewOnly : '';
+    button.toggleAttribute('data-tw-hold', Boolean(held));
+    button.disabled = Boolean(held) || !workspaceCanEdit(p);
     if (held) {
       button.setAttribute('aria-describedby', 'twSelActionNote');
-      if (!reasons.includes(REFUSAL.overlay)) reasons.push(REFUSAL.overlay);
+      if (!reasons.includes(held)) reasons.push(held);
     } else if (button.getAttribute('aria-describedby') === 'twSelActionNote') button.removeAttribute('aria-describedby');
   });
   body.querySelectorAll('[data-tw-action]').forEach(button => {
@@ -6746,7 +6768,7 @@ function syncRoomDialog() {
   const held = ROOM.view !== 'ready' || !chosen || chosen === current || ROOM.pending || Boolean(ROOM.blocked);
   const assign = $('twRoomAssign');
   assign.toggleAttribute('data-tw-hold', held);
-  assign.disabled = held || !workspaceCanEdit();
+  assign.disabled = held || !workspaceCanEdit(OWN_SECTIONS);
   const hold = writeHold();
   const note = ROOM.pending ? ROOM_WORDS.progress(isolatedText(ROOM.choice))
     : hold ? REFUSAL[hold]
@@ -7239,7 +7261,7 @@ function syncMoveDialog() {
   const held = MOVE.view !== 'ready' || !chosen || MOVE.pending || Boolean(MOVE.blocked);
   const commit = $('twMoveCommit');
   commit.toggleAttribute('data-tw-hold', held);
-  commit.disabled = held || !workspaceCanEdit();
+  commit.disabled = held || !workspaceCanEdit(OWN_SECTIONS);
   const hold = writeHold();
   const note = MOVE.pending ? '' : hold ? REFUSAL[hold] : held || !chosen.verdict ? '' : MOVE_WORDS.chosen(moveVerdictWords(chosen.verdict));
   const line = $('twMoveNote');
@@ -7269,7 +7291,7 @@ function openMoveDialog(p, { origin = '', prefer = '' } = {}) {
   }
   if (globalThis.TimetableMeetingPolicy?.isEnglish(p)) {
     // The chooser saves as soon as a pattern is chosen: it waits for the page.
-    if (!workspaceCanEdit()) {
+    if (!workspaceCanEdit(p)) {
       notify.warning(REFUSAL.busy);
       return false;
     }
@@ -7607,7 +7629,7 @@ function suggestRowHtml(row, group, list, index) {
     ? [`${W.t1} ${suggestCount(answer.goals?.t1)} ${arrow} ${suggestCount(row.goals?.t1)}`,
       `${W.t2} ${suggestCount(answer.goals?.t2_over)} ${arrow} ${suggestCount(row.goals?.t2_over)}`].join(' · ')
     : '';
-  const showOnly = row.locked || TW.scenario?.status === 'published' || viewOnlyScenario();
+  const showOnly = row.locked || TW.scenario?.status === 'published' || viewOnlyScenario(row);
   const said = [`${id}-title`, `${id}-when`, counts ? `${id}-counts` : '', split ? `${id}-split` : ''].filter(Boolean).join(' ');
   // Every listed move was admitted, so it has a verdict, and its tone.
   return safeHtml`<div class="ux-choice ux-choice-static" data-tone="${tone}"><span class="ux-choice-title" id="${id}-title">${tone ? safeHtml`<span class="ux-tone-icon" data-tone="${tone}" aria-hidden="true"></span>` : ''}<bdi>${row.course_code} ${row.section}</bdi>${row.locked ? safeHtml`<span class="pill-status pill-b">${W.locked}</span>` : ''}<span class="tw-move-verdict">${moveVerdictWords(verdict)}</span></span><span class="ux-choice-desc" id="${id}-when">${when(row.from)} ${arrow} ${when(row.to)} · <bdi>${boardName(row.board_label || '')}</bdi></span>${counts ? safeHtml`<span class="ux-choice-desc" id="${id}-counts">${counts}</span>` : ''}${split ? safeHtml`<span class="ux-choice-desc" id="${id}-split">${split}</span>` : ''}${row.locked ? safeHtml`<span class="ux-choice-desc">${W.lockedNote}</span>` : ''}<p class="tw-move-action"><button type="button" class="btn btn-sm btn-neutral" data-tw-suggest-go data-group="${group}" data-list="${list}" data-index="${index}" data-focus-key="suggest-go:${group}:${list}:${index}" aria-describedby="${said}">${showOnly ? W.show : MOVE_WORDS.action}</button></p></div>`;
@@ -7710,7 +7732,7 @@ function openSuggestDialog() {
 async function goToSuggestion(row) {
   const dialog = $('twSuggestDialog');
   const scenarioId = TW.scenarioId;
-  const showOnly = Boolean(row.locked) || TW.scenario?.status === 'published' || viewOnlyScenario();
+  const showOnly = Boolean(row.locked) || TW.scenario?.status === 'published' || viewOnlyScenario(row);
   window.UXControls.dialog.close(dialog, 'close');
   const onBoard = () => String(TW.boardId) === String(row.board_id) && String(TW.loadedBoardId) === String(row.board_id);
   if (!onBoard()) await selectBoard(row.board_id);
@@ -8104,7 +8126,7 @@ function syncPlaceDialog() {
   const held = PLACE.view !== 'ready' || !chosen || PLACE.pending || Boolean(PLACE.blocked);
   const commit = $('twPlaceCommit');
   commit.toggleAttribute('data-tw-hold', held);
-  commit.disabled = held || !workspaceCanEdit();
+  commit.disabled = held || !workspaceCanEdit(OWN_SECTIONS);
   const hold = writeHold();
   const verdict = chosen ? moveVerdictWords(chosen.verdict) : '';
   const note = PLACE.pending ? '' : hold ? REFUSAL[hold] : held ? ''
@@ -8442,8 +8464,8 @@ function programmeMarkHtml(p) {
   const pending = PROGRAMME_MARK_PENDING.has(key);
   const shown = pending ? { ...p, preferred_programme: PROGRAMME_MARK_PENDING.get(key) } : p;
   // Off for its own reasons (held through the page's edit guard), or by it.
-  const hold = p.preferred_programme_editable === false || pending;
-  const disabled = hold || !workspaceCanEdit();
+  const hold = p.preferred_programme_editable === false || pending || viewOnlyScenario(p);
+  const disabled = hold || !workspaceCanEdit(p);
   const nobody = lens.loaded ? PM.nobodyHtml(p, courseLensForItem(p)) : '';
   const fresh = lens.loaded && !lens.loading && !lens.failed && lens.version === TW.dataVersion;
   // A section the lens does not hold (another scenario's, or new) is unknown,
@@ -8493,7 +8515,7 @@ async function saveWorkspaceProgrammeMark(placementId, value) {
   // One write at a time (the page's edit guard). A keyboard choice waits for
   // the keys to rest, and the page can turn busy meanwhile: the select shows
   // the saved mark again and the user hears why, never a silent drop.
-  if (!workspaceCanEdit()) {
+  if (!workspaceCanEdit(p)) {
     const select = document.querySelector(`#twSelProgramme[data-placement-id="${placementId}"]`);
     if (select) select.value = String(p.preferred_programme || '');
     notify.warning(IS_AR ? 'الجدول قيد التحديث؛ لم يُحفظ البرنامج.' : 'The timetable is being updated; the programme was not saved.');
@@ -8666,7 +8688,7 @@ function renderRightPanel(tab) {
     // of a move or a new time only at the next optimiser run.
     const placed = TW.placements.filter(row => row.term_section_id === p.term_section_id).sort(parkOrder);
     const meetings = (placed.length >= (p.meetings || []).length ? placed : p.meetings).map(m => `<li class="ux-meta"><span>${dayHtml(m.day)}</span><bdi dir="ltr">${esc(m.start_time)}–${esc(m.end_time)}</bdi><bdi>${esc(english ? TimetableMeetingPolicy.roomLabel(p, IS_AR) : meetingRoomText(m.room, p))}</bdi></li>`).join('');
-    const editable = workspaceCanEdit();
+    const editable = workspaceCanEdit(p);
     // Change room (5c), Change time and Move… (5e); why each is held is written
     // into #twSelActionNote by syncSelectionActions, right after this draw.
     const roomAction = roomActionHtml(p);
@@ -8787,8 +8809,9 @@ function highlightWorkspacePlacements(ids) {
 }
 
 async function toggleLock(pid) {
-  if (!workspaceCanEdit()) return;
-  if (isOverlayPlacement(TW.placements.find(x => x.id === pid))) { notify.warning(REFUSAL.overlay); return; }
+  const p = TW.placements.find(x => x.id === pid);
+  if (!workspaceCanEdit(p)) return;
+  if (isOverlayPlacement(p)) { notify.warning(REFUSAL.overlay); return; }
   await twFetch(`/ops/tw/placements/${pid}/lock/`, {
     method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}',
   });
@@ -8796,13 +8819,14 @@ async function toggleLock(pid) {
 }
 
 async function removePlacement(pid) {
-  if (!workspaceCanEdit()) return;
-  if (isOverlayPlacement(TW.placements.find(x => x.id === pid))) { notify.warning(REFUSAL.overlay); return; }
+  const chosen = TW.placements.find(x => x.id === pid);
+  if (!workspaceCanEdit(chosen)) return;
+  if (isOverlayPlacement(chosen)) { notify.warning(REFUSAL.overlay); return; }
   const scenarioAtStart = TW.scenarioId;
   const boardAtStart = TW.boardId;
   const ok = await dlg.confirm({ title: IS_AR ? 'إزالة الشعبة؟' : 'Remove placement?', kind: 'danger' });
   if (!ok) return;
-  if (TW.scenarioId !== scenarioAtStart || TW.boardId !== boardAtStart || !workspaceCanEdit()) return;
+  if (TW.scenarioId !== scenarioAtStart || TW.boardId !== boardAtStart || !workspaceCanEdit(chosen)) return;
   // Capture placement data before removing for undo
   const p = TW.placements.find(x => x.id === pid);
   const data = await twFetch(`/ops/tw/placements/${pid}/remove/`, {

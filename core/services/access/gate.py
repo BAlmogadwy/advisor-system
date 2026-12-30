@@ -210,6 +210,8 @@ class AccessMiddleware:
         state.guard.checks.append(still)
         if not place.exists or covers(ability, place.pairs):
             return None  # the page answers "not found" itself, and can save nothing
+        if need.part and access.covers_one(ability, place.parts.values()):
+            return None  # a look at the others' sections too; ``still`` keeps it to a look
         if need.partly and place.pairs and access.touches(ability, place.pairs):
             state.partial = True
             return None

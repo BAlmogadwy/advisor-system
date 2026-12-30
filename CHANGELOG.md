@@ -44,6 +44,12 @@ and how each change was checked. How a change gets online is in
   Section Planning counts the same way. Nothing on the site changes until
   `TIMETABLE_DEPARTMENT_SECTIONS` is set, which needs the switch above. Migration `0105` (one new
   table). The rule is in [docs/TIMETABLE-CONSTRAINTS.md](docs/TIMETABLE-CONSTRAINTS.md), section 1.6.
+- **A head of department works in a timetable of several departments. Switched off** with the change
+  above. Such a timetable was open to a superuser only. Now somebody with a role in one of its
+  departments sees all of it: how many students, never which ones. The head and the timetable
+  committee of that department move, lock, add and remove its sections and set their limits.
+  Generate, Optimise, Repair, publishing and everything else that concerns the whole timetable
+  stay with a superuser, and the pages say so.
 
 ## 30 December 2026
 

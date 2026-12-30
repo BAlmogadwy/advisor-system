@@ -146,6 +146,10 @@ class Access:
         pairs = frozenset(wanted)
         return any(grant.covers(pairs) for grant in self.with_ability(ability))
 
+    def covers_one(self, ability: str, areas: Iterable[Iterable[Pair]]) -> bool:
+        """One of these areas whole."""
+        return any(self.covers(ability, area) for area in areas)
+
     def covers_each(self, ability: str, wanted: Iterable[Pair]) -> bool:
         """Every pair by some role: enough to read a sum over them, never to change one
         thing that spans them (``covers``)."""
