@@ -39,6 +39,7 @@ from core.models import (
     TimetableScenario,
 )
 from core.services.course_identity import planner_course_key
+from tests._labs_by_place import labs_by_place
 from tests.test_one_teacher_flag_parity import build_corpus, capture_board
 from tests.test_section_day_spread import PRODUCTION_FLAGS
 
@@ -138,6 +139,7 @@ def _plain(value):
     return json.loads(json.dumps(value, default=str))
 
 
+@labs_by_place()
 def run_greedy_case(builder, strategy: str, seed: int | None) -> dict:
     """A build, a lock, a rebuild (the rebuild meets every instructor filter)."""
     from core.services.timetable_autoplace import auto_place_scenario
@@ -249,6 +251,7 @@ def capture_guard_options(scenario) -> dict:
     )
 
 
+@labs_by_place()
 def capture_domains(monkeypatch, scenario) -> dict:
     """A compact build, then every domain the flag may change, per board."""
     from core.services.timetable_autoplace import auto_place_scenario

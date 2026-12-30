@@ -51,6 +51,7 @@ from core.models import (
     TimetableScenario,
 )
 from core.services.course_identity import planner_course_key
+from tests._labs_by_place import labs_by_place
 
 GOLDEN = Path(__file__).parent / "fixtures" / "one_teacher_flag_off_golden.json"
 
@@ -235,6 +236,7 @@ def capture_board(scenario: TimetableScenario) -> dict:
     }
 
 
+@labs_by_place()
 def run_golden_build(scenario: TimetableScenario) -> dict:
     """The recorded workload: a greedy build, a lock, a rebuild, then a reconcile.
 

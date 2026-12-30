@@ -63,6 +63,12 @@ and how each change was checked. How a change gets online is in
   and Generate took a little more than half the time. Nothing on the site changes until
   `TIMETABLE_GROUP_WEEK` is set, which needs the switches above. No migration. The rule is in
   [docs/TIMETABLE-CONSTRAINTS.md](docs/TIMETABLE-CONSTRAINTS.md), section 1.7.
+- **The lab of a course is at the hour of its lectures.** A new timetable has seven class times for
+  lectures and five for labs. Generate, Optimise, Repair and the list of weeks for a section added
+  by hand took the lab at the same place of its own list: lectures at 13:00 had their lab at 14:45,
+  and lectures at 16:00 had it at 09:00. Now the lab takes the class time nearest to its lectures.
+  Where the two lists go together place by place, as in timetable 82, everything is built as
+  before. A saved timetable does not change. No switch, no migration.
 
 ## 30 December 2026
 

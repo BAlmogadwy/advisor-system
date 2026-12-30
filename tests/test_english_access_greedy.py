@@ -49,6 +49,7 @@ from core.services.course_identity import planner_course_key
 from core.services.instructor_availability import KIND_AVAILABLE_ONLY
 from tests import one_teacher_support as ots
 from tests._instructor_availability_fixture import AVAILABILITY_FLAGS, rule
+from tests._labs_by_place import labs_by_place
 
 pytestmark = pytest.mark.django_db
 
@@ -1424,6 +1425,7 @@ def _greedy_digest(sc, result: dict) -> str:
     return hashlib.sha256(payload.encode()).hexdigest()
 
 
+@labs_by_place()
 def _run_case(case: str) -> str:
     kind, arg, strategy, seed = IDENTITY_CASES[case]
     if kind == "incident":

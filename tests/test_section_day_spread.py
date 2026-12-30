@@ -55,6 +55,7 @@ from core.models import (
     TimetableScenario,
 )
 from core.services.course_identity import planner_course_key
+from tests._labs_by_place import labs_by_place
 from tests.test_one_teacher_flag_parity import build_corpus, capture_board
 
 GOLDEN = Path(__file__).parent / "fixtures" / "section_day_spread_flag_off_golden.json"
@@ -120,6 +121,7 @@ def _case_key(strategy: str, seed: int | None) -> str:
     return f"{strategy}|{'unseeded' if seed is None else seed}"
 
 
+@labs_by_place()
 def run_greedy_case(strategy: str, seed: int | None) -> dict:
     """A build, a lock, a rebuild: the rebuild exercises every instructor filter."""
     from core.services import timetable_load_balanced
