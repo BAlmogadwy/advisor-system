@@ -599,7 +599,7 @@ def test_a_try_that_is_not_better_leaves_the_first_board(av_on, monkeypatch) -> 
     """Mutation: drop the closing restore and the last try's board stays."""
     from core.services import timetable_v2_runner as runner
 
-    monkeypatch.setattr(runner, "_second_is_better", lambda *_args: False)
+    monkeypatch.setattr(runner, "_finished_is_better", lambda *_args: False)
     sc, _board, english, cs = _morning_co_course()
     attempts = _spy_attempts(monkeypatch)
 
@@ -629,13 +629,240 @@ def test_without_the_teacher_map_a_board_is_judged_under_the_links(av_on, monkey
     assert list(judged.lexicographic_score) == result["final_score"]
 
 
-def test_after_a_blocked_first_run_any_finished_try_is_kept(av_on, monkeypatch) -> None:
-    """The safety gate blocked the first run (its board was not saved): the first
-    try that the gate lets through is kept, better or not. Mutation: compare it
-    with the blocked run and nothing is kept."""
+# Two finished timetables of one scenario, as a real run of several departments ended them
+# (30 December 2026): the later one seats more students in every position of the score, and
+# another teacher has the week without a day off.
+FEWER_SEATED = (11, 0, 24, 7, 154_850, 8, 124, 25_460, 0)
+MORE_SEATED = (6, 0, 8, 4, 154_165, 3, 161, 24_050, 0)
+
+
+def _finished(score, days=(4, 4), idle=(0, 0), *, overloads=0, hours=0, english=None):
+    """The evaluation of a finished timetable with two teachers: the days each one works,
+    their idle minutes, and, where given, the English access measure V."""
+    from dataclasses import replace
+
+    names = ("1", "2")
+    quality = {
+        "instructor_schedule": {
+            "affected_instructors": 2,
+            "working_days": sum(days),
+            "idle_minutes": sum(idle),
+            "working_days_by_instructor": dict(zip(names, days, strict=True)),
+            "idle_minutes_by_instructor": dict(zip(names, idle, strict=True)),
+        },
+        "instructor_availability": {"violations": hours},
+    }
+    if english is not None:
+        quality["english_access"] = {"violations": english, "placed_sections": 9}
+    return replace(
+        _scored("finished", score), quality_score=quality, instructor_overload_count=overloads
+    )
+
+
+def _hard(*positions, cost=100):
+    """A score with these four hard positions and this student cost."""
+    return (*positions, cost, 0, 0, 0, 0)
+
+
+@pytest.mark.parametrize(
+    ("new", "kept", "better"),
+    [
+        # The case above. Mutation: ask ``stage_is_better`` and the first one stays.
+        ((MORE_SEATED, (4, 5)), (FEWER_SEATED, (5, 4)), True),
+        ((FEWER_SEATED, (5, 4)), (MORE_SEATED, (4, 5)), False),
+        # An earlier position decides, whatever a later one says.
+        ((_hard(7, 0, 11, 4),), (_hard(8, 0, 6, 13),), True),
+        ((_hard(8, 0, 6, 13),), (_hard(7, 0, 11, 4),), False),
+        # One student more in a hard position, against every teacher's week.
+        ((_hard(0, 0, 3, 1), (5, 5), (300, 300)), (_hard(0, 0, 4, 1), (3, 3)), True),
+        ((_hard(0, 0, 4, 1), (3, 3)), (_hard(0, 0, 3, 1), (5, 5), (300, 300)), False),
+        # Students seated alike: a day off for every teacher, then less idle, then the
+        # students' week, then fewer teacher days. The rest of each pair says the opposite.
+        ((_hard(0, 0, 0, 0, cost=900), (4, 4), (90, 90)), (_hard(0, 0, 0, 0), (5, 1)), True),
+        (
+            (_hard(0, 0, 0, 0, cost=900), (4, 4), (0, 60)),
+            (_hard(0, 0, 0, 0), (1, 1), (60, 60)),
+            True,
+        ),
+        ((_hard(0, 0, 0, 0, cost=99), (4, 4)), (_hard(0, 0, 0, 0), (1, 1)), True),
+        ((_hard(0, 0, 0, 0), (4, 3)), (_hard(0, 0, 0, 0), (4, 4)), True),
+        # Two that are the same: the first stays.
+        ((_hard(1, 0, 2, 3),), (_hard(1, 0, 2, 3),), False),
+    ],
+)
+def test_finished_timetables_are_ranked(av_on, new, kept, better) -> None:
+    from core.services.timetable_optimisation_policy import finished_timetable_is_better
+
+    assert finished_timetable_is_better(_finished(*new), _finished(*kept)) is better
+
+
+@pytest.mark.parametrize(
+    ("new", "kept", "better", "placing_more"),
+    [
+        ({"overloads": 2}, {"overloads": 1}, False, False),
+        ({"overloads": 1}, {"overloads": 1}, True, True),
+        ({"hours": 2}, {"hours": 1}, False, True),
+        ({"hours": 1}, {"hours": 1}, True, True),
+        ({"english": 11}, {"english": 10}, False, True),
+        ({"english": 10}, {"english": 10}, True, True),
+    ],
+)
+def test_more_seats_never_buy_what_a_rule_forbids(av_on, new, kept, better, placing_more) -> None:
+    """Each refusal beside the same case without it. A section without a time weighs less
+    than the daily limit and more than the other rules, as within a run. Mutations: drop
+    the check of the overloads, of the teaching times, or of the English measure; ask for
+    the overloads after the sections without a time, or for the teaching times before."""
+    from core.services.timetable_optimisation_policy import finished_timetable_is_better
+
+    more, fewer = _finished(MORE_SEATED, **new), _finished(FEWER_SEATED, **kept)
+    assert finished_timetable_is_better(more, fewer) is better
+    assert finished_timetable_is_better(more, fewer, without_time=(1, 2)) is placing_more
+
+
+@pytest.mark.parametrize(
+    ("without_time", "without_teacher", "more_seated_wins", "fewer_seated_wins"),
+    [
+        ((1, 1), (2, 2), True, False),  # alike in both: the rank decides
+        ((0, 1), (2, 2), True, True),
+        ((1, 0), (2, 2), False, False),
+        ((1, 1), (2, 1), False, False),
+        ((1, 1), (1, 2), True, False),  # no reason to win, only one to lose
+        ((0, 1), (2, 1), True, True),  # a time comes before a teacher
+    ],
+)
+def test_sections_without_a_time_or_a_teacher_come_before_the_rank(
+    av_on, without_time, without_teacher, more_seated_wins, fewer_seated_wins
+) -> None:
+    """Mutations: only refuse the one that leaves more sections without a time; do not
+    count those without a teacher."""
+    from core.services.timetable_optimisation_policy import finished_timetable_is_better
+
+    more, fewer = _finished(MORE_SEATED), _finished(FEWER_SEATED)
+    left = {"without_time": without_time, "without_teacher": without_teacher}
+    assert finished_timetable_is_better(more, fewer, **left) is more_seated_wins
+    assert finished_timetable_is_better(fewer, more, **left) is fewer_seated_wins
+
+
+def test_a_lower_english_measure_wins_when_no_hard_position_is_worse(av_on) -> None:
+    """As in every other comparison (``english_access_verdict``). Mutation: refuse a
+    higher measure only, and the student cost decides."""
+    from core.services.timetable_optimisation_policy import finished_timetable_is_better
+
+    kept = _finished(_hard(3, 0, 5, 2), english=10)
+    dear = _finished(_hard(3, 0, 5, 2, cost=900), english=9)
+    assert finished_timetable_is_better(dear, kept)
+    assert not finished_timetable_is_better(_finished(_hard(3, 0, 6, 2), english=9), kept)
+
+
+def test_a_timetable_whose_teachers_cannot_be_read_does_not_win_a_tie(av_on) -> None:
+    from dataclasses import replace
+
+    from core.services.timetable_optimisation_policy import finished_timetable_is_better
+
+    kept = _finished(_hard(0, 0, 0, 0, cost=900), (5, 5), (300, 300))
+    unread = replace(kept, lexicographic_score=_hard(0, 0, 0, 0), quality_score={})
+    assert not finished_timetable_is_better(unread, kept)
+    assert finished_timetable_is_better(kept, unread)
+
+
+def test_without_the_day_off_policy_the_order_is_that_of_the_builds(av_on) -> None:
+    """Working days, then idle. Mutation: rank by the teachers without a day off always."""
+    from core.services.timetable_optimisation_policy import finished_timetable_is_better
+
+    five, four = _finished(_hard(0, 0, 0, 0), (5, 1)), _finished(_hard(0, 0, 0, 0), (4, 4))
+    assert finished_timetable_is_better(four, five)
+    av_on.TIMETABLE_INSTRUCTOR_DAY_OFF_POLICY = False
+    assert finished_timetable_is_better(five, four)
+
+
+def _judged(monkeypatch, *evaluations) -> None:
+    """The runner's boards judged as given: the first run's, then each try's."""
     from core.services import timetable_v2_runner as runner
 
-    monkeypatch.setattr(runner, "_second_is_better", lambda *_args: False)
+    given = iter(evaluations)
+    monkeypatch.setattr(runner, "_attempt_evaluation", lambda *_args: next(given))
+
+
+def test_generate_keeps_the_try_that_seats_more_students(av_on, monkeypatch) -> None:
+    """The second try seats more than the first run, the first try less than both, and in
+    each another teacher has no day off. Mutation: ask ``_second_is_better`` and the first
+    run's timetable stays."""
+    sc, _board, english, cs = _morning_co_course()
+    attempts = _spy_attempts(monkeypatch)
+    _judged(
+        monkeypatch,
+        _finished(FEWER_SEATED, (5, 4)),
+        _finished(_hard(12, 0, 0, 0), (4, 5)),
+        _finished(MORE_SEATED, (4, 5)),
+    )
+
+    result = _run(sc, english, cs, monkeypatch)
+
+    choice = result["english_bundle_choice"]
+    assert [t["outcome"] for t in choice["tries"]] == ["not_better", "kept"]
+    assert choice["kept"] == {english: 2}
+    assert _board_of(sc) == attempts[2]["board"]
+
+
+def test_a_try_that_cannot_be_judged_is_not_kept(av_on, monkeypatch) -> None:
+    """Mutation: compare it all the same and the try ends as an error."""
+    sc, _board, english, cs = _morning_co_course()
+    attempts = _spy_attempts(monkeypatch)
+    _judged(monkeypatch, _finished(FEWER_SEATED), None, None)
+
+    result = _run(sc, english, cs, monkeypatch)
+
+    choice = result["english_bundle_choice"]
+    assert [t["outcome"] for t in choice["tries"]] == ["not_better", "not_better"]
+    assert _board_of(sc) == attempts[0]["board"]
+
+
+def _leaving(monkeypatch, *left: tuple[int, int]) -> None:
+    """Each run's result says this many sections without a time, and without a teacher."""
+    from core.services import timetable_v2_runner as runner
+
+    real, given = runner._run_v2_optimisation_guarded, iter(left)
+
+    def leaves(scenario_id, **kwargs):
+        result = real(scenario_id, **kwargs)
+        time, teacher = next(given)
+        result["required_sections"]["missing"] = [{"remaining_sections": time}]
+        result["section_teachers"] = {"coverage": {"tbd_beyond_d10": teacher}}
+        return result
+
+    monkeypatch.setattr(runner, "_run_v2_optimisation_guarded", leaves)
+
+
+@pytest.mark.parametrize(
+    ("first", "tried", "outcome"),
+    [
+        ((1, 1), (1, 1), "kept"),
+        ((0, 0), (1, 0), "not_better"),
+        ((1, 0), (0, 0), "kept"),
+        ((0, 0), (0, 1), "not_better"),
+    ],
+)
+def test_the_runs_say_what_they_leave_without_a_time_or_a_teacher(
+    av_on, monkeypatch, first, tried, outcome
+) -> None:
+    """The try ranks better by its students each time. Mutation: do not read the one or
+    the other from the results."""
+    sc, _board, english, cs = _morning_co_course()
+    _leaving(monkeypatch, first, tried, (9, 9))
+    _judged(monkeypatch, _finished(FEWER_SEATED), _finished(MORE_SEATED), _finished(MORE_SEATED))
+
+    result = _run(sc, english, cs, monkeypatch)
+
+    assert [t["outcome"] for t in result["english_bundle_choice"]["tries"]] == [
+        outcome,
+        "not_better",
+    ]
+
+
+def _first_run_is_blocked(monkeypatch) -> None:
+    """The safety gate blocks the first run: its board is not saved."""
+    from core.services import timetable_v2_runner as runner
+
     real = runner._run_v2_optimisation_guarded
     calls = []
 
@@ -648,6 +875,15 @@ def test_after_a_blocked_first_run_any_finished_try_is_kept(av_on, monkeypatch) 
         return result
 
     monkeypatch.setattr(runner, "_run_v2_optimisation_guarded", first_blocked)
+
+
+def test_after_a_blocked_first_run_any_finished_try_is_kept(av_on, monkeypatch) -> None:
+    """The first try that the gate lets through is kept, better or not. Mutation: compare
+    it with the blocked run and nothing is kept."""
+    from core.services import timetable_v2_runner as runner
+
+    monkeypatch.setattr(runner, "_finished_is_better", lambda *_args: False)
+    _first_run_is_blocked(monkeypatch)
     sc, _board, english, cs = _morning_co_course()
 
     result = _run(sc, english, cs, monkeypatch)
@@ -656,6 +892,25 @@ def test_after_a_blocked_first_run_any_finished_try_is_kept(av_on, monkeypatch) 
     assert [t["outcome"] for t in choice["tries"]] == ["kept", "not_better"]
     assert choice["kept"] == {english: 0}
     assert _arrangement(sc, english) == ["PM", "PM"]
+
+
+@pytest.mark.parametrize(("left_out", "outcome"), [(1, "kept"), (2, "not_better")])
+def test_a_try_that_can_be_judged_replaces_one_that_cannot(
+    av_on, monkeypatch, left_out, outcome
+) -> None:
+    """After a blocked first run the first try is kept unjudged. Mutation: rank the next
+    one against nothing, and it ends as an error."""
+    _leaving(monkeypatch, (0, 0), (1, 0), (left_out, 0))
+    _first_run_is_blocked(monkeypatch)
+    sc, _board, english, cs = _morning_co_course()
+    attempts = _spy_attempts(monkeypatch)
+    _judged(monkeypatch, None, _finished(FEWER_SEATED))
+
+    result = _run(sc, english, cs, monkeypatch)
+
+    choice = result["english_bundle_choice"]
+    assert [t["outcome"] for t in choice["tries"]] == ["kept", outcome]
+    assert _board_of(sc) == attempts[-1 if outcome == "kept" else -2]["board"]
 
 
 def test_a_try_that_fails_costs_nothing(av_on, monkeypatch) -> None:

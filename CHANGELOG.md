@@ -13,6 +13,13 @@ and how each change was checked. How a change gets online is in
   changed row by row, and is there the next time, for everybody who makes timetables. Only the
   person who saved a list, or a person with the college settings, changes or deletes it; a
   timetable already made with it never changes. Migration `0104` (three columns, one rule).
+- **Generate keeps the best of the timetables it finishes.** It makes up to three whole
+  timetables, with the English sections split in another way each time, and keeps one. It used to
+  keep the first whenever a later one gave a single teacher a longer week, also when the later one
+  had a seat for many more students. Now they are ranked: first by the students without a seat in
+  a main course of their programme, then by the teachers without a free day and their waiting. The
+  students' waiting comes after that, with the seats missing in general courses and a few in
+  shared ones.
 
 ## 29 December 2026
 

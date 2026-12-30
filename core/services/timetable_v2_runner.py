@@ -14,9 +14,13 @@ from __future__ import annotations
 import logging
 import traceback
 from collections.abc import Callable
+from typing import TYPE_CHECKING
 
 from core.services.timetable_board_persistence import restore_scenario, snapshot_scenario
 from core.services.timetable_workspace import compute_scenario_safety_summary
+
+if TYPE_CHECKING:
+    from core.services.timetable_assignment_models import TimetableEvaluationResult
 
 logger = logging.getLogger(__name__)
 
@@ -1008,6 +1012,38 @@ def _second_try(scenario_id: int, first: dict, capture: dict, options: dict) -> 
     return kept
 
 
+def _finished_is_better(
+    new: dict,
+    new_eval: TimetableEvaluationResult | None,
+    kept: dict,
+    kept_eval: TimetableEvaluationResult | None,
+) -> bool:
+    """The timetable of one whole run against that of another
+    (``finished_timetable_is_better``). A board that cannot be judged is never better; it can
+    be the one kept so far, after a first run that was blocked: any that leaves no more
+    sections without a time then replaces it."""
+    from core.services.timetable_optimisation_policy import finished_timetable_is_better
+
+    def without_time(result: dict) -> int:
+        missing = result["required_sections"]["missing"]
+        return sum(int(row["remaining_sections"]) for row in missing)
+
+    def without_teacher(result: dict) -> int:
+        coverage = (result.get("section_teachers") or {}).get("coverage") or {}
+        return int(coverage.get("tbd_beyond_d10", 0))
+
+    if new_eval is None:
+        return False
+    if kept_eval is None:
+        return without_time(new) <= without_time(kept)
+    return finished_timetable_is_better(
+        new_eval,
+        kept_eval,
+        without_time=(without_time(new), without_time(kept)),
+        without_teacher=(without_teacher(new), without_teacher(kept)),
+    )
+
+
 def _english_bundle_tries(scenario_id: int, first: dict, capture: dict, options: dict) -> dict:
     """Owner decision D19 (docs/ENGLISH-ACCESS-DOR.md, "D19 decided"): splitting the
     English sections between AM and PM is not mandatory, and Generate keeps the
@@ -1020,11 +1056,11 @@ def _english_bundle_tries(scenario_id: int, first: dict, capture: dict, options:
     placement of the run follows it; the run surveys nothing). Each try has its own
     snapshot and gates, as the second try does, and starts with the teaching-time
     releases the run began with. A try is kept when the board kept so far was
-    blocked, or when ``stage_is_better`` prefers its persisted board
-    (:func:`_second_is_better`); otherwise the board kept so far (and its releases)
-    is restored. So the run never ends worse than its first attempt. Nothing is tried
-    when the first attempt's board cannot be judged (no try could be kept). A
-    cancellation propagates, as in the second try.
+    blocked, or when its persisted board is the better one
+    (:func:`_finished_is_better`); otherwise the board kept so far (and its
+    releases) is restored. So the run never ends ranked below its first attempt.
+    Nothing is tried when the first attempt's board cannot be judged (no try could be
+    kept). A cancellation propagates, as in the second try.
     """
     import time
 
@@ -1077,7 +1113,7 @@ def _english_bundle_tries(scenario_id: int, first: dict, capture: dict, options:
                 outcome = "blocked"
             else:
                 try_eval = _attempt_evaluation(scenario_id, try_capture.get("teachers"))
-                better = not best_kept or _second_is_better(try_eval, best_eval, attempt)
+                better = not best_kept or _finished_is_better(attempt, try_eval, best, best_eval)
                 outcome = "kept" if better else "not_better"
         except Exception:
             # A failed try must not cost the board kept so far; a cancellation is the

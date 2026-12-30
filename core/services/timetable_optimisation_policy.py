@@ -1323,3 +1323,56 @@ def _stage_relation(
     return _evaluation_relation(
         out, inp, day_ceilings=None, idle_ceilings=None, feasibility_ceilings=None, rank=rank
     )
+
+
+def _finished_key(evaluation: TimetableEvaluationResult) -> tuple:
+    """The rank of one finished timetable: the day-off policy's order (``DayOffPolicy._key``)
+    with each teacher's idle as it is, since an allowance counts from the start of one run
+    and two finished timetables have no start in common. Without that policy, the order the
+    strategies' builds are ranked in."""
+    if not is_day_off_policy_active():
+        return evaluation_order_key(evaluation)
+    score = tuple(evaluation.lexicographic_score)
+    per = _per_teacher(schedule_metrics_of(evaluation))
+    if per is None:  # nothing is known of its teachers' weeks: it loses every tie so far
+        return score[:_HARD] + (inf, inf) + score[_HARD:] + (inf,)
+    days, idle = list(per[0].values()), list(per[1].values())
+    fives = sum(1 for worked in days if worked > MAX_WORKING_DAYS)
+    return score[:_HARD] + (fives, sum(idle)) + score[_HARD:] + (sum(days),)
+
+
+def finished_timetable_is_better(
+    new: TimetableEvaluationResult,
+    kept: TimetableEvaluationResult,
+    *,
+    without_time: tuple[int, int] = (0, 0),
+    without_teacher: tuple[int, int] = (0, 0),
+) -> bool:
+    """Of two FINISHED timetables, each made by a whole run of its own and behind that run's
+    gates, is ``new`` the better one (Generate's English tries, owner decision D19)?
+
+    They are ranked, as the strategies' builds are. ``stage_is_better`` is for a step from one
+    board to the next: it asks that no hard position and no teacher's week be worse than on
+    the board it came from. Neither of these two came from the other. Another whole run nearly
+    always gives some teacher a longer week, so that relation kept the first timetable however
+    many more students a later one seated.
+
+    ``without_time`` and ``without_teacher`` are the sections that ``new`` and ``kept`` leave
+    without a time, and without a teacher beyond what D10 forces. Before the rank, as within a
+    run: a section goes without a time rather than a teacher over the daily limit, but not for
+    a teaching-time rule; then nothing buys more classes at a time their teacher may not teach,
+    more sections without a teacher (days and idle count only those that have one) or a higher
+    English access measure (``english_access_verdict``).
+    """
+    if new.instructor_overload_count > kept.instructor_overload_count:
+        return False
+    if without_time[0] != without_time[1]:
+        return without_time[0] < without_time[1]
+    if availability_violation_count(new) > availability_violation_count(kept):
+        return False
+    if without_teacher[0] > without_teacher[1]:
+        return False
+    english = english_access_verdict(new, kept)
+    if english is not None:
+        return english == "better"
+    return _finished_key(new) < _finished_key(kept)
