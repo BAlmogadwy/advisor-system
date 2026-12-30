@@ -67,19 +67,25 @@ same board always gives the same seating. A guard re-checks every rule after the
 moves. Any failure, or any error, restores the seating exactly as it was.
 
 **A timetable of several departments** has too many (group, week) pairs for that
-model: scenario 82 (1,142 students) has 53,000 to 108,000, one department at most
+model: scenario 82 (1,142 students) has 53,000 to 126,000, one department at most
 some 2,400. The model used its whole budget (30 to 45 seconds) and moved almost
 nobody. Past `MAX_MODEL_WEEKS` (10,000) the same two stages are solved from the
-weeks that can help only:
+weeks that can help only. Each stage starts from the answer before it, the first
+one from the weeks the students have now:
 
-1. A linear model (GLOP) starts from the weeks the students have now. Its prices
-   say which other weeks can lower the total; those join, and it is solved again
-   until there is none. Its total is then one that no answer is below.
-2. HiGHS looks for whole students among the weeks the linear answer uses and all
-   weeks of the few groups it splits. An answer at the linear total is proven. If
-   it is more than a thousandth above, every joined week is searched.
+1. A linear model (GLOP) starts from the weeks joined so far. Its prices say which
+   other weeks can lower the total; those join, and it is solved again until there
+   is none. Its total is then one that no answer is below.
+2. HiGHS looks for whole students among 5,000 weeks (`WEEKS_SEARCHED`): those the
+   linear answer uses, the joined weeks of the few groups it splits, those of the
+   answer before, and then the ones that make an answer the least worse.
 
-A stage without an answer leaves the seating as it was.
+A stage that finds nothing better keeps the answer before it. The search stops
+after a number of branches (`SEARCH_BRANCHES`), not after a time, so this way too
+gives the same seating for the same board; the 30 seconds of a stage are only a
+safety net. `proven` means that no answer has less waiting. Among equal answers the
+most students stay where they are: always on a board of at most 5,000 weeks,
+within the weeks searched on a larger one.
 
 ## Where it runs
 
@@ -112,7 +118,7 @@ differs):
 | Week of 82 | Step | Regular avg | Others avg | Time |
 |---|---|---|---|---|
 | Optimised | whole model | 264 → 263 | 330 → 333 | 34 s |
-| Optimised | from the weeks that help | 264 → 172 | 330 → 346 | 3 s, proven |
+| Optimised | from the weeks that help | 264 → 172 | 330 → 346 | 4 s, proven |
 | Generated | whole model | 288 → 288 | 343 → 343 | 45 s |
 | Generated | from the weeks that help | 288 → 201 | 343 → 317 | 5 s, proven |
 

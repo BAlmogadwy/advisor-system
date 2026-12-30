@@ -46,11 +46,11 @@ best answer found, which is never worse than today's (today's seating is the
 solver's first answer); with no answer the seating stays as it was.
 
 A timetable of several departments has too many weeks for that model (scenario
-82, 1,142 students: up to 108,000, where one department has some 2,000): it used
+82, 1,142 students: up to 126,000, where one department has some 2,000): it used
 its whole budget and moved almost nobody. Past ``MAX_MODEL_WEEKS`` the two stages
 are the same, but the model is given only the weeks that can shorten the waiting
-(``_solve_large``). Their linear relaxation also says how good any answer can
-be, so ``proven`` still means that none is better.
+(``_solve_large``); its search is counted work too. The linear relaxation says how
+good any answer can be: ``proven`` means that no answer has less waiting.
 
 Only the quality panel and the plan lens ask for it (the ``regular_first`` flag),
 on the seating that the pages and exports show. Optimise's trial seatings never
@@ -61,6 +61,7 @@ count that Optimise ranks first.
 from __future__ import annotations
 
 import logging
+import time
 from collections import defaultdict
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -91,8 +92,10 @@ MAX_MODEL_WEEKS = 10_000
 #: save (minutes, by the linear model's prices) to be added.
 WEEKS_PER_GROUP = 5
 LEAST_SAVING = 1e-6
-#: A whole answer this near the linear one (a part of it) is good enough to keep.
-NEAR_ENOUGH = 0.001
+#: The search for whole students gets this many weeks and may branch this many times:
+#: counted work, so the same board always gets the same seating.
+WEEKS_SEARCHED = 5_000
+SEARCH_BRANCHES = 40
 
 Week = tuple[str, ...]
 
@@ -458,44 +461,51 @@ class _Stage:
     held: tuple[Any, int] | None  # the stage before: its costs and the total it reached
 
 
+@dataclass(frozen=True)
+class _Linear:
+    """The best answer of a stage in fractions of students."""
+
+    total: float  # no whole answer is below it
+    used: dict[int, float]  # its weeks: {row: students}
+    above: Any  # by how much a student in a week makes an answer worse, one per row
+
+
 def _solve_large(
     board: _Board,
     groups: dict[tuple, list[str]],
     movable: list[tuple[tuple, list[tuple[Week, int]]]],
-) -> tuple[dict[tuple[int, int], int] | None, bool]:
+) -> tuple[dict[tuple[int, int], int], bool]:
     """The two stages of ``_solve_whole``, each on the weeks that can help it.
 
-    It starts from the weeks the students have now. In each stage every week that can
-    lower the total joins (``_linear_answer``), and then a whole answer is searched
-    among the few weeks that matter (``_whole_answer``). No answer is below the linear
-    one, so a whole answer that meets it is proven. A stage without an answer ends it:
-    the seating stays as it is.
+    The weeks the students have now are the first answer. In each stage every week that
+    can lower the total joins (``_linear_answer``), and then a better whole answer is
+    searched (``_whole_answer``) among those that matter most (``_weeks_to_search``).
+    A stage that finds nothing keeps the answer before it. Proven: no answer has less
+    waiting, because the linear total is less than one step below.
     """
     table = _WeekTable(board, groups, movable)
-    joined = {row for row in range(len(table.index)) if table.current[row]}
-    regular, others = table.stages
-    proven, held, answer = True, None, {}
-    for costs in (regular, others):
+    answer = {row: table.sizes[g] for row, (g, _w) in enumerate(table.index) if table.current[row]}
+    joined = set(answer)
+    proven = True
+    held: tuple[Any, int] | None = None
+    for costs in table.stages:
         last = held is not None
         stage = _Stage(costs - table.stay * table.current if last else costs, held)
         linear = _linear_answer(table, stage, joined)
         if linear is None:
-            return None, False
-        bound, used = linear
-        whole = _whole_answer(table, stage, joined, bound, used)
-        if whole is None:
-            return None, False
-        answer = whole
+            proven = False
+            break
+        answer = _whole_answer(
+            table, stage, _weeks_to_search(table, linear, joined, answer), answer
+        )
         total = sum(int(costs[row]) * count for row, count in answer.items())
-        proven = proven and total < bound + table.step - LEAST_SAVING
+        proven = proven and total < linear.total + table.step - LEAST_SAVING
         held = (costs, total)
     return {table.index[row]: count for row, count in answer.items()}, proven
 
 
-def _linear_answer(
-    table: _WeekTable, stage: _Stage, joined: set[int]
-) -> tuple[float, dict[int, float]] | None:
-    """The best answer in fractions of students, and its total: no whole one is below it.
+def _linear_answer(table: _WeekTable, stage: _Stage, joined: set[int]) -> _Linear | None:
+    """The best answer in fractions of students, ``None`` when the solver has none.
 
     The linear model of the joined weeks prices each seat and each group's place. A
     week that costs less than its seats and its place are worth lowers the total: it
@@ -529,8 +539,10 @@ def _linear_answer(
     for row in sorted(joined):
         join(row)
     solver = mathopt.IncrementalSolver(model, mathopt.SolverType.GLOP)
-    params = mathopt.SolveParameters(time_limit=timedelta(seconds=STAGE_SECONDS), threads=1)
+    until = time.monotonic() + STAGE_SECONDS
     while True:
+        seconds = max(0.0, until - time.monotonic())
+        params = mathopt.SolveParameters(time_limit=timedelta(seconds=seconds), threads=1)
         result = solver.solve(params=params)
         if result.termination.reason != mathopt.TerminationReason.OPTIMAL:
             logger.warning("regular-first re-seating: linear model %s", result.termination.reason)
@@ -545,7 +557,7 @@ def _linear_answer(
             joined.update(parts)
             values = result.variable_values(list(parts.values()))
             used = {row: x for row, x in zip(parts, values, strict=True) if x > LEAST_SAVING}
-            return result.objective_value(), used
+            return _Linear(result.objective_value(), used, left)
         added: dict[int, int] = defaultdict(int)
         for row in fresh[np.argsort(left[fresh], kind="stable")]:
             group = int(table.group[row])
@@ -554,27 +566,33 @@ def _linear_answer(
                 join(int(row))
 
 
-def _whole_answer(
-    table: _WeekTable, stage: _Stage, joined: set[int], bound: float, used: Mapping[int, float]
-) -> dict[int, int] | None:
-    """Whole students on whole weeks: ``{row: students}``, ``None`` without an answer.
+def _weeks_to_search(
+    table: _WeekTable, linear: _Linear, joined: set[int], before: dict[int, int]
+) -> list[int]:
+    """The rows that can be part of a good whole answer, ``WEEKS_SEARCHED`` of them.
 
-    Most groups are whole in the linear answer already. The search is given the weeks
-    that answer uses, and every joined week of the groups it splits; only when that
-    gives nothing near the bound, every joined week.
+    First the weeks of the linear answer (most groups are whole in it already), every
+    joined week of the groups it splits, and the weeks of the answer ``before``. Then
+    the others, those that make an answer the least worse first.
     """
-    split = {int(table.group[row]) for row, x in used.items() if abs(x - round(x)) > LEAST_SAVING}
-    few = set(used) | {row for row in joined if int(table.group[row]) in split}
-    answer = _best_of(table, stage, few)
-    if answer is None or answer[0] > bound + abs(bound) * NEAR_ENOUGH + table.step:
-        answer = _best_of(table, stage, joined) or answer
-    return answer[1] if answer else None
+    import numpy as np
+
+    split = {
+        int(table.group[row]) for row, x in linear.used.items() if abs(x - round(x)) > LEAST_SAVING
+    }
+    has_joined = np.zeros(len(table.index), dtype=bool)
+    has_joined[list(joined)] = True
+    first = has_joined & np.isin(table.group, list(split))
+    first[[*linear.used, *before]] = True
+    order = np.lexsort((~has_joined, np.round(linear.above, 6), ~first))
+    return [int(row) for row in order[: max(WEEKS_SEARCHED, int(first.sum()))]]
 
 
-def _best_of(
-    table: _WeekTable, stage: _Stage, rows: set[int]
-) -> tuple[float, dict[int, int]] | None:
-    """The best whole answer on these weeks and its total (HiGHS, one thread)."""
+def _whole_answer(
+    table: _WeekTable, stage: _Stage, rows: list[int], before: dict[int, int]
+) -> dict[int, int]:
+    """Whole students on these weeks, ``{row: students}``, searched from the answer
+    ``before`` (its weeks are among them) and never worse than it. HiGHS, one thread."""
     from ortools.math_opt.python import mathopt
 
     model = mathopt.Model(name="reseat_large_whole")
@@ -606,15 +624,22 @@ def _best_of(
         relative_gap_tolerance=0.0,
         # The last stage must also be right about who stays in place.
         absolute_gap_tolerance=(table.stay if stage.held else table.step) / 2,
+        node_limit=SEARCH_BRANCHES,
     )
     # HiGHS takes one thread through its own options (as in ``timetable_exact_seating``).
     params.highs.int_options["threads"] = 1
-    result = mathopt.solve(model, mathopt.SolverType.HIGHS, params=params)
-    if not result.has_primal_feasible_solution():
-        return None
+    start = mathopt.SolutionHint({var: float(before.get(row, 0)) for row, var in counts.items()})
+    result = mathopt.solve(
+        model,
+        mathopt.SolverType.HIGHS,
+        params=params,
+        model_params=mathopt.ModelSolveParameters(solution_hints=[start]),
+    )
+    total = sum(float(stage.costs[row]) * count for row, count in before.items())
+    if not result.has_primal_feasible_solution() or result.objective_value() > total:
+        return before
     values = result.variable_values(list(counts.values()))
-    answer = {row: round(x) for row, x in zip(counts, values, strict=True) if round(x)}
-    return result.objective_value(), answer
+    return {row: round(x) for row, x in zip(counts, values, strict=True) if round(x)}
 
 
 def _moves(
