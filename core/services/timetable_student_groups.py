@@ -51,7 +51,7 @@ SPREAD = 0.10
 MAX_WEEKS = 10_000
 #: CP-SAT deterministic work per stage (about seconds of one core), and a
 #: wall-clock ceiling per stage. On 17 live timetables every stage was proven
-#: best in under half a second.
+#: best in under half a second. Eight programmes at once found nothing in it.
 STAGE_WORK = 2.0
 STAGE_SECONDS = 5.0
 #: Students are counted in tenths, so a group of 28.5 stays whole in the model.
@@ -379,6 +379,72 @@ def _level_weeks(
     return weeks
 
 
+def _tenths(level: LevelDemand, groups: int, held: Mapping[str, int]) -> dict[str, int]:
+    """How many students, in tenths, one group brings to each course."""
+    return {
+        **{c: math.ceil(TENTHS * n / groups) for c, n in level.courses.items()},
+        **{c: math.ceil(TENTHS * level.electives[c] / n) for c, n in held.items()},
+    }
+
+
+def _room(section: GroupSection) -> int:
+    """The tenths of a student a section takes, with the share over its limit."""
+    return math.floor(TENTHS * section.limit * (1 + SPREAD) + 1e-9)
+
+
+def _group_by_group(
+    levels: Sequence[LevelDemand],
+    counts: Mapping[LevelKey, int],
+    by_course: Mapping[str, Sequence[GroupSection]],
+    weeks: Mapping[LevelKey, Sequence[_Week]],
+) -> dict[tuple[LevelKey, int], int]:
+    """The weeks of a timetable too large for the solver (eight programmes at once,
+    30,000 weeks). One group after another takes the week that is best for the goals
+    of the module docstring, in their order, around the students of the groups before
+    it; the level with the fewest weeks first. Every elective still gets exactly its
+    groups: one that needs all the groups left is in each of them."""
+    rooms = {s.id: _room(s) for sections in by_course.values() for s in sections}
+    load: Counter[int] = Counter()
+    chosen: Counter[tuple[LevelKey, int]] = Counter()
+    for level in sorted(levels, key=lambda level: (len(weeks[level.key]), level.key)):
+        groups = counts[level.key]
+        left = Counter(elective_shares(level, groups))
+        size = _tenths(level, groups, left)
+        brings = {s.id: tenths for course, tenths in size.items() for s in by_course[course]}
+
+        def cost(numbered: tuple[int, _Week], brings: dict[int, int] = brings) -> tuple[int, ...]:
+            index, week = numbered
+            return (
+                sum(
+                    max(0, load[i] + brings[i] - rooms[i]) - max(0, load[i] - rooms[i])
+                    for i in week.sections
+                ),
+                week.clash_pairs,
+                week.clash_minutes,
+                week.foreign,
+                -sum(1 for i in week.sections if not load[i]),
+                week.waiting + week.days,
+                index,
+            )
+
+        for remaining in range(groups, 0, -1):
+            must = {course for course, n in left.items() if n == remaining}
+            done = {course for course, n in left.items() if not n}
+            index, best = min(
+                (
+                    (index, week)
+                    for index, week in enumerate(weeks[level.key])
+                    if must <= week.courses and not done & week.courses
+                ),
+                key=cost,
+            )
+            chosen[level.key, index] += 1
+            for section_id in best.sections:
+                load[section_id] += brings[section_id]
+            left.subtract(best.courses & left.keys())
+    return chosen
+
+
 def choose_weeks(
     levels: Sequence[LevelDemand],
     counts: Mapping[LevelKey, int],
@@ -392,7 +458,7 @@ def choose_weeks(
     of the module docstring are solved one after another, each kept while the
     next is solved. One worker, a fixed seed and a deterministic budget: the same
     timetable gives the same groups. A stage its budget stops keeps the best
-    weeks found; ``RuntimeError`` when there are none at all.
+    weeks found; when there are none at all, :func:`_group_by_group` chooses them.
     """
     from ortools.sat.python import cp_model
 
@@ -408,10 +474,7 @@ def choose_weeks(
         groups = counts[level.key]
         held = elective_shares(level, groups)
         weeks[level.key] = _level_weeks(level, held, by_course)
-        size = {
-            **{c: math.ceil(TENTHS * n / groups) for c, n in level.courses.items()},
-            **{c: math.ceil(TENTHS * level.electives[c] / n) for c, n in held.items()},
-        }
+        size = _tenths(level, groups, held)
         row = []
         holders: dict[str, list] = defaultdict(list)
         for index, week in enumerate(weeks[level.key]):
@@ -435,13 +498,12 @@ def choose_weeks(
             for section_id in week.sections:
                 load[section_id].append(size[section_course[section_id]] * taken[level.key, index])
 
-    limit_of = {s.id: s.limit for sections in by_course.values() for s in sections}
+    room_of = {s.id: _room(s) for sections in by_course.values() for s in sections}
     most = sum(TENTHS * level.regular * 2 for level in levels) + 1
     over, unused = [], []
     for section_id in sorted(load):
         extra = model.NewIntVar(0, most, f"over{section_id}")
-        room = math.floor(TENTHS * limit_of[section_id] * (1 + SPREAD) + 1e-9)
-        model.Add(sum(load[section_id]) <= room + extra)
+        model.Add(sum(load[section_id]) <= room_of[section_id] + extra)
         over.append(extra)
         empty = model.NewBoolVar(f"unused{section_id}")
         model.Add(sum(uses[section_id]) + empty >= 1)
@@ -471,7 +533,7 @@ def choose_weeks(
         for var in variables:
             model.AddHint(var, solver.Value(var))
     if not chosen:
-        raise RuntimeError("no student groups were found in the time allowed")
+        chosen, proven = _group_by_group(levels, counts, by_course, weeks), False
     return {
         level.key: [
             week.sections
