@@ -1791,7 +1791,10 @@ def _auto_place_board(
     # Solution: Check if students on THIS board need courses that aren't
     # in the budget, and place them here — but ONLY if this board has
     # the most students who need the course (to avoid duplicate placement
-    # on every board that has even one student needing it).
+    # on every board that has even one student needing it), and ONLY if no
+    # board of the scenario has the course's own term: that board places it
+    # from its budget (Step 1), and placed here as well each of its sections
+    # would meet at two times of the week.
     from core.models import BoardStudentLink
 
     budget_codes = {b.course_key or b.course_code for b in budgets}
@@ -1810,7 +1813,18 @@ def _auto_place_board(
             # For each cross-term course, check if THIS board has the
             # most students who need it (across all boards in the scenario)
             all_boards = DeliveryBoard.objects.filter(scenario=scenario)
+            board_terms = {other_board.nominal_term for other_board in all_boards}
+            budget_by_course = {
+                budget.course_key: budget
+                for budget in ScenarioSectionBudget.objects.filter(
+                    scenario=scenario, course_key__in=list(cross_term_demand)
+                )
+                if budget.programme_term not in board_terms
+            }
             for course_code, this_board_count in cross_term_demand.items():
+                cb = budget_by_course.get(course_code)
+                if cb is None:  # no budget, or a board of its own term places it
+                    continue
                 # Check if already placed on another board
                 already_placed = SectionPlacement.objects.filter(
                     board__scenario=scenario,
@@ -1839,12 +1853,8 @@ def _auto_place_board(
                         break
 
                 if best_board:
-                    cb = ScenarioSectionBudget.objects.filter(
-                        scenario=scenario, course_key=course_code
-                    ).first()
-                    if cb:
-                        budgets.append(cb)
-                        budget_codes.add(course_code)
+                    budgets.append(cb)
+                    budget_codes.add(course_code)
 
     if not budgets:
         return {

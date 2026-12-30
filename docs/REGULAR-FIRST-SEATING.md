@@ -66,6 +66,27 @@ The solver uses one worker, a fixed seed and a deterministic work budget, so the
 same board always gives the same seating. A guard re-checks every rule after the
 moves. Any failure, or any error, restores the seating exactly as it was.
 
+**A timetable of several departments** has too many (group, week) pairs for that
+model: scenario 82 (1,142 students) has 53,000 to 126,000, one department at most
+some 2,400. The model used its whole budget (30 to 45 seconds) and moved almost
+nobody. Past `MAX_MODEL_WEEKS` (10,000) the same two stages are solved from the
+weeks that can help only. Each stage starts from the answer before it, the first
+one from the weeks the students have now:
+
+1. A linear model (GLOP) starts from the weeks joined so far. Its prices say which
+   other weeks can lower the total; those join, and it is solved again until there
+   is none. Its total is then one that no answer is below.
+2. HiGHS looks for whole students among 5,000 weeks (`WEEKS_SEARCHED`): those the
+   linear answer uses, the joined weeks of the few groups it splits, those of the
+   answer before, and then the ones that make an answer the least worse.
+
+A stage that finds nothing better keeps the answer before it. The search stops
+after a number of branches (`SEARCH_BRANCHES`), not after a time, so this way too
+gives the same seating for the same board. The 30 seconds of a stage are only a
+safety net; a search they stop leaves a warning in the log. `proven` means that no
+answer has less waiting. Among equal answers the most students stay where they are,
+as far as the weeks searched allow.
+
 ## Where it runs
 
 The step is behind **`TIMETABLE_REGULAR_FIRST_SEATING`** (default off). It runs
@@ -89,6 +110,17 @@ week, before → after.
 | local 665 | 264 of 401 | 316 → 249 | 380 → 380 | 34 | 0.5 s |
 | local 666 | 264 of 401 | 293 → 210 | 394 → 374 | 24 | 0.6 s |
 | local 669 | 569 of 637 | 221 → 194 | 316 → 353 | 15 | 0.5 s |
+
+A timetable of several departments (scenario 82 on a private copy, 2026-12-30:
+1,142 students, 804 of them regular; the same week and seats, only the step
+differs):
+
+| Week of 82 | Step | Regular avg | Others avg | Time |
+|---|---|---|---|---|
+| Optimised | whole model | 264 → 263 | 330 → 333 | 34 s |
+| Optimised | from the weeks that help | 264 → 172 | 330 → 346 | 4 s, proven |
+| Generated | whole model | 288 → 288 | 343 → 343 | 45 s |
+| Generated | from the weeks that help | 288 → 201 | 343 → 317 | 5 s, proven |
 
 On live scenario 61, the regular averages by term are: Term 2 333 → 333, Term 4
 358 → 300, Term 6 188 → 188, Term 8 300 → 201, Term 10 72 → 71.
@@ -114,8 +146,8 @@ of the web service. To switch it off, remove the line and recreate.
 
 - `tests/test_regular_first_seating.py`: each rule is checked on hand-made
   boards. Every rule is also checked on 120 random synthetic boards and 20
-  perturbed real boards, with marks and regular flags set at random. Further
-  tests cover the guard, error recovery, the default, and the list of allowed
-  callers.
+  perturbed real boards, with marks and regular flags set at random. Both ways
+  of solving must reach the same totals on 68 of them. Further tests cover the
+  guard, error recovery, the default, and the list of allowed callers.
 - `tests/test_regular_students.py`: who counts as regular, plus the profile,
   quality and plan-lens hooks.

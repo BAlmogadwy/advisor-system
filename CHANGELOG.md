@@ -7,7 +7,26 @@ and how each change was checked. How a change gets online is in
 
 ## Waiting for the next release
 
-Nothing yet.
+### The timetable workspace
+
+- **A course is placed on one board only** (#471). Generate put a course on the board of its own term,
+  and a second time on an earlier board when most of its students were there. The same section
+  then had classes at two times of the week. A timetable that is saved already stays as it is;
+  a full rebuild puts it right.
+- **Students wait less on a timetable of several departments** (#472). After everybody has a seat, the
+  page moves students between the sections of a course so that regular students wait less between
+  classes. On a large timetable this step worked for 40 seconds and changed almost nothing. Now it
+  takes a few seconds and finds the best answer, or one very close to it: on a copy of timetable
+  82, regular students wait about an hour and a half less a week, in the same classes with the
+  same seats. Nothing about classes, rooms or teachers changes, and a timetable of one department
+  is solved as before.
+- **Generate keeps the best of the timetables it finishes** (#473). It makes up to three whole
+  timetables, with the English sections split in another way each time, and keeps one. It used to
+  keep the first whenever a later one gave a single teacher a longer week, also when the later one
+  had a seat for many more students. Now they are ranked: first by the students without a seat in
+  a main course of their programme, then by the teachers without a free day and their waiting. The
+  students' waiting comes after that, with the seats missing in general courses and a few in
+  shared ones.
 
 ## 30 December 2026
 
