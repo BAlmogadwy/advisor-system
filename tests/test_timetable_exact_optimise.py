@@ -1146,7 +1146,7 @@ def test_every_solve_of_the_stage_runs_on_one_thread(monkeypatch):
     assert all(p.highs.int_options["threads"] == 1 for p in highs)
 
 
-def test_only_the_exact_family_calls_highs_and_always_on_one_thread():
+def test_the_known_callers_of_highs_always_ask_for_one_thread():
     """A new HiGHS caller in the engine must ask for one thread before it is listed here:
     the Optimise worker then never meets a HiGHS scheduler made for more. Mutations: a solve
     site without the option; HiGHS named in another module."""
@@ -1159,6 +1159,7 @@ def test_only_the_exact_family_calls_highs_and_always_on_one_thread():
     assert set(callers) == {
         "core/services/timetable_exact_moves.py",
         "core/services/timetable_exact_seating.py",
+        "core/services/timetable_regular_first.py",
     }
     for name, source in callers.items():
         sites = source.count("mathopt.SolverType.HIGHS")

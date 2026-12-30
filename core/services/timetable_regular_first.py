@@ -626,7 +626,8 @@ def _whole_answer(
         absolute_gap_tolerance=(table.stay if stage.held else table.step) / 2,
         node_limit=SEARCH_BRANCHES,
     )
-    # HiGHS takes one thread through its own options (as in ``timetable_exact_seating``).
+    # HiGHS keeps one thread scheduler per process: like its other callers, ask for one
+    # thread, through its own options.
     params.highs.int_options["threads"] = 1
     start = mathopt.SolutionHint({var: float(before.get(row, 0)) for row, var in counts.items()})
     result = mathopt.solve(
