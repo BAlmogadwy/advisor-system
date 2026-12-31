@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import io
 import json
 from datetime import date, timedelta
 
+import pypdf
 import pytest
 from django.utils import timezone
 
@@ -622,6 +624,25 @@ def test_the_draft_shows_the_place_of_what_is_not_typed_yet():
     assert dict(body.facts)["اسم الطالبة"] == "………………" and "………………" in body.to
     picture = letters.preview(body, place.department)
     assert picture.startswith(b"\x89PNG")
+
+
+def test_an_address_on_the_letter_is_never_cut_over_two_lines():
+    """Cut at a hyphen, nobody could tell whether the hyphen belongs to it."""
+    address = "training-of-students-ai@example.edu.sa"
+    body = letters.Body(
+        title="خطاب",
+        heading=("كلية المثال", "قسم المثال"),
+        to="إلى من يهمه الأمر",
+        to_after="",
+        greeting="السلام عليكم",
+        before=("نص قصير.",),
+        facts=(("الاسم", "اسم المثال"),),
+        # The address begins in another place of the line each time.
+        after=tuple(f"{'كلمة ' * words}{address}، ثم كلمتان." for words in range(9, 16)),
+    )
+    page = letters.draw(body, department=kit.department(), signature=None)
+    said = pypdf.PdfReader(io.BytesIO(page)).pages[0].extract_text()
+    assert said.count(address) == len(body.after)
 
 
 @pytest.mark.parametrize(

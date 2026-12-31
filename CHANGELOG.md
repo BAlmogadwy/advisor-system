@@ -23,7 +23,8 @@ committee.
   can be finished after the last day too. The head sees everything, decides on exceptions and can
   withdraw a letter.
 - **The signed letter is a PDF at once** (#498), with the number, both calendars, the signature, the
-  stamp and a QR. At `/check/` anybody who holds it sees whether it counts, without an account.
+  stamp and a QR. At `/check/` anybody who holds it sees whether it counts, without an account. An
+  e-mail address in the text stays on one line (#503).
 - **Each department has its own settings** (#498): the summer and its dates, the conditions, the
   words of the letter, the signature and the paper. Nearly everything is filled in already, and the
   page shows the letter and the student's page as they will look. The letter follows while the head

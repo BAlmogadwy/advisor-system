@@ -22,6 +22,10 @@
   },
 )
 
+// An e-mail address is never cut over two lines: nobody could tell whether the hyphen at the end
+// of the line belongs to it. What is longer than a line of the page may still be cut.
+#show regex("[^\s@]{1,40}@[^\s@]{1,40}"): box
+
 #let run(one) = text(dir: if one.at(0) == "ltr" { ltr } else { rtl }, one.at(1))
 // The empty space in front belongs to the letter, not to the run: so a text of one Latin run
 // still starts on the right.
