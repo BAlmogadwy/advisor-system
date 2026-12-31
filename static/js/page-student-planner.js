@@ -970,7 +970,7 @@
   /* The sign whose words are in sight; the one whose words were put away with Escape while the mouse
      was on it; whether a finger is on the sign it pressed last; and the moment the mouse has to go
      from the sign to its words. */
-  const asked = { sign: null, quiet: null, again: false, leaving: 0 };
+  const asked = { sign: null, quiet: null, again: false, leaving: 0, place: '' };
 
   function placeTip() {
     const [at, own] = [asked.sign, tip].map((node) => node.getBoundingClientRect());
@@ -1010,14 +1010,17 @@
       // The keyboard still on the sign keeps its words in sight.
       if (asked.sign && asked.sign !== document.activeElement && !asked.leaving) asked.leaving = setTimeout(hideTip, 200);
     };
-    // A mouse that moves, and not a page that moves under one at rest.
+    // A mouse that moves, and not a page that moves under one at rest: Safari tells of both.
+    const placeOf = ({ clientX, clientY }) => `${clientX} ${clientY}`;
     document.addEventListener('pointermove', (event) => {
-      if (event.pointerType === 'touch') return;
+      if (event.pointerType === 'touch' || placeOf(event) === asked.place) return;
+      asked.place = placeOf(event);
       const sign = signAt(event);
       if (sign) { if (sign !== asked.quiet) showTip(sign); } else if (tip.contains(event.target)) stayTip(); else leave();
     });
     document.documentElement.addEventListener('pointerleave', leave);
     document.addEventListener('pointerdown', (event) => {
+      asked.place = placeOf(event);
       const sign = signAt(event);
       asked.again = event.pointerType === 'touch' && sign !== null && sign === asked.sign;
       if (!sign && !tip.contains(event.target)) hideTip();
@@ -1666,12 +1669,6 @@
      letters as small, or sets them further apart, gets the page that runs on, where nothing is cut.
      Ten letters tell: as they were drawn for, they are 66 pixels wide and 12 high. */
   const lettersFit = () => $('stpLetters').offsetWidth <= 70 && $('stpLetters').offsetHeight <= 13;
-  /* Whether the week says when each class that changes ends. A narrow day has room for the beginning
-     of its classes only: the end is on a line of its own under it, out of sight. */
-  const saysEnds = (pane) => [...pane.querySelectorAll('.wk-b:is([data-kind="new"], [data-kind="chg"]) > .wk-b3')].every((time) => {
-    const end = time.querySelector('bdi > :last-child').getBoundingClientRect();
-    return end.width > 0 && (end.top + end.bottom) / 2 < time.getBoundingClientRect().bottom;
-  });
   /* What scrolls alone is reached with the keyboard too, in every browser. */
   const alone = (list) => beside() && tooLong(list);
   function reachAll() {
@@ -1744,7 +1741,7 @@
     const side = pane.querySelector('.stp-side');
     delete side.dataset.tight;
     if (wide && tooLong(side)) side.dataset.tight = 'facts';
-    if (wide && tooLong(side) && saysEnds(pane)) {
+    if (wide && tooLong(side) && window.PlanWeek.saysEnds(pane)) {
       side.dataset.tight = 'hours';
       if (tooLong(side)) side.dataset.tight = 'facts';
     }

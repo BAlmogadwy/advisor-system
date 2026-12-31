@@ -712,6 +712,24 @@ class StudentPlannerBrowserTests(StaticLiveServerTestCase):
                             page.mouse.move(size[0] / 2, size[1] - 3)
                         expect(tip).to_be_hidden()
 
+    def test_no_words_come_where_the_page_moves_under_a_mouse_at_rest(self) -> None:
+        """Safari then tells of a mouse that moves, at the place where it was."""
+        page = self._open()
+        sign, tip = page.locator("#stpAsk .stp-i").first, page.locator(".stp-tip")
+        page.locator("#stpPlan .stp-x").first.hover()
+        at_rest = """(sign, moved) => {
+          const last = window.lastMove;
+          sign.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerType: 'mouse', clientX: last.x + moved, clientY: last.y }));
+        }"""
+        page.evaluate(
+            "document.addEventListener('pointermove', (e) => { window.lastMove = { x: e.clientX, y: e.clientY }; }, true)"
+        )
+        page.locator("#stpPlan .stp-x").last.hover()
+        sign.evaluate(at_rest, 0)
+        expect(tip).to_be_hidden()
+        sign.evaluate(at_rest, 1)
+        expect(tip).to_be_visible()
+
     def test_the_words_of_a_sign_stay_while_the_page_puts_the_keyboard_back(self) -> None:
         """The server answers a press a moment later: the page then draws the courses again, and
         the button the keyboard was on is a new one."""
@@ -731,7 +749,8 @@ class StudentPlannerBrowserTests(StaticLiveServerTestCase):
     def test_the_words_of_a_sign_come_and_go_with_the_keyboard(self) -> None:
         page = self._open()
         tip, sign = page.locator(".stp-tip"), page.locator(".stp-way2 > .stp-i").first
-        page.locator('#stpRoot [data-key="mode:keep"]').focus()
+        answer = page.locator('#stpRoot [data-key="mode:keep"]')
+        answer.focus()
         page.keyboard.press("Tab")
         expect(sign).to_be_focused()
         expect(tip).to_be_visible()
@@ -744,9 +763,11 @@ class StudentPlannerBrowserTests(StaticLiveServerTestCase):
         said = tip.inner_text()
         page.keyboard.press("Tab")
         expect(tip).not_to_have_text(said)
-        page.keyboard.press("Tab")
         expect(tip).to_be_visible()
-        page.keyboard.press("Tab")
+        page.keyboard.press("Shift+Tab")
+        expect(tip).to_have_text(said)
+        page.keyboard.press("Shift+Tab")
+        expect(answer).to_be_focused()
         expect(tip).to_be_hidden()
 
     def test_a_reader_with_larger_letters_has_the_step_in_sight_or_a_page_that_runs_on(
