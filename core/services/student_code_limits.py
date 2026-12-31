@@ -30,7 +30,7 @@ from core.models import RateLimitBucket
 from core.services.client_address import client_network_key
 from core.services.strict_limit import Refusal, StrictLimit, take
 from core.services.student_otp import _lock_student, provider_is_down
-from core.services.transactional_email import daily_submission_limit
+from core.services.transactional_email import SERVICE_NOTICE, daily_submission_limit
 
 logger = logging.getLogger(__name__)
 
@@ -75,7 +75,7 @@ def reserve_code(request: HttpRequest, student_id: int, *, resend_delay: int) ->
     # that arrive together, ``too_soon`` lets only one through.
     most, window = settings.STUDENT_OTP_MAX_SENDS, settings.STUDENT_OTP_SEND_WINDOW_SECONDS
     sent = _rows_of_the_day(this_number) | _rows_of_the_day(this_number_used)
-    day = daily_submission_limit()
+    day = max(1, daily_submission_limit() - _rows_of_the_day(SERVICE_NOTICE).count())
     # A campus where many people sign in keeps room for those whose email never comes.
     # A network where nobody signs in stops at a fifth of the day.
     used = _rows_of_the_day(f"student_code:used:{network}:").count()

@@ -291,11 +291,13 @@ def answer(
         answer_code=code,
         answer_note=note,
         told_at=now,
+        emailed_at=None,
         handled_by_id=actor.user_id,
         handled_by_username=actor.username,
     )
     kind = Event.SENT_BACK if status == S.SENT_BACK else Event.REFUSED
     _event(case, kind, actor, data={"reason": code}, note=note)
+    _tell_the_student()
 
 
 def approve(actor: Actor | None, case: ServiceRequest, *, now: datetime, data: Any = None) -> None:
@@ -307,16 +309,27 @@ def approve(actor: Actor | None, case: ServiceRequest, *, now: datetime, data: A
         answer_code="",
         answer_note="",
         told_at=now,
+        emailed_at=None,
         handled_by_id=actor.user_id if actor else None,
         handled_by_username=actor.username if actor else "",
     )
     _event(case, Event.APPROVED, actor, data=data)
+    if actor is not None:  # otherwise the student is at the page now
+        _tell_the_student()
 
 
 def letter_withdrawn(actor: Actor, case: ServiceRequest, *, now: datetime, reason: str) -> None:
     """The letter of an approved request does not count any more: the student is told."""
-    _save(case, told_at=now)
+    _save(case, told_at=now, emailed_at=None)
     _event(case, Event.WITHDRAWN, actor, note=reason)
+    _tell_the_student()
+
+
+def _tell_the_student() -> None:
+    # Imported here: the notices read the requests.
+    from core.services.extensions import notices
+
+    notices.announce()
 
 
 def counts(cases: QuerySet[ServiceRequest], tabs: Iterable[str]) -> dict[str, int]:

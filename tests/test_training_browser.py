@@ -150,6 +150,13 @@ class TheWholeWayTests(_Department):
                 expect(verdict).to_have_attribute("data-state", "GENUINE")
                 expect(company_page.locator("[data-row=name]")).to_contain_text("سارة أحمد المثال")
                 expect(company_page.locator("[data-row=to]")).to_contain_text("شركة المثال")
+                # The English name begins under the Arabic one, at the right.
+                begin = company_page.locator("[data-row=name] dd").evaluate(
+                    """dd => [...dd.children].map(one => {
+                        const words = document.createRange(); words.selectNodeContents(one);
+                        return words.getBoundingClientRect().right; })"""
+                )
+                self.assertAlmostEqual(*begin, delta=1)
 
                 # The head withdraws it, and the same page says so at once.
                 head = self._page(self.head, script=script)

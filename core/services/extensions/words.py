@@ -178,6 +178,10 @@ SHARED: Mapping[str, Words] = {
     "about": ("About this", "توضيح"),
     "optional": ("optional", "اختياري"),
     "nothing_there": ("This page is not available.", "هذه الصفحة غير متاحة."),
+    "mail_tells": (
+        "An e-mail tells you when there is an answer.",
+        "يصل إشعار إلى البريد الجامعي عند صدور الرد.",
+    ),
     # The page of all extensions
     "services": ("Student services", "خدمات الطلاب"),
     "services_intro": (

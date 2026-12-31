@@ -4441,6 +4441,8 @@ class ServiceRequest(models.Model):
     #: When the student had something new to read, against when they last looked.
     told_at = models.DateTimeField(null=True, blank=True)
     seen_at = models.DateTimeField(null=True, blank=True)
+    #: When an e-mail told them of it. A new answer empties it.
+    emailed_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

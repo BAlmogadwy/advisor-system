@@ -666,8 +666,11 @@
   only a superuser reaches the department's side. The conditions come from the study plan, and
   `setup.COURSES` names the training course of each programme: a new programme needs its line there.
   The record has the names in English only, so the student types the Arabic one once and the
-  committee's approval confirms it. A new extension adds its entry, its package and its pages, and
-  `tests/test_extensions_guard.py` keeps both sides apart from the code that makes timetables.
+  committee's approval confirms it. An answer stands on the student's page and on their home page. An
+  e-mail that tells of it (`EXTENSIONS_EMAILS_A_DAY`, off at first) is an addition: it names nobody,
+  and it takes from the day of the sign-in codes no more than its own limit. A new extension adds its
+  entry, its package and its pages, and `tests/test_extensions_guard.py` keeps both sides apart from
+  the code that makes timetables.
 
 ## ADR-031: A teacher's weekly limit is credit hours, and the planner obeys it
 - **Decision:** `Instructor.max_weekly_hours` is a hard rule of both planners. It counts the credit

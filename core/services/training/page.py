@@ -23,7 +23,7 @@ from core.models import (
     Student,
 )
 from core.services.access.resolver import Access
-from core.services.extensions import letters, requests, signatures
+from core.services.extensions import letters, notices, requests, signatures
 from core.services.extensions.base import Refused
 from core.services.extensions.dates import as_day, told
 from core.services.extensions.people import in_area, pairs_of_department, place_of
@@ -151,6 +151,8 @@ def student_card(
         lines.append(WORDS.text("sent_on", language, day=told(case.waiting_since, language)))
     if key == "COMMITTEE":
         lines.append(WORDS.text("answers_when", language))
+        if notices.on():
+            lines.append(WORDS.text("mail_tells", language))
     elif key == "READY" and letter:
         lines.append(WORDS.text("valid_until", language, day=told(letter.valid_until, language)))
     elif key == "OVER" and letter:

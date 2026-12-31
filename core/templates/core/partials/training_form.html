@@ -40,6 +40,6 @@
   </figure>
   <div class="ext-acts">
     <button type="submit" class="btn btn-primary"{% if example %} disabled{% endif %}>{{ send }}</button>
-    <span class="ext-note">{{ t.answers_when }}</span>
+    <span class="ext-note">{{ t.answers_when }}{% if mails %} {{ t.mail_tells }}{% endif %}</span>
   </div>
 </form>

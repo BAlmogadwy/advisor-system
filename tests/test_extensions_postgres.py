@@ -20,7 +20,7 @@ import pytest
 from django.db import connection
 
 from core.models import DepartmentPaper, DepartmentSignature, OfficialLetter, ServiceRequest
-from core.services.extensions import signatures, switches
+from core.services.extensions import notices, signatures, switches
 from core.services.extensions.base import Refused
 from core.services.training import service, setup
 from core.services.training.extension import TRAINING
@@ -140,6 +140,14 @@ def test_the_switch_and_the_settings_do_not_write_over_each_other(head):
     row = switches.row_of(setup.KEY, where)
     assert (first, then) == ("done", ("refused", "CHANGED", ""))
     assert not row.is_on and "work" not in row.setup
+
+
+def test_two_threads_that_find_the_same_answer_send_one_email(head, monkeypatch):
+    approving(kit.send(SID), head)()  # the notices are off here, so no thread of theirs is about
+    sent: list[str] = []
+    monkeypatch.setattr(notices, "send_transactional_email", lambda to, *_: sent.append(to))
+    telling = lambda: notices._tell(SID)  # noqa: E731
+    assert _race(telling, telling) == ("", "nothing_new") and len(sent) == 1
 
 
 def test_a_department_has_one_signature_and_one_paper(head):

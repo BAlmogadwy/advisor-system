@@ -26,7 +26,7 @@
   {% if result.rows %}
   <div class="ext-card">
     <dl class="ext-kv">
-      {% for row in result.rows %}<div data-row="{{ row.key }}"><dt>{{ row.label }}</dt><dd><strong dir="auto">{{ row.value }}</strong>{% if row.more %}<small dir="auto">{{ row.more }}</small>{% endif %}</dd></div>
+      {% for row in result.rows %}<div data-row="{{ row.key }}"><dt>{{ row.label }}</dt><dd><strong dir="auto">{{ row.value }}</strong>{% if row.more %}<small><bdi>{{ row.more }}</bdi></small>{% endif %}</dd></div>
       {% endfor %}
     </dl>
   </div>
