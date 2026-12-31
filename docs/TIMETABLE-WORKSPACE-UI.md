@@ -1354,7 +1354,8 @@ findings changed the plan:
    cannot be built is `null`, logged once, the lens and quality untouched.
    **Workbooks unchanged.** The oracle
    `tests/fixtures/per_plan_export_digests.json` was recorded at `cd15266`
-   before any change (committed in `ab49be1`, by
+   before any change (committed in `ab49be1`, and again on 2026-12-31 for the
+   columns of ADR-026, by
    `tests/record_per_plan_export_digests.py`, lxml blocked; recording it with
    lxml gives the same file): 29 scenarios (every scenario the grouping and
    electives tests build, the slot tests' off-grid one, and two that make
@@ -3759,7 +3760,7 @@ def programme_view(scenario, plan_lens) -> dict                                 
 
 | Test | What it checks | Mutants it must kill |
 |---|---|---|
-| PV1 | For every scenario of `test_per_plan_export_grouping.py` and `_electives.py`, with `search` in {"", "SHARED", "AI2", "AI2 CS1", "SHARED DS"}: per-sheet digests of values, fills, fonts, merges and names equal an oracle recorded at the base commit with lxml blocked (`tests/fixtures/per_plan_export_digests.json`, plus a dump tool that names the first difference). | A non-verbatim move; SHARED applied after classification; out-of-plan without the shared check |
+| PV1 | For every scenario of `test_per_plan_export_grouping.py` and `_electives.py`, with `search` in {"", "SHARED", "AI2", "AI2 CS1", "SHARED DS"}: per-sheet digests of values, fills, fonts, merges and names equal an oracle recorded at the base commit (and again for the columns of ADR-026) with lxml blocked (`tests/fixtures/per_plan_export_digests.json`, plus a dump tool that names the first difference). | A non-verbatim move; SHARED applied after classification; out-of-plan without the shared check |
 | PV2 | Marked → main; 70 % → main and 69 % → not; mixed; other; outside (allocated, and **unallocated**); none → absent. | `filter_plans` used; the 0.70 boundary; `outside` missing for UNALLOCATED |
 | PV3 | An elective on slots 8 and 10: each placement takes its own sheet's role. | Roles per course |
 | PV4 | A fixture where non-shared S1 seats 2 AI2 and shared S2 seats 0 AI2 but is allocated to AI2: `shared_roles.AI2` holds S2 as main; `roles.AI2` does not hold S2. A mixed/other pair changes under SHARED. | Client-side intersection (one `shared` list) |
