@@ -66,14 +66,27 @@ goals, each kept while the next is solved:
 
 One worker, a fixed seed and a work budget: the same timetable gives the same
 groups. On 17 live timetables every goal was proven best, and the planning took
-0.05 to 1.4 seconds. A level with more than 10,000 possible weeks would first drop
-the sections that clash most; the largest measured has under 5,000.
+0.05 to 1.4 seconds.
 
-A timetable too large for that budget (eight programmes at once: 30 levels, 30,000 weeks) is
-chosen one group after another: each takes the week that is best for the same goals in the same
-order, around the students of the groups before it. For the live one that took a quarter of a
-second after the solver had given up, and was as good as the solver with ten times the time.
-Until 30 December 2026 such a timetable had no groups at all.
+A timetable with more than 3,000 possible weeks is too large for that budget: one of eight
+programmes has 30 levels and 39,000 weeks. There **the groups exchange their weeks**
+(`_by_exchange`):
+
+1. One group after another takes the week that is best for the same goals in the same order,
+   around the students of the groups before it.
+2. Two thousand times, a few groups give their weeks back and take the best ones again. When the
+   whole gets better they keep them; a gain in waiting alone has to be an hour or more, so that
+   moving one class changes few groups. Mostly they are a group in trouble (two classes at one
+   time, or a section that is too full) and some that take one of its courses.
+
+There is no clock and the draws are fixed, so here too the same timetable gives the same groups.
+Measured on twelve large timetables (eight to twelve programmes, 33,000 to 167,000 weeks): 11 of
+their 738 groups have two classes at one time, where one group after another had left 60. The
+planning takes one to four seconds, where the solver first used four to ten to find nothing.
+
+A level with more than 20,000 possible weeks first drops the sections that clash most. The
+largest level of one or two departments has under 500, in a timetable of eight programmes 5,000
+to 37,000.
 
 ## What the Excel shows
 
@@ -95,7 +108,8 @@ ones (a term has a sheet only when it has a placed section to draw):
 - a class on a day the week has no row for is listed in red under it, with its day,
   time and room;
 - two classes at the same time are pink and named in red under the week. If one
-  appears, no choice of sections avoids it without overfilling one;
+  appears, no choice of sections avoids it without overfilling one (in a timetable
+  too large for the solver: the groups found none);
 - "(on T8)" marks a section that sits on another term's board;
 - sections that seat some of the programme's students but are in none of its
   groups follow under "Other sections", each cell counting those students.
@@ -139,9 +153,10 @@ the list of its courses beside it: the Excel's sheet, live.
   error, which is logged): the board shows its programme lanes and says why.
 
 `/ops/tw/scenarios/<id>/student-groups/` answers for every board at once
-(`timetable_board_groups`). Choosing the weeks is nearly all the work, up to five
-seconds on the largest timetable, so proven plans are kept in memory: most edits
-change neither a time nor a student, and the next read takes milliseconds.
+(`timetable_board_groups`). Choosing the weeks is nearly all the work, up to four
+seconds on the largest timetable, so a plan is kept in memory unless the solver ran
+out of time: most edits change neither a time nor a student, and the next read takes
+milliseconds.
 
 `static/js/timetable-group-week.js` places the classes. Its column rule, English spans
 and clashes are the Excel's, and `test_timetable_group_week.py` runs both on the same

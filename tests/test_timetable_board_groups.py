@@ -368,12 +368,21 @@ def test_a_student_with_another_elective_makes_them_be_chosen_again(planned) -> 
     assert scenario_groups(fx.scenario) == after
 
 
+def test_a_timetable_too_large_for_the_solver_is_kept_too(planned, monkeypatch) -> None:
+    """No clock chose its groups: asked again, they would be the same."""
+    monkeypatch.setattr(groups_module, "SOLVER_WEEKS", 0)
+    fx = _term_2()
+    first = scenario_groups(fx.scenario)
+    assert first.settled and scenario_groups(fx.scenario) is first
+    assert len(planned) == 1
+
+
 def test_a_plan_the_clock_cut_is_not_kept(planned, monkeypatch) -> None:
     fx = _term_2()
     choose = groups_module.choose_weeks
     monkeypatch.setattr(groups_module, "choose_weeks", lambda *args: (choose(*args)[0], False))
     plan = scenario_groups(fx.scenario)
-    assert not plan.proven and not groups_module._kept
+    assert not plan.settled and not groups_module._kept
     scenario_groups(fx.scenario)
     assert len(planned) == 2
 
@@ -386,9 +395,9 @@ def test_a_goal_not_proven_in_time_says_so(monkeypatch) -> None:
     monkeypatch.setattr(
         cp_model.CpSolver, "Solve", lambda *args: solve(*args) and cp_model.FEASIBLE
     )
-    assert not scenario_groups(fx.scenario).proven
+    assert not scenario_groups(fx.scenario).settled
     monkeypatch.undo()
-    assert scenario_groups(fx.scenario).proven
+    assert scenario_groups(fx.scenario).settled
 
 
 def test_the_plan_asked_for_longest_ago_leaves_a_full_memory(planned, monkeypatch) -> None:
