@@ -69,7 +69,8 @@ students' pages are read, and it can only register a student in a section it kno
    entered for 1448/1 is not shown any more. Without it a request that waits says that the day is not
    known here, and requests are taken without an end.
 6. **Look at the pages**: a student's home page has the week of 1448/1 and a card for 1448/2; the
-   planner offers sections of 1448/2 only; "Missing High Priority" and the graduation page name 1448/2.
+   planner offers sections of 1448/2 only; "Missing High Priority" and the staff's graduation page
+   name 1448/2. For a registered student "When do I graduate?" has the same term as the day before.
    "Move students" stays with 1448/1 until the first registration of 1448/2 is on file.
 
 ### Reading the students between the two steps

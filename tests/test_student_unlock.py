@@ -1,7 +1,5 @@
 """Student "what can I take / why is it locked" report + screen."""
 
-import re
-
 import pytest
 from django.contrib.auth.models import Group, User
 from django.test import Client, override_settings
@@ -676,22 +674,6 @@ def test_graduation_compares_registered_baseline_with_expected_additions(plan):
     assert comparison["scenario_report"]["registered_credits_at_planning_baseline"] == 6
 
 
-@override_settings(ALLOWED_HOSTS=["testserver"])
-def test_graduation_screen_uses_recommended_default_and_makes_no_registration_claim(plan):
-    from core.services.student_graduation import RECOMMENDED_CURRENT_TERM
-
-    _map_current_courses("TA101")
-    _map_expected_courses("TA101", "TCAP")
-
-    response, body = _render_arabic_graduation_page()
-
-    assert response.context["grad"]["planning_baseline_kind"] == RECOMMENDED_CURRENT_TERM
-    assert "expected_plan_comparison" not in response.context
-    assert "المقررات التي يوصي بها النظام للفصل المضبوط حاليًا" in body
-    assert "المقررات المسجّلة فعليًا في فصل البداية" not in body
-    assert "نسبة مقررات الخطة المجتازة" in body
-
-
 def _create_aligned_graduation_transition() -> tuple[int, str, str]:
     """Create a term-7 current prerequisite and its term-8 dependant."""
     from core.models import StudentTermSection, TermSection
@@ -1353,89 +1335,19 @@ def test_arabic_graduation_page_localises_known_plan_names_without_a_section(pla
 
 
 @override_settings(ALLOWED_HOSTS=["testserver"])
-def test_incomplete_graduation_screen_promotes_the_verified_lower_bound(plan):
-    """An unresolved forecast has no estimate; its useful result is the lower bound.
-
-    The old screen gave the prerequisite-only floor a KPI, rendered the actual
-    lower bound in prose, and left the estimate as a dash. That made the weaker
-    number look like the answer to "how many terms?".
-    """
-    Prerequisite.objects.filter(program=PROG, course_code="TB201").update(
-        prerequisite_course_code="ZZ999"
-    )
-
-    response, body = _render_arabic_graduation_page()
-    grad = response.context["grad"]
-    assert grad["simulation_completed"] is False
-    assert grad["estimated_additional_terms"] is None
-    lower_bound = grad["lower_bound_additional_terms"]
-
-    assert 'data-grad-result="lower-bound"' in body
-    assert re.search(
-        rf'data-grad-result="lower-bound"[\s\S]{{0,800}}>\s*{lower_bound}\s*<',
-        body,
-    ), "the verified lower bound must be the promoted result, not buried in prose"
-    total_floor = grad["lower_bound_terms_including_planning_baseline"]
-    assert (
-        f"الحد الأدنى لإجمالي عدد الفصول، شاملًا فصل البداية: <strong>{total_floor}</strong>"
-    ) in body
-    assert f"<strong>{total_floor}</strong> فصول" not in body
-
-
-@override_settings(ALLOWED_HOSTS=["testserver"])
-def test_graduation_screen_names_the_scenario_and_does_not_promise_registration(plan):
-    _response, body = _render_arabic_graduation_page()
-
-    assert "تقدير آلي لإكمال متطلبات الخطة" in body
-    assert "ليس موعدًا رسميًا" in body
-    assert "الفصل الذي يبدأ منه التقدير" in body
-    assert "الفصل الحالي" not in body
-    assert "18 ساعة معتمدة في كل فصل رئيسي" in body
-    assert "الفصل الفردي أو الزوجي الموافق لمستواه في الخطة" in body
-    # GSE and FE are the exception, and the page says so.
-    assert "ما عدا اختياري الجامعة والاختياري الحر، فيمكن أخذهما في أي من الفصلين" in body
-    assert "تم إدراج جميع المقررات المتبقية" in body
-    assert "مسار تقديري مكتمل" not in body
-    assert '<details class="student-grad-map-details mt-3" id="sgMapDetails" open>' in body
-    assert "ماذا أستطيع أن أسجّل الآن؟" not in body
-
-
-@override_settings(ALLOWED_HOSTS=["testserver"])
-def test_graduation_screen_lists_recommended_baseline_and_ignores_registered_rows(plan):
-    from core.services.student_graduation import RECOMMENDED_CURRENT_TERM
-
-    # SID joined in 1449. Align the configured term to its programme term 1 so
-    # the real recommender produces TA101, while the registrar snapshot says TCAP.
-    save_defaults(1449, 1, 1449, 1)
-    _map_current_courses("TCAP", year="1449")
-
-    response, body = _render_arabic_graduation_page()
-    assumed = response.context["grad"]["current_courses_assumed_passed"]
-    assert response.context["grad"]["planning_baseline_kind"] == RECOMMENDED_CURRENT_TERM
-    assert {course["code"] for course in assumed} == {"TA101"}
-    for course in assumed:
-        assert course["code"] in body, (
-            f"{course['code']} affects the forecast but is absent from its visible assumptions"
-        )
-
-
-@override_settings(ALLOWED_HOSTS=["testserver"])
-def test_graduation_view_prepares_a_presentation_when_the_scenario_has_terms(plan):
-    response, _body = _render_arabic_graduation_page()
-
-    assert response.context["grad"]["term_plan"]
-    assert response.context["graduation_presentation"]
-
-
-@override_settings(ALLOWED_HOSTS=["testserver"])
 def test_graduation_screen_is_session_scoped(plan):
     u = student_otp.provision_student_user(SID)
     c = Client()
     c.force_login(u)
+    # Another student of the programme, who has passed every course of it.
+    Student.objects.create(student_id=4930002, name="Another", program=PROG, section="M")
+    for course in Course.objects.all():
+        StudentCourse.objects.create(student_id=4930002, course=course, status="passed")
     r = c.get("/student/graduation/")
     assert r.status_code == 200
-    assert r.context["student_id"] == SID
-    assert c.get("/student/graduation/?student_id=4930002").context["student_id"] == SID
+    assert r.context["plan"]["state"] == "PLANS"
+    asked = c.get("/student/graduation/?student_id=4930002")
+    assert asked.context["plan"] == r.context["plan"]
 
 
 # ── student home: which terms it shows ──

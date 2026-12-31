@@ -285,7 +285,7 @@ def class_times(
 def plan_progress(student_id: int, program: str) -> dict[str, Any] | None:
     """The plan's hours passed, out of the plan's hours, with the GPA on record.
 
-    Counted in the plan's own hours, as the graduation page counts what is left of it. The
+    Counted in the plan's own hours, as the forecast counts what is left of it. The
     registrar's earned total also holds courses from outside the plan, so it is no share of it.
     """
     from core.models import ProgrammeRequirement, Student

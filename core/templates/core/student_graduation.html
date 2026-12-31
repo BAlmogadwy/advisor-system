@@ -1,331 +1,61 @@
 {% extends "core/base.html" %}
 {% load static i18n %}{% get_current_language as LANGUAGE_CODE %}
 
-{% block title %}{% if LANGUAGE_CODE == 'ar' %}التقدّم نحو إكمال الخطة{% else %}How close am I to graduating?{% endif %}{% endblock %}
+{% block title %}{% if LANGUAGE_CODE == 'ar' %}متى أتخرّج؟{% else %}When do I graduate?{% endif %}{% endblock %}
 
-{% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}التقدّم نحو إكمال الخطة{% else %}How close am I to graduating?{% endif %}{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-student-graduation.css' %}?v=1">{% endblock %}
 
-{% block page_chips %}
-  <span class="ph-chip ph-chip-page">{% if LANGUAGE_CODE == 'ar' %}الرقم الجامعي{% else %}University ID{% endif %}: {{ student_id }}</span>
-  {% if student and student.program %}<span class="ph-chip ph-chip-context student-program-chip">{{ student.program }}</span>{% endif %}
-  <span class="ph-chip ph-chip-context student-term-chip">{% if LANGUAGE_CODE == 'ar' %}الفصل الذي يبدأ منه التقدير{% else %}Planning baseline{% endif %}: <bdi dir="ltr">{{ academic_year }}/{{ term }}</bdi></span>
-{% endblock %}
-
-{% block page_intro %}
-  <p class="mb-0">
-    {% if grad.planning_baseline_kind == 'registered_timetable' %}
-      {% if LANGUAGE_CODE == 'ar' %}استعرض ما أنجزته من خطتك الدراسية، وما تبقّى منها، ومسارًا تقديريًا يبدأ من مقررات جدولك المسجّل للفصل <bdi dir="ltr">{{ academic_year }}/{{ term }}</bdi>.{% else %}Your degree-plan progress and a path simulated from your registered timetable for <bdi dir="ltr">{{ academic_year }}/{{ term }}</bdi>.{% endif %}
-    {% else %}
-      {% if LANGUAGE_CODE == 'ar' %}استعرض ما أنجزته من خطتك الدراسية، وما تبقّى منها، ومسارًا تقديريًا يبدأ بالمقررات التي يوصي بها النظام للفصل المضبوط حاليًا <bdi dir="ltr">{{ academic_year }}/{{ term }}</bdi>.{% else %}Your degree-plan progress and a path simulated from the courses recommended for the currently configured starting term, <bdi dir="ltr">{{ academic_year }}/{{ term }}</bdi>.{% endif %}
-    {% endif %}
-  </p>
-{% endblock %}
+{% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}متى أتخرّج؟{% else %}When do I graduate?{% endif %}{% endblock %}
 
 {% block content %}
-{% if grad %}
-
-<section class="card p-3 mb-3 student-grad-progress" aria-labelledby="student-grad-progress-title">
-  <h2 class="student-section-title" id="student-grad-progress-title">{% if LANGUAGE_CODE == 'ar' %}نسبة مقررات الخطة المجتازة{% else %}Plan courses passed{% endif %}</h2>
-
-  <div class="student-grad-progress-head">
-    <div class="student-grad-progress-value">
-      <strong dir="ltr">{{ grad.percent_courses }}%</strong>
-      <span>{% if LANGUAGE_CODE == 'ar' %}بحسب عدد مقررات الخطة{% else %}by plan-course count{% endif %}</span>
-    </div>
-    <p class="mb-0">
-      {% if LANGUAGE_CODE == 'ar' %}
-        المقررات المجتازة من الخطة: <strong>{{ grad.plan_courses_passed }}</strong> من إجمالي <strong>{{ grad.plan_courses_total }}</strong>.
-      {% else %}
-        You have passed <strong>{{ grad.plan_courses_passed }}</strong> of <strong>{{ grad.plan_courses_total }}</strong> course requirements in the plan.
-      {% endif %}
-    </p>
-  </div>
-
-  <div class="student-grad-progress-track" role="progressbar"
-       aria-label="{% if LANGUAGE_CODE == 'ar' %}نسبة مقررات الخطة المجتازة{% else %}Percentage of plan courses passed{% endif %}"
-       aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ grad.percent_courses }}">
-    <span style="width:{{ grad.percent_courses }}%"></span>
-  </div>
-
-  <div class="student-grad-kpis mt-3">
-    <div class="kpi"><div class="k">{% if LANGUAGE_CODE == 'ar' %}مقررات الخطة المجتازة{% else %}Passed requirements{% endif %}</div><div class="v">{{ grad.plan_courses_passed }}</div></div>
-    <div class="kpi"><div class="k">{% if LANGUAGE_CODE == 'ar' %}مقررات الخطة المتبقية{% else %}Requirements left{% endif %}</div><div class="v">{{ grad.remaining_courses }}</div></div>
-    <div class="kpi"><div class="k">{% if LANGUAGE_CODE == 'ar' %}الساعات المعتمدة المتبقية في الخطة{% else %}Plan credits left{% endif %}</div><div class="v">{{ grad.remaining_credits }}</div></div>
-  </div>
-
-  <details class="student-grad-record-note mt-2">
-    <summary>{% if LANGUAGE_CODE == 'ar' %}تفاصيل الساعات المكتسبة في السجل الأكاديمي{% else %}Registrar credit detail{% endif %}</summary>
-    <p class="small text-secondary mb-0 mt-1">
-      {% if LANGUAGE_CODE == 'ar' %}
-        الساعات المعتمدة المكتسبة وفق سجل القبول والتسجيل: <strong>{{ grad.earned_credits_registrar }}</strong>. قد يشمل هذا الرقم مقررات من خارج الخطة؛ لذلك تُحسب النسبة أعلاه من عدد مقررات الخطة، لا من هذا الرقم.
-      {% else %}
-        The registrar records <strong>{{ grad.earned_credits_registrar }}</strong> earned credits. This may include courses outside the plan, so it is not used as the denominator for the progress percentage above.
-      {% endif %}
-    </p>
-  </details>
-</section>
-
-<section class="card p-3 mb-3 student-grad-forecast" aria-labelledby="student-grad-forecast-title">
-  <h2 class="student-section-title" id="student-grad-forecast-title">{% if LANGUAGE_CODE == 'ar' %}تقدير المدة المتبقية{% else %}Degree-plan completion simulation{% endif %}</h2>
-
-  {% if grad.remaining_courses == 0 %}
-    <div class="student-grad-result is-complete" data-grad-result="complete" data-value="0">
-      <span class="student-grad-result-status">{% if LANGUAGE_CODE == 'ar' %}تظهر جميع متطلبات الخطة مكتملة في السجل{% else %}Plan requirements complete on record{% endif %}</span>
-      <p class="mb-0">{% if LANGUAGE_CODE == 'ar' %}تواصل مع عمادة القبول والتسجيل للتحقق من بقية شروط التخرج وإجراءاته الرسمية.{% else %}Check with the registrar for all other official graduation conditions and procedures.{% endif %}</p>
-    </div>
-  {% else %}
-    {% if grad.simulation_completed %}
-      <div class="student-grad-result is-complete" data-grad-result="estimate" data-value="{{ grad.estimated_additional_terms }}">
-        <span class="student-grad-result-status">{% if LANGUAGE_CODE == 'ar' %}اكتمل المسار التقديري{% else %}Simulation path completed{% endif %}</span>
-        <div class="student-grad-result-answer">
-          <strong dir="ltr">{{ grad.estimated_additional_terms }}</strong>
-          <span>{% if LANGUAGE_CODE == 'ar' %}عدد الفصول الإضافية المقدّر بعد فصل البداية{% else %}estimated additional terms{% endif %}</span>
-        </div>
-        {% if not grad.estimated_terms_including_planning_baseline %}
-        <p class="mb-0" id="studentGradEndsNow">{% if LANGUAGE_CODE == 'ar' %}تكتمل خطتك باجتياز المقررات التي تدرسها الآن.{% else %}Your plan is complete once you pass the courses you are taking now.{% endif %}</p>
-        {% else %}
-        <p class="mb-0">{% if LANGUAGE_CODE == 'ar' %}إجمالي عدد الفصول المقدّر، شاملًا فصل البداية: <strong>{{ grad.estimated_terms_including_planning_baseline }}</strong>.{% else %}Estimated terms including the planning baseline: <strong>{{ grad.estimated_terms_including_planning_baseline }}</strong>.{% endif %}</p>
-        {% endif %}
-      </div>
-    {% else %}
-      <div class="student-grad-result is-incomplete" data-grad-result="lower-bound" data-value="{{ grad.lower_bound_additional_terms }}">
-        <span class="student-grad-result-status">{% if LANGUAGE_CODE == 'ar' %}لم يكتمل تقدير المدة{% else %}No exact completion term available{% endif %}</span>
-        <div class="student-grad-result-answer">
-          <strong dir="ltr">{{ grad.lower_bound_additional_terms }}</strong>
-          <span>{% if LANGUAGE_CODE == 'ar' %}الحد الأدنى المقدّر للفصول الإضافية بعد فصل البداية{% else %}verified minimum additional terms{% endif %}</span>
-        </div>
-        <p class="mb-0">{% if LANGUAGE_CODE == 'ar' %}الحد الأدنى لإجمالي عدد الفصول، شاملًا فصل البداية: <strong>{{ grad.lower_bound_terms_including_planning_baseline }}</strong>. قد يزيد العدد عند استكمال بيانات المتطلبات الموضحة أدناه.{% else %}The minimum including the planning baseline is <strong>{{ grad.lower_bound_terms_including_planning_baseline }}</strong> terms. The total may increase after the unresolved requirements below are settled.{% endif %}</p>
-      </div>
-    {% endif %}
-
-    <div class="student-grad-support-grid mt-3">
-      <div class="student-grad-support">
-        <span>{% if LANGUAGE_CODE == 'ar' %}الحد الأدنى وفق العبء الدراسي الأقصى{% else %}Credit-load floor{% endif %}</span>
-        <strong dir="ltr">{{ grad.capacity_floor_terms_after_planning_baseline }}</strong>
-        <small>{% if LANGUAGE_CODE == 'ar' %}بافتراض 18 ساعة معتمدة في كل فصل رئيسي{% else %}at 18 credits/main term{% endif %}</small>
-      </div>
-      <div class="student-grad-support">
-        <span>{% if LANGUAGE_CODE == 'ar' %}أطول سلسلة متطلبات{% else %}Longest prerequisite chain{% endif %}</span>
-        <strong dir="ltr">{{ grad.chain_floor_terms }}</strong>
-        <small>{% if LANGUAGE_CODE == 'ar' %}الحد الأدنى لعدد الفصول وفق ترتيب المتطلبات السابقة{% else %}terms whose order cannot be compressed{% endif %}</small>
-      </div>
-      <div class="student-grad-support">
-        <span>
-          {% if grad.planning_baseline_kind == 'registered_timetable' %}
-            {% if LANGUAGE_CODE == 'ar' %}المقررات المسجّلة فعليًا في فصل البداية{% else %}Actually registered in the baseline term{% endif %}
-          {% else %}
-            {% if LANGUAGE_CODE == 'ar' %}مقررات فصل البداية الموصى بها{% else %}Recommended starting-term courses{% endif %}
-          {% endif %}
-        </span>
-        <strong dir="ltr">{{ grad.planning_baseline_courses_assumed_passed|length }}</strong>
-        <small>{% if LANGUAGE_CODE == 'ar' %}إجمالي ساعاتها المعتمدة: {{ grad.planning_baseline_credits }}؛ ولم تُحتسب هذه المقررات مجتازة بعد{% else %}{{ grad.planning_baseline_credits }} credit{{ grad.planning_baseline_credits|pluralize }}; not counted as passed yet{% endif %}</small>
-      </div>
-    </div>
-
-    <div class="student-grad-assumptions mt-2" aria-label="{% if LANGUAGE_CODE == 'ar' %}افتراضات المحاكاة{% else %}Simulation assumptions{% endif %}">
-      <span>{% if LANGUAGE_CODE == 'ar' %}18 ساعة معتمدة في كل فصل رئيسي{% else %}18 credits/main term{% endif %}</span>
-      <span>{% if LANGUAGE_CODE == 'ar' %}اجتياز كل مقرر في المحاولة الأولى{% else %}Every course passed first time{% endif %}</span>
-      <span>{% if LANGUAGE_CODE == 'ar' %}تقدير إرشادي{% else %}Read-only{% endif %}</span>
-    </div>
-
-    {% if grad.planning_baseline_courses_assumed_passed %}
-      <div class="student-grad-current-assumption mt-2">
-        <strong>{% if LANGUAGE_CODE == 'ar' %}على ماذا بُني التقدير الأساسي؟{% else %}What is the baseline estimate based on?{% endif %}</strong>
-        <span>
-          {% if grad.planning_baseline_kind == 'registered_timetable' %}
-            {% if LANGUAGE_CODE == 'ar' %}على المقررات المسجّلة فعليًا في بوابة الجامعة. لا تُحتسب مجتازة الآن، لكن التقدير يفترض اجتيازها بنهاية الفصل:{% else %}On courses actually registered in the university portal. They are not counted as passed now, but the estimate assumes they are passed by the end of the term:{% endif %}
-          {% else %}
-            {% if LANGUAGE_CODE == 'ar' %}على مقررات يوصي بها النظام لفصل البداية المضبوط حاليًا، ضمن حد أقصى قدره 18 ساعة معتمدة. هذه توصية تخطيطية وليست تسجيلًا فعليًا، ويفترض التقدير اجتيازها بنهاية الفصل:{% else %}On courses recommended for the currently configured starting term, within the 18-credit cap. This is a planning recommendation, not an actual registration, and the estimate assumes they are passed by the end of the term:{% endif %}
-          {% endif %}
-        </span>
-        <span class="student-grad-code-list">
-          {% for course in grad.planning_baseline_courses_assumed_passed %}{% include "core/partials/_course_code.html" with c=course only %}{% endfor %}
-        </span>
-      </div>
-    {% endif %}
-
-    {% if grad.studied_before_planning_baseline.courses %}
-      <div class="student-grad-current-assumption mt-2" id="studentGradStudiedNow">
-        <strong>{% if LANGUAGE_CODE == 'ar' %}ماذا عن المقررات التي تدرسها الآن؟{% else %}What about the courses you are taking now?{% endif %}</strong>
-        <span>{% if LANGUAGE_CODE == 'ar' %}يبدأ التقدير بعد الفصل <bdi dir="ltr">{{ grad.studied_before_planning_baseline.academic_year }}/{{ grad.studied_before_planning_baseline.term }}</bdi>، ويفترض اجتيازك مقرراته. ولا تُحتسب ضمن المقررات المجتازة أعلاه حتى تظهر نتائجها:{% else %}The estimate starts after <bdi dir="ltr">{{ grad.studied_before_planning_baseline.academic_year }}/{{ grad.studied_before_planning_baseline.term }}</bdi> and assumes you pass its courses. They are not counted as passed above until their results are in:{% endif %}</span>
-        <span class="student-grad-code-list">
-          {% for course in grad.studied_before_planning_baseline.courses %}{% include "core/partials/_course_code.html" with c=course only %}{% endfor %}
-        </span>
-      </div>
-    {% endif %}
-
-    <p class="student-guidance-note mb-0 mt-2">
-      {% if LANGUAGE_CODE == 'ar' %}هذا تقدير آلي لإكمال متطلبات الخطة، وليس موعدًا رسميًا للتخرج ولا قرارًا باستيفاء شروطه. كما أنه لا يؤكد طرح المقررات أو الشُعب، ولا توفر المقاعد، ولا السماح بالتسجيل.{% else %}This simulates completion of degree-plan requirements; it is not an official graduation date or graduation-eligibility decision. It does not guarantee course offerings, sections, seats, or registration permission.{% endif %}
-    </p>
-
-    {% if grad.unresolved_requirements %}
-      <details class="student-grad-blockers mt-2" open>
-        <summary>
-          <span>{% if LANGUAGE_CODE == 'ar' %}لماذا تعذّر استكمال تقدير المدة؟{% else %}What prevents an exact estimate?{% endif %}</span>
-          <span class="badge text-bg-secondary">{{ grad.unresolved_requirements|length }}</span>
-        </summary>
-        <div class="student-grad-blocker-list">
-          {% for requirement in grad.unresolved_requirements %}
-            <article class="student-grad-blocker">
-              <div class="student-grad-blocker-title">
-                {% include "core/partials/_course_code.html" with c=requirement only %}
-                <span dir="auto">{{ requirement.name }}</span>
-              </div>
-              {% if requirement.missing_course_prerequisites %}
-                <p class="mb-0">{% if LANGUAGE_CODE == 'ar' %}متطلبات مقررات سابقة لم تُستوفَ ضمن المسار التقديري:{% else %}Unresolved prerequisites:{% endif %}
-                  {% for code in requirement.missing_course_prerequisites %}<bdi dir="ltr">{{ code }}</bdi>{% if not forloop.last %}، {% endif %}{% endfor %}
-                </p>
-              {% endif %}
-              {% comment %}A prerequisite outside the plan is not "not taken yet" - it can never be
-              taken, because the programme does not contain it. Listed only among the
-              ordinary missing prerequisites, DS2's MATH204 read as an ordinary gap for
-              191 students and nobody questioned it.{% endcomment %}
-              {% if requirement.missing_prerequisites_outside_plan %}
-                <p class="mb-0 student-grad-blocker-unsatisfiable">{% if LANGUAGE_CODE == 'ar' %}غير مُدرَج في خطة البرنامج، ولا يمكن استيفاؤه؛ يُرجى مراجعة القبول والتسجيل:{% else %}Not in this programme's plan, so it can never be satisfied - refer to the registrar:{% endif %}
-                  {% for code in requirement.missing_prerequisites_outside_plan %}<bdi dir="ltr">{{ code }}</bdi>{% if not forloop.last %}، {% endif %}{% endfor %}
-                </p>
-              {% endif %}
-              {% if requirement.credit_hour_gate %}
-                <p class="mb-0">{% if LANGUAGE_CODE == 'ar' %}الساعات المحتسبة في المسار التقديري مقابل الساعات المطلوبة:{% else %}After the built path, the simulation reaches{% endif %}
-                  <bdi dir="ltr">{{ requirement.credit_hour_gate.effective_in_scenario }}/{{ requirement.credit_hour_gate.required }}</bdi>
-                  {% if LANGUAGE_CODE == 'ar' %}؛ الساعات المعتمدة المتبقية: <strong>{{ requirement.credit_hour_gate.remaining }}</strong>.{% else %}credits; <strong>{{ requirement.credit_hour_gate.remaining }}</strong> remain.{% endif %}
-                </p>
-              {% endif %}
-            </article>
-          {% endfor %}
-        </div>
-      </details>
-    {% elif grad.hour_gates %}
-      <details class="student-grad-blockers mt-2">
-        <summary><span>{% if LANGUAGE_CODE == 'ar' %}شروط الساعات المعتمدة غير المستوفاة{% else %}Current credit-hour gates{% endif %}</span><span class="badge text-bg-secondary">{{ grad.hour_gates|length }}</span></summary>
-        <div class="student-grad-blocker-list">
-          {% for gate in grad.hour_gates %}
-            <article class="student-grad-blocker">
-              <div class="student-grad-blocker-title"><bdi dir="ltr">{{ gate.code }}</bdi><span dir="auto">{{ gate.name }}</span></div>
-              <p class="mb-0"><bdi dir="ltr">{{ gate.effective }}/{{ gate.required }}</bdi> — {% if LANGUAGE_CODE == 'ar' %}الساعات المعتمدة المتبقية حاليًا: <strong>{{ gate.remaining }}</strong>{% else %}<strong>{{ gate.remaining }}</strong> credits currently remain{% endif %}</p>
-            </article>
-          {% endfor %}
-        </div>
-      </details>
-    {% endif %}
-  {% endif %}
-</section>
-
-{% if grad.planning_baseline_courses_assumed_passed or grad.term_plan %}
-<section class="card p-3 mb-3 student-grad-path" aria-labelledby="student-grad-path-title">
-  <div class="student-grad-path-heading">
-    <div>
-      <h2 class="student-section-title mb-1" id="student-grad-path-title">
-        {% if grad.simulation_completed %}
-          {% if LANGUAGE_CODE == 'ar' %}المسار التقديري لإكمال الخطة{% else %}Proposed path to complete the plan{% endif %}
-        {% else %}
-          {% if LANGUAGE_CODE == 'ar' %}الجزء الذي أمكن تقديره من المسار{% else %}The path the simulation could build{% endif %}
-        {% endif %}
-      </h2>
-      <p class="small text-secondary mb-0">{% if LANGUAGE_CODE == 'ar' %}ترتيب تقديري مبني على المتطلبات السابقة، وعلى افتراض طرح المقرر في الفصل الفردي أو الزوجي الموافق لمستواه في الخطة (ما عدا اختياري الجامعة والاختياري الحر، فيمكن أخذهما في أي من الفصلين)، بحد أعلى قدره 18 ساعة معتمدة لكل فصل؛ ولا يغيّر جدولك أو يسجّل أي مقرر.{% else %}A guidance sequence based on prerequisites, the odd/even term pattern in the study plan (university and free electives can go in either term), and an 18-credit cap; it does not change your timetable or register courses.{% endif %}</p>
-    </div>
-    <span class="badge {% if grad.simulation_completed %}text-bg-success{% else %}text-bg-secondary{% endif %}">
-      {% if grad.simulation_completed %}{% if LANGUAGE_CODE == 'ar' %}تم إدراج جميع المقررات المتبقية{% else %}All remaining courses placed{% endif %}{% else %}{% if LANGUAGE_CODE == 'ar' %}لم يُستكمل إدراج المقررات{% else %}Some courses could not be placed{% endif %}{% endif %}
-    </span>
-  </div>
-
-  <div class="student-grad-timeline mt-3" role="list">
-    {% if grad.planning_baseline_courses_assumed_passed %}
-      <article class="student-grad-term is-current" role="listitem">
-        <div class="student-grad-term-head">
-          <div>
-            <span>
-              {% if grad.planning_baseline_kind == 'registered_timetable' %}
-                {% if LANGUAGE_CODE == 'ar' %}المقررات المسجّلة فعليًا في فصل البداية{% else %}Actually registered in the baseline term{% endif %}
-              {% else %}
-                {% if LANGUAGE_CODE == 'ar' %}المقررات الموصى بها لفصل البداية المضبوط حاليًا{% else %}Recommended courses for the currently configured starting term{% endif %}
-              {% endif %}
-            </span>
-            <strong dir="ltr">{{ grad.planning_baseline_academic_year }}/{{ grad.planning_baseline_term }}</strong>
-          </div>
-          <span>{% if LANGUAGE_CODE == 'ar' %}الساعات المعتمدة: {{ grad.planning_baseline_credits }}{% else %}{{ grad.planning_baseline_credits }} credit{{ grad.planning_baseline_credits|pluralize }}{% endif %}</span>
-        </div>
-        <ul class="student-grad-term-courses">
-          {% for course in grad.planning_baseline_courses_assumed_passed %}
-            <li>{% include "core/partials/_course_code.html" with c=course only %}<span dir="auto">{{ course.name }}</span></li>
-          {% endfor %}
-        </ul>
-        {% if grad.planning_baseline_kind != 'registered_timetable' %}
-          <p class="student-guidance-note mb-0 mt-2">
-            {% if LANGUAGE_CODE == 'ar' %}اختيرت هذه المقررات كتوصية تخطيطية ضمن حد 18 ساعة معتمدة. لا تعني أنها مسجّلة، ولا تضمن طرح المقرر أو الشعبة، أو توفر المقاعد، أو السماح بالتسجيل.{% else %}These courses are a planning recommendation within the 18-credit cap. They are not registered and do not guarantee course or section offerings, seats, or registration permission.{% endif %}
-          </p>
-        {% endif %}
-      </article>
-    {% endif %}
-
-    {% for planned in grad.term_plan %}
-      {% if not planned.waiting_term %}
-        <article class="student-grad-term" role="listitem">
-          <div class="student-grad-term-head">
-            <div><span>{% if LANGUAGE_CODE == 'ar' %}الفصل الإضافي رقم {{ planned.sequence }}{% else %}Additional term {{ planned.sequence }}{% endif %}</span><strong dir="ltr">{{ planned.academic_year }}/{{ planned.term }}</strong></div>
-            <span>{% if LANGUAGE_CODE == 'ar' %}الساعات المعتمدة: {{ planned.credits }}{% else %}{{ planned.credits }} credit{{ planned.credits|pluralize }}{% endif %}</span>
-          </div>
-          <ul class="student-grad-term-courses">
-            {% for course in planned.courses %}
-              <li>{% include "core/partials/_course_code.html" with c=course only %}<span dir="auto">{{ course.name }}</span>{% if course.elective_slot %}<small>{% if LANGUAGE_CODE == 'ar' %}متطلب اختياري{% if course.electives_used %}، مقرراته مجتازة أو قيد الدراسة{% elif not course.electives %}، لم يحدد القسم مقرره بعد{% endif %}{% else %}elective{% if course.electives_used %}, its courses are all passed or being taken{% elif not course.electives %}, not named by the department yet{% endif %}{% endif %}</small>{% endif %}</li>
-            {% endfor %}
-          </ul>
-        </article>
-      {% endif %}
+{# Every word below this line comes from services/graduation_page.py, which also decides what is shown. #}
+<div class="sgr" data-state="{{ plan.state }}" data-plans="{{ plan.answers|length }}">
+{% if plan.state == "PLANS" %}
+  {% if plan.not_registered %}<p class="sgr-say">{{ plan.not_registered }}</p>{% endif %}
+  <div class="sgr-answers">
+    {% for answer in plan.answers %}
+      <section class="sgr-answer" data-kind="{{ answer.kind }}">
+        <h2 class="sgr-label">{{ answer.label }}</h2>
+        <p class="sgr-when">{{ answer.term }}</p>
+        <p class="sgr-left">{{ answer.left }}{% if answer.sooner %} <span class="sgr-sooner">{{ answer.sooner }}</span>{% endif %}</p>
+      </section>
     {% endfor %}
-
-    {% if grad.unresolved_requirements %}
-      <article class="student-grad-term is-blocked" role="listitem">
-        <div class="student-grad-term-head">
-          <div><span>{% if LANGUAGE_CODE == 'ar' %}لم يُستكمل التقدير بعد هذه النقطة{% else %}Simulation stopped here{% endif %}</span></div>
-          <span>{% if LANGUAGE_CODE == 'ar' %}متطلبات تعذّر إدراجها في المسار التقديري: {{ grad.unresolved_requirements|length }}{% else %}{{ grad.unresolved_requirements|length }} unresolved{% endif %}</span>
-        </div>
-        <ul class="student-grad-term-courses">
-          {% for requirement in grad.unresolved_requirements %}
-            <li>{% include "core/partials/_course_code.html" with c=requirement only %}<span dir="auto">{{ requirement.name }}</span></li>
-          {% endfor %}
-        </ul>
-      </article>
-    {% endif %}
   </div>
-
-  {% if graduation_presentation.graph.extraNodes %}
-    <details class="student-grad-map-details mt-3" id="sgMapDetails" open>
-      <summary>{% if LANGUAGE_CODE == 'ar' %}خريطة المسار وعلاقات المتطلبات{% else %}Path and prerequisite map{% endif %}</summary>
-      <div class="student-grad-map-visual mt-2">
-        <p class="small text-secondary mb-2">{% if LANGUAGE_CODE == 'ar' %}تُظهر الخريطة المقررات المتبقية والمتطلبات المجتازة المرتبطة بها مباشرةً؛ وتبقى بقية المقررات المجتازة ظاهرة في ملخص التقدم أعلاه.{% else %}The map focuses on remaining courses and the completed prerequisites connected to them; all other completed courses remain in the progress summary above.{% endif %}</p>
-        <div class="student-map-toolbar">
-          <p class="small text-secondary mb-0">{% if LANGUAGE_CODE == 'ar' %}تُقرأ الخريطة من اليسار إلى اليمين. ضع المؤشر فوق المقرر لإبراز تسلسل متطلباته.{% else %}Read the map from left to right. Hover over a course to highlight its chain.{% endif %}</p>
-          <div class="pg-modes" role="group" aria-label="{% if LANGUAGE_CODE == 'ar' %}نمط عرض الخريطة{% else %}Map layout{% endif %}">
-            <button type="button" id="sgPgTerm" class="pg-mode is-on" aria-pressed="true">{% if LANGUAGE_CODE == 'ar' %}حسب الفصل{% else %}By term{% endif %}</button>
-            <button type="button" id="sgPgChain" class="pg-mode" aria-pressed="false">{% if LANGUAGE_CODE == 'ar' %}حسب تسلسل المتطلبات{% else %}By chain{% endif %}</button>
+  <ol class="sgr-terms">
+    {% for term in plan.terms %}
+      <li class="sgr-term"{% if term.now %} data-now{% endif %}>
+        <h3 class="sgr-name">{{ term.name }}{% if term.now %} <span>{{ plan.words.now }}</span>{% endif %}</h3>
+        {% for column in term.columns %}
+          <div class="sgr-step" data-kind="{{ column.kind }}"{% if not column.there %} data-over{% elif column.last %} data-last{% endif %}>
+            {% if column.there %}
+              {% if plan.answers|length > 1 %}<p class="sr-only">{{ column.label }}</p>{% endif %}
+              {% if column.courses %}
+                <ul class="sgr-courses">
+                  {% for course in column.courses %}
+                    <li{% if course.mark %} data-mark="{{ course.mark }}"{% endif %}>{% if course.mark %}<b class="sgr-mark" aria-hidden="true">{% if course.mark == "new" %}+{% else %}−{% endif %}</b><span class="sr-only">{% if course.mark == "new" %}{{ plan.words.new }}{% else %}{{ plan.words.out }}{% endif %}:</span>{% endif %}<span class="sgr-code">{% for code in course.codes %}<bdi dir="ltr">{{ code }}</bdi>{% if not forloop.last %} / {% endif %}{% endfor %}</span> <span class="sgr-title"><bdi>{{ course.name }}</bdi></span></li>
+                  {% endfor %}
+                </ul>
+              {% else %}
+                <p class="sgr-none">{{ plan.words.no_courses }}</p>
+              {% endif %}
+              {% if column.last %}<p class="sgr-end"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 10 12 5 2 10l10 5 10-5z"/><path d="M6 12v5c3.5 2.5 8.5 2.5 12 0v-5"/></svg>{{ plan.words.end }}</p>{% endif %}
+            {% endif %}
           </div>
-        </div>
-        <div class="student-grad-map-host overflow-x mt-2" id="sgGraph" dir="ltr" role="img"
-             aria-label="{% if LANGUAGE_CODE == 'ar' %}خريطة المسار التقديري لإكمال الخطة{% else %}Map of the path built by the plan-completion simulation{% endif %}"></div>
-      </div>
-    </details>
-  {% endif %}
-</section>
-{% endif %}
-
-<div class="card p-3 student-page-actions">
-  <a class="btn btn-sm btn-primary" href="{% url 'student_courses' %}">{% if LANGUAGE_CODE == 'ar' %}عرض المقررات التي استوفيت متطلباتها{% else %}View academically eligible courses{% endif %}</a>
-  <a class="btn btn-neutral btn-sm" href="{% url 'student_advisor' %}">{% if LANGUAGE_CODE == 'ar' %}اسأل مرشد التخطيط الأكاديمي عن هذا التقدير{% else %}Ask the planning adviser about this result{% endif %}</a>
-</div>
-
+        {% endfor %}
+      </li>
+    {% endfor %}
+  </ol>
+  <p class="sgr-note">{{ plan.note }}</p>
 {% else %}
-<div class="card p-3">
-  <p class="mb-0">{% if LANGUAGE_CODE == 'ar' %}تعذّر إعداد تقدير إكمال الخطة حاليًا. قد تكون بيانات الخطة غير مكتملة، أو ربما حدث خلل مؤقت. حاول مرة أخرى لاحقًا، أو تواصل مع مرشدك الأكاديمي.{% else %}We could not build the plan-completion data. The plan data may be incomplete or a temporary error may have occurred; try again later or contact your academic advisor.{% endif %}</p>
+  <section class="sgr-answer">
+    <h2 class="sgr-when">{{ plan.lead }}</h2>
+    {% if plan.note %}<p class="sgr-left">{{ plan.note }}</p>{% endif %}
+    {% if plan.courses %}
+      <ul class="sgr-courses">
+        {% for course in plan.courses %}<li><span class="sgr-code">{% for code in course.codes %}<bdi dir="ltr">{{ code }}</bdi>{% if not forloop.last %} / {% endif %}{% endfor %}</span> <span class="sgr-title"><bdi>{{ course.name }}</bdi></span></li>{% endfor %}
+      </ul>
+    {% endif %}
+  </section>
+{% endif %}
 </div>
-{% endif %}
-{% endblock %}
-
-{% block extra_js %}
-{% if graduation_presentation.graph.extraNodes %}
-  {{ graduation_presentation|json_script:"studentGraduationPresentation" }}
-  <script>window.__STUDENT_GRADUATION_PRESENTATION__ = JSON.parse(document.getElementById('studentGraduationPresentation').textContent);</script>
-  <script src="{% static 'js/prereq-graph.js' %}?v=9"></script>
-  <script src="{% static 'js/page-student-graduation.js' %}?v=9"></script>
-{% endif %}
 {% endblock %}

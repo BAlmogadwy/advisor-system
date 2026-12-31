@@ -1392,7 +1392,7 @@ def build_expected_plan_graduation_comparison(
 
     baseline = baseline_report
     if not baseline or baseline.get("planning_baseline_kind") != REGISTERED_TIMETABLE:
-        # The default graduation page is recommendation-based.  It is not a
+        # The default forecast is recommendation-based.  It is not a
         # factual registration baseline and therefore cannot be reused for this
         # registrar-vs-expected comparison.
         baseline = build_graduation_report(
