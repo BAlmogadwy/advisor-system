@@ -40,12 +40,14 @@
   /* A Latin name or a range inside Arabic words keeps its own direction. */
   const apart = value => `\u2068${value}\u2069`;
   const number = value => Number(value || 0).toLocaleString('en-US');
+  /* A number with its English word, for one and for more. */
+  const counted = (value, one, more) => `${number(value)} ${Number(value) === 1 ? one : more}`;
 
   /* What to look at, a short list under each heading. `course` says a course, with its name
      where two courses of the timetable share the code; `named` a department. */
   function checkLists(checks, course, named, arabic) {
     const t = words(arabic);
-    const students = check => t(`${course(check)}: ${number(check.students)} students`, `${course(check)}: الطلاب ${number(check.students)}`);
+    const students = check => t(`${course(check)}: ${counted(check.students, 'student', 'students')}`, `${course(check)}: الطلاب ${number(check.students)}`);
     const kinds = [
       ['more_students_than_seats', t('More students than seats', 'عدد الطلاب أكثر من المقاعد'), students],
       ['limit_above_the_labs', t('The limit is above the chairs of the largest lab', 'الحد أعلى من مقاعد أكبر معمل'),
@@ -116,12 +118,12 @@
     const t = words(arabic);
     const limits = row.max_students || [];
     const limit = limits.length > 1 ? `${limits[0]}–${limits[limits.length - 1]}` : `${limits[0] ?? ''}`;
-    const students = number(row.regular + row.irregular);
+    const students = row.regular + row.irregular;
     return [
       row.sections ? apart(`${number(row.sections)} × ${limit}`) : t('No section', 'لا شعبة'),
-      t(`${students} students, ${number(row.irregular)} irregular`, `الطلاب: ${students}، منهم غير منتظمين: ${number(row.irregular)}`),
-      row.away ? t(`${number(row.away)} need a seat elsewhere`, `يحتاجون مقعداً في قسم آخر: ${number(row.away)}`) : '',
-      row.free ? t(`${number(row.free)} free seats`, `مقاعد خالية: ${number(row.free)}`) : '',
+      t(`${counted(students, 'student', 'students')}, ${number(row.irregular)} irregular`, `الطلاب: ${number(students)}، منهم غير منتظمين: ${number(row.irregular)}`),
+      row.away ? t(`${counted(row.away, 'needs', 'need')} a seat elsewhere`, `يحتاجون مقعداً في قسم آخر: ${number(row.away)}`) : '',
+      row.free ? t(counted(row.free, 'free seat', 'free seats'), `مقاعد خالية: ${number(row.free)}`) : '',
     ];
   }
 

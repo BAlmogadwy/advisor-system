@@ -103,6 +103,16 @@ test('the window says what each department has, and what to look at', async t =>
   assert.equal(w.document.querySelector('dialog'), null);
 });
 
+test('the window says one student and one seat as one', async t => {
+  const lone = course('IS226', 'NETWORKS', has('AIDS', 1, { irregular: 1, free: 1 }), has('CS', 0, { max_students: [], regular: 1, away: 1 }));
+  const nobody = course('IS372', 'SECURITY', has('AIDS', 1, { free: 30 }));
+  const report = { ...REPORT, courses: [lone, nobody], checks: [about(lone, 'section_for_few_students', { students: 1 })] };
+  const { rows, w } = await windowOf(t, { answer: { departments: report } });
+  assert.deepEqual(rows(1)[1].slice(1), [['1 × 30', '1 student, 1 irregular', '1 free seat'], ['No section', '1 student, 0 irregular', '1 needs a seat elsewhere']]);
+  assert.deepEqual(rows(1)[2][1], ['1 × 30', '0 students, 0 irregular', '30 free seats']);
+  assert.equal(plain(w.document.querySelector('ul').textContent), 'IS226: 1 student');
+});
+
 test('the window has no list when there is nothing to look at', async t => {
   const { w } = await windowOf(t, { answer: { departments: { ...REPORT, checks: [] } } });
   assert.equal(w.document.querySelectorAll('ul').length, 0);
@@ -212,7 +222,7 @@ for (const [language, at] of LANGUAGES) {
       assert.equal(dialog.querySelectorAll('ul').length, 4);
       if (at) {
         const text = plain(dialog.textContent);
-        for (const words of ['يفتح كل قسم شعباً لطلابه', 'يحتاجون مقعداً في قسم آخر: 3', 'مقاعد خالية: 7', 'لا شعبة', '21 بدلاً من 20', 'عدد الطلاب أكثر من المقاعد']) assert.ok(text.includes(words), words);
+        for (const words of ['يفتح كل قسم شعباً لطلابه', 'يحتاجون مقعداً في قسم آخر: 3', 'مقاعد خالية: 7', 'لا شعبة', 'الطلاب: 63، منهم غير منتظمين: 13', '21 بدلاً من 20', 'عدد الطلاب أكثر من المقاعد']) assert.ok(text.includes(words), words);
         // The catalogue's English names of the courses are the only Latin sentences.
         h.known = new RegExp([h.known?.source, 'PROGRAMMING I{1,2}|<b>Vision</b>'].filter(Boolean).join('|'), 'g');
         assert.deepEqual(split.english(h), []);
