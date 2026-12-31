@@ -579,10 +579,10 @@
 ## ADR-028: The forecast looks ahead where the recommender's plan is longer than it has to be
 - **Decision:** `student_graduation` plans term after term with the courses the recommender puts
   first, as before. Then a small search (`fewest_terms.py`) asks whether the same courses can be
-  taken in fewer terms, by the rules of ADR-022 and ADR-027. Only if they can is the plan made a
-  second time: the recommender's choice for a term stays unless the rest could then not be finished
-  in those terms, and else the nearest choice that allows it is planned. A search that gets long
-  gives up, and the recommender's plan stays.
+  taken in fewer terms, by the rules of ADR-022 and ADR-027, or at all where that plan comes to no
+  end. Only if they can is the plan made a second time: the recommender's choice for a term stays
+  unless the rest could then not be finished in those terms, and else the nearest choice that allows
+  it is planned. A search that gets long gives up, and the recommender's plan stays.
 - **Status:** Accepted
 - **Date:** 2026-12-31
 - **Rationale:** The student's page names the term of the graduation, so a term too many is a wrong

@@ -33,8 +33,8 @@ from dataclasses import dataclass
 #: No plan is looked for with more terms than these: each one doubles the work. The most a student
 #: has left today are 11.
 MOST_TERMS = 12
-#: The work after which a search gives up, about a tenth of a second. One look at 10 terms is 1024 of
-#: it, one at 5 terms 32. No student needs a tenth of this.
+#: The work after which a search gives up: half a second, where a whole plan of courses is left. One
+#: look at 10 terms is 1024 of it, one at 5 terms 32. No student needs a tenth of this.
 MOST_WORK = 32_000
 
 #: A bit for every second term, from the first one on.
@@ -75,7 +75,7 @@ class Standing:
 class LookAhead:
     """The courses of a plan, and how those a student has left can be taken.
 
-    A course that is not ``left`` is passed.
+    A course that is not ``left`` is passed. One that is ``left`` and not of the plan can never be.
     """
 
     def __init__(
@@ -169,7 +169,9 @@ class LookAhead:
         every = (1 << terms) - 1
         windows: dict[str, int] = {}
         for code in left:
-            course = self.courses[code]
+            course = self.courses.get(code)
+            if course is None:
+                return None
             wait = course.term - start.term
             if course.right_after in start.just_taken:
                 window = 1

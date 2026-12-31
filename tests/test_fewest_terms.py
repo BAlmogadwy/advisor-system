@@ -407,5 +407,13 @@ def test_one_look_settles_a_student_with_most_of_the_plan_left(seed: int) -> Non
     assert fewest_terms.MOST_WORK - look._work_left == 2 ** (fewest - 1)
 
 
+def test_what_is_not_in_the_plan_is_never_taken() -> None:
+    look = _look(OpenCourse("AA", 3, term=1))
+    start = Standing(term=1, hours=0)
+
+    assert look.plan({"AA"}, start, 4) == [["AA"]]
+    assert look.plan({"AA", "OUT101"}, start, 4) is None
+
+
 def test_nothing_left_to_take_needs_no_term() -> None:
     assert _look().fewest_terms((), Standing(term=9, hours=0), below=2) == 0

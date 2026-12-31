@@ -159,6 +159,27 @@ def test_the_plan_can_end_two_terms_sooner() -> None:
     ]
 
 
+def test_there_is_a_plan_where_the_recommenders_comes_to_no_end() -> None:
+    """The recommender takes Project I in term 6 and leaves XX699. Then Project II cannot follow at
+    once, and the student would be shown no graduation at all."""
+    _rows("MA601", "MA602", "XX699", term=6)
+    _rows("NN701", "NN702", "NN703", "NN704", term=7)
+    _needs("NN701", "MA601")
+    _needs("NN702", "MA601")
+    _needs("NN703", "MA602")
+    _needs("NN704", "MA602")
+    _rows("GP491", term=6, name="GRADUATION PROJECT I")
+    _rows("GP492", term=7, name="GRADUATION PROJECT II")
+    _needs("GP492", "GP491", "XX699")
+
+    assert _planned(max_credits_per_term=9) == [
+        ["MA601", "MA602", "XX699"],
+        ["NN701", "NN702", "NN703"],
+        ["GP491"],
+        ["GP492", "NN704"],
+    ]
+
+
 def test_a_term_keeps_the_recommenders_choice_where_it_costs_nothing() -> None:
     """The choice that costs a term is made in term 7. Term 6 stays as it was."""
     six = ["MA601", "MA602", "MA603", "MA604", "MA605", "MA606"]
@@ -250,6 +271,18 @@ def test_the_hours_done_so_far_count() -> None:
     _rows(*FOUR, "YY699", term=6)
     _electives(place_in_the_odd_half=True)
     _needs("YY699", "3(HOURS)")
+
+    assert _planned() == [[*FOUR, "PE2", "YY699"], ["PE3"]]
+
+
+def test_what_is_needed_from_outside_the_plan_can_be_passed() -> None:
+    """YY699 needs OUT101, and the student has it. PE1 is passed: what it needed is over."""
+    _rows(*FOUR, "YY699", term=6)
+    _electives(place_in_the_odd_half=True)
+    Course.objects.create(course_code="OUT101", description="Outside the plan", credit_hours=3)
+    _pass("OUT101")
+    _needs("YY699", "OUT101")
+    _needs("PE1", "OUT102")
 
     assert _planned() == [[*FOUR, "PE2", "YY699"], ["PE3"]]
 

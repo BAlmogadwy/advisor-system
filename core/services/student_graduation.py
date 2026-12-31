@@ -39,7 +39,7 @@ from core.services.eligibility import (
     scenario_effective_credits,
     split_hour_prereqs,
 )
-from core.services.fewest_terms import LookAhead, OpenCourse, Standing
+from core.services.fewest_terms import MOST_TERMS, LookAhead, OpenCourse, Standing
 from core.services.recommender import (
     calculate_real_student_term,
     recommend_next_courses_for_state,
@@ -611,8 +611,10 @@ def _simulate_future_terms(
         )
 
     planned = later_terms()
-    if len(planned.term_plan) > 1 and set(plan_rows) <= planned.passed:
-        # The recommender does not look ahead. Its plan stays unless a shorter one exists.
+    # The recommender does not look ahead. Its plan stays unless there is a shorter one, or one at
+    # all where its own comes to no end.
+    below = len(planned.term_plan) if set(plan_rows) <= planned.passed else MOST_TERMS + 1
+    if below > 1:
         ahead = _look_ahead(
             program,
             plan_rows=plan_rows,
@@ -622,9 +624,11 @@ def _simulate_future_terms(
             query_cache=query_cache,
         )
         left = set(plan_rows) - passed_at_start
+        # What they need from outside the plan is never taken, so without it there is no end.
+        left |= {need for code in left for need in ahead.courses[code].needs} - passed_at_start
         first_term = calculate_real_student_term(student_id, *_next_main_term(year, term)) + 1
         start = Standing(first_term, scenario_credit_seed, frozenset(current_codes))
-        fewest = ahead.fewest_terms(left, start, below=len(planned.term_plan))
+        fewest = ahead.fewest_terms(left, start, below=below)
         if fewest is not None:
             sooner = later_terms(ahead, fewest)
             if set(plan_rows) <= sooner.passed and len(sooner.term_plan) == fewest:
