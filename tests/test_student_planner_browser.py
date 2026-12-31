@@ -685,6 +685,11 @@ class StudentPlannerBrowserTests(StaticLiveServerTestCase):
                         small = step == "timetables" and width < 1280 and height < 860
                         with self.subTest(language=language, step=step, width=width, height=height):
                             self.assertEqual(page.evaluate(NO_END), ["STAT201"] if small else [])
+            # The name of the week gives its line too, and has it again where there is room.
+            name = page.locator("#stpPane .wk h3")
+            for size, there in (((1093, 614), False), ((1440, 860), True)):
+                self._at(page, *size)
+                self.assertEqual(name.bounding_box()["width"] > 2, there)
 
     def test_what_a_name_means_shows_beside_its_sign_and_goes_away_again(self) -> None:
         whole = """(tip) => {
