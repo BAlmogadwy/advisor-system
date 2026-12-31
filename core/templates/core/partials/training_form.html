@@ -36,7 +36,7 @@
   <figure class="ext-letter">
     <figcaption>{{ t.letter_as }}{% if not example %}<button type="submit" class="ext-plain" formaction="{% url 'student_training_preview' %}" formtarget="_blank">{{ t.letter_larger }}</button>{% endif %}</figcaption>
     <img{% if example %} src="{{ example }}"{% endif %} alt="{{ t.letter_alt }}" width="910" height="1287">
-    <p class="ext-note" data-ext-failed hidden>{{ t.letter_failed }}</p>
+    <p class="ext-note" role="status" data-ext-failed hidden>{{ t.letter_failed }}</p>
   </figure>
   <div class="ext-acts">
     <button type="submit" class="btn btn-primary"{% if example %} disabled{% endif %}>{{ send }}</button>
