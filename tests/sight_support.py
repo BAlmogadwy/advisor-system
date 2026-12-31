@@ -62,7 +62,8 @@ SIGHT = r"""() => {
         }
         if (['auto', 'scroll'].includes(style.overflowX) && up.scrollWidth > up.clientWidth + 1) faults.add(`${up.id || up.className} scrolls sideways`);
         const box = up.getBoundingClientRect(), part = shared(seen, box);
-        if (part.across <= 1 || part.down <= 1) { gone = true; break; }
+        // A full stop alone is one pixel high.
+        if (part.across <= 1 || part.down <= Math.min(1, (text.bottom - text.top) / 2)) { gone = true; break; }
         // A room may end in an ellipsis.
         const cut = part.across < text.right - text.left - 1.5 || part.down < text.bottom - text.top - 1.5;
         if (cut && !kept && !parent.closest('.wk-rm')) faults.add(`${says} is cut in ${up.id || up.className}`);

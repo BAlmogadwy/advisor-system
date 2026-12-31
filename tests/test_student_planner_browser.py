@@ -389,6 +389,9 @@ class StudentPlannerBrowserTests(StaticLiveServerTestCase):
         return wrong
 
     def test_the_courses_are_in_sight_as_a_whole_on_any_computer(self) -> None:
+        # With its nine hours the student is over the limit.
+        sp.add_course("SP220", name="FIELD PROJECT", hours=9)
+        project = sp.add_section("SP220", "M1", (("THU", "11:00", "12:40"),))
         wrong: list[str] = []
         for language, theme in (("en", "light"), ("ar", "dark")):
             page = self._open(language, theme=theme)
@@ -403,7 +406,28 @@ class StudentPlannerBrowserTests(StaticLiveServerTestCase):
             self._press(page, "show")
             expect(page.locator("#stpOutcome")).to_be_visible()
             wrong += self._out_of_sight(page, f"{language}: no timetable fits")
+            self._press(page, "add:SP220")
+            expect(page.locator("#stpLine")).to_have_attribute("data-over", "true")
+            wrong += self._out_of_sight(page, f"{language}: over the limit of hours")
+        # Registered with it: no line about the hours is longer.
+        with live_server_paused(self.server_thread):
+            sp.hold(project)
+            sp.record("SP220", "studying")
+        for language, words in (("en", "You can still exchange"), ("ar", "يمكن استبدال")):
+            page = self._open(language)
+            expect(page.locator("#stpLine")).to_contain_text(words)
+            wrong += self._out_of_sight(page, f"{language}: registered above the limit")
         self.assertEqual(wrong, [], "\n".join(["", *wrong]))
+
+    def test_the_measure_sees_a_full_stop_that_is_there_and_a_line_that_is_not(self) -> None:
+        """A full stop with nothing beside it is less than a pixel high in small letters."""
+        page = self.browser.new_page()
+        self.addCleanup(page.close)
+        page.set_content(
+            '<main style="font: 6px sans-serif"><p style="overflow: hidden">Over the <b>limit</b>.</p>'
+            '<p style="overflow: hidden; height: 0">Nobody sees this</p></main>'
+        )
+        self.assertEqual(page.evaluate(SIGHT)["faults"], ['"Nobody sees this" is not shown'])
 
     def test_the_timetables_are_in_sight_as_a_whole_on_any_computer(self) -> None:
         # As English is taught, four days a week: no other class time takes as many words.

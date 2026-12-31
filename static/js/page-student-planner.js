@@ -1378,7 +1378,8 @@
         sum.dropped ? say(T.droppedHours, { n: sum.dropped }) : null,
         sum.added ? say(T.addedHours, { n: sum.added }) : null,
       ].filter(Boolean));
-      if (cap && sum.total > cap) line.push(' · ', el('strong', '', N.over(sum.total - cap)), '. ', T.overAdvice);
+      // What the timetables do about it stands beside their button.
+      if (cap && sum.total > cap) line.push(' · ', el('strong', '', N.over(sum.total - cap)));
       else if (full) line.push(' · ', say(T.fullAlready, { n: limit }));
       else if (!limit) line.push(' · ', T.summerLimit);
       const note = $('stpLine');
