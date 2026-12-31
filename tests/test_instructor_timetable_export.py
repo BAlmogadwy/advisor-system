@@ -168,17 +168,22 @@ def test_each_department_has_a_sheet_of_its_own_teachers(scenario) -> None:
     _departments()
     wb = _sheets(scenario)
 
-    assert wb.sheetnames == ["Instructors", "Instructors CS", "Instructors IS", NO_DEPARTMENT_SHEET]
+    assert wb.sheetnames == [
+        "Instructors",
+        "Computer Science",
+        "Information Systems",
+        NO_DEPARTMENT_SHEET,
+    ]
     everybody = _weeks(wb["Instructors"])
     assert list(everybody) == ["Dr Alpha", "Dr Beta", "Dr Delta", "Dr Echo", "Dr Gamma"]
     for sheet, teachers in {
-        "Instructors CS": ["Dr Alpha", "Dr Delta"],  # Dr Delta is of two departments
-        "Instructors IS": ["Dr Beta", "Dr Delta"],
+        "Computer Science": ["Dr Alpha", "Dr Delta"],  # Dr Delta is of two departments
+        "Information Systems": ["Dr Beta", "Dr Delta"],
         NO_DEPARTMENT_SHEET: ["Dr Echo", "Dr Gamma"],
     }.items():
         # The same whole week as on the sheet of everybody.
         assert _weeks(wb[sheet]) == {name: everybody[name] for name in teachers}, sheet
-    assert wb["Instructors CS"]["A1"].value == "Instructor Timetables: Computer Science"
+    assert wb["Computer Science"]["A1"].value == "Instructor Timetables: Computer Science"
     assert wb[NO_DEPARTMENT_SHEET]["A1"].value == "Instructor Timetables: no department"
 
 
@@ -192,12 +197,22 @@ def test_the_sheet_of_everybody_does_not_change(scenario) -> None:
 
 def test_everybody_with_a_department_needs_no_last_sheet(scenario) -> None:
     _departments(**dict.fromkeys([*WRITTEN, "Dr Echo"], "CS"))
-    assert _sheets(scenario).sheetnames == ["Instructors", "Instructors CS"]
+    assert _sheets(scenario).sheetnames == ["Instructors", "Computer Science"]
 
 
 def test_the_file_of_a_plan_adds_only_its_own_department(scenario) -> None:
     _departments()
-    assert _sheets(scenario, department="IS").sheetnames == ["Instructors", "Instructors IS"]
+    assert _sheets(scenario, department="IS").sheetnames == ["Instructors", "Information Systems"]
     # A plan of a department nobody here belongs to, and one of no known department.
     assert _sheets(scenario, department="COE").sheetnames == ["Instructors"]
     assert _sheets(scenario, department="").sheetnames == ["Instructors"]
+
+
+def test_a_tab_has_a_name_that_excel_takes(scenario) -> None:
+    """At most 31 letters and none that Excel refuses; the heading says the whole name."""
+    name = "Computing: Software/Hardware and Networks"
+    Department.objects.filter(code="CS").update(name=name)
+    _departments()
+    wb = _sheets(scenario)
+    assert wb.sheetnames[1] == "Computing  Software Hardware an"
+    assert wb[wb.sheetnames[1]]["A1"].value == f"Instructor Timetables: {name}"

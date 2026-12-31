@@ -1393,14 +1393,22 @@ def export_scenario_xlsx(scenario_id: int) -> Path:
 #: The tab of the teachers of a timetable who have no department.
 NO_DEPARTMENT_SHEET = "No department"
 
+#: What Excel refuses in the name of a tab.
+_NOT_IN_A_TAB = str.maketrans(dict.fromkeys("\\/*?:[]", " "))
+
+
+def _tab(name: str) -> str:
+    """The name as Excel takes it for a tab: at most 31 letters."""
+    return name.translate(_NOT_IN_A_TAB)[:31]
+
 
 def _instructor_sheets(
     teachers: Iterable[str], only: str | None
 ) -> list[tuple[str, str, list[str]]]:
     """The sheets of a timetable's teachers: the tab, the heading and who is on it.
 
-    "Instructors" holds everybody. After it each department has a sheet of its own teachers, and
-    the last one holds whoever has no department, so that nobody is lost. A teacher belongs to the
+    "Instructors" holds everybody. After it comes a sheet for each department, with its name and its
+    own teachers, and the last one holds whoever has no department, so that nobody is lost. A teacher belongs to the
     departments of the programmes written on them; somebody of two departments is on both sheets.
     ``only`` is the one department to add (a file of one plan), None is all of them. While no
     teacher here has a department there is nothing to divide, and "Instructors" stands alone.
@@ -1424,10 +1432,10 @@ def _instructor_sheets(
     }
     if not any(belongs.values()):
         return sheets
-    for code, title in Department.objects.order_by("code").values_list("code", "name"):
+    for code, department in Department.objects.order_by("name").values_list("code", "name"):
         own = [name for name in everybody if code in belongs[name]]
         if own and only in (None, code):
-            sheets.append((f"Instructors {code}", f"Instructor Timetables: {title}", own))
+            sheets.append((_tab(department), f"Instructor Timetables: {department}", own))
     without = [name for name in everybody if not belongs[name]]
     if without and only is None:
         sheets.append((NO_DEPARTMENT_SHEET, "Instructor Timetables: no department", without))

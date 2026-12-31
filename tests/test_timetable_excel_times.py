@@ -714,12 +714,14 @@ def test_the_teachers_of_a_department_have_their_own_sheet(kind) -> None:
             full_name=name, normalised_name=normalise_instructor(name), department=department
         )
     workbook = _workbook(made, kind)
-    own = ["Instructors AIDS", "Instructors CS"] if kind == WHOLE else ["Instructors AIDS"]
+    own = ["AI and Data Science", "Computer Science"] if kind == WHOLE else ["AI and Data Science"]
     at = workbook.sheetnames.index("Instructors")
-    assert workbook.sheetnames[at : at + 1 + len(own)] == ["Instructors", *own]
-    assert sum(name.startswith("Instructors") for name in workbook.sheetnames) == 1 + len(own)
+    assert workbook.sheetnames[at:] == ["Instructors", *own]
+    reports = _read(workbook, made, kind)
+    assert [fault for report in reports.values() for fault in report.faults()] == []
+    assert reports["instructors"].compared == 2 + len(own)  # each sheet of a department too
     said = [
-        str(c.value) for row in workbook["Instructors AIDS"].iter_rows() for c in row if c.value
+        str(c.value) for row in workbook["AI and Data Science"].iter_rows() for c in row if c.value
     ]
     assert any("Dr B" in line for line in said) and any("AI201 S1" in line for line in said)
     assert not any("Dr A" in line or "CS112" in line for line in said)
@@ -730,4 +732,4 @@ def test_the_file_of_a_plan_without_a_department_adds_no_sheet() -> None:
     Instructor.objects.create(full_name="Dr A", normalised_name="dr a", department="CS")
     Programme.objects.filter(code="AI2").delete()
     names = _workbook(made, BY_TIME).sheetnames
-    assert [name for name in names if name.startswith("Instructors")] == ["Instructors"]
+    assert names[names.index("Instructors") :] == ["Instructors"]

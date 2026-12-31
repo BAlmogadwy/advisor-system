@@ -11,10 +11,10 @@ and how each change was checked. How a change gets online is in
 
 - **The Excel export has a sheet of teachers for each department** (#487). The sheet
   "Instructors" stays as it was, with every teacher of the timetable. After it, each department has a
-  sheet with its own teachers and their whole week, also the classes they give to other departments.
-  Teachers without a department are on a last sheet, "No department". The file of one plan adds only
-  the sheet of its own department. The department is the one on the instructors page; while nobody in
-  the timetable has one, nothing is added.
+  sheet of its name, with its own teachers and their whole week, also the classes they give to other
+  departments. Teachers without a department are on a last sheet, "No department". The file of one
+  plan adds only the sheet of its own department. The department is the one on the instructors page;
+  while nobody in the timetable has one, nothing is added.
 
 ## 31 December 2026
 
