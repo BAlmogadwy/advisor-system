@@ -1,0 +1,47 @@
+{% extends "core/base.html" %}
+{% load static %}
+
+{% block title %}{% if result %}{{ result.title }}{% else %}{{ t.check_title }}{% endif %}{% endblock %}
+{% block extra_css %}<meta name="robots" content="noindex, nofollow">
+<link rel="stylesheet" href="{% static 'css/extensions.css' %}?v=1">{% endblock %}
+
+{% block body %}
+{# Open to everybody who holds a letter: what it shows is what stands on the paper. #}
+<main id="main-content" class="ext ext-check">
+  <header>
+    <div>
+      <p class="ext-by">{{ t.check_by }}</p>
+      <h1>{{ t.check_title }}</h1>
+      {% if not result %}<p class="ext-note">{{ t.check_intro }}</p>{% endif %}
+    </div>
+    <a class="ext-link" href="?lang={{ other }}" lang="{{ other }}" hreflang="{{ other }}">{{ t.check_language }}</a>
+  </header>
+  {% if result %}
+  <div class="ext-verdict" id="checkResult" data-state="{{ result.state }}" role="status">
+    {% if result.state == "GENUINE" %}{% include "core/partials/stp_icon.html" with name="check" size=30 weight=2.6 %}{% elif result.state == "OVER" %}{% include "core/partials/stp_icon.html" with name="clock" size=30 %}{% else %}{% include "core/partials/stp_icon.html" with name="x" size=30 weight=2.6 %}{% endif %}
+    <h2>{{ result.title }}</h2>
+    {% if result.more %}<p>{{ result.more }}</p>{% endif %}
+  </div>
+  {% endif %}
+  {% if result.rows %}
+  <div class="ext-card">
+    <dl class="ext-kv">
+      {% for row in result.rows %}<div data-row="{{ row.key }}"><dt>{{ row.label }}</dt><dd><strong dir="auto">{{ row.value }}</strong>{% if row.more %}<small dir="auto">{{ row.more }}</small>{% endif %}</dd></div>
+      {% endfor %}
+    </dl>
+  </div>
+  <p><a class="ext-link" href="{% url 'letter_check' %}?lang={{ language }}">{{ t.check_again }}</a></p>
+  {% else %}
+  <div class="ext-card">
+    <form method="get" action="{% url 'letter_check' %}">
+      <input type="hidden" name="lang" value="{{ language }}">
+      <div class="ext-field">
+        <label class="ext-label" for="checkCode">{{ t.check_code }}</label>
+        <input class="form-control" id="checkCode" name="code" value="{{ typed }}" dir="ltr" maxlength="60" placeholder="ABCD-EFGH-JKMN-PQRS" autocomplete="off" autocapitalize="characters" spellcheck="false" required>
+      </div>
+      <button type="submit" class="btn btn-primary">{{ t.check_go }}</button>
+    </form>
+  </div>
+  {% endif %}
+</main>
+{% endblock %}

@@ -21,7 +21,9 @@ cutover which:
 * logs out student-scoped browser sessions without touching staff/admin sessions.
 
 Planner drafts, the audit chain, rate-limit/account state, Telegram bindings and
-academic/student data are deliberately outside the deletion boundary.
+academic/student data are deliberately outside the deletion boundary.  So are official
+letters with the requests they answer: a company may hold one, and the page where it is
+checked must go on saying the truth about it.  A letter that was only a test is withdrawn.
 """
 
 from __future__ import annotations
@@ -46,7 +48,9 @@ from core.models import (
     AdvisorMessageCitation,
     AuditLog,
     CourseNeed,
+    OfficialLetter,
     PlannerDraft,
+    ServiceRequest,
     Student,
     StudentLoginOTP,
     TimetableFeedback,
@@ -170,6 +174,8 @@ def _counts(database: str) -> dict[str, int]:
         "whatsapp_conversations": WhatsAppConversation.objects.using(database).count(),
         "whatsapp_message_logs": WhatsAppMessageLog.objects.using(database).count(),
         "planner_drafts": PlannerDraft.objects.using(database).count(),
+        "service_requests": ServiceRequest.objects.using(database).count(),
+        "official_letters": OfficialLetter.objects.using(database).count(),
         "audit_logs": AuditLog.objects.using(database).count(),
         "students": Student.objects.using(database).count(),
     }

@@ -5,7 +5,7 @@
 
 {% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}بوابة الطالب{% else %}Student Portal{% endif %}{% endblock %}
 
-{% block extra_css %}{% if feedback_entry or request_entry or need_entry %}<link rel="stylesheet" href="{% static 'css/page-student-feedback.css' %}?v=8">{% endif %}
+{% block extra_css %}{% if feedback_entry or request_entry or need_entry or service_entries %}<link rel="stylesheet" href="{% static 'css/page-student-feedback.css' %}?v=8">{% endif %}
 {% include "core/partials/week_files.html" %}{% endblock %}
 
 {% block page_chips %}
@@ -53,6 +53,9 @@ feedback, so it shows whatever the flags say about sending more.{% endcomment %}
 
 {# There is a section now for a course they said they need. #}
 {% if need_entry %}{% if feedback_entry.banner or request_entry and request_entry.kind != 'open' %}{% include "core/partials/ttr_home_banner.html" with entry=need_entry place="need" quiet=True %}{% else %}{% include "core/partials/ttr_home_banner.html" with entry=need_entry place="need" %}{% endif %}{% endif %}
+
+{# A student service has an answer for them: a training letter is ready, or needs a correction. #}
+{% for entry in service_entries %}{% if not forloop.first or feedback_entry.banner or need_entry or request_entry and request_entry.kind != 'open' %}{% include "core/partials/ttr_home_banner.html" with place=entry.place quiet=True %}{% else %}{% include "core/partials/ttr_home_banner.html" with place=entry.place quiet=False %}{% endif %}{% endfor %}
 
 {# It waits on somebody else: where it stands, after what waits on the student. #}
 {% if request_entry.kind == 'open' %}{% include "core/partials/ttr_home_banner.html" with entry=request_entry place="request" quiet=True %}{% endif %}

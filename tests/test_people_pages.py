@@ -197,6 +197,25 @@ def test_an_ended_role_is_shown_as_ended(staff, boss):
     assert (today() - timedelta(1)).isoformat() in page
 
 
+@pytest.mark.parametrize("services", [True, False])
+def test_what_is_about_the_student_services_stands_where_the_site_has_them(
+    boss, settings, services
+):
+    settings.EXTENSIONS_ENABLED = services
+    listed, one = reverse("user_management_page"), reverse("person_page", args=[person("a").pk])
+
+    def offered() -> set[bool]:
+        pages = (boss.get(listed).context["roles"], boss.get(one).context["editor"]["roles"])
+        return {"training_committee" in {role["role"] for role in roles} for roles in pages}
+
+    assert offered() == {services}
+    lines = {line["key"] for line in boss.get(one).context["can"]}
+    assert lines & {"training", "extensions"} == ({"training", "extensions"} if services else set())
+    # What somebody holds can be found and taken back all the same.
+    person("member", role("training_committee", department("AIDS")))
+    assert offered() == {True}
+
+
 # ── Giving roles ─────────────────────────────────────────────────
 
 

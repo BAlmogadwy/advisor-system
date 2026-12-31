@@ -81,6 +81,7 @@ PLAN = {
         },
     ),
     "exam_committee": ({can.EXAMS_EDIT}, {can.EXAMS_VIEW, can.EXAMS_ROSTERS}),
+    "training_committee": ({can.TRAINING_HANDLE}, {can.TRAINING_VIEW}),
     "head": (
         {
             can.STUDENTS_ADVISE,
@@ -92,6 +93,11 @@ PLAN = {
             can.ELECTIVES_EDIT,
             can.EXAMS_EDIT,
             can.EXAMS_DELETE,
+            can.EXTENSIONS_SWITCH,
+            can.LETTERS_SIGN,
+            can.TRAINING_HANDLE,
+            can.TRAINING_DECIDE,
+            can.TRAINING_SETTINGS,
         },
         {
             can.STUDENTS_VIEW,
@@ -105,10 +111,12 @@ PLAN = {
             can.ELECTIVES_VIEW,
             can.EXAMS_VIEW,
             can.EXAMS_ROSTERS,
+            can.EXTENSIONS_VIEW,
+            can.TRAINING_VIEW,
         },
     ),
     "vice_dean": (
-        set(),
+        {can.EXTENSIONS_SWITCH},
         {
             can.STUDENTS_VIEW,
             can.REQUESTS_VIEW,
@@ -121,6 +129,8 @@ PLAN = {
             can.ELECTIVES_VIEW,
             can.EXAMS_VIEW,
             can.EXAMS_ROSTERS,
+            can.EXTENSIONS_VIEW,
+            can.TRAINING_VIEW,
         },
     ),
 }

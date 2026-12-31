@@ -1,0 +1,19 @@
+{% extends "core/base.html" %}
+{% load static %}
+
+{% block title %}{{ t.example_title }}{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/extensions.css' %}?v=1">{% endblock %}
+{% block page_heading %}{{ t.title }}{% endblock %}
+{% block page_chips %}<span class="ph-chip ph-chip-gray">{{ department }}</span><span class="ph-chip ph-chip-gray">{{ page.summer }}</span>{% endblock %}
+{% block page_header_right %}<a class="btn btn-neutral" href="{% url 'extensions_page' %}">{{ t.back }}</a>{% endblock %}
+{% block page_intro %}<p class="mb-0" id="trainingWindow" data-state="{{ page.window.state }}">{{ page.window.text }}</p>{% endblock %}
+
+{% block content %}
+<div class="ext">
+  <p class="ext-quiet" id="exampleAbout"><strong>{{ t.example_title }}.</strong> {{ t.example_about }}</p>
+  {% if programmes|length > 1 %}<nav class="ext-tabs ext-bar" aria-label="{{ t.programme }}"><ul>{% for one in programmes %}<li><a href="?programme={{ one }}"{% if one == programme %} aria-current="page"{% endif %}><bdi dir="ltr">{{ one }}</bdi></a></li>{% endfor %}</ul></nav>{% endif %}
+</div>
+{% include "core/partials/training_student.html" %}
+{% endblock %}
+
+{% block extra_js %}<script src="{% static 'js/extensions.js' %}?v=1"></script>{% endblock %}

@@ -47,6 +47,8 @@ from core.models import (
     StudentCourse,
     UserScope,
 )
+from core.services.extensions import signatures
+from tests import training_kit
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -415,6 +417,41 @@ def test_success_replaces_allowed_data_and_removes_runtime_rows(tmp_path, monkey
             set(MigrationRecorder.Migration.objects.using(alias).values_list("app", "name"))
             == migrations_before
         )
+
+
+@pytest.mark.parametrize(
+    "keep, said",
+    [
+        # A company may hold it, and the page where it is checked must not forget it.
+        (lambda: training_kit.row(880005, "شركة المثال", issued=True), "official letters"),
+        (lambda: training_kit.row(880005, "شركة المثال"), "requests of students"),
+        (lambda: training_kit.sign(training_kit.head()), "the signature"),
+        (
+            lambda: signatures.save_paper(
+                training_kit.actor(training_kit.head()),
+                training_kit.department(),
+                training_kit.paper(),
+            ),
+            "the paper",
+        ),
+        (lambda: training_kit.save("dates", training_kit.dates()), "the settings"),
+    ],
+    ids=["letter", "request", "signature", "paper", "settings"],
+)
+def test_a_target_with_something_of_a_student_service_is_left_alone(
+    tmp_path, monkeypatch, keep, said
+):
+    _source_records()
+    fixture, manifest = _export(tmp_path)
+    target = _target_sentinel()
+    kept = type(keep())
+    monkeypatch.setenv(KILL_SWITCH_ENV, KILL_SWITCH_VALUE)
+
+    with _sqlite_rehearsal_target(tmp_path / "target.sqlite3") as alias:
+        with pytest.raises(CommandError, match=f"holds {said}"):
+            _replace(fixture, manifest, database=alias)
+        assert Student.objects.using(alias).filter(pk=target.pk).exists()
+        assert kept.objects.using(alias).count() == 1
 
 
 def test_success_round_trips_timestamp_microseconds_exactly(tmp_path, monkeypatch):

@@ -55,6 +55,12 @@ et-xmlfile==2.0.0
 # project: 13 drops Python 3.10 (we run 3.11) and removes nothing the graph
 # renderer calls (draw/text/filter/alpha_composite/resize/PNG save).
 Pillow==13.0.0
+# Official letters (core.services.extensions.letters): the page as a PDF, the code on it that
+# opens the check page, and the Hijri day by the calendar of Umm al-Qura. Each is one package
+# that needs no other. typst is the whole engine in one wheel, nothing is installed beside it.
+typst==0.15.2
+segno==1.6.6
+hijridate==2.7.0
 tqdm==4.67.3
 neo4j==6.2.0
 

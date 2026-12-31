@@ -233,7 +233,7 @@ OPEN_TO_ALL = set(
     """
     login logout set_language health admin:login admin:logout student_login
     student_otp_resend student_otp_verify whatsapp_webhook telegram_webhook telegram_card
-    telegram_card_asset
+    telegram_card_asset letter_check letter_check_code
     """.split()
 )
 

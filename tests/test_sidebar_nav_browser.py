@@ -980,13 +980,16 @@ class SidebarNavBrowserTests(StaticLiveServerTestCase):
                 page.context.close()
 
     # ── What waits behind the closed "Advising" section ──────────────────
-    def _waiting(self, requests: int, feedback: int = 0, cases: int = 0) -> None:
+    def _waiting(
+        self, requests: int, feedback: int = 0, cases: int = 0, letters: int | None = None
+    ) -> None:
         """So many wait on this person from now on. The counts themselves are tested with
         their features; here the page is what matters."""
         switches = override_settings(
             TIMETABLE_REQUESTS_ENABLED=True,
             TIMETABLE_FEEDBACK_ENABLED=True,
             STUDENT_ADVISOR_V2_ENABLED=True,
+            EXTENSIONS_ENABLED=letters is not None,
         )
         switches.enable()
         self.addCleanup(switches.disable)
@@ -998,6 +1001,39 @@ class SidebarNavBrowserTests(StaticLiveServerTestCase):
             counted = mock.patch.object(sidebar_context, name, return_value=count)
             counted.start()
             self.addCleanup(counted.stop)
+        waits = mock.patch(
+            "core.services.extensions.requests.waiting_for", return_value=letters or 0
+        )
+        waits.start()
+        self.addCleanup(waits.stop)
+
+    def test_a_second_section_with_a_number_folds_and_counts_like_the_first(self) -> None:
+        """The student services have their own section and their own number. On a phone the
+        button of the closed menu has the sum of both, so nothing that waits is missed."""
+        self._waiting(2, 1, letters=4)
+        for language, closed, all_closed in (
+            ("en", "Services (Waiting: 4)", "Open navigation (Waiting: 7)"),
+            ("ar", "الخدمات (بانتظار الإجراء: 4)", "فتح قائمة التنقل (بانتظار الإجراء: 7)"),
+        ):
+            with self.subTest(language=language):
+                page = self._open(self._context(language=language), path="/", language=language)
+                heading = page.locator("#nav-lbl-services")
+                number = heading.locator(".nav-badge")
+                expect(page.locator("#nav-grp-services")).to_be_hidden()
+                expect(heading).to_have_accessible_name(closed)
+                expect(number).to_be_visible()
+                heading.click()
+                expect(number).to_be_hidden()
+                link = page.locator('#nav-grp-services a[href="/ops/training/"]')
+                expect(link.locator(".nav-badge")).to_have_text("4")
+                expect(link.locator(".nav-badge")).to_be_visible()
+
+                page.set_viewport_size({"width": 390, "height": 844})
+                page.reload()
+                button = page.locator(".sidebar-toggle")
+                expect(button).to_have_accessible_name(all_closed)
+                expect(button.locator(".nav-badge")).to_have_text("7")
+                page.context.close()
 
     def test_the_closed_advising_heading_shows_how_many_wait_behind_it(self) -> None:
         """On a computer a page unfolds its own section alone, so the numbers beside the

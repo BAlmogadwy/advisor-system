@@ -1,0 +1,25 @@
+{% comment %}
+  Send back, or do not approve: a reason from the list and a message. That it was for another summer
+  stands in the list only where it is so, and is chosen already.
+  Takes: action, title, go, reasons; and from the page: case, open, values, wrong, t.
+{% endcomment %}
+<details class="ext-ask" name="case-do" id="do-{{ action }}"{% if open == action %} open{% endif %}>
+  <summary class="btn btn-outline-secondary">{{ title }}</summary>
+  <div>
+    <div class="ext-field">
+      <label class="ext-label" for="{{ action }}-code">{{ t.why }}</label>
+      <select class="form-select" id="{{ action }}-code" name="code" form="form-{{ action }}"{% if open == action and wrong.code %} aria-invalid="true" aria-describedby="{{ action }}-code-wrong"{% endif %}>
+        <option value="">{{ t.why_pick }}</option>
+        {% for one in reasons %}<option value="{{ one.code }}"{% if open == action and values.code == one.code or open != action and one.code == "summer" %} selected{% endif %}>{{ one.text }}</option>{% endfor %}
+      </select>
+      {% if open == action and wrong.code %}<p class="ext-wrong" id="{{ action }}-code-wrong">{{ wrong.code }}</p>{% endif %}
+    </div>
+    <form method="post" action="{% url 'training_request_action' case.reference %}" id="form-{{ action }}" class="ext-fields">
+      {% csrf_token %}
+      <input type="hidden" name="version" value="{{ case.version }}">
+      <input type="hidden" name="action" value="{{ action }}">
+      {% if open == action %}{% include "core/partials/ext_field.html" with id=action name="note" label=t.note value=values.note wrong=wrong.note kind="area" max=400 %}{% else %}{% include "core/partials/ext_field.html" with id=action name="note" label=t.note value="" wrong="" kind="area" max=400 %}{% endif %}
+      <div class="ext-acts"><button type="submit" class="btn {% if action == 'refuse' %} btn-danger {% else %} btn-primary {% endif %}">{{ go }}</button></div>
+    </form>
+  </div>
+</details>

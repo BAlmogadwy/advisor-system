@@ -1,0 +1,9 @@
+{% extends "core/base.html" %}
+
+{% block title %}{{ message }}{% endblock %}
+{% block page_heading %}{{ message }}{% endblock %}
+
+{% block content %}
+{# The menu is the way on. #}
+<p><a class="btn btn-outline-secondary" href="{% if role == 'STUDENT' %}{% url 'student_home' %}{% else %}{% url 'dashboard' %}{% endif %}">{{ t.back }}</a></p>
+{% endblock %}
