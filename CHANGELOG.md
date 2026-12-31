@@ -29,7 +29,7 @@ committee.
   page shows the letter and the student's page as they will look. A text that would not fit on
   every student's letter is refused at once. The head switches the service on or off, and so can
   the vice dean.
-- **An e-mail can tell a student that there is an answer** (#NNN). It says what happened and where to
+- **An e-mail can tell a student that there is an answer** (#499). It says what happened and where to
   read it, without a name or a number. Off until `EXTENSIONS_EMAILS_A_DAY` is set, because the
   sign-in codes leave by the same mail service with its 300 e-mails a day. Migration `0107` adds one
   column to a table that is new in this release.
