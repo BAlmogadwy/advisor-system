@@ -100,10 +100,10 @@ def _register(*sections: TermSection) -> None:
         )  # fmt: skip
 
 
-def _map(slot: str, *codes: str, needs: str = "", term: int = 1) -> None:
+def _map(slot: str, *codes: str, needs: str = "", year: str = "1448", term: int = 1) -> None:
     for code in codes:
         ElectiveTermMapping.objects.create(
-            academic_year="1448", term=term, programme=PROG, placeholder_code=slot,
+            academic_year=year, term=term, programme=PROG, placeholder_code=slot,
             elective=ElectiveCourse.objects.get_or_create(
                 programme=PROG, course_code=code,
                 defaults={
@@ -601,6 +601,17 @@ def test_an_elective_is_the_courses_mapped_for_its_own_term() -> None:
     # and one registered under the code of the elective itself.
     _register(sections[3])
     assert _terms() == {"Term 2, 1448": ["B6", "C6", "Q8"]}
+
+
+def test_a_registered_elective_is_no_choice_for_a_later_one() -> None:
+    _plan({"D7": (7, 3, "")})
+    _plan({"PE1": (6, 3, ""), "PE2": (8, 3, "")}, PROGRAM)
+    _map("PE1", "Q7", term=2)
+    _map("PE2", "Q7", "Q8", year="1449", term=2)
+    save_defaults(1448, 2, 1448, 1)
+    _register(*_offer("Q7", term="2"))
+
+    assert _terms() == {"Term 2, 1448": ["Q7"], "Term 1, 1449": ["D7"], "Term 2, 1449": ["Q8"]}
 
 
 def test_a_term_in_which_nothing_is_due_is_shown_too() -> None:

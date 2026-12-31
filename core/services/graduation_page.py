@@ -20,7 +20,7 @@ Every date is an estimate of `student_graduation`. Nothing is written.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -516,9 +516,10 @@ def _terms(
     if first["courses"] or later:
         terms.append(first)
     terms += later
+    taken = {course["code"] for course in _first_courses(report)}
     return {
         (int(one["academic_year"]), int(one["term"])): [
-            _shown(course, plan, language, path.added)
+            _shown(course, plan, language, path.added, taken)
             for course in sorted(
                 one["courses"],
                 key=lambda course: (course.get("mark") == NEW, *_order(course, plan)),
@@ -565,14 +566,16 @@ def _shown(
     plan: Mapping[str, dict[str, Any]],
     language: str,
     added: Mapping[str, tuple[str, ...]] | None = None,
+    taken: Collection[str] = (),
 ) -> dict[str, Any]:
-    """A course as code and name. An elective is the courses the department mapped to it, or its
-    own code while nobody has. One to add now is those the student can register in."""
+    """A course as code and name. An elective is the courses the department mapped to it, but for
+    those ``taken`` in the first term, or its own code while nobody has. One to add now is those
+    the student can register in."""
     code, mark = course["code"], course.get("mark", "")
     kind = plan[code]["type"] if code in plan else ""
     if not is_choice_row(kind):
         return {"codes": [code], "name": course["name"], "mark": mark}
-    options = list(course.get("electives") or ())
+    options = [one for one in course.get("electives") or () if one["course_code"] not in taken]
     if mark == NEW and added:
         options = [option for option in options if option["course_code"] in added[code]]
     if len(options) == 1:
