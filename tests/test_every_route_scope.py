@@ -73,6 +73,7 @@ from core.services.rbac import (
     ensure_role_groups,
     set_user_scope,
 )
+from tests import training_kit
 
 pytestmark = pytest.mark.django_db
 
@@ -117,8 +118,8 @@ SILENT = {
     "telegram_link_reauthenticate",
     "dev_student_advisor_v21_lab",
     "student_test_sign_in",
-    # The marked student's question, feedback case and timetable request: not found is the
-    # right answer.
+    # The marked student's question, feedback case, timetable request and training letter: not
+    # found is the right answer.
     "advisor_inbox_case",
     "advisor_inbox_case_action",
     "staff_timetable_feedback_case",
@@ -127,6 +128,9 @@ SILENT = {
     "staff_timetable_feedback_bulk",
     "staff_timetable_request",
     "staff_timetable_request_action",
+    # The public page of a letter, asked with a code that no letter has: whoever holds one
+    # may read it, which test_letter_check says.
+    "letter_check_code",
     # They read no student: the text that was sent, a signed answer of the
     # planner's own, the caller's own account.
     "classify",
@@ -135,8 +139,9 @@ SILENT = {
     "profile_change_username",
     "profile_change_password",
 }
-#: What an account without a role may still do: sign in, sign out, pick a language.
-OPEN_TO_EVERYONE = {"login", "logout", "set_language"}
+#: What an account without a role may still do: sign in, sign out, pick a language, and check
+#: a letter, as anybody can.
+OPEN_TO_EVERYONE = {"login", "logout", "set_language", "letter_check", "letter_check_code"}
 
 
 # ── the data ─────────────────────────────────────────────────────
@@ -169,6 +174,7 @@ def world(settings, monkeypatch) -> SimpleNamespace:
     settings.TIMETABLE_FEEDBACK_ENABLED = True
     settings.TIMETABLE_REQUESTS_ENABLED = True
     settings.STUDENT_ADVISOR_V2_ENABLED = True
+    settings.EXTENSIONS_ENABLED = True
     monkeypatch.setattr(llm_backend, "_http_open", _language_model)
     ensure_role_groups()
 
@@ -309,6 +315,8 @@ def world(settings, monkeypatch) -> SimpleNamespace:
         TimetableRequestMessage.objects.create(
             case=asked_for[sid], audience="STUDENT_VISIBLE", author_kind="STUDENT", body=words
         )
+    # Two of a marked student's requests for a training letter: one waits, and one has its letter.
+    letters = [training_kit.row(TYPED, MARK), training_kit.row(TYPED, MARK, issued=True)]
     values = {
         "student_id": [TYPED, *list(OWN)[:1]],
         "object_id": [str(TYPED)],
@@ -318,7 +326,12 @@ def world(settings, monkeypatch) -> SimpleNamespace:
         "url": ["nowhere"],
         "advisor_id": [OTHER],
         "course_code": [ROOT],
-        "reference": [feedback.reference, question.reference, asked_for[TYPED].reference],
+        "reference": [
+            feedback.reference,
+            question.reference,
+            asked_for[TYPED].reference,
+            *(letter.reference for letter in letters),
+        ],
         "escalation_id": [question.id],
         "conversation_id": [conversation.id],
         "message_id": [answer.id],
@@ -341,6 +354,11 @@ def world(settings, monkeypatch) -> SimpleNamespace:
         "person_id": [people_names.new_person("Somebody Else", source="tests").pk],
         # Class times somebody saved under a name (tw_slot_template_update, _delete).
         "template_id": [TimeSlotTemplate.objects.create(name="Morning", created_by="somebody").id],
+        # The student services: an extension, a department and a part of its settings.
+        "extension": ["training"],
+        "department": ["aids"],
+        "part": ["dates", "signature-end"],
+        "code": ["0000-0000-0000-0000"],
     }
     return SimpleNamespace(values=values)
 
@@ -614,8 +632,10 @@ def test_an_account_without_a_role_is_refused_on_every_route(world) -> None:
                 wrong.append(f"{name} {how} -> {response.status_code}")
 
     assert not wrong, f"{len(wrong)} routes:\n" + "\n".join(wrong[:40])
-    for name in OPEN_TO_EVERYONE:
-        url = reverse(name)
+    for name, kwargs in _named_routes(world):
+        if name not in OPEN_TO_EVERYONE:
+            continue
+        url = reverse(name, kwargs=kwargs)
         for method in ("get", "post"):
             client = _account(f"no-role-{name}-{method}")
             assert getattr(client, method)(url).status_code != 403, (name, method)

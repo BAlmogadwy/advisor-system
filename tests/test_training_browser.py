@@ -1,0 +1,508 @@
+"""Training letters in a real browser: the student on a phone, the department at a desk, and the
+company with the paper in its hand.
+
+What the tests of the pages cannot see:
+* a whole letter by presses alone, from the student to the company, with JavaScript and without;
+* the picture of the letter that follows the form, "choose all", and a double press that sends once;
+* nothing cut, off the page or too small for a finger, at seven widths, in English and Arabic, with
+  the normal and with wide fonts, and every text readable in light and dark;
+* the keyboard alone;
+* no console error, no failed request and nothing that leaves the machine, in any of the above.
+
+Every person and every company here is invented (tests/training_kit.py).
+"""
+
+from __future__ import annotations
+
+import os
+import re
+
+# Playwright's synchronous API runs through a greenlet; the fixtures are written synchronously
+# while Django serves the page on its own thread.
+os.environ.setdefault("DJANGO_ALLOW_ASYNC_UNSAFE", "1")
+
+import pytest
+from django.contrib.sessions.models import Session
+from django.test import override_settings
+from django.utils import timezone
+
+from core.models import OfficialLetter, ServiceRequest
+from core.services.extensions import letters, signatures, switches
+from core.services.training import rules, service, setup
+from core.services.training.extension import TRAINING
+from tests import access_kit
+from tests import training_kit as kit
+from tests.test_timetable_request_browser import (
+    FOCUS,
+    PHONE,
+    STILL,
+    UNREADABLE,
+    _Browsers,
+)
+
+playwright_api = pytest.importorskip("playwright.sync_api")
+expect = playwright_api.expect
+
+MINE = "/student/training/"
+LIST = "/ops/training/"
+SETTINGS = "/ops/extensions/training/aids/"
+#: The longest names there are: an English one of the record, and what a form takes.
+LONG_EN = "ABDULRAHMAN MOHAMMED ABDULAZIZ BIN ABDULLAH ALMUTAIRIX"
+LONG_AR = "عبدالرحمن محمد عبدالعزيز بن عبدالله بن عبدالمحسن المثال الطويل"
+LONG_TO = (
+    "الشركة السعودية لتقنية المعلومات والحلول الرقمية المتقدمة المحدودة (Example Digital Ltd.)"
+)
+
+
+class _Department(_Browsers):
+    """The department of AI and data science, ready and switched on."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        super().setUpClass()
+        cls.enterClassContext(
+            override_settings(
+                EXTENSIONS_ENABLED=True,
+                ACCESS_ROLES_ENABLED=True,
+                PUBLIC_SITE_URL="",
+                STUDENT_ADVISOR_V2_ENABLED=False,
+            )
+        )
+
+    def _invent(self) -> None:
+        Session.objects.all().delete()
+        self.head = kit.ready()
+        self.member = kit.member("committee", side="F")
+        kit.student()
+
+    def _case(self, page, case) -> None:
+        self._go(page, f"{LIST}{case.reference}/")
+
+    def _anybody(self, language: str = "en", **how):
+        """A browser that nobody signed in with."""
+        page = self._page(self.member, language, **how)
+        page.context.clear_cookies()
+        return page
+
+
+class TheWholeWayTests(_Department):
+    def test_a_letter_by_presses_alone_from_the_student_to_the_company(self) -> None:
+        for script in (True, False):
+            with self.subTest(script=script):
+                # The student, on a phone.
+                student = self._page(4400001, viewport=PHONE, script=script)
+                self._go(student, MINE)
+                form = student.locator("#trainingForm-new")
+                form.get_by_label("Full name in Arabic").fill("سارة أحمد المثال")
+                company = form.get_by_label("Name of the company")
+                expect(company).to_be_hidden()
+                form.get_by_text("One company by name").click()
+                expect(company).to_be_visible()
+                company.fill("شركة المثال")
+                if script:
+                    picture = form.locator(".ext-letter img")
+                    expect(picture).to_have_attribute("src", re.compile("^blob:"))
+                form.get_by_role("button", name="Send the request").click()
+                expect(student.locator("#extNotice")).to_contain_text("Sent. Its number is TRN-")
+                case = self._db(ServiceRequest.objects.get)
+                card = student.locator(f"#{case.reference}")
+                expect(card).to_have_attribute("data-state", "COMMITTEE")
+                expect(card).to_contain_text("With the training committee")
+
+                # The committee, at a desk: the number in the menu leads to the letter.
+                desk = self._page(self.member, script=script)
+                self._go(desk, LIST)
+                expect(self._sidebar_count(desk, LIST)).to_have_text("1")
+                desk.get_by_role("link", name="سارة أحمد المثال").click()
+                expect(desk.locator("#trainingCase")).to_contain_text("108 of 100 hours")
+                desk.locator("#caseApprove").click()
+                expect(desk.locator("#extNotice")).to_have_text(f"{case.reference} is issued.")
+                expect(desk.locator("#tab-approve")).to_have_text("To approve 0")
+                expect(self._sidebar_count(desk, LIST)).to_have_count(0)
+
+                # The student is told on the home page, and opens it.
+                self._go(student, "/student/")
+                student.get_by_role("link", name="Open training letters").click()
+                expect(card).to_have_attribute("data-state", "READY")
+                expect(card.locator(".ext-new")).to_be_visible()
+                link = card.get_by_role("link", name="Open the letter (PDF)")
+                answer = student.request.get(self.live_server_url + link.get_attribute("href"))
+                self.assertEqual(answer.headers["content-type"], "application/pdf")
+                self.assertTrue(answer.body().startswith(b"%PDF-"))
+
+                # The company types the code that stands on the paper.
+                letter = self._db(OfficialLetter.objects.get)
+                company_page = self._anybody("ar", viewport=PHONE, script=script)
+                self._go(company_page, "/check/")
+                typed = letters.dashed(letter.check_code).lower().replace("-", " ")
+                company_page.locator("#checkCode").fill(typed)
+                company_page.get_by_role("button", name="تحقق").click()
+                verdict = company_page.locator("#checkResult")
+                expect(verdict).to_have_attribute("data-state", "GENUINE")
+                expect(company_page.locator("[data-row=name]")).to_contain_text("سارة أحمد المثال")
+                expect(company_page.locator("[data-row=to]")).to_contain_text("شركة المثال")
+
+                # The head withdraws it, and the same page says so at once.
+                head = self._page(self.head, script=script)
+                self._case(head, case)
+                head.locator("#do-withdraw > summary").click()
+                head.locator("#do-withdraw textarea").fill("The company closed.")
+                head.get_by_role("button", name="Withdraw it").click()
+                expect(head.locator("#extNotice")).to_have_text("The letter is withdrawn.")
+                company_page.reload()
+                expect(verdict).to_have_attribute("data-state", "WITHDRAWN")
+                self._go(student, MINE)
+                expect(card).to_have_attribute("data-state", "WITHDRAWN")
+                expect(card).to_contain_text("The company closed.")
+                expect(card.get_by_role("link")).to_have_count(0)
+
+                self._close()
+                self._db(lambda: (OfficialLetter.objects.all().delete(), self._forget()))
+        self.assertEqual(self.trouble, [])
+
+    def _forget(self) -> None:
+        ServiceRequest.objects.all().delete()
+
+    def test_a_letter_comes_back_and_is_sent_again(self) -> None:
+        case = self._db(kit.send)
+        desk = self._page(self.member)
+        self._case(desk, case)
+        desk.locator("#do-send_back > summary").click()
+        # One question at a time: opening another closes the first.
+        desk.locator("#do-refuse > summary").click()
+        expect(desk.locator("#do-send_back")).not_to_have_attribute("open", "")
+        desk.locator("#do-send_back > summary").click()
+        back = desk.locator("#do-send_back")
+        back.locator("select").select_option("name")
+        back.locator("textarea").fill("Please add the family name.")
+        back.get_by_role("button", name="Send it back").click()
+        expect(desk.locator("#extNotice")).to_contain_text("went back to the student")
+
+        student = self._page(4400001, viewport=PHONE)
+        self._go(student, "/student/")
+        expect(student.locator("main")).to_contain_text("Your training letter needs a correction")
+        self._go(student, MINE)
+        card = student.locator(f"#{case.reference}")
+        expect(card).to_contain_text("Please add the family name.")
+        name = card.get_by_label("Full name in Arabic")
+        expect(name).to_have_value(kit.NAME_AR)
+        name.fill("سارة")
+        card.get_by_role("button", name="Send it again").click()
+        # What is wrong stands at the field, and what was typed is still there.
+        expect(student.locator("#extProblem")).to_be_focused()
+        expect(card.locator("[aria-invalid=true]")).to_have_value("سارة")
+        expect(card).to_contain_text("Please write the full name.")
+        name.fill("سارة أحمد علي المثال")
+        card.get_by_role("button", name="Send it again").click()
+        expect(card).to_have_attribute("data-state", "COMMITTEE")
+        self.trouble = [one for one in self.trouble if not one.startswith("400: ")]
+        self.assertEqual(self.trouble, [])
+
+    def test_all_that_waits_is_chosen_with_one_press_and_issued_after_a_look(self) -> None:
+        def three() -> None:
+            for number in (4400002, 4400003):
+                kit.student(number, name=f"STUDENT {number}")
+            for number in (4400001, 4400002, 4400003):
+                kit.send(number)
+
+        self._db(three)
+        desk = self._page(self.member)
+        self._go(desk, LIST)
+        go = desk.get_by_role("button", name="Approve and issue")
+        expect(go).to_be_disabled()
+        desk.locator("input[name=pick]").first.check()
+        expect(desk.locator("[data-ext-count]")).to_have_text("1 / 3")
+        expect(desk.locator("[data-ext-all]")).to_have_js_property("indeterminate", True)
+        desk.locator("[data-ext-all]").check()
+        expect(desk.locator("[data-ext-count]")).to_have_text("3 / 3")
+        go.click()
+        expect(desk.locator("h1")).to_have_text("Issue 3 letters?")
+        self.assertEqual(self._db(OfficialLetter.objects.count), 0)
+        # Back keeps the ticks, and the button knows of them.
+        desk.go_back()
+        expect(desk.locator("[data-ext-count]")).to_have_text("3 / 3")
+        expect(go).to_be_enabled()
+        go.click()
+        desk.get_by_role("button", name="Issue them").click()
+        expect(desk.locator("#extNotice")).to_have_text("3 letters issued.")
+        self.assertEqual(self._db(OfficialLetter.objects.count), 3)
+        self.assertEqual(self.trouble, [])
+
+    def test_a_double_press_sends_one_request(self) -> None:
+        page = self._page(4400001, viewport=PHONE)
+        self._go(page, MINE)
+        page.get_by_label("Full name in Arabic").fill(kit.NAME_AR)
+        page.get_by_role("button", name="Send the request").dblclick()
+        expect(page.locator("#extNotice")).to_contain_text("Sent.")
+        self.assertEqual(self._db(ServiceRequest.objects.count), 1)
+        self.assertEqual(self.trouble, [])
+
+    def test_a_second_press_while_the_first_is_on_its_way_is_not_sent(self) -> None:
+        """On a slow line there is time for one: a browser would take the second for the first."""
+        page = self._page(4400001, viewport=PHONE)
+        self._go(page, MINE)
+        page.get_by_label("Full name in Arabic").fill(kit.NAME_AR)
+        went = page.evaluate(
+            """() => {
+              const form = document.getElementById('trainingForm-new');
+              const button = form.querySelector('button[type=submit]:not([formtarget])');
+              let went = 0;
+              form.addEventListener('submit', (event) => { if (!event.defaultPrevented) went += 1; });
+              form.requestSubmit(button);
+              form.requestSubmit(button);
+              return [went, button.getAttribute('aria-disabled')];
+            }"""
+        )
+        self.assertEqual(went, [1, "true"])
+        expect(page.locator("#extNotice")).to_contain_text("Sent.")
+        self.assertEqual(self._db(ServiceRequest.objects.count), 1)
+        self.assertEqual(self.trouble, [])
+
+    def test_the_picture_follows_the_form_and_a_failure_stops_nothing(self) -> None:
+        page = self._page(4400001)
+        asked: list[str] = []
+        page.on("request", lambda one: one.url.endswith("/letter/") and asked.append(one.url))
+        self._go(page, MINE)
+        picture = page.locator(".ext-letter img")
+        expect(picture).to_have_attribute("src", re.compile("^blob:"))
+        first = picture.get_attribute("src")
+        # Typed letter by letter, it is drawn once, after the last one.
+        before = len(asked)
+        page.get_by_label("Full name in Arabic").press_sequentially("سارة أحمد", delay=15)
+        expect(picture).not_to_have_attribute("src", str(first))
+        self.assertEqual(len(asked), before + 1)
+
+        page.route("**/student/training/letter/", lambda route: route.abort())
+        page.get_by_text("One company by name").click()
+        expect(page.locator("[data-ext-failed]")).to_be_visible()
+        page.get_by_label("Name of the company").fill("شركة المثال")
+        page.get_by_role("button", name="Send the request").click()
+        expect(page.locator("#extNotice")).to_contain_text("Sent.")
+        self.trouble = [one for one in self.trouble if "/student/training/letter/" not in one]
+        self.assertEqual(self.trouble, [])
+
+    def test_the_whole_form_with_the_keyboard_alone(self) -> None:
+        page = self._page(4400001)
+        self._go(page, MINE)
+        page.get_by_label("Full name in Arabic").focus()
+        page.keyboard.type(kit.NAME_AR)
+        page.keyboard.press("Tab")
+        place = page.evaluate(FOCUS)
+        self.assertEqual((place["name"], place["value"]), ("to", "anybody"))
+        page.keyboard.press("ArrowDown")
+        expect(page.get_by_label("One company by name")).to_be_checked()
+        seen = []
+        for typed in ("شركة المثال", "", "", ""):
+            page.keyboard.press("Tab")
+            seen.append(page.evaluate(FOCUS))
+            if typed:
+                page.keyboard.type(typed)
+        self.assertEqual(seen[0]["name"], "organisation")
+        self.assertEqual(seen[1]["name"], "due_on")
+        self.assertTrue(all(one["ring"] for one in seen), seen)
+        page.get_by_role("button", name="Send the request").focus()
+        page.keyboard.press("Enter")
+        expect(page.locator("#extNotice")).to_be_focused()
+        self.assertEqual(self._db(ServiceRequest.objects.get).subject, "شركة المثال")
+        self.assertEqual(self.trouble, [])
+
+
+class HowItLooksTests(_Department):
+    """Every page with the longest names there are, in each state it can be in."""
+
+    def _invent(self) -> None:
+        super()._invent()
+        self.dean = access_kit.person("dean", access_kit.role("vice_dean", access_kit.college()))
+        for number in range(4400002, 4400008):
+            kit.student(number, name=LONG_EN)
+        # 4400001 asks for the first time. 4400002 has a letter of every kind.
+        soon = kit.day(3).isoformat()
+
+        def send(number: int, **typed: str) -> ServiceRequest:
+            return kit.send(number, **kit.named(name_ar=LONG_AR, **typed))
+
+        waiting = send(4400002, organisation=LONG_TO, due_on=soon)
+        back, refused, gone, ready = (
+            send(4400002, organisation=f"{n} {LONG_TO}") for n in ("أ", "ب", "ج", "د")
+        )
+        head = kit.actor(self.head)
+        self._answer(head, back, "SENT_BACK", "organisation")
+        self._answer(head, refused, "REFUSED", "other")
+        for case in (gone, ready):
+            service.approve(head, case.reference, case.version, looked_up=False, site=kit.SITE)
+        gone.refresh_from_db()
+        service.withdraw(head, gone.reference, gone.version, reason="نص " * 60)
+        # That one was read: it is among the earlier ones. The others are still new.
+        ServiceRequest.objects.filter(pk=gone.pk).update(seen_at=timezone.now())
+        # 4400003 lacks a condition and asked for an exception; 4400004 lacks one and did not ask.
+        self.enterContext(pytest.MonkeyPatch.context()).setattr(
+            rules, "terms_left", lambda period: 0
+        )
+        for number in (4400003, 4400004):
+            kit.Student.objects.filter(student_id=number).update(total_earned_credits=50)
+        exception = send(4400003, organisation=LONG_TO, asks="EXCEPTION", reason="سبب " * 100)
+        kit.save("work", {"note": "ملاحظة من القسم للطلاب. " * 12})
+        self.cases = {
+            "waiting": waiting,
+            "back": back,
+            "ready": ready,
+            "gone": gone,
+            "exception": exception,
+        }
+        self.code = OfficialLetter.objects.get(request=ready).check_code
+        self.gone_code = OfficialLetter.objects.get(request=gone).check_code
+
+    @staticmethod
+    def _answer(head, case, status: str, code: str) -> None:
+        service.answer(
+            head, case.reference, case.version, status=status, code=code, note="نص الرد " * 40
+        )
+
+    def _unread(self) -> None:
+        """Every answer is new again: the page before this one may have shown it."""
+        gone = self.cases["gone"].pk
+        ServiceRequest.objects.exclude(pk=gone).update(seen_at=None)
+
+    def _pages(self, which: str) -> list[tuple[str, object, str, list[str]]]:
+        """(name, whose browser, path, what is pressed first)."""
+        case = {name: f"{LIST}{one.reference}/" for name, one in self.cases.items()}
+        return {
+            "student": [
+                ("asking", 4400001, MINE, []),
+                (
+                    "every kind",
+                    4400002,
+                    MINE,
+                    ["#trainingEarlier > summary", "#trainingLetters .ext-ask > summary"],
+                ),
+                ("a new one", 4400002, MINE, ["#trainingAsk > summary"]),
+                ("a condition is missing", 4400004, MINE, ["#trainingAnyway > summary"]),
+                ("nothing typed", 4400001, MINE, ["#trainingForm-new .ext-acts button"]),
+                ("home", 4400002, "/student/", []),
+            ],
+            "desk": [
+                ("to approve", self.head, LIST, []),
+                ("to decide", self.head, f"{LIST}?tab=decide", []),
+                ("with the student", self.head, f"{LIST}?tab=student", []),
+                ("issued", self.head, f"{LIST}?tab=done", []),
+                ("all", self.head, f"{LIST}?tab=all", []),
+                ("nothing found", self.member, f"{LIST}?q=nobody", []),
+                ("sure", self.head, LIST, ["[data-ext-all]", "[data-ext-go]"]),
+                ("sending back", self.head, case["waiting"], ["#do-send_back > summary"]),
+                ("correcting", self.head, case["waiting"], ["#do-correct > summary"]),
+                ("an exception", self.head, case["exception"], ["#caseHistory > summary"]),
+                ("not ours", self.member, case["exception"], []),
+                ("withdrawing", self.head, case["ready"], ["#do-withdraw > summary"]),
+                ("withdrawn", self.head, case["gone"], ["#caseHistory > summary"]),
+            ],
+            "settings": [
+                ("services", self.dean, "/ops/extensions/", ["#training-aids .ext-ask > summary"]),
+                (
+                    "settings",
+                    self.head,
+                    SETTINGS,
+                    ["#paper > summary", "#signature .ext-ask summary"],
+                ),
+                ("example", self.dean, f"{SETTINGS}as-student/", []),
+                ("not there", self.head, f"{LIST}TRN-2020-00001/", []),
+                ("genuine", None, f"/check/{self.code}/", []),
+                ("withdrawn", None, f"/check/{self.gone_code}/", []),
+                ("unknown", None, "/check/0000-0000-0000-0000/", []),
+                ("the code", None, "/check/", []),
+            ],
+        }[which]
+
+    def _each(self, which: str, languages=("en", "ar"), themes=("light",)):
+        for theme in themes:
+            for language in languages:
+                for name, who, path, press in self._pages(which):
+                    self._db(self._unread)
+                    page = (
+                        self._anybody(language, theme=theme)
+                        if who is None
+                        else self._page(who, language, theme=theme)
+                    )
+                    self._go(page, path)
+                    page.add_style_tag(content=STILL)
+                    for one in press:
+                        page.locator(one).first.click()
+                        page.wait_for_load_state()
+                    if press:
+                        page.add_style_tag(content=STILL)
+                    # The rest of the home page is measured by tests of its own.
+                    part = "#student-home-training-banner" if name == "home" else "main"
+                    yield f"{theme}, {language}, {name}", page, part
+                    self._close()
+        # A page that says 400 or 404 is meant to.
+        self.trouble = [one for one in self.trouble if not re.match("40[04]: ", one)]
+        self.assertEqual(self.trouble, [])
+
+    def _fits(self, which: str) -> None:
+        wrong: list[str] = []
+        for name, page, part in self._each(which):
+            wrong += self._misfits(page, name, part)
+        self.assertEqual(wrong, [], "\n".join(["", *wrong]))
+
+    def test_nothing_is_cut_on_the_students_pages_and_a_finger_hits_every_control(self) -> None:
+        self._fits("student")
+
+    def test_nothing_is_cut_on_the_departments_pages_and_a_finger_hits_every_control(self) -> None:
+        self._fits("desk")
+
+    def test_nothing_is_cut_on_the_settings_and_the_check_page(self) -> None:
+        self._fits("settings")
+
+    def test_every_text_can_be_read_in_light_and_dark(self) -> None:
+        weak: list[str] = []
+        for which in ("student", "desk", "settings"):
+            for name, page, _part in self._each(which, ("en",), ("light", "dark")):
+                seen = page.evaluate(UNREADABLE)
+                self.assertGreater(seen["checked"], 2, name)
+                weak += [f"{name}: {line}" for line in seen["weak"]]
+        self.assertEqual(weak, [], "\n".join(["", *weak]))
+
+
+class TheSettingsByPressesTests(_Department):
+    def _invent(self) -> None:
+        kit.plans()
+        self.head = kit.head()
+        self.member = self.head
+
+    def test_a_head_goes_from_nothing_to_on_by_pressing(self) -> None:
+        page = self._page(self.head)
+        self._go(page, "/ops/extensions/")
+        aids = page.locator("#training-aids")
+        expect(aids.locator(".ext-steps li")).to_have_count(4)
+        aids.get_by_role("link", name="Choose the summer and its dates").click()
+        for part in ("dates", "rules", "text"):
+            expect(page).to_have_url(re.compile(f"#{part}$"))
+            expect(page.locator(f"#{part}")).to_be_in_viewport()
+            page.locator(f"#{part}").get_by_role("button", name="Save").click()
+        expect(page).to_have_url(re.compile("#signature$"))
+        sign = page.locator("#signature")
+        sign.get_by_label("Name under the signature").fill("د. مثال المثال")
+        sign.get_by_label("Last day").fill(kit.day(300).isoformat())
+        for label, content in (
+            ("Picture of the signature", kit.picture(shadow=True)),
+            ("Picture of the stamp", kit.picture(500, 500, ink="#7a1b2f")),
+        ):
+            sign.get_by_label(label).set_input_files(
+                {"name": "photo.png", "mimeType": "image/png", "buffer": content}
+            )
+        sign.get_by_role("button", name="Save").click()
+        page.get_by_role("link", name="Switch it on").click()
+        aids.get_by_text("Switch on", exact=True).click()
+        aids.get_by_role("button", name="Yes, switch it on").click()
+        expect(aids).to_have_attribute("data-on", "true")
+        expect(page.locator("#extNotice")).to_have_text("It is on now.")
+
+        def on() -> bool:
+            where = kit.department()
+            return (
+                switches.row_of(setup.KEY, where).is_on
+                and not TRAINING.missing(where)
+                and signatures.state_of(where)[1] == ""
+            )
+
+        self.assertTrue(self._db(on))
+        self.assertEqual(self.trouble, [])

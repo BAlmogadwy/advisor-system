@@ -70,6 +70,8 @@ READERS = {
     "core/services/timetable_request_staff_copy.py",
     "core/services/timetable_request_wait.py",
     "core/services/timetable_request_where.py",
+    # A training letter names its course by the same two sources, and reads no request.
+    "core/services/training/paper.py",
     "core/sidebar_context.py",
     "core/staff_timetable_request_views.py",
     "core/student_auth_views.py",

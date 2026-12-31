@@ -43,10 +43,12 @@ from core.models import (
     CourseInstructor,
     Instructor,
     InstructorTimeRule,
+    OfficialLetter,
     Student,
     StudentCourse,
     UserScope,
 )
+from tests import training_kit
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -415,6 +417,21 @@ def test_success_replaces_allowed_data_and_removes_runtime_rows(tmp_path, monkey
             set(MigrationRecorder.Migration.objects.using(alias).values_list("app", "name"))
             == migrations_before
         )
+
+
+def test_a_target_with_an_issued_letter_is_left_alone(tmp_path, monkeypatch):
+    """A company may hold it, and the page where it is checked must not forget it."""
+    _source_records()
+    fixture, manifest = _export(tmp_path)
+    target = _target_sentinel()
+    training_kit.row(880005, "شركة المثال", issued=True)
+    monkeypatch.setenv(KILL_SWITCH_ENV, KILL_SWITCH_VALUE)
+
+    with _sqlite_rehearsal_target(tmp_path / "target.sqlite3") as alias:
+        with pytest.raises(CommandError, match="holds official letters"):
+            _replace(fixture, manifest, database=alias)
+        assert Student.objects.using(alias).filter(pk=target.pk).exists()
+        assert OfficialLetter.objects.using(alias).count() == 1
 
 
 def test_success_round_trips_timestamp_microseconds_exactly(tmp_path, monkeypatch):
