@@ -267,6 +267,24 @@ def _parse_int_or_none(value: object) -> int | None:
         return None
 
 
+MAX_WEEKLY_HOURS = 40
+
+
+def _weekly_hours(value: object) -> tuple[int | None, HttpResponse | None]:
+    """A typed weekly limit, or the refusal: the planner obeys it, so a number that
+    cannot be read is never taken for "no limit"."""
+    text = "" if value is None else str(value).strip()
+    if not text:
+        return None, None
+    if text.isascii() and text.isdigit() and len(text) < 4 and 1 <= int(text) <= MAX_WEEKLY_HOURS:
+        return int(text), None
+    return None, _err(
+        f"The weekly limit must be a whole number from 1 to {MAX_WEEKLY_HOURS}, or empty",
+        code="VALIDATION",
+        status=400,
+    )
+
+
 # ── Page ─────────────────────────────────────────────────────────
 
 
@@ -378,6 +396,9 @@ def instructors_create_view(request: HttpRequest) -> HttpResponse:
     refused = _refuse_department(request, "", payload.get("department"))
     if refused:
         return refused
+    max_weekly_hours, refused = _weekly_hours(payload.get("max_weekly_hours"))
+    if refused:
+        return refused
     try:
         with transaction.atomic():
             if Instructor.objects.filter(normalised_name=norm).exists():
@@ -398,7 +419,7 @@ def instructors_create_view(request: HttpRequest) -> HttpResponse:
                 email=_text(payload.get("email")),
                 employee_no=_text(payload.get("employee_no")),
                 department=_text(payload.get("department")),
-                max_weekly_hours=_parse_int_or_none(payload.get("max_weekly_hours")),
+                max_weekly_hours=max_weekly_hours,
                 is_active=bool(payload.get("is_active", True)),
             )
     except people_names.NameAsked as asked:
@@ -419,6 +440,10 @@ def instructors_update_view(request: HttpRequest) -> HttpResponse:
     payload, err = _safe_json(request)
     if err:
         return err
+    # Before the transaction: a refusal inside it would keep what was already written.
+    max_weekly_hours, refused = _weekly_hours(payload.get("max_weekly_hours"))
+    if refused:
+        return refused
     try:
         with audited_transaction():
             if "full_name" in payload:
@@ -462,7 +487,7 @@ def instructors_update_view(request: HttpRequest) -> HttpResponse:
                     setattr(instructor, key, _text(payload.get(key)))
                     fields.append(key)
             if "max_weekly_hours" in payload:
-                instructor.max_weekly_hours = _parse_int_or_none(payload.get("max_weekly_hours"))
+                instructor.max_weekly_hours = max_weekly_hours
                 fields.append("max_weekly_hours")
             if "is_active" in payload:
                 instructor.is_active = bool(payload.get("is_active"))

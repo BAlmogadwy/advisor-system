@@ -989,9 +989,12 @@ def build_snapshot(
                 if link.max_sections is not None:
                     held = max_by_offering[int(link.instructor_id)]
                     held[offering.id] = min(link.max_sections, held.get(offering.id, 10**6))
-    instructor_names = {
-        row.id: row.full_name for row in InstructorRow.objects.filter(id__in=list(eligible) or [0])
-    }
+    instructor_names: dict[int, str] = {}
+    weekly_hours: dict[int, int] = {}
+    for teacher in InstructorRow.objects.filter(id__in=list(eligible) or [0]):
+        instructor_names[teacher.id] = teacher.full_name
+        if teacher.max_weekly_hours is not None and teacher.max_weekly_hours > 0:
+            weekly_hours[teacher.id] = teacher.max_weekly_hours
     # Teaching-time rules (`InstructorTimeRule`): ONE query for the snapshot's
     # instructors, and none at all when the rules are off. `None` follows the
     # same switch the classic engine reads; True/False are explicit (tests,
@@ -1022,6 +1025,7 @@ def build_snapshot(
             eligible_offerings=frozenset(oids),
             max_sections_by_offering=tuple(sorted(max_by_offering.get(iid, {}).items())),
             forbidden=forbidden_windows.get(iid, ()),
+            max_weekly_hours=weekly_hours.get(iid),
         )
         for iid, oids in sorted(eligible.items())
     )

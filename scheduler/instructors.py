@@ -14,7 +14,8 @@ latter under the owner's load rules:
 * **derived weekly cap** — H8 already limits an instructor to 3 sessions/day, and
   the week has 5 teaching days, so `3 x 5 = 15` sessions is the implied ceiling.
   Nothing new is invented; it falls out of a rule that already exists.
-  (`Instructor.max_weekly_hours` overrides it if ever populated.)
+  An instructor with a weekly limit of their own (`Instructor.max_weekly_hours`,
+  credit hours, every section counted) is held to both.
 * **D5** — anything that does not fit is simply **not linked**. Unassigned is a
   first-class state, permanently, not a gap awaiting backfill.
 
@@ -83,6 +84,7 @@ def assign_instructors(snapshot: Snapshot, *, daily_cap: int = 3) -> Snapshot:
     }
 
     load: Counter[int] = Counter()
+    hours: Counter[int] = Counter()
     per_course: Counter[tuple[int, str]] = Counter()
     assigned: dict[str, int] = {}
     reserved_patterns: dict[int, list] = {}
@@ -110,6 +112,7 @@ def assign_instructors(snapshot: Snapshot, *, daily_cap: int = 3) -> Snapshot:
                 # section would force this instructor to overlap themselves.
                 course_cap = min(course_cap, len(policy.patterns))
             weekly = sessions_of.get(offering_id, 0)
+            credits = offerings[offering_id].credit_hours or 3  # as the planner counts it
             for section in sorted(siblings, key=lambda s: s.index):
                 if section.id in assigned:
                     continue
@@ -117,6 +120,9 @@ def assign_instructors(snapshot: Snapshot, *, daily_cap: int = 3) -> Snapshot:
                     break  # D10
                 if load[instructor.id] + weekly > weekly_cap:
                     continue  # derived weekly cap — leave unlinked (D5)
+                most_hours = instructor.max_weekly_hours
+                if most_hours is not None and hours[instructor.id] + credits > most_hours:
+                    continue  # their own weekly limit — leave unlinked (D5)
                 if instructor.forbidden:
                     # A teaching-time rule never costs a class its place: he takes
                     # this section only if EVERYTHING he holds, with it, still has
@@ -132,6 +138,7 @@ def assign_instructors(snapshot: Snapshot, *, daily_cap: int = 3) -> Snapshot:
                     held[instructor.id].append(section)
                     assigned[section.id] = instructor.id
                     load[instructor.id] += weekly
+                    hours[instructor.id] += credits
                     per_course[(instructor.id, offering_id)] += 1
                     continue
                 chosen_pattern = None
@@ -159,6 +166,7 @@ def assign_instructors(snapshot: Snapshot, *, daily_cap: int = 3) -> Snapshot:
                         continue
                 assigned[section.id] = instructor.id
                 load[instructor.id] += weekly
+                hours[instructor.id] += credits
                 per_course[(instructor.id, offering_id)] += 1
                 if chosen_pattern is not None:
                     reserved_patterns.setdefault(instructor.id, []).extend(chosen_pattern)
