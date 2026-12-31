@@ -10,7 +10,8 @@ and how each change was checked. How a change gets online is in
 ### Services of the departments: training letters
 
 Off on the live site until `EXTENSIONS_ENABLED` is set there, and then off in every department
-until its head switches it on. Migration `0106` adds tables only.
+until its head switches it on. Migration `0106` adds nine tables and the role of the training
+committee.
 
 - **A student asks for an official training letter on one page** (#NNN). The page says which
   conditions are met. The letter stands beside the form and follows what is typed. A student can ask

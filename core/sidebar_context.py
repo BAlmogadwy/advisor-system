@@ -6,6 +6,7 @@ renders a template including the sidebar partial.
 """
 
 import logging
+from typing import Any
 
 from django.conf import settings
 from django.http import HttpRequest
@@ -134,7 +135,7 @@ def _student_services(
     from core.services.extensions import menu as services
 
     language = "ar" if is_arabic(request) else "en"
-    links: list[dict[str, object]] = []
+    links: list[dict[str, Any]] = []
     may_set = False
     try:
         if is_student:
