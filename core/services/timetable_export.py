@@ -35,7 +35,7 @@ Called from ``timetable_workspace_views.tw_scenario_export_view``.
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from itertools import product
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -1390,7 +1390,53 @@ def export_scenario_xlsx(scenario_id: int) -> Path:
     return save_to_temp(wb.save)
 
 
-def _render_instructors_sheet(wb, scenario, fill_for, *, teachers=None) -> None:
+#: The tab of the teachers of a timetable who have no department.
+NO_DEPARTMENT_SHEET = "No department"
+
+
+def _instructor_sheets(
+    teachers: Iterable[str], only: str | None
+) -> list[tuple[str, str, list[str]]]:
+    """The sheets of a timetable's teachers: the tab, the heading and who is on it.
+
+    "Instructors" holds everybody. After it each department has a sheet of its own teachers, and
+    the last one holds whoever has no department, so that nobody is lost. A teacher belongs to the
+    departments of the programmes written on them; somebody of two departments is on both sheets.
+    ``only`` is the one department to add (a file of one plan), None is all of them. While no
+    teacher here has a department there is nothing to divide, and "Instructors" stands alone.
+    """
+    from core.models import Department, Instructor
+    from core.services.course_department import homes
+    from core.services.people_names import programmes_in
+    from core.services.timetable_pr4_instructor import normalise_instructor
+
+    everybody = sorted(teachers)
+    sheets = [("Instructors", "Instructor Timetables", everybody)]
+    home = homes()
+    written = dict(Instructor.objects.values_list("normalised_name", "department"))
+    belongs = {
+        name: {
+            home[programme]
+            for programme in programmes_in(written.get(normalise_instructor(name) or ""))
+            if programme in home
+        }
+        for name in everybody
+    }
+    if not any(belongs.values()):
+        return sheets
+    for code, title in Department.objects.order_by("code").values_list("code", "name"):
+        own = [name for name in everybody if code in belongs[name]]
+        if own and only in (None, code):
+            sheets.append((f"Instructors {code}", f"Instructor Timetables: {title}", own))
+    without = [name for name in everybody if not belongs[name]]
+    if without and only is None:
+        sheets.append((NO_DEPARTMENT_SHEET, "Instructor Timetables: no department", without))
+    return sheets
+
+
+def _render_instructors_sheet(
+    wb, scenario, fill_for, *, teachers=None, department: str | None = None
+) -> None:
     """Add an "Instructors" sheet: one weekly grid (days × slots) per instructor,
     mirroring the Rooms sheet, showing the courses each instructor teaches.
 
@@ -1402,11 +1448,11 @@ def _render_instructors_sheet(wb, scenario, fill_for, *, teachers=None) -> None:
     left out, a no-links section kept under its meeting name.
     ``fill_for(course_code)`` supplies the per-course cell colour so the palette
     matches the Rooms/Courses sheets. No-op when nothing is assigned.
+
+    After it come the same weeks once more, a sheet for each department
+    (``_instructor_sheets``; ``department`` = that one alone).
     """
     from collections import defaultdict
-
-    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
-    from openpyxl.utils import get_column_letter
 
     from core.models import SectionPlacement, TermSectionMeeting
 
@@ -1455,9 +1501,24 @@ def _render_instructors_sheet(wb, scenario, fill_for, *, teachers=None) -> None:
         if s["start"] not in seen:
             seen.add(s["start"])
             slots.append(s)
-    n = len(slots)
 
-    ws = wb.create_sheet(title="Instructors")
+    for title, heading, names in _instructor_sheets(grid, department):
+        _draw_instructors(wb.create_sheet(title=title), heading, names, grid, slots, fill_for)
+
+
+def _draw_instructors(
+    ws: Any,
+    heading: str,
+    names: list[str],
+    grid: Mapping[str, list[Any]],
+    slots: list[dict],
+    fill_for: Any,
+) -> None:
+    """Fill a sheet with the weekly table of each of these teachers."""
+    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+    from openpyxl.utils import get_column_letter
+
+    n = len(slots)
     ws.sheet_properties.tabColor = "8E44AD"
 
     hdr_fill = PatternFill(start_color="2E4053", end_color="2E4053", fill_type="solid")
@@ -1473,7 +1534,7 @@ def _render_instructors_sheet(wb, scenario, fill_for, *, teachers=None) -> None:
 
     # Title banner
     ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=1 + n)
-    tc = ws.cell(row=1, column=1, value="Instructor Timetables")
+    tc = ws.cell(row=1, column=1, value=heading)
     tc.font = Font(bold=True, size=14)
     tc.fill = title_fill
     tc.alignment = Alignment(horizontal="center", vertical="center")
@@ -1484,7 +1545,7 @@ def _render_instructors_sheet(wb, scenario, fill_for, *, teachers=None) -> None:
     day_names = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday"]
 
     row = 3
-    for name in sorted(grid.keys()):
+    for name in names:
         week, off_columns = week_by_start(slots, grid[name])
         # Instructor header
         ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=1 + n)
