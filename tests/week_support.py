@@ -1,9 +1,10 @@
 """What every check of a drawn week asks of it (static/js/plan-week.js draws it)."""
 
 # A week shows each class whole: its code and its section always; its time and its room where there
-# is space for them, and else not at all, not even an edge of them. A room may end in an ellipsis,
-# and no word is broken in two. No two classes lie on each other; a dashed one is a choice, and a
-# class may stand in front of it.
+# is space for them, and else not at all, not even an edge of them. Online, under the hours, a class
+# is as high as what it says, and there its time is always in sight too. A room may end in an
+# ellipsis, and no word is broken in two. No two classes lie on each other; a dashed one is a choice,
+# and a class may stand in front of it.
 WEEK_FAULTS = r"""(root) => {
   const faults = new Set();
   const shared = (one, other) => ({
@@ -20,14 +21,17 @@ WEEK_FAULTS = r"""(root) => {
   const grids = [...(root ? document.querySelector(root) : document).querySelectorAll('.wk-grid')]
     .filter((grid) => grid.getClientRects().length);
   for (const grid of grids) {
-    const frame = grid.getBoundingClientRect();
-    const where = `${Math.round(frame.width)}px`;
+    const { left, right, top, bottom, width } = grid.getBoundingClientRect(), place = grid.parentElement;
+    // In a place too low for it the week scrolls, and what can be scrolled to is not cut.
+    const scrolls = getComputedStyle(place).overflowY !== 'visible' && place.scrollHeight > place.clientHeight + 1;
+    const frame = { left, right, top, bottom: scrolls ? top + grid.scrollHeight : bottom };
+    const where = `${Math.round(width)}px`;
     const walker = document.createTreeWalker(grid, NodeFilter.SHOW_TEXT);
     while (walker.nextNode()) {
       const node = walker.currentNode, parent = node.parentElement;
       if (!node.textContent.trim() || !parent.checkVisibility()) continue;
       const box = parent.closest('.wk-b'), says = `${where} ${box ? `${box.dataset.code}: ` : ''}"${node.textContent}"`;
-      const must = parent.closest('.wk-cd') || parent.closest('.wk-b2 > bdi:first-child');
+      const must = parent.closest('.wk-cd, .wk-b2 > bdi:first-child, .wk-b--on > .wk-b3');
       const range = document.createRange();
       for (const word of node.textContent.matchAll(/\S+/g)) {
         range.setStart(node, word.index);
@@ -43,7 +47,7 @@ WEEK_FAULTS = r"""(root) => {
         for (let up = parent; up !== grid.parentElement; up = up.parentElement) {
           if (up !== grid && getComputedStyle(up).overflowX === 'visible') continue;
           // The letters of a class keep a pixel from its edges.
-          const { left, right, top, bottom } = up.getBoundingClientRect(), free = up === box ? 1 : 0;
+          const { left, right, top, bottom } = up === grid ? frame : up.getBoundingClientRect(), free = up === box ? 1 : 0;
           const part = shared(text, { left: left + free, right: right - free, top, bottom });
           if (up === box) {
             const edge = getComputedStyle(box);
@@ -51,9 +55,10 @@ WEEK_FAULTS = r"""(root) => {
             const over = shared(text, inside);
             if (part.across <= 1 && over.across > .3 && over.down > 1) faults.add(`${says} looks in at the side`);
           }
-          if (part.across <= 1 || part.down <= 1) { seen = false; continue; }
+          // What one box hides, no box round it can cut.
+          if (part.across <= 1 || part.down <= 1) { seen = false; break; }
           const narrow = part.across < line.width - .5 && !parent.closest('.wk-rm');
-          if (narrow || part.down < text.bottom - text.top - 1) faults.add(`${says} is cut`);
+          if (narrow || part.down < text.bottom - text.top - .5) faults.add(`${says} is cut`);
         }
         if (!seen && (must || !box)) faults.add(`${says} is not shown`);
       }

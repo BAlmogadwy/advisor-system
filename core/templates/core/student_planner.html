@@ -3,8 +3,10 @@
 
 {% block title %}{% if LANGUAGE_CODE == 'ar' %}بناء جدولي{% else %}Build my timetable{% endif %}{% endblock %}
 
-{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-student-planner.css' %}?v=8">
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-student-planner.css' %}?v=9">
 {% include "core/partials/week_files.html" %}{% endblock %}
+
+{% block content_width %}wide{% endblock %}
 
 {% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}بناء جدولي{% else %}Build my timetable{% endif %}{% endblock %}
 
@@ -38,9 +40,11 @@
     <div class="stp-pick" id="stpPick">
       <div>
         <div class="stp-ph"><h3>{% if LANGUAGE_CODE == 'ar' %}مقررات يمكنك إضافتها{% else %}Courses you can add{% endif %}</h3><span id="stpAvailableCount"></span></div>
-        <ul class="stp-list" id="stpAvailable"></ul>
-        <button type="button" class="stp-fold" id="stpBlockedToggle" data-key="blocked" aria-controls="stpBlocked" aria-expanded="false" hidden></button>
-        <ul class="stp-list stp-list--shut" id="stpBlocked" hidden></ul>
+        <div class="stp-long">
+          <ul class="stp-list" id="stpAvailable"></ul>
+          <button type="button" class="stp-fold" id="stpBlockedToggle" data-key="blocked" aria-controls="stpBlocked" aria-expanded="false" hidden></button>
+          <ul class="stp-list stp-list--shut" id="stpBlocked" hidden></ul>
+        </div>
         <fieldset class="stp-ask" id="stpAsk" hidden>
           <legend>{% if LANGUAGE_CODE == 'ar' %}هل يمكن أن تتغيّر شُعبك؟{% else %}May your sections change?{% endif %}</legend>
           <div class="stp-ways2">
@@ -55,7 +59,7 @@
         <div class="stp-ph"><h3>{% if LANGUAGE_CODE == 'ar' %}{% if later %}مقرراتك للفصل القادم{% else %}مقرراتك لهذا الفصل{% endif %}{% elif later %}Your courses for next term{% else %}Your courses for this term{% endif %} <span id="stpPlanCount"></span></h3><div id="stpHours"></div></div>
         <div class="stp-meter" aria-hidden="true"><i id="stpMeterHeld"></i><i id="stpMeterAdded"></i><i id="stpMeterOver"></i></div>
         <p class="stp-mline" id="stpLine"></p>
-        <ul class="stp-list" id="stpPlan"></ul>
+        <ul class="stp-list stp-long" id="stpPlan"></ul>
       </div>
     </div>
     <p class="stp-seats" id="stpSeats" hidden></p>
@@ -67,9 +71,11 @@
       <p id="stpTimetablesNote"></p>
       <button type="button" class="btn btn-sm btn-outline-secondary stp-end" id="stpEdit">{% if LANGUAGE_CODE == 'ar' %}تغيير المقررات{% else %}Change courses{% endif %}</button>
     </div>
-    <div class="stp-cards" id="stpTabs" role="tablist" aria-label="{% if LANGUAGE_CODE == 'ar' %}الجداول{% else %}Timetables{% endif %}" hidden></div>
-    <div class="stp-under" id="stpUnder" hidden><p id="stpAlike"></p><button type="button" class="stp-link" id="stpMore" data-key="more" aria-controls="stpTabs" aria-expanded="false" hidden></button></div>
-    <div id="stpWider" hidden></div>
+    <div class="stp-choose">
+      <div class="stp-cards" id="stpTabs" role="tablist" aria-label="{% if LANGUAGE_CODE == 'ar' %}الجداول{% else %}Timetables{% endif %}" hidden></div>
+      <div class="stp-under" id="stpUnder" hidden><p id="stpAlike"></p><button type="button" class="stp-link" id="stpMore" data-key="more" aria-controls="stpTabs" aria-expanded="false" hidden></button></div>
+      <div id="stpWider" hidden></div>
+    </div>
     <div id="stpPane"></div>
   </section>
 
@@ -118,5 +124,5 @@
 {% endblock %}
 
 {% block extra_js %}
-<script src="{% static 'js/page-student-planner.js' %}?v=18" defer></script>
+<script src="{% static 'js/page-student-planner.js' %}?v=19" defer></script>
 {% endblock %}

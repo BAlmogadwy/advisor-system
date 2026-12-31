@@ -5,6 +5,17 @@ and how each change was checked. How a change gets online is in
 [RELEASE_RUNBOOK.md](RELEASE_RUNBOOK.md); why something is the way it is, in
 [DECISIONS.md](DECISIONS.md).
 
+## Waiting for the next release
+
+### The student planner
+
+- **On a computer "Build my timetable" is one screen** (#492). Choosing courses and comparing
+  timetables each fit the window, whatever its size: the courses, the timetables, the week, what
+  changes, the graduation and the buttons are in sight together, and the page does not scroll. The
+  week draws its hours as large as the window allows, and a list that is too long for a small window
+  scrolls alone. On a wide screen the registered week stands beside the courses. Rows and buttons
+  are lower for a mouse and stay large for a finger. Phones and tablets look as before.
+
 ## 31 December 2026
 
 The sheets of teachers for each department are online since release **C1231** (31 December 2026, commit

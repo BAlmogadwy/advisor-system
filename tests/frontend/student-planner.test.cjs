@@ -1129,13 +1129,30 @@ test('a long way to graduation marks its two ends, and a term of waiting has no 
   await build(page, 'add:SP211');
   const run = page.$('stpPane').querySelector('.stp-run');
   assert.equal(run.dataset.long, 'true');
-  assert.equal(run.style.getPropertyValue('--stp-terms'), '12');
+  assert.equal(run.closest('.stp-grad').style.getPropertyValue('--stp-terms'), '12');
   assert.deepEqual([...run.querySelectorAll('[data-edge]')].map((node) => [node.dataset.edge, page.text(node)]), [['first', '1448/1'], ['last', '1453/2']]);
   assert.equal(run.querySelectorAll('.stp-run-a').length, 12);
   const cells = [...run.querySelectorAll('[data-k="new"]')];
   assert.equal(page.text(cells[3]), '9');
   // Two ways to write the same, for a cell with room for the word and one without.
   assert.deepEqual([...cells[4].children].map((node) => page.text(node)), [say('wait', 'انتظار'), '0']);
+});
+
+test('the week held now is shown and hidden by one press, and stays as the student left it', async (t) => {
+  const page = await open(t);
+  const seen = () => [!page.$('stpWeek').hidden, page.key('week').getAttribute('aria-expanded'), page.text(page.key('week'))];
+  // Beside the courses only where the styles say there is room: nowhere, without them.
+  const folded = [false, 'false', say('See my registered week', 'عرض أسبوعي المسجّل')];
+  const unfolded = [true, 'true', say('Hide my registered week', 'إخفاء أسبوعي المسجّل')];
+  assert.deepEqual(seen(), folded);
+  assert.equal(page.key('week').getAttribute('aria-controls'), 'stpWeek');
+  await page.press('week');
+  assert.deepEqual(seen(), unfolded);
+  assert.equal(page.focused(), 'week');
+  await page.press('add:SP211');
+  assert.deepEqual(seen(), unfolded, 'a choice leaves it as it was');
+  await page.press('week');
+  assert.deepEqual(seen(), folded);
 });
 
 test('a change ends the timetables on screen: they answered another question', async (t) => {
@@ -1818,7 +1835,7 @@ sending('the box lists each change with what is held now and what is asked, and 
   const page = await atTheBox(t);
   assert.deepEqual(codesAsked(page), ['SP211', 'SP212', 'SP202']);
   const listed = rows(page);
-  assert.deepEqual(listed.map((row) => row[0]), [T.kindAdd, T.kindAdd, T.kindMove]);
+  assert.deepEqual(listed.map((row) => row[0]), [T.kindAdd, T.kindAdd, T.kindMove.join('')]);
   assert.equal(listed[0][2], T.notRegistered);
   assert.match(listed[0][3], /^M2.*10:30–11:45/);
   assert.match(listed[2][2], /^M1.*09:00–10:15/);

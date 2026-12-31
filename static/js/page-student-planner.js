@@ -219,6 +219,7 @@
     each: 'اختيار الشعبة لمقرر بعينه',
     eachShut: 'إخفاء اختيار الشعب',
     seeWeek: { REGISTERED: 'عرض أسبوعي المسجّل', EXPECTED_PLAN: 'عرض أسبوعي المتوقع' },
+    hideWeek: { REGISTERED: 'إخفاء أسبوعي المسجّل', EXPECTED_PLAN: 'إخفاء أسبوعي المتوقع' },
     startWith: 'تظهر الجداول بعد إضافة مقرر.',
     startWithEither: 'تظهر الجداول بعد إضافة مقرر أو السماح بتغيير شُعبك.',
     mayChangeAll: 'قد تتغيّر شُعبك',
@@ -265,7 +266,7 @@
     lastClass: 'آخر محاضرة تنتهي',
     whatChanges: 'ما الذي يتغيّر',
     kindAdd: 'إضافة',
-    kindMove: 'تغيير الشعبة',
+    kindMove: ['تغيير', ' الشعبة'],
     kindDrop: 'حذف',
     same: 'يبقى كما هو: {list}',
     nothingRegistered: 'لا شيء. هذا تسجيلك الآن.',
@@ -467,6 +468,7 @@
     each: 'Choose the section of one course',
     eachShut: 'Hide the section choices',
     seeWeek: { REGISTERED: 'See my registered week', EXPECTED_PLAN: 'See my expected week' },
+    hideWeek: { REGISTERED: 'Hide my registered week', EXPECTED_PLAN: 'Hide my expected week' },
     startWith: 'Add a course to see timetables.',
     startWithEither: 'Add a course, or let your sections change, to see timetables.',
     mayChangeAll: 'your sections may change',
@@ -513,7 +515,7 @@
     lastClass: 'Last class ends',
     whatChanges: 'What changes',
     kindAdd: 'Add',
-    kindMove: 'Change section',
+    kindMove: ['Change', ' section'],
     kindDrop: 'Drop',
     same: 'Stays the same: {list}',
     nothingRegistered: 'Nothing. This is what you are registered in now.',
@@ -664,6 +666,8 @@
     tab: 0,
     allTabs: false,
     showBlocked: false,
+    // Whether the week held now is in sight beside the courses. Not said: the room decides.
+    week: undefined,
     open: '',
     // The courses whose other ways the student has unfolded.
     unfolded: new Set(),
@@ -1059,6 +1063,7 @@
     show($('stpStepTimetables'), two, false, '2');
     $('stpStepTimetables').disabled = !options().length;
     if ($('stpStepSend')) show($('stpStepSend'), false, false, '3');
+    root.dataset.step = two ? 'timetables' : 'courses';
     $('stpCourses').hidden = two;
     $('stpGo').hidden = two;
     $('stpFound').hidden = !two;
@@ -1526,8 +1531,8 @@
         said.push(next);
         others = others.filter((set) => set.has(next.words));
       }
-      return said.map(({ course }) => [el('b', '', ltr(`${course.course_code} ${course.section}`.trim())), ' ',
-        when(option.meetings.filter((meeting) => meeting.course_code === course.course_code), LANG)]);
+      return said.map(({ course }) => [el('b', '', ltr(`${course.course_code} ${course.section}`.trim())), el('span', 'stp-card-h', ' ',
+        when(option.meetings.filter((meeting) => meeting.course_code === course.course_code), LANG))]);
     });
   }
 
@@ -1544,7 +1549,9 @@
     node.setAttribute('aria-selected', String(chosen));
     node.setAttribute('aria-controls', 'stpPane');
     node.tabIndex = chosen ? 0 : -1;
-    node.hidden = !S.allTabs && typeof value === 'number' && value >= FIRST_TABS;
+    // Kept back behind their number, but where all of them fit (fit).
+    if (typeof value === 'number' && value >= FIRST_TABS) node.dataset.late = 'true';
+    node.hidden = Boolean(node.dataset.late) && !S.allTabs;
     return node;
   }
 
@@ -1607,11 +1614,80 @@
     $('stpUnder').hidden = !shared.length && more.hidden;
   }
 
+  // ── the room there is ──────────────────────────────────────────────────
+
+  /* On a computer the parts of a step stand beside each other, each as high as the window leaves it.
+     The styles say so, by the number of columns the page has room for (--stp-columns); anywhere
+     else there is none, and the parts follow one another down the page. */
+  const columns = () => Number(getComputedStyle(root).getPropertyValue('--stp-columns')) || 0;
+  const tooLong = (node) => node.scrollHeight > node.clientHeight + 1;
+  /* Whether a list has room for all it says, and else for all but the hours, which the week shows. */
+  function hasRoom(list) {
+    delete list.dataset.tight;
+    if (!tooLong(list)) return true;
+    list.dataset.tight = 'true';
+    return !tooLong(list);
+  }
+  /* What scrolls alone is reached with the keyboard too, in every browser. */
+  const alone = (list) => columns() > 0 && tooLong(list);
+  function reach(list) {
+    if (alone(list)) list.tabIndex = 0; else list.removeAttribute('tabindex');
+  }
+
+  /* A notice, a refusal or a request that waits takes its height from the work under it. Where the
+     window has too little for both, the page says the same in less room, and in a window that is
+     lower still it is as high as it must be and scrolls. */
+  function fitPage() {
+    delete root.dataset.low;
+    root.style.removeProperty('--stp-high');
+    if (columns()) {
+      for (const low of ['some', 'most']) if (tooLong(root)) root.dataset.low = low;
+      if (tooLong(root)) root.style.setProperty('--stp-high', `${root.scrollHeight}px`);
+    }
+    // The answer to a build is given the keyboard (toTop), so it never goes without a tabindex.
+    $('stpOutcome').tabIndex = alone($('stpOutcome')) ? 0 : -1;
+  }
+
+  /* What only measuring can tell. It is asked again whenever the page's size changes. */
+  function fit() {
+    if (!S.data) return;
+    fitPage();
+    if (!comparing()) { showWeek(); return; }
+    const [tabs, more, pane] = [$('stpTabs'), $('stpMore'), $('stpPane')];
+    const beside = columns() > 0;
+    tabs.setAttribute('aria-orientation', beside ? 'vertical' : 'horizontal');
+    // The timetables kept back behind their number are in sight too, where all of them have room.
+    const late = [...tabs.children].filter((node) => node.dataset.late);
+    const show = (all, button) => {
+      late.forEach((node) => { node.hidden = !all; });
+      more.hidden = !button;
+      $('stpUnder').hidden = !$('stpAlike').hasChildNodes() && !button;
+    };
+    show(true, false);
+    if (!beside || !hasRoom(tabs)) {
+      show(S.allTabs, late.length > 0);
+      if (beside) hasRoom(tabs); else delete tabs.dataset.tight;
+    }
+    const side = pane.querySelector('.stp-side');
+    if (beside) hasRoom(side); else delete side.dataset.tight;
+    [side, pane.querySelector('.stp-drawn')].forEach(reach);
+    if (!beside) return;
+    // The chosen one is in sight in a list that scrolls. Only the list moves, never the page.
+    const [card, list] = [$(`stpTab-${S.tab}`), tabs].map((node) => node.getBoundingClientRect());
+    tabs.scrollTop += Math.min(0, card.top - list.top - 3) + Math.max(0, card.bottom - list.bottom + 3);
+  }
+
   function selectTab(value) {
     S.tab = value;
+    // One that was kept back stays in sight in a smaller window too.
+    if (typeof value === 'number' && value >= FIRST_TABS) S.allTabs = true;
+    showTab();
+  }
+  function showTab() {
     renderTabs();
     renderPane();
     renderBar();
+    fit();
   }
 
   function onTabKey(event) {
@@ -1629,7 +1705,8 @@
   }
 
   function kindTag(name, sign, words) {
-    const node = el('span', 'stp-kd', icon(sign, 13, 2.4), words);
+    const [short, rest] = [words].flat();
+    const node = el('span', 'stp-kd', icon(sign, 13, 2.4), el('span', '', short, rest ? el('span', 'stp-kd-x', rest) : null));
     node.dataset.kd = name;
     return node;
   }
@@ -1819,7 +1896,7 @@
   const opens = () => window.PlanWeek.opens([...heldClasses(), ...options().flatMap(classesOf)]);
 
   function weekOf(option) {
-    const host = el('div');
+    const host = el('div', 'stp-drawn');
     const classes = option ? classesOf(option) : heldClasses();
     const marks = { new: T.legendNew, chg: T.legendChanged, own: ownWords() };
     window.PlanWeek.render(host, classes, { language: LANG, own: marks.own, opens: opens() });
@@ -1857,18 +1934,19 @@
     });
     const run = el('div', 'stp-run', el('span', 'stp-run-k', T.runHours), heads,
       rows.map(([label, forecast, name]) => [el('span', 'stp-run-l', label), cell(forecast.by_term, name)]));
-    run.style.setProperty('--stp-terms', String(terms.length));
     run.dataset.long = String(terms.length > SHORT_RUN);
     const wrap = el('div', 'stp-runw', run);
     wrap.setAttribute('role', 'img');
     wrap.setAttribute('aria-label', rows.map(([label, forecast]) =>
       plain(say(T.runLabel, { row: label, hours: forecast.by_term.map((term) => term.credits).join(T.comma) }))).join(' '));
     const moved = option ? delta(option) : null;
-    return el('section', 'stp-grad',
+    const strip = el('section', 'stp-grad',
       el('div', '', el('span', 'stp-grad-t', option ? T.graduateWith : (kind() === 'EXPECTED_PLAN' ? T.graduateExpected : T.graduateHeld)),
         el('span', 'stp-grad-v', termName(shown.academic_year, shown.term)),
         moved === null ? null : tag(moved < 0 ? 'ok' : moved > 0 ? 'warn' : '', deltaWords(moved))),
       wrap, el('p', 'stp-grad-n', T.estimate));
+    strip.style.setProperty('--stp-terms', String(terms.length));
+    return strip;
   }
 
   /* The changes as plain text, for the person who will make them. Codes stay left to right. */
@@ -1906,6 +1984,7 @@
       const pane = $('stpPane');
       pane.querySelectorAll('textarea').forEach((old) => old.remove());
       pane.append(area);
+      fit();
       area.focus();
       area.select();
       tell(T.copyFailed, 'info');
@@ -2158,14 +2237,25 @@
     sendButton();
   }
 
-  /* The week as it is now, folded away while the courses are chosen. */
+  /* The week as it is now: beside the courses where the page has room for it, and folded away under
+     them anywhere else, until the student says otherwise. */
   function weekNow() {
-    const summary = el('summary', '', T.seeWeek[kind()] || T.seeWeek.REGISTERED);
-    summary.dataset.key = 'week';
-    const fold = el('details', 'stp-now', summary, el('div', 'stp-body', weekOf(null), side(null)));
-    fold.open = S.unfolded.has('week');
-    fold.addEventListener('toggle', () => { if (fold.open) S.unfolded.add('week'); else S.unfolded.delete('week'); });
-    return fold;
+    const week = el('div', 'stp-body', weekOf(null), side(null));
+    week.id = 'stpWeek';
+    const fold = button('stp-fold stp-now', 'week', null, () => { S.week = week.hidden; showWeek(); });
+    fold.setAttribute('aria-controls', week.id);
+    return [fold, week];
+  }
+  function showWeek() {
+    const week = $('stpWeek');
+    if (!week) return;
+    const shown = S.week === undefined ? columns() > 2 : S.week;
+    const fold = week.previousElementSibling;
+    week.hidden = !shown;
+    fold.setAttribute('aria-expanded', String(shown));
+    const words = shown ? T.hideWeek : T.seeWeek;
+    fill(fold, icon('next', 14), el('b', '', words[kind()] || words.REGISTERED));
+    reach(week.querySelector('.stp-drawn'));
   }
 
   function renderPane() {
@@ -2207,8 +2297,8 @@
       // section the student chose for the course, and another one may do.
       const known = Array.isArray(ways) && (ways.length > 0 || !pinOf(code));
       const advice = refused || known ? null : reasonFor(T.advice, why, code);
-      return [el('p', 'stp-why', say(T.inNone, { c: ltr(code) }), ' ', reason || T.whyNone.together, advice ? [' ', advice] : null),
-        waysIn('above', code, ways), refused ? null : seatWays('above', course, why), needLink(code)];
+      return el('div', 'stp-case', el('p', 'stp-why', say(T.inNone, { c: ltr(code) }), ' ', reason || T.whyNone.together, advice ? [' ', advice] : null),
+        waysIn('above', code, ways), refused ? null : seatWays('above', course, why), needLink(code));
     });
     const box = $('stpOutcome');
     const message = outcome();
@@ -2227,9 +2317,7 @@
     if (found) $('stpTimetablesTitle').textContent = N.fit(found).replace(/\.$/, '');
     $('stpTimetablesNote').textContent = found > 1 ? T.pickOne : '';
     renderOutcome();
-    renderTabs();
-    renderPane();
-    renderBar();
+    showTab();
   }
 
   function render() {
@@ -2358,9 +2446,7 @@
   $('stpMore').addEventListener('click', () => {
     S.allTabs = !S.allTabs;
     if (!S.allTabs && typeof S.tab === 'number' && S.tab >= FIRST_TABS) S.tab = 0;
-    renderTabs();
-    renderPane();
-    renderBar();
+    showTab();
   });
   $('stpTabs').addEventListener('keydown', onTabKey);
   if ($('stpSend')) {
@@ -2389,6 +2475,13 @@
     if ($('stpSend')) { Object.assign(sendBox, { busy: false, over: false }); closeBox(); }
     load();
   });
+
+  // The window changes, and the letters the page is waiting for come: both change what fits.
+  if (window.ResizeObserver) {
+    const sizes = new ResizeObserver(fit);
+    [root, $('stpNotice'), $('stpRequest'), $('stpOutcome')].forEach((node) => sizes.observe(node));
+  }
+  if (document.fonts) document.fonts.ready.then(fit);
 
   load();
 })();
