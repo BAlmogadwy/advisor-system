@@ -5,6 +5,8 @@
 (() => {
   'use strict';
 
+  const leadsToANewTab = (event) => Boolean(event.submitter && event.submitter.formTarget === '_blank');
+
   /* The picture of the letter: drawn a moment after the last key, and only the newest counts. */
   function followForm(form) {
     const figure = form.querySelector('.ext-letter');
@@ -45,6 +47,13 @@
     form.addEventListener('change', () => later(150));
     // A form inside something that is folded is drawn when it is opened.
     document.addEventListener('toggle', () => { if (!drawn && inSight()) draw(); }, true);
+    // The page is left: nobody waits for the picture any more, and nothing went wrong with it.
+    form.addEventListener('submit', (event) => {
+      if (event.defaultPrevented || leadsToANewTab(event)) return;
+      clearTimeout(timer);
+      if (asked) asked.abort();
+    });
+    window.addEventListener('pageshow', (event) => { if (event.persisted && inSight()) draw(); });
     if (inSight()) draw();
   }
 
@@ -53,7 +62,7 @@
   function sendOnce(form) {
     let sent = false;
     form.addEventListener('submit', (event) => {
-      if (event.submitter && event.submitter.formTarget === '_blank') return;
+      if (leadsToANewTab(event)) return;
       if (sent) { event.preventDefault(); return; }
       sent = true;
       if (event.submitter) event.submitter.setAttribute('aria-disabled', 'true');

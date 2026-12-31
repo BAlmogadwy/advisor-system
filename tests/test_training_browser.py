@@ -44,6 +44,9 @@ playwright_api = pytest.importorskip("playwright.sync_api")
 expect = playwright_api.expect
 
 MINE = "/student/training/"
+PICTURE = f"{MINE}letter/"
+#: How Chromium, Firefox and Safari's engine call a request that the page gave up.
+GIVEN_UP = ("net::ERR_ABORTED", "NS_BINDING_ABORTED", "Load request cancelled")
 LIST = "/ops/training/"
 SETTINGS = "/ops/extensions/training/aids/"
 #: The longest names there are: an English one of the record, and what a form takes.
@@ -74,6 +77,12 @@ class _Department(_Browsers):
         self.head = kit.ready()
         self.member = kit.member("committee", side="F")
         kit.student()
+
+    def _watch_failure(self, request) -> None:
+        # So is the picture of a letter when the form is sent, or when something newer is typed.
+        if request.url.endswith(PICTURE) and request.failure in GIVEN_UP:
+            return
+        super()._watch_failure(request)
 
     def _case(self, page, case) -> None:
         self._go(page, f"{LIST}{case.reference}/")
@@ -279,6 +288,27 @@ class TheWholeWayTests(_Department):
         page.get_by_role("button", name="Send the request").click()
         expect(page.locator("#extNotice")).to_contain_text("Sent.")
         self.trouble = [one for one in self.trouble if "/student/training/letter/" not in one]
+        self.assertEqual(self.trouble, [])
+
+    def test_a_picture_on_its_way_is_given_up_when_the_form_is_sent(self) -> None:
+        """A browser that gives it up by itself tells the page, which would say for a moment that
+        the letter cannot be drawn."""
+        page = self._page(4400001)
+        held: list = []
+        page.route(f"**{PICTURE}", lambda route: held.append(route))
+        self._go(page, MINE)
+        page.get_by_label("Full name in Arabic").fill(kit.NAME_AR)
+        page.evaluate(
+            """() => new MutationObserver(() => console.error('it says that the picture failed'))
+                .observe(document.querySelector('[data-ext-failed]'), {attributes: true})"""
+        )
+        page.route(f"**{MINE}", lambda route: held.append(route))
+        with page.expect_event("requestfailed", lambda one: one.url.endswith(PICTURE)):
+            page.get_by_role("button", name="Send the request").click(no_wait_after=True)
+        page.wait_for_timeout(800)  # a new picture is asked for 600 ms after the last key
+        self.assertEqual(
+            [one.request.url.removeprefix(self.live_server_url) for one in held], [PICTURE, MINE]
+        )
         self.assertEqual(self.trouble, [])
 
     def test_the_whole_form_with_the_keyboard_alone(self) -> None:
