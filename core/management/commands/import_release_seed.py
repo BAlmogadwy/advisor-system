@@ -40,7 +40,17 @@ from core.management.commands.export_release_seed import (
     canonical_content_sha256,
     validate_release_signing_key,
 )
-from core.models import AcademicSettings, Student, StudentTermSection, TermSection
+from core.models import (
+    AcademicSettings,
+    DepartmentExtension,
+    DepartmentPaper,
+    DepartmentSignature,
+    OfficialLetter,
+    ServiceRequest,
+    Student,
+    StudentTermSection,
+    TermSection,
+)
 from core.services.timetable_meeting_shape import PROGRAMME_NOT_SET, PROGRAMME_STANDARD, SHAPES
 
 FORMAT_VERSION = 1
@@ -780,6 +790,23 @@ def _take_postgres_advisory_lock(using: str) -> None:
         cursor.execute("SELECT pg_advisory_xact_lock(%s)", [POSTGRES_ADVISORY_LOCK_KEY])
 
 
+#: What the student services keep and nobody could bring back: a company may hold a letter that
+#: its check page has to know, a student waits for an answer, a department has set it all up.
+_NOT_TO_ERASE = (
+    (OfficialLetter, "official letters that were issued"),
+    (ServiceRequest, "requests of students to their department"),
+    (DepartmentSignature, "the signature of a department"),
+    (DepartmentPaper, "the paper of a department"),
+    (DepartmentExtension, "the settings of a department for a student service"),
+)
+
+
+def _refuse_to_erase_services(using: str) -> None:
+    for model, what in _NOT_TO_ERASE:
+        if model.objects.using(using).exists():
+            raise _fail(f"the target database holds {what}")
+
+
 def _flush_target_database(using: str) -> None:
     connection = connections[using]
     # Academic settings belong to the target installation and survive curriculum imports.
@@ -1424,6 +1451,7 @@ class Command(BaseCommand):
                         writers_confirmation=writers_confirmation,
                         allow_rehearsal=allow_postgres_rehearsal,
                     )
+                    _refuse_to_erase_services(using)
                     _flush_target_database(using)
                     postgres_insert_statements = _load_verified_fixture(using, fixture_records)
                     _validate_loaded_database(

@@ -20,7 +20,9 @@ from core.models import (
     AdvisorMessageCitation,
     AuditLog,
     CourseNeed,
+    OfficialLetter,
     PlannerDraft,
+    ServiceRequest,
     Student,
     StudentLoginOTP,
     TimetableFeedback,
@@ -37,6 +39,7 @@ from core.models import (
 )
 from core.services.rbac import ROLE_STUDENT
 from telegram_gateway.models import TelegramLink, TelegramUpdateReceipt
+from tests import training_kit
 from whatsapp_gateway.models import (
     WhatsAppConversation,
     WhatsAppMessageLog,
@@ -449,6 +452,21 @@ def test_cutover_reports_and_removes_timetable_requests_but_keeps_their_counter(
     # A number that was quoted to a test student is not given to somebody else.
     assert TimetableRequestCounter.objects.get().last_number == numbers_issued
     assert REQUEST_SECRET not in dry.getvalue() + out.getvalue()
+
+
+def test_cutover_keeps_an_official_letter_and_says_so() -> None:
+    """Whoever holds the letter can still check it afterwards."""
+    letter = training_kit.row(880005, "شركة المثال", issued=True).letter
+    training_kit.row(880005, "شركة أخرى")
+
+    out = StringIO()
+    call_command("deployment_cutover", "--confirm", stdout=out)
+
+    for told in ("  official_letters=1", "  service_requests=2"):
+        assert out.getvalue().count(told) == 2, "before and after"
+    assert ServiceRequest.objects.count() == 2
+    page = Client().get(f"/check/{letter.check_code}/")
+    assert page.status_code == 200 and OfficialLetter.objects.get() == letter
 
 
 def test_cutover_mutations_roll_back_together(monkeypatch) -> None:

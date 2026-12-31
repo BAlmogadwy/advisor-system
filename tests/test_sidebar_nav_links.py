@@ -293,6 +293,80 @@ def test_what_waits_in_the_timetable_requests_is_counted_beside_its_link(
     assert "nav-badge" not in link(_render(partial, role=role, **nothing))
 
 
+def _service(waiting: int = 0, **more) -> dict[str, object]:
+    """One student service as ``core.services.extensions.menu`` gives it to the menu."""
+    return {
+        "key": "training",
+        "name": "Training letters",
+        "url": "/ops/training/",
+        "icon": "M4 4h16",
+        "waiting": waiting,
+        "active": False,
+        **more,
+    }
+
+
+@pytest.mark.parametrize("may_set", [False, True])
+@pytest.mark.parametrize("services", [[], [_service()], [_service(), _service(url="/ops/two/")]])
+def test_the_services_stand_in_a_section_of_their_own_after_advising(
+    partial, services, may_set
+) -> None:
+    """Whatever extension comes later is in the menu without a change of the menu."""
+    flags = {flag: True for flag in STAFF_FLAGS}
+    plain = _hrefs(_render(partial, role="SUPER_ADMIN", **flags))
+    html = _render(
+        partial, role="SUPER_ADMIN", service_links=services, can_extensions=may_set, **flags
+    )
+    wanted = [one["url"] for one in services] + ["/ops/extensions/"] * may_set
+    first = plain.index("/#plan")
+    assert _hrefs(html) == plain[:first] + wanted + plain[first:]
+    seen = _nesting(html)
+    assert seen.groups.get("services", []) == wanted
+    assert ('id="nav-lbl-services"' in html) is bool(wanted), "no heading over nothing"
+
+
+def test_who_only_handles_a_service_finds_it_and_nothing_to_set(partial) -> None:
+    html = _render(partial, role="ADVISOR", service_links=[_service(waiting=4)])
+    assert "/ops/training/" in _hrefs(html) and "/ops/extensions/" not in _hrefs(html)
+
+
+def test_a_student_finds_the_services_of_the_department_among_the_own_pages(partial) -> None:
+    mine = _service(waiting=2, url="/student/training/", active=True)
+    html = _render(partial, role="STUDENT", service_links=[mine], can_extensions=True)
+    assert _hrefs(html)[:5] == [
+        "/student/",
+        "/student/courses/",
+        "/student/graduation/",
+        "/student/timetable/",
+        "/student/training/",
+    ]
+    assert "/ops/extensions/" not in html and 'data-group="services"' not in html
+    (link,) = re.findall(r'<a[^>]*href="/student/training/"[^>]*>.*?</a>', html, re.S)
+    assert 'aria-current="page"' in link and "nav-a nav-link active" in link
+    assert '<span class="nav-badge" aria-hidden="true">2</span>' in link
+    assert re.search(r'class="visually-hidden"> \(New: 2\)</span>', link)
+
+
+@pytest.mark.parametrize(
+    ("language", "heading", "link"),
+    [
+        ("en", "Services (Waiting: 5)", "(Waiting on you: 5)"),
+        ("ar", "الخدمات (بانتظار الإجراء: 5)", "(بانتظار إجرائك: 5)"),
+    ],
+)
+def test_what_waits_in_the_services_is_said_on_the_link_and_on_the_heading(
+    partial, language, heading, link
+) -> None:
+    with translation.override(language):
+        html = _render(
+            partial, role="ADVISOR", service_links=[_service(waiting=5)], services_waiting=5
+        )
+    said = re.sub(r'<span class="nav-badge" aria-hidden="true">.*?</span>', "", html)
+    assert " ".join(strip_tags(_headings(said)["services"]).split()) == heading
+    (found,) = re.findall(r'<a[^>]*href="/ops/training/"[^>]*>.*?</a>', said, re.S)
+    assert link in " ".join(strip_tags(found).split())
+
+
 def _headings(html: str) -> dict[str, str]:
     """Each section's heading, by the section's name."""
     return dict(

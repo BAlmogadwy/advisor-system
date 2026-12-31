@@ -81,7 +81,7 @@ def _post(ability: str, at: Finder | None = None, **options: bool) -> Route:
 _PUBLIC = (
     "login logout set_language health whatsapp_webhook telegram_webhook telegram_card "
     "telegram_card_asset student_login student_otp_resend student_otp_verify "
-    "admin:login admin:logout"
+    "letter_check letter_check_code admin:login admin:logout"
 )
 _OWN = (
     "dashboard profile_page profile_me profile_change_username profile_change_password "
@@ -105,7 +105,8 @@ _STUDENT = (
     "student_timetable_request_reply student_timetable_request_message "
     "student_timetable_request_confirm student_timetable_request_problem "
     "student_timetable_request_withdraw student_timetable_start student_planner_start "
-    "student_planner_page"
+    "student_planner_page student_training student_training_preview student_training_again "
+    "student_training_cancel student_training_letter"
 )
 _REPORTS = (
     "report_summary student_plan_view export_student_plan_csv prerequisites_view "
@@ -224,6 +225,20 @@ ROUTES: dict[str, Route] = {
     "staff_timetable_request": _read(can.REQUESTS_VIEW, in_view=True),
     "staff_timetable_request_action": _post(can.REQUESTS_ANSWER, in_view=True),
     "timetable_request_demand": _read(can.REQUESTS_VIEW, in_view=True),
+    # ── Student services: which are on, and the training letters ──
+    "extensions_page": _read(can.EXTENSIONS_VIEW, in_view=True),
+    "extension_switch": _post(can.EXTENSIONS_SWITCH, in_view=True),
+    "training_settings": _read(can.TRAINING_SETTINGS, in_view=True),
+    # The signature is one of its parts: the page asks for letters.sign too.
+    "training_settings_save": _post(can.TRAINING_SETTINGS, in_view=True),
+    "training_settings_letter": _read(can.EXTENSIONS_VIEW, in_view=True),
+    "training_example": _read(can.EXTENSIONS_VIEW, in_view=True),
+    "training_letters": _read(can.TRAINING_VIEW, in_view=True),
+    "training_letters_approve": _post(can.TRAINING_HANDLE, in_view=True),
+    "training_request": _read(can.TRAINING_VIEW, in_view=True),
+    "training_request_action": _post(can.TRAINING_HANDLE, in_view=True),
+    "training_letter_picture": _read(can.TRAINING_VIEW, in_view=True),
+    "training_letter_file": _read(can.TRAINING_VIEW, in_view=True),
     # ── Section planning ──
     "section_plan_page": _read(can.SECTIONS_VIEW),
     "section_plan_generate": _post(can.SECTIONS_VIEW, targets.section_plan, each=True),

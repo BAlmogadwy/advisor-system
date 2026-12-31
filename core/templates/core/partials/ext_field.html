@@ -1,0 +1,12 @@
+{% comment %}
+  One field with its label, its hint and what is wrong with it.
+  Takes: id, name, label, value, wrong; and of these what applies: hint, optional, kind (a type of
+  input, or "area"), max, min, dir, short, rows, autocomplete.
+{% endcomment %}
+<div class="ext-field">
+  <label class="ext-label" for="{{ id }}-{{ name }}">{{ label }}{% if optional %} <small>({{ t.optional }})</small>{% endif %}</label>
+  {% if kind == "area" %}<textarea class="form-control" id="{{ id }}-{{ name }}" name="{{ name }}" rows="{{ rows|default:3 }}" dir="{{ dir|default:'auto' }}"{% if max %} maxlength="{{ max }}"{% endif %}{% if hint or wrong %} aria-describedby="{% if wrong %}{{ id }}-{{ name }}-wrong{% endif %}{% if hint %} {{ id }}-{{ name }}-hint{% endif %}"{% endif %}{% if wrong %} aria-invalid="true"{% endif %}>{{ value }}</textarea>
+  {% else %}<input class="form-control{% if short %} ext-short{% endif %}" type="{{ kind|default:'text' }}" id="{{ id }}-{{ name }}" name="{{ name }}" value="{{ value }}"{% if dir %} dir="{{ dir }}"{% elif not kind %} dir="auto"{% endif %}{% if max %} maxlength="{{ max }}"{% endif %}{% if min %} min="{{ min }}"{% endif %}{% if hint or wrong %} aria-describedby="{% if wrong %}{{ id }}-{{ name }}-wrong{% endif %}{% if hint %} {{ id }}-{{ name }}-hint{% endif %}"{% endif %}{% if wrong %} aria-invalid="true"{% endif %} autocomplete="{{ autocomplete|default:'off' }}">{% endif %}
+  {% if wrong %}<p class="ext-wrong" id="{{ id }}-{{ name }}-wrong">{{ wrong }}</p>{% endif %}
+  {% if hint %}<p class="ext-hint" id="{{ id }}-{{ name }}-hint">{{ hint }}</p>{% endif %}
+</div>

@@ -153,6 +153,35 @@
     </div>
     {% endif %}
 
+    {# ── Services — what students ask their department for ── #}
+    {% if service_links or can_extensions %}
+    <div class="nav-grp" data-group="services">
+      <button type="button" class="nav-lbl" id="nav-lbl-services" tabindex="0" aria-expanded="true" aria-controls="nav-grp-services">
+        <span class="i nav-section-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 7h16v12H4zM9 7V4h6v3M4 12h16M12 11v2"/></svg></span>
+        <span class="nav-lbl-t">{% if LANGUAGE_CODE == 'ar' %}الخدمات{% else %}Services{% endif %}</span>
+        {% if services_waiting %}
+        <span class="nav-lbl-wait"><span class="nav-badge" aria-hidden="true">{{ services_waiting }}</span><span class="visually-hidden"> ({% if LANGUAGE_CODE == 'ar' %}بانتظار الإجراء: {{ services_waiting }}{% else %}Waiting: {{ services_waiting }}{% endif %})</span></span>
+        {% endif %}
+        <span class="i nav-lbl-chev" aria-hidden="true"><svg viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg></span>
+      </button>
+      <div class="nav-grp-items" id="nav-grp-services" role="group" aria-labelledby="nav-lbl-services">
+        {% for one in service_links %}
+        <a class="nav-a nav-link{% if one.active %} active{% endif %}" href="{{ one.url }}" tabindex="0"{% if one.active %} aria-current="page"{% endif %}>
+          <span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="{{ one.icon }}"/></svg></span>
+          <span class="nav-t">{{ one.name }}</span>
+          {% if one.waiting %}<span class="nav-badge" aria-hidden="true">{{ one.waiting }}</span><span class="visually-hidden"> ({% if LANGUAGE_CODE == 'ar' %}بانتظار إجرائك: {{ one.waiting }}{% else %}Waiting on you: {{ one.waiting }}{% endif %})</span>{% endif %}
+        </a>
+        {% endfor %}
+        {% if can_extensions %}
+        <a class="nav-a nav-link{% if '/ops/extensions/' in request.path %} active{% endif %}" href="{% url 'extensions_page' %}" tabindex="0"{% if '/ops/extensions/' in request.path %} aria-current="page"{% endif %}>
+          <span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h8M16 18h4"/><circle cx="16" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="14" cy="18" r="2"/></svg></span>
+          <span class="nav-t">{% if LANGUAGE_CODE == 'ar' %}خدمات الطلاب{% else %}Student services{% endif %}</span>
+        </a>
+        {% endif %}
+      </div>
+    </div>
+    {% endif %}
+
     {# ── Curriculum — programme & course reference ── #}
     {% if not roles_decide or nav_plans or nav_eligibility %}
     <div class="nav-grp" data-group="curriculum">
@@ -369,6 +398,14 @@
           {% if timetable_requests_unread %}<span class="nav-badge" aria-hidden="true">{{ timetable_requests_unread }}</span><span class="visually-hidden"> ({% if LANGUAGE_CODE == 'ar' %}جديد: {{ timetable_requests_unread }}{% else %}New: {{ timetable_requests_unread }}{% endif %})</span>{% endif %}
         </a>
         {% endif %}
+        {% for one in service_links %}
+        {# A service of the student's department, such as training letters. #}
+        <a class="nav-a nav-link{% if one.active %} active{% endif %}" href="{{ one.url }}" tabindex="0"{% if one.active %} aria-current="page"{% endif %}>
+          <span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="{{ one.icon }}"/></svg></span>
+          <span class="nav-t">{{ one.name }}</span>
+          {% if one.waiting %}<span class="nav-badge" aria-hidden="true">{{ one.waiting }}</span><span class="visually-hidden"> ({% if LANGUAGE_CODE == 'ar' %}جديد: {{ one.waiting }}{% else %}New: {{ one.waiting }}{% endif %})</span>{% endif %}
+        </a>
+        {% endfor %}
         {% if can_timetable_feedback %}
         {% comment %}Its sub-pages (the form and each case) are lit here, server-side, so the
         shared active-link script below stays as it is on every page.{% endcomment %}
@@ -494,10 +531,11 @@
   if (!sidebar || !backdrop) return;
 
   /* The closed menu hides every number inside it. Its button shows what waits
-     for the staff, and says it, with the closed section heading's own words. */
-  const waits = sidebar.querySelector('.nav-lbl-wait');
+     for the staff in all its sections together, and says it as their headings do. */
+  const waits = [...sidebar.querySelectorAll('.nav-lbl-wait > .nav-badge')]
+    .reduce((sum, number) => sum + Number(number.textContent), 0);
   const openLabel = '{% if LANGUAGE_CODE == "ar" %}فتح قائمة التنقل{% else %}Open navigation{% endif %}'
-    + (waits ? waits.querySelector('.visually-hidden').textContent : '');
+    + (waits ? ` ({% if LANGUAGE_CODE == "ar" %}بانتظار الإجراء{% else %}Waiting{% endif %}: ${waits})` : '');
 
   /* Create hamburger button */
   const toggle = document.createElement('button');
@@ -508,7 +546,11 @@
   toggle.innerHTML = `<span class="sidebar-toggle-icon">
     <span></span><span></span><span></span>
   </span>`;
-  if (waits) toggle.append(waits.querySelector('.nav-badge').cloneNode(true));
+  if (waits) {
+    const number = sidebar.querySelector('.nav-lbl-wait > .nav-badge').cloneNode(true);
+    number.textContent = waits;
+    toggle.append(number);
+  }
   let previouslyFocused = null;
   let inertedBackground = [];
   const mobileSidebar = window.matchMedia('(max-width: 768px)');

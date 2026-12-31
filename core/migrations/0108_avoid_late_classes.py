@@ -3,7 +3,7 @@ from django.db import migrations, models
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("core", "0105_section_homes"),
+        ("core", "0107_service_request_emailed_at"),
     ]
 
     operations = [

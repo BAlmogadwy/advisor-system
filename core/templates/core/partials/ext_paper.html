@@ -1,0 +1,19 @@
+{# The paper of a department, for the settings of any extension: `paper` (extension_pages.paper_shown), `wrong`, `save_to`, `end_at`. #}
+<details class="ext-card ext-fold" id="paper"{% if paper.is_there or wrong.paper or wrong.top %} open{% endif %}>
+  <summary>{{ t.paper_title }} <small class="ext-note">({{ t.optional }})</small></summary>
+  <div class="ext-fields">
+    <p class="ext-note">{{ t.paper_about }}</p>
+    <form method="post" action="{{ save_to }}" enctype="multipart/form-data" class="ext-fields" novalidate>
+      {% csrf_token %}
+      <div class="ext-field"><label class="ext-label" for="paper-file">{{ t.paper_file }}</label><input class="form-control" type="file" id="paper-file" name="paper" accept="application/pdf,image/png,image/jpeg,image/webp"{% if wrong.paper %} aria-invalid="true" aria-describedby="paper-wrong"{% endif %}>{% if wrong.paper %}<p class="ext-wrong" id="paper-wrong">{{ wrong.paper }}</p>{% endif %}</div>
+      {% if paper.is_there %}
+      <div class="ext-pair">
+        {% include "core/partials/ext_field.html" with id="paper" name="top" label=t.paper_top value=paper.top wrong=wrong.top kind="number" short=True %}
+        {% include "core/partials/ext_field.html" with id="paper" name="bottom" label=t.paper_bottom value=paper.bottom wrong="" kind="number" short=True %}
+      </div>
+      {% endif %}
+      <div class="ext-acts"><button type="submit" class="btn btn-primary">{{ t.save }}</button></div>
+    </form>
+    {% if paper.is_there %}<form method="post" action="{{ end_at }}">{% csrf_token %}<button type="submit" class="ext-plain">{{ t.paper_remove }}</button></form>{% endif %}
+  </div>
+</details>

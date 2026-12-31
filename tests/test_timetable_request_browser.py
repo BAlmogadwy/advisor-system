@@ -81,7 +81,8 @@ LAYOUT = r"""(part) => {
   const root = document.querySelector(part || 'main');
   const limit = document.documentElement.clientWidth;
   const BOX = 'button, .btn, .card, .cs-line, .ttr-card, .ttf-notice, .ttf-error-summary, .ttf-message, .ttf-tag, '
-    + '.stp-tag, .stp-kd, .stp-res, .ttf-status, .wk-b, .ttr-ans label, td, th';
+    + '.stp-tag, .stp-kd, .stp-res, .ttf-status, .wk-b, .ttr-ans label, td, th, '
+    + '.ext-card, .ext-choice, .ext-state, .ext-notice, .ext-problem, .ext-verdict';
   const name = (el) => el.tagName.toLowerCase() + (el.id ? `#${el.id}` : '')
     + (typeof el.className === 'string' && el.className.trim()
       ? `.${el.className.trim().split(/\s+/).join('.')}` : '');
@@ -148,7 +149,8 @@ LAYOUT = r"""(part) => {
   }
   for (const box of [root, ...root.querySelectorAll('*')]) {
     if (box.matches('textarea, .sr-only, .visually-hidden') || !box.clientWidth) continue;
-    if (getComputedStyle(box).textOverflow === 'ellipsis' && box.scrollWidth > box.clientWidth + 1) {
+    // The name of a chosen file is as long as it is, and the browser itself shortens it.
+    if (box.type !== 'file' && getComputedStyle(box).textOverflow === 'ellipsis' && box.scrollWidth > box.clientWidth + 1) {
       problems.push(`cut short in ${name(box)}: "${box.textContent.trim().slice(0, 40)}"`);
     }
     if (['auto', 'scroll'].includes(getComputedStyle(box).overflowX) && box.scrollWidth > box.clientWidth + 1) {
@@ -235,9 +237,13 @@ class _Browsers(StaticLiveServerTestCase):
         self.contexts: list = []
         #: Console errors, failed requests, refusals and requests off the machine.
         self.trouble: list[str] = []
+        self._invent()
+        self.addCleanup(self._close)
+
+    def _invent(self) -> None:
+        """The study plan, the students and the staff of these tests."""
         self.world = sp.build_world()
         self.people = rq.make_people()
-        self.addCleanup(self._close)
 
     def _close(self) -> None:
         try:

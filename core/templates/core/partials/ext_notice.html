@@ -1,0 +1,2 @@
+{# What was just done, or why something was not. The script puts the focus on it. #}
+{% if problem %}<div class="ext-problem" id="extProblem" role="alert" tabindex="-1">{{ problem }}</div>{% elif notice %}<div class="ext-notice" id="extNotice" role="status" tabindex="-1">{{ notice }}</div>{% endif %}

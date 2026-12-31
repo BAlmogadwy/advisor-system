@@ -1,0 +1,32 @@
+{% comment %}
+  The student's page of training letters: the letters asked for, the newest first, and the form of
+  a new one. The settings of a department show the same page with an invented student (example).
+{% endcomment %}
+<div class="ext" id="trainingRoot">
+{% include "core/partials/ext_notice.html" %}
+{% if page.note %}<p class="ext-quiet" id="trainingNote" dir="auto">{{ page.note|linebreaksbr }}</p>{% endif %}
+{% if page.cards %}
+<ul class="ext-list" id="trainingLetters" role="list">
+  {% for card in page.cards %}{% include "core/partials/training_card.html" %}{% endfor %}
+</ul>
+{% endif %}
+{% url 'student_training' as new_action %}
+{% if page.form and page.cards %}
+<details class="ext-card ext-fold" id="trainingAsk"{% if page.form_open %} open{% endif %}>
+  <summary>{{ t.ask_another }}</summary>
+  {% include "core/partials/training_ask.html" %}
+</details>
+{% elif page.conditions %}
+<section class="ext-card" id="trainingAsk" aria-label="{{ t.ask }}">
+  {% include "core/partials/training_ask.html" %}
+</section>
+{% endif %}
+{% if page.earlier %}
+<details class="ext-card ext-fold" id="trainingEarlier">
+  <summary>{{ t.earlier }} ({{ page.earlier|length }})</summary>
+  <ul class="ext-list" role="list">
+    {% for card in page.earlier %}{% include "core/partials/training_card.html" %}{% endfor %}
+  </ul>
+</details>
+{% endif %}
+</div>

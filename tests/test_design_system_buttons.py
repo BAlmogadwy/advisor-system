@@ -107,6 +107,10 @@ NEUTRAL_TEMPLATE_SITES = {
     ("core/templates/core/person.html", "ppSwitchOff"),
     ("core/templates/core/person.html", "ppSwitchOn"),
     ("core/templates/core/person.html", "data-dialog-close"),
+    # The student services: the way back from a request, and from a department's settings.
+    ("core/templates/core/training_request.html", "link:training_letters"),
+    ("core/templates/core/training_settings.html", "link:extensions_page"),
+    ("core/templates/core/training_example.html", "link:extensions_page"),
     ("static/js/page-person.js", '<button type="button" class="btn btn-neutral btn-icon" data-'),
     ("static/js/page-person.js", '<button type="button" class="btn btn-neutral" data-part="unl'),
     ("static/js/page-person.js", '<button type="button" class="btn btn-sm btn-neutral" data-pa'),

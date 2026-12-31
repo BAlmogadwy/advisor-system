@@ -21,6 +21,7 @@ from core import student_auth_views
 from core.models import RateLimitBucket, Student, StudentLoginOTP
 from core.services import student_otp
 from core.services.client_address import client_network_key
+from core.services.transactional_email import SERVICE_NOTICE
 
 ME, SOMEBODY, THIRD = 4901234, 4905678, 4907777
 UNKNOWN = 4999999
@@ -192,6 +193,19 @@ def test_the_day_counts_every_network_and_says_when_it_ends(settings, clock, pro
     assert "Try again in about 23 hours." in refused.content.decode()
     clock.advance(23 * 3600)
     assert Browser("10.50.1.4").ask(SOMEBODY).context["step"] == "otp"
+
+
+def test_the_emails_that_tell_of_an_answer_come_out_of_the_same_day(settings, clock, provider):
+    settings.BREVO_MAX_SUBMISSIONS = 3
+    for n in range(2):
+        RateLimitBucket.objects.create(key=f"{SERVICE_NOTICE}{n}", window_start=clock.now)
+
+    steps = [Browser(f"10.50.1.{n}").ask(SOMEBODY).context["step"] for n in (1, 2)]
+
+    assert steps == ["otp", "id"]
+    clock.advance(DAY)
+    steps = [Browser(f"10.50.2.{n}").ask(SOMEBODY).context["step"] for n in (1, 2, 3)]
+    assert steps == ["otp"] * 3
 
 
 def test_the_fourth_code_for_a_number_says_how_long_to_wait(clock, provider):

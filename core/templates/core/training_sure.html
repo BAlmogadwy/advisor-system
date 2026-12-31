@@ -1,0 +1,42 @@
+{% extends "core/base.html" %}
+{% load static %}
+
+{% block title %}{% if rows %}{{ sure_title }}{% else %}{{ t.title }}{% endif %}{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/extensions.css' %}?v=1">{% endblock %}
+{% block page_heading %}{% if rows %}{{ sure_title }}{% else %}{{ t.title }}{% endif %}{% endblock %}
+{% block page_intro %}{% if rows %}<p class="mb-0">{{ t.sure_about }}</p>{% endif %}{% endblock %}
+
+{% block content %}
+{# Before: every letter that will be issued, with its addressee as it is printed. After: the ones that were not, and why. #}
+<div class="ext" id="trainingSure">
+{% include "core/partials/ext_notice.html" %}
+{% if rows %}
+<form method="post" action="{% url 'training_letters_approve' %}" class="ext-card">
+  {% csrf_token %}
+  <input type="hidden" name="sure" value="1">
+  <table class="ext-table" role="table">
+    <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">{{ t.col_to }}</th><th scope="col" role="columnheader">{{ t.col_student }}</th></tr></thead>
+    <tbody role="rowgroup">
+      {% for row in rows %}
+      <tr role="row"><td class="ext-wide" role="cell" data-label="{{ t.col_to }}"><strong>{{ row.subject }}</strong><input type="hidden" name="pick" value="{{ row.pick }}"></td><td class="ext-wide" role="cell" data-label="{{ t.col_student }}"><bdi>{{ row.name_ar }}</bdi><small><bdi dir="ltr">{{ row.name_en }}</bdi> · <bdi dir="ltr">{{ row.student_id }}</bdi></small></td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <div class="ext-acts">
+    <button type="submit" class="btn btn-primary">{{ t.sure_yes }}</button>
+    <a class="btn btn-outline-secondary" href="{{ back }}">{{ t.back }}</a>
+  </div>
+</form>
+{% else %}
+<section class="ext-card" id="trainingLeft">
+  <h2>{{ t.report_left }}</h2>
+  <ul class="ext-missing">
+    {% for one in left %}<li>{% if one.url %}<a class="ext-link" href="{{ one.url }}"><bdi dir="ltr">{{ one.reference }}</bdi></a>{% else %}<bdi dir="ltr">{{ one.reference }}</bdi>{% endif %}{% if one.subject %} {{ one.subject }}{% endif %}: {{ one.why }}</li>{% endfor %}
+  </ul>
+  <div class="ext-acts"><a class="btn btn-primary" href="{{ back }}">{{ t.back_to_list }}</a></div>
+</section>
+{% endif %}
+</div>
+{% endblock %}
+
+{% block extra_js %}<script src="{% static 'js/extensions.js' %}?v=1"></script>{% endblock %}

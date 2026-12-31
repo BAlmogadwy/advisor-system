@@ -147,8 +147,9 @@ programmes, for men, women or both. The one list of what a role may do is
 | General advisor | Works with the students of the chosen programmes and views their timetables |
 | Timetable committee | Builds class timetables and section plans |
 | Exam committee | Builds exam timetables and their student lists |
+| Training committee | Answers the requests for training letters |
 | Head of department | Edits everything in the department |
-| Vice Dean for Academic Affairs | Views everything in the chosen area and changes nothing |
+| Vice Dean for Academic Affairs | Views everything in the chosen area; changes only which student services are on |
 | Superuser | Everything, users and settings too |
 
 A class timetable of several departments is a superuser's. With `TIMETABLE_DEPARTMENT_SECTIONS`
@@ -162,6 +163,15 @@ off is in [RELEASE_RUNBOOK.md](RELEASE_RUNBOOK.md), "Roles of the staff accounts
 The registrar's page or file is uploaded on `/ops/sections-import/`, previewed and stored. It
 also says which sections are closed: those are offered to nobody, and whoever is registered in
 one keeps it.
+
+### 11. Services of the departments
+A head of department switches a service on for the students of the department
+(`/ops/extensions/`). Training letters are the first. A student asks for an official letter
+(`/student/training/`) and sees it as it will look. The training committee approves with one
+press (`/ops/training/`), and the head decides on exceptions. The signed PDF is ready at once, and
+whoever receives it checks it at `/check/`. Switched on with `EXTENSIONS_ENABLED`; how is in
+[RELEASE_RUNBOOK.md](RELEASE_RUNBOOK.md), "Services of the departments". What the next service can
+use is in `core/services/extensions/`.
 
 ## Key endpoints
 
