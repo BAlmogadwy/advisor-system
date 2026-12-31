@@ -22,13 +22,17 @@ so it assumes, in this order, and says which it did:
                          open Program Elective row of the same hours
     same_hours           otherwise an open row of the same hours: a GS course
                          takes a University Elective row and any other course a
-                         Free Elective row, then either of the two, then any
-                         open elective row
+                         Free Elective row, then either of the two, then, for a
+                         course of the college, a Program Elective row
 
 A GS course is a university elective: GS303 is what a student registers to meet
 GSE1 (owner, 2026-12-26: "GSE is placeholder"). Matching the two by hours alone
 gave GS303 to a Free Elective row that was due earlier, and the forecast then
 scheduled a GSE the student was already taking.
+
+A course of another college is no programme elective unless the department says so.
+ENGL113 has the hours of one, and six students of 1448/1 had a programme elective
+counted as taken for it (found 2026-12-31).
 
 always the row due earliest, never a Mandatory row, and one course for one row. A
 course with no such row fills nothing and stays what it was: load.
@@ -48,6 +52,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from core.models import ElectiveCourse, ProgrammeRequirement
+from core.services.course_department import programme_of
 from core.services.elective_validation import programme_variants
 from core.services.student_helpers import is_elective_slot, normalize_code
 
@@ -286,9 +291,13 @@ def elective_rows_filled(
                 ],
                 BASIS_CATALOGUE if listed else BASIS_HOURS,
             )
-        # Then whatever elective row of its hours is still open.
+        # Then whatever elective row of its hours is still open. For a course the
+        # department does not list that is a Program Elective row, and only a course
+        # of the college can be one (COE has no list on file).
         for course in unplaced:
-            if course not in row_of:
+            if course in row_of:
+                continue
+            if bare(course) in catalogue or programme_of(bare(course)):
                 take(
                     course,
                     [row for row in open_rows if hours(row) == current[course]],

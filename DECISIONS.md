@@ -417,7 +417,8 @@
   free. A programme elective keeps the odd or even term of the plan, like a required course. In
   `elective_row_filling`, a registered GS course is counted for a University Elective row and any
   other course that the department does not list for a Free Elective row, before either takes the
-  other kind.
+  other kind. A course of another college is counted for a programme elective only where the
+  department maps or lists it (added 2026-12-31).
 - **Status:** Accepted
 - **Date:** 2026-12-27
 - **Rationale:** The owner: "GSE and FE but not program electives". In 1448/1, 344 of 1,901
