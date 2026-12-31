@@ -1010,6 +1010,14 @@ def tw_generate_workspace_view(request: HttpRequest) -> JsonResponse:
             code="SLOTS_NEED_CLASSIC",
             status=400,
         )
+    avoid_late_classes = payload.get("avoid_late_classes", False)
+    if not isinstance(avoid_late_classes, bool):
+        return _err("avoid_late_classes must be true or false", code="VALIDATION_GENERATE")
+    if engine == "scheduler" and avoid_late_classes:
+        return _err(
+            "The new scheduler engine cannot avoid late classes: use the current generator.",
+            code="LATE_CLASSES_NEED_CLASSIC",
+        )
     if engine == "scheduler" and is_same_time_teachers_active():
         return _err(SCHEDULER_NOT_WITH_SAME_TIME, code="SAME_TIME_NEEDS_CLASSIC", status=400)
     scheduler_params: dict | None = None
@@ -1089,6 +1097,7 @@ def tw_generate_workspace_view(request: HttpRequest) -> JsonResponse:
                 course_overrides=course_overrides,
                 created_by=request.user.username,
                 run_autoplace=False,
+                avoid_late_classes=avoid_late_classes,
                 **custom_slots,
             )
             made = result["scenario"]["id"]
@@ -1172,6 +1181,7 @@ def tw_generate_workspace_view(request: HttpRequest) -> JsonResponse:
             "boards": len(result["boards"]),
             "students": result["student_summary"]["classified"],
             "custom_slot_lists": sorted(custom_slots),
+            "avoid_late_classes": avoid_late_classes,
         },
     )
     return _ok(result, status=201)

@@ -181,7 +181,7 @@ const RESULT = {
   reserve_heavy_sections: [{ section: `${keyOf('AI124')}_S1`, ratio: 1 }], persist_result: { action: 'persisted_secondary_recovery', updated: 120 }, own_times_put_back: 2,
 };
 const WAYS = ['compact', 'morning', 'balanced', 'load_balanced', 'optimal', 'hybrid', 'adaptive'];
-const FULL = { ...RESULT, all_scores: WAYS.map((way, i) => ({ id: `${way}_${i}`, score: NINE, quality_penalty: 6726 })) };
+const FULL = { ...RESULT, quality_score: { ...RESULT.quality_score, late_classes: 7 }, all_scores: WAYS.map((way, i) => ({ id: `${way}_${i}`, score: NINE, quality_penalty: 6726 })) };
 const BLOCKED_RUN = { ...RESULT, safety_blocked: true, persist_result: { action: 'blocked_safety_regression' }, safety_regression: { regressions: [
   { metric: 'same_board_room', label: 'Same-board room clashes', before: 1, after: 3 },
   { metric: 'instructor_days', label: 'Instructor Dr. One working days', before: 3, after: 5 },

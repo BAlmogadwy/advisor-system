@@ -20,6 +20,7 @@ from pathlib import Path
 import pytest
 from django.contrib.staticfiles.testing import StaticLiveServerTestCase
 
+from tests.info_sign_support import ask_the_sign
 from tests.test_exam_rosters_browser import WIDE_FONT
 from tests.timetable_workspace_browser_support import WorkspaceBrowserMixin
 
@@ -291,6 +292,17 @@ class SplitPageBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase):
             self.assertEqual(errors, [], f"{language} {theme}, {letters} letters")
             page.context.close()
         self.assertEqual(problems, {})
+
+    def test_the_words_of_a_sign_stand_above_the_window_it_is_in(self) -> None:
+        for language, theme in (("en", "light"), ("ar", "dark")):
+            page, errors = self._open(language, theme, WIDE_FONT)
+            page.evaluate("async () => { await fresh(); press('#twsGenerate'); await rested(); }")
+            tick, sign = page.locator("#twsGenAvoidLate"), page.locator("#twsModal .ux-info")
+            sign.click()
+            self.assertFalse(tick.is_checked(), "the sign is no part of the tick's name")
+            is_open = "document.getElementById('twsModal').classList.contains('open')"
+            self.assertEqual([*ask_the_sign(page, sign, tick, is_open), *errors], [], language)
+            page.context.close()
 
     def test_arabic_words_are_in_naskh(self) -> None:
         page, _errors = self._open("ar", "light", "")

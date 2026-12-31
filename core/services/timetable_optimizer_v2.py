@@ -80,6 +80,7 @@ from core.services.timetable_instructor_availability import (
     cell_predicate,
     rule_ids,
 )
+from core.services.timetable_late_class_moves import move_late_classes_earlier
 from core.services.timetable_meeting_shape import shape_for
 from core.services.timetable_online import OnlineCourseLookup
 from core.services.timetable_optimisation_policy import (
@@ -2476,6 +2477,25 @@ def _optimise_scenario_timetable_v2(
                 result["quality_score"] = repaired.quality_score
                 result["unresolved_students"] = len(repaired.unresolved_student_ids)
 
+    # ── Step 4e: late classes, in a timetable that avoids them (else nothing happens) ──
+    if sections_by_id:
+        moved = move_late_classes_earlier(
+            sections_by_id=sections_by_id,
+            pattern_catalog=pattern_catalog,
+            student_profiles=student_profiles,
+            course_rigidity=course_rigidity,
+            section_instructor_ids=section_instructor_ids,
+            locked_section_ids=locked_section_ids,
+            course_tiers=course_tiers,
+            availability=availability,
+            checkpoint=checkpoint,
+        )
+        if moved is not None:
+            result["final_score"] = list(moved.lexicographic_score)
+            result.update(hotspot_result_fields(moved))
+            result["quality_score"] = moved.quality_score
+            result["unresolved_students"] = len(moved.unresolved_student_ids)
+
     # ── Step 5: Persist to DB ──
     if checkpoint:
         checkpoint()
@@ -3060,6 +3080,12 @@ def _optimise_current_timetable(
             if "instructor_availability" in (baseline.quality_score or {})
             else {}
         ),
+        # A timetable that avoids late classes: how many it had, for the pages.
+        **(
+            {"baseline_late_classes": baseline.quality_score["late_classes"]}
+            if "late_classes" in (baseline.quality_score or {})
+            else {}
+        ),
         "total_students": len(student_profiles),
         "local_search_applied": False,
         "persist_result": None,
@@ -3241,6 +3267,25 @@ def _optimise_current_timetable(
         else:
             result["cpsat_polish_applied"] = False
         logger.info("CP-SAT polisher completed in %.1fs", time.time() - t_cpsat)
+
+    # ── Step 5a: late classes, in a timetable that avoids them (else nothing happens) ──
+    moved = move_late_classes_earlier(
+        sections_by_id=sections_by_id,
+        pattern_catalog=pattern_catalog,
+        student_profiles=student_profiles,
+        course_rigidity=course_rigidity,
+        section_instructor_ids=section_instructor_ids,
+        locked_section_ids=locked_section_ids,
+        course_tiers=course_tiers,
+        availability=availability,
+        checkpoint=checkpoint,
+    )
+    if moved is not None:
+        current_eval = moved
+        result["final_score"] = list(moved.lexicographic_score)
+        result.update(hotspot_result_fields(moved))
+        result["quality_score"] = moved.quality_score
+        result["unresolved_students"] = len(moved.unresolved_student_ids)
 
     # ── Step 5b: exact seat stage (docs/EXACT-OPTIMISE-DOR.md), only with its switch on ──
     # It starts from the board today's rule would save: the searched board when it beats

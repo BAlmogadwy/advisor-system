@@ -200,11 +200,21 @@ def is_group_week_active() -> bool:
     return bool(getattr(settings, GROUP_WEEK_SETTING, False)) and is_department_sections_active()
 
 
+def is_of_several_departments(sections: Iterable[Any]) -> bool:
+    """Whether the timetable of these sections (``SectionState``) is of several departments:
+    only then does a section have one."""
+    return any(section.home for section in sections)
+
+
 def is_planned_by_groups(sections: Iterable[Any]) -> bool:
     """Whether the week of these sections (``SectionState``) is planned group by group: the
-    switch is on and their timetable is of several departments, so that a section has one.
-    A timetable of one department is built and ranked as before."""
-    return is_group_week_active() and any(section.home for section in sections)
+    switch is on, and their timetable is of several departments or avoids late classes. Any
+    other timetable of one department is built and ranked as before."""
+    from core.services.timetable_late_classes import avoiding_late_classes
+
+    return is_group_week_active() and (
+        avoiding_late_classes() or is_of_several_departments(sections)
+    )
 
 
 def get_group_week_ceiling_seconds() -> float:

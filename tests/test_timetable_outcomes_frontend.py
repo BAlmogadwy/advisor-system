@@ -39,6 +39,7 @@ SUITES = {
         "tests/frontend/timetable-own-time.test.cjs",
         "tests/frontend/timetable-own-time-pages.test.cjs",
         "tests/frontend/timetable-generate-times.test.cjs",
+        "tests/frontend/timetable-late-classes.test.cjs",
     ),
     "split view": (
         "tests/frontend/timetable-split-lock.test.cjs",

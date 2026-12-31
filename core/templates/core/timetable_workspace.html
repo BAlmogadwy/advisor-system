@@ -13,7 +13,7 @@
   <link href="{% static 'css/timetable-workspace.css' %}?v=40" rel="stylesheet">
   <link href="{% static 'css/timetable-meeting-policy.css' %}?v=4" rel="stylesheet">
   <link href="{% static 'css/timetable-own-time.css' %}?v=1" rel="stylesheet">
-  <link href="{% static 'css/timetable-generate-times.css' %}?v=1" rel="stylesheet">
+  <link href="{% static 'css/timetable-generate-times.css' %}?v=2" rel="stylesheet">
 {% endblock %}
 
 {% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}محطة بناء الجدول{% else %}Timetable Workspace{% endif %}{% endblock %}
@@ -371,6 +371,12 @@ Issues tab, sections to place on the list's count, publish blockers on the Publi
           <p class="ux-field-hint gen-note" id="twGenTimesNote"></p>
           {# Empty with the current generator; the page writes data-message into it with the new engine. #}
           <p class="ux-field-hint gen-note" id="twGenSlotsEngineNote" data-message="{% if LANGUAGE_CODE == 'ar' %}المحرك الجديد يبني على شبكته الثابتة، فيأخذ الأوقات الافتراضية فقط.{% else %}The new scheduler engine builds on its own fixed grid, so it takes the default times only.{% endif %}"></p>
+          {# Kept with the draft: its rebuilds, optimiser runs and copies avoid them too. #}
+          <div class="gen-wish">
+            <label><input type="checkbox" id="twGenAvoidLate" aria-describedby="twGenAvoidLateMeans"><span id="twGenAvoidLateName">{% if LANGUAGE_CODE == 'ar' %}تجنّب الأوقات المتأخرة{% else %}Avoid late classes{% endif %}</span></label>
+            <button type="button" class="ux-info" aria-label="{% if LANGUAGE_CODE == 'ar' %}معنى «تجنّب الأوقات المتأخرة»{% else %}What “Avoid late classes” means{% endif %}" aria-describedby="twGenAvoidLateMeans"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 8h.01"/></svg></button>
+            <span id="twGenAvoidLateMeans" hidden>{% if LANGUAGE_CODE == 'ar' %}لقاءات أقل تبدأ الساعة <bdi dir="ltr">15:45</bdi> أو بعدها. ويبقى بعضها إن كان طلاب سيفقدون مقاعدهم أو لم تتوفر قاعة في وقت أبكر. وقد يطول انتظار الطلاب قليلاً بين اللقاءات.{% else %}Fewer classes start at <bdi dir="ltr">15:45</bdi> or later. Some still do, where students would lose a seat or no room is free earlier. Students may wait a little longer between classes.{% endif %}</span>
+          </div>
         </fieldset>{% if not classic_engine_only %}
         <fieldset class="ux-field">
           <legend class="ux-field-label">{% if LANGUAGE_CODE == 'ar' %}المحرك{% else %}Engine{% endif %}</legend>
@@ -665,7 +671,7 @@ Issues tab, sections to place on the list's count, publish blockers on the Publi
 <script src="{% static 'js/timetable-slot-config.js' %}?v=6"></script>
 <script src="{% static 'js/timetable-section-teacher.js' %}?v=4"></script>
 <script src="{% static 'js/timetable-programme-mark.js' %}?v=3"></script>
-<script src="{% static 'js/timetable-said.js' %}?v=4"></script>
+<script src="{% static 'js/timetable-said.js' %}?v=5"></script>
 <script src="{% static 'js/timetable-room-choice.js' %}?v=2"></script>
 <script src="{% static 'js/timetable-hotspots.js' %}?v=1"></script>
 <script src="{% static 'js/timetable-course-editor.js' %}?v=7"></script>
@@ -674,6 +680,6 @@ Issues tab, sections to place on the list's count, publish blockers on the Publi
 <script src="{% static 'js/timetable-group-week.js' %}?v=3"></script>
 <script src="{% static 'js/timetable-own-time.js' %}?v=1"></script>
 <script src="{% static 'js/timetable-generate-times.js' %}?v=1"></script>
-<script src="{% static 'js/page-timetable-workspace.js' %}?v=103"></script>
+<script src="{% static 'js/page-timetable-workspace.js' %}?v=104"></script>
 <script src="{% static 'js/timetable-workspace-panes.js' %}?v=2"></script>
 {% endblock %}

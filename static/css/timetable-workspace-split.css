@@ -2008,6 +2008,8 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
   border-radius: 6px; color: var(--ink); font-family: inherit; font-size: var(--text-xs);
 }
 .tws-form-grid .elec-chk { flex: none; width: auto; } /* the room is for its elective's name */
+.tws-gen-wish { display: flex; align-items: center; gap: 4px; }
+.tws-gen-wish > label { display: flex; align-items: center; gap: 8px; margin: 0; cursor: pointer; }
 .tws-form-grid input:focus, .tws-form-grid select:focus, .tws-form-grid textarea:focus {
   outline: 2px solid var(--teal); outline-offset: -1px; border-color: var(--teal);
 }

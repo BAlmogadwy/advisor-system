@@ -64,6 +64,11 @@ TEACHER_DAY = 80
 TEACHER_MINUTE = 8
 #: A seat in a section of another department.
 ELSEWHERE = 15
+#: A class that starts late, in a timetable that avoids them (``WeekProblem.late_from``):
+#: half a seat, so it moves whenever an earlier hour takes a seat from nobody. Measured on
+#: whole timetables (2026-12-31): 72 % fewer late classes with as many seats, 14 minutes a
+#: week more waiting for a student. At 2,000 it was 57 % and as much waiting.
+LATE_CLASS = 4_000
 #: What may not be: one person in two places, more classes a day than a teacher may have,
 #: no room. A price far above all others, so a start may pass through it and hardly ever ends
 #: there. Whoever uses the weeks compares them with the one before (``PlannedWeek.forbidden``).
@@ -163,6 +168,9 @@ class WeekProblem:
     rooms: Mapping[str, Sequence[int]] | None = None
     #: The most classes a teacher has on one day.
     daily_cap: int = 3
+    #: From this minute of the day on a class on campus starts late, and costs
+    #: ``LATE_CLASS``. None: the hour of a class costs nothing.
+    late_from: int | None = None
 
 
 @dataclass(frozen=True)
@@ -394,11 +402,15 @@ class _Search:
         ]
 
     def _price_of_a_week(self, week: Week, online: bool) -> int:
-        """One hour all week, and two classes not on two days in a row."""
-        if len(week) < 2:
-            return 0
-        times = self.problem.online_starts if online else self.problem.starts
+        """One hour all week, two classes not on two days in a row, and no late class where
+        they are avoided."""
+        late_from = self.problem.late_from
         price = 0
+        if late_from is not None and not online:
+            price += LATE_CLASS * sum(start >= late_from for _day, start, _end in week)
+        if len(week) < 2:
+            return price
+        times = self.problem.online_starts if online else self.problem.starts
         if times:
             hours = [
                 min(range(len(times)), key=lambda k: min(abs(at - start) for at in times[k]))

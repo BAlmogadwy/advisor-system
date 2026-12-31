@@ -182,6 +182,7 @@ day and start are required
 day must be one of 7
 scope must be day or period
 blocked must be true or false
+avoid_late_classes must be true or false
 gender must be M or F — a snapshot is single-gender (D1)
 at least one programme is required
 portfolio requires at least one seed

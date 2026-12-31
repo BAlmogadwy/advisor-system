@@ -202,7 +202,8 @@ Off by default: Generate builds a week course by course and then makes it better
 sections at a time. On (it needs the switch above), it also plans whole weeks of a timetable
 of several departments: `core/services/timetable_group_week.py` holds the search and
 `timetable_group_week_candidates.py` gives it the timetable. A timetable of one department
-is built and ranked as before.
+is built and ranked as before, unless it avoids late classes (§2.5): then its weeks are planned
+so too.
 
 1. **Groups.** The regular students of one department and programme who need the same
    courses move as one, 25 at most. So whole groups get a full week without a clash
@@ -306,11 +307,49 @@ strict quality-first.
 | **Same-course same-day preference** | Sibling sections *prefer* the same day; a spread penalty prices deviation | `same_course_section_spread_penalty` |
 | **Back-to-back detection** | Adjacent sibling meetings scored separately | `is_back_to_back_gap`, `has_back_to_back_pair` |
 | **Instructor day compaction** | Post-build pass shrinking within-day instructor idle gaps, with layered student guards | `timetable_instructor_compaction.py`; flag `TIMETABLE_INSTRUCTOR_COMPACTION_ENABLED` (**true**) |
+| **Late classes** | Only in a timetable whose staff ticked "Avoid late classes": fewer classes start at 15:45 or later (§2.5) | `timetable_late_classes.py` |
 | **Warning-level overlap** | Cross-course sections sharing demand that do **not** block students — every student has a clash-free section pair, or fewer than 20 need both — flagged, does **not** block publish | `HARD_OVERLAP_THRESHOLD = 20`, `detect_board_conflicts` |
 
 > ✅ **Online sessions are excluded from gap terms** (positions 4 and 8). An online
 > class is attended remotely, so it neither creates nor bridges a campus gap.
 > Gated by `TIMETABLE_ONLINE_GAP_EXCLUSION_ENABLED` (**true**) — see §2.4.
+
+### 2.5 Late classes, avoided where staff ask for it (owner 2026-12-31)
+
+The searches treat all hours of the day alike: among equal places the earlier one wins, and that
+is all. The tick "Avoid late classes" in the Generate window changes that for one timetable. It
+is off unless staff tick it, and kept with the timetable
+(`TimetableScenario.avoid_late_classes`), so every run on it and every copy of it avoid them
+too. Without it a run is exactly as before.
+
+- **What is late:** a class on campus that starts at 15:45 or later. An online class never is.
+- **It is a wish, not a rule.** A late class costs 4,000 minutes of one student's waiting a week,
+  half of a request without a seat (`LATE_CLASS` and `NO_SEAT` in `timetable_group_week.py`). So
+  a class still starts late where students would lose a seat, or where no room is free earlier.
+  Closing the late hours altogether (blocked times do that) costs seats.
+- **Whole weeks are planned for it** (§1.7), for one department too. There the price of a late
+  class is weighed against all the others at once.
+- **In a timetable of one department** a step of its own then takes the late classes that are
+  left (`timetable_late_class_moves.py`), after the searches and before the timetable is saved,
+  in Generate and in Optimise. The searches do not do that: they try the courses in which somebody
+  has no seat, so a late class of any other course stays where it is. The step takes one
+  section after the other. It tries every earlier week of the section, then those with one
+  other section moved out of the way, and keeps the best that every optional step may keep.
+  No class loses its room. It stops on counted work, so the same timetable always ends the
+  same way. With the switch of §1.7 off it is all there is for the late classes.
+- **The last stage finds rooms and seats** in general courses, and takes the first place that
+  serves. In a timetable of one department it looks at the earlier hours first, and then the
+  step above goes over the timetable once more, by the guards of that stage. A room at a late
+  hour is still better than none. It moves no section that needs no shared room, like intensive
+  English: such a move is not saved from there.
+- **The ranking** charges the same price for each late class. It also charges the price of a
+  request without a seat for those in general courses, where the score has 120 minutes for one
+  (§2.1): one late class would be worth 33 of them.
+- **No optional step adds a late class,** unless it wins a seat, a teacher's first free day or an
+  English gain, or, in that last stage, a room for a class. And none sells a seat to be rid
+  of one (`late_class_refuses`). The gates, the saved score and the pages keep the score itself.
+- **What the result says:** "Late classes: 8", after Optimise "Late classes: 20 → 8".
+- The new scheduler engine does not know the wish, so Generate refuses the tick with it.
 
 ---
 
@@ -322,7 +361,8 @@ strict quality-first.
 3. High-risk unresolved → student clashes → Tier-1 → Tier-2-over-tolerance.
 4. Student cost (gap ⟷ soft enrolment, bounded trade). With the same-time rule on, a
    class apart from its teacher's other section counts here as 400 minutes (§1.5); with the
-   week planned group by group, a class without a room as its minutes (§1.7).
+   week planned group by group, a class without a room as its minutes (§1.7); where late
+   classes are avoided, each of them as 4,000 minutes (§2.5).
 5. Soft count → reserve → same-course spread → instructor idle.
 
 The mandatory instructor repairs (cap, clash) are **exempt from both rollback

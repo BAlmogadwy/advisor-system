@@ -819,6 +819,7 @@ def run_v2_optimisation_guarded(
     columns: they start from the board they would have had without own times.
     """
     from core.services.timetable_instructor_availability import availability_scope
+    from core.services.timetable_late_classes import late_classes_scope
     from core.services.timetable_optimisation_policy import (
         is_instructor_priority_enabled,
         saved_week_scope,
@@ -857,6 +858,7 @@ def run_v2_optimisation_guarded(
 
     with (
         availability_scope(scenario_id),
+        late_classes_scope(scenario_id),
         room_supply_scope(scenario_id),
         saved_week_scope(preserve_saved_week),
         week_closure_scope(mode == "current"),

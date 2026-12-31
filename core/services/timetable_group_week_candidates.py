@@ -60,6 +60,7 @@ from core.services.timetable_group_week import (
     plan_weeks,
 )
 from core.services.timetable_instructor_availability import InstructorAvailability
+from core.services.timetable_late_classes import LATE_FROM, avoiding_late_classes
 from core.services.timetable_pr4_instructor import (
     get_instructor_daily_cap,
     is_instructor_clash_enabled,
@@ -139,8 +140,8 @@ def add_group_weeks(
     """Plan the weeks, add them to ``candidates`` and rank everything again.
 
     They start from the best candidate so far and carry the name of its strategy, whose
-    placements they move. None: the switch is off, the timetable is of one department, there
-    is nothing to plan, or the run is a try of another English arrangement: such a try
+    placements they move. None: the timetable is not planned so (``is_planned_by_groups``),
+    there is nothing to plan, or the run is a try of another English arrangement: such a try
     follows when none of the planned weeks was the best, and is run as without them.
     """
     if not is_group_week_active() or not ranked or active_plan():
@@ -349,6 +350,7 @@ class _Timetable:
             ),
             rooms=rooms_by_kind(self.scenario) or None,
             daily_cap=get_instructor_daily_cap() if is_instructor_daily_cap_enabled() else _NO_CAP,
+            late_from=LATE_FROM if avoiding_late_classes() else None,
         )
 
     def _regular(self, profiles: Mapping[str, StudentProfile], courses: set[str]) -> set[str]:

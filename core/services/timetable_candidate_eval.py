@@ -24,6 +24,7 @@ from core.services.timetable_flags import (
     is_tiered_objective_enabled,
 )
 from core.services.timetable_instructor_availability import bound_availability
+from core.services.timetable_late_classes import avoiding_late_classes, late_classes
 from core.services.timetable_optimisation_policy import (
     english_access_facts,
     evaluation_order_key,
@@ -175,6 +176,12 @@ def evaluate_generated_timetable_candidate(
     rooms = rooms_in_force()
     if rooms is not None and is_planned_by_groups(working_sections):
         quality_score["minutes_without_room"] = rooms.minutes_without_room(working_sections)
+    # Side-band only (a timetable that avoids late classes, inside its run's scope): how many
+    # classes a week start late. The rankings charge for each (``ranked_score``), and an
+    # optional move adds one only for something that comes first (``late_class_refuses``).
+    # Never part of ``score``; absent for every other timetable.
+    if avoiding_late_classes():
+        quality_score["late_classes"] = late_classes(working_sections)
     # Side-band only (``TIMETABLE_ENGLISH_ACCESS_RULE``, docs/ENGLISH-ACCESS-DOR.md
     # C.12): the English access measure V, the blocked students B, the seating's
     # English time losses E_time, and their explanation, JSON-ready. Present only

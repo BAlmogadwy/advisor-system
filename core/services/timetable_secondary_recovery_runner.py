@@ -12,12 +12,14 @@ from django.db import transaction
 from core.models import SectionPlacement, TermSectionMeeting
 from core.services.timetable_assignment_models import SectionState, TimetableEvaluationResult
 from core.services.timetable_board_persistence import external_shared_section_ids
+from core.services.timetable_late_classes import avoiding_late_classes
 from core.services.timetable_optimisation_policy import (
     current_day_off_policy,
     english_access_rule_count,
     english_access_verdict,
     instructor_schedule_regressions,
     is_instructor_priority_enabled,
+    late_class_count,
     schedule_metrics_of,
 )
 from core.services.timetable_secondary_recovery import (
@@ -339,6 +341,13 @@ def _run_secondary_recovery_for_scenario(
         # Unsupported inventory/physical data prevents this optional pass, but
         # does not invalidate preceding teacher improvements or hard repairs.
         return {"applied": False, "stop_reason": "room_snapshot_unavailable", "error": str(exc)}
+    locked = set(build_locked_section_ids_for_scenario(scenario_id))
+    if avoiding_late_classes():
+        # Only classes that need a room of the college are saved from here. Intensive English
+        # has its own: its move would be lost and with it, by the guards below, the whole
+        # result. The pass over the late classes moves sections out of each other's way.
+        # (A run without the choice stays as it was.)
+        locked |= {section.section_id for section in sections} - set(room_evaluator.by_section)
     recovered = recover_secondary_quality(
         current_eval=baseline,
         sections_by_id={s.section_id: s for s in sections},
@@ -349,7 +358,7 @@ def _run_secondary_recovery_for_scenario(
         course_rigidity=course_rigidity,
         section_instructor_ids=section_instructor_ids,
         course_tiers=course_tiers,
-        locked_section_ids=build_locked_section_ids_for_scenario(scenario_id),
+        locked_section_ids=locked,
         room_evaluator=room_evaluator,
         room_shortage_target=result.get("baseline_room_shortages"),
         time_limit_seconds=float(getattr(settings, "TIMETABLE_SECONDARY_RECOVERY_SECONDS", 45)),
@@ -366,6 +375,7 @@ def _run_secondary_recovery_for_scenario(
     if (
         soft_unresolved_count(recovered["eval"]) >= soft_unresolved_count(baseline)
         and int(recovered["room_evaluation"]["unassigned_count"]) >= report["room_shortages_before"]
+        and late_class_count(recovered["eval"]) >= late_class_count(baseline)
     ):
         _reset_rejected_report(report, baseline, report["stop_reason"])
         return report

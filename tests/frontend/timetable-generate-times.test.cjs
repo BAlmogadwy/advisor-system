@@ -1,7 +1,7 @@
 'use strict';
 /* The class times of a new draft (static/js/timetable-generate-times.js), in the Generate
-   dialog of the real page: the list to choose from, the editor, saving under a name, and
-   what Generate sends. The Arabic of every screen: timetable-classic-arabic; how it is
+   dialog of the real page: the list to choose from, the editor, saving under a name, the
+   tick that avoids late classes, and what Generate sends. The Arabic of every screen: timetable-classic-arabic; how it is
    drawn: tests/test_timetable_generate_times_browser.py; the server's side:
    tests/test_timetable_saved_times.py. */
 const assert = require('node:assert/strict');
@@ -79,6 +79,56 @@ test('what will be generated is said beside the button, as it is chosen', async 
   await h.click('input[name="twGenSection"][value="F"]');
   await h.choose('saved-1');
   assert.equal(h.text('twGenSummary'), `${LRI}AI${PDI} · Female (F) · Ramadan`);
+});
+
+/* ── Avoid late classes: a wish of the draft, beside its times ── */
+const late = h => h.$('#twGenAvoidLate');
+
+test('late classes are avoided only where the tick is set: never by itself, and the request says so only then', async t => {
+  const h = await dialog(t);
+  assert.deepEqual([late(h).checked, late(h).disabled], [false, false]);
+  assert.ok(!('avoid_late_classes' in await h.generate()));
+  await h.click('#twGenerate');
+  await h.click('#twGenAvoidLate');
+  assert.equal((await h.generate()).avoid_late_classes, true);
+  // The next draft is another one: its window starts without it.
+  await h.click('#twGenerate');
+  assert.equal(late(h).checked, false);
+  assert.ok(!('avoid_late_classes' in await h.generate()));
+});
+
+test('the tick is said beside the button like the other choices, by its own name', async t => {
+  const h = await dialog(t);
+  await h.click('#twGenAvoidLate');
+  assert.equal(h.text('twGenSummary'), 'Choose a programme · Male (M) · Default times · Avoid late classes');
+  await h.click('#twGenAvoidLate');
+  assert.equal(h.text('twGenSummary'), 'Choose a programme · Male (M) · Default times');
+});
+
+test('the new engine cannot avoid late classes: the tick goes out and waits for the current generator', async t => {
+  const h = await dialog(t);
+  await h.click('#twGenAvoidLate');
+  await h.engine('scheduler');
+  assert.deepEqual([late(h).checked, late(h).disabled], [false, true]);
+  assert.equal(h.text('twGenSummary'), 'Choose a programme · Male (M) · Default times');
+  const body = await h.generate();
+  assert.ok(body.engine === 'scheduler' && !('avoid_late_classes' in body));
+  await h.click('#twGenerate');
+  await h.engine('classic');
+  assert.deepEqual([late(h).checked, late(h).disabled], [false, false]);
+});
+
+test('what the tick means stands behind a sign, and is read with both', async t => {
+  const h = await dialog(t);
+  const sign = h.$('.gen-wish .ux-info'), words = h.$('#twGenAvoidLateMeans');
+  assert.equal(words.hidden, true, 'the window shows its name only');
+  assert.deepEqual([late(h).getAttribute('aria-describedby'), sign.getAttribute('aria-describedby')], [words.id, words.id]);
+  assert.match(words.textContent, /^Fewer classes start at 15:45 or later\./);
+  // The sign beside the name is a button of its own: it sets no tick and generates nothing.
+  await h.click(sign);
+  assert.deepEqual([h.$('.ux-info-words').textContent, h.$('.ux-info-words').hidden], [words.textContent, false]);
+  assert.ok(h.$('#twGenerateDialog').contains(h.$('.ux-info-words')), 'inside the open window, or the window would cover it');
+  assert.deepEqual([late(h).checked, h.$('#twGenerateDialog').open, h.posts(/generate-workspace/)], [false, true, []]);
 });
 
 test('the open timetable’s own times are offered and chosen, by their saved name when they have one', async t => {
@@ -490,8 +540,10 @@ for (const [code, details, words] of [
   test(`Generate refused for its times brings the dialog back with the reason: ${code}`, async t => {
     const h = await dialog(t, { times: [saved(1, 'Ramadan')] });
     await h.choose('saved-1');
+    await h.click('#twGenAvoidLate');
     await h.generate(refusal('x', 400, code, details));
     assert.deepEqual([h.$('#twGenerateDialog').open, h.chosen(), h.text('twGenError')], [true, 'saved-1', `Nothing was generated. ${words}`]);
+    assert.equal(late(h).checked, true, 'as it was left');
     assert.deepEqual(h.told, []);
   });
 }
