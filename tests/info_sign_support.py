@@ -27,9 +27,10 @@ WRONG = r"""(words, sign) => {
 }"""
 
 
-def ask_the_sign(page: Page, sign: Locator, before: Locator, is_open: str) -> list[str]:
-    """What is wrong with `sign`, which follows the control `before` in an open window; `is_open`
-    says in JavaScript whether the window is. It is closed afterwards."""
+def ask_the_sign(page: Page, sign: Locator, before: Locator, is_open: str = "") -> list[str]:
+    """What is wrong with `sign`, which follows the control `before`. In an open window `before` is
+    a tick with its name, and `is_open` says in JavaScript whether the window is. It is closed
+    afterwards."""
     words = page.locator(".ux-info-words")
     bad: list[str] = []
 
@@ -43,7 +44,7 @@ def ask_the_sign(page: Page, sign: Locator, before: Locator, is_open: str) -> li
     before.focus()
     sign.scroll_into_view_if_needed()
     if page.evaluate("navigator.maxTouchPoints > 0"):
-        for one in (sign, page.locator("label", has=before)):
+        for one in (sign, page.locator("label", has=before)) if is_open else (sign,):
             if one.bounding_box()["height"] < 44:
                 bad.append(f"too low for a finger: {one.bounding_box()}")
         sign.tap()
@@ -64,6 +65,8 @@ def ask_the_sign(page: Page, sign: Locator, before: Locator, is_open: str) -> li
     look("the keyboard")
     page.keyboard.press("Escape")
     expect(words).to_be_hidden()
+    if not is_open:
+        return bad
     if not page.evaluate(is_open):
         bad.append("Escape closed the window with the words")
     page.keyboard.press("Escape")
