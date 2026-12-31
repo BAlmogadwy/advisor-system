@@ -66,6 +66,7 @@ from core.services.timetable_optimisation_policy import (
     english_access_verdict,
     english_access_violation_count,
     evaluation_vetoes,
+    lost_room_refuses,
     schedule_metrics_of,
     stage_vetoes,
 )
@@ -132,6 +133,7 @@ REFUSALS = (
     "english_v",
     "overload",
     "availability",
+    "lost_room",
     "greedy_hard_worse",
     "teacher_rules",
     "baseline_veto",
@@ -323,6 +325,8 @@ class _Run:
                 return "overload"
             if availability_violation_count(moved) > availability_violation_count(here):
                 return "availability"
+            if lost_room_refuses(moved, here, here):
+                return "lost_room"
             return "greedy_hard_worse" if hard_worse else "teacher_rules"
         if hard_worse:
             return "greedy_hard_worse"

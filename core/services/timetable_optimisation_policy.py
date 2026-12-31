@@ -110,18 +110,27 @@ def instructor_focus_courses(
 CLASS_APART_MINUTES = 400
 _WAITING = 4  # where both score layouts hold the students' waiting
 
+#: A class may lose its room to a step that seats one student for every so many minutes
+#: without one: 15 students for a class of 75 minutes, as the planning of the week has it
+#: (``timetable_group_week``: ``FORBIDDEN`` and ``NO_SEAT``).
+MINUTES_FOR_A_SEAT = 5
+
 
 def ranked_score(evaluation: TimetableEvaluationResult) -> tuple[int, ...]:
     """The student score as the rankings read it: with ``CLASS_APART_MINUTES`` on the
-    waiting for each class apart (the ``section_pairs`` band), and with what the distances
-    cost while weeks are planned group by group (its ``price``). Without the band (the
-    same-time rule off) it is the score. The gates, the saved result and the pages keep
-    the score itself."""
+    waiting for each class apart (the ``section_pairs`` band), and, while weeks are planned
+    group by group, with what the distances cost (its ``price``) and with the minutes in
+    which classes have no room (``minutes_without_room``). The last is a low price, lower
+    than any seat: the planning looks for rooms, the steps after it keep them
+    (``lost_room_refuses``). Without the bands (the same-time rule off) it is the score. The
+    gates, the saved result and the pages keep the score itself."""
     score = tuple(evaluation.lexicographic_score)
-    pairs = (evaluation.quality_score or {}).get("section_pairs")
+    quality = evaluation.quality_score or {}
+    pairs = quality.get("section_pairs")
     if not pairs:
         return score
     waiting = score[_WAITING] + CLASS_APART_MINUTES * pairs["apart"] + pairs.get("price", 0)
+    waiting += quality.get("minutes_without_room", 0)
     return (*score[:_WAITING], waiting, *score[_WAITING + 1 :])
 
 
@@ -420,16 +429,63 @@ def section_pairs_refuse(
     )
 
 
+def lost_seat_refuses(
+    candidate: TimetableEvaluationResult,
+    incumbent: TimetableEvaluationResult,
+    base: TimetableEvaluationResult,
+) -> bool:
+    """While weeks are planned group by group, an optional step that leaves more courses
+    without a seat is refused, unless it wins a seat that counts more or is an English gain:
+    the planning gives the seats before everything else, and no later step sells them.
+    (The tiered score does: a seat in a general course for 120 minutes of waiting, and for
+    any minute of a teacher's idle, which ranks before both.) No say without the ``price``
+    of the ``section_pairs`` band, which such a week has."""
+    if "price" not in ((base.quality_score or {}).get("section_pairs") or {}):
+        return False
+    new, old = tuple(candidate.lexicographic_score), tuple(base.lexicographic_score)
+    return (
+        _without_a_seat(new) > _without_a_seat(old)
+        and new[:_WAITING] >= old[:_WAITING]
+        and english_access_verdict(candidate, incumbent, base) != "better"
+    )
+
+
+def lost_room_refuses(
+    candidate: TimetableEvaluationResult,
+    incumbent: TimetableEvaluationResult,
+    base: TimetableEvaluationResult,
+) -> bool:
+    """An optional step that leaves classes without a room for more minutes (the
+    ``minutes_without_room`` band) is refused, unless it seats as many students for them as
+    the planning of the week asks for a room (``MINUTES_FOR_A_SEAT``), or is an English
+    gain. Every optional step is asked, also of the stages that look for seats; no say
+    without the band."""
+    lost = _without_room(candidate) - _without_room(base)
+    if lost <= 0:
+        return False
+    new, old = tuple(candidate.lexicographic_score), tuple(base.lexicographic_score)
+    return (
+        lost > MINUTES_FOR_A_SEAT * (_without_a_seat(old) - _without_a_seat(new))
+        and english_access_verdict(candidate, incumbent, base) != "better"
+    )
+
+
+def _without_room(evaluation: TimetableEvaluationResult) -> int:
+    return int((evaluation.quality_score or {}).get("minutes_without_room", 0))
+
+
+def _without_a_seat(score: tuple[int, ...]) -> int:
+    """The courses without a seat in all. Tiered: T1, T2 over the tolerance, and the soft
+    rest. Legacy: one count."""
+    return sum(score[i] for i in ((2, 3, 5) if is_tiered_score(score) else (2,)))
+
+
 def _seats_somebody(new: tuple[int, ...], old: tuple[int, ...]) -> bool:
     """A seat that counts more (the hard positions, in their order: a student at high
     risk, a main course), or fewer courses without a seat in all."""
     if len(new) != len(old):
         return False
-    if new[:_WAITING] < old[:_WAITING]:
-        return True
-    # Tiered: T1, T2 over the tolerance, and the soft rest. Legacy: one count.
-    counts = (2, 3, 5) if is_tiered_score(new) else (2,)
-    return sum(new[i] for i in counts) < sum(old[i] for i in counts)
+    return new[:_WAITING] < old[:_WAITING] or _without_a_seat(new) < _without_a_seat(old)
 
 
 def _without_a_free_day(evaluation: TimetableEvaluationResult) -> int:
@@ -471,22 +527,25 @@ def evaluation_is_better(
 
     With the same-time rule on, a candidate that takes a teacher's two sections apart
     and buys nothing that comes first is not better (``section_pairs_refuse``, on the
-    same ceilings).
+    same ceilings); nor, while weeks are planned group by group, is one that takes a seat
+    from a student (``lost_seat_refuses``) or a room from a class (``lost_room_refuses``).
 
     The relation is its vetoes, then its ranking, in one body
     (``_evaluation_relation``); ``evaluation_vetoes`` asks the vetoes alone.
     """
-    return _evaluation_relation(
-        candidate,
-        incumbent,
-        day_ceilings=day_ceilings,
-        idle_ceilings=idle_ceilings,
-        feasibility_ceilings=feasibility_ceilings,
-        rank=True,
-    ) and not section_pairs_refuse(
-        candidate,
-        incumbent,
-        feasibility_ceilings if feasibility_ceilings is not None else incumbent,
+    in_hand = feasibility_ceilings if feasibility_ceilings is not None else incumbent
+    return (
+        _evaluation_relation(
+            candidate,
+            incumbent,
+            day_ceilings=day_ceilings,
+            idle_ceilings=idle_ceilings,
+            feasibility_ceilings=feasibility_ceilings,
+            rank=True,
+        )
+        and not section_pairs_refuse(candidate, incumbent, in_hand)
+        and not lost_seat_refuses(candidate, incumbent, in_hand)
+        and not lost_room_refuses(candidate, incumbent, in_hand)
     )
 
 
@@ -501,7 +560,10 @@ def evaluation_vetoes(
     """``evaluation_is_better``'s vetoes alone: True when none of them refuses
     ``candidate``; the ranking against ``incumbent`` is not asked. Inside a
     day-off scope these are ``DayOffPolicy.step_vetoes``. Optimise Current's
-    exact seat stage reads them in place of a greedy ranking."""
+    exact seat stage reads them in place of a greedy ranking. A lost room
+    (``lost_room_refuses``) is one of them; a pair taken apart is not, nor a seat in a
+    general course, which that stage may give for one that counts more."""
+    in_hand = feasibility_ceilings if feasibility_ceilings is not None else incumbent
     return _evaluation_relation(
         candidate,
         incumbent,
@@ -509,7 +571,7 @@ def evaluation_vetoes(
         idle_ceilings=idle_ceilings,
         feasibility_ceilings=feasibility_ceilings,
         rank=False,
-    )
+    ) and not lost_room_refuses(candidate, incumbent, in_hand)
 
 
 def _evaluation_relation(

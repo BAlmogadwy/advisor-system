@@ -235,6 +235,21 @@ those. Of the better ones the run goes on with the one that has the lowest price
   distance costs: 60 minutes over the noon break, about the time between the two classes on
   one day, 1,000 on two different days. (The older 6-number score has this in its waiting
   already.)
+- **A student keeps the seat afterwards,** in Optimise too. The score sells a seat in a general
+  course for 120 minutes of waiting (§2.1), and for any minute of a teacher's idle, which ranks
+  before both. With this switch no optional step leaves more courses without a seat, unless
+  it wins a seat that counts more or is an English gain (`lost_seat_refuses`).
+- **A class keeps its room afterwards,** in Optimise too. The searches move classes without a
+  look at the rooms, which are given out at the end. So with this switch every evaluation of
+  a run counts for how many minutes a week classes stand without a room
+  (`timetable_room_supply.py`): at each moment the largest class takes the largest room of its
+  kind, among the rooms of the boards' programmes. A class that no such room can hold is left
+  out: it has no better hour. An optional step may add to these minutes only when it seats
+  as many students as the planning asks for a room, 15 for a class of 75 minutes
+  (`lost_room_refuses`), or for an English gain (H-EA). The steps look for no more rooms than the
+  planned week has: a minute without a room counts in the ranking as a minute of one
+  student's waiting, less than any seat. Which class gets which room is decided as before (H9 to
+  H14), and a move by hand is never refused for it.
 - **The groups are for planning only.** Nobody is seated by them and nothing is locked:
   the seats follow §1.6, and the student groups of the pages stay display only.
 - **What the result says:** that the week was planned group by group and for how many groups, or
@@ -261,7 +276,7 @@ fixed index.
 | 1 | **Student clashes** | Time collisions in the seated student schedules |
 | 2 | **Tier-1 unresolved** | Unresolved (student, course) pairs for **core major** courses — hard, drive to 0 |
 | 3 | **Tier-2 over tolerance** | Shared-foundation unresolved **beyond** `TIMETABLE_TIERED_T2_TOLERANCE` (default **3** per course) |
-| 4 | **Student cost** | `real_gap_minutes + TIMETABLE_TIERED_SOFT_GAP_BUDGET × soft_unresolved` (budget default **120**) — a **bounded trade**, not strict priority |
+| 4 | **Student cost** | `real_gap_minutes + TIMETABLE_TIERED_SOFT_GAP_BUDGET × soft_unresolved` (budget default **120**) — a **bounded trade**, not strict priority (in a week planned group by group no step makes it, §1.7) |
 | 5 | **Soft count** | Tier-3 (gen-ed) + Tier-2 within tolerance |
 | 6 | **Reserve used** | Reserve seats consumed |
 | 7 | **Same-course spread** | Sibling-section spread quality (its own term, unbundled from gap) |
@@ -304,7 +319,8 @@ strict quality-first.
 2a. **English access (H-EA)** — V = 0 before the student score, but only among boards that place no fewer sections and keep every hard student position no worse; a hard rule (instructor clash, cap, teaching time, day off) always wins.
 3. High-risk unresolved → student clashes → Tier-1 → Tier-2-over-tolerance.
 4. Student cost (gap ⟷ soft enrolment, bounded trade). With the same-time rule on, a
-   class apart from its teacher's other section counts here as 400 minutes (§1.5).
+   class apart from its teacher's other section counts here as 400 minutes (§1.5); with the
+   week planned group by group, a class without a room as its minutes (§1.7).
 5. Soft count → reserve → same-course spread → instructor idle.
 
 The mandatory instructor repairs (cap, clash) are **exempt from both rollback
