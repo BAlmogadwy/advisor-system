@@ -43,7 +43,7 @@ committee.
   55 % of the students had a class at 16:00 or later without it and 27 % with it. Seats come
   first, but students may wait a little longer between classes. The choice stays with the
   timetable, so Optimise and a copy keep to it, and the result says how many late classes are left.
-  Without the tick every timetable is built as before.
+  Without the tick every timetable is built as before. Migration `0108` adds one column.
 - **A teacher's weekly limit is obeyed** (#496). "Weekly limit (hours)" on the teachers page was only
   shown. Now the planner never gives a teacher more credit hours than that, with every section
   counted. A section nobody can take inside the limits stays without a teacher. A blank is no limit,
