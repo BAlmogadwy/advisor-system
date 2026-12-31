@@ -70,10 +70,7 @@
     seats: counted('مقعد شاغر واحد', 'مقعدان شاغران', 'مقاعد شاغرة', 'مقعدًا شاغرًا', 'مقعد شاغر'),
     days: counted('يوم واحد', 'يومان', 'أيام', 'يومًا'),
     campus: counted('يوم حضور واحد', 'يوما حضور', 'أيام حضور', 'يوم حضور'),
-    terms: ofTerm(
-      counted('هذا الفصل', 'فصلان مع هذا الفصل', 'فصول مع هذا الفصل', 'فصلًا مع هذا الفصل'),
-      counted('الفصل القادم', 'فصلان مع الفصل القادم', 'فصول مع الفصل القادم', 'فصلًا مع الفصل القادم'),
-    ),
+    terms: counted('فصل واحد', 'فصلان', 'فصول', 'فصلًا', 'فصل'),
     changes: counted('تغيير واحد', 'تغييران', 'تغييرات', 'تغييرًا'),
     minutes: counted('دقيقة واحدة', 'دقيقتين', 'دقائق', 'دقيقة'),
     delay: counted('فصلًا', 'فصلين', 'فصول', 'فصلًا'),
@@ -87,8 +84,7 @@
     time: lasting(counted('ساعة', 'ساعتين', 'ساعات', 'ساعة'), (n) => N.minutes(n), ' و'),
     fit: counted('جدول واحد يناسب مقرراتك.', 'جدولان يناسبان مقرراتك.', 'جداول تناسب مقرراتك.', 'جدولًا يناسب مقرراتك.'),
     more: counted('جدول آخر', 'جدولان آخران', 'جداول أخرى', 'جدولًا آخر'),
-    blocked: counted('مقرر واحد لا يمكن إضافته الآن', 'مقرران لا يمكن إضافتهما الآن', 'مقررات لا يمكن إضافتها الآن', 'مقررًا لا يمكن إضافتها الآن'),
-    left: (n) => (n === 0 ? 'لا ساعات متبقية' : n === 1 ? 'بقيت ساعة واحدة' : `بقيت ${counted('', 'ساعتان', 'ساعات', 'ساعة')(n)}`),
+    blocked: counted('مقرر واحد غير متاح', 'مقرران غير متاحين', 'مقررات غير متاحة', 'مقررًا غير متاح'),
     over: (n) => `${counted('ساعة واحدة', 'ساعتان', 'ساعات', 'ساعة')(n)} فوق الحد الأعلى`,
   } : {
     hours: plural('hour', 'hours'),
@@ -99,10 +95,7 @@
     seats: plural('free seat', 'free seats'),
     days: plural('day', 'days'),
     campus: (n) => `${N.days(n)} on campus`,
-    terms: ofTerm(
-      (n) => (n === 1 ? 'this term' : `${n} terms, this one included`),
-      (n) => (n === 1 ? 'next term' : `${n} terms, the next one included`),
-    ),
+    terms: plural('term', 'terms'),
     changes: plural('change', 'changes'),
     minutes: plural('minute', 'minutes'),
     delay: plural('term', 'terms'),
@@ -116,8 +109,7 @@
     time: lasting((n) => `${n} h`, (n) => `${n} min`, ' '),
     fit: (n) => (n === 1 ? '1 timetable fits your courses.' : `${n} timetables fit your courses.`),
     more: plural('more timetable', 'more timetables'),
-    blocked: (n) => `${n} can't be added now`,
-    left: (n) => (n === 0 ? 'no hours left' : `${n} ${n === 1 ? 'hour' : 'hours'} left`),
+    blocked: plural('unavailable course', 'unavailable courses'),
     over: (n) => `${n} ${n === 1 ? 'hour' : 'hours'} over the limit`,
   };
 
@@ -140,28 +132,16 @@
     dropUndone: 'يبقى {c} ضمن مقرراتك.',
     sectionSet: 'شعبة {c}: {s}.',
     modeSet: { keep: 'تبقى شُعبك كما هي.', any: 'يمكن أن تتغيّر شُعبك.' },
+    anySection: 'يمكن استخدام أي شعبة.',
     planReset: ofTerm('عادت القائمة إلى مقرراتك كما هي الآن.', 'عادت القائمة إلى مقرراتك للفصل القادم.'),
 
-    where: {
-      REGISTERED: ofTerm('المسجّل الآن: {n}.', 'المسجّل للفصل القادم: {n}.'),
-      EXPECTED_PLAN: ofTerm(
-        'المقررات المتوقعة لك هذا الفصل ({n}) موجودة في قائمتك، وهي ليست تسجيلًا.',
-        'المقررات المتوقعة لك في الفصل القادم ({n}) موجودة في قائمتك، وهي ليست تسجيلًا.',
-      ),
-      EMPTY: ofTerm(
-        'لا مقررات مسجّلة لك هذا الفصل. يمكن إضافة المقررات المناسبة.',
-        'لا مقررات مسجّلة لك للفصل القادم بعد. يمكن إضافة المقررات المناسبة.',
-      ),
-    },
-    canAdd: 'المتاح للإضافة: {n}.',
-    atLimit: 'اكتملت ساعاتك، والحد الأعلى {n} ساعة.',
-    limitPassed: 'ساعاتك فوق الحد الأعلى، وهو {n} ساعة.',
+    registeredHours: ofTerm('المسجّل: {n}', 'المسجّل للفصل القادم: {n}'),
+    expectedHours: ofTerm('المتوقع، وليس مسجّلًا: {n}', 'المتوقع للفصل القادم، وليس مسجّلًا: {n}'),
+    toGraduation: ofTerm('المتبقي للتخرّج: {n}', 'المتبقي للتخرّج بعد هذا الفصل: {n}'),
     summerLimit: 'لا حد محدد هنا لساعات الفصل الصيفي.',
     noPlan: 'خطتك الدراسية غير متوفرة لدينا.',
-    graduateHeld: 'التخرّج حسب المسجّل',
-    graduateExpected: 'التخرّج حسب المتوقع',
-    whereHeld: 'التخرّج حسب المسجّل: {term}.',
-    whereExpected: 'التخرّج حسب المتوقع: {term}.',
+    graduateHeld: 'تقدير التخرّج حسب المسجّل',
+    graduateExpected: 'تقدير التخرّج حسب المتوقع',
     registeredNow: ofTerm('المسجّل الآن', 'المسجّل للفصل القادم'),
     termYear: 'الفصل {t}، {y}',
     nothingToAdd: ofTerm('لا مقررات أخرى يمكن إضافتها هذا الفصل.', 'لا مقررات أخرى يمكن إضافتها للفصل القادم.'),
@@ -185,22 +165,18 @@
     ofLimit: '{n} من {limit}',
     hourWord: 'ساعة',
     heldHours: { REGISTERED: '{n} مسجّلة', EXPECTED_PLAN: '{n} متوقعة', EMPTY: '{n} مسجّلة' },
-    droppedHours: '− {n} محذوفة',
-    addedHours: '+ {n} مضافة',
+    droppedHours: '{n} محذوفة',
+    addedHours: '{n} مضافة',
     overAdvice: 'ستترك الجداول أحد المقررات.',
     fullAlready: 'الحد الأعلى {n} ساعة، ويمكن استبدال مقررات ضمن ساعاتك الحالية.',
     new: 'جديد',
     askSeat: 'طلب مقعد',
     addAnyway: 'إضافته مع ذلك',
-    mayChange: 'قد تتغيّر',
-    registeredIn: 'مسجّل في {s}',
-    registered: 'مسجّل',
-    expectedIn: 'متوقع في {s}',
-    expected: 'متوقع',
+    section: 'الشعبة: {s}',
     dropTag: 'طلب حذف',
     removeLabel: 'إزالة {c}',
     dropLabel: 'طلب حذف {c}',
-    undoDrop: 'إبقاء المقرر',
+    undoDrop: 'إبقاء',
     undoDropLabel: 'إبقاء {c}',
     keep: 'إبقاء {s}',
     keepAsIs: 'إبقاء كما هو',
@@ -211,18 +187,14 @@
     full: 'ممتلئة',
     only: '{s} فقط',
     sectionOf: 'شعبة {c}',
-    oneSection: 'شعبة {s}',
-    onlySection: 'الشعبة الوحيدة',
     planEmpty: 'لا مقررات هنا بعد. يمكن إضافة مقرر من القائمة.',
 
-    askEach: 'اخترت الشعب لكل مقرر على حدة. اختيار أحد هذين يجعلها كلها سواء.',
-    each: 'اختيار الشعبة لمقرر بعينه',
-    eachShut: 'إخفاء اختيار الشعب',
     seeWeek: { REGISTERED: 'عرض أسبوعي المسجّل', EXPECTED_PLAN: 'عرض أسبوعي المتوقع' },
+    hideWeek: { REGISTERED: 'إخفاء أسبوعي المسجّل', EXPECTED_PLAN: 'إخفاء أسبوعي المتوقع' },
     startWith: 'تظهر الجداول بعد إضافة مقرر.',
     startWithEither: 'تظهر الجداول بعد إضافة مقرر أو السماح بتغيير شُعبك.',
     mayChangeAll: 'قد تتغيّر شُعبك',
-    chosenEach: 'شعب مختارة لكل مقرر على حدة',
+    chosenEach: 'شُعب اخترتها بنفسك',
 
     pickOne: 'الضغط على أي جدول يعرض أسبوعه.',
     stale: 'تغيّر تسجيلك بعد إعداد هذه الجداول. يمكن عرضها من جديد.',
@@ -232,10 +204,8 @@
     fewestDays: 'أقل أيام حضور',
     fewestChanges: 'أقل تغيير',
     earliestEnd: 'أبكر انتهاء',
-    comeOn: 'الحضور: {days}.',
-    lastEnds: 'آخر محاضرة تنتهي {t}',
+    lastEnds: 'تنتهي {t}',
     sectionsStay: 'تبقى شُعبك كما هي',
-    inEvery: 'في كل جدول:',
     wider: 'قد تناسبك جداول أكثر إذا أمكن أن تتغيّر شُعبك.',
     widerNone: 'قد يوجد جدول مناسب إذا أمكن أن تتغيّر شُعبك.',
     widerGo: 'تجربة شُعب أخرى أيضًا',
@@ -243,11 +213,10 @@
     expectedWeek: 'الجدول المتوقع',
     onlineOnly: 'عن بُعد فقط',
     noTimes: 'بلا مواعيد',
-    graduate: 'التخرّج: {term}',
     graduateIn: 'التخرّج: {term}',
     noChange: 'بلا تغيير',
     fewer: 'عرض أقل',
-    yourWeek: 'أسبوعك',
+    myWeek: 'أسبوعي',
     legendNew: 'مضاف',
     legendChanged: 'شعبة أخرى',
     asRegistered: 'كما هو مسجّل',
@@ -265,7 +234,7 @@
     lastClass: 'آخر محاضرة تنتهي',
     whatChanges: 'ما الذي يتغيّر',
     kindAdd: 'إضافة',
-    kindMove: 'تغيير الشعبة',
+    kindMove: ['تغيير', ' الشعبة'],
     kindDrop: 'حذف',
     same: 'يبقى كما هو: {list}',
     nothingRegistered: 'لا شيء. هذا تسجيلك الآن.',
@@ -326,9 +295,10 @@
     choose: 'اختيار {s}',
     showAgain: 'عرض الجداول من جديد',
 
-    graduateWith: 'التخرّج بهذا الجدول',
+    graduateWith: 'تقدير التخرّج بهذا الجدول',
     thisTimetable: 'الجدول المقترح',
     estimate: 'تقدير يفترض اجتياز كل المقررات وتسجيل حتى 18 ساعة في كل فصل لاحق.',
+    estimateSign: 'معنى هذا التقدير',
     runHours: 'ساعات كل فصل',
     waitTerm: 'انتظار',
     runLabel: '{row}: {hours} ساعة في الفصول المتتالية.',
@@ -388,35 +358,23 @@
     dropUndone: '{c} stays among your courses.',
     sectionSet: 'Section of {c}: {s}.',
     modeSet: { keep: 'Your sections stay as they are.', any: 'Your sections may change.' },
+    anySection: 'Any section may be used.',
     planReset: ofTerm('The list is back to the courses you have now.', 'The list is back to your courses for next term.'),
 
-    where: {
-      REGISTERED: ofTerm('You are registered in {n}.', 'You are registered in {n} for next term.'),
-      EXPECTED_PLAN: ofTerm(
-        'The courses expected for you this term ({n}) are in your list. They are not a registration.',
-        'The courses expected for you next term ({n}) are in your list. They are not a registration.',
-      ),
-      EMPTY: ofTerm(
-        'You have no registered courses this term. Add the courses you want.',
-        'You have no registered courses for next term yet. Add the courses you want.',
-      ),
-    },
-    canAdd: 'You can still add {n}.',
-    atLimit: 'Your hours are full: the limit is {n}.',
-    limitPassed: 'You are over the limit of {n} hours.',
+    registeredHours: ofTerm('Registered: {n}', 'Registered for next term: {n}'),
+    expectedHours: ofTerm('Expected, not registered: {n}', 'Expected for next term, not registered: {n}'),
+    toGraduation: ofTerm('To graduation: {n}', 'To graduation, after this term: {n}'),
     summerLimit: 'No limit is set here for the hours of a summer term.',
     noPlan: 'Your study plan is not on file.',
-    graduateHeld: 'You graduate, as registered',
-    graduateExpected: 'You graduate, as expected',
-    whereHeld: 'As registered, you graduate in {term}.',
-    whereExpected: 'As expected, you graduate in {term}.',
+    graduateHeld: 'Estimated graduation, as registered',
+    graduateExpected: 'Estimated graduation, as expected',
     registeredNow: ofTerm('Registered now', 'Registered for next term'),
     termYear: 'Term {t}, {y}',
     nothingToAdd: ofTerm('There is nothing more to add this term.', 'There is nothing more to add for next term.'),
     add: 'Add',
     addLabel: 'Add {c}',
-    online: 'online',
-    evening: 'online, evening',
+    online: 'Online',
+    evening: 'Online, evening',
     waiting: 'Waiting adds {n}',
     next: 'Next in your plan',
     countedBy: '{c} may count for this',
@@ -433,18 +391,14 @@
     ofLimit: '{n} of {limit}',
     hourWord: 'hours',
     heldHours: { REGISTERED: '{n} registered', EXPECTED_PLAN: '{n} expected', EMPTY: '{n} registered' },
-    droppedHours: '− {n} dropped',
-    addedHours: '+ {n} added',
+    droppedHours: '{n} dropped',
+    addedHours: '{n} added',
     overAdvice: 'The timetables will leave a course out.',
     fullAlready: 'The limit is {n}. You can still exchange courses within the hours you have.',
     new: 'New',
     askSeat: 'Ask for a seat',
     addAnyway: 'Add it anyway',
-    mayChange: 'may change',
-    registeredIn: 'Registered in {s}',
-    registered: 'Registered',
-    expectedIn: 'Expected in {s}',
-    expected: 'Expected',
+    section: 'Section: {s}',
     dropTag: 'You ask to drop it',
     removeLabel: 'Remove {c}',
     dropLabel: 'Ask to drop {c}',
@@ -459,18 +413,14 @@
     full: 'full',
     only: 'Only {s}',
     sectionOf: 'Section of {c}',
-    oneSection: 'Section {s}',
-    onlySection: 'The only section',
     planEmpty: 'There are no courses here yet. Add one from the list.',
 
-    askEach: 'You chose sections course by course. Pick one of these to set them all alike.',
-    each: 'Choose the section of one course',
-    eachShut: 'Hide the section choices',
     seeWeek: { REGISTERED: 'See my registered week', EXPECTED_PLAN: 'See my expected week' },
+    hideWeek: { REGISTERED: 'Hide my registered week', EXPECTED_PLAN: 'Hide my expected week' },
     startWith: 'Add a course to see timetables.',
     startWithEither: 'Add a course, or let your sections change, to see timetables.',
     mayChangeAll: 'your sections may change',
-    chosenEach: 'sections chosen course by course',
+    chosenEach: 'sections you chose',
 
     pickOne: 'Pick one to see its week.',
     stale: 'Your registration changed after these timetables were made. Show them again.',
@@ -480,10 +430,8 @@
     fewestDays: 'Fewest days',
     fewestChanges: 'Fewest changes',
     earliestEnd: 'Earliest finish',
-    comeOn: 'On campus: {days}.',
-    lastEnds: 'Last class ends {t}',
+    lastEnds: 'Ends {t}',
     sectionsStay: 'Your sections stay',
-    inEvery: 'In every timetable:',
     wider: 'More timetables may fit if your sections can change.',
     widerNone: 'A timetable may fit if your sections can change.',
     widerGo: 'Try other sections too',
@@ -491,11 +439,10 @@
     expectedWeek: 'Expected timetable',
     onlineOnly: 'Online only',
     noTimes: 'No class times',
-    graduate: 'graduating {term}',
     graduateIn: 'Graduating {term}',
     noChange: 'no change',
     fewer: 'Show fewer',
-    yourWeek: 'Your week',
+    myWeek: 'My week',
     legendNew: 'added',
     legendChanged: 'another section',
     asRegistered: 'as registered now',
@@ -513,7 +460,7 @@
     lastClass: 'Last class ends',
     whatChanges: 'What changes',
     kindAdd: 'Add',
-    kindMove: 'Change section',
+    kindMove: ['Change', ' section'],
     kindDrop: 'Drop',
     same: 'Stays the same: {list}',
     nothingRegistered: 'Nothing. This is what you are registered in now.',
@@ -574,9 +521,10 @@
     choose: 'Choose {s}',
     showAgain: 'Show them again',
 
-    graduateWith: 'With this timetable you graduate',
+    graduateWith: 'Estimated graduation with this timetable',
     thisTimetable: 'This timetable',
     estimate: 'An estimate: it assumes you pass every course and take up to 18 hours in each later term.',
+    estimateSign: 'What this estimate assumes',
     runHours: 'Hours each term',
     waitTerm: 'wait',
     runLabel: '{row}: {hours} hours, term by term.',
@@ -659,11 +607,13 @@
     ended: false,
     // Whether the timetables are on screen, if there are any; otherwise the courses are.
     folded: false,
-    // Whether the student asked to choose the section of a single course.
+    // Whether the student chooses the sections course by course.
     each: false,
     tab: 0,
     allTabs: false,
     showBlocked: false,
+    // Whether the week held now is unfolded, where it does not stand beside the courses.
+    week: false,
     open: '',
     // The courses whose other ways the student has unfolded.
     unfolded: new Set(),
@@ -684,10 +634,6 @@
   const canPlace = (code) => !refusalOf(code) && courseOf(code).status === 'ready';
   const pinOf = (code) => S.pins[code] || null;
   const choiceOf = (code) => S.choice[code] || 'keep';
-  const sectionLabel = (code, id) => {
-    const found = courseOf(code).sections.find((section) => section.id === id);
-    return found ? found.label : '';
-  };
   /* The student is asking for something a timetable could answer. */
   function hasRequest() {
     const moves = plan().held.some((row) => choiceOf(row.course_code) !== 'keep');
@@ -706,7 +652,7 @@
     if (!how.size) return '';
     return how.size > 1 || how.has('pin') ? 'each' : [...how][0];
   }
-  /* The choosers are out of the way until one is asked for or says something the question does not. */
+  /* The third answer: asked for, or true already of what was chosen before. */
   const eachForced = () => mode() === 'each' || S.added.some(pinOf);
   const eachShown = () => S.each || eachForced();
   const untouched = () => !S.added.length && plan().held.every((row) => choiceOf(row.course_code) === 'keep');
@@ -820,13 +766,32 @@
     return true;
   }
 
+  /* The registrar writes the names of the courses in capitals. As names are written they are read
+     faster and take less room: "Islamic Studies: Islamic Values and Ethics". */
+  const SMALL_WORD = /^(a|an|and|at|by|for|from|in|of|on|or|the|to|with)$/;
+  const LETTERS = /^(ai|it|[ivx]+|.*\d.*)$/;
+  function asName(name) {
+    if (!/[A-Z]/.test(name) || /[a-z]/.test(name)) return name;
+    return name.toLowerCase().replace(/[\p{L}\p{N}][\p{L}\p{N}’'-]*/gu, (word, at, all) => {
+      if (LETTERS.test(word)) return word.toUpperCase();
+      return SMALL_WORD.test(word) && at && !/[:(]\s*$/.test(all.slice(0, at)) ? word : word[0].toUpperCase() + word.slice(1);
+    });
+  }
+  function take(part) {
+    for (const [key, value] of Object.entries(part)) {
+      if (key === 'course_name') part[key] = asName(value || '');
+      else if (value && typeof value === 'object') take(value);
+    }
+    return part;
+  }
+
   async function load() {
     const reply = await request(DRAFT, { headers: { Accept: 'application/json' } });
     if (!reply.ok) {
       if (!closes(reply)) announce(T.loadFailed, true);
       return false;
     }
-    S.data = reply.body;
+    S.data = take(reply.body);
     readChoices();
     S.triedFor = '';
     S.saved = S.edits;
@@ -871,7 +836,7 @@
       S.tries = 0;
       if (S.troubled) { announce(''); tell(T.savedAgain, 'success'); }
       S.troubled = false;
-      S.data = reply.body;
+      S.data = take(reply.body);
       if (S.saved !== S.edits) return save();
       readChoices();
       render();
@@ -921,7 +886,7 @@
       else if (saved.ok) await reread(T.reread);
       return;
     }
-    S.data = reply.body;
+    S.data = take(reply.body);
     readChoices();
     S.saved = S.edits;
     S.tab = 0;
@@ -939,6 +904,8 @@
   }
 
   const calm = () => Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  /* As little as it takes for a node to be seen. */
+  const intoSight = (node) => { if (node) node.scrollIntoView({ block: 'nearest', behavior: calm() ? 'auto' : 'smooth' }); };
 
   /* The student changed something: the timetables on screen answered another question. */
   function changed(message) {
@@ -979,6 +946,105 @@
     const node = el('span', 'stp-tag', children);
     if (kindOf) node.dataset.t = kindOf;
     return node;
+  }
+
+  // ── what a name means ──────────────────────────────────────────────────
+
+  /* The page shows names, numbers and what can be done. What explains one of them stands behind the
+     sign beside it: in sight while the mouse or the keyboard is on the sign, and after a tap on it.
+     The words are in the page, hidden, and a screen reader reads them with the sign. What is seen is
+     a copy at the end of <body>: anywhere else the edge of a list would cut it off. */
+  function signOf(name, label, words) {
+    const said = el('span', '', words);
+    said.id = `stpSay-${name}`;
+    said.hidden = true;
+    const node = button('stp-i', `sign:${name}`, icon('info', 16), () => {}, label);
+    node.setAttribute('aria-describedby', said.id);
+    return [node, said];
+  }
+
+  const tip = el('div', 'stp-tip');
+  tip.hidden = true;
+  tip.setAttribute('role', 'tooltip');
+  document.body.append(tip);
+  /* The sign whose words are in sight; the one whose words were put away with Escape while the mouse
+     was on it; whether a finger is on the sign it pressed last; and the moment the mouse has to go
+     from the sign to its words. */
+  const asked = { sign: null, quiet: null, again: false, leaving: 0, place: '' };
+
+  function placeTip() {
+    const [at, own] = [asked.sign, tip].map((node) => node.getBoundingClientRect());
+    const over = at.top - own.height - 4;
+    tip.style.left = `${Math.max(8, Math.min(at.left + (at.width - own.width) / 2, document.documentElement.clientWidth - own.width - 8))}px`;
+    tip.style.top = `${over < 8 ? at.bottom + 4 : over}px`;
+  }
+  function stayTip() {
+    clearTimeout(asked.leaving);
+    asked.leaving = 0;
+  }
+  function showTip(sign) {
+    stayTip();
+    asked.quiet = null;
+    if (asked.sign === sign) return;
+    asked.sign = sign;
+    fill(tip, ...$(sign.getAttribute('aria-describedby')).cloneNode(true).childNodes);
+    tip.hidden = false;
+    placeTip();
+  }
+  function hideTip() {
+    stayTip();
+    asked.sign = null;
+    tip.hidden = true;
+  }
+  /* The page moved under it, or was drawn again. */
+  function followTip() {
+    if (!asked.sign) return;
+    const at = asked.sign.getBoundingClientRect();
+    if (at.width && at.bottom > 0 && at.top < window.innerHeight) placeTip(); else hideTip();
+  }
+
+  function listenForSigns() {
+    const signAt = ({ target }) => (target.closest ? target.closest('.stp-i') : null);
+    const leave = () => {
+      asked.quiet = null;
+      // The keyboard still on the sign keeps its words in sight.
+      if (asked.sign && asked.sign !== document.activeElement && !asked.leaving) asked.leaving = setTimeout(hideTip, 200);
+    };
+    // A mouse that moves, and not a page that moves under one at rest: Safari tells of both.
+    const placeOf = ({ clientX, clientY }) => `${clientX} ${clientY}`;
+    document.addEventListener('pointermove', (event) => {
+      if (event.pointerType === 'touch' || placeOf(event) === asked.place) return;
+      asked.place = placeOf(event);
+      const sign = signAt(event);
+      if (sign) { if (sign !== asked.quiet) showTip(sign); } else if (tip.contains(event.target)) stayTip(); else leave();
+    });
+    document.documentElement.addEventListener('pointerleave', leave);
+    document.addEventListener('pointerdown', (event) => {
+      asked.place = placeOf(event);
+      const sign = signAt(event);
+      asked.again = event.pointerType === 'touch' && sign !== null && sign === asked.sign;
+      if (!sign && !tip.contains(event.target)) hideTip();
+    });
+    document.addEventListener('click', (event) => {
+      if (!signAt(event)) return;
+      if (asked.again) hideTip(); else showTip(signAt(event));
+      asked.again = false;
+    });
+    document.addEventListener('focusin', (event) => {
+      const sign = signAt(event);
+      if (sign && sign.matches(':focus-visible')) showTip(sign);
+    });
+    document.addEventListener('focusout', (event) => { if (asked.sign && signAt(event) === asked.sign) hideTip(); });
+    // Escape puts the words away and does nothing else.
+    document.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape' || !asked.sign) return;
+      event.stopPropagation();
+      const { sign } = asked;
+      hideTip();
+      asked.quiet = sign;
+    }, true);
+    document.addEventListener('scroll', followTip, { capture: true, passive: true });
+    window.addEventListener('resize', followTip);
   }
 
   const seatsKnown = () => Boolean(space().seats_on);
@@ -1034,10 +1100,14 @@
     return course.missing_prerequisites.length ? needs(course.missing_prerequisites) : null;
   }
 
-  function row(code, marked, name, meta, actions) {
+  /* A course on one line: its code, its name, its hours and what can be done with it. Under them
+     stands only what is not so of every course. */
+  function row(code, marked, name, hours, notes, actions) {
     const item = el('li', 'stp-row',
       codeOf(code, marked),
-      el('div', 'stp-what', el('div', 'stp-n', name), el('div', 'stp-m', meta)),
+      el('div', 'stp-n', name),
+      hours === null ? null : el('span', 'stp-h', N.hours(hours)),
+      notes.flat().some(Boolean) ? el('div', 'stp-m', notes) : null,
       actions ? el('div', 'stp-acts', actions) : null);
     item.dataset.code = code;
     return item;
@@ -1059,6 +1129,7 @@
     show($('stpStepTimetables'), two, false, '2');
     $('stpStepTimetables').disabled = !options().length;
     if ($('stpStepSend')) show($('stpStepSend'), false, false, '3');
+    root.dataset.step = two ? 'timetables' : 'courses';
     $('stpCourses').hidden = two;
     $('stpGo').hidden = two;
     $('stpFound').hidden = !two;
@@ -1072,38 +1143,34 @@
     toTop(timetables ? 'stpTimetablesTitle' : 'stpCoursesTitle');
   }
 
-  /* Where the student stands before anything is changed, in a line or two. */
+  /* Where the student stands before anything is changed: the hours held, and the terms to go. */
   function renderWhere() {
     const { progress, graduation } = space();
-    const { limit, held_hours: hours } = plan();
-    const strong = (words) => el('b', '', words);
-    const lines = [say(T.where[kind()], { n: strong(N.hours(hours)) })];
-    if (!limit) lines.push(T.summerLimit);
-    else if (hours > limit) lines.push(say(T.limitPassed, { n: limit }));
-    else lines.push(hours === limit ? say(T.atLimit, { n: limit }) : say(T.canAdd, { n: strong(N.hours(limit - hours)) }));
-    if (graduation) {
-      lines.push(say(kind() === 'EXPECTED_PLAN' ? T.whereExpected : T.whereHeld,
-        { term: strong(termName(graduation.academic_year, graduation.term)) }));
-    }
-    if (!progress) lines.push(T.noPlan);
-    fill($('stpFacts'), lines.flatMap((line, i) => (i ? [' ', line] : [line])));
+    const strong = (words) => ({ n: el('b', '', words) });
+    fill($('stpFacts'), facts([
+      say(kind() === 'EXPECTED_PLAN' ? T.expectedHours : T.registeredHours, strong(N.hours(plan().held_hours))),
+      graduation ? say(T.toGraduation, strong(N.terms(graduation.terms))) : null,
+      progress ? null : T.noPlan,
+    ].filter(Boolean)));
   }
 
   // ── 1 courses ──────────────────────────────────────────────────────────
 
   const everyFull = (sections) => sections.length > 0 && sections.every((section) => section.full);
 
-  function sectionsNote({ credits, sections }) {
+  function sectionsNote({ sections }) {
     const meetings = sections.flatMap((section) => section.meetings);
     const online = meetings.length > 0 && meetings.every((meeting) => meeting.online);
     const evening = online && meetings.every((meeting) => meeting.start >= '17:00');
     const seats = sections.map((section) => section.free);
     const full = everyFull(sections);
-    return listed([N.hours(credits),
-      full ? el('span', 'stp-full', N.allFull(sections.length)) : N.sections(sections.length),
+    const said = [
+      full ? el('span', 'stp-full', N.allFull(sections.length)) : null,
       // Together, and only where each of them has a number.
-      ...(!full && seats.every((free) => typeof free === 'number') ? [N.seats(seats.reduce((sum, free) => sum + free, 0))] : []),
-      ...(online ? [evening ? T.evening : T.online] : [])]);
+      !full && seats.every((free) => typeof free === 'number') ? N.seats(seats.reduce((sum, free) => sum + free, 0)) : null,
+      online ? (evening ? T.evening : T.online) : null,
+    ].filter(Boolean);
+    return said.length ? el('span', '', listed(said)) : null;
   }
 
   function renderAvailable() {
@@ -1113,7 +1180,7 @@
     // What has a seat comes first: a course without one is in no timetable of its own accord.
     const open = [...ready.filter((course) => !everyFull(course.sections)), ...ready.filter((course) => everyFull(course.sections))];
     const shut = others.filter((course) => !open.includes(course));
-    $('stpAvailableCount').textContent = open.length ? N.courses(open.length) : '';
+    $('stpAvailableCount').textContent = String(open.length);
     fill($('stpAvailable'), open.map((course) => {
       const code = course.course_code;
       // What waiting costs says more than its place in the plan, so it stands alone.
@@ -1126,11 +1193,11 @@
       // Added, a course with no seat left ends in "no timetable fits", unless a full section is
       // then chosen. To ask for a seat comes first; to add it all the same stays possible.
       const full = need && everyFull(course.sections);
-      return row(code, false, course.course_name, [
-        el('span', '', sectionsNote(course)), tags,
+      return row(code, false, course.course_name, course.credits, [
+        sectionsNote(course), tags,
         full && need.said ? needLink(code) : null,
         full ? adding('stp-any', T.addAnyway, `${T.addAnyway}: ${code} ${course.course_name}`) : null,
-      ], full ? (need.said ? null : needLink(code, 'stp-add stp-seat', T.askSeat)) : adding('stp-add', [icon('plus', 15, 2.2), T.add], say(T.addLabel, { c: `${code} ${course.course_name}` })));
+      ], full ? (need.said ? null : needLink(code, 'stp-add stp-seat', T.askSeat)) : adding('stp-add', [icon('plus', 15, 2.2), el('span', '', T.add)], say(T.addLabel, { c: `${code} ${course.course_name}` })));
     }));
     if (!open.length) $('stpAvailable').append(el('li', 'stp-none', T.nothingToAdd));
 
@@ -1141,7 +1208,7 @@
       shut.length === 1 ? el('span', '', ltr(shut[0].course_code), ' · ', whyNot(shut[0])) : null);
     const list = $('stpBlocked');
     list.hidden = !shut.length || !S.showBlocked;
-    fill(list, list.hidden ? null : shut.map((course) => row(course.course_code, false, course.course_name,
+    fill(list, list.hidden ? null : shut.map((course) => row(course.course_code, false, course.course_name, null,
       [el('span', '', whyNot(course)), needLink(course.course_code)])));
   }
 
@@ -1190,11 +1257,6 @@
 
   function chooser(code) {
     const offered = sectionChoices(code);
-    if (!offered.length) {
-      const held = heldOf(code);
-      const single = courseOf(code).sections[0];
-      return el('span', 'stp-one', held || !single ? T.onlySection : say(T.oneSection, { s: ltr(single.label) }));
-    }
     const chosen = offered.find((item) => item.value === chosenSection(code)) || offered[0];
     const key = `section:${code}`;
     const opened = S.open === key;
@@ -1219,6 +1281,15 @@
     menu.setAttribute('aria-label', plain(say(T.sectionOf, { c: code })));
     menu.addEventListener('keydown', (event) => onMenuKey(event, menu));
     return el('div', 'stp-popw', opener, menu);
+  }
+
+  /* The section of a course and when it meets, as far as they are known, or the button that
+     chooses the section. A course with a single one has nothing to choose. */
+  function sectionOf(code, label) {
+    const place = placeOf(code);
+    if (eachShown() && sectionChoices(code).length) return [chooser(code), place];
+    const said = [label ? say(T.section, { s: ltr(label) }) : null, place].filter(Boolean);
+    return said.length ? el('span', '', listed(said)) : null;
   }
 
   function focusChoice(code) {
@@ -1248,25 +1319,18 @@
 
   function heldRow(held) {
     const code = held.course_code;
-    const words = held.registered ? [T.registeredIn, T.registered] : [T.expectedIn, T.expected];
     if (choiceOf(code) === 'drop') {
-      const item = row(code, true, el('s', '', nameOf(code)), [el('span', '', N.hours(held.credits)), tag('warn', T.dropTag)],
+      const item = row(code, true, el('s', '', nameOf(code)), held.credits, [tag('warn', T.dropTag)],
         button('stp-add', `keep:${code}`, T.undoDrop, () => undoDrop(code), say(T.undoDropLabel, { c: `${code} ${nameOf(code)}` })));
       item.dataset.dropped = 'true';
       return item;
     }
     const problem = whyShut(code);
-    return row(code, true, nameOf(code), [
-      el('span', '', N.hours(held.credits)),
-      tag('', icon('lock', 11, 2.4), el('span', '', held.section ? say(words[0], { s: ltr(held.section) }) : words[1])),
-      placeOf(code),
-      choiceOf(code) === 'any' && !eachShown() ? tag('new', icon('swap', 12, 2.2), el('span', '', T.mayChange)) : null,
+    return row(code, true, nameOf(code), held.credits, [
+      sectionOf(code, held.section),
       problem ? tag('warn', icon('warn', 12, 2.2), el('span', '', problem)) : null,
       needLink(code),
-    ], [
-      eachShown() ? chooser(code) : null,
-      button('stp-x', `drop:${code}`, icon('x', 16), () => drop(code), say(T.dropLabel, { c: `${code} ${nameOf(code)}` })),
-    ]);
+    ], button('stp-x', `drop:${code}`, icon('x', 16), () => drop(code), say(T.dropLabel, { c: `${code} ${nameOf(code)}` })));
   }
 
   function addedRow(code) {
@@ -1275,19 +1339,13 @@
     let problem = null;
     if (refused) problem = whyRefused(refused);
     else if (course.status !== 'ready') problem = whyNot(course);
-    const place = problem ? null : placeOf(code);
     // Said before the timetables are made without it. With one section its seats are said already.
-    const warning = problem || (!place && everyFull(course.sections) ? T.because.fullAll : null);
-    return row(code, true, course.course_name, [
-      el('span', '', N.hours(course.credits)),
-      problem ? null : tag('new', T.new),
-      place,
+    const warning = problem || (!placeOf(code) && everyFull(course.sections) ? T.because.fullAll : null);
+    return row(code, true, [course.course_name, problem ? null : tag('new', T.new)], course.credits, [
+      problem ? null : sectionOf(code, course.sections.length === 1 ? course.sections[0].label : ''),
       warning ? tag('warn', icon('warn', 12, 2.2), el('span', '', warning)) : null,
       needLink(code),
-    ], [
-      problem || !eachShown() ? null : chooser(code),
-      button('stp-x', `remove:${code}`, icon('x', 16), () => remove(code), say(T.removeLabel, { c: `${code} ${course.course_name}` })),
-    ]);
+    ], button('stp-x', `remove:${code}`, icon('x', 16), () => remove(code), say(T.removeLabel, { c: `${code} ${course.course_name}` })));
   }
 
   function totals() {
@@ -1304,7 +1362,7 @@
     keepFocus(() => {
       const { held, limit, cap } = plan();
       const sum = totals();
-      $('stpPlanCount').textContent = `· ${N.courses(planCourses().length)}`;
+      $('stpPlanCount').textContent = String(planCourses().length);
       const full = limit && sum.hours > limit;
       fill($('stpHours'), limit && !full
         ? [say(T.ofLimit, { n: el('b', '', String(sum.total)), limit }), ` ${T.hourWord}`]
@@ -1315,15 +1373,19 @@
       parts.stpMeterOver = sum.total - parts.stpMeterHeld - parts.stpMeterAdded;
       for (const [id, hours] of Object.entries(parts)) $(id).style.width = `${((hours / scale) * 100).toFixed(1)}%`;
 
-      const line = [say(T.heldHours[kind()], { n: sum.hours })];
-      if (sum.dropped) line.push(' ', say(T.droppedHours, { n: sum.dropped }));
-      if (sum.added) line.push(' ', say(T.addedHours, { n: sum.added }));
+      const line = facts([
+        say(T.heldHours[kind()], { n: sum.hours }),
+        sum.dropped ? say(T.droppedHours, { n: sum.dropped }) : null,
+        sum.added ? say(T.addedHours, { n: sum.added }) : null,
+      ].filter(Boolean));
       if (cap && sum.total > cap) line.push(' · ', el('strong', '', N.over(sum.total - cap)), '. ', T.overAdvice);
       else if (full) line.push(' · ', say(T.fullAlready, { n: limit }));
-      else if (limit) line.push(' · ', N.left(limit - sum.total));
+      else if (!limit) line.push(' · ', T.summerLimit);
       const note = $('stpLine');
       fill(note, line);
       note.dataset.over = String(Boolean(cap && sum.total > cap));
+      // Only what the bar above it shows as well.
+      note.dataset.shown = String(Boolean(limit && !full && !(cap && sum.total > cap)));
 
       const rows = [...S.added.map(addedRow), ...held.map(heldRow)];
       fill($('stpPlan'), rows.length ? rows : el('li', 'stp-none', T.planEmpty));
@@ -1362,35 +1424,70 @@
     $('stpAsIs').setAttribute('aria-disabled', String(S.busy));
     show.hidden = asIs && !hasRequest();
     fill($('stpGoTitle'), asIs ? T.expectedBar : [N.courses(planCourses().length), ' · ', hoursOf(totals().total)]);
+    $('stpGoTitle').classList.toggle('stp-far', !asIs);
     fill($('stpGoHelp'), S.busy && asIs ? T.building : goHelp());
   }
 
-  /* One question for all the registered courses, and a way to answer it for one of them. */
+  /* One question for all the registered courses, with three answers. Who has none that could change
+     is not asked. Where a course to be added has several sections, the third answer is then all
+     there is: a box to tick. */
   function renderAsk() {
     const how = mode();
-    $('stpAsk').hidden = !how;
-    for (const radio of $('stpAsk').querySelectorAll('input')) radio.checked = radio.value === how;
-    $('stpAskNote').hidden = how !== 'each';
-    $('stpAskNote').textContent = T.askEach;
-    const each = $('stpEach');
-    each.hidden = eachForced() || !planCourses().some((code) => sectionChoices(code).length);
-    each.setAttribute('aria-expanded', String(S.each));
-    fill(each, icon('next', 14), el('b', '', S.each ? T.eachShut : T.each));
+    const ask = $('stpAsk');
+    ask.hidden = !planCourses().some((code) => sectionChoices(code).length);
+    ask.querySelector('legend').hidden = !how;
+    const answers = [...ask.querySelectorAll('input')];
+    answers.at(-1).type = how ? 'radio' : 'checkbox';
+    for (const input of answers) {
+      input.closest('.stp-way2').hidden = !how && input.value !== 'each';
+      input.checked = input.value === (eachShown() ? 'each' : how);
+    }
   }
 
-  function setMode(value) {
-    const codes = movable();
-    for (const code of codes) fixSection(code, value);
+  /* One answer for all the registered courses. */
+  function setAll(value) {
+    for (const code of movable()) fixSection(code, value);
     // For one to be dropped too, if its drop is taken back.
     for (const row of plan().held) if (choiceOf(row.course_code) === 'drop') S.before[row.course_code] = value;
     S.each = false;
-    changed(T.modeSet[value]);
+  }
+
+  /* The third answer changes nothing yet: it brings the buttons that choose, and them into sight.
+     With the others no section stays chosen for a single course, a course to be added included. */
+  function setMode(value) {
+    if (value === 'each') {
+      S.each = true;
+      renderAsk();
+      renderPlan();
+      fit();
+      intoSight($('stpPlan').querySelector('.stp-sec'));
+      return;
+    }
+    const [asked, said] = [JSON.stringify(choices()), mode() ? T.modeSet[value] : T.anySection];
+    setAll(value);
+    for (const code of S.added) delete S.pins[code];
+    // After a look at the third answer and back nothing else is asked for: the timetables stay.
+    if (JSON.stringify(choices()) === asked) render(); else changed(said);
+  }
+
+  /* An answer changes what is asked for, so the arrow keys only go to it, and a press of Space or
+     Enter gives it. Else the way to the third answer would lead through the second, and one key
+     could undo the sections chosen by hand. */
+  function onAskKey(event) {
+    if (event.target.type !== 'radio' || event.altKey || event.ctrlKey || event.metaKey) return;
+    const step = { ArrowDown: 1, ArrowUp: 2, [AR ? 'ArrowLeft' : 'ArrowRight']: 1, [AR ? 'ArrowRight' : 'ArrowLeft']: 2 }[event.key];
+    if (event.key === 'Enter') event.target.click();
+    if (!step) return;
+    event.preventDefault();
+    const answers = [...$('stpAsk').querySelectorAll('input')];
+    answers[(answers.indexOf(event.target) + step) % answers.length].focus();
   }
 
   /* The way out where the kept sections leave little room, or none. */
   function tryWider() {
     if (S.busy || S.ended) return;
-    setMode('any');
+    setAll('any');
+    changed(T.modeSet.any);
     // The button went with what stood there.
     $('stpShow').focus({ preventScroll: true });
     showTimetables();
@@ -1402,7 +1499,7 @@
   }
 
   function renderCourses() {
-    $('stpSeats').hidden = !space().catalog.some((course) => course.sections.length);
+    $('stpSeatsSign').hidden = !space().catalog.some((course) => course.sections.length);
     fill($('stpSeats'), seatsKnown() ? dayOfSeats(T.seatsOn) : T.seats);
     renderWhere();
     renderAvailable();
@@ -1444,20 +1541,6 @@
   const nameOfOption = (option) => (asItIs(option) ? heldName() : weekName(option.days_on_campus, classesOf(option)));
   const movedIn = (option) => option.courses.filter((course) => course.change === 'moved').map((course) => course.course_code);
 
-  /* The working days, the ones spent on campus filled in. Read out, it is one sentence. */
-  function daysOf(classes) {
-    const there = (day) => classes.filter((item) => item.day === day);
-    const on = window.PlanWeek.DAYS.filter((day) => there(day).some((item) => !item.online));
-    const shown = window.PlanWeek.DAYS.filter((day) => window.PlanWeek.WEEKDAYS.includes(day) || on.includes(day));
-    const strip = el('span', 'stp-days', shown.map((day) => {
-      const node = el('i', '', AR ? DAY.short[day].replace(/^ال/, '') : DAY.short[day]);
-      if (on.includes(day)) node.dataset.on = 'true';
-      return node;
-    }));
-    strip.setAttribute('aria-hidden', 'true');
-    return [strip, on.length ? el('span', 'sr-only', say(T.comeOn, { days: on.map((day) => DAY.long[day]).join(T.comma) })) : null];
-  }
-
   /* The one timetable that is better than all the others in something, by its place, or -1. Only
      those that leave out the fewest courses compete: a week is not lighter for lacking a course. */
   function onlyBest(value) {
@@ -1468,7 +1551,7 @@
     return known.length > 1 && known.filter((score) => score === best).length === 1 ? scores.indexOf(best) : -1;
   }
 
-  /* What is the same in all of them is said once, under the cards. */
+  /* What is the same in all of them is on no card: it stands beside the week of the chosen one. */
   function alike() {
     const all = options();
     const one = (value) => all.length > 1 && all.every((option) => value(option) === value(all[0]));
@@ -1478,15 +1561,15 @@
     };
   }
 
-  function graduates(option, sentence = T.graduate) {
-    if (!option.graduation) return [];
+  function graduates(option) {
     const moved = delta(option);
     const words = moved === null ? null : el('b', '', deltaWords(moved));
     if (words) words.dataset.r = moved < 0 ? 'sooner' : moved > 0 ? 'later' : 'same';
-    return [say(sentence, { term: termName(option.graduation.academic_year, option.graduation.term) }), words].filter(Boolean);
+    return [say(T.graduateIn, { term: termName(option.graduation.academic_year, option.graduation.term) }), words].filter(Boolean);
   }
 
-  /* What a card says, before anything is said to tell two of them apart. */
+  /* What a card says, before anything is said to tell two of them apart: what the choice between
+     them turns on. The days and the hours of a class are in the week, and only there. */
   function cardFacts(option, same) {
     const moved = movedIn(option);
     const { left_out: missing } = option;
@@ -1498,53 +1581,48 @@
       facts: [
         option.latest_end ? say(T.lastEnds, { t: ltr(option.latest_end) }) : null,
         !plan().held.length || asItIs(option) ? null
-          : moved.length ? [N.moves(moved.length), moved.length === 1 ? [': ', ltr(moved[0])] : null] : T.sectionsStay,
+          : moved.length ? N.moves(moved.length) : T.sectionsStay,
         same.hours ? null : N.hours(option.credit_hours),
-        same.end || !option.graduation ? null : facts(graduates(option, T.graduateIn)),
+        ...(same.end || !option.graduation ? [] : graduates(option)),
       ].filter(Boolean),
     };
   }
 
-  /* Two cards may never read the same. Those that would say which section of which course they
-     have: as few courses as it takes to know this one from the others like it. */
+  /* Two cards may never read the same. Those that would name a section only they have: as few
+     courses as it takes to know this one from the others like it. */
   function apart(faces) {
     const all = options();
-    const place = (option, course) => plain([course.course_code, ' ', course.section, ' ',
-      when(option.meetings.filter((meeting) => meeting.course_code === course.course_code), LANG)]);
-    const read = faces.map((face, i) => plain([face.name, face.missing, face.facts, all[i].meetings
-      .filter((meeting) => !meeting.online).map((meeting) => meeting.day).sort().filter((day, at, days) => days.indexOf(day) === at)]));
-    return all.map((option, i) => {
-      let others = all.filter((_, j) => j !== i && read[j] === read[i])
-        .map((other) => new Set(other.courses.map((course) => place(other, course))));
-      const own = option.courses.map((course) => ({ course, words: place(option, course) }));
+    const sections = all.map((option) => option.courses.map((course) => `${course.course_code} ${course.section}`.trim()));
+    const read = faces.map((face) => plain([face.name, face.missing, face.facts]));
+    return sections.map((own, i) => {
+      let others = sections.filter((_, j) => j !== i && read[j] === read[i]);
       const said = [];
       while (others.length) {
-        const rest = own.filter((item) => !said.includes(item));
-        const shared = (item) => others.filter((set) => set.has(item.words)).length;
-        const next = rest.reduce((best, item) => (!best || shared(item) < shared(best) ? item : best), null);
+        const shared = (section) => others.filter((other) => other.includes(section)).length;
+        const next = own.filter((section) => !said.includes(section))
+          .reduce((best, section) => (best && shared(best) <= shared(section) ? best : section), '');
         if (!next || shared(next) === others.length) break;
         said.push(next);
-        others = others.filter((set) => set.has(next.words));
+        others = others.filter((other) => other.includes(next));
       }
-      return said.map(({ course }) => [el('b', '', ltr(`${course.course_code} ${course.section}`.trim())), ' ',
-        when(option.meetings.filter((meeting) => meeting.course_code === course.course_code), LANG)]);
+      return said.map((section) => el('b', '', ltr(section)));
     });
   }
 
-  function cardOf(value, { name, sign, tags, classes, words, differs }) {
+  function cardOf(value, { name, sign, tags, words }) {
     const chosen = S.tab === value;
     const node = button('stp-card', `tab:${value}`, [
       el('span', 'stp-card-n', el('span', '', name), sign, tags),
-      daysOf(classes),
-      words.map((line) => el('span', 'stp-card-x', line)),
-      (differs || []).map((line) => el('span', 'stp-card-d', line)),
+      words.length ? el('span', 'stp-card-x', facts(words)) : null,
     ], () => selectTab(value));
     node.id = `stpTab-${value}`;
     node.setAttribute('role', 'tab');
     node.setAttribute('aria-selected', String(chosen));
     node.setAttribute('aria-controls', 'stpPane');
     node.tabIndex = chosen ? 0 : -1;
-    node.hidden = !S.allTabs && typeof value === 'number' && value >= FIRST_TABS;
+    // Kept back behind their number, but where all of them fit (fit).
+    if (typeof value === 'number' && value >= FIRST_TABS) node.dataset.late = 'true';
+    node.hidden = Boolean(node.dataset.late) && !S.allTabs;
     return node;
   }
 
@@ -1553,7 +1631,6 @@
     const more = $('stpMore');
     const two = comparing();
     tabs.hidden = !two;
-    $('stpUnder').hidden = true;
     $('stpWider').hidden = !two || mode() !== 'keep';
     fill($('stpWider'), $('stpWider').hidden ? null : [el('p', '', T.wider), widerButton('cards')]);
     if (!two) { fill(tabs); more.hidden = true; return; }
@@ -1561,7 +1638,7 @@
     const all = options();
     const same = alike();
     const faces = all.map((option) => cardFacts(option, same));
-    const lines = apart(faces);
+    const sections = apart(faces);
     const best = [
       [onlyBest((option) => option.days_on_campus), T.fewestDays],
       [plan().held.length ? onlyBest((option) => movedIn(option).length) : -1, T.fewestChanges],
@@ -1576,42 +1653,130 @@
           praise ? tag('', praise[1]) : null,
           faces[i].missing ? tag('warn', el('span', '', faces[i].missing)) : null,
         ],
-        classes: classesOf(option), words: faces[i].facts, differs: lines[i],
+        words: [...faces[i].facts, ...sections[i]],
       });
     });
     if (plan().held.length && !all.some(asItIs)) {
       // The held week stands after the first three, so it is in sight however many there are.
       const week = plan().held_week;
-      const { graduation } = space();
       nodes.splice(FIRST_TABS, 0, cardOf(HELD, {
-        name: heldName(), sign: kind() === 'REGISTERED' ? icon('lock', 14, 2.2) : null, classes: heldClasses(),
-        words: [
-          facts([weekName(week.days_on_campus, heldClasses()), N.hours(plan().held_hours)]),
-          week.latest_end ? say(T.lastEnds, { t: ltr(week.latest_end) }) : null,
-          graduation ? say(T.graduateIn, { term: termName(graduation.academic_year, graduation.term) }) : null,
-        ].filter(Boolean),
+        name: heldName(), sign: kind() === 'REGISTERED' ? icon('lock', 14, 2.2) : null,
+        words: [weekName(week.days_on_campus, heldClasses()), week.latest_end ? say(T.lastEnds, { t: ltr(week.latest_end) }) : null].filter(Boolean),
       }));
     }
     keepFocus(() => fill(tabs, nodes));
 
     const extra = all.length - FIRST_TABS;
-    const shared = [
-      same.hours && all.every((option) => !option.left_out.length) ? N.courses(all[0].courses.length) : null,
-      same.hours ? N.hours(all[0].credit_hours) : null,
-      ...(same.end ? graduates(all[0]) : []),
-    ].filter(Boolean);
-    fill($('stpAlike'), shared.length ? [T.inEvery, ' ', facts(shared)] : null);
     more.hidden = extra <= 0;
     more.setAttribute('aria-expanded', String(S.allTabs));
     more.textContent = S.allTabs ? T.fewer : N.more(Math.max(extra, 1));
-    $('stpUnder').hidden = !shared.length && more.hidden;
+  }
+
+  // ── the room there is ──────────────────────────────────────────────────
+
+  /* On a computer the parts of a step stand beside each other, each as high as the window leaves it.
+     The styles say whether the page has the room for that (--stp-beside); anywhere else the parts
+     follow one another down the page. */
+  const beside = () => getComputedStyle(root).getPropertyValue('--stp-beside').trim() === '1';
+  const tooLong = (node) => node.scrollHeight > node.clientHeight + 1;
+  /* What is drawn there has small letters in boxes of a set height. A reader whose browser draws no
+     letters as small, or sets them further apart, gets the page that runs on, where nothing is cut.
+     Ten letters tell: as they were drawn for, they are 66 pixels wide and 12 high. */
+  const lettersFit = () => $('stpLetters').offsetWidth <= 70 && $('stpLetters').offsetHeight <= 13;
+  /* What scrolls alone is reached with the keyboard too, in every browser. */
+  const alone = (list) => beside() && tooLong(list);
+  function reachAll() {
+    for (const list of $('stpPane').querySelectorAll('.stp-side, .stp-drawn')) {
+      if (alone(list)) list.tabIndex = 0; else list.removeAttribute('tabindex');
+    }
+  }
+
+  /* How much higher the page would have to be: for all that stands in it, and for each list that
+     scrolls to show a few lines at once. */
+  function lacking() {
+    const few = 6 * parseFloat(getComputedStyle(document.documentElement).fontSize);
+    const lists = [...root.querySelectorAll('#stpLists, #stpTabs, .stp-side, .stp-drawn')].filter((list) => list.getClientRects().length);
+    return Math.max(root.scrollHeight - root.clientHeight, ...lists.map((list) => Math.min(list.scrollHeight, few) - list.clientHeight));
+  }
+
+  /* A notice, a refusal or a request that waits takes its height from the work under it. Where the
+     window has too little for both, the courses that fit nowhere scroll alone, and in a window that
+     is lower still the page is as high as it must be and scrolls. */
+  function fitPage() {
+    const main = root.closest('main');
+    const down = main.scrollTop;
+    delete root.dataset.low;
+    root.style.removeProperty('--stp-high');
+    if (beside()) {
+      if (lacking() > 1) root.dataset.low = 'true';
+      const more = lacking();
+      if (more > 1) root.style.setProperty('--stp-high', `${Math.ceil(root.clientHeight + more)}px`);
+      // Without its height for a moment, the page had nothing to be scrolled by.
+      if (down) main.scrollTop = down;
+    }
+    // The answer to a build is given the keyboard (toTop), so it never goes without a tabindex.
+    $('stpOutcome').tabIndex = alone($('stpOutcome')) ? 0 : -1;
+  }
+
+  /* The courses of step 1 stand closer where they would not all be in sight otherwise. Those that
+     cannot be added are not counted: to unfold them moves nothing above them. */
+  function fitLists() {
+    const lists = $('stpLists');
+    lists.removeAttribute('data-tight');
+    const end = Math.max(...[...lists.children].map((part) => part.offsetTop + part.offsetHeight)) - $('stpBlocked').offsetHeight;
+    lists.toggleAttribute('data-tight', beside() && end > lists.clientHeight + 1);
+  }
+
+  /* What only measuring can tell. It is asked again whenever the page's size changes. */
+  function fit() {
+    if (!S.data) return;
+    root.toggleAttribute('data-flow', !lettersFit());
+    if (!comparing()) showWeek();
+    fitPage();
+    followTip();
+    if (!comparing()) { fitLists(); reachAll(); return; }
+    const [tabs, more, pane] = ['stpTabs', 'stpMore', 'stpPane'].map($);
+    const wide = beside();
+    tabs.setAttribute('aria-orientation', wide ? 'vertical' : 'horizontal');
+    // The timetables kept back behind their number are in sight too, where all of them have room
+    // without its button. For that question it only steps aside: hidden, it would lose the keyboard.
+    const late = [...tabs.children].filter((node) => node.dataset.late);
+    const show = (all) => late.forEach((node) => { node.hidden = !all; });
+    more.dataset.aside = 'true';
+    show(true);
+    const every = wide && !tooLong(tabs);
+    delete more.dataset.aside;
+    const chosen = $(`stpTab-${S.tab}`);
+    if (every && document.activeElement === more) chosen.focus({ preventScroll: true });
+    more.hidden = every || !late.length;
+    if (!every) show(S.allTabs);
+    // What stands beside the week, in less room where it is too long: its facts run on, and then
+    // the hours of a change go, if the week says them and the list has room for all the rest.
+    const side = pane.querySelector('.stp-side');
+    delete side.dataset.tight;
+    if (wide && tooLong(side)) side.dataset.tight = 'facts';
+    if (wide && tooLong(side) && window.PlanWeek.saysEnds(pane)) {
+      side.dataset.tight = 'hours';
+      if (tooLong(side)) side.dataset.tight = 'facts';
+    }
+    reachAll();
+    if (!wide) return;
+    // The chosen one is in sight in a list that scrolls. Only the list moves, never the page.
+    const [card, list] = [chosen, tabs].map((node) => node.getBoundingClientRect());
+    tabs.scrollTop += Math.min(0, card.top - list.top - 3) + Math.max(0, card.bottom - list.bottom + 3);
   }
 
   function selectTab(value) {
     S.tab = value;
+    // One that was kept back stays in sight in a smaller window too.
+    if (typeof value === 'number' && value >= FIRST_TABS) S.allTabs = true;
+    showTab();
+  }
+  function showTab() {
     renderTabs();
     renderPane();
     renderBar();
+    fit();
   }
 
   function onTabKey(event) {
@@ -1629,7 +1794,8 @@
   }
 
   function kindTag(name, sign, words) {
-    const node = el('span', 'stp-kd', icon(sign, 13, 2.4), words);
+    const [short, rest] = [words].flat();
+    const node = el('span', 'stp-kd', icon(sign, 13, 2.4), el('span', '', short, rest ? el('span', 'stp-kd-x', rest) : null));
     node.dataset.kd = name;
     return node;
   }
@@ -1819,7 +1985,7 @@
   const opens = () => window.PlanWeek.opens([...heldClasses(), ...options().flatMap(classesOf)]);
 
   function weekOf(option) {
-    const host = el('div');
+    const host = el('div', 'stp-drawn');
     const classes = option ? classesOf(option) : heldClasses();
     const marks = { new: T.legendNew, chg: T.legendChanged, own: ownWords() };
     window.PlanWeek.render(host, classes, { language: LANG, own: marks.own, opens: opens() });
@@ -1828,7 +1994,7 @@
       untimed.length ? el('p', 'wk-note', el('span', '', say(T.untimed, { list: joined(untimed.map((code) => ltr(code))) }))) : null,
       ...window.PlanWeek.clashes(classes).map(([a, b]) => el('p', 'wk-note', icon('warn', 14), el('span', '', say(T.overlap, { a: ltr(a), b: ltr(b) })))),
     ];
-    return el('section', 'wk', el('div', 'wk-lg', el('h3', '', T.yourWeek), window.PlanWeek.key(marks, LANG, classes)), host, notes);
+    return el('section', 'wk', el('div', 'wk-lg', el('h3', '', T.myWeek), window.PlanWeek.key(marks, LANG, classes)), host, notes);
   }
 
   function graduationOf(option) {
@@ -1857,18 +2023,20 @@
     });
     const run = el('div', 'stp-run', el('span', 'stp-run-k', T.runHours), heads,
       rows.map(([label, forecast, name]) => [el('span', 'stp-run-l', label), cell(forecast.by_term, name)]));
-    run.style.setProperty('--stp-terms', String(terms.length));
     run.dataset.long = String(terms.length > SHORT_RUN);
     const wrap = el('div', 'stp-runw', run);
     wrap.setAttribute('role', 'img');
     wrap.setAttribute('aria-label', rows.map(([label, forecast]) =>
       plain(say(T.runLabel, { row: label, hours: forecast.by_term.map((term) => term.credits).join(T.comma) }))).join(' '));
     const moved = option ? delta(option) : null;
-    return el('section', 'stp-grad',
-      el('div', '', el('span', 'stp-grad-t', option ? T.graduateWith : (kind() === 'EXPECTED_PLAN' ? T.graduateExpected : T.graduateHeld)),
+    const strip = el('section', 'stp-grad',
+      el('div', '', el('span', 'stp-grad-t', option ? T.graduateWith : (kind() === 'EXPECTED_PLAN' ? T.graduateExpected : T.graduateHeld),
+        signOf('estimate', T.estimateSign, T.estimate)),
         el('span', 'stp-grad-v', termName(shown.academic_year, shown.term)),
         moved === null ? null : tag(moved < 0 ? 'ok' : moved > 0 ? 'warn' : '', deltaWords(moved))),
-      wrap, el('p', 'stp-grad-n', T.estimate));
+      wrap);
+    strip.style.setProperty('--stp-terms', String(terms.length));
+    return strip;
   }
 
   /* The changes as plain text, for the person who will make them. Codes stay left to right. */
@@ -1906,6 +2074,7 @@
       const pane = $('stpPane');
       pane.querySelectorAll('textarea').forEach((old) => old.remove());
       pane.append(area);
+      fit();
       area.focus();
       area.select();
       tell(T.copyFailed, 'info');
@@ -1940,13 +2109,13 @@
       count('added') ? N.toAdd(count('added')) : null,
       count('moved') ? N.toMove(count('moved')) : null,
       option.dropped.length ? N.toDrop(option.dropped.length) : null,
-      hoursOf(option.credit_hours),
     ].filter(Boolean);
     const { shut } = sendingOf(option);
     return [
       el('div', 'stp-bar-t', el('strong', '', icon(clear ? 'check' : 'info', 18, 2.4), el('span', '', nameOfOption(option))),
         // No clash is promised only where the times of every class are known.
-        el('p', '', facts(parts), clear ? el('span', 'stp-clear', ' · ', T.noClash) : null),
+        el('p', '', facts(parts), el('span', 'stp-far', parts.length ? ' · ' : '', hoursOf(option.credit_hours),
+          clear ? el('span', 'stp-clear', ' · ', T.noClash) : null)),
         pending() ? el('p', '', anotherLater(), requestLink(pending().url)) : null,
         shut.length ? el('p', '', T.notAsItIs) : null),
       button('stp-link stp-see', 'see', T.seeIt, () => $('stpPane').scrollIntoView({ block: 'start', behavior: calm() ? 'auto' : 'smooth' })),
@@ -2158,14 +2327,24 @@
     sendButton();
   }
 
-  /* The week as it is now, folded away while the courses are chosen. */
+  /* The week as it is now: beside the courses on a computer, and folded away under them anywhere
+     else, until it is asked for. */
   function weekNow() {
-    const summary = el('summary', '', T.seeWeek[kind()] || T.seeWeek.REGISTERED);
-    summary.dataset.key = 'week';
-    const fold = el('details', 'stp-now', summary, el('div', 'stp-body', weekOf(null), side(null)));
-    fold.open = S.unfolded.has('week');
-    fold.addEventListener('toggle', () => { if (fold.open) S.unfolded.add('week'); else S.unfolded.delete('week'); });
-    return fold;
+    const week = el('div', '', weekOf(null));
+    week.id = 'stpWeek';
+    const fold = button('stp-fold stp-now', 'week', null, () => { S.week = !S.week; fit(); });
+    fold.setAttribute('aria-controls', week.id);
+    return [fold, week];
+  }
+  function showWeek() {
+    const week = $('stpWeek');
+    if (!week) return;
+    const fold = week.previousElementSibling;
+    fold.hidden = beside();
+    week.hidden = !fold.hidden && !S.week;
+    fold.setAttribute('aria-expanded', String(S.week));
+    const words = S.week ? T.hideWeek : T.seeWeek;
+    fill(fold, icon('next', 14), el('b', '', words[kind()] || words.REGISTERED));
   }
 
   function renderPane() {
@@ -2207,8 +2386,8 @@
       // section the student chose for the course, and another one may do.
       const known = Array.isArray(ways) && (ways.length > 0 || !pinOf(code));
       const advice = refused || known ? null : reasonFor(T.advice, why, code);
-      return [el('p', 'stp-why', say(T.inNone, { c: ltr(code) }), ' ', reason || T.whyNone.together, advice ? [' ', advice] : null),
-        waysIn('above', code, ways), refused ? null : seatWays('above', course, why), needLink(code)];
+      return el('div', 'stp-case', el('p', 'stp-why', say(T.inNone, { c: ltr(code) }), ' ', reason || T.whyNone.together, advice ? [' ', advice] : null),
+        waysIn('above', code, ways), refused ? null : seatWays('above', course, why), needLink(code));
     });
     const box = $('stpOutcome');
     const message = outcome();
@@ -2227,9 +2406,7 @@
     if (found) $('stpTimetablesTitle').textContent = N.fit(found).replace(/\.$/, '');
     $('stpTimetablesNote').textContent = found > 1 ? T.pickOne : '';
     renderOutcome();
-    renderTabs();
-    renderPane();
-    renderBar();
+    showTab();
   }
 
   function render() {
@@ -2350,17 +2527,21 @@
   $('stpEdit').addEventListener('click', () => goTo(false));
   $('stpStepCourses').addEventListener('click', () => goTo(false));
   $('stpStepTimetables').addEventListener('click', () => { if (options().length) goTo(true); });
-  for (const radio of $('stpAsk').querySelectorAll('input')) {
-    radio.addEventListener('change', () => { if (radio.checked && !S.busy) setMode(radio.value); });
+  for (const input of $('stpAsk').querySelectorAll('input')) {
+    input.addEventListener('change', () => { if (!S.busy) setMode(input.checked ? input.value : 'any'); });
+    input.addEventListener('keydown', onAskKey);
   }
-  $('stpEach').addEventListener('click', () => { S.each = !S.each; S.open = ''; renderAsk(); renderPlan(); });
-  $('stpBlockedToggle').addEventListener('click', () => { S.showBlocked = !S.showBlocked; renderAvailable(); });
+  $('stpBlockedToggle').addEventListener('click', () => {
+    S.showBlocked = !S.showBlocked;
+    renderAvailable();
+    // They unfold at the end of what is on screen: the first few are seen without looking for them.
+    const { children } = $('stpBlocked');
+    intoSight(children[Math.min(3, children.length) - 1]);
+  });
   $('stpMore').addEventListener('click', () => {
     S.allTabs = !S.allTabs;
     if (!S.allTabs && typeof S.tab === 'number' && S.tab >= FIRST_TABS) S.tab = 0;
-    renderTabs();
-    renderPane();
-    renderBar();
+    showTab();
   });
   $('stpTabs').addEventListener('keydown', onTabKey);
   if ($('stpSend')) {
@@ -2389,6 +2570,17 @@
     if ($('stpSend')) { Object.assign(sendBox, { busy: false, over: false }); closeBox(); }
     load();
   });
+
+  listenForSigns();
+
+  // The window changes, and the letters the page is waiting for come: both change what fits.
+  if (window.ResizeObserver) {
+    const sizes = new ResizeObserver(fit);
+    [root, $('stpNotice'), $('stpRequest'), $('stpOutcome')].forEach((node) => sizes.observe(node));
+  }
+  if (document.fonts) document.fonts.ready.then(fit);
+  // What the student unfolds can be more than its list has room for.
+  root.addEventListener('toggle', reachAll, true);
 
   load();
 })();

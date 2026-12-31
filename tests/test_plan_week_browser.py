@@ -32,6 +32,15 @@ PAGE = """<!doctype html><html lang="{language}" dir="{direction}"><head><meta c
 WIDTHS = (1100, 760, 740, 674, 632, 570, 550, 360, 344, 338, 322, 318, 290, 288, 282, 259)
 #: A small one stands beside another, or alone on a phone.
 SMALL_WIDTHS = (420, 340, 314, 308, 294, 288)
+#: A place of a set height, which the week fills: beside the timetables in the window of a computer,
+#: from the smallest to the largest, and narrower and lower still.
+PLACES = [
+    (width, height)
+    for width in (364, 366, 371, 400, 440, 474, 505, 540, 600, 700, 814, 900, 1100, 1240)
+    for height in (296, 359, 430, 520, 640, 765, 900)
+]
+#: From this height on the week of a long day needs no scrolling.
+HIGH_ENOUGH = 520
 
 
 def _class(code, day, start, end, kind=None, *, section="M28", online=False, room="172GBCL001"):
@@ -83,6 +92,30 @@ DRAW = """(weeks) => document.body.replaceChildren(...weeks.map(([width, classes
     { language: document.documentElement.lang, ...options });
   return host;
 }))"""
+
+FILL = """(places) => document.body.replaceChildren(...places.map(([width, height, classes]) => {
+  const place = document.createElement('div');
+  place.className = 'place';
+  place.style.cssText = `container: wk-room / size; inline-size: ${width}px; block-size: ${height}px; margin-block-end: 24px`;
+  const [frame, key, host] = ['section', 'div', 'div'].map((name) => document.createElement(name));
+  frame.className = 'wk';
+  key.className = 'wk-lg';
+  key.append(Object.assign(document.createElement('h3'), { textContent: 'Your week' }),
+    ...PlanWeek.key({ new: 'added', chg: 'another section', own: 'as registered now' }, document.documentElement.lang, classes));
+  PlanWeek.render(host, classes.map((item, i) => ({ ...item, hue: i % 10 + 1 })), { language: document.documentElement.lang });
+  frame.append(key, host);
+  place.append(frame);
+  document.body.append(place);
+  return place;
+}))"""
+#: Of each place: what of the week is out of sight, whether anything but the drawing scrolls, and
+#: how high an hour is.
+FILLED = """() => [...document.querySelectorAll('.place')].map((place) => {
+  const drawing = place.querySelector('.wk-grid').parentElement;
+  const [eight, nine] = [...place.querySelectorAll('.wk-hl')].map((node) => node.getBoundingClientRect().top);
+  return { size: [place.clientWidth, place.clientHeight], kept: drawing.scrollHeight - drawing.clientHeight,
+    aside: drawing.scrollWidth - drawing.clientWidth, over: place.scrollHeight - place.clientHeight, hour: nine - eight };
+})"""
 
 UNREADABLE = (
     "() => {"
@@ -176,6 +209,27 @@ def test_every_class_is_whole_at_every_width(open_page, language, wide):
     found = page.evaluate(WEEK_FAULTS)
     assert found["weeks"] == len(weeks)
     assert found["faults"] == [], json.dumps(found["faults"], ensure_ascii=False, indent=1)
+
+
+@pytest.mark.parametrize("wide", [False, True], ids=["fonts", "wide-fonts"])
+@pytest.mark.parametrize("language", ["en", "ar"])
+def test_a_week_fills_a_place_of_any_size_and_every_class_is_whole(open_page, language, wide):
+    page = open_page(language, wide=wide)
+    places = [[width, height, WEEK] for width, height in PLACES]
+    places += [[width, height, CLASH] for width in (814, 1100) for height in (300, 640)]
+    places += [[width, height, SEVEN] for width in (700, 900, 1240) for height in (430, 765)]
+    page.evaluate(FILL, places)
+    page.evaluate("() => document.fonts.ready")
+    found = page.evaluate(WEEK_FAULTS)
+    assert found["weeks"] == len(places)
+    assert found["faults"] == [], json.dumps(found["faults"], ensure_ascii=False, indent=1)
+    filled = page.evaluate(FILLED)
+    assert [one for one in filled if one["over"] > 0 or one["aside"] > 0] == []
+    high = [one for one in filled if one["size"][1] >= HIGH_ENOUGH]
+    assert [one for one in high if one["kept"] > 0] == []
+    # The hours take the height there is: a higher place draws them larger.
+    hours = {tuple(one["size"]): one["hour"] for one in filled[: len(PLACES)]}
+    assert 19 < hours[814, 359] < hours[814, 520] < hours[814, 765] < hours[814, 900] <= 121
 
 
 @pytest.mark.parametrize("theme", ["light", "dark"])

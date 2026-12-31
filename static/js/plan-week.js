@@ -15,6 +15,7 @@
  *   PlanWeek.when(meetings, language)         -> nodes: "Mon, Wed 10:30–11:45 · Thu 10:45–12:25"
  *   PlanWeek.clashes(classes)                 -> [[code, code], …], each pair once
  *   PlanWeek.opens(classes)                   -> when the first of them on campus starts, in minutes
+ *   PlanWeek.saysEnds(root)                   -> whether each class that changes says when it ends
  * All nodes are built with createElement; nothing here writes HTML text.
  *
  * Where a server's week has a key, the words stand in the frame: data-marks='{"new": "added", …}'
@@ -384,6 +385,14 @@
     return week;
   }
 
+  /* Whether each class that is new or in another section says when it ends, as it is drawn now. A
+     narrow day has room for the beginning of its classes only: the end is on a line of its own under
+     it, out of sight. */
+  const saysEnds = (root) => [...root.querySelectorAll('.wk-b:is([data-kind="new"], [data-kind="chg"]) > .wk-b3')].every((time) => {
+    const end = time.querySelector('bdi > :last-child').getBoundingClientRect();
+    return end.width > 0 && (end.top + end.bottom) / 2 < time.getBoundingClientRect().bottom;
+  });
+
   /* Each week the server put in the page, in place of its lines. One without a readable time
      stays the lines it is. So does one that cannot be drawn, and the others are drawn. */
   function draw(root) {
@@ -405,6 +414,6 @@
     }
   }
 
-  global.PlanWeek = { WEEKDAYS, DAYS, el, icon, ltr, swatch, key, when, clashes, opens, render, draw, text: textFor };
+  global.PlanWeek = { WEEKDAYS, DAYS, el, icon, ltr, swatch, key, when, clashes, opens, saysEnds, render, draw, text: textFor };
   draw(document);
 })(typeof window !== 'undefined' ? window : this);
