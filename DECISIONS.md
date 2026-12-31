@@ -414,7 +414,8 @@
 ## ADR-022: The forecast plans university and free electives in either main term
 - **Decision:** In the simulated terms of `student_graduation`, a GSE or FE row may be planned in
   any main term from its own on. It takes only the hours that the courses tied to a term leave
-  free. A programme elective keeps the odd or even term of the plan, like a required course. In
+  free. A programme elective keeps the odd or even term of the plan, like a required course
+  (counted, not by its number: ADR-026). In
   `elective_row_filling`, a registered GS course is counted for a University Elective row and any
   other course that the department does not list for a Free Elective row, before either takes the
   other kind. A course of another college is counted for a programme elective only where the
@@ -535,3 +536,19 @@
   makes an S-number. A section that was taken off the boards comes back with the next run while the
   plan still counts it, now under its own name: to leave it out, lower the planned number of its
   course.
+
+## ADR-026: The forecast counts programme electives in each half of the year, not by their number
+- **Decision:** In the simulated terms of `student_graduation`, a term takes at most as many
+  programme electives as the plan has in the odd or the even half of the year, whichever of them are
+  still open. The recommender plans the term first; the electives it left out for their number come
+  after it, in the hours that are left. Required courses keep their own term (ADR-022).
+- **Status:** Accepted
+- **Date:** 2026-12-31
+- **Rationale:** The owner's rule is that a programme elective is taken in the odd or even term of
+  the plan. The number of an open row does not tell that term, because the registrar posts every
+  elective under the first open row. IS463, taken in an odd term, fills IS1 of term 8. IS2 of term 9
+  stayed open and waited for the next odd term, and a student already taking the elective of that
+  half was told to take "IS2" instead, to finish a term sooner.
+- **Consequences:** 20 of 3,914 registered students are shown a graduation one term sooner, and
+  nobody a later one; an exact search confirms every date. The recommender is untouched (ADR-022):
+  the lists of suggested courses still go by the number.

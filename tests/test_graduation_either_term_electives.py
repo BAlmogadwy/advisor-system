@@ -1,9 +1,14 @@
-"""GSE and FE rows are planned in either main term, in the hours a term has left.
+"""Elective rows are planned in the hours a term has left: GSE and FE rows in either main
+term, programme electives up to the number the plan has in that half of the year.
 
 OWNER, 2026-12-27: "GSE and FE but not program electives". The forecast planned every
 elective row only in the odd or even term of the plan. Of the 1,901 GSE and FE
 registrations of 1448/1, 344 were in the other term, and 160 of 3,965 students were
 shown a later finish than the rule gives.
+
+A programme elective kept its term by the NUMBER of its row, and the registrar posts every
+elective under the first open row: one taken in an odd term fills the row of an even one. 20
+students were shown a later finish for it (2026-12-31).
 
 The student joined in 1446, so 1448/1 is plan term 5 and the first simulated term is
 plan term 6.
@@ -13,7 +18,7 @@ from __future__ import annotations
 
 import pytest
 
-from core.models import Course, Prerequisite, ProgrammeRequirement, Student
+from core.models import Course, Prerequisite, ProgrammeRequirement, Student, StudentCourse
 from core.services.student_graduation import REGISTERED_TIMETABLE, build_graduation_report
 
 pytestmark = pytest.mark.django_db
@@ -55,6 +60,12 @@ def _row(code: str, kind: str, *, term: int, hours: int = 2) -> None:
     )
 
 
+def _pass(code: str) -> None:
+    StudentCourse.objects.create(
+        student_id=SID, course=Course.objects.get(course_code=code), status="passed"
+    )
+
+
 def _planned() -> list[list[str]]:
     report = build_graduation_report(SID, YEAR, TERM, planning_baseline_kind=REGISTERED_TIMETABLE)
     assert report["simulation_completed"] is True
@@ -78,6 +89,53 @@ def test_a_programme_elective_or_required_course_keeps_the_term_of_the_plan(kind
     assert _planned() == [[], ["EL1"]]
 
 
+def test_a_programme_elective_left_under_the_number_of_the_other_half_is_not_held_back() -> None:
+    """The plan has an elective in an even term, PE1, and one in an odd term, PE2. One was taken
+    and posted under PE1, the first open row, whichever term it was. The next term is even: the
+    department has its elective of that half for the student, called PE2 or not."""
+    _row("PE1", PROGRAM, term=4, hours=3)
+    _row("PE2", PROGRAM, term=5, hours=3)
+    _pass("PE1")
+
+    assert _planned() == [["PE2"]]
+
+
+def test_a_term_takes_no_more_programme_electives_than_the_plan_has_in_its_half() -> None:
+    _row("PE1", PROGRAM, term=4, hours=3)
+    _row("PE2", PROGRAM, term=5, hours=3)
+    _row("PE3", PROGRAM, term=5, hours=3)
+
+    # One in the even term, and two in the odd one.
+    assert _planned() == [["PE1"], ["PE2", "PE3"]]
+
+    _pass("PE1")
+    assert _planned() == [["PE2"], ["PE3"]]
+
+
+def test_a_programme_elective_of_either_number_waits_for_its_own_term() -> None:
+    """PE2 is due in plan term 7. The even term before it has a place, and it is not taken."""
+    _row("PE1", PROGRAM, term=4, hours=3)
+    _row("PE2", PROGRAM, term=7, hours=3)
+    _pass("PE1")
+
+    assert _planned() == [[], ["PE2"]]
+
+
+def test_the_place_of_a_half_goes_to_a_programme_elective_before_a_gse() -> None:
+    """15 hours of courses leave 3. The GSE can wait for any term, the elective for few."""
+    for number in range(1, 6):
+        _row(f"MA60{number}", MANDATORY, term=6, hours=3)
+    _row("PE1", PROGRAM, term=4, hours=3)
+    _row("PE2", PROGRAM, term=5, hours=3)
+    _row("GSE1", UNIVERSITY, term=4)
+    _pass("PE1")
+
+    first, second = _planned()
+
+    assert first[-1] == "PE2"
+    assert second == ["GSE1"]
+
+
 @pytest.mark.parametrize("kind", [UNIVERSITY, FREE])
 def test_a_university_or_free_elective_is_never_planned_before_its_own_term(kind: str) -> None:
     _row("EL1", kind, term=7)
@@ -94,6 +152,17 @@ def test_it_gives_way_to_a_required_course_whatever_term_it_is_due(due: int) -> 
     _row("GSE1", UNIVERSITY, term=due)
 
     assert _planned() == [courses, ["GSE1"]]
+
+
+def test_a_programme_elective_of_the_other_half_gives_way_to_a_required_course() -> None:
+    courses = [f"MA60{number}" for number in range(1, 7)]
+    for code in courses:
+        _row(code, MANDATORY, term=6, hours=3)
+    _row("PE1", PROGRAM, term=4, hours=3)
+    _row("PE2", PROGRAM, term=5, hours=3)
+    _pass("PE1")
+
+    assert _planned() == [courses, ["PE2"]]
 
 
 def test_the_row_due_first_takes_the_hours_that_are_left() -> None:
@@ -158,6 +227,7 @@ def test_the_report_states_the_rule() -> None:
     report = build_graduation_report(SID, YEAR, TERM, planning_baseline_kind=REGISTERED_TIMETABLE)
 
     assert [line for line in report["simulation_assumptions"] if "either main term" in line] == [
-        "University and free electives can be taken in either main term; programme electives "
-        "and required courses in the odd or even term of the plan."
+        "University and free electives can be taken in either main term; required courses in "
+        "the odd or even term of the plan, and in each of the two no more programme electives "
+        "than the plan has there."
     ]

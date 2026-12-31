@@ -7,8 +7,9 @@ registrar timetable instead (for example, "based on my current timetable" or a
 drop-course what-if).  Courses in that selected planning baseline are assumed passed
 first; each later recommendation is only added to the simulated passed set after
 that simulated term. No ``StudentCourse`` or timetable record is ever changed.
-University and free electives (GSE, FE) are planned apart from the recommender's
-choice, in either main term and in the hours it leaves free.
+Electives are planned beside the recommender's choice, in the hours it leaves free:
+university and free electives (GSE, FE) in either main term, and programme electives
+up to the number the plan has in that half of the year.
 
 This is a planning scenario, not an official graduation date. It assumes every
 planning-baseline and simulated course is passed on the first attempt, uses an
@@ -215,15 +216,16 @@ def _projects_required_in_next_term(
 def _is_either_term_row(row: dict) -> bool:
     """A GSE or FE row: the university runs these courses in both main terms.
 
-    OWNER, 2026-12-27: "GSE and FE but not program electives". A programme
-    elective keeps the odd or even term of the plan, like a required course.
+    OWNER, 2026-12-27: "GSE and FE but not program electives". Those keep the odd or
+    even term of the plan (``_leftover_electives``).
     """
     return is_university_elective_row(row.get("type")) or is_free_elective_row(row.get("type"))
 
 
-def _either_term_electives(
+def _leftover_electives(
     *,
-    candidates: set[str],
+    selected: list[str],
+    outstanding: set[str],
     programme_term: int,
     room: int,
     simulated_passed: set[str],
@@ -231,22 +233,48 @@ def _either_term_electives(
     prerequisite_map: dict[str, list[str]],
     plan_rows: dict[str, dict],
 ) -> list[str]:
-    """The due GSE and FE rows that fit in the hours a simulated term has left.
+    """The due elective rows that fit in the hours a simulated term has left.
 
     LEFTOVER HOURS ONLY, in every term. The recommender plans the term first, with
     the courses that keep the odd or even term of the plan. A row that can wait one
     term must not push out a course that would then wait two. A row is never
     planned before its own term.
+
+    PROGRAMME ELECTIVES ARE COUNTED, NOT NAMED. The plan says how many a half of the
+    year has (IS: two in the even terms, one in the odd), and a term takes no more of
+    them than that. Which row is left says little. The registrar posts every elective
+    under the first open row, so an elective of the odd term fills IS1, a row of the
+    even one, and leaves IS2 open. Planned by its number, IS2 waited for the next odd
+    term, though the student had already taken the elective of that half (2026-12-31).
+
+    GSE and FE rows come after them, in either main term.
     """
+
+    def of_the_programme(code: str) -> bool:
+        return bool(plan_rows[code].get("elective_slot"))
+
+    def due(code: str) -> int:
+        return int(plan_rows[code].get("term") or 0)
+
+    in_this_half = [
+        code
+        for code in plan_rows
+        if of_the_programme(code) and (due(code) - programme_term) % 2 == 0
+    ]
+    more = len(in_this_half) - sum(1 for code in selected if of_the_programme(code))
     chosen: list[str] = []
-    due = sorted(
-        (int(plan_rows[code].get("term") or 0), code)
-        for code in candidates
-        if _is_either_term_row(plan_rows[code])
-    )
-    for row_term, code in due:
+    for code in sorted(
+        (
+            code
+            for code in outstanding - set(selected)
+            if of_the_programme(code) or _is_either_term_row(plan_rows[code])
+        ),
+        key=lambda code: (not of_the_programme(code), due(code), code),
+    ):
         credits = int(plan_rows[code].get("credits") or 0)
-        if row_term > programme_term or credits > room:
+        if due(code) > programme_term or credits > room:
+            continue
+        if of_the_programme(code) and more <= 0:
             continue
         if not evaluate_prerequisites(
             prerequisite_map.get(code, []),
@@ -258,6 +286,7 @@ def _either_term_electives(
             continue
         chosen.append(code)
         room -= credits
+        more -= of_the_programme(code)
     return chosen
 
 
@@ -449,8 +478,9 @@ def _simulate_future_terms(
         selected = required_projects + [
             code for code in recommended if code in outstanding and code not in required_project_set
         ]
-        selected += _either_term_electives(
-            candidates=outstanding - set(selected),
+        selected += _leftover_electives(
+            selected=selected,
+            outstanding=outstanding,
             programme_term=plan_student_term + 1,
             room=int(max_credits_per_term)
             - sum(int(plan_rows[code].get("credits") or 0) for code in selected),
@@ -1296,8 +1326,9 @@ def build_graduation_report(
             "All planning-baseline and simulated courses are passed on the first attempt.",
             f"Every simulated main term uses a maximum of {cap} credits.",
             "Elective placeholders remain plan requirements; no concrete elective is invented.",
-            "University and free electives can be taken in either main term; programme electives "
-            "and required courses in the odd or even term of the plan.",
+            "University and free electives can be taken in either main term; required courses in "
+            "the odd or even term of the plan, and in each of the two no more programme electives "
+            "than the plan has there.",
             *(
                 [
                     "A planning-baseline course outside the plan is counted for an open "
