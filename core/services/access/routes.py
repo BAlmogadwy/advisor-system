@@ -232,6 +232,7 @@ ROUTES: dict[str, Route] = {
     # The signature is one of its parts: the page asks for letters.sign too.
     "training_settings_save": _post(can.TRAINING_SETTINGS, in_view=True),
     "training_settings_letter": _read(can.EXTENSIONS_VIEW, in_view=True),
+    "training_settings_draft": _post(can.TRAINING_SETTINGS, in_view=True),
     "training_example": _read(can.EXTENSIONS_VIEW, in_view=True),
     "training_letters": _read(can.TRAINING_VIEW, in_view=True),
     "training_letters_approve": _post(can.TRAINING_HANDLE, in_view=True),
