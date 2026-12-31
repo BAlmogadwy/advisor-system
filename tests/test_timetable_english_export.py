@@ -1,10 +1,8 @@
 """Continuous English lectures remain visible in every exported timetable."""
 
-from types import SimpleNamespace
-
 import pytest
 from openpyxl import Workbook, load_workbook
-from openpyxl.styles import Font
+from openpyxl.styles import Font, PatternFill
 
 from core.models import (
     DeliveryBoard,
@@ -17,28 +15,47 @@ from core.models import (
 from core.services.timetable_autoplace import DEFAULT_SLOTS
 from core.services.timetable_export import (
     DrawnClass,
+    Week,
     _english_lecture,
-    _merge_english_spans,
+    draw_day,
     export_scenario_xlsx,
+    lecture_line,
+    week_periods,
 )
 
 
-def _placement(code="ENG101", start="09:00", end="12:00"):
-    return SimpleNamespace(
-        term_section=SimpleNamespace(course_code=code, course_key=code, course_number=code),
-        start_time=start,
-        end_time=end,
+def _placement(code="ENG101", start="09:00", end="12:00", number=1):
+    section = TermSection(
+        id=number, course_code=code, course_key=code, course_number=code, section="S1"
     )
+    return SectionPlacement(term_section=section, day="SUN", start_time=start, end_time=end)
+
+
+def _sunday(*placements):
+    """A sheet whose second row is a Sunday with these classes."""
+    week = Week()
+    for placement in placements:
+        label = f"{placement.term_section.course_code} S1"
+        lecture = lecture_line(placement)
+        week.add(placement, DrawnClass(placement, label + lecture, bool(lecture)), label)
+    table = week_periods(DEFAULT_SLOTS, placements).table(week.days.values())
+    fill = {name: PatternFill("solid", start_color=name) for name in ("F4CCCC", "D4E6F1")}
+    ws = Workbook().active
+    draw_day(
+        ws,
+        2,
+        table,
+        week.days["SUN"],
+        Font(size=9),
+        fill_of=lambda one: fill["D4E6F1"],
+        clash_fill=fill["F4CCCC"],
+    )
+    return ws
 
 
 def test_english_span_keeps_conflicting_cell_text_and_exact_times():
-    ws = Workbook().active
-    drawn = [
-        DrawnClass(_placement(), 0, "ENG101 S1"),
-        DrawnClass(_placement("AI301", "10:30", "11:45"), 1, "AI301 S1"),
-    ]
-    _merge_english_spans(ws, 2, DEFAULT_SLOTS, drawn, Font(size=9))
-    assert "B2:D2" in {str(span) for span in ws.merged_cells.ranges}
+    ws = _sunday(_placement(), _placement("AI301", "10:30", "11:45", number=2))
+    assert [str(span) for span in ws.merged_cells.ranges] == ["B2:C2"]
     assert str(ws["B2"].value) == (
         "ENG101 S1\n09:00–12:00 · continuous lecture · No room required\n---\nAI301 S1\n10:30-11:45"
     )
@@ -47,12 +64,13 @@ def test_english_span_keeps_conflicting_cell_text_and_exact_times():
 
 
 def test_ordinary_long_meetings_do_not_become_english_lectures():
-    ws = Workbook().active
-    lab = DrawnClass(_placement("AI301"), 0, "AI301 Lab")
-    _merge_english_spans(ws, 2, DEFAULT_SLOTS, [lab], Font(size=9))
-    assert not ws.merged_cells.ranges
+    ws = _sunday(_placement("AI301"))
+    assert [str(span) for span in ws.merged_cells.ranges] == ["B2:C2"]
+    assert str(ws["B2"].value) == "AI301 S1\n09:00-12:00"
+    assert ws["B2"].fill.fgColor.rgb.endswith("D4E6F1")
     assert not _english_lecture(_placement("ENG103"))
     assert _english_lecture(_placement("ENG102"))
+    assert lecture_line(_placement("ENG102", end="11:00")) == ""
 
 
 @pytest.mark.django_db

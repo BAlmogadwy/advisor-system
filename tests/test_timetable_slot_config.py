@@ -472,7 +472,8 @@ def test_the_pages_get_the_effective_columns(http) -> None:
 
 
 @pytest.mark.django_db
-def test_an_off_grid_lecture_is_listed_under_the_grid_not_a_failed_export(monkeypatch) -> None:
+def test_an_off_grid_lecture_has_its_own_column_not_a_failed_export(monkeypatch) -> None:
+    from tests.student_groups_support import weeks
     from tests.test_per_plan_export_grouping import _course, _export, _row, _seat
     from tests.test_per_plan_export_grouping import _scenario as export_scenario
 
@@ -492,22 +493,21 @@ def test_an_off_grid_lecture_is_listed_under_the_grid_not_a_failed_export(monkey
     )
     _seat(monkeypatch, {sections["S1"]: _row(AI2=20), off: _row(AI2=20)})
 
-    sheet = _export(scenario)["AI2"]["Term 2"]
-    notes = [
-        cell.value
-        for row in sheet.iter_rows(min_col=1, max_col=1)
-        for cell in row
-        if isinstance(cell.value, str)
-        and cell.value.startswith("Outside this timetable's time slots")
-    ]
-    assert notes and "CS112 S2" in notes[0] and "Monday 18:30-19:45" in notes[0]
+    drawn = weeks(_export(scenario)["AI2"]["Term 2"])
+    assert [
+        (day, week.columns[number - 1])
+        for week in drawn
+        for (day, number), cell in week.cells.items()
+        if "CS112 S2" in cell.value
+    ] == [("Monday", "18:30-19:45")]
 
 
 @pytest.mark.django_db
-def test_the_main_export_lists_an_off_grid_lecture_under_its_grid() -> None:
+def test_the_main_export_gives_an_off_grid_lecture_its_own_column() -> None:
     from openpyxl import load_workbook
 
     from core.services.timetable_export import export_scenario_xlsx
+    from tests.student_groups_support import weeks
 
     scenario = _scenario()
     board = _board(scenario)
@@ -515,19 +515,15 @@ def test_the_main_export_lists_an_off_grid_lecture_under_its_grid() -> None:
     _place(board, "CS112", "S2", "MON", "18:30", "19:45")
     path = export_scenario_xlsx(scenario.id)
     try:
-        notes = [
-            cell.value
-            for sheet in load_workbook(path).worksheets
-            for row in sheet.iter_rows(min_col=1, max_col=1)
-            for cell in row
-            if isinstance(cell.value, str)
-            and cell.value.startswith("Outside this timetable's time slots")
-        ]
+        drawn = weeks(load_workbook(path)[f"Term {board.nominal_term}"])
     finally:
-        import os
-
-        os.unlink(path)
-    assert notes and "CS112 S2 Monday 18:30-19:45" in notes[0]
+        path.unlink()
+    assert [
+        (day, week.columns[number - 1])
+        for week in drawn
+        for (day, number), cell in week.cells.items()
+        if "CS112 S2" in cell.value
+    ] == [("Monday", "18:30-19:45")]
 
 
 def test_the_grid_rule_matches_the_shared_case_table() -> None:

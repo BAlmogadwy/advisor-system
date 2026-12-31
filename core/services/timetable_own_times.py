@@ -19,8 +19,8 @@ undoing that move gives it its own time again.
 
 What the column is for:
 
-- the pages and the Excel files draw the class in it, with its real time on it,
-  and not in the "Off grid" list;
+- the pages draw the class in it, with its real time on it, and not in the "Off
+  grid" list. The Excel files draw it by its real time (ADR-026);
 - a move starts from it, and a blocked cell or an evening window is found by it;
 - :func:`put_back_unlocked`: an optimiser run starts by putting every own time
   that no lock keeps back in its column, so the engines get the board they would

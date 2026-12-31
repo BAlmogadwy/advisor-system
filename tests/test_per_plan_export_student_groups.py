@@ -33,7 +33,8 @@ def _fill(cell) -> str:
 
 def _box_fills(sheet, course: str) -> set[str]:
     """The colours of ``course`` in the groups' boxes (the course list is further right)."""
-    found = {_fill(row[9]) for row in sheet.iter_rows() if row[9].value == course}
+    at = 2 + len(weeks(sheet)[0].columns)  # after the week and a gap
+    found = {_fill(row[at]) for row in sheet.iter_rows() if row[at].value == course}
     assert found, course
     return found
 
@@ -113,9 +114,18 @@ def test_a_week_and_its_box_are_side_by_side_before_the_course_list() -> None:
     fx, _made = _term_2()
     sheet = export(fx.scenario)["AI2"]["Term 2"]
     [title] = [c for row in sheet.iter_rows() for c in row if c.value == "AI2 Level 2-2"]
-    # The box's title is level with the week's slot numbers, after a gap.
-    assert [cell.value for cell in sheet[title.row][1:8]] == [1, 2, 3, 4, 5, 6, 7]
-    assert title.column == 10
+    # The box's title is level with the numbers of the week's columns, after a gap.
+    periods = weeks(sheet)[1].columns
+    assert periods == [
+        "09:00-10:15",
+        "10:30-11:45",
+        "13:00-14:15",
+        "14:30-15:45",
+        "16:00-17:15",
+        "19:30-21:10",
+    ]
+    assert [cell.value for cell in sheet[title.row][1:8]] == [1, 2, 3, 4, 5, 6, None]
+    assert title.column == 1 + len(periods) + 2
     [course_list] = [cell for cell in sheet[1] if cell.value == "Course"]
     assert course_list.column == title.column + 5
     assert set(_sidebar_status(sheet)) >= set(COURSES)
@@ -181,38 +191,46 @@ def test_a_term_with_no_regular_student_says_so() -> None:
         ("Monday", 1): "STAT103 S1\nAI2: 0 of 0",
     }
     [course_list] = [cell for cell in sheet[1] if cell.value == "Course"]
-    assert course_list.column == 10  # no boxes to make room for
+    assert course_list.column == 1 + len(week.columns) + 2  # no boxes to make room for
 
 
 # ── ES2: the cells ───────────────────────────────────────────────────────────
 
 
-def test_an_evening_class_is_in_the_last_column_with_its_time() -> None:
+def test_an_evening_class_has_a_column_of_its_own_at_the_end_of_the_day() -> None:
     """The department draws GS104 there; the 09:00 column would be wrong and
     would look like a clash with the class that is really there."""
     fx, _made = _term_2()
     first = weeks(export(fx.scenario)["AI2"]["Term 2"])[0]
+    assert first.columns[-1] == "19:30-21:10"
     assert first.text() == {
         ("Sunday", 1): "CS112 S1",
         ("Tuesday", 1): "CS112 S1",
         ("Monday", 1): "STAT103 S1",
         ("Wednesday", 1): "STAT103 S1",
-        ("Monday", 7): "GS104 S1\n19:30-21:10",
+        ("Monday", 6): "GS104 S1",
     }
     assert PINK not in {_fill(cell) for cell in first.cells.values()}
     assert len({_fill(cell) for cell in first.cells.values()}) == 3  # one colour a course
 
 
-def test_a_class_is_in_the_column_it_shares_most_minutes_with() -> None:
+def test_a_class_is_in_the_period_it_shares_most_minutes_with_or_in_its_own_column() -> None:
     fx = GroupScenario(2, programs=("AI2",))
     fx.course(2, "CS112", {"S1": "SUN 10:00-11:40, MON 08:00-08:50, TUE 12:10-12:50"})
     fx.plan("AI2", 2, "CS112")
     fx.students("AI2", 2, 4, "CS112")
     [week] = weeks(export(fx.scenario)["AI2"]["Term 2"])
+    assert week.columns[:5] == [
+        "08:00-08:50",
+        "09:00-10:15",
+        "10:30-11:45",
+        "12:10-12:50",
+        "13:00-14:15",
+    ]
     assert week.text() == {
-        ("Sunday", 2): "CS112 S1\n10:00-11:40",
-        ("Monday", 1): "CS112 S1\n08:00-08:50",
-        ("Tuesday", 3): "CS112 S1\n12:10-12:50",  # between 10:50-12:05 and 13:00-14:15
+        ("Sunday", 3): "CS112 S1\n10:00-11:40",
+        ("Monday", 1): "CS112 S1",
+        ("Tuesday", 4): "CS112 S1",
     }
 
 
@@ -231,7 +249,7 @@ def test_two_classes_at_the_same_time_are_pink_and_named() -> None:
     assert pink == {("Sunday", 1), ("Sunday", 2)}
 
 
-def test_two_classes_in_one_cell_at_different_times_are_no_clash() -> None:
+def test_two_evening_classes_after_each_other_are_in_two_columns() -> None:
     fx = GroupScenario(2, programs=("AI2",))
     fx.course(2, "GS104", {"S1": "SUN 17:40-19:20"})
     fx.course(2, "GS112", {"S1": "SUN 19:30-21:10"})
@@ -239,13 +257,24 @@ def test_two_classes_in_one_cell_at_different_times_are_no_clash() -> None:
     fx.students("AI2", 2, 4, "GS104", "GS112")
     sheet = export(fx.scenario)["AI2"]["Term 2"]
     [week] = weeks(sheet)
-    assert week.text() == {
-        ("Sunday", 7): "GS104 S1\n17:40-19:20\n---\nGS112 S1\n19:30-21:10",
-    }
-    [cell] = week.cells.values()
-    assert _fill(cell) != PINK
+    assert week.columns[-2:] == ["17:40-19:20", "19:30-21:10"]
+    assert week.text() == {("Sunday", 6): "GS104 S1", ("Sunday", 7): "GS112 S1"}
+    assert PINK not in {_fill(cell) for cell in week.cells.values()}
     assert not [line for line in lines(sheet) if "same time" in line]
-    assert sheet.row_dimensions[cell.row].height >= 5 * 12  # tall enough for its text
+
+
+def test_the_classes_of_one_cell_are_apart_in_a_row_tall_enough() -> None:
+    fx = GroupScenario(2, programs=("AI2",))
+    fx.course(2, "CS163", {"S1": "SUN 09:00-10:15"})
+    fx.course(2, "STAT103", {"S1": "SUN 09:00-10:40"})
+    fx.plan("AI2", 2, "CS163", "STAT103")
+    fx.students("AI2", 2, 4, "CS163", "STAT103")
+    sheet = export(fx.scenario)["AI2"]["Term 2"]
+    [week] = weeks(sheet)
+    assert week.text() == {("Sunday", 1): "CS163 S1\n---\nSTAT103 S1\n09:00-10:40"}
+    [cell] = week.cells.values()
+    assert _fill(cell) == PINK
+    assert sheet.row_dimensions[cell.row].height >= 4 * 12
 
 
 def test_a_section_on_another_terms_board_says_which() -> None:
@@ -290,10 +319,10 @@ def test_english_spans_the_columns_it_covers() -> None:
     lecture = "ENG102 S1\n09:00–12:00 · continuous lecture · No room required"
     assert week.text() == {
         **{(day, 1): lecture for day in ("Sunday", "Monday", "Wednesday", "Thursday")},
-        ("Sunday", 4): "CS112 S1",
+        ("Sunday", 3): "CS112 S1",
     }
     row = week.cells["Sunday", 1].row
-    assert f"B{row}:D{row}" in {str(merged) for merged in sheet.merged_cells.ranges}
+    assert f"B{row}:C{row}" in {str(merged) for merged in sheet.merged_cells.ranges}
 
 
 def test_a_cell_names_the_teacher_then_the_room(monkeypatch) -> None:
@@ -349,7 +378,7 @@ def test_the_programmes_other_sections_follow_with_their_count(monkeypatch) -> N
     groups are what the regular students need, not who is seated."""
     fx, made = _term_2()
     more = {}
-    for label, time in (("S4", "THU 09:00-10:15"), ("S5", "THU 10:30-11:45")):
+    for label, time in (("S4", "THU 17:30-18:45"), ("S5", "THU 10:30-11:45")):
         more[label] = TermSection.objects.create(
             scenario=fx.scenario,
             course_code="CS112",
@@ -378,7 +407,10 @@ def test_the_programmes_other_sections_follow_with_their_count(monkeypatch) -> N
     assert first.text()["Sunday", 1] == "CS112 S1"
     assert second.text()["Sunday", 2] == "CS112 S2"
     assert other.heading == "Other sections for AI2"
-    assert other.text() == {("Thursday", 1): "CS112 S4\nAI2: 3 of 5"}
+    # Every week of the sheet has the columns that any of them needs.
+    assert first.columns == second.columns == other.columns
+    assert other.columns[-2:] == ["17:30-18:45", "19:30-21:10"]
+    assert other.text() == {("Thursday", 6): "CS112 S4\nAI2: 3 of 5"}
     assert lines(sheet)[-2:] == [
         "Other sections for AI2",
         "In no AI2 group. Each cell counts the AI2 students seated there, of all seated.",

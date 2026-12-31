@@ -8,7 +8,9 @@ per-plan Excel the way a person reads it: week by week, box by box.
 from __future__ import annotations
 
 import io
+import re
 import zipfile
+from itertools import takewhile
 from pathlib import Path
 from typing import NamedTuple
 
@@ -31,6 +33,7 @@ from core.models import (
 from core.services.timetable_per_plan_export import export_scenario_per_plan
 
 DAY_NAMES = ("Sunday", "Monday", "Tuesday", "Wednesday", "Thursday")
+_TIME = re.compile(r"\d\d:\d\d-\d\d:\d\d")
 
 
 class GroupScenario:
@@ -209,9 +212,11 @@ def export(scenario: TimetableScenario, search: str | None = None) -> dict:
 
 class Week(NamedTuple):
     """One drawn week: its heading (that of the block for the later weeks of the
-    other sections) and its filled cells by ``(day, slot number)``."""
+    other sections), the times of its columns, and its filled cells by
+    ``(day, column number)``."""
 
     heading: str
+    columns: list[str]
     cells: dict[tuple[str, int], object]
 
     def text(self) -> dict[tuple[str, int], str]:
@@ -225,20 +230,22 @@ class Week(NamedTuple):
         }
 
 
-def weeks(ws, slots: int = 7) -> list[Week]:
+def weeks(ws) -> list[Week]:
     """The sheet's weeks, top to bottom."""
     out: list[Week] = []
     heading = ""
-    for row in ws.iter_rows(max_col=1 + slots):
+    for row in ws.iter_rows():
         first = row[0].value
         if isinstance(first, str) and (" Level " in first or first.startswith("Other sections")):
             heading = first
-        if row[1].value in (1, "1") and first is None:
-            out.append(Week(heading, {}))
+        if first is None and _TIME.fullmatch(str(row[1].value)):
+            times = takewhile(_TIME.fullmatch, (str(cell.value) for cell in row[1:]))
+            out.append(Week(heading, list(times), {}))
         if first in DAY_NAMES:
-            for number, cell in enumerate(row[1:], start=1):
+            week = out[-1]
+            for number, cell in enumerate(row[1 : 1 + len(week.columns)], start=1):
                 if isinstance(cell.value, str) and cell.value:
-                    out[-1].cells[first, number] = cell
+                    week.cells[first, number] = cell
     return out
 
 

@@ -7,14 +7,12 @@ this module only draws them.
 
 How to read a week:
 
-* A class is in the column it shares most minutes with, or else the nearest one:
-  an evening online class is in the last column, where the department draws it.
-  One that starts a few minutes off its regular slot stays in that slot's column.
-  Its own time is printed in red when it is not the column's.
+* A column is one period of the day (:mod:`timetable_export_periods`); every week
+  of the sheet has the same ones. A class whose time is not its column's prints its
+  own in red, and so does every class of a cell that covers several columns, as a
+  three-hour English lecture's does.
 * Classes that meet at the same time are pink wherever they are drawn, and named
-  in red under the week. Two classes in one cell at different times stay white.
-* A three-hour English lecture is one cell across every slot it covers; every
-  class in that cell prints its own time.
+  in red under the week.
 * "(on T8)" says the section is on another term's board.
 * A class on a day the week has no row for is listed in red under it.
 
@@ -27,7 +25,6 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
-from itertools import combinations
 from typing import Any
 
 from openpyxl.cell.rich_text import CellRichText, TextBlock
@@ -36,19 +33,20 @@ from openpyxl.styles import Alignment, Font
 from openpyxl.utils import get_column_letter
 
 from core.models import SectionPlacement, TermSectionMeeting
-from core.services.instructor_availability import day_index, to_hhmm, to_minutes
+from core.services.instructor_availability import to_hhmm
 from core.services.natural_order import natural_key
 from core.services.timetable_export import (
+    LECTURE_HEIGHT,
     OFF_GRID,
     TEACHER_TBD,
+    Week,
     _line_count,
-    _merge_english_spans,
-    english_columns,
+    lecture_line,
     meeting_room,
-    off_grid_text,
     own_time,
+    span_text,
 )
-from core.services.timetable_own_times import grid_times
+from core.services.timetable_export_periods import Cell, Periods
 from core.services.timetable_per_plan_export import (
     DAY_NAMES,
     _course_code_from_key,
@@ -80,25 +78,13 @@ MIN_DAY_HEIGHT = 30
 
 @dataclass(frozen=True)
 class _Class:
-    """One meeting as a week draws it."""
+    """What the cell of one meeting says."""
 
     placement: SectionPlacement
     course_key: str
-    day: int
-    start: int
-    end: int
-    column: int  # the slot it is drawn in
     text: str
-    time: str  # its own time, "" when it is the column's
+    says_time: bool  # the text holds its time
     moved: bool  # on another term's board
-
-    def meets_during(self, other: _Class) -> bool:
-        return (
-            self.placement.term_section_id != other.placement.term_section_id
-            and self.day == other.day
-            and self.start < other.end
-            and other.start < self.end
-        )
 
 
 def _day_code(row: SectionPlacement | TermSectionMeeting) -> str:
@@ -120,7 +106,7 @@ class GroupSheet:
     ws: Any
     program: str
     term_num: int
-    slots: list[dict]
+    periods: Periods
     plan: GroupPlan
     level: LevelGroups | None
     shown: frozenset[int]
@@ -139,11 +125,6 @@ class GroupSheet:
         self.by_section: dict[int, list[SectionPlacement]] = defaultdict(list)
         for placement in self.placements:
             self.by_section[placement.term_section_id].append(placement)
-        self.slot_times = [
-            (to_minutes(slot["start"]) or 0, to_minutes(slot["end"]) or 0) for slot in self.slots
-        ]
-        self.last_col = 1 + len(self.slots)
-        self.box_col = self.last_col + 2
         # Each section's own meeting rows, for its teacher and rooms.
         self.meetings: dict[int, list[TermSectionMeeting]] = defaultdict(list)
         for meeting in TermSectionMeeting.objects.filter(
@@ -151,36 +132,44 @@ class GroupSheet:
         ).order_by("id"):
             self.meetings[meeting.term_section_id].append(meeting)
 
+        # The weeks to draw: the groups', then the other sections'.
+        self.groups = [
+            (group, self._week_of(c.section_id for c in group.courses if c.section_id is not None))
+            for group in (self.level.groups if self.level else ())
+            if any(map(self._shows, group.courses))
+        ]
+        self.others = [self._week_of(sections, counted=True) for sections in self._packed()]
+        weeks = [week for _group, week in self.groups] + self.others
+        # The boxes and the side list stand beside every week, after its last column.
+        self.table = self.periods.table(day for week in weeks for day in week.days.values())
+        self.last_col = 1 + len(self.table.columns)
+        self.box_col = self.last_col + 2
+
     # ── the sheet ────────────────────────────────────────────────────────────
 
     def draw(self) -> int:
         """Draw the sheet; the column its sidebar starts at."""
-        groups = [
-            group
-            for group in (self.level.groups if self.level else ())
-            if any(map(self._shows, group.courses))
-        ]
         row = self._title(1)
-        for index, group in enumerate(groups):
+        for index, (group, week) in enumerate(self.groups):
             if index:
                 row += 1
             name = f"{self.program} Level {self.term_num}-{group.number}"
             row = self._heading(row, f"{name} — {_count(group.students, 'regular student')}")
             after_box = self._box(row, name, group)
-            row = self._week(row, [c.section_id for c in group.courses if c.section_id is not None])
+            row = self._week(row, week)
             clashes = self._clash_note(group)
             if clashes:
                 row = self._line(row, clashes, italic=True, color="C03030")
             row = max(row, after_box)
-        self._others(row + 1 if groups else row)
+        self._others(row + 1 if self.groups else row)
 
         widths = {1: DAY_WIDTH, self.last_col + 1: GAP_WIDTH}
-        widths |= {2 + index: SLOT_WIDTH for index in range(len(self.slots))}
-        if groups:
+        widths |= dict.fromkeys(range(2, self.last_col + 1), SLOT_WIDTH)
+        if self.groups:
             widths |= {self.box_col + index: width for index, width in enumerate(BOX_WIDTHS)}
         for column, width in widths.items():
             self.ws.column_dimensions[get_column_letter(column)].width = width
-        return self.box_col + len(BOX_HEADERS) + 1 if groups else self.box_col
+        return self.box_col + len(BOX_HEADERS) + 1 if self.groups else self.box_col
 
     def _title(self, row: int) -> int:
         level = self.level
@@ -208,7 +197,7 @@ class GroupSheet:
         row = self._bar(row, f"{self.program} — Term {self.term_num}: {made}")
         return self._line(row, note, italic=True, color="666666")
 
-    def _others(self, row: int) -> None:
+    def _packed(self) -> list[list[int]]:
         """The programme's sections none of its groups uses, each week as full
         as the times allow."""
         options: dict[str, list[tuple[int, int]]] = defaultdict(list)
@@ -222,8 +211,10 @@ class GroupSheet:
             for p in rows:
                 mask |= _time_mask(p.day, p.start_time, p.end_time)
             options[_term_section_course_key(rows[0].term_section)].append((section_id, mask))
-        weeks = _time_fit_groups(options, repeat=False)
-        if not weeks:
+        return _time_fit_groups(options, repeat=False)
+
+    def _others(self, row: int) -> None:
+        if not self.others:
             return
         row = self._bar(row, f"Other sections for {self.program}")
         row = self._line(
@@ -233,10 +224,10 @@ class GroupSheet:
             italic=True,
             color="666666",
         )
-        for index, sections in enumerate(weeks):
+        for index, week in enumerate(self.others):
             if index:
                 row += 1
-            row = self._week(row, sections, counted=True)
+            row = self._week(row, week, counted=True)
 
     # ── one group ────────────────────────────────────────────────────────────
 
@@ -246,57 +237,50 @@ class GroupSheet:
             return course.course_key in self.course_keys
         return course.section_id in self.shown
 
-    def _week(self, row: int, sections: Iterable[int], *, counted: bool = False) -> int:
-        """One day×slot week from ``row``; the row after it."""
+    def _week_of(self, sections: Iterable[int], *, counted: bool = False) -> Week:
+        """The classes of these sections."""
+        week = Week()
+        for section_id in sections:
+            for placement in self.by_section.get(section_id, ()):
+                label = _section_cell_label(placement.term_section, set())
+                drawn = self._class(placement, counted=counted)
+                week.add(placement, drawn, label, self._room(placement))
+        return week
+
+    def _week(self, row: int, week: Week, *, counted: bool = False) -> int:
+        """One day×period week from ``row``; the row after it."""
         top = row
-        for index, slot in enumerate(self.slots):
+        for index, period in enumerate(self.table.columns):
             self._header(row, 2 + index, index + 1)
-            self._header(row + 1, 2 + index, f"{slot['start']}-{slot['end']}")
+            self._header(row + 1, 2 + index, span_text(period))
         for corner in (row, row + 1):
             self.ws.cell(row=corner, column=1).border = self.styles["thin_border"]
         row += 2
 
-        classes: list[_Class] = []
-        off_grid: list[str] = []
-        for section_id in sections:
-            for placement in self.by_section.get(section_id, ()):
-                drawn = self._class(placement, counted=counted)
-                if drawn:
-                    classes.append(drawn)
-                else:
-                    label = _section_cell_label(placement.term_section, set())
-                    off_grid.append(off_grid_text(label, placement, self._room(placement)))
-        # The sections outside the groups are nobody's week: no clash to show.
-        pairs = () if counted else combinations(classes, 2)
-        clashing = {one for a, b in pairs if a.meets_during(b) for one in (a, b)}
-        for day, name in enumerate(DAY_NAMES):
+        for classes, name in zip(week.days.values(), DAY_NAMES, strict=True):
             cell = self.ws.cell(row=row, column=1, value=name)
             cell.font = self.styles["bold_font"]
             cell.fill = self.styles["slot_fill"]
             cell.border = self.styles["thin_border"]
             cell.alignment = self.styles["center_align"]
-            today = [drawn for drawn in classes if drawn.day == day]
-            lines = 0
-            for index in range(len(self.slots)):
-                here = [drawn for drawn in today if drawn.column == index]
-                lines = max(lines, self._cell(row, 2 + index, here, clashing))
+            for column in range(2, self.last_col + 1):
+                cell = self.ws.cell(row=row, column=column)
+                cell.border = self.styles["thin_border"]
+                cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+                cell.font = self.styles["normal_font"]
+            filled = self.table.cells(classes)
+            lines = max((self._cell(row, one, counted=counted) for one in filled), default=0)
             self._fit(row, max(MIN_DAY_HEIGHT, LINE_HEIGHT * lines + 6))
-            _merge_english_spans(self.ws, row, self.slots, today, self.styles["normal_font"])
+            if any(one.drawn.says_time for one in classes):
+                self._fit(row, LECTURE_HEIGHT)
             row += 1
         self.apply_outer_border(self.ws, top, 1, row - 1, self.last_col)
-        if off_grid:
-            row = self._line(row, OFF_GRID + "; ".join(off_grid), italic=True, color="C03030")
+        if week.outside:
+            row = self._line(row, OFF_GRID + "; ".join(week.outside), italic=True, color="C03030")
         return row
 
-    def _class(self, placement: SectionPlacement, *, counted: bool) -> _Class | None:
-        """How a meeting is drawn; ``None`` for one with no day or time to draw."""
-        day = day_index(placement.day)
-        start, end = to_minutes(placement.start_time), to_minutes(placement.end_time)
-        if day is None or start is None or end is None or end <= start:
-            return None
-        spans = english_columns(self.slots, placement)
-        column = spans[0] if spans else self._column(placement)
-
+    def _class(self, placement: SectionPlacement, *, counted: bool) -> _Class:
+        """What the cell of a meeting says."""
         section = placement.term_section
         moved = self._moved(placement)
         label = _section_cell_label(section, self.duplicate_course_codes)
@@ -311,15 +295,12 @@ class GroupSheet:
             self._room(placement),
             f"{self.program}: {seat.programme_count} of {seat.total}" if seat else "",
         ]
+        lecture = lecture_line(placement)
         return _Class(
             placement=placement,
             course_key=_term_section_course_key(section),
-            day=day,
-            start=start,
-            end=end,
-            column=column,
-            text="\n".join(line for line in lines if line),
-            time="" if spans else own_time(placement, self.slots[column]),
+            text="\n".join(line for line in lines if line) + lecture,
+            says_time=bool(lecture),
             moved=moved,
         )
 
@@ -339,41 +320,33 @@ class GroupSheet:
         """On another term's board: drawn amber, in the week and in the box."""
         return self.board_terms.get(placement.board_id) != self.term_num
 
-    def _column(self, placement: SectionPlacement) -> int:
-        """The slot sharing most minutes with a class, else the nearest one: with
-        its regular times, for a class that has its own."""
-        start, end = (to_minutes(time) or 0 for time in grid_times(placement))
-
-        def shared(index: int) -> int:
-            opens, closes = self.slot_times[index]
-            return min(end, closes) - max(start, opens)  # negative: minutes apart
-
-        return max(range(len(self.slots)), key=lambda index: (shared(index), -index))
-
-    def _cell(self, row: int, column: int, classes: list[_Class], clashing: set[_Class]) -> int:
+    def _cell(self, row: int, filled: Cell, *, counted: bool) -> int:
         """Write the classes of one cell; how many lines they take."""
-        cell = self.ws.cell(row=row, column=column)
-        cell.border = self.styles["thin_border"]
-        cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
-        cell.font = self.styles["normal_font"]
-        if not classes:
-            return 0
+        cell = self.ws.cell(row=row, column=2 + filled.first)
+        heading = self.table.columns[filled.first] if filled.first == filled.last else None
+        if not heading:
+            self.ws.merge_cells(
+                start_row=row, start_column=cell.column, end_row=row, end_column=2 + filled.last
+            )
         plain = InlineFont(sz=8.5, rFont="Consolas")
         red = InlineFont(sz=8, rFont="Consolas", b=True, color="C03030")
+        classes = [one.drawn for one in filled.meetings]
         runs = []
         for index, drawn in enumerate(classes):
             runs.append(TextBlock(plain, ("\n---\n" if index else "") + drawn.text))
-            if drawn.time:
-                runs.append(TextBlock(red, f"\n{drawn.time}"))
+            time = "" if drawn.says_time else own_time(drawn.placement, heading)
+            if time:
+                runs.append(TextBlock(red, f"\n{time}"))
         cell.value = CellRichText(*runs)
-        if any(drawn in clashing for drawn in classes):
+        # The sections outside the groups are nobody's week: no clash to show.
+        if filled.clash and not counted:
             cell.fill = self.styles["conflict_fill"]
         elif len(classes) == 1:
             [drawn] = classes
             cell.fill = (
                 self.styles["misplaced_fill"] if drawn.moved else self.course_fill(drawn.course_key)
             )
-        return _line_count(str(cell.value), SLOT_WIDTH)
+        return _line_count(str(cell.value), SLOT_WIDTH * (1 + filled.last - filled.first))
 
     def _box(self, row: int, name: str, group: StudentGroup) -> int:
         """The group's courses beside its week, one row facing each day; the row
@@ -482,7 +455,7 @@ class GroupSheet:
         cell = self._across(row, text)
         cell.font = Font(italic=italic, size=9, color=color)
         cell.alignment = Alignment(wrap_text=True, vertical="top")
-        width = DAY_WIDTH + SLOT_WIDTH * len(self.slots)
+        width = DAY_WIDTH + SLOT_WIDTH * len(self.table.columns)
         self._fit(row, 13 * _line_count(text, width))
         return row + 1
 

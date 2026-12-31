@@ -1,10 +1,12 @@
 """Record the per-plan export digests that ``test_tw_programme_view`` (PV1) replays.
 
-Recorded at ``cd15266`` (6a), before sub-PR 6b moved the export's programme
+First recorded at ``cd15266`` (6a), before sub-PR 6b moved the export's programme
 roles into ``timetable_programme_view``: the oracle must describe the export
-before the move, or "the workbooks are unchanged" proves nothing. Never
-re-record it on a branch that changes the export. Record with lxml blocked,
-as CI and production run::
+before a change, or "the workbooks are unchanged" proves nothing. So a branch that
+means to leave the sheets as they are never records it again. One that changes
+their look on purpose does, after comparing full dumps of both trees (below). The
+last was the columns of ADR-026 (2026-12-31): every class, teacher and room of the
+dumps stayed. Record with lxml blocked, as CI and production run::
 
     OPENPYXL_LXML=False TW_PER_PLAN_DIGESTS=<file> python -m pytest \\
         -p no:cacheprovider tests/record_per_plan_export_digests.py
