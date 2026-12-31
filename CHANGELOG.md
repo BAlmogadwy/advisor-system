@@ -7,7 +7,21 @@ and how each change was checked. How a change gets online is in
 
 ## 31 December 2026
 
-All of this is online since release **A1231** (31 December 2026, commit `e6d36a30`, last migration
+The student planner below is online since release **B1231** (31 December 2026, commit `e3adf98c`, no
+migration), all the rest since **A1231**.
+
+### The student planner
+
+- **"Build my timetable" is one step at a time: choose courses, compare timetables, send** (#486). Only
+  the step the student is at is on screen, and the button for the next thing to do is always in
+  sight at the foot of the window. One question is asked for all registered courses: keep my
+  sections (as before), or try other sections too. Choosing the section of one course stays, one
+  press away. Each timetable is a card: days on campus, the week as a strip, when the last class
+  ends and how many sections change; no two cards read the same. A full course leads to asking for
+  a seat, and "Add it anyway" keeps the old way. Progress and GPA are no longer shown on this
+  page; GPA is on the student's home page. How timetables are made and sent did not change.
+
+The rest is online since release **A1231** (31 December 2026, commit `e6d36a30`, last migration
 `0105`). The three switches of the planner for several departments
 (`TIMETABLE_SAME_TIME_TEACHERS`, `TIMETABLE_DEPARTMENT_SECTIONS`, `TIMETABLE_GROUP_WEEK`) are off in
 the code and **on on the site** since the same morning: where a point below says "switched off", it
