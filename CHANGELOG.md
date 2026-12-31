@@ -27,7 +27,7 @@ committee.
 - **Each department has its own settings** (#498): the summer and its dates, the conditions, the
   words of the letter, the signature and the paper. Nearly everything is filled in already, and the
   page shows the letter and the student's page as they will look. The letter follows while the head
-  types, before anything is saved (#NNN). A text that would not fit on every student's letter is
+  types, before anything is saved (#502). A text that would not fit on every student's letter is
   refused at once. The head switches the service on or off, and so can the vice dean.
 - **An e-mail can tell a student that there is an answer** (#499). It says what happened and where to
   read it, without a name or a number. Off until `EXTENSIONS_EMAILS_A_DAY` is set, because the
