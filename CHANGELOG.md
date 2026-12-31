@@ -32,20 +32,23 @@ committee.
 - **What the next services need is there once** (#NNN): requests, letters, signatures, the menu
   lines and the words, in `core/services/extensions` (ADR-030).
 
-### The student planner
+### The timetable workspace
 
-- **Over the limit of hours the page says once what follows from it** (#495). The card of the courses
-  says by how many hours the plan is over the limit; that the timetables will leave a course out stands
-  only beside "Show timetables".
+- **A teacher's weekly limit is obeyed** (#496). "Weekly limit (hours)" on the teachers page was only
+  shown. Now the planner never gives a teacher more credit hours than that, with every section
+  counted. A section nobody can take inside the limits stays without a teacher. A blank is no limit,
+  and no teacher has one today, so nothing changes until numbers are typed. The rules of 15 classes
+  a week, 3 a day and the most sections of a course stay.
 
 ## 31 December 2026
 
-"Build my timetable" on one screen is online since release **E1231** (31 December 2026, commit
-`9166cfb6`, no migration), the student's graduation page and the Excel with one column for each
-period since **D1231** (the same day, commit `fc37588d`, no migration), the sheets of teachers for
-each department since **C1231** (the same day, commit `c1960483`, no migration), the steps of the
-student planner since **B1231** (the same day, commit `e3adf98c`, no migration), all the rest since
-**A1231**.
+The planner's one sentence for a plan over the limit of hours is online since release **F1231**
+(31 December 2026, commit `a3a34ec3`, no migration), "Build my timetable" on one screen since
+**E1231** (the same day, commit `9166cfb6`, no migration), the student's graduation page and the
+Excel with one column for each period since **D1231** (the same day, commit `fc37588d`, no
+migration), the sheets of teachers for each department since **C1231** (the same day, commit
+`c1960483`, no migration), the steps of the student planner since **B1231** (the same day, commit
+`e3adf98c`, no migration), all the rest since **A1231**.
 
 ### The student's graduation page
 
@@ -90,6 +93,9 @@ student planner since **B1231** (the same day, commit `e3adf98c`, no migration),
 
 ### The student planner
 
+- **Over the limit of hours the page says once what follows from it** (#495). The card of the courses
+  says by how many hours the plan is over the limit; that the timetables will leave a course out stands
+  only beside "Show timetables".
 - **On a computer "Build my timetable" is one screen** (#493). Choosing courses and comparing
   timetables each fit the window, whatever its size: the courses, the week, the timetables, what
   changes, the graduation and the buttons are in sight together, and the page does not scroll. The

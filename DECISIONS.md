@@ -668,3 +668,21 @@
   The record has the names in English only, so the student types the Arabic one once and the
   committee's approval confirms it. A new extension adds its entry, its package and its pages, and
   `tests/test_extensions_guard.py` keeps both sides apart from the code that makes timetables.
+
+## ADR-031: A teacher's weekly limit is credit hours, and the planner obeys it
+- **Decision:** `Instructor.max_weekly_hours` is a hard rule of both planners. It counts the credit
+  hours of every section the teacher holds in one timetable. It comes on top of the 15 classes a
+  week, the 3 a day and the most sections of a course. Blank means no limit of the teacher's own. A
+  section that no teacher can take inside the limits stays without one. A section a person gave to
+  the teacher is kept, also over the limit, and counts. The form takes a whole number from 1 to 40
+  or nothing.
+- **Status:** Accepted
+- **Date:** 2026-12-31
+- **Rationale:** The number stood on the teachers page and nothing read it, so a teacher of 8 hours
+  could get 15 classes. Credit hours are what the page's load report counts. The hours in class are
+  another number: a course of 4 credits is 3 classes, English is 4 classes of 3 hours.
+- **Consequences:** A limit works at once on a saved timetable: sections over it show no teacher, or
+  another one, until the timetable is optimised again. Each timetable is counted alone. An English
+  section counts its credits, not its 12 hours in class; the 15 classes a week and two sections of a
+  course still hold there. The load report counts each course once, however many sections it has, so
+  its "over" is not the planner's answer.

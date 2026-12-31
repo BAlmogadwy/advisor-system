@@ -260,6 +260,42 @@ test('Add opens once and reads the advisors once; an Edit save gives the keyboar
   assert.equal(h.d.activeElement, edit, 'the new Edit of the saved row');
 });
 
+test('the weekly limit: a whole number from 1 to 40 is sent, a blank is no limit, anything else is refused in the form', async t => {
+  const h = await page(t);
+  h.$('imTabBtnRoster').click();
+  await settle();
+  h.d.querySelector('[data-im-edit="1"]').click();
+  await settle();
+  const hours = h.$('imInstructorMaxHours');
+  assert.equal(hours.value, '12');
+  const save = async () => { h.$('imInstructorForm').requestSubmit(h.$('imInstructorSave')); await settle(); };
+  const refused = () => {
+    assert.match(h.$('imInstructorError').textContent, /whole number from 1 to 40/);
+    assert.equal(hours.getAttribute('aria-invalid'), 'true');
+    assert.equal(h.posts.length, 0);
+  };
+  for (const bad of ['0', '41', '12.5', '-3']) {
+    hours.value = bad;
+    await save();
+    refused();
+  }
+  // Letters: the browser gives '' and says so; the saved limit is not cleared.
+  hours.value = '';
+  Object.defineProperty(hours, 'validity', { configurable: true, value: { badInput: true } });
+  await save();
+  refused();
+  delete hours.validity;
+  hours.value = '16';
+  await save();
+  assert.equal(h.posts.at(-1).body.max_weekly_hours, 16);
+  h.d.querySelector('[data-im-edit="1"]').click();
+  await settle();
+  assert.equal(hours.hasAttribute('aria-invalid'), false);
+  hours.value = '';
+  await save();
+  assert.equal(h.posts.at(-1).body.max_weekly_hours, null);
+});
+
 test('a refusal is said in the server’s words; legacy "None" never returns to the form', async t => {
   const h = await page(t, { answer: url => (url === '/ops/instructors/update/'
     ? { httpError: 409, ok: false, error: { message: 'Another instructor already has this name or email' } } : undefined) });
