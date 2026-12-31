@@ -10121,6 +10121,12 @@ async function openGenerateModal() {
       } },
     ],
   });
+  // The new engine cannot avoid late classes: with it the tick is off and out of reach.
+  const engineChoice = $('twsGenEngine'), late = $('twsGenAvoidLate');
+  engineChoice.addEventListener('change', () => {
+    late.disabled = engineChoice.value === 'scheduler';
+    if (late.disabled) late.checked = false;
+  });
 }
 
 /* ── Copy the loaded scenario, without generation ── */

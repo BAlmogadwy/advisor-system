@@ -320,15 +320,20 @@ The searches treat all hours of the day alike: among equal places the earlier on
 is all. The tick "Avoid late classes" in the Generate window changes that for one timetable. It
 is off unless staff tick it, and kept with the timetable
 (`TimetableScenario.avoid_late_classes`), so every run on it and every copy of it avoid them
-too. Without it a run is exactly as before.
+too. Without it a run is exactly as before. (The old jobs `full_rebuild` and `optimise_current`,
+which no page offers, place section by section and do not know the wish.)
 
 - **What is late:** a class on campus that starts at 15:45 or later. An online class never is.
-- **It is a wish, not a rule.** A late class costs 4,000 minutes of one student's waiting a week,
-  half of a request without a seat (`LATE_CLASS` and `NO_SEAT` in `timetable_group_week.py`). So
-  a class still starts late where students would lose a seat, or where no room is free earlier.
-  Closing the late hours altogether (blocked times do that) costs seats.
-- **Whole weeks are planned for it** (§1.7), for one department too. There the price of a late
-  class is weighed against all the others at once.
+- **It is a wish, not a rule, and it buys no seat.** A class still starts late where students
+  would lose a seat, or where no room is free earlier. Closing the late hours altogether (blocked
+  times do that) costs seats.
+- **Whole weeks are planned for it** (§1.7), for one department too. There a late class costs 4,000
+  minutes of one student's waiting a week, and a request without a seat 20,000 in place of 8,000:
+  more than all the classes of one section, four at most (`LATE_CLASS` and `NO_SEAT_AVOIDING_LATE`
+  in `timetable_group_week.py`). Of the weeks that are better the run goes on with the one in which
+  the site's own seating leaves the fewest requests without a seat; of those with as many, with the
+  one that has the lowest price. What §1.7 says of a planned week holds here too, also which
+  searches are left out after it.
 - **In a timetable of one department** a step of its own then takes the late classes that are
   left (`timetable_late_class_moves.py`), after the searches and before the timetable is saved,
   in Generate and in Optimise. The searches do not do that: they try the courses in which somebody
@@ -342,9 +347,10 @@ too. Without it a run is exactly as before.
   step above goes over the timetable once more, by the guards of that stage. A room at a late
   hour is still better than none. It moves no section that needs no shared room, like intensive
   English: such a move is not saved from there.
-- **The ranking** charges the same price for each late class. It also charges the price of a
-  request without a seat for those in general courses, where the score has 120 minutes for one
-  (§2.1): one late class would be worth 33 of them.
+- **The ranking** charges the 4,000 minutes for each late class too, on the waiting. And it puts
+  the requests without a seat in general courses before the waiting, where the score has 120
+  minutes for one (§2.1): one late class would be worth 33 of them. So no number of late classes
+  makes up for a seat.
 - **No optional step adds a late class,** unless it wins a seat, a teacher's first free day or an
   English gain, or, in that last stage, a room for a class. And none sells a seat to be rid
   of one (`late_class_refuses`). The gates, the saved score and the pages keep the score itself.
@@ -362,7 +368,8 @@ too. Without it a run is exactly as before.
 4. Student cost (gap ⟷ soft enrolment, bounded trade). With the same-time rule on, a
    class apart from its teacher's other section counts here as 400 minutes (§1.5); with the
    week planned group by group, a class without a room as its minutes (§1.7); where late
-   classes are avoided, each of them as 4,000 minutes (§2.5).
+   classes are avoided, each of them as 4,000 minutes, and the soft count of 5 goes before the
+   whole cost (§2.5).
 5. Soft count → reserve → same-course spread → instructor idle.
 
 The mandatory instructor repairs (cap, clash) are **exempt from both rollback

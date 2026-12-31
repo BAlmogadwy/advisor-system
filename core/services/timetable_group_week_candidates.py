@@ -9,7 +9,9 @@ strategies, at other class times. Two questions, two judges:
 * Which of those that are? The planner's own price: it weighs all the wishes of the owner
   together, where the ranking looks at one after the other. (On timetable 82, 24 weeks: the
   week with the lowest price makes a regular student wait 23 minutes less than the one the
-  ranking would take, 2026-12-30.)
+  ranking would take, 2026-12-30.) In a timetable that avoids late classes the seats come
+  before it, as the site's own seating finds them: a week with fewer hours is harder to seat,
+  and the wish buys no seat.
 
 The run goes on from the week it keeps like from any other.
 
@@ -61,6 +63,7 @@ from core.services.timetable_group_week import (
 )
 from core.services.timetable_instructor_availability import InstructorAvailability
 from core.services.timetable_late_classes import LATE_FROM, avoiding_late_classes
+from core.services.timetable_optimisation_policy import without_a_seat
 from core.services.timetable_pr4_instructor import (
     get_instructor_daily_cap,
     is_instructor_clash_enabled,
@@ -203,7 +206,13 @@ def add_group_weeks(
     order = [result.candidate_id for result in again]
     better = [name for name in order[: order.index(ranked[0].candidate_id)] if name in price]
     if better:
-        again.insert(0, again.pop(order.index(min(better, key=price.__getitem__))))
+        seats_first = avoiding_late_classes()
+        missing = {
+            one.candidate_id: without_a_seat(tuple(one.lexicographic_score)) if seats_first else 0
+            for one in judged
+        }
+        goes_on = min(better, key=lambda name: (missing[name], price[name]))
+        again.insert(0, again.pop(order.index(goes_on)))
     logger.info(
         "Planned %d week(s) for %d groups, %d better than %s; on with %s: %s",
         len(planned),

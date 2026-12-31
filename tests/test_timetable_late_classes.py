@@ -50,7 +50,12 @@ from core.services.timetable_assignment_models import (
 from core.services.timetable_candidate_eval import evaluate_generated_timetable_candidate
 from core.services.timetable_exact_rooming import ExactRoomingError
 from core.services.timetable_generate import generate_workspace_scenario
-from core.services.timetable_group_week import LATE_CLASS, NO_SEAT, _Search
+from core.services.timetable_group_week import (
+    LATE_CLASS,
+    NO_SEAT,
+    NO_SEAT_AVOIDING_LATE,
+    _Search,
+)
 from core.services.timetable_group_week_candidates import STARTS, add_group_weeks
 from core.services.timetable_late_classes import (
     LATE_FROM,
@@ -64,9 +69,12 @@ from core.services.timetable_optimisation_policy import (
     DayOffPolicy,
     day_off_scope,
     evaluation_is_better,
+    evaluation_order_key,
     evaluation_vetoes,
+    finished_timetable_is_better,
     ranked_score,
     schedule_metrics_of,
+    without_a_seat,
 )
 from core.services.timetable_room_supply import (
     RoomSupply,
@@ -76,9 +84,10 @@ from core.services.timetable_room_supply import (
 from core.services.timetable_run_seed import seeded_timetable_run
 from core.services.timetable_scenario_copy import copy_timetable_scenario
 from core.services.timetable_work_budget import capture_search_stops
+from tests import test_group_week_candidates as weeks_given
 from tests.test_generate_custom_slots import generate  # noqa: F401  (fixture)
 from tests.test_group_week import ONE as ONE_CLASS
-from tests.test_group_week import make, one_week, people, problem, week
+from tests.test_group_week import WINDOWS, make, one_week, people, problem, week
 from tests.test_group_week_candidates import (  # noqa: F401  (fixtures)
     _judged,
     _problem,
@@ -276,17 +285,28 @@ def _board(
     return TimetableEvaluationResult("x", tuple(score), {}, [], [], [], [], quality_score=quality)
 
 
-def test_lc3_the_ranking_has_the_prices_of_the_planning() -> None:
-    """Two late classes for one seat, whatever the course. The score that is saved, gated and
-    shown has none of it."""
+def test_lc3_the_ranking_has_the_seats_before_the_late_classes() -> None:
+    """The price of the planning stands on the waiting, and the seats missing in general
+    courses before both. The score that is saved, gated and shown has none of it."""
     assert (LATE_CLASS, NO_SEAT) == (4_000, 8_000)
     assert ranked_score(_board(None)) == HAND
-    assert ranked_score(_board(0)) == (0, 0, 0, 0, 9000 + 2 * NO_SEAT, 2, 0, 0, 0)
-    assert ranked_score(_board(3)) == (0, 0, 0, 0, 9000 + 2 * NO_SEAT + 12_000, 2, 0, 0, 0)
+    assert ranked_score(_board(0)) == (0, 0, 0, 0, 2, 9000, 0, 0, 0)
+    assert ranked_score(_board(3)) == (0, 0, 0, 0, 2, 21_000, 0, 0, 0)
     assert _board(3).lexicographic_score == HAND
     # The older score has its one count of the seats among the hard positions, and another
     # thing at the place of the general courses.
     assert ranked_score(_board(3, HAND[:6])) == (0, 0, 0, 0, 21_000, 2)
+
+
+def test_lc3a_between_whole_timetables_no_late_class_buys_a_seat() -> None:
+    """Neither is a step from the other, so no rule for steps is asked: the ranking decides."""
+    for few, many in ((_board(0, SOLD), _board(50)), (_board(0, HAND), _board(50, WON))):
+        assert evaluation_order_key(many) < evaluation_order_key(few)
+        assert finished_timetable_is_better(many, few)
+        assert not finished_timetable_is_better(few, many)
+    # With as many seats the late classes count, and nothing here where none are avoided.
+    assert finished_timetable_is_better(_board(1), _board(2))
+    assert finished_timetable_is_better(_board(None, SOLD), _board(None))
 
 
 def test_lc3b_a_late_class_is_worth_so_much_waiting_and_no_seat(on) -> None:  # noqa: F811
@@ -371,11 +391,34 @@ def test_lc4b_what_a_late_class_costs_there() -> None:
 
     early, late, both = week((0, 0)), week((0, 4)), week((0, 4), (2, 4))
     assert [price(one) for one in (early, late, both)] == [0, LATE_CLASS, 2 * LATE_CLASS]
+    # A seat costs more than a section with four late classes, the most that any has, though
+    # its student would wait five days from the first class of the day to the last.
+    a_day = WINDOWS[-1][0] - WINDOWS[0][1]
+    assert NO_SEAT < 4 * LATE_CLASS + 5 * a_day < NO_SEAT_AVOIDING_LATE
     assert [price(one, late_from=None) for one in (early, late, both)] == [0, 0, 0]
     assert [price(one, online=True) for one in (early, late, both)] == [0, 0, 0]
     # The other prices of a week stay as they are.
     beside = week((0, 3), (2, 4))
     assert price(beside) == price(beside, late_from=None) + LATE_CLASS
+
+
+@pytest.mark.parametrize("days", [(0, 2), (0, 2, 4), (0, 1, 2, 3)], ids=["two", "three", "four"])
+def test_lc4f_a_section_stays_late_for_the_seat_of_one_student(days) -> None:
+    """31 students take A, late or at nine. One of them takes B too, at nine on one of its
+    days, and would wait all day there. With B at another hour A starts at nine."""
+    late, early = (week(*((day, at) for day in days)) for at in (4, 0))
+
+    def planned(at: int) -> tuple[int, int]:
+        sections = [
+            make("A", "S1", now=early, weeks=(early, late)),
+            make("B", "S1", now=week((0, at)), weeks=()),
+        ]
+        both = people(1, "AB", name="both", regular=False, in_groups=False)
+        made = one_week(problem(sections, [*people(30, "A"), *both], late_from=LATE_FROM))
+        return made.no_seat, _late_in(made.weeks)
+
+    assert planned(0) == (0, len(days))
+    assert planned(1) == (0, 0)
 
 
 @pytest.mark.django_db
@@ -408,6 +451,42 @@ def test_lc4d_one_department_is_planned_so_too(one_department, settings) -> None
         assert (made is not None and made.weeks == STARTS) is planned
         assert ("price" in start.quality_score["section_pairs"]) is planned
         assert ("minutes_without_room" in start.quality_score) is planned
+
+
+CLASH = {**weeks_given.MONDAY, "GS300-S1": ((0, 540, 640),)}
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("avoid", [True, False], ids=["avoided", "not avoided"])
+@pytest.mark.parametrize(
+    ("planned", "missing", "goes_on"),
+    [
+        # In the first week ten who take English cannot come to GS300.
+        (((5, CLASH), (99 * NO_SEAT, weeks_given.MONDAY)), (20, 10), (1, 0)),
+        (((9, weeks_given.MONDAY), (5, weeks_given.LATE)), (10, 10), (1, 1)),
+    ],
+    ids=["fewer seats missing", "as many"],
+)
+def test_lc4e_of_the_planned_weeks_the_one_with_the_most_seats_goes_on(
+    on,  # noqa: F811
+    college,  # noqa: F811
+    monkeypatch,
+    planned,
+    missing,
+    goes_on,
+    avoid,
+) -> None:
+    """By the site's own seating, whatever the price of the planner, which decides between weeks
+    with as many seats. Where late classes are not avoided the price alone decides. (Ten are
+    without a seat here in every week.)"""
+    TimetableScenario.objects.filter(pk=college.sc.id).update(avoid_late_classes=avoid)
+    with late_classes_scope(college.sc.id):
+        made, _candidates, _first = weeks_given._with_planned(college, monkeypatch, *planned)
+    names = ("compact_5", "compact_6")
+    seats = {one.candidate_id: without_a_seat(one.lexicographic_score) for one in made.ranked}
+    assert tuple(seats[name] for name in names) == missing
+    assert made.kept
+    assert made.ranked[0].candidate_id == names[goes_on[0] if avoid else goes_on[1]]
 
 
 # ── LC5: the pass over the late classes ──────────────────────────────────

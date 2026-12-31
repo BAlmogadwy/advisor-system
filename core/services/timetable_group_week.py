@@ -64,11 +64,12 @@ TEACHER_DAY = 80
 TEACHER_MINUTE = 8
 #: A seat in a section of another department.
 ELSEWHERE = 15
-#: A class that starts late, in a timetable that avoids them (``WeekProblem.late_from``):
-#: half a seat, so it moves whenever an earlier hour takes a seat from nobody. Measured on
-#: whole timetables (2026-12-31): 72 % fewer late classes with as many seats, 14 minutes a
-#: week more waiting for a student. At 2,000 it was 57 % and as much waiting.
+#: A class that starts late, in a timetable that avoids them (``WeekProblem.late_from``), and
+#: a request without a seat there: more than all the classes of one section, four at most, and
+#: all that one student can wait in a week, 1,875 minutes. So no section starts early at the
+#: price of a seat.
 LATE_CLASS = 4_000
+NO_SEAT_AVOIDING_LATE = 20_000
 #: What may not be: one person in two places, more classes a day than a teacher may have,
 #: no room. A price far above all others, so a start may pass through it and hardly ever ends
 #: there. Whoever uses the weeks compares them with the one before (``PlannedWeek.forbidden``).
@@ -341,7 +342,9 @@ class _Search:
                 for teacher in section.teachers:
                     self.taught[teacher].append(s)
         self.teachers_of = [() if section.online else section.teachers for section in sections]
-        self.student_day = _DayPrice(self.windows, minute=1, overlap=NO_SEAT)
+        #: What a request without a seat costs here.
+        self.seat_price = NO_SEAT if problem.late_from is None else NO_SEAT_AVOIDING_LATE
+        self.student_day = _DayPrice(self.windows, minute=1, overlap=self.seat_price)
         self.teacher_day = _DayPrice(
             self.windows,
             minute=TEACHER_MINUTE,
@@ -566,7 +569,7 @@ class _Search:
 
                 def price(s: int, home: str = student.home, days: list[int] = days) -> int:
                     return (
-                        NO_SEAT * (load[s] >= self.limit[s])
+                        self.seat_price * (load[s] >= self.limit[s])
                         + (ELSEWHERE if home and self.home[s] not in ("", home) else 0)
                         + sum(
                             self.student_change[bit][days[day]]
@@ -806,7 +809,7 @@ class _Search:
         sits, size, week, limit, load = self.sits, self.size, self.week, self.limit, self.load
         seated, seated_size = self.seated, self.seated_size
         home, unit_home, of_course = self.home, self.unit_home, self.of_course
-        shifts, choices = self._shifts, self._choices
+        shifts, choices, seat_price = self._shifts, self._choices, self.seat_price
         if not choices:
             return
         for _ in range(tries):
@@ -834,9 +837,9 @@ class _Search:
             if over <= 0 or rand() < 0.3:
                 # Alone; past the limit each student too many is one without a seat.
                 if over > 0:
-                    price += NO_SEAT * min(over, many)
+                    price += seat_price * min(over, many)
                 if load[here] > limit[here]:
-                    price -= NO_SEAT * min(load[here] - limit[here], many)
+                    price -= seat_price * min(load[here] - limit[here], many)
                 if price <= 0 or rand() < exp(-price / heat):
                     for codes_of_day, change, _costs, _back in shift:
                         codes_of_day[unit] += change
@@ -868,7 +871,7 @@ class _Search:
             price += back * others
             more = many - others
             if more:
-                price += NO_SEAT * (
+                price += seat_price * (
                     max(0, load[here] - more - limit[here])
                     - max(0, load[here] - limit[here])
                     + max(0, load[there] + more - limit[there])
@@ -924,7 +927,7 @@ class _Search:
         for unit, seats in enumerate(self.sits):
             size, mine = self.size[unit], self.unit_home[unit]
             for codes in self.day:
-                overlaps, minutes = divmod(self.student_day[codes[unit]], NO_SEAT)
+                overlaps, minutes = divmod(self.student_day[codes[unit]], self.seat_price)
                 clashes += size * overlaps
                 waiting[regular[unit]] += size * minutes
             there[regular[unit]] += size
@@ -937,7 +940,7 @@ class _Search:
         teachers = sum(self.teacher_day[code] % FORBIDDEN for w in self.work.values() for code in w)
         every_day = sum(all(work) for work in self.work.values())
         price = (
-            NO_SEAT * no_seat
+            self.seat_price * no_seat
             + FORBIDDEN * sum(forbidden)
             + NO_FREE_DAY * every_day
             + teachers

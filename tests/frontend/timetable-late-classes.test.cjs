@@ -1,7 +1,7 @@
 'use strict';
 /* Avoiding late classes in the split view's Generate form: the same tick as in the main page's
-   window, with the same words behind its sign, in English and Arabic; what is sent; and the
-   refusal of the new engine, which cannot avoid them. The main page's window:
+   window, with the same words behind its sign, in English and Arabic; what is sent; that it is
+   out of reach with the new engine, and that engine's refusal. The main page's window:
    timetable-generate-times. How many are left after a run: timetable-outcomes. The sign itself:
    ux-info. The server's side: tests/test_timetable_late_classes.py. */
 const assert = require('node:assert/strict');
@@ -45,18 +45,31 @@ for (const language of ['en', 'ar']) {
     if (language === 'ar') assert.deepEqual([split.english(h), split.english(main)], [[], []]);
   });
 
-  test(`the new engine’s refusal is said in the form, which keeps the tick (${language})`, async t => {
+  test(`the server’s refusal is said in the form, which keeps the tick (${language})`, async t => {
     const h = await form(t, language);
-    h.$('#twsGenEngine').value = 'scheduler';
     await h.click(h.tick());
     const body = await h.generate(refusal(REFUSED, 400, 'LATE_CLASSES_NEED_CLASSIC'));
-    assert.deepEqual([body.engine, body.avoid_late_classes], ['scheduler', true]);
+    assert.equal(body.avoid_late_classes, true);
     const words = language === 'ar' ? 'لا يتجنّب المحرك الجديد الأوقات المتأخرة: استخدم المولّد الحالي.' : REFUSED;
     assert.ok(plain(h.$('#twsGenStatus')).includes(words), plain(h.$('#twsGenStatus')));
     assert.equal(h.tick().checked, true);
     if (language === 'ar') assert.deepEqual(split.english(h), []);
   });
 }
+
+test('with the new engine the tick is off and out of reach, and free again without it', async t => {
+  const h = await form(t, 'en');
+  const engine = async name => {
+    h.$('#twsGenEngine').value = name;
+    h.$('#twsGenEngine').dispatchEvent(new h.w.Event('change', { bubbles: true }));
+    return [h.tick().disabled, h.tick().checked];
+  };
+  await h.click(h.tick());
+  assert.deepEqual(await engine('scheduler'), [true, false]);
+  const body = await h.generate(refusal('stop here', 400, 'STOP'));
+  assert.deepEqual([body.engine, 'avoid_late_classes' in body], ['scheduler', false]);
+  assert.deepEqual(await engine('classic'), [false, false]);
+});
 
 test('the split view asks for it only when the tick is set, and every form starts without it', async t => {
   const h = await form(t, 'en');
