@@ -282,7 +282,8 @@ button.wk-b:focus-visible { outline: 2px solid var(--text-brand); outline-offset
     block-size: 100%; grid-template-rows: var(--wk-head) repeat(var(--wk-rows, 84), minmax(var(--wk-least), var(--wk-most))) auto auto; align-content: start;
   }
   .wk .wk-onc { gap: 3px; padding-block: 4px 3px; }
-  .wk .wk-df { display: flex; flex-wrap: wrap; column-gap: 5px; align-content: start; overflow: clip; padding: 3px 4px 3px 8px; line-height: 15px; }
+  /* No overflow rule here: Safari would then give this row no height at all. */
+  .wk .wk-df { display: flex; flex-wrap: wrap; column-gap: 5px; align-content: start; padding: 3px 4px 4px 8px; line-height: 15px; }
 
   .wk .wk-b, .wk .wk-b[data-short="true"] {
     container: wkb / size; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 5px; align-content: start; padding: 0 var(--wk-side);

@@ -14,7 +14,8 @@ and how each change was checked. How a change gets online is in
   changes, the graduation and the buttons are in sight together, and the page does not scroll. The
   week draws its hours as large as the window allows, and a list that is too long for a small window
   scrolls alone. On a wide screen the registered week stands beside the courses. Rows and buttons
-  are lower for a mouse and stay large for a finger. Phones and tablets look as before.
+  are lower for a mouse and stay large for a finger. Phones, tablets and paper look as before; only
+  the line that opens the registered week now has the arrow of the other lines.
 
 ## 31 December 2026
 
