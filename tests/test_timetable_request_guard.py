@@ -12,7 +12,9 @@ from pathlib import Path
 
 import pytest
 from django.db import connection
+from django.template.loader import render_to_string
 from django.test.utils import CaptureQueriesContext
+from django.utils import translation
 
 from core.models import TimetableRequest
 from core.services import timetable_request as requests
@@ -155,6 +157,14 @@ def test_the_whole_life_of_a_request_writes_to_its_own_tables_alone(settings):
     ]
     written = {found[1] for query in seen.captured_queries if (found := WRITE.match(query["sql"]))}
     assert written == OWN_TABLES
+
+
+@pytest.mark.parametrize("language", ["en", "ar"])
+def test_an_icon_is_as_thick_in_both_languages(language):
+    """Arabic writes 2.6 as 2,6. No browser reads that as a width, and the line gets thin."""
+    with translation.override(language):
+        icon = render_to_string("core/partials/stp_icon.html", {"name": "check", "weight": 2.6})
+    assert 'stroke-width="2.6"' in icon
 
 
 def test_the_server_draws_the_icons_the_planner_draws():
