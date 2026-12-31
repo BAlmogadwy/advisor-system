@@ -330,10 +330,10 @@ which no page offers, place section by section and do not know the wish.)
 - **Whole weeks are planned for it** (§1.7), for one department too. There a late class costs 4,000
   minutes of one student's waiting a week, and a request without a seat 20,000 in place of 8,000:
   more than all the classes of one section, four at most (`LATE_CLASS` and `NO_SEAT_AVOIDING_LATE`
-  in `timetable_group_week.py`). Of the weeks that are better the run goes on with the one in which
-  the site's own seating leaves the fewest requests without a seat; of those with as many, with the
-  one that has the lowest price. What §1.7 says of a planned week holds here too, also which
-  searches are left out after it.
+  in `timetable_group_week.py`), and so more than a teacher's free day, which stays at 8,000. Of
+  the weeks that are better the run goes on with the one in which the site's own seating leaves the
+  fewest requests without a seat; of those with as many, with the one that has the lowest price.
+  What §1.7 says of a planned week holds here too, also which searches are left out after it.
 - **In a timetable of one department** a step of its own then takes the late classes that are
   left (`timetable_late_class_moves.py`), after the searches and before the timetable is saved,
   in Generate and in Optimise. The searches do not do that: they try the courses in which somebody

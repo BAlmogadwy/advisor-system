@@ -642,3 +642,33 @@
   section counts its credits, not its 12 hours in class; the 15 classes a week and two sections of a
   course still hold there. The load report counts each course once, however many sections it has, so
   its "over" is not the planner's answer.
+
+## ADR-032: Late classes are avoided only where staff ask for it
+- **Decision:** The Generate window has the tick "Avoid late classes", off unless staff tick it. It
+  is kept with the timetable (`TimetableScenario.avoid_late_classes`), so every later run on it
+  avoids them too, and so does a copy. A class is late when it is on campus and starts at 15:45 or
+  later. Avoiding it is a wish with a price. The ranking has the students' seats first, so no number
+  of late classes makes up for one there; in the planning of whole weeks a seat costs more than all
+  the classes of a section. A timetable of one department with the tick has its week planned group
+  by group, as only one of several departments had, and a step of its own then moves the late
+  classes that are left (`timetable_late_class_moves.py`). `docs/TIMETABLE-CONSTRAINTS.md` §2.5 has
+  the details.
+- **Status:** Accepted
+- **Date:** 2026-12-31
+- **Rationale:** The searches treat all hours of the day alike, so more than half of the students
+  have a class that starts late. Closing the late hours, which blocked times can do, left 3 to 10
+  requests of a timetable of several departments without a seat. The wish left none. On copies of
+  the data of 1448, term 2, 14 % of the classes on campus started at 16:00 or later without it and
+  5 % with it, 56 % and 28 % of the students had one, and students waited 17 minutes a week
+  longer (9 pairs of timetables of several departments). For one department 13 % and 7 %
+  of the classes were late. The owner, asked whether it should hold for every timetable: "Let
+  staff choose".
+- **Consequences:** Without the tick nothing changes. The choice is made with Generate; for another
+  one, generate again. With it a timetable of one department is also built in a new way, without the
+  two long searches for seats: the planning has tried their moves at once. It was ready in 4 to 10
+  minutes in 23 of 24 builds, where it took 12 to 33 without the tick, and fewer students were
+  without a seat. In the other build no planned week was better, so the run went on as before.
+  Whether every timetable of one department should be built so is a question of its own. The new
+  scheduler engine does not know the wish and refuses the tick. A new step that moves sections has
+  to ask `evaluation_is_better`, which holds the price and the rule that no step adds a late class
+  for less than a seat, or sells a seat to be rid of one.
