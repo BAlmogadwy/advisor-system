@@ -92,7 +92,6 @@ NEUTRAL_TEMPLATE_SITES = {
     ("core/templates/core/planner_board.html", "plbApplyCancel"),
     ("core/templates/core/section_planning.html", "spDeptFilterClear"),
     ("core/templates/core/student_advisor.html", "saHistoryToggle"),
-    ("core/templates/core/student_graduation.html", "link:student_advisor"),
     # The people screens: the list's filters and pages, the new account's dialog ...
     ("core/templates/core/people.html", "ppApply"),
     ("core/templates/core/people.html", "link:user_management_page"),

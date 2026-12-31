@@ -22,21 +22,15 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST
 
 from core.models import Course, Student
-from core.services import course_need_page, real_sections
+from core.services import course_need_page, graduation_page, real_sections
 from core.services.academic_settings import load_defaults
 from core.services.access.refusals import in_language
-from core.services.advisor_presentations import graduation_presentation_from_tool_results
 from core.services.client_address import client_address
 from core.services.course_identity import programme_course_names
 from core.services.mapped_electives import courses_of_electives, name_electives
 from core.services.rbac import ROLE_STUDENT, get_user_scope
 from core.services.strict_limit import Refusal, wait_text
 from core.services.student_code_limits import give_back, reserve_code
-from core.services.student_graduation import (
-    RECOMMENDED_CURRENT_TERM,
-    build_graduation_report,
-    forecast_term,
-)
 from core.services.student_helpers import normalize_code
 from core.services.student_home_cards import build_student_home_cards, progress_buckets
 from core.services.student_home_week import home_week
@@ -52,10 +46,7 @@ from core.services.student_otp import (
 )
 from core.services.student_plan import current_courses_will_be_done
 from core.services.student_plan_page import recommended_codes
-from core.services.student_sections import (
-    arabic_term_section_course_names,
-    prefer_arabic_course_names_in_payload,
-)
+from core.services.student_sections import arabic_term_section_course_names
 from core.services.student_term_timetable import (
     StudentTermTimetable,
     TimetableUnavailable,
@@ -648,7 +639,7 @@ def student_plan_map_view(request: HttpRequest) -> HttpResponse:
 @never_cache
 @login_required
 def student_graduation_view(request: HttpRequest) -> HttpResponse:
-    """How far from graduating — plan progress, and how long, honestly split."""
+    """When the student graduates, and the courses of every term until then."""
     scope = get_user_scope(request.user)
     if scope.get("role") != ROLE_STUDENT:
         return redirect("dashboard")
@@ -661,48 +652,16 @@ def student_graduation_view(request: HttpRequest) -> HttpResponse:
             status=409,
         )
 
-    starting = forecast_term()
-    year, term = int(starting.year), int(starting.term)
+    language = "ar" if _request_prefers_arabic(request) else "en"
     try:
-        grad = build_graduation_report(
-            student_id,
-            year,
-            term,
-            planning_baseline_kind=RECOMMENDED_CURRENT_TERM,
-        )
-        if grad and _request_prefers_arabic(request):
-            grad = prefer_arabic_course_names_in_payload(grad)
-        grad = name_electives(grad, student_id, year, term, arabic=_request_prefers_arabic(request))
+        plan = graduation_page.page(student_id, language)
     except Exception:  # noqa: BLE001 — degrade, never 500
-        logger.exception("graduation report failed for %s", student_id)
-        grad = None
-
-    graduation_presentation = {}
-    if grad:
-        graduation_presentation = graduation_presentation_from_tool_results(
-            [
-                {
-                    **grad,
-                    "tool": "graduation_progress",
-                    "ok": True,
-                    "scenario_academic_year": year,
-                    "scenario_term": term,
-                }
-            ]
-        )
-
+        logger.exception("graduation page failed for %s", student_id)
+        plan = graduation_page.failed(language)
     return render(
         request,
         "core/student_graduation.html",
-        {
-            **get_sidebar_context(request),
-            "student": Student.objects.filter(student_id=student_id).first(),
-            "student_id": student_id,
-            "academic_year": year,
-            "term": term,
-            "grad": grad or None,
-            "graduation_presentation": graduation_presentation,
-        },
+        {**get_sidebar_context(request), "plan": plan},
     )
 
 

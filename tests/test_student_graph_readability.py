@@ -34,11 +34,8 @@ def test_narrow_screen_still_uses_the_accessible_term_list() -> None:
 
 def test_graduation_map_focuses_on_the_remaining_prerequisite_path() -> None:
     renderer = STUDENT_GRADUATION_JS.read_text(encoding="utf-8")
-    styles = GLOBAL_CSS.read_text(encoding="utf-8")
 
     assert "function focusRemainingPath(source)" in renderer
     assert "statuses[code] !== 'passed'" in renderer
     assert "statuses[edge.prerequisite_course_code] === 'passed'" in renderer
     assert "const graph = focusRemainingPath(sourceGraph)" in renderer
-    assert ".student-grad-map-details { order: 1; }" in styles
-    assert ".student-grad-timeline { order: 2; }" in styles

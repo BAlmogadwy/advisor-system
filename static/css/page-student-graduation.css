@@ -1,0 +1,100 @@
+/* "When do I graduate?": the student's graduation page.
+
+   Loaded by that page only, and every selector is prefixed .sgr- for the same reason. It is read
+   at one glance: the answer first, then the terms until then along a line that ends at the
+   graduation. A second plan is a second line beside the first, and the shorter one ends sooner.
+
+   The look is that of the planner: flat, opened by a rule, no card shadows. Colours are tokens,
+   which flip for the Deep Navy theme, so there is no dark block. Distances are logical, so right
+   to left mirrors by itself. The page's own width decides the layout, not the window's. */
+
+.sgr { container: sgr / inline-size; max-inline-size: 1180px; font-size: var(--text-base); line-height: 1.5; }
+:where(.sgr) :is(h2, h3, p, ul, ol) { margin: 0; }
+:where(.sgr) :is(ul, ol) { padding: 0; list-style: none; }
+
+.sgr-say { margin-block-end: 14px; color: var(--t2); }
+
+/* ── the answer ── */
+.sgr-answers, .sgr-term { display: grid; grid-template-columns: 150px minmax(0, 1fr); column-gap: 28px; }
+.sgr[data-plans="2"] :is(.sgr-answers, .sgr-term) { grid-template-columns: 150px repeat(2, minmax(0, 1fr)); }
+.sgr-answers { padding-block-end: 22px; border-block-end: 1px solid var(--rule-strong); }
+/* One answer stands at the edge of the page, two stand each above its own line. */
+.sgr[data-plans="1"] .sgr-answer { grid-column: 1 / -1; }
+.sgr[data-plans="2"] .sgr-answer:first-child { grid-column: 2; }
+.sgr-label { font-family: inherit; font-size: var(--text-sm); font-weight: 600; line-height: 1.5; color: var(--t3); }
+.sgr-when { font-family: var(--font-serif); font-size: var(--text-display); font-weight: 400; line-height: 1.25; color: var(--ink); }
+.sgr-when:lang(ar) { font-size: var(--text-xl); font-weight: 700; line-height: 1.6; }
+.sgr-left { color: var(--t2); }
+.sgr-answer[data-kind="recommended"] .sgr-when { color: var(--text-brand); }
+.sgr-sooner {
+  display: inline-block; margin-inline-start: 6px; padding: 1px 9px; border-radius: 99px;
+  background: var(--sev-ok-bg); box-shadow: inset 0 0 0 1px var(--teal-border);
+  font-size: var(--text-sm); font-weight: 600; white-space: nowrap; color: var(--text-brand);
+}
+
+/* ── the terms until then ── */
+.sgr-terms { padding-block-start: 22px; }
+.sgr-name { font-family: inherit; font-size: var(--text-base); font-weight: 600; line-height: 1.5; color: var(--t1); }
+.sgr-name > span { display: block; font-size: var(--text-sm); font-weight: 400; color: var(--t3); }
+
+/* The line of a plan: a dot at each term, and the graduation at its end. */
+.sgr-step { --sgr-ink: var(--t4); position: relative; min-width: 0; padding-inline-start: 34px; padding-block-end: 24px; }
+.sgr-step[data-kind="recommended"] { --sgr-ink: var(--text-brand); }
+.sgr-step::before { content: ""; position: absolute; inset-block: 10px -10px; inset-inline-start: 13px; inline-size: 2px; background: var(--sgr-ink); opacity: .45; }
+.sgr-step::after {
+  content: ""; position: absolute; inset-block-start: 4px; inset-inline-start: 7px; inline-size: 14px; block-size: 14px;
+  box-sizing: border-box; border: 2px solid var(--sgr-ink); border-radius: 50%; background: var(--card);
+}
+.sgr-term[data-now] .sgr-step::after { background: var(--sgr-ink); }
+.sgr-step[data-last] { padding-block-end: 4px; }
+.sgr-step[data-last]::before { inset-block-end: 16px; }
+.sgr-step[data-over] { padding: 0; }
+.sgr-step[data-over]::before, .sgr-step[data-over]::after { content: none; }
+
+.sgr-courses { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr)); gap: 5px 24px; }
+.sgr-courses > li { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.sgr-code { flex: none; min-inline-size: 8ch; font-family: var(--font-mono); font-size: var(--text-sm); font-weight: 600; color: var(--t1); }
+.sgr-title { min-width: 0; font-size: var(--text-sm); color: var(--t2); }
+.sgr-none { color: var(--t3); }
+
+/* What the recommended courses change. The sign hangs beside the codes, which stay in one column,
+   and the new ones stand on one band: half the row gap above and below each. */
+.sgr-courses > li[data-mark] { position: relative; }
+.sgr-mark { position: absolute; inset-inline-start: -13px; font-family: var(--font-mono); font-size: var(--text-sm); font-weight: 700; }
+.sgr-courses > li[data-mark="new"]::before { content: ""; position: absolute; inset-block: -2.5px; inset-inline: -18px 0; background: var(--sev-ok-bg); }
+.sgr-courses > li[data-mark="new"] :is(.sgr-mark, .sgr-code, .sgr-title) { color: var(--text-brand); }
+.sgr-courses > li[data-mark="out"] :is(.sgr-mark, .sgr-code, .sgr-title) { color: var(--t3); }
+.sgr-courses > li[data-mark="out"] :is(.sgr-code, .sgr-title) { text-decoration: line-through; }
+
+.sgr-end { position: relative; display: flex; align-items: center; gap: 12px; margin-block-start: 14px; margin-inline-start: -34px; font-weight: 600; color: var(--t1); }
+.sgr-end > svg { flex: none; box-sizing: border-box; inline-size: 28px; block-size: 28px; padding: 5px; border-radius: 50%; background: var(--btn-primary-bg); color: var(--btn-primary-ink); }
+
+.sgr-note { margin-block-start: 26px; padding-block-start: 12px; border-block-start: 1px solid var(--line); font-size: var(--text-xs); color: var(--t3); }
+
+@container sgr (max-width: 860px) {
+  .sgr-answers, .sgr-term { grid-template-columns: 100px minmax(0, 1fr); column-gap: 20px; }
+  .sgr[data-plans="2"] :is(.sgr-answers, .sgr-term) { grid-template-columns: 100px repeat(2, minmax(0, 1fr)); }
+}
+
+/* A phone: the name of a term stands above its courses, and the dot beside the name. */
+@container sgr (max-width: 640px) {
+  .sgr-name > span { display: inline; margin-inline-start: 6px; }
+  .sgr[data-plans="1"] .sgr-term { position: relative; grid-template-columns: minmax(0, 1fr); row-gap: 4px; }
+  .sgr[data-plans="1"] .sgr-step { position: static; }
+  .sgr[data-plans="1"] .sgr-name { padding-inline-start: 34px; }
+
+  /* Two plans are two narrow columns under their answers, without the lines: a code above its name. */
+  .sgr[data-plans="2"] :is(.sgr-answers, .sgr-term) { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 24px; }
+  .sgr[data-plans="2"] .sgr-answer:first-child { grid-column: auto; }
+  .sgr[data-plans="2"] .sgr-sooner { margin-inline-start: 0; }
+  .sgr[data-plans="2"] .sgr-terms { padding-block-start: 0; }
+  .sgr[data-plans="2"] .sgr-term { row-gap: 8px; padding-block: 12px 14px; }
+  .sgr[data-plans="2"] .sgr-term + .sgr-term { border-block-start: 1px solid var(--line); }
+  .sgr[data-plans="2"] .sgr-name { grid-column: 1 / -1; }
+  .sgr[data-plans="2"] .sgr-step { padding: 0; }
+  .sgr[data-plans="2"] .sgr-step::before, .sgr[data-plans="2"] .sgr-step::after { content: none; }
+  .sgr[data-plans="2"] .sgr-courses > li { display: block; line-height: 1.35; }
+  .sgr[data-plans="2"] .sgr-code { display: block; }
+  .sgr[data-plans="2"] .sgr-title { font-size: var(--text-xs); }
+  .sgr[data-plans="2"] .sgr-end { margin-inline-start: 0; }
+}

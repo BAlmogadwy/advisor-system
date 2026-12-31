@@ -79,10 +79,9 @@ class MappedElectiveMaps(StaticLiveServerTestCase):
         listed = [one.strip() for one in page.locator("#scGraph [role=listitem]").all_inner_texts()]
         assert "Q7 +1" in listed and "M2" in listed and "M1" not in listed
 
-    def test_the_graduation_map(self) -> None:
-        page = self._open(ROLE_STUDENT, "/student/graduation/")
-        page.locator("#sgMapDetails > summary").click()
-        drawn = self._drawn(page)
+    def test_the_graduation_map_of_the_staff(self) -> None:
+        path = f"/graduation-planning/students/{SID}/?baseline=recommended_current_term"
+        drawn = self._drawn(self._open(ROLE_SUPER_ADMIN, path))
         assert "Q7 +1" in drawn and "M2" in drawn and "M1" not in drawn
 
     def test_the_plan_tracker_of_the_dashboard(self) -> None:

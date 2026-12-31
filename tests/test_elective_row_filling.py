@@ -126,21 +126,21 @@ def test_the_departments_mapping_names_the_row() -> None:
 
 
 def test_the_mapping_is_honoured_before_any_weaker_evidence_takes_its_row() -> None:
-    """AAA300 comes first in every list and has only its hours; ER1 is still ER463's."""
+    """AI300 comes first in every list and has only its hours; ER1 is still ER463's."""
     catalogue = _catalogue("ER463")
     _map("ER1", catalogue["ER463"])
 
-    assert _filled({"AAA300": 3, "ER463": 3}) == [
-        ("AAA300", "ER2", BASIS_HOURS),
+    assert _filled({"AI300": 3, "ER463": 3}) == [
+        ("AI300", "ER2", BASIS_HOURS),
         ("ER463", "ER1", BASIS_MAPPING),
     ]
 
 
 def test_a_programme_elective_gets_its_row_before_a_course_with_only_its_hours() -> None:
-    """One Program Elective row left: the catalogue elective takes it, not AAA300."""
+    """One Program Elective row left: the catalogue elective takes it, not AI300."""
     _catalogue("ER463")
 
-    assert _filled({"AAA300": 3, "ER463": 3}, passed={"ER2"}) == [("ER463", "ER1", BASIS_CATALOGUE)]
+    assert _filled({"AI300": 3, "ER463": 3}, passed={"ER2"}) == [("ER463", "ER1", BASIS_CATALOGUE)]
 
 
 def test_two_courses_mapped_to_one_row_take_one_row_each() -> None:
@@ -217,8 +217,8 @@ def test_the_kind_of_row_comes_before_its_due_term() -> None:
 
 
 def test_a_course_with_no_row_of_its_own_kind_falls_back_to_any_elective_row() -> None:
-    """IS and COE electives are in no catalogue today: 3 hours, only a Program row open."""
-    assert _filled({"ER485": 3}) == [("ER485", "ER1", BASIS_HOURS)]
+    """COE electives are in no catalogue today: 3 hours, only a Program row open."""
+    assert _filled({"COE437": 3}) == [("COE437", "ER1", BASIS_HOURS)]
 
     _catalogue("ER463")
     assert _filled({"ER463": 3}, passed={"ER1", "ER2"}) == []
@@ -227,6 +227,19 @@ def test_a_course_with_no_row_of_its_own_kind_falls_back_to_any_elective_row() -
         PROG, YEAR, TERM, current={"ER463": 3}, plan_rows=plan, passed=set()
     )
     assert [(row.row_code, row.basis) for row in filling.filled] == [("FREE3", BASIS_HOURS)]
+
+
+def test_a_course_of_another_college_is_a_programme_elective_only_on_the_departments_word() -> None:
+    """ENGL113 has the hours of a Program Elective row, and that is all it has of one."""
+    assert _filled({"ENGL113": 3}) == []
+    assert _filled({"ENGL113::READING_STRATEGIES": 3, "COE437": 3}) == [
+        ("COE437", "ER1", BASIS_HOURS)
+    ]
+
+    listed = _catalogue("ENGL113")["ENGL113"]
+    assert _filled({"ENGL113": 3}) == [("ENGL113", "ER1", BASIS_CATALOGUE)]
+    _map("ER2", listed)
+    assert _filled({"ENGL113": 3}) == [("ENGL113", "ER2", BASIS_MAPPING)]
 
 
 def test_what_is_never_filled() -> None:

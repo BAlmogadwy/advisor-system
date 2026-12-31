@@ -48,6 +48,8 @@ READERS = {
     "core/services/course_sections.py",
     # The addresses of the staff pages, with the role each one needs.
     "core/services/access/routes.py",
+    # It has the same way to write a term and a pair of sentences, and reads no request.
+    "core/services/graduation_page.py",
     "core/services/people_repair.py",
     "core/services/rate_limit.py",
     "core/services/section_moves.py",

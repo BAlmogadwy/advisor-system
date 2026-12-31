@@ -257,8 +257,8 @@ def _staff_page(language: str, **asked: str) -> str:
 @pytest.mark.parametrize(
     ("language", "sentence"),
     [
-        ("en", "Your plan is complete once you pass the courses you are taking now."),
-        ("ar", "تكتمل خطتك باجتياز المقررات التي تدرسها الآن."),
+        ("en", "At the end of this term"),
+        ("ar", "بنهاية هذا الفصل"),
     ],
 )
 def test_a_plan_that_ends_with_this_term_says_so(language: str, sentence: str) -> None:

@@ -35,6 +35,62 @@ def test_graduation_what_if_inherits_main_term_validation():
         build_graduation_what_if(4_401_991, 1448, 3)
 
 
+def _presentation_result(kind: str) -> dict:
+    return {
+        "tool": "graduation_progress",
+        "ok": True,
+        "program": "AI",
+        "planning_baseline_academic_year": 1448,
+        "planning_baseline_term": 1,
+        "planning_baseline_kind": kind,
+        "planning_baseline_credits": 3,
+        "planning_baseline_courses_assumed_passed": [
+            {"code": "AI433", "name": "Deep Learning", "credits": 3}
+        ],
+        "term_plan": [
+            {
+                "sequence": 1,
+                "academic_year": 1448,
+                "term": 2,
+                "courses": [{"code": "AI482", "name": "AI Security", "credits": 3}],
+            }
+        ],
+        "scenario_graph": {
+            "items": [
+                {"course_code": "AI433", "prerequisite_course_code": "AI201"},
+                {"course_code": "AI482", "prerequisite_course_code": "AI433"},
+            ],
+            "statusOf": {"AI201": "passed", "AI433": "studying", "AI482": "locked"},
+            "nameOf": {
+                "AI201": "Introduction to AI",
+                "AI433": "Deep Learning",
+                "AI482": "AI Security",
+            },
+        },
+    }
+
+
+def test_recommended_baseline_presentation_is_not_marked_as_registered_or_studying():
+    presentation = graduation_presentation_from_tool_results(
+        [_presentation_result("recommended_current_term")]
+    )
+
+    assert presentation["planning_baseline_kind"] == "recommended_current_term"
+    assert presentation["planning_baseline_credits"] == 3
+    assert presentation["band_labels"]["1"] == "Recommended starting term 1448/1"
+    assert presentation["graph"]["statusOf"]["AI433"] == "open"
+
+
+def test_registered_baseline_presentation_retains_registered_status():
+    presentation = graduation_presentation_from_tool_results(
+        [_presentation_result("registered_timetable")]
+    )
+
+    assert presentation["planning_baseline_kind"] == "registered_timetable"
+    assert presentation["band_labels"]["1"] == "Registered timetable 1448/1"
+    assert presentation["graph"]["statusOf"]["AI433"] == "studying"
+
+
 def test_presentation_keeps_every_term_the_calculator_can_simulate():
     term_plan = [
         {
