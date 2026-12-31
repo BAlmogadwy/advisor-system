@@ -314,7 +314,8 @@ class TheWholeWayTests(_Department):
         held: list = []
         page.route(f"**{PICTURE}", lambda route: held.append(route))
         self._go(page, MINE)
-        page.get_by_label("Full name in Arabic").fill(kit.NAME_AR)
+        with page.expect_request(f"**{PICTURE}"):
+            page.get_by_label("Full name in Arabic").fill(kit.NAME_AR)
         page.evaluate(
             """() => new MutationObserver(() => console.error('it says that the picture failed'))
                 .observe(document.querySelector('[data-ext-failed]'), {attributes: true})"""
@@ -323,8 +324,10 @@ class TheWholeWayTests(_Department):
         with page.expect_event("requestfailed", lambda one: one.url.endswith(PICTURE)):
             page.get_by_role("button", name="Send the request").click(no_wait_after=True)
         page.wait_for_timeout(800)  # a new picture is asked for 600 ms after the last key
+        # The first one of the page, the one with the name, and the form itself.
         self.assertEqual(
-            [one.request.url.removeprefix(self.live_server_url) for one in held], [PICTURE, MINE]
+            [one.request.url.removeprefix(self.live_server_url) for one in held],
+            [PICTURE, PICTURE, MINE],
         )
         # Whoever comes back with the browser's own button finds the page as it was, and it asks
         # for the picture that was given up. An answer without a page leaves this one where it is.
