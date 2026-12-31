@@ -11,7 +11,7 @@
 {# Every word below this line comes from services/graduation_page.py, which also decides what is shown. #}
 <div class="sgr" data-state="{{ plan.state }}" data-plans="{{ plan.answers|length }}">
 {% if plan.state == "PLANS" %}
-  {% if plan.not_registered %}<p class="sgr-say">{{ plan.not_registered }}</p>{% endif %}
+  {% if plan.say %}<p class="sgr-say">{{ plan.say }}</p>{% endif %}
   <div class="sgr-answers">
     {% for answer in plan.answers %}
       <section class="sgr-answer" data-kind="{{ answer.kind }}">

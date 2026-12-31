@@ -3,7 +3,8 @@
 ONE QUESTION, ONE ANSWER: the term in which the student graduates with the courses they are
 registered in, and the courses of every term until then. The plan with the recommended courses
 stands beside it only where it ends SOONER: one that ends in the same term, or later, gives the
-student nothing to do (the owner, 2026-12-31: clear at one glance, no text without a use).
+student nothing to do (the owner, 2026-12-31: clear at one glance, no text without a use). Where
+the registered courses lead to no end at all, it stands alone.
 
 WHERE IT STARTS. In the planned term, once the student is registered in it. Before that, in the
 running one: a planned term nobody has registered in yet would count as an empty term, and the
@@ -100,9 +101,12 @@ WORDS: Mapping[str, tuple[str, str]] = {
         "لا يمكن تقدير فصل تخرّجك حتى الآن.",
     ),
     "no_date_note": (
-        "These courses of your plan could not be placed in any term. Your academic advisor can"
-        " help.",
-        "تعذّر إدراج المقررات الآتية من خطتك في أي فصل، ويمكن الرجوع إلى مرشدك الأكاديمي.",
+        "No term could be found for the following. Your academic advisor can help.",
+        "تعذّر إدراج ما يأتي من خطتك في أي فصل، ويمكن الرجوع إلى مرشدك الأكاديمي.",
+    ),
+    "no_date_alone": (
+        "Your graduation term cannot be worked out with your registered courses alone.",
+        "لا يمكن تقدير فصل تخرّجك حسب مقرراتك المسجّلة وحدها.",
     ),
     "failed": (
         "Your graduation term cannot be worked out right now. Please try again later, or ask your"
@@ -216,8 +220,9 @@ def _that_fit(courses: list[dict[str, Any]], more: Iterable[dict[str, Any]]) -> 
 
 
 def _with_the_recommended(forecast: _Forecast, start: Term, own: Path) -> Path | None:
-    """The plan that starts with the recommended courses too, if it ends sooner than ``own``."""
-    if not own.terms_left:
+    """The plan that starts with the recommended courses too, if it ends sooner than ``own``, or
+    ends at all where that one does not."""
+    if own.terms_left == 0:
         return None
     program = own.report["program"]
     plan = forecast.plan(program)
@@ -249,7 +254,9 @@ def _with_the_recommended(forecast: _Forecast, start: Term, own: Path) -> Path |
             added,
             tuple(one for one in held if one not in courses),
         )
-        if path.terms_left is not None and path.terms_left < own.terms_left:
+        if path.terms_left is not None and (
+            own.terms_left is None or path.terms_left < own.terms_left
+        ):
             return path
     return None
 
@@ -317,15 +324,17 @@ def _open_courses(
         for code in real_sections.of_term(*start).values_list("course_key", flat=True).distinct()
     }
     taking = {course["code"] for course in held}
-    passed, record = _start_of_a_scenario(
+    _passed, record = _start_of_a_scenario(
         forecast.student_id, start.year, start.term, program=program, query_cache=forecast.cache
     )
-    open_now = set(OpenSections(forecast.student_id, start).of(offered)) - taking - passed
+    # What is studied in the running term is over when a later one starts.
+    done = record.passed | {course["code"] for course in record.studied}
+    open_now = set(OpenSections(forecast.student_id, start).of(offered)) - taking - done
     mapped = electives_of_plan(
         program,
         start.year,
         start.term,
-        passed=record.passed,
+        passed=done,
         studying=taking,
         credits=(record.earned, 0),
         strict_passed_only=True,
@@ -388,8 +397,9 @@ def page(student_id: int, language: str) -> dict[str, Any]:
             "note": text("complete_note", language),
         }
     plan = forecast.plan(own.report["program"])
-    if own.terms_left is None:
-        stuck = {"courses": own.report["unresolved_requirements"]}
+    found = [path for path in found if path.terms_left is not None]
+    if not found:
+        stuck = {"courses": _without_a_term(own.report)}
         named = _in_words(own.report["program"], [stuck], student_id, language)
         return {
             "state": NO_DATE,
@@ -424,17 +434,25 @@ def page(student_id: int, language: str) -> dict[str, Any]:
             for when in names
         ],
         "words": {key: text(key, language) for key in ("now", "end", "no_courses", NEW, LEFT_OUT)},
-        "not_registered": (
-            text(
-                "not_registered",
-                language,
-                term=copy.term_text(*_start(own.report), language),
-            )
-            if own.kind == RECOMMENDED
-            else ""
-        ),
+        "say": _why_the_recommended_alone(own, language),
         "note": text("estimate", language, hours=RECOMMENDED_MAX_CREDITS),
     }
+
+
+def _why_the_recommended_alone(own: Path, language: str) -> SafeString | str:
+    if own.terms_left is None:
+        return text("no_date_alone", language)
+    if own.kind == RECOMMENDED:
+        term = copy.term_text(*_start(own.report), language)
+        return text("not_registered", language, term=term)
+    return ""
+
+
+def _without_a_term(report: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The courses for which a plan without an end has no term. The second graduation project
+    follows the first at once: where it cannot, the plan stops there, and it alone is the reason."""
+    rows: list[dict[str, Any]] = report["unresolved_requirements"]
+    return [row for row in rows if row["project_sequence_gate"]] or rows
 
 
 def _start(report: Mapping[str, Any]) -> tuple[int, int]:
@@ -451,7 +469,7 @@ def _answer(
     path: Path, end: tuple[int, int], now: Term, own: Path, language: str
 ) -> dict[str, Any]:
     left = _place(end) - _place((int(now.year), int(now.term)))
-    sooner = (own.terms_left or 0) - (path.terms_left or 0)
+    sooner = 0 if own.terms_left is None else own.terms_left - (path.terms_left or 0)
     return {
         "kind": path.kind,
         "label": text(path.kind, language),
@@ -475,13 +493,13 @@ def _terms(
     """The terms of a plan with their courses as they are shown, up to the last one."""
     report = path.report
     year, term = _start(report)
+    # Without a status: "studying" would name an elective by the mapping of the running term.
     first = {
         "academic_year": year,
         "term": term,
         "courses": [
             {
                 **course,
-                "status": "studying",
                 "mark": NEW
                 if course["code"] in path.added
                 else LEFT_OUT

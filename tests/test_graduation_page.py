@@ -100,10 +100,10 @@ def _register(*sections: TermSection) -> None:
         )  # fmt: skip
 
 
-def _map(slot: str, *codes: str, needs: str = "") -> None:
+def _map(slot: str, *codes: str, needs: str = "", term: int = 1) -> None:
     for code in codes:
         ElectiveTermMapping.objects.create(
-            academic_year="1448", term=1, programme=PROG, placeholder_code=slot,
+            academic_year="1448", term=term, programme=PROG, placeholder_code=slot,
             elective=ElectiveCourse.objects.get_or_create(
                 programme=PROG, course_code=code,
                 defaults={
@@ -157,7 +157,7 @@ def test_it_says_when_and_shows_every_term_until_then() -> None:
     }
     assert [term["now"] for term in page["terms"]] == [True, False, False]
     assert [term["columns"][0]["last"] for term in page["terms"]] == [False, False, True]
-    assert page["not_registered"] == ""
+    assert page["say"] == ""
 
 
 def test_a_term_without_courses_is_one_of_them() -> None:
@@ -205,6 +205,37 @@ def test_a_course_that_finds_no_place_is_named_and_no_date_is_given() -> None:
     assert [(one["codes"], one["name"]) for one in page["courses"]] == [(["B7"], "Course B7")]
 
 
+def _projects() -> None:
+    """P5 is the first graduation project. P6 follows it at once, and asks for X5 beside it."""
+    _plan({"P5": (5, 3, ""), "P6": (6, 3, "P5"), "X5": (5, 3, ""), "C6": (6, 3, "")})
+    Prerequisite.objects.create(program=PROG, course_code="P6", prerequisite_course_code="X5")
+    for code, name in (("P5", "GRADUATION PROJECT I"), ("P6", "GRADUATION PROJECT II")):
+        ProgrammeRequirement.objects.filter(course_code=code).update(course_name=name)
+    _record("studying", "P5")
+
+
+def test_a_second_project_that_cannot_follow_the_first_is_the_only_one_named() -> None:
+    """The plan stops there: that C6 has no term either is no fault of C6."""
+    _projects()
+
+    page = graduation_page.page(SID, "en")
+    assert page["state"] == graduation_page.NO_DATE
+    assert [one["codes"] for one in page["courses"]] == [["P6"]]
+
+
+def test_where_the_registered_courses_lead_to_no_end_the_recommended_ones_may() -> None:
+    _projects()
+    _offer("X5")
+
+    page = graduation_page.page(SID, "en")
+    assert [str(one["label"]) for one in page["answers"]] == ["With the recommended courses"]
+    assert _answers() == [("Term 2, 1448", "1 term left after this one", "")]
+    assert _terms() == {"Term 1, 1448": ["P5", "+X5"], "Term 2, 1448": ["C6", "P6"]}
+    assert page["say"] == (
+        "Your graduation term cannot be worked out with your registered courses alone."
+    )
+
+
 def test_without_a_study_plan_it_says_that_nothing_can_be_said() -> None:
     assert graduation_page.page(SID, "en")["state"] == graduation_page.FAILED
 
@@ -214,7 +245,7 @@ def test_registered_in_nothing_the_recommended_courses_are_the_plan() -> None:
 
     page = graduation_page.page(SID, "en")
     assert [str(one["label"]) for one in page["answers"]] == ["With the recommended courses"]
-    assert _text(page["not_registered"]) == "You are not registered in any course of Term 1, 1448."
+    assert _text(page["say"]) == "You are not registered in any course of Term 1, 1448."
     # What is recommended is all there is: nothing in it is marked as new.
     assert _terms()["Term 1, 1448"] == ["A5", "B5"]
 
@@ -493,7 +524,7 @@ def test_registered_in_neither_term_the_plan_starts_with_the_next_one() -> None:
     save_defaults(1448, 2, 1448, 1)
 
     page = graduation_page.page(SID, "en")
-    assert _text(page["not_registered"]) == "You are not registered in any course of Term 2, 1448."
+    assert _text(page["say"]) == "You are not registered in any course of Term 2, 1448."
     assert _terms() == {"Term 2, 1448": ["C6"], "Term 1, 1449": ["D7"]}
     assert _answers() == [("Term 1, 1449", "2 terms left after this one", "")]
     assert [term["now"] for term in page["terms"]] == [False, False]
@@ -525,12 +556,59 @@ def test_the_registration_of_the_next_term_counts_once_there_is_one() -> None:
     ]
 
 
+def test_a_course_of_this_term_cannot_be_added_to_the_next_one() -> None:
+    """It is over by then. What rests on it can be: Q8 asks for Q7."""
+    _plan({"A5": (5, 3, ""), "B6": (6, 3, "")})
+    _plan({"PE1": (5, 3, ""), "PE2": (6, 3, "")}, PROGRAM)
+    _map("PE2", "Q7", term=2)
+    _map("PE2", "Q8", needs="Q7", term=2)
+    _record("studying", "A5", "Q7")
+    save_defaults(1448, 2, 1448, 1)
+    _register(_offer("B6", "Q7", term="2")[0])
+    assert len(_answers()) == 1
+
+    _offer("Q8", term="2")
+    assert _terms(1) == {"Term 1, 1448": ["A5", "Q7"], "Term 2, 1448": ["B6", "+Q8"]}
+
+
+def test_nor_can_a_university_elective_of_this_term() -> None:
+    _plan({"A5": (5, 3, ""), "B6": (6, 3, "")})
+    _plan({"GSE1": (5, 2, ""), "GSE2": (6, 2, "")}, UNIVERSITY)
+    _record("studying", "A5")
+    _record("studying", "GS303", hours=2)
+    save_defaults(1448, 2, 1448, 1)
+    _register(_offer("B6", "GS303", term="2")[0])
+    assert len(_answers()) == 1
+
+    _offer("GS311", term="2")
+    assert _terms(1)["Term 2, 1448"] == ["B6", "+GSE2"]
+
+
+def test_an_elective_is_the_courses_mapped_for_its_own_term() -> None:
+    _plan({"B6": (6, 3, ""), "C6": (6, 3, "")})
+    _plan({"PE1": (6, 3, "")}, PROGRAM)
+    _map("PE1", "Q7", term=1)
+    save_defaults(1448, 2, 1448, 1)
+    # Registered in nothing. No course is mapped for the next term yet: its own code says so.
+    assert _terms() == {"Term 2, 1448": ["B6", "C6", "PE1"]}
+    _map("PE1", "Q8", term=2)
+    assert _terms() == {"Term 2, 1448": ["B6", "C6", "Q8"]}
+
+    # One to add,
+    sections = _offer("B6", "C6", "Q8", "PE1", term="2")
+    _register(*sections[:2])
+    assert _terms(1)["Term 2, 1448"] == ["B6", "C6", "+Q8"]
+    # and one registered under the code of the elective itself.
+    _register(sections[3])
+    assert _terms() == {"Term 2, 1448": ["B6", "C6", "Q8"]}
+
+
 def test_a_term_in_which_nothing_is_due_is_shown_too() -> None:
     _plan({"B5": (5, 3, "")})
     save_defaults(1448, 2, 1448, 1)
 
     page = graduation_page.page(SID, "en")
-    assert _text(page["not_registered"]) == "You are not registered in any course of Term 2, 1448."
+    assert _text(page["say"]) == "You are not registered in any course of Term 2, 1448."
     assert _terms() == {"Term 2, 1448": [], "Term 1, 1449": ["B5"]}
 
 
@@ -540,7 +618,7 @@ def test_a_summer_term_stands_before_the_recommended_courses() -> None:
     save_defaults(1448, 1, 1447, 3)
 
     page = graduation_page.page(SID, "en")
-    assert _text(page["not_registered"]) == "You are not registered in any course of Term 1, 1448."
+    assert _text(page["say"]) == "You are not registered in any course of Term 1, 1448."
     assert _answers() == [("Term 1, 1449", "3 terms left after this one", "")]
     assert _terms() == {
         "Term 3, 1447": ["S4"],
@@ -558,7 +636,7 @@ def test_a_plan_can_end_with_a_summer_term() -> None:
 
     page = graduation_page.page(SID, "en")
     assert [str(one["label"]) for one in page["answers"]] == ["With your registered courses"]
-    assert page["not_registered"] == ""
+    assert page["say"] == ""
     assert _answers() == [("Term 3, 1447", "At the end of this term", "")]
     assert _terms() == {"Term 3, 1447": ["S4"]}
 
