@@ -272,18 +272,19 @@ button.wk-b:focus-visible { outline: 2px solid var(--text-brand); outline-offset
    a day too narrow for the two beside each other (--wk-in, under 76 pixels) it always stands under
    it, so there the shortest class, of fifty minutes, is never less than two lines high. */
 @container wk-room (min-height: 0) {
-  .wk { display: flex; flex-direction: column; block-size: 100%; min-block-size: 0; }
+  /* The names round the hours grow with the reader's letters; those in a class do not. */
+  .wk { --wk-px: max(1px, .0625rem); display: flex; flex-direction: column; block-size: 100%; min-block-size: 0; }
   .wk > .wk-lg { margin-block-end: 2px; line-height: 1.45; }
   .wk > .wk-note { padding-block-start: 5px; }
   .wk > :has(> .wk-grid) { position: relative; flex: 1 1 0; min-block-size: 0; overflow: auto; scrollbar-width: thin; }
   .wk .wk-grid {
     --wk-in: calc((100cqi - var(--wk-axis)) / var(--wk-days, 5) - var(--wk-before) - var(--wk-after) - var(--wk-edge) - 2 * var(--wk-side));
-    --wk-least: clamp(1.65px, (76px - var(--wk-in)) * 99, 2.5px); --wk-most: 10px; --wk-head: 22px;
+    --wk-least: clamp(1.65px, (76px - var(--wk-in)) * 99, 2.5px); --wk-most: 10px; --wk-head: calc(22 * var(--wk-px));
     block-size: 100%; grid-template-rows: var(--wk-head) repeat(var(--wk-rows, 84), minmax(var(--wk-least), var(--wk-most))) auto auto; align-content: start;
   }
   .wk .wk-onc { gap: 3px; padding-block: 4px 3px; }
   /* No overflow rule here: Safari would then give this row no height at all. */
-  .wk .wk-df { display: flex; flex-wrap: wrap; column-gap: 5px; align-content: start; padding: 3px 4px 4px 8px; line-height: 15px; }
+  .wk .wk-df { display: flex; flex-wrap: wrap; column-gap: 5px; align-content: start; padding: 3px 4px 4px 8px; line-height: calc(15 * var(--wk-px)); }
 
   .wk .wk-b, .wk .wk-b[data-short="true"] {
     container: wkb / size; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 5px; align-content: start; padding: 0 var(--wk-side);
@@ -302,7 +303,7 @@ button.wk-b:focus-visible { outline: 2px solid var(--text-brand); outline-offset
   /* two tight lines: the code with its section, the time with its mark */
   .wk .wk-b1 > .wk-cd { --wk-fs-code: 12px; grid-area: 1 / 1; line-height: 13px; }
   .wk .wk-b > .wk-b2 { grid-area: 1 / 2 / auto / -1; line-height: 13px; }
-  .wk .wk-b > .wk-b3 { --wk-fs-line: 11px; grid-area: 2 / 1 / auto / 3; block-size: 12px; line-height: 12px; }
+  .wk .wk-b > .wk-b3 { --wk-fs-line: 11px; grid-area: 2 / 1 / auto / 3; block-size: 12px; margin-inline-end: -4px; line-height: 12px; }
   .wk .wk-b1 > :is(.wk-mk, svg) { grid-area: 2 / 3; }
   .wk .wk-b1 > .wk-mk { line-height: 12px; }
   .wk .wk-b :is(.wk-cd, .wk-b2) { margin-block-start: clamp(0px, (100cqh - 25px) / 2, 3px); }
@@ -333,16 +334,19 @@ button.wk-b:focus-visible { outline: 2px solid var(--text-brand); outline-offset
   @container wkb (max-width: 91.9px) {
     .wk .wk-b1 > .wk-cd { --wk-fs-code: 11px; }
     .wk .wk-b > :is(.wk-b2, .wk-b3) { --wk-fs-line: 11px; }
-    .wk .wk-b > .wk-b3 { margin-inline-end: -3px; }
+    /* The mark stands at the edge, and the time runs up to it: it is drawn two pixels inside its
+       own box. */
+    .wk .wk-b > .wk-b3 { margin-inline-end: -6px; }
+    .wk .wk-b1 > svg { margin-inline-end: calc(1px - var(--wk-side)); }
   }
   /* three lines: the section, and the room beside it, under the code */
   @container wkb (min-height: 56px) {
     .wk .wk-b1 > .wk-cd { --wk-fs-code: 13px; margin-block-start: 4px; }
-    .wk .wk-b1 > :is(.wk-mk, svg) { grid-area: 1 / 3; margin-block-start: 4px; }
+    .wk .wk-b1 > :is(.wk-mk, svg) { grid-area: 1 / 3; margin-block-start: 4px; margin-inline-end: 0; }
     .wk .wk-b1 > .wk-mk { line-height: 16px; }
     .wk .wk-b > .wk-b2 { --wk-fs-line: 12px; grid-area: 2 / 1 / auto / -1; margin: 0; line-height: 16px; }
     .wk .wk-b2 > .wk-rm { display: inline; }
-    .wk .wk-b > .wk-b3 { grid-area: 3 / 1 / auto / -1; block-size: 16px; line-height: 16px; }
+    .wk .wk-b > .wk-b3 { grid-area: 3 / 1 / auto / -1; block-size: 16px; margin-inline-end: 0; line-height: 16px; }
   }
   @container wkb (min-height: 84px) and (min-width: 130px) {
     .wk .wk-b1 > .wk-cd { --wk-fs-code: 15px; line-height: 21px; }
@@ -355,7 +359,7 @@ button.wk-b:focus-visible { outline: 2px solid var(--text-brand); outline-offset
     .wk .wk-b1 > .wk-cd { --wk-fs-code: 12px; grid-area: 1 / 1 / auto / -1; margin-block: clamp(0px, (100cqh - 37px) / 2, 4px) 0; line-height: 13px; }
     .wk .wk-b > .wk-b2 { --wk-fs-line: 11px; grid-area: 2 / 1 / auto / 3; margin: 0; line-height: 12px; }
     .wk .wk-b2 > .wk-rm { display: none; }
-    .wk .wk-b > .wk-b3 { --wk-fs-line: 11px; grid-area: 3 / 1 / auto / -1; block-size: 12px; line-height: 12px; }
+    .wk .wk-b > .wk-b3 { --wk-fs-line: 11px; grid-area: 3 / 1 / auto / -1; block-size: 12px; margin-inline-end: -3px; line-height: 12px; }
     .wk .wk-b1 > :is(.wk-mk, svg) { grid-area: 2 / 3; margin: 0; }
     .wk .wk-b1 > .wk-mk { line-height: 12px; }
     .wk .wk-b--on .wk-cd { margin-block-start: 1px; }

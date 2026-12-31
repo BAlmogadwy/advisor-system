@@ -1288,8 +1288,8 @@ def test_the_planner_opens_with_sending_only_for_a_student_who_can_send(language
     address = reverse("student_planner_page", args=[sending.page.draft_id])
 
     def intro() -> str:
-        (line,) = see(address, language).root.all(class_="page-intro")
-        return line.text()
+        """What the page says of itself, behind the sign beside its title."""
+        return see(address, language).said("stpSayPage")
 
     send = {"en": "send the one you want", "ar": "إرسال الأنسب"}[language]
     assert send in intro() and copy.WHO[False][LANGUAGES.index(language)] in intro()

@@ -2,7 +2,8 @@
 
 What the script tests cannot see: that nothing is cut or runs off the page at any width, in
 English and Arabic and in fonts as wide as CI's; that a whole step is in sight in the window of any
-computer, small or large, with nothing to scroll; that a finger can hit every control on a phone;
+computer, small or large, with nothing to scroll, also for a reader with larger letters; that what a
+name means shows beside its sign and goes away again; that a finger can hit every control;
 that every text can be read in light and dark; that the whole way, from adding a course to
 copying the list, can be walked on the keyboard; and that a choice made a moment before leaving
 the page is kept. The student and the plan are made up (tests/student_planner_support.py), the
@@ -20,10 +21,12 @@ os.environ.setdefault("DJANGO_ALLOW_ASYNC_UNSAFE", "1")
 import pytest
 from django.conf import settings
 from django.contrib.staticfiles.testing import StaticLiveServerTestCase
+from django.test import override_settings
 from django.urls import reverse
 
 from core.models import PlannerDraft
 from tests import student_planner_support as sp
+from tests import timetable_request_support as tr
 from tests.live_server_idle import live_server_paused, wait_for_live_server
 from tests.sight_support import SIGHT
 from tests.test_design_contrast_browser import MEASURE
@@ -95,9 +98,11 @@ LAYOUT = r"""() => {
       if (!scrolls && (text.left < -1 || text.right > limit + 1)) problems.push(`off the page: "${node.textContent.trim().slice(0, 40)}"`);
     }
   }
+  // Larger letters want as much more.
+  const least = (130 * parseFloat(getComputedStyle(document.documentElement).fontSize)) / 16;
   for (const name of root.querySelectorAll('.stp-n')) {
     const room = name.getBoundingClientRect().width;
-    if (room && room < 130) problems.push(`squeezed into ${Math.round(room)}px: "${name.textContent.slice(0, 40)}"`);
+    if (room && room < least - 1) problems.push(`squeezed into ${Math.round(room)}px: "${name.textContent.slice(0, 40)}"`);
   }
   const spill = document.documentElement.scrollWidth - limit;
   if (spill > 0) problems.push(`the page is ${spill}px too wide`);
@@ -123,10 +128,16 @@ PLACES = """() => new Promise((done) => {
   look();
 })"""
 
-SMALL_TARGETS = """() => [...document.querySelectorAll('#stpRoot button, #stpRoot a')]
-  .map((node) => [node.dataset.key || node.id, node.getBoundingClientRect()])
+# What a finger is to hit: a button, a link, a fold, and an answer with the words beside it.
+TARGETS = "#stpRoot :is(button, a, summary, label), .page-header-chips button"
+SMALL_TARGETS = (
+    "() => [...document.querySelectorAll('"
+    + TARGETS
+    + """')]
+  .map((node) => [node.dataset.key || node.id || node.textContent.trim() || node.getAttribute('aria-label'), node.getBoundingClientRect()])
   .filter(([, box]) => box.width && (box.width < 43.5 || box.height < 43.5))
   .map(([name, box]) => `${name}: ${box.width.toFixed(1)} x ${box.height.toFixed(1)}`)"""
+)
 
 # The terms to graduation: all of them in sight, each figure inside its cell, and the names that
 # are shown apart from each other, the first and the last always among them.
@@ -152,7 +163,7 @@ UNREADABLE = (
     + MEASURE
     + r"""
   const weak = []; let checked = 0;
-  for (const el of document.querySelectorAll('#stpRoot *')) {
+  for (const el of document.querySelectorAll('#stpRoot *, .stp-tip')) {
     if (!ownText(el) || !shown(el) || el.closest('.sr-only, svg, :disabled')) continue;
     const found = contrastOf(el);
     if (found === null) { weak.push(`${label(el)}: cannot be measured`); continue; }
@@ -180,11 +191,34 @@ ROOM_BELOW_TITLE = """() => {
   return (Math.min(...cuts) - base) / parseFloat(getComputedStyle(title).fontSize);
 }"""
 
+# Where the keyboard is, and whether that is to be seen: an answer shows it on its whole box.
 FOCUS = """() => {
-  const node = document.activeElement, style = getComputedStyle(node);
-  return { key: node.dataset.key || node.id,
-    ring: (style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) > 0) || style.boxShadow !== 'none' };
+  const node = document.activeElement, style = getComputedStyle(node.closest('.stp-way2:has(input:focus)') || node);
+  return { key: node.dataset.key || node.id, ring: style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) > 0 };
 }"""
+
+
+# Where the parts of the first step stand.
+PARTS = """() => {
+  const box = (node) => { const { left, right, top, bottom, width } = node.getBoundingClientRect(); return { left, right, top, bottom, width }; };
+  const one = (name) => box(document.querySelector(name));
+  const [mine, others] = [...document.querySelectorAll('#stpLists > div')].map(box);
+  const answers = [...document.querySelectorAll('.stp-way2')].map(box);
+  return { mine, others, lists: one('#stpLists'), ask: one('#stpAsk'), week: one('#stpWeek'),
+    rows: new Set(answers.map((answer) => Math.round(answer.top))).size };
+}"""
+
+# Whether a list shows the node, as far as it is higher than its place.
+IN_ITS_LIST = """(node) => {
+  const own = node.getBoundingClientRect(), list = document.getElementById('stpLists').getBoundingClientRect();
+  return own.height > 0 && own.top >= list.top - 0.5 && own.bottom <= list.bottom + 0.5;
+}"""
+
+# The classes on campus whose end is not in sight.
+NO_END = """() => [...document.querySelectorAll('#stpRoot .wk-b:not(.wk-b--on)')].filter((box) => {
+  const time = box.querySelector('.wk-b3'), end = time.querySelector('bdi > :last-child').getBoundingClientRect();
+  return !end.width || (end.top + end.bottom) / 2 > time.getBoundingClientRect().bottom;
+}).map((box) => box.dataset.code)"""
 
 
 class StudentPlannerBrowserTests(StaticLiveServerTestCase):
@@ -278,9 +312,9 @@ class StudentPlannerBrowserTests(StaticLiveServerTestCase):
 
     def _press(self, page, *keys: str) -> None:
         for key in keys:
-            # The section of a single course is chosen behind a press of its own.
+            # The buttons that choose a section come with the third answer.
             if key.startswith("section:") and not page.locator(f'[data-key="{key}"]').count():
-                page.locator("#stpEach").click()
+                self._press(page, "mode:each")
             page.locator(f'#stpRoot [data-key="{key}"]').click()
 
     def _show(self, page) -> None:
@@ -329,11 +363,11 @@ class StudentPlannerBrowserTests(StaticLiveServerTestCase):
             wrong += self._misfits(page, f"{language}: no timetable fits")
         self.assertEqual(wrong, [])
 
-    def _out_of_sight(self, page, state: str, windows=WINDOWS) -> list[str]:
+    def _out_of_sight(self, page, state: str, *, unfolded: bool = False) -> list[str]:
         """What is not in sight, or not whole, in the window of any computer. A list may scroll
-        alone in a small one."""
+        alone in a small one, and in any where the student unfolded what stands at its end."""
         wrong = []
-        for width, height in windows:
+        for width, height in WINDOWS:
             page.set_viewport_size({"width": width, "height": height})
             page.wait_for_function(SETTLED, arg=width)
             seen = page.evaluate(SIGHT)
@@ -341,7 +375,7 @@ class StudentPlannerBrowserTests(StaticLiveServerTestCase):
             at = f"{state}, {width} x {height}"
             week = page.evaluate(WEEK_FAULTS, "#stpRoot")["faults"]
             wrong += [f"{at}: {fault}" for fault in seen["faults"] + week]
-            if width >= ROOMY[0] and height >= ROOMY[1] and seen["scrolls"]:
+            if width >= ROOMY[0] and height >= ROOMY[1] and seen["scrolls"] and not unfolded:
                 wrong.append(f"{at}: these scroll: {seen['scrolls']}")
         page.set_viewport_size({"width": 1440, "height": 900})
         page.wait_for_function(SETTLED, arg=1440)
@@ -353,10 +387,13 @@ class StudentPlannerBrowserTests(StaticLiveServerTestCase):
             page = self._open(language, theme=theme)
             wrong += self._out_of_sight(page, f"{language}: the courses")
             self._press(page, "add:SP211", "drop:SP203", "section:SP202")
-            wrong += self._out_of_sight(page, f"{language}: a menu of sections")
+            wrong += self._out_of_sight(page, f"{language}: a menu of sections", unfolded=True)
             page.keyboard.press("Escape")
+            self._press(page, "blocked")
+            wrong += self._out_of_sight(page, f"{language}: all courses", unfolded=True)
             # No timetable has it as long as the sections stay, and the page says what would help.
-            self._press(page, "each", "keep:SP203", "remove:SP211", "add:SP212", "show")
+            self._press(page, "blocked", "mode:keep", "keep:SP203", "remove:SP211", "add:SP212")
+            self._press(page, "show")
             expect(page.locator("#stpOutcome")).to_be_visible()
             wrong += self._out_of_sight(page, f"{language}: no timetable fits")
         self.assertEqual(wrong, [], "\n".join(["", *wrong]))
@@ -405,18 +442,22 @@ class StudentPlannerBrowserTests(StaticLiveServerTestCase):
     def test_the_page_is_the_same_however_the_window_came_to_its_size(self) -> None:
         """The script measures what fits. For someone who wants no motion the site gives every change
         of every element a moment of its own, and a size measured in it is the old one."""
-        page = self._open(still=False)
-        self._press(page, "add:SP211", "add:SP212", "mode:any")
-        self._show(page)
-        for width, height in ((1280, 585), (1536, 703)):
+        for language, height, step in (
+            ("en", 585, "timetables"),
+            ("en", 585, "courses"),
+            ("ar", 614, "courses"),
+        ):
+            page = self._open(language, still=False)
+            self._press(page, "add:SP211", "add:SP212", "mode:any")
+            if step == "timetables":
+                self._show(page)
             seen = []
-            for before in ((768, 1024), (960, 900), (2560, 1300)):
-                for size in (before, (width, height)):
-                    page.set_viewport_size({"width": size[0], "height": size[1]})
-                    page.wait_for_function(SETTLED, arg=size[0])
+            for before in ((768, 1024), (2560, 1300), (1100, 500)):
+                for size in (before, (1280 if language == "en" else 1093, height)):
+                    self._at(page, *size)
                     boxes = page.evaluate(PLACES)
                 seen.append(boxes)
-            with self.subTest(width=width):
+            with self.subTest(language=language, step=step):
                 self.assertEqual(seen[0], seen[1])
                 self.assertEqual(seen[0], seen[2])
 
@@ -427,8 +468,7 @@ class StudentPlannerBrowserTests(StaticLiveServerTestCase):
         for step in ("courses", "timetables"):
             if step == "timetables":
                 self._show(page)
-            page.set_viewport_size({"width": 1280, "height": 340})
-            page.wait_for_function(SETTLED, arg=1280)
+            self._at(page, 1280, 340)
             seen = page.evaluate(
                 """() => {
                   const main = document.querySelector('main');
@@ -436,7 +476,7 @@ class StudentPlannerBrowserTests(StaticLiveServerTestCase):
                   const box = (node) => node.getBoundingClientRect();
                   const bar = [...document.querySelectorAll('.stp-bar')].find((node) => !node.hidden);
                   return { down: main.scrollTop, bar: box(bar).bottom, foot: box(document.querySelector('.system-footer')).top,
-                    room: box(document.getElementById(document.getElementById('stpRoot').dataset.step === 'courses' ? 'stpPick' : 'stpPane')).height };
+                    room: box(document.getElementById(document.getElementById('stpRoot').dataset.step === 'courses' ? 'stpLists' : 'stpPane')).height };
                 }"""
             )
             with self.subTest(step=step):
@@ -463,16 +503,11 @@ class StudentPlannerBrowserTests(StaticLiveServerTestCase):
             return cards.evaluate_all(shown)
 
         few = ["tab:0", "tab:1", "tab:2", "tab:held"]
-        hours = "() => document.querySelector('#stpTabs .stp-card-h').offsetWidth > 1"
         every = at(2560, 1300)
         self.assertGreater(len(every), len(few), "there is nothing to keep back")
         expect(more).to_be_hidden()
-        self.assertTrue(page.evaluate(hours))
-        # The week shows the hours too: they give way before the list has to scroll.
-        self.assertEqual(at(1536, 614), few)
-        self.assertFalse(page.evaluate(hours))
+        self.assertEqual(at(1280, 500), few)
         self.assertEqual(page.evaluate(SIGHT)["scrolls"], {})
-        self.assertEqual(at(1280, 585), few)
         expect(more).to_be_visible()
         # Under each other on a computer, side by side on a phone, and a screen reader says so.
         expect(page.locator("#stpTabs")).to_have_attribute("aria-orientation", "vertical")
@@ -481,7 +516,7 @@ class StudentPlannerBrowserTests(StaticLiveServerTestCase):
         # One chosen where all were in sight stays in sight, in a list that moves to it.
         at(2560, 1300)
         self._press(page, every[-1])
-        self.assertEqual(at(1280, 585), every)
+        self.assertEqual(at(1280, 500), every)
         inside = """() => {
           const list = document.getElementById('stpTabs').getBoundingClientRect();
           const card = document.querySelector('.stp-card[aria-selected="true"]').getBoundingClientRect();
@@ -492,49 +527,317 @@ class StudentPlannerBrowserTests(StaticLiveServerTestCase):
         more.click()
         self.assertEqual(cards.evaluate_all(shown), few)
         expect(page.locator('[data-key="tab:0"]')).to_have_attribute("aria-selected", "true")
+        # The keyboard stays on the button through its own press, and is not lost with it in a
+        # window that has room for all of them.
+        page.keyboard.press("Enter")
+        expect(more).to_be_focused()
+        self.assertEqual(cards.evaluate_all(shown), every)
+        at(1366, 500)
+        expect(more).to_be_focused()
+        at(2560, 1300)
+        expect(more).to_be_hidden()
+        expect(page.locator('[data-key="tab:0"]')).to_be_focused()
 
-    def test_the_week_held_now_stands_beside_the_courses_where_there_is_room(self) -> None:
+    def _at(self, page, width: int, height: int = 900) -> None:
+        page.set_viewport_size({"width": width, "height": height})
+        page.wait_for_function(SETTLED, arg=width)
+
+    def test_the_courses_stand_in_one_column_and_the_week_has_the_rest(self) -> None:
+        """The student's own on top and the others under them; the question and the week held now
+        beside both, without a press."""
+        for language in ("en", "ar"):
+            page = self._open(language)
+            for width, height in WINDOWS:
+                self._at(page, width, height)
+                seen = page.evaluate(PARTS)
+                mine, others, lists, week = (seen[n] for n in ("mine", "others", "lists", "week"))
+                with self.subTest(language=language, width=width, height=height):
+                    for side in ("left", "right"):
+                        self.assertAlmostEqual(mine[side], others[side], delta=0.5)
+                    self.assertLessEqual(mine["bottom"], others["top"] + 0.5)
+                    first, then = (lists, week) if language == "en" else (week, lists)
+                    self.assertGreater(then["left"], first["right"] + 8)
+                    self.assertLessEqual(lists["width"], 0.41 * (then["right"] - first["left"]))
+                    self.assertLessEqual(seen["ask"]["bottom"], week["top"])
+                    if width >= 1440:
+                        self.assertEqual(seen["rows"], 1, "the three answers stand on one line")
+                    expect(page.locator('#stpRoot [data-key="week"]')).to_be_hidden()
+
+    def test_a_student_without_a_course_has_the_step_in_sight_too(self) -> None:
+        """There is no week to show: the two lists stand beside each other."""
+        sp.add_student(4777009)
+        client = sp.student_client(4777009)
+        self.session = client.cookies[settings.SESSION_COOKIE_NAME].value
+        wrong: list[str] = []
+        for language, theme in (("en", "dark"), ("ar", "light")):
+            page = self._open(language, theme=theme)
+            wrong += self._out_of_sight(page, f"{language}: no course yet")
+            mine, others = (page.locator("#stpLists > div").nth(i).bounding_box() for i in (0, 1))
+            self.assertAlmostEqual(mine["y"], others["y"], delta=0.5)
+            self._press(page, "add:SP211", "add:SP212", "mode:each")
+            wrong += self._out_of_sight(page, f"{language}: two courses added")
+        self.assertEqual(wrong, [], "\n".join(["", *wrong]))
+
+    def _more_courses(self) -> None:
+        """Eight more that can be added, as an ordinary student has them."""
+        for n in range(8):
+            sp.add_course(f"SP50{n}", name="PRINCIPLES OF AN ORDINARY COURSE")
+            sp.add_section(f"SP50{n}", "M1", (("SUN", "13:00", "14:15"),))
+
+    def test_the_courses_stand_closer_only_where_they_would_not_all_be_in_sight(self) -> None:
+        self._more_courses()
+        for language in ("en", "ar"):
+            page = self._open(language)
+            lists = page.locator("#stpLists")
+            tight = "(list) => list.hasAttribute('data-tight')"
+            scrolls = "(list) => list.scrollHeight > list.clientHeight + 1"
+            needed = """(list) => {
+              const closer = list.toggleAttribute('data-tight', false) || list.scrollHeight > list.clientHeight + 1;
+              list.toggleAttribute('data-tight', closer);
+              return closer;
+            }"""
+            places = "(list) => [...list.querySelectorAll('#stpPlan > li, #stpAvailable > li')].map((row) => row.offsetTop)"
+            seen = {}
+            for height in range(1200, 480, -40):
+                self._at(page, 1440, height)
+                seen[height] = (lists.evaluate(tight), lists.evaluate(scrolls))
+                with self.subTest(language=language, height=height):
+                    self.assertEqual(seen[height][0], lists.evaluate(needed))
+            with self.subTest(language=language):
+                self.assertEqual(seen[1200], (False, False))
+                self.assertIn((True, False), seen.values(), "it helps in no window")
+                self.assertEqual(seen[520], (True, True))
+                self.assertNotIn(
+                    (False, True), seen.values(), "a list scrolls that could be closer"
+                )
+                self.assertEqual(
+                    sorted(seen.values()), [seen[height] for height in seen], "on and off"
+                )
+                # What is unfolded at the end of them moves none of them, and comes into sight.
+                self._at(page, 1440, min(height for height in seen if seen[height][0] is False))
+                before = lists.evaluate(places)
+                self._press(page, "blocked")
+                self.assertTrue(page.locator("#stpBlocked > li").first.evaluate(IN_ITS_LIST))
+                self._at(page, 1442, page.viewport_size["height"])
+                self.assertEqual((lists.evaluate(tight), lists.evaluate(places)), (False, before))
+
+    def test_to_choose_the_sections_oneself_shows_where(self) -> None:
+        """The buttons stand in the list, which may be scrolled elsewhere, or higher on a phone."""
+        self._more_courses()
         page = self._open()
+        self._at(page, 1280, 500)
+        lists = page.locator("#stpLists")
+        self.assertGreater(lists.evaluate("(l) => (l.scrollTop = l.scrollHeight, l.scrollTop)"), 40)
+        self._press(page, "mode:each")
+        self.assertTrue(page.locator("#stpPlan .stp-sec").first.evaluate(IN_ITS_LIST))
+        page = self._open("ar", width=390)
+        page.locator("#stpAsk").scroll_into_view_if_needed()
+        self._press(page, "mode:each")
+        expect(page.locator("#stpPlan .stp-sec").first).to_be_in_viewport(ratio=1)
+
+    def test_the_week_held_now_is_unfolded_by_a_press_where_it_stands_under_the_courses(
+        self,
+    ) -> None:
+        page = self._open(width=390)
         week, fold = page.locator("#stpWeek"), page.locator('#stpRoot [data-key="week"]')
-
-        def at(width: int, height: int = 900) -> None:
-            page.set_viewport_size({"width": width, "height": height})
-            page.wait_for_function(SETTLED, arg=width)
-
-        for width, open_by_itself in ((1680, True), (1280, False), (390, False)):
-            at(width)
-            expect(week).to_be_visible(visible=open_by_itself)
-            expect(fold).to_have_attribute("aria-expanded", str(open_by_itself).lower())
-        # What the student says holds in any window, and after a choice.
-        at(1280)
+        expect(week).to_be_hidden()
+        expect(fold).to_have_attribute("aria-expanded", "false")
+        # On a computer it is in sight of itself, which is no word of the student's.
+        self._at(page, 1440)
+        expect(week).to_be_visible()
+        expect(fold).to_be_hidden()
+        self._at(page, 768)
+        expect(week).to_be_hidden()
         fold.click()
         expect(week).to_be_visible()
-        self.assertEqual(page.evaluate(SIGHT)["faults"], [])
-        fold.click()
-        at(1680)
-        expect(week).to_be_hidden()
+        # What the student says holds in any window, and after a choice.
         self._press(page, "add:SP211")
-        expect(week).to_be_hidden()
+        self._at(page, 1440)
+        self._at(page, 390)
+        expect(week).to_be_visible()
+        expect(fold).to_have_attribute("aria-expanded", "true")
+
+    def test_a_class_says_when_it_ends_in_the_narrowest_week_of_a_computer(self) -> None:
+        for language in ("en", "ar"):
+            page = self._open(language)
+            for width in (1093, 1152, 1206, 1280, 1320, 1440):
+                for height in (614, 860):
+                    self._at(page, width, height)
+                    with self.subTest(language=language, width=width, height=height):
+                        self.assertEqual(page.evaluate(NO_END), [])
+
+    def test_what_a_name_means_shows_beside_its_sign_and_goes_away_again(self) -> None:
+        whole = """(tip) => {
+          const { left, right, top, bottom } = tip.getBoundingClientRect();
+          return left >= 0 && top >= 0 && right <= innerWidth && bottom <= innerHeight && tip.scrollWidth <= tip.clientWidth;
+        }"""
+        meant = (
+            "(sign) => document.getElementById(sign.getAttribute('aria-describedby')).textContent"
+        )
+        for language, size in (
+            ("en", (1440, 900)),
+            ("ar", (1093, 614)),
+            ("ar", (390, 844)),
+            ("en", (360, 640)),
+        ):
+            touch = size[0] in PHONES
+            page = self._open(language, width=size[0], touch=touch)
+            self._at(page, *size)
+            tip = page.locator(".stp-tip")
+            self._press(page, "add:SP211")
+            for step, count in (("courses", 5), ("timetables", 2)):
+                if step == "timetables":
+                    self._show(page)
+                signs = page.locator(".stp-i:visible")
+                self.assertEqual(signs.count(), count, step)
+                for sign in signs.all():
+                    with self.subTest(
+                        language=language, size=size, sign=sign.get_attribute("aria-label")
+                    ):
+                        sign.scroll_into_view_if_needed()
+                        expect(tip).to_be_hidden()
+                        sign.tap() if touch else sign.hover()
+                        expect(tip).to_be_visible()
+                        self.assertEqual(tip.inner_text(), sign.evaluate(meant))
+                        self.assertTrue(tip.evaluate(whole))
+                        covers = "(tip, sign) => { const a = tip.getBoundingClientRect(), b = sign.getBoundingClientRect(); return a.top < b.bottom && b.top < a.bottom; }"
+                        self.assertFalse(tip.evaluate(covers, sign.element_handle()))
+                        if touch:
+                            sign.tap()
+                        else:
+                            # The mouse may go to the words, and they stay for it.
+                            tip.hover()
+                            page.wait_for_timeout(300)
+                            expect(tip).to_be_visible()
+                            page.mouse.move(size[0] / 2, size[1] - 3)
+                        expect(tip).to_be_hidden()
+
+    def test_the_words_of_a_sign_stay_while_the_page_puts_the_keyboard_back(self) -> None:
+        """The server answers a press a moment later: the page then draws the courses again, and
+        the button the keyboard was on is a new one."""
+        page = self._open()
+        kept: list = []
+        page.route("**/edit/", lambda route: kept.append(route))
+        with page.expect_request("**/edit/"):
+            self._press(page, "add:SP211")
+        page.locator("#stpAsk .stp-i").first.hover()
+        expect(page.locator(".stp-tip")).to_be_visible()
+        page.evaluate("document.addEventListener('focusin', () => { window.givenBack = true; })")
+        kept[0].continue_()
+        page.wait_for_function("window.givenBack")
+        page.wait_for_timeout(300)
+        expect(page.locator(".stp-tip")).to_be_visible()
+
+    def test_the_words_of_a_sign_come_and_go_with_the_keyboard(self) -> None:
+        page = self._open()
+        tip, sign = page.locator(".stp-tip"), page.locator(".stp-way2 > .stp-i").first
+        page.locator('#stpRoot [data-key="mode:keep"]').focus()
+        page.keyboard.press("Tab")
+        expect(sign).to_be_focused()
+        expect(tip).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(tip).to_be_hidden()
+        expect(sign).to_be_focused()
+        page.keyboard.press("Enter")
+        expect(tip).to_be_visible()
+        # The next sign has its own words, and what is no sign has none.
+        said = tip.inner_text()
+        page.keyboard.press("Tab")
+        expect(tip).not_to_have_text(said)
+        page.keyboard.press("Tab")
+        expect(tip).to_be_visible()
+        page.keyboard.press("Tab")
+        expect(tip).to_be_hidden()
+
+    def test_a_reader_with_larger_letters_has_the_step_in_sight_or_a_page_that_runs_on(
+        self,
+    ) -> None:
+        """Larger letters are a setting of the browser. They take room, and what the window has not
+        is found by scrolling: never cut, and never one thing on another."""
+        beside = "getComputedStyle(document.getElementById('stpRoot')).getPropertyValue('--stp-beside').trim() === '1'"
+        wrong: list[str] = []
+        for language, letters in (("en", 20), ("ar", 24)):
+            page = self._open(language)
+            page.add_style_tag(content=f":root:not(#_) {{ font-size: {letters}px !important; }}")
+            self._press(page, "add:SP211", "add:SP212", "mode:each")
+            ways = set()
+            for step in ("courses", "timetables"):
+                if step == "timetables":
+                    self._press(page, "mode:any")
+                    self._show(page)
+                for size in ((1024, 768), (1093, 614), (1366, 650), (1680, 917), (2560, 1300)):
+                    self._at(page, *size)
+                    ways.add(page.evaluate(beside))
+                    seen = page.evaluate(LAYOUT)["problems"]
+                    if page.evaluate(beside):
+                        seen += page.evaluate(SIGHT)["faults"]
+                        lists = (
+                            page.locator("#stpLists").bounding_box() if step == "courses" else None
+                        )
+                        if lists and lists["width"] < 340 * letters / 16 - 1:
+                            seen.append(f"the courses have {lists['width']}px")
+                    wrong += [f"{language}, {letters}, {step}, {size}: {fault}" for fault in seen]
+                self._at(page, 1440)
+            self.assertEqual(ways, {True, False})
+        self.assertEqual(wrong, [], "\n".join(["", *wrong]))
+
+    def test_letters_set_further_apart_get_the_page_that_runs_on(self) -> None:
+        page = self._open()
+        root = page.locator("#stpRoot")
+        self.assertIsNone(root.get_attribute("data-flow"))
+        page.add_style_tag(
+            content="*:not(#_) { letter-spacing: .12em !important; word-spacing: .16em !important; }"
+        )
+        self._at(page, 1441, 600)
+        self.assertIsNotNone(root.get_attribute("data-flow"))
+        self.assertGreater(
+            page.evaluate(
+                "(() => { const main = document.querySelector('main'); return main.scrollHeight - main.clientHeight; })()"
+            ),
+            0,
+        )
+        self.assertEqual(page.evaluate(LAYOUT)["problems"], [])
 
     def test_a_finger_can_hit_every_control_of_a_computer_with_a_touch_screen(self) -> None:
-        page = self._open(width=1366, touch=True)
-        cdp = page.context.new_cdp_session(page)
-        coarse = [
-            {"name": "pointer", "value": "coarse"},
-            {"name": "any-pointer", "value": "coarse"},
-        ]
-        cdp.send("Emulation.setEmulatedMedia", {"features": coarse})
-        self.assertTrue(page.evaluate("matchMedia('(pointer: coarse)').matches"))
-        self._press(page, "add:SP211", "add:SP212", "each", "mode:any")
-        for step in ("courses", "timetables"):
-            if step == "timetables":
-                self._show(page)
-            for width, height in ((1180, 820), (1366, 980)):
-                page.set_viewport_size({"width": width, "height": height})
-                page.wait_for_function(SETTLED, arg=width)
-                with self.subTest(step=step, width=width):
-                    self.assertEqual(page.evaluate(SMALL_TARGETS), [])
-                    self.assertEqual(page.evaluate(SIGHT)["faults"], [])
+        steps = (
+            (
+                ("add:SP211", "mode:each", "blocked"),
+                {".stp-add", ".stp-x", ".stp-sec", ".stp-fold", ".stp-i", "label", "#stpShow"},
+            ),
+            (("section:SP202",), {"[role=menuitemradio]"}),
+            (
+                ("choice:SP202:keep", "mode:keep", "add:SP212", "show"),
+                {".stp-card", ".stp-step", ".stp-i", ".stp-try", "summary", "#stpEdit"},
+            ),
+        )
+        for language in ("en", "ar"):
+            page = self._open(language, width=1366, touch=True)
+            cdp = page.context.new_cdp_session(page)
+            coarse = [
+                {"name": "pointer", "value": "coarse"},
+                {"name": "any-pointer", "value": "coarse"},
+            ]
+            cdp.send("Emulation.setEmulatedMedia", {"features": coarse})
+            self.assertTrue(page.evaluate("matchMedia('(pointer: coarse)').matches"))
+            self._long_ways(page)
+            for keys, kinds in steps:
+                self._press(page, *keys)
+                expect(page.locator("#stpShow")).to_have_attribute("aria-busy", "false")
+                there = set()
+                for width, height in ((1180, 820), (1366, 1024), (1536, 703)):
+                    self._at(page, width, height)
+                    there |= {k for k in kinds if page.locator(f"#stpRoot {k}:visible").count()}
+                    with self.subTest(language=language, after=keys, width=width, height=height):
+                        self.assertEqual(page.evaluate(SMALL_TARGETS), [])
+                        self.assertEqual(page.evaluate(SIGHT)["faults"], [])
+                self.assertEqual(there, kinds, "it was not there to be hit")
+            # The button of the other timetables is there where they have no room.
+            page.unroute("**/generate/")
+            self._press(page, "step:courses", "mode:any", "show")
+            expect(page.locator("#stpTabs .stp-card")).not_to_have_count(3)
+            self._at(page, 1366, 500)
+            expect(page.locator("#stpMore")).to_be_visible()
+            self.assertEqual(page.evaluate(SMALL_TARGETS), [])
 
     def test_the_week_is_laid_out_once_for_a_window(self) -> None:
         """Not again and again to find out how high it would like to be: every class of it measures
@@ -627,6 +930,8 @@ class StudentPlannerBrowserTests(StaticLiveServerTestCase):
             ):
                 if act:
                     self._press(page, *act)
+                    page.locator(".stp-way2 > .stp-i").first.hover()
+                    expect(page.locator(".stp-tip")).to_be_visible()
                 seen = page.evaluate(UNREADABLE)
                 with self.subTest(theme=theme, state=state):
                     self.assertGreater(seen["checked"], 60)
@@ -643,9 +948,9 @@ class StudentPlannerBrowserTests(StaticLiveServerTestCase):
                     self.assertTrue(here["ring"], f"no sign of the keyboard on {here['key']}")
                     return here["key"]
 
-                def tab_to(key: str, page=page, at=at) -> None:
+                def tab_to(key: str, way: str = "Tab", page=page, at=at) -> None:
                     for _ in range(40):
-                        page.keyboard.press("Tab")
+                        page.keyboard.press(way)
                         if page.evaluate(FOCUS)["key"] == key:
                             at()
                             return
@@ -660,15 +965,15 @@ class StudentPlannerBrowserTests(StaticLiveServerTestCase):
                 tab_to("mode:keep")
                 keys.press("ArrowDown")
                 self.assertEqual(at(), "mode:any")
+                keys.press("ArrowDown")
+                self.assertEqual(at(), "mode:each")
+                # It brought the buttons that choose a section, to the courses above it.
+                tab_to("section:SP202", "Shift+Tab")
+                keys.press("Enter")
+                self.assertEqual(at(), "choice:SP202:any")
                 keys.press("ArrowUp")
-                self.assertEqual(at(), "mode:keep")
-                tab_to("each")
-                keys.press("Enter")
-                tab_to("section:SP202")
-                keys.press("Enter")
                 self.assertEqual(at(), "choice:SP202:keep")
                 keys.press("ArrowDown")
-                self.assertEqual(at(), "choice:SP202:any")
                 keys.press("Enter")
                 self.assertEqual(at(), "section:SP202")
                 tab_to("show")
@@ -741,7 +1046,7 @@ class StudentPlannerBrowserTests(StaticLiveServerTestCase):
         ):
             page = self._open(language, width=size[0])
             page.set_viewport_size({"width": size[0], "height": size[1]})
-            self._press(page, "add:SP211", "each", "blocked")
+            self._press(page, "add:SP211", "mode:each", "blocked")
             for step in ("courses", "timetables"):
                 if step == "timetables":
                     self._press(page, "mode:any")
@@ -875,6 +1180,10 @@ class StudentPlannerBrowserTests(StaticLiveServerTestCase):
 
     def test_seats_fit_every_width_and_can_be_read(self) -> None:
         self._seats()
+        # The list then leads to where a seat is asked for, beside what is said of the seats.
+        asking = override_settings(**tr.SWITCHES)
+        asking.enable()
+        self.addCleanup(asking.disable)
         wrong: list[str] = []
         weak: list[str] = []
         m2 = self.world.id_of("SP202", "M2")
@@ -885,7 +1194,8 @@ class StudentPlannerBrowserTests(StaticLiveServerTestCase):
                 wrong.extend(self._misfits(page, f"{at}: {state}"))
                 weak.extend(f"{at}: {state}: {line}" for line in page.evaluate(UNREADABLE)["weak"])
 
-            expect(page.locator("#stpSeats")).to_be_visible()
+            expect(page.locator("#stpSeatsSign")).to_be_visible()
+            expect(page.locator("#stpAvailable .stp-seat")).to_have_count(1)
             look("the courses that can be added")
             self._press(page, "add:SP211", "add:SP212", "section:SP211")
             look("choosing a section")

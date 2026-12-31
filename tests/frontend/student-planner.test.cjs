@@ -98,8 +98,8 @@ async function open(t, { first = REPLIES.start, built = REPLIES.built, answers =
     /* The choices each save carried, without the version of the plan they were made on. */
     saves: () => page.edits().map((request) => { const { version, ...choices } = request.body; return choices; }),
     async press(key) {
-      // The section of a single course is chosen behind a press of its own.
-      if (key.startsWith('section:') && !page.key(key)) await page.press('each');
+      // The buttons that choose a section come with the third answer.
+      if (key.startsWith('section:') && !page.key(key)) await page.press('mode:each');
       const node = page.key(key); assert.ok(node, `no ${key} on the page`); node.focus(); node.click(); await settle();
     },
     async type(key) {
@@ -183,32 +183,33 @@ test('a plan for the next term says "next term": "this term" and "now" are the r
     : value && typeof value === 'object' ? Object.values(value).flatMap(every) : [String(value)]);
   const { N, T } = page.window.words;
   const wrong = every([N, T]).filter((sentence) => (AR ? /هذا الفصل|المسجّل الآن/ : /this term|this one|registered now$/i).test(sentence));
-  // "as registered now" stands under a week of that very term.
-  assert.deepEqual(wrong, AR ? [] : ['as registered now']);
-  assert.ok(page.text(page.$('stpFacts')).startsWith(say(
-    'You have no registered courses for next term yet. Add the courses you want.',
-    'لا مقررات مسجّلة لك للفصل القادم بعد. يمكن إضافة المقررات المناسبة.')));
-  assert.deepEqual([1, 5].map(N.terms), AR ? ['الفصل القادم', '5 فصول مع الفصل القادم'] : ['next term', '5 terms, the next one included']);
+  // The terms to go are counted after the running one, and "as registered now" stands under a week
+  // of that very term.
+  assert.deepEqual(wrong, AR ? ['المتبقي للتخرّج بعد هذا الفصل: {n}'] : ['To graduation, after this term: {n}', 'as registered now']);
+  assert.ok(page.text(page.$('stpFacts')).startsWith(say('Registered for next term: 0 hours', 'المسجّل للفصل القادم: 0 ساعات')));
   assert.equal(T.registeredNow, say('Registered for next term', 'المسجّل للفصل القادم'));
   const holding = await open(t, { html: later });
-  assert.ok(holding.text(holding.$('stpFacts')).startsWith(say('You are registered in 8 hours for next term.', 'المسجّل للفصل القادم: 8 ساعات.')));
+  assert.equal(holding.text(holding.$('stpFacts')), say('Registered for next term: 8 hours · To graduation, after this term: 5 terms',
+    'المسجّل للفصل القادم: 8 ساعات · المتبقي للتخرّج بعد هذا الفصل: 5 فصول'));
 });
 
-test('one line says where the student is', async (t) => {
-  const where = async (change = () => {}) => {
+test('two short facts say where the student is', async (t) => {
+  const where = async (change = () => {}, line = 'stpFacts') => {
     const first = copy(REPLIES.start);
     change(first.workspace);
     const page = await open(t, { first });
-    return page.text(page.$('stpFacts'));
+    return page.text(page.$(line));
   };
-  assert.equal(await where(), say(
-    'You are registered in 8 hours. You can still add 11 hours. As registered, you graduate in Term 1, 1450.',
-    'المسجّل الآن: 8 ساعات. المتاح للإضافة: 11 ساعة. التخرّج حسب المسجّل: الفصل 1، 1450.'));
-  assert.match(await where(({ plan }) => { plan.held_hours = 19; }), AR ? /اكتملت ساعاتك، والحد الأعلى 19 ساعة\./ : /Your hours are full: the limit is 19\./);
-  assert.match(await where(({ plan }) => { plan.held_hours = 21; }), AR ? /ساعاتك فوق الحد الأعلى، وهو 19 ساعة\./ : /You are over the limit of 19 hours\./);
-  const bare = await where((space) => { space.graduation = null; space.progress = null; });
-  assert.ok(bare.endsWith(say('Your study plan is not on file.', 'خطتك الدراسية غير متوفرة لدينا.')), bare);
-  assert.doesNotMatch(bare, AR ? /التخرّج/ : /graduate/);
+  // What can still be added is not among them: every student knows the limit, and the bar shows it.
+  assert.equal(await where(), say('Registered: 8 hours · To graduation: 5 terms', 'المسجّل: 8 ساعات · المتبقي للتخرّج: 5 فصول'));
+  assert.equal(await where(({ graduation }) => { graduation.terms = 1; }), say('Registered: 8 hours · To graduation: 1 term', 'المسجّل: 8 ساعات · المتبقي للتخرّج: فصل واحد'));
+  assert.equal(await where(({ plan }) => { plan.held_hours = 21; }), say('Registered: 21 hours · To graduation: 5 terms', 'المسجّل: 21 ساعة · المتبقي للتخرّج: 5 فصول'));
+  // Who holds more than the limit already is told what they can do, with their courses.
+  assert.equal(await where(({ plan }) => { plan.held_hours = 21; plan.cap = 21; }, 'stpLine'), say(
+    '21 registered · The limit is 19. You can still exchange courses within the hours you have.',
+    '21 مسجّلة · الحد الأعلى 19 ساعة، ويمكن استبدال مقررات ضمن ساعاتك الحالية.'));
+  assert.equal(await where((space) => { space.graduation = null; space.progress = null; }),
+    say('Registered: 8 hours · Your study plan is not on file.', 'المسجّل: 8 ساعات · خطتك الدراسية غير متوفرة لدينا.'));
 });
 
 const steps = (page) => ['stpStepCourses', 'stpStepTimetables'].map((id) => page.$(id).dataset.is);
@@ -235,17 +236,23 @@ test('one step is on screen at a time, and the steps say which', async (t) => {
   assert.equal(page.requests.length, 3, 'to go between them asks the server for nothing');
 });
 
+/* The answers a student sees to the question, the one that is given, and the courses with a button
+   that chooses their section. */
+const answers = (page) => [...page.$('stpAsk').querySelectorAll('input')].filter((node) => !node.closest('.stp-way2').hidden);
+const answer = (page) => answers(page).filter((node) => node.checked).map((node) => node.value);
+const choosers = (page) => [...page.$('stpPlan').querySelectorAll('.stp-sec')].map((node) => node.closest('[data-code]').dataset.code);
+
 test('one question decides for every registered course', async (t) => {
   const page = await open(t);
-  const answer = () => [...page.$('stpAsk').querySelectorAll('input')].filter((node) => node.checked).map((node) => node.value);
   assert.equal(page.$('stpAsk').hidden, false);
-  assert.deepEqual(answer(), ['keep']);
-  assert.equal(page.document.querySelector('.stp-sec'), null, 'the choosers are out of the way');
+  assert.deepEqual(answers(page).map((node) => [node.value, node.type]), [['keep', 'radio'], ['any', 'radio'], ['each', 'radio']], 'three answers of one kind');
+  assert.deepEqual(answer(page), ['keep']);
+  assert.deepEqual(choosers(page), [], 'the buttons are out of the way');
   await page.press('mode:any');
-  assert.deepEqual(answer(), ['any']);
+  assert.deepEqual(answer(page), ['any']);
   assert.equal(page.$('stpShow').disabled, false, 'that is something to ask for');
-  assert.match(page.text(page.row('stpPlan', 'SP202')), AR ? /قد تتغيّر/ : /may change/);
-  assert.doesNotMatch(page.text(page.row('stpPlan', 'SP201')), AR ? /قد تتغيّر/ : /may change/, 'it has one section');
+  assert.equal(page.text(page.$('stpGoHelp')), say('your sections may change', 'قد تتغيّر شُعبك'), 'said once');
+  assert.equal(page.text(page.row('stpPlan', 'SP202').querySelector('.stp-m')), say('Section: M1', 'الشعبة: M1'), 'the one held now');
   await page.wait();
   assert.deepEqual(page.saves()[0].open_courses, ['SP202']);
   await page.press('mode:keep');
@@ -255,19 +262,69 @@ test('one question decides for every registered course', async (t) => {
 
 test('a section chosen for one course answers for that one alone, and the question can be answered anew', async (t) => {
   const page = await open(t);
-  const answer = () => [...page.$('stpAsk').querySelectorAll('input')].filter((node) => node.checked).length;
   const m2 = page.now.workspace.catalog.find((row) => row.course_code === 'SP202').sections.find((section) => section.label === 'M2').id;
   await page.press('section:SP202');
   await page.press(`choice:SP202:${m2}`);
-  assert.equal(answer(), 0, 'neither is true of all of them');
-  assert.equal(page.$('stpAskNote').hidden, false);
-  assert.equal(page.$('stpEach').hidden, true, 'what was chosen is not to be hidden');
+  assert.deepEqual(answer(page), ['each'], 'no other is true of all of them');
+  assert.equal(page.text(page.$('stpGoHelp')), say('sections you chose', 'شُعب اخترتها بنفسك'));
   await page.press('mode:keep');
-  assert.equal(answer(), 1);
-  assert.equal(page.$('stpAskNote').hidden, true);
-  assert.equal(page.document.querySelector('.stp-sec'), null);
+  assert.deepEqual(answer(page), ['keep']);
+  assert.deepEqual(choosers(page), []);
   await page.wait();
   assert.deepEqual(page.saves()[0].fixed_sections, {});
+});
+
+test('to choose the sections oneself brings the buttons, and changes nothing yet', async (t) => {
+  const page = await open(t, { first: REPLIES.built });
+  await page.press('step:courses');
+  const before = page.text(page.$('stpGoHelp'));
+  await page.press('mode:each');
+  assert.deepEqual(answer(page), ['each']);
+  assert.deepEqual(choosers(page), ['SP211', 'SP202'], 'where there is more than one section');
+  assert.equal(page.focused(), 'mode:each', 'the keyboard stays');
+  assert.equal(page.timers.size, 0, 'there is nothing to save');
+  assert.equal(page.$('stpStepTimetables').disabled, false, 'and the timetables stay');
+  assert.equal(page.text(page.$('stpGoHelp')), before);
+  assert.deepEqual(page.edits(), []);
+});
+
+test('an answer for all of them is for the courses to add too', async (t) => {
+  const page = await open(t);
+  const m2 = page.now.workspace.catalog.find((row) => row.course_code === 'SP211').sections.find((section) => section.label === 'M2').id;
+  for (const [i, value] of ['keep', 'any'].entries()) {
+    if (!i) await page.press('add:SP211');
+    await page.press('section:SP211');
+    await page.press(`choice:SP211:${m2}`);
+    await page.wait();
+    assert.deepEqual(page.saves().at(-1).fixed_sections, { SP211: m2 });
+    await page.press(`mode:${value}`);
+    assert.deepEqual(answer(page), [value]);
+    assert.doesNotMatch(page.text(page.row('stpPlan', 'SP211')), /M2/);
+    await page.wait();
+    assert.deepEqual(page.saves().at(-1).fixed_sections, {});
+  }
+});
+
+test('where no registered course could change, there is one box to tick, and only for a course with a choice', async (t) => {
+  const page = await open(t, { first: REPLIES.empty });
+  assert.equal(page.$('stpAsk').hidden, true);
+  await page.press('add:SP211');
+  assert.equal(page.$('stpAsk').hidden, false);
+  assert.deepEqual(answers(page).map((node) => [node.value, node.type, node.checked]), [['each', 'checkbox', false]]);
+  assert.equal(page.$('stpAsk').querySelector('legend').hidden, true, 'nothing is asked of sections they do not have');
+  await page.press('mode:each');
+  assert.deepEqual(choosers(page), ['SP211']);
+  const m2 = page.now.workspace.catalog.find((row) => row.course_code === 'SP211').sections.find((section) => section.label === 'M2').id;
+  await page.press('section:SP211');
+  await page.press(`choice:SP211:${m2}`);
+  assert.deepEqual(answer(page), ['each']);
+  // To take the tick away is to take back what was chosen.
+  await page.press('mode:each');
+  assert.deepEqual(answer(page), []);
+  assert.deepEqual(choosers(page), []);
+  assert.equal(page.text(page.$('stpStatus')), say('Any section may be used.', 'يمكن استخدام أي شعبة.'));
+  await page.wait();
+  assert.deepEqual(page.saves().at(-1).fixed_sections, {});
 });
 
 test('a section chosen before is in sight when the page opens again', async (t) => {
@@ -276,7 +333,7 @@ test('a section chosen before is in sight when the page opens again', async (t) 
   Object.assign(first.workspace.plan.held.find((row) => row.course_code === 'SP202'), { choice: 'pin', fixed_section_id: m2 });
   const page = await open(t, { first });
   assert.equal(page.text(page.key('section:SP202')), say('Only M2', 'M2 فقط'), 'without a press');
-  assert.equal(page.text(page.$('stpGoHelp')), say('sections chosen course by course', 'شعب مختارة لكل مقرر على حدة'));
+  assert.deepEqual(answer(page), ['each']);
 });
 
 test('whoever chooses sections goes on choosing: the choosers and the keyboard stay', async (t) => {
@@ -360,6 +417,12 @@ test('where the kept sections leave no room, one press lets them change and look
   assert.deepEqual(page.saves().at(-1).open_courses, ['SP202']);
   assert.equal(page.requests.at(-1).step, 'build');
   assert.equal(page.key('wider:none'), null, 'they may change already');
+  // It lets the student's own sections change, and takes back nothing chosen for a course to add.
+  const chosen = copy(REPLIES.none);
+  chosen.workspace.plan.added[0].fixed_section_id = chosen.workspace.catalog.find((row) => row.course_code === 'SP212').sections[0].id;
+  const kept = await open(t, { first: chosen });
+  await kept.press('wider:none');
+  assert.deepEqual(kept.saves().at(-1).fixed_sections, { SP212: chosen.workspace.plan.added[0].fixed_section_id });
   const found = copy(REPLIES.built);
   for (const row of found.workspace.plan.held) row.choice = 'keep';
   const cards = await open(t, { built: found });
@@ -372,7 +435,7 @@ test('a forecast is never called a registration', async (t) => {
   const page = await open(t, { first: REPLIES.expected, built: REPLIES.expected_built });
   const all = page.text(page.document.getElementById('stpRoot'));
   assert.doesNotMatch(all, AR ? /المسجّل الآن|مسجّل في|كما هو مسجّل|أسبوعك المسجّل/ : /Registered now|Registered in|as registered|your registered/i);
-  assert.match(all, AR ? /وهي ليست تسجيلًا/ : /They are not a registration/);
+  assert.match(all, AR ? /المتوقع، وليس مسجّلًا: 8 ساعات/ : /Expected, not registered: 8 hours/);
   await build(page, 'add:SP211');
   await page.press('tab:held');
   const shown = `${page.text(page.$('stpTabs'))} ${page.text(page.$('stpPane'))}`;
@@ -425,7 +488,7 @@ test('what the server makes of a choice is what the page shows', async (t) => {
   await page.wait();
   assert.match(page.text(page.row('stpPlan', 'SP211')), AR ? /سبق اجتيازه/ : /passed before/);
   assert.equal(page.$('stpShow').disabled, true, 'nothing that can be placed is asked for');
-  assert.equal(page.text(page.$('stpLine')), say('8 registered · 11 hours left', '8 مسجّلة · بقيت 11 ساعة'), 'and it takes no hours');
+  assert.equal(page.text(page.$('stpLine')), say('8 registered', '8 مسجّلة'), 'and it takes no hours');
 });
 
 test('one save at a time: a choice made during a save follows it', async (t) => {
@@ -684,18 +747,20 @@ test('a plan made to rebuild the whole week needs no second question', async (t)
 
 test('the hours follow every choice, and going over the limit is said', async (t) => {
   const page = await open(t);
-  const line = () => page.text(page.$('stpLine'));
-  assert.equal(line(), say('8 registered · 11 hours left', '8 مسجّلة · بقيت 11 ساعة'));
+  const line = () => [page.text(page.$('stpHours')), page.text(page.$('stpLine'))];
+  assert.deepEqual(line(), AR ? ['8 من 19 ساعة', '8 مسجّلة'] : ['8 of 19 hours', '8 registered']);
   await page.press('add:SP211');
-  assert.equal(line(), say('8 registered + 3 added · 8 hours left', '8 مسجّلة + 3 مضافة · بقيت 8 ساعات'));
+  assert.deepEqual(line(), AR ? ['11 من 19 ساعة', '8 مسجّلة · 3 مضافة'] : ['11 of 19 hours', '8 registered · 3 added']);
   await page.press('drop:SP203');
-  assert.equal(line(), say('8 registered − 2 dropped + 3 added · 10 hours left', '8 مسجّلة − 2 محذوفة + 3 مضافة · بقيت 10 ساعات'));
+  assert.deepEqual(line(), AR ? ['9 من 19 ساعة', '8 مسجّلة · 2 محذوفة · 3 مضافة'] : ['9 of 19 hours', '8 registered · 2 dropped · 3 added']);
   assert.equal(page.$('stpLine').dataset.over, 'false');
+  assert.equal(page.$('stpLine').dataset.shown, 'true', 'the coloured bar shows as much');
   const first = copy(REPLIES.start);
   Object.assign(first.workspace.plan, { limit: 10, cap: 10 });
   const small = await open(t, { first });
   await small.press('add:SP211');
   assert.equal(small.$('stpLine').dataset.over, 'true');
+  assert.equal(small.$('stpLine').dataset.shown, 'false', 'and this it does not');
   assert.match(small.text(small.$('stpLine')), AR ? /ساعة واحدة فوق الحد الأعلى\. ستترك الجداول أحد المقررات/ : /1 hour over the limit\. The timetables will leave a course out/);
   assert.notEqual(small.$('stpMeterOver').style.width, '0.0%');
 });
@@ -707,7 +772,8 @@ test('no limit is quoted for a summer term', async (t) => {
   await page.press('add:SP211');
   assert.equal(page.text(page.$('stpHours')), say('11 hours', '11 ساعة'));
   assert.doesNotMatch(page.text(page.$('stpRoot')), /19 (hours|ساعة)|the limit is|الحد الأعلى|null|NaN|undefined/);
-  assert.match(page.text(page.$('stpFacts')), AR ? /لا حد محدد هنا لساعات الفصل الصيفي/ : /No limit is set here for the hours of a summer term/);
+  assert.match(page.text(page.$('stpLine')), AR ? /لا حد محدد هنا لساعات الفصل الصيفي/ : /No limit is set here for the hours of a summer term/);
+  assert.equal(page.$('stpLine').dataset.shown, 'false', 'no bar shows that');
 });
 
 test('a course left out of a summer timetable for its hours says so without a figure', async (t) => {
@@ -800,7 +866,24 @@ test('the list says what waiting costs, once, and what comes next', async (t) =>
   const tags = (code) => [...page.row('stpAvailable', code).querySelectorAll('.stp-tag')].map((node) => page.text(node));
   assert.deepEqual(tags('SP211'), [say('Waiting adds 2 terms', 'تأجيله يؤخّر تخرجك فصلين')]);
   assert.deepEqual(tags('SP212'), [say('Next in your plan', 'التالي في خطتك الدراسية')]);
-  assert.match(page.text(page.row('stpAvailable', 'SP211')), AR ? /3 ساعات · شعبتان/ : /3 hours · 2 sections/);
+  assert.equal(page.text(page.row('stpAvailable', 'SP211')), say('SP211Algorithms II3 hoursWaiting adds 2 termsAdd', 'SP211الخوارزميات 23 ساعاتتأجيله يؤخّر تخرجك فصلينإضافة'), 'and nothing else');
+});
+
+test('a name written all in capitals is read in normal letters, any other as it is', async (t) => {
+  const names = {
+    'FUNDAMENTALS OF ARTIFICIAL INTELLIGENCE': 'Fundamentals of Artificial Intelligence',
+    'ISLAMIC STUDIES: THE VALUES AND ETHICS': 'Islamic Studies: The Values and Ethics',
+    'THE USES OF AI IN IT': 'The Uses of AI in IT',
+    'CALCULUS III & 3D SHAPES': 'Calculus III & 3D Shapes',
+    'CO-OP TRAINING (IN SUMMER)': 'Co-op Training (In Summer)',
+    'Introduction to macOS': 'Introduction to macOS',
+    'الخوارزميات 2': 'الخوارزميات 2',
+  };
+  const first = copy(REPLIES.start);
+  const course = first.workspace.catalog.find((row) => row.course_code === 'SP211');
+  Object.keys(names).forEach((name, i) => first.workspace.catalog.push({ ...course, course_code: `ZZ${i}`, course_name: name }));
+  const page = await open(t, { first });
+  assert.deepEqual(Object.keys(names).map((_, i) => page.text(page.row('stpAvailable', `ZZ${i}`).querySelector('.stp-n'))), Object.values(names));
 });
 
 test('each course that cannot be added says why', async (t) => {
@@ -832,7 +915,7 @@ test('an elective row a registered course already counts for says so', async (t)
   first.workspace.catalog = first.workspace.catalog.filter((row) => row.held || row.course_code === 'SPE1');
   first.workspace.catalog.find((row) => row.course_code === 'SPE1').counted_by = 'ZZ150';
   const page = await open(t, { first });
-  assert.match(page.text(page.$('stpBlockedToggle')), AR ? /مقرر واحد لا يمكن إضافته الآنSPE1 · قد يُحتسب له ZZ150/ : /1 can't be added nowSPE1 · ZZ150 may count for this/, 'one course needs no opening');
+  assert.match(page.text(page.$('stpBlockedToggle')), AR ? /مقرر واحد غير متاحSPE1 · قد يُحتسب له ZZ150/ : /1 unavailable courseSPE1 · ZZ150 may count for this/, 'one course needs no opening');
   assert.equal(page.text(page.$('stpAvailable')), say('There is nothing more to add this term.', 'لا مقررات أخرى يمكن إضافتها هذا الفصل.'));
 });
 
@@ -901,11 +984,13 @@ test('a chosen section is forgotten with its course', async (t) => {
 
 test('a course with one section has nothing to choose', async (t) => {
   const page = await open(t);
-  await page.press('each');
+  const said = (code) => page.text(page.row('stpPlan', code).querySelector('.stp-m'));
+  await page.press('mode:each');
   assert.equal(page.key('section:SP201'), null);
-  assert.equal(page.text(page.row('stpPlan', 'SP201').querySelector('.stp-one')), say('The only section', 'الشعبة الوحيدة'));
+  assert.equal(said('SP201'), say('Section: M1', 'الشعبة: M1'), 'as before');
   await page.press('add:SP212');
-  assert.equal(page.text(page.row('stpPlan', 'SP212').querySelector('.stp-one')), say('Section M1', 'شعبة M1'));
+  assert.equal(page.key('section:SP212'), null);
+  assert.equal(said('SP212'), say('Section: M1 · Mon, Wed 09:00–10:15', 'الشعبة: M1 · الاثنين، الأربعاء 09:00–10:15'));
 });
 
 test('choosing what is chosen already is no change', async (t) => {
@@ -955,21 +1040,21 @@ test('one menu is open at a time, and a press outside closes it', async (t) => {
 
 // ── the timetables ───────────────────────────────────────────────────────
 
-/* The days of the four weeks are the same, so they stand once: the strip to look at, and what is read out. */
-const DAYS = say('SunMonTueWedThuOn campus: Sunday, Monday, Tuesday, Wednesday.', 'أحداثنينثلاثاءأربعاءخميسالحضور: الأحد، الاثنين، الثلاثاء، الأربعاء.');
-const CARDS = (AR ? [
-  '4 أيام حضورالمقترح|آخر محاضرة تنتهي 14:15تتغيّر شعبة واحدة: SP20214 ساعةSP211 M2 الاثنين، الأربعاء 10:30–11:45',
-  '4 أيام حضور|آخر محاضرة تنتهي 14:15تتغيّر شعبة واحدة: SP20214 ساعةSP211 M1 الأحد، الثلاثاء 10:30–11:45',
-  '4 أيام حضوربدون SP212|آخر محاضرة تنتهي 11:45تبقى شُعبك كما هي11 ساعةSP211 M1 الأحد، الثلاثاء 10:30–11:45',
-  'المسجّل الآن|4 أيام حضور · 8 ساعاتآخر محاضرة تنتهي 10:15التخرّج: الفصل 1، 1450',
-  '4 أيام حضوربدون SP212|آخر محاضرة تنتهي 11:45تبقى شُعبك كما هي11 ساعةSP211 M2 الاثنين، الأربعاء 10:30–11:45',
+/* What the choice between them turns on. The days they come and the hours of a class are in the week
+   of the chosen one, and only there; what is the same in all of them is on no card. */
+const CARDS = AR ? [
+  '4 أيام حضورالمقترحتنتهي 14:15 · تتغيّر شعبة واحدة · 14 ساعة · SP211 M2',
+  '4 أيام حضورتنتهي 14:15 · تتغيّر شعبة واحدة · 14 ساعة · SP211 M1',
+  '4 أيام حضوربدون SP212تنتهي 11:45 · تبقى شُعبك كما هي · 11 ساعة · SP211 M1',
+  'المسجّل الآن4 أيام حضور · تنتهي 10:15',
+  '4 أيام حضوربدون SP212تنتهي 11:45 · تبقى شُعبك كما هي · 11 ساعة · SP211 M2',
 ] : [
-  '4 days on campusSuggested|Last class ends 14:151 section changes: SP20214 hoursSP211 M2 Mon, Wed 10:30–11:45',
-  '4 days on campus|Last class ends 14:151 section changes: SP20214 hoursSP211 M1 Sun, Tue 10:30–11:45',
-  '4 days on campusWithout SP212|Last class ends 11:45Your sections stay11 hoursSP211 M1 Sun, Tue 10:30–11:45',
-  'Registered now|4 days on campus · 8 hoursLast class ends 10:15Graduating Term 1, 1450',
-  '4 days on campusWithout SP212|Last class ends 11:45Your sections stay11 hoursSP211 M2 Mon, Wed 10:30–11:45',
-]).map((card) => card.replace('|', DAYS));
+  '4 days on campusSuggestedEnds 14:15 · 1 section changes · 14 hours · SP211 M2',
+  '4 days on campusEnds 14:15 · 1 section changes · 14 hours · SP211 M1',
+  '4 days on campusWithout SP212Ends 11:45 · Your sections stay · 11 hours · SP211 M1',
+  'Registered now4 days on campus · Ends 10:15',
+  '4 days on campusWithout SP212Ends 11:45 · Your sections stay · 11 hours · SP211 M2',
+];
 
 test('the timetables stand beside the held week, the suggested one first', async (t) => {
   const page = await open(t);
@@ -1002,6 +1087,21 @@ test('no two cards read the same, and only one that is better in something is pr
   // A week is no lighter for lacking a course.
   built.alternatives[1].left_out = [{ course_code: 'SP212', reason: 'clash' }];
   assert.doesNotMatch((await cards())[1], praise);
+});
+
+test('cards that would read the same name as few sections as it takes to tell them apart', async (t) => {
+  const built = copy(REPLIES.built);
+  const label = (option, code, section) => { option.courses.find((course) => course.course_code === code).section = section; };
+  built.alternatives = [['M1', 'M1'], ['M2', 'M1'], ['M1', 'M2']].map(([first, second]) => {
+    const option = copy(REPLIES.built.alternatives[0]);
+    label(option, 'SP211', first);
+    label(option, 'SP212', second);
+    return option;
+  });
+  const page = await open(t, { built });
+  await build(page, 'add:SP211');
+  const named = [0, 1, 2].map((n) => [...page.key(`tab:${n}`).querySelectorAll('.stp-card-x b')].map((node) => page.text(node)));
+  assert.deepEqual(named, [['SP211 M1', 'SP212 M1'], ['SP211 M2'], ['SP212 M2']]);
 });
 
 test('every timetable, the held week too, opens at the same hour, so no class moves with a tab', async (t) => {
@@ -1066,9 +1166,9 @@ test('a timetable says what it changes, what stays and what it leaves out', asyn
     'إضافةSP212M1الإحصاءالاثنين، الأربعاء 09:00–10:15',
     'تغيير الشعبةSP202M1M2نظم قواعد البياناتالاثنين، الأربعاء 13:00–14:15',
   ] : [
-    'AddSP211M2ALGORITHMS IIMon, Wed 10:30–11:45',
-    'AddSP212M1STATISTICSMon, Wed 09:00–10:15',
-    'Change sectionSP202M1M2DATABASE SYSTEMSMon, Wed 13:00–14:15',
+    'AddSP211M2Algorithms IIMon, Wed 10:30–11:45',
+    'AddSP212M1StatisticsMon, Wed 09:00–10:15',
+    'Change sectionSP202M1M2Database SystemsMon, Wed 13:00–14:15',
   ]);
   assert.equal(page.text(page.$('stpPane').querySelector('.stp-same')), say('Stays the same: SP201 M1 · SP203 M1', 'يبقى كما هو: SP201 M1 · SP203 M1'));
   assert.equal(page.$('stpPane').querySelector('.stp-out'), null);
@@ -1097,10 +1197,10 @@ test('one free day is named in full, several shortly, and none is said', async (
 test('a course taken out is a change too', async (t) => {
   const page = await open(t, { built: REPLIES.dropped });
   await build(page, 'add:SP212', 'drop:SP202');
-  assert.match(page.text(page.$('stpPane').querySelector('.stp-chs')), AR ? /حذفSP202نظم قواعد البيانات/ : /DropSP202DATABASE SYSTEMS/);
+  assert.match(page.text(page.$('stpPane').querySelector('.stp-chs')), AR ? /حذفSP202نظم قواعد البيانات/ : /DropSP202Database Systems/);
   assert.match(page.text(page.$('stpBar')), AR ? /إضافة مقرر واحد · حذف مقرر واحد · 8 من 19 ساعة/ : /1 course to add · 1 course to drop · 8 of 19 hours/);
   await page.press('copy');
-  assert.match(page.copied[0].replace(/[\u2066\u2069]/g, ''), AR ? /\nحذف: SP202 نظم قواعد البيانات\n/ : /\nDrop: SP202 DATABASE SYSTEMS\n/);
+  assert.match(page.copied[0].replace(/[\u2066\u2069]/g, ''), AR ? /\nحذف: SP202 نظم قواعد البيانات\n/ : /\nDrop: SP202 Database Systems\n/);
 });
 
 test('graduation is compared term by term, as an estimate', async (t) => {
@@ -1501,10 +1601,10 @@ test('each timetable says what is so beside it', async (t) => {
 test('while no seat is known the courses say who knows, and no section says anything', async (t) => {
   const page = await open(t);
   assert.equal(page.text(page.$('stpSeats')), SEATS);
-  assert.equal(page.$('stpSeats').hidden, false);
+  assert.equal(page.$('stpSeatsSign').hidden, false, 'behind the sign beside the list');
   await page.press('section:SP202');
   await page.press('add:SP212');
-  assert.doesNotMatch(page.text(page.$('stpPick')), AR ? /مقعد|مقاعد|ممتلئة/ : /seat|full/);
+  assert.doesNotMatch(['stpPlan', 'stpAvailable', 'stpAsk'].map((id) => page.text(page.$(id))).join(' '), AR ? /مقعد|مقاعد|ممتلئة/ : /seat|full/);
   await build(page);
   assert.equal(page.$('stpCourses').hidden, true, 'the courses are a step back');
   await page.press('tab:0');
@@ -1512,7 +1612,7 @@ test('while no seat is known the courses say who knows, and no section says anyt
   // Nothing is said of sections where there are none.
   const none = copy(REPLIES.start);
   for (const course of none.workspace.catalog) course.sections = [];
-  assert.equal((await open(t, { first: none })).$('stpSeats').hidden, true);
+  assert.equal((await open(t, { first: none })).$('stpSeatsSign').hidden, true);
 });
 
 test('two courses in no timetable share one word on seats', async (t) => {
@@ -1699,9 +1799,9 @@ test('the list is copied as plain text, and says it registers nothing', async (t
     'هذه قائمة للمراجعة فقط، ولا تسجّل أي مقرر.',
   ] : [
     'Proposed timetable for Term 1, 1448', '',
-    'Add: SP211 ALGORITHMS II, section M2, Mon, Wed 10:30–11:45',
-    'Add: SP212 STATISTICS, section M1, Mon, Wed 09:00–10:15',
-    'Change section: SP202 DATABASE SYSTEMS, from M1 to M2, Mon, Wed 13:00–14:15',
+    'Add: SP211 Algorithms II, section M2, Mon, Wed 10:30–11:45',
+    'Add: SP212 Statistics, section M1, Mon, Wed 09:00–10:15',
+    'Change section: SP202 Database Systems, from M1 to M2, Mon, Wed 13:00–14:15',
     'Stays the same: SP201 M1 · SP203 M1', '',
     'This list is for checking only. It registers nothing.',
   ]);
@@ -2353,7 +2453,8 @@ const IS_FULL = say('full', 'ممتلئة');
 const ONE_SEAT = say('1 free seat', 'مقعد شاغر واحد');
 const FOUR_SEATS = say('4 free seats', '4 مقاعد شاغرة');
 const INEED = say('I need this course', 'أحتاج هذا المقرر');
-const meta = (page, id, code) => [...page.row(id, code).querySelector('.stp-m').children].map((node) => page.text(node));
+/* What is said of a course under its name, where there is something to say. */
+const meta = (page, id, code) => [...page.row(id, code).querySelectorAll('.stp-m > *')].map((node) => page.text(node));
 const menu = (page) => [...menuOf(page).children].map((node) => page.text(node.querySelector('small')));
 const sectionId = (page, code, label) => page.now.workspace.catalog.find((row) => row.course_code === code).sections.find((section) => section.label === label).id;
 
@@ -2363,7 +2464,7 @@ seating('a course with no seat left leads to where the student says that they ne
   assert.deepEqual(Object.keys(needs), ['SP212', 'SP213'], 'one is full and one has no section');
   const link = (part) => [...part.querySelectorAll('a:is(.stp-need, .stp-seat)')].map((node) => [page.text(node), node.getAttribute('href'), node.getAttribute('aria-label')]);
   const to = (code, name, words = INEED) => [[words, `/student/courses/${code}/#cdNeed`, `${words}: ${code} ${name}`]];
-  const STATISTICS = say('STATISTICS', 'الإحصاء');
+  const STATISTICS = say('Statistics', 'الإحصاء');
   // In the list it is what the row is for; to add the course all the same is said beside it.
   assert.deepEqual(link(page.row('stpAvailable', 'SP212')), to('SP212', STATISTICS, say('Ask for a seat', 'طلب مقعد')));
   assert.equal(page.text(page.key('add:SP212')), say('Add it anyway', 'إضافته مع ذلك'));
@@ -2374,7 +2475,7 @@ seating('a course with no seat left leads to where the student says that they ne
   assert.deepEqual(link(page.row('stpAvailable', 'SP211')), [], 'it has a seat');
   await page.press('blocked');
   // The Arabic name comes with the sections, and there is none.
-  assert.deepEqual(link(page.$('stpBlocked')), to('SP213', 'ETHICS'), 'and not where something is to be passed first');
+  assert.deepEqual(link(page.$('stpBlocked')), to('SP213', 'Ethics'), 'and not where something is to be passed first');
   // It stays with the course in the plan, and where no timetable can hold it.
   await build(page, 'add:SP212');
   assert.deepEqual(link(page.$('stpOutcome')), to('SP212', STATISTICS));
@@ -2394,8 +2495,8 @@ seating('a course with no seat left leads to where the student says that they ne
 
 seating('the list says how many seats a course has, or that none is left', async (t) => {
   const page = await open(t);
-  assert.equal(meta(page, 'stpAvailable', 'SP211')[0], say('3 hours · 2 sections · 1 free seat', '3 ساعات · شعبتان · مقعد شاغر واحد'));
-  assert.equal(meta(page, 'stpAvailable', 'SP212')[0], say('3 hours · 1 section, full', '3 ساعات · شعبة واحدة وهي ممتلئة'));
+  assert.equal(meta(page, 'stpAvailable', 'SP211')[0], ONE_SEAT);
+  assert.equal(meta(page, 'stpAvailable', 'SP212')[0], say('1 section, full', 'شعبة واحدة وهي ممتلئة'));
   assert.equal(page.text(page.$('stpSeats')), SEATS_ON(page));
   await build(page, 'add:SP211');
   assert.equal(page.$('stpCourses').contains(page.$('stpSeats')), true, 'with the courses it speaks of');
@@ -2403,10 +2504,10 @@ seating('the list says how many seats a course has, or that none is left', async
   const first = copy(REPLIES.start);
   const both = first.workspace.catalog.find((row) => row.course_code === 'SP211').sections;
   Object.assign(both[1], { free: 0, full: true });
-  assert.equal(meta(await open(t, { first }), 'stpAvailable', 'SP211')[0], say('3 hours · 2 sections, both full', '3 ساعات · شعبتان وكلتاهما ممتلئة'));
+  assert.equal(meta(await open(t, { first }), 'stpAvailable', 'SP211')[0], say('2 sections, both full', 'شعبتان وكلتاهما ممتلئة'));
   // Of one of them nothing is known: then no sum is told, and not that all are full.
   Object.assign(both[1], { free: null, full: false });
-  assert.equal(meta(await open(t, { first }), 'stpAvailable', 'SP211')[0], say('3 hours · 2 sections', '3 ساعات · شعبتان'));
+  assert.deepEqual(meta(await open(t, { first }), 'stpAvailable', 'SP211'), [say('Waiting adds 2 terms', 'تأجيله يؤخّر تخرجك فصلين')]);
 });
 
 seating('a section is chosen by when it meets and its seats, and of the student\'s own seat nothing is said', async (t) => {
@@ -2432,7 +2533,7 @@ seating('a course expected in two sections has the seats of the fuller one, if b
   const said = [];
   for (const free of [[1, 4], [4, 1], [null, 4], [4, null]]) {
     both.forEach((section, i) => Object.assign(section, { free: free[i], full: false }));
-    said.push(meta(await open(t, { first }), 'stpPlan', 'SP202').slice(1).includes(ONE_SEAT));
+    said.push(meta(await open(t, { first }), 'stpPlan', 'SP202')[0].endsWith(` · ${ONE_SEAT}`));
   }
   assert.deepEqual(said, [true, true, false, false]);
   // Nothing at all, and not the seats of the other; so too where one of them is not in the list.
@@ -2446,19 +2547,19 @@ seating('a course expected in two sections has the seats of the fuller one, if b
   assert.deepEqual([both[0].free, menu(page)[0]], [4, AT_NINE]);
   // One without a seat is enough to know that there is none.
   Object.assign(both[0], { free: 0, full: true });
-  assert.equal(meta(await open(t, { first }), 'stpPlan', 'SP202').includes(IS_FULL), true);
+  assert.ok(meta(await open(t, { first }), 'stpPlan', 'SP202')[0].endsWith(` · ${IS_FULL}`));
 });
 
 seating('the plan says when a course meets, and its seats, once its section is sure', async (t) => {
   const page = await open(t);
-  const NEW = say('New', 'جديد');
   await page.press('add:SP212');
-  assert.deepEqual(meta(page, 'stpPlan', 'SP212').slice(1), [NEW, `${AT_NINE} · ${IS_FULL}`, INEED], 'it has one section');
+  assert.deepEqual(meta(page, 'stpPlan', 'SP212'), [`${say('Section: M1', 'الشعبة: M1')} · ${AT_NINE} · ${IS_FULL}`, INEED], 'it has one section');
   await page.press('add:SP211');
-  assert.deepEqual(meta(page, 'stpPlan', 'SP211').slice(1), [NEW], 'it may be in either');
+  assert.deepEqual(meta(page, 'stpPlan', 'SP211'), [], 'it may be in either');
+  assert.equal(page.text(page.row('stpPlan', 'SP211').querySelector('.stp-n .stp-tag')), say('New', 'جديد'));
   await page.press('section:SP211');
   await page.press(`choice:SP211:${sectionId(page, 'SP211', 'M2')}`);
-  assert.deepEqual(meta(page, 'stpPlan', 'SP211').slice(1), [NEW, `${AT_1030} · ${ONE_SEAT}`]);
+  assert.deepEqual(meta(page, 'stpPlan', 'SP211'), [say('Only M2', 'M2 فقط'), `${AT_1030} · ${ONE_SEAT}`]);
   await page.press('section:SP202');
   await page.press(`choice:SP202:${sectionId(page, 'SP202', 'M2')}`);
   assert.equal(meta(page, 'stpPlan', 'SP202').at(-1), `${TIMES} · ${FOUR_SEATS}`);
@@ -2563,8 +2664,9 @@ seating('a seat that is free again since the timetables were made is told, with 
 
 seating('an expected section is no seat: where it is full the plan, the timetable and the box say so', async (t) => {
   const page = await open(t, { first: REPLIES.expected, built: REPLIES.expected_built });
-  assert.equal(meta(page, 'stpPlan', 'SP202').at(-1), IS_FULL);
-  assert.equal(meta(page, 'stpPlan', 'SP203').at(-1), FOUR_SEATS);
+  const M1 = say('Section: M1', 'الشعبة: M1');
+  assert.deepEqual(meta(page, 'stpPlan', 'SP202'), [`${M1} · ${IS_FULL}`]);
+  assert.deepEqual(meta(page, 'stpPlan', 'SP203'), [`${M1} · ${FOUR_SEATS}`]);
   await page.press('section:SP202');
   assert.equal(menu(page)[0], `${AT_NINE} · ${IS_FULL}`);
   await build(page, 'add:SP211');

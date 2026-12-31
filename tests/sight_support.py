@@ -6,10 +6,10 @@ there and something invisible lies over it.
 """
 
 # Of the page in <main>: that it is no higher and no wider than its place; that every line of text
-# is whole and inside the window, and no two lie on each other; that every control is inside it and
-# is what a press at its middle meets. A list may scroll alone, where the keyboard can reach it, and
-# what it keeps back is no fault: `scrolls` names each such list and how many pixels of it are out of
-# sight.
+# is whole and inside the window, no word is broken in the middle, and no two lines lie on each
+# other; that every control is inside it and is what a press at its middle meets. A list may scroll
+# alone, where the keyboard can reach it and as long as it shows more than a line, and what it keeps
+# back is no fault: `scrolls` names each such list and how many pixels of it are out of sight.
 SIGHT = r"""() => {
   const main = document.querySelector('main'), frame = main.getBoundingClientRect();
   const PRESSED = 'button:not(:disabled), a[href], input:not(:disabled), summary';
@@ -40,6 +40,12 @@ SIGHT = r"""() => {
     if (!node.textContent.trim() || !parent.checkVisibility({ visibilityProperty: true })) continue;
     if (parent.closest('.sr-only, dialog:not([open])') || unseen(parent)) continue;
     const range = document.createRange();
+    for (const word of node.textContent.matchAll(/[\p{L}\p{N}]+/gu)) {
+      range.setStart(node, word.index);
+      range.setEnd(node, word.index + word[0].length);
+      const parts = [...range.getClientRects()].filter((part) => part.width);
+      if (parts.some((part) => part.top > parts[0].bottom - 2)) faults.add(`${word[0]} is broken in two`);
+    }
     range.selectNodeContents(node);
     for (const line of range.getClientRects()) {
       if (line.width < 1) continue;
@@ -52,6 +58,7 @@ SIGHT = r"""() => {
           kept = true;
           scrolls[up.id || up.className] = up.scrollHeight - up.clientHeight;
           if (up.tabIndex < 0 && !up.querySelector(PRESSED)) faults.add(`${up.id || up.className || up.tagName} scrolls, and no key reaches it`);
+          if (up.clientHeight < 36) faults.add(`${up.id || up.className || up.tagName} scrolls in ${up.clientHeight}px`);
         }
         if (['auto', 'scroll'].includes(style.overflowX) && up.scrollWidth > up.clientWidth + 1) faults.add(`${up.id || up.className} scrolls sideways`);
         const box = up.getBoundingClientRect(), part = shared(seen, box);
