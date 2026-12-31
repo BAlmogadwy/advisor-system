@@ -5,25 +5,16 @@ and how each change was checked. How a change gets online is in
 [RELEASE_RUNBOOK.md](RELEASE_RUNBOOK.md); why something is the way it is, in
 [DECISIONS.md](DECISIONS.md).
 
-## Waiting for the next release
-
-### The timetable workspace
-
-- **A teacher's weekly limit is obeyed** (#496). "Weekly limit (hours)" on the teachers page was only
-  shown. Now the planner never gives a teacher more credit hours than that, with every section
-  counted. A section nobody can take inside the limits stays without a teacher. A blank is no limit,
-  and no teacher has one today, so nothing changes until numbers are typed. The rules of 15 classes
-  a week, 3 a day and the most sections of a course stay.
-
 ## 31 December 2026
 
-The planner's one sentence for a plan over the limit of hours is online since release **F1231**
-(31 December 2026, commit `a3a34ec3`, no migration), "Build my timetable" on one screen since
-**E1231** (the same day, commit `9166cfb6`, no migration), the student's graduation page and the
-Excel with one column for each period since **D1231** (the same day, commit `fc37588d`, no
-migration), the sheets of teachers for each department since **C1231** (the same day, commit
-`c1960483`, no migration), the steps of the student planner since **B1231** (the same day, commit
-`e3adf98c`, no migration), all the rest since **A1231**.
+The teacher's weekly limit is online since release **G1231** (31 December 2026, commit `a3b42036`,
+no migration), the planner's one sentence for a plan over the limit of hours since **F1231** (the
+same day, commit `a3a34ec3`, no migration), "Build my timetable" on one screen since **E1231** (the
+same day, commit `9166cfb6`, no migration), the student's graduation page and the Excel with one
+column for each period since **D1231** (the same day, commit `fc37588d`, no migration), the sheets
+of teachers for each department since **C1231** (the same day, commit `c1960483`, no migration), the
+steps of the student planner since **B1231** (the same day, commit `e3adf98c`, no migration), all
+the rest since **A1231**.
 
 ### The student's graduation page
 
@@ -102,6 +93,11 @@ says how the code starts, not what the site does.
 
 ### The timetable workspace
 
+- **A teacher's weekly limit is obeyed** (#496). "Weekly limit (hours)" on the teachers page was only
+  shown. Now the planner never gives a teacher more credit hours than that, with every section
+  counted. A section nobody can take inside the limits stays without a teacher. A blank is no limit,
+  and no teacher has one today, so nothing changes until numbers are typed. The rules of 15 classes
+  a week, 3 a day and the most sections of a course stay.
 - **A course is placed on one board only** (#471). Generate put a course on the board of its own term,
   and a second time on an earlier board when most of its students were there. The same section
   then had classes at two times of the week. A timetable that is saved already stays as it is;
