@@ -7,10 +7,12 @@ and how each change was checked. How a change gets online is in
 
 ## 31 December 2026
 
-The student's graduation page and the Excel with one column for each period are online since release
-**D1231** (31 December 2026, commit `fc37588d`, no migration), the sheets of teachers for each
-department since **C1231** (the same day, commit `c1960483`, no migration), the student planner since
-**B1231** (the same day, commit `e3adf98c`, no migration), all the rest since **A1231**.
+"Build my timetable" on one screen is online since release **E1231** (31 December 2026, commit
+`9166cfb6`, no migration), the student's graduation page and the Excel with one column for each
+period since **D1231** (the same day, commit `fc37588d`, no migration), the sheets of teachers for
+each department since **C1231** (the same day, commit `c1960483`, no migration), the steps of the
+student planner since **B1231** (the same day, commit `e3adf98c`, no migration), all the rest since
+**A1231**.
 
 ### The student's graduation page
 
@@ -55,6 +57,20 @@ department since **C1231** (the same day, commit `c1960483`, no migration), the 
 
 ### The student planner
 
+- **On a computer "Build my timetable" is one screen** (#493). Choosing courses and comparing
+  timetables each fit the window, whatever its size: the courses, the week, the timetables, what
+  changes, the graduation and the buttons are in sight together, and the page does not scroll. The
+  week draws its hours as large as the window allows, and a list that is too long for a small window
+  scrolls alone. Rows and buttons are lower for a mouse and stay large for a finger.
+- **The courses stand in one column** (#493): the student's own on top, the ones to add under them.
+  So the week held now has the rest of the screen, without a press.
+- **The page says less** (#493), on a phone too. The three answers about the sections look alike and
+  say only their names: "Keep my sections", "Try other sections too", "Choose sections myself". An
+  information sign beside each explains it, to a mouse, a finger and the keyboard. The sentence
+  about the page and the note on the free seats stand behind such a sign too. The line about the
+  student is two facts, the hours registered and the terms to graduation. The card of a timetable no
+  longer lists its days and class times, which the week beside it shows, and a course no longer says
+  how many sections it has. A course name written all in capitals is read in normal letters.
 - **"Build my timetable" is one step at a time: choose courses, compare timetables, send** (#486). Only
   the step the student is at is on screen, and the button for the next thing to do is always in
   sight at the foot of the window. One question is asked for all registered courses: keep my

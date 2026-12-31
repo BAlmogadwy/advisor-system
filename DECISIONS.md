@@ -596,3 +596,31 @@
   places, `student_graduation` and `fewest_terms`. A rule that is changed in one has to be changed in
   the other; until then the forecast shows the recommender's plan, never one it cannot follow
   itself.
+
+## ADR-029: On a computer the student planner fits the window, whatever its size
+- **Decision:** From 880 pixels of page on, each step of the planner is one screen. Its parts stand
+  beside each other and share the height of the window, and the page does not scroll. The courses
+  are one column, the student's own on top, and the week has the rest. Nothing is written for one
+  resolution: a part shows what it has room for, asked of its own place (container queries in
+  `page-student-planner.css`, `fit()` in its script). The week draws its hours as low or as high as
+  its place (`wk-room` in `plan-week.css`). A list that is longer than its place scrolls alone, and
+  the keyboard reaches it. Only a window too low to work in, under about 500 pixels, scrolls as a
+  page. A control is about 30 pixels high for a mouse and 44 for a finger. The page says names,
+  numbers and actions. What a name means stands behind an information sign beside it.
+- **Status:** Accepted
+- **Date:** 2026-12-31
+- **Rationale:** The page was one column for every device. On the owner's screen, 1680 by 917
+  pixels, the first half of the week was in sight and the rest was further down: the online
+  classes, what changes, the graduation. Two timetables could not be compared without scrolling.
+  Students use every kind of screen, so a layout made for one size would only move the problem. A
+  first version set two lists of courses side by side and explained each choice in full. The owner:
+  the lists take more than half of the width, and the explanations make the screen hard to read.
+- **Consequences:** Every height comes from the window and none from what a part holds. A row that
+  asks its content how high it would like to be makes the browser lay out the week again for each
+  height it tries: a second, not a few milliseconds, and a test counts that. A new part of a step
+  takes its height from the week, so it needs its place in the grid. Someone who reads with larger
+  letters, or with letters set further apart, gets the page that runs on where the window has no
+  room for them. `tests/sight_support.py` says what is cut, covered or out of the window, in 14
+  windows from 1093 by 614 to 3840 by 2020. The words of a sign are in the page for a screen reader,
+  and a new explanation goes there, not beside the name. Another page can draw a week that fills
+  its place by naming the place `wk-room`.
