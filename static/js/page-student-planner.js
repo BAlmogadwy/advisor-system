@@ -717,6 +717,8 @@
     const asked = new Set([...added, ...refused].map((row) => row.course_code));
     S.added = S.data.draft.requested.map((row) => row.course_code).filter((code) => asked.has(code));
     S.choice = Object.fromEntries(held.map((row) => [row.course_code, row.choice]));
+    // Of a drop made elsewhere nothing is known.
+    for (const code of Object.keys(S.before)) if (S.choice[code] !== 'drop') delete S.before[code];
     S.pins = Object.fromEntries([...held, ...added].filter((row) => row.fixed_section_id)
       .map((row) => [row.course_code, row.fixed_section_id]));
   }
@@ -1379,7 +1381,8 @@
   function setMode(value) {
     const codes = movable();
     for (const code of codes) fixSection(code, value);
-    for (const code of Object.keys(S.before)) S.before[code] = value;
+    // For one to be dropped too, if its drop is taken back.
+    for (const row of plan().held) if (choiceOf(row.course_code) === 'drop') S.before[row.course_code] = value;
     S.each = false;
     changed(T.modeSet[value]);
   }

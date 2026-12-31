@@ -462,7 +462,12 @@ class StudentPlannerBrowserTests(StaticLiveServerTestCase):
           const box = node.getBoundingClientRect(), top = front.getBoundingClientRect().top;
           return box.bottom > top + 1 && box.height < 300 ? node.dataset.key || node.id : '';
         }"""
-        for language, size in (("en", (1280, 600)), ("ar", (390, 664)), ("en", (360, 640))):
+        for language, size in (
+            ("en", (1280, 600)),
+            ("ar", (800, 640)),
+            ("ar", (390, 664)),
+            ("en", (360, 640)),
+        ):
             page = self._open(language, width=size[0])
             page.set_viewport_size({"width": size[0], "height": size[1]})
             self._press(page, "add:SP211", "each", "blocked")

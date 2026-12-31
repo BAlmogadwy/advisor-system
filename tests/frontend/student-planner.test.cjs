@@ -307,6 +307,19 @@ test('a drop taken back leaves the course as it was, whatever the others may do'
   assert.deepEqual(page.saves().at(-1).open_courses, []);
 });
 
+test('an answer for all of them is also for a course whose drop was saved before', async (t) => {
+  const first = copy(REPLIES.start);
+  const course = (code) => first.workspace.catalog.find((row) => row.course_code === code);
+  course('SP203').sections.push({ ...course('SP203').sections[0], id: 9203, label: 'M9' });
+  Object.assign(first.workspace.plan.held.find((row) => row.course_code === 'SP202'), { choice: 'drop' });
+  const page = await open(t, { first });
+  await page.press('mode:any');
+  await page.press('keep:SP202');
+  await page.wait();
+  assert.deepEqual(page.saves().at(-1).open_courses.sort(), ['SP202', 'SP203']);
+  assert.equal(page.key('mode:any').checked, true);
+});
+
 test('what is said beside the question is true of an expected timetable too', async (t) => {
   const page = await open(t, { first: REPLIES.expected });
   assert.equal(page.$('stpAsk').hidden, false);
