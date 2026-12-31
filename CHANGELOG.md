@@ -15,7 +15,7 @@ and how each change was checked. How a change gets online is in
   departments. Teachers without a department are on a last sheet, "No department". The file of one
   plan adds only the sheet of its own department. The department is the one on the instructors page;
   while nobody in the timetable has one, nothing is added.
-- **The Excel shows one column for each period of the day** (#490). The sheets of teachers and rooms had
+- **The Excel shows one column for each period of the day** (#491). The sheets of teachers and rooms had
   a column for every start time. So a class at 10:45 and one at 10:50 stood in two columns, and a
   break of ten minutes could look like free hours. Now the classes of one part of the day stand in
   one column, and a class whose time is not the column's prints its own in red. A class that takes
@@ -23,9 +23,8 @@ and how each change was checked. How a change gets online is in
   follow the same rule. It works with any list of times, also for the women's timetables that start
   at 8:30: the periods come from the timetable's own slots. An evening column is there only where
   there is an evening class. A class that was moved off its slot stands where it really is, however
-  far that is. In every week pink now means one thing, two classes at the same time:
-  no course has a pink colour any more. Times, rooms and teachers did not change, and the screens
-  stay as they were.
+  far that is. In every week pink now means one thing, two classes at the same time: no course has a
+  pink colour any more. Times, rooms and teachers did not change, and the screens stay as they were.
 
 ## 31 December 2026
 

@@ -442,9 +442,9 @@
 - **Consequences:** No engine and no seating code reads the two texts; a test lists who may. They
   count only while the class starts at `own_start`, so a move, a drop or an import needs to know
   nothing about them, and the undo of a move gives the class its time again. Whoever asks which
-  column a class is in asks `Columns.times`, never `start_time`. A change is never refused for a
-  clash: the window shows it first. A locked class keeps its own time through a run, and the
-  engines plan round its real minutes.
+  column of the pages a class is in asks `Columns.times`, never `start_time`. A change is never
+  refused for a clash: the window shows it first. A locked class keeps its own time through a run,
+  and the engines plan round its real minutes.
 
 ## ADR-024: Real sections belong to a term, and a term is changed in two steps
 - **Decision:** A real section (one of no draft timetable) and the teacher link of one name the
