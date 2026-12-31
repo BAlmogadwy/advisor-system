@@ -1,0 +1,27 @@
+{# One letter of the student: where it is, and what can be done with it now. #}
+<li class="ext-card" id="{{ card.reference }}" data-state="{{ card.state.key }}">
+  <div class="ext-head">
+    <h2>{{ card.subject }}</h2>
+    <span class="ext-acts">{% if card.unread %}<span class="ext-new">{{ t.new }}</span>{% endif %}{% include "core/partials/ext_state.html" with state=card.state %}</span>
+  </div>
+  <p class="ext-note"><bdi dir="ltr">{{ card.reference }}</bdi>{% for line in card.lines %}{% if forloop.first %} · {% else %} {% endif %}{{ line }}{% endfor %}</p>
+  {% if card.reason or card.note %}<div class="ext-answer">{% if card.reason %}<strong>{{ card.reason }}</strong>{% endif %}{% if card.note %}<p dir="auto">{{ card.note|linebreaksbr }}</p>{% endif %}</div>{% endif %}
+  {% if card.form %}
+  <div class="ext-again">{% url 'student_training_again' card.reference as again %}{% include "core/partials/training_form.html" with form=card.form action=again send=t.send_again version=card.version %}</div>
+  {% endif %}
+  {% if card.letter_url or card.can_cancel %}
+  <div class="ext-acts">
+    {% if card.letter_url %}<a class="btn btn-primary" href="{{ card.letter_url }}" target="_blank" rel="noopener">{{ t.open_letter }}</a>{% endif %}
+    {% if card.can_cancel %}
+    <details class="ext-ask">
+      <summary class="btn btn-outline-secondary">{{ t.cancel }}</summary>
+      <form method="post" action="{% url 'student_training_cancel' card.reference %}">
+        {% csrf_token %}
+        <input type="hidden" name="version" value="{{ card.version }}">
+        <button type="submit" class="btn btn-danger">{{ t.cancel_yes }}</button>
+      </form>
+    </details>
+    {% endif %}
+  </div>
+  {% endif %}
+</li>

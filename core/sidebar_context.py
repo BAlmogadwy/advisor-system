@@ -12,7 +12,12 @@ from django.http import HttpRequest
 
 from core.models import AdvisorEscalation, TimetableFeedback
 from core.services.access import menu
-from core.services.access.catalogue import REQUESTS_ANSWER, REQUESTS_VIEW, STUDENTS_VIEW
+from core.services.access.catalogue import (
+    EXTENSIONS_VIEW,
+    REQUESTS_ANSWER,
+    REQUESTS_VIEW,
+    STUDENTS_VIEW,
+)
 from core.services.access.display import role_list
 from core.services.access.refusals import is_arabic
 from core.services.access.resolver import access_of, enabled
@@ -111,6 +116,40 @@ def get_sidebar_context(request: HttpRequest) -> dict[str, object]:
         # Only for the accounts a setting names; no query while it is empty.
         "can_open_as_student": _may_open_as_student(request),
         "my_roles": [] if access is None else role_list(access, arabic=is_arabic(request)),
+        **(
+            _student_services(request, is_student, scope.get("student_id"))
+            if settings.EXTENSIONS_ENABLED
+            else {}
+        ),
+    }
+
+
+def _student_services(
+    request: HttpRequest, is_student: bool, student_id: object
+) -> dict[str, object]:
+    """The links of the student services with what waits behind each: a student's own, or the lists
+    a member of staff may open. They go by the roles alone, also while the older rules decide."""
+    # Imported here, like the counts below: every page draws the sidebar.
+    from core.services.extensions import menu as services
+
+    language = "ar" if is_arabic(request) else "en"
+    may_set = False
+    try:
+        if is_student:
+            links = services.of_student(int(str(student_id)), language) if student_id else []
+        else:
+            access = access_of(request.user)
+            links = services.of_staff(access, language)
+            may_set = access.has(EXTENSIONS_VIEW)
+    except Exception:  # noqa: BLE001 - a link of the menu must never break the page
+        logger.exception("student services: the links of the menu failed")
+        links = []
+    for link in links:
+        link["active"] = request.path.startswith(str(link["url"]))
+    return {
+        "service_links": links,
+        "services_waiting": sum(int(link["waiting"]) for link in links),
+        "can_extensions": may_set,
     }
 
 
