@@ -40,7 +40,13 @@ from core.management.commands.export_release_seed import (
     canonical_content_sha256,
     validate_release_signing_key,
 )
-from core.models import AcademicSettings, Student, StudentTermSection, TermSection
+from core.models import (
+    AcademicSettings,
+    OfficialLetter,
+    Student,
+    StudentTermSection,
+    TermSection,
+)
 from core.services.timetable_meeting_shape import PROGRAMME_NOT_SET, PROGRAMME_STANDARD, SHAPES
 
 FORMAT_VERSION = 1
@@ -780,6 +786,12 @@ def _take_postgres_advisory_lock(using: str) -> None:
         cursor.execute("SELECT pg_advisory_xact_lock(%s)", [POSTGRES_ADVISORY_LOCK_KEY])
 
 
+def _refuse_to_erase_letters(using: str) -> None:
+    """A company may hold an official letter: the page where it is checked must know it."""
+    if OfficialLetter.objects.using(using).exists():
+        raise _fail("the target database holds official letters that were issued")
+
+
 def _flush_target_database(using: str) -> None:
     connection = connections[using]
     # Academic settings belong to the target installation and survive curriculum imports.
@@ -1424,6 +1436,7 @@ class Command(BaseCommand):
                         writers_confirmation=writers_confirmation,
                         allow_rehearsal=allow_postgres_rehearsal,
                     )
+                    _refuse_to_erase_letters(using)
                     _flush_target_database(using)
                     postgres_insert_statements = _load_verified_fixture(using, fixture_records)
                     _validate_loaded_database(
