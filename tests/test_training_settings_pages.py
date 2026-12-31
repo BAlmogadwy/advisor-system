@@ -23,7 +23,7 @@ from core.models import (
     ServiceRequest,
     Student,
 )
-from core.services.extensions import signatures, switches
+from core.services.extensions import letters, signatures, switches
 from core.services.training import service, setup
 from tests import access_kit
 from tests import training_kit as kit
@@ -213,6 +213,7 @@ def test_a_vice_dean_switches_and_changes_nothing_else():
         "paper-end",
     ):
         assert client.post(where(part), {"version": row().version}).status_code == 403, part
+    assert client.post(f"{SETTINGS}draft/", kit.text()).status_code == 403
     assert row().setup == before and DepartmentSignature.objects.filter(ended_at=None).exists()
 
     switch = reverse("extension_switch", args=["training", "aids"])
@@ -256,6 +257,7 @@ def test_nobody_else_comes_near_the_settings(who):
         client.post(where(part), {**kit.dates(), "version": version}).status_code
         for part in ("dates", "signature", "signature-end", "paper-end")
     }
+    codes.add(client.post(f"{SETTINGS}draft/", kit.text()).status_code)
     switch = reverse("extension_switch", args=["training", "aids"])
     codes.add(client.post(switch, {"on": "0", "version": version}).status_code)
     assert codes <= {302, 403, 404}, codes
@@ -638,6 +640,75 @@ def test_a_head_of_one_side_sees_it_as_a_student_too():
     assert letters["F"] != letters["M"]
 
 
+# ── The letter while somebody types ─────────────────────────────
+
+
+def draft(client, **typed):
+    """What the page sends while somebody types: the three parts that are printed on the letter."""
+    page, shown = client.get(SETTINGS), {}
+    for part in ("dates", "rules", "text"):
+        shown |= kit.form_on(page, where(part))
+    return client.post(f"{SETTINGS}draft/", {**shown, **typed})
+
+
+@pytest.fixture
+def drawn(monkeypatch) -> list[letters.Body]:
+    """The words of every letter that is drawn, the newest last."""
+    found, real = [], letters.preview
+
+    def preview(body, *args, **how):
+        found.append(body)
+        return real(body, *args, **how)
+
+    monkeypatch.setattr(letters, "preview", preview)
+    return found
+
+
+def test_the_letter_shows_what_is_typed_and_none_of_it_is_kept(drawn):
+    head = kit.client(kit.ready())
+    kept, lines = DepartmentExtension.objects.values().get(), AuditLog.objects.count()
+    summer = setup.next_summers()[-1]
+    typed = {"before": "كلمات جديدة", "department_line": "قسم جديد", "DS-weeks": "11"}
+    answer = draft(head, period=summer, programme="DS", **typed)
+    assert (answer.status_code, answer["Content-Type"]) == (200, "image/png")
+    letter, facts = drawn[-1], dict(drawn[-1].facts)
+    assert letter.before == ("كلمات جديدة",) and letter.heading[-1] == "قسم جديد"
+    assert "(DS490)" in facts["مقرر التدريب"] and "11 أسبوعًا" in facts["مدة التدريب"]
+    assert f"{setup.year_of(summer)}هـ" in facts["الفترة"]
+    assert DepartmentExtension.objects.values().get() == kept
+    assert AuditLog.objects.count() == lines
+    # Without the name of a programme it is the letter of the first one.
+    draft(head)
+    assert "(AI490)" in dict(drawn[-1].facts)["مقرر التدريب"]
+
+
+def test_the_letter_is_not_drawn_where_saving_would_be_refused():
+    head = kit.client(kit.ready())
+    fill(head)
+    longest = row().setup["text"]["after"]
+    assert draft(head)["Content-Type"] == "image/png"
+    for typed in ({"after": f"{longest}\nسطر"}, {"before": " "}, {"AI-weeks": "some"}):
+        answer = draft(head, **typed)
+        assert answer.status_code == 400, typed
+        assert answer["Content-Type"].startswith("text/html")
+    assert head.get(f"{SETTINGS}draft/").status_code == 405
+
+
+def test_the_days_of_last_summer_do_not_hide_the_letter():
+    """They are not printed before the approval. Whoever changes the text in October sees it."""
+    head = kit.client(kit.ready())
+    days = {"opens_on": "2020-01-01", "closes_on": "", "valid_until": "2020-08-31"}
+    assert draft(head, **days)["Content-Type"] == "image/png"
+
+
+def test_a_page_with_a_refused_part_has_no_letter_of_what_stands_in_it():
+    """Then the script draws it. On any other page the picture is already the right one."""
+    head = kit.client(kit.ready())
+    assert " data-ext-drawn>" in head.get(SETTINGS).content.decode()
+    refused = save(head, "text", before=" ").content.decode()
+    assert f'data-ext-preview="{SETTINGS}draft/">' in refused and "data-ext-drawn" not in refused
+
+
 def test_the_committee_stands_on_the_page_by_name():
     head = kit.client(kit.ready())
     said = kit.words(head.get(SETTINGS), "people")
@@ -676,6 +747,7 @@ def test_the_switch_of_the_site_hides_everything(settings):
     for address in (SERVICES, SETTINGS, f"{SETTINGS}letter/", f"{SETTINGS}as-student/"):
         assert head.get(address).status_code == 404
     assert head.post(where("dates"), {"version": row().version}).status_code == 404
+    assert head.post(f"{SETTINGS}draft/", kit.text()).status_code == 404
     switch = reverse("extension_switch", args=["training", "aids"])
     assert head.post(switch, {"on": "0", "version": row().version}).status_code == 404
     assert row().is_on

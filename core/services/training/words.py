@@ -386,6 +386,10 @@ _SETTINGS: Mapping[str, Words] = {
         "Picture of a letter for an invented student",
         "صورة خطاب ببيانات افتراضية",
     ),
+    "set_letter_failed": (
+        "The letter could not be drawn. A field may be wrong, or the text too long for one page.",
+        "تعذّر عرض الخطاب. قد يكون أحد الحقول غير صحيح، أو النص أطول من صفحة واحدة.",
+    ),
     "example_title": ("As a student sees it", "كما يراها الطالب"),
     "example_about": (
         "The student is invented, and nothing can be sent from here.",

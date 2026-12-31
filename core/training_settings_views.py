@@ -244,7 +244,7 @@ def save_view(request: HttpRequest, department: str, part: str) -> HttpResponse:
         with transaction.atomic():
             doing[part]()
             if part in _ON_PAPER:
-                _fits(where)
+                _fits(where, setup.read(where))
     except Refused as refused:
         pages.audit(request, f"training.settings.{part}", refused=refused, department=where.code)
         return _draw(request, where, part=part, refused=refused)
@@ -255,10 +255,9 @@ def save_view(request: HttpRequest, department: str, part: str) -> HttpResponse:
     return redirect(f"{reverse('training_settings', args=[where.code.lower()])}#{after}")
 
 
-def _fits(where: Department) -> None:
+def _fits(where: Department, values: setup.Setup) -> None:
     """A text that has no room on the page would stop a letter: it is refused, not kept. Every
     letter has to fit, so the longest names are tried."""
-    values = setup.read(where)
     for code in values.offered:
         place, typed = drawing.longest_example(where, values, code)
         try:
@@ -267,17 +266,12 @@ def _fits(where: Department) -> None:
             raise Refused("LETTER_FAILED", status=500) from error
 
 
-@never_cache
-@require_GET
-def letter_view(request: HttpRequest, department: str) -> HttpResponse:
-    """The letter with these settings, for an invented student. The signature is on it only for
-    the person it belongs to."""
-    found = _look(request, department)
-    if isinstance(found, HttpResponse):
-        return found
-    where, side = found
-    values = setup.read(where)
-    place = drawing.example_place(where, values, str(request.GET.get("programme") or ""), side)
+def _picture(
+    request: HttpRequest, where: Department, side: str, values: setup.Setup, programme: object
+) -> HttpResponse:
+    """The letter for an invented student. The signature is on it only for the person it belongs
+    to."""
+    place = drawing.example_place(where, values, str(programme or ""), side)
     signature = signatures.current(where)
     signed = (
         signature is not None
@@ -294,6 +288,35 @@ def letter_view(request: HttpRequest, department: str) -> HttpResponse:
         message = WORDS.text("refused_LETTER_FAILED", pages.language(request))
         return pages.unavailable(request, WORDS, status=503, message=message)
     return files.answer(picture, files.PNG)
+
+
+@never_cache
+@require_GET
+def letter_view(request: HttpRequest, department: str) -> HttpResponse:
+    """The letter with these settings."""
+    found = _look(request, department)
+    if isinstance(found, HttpResponse):
+        return found
+    where, side = found
+    return _picture(request, where, side, setup.read(where), request.GET.get("programme"))
+
+
+@never_cache
+@require_POST
+def draft_view(request: HttpRequest, department: str) -> HttpResponse:
+    """The letter with what is typed now and not saved yet. It is refused where saving would be."""
+    begun = _begin(request, department)
+    found = begun if isinstance(begun, HttpResponse) else _look(request, department)
+    if isinstance(found, HttpResponse):
+        return found
+    where, side = found
+    try:
+        values = setup.typed_over(where, request.POST)
+        _fits(where, values)
+    except Refused as refused:
+        message = WORDS.refusal(refused, pages.language(request))
+        return pages.unavailable(request, WORDS, status=refused.status, message=message)
+    return _picture(request, where, side, values, request.POST.get("programme"))
 
 
 @never_cache
@@ -325,4 +348,4 @@ def example_view(request: HttpRequest, department: str) -> HttpResponse:
     )
 
 
-__all__ = ["example_view", "letter_view", "save_view", "settings_view"]
+__all__ = ["draft_view", "example_view", "letter_view", "save_view", "settings_view"]

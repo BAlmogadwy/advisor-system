@@ -227,6 +227,20 @@ def read(department: Department, row: DepartmentExtension | None = None) -> Setu
     )
 
 
+def typed_over(department: Department, typed: Mapping[str, Any]) -> Setup:
+    """The values as they would be if what is typed now were saved. Nothing is kept. Of the dates
+    only the summer is on the letter: last year's days are no reason not to draw it."""
+    row = switches.row_of(KEY, department)
+    kept = row.setup if isinstance(row.setup, Mapping) else {}
+    row.setup = {
+        **kept,
+        "dates": {**_part(kept, "dates"), "period": str(typed.get("period") or "")},
+        "rules": read_rules(department, typed),
+        "text": read_text(typed),
+    }
+    return read(department, row)
+
+
 # ── Saving: what was typed, checked ─────────────────────────────
 
 
@@ -370,5 +384,6 @@ __all__ = [
     "read_text",
     "read_work",
     "suggested_dates",
+    "typed_over",
     "year_of",
 ]

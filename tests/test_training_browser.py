@@ -16,6 +16,9 @@ from __future__ import annotations
 
 import os
 import re
+from collections.abc import Iterator
+from contextlib import contextmanager
+from unittest import mock
 
 # Playwright's synchronous API runs through a greenlet; the fixtures are written synchronously
 # while Django serves the page on its own thread.
@@ -26,7 +29,7 @@ from django.contrib.sessions.models import Session
 from django.test import override_settings
 from django.utils import timezone
 
-from core.models import OfficialLetter, ServiceRequest
+from core.models import DepartmentExtension, OfficialLetter, ServiceRequest
 from core.services.extensions import letters, signatures, switches
 from core.services.training import rules, service, setup
 from core.services.training.extension import TRAINING
@@ -45,6 +48,7 @@ expect = playwright_api.expect
 
 MINE = "/student/training/"
 PICTURE = f"{MINE}letter/"
+DRAFT = "/ops/extensions/training/aids/draft/"
 #: How Chromium, Firefox and Safari's engine call a request that the page gave up.
 GIVEN_UP = ("net::ERR_ABORTED", "NS_BINDING_ABORTED", "Load request cancelled")
 LIST = "/ops/training/"
@@ -80,7 +84,7 @@ class _Department(_Browsers):
 
     def _watch_failure(self, request) -> None:
         # So is the picture of a letter when the form is sent, or when something newer is typed.
-        if request.url.endswith(PICTURE) and request.failure in GIVEN_UP:
+        if request.url.endswith((PICTURE, DRAFT)) and request.failure in GIVEN_UP:
             return
         super()._watch_failure(request)
 
@@ -560,4 +564,54 @@ class TheSettingsByPressesTests(_Department):
             )
 
         self.assertTrue(self._db(on))
+        self.assertEqual(self.trouble, [])
+
+    @contextmanager
+    def _new_letter(self, letter, drawn: mock.Mock, words: str) -> Iterator[None]:
+        """What is done inside brings a new picture, of a letter with these words. "Open it larger"
+        opens the same one."""
+        picture = letter.locator("img")
+        last = str(picture.get_attribute("src"))
+        yield
+        expect(picture).not_to_have_attribute("src", last)
+        larger = letter.get_by_role("link", name="Open it larger")
+        expect(larger).to_have_attribute("href", str(picture.get_attribute("src")))
+        expect(letter.locator("[data-ext-failed]")).to_be_hidden()
+        self.assertIn(words, str(drawn.call_args.args[0]))
+
+    def test_the_letter_follows_the_settings_before_they_are_saved(self) -> None:
+        page = self._page(self.head)
+        asked: list[str] = []
+        page.on("request", lambda one: one.url.endswith(DRAFT) and asked.append(one.url))
+        self._go(page, SETTINGS)
+        letter = page.locator(".ext-letter")
+        before = page.get_by_label("Before the student's details")
+        with mock.patch.object(letters, "preview", wraps=letters.preview) as drawn:
+            # The page brings the first picture, and typing letter by letter asks for one.
+            self.assertEqual(asked, [])
+            with self._new_letter(letter, drawn, "كلمات جديدة"):
+                before.fill("")
+                before.press_sequentially("كلمات جديدة", delay=15)
+            self.assertEqual(len(asked), 1)
+            # The conditions of a programme are seen on the letter of its own student.
+            with self._new_letter(letter, drawn, "(DS490)"):
+                page.locator("#rule-DS").get_by_label("Weeks, at least").fill("11")
+            self.assertIn("11 أسبوعًا", str(drawn.call_args.args[0]))
+            # A text that is too long is told of at once, and the last letter stays in its place.
+            stays = str(letter.locator("img").get_attribute("src"))
+            before.fill("\n".join(["سطر"] * 90))
+            expect(letter.locator("[data-ext-failed]")).to_be_visible()
+            expect(letter.locator("img")).to_have_attribute("src", stays)
+            with self._new_letter(letter, drawn, "كلمات أخرى"):
+                before.fill("كلمات أخرى")
+            # The note for the students is not printed on it.
+            page.get_by_label("Note on the student's page").fill("A note")
+            page.wait_for_timeout(800)  # a picture is asked for 600 ms after the last key
+            self.assertEqual(len(asked), 4)
+        with page.expect_popup() as opened:
+            letter.get_by_role("link", name="Open it larger").click()
+        opened.value.wait_for_function("document.images[0]?.naturalWidth > 800")
+        self.assertFalse(self._db(DepartmentExtension.objects.exists))
+        # The browser itself notes the letter that was refused.
+        self.trouble = [one for one in self.trouble if "400" not in one]
         self.assertEqual(self.trouble, [])
