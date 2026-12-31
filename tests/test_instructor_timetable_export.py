@@ -1,5 +1,6 @@
 """The export's "Instructors" sheet — one weekly grid per assigned instructor,
-showing only instructors actually on the current timetable.
+showing only instructors actually on the current timetable — and, after it, the
+sheet of each department with its own teachers.
 """
 
 from __future__ import annotations
@@ -10,12 +11,16 @@ from openpyxl.styles import PatternFill
 
 from core.models import (
     DeliveryBoard,
+    Department,
+    Instructor,
+    Programme,
     SectionPlacement,
     TermSection,
     TermSectionMeeting,
     TimetableScenario,
 )
-from core.services.timetable_export import _render_instructors_sheet
+from core.services.timetable_export import NO_DEPARTMENT_SHEET, _render_instructors_sheet
+from core.services.timetable_pr4_instructor import normalise_instructor
 
 _NOFILL = PatternFill()
 
@@ -97,3 +102,117 @@ def test_same_slot_clash_is_flagged() -> None:
         for r in ws.iter_rows()
         for c in r
     )
+
+
+#: What is written as the department of each teacher; Dr Echo is on no list of teachers.
+WRITTEN = {"Dr Alpha": "CS,CS2", "Dr Beta": "IS, is2", "Dr Gamma": "", "Dr Delta": "CS2 / IS"}
+
+
+@pytest.fixture
+def scenario(db) -> TimetableScenario:
+    """Five teachers with a class each, Dr Alpha with two; nobody has a department yet."""
+    for code, name in (("CS", "Computer Science"), ("IS", "Information Systems")):
+        home, _ = Department.objects.get_or_create(
+            code=code, defaults={"name": name, "name_ar": name}
+        )
+        for programme in (code, f"{code}2"):
+            Programme.objects.get_or_create(
+                code=programme,
+                defaults={"name": programme, "name_ar": programme, "department": home},
+            )
+    made = TimetableScenario.objects.create(academic_year="1448", term="1", name="x")
+    board = DeliveryBoard.objects.create(scenario=made, label="T1", nominal_term=1, program="CS")
+    for number, teacher in enumerate([*WRITTEN, "Dr Echo"]):
+        _section(made, board, f"CS30{number}", "SUN", "09:00", "10:15", teacher)
+    _section(made, board, "CS309", "MON", "11:00", "12:15", "Dr Alpha")
+    return made
+
+
+def _departments(**written: str) -> None:
+    for name, department in (written or WRITTEN).items():
+        Instructor.objects.create(
+            full_name=name, normalised_name=normalise_instructor(name), department=department
+        )
+
+
+def _sheets(scenario: TimetableScenario, **only: str) -> Workbook:
+    wb = Workbook()
+    wb.remove(wb.active)
+    _render_instructors_sheet(wb, scenario, lambda code: _NOFILL, **only)
+    return wb
+
+
+def _drawn(ws) -> dict:
+    """All that is on a sheet: texts, colours, merged cells and widths."""
+    return {
+        "cells": {
+            c.coordinate: (c.value, c.fill.start_color.rgb) for r in ws.iter_rows() for c in r
+        },
+        "merged": sorted(str(area) for area in ws.merged_cells.ranges),
+        "widths": {letter: size.width for letter, size in ws.column_dimensions.items()},
+    }
+
+
+def _weeks(ws) -> dict[str, list[tuple]]:
+    """Each teacher on a sheet, with the rows of their week."""
+    weeks: dict[str, list[tuple]] = {}
+    for row in ws.iter_rows(min_row=3, values_only=True):
+        if str(row[0]).startswith("Dr "):
+            week = weeks.setdefault(row[0], [])
+        elif any(row):
+            week.append(row)
+    return weeks
+
+
+def test_each_department_has_a_sheet_of_its_own_teachers(scenario) -> None:
+    _departments()
+    wb = _sheets(scenario)
+
+    assert wb.sheetnames == [
+        "Instructors",
+        "Computer Science",
+        "Information Systems",
+        NO_DEPARTMENT_SHEET,
+    ]
+    everybody = _weeks(wb["Instructors"])
+    assert list(everybody) == ["Dr Alpha", "Dr Beta", "Dr Delta", "Dr Echo", "Dr Gamma"]
+    for sheet, teachers in {
+        "Computer Science": ["Dr Alpha", "Dr Delta"],  # Dr Delta is of two departments
+        "Information Systems": ["Dr Beta", "Dr Delta"],
+        NO_DEPARTMENT_SHEET: ["Dr Echo", "Dr Gamma"],
+    }.items():
+        # The same whole week as on the sheet of everybody.
+        assert _weeks(wb[sheet]) == {name: everybody[name] for name in teachers}, sheet
+    assert wb["Computer Science"]["A1"].value == "Instructor Timetables: Computer Science"
+    assert wb[NO_DEPARTMENT_SHEET]["A1"].value == "Instructor Timetables: no department"
+
+
+def test_the_sheet_of_everybody_does_not_change(scenario) -> None:
+    before = _sheets(scenario)
+    assert before.sheetnames == ["Instructors"]  # nobody has a department: nothing to divide
+    _departments()
+    assert _drawn(_sheets(scenario)["Instructors"]) == _drawn(before["Instructors"])
+    assert before["Instructors"]["A1"].value == "Instructor Timetables"
+
+
+def test_everybody_with_a_department_needs_no_last_sheet(scenario) -> None:
+    _departments(**dict.fromkeys([*WRITTEN, "Dr Echo"], "CS"))
+    assert _sheets(scenario).sheetnames == ["Instructors", "Computer Science"]
+
+
+def test_the_file_of_a_plan_adds_only_its_own_department(scenario) -> None:
+    _departments()
+    assert _sheets(scenario, department="IS").sheetnames == ["Instructors", "Information Systems"]
+    # A plan of a department nobody here belongs to, and one of no known department.
+    assert _sheets(scenario, department="COE").sheetnames == ["Instructors"]
+    assert _sheets(scenario, department="").sheetnames == ["Instructors"]
+
+
+def test_a_tab_has_a_name_that_excel_takes(scenario) -> None:
+    """At most 31 letters and none that Excel refuses; the heading says the whole name."""
+    name = "Computing: Software/Hardware and Networks"
+    Department.objects.filter(code="CS").update(name=name)
+    _departments()
+    wb = _sheets(scenario)
+    assert wb.sheetnames[1] == "Computing  Software Hardware an"
+    assert wb[wb.sheetnames[1]]["A1"].value == f"Instructor Timetables: {name}"

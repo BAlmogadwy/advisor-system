@@ -66,6 +66,7 @@ class Grid(NamedTuple):
     sheet: str
     headings: tuple[str, ...]
     shown: list[Shown]
+    of_teachers: bool = False  # the sheet of all teachers or that of a department
 
 
 # ── reading ──────────────────────────────────────────────────────────────────
@@ -128,7 +129,8 @@ def read_grids(workbook: Any, rooms: Collection[str]) -> list[Grid]:
         columns: dict[int, tuple[str, str]] = {}  # the current grid's headings
         headings: list[str] = []
         shown: list[Shown] | None = None
-        listed = ws.title in ("Rooms", "Instructors")
+        of_teachers = _text(ws["A1"]).startswith("Instructor Timetables")
+        listed = of_teachers or ws.title == "Rooms"
         room: str | None = None
         for row in ws.iter_rows():
             first = _text(row[0])
@@ -144,7 +146,7 @@ def read_grids(workbook: Any, rooms: Collection[str]) -> list[Grid]:
                     if ws.title == "Rooms":
                         title = _ROOM.match(headings[-1])
                         room = title[1] if title else headings[-1]
-                    grids.append(Grid(ws.title, tuple(headings), shown))
+                    grids.append(Grid(ws.title, tuple(headings), shown, of_teachers))
                     headings = []
                 continue
             if shown is not None and first in DAY_CODES:
@@ -156,7 +158,7 @@ def read_grids(workbook: Any, rooms: Collection[str]) -> list[Grid]:
                     for lines in _in_cell(_text(cell), listed=listed):
                         named = [line for line in lines[1:] if line in rooms]
                         where: str | None = named[-1] if named else ""
-                        if ws.title == "Instructors":
+                        if of_teachers:
                             where = None
                         elif ws.title == "Rooms":
                             where = room
@@ -171,7 +173,7 @@ def read_grids(workbook: Any, rooms: Collection[str]) -> list[Grid]:
                 continue
             noted = _noted(first, room if ws.title == "Rooms" else None)
             if noted and shown is not None:
-                if ws.title == "Instructors":
+                if of_teachers:
                     noted = [one._replace(room=None) for one in noted]
                 shown.extend(noted)
             else:
@@ -319,7 +321,8 @@ def _check_teachers(
     placements: Iterable[Any],
     teachers: Mapping[int, str] | None,
 ) -> None:
-    """Every class of a section with a teacher is under that teacher's name.
+    """Every class of a section with a teacher is under that teacher's name, on the sheet of
+    all teachers and again on that of a department, where a teacher has the whole week too.
     ``teachers`` (one teacher per section) go before the meetings' names; "" and
     a dash name nobody. The report numbers the teachers, never names them."""
     from core.models import TermSectionMeeting
@@ -341,12 +344,14 @@ def _check_teachers(
         name = names.get(placement.term_section_id, "")
         if name not in ("", "—"):
             taught[name].append(placement)
-    shown: dict[str, list[Shown]] = defaultdict(list)
+    weeks: dict[str, dict[str, list[Shown]]] = {"Instructors": {}}
     for grid in grids:
-        if grid.sheet == "Instructors":
-            shown[grid.headings[-1]] += grid.shown
-    for number, name in enumerate(sorted(set(taught) | set(shown)), start=1):
-        report.add(f"Instructors / {number}", database_classes(taught[name]), shown[name])
+        if grid.of_teachers:
+            weeks.setdefault(grid.sheet, {}).setdefault(grid.headings[-1], []).extend(grid.shown)
+    for sheet, shown in weeks.items():
+        there = set(taught) | set(shown) if sheet == "Instructors" else set(shown)
+        for number, name in enumerate(sorted(there), start=1):
+            report.add(f"{sheet} / {number}", database_classes(taught[name]), shown.get(name, []))
 
 
 def check_combined(

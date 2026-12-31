@@ -9,6 +9,23 @@ and how each change was checked. How a change gets online is in
 
 ### The timetable workspace
 
+- **The Excel export has a sheet of teachers for each department** (#487). The sheet
+  "Instructors" stays as it was, with every teacher of the timetable. After it, each department has a
+  sheet of its name, with its own teachers and their whole week, also the classes they give to other
+  departments. Teachers without a department are on a last sheet, "No department". The file of one
+  plan adds only the sheet of its own department. The department is the one on the instructors page;
+  while nobody in the timetable has one, nothing is added.
+
+## 31 December 2026
+
+All of this is online since release **A1231** (31 December 2026, commit `e6d36a30`, last migration
+`0105`). The three switches of the planner for several departments
+(`TIMETABLE_SAME_TIME_TEACHERS`, `TIMETABLE_DEPARTMENT_SECTIONS`, `TIMETABLE_GROUP_WEEK`) are off in
+the code and **on on the site** since the same morning: where a point below says "switched off", it
+says how the code starts, not what the site does.
+
+### The timetable workspace
+
 - **A course is placed on one board only** (#471). Generate put a course on the board of its own term,
   and a second time on an earlier board when most of its students were there. The same section
   then had classes at two times of the week. A timetable that is saved already stays as it is;
