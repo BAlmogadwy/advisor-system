@@ -49,8 +49,8 @@ logger = logging.getLogger(__name__)
 #: course it shares: 57 of 100 students in two groups are 28 and 29 on a limit of
 #: 27, which the department accepts rather than open a third group for three.
 SPREAD = 0.10
-#: Weeks listed per level. The largest level of one or two departments has under 500, in
-#: a timetable of eight programmes 5,000 to 37,000. With 10,000, some of those lost the
+#: Weeks listed per level. The largest level in a timetable of one department has under
+#: 500, in one of eight programmes 5,000 to 37,000. With 10,000, some of those lost the
 #: very section that has no clash.
 MAX_WEEKS = 20_000
 #: CP-SAT deterministic work per stage (about seconds of one core), and a
@@ -61,13 +61,14 @@ STAGE_SECONDS = 5.0
 #: A timetable with more weeks than this is not given to the solver. In 82 parts of real
 #: timetables with 300 to 17,000 weeks it proved 32 of 39 answers below this and none of
 #: 43 above. There it took 3 to 13 seconds, and 18 times it found nothing; the exchanges
-#: took one or two, and were as good or better in 42.
+#: took one or two, and were as good or better in 42. The live timetables of one
+#: department have at most 2,100 weeks.
 SOLVER_WEEKS = 3_000
-#: How many exchanges are tried then, in one to three seconds. Most of the clashes and
+#: How many exchanges are tried then, in one to four seconds. Most of the clashes and
 #: full sections are settled in the first thousand; five times as many changed little.
 EXCHANGES = 2_000
-#: An exchange that only saves waiting saves at least this many minutes. With smaller
-#: gains one moved class changed the weeks of more groups.
+#: An exchange that only saves waiting saves at least this many minutes (a day counts as
+#: one). With smaller gains one moved class changed the weeks of more groups.
 WORTH = 60
 #: Students are counted in tenths, so a group of 28.5 stays whole in the model.
 TENTHS = 10

@@ -68,16 +68,18 @@ One worker, a fixed seed and a work budget: the same timetable gives the same
 groups. On 17 live timetables every goal was proven best, and the planning took
 0.05 to 1.4 seconds.
 
-A timetable with more than 3,000 possible weeks is too large for that budget: one of eight
-programmes has 30 levels and 39,000 weeks. There **the groups exchange their weeks**
-(`_by_exchange`):
+A timetable with more than 3,000 possible weeks in all its levels is too large for that budget.
+Of the 77 online on 31 December 2026 that is one, with eight programmes, 30 levels and 39,000
+weeks; the others, of one department each, have at most 2,100. There **the groups exchange their
+weeks** (`_by_exchange`):
 
 1. One group after another takes the week that is best for the same goals in the same order,
    around the students of the groups before it.
 2. Two thousand times, a few groups give their weeks back and take the best ones again. When the
-   whole gets better they keep them; a gain in waiting alone has to be an hour or more, so that
-   moving one class changes few groups. Mostly they are a group in trouble (two classes at one
-   time, or a section that is too full) and some that take one of its courses.
+   whole gets better they keep them; a gain in the fifth goal alone has to be an hour or more (a
+   day counts as a minute), so that moving one class changes few groups. Mostly they are a group
+   in trouble (two classes at one time, or a section that is too full) and some that take one of
+   its courses.
 
 There is no clock and the draws are fixed, so here too the same timetable gives the same groups.
 Measured on twelve large timetables (eight to twelve programmes, 33,000 to 167,000 weeks): 11 of
@@ -85,7 +87,7 @@ their 738 groups have two classes at one time, where one group after another had
 planning takes one to four seconds, where the solver first used four to ten to find nothing.
 
 A level with more than 20,000 possible weeks first drops the sections that clash most. The
-largest level of one or two departments has under 500, in a timetable of eight programmes 5,000
+largest level in a timetable of one department has under 500, in one of eight programmes 5,000
 to 37,000.
 
 ## What the Excel shows
