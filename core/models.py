@@ -457,7 +457,9 @@ class Instructor(models.Model):
     email = models.TextField(blank=True, default="")
     employee_no = models.TextField(blank=True, default="")
     department = models.TextField(blank=True, default="")
-    # Advisory only — surfaced in the load report, NOT a clash/solver input.
+    # The most credit hours a week this teacher may hold in one timetable, every
+    # section counted; blank: no limit of their own. The one-teacher engine never
+    # gives more (``section_teacher_assignment``); a pinned section is kept.
     max_weekly_hours = models.IntegerField(null=True, blank=True)
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)

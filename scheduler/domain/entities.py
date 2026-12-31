@@ -196,6 +196,8 @@ class Instructor:
     #: (an online meeting is exempt). Loaded at intake from the stored teaching
     #: -time rules; this tuple is all the domain and the solver ever read.
     forbidden: tuple[tuple[int, int, int], ...] = ()
+    #: The most credit hours a week, every section counted (None: no limit).
+    max_weekly_hours: int | None = None
 
 
 @dataclass(frozen=True, slots=True)

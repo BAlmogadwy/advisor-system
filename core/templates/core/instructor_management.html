@@ -209,9 +209,10 @@
         </div>
         <div class="ux-field">
           <label class="ux-field-label" for="imInstructorMaxHours">{% if LANGUAGE_CODE == 'ar' %}الحد الأسبوعي (ساعات){% else %}Weekly limit (hours){% endif %}</label>
-          <input type="number" id="imInstructorMaxHours" class="form-control" min="1" max="40" inputmode="numeric">
+          <input type="number" id="imInstructorMaxHours" class="form-control" min="1" max="40" inputmode="numeric" aria-describedby="imInstructorMaxHoursHint">
         </div>
       </div>
+      <p class="ux-field-hint" id="imInstructorMaxHoursHint">{% if LANGUAGE_CODE == 'ar' %}الحد الأسبوعي بالساعات المعتمدة، وتُحسب كل شعبة. لا يتجاوزه منشئ الجدول. اتركه فارغًا لعدم وضع حد.{% else %}Weekly limit: credit hours, every section counted. The timetable builder never gives more. Blank: no limit.{% endif %}</p>
       <label class="im-form-check">
         <input type="checkbox" id="imInstructorActive" checked>
         <span>{% if LANGUAGE_CODE == 'ar' %}نشط — يمكن إسناد المقررات إليه{% else %}Active — courses can be assigned to this instructor{% endif %}</span>
@@ -315,5 +316,5 @@
 {{ teacher_access|json_script:"imAccess" }}
 <script src="{% static 'js/instructor-time-rules.js' %}?v=1"></script>
 <script src="{% static 'js/name-question.js' %}?v=1"></script>
-<script src="{% static 'js/page-instructor-management.js' %}?v=22"></script>
+<script src="{% static 'js/page-instructor-management.js' %}?v=23"></script>
 {% endblock %}

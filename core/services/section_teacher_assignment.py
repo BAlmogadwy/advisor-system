@@ -19,7 +19,8 @@ module and nothing reads ``section_instructors``.
 **Rules.** Hard, inside the assignment itself: no teacher clash (half-open
 overlap of distinct physical meetings, sibling sections included) and the daily
 cap, each only while the board enforces it; at most ``weekly_ceiling()``
-sessions a week; and D10 — a course running more than 3 sections gives one
+sessions a week, and no more credit hours than the teacher's own weekly limit
+(``Instructor.max_weekly_hours``; blank: none), every section counted; and D10 — a course running more than 3 sections gives one
 teacher at most 2 of them, fewer for a meeting-policy course; a teacher whose
 course link carries a number (``CourseInstructor.max_sections``) holds at most
 that many instead, at any section count (the policy cap still applies). A section not
@@ -239,6 +240,9 @@ class Slot:
     such a teacher's limit REPLACES the D10 one, at any section count (empty:
     no teacher of this course has a number, the common case). Every reader asks
     :meth:`cap_for`, never ``course_cap`` alone.
+    ``hours`` are the section's credit hours (:meth:`_Static.credits`) and
+    ``teacher_hours`` the weekly limits ``(teacher, most credit hours)`` of its
+    eligible teachers who have one; read through :meth:`hours_limit`.
     ``source`` says where a fixed or stored teacher comes from: a pin's row
     source, ``owner`` (the owner scenario's row) or ``meeting`` (the meeting
     name) for a frozen section, ``engine`` for a stored engine row.
@@ -289,6 +293,12 @@ class Slot:
     named: tuple[int | str, ...] = ()
     helpers: tuple[int | str, ...] = ()
     twice: bool = False
+    hours: int = 0
+    teacher_hours: tuple[tuple[int, int], ...] = ()
+
+    def hours_limit(self, teacher: int) -> int | None:
+        """The most credit hours a week ``teacher`` may hold (None: no limit)."""
+        return next((most for t, most in self.teacher_hours if t == teacher), None)
 
     def cap_for(self, teacher: int) -> int | None:
         """The most sections of this course ``teacher`` may hold (None: no
@@ -912,6 +922,9 @@ class _Static:
     active: set[int]
     names: dict[int, str]
     by_normalised: dict[str, int]
+    # The teachers with a weekly limit of their own, in credit hours.
+    weekly_hours: dict[int, int] = field(default_factory=dict)
+    plan_credits: dict[str, int] | None = None
     # The same for every instructor, active or not (an active one first): who a name
     # in a class IS, never whom to choose.
     anybody: dict[str, int] = field(default_factory=dict)
@@ -952,6 +965,21 @@ class _Static:
                 sorted(self.limit(course_key, display_code).items())
             )
         return self.resolved_limits[cache_key]
+
+    def credits(self, course_key: str, budget: Any) -> int:
+        """One section's credit hours, wherever and whether it is placed: the
+        timetable's own number for the course, else the study plans' (3 when neither
+        has one, as everywhere in the planner). The plans are read only where a
+        teacher has a weekly limit, the one thing that asks."""
+        if budget is not None:
+            return budget.credit_hours or 3
+        if not self.weekly_hours:
+            return 3
+        if self.plan_credits is None:
+            self.plan_credits = _credits_by_course()
+        key = _norm(course_key)
+        by_code = self.plan_credits.get(key.split("::")[0], 3)
+        return self.plan_credits.get(key, by_code)
 
     def options(self, course_key: str, budget) -> tuple:
         """The weekly options ``auto_place_board`` tries for a missing section
@@ -1181,6 +1209,23 @@ def _minutes(value: object) -> int:
     return int(hours) * 60 + int(minutes)
 
 
+def _credits_by_course() -> dict[str, int]:
+    """``{course key: credit hours}`` of the study plans and the electives they are
+    mapped to, and the same by the bare code, which is all a registrar's section
+    has; the larger number where two differ."""
+    from core.models import ElectiveCourse, ProgrammeRequirement
+    from core.services.course_identity import planner_course_key
+
+    out: dict[str, int] = {}
+    for model in (ElectiveCourse, ProgrammeRequirement):
+        for code, name, credits in model.objects.filter(credit_hours__gt=0).values_list(
+            "course_code", "course_name", "credit_hours"
+        ):
+            for key in {_norm(planner_course_key(code, name)), _norm(planner_course_key(code))}:
+                out[key] = max(credits or 0, out.get(key, 0))
+    return out
+
+
 def _load_static(scenario_id: int) -> _Static | None:
     from core.models import Instructor, ScenarioSectionBudget, TimetableScenario
     from core.services.timetable_pr4_instructor import section_resolvers
@@ -1198,10 +1243,13 @@ def _load_static(scenario_id: int) -> _Static | None:
     names: dict[int, str] = {}
     by_normalised: dict[str, int] = {}
     anybody: dict[str, int] = {}
-    for pk, full_name, normalised, is_active in Instructor.objects.values_list(
-        "id", "full_name", "normalised_name", "is_active"
+    weekly_hours: dict[int, int] = {}
+    for pk, full_name, normalised, is_active, most_hours in Instructor.objects.values_list(
+        "id", "full_name", "normalised_name", "is_active", "max_weekly_hours"
     ):
         names[pk] = full_name
+        if most_hours is not None and most_hours > 0:  # 0 is shown as "no limit"
+            weekly_hours[pk] = most_hours
         anybody.setdefault(normalised, pk)
         if is_active:
             active.add(pk)
@@ -1219,6 +1267,7 @@ def _load_static(scenario_id: int) -> _Static | None:
         active=active,
         names=names,
         by_normalised=by_normalised,
+        weekly_hours=weekly_hours,
         anybody={**anybody, **by_normalised},
         grids=(
             list(scenario.slot_config or []),
@@ -1652,6 +1701,10 @@ def _collect(
                     else (),
                     helpers=busy_with(ts, row_key, fixed, origin) if same_time else (),
                     twice=key in collided,
+                    hours=static.credits(course_key, budget),
+                    teacher_hours=tuple(
+                        (t, static.weekly_hours[t]) for t in eligible if t in static.weekly_hours
+                    ),
                 )
             )
     for row_key, (_teacher, source) in sorted(own_primary.items()):
@@ -1773,11 +1826,12 @@ def _merged_idle(intervals: Iterable[tuple[int, int]]) -> int:
 
 
 class _Ledger:
-    """Committed load per teacher: sessions, sections per course, meetings, and
+    """Committed load per teacher: sessions, credit hours, sections per course, meetings, and
     the sections not placed yet whose options each teacher must keep free."""
 
     def __init__(self) -> None:
         self.load: Counter = Counter()
+        self.hours: Counter = Counter()
         self.per_course: Counter = Counter()
         self.cells: dict[int, list[tuple[int, int, int, str]]] = defaultdict(list)
         self.campus: dict[int, dict[int, list[tuple[int, int]]]] = defaultdict(
@@ -1794,6 +1848,7 @@ class _Ledger:
         """Charge ``slot`` to ``teacher``. A section not placed yet that has
         options is held as pending, so no later pick takes its last option."""
         self.load[teacher] += slot.nominal_sessions
+        self.hours[teacher] += slot.hours
         self.per_course[(teacher, slot.course_key)] += 1
         if slot.placed:
             for day, start, end in slot.meetings:
@@ -1870,11 +1925,19 @@ class _Ledger:
         cap = slot.cap_for(teacher)
         return cap is not None and self.per_course[(teacher, slot.course_key)] >= cap
 
+    def over_week(self, slot: Slot, teacher: int) -> bool:
+        """``slot`` would take ``teacher`` over the weekly ceiling or over their
+        own weekly limit of credit hours."""
+        most = slot.hours_limit(teacher)
+        return self.load[teacher] + slot.nominal_sessions > self.ceiling or (
+            most is not None and self.hours[teacher] + slot.hours > most
+        )
+
     def layout_free_blocker(self, slot: Slot, teacher: int) -> str | None:
-        """D10 or the weekly ceiling: what stops ``teacher`` at any time."""
+        """D10 or a weekly limit: what stops ``teacher`` at any time."""
         if self.at_cap(slot, teacher):
             return "d10"
-        if self.load[teacher] + slot.nominal_sessions > self.ceiling:
+        if self.over_week(slot, teacher):
             return "weekly_ceiling"
         return None
 
@@ -2261,7 +2324,7 @@ def _solve_component(
         for teacher in slot.eligible:
             if ledger.at_cap(slot, teacher):
                 continue
-            if ledger.load[teacher] + slot.nominal_sessions > ledger.ceiling:
+            if ledger.over_week(slot, teacher):
                 continue
             if slot.placed and teacher in slot.blocked_teachers:
                 continue
@@ -2300,6 +2363,11 @@ def _solve_component(
         room = ledger.ceiling - ledger.load[teacher]
         if sum(s.nominal_sessions for s in own) > room:
             model.add(sum(s.nominal_sessions * x[(s.key, teacher)] for s in own) <= room)
+        most_hours = own[0].hours_limit(teacher) if own else None
+        if most_hours is not None:
+            room = most_hours - ledger.hours[teacher]
+            if sum(s.hours for s in own) > room:
+                model.add(sum(s.hours * x[(s.key, teacher)] for s in own) <= room)
         courses: dict[str, list[Slot]] = defaultdict(list)
         for slot in own:
             if slot.cap_for(teacher) is not None:
@@ -3319,18 +3387,22 @@ def _validated_rows(
         for slot in sorted(members, key=lambda s: s.rank)[limit:]:
             valid.pop(slot.key, None)
             ignored.append(list(slot.row_key))
-    # The weekly ceiling: drop the highest-ranked rows until it holds.
+    # The weekly ceiling and the teacher's own hours: drop the highest-ranked rows
+    # until both hold.
     per_teacher: dict[int, list[Slot]] = defaultdict(list)
     for key, teacher in valid.items():
         per_teacher[teacher].append(by_key[key])
     for teacher, members in per_teacher.items():
         load = ledger.load[teacher] + sum(s.nominal_sessions for s in members)
+        hours = ledger.hours[teacher] + sum(s.hours for s in members)
+        most = members[0].hours_limit(teacher)
         for slot in sorted(members, key=lambda s: (-s.rank, s.course_key), reverse=False):
-            if load <= ledger.ceiling:
+            if load <= ledger.ceiling and (most is None or hours <= most):
                 break
             valid.pop(slot.key, None)
             ignored.append(list(slot.row_key))
             load -= slot.nominal_sessions
+            hours -= slot.hours
     return valid, ignored
 
 
@@ -4185,8 +4257,8 @@ def persist_bridge_assignment(scenario_id: int, rows: Mapping[tuple[str, str], i
 
     Touches engine rows of the bridge's own keys only. A row is written when
     its teacher is eligible for the scenario's programmes, keeps within the
-    course cap and the weekly ceiling (classic nominal sessions, counting the
-    rows already accepted and every fixed teacher), and the section is neither
+    course cap, the weekly ceiling and their own weekly hours (classic nominal
+    sessions and credit hours, counting the rows already accepted and every fixed teacher), and the section is neither
     pinned nor frozen. The rest are returned as rejected and left to the read
     path.
     """
@@ -4221,7 +4293,7 @@ def persist_bridge_assignment(scenario_id: int, rows: Mapping[tuple[str, str], i
                 reason = "not_eligible"
             elif ledger.at_cap(slot, teacher):
                 reason = "d10"
-            elif ledger.load[teacher] + slot.nominal_sessions > ledger.ceiling:
+            elif ledger.over_week(slot, teacher):
                 reason = "weekly_ceiling"
             if reason is not None:
                 rejected.append(
