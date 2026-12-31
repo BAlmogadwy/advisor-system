@@ -291,6 +291,12 @@ class TheWholeWayTests(_Department):
         page.get_by_label("Full name in Arabic").press_sequentially("سارة أحمد", delay=15)
         expect(picture).not_to_have_attribute("src", str(first))
         self.assertEqual(len(asked), before + 1)
+        # A new tab with the letter does not stop the picture that is due here.
+        first = picture.get_attribute("src")
+        page.get_by_label("Full name in Arabic").fill(kit.NAME_AR)
+        with page.expect_popup():
+            page.get_by_role("button", name="Open it larger").click()
+        expect(picture).not_to_have_attribute("src", str(first))
 
         page.route("**/student/training/letter/", lambda route: route.abort())
         page.get_by_text("One company by name").click()
@@ -320,7 +326,13 @@ class TheWholeWayTests(_Department):
         self.assertEqual(
             [one.request.url.removeprefix(self.live_server_url) for one in held], [PICTURE, MINE]
         )
-        self.assertEqual(self.trouble, [])
+        # Whoever comes back with the browser's own button finds the page as it was, and it asks
+        # for the picture that was given up. An answer without a page leaves this one where it is.
+        held.pop().fulfill(status=204)
+        with page.expect_request(f"**{PICTURE}"):
+            page.evaluate("dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}))")
+        gone = f"failed: {self.live_server_url}{MINE} "
+        self.assertEqual([one for one in self.trouble if not one.startswith(gone)], [])
 
     def test_the_whole_form_with_the_keyboard_alone(self) -> None:
         page = self._page(4400001)
@@ -587,7 +599,10 @@ class TheSettingsByPressesTests(_Department):
         letter = page.locator(".ext-letter")
         before = page.get_by_label("Before the student's details")
         with mock.patch.object(letters, "preview", wraps=letters.preview) as drawn:
-            # The page brings the first picture, and typing letter by letter asks for one.
+            # The page brings the first picture, and the note for the students is not printed on
+            # it. A picture is asked for 600 ms after the last key.
+            page.get_by_label("Note on the student's page").fill("A note")
+            page.wait_for_timeout(800)
             self.assertEqual(asked, [])
             with self._new_letter(letter, drawn, "كلمات جديدة"):
                 before.fill("")
@@ -604,14 +619,21 @@ class TheSettingsByPressesTests(_Department):
             expect(letter.locator("img")).to_have_attribute("src", stays)
             with self._new_letter(letter, drawn, "كلمات أخرى"):
                 before.fill("كلمات أخرى")
-            # The note for the students is not printed on it.
-            page.get_by_label("Note on the student's page").fill("A note")
-            page.wait_for_timeout(800)  # a picture is asked for 600 ms after the last key
+            # Leaving the field tells once more of the same change: nothing is asked for.
+            before.blur()
+            page.wait_for_timeout(400)
             self.assertEqual(len(asked), 4)
+            # Where the line was cut for a moment, it is asked for once more.
+            page.route(f"**{DRAFT}", lambda route: route.abort())
+            before.fill("كلمات أخيرة")
+            expect(letter.locator("[data-ext-failed]")).to_be_visible()
+            page.unroute(f"**{DRAFT}")
+            with self._new_letter(letter, drawn, "كلمات أخيرة"):
+                before.blur()
         with page.expect_popup() as opened:
             letter.get_by_role("link", name="Open it larger").click()
         opened.value.wait_for_function("document.images[0]?.naturalWidth > 800")
         self.assertFalse(self._db(DepartmentExtension.objects.exists))
-        # The browser itself notes the letter that was refused.
-        self.trouble = [one for one in self.trouble if "400" not in one]
+        # The browser itself notes the letter that was refused, and the line that was cut.
+        self.trouble = [one for one in self.trouble if "400" not in one and "ERR_FAILED" not in one]
         self.assertEqual(self.trouble, [])

@@ -235,6 +235,7 @@ def test_a_vice_dean_who_is_a_head_elsewhere_sets_up_that_department_only():
     assert client.get(SETTINGS).status_code == 403
     for part in ("dates", "work", "signature-end", "paper-end"):
         assert client.post(where(part), {"version": before.version}).status_code == 403, part
+    assert client.post(f"{SETTINGS}draft/", kit.text()).status_code == 403
     assert row().version == before.version
     assert DepartmentSignature.objects.filter(ended_at=None).exists()
 
@@ -677,9 +678,14 @@ def test_the_letter_shows_what_is_typed_and_none_of_it_is_kept(drawn):
     assert f"{setup.year_of(summer)}هـ" in facts["الفترة"]
     assert DepartmentExtension.objects.values().get() == kept
     assert AuditLog.objects.count() == lines
-    # Without the name of a programme it is the letter of the first one.
-    draft(head)
-    assert "(AI490)" in dict(drawn[-1].facts)["مقرر التدريب"]
+    # Without the name of a programme it is the letter of the first one, as it is with GET.
+    for ask, course in (
+        (lambda: draft(head), "(AI490)"),
+        (lambda: head.get(f"{SETTINGS}letter/"), "(AI490)"),
+        (lambda: head.get(f"{SETTINGS}letter/", {"programme": "DS"}), "(DS490)"),
+    ):
+        assert ask()["Content-Type"] == "image/png"
+        assert course in dict(drawn[-1].facts)["مقرر التدريب"]
 
 
 def test_the_letter_is_not_drawn_where_saving_would_be_refused():
