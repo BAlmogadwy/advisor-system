@@ -5,6 +5,14 @@ and how each change was checked. How a change gets online is in
 [RELEASE_RUNBOOK.md](RELEASE_RUNBOOK.md); why something is the way it is, in
 [DECISIONS.md](DECISIONS.md).
 
+## Waiting for the next release
+
+### The student planner
+
+- **Over the limit of hours the page says once what follows from it** (#495). The card of the courses
+  says by how many hours the plan is over the limit; that the timetables will leave a course out stands
+  only beside "Show timetables".
+
 ## 31 December 2026
 
 "Build my timetable" on one screen is online since release **E1231** (31 December 2026, commit
