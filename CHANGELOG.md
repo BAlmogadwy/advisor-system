@@ -5,7 +5,13 @@ and how each change was checked. How a change gets online is in
 [RELEASE_RUNBOOK.md](RELEASE_RUNBOOK.md); why something is the way it is, in
 [DECISIONS.md](DECISIONS.md).
 
-## Waiting for the next release
+## 31 December 2026
+
+All of this is online since release **A1231** (31 December 2026, commit `e6d36a30`, last migration
+`0105`). The three switches of the planner for several departments
+(`TIMETABLE_SAME_TIME_TEACHERS`, `TIMETABLE_DEPARTMENT_SECTIONS`, `TIMETABLE_GROUP_WEEK`) are off in
+the code and **on on the site** since the same morning: where a point below says "switched off", it
+says how the code starts, not what the site does.
 
 ### The timetable workspace
 
