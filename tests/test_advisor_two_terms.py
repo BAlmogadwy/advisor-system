@@ -27,6 +27,7 @@ from core.services.student_advisor_v2 import _safe_v21_planned_answer, answer_st
 from core.services.student_advisor_v21 import answer_student_advisor_v21
 from core.services.student_advisor_v21_synthesis import joined_answer_blocks
 from core.services.student_graduation import RECOMMENDED_CURRENT_TERM, REGISTERED_TIMETABLE
+from core.services.timetable_request_copy import term_text
 from core.services.virtual_advisor import (
     _two_terms_prompt,
     answer_virtual_advisor,
@@ -1150,10 +1151,17 @@ def of_the_staff_chat(sid: int) -> dict:
     return shown_to_the_model(client.tool_messages_seen[-1])
 
 
-def of_the_students_page(sid: int) -> dict:
+def of_the_students_page(sid: int) -> dict[str, list[tuple[str, list[str]]]]:
+    """Each plan that it shows: its terms, with the codes of their courses."""
     client = Client()
     client.force_login(student_otp.provision_student_user(sid))
-    return client.get(reverse("student_graduation")).context["grad"]
+    plans: dict[str, list[tuple[str, list[str]]]] = {}
+    for term in client.get(reverse("student_graduation")).context["plan"]["terms"]:
+        for column in term["columns"]:
+            if column["there"]:
+                codes = sorted(code for course in column["courses"] for code in course["codes"])
+                plans.setdefault(column["kind"], []).append((term["name"], codes))
+    return plans
 
 
 def of_the_staff_page(sid: int, baseline: str) -> dict:
@@ -1174,11 +1182,10 @@ def of_the_staff_page(sid: int, baseline: str) -> dict:
 )
 def test_the_chats_and_the_pages_give_one_forecast(state, starts, ends, sid):
     in_state(state)
-    of_the_page = forecast(of_the_students_page(sid))
+    of_the_page = forecast(of_the_staff_page(sid, RECOMMENDED_CURRENT_TERM))
     assert (of_the_page[:2], of_the_page[3][-1]) == (starts, ends)
     assert forecast(of_the_student_chat(sid)) == of_the_page
     assert forecast(of_the_staff_chat(sid)) == of_the_page
-    assert forecast(of_the_staff_page(sid, RECOMMENDED_CURRENT_TERM)) == of_the_page
 
     plan = {
         "capability": "graduation_progress",
@@ -1192,6 +1199,36 @@ def test_the_chats_and_the_pages_give_one_forecast(state, starts, ends, sid):
     year, term, (code,) = ends
     projected = [line for line in reply["answer"].split("\n") if line.startswith("- 14")]
     assert projected[-1].startswith(f"- {year}/{term}: {code}")
+
+
+@pytest.mark.parametrize(
+    ("state", "sid", "starts", "kinds"),
+    [
+        ("A", BOTH, (1448, 1), ["registered"]),
+        ("A", NOW_ONLY, (1448, 1), ["registered"]),
+        # Their registration of the term being planned, or before there is one that of now.
+        ("B", BOTH, (1448, 2), ["registered", "recommended"]),
+        ("B", NOW_ONLY, (1448, 1), ["registered"]),
+        ("C", BOTH, (1448, 2), ["registered"]),
+        ("C", NOW_ONLY, (1448, 2), ["recommended"]),
+    ],
+)
+def test_the_students_page_shows_what_the_chat_forecasts_from_the_same_courses(
+    state, sid, starts, kinds
+):
+    in_state(state)
+    plans = of_the_students_page(sid)
+    assert list(plans) == kinds
+    baseline = {"registered": REGISTERED_TIMETABLE, "recommended": RECOMMENDED_CURRENT_TERM}
+    for kind, terms in plans.items():
+        year, term = starts
+        named = {"planning_baseline_kind": baseline[kind], "academic_year": year, "term": term}
+        *start, _kind, later = forecast(ask("graduation_progress", sid, **named))
+        assert tuple(start) == starts
+        # The page has the term it starts from too, and the running one before that.
+        expected = [(term_text(year, term, "en"), codes) for year, term, codes in later]
+        assert terms[-len(later) :] == expected
+        assert terms[-len(later) - 1][0] == term_text(*starts, "en")
 
 
 @pytest.mark.parametrize("sid", [BOTH, NOW_ONLY])
@@ -1269,7 +1306,7 @@ def test_state_b_a_comparison_before_the_registration_is_read_starts_where_the_p
     assert compared["baseline_kind"] == "EMPTY"
     # TW201 is among the courses that the page starts from.
     with_tw201 = compared["candidates"][0]["graduation"]
-    page = of_the_students_page(NOW_ONLY)
+    page = of_the_staff_page(NOW_ONLY, RECOMMENDED_CURRENT_TERM)
     assert with_tw201["estimated_additional_terms"] == page["estimated_additional_terms"] == 2
 
 
