@@ -22,7 +22,13 @@ and how each change was checked. How a change gets online is in
   (ADR-027). 20 students graduate one term sooner in the forecast, nobody later. And a course of
   another college with the same hours, like ENGL113, is no longer counted as a programme elective.
 
-### The timetable workspace
+## 31 December 2026
+
+The sheets of teachers for each department are online since release **C1231** (31 December 2026, commit
+`c1960483`, no migration), the student planner since **B1231** (the same day, commit `e3adf98c`, no
+migration), all the rest since **A1231**.
+
+### The Excel export of a timetable
 
 - **The Excel export has a sheet of teachers for each department** (#487). The sheet
   "Instructors" stays as it was, with every teacher of the timetable. After it, each department has a
@@ -30,11 +36,6 @@ and how each change was checked. How a change gets online is in
   departments. Teachers without a department are on a last sheet, "No department". The file of one
   plan adds only the sheet of its own department. The department is the one on the instructors page;
   while nobody in the timetable has one, nothing is added.
-
-## 31 December 2026
-
-The student planner below is online since release **B1231** (31 December 2026, commit `e3adf98c`, no
-migration), all the rest since **A1231**.
 
 ### The student planner
 
