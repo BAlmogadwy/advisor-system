@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import io
 import json
 from datetime import date, timedelta
 
+import pypdf
 import pytest
 from django.utils import timezone
 
@@ -622,6 +624,28 @@ def test_the_draft_shows_the_place_of_what_is_not_typed_yet():
     assert dict(body.facts)["اسم الطالبة"] == "………………" and "………………" in body.to
     picture = letters.preview(body, place.department)
     assert picture.startswith(b"\x89PNG")
+
+
+def test_an_address_on_the_letter_stays_on_one_line():
+    """Cut at a hyphen, nobody could tell whether the hyphen belongs to it. One that is longer than
+    a line has to be cut, and then at a hyphen."""
+    address = "training-of-students-ai@example.edu.sa"
+    long = f"{'department-' * 5}ai@{'faculty-' * 4}example.edu.sa"
+    body = letters.Body(
+        title="خطاب",
+        heading=("كلية المثال", "قسم المثال"),
+        to="إلى من يهمه الأمر",
+        to_after="",
+        greeting="السلام عليكم",
+        before=("نص قصير.",),
+        facts=(("الاسم", "اسم المثال"),),
+        # The address begins in another place of the line each time.
+        after=tuple(f"{'كلمة ' * words}{address}، ثم كلمتان." for words in range(9, 16)) + (long,),
+    )
+    page = letters.draw(body, department=kit.department(), signature=None)
+    said = pypdf.PdfReader(io.BytesIO(page)).pages[0].extract_text()
+    assert said.count(address) == 7
+    assert long not in said and long in said.replace("-\n", "-")
 
 
 @pytest.mark.parametrize(
