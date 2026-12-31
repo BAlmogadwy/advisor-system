@@ -106,6 +106,7 @@ def week_periods(slots: list[dict], placements: Iterable[Any]) -> Periods:
     times = [
         time_span(slot.get("start"), slot.get("end")) for slot in placeable_slots(slots) or slots
     ]
+    # A class that a user started off its slot still counts for that slot.
     used = [time_span(*grid_times(placement)) for placement in placements]
     return Periods(filter(None, times), filter(None, used))
 
@@ -142,8 +143,7 @@ class Week:
         section = placement.term_section_id
         if (day, section, time, room) not in self._held:
             self._held.add((day, section, time, room))
-            slot = time_span(*grid_times(placement)) or time
-            self.days[day].append(Meeting(time, slot, section, drawn))
+            self.days[day].append(Meeting(time, section, drawn))
 
     @property
     def outside(self) -> list[str]:

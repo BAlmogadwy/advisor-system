@@ -45,14 +45,8 @@ def _text(times: Iterable[Span]) -> str:
 
 
 def _day(times: str) -> list[Meeting]:
-    """The classes of a day, a section each: ``"09:00-10:15 13:10-14:25/13:00-14:15"``,
-    the second one ten minutes off its slot."""
-    day = []
-    for number, one in enumerate(times.split()):
-        time, _, slot = one.partition("/")
-        [real], [regular] = _spans(time), _spans(slot or time)
-        day.append(Meeting(real, regular, number))
-    return day
+    """The classes of a day, a section each."""
+    return [Meeting(time, number) for number, time in enumerate(_spans(times))]
 
 
 def _cells(table: Table, day: list[Meeting]) -> list[tuple[str, str]]:
@@ -179,18 +173,15 @@ def test_a_table_has_the_columns_its_own_classes_need(days, more) -> None:
         (WOMEN, "10:25-12:05", [("09:55-11:10 11:20-12:35", "10:25-12:05")]),
         (WOMEN, "08:30-10:10", [("08:30-09:45", "08:30-10:10")]),
         (MEN, "13:00-16:00", [("13:00-14:15 14:30-15:45", "13:00-16:00")]),
-        (  # it shares as much with 16:00-17:15 and would start with it
-            MEN,
-            "16:00-17:15/14:30-15:45",
-            [("16:00-17:15", "16:00-17:15")],
+        (MEN, "13:35-14:50", [("13:00-14:15", "13:35-14:50")]),
+        (MEN, "13:40-14:55", [("13:40-14:55", "13:40-14:55")]),
+        (WOMEN, "10:45-12:25", [("11:20-12:35", "10:45-12:25")]),
+        (  # half of the first column is not more than half
+            "09:00-09:50 10:00-11:15",
+            "09:25-11:05",
+            [("10:00-11:15", "09:25-11:05")],
         ),
-        (MEN, "13:35-14:50/13:00-14:15", [("13:00-14:15", "13:35-14:50")]),
-        (MEN, "13:40-14:55/14:30-15:45", [("14:30-15:45", "13:40-14:55")]),
-        (  # it stays in the first of its slot's two
-            WOMEN,
-            "10:45-12:25/10:25-12:05",
-            [("09:55-11:10 11:20-12:35", "10:45-12:25")],
-        ),
+        ("09:00-10:15 10:15-12:15", "09:00-11:15", [("09:00-10:15", "09:00-11:15")]),
         (  # it takes most of the second column too, but a class it does not meet has that
             WOMEN,
             "10:25-12:05 12:05-12:50",
@@ -221,10 +212,11 @@ def test_a_table_has_the_columns_its_own_classes_need(days, more) -> None:
         "a lab over two periods",
         "a lab that only reaches into the next one",
         "three hours",
-        "off its slot, exactly at another period's time",
-        "off its slot, as near to the next period",
-        "off its slot, nearer to another period",
-        "off a slot over two periods",
+        "35 minutes late in its period",
+        "five more, and half of it is in no period",
+        "a lab that has less than half of the period it starts in",
+        "a lab that has half of the period it starts in",
+        "two hours and a quarter that have half of the longer period they end in",
         "beside a class it does not meet",
         "a period two classes fill together",
         "two at one time in two columns",
@@ -237,14 +229,13 @@ def test_a_class_is_drawn_over_the_periods_it_takes(slots, day, cells) -> None:
 
 
 def test_a_section_that_meets_twice_at_one_time_is_no_clash_of_two_classes() -> None:
-    [first, second] = _spans("14:25-15:40 14:50-16:30")
-    day = [Meeting(first, first, "DS331 S1"), Meeting(second, second, "DS331 S1")]
+    day = [Meeting(time, "DS331 S1") for time in _spans("14:25-15:40 14:50-16:30")]
     assert [cell.clash for cell in Periods(_spans(WOMEN), []).table([day]).cells(day)] == [False]
     # With another section in the cell it is one.
     times = zip(
         _spans("09:00-10:15 09:00-12:00 10:30-11:45"), ("CS111", *2 * ["ENG101"]), strict=True
     )
-    day = [Meeting(time, time, section) for time, section in times]
+    day = [Meeting(time, section) for time, section in times]
     assert [cell.clash for cell in Periods(_spans(MEN), []).table([day]).cells(day)] == [True]
 
 
@@ -281,14 +272,15 @@ def _made_up(rng: Random) -> list[Span]:
 
 
 def _made_up_class(rng: Random, slots: list[Span], section: int, odd: float) -> Meeting:
+    """``drawn`` is its slot."""
     slot = rng.choice(slots)
     if rng.random() < odd:
         start = rng.randrange(7 * 60, 21 * 60, 5)
         slot = (start, start + rng.choice((25, 50, 75, 100, 150, 180)))
-    if rng.random() < 0.1:  # a few minutes off its slot
-        off = rng.choice((-15, -10, -5, 5, 10, 15))
-        return Meeting((slot[0] + off, slot[1] + off), slot, section)
-    return Meeting(slot, slot, section)
+    if rng.random() < 0.1:  # off its slot, by up to two hours
+        off = rng.randrange(-120, 125, 5)
+        return Meeting((slot[0] + off, slot[1] + off), section, slot)
+    return Meeting(slot, section, slot)
 
 
 @pytest.mark.parametrize("kind", LISTS)
@@ -307,7 +299,7 @@ def test_no_class_is_lost_or_hidden_with_any_list_of_times(kind) -> None:
                     day.append(one)
             days.append(day)
 
-        periods = Periods(lectures, [one.slot for day in days for one in day])
+        periods = Periods(lectures, [one.drawn for day in days for one in day])
         table = periods.table(days)
 
         about = f"{kind}, week {number}: {_text(table.columns)}"
@@ -336,6 +328,9 @@ def _check_day(table: Table, day: list[Meeting], about: str) -> None:
         else:
             assert home[one].first < home[other].first, about
     for cell in cells:
+        covered = table.columns[cell.first : cell.last + 1]
+        for one in cell.meetings:
+            assert any(shared(one.time, column) for column in covered), about
         meets = any(
             shared(one.time, other.time) for one in cell.meetings for other in day if other != one
         )

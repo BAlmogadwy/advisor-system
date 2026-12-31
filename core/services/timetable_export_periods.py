@@ -11,14 +11,13 @@ each start, a break of ten minutes between two of them looked like a free hour (
 * :meth:`Periods.table` adds the columns one table needs besides: for a class that
   fits none (an evening one), and for one that would share a cell with another it
   does not overlap.
-* :meth:`Table.cells` places a day's classes. A class is in the column it shares most
-  minutes with, and is drawn across the ones beside it of which it takes more than half,
-  unless a class it does not meet is there.
+* :meth:`Table.cells` places a day's classes. A class, also one that a user started off
+  its slot, is in the column it shares most minutes with, and is drawn across the ones
+  beside it of which it takes more than half, unless a class it does not meet is there.
 
 So with any list of times two classes that one person can attend are in two columns,
-in their order. And a column stays empty only while at least half of it is free; that
-can fail only with odd times: one column inside another, or a class started off its slot
-among columns of a few minutes.
+in their order. And a column stays empty only while at least half of it is free; odd
+times can break this one, for instance by putting one column inside another.
 
 Nothing here reads the database: times are minutes of the day.
 """
@@ -39,7 +38,6 @@ class Meeting:
     """One class of a week."""
 
     time: Span
-    slot: Span  # its regular slot's time, for one that starts a few minutes off it
     section: Hashable
     drawn: Any = None  # what the caller draws
 
@@ -117,9 +115,9 @@ class Table:
         fits = [
             index
             for index, column in enumerate(self.columns)
-            if 2 * shared(one.slot, column) >= min(_length(one.slot), _length(column))
+            if 2 * shared(one.time, column) >= min(_length(one.time), _length(column))
         ]
-        return max(fits, key=lambda index: shared(one.slot, self.columns[index]), default=None)
+        return max(fits, key=lambda index: shared(one.time, self.columns[index]), default=None)
 
     def homeless(self, day: Iterable[Meeting]) -> Iterator[Span]:
         """The times that need a column of their own: of a class that fits none, and,
@@ -134,7 +132,7 @@ class Table:
             # With a column for each of their times they would be in order.
             movable = [meeting for meeting in (one, later) if meeting.time not in self.columns]
             yield min(
-                movable, key=lambda meeting: shared(meeting.slot, self.columns[placed[meeting]])
+                movable, key=lambda meeting: shared(meeting.time, self.columns[placed[meeting]])
             ).time
 
     def cells(self, day: Iterable[Meeting]) -> list[Cell]:

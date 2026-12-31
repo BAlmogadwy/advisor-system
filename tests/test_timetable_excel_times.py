@@ -16,7 +16,7 @@ packed by time (no student demand is stored) and as the level's student groups.
 * XT6 the name of a room can be read on its table: a lab's is dark on its light
   fill, a lecture room's white on its green;
 * XT7 a class that starts a few minutes off its slot is in its slot's column and
-  prints its own time, on every sheet;
+  prints its own time, on every sheet; one further off is drawn where it is;
 * XT8 pink says one thing in the weeks of every sheet: two classes at the same time.
 """
 
@@ -235,7 +235,7 @@ def test_a_class_a_few_minutes_off_its_slot_is_in_its_column_with_its_time(kind)
     on every sheet, then with their real times. Each new time could be another column's
     too: it shares as many minutes with that one, or starts as a column of the other
     kind does. The file asks the database no more often for them. Mutations: find a
-    class by its start; by the minutes it shares; by the sheet's own columns."""
+    class by its start; by the sheet's own columns."""
     classes = {
         "CS111 S1": ("SUN", "10:50-12:05", "10:40-11:55", "R1"),
         "CS211 S1": ("MON", "10:50-12:05", "10:45-12:00", "R1"),
@@ -267,25 +267,37 @@ def test_a_class_a_few_minutes_off_its_slot_is_in_its_column_with_its_time(kind)
 
 
 @every_export
-def test_a_class_with_more_minutes_in_the_next_column_is_drawn_from_its_own(kind) -> None:
-    """A lab of the 14:45 slot that starts at 15:10: 35 minutes in its own column and
-    50 in the next. It is drawn over both."""
+def test_a_class_further_off_its_slot_is_drawn_where_it_is(kind) -> None:
+    """Three labs of one slot, each later than the one before, go from the first column
+    over both to the second, by the minutes they take of each. A lecture that has left
+    them all has a column of its own."""
+    classes = {
+        "CS311 S1": ("SUN", "14:45-16:25", "14:55-16:35", "B"),  # 50 and 35 minutes
+        "CS312 S1": ("MON", "14:45-16:25", "15:05-16:45", "B:C"),  # 40 and 45
+        "CS313 S1": ("TUE", "14:45-16:25", "15:10-16:50", "C"),  # 35 and 50
+        "CS314 S1": ("WED", "16:00-17:15", "17:20-18:35", "D"),  # none
+    }
     made = _timetable(
-        {"CS311 S1": "TUE 14:45-16:25 LAB1"},
+        {
+            name: f"{day} {slot} {'LAB1' if slot == '14:45-16:25' else 'R1'}"
+            for name, (day, slot, _time, _at) in classes.items()
+        },
         grouped=kind == BY_GROUP,
         slot_config=_columns("14:30-15:45", "16:00-17:15"),
     )
-    before = _workbook(made, kind)
-    _start_off_its_slot("CS311", "14:45-16:25", "15:10-16:50")
-    after = _workbook(made, kind)
+    for name, (_day, slot, time, _at) in classes.items():
+        _start_off_its_slot(name.split()[0], slot, time)
+    workbook = _workbook(made, kind)
 
-    def drawn(workbook, sheet: str) -> tuple[int, str, str]:
-        [(column, cell)] = _day_cells(workbook[sheet], "Tuesday").items()
-        return column, re.sub(r"\d", "", _merged(cell)), _runs(cell)[-1][0].strip()
-
+    days = {code: day for day, code in DAY_CODES.items()}
     for sheet in (SHEET, "Instructors"):
-        assert drawn(before, sheet) == (1, "", "14:45-16:25")
-        assert drawn(after, sheet) == (1, "B:C", "15:10-16:50")
+        assert _heads(workbook[sheet])[0] == ["14:30-15:45", "16:00-17:15", "17:20-18:35"]
+        for name, (day, _slot, time, at) in classes.items():
+            [cell] = _day_cells(workbook[sheet], days[day]).values()
+            assert re.sub(r"\d", "", _merged(cell) or cell.coordinate) == at, (sheet, name)
+            assert (_runs(cell)[-1] == (f"\n{time}", RED)) == (at != "D"), (sheet, name)
+    reports = _read(workbook, made, kind)
+    assert [fault for report in reports.values() for fault in report.faults()] == []
 
 
 @every_export

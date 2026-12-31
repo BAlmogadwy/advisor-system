@@ -104,8 +104,8 @@ ones (a term has a sheet only when it has a placed section to draw):
   red "not placed" row, with the students who need it;
 - a column is one period of the day, chosen from the timetable's own times (ADR-026).
   A class is in the one it shares most minutes with, and prints its own time in red
-  when it is not the column's. One that a user started a few minutes off its slot
-  stays in the column of that slot (ADR-023);
+  when it is not the column's. One that a user started off its slot (ADR-023) goes by
+  its real time, too;
 - a class that takes more than half of two columns, as a three-hour English lecture
   does, is one cell across them, unless a class it does not meet is in one. Every
   class in that cell prints its own time;

@@ -432,8 +432,8 @@
 - **Decision:** A user can start one class at any five-minute step (`timetable_own_times`). Its end
   moves with it, so its length never changes. `start_time` and `end_time` are its real time, as for
   every other class. Two texts beside them, `own_start` and `regular_start`, say which column it
-  belongs to: the pages and the Excel files draw it there. An optimiser run first puts back every
-  such class that no lock keeps.
+  belongs to: the pages draw it there (the Excel files did, until ADR-026). An optimiser run first
+  puts back every such class that no lock keeps.
 - **Status:** Accepted
 - **Date:** 2026-12-27
 - **Rationale:** The owner: the slots stay fixed and the optimiser behaves as before; only the
@@ -541,9 +541,10 @@
   the periods from the timetable's own list of times and from the times its classes have, so it
   holds for any list: slots that can follow one another, the used ones first. A class is drawn in the
   period it shares most minutes with, and across the ones beside it of which it takes more than half,
-  unless a class it does not meet is there. A class whose time is not its column's prints its own in
-  red. A table gets one more column only where one of its own classes needs it: a class that fits no
-  period (an evening one), or one of two classes after each other that would stand in one cell.
+  unless a class it does not meet is there. One that a user started off its slot (ADR-023) goes by
+  its real time, too. A class whose time is not its column's prints its own in red. A table gets one
+  more column only where one of its own classes needs it: a class that fits no period (an evening
+  one), or one of two classes after each other that would stand in one cell.
 - **Status:** Accepted
 - **Date:** 2026-12-31
 - **Rationale:** The owner: classes a few minutes apart must not look far apart. In the sheets of
@@ -551,8 +552,8 @@
   minutes could be drawn as two empty columns.
 - **Consequences:** Two things hold for any list of times, and `tests/test_timetable_export_periods.py`
   tries them on made-up ones. Two classes that one person can attend are in two columns, in their
-  order. A column is empty only while at least half of it is free; this can fail only with odd times:
-  one column inside another, or a class started off its slot among columns of a few minutes. In the
-  weeks of every sheet pink means one thing, two classes at the same time, so no course has a pink
-  colour. (In the lists beside them it marks a course that is not placed, as before.) The pages keep
-  the lecture slots as their columns (ADR-023), because a drop takes its time from its column.
+  order. A column is empty only while at least half of it is free; odd times can break this one, for
+  instance by putting one column inside another. In the weeks of every sheet pink means one thing,
+  two classes at the same time, so no course has a pink colour. (In the lists beside them it marks a
+  course that is not placed, as before.) The pages keep the lecture slots as their columns (ADR-023),
+  because a drop takes its time from its column.
