@@ -129,9 +129,10 @@ unavailable when the application has both.
 term-by-term scenario. It starts from the exact Planner snapshot selected as the
 planning baseline, which may be an expected next-term timetable rather than the
 student's actual current registration. It assumes those baseline courses pass and
-repeatedly runs the existing recommender one main term ahead. A simulated course
-is added to the in-memory passed set only after its term, and every term is capped
-at 18 credits.
+repeatedly runs the existing recommender one main term ahead. It departs from the
+recommender's choice only where the plan would otherwise take more terms than it has
+to (ADR-028). A simulated course is added to the in-memory passed set only after its
+term, and every term is capped at 18 credits.
 
 The scenario never writes a pass, registration, section, or timetable record.
 It is an estimate only: every course is assumed passed on the first attempt and

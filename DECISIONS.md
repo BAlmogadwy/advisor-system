@@ -426,7 +426,7 @@
   registrations for these rows were in the other term.
 - **Consequences:** The row waits rather than the course: a course pushed out of its term waits two
   terms, a GSE one. Measured against an exact search, the forecast finds the shortest plan for
-  3,885 of 3,901 students (3,730 before); it stays a plan made term by term, not a search. The
+  3,885 of 3,901 students (3,730 before); ADR-028 finds it for the others too. The
   recommender (`recommender.py`) is untouched, so the lists of suggested courses, and the running
   term of a forecast that starts from them, still name a GSE or FE only in the term of the plan.
 
@@ -552,3 +552,24 @@
 - **Consequences:** 20 of 3,914 registered students are shown a graduation one term sooner, and
   nobody a later one; an exact search confirms every date. The recommender is untouched (ADR-022):
   the lists of suggested courses still go by the number.
+
+## ADR-028: The forecast looks ahead where the recommender's plan is longer than it has to be
+- **Decision:** `student_graduation` plans term after term with the courses the recommender puts
+  first, as before. Then a small search (`fewest_terms.py`) asks whether the same courses can be
+  taken in fewer terms, by the rules of ADR-022 and ADR-027. Only if they can is the plan made a
+  second time: the recommender's choice for a term stays unless the rest could then not be finished
+  in those terms, and else the nearest choice that allows it is planned. A search that gets long
+  gives up, and the recommender's plan stays.
+- **Status:** Accepted
+- **Date:** 2026-12-31
+- **Rationale:** The student's page names the term of the graduation, so a term too many is a wrong
+  answer. The recommender ranks the courses of one term and does not look ahead. Two electives could
+  fill a term, and a course that runs once a year waited for the next year. 73 of 3,965 students
+  were shown a later graduation than their courses allow.
+- **Consequences:** An exact solver finds no earlier date for any of the 3,965 students. The 73 end
+  one term sooner (67) or two (6), nobody later, and every other plan stayed the same to the last
+  course. The recommender is untouched, so its lists do not look ahead: for 17 of the 73 the plan
+  has another choice for the coming term than the list. The rules of the forecast now stand in two
+  places, `student_graduation` and `fewest_terms`. A rule that is changed in one has to be changed in
+  the other; until then the forecast shows the recommender's plan, never one it cannot follow
+  itself.

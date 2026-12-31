@@ -25,6 +25,7 @@ from core.models import (
     TermSectionProgram,
     TimetableScenario,
 )
+from core.services import student_graduation
 from core.services.academic_settings import save_defaults
 from core.services.advisor_graduation_optimization import (
     OptimizedGraduationUnavailable,
@@ -661,6 +662,31 @@ def test_subset_search_finds_a_fuller_load_instead_of_taking_the_first_course() 
 
     assert _baseline_codes(report) == ["B300", "C300"]
     assert report["planning_baseline_credits"] == 6
+
+
+def test_only_the_best_registration_gets_a_whole_report(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A student in the first terms has a thousand registrations to compare. What is compared is
+    known before the lists of the page are made, and those take most of the time."""
+    student = _student(program="PACK")
+    for code, credits in (("A400", 4), ("B300", 3), ("C300", 3)):
+        name = f"Packing candidate {code}"
+        _requirement("PACK", code, name=name, programme_term=6, credits=credits)
+        _section(code, name=name, programs=("PACK",))
+    lists = student_graduation.build_unlock_report
+    made: list[int] = []
+
+    def counted(*args: object, **kwargs: object) -> dict:
+        made.append(1)
+        return lists(*args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(student_graduation, "build_unlock_report", counted)
+
+    report = _optimized_report(student, max_credits_per_term=6)
+
+    assert report["optimization"]["evaluated_maximal_subset_count"] == 2
+    assert len(made) == 1
+    assert _baseline_codes(report) == ["B300", "C300"]
+    assert report["remaining_courses"] == 3
 
 
 def test_downstream_unlock_value_breaks_an_otherwise_equal_subset_tie() -> None:

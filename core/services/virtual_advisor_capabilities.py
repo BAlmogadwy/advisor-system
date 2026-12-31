@@ -2502,8 +2502,9 @@ def _exec_graduation_progress(
         "note": (
             "Registrar credits include courses outside the plan, so they are not a "
             "fraction of the plan total. The estimate repeatedly runs the existing "
-            "course recommender one main term ahead, assumes the selected planning-"
-            "baseline courses pass, then rolls each simulated term forward in memory "
+            "course recommender one main term ahead, and departs from it only where the "
+            "plan would otherwise take more terms than it has to. It assumes the selected "
+            "planning-baseline courses pass, then rolls each simulated term forward in memory "
             "only. planning_baseline_kind states whether those starting courses are "
             "system recommendations or the student's actual registered timetable; "
             "the two sources must not be conflated. "
