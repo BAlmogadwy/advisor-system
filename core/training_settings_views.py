@@ -26,7 +26,12 @@ from core.services.access import guards
 from core.services.access import people as accounts
 from core.services.extensions import files, letters, signatures, switches
 from core.services.extensions.base import Refused
-from core.services.extensions.people import actor_of, covers_department, pairs_of_department
+from core.services.extensions.people import (
+    actor_of,
+    covers_department,
+    departments,
+    pairs_of_department,
+)
 from core.services.training import page as drawing
 from core.services.training import service, setup
 from core.services.training.extension import TRAINING
@@ -35,7 +40,7 @@ from core.services.training.words import WORDS
 #: The four parts that have to be done before it can be on, in their order on the page.
 NEEDED = ("dates", "rules", "text", "signature")
 #: The parts that change what stands on the page, or how much room it has.
-_ON_PAPER = ("rules", "text", "paper")
+_ON_PAPER = ("rules", "text", "signature", "paper", "paper-end")
 
 
 def _begin(
@@ -46,6 +51,22 @@ def _begin(
         return pages.unavailable(request, WORDS)
     denied = guards.check_pairs(request, ability, pairs_of_department(where))
     return denied if denied is not None else where
+
+
+def _look(request: HttpRequest, department: str) -> tuple[Department, str] | HttpResponse:
+    """For the pictures of a department: its services show them to whoever sees one side of it
+    too. With the side of the invented student, which is one that this person sees."""
+    where = pages.department_of(department)
+    if where is None or not switches.enabled():
+        return pages.unavailable(request, WORDS)
+    mine, pairs = guards.access(request), pairs_of_department(where)
+    if where not in departments(mine, [can.EXTENSIONS_VIEW]):
+        denied = guards.check_pairs(request, can.EXTENSIONS_VIEW, pairs)
+        return denied if denied is not None else pages.unavailable(request, WORDS)
+    women = any(
+        side == "F" and mine.touches(can.EXTENSIONS_VIEW, {(code, side)}) for code, side in pairs
+    )
+    return where, "F" if women else "M"
 
 
 def _values(values: setup.Setup) -> dict[str, Any]:
@@ -250,13 +271,19 @@ def _fits(where: Department) -> None:
 @require_GET
 def letter_view(request: HttpRequest, department: str) -> HttpResponse:
     """The letter with these settings, for an invented student. The signature is on it only for
-    whoever may sign here."""
-    where = _begin(request, department, can.EXTENSIONS_VIEW)
-    if isinstance(where, HttpResponse):
-        return where
+    the person it belongs to."""
+    found = _look(request, department)
+    if isinstance(found, HttpResponse):
+        return found
+    where, side = found
     values = setup.read(where)
-    place = drawing.example_place(where, values, str(request.GET.get("programme") or ""))
-    signed = covers_department(guards.access(request), can.LETTERS_SIGN, where)
+    place = drawing.example_place(where, values, str(request.GET.get("programme") or ""), side)
+    signature = signatures.current(where)
+    signed = (
+        signature is not None
+        and signature.owner_id == request.user.pk
+        and covers_department(guards.access(request), can.LETTERS_SIGN, where)
+    )
     try:
         body = service.draft_body(place, drawing.example_typed())
         picture = letters.preview(body, where, signed=signed)
@@ -273,11 +300,12 @@ def letter_view(request: HttpRequest, department: str) -> HttpResponse:
 @require_GET
 def example_view(request: HttpRequest, department: str) -> HttpResponse:
     """The student's page of this department, for an invented student."""
-    where = _begin(request, department, can.EXTENSIONS_VIEW)
-    if isinstance(where, HttpResponse):
-        return where
+    found = _look(request, department)
+    if isinstance(found, HttpResponse):
+        return found
+    where, side = found
     language, values = pages.language(request), setup.read(where)
-    place = drawing.example_place(where, values, str(request.GET.get("programme") or ""))
+    place = drawing.example_place(where, values, str(request.GET.get("programme") or ""), side)
     if place.rule is None:
         return pages.unavailable(request, WORDS)
     code = where.code.lower()

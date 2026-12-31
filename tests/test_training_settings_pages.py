@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import io
 import re
+from datetime import date
 
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -23,7 +24,7 @@ from core.models import (
     Student,
 )
 from core.services.extensions import signatures, switches
-from core.services.training import setup
+from core.services.training import service, setup
 from tests import access_kit
 from tests import training_kit as kit
 
@@ -334,6 +335,59 @@ def test_a_text_that_does_not_fit_on_the_page_is_not_kept():
     assert "سطر طويل" in answer.content.decode(), "what was typed is not lost"
 
 
+def fill(head) -> None:
+    """The longest text the settings take: they have refused one line more."""
+    low, high = 1, 64
+    while high - low > 1:
+        lines = (low + high) // 2
+        taken = save(head, "text", after="\n".join(["سطر"] * lines)).status_code == 302
+        low, high = (lines, high) if taken else (low, lines)
+    assert row().setup["text"]["after"].count("سطر") == low > 5
+
+
+def test_whatever_text_is_taken_a_letter_can_be_issued_with_it():
+    """The longest text, the longest names, and all that only the letter has: one page."""
+    user = kit.ready()
+    fill(kit.client(user))
+    kit.student(name=" ".join(["ABDULRAHMAN"] * 5))
+    typed = kit.named(("INTERNATIONAL " * 9)[:119], name_ar=("عبدالرحمن " * 8)[:79].strip())
+    case = kit.send(**typed)
+    service.approve(kit.actor(user), case.reference, case.version, looked_up=False, site=kit.SITE)
+    assert OfficialLetter.objects.get().file.size > 20_000
+
+
+def test_what_leaves_no_room_for_the_text_is_refused():
+    head = kit.client(kit.ready())
+    save(head, "paper", **files(paper=kit.paper()))
+    save(head, "paper", top="10", bottom="8")
+    fill(head)
+    signature, paper = signatures.current(kit.department()), signatures.paper_of(kit.department())
+    for part, typed in (("signature", {"title": "رئيس قسم " * 17}), ("paper-end", {})):
+        answer = save(head, part, **typed)
+        assert answer.status_code == 400, part
+        assert "does not fit on one page" in kit.words(answer, "extProblem")
+    assert signatures.current(kit.department()) == signature
+    assert signatures.paper_of(kit.department()) == paper
+
+
+def test_a_long_month_takes_no_room_from_the_text(monkeypatch):
+    """What fits today fits on every day: the head of the letter has one height."""
+    head = kit.client(kit.ready())
+    # It is as long as the line that stands beside the days can be.
+    line = "قسم الذكاء الاصطناعي وعلوم البيانات وهندسة البرمجيات والأنظمة الذكية المتقدمة"
+    assert save(head, "text", department_line=line).status_code == 302
+
+    def under_the_head(day: date) -> int:
+        monkeypatch.setattr("django.utils.timezone.localdate", lambda *_: day)
+        with Image.open(io.BytesIO(head.get(f"{SETTINGS}letter/").content)) as letter:
+            page = letter.convert("L")
+        rows = (page.crop((150, y, page.width - 150, y + 1)) for y in range(page.height))
+        return next(y for y, row in enumerate(rows) if max(row.tobytes()) < 235)
+
+    # 2 رجب and 19 جمادى الآخرة
+    assert under_the_head(date(2026, 12, 11)) == under_the_head(date(2026, 11, 29))
+
+
 def test_a_text_is_kept_line_by_line_as_it_was_typed():
     head = kit.client(kit.ready())
     save(head, "text", after="السطر الأول.\r\n\r\nالسطر الثاني، «وفيه» <علامة>.\r\n")
@@ -474,14 +528,54 @@ def test_the_paper_of_the_department_is_taken_and_its_room_found():
     assert head.get(f"{SETTINGS}letter/").content == letter
 
 
+def scan(*pages: Image.Image) -> bytes:
+    """The pages as one PDF, as a scanner sends it."""
+    kept = io.BytesIO()
+    pages[0].save(kept, format="PDF", save_all=True, append_images=pages[1:], resolution=300)
+    return kept.getvalue()
+
+
+def a_page(width: int = 2480, height: int = 3508, *, photo: bool = False) -> Image.Image:
+    page = Image.open(io.BytesIO(kit.paper(width, height)))
+    if photo:  # a head with as much in it as a photograph has
+        page.paste(Image.effect_noise((width, height // 9), 90).convert("RGB"))
+    return page
+
+
+def test_only_the_first_page_of_a_pdf_is_kept_and_nothing_else_of_the_file():
+    head = kit.client(kit.ready())
+    content = scan(a_page(827, 1169), a_page(photo=True)) + b"%another file"
+    assert save(head, "paper", **files(paper=content)).status_code == 302
+    kept = signatures.paper_of(kit.department())
+    assert kept.file.content_type == "application/pdf" and 35 <= kept.top_mm <= 42
+    assert len(content) > 10 * kept.file.size
+    assert b"another file" not in bytes(kept.file.content)
+
+
+def test_a_heavy_scan_is_kept_as_a_picture_that_every_letter_can_carry():
+    head = kit.client(kit.ready())
+    content = scan(a_page(photo=True))
+    assert save(head, "paper", **files(paper=content)).status_code == 302
+    kept = signatures.paper_of(kit.department())
+    assert kept.file.content_type == "image/jpeg" and 35 <= kept.top_mm <= 42
+    assert kept.file.size < 400_000 < len(content)
+    with Image.open(io.BytesIO(bytes(kept.file.content))) as page:
+        assert page.size == (1654, 2339)
+        # The foot is dark as it was, and the middle white.
+        assert page.getpixel((800, 2330))[0] < 60 and page.getpixel((800, 1200)) == (255, 255, 255)
+
+
 @pytest.mark.parametrize(
     "content, said",
     [
         (None, "Choose a file."),
         (b"%PDF-1.7 and nothing more", "This file could not be opened."),
-        (kit.paper(1000, 1000), "The picture is not a whole A4 page."),
+        (kit.paper(1000, 1000), "This is not a whole A4 page."),
+        (scan(a_page(1000, 1000)), "This is not a whole A4 page."),
+        (scan(a_page(1169, 827)), "This is not a whole A4 page."),
         (b"PK\x03\x04", "This is not a picture that can be read."),
     ],
+    ids=["nothing", "broken pdf", "square picture", "square pdf", "lying pdf", "another file"],
 )
 def test_a_paper_that_cannot_be_used_says_why(content, said):
     head = kit.client(kit.ready())
@@ -511,18 +605,37 @@ def test_the_example_is_nobody_and_sends_nothing():
     assert not ServiceRequest.objects.exists() and not Student.objects.exists()
 
 
-def test_only_who_may_sign_sees_the_signature_on_the_example():
+def test_only_its_owner_sees_the_signature_on_the_example():
     """The blue line of ``kit.picture`` is on the letter of the head, and on nobody else's."""
 
     def blue(user) -> int:
         answer = kit.client(user).get(f"{SETTINGS}letter/")
         with Image.open(io.BytesIO(answer.content)) as letter:
-            points = letter.convert("RGB").getdata()
+            raw = letter.convert("RGB").tobytes()
+        points = zip(raw[::3], raw[1::3], raw[2::3], strict=True)
         return sum(1 for red, green, blue in points if blue - red > 60 and blue - green > 40)
 
     head = kit.ready(on=False)
     assert blue(head) > 100
     assert blue(dean()) == 0
+    # The next head signs with a signature of their own.
+    assert blue(kit.head("next")) == 0
+
+
+def test_a_head_of_one_side_sees_it_as_a_student_too():
+    kit.ready()
+    letters = {}
+    for side in ("F", "M"):
+        area = access_kit.department("AIDS", side)
+        client = kit.client(access_kit.person(f"half-{side}", access_kit.role("head", area)))
+        assert f'{SETTINGS}as-student/"' in client.get(SERVICES).content.decode()
+        page = client.get(f"{SETTINGS}as-student/")
+        assert "EXAMPLE STUDENT NAME" in kit.words(page)
+        letters[side] = client.get(f"{SETTINGS}letter/").content
+        # What is set is set for both sides.
+        assert client.get(SETTINGS).status_code == 403
+    # The invented student is one of theirs.
+    assert letters["F"] != letters["M"]
 
 
 def test_the_committee_stands_on_the_page_by_name():

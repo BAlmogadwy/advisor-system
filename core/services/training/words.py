@@ -30,8 +30,9 @@ _REFUSED: Mapping[str, Words] = {
         "أحد الشروط غير مكتمل في نسختنا. يُرجى التحقق من البوابة، ثم تحديد الخانة.",
     ),
     "OTHER_SUMMER": (
-        "This request is for another summer than the one that is set now.",
-        "هذا الطلب لصيف غير الصيف المحدد الآن.",
+        "This request is for another summer than the one that is set now. Send it back, so that it"
+        " can be sent for the new one.",
+        "هذا الطلب لصيف غير الصيف المحدد الآن، ويُرجى إعادته ليُرسَل للصيف الجديد.",
     ),
     "NOTHING_PICKED": ("Choose at least one letter.", "يُرجى تحديد خطاب واحد على الأقل."),
 }
@@ -145,6 +146,7 @@ _STUDENT: Mapping[str, Words] = {
     "state_WITHDRAWN": ("Withdrawn", "مسحوب"),
     "state_OVER": ("Ended", "انتهت صلاحيته"),
     "sent_on": ("Sent {day}.", "أُرسل في {day}."),
+    "for_summer": ("Now it is for {summer}.", "أصبح الطلب من أجل {summer}."),
     "valid_until": ("Valid until {day}.", "صالح حتى {day}."),
     "ended_on": ("Its last day was {day}.", "انتهت صلاحيته في {day}."),
     "withdrawn_on": (
@@ -181,6 +183,10 @@ _REASONS: Mapping[str, Words] = {
     ),
     "back_record": ("The portal does not show it", "البوابة لا تعرض ما ذُكر"),
     "back_reason": ("The reason needs more detail", "السبب يحتاج إلى توضيح"),
+    "back_summer": (
+        "It was for another summer: please send it again",
+        "كان الطلب لصيف آخر، ويُرجى إعادة إرساله",
+    ),
     "back_other": ("Another reason", "سبب آخر"),
     "refuse_conditions": ("The conditions are not met", "الشروط غير مكتملة"),
     "refuse_organisation": (
@@ -378,7 +384,7 @@ _SETTINGS: Mapping[str, Words] = {
         "البيانات افتراضية، ولا يمكن الإرسال من هنا.",
     ),
     "example_name": ("EXAMPLE STUDENT NAME", "EXAMPLE STUDENT NAME"),
-    "example_name_ar": ("اسم الطالبة الكامل", "اسم الطالبة الكامل"),
+    "example_name_ar": ("الاسم الكامل بالعربية", "الاسم الكامل بالعربية"),
 }
 
 WORDS = Deck(

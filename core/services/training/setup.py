@@ -49,6 +49,8 @@ SUMMER = "3"
 _PERIOD = re.compile(r"^(1[45]\d\d)/3$")
 #: A summer of the year 1448 is the summer of 2027.
 _TO_GREGORIAN = 579
+#: The last day to ask for a letter, by month and day, until the department says another one.
+_CLOSES = (6, 10)
 
 GREETING = "السلام عليكم ورحمة الله وبركاته، وبعد:"
 BEFORE = (
@@ -126,17 +128,19 @@ def gregorian_year(period: str) -> int:
 
 
 def coming_summer(day: date | None = None) -> str:
-    """The summer the letters of today are for: this academic year's until it is over."""
+    """The first summer whose letters can still be asked for."""
     day = day or timezone.localdate()
     year = int(real_sections.running().year)
-    return summer_of(year if day < date(year + _TO_GREGORIAN, 8, 1) else year + 1)
+    while day > date(year + _TO_GREGORIAN, *_CLOSES):
+        year += 1
+    return summer_of(year)
 
 
 def suggested_dates(period: str, day: date | None = None) -> dict[str, date]:
     """Last summer's calendar, moved to this one: something to start from."""
     day = day or timezone.localdate()
     year = gregorian_year(period)
-    closes = date(year, 6, 10)
+    closes = date(year, *_CLOSES)
     return {
         "opens_on": min(day, closes),
         "closes_on": closes,
@@ -340,9 +344,12 @@ def is_over(setup: Setup, day: date | None = None) -> bool:
 
 
 def next_summers(day: date | None = None) -> list[str]:
-    """The summers a department can choose: the coming one and the one after it."""
-    first = coming_summer(day)
-    return [first, summer_of(year_of(first) + 1)]
+    """The summers a department can choose: the coming one and the one after it, and until August
+    the one that has begun."""
+    day = day or timezone.localdate()
+    year = year_of(coming_summer(day))
+    begun = day < date(year - 1 + _TO_GREGORIAN, 8, 1)
+    return [summer_of(one) for one in range(year - begun, year + 2)]
 
 
 __all__ = [

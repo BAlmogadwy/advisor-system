@@ -136,7 +136,7 @@ class TheWholeWayTests(_Department):
                 self._go(company_page, "/check/")
                 typed = letters.dashed(letter.check_code).lower().replace("-", " ")
                 company_page.locator("#checkCode").fill(typed)
-                company_page.get_by_role("button", name="تحقق").click()
+                company_page.get_by_role("button", name="التحقق").click()
                 verdict = company_page.locator("#checkResult")
                 expect(verdict).to_have_attribute("data-state", "GENUINE")
                 expect(company_page.locator("[data-row=name]")).to_contain_text("سارة أحمد المثال")
@@ -304,6 +304,24 @@ class TheWholeWayTests(_Department):
         page.keyboard.press("Enter")
         expect(page.locator("#extNotice")).to_be_focused()
         self.assertEqual(self._db(ServiceRequest.objects.get).subject, "شركة المثال")
+        self.assertEqual(self.trouble, [])
+
+    def test_enter_in_a_field_sends_the_form_that_it_stands_in(self) -> None:
+        """The button that opens the picture stands before the one that sends."""
+        page = self._page(4400001)
+        self._go(page, MINE)
+        page.get_by_label("Full name in Arabic").fill(kit.NAME_AR)
+        page.keyboard.press("Enter")
+        expect(page.locator("#extNotice")).to_contain_text("Sent.")
+        case = self._db(ServiceRequest.objects.get)
+        back = {"status": "SENT_BACK", "code": "name", "note": ""}
+        actor = kit.actor(self.head)
+        self._db(lambda: service.answer(actor, case.reference, case.version, **back))
+        self._go(page, MINE)
+        page.locator(f"#{case.reference}-name_ar").fill("سارة أحمد عمر المثال")
+        page.keyboard.press("Enter")
+        expect(page.locator("#extNotice")).to_contain_text("Sent again.")
+        self.assertEqual(len(page.context.pages), 1)
         self.assertEqual(self.trouble, [])
 
 

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import timedelta
+from datetime import date, timedelta
 
 import pytest
 from django.utils import timezone
@@ -19,7 +19,7 @@ from core.models import (
 from core.services.access.catalogue import Role
 from core.services.extensions import letters, requests, signatures, switches
 from core.services.extensions.base import Refused
-from core.services.training import rules, service, setup
+from core.services.training import paper, rules, service, setup
 from core.services.training.extension import TRAINING, missing
 from tests import access_kit
 from tests import training_kit as kit
@@ -377,6 +377,84 @@ def test_what_came_back_is_corrected_and_waits_again():
     )
 
 
+def sent_back(member, case, code: str = "organisation") -> ServiceRequest:
+    service.answer(
+        kit.actor(member), case.reference, case.version, status=S.SENT_BACK, code=code, note=""
+    )
+    case.refresh_from_db()
+    return case
+
+
+def again(case) -> ServiceRequest:
+    return service.send_again(4400001, case.reference, case.version, kit.form())
+
+
+def switch_off(head) -> None:
+    where = kit.department()
+    row = switches.row_of(setup.KEY, where)
+    switches.switch(kit.actor(head), TRAINING, where, on=False, version=row.version)
+
+
+def test_what_was_sent_in_time_is_finished_after_the_last_day_and_after_the_switch():
+    """The committee took its time: the student does not pay for it."""
+    head = kit.ready()
+    kit.student()
+    member = kit.member()
+    case = sent_back(member, kit.send(**kit.named()))
+    kit.save("dates", kit.dates(closes_on=kit.day(-1).isoformat()))
+    assert refused(kit.send).code == "LETTERS_CLOSED"
+    case = sent_back(member, again(case))
+    switch_off(head)
+    assert refused(kit.send).code == "NOT_OFFERED"
+    assert approve(member, again(case)).number == case.reference
+
+
+def test_a_request_of_another_summer_is_sent_again_for_the_new_one():
+    kit.ready()
+    kit.student()
+    member = kit.member()
+    case = kit.send()
+    before = case.period
+    kit.save("dates", kit.next_summer())
+    assert refused(approve, member, case).code == "OTHER_SUMMER"
+    now = again(sent_back(member, case, "summer"))
+    assert (now.reference, now.status) == (case.reference, S.WAITING)
+    assert now.period == kit.next_summer()["period"] != before
+    assert now.events.get(kind="SENT_AGAIN").data["period"] == now.period
+    assert approve(member, now).content["shown"]["period"] == now.period
+
+
+def ended(_head) -> None:
+    row = switches.row_of(setup.KEY, kit.department())
+    row.setup["dates"]["valid_until"] = kit.day(-1).isoformat()
+    row.save()
+
+
+@pytest.mark.parametrize(
+    "happens, code",
+    [
+        (ended, "LETTERS_OVER"),
+        # For a new summer it is asked for anew, so that one has to be open.
+        (
+            lambda _: kit.save("dates", kit.next_summer(closes_on=kit.day(-1).isoformat())),
+            "LETTERS_CLOSED",
+        ),
+        (lambda head: (kit.save("dates", kit.next_summer()), switch_off(head)), "NOT_OFFERED"),
+    ],
+    ids=["ended", "next summer is closed", "next summer is off"],
+)
+def test_what_can_bring_no_letter_is_not_sent_again(happens, code):
+    head = kit.ready()
+    kit.student()
+    case = sent_back(kit.member(), kit.send())
+    happens(head)
+    assert refused(again, case).code == code
+    case.refresh_from_db()
+    assert case.status == S.SENT_BACK
+    # It can always be closed by the student.
+    assert service.cancel(4400001, case.reference, case.version).status == S.CANCELLED
+
+
 def test_a_student_touches_only_their_own_request():
     kit.ready()
     kit.student()
@@ -462,18 +540,35 @@ def test_issued_at_once_only_where_nobody_has_to_look():
     kit.student()
     first = kit.send()
     assert first.status == S.WAITING, "nobody has read this name before"
-    approve(kit.member(), first)
+    service.cancel(4400001, first.reference, first.version)
     named = kit.send(**kit.named())
     assert named.status == S.WAITING, "somebody has to read the name of a company"
-    service.withdraw(
-        kit.actor(kit.member("second")),
-        first.reference,
-        ServiceRequest.objects.get(pk=first.pk).version,
-        reason="خطأ في البيانات",
-    )
+    approve(kit.member(), named)
     second = kit.send()
     assert second.status == S.APPROVED and second.handled_by_username == ""
     assert second.letter.issued_by_username == ""
+
+
+@pytest.mark.parametrize("no", ["withdrawn", "refused"])
+def test_after_a_no_a_person_looks_first(no):
+    """A letter that the department took back is not there again with one more press."""
+    kit.ready(note="", at_once="1")
+    kit.student()
+    member = kit.member()
+    first, second = (kit.send(**kit.named(name)) for name in ("شركة أولى", "شركة ثانية"))
+    actor = kit.actor(member)
+    if no == "withdrawn":
+        approve(member, first)
+        first.refresh_from_db()
+        service.withdraw(actor, first.reference, first.version, reason="الاسم غير صحيح")
+        assert service.known_arabic_name(4400001) == "", "the name can be what was wrong"
+    else:
+        service.answer(
+            actor, first.reference, first.version, status=S.REFUSED, code="organisation", note=""
+        )
+    approve(member, second)
+    assert service.known_arabic_name(4400001) == kit.NAME_AR
+    assert kit.send().status == S.WAITING
 
 
 def test_at_once_waits_like_any_other_when_the_letter_cannot_be_made():
@@ -499,6 +594,32 @@ def test_the_draft_shows_the_place_of_what_is_not_typed_yet():
     assert picture.startswith(b"\x89PNG")
 
 
+@pytest.mark.parametrize(
+    "typed, line, after",
+    [
+        ("", "إلى من يهمه الأمر", ""),
+        ("شركة المثال", "السادة/ شركة المثال", "المحترمين"),
+        ("السادة/ شركة المثال", "السادة/ شركة المثال", "المحترمين"),
+        ("السادة/شركة المثال", "السادة/شركة المثال", "المحترمين"),
+        ("السادة شركة المثال المحترم", "السادة شركة المثال", "المحترمين"),
+        ("سعادة مدير شركة المثال", "سعادة مدير شركة المثال", "المحترم"),
+        ("سعادة مديرة شركة المثال", "سعادة مديرة شركة المثال", "المحترمة"),
+        ("الدكتورة مثال المثال", "الدكتورة مثال المثال", "المحترمة"),
+        ("رئيس مجلس الإدارة", "رئيس مجلس الإدارة", "المحترم"),
+        # No title says it: whoever typed the word knows.
+        ("سعادة مثال المثال المحترمة", "سعادة مثال المثال", "المحترمة"),
+        ("د. مثال المثال", "د. مثال المثال", ""),
+        # They begin like a title and are none.
+        ("مديرية المثال", "السادة/ مديرية المثال", "المحترمين"),
+        ("المهندسون المثاليون", "السادة/ المهندسون المثاليون", "المحترمين"),
+        ("المهندس للمقاولات", "السادة/ المهندس للمقاولات", "المحترمين"),
+        ("المحترم", "السادة/ المحترم", "المحترمين"),
+    ],
+)
+def test_a_letter_greets_whoever_it_is_for(typed, line, after):
+    assert paper.addressed(typed) == (line, after)
+
+
 def test_hours_of_the_rule_and_of_the_letter_are_the_same_number():
     kit.ready()
     kit.save("rules", kit.rules(**{"AI-training_hours": "180", "AI-weeks": "10"}))
@@ -516,6 +637,27 @@ def test_the_terms_that_are_left_before_a_summer(monkeypatch):
     ):
         terms(monkeypatch, year, term)
         assert rules.terms_left("1448/3") == left, (year, term)
+
+
+@pytest.mark.parametrize(
+    "day, first, choices",
+    [
+        ("2026-12-31", "1448/3", ["1448/3", "1449/3"]),
+        ("2027-06-10", "1448/3", ["1448/3", "1449/3"]),
+        # It is too late to ask for this summer. A department can still choose it.
+        ("2027-06-11", "1449/3", ["1448/3", "1449/3", "1450/3"]),
+        ("2027-08-01", "1449/3", ["1449/3", "1450/3"]),
+        # Nobody moved the running term on for years.
+        ("2029-03-01", "1450/3", ["1450/3", "1451/3"]),
+    ],
+)
+def test_the_summer_that_is_suggested_can_still_be_asked_for(monkeypatch, day, first, choices):
+    terms(monkeypatch, "1448", "1")
+    today = date.fromisoformat(day)
+    assert setup.coming_summer(today) == first
+    assert setup.next_summers(today) == choices
+    days = setup.suggested_dates(first, today)
+    assert days["opens_on"] <= today <= days["closes_on"] < days["valid_until"]
 
 
 def test_a_failed_course_is_not_a_passed_one():

@@ -217,6 +217,7 @@ def _desk_for(asks: str) -> str:
 def send_again(
     case: ServiceRequest,
     *,
+    period: str,
     subject: str,
     asked: Mapping[str, Any],
     facts: Mapping[str, Any],
@@ -224,13 +225,18 @@ def send_again(
     reason: str = "",
     due_on: date | None = None,
 ) -> None:
-    """The student corrected what came back. It keeps its number and begins to wait anew."""
+    """The student corrected what came back. It keeps its number and begins to wait anew. The
+    period can be a new one: the history says so."""
     if case.status != S.SENT_BACK:
         raise Refused("NOT_SENT_BACK")
+    data = {"asks": asks} if asks else {}
+    if period != case.period:
+        data["period"] = period
     _save(
         case,
         status=S.WAITING,
         waits_on=_desk_for(asks),
+        period=period,
         subject=subject,
         asked=dict(asked),
         facts=dict(facts),
@@ -241,7 +247,7 @@ def send_again(
         answer_note="",
         waiting_since=timezone.now(),
     )
-    _event(case, Event.SENT_AGAIN, None, data={"asks": asks} if asks else None, note=reason)
+    _event(case, Event.SENT_AGAIN, None, data=data, note=reason)
 
 
 def cancel(case: ServiceRequest) -> None:

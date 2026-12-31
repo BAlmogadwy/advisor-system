@@ -171,6 +171,7 @@ def student_card(
         if key == "READY"
         else "",
         "form": None,
+        "too_late": "",
     }
 
 
@@ -182,6 +183,34 @@ def _typed_before(case: ServiceRequest) -> dict[str, str]:
         "asks": case.asks,
         "reason": case.reason,
     }
+
+
+def _to_correct(
+    case: ServiceRequest,
+    card: dict[str, Any],
+    language: str,
+    *,
+    typed: Mapping[str, Any] | None,
+    refused: Refused | None,
+) -> None:
+    """Puts the form on the card of a request that came back, filled in as it was sent, or says
+    why it is too late for a correction."""
+    place = service.place_of_case(case)
+    why = service.too_late(case, place)
+    if why:
+        card["too_late"] = WORDS.text(f"refused_{why}", language)
+        return
+    if case.period != place.setup.period:
+        summer = summer_said(place.setup.period, language)
+        card["lines"].append(WORDS.text("for_summer", language, summer=summer))
+    card["form"] = form_of(
+        language,
+        key=case.reference,
+        typed=typed if typed is not None else _typed_before(case),
+        standing=service.standing_of(place, but=case),
+        english=service.english_name(place.student),
+        refused=refused,
+    )
 
 
 def _window_said(place: service.Place, language: str) -> dict[str, Any]:
@@ -212,6 +241,18 @@ def student_page(
         return None
     kept = _letters_of(cases)
     cards = [student_card(case, kept.get(case.pk), language) for case in cases]
+    # What came back can be finished whatever happened since: it hangs on neither the last day
+    # to ask nor the switch of the department.
+    for case, card in zip(cases, cards, strict=True):
+        if case.status == S.SENT_BACK:
+            mine = about == case.reference
+            _to_correct(
+                case,
+                card,
+                language,
+                typed=typed if mine else None,
+                refused=refused if mine else None,
+            )
     page: dict[str, Any] = {
         "cards": [one for one in cards if not one["past"]],
         "earlier": [one for one in cards if one["past"]],
@@ -233,17 +274,6 @@ def student_page(
     page["conditions"] = conditions_said(standing, place.programme, language)
     if page["window"]["state"] != service.OPEN:
         return page
-    for case, card in zip(cases, cards, strict=True):
-        if case.status == S.SENT_BACK:
-            mine = about == case.reference
-            card["form"] = form_of(
-                language,
-                key=case.reference,
-                typed=typed if mine and typed is not None else _typed_before(case),
-                standing=service.standing_of(place, but=case),
-                english=english,
-                refused=refused if mine else None,
-            )
     fresh = {"name_ar": service.known_arabic_name(student_id), "to": service.ANYBODY}
     if not fresh["name_ar"] and cases:
         fresh["name_ar"] = str(cases[0].asked.get("name_ar") or "")
@@ -385,6 +415,8 @@ def _event_said(event: ServiceRequestEvent, language: str) -> dict[str, Any]:
     if reason:
         kind = "back" if event.kind == Event.SENT_BACK else "refuse"
         more.append(WORDS.text(f"{kind}_{reason}", language))
+    if event.data.get("period"):
+        more.append(summer_said(str(event.data["period"]), language))
     for field, pair in (event.data.get("changed") or {}).items():
         change = WORDS.text(
             "was_now",
@@ -425,6 +457,7 @@ def staff_case(case: ServiceRequest, access: Access, language: str) -> dict[str,
         if why:
             reason = WORDS.text(f"why_{why}", language)
             unsigned = WORDS.text("no_signature", language, why=reason)
+    stopped = service.stopped(case, place) if may else ""
     name_ar = str(case.asked.get("name_ar") or "")
     exception = case.asks == Asks.EXCEPTION
     return {
@@ -456,6 +489,8 @@ def staff_case(case: ServiceRequest, access: Access, language: str) -> dict[str,
         "why_not": why_not,
         "unsigned": unsigned,
         "settings_url": settings_url(access, case.department) if unsigned else "",
+        "stopped": WORDS.text(f"refused_{stopped}", language) if stopped else "",
+        "other_summer": stopped == "OTHER_SUMMER",
         "look_up": may and not standing.is_met and not exception,
         "approve": WORDS.text("approve_exception" if exception else "approve", language),
         "may_withdraw": letter is not None
@@ -471,16 +506,22 @@ def staff_case(case: ServiceRequest, access: Access, language: str) -> dict[str,
     }
 
 
-def reasons(kind: str, language: str) -> list[dict[str, str]]:
-    """The list of reasons, for sending back ("back") or refusing ("refuse")."""
-    codes = service.SEND_BACK_REASONS if kind == "back" else service.REFUSE_REASONS
+def reasons(kind: str, language: str, *, other_summer: bool = False) -> list[dict[str, str]]:
+    """The list of reasons, for sending back ("back") or refusing ("refuse"). That it was for
+    another summer is the first one where it is so, and stands nowhere else."""
+    codes = list(service.SEND_BACK_REASONS if kind == "back" else service.REFUSE_REASONS)
+    if "summer" in codes:
+        codes.remove("summer")
+        codes[:0] = ["summer"] if other_summer else []
     return [{"code": one, "text": str(WORDS.text(f"{kind}_{one}", language))} for one in codes]
 
 
 # ── An invented student, for the settings ───────────────────────
 
 
-def example_place(department: Department, setup: Setup, programme: str = "") -> service.Place:
+def example_place(
+    department: Department, setup: Setup, programme: str = "", side: str = "F"
+) -> service.Place:
     """A student who does not exist, in a programme that takes part."""
     codes = sorted(setup.offered) or sorted(setup.rules)
     code = programme if programme in codes else (codes[0] if codes else "")
@@ -488,7 +529,7 @@ def example_place(department: Department, setup: Setup, programme: str = "") -> 
         student=Student(student_id=4400000, name=WORDS.words["example_name"][0], program=code),
         department=department,
         programme=code,
-        side="F",
+        side=side,
         setup=setup,
         rule=setup.rules.get(code),
         is_on=True,
@@ -513,14 +554,14 @@ def example_typed() -> dict[str, str]:
 def longest_example(
     department: Department, setup: Setup, programme: str
 ) -> tuple[service.Place, dict[str, str]]:
-    """The student and the company with the longest names a letter can have."""
+    """The student and the company with the longest names a letter can have. A company in Latin
+    capitals takes the most room."""
     place = example_place(department, setup, programme)
     place.student.name = " ".join(["ABDULRAHMAN"] * 6)
-    word = "عبدالرحمن "
     return place, {
-        "name_ar": (word * 8)[:79].strip(),
+        "name_ar": ("عبدالرحمن " * 8)[:79].strip(),
         "to": service.NAMED,
-        "organisation": (word * 12)[:119].strip(),
+        "organisation": ("INTERNATIONAL " * 9)[:119].strip(),
     }
 
 

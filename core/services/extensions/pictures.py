@@ -5,8 +5,9 @@ on its side. What is kept is the ink alone, on nothing, so that it can stand ove
 letter. The picture is always drawn anew, so nothing of the file that was sent stays: no place,
 no camera, no second content.
 
-The department's paper is kept as the PDF it is, or as a picture of a whole A4 page. The room
-between its head and its foot is found by looking for the widest empty band.
+The department's paper is one A4 page, drawn anew too. Every letter carries it, so a heavy scan
+is kept as a lighter picture. The room between its head and its foot is found by looking for the
+widest empty band.
 """
 
 from __future__ import annotations
@@ -34,6 +35,8 @@ _FAINT, _FULL = 0.10, 0.38
 A4_MM = (210, 297)
 #: The least room a letter needs between the head and the foot of a paper.
 MIN_ROOM_MM = 170
+#: A page of a PDF that weighs more is a scan, and is kept as a picture.
+_HEAVY = 400 * 1024
 
 
 def _open(content: bytes) -> Image.Image:
@@ -129,19 +132,30 @@ def _as_page(image: Image.Image) -> bytes:
     return kept.getvalue()
 
 
+def _first_page(content: bytes) -> tuple[bytes, str]:
+    """The first page of a PDF and nothing else of the file: no script, no link, no other file."""
+    from core.services.extensions import letters
+
+    page = letters.draw_paper(content, files.PDF, kind="pdf")
+    if len(page) <= _HEAVY:
+        return page, files.PDF
+    with Image.open(io.BytesIO(letters.draw_paper(content, files.PDF, ppi=200))) as drawn:
+        return _as_page(drawn.convert("RGBA")), "image/jpeg"
+
+
 def paper(content: bytes) -> Paper:
-    """The paper of a department: a PDF of one page, or a picture of it."""
+    """The paper of a department: a page of a PDF, or a picture of it."""
     from core.services.extensions import letters
 
     if not content:
         raise Refused("FILE_NEEDED", status=400)
     if len(content) > MAX_BYTES:
         raise Refused("FILE_TOO_LARGE", status=400, most=MAX_BYTES // (1024 * 1024))
-    if content.lstrip()[:5] == b"%PDF-":
-        kept, content_type = content, files.PDF
-    else:
-        kept, content_type = _as_page(_open(content)), "image/jpeg"
     try:
+        if content.lstrip()[:5] == b"%PDF-":
+            kept, content_type = _first_page(content)
+        else:
+            kept, content_type = _as_page(_open(content)), "image/jpeg"
         drawn = letters.draw_paper(kept, content_type)
     except letters.LetterFailed as error:
         raise Refused("PAPER_UNREADABLE", status=400) from error

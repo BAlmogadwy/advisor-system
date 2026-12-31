@@ -281,7 +281,7 @@ def _draw_case(
             values=values,
             wrong=WORDS.fields(refused, language) if refused else {},
             problem=WORDS.refusal(refused, language) if refused else "",
-            back_reasons=drawing.reasons("back", language),
+            back_reasons=drawing.reasons("back", language, other_summer=shown["other_summer"]),
             refuse_reasons=drawing.reasons("refuse", language),
         ),
         status=refused.status if refused else 200,

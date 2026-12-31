@@ -38,8 +38,9 @@
   )
 }
 
+// The days have a column that holds the longest month, so the head has the same room every day.
 #grid(
-  columns: (1fr, auto), align: (start, start),
+  columns: (1fr, 62mm), align: (start, end),
   {
     set par(leading: 0.55em)
     set text(weight: "bold", size: 0.94em)
@@ -61,7 +62,7 @@
 #for one in d.before { par(say(one)) }
 
 #block(
-  width: 100%, stroke: 0.6pt + edge, radius: 3pt, inset: (x: 10pt, y: 9pt),
+  width: 100%, stroke: 0.6pt + edge, radius: 3pt, inset: (x: 10pt, top: 9pt, bottom: 12pt),
   grid(
     columns: (auto, 1fr), column-gutter: 1.4em, row-gutter: 0.82em, align: right,
     ..for (label, value) in d.facts {
@@ -78,7 +79,7 @@
   set par(leading: 0.6em)
   strong(say(d.sign_title))
   box(width: 72mm, height: 27mm, {
-    if d.stamp != none { place(center + horizon, dx: -17mm, image(d.stamp, height: 27mm)) }
+    if d.stamp != none { place(center + horizon, dx: -17mm, image(d.stamp, width: 38mm, height: 27mm, fit: "contain")) }
     if d.signature != none { place(center + horizon, dx: 5mm, image(d.signature, width: 42mm, height: 20mm, fit: "contain")) }
     if d.unsigned != none {
       place(center + horizon, text(size: 0.8em, fill: quiet, say(d.unsigned)))
@@ -91,13 +92,15 @@
 #v(1fr)
 #set text(size: 9.5pt, fill: quiet)
 #set par(leading: 0.55em, spacing: 0.55em)
-#if d.qr != none {
-  grid(
-    columns: (19mm, 1fr), column-gutter: 4mm, align: (center + horizon, start + horizon),
-    image(d.qr, width: 19mm),
-    {
-      for one in d.check { say(one); linebreak() }
+// A preview keeps the room of the code: what fits on it fits on the letter too.
+#grid(
+  columns: (19mm, 1fr), rows: 19mm, column-gutter: 4mm, align: (center + horizon, start + horizon),
+  if d.qr != none { image(d.qr, width: 19mm) } else { rect(width: 100%, height: 100%, stroke: 0.6pt + edge) },
+  {
+    d.check.map(say).join(linebreak())
+    if d.check_url != "" {
+      linebreak()
       link(d.check_url, text(dir: ltr, font: "DejaVu Sans Mono", size: 7.5pt, d.check_url))
-    },
-  )
-}
+    }
+  },
+)

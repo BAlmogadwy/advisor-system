@@ -8,7 +8,8 @@ ISSUED ONCE. A letter is kept as the file it was. It is never drawn again, so a 
 signature changes nothing that was already sent.
 
 A PREVIEW has the same page with the word "preview" across it, no number, no code and no
-signature: nobody can use it as the letter.
+signature: nobody can use it as the letter. Each of them has its place there, so a text that fits
+on a preview fits on the letter.
 
 TYPED WORDS ARE DATA. They reach the drawing engine as JSON and are printed as they are; nothing
 in them can act. A text that does not fit on one page is refused, never cut.
@@ -54,12 +55,14 @@ logger = logging.getLogger(__name__)
 _HERE = Path(__file__).resolve().parent / "letter"
 #: The sizes of the letters tried, from the largest: a long text gets smaller ones.
 _SIZES = (14.5, 14, 13.5, 13, 12.5, 12, 11.5, 11)
-_TOO_LONG = "LETTER_TOO_LONG"
+#: What a page refuses by itself, in the words of its ``assert``.
+_REFUSED = ("LETTER_TOO_LONG", "PAPER_NOT_A4")
 #: The edges of the page without a department's paper, in millimetres.
 _TOP, _BOTTOM = 18, 14
 
 PREVIEW_MARK = "معاينة"
 UNSIGNED = "التوقيع والختم بعد الموافقة"
+UNCHECKED = "يظهر هنا رمز التحقق من الخطاب بعد الموافقة."
 
 #: The 32 characters of a code: no I, L, O or U, which are read as others.
 _ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
@@ -113,8 +116,9 @@ def _compile(folder: Path, main: str, kind: Kind, ppi: int) -> bytes:
         options: dict[str, Any] = {"ppi": ppi} if kind == "png" else {}
         made = compiler.compile(format=kind, **options)
     except typst.TypstError as error:
-        if _TOO_LONG in str(error):
-            raise Refused("LETTER_TOO_LONG", status=400) from error
+        for code in _REFUSED:
+            if code in str(error):
+                raise Refused(code, status=400) from error
         logger.warning("letters: the page could not be drawn: %s", str(error)[:400])
         raise LetterFailed from error
     except Exception as error:
@@ -136,19 +140,25 @@ def _suffix(content_type: str) -> str:
     return {files.PDF: "pdf", files.PNG: "png", "image/jpeg": "jpg"}[content_type]
 
 
-def draw_paper(content: bytes, content_type: str, ppi: int = 51) -> bytes:
-    """The first page of a PDF, or a picture of a page, as a PNG: two dots a millimetre are
-    enough to find the free room on a department's paper."""
+_PAPER = """\
+#set page(paper: "a4", margin: 0pt)
+#context {
+  let own = measure(image("NAME"))
+  assert(calc.abs(own.width / own.height - 210 / 297) < 0.035, message: "PAPER_NOT_A4")
+}
+#image("NAME", width: 100%, height: 100%, fit: "stretch")
+"""
+
+
+def draw_paper(content: bytes, content_type: str, *, kind: Kind = "png", ppi: int = 51) -> bytes:
+    """The first page of a PDF, or a picture of a page, drawn anew on A4. Two dots a millimetre
+    are enough to find the free room on a department's paper."""
     with tempfile.TemporaryDirectory(prefix="letter-") as made:
         folder = Path(made)
         name = f"paper.{_suffix(content_type)}"
         (folder / name).write_bytes(content)
-        (folder / "main.typ").write_text(
-            f'#set page(paper: "a4", margin: 0pt)\n#image("{name}", width: 100%, height: 100%,'
-            ' fit: "stretch")\n',
-            encoding="utf-8",
-        )
-        return _compile(folder, "main.typ", "png", ppi)
+        (folder / "main.typ").write_text(_PAPER.replace("NAME", name), encoding="utf-8")
+        return _compile(folder, "main.typ", kind, ppi)
 
 
 @dataclass(frozen=True)
@@ -193,7 +203,7 @@ def _page(
         "signature": None,
         "unsigned": None if signed else runs(UNSIGNED),
         "qr": None,
-        "check": [],
+        "check": [runs(UNCHECKED)],
         "check_url": "",
     }
     if paper:
@@ -218,7 +228,7 @@ def _page(
         (folder / "check.svg").write_bytes(picture.getvalue())
         page["check"] = [
             runs(
-                f"للتحقق من الخطاب: امسح الرمز، أو افتح العنوان أدناه. رمز التحقق {dashed(stamp.code)}"
+                f"للتحقق من الخطاب يُرجى مسح الرمز أو فتح العنوان أدناه. رمز التحقق {dashed(stamp.code)}"
             ),
             runs(f"الخطاب صالح حتى {gregorian_on_paper(stamp.valid_until)}."),
         ]
@@ -344,7 +354,7 @@ def issue(
 
 def picture_of(letter: OfficialLetter, ppi: int = 110) -> bytes:
     """An issued letter as a picture, from the very file that was issued."""
-    return draw_paper(files.bytes_of(letter.file), letter.file.content_type, ppi)
+    return draw_paper(files.bytes_of(letter.file), letter.file.content_type, ppi=ppi)
 
 
 def withdraw(actor: Actor, letter: OfficialLetter, *, reason: str, now: datetime) -> None:
@@ -362,7 +372,10 @@ def withdraw(actor: Actor, letter: OfficialLetter, *, reason: str, now: datetime
 
 def code_of(typed: object) -> str:
     """A code as people type or paste it, the way it is kept, or ''."""
-    text = texts.line(str(typed or "")[:200], most=200).upper()
+    try:
+        text = texts.line(str(typed or "")[:200], most=200).upper()
+    except Refused:  # some letters become two when they are read
+        return ""
     text = re.sub(r"[\s\-‐‑–—_.]", "", text).translate(_READ_AS)
     if len(text) != _CODE_LENGTH or any(ch not in _ALPHABET for ch in text):
         return ""

@@ -192,6 +192,10 @@ BUNDLES: dict[str, frozenset[str]] = {
 OWN_STUDENTS_ROLES = frozenset({Role.ADVISOR.value})
 #: Roles that never take an area: the superuser covers everything.
 COLLEGE_ROLES = frozenset({Role.SUPERUSER.value})
+#: The roles of the student services, and the lines about them in ``THINGS``. They are shown only
+#: where the site has these services.
+SERVICE_ROLES = frozenset({Role.TRAINING_COMMITTEE.value})
+SERVICE_THINGS = frozenset({"training", "extensions"})
 #: Roles that need at least one area.
 AREA_ROLES = frozenset(set(BUNDLES) - OWN_STUDENTS_ROLES - COLLEGE_ROLES)
 
@@ -239,8 +243,8 @@ ROLE_TEXT: dict[str, RoleText] = {
     Role.VICE_DEAN: RoleText(
         "Vice Dean for Academic Affairs",
         "وكيل الكلية للشؤون الأكاديمية",
-        "Views everything in the chosen area. Changes nothing but which student services are on.",
-        "يطّلع على كل شيء في نطاقه، ولا يعدّل سوى تفعيل خدمات الطلاب.",
+        "Views everything in the chosen area and changes no records.",
+        "يطّلع على كل شيء في نطاقه ولا يعدّل البيانات.",
     ),
     Role.SUPERUSER: RoleText(
         "Superuser",

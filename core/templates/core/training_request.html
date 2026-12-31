@@ -15,6 +15,7 @@
 {% endcomment %}
 <div class="ext" id="trainingCase" data-state="{{ case.state.key }}">
 {% include "core/partials/ext_notice.html" %}
+{% if case.stopped %}<div class="ext-problem" data-kind="warn" role="status" id="caseStopped">{{ case.stopped }}</div>{% endif %}
 {% if case.unsigned %}<div class="ext-problem" data-kind="warn" role="status">{{ case.unsigned }}{% if case.settings_url %} <a class="ext-link" href="{{ case.settings_url }}#signature">{{ t.to_settings }}</a>{% endif %}</div>{% endif %}
 <div class="ext-case">
 <div>
@@ -39,7 +40,7 @@
       <input type="hidden" name="version" value="{{ case.version }}">
       <input type="hidden" name="action" value="approve">
       {% if case.look_up %}<label class="ext-tick"><input type="checkbox" name="looked_up" value="1"><span>{{ t.looked_up }}</span></label>{% endif %}
-      <div class="ext-acts"><button type="submit" class="btn btn-primary" id="caseApprove"{% if case.unsigned %} disabled{% endif %}>{{ case.approve }}</button></div>
+      <div class="ext-acts"><button type="submit" class="btn btn-primary" id="caseApprove"{% if case.unsigned or case.stopped %} disabled{% endif %}>{{ case.approve }}</button></div>
     </form>
     <div class="ext-more">
       <details class="ext-ask" name="case-do" id="do-correct"{% if open == "correct" %} open{% endif %}>

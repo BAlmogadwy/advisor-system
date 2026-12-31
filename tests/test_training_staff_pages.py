@@ -6,6 +6,8 @@ from __future__ import annotations
 import re
 
 import pytest
+from django.contrib.auth.models import User
+from django.test import RequestFactory
 from django.urls import reverse
 from django.utils.html import strip_tags
 
@@ -17,7 +19,8 @@ from core.models import (
     StudentArabicName,
 )
 from core.services.extensions import letters, signatures
-from core.services.training import rules
+from core.services.training import rules, service, setup
+from core.sidebar_context import get_sidebar_context
 from core.training_staff_views import PAGE_SIZE
 from tests import access_kit
 from tests import training_kit as kit
@@ -333,6 +336,32 @@ def test_an_exception_belongs_to_the_head(desk, head, monkeypatch):
     assert do(boss, case, "approve").status_code == 302 and state(case) == S.APPROVED
 
 
+def test_a_request_of_another_summer_can_only_go_back(desk):
+    case, other = kit.send(MAN), kit.send(WOMAN)
+    reason = '<option value="summer" selected>'
+    address = reverse("training_request", args=[case.reference])
+    page = desk.get(address)
+    assert "caseStopped" not in page.content.decode() and "summer" not in page.content.decode()
+    kit.save("dates", kit.next_summer())
+    page = desk.get(address)
+    assert "Send it back, so that it can be sent for the new one." in kit.words(page, "caseStopped")
+    assert re.search(r'id="caseApprove"[^>]* disabled', page.content.decode())
+    assert reason in page.content.decode()
+    # From the list it is not issued either, and the answer says the same.
+    picks = {"pick": f"{other.reference}.{other.version}", "sure": "1"}
+    answer = desk.post(reverse("training_letters_approve"), picks)
+    assert "Send it back, so that it can be sent for the new one." in kit.words(answer)
+    assert do(desk, case, "send_back", code="summer").status_code == 302
+    assert state(case) == S.SENT_BACK and not OfficialLetter.objects.exists()
+    # It comes in again for the new summer, and its history says so.
+    service.send_again(MAN, case.reference, case.version, kit.form())
+    page = desk.get(address)
+    year = setup.year_of(kit.next_summer()["period"])
+    assert f"Summer {year} ({year + 579})" in kit.words(page, "caseHistory")
+    assert "caseStopped" not in page.content.decode()
+    assert do(desk, case, "approve").status_code == 302 and state(case) == S.APPROVED
+
+
 # ── Without a signature ─────────────────────────────────────────
 
 
@@ -494,6 +523,21 @@ def test_the_switch_of_the_site_closes_the_desk(desk, settings):
     assert desk.get(reverse("training_request", args=[case.reference])).status_code == 404
     assert do(desk, case, "approve").status_code == 404
     assert state(case) == S.WAITING
+
+
+def test_while_the_older_roles_decide_the_menu_leads_only_the_superuser_here(head, settings):
+    """These pages go by the new roles alone, so nobody else would get in."""
+
+    def led(user) -> tuple[list[str], bool]:
+        request = RequestFactory().get("/")
+        request.user = User.objects.get(pk=user.pk)
+        menu = get_sidebar_context(request)
+        return [one["url"] for one in menu["service_links"]], menu["can_extensions"]
+
+    boss = access_kit.keep_superuser()
+    assert led(head) == led(boss) == ([LIST], True)
+    settings.ACCESS_ROLES_ENABLED = False
+    assert led(head) == ([], False) and led(boss) == ([LIST], True)
 
 
 def test_the_desk_reads_in_arabic_too(desk, head):

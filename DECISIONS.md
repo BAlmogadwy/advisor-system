@@ -636,9 +636,11 @@
   lines in the menus and the words in both languages.
   Training letters are the first. The student asks on one page, with the letter beside the form as
   it will look. The training committee approves with one press. A missing condition does not end the
-  matter: the student says that the university portal shows more, or asks for an exception. The app
-  puts the signature and the stamp on a letter at that approval and at no other moment. Every
-  letter has a code and a QR, and `/check/` tells anybody who holds it whether it counts.
+  matter: the student says that the university portal shows more, or asks for an exception. A
+  request that comes back can be finished after the last day to ask and after the switch too: the
+  student does not pay for a slow answer. It ends only with the summer it is for. The app puts the
+  signature and the stamp on a letter at the approval and at no other moment. Every letter has a
+  code and a QR, and `/check/` tells anybody who holds it whether it counts.
 - **Status:** Accepted
 - **Date:** 2026-12-31
 - **Rationale:** The owner: students ask for an official training letter and later bring the
@@ -649,11 +651,16 @@
   may sign for the department. A letter on paper can be altered; the check page cannot, so it
   repeats what the letter says. The file of an issued letter is kept and never drawn again: a new
   text, name or head changes nothing that is out already. The pages stand in the database beside
-  the requests because the nightly backup holds nothing else. One letter is about 80 KB.
+  the requests because the nightly backup holds nothing else. One letter is about 80 KB, so a heavy
+  scan of the department's paper is kept as a lighter picture. A preview keeps the room of all that
+  only a letter has, and a department's text is tried with the longest names: what the settings
+  take can always be issued. A department can let the app answer a letter to anybody by itself. It
+  does so only for a name that a person has read, and never after a no: then a person looks first.
 - **Consequences:** `EXTENSIONS_ENABLED` switches everything on for the site, and every department
   still starts switched off. Off again, nobody can ask, but the check page stays as long as one
   letter exists. Letters and requests are never deleted: `deployment_cutover` keeps them, and
-  `import_release_seed` refuses a database that holds a letter. The roles decide who sees and does
+  `import_release_seed` refuses a database that holds anything of these services: a letter, a
+  request, a signature, a paper or the settings of a department. The roles decide who sees and does
   what (`training.*`, `extensions.*`, `letters.sign` in the catalogue). With the roles switched off
   only a superuser reaches the department's side. The conditions come from the study plan, and
   `setup.COURSES` names the training course of each programme: a new programme needs its line there.

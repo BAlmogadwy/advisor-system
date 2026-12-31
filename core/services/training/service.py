@@ -36,7 +36,7 @@ from core.services.extensions.letters import Body
 from core.services.extensions.people import Actor, place_of
 from core.services.training import paper, rules
 from core.services.training.extension import TRAINING
-from core.services.training.setup import KEY, Rule, Setup, read
+from core.services.training.setup import KEY, Rule, Setup, is_over, read
 
 logger = logging.getLogger(__name__)
 
@@ -46,7 +46,7 @@ Asks = ServiceRequest.Asks
 ANYBODY, NAMED = "anybody", "named"
 
 #: Why a request comes back, or is refused. The words are in ``words``.
-SEND_BACK_REASONS = ("name", "organisation", "record", "reason", "other")
+SEND_BACK_REASONS = ("name", "organisation", "record", "reason", "summer", "other")
 REFUSE_REASONS = ("conditions", "organisation", "twice", "other")
 #: A reason of these alone tells the student nothing: a note has to say it.
 NOTE_NEEDED = frozenset({"other"})
@@ -238,12 +238,38 @@ def _facts(place: Place, standing: rules.Standing) -> dict[str, Any]:
     return {"name": english_name(place.student), "conditions": standing.kept()}
 
 
+def _closed(place: Place) -> str:
+    """Why a new letter cannot be asked for today, or ''."""
+    if not place.offered:
+        return "NOT_OFFERED"
+    return "" if place.window() == OPEN else "LETTERS_CLOSED"
+
+
 def _may_send(place: Place | None) -> Place:
-    if place is None or not place.offered:
-        raise Refused("NOT_OFFERED", status=404)
-    if place.window() != OPEN:
-        raise Refused("LETTERS_CLOSED")
+    why = _closed(place) if place else "NOT_OFFERED"
+    if place is None or why:
+        raise Refused(why, status=404 if why == "NOT_OFFERED" else 409)
     return place
+
+
+def stopped(case: ServiceRequest, place: Place) -> str:
+    """Why no letter can come out of this request with what the department has set now, or ''."""
+    if place.rule is None:
+        return "NOT_OFFERED"
+    if case.period != place.setup.period:
+        return "OTHER_SUMMER"
+    return "LETTERS_OVER" if is_over(place.setup) else ""
+
+
+def too_late(case: ServiceRequest, place: Place) -> str:
+    """Why a request that came back cannot be sent again today, or ''.
+
+    It was asked for in time. So it can be corrected after the last day to ask too, and after the
+    service was switched off, as long as a letter can still come out of it. Where another summer
+    is set by now it is asked for anew, so that summer has to be open.
+    """
+    why = stopped(case, place)
+    return _closed(place) if why == "OTHER_SUMMER" else why
 
 
 def _lock_student(student_id: int) -> None:
@@ -298,6 +324,7 @@ def _at_once(place: Place, case: ServiceRequest, standing: rules.Standing, site:
         and case.asks == Asks.NOTHING
         and all(one.state == rules.MET for one in standing.conditions)
         and known_arabic_name(case.student_id) == case.asked["name_ar"]
+        and not _was_told_no(case)
     ):
         return
     try:
@@ -309,20 +336,34 @@ def _at_once(place: Place, case: ServiceRequest, standing: rules.Standing, site:
     case.refresh_from_db()
 
 
+def _was_told_no(case: ServiceRequest) -> bool:
+    """Whether the department refused this student a letter for this summer, or took one back.
+    The next one waits until a person has looked at it."""
+    own = requests.own(case.student_id, KEY).filter(period=case.period)
+    return (
+        own.filter(status=S.REFUSED).exists()
+        or OfficialLetter.objects.filter(request__in=own, withdrawn_at__isnull=False).exists()
+    )
+
+
 def send_again(
     student_id: int, reference: str, version: int, typed: Mapping[str, Any]
 ) -> ServiceRequest:
-    """What came back, corrected. It can be sent again as long as letters are open."""
-    place = _may_send(place_of_student(student_id))
+    """What came back, corrected. It is for the summer that is set now."""
     _spend(rate_limit.SERVICE_REQUEST, student_id)
     with transaction.atomic():
         _lock_student(student_id)
         case = requests.take(requests.own(student_id, KEY), reference, version)
+        place = place_of_case(case)
+        why = too_late(case, place)
+        if why:
+            raise Refused(why)
         standing = standing_of(place, but=case)
         form = read_form(typed, standing)
         _same_letter(place, form, case)
         requests.send_again(
             case,
+            period=place.setup.period,
             subject=_subject(form.organisation),
             asked=_asked(form),
             facts=_facts(place, standing),
@@ -431,8 +472,9 @@ def approve(
     portal, or it is an exception that the head of department grants."""
     case = requests.take_to_answer(actor, TRAINING, reference, version)
     place = place_of_case(case)
-    if case.period != place.setup.period:
-        raise Refused("OTHER_SUMMER")
+    why = stopped(case, place)
+    if why:
+        raise Refused(why)
     standing = standing_of(place, but=case)
     if not standing.is_met and case.asks != Asks.EXCEPTION and not looked_up:
         raise Refused("LOOK_UP_FIRST")
@@ -504,6 +546,8 @@ def withdraw(actor: Actor, reference: str, version: int, *, reason: str) -> Serv
     now = timezone.now()
     letters.withdraw(actor, letter, reason=said, now=now)
     requests.letter_withdrawn(actor, case, now=now, reason=said)
+    # The name can be what was wrong with it: somebody reads it again before it counts as known.
+    StudentArabicName.objects.filter(student_id=case.student_id).delete()
     return case
 
 
@@ -532,5 +576,7 @@ __all__ = [
     "send",
     "send_again",
     "standing_of",
+    "stopped",
+    "too_late",
     "withdraw",
 ]

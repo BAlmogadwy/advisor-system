@@ -68,12 +68,13 @@
 
 /* ── The conditions ── */
 .ext-conditions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; margin: 0; padding: 0; list-style: none; font-size: var(--text-sm); color: var(--t1); }
-.ext-conditions > li { position: relative; display: inline-flex; align-items: center; gap: 6px; }
-.ext-conditions > li > svg { flex: none; color: var(--sev-ok); }
+.ext-conditions > li { position: relative; display: inline-flex; align-items: flex-start; gap: 6px; }
+.ext-conditions > li > svg { flex: none; margin-block-start: .1em; color: var(--sev-ok); }
 .ext-conditions > [data-state="soon"] > svg { color: var(--sev-info); }
 .ext-conditions > [data-state="missing"] > svg { color: var(--sev-warning-ink); }
 .ext-conditions > [data-state="missing"] { color: var(--sev-warning-ink); font-weight: 600; }
 .ext-met { margin-block-end: 18px; }
+.ext-met:last-child { margin-block-end: 0; }
 .ext-met > strong { color: var(--t0); }
 .ext-met > .ext-conditions { margin-block-start: 5px; }
 .ext-met > .ext-note { margin-block-start: 6px; }

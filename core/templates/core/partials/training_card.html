@@ -6,6 +6,7 @@
   </div>
   <p class="ext-note"><bdi dir="ltr">{{ card.reference }}</bdi>{% for line in card.lines %}{% if forloop.first %} · {% else %} {% endif %}{{ line }}{% endfor %}</p>
   {% if card.reason or card.note %}<div class="ext-answer">{% if card.reason %}<strong>{{ card.reason }}</strong>{% endif %}{% if card.note %}<p dir="auto">{{ card.note|linebreaksbr }}</p>{% endif %}</div>{% endif %}
+  {% if card.too_late %}<p class="ext-note" data-too-late>{{ card.too_late }}</p>{% endif %}
   {% if card.form %}
   <div class="ext-again">{% url 'student_training_again' card.reference as again %}{% include "core/partials/training_form.html" with form=card.form action=again send=t.send_again version=card.version %}</div>
   {% endif %}

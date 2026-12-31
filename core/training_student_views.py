@@ -157,8 +157,11 @@ def preview_view(request: HttpRequest) -> HttpResponse:
     if isinstance(student, HttpResponse):
         return student
     language = pages.language(request)
-    place = service.place_of_student(student)
-    if place is None or not place.offered:
+    # A request that came back has the place it was sent with, also when nothing new can be sent.
+    about = str(request.POST.get("about") or "")
+    case = requests.own(student, KEY).filter(reference=about, status=S.SENT_BACK).first()
+    place = service.place_of_case(case) if case else service.place_of_student(student)
+    if place is None or not (case or place.offered):
         return pages.unavailable(
             request, WORDS, message=WORDS.text("refused_NOT_OFFERED", language)
         )

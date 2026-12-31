@@ -109,6 +109,9 @@ def test_a_code_that_no_letter_has_is_said_plainly(letter):
         check(code="x"),
         check(code="<script>alert(1)</script>"),
         check(code="0" * 500),
+        # A letter that is two letters when it is read makes the longest code too long.
+        check("\u0958" * 200),
+        check(code="\u0958" * 200),
     ]
     for answer in answers:
         assert (answer.status_code, state(answer)) == (404, "NONE")

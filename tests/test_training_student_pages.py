@@ -11,7 +11,7 @@ from django.contrib.auth.models import User
 from django.test import Client
 from django.urls import reverse
 
-from core.models import OfficialLetter, ServiceRequest, UserScope
+from core.models import OfficialLetter, ServiceRequest, Student, UserScope
 from core.services import rate_limit
 from core.services.extensions import letters, requests, switches
 from core.services.training import rules, service, setup
@@ -204,6 +204,45 @@ def test_what_came_back_is_corrected_on_its_own_card(student, head):
     # A second press of the same button finds that it changed.
     again = student.post(address, kit.named("شركة المثال القابضة", version="1"))
     assert again.status_code == 409
+
+
+def test_what_came_back_is_finished_after_the_last_day_and_after_the_switch(student, head):
+    case = kit.send(**kit.named())
+    decide(head, case, S.SENT_BACK, code="organisation", note="")
+    case.refresh_from_db()
+    kit.save("dates", kit.dates(closes_on=kit.day(-1).isoformat()))
+    where = kit.department()
+    version = switches.row_of(setup.KEY, where).version
+    switches.switch(kit.actor(head), TRAINING, where, on=False, version=version)
+    page = student.get(PAGE)
+    assert 'id="trainingForm-new"' not in page.content.decode()
+    address = reverse("student_training_again", args=[case.reference])
+    shown = kit.form_on(page, address)
+    assert shown["organisation"] == "شركة المثال (Example IT Co.)"
+    # The picture beside the form is of this request, also once the student is in another programme.
+    preview = reverse("student_training_preview")
+    picture = student.post(preview, shown).content
+    assert picture.startswith(b"\x89PNG")
+    assert student.post(preview, {**shown, "about": ""}).status_code == 404
+    Student.objects.filter(student_id=SID).update(program="CS")
+    assert student.post(preview, shown).content == picture
+    assert student.post(address, shown).status_code == 302
+    assert "Sent again." in kit.words(student.get(PAGE), "extNotice")
+
+
+def test_what_came_back_too_late_says_why_and_can_only_be_cancelled(student, head):
+    case = kit.send()
+    decide(head, case, S.SENT_BACK, code="name", note="")
+    kit.save("dates", kit.next_summer(closes_on=kit.day(-1).isoformat()))
+    card = kit.part(student.get(PAGE), case.reference)
+    assert "Letters cannot be asked for now." in card and "Cancel the request" in card
+    assert reverse("student_training_again", args=[case.reference]) not in card
+    # The new summer opens: the card says which one it is for now.
+    kit.save("dates", kit.next_summer())
+    page = student.get(PAGE)
+    assert reverse("student_training_again", args=[case.reference]) in page.content.decode()
+    year = int(kit.next_summer()["period"].partition("/")[0])
+    assert f"Now it is for Summer {year} ({year + 579})." in kit.words(page, case.reference)
 
 
 def test_the_letter_opens_as_a_private_file(student, head):

@@ -133,6 +133,12 @@ def dates(**changes: str) -> dict[str, str]:
     }
 
 
+def next_summer(**changes: str) -> dict[str, str]:
+    """The same window, for the summer after that one."""
+    year = int(dates()["period"].partition("/")[0]) + 1
+    return dates(**{"period": f"{year}/3", "valid_until": day(545).isoformat(), **changes})
+
+
 def rules(code: str = "AIDS", **changes: str) -> dict[str, str]:
     """The conditions as the page would post them, unchanged."""
     typed: dict[str, str] = {}

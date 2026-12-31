@@ -86,7 +86,7 @@ _FILES: Mapping[str, Words] = {
         "The paper round it could not be removed. Photograph it on plain white paper.",
         "تعذّرت إزالة الخلفية. المطلوب صورة على ورق أبيض خالٍ.",
     ),
-    "PAPER_NOT_A4": ("The picture is not a whole A4 page.", "الصورة ليست صفحة A4 كاملة."),
+    "PAPER_NOT_A4": ("This is not a whole A4 page.", "هذه ليست صفحة A4 كاملة."),
     "PAPER_UNREADABLE": ("This file could not be opened.", "تعذّر فتح هذا الملف."),
     "PAPER_NO_ROOM": (
         "The paper leaves less than {least_mm} mm for the letter.",
@@ -262,7 +262,7 @@ SHARED: Mapping[str, Words] = {
         "رمز التحقق موجود أسفل الخطاب.",
     ),
     "check_code": ("Check code", "رمز التحقق"),
-    "check_go": ("Check", "تحقق"),
+    "check_go": ("Check", "التحقق"),
     "check_again": ("Check another letter", "التحقق من خطاب آخر"),
     "check_GENUINE": ("This letter is genuine", "الخطاب صحيح وساري"),
     "check_GENUINE_more": (

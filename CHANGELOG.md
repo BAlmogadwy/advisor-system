@@ -18,14 +18,16 @@ until its head switches it on. Migration `0106` adds tables only.
   than the portal, or an exception is needed, the student says so and still sends the request.
 - **The training committee approves with one press** (#NNN). The list opens at what waits, and the
   next request opens by itself. Several letters can be approved together after one look at their
-  names. A name is put right on the spot, or the request goes back with a reason. The head sees
-  everything, decides on exceptions and can withdraw a letter.
+  names. A name is put right on the spot, or the request goes back with a reason. What came back
+  can be finished after the last day too. The head sees everything, decides on exceptions and can
+  withdraw a letter.
 - **The signed letter is a PDF at once** (#NNN), with the number, both calendars, the signature, the
   stamp and a QR. At `/check/` anybody who holds it sees whether it counts, without an account.
 - **Each department has its own settings** (#NNN): the summer and its dates, the conditions, the
   words of the letter, the signature and the paper. Nearly everything is filled in already, and the
-  page shows the letter and the student's page as they will look. The head switches the service on
-  or off, and so can the vice dean.
+  page shows the letter and the student's page as they will look. A text that would not fit on
+  every student's letter is refused at once. The head switches the service on or off, and so can
+  the vice dean.
 - **What the next services need is there once** (#NNN): requests, letters, signatures, the menu
   lines and the words, in `core/services/extensions` (ADR-030).
 

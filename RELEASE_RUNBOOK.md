@@ -495,8 +495,9 @@ PUBLIC_SITE_URL=https://<the public address>
   still be checked: `/check/` stays as long as there is one.
 - **A rollback to a release before migration 0106** takes the check page away, so a company that
   scans a letter finds nothing. Go back that far only when no letter is out, or repair forward.
-- **A letter that was only a test** is withdrawn on its page, never deleted. `import_release_seed`
-  refuses a database that holds a letter.
+- **A letter that was only a test** is withdrawn on its page, never deleted.
+- **`import_release_seed` refuses a database that holds anything of these services**: a letter, a
+  request, a signature, a paper or the settings of a department. Publish with the student delta.
 
 ### Disk and pruning
 

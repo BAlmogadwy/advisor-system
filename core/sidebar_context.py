@@ -128,19 +128,22 @@ def _student_services(
     request: HttpRequest, is_student: bool, student_id: object
 ) -> dict[str, object]:
     """The links of the student services with what waits behind each: a student's own, or the lists
-    a member of staff may open. They go by the roles alone, also while the older rules decide."""
+    a member of staff may open. Those pages go by the roles alone: while the older rules decide,
+    only the superuser gets in, and only the superuser sees the links."""
     # Imported here, like the counts below: every page draws the sidebar.
     from core.services.extensions import menu as services
 
     language = "ar" if is_arabic(request) else "en"
+    links: list[dict[str, object]] = []
     may_set = False
     try:
         if is_student:
             links = services.of_student(int(str(student_id)), language) if student_id else []
         else:
             access = access_of(request.user)
-            links = services.of_staff(access, language)
-            may_set = access.has(EXTENSIONS_VIEW)
+            if enabled() or access.is_superuser:
+                links = services.of_staff(access, language)
+                may_set = access.has(EXTENSIONS_VIEW)
     except Exception:  # noqa: BLE001 - a link of the menu must never break the page
         logger.exception("student services: the links of the menu failed")
         links = []
