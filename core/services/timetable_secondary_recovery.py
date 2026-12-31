@@ -37,8 +37,14 @@ from core.services.timetable_constraints import (
 from core.services.timetable_exact_rooming import ExactRoomingError
 from core.services.timetable_flags import (
     is_gap_regular_students_only_enabled,
+    is_of_several_departments,
     is_section_day_spread_enabled,
 )
+from core.services.timetable_late_class_moves import (
+    earlier_places_first,
+    move_late_classes_earlier,
+)
+from core.services.timetable_late_classes import avoiding_late_classes
 from core.services.timetable_local_search_v2 import (
     generate_all_repattern_moves,
     generate_swap_moves,
@@ -178,6 +184,10 @@ def recover_secondary_quality(
     checked between trials; callers must also bound their room oracle's solve.
     A prior-run room target prioritizes congestion recovery until that floor is
     reached; it never relaxes teacher, seating or room nonregression guards.
+
+    In a timetable that avoids late classes a room at an earlier hour is taken before one at
+    a late hour, and what then starts late is moved once more, by the same guards
+    (``timetable_late_class_moves``).
     """
     started = time.monotonic()
     regular_gap_only = is_gap_regular_students_only_enabled()
@@ -211,6 +221,9 @@ def recover_secondary_quality(
     baseline_room = int(room_current["unassigned_count"])
     baseline_soft = soft_unresolved_count(current)
     baseline_teachers = instructor_schedule_metrics(sections.values(), section_instructor_ids)
+    avoiding = avoiding_late_classes()
+    # The many sections of several departments leave no evaluations for a dearer order.
+    several = is_of_several_departments(sections.values())
     locked = set(locked_section_ids or ()) | {
         sid for sid, section in sections.items() if section.delivery_is_online or section.is_online
     }
@@ -293,9 +306,14 @@ def recover_secondary_quality(
                 move.section_id_a,
             )
 
+        in_order = sorted(moves, key=move_priority)
+        if avoiding and not (several and phase == "recovery"):
+            in_order = earlier_places_first(
+                in_order, sections, pattern_catalog, for_a_room=phase == "recovery"
+            )
         best: tuple | None = None
         seen: set[TimetableMove] = set()
-        for move in sorted(moves, key=move_priority):
+        for move in in_order:
             if out_of_budget():
                 stop_reason = budget_stop_reason()
                 break
@@ -420,8 +438,41 @@ def recover_secondary_quality(
 
     budget.work = evaluations + room_evaluations
     budget.finish()
+
+    if avoiding:
+        teachers_now = instructor_schedule_metrics(sections.values(), section_instructor_ids)
+        soft_now, rooms_now = soft_unresolved_count(current), int(room_current["unassigned_count"])
+
+        def keeps(candidate: TimetableEvaluationResult) -> bool:
+            """What every move above keeps and the rule of the optional steps does not: the seats
+            in general courses, also for one that counts more; the days and idle minutes of each
+            teacher; the rooms as they are given out."""
+            teachers = instructor_schedule_metrics(sections.values(), section_instructor_ids)
+            if soft_unresolved_count(candidate) > soft_now or instructor_schedule_regressions(
+                teachers_now, teachers
+            ):
+                return False
+            try:
+                return int(room_evaluator(list(sections.values()))["unassigned_count"]) <= rooms_now
+            except ExactRoomingError:
+                return False
+
+        earlier = move_late_classes_earlier(
+            sections_by_id=sections,
+            pattern_catalog=pattern_catalog,
+            student_profiles=student_profiles,
+            course_rigidity=course_rigidity,
+            section_instructor_ids=section_instructor_ids,
+            locked_section_ids=locked,
+            course_tiers=course_tiers,
+            availability=instructor_availability,
+            keeps=keeps,
+        )
+        if earlier is not None:
+            current, room_current = earlier, room_evaluator(list(sections.values()))
+
     report = {
-        "applied": bool(accepted),
+        "applied": current is not current_eval,
         "accepted_moves": accepted,
         "soft_unresolved_before": baseline_soft,
         "soft_unresolved_after": soft_unresolved_count(current),

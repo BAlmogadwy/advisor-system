@@ -984,7 +984,8 @@ TIMETABLE_DEPARTMENT_SECTIONS = os.getenv("TIMETABLE_DEPARTMENT_SECTIONS", "fals
 # timetable also charges for the distance between the two sections of one teacher. Needs the
 # switch above.
 # Default OFF: Generate and Optimise byte for byte as before. On, too, for a timetable of one
-# department.
+# department, unless its staff ticked "Avoid late classes" (docs/TIMETABLE-CONSTRAINTS.md §2.5):
+# its week is planned group by group as well.
 TIMETABLE_GROUP_WEEK = os.getenv("TIMETABLE_GROUP_WEEK", "false").lower() in (
     "1",
     "true",

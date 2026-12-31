@@ -3679,6 +3679,24 @@ html body .ux-dialog-body:focus-visible { outline-offset: -2px !important; box-s
   .ux-choice:focus-within { outline: 2px solid CanvasText; outline-offset: 2px; }
 }
 
+/* ── Info: what a name means, behind a sign beside it (ux-controls.js) ── */
+.ux-info {
+  display: inline-grid; place-items: center; flex: none; inline-size: 26px; block-size: 26px; margin: 0; padding: 0;
+  border: 0; border-radius: 50%; background: none; color: var(--t3); cursor: help;
+}
+.ux-info > svg { pointer-events: none; }
+.ux-info:is(:hover, :focus-visible) { background: var(--brand-soft); color: var(--text-brand); }
+.ux-info:focus-visible { outline: 2px solid var(--text-brand); }
+.ux-info-words {
+  position: fixed; z-index: calc(var(--z-modal) + 1); box-sizing: border-box; inline-size: max-content; max-inline-size: min(300px, 100vw - 16px);
+  padding: 8px 12px; border: 1px solid var(--sb-tip-edge); border-radius: var(--radius-sm); background: var(--sb-tip-bg); color: var(--sb-tip-ink);
+  box-shadow: var(--shadow-lift); font-size: var(--text-sm); line-height: 1.5;
+}
+.ux-info-words[hidden] { display: none; }
+.ux-info-words:lang(ar) { line-height: 1.7; }
+@media (max-width: 768px), (pointer: coarse) { .ux-info { inline-size: 44px; block-size: 44px; } }
+@media print { .ux-info, .ux-info-words { display: none; } }
+
 /* ── Job card: a long-running job, floating at the window's end edge ─
    Fixed, so nothing in the page moves when it appears (a banner would push the
    board down mid-drag). Holds the job's status, its fields and its Cancel. */

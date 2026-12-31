@@ -1144,6 +1144,7 @@ function generateDialogValues() {
     section: (document.querySelector('input[name="twGenSection"]:checked')?.value || '').toUpperCase(),
     engine: document.querySelector('input[name="twGenEngine"]:checked')?.value || 'classic',
     slots: TW.generateTimes?.values() || null,
+    avoidLate: Boolean($('twGenAvoidLate')?.checked),
   };
 }
 /* ── Generate: the new draft's class times ──
@@ -1160,10 +1161,11 @@ function generateDefaultSlots() {
 }
 /* What will be generated, said beside the button. */
 function drawGenerateSummary() {
-  const { programs, section } = generateDialogValues();
+  const { programs, section, avoidLate } = generateDialogValues();
   const side = document.querySelector(`input[name="twGenSection"][value="${section}"]`)?.closest('label')?.textContent.trim();
   const what = programs.length ? isolatedText(programs.join(' + ')) : (IS_AR ? 'اختر برنامجاً' : 'Choose a programme');
-  setText($('twGenSummary'), [what, side, TW.generateTimes?.name()].filter(Boolean).join(' · '));
+  const late = avoidLate && $('twGenAvoidLateName')?.textContent;
+  setText($('twGenSummary'), [what, side, TW.generateTimes?.name(), late].filter(Boolean).join(' · '));
 }
 function generateDialogError(message) {
   const error = $('twGenError');
@@ -1174,7 +1176,7 @@ function generateDialogError(message) {
 /* The new engine builds one section (M or F) at a time: "Both" is not offered
    with it, rather than refused after the click. Nor are other class times: it
    builds on its own fixed grid. The note says so as it appears (a status line,
-   empty with the current generator). */
+   empty with the current generator). Nor can it avoid late classes. */
 function syncGenerateDialog() {
   const engine = document.querySelector('input[name="twGenEngine"]:checked')?.value || 'classic';
   const scheduler = engine === 'scheduler';
@@ -1185,6 +1187,11 @@ function syncGenerateDialog() {
       const male = document.querySelector('input[name="twGenSection"][value="M"]');
       if (male) male.checked = true;
     }
+  }
+  const late = $('twGenAvoidLate');
+  if (late) {
+    late.disabled = scheduler;
+    if (scheduler) late.checked = false;
   }
   const note = $('twGenSlotsEngineNote');
   if (note) setText(note, scheduler ? note.dataset.message || '' : '');
@@ -1215,6 +1222,8 @@ function openGenerateDialog() {
     const first = document.querySelector('input[name="twGenSection"]');
     if (first) first.checked = true;
   }
+  // Never from its late classes: they are avoided only where somebody ticks it.
+  if ($('twGenAvoidLate')) $('twGenAvoidLate').checked = false;
   // And its class times, when they are its own.
   TW.generateTimes?.open(TW.scenario ? { slot_config: scenarioLectureSlots(), lab_slot_config: scenarioLabSlots() } : null);
   syncGenerateDialog();
@@ -1330,6 +1339,7 @@ async function runGenerate(engine = 'classic', request = {}) {
         // Class times other than the defaults: the draft is created with
         // them, so its first build uses them.
         ...(request.slots ? { slot_config: request.slots.slot_config, lab_slot_config: request.slots.lab_slot_config } : {}),
+        ...(request.avoidLate ? { avoid_late_classes: true } : {}),
       }),
       _onError: body => {
         const words = window.TimetableGenerateTimes?.refusalText(body?.error);
@@ -1418,7 +1428,7 @@ async function runGenerate(engine = 'classic', request = {}) {
         else {
           const report = await twFetch(`/planner-jobs/${data.build_job_id}/result/`);
           if (report?.result) {
-            $('twGenStatus').innerHTML = renderRunSeed(report.result) + renderInstructorOutcome(report.result);
+            sayBuilt(report.result);
           }
         }
       } else {
@@ -1437,7 +1447,7 @@ async function runGenerate(engine = 'classic', request = {}) {
         $('twGenStatus').textContent = schedulerOutcomeText(data.build_summary);
         (data.build_summary.warnings || []).forEach(warning => notify.warning(serverSaid(warning)));
       } else {
-        $('twGenStatus').innerHTML = renderRunSeed(data.build_summary) + renderInstructorOutcome(data.build_summary);
+        sayBuilt(data.build_summary);
       }
       notify.success(IS_AR ? 'تم التوليد والبناء' : 'Generated + built');
     } else {
@@ -1450,6 +1460,13 @@ async function runGenerate(engine = 'classic', request = {}) {
   } finally {
     finishWorkspaceOperation(token);
   }
+}
+
+/* What the first build of a new draft came to, in the page's status line. */
+function sayBuilt(result) {
+  const late = RESULT_WORDS.late(result);
+  $('twGenStatus').innerHTML = renderRunSeed(result) + renderInstructorOutcome(result)
+    + String(safeHtml`${late && safeHtml`<div>${late}</div>`}`);
 }
 
 /* debounce() now in shared-utils.js */
@@ -10325,7 +10342,7 @@ async function runOptimiseV2(mode = 'current') {
     if (o.own_times_put_back > 0) {
       body += String(safeHtml`<p class="mb-2">${window.TimetableOwnTime?.WORDS.afterRun(o.own_times_put_back)}</p>`);
     }
-    body += String(safeHtml`${(window.TimetableDepartments?.weekSaid(o, IS_AR) || []).map(said => safeHtml`<p class="mb-2">${said}</p>`)}`);
+    body += String(safeHtml`${[...(window.TimetableDepartments?.weekSaid(o, IS_AR) || []), RESULT_WORDS.late(o)].filter(Boolean).map(said => safeHtml`<p class="mb-2">${said}</p>`)}`);
     if (o.safety_blocked) {
       body += `<div style="padding:10px;margin-bottom:10px;color:var(--danger)">${IS_AR ? 'لم تُطبق النتيجة: أعيد الجدول لحماية التسجيل والقيود وأيام المدرسين.' : 'Result not applied: the board was restored to protect enrolment, hard constraints and instructor days.'}</div>`;
     }
@@ -10416,7 +10433,7 @@ async function runOptimiseV2(mode = 'current') {
     if (o.mode === 'current' && o.baseline_score) {
       const bs = decodeScore(o.baseline_score);
       const fs = decodeScore(o.final_score);
-      const gotBetter = !o.safety_blocked && (instructorScheduleImproved(o) || secondaryRecoveryImproved(o) || fs.unresolved < bs.unresolved || fs.clashes < bs.clashes || fs.gap < bs.gap);
+      const gotBetter = !o.safety_blocked && (instructorScheduleImproved(o) || secondaryRecoveryImproved(o) || RESULT_WORDS.fewerLate(o) || fs.unresolved < bs.unresolved || fs.clashes < bs.clashes || fs.gap < bs.gap);
       if (gotBetter) {
         body += `<div class="fs-md mb-2" style="padding:8px 10px; border-radius:var(--radius-sm); background:rgba(10,142,110,.1); border:1px solid rgba(10,142,110,.2)">`;
         body += `<div class="fw-bold text-teal" style="margin-bottom:4px">&#x2714; ${IS_AR ? 'تم التحسين' : 'Board Improved'}</div>`;

@@ -10031,6 +10031,11 @@ async function openGenerateModal() {
         <select id="twsGenStrategy">
           <option value="compact">${IS_AR ? 'المولد الحالي: مقارنة 7 استراتيجيات' : 'Classic: compare 7 strategies'}</option>
         </select></div>
+      <div class="full tws-gen-wish"><label for="twsGenAvoidLate"><input id="twsGenAvoidLate" type="checkbox" class="elec-chk" aria-describedby="twsGenAvoidLateMeans">${IS_AR ? 'تجنّب الأوقات المتأخرة' : 'Avoid late classes'}</label>
+        <button type="button" class="ux-info" aria-label="${IS_AR ? 'معنى «تجنّب الأوقات المتأخرة»' : 'What “Avoid late classes” means'}" aria-describedby="twsGenAvoidLateMeans"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 8h.01"/></svg></button>
+        <span id="twsGenAvoidLateMeans" hidden>${IS_AR
+          ? 'لقاءات أقل تبدأ الساعة <bdi dir="ltr">15:45</bdi> أو بعدها. ويبقى بعضها إن كان طلاب سيفقدون مقاعدهم أو لم تتوفر قاعة في وقت أبكر. وقد يطول انتظار الطلاب قليلاً بين اللقاءات.'
+          : 'Fewer classes start at 15:45 or later. Some still do, where students would lose a seat or no room is free earlier. Students may wait a little longer between classes.'}</span></div>
       <div class="hint">${esc(sectionHint)}</div>
       <div id="twsGenStatus" class="full" style="color:var(--t4);font-size:var(--text-xs);min-height:16px"></div>
     </div>
@@ -10049,6 +10054,7 @@ async function openGenerateModal() {
         const section = (document.getElementById('twsGenSection').value.trim().toUpperCase() || null);
         const strategy = document.getElementById('twsGenStrategy').value;
         const engine = document.getElementById('twsGenEngine').value;
+        const wish = document.getElementById('twsGenAvoidLate').checked ? { avoid_late_classes: true } : {};
         if (!year || !semester || !program) {
           notify.error(IS_AR ? 'أدخل السنة، الفصل، والبرنامج' : 'Enter year, semester, and program');
           return false;
@@ -10061,7 +10067,7 @@ async function openGenerateModal() {
         const data = await api('/ops/tw/generate-workspace/', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ year, semester, program, section, strategy, engine, defer_build: true }),
+          body: JSON.stringify({ year, semester, program, section, strategy, engine, defer_build: true, ...wish }),
         }, message => { generateError = message; });
         if (!data) {
           submitBtn.disabled = false;
@@ -10114,6 +10120,12 @@ async function openGenerateModal() {
         }
       } },
     ],
+  });
+  // The new engine cannot avoid late classes: with it the tick is off and out of reach.
+  const engineChoice = $('twsGenEngine'), late = $('twsGenAvoidLate');
+  engineChoice.addEventListener('change', () => {
+    late.disabled = engineChoice.value === 'scheduler';
+    if (late.disabled) late.checked = false;
   });
 }
 
@@ -11936,7 +11948,7 @@ function showOptimiseResults(o, mode) {
       && o.baseline_score.length >= 5 && o.final_score.length >= 5) {
     const bs = decodeScore(o.baseline_score), fs = decodeScore(o.final_score);
     const improved = !safetyBlocked && (
-      instructorScheduleImproved(o) || secondaryRecoveryImproved(o) || fs.unresolved < bs.unresolved || fs.clashes < bs.clashes || fs.gap < bs.gap || crossPrimaryDelta > 0
+      instructorScheduleImproved(o) || secondaryRecoveryImproved(o) || RESULT_WORDS.fewerLate(o) || fs.unresolved < bs.unresolved || fs.clashes < bs.clashes || fs.gap < bs.gap || crossPrimaryDelta > 0
     );
     const safeToLocale = v => (typeof v === 'number' ? v.toLocaleString('en-US') : String(v ?? '—'));
     diffBlock = safetyBlocked
@@ -11973,7 +11985,7 @@ function showOptimiseResults(o, mode) {
   const putBack = Number(o.own_times_put_back) || 0;
   const body = `
     ${safeHtml`${putBack > 0 && safeHtml`<p>${window.TimetableOwnTime?.WORDS.afterRun(putBack)}</p>`}`}
-    ${safeHtml`${(window.TimetableDepartments?.weekSaid(o, IS_AR) || []).map(said => safeHtml`<p>${said}</p>`)}`}
+    ${safeHtml`${[...(window.TimetableDepartments?.weekSaid(o, IS_AR) || []), RESULT_WORDS.late(o)].filter(Boolean).map(said => safeHtml`<p>${said}</p>`)}`}
     ${renderRunSeed(o)}${renderInstructorOutcome(o)}${renderSecondaryRecoveryOutcome(o)}
     <div style="display:grid;grid-template-columns:repeat(${hasCrossMetric ? 4 : 3},1fr);gap:8px;margin-bottom:14px">
       <div style="padding:12px;border-radius:8px;background:rgba(10,142,110,0.08);text-align:center">

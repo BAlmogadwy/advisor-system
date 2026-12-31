@@ -45,6 +45,10 @@
           each a native radio: Home, End, PageUp and PageDown (10 rows) on top
           of the native arrows; Enter submits the form once, only while its
           submit button is on.
+   INFO   `<button type="button" class="ux-info" aria-label="What … means"
+          aria-describedby="ID">` with its icon, beside a name, and
+          `<span id="ID" hidden>` with what the name means: seen on hover, on
+          focus and after a tap (see "Info" below).
 
    Generalised from the Timetable Workspace's own menu script, whose placement
    rules (preferred edge, flip, clamp, phone sheet, re-place on resize) were
@@ -1143,6 +1147,103 @@
     scope.querySelectorAll('.ux-tabs[role="tablist"]').forEach(wireTabs);
     scope.querySelectorAll('.ux-overflow').forEach(wireOverflow);
   }
+
+  // ── Info: what a name means, behind a sign beside it ──────────
+  /* The words are in sight while the mouse or the keyboard is on the sign, and
+     after a tap on it (the next tap puts them away). The mouse may go on to
+     them. Escape puts them away and does nothing else: a dialog around them
+     stays open.
+     What is seen is a copy, at the end of the body or of the open dialog the
+     sign is in: anywhere else an edge would cut it off, or the dialog would
+     cover it. `quiet` is the sign whose words Escape put away while the mouse
+     was on it; `again`, that a finger pressed the sign whose words are in sight;
+     `leaving`, the moment the mouse has to go from the sign to its words. */
+  const info = { sign: null, words: null, quiet: null, again: false, leaving: 0, place: '' };
+  const signAt = event => (event.target.closest ? event.target.closest('.ux-info') : null);
+  const onInfoWords = event => Boolean(info.words) && info.words.contains(event.target);
+
+  function placeInfo() {
+    const at = info.sign.getBoundingClientRect();
+    const own = info.words.getBoundingClientRect();
+    const over = at.top - own.height - 4;
+    const last = document.documentElement.clientWidth - own.width - 8;
+    info.words.style.left = `${Math.max(8, Math.min(at.left + (at.width - own.width) / 2, last))}px`;
+    info.words.style.top = `${over < 8 ? at.bottom + 4 : over}px`;
+  }
+  function stayInfo() {
+    clearTimeout(info.leaving);
+    info.leaving = 0;
+  }
+  function showInfo(sign) {
+    stayInfo();
+    info.quiet = null;
+    const meant = info.sign === sign ? null : document.getElementById(sign.getAttribute('aria-describedby'));
+    if (!meant) return;
+    if (!info.words) {
+      info.words = document.createElement('div');
+      info.words.className = 'ux-info-words';
+      info.words.setAttribute('role', 'tooltip');
+    }
+    info.words.replaceChildren(...meant.cloneNode(true).childNodes);
+    (sign.closest('dialog[open]') || document.body).append(info.words);
+    info.words.hidden = false;
+    info.sign = sign;
+    placeInfo();
+  }
+  function hideInfo() {
+    stayInfo();
+    info.sign = null;
+    if (info.words) info.words.hidden = true;
+  }
+  // The keyboard still on the sign keeps its words in sight.
+  function leaveInfo() {
+    info.quiet = null;
+    if (info.sign && info.sign !== document.activeElement && !info.leaving) info.leaving = setTimeout(hideInfo, 200);
+  }
+  // The page moved under them.
+  function followInfo() {
+    if (!info.sign) return;
+    const at = info.sign.getBoundingClientRect();
+    if (at.width && at.bottom > 0 && at.top < window.innerHeight) placeInfo(); else hideInfo();
+  }
+
+  // A mouse that moves, and not a page that moves under one at rest: Safari tells of both.
+  const infoPlaceOf = event => `${event.clientX} ${event.clientY}`;
+  document.addEventListener('pointermove', event => {
+    if (event.pointerType === 'touch' || infoPlaceOf(event) === info.place) return;
+    info.place = infoPlaceOf(event);
+    const sign = signAt(event);
+    if (sign) { if (sign !== info.quiet) showInfo(sign); } else if (onInfoWords(event)) stayInfo(); else leaveInfo();
+  }, { passive: true });
+  document.documentElement.addEventListener('pointerleave', leaveInfo);
+  document.addEventListener('pointerdown', event => {
+    info.place = infoPlaceOf(event);
+    const sign = signAt(event);
+    info.again = event.pointerType === 'touch' && sign !== null && sign === info.sign;
+    if (!sign && !onInfoWords(event)) hideInfo();
+  });
+  document.addEventListener('click', event => {
+    const sign = signAt(event);
+    if (!sign) return;
+    if (info.again) hideInfo(); else showInfo(sign);
+    info.again = false;
+  });
+  document.addEventListener('focusin', event => {
+    const sign = signAt(event);
+    if (sign && sign.matches(':focus-visible')) showInfo(sign);
+  });
+  document.addEventListener('focusout', event => { if (info.sign && signAt(event) === info.sign) hideInfo(); });
+  document.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || !info.sign) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    const { sign } = info;
+    hideInfo();
+    info.quiet = sign;
+  }, true);
+  document.addEventListener('close', hideInfo, true);
+  document.addEventListener('scroll', followInfo, { capture: true, passive: true });
+  window.addEventListener('resize', followInfo);
 
   // ── Press: Safari gives a pressed control the focus ──────────────────
   /* Every other browser focuses a button, a tick box, a radio or a <summary>

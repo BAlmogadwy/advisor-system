@@ -437,6 +437,7 @@ const SERVER_SAID_AR = {
     'لا يمكن إعادة بناء هذا السيناريو: بعض شعبه موضوعة في سيناريو آخر أيضاً. حدّد أولاً أي سيناريو يملك هذه الشعب المشتركة.',
   'The new scheduler engine builds on its own fixed grid: custom time slots need the current generator.': 'للمحرك الجديد أوقاته الثابتة؛ استخدم المولّد الحالي مع الأوقات المخصصة.',
   'The new scheduler engine does not know which sections of a course may be at the same time: use the current generator.': 'لا يعرف المحرك الجديد أي شعب المقرر يجوز أن تكون في وقت واحد: استخدم المولّد الحالي.',
+  'The new scheduler engine cannot avoid late classes: use the current generator.': 'لا يتجنّب المحرك الجديد الأوقات المتأخرة: استخدم المولّد الحالي.',
   "Choose M or F for the scheduler's single-gender timetable.": `اختر ${ltrIsolate('M')} أو ${ltrIsolate('F')}؛ جدول المحرك الجديد لشطر واحد.`,
   'Scheduler requires 1-8 runs, positive finite search/confirmation budgets, and clash_tolerance between 0 and 1.': 'إعدادات المحرك الجديد غير صالحة.',
   'This scenario has no columns to block': 'لا أعمدة أوقات في هذا السيناريو لحجبها', 'start must be a column start of this scenario': 'الوقت ليس بداية عمود في هذا السيناريو',
@@ -661,6 +662,12 @@ const serverSaid = text => (IS_AR ? serverArabic(text) || saidName(String(text ?
    it came, and who shows it sets it apart. */
 const refusalSaid = text => (IS_AR && text && serverArabic(text)) || text;
 
+/* The late classes a run counted in a timetable that avoids them, or null. A result that was
+   not applied says nothing of the timetable. */
+const lateClasses = result => {
+  const left = result?.safety_blocked ? null : result?.quality_score?.late_classes;
+  return Number.isFinite(left) ? left : null;
+};
 /* The window with the results of a run. The tables read from the other side in
    Arabic; the English words stay as they were. */
 const RESULT_WORDS = {
@@ -706,6 +713,15 @@ const RESULT_WORDS = {
   stillStudents: IS_AR ? 'ما زالت مقررات بعض الطلاب قد تتداخل، وعددهم' : 'Students with potential course-demand overlaps remain',
   stillBoards: IS_AR ? 'بقيت تداخلات عبر اللوحات، وعددها' : 'Cross-board overlaps remain',
   stillHelp: IS_AR ? 'لتقليل العدد استخدم الحل الموجَّه أو «إعادة بناء كاملة».' : 'Use guided fixes or Full rebuild to target this metric.',
+  // How many classes start late in a timetable that avoids them, and how many did before the
+  // run; nothing for every other timetable.
+  late(result) {
+    const left = lateClasses(result), before = result?.baseline_late_classes;
+    if (left === null) return '';
+    const were = Number.isFinite(before) && before !== left ? `${before} ${RESULT_WORDS.arrow} ` : '';
+    return `${IS_AR ? 'لقاءات في أوقات متأخرة' : 'Late classes'}: ${were}${left}`;
+  },
+  fewerLate: result => lateClasses(result) !== null && lateClasses(result) < result.baseline_late_classes,
   // A way to build ("compact_0"), and a part of the timetable's quality ("weak_slot")
   way: id => serverSaid(String(id || '').replace(/_\d+$/, '')),
   // A section's key ("CS112::PROGRAMMING_I_S2") is said by its code on the Arabic page.

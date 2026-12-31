@@ -251,6 +251,7 @@ def generate_workspace_scenario(
     run_autoplace: bool = True,
     slot_config: list[dict] | None = None,
     lab_slot_config: list[dict] | None = None,
+    avoid_late_classes: bool = False,
 ) -> dict:
     """Create a fully scaffolded timetable workspace scenario end-to-end.
 
@@ -275,6 +276,8 @@ def generate_workspace_scenario(
         course_overrides: Optional dict mapping course codes to explicit
             section counts, bypassing the demand-based computation.
         created_by: Username or identifier stored on the scenario record.
+        avoid_late_classes: Kept with the scenario, for every run on it
+            (``core.services.timetable_late_classes``).
 
     Returns:
         A dict containing:
@@ -670,6 +673,7 @@ def generate_workspace_scenario(
         # without parsing the scenario name. Only M/F are valid gender values.
         gender=(section if section in ("M", "F") else ""),
         programs=programs,
+        avoid_late_classes=avoid_late_classes,
     )
 
     # Create one DeliveryBoard per active term level.  "Active" means

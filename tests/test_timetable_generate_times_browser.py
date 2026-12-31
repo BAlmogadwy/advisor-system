@@ -11,6 +11,10 @@ buttons stay in view, and no two blocks of the day picture cover each other.
 
 GT2 (the keyboard alone, against the real server): new times are named, changed and saved;
 after a reload they are in the list, and choosing them draws them.
+
+GT4 (the mouse, a finger and the keyboard): "Avoid late classes" is off, a press on its name ticks
+it, the line beside the button says so, and the next draft starts without it. What it means stands
+behind the sign beside it.
 """
 
 from __future__ import annotations
@@ -22,6 +26,7 @@ pytest.importorskip("playwright.sync_api")
 from django.contrib.staticfiles.testing import StaticLiveServerTestCase  # noqa: E402
 
 from core.models import TimeSlotTemplate  # noqa: E402
+from tests.info_sign_support import ask_the_sign  # noqa: E402
 from tests.live_server_idle import live_server_paused  # noqa: E402
 from tests.test_timetable_workspace_frame_browser import CONTRAST  # noqa: E402
 from tests.timetable_workspace_browser_support import WorkspaceBrowserMixin  # noqa: E402
@@ -35,6 +40,7 @@ CHOOSING = [
     ".gen-link",
     ".gen-block",
     ".gen-hint",
+    ".gen-wish > label",
     "#twGenSummary",
     "#twGenDayName",
     "#twGenerateDialog .ux-dialog-sub",
@@ -95,8 +101,8 @@ class GenerateTimesBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase)
             created_by="huda",
         )
 
-    def _dialog(self, *view):
-        page, sent, errors = self._load(*view)
+    def _dialog(self, *view, **more):
+        page, sent, errors = self._load(*view, **more)
         page.click("#twNewMenu")
         page.click("#twGenerate")
         page.wait_for_function("document.querySelectorAll('.gen-set').length === 4")
@@ -186,6 +192,34 @@ class GenerateTimesBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase)
         held[0].fulfill(status=500, body="{}")
         page.wait_for_function("!document.getElementById('twGenEdit').inert")
         self.assertEqual(page.input_value("#twGenTimesName"), "Mine")
+
+    def test_gt4_late_classes_are_avoided_by_a_tick_and_its_sign_says_what_that_means(self) -> None:
+        problems: dict[str, list] = {}
+        for language, theme, view, touch in (
+            ("en", "light", VIEWS[0], False),
+            ("ar", "dark", VIEWS[1], False),
+            ("en", "dark", VIEWS[2], True),
+            ("ar", "light", VIEWS[2], True),
+        ):
+            page, sent, errors = self._dialog(language, theme, *view, touch=touch)
+            tick, name = page.locator("#twGenAvoidLate"), page.locator("#twGenAvoidLateName")
+            summary, said = page.locator("#twGenSummary"), name.inner_text()
+            self.assertFalse(tick.is_checked())
+            self.assertNotIn(said, summary.inner_text())
+            sign = page.locator("#twGenerateDialog .ux-info")
+            sign.click()
+            self.assertFalse(tick.is_checked(), "the sign is no part of the tick's name")
+            name.click()
+            self.assertTrue(tick.is_checked())
+            self.assertIn(said, summary.inner_text())
+            is_open = "document.getElementById('twGenerateDialog').open"
+            if found := [*ask_the_sign(page, sign, tick, is_open), *sent, *errors]:
+                problems[f"{language} {theme} {view[0]}"] = found
+            page.click("#twNewMenu")
+            page.click("#twGenerate")
+            self.assertFalse(tick.is_checked(), "off for the next draft")
+            page.context.close()
+        self.assertEqual(problems, {})
 
     def test_gt2_times_saved_by_the_keyboard_are_there_the_next_time(self) -> None:
         page, sent, errors = self._dialog("ar", "light", 1440, 900)

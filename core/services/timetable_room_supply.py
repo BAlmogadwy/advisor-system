@@ -111,11 +111,14 @@ _IN_FORCE: ContextVar[RoomSupply | None] = ContextVar("room_supply", default=Non
 @contextmanager
 def room_supply_scope(scenario_id: int) -> Iterator[None]:
     """Inside, the evaluations count the rooms of ``scenario_id``. Without the switch
-    (``is_group_week_active``) or without any known room they count nothing."""
+    (``is_group_week_active``) or without any known room they count nothing. A timetable that
+    avoids late classes has its rooms here without the switch too: the step that moves those
+    classes asks for them (``timetable_late_class_moves``)."""
     from core.services.timetable_flags import is_group_week_active
+    from core.services.timetable_late_classes import avoiding_late_classes
 
     supply = None
-    if is_group_week_active():
+    if is_group_week_active() or avoiding_late_classes():
         from core.models import TimetableScenario
 
         rooms = rooms_by_kind(TimetableScenario.objects.get(pk=scenario_id))

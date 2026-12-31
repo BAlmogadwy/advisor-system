@@ -17,7 +17,7 @@ function harness(name, arabic = false) {
   const source = sources[name];
   const elements = new Map();
   const $ = id => {
-    if (!elements.has(id)) elements.set(id, { value: '', innerHTML: '', textContent: '', style: {}, classList: { add: () => {}, remove: () => {}, toggle: () => {}, contains: () => false }, appendChild: () => {}, querySelector: () => null });
+    if (!elements.has(id)) elements.set(id, { value: '', innerHTML: '', textContent: '', style: {}, addEventListener: () => {}, classList: { add: () => {}, remove: () => {}, toggle: () => {}, contains: () => false }, appendChild: () => {}, querySelector: () => null });
     return elements.get(id);
   };
   const dialogs = [], notices = { error: [], success: [], warning: [] };
@@ -164,6 +164,62 @@ for (const name of Object.keys(sources)) {
     assert.match(h.dialogs[0].body, /Result not applied/);
     assert.doesNotMatch(h.dialogs[0].body, /Board [Ii]mproved/);
   });
+}
+
+/* A timetable that avoids late classes: each run says how many are left. */
+const LATE = [/Late classes: 7/, /لقاءات في أوقات متأخرة: 7/], NONE_LATE = [/Late classes: 0/, /لقاءات في أوقات متأخرة: 0/], ANY_LATE = /Late classes|أوقات متأخرة/;
+const RUN = { ...result(), quality_score: { late_classes: 7 } };
+/* What the window with the results of Optimise says. */
+async function shownAfter(name, arabic, outcome) {
+  const h = harness(name, arabic);
+  if (name.endsWith('-split.js')) h.context.showOptimiseResults(outcome, 'current');
+  else {
+    h.context.runOptimiseRequest = async () => ({ ok: true, optimisation: outcome });
+    await h.context.runOptimiseV2('current');
+  }
+  assert.deepEqual(h.notices.error, []);
+  return h.dialogs[0].body;
+}
+for (const name of Object.keys(sources)) for (const [at, language] of ['en', 'ar'].entries()) {
+  test(`${name} ${language} a run says how many late classes are left where they are avoided, and nothing elsewhere`, async () => {
+    const shown = outcome => shownAfter(name, Boolean(at), outcome);
+    assert.match(await shown(RUN), LATE[at]);
+    assert.match(await shown({ ...RUN, quality_score: { late_classes: 0 } }), NONE_LATE[at]);
+    for (const quality_score of [{}, undefined, { late_classes: null }, { late_classes: '7' }]) assert.doesNotMatch(await shown({ ...RUN, quality_score }), ANY_LATE);
+    // The timetable from before the run is back: what was counted is not in it.
+    assert.doesNotMatch(await shown({ ...RUN, safety_blocked: true }), ANY_LATE);
+  });
+  test(`${name} ${language} fewer late classes are an improvement, also when the students wait longer`, async () => {
+    const shown = outcome => shownAfter(name, Boolean(at), outcome);
+    const [better, none] = at ? [/تم التحسين/, /لم يتم العثور على تحسين/] : [/Board improved/i, /No automatic improvement was found/];
+    // Nothing else is better, and the waiting (the fifth number) is worse.
+    const same = { ...result(), instructor_schedule_metric: undefined, baseline_score: [0, 0, 0, 0, 900, 0], final_score: [0, 0, 0, 0, 950, 0] };
+    const moved = await shown({ ...same, baseline_late_classes: 9, quality_score: { late_classes: 7 } });
+    assert.match(moved, at ? /لقاءات في أوقات متأخرة: 9 ← 7/ : /Late classes: 9 → 7/);
+    assert.match(moved, better);
+    for (const before of [7, 6, undefined]) assert.match(await shown({ ...same, baseline_late_classes: before, quality_score: { late_classes: 7 } }), none);
+    // As many as before: one number says it.
+    assert.match(await shown({ ...same, baseline_late_classes: 7, quality_score: { late_classes: 7 } }), LATE[at]);
+    assert.doesNotMatch(await shown({ ...same, safety_blocked: true, baseline_late_classes: 9, quality_score: { late_classes: 7 } }), better);
+  });
+}
+for (const [at, language] of ['en', 'ar'].entries()) {
+  for (const built of ['at once', 'by a job']) {
+    test(`page-timetable-workspace.js ${language} a new draft says how many late classes it has, built ${built}`, async () => {
+      const h = harness('page-timetable-workspace.js', Boolean(at));
+      const job = built === 'by a job';
+      h.context.twFetch = async url => (url === '/ops/tw/generate-workspace/'
+        ? { scenario: { id: 4, name: 'Generated' }, boards: [], ...(job ? { build_job_id: 'job-4' } : { build_job_id: null, build_summary: RUN }) }
+        : { result: RUN });
+      h.context.pollPlannerJob = async () => ({ status: 'succeeded' });
+      h.context.TW.scenarioId = 4;
+      await h.context.runGenerate('classic', GENERATE_REQUEST);
+      assert.match(h.$('twGenStatus').innerHTML, LATE[at]);
+      // Beside what it said before, not in its place.
+      assert.match(h.$('twGenStatus').innerHTML, at ? /3 ← 2/ : /3 → 2/);
+      assert.deepEqual(h.notices.error, []);
+    });
+  }
 }
 
 for (const arabic of [false, true]) {

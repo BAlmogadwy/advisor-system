@@ -420,10 +420,27 @@ def test_gw2c_who_is_in_no_group_has_a_seat_in_the_end() -> None:
     assert (search.groups, len(search.units), search.load) == (2, 40, [40, 40])
 
 
+@pytest.mark.parametrize("late_from", [None, 945], ids=["any hour", "late avoided"])
+def test_gw2d_no_place_is_as_bad_as_two_courses_at_one_time(late_from) -> None:
+    """Who joins later begins where it costs least. Both ways one seat is missing here, and at
+    one time nobody waits."""
+    sections = [
+        make("A", "S1", now=week((0, 0))),
+        make("A", "S2", now=week((0, 4)), limit=0),
+        make("B", "S1", now=week((0, 0))),
+    ]
+    student = people(1, "AB", regular=False, in_groups=False)
+    search = tgw._Search(problem(sections, student, late_from=late_from), Random(1), bool)
+    search.week = list(search.first)
+    search._make_groups()
+    search._take_groups_apart()
+    assert search.sits == [{"A": 0, "B": 2}]
+
+
 # ── GW3: every change is priced exactly ──────────────────────────────────
 
 
-def _busy() -> WeekProblem:
+def _busy(**more) -> WeekProblem:
     """A small week with a little of everything: two departments, teachers with several
     sections, pairs, a lab too few, an online course, a fixed section, short limits."""
     online = tuple(((day, 1050, 1125),) for day in range(5))
@@ -453,11 +470,20 @@ def _busy() -> WeekProblem:
         online_starts=((1050,),),
         rooms={"lab": [15, 12], "lecture": [30, 25, 20]},
         daily_cap=2,
+        **more,
     )
 
 
-def _at_work(stage: str, seed: int = 3) -> tgw._Search:
-    search = tgw._Search(_busy(), Random(seed), lambda _tries: False)
+#: Each stage, and a timetable that avoids late classes: a seat has another price there.
+AT_WORK = pytest.mark.parametrize(
+    ("stage", "more"),
+    [("groups", {}), ("students", {}), ("groups", {"late_from": 945}), ("students", {"late_from": 945})],
+    ids=["groups", "students", "groups, late avoided", "students, late avoided"],
+)  # fmt: skip
+
+
+def _at_work(stage: str, seed: int = 3, **more) -> tgw._Search:
+    search = tgw._Search(_busy(**more), Random(seed), lambda _tries: False)
     search.week = list(search.first)
     search._make_groups()
     if stage == "students":
@@ -521,7 +547,17 @@ def _in_plain_words(search: tgw._Search) -> dict[str, int]:
                 )
                 without_room += max(0, asked - there)
 
-    price = tgw.NO_SEAT * no_seat + sum(map(sum, waited.values())) + tgw.ELSEWHERE * elsewhere
+    price = sum(map(sum, waited.values())) + tgw.ELSEWHERE * elsewhere
+    if given.late_from is None:
+        price += tgw.NO_SEAT * no_seat
+    else:
+        price += tgw.NO_SEAT_AVOIDING_LATE * no_seat
+        price += tgw.LATE_CLASS * sum(
+            start >= given.late_from
+            for one, section in zip(weeks, given.sections, strict=True)
+            for _day, start, _end in one
+            if not section.online
+        )
     every_day = 0
     for teacher in {t for one in given.sections if not one.online for t in one.teachers}:
         classes = [
@@ -582,10 +618,10 @@ def _counts_are_right(search: tgw._Search) -> bool:
     return kept == _counted(search)
 
 
-@pytest.mark.parametrize("stage", ["groups", "students"])
-def test_gw3_the_whole_price_is_the_sum_of_what_is_said(stage) -> None:
+@AT_WORK
+def test_gw3_the_whole_price_is_the_sum_of_what_is_said(stage, more) -> None:
     """At the beginning, in the heat, where nearly everything is wrong, and at the end."""
-    search = _at_work(stage)
+    search = _at_work(stage, **more)
     assert _says(search) == _in_plain_words(search)
     wrong: Counter[str] = Counter()
     for _ in range(80):
@@ -600,9 +636,9 @@ def test_gw3_the_whole_price_is_the_sum_of_what_is_said(stage) -> None:
     assert _says(search) == _in_plain_words(search)
 
 
-@pytest.mark.parametrize("stage", ["groups", "students"])
-def test_gw3a_another_week_costs_what_the_whole_price_changes(stage) -> None:
-    search = _at_work(stage)
+@AT_WORK
+def test_gw3a_another_week_costs_what_the_whole_price_changes(stage, more) -> None:
+    search = _at_work(stage, **more)
     pick = Random(4)
     seen = set()
     for _ in range(400):
@@ -619,11 +655,11 @@ def test_gw3a_another_week_costs_what_the_whole_price_changes(stage) -> None:
     assert _counts_are_right(search)
 
 
-@pytest.mark.parametrize("stage", ["groups", "students"])
-def test_gw3b_another_section_costs_what_the_whole_price_changes(stage, monkeypatch) -> None:
+@AT_WORK
+def test_gw3b_another_section_costs_what_the_whole_price_changes(stage, more, monkeypatch) -> None:
     """The students' turn works its price out inside; a change that costs something shows it
     when it asks for its luck. Here every such change is made."""
-    search = _at_work(stage)
+    search = _at_work(stage, **more)
     asked: list[float] = []
     monkeypatch.setattr(tgw, "math", SimpleNamespace(exp=lambda x: asked.append(-x) or 2.0))
     pick, costly = Random(6), 0

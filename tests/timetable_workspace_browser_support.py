@@ -73,6 +73,7 @@ class WorkspaceBrowserMixin:
         font: str = WIDE_FONT,
         forced_colors: str = "none",
         ready: str = "",
+        touch: bool = False,
     ):
         """`font`: the init script that sets the page's font (CI's wide font
         by default); `forced_colors`: "active" for Windows High Contrast;
@@ -83,6 +84,7 @@ class WorkspaceBrowserMixin:
             viewport={"width": width, "height": height},
             color_scheme=theme,
             forced_colors=forced_colors,
+            has_touch=touch,
         )
         self.addCleanup(context.close)
         context.add_cookies(

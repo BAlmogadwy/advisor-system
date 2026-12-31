@@ -37,6 +37,15 @@ committee.
 - **What the next services need is there once** (#498): requests, letters, signatures, the menu
   lines and the words, in `core/services/extensions` (ADR-030).
 
+### The timetable workspace
+
+- **"Avoid late classes", a tick in the Generate window** (#500). It is off unless staff tick it. With
+  it fewer classes on campus start at 15:45 or later. On copies of the data of 1448, term 2,
+  55 % of the students had a class at 16:00 or later without it and 27 % with it. Seats come
+  first, but students may wait a little longer between classes. The choice stays with the
+  timetable, so Optimise and a copy keep to it, and the result says how many late classes are left.
+  Without the tick every timetable is built as before. Migration `0108` adds one column.
+
 ## 31 December 2026
 
 The teacher's weekly limit is online since release **G1231** (31 December 2026, commit `a3b42036`,

@@ -1289,6 +1289,9 @@ class TimetableScenario(models.Model):
         max_length=1, choices=[("M", "Male"), ("F", "Female")], blank=True, default=""
     )
     programs = models.JSONField(default=list)
+    # The tick "Avoid late classes" of the Generate window. Its runs read it
+    # (``core.services.timetable_late_classes``); a copy keeps it.
+    avoid_late_classes = models.BooleanField(default=False, db_default=False)
     created_by = models.TextField(blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
