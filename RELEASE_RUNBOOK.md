@@ -504,7 +504,8 @@ PUBLIC_SITE_URL=https://<the public address>
 - **A rollback to a release before migration 0106** takes the check page away, so a company that
   scans a letter finds nothing. Go back that far only when no letter is out, or repair forward.
   Before it, end every *Training committee* role on the page of accounts: the older release does not
-  know this role, and its page of accounts fails as soon as it lists somebody who holds it.
+  know this role, and its list of accounts fails as soon as it shows somebody who holds it. The own
+  page of an account that ever held it still fails there, until the site goes forward again.
 - **A letter that was only a test** is withdrawn on its page, never deleted.
 - **`import_release_seed` refuses a database that holds anything of these services**: a letter, a
   request, a signature, a paper or the settings of a department. Publish with the student delta.
