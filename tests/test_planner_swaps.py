@@ -1103,9 +1103,9 @@ def test_a_registered_row_in_a_section_of_another_programme_may_leave_it(staff):
     assert told(reply["swap_suggestions"]) == {"CS901": ["CS902 M1>M2"]}
     # And nobody is sent there: CS901 M9 is of that programme only.
     add_section("CS901 M9", "THU 08:00-09:15", programmes=(OTHER,))
-    assert "M9" not in json.dumps(
-        build(staff, item("CS902", theirs, must_take=True), item("CS901"), mode="ignore")
-    )
+    reply = build(staff, item("CS902", theirs, must_take=True), item("CS901"), mode="ignore")
+    del reply["graduation_projection_token"]  # Its signature can have any letters in it.
+    assert "M9" not in json.dumps(reply)
     assert rows
 
 

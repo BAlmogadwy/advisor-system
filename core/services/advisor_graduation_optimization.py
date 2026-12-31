@@ -681,28 +681,33 @@ def build_optimized_current_offerings_report(
 
     feasible_states = _feasible_states(candidates, cap)
     maximal_states = _inclusion_maximal_states(feasible_states, candidates, cap)
-    best_state: tuple[int, ...] | None = None
-    best_score: tuple[Any, ...] | None = None
-    best_report: dict[str, Any] | None = None
-    for state in maximal_states:
-        current_courses = [candidates[index].report_row() for index in state]
-        candidate_report = build_graduation_report(
+
+    def forecast(state: tuple[int, ...], *, terms_only: bool) -> dict[str, Any]:
+        return build_graduation_report(
             student_id,
             requested_pair[0],
             requested_pair[1],
             planning_baseline_kind=RECOMMENDED_CURRENT_TERM,
             max_credits_per_term=cap,
-            _current_courses_override=current_courses,
+            _current_courses_override=[candidates[index].report_row() for index in state],
             _prerequisite_map=prerequisite_map,
             _query_cache=query_cache,
+            _terms_only=terms_only,
         )
-        if not candidate_report:
-            continue
-        score = _report_score(candidate_report, state, candidates)
-        if best_score is None or score < best_score:
-            best_state, best_score, best_report = state, score, candidate_report
 
-    if best_state is None or best_report is None:
+    best_state: tuple[int, ...] | None = None
+    best_score: tuple[Any, ...] | None = None
+    for state in maximal_states:
+        trial = forecast(state, terms_only=True)
+        if not trial:
+            continue
+        score = _report_score(trial, state, candidates)
+        if best_score is None or score < best_score:
+            best_state, best_score = state, score
+
+    # Only the best one is shown, so only that one gets its whole report.
+    best_report = forecast(best_state, terms_only=False) if best_state is not None else {}
+    if best_state is None or not best_report:
         raise OptimizedGraduationUnavailable(
             "The exact optimized graduation scenario could not be evaluated.",
             code="OPTIMIZED_SCENARIO_UNAVAILABLE",

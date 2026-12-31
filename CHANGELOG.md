@@ -21,6 +21,13 @@ and how each change was checked. How a change gets online is in
   can be taken. Now each half of the year gets as many programme electives as the plan has there
   (ADR-027). 20 students graduate one term sooner in the forecast, nobody later. And a course of
   another college with the same hours, like ENGL113, is no longer counted as a programme elective.
+- **Nobody is shown a later graduation than necessary** (#492). The forecast filled one term after the
+  other and did not look ahead. So an elective that can wait could take the place of a course that
+  runs once a year, and the graduation came a term too late. Now it looks ahead (ADR-028). 73
+  students graduate one or two terms sooner in the forecast, nobody later, and all other plans stay
+  as they were. The lists of recommended courses did not change. The staff's list "Missing High
+  Priority" uses the same forecast, so for 41 students other courses are named as the ones that
+  bring the graduation forward.
 
 ### The timetable workspace
 

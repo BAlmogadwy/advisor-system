@@ -9,7 +9,9 @@ first; each later recommendation is only added to the simulated passed set after
 that simulated term. No ``StudentCourse`` or timetable record is ever changed.
 Electives are planned beside the recommender's choice, in the hours it leaves free:
 university and free electives (GSE, FE) in either main term, and programme electives
-up to the number the plan has in that half of the year.
+up to the number the plan has in that half of the year. Where that choice would make
+the plan longer than it has to be, the nearest one that does not is planned
+(``fewest_terms``).
 
 This is a planning scenario, not an official graduation date. It assumes every
 planning-baseline and simulated course is passed on the first attempt, uses an
@@ -37,6 +39,7 @@ from core.services.eligibility import (
     scenario_effective_credits,
     split_hour_prereqs,
 )
+from core.services.fewest_terms import MOST_TERMS, LookAhead, OpenCourse, Standing
 from core.services.recommender import (
     calculate_real_student_term,
     recommend_next_courses_for_state,
@@ -222,6 +225,12 @@ def _is_either_term_row(row: dict) -> bool:
     return is_university_elective_row(row.get("type")) or is_free_elective_row(row.get("type"))
 
 
+def _electives_per_half(plan_rows: dict[str, dict]) -> tuple[int, int]:
+    """How many programme electives the plan has in its even terms, and in its odd ones."""
+    odd = [int(row.get("term") or 0) % 2 for row in plan_rows.values() if row.get("elective_slot")]
+    return odd.count(0), odd.count(1)
+
+
 def _leftover_electives(
     *,
     selected: list[str],
@@ -256,12 +265,8 @@ def _leftover_electives(
     def due(code: str) -> int:
         return int(plan_rows[code].get("term") or 0)
 
-    in_this_half = [
-        code
-        for code in plan_rows
-        if of_the_programme(code) and (due(code) - programme_term) % 2 == 0
-    ]
-    more = len(in_this_half) - sum(1 for code in selected if of_the_programme(code))
+    in_this_half = _electives_per_half(plan_rows)[programme_term % 2]
+    more = in_this_half - sum(1 for code in selected if of_the_programme(code))
     chosen: list[str] = []
     for code in sorted(
         (
@@ -361,6 +366,54 @@ def _current_course_state(
     return courses, sum(int(item["credits"]) for item in courses)
 
 
+def _look_ahead(
+    program: str,
+    *,
+    plan_rows: dict[str, dict],
+    prerequisite_map: dict[str, list[str]],
+    project_successors: dict[str, str],
+    max_credits_per_term: int,
+    query_cache: dict[object, object] | None,
+) -> LookAhead:
+    """The plan as the look ahead knows it, one for all the forecasts of a request."""
+    key = ("graduation_look_ahead", program.strip().upper(), max_credits_per_term)
+    cached = query_cache.get(key) if query_cache is not None else None
+    if isinstance(cached, LookAhead):
+        return cached
+    project_ones = {two: one for one, two in project_successors.items()}
+    courses = []
+    for code, row in plan_rows.items():
+        needs, hours = split_hour_prereqs(prerequisite_map.get(code, []))
+        of_the_programme = bool(row.get("elective_slot"))
+        courses.append(
+            OpenCourse(
+                code=code,
+                credits=int(row.get("credits") or 0),
+                term=int(row.get("term") or 0),
+                needs=frozenset(needs),
+                hours=hours,
+                any_half=of_the_programme or _is_either_term_row(row),
+                elective=of_the_programme,
+                right_after=project_ones.get(code, ""),
+            )
+        )
+    ahead = LookAhead(
+        courses, max_credits=max_credits_per_term, electives=_electives_per_half(plan_rows)
+    )
+    if query_cache is not None:
+        query_cache[key] = ahead
+    return ahead
+
+
+class _LaterTerms(NamedTuple):
+    """The terms of a simulation, and where they leave the student."""
+
+    term_plan: list[dict]
+    passed: set[str]
+    effective_credits: int
+    project_sequence_blockers: dict[str, dict]
+
+
 def _simulate_future_terms(
     *,
     student_id: int,
@@ -376,21 +429,21 @@ def _simulate_future_terms(
     prerequisite_map: dict[str, list[str]],
     recommender_courses: list[dict],
     filled_rows: set[str] | None = None,
+    query_cache: dict[object, object] | None = None,
 ) -> dict:
     current_codes = {item["code"] for item in current_courses}
     # ``filled_rows`` are the elective rows this term's courses outside the plan
     # are counted for. They are complete when the term is, like the courses.
-    simulated_passed = set(actual_passed) | current_codes | set(filled_rows or ())
+    passed_at_start = set(actual_passed) | current_codes | set(filled_rows or ())
     # The scenario counts every course it schedules at the PLAN's credit value, so
     # its starting total must be denominated the same way or credits vanish at the
     # seam.  `scenario_effective_credits` owns that rule and explains why it is
     # deliberately not the same rule `hour_gate` applies to the factual view.
     plan_credits_passed = sum(
-        int(plan_rows[code].get("credits") or 0) for code in simulated_passed if code in plan_rows
+        int(plan_rows[code].get("credits") or 0) for code in passed_at_start if code in plan_rows
     )
     registrar_seed = int(earned_credits) + int(current_credits)
-    effective_credits = scenario_effective_credits(registrar_seed, plan_credits_passed)
-    scenario_credit_seed = effective_credits
+    scenario_credit_seed = scenario_effective_credits(registrar_seed, plan_credits_passed)
     # Which of two sources of truth the scenario believed is not a detail: on a
     # zero-slack gate it decides whether the student graduates.  Silently switching
     # authority and leaving no trace is how the ORIGINAL defect stayed invisible
@@ -407,12 +460,7 @@ def _simulate_future_terms(
             plan_credits_passed,
             plan_credits_passed - registrar_seed,
         )
-    cursor_year, cursor_term = int(year), int(term)
-    term_plan: list[dict] = []
-    no_progress_terms = 0
-    previous_term_codes = set(current_codes)
     project_successors = _graduation_project_successors(plan_rows, prerequisite_map)
-    project_sequence_blockers: dict[str, dict] = {}
     latest_programme_term = max(
         (int(row.get("term") or 0) for row in plan_rows.values()), default=0
     )
@@ -423,112 +471,169 @@ def _simulate_future_terms(
         if not _is_either_term_row(plan_rows.get(course["code"], {}))
     ]
 
-    for _ in range(MAX_SIMULATED_TERMS):
-        outstanding = set(plan_rows) - simulated_passed
-        if not outstanding:
-            break
+    def later_terms(ahead: LookAhead | None = None, fewest: int = 0) -> _LaterTerms:
+        """One term after the other, each with the courses the recommender puts first.
 
-        plan_year, plan_term = _next_main_term(cursor_year, cursor_term)
-        # The recommendation and the row it produces must refer to the same
-        # calendar term. Passing the cursor here previously labelled a 1448/1
-        # recommendation as 1448/2, which delayed term-sensitive courses and
-        # made the first projected term appear artificially blocked.
-        plan_student_term = calculate_real_student_term(student_id, plan_year, plan_term)
-        required_projects, sequence_blockers = _projects_required_in_next_term(
-            previous_term_codes=previous_term_codes,
-            outstanding=outstanding,
-            project_successors=project_successors,
-            simulated_passed=simulated_passed,
-            effective_credits=effective_credits,
-            max_credits_per_term=max_credits_per_term,
-            prerequisite_map=prerequisite_map,
-            plan_rows=plan_rows,
-            academic_year=plan_year,
-            term=plan_term,
-        )
-        if sequence_blockers:
-            project_sequence_blockers.update(sequence_blockers)
-            break
+        With ``ahead`` the plan has ``fewest`` terms: a choice after which the rest would need
+        more gives way to the nearest one after which it does not.
+        """
+        simulated_passed = set(passed_at_start)
+        effective_credits = scenario_credit_seed
+        cursor_year, cursor_term = int(year), int(term)
+        term_plan: list[dict] = []
+        no_progress_terms = 0
+        previous_term_codes = set(current_codes)
+        project_sequence_blockers: dict[str, dict] = {}
+        for _ in range(MAX_SIMULATED_TERMS):
+            outstanding = set(plan_rows) - simulated_passed
+            if not outstanding:
+                break
 
-        reserved_credits = sum(
-            int(plan_rows[code].get("credits") or 0) for code in required_projects
-        )
-        # Project II continuity is the only exception to the normal parity and
-        # due-term filter. Remove the reserved codes from the ordinary candidate
-        # catalogue so they neither consume the remaining cap twice nor satisfy
-        # downstream prerequisites in the same term.
-        required_project_set = set(required_projects)
-        ordinary_courses = (
-            [course for course in term_bound_courses if course["code"] not in required_project_set]
-            if required_projects
-            else term_bound_courses
-        )
-        recommended = recommend_next_courses_for_state(
-            student_id,
-            plan_year,
-            plan_term,
-            passed=simulated_passed,
-            studying=set(),
-            effective_credits=effective_credits,
-            max_credits=max(0, int(max_credits_per_term) - reserved_credits),
-            program=program,
-            prerequisite_map=prerequisite_map,
-            all_courses=ordinary_courses,
-        )
-        selected = required_projects + [
-            code for code in recommended if code in outstanding and code not in required_project_set
-        ]
-        selected += _leftover_electives(
-            selected=selected,
-            outstanding=outstanding,
-            programme_term=plan_student_term + 1,
-            room=int(max_credits_per_term)
-            - sum(int(plan_rows[code].get("credits") or 0) for code in selected),
-            simulated_passed=simulated_passed,
-            effective_credits=effective_credits,
-            prerequisite_map=prerequisite_map,
-            plan_rows=plan_rows,
-        )
-        courses = []
-        term_credits = 0
-        for code in selected:
-            row = plan_rows[code]
-            credits = int(row.get("credits") or 0)
-            courses.append(
+            plan_year, plan_term = _next_main_term(cursor_year, cursor_term)
+            # The recommendation and the row it produces must refer to the same
+            # calendar term. Passing the cursor here previously labelled a 1448/1
+            # recommendation as 1448/2, which delayed term-sensitive courses and
+            # made the first projected term appear artificially blocked.
+            plan_student_term = calculate_real_student_term(student_id, plan_year, plan_term)
+            required_projects, sequence_blockers = _projects_required_in_next_term(
+                previous_term_codes=previous_term_codes,
+                outstanding=outstanding,
+                project_successors=project_successors,
+                simulated_passed=simulated_passed,
+                effective_credits=effective_credits,
+                max_credits_per_term=max_credits_per_term,
+                prerequisite_map=prerequisite_map,
+                plan_rows=plan_rows,
+                academic_year=plan_year,
+                term=plan_term,
+            )
+            if sequence_blockers:
+                project_sequence_blockers.update(sequence_blockers)
+                break
+
+            reserved_credits = sum(
+                int(plan_rows[code].get("credits") or 0) for code in required_projects
+            )
+            # Project II continuity is the only exception to the normal parity and
+            # due-term filter. Remove the reserved codes from the ordinary candidate
+            # catalogue so they neither consume the remaining cap twice nor satisfy
+            # downstream prerequisites in the same term.
+            required_project_set = set(required_projects)
+            ordinary_courses = (
+                [
+                    course
+                    for course in term_bound_courses
+                    if course["code"] not in required_project_set
+                ]
+                if required_projects
+                else term_bound_courses
+            )
+            recommended = recommend_next_courses_for_state(
+                student_id,
+                plan_year,
+                plan_term,
+                passed=simulated_passed,
+                studying=set(),
+                effective_credits=effective_credits,
+                max_credits=max(0, int(max_credits_per_term) - reserved_credits),
+                program=program,
+                prerequisite_map=prerequisite_map,
+                all_courses=ordinary_courses,
+            )
+            selected = required_projects + [
+                code
+                for code in recommended
+                if code in outstanding and code not in required_project_set
+            ]
+            selected += _leftover_electives(
+                selected=selected,
+                outstanding=outstanding,
+                programme_term=plan_student_term + 1,
+                room=int(max_credits_per_term)
+                - sum(int(plan_rows[code].get("credits") or 0) for code in selected),
+                simulated_passed=simulated_passed,
+                effective_credits=effective_credits,
+                prerequisite_map=prerequisite_map,
+                plan_rows=plan_rows,
+            )
+            if ahead is not None:
+                selected = ahead.nearest(
+                    selected,
+                    outstanding,
+                    Standing(
+                        plan_student_term + 1, effective_credits, frozenset(previous_term_codes)
+                    ),
+                    fewest - len(term_plan),
+                )
+            courses = []
+            term_credits = 0
+            for code in selected:
+                row = plan_rows[code]
+                credits = int(row.get("credits") or 0)
+                courses.append(
+                    {
+                        "code": code,
+                        "name": row.get("name") or "",
+                        "credits": credits,
+                        "requirement_type": row.get("type") or "",
+                        "elective_slot": bool(row.get("elective_slot")),
+                    }
+                )
+                term_credits += credits
+
+            term_plan.append(
                 {
-                    "code": code,
-                    "name": row.get("name") or "",
-                    "credits": credits,
-                    "requirement_type": row.get("type") or "",
-                    "elective_slot": bool(row.get("elective_slot")),
+                    "sequence": len(term_plan) + 1,
+                    "academic_year": plan_year,
+                    "term": plan_term,
+                    "courses": courses,
+                    "course_codes": selected,
+                    "credits": term_credits,
+                    "waiting_term": not selected,
                 }
             )
-            term_credits += credits
 
-        term_plan.append(
-            {
-                "sequence": len(term_plan) + 1,
-                "academic_year": plan_year,
-                "term": plan_term,
-                "courses": courses,
-                "course_codes": selected,
-                "credits": term_credits,
-                "waiting_term": not selected,
-            }
+            # A recommendation only becomes passed after its simulated term finishes.
+            simulated_passed.update(selected)
+            effective_credits += term_credits
+            cursor_year, cursor_term = plan_year, plan_term
+            previous_term_codes = set(selected)
+            no_progress_terms = 0 if selected else no_progress_terms + 1
+            # Once the student's simulated progression has reached the end of the
+            # programme map, two empty terms cover both odd/even offering parities.
+            # Without a new pass or new credits, repeating them cannot change any
+            # prerequisite decision, so stop and surface the unresolved records.
+            if no_progress_terms >= 2 and plan_student_term >= latest_programme_term:
+                break
+
+        return _LaterTerms(
+            term_plan, simulated_passed, effective_credits, project_sequence_blockers
         )
 
-        # A recommendation only becomes passed after its simulated term finishes.
-        simulated_passed.update(selected)
-        effective_credits += term_credits
-        cursor_year, cursor_term = plan_year, plan_term
-        previous_term_codes = set(selected)
-        no_progress_terms = 0 if selected else no_progress_terms + 1
-        # Once the student's simulated progression has reached the end of the
-        # programme map, two empty terms cover both odd/even offering parities.
-        # Without a new pass or new credits, repeating them cannot change any
-        # prerequisite decision, so stop and surface the unresolved records.
-        if no_progress_terms >= 2 and plan_student_term >= latest_programme_term:
-            break
+    planned = later_terms()
+    # The recommender does not look ahead. Its plan stays unless there is a shorter one, or one at
+    # all where its own comes to no end.
+    below = len(planned.term_plan) if set(plan_rows) <= planned.passed else MOST_TERMS + 1
+    if below > 1:
+        ahead = _look_ahead(
+            program,
+            plan_rows=plan_rows,
+            prerequisite_map=prerequisite_map,
+            project_successors=project_successors,
+            max_credits_per_term=int(max_credits_per_term),
+            query_cache=query_cache,
+        )
+        left = set(plan_rows) - passed_at_start
+        # What they need from outside the plan is never taken, so without it there is no end.
+        left |= {need for code in left for need in ahead.courses[code].needs} - passed_at_start
+        first_term = calculate_real_student_term(student_id, *_next_main_term(year, term)) + 1
+        start = Standing(first_term, scenario_credit_seed, frozenset(current_codes))
+        fewest = ahead.fewest_terms(left, start, below=below)
+        if fewest is not None:
+            sooner = later_terms(ahead, fewest)
+            if set(plan_rows) <= sooner.passed and len(sooner.term_plan) == fewest:
+                planned = sooner
+    term_plan, simulated_passed, effective_credits, project_sequence_blockers = planned
 
     unresolved = sorted(set(plan_rows) - simulated_passed)
     unresolved_rows = []
@@ -918,9 +1023,10 @@ def build_graduation_report(
 ) -> dict:
     """Build progress plus a non-persistent scenario after a planning baseline.
 
-    ``_terms_only`` answers how many terms are left and for which courses of this
-    term, and leaves out the progress lists: about half the work, for a caller that
-    forecasts many students (``graduation_gain``).
+    ``_terms_only`` answers how many terms are left, for which courses of this term,
+    and what stays open. It leaves out the progress lists: about half the work, for a
+    caller that makes many forecasts (``graduation_gain``, and the trials of
+    ``advisor_graduation_optimization``).
     """
     term = _validate_academic_term(term)
 
@@ -1138,14 +1244,22 @@ def build_graduation_report(
         max_credits_per_term=cap,
         prerequisite_map=prerequisites_by_course,
         recommender_courses=recommender_courses,
+        query_cache=_query_cache,
     )
 
+    additional_terms = simulation["estimated_additional_terms"]
+    including_baseline = (
+        additional_terms + (1 if current_courses else 0) if additional_terms is not None else None
+    )
     if _terms_only:
         return {
             "program": str(program),
             "registered_credits_now": registered_now,
             "planning_baseline_courses_assumed_passed": current_courses,
-            "estimated_additional_terms": simulation["estimated_additional_terms"],
+            "estimated_additional_terms": additional_terms,
+            "estimated_terms_including_planning_baseline": including_baseline,
+            "simulation_completed": simulation["simulation_completed"],
+            "unresolved_requirements": simulation["unresolved_requirements"],
         }
 
     excluded_studying_codes = {
@@ -1220,10 +1334,6 @@ def build_graduation_report(
         math.ceil(credits_after_baseline / max(1, int(max_credits_per_term)))
         if credits_after_baseline
         else 0
-    )
-    additional_terms = simulation["estimated_additional_terms"]
-    including_baseline = (
-        additional_terms + (1 if current_courses else 0) if additional_terms is not None else None
     )
     lower_bound = max(chain_floor, capacity_floor)
     lower_bound_including_baseline = lower_bound + (1 if current_courses else 0)
@@ -1329,6 +1439,8 @@ def build_graduation_report(
             "University and free electives can be taken in either main term; required courses in "
             "the odd or even term of the plan, and in each of the two no more programme electives "
             "than the plan has there.",
+            "A simulated term has the courses the recommender puts first, or, where the plan would "
+            "then be longer than it has to be, the nearest choice that keeps it short.",
             *(
                 [
                     "A planning-baseline course outside the plan is counted for an open "

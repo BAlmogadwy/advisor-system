@@ -386,15 +386,23 @@ def test_the_students_do_not_share_an_answer(both_open: None) -> None:
     assert kept == {STUDENT: ["X2"], STUDENT + 1: [], STUDENT + 2: ["X2"]}
 
 
-def test_the_short_forecast_is_the_full_one() -> None:
-    _plan(PLAN)
+@pytest.mark.parametrize(
+    ("plan", "terms", "stays_open"),
+    [(PLAN, 5, []), ({**PLAN, "Q4": (4, 3, "OUT101")}, None, ["Q4"])],
+    ids=["with an end", "without one"],
+)
+def test_the_short_forecast_is_the_full_one(
+    plan: dict[str, tuple[int, int, str | None]], terms: int | None, stays_open: list[str]
+) -> None:
+    _plan(plan)
     _student(("R3",))
     asked = {"planning_baseline_kind": REGISTERED_TIMETABLE}
 
     full = build_graduation_report(STUDENT, 1448, 1, **asked)
     short = build_graduation_report(STUDENT, 1448, 1, _terms_only=True, **asked)
 
-    assert short["estimated_additional_terms"] == 5
+    assert short["estimated_additional_terms"] == terms
+    assert [row["code"] for row in short["unresolved_requirements"]] == stays_open
     assert short == {key: full[key] for key in short}
 
 
