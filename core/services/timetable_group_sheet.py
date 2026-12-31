@@ -250,9 +250,9 @@ class GroupSheet:
     def _week(self, row: int, week: Week, *, counted: bool = False) -> int:
         """One day×period week from ``row``; the row after it."""
         top = row
-        for index, column in enumerate(self.table.columns):
+        for index, period in enumerate(self.table.columns):
             self._header(row, 2 + index, index + 1)
-            self._header(row + 1, 2 + index, span_text(column))
+            self._header(row + 1, 2 + index, span_text(period))
         for corner in (row, row + 1):
             self.ws.cell(row=corner, column=1).border = self.styles["thin_border"]
         row += 2
@@ -323,12 +323,11 @@ class GroupSheet:
     def _cell(self, row: int, filled: Cell, *, counted: bool) -> int:
         """Write the classes of one cell; how many lines they take."""
         cell = self.ws.cell(row=row, column=2 + filled.first)
-        heading = self.table.columns[filled.first]
-        if filled.first < filled.last:
+        heading = self.table.columns[filled.first] if filled.first == filled.last else None
+        if not heading:
             self.ws.merge_cells(
                 start_row=row, start_column=cell.column, end_row=row, end_column=2 + filled.last
             )
-            heading = None
         plain = InlineFont(sz=8.5, rFont="Consolas")
         red = InlineFont(sz=8, rFont="Consolas", b=True, color="C03030")
         classes = [one.drawn for one in filled.meetings]

@@ -251,10 +251,10 @@ def draw_week(
     small = Font(name="Consolas", size=8, bold=True, color="FFFFFF")
     for corner in (row, row + 1):
         ws.cell(row=corner, column=1).border = styles["thin_border"]
-    for index, column in enumerate(table.columns):
+    for index, period in enumerate(table.columns):
         for cell, font in (
             (ws.cell(row=row, column=2 + index, value=index + 1), styles["hdr_font"]),
-            (ws.cell(row=row + 1, column=2 + index, value=span_text(column)), small),
+            (ws.cell(row=row + 1, column=2 + index, value=span_text(period)), small),
         ):
             cell.font = font
             cell.fill = styles["hdr_fill"]

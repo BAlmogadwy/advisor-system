@@ -125,13 +125,14 @@ class Table:
         that fits its column less."""
         homes = {one: self.home(one) for one in sorted(day, key=lambda one: one.time)}
         yield from (one.time for one, home in homes.items() if home is None)
-        for (one, home), (later, its_home) in combinations(homes.items(), 2):
-            if home is None or its_home is None or one.time[1] > later.time[0] or home < its_home:
+        placed = {one: home for one, home in homes.items() if home is not None}
+        for (one, home), (later, its_home) in combinations(placed.items(), 2):
+            if one.time[1] > later.time[0] or home < its_home:
                 continue
             # With a column for each of their times they would be in order.
             movable = [meeting for meeting in (one, later) if meeting.time not in self.columns]
             yield min(
-                movable, key=lambda meeting: shared(meeting.slot, self.columns[homes[meeting]])
+                movable, key=lambda meeting: shared(meeting.slot, self.columns[placed[meeting]])
             ).time
 
     def cells(self, day: Iterable[Meeting]) -> list[Cell]:
