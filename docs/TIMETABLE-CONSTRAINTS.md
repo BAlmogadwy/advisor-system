@@ -238,7 +238,8 @@ those. Of the better ones the run goes on with the one that has the lowest price
 - **A student keeps the seat afterwards,** in Optimise too. The score sells a seat in a general
   course for 120 minutes of waiting (§2.1), and for any minute of a teacher's idle, which ranks
   before both. With this switch no optional step leaves more courses without a seat, unless
-  it wins a seat that counts more or is an English gain (`lost_seat_refuses`).
+  it wins a seat that counts more or is an English gain (`lost_seat_refuses`). A teacher's
+  first free day buys none: it comes after the seats.
 - **A class keeps its room afterwards,** in Optimise too. The searches move classes without a
   look at the rooms, which are given out at the end. So with this switch every evaluation of
   a run counts for how many minutes a week classes stand without a room
@@ -246,10 +247,11 @@ those. Of the better ones the run goes on with the one that has the lowest price
   kind, among the rooms of the boards' programmes. A class that no such room can hold is left
   out: it has no better hour. An optional step may add to these minutes only when it seats
   as many students as the planning asks for a room, 15 for a class of 75 minutes
-  (`lost_room_refuses`), or for an English gain (H-EA). The steps look for no more rooms than the
-  planned week has: a minute without a room counts in the ranking as a minute of one
-  student's waiting, less than any seat. Which class gets which room is decided as before (H9 to
-  H14), and a move by hand is never refused for it.
+  (`lost_room_refuses`), or for an English gain (H-EA). The stage that recovers seats in general
+  courses counts the rooms its own way, and leaves no more classes without one. The steps
+  hardly look for more rooms than the planned week has: a minute without a room counts in the
+  ranking as a minute of one student's waiting. Which class gets which room is decided as
+  before (H9 to H14), and a move by hand is never refused for it.
 - **The groups are for planning only.** Nobody is seated by them and nothing is locked:
   the seats follow §1.6, and the student groups of the pages stay display only.
 - **What the result says:** that the week was planned group by group and for how many groups, or

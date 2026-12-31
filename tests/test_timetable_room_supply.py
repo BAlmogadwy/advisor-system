@@ -18,7 +18,7 @@ from core.services.timetable_assignment_models import (
     SectionState,
     TimetableEvaluationResult,
 )
-from core.services.timetable_group_week import FORBIDDEN, NO_SEAT
+from core.services.timetable_group_week import FORBIDDEN, NO_FREE_DAY, NO_SEAT
 from core.services.timetable_optimisation_policy import (
     MINUTES_FOR_A_SEAT,
     evaluation_is_better,
@@ -87,6 +87,9 @@ def test_rs1c_a_class_that_no_room_can_hold_has_no_better_hour() -> None:
     assert _missing(rooms, _class("A", 41, NINE)) == 0
     assert _missing(rooms, _class("A", 41, NINE), _class("B", 40, NINE)) == 0
     assert _missing({"lab": [40]}, _class("A", 20, NINE), _class("B", 20, NINE)) == 0
+    # Not even one that asks for no chair, where there is no room of its kind.
+    assert _missing({"lab": [40]}, _class("A", 0, NINE)) == 0
+    assert _missing({"lecture": [40]}, _class("A", 0, NINE), _class("B", 40, NINE)) == 75
 
 
 def test_rs1d_a_lab_needs_a_lab() -> None:
@@ -196,14 +199,15 @@ def _board(
     score=HAND,
     *,
     idle: int = 0,
+    days: int = 4,
     english: int | None = None,
     planned: bool = True,
 ):
     quality: dict = {
         "instructor_schedule": {
-            "working_days": 4,
+            "working_days": days,
             "idle_minutes": idle,
-            "working_days_by_instructor": {"7": 4},
+            "working_days_by_instructor": {"7": days},
             "idle_minutes_by_instructor": {"7": idle},
             "affected_instructors": 1,
         },
@@ -312,6 +316,15 @@ def test_rs3d_no_optional_step_takes_the_seat_of_a_student(on) -> None:  # noqa:
     assert evaluation_is_better(_board(0, TWO_FOR_ONE), _board(0, MAIN_COURSE))
     assert evaluation_is_better(_board(0, sold, english=0), _board(0, english=3))
     assert evaluation_vetoes(_board(0, sold), _board(0))
+
+
+@pytest.mark.django_db
+def test_rs3e_a_teachers_first_free_day_buys_neither(on) -> None:  # noqa: F811
+    """The planning counts it as one seat, and a room as fifteen."""
+    assert NO_FREE_DAY == NO_SEAT
+    assert evaluation_is_better(_board(0), _board(0, days=5))
+    assert not evaluation_is_better(_board(1), _board(0, days=5))
+    assert not evaluation_is_better(_board(0, (0, 0, 0, 0, 1000, 3, 0, 0, 0)), _board(0, days=5))
 
 
 # ── RS4: a whole run ─────────────────────────────────────────────────────

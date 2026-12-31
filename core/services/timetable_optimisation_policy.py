@@ -120,8 +120,8 @@ def ranked_score(evaluation: TimetableEvaluationResult) -> tuple[int, ...]:
     """The student score as the rankings read it: with ``CLASS_APART_MINUTES`` on the
     waiting for each class apart (the ``section_pairs`` band), and, while weeks are planned
     group by group, with what the distances cost (its ``price``) and with the minutes in
-    which classes have no room (``minutes_without_room``). The last is a low price, lower
-    than any seat: the planning looks for rooms, the steps after it keep them
+    which classes have no room (``minutes_without_room``). The last is a low price, 75 for a
+    class: the planning looks for rooms, the steps after it keep them
     (``lost_room_refuses``). Without the bands (the same-time rule off) it is the score. The
     gates, the saved result and the pages keep the score itself."""
     score = tuple(evaluation.lexicographic_score)
@@ -436,10 +436,11 @@ def lost_seat_refuses(
 ) -> bool:
     """While weeks are planned group by group, an optional step that leaves more courses
     without a seat is refused, unless it wins a seat that counts more or is an English gain:
-    the planning gives the seats before everything else, and no later step sells them.
-    (The tiered score does: a seat in a general course for 120 minutes of waiting, and for
-    any minute of a teacher's idle, which ranks before both.) No say without the ``price``
-    of the ``section_pairs`` band, which such a week has."""
+    the planning gives the seats before everything else, and no later step sells them, not
+    for a teacher's first free day either. (The tiered score does: a seat in a general course
+    for 120 minutes of waiting, and for any minute of a teacher's idle, which ranks before
+    both.) No say without the ``price`` of the ``section_pairs`` band, which such a week has
+    with the tiered score. The older score has one count of the seats, a hard position."""
     if "price" not in ((base.quality_score or {}).get("section_pairs") or {}):
         return False
     new, old = tuple(candidate.lexicographic_score), tuple(base.lexicographic_score)
@@ -458,7 +459,9 @@ def lost_room_refuses(
     """An optional step that leaves classes without a room for more minutes (the
     ``minutes_without_room`` band) is refused, unless it seats as many students for them as
     the planning of the week asks for a room (``MINUTES_FOR_A_SEAT``), or is an English
-    gain. Every optional step is asked, also of the stages that look for seats; no say
+    gain. A teacher's first free day is worth one seat there, so it buys no room. The steps
+    of the searches and of the exact seat stage are asked; the recovery of the seats in
+    general courses (``timetable_secondary_recovery``) counts the rooms its own way. No say
     without the band."""
     lost = _without_room(candidate) - _without_room(base)
     if lost <= 0:

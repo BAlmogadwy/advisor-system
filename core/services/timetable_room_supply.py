@@ -49,7 +49,7 @@ class RoomSupply:
             # A section that stands on two boards has its classes twice, and one room.
             for day, start, end in {(m.day, m.start_min, m.end_min) for m in section.meetings}:
                 kind = _room_type_for_credit_duration(credits, end - start)
-                if chairs <= max(self.rooms.get(kind, ()), default=0):
+                if chairs <= max(self.rooms.get(kind, ()), default=-1):
                     classes[kind, day].append((start, end, chairs))
         missing = 0
         for (kind, _day), here in classes.items():
