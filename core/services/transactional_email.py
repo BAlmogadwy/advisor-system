@@ -29,6 +29,10 @@ _SES_ENDPOINT = "https://email.ap-southeast-1.amazonaws.com"
 # SES answers 408/409 for transient conflicts and 429 for throttling: retryable, not a refusal.
 _SES_TRANSIENT_4XX = {408, 409, 429}
 
+#: Each e-mail that tells a student of an answer is a dated row of this name (``rate_limit_buckets``).
+#: The sign-in codes have what these leave of the day.
+SERVICE_NOTICE = "service_notice:"
+
 logger = logging.getLogger(__name__)
 
 

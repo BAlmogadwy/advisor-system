@@ -491,6 +491,14 @@ PUBLIC_SITE_URL=https://<the public address>
 - **The roles have to be on.** Without them only a superuser reaches the department's side.
 - **Nothing changes for a student yet.** Every department starts switched off. Its head opens
   *Student services*, fills in the settings with a signature and a stamp, and switches it on.
+- **`EXTENSIONS_EMAILS_A_DAY=60` is a third line, for later or never.** With it an e-mail tells a
+  student that there is an answer, at most that many in 24 hours, and never more than 100. They
+  leave by the mail service of the sign-in codes and come out of its 300 a day, so the codes have
+  that much less on a day with many answers. Without the line, or with 0, nobody gets one: the
+  answer stands on the student's page and on their home page. What finds no room, or is refused by
+  the service, goes with the next answer, or when the department opens its list. Where the service
+  gave no reply, the e-mail may have arrived and is not sent again. It needs the second line, for
+  the link.
 - **Taking the first line out** stops new requests in every department. Letters that are out can
   still be checked: `/check/` stays as long as there is one.
 - **A rollback to a release before migration 0106** takes the check page away, so a company that

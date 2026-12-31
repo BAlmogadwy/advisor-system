@@ -21,7 +21,7 @@ from core.models import Department, ServiceRequest
 from core.services.access import guards
 from core.services.access.catalogue import LETTERS_SIGN
 from core.services.audit import log_audit_event
-from core.services.extensions import signatures
+from core.services.extensions import notices, signatures
 from core.services.extensions.base import Refused
 from core.services.extensions.dates import told
 from core.services.extensions.people import Actor, covers_department
@@ -45,6 +45,7 @@ def context(request: HttpRequest, words: Deck, **extra: Any) -> dict[str, Any]:
         "language": spoken,
         "t": words.strings(spoken),
         "notice": notice(request),
+        "mails": notices.on(),
         **extra,
     }
 

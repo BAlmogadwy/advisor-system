@@ -27,7 +27,7 @@ from core import extension_pages as pages
 from core.models import OfficialLetter, ServiceRequest, Student
 from core.services.access import guards
 from core.services.access.resolver import SIDES
-from core.services.extensions import files, letters, requests, switches
+from core.services.extensions import files, letters, notices, requests, switches
 from core.services.extensions.base import Refused
 from core.services.extensions.people import Actor, actor_of
 from core.services.extensions.texts import mixed
@@ -107,6 +107,7 @@ def list_view(request: HttpRequest) -> HttpResponse:
     paged = Paginator(requests.in_tab(cases, tab), PAGE_SIZE).get_page(request.GET.get("page"))
     rows = drawing.staff_rows(list(paged), language)
     may_answer = actor.access.has(TRAINING.handle)
+    notices.announce()  # what could not leave before
 
     def query(**changes: object) -> str:
         return urlencode({**kept, "tab": tab, **changes})
@@ -200,23 +201,24 @@ def approve_view(request: HttpRequest) -> HttpResponse:
             ),
         )
     site, done, left = site_of(request), 0, []
-    for reference, version in picked:
-        case = by_reference.get(reference)
-        try:
-            service.approve(actor, reference, version, looked_up=False, site=site)
-        except Refused as refused:
-            pages.audit(request, "training.approve", case, refused=refused, asked=reference)
-            left.append(
-                {
-                    "reference": reference,
-                    "subject": mixed(case.subject) if case else "",
-                    "url": reverse("training_request", args=[reference]) if case else "",
-                    "why": WORDS.refusal(refused, language),
-                }
-            )
-            continue
-        done += 1
-        pages.audit(request, "training.approve", case)
+    with notices.held():
+        for reference, version in picked:
+            case = by_reference.get(reference)
+            try:
+                service.approve(actor, reference, version, looked_up=False, site=site)
+            except Refused as refused:
+                pages.audit(request, "training.approve", case, refused=refused, asked=reference)
+                left.append(
+                    {
+                        "reference": reference,
+                        "subject": mixed(case.subject) if case else "",
+                        "url": reverse("training_request", args=[reference]) if case else "",
+                        "why": WORDS.refusal(refused, language),
+                    }
+                )
+                continue
+            done += 1
+            pages.audit(request, "training.approve", case)
     said = WORDS.text("report_done", language, letters=letters_said(done, language)) if done else ""
     if left:
         return render(

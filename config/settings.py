@@ -496,6 +496,13 @@ EXTENSIONS_ENABLED = os.getenv("EXTENSIONS_ENABLED", "false").lower() == "true"
 # The public address of the site, printed on official letters for their check page, as
 # https://example.org. Empty: the address the approving page was opened at.
 PUBLIC_SITE_URL = os.getenv("PUBLIC_SITE_URL", "").strip().rstrip("/")
+# E-mails that tell a student of an answer, at most this many in 24 hours. 0: none. They leave by
+# the mail service of the sign-in codes and count in its day, so 100 is the most.
+EXTENSIONS_EMAILS_A_DAY = int(os.getenv("EXTENSIONS_EMAILS_A_DAY", "0"))
+if not 0 <= EXTENSIONS_EMAILS_A_DAY <= 100:
+    raise ImproperlyConfigured("EXTENSIONS_EMAILS_A_DAY must be between 0 and 100.")
+if EXTENSIONS_EMAILS_A_DAY and not PUBLIC_SITE_URL:
+    raise ImproperlyConfigured("EXTENSIONS_EMAILS_A_DAY needs PUBLIC_SITE_URL: the link in them.")
 
 # Django's email settings remain for harmless local/dev compatibility with
 # management commands and tests. Production OTP delivery does not use them.
