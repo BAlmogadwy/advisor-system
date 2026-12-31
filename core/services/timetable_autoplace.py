@@ -48,7 +48,7 @@ Soft constraints (penalised but not forbidden)
   - Same-course sections should form a back-to-back pair; for 2 sections,
     the second section is strongly pushed beside the first, and for 3+
     sections at least one pair should be consecutive.
-  - Prefer the same time-slot index across all meeting days for one course.
+  - Prefer the same class time across all meeting days for one course.
   - Minimise idle gaps between on-campus classes for courses sharing students.
   - Online courses should be placed in late slots.
   - Slot density: prefer less-populated time slots for better distribution.
@@ -131,6 +131,7 @@ from core.services.timetable_flags import (
     is_english_access_rule_enabled,
     is_english_bundle_balance_enabled,
     is_one_teacher_active,
+    is_same_time_teachers_active,
     is_section_day_spread_enabled,
 )
 from core.services.timetable_instructor_availability import (
@@ -352,7 +353,7 @@ def availability_complete_options(
     forbidden to teach (fix plan D-C): :func:`availability_section_options`'
     options first, in their order, then each other legal week (the product, per
     day combination, of the open cells of each meeting's grid on its day,
-    de-duplicated). The same-index generator can miss a legal week (a teacher
+    de-duplicated). The same-hour generator can miss a legal week (a teacher
     allowed SUN 09:00-11:45 and TUE 13:00-15:45 never gets SUN 10:30 + TUE
     14:30); this set cannot. ``instructor_ids`` may be empty: then every week of
     the course. A meeting-policy course's legal bundles are already complete.
@@ -514,6 +515,24 @@ def _get_slots(slot_config: list[dict]) -> list[dict]:
 # ── Auto-Placement ───────────────────────────────────────────────
 
 
+def _matching_places(grid: list[tuple], others: list[tuple]) -> list[int | None]:
+    """For each class time of a grid the place in the other one that goes with it: the
+    nearest by the clock.
+
+    Without the same-time rule it is the same place in the list, whatever the hour, as it
+    always was. No two sections of a course may then be at one time, so with every lab at
+    the hour of its lectures a course would have a time for as many sections as there are
+    lab times, and none for the others.
+    """
+    if not is_same_time_teachers_active():
+        return [place if place < len(others) else None for place in range(len(grid))]
+    starts = [_to_min(pos[1]) for pos in others]
+    return [
+        min(range(len(starts)), key=lambda i: abs(starts[i] - _to_min(pos[1])), default=None)
+        for pos in grid
+    ]
+
+
 def _generate_meeting_options(
     pattern: list[int],
     slot_config: list[dict],
@@ -545,8 +564,8 @@ def _generate_meeting_options(
         teach (teaching-time rules), closed like a blocked slot. ``None`` keeps
         the generator exactly as without rules.
     complete : bool
-        Instead of the same-index heuristic (each meeting takes the first
-        meeting's slot index, else the FIRST open cell of its day), every open
+        Instead of the same-hour heuristic (each meeting takes the class time
+        of the first one, else the FIRST open cell of its day), every open
         cell of each meeting's grid on its day: for each day combination the
         product over the meetings, de-duplicated (fix plan D-C). Only the
         teaching-time rules ask for it (:func:`availability_complete_options`,
@@ -568,6 +587,11 @@ def _generate_meeting_options(
     -----
     * 75 min meetings use the lecture slot grid.
     * 100 min meetings use the dedicated lab slot grid (separate time slots).
+    * With the same-time rule a lab goes with its lectures by the clock, not by its place
+      in the grid (:func:`_matching_places`): a new timetable has seven lecture times and
+      five for labs. ``hour_idx``, only where it
+      differs from ``slot_idx``: the place of the lecture time that the lab is at, or a
+      number below zero where it is at the time of no lecture.
     * Labs must be on a different day than lectures of the same course.
     """
     slots = _get_slots(slot_config)
@@ -620,6 +644,32 @@ def _generate_meeting_options(
 
     lab_positions = [(i, s["start"], s["end"]) for i, s in enumerate(lab_slots)]
 
+    lab_at = _matching_places(lecture_positions, lab_positions)
+    lecture_at = _matching_places(lab_positions, lecture_positions)
+
+    def _same_hour(place: int, first_grid: list[tuple], grid: list[tuple]) -> int | None:
+        """The place in ``grid`` of the class time at ``place`` of the first meeting's grid."""
+        if grid is first_grid:
+            return place
+        return (lab_at if grid is lab_positions else lecture_at)[place]
+
+    def _week(days: tuple[str, ...], grids: list[list[tuple]], cells: tuple | list) -> list[dict]:
+        """The meetings of one week. A lab says at which lecture's class time it is
+        (``hour_idx``) where its place in its own grid would say something else."""
+        lectures = [
+            pos[0] for grid, pos in zip(grids, cells, strict=True) if grid is not lab_positions
+        ]
+        week = []
+        for day, grid, pos in zip(days, grids, cells, strict=True):
+            meeting = {"day": day, "start": pos[1], "end": pos[2], "slot_idx": pos[0]}
+            if grid is lab_positions:
+                other_hour = -1 - pos[0] if pos[0] in lectures else pos[0]
+                hour = next((at for at in lectures if lab_at[at] == pos[0]), other_hour)
+                if hour != pos[0]:
+                    meeting["hour_idx"] = hour
+            week.append(meeting)
+        return week
+
     # Generate all unique permutations of the pattern so the lab can be
     # on any day (first, middle, or last meeting of the week).
     from itertools import permutations as _perms
@@ -652,12 +702,7 @@ def _generate_meeting_options(
                     if signature in seen:
                         continue
                     seen.add(signature)
-                    all_options.append(
-                        [
-                            {"day": days[m_idx], "start": pos[1], "end": pos[2], "slot_idx": pos[0]}
-                            for m_idx, pos in enumerate(cells)
-                        ]
-                    )
+                    all_options.append(_week(days, grids, cells))
                     if first_only:
                         return all_options
         return all_options
@@ -669,41 +714,25 @@ def _generate_meeting_options(
 
         for days in day_combos:
             # Iterate over every feasible slot position for the *first* meeting;
-            # subsequent meetings try to reuse the same slot index (time
-            # consistency) and fall back to their first available position.
+            # subsequent meetings try to keep its class time (time consistency)
+            # and fall back to their first available position.
             for first_pos in slot_options_per_duration[0]:
-                option: list[dict] = []
-                valid = True
+                chosen: list[tuple] = []
 
-                for m_idx in range(num_meetings):
-                    day = days[m_idx]
-                    target_slot_idx = first_pos[0]
-                    positions = slot_options_per_duration[m_idx]
+                for day, positions in zip(days, slot_options_per_duration, strict=True):
+                    target_slot_idx = _same_hour(
+                        first_pos[0], slot_options_per_duration[0], positions
+                    )
+                    at_hour = (p for p in positions if p[0] == target_slot_idx and _open(day, p))
+                    cell = next(at_hour, None) or next(
+                        (p for p in positions if _open(day, p)), None
+                    )
+                    if cell is None:
+                        break
+                    chosen.append(cell)
 
-                    found = False
-                    for pos in positions:
-                        if pos[0] == target_slot_idx and _open(day, pos):
-                            option.append(
-                                {"day": day, "start": pos[1], "end": pos[2], "slot_idx": pos[0]}
-                            )
-                            found = True
-                            break
-
-                    if not found:
-                        fallback_found = False
-                        for pos in positions:
-                            if _open(day, pos):
-                                option.append(
-                                    {"day": day, "start": pos[1], "end": pos[2], "slot_idx": pos[0]}
-                                )
-                                fallback_found = True
-                                break
-                        if not fallback_found:
-                            valid = False
-                            break
-
-                if valid and len(option) == num_meetings:
-                    all_options.append(option)
+                if len(chosen) == num_meetings:
+                    all_options.append(_week(days, slot_options_per_duration, chosen))
 
     return all_options
 
@@ -1255,9 +1284,9 @@ def _score_option(
                 instructor_spread += slot_density.get(m["start"], 0) * 2
 
     # ── (5) Time consistency across days ──────────────────────────────
-    # Zero if all meetings share the same slot index; +1 for each
-    # additional distinct index.
-    slot_indices = [m["slot_idx"] for m in option]
+    # Zero if all meetings have the same place in their list of class times; +1
+    # for each additional one. (A lab with ``hour_idx``: its lectures' place.)
+    slot_indices = [m.get("hour_idx", m["slot_idx"]) for m in option]
     time_variance = len(set(slot_indices)) - 1
 
     return (

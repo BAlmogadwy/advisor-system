@@ -1108,6 +1108,23 @@ test('with no programme the panel shows the lowest declared limit, and edits are
   assert.equal(event.defaultPrevented, false, 'a what-if that cannot be saved is not "unsaved"');
 });
 
+test('with no programme a course whose departments differ names the limit of each and starts from none', async t => {
+  const own = { limit_scope: 'by_department', programme_max: 30, department_limits: { 'AI/DS': 45, CS: 30 } };
+  const courses = () => answer({ ok: true, courses: coursesFor('').map(c => (c.course_code === 'CS211' ? { ...c, ...own } : c)) });
+  const ui = await page(t, { program: '', courses });
+  assert.equal(ui.input('CS211').value, '');
+  assert.equal(ui.input('CS211').placeholder, say('mixed', 'مختلف'));
+  assert.equal(ui.row('CS211').querySelector('.sp-adv-src').innerHTML, '<bdi>AI/DS&nbsp;45 · CS&nbsp;30</bdi>');
+  assert.equal(ui.row('CS211').querySelector('.adv-remove'), null, 'nothing to remove from here');
+  assert.ok(!ui.row('CS211').classList.contains('sp-adv-draft'));
+
+  await ui.type('CS211', '30');
+  assert.ok(ui.row('CS211').classList.contains('sp-adv-draft'), 'one limit for all departments is a change');
+  ui.$('spGenerate').click();
+  await settle();
+  assert.deepEqual(ui.requests.find(r => r.url === GENERATE).body.course_overrides, { CS211: 30 });
+});
+
 /* ── Generate and Export refusals in the page's words ── */
 
 for (const [status, data, words] of [

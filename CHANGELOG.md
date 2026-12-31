@@ -41,7 +41,8 @@ and how each change was checked. How a change gets online is in
   half a section on, one more opens at home. A section's own students get its seats first. The
   boards and lists show the department of a section, the new window "Departments" adds up the
   sections and seats of each one and says where a limit a few seats higher saves a section, and
-  Section Planning counts the same way. Nothing on the site changes until
+  Section Planning counts the same way: with no programme chosen, its list of limits names
+  each department's own where they differ. Nothing on the site changes until
   `TIMETABLE_DEPARTMENT_SECTIONS` is set, which needs the switch above. Migration `0105` (one new
   table). The rule is in [docs/TIMETABLE-CONSTRAINTS.md](docs/TIMETABLE-CONSTRAINTS.md), section 1.6.
 - **A head of department works in a timetable of several departments. Switched off** with the change
@@ -63,6 +64,14 @@ and how each change was checked. How a change gets online is in
   and Generate took a little more than half the time. Nothing on the site changes until
   `TIMETABLE_GROUP_WEEK` is set, which needs the switches above. No migration. The rule is in
   [docs/TIMETABLE-CONSTRAINTS.md](docs/TIMETABLE-CONSTRAINTS.md), section 1.7.
+- **The lab of a course is at the hour of its lectures. Switched off** with the same-time rule. A
+  new timetable has seven class times for lectures and five for labs. Generate, Optimise, Repair
+  and the list of weeks for a section added by hand take the lab at the same place of its own list:
+  lectures at 13:00 have their lab at 14:45, and lectures at 16:00 have it at 09:00. With
+  `TIMETABLE_SAME_TIME_TEACHERS` set, the lab takes the class time nearest to its lectures. Without
+  that rule this would cost a large course its places: no two of its sections may be at one time,
+  and there are five lab hours. Where the two lists go together place by place, as in timetable 82,
+  nothing differs. A saved timetable does not change. No migration.
 
 ## 30 December 2026
 

@@ -16,12 +16,19 @@ from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from core.models import Department, ScenarioSectionBudget, Student, TimetableScenario
+from core.models import (
+    Department,
+    ProgrammeRequirement,
+    ScenarioSectionBudget,
+    Student,
+    TimetableScenario,
+)
 from core.services import course_department
 from core.services.natural_order import natural_key
 from core.services.programme_meeting_patterns import scenario_programmes
 from core.services.section_home_plan import (
     chairs_by_section,
+    departments_apart,
     largest_lab,
     section_homes,
     taught_in_a_lab,
@@ -34,6 +41,8 @@ from core.services.section_homes import (
     small_raises,
     students_of_the_last_section,
 )
+from core.services.section_planning import lowest_declared_capacities
+from core.services.student_helpers import normalize_code
 from core.services.timetable_demand import load_scenario_course_demands
 from core.services.timetable_regular_students import regular_student_ids
 
@@ -41,6 +50,28 @@ from core.services.timetable_regular_students import regular_student_ids
 def short_name(programs: Iterable[str]) -> str:
     """A department as a class shows it: its programmes, a second plan not named (AI/DS)."""
     return "/".join(sorted({program.rstrip("0123456789") for program in programs}))
+
+
+def limits_apart(programs: Iterable[str], rule: Mapping[str, int]) -> dict[str, dict[str, int]]:
+    """Students a section in each department that teaches a course, by the course's code:
+    only the courses for which that differs. Empty when nobody counts them apart.
+
+    ``rule`` is the size of a section by the rule, for a department that declares no limit.
+    The largest lab, which may lower a limit, is not asked: men and women have their own.
+    """
+    homes = departments_apart(programs)
+    programmes: dict[str, list[str]] = defaultdict(list)
+    for program, home in sorted(homes.items()):
+        programmes[home].append(program)
+    limits: dict[str, dict[str, int]] = defaultdict(dict)
+    for own in programmes.values():
+        taught = ProgrammeRequirement.objects.filter(program__in=own)
+        codes = {normalize_code(c) for c in taught.values_list("course_code", flat=True)}
+        codes &= rule.keys()
+        declared = lowest_declared_capacities(own, {code: {"course_code": code} for code in codes})
+        for code in codes:
+            limits[code][short_name(own)] = declared.get(code, rule[code])
+    return {code: its for code, its in limits.items() if len(set(its.values())) > 1}
 
 
 def departments_of(scenario: TimetableScenario) -> list[dict[str, Any]]:

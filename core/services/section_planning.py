@@ -440,13 +440,21 @@ def get_all_courses_with_defaults(
         # No programme on screen: Generate sizes every student by the lowest
         # limit any programme in scope declares (``lowest_declared_capacities``
         # over the programmes students belong to). Show that same limit, so the
-        # panel's starting value is what the plan applies; nothing is saved here.
+        # panel's starting value is what the plan applies; nothing is saved here. Where
+        # each department counts its own students with its own limit, no one number is.
+        from core.services.section_home_report import limits_apart
+
+        programmes = programmes_with_students()
         lowest = lowest_declared_capacities(
-            programmes_with_students(), {code: {"course_code": code} for code in seen}
+            programmes, {code: {"course_code": code} for code in seen}
         )
+        apart = limits_apart(programmes, {e["course_code"]: e["default_max"] for e in result})
         for entry in result:
             entry["programme_max"] = lowest.get(entry["course_code"])
             entry["limit_scope"] = "lowest_declared"
+            if its := apart.get(entry["course_code"]):
+                entry["limit_scope"] = "by_department"
+                entry["department_limits"] = its
             entry["programmes"] = []
             entry["programme_limits"] = {}
             entry["slot_electives"] = []

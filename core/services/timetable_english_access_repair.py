@@ -896,10 +896,14 @@ def repair_english_access(
     whatever it wrote, is logged, and is reported as ``stop_reason = "error"`` with ``error``.
     An unknown ``mode`` is a programming error and still raises.
     """
+    from core.services.section_teacher_assignment import board_holders_scope
+
     if mode not in MODES:
         raise ValueError(f"mode must be one of {MODES}")
     try:
-        with transaction.atomic():
+        # Who holds each section, for the same-course rule: a run's own answer, or read
+        # here after a build that has none any more. Reading it may fail too.
+        with transaction.atomic(), board_holders_scope(scenario_id):
             return _repair_english_access(
                 scenario_id,
                 mode=mode,
@@ -1041,10 +1045,7 @@ def enforce_english_access_after_build(scenario_id: int, result: dict) -> dict[s
     not touched."""
     if not is_english_access_rule_enabled():
         return None
-    from core.services.section_teacher_assignment import board_holders_scope
-
-    with board_holders_scope(scenario_id):  # the build's own scope is closed by now
-        report = repair_english_access(scenario_id, mode="current")
+    report = repair_english_access(scenario_id, mode="current")
     if report.get("ran") or report.get("stop_reason") == "error":
         # Attached only when the pass did something (or failed), so a build with
         # nothing English to repair keeps its result exactly as before.
