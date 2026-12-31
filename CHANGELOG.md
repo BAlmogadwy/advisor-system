@@ -35,7 +35,8 @@ committee.
   sign-in codes leave by the same mail service with its 300 e-mails a day. Migration `0107` adds one
   column to a table that is new in this release.
 - **What the next services need is there once** (#498): requests, letters, signatures, the menu
-  lines and the words, in `core/services/extensions` (ADR-030).
+  lines and the words, in `core/services/extensions` (ADR-030). What a condition means is behind the
+  information sign that all pages share (#504).
 
 ### The timetable workspace
 

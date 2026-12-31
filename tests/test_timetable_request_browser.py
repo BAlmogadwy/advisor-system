@@ -260,6 +260,7 @@ class _Browsers(StaticLiveServerTestCase):
         viewport: dict = DESK,
         theme: str = "light",
         script: bool = True,
+        touch: bool = False,
     ):
         """A browser of their own for a student (their number) or a member of staff (a user)."""
         with live_server_paused(self.server_thread):
@@ -271,6 +272,7 @@ class _Browsers(StaticLiveServerTestCase):
             color_scheme=theme,
             reduced_motion="reduce",
             java_script_enabled=script,
+            has_touch=touch,
             permissions=["clipboard-read", "clipboard-write"],
         )
         self.contexts.append(context)

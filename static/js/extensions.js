@@ -124,16 +124,9 @@
     tell();
   }
 
-  /* The words of a sign go away with a press elsewhere or with Escape. */
-  function closeSigns(but) {
-    document.querySelectorAll('.ext-i[open]').forEach((one) => { if (one !== but) one.open = false; });
-  }
-
   document.querySelectorAll('[data-ext-preview]').forEach(followForms);
   document.querySelectorAll('.ext form[method="post"]').forEach(sendOnce);
   document.querySelectorAll('[data-ext-picks]').forEach(pickAll);
-  document.addEventListener('click', (event) => closeSigns(event.target.closest('.ext-i')));
-  document.addEventListener('keydown', (event) => { if (event.key === 'Escape') closeSigns(null); });
   // What was done, or what went wrong, is read out and is in sight.
   const told = document.querySelector('.ext-problem[tabindex], .ext-notice[tabindex]');
   if (told) told.focus();

@@ -35,6 +35,7 @@ from core.services.training import rules, service, setup
 from core.services.training.extension import TRAINING
 from tests import access_kit
 from tests import training_kit as kit
+from tests.info_sign_support import ask_the_sign
 from tests.test_timetable_request_browser import (
     FOCUS,
     PHONE,
@@ -49,6 +50,11 @@ expect = playwright_api.expect
 MINE = "/student/training/"
 PICTURE = f"{MINE}letter/"
 DRAFT = "/ops/extensions/training/aids/draft/"
+#: The controls that the keyboard passes on its way to one.
+BEFORE = (
+    "xpath=preceding::*[self::a[@href] or self::button or self::input or self::select"
+    " or self::summary]"
+)
 #: How Chromium, Firefox and Safari's engine call a request that the page gave up.
 GIVEN_UP = ("net::ERR_ABORTED", "NS_BINDING_ABORTED", "Load request cancelled")
 LIST = "/ops/training/"
@@ -525,6 +531,38 @@ class HowItLooksTests(_Department):
 
     def test_nothing_is_cut_on_the_settings_and_the_check_page(self) -> None:
         self._fits("settings")
+
+    def test_the_sign_beside_the_hours_says_which_hours_count(self) -> None:
+        """The sign that all pages share, by mouse, finger and keyboard. Without JavaScript its
+        words stand in the line."""
+        exception = f"{LIST}{self.cases['exception'].reference}/"
+        wrong: dict[str, list[str]] = {}
+        for who, path in ((4400004, MINE), (self.head, exception)):
+            for language, theme, touch in (
+                ("en", "light", False),
+                ("ar", "dark", False),
+                ("en", "dark", True),
+                ("ar", "light", True),
+            ):
+                size = {"viewport": PHONE} if touch else {}
+                page = self._page(who, language, theme=theme, touch=touch, **size)
+                self._go(page, path)
+                page.add_style_tag(content=STILL)
+                line = page.locator(".ext-conditions > li", has=page.locator(".ux-info"))
+                sign, text = line.locator(".ux-info"), line.locator("> span").first
+                before = sign.locator(BEFORE).locator("visible=true").last
+                found = ask_the_sign(page, sign, before)
+                if line.bounding_box()["height"] > text.bounding_box()["height"] + 1:
+                    found.append("the sign makes its line higher")
+                if found:
+                    wrong[f"{path} {language} {theme} {touch}"] = found
+                self._close()
+        self.assertEqual(wrong, {})
+        plain = self._page(4400004, script=False)
+        self._go(plain, MINE)
+        expect(plain.locator(".ux-info")).to_be_hidden()
+        expect(plain.locator(".ext-conditions noscript")).to_be_visible()
+        self.assertEqual(self.trouble, [])
 
     def test_every_text_can_be_read_in_light_and_dark(self) -> None:
         weak: list[str] = []

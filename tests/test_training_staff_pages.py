@@ -344,9 +344,12 @@ def test_an_exception_belongs_to_the_head(desk, head, monkeypatch):
     assert do(desk, kit.send(WOMAN), "approve")["Location"] == LIST
     assert do(desk, case, "approve", looked_up="1").status_code == 403
     boss = kit.client(head)
-    assert tabs(boss.get(LIST))["decide"] == ("1", True)
+    opened = boss.get(LIST)
+    assert tabs(opened)["decide"] == ("1", True)
     page = boss.get(reverse("training_request", args=[case.reference]))
     assert "Grant the exception and issue" in kit.words(page, "caseApprove")
+    # What the hours mean is said beside the one request, not in every line of the list.
+    assert [one.content.count(b'class="ux-info"') for one in (opened, page)] == [0, 1]
     assert do(boss, case, "approve").status_code == 302 and state(case) == S.APPROVED
 
 

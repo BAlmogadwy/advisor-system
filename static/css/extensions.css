@@ -68,7 +68,7 @@
 
 /* ── The conditions ── */
 .ext-conditions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; margin: 0; padding: 0; list-style: none; font-size: var(--text-sm); color: var(--t1); }
-.ext-conditions > li { position: relative; display: inline-flex; align-items: flex-start; gap: 6px; }
+.ext-conditions > li { display: inline-flex; align-items: flex-start; gap: 6px; }
 .ext-conditions > li > svg { flex: none; margin-block-start: .1em; color: var(--sev-ok); }
 .ext-conditions > [data-state="soon"] > svg { color: var(--sev-info); }
 .ext-conditions > [data-state="missing"] > svg { color: var(--sev-warning-ink); }
@@ -79,17 +79,12 @@
 .ext-met > .ext-conditions { margin-block-start: 5px; }
 .ext-met > .ext-note { margin-block-start: 6px; }
 
-/* A sign, and its words when it is pressed. */
-.ext-i { display: inline-block; }
-.ext-i > summary { display: grid; place-items: center; inline-size: 24px; block-size: 24px; margin-block: -3px; border-radius: 50%; list-style: none; color: var(--t3); cursor: help; }
-.ext-i > summary::-webkit-details-marker { display: none; }
-.ext-i > summary:is(:hover, :focus-visible) { background: var(--brand-soft); color: var(--text-brand); }
-.ext-i > summary:focus-visible { outline: 2px solid var(--text-brand); }
-.ext-i > span {
-  position: absolute; z-index: var(--z-sticky); inset-block-start: calc(100% + 4px); inset-inline-start: 0; inline-size: max-content; max-inline-size: min(300px, 80vw);
-  padding: 8px 12px; border: 1px solid var(--sb-tip-edge); border-radius: var(--radius-sm); background: var(--sb-tip-bg); color: var(--sb-tip-ink);
-  box-shadow: var(--shadow-lift); font-size: var(--text-sm); font-weight: 400; line-height: 1.6;
-}
+/* The sign of all pages (global.css) makes the line it stands in no higher. It needs JavaScript:
+   without it the sign is not there, and its words stand in the line. */
+.ext-conditions .ux-info { margin-block: -3px; }
+@media (max-width: 768px), (pointer: coarse) { .ext-conditions .ux-info { margin: -12px; } }
+.ext-conditions noscript { flex-basis: 100%; color: var(--t2); font-weight: 400; }
+@media (scripting: none) { .ext-conditions > li { flex-wrap: wrap; } .ext-conditions .ux-info { display: none; } }
 
 /* ── A form, with the letter beside it ── */
 .ext-split { display: grid; grid-template: "fields letter" auto "acts letter" 1fr / minmax(0, 1fr) minmax(280px, 440px); gap: 16px 32px; align-items: start; }
@@ -226,13 +221,6 @@ nav > .ext-steps { margin-block-end: 16px; }
 .ext-check .ext-kv dd { margin: 0; }
 .ext-check .ext-card > form { display: grid; gap: 14px; }
 
-/* Where there is little room the words of a sign take the whole width of what they explain. */
-@container ext (max-width: 560px) {
-  .ext-conditions { position: relative; }
-  .ext-conditions > li { position: static; }
-  .ext-i > span { inset-inline: 0; inline-size: auto; max-inline-size: none; }
-}
-
 @container ext (max-width: 900px) {
   .ext-split { grid-template: "fields" auto "letter" auto "acts" auto / minmax(0, 1fr); }
   .ext-split > .ext-letter { max-inline-size: 460px; }
@@ -264,7 +252,6 @@ nav > .ext-steps { margin-block-end: 16px; }
   .ext-check .ext-kv > div { grid-template-columns: 96px minmax(0, 1fr); }
   /* A finger's size for words that are pressed on their own: the room around them is pressed
      too, and nothing moves for it. */
-  .ext-i > summary { inline-size: 44px; block-size: 44px; margin: -12px; }
   .ext-pick label { margin: -13px; padding: 13px; }
   .ext-tick { align-items: center; min-block-size: 44px; }
   .ext-tick > input { margin: 0; }
@@ -274,4 +261,4 @@ nav > .ext-steps { margin-block-end: 16px; }
   .ext-table small > .ext-link { padding-block: 15px; margin-block: -15px; }
 }
 
-@media print { .ext-i, .ext-acts, .ext-picked { display: none; } }
+@media print { .ext-acts, .ext-picked { display: none; } }
