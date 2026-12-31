@@ -415,7 +415,7 @@
 - **Decision:** In the simulated terms of `student_graduation`, a GSE or FE row may be planned in
   any main term from its own on. It takes only the hours that the courses tied to a term leave
   free. A programme elective keeps the odd or even term of the plan, like a required course
-  (counted, not by its number: ADR-026). In
+  (counted, not by its number: ADR-027). In
   `elective_row_filling`, a registered GS course is counted for a University Elective row and any
   other course that the department does not list for a Free Elective row, before either takes the
   other kind. A course of another college is counted for a programme elective only where the
@@ -537,7 +537,7 @@
   plan still counts it, now under its own name: to leave it out, lower the planned number of its
   course.
 
-## ADR-026: The forecast counts programme electives in each half of the year, not by their number
+## ADR-027: The forecast counts programme electives in each half of the year, not by their number
 - **Decision:** In the simulated terms of `student_graduation`, a term takes at most as many
   programme electives as the plan has in the odd or the even half of the year, whichever of them are
   still open. The recommender plans the term first; the electives it left out for their number come
