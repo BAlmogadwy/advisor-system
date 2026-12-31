@@ -825,6 +825,7 @@ def run_v2_optimisation_guarded(
         week_closure_scope,
     )
     from core.services.timetable_own_times import put_back_unlocked
+    from core.services.timetable_room_supply import room_supply_scope
 
     put_back = put_back_unlocked(scenario_id)
 
@@ -856,6 +857,7 @@ def run_v2_optimisation_guarded(
 
     with (
         availability_scope(scenario_id),
+        room_supply_scope(scenario_id),
         saved_week_scope(preserve_saved_week),
         week_closure_scope(mode == "current"),
         capture_search_stops() as stops,

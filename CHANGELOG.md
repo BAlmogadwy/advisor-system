@@ -65,7 +65,8 @@ and how each change was checked. How a change gets online is in
   sections of a teacher stand back to back, and each teacher keeps a free day where the hours
   allow one. The week that is better by the usual ranking is kept, and the result says how many
   groups were planned and which teachers can have no free day. Whoever still has no seat gets one
-  when seated students can change section for it. A timetable of one department is built as before.
+  when seated students can change section for it. The steps that come after take no student's seat
+  to save waiting, and no class's room. A timetable of one department is built as before.
   Built three times on private copies of timetable 82: at most one request of 5,388 had no seat
   (2 to 8 without this switch), regular students waited 36 minutes less a week, irregular ones 23,
   and Generate took a little more than half the time. Nothing on the site changes until

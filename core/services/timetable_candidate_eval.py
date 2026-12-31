@@ -35,6 +35,7 @@ from core.services.timetable_pr4_instructor import (
     is_instructor_daily_cap_enabled,
 )
 from core.services.timetable_quality import evaluate_timetable_quality
+from core.services.timetable_room_supply import rooms_in_force
 from core.services.timetable_same_course import section_pairs
 from core.services.timetable_section_holders import holders_in_force
 
@@ -167,6 +168,13 @@ def evaluate_generated_timetable_candidate(
             # waiting, where nothing pays for it; the rankings read it from here. (The
             # older score has it in the waiting.)
             quality_score["section_pairs"]["price"] = pairs.price
+    # Side-band only (``TIMETABLE_GROUP_WEEK``, inside a run's rooms): the minutes a week in
+    # which a class finds no room. The rankings count them (``ranked_score``), and an
+    # optional move adds to them only when it seats many (``lost_room_refuses``). Never part
+    # of ``score``; absent with the switch off.
+    rooms = rooms_in_force()
+    if rooms is not None and is_planned_by_groups(working_sections):
+        quality_score["minutes_without_room"] = rooms.minutes_without_room(working_sections)
     # Side-band only (``TIMETABLE_ENGLISH_ACCESS_RULE``, docs/ENGLISH-ACCESS-DOR.md
     # C.12): the English access measure V, the blocked students B, the seating's
     # English time losses E_time, and their explanation, JSON-ready. Present only

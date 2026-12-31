@@ -66,6 +66,7 @@ from core.services.timetable_pr4_instructor import (
     is_instructor_daily_cap_enabled,
 )
 from core.services.timetable_regular_students import regular_student_ids
+from core.services.timetable_room_supply import credits_by_course, rooms_by_kind
 from core.services.timetable_run_seed import random_for
 from core.services.timetable_section_holders import SectionHolders, holders_in_force
 from core.services.timetable_work_budget import WorkBudget
@@ -296,7 +297,7 @@ class _Timetable:
         availability: InstructorAvailability,
         locked: set[str],
     ) -> None:
-        from core.models import ScenarioSectionBudget, TimetableScenario
+        from core.models import TimetableScenario
         from core.services.timetable_optimizer_v2 import (
             _build_pattern_catalog_for_scenario,
             _catalog_rules,
@@ -309,10 +310,7 @@ class _Timetable:
         self.catalog: dict[str, list[CanonicalPattern]] = _build_pattern_catalog_for_scenario(
             scenario_id, **_catalog_rules(availability, teachers)
         )
-        self.credits = {
-            budget.course_key or budget.course_code: budget.credit_hours
-            for budget in ScenarioSectionBudget.objects.filter(scenario_id=scenario_id)
-        }
+        self.credits = credits_by_course(scenario_id)
         #: The name of each week of the catalogue, for the stages that come after.
         self.pattern_ids: dict[tuple[str, Week], str] = {}
         self.online_weeks = self._online_weeks()
@@ -349,7 +347,7 @@ class _Timetable:
             online_starts=tuple(
                 (start,) for start in sorted({week[0][1] for week in self.online_weeks.get(1, [])})
             ),
-            rooms=self._rooms(),
+            rooms=rooms_by_kind(self.scenario) or None,
             daily_cap=get_instructor_daily_cap() if is_instructor_daily_cap_enabled() else _NO_CAP,
         )
 
@@ -500,26 +498,6 @@ class _Timetable:
                 times.append([start])
                 until = end
         return tuple(map(tuple, times))
-
-    def _rooms(self) -> dict[str, list[int]] | None:
-        """The chairs of the rooms the boards may use, by kind. None: no rooms are known,
-        and then the site gives none either."""
-        from core.models import DeliveryBoard
-        from core.services.timetable_rooming import get_programme_rooms
-
-        programmes = {
-            programme.strip()
-            for names in DeliveryBoard.objects.filter(scenario=self.scenario).values_list(
-                "program", flat=True
-            )
-            for programme in (names or "").split(",")
-            if programme.strip()
-        }
-        rooms: dict[str, list[int]] = defaultdict(list)
-        for room in get_programme_rooms(sorted(programmes)):
-            if self.scenario.gender not in ("M", "F") or room["section"] == self.scenario.gender:
-                rooms[room["room_type"]].append(room["capacity"])
-        return dict(rooms) or None
 
     # ── And back ─────────────────────────────────────────────────────────
 

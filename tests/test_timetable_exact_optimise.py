@@ -416,6 +416,8 @@ def test_each_refusal_names_its_cause_and_the_decision_is_the_rule(
     monkeypatch.setattr(teo, "evaluation_vetoes", lambda m, h: (m, h) == (moved, here) and vetoes)
     monkeypatch.setattr(teo, "english_access_verdict", lambda m, h, b: english)
     monkeypatch.setattr(teo, "availability_violation_count", lambda e: e.availability)
+    # A lost room: tests/test_timetable_room_supply.py.
+    monkeypatch.setattr(teo, "lost_room_refuses", lambda *_boards: False)
     monkeypatch.setattr(
         teo, "stage_vetoes", lambda m, b: (m, b) == (moved, baseline) and baseline_ok
     )
