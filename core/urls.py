@@ -1,9 +1,16 @@
+from collections.abc import Callable
+
 from django.contrib.auth.decorators import login_required
+from django.http import HttpResponseBase
 from django.urls import path, re_path
 
+from . import extension_views as extensions
 from . import section_move_views as section_moves
 from . import staff_timetable_feedback_views as staff_feedback
 from . import staff_timetable_request_views as staff_requests
+from . import training_settings_views as training_settings
+from . import training_staff_views as training_staff
+from . import training_student_views as training_student
 from .advisor_conversation_views import (
     conversation_create_view,
     conversation_list_view,
@@ -112,6 +119,7 @@ from .instructor_views import (
     instructors_set_active_view,
     instructors_update_view,
 )
+from .letter_check_views import check_view
 from .people_views import (
     person_apart,
     person_create,
@@ -346,6 +354,17 @@ from .virtual_advisor_views import (
     virtual_advisor_page,
     virtual_advisor_tool_preview_view,
 )
+
+
+def _by_roles(view: Callable[..., HttpResponseBase]) -> Callable[..., HttpResponseBase]:
+    """A page of the student services for the staff."""
+    return login_required(role_required(ROLE_SUPER_ADMIN)(view), login_url="login")
+
+
+def _own(view: Callable[..., HttpResponseBase]) -> Callable[..., HttpResponseBase]:
+    """A page of a student, who is always the one of the session."""
+    return login_required(view, login_url="student_login")
+
 
 urlpatterns = [
     path("login/", login_view, name="login"),
@@ -708,6 +727,86 @@ urlpatterns = [
             role_required(ROLE_GENERAL_ADVISOR)(section_moves.section_view), login_url="login"
         ),
         name="section_move",
+    ),
+    # ── Student services. Registered whatever the switches say: each view answers 404 itself
+    # while EXTENSIONS_ENABLED is off. They go by the roles alone: while the older rules decide,
+    # only the system administrator passes.
+    path("check/", check_view, name="letter_check"),
+    path("check/<str:code>/", check_view, name="letter_check_code"),
+    path("ops/extensions/", _by_roles(extensions.services_view), name="extensions_page"),
+    path(
+        "ops/extensions/<slug:extension>/<slug:department>/switch/",
+        _by_roles(extensions.switch_view),
+        name="extension_switch",
+    ),
+    path(
+        "ops/extensions/training/<slug:department>/",
+        _by_roles(training_settings.settings_view),
+        name="training_settings",
+    ),
+    path(
+        "ops/extensions/training/<slug:department>/save/<slug:part>/",
+        _by_roles(training_settings.save_view),
+        name="training_settings_save",
+    ),
+    path(
+        "ops/extensions/training/<slug:department>/letter/",
+        _by_roles(training_settings.letter_view),
+        name="training_settings_letter",
+    ),
+    path(
+        "ops/extensions/training/<slug:department>/as-student/",
+        _by_roles(training_settings.example_view),
+        name="training_example",
+    ),
+    # The training letters, for the department.
+    path("ops/training/", _by_roles(training_staff.list_view), name="training_letters"),
+    path(
+        "ops/training/approve/",
+        _by_roles(training_staff.approve_view),
+        name="training_letters_approve",
+    ),
+    re_path(
+        r"^ops/training/(?P<reference>TRN-[0-9]{4}-[0-9]{5,})/$",
+        _by_roles(training_staff.case_view),
+        name="training_request",
+    ),
+    re_path(
+        r"^ops/training/(?P<reference>TRN-[0-9]{4}-[0-9]{5,})/do/$",
+        _by_roles(training_staff.action_view),
+        name="training_request_action",
+    ),
+    re_path(
+        r"^ops/training/(?P<reference>TRN-[0-9]{4}-[0-9]{5,})/picture/$",
+        _by_roles(training_staff.picture_view),
+        name="training_letter_picture",
+    ),
+    re_path(
+        r"^ops/training/(?P<reference>TRN-[0-9]{4}-[0-9]{5,})/letter/$",
+        _by_roles(training_staff.file_view),
+        name="training_letter_file",
+    ),
+    # The training letters, for a student.
+    path("student/training/", _own(training_student.page_view), name="student_training"),
+    path(
+        "student/training/letter/",
+        _own(training_student.preview_view),
+        name="student_training_preview",
+    ),
+    re_path(
+        r"^student/training/(?P<reference>TRN-[0-9]{4}-[0-9]{5,})/again/$",
+        _own(training_student.again_view),
+        name="student_training_again",
+    ),
+    re_path(
+        r"^student/training/(?P<reference>TRN-[0-9]{4}-[0-9]{5,})/cancel/$",
+        _own(training_student.cancel_view),
+        name="student_training_cancel",
+    ),
+    re_path(
+        r"^student/training/(?P<reference>TRN-[0-9]{4}-[0-9]{5,})/letter/$",
+        _own(training_student.letter_view),
+        name="student_training_letter",
     ),
     path("", login_required(dashboard, login_url="login"), name="dashboard"),
     path("health/", health, name="health"),

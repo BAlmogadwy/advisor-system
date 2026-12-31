@@ -1,0 +1,89 @@
+{% extends "core/base.html" %}
+{% load static %}
+
+{% block title %}{{ t.title }}{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/extensions.css' %}?v=1">{% endblock %}
+{% block page_heading %}{{ t.title }}{% endblock %}
+{% block content_width %}wide{% endblock %}
+
+{% block content %}
+{% comment %}
+  The training letters that students of this person's area asked for. The tabs group them by who
+  has them; only "To approve" has ticks. The conditions are those the request was sent with, and
+  approving looks again. As cards the table is displayed otherwise, so its roles are written out.
+{% endcomment %}
+<div class="ext" id="trainingList">
+{% include "core/partials/ext_notice.html" %}
+{% for one in unsigned %}<div class="ext-problem" data-kind="warn" role="status">{{ one.department }}: {{ one.text }}{% if one.url %} <a class="ext-link" href="{{ one.url }}#signature">{{ t.to_settings }}</a>{% endif %}</div>{% endfor %}
+
+<div class="ext-bar">
+  <nav class="ext-tabs" aria-label="{{ t.tabs }}">
+    <ul>{% for one in tabs %}<li><a href="?{{ one.query }}" id="tab-{{ one.key }}"{% if one.key == tab %} aria-current="page"{% endif %}>{{ one.label }} <b><bdi dir="ltr">{{ one.count }}</bdi></b></a></li>{% endfor %}</ul>
+  </nav>
+  <form method="get" class="ext-find" role="search">
+    <input type="hidden" name="tab" value="{{ tab }}">
+    {% if programmes %}<select class="form-select" name="programme" aria-label="{{ t.programme }}"><option value="">{{ t.all_programmes }}</option>{% for one in programmes %}<option{% if one == programme %} selected{% endif %}>{{ one }}</option>{% endfor %}</select>{% endif %}
+    {% if sides %}<select class="form-select" name="side" aria-label="{{ t.both_sides }}"><option value="">{{ t.both_sides }}</option><option value="M"{% if side == "M" %} selected{% endif %}>{{ t.men }}</option><option value="F"{% if side == "F" %} selected{% endif %}>{{ t.women }}</option></select>{% endif %}
+    <input class="form-control" type="search" name="q" value="{{ typed }}" aria-label="{{ t.find_label }}" placeholder="{{ t.find_label }}" maxlength="100" dir="auto" autocomplete="off">
+    <button class="btn btn-outline-secondary" type="submit">{{ t.find }}</button>
+    {% if narrowed %}<a class="ext-link" href="?{{ clear }}">{{ t.show_all }}</a>{% endif %}
+  </form>
+</div>
+
+<section class="ext-card ext-card--list" aria-label="{{ t.title }}">
+{% if rows %}
+{% if picks %}<form method="post" action="{% url 'training_letters_approve' %}" data-ext-picks>{% csrf_token %}{% endif %}
+<table class="ext-table" role="table">
+  <thead role="rowgroup">
+    <tr role="row">
+      {% if picks %}<td class="ext-pick" role="cell"></td>{% endif %}
+      <th class="ext-who" scope="col" role="columnheader">{{ t.col_student }}</th>
+      <th class="ext-wide" scope="col" role="columnheader">{{ t.col_to }}</th>
+      {% if tab == "student" %}<th scope="col" role="columnheader">{{ t.col_back }}</th>
+      {% elif tab == "done" %}<th scope="col" role="columnheader">{{ t.col_issued }}</th>
+      {% else %}<th scope="col" role="columnheader">{{ t.col_conditions }}</th>{% endif %}
+      {% if tab == "decide" %}<th scope="col" role="columnheader">{{ t.col_asks }}</th>{% endif %}
+      {% if tab == "approve" or tab == "decide" %}<th scope="col" role="columnheader">{{ t.col_due }}</th><th scope="col" role="columnheader">{{ t.col_waits }}</th>
+      {% else %}<th scope="col" role="columnheader">{{ t.col_state }}</th>{% endif %}
+    </tr>
+  </thead>
+  <tbody role="rowgroup">
+    {% for row in rows %}
+    <tr role="row" id="{{ row.reference }}">
+      {% if picks %}<td class="ext-pick" role="cell"><label><input type="checkbox" name="pick" value="{{ row.pick }}" aria-label="{{ row.name_ar }}, {{ row.to }}"></label></td>{% endif %}
+      <th scope="row" role="rowheader"><a href="{{ row.url }}"><bdi>{{ row.name_ar }}</bdi></a><small><bdi dir="ltr">{{ row.name_en }}</bdi></small><small><bdi dir="ltr">{{ row.student_id }}</bdi> · <bdi dir="ltr">{{ row.programme }}</bdi></small></th>
+      <td class="ext-wide" role="cell" data-label="{{ t.col_to }}"><strong>{{ row.subject }}</strong></td>
+      {% if tab == "student" %}<td role="cell" data-label="{{ t.col_back }}">{{ row.reason }}<small>{{ row.told }}</small></td>
+      {% elif tab == "done" %}<td role="cell" data-label="{{ t.col_issued }}">{{ row.told }}{% if row.file_url %}<small><a class="ext-link" href="{{ row.file_url }}" target="_blank" rel="noopener">{{ t.open_pdf }}</a></small>{% endif %}</td>
+      {% else %}<td role="cell" data-label="{{ t.col_conditions }}">{% include "core/partials/ext_conditions.html" with rows=row.conditions.rows short=True %}</td>{% endif %}
+      {% if tab == "decide" %}<td class="ext-wide" role="cell" data-label="{{ t.col_asks }}"><strong>{{ row.wants }}</strong><small dir="auto">{{ row.asked_reason|truncatechars:140 }}</small></td>{% endif %}
+      {% if tab == "approve" or tab == "decide" %}<td class="ext-day" role="cell" data-label="{{ t.col_due }}">{% if row.due %}{{ row.due.day }}<small{% if row.due.soon %} class="ext-near"{% endif %}>{{ row.due.more }}</small>{% else %}—{% endif %}</td><td class="ext-day" role="cell" data-label="{{ t.col_waits }}">{{ row.waits }}</td>
+      {% else %}<td role="cell" data-label="{{ t.col_state }}">{% include "core/partials/ext_state.html" with state=row.state %}</td>{% endif %}
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% if picks %}
+<div class="ext-picked">
+  <label class="ext-tick" hidden><input type="checkbox" data-ext-all> <span>{{ t.pick_all }}</span></label>
+  <button type="submit" class="btn btn-primary" data-ext-go>{{ t.approve_picked }}</button>
+  <span class="ext-note" data-ext-count role="status">{{ t.picked_none }}</span>
+</div>
+</form>
+{% endif %}
+{% else %}
+<p class="ext-empty" id="trainingEmpty">{{ empty }}</p>
+{% endif %}
+</section>
+
+{% if page_said %}
+<nav class="ext-pages" aria-label="{{ page_said }}">
+  {% if previous %}<a class="btn btn-outline-secondary" href="?{{ previous }}" rel="prev">{{ t.page_previous }}</a>{% endif %}
+  <span>{{ page_said }}</span>
+  {% if following %}<a class="btn btn-outline-secondary" href="?{{ following }}" rel="next">{{ t.page_next }}</a>{% endif %}
+</nav>
+{% endif %}
+</div>
+{% endblock %}
+
+{% block extra_js %}<script src="{% static 'js/extensions.js' %}?v=1"></script>{% endblock %}

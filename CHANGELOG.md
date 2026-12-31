@@ -5,6 +5,33 @@ and how each change was checked. How a change gets online is in
 [RELEASE_RUNBOOK.md](RELEASE_RUNBOOK.md); why something is the way it is, in
 [DECISIONS.md](DECISIONS.md).
 
+## Waiting for the next release
+
+### Services of the departments: training letters
+
+Off on the live site until `EXTENSIONS_ENABLED` is set there, and then off in every department
+until its head switches it on. Migration `0106` adds nine tables and the role of the training
+committee.
+
+- **A student asks for an official training letter on one page** (#498). The page says which
+  conditions are met. The letter stands beside the form and follows what is typed. A student can ask
+  for one general letter and for letters to companies by name. Where our copy of the record is older
+  than the portal, or an exception is needed, the student says so and still sends the request.
+- **The training committee approves with one press** (#498). The list opens at what waits, and the
+  next request opens by itself. Several letters can be approved together after one look at their
+  names. A name is put right on the spot, or the request goes back with a reason. What came back
+  can be finished after the last day too. The head sees everything, decides on exceptions and can
+  withdraw a letter.
+- **The signed letter is a PDF at once** (#498), with the number, both calendars, the signature, the
+  stamp and a QR. At `/check/` anybody who holds it sees whether it counts, without an account.
+- **Each department has its own settings** (#498): the summer and its dates, the conditions, the
+  words of the letter, the signature and the paper. Nearly everything is filled in already, and the
+  page shows the letter and the student's page as they will look. A text that would not fit on
+  every student's letter is refused at once. The head switches the service on or off, and so can
+  the vice dean.
+- **What the next services need is there once** (#498): requests, letters, signatures, the menu
+  lines and the words, in `core/services/extensions` (ADR-030).
+
 ## 31 December 2026
 
 The teacher's weekly limit is online since release **G1231** (31 December 2026, commit `a3b42036`,

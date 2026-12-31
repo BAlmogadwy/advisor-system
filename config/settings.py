@@ -489,6 +489,14 @@ TIMETABLE_REQUESTS_PROGRAMMES = tuple(
 # How long after the advisor finishes the student may say something is still wrong.
 TIMETABLE_REQUESTS_REOPEN_DAYS = int(os.getenv("TIMETABLE_REQUESTS_REOPEN_DAYS", "14"))
 
+# Extensions: services that each department switches on for its own students (training letters
+# are the first). Off by default: then no page of theirs exists, for anybody. On, every department
+# still starts switched off.
+EXTENSIONS_ENABLED = os.getenv("EXTENSIONS_ENABLED", "false").lower() == "true"
+# The public address of the site, printed on official letters for their check page, as
+# https://example.org. Empty: the address the approving page was opened at.
+PUBLIC_SITE_URL = os.getenv("PUBLIC_SITE_URL", "").strip().rstrip("/")
+
 # Django's email settings remain for harmless local/dev compatibility with
 # management commands and tests. Production OTP delivery does not use them.
 # The non-debug default remains SMTP (pointing at localhost) instead of console,

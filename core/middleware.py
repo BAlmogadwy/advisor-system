@@ -21,6 +21,11 @@ def _assigned_role(request: HttpRequest) -> str | None:
     return role
 
 
+#: The page where anybody can check a letter. It is public, so none of the rules below about
+#: a person's account closes it to somebody who happens to be signed in.
+_LETTER_CHECK = ("letter_check", "letter_check_code")
+
+
 class RoleRequiredMiddleware:
     """Refuse an account without a role until an administrator gives it one.
 
@@ -30,7 +35,7 @@ class RoleRequiredMiddleware:
     answer. As in ExamCommitteeAccessMiddleware, views are matched by resolved name.
     """
 
-    allowed_views = frozenset({"login", "logout", "set_language"})
+    allowed_views = frozenset({"login", "logout", "set_language", *_LETTER_CHECK})
 
     def __init__(self, get_response: Callable[[HttpRequest], HttpResponse]) -> None:
         self.get_response = get_response
@@ -73,6 +78,7 @@ class ExamCommitteeAccessMiddleware:
             "login",
             "logout",
             "set_language",
+            *_LETTER_CHECK,
             "profile_page",
             "profile_me",
             "profile_change_username",
@@ -145,6 +151,7 @@ class PasswordChangeRequiredMiddleware:
             "login",
             "logout",
             "set_language",
+            *_LETTER_CHECK,
             "profile_page",
             "profile_me",
             "profile_change_password",

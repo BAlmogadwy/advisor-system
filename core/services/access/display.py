@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from django.conf import settings
+
 from core.models import RoleArea
 from core.services.access import catalogue as can
 from core.services.access.catalogue import OWN_STUDENTS_ROLES, ROLE_TEXT
@@ -13,12 +15,15 @@ _HOMES = (
     (can.STUDENTS_VIEW, "dashboard"),
     (can.TIMETABLE_VIEW, "timetable_workspace_page"),
     (can.EXAMS_VIEW, "exam_timetable_page"),
+    (can.TRAINING_VIEW, "training_letters"),
 )
 
 
 def home_of(access: Access) -> str:
     """The address name of the page a member of staff starts on."""
-    return next((page for ability, page in _HOMES if access.has(ability)), "profile_page")
+    # The page of the letters is there only while the site has student services.
+    homes = _HOMES if settings.EXTENSIONS_ENABLED else _HOMES[:-1]
+    return next((page for ability, page in homes if access.has(ability)), "profile_page")
 
 
 def role_name(role: str, *, arabic: bool = False) -> str:

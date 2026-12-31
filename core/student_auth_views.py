@@ -27,6 +27,7 @@ from core.services.academic_settings import load_defaults
 from core.services.access.refusals import in_language
 from core.services.client_address import client_address
 from core.services.course_identity import programme_course_names
+from core.services.extensions import menu as student_services
 from core.services.mapped_electives import courses_of_electives, name_electives
 from core.services.rbac import ROLE_STUDENT, get_user_scope
 from core.services.strict_limit import Refusal, wait_text
@@ -53,6 +54,7 @@ from core.services.student_term_timetable import (
     read_student_term_timetable,
 )
 from core.services.student_unlock import build_unlock_report
+from core.services.timetable_feedback_copy import language_of
 from core.sidebar_context import get_sidebar_context
 from core.student_timetable_feedback_views import home_feedback_entry
 from core.student_timetable_request_views import home_request_entry
@@ -887,6 +889,15 @@ def student_home_view(request: HttpRequest) -> HttpResponse:
         logger.exception("student course need entry failed for %s", student_id)
         need_entry = None
 
+    # An answer of a student service that they have not read, such as a training letter.
+    try:
+        service_entries = student_services.home_entries(
+            student_id, language_of(getattr(request, "LANGUAGE_CODE", ""))
+        )
+    except Exception:  # noqa: BLE001 — one card block degrades, the page does not
+        logger.exception("student service entries failed for %s", student_id)
+        service_entries = []
+
     # base.html includes the shared sidebar partial, which hides its staff navigation
     # for a STUDENT role (see partials/sidebar.html) — the student gets the app shell.
     return render(
@@ -920,5 +931,6 @@ def student_home_view(request: HttpRequest) -> HttpResponse:
             "feedback_entry": feedback_entry,
             "request_entry": request_entry,
             "need_entry": need_entry,
+            "service_entries": service_entries,
         },
     )

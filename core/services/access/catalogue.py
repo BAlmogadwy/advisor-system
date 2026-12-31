@@ -33,6 +33,13 @@ EXAMS_VIEW = "exams.view"
 EXAMS_EDIT = "exams.edit"
 EXAMS_ROSTERS = "exams.rosters"
 EXAMS_DELETE = "exams.delete"
+EXTENSIONS_VIEW = "extensions.view"
+EXTENSIONS_SWITCH = "extensions.switch"
+LETTERS_SIGN = "letters.sign"
+TRAINING_VIEW = "training.view"
+TRAINING_HANDLE = "training.handle"
+TRAINING_DECIDE = "training.decide"
+TRAINING_SETTINGS = "training.settings"
 SETTINGS_COLLEGE = "settings.college"
 DATA_IMPORT = "data.import"
 DATABASE = "database"
@@ -61,6 +68,13 @@ ABILITIES = frozenset(
         EXAMS_EDIT,
         EXAMS_ROSTERS,
         EXAMS_DELETE,
+        EXTENSIONS_VIEW,
+        EXTENSIONS_SWITCH,
+        LETTERS_SIGN,
+        TRAINING_VIEW,
+        TRAINING_HANDLE,
+        TRAINING_DECIDE,
+        TRAINING_SETTINGS,
         SETTINGS_COLLEGE,
         DATA_IMPORT,
         DATABASE,
@@ -81,6 +95,11 @@ CHANGING = frozenset(
         ELECTIVES_EDIT,
         EXAMS_EDIT,
         EXAMS_DELETE,
+        EXTENSIONS_SWITCH,
+        LETTERS_SIGN,
+        TRAINING_HANDLE,
+        TRAINING_DECIDE,
+        TRAINING_SETTINGS,
         SETTINGS_COLLEGE,
         DATA_IMPORT,
         DATABASE,
@@ -101,6 +120,8 @@ _VIEW_DEPARTMENT = frozenset(
         ELECTIVES_VIEW,
         EXAMS_VIEW,
         EXAMS_ROSTERS,
+        EXTENSIONS_VIEW,
+        TRAINING_VIEW,
     }
 )
 
@@ -144,6 +165,7 @@ BUNDLES: dict[str, frozenset[str]] = {
         }
     ),
     Role.EXAM_COMMITTEE: frozenset({EXAMS_VIEW, EXAMS_EDIT, EXAMS_ROSTERS}),
+    Role.TRAINING_COMMITTEE: frozenset({TRAINING_VIEW, TRAINING_HANDLE}),
     Role.HEAD: _VIEW_DEPARTMENT
     | {
         STUDENTS_ADVISE,
@@ -155,8 +177,14 @@ BUNDLES: dict[str, frozenset[str]] = {
         ELECTIVES_EDIT,
         EXAMS_EDIT,
         EXAMS_DELETE,
+        EXTENSIONS_SWITCH,
+        LETTERS_SIGN,
+        TRAINING_HANDLE,
+        TRAINING_DECIDE,
+        TRAINING_SETTINGS,
     },
-    Role.VICE_DEAN: _VIEW_DEPARTMENT,
+    # The one thing a vice dean changes: which services a department offers its students.
+    Role.VICE_DEAN: _VIEW_DEPARTMENT | {EXTENSIONS_SWITCH},
     Role.SUPERUSER: ABILITIES,
 }
 
@@ -164,6 +192,10 @@ BUNDLES: dict[str, frozenset[str]] = {
 OWN_STUDENTS_ROLES = frozenset({Role.ADVISOR.value})
 #: Roles that never take an area: the superuser covers everything.
 COLLEGE_ROLES = frozenset({Role.SUPERUSER.value})
+#: The roles of the student services, and the lines about them in ``THINGS``. They are shown only
+#: where the site has these services.
+SERVICE_ROLES = frozenset({Role.TRAINING_COMMITTEE.value})
+SERVICE_THINGS = frozenset({"training", "extensions"})
 #: Roles that need at least one area.
 AREA_ROLES = frozenset(set(BUNDLES) - OWN_STUDENTS_ROLES - COLLEGE_ROLES)
 
@@ -196,6 +228,12 @@ ROLE_TEXT: dict[str, RoleText] = {
         "Builds exam timetables and their student lists.",
         "تُعدّ جداول الاختبارات وقوائم طلابها.",
     ),
+    Role.TRAINING_COMMITTEE: RoleText(
+        "Training committee",
+        "لجنة التدريب",
+        "Approves the training letters that students ask for.",
+        "تعتمد خطابات التدريب التي يطلبها الطلاب.",
+    ),
     Role.HEAD: RoleText(
         "Head of department",
         "رئيس القسم",
@@ -205,8 +243,8 @@ ROLE_TEXT: dict[str, RoleText] = {
     Role.VICE_DEAN: RoleText(
         "Vice Dean for Academic Affairs",
         "وكيل الكلية للشؤون الأكاديمية",
-        "Views everything in the chosen area and changes nothing.",
-        "يطّلع على كل شيء في نطاقه ولا يعدّل.",
+        "Views everything in the chosen area and changes no records.",
+        "يطّلع على كل شيء في نطاقه ولا يعدّل البيانات.",
     ),
     Role.SUPERUSER: RoleText(
         "Superuser",
@@ -276,6 +314,15 @@ THINGS: tuple[Thing, ...] = (
         REQUESTS_ANSWER,
         "Student questions and requests",
         "أسئلة الطلاب وطلباتهم",
+    ),
+    Thing("training", TRAINING_VIEW, TRAINING_HANDLE, "Training letters", "خطابات التدريب"),
+    Thing(
+        "extensions",
+        EXTENSIONS_VIEW,
+        EXTENSIONS_SWITCH,
+        "Student services: on or off",
+        "خدمات الطلاب: تفعيل وإيقاف",
+        both_sides=True,
     ),
     Thing("reports", REPORTS_VIEW, "", "Reports", "التقارير"),
     Thing(

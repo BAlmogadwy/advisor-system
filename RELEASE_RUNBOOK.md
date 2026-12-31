@@ -477,6 +477,28 @@ When a superuser joins two teachers on production's People page, their name insi
 timetables changes with them. Make the same repair in the usual local database: the next
 timetable update from there would bring the old name back.
 
+### Services of the departments
+
+Training letters are the first of them (ADR-030). Two lines switch them on for the site:
+
+```
+EXTENSIONS_ENABLED=true
+PUBLIC_SITE_URL=https://<the public address>
+```
+
+- **Both lines together.** The address is printed on every letter, with the QR of its check page.
+  Without the second line it is the address at which the letter was approved.
+- **The roles have to be on.** Without them only a superuser reaches the department's side.
+- **Nothing changes for a student yet.** Every department starts switched off. Its head opens
+  *Student services*, fills in the settings with a signature and a stamp, and switches it on.
+- **Taking the first line out** stops new requests in every department. Letters that are out can
+  still be checked: `/check/` stays as long as there is one.
+- **A rollback to a release before migration 0106** takes the check page away, so a company that
+  scans a letter finds nothing. Go back that far only when no letter is out, or repair forward.
+- **A letter that was only a test** is withdrawn on its page, never deleted.
+- **`import_release_seed` refuses a database that holds anything of these services**: a letter, a
+  request, a signature, a paper or the settings of a department. Publish with the student delta.
+
 ### Disk and pruning
 
 Each release adds an image (a build added about 3.8 GB on 2026-12-03). The

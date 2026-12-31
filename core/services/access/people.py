@@ -7,6 +7,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from django.conf import settings
 from django.contrib.auth.models import User
 from django.db.models import Count, Exists, OuterRef, Prefetch, Q, QuerySet
 
@@ -304,9 +305,18 @@ def places_to_choose(*, arabic: bool) -> dict[str, list[dict[str, str]]]:
 
 
 def role_choices(*, arabic: bool) -> list[dict[str, str]]:
-    """The roles in the order of the page, and what else each one asks for."""
+    """The roles in the order of the page, and what else each one asks for. While the site has no
+    student services, their roles are there only if somebody holds one."""
+    left_out: frozenset[str] = frozenset()
+    if not settings.EXTENSIONS_ENABLED:
+        held = RoleAssignment.objects.filter(
+            role__in=catalogue.SERVICE_ROLES, ended_at__isnull=True
+        )
+        left_out = catalogue.SERVICE_ROLES - set(held.values_list("role", flat=True))
     found = []
     for role in catalogue.BUNDLES:
+        if role in left_out:
+            continue
         text = catalogue.ROLE_TEXT[role]
         if role in catalogue.AREA_ROLES:
             asks = "areas"
@@ -393,6 +403,8 @@ def what_they_can_do(access: Access, *, arabic: bool) -> list[dict[str, str]]:
     own_words = "طلابه" if arabic else "own students"
     found = []
     for thing in catalogue.THINGS:
+        if thing.key in catalogue.SERVICE_THINGS and not settings.EXTENSIONS_ENABLED:
+            continue
         areas: dict[str, set[Pair]] = {"edit": set(), "view": set()}
         own = {"edit": False, "view": False}
         for level, ability in (("edit", thing.edit), ("view", thing.view)):
