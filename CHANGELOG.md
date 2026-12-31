@@ -7,6 +7,14 @@ and how each change was checked. How a change gets online is in
 
 ## Waiting for the next release
 
+### The timetable workspace
+
+- **A teacher's weekly limit is obeyed** (#496). "Weekly limit (hours)" on the teachers page was only
+  shown. Now the planner never gives a teacher more credit hours than that, with every section
+  counted. A section nobody can take inside the limits stays without a teacher. A blank is no limit,
+  and no teacher has one today, so nothing changes until numbers are typed. The rules of 15 classes
+  a week, 3 a day and the most sections of a course stay.
+
 ### The student planner
 
 - **Over the limit of hours the page says once what follows from it** (#495). The card of the courses

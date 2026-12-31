@@ -78,6 +78,7 @@ const T = {
   addInstructor:        IS_AR ? '+ إضافة عضو هيئة تدريس' : '+ Add instructor',
   removeInstructor:     IS_AR ? 'إزالة' : 'Remove',
   removeAll:            IS_AR ? 'إزالة الكل' : 'Remove all',
+  hoursInvalid:         IS_AR ? 'الحد الأسبوعي: أدخل عددًا صحيحًا من 1 إلى 40، أو اتركه فارغًا' : 'Weekly limit: enter a whole number from 1 to 40, or leave it blank',
   limitInvalid:         IS_AR ? 'أدخل عددًا صحيحًا من 1 إلى 99، أو اتركه فارغًا' : 'Enter a whole number from 1 to 99, or leave it blank',
   legacy:               IS_AR ? 'قديم' : 'Legacy',
   orphanHint:           IS_AR ? 'مُسند إلى رمز لم يعد يُجدول — يمكن إزالته' : 'Assigned to a code that is no longer scheduled — you can clear it',
@@ -435,6 +436,7 @@ function imEditInstructor(instructorId) {
   $('imInstructorEmployeeNo').value = imField(instructor.employee_no);
   $('imInstructorDepartment').value = imField(instructor.department);
   $('imInstructorMaxHours').value = instructor.max_weekly_hours || '';
+  $('imInstructorMaxHours').removeAttribute('aria-invalid');
   $('imInstructorActive').checked = instructor.is_active;
 
   // At close focus returns to this row's Edit; after a save the table is
@@ -452,6 +454,7 @@ function imClearInstructorForm() {
   $('imInstructorEmployeeNo').value = '';
   $('imInstructorDepartment').value = '';
   $('imInstructorMaxHours').value = '';
+  $('imInstructorMaxHours').removeAttribute('aria-invalid');
   $('imInstructorActive').checked = true;
   imNames().clear();
   imSayInForm('');
@@ -493,6 +496,16 @@ async function imSaveInstructor() {
     return;
   }
   $('imInstructorName').removeAttribute('aria-invalid');
+  // The browser gives '' for letters in a number field: a mistake, not "no limit".
+  const hours = $('imInstructorMaxHours');
+  const typedHours = hours.value.trim();
+  if (hours.validity?.badInput || (typedHours && !(/^\d+$/.test(typedHours) && typedHours >= 1 && typedHours <= 40))) {
+    imSayInForm(T.hoursInvalid);
+    hours.setAttribute('aria-invalid', 'true');
+    hours.focus();
+    return;
+  }
+  hours.removeAttribute('aria-invalid');
   imSayInForm('');
 
   const payload = {
@@ -501,7 +514,7 @@ async function imSaveInstructor() {
     email: $('imInstructorEmail').value.trim() || null,
     employee_no: $('imInstructorEmployeeNo').value.trim() || null,
     department: $('imInstructorDepartment').value.trim() || null,
-    max_weekly_hours: parseInt($('imInstructorMaxHours').value) || null,
+    max_weekly_hours: typedHours ? Number(typedHours) : null,
     is_active: $('imInstructorActive').checked,
     person: imNames().answer(),
   };
