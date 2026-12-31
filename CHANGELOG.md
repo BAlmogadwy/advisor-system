@@ -27,6 +27,13 @@ and how each change was checked. How a change gets online is in
   a main course of their programme, then by the teachers without a free day and their waiting. The
   students' waiting comes after that, with the seats missing in general courses and a few in
   shared ones.
+- **The student groups of a large timetable show far fewer clashes** (#482). A timetable of eight
+  programmes has too many possible weeks for the exact choice, so the page let one group after
+  another choose and marked clashes that were not needed: 5 of the 47 groups of timetable 82. Now
+  the groups exchange their sections, two thousand times, and keep what is better: 1 of 47. The
+  programme Excel and split view show the same groups. They are ready in under two seconds instead
+  of about five, and the site needs much less memory for them. The other 76 timetables online keep
+  exactly the groups they have.
 - **Two sections of one course may be at the same time when their teachers differ. Switched off.**
   The planner, the boards, the Move window, Repair and the check before publishing now know who
   has each section. In a course with more than three sections, each two without a name count as

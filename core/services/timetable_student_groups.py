@@ -16,8 +16,8 @@ NOT the seated students. They show what the level's REGULAR students
   Electives stand for each other: when half the level takes DS482 and half DS484,
   half the groups hold each.
 * **Which sections go together.** All the groups of the timetable are chosen at
-  once (:func:`choose_weeks`), because programmes share sections; one after another
-  only where the solver finds nothing in its budget (:func:`_group_by_group`). In order: no
+  once (:func:`choose_weeks`), because programmes share sections; by exchanges where
+  the timetable is too large for the solver (:func:`_by_exchange`). In order: no
   section gets more students than it holds; no group has two classes at one
   time; a section marked mainly for a programme goes to that programme's groups;
   every section is used if it can be; and the weeks have the least waiting and
@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import logging
 import math
+import random
 import threading
 from collections import Counter, OrderedDict, defaultdict
 from collections.abc import Container, Iterable, Mapping, Sequence
@@ -48,16 +49,30 @@ logger = logging.getLogger(__name__)
 #: course it shares: 57 of 100 students in two groups are 28 and 29 on a limit of
 #: 27, which the department accepts rather than open a third group for three.
 SPREAD = 0.10
-#: Weeks listed per level. The largest level measured has under 5,000.
-MAX_WEEKS = 10_000
+#: Weeks listed per level. The largest level in a timetable of one department has under
+#: 500, in one of eight programmes 5,000 to 37,000. With 10,000, some of those lost the
+#: very section that has no clash.
+MAX_WEEKS = 20_000
 #: CP-SAT deterministic work per stage (about seconds of one core), and a
 #: wall-clock ceiling per stage. On 17 live timetables every stage was proven
-#: best in under half a second. Eight programmes at once found nothing in it.
+#: best in under half a second.
 STAGE_WORK = 2.0
 STAGE_SECONDS = 5.0
+#: A timetable with more weeks than this is not given to the solver. In 82 parts of real
+#: timetables with 300 to 17,000 weeks it proved 32 of 39 answers below this and none of
+#: 43 above. There it took 3 to 13 seconds, and 18 times it found nothing; the exchanges
+#: took one or two, and were as good or better in 42. The live timetables of one
+#: department have at most 2,100 weeks.
+SOLVER_WEEKS = 3_000
+#: How many exchanges are tried then, in one to four seconds. Most of the clashes and
+#: full sections are settled in the first thousand; five times as many changed little.
+EXCHANGES = 2_000
+#: An exchange that only saves waiting saves at least this many minutes (a day counts as
+#: one). With smaller gains one moved class changed the weeks of more groups.
+WORTH = 60
 #: Students are counted in tenths, so a group of 28.5 stays whole in the model.
 TENTHS = 10
-#: Plans kept in memory. Choosing the weeks is nearly all the work (up to five
+#: Plans kept in memory. Choosing the weeks is nearly all the work (up to four
 #: seconds on the largest timetable), and the workspace asks again after every
 #: edit, most of which change neither a time nor a student (:func:`_kept_plan`).
 KEPT_PLANS = 32
@@ -154,13 +169,13 @@ class GroupPlan:
     """Every level's groups, by ``(programme, term)``, the programme upper-case.
 
     ``known`` is false when the timetable stores no student demand: how many
-    groups there should be cannot be told. ``proven`` is false when a goal ran
+    groups there should be cannot be told. ``settled`` is false when a goal ran
     out of time before it was proven best: asked again, it may answer better.
     """
 
     levels: Mapping[LevelKey, LevelGroups]
     known: bool = True
-    proven: bool = True
+    settled: bool = True
 
     def programme(self, program: str) -> dict[int, LevelGroups]:
         """One programme's levels, by plan term."""
@@ -280,7 +295,7 @@ def elective_shares(level: LevelDemand, groups: int) -> dict[str, int]:
 # ── which sections go together ───────────────────────────────────────────────
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class _Week:
     sections: tuple[int, ...]
     courses: frozenset[str]
@@ -359,6 +374,7 @@ def _level_weeks(
 
     weeks = []
     for row in choices:
+        courses = frozenset(row)
         for sections in product(*(options[course] for course in row)):
             clashes = [
                 minutes
@@ -369,7 +385,7 @@ def _level_weeks(
             weeks.append(
                 _Week(
                     sections=tuple(section.id for section in sections),
-                    courses=frozenset(row),
+                    courses=courses,
                     foreign=sum(1 for s in sections if s.mark and s.mark != level.program),
                     clash_pairs=len(clashes),
                     clash_minutes=sum(clashes),
@@ -393,57 +409,178 @@ def _room(section: GroupSection) -> int:
     return math.floor(TENTHS * section.limit * (1 + SPREAD) + 1e-9)
 
 
-def _group_by_group(
+class _Choice:
+    """The weeks chosen so far, and the best week for one more group beside them.
+
+    A section is its column in the arrays, a level its place in ``levels``, a week its
+    place in the level's list. Students are counted in tenths.
+    """
+
+    def __init__(
+        self,
+        levels: Sequence[LevelDemand],
+        counts: Mapping[LevelKey, int],
+        by_course: Mapping[str, Sequence[GroupSection]],
+        weeks: Mapping[LevelKey, Sequence[_Week]],
+    ) -> None:
+        import numpy as np
+
+        self.np = np
+        sections = [section for options in by_course.values() for section in options]
+        column = {section.id: n for n, section in enumerate(sections)}
+        self.room = np.array([_room(section) for section in sections], dtype=np.int64)
+        self.load = np.zeros_like(self.room)
+        self.groups_in = np.zeros_like(self.room)
+        self.sums = np.zeros(3, dtype=np.int64)  # clash, foreign, waiting of the chosen weeks
+        #: Per level: the students one group brings to each section of its courses,
+        self.brings = np.zeros((len(levels), len(sections)), dtype=np.int64)
+        #: its weeks as sections, what each costs, and which of them hold each elective,
+        self.sections: list[np.ndarray] = []
+        self.costs: list[np.ndarray] = []
+        self.holding: list[dict[str, np.ndarray]] = []
+        #: the groups still to choose, and how many of them hold each elective.
+        self.groups_left = [counts[level.key] for level in levels]
+        self.electives_left = [
+            Counter(elective_shares(level, counts[level.key])) for level in levels
+        ]
+        for n, level in enumerate(levels):
+            held = self.electives_left[n]
+            for course, tenths in _tenths(level, counts[level.key], held).items():
+                self.brings[n, [column[section.id] for section in by_course[course]]] = tenths
+            listed = weeks[level.key]
+            columns = [[column[i] for i in week.sections] for week in listed]
+            costs = [
+                (w.clash_pairs * 10_000 + w.clash_minutes, w.foreign, w.waiting + w.days)
+                for w in listed
+            ]
+            self.sections.append(np.array(columns, dtype=np.int64))
+            self.costs.append(np.array(costs, dtype=np.int64))
+            self.holding.append(
+                {course: np.array([course in week.courses for week in listed]) for course in held}
+            )
+
+    def best(self, level: int, draw: random.Random | None = None) -> int:
+        """The level's best week for the goals of the module docstring, in their order;
+        with ``draw`` any of the weeks that are best for the first two.
+
+        Every elective gets exactly its groups: one that needs all the groups left is in
+        this one, and one that has its groups already is not.
+        """
+        np = self.np
+        allowed = np.ones(len(self.sections[level]), dtype=bool)
+        for course, holding in self.holding[level].items():
+            if self.electives_left[level][course] == self.groups_left[level]:
+                allowed &= holding
+            elif not self.electives_left[level][course]:
+                allowed &= ~holding
+        weeks = np.flatnonzero(allowed)
+        filled = self.load + self.brings[level]
+        over = np.maximum(filled - self.room, 0) - np.maximum(self.load - self.room, 0)
+        empty = self.groups_in == 0
+        clash, foreign, waiting = self.costs[level].T
+        goals = (
+            lambda some: over[self.sections[level][some]].sum(axis=1),
+            lambda some: clash[some],
+            lambda some: foreign[some],
+            lambda some: -empty[self.sections[level][some]].sum(axis=1),
+            lambda some: waiting[some],
+        )
+        for goal in goals[:2] if draw else goals:
+            cost = goal(weeks)
+            weeks = weeks[cost == cost.min()]
+        return int(draw.choice(weeks) if draw else weeks[0])
+
+    def put(self, level: int, week: int, sign: int = 1) -> None:
+        """One more group of the level takes the week; with ``sign`` -1 one gives it back."""
+        columns = self.sections[level][week]
+        self.load[columns] += sign * self.brings[level, columns]
+        self.groups_in[columns] += sign
+        self.sums += sign * self.costs[level][week]
+        self.groups_left[level] -= sign
+        for course, holding in self.holding[level].items():
+            if holding[week]:
+                self.electives_left[level][course] -= sign
+
+    def total(self) -> tuple[int, ...]:
+        """What the chosen weeks cost, goal by goal."""
+        clash, foreign, waiting = self.sums.tolist()
+        over = int(self.np.maximum(self.load - self.room, 0).sum())
+        return over, clash, foreign, int((self.groups_in == 0).sum()), waiting
+
+    def takers(self, level: int, week: int) -> set[int]:
+        """The levels that take a course of the week."""
+        bring = self.brings[:, self.sections[level][week]]
+        return set(self.np.flatnonzero(bring.sum(axis=1)).tolist())
+
+    def in_trouble(self, groups: Sequence[tuple[int, int]]) -> set[int]:
+        """The groups with a clash in their week, or with a section that is too full."""
+        full = self.load > self.room
+        return {
+            n
+            for n, (level, week) in enumerate(groups)
+            if self.costs[level][week, 0] or full[self.sections[level][week]].any()
+        }
+
+
+def _by_exchange(
     levels: Sequence[LevelDemand],
     counts: Mapping[LevelKey, int],
     by_course: Mapping[str, Sequence[GroupSection]],
     weeks: Mapping[LevelKey, Sequence[_Week]],
 ) -> dict[tuple[LevelKey, int], int]:
-    """The weeks of a timetable too large for the solver (eight programmes at once,
-    30,000 weeks). One group after another takes the week that is best for the goals
-    of the module docstring, in their order, around the students of the groups before
-    it; the level with the fewest weeks first. Every elective still gets exactly its
-    groups: one that needs all the groups left is in each of them."""
-    rooms = {s.id: _room(s) for sections in by_course.values() for s in sections}
-    load: Counter[int] = Counter()
-    chosen: Counter[tuple[LevelKey, int]] = Counter()
-    for level in sorted(levels, key=lambda level: (len(weeks[level.key]), level.key)):
-        groups = counts[level.key]
-        left = Counter(elective_shares(level, groups))
-        size = _tenths(level, groups, left)
-        brings = {s.id: tenths for course, tenths in size.items() for s in by_course[course]}
+    """The weeks of a timetable too large for the solver (eight programmes at once:
+    30 levels, 39,000 weeks).
 
-        def cost(numbered: tuple[int, _Week], brings: dict[int, int] = brings) -> tuple[int, ...]:
-            index, week = numbered
-            return (
-                sum(
-                    max(0, load[i] + brings[i] - rooms[i]) - max(0, load[i] - rooms[i])
-                    for i in week.sections
-                ),
-                week.clash_pairs,
-                week.clash_minutes,
-                week.foreign,
-                -sum(1 for i in week.sections if not load[i]),
-                week.waiting + week.days,
-                index,
-            )
+    First one group after another takes its best week around the students of the groups
+    before it, the level with the fewest weeks first. Then, ``EXCHANGES`` times, a few
+    groups give their weeks back and take the best ones again, one after another; unless
+    the whole gets better each keeps the week it had. Mostly they are a group with a clash
+    or a section that is too full, and some that take one of its courses.
 
-        for remaining in range(groups, 0, -1):
-            must = {course for course, n in left.items() if n == remaining}
-            done = {course for course, n in left.items() if not n}
-            index, best = min(
-                (
-                    (index, week)
-                    for index, week in enumerate(weeks[level.key])
-                    if must <= week.courses and not done & week.courses
-                ),
-                key=cost,
-            )
-            chosen[level.key, index] += 1
-            for section_id in best.sections:
-                load[section_id] += brings[section_id]
-            left.subtract(best.courses & left.keys())
-    return chosen
+    There is no clock and the draws are fixed: the same timetable gives the same groups.
+    Every exchange draws for itself, in one order of all the groups, so that after the
+    user moves a class most exchanges, and most groups, are the ones of before.
+    """
+    choice = _Choice(levels, counts, by_course, weeks)
+    groups: list[tuple[int, int]] = []
+
+    def take(level: int, draw: random.Random | None = None) -> tuple[int, int]:
+        week = choice.best(level, draw)
+        choice.put(level, week)
+        return level, week
+
+    for level in sorted(
+        range(len(levels)), key=lambda n: (len(weeks[levels[n].key]), levels[n].key)
+    ):
+        groups += [take(level) for _ in range(counts[levels[level].key])]
+
+    reached = choice.total()
+    for exchange in range(EXCHANGES):
+        draw = random.Random(exchange)  # nosec B311 - which groups to try, not security
+        order = draw.sample(range(len(groups)), len(groups))
+        few = draw.randint(1, 5)
+        troubled = choice.in_trouble(groups)
+        if troubled and draw.random() < 0.7:
+            first = next(n for n in order if n in troubled)
+            near = choice.takers(*groups[first])
+            some = [first, *[n for n in order if groups[n][0] in near and n != first][:few]]
+        else:
+            some = order[: few + 1]
+        before = [groups[n] for n in some]
+        for group in before:
+            choice.put(*group, sign=-1)
+        for n in draw.sample(some, len(some)):
+            groups[n] = take(groups[n][0], draw if draw.random() < 0.15 else None)
+        now = choice.total()
+        if (*now[:-1], now[-1] + WORTH) <= reached:
+            reached = now
+            continue
+        for n in some:
+            choice.put(*groups[n], sign=-1)
+        for n, group in zip(some, before, strict=True):
+            choice.put(*group)
+            groups[n] = group
+    return Counter((levels[level].key, week) for level, week in groups)
 
 
 def choose_weeks(
@@ -452,21 +589,45 @@ def choose_weeks(
     by_course: Mapping[str, Sequence[GroupSection]],
 ) -> tuple[dict[LevelKey, list[tuple[int, ...]]], bool]:
     """Each level's groups as section ids, all levels chosen together, and
-    whether every goal was proven best.
+    whether asking again would give the same (``GroupPlan.settled``)."""
+    weeks = {
+        level.key: _level_weeks(level, elective_shares(level, counts[level.key]), by_course)
+        for level in levels
+    }
+    if sum(map(len, weeks.values())) > SOLVER_WEEKS:
+        chosen, settled = _by_exchange(levels, counts, by_course, weeks), True
+    else:
+        chosen, settled = _by_solver(levels, counts, by_course, weeks)
+    return {
+        level.key: [
+            week.sections
+            for index, week in enumerate(weeks[level.key])
+            for _ in range(chosen.get((level.key, index), 0))
+        ]
+        for level in levels
+    }, settled
+
+
+def _by_solver(
+    levels: Sequence[LevelDemand],
+    counts: Mapping[LevelKey, int],
+    by_course: Mapping[str, Sequence[GroupSection]],
+    weeks: Mapping[LevelKey, Sequence[_Week]],
+) -> tuple[dict[tuple[LevelKey, int], int], bool]:
+    """How many groups take each week, and whether every goal was proven best.
 
     Exact (CP-SAT over the weeks of :func:`_level_weeks`): groups of one level
     are interchangeable, so the model counts how many take each week. The goals
     of the module docstring are solved one after another, each kept while the
     next is solved. One worker, a fixed seed and a deterministic budget: the same
     timetable gives the same groups. A stage its budget stops keeps the best
-    weeks found; when there are none at all, :func:`_group_by_group` chooses them.
+    weeks found; when there are none at all, :func:`_by_exchange` chooses them.
     """
     from ortools.sat.python import cp_model
 
     if not levels:
         return {}, True
     model = cp_model.CpModel()
-    weeks: dict[LevelKey, list[_Week]] = {}
     taken: dict[tuple[LevelKey, int], cp_model.IntVar] = {}
     load: dict[int, list] = defaultdict(list)
     uses: dict[int, list] = defaultdict(list)
@@ -474,7 +635,6 @@ def choose_weeks(
     for level in levels:
         groups = counts[level.key]
         held = elective_shares(level, groups)
-        weeks[level.key] = _level_weeks(level, held, by_course)
         size = _tenths(level, groups, held)
         row = []
         holders: dict[str, list] = defaultdict(list)
@@ -534,15 +694,8 @@ def choose_weeks(
         for var in variables:
             model.AddHint(var, solver.Value(var))
     if not chosen:
-        chosen, proven = _group_by_group(levels, counts, by_course, weeks), False
-    return {
-        level.key: [
-            week.sections
-            for index, week in enumerate(weeks[level.key])
-            for _ in range(chosen.get((level.key, index), 0))
-        ]
-        for level in levels
-    }, proven
+        return _by_exchange(levels, counts, by_course, weeks), False
+    return chosen, proven
 
 
 # ── the plan ─────────────────────────────────────────────────────────────────
@@ -577,7 +730,7 @@ def plan_groups(levels: Sequence[LevelDemand], sections: Iterable[GroupSection])
         key=lambda level: level.key,
     )
     counts = group_counts(levels, limits)
-    weeks, proven = choose_weeks(
+    weeks, settled = choose_weeks(
         levels, {key: groups for key, (groups, _by) in counts.items()}, by_course
     )
 
@@ -630,7 +783,7 @@ def plan_groups(levels: Sequence[LevelDemand], sections: Iterable[GroupSection])
                 and limit_course in other.courses
             ),
         )
-    return GroupPlan(plan, proven=proven)
+    return GroupPlan(plan, settled=settled)
 
 
 _kept: OrderedDict[tuple, GroupPlan] = OrderedDict()
@@ -639,7 +792,7 @@ _kept_lock = threading.Lock()
 
 def _kept_plan(levels: Sequence[LevelDemand], sections: Sequence[GroupSection]) -> GroupPlan:
     """:func:`plan_groups`, remembered by everything it reads: the same students
-    and sections are the same groups. Only a proven plan is kept."""
+    and sections are the same groups. A plan the clock cut is not kept."""
     key = (
         tuple(
             (
@@ -657,7 +810,7 @@ def _kept_plan(levels: Sequence[LevelDemand], sections: Sequence[GroupSection]) 
             _kept.move_to_end(key)
             return _kept[key]
     plan = plan_groups(levels, sections)
-    if plan.proven:
+    if plan.settled:
         with _kept_lock:
             _kept[key] = plan
             while len(_kept) > KEPT_PLANS:

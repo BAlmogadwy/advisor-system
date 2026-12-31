@@ -15,8 +15,10 @@ group showing the full list of courses."
 
 from __future__ import annotations
 
+import random
 import re
-from collections import Counter
+from collections import Counter, defaultdict
+from itertools import combinations
 from pathlib import Path
 
 import pytest
@@ -340,6 +342,16 @@ def test_an_elective_taken_by_more_than_its_groups_counts_its_groups_only() -> N
 # ── SG3: which sections go together ──────────────────────────────────────────
 
 
+@pytest.fixture(params=["the solver", "one after another", "exchanges"])
+def chosen_by(request, monkeypatch) -> None:
+    """The goals are the same whoever chooses the weeks: the solver, or in a timetable too
+    large for it one group after another, and then by exchanges."""
+    if request.param != "the solver":
+        monkeypatch.setattr(groups_module, "SOLVER_WEEKS", 0)
+    if request.param == "one after another":
+        monkeypatch.setattr(groups_module, "EXCHANGES", 0)
+
+
 def _one_week(table: Table, regular: int = 20, **courses) -> dict[str, str]:
     """The only group's sections, for a level taking ``courses`` (all by default)."""
     wanted = courses or {section.course_key: regular for section in table.sections}
@@ -349,7 +361,7 @@ def _one_week(table: Table, regular: int = 20, **courses) -> dict[str, str]:
     return group
 
 
-def test_a_section_over_its_limit_is_worse_than_a_clash() -> None:
+def test_a_section_over_its_limit_is_worse_than_a_clash(chosen_by) -> None:
     table = Table()
     table.add("A", "S1", "SUN 09:00-10:00", limit=20)
     table.add("A", "S2", "SUN 11:00-12:00", limit=20)
@@ -362,7 +374,7 @@ def test_a_section_over_its_limit_is_worse_than_a_clash() -> None:
     assert [len(group.clashes) for group in plan.levels["AI", 2].groups].count(1) == 1
 
 
-def test_a_group_may_run_a_tenth_over_a_limit() -> None:
+def test_a_group_may_run_a_tenth_over_a_limit(chosen_by) -> None:
     """The department accepts 28 or 29 students on 27 seats: B S2 clashes, so both
     groups of 21 share B S1 at 42 of 40, and at 45 of 40 they do not."""
     for regular, sections in ((42, ["S1", "S1"]), (45, ["S1", "S2"])):
@@ -375,7 +387,7 @@ def test_a_group_may_run_a_tenth_over_a_limit() -> None:
         assert sorted(g["B"] for g in table.groups(plan, "AI", 2)) == sections, regular
 
 
-def test_a_week_with_no_clash_beats_the_programmes_own_section() -> None:
+def test_a_week_with_no_clash_beats_the_programmes_own_section(chosen_by) -> None:
     table = Table()
     table.add("A", "S1", "SUN 09:00-10:00")
     table.add("B", "S1", "SUN 09:30-10:30", mark="AI")
@@ -383,7 +395,7 @@ def test_a_week_with_no_clash_beats_the_programmes_own_section() -> None:
     assert _one_week(table) == {"A": "S1", "B": "S2"}
 
 
-def test_fewer_clashes_beat_shorter_ones() -> None:
+def test_fewer_clashes_beat_shorter_ones(chosen_by) -> None:
     table = Table()
     table.add("A", "S1", "SUN 09:00-10:00")
     table.add("C", "S1", "MON 09:00-10:00")
@@ -392,7 +404,7 @@ def test_fewer_clashes_beat_shorter_ones() -> None:
     assert _one_week(table)["B"] == "S2"
 
 
-def test_the_programmes_own_sections_beat_using_every_section() -> None:
+def test_the_programmes_own_sections_beat_using_every_section(chosen_by) -> None:
     table = Table()
     for n in range(2):
         table.add("A", f"S{n + 1}", _hour(n), limit=20)
@@ -402,7 +414,7 @@ def test_the_programmes_own_sections_beat_using_every_section() -> None:
     assert [group["B"] for group in table.groups(plan, "AI", 2)] == ["S1", "S1"]
 
 
-def test_every_section_is_used_before_waiting_counts() -> None:
+def test_every_section_is_used_before_waiting_counts(chosen_by) -> None:
     table = Table()
     for n in range(2):
         table.add("A", f"S{n + 1}", _hour(n), limit=20)
@@ -412,7 +424,7 @@ def test_every_section_is_used_before_waiting_counts() -> None:
     assert sorted(group["B"] for group in table.groups(plan, "AI", 2)) == ["S1", "S2"]
 
 
-def test_the_week_with_least_waiting_then_fewest_days_wins() -> None:
+def test_the_week_with_least_waiting_then_fewest_days_wins(chosen_by) -> None:
     table = Table()
     table.add("A", "S1", "SUN 09:00-10:00")
     table.add("B", "S1", "SUN 14:00-15:00")
@@ -422,7 +434,7 @@ def test_the_week_with_least_waiting_then_fewest_days_wins() -> None:
     assert _one_week(table) == {"A": "S1", "B": "S2", "C": "S2"}
 
 
-def test_an_online_class_makes_nobody_wait_on_campus() -> None:
+def test_an_online_class_makes_nobody_wait_on_campus(chosen_by) -> None:
     table = Table()
     table.add("A", "S1", "SUN 09:00-10:00")
     table.add("B", "S1", "SUN 19:00-20:40", online=True)
@@ -441,7 +453,7 @@ def test_waiting_is_counted_around_overlapping_classes() -> None:
     assert (waiting, days) == (60, 1)
 
 
-def test_programmes_that_share_a_course_are_planned_together() -> None:
+def test_programmes_that_share_a_course_are_planned_together(chosen_by) -> None:
     """Planned one after the other, both would take S1, the section with no
     waiting; it holds one group."""
     table = Table()
@@ -481,7 +493,7 @@ def test_group_numbers_follow_the_sections_of_the_smallest_course() -> None:
     assert [group["ZZ900"] for group in table.groups(plan, "AI", 2)] == ["S1", "S2", "S10"]
 
 
-def test_the_same_timetable_gives_the_same_groups_in_any_order() -> None:
+def test_the_same_timetable_gives_the_same_groups_in_any_order(chosen_by) -> None:
     table = Table()
     for n in range(4):
         for course, limit in (("A", 20), ("B", 25), ("C", 40)):
@@ -536,7 +548,7 @@ def test_no_answer_in_time_still_gives_the_groups(no_solver) -> None:
     table.add("B", "S1", _hour(1))  # with A S1 at the same time
     table.add("B", "S2", _hour(5))
     plan = plan_groups([_level("AI", 2, 60, A=60, B=60)], table.sections)
-    assert not plan.proven
+    assert not plan.settled
     groups = table.groups(plan, "AI", 2)
     assert [group["A"] for group in groups] == ["S1", "S2", "S3"]
     assert all(not group.clashes for group in plan.levels["AI", 2].groups)
@@ -649,6 +661,216 @@ def test_without_the_solver_programmes_go_around_each_others_students(no_solver)
     plan = plan_groups(levels, table.sections)
     taken = [table.groups(plan, program, 2)[0]["GS112"] for program in ("AI", "DS", "IS")]
     assert taken == ["S1", "S2", "S2"]
+
+
+# A timetable with too many weeks for the solver: the groups exchange their weeks.
+
+
+@pytest.fixture
+def large(monkeypatch) -> None:
+    """Every timetable is too large for the solver, which is not asked."""
+    from ortools.sat.python import cp_model
+
+    monkeypatch.setattr(groups_module, "SOLVER_WEEKS", 0)
+    monkeypatch.setattr(
+        cp_model.CpSolver, "Solve", lambda *_args: pytest.fail("the solver was asked")
+    )
+
+
+@pytest.mark.parametrize(("most", "asked"), [(5, True), (4, False)])
+def test_the_solver_is_asked_for_a_timetable_of_its_size_only(monkeypatch, most, asked) -> None:
+    from ortools.sat.python import cp_model
+
+    table = Table()
+    for section in (1, 2, 3):
+        table.add("GS112", f"S{section}", _hour(section))
+    for section in (1, 2):
+        table.add("AI101", f"S{section}", _hour(10 + section))
+    calls: list[int] = []
+    solve = cp_model.CpSolver.Solve
+    monkeypatch.setattr(cp_model.CpSolver, "Solve", lambda *args: calls.append(1) or solve(*args))
+    monkeypatch.setattr(groups_module, "SOLVER_WEEKS", most)
+    # Three weeks and two: five in the whole timetable, under the limit in each level.
+    plan = plan_groups(
+        [_level("AI", 2, 20, AI101=20), _level("DS", 2, 20, GS112=20)], table.sections
+    )
+    assert plan.settled
+    assert bool(calls) is asked
+
+
+def test_groups_exchange_their_sections_to_lose_a_clash(large, monkeypatch) -> None:
+    """AI chooses first and takes GS112 S1, with no waiting. S1 is full then, and S2 is at
+    the time of DS's own class. Timetable 82 (online, 2026-12-31) showed 5 of its 47 groups
+    with two classes at one time, and only one of them had to have them."""
+    table = Table()
+    table.add("AI101", "S1", _hour(0), limit=20)
+    table.add("DS101", "S1", _hour(2), limit=20)
+    table.add("GS112", "S1", _hour(1), limit=20)
+    table.add("GS112", "S2", _hour(2), limit=20)
+    levels = [_level(p, 2, 20, **{f"{p}101": 20, "GS112": 20}) for p in ("AI", "DS")]
+
+    def taken() -> list[str | None]:
+        plan = plan_groups(levels, table.sections)
+        return [table.groups(plan, program, 2)[0]["GS112"] for program in ("AI", "DS")]
+
+    assert taken() == ["S2", "S1"]
+    monkeypatch.setattr(groups_module, "EXCHANGES", 0)
+    assert taken() == ["S1", "S2"]  # one after another
+
+
+@pytest.mark.parametrize(
+    ("ds_free_from", "taken"),
+    [
+        ("11:20", ["S1", "S2"]),  # DS waits 40 minutes, AI would wait 10: 30 saved
+        ("10:50", ["S2", "S1"]),  # DS waits 70: 60 saved
+    ],
+)
+def test_groups_exchange_their_sections_for_an_hour_of_waiting(large, ds_free_from, taken) -> None:
+    """With smaller gains one moved class changed the weeks of many more groups."""
+    table = Table()
+    for program, free_from in (("AI", "11:50"), ("DS", ds_free_from)):
+        table.add(f"{program}101", "S1", "SUN 09:00-10:00", f"MON 08:00-{free_from}", limit=20)
+    table.add("GS112", "S1", "SUN 10:00-11:00", limit=20)
+    table.add("GS112", "S2", "MON 12:00-13:00", limit=20)
+    levels = [_level(p, 2, 20, **{f"{p}101": 20, "GS112": 20}) for p in ("AI", "DS")]
+    plan = plan_groups(levels, table.sections)
+    assert [table.groups(plan, p, 2)[0]["GS112"] for p in ("AI", "DS")] == taken
+
+
+def test_every_group_gets_the_full_week_there_is(large, monkeypatch) -> None:
+    """Timetables of six programmes built around a full week for each of their 18 groups:
+    every section exactly full, 2,187 weeks a programme. The groups find such weeks again."""
+    monkeypatch.setattr(groups_module, "EXCHANGES", 400)
+    for seed in range(12):
+        draw = random.Random(seed)
+        table = Table()
+        busy: list[set[int]] = [set() for _ in range(18)]  # the hours of each group
+
+        def add(course, label, members, draw=draw, table=table, busy=busy) -> None:
+            free = [hour for hour in range(24) if all(hour not in busy[m] for m in members)]
+            hours = draw.sample(free, 2)
+            for member in members:
+                busy[member].update(hours)
+            table.add(course, label, *map(_hour, hours), limit=20 * len(members))
+
+        for course in ("GS1", "GS2"):  # a section for two groups of any programme
+            order = draw.sample(range(18), 18)
+            for n in range(9):
+                add(course, f"S{n + 1}", order[2 * n : 2 * n + 2])
+        levels = []
+        for program in range(6):
+            own = [f"P{program}C{n}" for n in range(3)]
+            for course in own:
+                for n, member in enumerate(draw.sample(range(3), 3)):
+                    add(course, f"S{n + 1}", [3 * program + member])
+            courses = dict.fromkeys([*own, "GS1", "GS2"], 60)
+            levels.append(_level(f"P{program}", 2, 60, **courses))
+
+        plan = plan_groups(levels, table.sections)
+        groups = [group for level in plan.levels.values() for group in level.groups]
+        assert len(groups) == 18 and not any(group.clashes for group in groups), seed
+        students: Counter[int] = Counter()
+        for group in groups:
+            students.update({course.section_id: course.students for course in group.courses})
+        assert students == {section.id: section.limit for section in table.sections}, seed
+
+
+def _any_timetable(seed: int):
+    """A small timetable by chance: three programmes that share two courses, with their own
+    courses, marks, electives and a course not placed yet, in a week of ten hours."""
+    draw = random.Random(seed)
+    table = Table()
+
+    def course(name: str, sections: int) -> str:
+        limit = draw.choice((15, 20, 25, 40))
+        for section in range(sections):
+            hours = draw.sample(range(10), draw.choice((1, 2)))
+            mark = draw.choice(("", "", "AI", "DS"))
+            table.add(name, f"S{section + 1}", *map(_hour, hours), limit=limit, mark=mark)
+        return name
+
+    shared = [course("GS1", draw.randint(1, 3)), course("GS2", draw.randint(1, 3))]
+    table.not_placed("GS3", limit=30)
+    levels = []
+    for program in ("AI", "DS", "IS"):
+        regular = draw.randint(10, 60)
+        own = [course(f"{program}{n}", draw.randint(1, 3)) for n in (1, 2)]
+        plan_courses = [*own, *draw.sample(shared, draw.randint(1, 2)), "GS3"][: draw.randint(3, 5)]
+        electives = {}
+        if draw.random() < 0.6:
+            first = draw.randint(1, regular)
+            electives = {
+                course(f"{program}E1", 1): first,
+                course(f"{program}E2", 1): regular - first,
+            }
+            electives = {name: takers for name, takers in electives.items() if takers}
+        levels.append(
+            _level(program, 2, regular, electives, **dict.fromkeys(plan_courses, regular))
+        )
+    by_course = defaultdict(list)
+    for section in table.sections:
+        by_course[section.course_key].append(section)
+    limits = {name: usual_limit(options) for name, options in by_course.items()}
+    counts = {key: groups for key, (groups, _by) in group_counts(levels, limits).items()}
+    return levels, counts, dict(by_course)
+
+
+def _faults(levels, counts, by_course, weeks) -> tuple[int, int, int, int]:
+    """The first four goals, counted from the chosen sections alone: tenths of a student too
+    many, clashes, sections marked for another programme, and empty sections."""
+    sections = {section.id: section for options in by_course.values() for section in options}
+    load: Counter[int] = Counter()
+    clash = foreign = 0
+    for level in levels:
+        groups = counts[level.key]
+        tenths = groups_module._tenths(level, groups, elective_shares(level, groups))
+        for week in weeks[level.key]:
+            chosen = [sections[i] for i in week]
+            for section in chosen:
+                load[section.id] += tenths[section.course_key]
+                foreign += section.mark not in ("", level.program)
+            for first, second in combinations(chosen, 2):
+                minutes = groups_module._overlap(first, second)
+                clash += (10_000 + minutes) if minutes else 0
+    over = sum(max(0, load[i] - groups_module._room(section)) for i, section in sections.items())
+    return over, clash, foreign, sum(1 for i in sections if not load[i])
+
+
+def test_the_exchanges_are_nearly_always_as_good_as_the_solver(monkeypatch) -> None:
+    """On timetables small enough for the proven best, in every goal before the waiting.
+    Whatever they find, no section is fuller, and every elective is in exactly its groups."""
+    as_good = one_after_another = 0
+    for seed in range(30):
+        levels, counts, by_course = _any_timetable(seed)
+        course_of = {s.id: name for name, options in by_course.items() for s in options}
+        faults = []
+        for solver_weeks, exchanges in ((10_000, 0), (0, 0), (0, 400)):
+            monkeypatch.setattr(groups_module, "SOLVER_WEEKS", solver_weeks)
+            monkeypatch.setattr(groups_module, "EXCHANGES", exchanges)
+            weeks, settled = groups_module.choose_weeks(levels, counts, by_course)
+            assert settled, seed
+            faults.append(_faults(levels, counts, by_course, weeks))
+            for level in levels:
+                assert len(weeks[level.key]) == counts[level.key], seed
+                taken = Counter(course_of[i] for week in weeks[level.key] for i in week)
+                held = {course: taken[course] for course in level.electives if taken[course]}
+                assert held == elective_shares(level, counts[level.key]), seed
+        best, start, reached = faults
+        assert best <= reached <= start, seed
+        assert reached[0] == best[0], seed
+        as_good += reached == best
+        one_after_another += start == best
+    assert as_good >= 27  # 28 of the 30
+    assert one_after_another <= 20  # 16: the others need an exchange
+
+
+def test_the_draws_of_the_exchanges_are_fixed(large, monkeypatch) -> None:
+    """The Excel and the pages show the same groups, whichever process chose them."""
+    monkeypatch.setattr(groups_module, "EXCHANGES", 25)  # too few for one best answer
+    for seed in range(10):
+        timetable = _any_timetable(seed)
+        first = groups_module.choose_weeks(*timetable)
+        assert all(groups_module.choose_weeks(*timetable) == first for _ in range(3)), seed
 
 
 # ── SG4: what is read of a scenario ──────────────────────────────────────────
