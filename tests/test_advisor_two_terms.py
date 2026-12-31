@@ -1201,34 +1201,44 @@ def test_the_chats_and_the_pages_give_one_forecast(state, starts, ends, sid):
     assert projected[-1].startswith(f"- {year}/{term}: {code}")
 
 
+#: What both are registered in now.
+NOW = ["TW102", "TW103"]
+
+
 @pytest.mark.parametrize(
-    ("state", "sid", "starts", "kinds"),
+    ("state", "sid", "starts", "opening"),
     [
-        ("A", BOTH, (1448, 1), ["registered"]),
-        ("A", NOW_ONLY, (1448, 1), ["registered"]),
-        # Their registration of the term being planned, or before there is one that of now.
-        ("B", BOTH, (1448, 2), ["registered", "recommended"]),
-        ("B", NOW_ONLY, (1448, 1), ["registered"]),
-        ("C", BOTH, (1448, 2), ["registered"]),
-        ("C", NOW_ONLY, (1448, 2), ["recommended"]),
+        ("A", BOTH, (1448, 1), {"registered": [NOW]}),
+        ("A", NOW_ONLY, (1448, 1), {"registered": [NOW]}),
+        # Their registration of the term being planned, or before there is one that of now. The
+        # second plan keeps it, and here it is recommended too.
+        (
+            "B",
+            BOTH,
+            (1448, 2),
+            {"registered": [NOW, ["TW203"]], "recommended": [NOW, ["TW201", "TW202", "TW203"]]},
+        ),
+        ("B", NOW_ONLY, (1448, 1), {"registered": [NOW]}),
+        ("C", BOTH, (1448, 2), {"registered": [["TW203"]]}),
+        ("C", NOW_ONLY, (1448, 2), {"recommended": [["TW103", "TW202", "TW203"]]}),
     ],
 )
 def test_the_students_page_shows_what_the_chat_forecasts_from_the_same_courses(
-    state, sid, starts, kinds
+    state, sid, starts, opening
 ):
     in_state(state)
     plans = of_the_students_page(sid)
-    assert list(plans) == kinds
+    assert list(plans) == list(opening)
     baseline = {"registered": REGISTERED_TIMETABLE, "recommended": RECOMMENDED_CURRENT_TERM}
     for kind, terms in plans.items():
         year, term = starts
         named = {"planning_baseline_kind": baseline[kind], "academic_year": year, "term": term}
         *start, _kind, later = forecast(ask("graduation_progress", sid, **named))
         assert tuple(start) == starts
-        # The page has the term it starts from too, and the running one before that.
-        expected = [(term_text(year, term, "en"), codes) for year, term, codes in later]
-        assert terms[-len(later) :] == expected
-        assert terms[-len(later) - 1][0] == term_text(*starts, "en")
+        # The term it starts from, after the running one where that is another.
+        first = zip([(1448, 1), starts][-len(opening[kind]) :], opening[kind], strict=True)
+        expected = [*first, *(((year, term), codes) for year, term, codes in later)]
+        assert terms == [(term_text(*when, "en"), codes) for when, codes in expected]
 
 
 @pytest.mark.parametrize("sid", [BOTH, NOW_ONLY])
