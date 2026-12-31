@@ -45,7 +45,7 @@
           <legend>{% if LANGUAGE_CODE == 'ar' %}هل يمكن أن تتغيّر شُعبك؟{% else %}May your sections change?{% endif %}</legend>
           <div class="stp-ways2">
             <label class="stp-way2"><input type="radio" name="stpMode" value="keep" data-key="mode:keep" autocomplete="off"><span><b>{% if LANGUAGE_CODE == 'ar' %}إبقاء شُعبي كما هي{% else %}Keep my sections{% endif %}</b><small>{% if LANGUAGE_CODE == 'ar' %}تُضاف المقررات الجديدة حولها. جداول قليلة، وغالبًا جدول واحد.{% else %}New courses go around them. Few timetables, often only one.{% endif %}</small></span></label>
-            <label class="stp-way2"><input type="radio" name="stpMode" value="any" data-key="mode:any" autocomplete="off"><span><b>{% if LANGUAGE_CODE == 'ar' %}تجربة شُعب أخرى أيضًا{% else %}Try other sections too{% endif %}</b><small>{% if LANGUAGE_CODE == 'ar' %}جداول أكثر، وربما أيام حضور أقل. تسجيلك نفسه لا يتغيّر.{% else %}More timetables, maybe fewer days on campus. Your registration itself does not change.{% endif %}</small></span></label>
+            <label class="stp-way2"><input type="radio" name="stpMode" value="any" data-key="mode:any" autocomplete="off"><span><b>{% if LANGUAGE_CODE == 'ar' %}تجربة شُعب أخرى أيضًا{% else %}Try other sections too{% endif %}</b><small>{% if LANGUAGE_CODE == 'ar' %}جداول أكثر، وربما أيام حضور أقل. لا يتغيّر شيء في بوابة الجامعة.{% else %}More timetables, maybe fewer days on campus. Nothing changes in the university portal.{% endif %}</small></span></label>
           </div>
           <p class="stp-seats" id="stpAskNote" hidden></p>
         </fieldset>

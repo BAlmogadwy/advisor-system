@@ -454,6 +454,33 @@ class StudentPlannerBrowserTests(StaticLiveServerTestCase):
             self._show(page)
             look("stpBar", "the timetables")
 
+    def test_what_the_keyboard_comes_to_is_never_behind_the_bar(self) -> None:
+        behind = """() => {
+          const node = document.activeElement, bar = node.closest('.stp-bar');
+          if (bar || !node.closest('#stpRoot')) return '';
+          const front = [...document.querySelectorAll('.stp-bar')].find((item) => !item.hidden);
+          const box = node.getBoundingClientRect(), top = front.getBoundingClientRect().top;
+          return box.bottom > top + 1 && box.height < 300 ? node.dataset.key || node.id : '';
+        }"""
+        for language, size in (("en", (1280, 600)), ("ar", (390, 664)), ("en", (360, 640))):
+            page = self._open(language, width=size[0])
+            page.set_viewport_size({"width": size[0], "height": size[1]})
+            self._press(page, "add:SP211", "each", "blocked")
+            for step in ("courses", "timetables"):
+                if step == "timetables":
+                    self._press(page, "mode:any")
+                    self._show(page)
+                page.evaluate("document.querySelector('main').scrollTop = 0; scrollTo(0, 0)")
+                page.locator("#stpStepCourses").focus()
+                hidden, seen = [], 0
+                for _ in range(30):
+                    page.keyboard.press("Tab")
+                    hidden.append(page.evaluate(behind))
+                    seen += page.evaluate("Boolean(document.activeElement.closest('#stpRoot'))")
+                at = f"{language}, {size}, {step}"
+                self.assertGreater(seen, 3, at)
+                self.assertEqual([key for key in hidden if key], [], at)
+
     def test_a_course_in_no_timetable_is_let_in_by_the_change_the_page_offers(self) -> None:
         page = self._open()
         self._press(page, "add:SP212", "show")

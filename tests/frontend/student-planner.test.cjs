@@ -279,6 +279,40 @@ test('a section chosen before is in sight when the page opens again', async (t) 
   assert.equal(page.text(page.$('stpGoHelp')), say('sections chosen course by course', 'شعب مختارة لكل مقرر على حدة'));
 });
 
+test('whoever chooses sections goes on choosing: the choosers and the keyboard stay', async (t) => {
+  const first = copy(REPLIES.start);
+  const m2 = first.workspace.catalog.find((row) => row.course_code === 'SP202').sections.find((section) => section.label === 'M2').id;
+  Object.assign(first.workspace.plan.held.find((row) => row.course_code === 'SP202'), { choice: 'pin', fixed_section_id: m2 });
+  const page = await open(t, { first });
+  await page.press('section:SP202');
+  await page.press('choice:SP202:keep');
+  assert.equal(page.focused(), 'section:SP202');
+});
+
+test('a drop taken back leaves the course as it was, whatever the others may do', async (t) => {
+  const first = copy(REPLIES.start);
+  const course = (code) => first.workspace.catalog.find((row) => row.course_code === code);
+  course('SP203').sections.push({ ...course('SP203').sections[0], id: 9203, label: 'M9' });
+  Object.assign(first.workspace.plan.held.find((row) => row.course_code === 'SP202'), { choice: 'any' });
+  const page = await open(t, { first });
+  const back = async (code) => { await page.press(`drop:${code}`); await page.press(`keep:${code}`); await page.wait(); return page.saves().at(-1).open_courses; };
+  assert.deepEqual(await back('SP203'), ['SP202'], 'it was to keep its section');
+  assert.deepEqual(await back('SP202'), ['SP202'], 'and this one was not');
+  // An answer given for all of them meanwhile is for this one too.
+  await page.press('mode:any');
+  await page.press('drop:SP202');
+  await page.press('mode:keep');
+  await page.press('keep:SP202');
+  await page.wait();
+  assert.deepEqual(page.saves().at(-1).open_courses, []);
+});
+
+test('what is said beside the question is true of an expected timetable too', async (t) => {
+  const page = await open(t, { first: REPLIES.expected });
+  assert.equal(page.$('stpAsk').hidden, false);
+  assert.doesNotMatch(page.text(page.$('stpAsk')), AR ? /تسجيل|مسجّل/ : /regist/i);
+});
+
 test('nothing is asked where no registered course has another section', async (t) => {
   const page = await open(t, { first: REPLIES.empty });
   assert.equal(page.$('stpAsk').hidden, true);
@@ -996,6 +1030,11 @@ test('the tabs follow the reading direction on the keyboard', async (t) => {
   await page.type(back);
   assert.equal(page.focused(), 'tab:held', 'round the start, past what is hidden');
   await page.type('Home');
+  assert.equal(page.focused(), 'tab:0');
+  // On a phone they stand one under the other.
+  await page.type('ArrowDown');
+  assert.equal(page.focused(), 'tab:1');
+  await page.type('ArrowUp');
   assert.equal(page.focused(), 'tab:0');
   await page.type('End');
   assert.equal(page.focused(), 'tab:held');
@@ -2299,6 +2338,9 @@ seating('a course with no seat left leads to where the student says that they ne
   assert.deepEqual(link(page.row('stpAvailable', 'SP212')), to('SP212', STATISTICS, say('Ask for a seat', 'طلب مقعد')));
   assert.equal(page.text(page.key('add:SP212')), say('Add it anyway', 'إضافته مع ذلك'));
   assert.deepEqual(page.codes('stpAvailable'), ['SP211', 'SP212'], 'what has a seat comes first');
+  const other = await open(t);
+  await other.press('add:SP212');
+  assert.equal(other.focused(), 'add:SP211', 'the keyboard goes to what is left in the list');
   assert.deepEqual(link(page.row('stpAvailable', 'SP211')), [], 'it has a seat');
   await page.press('blocked');
   // The Arabic name comes with the sections, and there is none.

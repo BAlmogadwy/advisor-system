@@ -206,6 +206,11 @@
 /* It lies on the window's edge: over the padding of <main>, which is narrower on a small screen (global.css). */
 @media (max-width: 992px) { .stp-bar { --stp-foot: -1rem; } }
 @media print { .stp-bar { display: none; } }
+/* What the keyboard comes to stops above the bar, never behind it. */
+:where(html, main):has(#stpRoot) { scroll-padding-block-end: 130px; }
+@media (max-width: 768px) { :where(html, main):has(#stpRoot) { scroll-padding-block-end: 190px; } }
+/* The heading of the first step is there for a screen reader: the step itself shows the keyboard. */
+.stp-steps:has(~ .stp-zone > #stpCoursesTitle:focus-visible) .stp-step[data-is="now"] { outline: 2px solid var(--text-brand); outline-offset: -2px; }
 
 /* The section chooser. It hangs from its button, and a long list scrolls inside it. */
 .stp-popw { position: relative; }

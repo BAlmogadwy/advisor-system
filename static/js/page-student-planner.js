@@ -645,6 +645,8 @@
     added: [],
     pins: {},
     choice: {},
+    // What a course to be dropped was to do before, for a drop that is taken back.
+    before: {},
     // The course the last change of section was tried for: the timetables with it come first.
     triedFor: '',
     edits: 0,
@@ -1358,7 +1360,7 @@
     $('stpAsIs').setAttribute('aria-disabled', String(S.busy));
     show.hidden = asIs && !hasRequest();
     fill($('stpGoTitle'), asIs ? T.expectedBar : [N.courses(planCourses().length), ' · ', hoursOf(totals().total)]);
-    fill($('stpGoHelp'), goHelp());
+    fill($('stpGoHelp'), S.busy && asIs ? T.building : goHelp());
   }
 
   /* One question for all the registered courses, and a way to answer it for one of them. */
@@ -1377,6 +1379,7 @@
   function setMode(value) {
     const codes = movable();
     for (const code of codes) fixSection(code, value);
+    for (const code of Object.keys(S.before)) S.before[code] = value;
     S.each = false;
     changed(T.modeSet[value]);
   }
@@ -1614,7 +1617,7 @@
     if (here < 0) return;
     const forward = AR ? 'ArrowLeft' : 'ArrowRight';
     const back = AR ? 'ArrowRight' : 'ArrowLeft';
-    const to = { [forward]: (here + 1) % tabs.length, [back]: (here + tabs.length - 1) % tabs.length, Home: 0, End: tabs.length - 1 }[event.key];
+    const to = { [forward]: (here + 1) % tabs.length, [back]: (here + tabs.length - 1) % tabs.length, ArrowDown: (here + 1) % tabs.length, ArrowUp: (here + tabs.length - 1) % tabs.length, Home: 0, End: tabs.length - 1 }[event.key];
     if (to === undefined) return;
     event.preventDefault();
     const key = tabs[to].dataset.key;
@@ -2254,7 +2257,7 @@
 
   /* A course that leaves a list hands the keyboard to its neighbour there. */
   function andStayIn(listId, act) {
-    const buttons = () => [...$(listId).querySelectorAll('.stp-add, .stp-x')];
+    const buttons = () => [...$(listId).querySelectorAll('.stp-add, .stp-any, .stp-x')];
     const at = buttons().indexOf(document.activeElement);
     act();
     if (at < 0) return;
@@ -2278,6 +2281,7 @@
   }
 
   function drop(code) {
+    S.before[code] = choiceOf(code);
     S.choice[code] = 'drop';
     delete S.pins[code];
     changed(say(T.dropAsked, { c: code }));
@@ -2285,8 +2289,9 @@
   }
 
   function undoDrop(code) {
-    // It comes back under the answer given for the others.
-    S.choice[code] = mode() === 'any' && sectionChoices(code).length ? 'any' : 'keep';
+    // As it was: a course that was to keep its section is never let loose by the way.
+    S.choice[code] = S.before[code] === 'any' && sectionChoices(code).length ? 'any' : 'keep';
+    delete S.before[code];
     changed(say(T.dropUndone, { c: code }));
     focusKey(`drop:${code}`);
   }
@@ -2299,6 +2304,8 @@
 
   function pickSection(code, value) {
     const before = chosenSection(code);
+    // Whoever is choosing goes on choosing: the choosers stay, whatever this choice was.
+    S.each = true;
     if (value !== before) {
       fixSection(code, value);
       const label = sectionChoices(code).find((item) => item.value === value).label;
@@ -2328,6 +2335,7 @@
     S.added = [];
     S.pins = {};
     S.choice = {};
+    S.before = {};
     S.each = false;
     changed(T.planReset);
     $('stpCoursesTitle').focus({ preventScroll: true });
