@@ -12,11 +12,13 @@ each start, a break of ten minutes between two of them looked like a free hour (
   fits none (an evening one), and for one that would share a cell with another it
   does not overlap.
 * :meth:`Table.cells` places a day's classes. A class is in the column it shares most
-  minutes with, and is drawn across the ones beside it of which it takes more than half.
+  minutes with, and is drawn across the ones beside it of which it takes more than half,
+  unless a class it does not meet is there.
 
 So with any list of times two classes that one person can attend are in two columns,
 in their order. And a column stays empty only while at least half of it is free; that
-can fail only in a table where odd times put one column inside another.
+can fail only with odd times: one column inside another, or a class started off its slot
+among columns of a few minutes.
 
 Nothing here reads the database: times are minutes of the day.
 """

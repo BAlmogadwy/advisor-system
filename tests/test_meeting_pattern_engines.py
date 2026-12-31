@@ -797,7 +797,7 @@ def test_the_export_summary_names_the_configured_shape(flags) -> None:
 
 # ── the Rooms sheets of both exports ─────────────────────────────────────
 
-ROOM_NOTE = "Also in this room, outside these time slots: "
+ROOM_NOTE = "Also in this room, not in the table above: "
 
 
 def _rooms_scenario(x_pattern: str = TWO_BY_100) -> TimetableScenario:

@@ -19,11 +19,12 @@ and how each change was checked. How a change gets online is in
   a column for every start time. So a class at 10:45 and one at 10:50 stood in two columns, and a
   break of ten minutes could look like free hours. Now the classes of one part of the day stand in
   one column, and a class whose time is not the column's prints its own in red. A class that takes
-  more than half of two periods is drawn across both. The term sheets follow the same rule. It
-  works with any list of times, also for the women's timetables that start at 8:30: the periods come
-  from the timetable's own slots. An evening column is there only where there is an evening class.
-  In every week pink now means one thing, two classes at the same time: no course has a pink colour
-  any more. Times, rooms and teachers did not change, and the screens stay as they were.
+  more than half of two periods is drawn across both, where the second is free. The term sheets
+  follow the same rule. It works with any list of times, also for the women's timetables that start
+  at 8:30: the periods come from the timetable's own slots. An evening column is there only where
+  there is an evening class. In every week pink now means one thing, two classes at the same time:
+  no course has a pink colour any more. Times, rooms and teachers did not change, and the screens
+  stay as they were.
 
 ## 31 December 2026
 

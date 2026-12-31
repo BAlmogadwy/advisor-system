@@ -107,7 +107,8 @@ ones (a term has a sheet only when it has a placed section to draw):
   when it is not the column's. One that a user started a few minutes off its slot
   stays in the column of that slot (ADR-023);
 - a class that takes more than half of two columns, as a three-hour English lecture
-  does, is one cell across them, and every class in that cell prints its own time;
+  does, is one cell across them, unless a class it does not meet is in one. Every
+  class in that cell prints its own time;
 - a class that fits no period, as an evening one does, has a column of its own, on
   the sheets that show such a class;
 - a class on a day the week has no row for is listed in red under it, with its day,

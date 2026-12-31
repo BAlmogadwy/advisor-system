@@ -59,6 +59,7 @@ WHOLE, BY_TIME, BY_GROUP = "whole timetable", "programme by time", "programme by
 every_export = pytest.mark.parametrize("kind", (WHOLE, BY_TIME, BY_GROUP))
 SHEET = "Term 2"
 RED = "00C03030"
+NOT_ABOVE = "in the table above: "  # in the note of a week, of a room and of a teacher
 
 
 def _columns(*times: str) -> list[dict[str, str]]:
@@ -262,7 +263,7 @@ def test_a_class_a_few_minutes_off_its_slot_is_in_its_column_with_its_time(kind)
         cells = [cell for row in workbook[sheet].iter_rows() for cell in row]
         written = " ".join(str(cell.value) for cell in cells if cell.value)
         assert [time for _d, _s, time, _r in classes.values() if time not in written] == [], sheet
-        assert "time slots: " not in written, sheet
+        assert NOT_ABOVE not in written, sheet
 
 
 @every_export
@@ -326,8 +327,8 @@ def test_a_class_on_a_day_without_a_row_is_listed_under_its_grid(kind) -> None:
         },
         kind,
     )
-    notes = [line for line in lines(workbook["Rooms"]) if "time slots: " in line]
-    assert [note.split("time slots: ")[1] for note in notes] == [
+    notes = [line for line in lines(workbook["Rooms"]) if NOT_ABOVE in line]
+    assert [note.split(NOT_ABOVE)[1] for note in notes] == [
         "CS111 S1 Friday 09:00-10:15",
         "CS311 S1 Saturday 11:15-12:55",
     ]
@@ -366,11 +367,11 @@ def test_a_class_in_a_note_has_its_room_from_its_meeting_as_in_a_cell(kind) -> N
 
     [cell] = _day_cells(sheet, "Sunday").values()
     assert "R1" in str(cell.value)
-    [note] = [line for line in lines(sheet) if "time slots: " in line]
+    [note] = [line for line in lines(sheet) if NOT_ABOVE in line]
     assert "CS111 S1 Friday 09:00-10:15, R5; CS111 S1 Saturday 09:00-10:15, R6" in note
 
 
-def test_a_week_holds_each_class_once_and_its_note_is_in_the_order_of_the_week() -> None:
+def test_a_week_holds_a_class_once_a_room_and_its_note_is_in_the_order_of_the_week() -> None:
     from core.services.timetable_export import DrawnClass, Week
 
     week = Week()
@@ -380,9 +381,10 @@ def test_a_week_holds_each_class_once_and_its_note_is_in_the_order_of_the_week()
         ("CS111 S1", "FRI", "13:00", "R1"),
         ("CS111 S1", "fri", "09:00", ""),
         ("CS111 S1", "FRI", "13:00", "R1"),  # on a second board
-        ("CS211 S1", "MON", "09:00", ""),
+        ("CS211 S1", "MON", "09:00", "R1"),
         ("CS211 S1", "MON", "09:00", "R1"),  # this one too
-        ("CS211 S1", "MON", "13:00", ""),
+        ("CS211 S1", "MON", "09:00", "R2"),  # and there in another room
+        ("CS211 S1", "MON", "13:00", "R1"),
         ("CS211 S1", "SUN", "soon", ""),  # a time nobody can read
     ):
         placement = SectionPlacement(
@@ -392,7 +394,7 @@ def test_a_week_holds_each_class_once_and_its_note_is_in_the_order_of_the_week()
 
     assert {day: [one.time[0] // 60 for one in classes] for day, classes in week.days.items()} == {
         **dict.fromkeys(("SUN", "TUE", "WED", "THU"), []),
-        "MON": [9, 13],
+        "MON": [9, 9, 13],
     }
     assert week.outside == [
         "CS211 S1 Sunday soon-14:15",
@@ -412,9 +414,7 @@ def test_a_note_under_a_narrow_grid_has_the_lines_it_needs(kind) -> None:
     workbook = _workbook(made, kind)
 
     for sheet in (workbook[name] for name in (SHEET, "Rooms", "Instructors")):
-        [note] = [
-            row[0] for row in sheet.iter_rows(max_col=1) if "time slots: " in str(row[0].value)
-        ]
+        [note] = [row[0] for row in sheet.iter_rows(max_col=1) if NOT_ABOVE in str(row[0].value)]
         # Four columns, about 60 wide: no line holds more than 80 characters of its small print.
         assert sheet.row_dimensions[note.row].height >= 13 * len(note.value) / 80
 

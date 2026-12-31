@@ -124,11 +124,13 @@ class Week:
 
     def __init__(self) -> None:
         self.days: dict[str, list[Meeting]] = {day: [] for day in WEEK_DAYS}
+        self._held: set[tuple] = set()
         self._outside: dict[str, tuple] = {}
 
     def add(self, placement: Any, drawn: Any, label: str, room: str = "") -> None:
-        """Take in a class, once however many boards it is on. ``drawn`` is what its
-        cell is made of; the note calls it ``label``."""
+        """Take in a class, once however many boards it is on, but once for each
+        ``room`` they give it. ``drawn`` is what its cell is made of; the note calls it
+        ``label``."""
         day = str(placement.day).strip().upper()[:3]
         time = time_span(placement.start_time, placement.end_time)
         if day not in self.days or time is None:
@@ -137,10 +139,11 @@ class Week:
             text = off_grid_text(label, placement, room)
             self._outside[text] = (place, str(placement.start_time), natural_key(label))
             return
-        section, today = placement.term_section_id, self.days[day]
-        if not any((one.section, one.time) == (section, time) for one in today):
+        section = placement.term_section_id
+        if (day, section, time, room) not in self._held:
+            self._held.add((day, section, time, room))
             slot = time_span(*grid_times(placement)) or time
-            today.append(Meeting(time, slot, section, drawn))
+            self.days[day].append(Meeting(time, slot, section, drawn))
 
     @property
     def outside(self) -> list[str]:
@@ -313,9 +316,9 @@ COURSE_COLORS = [
 ]
 
 #: What opens the note under a week, a room's table and an instructor's.
-OFF_GRID = "Outside this timetable's time slots: "
-OFF_ROOM = "Also in this room, outside these time slots: "
-OFF_INSTRUCTOR = "Also teaches, outside these time slots: "
+OFF_GRID = "Not in the table above: "
+OFF_ROOM = "Also in this room, not in the table above: "
+OFF_INSTRUCTOR = "Also teaches, not in the table above: "
 
 _DAY_NAMES = {
     "SUN": "Sunday",

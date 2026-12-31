@@ -39,7 +39,7 @@ UNREADABLE = ("?", "?")
 
 _TIMES = re.compile(r"^(\d{1,2}:\d{2})\s*[-–]\s*(\d{1,2}:\d{2})(?: · .*)?$")
 _ON_BOARD = re.compile(r" \(on T\d+\)$")
-_NOTE = re.compile(r"^[^:]*\btime slots: (.*)$", re.DOTALL)
+_NOTE = re.compile(r"^[^:]*\bnot in the table above: (.*)$", re.DOTALL | re.IGNORECASE)
 _NOTED = re.compile(
     r"^(?P<section>.+?) (?P<day>\S+) (?P<start>\d{1,2}:\d{2})-(?P<end>\d{1,2}:\d{2})"
     r"(?:, (?P<room>.+))?$",
