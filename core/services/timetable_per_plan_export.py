@@ -942,10 +942,14 @@ def _build_program_workbook(
     )
 
     # Instructor timetables (each assigned instructor's full weekly grid),
-    # mirroring the Rooms sheet. Reuses the single-workbook renderer.
+    # mirroring the Rooms sheet, then those of the plan's own department once
+    # more on their own. Reuses the single-workbook renderer.
+    from core.services.course_department import homes
     from core.services.timetable_export import _render_instructors_sheet, write_teacher_notice
 
-    _render_instructors_sheet(wb, scenario, _course_fill, teachers=teachers)
+    _render_instructors_sheet(
+        wb, scenario, _course_fill, teachers=teachers, department=homes().get(program, "")
+    )
     write_teacher_notice(wb, unknown_teachers or [])
 
     # Save

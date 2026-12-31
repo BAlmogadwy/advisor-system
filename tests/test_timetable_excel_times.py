@@ -31,10 +31,18 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from openpyxl import load_workbook
 
-from core.models import Room, SectionPlacement, TermSection, TermSectionMeeting
+from core.models import (
+    Instructor,
+    Programme,
+    Room,
+    SectionPlacement,
+    TermSection,
+    TermSectionMeeting,
+)
 from core.services.timetable_autoplace import DEFAULT_SLOTS
 from core.services.timetable_export import export_scenario_xlsx, export_section_teachers
 from core.services.timetable_per_plan_export import export_scenario_per_plan
+from core.services.timetable_pr4_instructor import normalise_instructor
 from tests.student_groups_support import GroupScenario, lines
 from tests.timetable_workbook_reader import (
     DAY_CODES,
@@ -690,3 +698,38 @@ def test_the_reader_takes_no_time_from_the_heading_of_a_merged_cell() -> None:
 
     [fault] = check_combined(workbook, made.scenario)["boards"].faults()
     assert fault == "Term 2: CS111 S1 SUN 09:00-10:15 R2 reads as CS111 S1 SUN ?-? R2"
+
+
+@every_export
+def test_the_teachers_of_a_department_have_their_own_sheet(kind) -> None:
+    """After the sheet of all teachers: every department's own in the file of the whole
+    timetable, and in the file of a plan that of its own department alone."""
+    made = _timetable(
+        {"CS112 S1": "SUN 09:00-10:15 R1", "AI201 S1": "MON 09:00-10:15 R1"},
+        grouped=kind == BY_GROUP,
+    )
+    TermSectionMeeting.objects.filter(term_section__course_code="AI201").update(instructor="Dr B")
+    for name, department in (("Dr A", "CS,CS2"), ("Dr B", "AI,DS,AI2,DS2")):
+        Instructor.objects.create(
+            full_name=name, normalised_name=normalise_instructor(name), department=department
+        )
+    workbook = _workbook(made, kind)
+    own = ["AI and Data Science", "Computer Science"] if kind == WHOLE else ["AI and Data Science"]
+    at = workbook.sheetnames.index("Instructors")
+    assert workbook.sheetnames[at:] == ["Instructors", *own]
+    reports = _read(workbook, made, kind)
+    assert [fault for report in reports.values() for fault in report.faults()] == []
+    assert reports["instructors"].compared == 2 + len(own)  # each sheet of a department too
+    said = [
+        str(c.value) for row in workbook["AI and Data Science"].iter_rows() for c in row if c.value
+    ]
+    assert any("Dr B" in line for line in said) and any("AI201 S1" in line for line in said)
+    assert not any("Dr A" in line or "CS112" in line for line in said)
+
+
+def test_the_file_of_a_plan_without_a_department_adds_no_sheet() -> None:
+    made = _timetable({"CS112 S1": "SUN 09:00-10:15 R1"})
+    Instructor.objects.create(full_name="Dr A", normalised_name="dr a", department="CS")
+    Programme.objects.filter(code="AI2").delete()
+    names = _workbook(made, BY_TIME).sheetnames
+    assert names[names.index("Instructors") :] == ["Instructors"]
