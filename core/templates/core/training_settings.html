@@ -11,7 +11,8 @@
 {% block content %}
 {% comment %}
   The settings of training letters, in parts that are saved one by one. Every field is filled in
-  before anybody types. The letter beside them is the real one, for an invented student.
+  before anybody types. The letter beside them is the real one, for an invented student. It follows
+  what is typed in the parts that are printed on it, before they are saved.
 {% endcomment %}
 <div class="ext" id="trainingSettings">
 {% include "core/partials/ext_notice.html" %}
@@ -19,11 +20,11 @@
   {% for one in steps %}<li{% if one.done %} data-done{% endif %}><a href="#{{ one.part }}">{% if one.done %}{% include "core/partials/stp_icon.html" with name="check" weight=2.6 %}<span class="visually-hidden">{{ t.set_done }}: </span>{% else %}<span class="visually-hidden">{{ t.set_todo }}: </span>{% endif %}{{ one.name }}</a></li>{% endfor %}
   {% if not left and not is_on %}<li data-done><a class="ext-link" href="{% url 'extensions_page' %}#training-{{ code }}">{{ t.set_to_switch }}</a></li>{% endif %}
 </ol></nav>
-<div class="ext-set">
+<div class="ext-set" data-ext-preview="{% url 'training_settings_draft' code %}"{% if not problem %} data-ext-drawn{% endif %}>
 <div>
   <section class="ext-card" id="dates" aria-labelledby="datesTitle">
     {% include "core/partials/ext_part.html" with part="dates" name=t.set_dates left=left.dates %}
-    <form method="post" action="{% url 'training_settings_save' code 'dates' %}" class="ext-fields" novalidate>
+    <form method="post" action="{% url 'training_settings_save' code 'dates' %}" class="ext-fields" data-ext-typed novalidate>
       {% csrf_token %}<input type="hidden" name="version" value="{{ version }}">
       <div class="ext-pair">
         <div class="ext-field"><label class="ext-label" for="dates-period">{{ t.set_period }}</label><select class="form-select" id="dates-period" name="period"{% if wrong.period %} aria-invalid="true" aria-describedby="dates-period-wrong"{% endif %}>{% for one in summers %}<option value="{{ one.value }}"{% if one.value == v.period %} selected{% endif %}>{{ one.text }}</option>{% endfor %}</select>{% if wrong.period %}<p class="ext-wrong" id="dates-period-wrong">{{ wrong.period }}</p>{% endif %}</div>
@@ -38,7 +39,7 @@
   <section class="ext-card" id="rules" aria-labelledby="rulesTitle">
     {% include "core/partials/ext_part.html" with part="rules" name=t.set_rules left=left.rules %}
     <p class="ext-note">{{ t.set_rules_about }}</p>
-    <form method="post" action="{% url 'training_settings_save' code 'rules' %}" novalidate>
+    <form method="post" action="{% url 'training_settings_save' code 'rules' %}" data-ext-typed novalidate>
       {% csrf_token %}<input type="hidden" name="version" value="{{ version }}">
       {% if wrong.offered %}<p class="ext-wrong">{{ wrong.offered }}</p>{% endif %}
       {% for one in rules %}{% include "core/partials/training_rule.html" %}{% endfor %}
@@ -49,7 +50,7 @@
   <section class="ext-card" id="text" aria-labelledby="textTitle">
     {% include "core/partials/ext_part.html" with part="text" name=t.set_text left=left.text %}
     <p class="ext-note">{{ t.set_text_about }}</p>
-    <form method="post" action="{% url 'training_settings_save' code 'text' %}" class="ext-fields" novalidate>
+    <form method="post" action="{% url 'training_settings_save' code 'text' %}" class="ext-fields" data-ext-typed novalidate>
       {% csrf_token %}<input type="hidden" name="version" value="{{ version }}">
       {% include "core/partials/ext_field.html" with id="text" name="department_line" label=t.set_department_line value=v.department_line wrong=wrong.department_line max=120 dir="rtl" %}
       {% include "core/partials/ext_field.html" with id="text" name="before" label=t.set_before value=v.before wrong=wrong.before kind="area" max=1200 rows=6 dir="rtl" %}
@@ -81,6 +82,7 @@
 </div>
 <figure class="ext-letter">
   <figcaption>{{ t.set_letter }}<a class="ext-plain" href="{{ letter_url }}" target="_blank" rel="noopener">{{ t.letter_larger }}</a></figcaption>
+  <p class="ext-wrong" role="status" data-ext-failed hidden>{{ t.set_letter_failed }}</p>
   <img src="{{ letter_url }}" alt="{{ t.set_letter_alt }}" width="910" height="1287">
 </figure>
 </div>

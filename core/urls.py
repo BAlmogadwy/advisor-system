@@ -755,6 +755,11 @@ urlpatterns = [
         name="training_settings_letter",
     ),
     path(
+        "ops/extensions/training/<slug:department>/draft/",
+        _by_roles(training_settings.draft_view),
+        name="training_settings_draft",
+    ),
+    path(
         "ops/extensions/training/<slug:department>/as-student/",
         _by_roles(training_settings.example_view),
         name="training_example",

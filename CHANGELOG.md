@@ -26,9 +26,9 @@ committee.
   stamp and a QR. At `/check/` anybody who holds it sees whether it counts, without an account.
 - **Each department has its own settings** (#498): the summer and its dates, the conditions, the
   words of the letter, the signature and the paper. Nearly everything is filled in already, and the
-  page shows the letter and the student's page as they will look. A text that would not fit on
-  every student's letter is refused at once. The head switches the service on or off, and so can
-  the vice dean.
+  page shows the letter and the student's page as they will look. The letter follows while the head
+  types, before anything is saved (#502). A text that would not fit on every student's letter is
+  refused at once. The head switches the service on or off, and so can the vice dean.
 - **An e-mail can tell a student that there is an answer** (#499). It says what happened and where to
   read it, without a name or a number. Off until `EXTENSIONS_EMAILS_A_DAY` is set, because the
   sign-in codes leave by the same mail service with its 300 e-mails a day. Migration `0107` adds one
@@ -44,21 +44,17 @@ committee.
   first, but students may wait a little longer between classes. The choice stays with the
   timetable, so Optimise and a copy keep to it, and the result says how many late classes are left.
   Without the tick every timetable is built as before. Migration `0108` adds one column.
-- **A teacher's weekly limit is obeyed** (#496). "Weekly limit (hours)" on the teachers page was only
-  shown. Now the planner never gives a teacher more credit hours than that, with every section
-  counted. A section nobody can take inside the limits stays without a teacher. A blank is no limit,
-  and no teacher has one today, so nothing changes until numbers are typed. The rules of 15 classes
-  a week, 3 a day and the most sections of a course stay.
 
 ## 31 December 2026
 
-The planner's one sentence for a plan over the limit of hours is online since release **F1231**
-(31 December 2026, commit `a3a34ec3`, no migration), "Build my timetable" on one screen since
-**E1231** (the same day, commit `9166cfb6`, no migration), the student's graduation page and the
-Excel with one column for each period since **D1231** (the same day, commit `fc37588d`, no
-migration), the sheets of teachers for each department since **C1231** (the same day, commit
-`c1960483`, no migration), the steps of the student planner since **B1231** (the same day, commit
-`e3adf98c`, no migration), all the rest since **A1231**.
+The teacher's weekly limit is online since release **G1231** (31 December 2026, commit `a3b42036`,
+no migration), the planner's one sentence for a plan over the limit of hours since **F1231** (the
+same day, commit `a3a34ec3`, no migration), "Build my timetable" on one screen since **E1231** (the
+same day, commit `9166cfb6`, no migration), the student's graduation page and the Excel with one
+column for each period since **D1231** (the same day, commit `fc37588d`, no migration), the sheets
+of teachers for each department since **C1231** (the same day, commit `c1960483`, no migration), the
+steps of the student planner since **B1231** (the same day, commit `e3adf98c`, no migration), all
+the rest since **A1231**.
 
 ### The student's graduation page
 
@@ -137,6 +133,11 @@ says how the code starts, not what the site does.
 
 ### The timetable workspace
 
+- **A teacher's weekly limit is obeyed** (#496). "Weekly limit (hours)" on the teachers page was only
+  shown. Now the planner never gives a teacher more credit hours than that, with every section
+  counted. A section nobody can take inside the limits stays without a teacher. A blank is no limit,
+  and no teacher has one today, so nothing changes until numbers are typed. The rules of 15 classes
+  a week, 3 a day and the most sections of a course stay.
 - **A course is placed on one board only** (#471). Generate put a course on the board of its own term,
   and a second time on an earlier board when most of its students were there. The same section
   then had classes at two times of the week. A timetable that is saved already stays as it is;

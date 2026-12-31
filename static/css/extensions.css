@@ -129,6 +129,8 @@
 .ext-letter > img { display: block; inline-size: 100%; block-size: auto; aspect-ratio: 210 / 297; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: #fff; transition: opacity .15s; }
 .ext-letter[data-drawing] > img { opacity: .55; }
 .ext-letter > img:not([src]) { visibility: hidden; }
+.ext-letter > .ext-wrong { margin-block: 0 8px; }
+.ext-letter > .ext-note { margin-block-start: 6px; }
 .ext-plain { padding: 0; border: 0; background: none; color: var(--text-brand); font: inherit; font-size: var(--text-sm); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .ext-plain:focus-visible { outline: 2px solid var(--text-brand); outline-offset: 3px; }
 
