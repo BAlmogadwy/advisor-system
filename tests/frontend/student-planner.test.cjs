@@ -777,7 +777,8 @@ test('the hours follow every choice, and going over the limit is said', async (t
   await small.press('add:SP211');
   assert.equal(small.$('stpLine').dataset.over, 'true');
   assert.equal(small.$('stpLine').dataset.shown, 'false', 'and this it does not');
-  assert.match(small.text(small.$('stpLine')), AR ? /ساعة واحدة فوق الحد الأعلى\. ستترك الجداول أحد المقررات/ : /1 hour over the limit\. The timetables will leave a course out/);
+  assert.equal(small.text(small.$('stpLine')), say('8 registered · 3 added · 1 hour over the limit', '8 مسجّلة · 3 مضافة · ساعة واحدة فوق الحد الأعلى'));
+  assert.equal(small.text(small.$('stpGoHelp')), say('1 hour over the limit. The timetables will leave a course out.', 'ساعة واحدة فوق الحد الأعلى. ستترك الجداول أحد المقررات.'), 'what follows from it stands once, beside the button');
   assert.notEqual(small.$('stpMeterOver').style.width, '0.0%');
 });
 

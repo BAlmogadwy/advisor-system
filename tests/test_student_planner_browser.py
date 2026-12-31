@@ -389,9 +389,9 @@ class StudentPlannerBrowserTests(StaticLiveServerTestCase):
         return wrong
 
     def test_the_courses_are_in_sight_as_a_whole_on_any_computer(self) -> None:
-        # With its nine hours the student is over the limit: no other line about the hours is as long.
+        # With its nine hours the student is over the limit.
         sp.add_course("SP220", name="FIELD PROJECT", hours=9)
-        sp.add_section("SP220", "M1", (("THU", "11:00", "12:40"),))
+        project = sp.add_section("SP220", "M1", (("THU", "11:00", "12:40"),))
         wrong: list[str] = []
         for language, theme in (("en", "light"), ("ar", "dark")):
             page = self._open(language, theme=theme)
@@ -409,6 +409,14 @@ class StudentPlannerBrowserTests(StaticLiveServerTestCase):
             self._press(page, "add:SP220")
             expect(page.locator("#stpLine")).to_have_attribute("data-over", "true")
             wrong += self._out_of_sight(page, f"{language}: over the limit of hours")
+        # Registered with it: no line about the hours is longer.
+        with live_server_paused(self.server_thread):
+            sp.hold(project)
+            sp.record("SP220", "studying")
+        for language, words in (("en", "You can still exchange"), ("ar", "يمكن استبدال")):
+            page = self._open(language)
+            expect(page.locator("#stpLine")).to_contain_text(words)
+            wrong += self._out_of_sight(page, f"{language}: registered above the limit")
         self.assertEqual(wrong, [], "\n".join(["", *wrong]))
 
     def test_the_measure_sees_a_full_stop_that_is_there_and_a_line_that_is_not(self) -> None:
