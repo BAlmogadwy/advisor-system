@@ -17,7 +17,7 @@ function harness(name, arabic = false) {
   const source = sources[name];
   const elements = new Map();
   const $ = id => {
-    if (!elements.has(id)) elements.set(id, { value: '', innerHTML: '', textContent: '', style: {}, classList: { add: () => {}, remove: () => {}, toggle: () => {}, contains: () => false }, appendChild: () => {}, querySelector: () => null });
+    if (!elements.has(id)) elements.set(id, { value: '', innerHTML: '', textContent: '', style: {}, addEventListener: () => {}, classList: { add: () => {}, remove: () => {}, toggle: () => {}, contains: () => false }, appendChild: () => {}, querySelector: () => null });
     return elements.get(id);
   };
   const dialogs = [], notices = { error: [], success: [], warning: [] };
