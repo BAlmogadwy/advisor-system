@@ -229,13 +229,14 @@ def read(department: Department, row: DepartmentExtension | None = None) -> Setu
 
 def typed_over(department: Department, typed: Mapping[str, Any]) -> Setup:
     """The values as they would be if what is typed now were saved. Nothing is kept. Of the dates
-    only the summer is on the letter: last year's days are no reason not to draw it."""
+    only the summer is on the letter: last year's days are no reason not to draw it. Nor is it one
+    that no programme takes part yet, as in a department that begins with the words."""
     row = switches.row_of(KEY, department)
     kept = row.setup if isinstance(row.setup, Mapping) else {}
     row.setup = {
         **kept,
         "dates": {**_part(kept, "dates"), "period": str(typed.get("period") or "")},
-        "rules": read_rules(department, typed),
+        "rules": read_rules(department, typed, someone=False),
         "text": read_text(typed),
     }
     return read(department, row)
@@ -270,8 +271,11 @@ def read_dates(typed: Mapping[str, Any]) -> dict[str, Any]:
     return {"period": period, **{name: day.isoformat() for name, day in days.items() if day}}
 
 
-def read_rules(department: Department, typed: Mapping[str, Any]) -> dict[str, Any]:
-    """The conditions of every programme. The fields are named ``AI-hours``."""
+def read_rules(
+    department: Department, typed: Mapping[str, Any], *, someone: bool = True
+) -> dict[str, Any]:
+    """The conditions of every programme. The fields are named ``AI-hours``. ``someone``: at least
+    one programme has to take part."""
     kept: dict[str, Any] = {}
     wrong: dict[str, str] = {}
     programmes = list(Programme.objects.filter(department=department, is_active=True))
@@ -316,7 +320,7 @@ def read_rules(department: Department, typed: Mapping[str, Any]) -> dict[str, An
             "fields": fields,
             **numbers,
         }
-    if programmes and not any(one["offered"] for one in kept.values()):
+    if someone and programmes and not any(one["offered"] for one in kept.values()):
         wrong["offered"] = "NO_PROGRAMME"
     if wrong:
         raise Refused("CHECK_FIELDS", status=400, fields=wrong)

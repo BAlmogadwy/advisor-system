@@ -16,6 +16,7 @@ from PIL import Image
 
 from core.models import (
     AuditLog,
+    Department,
     DepartmentExtension,
     DepartmentPaper,
     DepartmentSignature,
@@ -644,12 +645,12 @@ def test_a_head_of_one_side_sees_it_as_a_student_too():
 # ── The letter while somebody types ─────────────────────────────
 
 
-def draft(client, **typed):
+def draft(client, settings: str = SETTINGS, **typed):
     """What the page sends while somebody types: the three parts that are printed on the letter."""
-    page, shown = client.get(SETTINGS), {}
+    page, shown = client.get(settings), {}
     for part in ("dates", "rules", "text"):
-        shown |= kit.form_on(page, where(part))
-    return client.post(f"{SETTINGS}draft/", {**shown, **typed})
+        shown |= kit.form_on(page, f"{settings}save/{part}/")
+    return client.post(f"{settings}draft/", {**shown, **typed})
 
 
 @pytest.fixture
@@ -698,6 +699,19 @@ def test_the_letter_is_not_drawn_where_saving_would_be_refused():
         assert answer.status_code == 400, typed
         assert answer["Content-Type"].startswith("text/html")
     assert head.get(f"{SETTINGS}draft/").status_code == 405
+
+
+def test_every_department_sees_its_letter_from_the_first_word(drawn):
+    """Also one that no programme takes part in yet, and that begins with the words."""
+    kit.plans()
+    ready = set()
+    for one in Department.objects.all():
+        head = kit.client(kit.head(f"head-{one.code}", one.code))
+        words, own = f"كلمات {one.code}", SETTINGS.replace("aids", one.code.lower())
+        assert draft(head, own, before=words)["Content-Type"] == "image/png", one.code
+        assert drawn[-1].before == (words,)
+        ready.add(bool(setup.read(one).offered))
+    assert ready == {True, False}
 
 
 def test_the_days_of_last_summer_do_not_hide_the_letter():
