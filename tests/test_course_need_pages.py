@@ -445,6 +445,7 @@ def in_the_list(space: dict, language: str = "en") -> dict[str, str]:
         address, _, place = need["url"].partition("#")
         assert address == reverse("student_course_detail_page", args=[code])
         assert place == course_need_page.ON_COURSE_PAGE
+        assert need["said"] is (labels[need["label"]] == "said_so")
     return {code: labels[need["label"]] for code, need in space["needs"].items()}
 
 

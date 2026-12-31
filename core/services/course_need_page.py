@@ -296,9 +296,9 @@ def _labels(wall: Wall, language: str) -> SafeString:
 
 def in_planner(
     plan: StudentPlan, courses: Iterable[Mapping[str, Any]], open_to: OpenSections, language: str
-) -> dict[str, dict[str, str]]:
+) -> dict[str, dict[str, Any]]:
     """For the courses of the planner, by code, the link to where the student says that they need
-    one, or has said so. ``courses`` are the rows of `student_plan_page.catalogue`."""
+    one, or has ``said`` so. ``courses`` are the rows of `student_plan_page.catalogue`."""
     if not requests.enabled():
         return {}
     plannable = {
@@ -317,6 +317,7 @@ def in_planner(
     return {
         code: {
             "label": str(text("said_so" if code in needed else "say", language)),
+            "said": code in needed,
             "url": _course_url(code),
         }
         for code in sorted(needed | open_ones)

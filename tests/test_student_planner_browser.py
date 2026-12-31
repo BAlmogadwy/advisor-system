@@ -238,6 +238,9 @@ class StudentPlannerBrowserTests(StaticLiveServerTestCase):
 
     def _press(self, page, *keys: str) -> None:
         for key in keys:
+            # The section of a single course is chosen behind a press of its own.
+            if key.startswith("section:") and not page.locator(f'[data-key="{key}"]').count():
+                page.locator("#stpEach").click()
             page.locator(f'#stpRoot [data-key="{key}"]').click()
 
     def _show(self, page) -> None:
@@ -382,6 +385,14 @@ class StudentPlannerBrowserTests(StaticLiveServerTestCase):
                 self.assertEqual(at(), "add:SP212")
                 keys.press("Enter")
                 expect(page.locator("#stpAvailable .stp-add")).to_have_count(0)
+                # One question for all the registered courses, answered with the arrows.
+                tab_to("mode:keep")
+                keys.press("ArrowDown")
+                self.assertEqual(at(), "mode:any")
+                keys.press("ArrowUp")
+                self.assertEqual(at(), "mode:keep")
+                tab_to("each")
+                keys.press("Enter")
                 tab_to("section:SP202")
                 keys.press("Enter")
                 self.assertEqual(at(), "choice:SP202:keep")
@@ -409,6 +420,39 @@ class StudentPlannerBrowserTests(StaticLiveServerTestCase):
                 text = page.evaluate("navigator.clipboard.readText()")
                 self.assertIn("SP211", text)
                 self.assertIn("SP202", text)
+
+    def test_the_next_thing_to_do_is_always_in_sight(self) -> None:
+        """Wherever the page is scrolled to, on a computer and on a phone, and nothing is hidden
+        behind the bar once the page is scrolled to its end."""
+        in_sight = """(id) => {
+          const box = document.getElementById(id).getBoundingClientRect();
+          const at = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+          return box.top >= 0 && box.bottom <= innerHeight + 0.5
+            && Boolean(at && document.getElementById(id).contains(at));
+        }"""
+        clear = """(id) => {
+          const last = [...document.querySelectorAll('#stpRoot > section')]
+            .map((node) => node.getBoundingClientRect().bottom);
+          return Math.max(...last) <= document.getElementById(id).getBoundingClientRect().top + 0.5;
+        }"""
+        for language, size in (("en", (1440, 900)), ("ar", (390, 844)), ("en", (360, 640))):
+            page = self._open(language, width=size[0])
+            page.set_viewport_size({"width": size[0], "height": size[1]})
+
+            def look(bar: str, step: str, page=page, at=f"{language}, {size}") -> None:
+                for where in (0, 300, 700, 99999):
+                    page.evaluate(
+                        "(y) => { document.querySelector('main').scrollTop = y; scrollTo(0, y); }",
+                        where,
+                    )
+                    self.assertTrue(page.evaluate(in_sight, bar), f"{at}, {step}, at {where}")
+                self.assertTrue(page.evaluate(clear, bar), f"{at}, {step}: something is behind it")
+
+            look("stpGo", "the courses")
+            self._press(page, "add:SP211", "mode:any")
+            look("stpGo", "a course added")
+            self._show(page)
+            look("stpBar", "the timetables")
 
     def test_a_course_in_no_timetable_is_let_in_by_the_change_the_page_offers(self) -> None:
         page = self._open()
