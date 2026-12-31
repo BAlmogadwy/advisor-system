@@ -4154,6 +4154,7 @@ class RoleAssignment(models.Model):
         GENERAL_ADVISOR = "general_advisor", "General advisor"
         TIMETABLE_COMMITTEE = "timetable_committee", "Timetable committee"
         EXAM_COMMITTEE = "exam_committee", "Exam committee"
+        TRAINING_COMMITTEE = "training_committee", "Training committee"
         HEAD = "head", "Head of department"
         VICE_DEAN = "vice_dean", "Vice Dean for Academic Affairs"
         SUPERUSER = "superuser", "Superuser"
@@ -4191,6 +4192,7 @@ class RoleAssignment(models.Model):
                         "general_advisor",
                         "timetable_committee",
                         "exam_committee",
+                        "training_committee",
                         "head",
                         "vice_dean",
                         "superuser",
@@ -4260,3 +4262,406 @@ class RoleArea(models.Model):
 
     def __str__(self) -> str:
         return f"RoleArea({self.assignment_id}/{self.kind}/{self.side})"
+
+
+# ---------------------------------------------------------------------------
+# Extensions: services a department may offer its students
+# ---------------------------------------------------------------------------
+#
+# An extension is written in code (`core.services.extensions`) and each department switches it on
+# or off. What every extension needs stands here once: the switch with the department's own
+# values, the requests with their history, the official letters with the signature under them, and
+# the files. What only one extension needs belongs to that extension.
+#
+# Nothing here is a registration or a timetable. No code that builds, checks, improves or seats a
+# timetable may read these tables (a test says so).
+
+
+class StoredFile(models.Model):
+    """One small file, kept in the database so that the nightly copy holds it.
+
+    Never changed once it is saved: a new file is a new row.
+    """
+
+    class Kind(models.TextChoices):
+        LETTER = "letter", "Letter"
+        SIGNATURE = "signature", "Signature"
+        STAMP = "stamp", "Stamp"
+        PAPER = "paper", "Department paper"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    kind = models.CharField(max_length=16, choices=Kind.choices)
+    content_type = models.CharField(max_length=40)
+    sha256 = models.CharField(max_length=64)
+    size = models.PositiveIntegerField()
+    content = models.BinaryField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "stored_files"
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(kind__in=("letter", "signature", "stamp", "paper")),
+                name="ck_stored_file_kind",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.kind}({self.size})"
+
+
+class DepartmentExtension(models.Model):
+    """One extension in one department: is it on, and with which values.
+
+    ``setup`` is read through the extension's own checked form and never directly: a value that is
+    missing or no longer makes sense is the extension's default.
+    """
+
+    extension = models.CharField(max_length=32)
+    department = models.ForeignKey(Department, on_delete=models.PROTECT, related_name="extensions")
+    is_on = models.BooleanField(default=False)
+    setup = models.JSONField(default=dict, blank=True)
+    #: Bumped by every change: a save names the version its page showed.
+    version = models.PositiveIntegerField(default=0)
+    switched_at = models.DateTimeField(null=True, blank=True)
+    switched_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    switched_by_username = models.CharField(max_length=150, blank=True, default="")
+
+    class Meta:
+        db_table = "department_extensions"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["extension", "department"], name="ux_department_extension"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.extension}@{self.department_id}({'on' if self.is_on else 'off'})"
+
+
+class ServiceRequestStatus(models.TextChoices):
+    WAITING = "WAITING", "Waiting for the department"
+    SENT_BACK = "SENT_BACK", "Sent back to the student"
+    APPROVED = "APPROVED", "Approved"
+    REFUSED = "REFUSED", "Refused"
+    CANCELLED = "CANCELLED", "Cancelled by the student"
+
+
+class ServiceRequestDesk(models.TextChoices):
+    """Who in the department has a waiting request."""
+
+    COMMITTEE = "COMMITTEE", "The committee"
+    HEAD = "HEAD", "The head of department"
+
+
+class ServiceRequestAsks(models.TextChoices):
+    """What a student asks for beside the thing itself, where a condition is not met."""
+
+    NOTHING = "", "Nothing more"
+    CORRECTION = "CORRECTION", "Our copy of the record is older"
+    EXCEPTION = "EXCEPTION", "An exception"
+
+
+class ServiceRequestEventKind(models.TextChoices):
+    SENT = "SENT", "Sent"
+    SENT_AGAIN = "SENT_AGAIN", "Corrected and sent again"
+    CANCELLED = "CANCELLED", "Cancelled"
+    CORRECTED = "CORRECTED", "Corrected by the department"
+    SENT_BACK = "SENT_BACK", "Sent back"
+    REFUSED = "REFUSED", "Refused"
+    APPROVED = "APPROVED", "Approved"
+    WITHDRAWN = "WITHDRAWN", "Letter withdrawn"
+
+
+class ServiceRequest(models.Model):
+    """Something one student asks a department for, through one extension.
+
+    ``asked`` holds the student's own words and choices, ``facts`` what the record said when it
+    was sent. Both are copies: the record is imported anew, and a request keeps what it was
+    decided on.
+    """
+
+    Status = ServiceRequestStatus
+    Desk = ServiceRequestDesk
+    Asks = ServiceRequestAsks
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    #: What the student and the department quote to each other: TRN-2027-00012.
+    reference = models.CharField(max_length=24, unique=True)
+    extension = models.CharField(max_length=32)
+    student_id = models.IntegerField()
+    #: Where the student was when they sent it: who may see it goes by these three.
+    department = models.ForeignKey(
+        Department, on_delete=models.PROTECT, related_name="service_requests"
+    )
+    programme = models.CharField(max_length=32)
+    side = models.CharField(max_length=1, blank=True, default="")
+    #: The term it is for, as "1448/3".
+    period = models.CharField(max_length=8)
+    #: One line that says what it is about, as every list shows it: whom a letter is for.
+    subject = models.CharField(max_length=200)
+
+    status = models.CharField(
+        max_length=16, choices=ServiceRequestStatus.choices, default="WAITING"
+    )
+    #: Set exactly while the request waits (a database constraint).
+    waits_on = models.CharField(
+        max_length=12, choices=ServiceRequestDesk.choices, blank=True, default="COMMITTEE"
+    )
+    asks = models.CharField(
+        max_length=12, choices=ServiceRequestAsks.choices, blank=True, default=""
+    )
+    #: Why, in the student's words, where they ask for a correction or an exception.
+    reason = models.TextField(blank=True, default="")
+    #: The last day the answer is of use, where the student named one. It sorts the list.
+    due_on = models.DateField(null=True, blank=True)
+    asked = models.JSONField(default=dict)
+    facts = models.JSONField(default=dict, blank=True)
+
+    #: The department's last answer, where it did not approve: a reason of the extension's list,
+    #: and a note.
+    answer_code = models.CharField(max_length=32, blank=True, default="")
+    answer_note = models.TextField(blank=True, default="")
+
+    #: Bumped by every change of state; a write names the version it read, so two people
+    #: acting on one request cannot both succeed.
+    version = models.PositiveIntegerField(default=0)
+    handled_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    handled_by_username = models.CharField(max_length=150, blank=True, default="")
+    submitted_language = models.CharField(max_length=8, blank=True, default="")
+
+    #: When it began to wait: sent, or sent again.
+    waiting_since = models.DateTimeField(default=timezone.now)
+    #: When the student had something new to read, against when they last looked.
+    told_at = models.DateTimeField(null=True, blank=True)
+    seen_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "service_requests"
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["student_id", "extension"], name="idx_service_request_student"),
+            models.Index(
+                fields=["extension", "department", "status"], name="idx_service_request_desk"
+            ),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(status__in=ServiceRequestStatus.values),
+                name="ck_service_request_status",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(status="WAITING", waits_on__in=("COMMITTEE", "HEAD"))
+                    | (~models.Q(status="WAITING") & models.Q(waits_on=""))
+                ),
+                name="ck_service_request_waits_on",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(asks__in=("", "CORRECTION", "EXCEPTION")),
+                name="ck_service_request_asks",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.reference}({self.status})"
+
+
+class ServiceRequestEvent(models.Model):
+    """Who did what to a request, and when. Append-only."""
+
+    Kind = ServiceRequestEventKind
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    request = models.ForeignKey(ServiceRequest, on_delete=models.CASCADE, related_name="events")
+    kind = models.CharField(max_length=16, choices=ServiceRequestEventKind.choices)
+    #: Null for the student.
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    actor_username = models.CharField(max_length=150, blank=True, default="")
+    #: The reason given and, for a correction, each value before and after.
+    data = models.JSONField(default=dict, blank=True)
+    note = models.TextField(blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "service_request_events"
+        ordering = ["created_at"]
+        indexes = [models.Index(fields=["request", "created_at"], name="idx_service_event")]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(kind__in=ServiceRequestEventKind.values),
+                name="ck_service_event_kind",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.kind}@{self.request_id}"
+
+
+class ServiceCounter(models.Model):
+    """The last number given out in one series of one year, as TRN of 2027."""
+
+    prefix = models.CharField(max_length=8)
+    year = models.PositiveIntegerField()
+    last_number = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        db_table = "service_counters"
+        constraints = [
+            models.UniqueConstraint(fields=["prefix", "year"], name="ux_service_counter"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.prefix}-{self.year}:{self.last_number}"
+
+
+def allocate_service_reference(prefix: str, *, year: int | None = None) -> str:
+    """The next number of a series, claimed under a row lock like the other references."""
+    year = year or timezone.localdate().year
+    with transaction.atomic():
+        counter, _ = ServiceCounter.objects.select_for_update().get_or_create(
+            prefix=prefix, year=year
+        )
+        counter.last_number += 1
+        counter.save(update_fields=["last_number"])
+        return f"{prefix}-{year}-{counter.last_number:05d}"
+
+
+class DepartmentSignature(models.Model):
+    """The signature and the stamp under a department's letters, lent by one person for a time.
+
+    It works only while that person may still sign for the department: their roles are asked at
+    every letter, so nothing has to be switched off when somebody else becomes the head.
+    """
+
+    department = models.ForeignKey(Department, on_delete=models.PROTECT, related_name="signatures")
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    owner_username = models.CharField(max_length=150)
+    #: As they stand under the letter.
+    name = models.CharField(max_length=120)
+    title = models.CharField(max_length=160)
+    signature = models.ForeignKey(StoredFile, on_delete=models.PROTECT, related_name="+")
+    stamp = models.ForeignKey(
+        StoredFile, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    starts_on = models.DateField()
+    ends_on = models.DateField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    ended_at = models.DateTimeField(null=True, blank=True)
+    ended_by_username = models.CharField(max_length=150, blank=True, default="")
+
+    class Meta:
+        db_table = "department_signatures"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["department"],
+                condition=models.Q(ended_at__isnull=True),
+                name="ux_department_signature_current",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(ends_on__gte=models.F("starts_on")),
+                name="ck_department_signature_days",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"DepartmentSignature({self.department_id}/{self.owner_username})"
+
+
+class DepartmentPaper(models.Model):
+    """The paper a department prints its letters on, and the free band between its head and foot."""
+
+    department = models.ForeignKey(Department, on_delete=models.PROTECT, related_name="papers")
+    file = models.ForeignKey(StoredFile, on_delete=models.PROTECT, related_name="+")
+    top_mm = models.PositiveSmallIntegerField()
+    bottom_mm = models.PositiveSmallIntegerField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    created_by_username = models.CharField(max_length=150, blank=True, default="")
+    ended_at = models.DateTimeField(null=True, blank=True)
+    ended_by_username = models.CharField(max_length=150, blank=True, default="")
+
+    class Meta:
+        db_table = "department_papers"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["department"],
+                condition=models.Q(ended_at__isnull=True),
+                name="ux_department_paper_current",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"DepartmentPaper({self.department_id})"
+
+
+class OfficialLetter(models.Model):
+    """A letter that was issued, kept as it is. It is never made again.
+
+    ``content`` holds every word on it and ``file`` the paper itself. A new text, name or
+    signature changes nothing that was already sent. The check page finds it by ``check_code``.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    number = models.CharField(max_length=24, unique=True)
+    #: 80 random bits as 16 characters, without the dashes they are printed with.
+    check_code = models.CharField(max_length=16, unique=True)
+    extension = models.CharField(max_length=32)
+    #: The request it answers. One request has one letter at most.
+    request = models.OneToOneField(
+        ServiceRequest, on_delete=models.PROTECT, null=True, blank=True, related_name="letter"
+    )
+    student_id = models.IntegerField(db_index=True)
+    department = models.ForeignKey(
+        Department, on_delete=models.PROTECT, related_name="official_letters"
+    )
+    programme = models.CharField(max_length=32)
+    side = models.CharField(max_length=1, blank=True, default="")
+    addressee = models.CharField(max_length=200)
+    content = models.JSONField(default=dict)
+    file = models.OneToOneField(StoredFile, on_delete=models.PROTECT, related_name="+")
+    signature = models.ForeignKey(DepartmentSignature, on_delete=models.PROTECT, related_name="+")
+    issued_at = models.DateTimeField(default=timezone.now)
+    issued_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    #: Empty where the letter was issued by itself, as the department set it.
+    issued_by_username = models.CharField(max_length=150, blank=True, default="")
+    valid_until = models.DateField()
+    withdrawn_at = models.DateTimeField(null=True, blank=True)
+    withdrawn_by_username = models.CharField(max_length=150, blank=True, default="")
+    withdraw_reason = models.TextField(blank=True, default="")
+
+    class Meta:
+        db_table = "official_letters"
+        ordering = ["-issued_at"]
+
+    def __str__(self) -> str:
+        return self.number
+
+
+class StudentArabicName(models.Model):
+    """A student's name in Arabic, as they typed it once and the department confirmed it.
+
+    The record holds the English spelling only. Every later letter starts from this one.
+    """
+
+    student_id = models.IntegerField(unique=True)
+    name_ar = models.CharField(max_length=120)
+    confirmed_at = models.DateTimeField(default=timezone.now)
+    confirmed_by_username = models.CharField(max_length=150, blank=True, default="")
+
+    class Meta:
+        db_table = "student_arabic_names"
+
+    def __str__(self) -> str:
+        return f"StudentArabicName({self.student_id})"

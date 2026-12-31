@@ -58,6 +58,9 @@ TIMETABLE_FEEDBACK_REPLY = "timetable_feedback_reply"
 TIMETABLE_REQUEST = "timetable_request"
 TIMETABLE_REQUEST_DAILY = "timetable_request_daily"
 TIMETABLE_REQUEST_REPLY = "timetable_request_reply"
+SERVICE_REQUEST = "service_request"
+LETTER_PREVIEW = "letter_preview"
+LETTER_CHECK = "letter_check"
 WHATSAPP_LINK = "whatsapp_link"
 
 #: (max_calls, window_seconds), justified where they are used.
@@ -154,6 +157,15 @@ LIMITS: dict[str, tuple[int, int]] = {
     TIMETABLE_REQUEST_DAILY: (10, 86_400),
     # A reply, a message, a withdrawal, a confirmation or "still a problem".
     TIMETABLE_REQUEST_REPLY: (10, 3600),
+    # A request to a department through an extension: sent, or corrected and sent again. A form
+    # that is refused for a wrong field counts too, so it is roomier than the letters allowed.
+    SERVICE_REQUEST: (20, 3600),
+    # The picture of the letter while a student types: about 20 ms each, a moment after the last
+    # key. Somebody who writes slowly for ten minutes sends a hundred.
+    LETTER_PREVIEW: (240, 600),
+    # The public check page, for one address. A code has 80 random bits, so this is no guard
+    # against guessing; it keeps a script from filling the log. A whole office shares an address.
+    LETTER_CHECK: (120, 600),
     # A request for a WhatsApp link code, which sends an email. Spent once for the
     # sender and once for the university ID asked for.
     WHATSAPP_LINK: (5, 3600),
