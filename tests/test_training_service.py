@@ -307,6 +307,16 @@ def test_the_conditions_are_checked_again_when_it_is_approved(monkeypatch):
     assert refused(approve, kit.member(), case).code == "LOOK_UP_FIRST"
 
 
+def test_a_change_of_programme_is_looked_up_before_the_letter_is_signed():
+    """The letter names the programme that the student asked from."""
+    kit.ready()
+    kit.student()
+    member, case = kit.member(), kit.send()
+    Student.objects.filter(student_id=4400001).update(program="CS")
+    assert refused(approve, member, case).code == "LOOK_UP_FIRST"
+    assert approve(member, case, looked_up=True).programme == "AI"
+
+
 def test_another_department_or_side_sees_nothing():
     kit.ready()
     kit.student()
@@ -453,6 +463,26 @@ def test_what_can_bring_no_letter_is_not_sent_again(happens, code):
     assert case.status == S.SENT_BACK
     # It can always be closed by the student.
     assert service.cancel(4400001, case.reference, case.version).status == S.CANCELLED
+
+
+def test_who_is_in_another_programme_by_now_asks_there():
+    """A letter of what came back would name the programme of before, so it is not sent again: not
+    for this summer and not for the next one."""
+    kit.ready()
+    kit.student(studying=("DS331",))
+    member = kit.member()
+    case = sent_back(member, kit.send())
+    Student.objects.filter(student_id=4400001).update(program="DS")
+    for summer in (kit.next_summer(), kit.dates()):
+        kit.save("dates", summer)
+        assert refused(again, case).code == "OTHER_PROGRAMME"
+    case.refresh_from_db()
+    assert (case.status, case.programme) == (S.SENT_BACK, "AI")
+    # The same letter from there is another letter.
+    new = kit.send()
+    assert (new.programme, new.status) == ("DS", S.WAITING)
+    assert refused(kit.send).said["reference"] == new.reference
+    assert approve(member, new).programme == "DS"
 
 
 def test_a_student_touches_only_their_own_request():

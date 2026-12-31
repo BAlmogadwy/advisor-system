@@ -84,11 +84,21 @@ class Place:
 def place_of_student(student_id: int) -> Place | None:
     """None: the record is not here, or its programme belongs to no department."""
     student = Student.objects.filter(student_id=student_id).first()
-    code = str(student.program or "").strip().upper() if student else ""
+    code = _programme_of(student) if student else ""
     programme = Programme.objects.filter(code=code).select_related("department").first()
     if student is None or programme is None:
         return None
     return _place(student, programme.department, code)
+
+
+def _programme_of(student: Student) -> str:
+    return str(student.program or "").strip().upper()
+
+
+def moved_to(place: Place) -> str:
+    """The programme that the record has for the student now, where it is another one, or ''."""
+    now = _programme_of(place.student)
+    return "" if now == place.programme else now
 
 
 def _place(student: Student, department: Department, code: str) -> Place:
@@ -132,7 +142,11 @@ def standing_of(place: Place, *, but: ServiceRequest | None = None) -> rules.Sta
         return rules.Standing(())
     used = letters_in_use(place.student.student_id, place.setup.period, but=but)
     return rules.check(
-        place.student.student_id, place.rule, period=place.setup.period, letters=used
+        place.student.student_id,
+        place.rule,
+        period=place.setup.period,
+        letters=used,
+        moved_to=moved_to(place),
     )
 
 
@@ -213,9 +227,12 @@ def _spend(budget: str, student_id: int) -> None:
 
 
 def _same_letter(place: Place, form: Form, but: ServiceRequest | None) -> None:
-    """The same letter twice is one letter: the one that is there already."""
+    """The same letter twice is one letter: the one that is there already. One of the programme
+    that the student was in before says something else."""
     subject = _subject(form.organisation).casefold()
-    own = requests.own(place.student.student_id, KEY).filter(period=place.setup.period)
+    own = requests.own(place.student.student_id, KEY).filter(
+        period=place.setup.period, programme=place.programme
+    )
     for case in own.filter(status__in=(*requests.OPEN, S.APPROVED)):
         if (but is not None and case.pk == but.pk) or case.subject.casefold() != subject:
             continue
@@ -266,8 +283,11 @@ def too_late(case: ServiceRequest, place: Place) -> str:
 
     It was asked for in time. So it can be corrected after the last day to ask too, and after the
     service was switched off, as long as a letter can still come out of it. Where another summer
-    is set by now it is asked for anew, so that summer has to be open.
+    is set by now it is asked for anew, so that summer has to be open. And who is in another
+    programme by now asks there, for a letter that says so.
     """
+    if moved_to(place):
+        return "OTHER_PROGRAMME"
     why = stopped(case, place)
     return _closed(place) if why == "OTHER_SUMMER" else why
 
@@ -385,7 +405,8 @@ def cancel(student_id: int, reference: str, version: int) -> ServiceRequest:
 
 
 def place_of_case(case: ServiceRequest) -> Place:
-    """The student's place as the request keeps it: a later change of programme moves nothing."""
+    """The student's place as the request keeps it. A later change of programme moves nothing:
+    ``moved_to`` tells of it."""
     student = Student.objects.filter(student_id=case.student_id).first() or Student(
         student_id=case.student_id, name=str(case.facts.get("name") or "")
     )

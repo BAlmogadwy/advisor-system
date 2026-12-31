@@ -16,6 +16,7 @@ from core.models import (
     OfficialLetter,
     ServiceRequest,
     ServiceRequestEvent,
+    Student,
     StudentArabicName,
 )
 from core.services.extensions import letters, signatures
@@ -318,6 +319,19 @@ def test_a_missing_condition_is_looked_up_before_a_letter_is_issued(desk, monkey
     assert state(case) == S.WAITING
     assert do(desk, case, "approve", looked_up="1").status_code == 302
     assert state(case) == S.APPROVED
+
+
+def test_a_change_of_programme_is_shown_to_whoever_answers(desk):
+    case = kit.send(WOMAN)
+    address, line = reverse("training_request", args=[case.reference]), "has changed to CS"
+    assert line not in kit.words(desk.get(address))
+    Student.objects.filter(student_id=WOMAN).update(program="CS")
+    page = desk.get(address)
+    assert line in kit.words(page) and 'name="looked_up"' in page.content.decode()
+    # Nobody signs it in passing, among several.
+    several = {"pick": [f"{case.reference}.{case.version}"], "sure": "1"}
+    left = desk.post(reverse("training_letters_approve"), several)
+    assert "Look it up in the portal" in kit.words(left) and state(case) == S.WAITING
 
 
 def test_an_exception_belongs_to_the_head(desk, head, monkeypatch):

@@ -638,9 +638,10 @@
   it will look. The training committee approves with one press. A missing condition does not end the
   matter: the student says that the university portal shows more, or asks for an exception. A
   request that comes back can be finished after the last day to ask and after the switch too: the
-  student does not pay for a slow answer. It ends only with the summer it is for. The app puts the
-  signature and the stamp on a letter at the approval and at no other moment. Every letter has a
-  code and a QR, and `/check/` tells anybody who holds it whether it counts.
+  student does not pay for a slow answer. It ends only with the summer it is for, or when the
+  student changes programme: they ask anew from there. The app puts the signature and the stamp on
+  a letter at the approval and at no other moment. Every letter has a code and a QR, and `/check/`
+  tells anybody who holds it whether it counts.
 - **Status:** Accepted
 - **Date:** 2026-12-31
 - **Rationale:** The owner: students ask for an official training letter and later bring the

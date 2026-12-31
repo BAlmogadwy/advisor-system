@@ -29,6 +29,7 @@ from core.services.extensions.base import Refused
 from core.services.timetable_feedback_copy import bdi
 from core.services.training import page as drawing
 from core.services.training import service
+from core.services.training.extension import TRAINING
 from core.services.training.setup import KEY
 from core.services.training.words import WORDS
 from core.student_timetable_feedback_views import _student
@@ -158,7 +159,7 @@ def preview_view(request: HttpRequest) -> HttpResponse:
         return student
     language = pages.language(request)
     # A request that came back has the place it was sent with, also when nothing new can be sent.
-    about = str(request.POST.get("about") or "")
+    about = requests.reference_of(request.POST.get("about"), TRAINING.prefix)
     case = requests.own(student, KEY).filter(reference=about, status=S.SENT_BACK).first()
     place = service.place_of_case(case) if case else service.place_of_student(student)
     if place is None or not (case or place.offered):

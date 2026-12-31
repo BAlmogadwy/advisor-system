@@ -34,6 +34,10 @@ _REFUSED: Mapping[str, Words] = {
         " can be sent for the new one.",
         "هذا الطلب لصيف غير الصيف المحدد الآن، ويُرجى إعادته ليُرسَل للصيف الجديد.",
     ),
+    "OTHER_PROGRAMME": (
+        "This request is for the programme you were in before, so it cannot be sent again.",
+        "هذا الطلب لبرنامجك السابق، ولا يمكن إعادة إرساله.",
+    ),
     "NOTHING_PICKED": ("Choose at least one letter.", "يُرجى تحديد خطاب واحد على الأقل."),
 }
 
@@ -84,6 +88,10 @@ _STUDENT: Mapping[str, Words] = {
     "cond_letters": (
         "{have} letters already for this summer",
         "عدد الخطابات لهذا الصيف: {have}",
+    ),
+    "cond_programme": (
+        "The programme in the record has changed to {programme}",
+        "تغيّر البرنامج في السجل إلى {programme}",
     ),
     "copy_older": (
         "Our copy of the record can be older than the university portal.",

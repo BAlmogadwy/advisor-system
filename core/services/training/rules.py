@@ -30,11 +30,12 @@ MOST_LETTERS = 5
 
 @dataclass(frozen=True)
 class Condition:
-    #: "hours", "course", "passed" or "letters".
+    #: "programme", "hours", "course", "passed" or "letters".
     key: str
     state: str
     have: int = 0
     need: int = 0
+    #: The code that it is about: a course, or the programme of the record.
     course: str = ""
 
     @property
@@ -90,8 +91,11 @@ def terms_left(period: str) -> int:
     return max(0, last - first)
 
 
-def check(student_id: int, rule: Rule, *, period: str, letters: int) -> Standing:
-    """``letters``: how many of this summer's letters already wait or count."""
+def check(
+    student_id: int, rule: Rule, *, period: str, letters: int, moved_to: str = ""
+) -> Standing:
+    """``letters``: how many of this summer's letters already wait or count. ``moved_to``: the
+    programme of the record, where it is no longer the one that the letter names."""
     left = terms_left(period)
     gate = hour_gate(student_id, rule.hours)
     have = int(str(gate["effective"]))
@@ -99,7 +103,9 @@ def check(student_id: int, rule: Rule, *, period: str, letters: int) -> Standing
         state = MET
     else:
         state = SOON if have + left * REGULATORY_MAX_CREDITS >= rule.hours else MISSING
-    found = [Condition("hours", state, have=have, need=rule.hours)] if rule.hours else []
+    found = [Condition("programme", MISSING, course=moved_to)] if moved_to else []
+    if rule.hours:
+        found.append(Condition("hours", state, have=have, need=rule.hours))
     passed, studying = get_student_passed_and_studying(student_id)
     for code in rule.needed:
         if code in passed or code in studying:

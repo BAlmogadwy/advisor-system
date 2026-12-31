@@ -219,13 +219,11 @@ def test_what_came_back_is_finished_after_the_last_day_and_after_the_switch(stud
     address = reverse("student_training_again", args=[case.reference])
     shown = kit.form_on(page, address)
     assert shown["organisation"] == "شركة المثال (Example IT Co.)"
-    # The picture beside the form is of this request, also once the student is in another programme.
+    # The picture beside the form is of this request: there is none for a new letter.
     preview = reverse("student_training_preview")
-    picture = student.post(preview, shown).content
-    assert picture.startswith(b"\x89PNG")
-    assert student.post(preview, {**shown, "about": ""}).status_code == 404
-    Student.objects.filter(student_id=SID).update(program="CS")
-    assert student.post(preview, shown).content == picture
+    assert student.post(preview, shown).content.startswith(b"\x89PNG")
+    for about in ("", "\x00", "TRN-2020-99999"):
+        assert student.post(preview, {**shown, "about": about}).status_code == 404
     assert student.post(address, shown).status_code == 302
     assert "Sent again." in kit.words(student.get(PAGE), "extNotice")
 
@@ -243,6 +241,24 @@ def test_what_came_back_too_late_says_why_and_can_only_be_cancelled(student, hea
     assert reverse("student_training_again", args=[case.reference]) in page.content.decode()
     year = int(kit.next_summer()["period"].partition("/")[0])
     assert f"Now it is for Summer {year} ({year + 579})." in kit.words(page, case.reference)
+
+
+def test_what_came_back_from_another_programme_can_only_be_cancelled(student, head):
+    case = kit.send()
+    decide(head, case, S.SENT_BACK, code="name", note="")
+    Student.objects.filter(student_id=SID).update(program="DS")
+    page, address = student.get(PAGE), reverse("student_training_again", args=[case.reference])
+    card = kit.words(page, case.reference)
+    assert "the programme you were in before" in card and "Cancel the request" in card
+    assert address not in page.content.decode()
+    # The form for a new letter stands under it.
+    assert 'id="trainingForm-new"' in page.content.decode()
+    case.refresh_from_db()
+    refused = student.post(address, kit.form(version=str(case.version)))
+    assert refused.status_code == 409
+    assert "the programme you were in before" in kit.words(refused, "extProblem")
+    case.refresh_from_db()
+    assert case.status == S.SENT_BACK
 
 
 def test_the_letter_opens_as_a_private_file(student, head):

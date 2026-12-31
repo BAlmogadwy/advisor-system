@@ -77,6 +77,8 @@ def conditions_said(standing: rules.Standing, programme: str, language: str) -> 
             about = WORDS.text("cond_hours_about", language) if one.state != rules.MET else ""
         elif one.key == "letters":
             text = WORDS.text("cond_letters", language, have=one.have)
+        elif one.key == "programme":
+            text = WORDS.text("cond_programme", language, programme=bdi(one.course))
         else:
             key = "cond_passed" if one.key == "passed" else f"cond_course_{one.state}"
             text = WORDS.text(key, language, course=_course_said(one.course, programme, language))
