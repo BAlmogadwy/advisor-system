@@ -7,6 +7,20 @@ and how each change was checked. How a change gets online is in
 
 ## Waiting for the next release
 
+### The student's graduation page
+
+- **"When do I graduate?" is one answer** (#490). The page shows the term in which the student
+  graduates with the registered courses, how many terms are left, and the courses of every term until
+  then. A second plan stands beside it only where the recommended courses end sooner. It marks what to
+  add and what to leave out, and every course to add has a section open to the student. An elective
+  is shown by the courses that the department chose for it. The figures, notes, map and switch of the
+  old page are gone; the staff's graduation page keeps them.
+- **The forecast counts programme electives by the half of the year** (#490). The registrar files every
+  elective under the first free row of the plan, so the number of an open row does not tell when it
+  can be taken. Now each half of the year gets as many programme electives as the plan has there
+  (ADR-027). 20 students graduate one term sooner in the forecast, nobody later. And a course of
+  another college with the same hours, like ENGL113, is no longer counted as a programme elective.
+
 ### The timetable workspace
 
 - **The Excel export has a sheet of teachers for each department** (#487). The sheet
