@@ -649,10 +649,10 @@
   avoids them too, and so does a copy. A class is late when it is on campus and starts at 15:45 or
   later. Avoiding it is a wish with a price. The ranking has the students' seats first, so no number
   of late classes makes up for one there; in the planning of whole weeks a seat costs more than all
-  the classes of a section. A timetable of one department with the tick has its week planned group
-  by group, as only one of several departments had, and a step of its own then moves the late
-  classes that are left (`timetable_late_class_moves.py`). `docs/TIMETABLE-CONSTRAINTS.md` §2.5 has
-  the details.
+  the classes of a section. Where the planning of whole weeks is switched on, a timetable of one
+  department with the tick is planned group by group too, as only one of several departments was.
+  A step of its own then moves what it can of the late classes left
+  (`timetable_late_class_moves.py`). `docs/TIMETABLE-CONSTRAINTS.md` §2.5 has the details.
 - **Status:** Accepted
 - **Date:** 2026-12-31
 - **Rationale:** The searches treat all hours of the day alike, so more than half of the students
@@ -666,9 +666,10 @@
 - **Consequences:** Without the tick nothing changes. The choice is made with Generate; for another
   one, generate again. With it a timetable of one department is also built in a new way, without the
   two long searches for seats: the planning has tried their moves at once. It was ready in 4 to 10
-  minutes in 23 of 24 builds, where it took 12 to 33 without the tick, and fewer students were
-  without a seat. In the other build no planned week was better, so the run went on as before.
-  Whether every timetable of one department should be built so is a question of its own. The new
-  scheduler engine does not know the wish and refuses the tick. A new step that moves sections has
-  to ask `evaluation_is_better`, which holds the price and the rule that no step adds a late class
-  for less than a seat, or sells a seat to be rid of one.
+  minutes in 23 of 24 builds, where it took 12 to 33 without the tick. In the other build no planned
+  week was better, so the run went on as before. On average 0.1 requests a timetable were without a
+  seat, against 2.8 without the tick. Whether every timetable of one department should be built so
+  is a question of its own. The new scheduler engine does not know the wish and refuses the tick. A
+  new step that moves sections has to ask `evaluation_is_better`. It holds the price and two rules:
+  no step adds a late class unless it wins a seat, a teacher's first free day or an English gain,
+  and none sells a seat to be rid of one.
