@@ -292,6 +292,8 @@
 
 /* The week as it is now, folded under the courses. */
 .stp .stp-now { margin-block-start: 22px; padding-inline: 2px; border-block-start: 1px solid var(--rule-strong); font-size: var(--text-sm); color: var(--text-brand); }
+/* A computer that prints has it open, in the width of a sheet. */
+.stp-now[hidden] + div { margin-block-start: 22px; }
 
 /* the ways to change one section, on the staff page (section_move.html) */
 .stp-opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); border-block-end: 1px solid var(--rule-strong); }

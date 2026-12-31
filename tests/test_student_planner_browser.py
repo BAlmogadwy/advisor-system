@@ -215,6 +215,13 @@ IN_ITS_LIST = """(node) => {
 }"""
 
 # The classes on campus whose end is not in sight.
+# Whether the word before the online classes ends where their first day begins.
+ONLINE_WHOLE = """() => {
+  const range = document.createRange(), day = document.querySelector('#stpRoot .wk-vl').getBoundingClientRect();
+  range.selectNodeContents(document.querySelector('#stpRoot .wk-onl'));
+  const word = range.getBoundingClientRect();
+  return word.width > 0 && (document.documentElement.dir === 'rtl' ? word.left >= day.left : word.right <= day.right);
+}"""
 NO_END = """() => [...document.querySelectorAll('#stpRoot .wk-b:not(.wk-b--on)')].filter((box) => {
   const time = box.querySelector('.wk-b3'), end = time.querySelector('bdi > :last-child').getBoundingClientRect();
   return !end.width || (end.top + end.bottom) / 2 > time.getBoundingClientRect().bottom;
@@ -656,15 +663,28 @@ class StudentPlannerBrowserTests(StaticLiveServerTestCase):
         self._at(page, 390)
         expect(week).to_be_visible()
         expect(fold).to_have_attribute("aria-expanded", "true")
+        # A computer that prints shows it without the button, in the width of a sheet.
+        gap = fold.evaluate(
+            """(fold) => { fold.hidden = true;
+              return fold.nextElementSibling.getBoundingClientRect().top - document.querySelector('#stpAsk').getBoundingClientRect().bottom; }"""
+        )
+        self.assertGreater(gap, 16)
 
     def test_a_class_says_when_it_ends_in_the_narrowest_week_of_a_computer(self) -> None:
+        """But one of fifty minutes, where the timetables leave the week of a small window less than
+        half of the page: there it says its code and its section."""
         for language in ("en", "ar"):
             page = self._open(language)
-            for width in (1093, 1152, 1206, 1280, 1320, 1440):
-                for height in (614, 860):
-                    self._at(page, width, height)
-                    with self.subTest(language=language, width=width, height=height):
-                        self.assertEqual(page.evaluate(NO_END), [])
+            for step in ("courses", "timetables"):
+                if step == "timetables":
+                    self._press(page, "add:SP211", "mode:any")
+                    self._show(page)
+                for width in (1093, 1152, 1206, 1280, 1320, 1440):
+                    for height in (614, 860):
+                        self._at(page, width, height)
+                        small = step == "timetables" and width < 1280 and height < 860
+                        with self.subTest(language=language, step=step, width=width, height=height):
+                            self.assertEqual(page.evaluate(NO_END), ["STAT201"] if small else [])
 
     def test_what_a_name_means_shows_beside_its_sign_and_goes_away_again(self) -> None:
         whole = """(tip) => {
@@ -800,6 +820,11 @@ class StudentPlannerBrowserTests(StaticLiveServerTestCase):
                     wrong += [f"{language}, {letters}, {step}, {size}: {fault}" for fault in seen]
                 self._at(page, 1440)
             self.assertEqual(ways, {True, False})
+            # The word for the online classes keeps to its column, whatever the letters.
+            page.add_style_tag(content=":root:not(#_) { font-size: 32px !important; }")
+            for size in ((1920, 950), (390, 844)):
+                self._at(page, *size)
+                self.assertTrue(page.evaluate(ONLINE_WHOLE), f"{language}, {size}")
         self.assertEqual(wrong, [], "\n".join(["", *wrong]))
 
     def test_letters_set_further_apart_get_the_page_that_runs_on(self) -> None:
@@ -982,19 +1007,27 @@ class StudentPlannerBrowserTests(StaticLiveServerTestCase):
                 self.assertEqual(at(), "add:SP212")
                 keys.press("Enter")
                 expect(page.locator("#stpAvailable .stp-add")).to_have_count(0)
-                # One question for all the registered courses, answered with the arrows.
+                # One question for all the registered courses. The arrows go from answer to answer
+                # and give none: on the way to the third the second would be given too.
+                answer = page.locator("#stpAsk :checked")
                 tab_to("mode:keep")
+                keys.press("ArrowUp")
+                self.assertEqual(at(), "mode:each")
                 keys.press("ArrowDown")
+                self.assertEqual(at(), "mode:keep")
+                keys.press(forward)
                 self.assertEqual(at(), "mode:any")
                 keys.press("ArrowDown")
                 self.assertEqual(at(), "mode:each")
+                expect(answer).to_have_attribute("value", "keep")
+                keys.press("Space" if language == "en" else "Enter")
+                expect(answer).to_have_attribute("value", "each")
                 # It brought the buttons that choose a section, to the courses above it.
                 tab_to("section:SP202", "Shift+Tab")
                 keys.press("Enter")
-                self.assertEqual(at(), "choice:SP202:any")
-                keys.press("ArrowUp")
                 self.assertEqual(at(), "choice:SP202:keep")
                 keys.press("ArrowDown")
+                self.assertEqual(at(), "choice:SP202:any")
                 keys.press("Enter")
                 self.assertEqual(at(), "section:SP202")
                 tab_to("show")

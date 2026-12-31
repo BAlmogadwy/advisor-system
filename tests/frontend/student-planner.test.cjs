@@ -288,6 +288,22 @@ test('to choose the sections oneself brings the buttons, and changes nothing yet
   assert.deepEqual(page.edits(), []);
 });
 
+test('a look at the sections and back asks for nothing else, and the timetables stay', async (t) => {
+  const page = await open(t, { first: REPLIES.built });
+  await page.press('step:courses');
+  const [given] = answer(page);
+  await page.press('mode:each');
+  await page.press(`mode:${given}`);
+  assert.deepEqual(answer(page), [given]);
+  assert.deepEqual(choosers(page), [], 'the buttons are gone again');
+  assert.equal(page.timers.size, 0, 'there is nothing to save');
+  assert.equal(page.$('stpStepTimetables').disabled, false);
+  // The other answer is another question.
+  await page.press(`mode:${given === 'any' ? 'keep' : 'any'}`);
+  assert.equal(page.$('stpStepTimetables').disabled, true);
+  assert.equal(page.timers.size, 1);
+});
+
 test('an answer for all of them is for the courses to add too', async (t) => {
   const page = await open(t);
   const m2 = page.now.workspace.catalog.find((row) => row.course_code === 'SP211').sections.find((section) => section.label === 'M2').id;

@@ -1463,10 +1463,24 @@
       intoSight($('stpPlan').querySelector('.stp-sec'));
       return;
     }
-    const said = mode() ? T.modeSet[value] : T.anySection;
+    const [asked, said] = [JSON.stringify(choices()), mode() ? T.modeSet[value] : T.anySection];
     setAll(value);
     for (const code of S.added) delete S.pins[code];
-    changed(said);
+    // After a look at the third answer and back nothing else is asked for: the timetables stay.
+    if (JSON.stringify(choices()) === asked) render(); else changed(said);
+  }
+
+  /* An answer changes what is asked for, so the arrow keys only go to it, and a press of Space or
+     Enter gives it. Else the way to the third answer would lead through the second, and one key
+     could undo the sections chosen by hand. */
+  function onAskKey(event) {
+    if (event.target.type !== 'radio' || event.altKey || event.ctrlKey || event.metaKey) return;
+    const step = { ArrowDown: 1, ArrowUp: 2, [AR ? 'ArrowLeft' : 'ArrowRight']: 1, [AR ? 'ArrowRight' : 'ArrowLeft']: 2 }[event.key];
+    if (event.key === 'Enter') event.target.click();
+    if (!step) return;
+    event.preventDefault();
+    const answers = [...$('stpAsk').querySelectorAll('input')];
+    answers[(answers.indexOf(event.target) + step) % answers.length].focus();
   }
 
   /* The way out where the kept sections leave little room, or none. */
@@ -2515,6 +2529,7 @@
   $('stpStepTimetables').addEventListener('click', () => { if (options().length) goTo(true); });
   for (const input of $('stpAsk').querySelectorAll('input')) {
     input.addEventListener('change', () => { if (!S.busy) setMode(input.checked ? input.value : 'any'); });
+    input.addEventListener('keydown', onAskKey);
   }
   $('stpBlockedToggle').addEventListener('click', () => {
     S.showBlocked = !S.showBlocked;
