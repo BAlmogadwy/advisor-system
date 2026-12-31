@@ -4,10 +4,10 @@
    take, with lectures, English and labs in one table, as the programme Excel
    draws it (docs/STUDENT-GROUPS.md). The server chooses the groups
    (/ops/tw/scenarios/<id>/student-groups/); this module only places their
-   classes and compares two answers. The column rule, the English spans and the
-   clashes are the Excel's (core/services/timetable_group_sheet.py and
-   timetable_student_groups.py): tests/test_timetable_group_week.py runs both
-   on the same cases.
+   classes and compares two answers. Its columns are the timetable's lecture
+   slots, which a drop needs; the Excel's are the periods of the day (ADR-026).
+   The clashes are the server's (timetable_student_groups.py):
+   tests/test_timetable_group_week.py runs both on the same cases.
 
    Pure: no DOM, no page state. In the page as window.TimetableGroupWeek; in
    node as a module. */

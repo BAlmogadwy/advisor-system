@@ -8,10 +8,11 @@ openpyxl.  The workbook structure is:
 Sheets
 ------
 * **Term N** (one per term level) -- contains:
-    - A day-vs-slot timetable grid for each delivery board, with pastel
-      colour-coding per course and red highlighting for time conflicts.
-      A class prints its own time wherever its column's heading does not
-      say it; one no column or day can hold is listed under the grid.
+    - A day-vs-period timetable grid for each delivery board, with pastel
+      colour-coding per course and red highlighting for time conflicts. Its
+      columns are the periods of the day (``timetable_export_periods``): a
+      class whose time is not its column's prints its own, and one on a day
+      the week has no row for is listed under the grid.
     - A course info sidebar (right of the grid) showing course name,
       credits, planned sections, and student demand.
     - A per-term conflict matrix showing how many students need each pair
@@ -20,13 +21,15 @@ Sheets
   course in the scenario.
 * **Summary** -- scenario metadata, per-board stats (primary / visitor
   counts, conflict tallies), and the full section budget table.
+* **Rooms**, **Instructors** and a sheet per department -- the week of each
+  room and of each teacher, in columns of the same kind.
 
 Styling
 -------
 * Teal header fills (``#0A8E6E``), navy board headers (``#111144``),
   royal-blue info headers (``#4056E3``).
-* 20 distinct pastel fills for course cells, conflict cells highlighted
-  in salmon (``#F4CCCC``).
+* 20 distinct pastel fills for course cells, none of them pink: conflict
+  cells are (``#F4CCCC``).
 * Thick outer borders around every table block.
 
 Called from ``timetable_workspace_views.tw_scenario_export_view``.
@@ -35,7 +38,7 @@ Called from ``timetable_workspace_views.tw_scenario_export_view``.
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from itertools import product
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -48,12 +51,17 @@ from core.models import (
     TermSectionMeeting,
     TimetableScenario,
 )
-from core.services.instructor_availability import to_minutes
+from core.services.instructor_availability import to_hhmm, to_minutes
 from core.services.natural_order import natural_key
 from core.services.temp_files import save_to_temp
-from core.services.timetable_autoplace import DEFAULT_SLOTS, get_meeting_pattern
+from core.services.timetable_autoplace import (
+    DEFAULT_SLOTS,
+    get_meeting_pattern,
+    placeable_slots,
+)
 from core.services.timetable_course_policy import get_course_meeting_policy
 from core.services.timetable_demand import load_scenario_course_demands
+from core.services.timetable_export_periods import Meeting, Periods, Span, Table
 from core.services.timetable_meeting_shape import shape_label
 from core.services.timetable_own_times import grid_times
 from core.services.timetable_slot_config import effective_lab_slots
@@ -70,51 +78,91 @@ def _english_lecture(placement) -> bool:
 
 #: The characters a line of a grid's cell surely holds (its columns are 15 to 18 wide).
 LINE_WIDTH = 16
+#: The least height of a row with a continuous English lecture.
+LECTURE_HEIGHT = 58
+#: Where an empty column that starts in the midday break is grey: 11:35 to 13:00.
+MIDDAY = (11 * 60 + 35, 13 * 60)
+#: The days a week has a row for.
+WEEK_DAYS = ("SUN", "MON", "TUE", "WED", "THU")
+
+
+def time_span(start: object, end: object) -> Span | None:
+    """A start and an end in minutes of the day; ``None`` when they are no time."""
+    opens, closes = to_minutes(start), to_minutes(end)
+    if opens is None or closes is None or closes <= opens:
+        return None
+    return opens, closes
+
+
+def span_text(span: Span) -> str:
+    """A column's time as its heading says it."""
+    return "-".join(map(to_hhmm, span))
+
+
+def week_periods(slots: list[dict], placements: Iterable[Any]) -> Periods:
+    """The columns of a timetable's weeks: its ``slots``, chosen by the times of
+    ``placements``, all its classes. A slot kept for some classes only (an evening
+    window) is a column just where one of them meets then."""
+    times = [
+        time_span(slot.get("start"), slot.get("end")) for slot in placeable_slots(slots) or slots
+    ]
+    used = [time_span(*grid_times(placement)) for placement in placements]
+    return Periods(filter(None, times), filter(None, used))
 
 
 class DrawnClass(NamedTuple):
-    """One class of a week grid: the column it is drawn in and what it says."""
+    """What the cell of one class says."""
 
     placement: Any
-    column: int  # from 0
     text: str  # its section, teacher and room
+    says_time: bool = False  # and its time
 
 
-def own_time(placement, column: dict | None) -> str:
+class Week:
+    """The classes of one week: ``days`` for its rows, and ``outside`` for the note
+    under it: those on a day it has no row for, or at a time nobody can read."""
+
+    def __init__(self) -> None:
+        self.days: dict[str, list[Meeting]] = {day: [] for day in WEEK_DAYS}
+        self._outside: dict[str, tuple] = {}
+
+    def add(self, placement: Any, drawn: Any, label: str, room: str = "") -> None:
+        """Take in a class, once however many boards it is on. ``drawn`` is what its
+        cell is made of; the note calls it ``label``."""
+        day = str(placement.day).strip().upper()[:3]
+        time = time_span(placement.start_time, placement.end_time)
+        if day not in self.days or time is None:
+            order = list(_DAY_NAMES)
+            place = order.index(day) if day in order else len(order)
+            text = off_grid_text(label, placement, room)
+            self._outside[text] = (place, str(placement.start_time), natural_key(label))
+            return
+        section, today = placement.term_section_id, self.days[day]
+        if not any((one.section, one.time) == (section, time) for one in today):
+            slot = time_span(*grid_times(placement)) or time
+            today.append(Meeting(time, slot, section, drawn))
+
+    @property
+    def outside(self) -> list[str]:
+        return sorted(self._outside, key=self._outside.__getitem__)
+
+
+def own_time(placement, column: Span | None) -> str:
     """The time a class prints under its own text: "" when it runs exactly from its
     column's start to its column's end, as the heading says. ``None`` is a cell
     merged across columns: no heading speaks for the classes in it."""
-    start, end = placement.start_time, placement.end_time
-    if column and (to_minutes(start), to_minutes(end)) == (
-        to_minutes(column["start"]),
-        to_minutes(column["end"]),
-    ):
+    if column and time_span(placement.start_time, placement.end_time) == column:
         return ""
-    return f"{start}-{end}"
+    return f"{placement.start_time}-{placement.end_time}"
 
 
-def start_column(slots: list[dict], placement) -> int | None:
-    """The column (from 0) a class starts with: the one that ends with it too, else
-    the first. ``None`` when no column starts then. A class with its own time is in
-    the column it belongs to (:func:`own_time` prints the time)."""
-    start, end = map(to_minutes, grid_times(placement))
-    columns = [i for i, slot in enumerate(slots) if to_minutes(slot["start"]) == start]
-    exact = [i for i in columns if to_minutes(slots[i]["end"]) == end]
-    return next(iter(exact or columns), None)
-
-
-def english_columns(slots: list[dict], placement) -> tuple[int, int] | None:
-    """The first and last column (from 0) a three-hour English lecture covers, and
-    is drawn across; ``None`` for any other class, or when it covers none."""
-    start, end = to_minutes(placement.start_time), to_minutes(placement.end_time)
-    if start is None or end is None or end - start != 180 or not _english_lecture(placement):
-        return None
-    covered = [
-        i
-        for i, slot in enumerate(slots)
-        if to_minutes(slot["start"]) < end and start < to_minutes(slot["end"])
-    ]
-    return (covered[0], covered[-1]) if covered else None
+def lecture_line(placement) -> str:
+    """The line with which a continuous three-hour English lecture says its time; ""
+    for any other class."""
+    time = time_span(placement.start_time, placement.end_time)
+    if not time or time[1] - time[0] != 180 or not _english_lecture(placement):
+        return ""
+    return f"\n{placement.start_time}–{placement.end_time} · continuous lecture · No room required"
 
 
 def write_classes(cell, classes: list[tuple[str, str]], font, *, listed: bool = False) -> None:
@@ -146,64 +194,123 @@ def _line_count(text: str, width: int) -> int:
     return sum(max(1, -(-len(line) // width)) for line in text.split("\n"))
 
 
-def _merge_english_spans(ws, row: int, slots: list[dict], drawn: Iterable[Any], font) -> None:
-    """Show continuous three-hour lectures across normal slot/break columns.
-
-    ``drawn`` are the day's classes (``DrawnClass``, or alike). A merged cell keeps
-    every class of the columns it covers, conflicting courses included, and each
-    of them prints its own time: the lecture on a line of its own, the others as
-    :func:`write_classes` does.
-    """
-    classes = sorted(drawn, key=lambda one: one.column)
-    merged: list[list[int]] = []  # the first and last column of each merged cell
-    for first, last in sorted(filter(None, (english_columns(slots, c.placement) for c in classes))):
-        if merged and first <= merged[-1][1]:  # two lectures share a column: one cell
-            merged[-1][1] = max(merged[-1][1], last)
-        else:
-            merged.append([first, last])
-    for first, last in merged:
-        inside = [one for one in classes if first <= one.column <= last]
-        texts = []
-        for one in inside:
-            text, time = one.text, own_time(one.placement, None if first < last else slots[first])
-            if english_columns(slots, one.placement):
-                start, end = one.placement.start_time, one.placement.end_time
-                text += f"\n{start}–{end} · continuous lecture · No room required"
-                time = ""
-            texts.append((text, time))
-        cell = ws.cell(row, 2 + first)
-        ws.merge_cells(start_row=row, start_column=2 + first, end_row=row, end_column=2 + last)
-        write_classes(cell, texts, font)
-        if len({one.column for one in inside}) > 1:
-            from openpyxl.styles import PatternFill
-
-            cell.fill = PatternFill(start_color="F4CCCC", end_color="F4CCCC", fill_type="solid")
-        ws.row_dimensions[row].height = max(
-            ws.row_dimensions[row].height or 0, 13 * (str(cell.value).count("\n") + 1), 58
-        )
-    if merged:
-        # Once a row has a height it no longer grows by itself: fit its other cells.
-        beside = (i for i in range(len(slots)) if not any(a <= i <= b for a, b in merged))
-        lines = [_line_count(str(ws.cell(row, 2 + i).value or ""), LINE_WIDTH) for i in beside]
-        ws.row_dimensions[row].height = max(
-            ws.row_dimensions[row].height, 12 * max(lines, default=0)
-        )
-
-
-def fit_timed_row(ws, row: int, columns: int) -> None:
-    """The height of a day row that prints a time: enough for three lines. A fuller
-    row keeps none, and Excel makes it as high as its cells need; one with a
-    merged cell has its height already."""
+def draw_day(
+    ws: Any,
+    row: int,
+    table: Table,
+    day: list[Meeting],
+    font: Any,
+    *,
+    fill_of: Callable[[DrawnClass], Any],
+    clash_fill: Any,
+    listed: bool = False,
+) -> None:
+    """Write one day's classes (each drawn as a :class:`DrawnClass`) into its row: a
+    cell over every column its classes take, in ``clash_fill`` where one of them meets
+    at the time of another class. ``listed``: a row of a Rooms or Instructors table."""
     from openpyxl.cell.rich_text import CellRichText
 
-    values = [ws.cell(row, 2 + i).value for i in range(columns)]
-    if (
-        ws.row_dimensions[row].height is None
-        and any(isinstance(value, CellRichText) for value in values)
-        and max(_line_count(str(value or ""), LINE_WIDTH) for value in values) <= 3
-    ):
+    lines, timed, merged = 0, False, False
+    for first, last, meetings, clash in table.cells(day):
+        cell = ws.cell(row, 2 + first)
+        heading = table.columns[first] if first == last else None
+        if first < last:
+            merged = True
+            ws.merge_cells(start_row=row, start_column=2 + first, end_row=row, end_column=2 + last)
+        classes = [
+            (text, "" if says_time else own_time(placement, heading))
+            for placement, text, says_time in (one.drawn for one in meetings)
+        ]
+        write_classes(cell, classes, font, listed=listed)
+        cell.fill = clash_fill if clash else fill_of(meetings[0].drawn)
+        timed = timed or isinstance(cell.value, CellRichText)
+        lines = max(lines, _line_count(str(cell.value), LINE_WIDTH * (1 + last - first)))
+    if merged:  # Excel fits no row to a merged cell
+        lecture = any(one.drawn.says_time for one in day)
+        ws.row_dimensions[row].height = max(13 * lines, LECTURE_HEIGHT if lecture else 0)
+    elif timed and not listed and lines <= 3:
+        # Enough for three lines. Excel makes a fuller row as high as its cells need.
         ws.row_dimensions[row].height = 42
 
+
+def draw_week(
+    ws: Any,
+    row: int,
+    table: Table,
+    week: Week,
+    styles: Mapping[str, Any],
+    *,
+    fill_of: Callable[[DrawnClass], Any],
+    apply_outer_border: Callable[..., None],
+) -> int:
+    """One week of a term sheet: the number and the time of each column, a row for
+    each day and, under them, the classes no day can hold. The next row."""
+    from openpyxl.styles import Alignment, Font
+
+    top, last = row, 1 + len(table.columns)
+    small = Font(name="Consolas", size=8, bold=True, color="FFFFFF")
+    for corner in (row, row + 1):
+        ws.cell(row=corner, column=1).border = styles["thin_border"]
+    for index, column in enumerate(table.columns):
+        for cell, font in (
+            (ws.cell(row=row, column=2 + index, value=index + 1), styles["hdr_font"]),
+            (ws.cell(row=row + 1, column=2 + index, value=span_text(column)), small),
+        ):
+            cell.font = font
+            cell.fill = styles["hdr_fill"]
+            cell.alignment = styles["hdr_align"]
+            cell.border = styles["thin_border"]
+    row += 2
+    for day, classes in week.days.items():
+        name = ws.cell(row=row, column=1, value=_DAY_NAMES[day])
+        name.font = styles["bold_font"]
+        name.fill = styles["slot_fill"]
+        name.border = styles["thin_border"]
+        name.alignment = styles["center_align"]
+        for column in range(2, last + 1):
+            cell = ws.cell(row=row, column=column)
+            cell.border = styles["thin_border"]
+            cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+        draw_day(
+            ws,
+            row,
+            table,
+            classes,
+            styles["normal_font"],
+            fill_of=fill_of,
+            clash_fill=styles["conflict_fill"],
+        )
+        row += 1
+    apply_outer_border(ws, top, 1, row - 1, last)
+    if week.outside:
+        row = write_off_grid_note(ws, row, last, OFF_GRID, week.outside)
+    return row
+
+
+#: The fills of the courses, in the order the courses are first drawn: pastels, for dark
+#: text. None is pink: that says two classes meet at the same time.
+COURSE_COLORS = [
+    "D4E6F1",  # light blue
+    "D5F5E3",  # light green
+    "DDE5B6",  # pale olive
+    "FCF3CF",  # light yellow
+    "D7BDE2",  # light purple
+    "A9DFBF",  # mint
+    "F9E79F",  # gold
+    "AED6F1",  # sky blue
+    "F5CBA7",  # peach
+    "A3E4D7",  # teal light
+    "E8DAEF",  # lavender
+    "FDEBD0",  # cream
+    "ABB2B9",  # silver
+    "A2D9CE",  # sea green
+    "D9C7B0",  # sand
+    "D6DBDF",  # light gray
+    "ABEBC6",  # pale green
+    "FAD7A0",  # light orange
+    "D2B4DE",  # orchid
+    "AEB6BF",  # cool gray
+]
 
 #: What opens the note under a week, a room's table and an instructor's.
 OFF_GRID = "Outside this timetable's time slots: "
@@ -270,35 +377,11 @@ def meeting_room(
 
 
 def off_grid_text(label: str, placement, room: str = "") -> str:
-    """A class no column or day row of its grid can hold, as the note under the
-    grid lists it: section, day, time and, where the grid's cells say it, room."""
+    """A class its week has no row for, as the note under the week lists it:
+    section, day, time and, where the week's cells say it, room."""
     day = str(placement.day).strip().upper()[:3]
     text = f"{label} {_DAY_NAMES.get(day, day)} {placement.start_time}-{placement.end_time}"
     return f"{text}, {room}" if room else text
-
-
-def week_by_start(
-    slots: list[dict], placements: Iterable[Any]
-) -> tuple[dict[str, list[DrawnClass]], list[str]]:
-    """The week of one room or instructor: each day's classes, in the column they
-    start with, and the classes for the note under the table: those no column
-    starts with (without it the room would read as free then), and those on a day
-    the table has no row for."""
-    order = list(_DAY_NAMES)
-    week: dict[str, list[DrawnClass]] = {day: [] for day in order[:5]}
-    outside = []
-    for p in placements:
-        day, column = str(p.day).strip().upper()[:3], start_column(slots, p)
-        label = f"{p.term_section.course_code} {p.term_section.section}"
-        if column is None and (span := english_columns(slots, p)):
-            column = span[0]
-        if day in week and column is not None:
-            week[day].append(DrawnClass(p, column, label))
-        else:
-            place = order.index(day) if day in order else len(order)
-            key = (place, str(p.start_time), natural_key(label))
-            outside.append((key, off_grid_text(label, p)))
-    return week, list(dict.fromkeys(text for _key, text in sorted(outside)))
 
 
 def write_off_grid_note(ws, row: int, last_col: int, lead: str, classes: Iterable[str]) -> int:
@@ -513,6 +596,7 @@ def export_scenario_xlsx(scenario_id: int) -> Path:
     try:
         from openpyxl import Workbook
         from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+        from openpyxl.utils import get_column_letter
     except ImportError as exc:
         raise RuntimeError("openpyxl is required for XLSX export") from exc
 
@@ -555,35 +639,17 @@ def export_scenario_xlsx(scenario_id: int) -> Path:
     info_hdr_fill = PatternFill(start_color="4056E3", end_color="4056E3", fill_type="solid")
     info_hdr_font = Font(name="Consolas", size=9, bold=True, color="FFFFFF")
 
-    DAY_LABELS = ["SUN", "MON", "TUE", "WED", "THU"]
-    # Course info sidebar: after the timetable's own slots (col B+) + 1 gap column
-    # With 5 slots: B-F = slots, G = gap, H = info start (col 8)
-    INFO_START_COL = 2 + len(scenario.slot_config or DEFAULT_SLOTS) + 1
-
-    # ── Distinct pastel colors for courses ───────────────────────
-    # 20 visually distinct pastels with good contrast for dark text
-    COURSE_COLORS = [
-        "D4E6F1",  # light blue
-        "D5F5E3",  # light green
-        "FADBD8",  # light pink
-        "FCF3CF",  # light yellow
-        "D7BDE2",  # light purple
-        "A9DFBF",  # mint
-        "F9E79F",  # gold
-        "AED6F1",  # sky blue
-        "F5CBA7",  # peach
-        "A3E4D7",  # teal light
-        "E8DAEF",  # lavender
-        "FDEBD0",  # cream
-        "ABB2B9",  # silver
-        "A2D9CE",  # sea green
-        "F5B7B1",  # salmon
-        "D6DBDF",  # light gray
-        "ABEBC6",  # pale green
-        "FAD7A0",  # light orange
-        "D2B4DE",  # orchid
-        "AEB6BF",  # cool gray
-    ]
+    week_styles = dict(
+        hdr_fill=hdr_fill,
+        hdr_font=hdr_font,
+        hdr_align=hdr_align,
+        thin_border=thin_border,
+        bold_font=bold_font,
+        normal_font=normal_font,
+        center_align=center_align,
+        conflict_fill=conflict_fill,
+        slot_fill=slot_fill,
+    )
 
     def _course_fill(course_code: str, color_map: dict[str, str]) -> PatternFill:
         """Get or assign a distinct pastel fill for a course.
@@ -619,56 +685,23 @@ def export_scenario_xlsx(scenario_id: int) -> Path:
     for b in boards:
         boards_by_term[b.nominal_term or 0].append(b)
 
+    all_placements = list(
+        SectionPlacement.objects.filter(board__scenario=scenario)
+        .select_related("term_section", "board__scenario")
+        .order_by("day", "start_time", "id")
+    )
+    periods = week_periods(scenario.slot_config or DEFAULT_SLOTS, all_placements)
+
     # ── One sheet per term level ─────────────────────────────────
     for term_num in sorted(boards_by_term.keys()):
         term_boards = boards_by_term[term_num]
         ws = wb.create_sheet(title=f"Term {term_num}")
 
-        row = 1
-
-        # The board-header banner must span the day column + every lecture-slot
-        # column so the navy bar covers the full grid width for any slot count.
-        # (Was hardcoded to 6 = the original 5-slot-era width, so it fell short
-        # once the 10:50 and 14:45 slots were added.)
-        banner_end_col = 1 + len(scenario.slot_config or DEFAULT_SLOTS)
-
-        for board_idx, board in enumerate(term_boards):
-            if board_idx > 0:
-                row += 2
-
-            # Board header
-            ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=banner_end_col)
-            cell = ws.cell(row=row, column=1)
-            primary_count = BoardStudentLink.objects.filter(
-                board=board, link_type="primary"
-            ).count()
-            visitor_count = BoardStudentLink.objects.filter(
-                board=board, link_type="visitor"
-            ).count()
-            cell.value = f"{board.label} — {primary_count} primary + {visitor_count} visitors"
-            cell.fill = board_hdr_fill
-            cell.font = board_hdr_font
-            cell.alignment = center_align
-            for c in range(1, banner_end_col + 1):
-                ws.cell(row=row, column=c).fill = board_hdr_fill
-            row += 1
-
-            # Slot config
-            slot_config = scenario.slot_config or []
-            if not slot_config:
-                slot_config = DEFAULT_SLOTS
-            from core.services.timetable_autoplace import DEFAULT_LAB_SLOTS
-
-            lab_slot_config = scenario.lab_slot_config or DEFAULT_LAB_SLOTS  # noqa: F841
-
-            DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday"]
-
-            # Load placements
-            placements = list(
-                SectionPlacement.objects.filter(board=board)
-                .select_related("term_section", "board__scenario")
-                .order_by("day", "start_time")
-            )
+        # The weeks of the sheet come first: they all have the same columns, because
+        # the lists beside them start after the last one.
+        board_weeks: list[tuple[DeliveryBoard, list[tuple[int, Week]]]] = []
+        for board in term_boards:
+            placements = [p for p in all_placements if p.board_id == board.id]
 
             # ── Split placements into student groups ─────────────
             # A single section may have multiple placement rows (one per
@@ -759,94 +792,13 @@ def export_scenario_xlsx(scenario_id: int) -> Path:
 
                 group_assignments.append(group)
 
-            # Assign distinct pastel color per course (shared across all groups)
-            course_color_map: dict[str, str] = {}
-
-            num_slots = len(slot_config)
-
-            for group_idx, group_placements in enumerate(group_assignments):
-                if not group_placements:
-                    continue
-                if group_idx > 0:
-                    row += 1
-
-                # Group header
-                if max_groups > 1:
-                    ws.merge_cells(
-                        start_row=row, start_column=1, end_row=row, end_column=1 + num_slots
-                    )
-                    gcell = ws.cell(row=row, column=1)
-                    gcell.value = f"Group {group_idx + 1} — {len(group_placements)} courses"
-                    gcell.font = Font(bold=True, size=9, color="4056E3")
-                    gcell.alignment = center_align
-                    row += 1
-
-                # ── Transposed layout: columns=slots, rows=days ──
-                grid_start_row = row
-                ws.cell(row=row, column=1).border = thin_border
-                for s_idx, _slot in enumerate(slot_config):
-                    cell = ws.cell(row=row, column=2 + s_idx)
-                    cell.value = s_idx + 1
-                    cell.fill = hdr_fill
-                    cell.font = hdr_font
-                    cell.alignment = hdr_align
-                    cell.border = thin_border
-                row += 1
-
-                ws.cell(row=row, column=1).border = thin_border
-                for s_idx, slot in enumerate(slot_config):
-                    cell = ws.cell(row=row, column=2 + s_idx)
-                    cell.value = f"{slot['start']}-{slot['end']}"
-                    cell.fill = hdr_fill
-                    cell.font = Font(name="Consolas", size=8, bold=True, color="FFFFFF")
-                    cell.alignment = hdr_align
-                    cell.border = thin_border
-                row += 1
-
-                # Helper: convert "HH:MM" to minutes
-                def _tm(t):
-                    return int(t.split(":")[0]) * 60 + int(t.split(":")[1])
-
-                # Helper: classify placement as lab (>80 min duration)
-                def _is_lab_p(pp):
-                    if _english_lecture(pp):
-                        return False
-                    return (_tm(pp.end_time) - _tm(pp.start_time)) > 80
-
-                # Helper: find the best-overlapping lecture slot for a lab placement
-                def _best_lecture_slot(pp):
-                    """Return the slot_config index whose time range overlaps
-                    most with the lab placement, or the closest by start time."""
-                    lab_s, lab_e = map(_tm, grid_times(pp))
-                    best_idx, best_overlap = 0, -1
-                    for i, slot in enumerate(slot_config):  # noqa: B023
-                        s_s, s_e = _tm(slot["start"]), _tm(slot["end"])
-                        overlap = max(0, min(lab_e, s_e) - max(lab_s, s_s))
-                        if overlap > best_overlap:
-                            best_overlap = overlap
-                            best_idx = i
-                    return best_idx
-
-                # Build unified grid: day → its classes, each in one column
-                # Labs go into the same grid as lectures, matched to best-overlapping slot
-                grid: dict[str, list[DrawnClass]] = {day: [] for day in DAY_LABELS}
-                # Classes no column or day row can hold (the columns were edited after
-                # they were placed): listed under the grid, never dropped.
-                off_grid: dict[str, None] = {}
-
+            weeks: list[tuple[int, Week]] = []  # how many courses, and their week
+            for group_placements in group_assignments:
+                week = Week()
                 for p in group_placements:
                     ts_placements = section_all_placements.get(p.term_section_id, [])
                     for pp in ts_placements:
                         day = pp.day.upper()[:3]
-                        english_span = english_columns(slot_config, pp)
-                        if english_span:
-                            s_idx = english_span[0]
-                        elif _is_lab_p(pp):
-                            # Find best-overlapping lecture slot column
-                            s_idx = _best_lecture_slot(pp)
-                        else:
-                            s_idx = start_column(slot_config, pp)
-
                         ts = pp.term_section
                         ts_meetings = list(
                             TermSectionMeeting.objects.filter(term_section=ts).order_by("id")
@@ -855,66 +807,80 @@ def export_scenario_xlsx(scenario_id: int) -> Path:
                         instructor = meeting.instructor if meeting else ""
                         if teachers is not None and ts.id in teachers:
                             instructor = teachers[ts.id] or TEACHER_TBD
+                        english = _english_lecture(pp)
                         room = (
                             "No room required"
-                            if _english_lecture(pp)
+                            if english
                             else pp.room or meeting_room(ts_meetings, pp, ts_placements)
                         )
-                        text = f"{ts.course_code} {ts.section}"
-                        if day not in grid or s_idx is None:
-                            off_grid[off_grid_text(text, pp, room)] = None
-                            continue
-                        if _english_lecture(pp):
+                        label = text = f"{ts.course_code} {ts.section}"
+                        if english:
                             text += f"\n{pp.start_time}–{pp.end_time} · lecture"
                         if instructor:
                             text += f"\n{instructor}"
                         if room:
                             text += f"\n{room}"
-                        grid[day].append(DrawnClass(pp, s_idx, text))
+                        week.add(pp, DrawnClass(pp, text + lecture_line(pp), english), label, room)
+                weeks.append((len(group_placements), week))
+            board_weeks.append((board, weeks))
 
-                # ── Write day rows (unified: lectures + labs in same grid) ──
-                for _day_idx, (day_code, day_name) in enumerate(
-                    zip(DAY_LABELS, DAY_NAMES, strict=False)
-                ):
-                    cell = ws.cell(row=row, column=1)
-                    cell.value = day_name
-                    cell.font = bold_font
-                    cell.fill = slot_fill
-                    cell.border = thin_border
-                    cell.alignment = Alignment(horizontal="center", vertical="center")
+        table = periods.table(
+            day for _board, weeks in board_weeks for _n, week in weeks for day in week.days.values()
+        )
+        last_col = 1 + len(table.columns)
 
-                    for s_idx, slot in enumerate(slot_config):
-                        cell = ws.cell(row=row, column=2 + s_idx)
-                        here = [one for one in grid[day_code] if one.column == s_idx]
-                        write_classes(
-                            cell,
-                            [
-                                # An English lecture's text says its own time already.
-                                (text, "" if _english_lecture(pp) else own_time(pp, slot))
-                                for pp, _column, text in here
-                            ],
-                            normal_font,
-                        )
-                        cell.border = thin_border
-                        cell.alignment = Alignment(
-                            horizontal="center", vertical="center", wrap_text=True
-                        )
+        row = 1
+        for board_idx, (board, weeks) in enumerate(board_weeks):
+            if board_idx > 0:
+                row += 2
 
-                        if len(here) > 1:
-                            cell.fill = conflict_fill
-                        elif here:
-                            cell.fill = _course_fill(
-                                here[0].placement.term_section.course_code, course_color_map
-                            )
+            # Board header
+            ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=last_col)
+            cell = ws.cell(row=row, column=1)
+            primary_count = BoardStudentLink.objects.filter(
+                board=board, link_type="primary"
+            ).count()
+            visitor_count = BoardStudentLink.objects.filter(
+                board=board, link_type="visitor"
+            ).count()
+            cell.value = f"{board.label} — {primary_count} primary + {visitor_count} visitors"
+            cell.fill = board_hdr_fill
+            cell.font = board_hdr_font
+            cell.alignment = center_align
+            for c in range(1, last_col + 1):
+                ws.cell(row=row, column=c).fill = board_hdr_fill
+            row += 1
 
-                    _merge_english_spans(ws, row, slot_config, grid[day_code], normal_font)
-                    fit_timed_row(ws, row, num_slots)
+            # Assign distinct pastel color per course (shared across all groups)
+            course_color_map: dict[str, str] = {}
+
+            for group_idx, (courses, week) in enumerate(weeks):
+                if not courses:
+                    continue
+                if group_idx > 0:
                     row += 1
 
-                # Outer border for this group's grid
-                _apply_outer_border(ws, grid_start_row, 1, row - 1, 1 + num_slots)
-                if off_grid:
-                    row = write_off_grid_note(ws, row, 1 + num_slots, OFF_GRID, off_grid)
+                # Group header
+                if len(weeks) > 1:
+                    ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=last_col)
+                    gcell = ws.cell(row=row, column=1)
+                    gcell.value = f"Group {group_idx + 1} — {courses} courses"
+                    gcell.font = Font(bold=True, size=9, color="4056E3")
+                    gcell.alignment = center_align
+                    row += 1
+
+                row = draw_week(
+                    ws,
+                    row,
+                    table,
+                    week,
+                    week_styles,
+                    fill_of=lambda one: _course_fill(
+                        one.placement.term_section.course_code,
+                        course_color_map,  # noqa: B023
+                    ),
+                    apply_outer_border=_apply_outer_border,
+                )
 
             # Conflicts below grid
             conflicts = detect_board_conflicts(board.id)
@@ -960,6 +926,7 @@ def export_scenario_xlsx(scenario_id: int) -> Path:
                     row += 1
 
         # ── Course Info Sidebar (right side of each sheet) ───────
+        INFO_START_COL = last_col + 2  # after the timetable and a gap
         term_budget = budget_by_term.get(term_num, [])
         if term_budget:
             info_row = 1
@@ -1025,9 +992,7 @@ def export_scenario_xlsx(scenario_id: int) -> Path:
             _apply_outer_border(ws, 1, INFO_START_COL, info_row, INFO_START_COL + 4)
 
             # ── Per-Term Conflict Matrix (right of course info table) ─
-            # Course info ends at column L (INFO_START_COL + 4 = col 12)
-            # Gap column M (13), matrix starts at column N (14)
-            MATRIX_START_COL = INFO_START_COL + 6  # col 14 = N
+            MATRIX_START_COL = INFO_START_COL + 6  # after the five columns above and a gap
             term_courses = {b.course_code for b in term_budget}
             _write_mini_conflict_matrix(
                 ws,
@@ -1044,18 +1009,11 @@ def export_scenario_xlsx(scenario_id: int) -> Path:
                 center_align,
             )
 
-        # Column widths: A = day name, B..F+ = time slots
-        ws.column_dimensions["A"].width = 13
-        for s_idx in range(num_slots):
-            cl = chr(ord("B") + s_idx) if s_idx < 25 else None
-            if cl:
-                ws.column_dimensions[cl].width = 18
-        # Gap + course info sidebar columns
-        gap_col_idx = 1 + num_slots + 1  # after slots + 1 gap
-        for ci, w in enumerate([3, 12, 30, 6, 6, 10]):  # gap, Course, Name, Cr, Sec, Students
-            cl = chr(ord("A") + gap_col_idx - 1 + ci) if (gap_col_idx + ci - 1) < 26 else None
-            if cl:
-                ws.column_dimensions[cl].width = w
+        # Column widths: the day name, the periods, a gap and the course info sidebar
+        # (Course, Name, Cr, Sec, Students)
+        widths = [13, *[18] * len(table.columns), 3, 12, 30, 6, 6, 10]
+        for index, width in enumerate(widths, start=1):
+            ws.column_dimensions[get_column_letter(index)].width = width
 
     # ── Conflict Matrix Sheet ────────────────────────────────────
     _build_conflict_matrix_sheet(
@@ -1163,222 +1121,14 @@ def export_scenario_xlsx(scenario_id: int) -> Path:
         ws_sum.column_dimensions[col_letter].width = 14
     ws_sum.freeze_panes = "A2"
 
-    # ── Room Schedule Sheets ───────────────────────────────────────
-    from core.models import Room
-
-    # Get all rooms actually used in this scenario's placements
-    physical_room_placements = [
-        placement
-        for placement in SectionPlacement.objects.filter(board__scenario=scenario)
-        .exclude(room="")
-        .exclude(room="UNASSIGNED")
-        .select_related("term_section", "board__scenario")
-        if not _english_lecture(placement)
-    ]
-    used_room_codes = {placement.room for placement in physical_room_placements}
-    all_rooms = list(
-        Room.objects.filter(room_code__in=used_room_codes).order_by("room_type", "room_code")
+    # ── Rooms sheet (English needs no room, whatever is stored with it) ──
+    render_rooms_sheet(
+        wb,
+        [p for p in all_placements if not _english_lecture(p)],
+        periods,
+        effective_lab_slots(scenario),
+        lambda cc: _course_fill(cc, course_color_map),
     )
-
-    if physical_room_placements:
-        lecture_slots = scenario.slot_config or DEFAULT_SLOTS
-        lab_slots = effective_lab_slots(scenario)
-
-        room_hdr_fill = PatternFill(start_color="2E4053", end_color="2E4053", fill_type="solid")
-        room_hdr_font = Font(name="Calibri", bold=True, color="FFFFFF", size=9)
-        room_cell_font = Font(name="Consolas", size=8.5, bold=True)
-        room_border = Border(
-            top=Side(style="thin", color="D5D8DC"),
-            bottom=Side(style="thin", color="D5D8DC"),
-            left=Side(style="thin", color="D5D8DC"),
-            right=Side(style="thin", color="D5D8DC"),
-        )
-
-        # Collect all placements across all boards for the room view
-        all_board_placements = physical_room_placements
-
-        if all_board_placements:
-            room_info = {r.room_code: r for r in all_rooms}
-            used_rooms = sorted({p.room for p in all_board_placements})
-
-            room_placements: dict[str, list] = defaultdict(list)
-            for p in all_board_placements:
-                room_placements[p.room].append(p)
-
-            # Build separate slot lists for lecture and lab rooms
-            lecture_slots = scenario.slot_config or DEFAULT_SLOTS
-            lab_slots = effective_lab_slots(scenario)
-            lec_slot_list = [{"start": s["start"], "end": s["end"]} for s in lecture_slots]
-            lab_slot_list = [{"start": s["start"], "end": s["end"]} for s in lab_slots]
-
-            # Combined for column count calculation
-            all_slot_list: list[dict] = []
-            for s in lecture_slots:
-                all_slot_list.append({"start": s["start"], "end": s["end"], "type": "L"})
-            for s in lab_slots:
-                all_slot_list.append({"start": s["start"], "end": s["end"], "type": "Lab"})
-            seen_starts: set[str] = set()
-            unique_slots: list[dict] = []
-            for s in sorted(all_slot_list, key=lambda x: x["start"]):
-                if s["start"] not in seen_starts:
-                    seen_starts.add(s["start"])
-                    unique_slots.append(s)
-
-            num_slot_cols = len(unique_slots)
-
-            # Separate lecture rooms and lab rooms (a room the inventory does
-            # not know is drawn with the lecture rooms)
-            lab_room_codes = [
-                rc for rc in used_rooms if room_info.get(rc) and room_info[rc].room_type == "lab"
-            ]
-            lecture_rooms = [rc for rc in used_rooms if rc not in lab_room_codes]
-
-            # Create ONE room sheet with one table per room
-            ws_room = wb.create_sheet(title="Rooms")
-            ws_room.sheet_properties.tabColor = "2E86C1"
-
-            midday_fill = PatternFill(start_color="D5D8DC", end_color="D5D8DC", fill_type="solid")
-            lab_room_fill = PatternFill(start_color="E8F8F5", end_color="E8F8F5", fill_type="solid")
-            room_name_fill = PatternFill(
-                start_color="0A8E6E", end_color="0A8E6E", fill_type="solid"
-            )
-            room_name_font = Font(name="Calibri", bold=True, color="FFFFFF", size=10)
-            # A lab's light fill needs a dark name: white cannot be read on it.
-            lab_name_font = Font(name="Calibri", bold=True, color="066450", size=10)
-
-            current_row = 1
-
-            # Title
-            ws_room.merge_cells(
-                start_row=1, start_column=1, end_row=1, end_column=1 + num_slot_cols
-            )
-            tc = ws_room.cell(row=1, column=1, value="Lectures")
-            tc.font = Font(bold=True, size=14)
-            tc.fill = PatternFill(start_color="D5F5E3", end_color="D5F5E3", fill_type="solid")
-            tc.alignment = Alignment(horizontal="center", vertical="center")
-            for c in range(2, 2 + num_slot_cols):
-                ws_room.cell(row=1, column=c).fill = PatternFill(
-                    start_color="D5F5E3", end_color="D5F5E3", fill_type="solid"
-                )
-            current_row = 3
-
-            def _write_room_table(ws, row_start, room_code, placements, slots, info):
-                """Write one room table block. Returns next row after the block."""
-                r_obj = info.get(room_code)
-                cap = r_obj.capacity if r_obj else "?"
-                rtype = r_obj.room_type if r_obj else "lecture"
-                is_lab = rtype == "lab"
-
-                row = row_start
-                # Room header row
-                ws.merge_cells(
-                    start_row=row, start_column=1, end_row=row, end_column=1 + len(slots)
-                )
-                rc = ws.cell(row=row, column=1, value=f"{room_code} ({cap})")
-                rc.font = lab_name_font if is_lab else room_name_font
-                rc.fill = lab_room_fill if is_lab else room_name_fill
-                rc.alignment = Alignment(horizontal="left", vertical="center")
-                for c in range(2, 2 + len(slots)):
-                    ws.cell(row=row, column=c).fill = lab_room_fill if is_lab else room_name_fill
-                row += 1
-
-                # Slot header row
-                ws.cell(row=row, column=1).border = room_border
-                for si, slot in enumerate(slots):
-                    c = ws.cell(row=row, column=2 + si, value=f"{slot['start']}-{slot['end']}")
-                    c.font = room_hdr_font
-                    c.fill = room_hdr_fill
-                    c.alignment = Alignment(horizontal="center")
-                    c.border = room_border
-                row += 1
-
-                # Day rows
-                week, off_columns = week_by_start(slots, placements)
-                _days = ["SUN", "MON", "TUE", "WED", "THU"]
-                _day_names = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday"]
-                for day_code, day_name in zip(_days, _day_names, strict=False):
-                    dc = ws.cell(row=row, column=1, value=day_name)
-                    dc.font = Font(bold=True, size=9)
-                    dc.border = room_border
-
-                    for si, slot in enumerate(slots):
-                        cell = ws.cell(row=row, column=2 + si)
-                        cell.border = room_border
-                        cell.alignment = Alignment(
-                            horizontal="center", vertical="center", wrap_text=True
-                        )
-
-                        # Midday break column (12:00-13:00 area)
-                        if slot["start"] >= "11:35" and slot["start"] <= "12:59":
-                            cell.fill = midday_fill
-
-                        here = [one for one in week[day_code] if one.column == si]
-                        if here:
-                            write_classes(
-                                cell,
-                                [(text, own_time(p, slot)) for p, _column, text in here],
-                                room_cell_font,
-                                listed=True,
-                            )
-                            cell.fill = _course_fill(here[0].text.split()[0], course_color_map)
-                            if len(here) > 1:
-                                # Multiple courses = conflict, red tint
-                                cell.fill = PatternFill(
-                                    start_color="FADBD8", end_color="FADBD8", fill_type="solid"
-                                )
-                    row += 1
-
-                if off_columns:
-                    row = write_off_grid_note(ws, row, 1 + len(slots), OFF_ROOM, off_columns)
-                return row + 1  # gap between room tables
-
-            # Write lecture room tables (using lecture slots only)
-            for room_code in lecture_rooms:
-                current_row = _write_room_table(
-                    ws_room,
-                    current_row,
-                    room_code,
-                    room_placements[room_code],
-                    lec_slot_list,
-                    room_info,
-                )
-
-            # Lab rooms section
-            if lab_room_codes:
-                current_row += 1
-                lab_cols = len(lab_slot_list)
-                ws_room.merge_cells(
-                    start_row=current_row,
-                    start_column=1,
-                    end_row=current_row,
-                    end_column=1 + lab_cols,
-                )
-                tc = ws_room.cell(row=current_row, column=1, value="Labs")
-                tc.font = Font(bold=True, size=14)
-                tc.fill = PatternFill(start_color="D5F5E3", end_color="D5F5E3", fill_type="solid")
-                tc.alignment = Alignment(horizontal="center")
-                for c in range(2, 2 + lab_cols):
-                    ws_room.cell(row=current_row, column=c).fill = PatternFill(
-                        start_color="D5F5E3", end_color="D5F5E3", fill_type="solid"
-                    )
-                current_row += 2
-
-                for room_code in lab_room_codes:
-                    current_row = _write_room_table(
-                        ws_room,
-                        current_row,
-                        room_code,
-                        room_placements[room_code],
-                        lab_slot_list,
-                        room_info,
-                    )
-
-            # Column widths
-            ws_room.column_dimensions["A"].width = 14
-            from openpyxl.utils import get_column_letter as _gcl
-
-            for si in range(num_slot_cols):
-                ws_room.column_dimensions[_gcl(2 + si)].width = 15
 
     # ── Instructors sheet (one weekly grid per assigned instructor) ──
     _render_instructors_sheet(
@@ -1388,6 +1138,173 @@ def export_scenario_xlsx(scenario_id: int) -> Path:
 
     # ── Save ─────────────────────────────────────────────────────
     return save_to_temp(wb.save)
+
+
+class TableLook(NamedTuple):
+    """The colours of a room's or an instructor's table, and what opens its note."""
+
+    banner: str
+    name_fill: str
+    name_font: str
+    border: str
+    note: str
+
+
+ROOM = TableLook("D5F5E3", "0A8E6E", "FFFFFF", "D5D8DC", OFF_ROOM)
+#: A lab's light fill needs a dark name: white cannot be read on it.
+LAB = ROOM._replace(name_fill="E8F8F5", name_font="066450")
+INSTRUCTOR = TableLook("E8DAEF", "6C3483", "FFFFFF", "AEB6BF", OFF_INSTRUCTOR)
+
+#: The second row of the Rooms and the Instructors sheets.
+HOW_TO_READ = (
+    "One column is one period of the day. A red time is the class's own time, where it is "
+    "not the time of the column."
+)
+
+
+def _draw_tables(
+    ws: Any,
+    row: int,
+    heading: str,
+    weeks: Mapping[str, Week],
+    periods: Periods,
+    look: TableLook,
+    fill_for: Callable[[str], Any],
+) -> int:
+    """A banner and, under it, the week of each of these rooms or instructors, with
+    the columns its own classes need. The next row."""
+    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+    from openpyxl.utils import get_column_letter
+
+    def solid(color: str) -> PatternFill:
+        return PatternFill(start_color=color, end_color=color, fill_type="solid")
+
+    def across(row: int, last: int, text: str) -> Any:
+        ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=last)
+        return ws.cell(row=row, column=1, value=text)
+
+    tables = {name: periods.table(week.days.values()) for name, week in weeks.items()}
+    widest = 1 + max(
+        (len(table.columns) for table in tables.values()), default=len(periods.columns)
+    )
+    side = Side(style="thin", color=look.border)
+    border = Border(left=side, right=side, top=side, bottom=side)
+    middle = Alignment(horizontal="center", vertical="center")
+
+    banner = across(row, widest, heading)
+    banner.font = Font(bold=True, size=14)
+    banner.alignment = middle
+    for column in range(1, widest + 1):
+        ws.cell(row=row, column=column).fill = solid(look.banner)
+    if row == 1:
+        how = across(2, widest, HOW_TO_READ)
+        how.font = Font(italic=True, size=9, color="666666")
+        how.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+        ws.row_dimensions[2].height = 13 * _line_count(HOW_TO_READ, 15 * widest)
+    row += 2
+
+    for name, week in weeks.items():
+        table = tables[name]
+        last = 1 + len(table.columns)
+        title = across(row, last, name)
+        title.font = Font(name="Calibri", bold=True, color=look.name_font, size=10)
+        title.alignment = Alignment(horizontal="left", vertical="center")
+        for column in range(1, last + 1):
+            ws.cell(row=row, column=column).fill = solid(look.name_fill)
+        row += 1
+
+        ws.cell(row=row, column=1).border = border
+        for index, period in enumerate(table.columns):
+            head = ws.cell(row=row, column=2 + index, value=span_text(period))
+            head.font = Font(name="Calibri", bold=True, color="FFFFFF", size=9)
+            head.fill = solid("2E4053")
+            head.alignment = Alignment(horizontal="center")
+            head.border = border
+        row += 1
+
+        for day, classes in week.days.items():
+            day_name = ws.cell(row=row, column=1, value=_DAY_NAMES[day])
+            day_name.font = Font(bold=True, size=9)
+            day_name.border = border
+            for index, (start, _end) in enumerate(table.columns):
+                cell = ws.cell(row=row, column=2 + index)
+                cell.border = border
+                cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+                if MIDDAY[0] <= start < MIDDAY[1]:
+                    cell.fill = solid("D5D8DC")
+            draw_day(
+                ws,
+                row,
+                table,
+                classes,
+                Font(name="Consolas", size=8.5, bold=True),
+                fill_of=lambda one: fill_for(one.placement.term_section.course_code),
+                clash_fill=solid("FADBD8"),
+                listed=True,
+            )
+            row += 1
+        if week.outside:
+            row = write_off_grid_note(ws, row, last, look.note, week.outside)
+        row += 1  # a gap between two tables
+
+    for column in range(2, widest + 1):
+        ws.column_dimensions[get_column_letter(column)].width = 15
+    return row
+
+
+def render_rooms_sheet(
+    wb: Any,
+    placements: Iterable[Any],
+    periods: Periods,
+    lab_slots: list[dict],
+    fill_for: Callable[[str], Any],
+) -> None:
+    """Add a "Rooms" sheet: the week of every room these classes are in, the lecture
+    rooms and then the labs. ``periods`` are the timetable's; the labs have their own,
+    from the ``lab_slots`` and the classes held in a lab. No-op when no class has a
+    room.
+    """
+    from core.models import Room
+
+    held: dict[str, list[Any]] = defaultdict(list)
+    for placement in placements:
+        room = str(placement.room or "").strip()
+        if room and room.upper() != "UNASSIGNED":
+            held[room].append(placement)
+    if not held:
+        return
+    known = {
+        room.room_code.strip(): room
+        for room in Room.objects.filter(room_code__in=held).order_by(
+            "room_type", "room_code", "section"
+        )
+    }
+
+    def weeks(rooms: list[str]) -> dict[str, Week]:
+        """The weeks of these rooms, each under its name and capacity."""
+        out: dict[str, Week] = {}
+        for room in rooms:
+            week = out[f"{room} ({known[room].capacity if room in known else '?'})"] = Week()
+            for placement in held[room]:
+                label = f"{placement.term_section.course_code} {placement.term_section.section}"
+                week.add(placement, DrawnClass(placement, label), label)
+        return out
+
+    # A room the inventory does not know is drawn with the lecture rooms.
+    labs = [
+        room
+        for room in sorted(held)
+        if room in known and known[room].room_type.strip().lower() == "lab"
+    ]
+    lecture_rooms = [room for room in sorted(held) if room not in labs]
+
+    ws = wb.create_sheet(title="Rooms")
+    ws.sheet_properties.tabColor = "2E86C1"
+    row = _draw_tables(ws, 1, "Lectures", weeks(lecture_rooms), periods, ROOM, fill_for)
+    if labs:
+        lab_periods = week_periods(lab_slots, (one for room in labs for one in held[room]))
+        _draw_tables(ws, row + 1, "Labs", weeks(labs), lab_periods, LAB, fill_for)
+    ws.column_dimensions["A"].width = 14
 
 
 #: The tab of the teachers of a timetable who have no department.
@@ -1445,7 +1362,7 @@ def _instructor_sheets(
 def _render_instructors_sheet(
     wb, scenario, fill_for, *, teachers=None, department: str | None = None
 ) -> None:
-    """Add an "Instructors" sheet: one weekly grid (days × slots) per instructor,
+    """Add an "Instructors" sheet: one weekly grid (days × periods) per instructor,
     mirroring the Rooms sheet, showing the courses each instructor teaches.
 
     Only instructors actually assigned in the current timetable appear — the
@@ -1483,130 +1400,32 @@ def _render_instructors_sheet(
     if not ts_instructor:
         return
 
-    # instructor → their classes. Room-unassigned classes still belong on the
+    # instructor → their week. Room-unassigned classes still belong on the
     # instructor's timetable, so (unlike the Rooms sheet) we do not exclude on room.
-    grid: dict[str, list] = defaultdict(list)
-    for p in (
+    placements = list(
         SectionPlacement.objects.filter(board__scenario=scenario)
         .exclude(day="")
         .select_related("term_section", "board__scenario")
-    ):
+    )
+    weeks: dict[str, Week] = defaultdict(Week)
+    for p in placements:
         name = ts_instructor.get(p.term_section_id)
-        if not name:
-            continue
-        grid[name].append(p)
-    if not grid:
+        if name:
+            label, lecture = (
+                f"{p.term_section.course_code} {p.term_section.section}",
+                lecture_line(p),
+            )
+            weeks[name].add(p, DrawnClass(p, label + lecture, bool(lecture)), label)
+    if not weeks:
         return
 
-    # Combined unique slot starts (lecture + lab) — an instructor may teach both.
-    combined: list[dict] = [
-        {"start": s["start"], "end": s["end"]} for s in (scenario.slot_config or DEFAULT_SLOTS)
-    ]
-    combined += [{"start": s["start"], "end": s["end"]} for s in effective_lab_slots(scenario)]
-    seen: set[str] = set()
-    slots: list[dict] = []
-    for s in sorted(combined, key=lambda x: x["start"]):
-        if s["start"] not in seen:
-            seen.add(s["start"])
-            slots.append(s)
-
-    for title, heading, names in _instructor_sheets(grid, department):
-        _draw_instructors(wb.create_sheet(title=title), heading, names, grid, slots, fill_for)
-
-
-def _draw_instructors(
-    ws: Any,
-    heading: str,
-    names: list[str],
-    grid: Mapping[str, list[Any]],
-    slots: list[dict],
-    fill_for: Any,
-) -> None:
-    """Fill a sheet with the weekly table of each of these teachers."""
-    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
-    from openpyxl.utils import get_column_letter
-
-    n = len(slots)
-    ws.sheet_properties.tabColor = "8E44AD"
-
-    hdr_fill = PatternFill(start_color="2E4053", end_color="2E4053", fill_type="solid")
-    hdr_font = Font(name="Calibri", bold=True, color="FFFFFF", size=9)
-    cell_font = Font(name="Consolas", size=8.5, bold=True)
-    name_fill = PatternFill(start_color="6C3483", end_color="6C3483", fill_type="solid")
-    name_font = Font(name="Calibri", bold=True, color="FFFFFF", size=10)
-    midday_fill = PatternFill(start_color="D5D8DC", end_color="D5D8DC", fill_type="solid")
-    conflict_fill = PatternFill(start_color="FADBD8", end_color="FADBD8", fill_type="solid")
-    title_fill = PatternFill(start_color="E8DAEF", end_color="E8DAEF", fill_type="solid")
-    _side = Side(style="thin", color="AEB6BF")
-    border = Border(left=_side, right=_side, top=_side, bottom=_side)
-
-    # Title banner
-    ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=1 + n)
-    tc = ws.cell(row=1, column=1, value=heading)
-    tc.font = Font(bold=True, size=14)
-    tc.fill = title_fill
-    tc.alignment = Alignment(horizontal="center", vertical="center")
-    for c in range(2, 2 + n):
-        ws.cell(row=1, column=c).fill = title_fill
-
-    days = ["SUN", "MON", "TUE", "WED", "THU"]
-    day_names = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday"]
-
-    row = 3
-    for name in names:
-        week, off_columns = week_by_start(slots, grid[name])
-        # Instructor header
-        ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=1 + n)
-        hc = ws.cell(row=row, column=1, value=name)
-        hc.font = name_font
-        hc.fill = name_fill
-        hc.alignment = Alignment(horizontal="left", vertical="center")
-        for c in range(2, 2 + n):
-            ws.cell(row=row, column=c).fill = name_fill
-        row += 1
-
-        # Slot header
-        ws.cell(row=row, column=1).border = border
-        for si, slot in enumerate(slots):
-            c = ws.cell(row=row, column=2 + si, value=f"{slot['start']}-{slot['end']}")
-            c.font = hdr_font
-            c.fill = hdr_fill
-            c.alignment = Alignment(horizontal="center")
-            c.border = border
-        row += 1
-
-        # Day rows
-        for day_code, day_name in zip(days, day_names, strict=False):
-            dc = ws.cell(row=row, column=1, value=day_name)
-            dc.font = Font(bold=True, size=9)
-            dc.border = border
-            for si, slot in enumerate(slots):
-                cell = ws.cell(row=row, column=2 + si)
-                cell.border = border
-                cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
-                if "11:35" <= slot["start"] <= "12:59":
-                    cell.fill = midday_fill
-                here = [one for one in week[day_code] if one.column == si]
-                if here:
-                    write_classes(
-                        cell,
-                        [(text, own_time(p, slot)) for p, _column, text in here],
-                        cell_font,
-                        listed=True,
-                    )
-                    # >1 course in the same slot = a clash for this instructor.
-                    cell.fill = (
-                        conflict_fill if len(here) > 1 else fill_for(here[0].text.split()[0])
-                    )
-            _merge_english_spans(ws, row, slots, week[day_code], cell_font)
-            row += 1
-        if off_columns:
-            row = write_off_grid_note(ws, row, 1 + n, OFF_INSTRUCTOR, off_columns)
-        row += 1  # gap between instructor tables
-
-    ws.column_dimensions["A"].width = 24  # room for full instructor names (Arabic)
-    for si in range(n):
-        ws.column_dimensions[get_column_letter(2 + si)].width = 15
+    periods = week_periods(scenario.slot_config or DEFAULT_SLOTS, placements)
+    for title, heading, names in _instructor_sheets(weeks, department):
+        ws = wb.create_sheet(title=title)
+        ws.sheet_properties.tabColor = "8E44AD"
+        own = {name: weeks[name] for name in names}
+        _draw_tables(ws, 1, heading, own, periods, INSTRUCTOR, fill_for)
+        ws.column_dimensions["A"].width = 24  # room for full instructor names (Arabic)
 
 
 def _write_mini_conflict_matrix(

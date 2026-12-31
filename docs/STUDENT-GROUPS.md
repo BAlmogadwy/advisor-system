@@ -102,11 +102,14 @@ ones (a term has a sheet only when it has a placed section to draw):
 - each group is a week, with a box beside it: course, section, number of students
   and the other groups that share the section. A course with no placed section is a
   red "not placed" row, with the students who need it;
-- a class is in the column it shares most minutes with. An evening online class is
-  in the last column. A class whose time is not the column's prints its own; one that
-  a user started a few minutes off its slot stays in the column of that slot (ADR-023);
-- a three-hour English lecture is one cell across the columns it covers, and every
-  class in that cell prints its own time;
+- a column is one period of the day, chosen from the timetable's own times (ADR-026).
+  A class is in the one it shares most minutes with, and prints its own time in red
+  when it is not the column's. One that a user started a few minutes off its slot
+  stays in the column of that slot (ADR-023);
+- a class that takes more than half of two columns, as a three-hour English lecture
+  does, is one cell across them, and every class in that cell prints its own time;
+- a class that fits no period, as an evening one does, has a column of its own, on
+  the sheets that show such a class;
 - a class on a day the week has no row for is listed in red under it, with its day,
   time and room;
 - two classes at the same time are pink and named in red under the week. If one
@@ -119,9 +122,7 @@ ones (a term has a sheet only when it has a placed section to draw):
 A search hides courses or sections. It never moves a group.
 
 Every other grid of the two Excel exports (the boards, Rooms, Instructors, and the
-sheets that pack by time) shows a class the same way: with its own time wherever the
-heading of its column does not say it, and in the note under its grid when no column
-or day there can hold it.
+sheets that pack by time) has columns of the same kind and shows a class the same way.
 
 A timetable that stores no student demand has no groups to count: its sheets pack
 the sections by time, as before 2026-12-22. So do the sheets of a timetable whose
@@ -160,9 +161,11 @@ seconds on the largest timetable, so a plan is kept in memory unless the solver 
 out of time: most edits change neither a time nor a student, and the next read takes
 milliseconds.
 
-`static/js/timetable-group-week.js` places the classes. Its column rule, English spans
-and clashes are the Excel's, and `test_timetable_group_week.py` runs both on the same
-random cases.
+`static/js/timetable-group-week.js` places the classes. Its columns are the timetable's
+lecture slots, not the Excel's periods, for a drop takes its time from its column: a class
+is in the one it shares most minutes with, else in the nearest. A three-hour English
+class covers every column it meets in. The clashes are the Excel's, and
+`test_timetable_group_week.py` runs both on the same random cases.
 
 ## What split view shows
 
@@ -207,7 +210,10 @@ by hand is the lanes' own.
   sheets and compared with the database, class by class: day, time and room.
 - `tests/test_timetable_board_groups.py`: which board shows a level, the meetings of
   other boards, the endpoint and the plans kept in memory.
-- `tests/test_timetable_group_week.py`: the page's drawing rules against the Excel's.
+- `tests/test_timetable_export_periods.py`: the columns of the Excel's weeks, also on
+  made-up lists of times.
+- `tests/test_timetable_group_week.py`: the page's drawing rules against the same rules
+  in Python, and its clashes against the Excel's.
 - `tests/frontend/timetable-student-groups.test.cjs`: the workspace with its groups.
 - `tests/frontend/timetable-split-groups.test.cjs`: split view with its groups.
 - `tests/frontend/timetable-split-cells.test.cjs`,
@@ -215,5 +221,5 @@ by hand is the lanes' own.
   and that no class is left out in any of the three views.
 - `tests/test_timetable_workspace_groups_browser.py`,
   `tests/test_timetable_split_groups_browser.py`: the two pages in a real browser.
-- `tests/fixtures/per_plan_export_digests.json` still holds the time packing, which
-  did not change.
+- `tests/fixtures/per_plan_export_digests.json` holds the sheets that pack by time,
+  recorded again on 2026-12-31 for the columns of ADR-026.

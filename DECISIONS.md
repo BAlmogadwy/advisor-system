@@ -534,3 +534,25 @@
   makes an S-number. A section that was taken off the boards comes back with the next run while the
   plan still counts it, now under its own name: to leave it out, lower the planned number of its
   course.
+
+## ADR-026: A column of the Excel is a period of the day
+- **Decision:** The weeks in the Excel files (terms, rooms, labs, teachers) have one column for each
+  period of the day, not one for each start time. `core/services/timetable_export_periods.py` chooses
+  the periods from the timetable's own list of times and from the times its classes have, so it
+  holds for any list: slots that can follow one another, the used ones first. A class is drawn in the
+  period it shares most minutes with, and across the ones beside it of which it takes more than half.
+  A class whose time is not its column's prints its own in red. A table gets one more column only
+  where one of its own classes needs it: a class that fits no period (an evening one), or one of two
+  classes after each other that would stand in one cell.
+- **Status:** Accepted
+- **Date:** 2026-12-31
+- **Rationale:** The owner: classes a few minutes apart must not look far apart. In the sheets of
+  teachers and rooms every start time had its column, about twelve of them, so a break of ten
+  minutes could be drawn as two empty columns.
+- **Consequences:** Two things hold for any list of times, and `tests/test_timetable_export_periods.py`
+  tries them on made-up ones. Two classes that one person can attend are in two columns, in their
+  order. A column is empty only while at least half of it is free; this can fail only in a table
+  where odd times put one column inside another. In the weeks of every sheet pink means one thing,
+  two classes at the same time, so no course has a pink colour. (In the lists beside them it marks a
+  course that is not placed, as before.) The pages keep the lecture slots as their columns (ADR-023),
+  because a drop takes its time from its column.

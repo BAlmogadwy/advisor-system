@@ -39,7 +39,6 @@ from core.models import (
 )
 from core.services import timetable_per_plan_export as per_plan
 from core.services import timetable_plan_lens
-from core.services.timetable_autoplace import DEFAULT_SLOTS
 from core.services.timetable_per_plan_export import (
     ROLE_MAIN,
     ROLE_MIXED,
@@ -50,6 +49,7 @@ from core.services.timetable_per_plan_export import (
     export_scenario_per_plan,
 )
 from tests._section_programme_fixture import build_marked_scenario
+from tests.student_groups_support import weeks
 
 END = {"09:00": "10:15", "10:30": "11:45", "13:00": "14:15"}
 LABEL = re.compile(r"^[A-Z]+\d+ S\d+")
@@ -254,14 +254,11 @@ def _export(scenario: TimetableScenario) -> dict:
 
 
 def _grid_cells(ws) -> list[tuple[int, list[str]]]:
-    """``(row, lines)`` of every filled day×slot cell. ``splitlines`` keeps it
+    """``(row, lines)`` of every filled cell of the weeks. ``splitlines`` keeps it
     CRLF-safe: without lxml a newline may come back as CRLF."""
-    out = []
-    for row in ws.iter_rows(min_row=2, min_col=2, max_col=1 + len(DEFAULT_SLOTS)):
-        for cell in row:
-            if isinstance(cell.value, str) and cell.value:
-                out.append((cell.row, cell.value.splitlines()))
-    return out
+    return [
+        (cell.row, cell.value.splitlines()) for week in weeks(ws) for cell in week.cells.values()
+    ]
 
 
 def _blocks(ws) -> list[tuple[str, set[str]]]:
@@ -415,6 +412,22 @@ def test_other_sections_follow_the_main_groups_with_their_count(monkeypatch) -> 
     assert cell[-1] == "AI2: 1 of 12"
     [main_cell] = _cell_lines(ws, "AI236 S2")
     assert not any("AI2:" in line for line in main_cell)
+
+
+@pytest.mark.django_db
+def test_every_week_of_a_term_has_the_columns_that_any_of_them_needs(monkeypatch) -> None:
+    """The only evening class is one of the other sections."""
+    scenario, sections = _scenario_38_like(monkeypatch, courses=("AI236", "IS124"))
+    SectionPlacement.objects.filter(term_section=sections["AI236 S1"]).update(
+        start_time="18:30", end_time="19:45"
+    )
+
+    main, other = weeks(_export(scenario)["AI2"]["Term 2"])
+
+    assert main.columns == other.columns and main.columns[-1] == "18:30-19:45"
+    [((day, number), cell)] = other.cells.items()
+    assert (day, number) == ("Tuesday", len(other.columns))
+    assert cell.value.splitlines() == ["AI236 S1", "AI2: 1 of 12"]
 
 
 @pytest.mark.django_db
