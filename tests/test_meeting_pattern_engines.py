@@ -797,7 +797,7 @@ def test_the_export_summary_names_the_configured_shape(flags) -> None:
 
 # ── the Rooms sheets of both exports ─────────────────────────────────────
 
-ROOM_NOTE = "Also in this room, outside these time slots: "
+ROOM_NOTE = "Also in this room, not in the table above: "
 
 
 def _rooms_scenario(x_pattern: str = TWO_BY_100) -> TimetableScenario:
@@ -831,21 +831,6 @@ def _rooms_scenario(x_pattern: str = TWO_BY_100) -> TimetableScenario:
                 room=room,
             )
     return scenario
-
-
-def _note_under(ws, room: str) -> str | None:
-    """The note row under ``room``'s table (header, column row, five days), if any."""
-    header = next(
-        row[0].row for row in ws.iter_rows(min_col=1, max_col=1) if row[0].value == f"{room} (40)"
-    )
-    value = ws.cell(row=header + 7, column=1).value
-    if not (isinstance(value, str) and value.startswith(ROOM_NOTE)):
-        return None
-    assert any(  # one merged row across the room's table
-        rng.min_row == rng.max_row == header + 7 and rng.min_col == 1 and rng.max_col > 1
-        for rng in ws.merged_cells.ranges
-    )
-    return value
 
 
 def _notes(ws) -> list[str]:
@@ -888,32 +873,21 @@ def _per_plan_rooms_sheet(scenario: TimetableScenario):
     return _export(scenario)["AI"]["Rooms"]
 
 
+@pytest.mark.parametrize("x_pattern", (TWO_BY_100, ""), ids=("shape", "no shape"))
 @pytest.mark.parametrize("rooms_sheet", (_scenario_rooms_sheet, _per_plan_rooms_sheet))
-def test_a_rooms_sheet_lists_the_100_minute_lectures_no_lecture_column_shows(
-    flags, rooms_sheet
+def test_a_rooms_sheet_draws_the_100_minute_lectures_no_lecture_column_starts_with(
+    flags, rooms_sheet, x_pattern
 ) -> None:
-    """A lecture room's table draws the lecture columns only, and no lecture column
-    starts at 10:45: X's 2 x 100 lectures there are listed under L1's table rather
-    than dropped (L1 would read as free), and so are the twin's, which has no shape,
-    under L2's. X S2, at a lecture column's start, is drawn there with its own time."""
-    ws = rooms_sheet(_rooms_scenario())
+    """No lecture column starts at 10:45: X's 2 x 100 lectures there are drawn in the
+    one they are in most, with their own time, for L1 would read as free without them.
+    So are the twin's, which has no shape, in L2, and X's at the credit default: what
+    the Rooms sheet shows never depends on a course's weekly shape."""
+    ws = rooms_sheet(_rooms_scenario(x_pattern=x_pattern))
 
-    note = ROOM_NOTE + "CS112 S1 Monday 10:45-12:25; CS112 S1 Wednesday 10:45-12:25"
-    assert (_note_under(ws, "L1"), _note_under(ws, "L2")) == (note, note)
-    assert _notes(ws) == [note, note]
-    assert _cells_of(ws, "L1") == ["CS112 S2\n09:00-10:40"] * 2
-    assert _cells_of(ws, "L2") == []
-
-
-@pytest.mark.parametrize("rooms_sheet", (_scenario_rooms_sheet, _per_plan_rooms_sheet))
-def test_a_rooms_sheet_lists_them_without_a_shape_too(flags, rooms_sheet) -> None:
-    """The same meetings with X at the credit default read the same: what the Rooms
-    sheet shows never depends on a course's weekly shape."""
-    ws = rooms_sheet(_rooms_scenario(x_pattern=""))
-
-    note = ROOM_NOTE + "CS112 S1 Monday 10:45-12:25; CS112 S1 Wednesday 10:45-12:25"
-    assert _notes(ws) == [note, note]
-    assert _cells_of(ws, "L1") == ["CS112 S2\n09:00-10:40"] * 2
+    assert _notes(ws) == []
+    late, early = "CS112 S1\n10:45-12:25", "CS112 S2\n09:00-10:40"
+    assert _cells_of(ws, "L1") == [early, late, early, late]  # Sunday to Wednesday
+    assert _cells_of(ws, "L2") == [late, late]
 
 
 def test_a_plain_row_that_ends_a_bare_keys_loan_changes_the_repair_fingerprint(flags) -> None:

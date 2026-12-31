@@ -5,9 +5,9 @@ in ``timetable_programme_view``: the export draws its workbooks from
 ``programme_placement_roles``, and ``quality/?lens=1`` answers the same roles
 for every board programme as the lens's ``programme_view`` (contract B).
 
-PV1 holds the export's workbooks to an oracle recorded before the move
+PV1 holds the export's workbooks to a recorded oracle
 (``tests/fixtures/per_plan_export_digests.json``): the move changed no
-workbook. PV2-PV9 pin the roles, the SHARED classification, the programme
+workbook. It was recorded again for the columns of ADR-026. PV2-PV9 pin the roles, the SHARED classification, the programme
 set, an unassessed seating, the reads, one definition, and that the view
 answers what the export's files hold.
 """

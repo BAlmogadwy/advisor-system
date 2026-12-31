@@ -9,6 +9,7 @@ from io import BytesIO, StringIO
 
 import openpyxl
 import pytest
+from bs4 import BeautifulSoup
 from django.contrib.auth.models import Group, User
 from django.test import Client
 
@@ -407,14 +408,15 @@ def test_the_plan_map_has_the_names(student: Client) -> None:
 
 
 @pytest.mark.parametrize("language", ["en", "ar"])
-def test_the_graduation_page_names_them_in_the_path_and_on_the_map(
-    student: Client, language: str
-) -> None:
+def test_the_graduation_page_names_them(student: Client, language: str) -> None:
     response = student.get("/student/graduation/", HTTP_ACCEPT_LANGUAGE=language)
-    page = response.content.decode()
-    assert '<bdi dir="ltr">Q7 / Q8</bdi>' in page
-    assert '<bdi dir="ltr">M1</bdi>' not in page
-    assert response.context["graduation_presentation"]["graph"]["labelOf"]["M1"] == "Q7 +1"
+    page = BeautifulSoup(response.content.decode(), "html.parser")
+    shown = [
+        [code.get_text() for code in course.select("bdi[dir=ltr]")]
+        for course in page.select(".sgr-courses li")
+    ]
+    assert ["Q7", "Q8"] in shown and ["M2"] in shown
+    assert not any("M1" in codes for codes in shown)
 
 
 def test_the_map_of_a_forecast_goes_by_the_term_each_course_stands_in() -> None:

@@ -3,10 +3,9 @@
 Scenario 63's AI2 file drew ENG102 S2 (SUN/MON/WED/THU 13:00-16:00) in the
 13:00-14:15 column alone, as if it were a lab, so STAT103 S2 at MON/WED
 14:45-16:00 sat in its own column and the clash between them never showed
-(owner, 2026-11-29). The board export already spans the lecture
-(``_merge_english_spans``); the per-plan export now draws it the same way: one
-merged cell over every column the three hours cover, red when anything else
-meets inside it.
+(owner, 2026-11-29). Since then the lecture is one merged cell over the periods it
+takes, red when anything else meets inside it. So is, since 2026-12-31, any class
+that takes more than half of two periods (ADR-026).
 """
 
 from __future__ import annotations
@@ -24,7 +23,6 @@ from core.models import (
     TermSection,
     TimetableScenario,
 )
-from core.services.timetable_autoplace import DEFAULT_SLOTS
 from core.services.timetable_per_plan_export import export_scenario_per_plan
 
 ENGLISH_DAYS = ("SUN", "MON", "WED", "THU")
@@ -37,9 +35,9 @@ DAY_ROW_NAMES = {
 }
 
 
-def _column(start: str) -> int:
-    """The sheet column of the slot starting at ``start`` (column A is the day)."""
-    return 2 + next(i for i, slot in enumerate(DEFAULT_SLOTS) if slot["start"] == start)
+def _column(ws, time: str) -> int:
+    """The first column with the heading ``time``."""
+    return next(cell.column for row in ws.iter_rows() for cell in row if cell.value == time)
 
 
 def _section(board, code: str, meetings: list[tuple[str, str, str]]) -> TermSection:
@@ -109,13 +107,13 @@ def _span(ws, row: int) -> tuple[int, int] | None:
 
 
 @pytest.mark.django_db
-def test_english_lecture_spans_every_column_its_three_hours_cover() -> None:
+def test_english_lecture_spans_the_periods_its_three_hours_take() -> None:
     ws = _term_sheet()
     rows = _day_rows(ws)
-    # 13:00-16:00 covers 13:00-14:15, 14:30-15:45 and 14:45-16:00, and stops
-    # before 16:00-17:15.
-    assert _span(ws, rows["SUN"]) == (_column("13:00"), _column("14:45"))
-    sunday = ws.cell(rows["SUN"], _column("13:00"))
+    # 13:00-16:00 takes 13:00-14:15 and 14:45-16:00, and stops before 16:00-17:15.
+    first, last = _column(ws, "13:00-14:15"), _column(ws, "14:45-16:00")
+    assert _span(ws, rows["SUN"]) == (first, last) == (first, first + 1)
+    sunday = ws.cell(rows["SUN"], first)
     assert "ENG102 S1" in sunday.value
     assert "13:00–16:00 · continuous lecture" in sunday.value
     assert not sunday.fill.fgColor.rgb.endswith("F4CCCC")
@@ -127,22 +125,24 @@ def test_english_lecture_spans_every_column_its_three_hours_cover() -> None:
 def test_a_course_meeting_inside_the_english_hours_shows_as_a_clash() -> None:
     ws = _term_sheet()
     rows = _day_rows(ws)
+    first, last = _column(ws, "13:00-14:15"), _column(ws, "14:45-16:00")
     for day in ("MON", "WED"):
-        assert _span(ws, rows[day]) == (_column("13:00"), _column("14:45")), day
-        cell = ws.cell(rows[day], _column("13:00"))
+        assert _span(ws, rows[day]) == (first, last), day
+        cell = ws.cell(rows[day], first)
         assert "ENG102 S1" in cell.value and "STAT103 S1" in cell.value, day
         assert cell.fill.fgColor.rgb.endswith("F4CCCC"), day
 
 
 @pytest.mark.django_db
-def test_an_english_meeting_of_another_length_keeps_the_lab_style_cell() -> None:
-    # The span is for the policy's 180-minute lecture only (as in the board
-    # export); any other length is drawn as before, its time on its own line.
+def test_an_english_meeting_of_another_length_says_its_time_as_a_lab_does() -> None:
+    # The sentence is for the policy's 180-minute lecture only (as in the board
+    # export); any other length has its time on its own line.
     ws = _term_sheet(english_end="17:00")
     rows = _day_rows(ws)
-    assert _span(ws, rows["THU"]) is None
-    thursday = str(ws.cell(rows["THU"], _column("13:00")).value)
-    assert "ENG102 S1" in thursday and "13:00-17:00" in thursday
+    first = _column(ws, "13:00-14:15")
+    assert _span(ws, rows["THU"]) == (first, _column(ws, "16:00-17:15"))
+    thursday = str(ws.cell(rows["THU"], first).value)
+    assert "ENG102 S1" in thursday and thursday.endswith("\n13:00-17:00")
     assert "continuous lecture" not in thursday
 
 
@@ -151,4 +151,4 @@ def test_a_day_without_english_keeps_its_plain_columns() -> None:
     ws = _term_sheet()
     rows = _day_rows(ws)
     assert _span(ws, rows["TUE"]) is None
-    assert "CS163 S1" in ws.cell(rows["TUE"], _column("09:00")).value
+    assert "CS163 S1" in ws.cell(rows["TUE"], _column(ws, "09:00-10:15")).value

@@ -414,10 +414,12 @@
 ## ADR-022: The forecast plans university and free electives in either main term
 - **Decision:** In the simulated terms of `student_graduation`, a GSE or FE row may be planned in
   any main term from its own on. It takes only the hours that the courses tied to a term leave
-  free. A programme elective keeps the odd or even term of the plan, like a required course. In
+  free. A programme elective keeps the odd or even term of the plan, like a required course
+  (counted, not by its number: ADR-027). In
   `elective_row_filling`, a registered GS course is counted for a University Elective row and any
   other course that the department does not list for a Free Elective row, before either takes the
-  other kind.
+  other kind. A course of another college is counted for a programme elective only where the
+  department maps or lists it (added 2026-12-31).
 - **Status:** Accepted
 - **Date:** 2026-12-27
 - **Rationale:** The owner: "GSE and FE but not program electives". In 1448/1, 344 of 1,901
@@ -432,8 +434,8 @@
 - **Decision:** A user can start one class at any five-minute step (`timetable_own_times`). Its end
   moves with it, so its length never changes. `start_time` and `end_time` are its real time, as for
   every other class. Two texts beside them, `own_start` and `regular_start`, say which column it
-  belongs to: the pages and the Excel files draw it there. An optimiser run first puts back every
-  such class that no lock keeps.
+  belongs to: the pages draw it there (the Excel files did, until ADR-026). An optimiser run first
+  puts back every such class that no lock keeps.
 - **Status:** Accepted
 - **Date:** 2026-12-27
 - **Rationale:** The owner: the slots stay fixed and the optimiser behaves as before; only the
@@ -442,9 +444,9 @@
 - **Consequences:** No engine and no seating code reads the two texts; a test lists who may. They
   count only while the class starts at `own_start`, so a move, a drop or an import needs to know
   nothing about them, and the undo of a move gives the class its time again. Whoever asks which
-  column a class is in asks `Columns.times`, never `start_time`. A change is never refused for a
-  clash: the window shows it first. A locked class keeps its own time through a run, and the
-  engines plan round its real minutes.
+  column of the pages a class is in asks `Columns.times`, never `start_time`. A change is never
+  refused for a clash: the window shows it first. A locked class keeps its own time through a run,
+  and the engines plan round its real minutes.
 
 ## ADR-024: Real sections belong to a term, and a term is changed in two steps
 - **Decision:** A real section (one of no draft timetable) and the teacher link of one name the
@@ -535,24 +537,69 @@
   plan still counts it, now under its own name: to leave it out, lower the planned number of its
   course.
 
+## ADR-026: A column of the Excel is a period of the day
+- **Decision:** The weeks in the Excel files (terms, rooms, labs, teachers) have one column for each
+  period of the day, not one for each start time. `core/services/timetable_export_periods.py` chooses
+  the periods from the timetable's own list of times and from the times its classes have, so it
+  holds for any list: slots that can follow one another, the used ones first. A class is drawn in the
+  period it shares most minutes with, and across the ones beside it of which it takes more than half,
+  unless a class it does not meet is there. One that a user started off its slot (ADR-023) goes by
+  its real time, too. A class whose time is not its column's prints its own in red. A table gets one
+  more column only where one of its own classes needs it: a class that fits no period (an evening
+  one), or one of two classes after each other that would stand in one cell.
+- **Status:** Accepted
+- **Date:** 2026-12-31
+- **Rationale:** The owner: classes a few minutes apart must not look far apart. In the sheets of
+  teachers and rooms every start time had its column, about twelve of them, so a break of ten
+  minutes could be drawn as two empty columns.
+- **Consequences:** Two things hold for any list of times, and `tests/test_timetable_export_periods.py`
+  tries them on made-up ones. Two classes that one person can attend are in two columns, in their
+  order. A column is empty only while at least half of it is free; odd times can break this one, for
+  instance by putting one column inside another. In the weeks of every sheet pink means one thing,
+  two classes at the same time, so no course has a pink colour. (In the lists beside them it marks a
+  course that is not placed, as before.) The pages keep the lecture slots as their columns (ADR-023),
+  because a drop takes its time from its column.
+
+## ADR-027: The forecast counts programme electives in each half of the year, not by their number
+- **Decision:** In the simulated terms of `student_graduation`, a term takes at most as many
+  programme electives as the plan has in the odd or the even half of the year, whichever of them are
+  still open. The recommender plans the term first; the electives it left out for their number come
+  after it, in the hours that are left. Required courses keep their own term (ADR-022).
+- **Status:** Accepted
+- **Date:** 2026-12-31
+- **Rationale:** The owner's rule is that a programme elective is taken in the odd or even term of
+  the plan. The number of an open row does not tell that term, because the registrar posts every
+  elective under the first open row. IS463, taken in an odd term, fills IS1 of term 8. IS2 of term 9
+  stayed open and waited for the next odd term, and a student already taking the elective of that
+  half was told to take "IS2" instead, to finish a term sooner.
+- **Consequences:** 20 of 3,914 registered students are shown a graduation one term sooner, and
+  nobody a later one; an exact search confirms every date. The recommender is untouched (ADR-022):
+  the lists of suggested courses still go by the number.
+
 ## ADR-028: On a computer the student planner fits the window, whatever its size
 - **Decision:** From 880 pixels of page on, each step of the planner is one screen. Its parts stand
-  beside each other and share the height of the window, and the page does not scroll. Nothing is
-  written for one resolution: a part shows what it has room for, asked of its own place (container
-  queries in `page-student-planner.css`, `fit()` in its script). The week draws its hours as low or
-  as high as its place (`wk-room` in `plan-week.css`). A list that is longer than its place scrolls
-  alone, and the keyboard reaches it. Only a window too low to work in, under about 500 pixels,
-  scrolls as a page. A control is about 30 pixels high for a mouse and 44 for a finger. Phones and
-  tablets keep their page.
+  beside each other and share the height of the window, and the page does not scroll. The courses
+  are one column, the student's own on top, and the week has the rest. Nothing is written for one
+  resolution: a part shows what it has room for, asked of its own place (container queries in
+  `page-student-planner.css`, `fit()` in its script). The week draws its hours as low or as high as
+  its place (`wk-room` in `plan-week.css`). A list that is longer than its place scrolls alone, and
+  the keyboard reaches it. Only a window too low to work in, under about 500 pixels, scrolls as a
+  page. A control is about 30 pixels high for a mouse and 44 for a finger. The page says names,
+  numbers and actions. What a name means stands behind an information sign beside it.
 - **Status:** Accepted
 - **Date:** 2026-12-31
 - **Rationale:** The page was one column for every device. On the owner's screen, 1680 by 917
   pixels, the first half of the week was in sight and the rest was further down: the online
   classes, what changes, the graduation. Two timetables could not be compared without scrolling.
-  Students use every kind of screen, so a layout made for one size would only move the problem.
+  Students use every kind of screen, so a layout made for one size would only move the problem. A
+  first version set two lists of courses side by side and explained each choice in full. The owner:
+  the lists take more than half of the width, and the explanations make the screen hard to read.
 - **Consequences:** Every height comes from the window and none from what a part holds. A row that
   asks its content how high it would like to be makes the browser lay out the week again for each
   height it tries: a second, not a few milliseconds, and a test counts that. A new part of a step
-  takes its height from the week, so it needs its place in the grid. `tests/sight_support.py` says
-  what is cut, covered or out of the window, in 14 windows from 1093 by 614 to 3840 by 2020. Another
-  page can draw a week that fills its place by naming the place `wk-room`.
+  takes its height from the week, so it needs its place in the grid. Someone who reads with larger
+  letters, or with letters set further apart, gets the page that runs on where the window has no
+  room for them. `tests/sight_support.py` says what is cut, covered or out of the window, in 14
+  windows from 1093 by 614 to 3840 by 2020. The words of a sign are in the page for a screen reader,
+  and a new explanation goes there, not beside the name. Another page can draw a week that fills
+  its place by naming the place `wk-room`.

@@ -161,8 +161,8 @@ def test_one_course_and_one_credit_are_not_said_in_the_plural(student, monkeypat
 
 
 def test_the_other_pages_count_one_credit_in_the_singular_too(student):
-    """The courses page with what is open, what is locked and an elective; the graduation page
-    with a term of one course, and one that is being studied."""
+    """The courses page with what is open, what is locked and an elective, before and after one
+    course is being studied."""
     save_defaults(1448, 1, 1448, 1)
     Course.objects.update(credit_hours=1)
     ProgrammeRequirement.objects.update(credit_hours=1)
@@ -186,8 +186,7 @@ def test_the_other_pages_count_one_credit_in_the_singular_too(student):
     StudentCourse.objects.create(
         student_id=sid, course=Course.objects.get(course_code="SA101"), status="studying"
     )
-    graduation = words("student_graduation")
-    for page in (courses, words("student_courses"), graduation):
+    for page in (courses, words("student_courses")):
         assert "1 credit" in page
         assert not re.search(r"\b1 (credits|courses|remaining courses)\b", page)
 

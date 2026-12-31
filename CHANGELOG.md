@@ -10,12 +10,47 @@ and how each change was checked. How a change gets online is in
 ### The student planner
 
 - **On a computer "Build my timetable" is one screen** (#492). Choosing courses and comparing
-  timetables each fit the window, whatever its size: the courses, the timetables, the week, what
+  timetables each fit the window, whatever its size: the courses, the week, the timetables, what
   changes, the graduation and the buttons are in sight together, and the page does not scroll. The
   week draws its hours as large as the window allows, and a list that is too long for a small window
-  scrolls alone. On a wide screen the registered week stands beside the courses. Rows and buttons
-  are lower for a mouse and stay large for a finger. Phones, tablets and paper look as before; only
-  the line that opens the registered week now has the arrow of the other lines.
+  scrolls alone. Rows and buttons are lower for a mouse and stay large for a finger.
+- **The courses stand in one column** (#492): the student's own on top, the ones to add under them.
+  So the week held now has the rest of the screen, without a press.
+- **The page says less** (#492), on a phone too. The three answers about the sections look alike and
+  say only their names: "Keep my sections", "Try other sections too", "Choose sections myself". An
+  information sign beside each explains it, to a mouse, a finger and the keyboard. The sentence
+  about the page and the note on the free seats stand behind such a sign too. The line about the
+  student is two facts, the hours registered and the terms to graduation. The card of a timetable no
+  longer lists its days and class times, which the week beside it shows, and a course no longer says
+  how many sections it has. A course name written all in capitals is read in normal letters.
+
+### The student's graduation page
+
+- **"When do I graduate?" is one answer** (#490). The page shows the term in which the student
+  graduates with the registered courses, how many terms are left, and the courses of every term until
+  then. A second plan stands beside it only where the recommended courses end sooner. It marks what to
+  add and what to leave out, and every course to add has a section open to the student. A student who
+  is registered in nothing, or whose registered courses lead to no end, sees the plan with the
+  recommended courses alone. An elective is shown by the courses that the department chose for it.
+  The figures, notes, map and switch of the old page are gone; the staff's graduation page keeps them.
+- **The forecast counts programme electives by the half of the year** (#490). The registrar files every
+  elective under the first free row of the plan, so the number of an open row does not tell when it
+  can be taken. Now each half of the year gets as many programme electives as the plan has there
+  (ADR-027). 20 students graduate one term sooner in the forecast, nobody later. And a course of
+  another college with the same hours, like ENGL113, is no longer counted as a programme elective.
+
+### The timetable workspace
+
+- **The Excel shows one column for each period of the day** (#491). The sheets of teachers and rooms had
+  a column for every start time. So a class at 10:45 and one at 10:50 stood in two columns, and a
+  break of ten minutes could look like free hours. Now the classes of one part of the day stand in
+  one column, and a class whose time is not the column's prints its own in red. A class that takes
+  more than half of two periods is drawn across both, where the second is free. The term sheets
+  follow the same rule. It works with any list of times, also for the women's timetables that start
+  at 8:30: the periods come from the timetable's own slots. An evening column is there only where
+  there is an evening class. A class that was moved off its slot stands where it really is, however
+  far that is. In every week pink now means one thing, two classes at the same time: no course has a
+  pink colour any more. Times, rooms and teachers did not change, and the screens stay as they were.
 
 ## 31 December 2026
 

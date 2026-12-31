@@ -1080,20 +1080,20 @@ def test_the_held_section_stays_a_choice_whatever_programme_it_was_opened_for(wo
 def _hold_a_course_outside_the_plan() -> None:
     from core.models import Course
 
-    Course.objects.create(course_code="ZZ150", description="GENERAL TOPIC", credit_hours=3)
-    sp.hold(sp.add_section("ZZ150", "M1", (("THU", "09:00", "10:40"),)))
-    sp.add_section("ZZ150", "M2", (("THU", "13:00", "14:40"),))
-    sp.record("ZZ150", "studying")
+    Course.objects.create(course_code="COE150", description="GENERAL TOPIC", credit_hours=3)
+    sp.hold(sp.add_section("COE150", "M1", (("THU", "09:00", "10:40"),)))
+    sp.add_section("COE150", "M2", (("THU", "13:00", "14:40"),))
+    sp.record("COE150", "studying")
 
 
 def test_a_held_course_outside_the_plan_may_move_too(world):
     """The registration itself says the student takes it. No plan has to agree."""
     _hold_a_course_outside_the_plan()
     page = open_page()
-    page.save("SP211", any_section=["ZZ150"])
+    page.save("SP211", any_section=["COE150"])
     options = page.build()["alternatives"]
     assert options
-    assert all("ZZ150" in courses_of(option) for option in options)
+    assert all("COE150" in courses_of(option) for option in options)
 
 
 def test_a_fixed_section_is_the_only_one_used(world, page):
@@ -1360,7 +1360,7 @@ def test_a_first_term_student_has_no_gpa_yet():
 def test_a_course_taken_outside_the_plan_is_said_to_count_for_its_elective_row(world):
     """The recommendation knows nothing of it and offers the row again."""
     _hold_a_course_outside_the_plan()
-    assert catalogue_of(open_page().read())["SPE1"]["counted_by"] == "ZZ150"
+    assert catalogue_of(open_page().read())["SPE1"]["counted_by"] == "COE150"
 
 
 # ── the reasons, one by one ──────────────────────────────────────

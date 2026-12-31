@@ -1,9 +1,10 @@
-"""The workspace places a group's classes as the programme Excel does.
+"""The workspace places a group's classes in the timetable's lecture slots.
 
-``static/js/timetable-group-week.js`` draws a student group's week in the
-browser; ``timetable_group_sheet`` draws it in the Excel, and
-``timetable_student_groups`` finds the classes that meet at one time. Each runs
-here on the same random cases, so the two pictures of a group never differ.
+``static/js/timetable-group-week.js`` draws a student group's week in the browser.
+Its columns are the slots, for a drop takes its time from its column; the Excel's are
+the periods of the day (ADR-026, ``test_timetable_export_periods.py``). Its rules run
+here on random cases beside the same rules in Python, and its clashes beside those of
+``timetable_student_groups``, which the Excel names: there the two never differ.
 """
 
 from __future__ import annotations
@@ -13,15 +14,10 @@ import random
 import shutil
 import subprocess
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
-from openpyxl import Workbook
-from openpyxl.styles import Font
 
 from core.services.instructor_availability import to_hhmm, to_minutes
-from core.services.timetable_export import _merge_english_spans
-from core.services.timetable_group_sheet import GroupSheet
 from core.services.timetable_student_groups import GroupSection, _clashes
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -69,48 +65,22 @@ def _tables(rng: random.Random, count: int) -> list[list[dict[str, str]]]:
     ]
 
 
-def _excel_columns(
-    slots: list[dict[str, str]],
-    start: str,
-    end: str,
-    code: str,
-    labs: list[dict[str, str]] = [],  # noqa: B006 (read only)
-    regular: str = "",
-) -> list[int]:
-    """The first and last column (from 0) the Excel draws a class in. ``regular``:
-    the start of the column it belongs to, for one with its own time."""
-    sheet = GroupSheet.__new__(GroupSheet)
-    sheet.program, sheet.term_num, sheet.slots = "AI2", 2, slots
-    sheet.slot_times = [(to_minutes(slot["start"]), to_minutes(slot["end"])) for slot in slots]
-    sheet.duplicate_course_codes, sheet.meetings, sheet.teachers = set(), {}, None
-    sheet.seats, sheet.board_terms = {}, {}
-    section = SimpleNamespace(
-        id=1, course_code=code, course_number=code, course_key=code, course_name=code, section="S1"
-    )
-    placement = SimpleNamespace(
-        term_section=section,
-        term_section_id=1,
-        board=SimpleNamespace(scenario=SimpleNamespace(slot_config=slots, lab_slot_config=labs)),
-        board_id=1,
-        day="SUN",
-        start_time=start,
-        end_time=end,
-        own_start=start if regular else "",
-        regular_start=regular,
-        room="",
-    )
-    drawn = sheet._class(placement, counted=False)
-    ws = Workbook().active
-    _merge_english_spans(ws, 1, slots, [drawn], Font(size=9))
-    merged = list(ws.merged_cells.ranges)
-    if not merged:
-        return [drawn.column, drawn.column]
-    [cells] = merged
-    assert cells.min_col == 2 + drawn.column  # drawn where its merged cell starts
-    return [cells.min_col - 2, cells.max_col - 2]
+def _columns(slots: list[dict[str, str]], start: str, end: str, code: str = "CS112") -> list[int]:
+    """The first and last column (from 0) of a class: the one it shares most minutes
+    with, the earlier on a tie, else the nearest. Three hours of English cover every
+    column they meet in."""
+    opens, closes = to_minutes(start), to_minutes(end)
+    minutes = [
+        min(closes, to_minutes(slot["end"])) - max(opens, to_minutes(slot["start"]))
+        for slot in slots
+    ]
+    met = [index for index, count in enumerate(minutes) if count > 0]
+    if code == "ENG102" and closes - opens == 180 and met:
+        return [met[0], met[-1]]
+    return 2 * [minutes.index(max(minutes))]
 
 
-def test_a_class_is_in_the_same_columns_on_screen_and_in_the_excel() -> None:
+def test_a_class_is_in_the_column_it_shares_most_minutes_with() -> None:
     rng = random.Random(20261222)
     cases = [
         [slots, to_hhmm(start), to_hhmm(start + length), code]
@@ -125,7 +95,7 @@ def test_a_class_is_in_the_same_columns_on_screen_and_in_the_excel() -> None:
         " || [W.column(slots, start, end), W.column(slots, start, end)]",
         cases,
     )
-    assert screen == [_excel_columns(*case) for case in cases]
+    assert screen == [_columns(*case) for case in cases]
     # Not trivial: classes outside every column, and English over several.
     assert sum(last > first for first, last in screen) > 100
     outside = [
@@ -137,37 +107,33 @@ def test_a_class_is_in_the_same_columns_on_screen_and_in_the_excel() -> None:
 
 
 def test_a_class_with_its_own_time_stays_in_its_regular_slots_column() -> None:
-    """A lecture or a lab up to 40 minutes off its slot, on screen and in the Excel:
-    the column its regular slot is drawn in. Mutation: ask by its real time."""
+    """A lecture or a lab up to 40 minutes off its slot: the column its regular slot is
+    drawn in. Mutation: ask by its real time."""
     rng = random.Random(20261227)
     labs = [_slot(to_minutes(start), 100) for start in ("09:00", "10:45", "13:00", "14:45")]
-    cases, page = [], []
+    page, regular_columns = [], []
     for slots in _tables(rng, 300):
         for kind, length in ((slots, 75), (labs, 100)):
             regular = rng.choice(kind)["start"]
             start = to_hhmm(to_minutes(regular) + rng.choice((-40, -15, -10, -5, 5, 10, 15, 40)))
             if start in {slot["start"] for slot in kind}:
                 continue  # a column's own time: a regular class
-            end = to_hhmm(to_minutes(start) + length)
-            cases.append([slots, start, end, "CS112", labs, regular])
             regular_end = to_hhmm(to_minutes(regular) + length)
             page.append(
                 [
                     slots,
                     {
                         "start_time": start,
-                        "end_time": end,
+                        "end_time": to_hhmm(to_minutes(start) + length),
                         "regular_slot": {"start": regular, "end": regular_end},
                     },
-                    [regular, regular_end],
                 ]
             )
-    drawn = _node("([slots, p]) => W.columnOf(slots, p)", page)
-    assert [[column, column] for column in drawn] == [_excel_columns(*case) for case in cases]
-    assert drawn == _node("([slots, _p, regular]) => W.column(slots, ...regular)", page)
+            regular_columns.append(_columns(slots, regular, regular_end)[0])
+    assert _node("([slots, p]) => W.columnOf(slots, p)", page) == regular_columns
     # Not trivial: by its real time alone many would be drawn in a neighbour.
     by_time = _node("([slots, p]) => W.column(slots, p.start_time, p.end_time)", page)
-    assert sum(a != b for a, b in zip(drawn, by_time, strict=True)) > 100
+    assert sum(a != b for a, b in zip(regular_columns, by_time, strict=True)) > 100
 
 
 def test_the_same_classes_clash_on_screen_and_in_the_excel() -> None:
