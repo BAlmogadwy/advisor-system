@@ -5,22 +5,15 @@ and how each change was checked. How a change gets online is in
 [RELEASE_RUNBOOK.md](RELEASE_RUNBOOK.md); why something is the way it is, in
 [DECISIONS.md](DECISIONS.md).
 
-## Waiting for the next release
-
-### The student planner
-
-- **Over the limit of hours the page says once what follows from it** (#495). The card of the courses
-  says by how many hours the plan is over the limit; that the timetables will leave a course out stands
-  only beside "Show timetables".
-
 ## 31 December 2026
 
-"Build my timetable" on one screen is online since release **E1231** (31 December 2026, commit
-`9166cfb6`, no migration), the student's graduation page and the Excel with one column for each
-period since **D1231** (the same day, commit `fc37588d`, no migration), the sheets of teachers for
-each department since **C1231** (the same day, commit `c1960483`, no migration), the steps of the
-student planner since **B1231** (the same day, commit `e3adf98c`, no migration), all the rest since
-**A1231**.
+The planner's one sentence for a plan over the limit of hours is online since release **F1231**
+(31 December 2026, commit `a3a34ec3`, no migration), "Build my timetable" on one screen since
+**E1231** (the same day, commit `9166cfb6`, no migration), the student's graduation page and the
+Excel with one column for each period since **D1231** (the same day, commit `fc37588d`, no
+migration), the sheets of teachers for each department since **C1231** (the same day, commit
+`c1960483`, no migration), the steps of the student planner since **B1231** (the same day, commit
+`e3adf98c`, no migration), all the rest since **A1231**.
 
 ### The student's graduation page
 
@@ -65,6 +58,9 @@ student planner since **B1231** (the same day, commit `e3adf98c`, no migration),
 
 ### The student planner
 
+- **Over the limit of hours the page says once what follows from it** (#495). The card of the courses
+  says by how many hours the plan is over the limit; that the timetables will leave a course out stands
+  only beside "Show timetables".
 - **On a computer "Build my timetable" is one screen** (#493). Choosing courses and comparing
   timetables each fit the window, whatever its size: the courses, the week, the timetables, what
   changes, the graduation and the buttons are in sight together, and the page does not scroll. The
