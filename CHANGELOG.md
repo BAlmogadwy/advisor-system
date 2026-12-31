@@ -5,7 +5,12 @@ and how each change was checked. How a change gets online is in
 [RELEASE_RUNBOOK.md](RELEASE_RUNBOOK.md); why something is the way it is, in
 [DECISIONS.md](DECISIONS.md).
 
-## Waiting for the next release
+## 31 December 2026
+
+The student's graduation page and the Excel with one column for each period are online since release
+**D1231** (31 December 2026, commit `fc37588d`, no migration), the sheets of teachers for each
+department since **C1231** (the same day, commit `c1960483`, no migration), the student planner since
+**B1231** (the same day, commit `e3adf98c`, no migration), all the rest since **A1231**.
 
 ### The student's graduation page
 
@@ -29,7 +34,7 @@ and how each change was checked. How a change gets online is in
   Priority" uses the same forecast, so for 41 students other courses are named as the ones that
   bring the graduation forward.
 
-### The timetable workspace
+### The Excel export of a timetable
 
 - **The Excel shows one column for each period of the day** (#491). The sheets of teachers and rooms had
   a column for every start time. So a class at 10:45 and one at 10:50 stood in two columns, and a
@@ -41,15 +46,6 @@ and how each change was checked. How a change gets online is in
   there is an evening class. A class that was moved off its slot stands where it really is, however
   far that is. In every week pink now means one thing, two classes at the same time: no course has a
   pink colour any more. Times, rooms and teachers did not change, and the screens stay as they were.
-
-## 31 December 2026
-
-The sheets of teachers for each department are online since release **C1231** (31 December 2026, commit
-`c1960483`, no migration), the student planner since **B1231** (the same day, commit `e3adf98c`, no
-migration), all the rest since **A1231**.
-
-### The Excel export of a timetable
-
 - **The Excel export has a sheet of teachers for each department** (#487). The sheet
   "Instructors" stays as it was, with every teacher of the timetable. After it, each department has a
   sheet of its name, with its own teachers and their whole week, also the classes they give to other
