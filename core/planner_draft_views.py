@@ -181,7 +181,7 @@ def _workspace_json(
     outlook: dict[str, Any],
     names: dict[str, str],
     seats_on: date | None,
-    needs: dict[str, dict[str, str]],
+    needs: dict[str, dict[str, Any]],
     *,
     prefer_arabic_names: bool = False,
 ) -> dict[str, Any]:

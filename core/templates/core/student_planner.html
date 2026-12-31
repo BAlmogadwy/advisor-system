@@ -3,7 +3,7 @@
 
 {% block title %}{% if LANGUAGE_CODE == 'ar' %}بناء جدولي{% else %}Build my timetable{% endif %}{% endblock %}
 
-{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-student-planner.css' %}?v=7">
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-student-planner.css' %}?v=8">
 {% include "core/partials/week_files.html" %}{% endblock %}
 
 {% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}بناء جدولي{% else %}Build my timetable{% endif %}{% endblock %}
@@ -15,7 +15,7 @@
 {% block page_intro %}<p class="mb-0">{% if can_send %}{% if LANGUAGE_CODE == 'ar' %}يمكنك تجربة جداول مختلفة ثم إرسال الأنسب إلى {{ who }}. لا يتغيّر تسجيلك حتى يُجري {{ who }} التغييرات.{% else %}Try out timetables, then send the one you want to {{ who }}. Your registration stays as it is until {{ who }} makes the changes.{% endif %}{% elif over %}<span id="stpOver">{{ over }}</span>{% elif LANGUAGE_CODE == 'ar' %}يمكنك تجربة جداول مختلفة ومقارنتها قبل التسجيل. لا تغيّر هذه الصفحة تسجيلك في بوابة الجامعة.{% else %}Try out timetables and compare them before you register. Nothing on this page changes your registration in the university portal.{% endif %}</p>{% endblock %}
 
 {% block content %}
-{# `plb` brings the staff planner's course colours and its student band; everything else is stp-. #}
+{# `plb` brings the staff planner's look of a course code; everything else is stp-. #}
 <div class="plb stp" id="stpRoot" data-state="loading" data-language="{{ LANGUAGE_CODE|default:'en' }}"
      data-draft="{% url 'planner_draft_detail' draft_id %}" data-start="{% url 'student_planner_start' %}" data-who="{{ who }}"{% if later %} data-later="true"{% endif %}>
   {% csrf_token %}
@@ -23,47 +23,64 @@
   <div class="stp-notice" id="stpNotice" role="alert" hidden></div>
   <div class="stp-notice" id="stpRequest" hidden></div>
 
-  <section class="plb-sband" aria-label="{% if LANGUAGE_CODE == 'ar' %}وضعك الآن{% else %}Where you are{% endif %}"><div class="plb-sgrid" id="stpFacts"></div></section>
+  {# Where the student is in the three steps. The script marks the one on screen; a step that can be gone to is a button. #}
+  <ol class="stp-steps" id="stpSteps" aria-label="{% if LANGUAGE_CODE == 'ar' %}الخطوات{% else %}Steps{% endif %}">
+    <li><button type="button" class="stp-step" id="stpStepCourses" data-key="step:courses"><i aria-hidden="true"></i><span>{% if LANGUAGE_CODE == 'ar' %}اختيار المقررات{% else %}Choose courses{% endif %}</span></button></li>
+    <li><button type="button" class="stp-step" id="stpStepTimetables" data-key="step:timetables"><i aria-hidden="true"></i><span>{% if LANGUAGE_CODE == 'ar' %}مقارنة الجداول{% else %}Compare timetables{% endif %}</span></button></li>
+    {% if can_send %}<li><span class="stp-step" id="stpStepSend"><i aria-hidden="true"></i><span>{% if LANGUAGE_CODE == 'ar' %}الإرسال{% if to_department %} إلى القسم{% else %} إلى مرشدي{% endif %}{% elif to_department %}Send to the department{% else %}Send to my advisor{% endif %}</span></span></li>{% endif %}
+  </ol>
 
-  <section class="stp-zone" aria-labelledby="stpCoursesTitle">
-    <div class="stp-zh">
-      <h2 id="stpCoursesTitle" tabindex="-1"><span class="plb-zn" aria-hidden="true">1</span>{% if LANGUAGE_CODE == 'ar' %}المقررات{% else %}Courses{% endif %}</h2>
-      <p id="stpCoursesNote"></p>
-      <button type="button" class="btn btn-sm btn-outline-secondary stp-end" id="stpEdit" hidden>{% if LANGUAGE_CODE == 'ar' %}تغيير المقررات{% else %}Change courses{% endif %}</button>
-    </div>
-    <ul class="stp-sum" id="stpSummary" hidden></ul>
+  <div class="stp-notice" id="stpOutcome" tabindex="-1" hidden></div>
+
+  <section class="stp-zone" id="stpCourses" aria-labelledby="stpCoursesTitle">
+    <h2 class="sr-only" id="stpCoursesTitle" tabindex="-1">{% if LANGUAGE_CODE == 'ar' %}اختيار المقررات{% else %}Choose courses{% endif %}</h2>
+    <p class="stp-where" id="stpFacts"></p>
     <div class="stp-pick" id="stpPick">
       <div>
         <div class="stp-ph"><h3>{% if LANGUAGE_CODE == 'ar' %}مقررات يمكنك إضافتها{% else %}Courses you can add{% endif %}</h3><span id="stpAvailableCount"></span></div>
         <ul class="stp-list" id="stpAvailable"></ul>
         <button type="button" class="stp-fold" id="stpBlockedToggle" data-key="blocked" aria-controls="stpBlocked" aria-expanded="false" hidden></button>
         <ul class="stp-list stp-list--shut" id="stpBlocked" hidden></ul>
+        <fieldset class="stp-ask" id="stpAsk" hidden>
+          <legend>{% if LANGUAGE_CODE == 'ar' %}هل يمكن أن تتغيّر شُعبك؟{% else %}May your sections change?{% endif %}</legend>
+          <div class="stp-ways2">
+            <label class="stp-way2"><input type="radio" name="stpMode" value="keep" data-key="mode:keep" autocomplete="off"><span><b>{% if LANGUAGE_CODE == 'ar' %}إبقاء شُعبي كما هي{% else %}Keep my sections{% endif %}</b><small>{% if LANGUAGE_CODE == 'ar' %}تُضاف المقررات الجديدة حولها. جداول قليلة، وغالبًا جدول واحد.{% else %}New courses go around them. Few timetables, often only one.{% endif %}</small></span></label>
+            <label class="stp-way2"><input type="radio" name="stpMode" value="any" data-key="mode:any" autocomplete="off"><span><b>{% if LANGUAGE_CODE == 'ar' %}تجربة شُعب أخرى أيضًا{% else %}Try other sections too{% endif %}</b><small>{% if LANGUAGE_CODE == 'ar' %}جداول أكثر، وربما أيام حضور أقل. لا يتغيّر شيء في بوابة الجامعة.{% else %}More timetables, maybe fewer days on campus. Nothing changes in the university portal.{% endif %}</small></span></label>
+          </div>
+          <p class="stp-seats" id="stpAskNote" hidden></p>
+        </fieldset>
+        <button type="button" class="stp-fold stp-each" id="stpEach" data-key="each" aria-controls="stpPlan" aria-expanded="false" hidden></button>
       </div>
       <div>
-        <div class="stp-ph"><h3>{% if LANGUAGE_CODE == 'ar' %}خطتي{% else %}Your plan{% endif %} <span id="stpPlanCount"></span></h3><div id="stpHours"></div></div>
+        <div class="stp-ph"><h3>{% if LANGUAGE_CODE == 'ar' %}{% if later %}مقرراتك للفصل القادم{% else %}مقرراتك لهذا الفصل{% endif %}{% elif later %}Your courses for next term{% else %}Your courses for this term{% endif %} <span id="stpPlanCount"></span></h3><div id="stpHours"></div></div>
         <div class="stp-meter" aria-hidden="true"><i id="stpMeterHeld"></i><i id="stpMeterAdded"></i><i id="stpMeterOver"></i></div>
         <p class="stp-mline" id="stpLine"></p>
         <ul class="stp-list" id="stpPlan"></ul>
       </div>
     </div>
     <p class="stp-seats" id="stpSeats" hidden></p>
-    <div class="stp-go" id="stpGo">
-      <p id="stpGoHelp">{% if LANGUAGE_CODE == 'ar' %}للحصول على أوقات أفضل يمكن السماح بأي شعبة لمقرر في خطتك، وعندها قد تغيّر الجداول شعبته.{% else %}Want better times? Let a course take any section, and the timetables may change its section.{% endif %}</p>
-      <button type="button" class="btn btn-outline-secondary" id="stpReset" data-key="reset" hidden>{% if LANGUAGE_CODE == 'ar' %}البدء من جديد{% else %}Start again{% endif %}</button>
-      <button type="button" class="btn btn-primary" id="stpShow" data-key="show" disabled>{% if LANGUAGE_CODE == 'ar' %}عرض الجداول{% else %}Show timetables{% endif %}</button>
-    </div>
   </section>
 
-  <section class="stp-zone" aria-labelledby="stpTimetablesTitle">
-    <div class="stp-zh">
-      <h2 id="stpTimetablesTitle" tabindex="-1"><span class="plb-zn" aria-hidden="true">2</span>{% if LANGUAGE_CODE == 'ar' %}الجداول{% else %}Timetables{% endif %}</h2>
+  <section class="stp-zone" id="stpTimetables" aria-labelledby="stpTimetablesTitle">
+    <div class="stp-zh" id="stpFound" hidden>
+      <h2 id="stpTimetablesTitle" tabindex="-1">{% if LANGUAGE_CODE == 'ar' %}الجداول{% else %}Timetables{% endif %}</h2>
       <p id="stpTimetablesNote"></p>
+      <button type="button" class="btn btn-sm btn-outline-secondary stp-end" id="stpEdit">{% if LANGUAGE_CODE == 'ar' %}تغيير المقررات{% else %}Change courses{% endif %}</button>
     </div>
-    <div class="stp-notice" id="stpOutcome" hidden></div>
-    <div class="stp-opts" id="stpTabs" role="tablist" aria-label="{% if LANGUAGE_CODE == 'ar' %}الجداول{% else %}Timetables{% endif %}" hidden></div>
-    <button type="button" class="stp-more" id="stpMore" data-key="more" aria-controls="stpTabs" aria-expanded="false" hidden></button>
+    <div class="stp-cards" id="stpTabs" role="tablist" aria-label="{% if LANGUAGE_CODE == 'ar' %}الجداول{% else %}Timetables{% endif %}" hidden></div>
+    <div class="stp-under" id="stpUnder" hidden><p id="stpAlike"></p><button type="button" class="stp-link" id="stpMore" data-key="more" aria-controls="stpTabs" aria-expanded="false" hidden></button></div>
+    <div id="stpWider" hidden></div>
     <div id="stpPane"></div>
   </section>
+
+  {# The next thing to do, in sight wherever the page is scrolled to: one bar a step. #}
+  <div class="stp-bar" id="stpGo">
+    <div class="stp-bar-t"><strong id="stpGoTitle"></strong><p id="stpGoHelp"></p></div>
+    <button type="button" class="btn btn-outline-secondary" id="stpReset" data-key="reset" hidden>{% if LANGUAGE_CODE == 'ar' %}البدء من جديد{% else %}Start again{% endif %}</button>
+    <button type="button" class="btn btn-primary" id="stpAsIs" data-key="ask" hidden>{% if LANGUAGE_CODE == 'ar' %}مراجعة وإرسال{% else %}Review and send{% endif %}</button>
+    <button type="button" class="btn btn-primary" id="stpShow" data-key="show" disabled>{% if LANGUAGE_CODE == 'ar' %}عرض الجداول{% else %}Show timetables{% endif %}</button>
+  </div>
+  <div class="stp-bar" id="stpBar" hidden></div>
 
 {% if requests_on %}
 {# The last look before a timetable is sent: to the advisor, or to the department when no advisor's account can see this student. The script fills it from the timetable on screen. #}
@@ -101,5 +118,5 @@
 {% endblock %}
 
 {% block extra_js %}
-<script src="{% static 'js/page-student-planner.js' %}?v=17" defer></script>
+<script src="{% static 'js/page-student-planner.js' %}?v=18" defer></script>
 {% endblock %}

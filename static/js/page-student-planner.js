@@ -1,9 +1,12 @@
 /* page-student-planner.js — "Build my timetable".
  *
- * 1 Courses: what the student holds is already in the plan. They add courses, let a held one
- * take any section, fix a section, or ask to drop one. 2 Timetables: the weeks that fit, each
- * read against what they hold. The one they want can be sent to their advisor, who makes the
- * changes in the university portal (core/student_timetable_request_views.py).
+ * One step is on screen at a time. 1 Courses: what the student holds is there already. They add
+ * courses, may ask to drop one, and answer one question for all of them: keep my sections, or try
+ * other sections too. Who wants to can still choose the section of a single course. 2 Timetables:
+ * a card for each week that fits, saying what sets it apart, and the chosen one read against what
+ * they hold. 3 The one they want can be sent to their advisor, who makes the changes in the
+ * university portal (core/student_timetable_request_views.py). The next thing to do stands in a
+ * bar at the foot of the window.
  *
  * The server decides, this page shows. Which courses may be added, why one may not, what a
  * timetable changes and when the student would graduate all arrive with the draft
@@ -66,6 +69,7 @@
     others: counted('شعبة أخرى', 'شعبتان أخريان', 'شعب أخرى', 'شعبة أخرى'),
     seats: counted('مقعد شاغر واحد', 'مقعدان شاغران', 'مقاعد شاغرة', 'مقعدًا شاغرًا', 'مقعد شاغر'),
     days: counted('يوم واحد', 'يومان', 'أيام', 'يومًا'),
+    campus: counted('يوم حضور واحد', 'يوما حضور', 'أيام حضور', 'يوم حضور'),
     terms: ofTerm(
       counted('هذا الفصل', 'فصلان مع هذا الفصل', 'فصول مع هذا الفصل', 'فصلًا مع هذا الفصل'),
       counted('الفصل القادم', 'فصلان مع الفصل القادم', 'فصول مع الفصل القادم', 'فصلًا مع الفصل القادم'),
@@ -76,6 +80,7 @@
     sooner: counted('أبكر بفصل', 'أبكر بفصلين', 'فصول أبكر', 'فصلًا أبكر'),
     later: counted('متأخر بفصل', 'متأخر بفصلين', 'فصول تأخير', 'فصلًا تأخيرًا'),
     toAdd: counted('إضافة مقرر واحد', 'إضافة مقررين', 'مقررات مضافة', 'مقررًا مضافًا'),
+    moves: counted('تتغيّر شعبة واحدة', 'تتغيّر شعبتان', 'شعب تتغيّر', 'شعبة تتغيّر'),
     toMove: counted('تغيير شعبة واحدة', 'تغيير شعبتين', 'شعب تتغيّر', 'شعبة تتغيّر'),
     toDrop: counted('حذف مقرر واحد', 'حذف مقررين', 'مقررات محذوفة', 'مقررًا محذوفًا'),
     ways: counted('طريقة أخرى', 'طريقتان أخريان', 'طرق أخرى', 'طريقة أخرى'),
@@ -85,8 +90,6 @@
     blocked: counted('مقرر واحد لا يمكن إضافته الآن', 'مقرران لا يمكن إضافتهما الآن', 'مقررات لا يمكن إضافتها الآن', 'مقررًا لا يمكن إضافتها الآن'),
     left: (n) => (n === 0 ? 'لا ساعات متبقية' : n === 1 ? 'بقيت ساعة واحدة' : `بقيت ${counted('', 'ساعتان', 'ساعات', 'ساعة')(n)}`),
     over: (n) => `${counted('ساعة واحدة', 'ساعتان', 'ساعات', 'ساعة')(n)} فوق الحد الأعلى`,
-    all: (n) => (n === 1 ? 'المقرر' : n === 2 ? 'المقرران كلاهما' : n >= 3 && n <= 10
-      ? `المقررات ${['الثلاثة', 'الأربعة', 'الخمسة', 'الستة', 'السبعة', 'الثمانية', 'التسعة', 'العشرة'][n - 3]} كلها` : 'المقررات كلها'),
   } : {
     hours: plural('hour', 'hours'),
     courses: plural('course', 'courses'),
@@ -95,6 +98,7 @@
     others: plural('other section', 'other sections'),
     seats: plural('free seat', 'free seats'),
     days: plural('day', 'days'),
+    campus: (n) => `${N.days(n)} on campus`,
     terms: ofTerm(
       (n) => (n === 1 ? 'this term' : `${n} terms, this one included`),
       (n) => (n === 1 ? 'next term' : `${n} terms, the next one included`),
@@ -105,6 +109,7 @@
     sooner: plural('term sooner', 'terms sooner'),
     later: plural('term later', 'terms later'),
     toAdd: plural('course to add', 'courses to add'),
+    moves: plural('section changes', 'sections change'),
     toMove: plural('section change', 'section changes'),
     toDrop: plural('course to drop', 'courses to drop'),
     ways: plural('other way', 'other ways'),
@@ -114,15 +119,14 @@
     blocked: (n) => `${n} can't be added now`,
     left: (n) => (n === 0 ? 'no hours left' : `${n} ${n === 1 ? 'hour' : 'hours'} left`),
     over: (n) => `${n} ${n === 1 ? 'hour' : 'hours'} over the limit`,
-    all: (n) => (n === 1 ? 'Your course' : n === 2 ? 'Both courses' : `All ${n} courses`),
   };
 
   const T = AR ? {
-    loadFailed: 'تعذّر تحميل خطتك. يُرجى تحديث الصفحة.',
+    loadFailed: 'تعذّر تحميل مقرراتك. يُرجى تحديث الصفحة.',
     notSaved: 'لم تُحفظ تغييراتك الأخيرة بعد. تُعاد المحاولة تلقائيًا.',
     savedAgain: 'حُفظت تغييراتك.',
-    otherWindow: 'عُدّلت خطتك في نافذة أخرى. هذه أحدث نسخة منها.',
-    reread: 'أحد اختياراتك لم يعد متاحًا. يُرجى مراجعة خطتك.',
+    otherWindow: 'عُدّلت اختياراتك في نافذة أخرى. هذه أحدث نسخة منها.',
+    reread: 'أحد اختياراتك لم يعد متاحًا. يُرجى مراجعة مقرراتك.',
     expired: 'انتهت صلاحية هذه الخطة.',
     startNew: 'بدء خطة جديدة',
     signedOut: 'انتهت جلستك. يُرجى تسجيل الدخول من جديد.',
@@ -130,43 +134,36 @@
     building: 'جارٍ إعداد الجداول…',
     buildFailed: 'تعذّر إعداد الجداول. يُرجى المحاولة مرة أخرى.',
     tooMany: 'طُلبت جداول كثيرة في وقت قصير. يمكن المحاولة بعد {n}.',
-    addedToPlan: 'أُضيف {c} إلى خطتك.',
-    removedFromPlan: 'أُزيل {c} من خطتك.',
-    dropAsked: 'أُضيف طلب حذف {c} إلى خطتك.',
-    dropUndone: 'يبقى {c} في خطتك.',
+    addedToPlan: 'أُضيف {c} إلى مقرراتك.',
+    removedFromPlan: 'أُزيل {c} من مقرراتك.',
+    dropAsked: 'أُضيف طلب حذف {c}.',
+    dropUndone: 'يبقى {c} ضمن مقرراتك.',
     sectionSet: 'شعبة {c}: {s}.',
-    planReset: ofTerm('عادت خطتك إلى مقرراتك كما هي الآن.', 'عادت خطتك إلى مقرراتك للفصل القادم.'),
+    modeSet: { keep: 'تبقى شُعبك كما هي.', any: 'يمكن أن تتغيّر شُعبك.' },
+    planReset: ofTerm('عادت القائمة إلى مقرراتك كما هي الآن.', 'عادت القائمة إلى مقرراتك للفصل القادم.'),
 
-    progress: 'التقدّم',
-    gpa: 'المعدل التراكمي {v}',
-    noGpa: 'لا معدل تراكمي بعد',
-    ofPlan: ' من ',
-    registeredNow: ofTerm('المسجّل الآن', 'المسجّل للفصل القادم'),
-    expectedNow: ofTerm('المتوقع هذا الفصل', 'المتوقع للفصل القادم'),
-    noneHeld: 'لا مقررات مسجّلة بعد',
-    canAdd: 'يمكنك إضافة',
-    limitIs: 'الحد الأعلى {n} ساعة',
-    limitPassed: 'لديك {h}، والحد الأعلى {n} ساعة',
-    summerLimit: 'لا حد محدد هنا للفصل الصيفي',
+    where: {
+      REGISTERED: ofTerm('المسجّل الآن: {n}.', 'المسجّل للفصل القادم: {n}.'),
+      EXPECTED_PLAN: ofTerm(
+        'المقررات المتوقعة لك هذا الفصل ({n}) موجودة في قائمتك، وهي ليست تسجيلًا.',
+        'المقررات المتوقعة لك في الفصل القادم ({n}) موجودة في قائمتك، وهي ليست تسجيلًا.',
+      ),
+      EMPTY: ofTerm(
+        'لا مقررات مسجّلة لك هذا الفصل. يمكن إضافة المقررات المناسبة.',
+        'لا مقررات مسجّلة لك للفصل القادم بعد. يمكن إضافة المقررات المناسبة.',
+      ),
+    },
+    canAdd: 'المتاح للإضافة: {n}.',
+    atLimit: 'اكتملت ساعاتك، والحد الأعلى {n} ساعة.',
+    limitPassed: 'ساعاتك فوق الحد الأعلى، وهو {n} ساعة.',
+    summerLimit: 'لا حد محدد هنا لساعات الفصل الصيفي.',
+    noPlan: 'خطتك الدراسية غير متوفرة لدينا.',
     graduateHeld: 'التخرّج حسب المسجّل',
     graduateExpected: 'التخرّج حسب المتوقع',
+    whereHeld: 'التخرّج حسب المسجّل: {term}.',
+    whereExpected: 'التخرّج حسب المتوقع: {term}.',
+    registeredNow: ofTerm('المسجّل الآن', 'المسجّل للفصل القادم'),
     termYear: 'الفصل {t}، {y}',
-    noForecast: 'لا تقدير لخطتك بعد',
-    forecastLater: 'يظهر مع كل جدول',
-    noPlan: 'خطتك الدراسية غير متوفرة لدينا',
-
-    noteRegistered: ofTerm(
-      'مقرراتك المسجّلة موجودة في خطتك، ويمكنك إضافة غيرها.',
-      'مقرراتك المسجّلة للفصل القادم موجودة في خطتك، ويمكنك إضافة غيرها.',
-    ),
-    noteExpected: ofTerm(
-      'المقررات المتوقعة لك هذا الفصل موجودة في خطتك، وهي ليست تسجيلًا.',
-      'المقررات المتوقعة لك في الفصل القادم موجودة في خطتك، وهي ليست تسجيلًا.',
-    ),
-    noteEmpty: ofTerm(
-      'لا مقررات مسجّلة لك هذا الفصل. يمكن إضافة المقررات المناسبة.',
-      'لا مقررات مسجّلة لك للفصل القادم بعد. يمكن إضافة المقررات المناسبة.',
-    ),
     nothingToAdd: ofTerm('لا مقررات أخرى يمكن إضافتها هذا الفصل.', 'لا مقررات أخرى يمكن إضافتها للفصل القادم.'),
     add: 'إضافة',
     addLabel: 'إضافة {c}',
@@ -193,6 +190,9 @@
     overAdvice: 'ستترك الجداول أحد المقررات.',
     fullAlready: 'الحد الأعلى {n} ساعة، ويمكن استبدال مقررات ضمن ساعاتك الحالية.',
     new: 'جديد',
+    askSeat: 'طلب مقعد',
+    addAnyway: 'إضافته مع ذلك',
+    mayChange: 'قد تتغيّر',
     registeredIn: 'مسجّل في {s}',
     registered: 'مسجّل',
     expectedIn: 'متوقع في {s}',
@@ -213,23 +213,38 @@
     sectionOf: 'شعبة {c}',
     oneSection: 'شعبة {s}',
     onlySection: 'الشعبة الوحيدة',
-    planEmpty: 'خطتك بلا مقررات. يمكن إضافة مقرر من القائمة.',
-    drop: 'حذف',
+    planEmpty: 'لا مقررات هنا بعد. يمكن إضافة مقرر من القائمة.',
 
-    weekRegistered: 'هذا أسبوعك المسجّل. بعد إضافة مقرر يعرض زر «عرض الجداول» الجداول المناسبة.',
-    weekExpected: 'هذا أسبوعك المتوقع، وهو ليس تسجيلًا. بعد إضافة مقرر يعرض زر «عرض الجداول» الجداول المناسبة.',
-    weekEmpty: 'بعد إضافة مقرر يعرض زر «عرض الجداول» الجداول المناسبة.',
-    weekReady: 'يعرض زر «عرض الجداول» الجداول المناسبة لمقرراتك.',
+    askEach: 'اخترت الشعب لكل مقرر على حدة. اختيار أحد هذين يجعلها كلها سواء.',
+    each: 'اختيار الشعبة لمقرر بعينه',
+    eachShut: 'إخفاء اختيار الشعب',
+    seeWeek: { REGISTERED: 'عرض أسبوعي المسجّل', EXPECTED_PLAN: 'عرض أسبوعي المتوقع' },
+    startWith: 'تظهر الجداول بعد إضافة مقرر.',
+    startWithEither: 'تظهر الجداول بعد إضافة مقرر أو السماح بتغيير شُعبك.',
+    mayChangeAll: 'قد تتغيّر شُعبك',
+    chosenEach: 'شعب مختارة لكل مقرر على حدة',
+
     pickOne: 'الضغط على أي جدول يعرض أسبوعه.',
     stale: 'تغيّر تسجيلك بعد إعداد هذه الجداول. يمكن عرضها من جديد.',
     without: 'بدون {c}',
     someOf: '{n} من {all} مقررات',
     suggested: 'المقترح',
+    fewestDays: 'أقل أيام حضور',
+    fewestChanges: 'أقل تغيير',
+    earliestEnd: 'أبكر انتهاء',
+    comeOn: 'الحضور: {days}.',
+    lastEnds: 'آخر محاضرة تنتهي {t}',
+    sectionsStay: 'تبقى شُعبك كما هي',
+    inEvery: 'في كل جدول:',
+    wider: 'قد تناسبك جداول أكثر إذا أمكن أن تتغيّر شُعبك.',
+    widerNone: 'قد يوجد جدول مناسب إذا أمكن أن تتغيّر شُعبك.',
+    widerGo: 'تجربة شُعب أخرى أيضًا',
+    seeIt: 'عرض الأسبوع',
     expectedWeek: 'الجدول المتوقع',
-    doneBy: 'ينتهي {t}',
     onlineOnly: 'عن بُعد فقط',
     noTimes: 'بلا مواعيد',
     graduate: 'التخرّج: {term}',
+    graduateIn: 'التخرّج: {term}',
     noChange: 'بلا تغيير',
     fewer: 'عرض أقل',
     yourWeek: 'أسبوعك',
@@ -269,14 +284,14 @@
       choice: 'يمكن إدراجه أيضًا، وهذا جدول أخف',
     },
     nothingFits: 'لا يوجد جدول يناسب هذه الاختيارات.',
-    onlyThisFits: 'لا يوجد جدول آخر يناسب هذه الاختيارات. يمكن السماح بأي شعبة لمقرر آخر، أو إضافة مقرر.',
+    onlyThisFits: 'لا يوجد جدول آخر يناسب هذه الاختيارات. يمكن السماح بتغيير شُعب أخرى، أو إضافة مقرر.',
     inNone: 'لا يدخل {c} في أي جدول:',
     whyNone: {
       limit: 'اكتملت ساعاتك. يمكن طلب حذف مقرر لإفساح المجال.',
       clash: 'كل شعبه تتعارض مع مقرر يحتفظ بشعبته.',
       clashPinned: 'الشعبة المحددة له تتعارض مع مقرر يحتفظ بشعبته.',
       no_section: ofTerm('لا شعب له هذا الفصل.', 'لا شعب له في الفصل القادم.'),
-      full: 'الشعب التي تناسب خطتك ممتلئة.',
+      full: 'الشعب التي تناسب مقرراتك ممتلئة.',
       fullAll: 'كل شعبه ممتلئة.',
       fullOnly: 'شعبته الوحيدة ممتلئة.',
       seat_again: 'أصبح في إحدى شعبه مقعد شاغر بعد إعداد هذه الجداول.',
@@ -318,10 +333,6 @@
     waitTerm: 'انتظار',
     runLabel: '{row}: {hours} ساعة في الفصول المتتالية.',
 
-    fits: '{name} بلا تعارض',
-    fitsSome: '{n} بلا تعارض',
-    fitsOne: 'مقرر واحد بلا تعارض',
-    holds: 'في هذا الجدول {n}',
     copy: 'نسخ القائمة',
     copied: 'نُسخت القائمة. نسخها لا يسجّل أي مقرر.',
     copyFailed: 'تعذّر النسخ تلقائيًا. يمكن تحديد النص أدناه ونسخه.',
@@ -337,7 +348,8 @@
     heldBarNote: 'يمكن اختيار جدول آخر وإرساله إلى {who}.',
     expectedBar: 'هذا الجدول متوقع وليس مسجّلًا',
     expectedBarNote: 'إذا كان مناسبًا لك فيمكن أن يسجّله {who} كما هو.',
-    notWith: 'لا يمكن إرساله وفيه {c}: {why}. يمكن حذفه من خطتك.',
+    notWith: 'لا يمكن إرساله وفيه {c}: {why}. يمكن إزالته من مقرراتك.',
+    notAsItIs: 'لا يمكن إرساله كما هو، والسبب مذكور فوق الأسبوع.',
     requestNo: 'الطلب {r}.',
     seeRequest: 'عرض الطلب',
     oneAtATime: 'يمكن إرسال جدول آخر بعد انتهاء هذا الطلب.',
@@ -358,11 +370,11 @@
     sendFailed: 'تعذّر الإرسال. يُرجى المحاولة مرة أخرى.',
     sendTooMany: 'محاولات كثيرة في وقت قصير. يمكن المحاولة بعد {n}.',
   } : {
-    loadFailed: 'Your plan could not be loaded. Please refresh the page.',
+    loadFailed: 'Your courses could not be loaded. Please refresh the page.',
     notSaved: 'Your last changes are not saved yet. Trying again.',
     savedAgain: 'Your changes are saved.',
-    otherWindow: 'Your plan was changed in another window. This is the latest one.',
-    reread: 'One of your choices is no longer open. Please check your plan.',
+    otherWindow: 'Your choices were changed in another window. These are the latest ones.',
+    reread: 'One of your choices is no longer open. Please check your courses.',
     expired: 'This plan has expired.',
     startNew: 'Start a new one',
     signedOut: 'Your session has ended. Please sign in again.',
@@ -370,43 +382,36 @@
     building: 'Making your timetables…',
     buildFailed: 'The timetables could not be made. Please try again.',
     tooMany: 'You have asked for many timetables in a short time. Please try again in {n}.',
-    addedToPlan: '{c} is in your plan.',
-    removedFromPlan: '{c} is no longer in your plan.',
+    addedToPlan: '{c} is among your courses.',
+    removedFromPlan: '{c} is no longer among your courses.',
     dropAsked: 'You ask to drop {c}.',
-    dropUndone: '{c} stays in your plan.',
+    dropUndone: '{c} stays among your courses.',
     sectionSet: 'Section of {c}: {s}.',
-    planReset: ofTerm('Your plan is back to the courses you have now.', 'Your plan is back to your courses for next term.'),
+    modeSet: { keep: 'Your sections stay as they are.', any: 'Your sections may change.' },
+    planReset: ofTerm('The list is back to the courses you have now.', 'The list is back to your courses for next term.'),
 
-    progress: 'Progress',
-    gpa: 'GPA {v}',
-    noGpa: 'no GPA yet',
-    ofPlan: ' / ',
-    registeredNow: ofTerm('Registered now', 'Registered for next term'),
-    expectedNow: ofTerm('Expected this term', 'Expected next term'),
-    noneHeld: 'no registered courses yet',
-    canAdd: 'You can still add',
-    limitIs: 'the limit is {n}',
-    limitPassed: 'you have {h}, the limit is {n}',
-    summerLimit: 'no summer limit is set here',
+    where: {
+      REGISTERED: ofTerm('You are registered in {n}.', 'You are registered in {n} for next term.'),
+      EXPECTED_PLAN: ofTerm(
+        'The courses expected for you this term ({n}) are in your list. They are not a registration.',
+        'The courses expected for you next term ({n}) are in your list. They are not a registration.',
+      ),
+      EMPTY: ofTerm(
+        'You have no registered courses this term. Add the courses you want.',
+        'You have no registered courses for next term yet. Add the courses you want.',
+      ),
+    },
+    canAdd: 'You can still add {n}.',
+    atLimit: 'Your hours are full: the limit is {n}.',
+    limitPassed: 'You are over the limit of {n} hours.',
+    summerLimit: 'No limit is set here for the hours of a summer term.',
+    noPlan: 'Your study plan is not on file.',
     graduateHeld: 'You graduate, as registered',
     graduateExpected: 'You graduate, as expected',
+    whereHeld: 'As registered, you graduate in {term}.',
+    whereExpected: 'As expected, you graduate in {term}.',
+    registeredNow: ofTerm('Registered now', 'Registered for next term'),
     termYear: 'Term {t}, {y}',
-    noForecast: 'no estimate for your plan yet',
-    forecastLater: 'each timetable shows it',
-    noPlan: 'your study plan is not on file',
-
-    noteRegistered: ofTerm(
-      'Your registered courses are already in your plan. Add what you want beside them.',
-      'The courses you registered for next term are already in your plan. Add what you want beside them.',
-    ),
-    noteExpected: ofTerm(
-      'The courses expected for you this term are already in your plan. They are not a registration.',
-      'The courses expected for you next term are already in your plan. They are not a registration.',
-    ),
-    noteEmpty: ofTerm(
-      'You have no registered courses this term. Add the courses you want.',
-      'You have no registered courses for next term yet. Add the courses you want.',
-    ),
     nothingToAdd: ofTerm('There is nothing more to add this term.', 'There is nothing more to add for next term.'),
     add: 'Add',
     addLabel: 'Add {c}',
@@ -433,6 +438,9 @@
     overAdvice: 'The timetables will leave a course out.',
     fullAlready: 'The limit is {n}. You can still exchange courses within the hours you have.',
     new: 'New',
+    askSeat: 'Ask for a seat',
+    addAnyway: 'Add it anyway',
+    mayChange: 'may change',
     registeredIn: 'Registered in {s}',
     registered: 'Registered',
     expectedIn: 'Expected in {s}',
@@ -453,23 +461,38 @@
     sectionOf: 'Section of {c}',
     oneSection: 'Section {s}',
     onlySection: 'The only section',
-    planEmpty: 'Your plan has no courses. Add one from the list.',
-    drop: 'drop',
+    planEmpty: 'There are no courses here yet. Add one from the list.',
 
-    weekRegistered: 'This is your registered week. Add a course and press Show timetables to see the weeks that fit.',
-    weekExpected: 'This is the week expected for you, not a registration. Add a course and press Show timetables to see the weeks that fit.',
-    weekEmpty: 'Add a course and press Show timetables to see the weeks that fit.',
-    weekReady: 'Press Show timetables to see the weeks that fit your courses.',
+    askEach: 'You chose sections course by course. Pick one of these to set them all alike.',
+    each: 'Choose the section of one course',
+    eachShut: 'Hide the section choices',
+    seeWeek: { REGISTERED: 'See my registered week', EXPECTED_PLAN: 'See my expected week' },
+    startWith: 'Add a course to see timetables.',
+    startWithEither: 'Add a course, or let your sections change, to see timetables.',
+    mayChangeAll: 'your sections may change',
+    chosenEach: 'sections chosen course by course',
+
     pickOne: 'Pick one to see its week.',
     stale: 'Your registration changed after these timetables were made. Show them again.',
     without: 'Without {c}',
     someOf: '{n} of {all} courses',
     suggested: 'Suggested',
+    fewestDays: 'Fewest days',
+    fewestChanges: 'Fewest changes',
+    earliestEnd: 'Earliest finish',
+    comeOn: 'On campus: {days}.',
+    lastEnds: 'Last class ends {t}',
+    sectionsStay: 'Your sections stay',
+    inEvery: 'In every timetable:',
+    wider: 'More timetables may fit if your sections can change.',
+    widerNone: 'A timetable may fit if your sections can change.',
+    widerGo: 'Try other sections too',
+    seeIt: 'See the week',
     expectedWeek: 'Expected timetable',
-    doneBy: 'done by {t}',
-    onlineOnly: 'online only',
-    noTimes: 'no class times',
-    graduate: 'Graduate {term}',
+    onlineOnly: 'Online only',
+    noTimes: 'No class times',
+    graduate: 'graduating {term}',
+    graduateIn: 'Graduating {term}',
     noChange: 'no change',
     fewer: 'Show fewer',
     yourWeek: 'Your week',
@@ -509,14 +532,14 @@
       choice: 'it also fits; this is the lighter week',
     },
     nothingFits: 'No timetable fits these choices.',
-    onlyThisFits: 'No other timetable fits these choices. Let another course take any section, or add a course.',
+    onlyThisFits: 'No other timetable fits these choices. Let more of your sections change, or add a course.',
     inNone: '{c} is in no timetable:',
     whyNone: {
       limit: 'your hours are used up. Ask to drop a course to make room.',
       clash: 'every section clashes with a course that keeps its section.',
       clashPinned: 'the section you chose clashes with a course that keeps its section.',
       no_section: ofTerm('it has no section this term.', 'it has no section next term.'),
-      full: 'every section that fits your plan is full.',
+      full: 'every section that fits your courses is full.',
       fullAll: 'every section is full.',
       fullOnly: 'its only section is full.',
       seat_again: 'one of its sections has a free seat since these timetables were made.',
@@ -558,10 +581,6 @@
     waitTerm: 'wait',
     runLabel: '{row}: {hours} hours, term by term.',
 
-    fits: '{name} fit, with no clash',
-    fitsSome: '{n} fit, with no clash',
-    fitsOne: '1 course fits, with no clash',
-    holds: '{n} in this timetable',
     copy: 'Copy the list',
     copied: 'The list is copied. Copying it registers nothing.',
     copyFailed: 'It could not be copied. Select the text below and copy it.',
@@ -577,7 +596,8 @@
     heldBarNote: 'Pick another timetable to send it to {who}.',
     expectedBar: 'This timetable is expected, not registered',
     expectedBarNote: 'If it suits you, {who} can register it as it is.',
-    notWith: 'It cannot be sent with {c} in it: {why}. You can take it out of your plan.',
+    notWith: 'It cannot be sent with {c} in it: {why}. You can remove it from your courses.',
+    notAsItIs: 'It cannot be sent as it is. The reason stands above the week.',
     requestNo: 'Request {r}.',
     seeRequest: 'See the request',
     oneAtATime: 'Another timetable can be sent when this request is finished.',
@@ -625,6 +645,8 @@
     added: [],
     pins: {},
     choice: {},
+    // What a course to be dropped was to do before, for a drop that is taken back.
+    before: {},
     // The course the last change of section was tried for: the timetables with it come first.
     triedFor: '',
     edits: 0,
@@ -635,7 +657,10 @@
     troubled: false,
     busy: false,
     ended: false,
+    // Whether the timetables are on screen, if there are any; otherwise the courses are.
     folded: false,
+    // Whether the student asked to choose the section of a single course.
+    each: false,
     tab: 0,
     allTabs: false,
     showBlocked: false,
@@ -670,6 +695,20 @@
     const adds = S.added.some(canPlace);
     return (adds || moves) && (adds || stays);
   }
+  /* The step on screen: the courses, or the timetables made for them. */
+  const comparing = () => S.folded && options().length > 0;
+  /* The held courses that could be in another section, unless they are to be dropped. */
+  const movable = () => plan().held.map((row) => row.course_code)
+    .filter((code) => choiceOf(code) !== 'drop' && sectionChoices(code).length);
+  /* The one answer for all of them: "keep", "any", or "each" where they differ. */
+  function mode() {
+    const how = new Set(movable().map(choiceOf));
+    if (!how.size) return '';
+    return how.size > 1 || how.has('pin') ? 'each' : [...how][0];
+  }
+  /* The choosers are out of the way until one is asked for or says something the question does not. */
+  const eachForced = () => mode() === 'each' || S.added.some(pinOf);
+  const eachShown = () => S.each || eachForced();
   const untouched = () => !S.added.length && plan().held.every((row) => choiceOf(row.course_code) === 'keep');
 
   /* The choices as the server read them. */
@@ -678,6 +717,8 @@
     const asked = new Set([...added, ...refused].map((row) => row.course_code));
     S.added = S.data.draft.requested.map((row) => row.course_code).filter((code) => asked.has(code));
     S.choice = Object.fromEntries(held.map((row) => [row.course_code, row.choice]));
+    // Of a drop made elsewhere nothing is known.
+    for (const code of Object.keys(S.before)) if (S.choice[code] !== 'drop') delete S.before[code];
     S.pins = Object.fromEntries([...held, ...added].filter((row) => row.fixed_section_id)
       .map((row) => [row.course_code, row.fixed_section_id]));
   }
@@ -888,9 +929,13 @@
     S.folded = options().length > 0;
     render();
     announce(options().length ? N.fit(options().length) : outcome());
-    const heading = $('stpTimetablesTitle');
-    heading.focus({ preventScroll: true });
-    heading.scrollIntoView({ block: 'start', behavior: calm() ? 'auto' : 'smooth' });
+    toTop(options().length ? 'stpTimetablesTitle' : 'stpOutcome');
+  }
+
+  /* A step begins at its top, and the keyboard with it. */
+  function toTop(id) {
+    $(id).focus({ preventScroll: true });
+    $('stpSteps').scrollIntoView({ block: 'start', behavior: calm() ? 'auto' : 'smooth' });
   }
 
   const calm = () => Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -969,13 +1014,14 @@
   }
 
   /* The way to the page of a course with no seat left, where the student says that they need it. */
-  function needLink(code) {
+  function needLink(code, className = 'stp-need', words = '') {
     const need = (space().needs || {})[code];
     if (!need) return null;
-    const link = el('a', 'stp-need', need.label);
+    const label = words || need.label;
+    const link = el('a', className, label);
     link.href = need.url;
     // The same words stand beside other courses.
-    link.setAttribute('aria-label', `${need.label}: ${code} ${nameOf(code)}`.trim());
+    link.setAttribute('aria-label', `${label}: ${code} ${nameOf(code)}`.trim());
     return link;
   }
 
@@ -1000,42 +1046,47 @@
   const hoursOf = (n) => (plan().limit && plan().cap === plan().limit
     ? [say(T.ofLimit, { n, limit: plan().limit }), ` ${T.hourWord}`] : N.hours(n));
 
-  // ── the band ───────────────────────────────────────────────────────────
+  // ── the steps ──────────────────────────────────────────────────────────
 
-  function fact(label, value, note, bar) {
-    return el('div', 'plb-sf', el('span', 'plb-mic', label), el('div', 'plb-big', value), bar, el('div', 'plb-smeta', note));
+  function renderSteps() {
+    const two = comparing();
+    const show = (node, now, done, number) => {
+      node.dataset.is = now ? 'now' : done ? 'done' : 'next';
+      if (now) node.setAttribute('aria-current', 'step'); else node.removeAttribute('aria-current');
+      fill(node.querySelector('i'), done ? icon('check', 14, 3) : number);
+    };
+    show($('stpStepCourses'), !two, two, '1');
+    show($('stpStepTimetables'), two, false, '2');
+    $('stpStepTimetables').disabled = !options().length;
+    if ($('stpStepSend')) show($('stpStepSend'), false, false, '3');
+    $('stpCourses').hidden = two;
+    $('stpGo').hidden = two;
+    $('stpFound').hidden = !two;
   }
 
-  /* "10 hours", the figure large and the word small. Arabic says one and two in words. */
-  function bigHours(n) {
-    const words = N.hours(n);
-    if (!words.startsWith(`${n} `)) return words;
-    return [String(n), ' ', el('span', 'plb-big-u', words.slice(String(n).length + 1))];
+  function goTo(timetables) {
+    if (S.busy || timetables === comparing()) return;
+    S.folded = timetables;
+    S.open = '';
+    render();
+    toTop(timetables ? 'stpTimetablesTitle' : 'stpCoursesTitle');
   }
 
-  function renderBand() {
+  /* Where the student stands before anything is changed, in a line or two. */
+  function renderWhere() {
     const { progress, graduation } = space();
-    const { held, limit, held_hours: hours } = plan();
-    const band = [];
-    if (progress) {
-      const share = Math.min(100, (progress.done / progress.total) * 100);
-      const bar = el('div', 'plb-bar', el('i', ''));
-      bar.setAttribute('aria-hidden', 'true');
-      bar.firstChild.style.width = `${share.toFixed(1)}%`;
-      const figures = AR ? [`${progress.done}${T.ofPlan}${progress.total}`] : ltr(`${progress.done}${T.ofPlan}${progress.total}`);
-      band.push(fact(T.progress, [figures, ' ', el('span', 'plb-big-u', T.hourWord)],
-        progress.gpa ? say(T.gpa, { v: ltr(progress.gpa.toFixed(2)) }) : T.noGpa, bar));
-    } else band.push(fact(T.progress, '—', T.noPlan));
-    band.push(fact(kind() === 'EXPECTED_PLAN' ? T.expectedNow : T.registeredNow, bigHours(hours),
-      held.length ? N.courses(held.length) : T.noneHeld));
-    if (limit) {
-      band.push(fact(T.canAdd, bigHours(Math.max(0, limit - hours)),
-        hours > limit ? say(T.limitPassed, { h: hours, n: limit }) : say(T.limitIs, { n: limit })));
-    } else band.push(fact(T.canAdd, '—', T.summerLimit));
-    band.push(fact(kind() === 'EXPECTED_PLAN' ? T.graduateExpected : T.graduateHeld,
-      graduation ? termName(graduation.academic_year, graduation.term) : '—',
-      graduation ? N.terms(graduation.terms) : (held.length ? T.noForecast : T.forecastLater)));
-    fill($('stpFacts'), band);
+    const { limit, held_hours: hours } = plan();
+    const strong = (words) => el('b', '', words);
+    const lines = [say(T.where[kind()], { n: strong(N.hours(hours)) })];
+    if (!limit) lines.push(T.summerLimit);
+    else if (hours > limit) lines.push(say(T.limitPassed, { n: limit }));
+    else lines.push(hours === limit ? say(T.atLimit, { n: limit }) : say(T.canAdd, { n: strong(N.hours(limit - hours)) }));
+    if (graduation) {
+      lines.push(say(kind() === 'EXPECTED_PLAN' ? T.whereExpected : T.whereHeld,
+        { term: strong(termName(graduation.academic_year, graduation.term)) }));
+    }
+    if (!progress) lines.push(T.noPlan);
+    fill($('stpFacts'), lines.flatMap((line, i) => (i ? [' ', line] : [line])));
   }
 
   // ── 1 courses ──────────────────────────────────────────────────────────
@@ -1058,7 +1109,9 @@
   function renderAvailable() {
     const known = new Set([...plan().held.map((course) => course.course_code), ...S.added]);
     const others = space().catalog.filter((course) => !known.has(course.course_code) && !course.passed);
-    const open = others.filter((course) => course.status === 'ready' && !course.studying);
+    const ready = others.filter((course) => course.status === 'ready' && !course.studying);
+    // What has a seat comes first: a course without one is in no timetable of its own accord.
+    const open = [...ready.filter((course) => !everyFull(course.sections)), ...ready.filter((course) => everyFull(course.sections))];
     const shut = others.filter((course) => !open.includes(course));
     $('stpAvailableCount').textContent = open.length ? N.courses(open.length) : '';
     fill($('stpAvailable'), open.map((course) => {
@@ -1068,9 +1121,16 @@
       if (course.waiting_terms) place = tag('warn', say(T.waiting, { n: N.delay(course.waiting_terms) }));
       else if (course.recommended) place = tag('ok', T.next);
       const tags = [place, course.counted_by ? tag('', say(T.countedBy, { c: ltr(course.counted_by) })) : null];
-      return row(code, false, course.course_name, [el('span', '', sectionsNote(course)), tags, needLink(code)],
-        button('stp-add', `add:${code}`, [icon('plus', 15, 2.2), T.add], () => add(code),
-          say(T.addLabel, { c: `${code} ${course.course_name}` })));
+      const adding = (className, words, label) => button(className, `add:${code}`, words, () => add(code), label);
+      const need = (space().needs || {})[code];
+      // Added, a course with no seat left ends in "no timetable fits", unless a full section is
+      // then chosen. To ask for a seat comes first; to add it all the same stays possible.
+      const full = need && everyFull(course.sections);
+      return row(code, false, course.course_name, [
+        el('span', '', sectionsNote(course)), tags,
+        full && need.said ? needLink(code) : null,
+        full ? adding('stp-any', T.addAnyway, `${T.addAnyway}: ${code} ${course.course_name}`) : null,
+      ], full ? (need.said ? null : needLink(code, 'stp-add stp-seat', T.askSeat)) : adding('stp-add', [icon('plus', 15, 2.2), T.add], say(T.addLabel, { c: `${code} ${course.course_name}` })));
     }));
     if (!open.length) $('stpAvailable').append(el('li', 'stp-none', T.nothingToAdd));
 
@@ -1200,10 +1260,11 @@
       el('span', '', N.hours(held.credits)),
       tag('', icon('lock', 11, 2.4), el('span', '', held.section ? say(words[0], { s: ltr(held.section) }) : words[1])),
       placeOf(code),
+      choiceOf(code) === 'any' && !eachShown() ? tag('new', icon('swap', 12, 2.2), el('span', '', T.mayChange)) : null,
       problem ? tag('warn', icon('warn', 12, 2.2), el('span', '', problem)) : null,
       needLink(code),
     ], [
-      chooser(code),
+      eachShown() ? chooser(code) : null,
       button('stp-x', `drop:${code}`, icon('x', 16), () => drop(code), say(T.dropLabel, { c: `${code} ${nameOf(code)}` })),
     ]);
   }
@@ -1224,7 +1285,7 @@
       warning ? tag('warn', icon('warn', 12, 2.2), el('span', '', warning)) : null,
       needLink(code),
     ], [
-      problem ? null : chooser(code),
+      problem || !eachShown() ? null : chooser(code),
       button('stp-x', `remove:${code}`, icon('x', 16), () => remove(code), say(T.removeLabel, { c: `${code} ${course.course_name}` })),
     ]);
   }
@@ -1270,6 +1331,22 @@
     renderActions();
   }
 
+  /* What the timetables would be made for, or what is missing before there are any. */
+  function goHelp() {
+    const { cap } = plan();
+    const sum = totals();
+    if (cap && sum.total > cap) return [N.over(sum.total - cap), '. ', T.overAdvice];
+    if (!hasRequest()) return asIsOffered() ? say(T.expectedBarNote, { who: WHO }) : movable().length ? T.startWithEither : T.startWith;
+    const adds = S.added.filter(canPlace).length;
+    const drops = plan().held.filter((row) => choiceOf(row.course_code) === 'drop').length;
+    return facts([
+      adds ? N.toAdd(adds) : null,
+      drops ? N.toDrop(drops) : null,
+      mode() === 'any' ? T.mayChangeAll : eachForced() ? T.chosenEach : null,
+    ].filter(Boolean));
+  }
+
+  /* The bar under the courses. */
   function renderActions() {
     const show = $('stpShow');
     show.textContent = S.busy ? T.building : SHOW;
@@ -1279,43 +1356,57 @@
     show.setAttribute('aria-busy', String(S.busy));
     $('stpReset').hidden = untouched();
     $('stpReset').disabled = S.busy || S.ended;
+    // An expected week can be asked for as it is: until something is changed, that is the next thing.
+    const asIs = asIsOffered();
+    $('stpAsIs').hidden = !asIs;
+    $('stpAsIs').setAttribute('aria-disabled', String(S.busy));
+    show.hidden = asIs && !hasRequest();
+    fill($('stpGoTitle'), asIs ? T.expectedBar : [N.courses(planCourses().length), ' · ', hoursOf(totals().total)]);
+    fill($('stpGoHelp'), S.busy && asIs ? T.building : goHelp());
   }
 
-  /* After the timetables are shown the courses take one line. */
-  function renderSummary() {
-    const total = totals().total;
-    const chip = (code, how, locked, gone) => {
-      const node = el('li', 'stp-chip', swatch(code), el('b', '', ltr(code)), locked ? icon('lock', 12, 2.2) : null, el('span', '', how));
-      if (gone) node.dataset.dropped = 'true';
-      return node;
-    };
-    const only = (code) => say(T.only, { s: ltr(sectionLabel(code, pinOf(code)) || '—') });
-    fill($('stpSummary'),
-      S.added.filter(canPlace).map((code) => chip(code, pinOf(code) ? only(code) : T.any)),
-      plan().held.map(({ course_code: code, section }) => {
-        const how = choiceOf(code);
-        if (how === 'drop') return chip(code, T.drop, false, true);
-        if (how === 'any') return chip(code, T.any);
-        if (how === 'pin') return chip(code, only(code));
-        return chip(code, section ? say(T.keep, { s: ltr(section) }) : T.keepAsIs, true);
-      }),
-    );
-    return [N.courses(planCourses().length), ' · ', hoursOf(total)];
+  /* One question for all the registered courses, and a way to answer it for one of them. */
+  function renderAsk() {
+    const how = mode();
+    $('stpAsk').hidden = !how;
+    for (const radio of $('stpAsk').querySelectorAll('input')) radio.checked = radio.value === how;
+    $('stpAskNote').hidden = how !== 'each';
+    $('stpAskNote').textContent = T.askEach;
+    const each = $('stpEach');
+    each.hidden = eachForced() || !planCourses().some((code) => sectionChoices(code).length);
+    each.setAttribute('aria-expanded', String(S.each));
+    fill(each, icon('next', 14), el('b', '', S.each ? T.eachShut : T.each));
+  }
+
+  function setMode(value) {
+    const codes = movable();
+    for (const code of codes) fixSection(code, value);
+    // For one to be dropped too, if its drop is taken back.
+    for (const row of plan().held) if (choiceOf(row.course_code) === 'drop') S.before[row.course_code] = value;
+    S.each = false;
+    changed(T.modeSet[value]);
+  }
+
+  /* The way out where the kept sections leave little room, or none. */
+  function tryWider() {
+    if (S.busy || S.ended) return;
+    setMode('any');
+    // The button went with what stood there.
+    $('stpShow').focus({ preventScroll: true });
+    showTimetables();
+  }
+  function widerButton(place) {
+    const go = button('stp-add stp-try', `wider:${place}`, [icon('swap', 15, 2.2), T.widerGo], tryWider);
+    go.disabled = S.ended;
+    return go;
   }
 
   function renderCourses() {
-    $('stpPick').hidden = S.folded;
-    $('stpGo').hidden = S.folded;
-    // Only a course that has a section can be told to take another.
-    $('stpGoHelp').hidden = !plan().held.some((course) => sectionChoices(course.course_code).length);
-    $('stpSummary').hidden = !S.folded;
-    $('stpEdit').hidden = !S.folded;
-    $('stpSeats').hidden = S.folded || !space().catalog.some((course) => course.sections.length);
+    $('stpSeats').hidden = !space().catalog.some((course) => course.sections.length);
     fill($('stpSeats'), seatsKnown() ? dayOfSeats(T.seatsOn) : T.seats);
-    const summary = renderSummary();
-    fill($('stpCoursesNote'), S.folded ? summary
-      : { REGISTERED: T.noteRegistered, EXPECTED_PLAN: T.noteExpected, EMPTY: T.noteEmpty }[kind()]);
+    renderWhere();
     renderAvailable();
+    renderAsk();
     renderPlan();
   }
 
@@ -1336,21 +1427,6 @@
      there is nothing to ask for in a registered one. */
   const asItIs = (option) => !option.dropped.length && option.courses.every((course) => course.change === 'same');
 
-  /* What sets each timetable apart from the others: everything, or what it leaves out. */
-  function optionNames() {
-    const all = planCourses().length;
-    const seen = {};
-    return options().map((option) => {
-      const missing = option.left_out;
-      const name = asItIs(option) ? heldName() : !missing.length ? N.all(option.courses.length)
-        : missing.length === 1 ? say(T.without, { c: ltr(missing[0].course_code) })
-          : say(T.someOf, { n: option.courses.length, all });
-      const words = plain(name);
-      seen[words] = (seen[words] || 0) + 1;
-      return seen[words] > 1 ? [name, ` (${seen[words]})`] : [name];
-    });
-  }
-
   const heldName = () => (kind() === 'EXPECTED_PLAN' ? T.expectedWeek : T.registeredNow);
   const ownWords = () => (kind() === 'EXPECTED_PLAN' ? T.asExpected : T.asRegistered);
 
@@ -1363,19 +1439,106 @@
     return terms < 0 ? N.sooner(-terms) : N.later(terms);
   }
 
-  function tabOf(value, name, mark, hours, week, graduation, moved) {
+  /* A week by what it asks of the student: the days they come. */
+  const weekName = (days, classes) => (days ? N.campus(days) : classes.length ? T.onlineOnly : T.noTimes);
+  const nameOfOption = (option) => (asItIs(option) ? heldName() : weekName(option.days_on_campus, classesOf(option)));
+  const movedIn = (option) => option.courses.filter((course) => course.change === 'moved').map((course) => course.course_code);
+
+  /* The working days, the ones spent on campus filled in. Read out, it is one sentence. */
+  function daysOf(classes) {
+    const there = (day) => classes.filter((item) => item.day === day);
+    const on = window.PlanWeek.DAYS.filter((day) => there(day).some((item) => !item.online));
+    const shown = window.PlanWeek.DAYS.filter((day) => window.PlanWeek.WEEKDAYS.includes(day) || on.includes(day));
+    const strip = el('span', 'stp-days', shown.map((day) => {
+      const node = el('i', '', AR ? DAY.short[day].replace(/^ال/, '') : DAY.short[day]);
+      if (on.includes(day)) node.dataset.on = 'true';
+      return node;
+    }));
+    strip.setAttribute('aria-hidden', 'true');
+    return [strip, on.length ? el('span', 'sr-only', say(T.comeOn, { days: on.map((day) => DAY.long[day]).join(T.comma) })) : null];
+  }
+
+  /* The one timetable that is better than all the others in something, by its place, or -1. Only
+     those that leave out the fewest courses compete: a week is not lighter for lacking a course. */
+  function onlyBest(value) {
+    const fewest = Math.min(...options().map((option) => option.left_out.length));
+    const scores = options().map((option) => (option.left_out.length > fewest || asItIs(option) ? Infinity : value(option)));
+    const best = Math.min(...scores);
+    const known = scores.filter((score) => score !== Infinity);
+    return known.length > 1 && known.filter((score) => score === best).length === 1 ? scores.indexOf(best) : -1;
+  }
+
+  /* What is the same in all of them is said once, under the cards. */
+  function alike() {
+    const all = options();
+    const one = (value) => all.length > 1 && all.every((option) => value(option) === value(all[0]));
+    return {
+      hours: one((option) => option.credit_hours),
+      end: one((option) => JSON.stringify([(option.graduation || {}).academic_year, (option.graduation || {}).term])),
+    };
+  }
+
+  function graduates(option, sentence = T.graduate) {
+    if (!option.graduation) return [];
+    const moved = delta(option);
+    const words = moved === null ? null : el('b', '', deltaWords(moved));
+    if (words) words.dataset.r = moved < 0 ? 'sooner' : moved > 0 ? 'later' : 'same';
+    return [say(sentence, { term: termName(option.graduation.academic_year, option.graduation.term) }), words].filter(Boolean);
+  }
+
+  /* What a card says, before anything is said to tell two of them apart. */
+  function cardFacts(option, same) {
+    const moved = movedIn(option);
+    const { left_out: missing } = option;
+    return {
+      name: nameOfOption(option),
+      missing: !missing.length ? null
+        : missing.length === 1 ? say(T.without, { c: ltr(missing[0].course_code) })
+          : say(T.someOf, { n: option.courses.length, all: option.courses.length + missing.length }),
+      facts: [
+        option.latest_end ? say(T.lastEnds, { t: ltr(option.latest_end) }) : null,
+        !plan().held.length || asItIs(option) ? null
+          : moved.length ? [N.moves(moved.length), moved.length === 1 ? [': ', ltr(moved[0])] : null] : T.sectionsStay,
+        same.hours ? null : N.hours(option.credit_hours),
+        same.end || !option.graduation ? null : facts(graduates(option, T.graduateIn)),
+      ].filter(Boolean),
+    };
+  }
+
+  /* Two cards may never read the same. Those that would say which section of which course they
+     have: as few courses as it takes to know this one from the others like it. */
+  function apart(faces) {
+    const all = options();
+    const place = (option, course) => plain([course.course_code, ' ', course.section, ' ',
+      when(option.meetings.filter((meeting) => meeting.course_code === course.course_code), LANG)]);
+    const read = faces.map((face, i) => plain([face.name, face.missing, face.facts, all[i].meetings
+      .filter((meeting) => !meeting.online).map((meeting) => meeting.day).sort().filter((day, at, days) => days.indexOf(day) === at)]));
+    return all.map((option, i) => {
+      let others = all.filter((_, j) => j !== i && read[j] === read[i])
+        .map((other) => new Set(other.courses.map((course) => place(other, course))));
+      const own = option.courses.map((course) => ({ course, words: place(option, course) }));
+      const said = [];
+      while (others.length) {
+        const rest = own.filter((item) => !said.includes(item));
+        const shared = (item) => others.filter((set) => set.has(item.words)).length;
+        const next = rest.reduce((best, item) => (!best || shared(item) < shared(best) ? item : best), null);
+        if (!next || shared(next) === others.length) break;
+        said.push(next);
+        others = others.filter((set) => set.has(next.words));
+      }
+      return said.map(({ course }) => [el('b', '', ltr(`${course.course_code} ${course.section}`.trim())), ' ',
+        when(option.meetings.filter((meeting) => meeting.course_code === course.course_code), LANG)]);
+    });
+  }
+
+  function cardOf(value, { name, sign, tags, classes, words, differs }) {
     const chosen = S.tab === value;
-    const meta = [N.hours(hours)];
-    if (week.days_on_campus) meta.push(N.days(week.days_on_campus), say(T.doneBy, { t: ltr(week.latest_end) }));
-    else meta.push(week.classes ? T.onlineOnly : T.noTimes);
-    const forecast = graduation ? facts([say(T.graduate, { term: termName(graduation.academic_year, graduation.term) }),
-      ...(moved === null ? [] : [deltaWords(moved)])]) : null;
-    const node = button('stp-opt', `tab:${value}`, [
-      el('span', 'stp-opt-n', el('span', '', name), mark),
-      el('span', 'stp-opt-x', facts(meta)),
-      forecast ? el('span', 'stp-opt-g', forecast) : null,
+    const node = button('stp-card', `tab:${value}`, [
+      el('span', 'stp-card-n', el('span', '', name), sign, tags),
+      daysOf(classes),
+      words.map((line) => el('span', 'stp-card-x', line)),
+      (differs || []).map((line) => el('span', 'stp-card-d', line)),
     ], () => selectTab(value));
-    if (forecast) node.lastChild.dataset.r = moved < 0 ? 'sooner' : moved > 0 ? 'later' : 'same';
     node.id = `stpTab-${value}`;
     node.setAttribute('role', 'tab');
     node.setAttribute('aria-selected', String(chosen));
@@ -1388,27 +1551,67 @@
   function renderTabs() {
     const tabs = $('stpTabs');
     const more = $('stpMore');
-    const names = optionNames();
-    tabs.hidden = !names.length;
-    const nodes = options().map((option, i) => tabOf(i, names[i],
-      i === 0 && names.length > 1 ? tag('ok', T.suggested) : null,
-      option.credit_hours, { ...option, classes: option.meetings.length }, option.graduation, delta(option)));
-    if (nodes.length && plan().held.length && !options().some(asItIs)) {
+    const two = comparing();
+    tabs.hidden = !two;
+    $('stpUnder').hidden = true;
+    $('stpWider').hidden = !two || mode() !== 'keep';
+    fill($('stpWider'), $('stpWider').hidden ? null : [el('p', '', T.wider), widerButton('cards')]);
+    if (!two) { fill(tabs); more.hidden = true; return; }
+
+    const all = options();
+    const same = alike();
+    const faces = all.map((option) => cardFacts(option, same));
+    const lines = apart(faces);
+    const best = [
+      [onlyBest((option) => option.days_on_campus), T.fewestDays],
+      [plan().held.length ? onlyBest((option) => movedIn(option).length) : -1, T.fewestChanges],
+      [onlyBest((option) => (option.latest_end ? Number(option.latest_end.replace(':', '')) : Infinity)), T.earliestEnd],
+    ];
+    const nodes = all.map((option, i) => {
+      const praise = best.find(([at]) => at === i);
+      return cardOf(i, {
+        name: faces[i].name,
+        tags: [
+          i === 0 && all.length > 1 ? tag('ok', T.suggested) : null,
+          praise ? tag('', praise[1]) : null,
+          faces[i].missing ? tag('warn', el('span', '', faces[i].missing)) : null,
+        ],
+        classes: classesOf(option), words: faces[i].facts, differs: lines[i],
+      });
+    });
+    if (plan().held.length && !all.some(asItIs)) {
       // The held week stands after the first three, so it is in sight however many there are.
-      nodes.splice(FIRST_TABS, 0, tabOf(HELD, heldName(), kind() === 'REGISTERED' ? icon('lock', 14, 2.2) : null,
-        plan().held_hours, { ...plan().held_week, classes: heldClasses().length }, space().graduation, null));
+      const week = plan().held_week;
+      const { graduation } = space();
+      nodes.splice(FIRST_TABS, 0, cardOf(HELD, {
+        name: heldName(), sign: kind() === 'REGISTERED' ? icon('lock', 14, 2.2) : null, classes: heldClasses(),
+        words: [
+          facts([weekName(week.days_on_campus, heldClasses()), N.hours(plan().held_hours)]),
+          week.latest_end ? say(T.lastEnds, { t: ltr(week.latest_end) }) : null,
+          graduation ? say(T.graduateIn, { term: termName(graduation.academic_year, graduation.term) }) : null,
+        ].filter(Boolean),
+      }));
     }
     keepFocus(() => fill(tabs, nodes));
-    const extra = names.length - FIRST_TABS;
+
+    const extra = all.length - FIRST_TABS;
+    const shared = [
+      same.hours && all.every((option) => !option.left_out.length) ? N.courses(all[0].courses.length) : null,
+      same.hours ? N.hours(all[0].credit_hours) : null,
+      ...(same.end ? graduates(all[0]) : []),
+    ].filter(Boolean);
+    fill($('stpAlike'), shared.length ? [T.inEvery, ' ', facts(shared)] : null);
     more.hidden = extra <= 0;
     more.setAttribute('aria-expanded', String(S.allTabs));
     more.textContent = S.allTabs ? T.fewer : N.more(Math.max(extra, 1));
+    $('stpUnder').hidden = !shared.length && more.hidden;
   }
 
   function selectTab(value) {
     S.tab = value;
     renderTabs();
     renderPane();
+    renderBar();
   }
 
   function onTabKey(event) {
@@ -1417,7 +1620,7 @@
     if (here < 0) return;
     const forward = AR ? 'ArrowLeft' : 'ArrowRight';
     const back = AR ? 'ArrowRight' : 'ArrowLeft';
-    const to = { [forward]: (here + 1) % tabs.length, [back]: (here + tabs.length - 1) % tabs.length, Home: 0, End: tabs.length - 1 }[event.key];
+    const to = { [forward]: (here + 1) % tabs.length, [back]: (here + tabs.length - 1) % tabs.length, ArrowDown: (here + 1) % tabs.length, ArrowUp: (here + tabs.length - 1) % tabs.length, Home: 0, End: tabs.length - 1 }[event.key];
     if (to === undefined) return;
     event.preventDefault();
     const key = tabs[to].dataset.key;
@@ -1700,9 +1903,9 @@
       area.rows = Math.min(12, text.split('\n').length);
       area.value = text;
       area.setAttribute('aria-label', T.copy);
-      const bar = $('stpPane').querySelector('.stp-send');
-      bar.querySelectorAll('textarea').forEach((old) => old.remove());
-      bar.append(area);
+      const pane = $('stpPane');
+      pane.querySelectorAll('textarea').forEach((old) => old.remove());
+      pane.append(area);
       area.focus();
       area.select();
       tell(T.copyFailed, 'info');
@@ -1713,48 +1916,65 @@
   const shutLines = (codes) => codes.map((code) => [code, whyShut(code)]).filter(([, why]) => why)
     .map(([code, why]) => el('p', '', say(T.notWith, { c: ltr(code), why })));
 
-  function barOf(option, name) {
+  /* What a sent timetable would be refused for, and what is asked for beside the changes. */
+  function sendingOf(option) {
+    const { adds } = askedOf(option);
+    const shut = maySend() ? shutLines(adds.map((course) => course.course_code)) : [];
+    // The counts are of what changes. A course that stays, and that only a forecast has, is asked for too.
+    return { shut, also: maySend() && !shut.length ? adds.filter((course) => course.change === 'same') : [] };
+  }
+
+  /* Said above the week, where there is room for it, and not in the bar. */
+  function sendNotes(option) {
+    const { shut, also } = sendingOf(option);
+    if (!shut.length && !also.length) return null;
+    return el('div', 'stp-notice', icon('info', 18), el('div', '', shut,
+      also.length ? el('p', '', say(T.expectedToo, { list: listed(also.map((course) => ltr(`${course.course_code} ${course.section}`.trim()))) })) : null));
+  }
+
+  function optionBar(option) {
     const count = (change) => option.courses.filter((course) => course.change === change).length;
+    const classes = classesOf(option);
+    const clear = !window.PlanWeek.clashes(classes).length && !untimedOf(classes, option.courses).length;
     const parts = [
       count('added') ? N.toAdd(count('added')) : null,
       count('moved') ? N.toMove(count('moved')) : null,
       option.dropped.length ? N.toDrop(option.dropped.length) : null,
       hoursOf(option.credit_hours),
     ].filter(Boolean);
-    const classes = classesOf(option);
-    const clear = !window.PlanWeek.clashes(classes).length && !untimedOf(classes, option.courses).length;
-    const number = N.courses(option.courses.length);
-    const claim = !clear ? say(T.holds, { n: number })
-      : option.courses.length === 1 ? T.fitsOne
-      : option.left_out.length ? say(T.fitsSome, { n: number }) : say(T.fits, { name });
-    const { adds } = askedOf(option);
-    const shut = maySend() ? shutLines(adds.map((course) => course.course_code)) : [];
-    // The counts are of what changes. A course that stays, and that only a forecast has, is asked for too.
-    const also = maySend() && !shut.length ? adds.filter((course) => course.change === 'same') : [];
-    return el('div', 'stp-send',
-      el('div', 'stp-send-t', el('strong', '', icon(clear ? 'check' : 'info', 18, 2.4), el('span', '', claim)), el('p', '', facts(parts)),
-        also.length ? el('p', '', say(T.expectedToo, { list: listed(also.map((course) => ltr(`${course.course_code} ${course.section}`.trim()))) })) : null,
-        pending() ? el('p', '', anotherLater(), requestLink(pending().url)) : null, shut),
+    const { shut } = sendingOf(option);
+    return [
+      el('div', 'stp-bar-t', el('strong', '', icon(clear ? 'check' : 'info', 18, 2.4), el('span', '', nameOfOption(option))),
+        // No clash is promised only where the times of every class are known.
+        el('p', '', facts(parts), clear ? el('span', 'stp-clear', ' · ', T.noClash) : null),
+        pending() ? el('p', '', anotherLater(), requestLink(pending().url)) : null,
+        shut.length ? el('p', '', T.notAsItIs) : null),
+      button('stp-link stp-see', 'see', T.seeIt, () => $('stpPane').scrollIntoView({ block: 'start', behavior: calm() ? 'auto' : 'smooth' })),
       button('btn btn-outline-secondary', 'copy', [icon('copy', 16), T.copy], () => copyList(option)),
-      maySend() && !asksNothing(option) && !shut.length ? button('btn btn-primary', 'send', T.review, () => openSend(option)) : null);
+      maySend() && !asksNothing(option) && !shut.length ? button('btn btn-primary', 'send', T.review, () => openSend(option)) : null,
+    ];
   }
 
   /* The registered week, beside the others: there is nothing in it to send. */
   function heldBar() {
     if (!maySend() || kind() !== 'REGISTERED') return null;
-    return el('div', 'stp-send', el('div', 'stp-send-t',
-      el('strong', '', icon('lock', 17, 2.2), el('span', '', T.heldBar)), el('p', '', say(T.heldBarNote, { who: WHO }))));
+    return el('div', 'stp-bar-t',
+      el('strong', '', icon('lock', 17, 2.2), el('span', '', T.heldBar)), el('p', '', say(T.heldBarNote, { who: WHO })));
   }
 
-  /* The expected week, before any timetable is made: it can be asked for as it is. */
-  function expectedBar() {
-    if (!maySend() || kind() !== 'EXPECTED_PLAN' || !untouched()) return null;
-    const shut = shutLines(plan().held.map((course) => course.course_code));
-    return el('div', 'stp-send',
-      el('div', 'stp-send-t', el('strong', '', icon('info', 18), el('span', '', T.expectedBar)),
-        shut.length ? shut : el('p', '', say(T.expectedBarNote, { who: WHO }))),
-      shut.length ? null : button('btn btn-primary', 'ask', T.review, askAsItIs));
+  /* The bar under the timetables: what the one on screen changes, and what to do with it. */
+  function renderBar() {
+    const option = comparing() ? options()[S.tab] || null : null;
+    const nodes = option ? optionBar(option) : comparing() ? heldBar() : null;
+    $('stpBar').hidden = !nodes;
+    keepFocus(() => fill($('stpBar'), nodes));
   }
+
+  /* The expected week, before any timetable is made: it can be asked for as it is, unless a course
+     in it could not be registered. */
+  const expectedStands = () => maySend() && kind() === 'EXPECTED_PLAN' && untouched();
+  const expectedShut = () => shutLines(plan().held.map((course) => course.course_code));
+  const asIsOffered = () => expectedStands() && !expectedShut().length;
 
   /* What is sent is always a timetable the server made, so this one is made first. */
   async function askAsItIs() {
@@ -1938,26 +2158,34 @@
     sendButton();
   }
 
+  /* The week as it is now, folded away while the courses are chosen. */
+  function weekNow() {
+    const summary = el('summary', '', T.seeWeek[kind()] || T.seeWeek.REGISTERED);
+    summary.dataset.key = 'week';
+    const fold = el('details', 'stp-now', summary, el('div', 'stp-body', weekOf(null), side(null)));
+    fold.open = S.unfolded.has('week');
+    fold.addEventListener('toggle', () => { if (fold.open) S.unfolded.add('week'); else S.unfolded.delete('week'); });
+    return fold;
+  }
+
   function renderPane() {
-    const option = options()[S.tab] || null;
     const pane = $('stpPane');
-    const tabbed = options().length > 0;
-    if (tabbed) {
-      pane.setAttribute('role', 'tabpanel');
-      pane.setAttribute('aria-labelledby', `stpTab-${option ? S.tab : HELD}`);
-    } else {
+    if (!comparing()) {
       pane.removeAttribute('role');
       pane.removeAttribute('aria-labelledby');
-    }
-    if (!option && !plan().held.length) {
-      fill(pane);
+      const shut = expectedStands() ? expectedShut() : [];
+      keepFocus(() => fill(pane,
+        shut.length ? el('div', 'stp-notice', icon('info', 18), el('div', '', el('p', '', el('strong', '', T.expectedBar)), shut)) : null,
+        plan().held.length ? weekNow() : null));
       return;
     }
+    const option = options()[S.tab] || null;
+    pane.setAttribute('role', 'tabpanel');
+    pane.setAttribute('aria-labelledby', `stpTab-${option ? S.tab : HELD}`);
     keepFocus(() => fill(pane,
+      option ? sendNotes(option) : null,
       el('div', 'stp-body', weekOf(option), side(option)),
-      // The held week's forecast is already in the band; beside timetables it is one of them.
-      tabbed ? graduationOf(option && asItIs(option) ? null : option) : null,
-      option ? barOf(option, N.all(option.courses.length)) : (tabbed ? heldBar() : expectedBar())));
+      graduationOf(option && asItIs(option) ? null : option)));
   }
 
   /* Why there is no timetable to show, when one was asked for. */
@@ -1984,26 +2212,31 @@
     });
     const box = $('stpOutcome');
     const message = outcome();
+    // With kept sections in the way, letting them all change may do what no single change does.
+    const inTheWay = !unplaced.length || unplaced.some((course) => !refusalOf(course.course_code) && ['clash', 'full', 'together'].includes(course.why));
+    const wider = !options().length && Boolean(message) && !S.data.draft.is_stale && mode() === 'keep' && inTheWay;
     box.hidden = !message && !lines.length;
     fill(box, box.hidden ? null : [icon('info', 18),
       el('div', '', message ? el('p', '', el('strong', '', message)) : null, lines,
+        wider ? el('div', 'stp-way stp-wide', el('p', '', T.widerNone), widerButton('none')) : null,
         seatsNote(unplaced, unplaced.some((course) => ABOUT_SEATS.includes(course.why))))]);
   }
 
   function renderTimetables() {
     const found = options().length;
-    const asIs = { REGISTERED: T.weekRegistered, EXPECTED_PLAN: T.weekExpected, EMPTY: T.weekEmpty }[kind()];
-    $('stpTimetablesNote').textContent = found ? `${N.fit(found)} ${found > 1 ? T.pickOne : ''}`.trim() : (hasRequest() ? T.weekReady : asIs);
+    if (found) $('stpTimetablesTitle').textContent = N.fit(found).replace(/\.$/, '');
+    $('stpTimetablesNote').textContent = found > 1 ? T.pickOne : '';
     renderOutcome();
     renderTabs();
     renderPane();
+    renderBar();
   }
 
   function render() {
     if (S.tab !== HELD && S.tab >= options().length) S.tab = 0;
     keepFocus(() => {
       renderRequest();
-      renderBand();
+      renderSteps();
       renderCourses();
       renderTimetables();
     });
@@ -2027,7 +2260,7 @@
 
   /* A course that leaves a list hands the keyboard to its neighbour there. */
   function andStayIn(listId, act) {
-    const buttons = () => [...$(listId).querySelectorAll('.stp-add, .stp-x')];
+    const buttons = () => [...$(listId).querySelectorAll('.stp-add, .stp-any, .stp-x')];
     const at = buttons().indexOf(document.activeElement);
     act();
     if (at < 0) return;
@@ -2051,6 +2284,7 @@
   }
 
   function drop(code) {
+    S.before[code] = choiceOf(code);
     S.choice[code] = 'drop';
     delete S.pins[code];
     changed(say(T.dropAsked, { c: code }));
@@ -2058,7 +2292,9 @@
   }
 
   function undoDrop(code) {
-    S.choice[code] = 'keep';
+    // As it was: a course that was to keep its section is never let loose by the way.
+    S.choice[code] = S.before[code] === 'any' && sectionChoices(code).length ? 'any' : 'keep';
+    delete S.before[code];
     changed(say(T.dropUndone, { c: code }));
     focusKey(`drop:${code}`);
   }
@@ -2071,6 +2307,8 @@
 
   function pickSection(code, value) {
     const before = chosenSection(code);
+    // Whoever is choosing goes on choosing: the choosers stay, whatever this choice was.
+    S.each = true;
     if (value !== before) {
       fixSection(code, value);
       const label = sectionChoices(code).find((item) => item.value === value).label;
@@ -2087,9 +2325,9 @@
       fixSection(change.course_code, change.section_id);
       return plain(say(T.sectionSet, { c: change.course_code, s: plain(say(T.only, { s: change.section || '—' })) }));
     }).join(' ');
-    // The button goes with the old timetables: the keyboard waits where the new ones will be.
-    $('stpTimetablesTitle').focus({ preventScroll: true });
     changed(done);
+    // The button went with the old timetables: the keyboard waits on the one that makes the new.
+    $('stpShow').focus({ preventScroll: true });
     S.triedFor = code;
     // The line for a screen reader is about to say that timetables are being made.
     tell(done, 'info');
@@ -2100,23 +2338,29 @@
     S.added = [];
     S.pins = {};
     S.choice = {};
+    S.before = {};
+    S.each = false;
     changed(T.planReset);
     $('stpCoursesTitle').focus({ preventScroll: true });
   }
 
   $('stpShow').addEventListener('click', showTimetables);
   $('stpReset').addEventListener('click', reset);
-  $('stpEdit').addEventListener('click', () => {
-    S.folded = false;
-    renderCourses();
-    $('stpCoursesTitle').focus({ preventScroll: true });
-  });
+  $('stpAsIs').addEventListener('click', askAsItIs);
+  $('stpEdit').addEventListener('click', () => goTo(false));
+  $('stpStepCourses').addEventListener('click', () => goTo(false));
+  $('stpStepTimetables').addEventListener('click', () => { if (options().length) goTo(true); });
+  for (const radio of $('stpAsk').querySelectorAll('input')) {
+    radio.addEventListener('change', () => { if (radio.checked && !S.busy) setMode(radio.value); });
+  }
+  $('stpEach').addEventListener('click', () => { S.each = !S.each; S.open = ''; renderAsk(); renderPlan(); });
   $('stpBlockedToggle').addEventListener('click', () => { S.showBlocked = !S.showBlocked; renderAvailable(); });
   $('stpMore').addEventListener('click', () => {
     S.allTabs = !S.allTabs;
     if (!S.allTabs && typeof S.tab === 'number' && S.tab >= FIRST_TABS) S.tab = 0;
     renderTabs();
     renderPane();
+    renderBar();
   });
   $('stpTabs').addEventListener('keydown', onTabKey);
   if ($('stpSend')) {

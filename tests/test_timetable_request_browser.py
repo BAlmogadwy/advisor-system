@@ -126,6 +126,9 @@ LAYOUT = r"""(part) => {
   drawn.forEach((one, i) => {
     for (const other of drawn.slice(i + 1)) {
       if (other.node === one.node) continue;
+      // The planner's bar lies in front, on its own ground: the page scrolls by behind it.
+      // That nothing stays behind it has a test of its own (test_student_planner_browser.py).
+      if (one.parent.closest('.stp-bar') !== other.parent.closest('.stp-bar')) continue;
       const across = Math.min(one.text.right, other.text.right) - Math.max(one.text.left, other.text.left);
       const down = Math.min(one.text.bottom, other.text.bottom) - Math.max(one.text.top, other.text.top);
       if (across > 2 && down > Math.min(one.text.height, other.text.height) * .4) {
@@ -435,7 +438,7 @@ class TheWholeRoundTests(_Browsers):
         # The student builds a timetable and sends it with a note.
         self._go(student, planner_link)
         student.wait_for_selector('#stpRoot[data-state="ready"]')
-        for key in ("add:SP211", "add:SP212", "section:SP202", "choice:SP202:any", "drop:SP203"):
+        for key in ("add:SP211", "add:SP212", "mode:any", "drop:SP203"):
             student.locator(f'#stpRoot [data-key="{key}"]').click()
         student.locator('#stpRoot [data-key="show"]').click()
         student.locator('#stpRoot [data-key="send"]').click()
@@ -885,7 +888,7 @@ class TheLayoutTests(_Browsers):
             # Every kind of change, and a pasted link in the note. The draft is the student's,
             # so the second language finds it already made.
             if language == "en":
-                for key in ("add:SP211", "add:SP212", "section:SP202", "choice:SP202:any"):
+                for key in ("add:SP211", "add:SP212", "mode:any"):
                     page.locator(f'#stpRoot [data-key="{key}"]').click()
                 page.locator('#stpRoot [data-key="drop:SP203"]').click()
                 page.locator('#stpRoot [data-key="show"]').click()
