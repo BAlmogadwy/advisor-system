@@ -236,7 +236,7 @@ test('the panel says what a value does, in the page\'s language, with the engine
   assert.equal(ui.text('spToggleMeet'), say('Weekly meetings', 'اللقاءات الأسبوعية'), 'no number while nothing waits to be saved');
   const note = ui.text('spMeetNote');
   assert.match(note, AR ? /للطلاب والطالبات على السواء/ : /Applies to timetables generated from now on, Male and Female alike\./);
-  assert.match(note, AR ? /تحتفظ السيناريوهات المحفوظة بلقاءاتها الأسبوعية/ : /Saved scenarios keep their own weekly meetings\./);
+  assert.match(note, AR ? /تحتفظ الجداول المحفوظة بلقاءاتها الأسبوعية/ : /Saved timetables keep their own weekly meetings\./);
   assert.ok(note.includes(say('the course keeps Standard (2 × 75 min); a program that has not set it does not count.', 'يبقى المقرر على «قياسي (٢ × ٧٥ دقيقة)»، ولا يُحتسب برنامج لم يحدّد قيمة.')), note);
   assert.match(note, AR ? /تُضبط المقررات الاختيارية وخاناتها لكل جدول حالياً/ : /Electives and elective slots are set per timetable for now \(\+ Course \/ section → Weekly meetings\)\./);
   assert.deepEqual([...ui.window.document.querySelectorAll('.sp-meet-table thead th')].map(th => th.firstChild.textContent.trim()), say(
@@ -618,7 +618,7 @@ test('Save previews, confirms course · programme · now → new · scope, then 
     ['COE226', say('AI All programs', 'AI كل البرامج'), WORDS.standard, WORDS['2x100']],
   ]);
   assert.match(flat(doc.body), AR ? /صفوف مطابقة أصلاً ولن تتغيّر: 1\./ : /1 row already matches and will not change\./);
-  assert.match(flat(doc.body), AR ? /للطلاب والطالبات/ : /Male and Female alike; saved scenarios keep their own\./);
+  assert.match(flat(doc.body), AR ? /للطلاب والطالبات/ : /Male and Female alike; saved timetables keep their own\./);
 
   assert.equal(ui.text('spStatus'), say('Saved 3 weekly-meetings choices; each change is in the audit log.', 'حُفظت اختيارات للقاءات الأسبوعية: 3، وسُجّل كل تغيير في سجل التدقيق.'));
   assert.equal(ui.lists().length, 2, 'the panel is read again from the server');

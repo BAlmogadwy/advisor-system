@@ -56,12 +56,6 @@ main[data-fill="viewport"] .panel > .work.app-fill { flex: 1 1 auto; }
 button.row-in { inline-size: 100%; padding-inline: 0; border: 0; background: none; font: inherit; text-align: start; cursor: pointer; }
 button.row-in:hover > .row-code { color: var(--text-brand); text-decoration: underline; text-underline-offset: 3px; }
 
-/* ── a fact and its value, one under the other ── */
-.db-facts { margin: 0; }
-.db-facts > div { display: flex; align-items: baseline; justify-content: space-between; gap: 4px 12px; padding-block: 4px; }
-.db-facts dt { color: var(--t3); font-weight: 400; }
-.db-facts dd { margin: 0; color: var(--t0); font-weight: 500; text-align: end; font-variant-numeric: tabular-nums; }
-
 /* Codes one after the other: each is a word of its own, and stays in one piece. */
 .db-codes { word-spacing: 6px; }
 .db-codes > bdi { white-space: nowrap; }

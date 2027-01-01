@@ -4529,101 +4529,6 @@ html[data-theme="dark"] {
 }
 
 
-/* ── the pages of a student that are still to be drawn again ── */
-.student-guidance-note {
-  max-width: 72rem;
-  padding: .55rem .7rem;
-  border-inline-start: 3px solid var(--teal-border);
-  border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--teal) 5%, transparent);
-  color: var(--t2);
-  font-size: var(--text-sm);
-  line-height: 1.55;
-}
-
-.student-section-title {
-  display: flex;
-  align-items: center;
-  gap: .45rem;
-  margin: 0 0 .75rem;
-  color: var(--t1);
-  font-family: var(--font-body);
-  font-size: var(--text-md);
-  font-weight: 700;
-  line-height: 1.35;
-}
-.student-home-intro {
-  display: flex;
-  align-items: baseline;
-  /* start-aligned under the start-aligned title, like every other page intro */
-  justify-content: flex-start;
-  gap: .25rem .4rem;
-  flex-wrap: wrap;
-}
-.student-home-section-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: .75rem;
-}
-
-.student-disclosure > summary {
-  display: inline-flex;
-  align-items: center;
-  gap: .45rem;
-  width: max-content;
-  max-width: 100%;
-  min-height: 44px;
-  padding: .35rem .15rem;
-  cursor: pointer;
-  color: var(--text-brand);
-  font-size: var(--text-sm);
-  font-weight: 700;
-  list-style: none;
-}
-.student-disclosure > summary::after {
-  content: "⌄";
-  display: inline-block;
-  color: currentColor;
-  font-size: .95rem;
-  transition: transform .15s ease;
-}
-.student-disclosure[open] > summary::after { transform: rotate(180deg); }
-.student-disclosure > summary:focus-visible {
-  border-radius: var(--radius-sm);
-  outline: 2px solid var(--teal);
-  outline-offset: 2px;
-}
-.student-home-empty {
-  padding: .75rem;
-  border: 1px dashed var(--line);
-  border-radius: var(--radius);
-  background: var(--card);
-  color: var(--t2);
-  font-size: var(--text-sm);
-  line-height: 1.6;
-}
-
-@media (max-width: 768px) {
-  .page-header-chips .student-program-chip { display: none; }
-  .page-header-chips .student-term-chip { flex: 0 0 auto; }
-  .student-home-section-head { align-items: flex-start; }
-}
-
-/* The buttons at the end of a student's page. */
-.student-page-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-start;
-  gap: .75rem;
-}
-
-@media (max-width: 768px) {
-  .student-page-actions { align-items: stretch; flex-direction: column; }
-  .student-page-actions .btn { width: 100%; }
-}
-
 /* ============================================================
    WHAT ARABIC NEEDS, AND THE CUES OF A LIST THAT SCROLLS
    ------------------------------------------------------------
@@ -4660,7 +4565,7 @@ html[dir="rtl"] main.exam-builder-page .et-quick-metric { line-height: 1.5; }
      phone's six-column grid has no width to give */
   html[dir="rtl"] main.exam-builder-page .et-edit-controls { --text-xs: max(13px, 0.8125rem); }
 }
-html[dir="rtl"] body:not(.tws-root) :is(.advisor-block h3, .student-section-title) {
+html[dir="rtl"] body:not(.tws-root) .advisor-block h3 {
   line-height: 1.5;
   text-wrap: balance;
 }

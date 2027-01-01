@@ -26,6 +26,10 @@ from core.models import (
 from core.services.student_helpers import is_elective_slot, normalize_code
 from core.services.term_electives import SIDES, offered, replace_rows
 
+#: Lists as somebody is still choosing them, by programme and side: the slot and the catalogue
+#: entry of each row (``ElectiveSelection.replacement``).
+UnsavedLists = Mapping[tuple[str, str], Sequence[tuple[str, int]]]
+
 
 @dataclass(frozen=True)
 class MappingProblem:
@@ -148,16 +152,25 @@ class ElectiveSelection:
     """One fresh, bounded set of catalogue/requirements/mappings for a request.
 
     ``side`` is whose list it is, "M" or "F"; "" for a student without a side on file, for
-    whom nothing is published.
+    whom nothing is published. ``unsaved`` lists stand in the place of those on file.
 
     Canonical matching happens in Python because the legacy TextFields allow
     whitespace and case variants. Never let a dict silently pick one ambiguous
     identity. This is three queries for all slots, rather than three per slot.
     """
 
-    def __init__(self, program: str, year: str, term: int | str, *, side: str) -> None:
+    def __init__(
+        self,
+        program: str,
+        year: str,
+        term: int | str,
+        *,
+        side: str,
+        unsaved: UnsavedLists | None = None,
+    ) -> None:
         self.year, self.term, self.program = validate_scope(year, term, program)
         self.variants = programme_variants(self.program)
+        self.unsaved = unsaved or {}
         self.requirements: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
         for row in ProgrammeRequirement.objects.values(
             "id",
@@ -184,11 +197,27 @@ class ElectiveSelection:
     def _read_list(self, side: str) -> None:
         self.side = side
         self.mappings: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
+        chosen = {
+            owner: self.unsaved[owner, side]
+            for owner in self.variants
+            if (owner, side) in self.unsaved
+        }
         for row in offered(self.year, self.term, side).values(
             "id", "programme", "placeholder_code", "elective_id"
         ):
-            if normalize_code(row["programme"]) in self.variants:
+            owner = normalize_code(row["programme"])
+            if owner in self.variants and owner not in chosen:
                 self.mappings[normalize_code(row["placeholder_code"])].append(row)
+        for owner, pairs in chosen.items():
+            for number, (slot, entry) in enumerate(pairs):
+                self.mappings[slot].append(
+                    {
+                        "id": number,
+                        "programme": owner,
+                        "placeholder_code": slot,
+                        "elective_id": entry,
+                    }
+                )
 
     def for_side(self, side: str) -> ElectiveSelection:
         """The same plan and catalogue with the list of another side."""
@@ -225,6 +254,15 @@ class ElectiveSelection:
         if any(key[1] == code for key in self.catalogue):
             return None, ["course has no compatible catalogue owner"]
         return None, ["course not found in catalogue"]
+
+    def courses(self) -> dict[str, Mapping[str, Any]]:
+        """Every course of the catalogue that is this plan's to offer, by its code."""
+        codes = sorted({code for owner, code in self.catalogue if owner in self.variants})
+        return {
+            code: {**option, "course_code": code}
+            for code in codes
+            if (option := self.catalogue_option(code)[0]) is not None
+        }
 
     def resolve(self, slot: str) -> tuple[str, list[dict[str, Any]], list[str]]:
         slot = normalize_code(slot)

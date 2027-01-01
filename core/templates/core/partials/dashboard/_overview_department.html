@@ -79,7 +79,7 @@
 
           <section class="side-sec" aria-labelledby="ovSystem">
             <h2 class="side-h" id="ovSystem">{% if LANGUAGE_CODE == 'ar' %}النظام{% else %}System{% endif %}{% if command_center.operations.users is not None %}<a href="/user-management/">{% if LANGUAGE_CODE == 'ar' %}المستخدمون{% else %}Users{% endif %}</a>{% endif %}</h2>
-            <dl class="db-facts">
+            <dl class="facts at-end">
               {% if command_center.operations.users is not None %}
               <div><dt>{% if LANGUAGE_CODE == 'ar' %}المرشدون{% else %}Advisors{% endif %}</dt><dd>{{ command_center.operations.advisors|figure }}</dd></div>
               <div><dt>{% if LANGUAGE_CODE == 'ar' %}المستخدمون{% else %}Users{% endif %}</dt><dd>{{ command_center.operations.users|figure }}</dd></div>

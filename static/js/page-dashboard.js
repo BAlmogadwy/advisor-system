@@ -1241,7 +1241,7 @@ const figure = (n) => Number(n).toLocaleString('en-US');
     const part = (name, codes, body) => safeHtml`<section class="side-sec"><h3 class="side-h">${name} <span class="n">${codes.length}</span></h3>${codes.length ? body : safeHtml`<p class="db-quiet">${T.none}</p>`}</section>`;
     q('dbgTrace').innerHTML = safeHtml`<section class="side-sec">
         <h2 id="dbgWho" class="db-code"><bdi>${one.name}</bdi></h2>
-        <dl class="db-facts"><div><dt>${T.daId}</dt><dd>${one.student_id}</dd></div><div><dt>${T.daProgram}</dt><dd>${one.program}</dd></div>
+        <dl class="facts at-end"><div><dt>${T.daId}</dt><dd>${one.student_id}</dd></div><div><dt>${T.daProgram}</dt><dd>${one.program}</dd></div>
           <div><dt>${T.daTerm}</dt><dd>${one.real_term}</dd></div><div><dt>${T.daNext}</dt><dd>${one.next_term}</dd></div></dl>
         <button type="button" class="btn btn-sm btn-export da-copy" data-copy="${at}">${uiIcon('copy', 14)}${T.copySummary}</button></section>
       ${part(T.daRecommended, one.recommended_courses, safeHtml`<ul class="da-why">${one.recommendation_details.map((course) => safeHtml`<li><bdi dir="ltr" class="row-code">${course.course_code}</bdi>${course.prerequisite_status.length
@@ -1411,7 +1411,7 @@ const figure = (n) => Number(n).toLocaleString('en-US');
     q('elSide').innerHTML = safeHtml`
       <section class="side-sec"><h2 class="db-code"><bdi dir="ltr">${data.course_code}</bdi></h2>
         ${names.size === 1 ? safeHtml`<p class="db-name"><bdi>${plans[0].course.name}</bdi></p>` : ''}
-        ${only ? safeHtml`<dl class="db-facts"><div><dt>${T.sdHours}</dt><dd>${only.course.hours ?? '–'}</dd></div><div><dt>${T.sdPlanTerm}</dt><dd>${only.course.term || '–'}</dd></div></dl>` : ''}</section>
+        ${only ? safeHtml`<dl class="facts at-end"><div><dt>${T.sdHours}</dt><dd>${only.course.hours ?? '–'}</dd></div><div><dt>${T.sdPlanTerm}</dt><dd>${only.course.term || '–'}</dd></div></dl>` : ''}</section>
       ${only ? safeHtml`<section class="side-sec"><h2 class="side-h">${T.sdNeedsTitle}</h2>${needs.length || hours
         ? safeHtml`<ul class="rows">${elRows(needs)}${hours ? safeHtml`<li><span class="row-in"><span class="row-name">${T.sdEarnedHours(hours)}</span></span></li>` : ''}</ul>`
         : safeHtml`<p class="db-quiet">${T.sdNeedsNothing}</p>`}</section>

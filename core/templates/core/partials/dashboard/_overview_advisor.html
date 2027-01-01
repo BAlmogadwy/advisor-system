@@ -61,7 +61,7 @@
           {% if today.last_day %}
           <section class="side-sec" aria-labelledby="ovDates">
             <h2 class="side-h" id="ovDates">{% if LANGUAGE_CODE == 'ar' %}التواريخ{% else %}Dates{% endif %}</h2>
-            <dl class="db-facts"><div><dt>{% if LANGUAGE_CODE == 'ar' %}آخر يوم للتسجيل{% else %}Last registration day{% endif %}</dt><dd>{{ today.last_day }}</dd></div></dl>
+            <dl class="facts at-end"><div><dt>{% if LANGUAGE_CODE == 'ar' %}آخر يوم للتسجيل{% else %}Last registration day{% endif %}</dt><dd>{{ today.last_day }}</dd></div></dl>
           </section>
           {% endif %}
           {% include "core/partials/dashboard/_programs.html" %}

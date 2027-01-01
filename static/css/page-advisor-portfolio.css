@@ -182,8 +182,6 @@ html body .ap-acts > .ux-menu-anchor > .btn.btn-icon { inline-size: var(--contro
   .ap-acts > .ux-menu-anchor { position: static; }
 }
 @media (max-width: 360px) { .ap-acts { --control-px: 5px; gap: 4px; } }
-.ap-facts > div { grid-template-columns: auto minmax(0, 1fr); }
-.ap-facts dd { text-align: end; font-variant-numeric: tabular-nums; }
 .ap-facts dd > span { display: block; }
 .ap-end { margin-inline-start: auto; font-size: var(--text-xs); }
 @media (max-width: 1024px) { .ap-sheet { inline-size: min(420px, 100vw - 32px); } }

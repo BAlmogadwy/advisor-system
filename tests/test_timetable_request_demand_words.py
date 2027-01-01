@@ -218,7 +218,7 @@ def test_the_courses_with_one_student_each_are_counted_in_words():
 def test_a_section_and_how_many_stand_on_one_line():
     """In a list of them, "F27 (1)" is not cut in two."""
     html = copy.counted("F27", 1)
-    assert plain(html) == "F27 (1)" and html.startswith('<span class="stp-nb">')
+    assert plain(html) == "F27 (1)" and html.startswith('<span class="plb-nb">')
     assert "&lt;b&gt;" in copy.counted("<b>", 2)
 
 
