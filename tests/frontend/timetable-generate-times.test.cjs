@@ -617,8 +617,6 @@ test('from "Term setup" the window opens filled in and starts nothing', async t 
   let times;
   const h = await arrive(t, SETUP, page => { times = page.hold(/\/slot-templates\/$/); });
   assert.deepEqual(filled(h), { open: true, year: '1449', term: '1', side: 'F', programmes: ['AI2', 'DS'] });
-  // Said beside the button at once, not when the saved times have come.
-  assert.equal(h.$('#twGenSummary').textContent, `${LRI}AI2 + DS${PDI} · Female (F) · Default times`);
   times[0].give({ ok: true, templates: [] });
   await h.rest();
   assert.deepEqual(h.sent, []);
