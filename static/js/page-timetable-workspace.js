@@ -10084,6 +10084,7 @@ function openSlotDialog() {
     SLOT_DRAFTS.delete(TW.scenarioId);
     draft = undefined;
   }
+  if (draft) delete draft.at;   // seen again, it has its half hour anew
   const base = slotSignature();
   Object.assign(SLOT, {
     token: SLOT.token + 1, scenarioId: TW.scenarioId, rows: draft ? copySlotRows(draft.rows) : savedSlotRows(),

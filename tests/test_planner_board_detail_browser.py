@@ -413,10 +413,10 @@ class PlannerBoardDetailBrowserTests(PlannerBoardCase):
         expect(page.locator("#plbTab_B1 .plb-tab-warn svg")).to_be_visible()
         # Where the line has room, the tab says it; where it has none, its sign stands for it.
         said = page.locator("#plbTab_B1 .plb-tab-said")
-        for width, in_words in ((2600, True), (1100, False)):
+        for width, in_words in ((2600, True), (1100, False), (320, False)):
             page.set_viewport_size({"width": width, "height": 900})
             expect(page.locator("#plbTabs.plb-signs")).to_have_count(0 if in_words else 1)
-            self.assertEqual(said.bounding_box()["width"] > 40, in_words, width)
+            self.assertEqual(said.bounding_box()["width"] > 1.5, in_words, width)
             expect(page.locator("#plbTab_B1 .plb-tab-warn svg")).to_be_visible()
         page.set_viewport_size({"width": 1440, "height": 900})
         # With another flag on the tab they share one line (B2 leaves a course out: last in the order).

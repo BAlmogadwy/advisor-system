@@ -880,7 +880,8 @@
   instead of cards, one green for the main action and for what is chosen, and other colours for a
   state or a clash only. Explanations stand behind an information sign. Lists open their rows beside
   them. A student has one page, "My requests", for everything that was asked of the university. What
-  the pages do, who may see them and how anything is worked out stays as it was.
+  the pages do, who may see them and how anything is worked out stays as it was. The few places where a
+  page says more than before are named in the changelog.
 - **Status:** Accepted
 - **Date:** 2027-01-01
 - **Rationale:** The owner asked for it: the same people use the program every day for years, and the

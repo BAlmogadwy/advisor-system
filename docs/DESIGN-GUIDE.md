@@ -33,7 +33,7 @@ Read this before you make or change a page. The decision behind it is
 | Fonts | Inter, and Noto Naskh Arabic for Arabic. Weights 400, 500, 600. No other font, no capitals as style |
 | Bar of a page | 52 px: the title, quiet facts, the page's actions at the end |
 | Line of tabs or filters | 44 to 48 px |
-| Controls | 32 px, small ones 28 px, on a phone 44 px |
+| Controls | 32 px, small ones 28 px; at a finger all of them 44 px (`--control-h`, `--control-h-sm`), so no page says it again |
 | Rows | 32 to 36 px, with two lines 44 to 50 px |
 | Panel beside a list | 332 to 340 px |
 | Corners | 4 px tags, 6 px controls, 8 px menus, 10 px dialogs |
@@ -86,6 +86,10 @@ stays in view. The five large tools start with the narrow menu (`core/sidebar_co
 | A sign | `{% icon "name" %}` in a template, `uiIcon("name")` in a script |
 | A name that is written in capitals | `|course_name`, `|person_name`; `courseDisplayName` in a script |
 | A day | `|said_day`, `|said_moment`; the year is said only when it is another one |
+| The days and the hour of a class | `PlanWeek.time(days, hour)` |
+| A number of a thousand or more | `|figure`, `toLocaleString('en-US')` in a script: 3,971 |
+| A word wider than its card | `partLongWords(names)`: only such a word is parted |
+| Words begun and not sent | `leaveBegun(name, rows)` and `takeBegun(name)`: this tab, half an hour, gone at the next sign-in, and never over a record that changed meanwhile |
 
 Look at a finished page before you begin one: `staff_timetable_requests.html` for a list,
 `staff_timetable_feedback_case.html` for a case, `student_courses.html` for a page of a student.

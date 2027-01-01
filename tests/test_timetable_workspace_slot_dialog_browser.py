@@ -446,11 +446,17 @@ class SlotDialogTests(WorkspaceBrowserMixin, StaticLiveServerTestCase):
         page.evaluate(names, 200)  # the rows of this reading have high numbers
         self._open(page)
         page.fill(first_label, "Morning")
-        page.keyboard.press("Escape")
-        page.wait_for_function("!document.getElementById('twSlotDialog').open")
-        with page.expect_navigation():
-            page.select_option("#twScenario", "")
-        page.wait_for_function("document.getElementById('twList').getClientRects().length > 0")
+        # It is left almost half an hour ago.
+        page.evaluate("() => { const now = Date.now; Date.now = () => now() - 29 * 60000; }")
+
+        def to_the_list() -> None:
+            page.keyboard.press("Escape")
+            page.wait_for_function("!document.getElementById('twSlotDialog').open")
+            with page.expect_navigation():
+                page.select_option("#twScenario", "")
+            page.wait_for_function("document.getElementById('twList').getClientRects().length > 0")
+
+        to_the_list()
         page.goto(f"{self.live_server_url}{self.path}")  # as the list's own link
         page.wait_for_function(
             "document.querySelectorAll('#twGrid .tw-card').length >= 4"
@@ -465,4 +471,8 @@ class SlotDialogTests(WorkspaceBrowserMixin, StaticLiveServerTestCase):
         )
         self.assertEqual(len(set(rows)), 15)
         self.assertFalse(set(rows) & set(page.evaluate(names, 400)))
+        # Seen again, it has its half hour anew.
+        to_the_list()
+        left = page.evaluate("Date.now() - [...SLOT_DRAFTS.values()][0].at")
+        self.assertLess(left, 60_000)
         self.assertEqual((sent, errors), ([], []))

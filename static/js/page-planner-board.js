@@ -1591,9 +1591,10 @@
       drawStrip(options, shown);
     }
     // The one on screen has no room for its words in one line: a narrow phone gives it two.
-    line.classList.toggle('plb-tight', over());
+    const tight = over();
+    line.classList.toggle('plb-tight', tight);
     line.classList.remove('plb-signs');
-    if (over()) line.classList.add('plb-signs');
+    if (tight || over()) line.classList.add('plb-signs');
   }
   function drawStrip(options, shown) {
     const tabs = $('plbTabs');
