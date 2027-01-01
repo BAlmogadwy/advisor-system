@@ -3298,7 +3298,7 @@ html[dir="rtl"] .tbl-card tbody tr.cr-row.selected td:first-child { box-shadow: 
 .pg-code > small { font-size: var(--text-xs); font-weight: 400; }
 /* A name in the other language stands at the side of the code too (Chromium knows the prefixed word
    alone). */
-.pg-name { text-align: -webkit-match-parent; text-align: match-parent; hyphens: auto; hyphenate-limit-chars: 10 5 3; overflow-wrap: break-word; text-wrap: balance; }
+.pg-name { text-align: -webkit-match-parent; text-align: match-parent; overflow-wrap: break-word; text-wrap: balance; }
 .pg-hours { margin-block-start: auto; }
 .pg-name ~ .pg-hours { padding-block-start: 5px; }
 .pg-gate { color: var(--pg-warn); }
