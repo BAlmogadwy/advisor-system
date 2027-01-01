@@ -19,14 +19,15 @@ from typing import Any, NamedTuple
 
 from core.services.section_teacher_assignment import weekly_ceiling
 
-#: Up to so many names in a group, the shares are proved to be the best. Beyond it the two goals
-#: that are only for the reader may miss it by one part in 500: the page asks again after every
-#: name, and the whole proof would take seconds.
+#: How many sections have no teacher, and of which courses, is proved. The two goals that are
+#: only for the reader end after so many branches, and with more than so many names in a group
+#: they may miss the best by one part in 500: the page asks again after every name, and the
+#: whole proof would take seconds.
+_BRANCHES = 50
 _PROVED = 60
 _NEARLY = 1 / 500
-#: What one goal may take. Counted in branches, the same names always get the same answer. The
-#: clock only ends what nobody writes, such as 80 names for each of 70 courses.
-_BRANCHES = 50
+#: No goal takes longer than this. Only long lists come to it, such as 300 names for 60 courses:
+#: then the next time the same names may get another answer, about as good.
 _LONGEST = timedelta(seconds=3)
 
 
@@ -91,7 +92,7 @@ def _solve(courses: list[Taught], weekly_hours: Mapping[int, int]) -> list[dict[
     for goal in goals:
         params = mathopt.SolveParameters(
             time_limit=_LONGEST,
-            node_limit=_BRANCHES,
+            node_limit=goal.branches,
             absolute_gap_tolerance=goal.apart,
             relative_gap_tolerance=goal.nearly,
         )
@@ -149,11 +150,12 @@ def _in_turn(courses: list[Taught], weekly_hours: Mapping[int, int]) -> list[dic
 
 class _Goal(NamedTuple):
     """What is brought as ``low`` as it goes, until that is proved to less than ``apart``, or to
-    a part of it (``nearly``)."""
+    a part of it (``nearly``), or after so many ``branches``."""
 
     low: Any
     apart: float = 0.5
     nearly: float = 0.0
+    branches: int | None = None
 
 
 def _goals(courses: list[Taught], weekly_hours: Mapping[int, int]) -> tuple[Any, list, list[_Goal]]:
@@ -218,7 +220,12 @@ def _goals(courses: list[Taught], weekly_hours: Mapping[int, int]) -> tuple[Any,
         [
             _Goal(mathopt.fast_sum(fewest)),
             _Goal(mathopt.fast_sum(spread)),
-            _Goal(mathopt.fast_sum(nothing), nearly=nearly),
-            _Goal(mathopt.fast_sum([*uneven, *late]), weight / 2 if proved else 0.5, nearly),
+            _Goal(mathopt.fast_sum(nothing), nearly=nearly, branches=_BRANCHES),
+            _Goal(
+                mathopt.fast_sum([*uneven, *late]),
+                apart=weight / 2 if proved else 0.5,
+                nearly=nearly,
+                branches=_BRANCHES,
+            ),
         ],
     )

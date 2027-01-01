@@ -144,6 +144,22 @@ def test_many_names_do_not_hide_how_many_sections_have_nobody() -> None:
     assert _hours(courses, shares) == [12] * 30
 
 
+@pytest.mark.parametrize(
+    ("seed", "best"), [(1353, (28, 25, 179)), (226, (25, 25, 168)), (1421, (26, 20, 138))]
+)
+def test_who_has_no_teacher_is_proved_however_long_that_takes(seed, best) -> None:
+    """After fifty branches it was still one of our own sections too many here, one of the others,
+    and not spread as well. (CP-SAT finds the same numbers.)"""
+    pick = random.Random(seed)
+    courses = []
+    for _ in range(30):
+        classes, hours = pick.choice(((2, 3), (3, 4), (1, 2)))
+        most = dict.fromkeys(pick.sample(range(15), pick.randint(1, 5)), 2)
+        courses.append(Taught(pick.randint(1, 6), classes, hours, most, pick.random() < 0.7))
+    weekly = {teacher: pick.choice((9, 12, 15)) for teacher in range(15)}
+    assert _standing(courses, share_out(courses, weekly))[:3] == best
+
+
 @pytest.mark.parametrize("seed", range(8))
 def test_the_hours_of_a_whole_department_are_as_even_as_can_be(monkeypatch, seed) -> None:
     """With about 100 names the page does not wait for the proof. It hardly shows."""
