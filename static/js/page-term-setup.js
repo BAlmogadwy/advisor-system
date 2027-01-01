@@ -324,7 +324,7 @@
     q('tsMaxMeans').textContent = WORDS.maxMeans(choice.side);
     q('tsOff').hidden = !off.length;
     q('tsOff').querySelector('summary > span').textContent = WORDS.off(off.length);
-    q('tsOff').querySelector('ul').innerHTML = String(safeHtml`${off.map(row => safeHtml`<li class="row-in"><bdi class="row-code">${row.course_code}</bdi> <bdi class="row-name">${courseDisplayName(row.course_name)}</bdi> <span class="row-end">${WORDS.students(row.total_students)}</span></li>`)}`);
+    q('tsOff').querySelector('ul').innerHTML = String(safeHtml`${off.map(row => safeHtml`<li class="row-in"><span class="row-code"><bdi>${row.course_code}</bdi></span> <span class="row-name"><bdi>${courseDisplayName(row.course_name)}</bdi></span> <span class="row-end">${WORDS.students(row.total_students)}</span></li>`)}`);
     typed.forEach((text, code) => fieldsOf(code).forEach(field => { field.value = text; }));
     drawSizes();
     if (!caret) return;
