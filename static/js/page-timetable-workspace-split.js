@@ -352,6 +352,7 @@ function syncCopyScenarioControl() {
   const selector = $('twsScenario');
   if (selector) selector.disabled = Boolean(COPY_ACTIVITY.pending || COPY_ACTIVITY.writes);
   OWN_TIME?.sync();
+  ELECTIVES?.sync();
 }
 /* Heavy previews (rooms, outcomes, slot candidates, move analysis) share a
    small server lane that keeps threads free for saves and the health check.
@@ -10010,10 +10011,11 @@ async function openGenerateModal() {
   // With roles, only the person's own programmes and sides are accepted: say them.
   const access = globalThis.TimetableAccess?.asksForArea() ? globalThis.TimetableAccess : null;
   const codes = access ? access.programmes() : [];
-  const sides = access ? access.sides() : [];
-  const sectionHint = access
-    ? (IS_AR ? `برامجك: ${codes.join('، ')}. الشعبة: ${sides.join(' أو ')}.` : `Your programmes: ${codes.join(', ')}. Section: ${sides.join(' or ')}.`)
-    : (IS_AR ? 'يمكن تحديد عدة برامج بفصلها بفاصلة (مثال: AI,DS)' : 'Multiple programs may be comma-separated (e.g. AI,DS). Leave section blank for all sections.');
+  const sides = access ? access.sides() : ['M', 'F'];
+  const sideNames = { M: IS_AR ? 'طلاب (M)' : 'Male (M)', F: IS_AR ? 'طالبات (F)' : 'Female (F)' };
+  const programmesHint = access
+    ? (IS_AR ? `برامجك: ${codes.join('، ')}.` : `Your programmes: ${codes.join(', ')}.`)
+    : (IS_AR ? 'يمكن تحديد عدة برامج بفصلها بفاصلة (مثال: AI,DS)' : 'Multiple programs may be comma-separated (e.g. AI,DS).');
   const body = `
     <div class="tws-form-grid">
       <div><label for="twsGenYear">${IS_AR ? 'السنة' : 'Year'}</label>
@@ -10023,7 +10025,7 @@ async function openGenerateModal() {
       <div style="grid-column:span 2"><label for="twsGenProgram">${IS_AR ? 'البرنامج' : 'Program'} (AI, DS, COE…)</label>
         <input id="twsGenProgram" type="text" placeholder="AI,DS" value="${codes.length === 1 ? esc(codes[0]) : ''}" autocapitalize="characters"></div>
       <div><label for="twsGenSection">${IS_AR ? 'شعبة' : 'Section'}</label>
-        <input id="twsGenSection" type="text" placeholder="M" value="${sides.length === 1 ? esc(sides[0]) : ''}" autocapitalize="characters"></div>
+        <select id="twsGenSection">${sides.map(side => safeHtml`<option value="${side}">${sideNames[side]}</option>`).join('')}</select></div>
       <div class="full"><label for="twsGenEngine">${IS_AR ? 'المحرك' : 'Engine'}</label>
         <select id="twsGenEngine">
           <option value="classic">${IS_AR ? 'المولد الحالي · مقارنة 7 استراتيجيات' : 'Classic · portfolio of 7 strategies'}</option>
@@ -10033,12 +10035,12 @@ async function openGenerateModal() {
         <select id="twsGenStrategy">
           <option value="compact">${IS_AR ? 'المولد الحالي: مقارنة 7 استراتيجيات' : 'Classic: compare 7 strategies'}</option>
         </select></div>
-      <div class="full tws-gen-wish"><label for="twsGenAvoidLate"><input id="twsGenAvoidLate" type="checkbox" class="elec-chk" aria-describedby="twsGenAvoidLateMeans">${IS_AR ? 'تجنّب الأوقات المتأخرة' : 'Avoid late classes'}</label>
+      <div class="full tws-gen-wish"><label for="twsGenAvoidLate"><input id="twsGenAvoidLate" type="checkbox" class="tws-tick" aria-describedby="twsGenAvoidLateMeans">${IS_AR ? 'تجنّب الأوقات المتأخرة' : 'Avoid late classes'}</label>
         <button type="button" class="ux-info" aria-label="${IS_AR ? 'معنى «تجنّب الأوقات المتأخرة»' : 'What “Avoid late classes” means'}" aria-describedby="twsGenAvoidLateMeans"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 8h.01"/></svg></button>
         <span id="twsGenAvoidLateMeans" hidden>${IS_AR
           ? 'لقاءات أقل تبدأ الساعة <bdi dir="ltr">15:45</bdi> أو بعدها. ويبقى بعضها إن كان طلاب سيفقدون مقاعدهم أو لم تتوفر قاعة في وقت أبكر. وقد يطول انتظار الطلاب قليلاً بين اللقاءات.'
           : 'Fewer classes start at 15:45 or later. Some still do, where students would lose a seat or no room is free earlier. Students may wait a little longer between classes.'}</span></div>
-      <div class="hint">${esc(sectionHint)}</div>
+      <div class="hint">${esc(programmesHint)}</div>
       <div id="twsGenStatus" class="full" style="color:var(--t4);font-size:var(--text-xs);min-height:16px"></div>
     </div>
   `;
@@ -10053,7 +10055,7 @@ async function openGenerateModal() {
         const year = parseInt(document.getElementById('twsGenYear').value.trim());
         const semester = parseInt(document.getElementById('twsGenSem').value.trim());
         const program = document.getElementById('twsGenProgram').value.trim().toUpperCase();
-        const section = (document.getElementById('twsGenSection').value.trim().toUpperCase() || null);
+        const section = document.getElementById('twsGenSection').value;
         const strategy = document.getElementById('twsGenStrategy').value;
         const engine = document.getElementById('twsGenEngine').value;
         const wish = document.getElementById('twsGenAvoidLate').checked ? { avoid_late_classes: true } : {};
@@ -10123,6 +10125,8 @@ async function openGenerateModal() {
       } },
     ],
   });
+  // The section starts from the open timetable's, where this person may make one for it.
+  if (sides.includes(S.scenarioMeta?.gender)) $('twsGenSection').value = S.scenarioMeta.gender;
   // The new engine cannot avoid late classes: with it the tick is off and out of reach.
   const engineChoice = $('twsGenEngine'), late = $('twsGenAvoidLate');
   engineChoice.addEventListener('change', () => {
@@ -10378,136 +10382,28 @@ function openSlotEditorModal() {
   });
 }
 
-/* ── Elective mapping ───────────────────────────────────────────── */
-function openElectivesModal() {
+/* ── Elective courses ── the window this page shares with the Timetable Workspace
+   (timetable-electives.js); this is the page's side of it. The lists belong to a
+   programme, a term and a side; the open scenario only says where to start. */
+const ELECTIVES = window.TimetableElectives?.start({
+  async read(url) {
+    let code = '';
+    const data = await api(url, {}, (_message, answer) => { code = answer?.code || ''; });
+    return data ? { data } : { code };
+  },
+  async write(url, body) {
+    let refused = { code: 'BUSY', message: TIME_WORDS.busy };
+    const data = await api(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) },
+      (message, answer) => { refused = { code: answer?.code || 'FAILED', message }; });
+    return data ? { data } : refused;
+  },
+  hold: () => (COPY_ACTIVITY.pending ? TIME_WORDS.busy : ''),
+  say: (words, bad) => (bad ? notify.warning(words) : notify.success(words)),
+}) || null;
+function openElectives() {
   if (!S.scenarioMeta) { notify.error(IS_AR ? 'اختر سيناريو أولاً' : 'Select a scenario first'); return; }
-  const year = S.scenarioMeta.academic_year;
-  const term = S.scenarioMeta.term;
-  const body = `
-    <div class="tws-form-grid">
-      <div><label for="twsElecYear">${IS_AR ? 'السنة' : 'Year'}</label>
-        <input id="twsElecYear" type="text" inputmode="numeric" value="${year || ''}"></div>
-      <div><label for="twsElecTerm">${IS_AR ? 'فصل' : 'Sem'}</label>
-        <input id="twsElecTerm" type="text" inputmode="numeric" value="${term || ''}"></div>
-      <div style="grid-column:span 3"><label for="twsElecProg">${IS_AR ? 'البرنامج' : 'Programme'}</label>
-        <input id="twsElecProg" type="text" placeholder="AI" autocapitalize="characters"></div>
-      <div class="hint">${IS_AR ? 'أدخل برنامج واحد (AI / DS / COE…). سيتم تحميل فتحات الاختيارية من خطة البرنامج.' : 'Enter a single programme (AI / DS / COE…). Elective placeholders are pulled from that programme plan.'}</div>
-      <div class="full" id="twsElecList" style="margin-top:4px;max-height:50vh;overflow:auto"></div>
-    </div>
-  `;
-  openModal({
-    title: IS_AR ? 'ربط المقررات الاختيارية' : 'Map electives',
-    sub: S.scenarioMeta.name,
-    body, width: 'xwide',
-    buttons: [
-      { label: IS_AR ? 'تحميل' : 'Load', onClick: async () => {
-        await loadElectivesInto(document.getElementById('twsElecList'));
-        return false; // keep modal open
-      } },
-      { label: IS_AR ? 'إغلاق' : 'Close' },
-      { label: IS_AR ? 'حفظ الربط' : 'Save mappings', variant: 'primary', onClick: async () => {
-        const y = parseInt(document.getElementById('twsElecYear').value.trim());
-        const t = parseInt(document.getElementById('twsElecTerm').value.trim());
-        const prog = (document.getElementById('twsElecProg').value || '').trim().toUpperCase();
-        if (!y || !t || !prog) { notify.error(IS_AR ? 'أدخل السنة والفصل والبرنامج' : 'Enter year, term, programme'); return false; }
-        const list = document.getElementById('twsElecList');
-        if (list.dataset.loadedScope !== JSON.stringify([y, t, prog])) {
-          notify.error(IS_AR ? 'حمّل الربط لهذا البرنامج والفصل قبل الحفظ' : 'Load mappings for this programme and term before saving');
-          return false;
-        }
-        const mappings = [];
-        document.querySelectorAll('#twsElecList .elec-chk:checked').forEach(chk => {
-          mappings.push({ placeholder_code: chk.dataset.ph, course_code: chk.dataset.code });
-        });
-        const data = await api('/ops/electives/mapping/set/', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ academic_year: y, term: t, programme: prog, mappings }),
-        }, message => notify.error(message));
-        if (!data) return false;
-        if (!data.ok) { notify.error(data.error ? serverSaid(data.error) : (IS_AR ? 'تعذّر حفظ الربط' : 'Mappings were not saved')); return false; }
-        notify.success(IS_AR ? `تم حفظ الربط. العدد: ${data.total}` : `${data.total} mappings saved`);
-      } },
-    ],
-  });
-  // Auto-load if programme defaults exist (first board's programme)
-  const firstBoard = S.boards[0];
-  if (firstBoard && firstBoard.program) {
-    document.getElementById('twsElecProg').value = String(firstBoard.program).toUpperCase();
-    loadElectivesInto(document.getElementById('twsElecList'));
-  }
-}
-async function loadElectivesInto(listEl) {
-  const y = parseInt(document.getElementById('twsElecYear').value.trim());
-  const t = parseInt(document.getElementById('twsElecTerm').value.trim());
-  const prog = (document.getElementById('twsElecProg').value || '').trim().toUpperCase();
-  if (!y || !t || !prog) { notify.error(IS_AR ? 'أدخل السنة والفصل والبرنامج' : 'Enter year, term, programme'); return; }
-  const requestId = String((Number(listEl.dataset.requestId) || 0) + 1);
-  listEl.dataset.requestId = requestId;
-  delete listEl.dataset.loadedScope;
-  listEl.innerHTML = `<div class="tws-empty-state"><span class="ic">◌</span>${IS_AR ? 'جاري التحميل…' : 'Loading…'}</div>`;
-  const [catData, mapData, phData] = await Promise.all([
-    api(`/ops/electives/catalogue/?programme=${encodeURIComponent(prog)}`, { _quiet: true }),
-    api(`/ops/electives/mapping/?academic_year=${encodeURIComponent(y)}&term=${encodeURIComponent(t)}&programme=${encodeURIComponent(prog)}`, { _quiet: true }),
-    api(`/ops/electives/placeholders/?programme=${encodeURIComponent(prog)}`, { _quiet: true }),
-  ]);
-  if (!listEl.isConnected || listEl.dataset.requestId !== requestId) return;
-  if (!catData || !mapData || !phData) {
-    listEl.innerHTML = `<div class="tws-empty-state">${IS_AR ? 'تعذّر تحميل الربط. أعد المحاولة.' : 'Mappings could not be loaded. Try again.'}</div>`;
-    return;
-  }
-  const catalogue = (catData && catData.items) || [];
-  const currentMappings = (mapData && mapData.items) || [];
-  const placeholders = (phData && phData.items) || [];
-  const represented = new Set();
-  const complete = currentMappings.every(mapping => {
-    const pair = JSON.stringify([mapping.placeholder_code, mapping.course_code]);
-    const visible = placeholders.some(slot => slot.course_code === mapping.placeholder_code)
-      && catalogue.some(course => course.course_code === mapping.course_code && course.id === mapping.elective_id);
-    if (!visible || represented.has(pair)) return false;
-    represented.add(pair);
-    return true;
-  });
-  if (!complete) {
-    const message = IS_AR
-      ? 'بعض الروابط المحفوظة لا يمكن عرضها. أصلح ملكية المقررات أو متطلبات الخطة أو الروابط المكررة قبل تعديل هذا النطاق.'
-      : 'Some saved mappings cannot be displayed. Repair catalogue ownership, plan placeholders, or duplicate mappings before editing this scope.';
-    listEl.innerHTML = `<div class="tws-empty-state">${esc(message)}</div>`;
-    notify.error(message);
-    return;
-  }
-  if (!catalogue.length) {
-    listEl.innerHTML = `<div class="tws-empty-state"><span class="ic">—</span>${IS_AR ? 'لا يوجد كتالوج اختيارية' : 'No elective catalogue'}</div>`;
-    return;
-  }
-  if (!placeholders.length) {
-    listEl.innerHTML = `<div class="tws-empty-state"><span class="ic">—</span>${IS_AR ? 'لا يوجد فتحات اختيارية في الخطة' : 'No elective placeholders'}</div>`;
-    return;
-  }
-  const mapLookup = {};
-  currentMappings.forEach(m => {
-    if (!mapLookup[m.placeholder_code]) mapLookup[m.placeholder_code] = new Set();
-    mapLookup[m.placeholder_code].add(m.course_code);
-  });
-  // Catalogue and plan text are data: safeHtml escapes every value.
-  listEl.innerHTML = placeholders.map(ph => {
-    const selected = mapLookup[ph.course_code] || new Set();
-    return safeHtml`<div style="padding:10px;margin-bottom:10px;border:1px solid var(--line);border-radius:8px;background:rgba(255,255,255,0.02)">
-      <div style="font-weight:700;color:var(--text-brand);font-family:${PAGE_WORDS.mono};font-size:12px;margin-bottom:6px">
-        ${ph.course_code}
-        <span style="font-weight:400;color:var(--t4);font-size:var(--text-micro)">· ${PAGE_WORDS.term(ph.programme_term || '?')} · ${serverSaid(ph.type || 'Elective')} · ${creditsSaid(ph.credit_hours || 3, 'cr')}</span>
-      </div>
-      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:4px 12px">
-        ${catalogue.map(c => safeHtml`
-          <label style="display:flex;gap:6px;align-items:center;font-size:var(--text-xs);cursor:pointer;padding:2px 0">
-            <input type="checkbox" class="elec-chk" data-ph="${ph.course_code}" data-code="${c.course_code}"${selected.has(c.course_code) ? ' checked' : ''}>
-            <span style="font-family:'JetBrains Mono',monospace;font-weight:700">${c.course_code}</span>
-            <span style="color:var(--t3)">${c.course_name || ''}</span>
-          </label>
-        `)}
-      </div>
-    </div>`;
-  }).join('');
-  listEl.dataset.loadedScope = JSON.stringify([y, t, prog]);
+  const { academic_year: year, term, programs, gender } = S.scenarioMeta;
+  ELECTIVES?.open({ year, term, programme: programs?.[0], side: gender }, () => $('twsMoreMenu').querySelector('summary'));
 }
 
 /* ── Bottom panel (Demand · Resources) ── */
@@ -12183,7 +12079,7 @@ const SPLIT_KEYS = window.TimetableSplitKeys?.start({
   $('twsCopyScenario')?.addEventListener('click', openCopyScenarioModal);
   $('twsNewBoard')?.addEventListener('click', openNewBoardModal);
   $('twsSlots')?.addEventListener('click', openSlotEditorModal);
-  $('twsElectives')?.addEventListener('click', openElectivesModal);
+  $('twsElectives')?.addEventListener('click', openElectives);
   $('twsBlockMode')?.addEventListener('click', toggleBlockMode);
 
   // Sidebar toggle + search

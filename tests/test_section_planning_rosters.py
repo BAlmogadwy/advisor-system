@@ -28,7 +28,6 @@ from core.authz import _rate_buckets
 from core.models import (
     Course,
     ElectiveCourse,
-    ElectiveTermMapping,
     ProgrammeRequirement,
     Student,
 )
@@ -41,6 +40,8 @@ from core.services.rbac import (
 )
 from core.services.reporting import clear_aggregate_cache
 from core.services.section_roster_export import ROSTER_HEADERS, build_roster_rows
+from tests.electives_support import map_elective
+from tests.section_limits_support import save_limit
 
 pytestmark = pytest.mark.django_db
 
@@ -90,8 +91,8 @@ def _requirement(program: str, code: str, *, cap: int | None = None, credits: in
         credit_hours=credits,
         type="Mandatory",
         programme_term=5,
-        max_capacity=cap,
     )
+    save_limit(program, code, cap)
 
 
 def _students(program: str, first_id: int, count: int, *, section: str = "M") -> list[int]:
@@ -320,7 +321,7 @@ def test_a_resolved_elective_is_rostered_under_its_real_course(
         credit_hours=3,
         prerequisites_csv="",
     )
-    ElectiveTermMapping.objects.create(
+    map_elective(
         academic_year="1448", term=1, programme="AI", placeholder_code="AI1", elective=elective
     )
     ids = _students("AI", 7700, 2)

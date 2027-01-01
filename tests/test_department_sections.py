@@ -29,7 +29,6 @@ from core.models import (
     AuditLog,
     Course,
     DeliveryBoard,
-    ElectiveTermMapping,
     Programme,
     ProgrammeRequirement,
     Room,
@@ -39,6 +38,7 @@ from core.models import (
     ScenarioStudentMap,
     SectionPlacement,
     Student,
+    TermElective,
     TermSection,
     TimetableScenario,
 )
@@ -91,6 +91,7 @@ from core.services.timetable_workspace import (
     preview_placement_room_candidates,
 )
 from tests.one_teacher_support import FLAG_ON, place, section
+from tests.section_limits_support import save_limit
 from tests.test_cpsat_resources import _clashing_pair_polish_inputs
 from tests.test_section_planning_rosters import _rows as _sheet_rows
 from tests.test_section_planning_rosters import _workbook
@@ -130,8 +131,8 @@ def college(db, monkeypatch):
                 credit_hours=credits,
                 type="Mandatory",
                 programme_term=2,
-                max_capacity=limit,
             )
+            save_limit(program, code, limit)
     takes: dict[int, list[str]] = {}
     for program, first, count, courses in (
         ("CS", 601000001, 41, ["GS112", "CS112"]),
@@ -368,17 +369,47 @@ def test_ds3c_the_first_section_of_a_department_has_a_limit_it_declares(
     slot it fills this term, and so its sections have it; or it declares none."""
     if declares:
         ProgrammeRequirement.objects.create(
-            program="CS", course_code="IS201", course_name="SYSTEMS", max_capacity=declares
+            program="CS", course_code="IS201", course_name="SYSTEMS"
         )
+        save_limit("CS", "IS201", declares)
     if slot_declares:
         _slot("CS", "CSE1", slot_declares)
         _publish("CS", "CSE1", "IS201")
-        ElectiveTermMapping.objects.update(term=2)
+        TermElective.objects.update(term=2)
     scenario = build()
     open_for_department(scenario, OWN, ["S2", "S3"], "CS")
     chairs = chairs_by_section(scenario.pk)
     assert (chairs[OWN, "S1"], chairs[OWN, "S2"], chairs[OWN, "S3"]) == (40, limit, limit)
     assert planned(scenario)[OWN][1] == 40
+
+
+@pytest.mark.parametrize(("gender", "limit"), [("M", 40), ("F", 15)])
+def test_ds3e_the_slot_it_fills_is_that_of_the_timetables_own_side(
+    college, switched_on, gender, limit
+):
+    """IS201 fills the elective slot of CS for the women alone, and the slot declares 15."""
+    _slot("CS", "CSE1", 15)
+    _publish("CS", "CSE1", "IS201")
+    TermElective.objects.update(term=2)
+    TermElective.objects.filter(side="M").delete()
+    scenario = build()
+    scenario.gender = gender
+    scenario.save(update_fields=["gender"])
+    open_for_department(scenario, OWN, ["S2"], "CS")
+    assert chairs_by_section(scenario.pk)[OWN, "S2"] == limit
+
+
+@pytest.mark.parametrize(("gender", "limit"), [("M", 18), ("F", 22), ("", 18)])
+def test_ds3f_the_limit_is_the_one_of_the_timetables_own_side(college, switched_on, gender, limit):
+    """An old timetable of men and women goes by the lower of the two."""
+    ProgrammeRequirement.objects.create(program="CS", course_code="IS201", course_name="SYSTEMS")
+    save_limit("CS", "IS201", 18, sides="M")
+    save_limit("CS", "IS201", 22, sides="F")
+    scenario = build()
+    scenario.gender = gender
+    scenario.save(update_fields=["gender"])
+    open_for_department(scenario, OWN, ["S2"], "CS")
+    assert chairs_by_section(scenario.pk)[OWN, "S2"] == limit
 
 
 def test_ds3d_a_first_section_in_a_lab_is_never_larger_than_the_lab(college, switched_on):
@@ -993,9 +1024,8 @@ def test_ds7b3_a_section_taken_off_stays_its_departments(college, switched_on, o
 
 def test_ds7c_a_new_course_is_opened_by_a_department_too(college, switched_on, owner):
     """With the number typed for it, whatever the plan of CS says (40)."""
-    ProgrammeRequirement.objects.create(
-        program="CS", course_code="CS499", course_name="PROJECT", max_capacity=40
-    )
+    ProgrammeRequirement.objects.create(program="CS", course_code="CS499", course_name="PROJECT")
+    save_limit("CS", "CS499", 40)
     scenario = build()
     body = {"course_key": "CS499", "course_code": "CS499", "max_per_section": 30, "sections": 1}
     assert _post(owner, scenario, **body, department="cs").status_code == 200
@@ -1018,8 +1048,8 @@ def test_ds7d2_the_limits_of_section_planning_are_each_departments(college, swit
     Mutations: the lowest of all, whoever teaches the course; a department that does not
     teach it is asked too; a department without a limit of its own is left out."""
 
-    def shown() -> dict[str, tuple]:
-        answer = owner.get("/ops/section-planning/courses/").json()["courses"]
+    def shown(side: str = "M") -> dict[str, tuple]:
+        answer = owner.get("/ops/section-planning/courses/", {"section": side}).json()["courses"]
         return {
             c["course_code"]: (c["limit_scope"], c["programme_max"], c.get("department_limits"))
             for c in answer
@@ -1030,10 +1060,11 @@ def test_ds7d2_the_limits_of_section_planning_are_each_departments(college, swit
         "CS112": ("by_department", 20, {"CS": 40, "IS": 20}),
         "IS201": ("lowest_declared", None, None),
     }
-    of_cs = ProgrammeRequirement.objects.filter(program="CS")
-    of_cs.filter(course_code="GS112").update(max_capacity=None)  # by the rule: 50
-    of_cs.filter(course_code="CS112").update(max_capacity=20)  # as IS
-    ProgrammeRequirement.objects.filter(course_code="IS201").update(max_capacity=30)  # IS alone
+    before = shown("F")
+    save_limit("CS", "GS112", None, sides="M")  # by the rule: 50
+    save_limit("CS", "CS112", 20, sides="M")  # as IS
+    save_limit("IS", "IS201", 30, sides="M")  # IS alone
+    assert shown("F") == before
     assert shown() == {
         "GS112": ("by_department", 25, {"CS": 50, "IS": 25}),
         "CS112": ("lowest_declared", 20, None),
@@ -1174,6 +1205,34 @@ def test_ds8f_an_elective_has_the_limit_of_each_departments_slot(college, switch
     (row,) = built.values()
     # Three of CS are over: IS, with 30 for 2 x 15, has no seat for them.
     assert _departments(row) == [("CS", 5, 10, 43), ("IS", 2, 15, 30)]
+
+
+def test_ds8i_each_side_is_counted_by_its_own_limits(college, switched_on):
+    """Those of a course itself, and those of the slot that an elective fills."""
+    for program, slot, men, women in (("CS", "CS1", 10, 14), ("IS", "IS1", 15, 12)):
+        _slot(program, slot, men)
+        _publish(program, slot, "XX481")
+        save_limit(program, slot, women, sides="F")
+        save_limit(program, "GS112", women + 10, sides="F")
+    for sid in college:
+        college[sid] = ["GS112", "CS1" if sid < 602000001 else "IS1"]
+    limits = {}
+    for side in "MF":
+        Student.objects.update(section=side)
+        clear_aggregate_cache()
+        built = _rows(_generated(side)["section_plan"])
+        page = plan_programmes(1448, 1, ["CS", "IS"], RULES, section=side)
+        assert _rows(page["combined_plan"]) == built
+        limits[side] = {
+            row["course_code"]: {
+                its["department"]: its["max_per_section"] for its in row["departments"]
+            }
+            for row in built.values()
+        }
+    assert limits == {
+        "M": {"GS112": {"CS": 20, "IS": 25}, "XX481": {"CS": 10, "IS": 15}},
+        "F": {"GS112": {"CS": 24, "IS": 22}, "XX481": {"CS": 14, "IS": 12}},
+    }
 
 
 def test_ds8g_a_limit_tried_on_the_page_holds_for_every_department(college, switched_on):

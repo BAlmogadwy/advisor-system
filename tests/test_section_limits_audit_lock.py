@@ -26,6 +26,7 @@ from core.models import AuditLog, ProgrammeRequirement
 from core.services import audit as audit_service
 from core.services.audit import log_audit_event, record_audit_event, validate_hash_chain
 from core.services.section_limits import LimitChange, apply_limit_writes, plan_limit_writes
+from tests.section_limits_support import limits_on_file, save_limit
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -33,11 +34,11 @@ pytestmark = pytest.mark.django_db(transaction=True)
 @pytest.fixture
 def two_row_save():
     for program, cap in (("AI", 30), ("DS", 35)):
-        ProgrammeRequirement.objects.create(
-            program=program, course_code="CS211", credit_hours=3, max_capacity=cap
-        )
+        ProgrammeRequirement.objects.create(program=program, course_code="CS211", credit_hours=3)
+        save_limit(program, "CS211", cap)
     writes, _ = plan_limit_writes(
-        ["AI", "DS"], [LimitChange(course_code="CS211", max_capacity=21, all_programmes=False)]
+        ["AI", "DS"],
+        [LimitChange(course_code="CS211", side="M", max_capacity=21, all_programmes=False)],
     )
     assert len(writes) == 2
     return writes
@@ -127,9 +128,11 @@ def test_another_requests_audit_row_waits_for_the_save_and_is_kept(two_row_save)
     assert elapsed < 5, f"the save stalled for {elapsed:.1f}s"
     assert AuditLog.objects.filter(action="section_planning.limit_change").count() == 2
     assert AuditLog.objects.filter(action="probe.other_request").count() == 1
-    assert set(ProgrammeRequirement.objects.values_list("program", "max_capacity")) == {
-        ("AI", 21),
-        ("DS", 21),
+    assert limits_on_file() == {
+        ("AI", "CS211", "M"): 21,
+        ("AI", "CS211", "F"): 30,
+        ("DS", "CS211", "M"): 21,
+        ("DS", "CS211", "F"): 35,
     }
     chain = validate_hash_chain()
     assert chain["ok"], chain

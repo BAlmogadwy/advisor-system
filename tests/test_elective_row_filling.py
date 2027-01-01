@@ -21,12 +21,12 @@ from django.test.utils import CaptureQueriesContext
 from core.models import (
     Course,
     ElectiveCourse,
-    ElectiveTermMapping,
     Prerequisite,
     ProgrammeRequirement,
     Student,
     StudentCourse,
     StudentTermSection,
+    TermElective,
     TermSection,
     TermSectionMeeting,
 )
@@ -46,6 +46,7 @@ from core.services.student_graduation import (
     build_graduation_report,
     build_graduation_what_if,
 )
+from tests.electives_support import map_elective
 
 pytestmark = pytest.mark.django_db
 
@@ -93,7 +94,7 @@ def _catalogue(*codes: str, programme: str = PROG) -> dict[str, ElectiveCourse]:
 
 
 def _map(slot: str, elective: ElectiveCourse, *, programme: str = PROG) -> None:
-    ElectiveTermMapping.objects.create(
+    map_elective(
         academic_year=str(YEAR),
         term=TERM,
         programme=programme,
@@ -104,7 +105,7 @@ def _map(slot: str, elective: ElectiveCourse, *, programme: str = PROG) -> None:
 
 def _filled(current: dict[str, int], *, passed: set[str] | None = None, program: str = PROG):
     filling = elective_rows_filled(
-        program, YEAR, TERM, current=current, plan_rows=PLAN, passed=passed or set()
+        program, YEAR, TERM, side="M", current=current, plan_rows=PLAN, passed=passed or set()
     )
     return [(row.course_code, row.row_code, row.basis) for row in filling.filled]
 
@@ -196,7 +197,7 @@ def test_an_elective_the_department_lists_is_no_university_elective_whatever_its
     plan = _rows(("GSE3", 3, 5, UNIVERSITY), ("ER1", 3, 8, PE))
     _catalogue("GS463")
     filling = elective_rows_filled(
-        PROG, YEAR, TERM, current={"GS463": 3}, plan_rows=plan, passed=set()
+        PROG, YEAR, TERM, side="M", current={"GS463": 3}, plan_rows=plan, passed=set()
     )
     assert [(row.row_code, row.basis) for row in filling.filled] == [("ER1", BASIS_CATALOGUE)]
 
@@ -208,7 +209,7 @@ def test_the_kind_of_row_comes_before_its_due_term() -> None:
 
     def filled(course: str) -> list[tuple[str, str]]:
         filling = elective_rows_filled(
-            PROG, YEAR, TERM, current={course: 3}, plan_rows=plan, passed=set()
+            PROG, YEAR, TERM, side="M", current={course: 3}, plan_rows=plan, passed=set()
         )
         return [(row.row_code, row.basis) for row in filling.filled]
 
@@ -224,7 +225,7 @@ def test_a_course_with_no_row_of_its_own_kind_falls_back_to_any_elective_row() -
     assert _filled({"ER463": 3}, passed={"ER1", "ER2"}) == []
     plan = _rows(("FREE3", 3, 6, FREE))
     filling = elective_rows_filled(
-        PROG, YEAR, TERM, current={"ER463": 3}, plan_rows=plan, passed=set()
+        PROG, YEAR, TERM, side="M", current={"ER463": 3}, plan_rows=plan, passed=set()
     )
     assert [(row.row_code, row.basis) for row in filling.filled] == [("FREE3", BASIS_HOURS)]
 
@@ -254,6 +255,7 @@ def test_what_is_never_filled() -> None:
         PROG,
         YEAR,
         TERM,
+        side="M",
         current={"GS303": 0},
         plan_rows=_rows(("ERZ1", 0, 6, FREE)),
         passed=set(),
@@ -281,7 +283,7 @@ def test_a_row_the_resolver_marked_is_spoken_for_by_its_course() -> None:
     # A second elective the same term goes to the next row.
     assert _filled({"ER1": 0, "ER463": 3, "ER481": 3}) == [("ER481", "ER2", BASIS_CATALOGUE)]
     # With no mapping left to say which course it was, the hours decide.
-    ElectiveTermMapping.objects.all().delete()
+    TermElective.objects.all().delete()
     assert _filled({"ER1": 0, "ER463": 3}) == []
 
 
@@ -297,7 +299,7 @@ def test_a_marked_row_that_no_course_carries_any_longer_is_unbacked() -> None:
 
     def unbacked(current: dict[str, int]) -> frozenset[str]:
         return elective_rows_filled(
-            PROG, YEAR, TERM, current=current, plan_rows=PLAN, passed=set()
+            PROG, YEAR, TERM, side="M", current=current, plan_rows=PLAN, passed=set()
         ).unbacked
 
     assert unbacked({"ER201": 3, "ER1": 0, "ER463": 3}) == frozenset()
@@ -318,7 +320,9 @@ def test_the_mapping_decides_which_of_two_marked_rows_a_course_carries() -> None
     _map("ER2", catalogue["ER463"])
 
     def filling(current: dict[str, int]):
-        return elective_rows_filled(PROG, YEAR, TERM, current=current, plan_rows=PLAN, passed=set())
+        return elective_rows_filled(
+            PROG, YEAR, TERM, side="M", current=current, plan_rows=PLAN, passed=set()
+        )
 
     both = filling({"ER1": 0, "ER2": 0, "ER463": 3, "ER481": 3})
     assert (both.filled, both.unbacked) == ((), frozenset())
@@ -333,6 +337,7 @@ def test_a_plan_row_that_carries_no_hours_is_not_a_marked_slot() -> None:
         PROG,
         YEAR,
         TERM,
+        side="M",
         current={"ERZ1": 0, "ER201": 3},
         plan_rows={**PLAN, **_rows(("ERZ1", 0, 6, FREE))},
         passed=set(),

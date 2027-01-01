@@ -1096,6 +1096,10 @@ const IS_AR = document.documentElement.lang === 'ar';
 
   function sdDraw(data, recommended) {
     const courses = data.terms.flatMap((t) => t.courses);
+    // An elective that a course of this term is taken for is being studied, as that course.
+    for (const c of courses.filter((one) => one.taken)) {
+      Object.assign(c, { status: 'studying', can_register: false, electives: [{ ...c.taken, course_name: c.taken.course_name || c.course_name }] });
+    }
     sd = { data, courses, recommended, chosen: null, next: new Set(), byCode: new Map(courses.map((c) => [c.course_code, c])), opens: new Map() };
     courses.forEach((c) => c.prerequisites.forEach((code) => sd.opens.set(code, [...(sd.opens.get(code) || []), c.course_code])));
     const count = { all: courses.length, passed: 0, studying: 0, open: 0, locked: 0 };

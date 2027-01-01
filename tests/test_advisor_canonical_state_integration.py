@@ -5,7 +5,6 @@ import pytest
 from core.models import (
     Course,
     ElectiveCourse,
-    ElectiveTermMapping,
     Prerequisite,
     ProgrammeRequirement,
     Student,
@@ -15,6 +14,7 @@ from core.models import (
 )
 from core.services.academic_settings import save_defaults
 from core.services.rbac import ROLE_STUDENT
+from tests.electives_support import map_elective
 
 pytestmark = pytest.mark.django_db
 
@@ -72,7 +72,7 @@ def production_shape(monkeypatch: pytest.MonkeyPatch) -> Student:
             category="Program Elective",
             credit_hours=3,
         )
-        ElectiveTermMapping.objects.create(
+        map_elective(
             academic_year=YEAR,
             term=int(TERM),
             programme="AI",
@@ -300,7 +300,7 @@ def test_sibling_elective_suppression_names_the_registered_concrete_course(
         category="Program Elective",
         credit_hours=3,
     )
-    ElectiveTermMapping.objects.create(
+    map_elective(
         academic_year=YEAR,
         term=int(TERM),
         programme="AI",
@@ -340,7 +340,7 @@ def test_context_uses_the_running_term_and_the_requested_expected_term_separatel
     # A course of the running term that the record calls anything else has its result by now.
     StudentCourse.objects.filter(course__course_code="AI1").update(status="studying")
     concrete = ElectiveCourse.objects.get(programme="AI", course_code="AI463")
-    ElectiveTermMapping.objects.create(
+    map_elective(
         academic_year="1447",
         term=2,
         programme="AI",
@@ -482,7 +482,7 @@ def test_lookup_and_prerequisites_resolve_concrete_elective_in_requested_term(
         credit_hours=3,
         prerequisites_csv="AI331",
     )
-    ElectiveTermMapping.objects.create(
+    map_elective(
         academic_year=YEAR,
         term=2,
         programme="AI",

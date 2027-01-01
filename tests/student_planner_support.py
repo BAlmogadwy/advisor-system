@@ -41,7 +41,6 @@ from core.models import (
     AuditLog,
     Course,
     ElectiveCourse,
-    ElectiveTermMapping,
     Prerequisite,
     ProgrammeRequirement,
     Student,
@@ -54,6 +53,7 @@ from core.models import (
 from core.services import student_otp
 from core.services.academic_settings import save_defaults
 from core.services.rbac import ensure_role_groups
+from tests.electives_support import map_elective
 
 SID = 4777001
 OTHER_SID = 4777002
@@ -166,7 +166,7 @@ def add_section(
 
 def name_elective(code: str, *, name: str = "", needs: str = "") -> None:
     """The department names a course for the elective SPE1 of the plan, for this term."""
-    ElectiveTermMapping.objects.create(
+    map_elective(
         academic_year=YEAR,
         term=int(TERM),
         programme=PROGRAM,
