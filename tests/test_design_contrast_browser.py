@@ -19,13 +19,13 @@ each of its stops, the worst counting):
   since style check S3);
 - the sidebar's text never goes under 11px, at 1440, 1100 and in the phone
   drawer at 400 (it was 8.9, 7.4 and 6.5px);
-- the workspace's "Draft" pill (4.17:1), its filter placeholder (2.02:1) and
-  its English heading (3.63:1) pass, and the pill lies flat in the toolbar;
+- the workspace's "Draft", its filter placeholder and its English heading pass,
+  and the state is a dot and its word, with no box round it;
 - split view's brand text is no lower than it was (its English heading reads
   the shared rule), and split follows the theme: its colour scheme is the
   theme's, light or dark;
 - a light theme tells the browser it is light, even when the OS is dark;
-- in forced colours the skip link and the pills keep a visible box.
+- in forced colours the skip link keeps a visible box, and a state its dot.
 
 In a wide font (Verdana, DejaVu Sans), as CI's fonts render. Nothing leaves
 the machine (tests/browser_isolation.py); the pages are only read.
@@ -159,10 +159,9 @@ NAMED = ", ".join(
     )
 )
 #: What each page must have measured among the named controls (so a page that
-#: stops drawing one cannot pass by measuring nothing). The sidebar's initials
-#: sit on a gradient of the primary pair, measured at both of its stops.
+#: stops drawing one cannot pass by measuring nothing).
 MEASURED = {
-    "workspace": ("#twValidationBadge", "tw-english-heading", "div.avatar"),
+    "workspace": ("#twValidationBadge", "tw-english-heading", "span.avatar"),
     # The board's other controls stay hidden until a student is loaded: only Fetch
     # is drawn on first load.
     "planner": ("#plbFetch",),
@@ -571,7 +570,7 @@ class ContrastAndTypeFloorBrowserTests(StaticLiveServerTestCase):
   const heading = document.querySelector('.tw-english-heading');
   return {
     pill: contrastOf(pill), pillText: pill.textContent.trim(),
-    pillShadow: getComputedStyle(pill).boxShadow, pillGloss: getComputedStyle(pill, '::before').content,
+    pillBox: [getComputedStyle(pill).boxShadow, getComputedStyle(pill).borderTopStyle, getComputedStyle(pill).backgroundColor],
     inToolbar: !!pill.closest('.ux-toolbar'),
     placeholder: contrastOf(search, '::placeholder'), hasPlaceholder: !!search.placeholder,
     heading: contrastOf(heading),
@@ -587,8 +586,8 @@ class ContrastAndTypeFloorBrowserTests(StaticLiveServerTestCase):
                 self.assertEqual(seen["pillText"], "Draft")
                 self.assertTrue(seen["inToolbar"])
                 self.assertGreaterEqual(seen["pill"], 4.5, "the Draft pill (4.17:1 before)")
-                self.assertEqual(seen["pillShadow"], "none", "a toolbar pill is flat")
-                self.assertEqual(seen["pillGloss"], "none", "a toolbar pill has no gloss")
+                # A state is a dot and its word: no frame, no fill, no shadow.
+                self.assertEqual(seen["pillBox"], ["none", "none", "rgba(0, 0, 0, 0)"])
                 self.assertTrue(seen["hasPlaceholder"])
                 self.assertGreaterEqual(seen["placeholder"], 4.5, "the filter placeholder (2.02:1)")
                 self.assertGreaterEqual(seen["heading"], 4.5, "the English heading (3.63:1)")
@@ -687,16 +686,18 @@ class ContrastAndTypeFloorBrowserTests(StaticLiveServerTestCase):
   const box = el => { const s = getComputedStyle(el), r = el.getBoundingClientRect();
     return {width: parseFloat(s.borderTopWidth), style: s.borderTopStyle, border: s.borderTopColor,
             back: s.backgroundColor, ink: s.color, top: r.top, focused: document.activeElement === el}; };
-  return {skip: box(document.querySelector('.skip-link')), pill: box(document.getElementById('twValidationBadge'))};
+  const state = document.getElementById('twValidationBadge');
+  return {skip: box(document.querySelector('.skip-link')),
+          dot: {...box(state), ...(s => ({width: parseFloat(s.borderTopWidth), style: s.borderTopStyle, border: s.borderTopColor}))(getComputedStyle(state, '::before'))}};
 }"""
 
-    def test_forced_colours_keep_the_skip_link_and_the_pills_a_visible_box(self) -> None:
+    def test_forced_colours_keep_the_skip_links_box_and_a_states_dot(self) -> None:
         page = self._open("workspace", "light", forced=True)
         page.keyboard.press("Tab")
         seen = page.evaluate(self.BOXES)
         self.assertTrue(seen["skip"]["focused"])
         self.assertGreaterEqual(seen["skip"]["top"], 0, "the focused skip link is on screen")
-        for name in ("skip", "pill"):
+        for name in ("skip", "dot"):
             box = seen[name]
             with self.subTest(element=name):
                 self.assertGreaterEqual(box["width"], 1)

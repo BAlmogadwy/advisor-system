@@ -37,7 +37,7 @@
    lines must fit the height its hours give it, whatever step the page's type is on. The numbers
    here are the whole difference between the full week, the narrow one and the small one. */
 .wk-grid {
-  --wk-row: 4px; --wk-head: 30px; --wk-axis: 46px; --wk-axis-end: 8px; --wk-fs-axis: 11px;
+  --wk-row: 4px; --wk-head: 30px; --wk-axis: 46px; --wk-axis-end: 8px; --wk-fs: 12px; --wk-fs-s: 11px; --wk-fs-axis: 11px;
   /* a class: its coloured edge, the room before and after it, the room inside it */
   --wk-edge: 3px; --wk-before: 3px; --wk-after: 3px; --wk-side: 6px;
   display: grid; min-width: 0; overflow-wrap: normal;
@@ -96,15 +96,15 @@
   font-family: inherit; font-weight: 400; text-align: start;
 }
 .wk-b > :is(.wk-b1, .wk-b2) { display: contents; }
-.wk-cd { grid-area: 1 / 1; font-size: min(12px, (100cqi - 33px) / (var(--wk-n, 7) * .71)); font-weight: 600; line-height: 13px; color: var(--t0); white-space: nowrap; }
-.wk-sc { grid-area: 1 / 2 / auto / -1; font-size: 12px; font-weight: 500; line-height: 13px; color: var(--t2); white-space: nowrap; }
+.wk-cd { grid-area: 1 / 1; font-size: min(var(--wk-fs), (100cqi - 33px) / (var(--wk-n, 7) * .71)); font-weight: 600; line-height: 13px; color: var(--t0); white-space: nowrap; }
+.wk-sc { grid-area: 1 / 2 / auto / -1; font-size: var(--wk-fs); font-weight: 500; line-height: 13px; color: var(--t2); white-space: nowrap; }
 /* A name or a room keeps the direction of its own script, and stands at the side of the code; the
    sign stands at the other end of the room. */
 .wk-nm, .wk-rm { display: none; text-align: left; }
 .wk-rm { margin-right: 14px; }
 [dir="rtl"] :is(.wk-nm, .wk-rm) { text-align: right; }
 [dir="rtl"] .wk-rm { margin-right: 0; margin-left: 14px; }
-.wk-b3 { grid-area: 2 / 1 / auto / 3; block-size: 12px; overflow: hidden; margin-inline-end: -4px; font-variant-numeric: tabular-nums; font-size: 11px; line-height: 12px; color: var(--t2); }
+.wk-b3 { grid-area: 2 / 1 / auto / 3; block-size: 12px; overflow: hidden; margin-inline-end: -4px; font-variant-numeric: tabular-nums; font-size: var(--wk-fs-s); line-height: 12px; color: var(--t2); }
 .wk-b1 > svg { grid-area: 2 / 3; align-self: center; color: var(--t2); }
 /* On the run itself: in Arabic, letter spacing and the size of the letters are set on every element. */
 .wk-grid .wk-b .wk-cd > bdi { letter-spacing: var(--wk-ls-code, 0); font-size-adjust: none; }
@@ -133,16 +133,16 @@
 }
 /* where the code and the section only just fit beside each other */
 @container wkb (max-width: 95.9px) {
-  .wk-sc { font-size: 11px; }
+  .wk-sc { font-size: var(--wk-fs-s); }
   .wk-b1 > svg { margin-inline-end: -2px; }
 }
 /* The name and the room, as the height allows. A name of two lines is cut with an ellipsis. */
 @container wkb (min-height: 52px) {
-  .wk-rm { display: block; grid-area: 4 / 1 / auto / -1; overflow: clip visible; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; line-height: 15px; color: var(--t2); }
+  .wk-rm { display: block; grid-area: 4 / 1 / auto / -1; overflow: clip visible; text-overflow: ellipsis; white-space: nowrap; font-size: var(--wk-fs-s); line-height: 15px; color: var(--t2); }
   .wk-b1 > svg { position: absolute; inset-block-end: 5px; inset-inline-end: 6px; margin: 0; }
 }
 @container wkb (min-height: 72px) and (min-width: 92px) {
-  .wk-nm { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; grid-area: 2 / 1 / auto / -1; overflow: hidden; margin-block: 1px; font-size: 12px; line-height: 16px; color: var(--t1); }
+  .wk-nm { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; grid-area: 2 / 1 / auto / -1; overflow: hidden; margin-block: 1px; font-size: var(--wk-fs); line-height: 16px; color: var(--t1); }
   .wk-nm:lang(ar) { line-height: 18px; }
   .wk-b3 { grid-row: 3; }
 }
@@ -155,8 +155,8 @@
 
 /* a narrow day: the section under the code, whatever the height */
 @container wkb (max-width: 87.9px) {
-  .wk-b .wk-cd { --wk-ls-code: -.02em; grid-area: 1 / 1 / auto / -1; margin-block: clamp(0px, (100cqh - 37px) / 2, 4px) 0; font-size: min(12px, 100cqi / (var(--wk-n, 7) * .69)); line-height: 13px; }
-  .wk-b .wk-sc { grid-area: 2 / 1 / auto / 3; margin: 0; font-size: 11px; line-height: 12px; }
+  .wk-b .wk-cd { --wk-ls-code: -.02em; grid-area: 1 / 1 / auto / -1; margin-block: clamp(0px, (100cqh - 37px) / 2, 4px) 0; font-size: min(var(--wk-fs), 100cqi / (var(--wk-n, 7) * .69)); line-height: 13px; }
+  .wk-b .wk-sc { grid-area: 2 / 1 / auto / 3; margin: 0; font-size: var(--wk-fs-s); line-height: 12px; }
   .wk-b .wk-b3 { grid-area: 3 / 1 / auto / -1; block-size: 12px; margin-inline-end: -3px; line-height: 12px; }
   .wk-b .wk-rm { display: none; }
   .wk-b1 > svg { position: static; grid-area: 2 / 3; margin: 0; }
@@ -202,14 +202,14 @@ button.wk-b:focus-visible { outline: 2px solid var(--text-brand); outline-offset
 /* ── the words for a class time ──
    Days and their hour go to the next line in one piece. Where they are too long for a line of a
    list, of a narrow place (which says --wk-nb: normal) or of a phone, only the hour does. */
-.wk-nb { display: inline-block; white-space: var(--wk-nb, nowrap); }
+.wk-nb { display: inline-block; max-inline-size: 100%; white-space: var(--wk-nb, nowrap); }
 .wk-nb > bdi { white-space: nowrap; }
-.wk-list .wk-nb { max-inline-size: 100%; white-space: normal; }
+.wk-list .wk-nb { white-space: normal; }
 /* In a sentence they break like its other words: in one piece, a week of five days is wider than
    a panel, and would leave the brackets round it on lines of their own. */
 .wk-said .wk-nb { display: inline; white-space: normal; }
 @media (max-width: 768px) {
-  .wk-nb { max-inline-size: 100%; white-space: normal; }
+  .wk-nb { white-space: normal; }
 }
 
 /* ── the colour of a course ── */
@@ -228,7 +228,7 @@ button.wk-b:focus-visible { outline: 2px solid var(--text-brand); outline-offset
 
 /* ── where there is less room ── */
 @container wk (max-width: 560px) {
-  .wk-dh { padding-inline-start: 5px; font-size: 12px; }
+  .wk-dh { padding-inline-start: 5px; font-size: var(--wk-fs); }
   .wk-onl { font-size: var(--wk-fs-axis); letter-spacing: -.02em; }
   .wk-df { padding: 5px 1px 5px 4px; font-size: var(--wk-fs-axis); line-height: 15px; letter-spacing: -.02em; }
   .wk-df:lang(ar) { --wk-fs-axis: min(11px, 3.4cqi); }
@@ -237,11 +237,11 @@ button.wk-b:focus-visible { outline: 2px solid var(--text-brand); outline-offset
 /* ── the small week ──
    Beside something it belongs to. The times are in the table next to it and in the hours. It is
    as small on a phone as on a computer. */
-.wk-grid--mini .wk-dh { padding-inline-start: 4px; font-size: 11px; }
+.wk-grid--mini .wk-dh { padding-inline-start: 4px; font-size: var(--wk-fs-s); }
 .wk-grid--mini .wk-onl { padding-inline-end: 0; letter-spacing: -.02em; }
 .wk-grid--mini :is(.wk-b3, .wk-nm, .wk-rm, .wk-b1 > svg) { display: none; }
-.wk-grid--mini .wk-b .wk-cd { grid-area: 1 / 1 / auto / -1; margin-block: clamp(0px, (100cqh - 25px) / 2, 2px) 0; font-size: min(11px, 100cqi / (var(--wk-n, 7) * .69)); line-height: 12px; }
-.wk-grid--mini .wk-b .wk-sc { grid-area: 2 / 1 / auto / -1; margin: 0; font-size: 11px; line-height: 12px; letter-spacing: -.02em; }
+.wk-grid--mini .wk-b .wk-cd { grid-area: 1 / 1 / auto / -1; margin-block: clamp(0px, (100cqh - 25px) / 2, 2px) 0; font-size: min(var(--wk-fs-s), 100cqi / (var(--wk-n, 7) * .69)); line-height: 12px; }
+.wk-grid--mini .wk-b .wk-sc { grid-area: 2 / 1 / auto / -1; margin: 0; font-size: var(--wk-fs-s); line-height: 12px; letter-spacing: -.02em; }
 /* Under an hour and a quarter: fifty minutes are 23 pixels, which two tight lines just fit. */
 .wk-grid--mini .wk-b[data-short="true"] :is(.wk-cd, .wk-sc) { margin-block: 0; line-height: 11.5px; }
 
@@ -273,7 +273,7 @@ button.wk-b:focus-visible { outline: 2px solid var(--text-brand); outline-offset
 .wk-dc { display: grid; grid-template-columns: 46px minmax(0, 1fr); gap: 0 10px; }
 .wk-dt { padding-block-start: 9px; text-align: end; font-variant-numeric: tabular-nums; line-height: 1.35; color: var(--t2); }
 .wk-dt > small { display: block; font-size: var(--text-xs); color: var(--t3); }
-.wk-dw { padding: 9px 12px; border-inline-start: 3px solid var(--wk-h); border-radius: 4px; background: var(--wk-ht); line-height: 1.4; color: var(--t0); }
+.wk-dw { padding: 9px 12px; border-inline-start: 3px solid var(--wk-h); border-radius: var(--radius-xs); background: var(--wk-ht); line-height: 1.4; color: var(--t0); }
 .wk-dw > strong { font-weight: 600; }
 .wk-ds { color: var(--t2); }
 .wk-dn { display: block; overflow-wrap: break-word; }

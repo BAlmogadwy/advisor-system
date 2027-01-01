@@ -15,7 +15,6 @@
 .cs-label { font-weight: 600; color: var(--t0); font-variant-numeric: tabular-nums; }
 .cs-when { min-width: 0; color: var(--t1); line-height: 1.45; }
 /* A line may end between two hours, never inside one. */
-.cs-when > .wk-nb { display: inline-block; max-inline-size: 100%; }
 .cs-when bdi { white-space: nowrap; }
 .cs-under { display: flex; flex-wrap: wrap; gap: 0 12px; color: var(--t3); font-size: var(--text-xs); }
 .cs-under > small { font-size: inherit; }

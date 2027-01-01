@@ -156,25 +156,32 @@ def _mix(ink: str, percent: float, base: str) -> str:
     return "#" + "".join(f"{round(x * w + y * (1 - w)):02x}" for x, y in zip(a, b, strict=True))
 
 
-def _pill_tint_percent() -> float:
-    found = re.search(
-        r"\.pill-g, \.pill-r, \.pill-a, \.pill-b \{[^}]*?"
-        r"color-mix\(in srgb, var\(--pill-ink\) (\d+(?:\.\d+)?)%, var\(--card\)\)",
-        CSS,
-    )
-    assert found, "the status pills' shared tint rule is gone"
-    return float(found.group(1))
+#: What a state's dot is coloured with, and the surfaces it stands on.
+DOTS = ("--dot-ok", "--dot-warning", "--dot-critical", "--dot-info")
+
+
+@pytest.mark.parametrize("theme", sorted(THEMES))
+def test_a_state_is_a_dot_and_its_word(theme: str) -> None:
+    """Since 2027-01-01 a state is a dot beside its word: the word (--t1, or the critical
+    ink) carries the meaning, and the colour only helps to find it. So no dot has to clear
+    3:1, but every one has to be told from the page and from the three others."""
+    for dot in DOTS:
+        for surface in ("--card", "--surface"):
+            ratio = _ratio(_hex(theme, dot), _hex(theme, surface))
+            assert ratio >= 2.2, f"{theme} {dot} on {surface}: {ratio:.2f}:1"
+    assert len({_hex(theme, dot) for dot in DOTS}) == len(DOTS)
+    for word in ("--t1", "--sev-critical"):
+        for surface in ("--card", "--surface", "--sel"):
+            ratio = _ratio(_hex(theme, word), _hex(theme, surface))
+            assert ratio >= 4.5, f"{theme} {word} on {surface}: {ratio:.2f}:1"
 
 
 @pytest.mark.parametrize("theme", sorted(THEMES))
 @pytest.mark.parametrize("sev", ["--sev-ok", "--sev-critical", "--sev-warning", "--sev-info"])
-def test_a_status_pill_ink_clears_4_5_on_its_own_tint(theme: str, sev: str) -> None:
-    # The pill's background is an opaque tint of the card, so this pair is what
-    # the user sees wherever the pill sits (the workspace's "Draft" was 4.17:1).
-    ink = _hex(theme, sev)
-    tint = _mix(ink, _pill_tint_percent(), _hex(theme, "--card"))
-    ratio = _ratio(ink, tint)
-    assert ratio >= 4.5, f"{theme} {sev} on its {_pill_tint_percent()}% tint: {ratio:.2f}:1"
+def test_a_severity_ink_clears_4_5_on_its_own_tint(theme: str, sev: str) -> None:
+    # A note, a tag and a count that carry a severity stand on its opaque tint.
+    ratio = _ratio(_hex(theme, sev), _hex(theme, sev + "-bg"))
+    assert ratio >= 4.5, f"{theme} {sev} on its tint: {ratio:.2f}:1"
 
 
 @pytest.mark.parametrize("theme", sorted(THEMES))
@@ -211,22 +218,23 @@ def test_split_views_dark_palette_gives_brand_text_its_dark_value(surface: str) 
 
 
 # ── Stage 3, C1 after review: brand text on a teal wash ──────────────────────
-# Chips, active rows and badges paint --text-brand on a translucent teal wash
-# (--teal-dim, --brand-soft, --teal-border or a color-mix of --teal), and the
-# wash darkens whatever it sits on: #067858 measured 4.31:1 on --teal-dim over
-# --surface-2 and 4.25:1 on the planner's "Add selected". --brand-dark is the
-# same text colour under its old name.
+# Chips, active rows and badges paint --text-brand on a green wash (the tint --sel
+# of whatever is chosen, --teal-dim, --teal-border or a color-mix of --teal), and a
+# translucent wash darkens whatever it sits on. --brand-dark is the same text colour
+# under its old name.
 
 BRAND_TEXT = ("--text-brand", "--brand-dark")
-TEAL_WASHES = ("--teal-dim", "--brand-soft", "--teal-border")
+TEAL_WASHES = ("--sel", "--teal-dim", "--brand-soft", "--teal-border")
 SURFACES = ("--card", "--bg", "--surface", "--surface-2")
 
 
 def _rgba(theme: str, token: str) -> tuple[str, float]:
+    """A wash as (colour, strength): an rgba(), or an opaque tint (strength 1)."""
     found = re.search(
         rf"{re.escape(token)}:\s*rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)", THEMES[theme]
     )
-    assert found, f"{token} is not an rgba() colour in the {theme} block"
+    if not found:
+        return _hex(theme, token), 1.0
     r, g, b, a = found.groups()
     return f"#{int(r):02x}{int(g):02x}{int(b):02x}", float(a)
 
@@ -253,7 +261,7 @@ def test_brand_text_clears_4_5_on_a_teal_wash_over_every_surface(
 
 
 _WASH = re.compile(
-    r"var\(--(teal-dim|brand-soft|teal-border)\)"
+    r"var\(--(sel|teal-dim|brand-soft|teal-border)\)"
     r"|color-mix\(in srgb,\s*var\(--(teal|teal-bright|brand|text-brand)\)\s+(\d+(?:\.\d+)?)%,"
     r"\s*(transparent|var\(--[\w-]+\))\)"
 )
@@ -284,8 +292,7 @@ def _under(theme: str, background: str) -> list[tuple[str, str]]:
 
 
 def test_every_brand_text_rule_on_a_teal_wash_clears_4_5() -> None:
-    # Every stylesheet's rules, each wash at its own strength: the strongest today
-    # is 16% (--teal-border).
+    # Every stylesheet's rules, each wash at its own strength.
     # A rule that repaints only the wash (a hover: `.pl-btn-teal:hover` on
     # --teal-border) is read with the brand ink a rule for its element gives it.
     from tests.test_design_contrast_lint import (
