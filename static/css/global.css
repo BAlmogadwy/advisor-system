@@ -947,7 +947,7 @@ html[dir="rtl"] .page-header-module { font-weight: 700; letter-spacing: 0; }
   .page-header-module { font-size: var(--text-lg); }
   .page-header-left { flex-wrap: wrap; align-items: center; }
   /* What takes a second line stands under the title, not under the way back. */
-  .page-header-left:has(> .ph-back) { position: relative; padding-inline-start: 32px; }
+  .page-header-left:has(> .ph-back:not([hidden])) { position: relative; padding-inline-start: 32px; }
   .page-header-left > .ph-back { position: absolute; inset-block: 0; inset-inline-start: -12px; margin: auto 0; }
   /* A page with words in its actions gives them a row of their own. */
   .page-header:has(> .page-header-right:not(:empty)) { flex-wrap: wrap; padding-block: 5px; }

@@ -262,7 +262,8 @@ main:has(#stpCoursesTitle:focus-visible) .stp-step[data-is="now"] { outline: 2px
 .stp-bar .btn[aria-disabled="true"] { opacity: .65; cursor: progress; }
 .stp-page .btn { white-space: nowrap; }
 @media print { .stp-bar { display: none; } }
-/* What the keyboard comes to stops above the bar, never behind it. */
+/* Nothing lies over the bar, and what the keyboard comes to stops above it. */
+body:has(#stpRoot) .back-to-top { display: none; }
 :where(html, main):has(#stpRoot) { scroll-padding-block-end: 76px; }
 
 /* ── the last look before a timetable is sent ── */
@@ -411,6 +412,7 @@ main:has(#stpCoursesTitle:focus-visible) .stp-step[data-is="now"] { outline: 2px
   .stp-dlg .ux-dialog-head { min-height: 48px; padding: 16px 16px 4px; border-block-end: 0; }
   .stp-dlg .ux-dialog-head::before { content: ''; position: absolute; inset-block-start: 7px; inset-inline: calc(50% - 18px); block-size: 4px; border-radius: 2px; background: var(--line-strong); }
   .stp-dlg .ux-dialog-title { font-size: var(--text-lg); }
+  html body .stp-dlg .ux-dialog-head .btn.btn-icon { min-width: 44px; min-height: 44px; margin-block: -6px; }
   .stp-dlg .ux-dialog-body { padding: 4px 16px 16px; }
   .stp-dlg .stp-sure:not([hidden]) { margin-inline: -16px; padding-inline: 16px; }
   .stp-dlg .ux-dialog-foot { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 2px; padding: 10px 16px calc(8px + env(safe-area-inset-bottom, 0px)); }
@@ -557,7 +559,7 @@ main:has(#stpCoursesTitle:focus-visible) .stp-step[data-is="now"] { outline: 2px
   }
   #stpRoot:not(:has(#stpWeek)) .stp-top { border-inline-end: 1px solid var(--line); }
   #stpRoot:not(:has(#stpWeek)) .stp-top:has(> #stpAsk[hidden]) { display: none; }
-  #stpRoot:not(:has(#stpWeek)) .stp-lists { display: contents; }
+  #stpRoot:not(:has(#stpWeek)) .stp-lists { display: contents; overflow: visible; }
   #stpRoot:not(:has(#stpWeek)) .stp-lists > div { position: relative; contain: size; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; }
   #stpRoot:not(:has(#stpWeek)) .stp-lists > :first-child { border-inline-end: 1px solid var(--line); }
   #stpRoot:not(:has(#stpWeek)) .stp-lists > :last-child { max-inline-size: calc(640 * var(--stp-px)); }

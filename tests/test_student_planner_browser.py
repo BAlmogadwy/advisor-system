@@ -13,6 +13,7 @@ replies are the real endpoints', and nothing leaves the machine (tests/browser_i
 from __future__ import annotations
 
 import os
+from unittest.mock import patch
 
 # Playwright's synchronous API runs through a greenlet; the fixtures are written synchronously
 # while Django serves the page on its own thread.
@@ -24,7 +25,9 @@ from django.contrib.staticfiles.testing import StaticLiveServerTestCase
 from django.test import override_settings
 from django.urls import reverse
 
-from core.models import PlannerDraft
+from core.models import PlannerDraft, TimetableRequest
+from core.services.academic_settings import save_defaults
+from core.services.student_planner import PlannerUnavailable
 from tests import student_planner_support as sp
 from tests import timetable_request_support as tr
 from tests.info_sign_support import ask_the_sign
@@ -135,7 +138,7 @@ PLACES = """() => new Promise((done) => {
 })"""
 
 # What a finger is to hit: a button, a link, a fold, and an answer with the words beside it.
-TARGETS = ".content-wrap :is(button, a, summary, label):not(dialog:not([open]) *)"
+TARGETS = ".content-wrap :is(button, a, summary, label:has(input)):not(dialog:not([open]) *)"
 SMALL_TARGETS = (
     "() => [...document.querySelectorAll('"
     + TARGETS
@@ -242,6 +245,19 @@ ONLINE_WHOLE = """() => {
   const word = range.getBoundingClientRect();
   return word.width > 0 && (document.documentElement.dir === 'rtl' ? word.left >= day.left : word.right <= day.right);
 }"""
+# A note of the page, and what a finger meets anywhere on it.
+NOTE = """(name) => {
+  const note = document.querySelector(name), link = note.querySelector('a.btn'), sign = link.querySelector('svg');
+  const box = note.getBoundingClientRect(), own = sign.getBoundingClientRect(), style = getComputedStyle(link);
+  const points = [[6, 8], [box.width / 2, box.height / 2], [box.width - 6, box.height - 8], [30, box.height / 2]];
+  return {
+    missed: points.filter(([x, y]) => !link.contains(document.elementFromPoint(box.left + x, box.top + y))),
+    boxed: parseFloat(style.borderTopWidth) > 0 || style.backgroundColor !== 'rgba(0, 0, 0, 0)',
+    // From the end of the line: the left edge where the words run from the right.
+    toEnd: document.documentElement.dir === 'rtl' ? own.left : innerWidth - own.right,
+    turned: getComputedStyle(sign).transform,
+  };
+}"""
 # The classes on campus whose end is not in sight.
 NO_END = """() => [...document.querySelectorAll('#stpRoot .wk-b:not(.wk-b--on)')].filter((box) => {
   const time = box.querySelector('.wk-b3'), end = time.querySelector('bdi > :last-child').getBoundingClientRect();
@@ -293,6 +309,23 @@ class StudentPlannerBrowserTests(StaticLiveServerTestCase):
         still: bool = True,
     ):
         """A new plan of the made-up student, in a browser of their own."""
+        page = self._new_page(language, width=width, theme=theme, touch=touch)
+        page.goto(self.live_server_url + reverse("student_planner_start"))
+        self._ready(page)
+        # A size measured halfway through its own animation is no size. The buttons' own rule is
+        # `!important` too: `:not(#_)` outranks it.
+        if still:
+            page.add_style_tag(
+                content="*:not(#_), *:not(#_)::before, *:not(#_)::after"
+                " { transition: none !important; animation: none !important; }"
+            )
+        self.assertEqual(page.evaluate("document.documentElement.dataset.theme"), theme)
+        return page
+
+    def _new_page(
+        self, language: str, *, width: int = 1440, theme: str = "light", touch: bool = False
+    ):
+        """A browser with the made-up student signed in, and no plan yet."""
         self._close()
         with live_server_paused(self.server_thread):
             PlannerDraft.objects.all().delete()
@@ -323,16 +356,6 @@ class StudentPlannerBrowserTests(StaticLiveServerTestCase):
         errors: list[str] = []
         page.on("pageerror", lambda error: errors.append(str(error)))
         self.addCleanup(lambda: self.assertEqual(errors, []))
-        page.goto(self.live_server_url + reverse("student_planner_start"))
-        self._ready(page)
-        # A size measured halfway through its own animation is no size. The buttons' own rule is
-        # `!important` too: `:not(#_)` outranks it.
-        if still:
-            page.add_style_tag(
-                content="*:not(#_), *:not(#_)::before, *:not(#_)::after"
-                " { transition: none !important; animation: none !important; }"
-            )
-        self.assertEqual(page.evaluate("document.documentElement.dataset.theme"), theme)
         return page
 
     def _ready(self, page) -> None:
@@ -1293,6 +1316,177 @@ class StudentPlannerBrowserTests(StaticLiveServerTestCase):
         placed = {c["course_code"]: c["section"] for c in draft.alternatives[0]["courses"]}
         # The other full one meets a class they keep, so it was not offered.
         self.assertEqual(placed["SP212"], "M27")
+
+    def _as(self, sid: int) -> None:
+        self.session = sp.student_client(sid).cookies[settings.SESSION_COOKIE_NAME].value
+
+    def _may_send(self) -> None:
+        """The student has an advisor, who takes timetables."""
+        tr.make_people()
+        switch = override_settings(**tr.SWITCHES)
+        switch.enable()
+        self.addCleanup(switch.disable)
+
+    def _ask_to_send(self, page) -> None:
+        self._press(page, "add:SP211", "add:SP212", "mode:any", "drop:SP203")
+        self._show(page)
+        self._press(page, "send")
+        expect(page.locator("#stpSend")).to_be_visible()
+
+    def _box(self, page, state: str) -> list[str]:
+        """What is wrong with the open box at any width. On a phone it comes up from the foot, as
+        wide as the window; on a computer it stands in the middle, whole."""
+        wrong = []
+        for width in EVERY_WIDTH:
+            self._at(page, width, 844 if width in NARROW else 900)
+            seen = page.evaluate(LAYOUT)
+            self.assertGreater(seen["lines"], 3, "the box was not there to measure")
+            small = page.evaluate(SMALL_TARGETS) if width in NARROW else []
+            wrong += [f"{state}, {width}: {fault}" for fault in seen["problems"] + small]
+            box = page.locator("#stpSend").bounding_box()
+            left, right = box["x"], width - box["x"] - box["width"]
+            if width in NARROW:
+                whole = left == right == 0 and abs(box["y"] + box["height"] - 844) < 0.5
+            else:
+                whole = abs(left - right) < 1 and box["width"] <= 580 and box["y"] >= 16
+            if not whole:
+                wrong.append(f"{state}, {width}: the box stands at {box}")
+        return wrong
+
+    def test_the_box_that_sends_fits_every_width_and_can_be_read(self) -> None:
+        self._may_send()
+        wrong: list[str] = []
+        for language, theme in (("en", "dark"), ("ar", "light")):
+            page = self._open(language, theme=theme)
+            self._ask_to_send(page)
+            page.locator("#stpSendNote").fill("SP211 first, please.")
+            wrong += self._box(page, f"{language}, {theme}")
+            seen = page.evaluate(UNREADABLE)
+            self.assertGreater(seen["checked"], 20)
+            wrong += [f"{language}, {theme}: {weak}" for weak in seen["weak"]]
+        self.assertEqual(wrong, [], "\n".join(["", *wrong]))
+
+    def test_a_timetable_that_could_not_be_sent_is_kept_with_its_note(self) -> None:
+        """The connection fails: the box stays as it is, and says so. The student was signed out:
+        it says what is kept and leads to the sign-in, after which the box is there again."""
+        self._may_send()
+        wrong: list[str] = []
+        for language, theme in (("en", "light"), ("ar", "dark")):
+            page = self._open(language, theme=theme)
+            self._ask_to_send(page)
+            note = "SP211 أولًا، من فضلك."
+            page.locator("#stpSendNote").fill(note)
+            page.route("**/send/", lambda route: route.abort())
+            page.locator("#stpSendGo").click()
+            expect(page.locator("#stpSendError")).to_be_visible()
+            expect(page.locator("#stpSendNote")).to_have_value(note)
+            wrong += self._box(page, f"{language}: no connection")
+            wrong += [f"{language}: {weak}" for weak in page.evaluate(UNREADABLE)["weak"]]
+            page.unroute("**/send/")
+
+            self._at(page, 390, 844)
+            page.context.clear_cookies(name=settings.SESSION_COOKIE_NAME)
+            page.locator("#stpSendGo").click()
+            expect(page.locator("#stpUnsent")).to_be_visible()
+            expect(page.locator("#stpSendBody")).to_be_hidden()
+            expect(page.locator("#stpUnsent li")).to_have_count(2)
+            expect(page.locator("#stpSignIn")).to_be_focused()
+            wrong += self._box(page, f"{language}: signed out")
+            wrong += [f"{language}: {weak}" for weak in page.evaluate(UNREADABLE)["weak"]]
+            with live_server_paused(self.server_thread):
+                self.assertEqual(TimetableRequest.objects.count(), 0)
+
+            page.context.add_cookies(
+                [
+                    {
+                        "name": settings.SESSION_COOKIE_NAME,
+                        "value": self.session,
+                        "url": self.live_server_url,
+                    }
+                ]
+            )
+            page.locator("#stpSignIn").click()
+            expect(page.locator("#stpSend")).to_be_visible()
+            expect(page.locator("#stpSendNote")).to_have_value(note)
+        self.assertEqual(wrong, [], "\n".join(["", *wrong]))
+
+    def test_a_week_of_next_term_and_an_expected_one_are_called_what_they_are(self) -> None:
+        """Most students plan a term they are not in yet. What is registered is then registered for
+        that term, and what the university only expects is registered nowhere."""
+        sp.add_student(4777003)
+        for key in sp.HELD:
+            sp.hold(self.world.sections[key], sid=4777003, source=sp.FORECAST)
+        wrong: list[str] = []
+        for state, sid, running, words in (
+            ("next term", sp.SID, (1447, 2), ("for next term", "للفصل القادم")),
+            ("expected", 4777003, (1448, 1), ("not registered", "وغير مسجّلة")),
+        ):
+            save_defaults(1448, 1, *running)
+            self._as(sid)
+            for language, said in zip(("en", "ar"), words, strict=True):
+                page = self._open(language, theme="dark" if language == "en" else "light")
+                later = page.locator("#stpRoot").get_attribute("data-later")
+                self.assertEqual(later == "true", state == "next term")
+                expect(page.locator("#stpLine")).to_contain_text(said)
+                wrong += self._misfits(page, f"{language}, {state}: the courses")
+                self._at(page, 1440)
+                self._press(page, "add:SP211", "add:SP212", "mode:any")
+                self._show(page)
+                wrong += self._misfits(page, f"{language}, {state}: the timetables")
+                self._at(page, 1440)
+                self._press(page, "tab:held")
+                wrong += self._misfits(page, f"{language}, {state}: the week there is now")
+                wrong += [
+                    f"{language}, {state}: {weak}" for weak in page.evaluate(UNREADABLE)["weak"]
+                ]
+        self.assertEqual(wrong, [], "\n".join(["", *wrong]))
+
+    def test_the_note_about_a_request_is_one_link_on_a_phone(self) -> None:
+        """Here and on the home page: a finger anywhere on it opens the request, no button is drawn
+        in it, and its sign points to the end of the line."""
+        self._may_send()
+        reference = tr.sent_request("SP211").reference
+        for language in ("en", "ar"):
+            page = self._open(language, width=390, touch=True)
+            for name, path in (
+                ("#stpRequest", None),
+                ("#student-home-request-banner", reverse("student_home")),
+            ):
+                if path:
+                    page.goto(self.live_server_url + path)
+                with self.subTest(language=language, note=name):
+                    expect(page.locator(name)).to_contain_text(reference)
+                    self.assertIn(reference, page.locator(f"{name} a.btn").get_attribute("href"))
+                    seen = page.evaluate(NOTE, name)
+                    self.assertEqual(seen["missed"], [])
+                    self.assertFalse(seen["boxed"])
+                    self.assertTrue(8 <= seen["toEnd"] <= 24, seen["toEnd"])
+                    turned = seen["turned"].startswith("matrix(-1")
+                    self.assertEqual(turned, language == "ar", seen["turned"])
+
+    def test_a_plan_that_cannot_be_opened_says_why_and_whom_to_ask(self) -> None:
+        refusal = PlannerUnavailable(
+            "لا يظهر برنامج دراسي في ملفك.", "Your file names no programme."
+        )
+        said = dict(zip(("en", "ar"), refusal.words, strict=True))
+        refused = patch("core.planner_draft_views.open_draft", side_effect=refusal)
+        refused.start()
+        self.addCleanup(refused.stop)
+        for language, theme in (("en", "dark"), ("ar", "light")):
+            page = self._new_page(language, theme=theme)
+            answer = page.goto(self.live_server_url + reverse("student_planner_start"))
+            self.assertEqual(answer.status, 409)
+            why = page.locator(".empty-state")
+            expect(why.locator(".empty-title")).to_be_visible()
+            expect(why.locator(".empty-hint")).to_have_text(said[language])
+            expect(why.get_by_role("link")).to_have_attribute("href", reverse("student_advisor"))
+            for width in EVERY_WIDTH:
+                self._at(page, width)
+                with self.subTest(language=language, width=width):
+                    self.assertEqual(page.evaluate(LAYOUT)["problems"], [])
+                    if width in NARROW:
+                        self.assertEqual(page.evaluate(SMALL_TARGETS), [])
+            self.assertEqual(page.evaluate(UNREADABLE)["weak"], [])
 
     def test_a_choice_made_just_before_leaving_is_kept(self) -> None:
         page = self._open()
