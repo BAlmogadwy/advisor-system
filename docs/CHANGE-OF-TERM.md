@@ -57,11 +57,12 @@ students' pages are read, and it can only register a student in a section it kno
    upload: while students register, upload both pages online again every few days.
 2. **Look at the counts** on DB Admin → System Defaults, under "What is on file for each term": the
    sections of 1448/2, and how many have a time. The row of 1448/1 must not have moved.
-3. **The electives**, for men and for women (ADR-035). Online, in the timetable workspace with a
-   timetable of 1448/2 open (or with 1448 and 2 as its year and term): ⋯ → "Elective courses…", then
-   the courses of each elective for the men and for the women. It may be done before or after the
-   sections. Until then an elective keeps its own name (AI1) in the plans of that side, and no section
-   is offered for it.
+3. **The electives**, for men and for women (ADR-035). Online, on **Term setup** (`/ops/term-setup/`),
+   which offers 1448/2 before the planning term has moved: choose the side, the department and its
+   programmes, then the courses of each elective in step 2. Do it once for the men and once for the
+   women. Step 3 shows the sections that come of it and takes the most students per section. It may be
+   done before or after the sections are read in. Until then an elective keeps its own name (AI1) in the
+   plans of that side, and no section is offered for it.
    `python manage.py elective_mapping_readiness --year 1448 --term 2 --with-students` lists what is missing.
    They are typed online only. The local database takes them from there, and is asked first what
    would change:

@@ -7,6 +7,20 @@ and how each change was checked. How a change gets online is in
 
 ## Waiting for the next release
 
+### Setting up a term, step by step
+
+- **"Term setup", one page for what a department decides before a timetable** (#517). First the term,
+  the side and the programmes. Then the courses of the electives, then the sections with the most
+  students in each. At the end the Generate window opens, filled in. The page keeps nothing of its
+  own: it shows and saves the same values as Section Planning and the timetable workspace (ADR-038).
+- **Every elective says who needs it** (#517). Beside each course stands how many of those students can
+  take it. The numbers follow the choice before it is saved. "Elective courses" in the timetable
+  workspace has the same lists.
+- **A limit shows what it does while it is typed** (#517): "3 → 4" sections. Nothing is saved until the
+  button is pressed. If somebody else has changed the same number meanwhile, the page says so first.
+- **Whoever may look but not change gets the same steps without the fields** (#517).
+- **On a phone the buttons of every confirm window are high enough for a finger** (#517).
+
 ### Recommended courses
 
 - **An elective that is being taken is not asked for again** (#512). A student registers in CS486 to

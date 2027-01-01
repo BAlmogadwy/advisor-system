@@ -24,6 +24,7 @@ from django.urls import reverse
 
 from core.authz import _rate_buckets
 from core.models import (
+    Department,
     ElectiveMappingScope,
     Programme,
     ProgrammeRequirement,
@@ -282,6 +283,7 @@ def test_an_elective_without_a_limit_has_the_one_of_what_it_fills() -> None:
     assert _limits(_numbers("M"), "AI471") == (40, 40, {})
     save_limit("AI", "AI1", 20)
     save_limit("AI2", "AI1", 15)
+    save_limit("AI2", "AI1", 12, sides="F")
 
     assert _limits(_numbers("M"), "AI471") == (15, 15, {}), "the lowest of both programmes"
     # Its own number stands before that, and the other is what is left without it.
@@ -344,14 +346,16 @@ def test_what_cannot_be_set_up_is_refused_with_the_reason(
 
 def test_the_departments_with_their_students_of_each_side() -> None:
     """Of a programme without a degree plan, as IS here, there is nothing to set up."""
-    with_plans("CS", "CS2", "DS")
+    with_plans("CS", "CS2", "DS", "CYP")
+    Department.objects.filter(code="CYP").update(is_active=False)
     Student.objects.filter(student_id__in=MEN[:2]).update(status="Graduated")
     Student.objects.filter(student_id=MEN[2]).update(section="")
     _students("CS", 545000001, 7, section="F")
     Programme.objects.filter(code="CS2").update(is_active=False)
 
     def sees(program: str, side: str) -> bool:
-        return program.startswith(("AI", "IS")) or (side == "F" and program.startswith("CS"))
+        own = program.startswith(("AI", "IS", "CYP"))
+        return own or (side == "F" and program.startswith("CS"))
 
     found = {one["code"]: one["programmes"] for one in term_setup.departments(sees)}
     assert found == {

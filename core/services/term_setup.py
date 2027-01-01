@@ -133,9 +133,7 @@ def numbers(setup: Setup, chosen: Mapping[str, Any]) -> dict[str, Any]:
         )
         for code in setup.programmes
     }
-    sized = size_demand(
-        demands.values(), capacity_programs=setup.programmes, rules=Sizes(), with_programs=True
-    )
+    sized = size_demand(demands.values(), capacity_programs=setup.programmes, rules=Sizes())
     return {
         "programmes": [
             _programme(code, setup, plans[code], demands[code]) for code in setup.programmes
