@@ -331,7 +331,7 @@ a.et-flag:hover { border-color: currentColor; }
 /* The side it slides in from: the inline end, so the left in Arabic. */
 html[dir="rtl"] .et-roster-drawer { --et-dir: -1; }
 @starting-style { .et-roster-drawer[open] { translate: calc(var(--et-dir, 1) * 100%) 0; } }
-.et-drawer-head { align-items: flex-start; }
+.et-drawer-head { align-items: flex-start; padding-inline-start: var(--et-pad); }
 /* The sign stands by the name it explains, and takes no room of its own. */
 .et-title-line > .ux-info { margin-block: -9px; }
 .et-drawer-head h2 { overflow-wrap: anywhere; line-height: 1.5; }

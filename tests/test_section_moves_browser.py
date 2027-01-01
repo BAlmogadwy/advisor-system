@@ -248,8 +248,11 @@ class AVisitTests(_Browsers):
         page = self._page(self.people.head)
         self._go(page, self.m1)
         row = page.locator(".mv-list tbody tr").nth(1)
+        asked: list[str] = []
+        page.on("request", lambda request: asked.append(request.url))
         row.locator(".mv-id bdi").first.dblclick()
         self.assertIn(str(mv.GAIN), page.evaluate("String(getSelection())"))
+        self.assertEqual([url for url in asked if "student=" in url], [])
         expect(page.locator("#mvCardTitle")).to_have_text(f"Sample {mv.WITH_ONE}")
         page.evaluate("getSelection().removeAllRanges()")
         row.locator("td").last.click()
@@ -261,13 +264,15 @@ class AVisitTests(_Browsers):
         mv.more_like(self.world, mv.GAIN, 8)
         page = self._page(self.people.head, "ar", viewport=shared.PHONE)
         self._go(page, f"{self.m1}?all=1")
-        link = page.locator(".mv-list tbody a").last
-        name = link.inner_text()
-        link.scroll_into_view_if_needed()
-        before = page.evaluate("document.querySelector('main').scrollTop")
-        self.assertGreater(before, 100)
-        link.click()
+        before = 120
+        page.evaluate("(top) => { document.querySelector('main').scrollTop = top; }", before)
         title = page.locator("#mvCardTitle")
+        # Whom it shows stands under the list, out of sight.
+        expect(title).not_to_be_in_viewport()
+        link = page.locator(".mv-list tbody a").nth(2)
+        expect(link).to_be_in_viewport(ratio=1)
+        name = link.inner_text()
+        link.click()
         expect(title).to_have_text(name)
         expect(title).to_be_in_viewport()
         page.go_back()
@@ -303,6 +308,20 @@ class AVisitTests(_Browsers):
                 found += [f"{language}, {width}: {p}" for p in seen if not p.startswith(STRIPS)]
         self.assertEqual(self.trouble, [])
         self.assertEqual(found, [], "\n".join(["", *found]))
+
+    def test_on_a_phone_the_day_that_is_open_is_the_first_that_changes(self):
+        # Only M11 fits who has these two: from Monday and Wednesday to Thursday, and Sunday stays.
+        m2, student = self.world.sections["CS901 M2"], 4789200
+        mv.add_student(student)
+        mv.register(student, m2, *(self.world.sections[name] for name in ("CS904 M1", "CS908 M1")))
+        mv.record(student, "CS801", "passed")
+        page = self._page(self.people.head, viewport=shared.PHONE)
+        self._go(page, f"{mv.url(m2)}?student={student}")
+        days = page.locator("#mvCard .wk-daybar .wk-day-b")
+        expect(days.first).to_have_attribute("data-day", "SUN")
+        expect(days.first).to_have_attribute("aria-pressed", "false")
+        expect(self._day(page)).to_have_attribute("data-day", "MON")
+        self.assertEqual(self.trouble, [])
 
     def test_on_a_phone_the_way_that_is_looked_at_stays_in_sight(self):
         for language in ("en", "ar"):

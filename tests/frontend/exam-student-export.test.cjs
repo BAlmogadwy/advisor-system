@@ -533,7 +533,7 @@ test('a changed check lists what changed, who has no seat, and marks the downloa
       'CS9 M8: غير موجودة الآن (−2)', 'CS10 الشعبة غير محددة: 2 → 3', 'شعب أخرى: 2', 'اختبارات لم تعد في القوائم: CS9 · GS104']));
   assert.ok(Array.from(ui.$('examStudentExportChanges').querySelectorAll('bdi')).every(bdi => bdi.dir === 'ltr'));
   assert.equal(ui.text('examStudentExportCheckNote'), say(
-    'Rooms were sized for the saved counts; 2 students will have No seat. To resize rooms: Check changes, then Save Changes.',
+    'Rooms were sized for the saved counts; 2 students will have No seat. To resize rooms: Check changes, then Save changes.',
     'حُسبت القاعات على الأعداد المحفوظة. الطلاب بلا مقعد: 2. لإعادة توزيع القاعات: افحص التغييرات ثم احفظها.'));
   assert.equal(ui.$('examStudentExportDownload').textContent, say('Download with changes marked', 'تنزيل مع إبراز التغييرات'));
   assert.equal(ui.$('examStudentExportDownload').getAttribute('aria-disabled'), 'false');
@@ -544,7 +544,7 @@ test('a changed check lists what changed, who has no seat, and marks the downloa
   ui.tick(ui.$('examStudentOneFile'), false);
   await idle();
   assert.equal(ui.text('examStudentExportCheckNote'), say(
-    'Rooms were sized for the saved counts; 1 student will have No seat. To resize rooms: Check changes, then Save Changes.',
+    'Rooms were sized for the saved counts; 1 student will have No seat. To resize rooms: Check changes, then Save changes.',
     'حُسبت القاعات على الأعداد المحفوظة. الطلاب بلا مقعد: 1. لإعادة توزيع القاعات: افحص التغييرات ثم احفظها.'));
 });
 
@@ -553,8 +553,8 @@ test('a programme change alone says to update the saved program counts, and anyt
   const mix = { exam: 'PHYS103 (2)', section: 'M5', mapping_status: 'mapped', gender: 'M', saved: 5, now: 5, membership: 'matches', program_mix: 'changed' };
   const moved = { exam: 'MATH101', section: 'M1', mapping_status: 'mapped', gender: 'M', saved: 30, now: 30, membership: 'changed', program_mix: 'matches' };
   const changed = check => json(matches({ check: { ...matches().check, status: 'changed', sections_matching: 5, program_mix_changed: 1, ...check } }));
-  const refresh = say('To update the saved program counts: Check changes, then Save Changes.', 'لتحديث أعداد البرامج المحفوظة: افحص التغييرات ثم احفظها.');
-  const resize = say('To resize rooms: Check changes, then Save Changes.', 'لإعادة توزيع القاعات: افحص التغييرات ثم احفظها.');
+  const refresh = say('To update the saved program counts: Check changes, then Save changes.', 'لتحديث أعداد البرامج المحفوظة: افحص التغييرات ثم احفظها.');
+  const resize = say('To resize rooms: Check changes, then Save changes.', 'لإعادة توزيع القاعات: افحص التغييرات ثم احفظها.');
   server.queue('preflight', changed({ changed: [mix] }));
   const ui = await opened(t, { server });
   assert.equal(ui.$('examStudentExportCheck').dataset.state, 'changed');

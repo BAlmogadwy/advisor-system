@@ -93,9 +93,10 @@ Made while building stage 1:
 - **The focus ring was already teal** (`--et-focus: var(--teal)`). Stage 1
   removes only the page's override for buttons, so a focused button shows the
   app's own ring, as on every other page.
-- **The Student lists page counts as an exam screen.** It shares the exam
-  stylesheet, the roster drawer and the student-data dialog, so the same course
-  reads the same way one click apart.
+- **The Student lists page counts as an exam screen.** It shares the roster
+  drawer and the student-data dialog, so the same course reads the same way one
+  click apart. Its stylesheet is its own, `page-exam-rosters.css`, which holds
+  those two as well; `page-exam-timetable.css` is not loaded there.
 
 Accepted by the owner for stage 2 (2026-12-05):
 
@@ -176,14 +177,10 @@ in requests).
   always asked for that; the old skin drew a box around it instead.
 - **Export controls** wear `btn btn-export` (guarded by
   `tests/test_export_buttons.py`): Export Excel, Department files, Student data
-  and the roster drawer's Download. Three stay filled, each its screen's or
-  dialog's single main action: the Student lists page's Export to Excel and the
-  Download of the student-data and department-files dialogs.
+  and the roster drawer's Download. Two stay filled, each its dialog's single
+  main action: the Download of the student-data and department-files dialogs.
 - **Waiting controls** (`aria-disabled`, still focusable so their reason can be
-  read): Student data looks like the disabled exports beside it. The
-  student-data dialog's Download, the roster drawer's Download and the Student
-  lists page's Export to Excel keep their waiting fill, with an edge while they
-  have no focus (focus draws its ring in the same `box-shadow`).
+  read) look like any button that is switched off.
 
 ## 7. The week board (stage 2)
 
@@ -1064,8 +1061,8 @@ covers its foot.
 
 **Dead CSS out.** Every class and id that `page-exam-timetable.css` and
 `page-exam-rosters.css` name was looked for in the templates, the page
-scripts and the Python. Both pages that load the timetable's stylesheet were
-searched: the exam timetable and the Student lists (`main.exam-builder-page`).
+scripts and the Python. Both pages that loaded the timetable's stylesheet then
+were searched: the exam timetable and the Student lists.
 A rule went when nothing on those pages can match it, and a declaration went
 when a later rule of the same selector always overrides it.
 
