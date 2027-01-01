@@ -50,7 +50,9 @@ class TheProfilePageTests(_People):
         page.locator("#pfNewPwd").fill("Abcdefgh-12345")
         page.locator("#pfNewUsername").fill("two words")
         page.locator("#pfNewUsername").press("Enter")
-        expect(page.locator(".pf-message")).to_contain_text("@ . + - _")
+        # LONG hears that their own password comes first.
+        words = "." if username == LONG else "@ . + - _"
+        expect(page.locator(".pf-message > span")).to_contain_text(words)
 
     def _fits(self, language: str) -> None:
         wrong: list[str] = []
@@ -71,8 +73,8 @@ class TheProfilePageTests(_People):
                         small = page.evaluate(SMALL_TARGETS)
                         wrong += [f"{where}: too small: {one}" for one in small]
                 self._close()
-        refused = f"400: {reverse('profile_change_username')}"
-        self.assertEqual([line for line in self.trouble if line != refused], [])
+        refused = [f"{code}: {reverse('profile_change_username')}" for code in (400, 403)]
+        self.assertEqual([line for line in self.trouble if line not in refused], [])
         self.assertEqual(wrong, [], "\n".join(["", *wrong]))
 
     def test_in_english_nothing_is_cut_at_any_width(self) -> None:
@@ -186,6 +188,19 @@ class TheProfilePageTests(_People):
             first = page.locator("main :is(input, .whom)").first
             expect(first).to_have_attribute("id", "pfCurrentPwd")
             self._close()
+        # Nothing else is done before it, which is said in the reader's language.
+        for language, words in (
+            ("en", "Set your own password first."),
+            ("ar", "عيّن كلمة مرور خاصة بك أولًا."),
+        ):
+            page = self._profile(LONG, language)
+            page.locator("#pfNewUsername").fill("another.name")
+            page.locator("#pfNewUsername").press("Enter")
+            expect(page.locator("#pfUsernameCard .pf-message")).to_have_text(words)
+            self._close()
+        refused = f"403: {reverse('profile_change_username')}"
+        self.assertEqual(self.trouble, [refused, refused])
+        self.trouble.clear()
         page = self._profile(LONG)
         page.get_by_label("Current password", exact=True).fill("The-Shared-One-5")
         page.get_by_label("New password", exact=True).fill("My-Own-Word-83")

@@ -5,6 +5,7 @@
   const IS_AR = document.documentElement.lang === 'ar';
   const T = IS_AR ? {
     failed: 'تعذّر إتمام الطلب. أعد تحميل الصفحة وحاول مرة أخرى.',
+    passwordFirst: 'عيّن كلمة مرور خاصة بك أولًا.',
     close: 'إغلاق',
     nameEmpty: 'لا يمكن ترك اسم المستخدم فارغًا.',
     nameSame: 'لم يتغير اسم المستخدم.',
@@ -17,6 +18,7 @@
     strength: ['', 'ضعيفة', 'مقبولة', 'جيدة', 'قوية'],
   } : {
     failed: 'The request did not go through. Reload the page and try again.',
+    passwordFirst: 'Set your own password first.',
     close: 'Close',
     nameEmpty: 'Username cannot be empty.',
     nameSame: 'The username has not changed.',
@@ -43,6 +45,8 @@
       // No connection, or an answer that is a page: the browser's own words are English.
       throw new Error(T.failed);
     }
+    // What holds an account with a shared first password speaks English only (core/middleware.py).
+    if (data.code === 'password_change_required') throw new Error(T.passwordFirst);
     if (!response.ok) throw new Error(data.error || T.failed);
     return data;
   }

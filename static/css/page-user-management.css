@@ -17,7 +17,7 @@
 
 .um-side { position: relative; }
 .um-fields { display: grid; gap: 14px; }
-.um-side .beside-foot > :first-child { margin-inline-end: auto; }
+.um-side .beside-foot > #eSave { margin-inline-start: auto; }
 
 /* Beside the open one there is less room: what the panel says of it, and when it was made, go. */
 @container list-pane (max-width: 900px) { #umTable :is(th, td):is(:nth-child(4), :nth-child(5), :nth-child(8)) { display: none; } }
@@ -29,7 +29,10 @@
   #umTable > tbody > tr > :is(.um-name, .um-role, .um-state) { grid-column: 2; }
 }
 /* In one column the chosen one stands above the list, where its row brings it into view. */
-@media (max-width: 1024px) { .um-side { order: -1; border-block: 0; border-block-end: 8px solid var(--surface); } }
+@media (max-width: 1024px) {
+  .um-side { order: -1; border-block: 0; border-block-end: 8px solid var(--surface); }
+  .um-line.um-line > .fb-search.fb-grow { flex-basis: 100%; }
+}
 @media (max-width: 768px) {
   html body .um-work :is(.um-state, .list-foot) > .btn.btn-sm { min-height: var(--control-h); }
   .um-work .btn-circle { inline-size: 44px; block-size: 44px; }

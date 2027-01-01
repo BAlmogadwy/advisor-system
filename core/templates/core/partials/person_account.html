@@ -2,7 +2,7 @@
   The facts of one account, and what can be done with it; nobody does that to their own account.
   `whole`: on its own page, where it can also be deleted.
 {% endcomment %}
-<dl class="facts">
+<dl class="facts{% if not whole %} at-end{% endif %}">
   {% if editor.advisor %}
   <div><dt>{% if LANGUAGE_CODE == 'ar' %}يرشد{% else %}Advises{% endif %}</dt><dd>{{ editor.advisor.places.0 }}</dd></div>
   <div><dt>{% if LANGUAGE_CODE == 'ar' %}رقم المرشد{% else %}Advisor number{% endif %}</dt><dd><bdi dir="ltr">{{ editor.advisor.number }}</bdi></dd></div>

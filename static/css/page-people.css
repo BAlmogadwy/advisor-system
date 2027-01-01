@@ -95,19 +95,13 @@ html body .pp-more { display: none; }
 }
 
 /* ── What the roles allow ── */
-.pp-allows { border-block-start: 1px solid var(--line); }
-.pp-allows + .side-sec { border-block-start: 1px solid var(--line); }
-.pp-allows > h3 { margin: 0; font-size: inherit; }
-.pp-allows > h3 > button { min-block-size: 44px; padding: 8px var(--page-pad); border-radius: 0; color: var(--t0); font-size: var(--text-sm); }
-.pp-allows > h3 > button:focus-visible { outline-offset: -2px; }
-.pp-allows > div { padding: 0 var(--page-pad) 14px; }
-.pp-can-lead, .side-sec p.pp-can-lead { margin: 0; color: var(--sev-info); font-weight: 500; }
-:is(.side-sec, .pp-allows) p.pp-can-lead:not(:empty) { margin-block-end: 8px; }
+.side-sec p.pp-can-lead { margin: 0; color: var(--sev-info); font-weight: 500; }
+.side-sec p.pp-can-lead:not(:empty) { margin-block-end: 8px; }
 .pp-can { display: grid; gap: 9px; margin: 0; }
 .pp-can dt { color: var(--t0); font-weight: 500; line-height: 1.45; }
 .pp-can dd { margin: 0; color: var(--t2); line-height: 1.45; }
 .pp-can dd > span { display: block; }
-.pp-closed, .side-sec p.pp-closed { margin: 12px 0 0; color: var(--t3); line-height: 1.5; }
+.side-sec p.pp-closed { margin: 12px 0 0; color: var(--t3); line-height: 1.5; }
 
 /* ── The account itself ── */
 .pp-whom > .avatar { align-self: start; }
@@ -168,7 +162,6 @@ html body .pp-more { display: none; }
 @media (max-width: 768px) {
   .pp-secret > .form-control { flex-basis: 100%; }
   .pp-secret > .btn { flex: 1; }
-  .pp-allows, .pp-allows + .side-sec { border-block-start: 8px solid var(--surface); }
   .pp-tick, .pp-role-head { min-block-size: 48px; }
   .pp-role-body .form-select.form-select-sm, .pp-last-day > .form-control.form-control-sm { min-height: var(--control-h); }
   .pp-role .btn-circle { inline-size: 44px; block-size: 44px; }

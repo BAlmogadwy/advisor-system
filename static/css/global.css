@@ -4163,7 +4163,7 @@ body:has(.pane-foot:not([hidden])) .content-wrap { padding-block-end: 0; }
   }
   .shell, main.flex-grow-1 > .content-wrap { display: block !important; }
   main.flex-grow-1, main.flex-grow-1 > .content-wrap { padding-block: 0 !important; }
-  .page-header, .page-header-left { position: static !important; }
+  .page-header, .page-header-left, .list-foot { position: static !important; }
   .page-header-left { padding-inline-start: 0 !important; }
   /* The colours that say something are printed with it. */
   .bar-of, .pill-status::before { -webkit-print-color-adjust: exact; print-color-adjust: exact; }

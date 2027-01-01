@@ -39,6 +39,19 @@ LIST = "/user-management/"
 WIDTHS = (1440, 1100, 820, 390, 360, 320)
 OWN = "a-Password-only-for-tests-7"
 TWO, LONG, ADVISES = "two.roles", "a.very_long_username.with.many_parts", "adv.and.teacher"
+#: The lines that the words of a box stand on.
+LINES = """(box) => {
+  const lines = [], letter = document.createRange(), words = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+  let last = -Infinity;
+  while (words.nextNode()) for (let i = 0; i < words.currentNode.length; i += 1) {
+    letter.setStart(words.currentNode, i);
+    letter.setEnd(words.currentNode, i + 1);
+    const { top } = letter.getBoundingClientRect();
+    if (top > last + 2) { lines.push(''); last = top; }
+    lines[lines.length - 1] += letter.toString();
+  }
+  return lines;
+}"""
 
 
 def named(name: str, username: str, *roles, **values) -> User:
@@ -245,7 +258,7 @@ class TheWorkOnAnAccountTests(_People):
         expect(review).to_be_disabled()
         # One place less, another role, and what both allow is said before anything is saved.
         exams.get_by_role("button", name="Exam committee: Remove this place").last.click()
-        side.get_by_role("button", name="What they can do").click()
+        side.get_by_text("What they can do").click()
         side.get_by_label("Head of department", exact=True).check()
         head.get_by_label("Head of department: where").select_option("department:CYP")
         head.get_by_label("Head of department: men or women").select_option("F")
@@ -272,7 +285,7 @@ class TheWorkOnAnAccountTests(_People):
     def test_a_change_waits_while_another_account_is_looked_at(self) -> None:
         page = self._open()
         side = self._beside(page, TWO)
-        side.get_by_role("button", name="What they can do").click()
+        side.get_by_text("What they can do").click()
         side.get_by_label("Head of department", exact=True).check()
         other = self._beside(page, LONG)
         expect(other.get_by_role("button", name="Review and save")).to_be_disabled()
@@ -291,6 +304,14 @@ class TheWorkOnAnAccountTests(_People):
         page.reload()
         self._drawn(page)
         self.assertEqual(asked, ["beforeunload"])
+
+    def test_a_long_username_goes_on_after_one_of_its_own_signs(self) -> None:
+        page = self._open(viewport={"width": 1280, "height": 720})
+        self._beside(page, LONG)
+        lines = self._row(page, LONG).locator("small bdi").evaluate(LINES)
+        self.assertEqual("".join(lines), LONG)
+        self.assertGreater(len(lines), 1)
+        self.assertLessEqual({line[-1] for line in lines[:-1]}, set("_.-@"), lines)
 
     def test_an_account_is_turned_off_and_on_beside_the_list(self) -> None:
         page = self._open(f"{LIST}?q=two")

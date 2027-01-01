@@ -194,11 +194,11 @@
     const DATA = JSON.parse(at('ppData').textContent);
     for (const button of root.querySelectorAll('[data-pp-do]')) button.addEventListener('click', () => ask(DATA, button));
 
-    const allows = root.querySelector('[data-ux-disclosure]');
+    // Who opens what one account can do sees it of the next one too.
+    const allows = at('ppAllows');
     if (allows) {
-      const open = window.UXControls.disclosure.isOpen(allows.dataset.uxDisclosure, false);
-      allows.setAttribute('aria-expanded', String(open));
-      at(allows.getAttribute('aria-controls')).hidden = !open;
+      allows.open = window.UXControls.disclosure.isOpen('person-can', false);
+      allows.addEventListener('toggle', () => window.UXControls.disclosure.remember('person-can', allows.open));
     }
 
     const host = at('ppRoles');

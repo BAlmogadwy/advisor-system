@@ -20,10 +20,10 @@
   <section class="side-sec" aria-labelledby="ppRolesTitle">
     {% include "core/partials/person_roles.html" with level=3 %}
   </section>
-  <section class="pp-allows" aria-labelledby="ppCanTitle">
-    <h3><button type="button" class="ux-disclosure-toggle" id="ppCanTitle" aria-expanded="false" aria-controls="ppCanBox" data-ux-disclosure="person-can"><span class="ux-disclosure-label">{% if LANGUAGE_CODE == 'ar' %}ما يستطيع فعله{% else %}What they can do{% endif %}</span><span class="ux-disclosure-chevron" aria-hidden="true"></span></button></h3>
-    <div id="ppCanBox" hidden>{% include "core/partials/person_can.html" %}</div>
-  </section>
+  <details class="side-sec fold" id="ppAllows">
+    <summary class="side-h"><span>{% if LANGUAGE_CODE == 'ar' %}ما يستطيع فعله{% else %}What they can do{% endif %}</span>{% icon "chevron-down" 16 "fold-turn" %}</summary>
+    {% include "core/partials/person_can.html" %}
+  </details>
   {% endif %}
   <section class="side-sec" aria-labelledby="ppAccountTitle">
     <h3 class="side-h" id="ppAccountTitle">{% if LANGUAGE_CODE == 'ar' %}الحساب{% else %}Account{% endif %}</h3>

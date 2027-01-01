@@ -42,7 +42,7 @@
 </dl>
 
 <div class="filter-bar fb-fit fb-pairs um-line" role="search" aria-label="{% if LANGUAGE_CODE == 'ar' %}تصفية المستخدمين{% else %}Filter users{% endif %}">
-  <label class="fb-search fb-grow">{% icon "search" 16 %}<span class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}البحث عن مستخدمين{% else %}Search users{% endif %}</span><input id="umSearch" type="search" autofocus autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="{% if LANGUAGE_CODE == 'ar' %}الاسم أو رقم المرشد أو القسم{% else %}Username, advisor ID or department{% endif %}"></label>
+  <label class="fb-search fb-grow">{% icon "search" 16 %}<span class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}البحث عن مستخدمين{% else %}Search users{% endif %}</span><input id="umSearch" type="search" autofocus autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="{% if LANGUAGE_CODE == 'ar' %}الاسم أو رقم المرشد أو القسم{% else %}Name, number or department{% endif %}"></label>
   <label class="fb-search"><span class="fb-lbl">{% if LANGUAGE_CODE == 'ar' %}الدور{% else %}Role{% endif %}</span><select id="umRoleFilter">
     <option value="">{% if LANGUAGE_CODE == 'ar' %}الكل{% else %}All{% endif %}</option>
     <option value="SUPER_ADMIN">{% if LANGUAGE_CODE == 'ar' %}مدير النظام{% else %}Super Admin{% endif %}</option>
@@ -105,7 +105,7 @@
       </div>
       <div class="beside-foot">
         <button type="button" class="btn btn-outline-secondary" id="eReset">{% if LANGUAGE_CODE == 'ar' %}كلمة مرور جديدة{% else %}Reset password{% endif %}</button>
-        <button type="button" class="btn btn-danger" id="eDelete">{% if LANGUAGE_CODE == 'ar' %}حذف{% else %}Delete{% endif %}</button>
+        <button type="button" class="btn btn-outline-danger" id="eDelete">{% if LANGUAGE_CODE == 'ar' %}حذف{% else %}Delete{% endif %}</button>
         <button type="submit" class="btn btn-primary" id="eSave">{% if LANGUAGE_CODE == 'ar' %}حفظ{% else %}Save{% endif %}</button>
       </div>
     </form></div>
