@@ -166,7 +166,7 @@
   <!-- What the result on screen is for: its programmes, term and section (the one it was generated for) -->
   <h3 id="spResultsScope" class="sp-results-scope"></h3>
 
-  <!-- KPI Summary: the section's students, courses, sections and fill -->
+  <!-- KPI Summary: the section's students, and the courses, sections and fill of its timetable -->
   <div class="sp-kpi" id="spKpi">
     <div class="sp-mc mc-hero">
       <div class="k">{% if LANGUAGE_CODE == 'ar' %}الطلاب{% else %}Students Scanned{% endif %}</div>
@@ -177,8 +177,12 @@
       <div class="v" id="spKpiCourses">0</div>
     </div>
     <div class="sp-mc">
-      <div class="k">{% if LANGUAGE_CODE == 'ar' %}الشعب المطلوبة{% else %}Sections Needed{% endif %}</div>
+      <div class="k">{% if LANGUAGE_CODE == 'ar' %}الشعب في الجدول{% else %}Sections on the timetable{% endif %}</div>
       <div class="v" id="spKpiSections">0</div>
+    </div>
+    <div class="sp-mc d-none" id="spKpiOffTile">
+      <div class="k">{% if LANGUAGE_CODE == 'ar' %}خارج{% else %}Not on the{% endif %} <span class="sp-mc-last">{% if LANGUAGE_CODE == 'ar' %}الجدول{% else %}timetable{% endif %} <button type="button" class="ux-info" aria-label="{% if LANGUAGE_CODE == 'ar' %}معنى «خارج الجدول»{% else %}What “Not on the timetable” means{% endif %}" aria-describedby="spKpiOffMeans"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 8h.01"/></svg></button><span id="spKpiOffMeans" hidden>{% if LANGUAGE_CODE == 'ar' %}شعب المشاريع والتدريب والمقررات المنتهية بالرقم 101. تُفتح هذه الشعب ولا يعطيها أي جدول وقتاً.{% else %}Sections of projects, training and the courses numbered 101. They are opened too, but no timetable gives them a time.{% endif %}</span></span></div>
+      <div class="v" id="spKpiOff">0</div>
     </div>
     <div class="sp-mc mc-navy">
       <div class="k">{% if LANGUAGE_CODE == 'ar' %}متوسط الامتلاء{% else %}Avg Fill Rate{% endif %}</div>
@@ -247,5 +251,5 @@
   const LANGUAGE_CODE = "{{ LANGUAGE_CODE|default:'en' }}";
   const djCsrfToken = "{{ csrf_token }}";
 </script>
-<script src="{% static 'js/page-section-planning.js' %}?v=23"></script>
+<script src="{% static 'js/page-section-planning.js' %}?v=24"></script>
 {% endblock %}

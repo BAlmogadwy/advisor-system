@@ -1819,22 +1819,8 @@ html[data-sidebar-collapsed~="admin"]       .nav-grp[data-group="admin"]       >
 }
 /* What waits for the staff while the menu is closed: a dot on the button's corner, as on the icon rail.
    The button's name says how many. */
-.sidebar-toggle > .nav-badge {
-  position:    absolute;
-  top:         5px;
-  inset-inline-end: 7px;
-  width:       8px;
-  min-width:   0;
-  height:      8px;
-  margin:      0;
-  padding:     0;
-  background:  var(--dot-warning);
-  color:       transparent;
-  overflow:    hidden;
-  text-indent: 100%;
-  white-space: nowrap;
-}
-.sidebar-toggle[aria-expanded="true"] > .nav-badge { display: none; }
+.sidebar-toggle-dot { position: absolute; top: 5px; inset-inline-end: 7px; width: 8px; height: 8px; border-radius: 50%; background: var(--dot-warning); }
+.sidebar-toggle[aria-expanded="true"] > .sidebar-toggle-dot { display: none; }
 
 .sidebar-backdrop {
   display:    none;
@@ -2999,7 +2985,13 @@ html body .ux-dialog-head .btn.btn-icon.btn-neutral:not(:hover) { border-color: 
 }
 .ux-info-words[hidden] { display: none; }
 .ux-info-words:lang(ar) { font-size: var(--text-sm); line-height: 1.7; }
-@media (max-width: 768px), (pointer: coarse) { .ux-info { inline-size: 44px; block-size: 44px; } .ux-info-words { font-size: var(--text-sm); } }
+@media (max-width: 768px), (pointer: coarse) {
+  /* As large as a finger, and the sign in its middle stands as near to its word as on a computer. */
+  .ux-info { inline-size: 44px; block-size: 44px; }
+  .side-h > .ux-info { margin-inline-start: -14px; }
+  :is(.fig-line, .facts) dt > .ux-info { margin-inline-start: -8px; }
+  .ux-info-words { font-size: var(--text-sm); }
+}
 @media print { .ux-info, .ux-info-words { display: none; } }
 
 /* ── Job card: a long-running job, floating at the window's end edge ─
@@ -3934,7 +3926,7 @@ kbd {
 
 /* ── High contrast mode support ────────────────────────────── */
 @media (forced-colors: active) {
-  .ph-chip, .pill, .nav-badge { border: 1px solid currentColor; }
+  .ph-chip, .pill, .nav-badge, .sidebar-toggle-dot { border: 1px solid currentColor; }
   /* Its fill becomes Canvas here: a border keeps it a visible box. */
   .skip-link { border: 2px solid currentColor; }
   .sidebar { border-inline-end: 1px solid currentColor; }
@@ -3975,7 +3967,7 @@ body:has(.pane-foot:not([hidden], [hidden] *)) .content-wrap { padding-block-end
    theme (the first script of base.html). Sheets of pages say only what is theirs alone.
    ============================================================ */
 @media print {
-  :root { --line: #b9bac6; --line-soft: #cfd0d9; --line-strong: #9a9cad; }
+  body { --line: #b9bac6; --line-soft: #cfd0d9; --line-strong: #9a9cad; }
   .sidebar, .sidebar-backdrop, .sidebar-toggle, .tabbar, .skip-link, .back-to-top, .btn, .page-header-right, .ph-back,
   .pane-foot, .beside-foot, .ux-job, #ux-loading-bar, #toast-container, .dlg-backdrop, .sbp, .sb-tip { display: none !important; }
   html, body, .shell, main.flex-grow-1, main.flex-grow-1 > .content-wrap, .app-fill, .work, .work > *, .table-wrap {
@@ -6459,9 +6451,14 @@ html[data-theme="dark"] .audit-pagination {
 
     /* KPI cards */
     .sp-kpi { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin-bottom: 14px; }
-    .sp-mc { padding: .65rem .85rem; }
+    .sp-mc { display: flex; flex-direction: column; padding: .65rem .85rem; }
     .sp-mc .k { font-size: var(--text-micro); color: var(--t3); font-variant-numeric: tabular-nums; font-weight: 700; }
-    .sp-mc .v { font-weight: 700; font-family: var(--font-body); font-size: var(--text-xl); color: var(--text-brand); }
+    /* The numbers of a row stand in line, whichever name needs a second line. */
+    .sp-mc .v { margin-top: auto; font-weight: 700; font-family: var(--font-body); font-size: var(--text-xl); color: var(--text-brand); }
+    /* The sign beside a tile's name stays with its last word and takes no height of its own. */
+    .sp-mc-last { white-space: nowrap; }
+    .sp-mc .ux-info { vertical-align: middle; margin: -8px 0; }
+    @media (max-width: 768px), (pointer: coarse) { .sp-mc .ux-info { margin: -16px 0; } }
     .sp-mc.mc-navy .v { color: var(--navy); }
     /* The hero tile's teal marker. It survived on the light sheet at (0,2,0),
        but dark's (0,2,1) `border-color: var(--rule)` greyed it out, so the one
@@ -6475,10 +6472,11 @@ html[data-theme="dark"] .audit-pagination {
     .sp-progress-bar { height: 100%; background: var(--teal); width: 0%; transition: width 0.3s var(--ease); }
 
     /* Status pills */
-    .sp-pill { display: inline-block; padding: 1px 8px; border-radius: var(--radius); font-size: var(--text-micro); font-weight: 700; text-transform: capitalize; }
+    .sp-pill { display: inline-block; padding: 1px 8px; border-radius: var(--radius); font-size: var(--text-micro); font-weight: 700; white-space: nowrap; }
     .sp-pill-full { background: color-mix(in srgb, var(--teal) 12%, transparent); color: var(--brand-dark); }
     .sp-pill-under { background: rgba(192,48,48,0.10); color: var(--danger); }
     .sp-pill-ext { background: rgba(100,120,140,0.10); color: var(--t4); font-size: var(--text-micro); font-weight: 600; }
+    .sp-pill-warn { background: color-mix(in srgb, var(--warning) 10%, transparent); color: var(--sev-warning); }
 
     /* Fill bar */
     .sp-fill-wrap { width: 100%; height: 6px; border-radius: 3px; background: var(--t5); overflow: hidden; }
@@ -6505,7 +6503,7 @@ html[data-theme="dark"] .audit-pagination {
     .sp-page .sp-sum-table .sp-sum-group th { text-align: start; font-size: var(--text-xs); font-weight: 700; color: var(--t2); padding-top: 10px; background: color-mix(in srgb, var(--teal) 6%, transparent); }
     .sp-page .sp-sum-table .sp-sum-sub th, .sp-page .sp-sum-table .sp-sum-sub td { color: var(--t2); font-weight: 600; border-bottom-style: dashed; }
     .sp-page .sp-sum-table [data-col="sections"] { font-weight: 700; }
-    .sp-page .sp-sum-table tfoot th, .sp-page .sp-sum-table tfoot td { font-weight: 700; color: var(--t1); border-top: 2px solid var(--teal); border-bottom: 0; }
+    .sp-page .sp-sum-table tbody .sp-sum-total > :is(th, td) { font-weight: 700; color: var(--t1); border-top: 2px solid var(--teal); border-bottom: 0; }
 
     /* Export bar */
     .sp-export-bar { display: flex; align-items: center; gap: 10px; margin-top: 10px; padding: 8px 0; }

@@ -18,7 +18,7 @@ from __future__ import annotations
 import math
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
 from core.models import (
@@ -35,10 +35,11 @@ from core.services.programme_meeting_patterns import scenario_programmes
 from core.services.section_homes import Need, Share, deal_departments, share_sections
 from core.services.section_names import first_free_section_labels
 from core.services.section_planning import (
-    compute_section_plan,
+    Sizes,
     fold_slot_limits,
     lowest_declared_capacities,
     percent_half_up,
+    size_courses,
     slot_declared_limits,
 )
 from core.services.student_helpers import normalize_code
@@ -78,16 +79,6 @@ class PlannedStudent:
     own_term: int | None
     #: The courses they take: the plain code and the course's own key.
     courses: tuple[tuple[str, str], ...]
-
-
-@dataclass(frozen=True)
-class Sizes:
-    """How large a section may be where no programme says it (Generate's own numbers)."""
-
-    max_local_4cr: int
-    max_local_other: int
-    max_external: int
-    course_overrides: Mapping[str, int] = field(default_factory=dict)
 
 
 def count_by_department(
@@ -195,10 +186,9 @@ def _limits(
 ) -> dict[str, dict[str, int]]:
     """Each department's limit for each course its students take.
 
-    The same functions that size a timetable of one department, asked for the
-    programmes of this one only: another department's lower limit is not its own.
+    The same sizing as a timetable of one department, asked for the programmes of this
+    one only: another department's lower limit is not its own.
     """
-    overrides = dict(sizes.course_overrides)
     limits: dict[str, dict[str, int]] = {}
     for department in sorted(set(homes.values())):
         demand = Counter(
@@ -210,26 +200,15 @@ def _limits(
         )
         if not demand:
             continue
-        own = {key: metadata.get(key, {}) for key in demand}
-        capacities = lowest_declared_capacities(
-            sorted(program for program, home in homes.items() if home == department),
-            own,
+        sized = size_courses(
+            demand,
+            {key: metadata.get(key, {}) for key in demand},
+            (pick for pick in picks if homes.get(pick[0]) == department),
+            sizes,
+            programs=sorted(program for program, home in homes.items() if home == department),
             sides=sides,
         )
-        slots = slot_declared_limits(
-            (pick for pick in picks if homes.get(pick[0]) == department), overrides, sides=sides
-        )
-        fold_slot_limits(capacities, own, slots, overrides)
-        rows = compute_section_plan(
-            demand,
-            max_local_4cr=sizes.max_local_4cr,
-            max_local_other=sizes.max_local_other,
-            max_external=sizes.max_external,
-            course_overrides=overrides,
-            programme_capacities=capacities,
-            course_metadata={key: dict(meta) for key, meta in own.items()},
-        )
-        limits[department] = {row["course_key"]: row["max_per_section"] for row in rows}
+        limits[department] = {row["course_key"]: row["max_per_section"] for row in sized.rows}
     return limits
 
 
@@ -444,7 +423,6 @@ def departments_of_programmes(scenario_id: int) -> dict[str, str]:
 
 __all__ = [
     "PlannedStudent",
-    "Sizes",
     "chairs_by_section",
     "count_by_department",
     "departments_apart",

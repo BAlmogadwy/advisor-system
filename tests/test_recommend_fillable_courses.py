@@ -6,9 +6,9 @@
   wherever slots become courses, and is still reported.
 - Every slot gets a course of its own, never one the student has passed, is taking now
   or is recommended anyway.
-- A slot whose courses are not published stands under its own name in a timetable draft
-  and in the shortfall report, in the hours the student's courses leave. So a student has
-  the same courses in Section Planning and in the draft.
+- A slot whose courses are not published stands under its own name in Section Planning, in
+  a timetable draft and in the shortfall report, in the hours the student's courses leave.
+  So a student has the same rows in Section Planning and in the draft.
 - A list holds 18 hours at most, in the summer term 9.
 - A student who left is no demand; whoever lists students still names them.
 - The shortfall report reads the elective publications of its own year and term, counts
@@ -49,7 +49,6 @@ from core.services.recommender_batch import batch_recommend, batch_recommend_mul
 from core.services.reporting import (
     ElectiveTrace,
     build_aggregate_counts,
-    build_course_identity_aggregate_counts,
     build_planning_demand,
     clear_aggregate_cache,
     counts_as_demand,
@@ -284,11 +283,6 @@ def test_the_counts_ask_for_the_real_course(two_empty_slots, program) -> None:
     wanted = Counter([*FIRST, "QY401"])
 
     assert build_aggregate_counts(YEAR, 1, program=program, resolve_electives=True) == (1, wanted)
-    students, counts, courses = build_course_identity_aggregate_counts(
-        YEAR, 1, program=program, resolve_electives=True
-    )
-    assert students == 1
-    assert Counter({courses[key]["course_code"]: n for key, n in counts.items()}) == wanted
     by_name = build_aggregate_counts(YEAR, 1, program=program)[1]
     assert by_name == Counter(["QX1", *FIRST]), "asked by name, the plan's slots stay"
 
@@ -492,7 +486,7 @@ def test_a_draft_knows_the_hours_an_elective_asks_for() -> None:
     assert _unserved(built) == [("QX", "QX1", "no_eligible_course", 1)]
 
 
-def test_a_student_has_the_same_courses_in_section_planning_and_in_the_draft() -> None:
+def test_a_student_has_the_same_rows_in_section_planning_and_in_the_draft() -> None:
     """QX1 has two courses, QX2 and QX3 one of these, QX4 one that needs QX999, QX5 one
     that is not valid (4 hours, the slot has 3) and QX6 none. QX2's own plan has QX1 and
     QX6, with what QX publishes for them."""
@@ -517,11 +511,11 @@ def test_a_student_has_the_same_courses_in_section_planning_and_in_the_draft() -
         ("QX2", "F", "", "QX301 QX481", "QX6"),
         ("QX2", "M", "", "QX301 QX482", "QX6"),
     ]
-    courses, drafted = {}, {}
+    courses, wanted = {}, {}
     for n, (program, section, passed, real, by_name) in enumerate(rows):
         sid = _student(SID + n, program=program, section=section, passed=passed.split())
-        courses[sid] = real.split()
-        drafted[sid] = sorted([*real.split(), *by_name.split()])
+        courses[sid] = set(real.split())
+        wanted[sid] = sorted([*real.split(), *by_name.split()])
 
     def planned(*programs: str | None) -> dict[int, list[str]]:
         return {
@@ -531,13 +525,13 @@ def test_a_student_has_the_same_courses_in_section_planning_and_in_the_draft() -
             for student in build_planning_demand(YEAR, 1, program, section=section).students
         }
 
-    assert planned("QX", "QX2") == courses
-    assert planned(None) == courses
+    assert planned("QX", "QX2") == wanted
+    assert planned(None) == wanted
     men = _generate("QX", "M")
     others = [_generate("QX", "F"), _generate("QX2", "M"), _generate("QX2", "F")]
-    assert _drafted(men, *others) == drafted
-    assert _drafted(_generate(["QX", "QX2"], None)) == drafted
-    assert _asked_for(_snapshot()) == {sid: set(courses[sid]) for sid in (SID, SID + 1, SID + 2)}
+    assert _drafted(men, *others) == wanted
+    assert _drafted(_generate(["QX", "QX2"], None)) == wanted
+    assert _asked_for(_snapshot()) == {sid: courses[sid] for sid in (SID, SID + 1, SID + 2)}
     assert _unserved(men) == [
         row
         for row in build_planning_demand(YEAR, 1, "QX", section="M").dropped_slots
@@ -653,10 +647,6 @@ def test_the_counts_leave_out_who_left(people) -> None:
         for section, students in ((None, 5), ("M", 3), ("F", 1)):
             wanted = (students, Counter({"QX301": students}))
             assert build_aggregate_counts(YEAR, 1, program=program, section=section) == wanted
-            identity = build_course_identity_aggregate_counts(
-                YEAR, 1, program=program, section=section
-            )
-            assert (identity[0], sum(identity[1].values())) == (students, students)
 
 
 def test_the_timetable_builder_plans_no_seat_for_who_left(people) -> None:

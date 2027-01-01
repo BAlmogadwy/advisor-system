@@ -14,7 +14,8 @@ TimetableScenario from scratch.  The pipeline:
      fall.  Students whose courses span multiple terms are flagged as
      "cross-term".
   4. Compute a section plan (how many sections of each course are needed)
-     using demand counts and capacity rules from section_planning.
+     with section_planning's ``course_facts`` and ``size_courses``, the two
+     Section Planning asks as well: it shows the sections made here.
   5. Create the TimetableScenario, one DeliveryBoard per active term level,
      and persist:
        - ScenarioStudentMap  (student classification records)
@@ -50,7 +51,6 @@ from core.models import (
     TimeSlotTemplate,
     TimetableScenario,
 )
-from core.services.course_identity import planner_course_key
 from core.services.programme_meeting_patterns import budget_value, normalise_key, pre_key
 from core.services.reporting import (
     ElectiveTrace,
@@ -59,7 +59,6 @@ from core.services.reporting import (
 )
 from core.services.section_home_plan import (
     PlannedStudent,
-    Sizes,
     count_by_department,
     departments_apart,
     save_section_homes,
@@ -69,11 +68,10 @@ from core.services.section_planning import (
     DEFAULT_MAX_EXTERNAL,
     DEFAULT_MAX_LOCAL_4CR,
     DEFAULT_MAX_LOCAL_OTHER,
+    Sizes,
     compute_plan_summary,
-    compute_section_plan,
-    fold_slot_limits,
-    lowest_declared_capacities,
-    slot_declared_limits,
+    course_facts,
+    size_courses,
 )
 from core.services.student_helpers import normalize_code
 from core.services.term_electives import sides_of
@@ -335,7 +333,7 @@ def generate_workspace_scenario(
             return batch_recommend(ids, programs[0], year, semester, **options)
         return batch_recommend_multi_program(ids, year, semester, **options)
 
-    from core.models import Course, Student
+    from core.models import Student
 
     student_program_map: dict[int, str] = {}
     for sid, prog in Student.objects.filter(student_id__in=student_ids).values_list(
@@ -344,58 +342,21 @@ def generate_workspace_scenario(
         if prog:
             student_program_map[int(sid)] = str(prog)
 
-    course_name_by_program: dict[str, dict[str, str]] = defaultdict(dict)
-    course_meta_by_program: dict[str, dict[str, dict[str, object]]] = defaultdict(dict)
-    plan_rows = list(
+    # Each programme's vote on the weekly meetings of its courses, keyed by the
+    # course identity its OWN row names. Taken from these raw rows, never from
+    # ``course_facts``: they name a nameless row after the catalogue
+    # description, and the new scheduler keys the same row by its bare code,
+    # so the two engines would read different votes.
+    programme_votes = pre_key(
         ProgrammeRequirement.objects.filter(program__in=programs).values(
             "program", "course_code", "course_name", "credit_hours", "type", "meeting_pattern"
         )
     )
-    # Each programme's vote on the weekly meetings of its courses, keyed by the
-    # course identity its OWN row names. Taken from these raw rows, never from
-    # the per-student meta below: that meta names a nameless row after the
-    # catalogue description, and the new scheduler keys the same row by its
-    # bare code, so the two engines would read different votes.
-    programme_votes = pre_key(plan_rows)
-    for row in plan_rows:
-        prog = str(row["program"])
-        code = normalize_code(row["course_code"])
-        if not code:
-            continue
-        name = str(row.get("course_name") or "").strip()
-        course_name_by_program[prog][code] = name
-        course_meta_by_program[prog][code] = {
-            "course_code": code,
-            "course_name": name,
-            "credit_hours": row.get("credit_hours") or 3,
-            "department": "".join(ch for ch in code if ch.isalpha()),
-        }
-
-    course_fallback_names = {
-        normalize_code(code): description or ""
-        for code, description in Course.objects.values_list("course_code", "description")
-    }
 
     def _student_program(student_id: int) -> str:
         if len(programs) == 1:
             return programs[0]
         return student_program_map.get(student_id, "")
-
-    def _course_meta_for_student(student_id: int, code: object) -> dict[str, object]:
-        norm_code = normalize_code(code)
-        prog = _student_program(int(student_id))
-        meta = dict(course_meta_by_program.get(prog, {}).get(norm_code, {}))
-        if not meta:
-            meta = {
-                "course_code": norm_code,
-                "course_name": course_fallback_names.get(norm_code, ""),
-                "credit_hours": 3,
-                "department": "".join(ch for ch in norm_code if ch.isalpha()),
-            }
-        if not meta.get("course_name"):
-            meta["course_name"] = course_fallback_names.get(norm_code, "")
-        meta["course_key"] = planner_course_key(norm_code, meta.get("course_name"))
-        return meta
 
     # ── Step 1b: Replace elective placeholders with real courses ──
     # batch_recommend() returns plan codes as-is (AI1, CS1). The resolver Section
@@ -455,6 +416,9 @@ def generate_workspace_scenario(
     student_recs: dict[int, list[str]] = {}
     student_course_keys: dict[int, list[str]] = {}
     course_metadata: dict[str, dict[str, object]] = {}
+    facts = course_facts(
+        (_student_program(int(sid)), code) for sid, recs in all_recs.items() for code in recs
+    )
     # Every credit-hours value pooled into each key, read as the engines read
     # them: a budget takes only the first student's, so the weekly-meetings
     # rule must know when its students' plan rows differ.
@@ -467,12 +431,12 @@ def generate_workspace_scenario(
         filtered: list[str] = []
         keys: list[str] = []
         for code in recs:
-            meta = _course_meta_for_student(int(sid), code)
-            if _is_excluded_course(code, meta.get("course_name")):
-                continue
-            key = str(meta["course_key"])
+            meta = facts.get((_student_program(int(sid)), normalize_code(code)))
+            if meta is None or _is_excluded_course(code, meta["course_name"]):
+                continue  # no code at all, or a course that gets no class time
+            key = meta["course_key"]
             course_metadata.setdefault(key, meta)
-            pooled_credits[key].add(_engine_credits(meta.get("credit_hours")))
+            pooled_credits[key].add(_engine_credits(meta["credit_hours"]))
             filtered.append(code)
             keys.append(key)
         if filtered:
@@ -575,44 +539,13 @@ def generate_workspace_scenario(
     # The section plan determines how many sections of each course are
     # needed, based on aggregate student demand and per-section capacity
     # limits.  Capacity limits differ by department locality and credit
-    # hours (see section_planning.py for the rules).
-
-    # Load the limits the programmes saved for this side.  When a course appears
-    # in multiple programs with different capacities, take the minimum
-    # to respect the most restrictive constraint.  The rule lives in
-    # section_planning so Section Planning sizes pooled programmes the same way.
-    sides = sides_of(section)
-    programme_capacities: dict[str, int] = (
-        lowest_declared_capacities(programs, course_metadata, sides=sides) if aggregate else {}
-    )
-
-    # Normalize any user-supplied course overrides so they match the
-    # canonical upper-case-no-spaces format used everywhere else.
-    norm_overrides: dict[str, int] | None = None
-    if course_overrides:
-        norm_overrides = {normalize_code(k): v for k, v in course_overrides.items()}
-
-    # A resolved elective is taught for its slot: AI463 filling AI's AI1 slot
-    # (30 seats) is sized at 30, not by its own rule, unless it has a limit of
-    # its own. Section Planning applies the same two functions, so its numbers
-    # are the sections built here.
-    if aggregate and trace.picks:
-        slot_limits = slot_declared_limits(
-            ((prog, slot, course, n) for (prog, slot, course), n in trace.picks.items()),
-            norm_overrides or {},
-            sides=sides,
-        )
-        fold_slot_limits(programme_capacities, course_metadata, slot_limits, norm_overrides or {})
-
-    plan = compute_section_plan(
-        aggregate,
-        max_local_4cr=max_local_4cr,
-        max_local_other=max_local_other,
-        max_external=max_external,
-        course_overrides=norm_overrides,
-        programme_capacities=programme_capacities,
-        course_metadata=course_metadata,
-    )
+    # hours, and a programme may save its own for this side: the lowest holds.
+    # Section Planning asks the same function, so it shows the sections made here.
+    sizes = Sizes(max_local_4cr, max_local_other, max_external, course_overrides or {})
+    picks = [(prog, slot, course, n) for (prog, slot, course), n in trace.picks.items()]
+    plan = size_courses(
+        aggregate, course_metadata, picks, sizes, programs=programs, sides=sides_of(section)
+    ).rows
     # Several departments: each opens the sections of its own students, with its own
     # limits (``section_homes``). Empty for one department, and with the switch off.
     homes = departments_apart(programs)
@@ -631,8 +564,8 @@ def generate_workspace_scenario(
                 for sid, recs in student_recs.items()
             ],
             course_metadata,
-            [(prog, slot, course, n) for (prog, slot, course), n in trace.picks.items()],
-            Sizes(max_local_4cr, max_local_other, max_external, norm_overrides or {}),
+            picks,
+            sizes,
             gender=section if section in ("M", "F") else "",
         )
         plan = with_departments(plan, shares)
