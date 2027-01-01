@@ -3247,20 +3247,6 @@ html[dir="rtl"] .prereq-svg { transform: scaleX(-1); }
 .pg-mode.is-on{background:var(--sel);color:var(--text-brand);font-weight:600}
 .pg-mode:focus-visible{outline:2px solid var(--teal);outline-offset:-2px !important}
 
-/* ── Conflict Matrix ── */
-.cm-table { border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums;font-size:var(--text-xs);width:auto }
-.cm-table th,.cm-table td{border:0;border-inline-end:1px solid var(--line-soft);border-bottom:1px solid var(--line-soft);padding:0;text-align:center;min-width:44px;height:30px}
-.cm-corner { background:var(--card);position:sticky;inset-inline-start:0;top:0;z-index:3 }
-.cm-col-hdr{background:var(--card);position:sticky;top:0;z-index:2;padding:6px 2px;font-weight:500;font-size:var(--text-xs);color:var(--t2)}
-.cm-col-hdr span{writing-mode:vertical-lr;transform:rotate(180deg);white-space:nowrap}
-/* Logical sides (stage 3, SW-27): in Arabic the row headers stick to the right, where the rows start. */
-.cm-row-hdr{background:var(--card);position:sticky;inset-inline-start:0;z-index:1;font-weight:500;padding:4px 10px;text-align:start;white-space:nowrap;font-size:var(--text-xs);color:var(--t1)}
-.cm-cell { font-weight:500;font-size:var(--text-xs) }
-.cm-cell:hover { outline:2px solid var(--ink);outline-offset:-2px;z-index:4;position:relative }
-.cm-diag{background:var(--surface);color:var(--t3);font-weight:600;font-size:var(--text-micro)}
-.cm-zero { color:var(--t4);font-weight:400;font-size:var(--text-micro) }
-.cm-table tr:hover .cm-row-hdr{background:var(--surface);color:var(--t0)}
-
 /* ============================================================
    FIGURES: a name over its number
    ============================================================ */

@@ -32,10 +32,11 @@ main[data-fill="viewport"] .panel > .work.app-fill { flex: 1 1 auto; }
 .filter-bar .ux-seg + .ux-info { margin-inline-start: -6px; }
 .db-before { flex: 1; min-block-size: 300px; }
 .db-after[aria-busy="true"] { opacity: .55; }
-/* A button at work turns a ring where its word was, and stays as wide as it is. */
-.btn[aria-busy="true"] { position: relative; }
-.btn[aria-busy="true"] > span { opacity: 0; }
-.btn[aria-busy="true"]::after { content: ''; position: absolute; inset: 0; margin: auto; inline-size: 14px; block-size: 14px; box-sizing: border-box; border: 2px solid color-mix(in srgb, currentColor 35%, transparent); border-block-start-color: currentColor; border-radius: var(--radius-pill); animation: ux-spin .7s linear infinite; }
+/* What is at work turns a ring where its words were: the button, and the place of the first answer. */
+:is(.btn, .db-before)[aria-busy="true"] { position: relative; }
+:is(.btn, .db-before)[aria-busy="true"] > * { opacity: 0; }
+:is(.btn, .db-before)[aria-busy="true"]::after { content: ''; position: absolute; inset: 0; margin: auto; inline-size: 14px; block-size: 14px; box-sizing: border-box; border: 2px solid color-mix(in srgb, currentColor 35%, transparent); border-block-start-color: currentColor; border-radius: var(--radius-pill); animation: ux-spin .7s linear infinite; }
+.db-before[aria-busy="true"]::after { inline-size: 28px; block-size: 28px; color: var(--t3); }
 /* What was found, and what can be done with it. */
 .db-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-block-size: 42px; box-sizing: border-box; padding: 6px var(--page-pad); border-block-end: 1px solid var(--line); }
 .db-head > p { flex: 1 1 0; min-inline-size: 0; margin: 0; }
@@ -322,6 +323,108 @@ thead .sd-mark::before { display: none !important; }
 }
 @media (max-width: 1180px) { #eligibility { --side-w: 260px; } }
 
+/* ── who misses a high priority course ── */
+#highpriority { --side-w: 300px; }
+/* A choice with its name before it, and the settings of a report behind their button. */
+.db-choice { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.db-choice > :first-child { color: var(--t3); font-size: var(--text-sm); }
+.panel > .filter-bar:has(.fb-more) { position: relative; }
+.fb-panel > .db-note { margin: -14px -14px 0; padding-inline: 14px; }
+/* From the button on, and back from the end of the bar where that is nearer: the button may also
+   begin the bar's second line. */
+@media (min-width: 769px) {
+  .panel > .filter-bar .fb-tail { position: relative; }
+  .panel > .filter-bar .fb-more { position: static; }
+  .panel > .filter-bar .fb-panel { inset-inline: min(0px, 100% - 300px) auto; }
+}
+.hp-field { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 0 2px; color: var(--t2); font-size: var(--text-xs); font-weight: 500; }
+.hp-field > .ux-info { margin-block: -6px; }
+.hp-field > select { grid-column: 1 / -1; margin-block-start: 4px; }
+.hp-two { display: grid; grid-template-columns: 1fr 1fr; align-items: end; gap: 10px; }
+.hp-two > label { display: grid; gap: 4px; margin: 0; color: var(--t2); font-size: var(--text-xs); font-weight: 500; }
+.hp-table { table-layout: fixed; inline-size: 100%; }
+.hp-table .hp-name { inline-size: 23%; }
+.hp-table .hp-id { inline-size: 88px; }
+.hp-table .hp-program { inline-size: 84px; }
+.hp-table .hp-gpa { inline-size: 64px; }
+.hp-table .hp-total { inline-size: 72px; }
+.hp-table td { color: var(--t2); }
+.hp-table td.hp-name { color: var(--t0); font-weight: 500; overflow-wrap: break-word; }
+.hp-table td.hp-total { color: var(--t0); font-weight: 600; }
+.hp-table td.hp-gpa { color: var(--t1); }
+.hp-table td.hp-gpa.is-low { color: var(--sev-critical); font-weight: 600; }
+/* One course after the other; each in its own line where there is more to say of it. */
+.hp-list { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 0; padding: 0; list-style: none; }
+.hp-list > li { min-inline-size: 0; overflow-wrap: break-word; }
+.hp-list[data-lines="each"] > li { flex: 1 1 100%; }
+.hp-list bdi { color: var(--t0); font-weight: 600; }
+.hp-list :is(span, small) { color: var(--t3); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+#hpMost > li { padding-block: 3px; border-block-end: 1px solid var(--line-soft); }
+#hpMost > li > span { flex: 0 0 72px; min-inline-size: 0; line-height: 1.4; }
+#hpMost bdi { color: var(--t0); font-weight: 600; }
+#hpMost .bar-of { fill: var(--dot-none); }
+#hpMost small { display: block; color: var(--t3); font-size: var(--text-xs); }
+#hpMost > li:last-child { border: 0; }
+.pane-foot > .btn:only-child { flex: 1; }
+@container list-pane (max-width: 760px) {
+  .hp-table .hp-name { inline-size: 21%; }
+  .hp-table .hp-id { inline-size: 76px; }
+  .hp-table .hp-program { inline-size: 74px; }
+  .hp-table .hp-gpa { inline-size: 54px; }
+  .hp-table .hp-total { inline-size: 64px; }
+  .hp-table thead th { white-space: normal; }
+  .hp-table thead th[data-sort]:not([data-dir])::after { content: none; }
+}
+@media (max-width: 1180px) { #highpriority { --side-w: 220px; } }
+
+/* ── which courses share students ── */
+.cx-some[hidden] { display: none; }
+/* One blue, the more of it the more students. */
+.cx-key, .cx-grid { --cx: color-mix(in srgb, var(--dot-info) 65%, var(--t1)); }
+:is(.cx-key, .cx-grid) [data-step] { background: color-mix(in srgb, var(--cx) var(--of), var(--card)); }
+[data-step="1"] { --of: 7%; }
+[data-step="2"] { --of: 16%; }
+[data-step="3"] { --of: 30%; }
+[data-step="4"] { --of: 46%; }
+[data-step="5"] { --of: 80%; }
+[data-step="6"] { --of: 100%; }
+.db-head:has(> .cx-key) > p { flex-basis: 180px; }
+.cx-key { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; color: var(--t2); font-size: var(--text-xs); }
+.cx-key > .ux-info { margin-inline-end: -8px; }
+.cx-key > ul { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 0; padding: 0; list-style: none; }
+.cx-key li { display: flex; align-items: center; gap: 5px; font-variant-numeric: tabular-nums; }
+.cx-key i { inline-size: 13px; block-size: 13px; border-radius: var(--radius-xs); }
+/* Every two courses once: the rows name one of them, the line under the cells the other. */
+.cx-wrap { flex: 1; display: flex; min-block-size: 0; overflow: auto; padding: 14px var(--page-pad) 0; }
+.cx-grid { flex: 1; display: grid; grid-template: repeat(var(--n), minmax(22px, var(--cell, 44px))) auto / max-content repeat(var(--n), minmax(22px, 48px)); place-content: start; gap: 2px; font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+.cx-grid :is(tbody, tr) { display: contents; }
+.cx-grid :is(th, td) { display: grid; place-items: center; box-sizing: border-box; min-inline-size: 0; padding: 0; border: 0; color: var(--t0); font-weight: 600; }
+.cx-grid th { background: var(--card); }
+.cx-grid th[scope="row"] { position: sticky; z-index: 2; inset-inline-start: 0; grid-column: 1; justify-items: start; padding-inline-end: 8px; }
+.cx-grid td { border-radius: var(--radius-xs); background: var(--surface); font-weight: 400; }
+.cx-grid .cx-own { background: var(--surface-2); color: var(--t4); }
+.cx-grid button { box-sizing: border-box; inline-size: 100%; block-size: 100%; padding: 0; border: 0; border-radius: var(--radius-xs); color: var(--t0); font: inherit; cursor: pointer; }
+.cx-grid :is([data-step="5"], [data-step="6"]) { color: var(--card); }
+.cx-grid button:is(:hover, :focus-visible, [aria-pressed="true"]) { position: relative; z-index: 1; outline: 2px solid var(--t0); outline-offset: 1px; }
+.cx-grid .cx-foot > * { position: sticky; z-index: 2; inset-block-end: 0; padding-block: 6px 12px; background: var(--card); }
+.cx-grid .cx-foot > td { inset-inline-start: 0; grid-column: 1; z-index: 3; }
+.cx-foot bdi { writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; }
+/* Beside them: two courses, and a list with a number at the end of each line. */
+.cx-two { display: flex; align-items: center; gap: 8px; }
+.cx-two > svg { color: var(--t4); }
+.cx-two > bdi { color: var(--t0); font-weight: 600; }
+.cx-two > .n { margin-inline-start: auto; }
+.cx-pairs { margin: 0; padding: 0; list-style: none; }
+.cx-pairs > li + li { border-block-start: 1px solid var(--line-soft); }
+.cx-pairs > li:not(:has(> button)), .cx-pairs button { display: flex; align-items: center; justify-content: space-between; gap: 2px 12px; box-sizing: border-box; inline-size: 100%; min-block-size: 32px; padding: 5px 0; color: var(--t1); }
+.cx-pairs button { border: 0; background: none; font: inherit; text-align: start; cursor: pointer; }
+.cx-pairs li > span { color: var(--t3); font-variant-numeric: tabular-nums; }
+.cx-pairs b { color: var(--t0); font-weight: 600; font-variant-numeric: tabular-nums; }
+.cx-pairs button:is(:hover, [aria-pressed="true"]) bdi { color: var(--text-brand); }
+.side-sec > .cx-more { margin-block-start: 4px; margin-inline-start: -10px; }
+@media (max-width: 1300px) { #conflictmatrix { --side-w: 300px; } }
+@media (max-width: 1024px) { .cx-grid { --cell: 28px; } }
+
 /* The five columns need the width, so the panel steps below them sooner than elsewhere. */
 @media (max-width: 1180px) {
   .ov-work { grid-template-columns: minmax(0, 1fr); align-content: start; }
@@ -363,6 +466,11 @@ thead .sd-mark::before { display: none !important; }
   .db-list tbody tr > .is-main { flex: 0 1 auto; color: var(--t0); font-size: var(--text-body); }
   .db-list tbody td[data-label]::before { content: attr(data-label) ' '; color: var(--t3); font-weight: 400; }
   .db-list tbody tr > :is(.is-none, td:empty) { display: none !important; }
+  /* What is missing, each kind under the numbers in lines of its own. */
+  .hp-table tbody tr > .hp-missing { display: flex; flex: 1 1 100%; flex-wrap: wrap; order: 3; gap: 2px 10px; }
+  /* A phone has no room for the cells: the pairs are listed. */
+  .cx-wrap.cx-wrap, .cx-key > :not(.ux-info) { display: none; }
+  .cx-pairs > li:not(:has(> button)), .cx-pairs button { min-block-size: 44px; }
 }
 @media (max-width: 640px) {
   .sd-work .tab-line-end { padding-block: 8px; }
@@ -408,7 +516,7 @@ thead .sd-mark::before { display: none !important; }
   .fb-search.fb-search { min-block-size: calc(var(--control-h) + 2px); }
   .ux-seg > .ux-seg-item { min-inline-size: 44px; min-block-size: var(--control-h); }
   .panel > .filter-bar .fb-search > :is(input, select) { min-inline-size: 44px; }
-  .panel :is(.db-head, .list-foot) .btn { min-block-size: 44px; }
+  .panel :is(.db-head, .list-foot, .side-sec) .btn { min-block-size: 44px; }
 
   /* One student: the number, and the two actions as signs. */
   .page-header-right:has(> .db-acts[data-for="student"]:not([hidden])) { flex: 1 1 100%; flex-wrap: nowrap; min-inline-size: 0; }

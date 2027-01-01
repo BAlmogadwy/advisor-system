@@ -18,3 +18,9 @@
   </span>
   <button id="spPrintPdf" type="button" class="btn btn-outline-secondary sd-loaded" hidden>{% icon "print" 16 %}<span class="db-word">{% if LANGUAGE_CODE == 'ar' %}طباعة{% else %}Print{% endif %}</span></button>
 </div>
+<div class="db-acts" data-for="conflictmatrix" hidden>
+  <a id="cmXlsx" class="btn btn-export" href="#">{% icon "download" 16 %}<span class="db-word">{% if LANGUAGE_CODE == 'ar' %}تصدير XLSX{% else %}Export XLSX{% endif %}</span></a>
+</div>
+<div class="db-acts" data-for="highpriority" hidden>
+  <a id="hpXlsx" class="btn btn-export" href="#">{% icon "download" 16 %}<span class="db-word">{% if LANGUAGE_CODE == 'ar' %}تصدير XLSX{% else %}Export XLSX{% endif %}</span></a>
+</div>

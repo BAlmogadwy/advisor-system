@@ -1750,6 +1750,9 @@ def conflict_matrix_view(request: HttpRequest) -> JsonResponse:
         limit=limit,
         advisor_id=advisor_filter_for_request(request),
     )
+    people = _people(one["student_id"] for one in payload["students"])
+    for one in payload["students"]:
+        one["name"] = people.get(one["student_id"], _NOBODY)["name"]
     return JsonResponse(payload)
 
 
@@ -1798,29 +1801,35 @@ def export_conflict_matrix_xlsx_view(request: HttpRequest) -> HttpResponseBase:
         return JsonResponse({"error": str(exc)}, status=500)
 
 
+#: What a list has in the place of somebody who has left since it was made.
+_NOBODY = {"name": "", "gpa": None, "earned": 0}
+
+
+def _people(numbers: Iterable[int]) -> dict[int, dict[str, Any]]:
+    """Who these students are, as a page says it: the name, the average, the hours earned."""
+    return {
+        number: {
+            "name": readable_names.person_name(name),
+            "gpa": None if gpa is None else f"{gpa:.2f}",
+            "earned": int(earned or 0),
+        }
+        for number, name, gpa, earned in Student.objects.filter(
+            student_id__in=list(numbers)
+        ).values_list("student_id", "name", "gpa", "total_earned_credits")
+    }
+
+
 def _eligible_for_a_page(report: dict[str, Any], *, arabic: bool) -> None:
     """Beside the numbers of who may take a course: who they are, and what the course is in each
     plan that has it. Where one plan has it, also what it needs there and what it opens."""
     code = normalize_code(report.get("course_code"))
     found: list[dict[str, Any]] = report.get("per_program") or []
     programs = [str(one["program"]) for one in found]
-    people = {
-        number: (name, gpa, earned)
-        for number, name, gpa, earned in Student.objects.filter(
-            student_id__in=[number for one in found for number in one["eligible_student_ids"]]
-        ).values_list("student_id", "name", "gpa", "total_earned_credits")
-    }
+    people = _people(number for one in found for number in one["eligible_student_ids"])
     report["eligible"] = [
-        {
-            "student_id": number,
-            "program": one["program"],
-            "name": readable_names.person_name(name),
-            "gpa": None if gpa is None else f"{gpa:.2f}",
-            "earned": int(earned or 0),
-        }
+        {"student_id": number, "program": one["program"], **people.get(number, _NOBODY)}
         for one in found
         for number in one["eligible_student_ids"]
-        for name, gpa, earned in (people.get(number, ("", None, 0)),)
     ]
 
     # The plan's own row of the course; an elective that is in no plan has one in its list.
@@ -2180,6 +2189,9 @@ def missing_high_priority_view(request: HttpRequest) -> JsonResponse:
         leave_out_who_left=True,
         other_only_if_sooner=only_sooner,
     )
+    people = _people(one["student_id"] for one in payload["items"])
+    for one in payload["items"]:
+        one.update(people.get(one["student_id"], _NOBODY))
     return JsonResponse(payload)
 
 

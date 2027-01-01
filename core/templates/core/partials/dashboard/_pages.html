@@ -1,6 +1,6 @@
 {% load icons %}{% comment %}
   The foot of a long list: which of its rows are on the page, the way to the others, and all of
-  them at once (`paged` in page-dashboard.js).
+  them at once (pagesOf in page-dashboard.js).
 {% endcomment %}<div class="list-foot" hidden>
   <button type="button" class="btn btn-sm btn-ghost" data-page="all">{% if LANGUAGE_CODE == 'ar' %}عرض الكل{% else %}Show all{% endif %}</button>
   <nav class="pg-nav" aria-label="{% if LANGUAGE_CODE == 'ar' %}الصفحات{% else %}Pages{% endif %}"><span class="pg-info" aria-live="polite"></span>

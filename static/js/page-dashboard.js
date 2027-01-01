@@ -163,10 +163,17 @@ const IS_AR = document.documentElement.lang === 'ar';
     debugLoaded: IS_AR ? 'تم تحميل تقرير التشخيص' : 'Debug report loaded',
 
     // ── Conflict Matrix ──
-    conflictMatrix: IS_AR ? 'مصفوفة التعارض' : 'Conflict Matrix',
-    conflictMatrixLoaded: IS_AR ? 'تم تحميل مصفوفة التعارض' : 'Conflict matrix loaded',
     conflictMatrixFailed: IS_AR ? 'فشل تحميل مصفوفة التعارض' : 'Conflict matrix failed',
-    networkErrorConflict: IS_AR ? 'خطأ في الاتصال أثناء تحميل مصفوفة التعارض.' : 'Network error while loading conflict matrix.',
+    and: IS_AR ? 'و' : 'and',
+    cmCount: (n, all) => n === all ? T.hpCount(n) : IS_AR ? `الطلاب: ${n} من ${all}` : `${n} of ${all} students`,
+    cmOf: (courses, pairs) => IS_AR ? `المقررات: ${courses}، الأزواج: ${pairs}` : `${courses} course${courses === 1 ? '' : 's'}, ${pairs} pair${pairs === 1 ? '' : 's'}`,
+    cmTip: (n) => IS_AR ? `الطلاب المشتركون: ${n}` : `${n} student${n === 1 ? '' : 's'} in both`,
+    cmBoth: (one, other, n) => IS_AR ? `${one} و ${other}، الطلاب المشتركون: ${n}` : `${one} and ${other}: ${n} student${n === 1 ? '' : 's'} in both`,
+    cmOwn: (code, n) => IS_AR ? `${code}\u200F، الطلاب: ${n}` : `${code}: ${n} student${n === 1 ? '' : 's'}`,
+    cmMore: (n) => IS_AR ? `عرض الباقي: ${n}` : `${n} more`,
+    cmAll: (n) => IS_AR ? `عرض كل الأزواج: ${n}` : `All ${n} pairs`,
+    cmNobody: IS_AR ? 'لا يوجد طالب بهذه الخيارات.' : 'There is no student with these choices.',
+    cmNoCourse: IS_AR ? 'لا يوجد مقرر موصى به لهؤلاء الطلاب.' : 'No course is recommended to these students.',
 
     // ── Who may take a course ──
     elCount: (n) => IS_AR ? `المؤهلون: ${n}` : `${n} eligible`,
@@ -198,22 +205,17 @@ const IS_AR = document.documentElement.lang === 'ar';
     saveAdvisor: IS_AR ? 'حفظ المرشد' : 'Save advisor',
 
     // ── High Priority ──
-    highPriorityReport: IS_AR ? 'تقرير الأولوية العالية' : 'High priority report',
-    hpFailed: IS_AR ? 'فشل تقرير المقررات ذات الأولوية' : 'Missing high priority failed',
-    runReport: IS_AR ? 'تشغيل التقرير' : 'Run report',
-    hpMeta: (count, discount, minScore, topK) => IS_AR ? `الطلاب المُبلغ عنهم: ${count} • الخصم=${discount} • الحد الأدنى=${minScore} • أعلى=${topK}` : `Flagged students: ${count} • discount=${discount} • min_score=${minScore} • top_k=${topK}`,
-    hpSoonerNote: (hours) => IS_AR ? `النواقص للنمط الآخر: ما له شعبة متاحة للطالب ويقدّم موعد تخرجه إذا أُضيف إلى جدول الفصل المختار (الحد الأعلى ${hours} ساعة). لا يفحص المقاعد ولا تعارض الأوقات.` : `Missing other: only what has an open section for the student and brings graduation forward if added to the timetable of the chosen term (at most ${hours} hours). Seats and clashing class times are not checked.`,
+    hpCount: (n) => IS_AR ? `الطلاب: ${n}` : `${n} student${n === 1 ? '' : 's'}`,
+    hpThis: IS_AR ? 'النواقص لهذا النمط' : 'Missing this parity',
+    hpOther: IS_AR ? 'النواقص للنمط الآخر' : 'Missing other',
+    hpTotal: IS_AR ? 'الإجمالي' : 'Total',
     hpSooner: (n) => IS_AR ? (n === 1 ? 'أبكر بفصل' : n === 2 ? 'أبكر بفصلين' : `أبكر بـ${n} ${n <= 10 ? 'فصول' : 'فصلًا'}`) : `${n} ${n === 1 ? 'term' : 'terms'} sooner`,
     hpElective: (slot) => IS_AR ? safeHtml`المقرر الاختياري <bdi>${slot}</bdi>` : `elective ${slot}`,
     hpNeedsSwap: IS_AR ? 'الجدول ممتلئ: بدلًا من مقرر آخر' : 'timetable full: in place of another course',
     hpTermsOnly: (terms) => {
-      const each = terms.map((one) => one.split('/')).map(([year, term]) => (IS_AR ? `السنة ${year}، الفصل ${term}` : `year ${year}, semester ${term}`));
+      const each = terms.map((one) => one.split('/')).map(([year, term]) => (IS_AR ? `السنة ${year}، الفصل ${term}` : `Term ${term}, ${year}`));
       return IS_AR ? `خيار «يقرّب التخرج» يقارن بجدول الطالب في الفصل. اختر: ${each.join('، أو ')}.` : `"Shortens graduation" compares with the timetable students have in the term. Choose ${each.join(', or ')}.`;
     },
-    noFlaggedStudents: IS_AR ? 'لا يوجد طلاب مُبلغ عنهم.' : 'No flagged students.',
-    hpLoaded: IS_AR ? 'تم تحميل تقرير الأولوية العالية' : 'Missing high priority report loaded',
-    hpDefaults: IS_AR ? 'القيم الافتراضية' : 'Using defaults',
-    hpChanged: IS_AR ? 'قيم معدّلة' : 'Changed',
     hpJoinYearsInvalid: IS_AR ? 'اكتب سنة الالتحاق هكذا: 45 أو 1445. ولأكثر من سنة: 44, 45.' : 'Write the join year like 45 or 1445. For more than one: 44, 45.',
 
     // ── Export ──
@@ -1738,8 +1740,23 @@ const IS_AR = document.documentElement.lang === 'ar';
     if (parts.some((part) => !/^\d{1,7}$/.test(part) || /^(19|20)\d\d$/.test(part))) return null;
     return parts.map((part) => part.replace(/^14(?=\d\d$)/, '')).join(',');
   }
-  /* A question to the server: the name of each part with the field that says it. */
-  const question = (fields) => Object.entries(fields).map(([name, id]) => `${name}=${encodeURIComponent(said(id))}`).join('&');
+  /* A question to the server: the name of each part with the field that says it, or with what works
+     it out. */
+  const question = (fields) => Object.entries(fields)
+    .map(([name, one]) => `${name}=${encodeURIComponent(typeof one === 'function' ? one() : said(one))}`).join('&');
+
+  /* Links to a file of what the fields of a panel say, also before its report has run: at every
+     change, and before the press that downloads, since a value the browser fills in sends no event. */
+  function filesOf(panelId, fields, links) {
+    const sync = () => Object.entries(links).forEach(([id, path]) => { if (q(id)) q(id).href = `${path}?${question(fields)}`; });
+    ['input', 'change'].forEach((type) => q(panelId).addEventListener(type, sync));
+    Object.keys(links).forEach((id) => q(id)?.addEventListener('click', sync));
+    sync();
+    return sync;
+  }
+
+  /* How much of the largest, beside its number (partials/bar_of.html). */
+  const barOf = (share) => safeHtml`<svg class="bar-of" viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect width="${Math.round(share * 100)}" height="10"></rect></svg>`;
 
   /* Put words on the clipboard, and say that they are there. */
   async function copyOut(words, done) {
@@ -1771,12 +1788,19 @@ const IS_AR = document.documentElement.lang === 'ar';
   }
 
   /* A report: its form asks, its answer is drawn under the bar, and what went wrong is said there.
-     The same question asked twice is one question, and the newest is the one whose answer shows. */
-  function wireReport(id, { path, fields, key, draw, failed }) {
-    const panel = q(id), form = panel.querySelector('form'), after = panel.querySelector('.db-after');
-    const note = panel.querySelector('.db-note');
-    const busy = [form.querySelector('[type="submit"]'), after];
-    const say = (words) => { note.firstElementChild.textContent = words; note.hidden = !words; };
+     The same question asked twice is one question, and the newest is the one whose answer shows.
+     `wrong` may keep it from asking for a reason of its own: [the field, what to say]. */
+  function wireReport(id, { path, fields, key, draw, failed, wrong }) {
+    const panel = q(id), form = panel.querySelector('form');
+    const [note, before, after] = ['.db-note', '.db-before', '.db-after'].map((one) => panel.querySelector(one));
+    const busy = [form.querySelector('[type="submit"]'), before, after];
+    /* Under the bar; about a field of the settings, over the settings, which cover that place. */
+    const say = (words, field) => {
+      const settings = field?.closest('.fb-panel');
+      if (settings) settings.prepend(note); else form.after(note);
+      note.firstElementChild.textContent = words;
+      note.hidden = !words;
+    };
     let waiting = '';
     form.addEventListener('input', () => {
       const field = form.querySelector('[aria-invalid]');
@@ -1786,12 +1810,18 @@ const IS_AR = document.documentElement.lang === 'ar';
     });
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
-      const [field, words] = amiss(form) || [];
+      const [field, words] = amiss(form) || wrong?.() || [];
+      const settings = form.querySelector('details');
       if (field) {
-        say(words);
+        say(words, field);
+        if (settings?.contains(field)) settings.open = true;
         field.setAttribute('aria-invalid', 'true');
         field.focus();
         return;
+      }
+      if (settings?.open) {
+        if (settings.contains(document.activeElement)) settings.querySelector('summary').focus();
+        settings.open = false;
       }
       const asked = question(fields);
       if (asked === waiting) return;
@@ -1807,7 +1837,7 @@ const IS_AR = document.documentElement.lang === 'ar';
       waiting = '';
       busy.forEach((one) => one.removeAttribute('aria-busy'));
       const answered = res?.ok && Array.isArray(data?.[key]);
-      panel.querySelector('.db-before').hidden = true;
+      before.hidden = true;
       after.hidden = !answered;
       say(answered ? '' : preciseError(res, data, failed));
       if (answered) draw(data, asked);
@@ -1942,94 +1972,98 @@ const IS_AR = document.documentElement.lang === 'ar';
     paginateTable('dbgTable', 'dbgPager', 25);
   };
 
-  /* ── Conflict Matrix ── */
-  q('cmRun').onclick = async () => {
-    if (!requireFields(['cmYear','cmSemester'], 'cmMeta', T.conflictMatrix)) return;
-    const btn = q('cmRun');
-    btn.disabled = true;
-    btn.innerHTML = '<span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg></span>' + T.loading;
+  // ── Which courses share students ──────────────────────────────
+  const cmFields = { year: 'cmYear', semester: 'cmSemester', section: 'cmSection', program: 'cmProgram', join_years: 'cmJoin', limit: 'cmLimit' };
+  filesOf('conflictmatrix', cmFields, { cmXlsx: '/export/conflict-matrix.xlsx' });
+  const cmTwo = ([one, other]) => safeHtml`<bdi dir="ltr">${one}</bdi>${uiIcon('swap', 14)}<bdi dir="ltr">${other}</bdi>`;
+  let cmPairs = [], cmStudents = [];
 
-    const url = `/report/conflict-matrix/?year=${encodeURIComponent(q('cmYear').value)}&semester=${encodeURIComponent(q('cmSemester').value)}&section=${encodeURIComponent(q('cmSection').value)}&program=${encodeURIComponent(q('cmProgram').value)}&join_years=${encodeURIComponent(q('cmJoin').value)}&limit=${encodeURIComponent(q('cmLimit').value)}`;
-    q('cmXlsx').href = `/export/conflict-matrix.xlsx?year=${encodeURIComponent(q('cmYear').value)}&semester=${encodeURIComponent(q('cmSemester').value)}&section=${encodeURIComponent(q('cmSection').value)}&program=${encodeURIComponent(q('cmProgram').value)}&join_years=${encodeURIComponent(q('cmJoin').value)}&limit=${encodeURIComponent(q('cmLimit').value)}`;
+  /* The students of two courses, beside the matrix: the first five, or all of them. */
+  function cmChoose(at, whole = false) {
+    const pair = cmPairs[at], [one, other, count] = pair;
+    const both = cmStudents.filter((who) => who.recommended_courses.includes(one) && who.recommended_courses.includes(other));
+    const shown = whole ? both : both.slice(0, 5);
+    document.querySelectorAll('#conflictmatrix [data-pair]').forEach((cell) => cell.setAttribute('aria-pressed', String(Number(cell.dataset.pair) === at)));
+    q('cmPair').innerHTML = safeHtml`<h2 class="side-h cx-two">${cmTwo(pair)}<span class="n">${T.hpCount(count)}</span></h2>
+      <ul class="cx-pairs">${shown.map((who) => safeHtml`<li><div><bdi>${who.name}</bdi></div><span>${who.student_id}</span></li>`)}</ul>
+      ${shown.length < both.length ? safeHtml`<button type="button" class="btn btn-link btn-sm cx-more" data-pair-all="${at}">${T.cmMore(both.length - shown.length)}</button>` : ''}`;
+  }
 
-    let res, data;
-    try {
-      ({ res, data } = await fetchJsonWithRetry(url));
-    } catch (err) {
-      q('cmMeta').textContent = T.networkErrorConflict;
-      q('cmMeta').className = 'meta-banner meta-error meta-mono mb-14';
-      btn.disabled = false;
-      btn.innerHTML = '<span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg></span>' + T.run;
-      return;
-    }
+  /* The pairs that share the most, and all of them where the matrix has no room. */
+  function cmList(whole) {
+    const shown = cmPairs.map((pair, at) => [pair, at]).sort(([a], [b]) => b[2] - a[2]).slice(0, whole ? cmPairs.length : 9);
+    q('cmMost').innerHTML = safeHtml`${shown.map(([pair, at]) => safeHtml`<li><button type="button" data-pair="${at}"><span class="cx-two">${cmTwo(pair)}</span><b>${pair[2]}</b></button></li>`)}`;
+    q('cmAll').hidden = shown.length === cmPairs.length;
+    q('cmAll').textContent = T.cmAll(cmPairs.length);
+    return shown[0]?.[1];
+  }
 
-    if (!res.ok || !Array.isArray(data.courses)) {
-      toast(T.conflictMatrixFailed, false);
-      q('cmMeta').textContent = data.error || T.conflictMatrixFailed;
-      q('cmMeta').className = 'meta-banner meta-error meta-mono mb-14';
-      btn.disabled = false;
-      btn.innerHTML = '<span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg></span>' + T.run;
-      return;
-    }
+  wireReport('conflictmatrix', {
+    path: '/report/conflict-matrix/', fields: cmFields, key: 'courses', failed: T.conflictMatrixFailed,
+    draw({ courses, matrix, students, student_count: looked, total_students: all }) {
+      /* Those that share the most come first, so that the dark cells stand together. */
+      const shares = matrix.map((row, i) => row.reduce((sum, n, j) => sum + (i === j ? 0 : n), 0));
+      const order = courses.map((_, i) => i).sort((a, b) => shares[b] - shares[a]);
+      cmPairs = [];
+      cmStudents = students;
+      const rows = order.map((i, at) => safeHtml`<tr role="row"><th role="rowheader" scope="row"><bdi dir="ltr">${courses[i]}</bdi></th>${order.slice(0, at + 1).map((j) => {
+        const n = matrix[i][j];
+        if (i === j) return safeHtml`<td role="gridcell" class="cx-own" title="${T.cmOwn(courses[i], n)}">${n}</td>`;
+        if (!n) return safeHtml`<td role="gridcell"></td>`;
+        cmPairs.push([courses[i], courses[j], n]);
+        const step = [1, 6, 11, 21, 31, 46].filter((from) => n >= from).length;
+        return safeHtml`<td role="gridcell"><button type="button" tabindex="-1" data-step="${step}" data-pair="${cmPairs.length - 1}" aria-label="${T.cmBoth(courses[i], courses[j], n)}">${n}</button></td>`;
+      })}</tr>`);
+      q('cmGrid').style.setProperty('--n', order.length);
+      q('cmGrid').innerHTML = safeHtml`<tbody role="rowgroup">${rows}<tr role="row" class="cx-foot" aria-hidden="true"><td></td>${order.map((i) => safeHtml`<th><bdi dir="ltr">${courses[i]}</bdi></th>`)}</tr></tbody>`;
+      q('cmCount').textContent = T.cmCount(looked, all);
+      q('cmOf').textContent = courses.length ? T.cmOf(courses.length, cmPairs.length) : '';
+      q('conflictmatrix').querySelectorAll('.cx-some').forEach((one) => { one.hidden = !courses.length; });
+      q('cmSide').hidden = !cmPairs.length;
+      q('cmNone').hidden = courses.length > 0;
+      q('cmNone').querySelector('.empty-title').textContent = all ? T.cmNoCourse : T.cmNobody;
+      if (!cmPairs.length) return;
+      cmChoose(cmList(false));
+      q('cmGrid').querySelector('button').tabIndex = 0;
+    },
+  });
+  q('cmAll').onclick = () => { const at = q('cmMost').children.length; cmList(true); q('cmMost').children[at].firstElementChild.focus(); };
+  q('conflictmatrix').addEventListener('click', (e) => {
+    const cell = e.target.closest('[data-pair]'), more = e.target.closest('[data-pair-all]');
+    if (!cell && !more) return;
+    cmChoose(Number((cell || more).dataset[cell ? 'pair' : 'pairAll']), Boolean(more));
+    if (more) q('cmPair').focus(); else q('cmPair').scrollIntoView({ block: 'nearest' });
+  });
 
-    const courses = data.courses;
-    const matrix = data.matrix;
-    const n = courses.length;
-
-    // Count non-zero off-diagonal conflicts
-    let conflictCount = 0;
-    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) if (matrix[i][j] > 0) conflictCount++;
-
-    // Find max off-diagonal value for heat-map scaling
-    let maxVal = 1;
-    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) if (i !== j && matrix[i][j] > maxVal) maxVal = matrix[i][j];
-
-    // Update metrics
-    q('cmMetrics').classList.remove('d-none');
-    q('cmStudentCount').textContent = data.student_count;
-    q('cmCourseCount').textContent = n;
-    q('cmConflictCount').textContent = conflictCount;
-
-    /* Student count is the summary line's first figure and the filters are the
-       inputs above, so the message is gone -- and the three consts that only
-       fed it went with it. */
-    q('cmMeta').textContent = '';
-    q('cmMeta').className = 'meta-banner meta-info meta-mono mb-14 d-none';
-
-    // Build matrix table
-    let html = '<table class="cm-table"><thead><tr><th class="cm-corner"></th>';
-    courses.forEach(c => {
-      html += `<th class="cm-col-hdr"><span>${c}</span></th>`;
-    });
-    html += '</tr></thead><tbody>';
-
-    courses.forEach((rowCourse, i) => {
-      html += `<tr><th class="cm-row-hdr">${rowCourse}</th>`;
-      matrix[i].forEach((val, j) => {
-        if (i === j) {
-          html += `<td class="cm-cell cm-diag">${val}</td>`;
-        } else if (val === 0) {
-          html += `<td class="cm-cell cm-zero">0</td>`;
-        } else {
-          const t = Math.min(val / maxVal, 1);
-          /* teal → royal gradient: low=soft teal, high=deep royal */
-          const r = Math.round(10 + (64 - 10) * t);
-          const g = Math.round(142 - (142 - 86) * t);
-          const b = Math.round(110 + (227 - 110) * t);
-          const alpha = 0.12 + t * 0.65;
-          const textColor = t > 0.45 ? '#fff' : 'var(--ink)';
-          html += `<td class="cm-cell" style="background:rgba(${r},${g},${b},${alpha.toFixed(2)});color:${textColor}">${val}</td>`;
-        }
-      });
-      html += '</tr>';
-    });
-    html += '</tbody></table>';
-
-    q('cmMatrixWrap').innerHTML = html;
-    toast(T.conflictMatrixLoaded, true);
-    btn.disabled = false;
-    btn.innerHTML = '<span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg></span>' + T.run;
-  };
+  /* In the matrix the arrows go from pair to pair, and one of them is where Tab comes in. */
+  const cmGrid = q('cmGrid'), cmTip = document.createElement('div');
+  cmGrid.addEventListener('keydown', (e) => {
+    const on = IS_AR ? -1 : 1;
+    const way = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowRight: [0, on], ArrowLeft: [0, -on] }[e.key];
+    if (!way) return;
+    e.preventDefault();
+    let row = e.target.closest('tr').rowIndex, col = e.target.closest('td').cellIndex, next;
+    do { row += way[0]; col += way[1]; next = cmGrid.rows[row]?.cells[col]; } while (next && !next.querySelector('button'));
+    if (!next) return;
+    e.target.tabIndex = -1;
+    next.firstElementChild.tabIndex = 0;
+    next.firstElementChild.focus();
+  });
+  /* Which two a cell is about, beside it while it is pointed at. */
+  cmTip.className = 'ux-info-words';
+  cmTip.hidden = true;
+  cmTip.setAttribute('aria-hidden', 'true');
+  q('conflictmatrix').append(cmTip);
+  ['pointerover', 'focusin', 'pointerout', 'focusout'].forEach((type) => cmGrid.addEventListener(type, (e) => {
+    const cell = e.target.closest('button'), leaves = type.endsWith('out');
+    cmTip.hidden = leaves || !cell;
+    if (cmTip.hidden) return;
+    const [one, other, n] = cmPairs[cell.dataset.pair], at = cell.getBoundingClientRect();
+    cmTip.innerHTML = safeHtml`<b><bdi dir="ltr">${one}</bdi></b> ${T.and} <b><bdi dir="ltr">${other}</bdi></b><br>${T.cmTip(n)}`;
+    const { width, height } = cmTip.getBoundingClientRect();
+    cmTip.style.left = `${IS_AR ? Math.max(8, at.left - width - 8) : Math.min(at.right + 8, innerWidth - width - 8)}px`;
+    cmTip.style.top = `${Math.min(at.top, innerHeight - height - 8)}px`;
+  }));
 
   // ── Who may take a course ─────────────────────────────────────
   const elPages = pagesOf('elTable');
@@ -2363,138 +2397,83 @@ const IS_AR = document.documentElement.lang === 'ar';
     document.dispatchEvent(new Event('dashboard:badges:update'));
   }
 
-  function syncHighPriorityParity() {
-    const semester = Number(q('hpSemester')?.value);
-    if ((semester === 1 || semester === 2) && q('hpParity')) {
-      q('hpParity').value = String(semester - 1);
-    }
-  }
-
-  /* The report and both of its Excel buttons ask for what the filters say now. */
-  function hpQuery() {
-    const params = {
-      year: 'hpYear', semester: 'hpSemester', section: 'hpSection', program: 'hpProgram',
-      join_years: 'hpJoin', term_parity: 'hpParity', discount: 'hpDiscount',
-      min_score: 'hpMinScore', top_k: 'hpTopK', studying_counts_as_passed: 'hpStudying',
-      missing_other: 'hpOther',
-    };
-    return Object.entries(params)
-      .map(([name, id]) => `${name}=${encodeURIComponent((q(id)?.value || '').trim())}`)
-      .join('&');
-  }
-
-  /* 45 or 1445, one or more: as _parse_join_years reads them on the server. */
-  function hpJoinYearsValid(value) {
-    return value.split(/[,\u060c\s]+/).every((part) => /^\p{Nd}{0,7}$/u.test(part)
-      && !/^(19|20|\u0661\u0669|\u0662\u0660)\p{Nd}{2}$/u.test(part));
-  }
+  // ── Missing high priority ─────────────────────────────────────
+  const hpFields = {
+    year: 'hpYear', semester: 'hpSemester', section: 'hpSection', program: 'hpProgram', join_years: 'hpJoin',
+    discount: 'hpDiscount', min_score: 'hpMinScore', top_k: 'hpTopK', studying_counts_as_passed: 'hpStudying',
+    missing_other: 'hpOther',
+  };
+  const hpPages = pagesOf('hpTable');
 
   /* What to say when graduation is asked about for a term that is neither running nor being planned, or ''. */
   function hpWrongTerm() {
-    const other = q('hpOther');
-    if (other?.value !== 'sooner') return '';
-    const terms = other.dataset.terms.split(' ');
-    const asked = [q('hpYear').value, q('hpSemester').value].map(Number);
-    /* Digits of another keyboard are no Number: the server reads those. */
-    if (asked.some(Number.isNaN)) return '';
-    return terms.includes(asked.join('/')) ? '' : T.hpTermsOnly(terms);
+    if (said('hpOther') !== 'sooner') return '';
+    const terms = q('hpOther').dataset.terms.split(' ');
+    return terms.includes(`${said('hpYear')}/${said('hpSemester')}`) ? '' : T.hpTermsOnly(terms);
   }
 
-  /* An elective of the plan is named by the courses mapped to it. */
-  const hpCourse = (x) => `${(x.electives || [x.course_code]).join('/')}(${Number(x.score).toFixed(2)})`;
+  const hpFile = '/export/missing-high-priority.xlsx';
+  const hpLinks = filesOf('highpriority', hpFields, { hpXlsx: hpFile, exHighPriorityXlsx: hpFile });
+  /* The button of the settings says how many of them are not as they begin. For an empty box the
+     server takes its default. */
+  q('highpriority').addEventListener('input', () => {
+    const changed = [...q('hpSettings').querySelectorAll('input, select')].filter((one) => (one.options
+      ? !one.options[one.selectedIndex].defaultSelected
+      : one.value.trim() && Number(one.value) !== Number(one.defaultValue))).length;
+    q('hpChanged').textContent = changed;
+    q('hpChanged').hidden = !changed;
+  });
 
-  function hpCourses(courses) {
-    if (!courses?.length) return '-';
-    return courses.map((x, i) => {
-      const elective = x.electives ? safeHtml` <span class="small text-secondary">${T.hpElective(x.course_code)}</span>` : '';
-      return safeHtml`${i ? ', ' : ''}<bdi>${hpCourse(x)}</bdi>${elective}`;
+  /* A course that is missing and its score; an elective of the plan by the courses mapped to it, with
+     its place in the plan. Then by how much it brings graduation forward, where that was asked. */
+  const hpNames = (codes) => codes.map((code, i) => safeHtml`${i ? safeHtml`/<wbr>` : ''}${code}`);
+  function hpCell(courses, label, sooner) {
+    if (!courses.length) return safeHtml`<td role="cell" class="is-none"><span class="db-no">–</span></td>`;
+    const rows = courses.map((one) => {
+      const more = [one.electives && T.hpElective(one.course_code), sooner && T.hpSooner(one.terms_sooner), one.needs_swap && T.hpNeedsSwap].filter(Boolean);
+      return safeHtml`<li><bdi dir="ltr">${hpNames(one.electives || [one.course_code])}</bdi> <span>${Number(one.score).toFixed(2)}</span>${more.map((words) => safeHtml` <small>${words}</small>`)}</li>`;
     });
+    return safeHtml`<td role="cell" class="hp-missing" data-label="${label}"><ul class="hp-list" data-lines="${sooner ? 'each' : 'few'}">${rows}</ul></td>`;
   }
 
-  function hpOtherCell(courses, onlySooner) {
-    if (!onlySooner || !courses?.length) return hpCourses(courses);
-    return courses.map((x) => {
-      const elective = x.electives ? [T.hpElective(x.course_code), ' • '] : '';
-      const swap = x.needs_swap ? ` (${T.hpNeedsSwap})` : '';
-      return safeHtml`<div><bdi>${hpCourse(x)}</bdi> <span class="small text-secondary">${elective}${T.hpSooner(Number(x.terms_sooner))}${swap}</span></div>`;
-    });
+  /* The courses missed most. Where students may choose, the place in the plan is one course. */
+  function hpMost(items) {
+    const found = new Map();
+    items.forEach((item) => [...item.missing_this_parity, ...item.missing_other].forEach((one) => {
+      const key = one.electives ? `${item.program} ${one.course_code}` : one.course_code;
+      const course = found.get(key) || { names: new Set(), students: 0, place: one.electives && one.course_code };
+      (one.electives || [one.course_code]).forEach((code) => course.names.add(code));
+      course.students += 1;
+      found.set(key, course);
+    }));
+    const most = [...found.values()].sort((a, b) => b.students - a.students).slice(0, 15);
+    q('hpMost').innerHTML = safeHtml`${most.map((one) => safeHtml`<li><span><bdi dir="ltr">${hpNames([...one.names])}</bdi>${one.place ? safeHtml` <small>${T.hpElective(one.place)}</small>` : ''}</span>${barOf(one.students / most[0].students)}<b>${one.students}</b></li>`)}`;
   }
 
-  function hpIsDefault(el) {
-    if (el instanceof HTMLSelectElement) return el.options[el.selectedIndex]?.defaultSelected;
-    /* The server takes its default for an empty box. */
-    return !el.value.trim() || Number(el.value) === Number(el.defaultValue);
-  }
-
-  function syncHighPriorityFilters() {
-    syncHighPriorityParity();
-    const href = `/export/missing-high-priority.xlsx?${hpQuery()}`;
-    ['hpXlsx', 'exHighPriorityXlsx'].forEach((id) => { if (q(id)) q(id).href = href; });
-    const badge = document.querySelector('.hp-adv-defaults-badge');
-    const advanced = ['hpDiscount', 'hpMinScore', 'hpTopK', 'hpStudying'].map(q).filter(Boolean);
-    if (badge) badge.textContent = advanced.every(hpIsDefault) ? T.hpDefaults : T.hpChanged;
-  }
-
-  ['input', 'change'].forEach((type) => q('highpriority')?.addEventListener(type, syncHighPriorityFilters));
-  /* Before the click that downloads: a value the browser filled in sends no event. */
-  ['hpXlsx', 'exHighPriorityXlsx'].forEach((id) => q(id)?.addEventListener('click', syncHighPriorityFilters));
-  syncHighPriorityFilters();
-
-  q('hpRun').onclick = async () => {
-    if (!requireFields(['hpYear','hpSemester'], 'hpMeta', T.highPriorityReport)) return;
-    if (!hpJoinYearsValid(q('hpJoin').value)) {
-      q('hpMeta').textContent = T.hpJoinYearsInvalid;
-      toast(T.hpJoinYearsInvalid, false);
-      return;
-    }
-    const wrongTerm = hpWrongTerm();
-    if (wrongTerm) {
-      q('hpMeta').textContent = wrongTerm;
-      toast(wrongTerm, false);
-      return;
-    }
-    syncHighPriorityFilters();
-    const btn = q('hpRun');
-    btn.disabled = true;
-    btn.textContent = T.running;
-    const url = `/report/missing-high-priority/?${hpQuery()}`;
-
-    const tbody = document.querySelector('#hpTable tbody');
-    if (!tbody) return;
-    showSkeleton('hpTable', 5);
-
-    let res, data;
-    try {
-      ({ res, data } = await fetchJsonWithRetry(url));
-    } catch (err) {
-      q('hpMeta').textContent = preciseError(null, null, T.networkRequestFailed, err);
-      tbody.innerHTML = `<tr><td colspan="5" class="text-danger">${T.networkErrorReport}</td></tr>`;
+  wireReport('highpriority', {
+    path: '/report/missing-high-priority/', fields: hpFields, key: 'items', failed: T.failedLoadReport,
+    wrong() {
+      const words = hpWrongTerm();
+      return words && [q('hpSemester'), words];
+    },
+    draw(data) {
+      const sooner = data.params.missing_other === 'sooner';
+      const items = [...data.items].sort((a, b) => b.missing_total - a.missing_total || a.student_id - b.student_id);
+      q('hpCount').textContent = T.hpCount(items.length);
+      q('highpriority').querySelectorAll('.hp-some').forEach((one) => { one.hidden = !items.length; });
+      q('hpNone').hidden = items.length > 0;
+      q('hpTable').tBodies[0].innerHTML = safeHtml`${items.map((one) => safeHtml`<tr role="row">
+        <td role="cell" class="hp-name is-main"><bdi>${one.name}</bdi></td>
+        <td role="cell" class="hp-id">${one.student_id}</td>
+        <td role="cell" class="hp-program">${one.program}</td>
+        <td role="cell" class="num hp-gpa${one.gpa !== null && Number(one.gpa) < 2 ? ' is-low' : ''}" data-label="${T.elGpa}">${one.gpa ?? '–'}</td>
+        ${hpCell(one.missing_this_parity, T.hpThis, false)}${hpCell(one.missing_other, T.hpOther, sooner)}
+        <td role="cell" class="num hp-total" data-label="${T.hpTotal}">${one.missing_total}</td></tr>`)}`;
+      hpPages();
+      if (items.length) hpMost(items);
       requestSidebarBadgeUpdate();
-      toast(T.hpFailed, false);
-      btn.disabled = false;
-      btn.textContent = T.runReport;
-      return;
-    }
-    if (!res.ok || !Array.isArray(data.items)) {
-      q('hpMeta').textContent = preciseError(res, data, T.failedLoadReport);
-      tbody.innerHTML = `<tr><td colspan="5" class="text-danger">${T.failedLoadReport}</td></tr>`;
-      requestSidebarBadgeUpdate();
-      btn.disabled = false;
-      btn.textContent = T.runReport;
-      return;
-    }
-
-    q('hpMeta').textContent = T.hpMeta(data.count, data.params?.discount, data.params?.min_score, data.params?.top_k_per_student);
-    const onlySooner = data.params?.missing_other === 'sooner';
-    if (onlySooner) q('hpMeta').textContent += ` • ${T.hpSoonerNote(data.params.most_hours)}`;
-    const rows = data.items.map((r) => safeHtml`<tr><td>${r.student_id}</td><td>${r.program}</td><td>${hpCourses(r.missing_this_parity)}</td><td>${hpOtherCell(r.missing_other, onlySooner)}</td><td>${r.missing_total}</td></tr>`);
-    tbody.innerHTML = String(rows.length ? safeHtml`${rows}` : safeHtml`<tr><td colspan="5" class="empty-note">${T.noFlaggedStudents}</td></tr>`);
-    toast(T.hpLoaded, true);
-    btn.disabled = false;
-    btn.textContent = T.runReport;
-    paginateTable('hpTable', 'hpPager', 25);
-    requestSidebarBadgeUpdate();
-  };
+    },
+  });
 
   async function copyLinkFrom(elId, label) {
     const el = q(elId);
@@ -2518,7 +2497,7 @@ const IS_AR = document.documentElement.lang === 'ar';
     q('exDebugCsv').href = `/export/recommendation-debug.csv?year=${encodeURIComponent(q('dbgYear')?.value || '')}&semester=${encodeURIComponent(q('dbgSemester')?.value || '')}&section=${encodeURIComponent(q('dbgSection')?.value || '')}&program=${encodeURIComponent(q('dbgProgram')?.value || '')}&join_years=${encodeURIComponent(q('dbgJoin')?.value || '')}&limit=${encodeURIComponent(q('dbgLimit')?.value || '')}`;
     q('exEligibilityCsv').href = `/export/course-eligibility.csv?${question({ course_code: 'elCourse', section: 'elSection', program: 'elProgram', join_years: 'elJoin', mode: 'elMode' })}`;
     q('exAdvisorCsv').href = '/advisor-portfolio/';  // portfolio is now standalone
-    syncHighPriorityFilters();
+    hpLinks();
     requestSidebarBadgeUpdate();
   }
 
@@ -2530,7 +2509,7 @@ const IS_AR = document.documentElement.lang === 'ar';
     });
   });
 
-  ['studentIdInput','studentRecommendationMode','batchYear','batchSemester','batchProgram','batchSection','batchMode','dbgYear','dbgSemester','dbgSection','dbgProgram','dbgJoin','dbgLimit','dbgMode','cmYear','cmSemester','cmSection','cmProgram','cmJoin','cmLimit','elCourse','elSection','elProgram','elJoin','elMode','hpYear','hpSemester','hpSection','hpProgram','hpJoin','hpParity','hpDiscount','hpMinScore','hpTopK','hpStudying','hpOther'].forEach((id) => {
+  ['studentIdInput','studentRecommendationMode','batchYear','batchSemester','batchProgram','batchSection','batchMode','dbgYear','dbgSemester','dbgSection','dbgProgram','dbgJoin','dbgLimit','dbgMode','cmYear','cmSemester','cmSection','cmProgram','cmJoin','cmLimit','elCourse','elSection','elProgram','elJoin','elMode','hpYear','hpSemester','hpSection','hpProgram','hpJoin','hpDiscount','hpMinScore','hpTopK','hpStudying','hpOther'].forEach((id) => {
     const el = q(id);
     if (el) el.addEventListener('change', syncExportCenterLinks);
   });
@@ -2566,7 +2545,7 @@ const IS_AR = document.documentElement.lang === 'ar';
         const out = [];
         if (!p.get('year')) out.push('year');
         if (!['1', '2'].includes(p.get('semester'))) out.push('semester');
-        if (!hpJoinYearsValid(p.get('join_years') || '')) out.push('join_years');
+        if (joinYears(p.get('join_years') || '') === null) out.push('join_years');
         return out;
       }
       return [];

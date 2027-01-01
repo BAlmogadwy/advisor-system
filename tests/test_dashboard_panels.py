@@ -7,7 +7,10 @@ from __future__ import annotations
 
 import pytest
 from django.contrib.auth.models import Group, User
+from django.db import connection
 from django.test import Client
+from django.test.utils import CaptureQueriesContext
+from django.urls import reverse
 
 from core.models import (
     Course,
@@ -20,7 +23,7 @@ from core.models import (
 )
 from core.report_views import _eligible_for_a_page
 from core.services.academic_settings import save_defaults
-from core.services.rbac import ROLE_SUPER_ADMIN, ensure_role_groups
+from core.services.rbac import ROLE_ADVISOR, ROLE_SUPER_ADMIN, ensure_role_groups
 from tests.request_demand_support import section
 
 pytestmark = pytest.mark.django_db
@@ -237,3 +240,68 @@ def test_the_names_cost_the_same_for_one_student_and_for_many(
         _eligible_for_a_page(many, arabic=False)
     # Somebody who has left since the report was made keeps a place in it, without a name.
     assert (len(many["eligible"]), many["eligible"][1]["name"]) == (50, "")
+
+
+# ── Who misses a course that is due ──
+
+
+def test_who_misses_a_course_is_named(staff, django_assert_num_queries):
+    query = {"year": 1448, "semester": 1, "min_score": 0}
+    with CaptureQueriesContext(connection) as alone:
+        (one,) = asked(staff, "/report/missing-high-priority/", **query)["items"]
+    assert one == {
+        "student_id": SID, "program": "CS", "name": "Abdulrahman Alsubaie", "gpa": "1.96",
+        "earned": 30, "missing_total": 2,
+        "missing_this_parity": [{"course_code": "CS1", "score": 0.0, "electives": ["CS468"]}],
+        "missing_other": [{"course_code": "CS102", "score": 0.0}],
+    }  # fmt: skip
+    for n in range(1, 30):
+        Student.objects.create(
+            student_id=SID + n, name="", program="CS", section="F", status="ACTIVE"
+        )
+    with django_assert_num_queries(len(alone)):
+        many = asked(staff, "/report/missing-high-priority/", **query)["items"]
+    assert len(many) == 30
+    assert (many[1]["name"], many[1]["gpa"], many[1]["earned"]) == ("", None, 0)
+
+
+def test_what_students_ask_for_is_offered_to_whom_the_sidebar_offers_it(staff, settings):
+    settings.TIMETABLE_REQUESTS_ENABLED = True
+
+    def offers(client: Client) -> tuple[bool, bool]:
+        page = client.get("/").content.decode()
+        link = f'href="{reverse("timetable_request_demand")}"'
+        return link in page[: page.index("<main")], link in page[page.index('id="highpriority"') :]
+
+    assert offers(staff) == (True, True)
+    advisor = User.objects.create_user(username="advises")
+    advisor.groups.add(Group.objects.get(name=ROLE_ADVISOR))
+    client = Client(SERVER_NAME="localhost")
+    client.force_login(advisor)
+    assert offers(client) == (False, False)
+
+
+# ── Which courses share students ──
+
+
+def test_the_students_of_the_matrix_are_named_and_counted(staff, django_assert_num_queries):
+    for n in range(1, 30):
+        Student.objects.create(
+            student_id=SID + n, name="NOURA SALEH", program="CS", section="F", status="ACTIVE"
+        )
+    query = {"year": 1448, "semester": 1, "program": "CS"}
+    with CaptureQueriesContext(connection) as few:
+        report = asked(staff, "/report/conflict-matrix/", limit=2, **query)
+    assert (report["student_count"], report["total_students"]) == (2, 30)
+    assert [(one["student_id"], one["name"]) for one in report["students"]] == [
+        (SID, "Abdulrahman Alsubaie"),
+        (SID + 1, "Noura Saleh"),
+    ]
+    # Each course of a student is one of the matrix, and every cell counts the students of two.
+    with django_assert_num_queries(len(few)):
+        report = asked(staff, "/report/conflict-matrix/", limit=30, **query)
+    taken = [{*one["recommended_courses"]} for one in report["students"]]
+    assert set().union(*taken) == set(report["courses"])
+    for i, one in enumerate(report["courses"]):
+        for j, other in enumerate(report["courses"]):
+            assert report["matrix"][i][j] == sum({one, other} <= courses for courses in taken)

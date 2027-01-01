@@ -17,6 +17,7 @@ from core.services.academic_settings import load_defaults
 from core.services.access.display import home_of, roles_in_words
 from core.services.access.refusals import is_arabic
 from core.services.access.resolver import access_of, enabled
+from core.services.credit_policy import REGULATORY_MAX_CREDITS
 from core.services.dashboard_command_center import build_dashboard_command_center
 from core.services.policy import allowed_programs_for_request, require_student_scope
 from core.services.rbac import (
@@ -194,6 +195,7 @@ def dashboard(request: HttpRequest) -> HttpResponse:
         "timetable_terms": " ".join(
             str(one) for one in dict.fromkeys((real_sections.running(), real_sections.planned()))
         ),
+        "most_hours": REGULATORY_MAX_CREDITS,
         "usual_mode": usual_mode,
         "recommendation_mode": recommendation_mode,
         "recommendations": None,

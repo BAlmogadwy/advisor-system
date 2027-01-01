@@ -69,8 +69,19 @@ class MissingHighPriorityScreenTests(StaticLiveServerTestCase):
         )
         page.locator("#hpRun").wait_for(state="visible")
         page.fill("#hpYear", "1448")
-        page.fill("#hpSemester", "1")
+        page.select_option("#hpSemester", "1")
         return page
+
+    def _programme(self, *names: str) -> None:
+        """A plan of its own for each, so that the list of programmes has it."""
+        for name in names:
+            ProgrammeRequirement.objects.create(
+                program=name, course_code="A1", course_name="A1", programme_term=1,
+                credit_hours=3, type="Mandatory",
+            )  # fmt: skip
+
+    def _note(self, page) -> str:
+        return page.locator("#highpriority .db-note").inner_text()
 
     def _asked(self, page, button: str) -> dict[str, list[str]]:
         href = page.locator(button).get_attribute("href")
@@ -78,16 +89,20 @@ class MissingHighPriorityScreenTests(StaticLiveServerTestCase):
         return parse_qs(urlsplit(href).query)
 
     def test_excel_asks_for_what_the_filters_say_without_running_the_report(self) -> None:
+        self._programme("CS", "IS")
         page = self._open()
-        page.fill("#hpProgram", "CS")
+        page.select_option("#hpProgram", "CS")
+        page.click("#hpSettings summary")
         page.fill("#hpJoin", "1445")
-        page.fill("#hpSemester", "2")
+        page.select_option("#hpSemester", "2")
+        page.locator("#hpSection").get_by_text("Women", exact=True).click()
 
         for button in ("#hpXlsx", "#exHighPriorityXlsx"):
             asked = self._asked(page, button)
             assert asked["program"] == ["CS"], button
-            assert asked["join_years"] == ["1445"], button
-            assert (asked["semester"], asked["term_parity"]) == (["2"], ["1"]), button
+            # Of 1445 are the students whose number begins with 45.
+            assert asked["join_years"] == ["45"], button
+            assert (asked["semester"], asked["section"]) == (["2"], ["F"]), button
 
         # A value set with no event, as a browser does that brings a form back. The field
         # left first: leaving it in the click below would send one.
@@ -97,13 +112,14 @@ class MissingHighPriorityScreenTests(StaticLiveServerTestCase):
             page.click("#hpXlsx")
         assert parse_qs(urlsplit(sent.value.url).query)["program"] == ["IS"]
 
-    def test_the_badge_says_when_an_advanced_setting_is_changed(self) -> None:
+    def test_the_button_of_the_settings_counts_those_that_are_changed(self) -> None:
         page = self._open()
-        badge = page.locator(".hp-adv-defaults-badge")
-        assert badge.text_content() == "Using defaults"
+        count = page.locator("#hpChanged")
+        assert count.is_hidden()
 
-        page.click(".hp-advanced-toggle")
+        page.click("#hpSettings summary")
         changes = {
+            "#hpJoin": ("44, 45", ""),
             "#hpDiscount": ("half_power_d", "1_over_d"),
             "#hpStudying": ("true", "false"),
             "#hpMinScore": ("3", "2"),
@@ -112,28 +128,41 @@ class MissingHighPriorityScreenTests(StaticLiveServerTestCase):
         for field, (changed, back) in changes.items():
             put = page.select_option if field in ("#hpDiscount", "#hpStudying") else page.fill
             put(field, changed)
-            assert badge.text_content() == "Changed", field
+            assert count.inner_text() == "1", field
             put(field, back)
-            assert badge.text_content() == "Using defaults", field
+            assert count.is_hidden(), field
+        page.fill("#hpTopK", "5")
+        page.fill("#hpMinScore", "")  # the server takes its default for an empty box
+        page.select_option("#hpStudying", "true")
+        assert count.inner_text() == "2"
 
     def _a_wrong_join_year_is_explained(self, language: str, words: str) -> None:
         page = self._open(language)
         asked: list[str] = []
         page.on("request", lambda r: "missing-high-priority" in r.url and asked.append(r.url))
+        note = page.locator("#highpriority .db-note")
         for typed in ("abc", "2024", "45, \u0662\u0660\u0662\u0664"):
-            page.evaluate("() => { document.getElementById('hpMeta').textContent = ''; }")
+            page.locator("#hpSettings").evaluate("(one) => { one.open = true; }")
             page.fill("#hpJoin", typed)
+            assert note.is_hidden(), typed
+            # The press closes the settings; the field that is wrong opens them again, and what is
+            # said stands over it: under the bar they would cover it on a phone.
             page.click("#hpRun")
-            assert words in page.locator("#hpMeta").text_content(), typed
+            assert words in note.inner_text(), typed
+            assert page.locator("#hpSettings .db-note").count() == 1, typed
+            assert page.evaluate("document.activeElement.id") == "hpJoin", typed
         page.click("#hpXlsx")
         page.wait_for_timeout(200)
         assert asked == []
 
         # Digits of any keyboard are digits, as they are for the server.
+        page.click("#hpSettings summary")
         page.fill("#hpJoin", "\u06f1\u06f4\u06f4\u06f5")
         with page.expect_response("**/report/missing-high-priority/?*") as answer:
             page.click("#hpRun")
         assert answer.value.status == 200
+        assert parse_qs(urlsplit(answer.value.url).query)["join_years"] == ["45"]
+        assert page.locator("#hpSettings").get_attribute("open") is None
 
     def test_a_wrong_join_year_is_explained_and_nothing_is_asked(self) -> None:
         self._a_wrong_join_year_is_explained("en", "like 45 or 1445")
@@ -205,15 +234,15 @@ class MissingHighPriorityScreenTests(StaticLiveServerTestCase):
                 )
 
     def _others(self, page, value: str) -> dict[str, str]:
-        page.select_option("#hpOther", value)
+        page.click(f"#hpOther label:has([value={value}])")
         with page.expect_response("**/report/missing-high-priority/?*") as answer:
             page.click("#hpRun")
         assert answer.value.status == 200
-        page.locator("#hpRun:enabled").wait_for()
+        page.locator("#hpRun:not([aria-busy])").wait_for()
         rows = page.locator("#hpTable tbody tr").all()
         return {
-            row.locator("td").nth(0).inner_text(): " ".join(
-                row.locator("td").nth(3).inner_text().split()
+            row.locator(".hp-id").inner_text(): " ".join(
+                row.locator("td").nth(5).inner_text().split()
             )
             for row in rows
         }
@@ -224,20 +253,20 @@ class MissingHighPriorityScreenTests(StaticLiveServerTestCase):
         save_defaults(1448, 1, 1448, 1)
         self._seed_students()
         page = self._open(language)
-        page.click(".hp-advanced-toggle")
+        page.click("#hpSettings summary")
         page.fill("#hpMinScore", "0")
 
-        both = "X2(1.00), Y2(1.00)"
+        both = "X2 1.00 Y2 1.00"
         assert self._others(page, "all") == {
-            "4700001": both, "4700002": both, "4700003": f"Q7(0.00) {elective} E2"
+            "4700001": both, "4700002": both, "4700003": f"Q7 0.00 {elective} E2"
         }  # fmt: skip
-        assert "19" not in page.locator("#hpMeta").inner_text()
         assert self._others(page, "sooner") == {
-            "4700001": f"X2(1.00) {sooner}",
-            "4700002": f"X2(1.00) {sooner} ({swap})",
-            "4700003": f"Q7(0.00) {elective} E2 \u2022 {sooner}",
+            "4700001": f"X2 1.00 {sooner}",
+            "4700002": f"X2 1.00 {sooner} {swap}",
+            "4700003": f"Q7 0.00 {elective} E2 {sooner}",
         }
-        assert "19" in page.locator("#hpMeta").inner_text()
+        # What the choice means, with the most hours a student may take, is behind its sign.
+        assert "19" in page.locator("#hpOtherInfo").text_content()
         for button in ("#hpXlsx", "#exHighPriorityXlsx"):
             assert self._asked(page, button)["missing_other"] == ["sooner"], button
 
@@ -262,15 +291,16 @@ class MissingHighPriorityScreenTests(StaticLiveServerTestCase):
         page = self._open()
         asked: list[str] = []
         page.on("request", lambda r: "missing-high-priority" in r.url and asked.append(r.url))
-        page.fill("#hpSemester", "2")
-        page.select_option("#hpOther", "sooner")
+        page.select_option("#hpSemester", "2")
+        page.click("#hpOther label:has([value=sooner])")
         page.click("#hpRun")
-        assert "Choose year 1448, semester 1." in page.locator("#hpMeta").text_content()
+        assert "Choose Term 1, 1448." in self._note(page)
         page.click("#hpXlsx")
         page.wait_for_timeout(200)
         assert asked == []
 
-        page.select_option("#hpOther", "all")
+        page.click("#hpOther label:has([value=all])")
+        assert page.locator("#highpriority .db-note").is_hidden()
         with page.expect_response("**/report/missing-high-priority/?*") as answer:
             page.click("#hpRun")
         assert answer.value.status == 200
@@ -278,21 +308,19 @@ class MissingHighPriorityScreenTests(StaticLiveServerTestCase):
     def _two_terms_can_be_asked_about(self, language: str, words: str) -> None:
         save_defaults(1448, 2, 1448, 1)
         page = self._open(language)
-        page.select_option("#hpOther", "sooner")
+        page.click("#hpOther label:has([value=sooner])")
         for semester in ("1", "2"):
-            page.fill("#hpSemester", semester)
+            page.select_option("#hpSemester", semester)
             with page.expect_response("**/report/missing-high-priority/?*") as answer:
                 page.click("#hpRun")
             assert answer.value.status == 200, semester
-            page.locator("#hpRun:enabled").wait_for()
+            page.locator("#hpRun:not([aria-busy])").wait_for()
         page.fill("#hpYear", "1449")
         page.click("#hpRun")
-        assert words in page.locator("#hpMeta").text_content()
+        assert words in self._note(page)
 
     def test_while_the_next_term_is_planned_both_can_be_asked_about(self) -> None:
-        self._two_terms_can_be_asked_about(
-            "en", "Choose year 1448, semester 1, or year 1448, semester 2."
-        )
+        self._two_terms_can_be_asked_about("en", "Choose Term 1, 1448, or Term 2, 1448.")
 
     def test_while_the_next_term_is_planned_both_can_be_asked_about_in_arabic(self) -> None:
         year, term, either = "السنة", "الفصل", "أو"

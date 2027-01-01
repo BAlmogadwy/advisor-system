@@ -24,6 +24,7 @@ from core.models import (
     StudentCourse,
 )
 from core.services.academic_settings import save_defaults
+from core.services.conflict_matrix import build_conflict_matrix_report
 from core.services.rbac import ROLE_SUPER_ADMIN, ensure_role_groups
 from core.services.readable_names import person_name
 from tests import test_timetable_request_demand_browser as sums
@@ -103,7 +104,7 @@ def a_plan_and_its_students() -> None:
         ElectiveTermMapping.objects.create(
             academic_year="1448", term=1, programme="CS", placeholder_code="CS1",
             elective=ElectiveCourse.objects.create(
-                programme="CS", course_code=code, course_name=COURSES[1], credit_hours=3,
+                programme="CS", course_code=code, course_name=COURSES[1], credit_hours=4,
                 prerequisites_csv="",
             ),
         )  # fmt: skip
@@ -143,15 +144,16 @@ class _Panels(_Browsers):
         page.add_style_tag(content=STILL)
 
     def _fits(self, looks) -> None:
-        """``looks``: who opens what, and what happens there before it is measured."""
+        """``looks``: who opens what, and what happens there before it is measured; and, where a
+        part floats over the page, that part, which is then measured by itself."""
         wrong: list[str] = []
-        for who, path, before in looks:
+        for who, path, before, *part in looks:
             for language in LANGUAGES:
                 page = self._page(self.people[who], language)
                 self._ready(page, path)
                 if before:
                     before(page)
-                wrong += self._misfits(page, f"{language}, {who}, {path}")
+                wrong += self._misfits(page, f"{language}, {who}, {path}", *part)
                 page.set_viewport_size({"width": 390, "height": 640})
                 wrong += [f"{language}, {who}, {path}: {one}" for one in page.evaluate(INSIDE)]
                 self._close()
@@ -512,6 +514,390 @@ class EligibilityTests(_OfThePlan):
         page.keyboard.press("Enter")
         expect(page.locator("#eligibility .db-after")).to_be_visible()
         expect(page.locator("#eligibility .db-note")).to_be_hidden()
+
+
+class HighPriorityTests(_OfThePlan):
+    """Who misses a course that is due and opens others: the list, and the courses missed most."""
+
+    PATH = "/#highpriority"
+    #: Due by term 7 and not taken: the course of two hours in the term after those passed, and of
+    #: whoever failed term 5 its courses. By the terms passed (2, 3, 4, 5):
+    MISSED = (("CS333", 4), ("CS434", 4), ("CS535", 4), ("CS636", 5))
+
+    def _run(self, page) -> None:
+        with page.expect_response("**/report/missing-high-priority/**"):
+            page.click("#hpRun")
+        page.locator(
+            "#highpriority .db-after:not([aria-busy]), #highpriority .db-note:visible"
+        ).first.wait_for()
+
+    def _every_score(self, page) -> None:
+        page.click("#hpSettings summary")
+        page.fill("#hpMinScore", "0")
+        self._run(page)
+
+    def _all_kinds(self, page) -> None:
+        """An answer with everything a row can say, and more rows than stand on one page."""
+        slot = {"course_code": "CS2", "score": 0.0, "electives": ["CS403", "CS468", "STAT487"]}
+        items = [
+            {
+                "student_id": 4_010_001 + n, "program": "COE2", "name": person_name(PEOPLE[n % 3]),
+                "gpa": f"{1 + n % 400 / 100:.2f}" if n else None, "earned": n,
+                "missing_this_parity": [
+                    {"course_code": f"MATH{100 + one}", "score": 12.25} for one in range(n % 6)
+                ] + [{**slot, "course_code": "CS1"}] * (n % 2),
+                "missing_other": [
+                    {**slot, "terms_sooner": 1, "needs_swap": True},
+                    {"course_code": "STAT301", "score": 3.83, "terms_sooner": 2},
+                ][: n % 3],
+                "missing_total": n % 6 + n % 2 + n % 3,
+            }
+            for n in range(130)
+        ]  # fmt: skip
+        answer = {"params": {"missing_other": "sooner"}, "items": items}
+        page.route("**/report/missing-high-priority/**", lambda route: route.fulfill(json=answer))
+        self._run(page)
+
+    def test_everything_fits_and_a_finger_can_hit_it(self):
+        def wrong_year(page) -> None:
+            page.click("#hpSettings summary")
+            page.fill("#hpJoin", "2024")
+            page.click("#hpRun")
+
+        def wrong_term(page) -> None:
+            page.locator("#hpOther label").last.click()
+            page.fill("#hpYear", "1440")
+            page.click("#hpRun")
+
+        self._fits(
+            (
+                ("admin", self.PATH, None),
+                ("admin", self.PATH, self._all_kinds),
+                ("admin", self.PATH, self._every_score),
+                ("admin", self.PATH, wrong_term),
+                ("admin", self.PATH, wrong_year, "#hpSettings"),
+            )
+        )
+
+    def test_every_text_can_be_read(self):
+        def all_and_settings(page) -> None:
+            self._all_kinds(page)
+            page.click("#hpSettings summary")
+            page.fill("#hpJoin", "2024")
+
+        self._reads((("admin", self.PATH, all_and_settings),))
+
+    def test_who_misses_the_most_comes_first_with_each_course_and_its_score(self):
+        page = self._open(self.PATH)
+        held: list = []
+        page.route("**/report/missing-high-priority/**", lambda route: held.append(route))
+        page.click("#hpRun")
+        # Until the first answer is there, its place says that it is on its way.
+        expect(page.locator("#highpriority .db-before")).to_have_attribute("aria-busy", "true")
+        with page.expect_response("**/report/missing-high-priority/**"):
+            held[0].continue_()
+        expect(page.locator("#hpCount")).to_have_text("18 students")
+        rows = page.locator("#hpTable tbody tr")
+        numbers = [int(one) for one in rows.locator(".hp-id").all_inner_texts()]
+        self.assertEqual((numbers[0], len(numbers)), (FAILED, 18))
+        self.assertEqual(numbers[1:], sorted(numbers[1:]))
+        cells = [" ".join(one.split()) for one in rows.first.locator("td").all_inner_texts()]
+        four = " ".join(f"CS5{n}5 2.28" for n in (1, 2, 3, 4))
+        self.assertEqual(
+            cells, [person_name(PEOPLE[2]), str(FAILED), "CS", "2.17", four, "\u2013", "4"]
+        )
+        cells = [" ".join(one.split()) for one in rows.nth(1).locator("td").all_inner_texts()]
+        self.assertEqual(cells[1:], [str(MIDDLE), "CS", "2.08", "\u2013", "CS636 2.08", "1"])
+        low = rows.filter(has=page.locator(".is-low"))
+        expect(low.locator(".hp-id")).to_have_text(["4510010", "4510015", "4510030"])
+        # Who failed term 5 misses CS535 too, and is the only one without the others of that term.
+        most = [
+            (one.locator("bdi").inner_text(), int(one.locator("b").inner_text()))
+            for one in page.locator("#hpMost li").all()
+        ]
+        counts = {**dict(self.MISSED), "CS535": 5, "CS515": 1, "CS525": 1, "CS545": 1}
+        self.assertEqual(dict(most), counts)
+        self.assertEqual([n for _, n in most], sorted(counts.values(), reverse=True))
+        badge = page.locator(".sb-badge-hp")
+        expect(badge).to_have_text("18")
+        # The next answer is counted too, and not only the first.
+        page.unroute("**/report/missing-high-priority/**")
+        page.locator("#hpSection").get_by_text("Women", exact=True).click()
+        self._run(page)
+        expect(page.locator("#hpCount")).to_have_text(f"{rows.count()} students")
+        self.assertLess(rows.count(), 18)
+        expect(badge).to_have_text(str(rows.count()))
+        self.assertEqual(self.trouble, [])
+
+    def test_an_elective_is_one_course_by_those_mapped_to_it(self):
+        page = self._open(self.PATH)
+        self._every_score(page)
+        row = page.locator("#hpTable tbody tr").filter(has_text=str(MIDDLE))
+        expect(row.locator(".hp-list li").first).to_have_text("CS463/CS468 0.00 elective CS1")
+        # Whoever does not study term 7 yet misses it; counted once for each, not by its courses.
+        first = page.locator("#hpMost li").first
+        expect(first).to_have_text("CS463/CS468 elective CS118")
+        expect(first.locator("b")).to_have_text("18")
+        self.assertEqual(page.locator("#hpMost").get_by_text("CS463").count(), 1)
+
+    def test_the_settings_open_under_their_button_and_enter_asks_and_closes_them(self):
+        edges = """(side) => ['#hpSettings summary', '#hpSettings .fb-panel'].map(
+            (one) => Math.round(document.querySelector(one).getBoundingClientRect()[side]))"""
+        for language, side in (("en", "left"), ("ar", "right")):
+            page = self._page(
+                self.people["admin"], language, viewport={"width": 1440, "height": 900}
+            )
+            self._ready(page, self.PATH)
+            settings = page.locator("#hpSettings summary")
+            settings.click()
+            button, panel = page.evaluate(edges, side)
+            self.assertEqual(button, panel, language)
+            page.fill("#hpTopK", "1")
+            with page.expect_response("**/report/missing-high-priority/**"):
+                page.keyboard.press("Enter")
+            expect(page.locator("#hpTopK")).to_be_hidden()
+            expect(settings).to_be_focused()
+            self._close()
+
+    def test_nobody_misses_any_and_the_next_answer_shows_again(self):
+        page = self._open(self.PATH)
+        some = page.locator("#hpTable, #hpMost")
+        page.click("#hpSettings summary")
+        page.fill("#hpJoin", "46")
+        self._run(page)
+        expect(page.locator("#hpNone")).to_be_visible()
+        self.assertFalse(any(one.is_visible() for one in some.all()))
+        expect(page.locator(".sb-badge-hp")).to_be_hidden()
+        page.click("#hpSettings summary")
+        page.fill("#hpJoin", "1445")
+        self._run(page)
+        expect(page.locator("#hpNone")).to_be_hidden()
+        self.assertTrue(all(one.is_visible() for one in some.all()))
+
+
+class ConflictMatrixTests(_OfThePlan):
+    """Which courses are recommended to the same students: the cells, and the students of two."""
+
+    PATH = "/#conflictmatrix"
+
+    def _run(self, page) -> None:
+        with page.expect_response("**/report/conflict-matrix/**"):
+            page.click("#cmRun")
+        page.locator(
+            "#conflictmatrix .db-after:not([aria-busy]), #conflictmatrix .db-note:visible"
+        ).first.wait_for()
+
+    def _all(self, page) -> None:
+        self._run(page)
+        page.click("#cmAll")
+        page.click("#cmPair .cx-more")
+
+    def _report(self) -> dict:
+        with live_server_paused(self.server_thread):
+            return build_conflict_matrix_report(1448, 1)
+
+    def test_everything_fits_and_a_finger_can_hit_it(self):
+        def nobody(page) -> None:
+            page.fill("#cmJoin", "46")
+            self._run(page)
+
+        self._fits(
+            (
+                ("admin", self.PATH, None),
+                ("admin", self.PATH, self._all),
+                ("admin", self.PATH, nobody),
+            )
+        )
+
+    def test_every_text_can_be_read(self):
+        def every_blue(page) -> None:
+            steps = (3, 8, 15, 25, 40, 90)
+            courses = [f"CS10{n}" for n in range(1, 8)]
+            matrix = [
+                [99 if i == j else steps[(max(i, j) - 1) % 6] for j in range(7)] for i in range(7)
+            ]
+            answer = {
+                "courses": courses, "matrix": matrix, "student_count": 99, "total_students": 120,
+                "students": [
+                    {"student_id": 4_010_001 + n, "name": PEOPLE[n % 3], "recommended_courses": courses}
+                    for n in range(9)
+                ],
+            }  # fmt: skip
+            page.route("**/report/conflict-matrix/**", lambda route: route.fulfill(json=answer))
+            self._run(page)
+            page.locator("#cmGrid button").last.hover()
+            expect(page.locator("#conflictmatrix > .ux-info-words")).to_be_visible()
+            # The measuring reads rgb() alone, and a mixed colour is told as color(srgb ...).
+            mixed = page.evaluate(
+                """() => [...document.querySelectorAll('#cmGrid [data-step]')].map((cell) => {
+                    const parts = getComputedStyle(cell).backgroundColor.match(/^color\\(srgb (.*)\\)$/);
+                    const rgb = parts && parts[1].split(' ').map((one) => Math.round(one * 255));
+                    if (rgb) cell.style.backgroundColor = `rgb(${rgb})`;
+                    return cell.style.backgroundColor;
+                })"""
+            )
+            self.assertEqual((len(mixed), len(set(mixed))), (21, 6))
+
+        self._reads((("admin", self.PATH, every_blue),))
+
+    def test_every_two_courses_stand_once_with_their_students(self):
+        report = self._report()
+        courses, students = report["courses"], report["students"]
+        number = {
+            frozenset((one, other)): report["matrix"][i][j]
+            for i, one in enumerate(courses)
+            for j, other in enumerate(courses[:i])
+        }
+        pairs = {pair: n for pair, n in number.items() if n}
+        page = self._open(self.PATH)
+        self._run(page)
+        expect(page.locator("#cmCount")).to_have_text("30 students")
+        expect(page.locator("#cmOf")).to_have_text(f"{len(courses)} courses, {len(pairs)} pairs")
+        rows = page.evaluate(
+            """() => [...document.querySelectorAll('#cmGrid tr')].map((row) => [...row.cells].map(
+                (cell) => cell.innerText.trim()))"""
+        )
+        *rows, foot = rows
+        order = [row[0] for row in rows]
+        self.assertEqual((sorted(order), foot[1:]), (courses, order))
+        for at, (one, *cells) in enumerate(rows):
+            own = report["matrix"][courses.index(one)][courses.index(one)]
+            wanted = [str(number[frozenset((one, other))] or "") for other in order[:at]]
+            self.assertEqual(cells, [*wanted, str(own)], one)
+        shares = [sum(n for pair, n in pairs.items() if one in pair) for one in order]
+        self.assertEqual(shares, sorted(shares, reverse=True))
+        # Nine of them, the most students first, and the first one is open.
+        listed = page.locator("#cmMost button")
+        self.assertEqual(listed.count(), 9)
+        first = listed.first
+        expect(first).to_have_attribute("aria-pressed", "true")
+        expect(first.locator("b")).to_have_text(str(max(pairs.values())))
+        page.click("#cmAll")
+        expect(listed.nth(9)).to_be_focused()
+        expect(page.locator("#cmAll")).to_be_hidden()
+        counts = [int(one) for one in page.locator("#cmMost b").all_inner_texts()]
+        self.assertEqual(counts, sorted(pairs.values(), reverse=True))
+        # The students of two: a few of them, then all, whichever way the two are chosen.
+        both = set(first.locator("bdi").all_inner_texts())
+        wanted = [
+            str(one["student_id"]) for one in students if both <= {*one["recommended_courses"]}
+        ]
+        people = page.locator("#cmPair li > span")
+        self.assertGreater(len(wanted), 5)
+        expect(people).to_have_text(wanted[:5])
+        more = page.locator("#cmPair .cx-more")
+        expect(more).to_have_text(f"{len(wanted) - 5} more")
+        more.click()
+        expect(people).to_have_text(wanted)
+        expect(page.locator("#cmPair")).to_be_focused()
+        cell = page.locator("#cmGrid button").last
+        cell.click()
+        expect(cell).to_have_attribute("aria-pressed", "true")
+        expect(first).to_have_attribute("aria-pressed", "false")
+        both = set(page.locator("#cmPair h2 bdi").all_inner_texts())
+        self.assertEqual(int(cell.inner_text()), pairs[frozenset(both)])
+        expect(people).to_have_count(min(5, pairs[frozenset(both)]))
+        self.assertEqual(self.trouble, [])
+
+    def test_a_course_that_shares_nobody_stands_last_however_many_need_it(self):
+        answer = {
+            "courses": ["CS101", "CS102", "CS103"],
+            "matrix": [[50, 0, 0], [0, 5, 3], [0, 3, 4]],
+            "students": [], "student_count": 56, "total_students": 56,
+        }  # fmt: skip
+        page = self._open(self.PATH)
+        page.route("**/report/conflict-matrix/**", lambda route: route.fulfill(json=answer))
+        self._run(page)
+        rows = page.locator("#cmGrid tr:not(.cx-foot) th bdi")
+        self.assertEqual(list(dict.fromkeys(rows.all_inner_texts())), ["CS102", "CS103", "CS101"])
+        expect(page.locator("#cmOf")).to_have_text("3 courses, 1 pair")
+        expect(page.locator("#cmMost button")).to_have_count(1)
+
+    def test_the_arrows_go_from_pair_to_pair(self):
+        for language, on, back in (
+            ("en", "ArrowRight", "ArrowLeft"),
+            ("ar", "ArrowLeft", "ArrowRight"),
+        ):
+            page = self._page(self.people["admin"], language)
+            self._ready(page, self.PATH)
+            self._run(page)
+            held = page.locator('#cmGrid button[tabindex="0"]')
+            self.assertEqual(held.count(), 1)
+            held.focus()
+            place = "document.activeElement.closest('td').cellIndex + ',' + document.activeElement.closest('tr').rowIndex"
+            self.assertEqual(page.evaluate(place), "1,1")
+            tip = page.locator("#conflictmatrix > .ux-info-words")
+            expect(tip).to_be_visible()
+            page.keyboard.press(back)  # there is none
+            page.keyboard.press("ArrowUp")
+            self.assertEqual(page.evaluate(place), "1,1")
+            page.keyboard.press("ArrowDown")
+            self.assertEqual(page.evaluate(place), "1,2")
+            page.keyboard.press(on)
+            self.assertEqual(page.evaluate(place), "2,2")
+            self.assertEqual(held.count(), 1)
+            expect(held).to_be_focused()
+            codes = page.locator("#cmGrid th bdi").all_inner_texts()
+            for code in (codes[2], codes[1], held.inner_text()):
+                expect(tip).to_contain_text(code)
+                self.assertIn(code, held.get_attribute("aria-label"))
+            page.keyboard.press("Enter")
+            expect(held).to_have_attribute("aria-pressed", "true")
+            expect(page.locator("#cmPair h2 bdi")).to_have_text([codes[2], codes[1]])
+            held.blur()
+            expect(tip).to_be_hidden()
+            self._close()
+
+    def test_a_phone_lists_the_pairs_and_shows_the_students_of_the_pressed_one(self):
+        page = self._open(self.PATH, viewport=PHONE)
+        self._run(page)
+        expect(page.locator("#cmGrid")).to_be_hidden()
+        page.click("#cmAll")
+        last = page.locator("#cmMost button").last
+        last.click()
+        title = page.locator("#cmPair h2")
+        expect(title.locator("bdi")).to_have_text(last.locator("bdi").all_inner_texts())
+        expect(title).to_be_in_viewport()
+
+    def test_nobody_and_nothing_recommended_are_said_apart(self):
+        page = self._open(self.PATH)
+        none = page.locator("#cmNone")
+        seen = page.locator("#cmGrid, #cmSide, #conflictmatrix .cx-key")
+        page.fill("#cmJoin", "46")
+        self._run(page)
+        expect(none).to_have_text("There is no student with these choices.")
+        self.assertFalse(any(one.is_visible() for one in seen.all()))
+        answer = {
+            "courses": [], "matrix": [], "students": [], "student_count": 3, "total_students": 3,
+        }  # fmt: skip
+        page.route("**/report/conflict-matrix/**", lambda route: route.fulfill(json=answer))
+        page.fill("#cmJoin", "")
+        self._run(page)
+        expect(none).to_have_text("No course is recommended to these students.")
+        page.unroute("**/report/conflict-matrix/**")
+        page.fill("#cmLimit", "12")
+        self._run(page)
+        expect(page.locator("#cmCount")).to_have_text("12 of 30 students")
+        expect(none).to_be_hidden()
+        self.assertTrue(all(one.is_visible() for one in seen.all()))
+
+    def test_the_file_is_of_what_the_bar_says(self):
+        page = self._open(self.PATH)
+        page.select_option("#cmSemester", "2")
+        page.select_option("#cmProgram", "CS")
+        page.locator("#cmSection").get_by_text("Women", exact=True).click()
+        page.fill("#cmJoin", "1445")
+        page.fill("#cmLimit", "20")
+        link = page.locator("#cmXlsx").get_attribute("href")
+        self.assertTrue(link.startswith("/export/conflict-matrix.xlsx?"), link)
+        wanted = {
+            "year": "1448", "semester": "2", "section": "F", "program": "CS", "join_years": "45",
+            "limit": "20",
+        }  # fmt: skip
+        self.assertEqual(asks(link), wanted)
+        with page.expect_response("**/report/conflict-matrix/**") as answer:
+            page.click("#cmRun")
+        self.assertEqual(asks(answer.value.url), wanted)
 
 
 class OneStudentTests(_OfThePlan):

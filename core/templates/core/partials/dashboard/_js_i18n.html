@@ -595,7 +595,6 @@
       if (sbHp) {
         if (hpRows > 0) {
           sbHp.textContent = hpRows;
-          sbHp.className = 'nav-badge sidebar-badge warning';
           sbHp.style.display = '';
         } else {
           sbHp.textContent = '';
@@ -608,7 +607,6 @@
       const exportReady = Boolean(q('exStudentCsv')?.href?.includes('?'));
       if (sbExport) {
         sbExport.textContent = exportReady ? (IS_AR ? 'جاهز' : 'Ready') : '';
-        sbExport.className = 'nav-badge sidebar-badge ready';
         sbExport.style.display = exportReady ? '' : 'none';
       }
     }
