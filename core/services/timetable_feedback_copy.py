@@ -620,13 +620,6 @@ def term_html(academic_year: object, term: object) -> SafeString:
     return bdi(f"{academic_year}/{term}")
 
 
-def date_html(value: object) -> SafeString:
-    """A date inside a sentence: isolated left-to-right like `bdi`, and kept on one
-    line (``ttf-date``), as ``2026-`` at a line's end and ``12-08`` on the next
-    read as two numbers."""
-    return format_html('<bdi dir="ltr" class="ttf-date">{}</bdi>', value)
-
-
 def day_html(value: date | datetime, language: str) -> SafeString:
     """A day inside a sentence, by its name: "Thursday 31 December"."""
     the_day = days_said.as_day(value)

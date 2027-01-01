@@ -343,7 +343,7 @@ thead .sd-mark::before { display: none !important; }
 @media (max-width: 768px) {
   /* A row is two lines: what it is, and under it the numbers with their names. All of it is
      the way to the work. */
-  .ov-work .table-wrap { max-height: none !important; overflow: visible !important; }
+  .ov-work .table-wrap.table-wrap { max-height: none !important; overflow: visible !important; }
   .ov-work :is(table, tbody) { display: block; }
   .ov-work thead { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
   .ov-work tbody tr { position: relative; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; min-block-size: 60px; box-sizing: border-box; padding: 10px var(--page-pad); border-block-end: 1px solid var(--line-soft); }
