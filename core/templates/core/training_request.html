@@ -1,107 +1,51 @@
 {% extends "core/base.html" %}
-{% load static %}
+{% load static icons terms %}
 
 {% block title %}{{ case.reference }}{% endblock %}
-{% block extra_css %}<link rel="stylesheet" href="{% static 'css/extensions.css' %}?v=1">{% endblock %}
-{% block page_heading %}<bdi>{{ case.name_ar }}</bdi>{% endblock %}
-{% block page_chips %}<span class="ph-chip ph-chip-gray"><bdi dir="ltr">{{ case.reference }}</bdi></span><span class="ph-chip ph-chip-gray">{{ case.summer }}</span>{% endblock %}
-{% block page_header_right %}<a class="btn btn-neutral" href="{% url 'training_letters' %}">{{ t.back_to_list }}</a>{% endblock %}
-{% block content_width %}wide{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/extensions.css' %}?v=2">{% endblock %}
+{% block page_back %}<a class="ph-back" href="{% url 'training_letters' %}">{% icon "chevron-back" 18 %}<span class="visually-hidden">{{ t.back_to_list }}</span></a>{% endblock %}
+{% block page_heading %}<bdi dir="ltr">{{ case.reference }}</bdi>{% endblock %}
+{% block page_chips %}{% include "core/partials/ext_state.html" with state=case.state %}{% endblock %}
+{% block content_fill %} data-fill="viewport"{% endblock %}
 
 {% block content %}
 {% comment %}
-  One request: what it says, what can be done with it, and beside it the letter as it is or will
-  be printed. Only what this person may do now is offered.
+  One request: whose it is, what it says, what can be done with it, and beside it the letter as it is
+  or will be printed. Only what this person may do now is offered.
 {% endcomment %}
-<div class="ext" id="trainingCase" data-state="{{ case.state.key }}">
 {% include "core/partials/ext_notice.html" %}
-{% if case.stopped %}<div class="ext-problem" data-kind="warn" role="status" id="caseStopped">{{ case.stopped }}</div>{% endif %}
-{% if case.unsigned %}<div class="ext-problem" data-kind="warn" role="status">{{ case.unsigned }}{% if case.settings_url %} <a class="ext-link" href="{{ case.settings_url }}#signature">{{ t.to_settings }}</a>{% endif %}</div>{% endif %}
-<div class="ext-case">
-<div>
-  <section class="ext-card" aria-labelledby="caseTo">
-    <div class="ext-head"><h2 id="caseTo">{{ case.subject }}</h2>{% include "core/partials/ext_state.html" with state=case.state %}</div>
-    <dl class="ext-kv">
-      <div class="ext-kv-wide"><dt>{{ t.name_record }}</dt><dd><strong><bdi dir="ltr">{{ case.name_en }}</bdi></strong>{% if case.name_known %}<small>{{ t.name_known }}</small>{% endif %}</dd></div>
-      <div><dt>{{ t.number }}</dt><dd><bdi dir="ltr">{{ case.student_id }}</bdi></dd></div>
-      <div><dt>{{ t.programme }}</dt><dd><bdi dir="ltr">{{ case.programme }}</bdi></dd></div>
-      <div><dt>{{ t.sent }}</dt><dd>{{ case.sent }}</dd></div>
-      {% if case.due %}<div><dt>{{ t.col_due }}</dt><dd>{{ case.due.day }}<small{% if case.due.soon %} class="ext-near"{% endif %}>{{ case.due.more }}</small></dd></div>{% endif %}
-      <div class="ext-kv-wide"><dt>{% if case.waits %}{{ t.conditions_today }}{% else %}{{ t.col_conditions }}{% endif %}</dt><dd>{% include "core/partials/ext_conditions.html" with rows=case.conditions.rows %}</dd></div>
-    </dl>
-    {% if case.says %}<div class="ext-answer" id="caseSays"><strong>{{ case.says }}</strong><p dir="auto">{{ case.said|linebreaksbr }}</p></div>{% endif %}
-    {% if case.reason or case.note %}<div class="ext-answer" id="caseAnswer">{% if case.reason %}<strong>{{ case.reason }}</strong>{% endif %}{% if case.note %}<p dir="auto">{{ case.note|linebreaksbr }}</p>{% endif %}</div>{% endif %}
-  </section>
-
-  {% if case.may %}
-  <section class="ext-card ext-do" id="caseDo" aria-label="{{ t.approve }}">
-    <form method="post" action="{% url 'training_request_action' case.reference %}" class="ext-fields">
-      {% csrf_token %}
-      <input type="hidden" name="version" value="{{ case.version }}">
-      <input type="hidden" name="action" value="approve">
-      {% if case.look_up %}<label class="ext-tick"><input type="checkbox" name="looked_up" value="1"><span>{{ t.looked_up }}</span></label>{% endif %}
-      <div class="ext-acts"><button type="submit" class="btn btn-primary" id="caseApprove"{% if case.unsigned or case.stopped %} disabled{% endif %}>{{ case.approve }}</button></div>
-    </form>
-    <div class="ext-more">
-      <details class="ext-ask" name="case-do" id="do-correct"{% if open == "correct" %} open{% endif %}>
-        <summary class="btn btn-outline-secondary">{% if case.named %}{{ t.correct }}{% else %}{{ t.correct_name }}{% endif %}</summary>
-        <div>
-          <form method="post" action="{% url 'training_request_action' case.reference %}" class="ext-fields">
-            {% csrf_token %}
-            <input type="hidden" name="version" value="{{ case.version }}">
-            <input type="hidden" name="action" value="correct">
-            {% include "core/partials/ext_field.html" with id="correct" name="name_ar" label=t.name_ar value=values.name_ar wrong=wrong.name_ar max=80 dir="rtl" %}
-            {% if case.named %}{% include "core/partials/ext_field.html" with id="correct" name="organisation" label=t.organisation value=values.organisation wrong=wrong.organisation max=120 %}{% endif %}
-            <div class="ext-acts"><button type="submit" class="btn btn-primary">{{ t.correct_go }}</button></div>
-          </form>
-        </div>
-      </details>
-      {% include "core/partials/training_why.html" with action="send_back" title=t.send_back go=t.send_back_go reasons=back_reasons %}
-      {% include "core/partials/training_why.html" with action="refuse" title=t.refuse go=t.refuse_go reasons=refuse_reasons %}
-    </div>
-  </section>
-  {% elif case.why_not %}<p class="ext-quiet" id="caseWhyNot">{{ case.why_not }}</p>{% endif %}
-
-  {% if case.file_url %}
-  <section class="ext-card" aria-label="{{ t.letter_now }}">
-    <div class="ext-acts">
-      <a class="btn btn-primary" href="{{ case.file_url }}" target="_blank" rel="noopener">{{ t.open_pdf }}</a>
-      {% if case.may_withdraw %}
-      <details class="ext-ask" id="do-withdraw"{% if open == "withdraw" %} open{% endif %}>
-        <summary class="btn btn-outline-secondary">{{ t.withdraw }}</summary>
-        <div>
-          <p class="ext-note">{{ t.withdraw_about }}</p>
-          <form method="post" action="{% url 'training_request_action' case.reference %}" class="ext-fields">
-            {% csrf_token %}
-            <input type="hidden" name="version" value="{{ case.version }}">
-            <input type="hidden" name="action" value="withdraw">
-            {% include "core/partials/ext_field.html" with id="withdraw" name="withdraw_reason" label=t.why value=values.withdraw_reason wrong=wrong.withdraw_reason kind="area" max=400 %}
-            <div class="ext-acts"><button type="submit" class="btn btn-danger">{{ t.withdraw_go }}</button></div>
-          </form>
-        </div>
-      </details>
-      {% endif %}
-    </div>
-  </section>
-  {% endif %}
-
-  <details class="ext-card ext-fold" id="caseHistory">
-    <summary>{{ t.history }}</summary>
-    <ol class="ext-history" role="list">
-      {% for one in case.history %}
-      <li><span>{{ one.day }} <bdi dir="ltr">{{ one.time }}</bdi></span><div><p><strong>{{ one.text }}</strong></p>{% for line in one.more %}<p>{{ line }}</p>{% endfor %}{% if one.note %}<p dir="auto">{{ one.note|linebreaksbr }}</p>{% endif %}</div></li>
-      {% endfor %}
-    </ol>
-  </details>
-</div>
-{% if case.picture_url %}
-<figure class="ext-letter">
-  <figcaption>{% if case.file_url %}{{ t.letter_now }}{% else %}{{ t.letter_as }}{% endif %}<a class="ext-plain" href="{{ case.picture_url }}" target="_blank" rel="noopener">{{ t.letter_larger }}</a></figcaption>
-  <img src="{{ case.picture_url }}?v={{ case.version }}" alt="{{ t.letter_now_alt }}" width="910" height="1287">
-</figure>
-{% endif %}
-</div>
+<div class="work app-fill ext-case" id="trainingCase" data-state="{{ case.state.key }}">
+  <div class="work-main">
+    <section class="side-sec whom" aria-labelledby="caseWho">
+      <span class="avatar" aria-hidden="true">{{ case.name|letter }}</span>
+      <div>
+        <h2 class="beside-name" id="caseWho"><bdi>{{ case.name }}</bdi></h2>
+        {% include "core/partials/training_whose.html" %}
+      </div>
+    </section>
+    {% include "core/partials/training_says.html" with level=2 %}
+    <section class="side-sec" aria-label="{{ t.letter_now }}">
+      <dl class="facts">
+        <div><dt>{{ t.col_to }}</dt><dd>{{ case.subject }}</dd></div>
+        {% if case.due %}<div><dt>{{ t.col_due }}</dt><dd{% if case.due.soon %} data-near{% endif %}>{{ case.due.day }} ({{ case.due.more }})</dd></div>{% endif %}
+        <div><dt>{{ t.col_for }}</dt><dd>{{ case.summer }}</dd></div>
+        <div><dt>{{ t.name_record }}</dt><dd><bdi dir="ltr">{{ case.name_en }}</bdi></dd></div>
+        <div><dt>{{ t.sent }}</dt><dd>{{ case.sent }}</dd></div>
+        {% if case.waits %}<div><dt>{{ t.col_waits }}</dt><dd>{{ case.waits }}</dd></div>{% endif %}
+      </dl>
+    </section>
+    <details class="side-sec ext-fold" id="caseHistory">
+      <summary>{{ t.history }}{% icon "chevron-down" 16 "ext-turn" %}</summary>
+      <ol class="history" role="list">
+        {% for one in case.history %}
+        <li><p>{{ one.text }}</p>{% for line in one.more %}<p class="ext-more">{{ line }}</p>{% endfor %}{% if one.note %}<p class="ext-more" dir="auto">{{ one.note|linebreaksbr }}</p>{% endif %}<small>{{ one.day }} <bdi dir="ltr">{{ one.time }}</bdi></small></li>
+        {% endfor %}
+      </ol>
+    </details>
+    {% include "core/partials/training_do.html" with foot="pane-foot" %}
+  </div>
+  {% if case.picture_url %}<div class="work-side">{% include "core/partials/training_letter.html" %}</div>{% endif %}
 </div>
 {% endblock %}
 
-{% block extra_js %}<script src="{% static 'js/extensions.js' %}?v=1"></script>{% endblock %}
+{% block extra_js %}<script src="{% static 'js/extensions.js' %}?v=2" defer></script>{% endblock %}

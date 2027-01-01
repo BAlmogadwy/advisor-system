@@ -1,0 +1,3 @@
+{# Under the name of a student: the number, the programme, the name in the other language, and how long the request waits. `link`: the way to its page. #}
+<p class="line-of"><bdi dir="ltr">{{ case.student_id }}</bdi><bdi dir="ltr">{{ case.programme }}</bdi>{% if case.other_name %}<bdi>{{ case.other_name }}</bdi>{% endif %}{% if link %}<a href="{% url 'training_request' case.reference %}">{{ t.open_request }}</a>{% endif %}</p>
+{% if case.name_known %}<p class="quiet">{{ t.name_known }}</p>{% endif %}

@@ -1,2 +1,2 @@
-{# The heading of one part of the settings, and whether it is done: `part`, `name`, `left`. #}
-<div class="ext-head"><h2 id="{{ part }}Title">{{ name }}</h2>{% if left %}<span class="ext-done" data-todo>{{ left }}</span>{% else %}<span class="ext-done">{% include "core/partials/stp_icon.html" with name="check" weight=2.6 %}{{ t.set_done }}</span>{% endif %}</div>
+{% load icons %}{# The heading of one part of the settings, and whether it is done: `part`, `name`, `left`; `about`, what it means. #}
+<div class="ext-head"><h2 class="side-h"><span id="{{ part }}Title">{{ name }}</span>{% if about %}{% with sign=part|add:"About" %}{% info sign %}{{ about }}{% endinfo %}{% endwith %}{% endif %}</h2>{% if left %}<span class="ext-done" data-todo>{{ left }}</span>{% else %}<span class="ext-done">{% icon "check" 15 %}{{ t.set_done }}</span>{% endif %}</div>

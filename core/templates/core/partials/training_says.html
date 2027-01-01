@@ -1,0 +1,12 @@
+{% load icons %}{% comment %}
+  What stands in the way of a letter, the conditions, and what the request or the answer says.
+  Takes: case, t; level, of its headings.
+{% endcomment %}
+{% if case.stopped %}<div class="page-note" role="status" id="caseStopped" data-tone="warning">{% icon "warning" 18 %}<div class="page-note-words"><p>{{ case.stopped }}</p></div></div>{% endif %}
+{% if case.unsigned %}<div class="page-note" role="status" data-tone="warning">{% icon "warning" 18 %}<div class="page-note-words"><p>{{ case.unsigned }}</p></div>{% if case.settings_url %}<a class="btn btn-sm btn-outline-secondary" href="{{ case.settings_url }}#signature"><span>{{ t.to_settings }}</span>{% icon "chevron-forward" 18 %}</a>{% endif %}</div>{% endif %}
+<section class="side-sec" aria-labelledby="caseConditions">
+  <h{{ level }} class="side-h" id="caseConditions">{% if case.waits %}{{ t.conditions_today }}{% else %}{{ t.col_conditions }}{% endif %}</h{{ level }}>
+  {% include "core/partials/ext_conditions.html" with rows=case.conditions.rows %}
+</section>
+{% if case.says %}<section class="side-sec ext-said" id="caseSays"><h{{ level }} class="side-h">{{ case.says }}</h{{ level }}><p dir="auto">{{ case.said|linebreaksbr }}</p></section>{% endif %}
+{% if case.reason or case.note %}<section class="side-sec ext-said" id="caseAnswer"><h{{ level }} class="side-h">{{ case.reason|default:case.state.text }}</h{{ level }}>{% if case.note %}<p dir="auto">{{ case.note|linebreaksbr }}</p>{% endif %}</section>{% endif %}

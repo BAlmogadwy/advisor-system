@@ -1,5 +1,8 @@
 """The department's side of training letters: the list, one request, and what is done to it.
 
+THE LIST. On a computer a request opens beside the list, from its own page (``?beside=1``), and is
+answered there: the answer leads back to the list, narrowed as it was.
+
 WHO. The roles decide, by the programme and the side the request keeps. A request outside a
 person's area is not found, in the words for one that does not exist.
 
@@ -17,7 +20,7 @@ from urllib.parse import urlencode
 
 from django.core.paginator import Paginator
 from django.db.models import Q, QuerySet
-from django.http import HttpRequest, HttpResponse
+from django.http import HttpRequest, HttpResponse, QueryDict
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.views.decorators.cache import never_cache
@@ -42,6 +45,8 @@ S = ServiceRequest.Status
 Asks = ServiceRequest.Asks
 
 PAGE_SIZE = 40
+#: What the list is narrowed by, as its address says it.
+_NARROWED = ("tab", "q", "programme", "side", "page")
 #: Tabs in which something waits for the department, in the order they are looked at.
 _WORK = ("approve", "decide")
 
@@ -112,6 +117,16 @@ def list_view(request: HttpRequest) -> HttpResponse:
     def query(**changes: object) -> str:
         return urlencode({**kept, "tab": tab, **changes})
 
+    def without(name: str) -> str:
+        return urlencode({**{one: kept[one] for one in kept if one != name}, "tab": tab})
+
+    chips = []
+    if "programme" in kept:
+        chips.append({"label": kept["programme"], "query": without("programme")})
+    if "side" in kept:
+        said = WORDS.text("men" if kept["side"] == "M" else "women", language)
+        chips.append({"label": said, "query": without("side")})
+
     return render(
         request,
         "core/training_letters.html",
@@ -135,6 +150,7 @@ def list_view(request: HttpRequest) -> HttpResponse:
             programme=kept.get("programme", ""),
             sides=len(sides) > 1,
             side=kept.get("side", ""),
+            chips=chips,
             narrowed=bool(kept),
             clear=urlencode({"tab": tab}),
             empty=WORDS.text("empty_found" if kept else f"empty_{tab}", language),
@@ -260,7 +276,9 @@ def _draw_case(
     *,
     refused: Refused | None = None,
     action: str = "",
+    beside: bool = False,
 ) -> HttpResponse:
+    """The page of a request, or the part of it that stands beside the list."""
     language = pages.language(request)
     shown = drawing.staff_case(case, actor.access, language)
     values = {
@@ -274,7 +292,7 @@ def _draw_case(
         values |= {name: str(request.POST[name]) for name in values if name in request.POST}
     return render(
         request,
-        "core/training_request.html",
+        "core/partials/training_beside.html" if beside else "core/training_request.html",
         pages.context(
             request,
             WORDS,
@@ -300,7 +318,15 @@ def case_view(request: HttpRequest, reference: str) -> HttpResponse:
     if case is None:
         return _not_found(request)
     pages.audit(request, "training.view", case)
-    return _draw_case(request, actor, case)
+    return _draw_case(request, actor, case, beside=request.GET.get("beside") in ("1", "first"))
+
+
+def _back_to_list(typed: str, **more: str) -> HttpResponse:
+    """The list that somebody answered beside, narrowed as it was: by what the list itself is
+    narrowed by, and nothing else."""
+    asked = QueryDict(typed.lstrip("?")[:1000])
+    kept = {name: asked[name] for name in _NARROWED if asked.get(name)}
+    return redirect(f"{reverse('training_letters')}?{urlencode(kept | more)}")
 
 
 @never_cache
@@ -367,7 +393,10 @@ def action_view(request: HttpRequest, reference: str) -> HttpResponse:
         else WORDS.text(said, language)
     )
     pages.leave(request, text)
-    if action in ("correct", "withdraw"):
+    stays = action in ("correct", "withdraw")
+    if "list" in post:
+        return _back_to_list(str(post["list"]), **({"open": reference} if stays else {}))
+    if stays:
         return redirect("training_request", reference=reference)
     following = _next_after(actor, case)
     if following is None:
