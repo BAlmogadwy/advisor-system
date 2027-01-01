@@ -824,11 +824,12 @@ def test_readiness_reads_the_teacher_rows_once_for_all_boards(http, one_teacher)
     assert _teacher_row_reads(ctx) == 1  # not once per board
 
 
-@pytest.mark.parametrize("with_blocker, status, reads", [(False, 200, 2), (True, 400, 1)])
+@pytest.mark.parametrize("with_blocker, status, reads", [(False, 200, 3), (True, 400, 1)])
 def test_publish_reads_the_teacher_rows_once_for_all_boards(
     http, one_teacher, with_blocker, status, reads
 ):
-    """And once more when it is published, to keep them (``timetable_kept_teachers``)."""
+    """And twice more when it is published, to keep them (``timetable_kept_teachers``): the
+    picks it stores, and who helps in a section."""
     sc = _two_board_one_teacher_scenario(with_blocker=with_blocker)
 
     with CaptureQueriesContext(connection) as ctx:
