@@ -1,0 +1,33 @@
+{% load i18n icons terms %}{% get_current_language as LANGUAGE_CODE %}{% comment %}
+  One account beside the list: who it is, the roles, what they allow, the account itself, and the
+  way to save. Its own page has the rest: the history of the roles, the names, and deleting it.
+  page-person.js draws the roles.
+{% endcomment %}
+<div class="beside-part" id="ppBeside" data-beside-part data-person>
+  {{ editor|json_script:"ppData" }}
+  <div class="side-sec">
+    <div class="whom pp-whom">
+      <span class="avatar" aria-hidden="true">{% if is_student_account %}{% icon "user" 17 %}{% else %}{{ person_name|default:person.username|letter }}{% endif %}</span>
+      <div>
+        <h2 class="beside-name"><bdi>{{ person_name|person_name|default:person.username }}</bdi></h2>
+        <p class="line-of">{% if person_name %}<bdi dir="ltr">{{ person.username }}</bdi>{% endif %}{% if is_own_account %}<span>{% if LANGUAGE_CODE == 'ar' %}حسابك{% else %}Your account{% endif %}</span>{% endif %}<a href="{% url 'person_page' person.pk %}">{% if LANGUAGE_CODE == 'ar' %}فتح الصفحة{% else %}Open the page{% endif %}</a></p>
+      </div>
+    </div>
+  </div>
+  {% if is_student_account %}
+  <p class="side-sec">{% include "core/partials/person_student.html" %}</p>
+  {% else %}
+  <section class="side-sec" aria-labelledby="ppRolesTitle">
+    {% include "core/partials/person_roles.html" with level=3 %}
+  </section>
+  <section class="pp-allows" aria-labelledby="ppCanTitle">
+    <h3><button type="button" class="ux-disclosure-toggle" id="ppCanTitle" aria-expanded="false" aria-controls="ppCanBox" data-ux-disclosure="person-can"><span class="ux-disclosure-label">{% if LANGUAGE_CODE == 'ar' %}ما يستطيع فعله{% else %}What they can do{% endif %}</span><span class="ux-disclosure-chevron" aria-hidden="true"></span></button></h3>
+    <div id="ppCanBox" hidden>{% include "core/partials/person_can.html" %}</div>
+  </section>
+  {% endif %}
+  <section class="side-sec" aria-labelledby="ppAccountTitle">
+    <h3 class="side-h" id="ppAccountTitle">{% if LANGUAGE_CODE == 'ar' %}الحساب{% else %}Account{% endif %}</h3>
+    {% include "core/partials/person_account.html" %}
+  </section>
+  {% if not is_student_account %}{% include "core/partials/person_save.html" with foot="beside-foot" %}{% endif %}
+</div>

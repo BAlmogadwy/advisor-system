@@ -1,158 +1,176 @@
-/* The people screens: the list of accounts (people.html), one account's roles (person.html)
-   and one person's names (person_names.html). Every rule is these pages' own (pp-); colours
-   are the app's tokens. */
+/* The people pages: the accounts with one of them beside the list (people.html), one account on its
+   own page (person.html), and one person's names (person_names.html). Bars, lists, panels, facts,
+   ticks and windows are the shared ones (global.css). What only these pages have is here, pp-. */
 
-.pp-panel {
-  margin-block-end: 20px;
-  padding: 18px 20px;
-  border: 1px solid var(--rule);
-  border-radius: var(--radius-md);
-  background: var(--card);
+.pp-work { --side-w: 372px; }
+.pp-words, .side-sec p.pp-words { margin: 0; color: var(--t1); line-height: 1.5; }
+
+/* ── What the list is narrowed by ──
+   Three choices as wide as their words. On a phone they stand under a button of their own; without
+   scripts that button does nothing, and they are all in sight. */
+.pp-line > .tab-line-end { flex-wrap: wrap; gap: 8px; padding-block: 6px; }
+.pp-choices { display: flex; flex-wrap: wrap; gap: 8px; }
+.pp-choices > .fb-search { flex: none; max-inline-size: 100%; }
+.pp-choices .fb-lbl { flex: none; }
+.pp-choices select { flex: 0 1 auto; inline-size: auto; max-inline-size: 100%; field-sizing: content; }
+html body .pp-more { display: none; }
+@media (max-width: 640px) {
+  html body .pp-more { display: inline-flex; }
+  .pp-choices { order: 1; display: grid; inline-size: 100%; }
+  .pp-more[aria-expanded="false"] + .pp-choices { display: none; }
+  .pp-choices select { flex: 1; }
+  /* The field is the finger's, not its edge. */
+  .pp-choices > .fb-search { min-block-size: 46px; }
 }
-.pp-title { margin: 0; color: var(--t0); font-size: var(--text-md); font-weight: 700; }
-.pp-lead { margin: 4px 0 14px; color: var(--t2); font-size: var(--text-sm); }
-.pp-note,
-.pp-saved { margin: 0 0 16px; padding: 12px 16px; border: 1px solid; border-radius: var(--radius-md); background: var(--card); }
-.pp-note { border-color: var(--rule); color: var(--t1); }
-.pp-saved { border-color: var(--sev-ok); color: var(--sev-ok); font-weight: 600; }
-
-/* ── Lists: the accounts, the history ── */
-.pp-table { width: 100%; border-collapse: collapse; color: var(--t1); font-size: var(--text-sm); }
-.pp-list .pp-table th,
-.pp-list .pp-table td { padding: 12px 16px; border-block: 0 solid var(--rule); border-block-end-width: 1px; text-align: start; vertical-align: top; }
-.pp-list .pp-table thead th { padding-block: 8px; color: var(--t2); font-weight: 600; white-space: nowrap; }
-.pp-list .pp-table tbody th { font-weight: 400; }
-.pp-list .pp-table tbody tr:last-child > * { border-block-end-width: 0; }
-.pp-list .pp-table tbody tr:hover > * { background: var(--teal-dim); }
-.pp-who { min-width: 200px; }
-.pp-open { display: block; color: var(--text-brand); font-weight: 600; overflow-wrap: anywhere; }
-.pp-name { color: var(--t0); font-weight: 600; overflow-wrap: anywhere; }
-.pp-list .pill-status { white-space: nowrap; }
-.pp-username { color: var(--t2); font-size: var(--text-xs); overflow-wrap: anywhere; }
-.pp-held { width: 60%; }
-.pp-when,
-.pp-none,
-.pp-by,
-.pp-remark { color: var(--t2); }
-.pp-remark { display: block; margin-block-start: 4px; font-size: var(--text-xs); }
-.pp-chip {
-  display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px;
-  max-width: 100%;
-  margin-block-end: 4px; margin-inline-end: 4px; padding: 3px 10px;
-  border: 1px solid var(--line-strong); border-radius: var(--radius-md);
-  background: var(--card); color: var(--t1); font-size: var(--text-xs);
+/* No room for the longest of them beside its name: the name stands over it. */
+@media (max-width: 389px) {
+  .pp-choices > .fb-search { display: grid; gap: 0; padding: 7px 8px 0; }
+  .pp-choices .fb-lbl { font-size: var(--text-xs); line-height: 1.3; }
+  .pp-choices select { inline-size: 100%; min-block-size: 44px; margin-block-start: -5px; }
+  #ppClear { order: 2; }
 }
-.pp-chip strong { color: var(--t0); font-weight: 600; }
-.pp-chip em { color: var(--t2); font-style: normal; }
-.pp-chip.is-ended { border-style: dashed; color: var(--t2); }
-.pp-chip.is-ended strong { color: var(--t2); }
-.pp-pages { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-block-start: 16px; color: var(--t2); }
-
-@media (max-width: 760px) {
-  .pp-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .pp-table tbody tr { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 12px 16px; border-block-end: 1px solid var(--rule); }
-  .pp-table tbody tr:last-child { border-block-end: 0; }
-  .pp-list .pp-table tbody tr > * { width: auto; min-width: 0; padding: 0; border: 0; }
-  .pp-list .pp-table tbody tr:hover > * { background: none; }
-  .pp-list .pp-table tbody tr > th,
-  .pp-list .pp-table tbody tr > .pp-held { flex: 1 0 100%; }
+@media (max-width: 640px) and (scripting: none) {
+  html body .pp-more { display: none; }
+  .pp-more[aria-expanded="false"] + .pp-choices { display: grid; }
 }
 
-/* ── One person: the roles, and what they allow beside them ── */
-.pp-person { display: grid; grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr); align-items: start; gap: 20px; }
-.pp-can { position: sticky; inset-block-start: 16px; }
-@media (max-width: 1000px) {
-  .pp-person { grid-template-columns: minmax(0, 1fr); gap: 0; }
-  .pp-can { position: static; }
+/* ── The accounts ── */
+@container list-pane (min-width: 641px) {
+  .pp-list { table-layout: fixed; }
+  .pp-list th:first-child { inline-size: clamp(190px, 29cqi, 260px); }
+  .pp-list th:nth-last-child(2):not(:first-child) { inline-size: 134px; }
+  .pp-list th:last-child { inline-size: clamp(112px, 18cqi, 152px); }
+  /* Who has no account: what they are here takes the rest. */
+  .pp-list[data-list="person"] th:last-child, .pp-list[data-list="students"] th:first-child { inline-size: auto; }
+}
+.pp-one { display: flex; align-items: center; gap: 10px; }
+.pp-one > div { min-inline-size: 0; }
+.pp-who a { color: var(--t0); font-weight: 500; line-height: 1.35; text-decoration: none; overflow-wrap: break-word; }
+.pp-who a:hover { color: var(--text-brand); text-decoration: underline; text-underline-offset: 3px; }
+.pp-who small { overflow-wrap: anywhere; }
+.pp-held { line-height: 1.4; }
+.pp-held span { color: var(--t3); }
+.pp-held [data-ended], [data-ended] > .pp-held, .pp-none, .pp-last.is-never, .pp-still { color: var(--t3); }
+.pp-last { color: var(--t2); }
+@container list-pane (max-width: 640px) {
+  .pp-list > tbody > tr { grid-template: "who state" auto "held last" auto / minmax(0, 1fr) auto; }
+  .pp-who { grid-area: who; }
+  .pp-state { grid-area: state; justify-self: end; }
+  .pp-last { grid-area: last; justify-self: end; font-size: var(--text-xs); }
+  /* Under the name, not under its first letter. */
+  .pp-held { grid-area: held; margin-inline-start: 38px; }
+  .pp-list[data-list="person"] .pp-held { grid-column: 1 / -1; }
+}
+/* Where nothing opens beside the list, all of a row is the way to the page. */
+@media (max-width: 1024px) { .pp-who a::after { content: ''; position: absolute; inset: 0; } .pp-list > tbody > tr { position: relative; } }
+
+/* ── One account: the roles ──
+   A tick for each, and beside the name of one that is held what can be added to it. Where it works
+   stands under the name, or where there is room at the end of its line. */
+.pp-about { display: block; }
+.pp-about + .pp-about { margin-block-start: 6px; }
+.pp-roles { container: pp-roles / inline-size; margin: 0; padding: 0; list-style: none; }
+.pp-role { display: grid; align-items: start; gap: 0 20px; border-block-end: 1px solid var(--line-soft); }
+.pp-role:last-child { border-block-end: 0; }
+.pp-role-head { display: flex; align-items: center; gap: 2px; min-block-size: 36px; }
+.pp-tick { gap: 10px; min-block-size: 36px; white-space: normal; }
+.pp-tick:has(:checked) { color: var(--t0); font-weight: 500; }
+.pp-tick:has(:disabled) { cursor: default; }
+.pp-signs { display: flex; margin-inline: auto -6px; }
+.pp-role .btn-circle { flex: none; }
+.pp-role-body { display: grid; justify-items: start; gap: 8px; margin-inline-start: 26px; padding-block-end: 10px; }
+.pp-place { display: flex; flex-wrap: wrap; gap: 6px; max-inline-size: 100%; }
+.pp-place > div { display: flex; align-items: center; gap: 2px; }
+/* Each says what it is by what is chosen in it: its edge is as quiet as a button's. */
+.pp-role-body .form-select { inline-size: auto; max-inline-size: 100%; border-color: var(--btn-neutral-border) !important; field-sizing: content; }
+.pp-last-day { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--t2); white-space: nowrap; }
+.pp-ended, .side-sec p.pp-ended { color: var(--sev-warning); }
+@container pp-roles (min-width: 560px) {
+  .pp-role { grid-template-columns: auto minmax(0, 1fr); }
+  .pp-signs { margin-inline: 4px 0; }
+  /* The signs that take a place away have a column of their own at the end. */
+  .pp-role-body { justify-items: end; gap: 6px; margin: 0; padding-block: 4px; }
+  .pp-role-body > *, .pp-place > div:has(> [data-part="remove"][hidden]) { margin-inline-end: 30px; }
+  .pp-place { justify-content: flex-end; margin-inline-end: 0; }
 }
 
-.pp-role { border-block-start: 1px solid var(--rule); }
-.pp-role-head { display: flex; align-items: flex-start; gap: 12px; margin: 0; padding: 14px 0; cursor: pointer; }
-.pp-role-head strong { display: block; color: var(--t0); font-size: var(--text-base); font-weight: 600; }
-.pp-role-about { color: var(--t2); font-size: var(--text-sm); }
-.pp-role-body { display: grid; justify-items: start; gap: 12px; padding: 0 0 18px; padding-inline-start: 52px; }
-.pp-role-body > * { max-width: 100%; }
-@media (max-width: 560px) { .pp-role-body { padding-inline-start: 0; } }
+/* ── What the roles allow ── */
+.pp-allows { border-block-start: 1px solid var(--line); }
+.pp-allows + .side-sec { border-block-start: 1px solid var(--line); }
+.pp-allows > h3 { margin: 0; font-size: inherit; }
+.pp-allows > h3 > button { min-block-size: 44px; padding: 8px var(--page-pad); border-radius: 0; color: var(--t0); font-size: var(--text-sm); }
+.pp-allows > h3 > button:focus-visible { outline-offset: -2px; }
+.pp-allows > div { padding: 0 var(--page-pad) 14px; }
+.pp-can-lead, .side-sec p.pp-can-lead { margin: 0; color: var(--sev-info); font-weight: 500; }
+:is(.side-sec, .pp-allows) p.pp-can-lead:not(:empty) { margin-block-end: 8px; }
+.pp-can { display: grid; gap: 9px; margin: 0; }
+.pp-can dt { color: var(--t0); font-weight: 500; line-height: 1.45; }
+.pp-can dd { margin: 0; color: var(--t2); line-height: 1.45; }
+.pp-can dd > span { display: block; }
+.pp-closed, .side-sec p.pp-closed { margin: 12px 0 0; color: var(--t3); line-height: 1.5; }
 
-.pp-switch {
-  -webkit-appearance: none; appearance: none;
-  position: relative; flex: none;
-  width: 40px; height: 22px; margin: 1px 0 0;
-  border: 1px solid var(--t3); border-radius: var(--radius-pill);
-  background: transparent; cursor: pointer;
-  transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
-}
-.pp-switch::before {
-  content: ''; position: absolute; inset-block-start: 3px; inset-inline-start: 3px;
-  width: 14px; height: 14px; border-radius: 50%;
-  background: var(--t3);
-  transition: inset-inline-start var(--dur-fast) var(--ease);
-}
-.pp-switch:checked { border-color: var(--btn-primary-bg); background: var(--btn-primary-bg); }
-.pp-switch:checked::before { inset-inline-start: 21px; background: var(--btn-primary-ink); }
-.pp-switch:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
-.pp-switch:disabled { opacity: 0.5; cursor: default; }
-.pp-role-head:has(:disabled) { cursor: default; }
-@media (forced-colors: active) {
-  .pp-switch { forced-color-adjust: none; border-color: ButtonText; }
-  .pp-switch::before { background: ButtonText; }
-  .pp-switch:checked { background: Highlight; }
-  .pp-switch:checked::before { background: HighlightText; }
-}
-
-.pp-areas { display: grid; gap: 10px; width: 100%; }
-.pp-area { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
-.pp-area .ux-field { flex: 1 1 150px; }
-.pp-area .pp-area-place { flex-grow: 2; flex-basis: 220px; }
-.pp-area [data-part="remove"] { flex: none; }
-.pp-link { width: 100%; }
-.pp-advises { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-.pp-advises .pp-chip { margin: 0; }
-.pp-until .form-control { width: 180px; }
-.pp-ended { color: var(--sev-warning); }
+/* ── The account itself ── */
+.pp-whom > .avatar { align-self: start; }
+.pp-whom .beside-name { padding-inline-end: 32px; }
+.pp-work .facts .pill-status { white-space: normal; }
+.pp-do { display: flex; flex-wrap: wrap; gap: 8px; margin-block-start: 12px; }
+.pp-said { margin: 0; margin-inline-end: auto; }
 .pp-secret { display: flex; flex-wrap: wrap; gap: 8px; }
-.pp-secret > .form-control { flex: 1 1 200px; min-width: 0; }
+.pp-secret > .form-control { flex: 1 1 180px; min-inline-size: 0; }
+.pp-label { display: flex; align-items: center; gap: 2px; }
+.pp-label > .ux-info { margin-block: -6px; }
 
-.pp-can-list { margin: 0; }
-.pp-can-row { padding: 10px 0; border-block-start: 1px solid var(--rule); }
-.pp-can-row dt { color: var(--t0); font-size: var(--text-sm); font-weight: 600; }
-.pp-can-row dd { display: grid; gap: 2px; margin: 2px 0 0; }
-.pp-level { color: var(--t2); font-size: var(--text-sm); }
-.pp-level b { margin-inline-end: 2px; font-weight: 600; }
-.pp-level.is-edit b { color: var(--sev-ok); }
-.pp-level.is-view b { color: var(--sev-info); }
-.pp-can-row.is-none dt { color: var(--t2); font-weight: 500; }
-
-/* Stays in view while a change is not saved. */
-.pp-bar {
-  position: sticky; inset-block-end: 12px; z-index: 5;
-  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
-  margin-block-end: 20px; padding: 12px 16px;
-  border: 1px solid var(--line-strong); border-radius: var(--radius-md);
-  background: var(--card); box-shadow: var(--shadow-lift);
+/* ── Its own page ── */
+.pp-username { min-inline-size: 0; white-space: normal; overflow-wrap: anywhere; }
+.pp-history > .table-wrap, .pp-names > .work-main > .table-wrap { max-height: none; margin-inline: 0; }
+.pp-history { border-block-start: 1px solid var(--line); }
+.pp-history > :not(.table-wrap) { margin: 0; padding: 14px var(--page-pad) 6px; }
+.pp-history > p { padding-block: 0 14px; }
+.pp-history small { display: block; color: var(--t3); font-size: var(--text-xs); line-height: 1.4; }
+.pp-history tbody th { font-weight: 400; text-align: start; }
+@media (min-width: 769px) { .pp-history .pp-held { inline-size: 50%; } }
+@media (max-width: 1024px) {
+  /* In one column what the roles allow follows the roles, and the way to save them is at the foot of
+     the screen from the first role to the last line. */
+  .pp-person { display: flex; flex-direction: column; min-block-size: calc(100dvh - var(--page-head-h)); }
+  .pp-person > .work-main { display: contents; }
+  .pp-person > .work-main > *, .pp-person > .work-side { flex: none; }
+  .pp-person > .work-side { order: 1; }
+  .pp-person > .work-main > .pp-rest { order: 2; border-block-start: 8px solid var(--surface); }
+  .pp-person > .work-main > .pane-foot { order: 3; }
 }
-.pp-bar[hidden] { display: none; }
-.pp-bar p { margin: 0; color: var(--t0); font-weight: 600; }
-.pp-bar-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
-.pp-actions { display: grid; margin: 8px 0 0; padding: 0; list-style: none; }
-.pp-actions li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; padding: 12px 0; border-block-start: 1px solid var(--rule); }
-.pp-actions p { flex: 1 1 320px; margin: 0; color: var(--t2); font-size: var(--text-sm); }
-.pp-actions strong { color: var(--t0); }
-
-/* ── The review before a save ── */
-.pp-changes,
-.pp-warnings { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
-.pp-warnings[hidden] { display: none; }
-.pp-change { display: grid; gap: 2px; padding: 10px 12px; border: 1px solid var(--rule); border-inline-start: 3px solid var(--sev-info); border-radius: var(--radius); font-size: var(--text-sm); }
-.pp-change.is-given { border-inline-start-color: var(--sev-ok); }
-.pp-change.is-ended { border-inline-start-color: var(--sev-critical); }
-.pp-change-kind { color: var(--t2); font-size: var(--text-xs); font-weight: 600; }
-.pp-change-was { color: var(--t2); }
-.pp-warnings li { padding: 10px 12px; border-radius: var(--radius); background: color-mix(in srgb, var(--sev-warning) 8%, var(--card)); color: var(--sev-warning); font-size: var(--text-sm); font-weight: 500; }
-
-.pp-without { margin-block: 0 0.75rem; color: var(--t2); font-size: var(--text-sm); }
+/* ── The windows ── */
+.pp-changes, .pp-warnings { display: grid; margin: 0; padding: 0; list-style: none; }
+.pp-changes > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding-block: 9px; border-block-end: 1px solid var(--line-soft); color: var(--t1); line-height: 1.5; }
+.pp-changes > li:first-child { padding-block-start: 0; }
+.pp-changes > li:last-child { padding-block-end: 0; border-block-end: 0; }
+.pp-changes b { color: var(--t0); font-weight: 600; }
+.pp-changes p { grid-column: 1 / -1; margin: 0; color: var(--t2); }
+.pp-warnings { gap: 8px; }
+.pp-warnings > li { display: flex; align-items: flex-start; gap: 8px; padding: 9px 12px; border-radius: var(--radius-sm); background: var(--sev-warning-bg); color: var(--t1); line-height: 1.5; }
+.pp-warnings > li > svg { flex: none; margin-block-start: 2px; color: var(--sev-warning); }
 
 /* ── One person's names ── */
-.pp-form { display: grid; gap: 16px; }
-.pp-form > .btn { justify-self: start; }
+.pp-names .facts { padding: 14px var(--page-pad); border-block-end: 1px solid var(--line); }
+.pp-names small { color: var(--t3); font-size: var(--text-xs); }
+.pp-names tbody th { color: var(--t0); font-weight: 500; text-align: start; overflow-wrap: break-word; }
+.pp-search { max-inline-size: none; }
+.pp-found { margin: 0; padding: 0; list-style: none; }
+.pp-found > li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding-block: 9px; border-block-end: 1px solid var(--line-soft); }
+.pp-found > li:last-child { border-block-end: 0; padding-block-end: 0; }
+.pp-found > li > p { flex: 1 1 180px; margin: 0; }
+.pp-found b { color: var(--t0); font-weight: 500; }
+.pp-found small { display: block; }
+.pp-apart { display: grid; gap: 14px; }
+.pp-apart > .btn { justify-self: start; }
+
+@media (max-width: 768px) {
+  .pp-secret > .form-control { flex-basis: 100%; }
+  .pp-secret > .btn { flex: 1; }
+  .pp-allows, .pp-allows + .side-sec { border-block-start: 8px solid var(--surface); }
+  .pp-tick, .pp-role-head { min-block-size: 48px; }
+  .pp-role-body .form-select.form-select-sm, .pp-last-day > .form-control.form-control-sm { min-height: var(--control-h); }
+  .pp-role .btn-circle { inline-size: 44px; block-size: 44px; }
+  html body .pp-do > .btn.btn-sm, html body .pp-found .btn.btn-sm, .pp-apart .form-select.form-select-sm { min-height: var(--control-h); }
+}
