@@ -1,29 +1,9 @@
-/* "Is this the same person?" (name-question.js) */
+/* "Is this the same person?" (name-question.js): a name, what is known of it, and the answer
+   beside it, or under it where there is no room. */
 .nq-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  align-items: center;
-  gap: 0.75rem;
-  padding-block: 0.6rem;
-  border-block-end: 1px solid color-mix(in srgb, var(--teal) 24%, transparent);
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); align-items: center;
+  gap: 6px 14px; padding-block: 8px; border-block-end: 1px solid var(--line-soft);
 }
-
-.nq-row:last-child {
-  border-block-end: 0;
-}
-
-.nq-row strong {
-  color: var(--t1);
-}
-
-.nq-row small {
-  display: block;
-  color: var(--t2);
-  font-size: var(--text-xs);
-}
-
-@media (max-width: 640px) {
-  .nq-row {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
+.nq-row:last-child { border-block-end: 0; }
+.nq-row strong { color: var(--t0); font-weight: 600; }
+.nq-row small { display: block; color: var(--t2); font-size: var(--text-xs); }

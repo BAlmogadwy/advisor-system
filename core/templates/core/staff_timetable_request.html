@@ -125,8 +125,8 @@
   </section>
   {% endif %}
 
-  <details class="side-sec rq-more">
-    <summary><span id="ttrHistoryTitle">{{ t.history_title }}</span>{% icon "chevron-down" 16 %}</summary>
+  <details class="side-sec fold">
+    <summary class="side-h"><span id="ttrHistoryTitle">{{ t.history_title }}</span>{% icon "chevron-down" 16 "fold-turn" %}</summary>
     <ol class="history" id="ttrHistory" role="list" aria-labelledby="ttrHistoryTitle">
       {% for event in history %}<li><p>{{ event.what }}</p><small>{% if event.who %}<span dir="auto">{{ event.who }}</span> {% endif %}{{ event.when|said_moment }}</small></li>{% endfor %}
     </ol>

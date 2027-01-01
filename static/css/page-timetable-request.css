@@ -129,12 +129,6 @@
 .rq-job > .ux-field-error { margin: -4px 0 12px; margin-inline-start: 68px; }
 .rq-write { margin-block-start: 12px; }
 .rq-write > textarea { min-block-size: 64px; }
-.rq-more { padding-block: 0; }
-.rq-more > summary { display: flex; align-items: center; justify-content: space-between; min-block-size: 44px; color: var(--t0); font-weight: 600; list-style: none; cursor: pointer; }
-.rq-more > summary::-webkit-details-marker { display: none; }
-.rq-more > summary > svg { flex: none; color: var(--t4); }
-.rq-more[open] > summary > svg { transform: rotate(180deg); }
-.rq-more > ol { margin-block-end: 14px; }
 
 /* The foot: the words the student will read, and under them what sends them. */
 .rq-read { flex: 1 0 100%; margin: -12px calc(-1 * var(--page-pad)) 3px; padding: 10px var(--page-pad); border-block-end: 1px solid var(--line); background: var(--surface); }

@@ -738,6 +738,25 @@ def at_the_foot(screen: Screen) -> list[tuple[str, bool]]:
     return [(str(link.attrs["href"]), link.attrs.get("aria-current") == "page") for link in links]
 
 
+def test_a_page_that_is_only_in_the_menu_is_found_under_more(settings):
+    begin()
+    under_more = [reverse("student_graduation"), reverse("student_advisor")]
+
+    def marked(path: str) -> list[str]:
+        """What at the foot of a phone says "you are here"."""
+        foot = see(path, "en").id("tabBar")
+        found = [*foot.all("a", class_="tab-to"), *foot.all("button", class_="tab-to")]
+        return [one.text().split()[0] for one in found if one.attrs.get("aria-current")]
+
+    assert [marked(path) for path in under_more] == [["More"], ["More"]]
+    assert marked(reverse("student_home")) == ["Record"]
+    assert marked(LIST) == ["Requests"]
+    # Where nothing can be asked for, the graduation has a place of its own.
+    settings.TIMETABLE_REQUESTS_ENABLED = settings.TIMETABLE_FEEDBACK_ENABLED = False
+    settings.EXTENSIONS_ENABLED = settings.STUDENT_ADVISOR_V2_ENABLED = False
+    assert marked(reverse("student_graduation")) == ["Graduation"]
+
+
 @pytest.mark.parametrize(
     ("language", "name", "new"), [("en", "My requests", "(New: 2)"), ("ar", "طلباتي", "(جديد: 2)")]
 )
