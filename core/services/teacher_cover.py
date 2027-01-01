@@ -19,15 +19,15 @@ from typing import Any, NamedTuple
 
 from core.services.section_teacher_assignment import weekly_ceiling
 
-#: How many sections have no teacher, and of which courses, is proved. The two goals that are
-#: only for the reader end after so many branches, and with more than so many names in a group
-#: they may miss the best by one part in 500: the page asks again after every name, and the
-#: whole proof would take seconds.
-_BRANCHES = 50
+#: How even the hours are is proved up to so many names in a group. With more of them the search
+#: for it ends at one part in 500, or after so many branches: the page asks again after every
+#: name, and the whole proof would take seconds.
 _PROVED = 60
 _NEARLY = 1 / 500
-#: No goal takes longer than this. Only long lists come to it, such as 300 names for 60 courses:
-#: then the next time the same names may get another answer, about as good.
+_BRANCHES = 50
+#: No goal takes longer than this: what it has found by then counts, and the next time the same
+#: names may get another answer. Of 9,000 random lists, with up to 351 names, six came to it, all
+#: with the two goals that are for the reader.
 _LONGEST = timedelta(seconds=3)
 
 
@@ -98,6 +98,8 @@ def _solve(courses: list[Taught], weekly_hours: Mapping[int, int]) -> list[dict[
         )
         # One thread, as for every caller of HiGHS, which takes it through its own options.
         params.highs.int_options["threads"] = 1
+        # To begin again with what it has learned takes it longer here than to go on.
+        params.highs.bool_options["mip_allow_restart"] = False
         start = {
             number: float(share[teacher])
             for numbers, share in zip(given, shares, strict=True)
@@ -149,11 +151,12 @@ def _in_turn(courses: list[Taught], weekly_hours: Mapping[int, int]) -> list[dic
 
 
 class _Goal(NamedTuple):
-    """What is brought as ``low`` as it goes, until that is proved to less than ``apart``, or to
-    a part of it (``nearly``), or after so many ``branches``."""
+    """What is brought as ``low`` as it goes: until nothing can be lower by more than ``apart``, or
+    by a part of it (``nearly``), or after so many ``branches``. A count goes in whole steps: less
+    than one apart is the best there is."""
 
     low: Any
-    apart: float = 0.5
+    apart: float = 0.99
     nearly: float = 0.0
     branches: int | None = None
 
@@ -202,30 +205,27 @@ def _goals(courses: list[Taught], weekly_hours: Mapping[int, int]) -> tuple[Any,
         for number in numbers.values():
             nothing.append(model.add_variable(lb=0, ub=1))
             model.add_linear_constraint(number + nothing[-1] >= 1)
-    others = sum(course.sections for course in courses if not course.ours)
-    fewest = [
-        (others + 1 if course.ours else 1) * left
-        for course, left in zip(courses, without, strict=True)
-    ]
+    # Our own courses and the others are two goals, not one sum in which ours weigh more: that they
+    # go in whole steps is what proves them at once. On hard lists the sum took twenty times as long.
+    ours = [left for course, left in zip(courses, without, strict=True) if course.ours]
+    others = [left for course, left in zip(courses, without, strict=True) if not course.ours]
     spread = [squared(left, course.sections) for course, left in zip(courses, without, strict=True)]
     # The order of the names settles what is still open: all of it together weighs less than one.
     weight = 1 / (1 + sum(course.sections * len(course.most) for course in courses))
     late = [weight * place * one for numbers in given for place, one in enumerate(numbers.values())]
 
-    proved = len(nothing) <= _PROVED
-    nearly = 0.0 if proved else _NEARLY
+    even = mathopt.fast_sum([*uneven, *late])
     return (
         model,
         given,
         [
-            _Goal(mathopt.fast_sum(fewest)),
-            _Goal(mathopt.fast_sum(spread)),
-            _Goal(mathopt.fast_sum(nothing), nearly=nearly, branches=_BRANCHES),
-            _Goal(
-                mathopt.fast_sum([*uneven, *late]),
-                apart=weight / 2 if proved else 0.5,
-                nearly=nearly,
-                branches=_BRANCHES,
-            ),
+            _Goal(mathopt.fast_sum(ours)),
+            _Goal(mathopt.fast_sum(others)),
+            # How many there are is settled by now, and then their squares go in steps of two.
+            _Goal(mathopt.fast_sum(spread), apart=1.98),
+            _Goal(mathopt.fast_sum(nothing)),
+            _Goal(even, apart=weight / 2)
+            if len(nothing) <= _PROVED
+            else _Goal(even, apart=0.5, nearly=_NEARLY, branches=_BRANCHES),
         ],
     )

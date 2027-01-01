@@ -145,11 +145,29 @@ def test_many_names_do_not_hide_how_many_sections_have_nobody() -> None:
 
 
 @pytest.mark.parametrize(
-    ("seed", "best"), [(1353, (28, 25, 179)), (226, (25, 25, 168)), (1421, (26, 20, 138))]
+    ("seed", "best"),
+    [
+        (1353, (28, 25, 179)),
+        (226, (25, 25, 168)),
+        (1421, (26, 20, 138)),
+        # The search begins here with the least there is too much: one section of other departments,
+        # and sections that are not spread as well as can be.
+        (457, (20, 11, 85)),
+        (640, (21, 22, 143)),
+    ],
 )
-def test_who_has_no_teacher_is_proved_however_long_that_takes(seed, best) -> None:
-    """After fifty branches it was still one of our own sections too many here, one of the others,
-    and not spread as well. (CP-SAT finds the same numbers.)"""
+def test_who_has_no_teacher_is_proved_at_once(monkeypatch, seed, best) -> None:
+    """With our own courses and the others in one sum the first three lists took hundreds of
+    branches, and a search that ended after fifty was not there yet. (CP-SAT finds the same
+    numbers.)"""
+    solve, branches = mathopt.solve, []
+
+    def counted(*args, **more):
+        found = solve(*args, **more)
+        branches.append(found.solve_stats.node_count)
+        return found
+
+    monkeypatch.setattr(mathopt, "solve", counted)
     pick = random.Random(seed)
     courses = []
     for _ in range(30):
@@ -158,6 +176,7 @@ def test_who_has_no_teacher_is_proved_however_long_that_takes(seed, best) -> Non
         courses.append(Taught(pick.randint(1, 6), classes, hours, most, pick.random() < 0.7))
     weekly = {teacher: pick.choice((9, 12, 15)) for teacher in range(15)}
     assert _standing(courses, share_out(courses, weekly))[:3] == best
+    assert len(branches) == 5 and max(branches[:3]) < 50
 
 
 @pytest.mark.parametrize("seed", range(8))
@@ -202,7 +221,7 @@ def test_a_search_that_finds_nothing_has_our_own_courses_first(monkeypatch) -> N
     assert share_out(courses, {A: 9}) == [{A: 1}, {A: 2}]
 
 
-@pytest.mark.parametrize("last", [1, 2, 3])
+@pytest.mark.parametrize("last", [1, 2, 3, 4])
 def test_a_goal_that_finds_nothing_ends_the_search_with_what_there_is(monkeypatch, last) -> None:
     """What comes after it must not undo what it would have kept."""
     solve, asked, found = mathopt.solve, [], []
