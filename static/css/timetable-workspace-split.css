@@ -1,1035 +1,501 @@
 /* ============================================================
-   TIMETABLE WORKSPACE — Split Compare view styles
+   TIMETABLE: SEVERAL BOARDS AT ONCE  (timetable_workspace_split.html)
    ------------------------------------------------------------
-   Extracted from core/templates/core/timetable_workspace_split.html
-   (was a ~1910-line inline <style>). Tokens are :root / body.tws-root
-   scoped, so this is self-contained. Linked via {% static %} there.
+   Up to sixteen places, each with the table of one board; the required sections before
+   them, the inspector after them, the demand under them. The frame, the bars, buttons,
+   fields, tabs, tags, panels and windows are the shared ones of global.css.
    ============================================================ */
-/* Board accents (stripes and dots, never text). On the root so the drawer's
-   accent strip, which reads them from <html>, gets the themed value. */
-:root {
-  --tws-c-t0: #2EC9A0;  /* teal */
-  --tws-c-t1: #5068F0;  /* indigo */
-  --tws-c-t2: #F5B731;  /* amber */
-  --tws-c-t3: #F06060;  /* rose */
-  --tws-c-t4: #A278E6;
-  --tws-c-t5: #5EC8D9;
-  --tws-c-t6: #E67E4A;
-  --tws-c-t7: #83D66F;
-  --tws-c-t8: #D96FB5;
-  --tws-c-t9: #7AC6D9;
-  --tws-c-t10: #D9B86F;
-  --tws-c-t11: #9B7AD9;
-  --tws-c-t12: #6FD98E;
-  --tws-c-t13: #D96F6F;
-  --tws-c-t14: #6F9BD9;
-  --tws-c-t15: #D9CE6F;
-  --tws-c-cross: #5068F0;
-  --tws-c-critical: #F06060;
-  --tws-c-warn: #F5B731;
+
+/* ── The page's bar: the timetable's name is the title, and the list of the others ── */
+.page-header-module.tws-title { min-inline-size: 0; }
+.tws-title > select {
+  -webkit-appearance: none; appearance: none; field-sizing: content;
+  min-inline-size: 0; max-inline-size: min(44ch, 100%); min-block-size: 32px; margin: -6px 0;
+  padding: 0; padding-inline-end: 22px; border: 0; border-radius: var(--radius-xs);
+  background: transparent var(--select-arrow) no-repeat right 2px center / 14px;
+  color: inherit; font: inherit; text-overflow: ellipsis; cursor: pointer;
 }
-/* Light: each accent at least 3:1 on the white pane. */
-html[data-theme="light"] {
-  --tws-c-t0: #0a8e6e;
-  --tws-c-t1: #4056e3;
-  --tws-c-t2: #b54708;
-  --tws-c-t3: #c03030;
-  --tws-c-t4: #7c4fc4;
-  --tws-c-t5: #0e7490;
-  --tws-c-t6: #b4531f;
-  --tws-c-t7: #4d8a28;
-  --tws-c-t8: #b8408a;
-  --tws-c-t9: #2c7f99;
-  --tws-c-t10: #8a6d1c;
-  --tws-c-t11: #6e4fb8;
-  --tws-c-t12: #2d8a4e;
-  --tws-c-t13: #b04848;
-  --tws-c-t14: #3f6fb5;
-  --tws-c-t15: #8a8216;
-  --tws-c-cross: #3b4fd6;
-  --tws-c-critical: var(--sev-critical);
-  --tws-c-warn: var(--sev-warning);
+html[dir="rtl"] .tws-title > select { background-position: left 2px center; }
+.tws-title > select > option { background: var(--float); color: var(--t1); font-size: var(--text-sm); font-weight: 400; }
+
+/* ── The line under it ── */
+.tws-line { position: relative; z-index: 90; min-block-size: 44px; gap: 8px; padding-inline: var(--page-pad); }
+.tws-line .ux-seg-item { min-height: calc(var(--control-h-sm) - 2px); padding-inline: 10px; }
+.tws-fact { color: var(--t2); font-size: var(--text-sm); white-space: nowrap; }
+.tws-fact + .tws-fact { margin-inline-start: 8px; }
+.tws-fact b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.tws-fact b.warn { color: var(--sev-warning); }
+.tws-line > .ux-info { margin-inline: -8px 0; }
+.tws-find { flex: 0 1 190px; }
+
+/* The panel of the View button: what the tables show, and how many stand there. */
+.tws-view { inline-size: 390px; }
+.tws-view-row { display: grid; gap: 6px; justify-items: start; min-inline-size: 0; }
+.tws-view-row > span:first-child { color: var(--t3); font-size: var(--text-xs); font-weight: 500; font-variant-numeric: tabular-nums; }
+.tws-view-two { display: flex; flex-wrap: wrap; gap: 8px; }
+.tws-plan-lens { display: flex; flex-wrap: wrap; gap: 6px; }
+.tws-plan-chip {
+  min-block-size: 26px; min-inline-size: 36px; padding: 0 8px;
+  border: 1px solid var(--line-strong); border-radius: var(--radius-xs); background: var(--card);
+  color: var(--t1); font-size: var(--text-xs); font-weight: 500; cursor: pointer;
+}
+.tws-plan-chip:hover { background: var(--surface); }
+.tws-plan-chip[aria-pressed="true"] { border-color: var(--teal-border); background: var(--sel); color: var(--text-brand); font-weight: 600; }
+.tws-layout-matrix { display: grid; grid-template-columns: repeat(4, 30px); gap: 4px; }
+.tws-layout-cell { block-size: 24px; padding: 0; border: 1px solid var(--line-strong); border-radius: 3px; background: var(--card); cursor: pointer; }
+.tws-layout-cell:is(.hover, [aria-pressed="true"]) { border-color: var(--teal); background: var(--sel); }
+.tws-layout-cell:disabled { border-color: var(--line); background: var(--surface-2); cursor: not-allowed; }
+
+/* The keys. */
+.tws-keys { inline-size: 330px; grid-template-columns: max-content minmax(0, 1fr); gap: 7px 16px; margin: 0; }
+.tws-keys > div { display: contents; }
+.tws-keys :is(dt, dd) { margin: 0; color: var(--t2); font-size: var(--text-xs); font-weight: 400; }
+.tws-keys kbd + kbd { margin-inline-start: 3px; }
+
+/* ── The places, between the two side panels ── */
+.tws-body { display: grid; grid-template-columns: 0 minmax(0, 1fr) 0; min-block-size: 0; min-inline-size: 0; background: var(--card); }
+.tws-body.sb-open { grid-template-columns: 236px minmax(0, 1fr) 0; }
+.tws-body.rp-open { grid-template-columns: 0 minmax(0, 1fr) 304px; }
+.tws-body.sb-open.rp-open { grid-template-columns: 236px minmax(0, 1fr) 304px; }
+.tws-sidebar { grid-column: 1; }
+.tws-rpanel { grid-column: 3; }
+/* As many columns and rows as chosen (applyLayout sets the two numbers). Beside an open
+   panel the places keep a width that can be read, and the whole scrolls sideways. */
+.tws-quad {
+  grid-column: 2; display: grid; gap: 1px;
+  grid-template-columns: repeat(var(--tws-cols, 2), minmax(370px, 1fr));
+  grid-template-rows: repeat(var(--tws-rows, 2), minmax(0, 1fr));
+  min-block-size: 0; min-inline-size: 0; overflow-x: auto; background: var(--line-strong);
+}
+.tws-pane {
+  container: tws-pane / inline-size; position: relative;
+  display: flex; flex-direction: column; min-block-size: 0; min-inline-size: 0; overflow: hidden;
+  background: var(--card);
+}
+.tws-pane[hidden] { display: none; }
+/* The place of the class that is selected. */
+.tws-pane:has(.cell.selected)::after {
+  content: ''; position: absolute; inset: 0; z-index: 12; pointer-events: none;
+  box-shadow: inset 0 0 0 2px var(--teal);
 }
 
-/* THEME. The page follows the app's theme (html[data-theme], set by base.html).
-   `html body.tws-root` holds the LIGHT values of the page's own tokens and takes
-   every shared token (--bg, --card, --ink, --t3, --line, --control-edge, --sev-*,
-   --btn-*) from global.css untouched. The dark block below keeps split view's
-   deeper navy + teal glow on top of global.css's dark tokens.
-   Page tokens, by job:
-     --tws-wash-1..5  a tint of the ink colour: recessed fills (1-2), hover and
-                      chips (3), hairlines (4), stronger edges (5)
-     --tws-bar/-pane/-sticky/-status-bg/-pop  the page's own surfaces
-     --tws-*-ink      text for a state, on the card or on that state's tint
-     --tws-c-*        the board accents (stripes and dots, never text) */
-html body.tws-root {
-  --tws-wash-1: rgba(17, 17, 68, 0.035);
-  --tws-wash-2: rgba(17, 17, 68, 0.055);
-  --tws-wash-3: rgba(17, 17, 68, 0.08);
-  --tws-wash-4: rgba(17, 17, 68, 0.15);
-  --tws-wash-5: rgba(17, 17, 68, 0.24);
-  --line-soft: rgba(17, 17, 68, 0.07);
-  --tws-bar: rgba(255, 255, 255, 0.86);
-  --tws-pane: rgba(255, 255, 255, 0.62);
-  --tws-sticky: rgba(250, 251, 253, 0.97);
-  --tws-status-bg: rgba(255, 255, 255, 0.96);
-  --tws-pop: #ffffff;
-  --tws-field-bg: #ffffff;
-  --tws-shadow-pop: 0 16px 40px rgba(13, 21, 38, 0.16);
-  --tws-shadow-modal: 0 24px 60px rgba(13, 21, 38, 0.22);
-  --tws-shadow-drawer: 0 0 28px rgba(13, 21, 38, 0.16);
-  --tws-ok-ink: var(--sev-ok);
-  --tws-warn-ink: var(--sev-warning);
-  --tws-bad-ink: var(--sev-critical);
-  --tws-info-ink: var(--sev-info);
-  --tws-bad: var(--sev-critical);
-  --tws-warn: var(--sev-warning);
-  --tws-badge-bg: rgba(255, 255, 255, 0.92);
-  --tws-info-fill: #3b4fd6;
-  --tws-info-fill-ink: #ffffff;
-  --tws-lab-edge: #0e7490;
-  --tws-lab-wash: rgba(14, 116, 144, 0.06);
-  --tws-lab-hatch: rgba(14, 116, 144, 0.08);
-  --tws-lab-fill: rgba(14, 116, 144, 0.14);
-  background:
-    radial-gradient(ellipse 80% 60% at 20% -10%, rgba(10, 142, 110, 0.07), transparent 60%),
-    radial-gradient(ellipse 60% 50% at 90% 100%, rgba(64, 86, 227, 0.06), transparent 60%),
-    var(--bg) !important;
-  color: var(--ink) !important;
-  min-height: 100vh;
+/* ── The head of a place: its board, what is in it, its two actions ── */
+.pane-hd {
+  flex: none; display: flex; align-items: center; gap: 2px 10px;
+  min-block-size: 36px; padding-inline: 12px 6px; border-block-end: 1px solid var(--line);
+  font-size: var(--text-xs);
+}
+.pane-pick {
+  -webkit-appearance: none; appearance: none; field-sizing: content; flex: 0 1 auto;
+  min-inline-size: 0; max-inline-size: 46%; min-block-size: 28px; margin: 0;
+  padding: 0; padding-inline-end: 20px; border: 0; border-radius: var(--radius-xs);
+  background: transparent var(--select-arrow) no-repeat right 2px center / 14px;
+  color: var(--ink); font-size: var(--text-sm); font-weight: 600; text-overflow: ellipsis; cursor: pointer;
+}
+html[dir="rtl"] .pane-pick { background-position: left 2px center; }
+.pane-pick > option { background: var(--float); color: var(--t1); font-weight: 400; }
+.pane-facts { flex: 1 1 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; min-inline-size: 0; }
+.pane-count { color: var(--t3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pane-check {
+  min-block-size: 24px; padding: 0 6px; margin-inline-start: -8px;
+  border: 0; border-radius: var(--radius-xs); background: none; color: var(--text-brand); font-weight: 500; cursor: pointer;
+}
+.pane-check:hover { background: var(--surface-2); }
+.pane-hidden { color: var(--sev-warning); font-weight: 500; }
+.pane-hd > .icons { flex: none; display: flex; margin-inline-start: auto; }
+
+/* The groups of a board: student groups, programmes or section numbers. They take up to
+   three lines, and scroll only beyond that. */
+.gtabs, .gsubtabs {
+  flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px;
+  max-block-size: 88px; padding: 5px 12px; overflow: hidden auto; scrollbar-width: thin;
+  border-block-end: 1px solid var(--line);
+}
+.gtab, .gsubtab {
+  display: inline-flex; align-items: center; gap: 5px; min-block-size: 24px; padding: 0 7px;
+  border: 1px solid var(--line-strong); border-radius: var(--radius-xs); background: var(--card);
+  color: var(--t1); font-size: var(--text-xs); font-weight: 500; font-variant-numeric: tabular-nums; cursor: pointer;
+}
+:is(.gtab, .gsubtab):hover { background: var(--surface); }
+:is(.gtab, .gsubtab)[aria-pressed="true"] { border-color: var(--teal-border); background: var(--sel); color: var(--text-brand); font-weight: 600; }
+/* (The ring is inside: the row cuts what is outside it.) */
+:is(.gtab, .gsubtab):focus-visible { outline-offset: -2px !important; box-shadow: none !important; }
+.gtab .cx { color: var(--t3); font-weight: 400; }
+.gtab[aria-pressed="true"] .cx { color: inherit; }
+/* A programme's code is read from left to right, a group's name as it is written. */
+html[dir="rtl"] .gtab-lane { direction: ltr; unicode-bidi: isolate; }
+.clash-dot { flex: none; inline-size: 7px; block-size: 7px; border-radius: 50%; background: var(--clash); }
+
+/* ── A programme's colour (display only), the same on every board and in the workspace ── */
+.tws-pane {
+  --tw-lane-1: #2f45c4; --tw-lane-2: #7b3fb8; --tw-lane-3: #0a6f67; --tw-lane-4: #a2366c;
+  --tw-lane-5: #7a5c00; --tw-lane-6: #2c6e2c; --tw-lane-7: #8b4513; --tw-lane-8: #4f5490;
+}
+html[data-theme="dark"] .tws-pane {
+  --tw-lane-1: #8ea0ff; --tw-lane-2: #c4a0f5; --tw-lane-3: #4fd1c5; --tw-lane-4: #f08cbf;
+  --tw-lane-5: #e3c15a; --tw-lane-6: #8fd48f; --tw-lane-7: #f0a77a; --tw-lane-8: #aab0e6;
+}
+.tws-lane-chip { --tw-lane: var(--t3); display: inline-flex; align-items: center; gap: 5px; }
+.tws-lane-chip[data-lane-tone="1"] { --tw-lane: var(--tw-lane-1); }
+.tws-lane-chip[data-lane-tone="2"] { --tw-lane: var(--tw-lane-2); }
+.tws-lane-chip[data-lane-tone="3"] { --tw-lane: var(--tw-lane-3); }
+.tws-lane-chip[data-lane-tone="4"] { --tw-lane: var(--tw-lane-4); }
+.tws-lane-chip[data-lane-tone="5"] { --tw-lane: var(--tw-lane-5); }
+.tws-lane-chip[data-lane-tone="6"] { --tw-lane: var(--tw-lane-6); }
+.tws-lane-chip[data-lane-tone="7"] { --tw-lane: var(--tw-lane-7); }
+.tws-lane-chip[data-lane-tone="8"] { --tw-lane: var(--tw-lane-8); }
+.tws-lane-dot { flex: none; inline-size: 7px; block-size: 7px; border-radius: 50%; background: var(--tw-lane); }
+.tws-lane-chip[data-lane-tone="shared"] > .tws-lane-dot {
+  background: conic-gradient(var(--tw-lane-2) 0 25%, var(--tw-lane-4) 0 50%, var(--tw-lane-3) 0 75%, var(--tw-lane-1) 0);
+}
+.tws-lane-chip[data-lane-tone="unsorted"] > .tws-lane-dot { background: transparent; box-shadow: inset 0 0 0 1.5px var(--t3); }
+/* Students of the programme who cannot register: a mark on its tab, the number in the line under the table. */
+.tws-lane-health { flex: none; inline-size: 7px; block-size: 7px; border-radius: 50%; background: var(--dot-warning); }
+
+/* ── What a table does not show by itself: a clash, a course without a time. They stand over the
+      table and scroll away with it ── */
+.pane-note {
+  flex: none; display: flex; align-items: flex-start; gap: 6px; margin: 0; padding: 5px 12px;
+  border-block-end: 1px solid var(--line); color: var(--t2); font-size: var(--text-xs); line-height: 1.45;
+}
+.pane-note[data-tone="warning"] { color: var(--sev-warning); }
+.pane-note > .ux-tone-icon { flex: none; inline-size: 12px; block-size: 12px; margin-block-start: 3px; color: inherit; }
+.pane-note bdi { white-space: nowrap; }
+.pane-status {
+  flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; padding: 4px 12px;
+  border-block-start: 1px solid var(--line); color: var(--t2); font-size: var(--text-xs);
+}
+.pane-status:not(:has(> :not(:empty))) { display: none; }
+html[dir="rtl"] .pane-status > span { unicode-bidi: plaintext; }
+.pane-health { color: var(--sev-warning); font-weight: 500; }
+.pane-refresh {
+  min-block-size: 24px; padding: 0 6px; border: 0; border-radius: var(--radius-xs);
+  background: none; color: var(--text-brand); font: inherit; font-weight: 500; cursor: pointer;
+}
+.pane-refresh:hover { background: var(--surface-2); }
+.empty-pane {
+  flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+  padding: 20px; color: var(--t3); font-size: var(--text-sm); text-align: center;
 }
 
-/* Dark: the mockup's deeper navy + teal radial glow, not the main app's
-   slightly lighter --bg. Tokens are scoped so the rest of the app stays
-   untouched. global.css has `html[data-theme="dark"] body { background: ...
-   !important }`, which beats plain `body.tws-root` on specificity; this selector
-   is one step stronger, with !important to win the same way. */
-html[data-theme="dark"] body.tws-root {
-  --bg: #0a0c14;
-  --card: #141827;
-  --line: rgba(255, 255, 255, 0.08);
-  --line-soft: rgba(255, 255, 255, 0.04);
-  --ink: #e2e4ec;
-  --t3: #aeb4c8;
-  --t4: #9098b0;
-  --t5: #727b94;
-  /* The text tokens it reads from the global sheet take their dark values
-     here: --text-brand light (#05664b) is 2.5:1 on this card, the dark value
-     8.4:1. */
-  --text-brand: #2ec9a0;
-  color-scheme: dark;
-  --tws-wash-1: rgba(255, 255, 255, 0.025);
-  --tws-wash-2: rgba(255, 255, 255, 0.04);
-  --tws-wash-3: rgba(255, 255, 255, 0.06);
-  --tws-wash-4: rgba(255, 255, 255, 0.1);
-  --tws-wash-5: rgba(255, 255, 255, 0.18);
-  --tws-bar: rgba(10, 12, 20, 0.82);
-  --tws-pane: rgba(10, 12, 20, 0.5);
-  --tws-sticky: rgba(10, 12, 20, 0.95);
-  --tws-status-bg: rgba(12, 15, 25, 0.96);
-  --tws-pop: #141827;
-  --tws-field-bg: rgba(0, 0, 0, 0.18);
-  --tws-shadow-pop: 0 16px 40px rgba(0, 0, 0, 0.42);
-  --tws-shadow-modal: 0 24px 60px rgba(0, 0, 0, 0.5);
-  --tws-shadow-drawer: 0 0 28px rgba(0, 0, 0, 0.4);
-  --tws-ok-ink: #66e6c3;
-  --tws-warn-ink: #ffd66f;
-  --tws-bad-ink: #ffb4b4;
-  --tws-info-ink: #aeb9ff;
-  --tws-bad: #f06060;
-  --tws-warn: #f5b731;
-  --tws-badge-bg: rgba(5, 8, 14, 0.56);
-  --tws-info-fill: #8093ff;
-  --tws-info-fill-ink: #0a0c14;
-  --tws-lab-edge: #4dd9d4;
-  --tws-lab-wash: rgba(77, 217, 212, 0.04);
-  --tws-lab-hatch: rgba(77, 217, 212, 0.05);
-  --tws-lab-fill: rgba(77, 217, 212, 0.14);
-  background:
-    radial-gradient(ellipse 80% 60% at 20% -10%, rgba(10, 142, 110, 0.08), transparent 60%),
-    radial-gradient(ellipse 60% 50% at 90% 100%, rgba(80, 104, 240, 0.06), transparent 60%),
-    #0a0c14 !important;
+/* ── The tables: a row for each time, a column for each day ── */
+.pane-body { flex: 1 1 0; display: flex; flex-direction: column; min-block-size: 0; overflow: auto; scroll-padding-block: 26px; scrollbar-width: thin; }
+/* Never shorter than its rows: a place that is too low scrolls. */
+.lect-block { flex: 1 0 auto; display: flex; flex-direction: column; }
+.block-grid { --first: 44px; flex: 1 0 auto; display: flex; flex-direction: column; min-inline-size: 0; }
+.block-grid :is(.pane-ruler, .slot-row, .week-rows) { display: grid; grid-template-columns: var(--first) repeat(5, minmax(0, 1fr)); }
+/* (Over the classes that scroll under it, with their marks and the block toggle's 7.) */
+.block-grid .pane-ruler {
+  flex: none; position: sticky; inset-block-start: 0; z-index: 8; min-block-size: 24px;
+  border-block-end: 1px solid var(--line); background: var(--card);
 }
-html body.tws-root { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: optimizeLegibility; }
-body.tws-root *,
-body.tws-root *::before,
-body.tws-root *::after { box-sizing: border-box; }
-
-/* Keyboard focus indicator — visible only when user is tabbing. */
-body.tws-root button:focus-visible,
-body.tws-root select:focus-visible,
-body.tws-root input:focus-visible,
-body.tws-root textarea:focus-visible,
-body.tws-root [tabindex]:focus-visible {
-  outline: 2px solid var(--teal);
-  outline-offset: 2px;
-  border-radius: 4px;
+.block-grid .tws-head { display: contents; }
+.block-grid .cor { position: relative; }
+.block-grid .dh {
+  position: relative; display: flex; align-items: center; min-inline-size: 0; padding-inline: 8px;
+  border-inline-start: 1px solid var(--line); color: var(--t1); font-size: var(--text-xs); font-weight: 600;
+}
+.block-grid .slot-row { flex: 1 0 28px; }
+.block-grid .slbl {
+  position: relative; padding-block-start: 5px; padding-inline-end: 7px;
+  border-block-end: 1px solid var(--line); color: var(--t3);
+  font-size: var(--text-micro); font-variant-numeric: tabular-nums; line-height: 1.5; text-align: end;
+}
+/* A group's week is one grid under the day names, so that an English class covers its rows. */
+.week-grid .week-rows { flex: 1 0 auto; grid-auto-rows: minmax(28px, auto); }
+.week-grid .slot-row { display: contents; }
+/* The labs under the lectures; under a week, the lab times to place on, in sight beside it. */
+.lab-block { flex: none; display: flex; flex-direction: column; min-block-size: 0; }
+.lab-block.week-labs { position: sticky; inset-block-end: 0; z-index: 9; background: var(--card); }
+.lab-block.week-labs:not(.collapsed) { flex: 0 1 auto; min-block-size: 92px; max-block-size: 34%; border-block-start: 1px solid var(--line-strong); }
+.lab-block.collapsed .block-grid { display: none; }
+.lab-block .lab-grid { flex: 1 1 auto; min-block-size: 0; }
+.week-labs .lab-grid { overflow: hidden auto; scrollbar-width: thin; }
+.lab-block .block-grid .slot-row { flex-basis: 26px; }
+.block-head {
+  flex: none; display: flex; align-items: center; gap: 6px; min-block-size: 26px; padding-inline: 10px 12px;
+  border-block-end: 1px solid var(--line); background: var(--surface); color: var(--t3); font-size: var(--text-xs);
+  cursor: pointer; -webkit-user-select: none; user-select: none;
+}
+.block-head:hover { background: var(--surface-2); }
+.block-head > .ic { flex: none; transition: transform .12s; }
+.lab-block.collapsed .block-head > .ic { transform: rotate(-90deg); }
+html[dir="rtl"] .lab-block.collapsed .block-head > .ic { transform: rotate(90deg); }
+.block-head .lab-tag { flex: none; color: var(--t1); font-weight: 600; }
+.block-head .note { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tws-quad[data-labs="hide"] .lab-block { display: none; }
+.tws-pane .tw-english-heading {
+  flex: none; margin: 0; padding: 4px 12px; border-block-end: 1px solid var(--line); background: var(--surface);
+  color: var(--t1); font-size: var(--text-xs); font-weight: 600;
 }
 
-/* The class or the time that has the keyboard (timetable-split-keys.js): ink
-   on the card's own colour, so it reads over every course colour and beside
-   the teal of the selected class, in both themes. A time without a suggestion
-   is not pale while the keyboard is on it, and the day names never cover it. */
-body.tws-root .tws-pane .block-grid .cell:focus-visible {
+/* One time of one day: free, or with its classes one under the other. */
+.block-grid :is(.week-slot, .cell:not(.filled)) {
+  position: relative; min-inline-size: 0;
+  border-inline-start: 1px solid var(--line); border-block-end: 1px solid var(--line);
+}
+.block-grid .week-slot { display: flex; flex-direction: column; gap: 2px; padding: 3px; }
+.block-grid .cell:not(.filled) { display: grid; place-items: center; overflow: hidden; cursor: pointer; }
+.block-grid .cell:not(.filled):hover { background: var(--surface); }
+/* The same time in the other places, while the pointer is on one. */
+.block-grid :is(.cell:not(.filled).sync-hover, .week-slot:has(> .sync-hover)) { background: var(--surface-2); }
+
+/* ── A class, in its course's hue ── */
+.block-grid .cell[data-hue="1"] { --hue: var(--c1); --hue-bg: var(--c1-bg); }
+.block-grid .cell[data-hue="2"] { --hue: var(--c2); --hue-bg: var(--c2-bg); }
+.block-grid .cell[data-hue="3"] { --hue: var(--c3); --hue-bg: var(--c3-bg); }
+.block-grid .cell[data-hue="4"] { --hue: var(--c4); --hue-bg: var(--c4-bg); }
+.block-grid .cell[data-hue="5"] { --hue: var(--c5); --hue-bg: var(--c5-bg); }
+.block-grid .cell[data-hue="6"] { --hue: var(--c6); --hue-bg: var(--c6-bg); }
+.block-grid .cell[data-hue="7"] { --hue: var(--c7); --hue-bg: var(--c7-bg); }
+.block-grid .cell[data-hue="8"] { --hue: var(--c8); --hue-bg: var(--c8-bg); }
+.block-grid .cell[data-hue="9"] { --hue: var(--c9); --hue-bg: var(--c9-bg); }
+.block-grid .cell[data-hue="10"] { --hue: var(--c10); --hue-bg: var(--c10-bg); }
+/* The name and its marks are the first line (--marks: the room of the two); what else there is to
+   say stands under them, the programmes beside the name where a place is wide. */
+.tws-pane .block-grid .cell.filled {
+  position: relative; flex: none; display: flex; flex-wrap: wrap; align-items: baseline; align-content: center; gap: 0 4px;
+  min-block-size: 22px; min-inline-size: 0; padding-block: 1px; padding-inline: 5px;
+  border-inline-start: 2.5px solid var(--hue); border-radius: var(--radius-xs); background: var(--hue-bg);
+  color: var(--t1); font-size: var(--text-xs); line-height: 1.35; cursor: grab;
+}
+.tws-pane .block-grid .cell.filled:hover { box-shadow: inset 0 0 0 1px var(--hue); }
+.tws-pane .block-grid .cell.filled:active { cursor: grabbing; }
+/* (A class of several rows is as high as they are.) */
+.tws-pane .block-grid .week-slot[data-covers*=" "] > .cell.filled { flex: 1 0 auto; align-content: flex-start; }
+.cell.locked { --marks: 15px; }
+.cell.clash { --marks: 11px; }
+.cell.locked.clash { --marks: 26px; }
+.cell .cid { order: 1; flex: 1 0 calc(100% - var(--marks, 0px) - .5px); min-inline-size: min-content; color: var(--t2); font-variant-numeric: tabular-nums; }
+.cell .cid > b { color: var(--ink); font-weight: 600; }
+html[dir="rtl"] .cell .cid { direction: ltr; unicode-bidi: isolate; text-align: right; }
+html[dir="rtl"] .tws-pane .block-grid .cell.filled { font-size: var(--text-micro); }
+/* (--tws-lock is the drawing "lock" of core/templatetags/icons.py.) */
+.tws-pane {
+  --tws-lock: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect width='18' height='11' x='3' y='11' rx='2'/%3E%3Cpath d='M7 11V7a5 5 0 0 1 10 0v4'/%3E%3C/svg%3E");
+}
+.cell.locked::before {
+  content: ''; order: 2; flex: none; position: relative; inset-block-start: 1px; inline-size: 11px; block-size: 11px; background: currentColor;
+  -webkit-mask: var(--tws-lock) center / contain no-repeat; mask: var(--tws-lock) center / contain no-repeat;
+}
+.tws-pane .block-grid .cell.locked { cursor: pointer; }
+.cell.clash::after { content: '!'; order: 3; flex: none; inline-size: 7px; text-align: center; font-weight: 700; }
+.cell.clash-critical::after { color: var(--clash); }
+.cell.clash-warn::after { color: var(--sev-warning); }
+.cell.clash-cross::after { color: var(--sev-info); }
+/* Two classes that the same students, or the same teacher, have at one time. */
+.tws-pane .block-grid .cell.filled:is(.clash-critical, .week-clash) { --hue: var(--clash); --hue-bg: var(--clash-bg); }
+.cell :is(.ctime, .cboard, .tw-pattern-label) {
+  order: 4; flex: 1 0 100%; min-inline-size: 0; margin: 0; color: var(--t2);
+  font-size: var(--text-micro); font-weight: 400; font-variant-numeric: tabular-nums; line-height: 1.35;
+}
+html[dir="rtl"] .cell .ctime { text-align: right; }
+.cell .tw-pattern-label bdi { display: inline-block; }
+/* The programmes of its students, where there is room beside the name; else under it. */
+.cell .plan-badges { order: 4; flex: 0 1 auto; min-inline-size: 0; color: var(--t3); font-size: var(--text-micro); line-height: 1.35; }
+@container tws-pane (min-width: 900px) {
+  .cell:has(> .plan-badges) > .cid { flex: 1 0 0; min-inline-size: min-content; }
+  .cell .plan-badges { order: 1; }
+}
+.cell .plan-badges.shared { color: var(--sev-info); }
+.week-labs .plan-badges { display: none; }
+/* A class of the group that is taught on another board: seen here, changed there. */
+.tws-pane .week-grid .cell.away { padding-inline: 5px; border: 1px dashed var(--hue); background: transparent; cursor: pointer; }
+/* The class that is selected. */
+.tws-pane .block-grid .cell.selected, .tws-pane .block-grid .cell.selected:hover { box-shadow: 0 0 0 2px var(--ink); }
+/* What the other panels point at. */
+.tws-pane .block-grid .cell.hl { box-shadow: 0 0 0 2px var(--royal); }
+
+/* What has the keyboard: a class or a time. */
+.tws-pane .block-grid .cell:focus-visible {
   outline: 2px solid var(--ink) !important; outline-offset: -2px !important;
   box-shadow: inset 0 0 0 4px var(--card) !important;
   opacity: 1 !important; scroll-margin-top: 26px;
 }
 
-body.tws-root .sidebar,
-body.tws-root .page-header,
-body.tws-root .page-intro,
-body.tws-root .back-to-top,
-body.tws-root .color-mesh { display: none !important; }
-body.tws-root .shell { display: block !important; }
-body.tws-root main#main-content { padding: 0 !important; height: 100vh; overflow: hidden; width: 100%; max-width: 100vw; }
-body.tws-root .content-wrap { max-width: 100%; min-width: 0; padding: 0; height: 100%; display: flex; flex-direction: column; overflow: hidden; }
-
-.tws-topbar { position: relative; z-index: 60; background: var(--tws-bar); border-bottom: 1px solid var(--line); }
-.tws-boards-bar { background: var(--tws-wash-1); border-bottom: 1px solid var(--line); }
-.tws-topbar {
-  display: flex; align-items: center; gap: 10px; padding: 5px 14px;
-  --tws-top-control-h: 25px;
-  min-height: 44px; overflow: visible;
+/* ── Moving a class: what each time is worth for it ── */
+.assist-active .cell.filled:not(.selected):not(.assist-clean, .assist-risky, .assist-avoid) { opacity: .5; }
+.block-grid :is(.cell:not(.filled).assist-clean, .week-slot:has(> .assist-clean)) { background: var(--sev-ok-bg); }
+.block-grid :is(.cell:not(.filled).assist-risky, .week-slot:has(> .assist-risky)) { background: var(--sev-warning-bg); }
+.block-grid :is(.cell:not(.filled).assist-avoid, .week-slot:has(> .assist-avoid)) { background: var(--sev-critical-bg); }
+.assist-active .cell:is(.assist-risky, .assist-avoid, .assist-clean).filled:not(.selected) { opacity: .75; }
+.slot-assist-badge { position: absolute; inset: 0; display: grid; place-items: center; padding: 0 3px; font-size: var(--text-micro); font-weight: 600; line-height: 1.2; text-align: center; pointer-events: none; }
+.assist-clean > .slot-assist-badge { color: var(--sev-ok); }
+.assist-risky > .slot-assist-badge { color: var(--sev-warning); }
+.assist-avoid > .slot-assist-badge { color: var(--sev-critical); }
+.block-grid .cell.assist-create { cursor: copy; }
+.block-grid .cell.assist-best { box-shadow: inset 0 0 0 1.5px var(--teal); }
+/* (Its worth is still counted.) */
+.block-grid .cell:not(.filled).assist-loading {
+  background: var(--sev-info-bg) linear-gradient(90deg, transparent, var(--card), transparent) no-repeat -60% 0 / 50% 100%;
+  animation: tws-counting 1.2s linear infinite;
 }
-.tws-title-block {
-  flex: 0 1 210px; min-width: 160px; display: flex; align-items: baseline; gap: 8px;
-  overflow: hidden;
+.assist-loading > .slot-assist-badge { color: var(--sev-info); }
+@keyframes tws-counting { to { background-position: 160% 0; } }
+/* The time that is tried: one more press moves the class there. */
+.block-grid .cell.assist-preview { box-shadow: inset 0 0 0 2px var(--ink); }
+.assist-preview > .slot-assist-badge { visibility: hidden; }
+.cell.assist-preview::after {
+  content: 'Confirm'; position: absolute; inset: 0; z-index: 4; display: grid; place-items: center; inline-size: auto;
+  color: var(--ink); font-size: var(--text-micro); font-weight: 600; pointer-events: none;
 }
-.tws-topbar h1 { font-family: var(--font-body), serif; font-size: 16px; font-weight: 400; margin: 0; letter-spacing: 0; white-space: nowrap; flex-shrink: 0; }
-.tws-topbar .sub { display: none; color: var(--t3); font-size: var(--text-micro); font-variant-numeric: tabular-nums; white-space: nowrap; max-width: 260px; overflow: hidden; text-overflow: ellipsis; flex: 1 1 auto; min-width: 0; }
-.tws-topbar .sp { flex: 1; min-width: 8px; }
-.pane-hd .sp { flex: 1; }   /* pane-header spacer (was inline style="flex:1" x16) */
-.tws-metrics { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; min-width: 0; overflow: hidden; }
-html body.tws-root .tws-topbar .metric { display: inline-flex !important; gap: 5px !important; font-variant-numeric: tabular-nums; font-size: var(--text-micro) !important; color: var(--t4) !important; white-space: nowrap !important; flex-shrink: 0 !important; border: 0 !important; background: transparent !important; padding: 0 !important; border-radius: 0 !important; box-shadow: none !important; height: auto !important; }
-html body.tws-root .tws-topbar .metric::before { display: none !important; }
-html body.tws-root .tws-topbar .metric:hover { background: transparent !important; box-shadow: none !important; transform: none !important; }
-.tws-topbar .metric b { color: var(--ink); font-weight: 700; font-size: var(--text-xs); }
-.tws-topbar .metric b.warn { color: var(--tws-bad); }
-html body.tws-root .tws-topbar .metric:nth-child(1),
-html body.tws-root .tws-topbar .metric:nth-child(2),
-html body.tws-root .tws-topbar .metric:nth-child(4) { display: none !important; }
-html body.tws-root .tws-topbar .metric:nth-child(3) { color: var(--t3) !important; }
-.tws-command-group { flex: 0 0 auto; display: flex; align-items: center; justify-content: flex-start; gap: 8px; min-width: 0; margin-inline-start: 0; }
-.tws-command-group .tws-select {
-  width: 150px; min-width: 150px; max-width: 150px;
-  overflow: hidden; text-overflow: ellipsis;
-}
-.tws-command-group .tws-layout-picker,
-.tws-command-group .tws-view,
-.tws-command-group .tws-more { flex: 0 0 auto; }
-.tws-command-group .tws-searchbox {
-  flex: 0 1 220px; width: clamp(160px, 18vw, 240px);
-  min-width: 150px; max-width: 240px;
-}
-.tws-command-group .tws-view-menu {
-  inset-inline-start: auto; inset-inline-end: 0;
-  width: min(480px, calc(100vw - 24px));
-}
-.tws-topbar .tws-btn,
-.tws-topbar .tws-select,
-.tws-topbar .tws-layout-trigger,
-.tws-topbar .tws-searchbox {
-  height: var(--tws-top-control-h);
-  min-height: var(--tws-top-control-h);
-  box-sizing: border-box;
-}
-.tws-topbar .tws-btn {
-  flex-shrink: 0; white-space: nowrap;
-  display: inline-flex; align-items: center; justify-content: center;
-  padding-top: 0; padding-bottom: 0; line-height: 1;
-}
-.tws-topbar .tws-select {
-  flex-shrink: 0; max-width: 220px;
-  padding-top: 0; padding-bottom: 0; line-height: var(--tws-top-control-h);
-}
-.tws-topbar .tws-layout-trigger { padding-top: 0; padding-bottom: 0; line-height: 1; }
-.tws-more { position: relative; flex-shrink: 0; }
-.tws-more > summary {
-  list-style: none; display: inline-flex; align-items: center; gap: 6px;
-}
-.tws-more > summary::-webkit-details-marker { display: none; }
-.tws-more > summary::after { content: '▾'; color: var(--t4); font-size: var(--text-micro); }
-.tws-more[open] > summary { border-color: var(--teal); color: var(--text-brand); }
-.tws-more:not([open]) > .tws-more-menu { display: none; }
-.tws-more-menu {
-  position: absolute; inset-inline-end: 0; top: calc(100% + 8px); z-index: 400;
-  display: grid; grid-template-columns: 1fr; gap: 6px;
-  min-width: 228px; padding: 10px; border: 1px solid var(--line);
-  border-radius: 10px; background: var(--tws-pop);
-  box-shadow: var(--tws-shadow-pop);
-}
-.tws-more-menu .tws-btn,
-.tws-more-menu .tws-split-action { width: 100%; justify-content: center; }
-.tws-more-menu .tws-split-action { display: inline-flex; }
-.tws-more-menu #twsOptimise { flex: 1; }
-.tws-more-menu #twsOptimiseMenu { flex: 0 0 32px; }
-
-.tws-select, .tws-btn {
-  border: 1px solid var(--control-edge); background: var(--btn-neutral-bg); color: var(--btn-neutral-text);
-  padding: 6px 12px; border-radius: 6px; font-size: 12px; font-weight: 500;
-  font-family: inherit; cursor: pointer; line-height: 1.3;
-}
-.tws-select { padding-inline-end: 26px; min-width: 180px; }
-.tws-btn:hover { border-color: var(--teal); color: var(--text-brand); }
-.tws-btn.primary { background: var(--btn-primary-bg); border-color: var(--btn-primary-bg); color: var(--btn-primary-ink); font-weight: 700; }
-.tws-btn.primary:hover { background: var(--btn-primary-hover); border-color: var(--btn-primary-hover); color: var(--btn-primary-ink); }
-.tws-btn[disabled] { opacity: 0.4; cursor: not-allowed; }
-.tws-searchbox {
-  display: inline-flex; align-items: center; gap: 6px;
-  min-width: 220px; max-width: 320px; flex: 1 1 240px;
-  border: 1px solid var(--control-edge); border-radius: 8px;
-  background: var(--tws-wash-2); padding: 4px 8px;
-}
-.tws-topbar .tws-searchbox { padding-top: 0; padding-bottom: 0; }
-.tws-searchbox span {
-  font-variant-numeric: tabular-nums;
-  font-size: var(--text-micro); color: var(--t4);
- font-weight: 700;
-}
-.tws-searchbox input {
-  min-width: 0; width: 100%; border: 0; outline: 0;
-  background: transparent; color: var(--ink);
-  font-family: inherit; font-size: 12px; font-weight: 600; line-height: 1.3;
-}
-.tws-searchbox input::placeholder { color: var(--t4); }
-
-.tws-boards-bar { display: flex; align-items: center; gap: 8px; padding: 4px 12px; flex-wrap: nowrap; }
-.tws-boards-bar .lbl { display: none; font-variant-numeric: tabular-nums; font-size: var(--text-micro); color: var(--t4); font-weight: 700; }
-.tws-slot-grid { display: flex; gap: 6px; flex-wrap: nowrap; flex: 0 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; }
-.tws-slot-grid::-webkit-scrollbar { display: none; }
-.tws-bslot { display: inline-flex; align-items: stretch; border: 1px solid var(--control-edge); border-radius: 8px; overflow: hidden; background: var(--card); }
-.tws-bslot .pos {
-  min-width: 26px; justify-content: center;
-  padding: 5px 7px; background: var(--tws-wash-2); color: var(--t3);
-  font-variant-numeric: tabular-nums; font-size: var(--text-micro); font-weight: 700;
- display: flex; align-items: center; border-inline-end: 1px solid var(--line);
-}
-.tws-bslot .pos::before {
-  content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--dot, var(--teal)); margin-inline-end: 5px;
-}
-.tws-bslot.t0 .pos::before { background: var(--tws-c-t0); }
-.tws-bslot.t1 .pos::before { background: var(--tws-c-t1); }
-.tws-bslot.t2 .pos::before { background: var(--tws-c-t2); }
-.tws-bslot.t3 .pos::before { background: var(--tws-c-t3); }
-.tws-bslot.t4 .pos::before { background: var(--tws-c-t4, #A278E6); }
-.tws-bslot.t5 .pos::before { background: var(--tws-c-t5, #5EC8D9); }
-.tws-bslot.t6 .pos::before { background: var(--tws-c-t6, #E67E4A); }
-.tws-bslot.t7 .pos::before { background: var(--tws-c-t7, #83D66F); }
-.tws-bslot.t8 .pos::before { background: var(--tws-c-t8, #D96FB5); }
-.tws-bslot.t9 .pos::before { background: var(--tws-c-t9, #7AC6D9); }
-.tws-bslot.t10 .pos::before { background: var(--tws-c-t10, #D9B86F); }
-.tws-bslot.t11 .pos::before { background: var(--tws-c-t11, #9B7AD9); }
-.tws-bslot.t12 .pos::before { background: var(--tws-c-t12, #6FD98E); }
-.tws-bslot.t13 .pos::before { background: var(--tws-c-t13, #D96F6F); }
-.tws-bslot.t14 .pos::before { background: var(--tws-c-t14, #6F9BD9); }
-.tws-bslot.t15 .pos::before { background: var(--tws-c-t15, #D9CE6F); }
-.tws-bslot.off { opacity: 0.4; }
-.tws-bslot select {
-  appearance: none; -webkit-appearance: none; border: 0; background: transparent; color: var(--ink);
-  width: 92px; padding: 5px 8px; padding-inline-end: 20px; font-variant-numeric: tabular-nums;
-  font-size: var(--text-xs); font-weight: 600; cursor: pointer; outline: 0;
-}
-.tws-bslot .seg { position: relative; display: flex; align-items: center; }
-.tws-bslot .seg::after { content: '▾'; position: absolute; inset-inline-end: 6px; top: 50%; transform: translateY(-50%); font-size: var(--text-micro); color: var(--t4); pointer-events: none; }
-.tws-bslot .off-toggle {
-  width: 24px; padding: 0; background: var(--tws-wash-1); border: 0; border-inline-start: 1px solid var(--line);
-  color: var(--t4); cursor: pointer; font-variant-numeric: tabular-nums; font-size: 12px;
-}
-.tws-bslot .off-toggle:hover { color: var(--tws-bad); }
-.tws-bslot.off .off-toggle { color: var(--text-brand); }
-.tws-presets { position: relative; display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
-.tws-preset { padding: 4px 10px; border: 1px solid var(--control-edge); border-radius: 999px; background: var(--card); color: var(--t3); font-family: inherit; font-size: var(--text-xs); cursor: pointer; }
-.tws-preset:hover { border-color: var(--teal); color: var(--text-brand); }
-.tws-presets > summary {
-  list-style: none; display: inline-flex; align-items: center; gap: 5px;
-  padding: 4px 10px; border: 1px solid var(--control-edge); border-radius: 999px;
-  background: var(--card); color: var(--t3); cursor: pointer; font-size: var(--text-xs);
-}
-.tws-presets > summary::-webkit-details-marker { display: none; }
-.tws-presets > summary::after { content: '▾'; color: var(--t4); font-size: var(--text-micro); }
-.tws-presets[open] > summary { border-color: var(--teal); color: var(--text-brand); }
-.tws-presets:not([open]) > .tws-presets-menu { display: none; }
-.tws-presets-menu {
-  position: absolute; inset-inline-end: 0; top: calc(100% + 6px); z-index: 180;
-  display: grid; gap: 6px; min-width: 160px; padding: 8px;
-  border: 1px solid var(--line); border-radius: 9px; background: var(--tws-pop);
-  box-shadow: var(--tws-shadow-pop);
-}
-.tws-presets-menu .tws-preset { width: 100%; border-radius: 6px; white-space: nowrap; text-align: start; }
-
-/* 2D matrix layout picker — trigger chip + hover-preview matrix popover.
-   Replaces the old enum-style layout-switch. Any grid from 1×1 up to
-   the viewport-fit max is selectable. */
-.tws-layout-picker { position: relative; display: inline-flex; }
-.tws-layout-trigger {
-  display: inline-flex; align-items: center; gap: 6px;
-  background: var(--tws-wash-2); border: 1px solid var(--control-edge);
-  color: var(--ink); padding: 5px 10px; border-radius: 8px;
-  font-variant-numeric: tabular-nums;
-  font-size: var(--text-xs); font-weight: 700; cursor: pointer;
-}
-.tws-layout-trigger:hover { border-color: var(--teal); }
-.tws-layout-trigger .glyph { font-size: 13px; line-height: 1; }
-.tws-layout-trigger .caret { font-size: var(--text-micro); color: var(--t4); }
-.tws-layout-dropdown {
-  position: absolute; top: calc(100% + 4px); inset-inline-start: 0;
-  background: var(--card, #141827); border: 1px solid var(--line);
-  border-radius: 10px; box-shadow: var(--tws-shadow-pop);
-  padding: 10px; z-index: 100; min-width: 180px;
-}
-.tws-layout-dropdown[hidden] { display: none; }
-.tws-layout-matrix {
-  display: grid; grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(4, 1fr);
-  gap: 3px; width: 140px; height: 140px;
-}
-.tws-layout-cell {
-  background: var(--tws-wash-2); border: 1px solid var(--control-edge);
-  border-radius: 3px; cursor: pointer; transition: background 0.1s, border-color 0.1s;
-}
-.tws-layout-cell.hover { background: var(--teal); border-color: var(--teal); }
-.tws-layout-cell.disabled { opacity: 0.25; cursor: not-allowed; background: var(--tws-wash-1); }
-.tws-layout-cell.disabled.hover { background: var(--tws-wash-1); border-color: var(--line); }
-.tws-layout-caption {
-  margin-top: 8px; font-variant-numeric: tabular-nums;
-  font-size: var(--text-xs); color: var(--t3); text-align: center; font-weight: 700;
-  min-height: 15px;
-}
-.tws-layout-caption .warn { color: var(--tws-bad); }
-.tws-sync-toggle { display: inline-flex; gap: 4px; background: var(--tws-wash-2); padding: 2px; border-radius: 8px; border: 1px solid var(--control-edge); }
-.tws-sync-toggle .tg { padding: 4px 8px; font-size: var(--text-xs); color: var(--t3); border-radius: 6px; cursor: pointer; font-variant-numeric: tabular-nums; letter-spacing: 0.01em; -webkit-user-select: none; user-select: none; }
-.tws-sync-toggle .tg.on { background: var(--btn-primary-bg); color: var(--btn-primary-ink); font-weight: 700; }
-.tws-sync-toggle .tg:hover { color: var(--ink); }
-.tws-plan-lens {
-  display: inline-flex; align-items: center; gap: 4px; min-width: 0;
-  border: 1px solid rgba(80,104,240,.2); border-radius: 8px;
-  background: rgba(80,104,240,.045); padding: 2px; flex-wrap: wrap;
-}
-.tws-plan-chip {
-  border: 0; border-radius: 6px; padding: 4px 8px;
-  background: transparent; color: var(--t3); cursor: pointer;
-  font-variant-numeric: tabular-nums; font-size: var(--text-micro);
-  font-weight: 700; letter-spacing: .02em;
-}
-.tws-plan-chip:hover { color: var(--ink); background: var(--tws-wash-2); }
-.tws-plan-chip.on { background: var(--tws-info-fill); color: var(--tws-info-fill-ink); }
-.tws-view { position: relative; flex: 0 0 auto; }
-.tws-view > summary {
-  list-style: none; display: inline-flex; align-items: center; gap: 6px;
-}
-.tws-view > summary::-webkit-details-marker { display: none; }
-.tws-view > summary::after { content: '▾'; color: var(--t4); font-size: var(--text-micro); }
-.tws-view[open] > summary { border-color: var(--teal); color: var(--text-brand); }
-.tws-view:not([open]) > .tws-view-menu { display: none; }
-.tws-view-menu {
-  position: absolute; inset-inline-start: 0; top: calc(100% + 6px); z-index: 220;
-  width: min(520px, calc(100vw - 24px)); padding: 10px;
-  display: grid; gap: 8px; border: 1px solid var(--line); border-radius: 10px;
-  background: var(--tws-pop); box-shadow: var(--tws-shadow-pop);
-}
-.tws-view-menu .menu-label {
-  font: 700 var(--text-micro)/1 var(--font-body);
-  color: var(--t4);
-}
-.tws-view-menu .menu-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.tws-view-menu #twsLabToggle,
-.tws-view-menu #twsSyncToggle { margin-inline-start: 0 !important; }
-
-/* Layout: left sidebar, centre quad, right inspector */
-.tws-body {
-  flex: 1; display: grid; grid-template-columns: 0px 1fr 0px; gap: 0;
-  min-height: 0; min-width: 0; transition: grid-template-columns 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-.tws-body.rp-open { grid-template-columns: 0px 1fr 300px; }
-.tws-body.sb-open { grid-template-columns: 240px 1fr 0px; }
-.tws-body.sb-open.rp-open { grid-template-columns: 240px 1fr 300px; }
-
-.tws-quad {
-  display: grid;
-  /* Data-driven C×R grid — JS sets --tws-cols / --tws-rows on this element
-     via the matrix picker. Any shape from 1×1 up to the viewport-fit max
-     works; JS also toggles [hidden] on the extra panes beyond cols×rows. */
-  grid-template-columns: repeat(var(--tws-cols, 2), 1fr);
-  grid-template-rows: repeat(var(--tws-rows, 2), 1fr);
-  gap: 6px; padding: 6px; min-height: 0; min-width: 0;
-  /* Transparent so the body's radial gradient shows through */
-  background: transparent;
-  grid-column: 2;  /* always the middle of .tws-body's 3-col track */
-}
-.tws-sidebar { grid-column: 1; }
-.tws-rpanel { grid-column: 3; }
-.tws-pane[hidden] { display: none !important; }
-
-.tws-pane {
-  position: relative; border: 1px solid var(--line); border-radius: 10px;
-  /* Mockup's semi-transparent pane surface lets the body radial glow
-     bleed through slightly instead of flattening every pane. */
-  background: var(--tws-pane);
-  overflow: hidden; min-height: 0; min-width: 0;
-  display: flex; flex-direction: column;
-}
-.tws-pane.t0 { border-top: 2px solid var(--tws-c-t0); }
-.tws-pane.t1 { border-top: 2px solid var(--tws-c-t1); }
-.tws-pane.t2 { border-top: 2px solid var(--tws-c-t2); }
-.tws-pane.t3 { border-top: 2px solid var(--tws-c-t3); }
-.tws-pane.t4 { border-top: 2px solid var(--tws-c-t4, #A278E6); }
-.tws-pane.t5 { border-top: 2px solid var(--tws-c-t5, #5EC8D9); }
-.tws-pane.t6 { border-top: 2px solid var(--tws-c-t6, #E67E4A); }
-.tws-pane.t7 { border-top: 2px solid var(--tws-c-t7, #83D66F); }
-.tws-pane.t8 { border-top: 2px solid var(--tws-c-t8, #D96FB5); }
-.tws-pane.t9 { border-top: 2px solid var(--tws-c-t9, #7AC6D9); }
-.tws-pane.t10 { border-top: 2px solid var(--tws-c-t10, #D9B86F); }
-.tws-pane.t11 { border-top: 2px solid var(--tws-c-t11, #9B7AD9); }
-.tws-pane.t12 { border-top: 2px solid var(--tws-c-t12, #6FD98E); }
-.tws-pane.t13 { border-top: 2px solid var(--tws-c-t13, #D96F6F); }
-.tws-pane.t14 { border-top: 2px solid var(--tws-c-t14, #6F9BD9); }
-.tws-pane.t15 { border-top: 2px solid var(--tws-c-t15, #D9CE6F); }
-.tws-pane.t4 .pane-hd .term-pick::before { background: var(--tws-c-t4, #A278E6); }
-.tws-pane.t5 .pane-hd .term-pick::before { background: var(--tws-c-t5, #5EC8D9); }
-.tws-pane.t6 .pane-hd .term-pick::before { background: var(--tws-c-t6, #E67E4A); }
-.tws-pane.t7 .pane-hd .term-pick::before { background: var(--tws-c-t7, #83D66F); }
-.tws-pane.t8 .pane-hd .term-pick::before { background: var(--tws-c-t8, #D96FB5); }
-.tws-pane.t9 .pane-hd .term-pick::before { background: var(--tws-c-t9, #7AC6D9); }
-.tws-pane.t10 .pane-hd .term-pick::before { background: var(--tws-c-t10, #D9B86F); }
-.tws-pane.t11 .pane-hd .term-pick::before { background: var(--tws-c-t11, #9B7AD9); }
-.tws-pane.t12 .pane-hd .term-pick::before { background: var(--tws-c-t12, #6FD98E); }
-.tws-pane.t13 .pane-hd .term-pick::before { background: var(--tws-c-t13, #D96F6F); }
-.tws-pane.t14 .pane-hd .term-pick::before { background: var(--tws-c-t14, #6F9BD9); }
-.tws-pane.t15 .pane-hd .term-pick::before { background: var(--tws-c-t15, #D9CE6F); }
-.tws-pane .pane-hd {
-  display: flex; align-items: center; gap: 7px; padding: 4px 8px; border-bottom: 1px solid var(--line);
-  background: var(--tws-wash-1); font-variant-numeric: tabular-nums;
-  font-size: var(--text-micro); color: var(--t3); flex-shrink: 0; min-height: 34px; flex-wrap: nowrap;
-  overflow: hidden;
-}
-/* Mockup term-pick pill — rounded chip with colored dot + text + caret */
-.tws-pane .pane-hd .term-pick {
-  display: inline-flex; align-items: center; gap: 4px;
-  padding: 3px 8px; background: var(--tws-wash-3);
-  border-radius: 999px; border: 1px solid var(--line);
-  font-variant-numeric: tabular-nums;
-  font-size: var(--text-xs); font-weight: 700; color: var(--ink);
-  cursor: pointer; flex-shrink: 0;
-}
-.tws-pane .pane-hd .term-pick::before {
-  content: ''; width: 7px; height: 7px; border-radius: 50%;
-  background: var(--dot, var(--teal)); flex-shrink: 0;
-}
-.tws-pane.t0 .pane-hd .term-pick::before { background: var(--tws-c-t0); }
-.tws-pane.t1 .pane-hd .term-pick::before { background: var(--tws-c-t1); }
-.tws-pane.t2 .pane-hd .term-pick::before { background: var(--tws-c-t2); }
-.tws-pane.t3 .pane-hd .term-pick::before { background: var(--tws-c-t3); }
-.tws-pane .pane-hd .term-pick .caret { font-size: var(--text-micro); color: var(--t3); margin-inline-start: 2px; }
-.tws-pane .pane-hd .gtabs {
-  display: inline-flex; gap: 2px; background: var(--tws-wash-2);
-  border: 1px solid var(--line); border-radius: 8px; padding: 2px;
-  flex: 1 1 auto; min-width: 0; overflow-x: auto; overflow-y: hidden;
-  scrollbar-width: none;
-}
-.tws-pane .pane-hd .gtabs::-webkit-scrollbar { display: none; }
-.tws-pane .pane-hd .gtab {
-  padding: 2px 7px; font-variant-numeric: tabular-nums;
-  font-size: var(--text-xs); font-weight: 700; color: var(--t3); cursor: pointer; border-radius: 4px;
-  display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto;
-}
-.tws-pane .pane-hd .gtab:hover { color: var(--ink); }
-.tws-pane .pane-hd .gtab.on { background: var(--btn-primary-bg); color: var(--btn-primary-ink); }
-.tws-pane .pane-hd .gtab .cx { font-size: var(--text-micro); font-weight: 500; }
-.tws-pane .pane-hd .gtab .clash-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--tws-c-critical); box-shadow: 0 0 6px var(--tws-c-critical); }
-/* IMPORTANT: global.css defines a .kpi class for dashboard tiles with
-   border + padding + gradient bg. Null it out here with !important so
-   our inline chips render as plain text like the mockup. */
-.tws-pane .pane-hd .kpi {
-  font-variant-numeric: tabular-nums; font-size: var(--text-micro); color: var(--t4);
-  border: 0 !important; background: transparent !important;
-  padding: 0 !important; border-radius: 0 !important;
-  display: inline-flex; gap: 4px; align-items: center;
-}
-.tws-pane .pane-hd .kpi b { color: var(--ink); font-weight: 700; font-size: var(--text-xs); }
-.tws-pane .pane-hd .kpi b.warn { color: var(--tws-bad); }
-.tws-pane .pane-hd .kpi.clean b { color: var(--text-brand); }
-/* Group KPIs together, pushed to the end, then the icons block */
-.tws-pane .pane-hd .kpis { display: inline-flex; gap: 6px; align-items: center; margin-inline-start: 0; flex: 0 0 auto; }
-/* Mockup icons: borderless, hover-lift — no default browser button border */
-.tws-pane .pane-hd .icons { display: inline-flex; gap: 4px; }
-.tws-pane .pane-hd .icons button {
-  border: 0 !important; background: transparent !important; color: var(--t3);
-  cursor: pointer; padding: 2px 5px; border-radius: 4px;
-  font-size: 14px; font-family: inherit; line-height: 1;
-  box-shadow: none !important;
-}
-.tws-pane .pane-hd .icons button:hover { background: var(--tws-wash-3) !important; color: var(--ink); }
-.tws-pane .pane-hd .icons button.active { background: color-mix(in srgb, var(--teal) 14%, transparent) !important; color: var(--text-brand); }
-
-.tws-pane .pane-body {
-  flex: 1; display: flex; flex-direction: column; gap: 4px; padding: 5px 8px 4px;
-  min-height: 0; overflow: auto; scrollbar-width: thin;
-}
-/* The block is never shorter than its tables (rows stretch to fill spare room);
-   when the pane is too short the pane scrolls, instead of the rows drawing
-   over the labs block below. */
-.tws-pane .lect-block {
-  flex: 1 0 auto; display: flex; flex-direction: column; min-height: 150px;
-}
-.tws-pane .lab-block {
-  flex: 0 1 28%; display: flex; flex-direction: column; min-height: 92px; max-height: 34%;
-  border-top: 1px solid var(--line); padding-top: 4px; margin-top: 4px;
-}
-.tws-pane .lab-block.collapsed { flex: 0 0 auto; }
-.tws-pane .lab-block.collapsed .block-grid { display: none; }
-.tws-pane .block-head {
-  display: flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums;
-  font-size: var(--text-micro); color: var(--t4);
-  font-weight: 700; margin-bottom: 2px; padding-inline-start: 2px; cursor: pointer; -webkit-user-select: none; user-select: none;
-}
-.tws-pane .block-head .lab-tag { color: var(--tws-lab-edge); }
-.tws-pane .block-head .caret { font-size: var(--text-micro); transition: transform 0.15s; }
-.tws-pane .lab-block.collapsed .caret { transform: rotate(-90deg); }
-.tws-pane .block-head .spacer { flex: 1; }
-.tws-pane .block-head .note {
-  font-size: var(--text-micro); color: var(--t4); font-weight: 400; letter-spacing: 0; text-transform: none;
-  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+html[dir="rtl"] .cell.assist-preview::after { content: 'تأكيد'; }
+/* Where the class that is dragged would fall. */
+.block-grid :is(.cell:not(.filled).drop-valid, .week-slot:has(> .drop-valid)) { box-shadow: inset 0 0 0 2px var(--teal); background: var(--sev-ok-bg); }
+.block-grid :is(.cell:not(.filled).drop-warning, .week-slot:has(> .drop-warning)) { box-shadow: inset 0 0 0 2px var(--dot-warning); background: var(--sev-warning-bg); }
+.block-grid :is(.cell:not(.filled).drop-critical, .week-slot:has(> .drop-critical)) { box-shadow: inset 0 0 0 2px var(--dot-critical); background: var(--sev-critical-bg); }
+/* From the keyboard: the row the class would take inside a longer one, over that class. */
+.week-grid .carry-row {
+  z-index: 1; margin: 5px; border: 2px solid var(--ink); border-radius: var(--radius-xs); outline: 1px solid var(--card);
+  background: color-mix(in srgb, var(--card) 55%, transparent); pointer-events: none; scroll-margin-top: 26px;
 }
 
-/* Mockup orientation: slots as rows (Y), days as columns (X).
-   Container is a vertical flex; inside it one ruler row (corner +
-   5 day headers) + N slot rows (slot label + 5 day cells). */
-.tws-pane .block-grid {
-  flex: 1 1 auto; display: flex; flex-direction: column;
-  gap: 2px; min-height: 0; min-width: 0; width: 100%;
-}
-.tws-pane .lab-block .block-grid {
-  overflow-y: auto; overflow-x: hidden; padding-inline-end: 2px;
-}
-.tws-pane .block-grid .pane-ruler,
-.tws-pane .block-grid .slot-row { width: 100%; }
-.tws-pane .block-grid .pane-ruler {
-  display: grid; grid-template-columns: 28px repeat(5, 1fr); gap: 2px;
-  flex-shrink: 0; padding: 2px 0;
-  /* sticks to the pane's top edge, over the pane body's own top padding and over
-     the marks of the classes scrolled under it (the block toggle's 7) */
-  position: sticky; top: -5px; z-index: 8; background: var(--tws-sticky);
-}
-.tws-pane .block-grid .pane-ruler .cor {
-  font-variant-numeric: tabular-nums; font-size: var(--text-micro); color: var(--t4);
-  display: flex; align-items: center; justify-content: center;
-}
-.tws-pane .block-grid .pane-ruler .dh {
-  font-variant-numeric: tabular-nums; font-size: var(--text-xs); color: var(--t3);
- font-weight: 700;
-  display: flex; align-items: center; justify-content: center;
-}
-.tws-pane .block-grid .slot-row {
-  display: grid; grid-template-columns: 28px repeat(5, 1fr); gap: 2px;
-  flex: 1 1 0; min-height: 0;
-}
-.tws-pane .block-grid .slot-row .slbl {
-  font-variant-numeric: tabular-nums; font-size: var(--text-micro); color: var(--t4);
-  display: flex; align-items: center; justify-content: center;
-  background: var(--tws-wash-1); border-radius: 3px; font-weight: 600;
-}
-.tws-pane .lect-block .block-grid .slot-row { min-height: 28px; }
-.tws-pane .block-grid.lab-grid .slot-row { flex: 1 0 23px; min-height: 23px; }
-.tws-pane .block-grid .cell {
-  background: var(--tws-wash-1); border-radius: 3px; position: relative;
-  display: flex; align-items: center; justify-content: center; padding: 2px 4px;
-  min-height: 0; min-width: 0; overflow: hidden; cursor: pointer;
-}
-.tws-pane .block-grid .cell:hover { background: var(--tws-wash-3); }
-.tws-pane .block-grid .cell.drop-valid { outline: 2px solid var(--teal); outline-offset: -2px; background: color-mix(in srgb, var(--teal) 14%, transparent); }
-.tws-pane .block-grid .cell.drop-warning { outline: 2px solid var(--tws-warn); outline-offset: -2px; background: rgba(245,183,49,0.18); }
-.tws-pane .block-grid .cell.drop-critical { outline: 2px solid var(--tws-bad); outline-offset: -2px; background: rgba(240,96,96,0.18); }
-.tws-pane.assist-active .block-grid .cell { transition: box-shadow .16s ease, outline-color .16s ease, background .16s ease; }
-.tws-pane.assist-active .block-grid .cell:not(.assist-clean):not(.assist-risky):not(.assist-avoid):not(.assist-loading) { opacity: .38; }
-.tws-pane .block-grid .cell.assist-clean {
-  outline: 1px solid rgba(46,201,160,.72); outline-offset: -2px;
-  box-shadow: inset 0 0 0 999px rgba(46,201,160,.08), 0 0 10px rgba(46,201,160,.16);
-}
-.tws-pane .block-grid .cell.assist-create {
-  cursor: copy;
-}
-.tws-pane .block-grid .cell.assist-risky {
-  outline: 1px solid rgba(245,183,49,.78); outline-offset: -2px;
-  box-shadow: inset 0 0 0 999px rgba(245,183,49,.09), 0 0 10px rgba(245,183,49,.18);
-}
-.tws-pane .block-grid .cell.assist-avoid {
-  outline: 1px solid rgba(240,96,96,.78); outline-offset: -2px;
-  box-shadow: inset 0 0 0 999px rgba(240,96,96,.10), 0 0 10px rgba(240,96,96,.18);
-}
-.tws-pane .block-grid .cell.assist-loading {
-  outline: 1px solid rgba(134,163,255,.76); outline-offset: -2px;
-  box-shadow: inset 0 0 0 999px rgba(134,163,255,.08), 0 0 12px rgba(134,163,255,.2);
-}
-.tws-pane .block-grid .cell.assist-loading::before {
-  content: ''; position: absolute; inset: 2px; border-radius: 3px;
-  background: linear-gradient(90deg, transparent, rgba(255,255,255,.14), transparent);
-  transform: translateX(-110%); animation: tws-assist-loading-sweep 1.1s linear infinite;
-  pointer-events: none; z-index: 2;
-}
-@keyframes tws-assist-loading-sweep {
-  to { transform: translateX(110%); }
-}
-.tws-pane .block-grid .cell.assist-best {
-  outline: 2px solid var(--teal); outline-offset: -2px;
-  box-shadow: inset 0 0 0 999px rgba(46,201,160,.14), 0 0 0 1px rgba(46,201,160,.55), 0 0 18px rgba(46,201,160,.5);
-}
-.tws-pane .block-grid .cell.assist-best::before {
-  content: ''; position: absolute; inset: 2px; border-radius: 3px;
-  border: 1px solid rgba(255,255,255,.45); pointer-events: none;
-}
-/* The time that is tried says "Confirm" in place of its mark, not over it. */
-.tws-pane .block-grid .cell.assist-preview .slot-assist-badge { visibility: hidden; }
-.tws-pane .block-grid .cell.assist-preview {
-  outline: 2px solid var(--ink); outline-offset: -2px;
-  box-shadow: inset 0 0 0 999px var(--tws-wash-3), 0 0 0 2px rgba(46,201,160,.42), 0 0 18px rgba(46,201,160,.55);
-}
-.tws-pane .block-grid .cell.assist-preview::after {
-  content: 'Confirm';
-  position: absolute; inset-inline: 4px; top: 50%; transform: translateY(-50%);
-  color: var(--ink); font-variant-numeric: tabular-nums;
-  font-size: var(--text-micro); font-weight: 700; letter-spacing: 0; text-align: center;
-  text-shadow: 0 0 3px var(--tws-pop), 0 0 3px var(--tws-pop); z-index: 4; pointer-events: none;
-}
-.tws-pane .block-grid .cell .slot-assist-badge {
-  position: absolute; inset-inline-start: 50%; transform: translateX(-50%);
-  font-variant-numeric: tabular-nums; letter-spacing: 0;
-  line-height: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  pointer-events: none; z-index: 3; text-shadow: 0 1px 0 rgba(0,0,0,.45);
-}
-.tws-pane .block-grid .cell .slot-assist-badge {
-  top: 50%; max-width: calc(100% - 8px); transform: translate(-50%, -50%);
-  color: #fff; font-size: var(--text-micro); font-weight: 700;
-  padding: 2px 5px; border-radius: 999px; border: 1px solid rgba(255,255,255,.18);
-  background: rgba(5,8,14,.56);
-}
-.tws-pane .block-grid .cell:not(.filled) .slot-assist-badge {
-  background: var(--tws-badge-bg); border-color: var(--tws-wash-4);
-}
-.tws-pane .block-grid .cell:not(.filled) .slot-assist-badge { color: var(--ink); text-shadow: none; }
-.tws-pane .block-grid .cell:not(.filled).assist-avoid .slot-assist-badge { color: var(--tws-bad-ink); }
-.tws-pane .block-grid .cell:not(.filled).assist-risky .slot-assist-badge { color: var(--tws-warn-ink); }
-.tws-pane .block-grid .cell:not(.filled).assist-clean .slot-assist-badge { color: var(--tws-ok-ink); }
-.tws-pane .block-grid .cell:not(.filled).assist-loading .slot-assist-badge { color: var(--tws-info-ink); }
-.tws-pane .block-grid .cell.sync-hover { outline: 2px dashed var(--teal); outline-offset: -2px; background: color-mix(in srgb, var(--teal) 10%, transparent); }
-.tws-pane .block-grid .cell.selected { outline: 2px solid var(--teal); outline-offset: -2px; box-shadow: 0 0 8px color-mix(in srgb, var(--teal) 40%, transparent); }
-.tws-pane .block-grid .cell.filled {
-  align-items: center; justify-content: space-between; flex-direction: row; gap: 4px;
-  padding: 2px 5px; padding-inline-start: 6px; border-inline-start: 2px solid; cursor: grab;
-}
-.tws-pane .block-grid .cell.filled:active { cursor: grabbing; }
-/* The padlock is the card's ::before; so are a suggestion's frame and sweep, and
-   none of theirs may stay on it. */
-.tws-pane .block-grid .cell.locked::before {
-  content: '🔒'; position: absolute; inset-block: 1px auto; inset-inline: auto 12px;
-  border: 0; transform: none; animation: none;
-  font-size: var(--text-micro); line-height: 1; opacity: 0.95; pointer-events: none; z-index: 5;
-  color: #ffd66f; background: rgba(5,8,14,.46); border-radius: 3px; padding: 1px;
-}
-.tws-pane .block-grid .cell.locked { cursor: not-allowed !important; }
-/* Blocked slot — registrar-reserved cell the planner must never fill. */
-.tws-pane .block-grid .cell.blocked {
-  background-image: repeating-linear-gradient(
-    -45deg,
-    rgba(244, 114, 114, 0.16) 0, rgba(244, 114, 114, 0.16) 6px,
-    transparent 6px, transparent 12px
-  );
-  border-color: rgba(244, 114, 114, 0.45);
-}
-.tws-pane .block-grid .cell.blocked::after {
-  content: '⛔'; position: absolute; top: 50%; inset-inline-start: 50%;
-  transform: translate(-50%, -50%); font-size: 13px; line-height: 1;
-  opacity: 0.55; pointer-events: none; z-index: 4;
-}
-/* Block-slots mode affordance: empty cells invite a click. */
-body.tws-block-mode .tws-pane .block-grid .cell:not(.filled) { cursor: cell; }
-body.tws-block-mode .tws-pane .block-grid .cell:not(.filled):hover {
-  outline: 2px dashed rgba(244, 114, 114, 0.7); outline-offset: -2px;
-}
-/* In block mode a day name blocks its whole day and a period number its whole
-   period: both are toggle buttons then (syncBlockHeads), each in a heading
-   that takes no place of its own (timetable-split-keys.js). */
-.tws-pane .block-grid .tws-head { display: contents; }
-body.tws-block-mode .tws-pane .block-grid [data-block-day],
-body.tws-block-mode .tws-pane .block-grid [data-block-start] { cursor: pointer; }
-body.tws-block-mode .tws-pane .block-grid [data-block-day]:hover,
-body.tws-block-mode .tws-pane .block-grid [data-block-start]:hover,
-body.tws-block-mode .tws-pane .block-grid [data-block-day]:focus-visible,
-body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
-  outline: 2px dashed rgba(244, 114, 114, 0.7); outline-offset: -2px; border-radius: 3px;
-}
-/* A day or a period blocked in full: its name wears the blocked cells' hatch. */
-.tws-pane .block-grid .pane-ruler .dh.blocked-all,
-.tws-pane .block-grid .slot-row .slbl.blocked-all {
-  color: var(--tws-bad-ink); border-radius: 3px;
-  background-image: repeating-linear-gradient(
-    -45deg,
-    rgba(244, 114, 114, 0.16) 0, rgba(244, 114, 114, 0.16) 6px,
-    transparent 6px, transparent 12px
-  );
-}
-#twsBlockMode.active, #twsBlockMode[aria-pressed="true"] {
-  background: color-mix(in srgb, #f47272 18%, transparent);
-  border-color: rgba(244, 114, 114, 0.55); color: var(--tws-bad-ink);
-}
-/* Hover block toggles (splitBlockToggleHtml): a no-entry sign over the top
-   end corner of every cell, the end of every day name, and the whole of every
-   period number (its column is too narrow to share), taking no room. It shows
-   while the pointer is over its cell or label. Off, it is a small chip, so it
-   reads over a course colour; on (blocked), it is the sign itself, a red disc
-   with a white bar. An empty cell's pressed one always shows, and is the
-   cell's blocked mark then (in place of the ⛔). A cell with a meeting says so
-   on the meeting (its issue), and a day or period blocked in full on its label
-   (the hatch), so theirs show only under the pointer. A meeting's own marks
-   in that corner give way while its toggle shows: the issue dot hides under
-   it (z-index above the dot's 6) and the padlock steps aside. A touch screen
-   has no hover: no toggle shows there (Block slots mode blocks by tapping),
-   and an empty blocked cell keeps its ⛔. */
-.tws-pane .block-grid .pane-ruler .dh,
-.tws-pane .block-grid .slot-row .slbl { position: relative; }
-.tws-pane .block-grid .tws-block-toggle {
-  position: absolute; inset-block-start: 1px; inset-inline-end: 1px; z-index: 7;
-  display: none; place-items: center;
-  width: 16px; height: 16px; margin: 0; padding: 0;
-  border: 1px solid var(--line-strong); border-radius: 3px;
-  background: var(--tws-sticky); color: var(--t2);
-  cursor: pointer;
-}
-.tws-pane .block-grid .pane-ruler .dh > .tws-block-toggle { inset-block: 0; margin-block: auto; }
-.tws-pane .block-grid .slot-row .slbl > .tws-block-toggle { inset: 0; width: auto; height: auto; }
-.tws-pane .block-grid .tws-block-toggle:hover { border-color: var(--tws-bad); color: var(--tws-bad-ink); }
-.tws-pane .block-grid .tws-block-toggle[aria-pressed="true"] {
-  border-color: transparent; background: transparent; color: var(--tws-bad);
-}
-.tws-pane .block-grid .tws-block-toggle[aria-pressed="true"]:hover { border-color: var(--tws-bad); background: var(--tws-sticky); }
-/* The period number's toggle covers the number: never see-through. */
-.tws-pane .block-grid .slot-row .slbl > .tws-block-toggle[aria-pressed="true"] { background: var(--tws-sticky); }
-.tws-pane .block-grid .tws-block-icon {
-  width: 12px; height: 12px; pointer-events: none;
-  fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round;
-}
-.tws-pane .block-grid .tws-block-toggle[aria-pressed="true"] .tws-block-icon { width: 14px; height: 14px; }
-.tws-pane .block-grid .tws-block-toggle[aria-pressed="true"] .tws-block-icon circle { fill: currentColor; }
-.tws-pane .block-grid .tws-block-toggle[aria-pressed="true"] .tws-block-icon path { stroke: #fff; stroke-width: 2.2; }
-@media (hover: hover) and (pointer: fine) {
-  .tws-pane .block-grid .tws-block-toggle { display: grid; opacity: 0; }
-  .tws-pane .block-grid :is(.cell, .week-slot, .dh, .slbl):hover > .tws-block-toggle,
-  .tws-pane .block-grid .cell:not(.filled) > .tws-block-toggle[aria-pressed="true"] { opacity: 1; }
-  .tws-pane .block-grid .cell.blocked:has(> .tws-block-toggle)::after { content: none; }
-  .tws-pane .block-grid .cell.clash:hover:has(> .tws-block-toggle)::after,
-  .tws-pane .block-grid .week-slot:hover:has(> .tws-block-toggle) > .cell.clash:first-child::after { visibility: hidden; }
-  .tws-pane .block-grid .cell.locked:hover:has(> .tws-block-toggle)::before,
-  .tws-pane .block-grid .week-slot:hover:has(> .tws-block-toggle) > .cell.locked:first-child::before { inset-inline-end: 19px; }
-}
-/* A short screen draws a lab row 16 px high (the max-height: 760px rules). */
-@media (max-height: 760px) {
-  .tws-pane .block-grid.lab-grid .cell > .tws-block-toggle { width: 14px; height: 14px; }
-  .tws-pane .block-grid.lab-grid .cell > .tws-block-toggle .tws-block-icon { width: 11px; height: 11px; }
-}
-/* In block mode the day name or period number is the toggle itself. */
-.tws-pane .block-grid .tws-block-toggle[hidden] { display: none; }
-@media (forced-colors: active) {
-  .tws-pane .block-grid .tws-block-toggle:hover { border-color: ButtonText; }
-  .tws-pane .block-grid .tws-block-toggle[aria-pressed="true"] {
-    forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText;
-  }
-  .tws-pane .block-grid .tws-block-toggle[aria-pressed="true"] .tws-block-icon circle { fill: none; }
-  .tws-pane .block-grid .tws-block-toggle[aria-pressed="true"] .tws-block-icon path { stroke: currentColor; }
-}
-.tws-pane .block-grid .cell .cid {
-  font-variant-numeric: tabular-nums; font-weight: 700;
-  font-size: var(--text-xs); line-height: 1; letter-spacing: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; max-width: 100%;
-  flex: 0 0 auto;
-}
-.tws-pane .block-grid .cell .cmeta {
-  display: none;
-  font-variant-numeric: tabular-nums; font-size: var(--text-micro);
-  color: var(--t4); margin-top: 1px; letter-spacing: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%;
-}
-.tws-pane .block-grid .cell .plan-badges {
-  position: static; flex: 0 0 auto;
-  display: inline-flex; align-items: center; gap: 2px;
-  max-width: 58%; min-width: 0; border: 1px solid rgba(255,255,255,.16);
-  border-radius: 999px; padding: 1px 3px; background: rgba(5,8,14,.46);
-  overflow: hidden; flex-shrink: 1;
-  color: #dfe7ff; font-variant-numeric: tabular-nums;
-  font-size: var(--text-micro); font-weight: 700; line-height: 1; pointer-events: none;
-}
-.tws-pane .block-grid .cell .plan-badges > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tws-pane .block-grid .cell .plan-badges.shared {
-  color: #ffe18a; border-color: rgba(245,183,49,.32); background: rgba(54,37,4,.45);
-}
-.tws-pane .block-grid .cell .plan-badges em {
-  color: rgba(255,255,255,.72); font-style: normal; font-weight: 700;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.tws-pane .pane-hd .kpi.lens b { color: var(--tws-info-ink); }
-/* Per-course mid-dark backgrounds are set inline from JS (COURSE_COLORS, each at
-   least 4.5:1 under white). The card is its own dark surface in both themes, so
-   its text is white in both. */
-.tws-pane .cell.filled { color: #ffffff; }
-.tws-pane .cell.filled .cid { color: #ffffff; text-shadow: 0 1px 0 rgba(0,0,0,0.35); }
-.tws-pane .cell.filled .cmeta { color: rgba(255, 255, 255, 0.78); }
-.tws-pane .lab-block .block-grid .cell {
-  background: var(--tws-lab-wash);
-  background-image: repeating-linear-gradient(45deg, var(--tws-lab-hatch) 0 3px, transparent 3px 6px);
-}
-/* A placed lab keeps its course colour (set inline) and the same white ink as a
-   lecture card: the old pale-teal ink was 3.2:1 on the mustard fill. */
-.tws-pane .lab-block .block-grid .cell.filled {
-  background: var(--tws-lab-fill); border-inline-start-color: var(--tws-lab-edge);
-  background-image: none;
-}
-.tws-pane .block-grid .cell.clash::after {
-  content: ''; position: absolute; top: 3px; inset-inline-end: 3px;
-  width: 6px; height: 6px; border-radius: 50%;
-  background: var(--tws-c-critical); box-shadow: 0 0 6px var(--tws-c-critical); z-index: 6;
-}
-.tws-pane .block-grid .cell.clash-warn::after {
-  background: var(--tws-c-warn); box-shadow: 0 0 6px var(--tws-c-warn);
-}
-.tws-pane .block-grid .cell.clash-cross::after {
-  background: var(--tws-c-cross); box-shadow: 0 0 6px var(--tws-c-cross);
-}
-.tws-pane .empty-pane {
-  flex: 1; display: flex; align-items: center; justify-content: center; color: var(--t4);
-  font-variant-numeric: tabular-nums; font-size: var(--text-xs);
-  text-align: center; padding: 20px;
-}
-.tws-pane .pane-status {
-  padding: 4px 10px; border-top: 1px solid var(--line); background: var(--tws-wash-1);
-  display: flex; align-items: center; gap: 8px; font-variant-numeric: tabular-nums;
-  font-size: var(--text-micro); color: var(--t4); flex-shrink: 0;
-}
-.tws-pane .pane-status .sp { margin-inline-start: auto; }
-.tws-pane .pane-status .dot {
-  width: 6px; height: 6px; border-radius: 50%;
-  background: var(--tws-c-t0); flex-shrink: 0;
-}
-.tws-pane.t0 .pane-status .dot { background: var(--tws-c-t0); }
-.tws-pane.t1 .pane-status .dot { background: var(--tws-c-t1); }
-.tws-pane.t2 .pane-status .dot { background: var(--tws-c-t2); }
-.tws-pane.t3 .pane-status .dot { background: var(--tws-c-t3); }
-.tws-pane .pane-status .dot.warn { background: var(--tws-c-critical); box-shadow: 0 0 4px var(--tws-c-critical); }
-
+/* The line over the tables meanwhile: the class, its best time, and how many of each. */
 .tws-assist-summary {
-  display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 8px;
-  padding: 5px 8px; border-top: 1px solid rgba(46,201,160,.24); border-bottom: 1px solid rgba(46,201,160,.18);
-  background: rgba(46,201,160,.055); min-height: 31px;
+  flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-block-size: 32px;
+  padding: 2px 6px 2px 12px; border-block-end: 1px solid var(--teal-border); background: var(--sel); font-size: var(--text-xs);
 }
-.tws-assist-summary.loading {
-  border-top-color: rgba(134,163,255,.28); border-bottom-color: rgba(134,163,255,.22);
-  background: rgba(134,163,255,.06);
-}
-.tws-assist-main { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; overflow: hidden; }
-.tws-assist-main b,
-.tws-assist-main span { font-variant-numeric: tabular-nums; }
-.tws-assist-main b { white-space: nowrap; }
-.tws-assist-main b { color: var(--ink); font-size: var(--text-micro); font-weight: 700; }
-.tws-assist-main span { color: var(--t3); font-size: var(--text-micro); font-weight: 700; }
-.tws-assist-counts { display: inline-flex; align-items: center; gap: 4px; }
-.tws-assist-counts span {
-  min-width: 38px; height: 18px; padding: 0 6px; border-radius: 999px;
-  display: inline-flex; align-items: center; justify-content: center;
-  gap: 3px;
-  font: 700 var(--text-micro)/1 var(--font-body);
-}
-.tws-assist-counts span em { font-style: normal; font-size: var(--text-micro); }
-.tws-assist-counts .clean { color: var(--tws-ok-ink); background: rgba(46,201,160,.08); border: 1px solid rgba(46,201,160,.28); }
-.tws-assist-counts .risky { color: var(--tws-warn-ink); background: rgba(245,183,49,.08); border: 1px solid rgba(245,183,49,.26); }
-.tws-assist-counts .avoid { color: var(--tws-bad-ink); background: rgba(240,96,96,.10); border: 1px solid rgba(240,96,96,.24); }
-.tws-assist-clear {
-  width: 22px; height: 22px; border: 1px solid var(--control-edge); border-radius: 5px;
-  display: inline-flex; align-items: center; justify-content: center;
-  background: var(--tws-wash-2); color: var(--t3); cursor: pointer;
-  font-variant-numeric: tabular-nums; font-size: 15px; line-height: 1;
-}
-.tws-assist-clear:hover { color: var(--ink); border-color: var(--tws-wash-5); }
-.tws-create-targets {
-  grid-column: 1 / -1;
-  display: flex; align-items: center; gap: 5px; overflow: auto; padding-top: 1px;
-}
+html[dir="rtl"] .tws-assist-summary { padding: 2px 12px 2px 6px; }
+.tws-assist-main { flex: 1 1 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; min-inline-size: min-content; }
+.tws-assist-main b { color: var(--ink); font-weight: 600; }
+.tws-assist-main span { color: var(--t2); font-variant-numeric: tabular-nums; }
+.tws-assist-counts { display: flex; flex-wrap: wrap; gap: 0 10px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.tws-assist-counts span { display: inline-flex; align-items: baseline; gap: 4px; }
+.tws-assist-counts em { font-style: normal; font-weight: 400; }
+.tws-assist-counts .clean { color: var(--sev-ok); }
+.tws-assist-counts .risky { color: var(--sev-warning); }
+.tws-assist-counts .avoid { color: var(--sev-critical); }
+.tws-create-targets { flex: 1 0 100%; display: flex; gap: 6px; overflow-x: auto; padding-block: 2px; scrollbar-width: thin; }
 .tws-create-target {
-  height: 22px; flex-shrink: 0; padding: 0 7px; border-radius: 999px;
-  border: 1px solid rgba(46,201,160,.28); background: rgba(46,201,160,.08);
-  color: var(--ink); display: inline-flex; align-items: center; gap: 5px;
-  font: 700 var(--text-micro)/1 var(--font-body);
-  white-space: nowrap; cursor: pointer;
+  flex: none; display: inline-flex; align-items: center; gap: 5px; min-block-size: 26px; padding: 0 8px;
+  border: 1px solid var(--edge-ok); border-radius: var(--radius-xs); background: var(--card);
+  color: var(--t1); font-size: var(--text-xs); font-weight: 500; white-space: nowrap; cursor: pointer;
 }
-.tws-create-target span {
-  width: 14px; height: 14px; border-radius: 999px; display: inline-flex;
-  align-items: center; justify-content: center; background: var(--tws-wash-3);
-  color: var(--tws-ok-ink); flex: 0 0 auto;
+.tws-create-target:hover { background: var(--surface); }
+.tws-create-target > span { color: var(--sev-ok); font-weight: 600; font-variant-numeric: tabular-nums; }
+.tws-create-target.risky { border-color: var(--edge-warning); }
+.tws-create-target.risky > span { color: var(--sev-warning); }
+.tws-create-target.avoid { border-color: var(--edge-critical); }
+.tws-create-target.avoid > span { color: var(--sev-critical); }
+.tws-create-diagnostics { flex: 1 0 100%; display: grid; gap: 4px; padding-block-end: 4px; }
+.tws-create-diagnostics > div:first-child { display: flex; flex-wrap: wrap; gap: 0 6px; }
+.tws-create-diagnostics b { color: var(--t1); font-weight: 600; }
+.tws-create-diagnostics > div:first-child span { color: var(--t2); }
+
+/* ── Times the planner must leave free ── */
+.block-grid :is(.cell.blocked, .blocked-all) { background: repeating-linear-gradient(135deg, var(--card) 0 5px, var(--surface-2) 5px 10px); }
+.cell-word { padding-inline: 3px; border-radius: 3px; background: var(--card); color: var(--t3); font-size: var(--text-micro); }
+/* While a class is moved, what the time is worth for it stands in the place of the word. */
+.cell:has(> .slot-assist-badge) > .cell-word { display: none; }
+.assist-active .block-grid .cell.blocked {
+  background-image: repeating-linear-gradient(135deg, transparent 0 5px, var(--line-strong) 5px 6px);
+  background-position: 0 0; background-size: auto; background-repeat: repeat; animation: none;
 }
-.tws-create-target.risky {
-  border-color: rgba(245,183,49,.32); background: rgba(245,183,49,.10); color: var(--tws-warn-ink);
+/* While blocking, an empty time, a day's name and a row's time are what is pressed. */
+body.tws-block-mode .block-grid .cell:not(.filled) { cursor: cell; }
+body.tws-block-mode .block-grid :is([data-block-day], [data-block-start]) { cursor: pointer; }
+body.tws-block-mode .block-grid :is(.cell:not(.filled):hover, [data-block-day]:is(:hover, :focus-visible), [data-block-start]:is(:hover, :focus-visible)) {
+  outline: 2px dashed var(--t3); outline-offset: -2px;
 }
-.tws-create-target.risky span { color: var(--tws-warn-ink); }
-.tws-create-target.avoid {
-  border-color: rgba(240,96,96,.25); background: rgba(240,96,96,.08); color: var(--tws-bad-ink);
-  cursor: not-allowed; opacity: .72;
+/* The sign that blocks a time, a day or a row without that mode (splitBlockToggleHtml). It is there
+   while the pointer is over its cell or name, and takes no room: in the top end corner of a cell, at
+   the end of a day's name, over the whole of a row's time. Off it is a small button; on, the sign
+   itself. A class gives way to it with its marks. A touch screen has no hover and shows none. */
+.block-grid .tws-block-toggle {
+  position: absolute; inset-block-start: 3px; inset-inline-end: 3px; z-index: 7;
+  display: none; place-items: center; inline-size: 18px; block-size: 18px; margin: 0; padding: 0;
+  border: 1px solid var(--line-strong); border-radius: var(--radius-xs); background: var(--card); color: var(--t2); cursor: pointer;
 }
-.tws-create-target:hover:not(:disabled) { border-color: var(--teal); background: rgba(46,201,160,.14); color: var(--ink); }
-.tws-create-diagnostics {
-  grid-column: 1 / -1;
-  display: grid;
-  gap: 5px;
-  padding-top: 1px;
-  min-width: 0;
+.block-grid .dh > .tws-block-toggle { inset-block: 0; margin-block: auto; }
+.block-grid .slbl > .tws-block-toggle { inset: 0; inline-size: auto; block-size: auto; border-radius: 0; }
+.block-grid .tws-block-toggle:is(:hover, [aria-pressed="true"]) { color: var(--sev-critical); }
+.tws-block-icon { inline-size: 12px; block-size: 12px; pointer-events: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
+.tws-block-toggle[aria-pressed="true"] .tws-block-icon { inline-size: 14px; block-size: 14px; }
+.tws-block-toggle[aria-pressed="true"] .tws-block-icon circle { fill: currentColor; }
+.tws-block-toggle[aria-pressed="true"] .tws-block-icon path { stroke: var(--card); stroke-width: 2.2; }
+@media (hover: hover) and (pointer: fine) {
+  .block-grid .tws-block-toggle { display: grid; opacity: 0; }
+  .block-grid :is(.cell, .week-slot, .dh, .slbl):hover > .tws-block-toggle { opacity: 1; }
+  .block-grid .week-slot:hover:has(> .tws-block-toggle) > .cell.clash:first-child::after { visibility: hidden; }
+  .block-grid .week-slot:hover:has(> .tws-block-toggle) > .cell.locked:first-child::before { inset-inline-end: 14px; }
 }
-.tws-create-diagnostics > div:first-child {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 6px;
-  align-items: center;
-  min-width: 0;
-  font-variant-numeric: tabular-nums;
-}
-.tws-create-diagnostics b {
-  color: var(--tws-ok-ink);
-  font-size: var(--text-micro);
-}
-.tws-create-diagnostics span {
-  color: var(--t3);
-  font-size: var(--text-micro);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.tws-create-diagnostics .tws-repair-reasons { gap: 4px; }
-.tws-create-diagnostics .tws-repair-chip {
-  min-height: 18px;
-  padding: 1px 6px;
-  font-size: var(--text-micro);
+/* (In that mode the name is the button itself.) */
+.block-grid .tws-block-toggle[hidden] { display: none; }
+@media (forced-colors: active) {
+  .cell.locked::before { background: CanvasText; }
+  .block-grid .tws-block-toggle:hover { border-color: ButtonText; }
+  .block-grid .tws-block-toggle[aria-pressed="true"] { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; }
+  .tws-block-toggle[aria-pressed="true"] .tws-block-icon circle { fill: none; }
+  .tws-block-toggle[aria-pressed="true"] .tws-block-icon path { stroke: currentColor; }
 }
 
-.tws-status {
-  position: relative; background: var(--tws-status-bg); color: var(--t3);
-  display: flex; align-items: center; gap: 14px;
-  padding: 4px 16px; border-top: 1px solid rgba(46, 201, 160, 0.35);
-  font-variant-numeric: tabular-nums; font-size: var(--text-micro);
-  letter-spacing: 0.02em; font-weight: 600;
+/* A narrow place: the days come first. */
+@container tws-pane (max-width: 560px) {
+  .tws-pane .block-grid .cell.filled { gap: 0 3px; padding-inline: 4px; font-size: var(--text-micro); }
+  .cell.locked { --marks: 12px; }
+  .cell.clash { --marks: 9px; }
+  .cell.locked.clash { --marks: 21px; }
+  .cell.locked::before { inline-size: 9px; block-size: 9px; }
+  .cell.clash::after { inline-size: 6px; }
 }
-.tws-status::before {
-  content: ''; position: absolute; inset-inline: 0; top: 0; height: 2px;
-  background: linear-gradient(90deg, rgba(46,201,160,.75), rgba(80,104,240,.55));
+@container tws-pane (max-width: 440px) {
+  .block-grid { --first: 38px; }
+  .block-grid .slbl { padding-inline-end: 4px; }
+  .block-grid .dh { padding-inline: 5px; }
+  .block-grid .week-slot { padding: 2px; }
+  .tws-pane .block-grid .cell.filled { padding-inline: 3px; }
+  .pane-hd { gap: 2px 8px; }
+  .gtabs, .gsubtabs, .pane-note, .pane-status { padding-inline: 8px; }
 }
-.tws-status .sp { flex: 1; }
-.tws-status .hint { color: var(--t3); font-weight: 500; white-space: nowrap; }
-.tws-shortcuts { position: relative; flex-shrink: 0; }
-.tws-shortcuts summary {
-  list-style: none; cursor: pointer; color: var(--ink);
-  border: 1px solid var(--control-edge); border-radius: 999px; padding: 2px 9px;
-  background: var(--tws-wash-2);
+
+/* ── The foot: the demand and the resources, folded to one line that also says what goes on ── */
+.tws-bpanel { flex: none; display: flex; flex-direction: column; border-block-start: 1px solid var(--line-strong); background: var(--card); }
+.tws-bpanel-handle { flex: none; display: flex; align-items: center; gap: 16px; min-block-size: 36px; padding-inline: var(--page-pad) 14px; cursor: pointer; -webkit-user-select: none; user-select: none; }
+.tws-bpanel-tabs { flex: none; display: flex; align-self: stretch; gap: 20px; }
+.tws-bpanel-tab { display: flex; align-items: center; border-block-end: 2px solid transparent; color: var(--t2); font-size: var(--text-sm); cursor: pointer; }
+.tws-bpanel-tab:hover { color: var(--t0); }
+.tws-bpanel-tab.active { border-block-end-color: var(--teal); color: var(--t0); font-weight: 600; }
+.tws-bpanel.collapsed .tws-bpanel-tab.active { border-block-end-color: transparent; }
+.tws-said { flex: 1 1 0; min-inline-size: 0; color: var(--t2); font-size: var(--text-xs); line-height: 1.35; }
+.tws-bpanel .meta { flex: none; color: var(--t3); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+.tws-bpanel-handle .caret { flex: none; color: var(--t3); transition: transform .12s; }
+.tws-bpanel:not(.collapsed) .caret { transform: rotate(180deg); }
+.tws-bpanel.collapsed .tws-bpanel-body { display: none; }
+
+/* ── A window too low for two rows of tables scrolls as any page; one too narrow for
+      two tables says so and leads to the workspace ── */
+@media (max-height: 639.98px) { .tws-body { block-size: 540px; } }
+@media (max-height: 760px) {
+  .pane-hd { min-block-size: 32px; }
+  .gtabs, .gsubtabs { max-block-size: 64px; padding-block: 3px; }
+  .block-grid .slot-row { flex-basis: 26px; }
+  .week-grid .week-rows { grid-auto-rows: minmax(26px, auto); }
+  .lab-block.week-labs { position: static; }
 }
-.tws-shortcuts summary::-webkit-details-marker { display: none; }
-.tws-shortcuts[open] summary { border-color: var(--teal); color: var(--text-brand); }
-.tws-shortcuts:not([open]) > .tws-shortcuts-menu { display: none; }
-.tws-shortcuts-menu {
-  position: absolute; inset-inline-end: 0; bottom: calc(100% + 8px); z-index: 180;
-  display: grid; grid-template-columns: repeat(2, minmax(150px, 1fr)); gap: 7px 12px;
-  min-width: 360px; padding: 12px; border: 1px solid var(--line);
-  border-radius: 10px; background: var(--tws-pop);
-  box-shadow: var(--tws-shadow-pop);
+.tws-narrow { display: none; }
+@media (max-width: 1100px) {
+  .page-header-right, .tws-line, .tws-body, .tws-bpanel, #twsGridKeys, .tws-drawer, .tws-modal { display: none !important; }
+  .tws-narrow { display: block; }
+}
+
+/* The names the panels below still use, as the shared tokens. */
+:root {
+  --tws-bad: var(--sev-critical);
+  --tws-bad-ink: var(--sev-critical);
+  --tws-c-critical: var(--dot-critical);
+  --tws-c-cross: var(--dot-info);
+  --tws-c-warn: var(--dot-warning);
+  --tws-field-bg: var(--card);
+  --tws-info-ink: var(--sev-info);
+  --tws-ok-ink: var(--sev-ok);
+  --tws-shadow-drawer: var(--shadow-lift);
+  --tws-shadow-modal: var(--shadow-dialog);
+  --tws-warn: var(--sev-warning);
+  --tws-warn-ink: var(--sev-warning);
+  --tws-wash-1: var(--surface);
+  --tws-wash-2: var(--surface);
+  --tws-wash-3: var(--surface-2);
+  --tws-wash-4: var(--line);
 }
 
 /* Right inspector panel ----------------------------------------------- */
@@ -1797,37 +1263,6 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
   letter-spacing: 0.02em;
 }
 
-/* Bottom panel -------------------------------------------------------- */
-.tws-bpanel {
-  background: var(--card); border-top: 1px solid var(--line);
-  flex-shrink: 0; display: flex; flex-direction: column;
-  max-height: 200px; transition: max-height 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
-  overflow: hidden;
-}
-.tws-bpanel.collapsed { max-height: 30px; }
-.tws-bpanel-handle {
-  display: flex; align-items: center; gap: 10px; padding: 4px 14px; cursor: pointer;
-  background: var(--tws-wash-1); border-bottom: 1px solid var(--line); -webkit-user-select: none; user-select: none;
-  flex-shrink: 0;
-}
-.tws-bpanel-handle .caret { font-size: var(--text-micro); color: var(--t4); transition: transform 0.15s; }
-.tws-bpanel.collapsed .tws-bpanel-handle .caret { transform: rotate(-90deg); }
-.tws-bpanel-tabs { display: inline-flex; gap: 0; }
-.tws-bpanel-tab {
-  padding: 3px 12px; font-variant-numeric: tabular-nums;
-  font-size: var(--text-micro); color: var(--t3);
-  font-weight: 700; cursor: pointer; border-bottom: 2px solid transparent;
-}
-.tws-bpanel-tab:hover { color: var(--ink); }
-.tws-bpanel-tab.active { color: var(--text-brand); border-bottom-color: var(--teal); }
-.tws-bpanel-body {
-  flex: 1; overflow-y: auto; padding: 6px 14px 10px; font-size: var(--text-xs);
-}
-.tws-bpanel .meta {
-  font-variant-numeric: tabular-nums; font-size: var(--text-micro);
-  color: var(--t4); margin-inline-start: auto;
-}
-
 /* Tables inside bottom panel */
 .tws-bpanel table {
   width: 100%; border-collapse: collapse;
@@ -1851,82 +1286,6 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
 .tws-bpanel table tfoot tr td { border-top: 1px solid var(--line); font-weight: 700; color: var(--ink); }
 .tws-bpanel table tfoot td { padding: 6px 8px; background: var(--tws-wash-1); }
 .tws-bpanel table tfoot td.deficit { color: var(--tws-bad); }
-
-@media (max-width: 1280px) {
-  .tws-topbar { gap: 10px; padding: 6px 14px; min-height: 48px; }
-  .tws-title-block { flex-basis: 180px; min-width: 150px; gap: 8px; }
-  .tws-topbar .sub { max-width: 150px; }
-  .tws-metrics { flex: 0 1 auto; min-width: 0; gap: 8px; }
-  .tws-metrics .metric:nth-child(4) { display: none !important; }
-  .tws-command-group { gap: 6px; }
-  .tws-command-group .tws-select { width: 140px; min-width: 140px; max-width: 140px; }
-  .tws-command-group .tws-searchbox { width: clamp(150px, 16vw, 200px); min-width: 145px; }
-  .tws-topbar .tws-btn { padding: 0 9px; font-size: var(--text-micro); }
-
-  .tws-layout-trigger { padding: 0 8px; font-size: var(--text-micro); }
-  .tws-sync-toggle .tg { padding: 4px 7px; font-size: var(--text-micro); }
-  .tws-searchbox { min-width: 170px; max-width: 260px; flex: 1 1 210px; padding: 0 7px; }
-  .tws-plan-chip { padding: 4px 7px; font-size: var(--text-micro); }
-  #twsLabToggle { margin-inline-start: 0 !important; flex: 0 0 auto; }
-
-  .tws-boards-bar { gap: 8px; padding: 5px 14px; flex-wrap: nowrap; }
-  .tws-boards-bar > .lbl { display: none; }
-  .tws-slot-grid { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
-  .tws-slot-grid::-webkit-scrollbar { display: none; }
-  .tws-bslot { flex: 0 0 auto; }
-  .tws-bslot .pos { padding: 4px 8px; font-size: var(--text-micro); }
-  .tws-bslot select { padding: 4px 20px 4px 9px; font-size: var(--text-micro); }
-  .tws-preset { padding: 4px 8px; font-size: var(--text-micro); white-space: nowrap; }
-}
-
-@media (max-width: 1120px) {
-  .tws-title-block { flex-basis: 160px; }
-  .tws-topbar .sub { display: none; }
-  .tws-metrics .metric:nth-child(1),
-  .tws-metrics .metric:nth-child(2),
-  .tws-metrics .metric:nth-child(4) { display: none !important; }
-  .tws-command-group .tws-select { width: 132px; min-width: 132px; max-width: 132px; }
-  .tws-command-group .tws-searchbox { width: 145px; min-width: 130px; }
-  .tws-searchbox { max-width: 220px; }
-}
-
-@media (max-height: 760px) {
-  .tws-topbar { min-height: 44px; padding-top: 5px; padding-bottom: 5px; }
-  .tws-topbar h1 { font-size: 16px; }
-  .tws-boards-bar { padding-top: 4px; padding-bottom: 4px; }
-  .tws-bpanel { display: none; }
-  .tws-bpanel-handle { padding-top: 2px; padding-bottom: 2px; }
-  .tws-status { display: none; }
-  .tws-pane .pane-hd { min-height: 30px; padding-top: 3px; padding-bottom: 3px; }
-  .tws-pane .pane-body { overflow-x: hidden; overflow-y: auto; padding-top: 4px; padding-bottom: 3px; gap: 3px; }
-  .tws-pane .pane-status { display: none; }
-  .tws-pane .lect-block { min-height: 0; }
-  .tws-pane .lect-block .block-grid { gap: 1px; }
-  .tws-pane .lect-block .block-grid .pane-ruler { padding: 1px 0; }
-  .tws-pane .lect-block .block-grid .slot-row { min-height: 20px; }
-  .tws-pane .block-grid .cell { padding: 1px 4px; }
-  .tws-pane .block-grid .cell .cid { font-size: var(--text-micro); }
-  .tws-pane .block-grid .cell .plan-badges { font-size: var(--text-micro); max-width: 55%; }
-  .tws-pane .lab-block {
-    flex: 0 0 104px; min-height: 104px; max-height: 104px;
-    padding-top: 3px; margin-top: 2px; overflow: hidden;
-  }
-  .tws-pane .lab-block .block-head { flex: 0 0 15px; margin-bottom: 1px; font-size: var(--text-micro); }
-  .tws-pane .lab-block .block-head .note { font-size: var(--text-micro); }
-  .tws-pane .lab-block .block-grid { display: flex; gap: 1px; }
-  .tws-pane .lab-block .block-grid .pane-ruler { display: none; }
-  .tws-pane .block-grid.lab-grid .slot-row { flex: 0 0 16px; min-height: 16px; gap: 1px; }
-  .tws-pane .lab-block .block-grid .slot-row .slbl { font-size: var(--text-micro); }
-  .tws-pane .lab-block .block-grid .cell { padding: 1px 3px; }
-  .tws-pane .lab-block .block-grid .cell .cid { font-size: var(--text-micro); }
-  .tws-pane .lab-block .block-grid .cell .plan-badges { display: none; }
-  .tws-pane .lab-block.compact-open {
-    flex: 0 0 104px; min-height: 104px; max-height: 48%; overflow: visible;
-  }
-  .tws-pane .lab-block.compact-open .block-head { margin-bottom: 2px; }
-  .tws-pane .lab-block.compact-open .block-grid { display: flex; }
-  .tws-pane .lab-block.compact-open .caret { transform: none; }
-}
 
 /* ── Shared modal (used by Generate, Slot editor, Electives, Results) ── */
 .tws-modal-backdrop {
@@ -2113,45 +1472,6 @@ html[dir="rtl"] .tws-drawer.open { transform: translateX(0); visibility: visible
   color: var(--t3); font-weight: 400; letter-spacing: 0.02em;
 }
 
-/* Desktop-only guard */
-.tws-desktop-only { display: none; }
-@media (max-width: 1100px) {
-  body.tws-root > :not(.tws-desktop-only) { display: none !important; }
-  body.tws-root main#main-content { display: none !important; }
-  .tws-desktop-only {
-    display: flex !important; position: fixed; inset: 0; background: var(--bg, #0a0c14); z-index: 9999;
-    align-items: center; justify-content: center; padding: 40px; text-align: center;
-  }
-  .tws-desktop-only .card {
-    width: min(560px, 100%); padding: 30px; border: 1px solid var(--line); border-radius: 14px;
-    background: var(--card);
-    box-shadow: var(--tws-shadow-modal);
-  }
-  .tws-desktop-only .eyebrow {
-    font-variant-numeric: tabular-nums; font-size: var(--text-micro);
-    color: var(--text-brand); font-weight: 700;
-    margin-bottom: 8px;
-  }
-  .tws-desktop-only h2 { font-family: var(--font-body), serif; font-size: 25px; font-weight: 400; margin: 0 0 10px; color: var(--ink); }
-  .tws-desktop-only p { color: var(--t3); font-size: 14px; line-height: 1.6; margin: 0 0 12px; }
-  .tws-desktop-only code { font-family: var(--font-mono); font-size: var(--text-xs); background: var(--tws-wash-3); padding: 2px 7px; border-radius: 4px; color: var(--ink); }
-  .tws-desktop-only .width-note {
-    display: inline-flex; gap: 8px; align-items: center; justify-content: center;
-    margin: 8px 0 18px; padding: 7px 10px; border-radius: 999px;
-    background: var(--tws-wash-2); color: var(--t3);
-    font-variant-numeric: tabular-nums; font-size: 12px;
-  }
-  .tws-desktop-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 9px; }
-  .tws-fallback-action {
-    display: inline-flex; align-items: center; justify-content: center;
-    min-height: 36px; padding: 8px 13px; border: 1px solid var(--line);
-    border-radius: 7px; color: var(--ink); background: var(--tws-wash-2);
-    text-decoration: none; font: 700 13px/1.2 inherit; cursor: pointer;
-  }
-  .tws-fallback-action:hover { border-color: var(--teal); color: var(--text-brand); }
-  .tws-fallback-action.primary { background: var(--btn-primary-bg); border-color: var(--btn-primary-bg); color: var(--btn-primary-ink); }
-}
-
 /* Drawer instructor chips + inline editor (instructor-assignment feature) */
 .tws-instr-chip {
   display: inline-flex; align-items: center; gap: 3px;
@@ -2183,72 +1503,14 @@ html[dir="rtl"] .tws-drawer.open { transform: translateX(0); visibility: visible
   border-radius: 6px; padding: 4px 8px; color: var(--t1); font-size: var(--text-xs);
 }
 
-/* ── Stacked tables: the English three-hour band (style check SP-02) ───────
-   A lecture block with an English band holds two tables and the band's title.
-   Before, the block was squeezed to the pane's height and each table shrank
-   under its own rows, so the band drew over the lecture rows, the day header
-   repeated on top of the three-hour cards and the labs header lay over them.
-   Now the block is as tall as its tables and the pane scrolls. */
-.tws-pane .lect-block:has(.english-grid) > .block-grid { flex: 0 0 auto; }
-.tws-pane .lect-block:has(.english-grid) .block-grid .slot-row { flex: 0 0 auto; }
-/* The band's own rows are one three-hour card tall, and its first column holds
-   a time range ("09:00-12:00"), not a slot number. */
-.tws-pane .english-grid .pane-ruler,
-.tws-pane .english-grid .slot-row { grid-template-columns: 56px repeat(5, 1fr); }
-.tws-pane .english-grid .slot-row { min-height: 52px; }
-.tws-pane .english-grid .cell.filled { min-height: 0; flex-wrap: wrap; align-content: center; }
-.tws-pane .english-grid .slbl { text-align: center; overflow-wrap: anywhere; }
-.tws-pane .english-grid .cell.filled .tw-pattern-label { margin: 0; line-height: 1.2; font-size: var(--text-micro); }
-.tws-pane .tw-english-heading { padding: 8px 2px 4px; }
-
-/* ── Arabic (RTL) ──────────────────────────────────────────────────────────
-   Latin letter-spacing breaks the joining of Arabic letters. Times and slot
-   ranges are isolated left-to-right, so "09:00-10:40" is not painted
-   "10:40-09:00" inside an Arabic line. Sizes follow --text-micro / --text-xs,
-   which are 12px in Arabic. */
-html[dir="rtl"] body.tws-root * { letter-spacing: 0 !important; }
-html[dir="rtl"] .tws-pane .slot-row .slbl,
-html[dir="rtl"] .tws-drawer .meeting-row .t,
-html[dir="rtl"] .tws-pane .cell .cid {
-  direction: ltr; unicode-bidi: isolate;
-}
-/* The list of the lab periods, in the page's own letters, which are narrower than the
-   code font. Over an open grid it may take a second line, each period whole; folded it
-   keeps to one. */
-html[dir="rtl"] .tws-pane .block-head .lab-tag { flex: none; }
-html[dir="rtl"] .tws-pane .block-head .note { font-family: var(--font-body); word-spacing: -.1em; }
-html[dir="rtl"] .tws-pane .lab-block:not(.collapsed) .note { white-space: normal; }
-/* The card of an English class: its time stays whole, but where the card is narrower than
-   it, and clear of the tail of the word above it. */
-html[dir="rtl"] .tws-pane .cell.filled .tw-pattern-label { line-height: 1.45; }
-html[dir="rtl"] .tws-pane .cell .tw-pattern-label bdi { display: inline-block; white-space: normal; text-align: right; font-size: .92em; }
-/* A card's badge takes the room that its class's name leaves, or a line of its own. */
-html[dir="rtl"] .tws-pane .block-grid .cell .plan-badges { max-width: 100%; }
-/* A lane's tab ("AI2 4") is all Latin: read it left to right, and a status
-   count ("79+61 st") takes the direction of its first letter. */
-html[dir="rtl"] .tws-pane .pane-hd .gtab-lane { direction: ltr; unicode-bidi: isolate; }
-html[dir="rtl"] .tws-pane .pane-status > span { unicode-bidi: plaintext; }
+html[dir="rtl"] .tws-drawer .meeting-row .t { direction: ltr; unicode-bidi: isolate; }
 html[dir="rtl"] .tws-drawer .field .value.mono { direction: ltr; unicode-bidi: isolate; }
-/* The page's small labels are set in the code font, whose own fallback for Arabic
-   letters is Courier New on Windows: here they are Naskh, as on the rest of the
-   site, and codes stay in a monospace. A code or a time is never broken over two
-   lines, and a chip with a code is no flex box: that drops the spaces beside the
-   code. */
-html[dir="rtl"] body.tws-root {
-  --font-mono: 'JetBrains Mono', 'Cascadia Code', Consolas, 'Noto Naskh Arabic', monospace;
-}
+/* A code or a time is never broken over two lines, and a chip with a code is no flex box: that
+   drops the spaces beside the code. */
 html[dir="rtl"] .tws-repair-chip:has(bdi) { display: inline-block; }
 html[dir="rtl"] .tws-repair-chip bdi { font-size: .92em; }
-.tws-root bdi.tws-one { white-space: nowrap; }
-/* These words are shorter: the tabs fit in one row, a name of two words on two lines. */
+bdi.tws-one { white-space: nowrap; }
 html[dir="rtl"] .tws-rpanel-tabs { flex-wrap: nowrap; }
-html[dir="rtl"] .tws-rpanel-tab { font-family: inherit; }
-/* The programmes on a small card are cut as in English: the last of them, and only
-   at the side (the letters of an Arabic word hang below its line). */
-html[dir="rtl"] .tws-pane .block-grid .cell .plan-badges > span { overflow: clip visible; unicode-bidi: plaintext; }
-/* The mark of a time is put in the middle from the left. */
-html[dir="rtl"] .tws-pane .block-grid .cell .slot-assist-badge { left: 50%; right: auto; }
-html[dir="rtl"] .tws-pane .block-grid .cell.assist-preview::after { content: 'تأكيد'; }
 
 /* The candidate-comparison table in the Optimise result colours its clash count
    inline (#F06060, or var(--teal) when there are none). That expression is
@@ -2256,147 +1518,3 @@ html[dir="rtl"] .tws-pane .block-grid .cell.assist-preview::after { content: 'ت
    the raw values are 3.6:1 and 4.1:1 on the light card. */
 .tws-modal td[style*="color:#F06060"] { color: var(--tws-bad) !important; }
 .tws-modal td[style*="color:var(--teal)"] { color: var(--text-brand) !important; }
-
-/* ── Programme lanes (owner 2026-12-01; display only) ─────────────────
-   A pane's tabs name the board's lanes: a programme keeps one colour on
-   every board (page-timetable-workspace-split.js splitLaneTone), the same
-   colours as the main workspace. */
-.tws-pane {
-  --tw-lane-1: #2f45c4; --tw-lane-2: #7b3fb8; --tw-lane-3: #0a6f67; --tw-lane-4: #a2366c;
-  --tw-lane-5: #7a5c00; --tw-lane-6: #2c6e2c; --tw-lane-7: #8b4513; --tw-lane-8: #4f5490;
-}
-html[data-theme="dark"] .tws-pane {
-  --tw-lane-1: #8ea0ff; --tw-lane-2: #c4a0f5; --tw-lane-3: #4fd1c5; --tw-lane-4: #f08cbf;
-  --tw-lane-5: #e3c15a; --tw-lane-6: #8fd48f; --tw-lane-7: #f0a77a; --tw-lane-8: #aab0e6;
-}
-.tws-lane-chip[data-lane-tone="1"] { --tw-lane: var(--tw-lane-1); }
-.tws-lane-chip[data-lane-tone="2"] { --tw-lane: var(--tw-lane-2); }
-.tws-lane-chip[data-lane-tone="3"] { --tw-lane: var(--tw-lane-3); }
-.tws-lane-chip[data-lane-tone="4"] { --tw-lane: var(--tw-lane-4); }
-.tws-lane-chip[data-lane-tone="5"] { --tw-lane: var(--tw-lane-5); }
-.tws-lane-chip[data-lane-tone="6"] { --tw-lane: var(--tw-lane-6); }
-.tws-lane-chip[data-lane-tone="7"] { --tw-lane: var(--tw-lane-7); }
-.tws-lane-chip[data-lane-tone="8"] { --tw-lane: var(--tw-lane-8); }
-.tws-lane-chip[data-lane-tone="shared"],
-.tws-lane-chip[data-lane-tone="unsorted"],
-.tws-lane-chip[data-lane-tone="other"] { --tw-lane: var(--t3); }
-.tws-lane-chip { display: inline-flex; align-items: center; gap: 4px; color: var(--tw-lane, var(--t2)); }
-.tws-lane-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--tw-lane, var(--t3)); }
-.tws-lane-chip[data-lane-tone="shared"] > .tws-lane-dot {
-  background: conic-gradient(var(--tw-lane-2) 0 25%, var(--tw-lane-4) 0 50%, var(--tw-lane-3) 0 75%, var(--tw-lane-1) 0);
-}
-.tws-lane-chip[data-lane-tone="unsorted"] > .tws-lane-dot { background: transparent; box-shadow: inset 0 0 0 1.5px var(--t3); }
-/* Lane health: a warning dot on a lane's tab (its words are hidden text),
-   and the same words in the pane's status line. */
-.tws-lane-health { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--tws-warn-ink); }
-.tws-pane .pane-status .pane-health { color: var(--tws-warn-ink); font-weight: 700; text-transform: none; }
-.tws-pane .pane-hd .gtab.on .tws-lane-health { background: var(--btn-primary-ink); }
-/* Groups inside a lane: a row under the pane header, smaller than the lane tabs. */
-.tws-pane .gsubtabs {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 4px 8px;
-  border-bottom: 1px solid var(--line); background: var(--tws-wash-1); flex-shrink: 0;
-}
-.tws-pane .gsubtab {
-  display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; min-height: 22px;
-  font-variant-numeric: tabular-nums; font-size: var(--text-xs); font-weight: 700;
-  color: var(--t2); background: transparent; border: 1px solid var(--line); border-radius: 4px; cursor: pointer;
-}
-.tws-pane .gsubtab:hover { color: var(--ink); }
-.tws-pane .gsubtab[aria-pressed="true"] { background: var(--btn-primary-bg); color: var(--btn-primary-ink); border-color: transparent; }
-.tws-pane .gsubtab .clash-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--tws-c-critical); }
-.tws-pane .gsubtab[aria-pressed="true"] .clash-dot { background: var(--btn-primary-ink); }
-.tws-pane .gsubtab:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
-/* The open tab is filled: its name takes the tab's ink, its dot a ring. */
-.tws-pane .pane-hd .gtab.on .tws-lane-chip { color: inherit; }
-.tws-pane .pane-hd .gtab.on .tws-lane-dot { box-shadow: 0 0 0 1.5px var(--btn-primary-ink); }
-.tws-sync-toggle button.tg { border: 0; background: transparent; }
-
-/* ── Student groups (owner 2026-12-22; display only) ──────────────────
-   docs/STUDENT-GROUPS.md. A tab is one group of regular students, and the
-   pane its whole week. The tabs are in sight: they take up to three lines,
-   and scroll only beyond that. */
-.tws-pane .pane-hd .week-tabs {
-  flex-wrap: wrap; max-height: 84px; overflow: hidden auto; scrollbar-width: thin;
-}
-.tws-pane .pane-hd .week-tabs .gtab { min-height: 22px; border: 0; background: transparent; }
-.tws-pane .pane-hd .week-tabs .gtab.on { background: var(--btn-primary-bg); }
-/* The page's focus ring, inside the tab: the strip cuts what is outside it. */
-.tws-pane .pane-hd .week-tabs .gtab:focus-visible { outline-offset: -2px !important; box-shadow: none !important; }
-.tws-pane .pane-hd .week-tabs .gtab.on:focus-visible { outline-color: var(--btn-primary-ink) !important; outline-offset: -3px !important; }
-html[dir="rtl"] .tws-pane .pane-hd .week-tabs .gtab { direction: rtl; }
-/* What the week does not show by itself: a clash, a course without a time. */
-.tws-pane .pane-note {
-  display: flex; align-items: flex-start; gap: 6px; flex-shrink: 0; margin: 0; padding: 4px 10px;
-  border-bottom: 1px solid var(--line); background: var(--tws-wash-1);
-  color: var(--t2); font-size: var(--text-xs); line-height: 1.4;
-}
-.tws-pane .pane-note[data-tone="warning"] { color: var(--tws-warn-ink); font-weight: 600; }
-.tws-pane .pane-note > .ux-tone-icon { flex: none; width: 12px; height: 12px; margin-block-start: 3px; color: inherit; }
-.tws-pane .pane-note bdi { white-space: nowrap; }
-.tws-pane .pane-status .pane-groups { text-transform: none; }
-.tws-pane .pane-status .pane-groups:empty { display: none; }
-.tws-pane .pane-status .pane-refresh {
-  padding: 1px 8px; border: 1px solid var(--line-strong); border-radius: 4px; background: transparent;
-  color: var(--text-brand); font: inherit; font-weight: 700; cursor: pointer;
-}
-.tws-pane .pane-status .pane-refresh:hover { background: var(--tws-wash-3); }
-/* The week: one grid under the day names, so an English class can cover
-   several rows. A row grows with what it holds. */
-.tws-pane .week-grid .week-rows {
-  flex: 1 1 auto; display: grid; grid-template-columns: 28px repeat(5, minmax(0, 1fr));
-  grid-auto-rows: minmax(28px, auto); gap: 2px;
-}
-.tws-pane .week-grid .slot-row { display: contents; }
-/* Classes that share a cell stand one under the other, in every table, each a
-   card with the words of a week's; in the plain tables too the row grows. */
-.tws-pane .block-grid .week-slot { position: relative; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.tws-pane .block-grid .week-slot > .cell { flex: 1 0 auto; min-height: 22px; }
-.tws-pane :is(.week-grid, .week-slot) .cell.filled,
-.tws-pane .block-grid .cell.filled:has(> .ctime) { flex-wrap: wrap; align-content: center; gap: 1px 4px; }
-.tws-pane :is(.week-grid, .week-slot) .cell .tw-pattern-label { flex: 1 0 100%; margin: 0; }
-/* In a narrow pane the words of a class take a second line rather than being
-   cut, and its name keeps clear of the marks in the corner (in Arabic too,
-   where the name reads from the left: the marks are at its start). A class's
-   own time is under its name, in the other tables too, where a class has one
-   when the user changed it (Change time): its row is as high as two lines. */
-.tws-pane :is(.week-grid, .week-slot) .cell .cid { white-space: normal; overflow-wrap: anywhere; }
-.tws-pane :is(.week-grid, .week-slot) .cell.locked > .cid,
-.tws-pane .block-grid .cell:has(> .ctime) > .cid { flex: 1 0 100%; }
-.tws-pane .block-grid .slot-row:has(.ctime) { min-height: 28px; }
-.tws-pane .block-grid .week-slot .plan-badges { max-width: 100%; }
-.tws-pane .block-grid .slot-row:has(.week-slot) { min-height: auto; }
-/* Such a row is higher than the labs' own scrolled box: the pane scrolls them
-   (not the lab times under a week, which stay in sight beside it). */
-.tws-pane .lab-block:not(.week-labs):has(.week-slot) { flex: 0 0 auto; max-height: none; }
-.tws-pane .lab-block:not(.week-labs):has(.week-slot) .block-grid { overflow: visible; }
-.tws-pane :is(.week-grid, .week-slot) .cell:is(.clash, .locked) { padding-inline-end: 12px; }
-.tws-pane :is(.week-grid, .week-slot) .cell.locked > .cid { padding-inline-end: 18px; }
-html[dir="rtl"] .tws-pane .block-grid .cell .cid { text-align: right; }
-html[dir="rtl"] .tws-pane :is(.week-grid, .week-slot) .cell.locked > .cid { padding-inline: 18px 0; }
-.tws-pane .block-grid .cell :is(.ctime, .cboard) {
-  min-width: 0; font-variant-numeric: tabular-nums; font-size: var(--text-micro); line-height: 1.2;
-}
-/* A class of the group taught on another board: seen here, changed there. */
-.tws-pane .week-grid .cell.away { border: 1px dashed; background: transparent; color: var(--ink); cursor: pointer; }
-.tws-pane .week-grid .cell.away:hover { background: var(--tws-wash-2); }
-.tws-pane .week-grid .cell.away .cid { color: inherit; text-shadow: none; }
-.tws-pane .week-grid .cell.away .cboard { color: var(--t2); }
-/* The class selected stays bright among the times without a suggestion. */
-.tws-pane.assist-active .block-grid .cell.selected:not(.assist-clean):not(.assist-risky):not(.assist-avoid):not(.assist-loading) { opacity: 1; }
-/* Two classes of the group at the same time. */
-.tws-pane .week-grid .cell.week-clash { box-shadow: inset 0 0 0 2px var(--tws-warn); }
-.tws-pane .week-grid .cell.away.week-clash { box-shadow: inset 0 0 0 2px var(--tws-warn-ink); }
-/* Moving from the keyboard: the row the class would take inside a longer one
-   (over that class, under the day names). */
-.tws-pane .week-grid .carry-row {
-  z-index: 1; margin: 5px; border: 2px solid var(--ink); border-radius: 4px; outline: 1px solid var(--card);
-  background: color-mix(in srgb, var(--card) 55%, transparent); pointer-events: none; scroll-margin-top: 26px;
-}
-/* The lab times stay beside the week for placing and blocking them. */
-.tws-pane .lab-block.week-labs.collapsed { min-height: 0; max-height: none; }
-.tws-pane .week-labs .lab-tag { white-space: nowrap; }
-@media (max-height: 760px) {
-  .tws-pane .pane-hd .week-tabs { max-height: 56px; }
-  .tws-pane .week-grid .week-rows { grid-auto-rows: minmax(20px, auto); gap: 1px; }
-  .tws-pane .pane-status:has(.pane-refresh) { display: flex; }
-}

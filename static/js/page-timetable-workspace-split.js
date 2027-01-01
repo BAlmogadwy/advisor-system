@@ -16,6 +16,8 @@ const {
 } = window.TimetableSaid;
 const CSRF = document.querySelector('[name=csrfmiddlewaretoken]')?.value || djCsrfToken;
 const $ = id => document.getElementById(id);
+/* A drawing of icons.js (the page's own tests run without them). */
+const icon = (name, size = 16) => (window.uiIcon ? window.uiIcon(name, size) : '');
 
 const T = {
   selectScenario: IS_AR ? 'اختر سيناريو' : 'Select scenario',
@@ -26,8 +28,12 @@ const T = {
   group: IS_AR ? 'مج' : 'G',
   courses: IS_AR ? 'مقررات' : 'courses',
   placed: IS_AR ? 'موضوعة' : 'Placed',
-  clashShort: IS_AR ? 'تعارضات' : 'clash',
-  noClash: IS_AR ? 'نظيفة' : 'Clean',
+  clashes: IS_AR ? 'تعارضات' : 'Clashes',
+  noClash: IS_AR ? 'لا تعارض' : 'No clash',
+  notChecked: IS_AR ? 'لم يُفحص' : 'Not checked',
+  check: IS_AR ? 'فحص' : 'Check',
+  sections: n => (IS_AR ? pluralAr(n, { one: 'شعبة واحدة', two: 'شعبتان', few: '{n} شعب', many: '{n} شعبة', other: '{n} شعبة' }) : `${n} ${n === 1 ? 'section' : 'sections'}`),
+  classes: n => (IS_AR ? `اللقاءات: ${n}` : `${n} ${n === 1 ? 'class' : 'classes'}`),
   labs: IS_AR ? 'المعامل' : 'Labs',
   noLab: IS_AR ? 'لا معامل لهذه المجموعة' : 'No labs for this group',
   moveFail: IS_AR ? 'تعذّر النقل' : 'Move failed',
@@ -35,10 +41,10 @@ const T = {
   reloadPane: IS_AR ? 'إعادة تحميل اللوحة' : 'Reload pane',
   maximisePane: IS_AR ? 'تكبير اللوحة' : 'Maximise pane',
   restorePanes: IS_AR ? 'استعادة العرض المقسّم' : 'Restore split layout',
-  search: IS_AR ? 'بحث' : 'Search',
-  students: n => (IS_AR ? `الطلاب: ${ltrIsolate(n)}` : `${n} st`),
-  hiddenByLens: IS_AR ? 'مخفية بالعدسة' : 'hidden by lens',
-  hiddenBySearch: IS_AR ? 'مخفية بالبحث' : 'hidden by search',
+  search: IS_AR ? 'تصفية' : 'Filter',
+  students: n => (IS_AR ? `الطلاب: ${ltrIsolate(n)}` : `${n} students`),
+  hiddenByLens: n => (IS_AR ? `أخفتها العدسة: ${n}` : `${n} hidden by the plan`),
+  hiddenBySearch: n => (IS_AR ? `أخفتها التصفية: ${n}` : `${n} hidden by the filter`),
 };
 
 /* The server's refusals of a write that this page says in its own words
@@ -219,27 +225,22 @@ function paneCount() {
   return S.cols * S.rows;
 }
 
-// Minimum pane footprint for readable cell content. Matches the CSS
-// grid measurements (5-day ruler + min 80px cell + padding).
-const MIN_PANE_W = 440;
+// The least a board needs: five days whose cards still hold a code and its section.
+const MIN_PANE_W = 370;
 const MIN_PANE_H = 240;
-// Chrome reserved for .tws-body side panels + .tws-quad gaps/padding.
-const QUAD_CHROME_X = 16; // 6px padding × 2 + a few px gap buffer
-const QUAD_CHROME_Y = 16;
-// Vertical space consumed by topbar + boards-bar + ctrls + status below .tws-quad.
-const TWS_CHROME_Y = 112;
+const SIDE_W = { sections: 236, inspector: 304 };
+// The bar, the line under it and the foot.
+const TWS_CHROME_Y = 133;
 
-/* Maximum cols/rows that fit the current viewport without squishing cells. */
+/* The most columns and rows that fit beside the open panels. */
 function viewportMaxCols() {
-  const body = document.getElementById('twsBody');
-  const sb = body && body.classList.contains('sb-open') ? 240 : 0;
-  const rp = body && body.classList.contains('rp-open') ? 300 : 0;
-  const avail = window.innerWidth - sb - rp - QUAD_CHROME_X;
-  return Math.max(1, Math.min(4, Math.floor(avail / MIN_PANE_W)));
+  const body = $('twsBody');
+  const wide = (body?.clientWidth || window.innerWidth)
+    - (body?.classList.contains('sb-open') ? SIDE_W.sections : 0) - (body?.classList.contains('rp-open') ? SIDE_W.inspector : 0);
+  return Math.max(1, Math.min(4, Math.floor(wide / MIN_PANE_W)));
 }
 function viewportMaxRows() {
-  const avail = window.innerHeight - TWS_CHROME_Y - QUAD_CHROME_Y;
-  return Math.max(1, Math.min(4, Math.floor(avail / MIN_PANE_H)));
+  return Math.max(1, Math.min(4, Math.floor((window.innerHeight - TWS_CHROME_Y) / MIN_PANE_H)));
 }
 
 // Right inspector panel state
@@ -778,13 +779,13 @@ function refreshSplitSearch() {
   });
   const input = $('twsSearch');
   if (input) {
-    input.title = q ? (IS_AR ? `نتائج البحث في الجدول: ${matched}/${total}` : `${matched}/${total} timetable matches`) : (IS_AR ? 'بحث في الجدول' : 'Search timetable');
+    input.title = q ? (IS_AR ? `نتائج التصفية: ${matched}/${total}` : `${matched}/${total} classes match`) : '';
   }
   const status = $('twsStatusHover');
   if (status) {
     status.textContent = q
       ? `${T.search} ${matched}/${total}: ${S.search}`
-      : (IS_AR ? 'أُلغي البحث' : 'Search cleared');
+      : '';
   }
 }
 
@@ -853,15 +854,7 @@ function renderPlanLensControls() {
   if (!wrap) return;
   const plans = S.planLens.plans || [];
   const active = activePlanFilter();
-  const buttons = ['ALL']
-    .concat(plans)
-    .concat(['SHARED'])
-    .map(plan => {
-      const label = planLensName(plan);
-      return `<button type="button" class="tws-plan-chip${active === plan ? ' on' : ''}" data-plan="${esc(plan)}">${esc(label)}</button>`;
-    })
-    .join('');
-  wrap.innerHTML = buttons;
+  wrap.innerHTML = safeHtml`${['ALL', ...plans, 'SHARED'].map(plan => safeHtml`<button type="button" class="tws-plan-chip${active === plan ? ' on' : ''}" data-plan="${plan}" aria-pressed="${active === plan ? 'true' : 'false'}">${planLensName(plan)}</button>`)}`;
   wrap.querySelectorAll('[data-plan]').forEach(btn => {
     btn.addEventListener('click', () => {
       setPlanLens(btn.dataset.plan || 'ALL');
@@ -1588,15 +1581,14 @@ function renderWeekHTML(slots, { week, away, placements }, issueMap, blockCtx = 
     // A cell over several rows has each one's toggle, at that row.
     const toggles = parts.map((part, i) => splitBlockToggleHtml('cell', day, part.start, part.end, isBlocked(part), i ? `inset-block-start:calc(100% * ${i} / ${parts.length} + 1px)` : ''));
     // (An English class says its hours itself.)
-    const card = (p, style, toggle) => splitCardHtml(p, day, slot, issueMap, toggle, {
-      style, sameTime: clashing.has(p), board: away.has(p) ? splitBoardLabel(p.board_id) || '—' : '',
+    const card = p => splitCardHtml(p, day, slot, issueMap, {
+      sameTime: clashing.has(p), board: away.has(p) ? splitBoardLabel(p.board_id) || '—' : '',
       ownTime: !globalThis.TimetableMeetingPolicy?.isEnglish(p) && (parts.length > 1 || p.start_time !== slot.start || p.end_time !== slot.end),
     });
     if (!held.length) return splitFreeCellHtml(day, slot, isBlocked(slot), toggles, area);
-    if (held.length === 1 && parts.length === 1) return card(held[0], area, toggles);
-    return splitSharedCellHtml(day, parts, held.map(one => card(one, '', '')), toggles, area);
+    return splitSharedCellHtml(day, parts, held.map(card), toggles, area);
   };
-  return safeHtml`<div class="block-grid lect-grid week-grid">${splitRulerHtml('SLOT', blockCtx)}<div class="week-rows">${slots.map((slot, index) => safeHtml`<div class="slot-row" title="${repairCode(`${slot.start}–${slot.end}`)}">${splitPeriodHtml(index + 1, slot, blockCtx, `grid-area:${index + 1}/1`)}${DAYS.map((day, column) => cellHtml(day, column, index))}</div>`)}</div></div>`;
+  return safeHtml`<div class="block-grid lect-grid week-grid">${splitRulerHtml(blockCtx)}<div class="week-rows">${slots.map((slot, index) => safeHtml`<div class="slot-row" title="${repairCode(`${slot.start}–${slot.end}`)}">${splitPeriodHtml(slot, blockCtx, `grid-area:${index + 1}/1`)}${DAYS.map((day, column) => cellHtml(day, column, index))}</div>`)}</div></div>`;
 }
 /* The lab times a lab can take in a row of a week: those drawn in it, else the
    nearest one (TimetableGroupWeek.labTimes); none when only online classes may
@@ -1656,48 +1648,26 @@ function splitGroupsFieldHtml(p) {
   return safeHtml`<div class="tws-sel-field"><span class="label">${SPLIT_GROUP_WORDS.title}</span><span class="value">${names.length ? names.map((name, i) => safeHtml`${i ? ' · ' : ''}<bdi>${name}</bdi>`) : SPLIT_GROUP_WORDS.inNone}</span></div>`;
 }
 
-// 20 distinct mid-dark course colours — tuned for a dark workspace so
-// they distinguish courses at a glance without looking washed-out like
-// the main page's light pastels. Each is ~35 % saturation / 40 % lightness
-// with a complementary brighter accent for the left border stripe.
-const COURSE_COLORS = [
-  ['#3D5A80', '#6D94C4'],  // slate blue
-  ['#456B52', '#72A687'],  // forest
-  ['#8C4A4A', '#C47A7A'],  // dusty red
-  ['#85733A', '#C4A86D'],  // mustard (white ink 4.7:1)
-  ['#5C3D73', '#8C6DA6'],  // plum
-  ['#3D6B52', '#6DA687'],  // emerald
-  ['#8C6B3D', '#C4A06D'],  // bronze
-  ['#3D7385', '#6DA8C0'],  // teal blue
-  ['#8A5F3F', '#C49070'],  // terracotta
-  ['#3D7368', '#6DA89C'],  // dark teal
-  ['#6B3D73', '#A86DB3'],  // violet
-  ['#8A4A66', '#C47A96'],  // rose pink
-  ['#3D734A', '#6DA87A'],  // pine
-  ['#73583D', '#A88A70'],  // olive brown
-  ['#3D4F73', '#6D85A8'],  // dark navy
-  ['#734A3D', '#A87A70'],  // brown
-  ['#3D7352', '#6DA887'],  // emerald alt
-  ['#73513D', '#A88570'],  // sienna
-  ['#553D73', '#8A6DA8'],  // deep purple
-  ['#4C5F73', '#7E93A8'],  // slate
-];
-const _courseColorMap = {};
-function courseColorKey(code) {
-  return normaliseCourseCode(code) || '__UNKNOWN__';
+/* A course's hue, 1 to 10 (--c1 to --c10 in global.css), the same in every place of the
+   page. The courses of one board differ for as long as there are hues left. */
+const COURSE_HUES = new Map();
+const hueKey = code => normaliseCourseCode(code) || '__UNKNOWN__';
+function giveHues(placements) {
+  const here = Array(11).fill(0);
+  const all = Array(11).fill(0);
+  const codes = [...new Set(placements.map(p => hueKey(p.course_code)))].sort();
+  COURSE_HUES.forEach((hue, code) => { all[hue] += 1; if (codes.includes(code)) here[hue] += 1; });
+  codes.filter(code => !COURSE_HUES.has(code)).forEach(code => {
+    let best = 1;
+    for (let hue = 2; hue <= 10; hue++) if (here[hue] < here[best] || (here[hue] === here[best] && all[hue] < all[best])) best = hue;
+    COURSE_HUES.set(code, best);
+    here[best] += 1;
+    all[best] += 1;
+  });
 }
-function courseColor(code) {
-  const key = courseColorKey(code);
-  if (!_courseColorMap[key]) {
-    const idx = Object.keys(_courseColorMap).length % COURSE_COLORS.length;
-    _courseColorMap[key] = COURSE_COLORS[idx];
-  }
-  return _courseColorMap[key][0];
-}
-function courseColorBorder(code) {
-  const key = courseColorKey(code);
-  if (!_courseColorMap[key]) courseColor(key);
-  return _courseColorMap[key][1];
+function courseHue(code) {
+  if (!COURSE_HUES.has(hueKey(code))) giveHues([{ course_code: code }]);
+  return COURSE_HUES.get(hueKey(code));
 }
 function isLabPlacement(p) {
   if (globalThis.TimetableMeetingPolicy?.isEnglish(p)) return false;
@@ -2486,6 +2456,7 @@ function candidateGridBadge(candidate, tone) {
   return mark.risk;
 }
 
+const assistClearHtml = words => safeHtml`<button type="button" class="btn btn-ghost btn-icon tws-assist-clear" aria-label="${words}" title="${words}">${icon('close', 14)}</button>`;
 function renderSlotAssistSummary(pane, placement, candidates, opts = {}) {
   if (!pane || !placement) return;
   pane.querySelector('.tws-assist-summary')?.remove();
@@ -2517,17 +2488,14 @@ function renderSlotAssistSummary(pane, placement, candidates, opts = {}) {
   const cleanCount = exactLoading ? 0 : counts.clean;
   const riskyCount = exactLoading ? actionable.length : counts.risky;
   const avoidCount = exactLoading ? 0 : counts.avoid;
-  summary.innerHTML = `
+  const count = (tone, word, n) => safeHtml`<span class="${tone}"><em>${word}</em>${n}</span>`;
+  summary.innerHTML = safeHtml`
     <div class="tws-assist-main">
-      <b>${esc(placementShortLabel(placement))}</b>
-      <span>${esc(bestText)}${detail ? ` · ${esc(detail)}` : ''}</span>
+      <b>${placementShortLabel(placement)}</b>
+      <span>${[bestText, detail].filter(Boolean).join(' · ')}</span>
     </div>
-    <div class="tws-assist-counts" aria-label="${esc(IS_AR ? 'ملخص النقلات' : 'Move summary')}">
-      <span class="clean"><em>${esc(cleanLabel)}</em>${cleanCount}</span>
-      <span class="risky"><em>${esc(riskyLabel)}</em>${riskyCount}</span>
-      <span class="avoid"><em>${esc(avoidLabel)}</em>${avoidCount}</span>
-    </div>
-    <button type="button" class="tws-assist-clear" aria-label="${esc(IS_AR ? 'إلغاء التحديد' : 'Clear selection')}" title="${esc(IS_AR ? 'إلغاء التحديد' : 'Clear selection')}">×</button>
+    <div class="tws-assist-counts" role="group" aria-label="${IS_AR ? 'ملخص النقلات' : 'Move summary'}">${count('clean', cleanLabel, cleanCount)}${count('risky', riskyLabel, riskyCount)}${count('avoid', avoidLabel, avoidCount)}</div>
+    ${assistClearHtml(IS_AR ? 'إلغاء التحديد' : 'Clear selection')}
   `;
   summary.querySelector('.tws-assist-clear')?.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -2680,15 +2648,15 @@ function renderCreateSectionSummary(targetPane, payload, highlighted, candidates
   const summary = document.createElement('div');
   summary.className = 'tws-assist-summary tws-create-assist-summary';
   summary.setAttribute('role', 'status');
-  summary.innerHTML = `
+  summary.innerHTML = safeHtml`
     <div class="tws-assist-main">
-      <b>${safeHtml`${saidHtml(repairCode(createAssistLabel(payload)))}`}</b>
+      <b>${saidHtml(repairCode(createAssistLabel(payload)))}</b>
       <span></span>
     </div>
-    <div class="tws-assist-counts" aria-label="${esc(IS_AR ? 'ملخص وضع الشعبة' : 'Section placement summary')}">
+    <div class="tws-assist-counts" role="group" aria-label="${IS_AR ? 'ملخص وضع الشعبة' : 'Section placement summary'}">
       <span class="clean"><em>${IS_AR ? 'ضع' : 'Place'}</em>${highlighted}</span>
     </div>
-    <button type="button" class="tws-assist-clear" aria-label="${esc(IS_AR ? 'إلغاء' : 'Clear placement mode')}" title="${esc(IS_AR ? 'إلغاء' : 'Clear placement mode')}">×</button>
+    ${assistClearHtml(IS_AR ? 'إلغاء' : 'Clear placement mode')}
   `;
   const targetText = S.createAssist.loading
     ? (IS_AR ? 'جارٍ البحث عن أفضل الخانات…' : 'Finding best target slots...')
@@ -3715,14 +3683,16 @@ async function loadSplitScenarios(preferredScenarioId = null) {
   S.scenarios.forEach(s => {
     const opt = document.createElement('option');
     const text = `${s.name} (${serverSaid(s.status)})`;
-    opt.value = s.id; opt.textContent = globalThis.TimetableAccess?.optionText(s, text) || text;
+    opt.value = s.id; opt.dataset.listed = globalThis.TimetableAccess?.optionText(s, text) || text;
     sel.appendChild(opt);
   });
+  nameSplitScenario();
   const want = requested
     ? (S.scenarios.some(scenario => String(scenario.id) === String(requested)) ? String(requested) : '')
     : String(S.scenarios.find(scenario => !scenario.part_url)?.id || '');
   if (want) {
     sel.value = want;
+    nameSplitScenario();
     await onScenarioChange();
   } else if (requested) {
     sel.value = '';
@@ -3733,6 +3703,16 @@ async function loadSplitScenarios(preferredScenarioId = null) {
     // This term has none: a failure the panes still say is over.
     for (let i = 0; i < paneCount(); i++) renderPaneEmpty(i);
   }
+}
+
+/* The name of the open timetable alone is the page's title; in the list the others say their state too. */
+function nameSplitScenario() {
+  const selector = $('twsScenario');
+  for (const option of selector.options) {
+    const scenario = option.value && S.scenarios.find(one => String(one.id) === option.value);
+    if (scenario) option.textContent = option.selected ? scenario.name : option.dataset.listed;
+  }
+  selector.title = S.scenarios.find(one => String(one.id) === selector.value)?.name || T.selectScenario;
 }
 
 async function onScenarioChange(copyToken = null) {
@@ -3748,7 +3728,7 @@ async function onScenarioChange(copyToken = null) {
     if (loaded) persistWorkspaceScenario(S.scenarioId, S.panes[0].boardId);
     return loaded;
   }
-  finally { COPY_ACTIVITY.loading--; syncCopyScenarioControl(); }
+  finally { COPY_ACTIVITY.loading--; syncCopyScenarioControl(); nameSplitScenario(); }
 }
 
 async function loadSplitScenario() {
@@ -3840,14 +3820,15 @@ async function loadSplitScenario() {
     if (idx >= 0) S.panes[0].boardId = S.boards[idx].id;
   }
 
-  $('twsSub').textContent = IS_AR
-    ? `${SPLIT_MOVE_WORDS.evidence(data.scenario.name)} · ${serverSaid(data.scenario.status)} · اللوحات: ${S.boards.length}`
-    : `${data.scenario.name} · ${data.scenario.status.toUpperCase()} · ${S.boards.length} boards`;
+  const { term, academic_year: year, status } = data.scenario;
+  $('twsSub').textContent = IS_AR ? `الفصل ${term}، ${year}` : `Term ${term}, ${year}`;
+  $('twsState').textContent = IS_AR ? serverSaid(status) : `${status.charAt(0).toUpperCase()}${status.slice(1)}`;
+  $('twsState').hidden = false;
   $('twsStBoards').textContent = S.boards.length;
   syncSplitScenarioActions();
 
   updateAggregateMetrics();
-  renderSlotBar();
+  renderBoardPicks();
   let fullyLoaded = true;
   for (let i = 0; i < paneCount(); i++) {
     if (await loadAndRenderPane(i) === false) fullyLoaded = false;
@@ -3893,10 +3874,11 @@ function clearLoadedSplitScenario() {
   closeDrawer();
   persistWorkspaceScenario(null);
   $('twsSub').textContent = '';
+  $('twsState').hidden = true;
   $('twsStBoards').textContent = '—';
   syncSplitScenarioActions();
   updateAggregateMetrics();
-  renderSlotBar();
+  renderBoardPicks();
   for (let i = 0; i < paneCount(); i++) renderPaneEmpty(i);
   if (RP.open) renderRpanel();
   if (BP.open) renderBpanel();
@@ -3913,7 +3895,7 @@ function updateAggregateMetrics() {
   const uniqueStudents = Number(summary.unique_students || 0);
   const boardLinks = Number(summary.board_student_links_total || total || 0);
   const placementCount = Number(summary.placements || placed || 0);
-  const fallback = '-';
+  const fallback = S.boards.length ? '0' : '—';
   if ($('twsStStudents')) $('twsStStudents').textContent = uniqueStudents || fallback;
   if ($('twsStLinks')) $('twsStLinks').textContent = boardLinks || fallback;
   if ($('twsStPlaced')) $('twsStPlaced').textContent = placementCount || fallback;
@@ -3921,10 +3903,11 @@ function updateAggregateMetrics() {
     const affected = Number(summary.cross_board_affected_students ?? S.crossBoardAffectedCount ?? 0);
     const pairs = Number(summary.cross_board_conflicts ?? S.crossBoardClashCount ?? 0);
     const incidences = Number(summary.cross_board_student_conflict_incidences || 0);
-    $('twsStCross').textContent = affected ? (IS_AR ? `محتمل: ${affected}` : `${affected} potential`) : String(pairs || 0);
-    const metric = $('twsStCross').closest('.metric');
-    if (metric) {
-      metric.title = IS_AR
+    $('twsStCross').textContent = S.boards.length ? String(affected || pairs || 0) : '—';
+    $('twsStCross').classList.toggle('warn', Boolean(affected || pairs));
+    const means = $('twsStCrossMeans');
+    if (means) {
+      means.textContent = IS_AR
         ? `${affected ? `طلاب يحتاجون إلى مقررين متداخلين بين اللوحات: ${affected}. حالات الطلب: ${incidences}. ` : ''}التداخلات المحتملة بين اللوحات: ${pairs}. لا يعني ذلك أن الطالب مسجل في الشعبتين.`
         : affected
         ? `${affected} students with common course demand across ${pairs} potential cross-board overlaps (${incidences} demand incidences). Assignment to both sections is not confirmed.`
@@ -3933,40 +3916,38 @@ function updateAggregateMetrics() {
   }
 }
 
-/* ── Slot bar (boards-on-canvas) ── */
-function renderSlotBar() {
-  const wrap = $('twsBoardsGrid');
-  if (!S.boards.length) {
-    wrap.innerHTML = `<span class="lbl" style="color:var(--t4)">${T.noScenario}</span>`;
-    return;
+/* ── The board of each place ── */
+/* Chosen in the head of its place: the name of the board there is the list of the others, and "—" leaves the place empty. */
+function boardPickHtml(idx) {
+  if (!S.boards.length) return '';
+  const chosen = S.panes[idx].boardId;
+  return safeHtml`<select class="pane-pick" data-role="board-select" aria-label="${IS_AR ? `${POS_LABELS[idx]}: اختر لوحة` : `${POS_LABELS[idx]} board`}"><option value="">—</option>${
+    S.boards.map(board => (board.id === chosen
+      ? safeHtml`<option value="${board.id}" selected>${boardName(board.label)}</option>`
+      : safeHtml`<option value="${board.id}">${boardName(board.label)}</option>`))}</select>`;
+}
+/* The lists again, where the boards changed but the timetables stay drawn. */
+function renderBoardPicks() {
+  for (let i = 0; i < paneCount(); i++) {
+    const head = paneEl(i)?.querySelector('.pane-hd');
+    if (!head) continue;
+    const old = head.querySelector('[data-role="board-select"]');
+    const focused = old && document.activeElement === old;
+    old?.remove();
+    head.insertAdjacentHTML('afterbegin', safeHtml`${boardPickHtml(i)}`);
+    bindBoardPick(i);
+    if (focused) head.querySelector('[data-role="board-select"]')?.focus();
   }
-  // Only render slots for currently visible panes — the 16-slot array is
-  // pre-allocated, but panes beyond cols×rows are hidden and shouldn't
-  // appear in the board-bar.
-  wrap.innerHTML = S.panes.slice(0, paneCount()).map((p, i) => {
-    const paneLetter = String.fromCharCode(65 + i);
-    const opts = ['<option value="">—</option>']
-      .concat(S.boards.map(b => `<option value="${b.id}"${b.id === p.boardId ? ' selected' : ''}>${esc(boardName(b.label))}</option>`))
-      .join('');
-    const off = !p.boardId;
-    return `
-      <div class="tws-bslot t${i}${off ? ' off' : ''}" data-pane="${i}">
-        <div class="pos" title="${esc(POS_LABELS[i])}">${paneLetter}</div>
-        <div class="seg">
-          <select data-role="board-select" aria-label="${esc(IS_AR ? `${POS_LABELS[i]}: اختر لوحة` : `${POS_LABELS[i]} board`)}">${opts}</select>
-        </div>
-        <button class="off-toggle" data-role="off-toggle"
-                aria-label="${off ? (IS_AR ? 'عرض اللوحة' : 'Show pane') : (IS_AR ? 'إخفاء اللوحة' : 'Hide pane')}"
-                title="${off ? (IS_AR ? 'عرض' : 'Show pane') : (IS_AR ? 'إخفاء' : 'Hide pane')}">${off ? '+' : '×'}</button>
-      </div>`;
-  }).join('');
-  // Event delegation — no window globals
-  wrap.querySelectorAll('.tws-bslot').forEach(slot => {
-    const paneIdx = parseInt(slot.dataset.pane);
-    slot.querySelector('select[data-role="board-select"]')
-        ?.addEventListener('change', (e) => setPaneBoard(paneIdx, e.target.value));
-    slot.querySelector('button[data-role="off-toggle"]')
-        ?.addEventListener('click', () => togglePaneOff(paneIdx));
+  // The workspace opens on the same timetable, at the board of the first place.
+  const query = String(new URLSearchParams(S.scenarioId ? { scenario: S.scenarioId, ...(S.panes[0].boardId && { board: S.panes[0].boardId }) } : {}));
+  for (const id of ['twsLayoutOne', 'twsNarrowOne']) if ($(id)) $(id).href = `${$(id).pathname}${query && `?${query}`}`;
+}
+function bindBoardPick(idx) {
+  const pick = paneEl(idx)?.querySelector('[data-role="board-select"]');
+  pick?.addEventListener('change', async () => {
+    await setPaneBoard(idx, pick.value);
+    // The list went with the redraw: the keyboard goes on in the new one.
+    if (document.activeElement === document.body) paneEl(idx)?.querySelector('[data-role="board-select"]')?.focus();
   });
 }
 
@@ -3979,14 +3960,8 @@ async function setPaneBoard(idx, boardId) {
   S.panes[idx].boardId = nextId;
   resetPaneGroup(S.panes[idx]);
   S.panes[idx].boardData = null;
-  renderSlotBar();
+  renderBoardPicks();
   await loadAndRenderPane(idx);
-}
-async function togglePaneOff(idx) {
-  if (S.panes[idx].boardId) return setPaneBoard(idx, null);
-  const used = new Set(S.panes.filter(p => p.boardId).map(p => p.boardId));
-  const nextBoard = S.boards.find(b => !used.has(b.id)) || S.boards[0];
-  return setPaneBoard(idx, nextBoard?.id);
 }
 
 /* ── Pane loading + rendering ── */
@@ -4030,6 +4005,7 @@ async function loadSplitPane(idx) {
   }
   if (unchecked) REQUEST_FAILURE?.say(unchecked);
   p.boardData = bdata;
+  p.boardData.unchecked = !cdata;
   // conflicts endpoint spreads its fields at the response root.
   p.boardData.conflicts = cdata
     ? { overlaps: cdata.overlaps || [], instructor_clashes: cdata.instructor_clashes || [],
@@ -4044,20 +4020,16 @@ async function loadSplitPane(idx) {
   return !!cdata;
 }
 
+/* The head of a place: its board, what stands below (`facts`) and the two things done with the whole of it. */
+function paneHeadHtml(idx, facts = '') {
+  return safeHtml`<div class="pane-hd">${boardPickHtml(idx)}${facts}<span class="icons">
+    <button type="button" class="btn btn-ghost btn-icon" data-action="reload" title="${T.reloadPane}" aria-label="${T.reloadPane}">${icon('refresh', 14)}</button>
+    <button type="button" class="btn btn-ghost btn-icon" data-action="maximise" title="${T.maximisePane}" aria-label="${T.maximisePane}">${icon('expand', 14)}</button></span></div>`;
+}
 function renderPaneEmpty(idx, message = T.selectBoard) {
   const el = paneEl(idx);
   if (!el) return;
-  el.innerHTML = `
-    <div class="pane-hd">
-      <span class="term-pick"><span class="caret">▾</span></span>
-      <span class="kpis"></span>
-      <span class="icons">
-        <button data-action="reload" title="${T.reloadPane}" aria-label="${T.reloadPane}">↻</button>
-        <button data-action="maximise" title="${T.maximisePane}" aria-label="${T.maximisePane}">⤢</button>
-      </span>
-    </div>
-    <div class="empty-pane">${esc(message)}</div>
-  `;
+  el.innerHTML = safeHtml`${paneHeadHtml(idx)}<div class="empty-pane">${message}</div>`;
   bindPaneControls(idx);
   updateMaximiseButtons();
 }
@@ -4079,11 +4051,10 @@ function renderPaneFailure(idx, message, retry, spoken = true) {
   if (!box) return;
   const text = document.createElement('span');
   if (spoken) text.setAttribute('role', 'alert');
-  text.style.color = 'var(--t1)';
   text.textContent = message;
   const again = document.createElement('button');
   again.type = 'button';
-  again.className = 'tws-btn';
+  again.className = 'btn btn-sm btn-neutral';
   const words = IS_AR ? 'حاول مرة أخرى' : 'Try again';
   again.textContent = words;
   again.addEventListener('click', async () => {
@@ -4099,8 +4070,6 @@ function renderPaneFailure(idx, message, retry, spoken = true) {
     const next = pane.querySelector('.empty-pane button');
     if (next) next.focus(); else focusPane(pane.dataset.idx);
   });
-  box.style.flexDirection = 'column';
-  box.style.gap = '10px';
   box.replaceChildren(text, again);
 }
 
@@ -4157,93 +4126,71 @@ function renderPane(idx) {
   const groupLab = activeGroup ? labP.filter(pl => activeGroup.ids.has(pl.term_section_id) && inShown(pl) && (!week || atLabTime(pl))) : [];
 
   const issueMap = placementIssueMap(data.conflicts || {}, p.boardId);
+  giveHues(allPlacements);
 
   // Group-level clash detection: does any placement in each group collide?
   // (A student group's: do two of its own classes meet at the same time?)
   const groupHasClash = groups.map(g => (g.week ? g.week.clashes.length > 0
     : g.placements.some(pl => placementIssuesFromMap(issueMap, pl.id).length)));
 
-  // Group tab label = "Gn  Xc · Yst" — mockup format with student counts.
-  // Students per group = peak (max) registered/available_capacity across
-  // the group's placements, not a sum — because one student takes every
-  // course in their group, the group's size equals the biggest single
-  // placement, not the total seats.
-  const gtabsHtml = groups.map((g, gi) => {
+  // Students of a group of sections = the biggest of its classes, not a sum: one
+  // student takes every course of the group.
+  const tab = (gi, kind, words) => safeHtml`<button type="button" class="gtab${kind}${gi === p.group ? ' on' : ''}" data-group="${gi}" aria-pressed="${gi === p.group ? 'true' : 'false'}">${words}</button>`;
+  const clashDot = gi => (groupHasClash[gi] ? safeHtml`<span class="clash-dot"></span>` : '');
+  const tabs = groups.map((g, gi) => {
     if (g.week) return splitWeekTab(g, gi, gi === p.group);
     if (g.lane) {
       // A lane's tab: its programme (its colour on every board) and its sections.
-      return safeHtml`<span class="gtab gtab-lane${gi === p.group ? ' on' : ''}" data-group="${gi}"><span class="tws-lane-chip" data-lane-tone="${splitLaneTone(g.id)}"><span class="tws-lane-dot" aria-hidden="true"></span>${splitLaneName(g.id)}</span> <span class="cx">${g.ids.size}</span>${groupHasClash[gi] ? safeHtml`<span class="clash-dot"></span>` : ''}${splitLaneHealth(p.boardId, g.id) ? safeHtml`<span class="tws-lane-health" aria-hidden="true"></span><span class="visually-hidden">${LANE_WORDS.cantRegister(splitLaneHealth(p.boardId, g.id))}</span>` : ''}</span>`;
+      return tab(gi, ' gtab-lane', safeHtml`<span class="tws-lane-chip" data-lane-tone="${splitLaneTone(g.id)}"><span class="tws-lane-dot" aria-hidden="true"></span>${splitLaneName(g.id)}</span> <span class="cx">${g.ids.size}</span>${clashDot(gi)}${splitLaneHealth(p.boardId, g.id) ? safeHtml`<span class="tws-lane-health" aria-hidden="true"></span><span class="visually-hidden">${LANE_WORDS.cantRegister(splitLaneHealth(p.boardId, g.id))}</span>` : ''}`);
     }
     const courses = new Set(g.placements.map(pl => pl.course_code)).size;
     const stu = g.placements.reduce(
       (m, pl) => Math.max(m, pl.registered_count || splitSeatLimit(pl) || 0),
       0,
     );
-    return `
-      <span class="gtab${gi === p.group ? ' on' : ''}" data-group="${gi}">
-        G${gi + 1} <span class="cx">${esc(SPLIT_MOVE_WORDS.tab(courses, stu))}</span>${groupHasClash[gi] ? '<span class="clash-dot"></span>' : ''}
-      </span>
-    `;
-  }).join('');
+    return tab(gi, '', safeHtml`G${gi + 1} <span class="cx">${SPLIT_MOVE_WORDS.tab(courses, stu)}</span>${clashDot(gi)}`);
+  });
 
   const shown = activeGroup ? activeGroup.placements.filter(inShown) : [];
   const hasGroupClash = groupHasClash[p.group];
+  const hidden = [lensHidden && T.hiddenByLens(lensHidden), searchHidden && T.hiddenBySearch(searchHidden)].filter(Boolean).join(' · ');
+  const students = T.students(`${board.primary_count || 0}${board.visitor_count ? `+${board.visitor_count}` : ''}`);
+  const facts = safeHtml`<span class="pane-facts"><span class="pane-count" title="${`${T.classes(shown.length)} · ${students}`}">${T.sections(new Set(shown.map(pl => pl.term_section_id)).size)}</span>${
+    data.unchecked
+      ? safeHtml`<span class="pill-status">${T.notChecked}</span><button type="button" class="pane-check" data-action="check">${T.check}</button>`
+      : hasGroupClash
+      ? safeHtml`<span class="pill-status" data-tone="critical">${week ? SPLIT_GROUP_WORDS.clashes(week.clashes.length) : T.clashes}</span>`
+      : safeHtml`<span class="pill-status" data-tone="ok">${T.noClash}</span>`}${
+    hidden ? safeHtml`<span class="pane-hidden">${hidden}</span>` : ''}</span>`;
+  // What a screen reader calls its tables (timetable-split-keys.js).
+  el.dataset.about = [boardName(board.label), groupWord, p.laneGroup ? LANE_WORDS.group(p.laneGroup) : ''].filter(Boolean).join(' · ');
 
   const scrolled = ['.pane-body', '.lab-grid'].map(part => [part, el.querySelector(part)?.scrollTop || 0]);
-  el.innerHTML = `
-    <div class="pane-hd">
-      <span class="term-pick" title="${esc(boardName(board.label))}">
-        ${esc(boardName(board.label))}<span class="caret">▾</span>
-      </span>
-      <div class="gtabs${week ? ' week-tabs' : ''}">${gtabsHtml || '<span class="gtab on">—</span>'}</div>
-      <span class="kpis">
-        ${lensActive !== 'ALL' ? `<span class="kpi lens">${esc(planLensName(lensActive))} <b>${placements.length}/${allPlacements.length}</b></span>` : ''}
-        ${searchActive ? `<span class="kpi lens">${T.search} <b>${placements.length}/${lensPlacements.length}</b></span>` : ''}
-        <span class="kpi">${T.placed} <b>${shown.length}</b></span>
-        ${week
-          ? safeHtml`${week.clashes.length ? safeHtml`<span class="kpi"><b class="warn">${SPLIT_GROUP_WORDS.clashes(week.clashes.length)}</b></span>` : ''}`
-          : `<span class="kpi ${hasGroupClash ? '' : 'clean'}">${hasGroupClash ? `<b class="warn">${T.clashShort}</b>` : `<b>${T.noClash}</b>`}</span>`}
-      </span>
-      <span class="icons">
-        <button data-action="reload" title="${T.reloadPane}" aria-label="${T.reloadPane}">↻</button>
-        <button data-action="maximise" title="${T.maximisePane}" aria-label="${T.maximisePane}">⤢</button>
-      </span>
-    </div>
-      <div class="pane-body">
+  el.innerHTML = safeHtml`
+    ${paneHeadHtml(idx, facts)}
+    ${tabs.length ? safeHtml`<div class="gtabs${week ? ' week-tabs' : ''}">${tabs}</div>` : ''}
+    <div class="pane-body">
       <div class="lect-block">
-        ${safeHtml`${week ? renderWeekHTML(slots, activeGroup, issueMap) : renderGridHTML(slots, groupLect, issueMap, 'lect')}`}
+        ${week ? renderWeekHTML(slots, activeGroup, issueMap) : renderGridHTML(slots, groupLect, issueMap, 'lect')}
       </div>
       <div class="lab-block${week ? ' week-labs' : ''}${(week ? p.labsOpen || S.blockMode : groupLab.length) ? '' : ' collapsed'}">
         <div class="block-head" data-action="toggle-lab">
-          <span class="caret">▾</span>
-          <span class="lab-tag">▣ ${week ? SPLIT_GROUP_WORDS.labTimes : T.labs}</span>
-          <span class="spacer"></span>
-          <span class="note">${safeHtml`${saidHtml(week || groupLab.length
-            ? [...(week ? [] : [`${groupLab.length} ${T.placed.toLowerCase()}`]), ...labSlots.map(s => repairCode(`${s.start}–${s.end}`))].join(' · ')
-            : T.noLab)}`}</span>
+          ${icon('chevron-down', 14)}
+          <span class="lab-tag">${week ? SPLIT_GROUP_WORDS.labTimes : T.labs}</span>
+          <span class="note" title="${week || groupLab.length ? labSlots.map(s => repairCode(`${s.start}–${s.end}`)).join(' · ') : ''}">${week || groupLab.length
+            ? [...(week ? [] : [T.classes(groupLab.length)]), ...labSlots.map(s => s.start)].join(' · ')
+            : T.noLab}</span>
         </div>
-        ${safeHtml`${renderGridHTML(labSlots, groupLab, issueMap, 'lab')}`}
+        ${renderGridHTML(labSlots, groupLab, issueMap, 'lab')}
       </div>
     </div>
-    <div class="pane-status">
-      <span class="dot${hasGroupClash ? ' warn' : ''}"></span>
-      <span>${esc(boardName(board.label))} · ${esc(groupWord)}${p.laneGroup ? ` · ${esc(LANE_WORDS.group(p.laneGroup))}` : ''}</span>
-      ${safeHtml`${week?.group ? safeHtml`<span>${SPLIT_GROUP_WORDS.regular(week.group.students)}</span>` : ''}${S.groupBy === 'groups' ? safeHtml`<span class="pane-groups">${splitGroupsStatusHtml(p.boardId)}</span>` : ''}`}
-      ${laneMode && splitLaneHealth(p.boardId, activeGroup.id) ? `<span class="pane-health">${esc(LANE_WORDS.cantRegister(splitLaneHealth(p.boardId, activeGroup.id)))}</span>` : ''}
-      ${safeHtml`<span>${T.students(`${board.primary_count || 0}${board.visitor_count ? `+${board.visitor_count}` : ''}`)}</span>`}
-      ${lensHidden ? `<span>${lensHidden} ${T.hiddenByLens}</span>` : ''}
-      ${searchHidden ? `<span>${searchHidden} ${T.hiddenBySearch}</span>` : ''}
-      <span class="sp"></span>
-      ${week ? '' : groups.length > 1
-        ? safeHtml`<span>${laneMode ? LANE_WORDS.moreLanes(groups.length - 1) : IS_AR ? `مجموعات أخرى: ${groups.length - 1}` : `${groups.length - 1} more groups`} ↓</span>`
-        : `<span>${(board.placement_count || placements.length)} ${T.placed.toLowerCase()}</span>`
-      }
-    </div>
+    <div class="pane-status">${S.groupBy === 'groups' ? safeHtml`<span class="pane-groups">${splitGroupsStatusHtml(p.boardId)}</span>` : ''}${
+      laneMode && splitLaneHealth(p.boardId, activeGroup.id) ? safeHtml`<span class="pane-health">${LANE_WORDS.cantRegister(splitLaneHealth(p.boardId, activeGroup.id))}</span>` : ''}</div>
   `;
-  if (lanePack) el.querySelector('.pane-hd')?.after(splitGroupSubtabs(activeGroup.id, lanePack, p.laneGroup));
+  if (lanePack) el.querySelector('.gtabs').after(splitGroupSubtabs(activeGroup.id, lanePack, p.laneGroup));
   // Every class counted as placed is drawn, or named as one without a cell.
   const drawn = new Set([...el.querySelectorAll('.cell.filled')].map(cell => Number(cell.dataset.placementId)));
-  if (allPlacements.length) el.querySelector('.pane-hd')?.insertAdjacentHTML('afterend', safeHtml`${splitPaneNotes(p.boardId, week, shown.filter(pl => !drawn.has(pl.id)))}`);
+  if (allPlacements.length) el.querySelector('.pane-body').insertAdjacentHTML('afterbegin', safeHtml`${splitPaneNotes(p.boardId, week, shown.filter(pl => !drawn.has(pl.id)))}`);
   // The tables stay where the user scrolled them, and a week's tab in sight.
   scrolled.forEach(([part, top]) => { el.querySelector(part).scrollTop = top; });
   if (week) {
@@ -4292,9 +4239,8 @@ function renderGridHTML(slots, placements, issueMap, kind, blockCtx = splitBlock
       return safeHtml`${renderGridHTML(slots, placements.filter(row => !TimetableMeetingPolicy.isEnglish(row)), issueMap, 'ordinary-lect', blockCtx)}<div class="tw-english-heading">${IS_AR ? 'الإنجليزية · ثلاث ساعات متصلة' : 'English · three continuous hours'}</div>${renderGridHTML(TimetableMeetingPolicy.gridSlots(english), english, issueMap, 'english', blockCtx)}`;
     }
   }
-  // Mockup layout: slots on Y-axis (rows), days on X-axis (columns).
-  // pane-ruler: one header row — "SLOT"/"LAB" corner + day labels.
-  // slot-row × N: one per slot — slot number + cells for each day.
+  // The times are the rows, each said by its start (the whole of it is the row's
+  // title), and the days the columns.
   const isLab = kind === 'lab';
   const held = new Map();
   placements.forEach(pl => {
@@ -4304,17 +4250,14 @@ function renderGridHTML(slots, placements, issueMap, kind, blockCtx = splitBlock
   const rows = slots.map((slot, si) => safeHtml`<div class="slot-row" title="${repairCode(`${slot.start}–${slot.end}`)}">${kind === 'english'
     // The English table's rows come from its meetings, not from the columns,
     // so they are no period of their own to block (syncBlockHeads).
-    ? safeHtml`<div class="slbl">${slot.start}–${slot.end}</div>`
-    // Always label with a compact number/prefix — full time lives in the
-    // title tooltip and (for labs) in the lab-head ruler meta line.
-    : splitPeriodHtml(isLab ? `L${si + 1}` : si + 1, slot, blockCtx)}${DAYS.map(day => {
+    ? safeHtml`<div class="slbl">${slot.start}</div>`
+    : splitPeriodHtml(slot, blockCtx)}${DAYS.map(day => {
     const isBlocked = blockCtx.blocked.has(`${day}|${slot.start}`);
     const toggle = splitBlockToggleHtml('cell', day, slot.start, slot.end, isBlocked);
-    const cards = (held.get(`${day}|${si}`) || []).map((pl, _i, all) => splitCardHtml(pl, day, slot, issueMap, all.length > 1 ? '' : toggle));
-    if (cards.length > 1) return splitSharedCellHtml(day, [slot], cards, toggle);
-    return cards[0] || splitFreeCellHtml(day, slot, isBlocked, toggle);
+    const cards = (held.get(`${day}|${si}`) || []).map(pl => splitCardHtml(pl, day, slot, issueMap));
+    return cards.length ? splitSharedCellHtml(day, [slot], cards, toggle) : splitFreeCellHtml(day, slot, isBlocked, toggle);
   })}</div>`);
-  return safeHtml`<div class="block-grid ${isLab ? 'lab-grid' : 'lect-grid'}${kind === 'english' ? ' english-grid' : ''}">${splitRulerHtml(isLab ? 'LAB' : 'SLOT', blockCtx)}${rows}</div>`;
+  return safeHtml`<div class="block-grid ${isLab ? 'lab-grid' : 'lect-grid'}${kind === 'english' ? ' english-grid' : ''}">${splitRulerHtml(blockCtx)}${rows}</div>`;
 }
 /* The row of such a table a class is drawn in: the one with its time, else the
    first that starts as it does; one that starts with none (its slot is no column
@@ -4327,29 +4270,30 @@ function gridRowOf(slots, p) {
 }
 /* The parts of a pane's tables. In block mode a day name blocks its whole day
    and a period number its whole period (syncBlockHeads). */
-function splitRulerHtml(corner, blockCtx) {
-  const word = IS_AR ? (corner === 'LAB' ? PAGE_WORDS.lab : PAGE_WORDS.slot) : corner;
-  return safeHtml`<div class="pane-ruler"><div class="cor">${word}</div>${DAYS.map((day, di) => safeHtml`<div class="dh${blockCtx.dayFull.has(day) ? ' blocked-all' : ''}" data-block-day="${day}">${DAY_LABELS[di]}${splitBlockToggleHtml('day', day, '', '', blockCtx.dayFull.has(day))}</div>`)}</div>`;
+function splitRulerHtml(blockCtx) {
+  return safeHtml`<div class="pane-ruler"><div class="cor"><span class="visually-hidden">${IS_AR ? 'الوقت' : 'Time'}</span></div>${DAYS.map((day, di) => safeHtml`<div class="dh${blockCtx.dayFull.has(day) ? ' blocked-all' : ''}" data-block-day="${day}">${DAY_LABELS[di]}${splitBlockToggleHtml('day', day, '', '', blockCtx.dayFull.has(day))}</div>`)}</div>`;
 }
-function splitPeriodHtml(label, slot, blockCtx, style = '') {
+function splitPeriodHtml(slot, blockCtx, style = '') {
   const full = blockCtx.periodFull.has(slot.start);
-  return safeHtml`<div class="slbl${full ? ' blocked-all' : ''}" style="${style}" data-block-start="${slot.start}" data-block-end="${slot.end}">${label}${splitBlockToggleHtml('period', '', slot.start, slot.end, full)}</div>`;
+  return safeHtml`<div class="slbl${full ? ' blocked-all' : ''}" style="${style}" data-block-start="${slot.start}" data-block-end="${slot.end}">${slot.start}${splitBlockToggleHtml('period', '', slot.start, slot.end, full)}</div>`;
 }
-/* The cell of several classes, one under the other, or of one that covers several
-   rows (`covers`): every card is a class like any other, and the cell stays one,
-   with each row's block toggle. */
+/* A cell with classes, one under the other, or with one that covers several rows
+   (`covers`): every card is a class like any other, and the cell stays one, with
+   each row's block toggle. */
 function splitSharedCellHtml(day, covers, cards, toggles, style = '') {
-  return safeHtml`<div class="week-slot" style="${style}" data-day="${day}" data-covers="${covers.map(slot => slot.start).join(' ')}">${cards}${toggles}</div>`;
+  return safeHtml`<div class="week-slot" style="${style}" data-day="${day}" data-start="${covers[0].start}" data-covers="${covers.map(slot => slot.start).join(' ')}">${cards}${toggles}</div>`;
 }
 function splitFreeCellHtml(day, slot, isBlocked, toggle, style = '') {
-  return safeHtml`<div class="cell${isBlocked ? ' blocked' : ''}" style="${style}" data-day="${day}" data-start="${slot.start}" data-end="${slot.end}" title="${isBlocked ? BLOCK_WORDS.cellBlocked : repairCode(`${slot.start}–${slot.end}`)}">${toggle}</div>`;
+  return safeHtml`<div class="cell${isBlocked ? ' blocked' : ''}" style="${style}" data-day="${day}" data-start="${slot.start}" data-end="${slot.end}" title="${isBlocked ? BLOCK_WORDS.cellBlocked : repairCode(`${slot.start}–${slot.end}`)}">${isBlocked ? safeHtml`<span class="cell-word">${IS_AR ? 'محجوب' : 'Blocked'}</span>` : ''}${toggle}</div>`;
 }
-/* A class's cell, in its course's colour (the XLSX export's). `inWeek`: what a
-   student group's week adds: its place in the table (`style`), `ownTime` when
-   its time is not the row's, `sameTime` when another class of the week meets at
-   that time, and the other `board` it is taught on. In the other tables a class
-   says its time where it does not start with its row (Change time). */
-function splitCardHtml(placement, day, slot, issueMap, toggle, inWeek = null) {
+/* A class, in its course's hue. `inWeek`: what a student group's week adds:
+   `ownTime` when its time is not the row's, `sameTime` when another class of the
+   week meets at that time, and the other `board` it is taught on. In the other
+   tables a class says its time where it does not start with its row (Change time),
+   and its students' programmes: a week has them in the class's title. */
+// (A time is not broken over two lines.)
+const wholeTimes = words => words.split(/(\d\d:\d\d–\d\d:\d\d)/).map((part, i) => (i % 2 ? safeHtml`<bdi>${part}</bdi>` : part));
+function splitCardHtml(placement, day, slot, issueMap, inWeek = null) {
   const issues = inWeek?.board ? [] : placementIssuesFromMap(issueMap, placement.id);
   const tone = issues.some(i => i.tone === 'critical') ? 'critical' : issues.some(i => i.tone === 'warn') ? 'warn' : 'cross';
   const english = globalThis.TimetableMeetingPolicy?.isEnglish(placement);
@@ -4364,16 +4308,14 @@ function splitCardHtml(placement, day, slot, issueMap, toggle, inWeek = null) {
     seats ? PAGE_WORDS.seats(seats) : '',
     globalThis.TimetableDepartments?.opened(placement, IS_AR),
     ...(inWeek || ownTime ? [ltrIsolate(time)] : []),
-    ...(inWeek ? [board, inWeek.sameTime ? SPLIT_GROUP_WORDS.sameTime : ''] : []),
+    ...(inWeek ? [board, planLensPlanLabels(placement).join(PAGE_WORDS.comma), inWeek.sameTime ? SPLIT_GROUP_WORDS.sameTime : ''] : []),
   ].filter(Boolean).join(' · ');
   const evidence = issues.length ? `${IS_AR ? 'افتح دليل التعارض: ' : 'Open clash evidence: '}${[...new Set(issues.map(i => i.kind))].join(' | ')}` : '';
   const title = inWeek || ownTime ? [what, evidence].filter(Boolean).join(' · ') : evidence || what;
-  const accent = courseColorBorder(placement.course_code);
-  const colour = board ? `border-color:${accent}` : `background:${courseColor(placement.course_code)};border-inline-start-color:${accent}`;
-  return safeHtml`<div class="cell filled${issues.length ? ` clash clash-${tone}` : ''}${placement.is_locked ? ' locked' : ''}${board ? ' away' : ''}${inWeek?.sameTime ? ' week-clash' : ''}" data-day="${day}" data-start="${slot.start}" data-end="${slot.end}" title="${title}" data-placement-id="${placement.id}" draggable="${placement.is_locked || board || splitViewOnly(placement) ? 'false' : 'true'}" style="${inWeek?.style || ''}${colour}"><span class="cid">${placement.course_code} ${placement.section || ''}</span>${
+  return safeHtml`<div class="cell filled${issues.length ? ` clash clash-${tone}` : ''}${placement.is_locked ? ' locked' : ''}${board ? ' away' : ''}${inWeek?.sameTime ? ' week-clash' : ''}" data-day="${day}" data-start="${slot.start}" data-end="${slot.end}" title="${title}" data-placement-id="${placement.id}" draggable="${placement.is_locked || board || splitViewOnly(placement) ? 'false' : 'true'}" data-hue="${courseHue(placement.course_code)}"><span class="cid"><b>${placement.course_code}</b> ${placement.section || ''}</span>${
     ownTime ? safeHtml`<bdi class="ctime" dir="ltr">${time}</bdi>` : ''}${
-    english ? safeHtml`<span class="tw-pattern-label">${saidHtml(TimetableMeetingPolicy.label(placement, IS_AR))}</span>` : ''}<span class="cmeta">${room}${seats ? `·${seats}` : ''}</span>${
-    board ? safeHtml`<span class="cboard">${board}</span>` : planLensBadgesHtml(placement)}${toggle}</div>`;
+    english ? safeHtml`<span class="tw-pattern-label">${IS_AR ? saidHtml(TimetableMeetingPolicy.label(placement, true)) : wholeTimes(TimetableMeetingPolicy.label(placement, false))}</span>` : ''}${
+    board ? safeHtml`<span class="cboard">${board}</span>` : inWeek ? '' : planLensBadgesHtml(placement)}</div>`;
 }
 
 /* The scenario's columns, lecture and lab (online windows included): the
@@ -4450,26 +4392,14 @@ function bindPaneControls(idx) {
       el.querySelector(`.gsubtab[data-lane-group="${number}"]`)?.focus();
     });
   });
-  // Header actions
-  el.querySelectorAll('.pane-hd .icons button, .pane-hd .ri button').forEach(btn => {
-    const action = btn.dataset.action;
-    btn.addEventListener('click', () => {
-      if (action === 'reload') reloadPane(idx);
-      else if (action === 'maximise') maximisePane(idx);
-    });
-  });
+  bindBoardPick(idx);
   // Lab toggle
   const labHead = el.querySelector('[data-action="toggle-lab"]');
   if (labHead) labHead.addEventListener('click', () => {
     const block = labHead.closest('.lab-block');
     if (!block) return;
-    const compactHeight = window.matchMedia && window.matchMedia('(max-height: 760px)').matches;
-    if (compactHeight && !block.classList.contains('collapsed') && !block.classList.contains('week-labs')) {
-      block.classList.toggle('compact-open');
-    } else {
-      block.classList.toggle('collapsed');
-      S.panes[idx].labsOpen = !block.classList.contains('collapsed');
-    }
+    block.classList.toggle('collapsed');
+    S.panes[idx].labsOpen = !block.classList.contains('collapsed');
   });
   // Cell interactions — click to select, drag/drop, sync-hover
   // Block-slots mode: a day name or a period number blocks or unblocks all of it.
@@ -4500,12 +4430,12 @@ function bindPaneControls(idx) {
       else doBlockScope(toggle.closest('[data-block-day], [data-block-start]'));
     });
   });
+  el.querySelectorAll('.week-slot, .cell:not(.filled)').forEach(box => {
+    box.addEventListener('mouseenter', () => broadcastHover(idx, box.dataset.day, box.dataset.start));
+    box.addEventListener('mouseleave', () => broadcastHover(idx, null, null));
+  });
   el.querySelectorAll('.cell').forEach(cell => {
-    cell.addEventListener('mouseenter', () => {
-      broadcastHover(idx, cell.dataset.day, cell.dataset.start);
-      showSlotAssistCellStatus(cell);
-    });
-    cell.addEventListener('mouseleave', () => broadcastHover(idx, null, null));
+    cell.addEventListener('mouseenter', () => showSlotAssistCellStatus(cell));
     cell.addEventListener('dragover', (e) => {
       e.preventDefault();
       applySlotDragHint(cell);
@@ -4550,7 +4480,7 @@ function bindPaneControls(idx) {
         e.dataTransfer.setData('text/plain', JSON.stringify({ type: 'move', placement_id: S.dragSource.placementId, source_pane: idx }));
         e.dataTransfer.effectAllowed = 'move';
       });
-      cell.addEventListener('dragend', () => { S.dragSource = null; clearSlotAssist(); });
+      cell.addEventListener('dragend', () => { S.dragSource = null; clearSlotAssist(); $('twsStatusHover').textContent = ''; });
       cell.addEventListener('click', (e) => {
         if (fromBlockToggle(e)) return;
         document.querySelectorAll('.tws-pane .cell.selected').forEach(c => c.classList.remove('selected'));
@@ -4571,12 +4501,14 @@ function bindPaneControls(idx) {
       });
     }
   });
-  // What lies between the classes of a shared cell (the line, its block toggle)
-  // is that cell too: a class can be let go there.
+  // What lies between and under the classes of a cell (its block toggle, the free
+  // room) is that cell too: a class can be let go there.
   el.querySelectorAll('.week-slot').forEach(slot => {
     const between = e => !e.target.closest('.cell');
-    slot.addEventListener('dragover', e => { if (between(e)) e.preventDefault(); });
-    slot.addEventListener('drop', e => { if (between(e)) onCellDrop(idx, slot.querySelector('.cell'), e); });
+    const first = slot.querySelector('.cell');
+    slot.addEventListener('dragover', e => { if (between(e)) { e.preventDefault(); applySlotDragHint(first); } });
+    slot.addEventListener('dragleave', e => { if (between(e)) first.classList.remove('drop-valid', 'drop-warning', 'drop-critical'); });
+    slot.addEventListener('drop', e => { if (between(e)) onCellDrop(idx, first, e); });
   });
   SPLIT_KEYS?.dress(idx);
 }
@@ -4630,13 +4562,13 @@ function initPaneHeaderActionDelegation() {
     if (!btn || !quad.contains(btn)) return;
     const action = btn.dataset.action;
     if (action === 'refresh-groups') { readSplitGroups({ renew: true }); return; }
-    if (action !== 'reload' && action !== 'maximise') return;
+    if (!['reload', 'check', 'maximise'].includes(action)) return;
     const pane = btn.closest('.tws-pane');
     const paneIdx = Number(pane?.dataset.idx);
     if (!Number.isFinite(paneIdx)) return;
     e.preventDefault();
     e.stopPropagation();
-    if (action === 'reload') reloadPane(paneIdx);
+    if (action !== 'maximise') reloadPane(paneIdx);
     else maximisePane(paneIdx);
   }, true);
 }
@@ -5240,7 +5172,7 @@ async function refreshBoardsSummary() {
     S.crossBoardClashCount = Number(bdata.cross_board_clashes || 0);
     S.crossBoardAffectedCount = Number(bdata.cross_board_affected_students || 0);
     updateAggregateMetrics();
-    renderSlotBar();
+    renderBoardPicks();
   }
   // A heavy preview on the server's lane: a write never waits for it, and the
   // panes repaint when it arrives (a burst of writes asks once).
@@ -5287,9 +5219,6 @@ function broadcastHover(sourcePaneIdx, day, start) {
       el.querySelectorAll(sel).forEach(c => c.classList.add('sync-hover'));
     }
   }
-  $('twsStatusHover').textContent = IS_AR
-    ? `المؤشر: ${day && start ? `${DAY_LABELS[DAYS.indexOf(day)] || day} ${start}` : '—'}`
-    : (day && start) ? `Hovered ${day}/${start}` : 'Hovered —';
 }
 
 /* ── Layout ── */
@@ -5314,7 +5243,6 @@ function restorePaneSlots(slots) {
 function updateMaximiseButtons() {
   const restore = !!S.maximised;
   document.querySelectorAll('[data-action="maximise"]').forEach(btn => {
-    btn.textContent = restore ? '⤡' : '⤢';
     btn.classList.toggle('active', restore);
     btn.setAttribute('aria-label', restore ? T.restorePanes : T.maximisePane);
     btn.title = restore ? T.restorePanes : T.maximisePane;
@@ -5363,11 +5291,9 @@ function applyLayout(cols, rows, opts = {}) {
     const i = Number(el.dataset.idx);
     el.hidden = i >= count;
   });
-  // Update trigger label + status ribbon.
-  const lbl = $('twsLayoutTriggerLbl');
-  if (lbl) lbl.textContent = repairCode(`${c}×${r}`);
-  const sl = $('twsStatusLayout');
-  if (sl) sl.textContent = IS_AR ? `التخطيط ${ltrIsolate(`${c}×${r}`)}` : `Layout ${c}×${r}`;
+  document.querySelectorAll('.tws-layouts [data-layout]').forEach(button =>
+    button.setAttribute('aria-pressed', button.dataset.layout === `${c}x${r}` ? 'true' : 'false'));
+  LAYOUT_PICKER.show?.();
   // Growing the pane count? Seed the newly-visible slots with unused
   // boards and render them.
   if (prev && count > prev) {
@@ -5378,12 +5304,10 @@ function applyLayout(cols, rows, opts = {}) {
         if (next) { S.panes[i].boardId = next.id; used.add(next.id); }
       }
     }
-    renderSlotBar();
+    renderBoardPicks();
     for (let i = 0; i < count; i++) loadAndRenderPane(i);
   } else {
-    // Shrinking or same shape — still redraw the boards bar since the
-    // slot count it shows is derived from paneCount().
-    renderSlotBar();
+    renderBoardPicks();
   }
   updateMaximiseButtons();
 }
@@ -5419,115 +5343,58 @@ function maximisePane(idx) {
   updateMaximiseButtons();
 }
 
-/* ── Matrix layout picker ──
-   Builds a 4×4 grid of cells inside #twsLayoutMatrix. Hovering a cell at
-   (c,r) highlights the (1..c × 1..r) region so the user sees exactly what
-   layout they're about to pick. Clicking commits with applyLayout(c,r).
-   Viewport fit is re-evaluated every time the dropdown opens — cells that
-   won't fit get `.disabled` + are not clickable. */
+/* ── How many boards at once ──
+   A table of 4 by 4 under View: the cell at column c and row r asks for c × r
+   boards, and what does not fit the window cannot be pressed. */
+const LAYOUT_PICKER = {};
 function initLayoutMatrix() {
   const matrix = $('twsLayoutMatrix');
-  const dropdown = $('twsLayoutDropdown');
-  const trigger = $('twsLayoutTrigger');
   const caption = $('twsLayoutCaption');
-  if (!matrix || !dropdown || !trigger) return;
-
-  // Build 4×4 = 16 cells, tagged with their 1-based (c,r) coord.
-  matrix.innerHTML = '';
-  for (let r = 1; r <= 4; r++) {
-    for (let c = 1; c <= 4; c++) {
-      const cell = document.createElement('div');
-      cell.className = 'tws-layout-cell';
-      cell.dataset.c = String(c);
-      cell.dataset.r = String(r);
-      cell.setAttribute('role', 'gridcell');
-      cell.setAttribute('aria-label', repairCode(`${c}×${r}`));
-      matrix.appendChild(cell);
-    }
-  }
-  const cells = Array.from(matrix.children);
-
-  function setCaption(c, r, disabled) {
-    if (!caption) return;
-    const size = repairCode(`${c}×${r}`);
-    if (disabled) {
-      caption.innerHTML = `<span class="warn">${esc(size)} — ${LANGUAGE_CODE === 'ar' ? 'لا يتسع للشاشة' : 'too big for screen'}</span>`;
-    } else {
-      caption.textContent = `${size} (${IS_AR ? pluralAr(c * r, { one: 'لوحة واحدة', two: 'لوحتان', few: '{n} لوحات', many: '{n} لوحةً', other: '{n} لوحة' }) : `${c * r} panes`})`;
-    }
-  }
-
-  function refreshDisabled() {
-    const maxC = viewportMaxCols(), maxR = viewportMaxRows();
-    cells.forEach(cell => {
-      const c = Number(cell.dataset.c), r = Number(cell.dataset.r);
-      cell.classList.toggle('disabled', c > maxC || r > maxR);
+  if (!matrix) return;
+  const sizes = [1, 2, 3, 4];
+  matrix.innerHTML = safeHtml`${sizes.map(r => sizes.map(c => safeHtml`<button type="button" class="tws-layout-cell" data-c="${c}" data-r="${r}" aria-label="${repairCode(`${c}×${r}`)}"></button>`))}`;
+  const cells = [...matrix.children].map(cell => ({ cell, c: Number(cell.dataset.c), r: Number(cell.dataset.r) }));
+  const at = event => cells.find(one => one.cell === event.target.closest('.tws-layout-cell'));
+  const light = (c, r) => cells.forEach(one => one.cell.classList.toggle('hover', one.c <= c && one.r <= r));
+  const say = (c, r) => {
+    caption.textContent = `${repairCode(`${c}×${r}`)} (${IS_AR ? pluralAr(c * r, { one: 'لوحة واحدة', two: 'لوحتان', few: '{n} لوحات', many: '{n} لوحةً', other: '{n} لوحة' }) : `${c * r} ${c * r === 1 ? 'board' : 'boards'}`})`;
+  };
+  const show = () => {
+    const [most, high] = [viewportMaxCols(), viewportMaxRows()];
+    cells.forEach(({ cell, c, r }) => {
+      cell.disabled = c > most || r > high;
+      cell.setAttribute('aria-pressed', c === S.cols && r === S.rows ? 'true' : 'false');
+    });
+    light(S.cols, S.rows);
+    say(S.cols, S.rows);
+  };
+  LAYOUT_PICKER.show = show;
+  for (const type of ['mousemove', 'focusin']) {
+    matrix.addEventListener(type, event => {
+      const over = at(event);
+      if (!over) return;
+      if (over.cell.disabled) {
+        light(0, 0);
+        caption.textContent = `${repairCode(`${over.c}×${over.r}`)} — ${IS_AR ? 'لا يتسع لها العرض' : 'too big for this window'}`;
+      } else { light(over.c, over.r); say(over.c, over.r); }
     });
   }
+  for (const type of ['mouseleave', 'focusout']) matrix.addEventListener(type, show);
+  matrix.addEventListener('click', event => {
+    const over = at(event);
+    if (over && !over.cell.disabled) applyLayout(over.c, over.r);
+  });
+  $('twsViewMenu')?.addEventListener('toggle', show);
+  document.querySelectorAll('.tws-layouts [data-layout]').forEach(button => button.addEventListener('click', () => applyLayout(...button.dataset.layout.split('x').map(Number))));
 
-  function highlight(c, r) {
-    cells.forEach(cell => {
-      const cc = Number(cell.dataset.c), cr = Number(cell.dataset.r);
-      cell.classList.toggle('hover', cc <= c && cr <= r);
-    });
-  }
-
-  function openDropdown() {
-    refreshDisabled();
-    dropdown.hidden = false;
-    trigger.setAttribute('aria-expanded', 'true');
-    highlight(S.cols, S.rows);
-    setCaption(S.cols, S.rows, false);
-  }
-  function closeDropdown() {
-    dropdown.hidden = true;
-    trigger.setAttribute('aria-expanded', 'false');
-    highlight(0, 0);
-  }
-
-  trigger.addEventListener('click', (e) => {
-    e.stopPropagation();
-    if (dropdown.hidden) openDropdown(); else closeDropdown();
-  });
-  // Close on outside click.
-  document.addEventListener('click', (e) => {
-    if (dropdown.hidden) return;
-    if (!e.target.closest('#twsLayoutPicker')) closeDropdown();
-  });
-  // Close on Escape.
-  dropdown.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { closeDropdown(); trigger.focus(); }
-  });
-
-  matrix.addEventListener('mousemove', (e) => {
-    const cell = e.target.closest('.tws-layout-cell');
-    if (!cell) return;
-    const c = Number(cell.dataset.c), r = Number(cell.dataset.r);
-    const disabled = cell.classList.contains('disabled');
-    highlight(disabled ? 0 : c, disabled ? 0 : r);
-    setCaption(c, r, disabled);
-  });
-  matrix.addEventListener('mouseleave', () => {
-    highlight(S.cols, S.rows);
-    setCaption(S.cols, S.rows, false);
-  });
-  matrix.addEventListener('click', (e) => {
-    const cell = e.target.closest('.tws-layout-cell');
-    if (!cell || cell.classList.contains('disabled')) return;
-    const c = Number(cell.dataset.c), r = Number(cell.dataset.r);
-    applyLayout(c, r);
-    closeDropdown();
-  });
-
-  // Re-evaluate viewport fit on resize — if the current layout no longer
-  // fits, shrink to the largest that does.
-  window.addEventListener('resize', () => {
-    const maxC = viewportMaxCols(), maxR = viewportMaxRows();
-    if (S.cols > maxC || S.rows > maxR) {
-      applyLayout(Math.min(S.cols, maxC), Math.min(S.rows, maxR));
-    }
-    if (!dropdown.hidden) refreshDisabled();
-  });
+  // Fewer boards where the window, or the room beside a wider sidebar, holds no more.
+  const fit = () => {
+    const [most, high] = [viewportMaxCols(), viewportMaxRows()];
+    if (S.cols > most || S.rows > high) applyLayout(Math.min(S.cols, most), Math.min(S.rows, high));
+    else show();
+  };
+  window.addEventListener('resize', fit);
+  if (window.ResizeObserver) new ResizeObserver(fit).observe($('twsBody'));
 }
 
 /* ── Presets ── */
@@ -5541,7 +5408,7 @@ function applyPreset(name) {
     for (let i = 0; i < paneCount(); i++) S.panes[i].boardId = sorted[i] ? sorted[i].id : null;
   }
   for (const p of S.panes) { resetPaneGroup(p); p.boardData = null; }
-  renderSlotBar();
+  renderBoardPicks();
   for (let i = 0; i < paneCount(); i++) loadAndRenderPane(i);
 }
 
@@ -5553,7 +5420,7 @@ function toggleRpanel(force) {
   const panel = $('twsRpanel');
   body.classList.toggle('rp-open', RP.open);
   if (btn) {
-    btn.classList.toggle('primary', RP.open);
+    btn.classList.toggle('active', RP.open);
     btn.setAttribute('aria-expanded', String(RP.open));
   }
   if (panel) panel.setAttribute('aria-hidden', String(!RP.open));
@@ -5562,7 +5429,7 @@ function toggleRpanel(force) {
 function closeRpanel({ focusTrigger = false } = {}) {
   if (!RP.open) return;
   toggleRpanel(false);
-  if (focusTrigger) document.querySelector('#twsViewMenu > summary')?.focus();
+  if (focusTrigger) $('twsRpanelToggle')?.focus();
 }
 function setRpanelTab(tab) {
   RP.tab = tab;
@@ -7769,8 +7636,6 @@ const repairChip = (text, tone = '') => safeHtml`<span class="tws-repair-chip${t
    What its own lists, buttons and notices say more than once, or with a value
    in it. A count follows its word in Arabic, as in the repair panel. */
 const PAGE_WORDS = {
-  // The code font: in Arabic the style sheet's, which has Naskh letters.
-  mono: IS_AR ? 'var(--font-mono)' : safeHtml`'JetBrains Mono',monospace`,
   day: saidDay,
   at: saidAt,
   hours: (start, end) => (IS_AR ? ltrIsolate(`${start}–${end}`) : `${start}-${end}`),
@@ -9684,7 +9549,8 @@ function toggleSidebar(force) {
   const body = $('twsBody');
   body.classList.toggle('sb-open', SB.open);
   const btn = $('twsSidebarToggle');
-  if (btn) btn.classList.toggle('primary', SB.open);
+  btn?.classList.toggle('active', SB.open);
+  btn?.setAttribute('aria-expanded', String(SB.open));
   if (SB.open) loadSidebarBudget();
 }
 /* The Add course / section dialog (timetable-course-editor.js), from
@@ -10299,11 +10165,11 @@ async function openNewBoardModal() {
         });
         if (!data) return false;
         notify.success(IS_AR ? 'تمت إضافة اللوحة' : 'Board added');
-        // Refresh boards + slot bar; don't reload panes unless this is the first board.
+        // The lists of boards; the timetables drawn stay.
         const bdata = await api(`/ops/tw/boards/?scenario_id=${S.scenarioId}`);
         if (bdata && bdata.boards) {
           S.boards = bdata.boards;
-          renderSlotBar();
+          renderBoardPicks();
           updateAggregateMetrics();
         }
       } },
@@ -10403,7 +10269,7 @@ const ELECTIVES = window.TimetableElectives?.start({
 function openElectives() {
   if (!S.scenarioMeta) { notify.error(IS_AR ? 'اختر سيناريو أولاً' : 'Select a scenario first'); return; }
   const { academic_year: year, term, programs, gender } = S.scenarioMeta;
-  ELECTIVES?.open({ year, term, programme: programs?.[0], side: gender }, () => $('twsMoreMenu').querySelector('summary'));
+  ELECTIVES?.open({ year, term, programme: programs?.[0], side: gender }, () => $('twsMore'));
 }
 
 /* ── Bottom panel (Demand · Resources) ── */
@@ -11057,9 +10923,10 @@ function setBlockMode(on) {
   S.blockMode = !!on;
   const btn = $('twsBlockMode');
   if (btn) {
-    btn.classList.toggle('active', S.blockMode);
     btn.setAttribute('aria-pressed', S.blockMode ? 'true' : 'false');
+    btn.setAttribute('aria-current', S.blockMode ? 'true' : 'false');
   }
+  if ($('twsBlockStop')) $('twsBlockStop').hidden = !S.blockMode;
   document.body.classList.toggle('tws-block-mode', S.blockMode);
   // A week's rows are the lecture times: the lab times open beside them.
   document.querySelectorAll('.tws-pane .week-labs').forEach(block => {
@@ -11081,7 +10948,7 @@ function toggleBlockMode() {
 }
 
 const BLOCK_WORDS = IS_AR ? {
-  modeOn: 'وضع الحجب مُفعّل — انقر خانة فارغة أو اسم يوم أو رقم فترة لحجبها',
+  modeOn: 'انقر خانة فارغة أو اسم يوم أو وقتاً لحجبها',
   cellBlocked: 'خانة محجوبة',
   cellDone: blocked => (blocked ? 'تم حجب الخانة.' : 'تم رفع الحجب عن الخانة.'),
   toggleCell: (day, range) => `احجب ${day} ⁦${range}⁩`,
@@ -11100,7 +10967,7 @@ const BLOCK_WORDS = IS_AR ? {
   periodDone: (range, blocked) => (blocked ? `تم حجب الفترة ⁦${range}⁩ في كل الأيام.` : `تم رفع الحجب عن الفترة ⁦${range}⁩ في كل الأيام.`),
   occupied: n => ` اللقاءات الموجودة في الخانات المحجوبة: ${n}، وتظهر «في وقت محجوب» حتى تُنقل.`,
 } : {
-  modeOn: 'Block mode on — click an empty cell, a day name or a period number to block it',
+  modeOn: 'Click an empty cell, a day name or a time to block it',
   cellBlocked: 'Blocked slot',
   cellDone: blocked => (blocked ? 'Slot blocked.' : 'Slot unblocked.'),
   toggleCell: (day, range) => `Block ${day} ${range}`,
@@ -11610,7 +11477,8 @@ async function doOptimise(mode = 'current') {
   if (!confirm([goesBack, confirmMsg].filter(Boolean).join('\n\n'))) return;
   const btn = $('twsOptimise');
   const menuBtn = $('twsOptimiseMenu');
-  const origText = btn.textContent;
+  const said = $('twsOptimiseLbl');
+  const origText = said.textContent;
   const scenarioAtStart = S.scenarioId;
   btn.disabled = true; menuBtn && (menuBtn.disabled = true);
   COPY_ACTIVITY.optimising = true; syncCopyScenarioControl();
@@ -11620,7 +11488,7 @@ async function doOptimise(mode = 'current') {
   const busyText = isFull
     ? (IS_AR ? 'جاري إعادة البناء…' : 'Rebuilding…')
     : (IS_AR ? 'جاري التحسين…' : 'Optimising…');
-  btn.textContent = busyText;
+  said.textContent = busyText;
 
   const payload = { mode };
   if (isFull) {
@@ -11652,7 +11520,7 @@ async function doOptimise(mode = 'current') {
           // signal the long rebuild is still alive.
           const secs = Math.round((elapsedMs || 0) / 1000);
           const detail = j.last_stage_seen ? ` (${serverSaid(j.last_stage_seen)})` : (secs ? ` (${PAGE_WORDS.seconds(secs)})` : '');
-          btn.textContent = busyText + detail;
+          said.textContent = busyText + detail;
         });
         if (job.status === 'succeeded') {
           const res = await api(`/planner-jobs/${sub.job_id}/result/`);
@@ -11674,7 +11542,7 @@ async function doOptimise(mode = 'current') {
       }
     }
   } finally {
-    btn.textContent = origText;
+    said.textContent = origText;
 
     // Refresh unconditionally, not only on success. A run publishes its result
     // in one step at the end, and this page can miss that: the answer gets lost,
@@ -11753,7 +11621,7 @@ function showOptimiseResults(o, mode) {
     : [];
   const candList = (o.all_scores && o.all_scores.length > 1) ? `
     <div class="section-title">${IS_AR ? 'مقارنة المرشحين' : 'Candidate comparison'} (${o.candidates_evaluated || o.all_scores.length})</div>
-    <table style="width:100%;border-collapse:collapse;font-family:${PAGE_WORDS.mono};font-size:var(--text-xs)">
+    <table style="width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:var(--text-xs)">
       <thead><tr style="color:var(--t4);border-bottom:1px solid var(--line)">
         <th style="text-align:${RESULT_WORDS.near};padding:4px 6px;font-size:var(--text-micro);text-transform:uppercase">${RESULT_WORDS.strategy}</th>
         <th style="text-align:${RESULT_WORDS.far};padding:4px 6px;font-size:var(--text-micro);text-transform:uppercase">${RESULT_WORDS.tierA}</th>
@@ -11806,13 +11674,13 @@ function showOptimiseResults(o, mode) {
     ];
     scoreRows = tieredRows.map(([label, v, danger]) => {
       const clr = danger && v > 0 ? 'var(--tws-bad)' : (danger ? 'var(--text-brand)' : 'var(--ink)');
-      return `<tr style="border-bottom:1px solid var(--line)"><td style="padding:4px 0;color:var(--t3)">${label}</td><td style="text-align:end;font-family:'JetBrains Mono',monospace;color:${clr};font-weight:700">${esc(Number(v).toLocaleString('en-US'))}</td></tr>`;
+      return `<tr style="border-bottom:1px solid var(--line)"><td style="padding:4px 0;color:var(--t3)">${label}</td><td style="text-align:end;font-variant-numeric:tabular-nums;color:${clr};font-weight:700">${esc(Number(v).toLocaleString('en-US'))}</td></tr>`;
     }).join('');
   } else {
     scoreRows = score.slice(0, 6).map((v, i) => {
       const display = i === 4 ? Number(v).toLocaleString('en-US') : v;
       const clr = (i === 3 && v > 0) ? 'var(--tws-bad)' : (i === 3 ? 'var(--text-brand)' : 'var(--ink)');
-      return `<tr style="border-bottom:1px solid var(--line)"><td style="padding:4px 0;color:var(--t3)">${scoreLabels[i]}</td><td style="text-align:end;font-family:'JetBrains Mono',monospace;color:${clr};font-weight:700">${display}</td></tr>`;
+      return `<tr style="border-bottom:1px solid var(--line)"><td style="padding:4px 0;color:var(--t3)">${scoreLabels[i]}</td><td style="text-align:end;font-variant-numeric:tabular-nums;color:${clr};font-weight:700">${display}</td></tr>`;
     }).join('');
   }
   const quality = o.quality_score || {};
@@ -11877,7 +11745,7 @@ function showOptimiseResults(o, mode) {
   const reservePressure = (o.reserve_heavy_sections || []).length ? `
     <div class="section-title" style="color:var(--tws-warn);margin-top:12px">${IS_AR ? 'ضغط احتياطي' : 'Reserve pressure'}</div>
     <div style="display:flex;flex-wrap:wrap;gap:4px">${o.reserve_heavy_sections.slice(0, 8).map(s =>
-      `<span style="padding:3px 9px;border-radius:999px;background:rgba(245,183,49,0.12);color:var(--tws-warn);font-weight:700;font-family:'JetBrains Mono',monospace;font-size:var(--text-xs)">${esc(RESULT_WORDS.section(s.section))} ${Math.round(s.ratio * 100)}%</span>`
+      `<span style="padding:3px 9px;border-radius:999px;background:rgba(245,183,49,0.12);color:var(--tws-warn);font-weight:700;font-variant-numeric:tabular-nums;font-size:var(--text-xs)">${esc(RESULT_WORDS.section(s.section))} ${Math.round(s.ratio * 100)}%</span>`
     ).join('')}</div>
   ` : '';
   const putBack = Number(o.own_times_put_back) || 0;
@@ -11952,53 +11820,16 @@ function doExport() {
   return safeDownload(`/ops/tw/scenarios/${S.scenarioId}/export-per-plan${suffix}`, { busyEl: $('twsExport'), kind: 'export' });
 }
 
-const DISMISSIBLE_DETAILS = ['twsViewMenu', 'twsMoreMenu'];
-
+/* View and Shortcuts: one open at a time, until a press beside it or Escape. */
+const lineMenus = () => [...document.querySelectorAll('.tws-line > details')];
 function closeOpenDetailsMenus(except = null) {
-  document.querySelectorAll('.tws-presets[open], .tws-shortcuts[open]')
-    .forEach(menu => {
-      if (menu !== except) menu.removeAttribute('open');
-    });
-  DISMISSIBLE_DETAILS
-    .map(id => $(id))
-    .filter(Boolean)
-    .forEach(menu => {
-      if (menu !== except) menu.removeAttribute('open');
-    });
+  lineMenus().forEach(menu => { if (menu !== except) menu.open = false; });
 }
-
-function hasOpenDetailsMenu() {
-  return DISMISSIBLE_DETAILS.some(id => $(id)?.hasAttribute('open'))
-    || !!document.querySelector('.tws-presets[open], .tws-shortcuts[open]');
-}
-
+const hasOpenDetailsMenu = () => lineMenus().some(menu => menu.open);
 function initDismissibleDetailsMenus() {
-  const menus = [
-    ...DISMISSIBLE_DETAILS.map(id => $(id)).filter(Boolean),
-    ...document.querySelectorAll('.tws-presets, .tws-shortcuts'),
-  ];
-  menus.forEach(menu => {
-    const summary = menu.querySelector(':scope > summary');
-    summary?.addEventListener('click', (e) => {
-      e.preventDefault();
-      const shouldOpen = !menu.open;
-      closeOpenDetailsMenus(shouldOpen ? menu : null);
-      menu.open = shouldOpen;
-    });
-    summary?.addEventListener('keydown', (e) => {
-      if (e.key !== 'Enter' && e.key !== ' ') return;
-      e.preventDefault();
-      summary.click();
-    });
-    menu.addEventListener('toggle', () => {
-      if (menu.open) closeOpenDetailsMenus(menu);
-    });
-  });
-  document.addEventListener('click', (e) => {
-    const openMenus = menus.filter(menu => menu.open);
-    if (!openMenus.length) return;
-    if (openMenus.some(menu => menu.contains(e.target))) return;
-    closeOpenDetailsMenus();
+  lineMenus().forEach(menu => menu.addEventListener('toggle', () => { if (menu.open) closeOpenDetailsMenus(menu); }));
+  document.addEventListener('click', event => {
+    if (!event.target.closest('.tws-line > details[open]')) closeOpenDetailsMenus();
   });
 }
 
@@ -12033,32 +11864,9 @@ const SPLIT_KEYS = window.TimetableSplitKeys?.start({
   initCardDoubleClick();
   $('twsOptimise').addEventListener('click', () => doOptimise('current'));
   $('twsGlobalRepairPlan')?.addEventListener('click', () => openGlobalRepairPlanModal());
-  $('twsOptimiseMenu')?.addEventListener('click', (e) => {
-    e.stopPropagation();
-    const dd = document.getElementById('twsOptimiseDropdown');
-    if (dd) dd.style.display = dd.style.display === 'none' ? 'block' : 'none';
-  });
-  document.querySelectorAll('.tws-opt-item').forEach(item => {
-    item.addEventListener('mouseenter', () => { item.style.background = 'rgba(10,142,110,0.08)'; });
-    item.addEventListener('mouseleave', () => { item.style.background = ''; });
-    item.addEventListener('click', () => {
-      document.getElementById('twsOptimiseDropdown').style.display = 'none';
-      doOptimise(item.dataset.mode);
-    });
-  });
-  document.addEventListener('click', (e) => {
-    const group = document.getElementById('twsOptimiseDropdown');
-    if (group && !e.target.closest('#twsOptimiseMenu, #twsOptimiseDropdown')) {
-      group.style.display = 'none';
-    }
-  });
+  document.querySelector('#twsOptimiseDropdown [data-mode="full"]').addEventListener('click', () => doOptimise('full'));
   $('twsPublish').addEventListener('click', doPublish);
   $('twsExport').addEventListener('click', doExport);
-  document.querySelectorAll('.tws-more-menu button').forEach(btn => {
-    btn.addEventListener('click', () => {
-      if (btn.id !== 'twsOptimiseMenu') $('twsMoreMenu')?.removeAttribute('open');
-    });
-  });
   $('twsUndo')?.addEventListener('click', doUndo);
   $('twsRedo')?.addEventListener('click', doRedo);
   updateUndoRedoButtons();
@@ -12081,6 +11889,7 @@ const SPLIT_KEYS = window.TimetableSplitKeys?.start({
   $('twsSlots')?.addEventListener('click', openSlotEditorModal);
   $('twsElectives')?.addEventListener('click', openElectives);
   $('twsBlockMode')?.addEventListener('click', toggleBlockMode);
+  $('twsBlockStop')?.addEventListener('click', toggleBlockMode);
 
   // Sidebar toggle + search
   $('twsSidebarToggle')?.addEventListener('click', () => toggleSidebar());
@@ -12132,30 +11941,17 @@ const SPLIT_KEYS = window.TimetableSplitKeys?.start({
     });
   });
   $('twsClose').addEventListener('click', confirmCloseSplitWorkspace);
-  // Matrix layout picker — trigger toggles dropdown, matrix shows
-  // hover-preview, click commits.
   initLayoutMatrix();
-  // Sync-scroll / hover / slot — pure UI toggles; functional wiring
-  // for sync-scroll / sync-slot is a follow-up. Click just flips .on.
-  document.querySelectorAll('#twsSyncToggle .tg').forEach(tg => {
-    tg.addEventListener('click', () => tg.classList.toggle('on'));
-  });
   // Group by student groups, programme lanes or section number (display only).
   document.querySelectorAll('#twsGroupByToggle [data-group-by]').forEach(button => {
     button.addEventListener('click', () => setSplitGroupBy(button.dataset.groupBy));
   });
   syncSplitGroupBy();
-  // Show labs / Lecture-only — hides lab-block in each pane when
-  // "Lecture only" is selected.
-  document.querySelectorAll('#twsLabToggle .tg').forEach(tg => {
-    tg.addEventListener('click', () => {
-      document.querySelectorAll('#twsLabToggle .tg').forEach(t => t.classList.toggle('on', t === tg));
-      const hideLabs = tg.dataset.lab === 'hide';
-      document.querySelectorAll('.tws-pane .lab-block').forEach(lb => {
-        lb.style.display = hideLabs ? 'none' : '';
-      });
-    });
-  });
+  // The lab times in every board, or the lectures alone.
+  document.querySelectorAll('#twsLabToggle [data-lab]').forEach((button, _i, all) => button.addEventListener('click', () => {
+    $('twsQuad').dataset.labs = button.dataset.lab;
+    all.forEach(one => one.setAttribute('aria-pressed', String(one === button)));
+  }));
   document.querySelectorAll('.tws-preset').forEach(b => {
     b.addEventListener('click', () => applyPreset(b.dataset.preset));
   });
@@ -12167,7 +11963,18 @@ const SPLIT_KEYS = window.TimetableSplitKeys?.start({
     const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable;
 
     if (e.key === 'Escape') {
-      if (hasOpenDetailsMenu()) { closeOpenDetailsMenus(); return; }
+      // A menu of the bar that was open took it.
+      if (e.defaultPrevented) return;
+      if (hasOpenDetailsMenu()) {
+        const open = e.target?.closest?.('.tws-line > details[open]');
+        closeOpenDetailsMenus();
+        open?.querySelector('summary').focus();
+        return;
+      }
+      if (e.target === $('twsSearch')) {
+        if (e.target.value) { e.target.value = ''; e.target.dispatchEvent(new Event('input')); } else e.target.blur();
+        return;
+      }
       if (_modalOpen) { closeModal(); return; }
       if ($('twsDrawer').classList.contains('open')) { closeDrawer(); return; }
       if (SPLIT_KEYS?.putDown()) return;
@@ -12189,6 +11996,12 @@ const SPLIT_KEYS = window.TimetableSplitKeys?.start({
     }
 
     if (typing) return;
+    // The key of "/" on an Arabic keyboard too, where it writes another letter.
+    if ((e.key === '/' || (e.code === 'Slash' && !e.shiftKey)) && !e.ctrlKey && !e.altKey && !e.metaKey && !_modalOpen) {
+      e.preventDefault();
+      $('twsSearch').focus();
+      return;
+    }
 
     // Placement-level shortcuts — target is the time the keyboard is on and
     // nothing else, whatever is selected; away from the grids the drawer's
@@ -12245,9 +12058,6 @@ const SPLIT_KEYS = window.TimetableSplitKeys?.start({
       toggleSidebar();
     }
   });
-  // Seed initial 2×2 layout so the hidden-attr is applied consistently on
-  // panes 4..15 (HTML defaults only hide 6..15, and --tws-cols/--tws-rows
-  // defaults need the class on .tws-quad to match).
   applyLayout(S.cols, S.rows);
   for (let i = 0; i < paneCount(); i++) renderPaneEmpty(i);
   loadScenarios();

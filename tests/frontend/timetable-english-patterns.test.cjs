@@ -73,7 +73,7 @@ test('split renders all English meetings in continuous three-hour lecture cells'
   const h = harness();
   const context = vm.createContext({ TimetableMeetingPolicy: h.policy, S: { scenarioMeta: {} }, IS_AR: false,
     DAYS: ['SUN', 'MON', 'TUE', 'WED', 'THU'], DAY_LABELS: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu'], esc, safeHtml: loadSharedUtils().safeHtml,
-    placementIssuesFromMap: () => [], courseColor: () => '#eee', courseColorBorder: () => '#bbb', planLensBadgesHtml: () => '',
+    placementIssuesFromMap: () => [], courseHue: () => 1, planLensBadgesHtml: () => '',
     // The scenario's columns are unknown here: the grids' own stand in (splitScenarioColumns).
     boardLectureSlots: () => [], boardLabSlots: () => [], splitViewOnly: () => false,
     placementShortLabel: p => `${p.course_code} ${p.section}`,

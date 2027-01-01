@@ -139,7 +139,7 @@ test('each pane’s timetables are one Tab stop, and every class and time has a 
     'AI201 S1, Wednesday 16:00–17:15, room R1, on Term 8, clash',
   ]);
   assert.equal(cellAt(h, 'THU', '10:30').getAttribute('aria-label'), 'Thursday 10:30–11:45, free');
-  // Grid > row > heading or cell; a class that shares its place is a button in the cell.
+  // Grid > row > heading or cell; a class is a button in the cell of its time.
   const headed = () => {
     const roles = [...week(h).querySelectorAll('[role="row"]')].map(row => [...row.children].map(node => node.getAttribute('role')).join());
     assert.equal(roles[0], Array(6).fill('columnheader').join());
@@ -147,7 +147,7 @@ test('each pane’s timetables are one Tab stop, and every class and time has a 
     assert.deepEqual([...new Set(roles.slice(1).flatMap(row => row.split(',').slice(1)))], ['gridcell']);
   };
   headed();
-  assert.deepEqual([card(h, 15).getAttribute('role'), card(h, 15).parentElement.getAttribute('role'), card(h, 10).getAttribute('role')], ['button', 'gridcell', 'gridcell']);
+  assert.deepEqual([15, 10].flatMap(id => [card(h, id).getAttribute('role'), card(h, id).parentElement.getAttribute('role')]), ['button', 'gridcell', 'button', 'gridcell']);
   // Block mode makes buttons of the days and the periods, inside their headings, and leaves them headings again.
   const heads = () => [...week(h).querySelectorAll('.dh, .slbl')].map(head => head.getAttribute('role'));
   const before = heads();
@@ -230,9 +230,9 @@ test('L locks and Delete removes the class that has the keyboard, and the keyboa
   assert.deepEqual(await sent(h, () => press(h, 'م', { code: 'KeyL' })), ['POST placements/10/lock/ {}']);
   assert.deepEqual(await sent(h, () => press(h, 'م', { code: 'KeyL' })), ['POST placements/10/lock/ {}']);
   assert.deepEqual(await sent(h, () => press(h, 'م', { code: 'KeyL', ctrlKey: true })), []);
-  const layout = h.d.getElementById('twsStatusLayout').textContent;
+  const layout = [h.state.cols, h.state.rows];
   assert.deepEqual(await sent(h, () => press(h, 'L', { code: 'KeyL', shiftKey: true })), []);
-  assert.notEqual(h.d.getElementById('twsStatusLayout').textContent, layout);
+  assert.notDeepEqual([h.state.cols, h.state.rows], layout);
   h.agrees = false;
   assert.deepEqual(await sent(h, () => press(h, 'Delete')), []);
   assert.equal(h.d.activeElement, card(h, 10));
@@ -523,7 +523,7 @@ test('a redraw gives the keyboard back to what had it: a class, a time, a tab, a
   assert.equal(h.d.activeElement, twin());
   // Whoever clicked elsewhere is not brought back.
   tabTo(h, card(h, 10));
-  click(h, h.d.querySelector('.tws-topbar h1'));
+  click(h, h.d.querySelector('.tws-fact'));
   h.w.renderPane(0);
   await settle();
   assert.equal(h.d.activeElement, h.d.body);
@@ -547,11 +547,11 @@ const WAY = {
       'Selected CS112 S1',
       'Selected CS112 S1 | solving actual student repair | exact repair running for 28 slots | wait for exact repair results',
       'Selected CS112 S1 | 24 clean | recommended manual review SUN 10:30-11:45 | pair S2 before 09:00-10:15 | student-aware 0 total pressure | Click a highlighted empty slot to preview; click again to move',
-      'Hovered THU/09:00',
       'Bundle THU 09:00-10:15: STAT103 S3 already uses THU 09:00-10:15 | signals: Bundle; S2 after 10:30-11:45 (1 pair conflicts)',
       'Preview move CS112 S1 -> THU 09:00-10:15: STAT103 S3 already uses THU 09:00-10:15 | signals: Bundle; S2 after 10:30-11:45 (1 pair conflicts). Click same slot again to apply.',
       'Moving to THU 09:00-10:15...',
       'Dragging CS112 S1 | 25 clean | recommended manual review TUE 10:30-11:45 | pair S2 before 09:00-10:15 | drop on a highlighted slot',
+      '',
     ],
     marks: ['+1', 'Block', 'OK'],
     ribbon: ['SUN 10:30-11:45 · + CS112 S2', 'OK', 'Risk', 'Block'],
@@ -562,11 +562,11 @@ const WAY = {
       'تم تحديد <CS112 S1>',
       'تم تحديد <CS112 S1> | يُحسب الإصلاح الفعلي للطلاب | يُحسب الإصلاح الدقيق، الخانات: 28 | انتظر نتائج الإصلاح الدقيق',
       'تم تحديد <CS112 S1> | الخانات السليمة: 24 | الموصى به: الأحد <10:30–11:45> (يحتاج إلى مراجعة) | المرافقة <S2> قبلها <09:00–10:15> | مجموع الطلاب المتأثرين في الخانات كلها: 0 | انقر خانة فارغة مضاءة للمعاينة، ثم انقرها مرة أخرى للنقل',
-      'المؤشر: الخميس 09:00',
       'الخميس <09:00–10:15> | حزمة متتالية | <STAT103 S3> تشغل الخميس <09:00–10:15> | إشارات: حزمة متتالية؛ المرافقة <S2> بعدها <10:30–11:45> (تعارضاتها 1)',
       'معاينة نقل <CS112 S1> إلى الخميس <09:00–10:15>: <STAT103 S3> تشغل الخميس <09:00–10:15> | إشارات: حزمة متتالية؛ المرافقة <S2> بعدها <10:30–11:45> (تعارضاتها 1). انقر الخانة نفسها مرة أخرى للتطبيق.',
       'جارٍ النقل إلى الخميس <09:00–10:15>…',
       'جارٍ سحب <CS112 S1> | الخانات السليمة: 25 | الموصى به: الثلاثاء <10:30–11:45> (يحتاج إلى مراجعة) | المرافقة <S2> قبلها <09:00–10:15> | أفلت الشعبة على خانة مضاءة',
+      '',
     ],
     marks: ['<+1>', 'تعارض', 'مناسب'],
     ribbon: ['الأحد <10:30–11:45> · + <CS112 S2>', 'مناسبة', 'مخاطرة', 'تعارض'],
@@ -681,9 +681,10 @@ test('the labs’ heading and a lane’s tab are pressed from the keyboard', asy
   press(h, ' ');
   assert.equal(labs().getAttribute('aria-expanded'), 'false');
   const tabs = () => [...pane(h, 1).querySelectorAll('.gtab')];
-  assert.deepEqual(tabs().map(tab => [tab.getAttribute('role'), tab.getAttribute('aria-pressed')].join()), ['button,true', 'button,false']);
+  // (Real buttons: the browser itself presses them with Enter and Space.)
+  assert.deepEqual(tabs().map(tab => [tab.localName, tab.getAttribute('aria-pressed')].join()), ['button,true', 'button,false']);
   tabTo(h, tabs()[1]);
-  press(h, 'Enter');
+  tabs()[1].click();
   assert.deepEqual([tabs().map(tab => tab.getAttribute('aria-pressed')), h.d.activeElement === tabs()[1]], [['false', 'true'], true]);
 });
 

@@ -716,9 +716,11 @@ async function split(t, { lanes = () => LANES(), groupBy = null, arabic = false,
 
 const tabs = h => [...h.d.querySelectorAll('.tws-pane .gtab')].map(tab => tab.textContent.replace(/\s+/g, ' ').trim());
 const cellsShown = h => [...h.d.querySelectorAll('.tws-pane .cell.filled')].map(cell => Number(cell.dataset.placementId)).sort((a, b) => a - b);
-const status = h => h.d.querySelector('.tws-pane .pane-status').textContent.replace(/\s+/g, ' ');
+// What the pane shows, as a screen reader is told of its tables.
+const status = h => `${h.d.querySelector('.tws-pane').dataset.about} `;
+const health = h => h.d.querySelector('.tws-pane .pane-health')?.textContent;
 
-test('split: a pane’s tabs are the board’s lanes, each showing its own sections; the status names the lane', async t => {
+test('split: a pane’s tabs are the board’s lanes, each showing its own sections; the pane names the lane', async t => {
   const h = await split(t);
   assert.deepEqual(tabs(h), ['G1 4c · 30 st', 'G2 1c · 30 st'], 'before the lanes, the section groups');
   await h.w.loadPlanLens({ rerender: true });
@@ -729,7 +731,6 @@ test('split: a pane’s tabs are the board’s lanes, each showing its own secti
   h.d.querySelectorAll('.tws-pane .gtab')[2].click();
   assert.deepEqual(cellsShown(h), [13, 14]);
   assert.match(status(h), /Term 6 · Shared /);
-  assert.match(status(h), /2 more lanes/);
 });
 
 test('split: a later lens read keeps the tabs; a changed mark moves its section; Section number brings G1 and G2 back', async t => {
@@ -845,16 +846,16 @@ test('health: in Arabic the words are Arabic and the course codes stay isolated'
   assert.match(node.title, /\u2066CS289\u2069/);
 });
 
-test('health, split: a lane tab shows a warning dot with hidden words, and the status names the active lane', async t => {
+test('health, split: a lane tab shows a warning dot with hidden words, and the line under the table says it of the open lane', async t => {
   const h = await split(t, { lanes: () => withHealth(HEALTH()) });
   await h.w.loadPlanLens({ rerender: true });
   const [ai, ai2] = h.d.querySelectorAll('.tws-pane .gtab');
   assert.equal(ai.querySelector('.tws-lane-health').getAttribute('aria-hidden'), 'true');
   assert.equal(ai.querySelector('.visually-hidden').textContent, "Can't register: 4");
   assert.equal(ai2.querySelector('.tws-lane-health'), null);
-  assert.match(status(h), /Can't register: 4/);
+  assert.equal(health(h), "Can't register: 4");
   ai2.click();
-  assert.doesNotMatch(status(h), /Can't register/);
+  assert.equal(health(h), undefined);
   assert.equal(h.d.querySelectorAll('.tws-pane .gtab')[2].querySelector('.tws-lane-health'), null, 'Shared has none');
 });
 
@@ -866,7 +867,7 @@ test('health, split: a later read brings it; Arabic words', async t => {
   answer = withHealth(HEALTH());
   await h.w.loadPlanLens({ rerender: true });
   assert.equal(h.d.querySelector('.tws-pane .gtab .visually-hidden').textContent, 'تعذّر التسجيل: 4');
-  assert.match(status(h), /تعذّر التسجيل: 4/);
+  assert.equal(health(h), 'تعذّر التسجيل: 4');
 });
 
 /* ── With Shared (PR 4; display only) ── */
@@ -1074,7 +1075,7 @@ const splitGrouped = (t, opts = {}) => split(t, { placements: GROUPED, lanes: ()
 const openAi2 = async h => { await h.w.loadPlanLens({ rerender: true }); [...h.d.querySelectorAll('.tws-pane .gtab')].find(tab => /AI2/.test(tab.textContent)).click(); };
 const packOf = h => h.w.splitPackLane(GROUPED.filter(p => [20, 21, 22, 23].includes(p.id)), 2);
 
-test('split groups: a lane with two groups shows All groups, G1 and G2; a choice shows only its sections and the status names it', async t => {
+test('split groups: a lane with two groups shows All groups, G1 and G2; a choice shows only its sections and the pane names it', async t => {
   const h = await splitGrouped(t);
   await openAi2(h);
   assert.deepEqual(subtabs(h), ['All groups', 'G1', 'G2']);
@@ -1088,7 +1089,7 @@ test('split groups: a lane with two groups shows All groups, G1 and G2; a choice
   assert.match(status(h), /Term 6 · AI2 · G2/);
   assert.equal(subtab(h, 2).getAttribute('aria-pressed'), 'true');
   assert.equal(h.d.activeElement, subtab(h, 2), 'the keyboard stays on the sub-tab after the redraw');
-  assert.equal(h.d.querySelector('.tws-pane .kpi:not(.clean):not(.lens) b').textContent, '2');
+  assert.match(h.d.querySelector('.tws-pane .pane-count').title, /^2 classes/);
 });
 
 test('split groups: a lane tab click goes back to all groups; a lane with one group and no pin shows no sub-tabs', async t => {

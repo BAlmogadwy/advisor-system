@@ -149,15 +149,14 @@ class SplitRepairPanelBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCa
                 page.context.close()
         self.assertEqual(problems, {})
 
-    def test_arabic_labels_are_naskh_and_codes_are_monospace(self) -> None:
+    def test_labels_and_codes_are_in_the_page_s_own_face(self) -> None:
         fonts = """() => { draw('');
           return getComputedStyle(document.querySelector('#twsRpanelBody .tws-repair-chip')).fontFamily; }"""
-        for language, before in (("ar", True), ("en", False)):
+        for language in ("ar", "en"):
             page, _sent, _errors = self._load(language, "light", 1500, 900, font="", ready=READY)
             page.evaluate(START, self.data)
             stack = [name.strip(' "') for name in page.evaluate(fonts).split(",")]
-            self.assertEqual(stack[0], "JetBrains Mono")
-            # The generic font draws Arabic, too: Courier New on Windows.
-            naskh = stack.index("Noto Naskh Arabic") < stack.index("monospace")
-            self.assertEqual(naskh, before, stack)
+            # Inter draws the codes, and every Arabic word comes to Naskh before a generic face.
+            self.assertEqual(stack[:3], ["Inter", "Inter Stand-in", "Noto Naskh Arabic"], language)
+            self.assertNotIn("monospace", stack)
             page.context.close()

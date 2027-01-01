@@ -295,7 +295,8 @@ test('split: the English table has day names to block but no periods of its own'
 /* Hover block toggles (owner, 2026-12-06): a no-entry toggle on every cell,
    day name and period number, as on the exam timetable. The stylesheet shows
    them under a fine pointer only; jsdom draws every one. */
-const splitToggle = host => host.querySelector(':scope > .tws-block-toggle');
+// (Of a class it is beside the class, in the box of its time.)
+const splitToggle = host => (host.closest('.week-slot') || host).querySelector(':scope > .tws-block-toggle');
 const kindsOf = toggles => toggles.reduce((acc, toggle) => {
   const kind = toggle.dataset.blockToggle || toggle.dataset.blockScope;
   return { ...acc, [kind]: (acc[kind] || 0) + 1 };
