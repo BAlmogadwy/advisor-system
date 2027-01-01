@@ -38,6 +38,7 @@ from core.models import (
 from core.models import Instructor as InstructorRow
 from core.models import Room as RoomRow
 from core.services.elective_resolver import elective_courses_by_placeholder
+from core.services.student_helpers import normalize_code
 from core.services.timetable_course_policy import get_course_meeting_policy
 from core.services.timetable_meeting_shape import (
     ProgrammeRow,
@@ -390,7 +391,11 @@ def build_snapshot(
     # WITHDRAWN SEMESTER) still counts there but not here. "Visitor" is kept,
     # because whether a visiting student needs a seat is a policy question, not a
     # technical one, and the count is reported rather than silently applied.
-    from core.services.reporting import counts_as_demand, resolve_elective_recommendations
+    from core.services.reporting import (
+        ElectiveTrace,
+        counts_as_demand,
+        resolve_elective_recommendations,
+    )
 
     student_rows = list(
         Student.objects.filter(program__in=program_set, section__iexact=gender).values_list(
@@ -432,11 +437,13 @@ def build_snapshot(
     # a placeholder schedules a course nobody can enrol in, so each becomes the one
     # real elective this student takes for it — using the project's own resolver,
     # not a second opinion about it.
+    trace = ElectiveTrace()
     recommended = resolve_elective_recommendations(
         recommend(program_by_student),
         year=int(academic_year),
         semester=int(term),
         program=sorted(program_set),
+        trace=trace,
         recommend_again=recommend,
     )
 
@@ -480,7 +487,6 @@ def build_snapshot(
             "course_name",
             "credit_hours",
             "is_online",
-            "max_capacity",
             "programme_term",
             "meeting_pattern",
         )
@@ -512,6 +518,24 @@ def build_snapshot(
 
     plan_counts = program_count_by_code()
 
+    # The limits the programmes saved for this side, read by the project's own functions too.
+    from core.services.section_limits import saved_limits
+    from core.services.section_planning import (
+        compute_section_plan,
+        fold_slot_limits,
+        lowest_declared_capacities,
+        slot_declared_limits,
+    )
+
+    limit_of = saved_limits(
+        program_set, {normalize_code(row["course_code"]) for row in plan_rows}, sides=(gender,)
+    )
+    slot_limits = slot_declared_limits(
+        ((prog, slot, course, n) for (prog, slot, course), n in trace.picks.items()),
+        {},
+        sides=(gender,),
+    )
+
     offerings: list[Offering] = []
     #: code -> every offering that prints that code, in a stable order. A list
     #: rather than a single offering because a code is not an identity: see
@@ -523,8 +547,8 @@ def build_snapshot(
         progs = frozenset(str(r["program"]).upper() for r in rows)
         credits = max(int(r["credit_hours"] or 0) for r in rows)
         name = str(rows[0].get("course_name") or code)
-        declared = [int(r["max_capacity"]) for r in rows if r["max_capacity"]]
-        capacity = min(declared) if declared else policy.default_capacity
+        asked = ((str(r["program"]), normalize_code(r["course_code"])) for r in rows)
+        declared = min((limit_of[key] for key in asked if key in limit_of), default=None)
 
         # Course-category policy: GS/GSE are online (no room, no campus gap);
         # graduation projects and cooperative training are not timetabled at all.
@@ -577,8 +601,8 @@ def build_snapshot(
             programs=progs,
             terms=frozenset(int(r["programme_term"] or 0) for r in rows),
             requirements=requirements,
-            capacity=capacity,
-            capacity_is_declared=bool(declared),
+            capacity=declared or policy.default_capacity,
+            capacity_is_declared=declared is not None,
             is_scheduled=not unscheduled,
             tier=classify_course_tier(code, plan_counts.get(code.upper(), 0)),
             meeting_policy=meeting_policy,
@@ -677,6 +701,10 @@ def build_snapshot(
         terms = frozenset().union(*(h.terms for h in hosts))
         credits = int(elective.credit_hours or 0) or max(h.credit_hours for h in hosts)
         name = str(elective.course_name or code)
+        # Its own limit, or the one of the slot it fills: as Generate sizes it.
+        course = {code: {"course_code": code}}
+        limits = lowest_declared_capacities(progs, course, sides=(gender,))
+        fold_slot_limits(limits, course, slot_limits, {})
         # The credit default, always: a programme votes on its own plan rows,
         # and a catalogue elective is not one (electives are set per scenario
         # for now; classic Generate copies "" for them too).
@@ -688,8 +716,8 @@ def build_snapshot(
             programs=progs,
             terms=terms,
             requirements=compile_requirements(credits, is_online=is_online_course(code)),
-            capacity=policy.default_capacity,
-            capacity_is_declared=False,
+            capacity=limits.get(code, policy.default_capacity),
+            capacity_is_declared=code in limits,
             is_scheduled=True,
             tier=classify_course_tier(code, plan_counts.get(code, 0)),
         )
@@ -774,7 +802,6 @@ def build_snapshot(
     # service this subsystem CONSUMES rather than rewrites. Two answers to "how
     # many sections should this course run" would be a worse defect than any
     # scheduling bug.
-    from core.services.section_planning import compute_section_plan
 
     # ── courses too small to be worth a place on the board (D18, owner) ────
     #

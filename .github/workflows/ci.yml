@@ -491,6 +491,7 @@ jobs:
               ProgrammeRequirement,
               Room,
               SectionInstructor,
+              SectionLimit,
               Student,
               StudentCourse,
               StudentTermSection,
@@ -667,6 +668,12 @@ jobs:
               programme="AI",
               placeholder_code="AI1",
               elective=elective,
+          )
+          SectionLimit.objects.create(
+              programme="AI",
+              course_code=planned_course.course_code,
+              side="F",
+              max_students=28,
           )
           PY
 
@@ -911,7 +918,7 @@ jobs:
             --confirm-connection-fence FENCE_NEW_CONNECTIONS_AND_RESTORE_AFTER_IMPORT \
             --allow-nonproduction-postgres-rehearsal \
             | tee /tmp/advisor-release-import.log
-          grep -Fq 'across 20 models.' /tmp/advisor-release-import.log
+          grep -Fq 'across 21 models.' /tmp/advisor-release-import.log
       - name: Verify replacement content, relations, and runtime purge
         run: |
           python - <<'PY'

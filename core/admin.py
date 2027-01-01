@@ -71,7 +71,11 @@ class ProgrammeRequirementAdmin(admin.ModelAdmin):
     meet the database's CHECK as a server error, a rename would hand the vote
     to another course and a delete would lose it with no audit. Clearing the
     vote in Section Planning unlocks the row.
+
+    ``max_capacity`` is not in the form: nothing reads it (``SectionLimit``).
     """
+
+    exclude = ("max_capacity",)
 
     def get_readonly_fields(
         self, request: HttpRequest, obj: ProgrammeRequirement | None = None

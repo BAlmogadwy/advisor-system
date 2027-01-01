@@ -104,7 +104,7 @@ REPORTS = (
     "&missing_other=sooner",
     "/export/aggregate.csv?year=1448&semester=2&program=SPT&section={side}",
 )
-#: Section planning is always for one side: until it is chosen, no elective has a course.
+#: Section planning is always for one side.
 PLANNING = "/ops/section-planning/courses/?year=1448&semester=2&program=SPT&section={side}"
 #: What the adviser asks for a student: the tool, and what it is called with.
 TOOLS: tuple[tuple[str, dict[str, object]], ...] = (
@@ -299,7 +299,9 @@ def _neutral(text: str, side: str) -> str:
     for courses in (NOW, NEXT):
         number = courses["M"][2:]
         for one, code in courses.items():
-            text = text.replace(code, f"{'OWN' if one == side else 'OTHER'}{number}")
+            whose = "OWN" if one == side else "OTHER"
+            text = text.replace(code, f"{whose}{number}")
+            text = text.replace(f'"department": "{code[:2]}"', f'"department": "{whose}"')
     for pattern, word in PASSING:
         text = re.sub(pattern, word, text, flags=re.IGNORECASE | re.DOTALL)
     text = text.replace(str(MAN if side == "M" else WOMAN), "#student")
@@ -347,9 +349,9 @@ def test_a_report_about_the_men_is_the_mirror_of_one_about_the_women(staff: Clie
 
 
 def test_a_report_about_both_sides_has_the_courses_of_both(staff: Client) -> None:
-    found = {name: _read(staff, name.format(side="")) for name in (*REPORTS, PLANNING)}
+    found = {name: _read(staff, name.format(side="")) for name in REPORTS}
     named = {name: [code for code in NEXT.values() if code in text] for name, text in found.items()}
-    assert named == {**dict.fromkeys(REPORTS, ["MX402", "FX402"]), PLANNING: []}
+    assert named == dict.fromkeys(REPORTS, ["MX402", "FX402"])
 
 
 def test_a_student_without_a_side_on_file_is_offered_neither(staff: Client) -> None:

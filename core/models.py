@@ -149,6 +149,8 @@ class ProgrammeRequirement(models.Model):
     programme_term = models.IntegerField(null=True, blank=True)
     credit_hours = models.IntegerField(null=True, blank=True)
     is_online = models.BooleanField(default=False)
+    # The one limit for men and women together, before each side had its own (``SectionLimit``,
+    # ADR-036). Nothing reads or writes it any more; it goes with the release after that one.
     max_capacity = models.IntegerField(null=True, blank=True)
     # The programme's vote on how this course meets each week (owner,
     # 2026-11-10: set per programme, both campuses alike): "" not set (the
@@ -189,6 +191,41 @@ class ProgrammeRequirement(models.Model):
 
     def __str__(self) -> str:
         return f"Req({self.program}/{self.course_code})"
+
+
+class SectionLimit(models.Model):
+    """The most students a section of a course may have: what a programme says for one side.
+
+    AI plans CS211 with 30 men a section and with 35 women. Without a row the size follows from
+    the kind of course and its hours. Read and written only by ``core.services.section_limits``,
+    where every reader names the side.
+    """
+
+    #: The programme and the code as the study plan has them, or the code of an elective that
+    #: fills one of the plan's slots.
+    programme = models.TextField()
+    course_code = models.TextField()
+    #: The students it is for.
+    side = models.CharField(max_length=1, choices=[("M", "Men"), ("F", "Women")])
+    max_students = models.PositiveSmallIntegerField()
+
+    class Meta:
+        db_table = "section_limits"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["programme", "course_code", "side"], name="uq_section_limit"
+            ),
+            models.CheckConstraint(
+                condition=models.Q(side__in=["M", "F"]), name="ck_section_limit_side"
+            ),
+            models.CheckConstraint(
+                condition=models.Q(max_students__gte=1, max_students__lte=500),
+                name="ck_section_limit_1_to_500",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.programme} {self.course_code} {self.side}: {self.max_students}"
 
 
 class Prerequisite(models.Model):

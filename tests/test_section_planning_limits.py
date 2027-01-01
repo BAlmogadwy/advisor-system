@@ -1,7 +1,8 @@
 """Saving per-course seat limits from Section Planning is data-safe.
 
-A limit belongs to a programme: a save writes only the programmes on screen,
-unless ONE course is explicitly widened to every programme that teaches it.
+A limit belongs to a programme and to its men or its women: a save writes only
+the side each change names and the programmes on screen, unless ONE course is
+explicitly widened to every programme that teaches it.
 Nothing is written without a preview listing course · programme · old -> new,
 and the commit must carry that preview's token. Every changed row is audited
 in the same transaction, and a failed audit write saves nothing.
@@ -17,7 +18,7 @@ from django.test import Client
 from django.urls import NoReverseMatch, reverse
 
 from core.authz import _rate_buckets
-from core.models import AuditLog, ProgrammeRequirement
+from core.models import AuditLog, ElectiveCourse, ProgrammeRequirement
 from core.services import audit as audit_service
 from core.services.rbac import (
     ROLE_ADVISOR,
@@ -32,7 +33,9 @@ from core.services.section_limits import (
     LimitConflict,
     apply_limit_writes,
     plan_limit_writes,
+    saved_limits,
 )
+from tests.section_limits_support import limits_on_file, of_men, save_limit
 
 pytestmark = pytest.mark.django_db
 
@@ -57,14 +60,11 @@ def _login(client: Client, role: str = ROLE_GENERAL_ADVISOR, username: str = "sp
     return user
 
 
-def _req(program: str, code: str, cap: int | None) -> ProgrammeRequirement:
-    return ProgrammeRequirement.objects.create(
-        program=program, course_code=code, credit_hours=3, max_capacity=cap
+def _req(program: str, code: str, cap: int | None, name: str = "", kind: str = "Core") -> None:
+    ProgrammeRequirement.objects.create(
+        program=program, course_code=code, course_name=name, credit_hours=3, type=kind
     )
-
-
-def _limits() -> dict[tuple[str, str], int | None]:
-    return {(r.program, r.course_code): r.max_capacity for r in ProgrammeRequirement.objects.all()}
+    save_limit(program, code, cap)
 
 
 def _post(client: Client, body: dict):
@@ -96,26 +96,48 @@ def shared_courses():
 
 def test_save_writes_only_the_programmes_on_screen(client: Client, shared_courses) -> None:
     _login(client)
-    before = _limits()
+    before = limits_on_file()
 
-    _, response = _save(client, ["AI"], [{"course_code": "CS211", "max_capacity": 28}])
+    _, response = _save(client, ["AI"], [of_men("CS211", 28)])
 
     assert response.status_code == 200, response.content
-    after = _limits()
-    assert after[("AI", "CS211")] == 28
-    # Every other programme's limit, and every other course, is untouched.
-    assert {k: v for k, v in after.items() if k != ("AI", "CS211")} == {
-        k: v for k, v in before.items() if k != ("AI", "CS211")
+    after = limits_on_file()
+    assert after["AI", "CS211", "M"] == 28
+    # The women's limit, every other programme's, and every other course, is untouched.
+    assert {k: v for k, v in after.items() if k != ("AI", "CS211", "M")} == {
+        k: v for k, v in before.items() if k != ("AI", "CS211", "M")
     }
     assert response.json()["changed"] == [
         {
             "course_code": "CS211",
             "course_name": "",
             "program": "AI",
+            "side": "M",
             "old": 30,
             "new": 28,
             "scope": "programmes",
         }
+    ]
+
+
+def test_one_save_has_a_limit_for_the_men_and_another_for_the_women(
+    client: Client, shared_courses
+) -> None:
+    _login(client)
+    before = limits_on_file()
+
+    _, response = _save(client, ["DS"], [of_men("CS323", 20), {**of_men("CS323", 33), "side": "F"}])
+
+    assert response.status_code == 200, response.content
+    assert [(c["side"], c["old"], c["new"]) for c in response.json()["changed"]] == [
+        ("M", 25, 20),
+        ("F", 25, 33),
+    ]
+    assert limits_on_file() == before | {("DS", "CS323", "M"): 20, ("DS", "CS323", "F"): 33}
+    audited = [json.loads(row.details_json) for row in AuditLog.objects.filter(action=AUDIT_ACTION)]
+    assert sorted((d["side"], d["old"], d["new"]) for d in audited) == [
+        ("F", 25, 33),
+        ("M", 25, 20),
     ]
 
 
@@ -126,18 +148,18 @@ def test_all_programmes_flag_widens_only_that_course(client: Client, shared_cour
         client,
         ["AI"],
         [
-            {"course_code": "CS211", "max_capacity": 32, "all_programmes": True},
-            {"course_code": "CS323", "max_capacity": 20},
+            of_men("CS211", 32, all_programmes=True),
+            of_men("CS323", 20),
         ],
     )
 
     assert response.status_code == 200, response.content
-    after = _limits()
-    assert [after[(p, "CS211")] for p in ("AI", "CS", "DS")] == [32, 32, 32]
+    after = limits_on_file()
+    assert [after[p, "CS211", "M"] for p in ("AI", "CS", "DS")] == [32, 32, 32]
     # CS323 was not flagged: only the programme on screen changes.
-    assert after[("AI", "CS323")] == 20
-    assert after[("DS", "CS323")] == 25
-    assert after[("CS", "CS323")] == 40
+    assert after["AI", "CS323", "M"] == 20
+    assert after["DS", "CS323", "M"] == 25
+    assert after["CS", "CS323", "M"] == 40
     scopes = {(c["course_code"], c["program"]): c["scope"] for c in response.json()["changed"]}
     assert scopes == {
         ("CS211", "AI"): "all_programmes",
@@ -150,24 +172,24 @@ def test_all_programmes_flag_widens_only_that_course(client: Client, shared_cour
 def test_several_programmes_on_screen_are_each_written(client: Client, shared_courses) -> None:
     _login(client)
 
-    _, response = _save(client, ["AI", "DS"], [{"course_code": "CS323", "max_capacity": 22}])
+    _, response = _save(client, ["AI", "DS"], [of_men("CS323", 22)])
 
     assert response.status_code == 200
-    after = _limits()
-    assert (after[("AI", "CS323")], after[("DS", "CS323")], after[("CS", "CS323")]) == (22, 22, 40)
+    after = limits_on_file()
+    assert [after[program, "CS323", "M"] for program in ("AI", "DS", "CS")] == [22, 22, 40]
 
 
 def test_a_course_the_programmes_on_screen_do_not_teach_is_refused(
     client: Client, shared_courses
 ) -> None:
     _login(client)
-    before = _limits()
+    before = limits_on_file()
 
     response = _post(
         client,
         {
             "programs": ["DS"],
-            "changes": [{"course_code": "AI491", "max_capacity": 9, "all_programmes": True}],
+            "changes": [of_men("AI491", 9, all_programmes=True)],
             "dry_run": True,
         },
     )
@@ -175,7 +197,7 @@ def test_a_course_the_programmes_on_screen_do_not_teach_is_refused(
     assert response.status_code == 400
     assert response.json()["code"] == "course_not_in_programmes"
     assert response.json()["course_code"] == "AI491"
-    assert _limits() == before
+    assert limits_on_file() == before
 
 
 # ── the preview is what gets written ───────────────────────────────
@@ -185,15 +207,15 @@ def test_preview_lists_course_programme_old_and_new_and_writes_nothing(
     client: Client, shared_courses
 ) -> None:
     _login(client)
-    before = _limits()
+    before = limits_on_file()
 
     response = _post(
         client,
         {
             "programs": ["AI", "DS"],
             "changes": [
-                {"course_code": "CS211", "max_capacity": 35},
-                {"course_code": "CS323", "max_capacity": None},
+                of_men("CS211", 35),
+                of_men("CS323", None),
             ],
             "dry_run": True,
         },
@@ -208,6 +230,7 @@ def test_preview_lists_course_programme_old_and_new_and_writes_nothing(
             "course_code": "CS211",
             "course_name": "",
             "program": "AI",
+            "side": "M",
             "old": 30,
             "new": 35,
             "scope": "programmes",
@@ -216,6 +239,7 @@ def test_preview_lists_course_programme_old_and_new_and_writes_nothing(
             "course_code": "CS323",
             "course_name": "",
             "program": "DS",
+            "side": "M",
             "old": 25,
             "new": None,
             "scope": "programmes",
@@ -223,29 +247,27 @@ def test_preview_lists_course_programme_old_and_new_and_writes_nothing(
     ]
     assert data["unchanged"] == 2
     assert len(data["preview_token"]) == 64
-    assert _limits() == before
+    assert limits_on_file() == before
     assert not AuditLog.objects.filter(action=AUDIT_ACTION).exists()
 
 
 def test_commit_without_the_preview_token_writes_nothing(client: Client, shared_courses) -> None:
     _login(client)
-    before = _limits()
+    before = limits_on_file()
 
-    response = _post(
-        client, {"programs": ["AI"], "changes": [{"course_code": "CS211", "max_capacity": 20}]}
-    )
+    response = _post(client, {"programs": ["AI"], "changes": [of_men("CS211", 20)]})
 
     assert response.status_code == 409
     assert response.json()["code"] == "preview_stale"
-    assert _limits() == before
+    assert limits_on_file() == before
 
 
 def test_commit_after_the_rows_moved_is_refused(client: Client, shared_courses) -> None:
     _login(client)
-    changes = [{"course_code": "CS211", "max_capacity": 20}]
+    changes = [of_men("CS211", 20)]
     preview = _post(client, {"programs": ["AI"], "changes": changes, "dry_run": True}).json()
     # Someone else saves AI CS211 between the preview and the commit.
-    ProgrammeRequirement.objects.filter(program="AI", course_code="CS211").update(max_capacity=33)
+    save_limit("AI", "CS211", 33)
 
     response = _post(
         client,
@@ -261,21 +283,23 @@ def test_commit_after_the_rows_moved_is_refused(client: Client, shared_courses) 
     assert response.json()["code"] == "preview_stale"
     # The fresh preview is returned so the page can show what WOULD change now.
     assert response.json()["changes"][0]["old"] == 33
-    assert _limits()[("AI", "CS211")] == 33
+    assert limits_on_file()["AI", "CS211", "M"] == 33
 
 
 def test_removing_a_saved_limit_is_an_explicit_change(client: Client, shared_courses) -> None:
     _login(client)
 
-    _, response = _save(client, ["DS"], [{"course_code": "CS323", "max_capacity": None}])
+    _, response = _save(client, ["DS"], [of_men("CS323", None)])
 
     assert response.status_code == 200
-    assert _limits()[("DS", "CS323")] is None
+    assert ("DS", "CS323", "M") not in limits_on_file()
+    assert limits_on_file()["DS", "CS323", "F"] == 25
     assert response.json()["changed"] == [
         {
             "course_code": "CS323",
             "course_name": "",
             "program": "DS",
+            "side": "M",
             "old": 25,
             "new": None,
             "scope": "programmes",
@@ -289,9 +313,7 @@ def test_removing_a_saved_limit_is_an_explicit_change(client: Client, shared_cou
 def test_every_changed_row_is_audited(client: Client, shared_courses) -> None:
     _login(client, username="limit-auditor")
 
-    _, response = _save(
-        client, ["AI"], [{"course_code": "CS211", "max_capacity": 31, "all_programmes": True}]
-    )
+    _, response = _save(client, ["AI"], [of_men("CS211", 31, all_programmes=True)])
 
     assert response.status_code == 200
     rows = list(AuditLog.objects.filter(action=AUDIT_ACTION).order_by("id"))
@@ -316,7 +338,7 @@ def test_a_failed_audit_write_saves_nothing(
     client: Client, shared_courses, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _login(client)
-    before = _limits()
+    before = limits_on_file()
     calls = []
     real_append = audit_service._append_audit_row
 
@@ -328,33 +350,45 @@ def test_a_failed_audit_write_saves_nothing(
 
     monkeypatch.setattr(audit_service, "_append_audit_row", failing_second)
 
-    _, response = _save(
-        client, ["AI"], [{"course_code": "CS211", "max_capacity": 29, "all_programmes": True}]
-    )
+    _, response = _save(client, ["AI"], [of_men("CS211", 29, all_programmes=True)])
 
     assert response.status_code == 503
     assert response.json()["code"] == "audit_unavailable"
     # The first row was written and audited before the second audit failed:
     # both are rolled back together.
     assert len(calls) == 2
-    assert _limits() == before
+    assert limits_on_file() == before
     assert not AuditLog.objects.filter(action=AUDIT_ACTION).exists()
 
 
-def test_apply_refuses_a_row_that_no_longer_holds_the_previewed_value(shared_courses) -> None:
+@pytest.mark.parametrize("now", [99, None])
+def test_apply_refuses_a_row_that_no_longer_holds_the_previewed_value(shared_courses, now) -> None:
     writes, _ = plan_limit_writes(
-        ["AI", "DS"], [LimitChange(course_code="CS211", max_capacity=21, all_programmes=False)]
+        ["AI", "DS"],
+        [LimitChange(course_code="CS211", side="M", max_capacity=21, all_programmes=False)],
     )
-    ProgrammeRequirement.objects.filter(program="DS", course_code="CS211").update(max_capacity=99)
+    save_limit("DS", "CS211", now)
     audited = []
 
     with pytest.raises(LimitConflict):
         apply_limit_writes(writes, audit=lambda w, i, n: audited.append(w))
 
     # AI was updated first, then DS failed its condition: all of it is rolled back.
-    assert _limits()[("AI", "CS211")] == 30
-    assert _limits()[("DS", "CS211")] == 99
+    assert limits_on_file()["AI", "CS211", "M"] == 30
+    assert limits_on_file().get(("DS", "CS211", "M")) == now
     assert len(audited) == 1
+
+
+def test_apply_refuses_a_new_limit_where_somebody_saved_one_meanwhile(shared_courses) -> None:
+    writes, _ = plan_limit_writes(
+        ["AI"], [LimitChange(course_code="CS323", side="F", max_capacity=21, all_programmes=False)]
+    )
+    save_limit("AI", "CS323", 30)
+
+    with pytest.raises(LimitConflict):
+        apply_limit_writes(writes, audit=lambda w, i, n: None)
+
+    assert limits_on_file()["AI", "CS323", "F"] == 30
 
 
 # ── validation ─────────────────────────────────────────────────────
@@ -363,42 +397,55 @@ def test_apply_refuses_a_row_that_no_longer_holds_the_previewed_value(shared_cou
 @pytest.mark.parametrize(
     ("body", "code"),
     [
-        ({"changes": [{"course_code": "CS211", "max_capacity": 20}]}, "programs_required"),
+        ({"changes": [of_men("CS211", 20)]}, "programs_required"),
         (
-            {"programs": [], "changes": [{"course_code": "CS211", "max_capacity": 20}]},
+            {"programs": [], "changes": [of_men("CS211", 20)]},
             "programs_required",
         ),
         (
-            {"programs": ["XYZ"], "changes": [{"course_code": "CS211", "max_capacity": 20}]},
+            {"programs": ["XYZ"], "changes": [of_men("CS211", 20)]},
             "unknown_program",
         ),
         ({"programs": ["AI"], "changes": []}, "changes_required"),
         ({"programs": ["AI"], "changes": [{"max_capacity": 20}]}, "invalid_course"),
         (
-            {"programs": ["AI"], "changes": [{"course_code": "CS211", "max_capacity": 0}]},
+            {"programs": ["AI"], "changes": [of_men("CS211", 0)]},
             "invalid_limit",
         ),
         (
-            {"programs": ["AI"], "changes": [{"course_code": "CS211", "max_capacity": 501}]},
+            {"programs": ["AI"], "changes": [of_men("CS211", 501)]},
             "invalid_limit",
         ),
         (
-            {"programs": ["AI"], "changes": [{"course_code": "CS211", "max_capacity": "30"}]},
+            {"programs": ["AI"], "changes": [of_men("CS211", "30")]},
             "invalid_limit",
         ),
         (
-            {"programs": ["AI"], "changes": [{"course_code": "CS211", "max_capacity": True}]},
+            {"programs": ["AI"], "changes": [of_men("CS211", True)]},
             "invalid_limit",
         ),
         (
-            {"programs": ["AI"], "changes": [{"course_code": "CS211", "max_capacity": 2.5}]},
+            {"programs": ["AI"], "changes": [of_men("CS211", 2.5)]},
             "invalid_limit",
         ),
-        ({"programs": ["AI"], "changes": [{"course_code": "CS211"}]}, "invalid_limit"),
+        ({"programs": ["AI"], "changes": [{"course_code": "CS211", "side": "M"}]}, "invalid_limit"),
+        (
+            {"programs": ["AI"], "changes": [{"course_code": "CS211", "max_capacity": 20}]},
+            "side_required",
+        ),
+        *(
+            ({"programs": ["AI"], "changes": [{**of_men("CS211", 20), "side": side}]}, wrong)
+            for side, wrong in [
+                ("", "side_required"),
+                ("m", "side_required"),
+                ("MF", "side_required"),
+                (["M"], "side_required"),
+            ]
+        ),
         (
             {
                 "programs": ["AI"],
-                "changes": [{"course_code": "CS211", "max_capacity": 20, "all_programmes": "yes"}],
+                "changes": [of_men("CS211", 20, all_programmes="yes")],
             },
             "invalid_scope",
         ),
@@ -406,8 +453,8 @@ def test_apply_refuses_a_row_that_no_longer_holds_the_previewed_value(shared_cou
             {
                 "programs": ["AI"],
                 "changes": [
-                    {"course_code": "CS211", "max_capacity": 20},
-                    {"course_code": " cs211", "max_capacity": 21},
+                    of_men("CS211", 20),
+                    of_men(" cs211", 21),
                 ],
             },
             "duplicate_course",
@@ -418,32 +465,30 @@ def test_invalid_requests_are_refused_with_a_code(
     client: Client, shared_courses, body: dict, code: str
 ) -> None:
     _login(client)
-    before = _limits()
+    before = limits_on_file()
 
     response = _post(client, {**body, "dry_run": True})
 
     assert response.status_code == 400
     assert response.json()["code"] == code
-    assert _limits() == before
+    assert limits_on_file() == before
 
 
 def test_limits_bounds_are_inclusive(client: Client, shared_courses) -> None:
     _login(client)
 
     for value in (1, 500):
-        _, response = _save(client, ["AI"], [{"course_code": "AI491", "max_capacity": value}])
+        _, response = _save(client, ["AI"], [of_men("AI491", value)])
         assert response.status_code == 200
-        assert _limits()[("AI", "AI491")] == value
+        assert limits_on_file()["AI", "AI491", "M"] == value
 
 
 def test_saving_needs_a_general_advisor(client: Client, shared_courses) -> None:
-    body = json.dumps(
-        {"programs": ["AI"], "changes": [{"course_code": "CS211", "max_capacity": 20}]}
-    )
+    body = json.dumps({"programs": ["AI"], "changes": [of_men("CS211", 20)]})
     assert client.post(URL, body, content_type="application/json").status_code == 401
     _login(client, role=ROLE_ADVISOR, username="plain-advisor")
     assert client.post(URL, body, content_type="application/json").status_code == 403
-    assert _limits()[("AI", "CS211")] == 30
+    assert limits_on_file()["AI", "CS211", "M"] == 30
 
 
 def test_the_unscoped_write_endpoints_are_gone(client: Client) -> None:
@@ -466,18 +511,87 @@ def test_all_programmes_widens_only_rows_that_are_the_same_course(client: Client
         ("AI2", "COOPERATIVE TRAINING (CONTINUING WITH SUMMER)", 5),
         ("DS", "Graduation  project II", None),
     ):
-        ProgrammeRequirement.objects.create(
-            program=program, course_code="AI492", course_name=name, credit_hours=3, max_capacity=cap
-        )
+        _req(program, "AI492", cap, name)
     _login(client)
 
-    preview, response = _save(
-        client, ["AI"], [{"course_code": "AI492", "max_capacity": 8, "all_programmes": True}]
-    )
+    preview, response = _save(client, ["AI"], [of_men("AI492", 8, all_programmes=True)])
 
     assert [
         (c["program"], c["course_name"], c["old"], c["new"]) for c in preview.json()["changes"]
     ] == [("AI", "GRADUATION PROJECT II", 5, 8), ("DS", "Graduation  project II", None, 8)]
     assert response.status_code == 200
-    assert _limits()[("AI2", "AI492")] == 5
-    assert _limits()[("DS", "AI492")] == 8
+    assert limits_on_file()["AI2", "AI492", "M"] == 5
+    assert limits_on_file()["DS", "AI492", "M"] == 8
+
+
+# ── a limit of an elective's own ───────────────────────────────────
+
+
+@pytest.fixture
+def electives():
+    """AI and AI2 have an elective slot and take AI's catalogue; DS has no slot."""
+    for program in ("AI", "AI2"):
+        _req(program, "AI1", 30, "PROGRAM ELECTIVE I", kind="Program Elective")
+    _req("DS", "DS201", None)
+    for owner, code in (("AI", "AI463"), ("AI", "AI464"), ("DS", "DS487")):
+        ElectiveCourse.objects.create(programme=owner, course_code=code, course_name=f"{code} NAME")
+
+
+def test_an_elective_has_a_limit_of_its_own_in_the_programme_that_offers_it(
+    client: Client, electives
+) -> None:
+    """AI463 stands in no study plan. AI2 takes the electives of AI."""
+    _login(client)
+
+    preview, response = _save(client, ["AI2"], [of_men("AI463", 24)])
+
+    assert response.status_code == 200, response.content
+    assert [(c["program"], c["course_name"], c["new"]) for c in preview.json()["changes"]] == [
+        ("AI2", "AI463 NAME", 24)
+    ]
+    assert saved_limits(["AI", "AI2"], ["AI463"], sides=("M",)) == {("AI2", "AI463"): 24}
+    assert saved_limits(["AI", "AI2"], ["AI463"], sides=("F",)) == {}
+
+
+@pytest.mark.parametrize("program", ["AI", "DS"])
+def test_an_elective_no_programme_on_screen_offers_is_refused(
+    client: Client, electives, program
+) -> None:
+    """DS487 is in the catalogue of DS, whose plan has no elective slot."""
+    _login(client)
+
+    body = {"programs": [program], "changes": [of_men("DS487", 24)], "dry_run": True}
+    response = _post(client, body)
+
+    assert (response.status_code, response.json()["code"]) == (400, "course_not_in_programmes")
+
+
+# ── the one reader ─────────────────────────────────────────────────
+
+
+def test_each_side_reads_its_own_limit_and_both_together_the_lower(shared_courses) -> None:
+    save_limit("AI", "CS211", 22, sides="F")
+    read = {
+        sides: saved_limits(["AI", "CS"], ["CS211"], sides=sides)
+        for sides in (("M",), ("F",), ("M", "F"))
+    }
+    assert read == {
+        ("M",): {("AI", "CS211"): 30},
+        ("F",): {("AI", "CS211"): 22},
+        ("M", "F"): {("AI", "CS211"): 22},
+    }
+
+
+@pytest.mark.parametrize("sides", [(), ("X",), ("",), ("M", "X")])
+def test_who_reads_limits_says_whose(shared_courses, sides) -> None:
+    with pytest.raises(ValueError, match="Name the side"):
+        saved_limits(["AI"], ["CS211"], sides=sides)
+
+
+def test_a_limit_says_nothing_while_its_course_is_not_in_the_plan(shared_courses) -> None:
+    """A plan that is taken in anew finds its limits again."""
+    ProgrammeRequirement.objects.filter(program="AI", course_code="CS211").delete()
+    assert saved_limits(["AI", "DS"], ["CS211"], sides=("M",)) == {("DS", "CS211"): 35}
+
+    ProgrammeRequirement.objects.create(program="AI", course_code="cs 211", credit_hours=3)
+    assert saved_limits(["AI"], ["CS211"], sides=("M",)) == {("AI", "CS211"): 30}

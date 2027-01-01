@@ -60,6 +60,7 @@ ALLOWED_MODELS = (
     "core.programmerequirement",
     "core.room",
     "core.sectioninstructor",
+    "core.sectionlimit",
     "core.student",
     "core.studentcourse",
     "core.termsection",

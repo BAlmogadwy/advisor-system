@@ -36,6 +36,7 @@ from core.models import (
     ProgrammeRequirement,
     RoleAssignment,
     ScenarioStudentMap,
+    SectionLimit,
     SectionPlacement,
     Student,
     StudentTermSection,
@@ -159,7 +160,7 @@ def _preview_then_save(client, address: str, body: dict[str, Any]):
 
 
 def _set_a_seat_limit(client, **change):
-    changes = [{"course_code": "IS201", "max_capacity": 11, **change}]
+    changes = [{"course_code": "IS201", "side": "M", "max_capacity": 11, **change}]
     return _preview_then_save(
         client, "section_plan_save_limits", {"programs": ["IS"], "changes": changes}
     )
@@ -322,7 +323,7 @@ CHANGES: dict[str, tuple[Callable[[Client], Any], Callable[[], bool]]] = {
     "delete a lesson": (_delete_a_lesson, lambda: not _exists(SectionPlacement.objects.all())),
     "seat limit": (
         _set_a_seat_limit,
-        lambda: _exists(ProgrammeRequirement.objects.filter(program="IS", max_capacity=11)),
+        lambda: _exists(SectionLimit.objects.filter(programme="IS", max_students=11)),
     ),
     "weekly meetings": (
         _set_weekly_meetings,
@@ -420,7 +421,7 @@ def test_nobody_else_saves_it(name, roles):
 
 
 #: What holds for men and women together takes a role for both sides.
-BOTH_SIDES = {"seat limit", "weekly meetings", "the catalogue of electives"}
+BOTH_SIDES = {"weekly meetings", "the catalogue of electives"}
 
 
 def _feedback():
@@ -564,6 +565,38 @@ def test_a_head_of_the_men_names_the_electives_of_the_men_alone(side, status):
     assert list(saved) == (["M"] if status == 200 else [])
 
 
+@pytest.mark.parametrize(("side", "status"), [("M", 200), ("F", 403), ("", 403), (None, 403)])
+def test_a_head_of_the_men_sets_the_seat_limits_of_the_men_alone(side, status):
+    """Also where a change names no side, and where only one of two changes is the women's."""
+    men = client_of(person("head.is.m", role("head", department("IS", "M"))))
+    answer = _set_a_seat_limit(men, side=side)
+    assert answer.status_code == status, answer.content[:300]
+    both = [
+        {"course_code": "IS201", "side": one, "max_capacity": 12}
+        for one in dict.fromkeys(["M", side])
+    ]
+    answer = _preview_then_save(
+        men, "section_plan_save_limits", {"programs": ["IS"], "changes": both}
+    )
+    assert answer.status_code == status, answer.content[:300]
+    saved = SectionLimit.objects.values_list("side", "max_students")
+    assert list(saved) == ([("M", 12)] if status == 200 else [])
+
+
+@pytest.mark.parametrize(("side", "status"), [("M", 200), ("F", 403)])
+@pytest.mark.parametrize("programs", ["IS", "IS,IS2", ""])
+def test_a_head_of_the_men_reads_the_seat_limits_of_the_men_alone(side, status, programs):
+    """Without a programme the list is of their own; on the women's side they have none."""
+    men = client_of(person("head.is.m", role("head", department("IS", "M"))))
+    ProgrammeRequirement.objects.create(program="CS", course_code="CS201", credit_hours=3)
+    answer = men.get(reverse("section_plan_courses"), {"program": programs, "section": side})
+    assert answer.status_code == status, answer.content[:300]
+    if status == 200:
+        assert "CS201" not in {row["course_code"] for row in answer.json()["courses"]}
+    else:
+        assert answer.json()["code"] == "OUTSIDE_AREA"
+
+
 def _old_general_advisor():
     user = User.objects.create_user(username="before")
     user.groups.add(Group.objects.get_or_create(name="GENERAL_ACADEMIC_ADVISOR")[0])
@@ -621,7 +654,7 @@ def test_a_timetable_of_two_programmes_takes_one_role_that_covers_both(in_one_ro
 def test_a_seat_limit_for_every_programme_is_the_colleges():
     head = client_of(person("head.is", role("head", department("IS"))))
     refused_by_the_page(_set_a_seat_limit(head, all_programmes=True))
-    assert not ProgrammeRequirement.objects.filter(max_capacity=11).exists()
+    assert not SectionLimit.objects.exists()
 
 
 @pytest.mark.parametrize(
