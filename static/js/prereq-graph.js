@@ -29,7 +29,7 @@
       ? counted(n, { one: 'ساعة', two: 'ساعتان', few: '{n} ساعات', other: '{n} ساعة' })
       : `${n} hour${n === 1 ? '' : 's'}`),
     pgGateTip: n => (AR ? `بعد ${n} ساعة` : `After ${n} hours`),
-    pgGateShort: n => (AR ? `بعد ${n} ساعة` : `After ${n} h`),
+    pgGateShort: n => (AR ? `بعد ${n} س` : `After ${n} h`),
     pgPassed: AR ? 'مجتاز' : 'Passed',
     pgStudying: AR ? 'قيد الدراسة' : 'Studying',
     pgOpen: AR ? 'متطلباته مستوفاة' : 'Requirements met',
@@ -242,7 +242,7 @@
         for (const run of runs) for (const slot of run.slots) y[slot.id] = Math.max(top, run.sum / run.weight) + slot.offset;
       }
     }
-    const top = Math.min(0, ...slots.flat().map(slot => y[slot.id] - half(slot)));
+    const top = Math.min(...slots.flat().map(slot => y[slot.id] - half(slot)));
     for (const slot of slots.flat()) y[slot.id] -= top;
     return { y, foot: slots.map(list => Math.max(0, ...list.map(slot => y[slot.id] + half(slot)))) };
   }

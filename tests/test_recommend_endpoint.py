@@ -106,6 +106,13 @@ def test_recommend_endpoint_relaxed_mode_is_explicit_opt_in(
     assert received["strict_passed_only"] is False
 
 
+def _starts_with(html: str, choice: str) -> str:
+    """What opens a course, as that choice of the page starts."""
+    options = html.split(f'id="{choice}"')[1].split("</span>")[0]
+    (chosen,) = re.findall(r'value="(\w+)"[^>]* checked', options)
+    return chosen
+
+
 @pytest.mark.parametrize(
     ("mode_query", "expected_mode", "expected_strict"),
     [
@@ -114,7 +121,7 @@ def test_recommend_endpoint_relaxed_mode_is_explicit_opt_in(
         ("&mode=unknown", "strict", True),
     ],
 )
-def test_dashboard_mode_defaults_strict_and_csv_link_preserves_it(
+def test_dashboard_mode_defaults_strict_and_is_the_one_the_address_asks_for(
     client: Client,
     monkeypatch: pytest.MonkeyPatch,
     mode_query: str,
@@ -141,9 +148,8 @@ def test_dashboard_mode_defaults_strict_and_csv_link_preserves_it(
     assert response.status_code == 200
     assert response.context["recommendation_mode"] == expected_mode
     assert received["strict_passed_only"] is expected_strict
-    html = response.content.decode("utf-8")
-    assert f'value="{expected_mode}" selected' in html
-    assert f"mode={expected_mode}" in html
+    # The links to the files follow this choice (OneStudentTests, in the browser).
+    assert _starts_with(response.content.decode("utf-8"), "sdMode") == expected_mode
 
 
 def test_for_a_later_term_the_pages_start_with_what_is_being_studied(client: Client) -> None:
@@ -154,9 +160,9 @@ def test_for_a_later_term_the_pages_start_with_what_is_being_studied(client: Cli
     def start(query: str = "") -> list[str]:
         """The mode the student's page has, and the mode the batch starts with."""
         page = client.get(f"/{query}")
-        batch = page.content.decode().split('id="batchMode"')[1].split("</select>")[0]
-        (chosen,) = re.findall(r'value="(\w+)" selected', batch)
-        return [page.context["recommendation_mode"], chosen]
+        html = page.content.decode()
+        assert _starts_with(html, "sdMode") == page.context["recommendation_mode"]
+        return [_starts_with(html, "sdMode"), _starts_with(html, "batchMode")]
 
     assert start() == ["strict", "strict"]
     save_defaults(1448, 2, 1448, 1)

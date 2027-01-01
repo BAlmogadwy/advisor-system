@@ -19,7 +19,6 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 from bs4 import BeautifulSoup
 from django.db import connection
-from django.template.loader import render_to_string
 from django.test import Client
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
@@ -30,6 +29,7 @@ from core.services import section_moves as moves
 from core.services import section_moves_copy as copy
 from core.services import student_otp
 from core.services.academic_settings import save_defaults
+from core.templatetags.icons import ICONS
 from tests import section_moves_support as mv
 from tests.test_section_moves_words import plain
 from tests.test_timetable_request_guard import WRITE
@@ -71,11 +71,13 @@ def read(user, url: str, language: str = "en", *, status: int = 200, **query) ->
 
 
 def words(node) -> str:
-    """What is read, with what is only drawn left out."""
+    """What is read, with what is only drawn and what waits behind a sign left out."""
     if node is None:
         return ""
     copied = BeautifulSoup(str(node), "html.parser")
-    for unseen in copied.select("script, style, svg, [aria-hidden=true], noscript"):
+    for unseen in copied.select(
+        "script, style, svg, [aria-hidden=true], noscript, .ux-info, .ux-info + [hidden]"
+    ):
         unseen.decompose()
     for apart in copied.select("li, p, div, h1, h2, h3, th, td, dt, dd, small, option, label, br"):
         apart.insert_before(" ")
@@ -84,12 +86,19 @@ def words(node) -> str:
 
 
 def main(page: BeautifulSoup) -> str:
-    return words(page.select_one("#mvRoot"))
+    """What a page says under its bar."""
+    return words(page.select_one("#mvRoot, #mvList, .empty-state"))
+
+
+def behind(page: BeautifulSoup, sign: str) -> str:
+    """What is behind a sign of information."""
+    assert page.select_one(f".ux-info[aria-describedby={sign}]"), sign
+    return words(page.select_one(f"#{sign}"))
 
 
 def groups(page: BeautifulSoup) -> dict[str, int]:
     return {
-        key: int(page.select_one(f"#mvGroup-{key} .ttfs-count").get_text())
+        key: int(page.select_one(f"#mvGroup-{key} .ux-tab-count").get_text())
         for key in moves.GROUPS
         if page.select_one(f"#mvGroup-{key}")
     }
@@ -101,8 +110,9 @@ def listed(page: BeautifulSoup) -> list[int]:
 
 
 def cells(page: BeautifulSoup, sid: int) -> list[str]:
+    """What the row of a student says of them, after the name and the number."""
     row = page.select_one(f"#mvStudent-{sid}").find_parent("tr")
-    return [words(cell) for cell in row.select("td")]
+    return [words(cell) for cell in row.select("td:not(.mv-id)")]
 
 
 def week(page: BeautifulSoup, key: str) -> list[dict]:
@@ -112,11 +122,15 @@ def week(page: BeautifulSoup, key: str) -> list[dict]:
 
 def icon(node) -> str:
     """Which icon is drawn there, or "" for none."""
-    drawn = "".join(path["d"] for path in node.select("svg path"))
-    for name in ("check", "info", "warn"):
-        if drawn and drawn in render_to_string("core/partials/stp_icon.html", {"name": name}):
+    drawn = node.select_one("svg")
+    if drawn is None:
+        return ""
+    shapes = [str(shape.attrs) for shape in drawn.find_all(True)]
+    for name in ("check", "info", "warning"):
+        known = BeautifulSoup(ICONS[name], "html.parser").find_all(True)
+        if shapes == [str(shape.attrs) for shape in known]:
             return name
-    return drawn
+    return str(drawn)
 
 
 def asked_by(link) -> dict[str, str]:
@@ -135,7 +149,7 @@ def test_only_a_head_of_department_and_the_administrator_may_open_the_pages(peop
         for nobody in (people.advisor, people.committee, student):
             response = client_of(nobody).get(url)
             assert response.status_code == 403
-            assert b"CS901" not in response.content and b"SAMPLE" not in response.content
+            assert b"CS901" not in response.content and b"sample" not in response.content.lower()
         for somebody in (people.head, people.admin):
             response = client_of(somebody).get(url)
             assert response.status_code == 200 and "no-store" in response["Cache-Control"]
@@ -229,14 +243,18 @@ def test_the_link_in_the_menu_is_there_for_who_may_open_the_pages(people, m1, la
 # ── the list ─────────────────────────────────────────────────────
 
 
+#: The rows of the list, without those that name a group of them.
+COURSES = ".mv-courses tbody tr:not(.table-group-row)"
+
+
 def rows(page: BeautifulSoup) -> list[tuple[str, dict[str, int]]]:
     """Each course of the list with its sections and their students."""
     return [
         (
-            f"{words(row.select_one('.plb-cd'))} {words(row.select_one('.stp-tag'))}".strip(),
+            f"{words(row.select_one('.mv-code'))} {words(row.select_one('.mv-side'))}".strip(),
             {words(a.bdi): int(words(a.span)) for a in row.select(".mv-links a")},
         )
-        for row in page.select(".mv-courses tbody tr")
+        for row in page.select(COURSES)
     ]
 
 
@@ -252,12 +270,12 @@ def test_the_list_has_the_courses_with_a_choice_of_sections(world, people):
     """Not CS903 to CS908, with one section each, and not the project."""
     page = read(people.admin, LIST)
     assert rows(page) == ALL_ROWS
-    titles = [words(title) for title in page.select(".mv-courses h2")]
+    titles = [words(title) for title in page.select(".mv-courses .table-group-row")]
     assert titles == ["Courses of the college", "Courses from outside the college"]
-    outside = page.select(".mv-courses")[1]
-    assert [words(row.select_one(".plb-cd")) for row in outside.select("tbody tr")] == ["XX901"]
-    assert "Only this college's students are counted here" in words(outside)
-    assert [a["href"] for a in page.select(".mv-courses tbody tr")[0].select(".mv-links a")] == [
+    outside = page.select(".mv-courses tbody")[1]
+    assert [words(code) for code in outside.select(".mv-code")] == ["XX901"]
+    assert "Only this college's students are counted here" in behind(page, "mvOthersAbout")
+    assert [a["href"] for a in page.select(COURSES)[0].select(".mv-links a")] == [
         mv.url(world.sections[f"CS901 {label}"]) for label in ("M1", "M2", "M3", "M11")
     ]
 
@@ -266,12 +284,12 @@ def test_the_list_has_the_courses_with_a_choice_of_sections(world, people):
 def test_the_list_is_whole_in_one_language(people, language):
     page = read(people.admin, LIST, language)
     said = main(page)
-    first = page.select_one(".mv-courses tbody tr")
+    first = page.select_one(COURSES)
     if language == "ar":
-        assert words(first.select_one("small")) == "أشكال البيانات"
+        assert words(first.select_one(".mv-called")) == "أشكال البيانات"
         assert not re.search("[A-Za-z]{3}", re.sub(r"\b(CS|XX)901\b|MVP2?|MVQ", "", said))
     else:
-        assert words(first.select_one("small")) == "SHAPES OF DATA"
+        assert words(first.select_one(".mv-called")) == "Shapes of Data"
         assert not re.search("[\u0621-\u064a]", said)
 
 
@@ -315,12 +333,15 @@ def test_a_course_is_found_by_code_name_or_section(people, typed, found):
     page = read(people.admin, LIST, q=typed)
     assert [course for course, _sections in rows(page)] == found
     if not found:
-        assert words(page.select_one("#mvEmpty")) == copy.strings("en")["empty_filtered"]
+        assert words(page.select_one("#mvEmpty p")) == copy.strings("en")["empty_filtered"]
+        assert page.select_one("#mvEmpty a")["href"] == "?"
 
 
 def test_the_tabs_split_the_sides_and_keep_the_search(people):
     page = read(people.admin, LIST, q="CS901", side="F")
-    assert [course for course, _sections in rows(page)] == ["CS901 Female"]
+    # The side is on the tab, and not in each row as well.
+    assert [course for course, _sections in rows(page)] == ["CS901"]
+    assert set(rows(page)[0][1]) == {"F1", "F2"}
     tabs = {
         key: (int(page.select_one(f"#mvSide-{key} bdi").get_text()), asked_by(tab))
         for key in ("all", "M", "F")
@@ -332,17 +353,18 @@ def test_the_tabs_split_the_sides_and_keep_the_search(people):
         "F": (1, {"q": "CS901", "side": "F"}),
     }
     assert page.select_one("#mvFind input[type=hidden]")["value"] == "F"
-    assert asked_by(page.select_one("#mvFind a")) == {"side": "F"}
+    assert asked_by(page.select_one("#mvAll")) == {"side": "F"}
     assert page.select_one("[aria-current=page][id^=mvSide]")["id"] == "mvSide-F"
     assert rows(read(people.admin, LIST, side="X")) == ALL_ROWS
 
 
 def test_the_list_says_only_what_there_is_to_say(people):
     page = read(people.admin, LIST)
-    assert words(page.select_one(".plb-kicker")) == plain(copy.term_text(mv.YEAR, mv.TERM, "en"))
-    assert words(page.select_one("#mvFoot")) == copy.strings("en")["not_listed"]
-    assert [len(part.select(":scope > .ttr-note")) for part in page.select(".mv-courses")] == [0, 1]
-    assert not page.select("#mvFind input[type=hidden], #mvFind a")
+    t = copy.strings("en")
+    assert words(page.select_one(".ph-chip")) == plain(copy.term_text(mv.YEAR, mv.TERM, "en"))
+    assert behind(page, "mvAbout") == f"{t['list_intro']} {t['not_listed']}"
+    assert [len(part.select(".ux-info")) for part in page.select(".mv-courses tbody")] == [0, 1]
+    assert not page.select("#mvFind input[type=hidden], #mvAll")
     # Two sections for both sides are not said to be for one of them.
     for label in ("S1", "S2"):
         mv.register(mv.NEW, mv.add_section(f"CS909 {label}", "FRI 08:00-09:00"))
@@ -371,23 +393,23 @@ def test_two_courses_with_one_code_are_two_rows(world, people):
 
     def names(language: str, typed: str) -> list[str]:
         page = read(people.admin, LIST, language, q=typed, side="M")
-        return [words(row.small) for row in page.select(".mv-courses tbody tr")]
+        return [words(name) for name in page.select(".mv-called")]
 
     # Each by the name of its own, and found by it in either language.
-    assert names("en", "cs901") == ["SHAPES OF DATA", "GARDENS"]
+    assert names("en", "cs901") == ["Shapes of Data", "Gardens"]
     assert names("ar", "cs901") == ["أشكال البيانات", "الحدائق"]
-    assert names("en", "الحدائق") == ["GARDENS"] and names("ar", "gardens") == ["الحدائق"]
+    assert names("en", "الحدائق") == ["Gardens"] and names("ar", "gardens") == ["الحدائق"]
     page = read(people.admin, LIST, q="cs901", side="M")
     assert [sections for _course, sections in rows(page)] == [
         {"M1": 9, "M2": 2, "M3": 1, "M11": 1},
         {"M21": 1, "M22": 1},
     ]
-    anchors = [row["id"] for row in page.select(".mv-courses tbody tr")]
+    anchors = [row["id"] for row in page.select(COURSES)]
     assert len(set(anchors)) == 2
     # Neither is a way out of the other, and each page leads back to its own row.
     page = read(people.admin, mv.url(row))
     assert [words(a) for a in page.select(".mv-sec a")] == ["M21", "M22"]
-    assert page.select_one(".ttr-back a")["href"] == f"{LIST}#{anchors[1]}"
+    assert page.select_one("#mvBack")["href"] == f"{LIST}#{anchors[1]}"
 
 
 # ── one section ──────────────────────────────────────────────────
@@ -402,7 +424,7 @@ def test_a_section_nobody_is_in_says_so_and_no_more(world, people, language):
     }
     assert said == {copy.strings(language)["unavailable_body"]}
     page = read(people.head, mv.url(empty), language, status=404)
-    assert page.select_one(".ttr-acts a")["href"] == LIST
+    assert page.select_one(".empty-state-action")["href"] == LIST
 
 
 def main_of(page: BeautifulSoup) -> str:
@@ -412,13 +434,14 @@ def main_of(page: BeautifulSoup) -> str:
 def test_in_a_term_without_registrations_there_is_nothing(people, m1):
     save_defaults(1449, 1, 1449, 1)
     page = read(people.admin, LIST)
-    assert rows(page) == [] and not page.select(".plb-kicker, #mvFoot")
+    assert rows(page) == [] and not page.select(".ph-chip")
+    assert behind(page, "mvAbout") == copy.strings("en")["list_intro"]
     assert words(page.select_one("#mvEmpty")) == copy.strings("en")["empty_all"]
     read(people.admin, m1, status=404)
 
 
 def strip(page: BeautifulSoup) -> dict[str, str]:
-    """The sections beside one another: {"M1": "Full 9 of 9 students ..."}."""
+    """The sections beside one another: {"M1": "Students: 9 of 9 (Full) Sun, Tue ..."}."""
     return {
         words(li.a): words(li).removeprefix(words(li.a)).strip() for li in page.select(".mv-sec")
     }
@@ -426,7 +449,7 @@ def strip(page: BeautifulSoup) -> dict[str, str]:
 
 def test_the_sections_of_the_side_stand_beside_each_other(people, m1):
     page = read(people.head, m1)
-    assert words(page.h1) == "CS901, section M1"
+    assert words(page.h1) == "CS901 Shapes of Data"
     assert page.title.get_text().startswith("CS901, section M1")
     assert strip(page) == {
         "M1": "9 students Sun, Tue 08:00–09:15 Open to: MVP, MVP2, MVQ",
@@ -434,9 +457,9 @@ def test_the_sections_of_the_side_stand_beside_each_other(people, m1):
         "M3": "1 student Sun, Tue 12:00–13:15 Open to: MVP, MVQ",
         "M11": "1 student Thu 08:00–10:30 Open to: MVP, MVQ",
     }
-    assert "13 students in 4 sections" in main(page)
+    assert "13 students in 4 sections" in behind(page, "mvAbout")
     (current,) = page.select(".mv-sec a[aria-current]")
-    assert words(current) == "M1" and not page.select(".mv-bar, .mv-sec .stp-tag")
+    assert words(current) == "M1" and not page.select(".mv-bar")
     # Nothing was typed, so nothing is wrong.
     assert words(page.select_one("#mvLimitHint")) == copy.strings("en")["limit_hint"]
     assert not page.select("[aria-invalid]")
@@ -448,10 +471,10 @@ def test_the_sections_of_the_side_stand_beside_each_other(people, m1):
 def test_a_section_says_only_what_there_is_to_say(world, people, m1):
     t = copy.strings("en")
     page = read(people.head, m1)
-    assert words(page.select_one(".page-intro")) == (
-        f"SHAPES OF DATA · Sun, Tue 08:00–09:15 {t['intro']}"
-    )
-    assert words(page.select_one("#mvNeedHint")) == t["need_hint"]
+    chips = [words(chip) for chip in page.select(".ph-chip")]
+    assert chips == ["Sun, Tue 08:00–09:15", plain(copy.term_text(mv.YEAR, mv.TERM, "en"))]
+    assert behind(page, "mvAbout") == f"13 students in 4 sections. {t['intro']}"
+    assert behind(page, "mvNeedHint") == t["need_hint"]
     assert not page.select_one("#mvLimitHint").has_attr("hidden")
     assert not page.select("#mvProblem, #mvNeedClear, #mvSay, #mvWays, [data-full], [data-many]")
     assert [words(li.a) for li in page.select(".mv-sec[data-current]")] == ["M1"]
@@ -459,7 +482,8 @@ def test_a_section_says_only_what_there_is_to_say(world, people, m1):
     row = mv.add_section("CS950 M1", "SUN 10:00-11:00", course_name="", programmes=())
     mv.register(mv.NEW, row)
     page = read(people.head, mv.url(row))
-    assert words(page.select_one(".page-intro")) == f"Sun 10:00–11:00 {t['intro']}"
+    assert words(page.h1) == "CS950" and words(page.select_one(".ph-chip")) == "Sun 10:00–11:00"
+    assert behind(page, "mvAbout") == f"1 student in 1 section. {t['intro']}"
     assert strip(page) == {"M1": "1 student Sun 10:00–11:00"}
 
 
@@ -474,43 +498,30 @@ def test_the_form_carries_what_its_fields_do_not_ask(people, m1, asked):
 
 
 def test_many_sections_are_drawn_small(world, people, m1):
-    """Up to eight they are two rows of four at the most."""
+    """Their cards have no room for the times then: those of this section stand in the bar."""
 
-    def drawn() -> tuple[int, str, bool]:
+    def drawn() -> tuple[int, bool, bool]:
         page = read(people.head, m1)
-        return (
-            len(page.select(".mv-sec")),
-            page.select_one(".mv-secs")["style"].removeprefix("--mv-columns: "),
-            page.select_one(".mv-secs").has_attr("data-many"),
-        )
+        many = (page.select_one(part).has_attr("data-many") for part in (".mv-secs", ".mv-when"))
+        return (len(page.select(".mv-sec")), *many)
 
     seen = [drawn()]
     for n in range(21, 26):
         mv.register(mv.NEW, mv.add_section(f"CS901 M{n}", "FRI 08:00-09:00"))
         seen.append(drawn())
-    assert [(count, many) for count, _columns, many in seen] == [
-        (4, False),
-        (5, False),
-        (6, False),
-        (7, False),
-        (8, False),
-        (9, True),
-    ]
-    assert [columns for _count, columns, _many in seen[:5]] == ["4", "5", "6", "7", "4"]
+    assert seen == [(count, count > 8, count > 8) for count in range(4, 10)]
 
 
 def test_with_a_limit_the_full_sections_are_marked(people, m1):
     # As an Arabic keyboard types it.
     page = read(people.head, m1, limit=" ٢ ")
-    assert {label: said.split(" students")[0] for label, said in strip(page).items()} == {
-        "M1": "Full 9 of 2",
-        "M2": "Full 2 of 2",
-        "M3": "1 of 2",
-        "M11": "1 of 2",
+    assert {words(li.a): words(li.select_one(".mv-sec-n")) for li in page.select(".mv-sec")} == {
+        "M1": "Students: 9 of 2 (Full)",
+        "M2": "Students: 2 of 2 (Full)",
+        "M3": "Students: 1 of 2",
+        "M11": "Students: 1 of 2",
     }
-    assert [bar.i["style"] for bar in page.select(".mv-bar")] == [
-        f"inline-size: {share}%" for share in (100, 100, 50, 50)
-    ]
+    assert [bar.rect["width"] for bar in page.select(".mv-bar")] == ["100", "100", "50", "50"]
     assert page.select_one("#mvLimitHint").has_attr("hidden")
     assert [words(li.a) for li in page.select(".mv-sec[data-full]")] == ["M1", "M2"]
     # M2 is no way out any more.
@@ -566,7 +577,7 @@ def test_a_head_reads_the_names_of_their_own_students_and_the_others_are_counted
         assert str(mv.OUTSIDE) not in re.sub(r'(value|href)="[^"]*"', "", str(page))
     assert {sid for page in pages for sid in listed(page)} == set(mv.OF_THE_HEAD)
     assert groups(pages[0]) == {"gain": 3, "same": 1, "lose": 1, "cannot": 3}
-    assert "Checked with each student's real week: 8 students" in main(pages[0])
+    assert "Checked with each student's real week: 8 students" in behind(pages[0], "mvOrder")
     assert words(pages[0].select_one(".mv-others")) == (
         "Not shown, because they are of other programmes: 1 student"
     )
@@ -581,7 +592,8 @@ def test_a_section_with_none_of_their_students_names_nobody(world, people, langu
     assert words(page.select_one("#mvNobody")) == plain(
         copy.text("none_of_yours", language, section="M1")
     )
-    assert "SAMPLE" not in str(page) and not page.select(".mv-list, #mvTo, #mvWho .stp-zh p")
+    assert "sample" not in str(page).lower()
+    assert not page.select(".mv-list, #mvTo, #mvOrder, #mvWho .ux-tab")
     # How many sit in each section is everybody's to know.
     assert list(strip(page)) == ["M1", "M2", "M3", "M11"]
 
@@ -648,17 +660,17 @@ def test_each_group_lists_its_students_with_the_reason(people, m1, group, expect
     assert listed(page) == list(expected)
     assert {sid: cells(page, sid) for sid in expected} == expected
     assert page.select_one("[id^=mvGroup][aria-current]")["id"] == f"mvGroup-{group}"
-    assert words(page.select_one(".mv-order")) == copy.strings("en")[f"order_{group}"]
-    heads = [words(th) for th in page.select(".mv-list thead th")][1:]
-    assert heads == [
-        cell["data-label"] for cell in page.select(".mv-list tbody tr")[0].select("td")
+    assert behind(page, "mvOrder").startswith(copy.strings("en")[f"order_{group}"])
+    heads = [words(th) for th in page.select(".mv-list thead th")]
+    assert heads == ["Student", "Student ID"] + [
+        cell["data-label"] for cell in page.select(".mv-list tbody tr")[0].select("td[data-label]")
     ]
     # The first of them is the one whose week is beside the list.
     first = next(iter(expected))
     (current,) = page.select(".mv-list tbody a[aria-current]")
     assert current["id"] == f"mvStudent-{first}"
     assert page.select(".mv-list tr[data-current]") == [current.find_parent("tr")]
-    assert words(page.select_one("#mvCardTitle")) == f"SAMPLE {first}"
+    assert words(page.select_one("#mvCardTitle")) == f"Sample {first}"
 
 
 @pytest.mark.parametrize("group", ["", "GAIN", "nonsense"])
@@ -692,7 +704,7 @@ def test_a_long_group_shows_its_best_first_and_the_rest_on_request(world, people
     last = listed(whole)[-1]
     page = read(people.head, m1, student=last)
     assert listed(page) == listed(whole)
-    assert words(page.select_one("#mvCardTitle")) == f"SAMPLE {last}"
+    assert words(page.select_one("#mvCardTitle")) == f"Sample {last}"
 
 
 def test_the_student_beside_the_list_has_both_weeks_in_pictures_and_numbers(people, m1):
@@ -720,12 +732,29 @@ def test_the_student_beside_the_list_has_both_weeks_in_pictures_and_numbers(peop
         ("CS902", "M1", "MON", "08:40", "chg", 1),
         ("CS902", "M1", "WED", "08:40", "chg", 1),
     ]
-    # The same as lines, for a page without its script.
-    assert [words(li) for li in card.select("#mvAfterLines li")] == [
-        "CS901 M2 Mon, Wed 10:00–11:15",
-        "CS902 M1 Mon, Wed 08:40–09:55",
+    # The same day by day in words, for a phone and for a page without its script.
+    assert by_day(card) == {
+        "Sunday": ["Now 08:00 09:15 CS901 M1", "After No classes"],
+        "Monday": [
+            "Now 10:00 11:15 CS902 M2",
+            "After 08:40 09:55 CS902 M1 10:00 11:15 CS901 M2",
+        ],
+        "Tuesday": ["Now 08:00 09:15 CS901 M1", "After No classes"],
+        "Wednesday": [
+            "Now 10:00 11:15 CS902 M2",
+            "After 08:40 09:55 CS902 M1 10:00 11:15 CS901 M2",
+        ],
+        "Thursday": ["Now No classes", "After No classes"],
+    }
+    # Each day has its button, with how many classes it has, before and after where that changes.
+    assert [words(button) for button in card.select(".wk-daybar button")] == [
+        "Sun Now: 1After: 0",
+        "Mon Now: 1After: 2",
+        "Tue Now: 1After: 0",
+        "Wed Now: 1After: 2",
+        "Thu 0",
     ]
-    assert [words(span) for span in card.select(".mv-wh span")] == [
+    assert [words(free) for free in card.select(".mv-week .side-h .n")] == [
         "Free: Thursday",
         "Free: Sunday, Tuesday and Thursday",
     ]
@@ -740,6 +769,14 @@ def test_the_student_beside_the_list_has_both_weeks_in_pictures_and_numbers(peop
         "Look in the portal for a free seat in CS901 M2 (2 students) and CS902 M1 (5 students).",
         "Make both changes in the portal together, so that the week never clashes.",
     ]
+
+
+def by_day(part) -> dict[str, list[str]]:
+    """The weeks of a part of the page in words: {"Sunday": ["Now 08:00 ...", "After ..."]}."""
+    return {
+        words(day.h3): [words(week) for week in day.select(".mv-beside > div")]
+        for day in part.select(".wk-day")
+    }
 
 
 def opens(page: BeautifulSoup, key: str) -> str | None:
@@ -772,11 +809,8 @@ def test_the_card_says_only_what_there_is_to_say(world, people, m1):
     def heads(sid: int, **query) -> list[str]:
         card = read(people.admin, m1, student=sid, **query).select_one("#mvCard")
         assert len(card.select("[data-week][data-size=mini]")) == len(card.select("[data-week]"))
-        assert not card.select(".ttf-tag, .stp-same")
-        # Beside the numbers there is room for more, where there is more.
-        more = [words(head) for head in card.select(".mv-told h3")]
-        assert len(card.select(".mv-told > div")) == (2 if more else 1)
-        return more
+        assert not card.select(".alert-chip, .mv-stays")
+        return [words(head) for head in card.select(".mv-told h3")]
 
     assert heads(mv.WITH_ONE) == [t["other_ways"], t["steps_title"]]
     assert heads(mv.SAME, to=world.sections["CS901 M3"].pk) == [t["steps_title"]]
@@ -788,15 +822,27 @@ def test_a_student_without_a_name_or_a_programme_is_shown_by_their_number(people
     def shown(sid: int) -> list[str]:
         page = read(people.admin, m1, student=sid, need=sid + 20, show="leave")
         row = page.select_one(f"#mvStudent-{sid}").find_parent("tr")
-        places = (row.th, page.select_one(".mv-card-h"), page.select_one("#mvNeedHint"))
-        return [words(place) for place in places]
+        card = page.select_one("#mvCard")
+        return [
+            f"{words(row.th)} / {words(row.select_one('.mv-id'))}",
+            f"{words(card.h2)} / {words(card.select_one('.line-of'))}",
+            words(page.select_one("#mvSay strong")),
+        ]
 
     # FITS_M1 is the one who needs a place here.
-    assert shown(mv.GAIN) == [f"SAMPLE {mv.GAIN} {mv.GAIN} · MVP"] * 2 + [
-        f"SAMPLE {mv.FITS_M1} · MVP"
+    assert shown(mv.GAIN) == [f"Sample {mv.GAIN} / {mv.GAIN} MVP"] * 2 + [
+        f"Sample {mv.FITS_M1} (MVP) can take CS901 in M1, and nothing else changes."
     ]
-    Student.objects.filter(student_id__in=(mv.GAIN, mv.FITS_M1)).update(name="", program="")
-    assert shown(mv.GAIN) == [f"{mv.GAIN} {mv.GAIN}"] * 2 + [str(mv.FITS_M1)]
+    both = Student.objects.filter(student_id__in=(mv.GAIN, mv.FITS_M1))
+    both.update(name="")
+    assert shown(mv.GAIN) == [f"{mv.GAIN} / {mv.GAIN} MVP"] * 2 + [
+        f"{mv.FITS_M1} (MVP) can take CS901 in M1, and nothing else changes."
+    ]
+    # No section is open to a student of no programme.
+    both.update(program="")
+    assert shown(mv.GAIN) == [f"{mv.GAIN} / {mv.GAIN}"] * 2 + [
+        f"No section of CS901 is open to {mv.FITS_M1}."
+    ]
 
 
 def test_the_numbers_say_better_or_worse_only_where_somebody_would_notice(world, people, m1):
@@ -816,7 +862,7 @@ def test_the_numbers_say_better_or_worse_only_where_somebody_would_notice(world,
         ("up", "check"),
         (None, ""),
         ("up", "check"),
-        ("down", "warn"),
+        ("down", "warning"),
     ]
     # Ten minutes later in the morning are not said to be better, and twenty less waiting are.
     row = mv.add_section("CS901 M5", "SUN/TUE 08:10-09:25")
@@ -845,7 +891,7 @@ def test_another_way_for_the_student_is_one_press_away(people, m1):
     ]
     chosen = read(people.head, others[1].a["href"])
     assert asked_by(others[1].a) == {"student": str(mv.WITH_ONE), "way": "3"}
-    assert words(chosen.select_one("#mvCard > .mv-chs")) == "CS901 from M1 to M3"
+    assert words(chosen.select_one(".mv-card-h > .mv-chs")) == "CS901 from M1 to M3"
     assert [words(li)[:15] for li in chosen.select(".mv-else li")] == [
         "CS901 M1 › M2, ",
         "CS901 M1 › M11 ",
@@ -854,7 +900,7 @@ def test_another_way_for_the_student_is_one_press_away(people, m1):
     # The list goes on showing the best way, and a number there is no way for is the last one.
     assert cells(chosen, mv.WITH_ONE) == cells(page, mv.WITH_ONE)
     far = read(people.head, m1, student=mv.WITH_ONE, way=99)
-    assert words(far.select_one("#mvCard > .mv-chs")) == "CS901 from M1 to M3"
+    assert words(far.select_one(".mv-card-h > .mv-chs")) == "CS901 from M1 to M3"
     for odd in ("0", "-1", "x", "1"):
         assert week(read(people.head, m1, student=mv.WITH_ONE, way=odd), "mvAfter") == week(
             page, "mvAfter"
@@ -870,13 +916,13 @@ def test_who_would_lose_or_cannot_move_gets_no_steps(people, m1):
     assert words(card.select_one(".mv-why")) == cells(page, mv.CLASH)[0]
     assert copy.strings("en")["nothing_fits"] in words(card)
     # Over the list, where others have another reason, no reason is given.
-    assert words(page.select_one(".mv-order")) == copy.strings("en")["order_cannot"]
+    assert behind(page, "mvOrder").startswith(copy.strings("en")["order_cannot"])
     # What is in the way is in colour, and the rest of the week is not.
     hues = {c["code"]: c["hue"] for c in week(page, "mvNow")}
     assert hues == {"CS901": 3, "CS904": 1, "CS905": 1, "CS906": 1}
     assert copy.strings("en")["key_in_the_way"] in card.select_one(".mv-key").get_text()
     alone = read(people.head, m1, student=mv.ONLY).select_one("#mvCard")
-    assert not alone.select(".mv-key, .ttr-note")
+    assert not alone.select(".mv-key, .mv-fits, .mv-record")
 
 
 def test_a_long_list_of_clashes_is_cut_with_a_word_about_the_rest(world, people, m1):
@@ -898,7 +944,7 @@ def test_a_long_list_of_clashes_is_cut_with_a_word_about_the_rest(world, people,
 def test_that_nothing_fits_is_said_only_where_everything_was_compared(world, people, m1):
     def said_beside_it() -> list[str]:
         page = read(people.head, m1, student=mv.CLASH)
-        return [words(note) for note in page.select("#mvCard .mv-why ~ .ttr-note")]
+        return [words(note) for note in page.select("#mvCard .mv-why ~ .mv-fits")]
 
     assert said_beside_it() == [copy.strings("en")["nothing_fits"]]
     world.sections["CS901 M11"].meetings.update(start_time="")
@@ -921,7 +967,7 @@ def test_a_section_that_might_do_is_named_where_nothing_does(people, m1, might):
     card = words(page.select_one("#mvCard"))
     assert might in card and copy.strings("en")["nothing_fits"] not in card
     page = read(people.head, m1, need=mv.NOTHING)
-    assert said(page).startswith("What is on file does not say whether SAMPLE")
+    assert said(page).startswith("What is on file does not say whether Sample")
     assert "M3 clashes with CS904" in said(page) and notes(page) == [might]
     assert page.select_one("#mvSay")["data-kind"] == "info"
 
@@ -940,19 +986,19 @@ def test_a_section_that_might_do_is_named_where_nothing_does(people, m1, might):
 )
 def test_a_section_that_might_do_is_named_beside_one_that_does(world, people, might, label, answer):
     page = read(people.head, mv.url(world.sections[f"CS901 {label}"]), need=mv.FITS_M2, limit=2)
-    assert said(page).startswith(f"SAMPLE {mv.FITS_M2}{answer}") and might in notes(page)
+    assert said(page).startswith(f"Sample {mv.FITS_M2} (MVP){answer}") and might in notes(page)
 
 
 @LANGUAGES
 def test_what_cannot_be_checked_here_is_said(people, m1, language):
     page = read(people.head, m1, language, student=mv.BY_HAND)
     row = page.select_one(f"#mvStudent-{mv.BY_HAND}").find_parent("tr")
-    assert words(row.select_one(".ttf-tag")) == copy.strings(language)["by_hand"]
+    assert words(row.select_one(".alert-chip")) == copy.strings(language)["by_hand"]
     assert plain(copy.text("untimed", language, courses="CS907")) in words(
         page.select_one("#mvCard")
     )
     other = page.select_one(f"#mvStudent-{mv.GAIN}").find_parent("tr")
-    assert not other.select(".ttr-tags")
+    assert not other.select(".mv-tags")
 
 
 @LANGUAGES
@@ -961,20 +1007,20 @@ def test_a_standing_worth_knowing_is_beside_the_name(people, m1, language):
     page = read(people.head, m1, language, student=mv.GAIN)
     warning = {"en": "Academic warning 2", "ar": "إنذار أكاديمي 2"}[language]
     row = page.select_one(f"#mvStudent-{mv.GAIN}").find_parent("tr")
-    assert [words(tag) for tag in row.select(".ttf-tag")] == [warning]
-    assert words(page.select_one(".mv-card-h .ttf-tag")) == warning
+    assert [words(tag) for tag in row.select(".alert-chip")] == [warning]
+    assert words(page.select_one(".mv-card-h .alert-chip")) == warning
 
 
 def test_the_students_may_go_to_one_section_only(world, people, m1):
     m3 = world.sections["CS901 M3"]
     page = read(people.head, m1, to=m3.pk)
     assert [words(option) for option in page.select("#mvTo option")] == [
-        "Any section that suits them",
-        "Only M2",
-        "Only M3",
-        "Only M11",
+        "To any section",
+        "Only to M2",
+        "Only to M3",
+        "Only to M11",
     ]
-    assert words(page.select_one("#mvTo option[selected]")) == "Only M3"
+    assert words(page.select_one("#mvTo option[selected]")) == "Only to M3"
     assert groups(page) == {"gain": 0, "same": 4, "lose": 0, "cannot": 4}
     assert {cells(page, sid)[0] for sid in listed(page)} == {"CS901 from M1 to M3"}
     # Every link of the list keeps it, and another section starts afresh.
@@ -991,21 +1037,22 @@ def test_the_students_may_go_to_one_section_only(world, people, m1):
 # ── somebody who needs a place ───────────────────────────────────
 
 
-def _notes(say) -> list:
-    return [p for p in say.select("#mvSay > div > p")[1:] if not p.select("a")]
-
-
 def said(page: BeautifulSoup) -> str:
     """The answer with its links, without what it leaves open."""
     say = BeautifulSoup(str(page.select_one("#mvSay")), "html.parser")
-    for note in _notes(say):
+    for note in say.select(".mv-open, .mv-record"):
         note.decompose()
     return words(say)
 
 
 def notes(page: BeautifulSoup) -> list[str]:
     """What the answer leaves open."""
-    return [words(note) for note in _notes(page)]
+    return [words(note) for note in page.select("#mvSay .mv-open")]
+
+
+def written(answer: str, programme: str = mv.OWN) -> str:
+    """An answer about SAMPLE as the pages write a name, with the programme after it."""
+    return answer.replace("SAMPLE", f"Sample ({programme})")
 
 
 @pytest.mark.parametrize(
@@ -1135,12 +1182,18 @@ def notes(page: BeautifulSoup) -> list[str]:
 def test_who_needs_a_place_gets_a_straight_answer(people, m1, sid, limit, kind, answer, arabic):
     Student.objects.filter(student_id=sid).update(name="SAMPLE")
     page = read(people.head, m1, need=sid, limit=limit)
-    assert said(page) == answer
-    assert page.select_one("#mvSay")["data-kind"] == kind
-    assert icon(page.select_one("#mvSay")) == ("check" if kind == "ok" else kind)
+    assert said(page) == written(answer)
+    about = page.select_one("#mvSay")
+    assert about["data-kind"] == kind
+    # For the eye: a colour and an icon.
+    signs = {"ok": ("done", "check"), "info": ("info", "info"), "warn": ("warning", "warning")}
+    assert (about["data-tone"], icon(about)) == signs[kind]
+    # The name leads to their record.
+    who = about.select_one(".page-note-words a")
+    assert who["href"] == reverse("advisor_portfolio_student_graduation_page", args=[sid])
     # Only a list of what clashes is a list.
     assert bool(page.select("#mvSay ul")) == (sid == mv.NOTHING)
-    assert said(read(people.head, m1, "ar", need=sid, limit=limit)) == arabic
+    assert said(read(people.head, m1, "ar", need=sid, limit=limit)) == written(arabic)
 
 
 SHY_OF_M1 = 4789701
@@ -1228,7 +1281,7 @@ def test_no_more_is_said_than_was_compared(
         page = read(
             people.head, mv.url(world.sections[f"CS901 {label}"]), language, need=sid, limit=limit
         )
-        assert said(page).startswith(expected)
+        assert said(page).startswith(written(expected, mv.OWN_2 if sid == OF_OWN_2 else mv.OWN))
 
 
 @pytest.mark.parametrize(
@@ -1261,7 +1314,7 @@ def test_a_place_that_costs_a_second_change_is_named_last(
 def test_a_student_no_section_is_open_to_is_told_with_their_programme(people, m1):
     page = read(people.admin, m1, need=mv.CLOSED)
     assert said(page) == (
-        f"No section of CS901 is open to SAMPLE {mv.CLOSED}. Their programme is {mv.NOWHERE}."
+        f"No section of CS901 is open to Sample {mv.CLOSED}. Their programme is {mv.NOWHERE}."
     )
     assert notes(page) == ["No course is registered for them this term."]
     assert not page.select("#mvWays") and page.select("#mvWho")
@@ -1271,8 +1324,8 @@ def test_a_student_who_is_not_theirs_is_answered_like_a_number_nobody_has(people
     """Or the page would tell a head of department who is a student, and in what."""
 
     def answer(number: int, language: str) -> str:
-        html = str(read(people.head, m1, language, need=number).select_one("#mvRoot"))
-        return html.replace(str(number), "N")
+        page = read(people.head, m1, language, need=number)
+        return str(page.main).replace(str(number), "N")
 
     for language in ("en", "ar"):
         for foreign in (mv.OUTSIDE, mv.CLOSED):
@@ -1280,7 +1333,7 @@ def test_a_student_who_is_not_theirs_is_answered_like_a_number_nobody_has(people
         assert copy.strings(language)["need_not_yours"] in answer(mv.NOBODY, language)
     # Who may see everybody is told that there is nobody.
     page = read(people.admin, m1, need=mv.NOBODY)
-    assert words(page.select_one("#mvNeedHint")) == copy.strings("en")["need_unknown"]
+    assert words(page.select_one("#mvNeedError")) == copy.strings("en")["need_unknown"]
 
 
 @pytest.mark.parametrize(
@@ -1294,17 +1347,18 @@ def test_a_student_who_is_not_theirs_is_answered_like_a_number_nobody_has(people
         ("9" * 20, "need_not_yours"),
     ],
 )
-def test_a_number_that_cannot_be_one_is_said_in_the_field(people, m1, typed, key):
+def test_a_number_that_cannot_be_one_is_said_under_the_field(people, m1, typed, key):
     page = read(people.head, m1, need=typed)
-    assert words(page.select_one("#mvNeedHint")) == copy.strings("en")[key]
-    assert page.select_one("#mvNeedField")["aria-invalid"] == "true"
+    assert words(page.select_one("#mvNeedError")) == copy.strings("en")[key]
+    field = page.select_one("#mvNeedField")
+    assert field["aria-invalid"] == "true" and field["aria-describedby"] == "mvNeedError"
     assert not page.select("#mvSay, #mvWays") and page.select("#mvWho")
 
 
 def test_digits_from_an_arabic_keyboard_and_spaces_are_the_same_number(people, m1):
     arabic = "".join(chr(0x0660 + int(digit)) for digit in str(mv.FITS_M1))
     page = read(people.head, m1, need=f" {arabic[:3]} {arabic[3:]} ", limit=9)
-    assert said(page).startswith(f"SAMPLE {mv.FITS_M1} fits only in M1.")
+    assert said(page).startswith(f"Sample {mv.FITS_M1} (MVP) fits only in M1.")
     assert page.select_one("#mvNeedField")["value"] == str(mv.FITS_M1)
 
 
@@ -1349,7 +1403,7 @@ def test_what_the_answer_leaves_open_is_said_under_it(world, people, m1):
     ]
     # Where nothing else would do, nobody can say that nothing fits.
     page = read(people.head, m3, need=mv.NOTHING)
-    assert said(page).startswith("What is on file does not say whether SAMPLE")
+    assert said(page).startswith("What is on file does not say whether Sample")
     assert "M1 clashes with CS908" in said(page)
     assert page.select_one("#mvSay")["data-kind"] == "info"
     # Registered on the other side, they have a place, and one of the two records is wrong.
@@ -1357,10 +1411,10 @@ def test_what_the_answer_leaves_open_is_said_under_it(world, people, m1):
     page = read(people.head, m1, need=mv.FITS_M2)
     assert "has a place in CS901 already, in section F1" in said(page)
     assert notes(page)[0].startswith("Registered on the other side of the college: CS901 F1.")
-    there = read(people.head, page.select_one("#mvSay a")["href"])
+    there = read(people.head, page.select_one("#mvSay > a")["href"])
     assert cells(there, mv.FITS_M2)[0].startswith("Registered on the other side of the college")
     row = there.select_one(f"#mvStudent-{mv.FITS_M2}").find_parent("tr")
-    assert words(row.select_one(".ttf-tag")) == copy.strings("en")["by_hand"]
+    assert words(row.select_one(".alert-chip")) == copy.strings("en")["by_hand"]
     # It is the reason there, and is not said a second time as a remark.
     assert words(there.select_one("#mvCard")).count("other side of the college") == 1
 
@@ -1376,7 +1430,7 @@ def test_who_is_registered_on_the_other_side_only_is_not_said_to_have_nothing(wo
 def test_a_record_without_a_side_is_named_as_the_reason(people, m1):
     Student.objects.filter(student_id=mv.NEW).update(section="")
     assert said(read(people.head, m1, need=mv.NEW)) == (
-        f"No section of CS901 is open to SAMPLE {mv.NEW}. Their record does not say whether they"
+        f"No section of CS901 is open to Sample {mv.NEW}. Their record does not say whether they"
         " study with the male or the female students."
     )
 
@@ -1388,7 +1442,7 @@ def test_a_section_of_the_other_course_with_this_code_is_no_place_for_them(world
     page = read(people.head, m1, need=mv.FITS_ANY)
     assert "M20" not in main(page) and "M20" not in words(page.select_one(".mv-secs"))
     assert notes(page)[0] == (
-        "More than one course has the code CS901 this term. This page is about SHAPES OF DATA, so"
+        "More than one course has the code CS901 this term. This page is about Shapes of Data, so"
         " please check that this is the one in their plan."
     )
     # Who sits in the other has a place under the code, and is followed there.
@@ -1396,7 +1450,7 @@ def test_a_section_of_the_other_course_with_this_code_is_no_place_for_them(world
     assert not notes(read(people.head, m1, need=mv.GAIN))
     page = read(people.head, m1, need=mv.NEW)
     assert "has a place in CS901 already, in section M20" in said(page) and notes(page)
-    (link,) = page.select("#mvSay a")
+    (link,) = page.select("#mvSay > a")
     assert words(link) == "See their week, and where they could go"
     assert link["href"].startswith(mv.url(gardens)) and "to" not in asked_by(link)
 
@@ -1419,14 +1473,20 @@ def test_the_ways_to_give_the_place_have_their_week(people, m1):
     # Every course has a colour of its own here.
     hues = {c["code"]: c["hue"] for c in week(page, "mvWeek")}
     assert len(set(hues.values())) == 5 and hues["CS901"] == 3
-    assert [words(li) for li in ways.select(".stp-chs li")] == [
-        "Add CS901 M2 SHAPES OF DATA Mon, Wed 10:00–11:15",
-        "Change section CS902 from M2 to M1 SIGNALS Mon, Wed 08:40–09:55",
+    assert words(ways.select_one(".mv-for")) == f"Sample {mv.CHANGES} needs CS901 · 3 hours"
+    assert words(ways.select_one(".wk-lg h3")) == f"The week of Sample {mv.CHANGES}"
+    assert [words(li) for li in ways.select(".mv-changes li")] == [
+        "Add CS901 M2 Shapes of Data Mon, Wed 10:00–11:15",
+        "Change section CS902 from M2 to M1 Signals Mon, Wed 08:40–09:55",
     ]
-    assert words(ways.select_one(".stp-same")) == "Stays the same: CS904 M1 · CS906 M1 · CS908 M1"
-    facts = {words(div.dt): words(div.dd) for div in ways.select(".stp-facts > div")}
+    assert words(ways.select_one(".mv-stays")) == "Stays the same: CS904 M1 · CS906 M1 · CS908 M1"
+    facts = {words(div.dt): words(div.dd) for div in ways.select("dl.facts > div")}
     # 2 + 2 + 2 + 3 hours registered, and 3 for the course.
     assert facts["Hours"] == "12 hours" and facts["On campus"] == "5 days"
+    # Day by day in words, for a phone and for a page without its script: what moves stands out.
+    assert by_day(ways)["Monday"] == ["08:40 09:55 CS902 M1 10:00 11:15 CS901 M2"]
+    assert len(ways.select(".wk-day[data-day=MON] .mv-moved")) == 2
+    assert not ways.select(".wk-day[data-day=THU] .mv-moved")
     # The week is a large one, and plan-week.js draws the key of the marks it has.
     assert not ways.select("[data-week][data-size]")
     assert json.loads(ways.select_one(".wk > .wk-lg")["data-marks"]) == {
@@ -1436,7 +1496,7 @@ def test_the_ways_to_give_the_place_have_their_week(people, m1):
     }
     # Of somebody without any other course nothing changes, and nothing stays the same.
     page = read(people.head, m1, need=mv.NEW, limit=9)
-    assert not page.select("#mvWays .stp-same")
+    assert not page.select("#mvWays .mv-stays")
     assert {c["kind"] for c in week(page, "mvWeek")} == {"new"}
 
 
@@ -1446,7 +1506,7 @@ def test_a_way_is_chosen_by_its_number(people, m1):
     assert [words(tab) for tab in tabs] == [
         f"CS901 in {label}" for label in ("M11", "M3", "M2", "M1")
     ]
-    assert [words(li.select_one(".stp-tag")) for li in page.select(".mv-ways li")] == [
+    assert [words(li.select_one(".alert-chip")) for li in page.select(".mv-ways li")] == [
         "",
         "",
         "Full",
@@ -1467,7 +1527,7 @@ def test_a_way_is_chosen_by_its_number(people, m1):
 @pytest.mark.parametrize(
     ("limit", "way", "bar", "leaves"),
     [
-        (2, 1, f"SAMPLE {mv.FITS_ANY} gets the place, and nobody has to move", "M1"),
+        (2, 1, f"Sample {mv.FITS_ANY} gets the place, and nobody has to move", "M1"),
         (2, 3, "First, one student has to leave M2", "M2"),
         (1, 3, "First, 2 students have to leave M2", "M2"),
         ("", 1, "Is there a free seat in M2?", "M2"),
@@ -1490,7 +1550,8 @@ def test_the_bar_says_what_has_to_happen_first(world, people, m1, limit, way, ba
 def test_who_needs_the_place_is_not_one_of_the_students_of_the_section(people, m1):
     page = read(people.head, m1, need=mv.FITS_M1, limit=9)
     assert groups(page) == groups(read(people.head, m1))
-    assert "real week: 8 students" in main(page) and mv.FITS_M1 not in listed(page)
+    assert "real week: 8 students" in behind(page, "mvOrder")
+    assert mv.FITS_M1 not in listed(page)
 
 
 def test_the_last_step_is_for_who_would_take_this_very_place(people, m1):
@@ -1498,7 +1559,7 @@ def test_the_last_step_is_for_who_would_take_this_very_place(people, m1):
         page = read(people.head, m1, need=needs, limit=9, show="leave", student=mv.GAIN)
         return [words(li) for li in page.select(".mv-steps li")]
 
-    assert steps(mv.FITS_M1)[-1].startswith(f"Register SAMPLE {mv.FITS_M1} in CS901 M1 at once")
+    assert steps(mv.FITS_M1)[-1].startswith(f"Register Sample {mv.FITS_M1} in CS901 M1 at once")
     # A free place in M1 is of no use to somebody whom only M2 suits.
     assert len(steps(mv.FITS_M2)) == 3 and "Register" not in " ".join(steps(mv.FITS_M2))
 
@@ -1511,7 +1572,7 @@ def test_the_last_step_counts_who_still_has_to_leave_and_names_the_second_change
     # Nine students where eight or seven may sit: when one has left there is no place yet.
     for limit, students in ((8, "1 student"), (7, "2 students")):
         assert last(m1, need=mv.FITS_M1, limit=limit, student=mv.GAIN) == (
-            f"Still to leave CS901 M1 before there is a place for SAMPLE {mv.FITS_M1}: {students}."
+            f"Still to leave CS901 M1 before there is a place for Sample {mv.FITS_M1}: {students}."
         )
     m2, asked = mv.url(world.sections["CS901 M2"]), {"need": mv.CHANGES, "limit": 2}
     # A seat in the other course is looked for before anybody leaves.
@@ -1520,11 +1581,11 @@ def test_the_last_step_counts_who_still_has_to_leave_and_names_the_second_change
         "Look in the portal for a free seat in CS901 M11 (1 student) and CS902 M1 (5 students)."
     )
     assert last(m2, student=mv.M2_TOO, **asked) == (
-        f"Change CS902 of SAMPLE {mv.CHANGES} from M2 to M1 and register them in CS901 M2, both at"
+        f"Change CS902 of Sample {mv.CHANGES} from M2 to M1 and register them in CS901 M2, both at"
         " once, before somebody else takes the seat."
     )
     assert last(m2, "ar", student=mv.M2_TOO, **asked) == (
-        f"تغيير CS902 لـSAMPLE {mv.CHANGES} من M2 إلى M1 مع التسجيل في CS901 M2 مباشرة، قبل أن"
+        f"تغيير CS902 لـSample {mv.CHANGES} من M2 إلى M1 مع التسجيل في CS901 M2 مباشرة، قبل أن"
         " يُشغل المقعد."
     )
 
@@ -1557,7 +1618,7 @@ def test_a_link_keeps_what_was_asked_and_drops_what_it_replaces(world, people, m
     assert asked_by(student) == {**asked, "student": str(mv.SAME), "show": "leave", "all": "1"}
     assert asked_by(page.select_one("#mvGroup-lose")) == {**asked, "group": "lose", "show": "leave"}
     assert asked_by(page.select_one("#mvNeedClear")) == {"limit": "9", "group": "same", "all": "1"}
-    (see,) = page.select("#mvSay a")
+    (see,) = page.select("#mvSay > a")
     ways = read(people.head, see["href"])
     assert asked_by(see) == {**asked, "show": "ways", "all": "1"} and ways.select("#mvWays")
     # The form carries the student whose week is open, and not the group beside them.
@@ -1568,22 +1629,22 @@ def test_a_link_keeps_what_was_asked_and_drops_what_it_replaces(world, people, m
 
 
 def test_who_is_seated_is_followed_to_the_section_they_are_in(world, people, m1):
-    (link,) = read(people.head, m1, need=mv.SEATED).select("#mvSay a")
+    (link,) = read(people.head, m1, need=mv.SEATED).select("#mvSay > a")
     there = read(people.head, link["href"])
     assert link["href"].startswith(mv.url(world.sections["CS901 M2"]))
-    assert words(there.select_one("#mvCardTitle")) == f"SAMPLE {mv.SEATED}"
-    assert words(there.select_one("#mvTo option[selected]")) == "Only M1"
-    (link,) = read(people.head, m1, need=mv.GAIN).select("#mvSay a")
+    assert words(there.select_one("#mvCardTitle")) == f"Sample {mv.SEATED}"
+    assert words(there.select_one("#mvTo option[selected]")) == "Only to M1"
+    (link,) = read(people.head, m1, need=mv.GAIN).select("#mvSay > a")
     here = read(people.head, link["href"])
-    assert words(here.select_one("#mvCardTitle")) == f"SAMPLE {mv.GAIN}"
+    assert words(here.select_one("#mvCardTitle")) == f"Sample {mv.GAIN}"
     assert words(link) == "See their week, and where they could go"
     # Of two sections it is the one that is open.
     m11 = world.sections["CS901 M11"]
-    (link,) = read(people.head, mv.url(m11), need=mv.LAB).select("#mvSay a")
+    (link,) = read(people.head, mv.url(m11), need=mv.LAB).select("#mvSay > a")
     assert link["href"].startswith(mv.url(m11))
     # Nobody is asked to go where the class times cannot be read.
     m11.meetings.update(start_time="")
-    (link,) = read(people.head, mv.url(m11), need=mv.SEATED).select("#mvSay a")
+    (link,) = read(people.head, mv.url(m11), need=mv.SEATED).select("#mvSay > a")
     assert link["href"].startswith(mv.url(world.sections["CS901 M2"]))
     assert "to" not in asked_by(link)
 
@@ -1609,8 +1670,8 @@ def test_whatever_is_typed_or_on_file_stays_text(world, people, m1):
                 for s in page.find_all("script")
                 if "alert" in (s.string or "") and not s.get("type")
             ]
-            assert not page.select("#mvRoot b") and page.select_one("#mvStatus")
-    assert not read(people.admin, LIST, q=HOSTILE).select("#mvRoot b")
+            assert not page.main.select("b") and page.select_one("#mvStatus")
+    assert not read(people.admin, LIST, q=HOSTILE).main.select("b")
 
 
 @LANGUAGES
@@ -1627,10 +1688,16 @@ def test_every_page_is_whole_in_its_language(people, m1, language):
         {"need": "x"},
     ):
         page = read(people.head, m1, language, **query)
-        assert "{" not in main(page)
-        read_out = f"{words(page.h1)} {main(page)} {words(page.title)}"
+        # With what waits behind its signs.
+        signs = [
+            words(page.select_one(f"#{sign['aria-describedby']}"))
+            for sign in page.main.select(".ux-info")
+        ]
+        assert len(signs) >= 2
+        read_out = " ".join([words(page.main), words(page.title), *signs])
+        assert "{" not in read_out
         if language == "ar":
-            left = re.sub(r"\b(CS\d+|M\d+|MVP2?|MVQ|SAMPLE)\b", "", read_out, flags=re.ASCII)
+            left = re.sub(r"\b(CS\d+|M\d+|MVP2?|MVQ|Sample)\b", "", read_out, flags=re.ASCII)
             assert not re.search("[A-Za-z]{2}", left), re.findall("[A-Za-z ]{2,}", left)
         else:
             assert not re.search("[\u0621-\u064a]", read_out)

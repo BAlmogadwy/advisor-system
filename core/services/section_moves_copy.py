@@ -19,12 +19,12 @@ from core.services import timetable_feedback_copy as shared
 from core.services import timetable_request_copy as requests_copy
 from core.services import timetable_request_staff_copy as staff_copy
 from core.services.class_week import DAYS, Facts, clock_of
+from core.services.readable_names import course_name, person_name
 from core.services.section_register import Person, Section, code_of
 from core.services.section_swaps import Way
 from core.services.student_home_cards import arabic_count
 
 bdi = shared.bdi
-person = staff_copy.person
 listed = staff_copy.listed
 problem_text = staff_copy.problem_text
 times_html = requests_copy.times_html
@@ -51,7 +51,7 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     "or": (" or ", " أو "),
     "none": ("none", "لا يوجد"),
     # The list of courses
-    "list_title": ("Move students between sections", "نقل الطلاب بين الشعب"),
+    "list_title": ("Move students", "نقل الطلاب بين الشعب"),
     "list_intro": (
         "Open a section to see who would be better off in another one. These pages only look:"
         " nobody is moved, and no student is told.",
@@ -60,7 +60,6 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     ),
     "filter_search": ("Course code, course name or section", "رمز المقرر أو اسمه أو الشعبة"),
     "filter_placeholder": ("Course or section", "المقرر أو الشعبة"),
-    "filter_apply": ("Search", "بحث"),
     "filter_clear": ("Show all again", "عرض الكل من جديد"),
     "side_label": ("Male or female students", "الطلاب أو الطالبات"),
     "side_all": ("All", "الكل"),
@@ -106,7 +105,7 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     "sections_title": ("Sections of {course}", "شعب {course}"),
     "sections_sum": ("{students} in {sections}", "{students} في {sections}"),
     # The two numbers stay on one line: the spaces between them do not break.
-    "section_count": ("{n}\u00a0of\u00a0{limit} students", "الطلاب: {n}\u00a0من\u00a0{limit}"),
+    "section_count": ("{n}\u00a0of\u00a0{limit}", "{n}\u00a0من\u00a0{limit}"),
     "open_to": ("Open to:", "متاحة لبرامج:"),
     "limit_label": ("Limit for a section", "الحد الأعلى للشعبة"),
     "limit_hint": (
@@ -117,15 +116,15 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     "apply": ("Apply", "تطبيق"),
     "full": ("Full", "ممتلئة"),
     # Somebody who needs a place
-    "need_title": ("Does somebody need a place here?", "هل يحتاج أحد إلى مقعد هنا؟"),
-    "need_label": ("Student number", "الرقم الجامعي"),
+    "need_title": ("Who needs a place in {section}?", "من يحتاج إلى مقعد في الشعبة {section}؟"),
+    "need_label": ("Student ID", "الرقم الجامعي"),
     "need_hint": (
         "Optional. The page looks for another way first, so that perhaps nobody has to move.",
         "اختياري. تبحث الصفحة أولًا عن حل آخر، فقد لا تكون هناك حاجة إلى نقل أحد.",
     ),
     "need_apply": ("Look for a place", "البحث عن مقعد"),
     "need_clear": ("Clear", "مسح"),
-    "need_not_number": ("A student number has digits only.", "يتكون الرقم الجامعي من أرقام فقط."),
+    "need_not_number": ("A student ID has digits only.", "يتكون الرقم الجامعي من أرقام فقط."),
     "need_unknown": ("No student has this number.", "لا يوجد طالب بهذا الرقم."),
     "need_not_yours": (
         "No student of your programmes has this number.",
@@ -350,8 +349,8 @@ STRINGS: Mapping[str, tuple[str, str]] = {
         "{course} مشروع أو تدريب، ويبقى طلابه مع مشرفهم، لذا لا تقترح الصفحة أي نقل.",
     ),
     "to_label": ("Where may they move to?", "إلى أي شعبة؟"),
-    "to_any": ("Any section that suits them", "أي شعبة تناسبهم"),
-    "to_one": ("Only {section}", "{section} فقط"),
+    "to_any": ("To any section", "إلى أي شعبة"),
+    "to_one": ("Only to {section}", "إلى {section} فقط"),
     "groups_label": ("Groups of students", "مجموعات الطلاب"),
     "group_gain": ("Would gain", "يتحسن أسبوعهم"),
     "group_same": ("No difference", "لا فرق"),
@@ -409,11 +408,13 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     "why_clash": ("{section} clashes with {courses}", "{section} تتعارض مع {courses}"),
     "and_more": ("and {count} more", "و{count} غيرها"),
     # The chosen student
-    "week_now": ("The week now", "الأسبوع الآن"),
-    "week_after": ("The week after", "الأسبوع بعد النقل"),
     "free_days": ("Free: {days}", "فارغ: {days}"),
     "no_free_day": ("No free day", "لا يوم فارغ"),
     "key_in_the_way": ("in the way", "سبب التعارض"),
+    "day_label": ("Day", "اليوم"),
+    "whole_week": ("The whole week", "الأسبوع كاملًا"),
+    "no_classes": ("No classes", "لا محاضرات"),
+    "online": ("Online", "عن بُعد"),
     "cmp_label": ("In one week", "في الأسبوع"),
     "cmp_now": ("Now", "الآن"),
     "cmp_after": ("After", "بعد النقل"),
@@ -602,6 +603,22 @@ def _time_by(minutes: int, language: str) -> str:
 # ---------------------------------------------------------------------------
 # People, days and sections
 # ---------------------------------------------------------------------------
+
+
+def person(who: Person) -> SafeString:
+    """A student inside a sentence: their name, or their number where none is on file."""
+    return staff_copy.person(person_name(who.name) or who.id)
+
+
+def linked_person(who: Person, url: str, *, programme: bool) -> SafeString:
+    """The same as the link to their record, and the programme after it."""
+    name = format_html('<a href="{}">{}</a>', url, person(who))
+    return format_html("{} ({})", name, bdi(who.programme)) if programme and who.programme else name
+
+
+def course_title(name: object) -> SafeString:
+    """What a course is called, inside a sentence."""
+    return staff_copy.person(course_name(name))
 
 
 def standing(status: str, language: str) -> str:

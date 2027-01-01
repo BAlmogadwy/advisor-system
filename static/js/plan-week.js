@@ -190,6 +190,9 @@
 
   const range = (item) => `${item.start}–${item.end}`;
 
+  /* Days and their hour: one piece of the words for a class time. */
+  const time = (days, hour, more) => el('span', 'wk-nb', days, days && hour ? ' ' : null, hour ? ltr(hour) : null, more);
+
   /* Classes at the same hour on different days are said once. */
   function when(meetings, language) {
     const words = textFor(language);
@@ -203,7 +206,7 @@
     const parts = [];
     for (const { item, days } of groups.values()) {
       if (parts.length) parts.push(' · ');
-      parts.push(el('span', 'wk-nb', `${days.join(words.comma)} `, ltr(range(item)), item.online ? ` (${words.online})` : null));
+      parts.push(time(days.join(words.comma), range(item), item.online ? ` (${words.online})` : null));
     }
     return parts;
   }
@@ -467,7 +470,7 @@
     open(buttons.some((button) => button.dataset.day === today) ? today : buttons[0].dataset.day);
   }
 
-  global.PlanWeek = { WEEKDAYS, DAYS, el, icon, ltr, swatch, key, when, clashes, opens, saysEnds, render, draw, text: textFor };
+  global.PlanWeek = { WEEKDAYS, DAYS, el, icon, ltr, swatch, key, time, when, clashes, opens, saysEnds, render, draw, text: textFor };
   draw(document);
   document.querySelectorAll('.wk-both').forEach(byDay);
 })(typeof window !== 'undefined' ? window : this);

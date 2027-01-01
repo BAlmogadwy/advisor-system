@@ -1,0 +1,14 @@
+{% load icons %}{% comment %}
+  What the search says to the question above it: one sentence, what follows from it, what it leaves
+  open, and where to go from there. Or why the number that was typed cannot be looked for.
+  Takes: need, as section_moves_page makes it.
+{% endcomment %}{% if need.error %}<div class="page-note mv-note" data-tone="critical">{% icon "warning" 18 %}<div class="page-note-words"><p id="mvNeedError">{{ need.error }}</p></div></div>
+{% elif need.say %}{% with say=need.say %}<div class="page-note mv-note" id="mvSay" data-kind="{{ say.kind }}" data-tone="{{ say.tone }}">{% icon say.icon 18 %}
+  <div class="page-note-words">
+    <p><strong>{{ say.lead }}</strong>{% for line in say.body %} {{ line }}{% endfor %}</p>
+    {% if say.blocked %}<ul class="mv-why" role="list">{% for line in say.blocked %}<li>{{ line }}</li>{% endfor %}</ul>{% endif %}
+    {% for note in say.notes %}<p class="mv-open">{{ note }}</p>{% endfor %}
+    {% if need.record %}<p class="mv-record" id="mvRecord">{% icon "warning" 14 %}<span>{{ need.record }}</span></p>{% endif %}
+  </div>
+  {% for link in say.links %}<a class="btn btn-sm btn-outline-secondary" href="{{ link.url }}"><span>{{ link.label }}</span>{% icon "chevron-forward" 18 %}</a>{% endfor %}
+</div>{% endwith %}{% endif %}

@@ -93,5 +93,5 @@ test('the red line is there only while it says something', async t => {
 test('published scenarios explain the draft-copy route and prevent saving', t => {
   const { form, w } = setup(t, { published: true });
   assert.equal(form.querySelector('[type=submit]').disabled, true);
-  assert.match(w.document.querySelector('dialog').textContent, /Copy this published scenario/);
+  assert.match(w.document.querySelector('dialog').textContent, /Copy this published timetable/);
 });

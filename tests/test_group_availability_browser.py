@@ -67,6 +67,11 @@ BANDS = ["0–3", "4–5", "6–8", "9–10", "11", "12"]
 LECTURES, DAY = "#gaPanelLecture", "#gaPanelTimeline"
 COMPUTE = "**/ops/group-availability/compute/"
 
+# Scrolls the page until an element ends at the foot of the window. The window itself never scrolls.
+TO_THE_FOOT = """(one) => { let box = one.parentElement;
+  while (box && !(/auto|scroll/.test(getComputedStyle(box).overflowY) && box.scrollHeight > box.clientHeight + 1)) box = box.parentElement;
+  (box || document.scrollingElement).scrollTop += one.getBoundingClientRect().bottom - innerHeight + 2; }"""
+
 # Who is not in the numbers: each group's name with how many they are, and its students.
 LEFT_OUT = """(parts) => Object.fromEntries(parts.map((part) => [
   [...part.querySelector('h2').childNodes].map((one) => one.textContent).join(' '),
@@ -870,7 +875,11 @@ class GroupAvailabilityBrowserTests(StaticLiveServerTestCase):
                 self._compute(page, ids)
                 # The last period of the week's first day: the sheet of a phone would cover it.
                 cell = self._cell(page, LECTURES, 7, 0)
-                cell.click()
+                if width <= 1024:
+                    cell.evaluate(TO_THE_FOOT)
+                # Pressed where it stands: a click of the test's own would first scroll to it.
+                stands = cell.bounding_box()
+                page.mouse.click(stands["x"] + 12, stands["y"] + 12)
                 expect(page.locator("#gaDetail")).to_be_visible()
                 at = page.evaluate(PLACES)
                 if width > 1024:
@@ -918,6 +927,8 @@ class GroupAvailabilityBrowserTests(StaticLiveServerTestCase):
           return { left: table.left, right: innerWidth - table.right, page: root.scrollWidth - root.clientWidth,
             wide: Math.min(...cells.map((box) => box.width)), high: Math.min(...cells.map((box) => box.height)), cells: cells.length };
         }"""
+        under_the_bar = """(day) => day.getBoundingClientRect().top
+          - document.querySelector('.page-header').getBoundingClientRect().bottom"""
         for language in ("en", "ar"):
             for width in (375, 320):
                 page = self._page(language, width, 812)
@@ -934,6 +945,13 @@ class GroupAvailabilityBrowserTests(StaticLiveServerTestCase):
                     self.assertGreaterEqual(min(found["left"], found["right"]), 0, where)
                     self.assertLessEqual(found["page"], 0, where)
                     self.assertGreaterEqual(min(found["wide"], found["high"]), 43.5, where)
+                # The names of the days stay right under the page's bar, however high it is.
+                page.locator(".page-header").evaluate("(bar) => { bar.style.minHeight = '90px'; }")
+                page.locator(f"{DAY} tbody tr").last.evaluate(TO_THE_FOOT)
+                day = page.locator(f"{DAY} thead th").last
+                self.assertAlmostEqual(
+                    day.evaluate(under_the_bar), 0, delta=1.5, msg=f"{language} {width}px"
+                )
                 page.context.close()
 
     def test_the_grid_stays_a_grid_in_windows_high_contrast(self) -> None:

@@ -905,7 +905,7 @@ def test_staff_never_get_the_student_link(world):
     from core.sidebar_context import get_sidebar_context
 
     staff = User.objects.create_superuser("admin-ttf", password="x")
-    request = type("Request", (), {"user": staff})()
+    request = type("Request", (), {"user": staff, "resolver_match": None})()
     assert not get_sidebar_context(request).get("can_my_requests")
 
 

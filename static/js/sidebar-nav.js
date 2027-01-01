@@ -673,7 +673,7 @@
 
     /* The dashboard already owns Ctrl/Cmd+K: its quick search jumps to a
        student, course or advisor by id (core/templates/core/partials/dashboard/
-       _modals.html, bound in _js_i18n.html), and it has no other way in. Two
+       _modals.html, bound in page-dashboard.js), and it has no other way in. Two
        handlers on one chord would both fire, so the palette takes the chord
        only where it is free, and the search row stops advertising a shortcut
        that would do something else. Folding the two into one palette is the

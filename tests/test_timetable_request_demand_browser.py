@@ -209,7 +209,7 @@ class ThePagesOfTheSumsTests(_College):
 
     def test_the_main_numbers_on_the_first_page_fit_and_can_be_read(self):
         """The rest of that page has tests of its own, so it is taken off before the measuring."""
-        others = "#overview > .db-figs, #overview .work-side, #overview .work-main > .table-wrap"
+        others = "#overview > .fig-line, #overview .work-side, #overview .work-main > .table-wrap"
         alone = f"document.querySelectorAll('{others}').forEach((x) => x.remove())"
         wrong: list[str] = []
         for who in ("head", "vice", "admin"):

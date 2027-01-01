@@ -444,9 +444,6 @@ class SidebarNavBrowserTests(StaticLiveServerTestCase):
         expect(page.locator("#navFind .nav-find-kbd")).to_have_count(0)
 
         page.keyboard.press("Control+k")
-        # Visibility, not `not_to_have_class("d-none")`: given a string that
-        # matches the WHOLE class attribute, and the dashboard's is
-        # "cmd-backdrop d-none", so it would have passed however the chord went.
         expect(page.locator("#cmdPalette")).to_be_visible()
         expect(page.locator("#cmdInput")).to_be_focused()
         expect(page.locator("#sbp")).to_have_count(0)

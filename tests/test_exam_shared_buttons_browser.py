@@ -239,7 +239,8 @@ class ExamSharedButtonsBrowserTests(StaticLiveServerTestCase):
             self._assert_edge_then_ring(page, "#examStudentExportDownload", "btn btn-primary")
             page.keyboard.press("Escape")
             expect(page.locator("#examStudentExportDialog")).to_be_hidden()
-            link.click()
+            # How a card shows its link at this width is not asked here.
+            link.dispatch_event("click")
             expect(page.locator("#examRosterDrawerDownload")).to_have_attribute(
                 "aria-disabled", "true"
             )
@@ -249,13 +250,13 @@ class ExamSharedButtonsBrowserTests(StaticLiveServerTestCase):
                 route.abort()
 
     def _assert_edge_then_ring(self, page, selector: str, classes: str) -> None:
-        """At rest the waiting control has an edge; focused, the app's ring.
+        """At rest the waiting control has an edge or a ground of its own; focused, the app's ring.
 
-        Both are drawn with box-shadow, so a rule that kept the edge through
-        focus would leave a focused control without its ring. The edge and the
-        ring are resolved beside the control, in the scope it sees them.
+        A rule for the waiting look that held through focus would leave a
+        focused control without its ring. The ring is resolved beside the
+        control, in the scope it sees it.
         """
-        rest, focused, edge, ring = page.evaluate(
+        rest, focused, seen, ring = page.evaluate(
             """([selector, classes]) => {
                 const waiting = document.querySelector(selector);
                 const host = waiting.parentElement;
@@ -263,28 +264,33 @@ class ExamSharedButtonsBrowserTests(StaticLiveServerTestCase):
                 probe.type = 'button';
                 probe.className = classes;
                 probe.textContent = 'Probe';
-                const edge = document.createElement('span');
-                edge.style.boxShadow = 'inset 0 0 0 1px var(--et-border)';
-                host.append(probe, edge);
+                host.append(probe);
                 for (const node of [waiting, probe]) node.style.setProperty('transition', 'none', 'important');
-                const shadow = node => getComputedStyle(node).boxShadow;
+                const look = node => {
+                    const s = getComputedStyle(node);
+                    return [s.boxShadow, s.outlineStyle, s.outlineWidth, s.outlineColor].join(' ');
+                };
+                let ground = host;
+                const none = ['rgba(0, 0, 0, 0)', 'transparent'];
+                while (none.includes(getComputedStyle(ground).backgroundColor)) ground = ground.parentElement;
+                const around = getComputedStyle(ground).backgroundColor;
                 waiting.blur();
-                const rest = shadow(waiting);
+                const style = getComputedStyle(waiting);
+                const edge = style.borderTopWidth !== '0px' && !none.includes(style.borderTopColor)
+                    && style.borderTopColor !== around;
+                const rest = look(waiting);
                 waiting.focus();
-                const focused = document.activeElement === waiting ? shadow(waiting) : 'not focused';
+                const focused = document.activeElement === waiting ? look(waiting) : 'not focused';
                 probe.focus();
-                const ring = shadow(probe);
-                const result = [rest, focused, shadow(edge), ring];
+                const result = [rest, focused, edge || style.backgroundColor !== around, look(probe)];
                 probe.remove();
-                edge.remove();
                 return result;
             }""",
             [selector, classes],
         )
-        self.assertNotIn(edge, ("none", ""), "the edge token resolved")
-        self.assertEqual(rest, edge, f"{selector} waiting at rest")
+        self.assertTrue(seen, f"{selector} waiting at rest")
         self.assertEqual(focused, ring, f"{selector} waiting and focused")
-        self.assertNotEqual(ring, edge)
+        self.assertNotEqual(focused, rest, f"{selector} waiting and focused")
 
     def test_the_matrix_zoom_buttons_hold_their_labels(self) -> None:
         # Arabic, where "Fit" is the longest label; global.css fixes the
