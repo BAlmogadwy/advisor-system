@@ -335,8 +335,8 @@ def test_the_button_shows_the_last_backup(
 @pytest.mark.parametrize(
     ("language", "here", "there"),
     [
-        ("en", "Create DB Snapshot", "Show the last backup"),
-        ("ar", "إنشاء لقطة قاعدة البيانات", "عرض آخر نسخة احتياطية"),
+        ("en", "Back up now", "Show the last backup"),
+        ("ar", "نسخ احتياطي الآن", "عرض آخر نسخة احتياطية"),
     ],
 )
 def test_the_page_promises_only_what_it_can_do(

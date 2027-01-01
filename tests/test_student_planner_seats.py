@@ -10,7 +10,7 @@ import pytest
 
 from core.models import PlannerDraft, TermSection
 from core.planner_draft_views import UNPLACED_AR
-from core.services import planner_drafts
+from core.services import days_said, planner_drafts
 from core.services.planner_drafts import DraftRejected
 from tests import student_planner_support as sp
 from tests.test_student_plan import Page, catalogue_of, courses_of, open_page
@@ -64,6 +64,7 @@ def test_numbers_that_do_not_count_change_nothing(world, page, days_ago):
     assert page.draft.generated_inputs["without_section_ids"] == []
     assert body["alternatives"] == without_numbers["alternatives"]
     assert body["workspace"]["seats_on"] is None
+    assert body["workspace"]["seats_said"] == ""
     for course in body["workspace"]["catalog"]:
         assert {(one["free"], one["full"]) for one in course["sections"]} <= {(None, False)}
     for option in body["alternatives"]:
@@ -83,7 +84,9 @@ def test_no_timetable_takes_the_student_into_a_full_section(world, page):
     assert sections_of(body, "SP211") == {"M2"}
     assert page.draft.generated_inputs["without_section_ids"] == [world.id_of("SP211", "M1")]
     assert all(rows_of(one)["SP211"]["free"] == 4 for one in body["alternatives"])
-    assert body["workspace"]["seats_on"] == sp.upload_seats().isoformat()
+    day = sp.upload_seats()
+    assert body["workspace"]["seats_on"] == day.isoformat()
+    assert body["workspace"]["seats_said"] == days_said.day(day, "en")
     offered = catalogue_of(body)["SP211"]["sections"]
     assert [(one["label"], one["free"], one["full"]) for one in offered] == [
         ("M1", 0, True),

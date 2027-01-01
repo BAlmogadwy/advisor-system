@@ -36,6 +36,7 @@ from .advisor_http import forbidden as _forbidden
 from .advisor_http import json_body as _body
 from .advisor_http import over_budget as _over_budget
 from .advisor_http import student_principal as _principal
+from .services import days_said
 from .services.access.refusals import in_language
 from .services.course_need_page import in_planner
 from .services.elective_rows_taken import one_reading
@@ -241,6 +242,7 @@ def _workspace_json(
         # The day the free seats are from, None while nothing is known of them. That one is
         # there for the student is for the university portal to say.
         "seats_on": seats_on.isoformat() if seats_on else None,
+        "seats_said": days_said.day(seats_on, "ar" if prefer_arabic_names else "en"),
         # For a course with no seat left: the link to where the student says that they need it.
         "needs": needs,
         "section_catalog_term_known": True,

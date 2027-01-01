@@ -318,6 +318,26 @@
 
   // ── the map ──
 
+  // Seen, as a hyphen, only where a line ends with it.
+  const PARTS = '\u00ad';
+  const ENDING = /(ship|[st]ions?|ments?|tals?|tures?|tial|tive|matics|ics|security|bility|graphy|gence|gent|ming|ing)$/i;
+
+  /* A word that is wider than its card is parted where a reader would part it: no browser is sure
+     to know the place. */
+  function partWords(map) {
+    const names = [...map.querySelectorAll('.pg-name')];
+    const room = names.length && names[0].clientWidth;
+    if (!room) return;
+    const look = getComputedStyle(names[0]);
+    const pen = document.createElement('canvas').getContext('2d');
+    pen.font = `${look.fontWeight} ${look.fontSize} ${look.fontFamily}`;
+    for (const name of names) {
+      const parted = name.textContent.replaceAll(PARTS, '').replace(/[A-Za-z]{11,}/g,
+        word => (pen.measureText(word).width > room ? word.replace(ENDING, `${PARTS}$1`) : word));
+      if (parted !== name.textContent) name.textContent = parted;
+    }
+  }
+
   /* As many columns in a line as can be read, and the same number in each line. A phone has one
      term under the other. */
   function fit(map, count) {
@@ -328,6 +348,7 @@
       const columns = count <= most ? count : Math.ceil(count / Math.ceil(count / most));
       map.style.setProperty('--pg-cols', columns);
       map.classList.toggle('is-narrow', room < 560);
+      partWords(map);
     };
     size();
     if (typeof ResizeObserver === 'function') new ResizeObserver(size).observe(map);
@@ -360,7 +381,6 @@
       // Beside "+2" stands the name of the first; the bar of the chosen one names them all.
       const said = el('span', lines ? 'pg-name visually-hidden' : 'pg-name', more ? name.split(' / ')[0] : name);
       said.dir = 'auto';
-      // The browser parts a long word by the rules of its language.
       said.lang = /[\u0600-\u06ff]/.test(name) ? 'ar' : 'en';
       box.append(said);
       if (lines) box.title = name;
@@ -470,7 +490,7 @@
       choose(null);
     });
 
-    const said = new Map([...boxes].map(([code, box]) => [code, folded(`${code} ${box.textContent}`)]));
+    const said = new Map([...boxes].map(([code, box]) => [code, folded(`${code} ${box.textContent.replaceAll(PARTS, '')}`)]));
     /* Puts aside every course that is not looked for, and gives back the first that is. */
     function find(text) {
       const wanted = folded(text);

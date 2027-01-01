@@ -1,0 +1,14 @@
+{% extends "core/base.html" %}
+{% load i18n icons static %}{% get_current_language as LANGUAGE_CODE %}
+
+{% block title %}{% if LANGUAGE_CODE == 'ar' %}السجل {{ record.id }}{% else %}Record {{ record.id }}{% endif %}{% endblock %}
+
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-audit-explorer.css' %}?v=1">{% endblock %}
+
+{% block page_back %}<a class="ph-back" href="{{ back }}">{% icon "chevron-back" 18 %}<span class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}استعراض سجل التدقيق{% else %}Audit Explorer{% endif %}</span></a>{% endblock %}
+
+{% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}السجل {{ record.id }}{% else %}Record {{ record.id }}{% endif %}{% endblock %}
+
+{% block content %}
+<div class="audit-one">{% include "core/partials/audit_record.html" %}</div>
+{% endblock %}

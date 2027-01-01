@@ -464,6 +464,23 @@ def _summary(plan: _Plan) -> dict[str, Any]:
     }
 
 
+def _changes(plan: _Plan) -> dict[str, dict[str, Any]]:
+    """What reading the page does to each section it changes, by "CS111 M1": ``new``, or the
+    times and the teacher the section has until then. The counts of ``_summary``, one by one."""
+    found: dict[str, dict[str, Any]] = {}
+    for line in plan.lines:
+        change: dict[str, Any] = {}
+        if line.section is None:
+            change["new"] = True
+        elif line.new_times and line.had:
+            change["times_were"] = line.had
+        if line.teacher is not None and _other_teacher(line, plan.names):
+            change["teacher_was"] = line.teacher.full_name
+        if change:
+            found[f"{line.row.course_key} {line.row.section}"] = change
+    return found
+
+
 def _table(plan: _Plan) -> list[dict[str, Any]]:
     rows = []
     for line in plan.lines:
@@ -501,6 +518,7 @@ def preview(raw: bytes) -> dict[str, Any]:
         "can_import": count > 0,
         "total_rows": len(rows),
         "preview_rows": rows,
+        "changes": _changes(plan),
     }
 
 

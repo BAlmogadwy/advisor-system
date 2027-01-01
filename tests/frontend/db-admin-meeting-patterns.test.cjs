@@ -23,6 +23,7 @@ const AR = process.env.DBA_TEST_LANGUAGE === 'ar';
 const say = (en, ar) => (AR ? ar : en);
 const read = name => fs.readFileSync(path.join(__dirname, '../../static/js', name), 'utf8');
 const SHARED = read('shared-utils.js');
+const ICONS = read('icons.js');
 const PAGE = read('page-db-admin.js');
 
 const settle = async () => { for (let i = 0; i < 10; i++) await new Promise(resolve => setImmediate(resolve)); };
@@ -64,6 +65,7 @@ async function page(t, routes) {
     throw error;
   };
   vm.runInContext(SHARED, dom.getInternalVMContext(), { filename: 'shared-utils.js' });
+  vm.runInContext(ICONS, dom.getInternalVMContext(), { filename: 'icons.js' });
   vm.runInContext(PAGE, dom.getInternalVMContext(), { filename: 'page-db-admin.js' });
   const $ = id => window.document.getElementById(id);
   /* A dialog body as the reader sees it: its paragraphs' text. */
@@ -95,7 +97,7 @@ test('a catalogue delete says how many weekly-meetings choices go with it', asyn
 
   assert.equal(ui.dialogs.length, 1);
   const said = ui.paragraphs(ui.dialogs[0].body);
-  assert.equal(said.length, AR ? 2 : 3, said.join(' | '));
+  assert.equal(said.length, 2, said.join(' | '));
   assert.equal(said.at(-1), say(
     '2 of its courses have weekly meetings set in Section Planning. They are deleted with it; the result lists each one so it can be set again.',
     'لدى 2 من مقرراته لقاءات أسبوعية محددة في تخطيط الشعب، وتُحذف معه؛ وتُدرج النتيجة كل واحد منها لإعادة تحديده.',
@@ -103,7 +105,7 @@ test('a catalogue delete says how many weekly-meetings choices go with it', asyn
   assert.equal(ui.dialogs[0].typed, 'DELETE AI2');
 });
 
-test('a catalogue without weekly meetings confirms exactly as before, and a new preview forgets the old count', async t => {
+test('a catalogue without weekly meetings does not speak of them, and a new preview forgets the old count', async t => {
   const ui = await page(t, {
     [`GET ${CATALOGUE}`]: url => {
       const program = new URL(url, 'http://admin.test').searchParams.get('program');
@@ -118,10 +120,12 @@ test('a catalogue without weekly meetings confirms exactly as before, and a new 
   ui.$('pDelete').click();
   await settle();
 
-  assert.deepEqual(ui.paragraphs(ui.dialogs[0].body), say(
-    ['This will permanently delete all requirements and prerequisites for CS2.', 'This cannot be undone.'],
-    ['سيحذف هذا كتالوج البرنامج بالكامل لـ CS2. لا يمكن التراجع عن هذا.'],
-  ));
+  assert.equal(ui.dialogs[0].title, say('Delete the catalog of CS2?', 'حذف كتالوج CS2؟'));
+  assert.deepEqual(ui.paragraphs(ui.dialogs[0].body), [say(
+    'This cannot be undone. Nothing is deleted without a fresh backup.',
+    'لا يمكن التراجع عن هذا. لا يُحذف شيء دون نسخة احتياطية حديثة.',
+  )]);
+  assert.equal(ui.dialogs[0].typed, 'DELETE CS2');
 });
 
 async function previewOracle(ui, program) {
@@ -151,6 +155,9 @@ test('an Oracle import says which weekly-meetings choices it keeps, and a replac
   assert.equal(ui.dialogs.length, 2);
   const [upsert, replace] = ui.dialogs.map(dialog => ui.paragraphs(dialog.body));
   assert.equal(upsert.length, 2);
+  const many = say('1 course will be written into the plan.', 'المقررات: 1.');
+  assert.equal(upsert[0], many);
+  assert.equal(replace[0], many + say(' The plan on file is replaced.', ' وتُستبدل الخطة الموجودة.'));
   assert.equal(upsert[1], say(
     '4 of its courses have weekly meetings set in Section Planning. A course keeps them only if it keeps its name and 3 credit hours; the result lists every one the import drops.',
     'لدى 4 من مقرراته لقاءات أسبوعية محددة في تخطيط الشعب. يحتفظ المقرر بها فقط إذا بقي اسمه وساعاته المعتمدة الثلاث؛ وتُدرج النتيجة كل ما يُسقطه الاستيراد.',
@@ -162,7 +169,7 @@ test('an Oracle import says which weekly-meetings choices it keeps, and a replac
   assert.deepEqual(ui.requests.map(r => `${r.method} ${r.url}`), [`POST ${ORACLE}`], 'a cancelled import sends nothing');
 });
 
-test('an Oracle import of a programme without weekly meetings confirms exactly as before', async t => {
+test('an Oracle import of a programme without weekly meetings does not speak of them', async t => {
   let held = 2;
   const ui = await page(t, { [`POST ${ORACLE}`]: () => oraclePreview(held)() });
   await previewOracle(ui, 'AI2');
@@ -172,10 +179,8 @@ test('an Oracle import of a programme without weekly meetings confirms exactly a
   ui.$('oImport').click();
   await settle();
 
-  assert.deepEqual(ui.paragraphs(ui.dialogs[0].body), [say(
-    'This will insert 1 courses into the database for program CS2.',
-    'سيُدرج هذا 1 مقرر في قاعدة البيانات للبرنامج CS2.',
-  )]);
+  assert.equal(ui.dialogs[0].title, say('Import the plan of CS2?', 'استيراد خطة CS2؟'));
+  assert.deepEqual(ui.paragraphs(ui.dialogs[0].body), [say('1 course will be written into the plan.', 'المقررات: 1.')]);
 });
 
 test('an Oracle import of another programme than the one previewed needs a new preview', async t => {
@@ -188,12 +193,15 @@ test('an Oracle import of another programme than the one previewed needs a new p
   ui.$('oProgram').value = 'CS2';
   ui.$('oProgram').dispatchEvent(new ui.window.Event('input', { bubbles: true }));
   assert.equal(ui.$('oImport').disabled, true, 'the import waits for a preview of CS2');
+  assert.equal(ui.$('oOut').textContent, say(
+    'The preview is of AI2. Preview again for another program.', 'المعاينة لبرنامج AI2. أعد المعاينة لبرنامج آخر.',
+  ));
   /* The import itself checks too, whatever enabled its button. */
   ui.$('oImport').disabled = false;
   ui.$('oImport').click();
   await settle();
   assert.equal(ui.dialogs.length, 0, 'no confirmation names CS2 with the weekly meetings of AI2');
-  assert.deepEqual(ui.warnings, [say('Please run Parse + Preview first.', 'يرجى تشغيل تحليل + معاينة أولاً.')]);
+  assert.deepEqual(ui.warnings, [say('Please preview first.', 'يرجى إجراء معاينة أولًا.')]);
 
   ui.$('oProgram').value = ' AI2 ';
   ui.$('oProgram').dispatchEvent(new ui.window.Event('input', { bubbles: true }));
