@@ -23,7 +23,7 @@ SIGHT = r"""() => {
   });
   const within = (box) => box.left >= frame.left - 1 && box.right <= frame.right + 1 && box.bottom <= frame.bottom + 1;
   const above = (node) => { const all = []; for (let up = node; up && up !== main; up = up.parentElement) all.push(up); return all; };
-  const alone = (node) => ['auto', 'scroll'].includes(getComputedStyle(node).overflowY) && node.scrollHeight > node.clientHeight + 1;
+  const alone = (node) => ['auto', 'scroll'].includes(getComputedStyle(node).overflowY) && getComputedStyle(node).display !== 'contents' && node.scrollHeight > node.clientHeight + 1;
   // Words for a screen reader alone.
   const unseen = (node) => above(node).some((up) => getComputedStyle(up).clipPath.startsWith('inset(50%'));
   // What is drawn of a line: the box of a font is a good deal taller.
@@ -39,6 +39,8 @@ SIGHT = r"""() => {
     const node = walker.currentNode, parent = node.parentElement, says = `"${node.textContent.trim().slice(0, 40)}"`;
     if (!node.textContent.trim() || !parent.checkVisibility({ visibilityProperty: true })) continue;
     if (parent.closest('.sr-only, dialog:not([open])') || unseen(parent)) continue;
+    // A dashed class is where something was, or could be: a real one may stand in front of it.
+    if (parent.closest('.wk-b[data-kind="alt"]')) continue;
     const range = document.createRange();
     for (const word of node.textContent.matchAll(/[\p{L}\p{N}]+/gu)) {
       range.setStart(node, word.index);
@@ -53,7 +55,8 @@ SIGHT = r"""() => {
       let seen = text, kept = false, gone = false;
       for (const up of above(parent)) {
         const style = getComputedStyle(up);
-        if (style.overflowX === 'visible' && style.overflowY === 'visible') continue;
+        // What has no box of its own clips nothing.
+        if (style.display === 'contents' || (style.overflowX === 'visible' && style.overflowY === 'visible')) continue;
         if (alone(up)) {
           kept = true;
           scrolls[up.id || up.className] = up.scrollHeight - up.clientHeight;
