@@ -547,7 +547,7 @@ def split_text(adding: int, changing: int, language: str) -> str:
 
 def counted(what: object, n: int) -> SafeString:
     """ "M3 (2)": something, and how many. A line does not end between the two."""
-    return format_html('<span class="stp-nb">{} ({})</span>', bdi(what), bdi(n))
+    return format_html('<span class="plb-nb">{} ({})</span>', bdi(what), bdi(n))
 
 
 def of_text(a: int, b: int, language: str) -> SafeString:

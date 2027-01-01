@@ -799,8 +799,8 @@ const TM = {
   saveBtn:       IS_AR ? 'حفظ اللقاءات الأسبوعية…' : 'Save weekly meetings…',
   saveTitle:     n => IS_AR ? `حفظ ${n} من اختيارات اللقاءات الأسبوعية؟` : `Save ${n} weekly-meetings choice${n === 1 ? '' : 's'}?`,
   saveIntro:     IS_AR
-    ? 'تتغيّر الصفوف أدناه فقط، للبرامج المذكورة، ويُسجَّل كل تغيير في سجل التدقيق. تُطبَّق على الجداول التي تُنشأ من الآن، للطلاب والطالبات؛ وتحتفظ السيناريوهات المحفوظة بلقاءاتها.'
-    : 'Only the rows below change, for the programs named, and each change is recorded in the audit log. It applies to timetables generated from now on, Male and Female alike; saved scenarios keep their own.',
+    ? 'تتغيّر الصفوف أدناه فقط، للبرامج المذكورة، ويُسجَّل كل تغيير في سجل التدقيق. تُطبَّق على الجداول التي تُنشأ من الآن، للطلاب والطالبات؛ وتحتفظ الجداول المحفوظة بلقاءاتها.'
+    : 'Only the rows below change, for the programs named, and each change is recorded in the audit log. It applies to timetables generated from now on, Male and Female alike; saved timetables keep their own.',
   saved:         n => IS_AR ? `حُفظت اختيارات للقاءات الأسبوعية: ${n}، وسُجّل كل تغيير في سجل التدقيق.` : `Saved ${n} weekly-meetings choice${n === 1 ? '' : 's'}; each change is in the audit log.`,
   nothing:       IS_AR ? 'لا شيء يتغيّر: القيم المحفوظة مطابقة.' : 'Nothing to change: the saved values already match.',
   skippedCount:  n => IS_AR ? `صفوف لا تقبل هذا الاختيار: ${n}.` : `${n} row${n === 1 ? '' : 's'} cannot take that choice.`,

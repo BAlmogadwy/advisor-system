@@ -203,7 +203,7 @@ def test_what_is_explained_stands_behind_its_sign_in_the_pages_language(
         "spProgramAbout": ("Left empty", "إذا تُرك الحقل"),
         "spSizesAbout": ("without a limit of its own", "ليس له حد خاص به"),
         "spAdvAbout": ("Nothing is saved until", "ولا يُحفظ شيء إلا بعد"),
-        "spMeetNote": ("Saved scenarios keep their own", "تحتفظ السيناريوهات المحفوظة"),
+        "spMeetNote": ("Saved timetables keep their own", "تحتفظ الجداول المحفوظة"),
     }
     for note_id, (en, ar) in words.items():
         sign = soup.find("button", class_="ux-info", attrs={"aria-describedby": note_id})
