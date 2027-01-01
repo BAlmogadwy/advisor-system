@@ -68,7 +68,7 @@
   let choice = null;       // {term: '1448/2', side, department, programmes}
   let step = 1;
   let answer = null;       // what the server said last about this choice
-  let counted = '';        // the lists of electives its numbers were counted with
+  let counted = '';        // the lists of electives its numbers were counted with, '' for none of now
   let countedIn = null;    // by programme and elective, the courses of those lists
   let failure = '';        // why there is no answer
   let lists = null;        // the electives of this choice, and what is being changed in them
@@ -203,7 +203,7 @@
   /* Whether its numbers are for the lists on the page. They are not when somebody else has saved
      one that is being changed here: the changes stand on the new one from now on. */
   function take(data, sent) {
-    const before = JSON.stringify(answer?.programmes.map(one => one.lists)), rows = JSON.stringify(answer?.sections);
+    const before = JSON.stringify(answer?.programmes.map(one => one.lists)), rows = JSON.stringify([answer?.sections, answer?.may]);
     const changing = lists.changed().map(one => one.programme);
     const theirs = data.programmes.filter(one => lists.take({ ...one.lists, programmes: data.may.electives }).includes(choice.side)).map(one => ({ programme: one.code, side: choice.side }));
     const mine = theirs.filter(one => changing.includes(one.programme));
@@ -212,8 +212,10 @@
     const current = !stale();
     countedIn = current ? new Map(data.programmes.flatMap(one => one.lists.slots.map(slot => [`${one.code} ${slot.code}`, coursesIn(one.code, slot.code)]))) : null;
     if (mine.length) said = { words: SAID.changed(ELECTIVES.named(mine)), bad: true };
+    // What is on file by now is no change any more.
+    typed.forEach((text, code) => { if (limitIn(text) === ownLimit(rowOf(code))) typed.delete(code); });
     drawPlans(JSON.stringify(data.programmes.map(one => one.lists)) !== before);
-    if (JSON.stringify(data.sections) !== rows) drawSections();
+    if (JSON.stringify([data.sections, data.may]) !== rows) drawSections(); else drawSizes();
     draw();
     return current;
   }
@@ -258,8 +260,10 @@
   /* ── The sections and their limits ───────────────────────────── */
 
   const rowsOf = () => answer.sections.filter(row => !row.off_timetable);
+  // A limit belongs to a code, and two courses can have one code: their limits are the same.
+  const rowOf = code => answer.sections.find(one => one.course_code === code);
   /* The limit the programmes have set for a course themselves, or null. */
-  const ownLimit = row => (Object.keys(row.programme_limits).length ? row.max_per_section : null);
+  const ownLimit = row => (row && Object.keys(row.programme_limits).length ? row.max_per_section : null);
   /* What stands in a field: a limit, null for none, or undefined for what is no limit. The digits
      of any keyboard are read. */
   function limitIn(text) {
@@ -321,7 +325,6 @@
     again?.setSelectionRange(caret[2], caret[2]);
   }
   const fieldOf = element => (element?.matches?.('.ts-max > input') ? element.closest('tr').dataset : null);
-  /* A limit belongs to a code, and two courses can have one code. */
   const fieldsOf = code => [...q('tsLimits').querySelectorAll('.ts-max > input')].filter(field => fieldOf(field).code === code);
 
   /* What follows from the limits that stand in the fields. */
@@ -348,8 +351,7 @@
   }
   function limitTyped(field) {
     const { code } = fieldOf(field);
-    const row = answer.sections.find(one => one.course_code === code);
-    if (limitIn(field.value) === ownLimit(row)) typed.delete(code); else typed.set(code, field.value);
+    if (limitIn(field.value) === ownLimit(rowOf(code))) typed.delete(code); else typed.set(code, field.value);
     fieldsOf(code).forEach(one => { if (one !== field) one.value = field.value; });
     said = null;
     drawSizes();
@@ -491,8 +493,8 @@
     // A list that is another one by now is read again.
     const again = new Set();
     for (const { programme } of refused.filter(one => one.code in ELECTIVES.OUTDATED)) if (await readAgain([programme])) again.add(programme);
-    // What was counted is what is saved now.
-    if (current && !refused.length) counted = JSON.stringify(unsavedLists());
+    // What was counted is what is saved now, or the numbers on the page are old by now.
+    counted = current && !refused.length ? JSON.stringify(unsavedLists()) : '';
     ask();
     const good = saved.length > 0 && `${SAID.saved(ELECTIVES.named(saved))}${refused.length ? '.' : ''}`;
     said = { words: [good, refused.length > 0 && ELECTIVES.why(refused, again)].filter(Boolean).join(' '), bad: refused.length > 0 };
@@ -506,14 +508,16 @@
     const { changes, preview_token: token } = planned.data;
     // Nobody replaces a number that was not on the page.
     let others = [...new Set(changes.filter(one => one.old !== (onPage.get(one.course_code)?.[one.program] ?? null)).map(one => one.course_code))];
+    let refused = null;
     if (!others.length && changes.length) {
       const saved = await alone(() => request(LIMITS, { ...body, dry_run: false, preview_token: token }));
-      if (!saved.data && !MOVED.includes(saved.code)) return refusedLimits(saved);
-      if (!saved.data) others = body.changes.map(one => one.course_code);
+      if (MOVED.includes(saved.code)) others = body.changes.map(one => one.course_code); else if (!saved.data) refused = saved;
     }
-    if (!others.length) typed.clear();
+    if (!others.length && !refused) typed.clear();
     const before = answer;
     await ask();
+    // The answer of a save can get lost: whether it was saved is what the new numbers say.
+    if (refused && (answer === before || typed.size)) return refusedLimits(refused);
     // Without an answer the numbers on the page are the ones from before the save.
     if (answer === before) answer = null;
     said = others.length ? { words: WORDS.limitsChanged(others.map(isolate).join(WORDS.join)), bad: true } : { words: WORDS.limitsSaved(choice.side) };
@@ -578,8 +582,9 @@
     const by = { ArrowDown: 1, Enter: 1, ArrowUp: -1 }[event.key];
     if (!by || !fieldOf(event.target) || event.isComposing) return;
     event.preventDefault();
-    const fields = [...q('tsLimits').querySelectorAll('.ts-max > input')];
-    fields[fields.indexOf(event.target) + by]?.select();
+    const fields = [...q('tsLimits').querySelectorAll('.ts-max > input')], to = fields[fields.indexOf(event.target) + by];
+    to?.focus();
+    to?.select();
   });
   q('tsPlans').addEventListener('keydown', event => {
     if (event.key === 'Escape' && !event.defaultPrevented && [...boards.values()].some(board => board.stepBack())) event.preventDefault();

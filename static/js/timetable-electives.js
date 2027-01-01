@@ -303,7 +303,7 @@
       electives.forEach(count);
       if (open) narrow();
     }
-    const opener = slot => part(slot, 'actions').querySelector('[data-elective-open]');
+    const opener = slot => part(slot, 'actions')?.querySelector('[data-elective-open]');
     const field = () => part(open, 'offer').querySelector('[data-elective-find]');
 
     function toggle(slot) {
