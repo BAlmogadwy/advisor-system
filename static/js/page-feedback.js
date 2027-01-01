@@ -73,7 +73,7 @@
       if (saying) last = form;
       if (!focus) return;
       form.querySelector('textarea, select, input:not([type="hidden"])').focus();
-      // All of it over the foot, which stands in front of the page.
+      // All of it over the foot: with the focus comes only the line of the caret.
       form.scrollIntoView?.({ block: 'nearest' });
     };
 

@@ -211,6 +211,21 @@ def test_every_class_is_whole_at_every_width(open_page, language, wide):
     assert found["faults"] == [], json.dumps(found["faults"], ensure_ascii=False, indent=1)
 
 
+def test_a_code_goes_on_two_lines_only_where_it_has_half_a_day(open_page):
+    """One of the widest letters can be a hair too wide for its day. On a second line its number
+    would push the time out of a short class."""
+    page = open_page()
+    week = [_class("MGMT405", "SUN", "08:00", "08:50", "own"), *CLASH]
+    page.evaluate(DRAW, [[width, week, {}] for width in WIDTHS])
+    broken = page.evaluate("""() => [...document.querySelectorAll('.wk-cd')].filter((code) => {
+      const range = document.createRange();
+      range.selectNodeContents(code);
+      const tops = [...range.getClientRects()].filter((part) => part.width > 1).map((part) => part.top);
+      return Math.max(...tops) - Math.min(...tops) > 4;
+    }).map((code) => code.closest('.wk-b').dataset.code)""")
+    assert broken and set(broken) <= {one["code"] for one in CLASH}
+
+
 @pytest.mark.parametrize("wide", [False, True], ids=["fonts", "wide-fonts"])
 @pytest.mark.parametrize("language", ["en", "ar"])
 def test_a_week_fills_a_place_of_any_size_and_every_class_is_whole(open_page, language, wide):

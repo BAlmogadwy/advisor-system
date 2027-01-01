@@ -158,6 +158,10 @@ html[dir="rtl"] .rqd-one .beside-name { display: grid; justify-items: start; }
   .rqd-bars a::after { content: ''; position: absolute; inset: 0; }
 }
 @media (max-width: 768px) {
+  /* The term can come to stand below the place: no line between them then, and the sign, for which the
+     term keeps the room, goes with it. */
+  .ph-chip + .ph-chip { padding-inline: 0 32px; border: 0; }
+  .ph-chip + .ph-chip + .ux-info { margin-inline: -52px -6px; }
   .rqd-day-too a { display: inline-flex; align-items: center; min-inline-size: 44px; min-block-size: 44px; margin-block: -12px; }
 }
 @media (max-width: 640px) {

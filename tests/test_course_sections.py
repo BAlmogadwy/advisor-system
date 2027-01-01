@@ -616,6 +616,15 @@ def test_after_a_refusal_for_want_of_a_seat_another_section_starts_a_new_plan(
     assert draft.fixed_sections["SP211"] == section_id("SP211", "M2")
 
 
+@pytest.mark.parametrize(("reason", "beside"), [("FULL", []), ("PORTAL_REFUSED", ["SP211"])])
+def test_that_the_section_is_full_is_said_once(world, case, people, reason, beside):
+    """The answer says it. Beside an answer with another reason it is news."""
+    sp.upload_seats()
+    sp.seats(world.sections["SP211", "M1"], 25, 25)
+    tr.finish(case, people.advisor, SP211=f"NOT_POSSIBLE:{reason}")
+    assert today(request_of(case)) == dict.fromkeys(beside, words("full"))
+
+
 def test_after_another_refusal_the_others_stay_closed(case, people):
     tr.finish(case, people.advisor, SP211="NOT_POSSIBLE:LATER")
     part = request_of(case).select_one("#ttrOthers-SP211")
@@ -715,6 +724,28 @@ def test_staff_read_which_others_the_student_could_take(world, case, people, lan
     assert instead(case, people, language) == [
         words("instead", language, sections=f"M2 ({times}{comma}{seats})")
     ]
+
+
+@LANGUAGES
+def test_staff_who_find_it_full_themselves_read_the_others_beside_that(case, people, language):
+    """By the seats on file it has room, and no check says anything of it."""
+    (change,) = case.changes.all()
+
+    def named(answer: str) -> str:
+        case.refresh_from_db()
+        staff_service.save(
+            tr.staff(people.advisor),
+            case.reference,
+            version=case.version,
+            marks=tr.marks(case, SP211=answer),
+        )
+        page = staff_page(case, people, language)
+        assert instead(case, people, language) == []
+        return read(page.select_one(f"#ttrElse-{change.pk}"))
+
+    assert named("NOT_POSSIBLE:PORTAL_REFUSED") == ""
+    assert words("instead", language, sections="M2").rstrip(".") in named("NOT_POSSIBLE:FULL")
+    assert named("DONE") == ""
 
 
 def test_one_that_is_full_or_meets_another_class_is_not_named_to_staff(world, case, people):

@@ -201,6 +201,45 @@ class MyRequestsTests(_Browsers):
                 self._close()
         self.assertEqual(self.trouble, [])
 
+    def test_all_of_a_form_that_opens_is_over_the_foot(self):
+        """On a low phone too, where a browser by itself leaves a part of the field behind it."""
+        case = self._db(self._answer)
+        page = self._page(ANSWERED, viewport=PHONE)
+        for height in (600, 640, 720, 844):
+            with self.subTest(height=height):
+                page.set_viewport_size({"width": 390, "height": height})
+                self._go(page, f"{SENT}{case.reference}/")
+                wrong = request_copy.STRINGS["check_no"][0]
+                page.locator("#ttrCheck").get_by_role("button", name=wrong).click()
+                expect(page.locator("#ttrProblem")).to_be_focused()
+                form, foot = (
+                    page.locator(part).evaluate(EDGES) for part in ("#ttrProblemForm", "#ttrCheck")
+                )
+                self.assertLessEqual(form["bottom"], foot["top"] + 1)
+        self.assertEqual(self.trouble, [])
+
+    def test_the_two_answers_stand_beside_each_other_at_every_width(self):
+        """With the question before them where there is room for it, and else over them."""
+        case = self._db(self._answer)
+        for language in ("en", "ar"):
+            page = self._page(ANSWERED, language)
+            self._go(page, f"{SENT}{case.reference}/")
+            for width in (1920, 1440, 1280, 1100, 1025, 820, 390, 360):
+                with self.subTest(language=language, width=width):
+                    page.set_viewport_size({"width": width, "height": 900})
+                    seen = page.locator("#ttrCheck").evaluate(
+                        """(foot) => ({
+                          tops: [...foot.querySelectorAll('button')].filter((one) => one.checkVisibility())
+                            .map((one) => Math.round(one.getBoundingClientRect().top)),
+                          question: Math.round(foot.querySelector('#ttrQuestion').getBoundingClientRect().top),
+                        })"""
+                    )
+                    self.assertEqual(len(seen["tops"]), 2)
+                    self.assertEqual(*seen["tops"])
+                    self.assertLessEqual(seen["question"], seen["tops"][0] + 1)
+            self._close()
+        self.assertEqual(self.trouble, [])
+
     def test_the_reference_and_the_last_day_are_said_once_at_every_width(self):
         case = self._db(self._answer)
         day = timezone.localdate() + timedelta(days=40)
