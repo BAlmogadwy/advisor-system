@@ -3498,7 +3498,8 @@ html[dir="rtl"] .fb-search select { background-position: left center; }
    the field keeps a 28px floor in any font. */
 .fb-fit .fb-search > .fb-w-3ch { width: 3ch; min-width: 28px; }
 .fb-fit .fb-search > .fb-w-6ch { width: 6ch; }     /* a year, a limit, "Sem" */
-.fb-fit .fb-search > .fb-w-9ch { width: 9ch; }   /* "Program (optional)", a few codes */
+.fb-fit .fb-search > .fb-w-9ch { width: 9ch; }     /* "Semester", "Section", "Program" */
+.fb-fit .fb-search > .fb-w-16ch { width: 16ch; }   /* "Program (optional)", a few codes */
 .fb-fit .fb-search > .fb-w-20ch { width: 20ch; }   /* a search placeholder */
 .fb-fit .fb-search.fb-grow { flex: 1 1 auto; max-width: 26rem; }
 .fb-fit .fb-grow > input { flex: 1 1 auto; }
@@ -4472,9 +4473,6 @@ html[data-theme="dark"] {
    other one on the page. */
 .filter-bar-sm { padding: 8px 0; }
 
-/* ═══════════════════════════════════════════════════════
-   DARK MODE OVERRIDES  (Deep Navy theme)
-   ═══════════════════════════════════════════════════════ */
 /* ── A review before limits are saved ─────────────────────
    `table.sp-limit-review` in a question (section planning, database administration): each course, for
    which program, the number now and the new one. */
