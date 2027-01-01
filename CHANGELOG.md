@@ -51,15 +51,15 @@ and how each change was checked. How a change gets online is in
 
 ### The most students per section
 
-- **Men and women have section limits of their own** (#NEXT). The most students in a section of a
+- **Men and women have section limits of their own** (#514). The most students in a section of a
   course was one number for both. Now a programme says it for its men and for its women: in Section
   Planning, where the limits of the chosen section are shown, and in DB Admin's "Programme
   Capacities", where both stand side by side. Each side starts with the number there was. Migrations
   `0112` and `0113` add one table and fill it (ADR-036).
-- **The courses chosen for an elective can have a limit too** (#NEXT). Section Planning lists them
+- **The courses chosen for an elective can have a limit too** (#514). Section Planning lists them
   below their elective. Until such a course has a limit of its own, it goes by the one of the
   elective, as before. An elective without a course says so.
-- **Reading in a study plan keeps the limits** (#NEXT). "Replace" used to take them away without a
+- **Reading in a study plan keeps the limits** (#514). "Replace" used to take them away without a
   word. A file with a column `max_capacity` sets them, for men and women alike.
 
 ### After a way back to an older release
