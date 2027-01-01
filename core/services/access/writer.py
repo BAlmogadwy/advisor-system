@@ -237,9 +237,14 @@ def _one_superuser_stays(before: set[int]) -> None:
 
 
 def specs_of(user_id: int) -> tuple[RoleSpec, ...]:
-    """The roles this account holds now (an expired one too, until it is ended)."""
+    """The roles this account holds now (an expired one too, until it is ended).
+
+    Without one that this version does not know, as after a way back to it: that one gives
+    nothing here, and it stays as it is whatever is changed beside it."""
     rows = (
-        RoleAssignment.objects.filter(user_id=user_id, ended_at__isnull=True)
+        RoleAssignment.objects.filter(
+            user_id=user_id, role__in=catalogue.BUNDLES, ended_at__isnull=True
+        )
         .prefetch_related("areas__department", "areas__programme")
         .order_by("role")
     )
