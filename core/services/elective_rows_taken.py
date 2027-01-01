@@ -40,8 +40,9 @@ def one_reading() -> Iterator[None]:
     """While this lasts, the same question goes to the database once.
 
     A page of the planner needs the answer in several places: its list, the electives without a
-    name, the rows of the plan and the forecast. It is for putting together one page, which changes
-    nothing in the record. Nothing is kept afterwards.
+    name, the rows of the plan and the forecast. It is for putting together one page, and nothing
+    is kept afterwards. What such a page writes must come before its first question: the staff
+    planner completes the registrations there (`auto_from_studying`).
     """
     token = _ANSWERS.set({})
     try:
