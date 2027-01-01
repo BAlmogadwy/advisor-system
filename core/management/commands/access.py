@@ -122,7 +122,10 @@ class Command(BaseCommand):
         """Whose account it is, where that is wrong: no page takes an advisor's account away
         from them. Which students an advisor has comes from the portal, and stays."""
         if not enabled():
-            raise CommandError("The roles are switched off. See: manage.py rbac_seed --advisor-id")
+            raise CommandError(
+                "The roles are switched off. An account gets its advisor then with: manage.py "
+                "rbac_seed USERNAME --role ROLE --advisor-id NUMBER --departments CODES"
+            )
         user = User.objects.filter(username=options["username"]).first()
         if user is None:
             raise CommandError(f"No account named {options['username']}")
