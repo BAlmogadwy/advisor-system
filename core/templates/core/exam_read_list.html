@@ -1,5 +1,5 @@
 {% extends "core/base.html" %}
-{% load i18n icons static %}{% get_current_language as LANGUAGE_CODE %}
+{% load i18n icons static terms %}{% get_current_language as LANGUAGE_CODE %}
 
 {% block title %}{% if LANGUAGE_CODE == 'ar' %}جداول الاختبارات{% else %}Exam timetables{% endif %}{% endblock %}
 {% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-read-timetable.css' %}?v=3">{% endblock %}
@@ -30,7 +30,7 @@
             <th scope="row" role="rowheader" class="rt-run"><a href="{% url 'exam_read_run' run.id %}"><bdi>{{ run.label }}</bdi></a></th>
             <td role="cell" class="rt-term{% if not run.exam_term %} rt-none{% endif %}" data-label="{% if LANGUAGE_CODE == 'ar' %}الفصل{% else %}Term{% endif %}">{% if run.exam_term %}<bdi dir="ltr">{{ run.exam_term }}</bdi>{% else %}–{% endif %}</td>
             <td role="cell" class="rt-covers" data-label="{% if LANGUAGE_CODE == 'ar' %}يشمل{% else %}Covers{% endif %}">{{ run.covers }}</td>
-            <td role="cell" class="rt-saved" data-label="{% if LANGUAGE_CODE == 'ar' %}حُفظ في{% else %}Saved{% endif %}"><bdi dir="ltr">{{ run.saved_at|date:"Y-m-d H:i" }}</bdi></td>
+            <td role="cell" class="rt-saved" data-label="{% if LANGUAGE_CODE == 'ar' %}حُفظ في{% else %}Saved{% endif %}">{{ run.saved_at|said_moment }}</td>
           </tr>
           {% endfor %}
         </tbody>

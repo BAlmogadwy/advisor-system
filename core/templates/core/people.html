@@ -23,7 +23,7 @@
 {% block content %}
 <div class="tab-line pp-line">
   <div class="ux-overflow"><nav class="ux-tabs" aria-label="{% if LANGUAGE_CODE == 'ar' %}القوائم{% else %}Lists{% endif %}">
-    {% for one in lists %}<a class="ux-tab" href="?{{ one.query }}"{% if one.key == wanted.listed %} aria-current="page"{% endif %}>{{ one.name }} <span class="ux-tab-count"><bdi dir="ltr">{{ one.count }}</bdi></span></a>{% endfor %}
+    {% for one in lists %}<a class="ux-tab" href="?{{ one.query }}"{% if one.key == wanted.listed %} aria-current="page"{% endif %}>{{ one.name }} <span class="ux-tab-count"><bdi dir="ltr">{{ one.count|figure }}</bdi></span></a>{% endfor %}
   </nav></div>
   {% if not wanted.listed %}
   <div class="tab-line-end">
@@ -83,7 +83,7 @@
     <div class="empty-state" id="ppEmpty">{% icon "search" 28 %}<p class="empty-title">{% if wanted.state == 'person' %}{% if LANGUAGE_CODE == 'ar' %}لا يوجد شخص بلا حساب بهذا الاسم{% else %}Nobody without an account has this name{% endif %}{% elif LANGUAGE_CODE == 'ar' %}لا يوجد حساب بهذه المواصفات{% else %}No account fits{% endif %}</p>{% if wanted.narrowed %}<a class="btn btn-outline-secondary" href="?{{ whole }}">{% if LANGUAGE_CODE == 'ar' %}عرض الكل{% else %}Show all{% endif %}</a>{% endif %}</div>
     {% endif %}
     {% if page.paginator.num_pages > 1 %}
-    <div class="list-foot"><nav class="pg-nav" aria-label="{% if LANGUAGE_CODE == 'ar' %}صفحات القائمة{% else %}Pages of the list{% endif %}"><span class="pg-info"><bdi dir="ltr">{{ page.start_index }}–{{ page.end_index }}</bdi> {% if LANGUAGE_CODE == 'ar' %}من{% else %}of{% endif %} <bdi dir="ltr">{{ page.paginator.count }}</bdi></span>{% if page.has_previous %}<a class="pg-btn" id="ppPrevious" rel="prev" href="?{% if query %}{{ query }}&amp;{% endif %}page={{ page.previous_page_number }}">{% icon "chevron-back" 15 %}<span class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}السابق{% else %}Previous{% endif %}</span></a>{% endif %}{% if page.has_next %}<a class="pg-btn" id="ppNext" rel="next" href="?{% if query %}{{ query }}&amp;{% endif %}page={{ page.next_page_number }}">{% icon "chevron-forward" 15 %}<span class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}التالي{% else %}Next{% endif %}</span></a>{% endif %}</nav></div>
+    <div class="list-foot"><nav class="pg-nav" aria-label="{% if LANGUAGE_CODE == 'ar' %}صفحات القائمة{% else %}Pages of the list{% endif %}"><span class="pg-info"><bdi dir="ltr">{{ page.start_index|figure }}–{{ page.end_index|figure }}</bdi> {% if LANGUAGE_CODE == 'ar' %}من{% else %}of{% endif %} <bdi dir="ltr">{{ page.paginator.count|figure }}</bdi></span>{% if page.has_previous %}<a class="pg-btn" id="ppPrevious" rel="prev" href="?{% if query %}{{ query }}&amp;{% endif %}page={{ page.previous_page_number }}">{% icon "chevron-back" 15 %}<span class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}السابق{% else %}Previous{% endif %}</span></a>{% endif %}{% if page.has_next %}<a class="pg-btn" id="ppNext" rel="next" href="?{% if query %}{{ query }}&amp;{% endif %}page={{ page.next_page_number }}">{% icon "chevron-forward" 15 %}<span class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}التالي{% else %}Next{% endif %}</span></a>{% endif %}</nav></div>
     {% endif %}
   </div>
   {% if people and wanted.state != 'person' %}{% if LANGUAGE_CODE == 'ar' %}{% include "core/partials/beside.html" with key="people" id="ppSide" label="الحساب" close="إغلاق" %}{% else %}{% include "core/partials/beside.html" with key="people" id="ppSide" label="The account" close="Close" %}{% endif %}{% endif %}

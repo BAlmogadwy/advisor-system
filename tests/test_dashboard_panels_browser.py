@@ -2388,7 +2388,7 @@ class AdvisorAdminTests(_OfThePlan):
         self.assertTrue(output.evaluate("el => el.scrollHeight > el.clientHeight + 200"))
         expect(page.locator("#advSeedCancelBtn")).to_be_in_viewport(ratio=1)
         page.click("#advSeedCancelBtn")
-        expect(note).to_have_text("Seed cancelled. Nothing was changed.")
+        expect(note).to_have_text("Cancelled. Nothing was changed.")
         expect(page.locator("#advSeedBtn")).to_be_focused()
         for gone in (output, confirm):
             expect(gone).to_be_hidden()
@@ -2408,7 +2408,7 @@ class AdvisorAdminTests(_OfThePlan):
         page.unroute(self.PREVIEW)
         page.route(self.PREVIEW, lambda route: route.fulfill(json=nothing))
         page.click("#advSeedBtn")
-        expect(note).to_have_text("Nothing to seed. The preview has the details.")
+        expect(note).to_have_text("Nothing to add. The preview has the details.")
         expect(output).to_have_text("No advisors found in student data.")
         expect(confirm).to_be_hidden()
         self.assertEqual(self.trouble, [])

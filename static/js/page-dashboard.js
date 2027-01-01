@@ -190,9 +190,9 @@ const IS_AR = document.documentElement.lang === 'ar';
     aaEmail: IS_AR ? 'اكتب البريد كاملًا، مثل advisor@uni.edu.' : 'Type the whole address, like advisor@uni.edu.',
     advisorSaved: (id, name) => IS_AR ? `تم حفظ المرشد: ${id} • ${name}` : `Advisor saved: ${id} • ${name}`,
     failedSaveAdvisor: IS_AR ? 'تعذّر حفظ المرشد.' : 'Failed to save advisor.',
-    seedPreviewFailed: IS_AR ? 'فشلت معاينة البذر.' : 'Seed preview failed.',
+    seedPreviewFailed: IS_AR ? 'تعذّرت المعاينة.' : 'The preview did not work.',
     seedPreviewReady: IS_AR ? 'راجع المعاينة ثم أكّد. لم يتغير شيء بعد.' : 'Check the preview, then confirm. Nothing has changed yet.',
-    seedNothingToDo: IS_AR ? 'لا شيء للبذر. التفاصيل في المعاينة.' : 'Nothing to seed. The preview has the details.',
+    seedNothingToDo: IS_AR ? 'لا شيء لإضافته. التفاصيل في المعاينة.' : 'Nothing to add. The preview has the details.',
     seedSummaryAccounts: (n) => IS_AR
       ? `حسابات دخول جديدة للمرشدين: ${n}. تأخذ جميعها كلمة المرور الأولى التي تكتبها أدناه، وعلى كل مرشد تغييرها عند أول تسجيل دخول.`
       : `New advisor sign-ins: ${n}. They all get the first password you type below, and each advisor must change it at first sign-in.`,
@@ -200,10 +200,10 @@ const IS_AR = document.documentElement.lang === 'ar';
     seedTypePassword: IS_AR ? 'اكتب كلمة المرور الأولى المشتركة مرتين.' : 'Type the shared first password twice.',
     seedPasswordsDiffer: IS_AR ? 'كلمتا المرور غير متطابقتين. اكتبهما مرة أخرى.' : 'The two passwords differ. Type them again.',
     seedStale: IS_AR ? 'تغيّرت البيانات بعد المعاينة، فلم يتغير شيء. اعرض المعاينة مرة أخرى.' : 'The data changed after the preview, so nothing was changed. Preview again.',
-    seedCancelled: IS_AR ? 'أُلغي البذر. لم يتغير شيء.' : 'Seed cancelled. Nothing was changed.',
-    seedSeeding: IS_AR ? 'جاري البذر...' : 'Seeding...',
-    seedSucceeded: IS_AR ? 'تم بذر المرشدين بنجاح' : 'Advisors seeded successfully',
-    seedFailedMeta: IS_AR ? 'فشل بذر المرشدين.' : 'Seed advisors failed.',
+    seedCancelled: IS_AR ? 'أُلغيت الإضافة. لم يتغير شيء.' : 'Cancelled. Nothing was changed.',
+    seedSeeding: IS_AR ? 'جاري إضافة المرشدين...' : 'Adding the advisors...',
+    seedSucceeded: IS_AR ? 'أُضيف المرشدون' : 'Advisors added',
+    seedFailedMeta: IS_AR ? 'لم يُضف المرشدون.' : 'The advisors were not added.',
     done: IS_AR ? 'تم' : 'Done',
 
     // ── Missing high priority ──

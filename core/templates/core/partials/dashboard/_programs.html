@@ -1,9 +1,9 @@
-{% comment %}How many students each programme has, as bars of the largest.{% endcomment %}
+{% load terms %}{% comment %}How many students each programme has, as bars of the largest.{% endcomment %}
           <section class="side-sec" aria-labelledby="ovPrograms">
             <h2 class="side-h" id="ovPrograms">{% if LANGUAGE_CODE == 'ar' %}الطلاب حسب البرنامج{% else %}Students by program{% endif %}</h2>
             <ul class="db-bars">
               {% for item in command_center.academic.programs %}
-              <li><bdi dir="ltr">{{ item.program }}</bdi>{% include "core/partials/bar_of.html" with share=item.width %}<b>{{ item.count }}</b></li>
+              <li><bdi dir="ltr">{{ item.program }}</bdi>{% include "core/partials/bar_of.html" with share=item.width %}<b>{{ item.count|figure }}</b></li>
               {% empty %}
               <li class="db-none">{% if LANGUAGE_CODE == 'ar' %}لا يوجد طلاب.{% else %}No students.{% endif %}</li>
               {% endfor %}
