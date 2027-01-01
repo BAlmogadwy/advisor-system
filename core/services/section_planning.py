@@ -4,6 +4,10 @@ Section demand calculator for next-semester planning.
 
 Takes aggregate recommendation counts (course_code → student_count) and applies
 section capacity rules to compute how many sections are needed per course.
+
+``course_facts`` says what each course is and ``size_courses`` how many sections it
+gets. The timetable builder (``timetable_generate``) and Section Planning
+(``section_plan_pipeline``) both ask these two, so their numbers are the same.
 """
 
 from __future__ import annotations
@@ -12,10 +16,12 @@ import math
 import re
 from collections import Counter
 from collections.abc import Collection, Iterable, Mapping
+from dataclasses import dataclass, field
 from typing import Any
 
 from core.models import Course, ElectiveCourse, ProgrammeRequirement
-from core.services.section_limits import saved_limits, teaches
+from core.services.course_identity import planner_course_key
+from core.services.section_limits import LIMIT_MAX, saved_limits, teaches
 from core.services.student_helpers import normalize_code
 
 # ── Default capacity rules (matching legacy generate_course_sections.py) ──
@@ -27,6 +33,33 @@ LOCAL_DEPARTMENTS = frozenset({"AI", "DS", "CS", "IS", "CYB", "COE"})
 DEFAULT_MAX_LOCAL_4CR = 25
 DEFAULT_MAX_LOCAL_OTHER = 40
 DEFAULT_MAX_EXTERNAL = 50
+
+
+def what_if_limits(typed: object) -> dict[str, int]:
+    """The what-if numbers of a request, ``{"CS101": 30}``, by course code.
+
+    One that is no number, or less than 1, is left out: the course keeps the limit it has.
+    """
+    found = {}
+    for code, number in typed.items() if isinstance(typed, Mapping) else ():
+        try:
+            limit = int(number)
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if limit >= 1:
+            found[normalize_code(code)] = min(limit, LIMIT_MAX)
+    return found
+
+
+@dataclass(frozen=True)
+class Sizes:
+    """How large a section may be where no programme says it, and what-if numbers for a course
+    (``what_if_limits``)."""
+
+    max_local_4cr: int = DEFAULT_MAX_LOCAL_4CR
+    max_local_other: int = DEFAULT_MAX_LOCAL_OTHER
+    max_external: int = DEFAULT_MAX_EXTERNAL
+    course_overrides: Mapping[str, int] = field(default_factory=dict)
 
 
 def percent_half_up(part: int, whole: int) -> int:
@@ -130,6 +163,40 @@ def _build_course_info(
             }
 
     return info
+
+
+def course_facts(asked: Iterable[tuple[str, object]]) -> dict[tuple[str, str], dict[str, Any]]:
+    """What each course is for the students who take it: (programme, course code) -> its facts.
+
+    The students' own study plan says it, because one code can name two courses: CYB386 is
+    an internship in CYP and machine learning in CYP2. A course that fills an elective slot
+    stands in no plan, so the catalogue says it, and also the name that a plan leaves out.
+    ``course_key`` is the identity a timetable keeps the course by.
+    """
+    wanted = {(str(program or ""), code) for program, raw in asked if (code := normalize_code(raw))}
+    facts: dict[tuple[str, str], dict[str, Any]] = {}
+    for program, raw, name, credits in ProgrammeRequirement.objects.filter(
+        program__in={program for program, _code in wanted}
+    ).values_list("program", "course_code", "course_name", "credit_hours"):
+        if (course := (str(program), normalize_code(raw))) in wanted:
+            facts[course] = {"course_name": str(name or "").strip(), "credit_hours": credits or 3}
+    catalogue = _build_course_info([code for _program, code in wanted - facts.keys()])
+    described = {
+        normalize_code(code): description or ""
+        for code, description in Course.objects.values_list("course_code", "description")
+    }
+    for course in wanted:
+        code = course[1]
+        own = facts.get(course) or {"credit_hours": catalogue[code]["credit_hours"]}
+        name = own.get("course_name") or described.get(code, "")
+        facts[course] = {
+            "course_code": code,
+            "course_key": planner_course_key(code, name),
+            "course_name": name,
+            "credit_hours": own["credit_hours"],
+            "department": "".join(ch for ch in code if ch.isalpha()),
+        }
+    return facts
 
 
 def _course_code_of(key: str, meta: Mapping[str, object]) -> str:
@@ -473,15 +540,8 @@ def compute_section_plan(
         meta = course_metadata.get(course_key, {})
         code = str(meta.get("course_code") or course_key)
         ncode = normalize_code(code)
-        ci = course_info.get(
-            ncode,
-            {
-                "course_name": str(meta.get("course_name") or ""),
-                "credit_hours": int(meta.get("credit_hours") or 3),
-                "is_external": False,
-                "department": _extract_department(ncode),
-            },
-        )
+        # A copy: one code can name two courses, and each has its own name and hours.
+        ci = dict(course_info[ncode])
         if meta.get("course_name"):
             ci["course_name"] = str(meta["course_name"])
         if meta.get("credit_hours"):
@@ -538,14 +598,62 @@ def compute_section_plan(
     return plan
 
 
-def compute_plan_summary(plan: list[dict[str, Any]]) -> dict[str, Any]:
-    """Compute summary statistics from a section plan.
+@dataclass(frozen=True)
+class SizedCourses:
+    """The sections of a plan's courses, and where each limit comes from."""
 
-    Returns
-    -------
-    dict
-        Overall totals + per-department breakdown.
+    rows: list[dict[str, Any]]
+    #: course key -> ``rule``, ``programme``, ``slot`` or ``draft`` (``fold_slot_limits``).
+    sources: dict[str, str]
+    #: course code -> the slots it fills and their limit (``slot_declared_limits``).
+    slots: dict[str, dict[str, Any]]
+
+
+def size_courses(
+    demand: Counter[str],
+    metadata: Mapping[str, Mapping[str, Any]],
+    picks: Iterable[tuple[str, str, str, int]],
+    sizes: Sizes,
+    *,
+    programs: Iterable[str],
+    sides: Collection[str],
+) -> SizedCourses:
+    """How many sections each course gets for these students: THE sizing of a plan.
+
+    ``demand`` counts the students by course key, ``metadata`` has each one's ``course_facts``,
+    ``picks`` the electives that fill a slot: (programme, slot, course, students). A limit is
+    the lowest that one of ``programs`` saved for one of ``sides``, for the course or for the
+    slot it fills, and else the rule for its department and hours.
     """
+    overrides = dict(sizes.course_overrides)
+    capacities = lowest_declared_capacities(programs, metadata, sides=sides)
+    slots = slot_declared_limits(picks, overrides, sides=sides)
+    sources = fold_slot_limits(capacities, metadata, slots, overrides)
+    rows = compute_section_plan(
+        demand,
+        max_local_4cr=sizes.max_local_4cr,
+        max_local_other=sizes.max_local_other,
+        max_external=sizes.max_external,
+        course_overrides=overrides,
+        programme_capacities=capacities,
+        course_metadata={key: dict(facts) for key, facts in metadata.items()},
+    )
+    return SizedCourses(rows, sources, slots)
+
+
+def compute_plan_summary(plan: list[dict[str, Any]]) -> dict[str, Any]:
+    """The totals of a section plan, whole and by department.
+
+    The sections are the ones a timetable gets. Courses that never stand on one (projects,
+    training, the 101 courses: ``off_timetable`` in their row) are added up apart.
+    """
+    return {
+        **_totals([row for row in plan if not row.get("off_timetable")]),
+        "off_timetable": _totals([row for row in plan if row.get("off_timetable")]),
+    }
+
+
+def _totals(plan: list[dict[str, Any]]) -> dict[str, Any]:
     total_courses = len(plan)
     total_sections = sum(r["num_sections"] for r in plan)
     total_students = sum(r["total_students"] for r in plan)
