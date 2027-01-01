@@ -83,11 +83,11 @@ test('clearing the sections: the answer names the backup of the night, or the fi
   const cleared = backup => [{ ok: true, deleted: { sections: 1, meetings: 2, student_links: 3 }, backup }];
   const nightly = await clearSections(t, cleared(MADE));
   assert.equal(nightly.textContent, say(
-    'Snapshot cleared: 1 section(s), 2 meeting(s), and 3 timetable link(s). Last backup: 25 December, 02:00.',
-    'تم المسح بنجاح: 1 شعبة، 2 موعد، 3 رابط جدول. آخر نسخة احتياطية: 25 ديسمبر، 02:00.',
+    'Cleared: 1 section, 2 meetings, 3 timetable links. Last backup: 25 December, 02:00.',
+    'تم المسح. الشعب: 1، المواعيد: 2، روابط الجداول: 3. آخر نسخة احتياطية: 25 ديسمبر، 02:00.',
   ));
   const here = await clearSections(t, cleared({ ok: true, backup_file: 'db_1.sqlite3' }));
-  assert.ok(here.textContent.endsWith(say(' Backup created: db_1.sqlite3', ' تم إنشاء نسخة احتياطية: db_1.sqlite3')));
+  assert.ok(here.textContent.endsWith(say(' Backup: db_1.sqlite3.', ' النسخة الاحتياطية: db_1.sqlite3.')));
 });
 
 test('importing the elective courses: the refusal says why', async t => {
@@ -134,7 +134,7 @@ test('the section import: the refusal says why, and the preview stays for anothe
   const ui = await importFile(t, REFUSED);
   assert.ok(ui.dialogs[0].includes(say('so nothing is merged without a fresh backup.', 'لذلك لا يُدمج شيء دون نسخة احتياطية حديثة.')));
   assert.equal(ui.$('status').textContent, WHY);
-  assert.ok(ui.$('status').classList.contains('alert-danger'));
+  assert.equal(ui.$('statusNote').dataset.tone, 'critical');
   assert.equal(ui.$('insertBtn').disabled, false);
 });
 

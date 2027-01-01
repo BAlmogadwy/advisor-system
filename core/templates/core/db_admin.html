@@ -1,697 +1,313 @@
 {% extends "core/base.html" %}
-{% load i18n static %}{% get_current_language as LANGUAGE_CODE %}
+{% load i18n static icons terms %}
+{% get_current_language as LANGUAGE_CODE %}
 
-{% block title %}{% if LANGUAGE_CODE == 'ar' %}إدارة قاعدة البيانات{% else %}Database Admin{% endif %}{% endblock %}
+{% block title %}{% if opened %}{{ opened.name }}{% elif LANGUAGE_CODE == 'ar' %}إدارة قاعدة البيانات{% else %}DB Admin Panel{% endif %}{% endblock %}
 
-{% block extra_css %}{# All db-admin styles live in static/css/global.css (DB ADMIN section). #}{% endblock %}
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/page-db-admin.css' %}?v=1">
+{% endblock %}
 
-{% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}لوحة إدارة قاعدة البيانات{% else %}Database Admin Console{% endif %}{% endblock %}
+{% block page_back %}<a class="ph-back" id="dbaBack" href="{% url 'db_admin_page' %}"{% if not opened %} hidden{% endif %}>{% icon "chevron-back" 18 %}<span class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}العودة إلى القائمة{% else %}Back to the list{% endif %}</span></a>{% endblock %}
+{% block page_h1_attrs %}class="page-header-module" id="dbaName" tabindex="-1" data-list="{% if LANGUAGE_CODE == 'ar' %}إدارة قاعدة البيانات{% else %}DB Admin Panel{% endif %}"{% endblock %}
+{% block page_heading %}{% if opened %}{{ opened.name }}{% elif LANGUAGE_CODE == 'ar' %}إدارة قاعدة البيانات{% else %}DB Admin Panel{% endif %}{% endblock %}
 
 {% block page_chips %}
-          <span class="ph-chip ph-chip-danger">{% if LANGUAGE_CODE == 'ar' %}منطقة خطر{% else %}Danger Zone{% endif %}</span>
-          <span class="ph-chip ph-chip-gray">{% if LANGUAGE_CODE == 'ar' %}معاينة أولاً · تأكيد مطلوب{% else %}Preview-first · Confirmation required{% endif %}</span>
+<span class="dba-about" data-on="plan"{% if opened.key != 'plan' %} hidden{% endif %}>{% info "dbaPlanAbout" %}{% if LANGUAGE_CODE == 'ar' %}السطر الأول يسمّي الأعمدة. المطلوب: <bdi dir="ltr">course_code</bdi> و<bdi dir="ltr">programme_term</bdi> و<bdi dir="ltr">credit_hours</bdi>. والاختياري: <bdi dir="ltr">type</bdi> و<bdi dir="ltr">max_capacity</bdi>، وهو حد الشعبة للطلاب وللطالبات معًا، والخانة الفارغة فيه تزيل الحد.{% else %}The first line names the columns. Needed: course_code, programme_term and credit_hours. Possible: type and max_capacity, which is the limit of a section for men and for women alike; an empty cell there removes the limit.{% endif %}{% endinfo %}</span>
+<span class="dba-about" data-on="oracleplan"{% if opened.key != 'oracleplan' %} hidden{% endif %}>{% info "dbaOracleAbout" %}{% if LANGUAGE_CODE == 'ar' %}الملف هو الخطة الدراسية كما يصدّرها <bdi dir="ltr">Oracle</bdi>: <bdi dir="ltr">CSV</bdi> أو <bdi dir="ltr">TSV</bdi> أو <bdi dir="ltr">TXT</bdi> أو <bdi dir="ltr">DAT</bdi>، حتى 5 ميجابايت. يمكن تعديل كل خانة قبل الاستيراد، الذي يكتب الخطة ومتطلباتها السابقة ومقرراتها.{% else %}The file is the study plan as Oracle exports it: CSV, TSV, TXT or DAT, up to 5 MB. Every cell can be changed before the import, which writes the plan, its prerequisites and its courses.{% endif %}{% endinfo %}</span>
+<span class="dba-about" data-on="legacy"{% if opened.key != 'legacy' %} hidden{% endif %}>{% info "dbaLegacyAbout" %}{% if LANGUAGE_CODE == 'ar' %}يقرأ ملفي القسم كما كان يفعل <bdi dir="ltr">department_loader.py</bdi> القديم: تُستبدل صفوف الخطط، ويُضاف كل متطلب سابق من جديد.{% else %}Reads the two files of the department as the old department_loader.py did: the rows of the plans are replaced, and every prerequisite is added again.{% endif %}{% endinfo %}</span>
+<span class="dba-about" data-on="externalcourses"{% if opened.key != 'externalcourses' %} hidden{% endif %}>{% info "dbaExternalAbout" %}{% if LANGUAGE_CODE == 'ar' %}مقررات من أقسام أخرى سجّلها الطلاب مقررات اختيارية. تُضاف تلقائيًا عند قراءة جداول الطلاب من البوابة.{% else %}Courses of other departments that students registered as electives. They are added by themselves when student timetables are read from the portal.{% endif %}{% endinfo %}</span>
+<span class="dba-about" data-on="capacities"{% if opened.key != 'capacities' %} hidden{% endif %}>{% info "dbaLimitsAbout" %}{% if LANGUAGE_CODE == 'ar' %}أقصى عدد طلاب في شعبة المقرر، للطلاب وللطالبات. ما يُكتب مسودة حتى يُحفظ. يعرض الحفظ ما سيتغيّر بالضبط قبل كتابته، ويُسجَّل كل تغيير في سجل التدقيق.{% else %}The most students in one section of a course, for men and for women. What is typed is a draft until it is saved. Saving first shows exactly what changes, and every change is in the audit log.{% endif %}{% endinfo %}</span>
+<span class="dba-about" data-on="defaults"{% if opened.key != 'defaults' %} hidden{% endif %}>{% info "dbaTermsAbout" %}{% if LANGUAGE_CODE == 'ar' %}فصل التخطيط هو ما يختار له الطلاب والموظفون الشعب. والفصل الجاري هو ما يُدرَّس الآن أو تُعقد اختباراته. يتبعهما النظام كله.{% else %}The planning term is the one students and staff choose sections for. The running term is the one taught now, or in its exams. The whole system follows them.{% endif %}{% endinfo %}</span>
+<span class="dba-about" data-on="maintenance"{% if opened.key != 'maintenance' %} hidden{% endif %}>{% info "dbaBackupAbout" %}{% if nightly_backups %}{% if LANGUAGE_CODE == 'ar' %}ينسخ الخادم قاعدة البيانات كل ليلة عند الساعة 02:00 ويتحقق من النسخة باستعادتها. ومن دون نسخة حديثة لا يمكن الحذف أو الاستيراد من هذه الصفحة.{% else %}The server copies the database every night at 02:00 and proves the copy by restoring it. Without a fresh one, this page deletes and imports nothing.{% endif %}{% elif LANGUAGE_CODE == 'ar' %}تُنشأ نسخة أيضًا قبل كل حذف وكل استيراد في هذه الصفحة.{% else %}A copy is also made before everything that this page deletes or imports.{% endif %}{% endinfo %}</span>
+<span class="dba-about" data-on="section-snapshot"{% if opened.key != 'section-snapshot' %} hidden{% endif %}>{% info "dbaClearAbout" %}{% if LANGUAGE_CODE == 'ar' %}يشمل البرنامج كل شعبة تحمل رمزه، حتى المشتركة. والشعبة التي ما زال برنامج آخر يستخدمها تبقى بمواعيدها، ولا يُزال إلا ارتباط هذا البرنامج وروابط جداول طلابه. لا معاينة ولا مسح أثناء عمل ماسح بيانات الطلاب. وإذا تغيّر اختيار أو تغيّرت البيانات لزمت معاينة جديدة.{% else %}A program takes every section with its code, shared ones too. A section that another program still uses stays with its times; only this program's link and its students' timetable links go. While the student scraper runs, nothing can be previewed or cleared. A changed choice or changed data asks for a new preview.{% endif %}{% endinfo %}</span>
+<span class="dba-about" data-on="catalog"{% if opened.key != 'catalog' %} hidden{% endif %}>{% info "dbaCatalogAbout" %}{% if LANGUAGE_CODE == 'ar' %}كتالوج البرنامج هو خطته الدراسية: مقرراتها ومتطلباتها السابقة. تبقى حدود الشعب محفوظة، وتسري من جديد عندما تعود الخطة.{% else %}The catalog of a program is its study plan: its courses and their prerequisites. The section limits stay, and count again once the plan is back.{% endif %}{% endinfo %}</span>
 {% endblock %}
 
-{% block page_intro %}
-      <div class="panel-sub">{% if LANGUAGE_CODE == 'ar' %}تنفيذ عمليات قاعدة البيانات مع بروتوكول المعاينة أولاً.{% else %}Execute database operations with preview-first safety protocol.{% endif %}</div>
-{% endblock %}
+{% block page_header_right %}{% if not nightly_backups %}<button type="button" class="btn btn-outline-secondary ph-sign" id="bNow"{% if opened %} hidden{% endif %}>{% icon "database" 16 %}<span>{% if LANGUAGE_CODE == 'ar' %}نسخ احتياطي الآن{% else %}Back up now{% endif %}</span></button>{% endif %}{% endblock %}
+
+{% block content_fill %} data-fill="viewport"{% endblock %}
 
 {% block content %}
-    <!-- Console split layout -->
-    <div class="dba-shell">
-
-      <!-- ── LEFT NAV ─────────────────────────────────────── -->
-      <nav class="dba-nav" aria-label="{% if LANGUAGE_CODE == 'ar' %}عمليات إدارة قاعدة البيانات{% else %}DB Admin operations{% endif %}">
-
-        <div class="dba-nav-label">{% if LANGUAGE_CODE == 'ar' %}حذف البيانات{% else %}Delete Data{% endif %}</div>
-
-        <button class="dba-nav-item danger-item active" data-panel="section-snapshot" type="button">
-          <span class="dba-nav-icon icon-danger"><span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="9" y1="15" x2="15" y2="15"/></svg></span></span>
-          <span class="dba-nav-text">
-            <span class="dba-nav-name">{% if LANGUAGE_CODE == 'ar' %}مسح لقطة الشعب الحالية{% else %}Clear Current Sections{% endif %}</span>
-            <span class="dba-nav-desc">{% if LANGUAGE_CODE == 'ar' %}حسب البرنامج / الطلاب أو الطالبات{% else %}By programme / M or F{% endif %}</span>
-          </span>
-          <span class="dba-risk-badge risk-danger"><span aria-hidden="true" class="risk-danger-icon">&#9888;</span> {% if LANGUAGE_CODE == 'ar' %}خطر{% else %}Danger{% endif %}</span>
-        </button>
-
-        <button class="dba-nav-item danger-item" data-panel="students" type="button">
-          <span class="dba-nav-icon icon-danger"><span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></span></span>
-          <span class="dba-nav-text">
-            <span class="dba-nav-name">{% if LANGUAGE_CODE == 'ar' %}حذف الطلاب{% else %}Delete Students{% endif %}</span>
-            <span class="dba-nav-desc">{% if LANGUAGE_CODE == 'ar' %}حسب البرنامج / القسم{% else %}By program / section{% endif %}</span>
-          </span>
-          <span class="dba-risk-badge risk-danger"><span aria-hidden="true" class="risk-danger-icon">&#9888;</span> {% if LANGUAGE_CODE == 'ar' %}خطر{% else %}Danger{% endif %}</span>
-        </button>
-
-        <button class="dba-nav-item danger-item" data-panel="catalog" type="button">
-          <span class="dba-nav-icon icon-danger"><span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/></svg></span></span>
-          <span class="dba-nav-text">
-            <span class="dba-nav-name">{% if LANGUAGE_CODE == 'ar' %}حذف الكتالوج{% else %}Delete Catalog{% endif %}</span>
-            <span class="dba-nav-desc">{% if LANGUAGE_CODE == 'ar' %}متطلبات + مكوّنات{% else %}Requirements + prerequisites{% endif %}</span>
-          </span>
-          <span class="dba-risk-badge risk-danger"><span aria-hidden="true" class="risk-danger-icon">&#9888;</span> {% if LANGUAGE_CODE == 'ar' %}خطر{% else %}Danger{% endif %}</span>
-        </button>
-
-        <div class="dba-nav-label">{% if LANGUAGE_CODE == 'ar' %}استيراد البيانات{% else %}Import Data{% endif %}</div>
-
-        <button class="dba-nav-item" data-panel="plan" type="button">
-          <span class="dba-nav-icon icon-safe"><span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></span></span>
-          <span class="dba-nav-text">
-            <span class="dba-nav-name">{% if LANGUAGE_CODE == 'ar' %}استيراد خطة البرنامج{% else %}Import Program Plan{% endif %}</span>
-            <span class="dba-nav-desc">{% if LANGUAGE_CODE == 'ar' %}من نص CSV{% else %}From CSV text{% endif %}</span>
-          </span>
-          <span class="dba-risk-badge risk-safe">{% if LANGUAGE_CODE == 'ar' %}آمن{% else %}Safe{% endif %}</span>
-        </button>
-
-        <a class="dba-nav-item" href="{% url 'sections_import_page' %}">
-          <span class="dba-nav-icon icon-safe"><span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg></span></span>
-          <span class="dba-nav-text">
-            <span class="dba-nav-name">{% if LANGUAGE_CODE == 'ar' %}استيراد الشعب{% else %}Sections Import{% endif %} <span aria-hidden="true">↗</span></span>
-            <span class="dba-nav-desc">{% if LANGUAGE_CODE == 'ar' %}رفع تقرير Oracle في صفحته{% else %}Upload the Oracle report on its own page{% endif %}</span>
-          </span>
-          <span class="dba-risk-badge risk-safe">{% if LANGUAGE_CODE == 'ar' %}آمن{% else %}Safe{% endif %}</span>
-        </a>
-
-        <button class="dba-nav-item" data-panel="oracleplan" type="button">
-          <span class="dba-nav-icon icon-safe"><span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg></span></span>
-          <span class="dba-nav-text">
-            <span class="dba-nav-name">{% if LANGUAGE_CODE == 'ar' %}استيراد خطة Oracle{% else %}Import Oracle Plan{% endif %}</span>
-            <span class="dba-nav-desc">{% if LANGUAGE_CODE == 'ar' %}تحليل → تعديل → إدراج{% else %}Parse → Edit → Insert{% endif %}</span>
-          </span>
-          <span class="dba-risk-badge risk-safe">{% if LANGUAGE_CODE == 'ar' %}آمن{% else %}Safe{% endif %}</span>
-        </button>
-
-        <button class="dba-nav-item" data-panel="legacy" type="button">
-          <span class="dba-nav-icon icon-warning"><span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg></span></span>
-          <span class="dba-nav-text">
-            <span class="dba-nav-name">{% if LANGUAGE_CODE == 'ar' %}الاستيراد القديم{% else %}Legacy Import{% endif %}</span>
-            <span class="dba-nav-desc">{% if LANGUAGE_CODE == 'ar' %}منطق department_loader.py{% else %}department_loader.py logic{% endif %}</span>
-          </span>
-          <span class="dba-risk-badge risk-warning">{% if LANGUAGE_CODE == 'ar' %}تحذير{% else %}Warning{% endif %}</span>
-        </button>
-
-        <div class="dba-nav-label">{% if LANGUAGE_CODE == 'ar' %}إدارة{% else %}Manage{% endif %}</div>
-
-        <button class="dba-nav-item" data-panel="externalcourses" type="button">
-          <span class="dba-nav-icon icon-warning"><span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg></span></span>
-          <span class="dba-nav-text">
-            <span class="dba-nav-name">{% if LANGUAGE_CODE == 'ar' %}المواد الخارجية{% else %}External Courses{% endif %}</span>
-            <span class="dba-nav-desc">{% if LANGUAGE_CODE == 'ar' %}مواد من أقسام أخرى{% else %}Courses from other depts{% endif %}</span>
-          </span>
-          <span class="dba-risk-badge risk-warning">{% if LANGUAGE_CODE == 'ar' %}إدارة{% else %}Manage{% endif %}</span>
-        </button>
-
-        <button class="dba-nav-item" data-panel="capacities" type="button">
-          <span class="dba-nav-icon icon-safe"><span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span></span>
-          <span class="dba-nav-text">
-            <span class="dba-nav-name">{% if LANGUAGE_CODE == 'ar' %}سعة البرامج{% else %}Programme Capacities{% endif %}</span>
-            <span class="dba-nav-desc">{% if LANGUAGE_CODE == 'ar' %}الحد الأقصى لكل مقرر{% else %}Max capacity per course{% endif %}</span>
-          </span>
-          <span class="dba-risk-badge risk-safe">{% if LANGUAGE_CODE == 'ar' %}إدارة{% else %}Manage{% endif %}</span>
-        </button>
-
-        <div class="dba-nav-label">{% if LANGUAGE_CODE == 'ar' %}النظام{% else %}System{% endif %}</div>
-
-        <button class="dba-nav-item" data-panel="defaults" type="button">
-          <span class="dba-nav-icon icon-system"><span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span></span>
-          <span class="dba-nav-text">
-            <span class="dba-nav-name">{% if LANGUAGE_CODE == 'ar' %}إعدادات النظام{% else %}System Defaults{% endif %}</span>
-            <span class="dba-nav-desc">{% if LANGUAGE_CODE == 'ar' %}السنة والفصل الدراسي{% else %}Academic year & term{% endif %}</span>
-          </span>
-          <span class="dba-risk-badge risk-safe">{% if LANGUAGE_CODE == 'ar' %}آمن{% else %}Safe{% endif %}</span>
-        </button>
-
-        <button class="dba-nav-item" data-panel="electives" type="button">
-          <span class="dba-nav-icon icon-safe"><span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg></span></span>
-          <span class="dba-nav-text">
-            <span class="dba-nav-name">{% if LANGUAGE_CODE == 'ar' %}المقررات الاختيارية{% else %}Elective Catalogue{% endif %}</span>
-            <span class="dba-nav-desc">{% if LANGUAGE_CODE == 'ar' %}استيراد وربط المقررات الاختيارية{% else %}Import & map elective courses{% endif %}</span>
-          </span>
-          <span class="dba-risk-badge risk-safe">{% if LANGUAGE_CODE == 'ar' %}آمن{% else %}Safe{% endif %}</span>
-        </button>
-
-        <button class="dba-nav-item" data-panel="maintenance" type="button">
-          <span class="dba-nav-icon icon-system"><span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></span></span>
-          <span class="dba-nav-text">
-            <span class="dba-nav-name">{% if LANGUAGE_CODE == 'ar' %}النسخ الاحتياطي والتكامل{% else %}Backup & Integrity{% endif %}</span>
-            <span class="dba-nav-desc">{% if nightly_backups %}{% if LANGUAGE_CODE == 'ar' %}آخر نسخة + تقرير التحقق{% else %}Last backup + verification report{% endif %}{% elif LANGUAGE_CODE == 'ar' %}لقطة + تقرير التحقق{% else %}Snapshot + verification report{% endif %}</span>
-          </span>
-          <span class="dba-risk-badge risk-safe">{% if LANGUAGE_CODE == 'ar' %}آمن{% else %}Safe{% endif %}</span>
-        </button>
-
-      </nav>
-
-      <!-- ── RIGHT WORK AREA ──────────────────────────────── -->
-      <div class="dba-work">
-
-        <!-- ══ PANEL: Clear Current Section Snapshot ════════ -->
-        <div class="dba-panel danger-panel active" id="panel-section-snapshot">
-          <div class="dba-panel-header">
-            <div class="dba-panel-icon icon-danger"><span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="9" y1="15" x2="15" y2="15"/></svg></span></div>
-            <div>
-              <div class="dba-panel-title">{% if LANGUAGE_CODE == 'ar' %}مسح لقطة الشعب الحالية{% else %}Clear Current Section Snapshot{% endif %}</div>
-              <div class="dba-panel-subtitle">
-                {% if LANGUAGE_CODE == 'ar' %}يمسح ارتباط البرنامج وروابط جداول طلابه، ولا يحذف الشعبة ومواعيدها فعلياً إذا بقيت مرتبطة ببرنامج آخر. تعرض المعاينة التأثير الكامل قبل السماح بالمسح.{% else %}Clears the selected programme membership and its students' timetable links. A physical section and its meetings are deleted only when no other programme still uses them; preview shows the complete impact first.{% endif %}
-              </div>
-            </div>
-          </div>
-
-          <div class="dba-section">
-            <div class="dba-section-title">{% if LANGUAGE_CODE == 'ar' %}1. حدد نطاق اللقطة{% else %}1. Choose snapshot scope{% endif %}</div>
-            <div class="row g-3 align-items-end">
-              <div class="col-md-2">
-                <label class="form-label" for="ssTerm">{% if LANGUAGE_CODE == 'ar' %}الفصل{% else %}Term{% endif %}</label>
-                <select id="ssTerm" class="form-select">
-                  {% if section_terms|length != 1 %}<option value="">{% if LANGUAGE_CODE == 'ar' %}اختر الفصل{% else %}Choose{% endif %}</option>{% endif %}
-                  {% for one in section_terms %}<option value="{{ one }}">{{ one }}</option>
-                  {% endfor %}
-                </select>
-              </div>
-              <div class="col-md-4">
-                <label class="form-label" for="ssProgram">{% if LANGUAGE_CODE == 'ar' %}البرنامج الأكاديمي{% else %}Academic programme{% endif %}</label>
-                <select id="ssProgram" class="form-select">
-                  <option value="">{% if LANGUAGE_CODE == 'ar' %}كل البرامج{% else %}All programmes{% endif %}</option>
-                  {% for program in section_program_options %}
-                    <option value="{{ program|escape }}">{{ program }}</option>
-                  {% endfor %}
-                </select>
-                <div class="form-text">{% if LANGUAGE_CODE == 'ar' %}يشمل اختيار برنامج كل شعبة تحمل رمزه، بما فيها الشعب المشتركة.{% else %}A programme includes every section tagged with it, including shared sections.{% endif %}</div>
-              </div>
-              <div class="col-md-3">
-                <label class="form-label" for="ssGender">{% if LANGUAGE_CODE == 'ar' %}فئة الشعبة{% else %}Section group{% endif %}</label>
-                <select id="ssGender" class="form-select">
-                  <option value="">{% if LANGUAGE_CODE == 'ar' %}الكل — M و F{% else %}All — M and F{% endif %}</option>
-                  <option value="M">{% if LANGUAGE_CODE == 'ar' %}طلاب — M{% else %}Male — M{% endif %}</option>
-                  <option value="F">{% if LANGUAGE_CODE == 'ar' %}طالبات — F{% else %}Female — F{% endif %}</option>
-                </select>
-              </div>
-              <div class="col-md-3">
-                <button id="ssPreview" class="btn btn-outline-primary w-100" type="button">{% if LANGUAGE_CODE == 'ar' %}معاينة النطاق{% else %}Preview scope{% endif %}</button>
-              </div>
-            </div>
-            <div class="dba-snapshot-lock-note">
-              <span aria-hidden="true">&#128274;</span>
-              <span>{% if LANGUAGE_CODE == 'ar' %}تتوقف المعاينة والمسح تلقائياً أثناء تشغيل ماسح الطلاب لمنع تغيّر البيانات خلال العملية.{% else %}Preview and clearing are automatically blocked while the student scraper is running, preventing data changes during the operation.{% endif %}</span>
-            </div>
-          </div>
-
-          <div id="ssStatus" class="dba-snapshot-status d-none" role="status" aria-live="polite"></div>
-
-          <section id="ssPreviewResult" class="d-none" aria-labelledby="ssPreviewHeading">
-            <div class="dba-section">
-              <div class="dba-snapshot-heading">
-                <div>
-                  <div class="dba-section-title" id="ssPreviewHeading">{% if LANGUAGE_CODE == 'ar' %}2. راجع ما سيُمسح{% else %}2. Review what will be cleared{% endif %}</div>
-                  <p id="ssScope" class="dba-snapshot-scope mb-0"></p>
-                </div>
-                <span id="ssPreviewReady" class="dba-preview-ready">{% if LANGUAGE_CODE == 'ar' %}معاينة جاهزة{% else %}Preview ready{% endif %}</span>
-              </div>
-
-              <div class="dba-snapshot-metrics" aria-label="{% if LANGUAGE_CODE == 'ar' %}ملخص تأثير المسح{% else %}Clear impact summary{% endif %}">
-                <div class="dba-snapshot-metric"><span>{% if LANGUAGE_CODE == 'ar' %}شعب تُحذف فعلياً{% else %}Sections physically deleted{% endif %}</span><strong id="ssSectionsCount">0</strong></div>
-                <div class="dba-snapshot-metric"><span>{% if LANGUAGE_CODE == 'ar' %}المواعيد{% else %}Meetings{% endif %}</span><strong id="ssMeetingsCount">0</strong></div>
-                <div class="dba-snapshot-metric"><span>{% if LANGUAGE_CODE == 'ar' %}روابط الجداول{% else %}Timetable links{% endif %}</span><strong id="ssLinksCount">0</strong></div>
-                <div class="dba-snapshot-metric"><span>{% if LANGUAGE_CODE == 'ar' %}الطلاب المتأثرون{% else %}Affected students{% endif %}</span><strong id="ssStudentsCount">0</strong></div>
-              </div>
-
-              <div id="ssSharedNote" class="dba-snapshot-note d-none"></div>
-
-              <div id="ssSampleWrap" class="d-none mt-3">
-                <div class="dba-snapshot-table-head">
-                  <strong>{% if LANGUAGE_CODE == 'ar' %}عينة من الشعب المطابقة{% else %}Sample of matching sections{% endif %}</strong>
-                  <span id="ssSampleCaption"></span>
-                </div>
-                <div class="table-responsive dba-snapshot-table-wrap">
-                  <table class="table table-sm align-middle mb-0 dba-snapshot-table">
-                    <thead>
-                      <tr>
-                        <th>{% if LANGUAGE_CODE == 'ar' %}المقرر{% else %}Course{% endif %}</th>
-                        <th>{% if LANGUAGE_CODE == 'ar' %}الشعبة{% else %}Section{% endif %}</th>
-                        <th>{% if LANGUAGE_CODE == 'ar' %}البرامج{% else %}Programmes{% endif %}</th>
-                        <th>{% if LANGUAGE_CODE == 'ar' %}المواعيد{% else %}Meetings{% endif %}</th>
-                        <th>{% if LANGUAGE_CODE == 'ar' %}المصدر{% else %}Source{% endif %}</th>
-                        <th>{% if LANGUAGE_CODE == 'ar' %}الإجراء{% else %}Action{% endif %}</th>
-                      </tr>
-                    </thead>
-                    <tbody id="ssSampleBody"></tbody>
-                  </table>
-                </div>
-              </div>
-            </div>
-
-            <div class="dba-section dba-snapshot-preserved">
-              <div class="dba-section-title">{% if LANGUAGE_CODE == 'ar' %}لن يمس هذا الإجراء{% else %}This operation will not touch{% endif %}</div>
-              <ul>
-                <li>{% if LANGUAGE_CODE == 'ar' %}حسابات الطلاب وسجلهم الأكاديمي{% else %}Student accounts and academic history{% endif %}</li>
-                <li>{% if LANGUAGE_CODE == 'ar' %}كتالوج المقررات والمتطلبات السابقة وخطط البرامج{% else %}Course catalogue, prerequisites, and programme plans{% endif %}</li>
-                <li>{% if LANGUAGE_CODE == 'ar' %}الشعب المنشأة داخل سيناريوهات المخطط{% else %}Sections created inside planner scenarios{% endif %}</li>
-              </ul>
-            </div>
-
-            <div class="dba-snapshot-actions">
-              <div>
-                <strong>{% if LANGUAGE_CODE == 'ar' %}المعاينة مطلوبة قبل كل عملية مسح{% else %}A fresh preview is required before every clear{% endif %}</strong>
-                <span>{% if LANGUAGE_CODE == 'ar' %}يُلغى التفويض تلقائياً عند تغيير أي مرشح أو عند تغيّر البيانات.{% else %}Authorization is invalidated when a filter or the underlying data changes.{% endif %}</span>
-              </div>
-              <button id="ssClear" class="btn btn-danger" type="button" disabled aria-disabled="true">{% if LANGUAGE_CODE == 'ar' %}مسح الشعب المعروضة{% else %}Clear previewed sections{% endif %}</button>
-            </div>
-          </section>
-
-          <pre id="ssOut" class="dba-output d-none" aria-live="polite"></pre>
-        </div>
-
-        <!-- ══ PANEL: Delete Students ══════════════════════ -->
-        <div class="dba-panel danger-panel" id="panel-students">
-          <div class="dba-panel-header">
-            <div class="dba-panel-icon icon-danger"><span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></span></div>
-            <div>
-              <div class="dba-panel-title">{% if LANGUAGE_CODE == 'ar' %}حذف الطلاب{% else %}Delete Students{% endif %}</div>
-              <div class="dba-panel-subtitle">{% if LANGUAGE_CODE == 'ar' %}يحذف الطلاب المطابقين وجميع سجلات <code>student_courses</code> المرتبطة بهم بشكل دائم.{% else %}Permanently deletes matching students and all their associated <code>student_courses</code> records.{% endif %}</div>
-            </div>
-          </div>
-
-          <div class="dba-section">
-            <div class="dba-section-title">{% if LANGUAGE_CODE == 'ar' %}معايير التصفية{% else %}Filter criteria{% endif %}</div>
-            <div class="row g-2 align-items-end">
-              <div class="col-md-4">
-                <label class="form-label" for="sProgram">{% if LANGUAGE_CODE == 'ar' %}البرنامج{% else %}Program{% endif %}</label>
-                <input id="sProgram" class="form-control" placeholder="{% if LANGUAGE_CODE == 'ar' %}مثال: CS{% else %}e.g. CS{% endif %}">
-              </div>
-              <div class="col-md-4">
-                <label class="form-label" for="sSection">{% if LANGUAGE_CODE == 'ar' %}الشعبة{% else %}Section{% endif %}</label>
-                <input id="sSection" class="form-control" placeholder="{% if LANGUAGE_CODE == 'ar' %}مثال: 1{% else %}e.g. 1{% endif %}">
-              </div>
-              <div class="col-md-4 d-flex gap-2">
-                <button id="sPreview" class="btn btn-outline-primary flex-fill">{% if LANGUAGE_CODE == 'ar' %}معاينة{% else %}Preview{% endif %}</button>
-                <button id="sDelete" class="btn btn-danger flex-fill" disabled aria-disabled="true">{% if LANGUAGE_CODE == 'ar' %}حذف{% else %}Delete{% endif %}</button>
-              </div>
-            </div>
-          </div>
-
-          <details class="dba-output-wrap" open>
-            <summary>{% if LANGUAGE_CODE == 'ar' %}المخرجات{% else %}Output{% endif %}</summary>
-            <pre id="sOut" class="dba-output" aria-live="polite">{% if LANGUAGE_CODE == 'ar' %}لا يوجد إجراء بعد. ابدأ بـ «معاينة» للتحقق من النطاق.{% else %}No action yet. Run Preview first to confirm scope.{% endif %}</pre>
-          </details>
-        </div>
-
-        <!-- ══ PANEL: Delete Catalog ════════════════════════ -->
-        <div class="dba-panel danger-panel" id="panel-catalog">
-          <div class="dba-panel-header">
-            <div class="dba-panel-icon icon-danger"><span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/></svg></span></div>
-            <div>
-              <div class="dba-panel-title">{% if LANGUAGE_CODE == 'ar' %}حذف كتالوج البرنامج{% else %}Delete Program Catalog{% endif %}</div>
-              <div class="dba-panel-subtitle">{% if LANGUAGE_CODE == 'ar' %}يحذف بشكل دائم جميع صفوف <code>programme_requirements</code> و <code>prerequisites</code> لبرنامج محدد.{% else %}Permanently deletes all <code>programme_requirements</code> and <code>prerequisites</code> rows for a specific program.{% endif %}</div>
-            </div>
-          </div>
-
-          <div class="dba-section">
-            <div class="dba-section-title">{% if LANGUAGE_CODE == 'ar' %}تحديد البرنامج{% else %}Target program{% endif %}</div>
-            <div class="row g-2 align-items-end">
-              <div class="col-md-5">
-                <label class="form-label" for="pProgram">{% if LANGUAGE_CODE == 'ar' %}رمز البرنامج{% else %}Program code{% endif %}</label>
-                <input id="pProgram" class="form-control" placeholder="{% if LANGUAGE_CODE == 'ar' %}مثال: CS{% else %}e.g. CS{% endif %}">
-              </div>
-              <div class="col-md-7 d-flex gap-2">
-                <button id="pPreview" class="btn btn-outline-primary flex-fill">{% if LANGUAGE_CODE == 'ar' %}معاينة{% else %}Preview{% endif %}</button>
-                <button id="pDelete" class="btn btn-danger flex-fill" disabled aria-disabled="true">{% if LANGUAGE_CODE == 'ar' %}حذف الكتالوج{% else %}Delete catalog{% endif %}</button>
-              </div>
-            </div>
-          </div>
-
-          <details class="dba-output-wrap" open>
-            <summary>{% if LANGUAGE_CODE == 'ar' %}المخرجات{% else %}Output{% endif %}</summary>
-            <pre id="pOut" class="dba-output" aria-live="polite">{% if LANGUAGE_CODE == 'ar' %}لا يوجد إجراء بعد. ابدأ بـ «معاينة» للتحقق من النطاق.{% else %}No action yet. Run Preview first to confirm scope.{% endif %}</pre>
-          </details>
-        </div>
-
-        <!-- ══ PANEL: Import Program Plan ═══════════════════ -->
-        <div class="dba-panel" id="panel-plan">
-          <div class="dba-panel-header">
-            <div class="dba-panel-icon icon-safe"><span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></span></div>
-            <div>
-              <div class="dba-panel-title">{% if LANGUAGE_CODE == 'ar' %}استيراد خطة البرنامج{% else %}Import Program Plan{% endif %}</div>
-              <div class="dba-panel-subtitle">{% if LANGUAGE_CODE == 'ar' %}يُدرج أو يُحدّث <code>programme_requirements</code> من نص CSV مباشرةً. الترويسات المطلوبة: <code>course_code, programme_term, credit_hours</code>{% else %}Inserts or updates <code>programme_requirements</code> from raw CSV text. Required headers: <code>course_code, programme_term, credit_hours</code>{% endif %}</div>
-            </div>
-          </div>
-
-          <div class="dba-section">
-            <div class="dba-section-title">{% if LANGUAGE_CODE == 'ar' %}إعداد الاستيراد{% else %}Import settings{% endif %}</div>
-            <div class="row g-2 align-items-end mb-3">
-              <div class="col-md-4">
-                <label class="form-label" for="iProgram">{% if LANGUAGE_CODE == 'ar' %}رمز البرنامج{% else %}Program code{% endif %}</label>
-                <input id="iProgram" class="form-control" placeholder="{% if LANGUAGE_CODE == 'ar' %}مثال: CS{% else %}e.g. CS{% endif %}">
-              </div>
-              <div class="col-md-8 d-flex align-items-center gap-2 pt-3">
-                <div class="form-check">
-                  <input id="iReplace" class="form-check-input" type="checkbox">
-                  <label class="form-check-label" for="iReplace">{% if LANGUAGE_CODE == 'ar' %}استبدال الصفوف الموجودة لهذا البرنامج{% else %}Replace existing rows for this program{% endif %}</label>
-                </div>
-              </div>
-            </div>
-            <label class="form-label" for="iCsv">{% if LANGUAGE_CODE == 'ar' %}نص CSV{% else %}CSV text{% endif %}</label>
-            <textarea id="iCsv" class="form-control" rows="9" placeholder="course_code,programme_term,credit_hours,type&#10;CS101,1,3,CORE&#10;CS202,2,3,CORE"></textarea>
-            <div class="mt-3">
-              <button id="iImport" class="btn btn-success">{% if LANGUAGE_CODE == 'ar' %}استيراد / تحديث{% else %}Import / Upsert{% endif %}</button>
-            </div>
-          </div>
-
-          <pre id="iOut" class="dba-output" aria-live="polite">{% if LANGUAGE_CODE == 'ar' %}لا يوجد إجراء بعد.{% else %}No action yet.{% endif %}</pre>
-        </div>
-
-        <!-- ══ PANEL: Import Oracle Plan ═════════════════════ -->
-        <div class="dba-panel" id="panel-oracleplan">
-          <div class="dba-panel-header">
-            <div class="dba-panel-icon icon-safe"><span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg></span></div>
-            <div>
-              <div class="dba-panel-title">{% if LANGUAGE_CODE == 'ar' %}استيراد خطة Oracle{% else %}Import Oracle Plan{% endif %}</div>
-              <div class="dba-panel-subtitle">{% if LANGUAGE_CODE == 'ar' %}تحليل ملف تصدير Oracle → مراجعة وتعديل → إدراج في <code>programme_requirements</code> و <code>prerequisites</code> و <code>courses</code>.{% else %}Parse Oracle export file → review &amp; edit → insert into <code>programme_requirements</code>, <code>prerequisites</code>, and <code>courses</code>.{% endif %}</div>
-            </div>
-          </div>
-
-          <!-- Step indicator -->
-          <div class="dba-steps">
-            <span class="dba-step active" id="oStep1">{% if LANGUAGE_CODE == 'ar' %}١ تحليل + معاينة{% else %}1 Parse + Preview{% endif %}</span>
-            <span class="dba-step-arrow">&rsaquo;</span>
-            <span class="dba-step" id="oStep2">{% if LANGUAGE_CODE == 'ar' %}٢ مراجعة وتعديل{% else %}2 Review &amp; Edit{% endif %}</span>
-            <span class="dba-step-arrow">&rsaquo;</span>
-            <span class="dba-step" id="oStep3">{% if LANGUAGE_CODE == 'ar' %}٣ إدراج{% else %}3 Import{% endif %}</span>
-          </div>
-
-          <div class="dba-section">
-            <div class="dba-section-title">{% if LANGUAGE_CODE == 'ar' %}مصدر الملف وإعدادات البرنامج{% else %}File source &amp; program settings{% endif %}</div>
-            <div class="row g-2 align-items-end">
-              <div class="col-md-5">
-                <label class="form-label" for="oFile">{% if LANGUAGE_CODE == 'ar' %}ملف Oracle{% else %}Oracle file{% endif %}</label>
-                <input id="oFile" type="file" class="form-control" accept=".csv,.tsv,.txt,.dat,.html,.htm">
-              </div>
-              <div class="col-md-3">
-                <label class="form-label" for="oProgram">{% if LANGUAGE_CODE == 'ar' %}رمز البرنامج{% else %}Program code{% endif %}</label>
-                <input id="oProgram" class="form-control" placeholder="{% if LANGUAGE_CODE == 'ar' %}مثال: AI{% else %}e.g. AI{% endif %}">
-              </div>
-              <div class="col-md-2">
-                <label class="form-label" for="oEncoding">{% if LANGUAGE_CODE == 'ar' %}ترميز الملف{% else %}Encoding{% endif %}</label>
-                <input id="oEncoding" class="form-control" value="windows-1256">
-              </div>
-              <div class="col-md-2 d-flex flex-column gap-1 pt-3">
-                <div class="form-check">
-                  <input id="oReplace" class="form-check-input" type="checkbox">
-                  <label class="form-check-label small" for="oReplace">{% if LANGUAGE_CODE == 'ar' %}استبدال الموجود{% else %}Replace existing{% endif %}</label>
-                </div>
-              </div>
-            </div>
-            <div class="mt-3 d-flex gap-2">
-              <button id="oPreview" class="btn btn-outline-primary">{% if LANGUAGE_CODE == 'ar' %}تحليل + معاينة{% else %}Parse + Preview{% endif %}</button>
-              <button id="oImport" class="btn btn-success" disabled>{% if LANGUAGE_CODE == 'ar' %}إدراج الكل{% else %}Import all{% endif %}</button>
-            </div>
-          </div>
-
-          <!-- Summary KPIs -->
-          <div id="oSummaryWrap" class="dba-section d-none">
-            <div class="dba-section-title">{% if LANGUAGE_CODE == 'ar' %}ملخص{% else %}Summary{% endif %}</div>
-            <div class="row g-3 text-center" id="oSummary"></div>
-          </div>
-
-          <!-- Editable preview table -->
-          <div id="oTableWrap" class="dba-section d-none">
-            <div class="dba-section-title">{% if LANGUAGE_CODE == 'ar' %}معاينة قابلة للتعديل — عدّل أي خلية قبل الإدراج{% else %}Editable preview &mdash; modify any cell before importing{% endif %}</div>
-            <div class="d-flex gap-2 mb-2">
-              <button id="oAddRow" class="btn btn-sm btn-outline-secondary">{% if LANGUAGE_CODE == 'ar' %}+ إضافة صف{% else %}+ Add row{% endif %}</button>
-            </div>
-            <div class="table-wrap" style="max-height:60vh;overflow:auto;">
-              <table class="table table-sm table-bordered mb-0" style="font-size:.82rem;min-width:1100px;">
-                <thead class="table-light"><tr>
-                  <th style="width:38px">#</th>
-                  <th style="width:52px">{% if LANGUAGE_CODE == 'ar' %}المستوى{% else %}Level{% endif %}</th>
-                  <th style="min-width:95px">{% if LANGUAGE_CODE == 'ar' %}الرمز{% else %}Code{% endif %}</th>
-                  <th style="min-width:340px">{% if LANGUAGE_CODE == 'ar' %}اسم المقرر (EN){% else %}Course Name (EN){% endif %}</th>
-                  <th style="min-width:70px;width:70px">{% if LANGUAGE_CODE == 'ar' %}الساعات{% else %}Cr{% endif %}</th>
-                  <th style="min-width:140px">{% if LANGUAGE_CODE == 'ar' %}النوع{% else %}Type{% endif %}</th>
-                  <th style="width:52px">{% if LANGUAGE_CODE == 'ar' %}عن بُعد{% else %}Online{% endif %}</th>
-                  <th style="min-width:150px">{% if LANGUAGE_CODE == 'ar' %}المتطلبات{% else %}Prerequisites{% endif %}</th>
-                  <th style="width:36px"></th>
-                </tr></thead>
-                <tbody id="oTableBody"></tbody>
-              </table>
-            </div>
-          </div>
-
-          <details class="dba-output-wrap" open>
-            <summary>{% if LANGUAGE_CODE == 'ar' %}المخرجات{% else %}Output{% endif %}</summary>
-            <pre id="oOut" class="dba-output" aria-live="polite">{% if LANGUAGE_CODE == 'ar' %}لا يوجد إجراء بعد. ابدأ بـ «تحليل + معاينة».{% else %}No action yet. Start with Parse + Preview.{% endif %}</pre>
-          </details>
-        </div>
-
-        <!-- ══ PANEL: Legacy Import ══════════════════════════ -->
-        <div class="dba-panel" id="panel-legacy">
-          <div class="dba-panel-header">
-            <div class="dba-panel-icon icon-warning"><span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg></span></div>
-            <div>
-              <div class="dba-panel-title">{% if LANGUAGE_CODE == 'ar' %}الاستيراد القديم{% else %}Legacy Exact Import{% endif %}</div>
-              <div class="dba-panel-subtitle">{% if LANGUAGE_CODE == 'ar' %}يعكس منطق <code>department_loader.py</code> القديم: INSERT OR REPLACE للمتطلبات، INSERT بدون إزالة التكرار للمكوّنات السابقة.{% else %}Mirrors old <code>department_loader.py</code>: INSERT OR REPLACE for requirements, INSERT without deduplication for prerequisites. May create duplicate rows.{% endif %}</div>
-            </div>
-          </div>
-
-          <div class="dba-section">
-            <div class="dba-section-title">{% if LANGUAGE_CODE == 'ar' %}مسارات ملفات CSV (اختيارية){% else %}CSV file paths (optional){% endif %}</div>
-            <div class="row g-2 align-items-end">
-              <div class="col-md-5">
-                <label class="form-label" for="lReqPath">{% if LANGUAGE_CODE == 'ar' %}مسار CSV المتطلبات{% else %}Requirements CSV path{% endif %}</label>
-                <input id="lReqPath" class="form-control" placeholder="{% if LANGUAGE_CODE == 'ar' %}الافتراضي: data/department_courses.csv{% else %}default: data/department_courses.csv{% endif %}">
-              </div>
-              <div class="col-md-5">
-                <label class="form-label" for="lPrePath">{% if LANGUAGE_CODE == 'ar' %}مسار CSV المكوّنات السابقة{% else %}Prerequisites CSV path{% endif %}</label>
-                <input id="lPrePath" class="form-control" placeholder="{% if LANGUAGE_CODE == 'ar' %}الافتراضي: data/department_prerequisites.csv{% else %}default: data/department_prerequisites.csv{% endif %}">
-              </div>
-              <div class="col-md-2 d-grid">
-                <button id="lImport" class="btn btn-warning">{% if LANGUAGE_CODE == 'ar' %}تشغيل الاستيراد القديم{% else %}Run legacy import{% endif %}</button>
-              </div>
-            </div>
-          </div>
-
-          <pre id="lOut" class="dba-output" aria-live="polite">{% if LANGUAGE_CODE == 'ar' %}لا يوجد إجراء بعد.{% else %}No action yet.{% endif %}</pre>
-        </div>
-
-        <!-- ══ PANEL: System Defaults ═════════════════════════ -->
-        <div class="dba-panel" id="panel-defaults">
-          <div class="dba-panel-header">
-            <div class="dba-panel-icon icon-system"><span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span></div>
-            <div>
-              <div class="dba-panel-title">{% if LANGUAGE_CODE == 'ar' %}إعدادات النظام{% else %}System Defaults{% endif %}</div>
-              <div class="dba-panel-subtitle">{% if LANGUAGE_CODE == 'ar' %}فصل التخطيط هو ما يختار له الطلاب والموظفون الشعب. والفصل الجاري هو ما يُدرَّس الآن أو تُعقد اختباراته. يتبعهما النظام كله.{% else %}The planning term is the one students and staff choose sections for. The running term is the one taught now, or in its exams. The whole system follows them.{% endif %}</div>
-            </div>
-          </div>
-
-          <div class="dba-section">
-            <div class="dba-section-title">{% if LANGUAGE_CODE == 'ar' %}الموجود لكل فصل{% else %}What is on file for each term{% endif %}</div>
-            <div class="table-responsive dba-snapshot-table-wrap">
-              <table id="dHere" class="table table-sm align-middle mb-0 dba-snapshot-table">
-                <thead>
-                  <tr>
-                    <th>{% if LANGUAGE_CODE == 'ar' %}الفصل{% else %}Term{% endif %}</th>
-                    <th>{% if LANGUAGE_CODE == 'ar' %}الشعب{% else %}Sections{% endif %}</th>
-                    <th>{% if LANGUAGE_CODE == 'ar' %}شعب لها مواعيد{% else %}Sections with class times{% endif %}</th>
-                    <th>{% if LANGUAGE_CODE == 'ar' %}الطلاب المسجلون{% else %}Students registered{% endif %}</th>
-                    <th>{% if LANGUAGE_CODE == 'ar' %}المقررات الاختيارية المعتمدة{% else %}Electives approved{% endif %}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {% for one in here_for_terms %}<tr data-term="{{ one.term }}" data-timed="{{ one.timed }}" data-students="{{ one.students }}" data-electives-m="{{ one.electives.M }}" data-electives-f="{{ one.electives.F }}">
-                    <td><bdi>{{ one.term }}</bdi></td><td>{{ one.sections }}</td><td>{{ one.timed }}</td><td>{{ one.students }}</td><td>{% if LANGUAGE_CODE == 'ar' %}الطلاب: {{ one.electives.M }}، الطالبات: {{ one.electives.F }}{% else %}Men: {{ one.electives.M }}, women: {{ one.electives.F }}{% endif %}</td>
-                  </tr>
-                  {% endfor %}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          <div class="dba-section">
-            <div class="dba-section-title">{% if LANGUAGE_CODE == 'ar' %}الإعدادات الحالية{% else %}Current settings{% endif %}</div>
-            <div class="row g-3 align-items-end">
-              <div class="col-md-4">
-                <label class="form-label" for="dYear">{% if LANGUAGE_CODE == 'ar' %}فصل التخطيط: السنة{% else %}Planning term: year{% endif %}</label>
-                <input id="dYear" class="form-control" type="number" min="1400" max="1600" placeholder="1447">
-              </div>
-              <div class="col-md-4">
-                <label class="form-label" for="dTerm">{% if LANGUAGE_CODE == 'ar' %}فصل التخطيط: الفصل{% else %}Planning term: semester{% endif %}</label>
-                <select id="dTerm" class="form-select">
-                  <option value="1">{% if LANGUAGE_CODE == 'ar' %}١ — الفصل الأول{% else %}1 — First Semester{% endif %}</option>
-                  <option value="2">{% if LANGUAGE_CODE == 'ar' %}٢ — الفصل الثاني{% else %}2 — Second Semester{% endif %}</option>
-                  <option value="3">{% if LANGUAGE_CODE == 'ar' %}٣ — الفصل الصيفي{% else %}3 — Summer{% endif %}</option>
-                </select>
-              </div>
-            </div>
-            <div class="row g-3 align-items-end mt-1">
-              <div class="col-md-4">
-                <label class="form-label" for="dCurYear">{% if LANGUAGE_CODE == 'ar' %}الفصل الجاري: السنة{% else %}Running term: year{% endif %}</label>
-                <input id="dCurYear" class="form-control" type="number" min="1400" max="1600" placeholder="1447">
-              </div>
-              <div class="col-md-4">
-                <label class="form-label" for="dCurTerm">{% if LANGUAGE_CODE == 'ar' %}الفصل الجاري: الفصل{% else %}Running term: semester{% endif %}</label>
-                <select id="dCurTerm" class="form-select">
-                  <option value="1">{% if LANGUAGE_CODE == 'ar' %}١ — الفصل الأول{% else %}1 — First Semester{% endif %}</option>
-                  <option value="2">{% if LANGUAGE_CODE == 'ar' %}٢ — الفصل الثاني{% else %}2 — Second Semester{% endif %}</option>
-                  <option value="3">{% if LANGUAGE_CODE == 'ar' %}٣ — الفصل الصيفي{% else %}3 — Summer{% endif %}</option>
-                </select>
-              </div>
-              <div class="col-md-4 d-grid">
-                <button id="dSave" class="btn btn-success">{% if LANGUAGE_CODE == 'ar' %}حفظ الإعدادات{% else %}Save Defaults{% endif %}</button>
-              </div>
-            </div>
-          </div>
-          {% if can_set_registration_day %}
-          <div class="dba-section">
-            <div class="dba-section-title">{% if LANGUAGE_CODE == 'ar' %}آخر يوم للحذف والإضافة{% else %}Last day to change registration{% endif %}</div>
-            <p class="mb-0" id="dLastDay">{{ registration_last_day }} <a href="{% url 'registration_day' %}">{% if LANGUAGE_CODE == 'ar' %}تغيير اليوم{% else %}Change the day{% endif %}</a></p>
-          </div>
-          {% endif %}
-
-          <pre id="dOut" class="dba-output" aria-live="polite">{% if LANGUAGE_CODE == 'ar' %}جارٍ تحميل الإعدادات الحالية...{% else %}Loading current defaults...{% endif %}</pre>
-        </div>
-
-        <!-- ══ PANEL: Elective Catalogue ════════════════════ -->
-        <div class="dba-panel" id="panel-electives">
-          <div class="dba-panel-header">
-            <div class="dba-panel-icon icon-safe"><span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg></span></div>
-            <div>
-              <div class="dba-panel-title">{% if LANGUAGE_CODE == 'ar' %}كتالوج المقررات الاختيارية{% else %}Elective Course Catalogue{% endif %}</div>
-              <div class="dba-panel-subtitle">{% if LANGUAGE_CODE == 'ar' %}استيراد قائمة المقررات الاختيارية من جدول{% else %}Import elective courses from a spreadsheet (tab-separated){% endif %}</div>
-            </div>
-          </div>
-
-          <!-- Import Section -->
-          <div class="dba-section">
-            <div class="dba-section-title">{% if LANGUAGE_CODE == 'ar' %}استيراد الكتالوج{% else %}Import Catalogue{% endif %}</div>
-            <div class="d-flex flex-wrap" style="gap:8px; align-items:end; margin-bottom:10px">
-              <div><label class="fs-12 text-t3">{% if LANGUAGE_CODE == 'ar' %}البرنامج{% else %}Programme{% endif %}</label><input id="elecProgramme" class="form-control form-control-compact" style="width:80px" placeholder="AI" value="AI"></div>
-              <button class="btn btn-primary" id="elecImportBtn" type="button" style="padding:5px 14px;font-size:.8rem">{% if LANGUAGE_CODE == 'ar' %}استيراد{% else %}Import{% endif %}</button>
-            </div>
-            <div class="fs-sm text-t4" style="margin-bottom:4px">{% if LANGUAGE_CODE == 'ar' %}الصق البيانات بفواصل تبويب: الكود، الاسم، المتطلبات، التصنيف، T، L، C{% else %}Paste tab-separated: Code, Name, Req (prerequisites), Cat, T, L, C{% endif %}</div>
-            <textarea class="w-100 font-mono fs-md" id="elecContent" rows="10" placeholder="AI411&#9;Expert Systems&#9;AI212&#9;AI&#9;3&#9;&#9;3" style="padding:8px; border:1px solid var(--line); border-radius:var(--radius-sm); background:var(--bg); color:var(--ink); resize:vertical"></textarea>
-            <div class="mt-2" id="elecImportResult" style="font-size:.8rem"></div>
-          </div>
-
-          <!-- Current Catalogue -->
-          <div class="dba-section" style="margin-top:16px">
-            <div class="dba-section-title">{% if LANGUAGE_CODE == 'ar' %}الكتالوج الحالي{% else %}Current Catalogue{% endif %} <button class="btn btn-neutral btn-sm fs-sm" id="elecRefreshBtn" type="button" style="padding:2px 8px">{% if LANGUAGE_CODE == 'ar' %}تحديث{% else %}Refresh{% endif %}</button></div>
-            <div class="fs-md" id="elecCatalogueTable" style="max-height:300px; overflow-y:auto"></div>
-          </div>
-        </div>
-
-        <!-- ══ PANEL: Backup & Integrity ═════════════════════ -->
-        <div class="dba-panel" id="panel-maintenance">
-          <div class="dba-panel-header">
-            <div class="dba-panel-icon icon-system"><span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></span></div>
-            <div>
-              <div class="dba-panel-title">{% if LANGUAGE_CODE == 'ar' %}النسخ الاحتياطي والتحقق{% else %}Backup & Integrity{% endif %}</div>
-              <div class="dba-panel-subtitle">{% if nightly_backups %}{% if LANGUAGE_CODE == 'ar' %}ينسخ الخادم قاعدة البيانات كل ليلة عند الساعة 02:00 ويتحقق من النسخة باستعادتها. ومن دون نسخة حديثة لا يمكن الحذف أو الاستيراد من هذه الصفحة.{% else %}The server copies the database every night at 02:00 and proves the copy by restoring it. Without a fresh one, this page deletes and imports nothing.{% endif %}{% elif LANGUAGE_CODE == 'ar' %}إنشاء لقطة احتياطية للقاعدة أو تشغيل تقرير التحقق من التكامل.{% else %}Create a database snapshot backup or run a full integrity verification report.{% endif %}</div>
-            </div>
-          </div>
-
-          <div class="dba-section">
-            <div class="dba-section-title">{% if LANGUAGE_CODE == 'ar' %}الإجراءات{% else %}Actions{% endif %}</div>
-            <div class="d-flex flex-wrap gap-2">
-              <button id="bSnapshot" class="btn btn-outline-dark"><span class="i" aria-hidden="true" style="width:15px;height:15px;vertical-align:-2px;margin-inline-end:5px"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></span>{% if nightly_backups %}{% if LANGUAGE_CODE == 'ar' %}عرض آخر نسخة احتياطية{% else %}Show the last backup{% endif %}{% elif LANGUAGE_CODE == 'ar' %}إنشاء لقطة قاعدة البيانات{% else %}Create DB Snapshot{% endif %}</button>
-              <button id="bIntegrity" class="btn btn-outline-primary"><span class="i" aria-hidden="true" style="width:15px;height:15px;vertical-align:-2px;margin-inline-end:5px"><svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></span>{% if LANGUAGE_CODE == 'ar' %}تشغيل تقرير التحقق{% else %}Run Integrity Report{% endif %}</button>
-            </div>
-          </div>
-
-          <details class="dba-output-wrap" open>
-            <summary>{% if LANGUAGE_CODE == 'ar' %}المخرجات{% else %}Output{% endif %}</summary>
-            <pre id="bOut" class="dba-output" aria-live="polite">{% if LANGUAGE_CODE == 'ar' %}لا يوجد إجراء بعد.{% else %}No action yet.{% endif %}</pre>
-          </details>
-        </div>
-
-        <!-- ══ PANEL: External Courses ═════════════════════ -->
-        <div class="dba-panel" id="panel-externalcourses">
-          <div class="dba-panel-header">
-            <div class="dba-panel-icon icon-warning"><span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg></span></div>
-            <div>
-              <div class="dba-panel-title">{% if LANGUAGE_CODE == 'ar' %}المواد الخارجية (اختياري حر / جامعة){% else %}External Courses (Free / University Electives){% endif %}</div>
-              <div class="dba-panel-subtitle">{% if LANGUAGE_CODE == 'ar' %}مواد من أقسام أخرى سجّلها الطلاب كمواد اختيارية. يتم إنشاؤها تلقائياً عند مسح الجداول الدراسية.{% else %}Courses from other departments registered by students as electives. Auto-created when scraping student timetables.{% endif %}</div>
-            </div>
-          </div>
-
-          <div class="dba-section">
-            <div class="d-flex align-items-center gap-2 mb-3">
-              <button id="extLoad" class="btn btn-outline-primary">{% if LANGUAGE_CODE == 'ar' %}تحميل المواد الخارجية{% else %}Load External Courses{% endif %}</button>
-              <button id="extDeleteAll" class="btn btn-outline-danger d-none">{% if LANGUAGE_CODE == 'ar' %}حذف الكل{% else %}Delete All{% endif %}</button>
-              <button id="extDeleteSel" class="btn btn-outline-danger d-none">{% if LANGUAGE_CODE == 'ar' %}حذف المحدد{% else %}Delete Selected{% endif %}</button>
-              <span id="extCount" class="small text-secondary"></span>
-            </div>
-            <div id="extTableWrap" class="d-none">
-              <table class="table table-sm table-hover align-middle" style="font-size:0.82rem;">
-                <thead class="table-light">
-                  <tr>
-                    <th style="width:32px"><input type="checkbox" id="extCheckAll"></th>
-                    <th>{% if LANGUAGE_CODE == 'ar' %}رمز المادة{% else %}Course Code{% endif %}</th>
-                    <th>{% if LANGUAGE_CODE == 'ar' %}القسم{% else %}Dept{% endif %}</th>
-                    <th>{% if LANGUAGE_CODE == 'ar' %}الوصف{% else %}Description{% endif %}</th>
-                    <th>{% if LANGUAGE_CODE == 'ar' %}الساعات{% else %}CH{% endif %}</th>
-                    <th>{% if LANGUAGE_CODE == 'ar' %}عدد الطلاب{% else %}Students{% endif %}</th>
-                  </tr>
-                </thead>
-                <tbody id="extBody"></tbody>
-              </table>
-            </div>
-          </div>
-
-          <pre id="extOut" class="dba-output" aria-live="polite">{% if LANGUAGE_CODE == 'ar' %}اضغط "تحميل" لعرض المواد الخارجية.{% else %}Click "Load" to view external courses.{% endif %}</pre>
-        </div>
-
-        <!-- ══ PANEL: Programme Capacities ═══════════════════ -->
-        <div class="dba-panel" id="panel-capacities">
-          <div class="dba-panel-header">
-            <div class="dba-panel-icon icon-safe"><span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span></div>
-            <div>
-              <div class="dba-panel-title">{% if LANGUAGE_CODE == 'ar' %}سعة البرامج{% else %}Programme Capacities{% endif %}</div>
-              <div class="dba-panel-subtitle">{% if LANGUAGE_CODE == 'ar' %}حد الشعبة لكل مقرر في برنامج واحد، للطلاب وللطالبات. التعديلات مسودات حتى الحفظ، ويعرض الحفظ التغييرات بدقة قبل كتابتها، ويُسجَّل كل تغيير في سجل التدقيق.{% else %}The seat limit of each course in one programme, for men and for women. Edits are drafts until you save; a save shows the exact changes before writing them, and each change is recorded in the audit log.{% endif %}</div>
-            </div>
-          </div>
-
-          <div class="dba-section">
-            <div class="dba-section-title">{% if LANGUAGE_CODE == 'ar' %}تحديد البرنامج{% else %}Select program{% endif %}</div>
-            <div class="row g-2 align-items-end">
-              <div class="col-md-5">
-                <label class="form-label" for="capProgram">{% if LANGUAGE_CODE == 'ar' %}رمز البرنامج{% else %}Program code{% endif %}</label>
-                <input id="capProgram" class="form-control" placeholder="{% if LANGUAGE_CODE == 'ar' %}مثال: AI{% else %}e.g. AI{% endif %}">
-              </div>
-              <div class="col-md-7 d-flex gap-2 align-items-end">
-                <button id="capLoad" type="button" class="btn btn-outline-primary">{% if LANGUAGE_CODE == 'ar' %}تحميل{% else %}Load{% endif %}</button>
-                <button id="capSave" type="button" class="btn btn-success d-none" aria-disabled="true" aria-describedby="capStatus">{% if LANGUAGE_CODE == 'ar' %}حفظ التغييرات{% else %}Save changes{% endif %}</button>
-                <span id="capCount" class="small text-secondary ms-2"></span>
-              </div>
-            </div>
-            <div id="capStatus" class="cap-status small text-secondary mt-2"></div>
-          </div>
-
-          <div id="capTableWrap" class="dba-section d-none">
-            <div class="dba-section-title">{% if LANGUAGE_CODE == 'ar' %}حدود الشعب{% else %}Course seat limits{% endif %}</div>
-            <div class="table-wrap" style="max-height:60vh;overflow:auto;">
-              <table class="table table-sm table-hover align-middle mb-0" style="font-size:0.82rem;">
-                <thead class="table-light">
-                  <tr>
-                    <th>{% if LANGUAGE_CODE == 'ar' %}رمز المقرر{% else %}Course Code{% endif %}</th>
-                    <th>{% if LANGUAGE_CODE == 'ar' %}اسم المقرر{% else %}Course Name{% endif %}</th>
-                    <th>{% if LANGUAGE_CODE == 'ar' %}الساعات{% else %}Credit Hours{% endif %}</th>
-                    <th style="width:160px">{% if LANGUAGE_CODE == 'ar' %}طلاب (M){% else %}Male (M){% endif %}</th>
-                    <th style="width:160px">{% if LANGUAGE_CODE == 'ar' %}طالبات (F){% else %}Female (F){% endif %}</th>
-                  </tr>
-                </thead>
-                <tbody id="capBody"></tbody>
-              </table>
-            </div>
-          </div>
-
-          <pre id="capOut" class="dba-output" aria-live="polite">{% if LANGUAGE_CODE == 'ar' %}أدخل رمز البرنامج واضغط "تحميل".{% else %}Enter a program code and click "Load".{% endif %}</pre>
-        </div>
-
-      </div><!-- /.dba-work -->
-    </div><!-- /.dba-shell -->
+{% comment %}
+  The list of what can be done, and in its place the one that was opened (`?open=plan` for
+  `panel-plan`). page-db-admin.js changes from one to the other without leaving the page, so that
+  what was typed or previewed in one stays.
+{% endcomment %}
+<div class="work app-fill">
+  <section class="list-pane" id="dbaList" aria-labelledby="dbaName"{% if opened %} hidden{% endif %}>
+    <div class="table-wrap bleed">
+      <table class="table dba-list" role="table">
+        <thead role="rowgroup"><tr role="row">
+          <th scope="col" role="columnheader" class="dba-name">{% if LANGUAGE_CODE == 'ar' %}العملية{% else %}Operation{% endif %}</th>
+          <th scope="col" role="columnheader" class="dba-now">{% if LANGUAGE_CODE == 'ar' %}الآن{% else %}Now{% endif %}</th>
+          <th scope="col" role="columnheader" class="dba-last">{% if LANGUAGE_CODE == 'ar' %}آخر تشغيل{% else %}Last run{% endif %}</th>
+          <th scope="col" role="columnheader" class="dba-go"><span class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}فتح{% else %}Open{% endif %}</span></th>
+        </tr></thead>
+        {% for group in operations %}<tbody role="rowgroup">
+          <tr role="row" class="table-group-row"><th scope="rowgroup" role="rowheader" colspan="4">{{ group.name }}</th></tr>
+          {% for one in group.rows %}<tr role="row" data-op="{{ one.key }}"{% if one.deletes %} class="dba-deletes"{% endif %}>
+            <th scope="row" role="rowheader" class="dba-name" id="dbaRow-{{ one.key }}">{{ one.name }}</th>
+            <td role="cell" class="dba-now">{{ one.now }}</td>
+            <td role="cell" class="dba-last">{{ one.last }}</td>
+            <td role="cell" class="dba-go"><a class="btn btn-sm {% if one.deletes %}btn-outline-danger{% else %}btn-outline-secondary{% endif %}" id="dbaGo-{{ one.key }}" aria-labelledby="dbaGo-{{ one.key }} dbaRow-{{ one.key }}"{% if one.page %} href="{{ one.page }}"{% else %} href="?open={{ one.key }}" data-panel="{{ one.key }}"{% endif %}><span>{% if one.deletes %}{% if LANGUAGE_CODE == 'ar' %}معاينة{% else %}Preview{% endif %}{% elif LANGUAGE_CODE == 'ar' %}فتح{% else %}Open{% endif %}</span>{% icon "chevron-forward" 18 %}</a></td>
+          </tr>
+          {% endfor %}
+        </tbody>{% endfor %}
+      </table>
+    </div>
+  </section>
+
+  <datalist id="dbaPrograms">{% for program in section_program_options %}<option value="{{ program }}"></option>{% endfor %}</datalist>
+
+  {# ── Import program plan ── #}
+  <section class="list-pane" id="panel-plan" data-dba-op aria-labelledby="dbaName"{% if opened.key != 'plan' %} hidden{% endif %}>
+    <div class="filter-bar fb-fit dba-bar">
+      <label class="fb-search"><span class="fb-lbl">{% if LANGUAGE_CODE == 'ar' %}البرنامج{% else %}Program{% endif %}</span><input id="iProgram" class="fb-w-9ch" list="dbaPrograms" placeholder="{% if LANGUAGE_CODE == 'ar' %}مثال: CS{% else %}e.g. CS{% endif %}" autocomplete="off"></label>
+      <label class="tick"><input id="iReplace" type="checkbox" autocomplete="off"><span>{% if LANGUAGE_CODE == 'ar' %}استبدال الخطة الموجودة{% else %}Replace the plan on file{% endif %}</span></label>
+    </div>
+    {% include "core/partials/dba_note.html" with id="iOut" %}
+    <div class="page-note dba-replace" data-tone="warning">{% icon "alert" 18 %}<p class="page-note-words">{% if LANGUAGE_CODE == 'ar' %}كل مقرر في الخطة الموجودة وليس في هذا النص يخرج من الخطة.{% else %}Every course of the plan on file that is not in this text leaves the plan.{% endif %}</p></div>
+    <div class="dba-more" id="iMore" hidden></div>
+    <div class="dba-form">
+      <label class="ux-field-label" for="iCsv">{% if LANGUAGE_CODE == 'ar' %}نص <bdi dir="ltr">CSV</bdi>{% else %}CSV text{% endif %}</label>
+      <textarea id="iCsv" class="form-control" rows="9" dir="ltr" spellcheck="false" autocomplete="off" placeholder="course_code,programme_term,credit_hours,type&#10;CS101,1,3,CORE&#10;CS202,2,3,CORE"></textarea>
+    </div>
+    <div class="list-foot"><button id="iImport" type="button" class="btn btn-primary">{% if LANGUAGE_CODE == 'ar' %}استيراد{% else %}Import{% endif %}</button></div>
+  </section>
+
+  {# ── Import Oracle plan ── #}
+  <section class="list-pane" id="panel-oracleplan" data-dba-op aria-labelledby="dbaName"{% if opened.key != 'oracleplan' %} hidden{% endif %}>
+    <div class="filter-bar fb-fit dba-bar" data-enter="oPreview">
+      <div class="fb-search dba-file">{% icon "file" 16 %}<input id="oFile" type="file" class="visually-hidden" accept=".csv,.tsv,.txt,.dat"><label for="oFile"><span class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}ملف <bdi dir="ltr">Oracle</bdi>:{% else %}Oracle file:{% endif %} </span><bdi id="oFileName" data-none="{% if LANGUAGE_CODE == 'ar' %}اختر ملفًا{% else %}Choose a file{% endif %}">{% if LANGUAGE_CODE == 'ar' %}اختر ملفًا{% else %}Choose a file{% endif %}</bdi></label></div>
+      <label class="fb-search"><span class="fb-lbl">{% if LANGUAGE_CODE == 'ar' %}البرنامج{% else %}Program{% endif %}</span><input id="oProgram" class="fb-w-9ch" list="dbaPrograms" placeholder="{% if LANGUAGE_CODE == 'ar' %}مثال: AI{% else %}e.g. AI{% endif %}" autocomplete="off"></label>
+      <label class="fb-search dba-wide"><span class="fb-lbl">{% if LANGUAGE_CODE == 'ar' %}ترميز الملف{% else %}Encoding{% endif %}</span><input id="oEncoding" class="fb-w-16ch" value="windows-1256" autocomplete="off"></label>
+      <label class="tick"><input id="oReplace" type="checkbox" autocomplete="off"><span>{% if LANGUAGE_CODE == 'ar' %}استبدال الخطة الموجودة{% else %}Replace the plan on file{% endif %}</span></label>
+      <button id="oPreview" type="button" class="btn btn-outline-secondary">{% if LANGUAGE_CODE == 'ar' %}معاينة{% else %}Preview{% endif %}</button>
+    </div>
+    {% include "core/partials/dba_note.html" with id="oOut" %}
+    <dl class="fig-line" id="oSummary" hidden></dl>
+    <div class="page-note" id="oWarnings" data-tone="warning" hidden>{% icon "alert" 18 %}<div class="page-note-words"></div></div>
+    <div class="page-note dba-replace" data-tone="warning">{% icon "alert" 18 %}<p class="page-note-words">{% if LANGUAGE_CODE == 'ar' %}كل مقرر في الخطة الموجودة وليس في هذا الملف يخرج من الخطة.{% else %}Every course of the plan on file that is not in this file leaves the plan.{% endif %}</p></div>
+    <div class="dba-more" id="oMore" hidden></div>
+    <div class="table-wrap bleed" id="oTableWrap" hidden>
+      <table class="table mobile-cards dba-plan">
+        <thead><tr>
+          <th scope="col" class="o-no">#</th>
+          <th scope="col" class="o-short">{% if LANGUAGE_CODE == 'ar' %}المستوى{% else %}Level{% endif %}</th>
+          <th scope="col" class="o-mid">{% if LANGUAGE_CODE == 'ar' %}الرمز{% else %}Code{% endif %}</th>
+          <th scope="col">{% if LANGUAGE_CODE == 'ar' %}اسم المقرر{% else %}Course name{% endif %}</th>
+          <th scope="col" class="o-short">{% if LANGUAGE_CODE == 'ar' %}الساعات{% else %}Credits{% endif %}</th>
+          <th scope="col" class="o-kind">{% if LANGUAGE_CODE == 'ar' %}النوع{% else %}Type{% endif %}</th>
+          <th scope="col" class="o-short">{% if LANGUAGE_CODE == 'ar' %}عن بُعد{% else %}Online{% endif %}</th>
+          <th scope="col" class="o-pre">{% if LANGUAGE_CODE == 'ar' %}المتطلبات السابقة{% else %}Prerequisites{% endif %}</th>
+          <th scope="col" class="o-end"><span class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}حذف{% else %}Remove{% endif %}</span></th>
+        </tr></thead>
+        <tbody id="oTableBody"></tbody>
+      </table>
+    </div>
+    <div class="empty-state" id="oNone">{% icon "file" 28 %}<p class="empty-title">{% if LANGUAGE_CODE == 'ar' %}لا توجد معاينة بعد{% else %}No preview yet{% endif %}</p></div>
+    <div class="list-foot" id="oFoot" hidden>
+      <button id="oAddRow" type="button" class="btn btn-outline-secondary">{% icon "plus" 16 %}<span>{% if LANGUAGE_CODE == 'ar' %}إضافة صف{% else %}Add a row{% endif %}</span></button>
+      <button id="oImport" type="button" class="btn btn-primary" disabled>{% if LANGUAGE_CODE == 'ar' %}استيراد{% else %}Import{% endif %}</button>
+    </div>
+  </section>
+
+  {# ── Legacy import ── #}
+  <section class="list-pane" id="panel-legacy" data-dba-op aria-labelledby="dbaName"{% if opened.key != 'legacy' %} hidden{% endif %}>
+    <div class="page-note" data-tone="warning">{% icon "alert" 18 %}<p class="page-note-words">{% if LANGUAGE_CODE == 'ar' %}قد تُضاف صفوف متطلبات سابقة مكررة.{% else %}May add duplicate prerequisite rows.{% endif %}</p></div>
+    {% include "core/partials/dba_note.html" with id="lOut" %}
+    <div class="dba-more" id="lMore" hidden></div>
+    <div class="side-sec dba-fields">
+      <label class="ux-field"><span class="ux-field-label">{% if LANGUAGE_CODE == 'ar' %}ملف المتطلبات على الخادم{% else %}Requirements file on the server{% endif %}</span><input id="lReqPath" class="form-control" placeholder="data/department_courses.csv" autocomplete="off" dir="ltr"></label>
+      <label class="ux-field"><span class="ux-field-label">{% if LANGUAGE_CODE == 'ar' %}ملف المتطلبات السابقة على الخادم{% else %}Prerequisites file on the server{% endif %}</span><input id="lPrePath" class="form-control" placeholder="data/department_prerequisites.csv" autocomplete="off" dir="ltr"></label>
+      <button id="lImport" type="button" class="btn btn-primary">{% if LANGUAGE_CODE == 'ar' %}تشغيل الاستيراد{% else %}Run import{% endif %}</button>
+    </div>
+  </section>
+
+  {# ── Courses of other colleges ── #}
+  <section class="list-pane" id="panel-externalcourses" data-dba-op aria-labelledby="dbaName"{% if opened.key != 'externalcourses' %} hidden{% endif %}>
+    <div class="filter-bar fb-fit dba-bar">
+      <span class="quiet" id="extCount" role="status"></span>
+      <div class="fb-actions">
+        <button id="extLoad" type="button" class="btn btn-outline-secondary">{% if LANGUAGE_CODE == 'ar' %}تحديث{% else %}Refresh{% endif %}</button>
+        <button id="extDeleteAll" type="button" class="btn btn-outline-danger" hidden>{% if LANGUAGE_CODE == 'ar' %}حذف الكل{% else %}Delete all{% endif %}</button>
+      </div>
+    </div>
+    {% include "core/partials/dba_note.html" with id="extOut" %}
+    <div class="table-wrap bleed" id="extTableWrap" hidden>
+      <table class="table case-list dba-external" role="table" aria-labelledby="dbaName">
+        <thead role="rowgroup"><tr role="row">
+          <th scope="col" role="columnheader" class="pick"><label class="tick"><input type="checkbox" id="extCheckAll" autocomplete="off"><span>{% if LANGUAGE_CODE == 'ar' %}تحديد الكل{% else %}Select all{% endif %}</span></label></th>
+          <th scope="col" role="columnheader" class="x-code">{% if LANGUAGE_CODE == 'ar' %}المقرر{% else %}Course{% endif %}</th>
+          <th scope="col" role="columnheader">{% if LANGUAGE_CODE == 'ar' %}الاسم{% else %}Name{% endif %}</th>
+          <th scope="col" role="columnheader" class="num x-credits">{% if LANGUAGE_CODE == 'ar' %}الساعات{% else %}Credits{% endif %}</th>
+          <th scope="col" role="columnheader" class="num x-now">{% if LANGUAGE_CODE == 'ar' %}يدرسونه الآن{% else %}Taking it now{% endif %}</th>
+        </tr></thead>
+        <tbody id="extBody" role="rowgroup"></tbody>
+      </table>
+    </div>
+    <div class="empty-state" id="extNone" hidden>{% icon "book" 28 %}<p class="empty-title">{% if LANGUAGE_CODE == 'ar' %}لا توجد مقررات{% else %}No courses{% endif %}</p></div>
+    <div class="list-foot picked"><p class="picked-said" id="extPicked"></p><button id="extDeleteSel" type="button" class="btn btn-danger">{% if LANGUAGE_CODE == 'ar' %}حذف المحدد{% else %}Delete selected{% endif %}</button></div>
+  </section>
+
+  {# ── Program capacities ── #}
+  <section class="list-pane" id="panel-capacities" data-dba-op aria-labelledby="dbaName"{% if opened.key != 'capacities' %} hidden{% endif %}>
+    <div class="filter-bar fb-fit dba-bar" data-enter="capLoad">
+      <label class="fb-search"><span class="fb-lbl">{% if LANGUAGE_CODE == 'ar' %}البرنامج{% else %}Program{% endif %}</span><input id="capProgram" class="fb-w-9ch" list="dbaPrograms" placeholder="{% if LANGUAGE_CODE == 'ar' %}مثال: AI{% else %}e.g. AI{% endif %}" autocomplete="off"></label>
+      <button id="capLoad" type="button" class="btn btn-outline-secondary">{% if LANGUAGE_CODE == 'ar' %}تحميل{% else %}Load{% endif %}</button>
+      <span id="capCount" class="quiet dba-end"></span>
+    </div>
+    {% include "core/partials/dba_note.html" with id="capOut" %}
+    <div class="table-wrap bleed" id="capTableWrap" hidden>
+      <table class="table mobile-cards dba-limits">
+        <thead><tr>
+          <th scope="col" class="c-code">{% if LANGUAGE_CODE == 'ar' %}الرمز{% else %}Code{% endif %}</th>
+          <th scope="col">{% if LANGUAGE_CODE == 'ar' %}اسم المقرر{% else %}Course name{% endif %}</th>
+          <th scope="col" class="num c-hours">{% if LANGUAGE_CODE == 'ar' %}الساعات{% else %}Credit hours{% endif %}</th>
+          <th scope="col" class="c-limit">{% if LANGUAGE_CODE == 'ar' %}طلاب (M){% else %}Male (M){% endif %}</th>
+          <th scope="col" class="c-limit">{% if LANGUAGE_CODE == 'ar' %}طالبات (F){% else %}Female (F){% endif %}</th>
+        </tr></thead>
+        <tbody id="capBody"></tbody>
+      </table>
+    </div>
+    <div class="empty-state" id="capNone">{% icon "users" 28 %}<p class="empty-title">{% if LANGUAGE_CODE == 'ar' %}اختر برنامجًا{% else %}Choose a program{% endif %}</p></div>
+    <div class="list-foot" id="capFoot" hidden><p id="capStatus"></p><button id="capSave" type="button" class="btn btn-primary" aria-disabled="true" aria-describedby="capStatus">{% if LANGUAGE_CODE == 'ar' %}حفظ التغييرات{% else %}Save changes{% endif %}</button></div>
+  </section>
+
+  {# ── System defaults ── #}
+  <section class="list-pane" id="panel-defaults" data-dba-op aria-labelledby="dbaName"{% if opened.key != 'defaults' %} hidden{% endif %}>
+    <div class="filter-bar fb-fit dba-bar">
+      <div class="fb-search dba-term dba-wide" role="group" aria-labelledby="dCurName"><span class="fb-lbl" id="dCurName">{% if LANGUAGE_CODE == 'ar' %}الفصل الجاري{% else %}Running term{% endif %}</span><input id="dCurYear" class="fb-w-6ch" type="number" min="1400" max="1600" autocomplete="off" aria-label="{% if LANGUAGE_CODE == 'ar' %}الفصل الجاري: السنة{% else %}Running term: year{% endif %}"><select id="dCurTerm" aria-label="{% if LANGUAGE_CODE == 'ar' %}الفصل الجاري: الفصل{% else %}Running term: term{% endif %}"><option value="1">{% if LANGUAGE_CODE == 'ar' %}الفصل 1{% else %}Term 1{% endif %}</option><option value="2">{% if LANGUAGE_CODE == 'ar' %}الفصل 2{% else %}Term 2{% endif %}</option><option value="3">{% if LANGUAGE_CODE == 'ar' %}الفصل 3، الصيفي{% else %}Term 3, summer{% endif %}</option></select></div>
+      <div class="fb-search dba-term dba-wide" role="group" aria-labelledby="dName"><span class="fb-lbl" id="dName">{% if LANGUAGE_CODE == 'ar' %}فصل التخطيط{% else %}Planning term{% endif %}</span><input id="dYear" class="fb-w-6ch" type="number" min="1400" max="1600" autocomplete="off" aria-label="{% if LANGUAGE_CODE == 'ar' %}فصل التخطيط: السنة{% else %}Planning term: year{% endif %}"><select id="dTerm" aria-label="{% if LANGUAGE_CODE == 'ar' %}فصل التخطيط: الفصل{% else %}Planning term: term{% endif %}"><option value="1">{% if LANGUAGE_CODE == 'ar' %}الفصل 1{% else %}Term 1{% endif %}</option><option value="2">{% if LANGUAGE_CODE == 'ar' %}الفصل 2{% else %}Term 2{% endif %}</option><option value="3">{% if LANGUAGE_CODE == 'ar' %}الفصل 3، الصيفي{% else %}Term 3, summer{% endif %}</option></select></div>
+      <button id="dSave" type="button" class="btn btn-primary">{% if LANGUAGE_CODE == 'ar' %}حفظ{% else %}Save{% endif %}</button>
+    </div>
+    {% include "core/partials/dba_note.html" with id="dOut" %}
+    <div class="table-wrap bleed">
+      <table class="table mobile-cards dba-here" id="dHere">
+        <caption class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}الموجود لكل فصل{% else %}What is on file for each term{% endif %}</caption>
+        <thead><tr>
+          <th scope="col">{% if LANGUAGE_CODE == 'ar' %}الموجود لكل فصل{% else %}On file for each term{% endif %}</th>
+          <th scope="col" class="num">{% if LANGUAGE_CODE == 'ar' %}الشعب{% else %}Sections{% endif %}</th>
+          <th scope="col" class="num">{% if LANGUAGE_CODE == 'ar' %}شعب لها مواعيد{% else %}With class times{% endif %}</th>
+          <th scope="col" class="num">{% if LANGUAGE_CODE == 'ar' %}الطلاب المسجلون{% else %}Students registered{% endif %}</th>
+          <th scope="col">{% if LANGUAGE_CODE == 'ar' %}المقررات الاختيارية المعتمدة{% else %}Electives approved{% endif %}</th>
+        </tr></thead>
+        <tbody>
+          {% for one in here_for_terms %}<tr data-term="{{ one.term }}" data-timed="{{ one.timed }}" data-students="{{ one.students }}" data-electives-m="{{ one.electives.M }}" data-electives-f="{{ one.electives.F }}">
+            <td class="mc-primary"><bdi>{{ one.term }}</bdi></td><td class="num" data-label="{% if LANGUAGE_CODE == 'ar' %}الشعب{% else %}Sections{% endif %}">{{ one.said.sections }}</td><td class="num" data-label="{% if LANGUAGE_CODE == 'ar' %}شعب لها مواعيد{% else %}With class times{% endif %}">{{ one.said.timed }}</td><td class="num" data-label="{% if LANGUAGE_CODE == 'ar' %}الطلاب المسجلون{% else %}Students registered{% endif %}">{{ one.said.students }}</td><td data-label="{% if LANGUAGE_CODE == 'ar' %}المقررات الاختيارية المعتمدة{% else %}Electives approved{% endif %}">{% if LANGUAGE_CODE == 'ar' %}الطلاب: {{ one.electives.M }}، الطالبات: {{ one.electives.F }}{% else %}Men: {{ one.electives.M }}, women: {{ one.electives.F }}{% endif %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if can_set_registration_day %}<div class="list-foot"><p id="dLastDay">{{ registration_last_day }} <a href="{% url 'registration_day' %}">{% if LANGUAGE_CODE == 'ar' %}تغيير اليوم{% else %}Change the day{% endif %}</a></p></div>{% endif %}
+  </section>
+
+  {# ── Elective catalogue ── #}
+  <section class="list-pane" id="panel-electives" data-dba-op aria-labelledby="dbaName"{% if opened.key != 'electives' %} hidden{% endif %}>
+    <div class="filter-bar fb-fit dba-bar" data-enter="elecRefreshBtn">
+      <label class="fb-search"><span class="fb-lbl">{% if LANGUAGE_CODE == 'ar' %}البرنامج{% else %}Program{% endif %}</span><input id="elecProgramme" class="fb-w-9ch" list="dbaPrograms" placeholder="{% if LANGUAGE_CODE == 'ar' %}الكل{% else %}All{% endif %}" value="AI" autocomplete="off"></label>
+      <button id="elecRefreshBtn" type="button" class="btn btn-outline-secondary">{% if LANGUAGE_CODE == 'ar' %}عرض{% else %}Show{% endif %}</button>
+    </div>
+    <div class="dba-split">
+      <div class="list-pane"><div class="table-wrap bleed" id="elecCatalogueTable"></div></div>
+      <div class="side-sec dba-paste">
+        <h2 class="side-h"><label for="elecContent">{% if LANGUAGE_CODE == 'ar' %}إضافة مقررات{% else %}Add courses{% endif %}</label>{% info "dbaPasteAbout" %}{% if LANGUAGE_CODE == 'ar' %}مقرر في كل سطر كما يُنسخ من جدول بيانات: الرمز، الاسم، المتطلبات السابقة، التصنيف، <bdi dir="ltr">T</bdi>، <bdi dir="ltr">L</bdi>، <bdi dir="ltr">C</bdi>. المقرر الموجود يُحدَّث.{% else %}One course in a line, as it is copied from a spreadsheet: code, name, prerequisites, category, T, L, C. A course that is here already is updated.{% endif %}{% endinfo %}</h2>
+        <textarea id="elecContent" class="form-control" rows="10" dir="ltr" spellcheck="false" autocomplete="off" placeholder="AI411&#9;Expert Systems&#9;AI212&#9;AI&#9;3&#9;&#9;3"></textarea>
+        <div class="dba-act"><p id="elecImportResult" role="status"></p><button id="elecImportBtn" type="button" class="btn btn-primary">{% if LANGUAGE_CODE == 'ar' %}استيراد{% else %}Import{% endif %}</button></div>
+      </div>
+    </div>
+  </section>
+
+  {# ── Backup and integrity ── #}
+  <section class="list-pane" id="panel-maintenance" data-dba-op aria-labelledby="dbaName"{% if opened.key != 'maintenance' %} hidden{% endif %}>
+    <div class="filter-bar fb-fit dba-bar">
+      <button id="bSnapshot" type="button" class="btn btn-outline-secondary">{% if nightly_backups %}{% if LANGUAGE_CODE == 'ar' %}عرض آخر نسخة احتياطية{% else %}Show the last backup{% endif %}{% elif LANGUAGE_CODE == 'ar' %}نسخ احتياطي الآن{% else %}Back up now{% endif %}</button>
+      <button id="bIntegrity" type="button" class="btn btn-outline-secondary">{% if LANGUAGE_CODE == 'ar' %}تشغيل تقرير التحقق{% else %}Run integrity report{% endif %}</button>
+    </div>
+    {% include "core/partials/dba_note.html" with id="bOut" %}
+    <div class="table-wrap bleed" id="bChecks" hidden>
+      <table class="table dba-checks">
+        <thead><tr>
+          <th scope="col">{% if LANGUAGE_CODE == 'ar' %}ما فُحص{% else %}Checked{% endif %}</th>
+          <th scope="col" class="b-found">{% if LANGUAGE_CODE == 'ar' %}النتيجة{% else %}Found{% endif %}</th>
+        </tr></thead>
+        <tbody id="bBody"></tbody>
+      </table>
+    </div>
+    <div class="empty-state" id="bNone">{% icon "shield" 28 %}<p class="empty-title">{% if LANGUAGE_CODE == 'ar' %}لا يوجد تقرير بعد{% else %}No report yet{% endif %}</p></div>
+  </section>
+
+  {# ── Clear current sections ── #}
+  <section class="list-pane" id="panel-section-snapshot" data-dba-op aria-labelledby="dbaName"{% if opened.key != 'section-snapshot' %} hidden{% endif %}>
+    <div class="filter-bar fb-fit fb-pairs dba-bar">
+      <label class="fb-search"><span class="fb-lbl">{% if LANGUAGE_CODE == 'ar' %}الفصل{% else %}Term{% endif %}</span><select id="ssTerm" autocomplete="off">{% if section_terms|length != 1 %}<option value="">{% if LANGUAGE_CODE == 'ar' %}اختر الفصل{% else %}Choose{% endif %}</option>{% endif %}{% for one in section_terms %}<option value="{{ one }}">{% term_name one.year one.term %}</option>{% endfor %}</select></label>
+      <label class="fb-search"><span class="fb-lbl">{% if LANGUAGE_CODE == 'ar' %}البرنامج{% else %}Program{% endif %}</span><select id="ssProgram" autocomplete="off"><option value="">{% if LANGUAGE_CODE == 'ar' %}الكل{% else %}All{% endif %}</option>{% for program in section_program_options %}<option value="{{ program }}">{{ program }}</option>{% endfor %}</select></label>
+      <label class="fb-search"><span class="fb-lbl">{% if LANGUAGE_CODE == 'ar' %}الشطر{% else %}Section{% endif %}</span><select id="ssGender" autocomplete="off"><option value="">{% if LANGUAGE_CODE == 'ar' %}الكل{% else %}All{% endif %}</option><option value="M">{% if LANGUAGE_CODE == 'ar' %}طلاب (M){% else %}Male (M){% endif %}</option><option value="F">{% if LANGUAGE_CODE == 'ar' %}طالبات (F){% else %}Female (F){% endif %}</option></select></label>
+      <button id="ssPreview" type="button" class="btn btn-primary">{% if LANGUAGE_CODE == 'ar' %}معاينة{% else %}Preview{% endif %}</button>
+    </div>
+    {% include "core/partials/dba_note.html" with id="ssStatus" %}
+    <dl class="fig-line" data-preview hidden>
+      <div><dt>{% if LANGUAGE_CODE == 'ar' %}شعب ستُحذف{% else %}Sections to delete{% endif %}</dt><dd id="ssSectionsCount">0</dd></div>
+      <div><dt>{% if LANGUAGE_CODE == 'ar' %}المواعيد{% else %}Meetings{% endif %}</dt><dd id="ssMeetingsCount">0</dd></div>
+      <div><dt>{% if LANGUAGE_CODE == 'ar' %}روابط الجداول{% else %}Timetable links{% endif %}</dt><dd id="ssLinksCount">0</dd></div>
+      <div><dt>{% if LANGUAGE_CODE == 'ar' %}الطلاب المتأثرون{% else %}Students affected{% endif %}</dt><dd id="ssStudentsCount">0</dd></div>
+    </dl>
+    <div class="page-note" id="ssSharedNote" data-tone="warning" hidden>{% icon "alert" 18 %}<div class="page-note-words"></div></div>
+    <div class="table-wrap bleed" data-preview hidden>
+      <table class="table case-list dba-sample" role="table" aria-labelledby="dbaName">
+        <thead role="rowgroup"><tr role="row">
+          <th scope="col" role="columnheader" class="s-course">{% if LANGUAGE_CODE == 'ar' %}المقرر{% else %}Course{% endif %}</th>
+          <th scope="col" role="columnheader" class="s-section">{% if LANGUAGE_CODE == 'ar' %}الشعبة{% else %}Section{% endif %}</th>
+          <th scope="col" role="columnheader">{% if LANGUAGE_CODE == 'ar' %}البرامج{% else %}Programs{% endif %}</th>
+          <th scope="col" role="columnheader" class="num s-short">{% if LANGUAGE_CODE == 'ar' %}المواعيد{% else %}Meetings{% endif %}</th>
+          <th scope="col" role="columnheader" class="s-from">{% if LANGUAGE_CODE == 'ar' %}المصدر{% else %}Source{% endif %}</th>
+          <th scope="col" role="columnheader" class="s-goes">{% if LANGUAGE_CODE == 'ar' %}الإجراء{% else %}Action{% endif %}</th>
+        </tr></thead>
+        <tbody id="ssSampleBody" role="rowgroup"></tbody>
+      </table>
+    </div>
+    <div class="empty-state" id="ssNone">{% icon "calendar" 28 %}<p class="empty-title">{% if LANGUAGE_CODE == 'ar' %}لا توجد معاينة بعد{% else %}No preview yet{% endif %}</p></div>
+    <div class="list-foot" data-preview hidden>
+      <p><span id="ssSampleCaption"></span><span id="ssPreviewReady"></span></p>
+      <p>{% if LANGUAGE_CODE == 'ar' %}لا تتغيّر سجلات الطلاب ولا الخطط ولا شعب الجداول المحفوظة.{% else %}Student records, plans and the sections of saved timetables stay.{% endif %}</p>
+      <button id="ssClear" type="button" class="btn btn-danger" disabled aria-disabled="true">{% if LANGUAGE_CODE == 'ar' %}مسح الشعب{% else %}Clear sections{% endif %}</button>
+    </div>
+  </section>
+
+  {# ── Delete students ── #}
+  <section class="list-pane" id="panel-students" data-dba-op aria-labelledby="dbaName"{% if opened.key != 'students' %} hidden{% endif %}>
+    <div class="filter-bar fb-fit fb-pairs dba-bar" data-enter="sPreview">
+      <label class="fb-search"><span class="fb-lbl">{% if LANGUAGE_CODE == 'ar' %}البرنامج{% else %}Program{% endif %}</span><input id="sProgram" class="fb-w-9ch" list="dbaPrograms" placeholder="{% if LANGUAGE_CODE == 'ar' %}الكل{% else %}All{% endif %}" autocomplete="off"></label>
+      <label class="fb-search"><span class="fb-lbl">{% if LANGUAGE_CODE == 'ar' %}الشطر{% else %}Section{% endif %}</span><select id="sSection" autocomplete="off"><option value="">{% if LANGUAGE_CODE == 'ar' %}الكل{% else %}All{% endif %}</option><option value="M">{% if LANGUAGE_CODE == 'ar' %}طلاب (M){% else %}Male (M){% endif %}</option><option value="F">{% if LANGUAGE_CODE == 'ar' %}طالبات (F){% else %}Female (F){% endif %}</option></select></label>
+      <button id="sPreview" type="button" class="btn btn-primary">{% if LANGUAGE_CODE == 'ar' %}معاينة{% else %}Preview{% endif %}</button>
+    </div>
+    {% include "core/partials/dba_note.html" with id="sOut" %}
+    <div class="dba-result" id="sResult" hidden>
+      <dl class="facts at-end" id="sFacts"></dl>
+      <button id="sDelete" type="button" class="btn btn-danger" disabled aria-disabled="true">{% if LANGUAGE_CODE == 'ar' %}حذف الطلاب{% else %}Delete students{% endif %}</button>
+    </div>
+    <div class="empty-state" id="sNone">{% icon "users" 28 %}<p class="empty-title">{% if LANGUAGE_CODE == 'ar' %}لا توجد معاينة بعد{% else %}No preview yet{% endif %}</p></div>
+  </section>
+
+  {# ── Delete catalog ── #}
+  <section class="list-pane" id="panel-catalog" data-dba-op aria-labelledby="dbaName"{% if opened.key != 'catalog' %} hidden{% endif %}>
+    <div class="filter-bar fb-fit dba-bar" data-enter="pPreview">
+      <label class="fb-search"><span class="fb-lbl">{% if LANGUAGE_CODE == 'ar' %}البرنامج{% else %}Program{% endif %}</span><input id="pProgram" class="fb-w-9ch" list="dbaPrograms" placeholder="{% if LANGUAGE_CODE == 'ar' %}مثال: CS{% else %}e.g. CS{% endif %}" autocomplete="off"></label>
+      <button id="pPreview" type="button" class="btn btn-primary">{% if LANGUAGE_CODE == 'ar' %}معاينة{% else %}Preview{% endif %}</button>
+    </div>
+    {% include "core/partials/dba_note.html" with id="pOut" %}
+    <div class="dba-result" id="pResult" hidden>
+      <dl class="facts at-end" id="pFacts"></dl>
+      <button id="pDelete" type="button" class="btn btn-danger" disabled aria-disabled="true">{% if LANGUAGE_CODE == 'ar' %}حذف الكتالوج{% else %}Delete catalog{% endif %}</button>
+    </div>
+    <div class="dba-more" id="pMore" hidden></div>
+    <div class="empty-state" id="pNone">{% icon "book" 28 %}<p class="empty-title">{% if LANGUAGE_CODE == 'ar' %}لا توجد معاينة بعد{% else %}No preview yet{% endif %}</p></div>
+  </section>
+</div>
 {% endblock %}
 
 {% block extra_js %}
-<script>
-  const LANGUAGE_CODE = "{{ LANGUAGE_CODE|default:'en' }}";
-</script>
-<script src="{% static 'js/page-db-admin.js' %}?v=13"></script>
+<script src="{% static 'js/page-db-admin.js' %}?v=14"></script>
 {% endblock %}

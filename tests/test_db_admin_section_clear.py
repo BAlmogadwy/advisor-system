@@ -498,9 +498,7 @@ def test_sections_are_imported_on_their_own_page_only() -> None:
 
     html = client.get("/db-admin/").content.decode()
 
-    assert re.search(r'<a class="dba-nav-item" href="/ops/sections-import/">', html)
-    opened = re.findall(r'<button class="dba-nav-item[^"]*" data-panel="([^"]+)"', html)
-    panels = re.findall(r'<div class="dba-panel[^"]*" id="panel-([^"]+)"', html)
-    assert opened and sorted(opened) == sorted(panels)
+    assert re.search(r'<a [^>]*id="dbaGo-sections"[^>]* href="/ops/sections-import/">', html)
+    assert 'id="panel-sections"' not in html
     for path in ("/ops/db/preview-term-sections/", "/ops/db/import-term-sections/"):
         assert _post_json(client, path, {}).status_code == 404
