@@ -242,7 +242,8 @@ ignores) is removed. There is no "Both": men and women have elective lists of th
 *Elective courses (2027-01-01, ADR-035).* One window on both workspace pages
 (`timetable-electives.js` and `.css`, `partials/timetable_electives.html`): the courses
 of each elective of one programme, for the men and for the women, in the term of the
-open timetable, or of Year and Sem when none is open. Rules:
+open timetable. When none is open, the workspace takes the term of Year and Sem; the split
+view has no term then, and its button waits for a timetable. Rules:
 
 - it shows one programme and one side at a time and keeps what was changed in the others;
   the line beside Save names every list that is not saved yet;
