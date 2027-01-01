@@ -21,6 +21,7 @@ const language = process.env.EXAM_TEST_LANGUAGE;
 const AR = language === 'ar';
 const source = fs.readFileSync(path.join(__dirname, '../../static/js/page-exam-timetable.js'), 'utf8');
 const sharedSource = fs.readFileSync(path.join(__dirname, '../../static/js/shared-utils.js'), 'utf8');
+const iconsSource = fs.readFileSync(path.join(__dirname, '../../static/js/icons.js'), 'utf8');
 const reviewSource = fs.readFileSync(path.join(__dirname, '../../static/js/exam-review.js'), 'utf8');
 const settle = () => new Promise(resolve => setImmediate(resolve));
 const settled = async (times = 6) => { for (let i = 0; i < times; i++) await settle(); };
@@ -141,6 +142,7 @@ async function page(t, { run = savedRun(), html = template, onRequest = null, sc
     throw error;
   };
   vm.runInContext(sharedSource, dom.getInternalVMContext(), { filename: 'shared-utils.js' });
+  vm.runInContext(iconsSource, dom.getInternalVMContext(), { filename: 'icons.js' });
   vm.runInContext(reviewSource, dom.getInternalVMContext(), { filename: 'exam-review.js' });
   window.__examJobPoll = { first: 0, quick: 0, steady: 0, slow: 0, slowAfter: 0, announce: 0, reveal: 0, stall: 0, minShown: 0, backoff: [0, 0, 0, 0], timeout: 2000, checkRetry: 30 };
   vm.runInContext(`const LANGUAGE_CODE = ${JSON.stringify(language)};\n${source}`, dom.getInternalVMContext(), { filename: 'page-exam-timetable.js' });
@@ -200,11 +202,11 @@ const TEXT = AR ? {
   unavailable: /لم يعد لهذا المقرر تسجيلات في الجداول الدراسية المستوردة/,
   notAll: 'حُفظت النتيجة جدولاً جديداً، وبقي بعض المقررات المضافة دون موعد. راجع التقرير.',
   added: 'أُضيفت المقررات وحُفظت النتيجة جدولاً جديداً.',
-  cannotSend: /^تعذّر إرسال إعدادات الجدول\. سبب مختبر\. أغلق القائمة وصحّحها في «إعدادات الجدول والمقررات والمواعيد المثبتة»\.$/,
+  cannotSend: /^تعذّر إرسال إعدادات الجدول\. سبب مختبر\. أغلق القائمة وصحّحها في «الإعداد»\.$/,
 } : {
   button: 'Add courses…',
   inTimetable: 'In timetable',
-  count: (x, y, n) => `Showing ${x} of ${y} courses · ${n} chosen to add`,
+  count: (x, y, n) => `Showing ${x} of ${y} courses, ${n} chosen to add`,
   noneTicked: 'Tick at least one course to add.',
   submitTwo: 'Add 2 courses',
   submitNone: 'Add courses',
@@ -230,9 +232,10 @@ const TEXT = AR ? {
   unavailable: /This course has no registrations in the imported student timetables any more/,
   notAll: 'Saved as a new timetable. Not every course could be placed: see the report.',
   added: 'Courses added. Saved as a new timetable.',
-  cannotSend: /^The timetable settings could not be sent\. سبب مختبر\. Close this list and correct them under Timetable setup, courses and fixed times\.$/,
+  cannotSend: /^The timetable settings could not be sent\. سبب مختبر\. Close this list and correct them in Setup\.$/,
 };
 
+const DAYS_AR = { Sun: 'الأحد', Mon: 'الاثنين', Tue: 'الثلاثاء', Wed: 'الأربعاء', Thu: 'الخميس' };
 const ADD_JOB = '6f1c2a4e-0000-4000-8000-00000000add2';
 const ADD_PLAN = ['read_board', 'place_exams', 'fewest_moves', 'check_rules', 'assign_rooms', 'save'];
 // An Add that ended while the page was closed, as /jobs/active/ reports it.
@@ -292,7 +295,8 @@ test('courses already in the timetable are marked, have no checkbox, and are nev
     const row = addRows(ui).find(item => item.querySelector('.et-course-code').textContent === course.course_code);
     assert.equal(row.querySelector('input'), null, course.course_code);
     assert.ok(plain(row.querySelector('.et-add-badge').textContent).startsWith(TEXT.inTimetable), course.course_code);
-    assert.ok(plain(row.textContent).includes(PLACES[course.course_code][1]));
+    const [day, period] = PLACES[course.course_code];
+    assert.ok(plain(row.textContent).includes(`${AR ? DAYS_AR[day] : day} ${period.split('-')[0]}`), course.course_code);
   }
   const boxes = Array.from(ui.$('examAddCoursesList').querySelectorAll('input[type=checkbox]'));
   assert.equal(boxes.length, NEW.length);
@@ -359,9 +363,9 @@ test('opening setup on a saved timetable lists the other courses of its scope, f
   const signature = ui.window.eval('editorSignature()');
   assert.equal(scopeRequests(ui).length, 0, 'Nothing is asked for when the run opens');
   assert.equal(ui.$('courseOutsideGroup').hidden, true);
-  ui.$('examSetupSummary').click();
+  ui.$('examSetupTab').click();
   await settled();
-  assert.equal(ui.$('examSetupDetails').open, true);
+  assert.equal(ui.$('examSetupDetails').hidden, false);
   assert.equal(scopeRequests(ui).length, 1);
   assert.equal(ui.$('courseOutsideGroup').hidden, false);
   const outside = Array.from(ui.$('courseOutsideList').querySelectorAll('.et-course-option'));
@@ -377,7 +381,7 @@ test('opening setup on a saved timetable lists the other courses of its scope, f
   assert.deepEqual(outside.filter(row => !row.hidden).map(row => row.querySelector('.et-course-code').textContent), ['ST210']);
   assert.equal(own.filter(row => !row.hidden).length, 0);
   assert.equal(ui.$('courseNoMatches').hidden, true);
-  if (!AR) assert.equal(ui.$('courseSearchCount').textContent, 'Showing 1 of 6 courses · 3 in this timetable');
+  if (!AR) assert.equal(ui.$('courseSearchCount').textContent, 'Showing 1 of 6 courses, 3 in this timetable');
   // The board is still the saved one.
   assert.equal(ui.$('etResults').classList.contains('d-none'), false);
   assert.equal(ui.window.eval('editorSignature()'), signature);
@@ -390,9 +394,8 @@ test('opening setup on a saved timetable lists the other courses of its scope, f
   assert.equal(ui.window.eval("getCheckedCourseEntries().length"), IN_RUN.length);
   assert.equal(ui.window.eval('editorSignature()'), signature);
   // Opening it again asks nothing more for the same run.
-  ui.$('examSetupSummary').click();
-  await settled();
-  ui.$('examSetupSummary').click();
+  ui.$('examTimetableTab').click();
+  ui.$('examSetupTab').click();
   await settled();
   assert.equal(scopeRequests(ui).length, 1);
 });
@@ -402,7 +405,7 @@ test('the setup list offers Add courses with its search, and Load Courses still 
   assert.equal(ui.$('loadedRunBuildNote').hidden, false, 'A saved timetable says how to start a new one');
   assert.match(plain(ui.$('loadedRunBuildNote').textContent), TEXT.note);
   assert.equal(ui.$('loadCoursesBtn').getAttribute('aria-describedby'), 'loadedRunBuildNote');
-  ui.$('examSetupSummary').click();
+  ui.$('examSetupTab').click();
   await settled();
   ui.input(ui.$('courseSearch'), 'MATH');
   ui.$('courseOutsideAdd').click();
@@ -446,15 +449,15 @@ test('after a Build, the setup list is the timetable itself: the courses left ou
   assert.ok(built);
   assert.deepEqual(Array.from(ui.$('courseList').querySelectorAll('input'), item => item.value).sort(), IN_RUN.map(c => c.course_code).sort());
   assert.equal(ui.$('courseList').querySelectorAll('input:not(:checked)').length, 0);
-  ui.$('examSetupSummary').click();
+  ui.$('examSetupTab').click();
   await settled();
   assert.deepEqual(Array.from(ui.$('courseOutsideList').querySelectorAll('.et-course-code'), code => code.textContent).sort(), NEW.map(c => c.course_code).sort());
 });
 
-test('the setup list is filled when its search gets focus, with no click on the section', async t => {
+test('the setup list is filled when its search gets focus, with no click on the tab', async t => {
   const ui = await page(t);
-  // Opened by the page to point at a field - not by the registrar's click.
-  ui.$('examSetupDetails').open = true;
+  // Opened by the page to point at a field, not by the registrar's click.
+  ui.window.eval("showExamView('setup')");
   await settled();
   assert.equal(scopeRequests(ui).length, 0, 'Opening it for them asks for nothing');
   ui.$('courseSearch').focus();
@@ -753,7 +756,7 @@ test('a timetable that does not say its term gives that reason, in the list and 
   await settled();
   assert.equal(builds(ui).length, 0);
   ui.$('cancelAddCourses').click();
-  ui.$('examSetupSummary').click();
+  ui.$('examSetupTab').click();
   await settled();
   assert.equal(plain(ui.$('courseOutsideStatus').textContent), TEXT.noTerm);
 });

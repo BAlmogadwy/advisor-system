@@ -18,6 +18,7 @@ const language = process.env.EXAM_TEST_LANGUAGE;
 const AR = language === 'ar';
 const source = fs.readFileSync(path.join(__dirname, '../../static/js/page-exam-timetable.js'), 'utf8');
 const sharedSource = fs.readFileSync(path.join(__dirname, '../../static/js/shared-utils.js'), 'utf8');
+const iconsSource = fs.readFileSync(path.join(__dirname, '../../static/js/icons.js'), 'utf8');
 const reviewSource = fs.readFileSync(path.join(__dirname, '../../static/js/exam-review.js'), 'utf8');
 const settle = () => new Promise(resolve => setImmediate(resolve));
 const settled = async (times = 4) => { for (let i = 0; i < times; i++) await settle(); };
@@ -108,11 +109,14 @@ async function page(t, { run = null, onRequest = null, loadCourses = true, liveU
     if (url === '/ops/exam-timetable/move-options/') { const body = JSON.parse(options.body); return reply(({ ok: true, course_code: body.course_code, course_identity: body.course_identity, editor_revision: body.editor_revision, members: [body.course_code], current: { day: 'OVERFLOW', period: null, levels: {} }, options: [], seats_counted: false })); }
     if (url === '/ops/exam-timetable/build/') return reply({ ok: false, error: 'Fixture ends at request validation' });
     if (String(url).split('?')[0] === '/ops/exam-timetable/jobs/active/') return reply({ ok: true, job: null });
+    // The setup's other courses are not under test: refused.
+    if (/\/scope-courses\//.test(String(url))) return reply({ ok: false, error: 'Not under test' }, 503);
     const error = new Error(`Unexpected HTTP request: ${url}`);
     errors.push(error);
     throw error;
   };
   vm.runInContext(sharedSource, dom.getInternalVMContext(), { filename: 'shared-utils.js' });
+  vm.runInContext(iconsSource, dom.getInternalVMContext(), { filename: 'icons.js' });
   vm.runInContext(reviewSource, dom.getInternalVMContext(), { filename: 'exam-review.js' });
   window.__examJobPoll = { first: 0, quick: 0, steady: 0, slow: 0, slowAfter: 0, announce: 0, reveal: 0, stall: 0, minShown: 0, backoff: [0, 0, 0, 0], timeout: 2000, checkRetry: 30 };
   vm.runInContext(`const LANGUAGE_CODE = ${JSON.stringify(language)};\n${source}`, dom.getInternalVMContext(), { filename: 'page-exam-timetable.js' });
@@ -161,9 +165,33 @@ const linkRows = ui => Array.from(ui.$('examLinkRows').querySelectorAll('tr'));
 const rowCodes = row => Array.from(row.querySelectorAll('.et-link-code'), node => node.textContent);
 const card = (ui, code) => Array.from(ui.$('schedGrid').querySelectorAll('.et-course')).find(item => item.dataset.course === code);
 const placement = (ui, code) => {
-  const cell = card(ui, code).closest('td');
-  return cell.dataset.day ? [cell.dataset.day, cell.dataset.period] : ['OVERFLOW', ''];
+  const cell = card(ui, code).closest('td[data-day]');
+  return cell ? [cell.dataset.day, cell.dataset.period] : ['OVERFLOW', ''];
 };
+// The setup is a view of its own; the board stays as it is behind it.
+const openSetup = async ui => {
+  ui.$('examSetupTab').click();
+  await settled();
+};
+// A card's one button opens its side panel at once; Move… is there.
+const openPanel = async (ui, code) => {
+  card(ui, code).querySelector('[data-exam-details]').click();
+  await settled();
+};
+const openMove = async (ui, code) => {
+  await openPanel(ui, code);
+  ui.$('examInspectorMove').click();
+};
+// Two clicks on a card pin it, or take its pin off.
+const togglePin = (ui, code) => card(ui, code).dispatchEvent(new ui.window.MouseEvent('dblclick', { bubbles: true }));
+const isPinned = (ui, code) => Boolean(card(ui, code).querySelector('.et-pin-mark'));
+// The board coloured by the students of one exam.
+const showShared = async (ui, code) => {
+  ui.select('examReviewMode', 'students');
+  await openPanel(ui, code);
+};
+// A place is said as its day and the time it begins.
+const at = (day, start) => `${AR ? { Sun: 'الأحد', Mon: 'الاثنين', Tue: 'الثلاثاء', Wed: 'الأربعاء', Thu: 'الخميس' }[day] : day} ${start}`;
 const drop = (ui, code, day, period) => {
   const cell = Array.from(ui.$('schedGrid').querySelectorAll('td[data-day]')).find(item => item.dataset.day === day && item.dataset.period === period);
   const event = new ui.window.Event('drop', { bubbles: true, cancelable: true });
@@ -211,7 +239,7 @@ test('the Linked exams section links selected courses, and Build carries the lin
   assert.match(ui.$('examLinkRows').textContent, AR ? /يُحدد عند البناء/ : /Chosen when you build/);
   assert.equal(ui.$('examLinkPending').hidden, true);
   assert.deepEqual(openLinkPicker(ui), ['CS111 (1)', 'CS111 (2)'], 'A linked course is in one link only');
-  assert.match(ui.$('examBuildSummary').textContent, AR ? /· 1 مرتبط$/ : /· 1 linked$/);
+  assert.match(ui.$('examBuildSummary').textContent, AR ? /، 1 مرتبط$/ : /, 1 linked$/);
   // With every course linked or chosen, the search stays usable and says so.
   addToLink(ui, 'CS111 (1)');
   addToLink(ui, 'CS111 (2)');
@@ -269,10 +297,10 @@ test('a loaded run restores its links before its saved signature: an unedited Ch
   await settled();
   const [check] = bodies(ui, '/ops/exam-timetable/draft-impact/');
   assert.deepEqual(check.linked_exams, [{ members: [member('AI212'), member('AI225')] }]);
-  assert.match(ui.$('examCheckStatus').textContent, AR ? /تم التحقق · محفوظ/ : /Checked · Saved/);
+  assert.match(ui.$('examCheckStatus').textContent, AR ? /^تم الفحص$/ : /^Checked$/);
   assert.equal(ui.$('saveLoadedBtn').disabled, true, 'The check found nothing unsaved');
   assert.equal(ui.$('exportXlsx').getAttribute('href'), '/ops/exam-timetable/17/export.xlsx');
-  assert.equal(ui.$('examChangesSummary').textContent, AR ? 'مراجعة التغييرات (0)' : 'Review changes (0)');
+  assert.equal(ui.$('examChangesTray').hidden, true, 'and no list of changes is offered');
   assert.match(ui.$('examChangesContent').textContent, AR ? /روابطها/ : /linked exams match/);
 });
 
@@ -285,21 +313,23 @@ test('linked cards are drawn as one group, each naming its partner as an isolate
   assert.equal(group.getAttribute('aria-label'), AR ? 'اختبار مرتبط: AI212، AI225' : 'Linked exam: AI212, AI225');
   assert.deepEqual([group.closest('td').dataset.day, group.closest('td').dataset.period], ['Sun', '08:00-10:00']);
   const label = card(ui, 'AI212').querySelector('.et-link-label');
-  assert.equal(label.textContent.trim(), AR ? 'مع AI225' : 'with AI225');
+  assert.equal(label.textContent.trim(), AR ? 'اختبار مرتبط مع AI225' : 'Linked exam, with AI225');
   assert.equal(label.querySelector('bdi').getAttribute('dir'), 'ltr');
   assert.equal(card(ui, 'AI225').querySelector('.et-link-label bdi').textContent, 'AI212');
   assert.equal(card(ui, 'CS111 (1)').querySelector('.et-link-label'), null);
   assert.equal(card(ui, 'CS111 (1)').closest('.et-link-group'), null);
-  assert.match(card(ui, 'AI212').querySelector('[data-exam-pin]').getAttribute('aria-label'), AR ? /^تثبيت الاختبارات المرتبطة: AI212/ : /^Pin linked exams: AI212/);
-  assert.match(card(ui, 'AI212').querySelector('[data-exam-move]').getAttribute('aria-label'), AR ? /^نقل الاختبارات المرتبطة: AI212/ : /^Move linked exams: AI212/);
-  assert.match(card(ui, 'CS111 (1)').querySelector('[data-exam-move]').getAttribute('aria-label'), AR ? /^نقل: CS111/ : /^Move: CS111/);
+  // Its side panel, where Pin and Move… are, names the partner too.
+  await openPanel(ui, 'AI212');
+  assert.equal(ui.$('examInspectorState').querySelector('.is-linked').textContent, AR ? 'مرتبط مع AI225' : 'Linked with AI225');
+  await openPanel(ui, 'CS111 (1)');
+  assert.equal(ui.$('examInspectorState').querySelector('.is-linked'), null);
   assert.equal(ui.$('linkBar').classList.contains('d-none'), false);
   assert.equal(ui.$('linkCount').textContent, AR ? 'اختبار مرتبط واحد' : '1 linked exam');
 });
 
 test('drag and the Move dialog move a link as one, and one Undo puts it back', async t => {
   const ui = await loaded(t);
-  ui.$('examSetupDetails').open = true;
+  await openSetup(ui);
   const unlink = linkRows(ui)[0].querySelector('[data-link-remove]');
   unlink.focus();
   drop(ui, 'AI225', 'Mon', '10:30-12:30');
@@ -315,7 +345,7 @@ test('drag and the Move dialog move a link as one, and one Undo puts it back', a
   assert.deepEqual(placement(ui, 'AI212'), ['Mon', '10:30-12:30']);
   ui.$('undoExamBtn').click();
 
-  card(ui, 'AI212').querySelector('[data-exam-move]').click();
+  await openMove(ui, 'AI212');
   assert.equal(ui.$('examMoveTitle').textContent, AR ? 'نقل الاختبارات المرتبطة: AI212، AI225' : 'Move linked exams: AI212, AI225');
   assert.match(ui.$('examMoveHelp').textContent, AR ? /تُنقل المقررات المرتبطة معاً/ : /Linked courses move together/);
   ui.select('examMoveDay', 'Wed');
@@ -324,7 +354,7 @@ test('drag and the Move dialog move a link as one, and one Undo puts it back', a
   assert.deepEqual(placement(ui, 'AI212'), ['Wed', '13:00-15:00']);
   assert.deepEqual(placement(ui, 'AI225'), ['Wed', '13:00-15:00']);
   // An unlinked exam still moves alone, under its own title and help.
-  card(ui, 'CS111 (1)').querySelector('[data-exam-move]').click();
+  await openMove(ui, 'CS111 (1)');
   assert.match(ui.$('examMoveTitle').textContent, AR ? /^نقل الاختبار: CS111 \(1\)/ : /^Move exam: CS111 \(1\)/);
   assert.match(ui.$('examMoveHelp').textContent, AR ? /اختر اليوم والفترة/ : /Choose the destination day and period/);
   ui.select('examMoveDay', 'Thu');
@@ -336,31 +366,34 @@ test('drag and the Move dialog move a link as one, and one Undo puts it back', a
   assert.equal(save.length, 0, 'Live update is off: nothing was checked yet');
 });
 
-test('the pin toggle and the pin editor pin and unpin the whole link', async t => {
+test('a double-click on a card and the pin editor pin and unpin the whole link', async t => {
   const ui = await loaded(t);
-  card(ui, 'AI225').querySelector('[data-exam-pin]').click();
+  togglePin(ui, 'AI225');
   assert.deepEqual(pinnedIdentities(ui), ['ai212-ml', 'ai225-ml']);
   for (const code of ['AI212', 'AI225']) {
     assert.ok(card(ui, code).classList.contains('et-pinned'));
     assert.equal(card(ui, code).getAttribute('draggable'), 'false');
-    assert.equal(card(ui, code).querySelector('[data-exam-move]').disabled, true);
+    assert.equal(isPinned(ui, code), true, code);
+    await openPanel(ui, code);
+    assert.equal(ui.$('examInspectorPin').getAttribute('aria-pressed'), 'true', code);
+    assert.equal(ui.$('examInspectorMove').getAttribute('aria-disabled'), 'true', code);
   }
   const dragstart = new ui.window.Event('dragstart', { bubbles: true, cancelable: true });
   card(ui, 'AI212').dispatchEvent(dragstart);
   assert.equal(dragstart.defaultPrevented, true, 'A pinned link cannot be dragged by either card');
   drop(ui, 'AI212', 'Mon', '08:00-10:00');
   assert.deepEqual(placement(ui, 'AI212'), ['Sun', '08:00-10:00']);
-  card(ui, 'AI212').querySelector('[data-exam-pin]').click();
-  assert.deepEqual(pinnedIdentities(ui), []);
+  ui.$('examInspectorPin').click();
+  assert.deepEqual(pinnedIdentities(ui), [], 'The panel of either one takes the pin off both');
 
-  ui.$('examSetupDetails').open = true;
+  await openSetup(ui);
   ui.select('examPinCourse', 'AI225');
   ui.select('examPinDay', 'Wed');
   ui.select('examPinPeriod', '13:00-15:00');
   ui.$('applyExamPin').click();
   assert.deepEqual(pinnedIdentities(ui), ['ai212-ml', 'ai225-ml']);
   assert.deepEqual(placement(ui, 'AI212'), ['Wed', '13:00-15:00']);
-  assert.match(linkRows(ui)[0].querySelector('.et-link-time').textContent, AR ? /Wed · 13:00-15:00.*موعد ثابت/ : /Wed · 13:00-15:00.*Fixed time/);
+  assert.match(linkRows(ui)[0].querySelector('.et-link-time').textContent, AR ? /الأربعاء 13:00.*موعد ثابت/ : /Wed 13:00.*Fixed time/);
   ui.select('examPinCourse', 'AI212');
   assert.equal(ui.$('applyExamPin').textContent, AR ? 'تحديث التثبيت' : 'Update pin', 'A linked course shares its link\'s pin');
   ui.$('examPinRows').querySelector('[data-pin-remove="ai212-ml"]').click();
@@ -369,15 +402,14 @@ test('the pin toggle and the pin editor pin and unpin the whole link', async t =
   assert.deepEqual(pinnedIdentities(ui), ['ai212-ml', 'ai225-ml']);
 });
 
-test('a link pinned through one member is pinned whole: neither card drags, and one click frees it', async t => {
+test('a link pinned through one member is pinned whole: neither card drags, and unpinning either frees it', async t => {
   const run = savedRun({ qa: { conflict_count: 1, same_slot_conflicts: [{ student_id: 4401001, slot_index: 0, courses: ['AI212', 'AI225'] }] } });
   run.pinned = [{ course_code: 'AI225', day: 'Sun', period: '08:00-10:00' }];
   const ui = await loaded(t, { run });
   for (const code of ['AI212', 'AI225']) {
     assert.ok(card(ui, code).classList.contains('et-pinned'), code);
     assert.equal(card(ui, code).getAttribute('draggable'), 'false', code);
-    assert.equal(card(ui, code).querySelector('[data-exam-pin]').getAttribute('aria-pressed'), 'true', code);
-    assert.equal(card(ui, code).querySelector('[data-exam-move]').disabled, true, code);
+    assert.equal(isPinned(ui, code), true, code);
   }
   const dragstart = new ui.window.Event('dragstart', { bubbles: true, cancelable: true });
   card(ui, 'AI212').dispatchEvent(dragstart);
@@ -391,7 +423,7 @@ test('a link pinned through one member is pinned whole: neither card drags, and 
   drop(ui, 'AI212', 'Mon', '08:00-10:00');
   assert.deepEqual(placement(ui, 'AI212'), ['Sun', '08:00-10:00']);
   assert.match(ui.$('etStatus').textContent, AR ? /ألغِ تثبيت الاختبار/ : /Unpin to move/);
-  card(ui, 'AI212').querySelector('[data-exam-pin]').click();
+  togglePin(ui, 'AI212');
   assert.deepEqual(pinnedIdentities(ui), []);
   assert.equal(card(ui, 'AI212').getAttribute('draggable'), 'true');
 });
@@ -399,19 +431,19 @@ test('a link pinned through one member is pinned whole: neither card drags, and 
 test('linking courses that sit apart asks for the one time they share; Undo takes the link and the move back', async t => {
   // The larger course (CS111 (1), 31 students) sits later in the week.
   const ui = await loaded(t, { run: savedRun({ placements: { AI212: 0, AI225: 0, 'CS111 (1)': 14, 'CS111 (2)': 7 } }) });
-  ui.$('examSetupDetails').open = true;
+  await openSetup(ui);
   link(ui, 'CS111 (1)', 'CS111 (2)');
   const dialog = ui.$('examLinkDialog');
   assert.ok(dialog.open || dialog.hasAttribute('open'));
   const radios = Array.from(ui.$('examLinkOptions').querySelectorAll('input[type="radio"]'));
   assert.equal(radios.length, 2);
-  assert.deepEqual(radios.map(radio => radio.closest('label').querySelector('bdi').textContent), ['Tue · 10:30-12:30', 'Thu · 13:00-15:00'], 'In timetable order');
+  assert.deepEqual(radios.map(radio => radio.closest('label').querySelector('bdi').textContent), [at('Tue', '10:30'), at('Thu', '13:00')], 'In timetable order');
   assert.deepEqual(radios.map(radio => radio.checked), [false, true], 'The larger course keeps its time by default');
   assert.equal(ui.window.document.activeElement, radios[1]);
   assert.match(radios[0].closest('label').textContent, AR ? /الموعد الحالي لـ/ : /where CS111 \(2\) sits now/);
   assert.equal(radios[0].closest('label').querySelector('small bdi').textContent, 'CS111 (2)');
   assert.match(ui.$('examLinkDialogHelp').textContent, AR ? /مواعيد مختلفة/ : /different times/);
-  assert.deepEqual(Array.from(ui.$('examLinkDialogMembers').querySelectorAll('li'), item => item.textContent), ['CS111 (1)Thu · 13:00-15:00', 'CS111 (2)Tue · 10:30-12:30']);
+  assert.deepEqual(Array.from(ui.$('examLinkDialogMembers').querySelectorAll('li'), item => item.textContent), [`CS111 (1)${at('Thu', '13:00')}`, `CS111 (2)${at('Tue', '10:30')}`]);
   assert.equal(linkRows(ui).length, 1, 'Nothing is linked before a time is chosen');
 
   ui.$('cancelExamLink').click();
@@ -443,13 +475,13 @@ test('linking courses that sit apart asks for the one time they share; Undo take
 
 test('a pinned course\'s time is the only choice, and courses pinned apart are never linked', async t => {
   const ui = await loaded(t);
-  card(ui, 'CS111 (2)').querySelector('[data-exam-pin]').click();
-  ui.$('examSetupDetails').open = true;
+  togglePin(ui, 'CS111 (2)');
+  await openSetup(ui);
   link(ui, 'CS111 (1)', 'CS111 (2)');
   const radios = Array.from(ui.$('examLinkOptions').querySelectorAll('input[type="radio"]'));
   assert.equal(radios.length, 1);
   assert.equal(radios[0].checked, true);
-  assert.equal(radios[0].closest('label').querySelector('bdi').textContent, 'Tue · 10:30-12:30');
+  assert.equal(radios[0].closest('label').querySelector('bdi').textContent, at('Tue', '10:30'));
   assert.match(ui.$('examLinkDialogHelp').textContent, AR ? /CS111 \(2\) مثبّت/ : /CS111 \(2\) is pinned/);
   ui.$('confirmExamLink').click();
   assert.deepEqual(placement(ui, 'CS111 (1)'), ['Tue', '10:30-12:30']);
@@ -457,7 +489,7 @@ test('a pinned course\'s time is the only choice, and courses pinned apart are n
   ui.$('undoExamBtn').click();
   assert.deepEqual(pinnedIdentities(ui), ['cs111-programming']);
 
-  card(ui, 'CS111 (1)').querySelector('[data-exam-pin]').click();
+  togglePin(ui, 'CS111 (1)');
   // With another link in need of review, the refusal of this click still wins.
   const box = Array.from(ui.$('courseList').querySelectorAll('input')).find(item => item.value === 'AI225');
   box.checked = false;
@@ -477,7 +509,7 @@ test('a pinned course\'s time is the only choice, and courses pinned apart are n
   assert.equal(ui.$('examLinkCoursePopup').hidden, true);
   assert.doesNotMatch(ui.$('etStatus').textContent, AR ? /مثبتة في مواعيد مختلفة/ : /pinned to different times/, 'Nowhere else to go stale');
   // Unpinned, the reason goes and the courses link.
-  card(ui, 'CS111 (1)').querySelector('[data-exam-pin]').click();
+  togglePin(ui, 'CS111 (1)');
   assert.equal(ui.$('examLinkNotice').textContent, AR ? 'انقر «ربط مقررين» لتُختبر هذه المقررات اختباراً واحداً.' : 'Select Link 2 courses to examine these courses as one exam.');
   assert.ok(!ui.$('examLinkNotice').classList.contains('text-danger'));
   ui.$('applyExamLink').click();
@@ -503,15 +535,14 @@ test('a split link from a saved run is flagged and blocks Check until a move of 
   assert.deepEqual(bodies(ui, '/ops/exam-timetable/draft-impact/').at(-1).linked_exams, [{ members: [member('AI212'), member('AI225')] }]);
 });
 
-test('a link edit needs a Check before Save, and Review changes lists it in its own group', async t => {
+test('a link edit needs a Check before Save, and the list of unsaved changes has it in its own group', async t => {
   const ui = await loaded(t);
-  ui.$('examSetupDetails').open = true;
+  await openSetup(ui);
   linkRows(ui)[0].querySelector('[data-link-remove]').click();
-  assert.match(ui.$('examCheckStatus').textContent, AR ? /تغييرات لم يتم التحقق منها/ : /Changes not checked/);
+  assert.match(ui.$('examCheckStatus').textContent, AR ? /تغييرات لم تُفحص/ : /Changes not checked/);
   assert.equal(ui.$('saveLoadedBtn').disabled, false);
   assert.equal(ui.$('exportXlsx').getAttribute('href'), null);
-  assert.equal(ui.$('examChangesSummary').textContent, AR ? 'مراجعة التغييرات (1)' : 'Review changes (1)');
-  assert.match(ui.$('examChangeCount').textContent, AR ? /1 تغيير ربط/ : /1 link changes/);
+  assert.equal(ui.$('examTrayTitle').textContent, AR ? 'تغيير واحد لم يُحفظ' : '1 unsaved change');
   const group = ui.$('examChangesContent').querySelector('[data-change-group="links"]');
   assert.ok(group);
   assert.match(group.querySelector('h4').textContent, AR ? /الاختبارات المرتبطة/ : /Linked exams/);
@@ -594,7 +625,7 @@ test('a refused Check names the split link in the builder and at the board', asy
   const banner = ui.$('examEditorRequestError');
   assert.equal(banner.hidden, false);
   assert.match(banner.textContent, AR ? /يجب أن تُعقد المقررات المرتبطة في اليوم والفترة نفسيهما/ : /Linked exam AI212 \+ AI225: Linked courses must sit at the same day and period/);
-  assert.match(ui.$('examCheckStatus').textContent, AR ? /تعذر التحقق/ : /Check failed/);
+  assert.match(ui.$('examCheckStatus').textContent, AR ? /تعذّر الفحص/ : /Check failed/);
   assert.ok(linkRows(ui)[0].classList.contains('et-link-invalid'));
   assert.match(linkRows(ui)[0].querySelector('.et-link-problem').textContent, AR ? /انقلها معاً ثم تحقق مجدداً/ : /Move them together, then check again/);
   assert.equal(banner.querySelector('button').textContent, AR ? 'مراجعة الاختبارات المرتبطة' : 'Review linked exams');
@@ -627,7 +658,7 @@ test('a lock refused for an incomplete saved timetable says Check and Save, neve
   const text = ui.$('examEditorRequestError').textContent;
   assert.ok(text.startsWith(AR
     ? 'لا تتوفر في هذا الجدول المحفوظ قاعات كاملة للاختبارات المقفلة. افحص التغييرات ثم احفظها لإعادة توزيع قاعاته، ثم اقفله.'
-    : 'This saved timetable has no complete rooms for its locked exams. Check changes, then Save Changes, to assign its rooms again. Then lock it.'), text);
+    : 'This saved timetable has no complete rooms for its locked exams. Check changes, then Save changes, to assign its rooms again. Then lock it.'), text);
   // A Build would place every exam of a saved timetable again.
   assert.doesNotMatch(text, AR ? /بناء/ : /[Bb]uild/);
 });
@@ -692,8 +723,8 @@ test('the conflict detail names a linked-exam clash from the server\'s own class
   } });
   const ui = await loaded(t, { run });
   ui.window.document.querySelector('[data-open-drill="conflicts"]').click();
-  const badges = Array.from(ui.$('kpiDrillBody').querySelectorAll('tr td:first-child .badge'), badge => badge.textContent);
-  assert.deepEqual(badges, AR ? ['تعارض اختبار مرتبط', 'طالب'] : ['Linked-exam clash', 'Student']);
+  const kinds = Array.from(ui.$('kpiDrillBody').querySelectorAll('tr td:first-child .pill-status'), pill => pill.textContent);
+  assert.deepEqual(kinds, AR ? ['تعارض اختبار مرتبط', 'طالب'] : ['Linked-exam clash', 'Student']);
   assert.equal(ui.$('kpiDrillNote').hidden, false);
   assert.match(ui.$('kpiDrillNote').textContent, AR ? /لا يفصل «إصلاح بأقل تغيير» المقررات المرتبطة/ : /Fix with fewest moves never separates linked courses/);
 });
@@ -707,7 +738,7 @@ test('the review controller knows a linked partner: it sits with the focused exa
   assert.equal(relationship(a, { ...a }, run.slots, true), 'linked');
   assert.equal(relationship(a, { ...a }, run.slots), 'same-period');
   assert.equal(relationship(a, { day: 'OVERFLOW' }, run.slots, true), 'linked', 'Linked wins over every placement');
-  card(ui, 'AI212').querySelector('[data-exam-related]').click();
+  await showShared(ui, 'AI212');
   const partner = card(ui, 'AI225');
   assert.ok(partner.classList.contains('et-related-match'));
   assert.ok(!partner.classList.contains('et-review-muted'));
@@ -738,7 +769,7 @@ test('the section notice describes the links as they stand: Undo, Redo and a des
   const ui = await loaded(t, { run: savedRun({ placements: { AI212: 0, AI225: 0, 'CS111 (1)': 3, 'CS111 (2)': 3 } }) });
   const notice = ui.$('examLinkNotice');
   const ready = AR ? 'تُعقد المقررات المرتبطة دائماً في اليوم والفترة نفسيهما، وتُنقل وتُثبَّت معاً.' : 'Linked courses always sit at the same day and period, and move and pin together.';
-  ui.$('examSetupDetails').open = true;
+  await openSetup(ui);
   addToLink(ui, 'CS111 (1)');
   addToLink(ui, 'CS111 (2)');
   assert.equal(notice.textContent, AR ? 'انقر «ربط مقررين» لتُختبر هذه المقررات اختباراً واحداً.' : 'Select Link 2 courses to examine these courses as one exam.', 'The hint names the button as it reads');
@@ -774,20 +805,20 @@ test('Shared students follows the links on the board, with no Check between', as
   run.exam_review = { version: 1, enrollment_source: 'scraper_timetable', student_overlaps: [{ course_a: 'AI212', course_b: 'AI225', shared_students: 3 }] };
   const ui = await loaded(t, { run });
   // Linked and sharing students: they sit both papers at once, a clash.
-  card(ui, 'AI212').querySelector('[data-exam-related]').click();
+  await showShared(ui, 'AI212');
   let partner = card(ui, 'AI225');
   assert.ok(partner.classList.contains('et-related-conflict'));
-  assert.equal(partner.querySelector('.et-related-count').textContent, AR ? '3 مشترك · اختبار مرتبط، في الموعد نفسه' : '3 shared · linked exam, same time');
+  assert.equal(partner.querySelector('.et-related-count').textContent, AR ? '3 مشترك، اختبار مرتبط، في الموعد نفسه' : '3 shared, linked exam, same time');
   assert.match(partner.querySelector('.et-review-warning').getAttribute('aria-label'), AR ? /AI212 \(3، مرتبط\)/ : /AI212 \(3, linked\)/);
   // Unlinked: still a clash of shared students, no longer a linked exam.
-  ui.$('examSetupDetails').open = true;
+  await openSetup(ui);
   linkRows(ui)[0].querySelector('[data-link-remove]').click();
   partner = card(ui, 'AI225');
-  assert.equal(partner.querySelector('.et-related-count').textContent, AR ? '3 مشترك · الفترة نفسها' : '3 shared · same period');
+  assert.equal(partner.querySelector('.et-related-count').textContent, AR ? '3 مشترك، الفترة نفسها' : '3 shared, same period');
   assert.doesNotMatch(partner.querySelector('.et-review-warning').getAttribute('aria-label'), AR ? /مرتبط/ : /linked/);
   // Linked now, CS111 (2) sits with CS111 (1) though they share no students.
   link(ui, 'CS111 (1)', 'CS111 (2)');
-  card(ui, 'CS111 (1)').querySelector('[data-exam-related]').click();
+  await showShared(ui, 'CS111 (1)');
   partner = card(ui, 'CS111 (2)');
   assert.ok(partner.classList.contains('et-related-match'));
   assert.ok(!partner.classList.contains('et-review-muted'));
@@ -818,10 +849,10 @@ test('a course in the Overflow slot links at its partner\'s time, never at Overf
   Object.assign(run.schedule.find(entry => entry.course_code === 'CS111 (2)'), { day: 'OVERFLOW', period: '', slot_index: run.slots.length });
   const ui = await loaded(t, { run });
   assert.deepEqual(placement(ui, 'CS111 (2)'), ['OVERFLOW', '']);
-  ui.$('examSetupDetails').open = true;
+  await openSetup(ui);
   link(ui, 'CS111 (1)', 'CS111 (2)');
   const radios = Array.from(ui.$('examLinkOptions').querySelectorAll('input[type="radio"]'));
-  assert.deepEqual(radios.map(radio => radio.closest('label').querySelector('bdi').textContent), ['Mon · 08:00-10:00']);
+  assert.deepEqual(radios.map(radio => radio.closest('label').querySelector('bdi').textContent), [at('Mon', '08:00')]);
   ui.$('confirmExamLink').click();
   assert.deepEqual(placement(ui, 'CS111 (2)'), ['Mon', '08:00-10:00']);
 });

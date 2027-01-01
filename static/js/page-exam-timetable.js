@@ -53,7 +53,7 @@ const T = {
   pinRemove: IS_AR ? 'إلغاء التثبيت' : 'Unpin',
   pinsReady: IS_AR ? 'سيحافظ البناء على المواعيد المثبتة أدناه.' : 'The builder will keep the pinned times below.',
   pinsEmpty: IS_AR ? 'لا توجد مواعيد مثبتة. سيختار النظام المواعيد لجميع المقررات المحددة.' : 'No fixed times yet. The builder will schedule all selected courses.',
-  saveBeforeExport: IS_AR ? 'توجد تغييرات غير محفوظة. احفظ التغييرات أو حسّن الجدول قبل التصدير.' : 'Unsaved changes. Save Changes or Optimize before exporting.',
+  saveBeforeExport: IS_AR ? 'توجد تغييرات غير محفوظة. احفظ التغييرات أو حسّن الجدول قبل التصدير.' : 'Unsaved changes. Save changes or Optimize before exporting.',
   exportReady: IS_AR ? 'تحميل جدول الاختبارات المحفوظ كملف إكسل' : 'Download the saved exam timetable as Excel',
   noHistory:  IS_AR ? 'لا توجد عمليات سابقة.' : 'No previous runs.',
   reqFailed:  IS_AR ? 'فشل الطلب' : 'Request failed',
@@ -74,7 +74,7 @@ const T = {
   deselectOnline: IS_AR ? 'إلغاء تحديد الإلكترونية' : 'Deselect online',
   loadFirst:      IS_AR ? 'يرجى تحميل المقررات أولاً.' : 'Please load courses first.',
   noSelected:     IS_AR ? 'يرجى اختيار مقرر واحد على الأقل.' : 'Please select at least one course.',
-  loadedRunAction: IS_AR ? 'هذا الجدول محفوظ. استخدم «حفظ التغييرات» أو «إصلاح بأقل تغيير» أو «تحسين الجدول الحالي» أو «إضافة مقررات…» لتعديله. أما «تحميل المقررات» فيبدأ جدولاً جديداً.' : 'This timetable is saved. Use Save Changes, Fix with fewest moves, Optimize or Add courses… to change it. Load Courses starts a new timetable.',
+  loadedRunAction: IS_AR ? 'هذا الجدول محفوظ. استخدم «حفظ التغييرات» أو «إصلاح بأقل تغيير» أو «تحسين الجدول الحالي» أو «إضافة مقررات…» لتعديله. أما «تحميل المقررات» فيبدأ جدولاً جديداً.' : 'This timetable is saved. Use Save changes, Fix with fewest moves, Optimize or Add courses… to change it. Load Courses starts a new timetable.',
   savingLoaded:   IS_AR ? 'جارٍ حفظ التغييرات...' : 'Saving loaded-run changes...',
   optimizing:     IS_AR ? 'جارٍ تحسين الجدول المحمّل...' : 'Optimizing from loaded run...',
   optimized:      IS_AR ? 'تم حفظ الجدول المحسّن.' : 'Optimized run saved.',
@@ -465,7 +465,7 @@ function updateDayPreview() {
   const days = generateDayLabels();
   $('dayPreview').innerHTML = days.map(day => `<span>${escapeAttr(day)}</span>`).join('');
   $('etCalendarSummary').textContent = days.length
-    ? (IS_AR ? `${days.length} أيام اختبار · عرض الأيام` : `${days.length} exam days · View days`)
+    ? (IS_AR ? `${days.length} أيام اختبار، عرض الأيام` : `${days.length} exam days, view days`)
     : T.invalidDays;
 }
 
@@ -736,7 +736,7 @@ function renderCourseList(courses, { inTimetable = false } = {}) {
     return `<label class="et-chip et-course-option active" data-search="${escapeAttr(searchable)}">
       <input type="checkbox" value="${escapeAttr(code)}" checked data-online="${c.is_online ? '1' : '0'}" data-source-code="${escapeAttr(sourceCode)}" data-course-name="${escapeAttr(c.course_name || '')}" data-course-identity="${escapeAttr(c.course_identity || '')}">
       <span class="et-course-main"><span class="et-course-code" dir="ltr">${escapeAttr(code)}</span>${online}${inRun}<span class="et-course-name">${escapeAttr(courseDisplayName(c.course_name) || code)}</span></span>
-      <span class="et-course-plans">${escapeAttr(plans.join(' · ') || '—')}</span>
+      <span class="et-course-plans">${escapeAttr(plans.join(', ') || '—')}</span>
       <span class="et-course-level"><span class="et-mobile-label">${IS_AR ? 'الساعات' : 'Credits'} </span>${escapeAttr(c.credit_hours || '—')}</span>
       <span class="et-course-enrollment"><span class="et-mobile-label">${IS_AR ? 'الطلاب' : 'Students'} </span>${escapeAttr(c.enrolled_count ?? 0)}</span>
     </label>`;
@@ -3128,8 +3128,8 @@ function renderDepartmentOptions(data) {
     codes.textContent = (department.programs || []).filter(Boolean).join(', ') || (IS_AR ? 'غير مسجل' : 'Not recorded');
     programs.append((IS_AR ? 'البرامج: ' : 'Programs: '), codes);
     const counts = document.createElement('small');
-    counts.textContent = IS_AR ? `${department.course_count} مقرر · ${department.student_sittings} تسجيل اختبار`
-      : `${department.course_count} courses · ${department.student_sittings} student sittings`;
+    counts.textContent = IS_AR ? `${arabicCount(department.course_count, AR_COURSES_N)}، ${arabicCount(department.student_sittings, AR_SITTINGS_N)}`
+      : `${plural(department.course_count, 'course', 'courses')}, ${plural(department.student_sittings, 'student sitting', 'student sittings')}`;
     text.append(name, programs, counts);
     label.append(checkbox, text);
     $('examDepartmentList').append(label);
@@ -3335,9 +3335,9 @@ function updateBuildSummary() {
   const links = _linkedExams.length;
   $('examBuildSummary').textContent = !_coursesLoaded
     ? (IS_AR ? 'حمّل المقررات للمتابعة.' : 'Load courses to continue.')
-    : (IS_AR ? `${selected} مقرر · ${days} أيام · ${periods} فترات يومياً · ${pins} مثبت`
-      : `${selected} courses · ${days} days · ${periods} periods/day · ${pins} fixed`)
-      + (links ? (IS_AR ? ` · ${links} مرتبط` : ` · ${links} linked`) : '')
+    : (IS_AR ? `${selected} مقرر، ${days} أيام، ${periods} فترات يومياً، ${pins} مثبت`
+      : `${selected} courses, ${days} days, ${periods} periods a day, ${pins} fixed`)
+      + (links ? (IS_AR ? `، ${links} مرتبط` : `, ${links} linked`) : '')
       + (_examLocks.length ? LOCK_TEXT.summary(_examLocks.length) : '');
   scheduleSetupRender();
 }
@@ -3957,7 +3957,10 @@ function drillOpenerTarget() {
 }
 // A control in a closed panel is reached through the panel's own button.
 const drillControlWay = element => element?.closest('details:not([open])')?.querySelector('summary') || element;
-const drillControlShown = element => !element.closest('[hidden], .d-none, details:not([open])');
+const drillControlShown = element => {
+  const folded = element.closest('details:not([open])');
+  return !element.closest('[hidden], .d-none') && (!folded || element === folded.querySelector('summary'));
+};
 
 function closeDrill(restoreFocus = false) {
   const openers = [...document.querySelectorAll('[data-open-drill][aria-expanded="true"]')];
@@ -4033,11 +4036,11 @@ function hasCurrentEvaluation() {
 }
 
 function metricComparison(metric, fresh) {
-  if (needsExamSourceRebuild()) return { text: IS_AR ? 'تقرير سابق — مصدر المقررات يحتاج مراجعة' : 'Previous report — course source needs review', modifier: 'is-stale', compact: '' };
-  if (!fresh) return { text: IS_AR ? 'آخر تحقق — تغييرات لم تُفحص' : 'Last checked — changes pending', modifier: 'is-stale', compact: '' };
+  if (needsExamSourceRebuild()) return { text: IS_AR ? 'تقرير سابق: مصدر المقررات يحتاج مراجعة' : 'An earlier report: the course source needs review', modifier: 'is-stale', compact: '' };
+  if (!fresh) return { text: IS_AR ? 'من آخر فحص، قبل تغييراتك' : 'From the last check, before your changes', modifier: 'is-stale', compact: '' };
   const baseline = _savedResultData?.input_fingerprint;
   const current = _currentResultData?.input_fingerprint;
-  if (!baseline || !current) return { text: IS_AR ? 'تحقق واحفظ لبدء المقارنات' : 'Check and save to start comparisons', modifier: 'is-neutral' };
+  if (!baseline || !current) return { text: IS_AR ? 'افحص واحفظ لبدء المقارنات' : 'Check and save to start comparisons', modifier: 'is-neutral' };
   if (baseline !== current) {
     const text = lockChangesSinceSave().length ? LOCK_TEXT.comparisonPaused : IS_AR ? 'المقارنة متوقفة: تغيّرت بيانات الجدول' : 'Comparison paused: timetable data changed';
     return { text, modifier: 'is-neutral' };
@@ -4049,7 +4052,7 @@ function metricComparison(metric, fresh) {
     // One side never measured this metric (a run saved before it existed).
     const shown = value => (value == null ? '—' : `${value}${suffix}`);
     return {
-      text: IS_AR ? `المحفوظ ${shown(saved)} ← المتحقق ${shown(checked)}` : `Saved ${shown(saved)} → Checked ${shown(checked)}`,
+      text: IS_AR ? `المحفوظ ${shown(saved)} ← المفحوص ${shown(checked)}` : `Saved ${shown(saved)} → Checked ${shown(checked)}`,
       modifier: saved == null && checked == null ? 'is-neutral is-unchanged' : 'is-neutral',
       compact: `${shown(saved)} → ${shown(checked)}`,
     };
@@ -4059,7 +4062,7 @@ function metricComparison(metric, fresh) {
   const difference = after - before;
   const change = difference ? `${difference > 0 ? '+' : '−'}${Math.abs(difference)}${metric.suffix ? (IS_AR ? ' نقطة' : ' pp') : ''}` : (IS_AR ? 'دون تغيير' : 'unchanged');
   return {
-    text: IS_AR ? `المحفوظ ${before}${suffix} ← المتحقق ${after}${suffix} (${change})` : `Saved ${before}${suffix} → Checked ${after}${suffix} (${change})`,
+    text: IS_AR ? `المحفوظ ${before}${suffix} ← المفحوص ${after}${suffix} (${change})` : `Saved ${before}${suffix} → Checked ${after}${suffix} (${change})`,
     modifier: before === after ? 'is-neutral is-unchanged' : difference && metric.lower ? (difference < 0 ? 'is-better' : 'is-worse') : 'is-neutral',
     compact: `${before}${suffix} → ${after}${suffix}${difference ? ` (${change})` : ''}`,
     // The change alone ("−2"), for the figures of the bar; empty when unchanged.
@@ -4445,13 +4448,13 @@ const MOVE_TEXT = {
     : `Same programme and term on this day as ${codes.join(', ')}`,
   loading: () => IS_AR ? 'جارٍ ترتيب الأوقات الأخرى لهذا الاختبار…' : 'Ranking the other times for this exam…',
   summary: (better, same, worse) => IS_AR
-    ? `أفضل: ${better} · دون تغيير: ${same} · أسوأ: ${worse}`
-    : `Better: ${better} · No change: ${same} · Worse: ${worse}`,
+    ? `أفضل: ${better}، دون تغيير: ${same}، أسوأ: ${worse}`
+    : `Better: ${better}, no change: ${same}, worse: ${worse}`,
   noneAsGood: () => IS_AR
     ? 'لا يوجد وقت آخر يُبقي الجدول بالجودة نفسها. الأوقات أدناه مرتبة من الأقل ضرراً.'
     : 'No other time keeps the timetable as good as it is now. The times below are ranked from the least harm.',
   noOther: () => IS_AR ? 'لا يوجد وقت آخر مفتوح لهذا الاختبار.' : 'There is no other open time for this exam.',
-  worse: count => IS_AR ? `مواعيد تجعل الجدول أسوأ: ${count}` : `${count} that make the timetable worse`,
+  worse: count => IS_AR ? `مواعيد تجعل الجدول أسوأ: ${count}` : `${count} that ${count === 1 ? 'makes' : 'make'} the timetable worse`,
   failed: message => IS_AR ? `تعذّر ترتيب الأوقات الأخرى: ${message}` : `Other times could not be ranked: ${message}`,
   sourceReview: () => IS_AR
     ? 'راجِع مصدر المقررات أولاً، ثم تُرتَّب الأوقات الأخرى.'
@@ -4577,6 +4580,8 @@ $('examReportClose')?.addEventListener('click', () => { clearRepairReport(); foc
 // marked and never selectable; only the new ones can be ticked. The server
 // places them, moving an existing exam only when that is the one way to seat
 // a new one, and saves a new timetable beside this one.
+const AR_COURSES_N = { one: 'مقرر واحد', two: 'مقرران', few: '{n} مقررات', many: '{n} مقرراً', other: '{n} مقرر' };
+const AR_SITTINGS_N = { one: 'تسجيل اختبار واحد', two: 'تسجيلا اختبار', few: '{n} تسجيلات اختبار', many: '{n} تسجيل اختبار', other: '{n} تسجيل اختبار' };
 const AR_COURSES_GEN = { one: 'مقرر واحد', two: 'مقررين', few: '{n} مقررات', many: '{n} مقرراً', other: '{n} مقرر' };
 const AR_ADD_N = { one: 'إضافة مقرر واحد', two: 'إضافة مقررين', few: 'إضافة {n} مقررات', many: 'إضافة {n} مقرراً', other: 'إضافة {n} مقرر' };
 const AR_ADDED_N = { one: 'أُضيف مقرر واحد', two: 'أُضيف مقرران', few: 'أُضيفت {n} مقررات', many: 'أُضيف {n} مقرراً', other: 'أُضيف {n} مقرر' };
@@ -4596,10 +4601,10 @@ const ADD_TEXT = {
     const all = IS_AR ? 'الكل' : 'all';
     const p = programs.length ? programs.join(', ') : all;
     const s = sections.length ? sections.join(', ') : all;
-    return IS_AR ? `البرامج: ${isolateLtr(p)} · الشعب: ${isolateLtr(s)}` : `Programmes: ${p} · Sections: ${s}`;
+    return IS_AR ? `البرامج: ${isolateLtr(p)}؛ الشعب: ${isolateLtr(s)}` : `Programmes: ${p}; sections: ${s}`;
   },
-  inTimetable: where => (IS_AR ? `في الجدول · ${isolateLtr(where)}` : `In timetable · ${where}`),
-  inTimetableOverflow: IS_AR ? `في الجدول · غير موزَّع (${T.overflow})` : `In timetable · not placed (${T.overflow})`,
+  inTimetable: where => (IS_AR ? `في الجدول، ${isolate(where)}` : `In timetable, ${where}`),
+  inTimetableOverflow: IS_AR ? `في الجدول، غير موزَّع (${T.overflow})` : `In timetable, not placed (${T.overflow})`,
   alreadyThere: IS_AR ? 'موجود في هذا الجدول' : 'already in this timetable',
   // "Current" registrations are the running term's. A timetable of another term
   // names its own, and is not told to drop an exam: it may long have been held.
@@ -4611,8 +4616,8 @@ const ADD_TEXT = {
   sameCode: codes => (IS_AR ? `الرمز نفسه لـ${addCodes(codes)} في هذا الجدول` : `Same code as ${codes.join(', ')} in this timetable`),
   rowName: (code, name) => (IS_AR ? `إضافة ${isolateLtr(code)} — ${name}` : `Add ${code} — ${name}`),
   count: (shown, total, chosen) => (IS_AR
-    ? `عرض ${shown} من ${arabicCount(total, AR_COURSES_GEN)} · ${arabicCount(chosen, AR_CHOSEN_N)}`
-    : `Showing ${shown} of ${plural(total, 'course', 'courses')} · ${chosen} chosen to add`),
+    ? `عرض ${shown} من ${arabicCount(total, AR_COURSES_GEN)}، ${arabicCount(chosen, AR_CHOSEN_N)}`
+    : `Showing ${shown} of ${plural(total, 'course', 'courses')}, ${chosen} chosen to add`),
   submit: count => {
     if (!count) return IS_AR ? 'إضافة المقررات' : 'Add courses';
     return IS_AR ? arabicCount(count, AR_ADD_N) : `Add ${plural(count, 'course', 'courses')}`;
@@ -4636,8 +4641,8 @@ const ADD_TEXT = {
   // The reason itself, where the registrar is looking, and where to fix it:
   // the status line that also says it sits in the setup section, behind this list.
   cannotSend: reason => (IS_AR
-    ? `تعذّر إرسال إعدادات الجدول.${reason ? ` ${reason}` : ''} أغلق القائمة وصحّحها في «إعدادات الجدول والمقررات والمواعيد المثبتة».`
-    : `The timetable settings could not be sent.${reason ? ` ${reason}` : ''} Close this list and correct them under Timetable setup, courses and fixed times.`),
+    ? `تعذّر إرسال إعدادات الجدول.${reason ? ` ${reason}` : ''} أغلق القائمة وصحّحها في «الإعداد».`
+    : `The timetable settings could not be sent.${reason ? ` ${reason}` : ''} Close this list and correct them in Setup.`),
   unsaved: IS_AR
     ? 'احفظ تغييراتك، أو افتح الجدول المحفوظ مجدداً من «الجداول المحفوظة» لتجاهلها. تعمل إضافة المقررات على الجدول المحفوظ.'
     : 'Save your changes, or open the saved timetable again from Saved timetables to discard them. Adding courses works on the saved timetable.',
@@ -4657,8 +4662,8 @@ const ADD_TEXT = {
   inBadge: IS_AR ? 'في الجدول' : 'In timetable',
   outBadge: IS_AR ? 'ليس في هذا الجدول' : 'Not in this timetable',
   setupCount: (shown, total, inRun) => (IS_AR
-    ? `عرض ${shown} من ${arabicCount(total, AR_COURSES_GEN)} · ${inRun} في هذا الجدول`
-    : `Showing ${shown} of ${plural(total, 'course', 'courses')} · ${inRun} in this timetable`),
+    ? `عرض ${shown} من ${arabicCount(total, AR_COURSES_GEN)}، ${inRun} في هذا الجدول`
+    : `Showing ${shown} of ${plural(total, 'course', 'courses')}, ${inRun} in this timetable`),
   // The report.
   headline: (placed, requested, moved, proven) => {
     if (!moved) {
@@ -4779,8 +4784,7 @@ function addSearchText(course) {
 
 function addPlacementText(course) {
   if (course.placement?.overflow) return ADD_TEXT.inTimetableOverflow;
-  const place = course.placement || {};
-  return ADD_TEXT.inTimetable([place.day, place.period].filter(Boolean).join(' '));
+  return ADD_TEXT.inTimetable(placeSaid(course.placement?.day || '', course.placement?.period));
 }
 
 let _addDialog = null;   // { runId, opener, data } while the list is open
@@ -4874,7 +4878,7 @@ function renderAddCourses() {
   const addable = courses.filter(course => !course.in_timetable);
   const rows = [...courses, ...missingRows].map(course => {
     const online = course.is_online ? `<span class="et-online-badge">${IS_AR ? 'إلكتروني' : 'Online'}</span>` : '';
-    const plans = escapeAttr((course.programs || []).join(' · ') || '—');
+    const plans = escapeAttr((course.programs || []).join(', ') || '—');
     const students = `<span class="et-course-enrollment"><span class="et-mobile-label">${IS_AR ? 'الطلاب' : 'Students'} </span>${escapeAttr(course.enrolled_count ?? '—')}</span>`;
     if (course.in_timetable) {
       const code = course.timetable_course_code || course.course_code;
@@ -5013,7 +5017,7 @@ async function ensureOutsideCourses() {
     return `<div class="et-course-option et-course-outside-row" role="listitem" data-search="${escapeAttr(addSearchText(course))}" data-online="${course.is_online ? '1' : '0'}">
       <span class="et-add-mark" aria-hidden="true">+</span>
       <span class="et-course-main"><span class="et-course-code" dir="ltr">${escapeAttr(code)}</span>${online}<span class="et-add-badge is-out">${escapeAttr(ADD_TEXT.outBadge)}</span><span class="et-course-name">${escapeAttr(courseDisplayName(course.course_name) || code)}</span></span>
-      <span class="et-course-plans">${escapeAttr((course.programs || []).join(' · ') || '—')}</span>
+      <span class="et-course-plans">${escapeAttr((course.programs || []).join(', ') || '—')}</span>
       <span class="et-course-level"><span class="et-mobile-label">${IS_AR ? 'الساعات' : 'Credits'} </span>${escapeAttr(course.credit_hours || '—')}</span>
       <span class="et-course-enrollment"><span class="et-mobile-label">${IS_AR ? 'الطلاب' : 'Students'} </span>${escapeAttr(course.enrolled_count ?? 0)}</span>
     </div>`;
@@ -5348,12 +5352,12 @@ async function refreshDraftImpact({ force = false, review = false } = {}) {
         if (retryAfter > 0) error.examRetryAfter = retryAfter * 1000;
         throw error;
       }
-      if (data.editor_revision !== revision) throw new Error(IS_AR ? 'استجابة تحقق قديمة. أعد التحقق.' : 'The check response does not match this edit. Check again.');
+      if (data.editor_revision !== revision) throw new Error(IS_AR ? 'نتيجة فحص قديمة. أعد الفحص.' : 'The check response does not match this edit. Check again.');
       const checkedPlacements = new Map((data.schedule || []).map(entry => [entry.course_identity || entry.course_code, entry]));
       if (checkedPlacements.size !== payload.base_schedule.length || payload.base_schedule.some(entry => {
         const checked = checkedPlacements.get(entry.course_identity || entry.course_code);
         return !checked || checked.day !== entry.day || checked.period !== entry.period;
-      })) throw new Error(IS_AR ? 'لا تطابق نتيجة التحقق المواعيد الحالية. أعد المحاولة.' : 'The check result does not match the current placements. Retry.');
+      })) throw new Error(IS_AR ? 'لا تطابق نتيجة الفحص المواعيد الحالية. أعد المحاولة.' : 'The check result does not match the current placements. Retry.');
       const workspaceAnchor = captureExamWorkspaceAnchor();
       clearExamRequestError('check');
       clearExamCourseSourceError();
@@ -5572,15 +5576,16 @@ function examSectionMarkup(section, { showStudents = false, showGender = false }
   const group = Number.isInteger(index) && Number.isInteger(count) && index > 0 && count >= index && count > 1
     ? (IS_AR ? `مجموعة قاعة ${index} من ${count}` : `Room group ${index} of ${count}`) : '';
   const gap = official.trim() && ['missing', 'ambiguous'].includes(section.mapping_status) ? sectionMappingLabel(section.mapping_status) : '';
-  return `<div class="et-section-detail"><strong class="et-official-section"><bdi>${escapeAttr(name)}</bdi></strong>${showGender && section.gender ? `<small>${escapeAttr(studentGroupLabel(section.gender))}</small>` : ''}${group ? `<small class="et-room-group">${escapeAttr(group)}</small>` : ''}${gap ? `<small class="et-section-gap">${escapeAttr(gap)}</small>` : ''}${showStudents ? `<small>${escapeAttr(section.student_count ?? 0)} ${T.students}</small>` : ''}</div>`;
+  return safeHtml`<div class="et-section-detail"><strong class="et-official-section"><bdi>${name}</bdi></strong>${showGender && section.gender ? safeHtml`<small>${studentGroupLabel(section.gender)}</small>` : ''}${
+    group ? safeHtml`<small class="et-room-group">${group}</small>` : ''}${gap ? safeHtml`<small class="et-section-gap">${gap}</small>` : ''}${
+    showStudents ? safeHtml`<small>${section.student_count ?? 0} ${T.students}</small>` : ''}</div>`;
 }
 
 function roomSectionsMarkup(row) {
   if (Array.isArray(row.section_parts) && row.section_parts.length) {
-    return row.section_parts.map(part => examSectionMarkup(part, { showStudents: row.section_parts.length > 1 })).join('');
+    return row.section_parts.map(part => examSectionMarkup(part, { showStudents: row.section_parts.length > 1 }));
   }
-  const group = row.room_group ? `<small class="et-room-group">${IS_AR ? 'مجموعة القاعة: ' : 'Room group: '}<bdi>${escapeAttr(row.room_group)}</bdi></small>` : '';
-  return examSectionMarkup(row) + group;
+  return [examSectionMarkup(row), row.room_group ? safeHtml`<small class="et-room-group">${IS_AR ? 'مجموعة القاعة:' : 'Room group:'} <bdi>${row.room_group}</bdi></small>` : ''];
 }
 
 function updateSectionMappingNotice() {
@@ -5688,16 +5693,17 @@ function slotSaid(value) {
   const label = /^([^:]+):(.+)$/.exec(String(value));
   return label ? placeSaid(label[1], label[2]) : `#${value}`;
 }
-const casePill = (tone, text, extra = '') => `<span class="pill-status${extra}" data-tone="${tone}">${escapeAttr(text)}</span>`;
-const caseHead = cells => `<tr>${cells.map(cell => (Array.isArray(cell) ? `<th class="num">${escapeAttr(cell[0])}</th>` : `<th>${escapeAttr(cell)}</th>`)).join('')}</tr>`;
-const caseWhen = text => `<bdi class="et-case-when">${escapeAttr(text)}</bdi>`;
+const casePill = (tone, text, extra = '') => safeHtml`<span class="pill-status${extra}" data-tone="${tone}">${text}</span>`;
+const caseHead = cells => safeHtml`<tr>${cells.map(cell => (Array.isArray(cell) ? safeHtml`<th class="num">${cell[0]}</th>` : safeHtml`<th>${cell}</th>`))}</tr>`;
+const caseList = items => items.map((item, index) => safeHtml`${index ? (IS_AR ? '، ' : ', ') : ''}${item}`);
+const caseWhen = text => safeHtml`<bdi class="et-case-when">${text}</bdi>`;
 
 const _drillRenderers = {
   'section-mapping'(rows) {
     return {
       title: IS_AR ? 'شعب المقررات التي تحتاج مراجعة' : 'Teaching sections requiring review',
       head: caseHead(IS_AR ? ['المقرر', 'فئة الطلاب', ['الطلاب'], 'المشكلة', 'التفاصيل'] : ['Course', 'Student group', ['Students'], 'Issue', 'Details']),
-      body: rows.map(row => `<tr><td>${drillCourseMarkup(row, { allowMove: false })}</td><td>${escapeAttr(studentGroupLabel(row.gender))}</td><td class="num">${escapeAttr(row.student_count ?? 0)}</td><td>${escapeAttr(sectionMappingLabel(row.mapping_status))}</td><td>${escapeAttr(sectionMappingReason(row.reason))}</td></tr>`).join(''),
+      body: rows.map(row => safeHtml`<tr><td>${drillCourseMarkup(row, { allowMove: false })}</td><td>${studentGroupLabel(row.gender)}</td><td class="num">${row.student_count ?? 0}</td><td>${sectionMappingLabel(row.mapping_status)}</td><td>${sectionMappingReason(row.reason)}</td></tr>`),
       colspan: 5,
     };
   },
@@ -5705,7 +5711,7 @@ const _drillRenderers = {
     return {
       title: IS_AR ? 'مجموعات دون قاعة' : 'Unassigned room groups',
       head: caseHead(IS_AR ? ['المقرر', 'الموعد', 'الشعبة ومجموعة القاعة', 'فئة الطلاب', ['الطلاب']] : ['Course', 'Time', 'Teaching section and room group', 'Student group', ['Students']]),
-      body: rows.map(row => `<tr><td>${rowLockMark(row)}${drillCourseMarkup(row)}</td><td>${caseWhen(placeSaid(row.day || '', row.period))}</td><td>${roomSectionsMarkup(row)}</td><td>${escapeAttr(studentGroupLabel(row.gender))}</td><td class="num">${escapeAttr(row.student_count ?? 0)}</td></tr>`).join(''),
+      body: rows.map(row => safeHtml`<tr><td>${rowLockMark(row)}${drillCourseMarkup(row)}</td><td>${caseWhen(placeSaid(row.day || '', row.period))}</td><td>${roomSectionsMarkup(row)}</td><td>${studentGroupLabel(row.gender)}</td><td class="num">${row.student_count ?? 0}</td></tr>`),
       colspan: 5,
     };
   },
@@ -5713,7 +5719,7 @@ const _drillRenderers = {
     return {
       title: IS_AR ? 'تعارضات حجز القاعات' : 'Room double bookings',
       head: caseHead(IS_AR ? ['القاعة', 'الموعد', 'المقررات'] : ['Room', 'Time', 'Courses']),
-      body: rows.map(row => `<tr><td>${rowLockMark(row, row.courses)}<bdi dir="ltr">${escapeAttr(row.room_code || '')}</bdi></td><td>${caseWhen(slotSaid(row.slot_index))}</td><td>${drillCourseListMarkup(row.courses)}</td></tr>`).join(''),
+      body: rows.map(row => safeHtml`<tr><td>${rowLockMark(row, row.courses)}<bdi dir="ltr">${row.room_code || ''}</bdi></td><td>${caseWhen(slotSaid(row.slot_index))}</td><td>${drillCourseListMarkup(row.courses)}</td></tr>`),
       colspan: 3,
     };
   },
@@ -5733,8 +5739,8 @@ const _drillRenderers = {
           : r.kind === 'linked-same-slot' ? casePill('critical', IS_AR ? 'تعارض اختبار مرتبط' : 'Linked-exam clash', ' et-linked-clash')
             : casePill('critical', IS_AR ? 'طالب' : 'Student');
         const who = isBucket ? `${r.program || ''}${between}${IS_AR ? 'الفصل' : 'Term'} ${r.programme_term ?? ''}` : r.student_id;
-        return `<tr><td>${rowLockMark(r, r.courses)}${kind}</td><td><bdi>${escapeAttr(who)}</bdi></td><td>${caseWhen(isBucket ? daySaid(r.day || '') : slotSaid(r.slot_index))}</td><td>${drillCourseListMarkup(r.courses)}</td></tr>`;
-      }).join(''),
+        return safeHtml`<tr><td>${rowLockMark(r, r.courses)}${kind}</td><td><bdi>${who}</bdi></td><td>${caseWhen(isBucket ? daySaid(r.day || '') : slotSaid(r.slot_index))}</td><td>${drillCourseListMarkup(r.courses)}</td></tr>`;
+      }),
       colspan: 4,
     };
   },
@@ -5742,7 +5748,7 @@ const _drillRenderers = {
     return {
       title: IS_AR ? 'الطلاب فوق الحد اليومي' : 'Students over the daily limit',
       head: caseHead(IS_AR ? ['الطالب', 'اليوم', ['الاختبارات'], 'المقررات'] : ['Student', 'Day', ['Exams'], 'Courses']),
-      body: rows.map(r => `<tr><td><bdi>${escapeAttr(r.student_id)}</bdi></td><td>${caseWhen(daySaid(r.day))}</td><td class="num et-case-count">${escapeAttr(r.count)}</td><td>${drillCourseListMarkup(r.courses)}</td></tr>`).join(''),
+      body: rows.map(r => safeHtml`<tr><td><bdi>${r.student_id}</bdi></td><td>${caseWhen(daySaid(r.day))}</td><td class="num et-case-count">${r.count}</td><td>${drillCourseListMarkup(r.courses)}</td></tr>`),
       colspan: 4,
     };
   },
@@ -5750,16 +5756,16 @@ const _drillRenderers = {
     return {
       title: IS_AR ? 'الطلاب في يوم ثقيل' : 'Students with a heavy day',
       head: caseHead(IS_AR ? ['الطالب', 'اليوم', ['مجموع الساعات'], 'الشدة', 'المقررات'] : ['Student', 'Day', ['Credit hours'], 'Severity', 'Courses']),
-      body: rows.map(r => `<tr><td><bdi>${escapeAttr(r.student_id)}</bdi></td><td>${caseWhen(daySaid(r.day))}</td><td class="num">${escapeAttr(r.total_credits)}</td><td>${r.penalty >= 100
-        ? casePill('critical', IS_AR ? 'حرج' : 'Critical') : casePill('warning', IS_AR ? 'مرتفع' : 'High')}</td><td>${drillCourseListMarkup(r.courses)}</td></tr>`).join(''),
+      body: rows.map(r => safeHtml`<tr><td><bdi>${r.student_id}</bdi></td><td>${caseWhen(daySaid(r.day))}</td><td class="num">${r.total_credits}</td><td>${r.penalty >= 100
+        ? casePill('critical', IS_AR ? 'حرج' : 'Critical') : casePill('warning', IS_AR ? 'مرتفع' : 'High')}</td><td>${drillCourseListMarkup(r.courses)}</td></tr>`),
       colspan: 5,
     };
   },
   // Exam pairs and how many students sit both on that day. Never students.
   // The count comes second so a phone shows it without scrolling past cards.
   'same-day-pairs'(rows) {
-    const examCell = exam => `${drillCourseMarkup(exam?.code || '')}<small class="et-pair-period"><bdi dir="ltr">${escapeAttr(exam?.period || '')}</bdi></small>`;
-    const clash = `<span class="pill-status et-pair-clash" data-tone="critical" title="${escapeAttr(IS_AR ? 'في الفترة نفسها، ومحسوب أيضاً ضمن التعارضات' : 'Same period, also counted under Clashes')}">${IS_AR ? 'تعارض' : 'Clash'}<span class="visually-hidden">${IS_AR ? ': في الفترة نفسها' : ': same period'}</span></span>`;
+    const examCell = exam => safeHtml`${drillCourseMarkup(exam?.code || '')}<small class="et-pair-period"><bdi dir="ltr">${exam?.period || ''}</bdi></small>`;
+    const clash = safeHtml`<span class="pill-status et-pair-clash" data-tone="critical" title="${IS_AR ? 'في الفترة نفسها، ومحسوب أيضاً ضمن التعارضات' : 'Same period, also counted under Clashes'}">${IS_AR ? 'تعارض' : 'Clash'}<span class="visually-hidden">${IS_AR ? ': في الفترة نفسها' : ': same period'}</span></span>`;
     return {
       title: IS_AR ? 'أزواج الاختبارات في اليوم نفسه' : 'Exam pairs on the same day',
       // A student is in every pair they sit on a day, so pairs outnumber the card.
@@ -5769,8 +5775,8 @@ const _drillRenderers = {
       head: caseHead(IS_AR ? ['اليوم', ['طلاب يؤدون الاختبارين'], 'الاختبار الأول', 'الاختبار الثاني'] : ['Day', ['Students sitting both'], 'First exam', 'Second exam']),
       body: rows.map(row => {
         const [first, second] = row.courses || [];
-        return `<tr><td class="et-pair-day">${caseWhen(daySaid(row.day || ''))}</td><td class="num"><strong class="et-pair-count">${escapeAttr(row.student_count ?? 0)}</strong>${row.clash ? ` ${clash}` : ''}</td><td>${examCell(first)}</td><td>${examCell(second)}</td></tr>`;
-      }).join(''),
+        return safeHtml`<tr><td class="et-pair-day">${caseWhen(daySaid(row.day || ''))}</td><td class="num"><strong class="et-pair-count">${row.student_count ?? 0}</strong>${row.clash ? safeHtml` ${clash}` : ''}</td><td>${examCell(first)}</td><td>${examCell(second)}</td></tr>`;
+      }),
       colspan: 4,
       empty: Array.isArray(_drillData['same-day-pairs'])
         ? (IS_AR ? 'لا يوجد طالب لديه أكثر من اختبار في يوم واحد.' : 'No student has more than one exam on a day.')
@@ -5781,7 +5787,7 @@ const _drillRenderers = {
     return {
       title: IS_AR ? 'مقررات صغيرة سُمح بتعارضها' : 'Small courses allowed to clash',
       head: caseHead(IS_AR ? ['المقرر', ['الطلاب'], ['تعارضات أُسقطت'], 'المقررات المتعارضة'] : ['Course', ['Students'], ['Clashes allowed'], 'With these courses']),
-      body: rows.map(r => `<tr><td>${drillCourseMarkup(r.course_code)}</td><td class="num">${escapeAttr(r.total_students)}</td><td class="num">${escapeAttr(r.dropped_edges)}</td><td>${drillCourseListMarkup(r.neighbours)}</td></tr>`).join(''),
+      body: rows.map(r => safeHtml`<tr><td>${drillCourseMarkup(r.course_code)}</td><td class="num">${r.total_students}</td><td class="num">${r.dropped_edges}</td><td>${drillCourseListMarkup(r.neighbours)}</td></tr>`),
       colspan: 4,
     };
   },
@@ -5790,10 +5796,10 @@ const _drillRenderers = {
       title: IS_AR ? 'شعب موزعة على قاعات' : 'Sections split across rooms',
       head: caseHead(IS_AR ? ['المقرر', 'شعبة المقرر', ['الطلاب'], ['أكبر سعة قاعة'], ['مجموعات القاعات'], 'المواعيد', 'القاعات', 'الحالة']
         : ['Course', 'Teaching section', ['Students'], ['Largest room'], ['Room groups'], 'Times', 'Rooms', 'State']),
-      body: rows.map(r => `<tr><td>${rowLockMark(r, [r.course_code])}${drillCourseMarkup(r.course_identity || r.course_code)}</td><td>${examSectionMarkup(r, { showGender: true })}</td><td class="num">${escapeAttr(r.enrolment || 0)}</td><td class="num">${escapeAttr(r.max_room_cap || 0)}</td><td class="num">${escapeAttr(r.sittings || 0)}</td><td>${
-        [...new Set(r.slots || [])].map(slot => caseWhen(slotSaid(slot))).join(IS_AR ? '، ' : ', ')}</td><td>${
-        (r.rooms || []).map(room => `<bdi dir="ltr" class="et-case-room">${escapeAttr(!room || room === 'UNASSIGNED' ? (IS_AR ? 'دون قاعة' : 'Unassigned') : room)}</bdi>`).join(IS_AR ? '، ' : ', ')}</td><td>${
-        r.incomplete ? casePill('warning', IS_AR ? 'غير مكتمل' : 'Incomplete') : casePill('ok', IS_AR ? 'مكتمل' : 'Complete')}</td></tr>`).join(''),
+      body: rows.map(r => safeHtml`<tr><td>${rowLockMark(r, [r.course_code])}${drillCourseMarkup(r.course_identity || r.course_code)}</td><td>${examSectionMarkup(r, { showGender: true })}</td><td class="num">${r.enrolment || 0}</td><td class="num">${r.max_room_cap || 0}</td><td class="num">${r.sittings || 0}</td><td>${
+        caseList([...new Set(r.slots || [])].map(slot => caseWhen(slotSaid(slot))))}</td><td>${
+        caseList((r.rooms || []).map(room => safeHtml`<bdi dir="ltr" class="et-case-room">${!room || room === 'UNASSIGNED' ? (IS_AR ? 'دون قاعة' : 'Unassigned') : room}</bdi>`))}</td><td>${
+        r.incomplete ? casePill('warning', IS_AR ? 'غير مكتمل' : 'Incomplete') : casePill('ok', IS_AR ? 'مكتمل' : 'Complete')}</td></tr>`),
       colspan: 8,
     };
   },
@@ -5806,8 +5812,8 @@ const _drillRenderers = {
       head: caseHead(LOCK_TEXT.drillHead),
       body: rows.map(issue => {
         const kind = LOCK_ISSUE[issue.kind];
-        return `<tr class="et-lock-issue" data-lock-issue="${escapeAttr(issue.kind)}"><td><span class="et-lock-kind">${escapeAttr(kind?.label || String(issue.kind || ''))}</span></td><td>${caseWhen(placeSaid(issue.day || '', issue.period))}</td><td>${escapeAttr(kind ? kind.detail(issue) : '')}</td></tr>`;
-      }).join(''),
+        return safeHtml`<tr class="et-lock-issue" data-lock-issue="${issue.kind}"><td><span class="et-lock-kind">${kind?.label || String(issue.kind || '')}</span></td><td>${caseWhen(placeSaid(issue.day || '', issue.period))}</td><td>${kind ? kind.detail(issue) : ''}</td></tr>`;
+      }),
       colspan: 3,
       empty: Array.isArray(_drillData['exam-locks']) ? LOCK_TEXT.drillEmpty : LOCK_TEXT.barUnchecked,
     };
@@ -5816,7 +5822,7 @@ const _drillRenderers = {
     return {
       title: IS_AR ? 'تعارضات المقررات الصغيرة' : 'Clashes of the small courses',
       head: caseHead(IS_AR ? ['الطالب', 'الموعد', 'المقررات المتعارضة'] : ['Student', 'Time', 'Courses that clash']),
-      body: rows.map(r => `<tr><td><bdi>${escapeAttr(r.student_id)}</bdi></td><td>${caseWhen(slotSaid(r.slot_index))}</td><td>${drillCourseListMarkup(r.courses)}</td></tr>`).join(''),
+      body: rows.map(r => safeHtml`<tr><td><bdi>${r.student_id}</bdi></td><td>${caseWhen(slotSaid(r.slot_index))}</td><td>${drillCourseListMarkup(r.courses)}</td></tr>`),
       colspan: 3,
     };
   },
@@ -5851,10 +5857,10 @@ function openDrill(type, { navigate = false } = {}) {
   $('kpiDrillTitle').textContent = r.title;
   $('kpiDrillNote').textContent = rows.length ? (r.note || '') : '';
   $('kpiDrillNote').hidden = !$('kpiDrillNote').textContent;
-  $('kpiDrillHead').innerHTML = r.head;
-  $('kpiDrillBody').innerHTML = rows.length
+  $('kpiDrillHead').innerHTML = String(r.head);
+  $('kpiDrillBody').innerHTML = String(safeHtml`${rows.length
     ? r.body
-    : `<tr><td colspan="${r.colspan}" class="et-drill-none">${r.empty || (IS_AR ? 'لا توجد بيانات' : 'No records')}</td></tr>`;
+    : safeHtml`<tr><td colspan="${r.colspan}" class="et-drill-none">${r.empty || (IS_AR ? 'لا توجد بيانات' : 'No records')}</td></tr>`}`);
   panel.classList.remove('d-none');
   updateDrillActionAvailability();
   examReview?.refresh();
@@ -6960,7 +6966,7 @@ function createCoursePicker(prefix, onSearch) {
       - Number(compactCode(a.value).startsWith(codeQuery)));
     list.innerHTML = matches.map((option, index) => {
       const course = _courseMetadata[option.value];
-      const plans = course?.programs?.join(' · ') || '';
+      const plans = course?.programs?.join(', ') || '';
       return `<div id="${prefix}CourseOption-${index}" role="option" data-value="${escapeAttr(option.value)}" aria-selected="false" class="et-course-picker-option"><strong dir="ltr">${escapeAttr(option.value)}</strong><span>${escapeAttr(courseDisplayName(course?.course_name) || option.textContent)}</span>${plans ? `<small>${escapeAttr(plans)}</small>` : ''}</div>`;
     }).join('');
     $(`${prefix}CourseEmpty`).hidden = matches.length > 0;
@@ -7222,7 +7228,7 @@ function toggleExamPin(code) {
 $('undoExamBtn')?.addEventListener('click', undoManualEdit);
 $('redoExamBtn')?.addEventListener('click', redoManualEdit);
 document.addEventListener('keydown', event => {
-  if (!event.target.closest?.('#etResults') || event.target.closest('input, textarea, select, [contenteditable="true"]')
+  if (!event.target.closest?.('#etResults, #examRunActions') || event.target.closest('input, textarea, select, [contenteditable="true"]')
       || !(event.ctrlKey || event.metaKey) || event.altKey) return;
   const key = event.key.toLowerCase();
   if (key !== 'z' && key !== 'y') return;
@@ -7983,7 +7989,7 @@ function inspectorPeerMarkup(peer, most) {
   const relation = ['same-period', 'same-day', 'adjacent-day', 'linked'].includes(peer.relation) ? INSPECTOR_TEXT.relation[peer.relation] : '';
   const share = Math.max(4, Math.round((peer.students / most) * 100));
   const label = INSPECTOR_TEXT.peer(course.course_code, name, peer.students, when, relation);
-  return safeHtml`<li><button type="button" class="et-peer is-${peer.relation}" data-inspector-peer="${course.course_code}" aria-label="${label}" title="${label}"><bdi dir="ltr" class="et-peer-code">${course.course_code}</bdi><span class="et-peer-bar" data-share="${share}" aria-hidden="true"></span><span class="et-peer-count">${peer.students.toLocaleString('en-US')}</span><span class="et-peer-when"><bdi>${when}</bdi>${relation && placed ? safeHtml`, <span class="et-peer-relation">${relation}</span>` : ''}</span></button></li>`;
+  return safeHtml`<li><button type="button" class="et-peer is-${peer.relation}" data-inspector-peer="${course.course_code}" aria-label="${label}" title="${label}"><bdi dir="ltr" class="et-peer-code">${course.course_code}</bdi><span class="et-peer-bar" data-share="${share}" aria-hidden="true"></span><span class="et-peer-count">${peer.students.toLocaleString('en-US')}</span><span class="et-peer-when"><bdi>${when}</bdi>${relation && placed ? safeHtml`${IS_AR ? '، ' : ', '}<span class="et-peer-relation">${relation}</span>` : ''}</span></button></li>`;
 }
 const INSPECTOR_PEERS_SHOWN = 5;
 const INSPECTOR_TIMES_SHOWN = 4;
@@ -8276,7 +8282,7 @@ const LOCK_REFUSALS = {
   exam_locks_outside_timetable: ['A locked day or period is not in this timetable any more. Unlock it, or add the day and period back.', 'يوم أو فترة مقفلة لم تعد في هذا الجدول. ألغِ القفل، أو أعد إضافة اليوم والفترة.'],
   exam_locks_repeated: ['This day or period is locked twice.', 'هذا اليوم أو هذه الفترة مقفلة مرتين.'],
   exam_locks_source_required: ['A lock keeps a saved timetable as it is. Load the saved timetable, then lock it.', 'يُبقي القفل الجدول المحفوظ كما هو. حمّل الجدول المحفوظ ثم اقفله.'],
-  exam_locks_source_incomplete: ['This saved timetable has no complete rooms for its locked exams. Check changes, then Save Changes, to assign its rooms again. Then lock it.', 'لا تتوفر في هذا الجدول المحفوظ قاعات كاملة للاختبارات المقفلة. افحص التغييرات ثم احفظها لإعادة توزيع قاعاته، ثم اقفله.'],
+  exam_locks_source_incomplete: ['This saved timetable has no complete rooms for its locked exams. Check changes, then Save changes, to assign its rooms again. Then lock it.', 'لا تتوفر في هذا الجدول المحفوظ قاعات كاملة للاختبارات المقفلة. افحص التغييرات ثم احفظها لإعادة توزيع قاعاته، ثم اقفله.'],
   exam_locks_scope_changed: ['The locked days were saved for other programs or sections. Choose the saved programs and sections, or unlock the days.', 'حُفظت الأيام المقفلة لبرامج أو شعب أخرى. اختر البرامج والشعب المحفوظة، أو ألغِ قفل الأيام.'],
   exam_locks_term_changed: ["These locks are of a saved timetable of another term. Take them out of the new timetable's list; the saved timetable keeps its own.", 'هذه الأقفال لجدول محفوظ من فصل آخر. أزلها من قائمة الجدول الجديد؛ يحتفظ الجدول المحفوظ بأقفاله.'],
   exam_locks_course_not_selected: ['An exam of a locked day or period is not selected for this timetable. Select it again, or unlock it.', 'اختبار في يوم أو فترة مقفلة غير محدد لهذا الجدول. أعد تحديده، أو ألغِ القفل.'],
@@ -8865,32 +8871,32 @@ const LOCK_TEXT = {
     ? `${lockWhereText(day, period)} مقفلة مع يومها. انقر لإلغاء قفل هذه الفترة وحدها؛ تبقى بقية فترات ${lockWhereText(day)} مقفلة.`
     : `${lockWhereText(day, period)} is locked with its day. Press to unlock this period only; the rest of ${lockWhereText(day)} stays locked.`),
   dayLocked: day => (IS_AR ? `${lockWhereText(day)} مقفل` : `${lockWhereText(day)} is locked`),
-  lockedIn: (day, period) => (IS_AR ? `${lockWhereText(day, period)} مقفلة — ألغِ قفلها أولاً.` : `${lockWhereText(day, period)} is locked — unlock it first.`),
+  lockedIn: (day, period) => (IS_AR ? `${lockWhereText(day, period)} مقفلة. ألغِ قفلها أولاً.` : `${lockWhereText(day, period)} is locked. Unlock it first.`),
   lockedOut: (code, day, period) => (IS_AR
-    ? `${lockCode(code)} في فترة مقفلة (${lockWhereText(day, period)}) — ألغِ قفلها أولاً.`
-    : `${code} is in a locked period (${lockWhereText(day, period)}) — unlock it first.`),
+    ? `${lockCode(code)} في فترة مقفلة (${lockWhereText(day, period)}). ألغِ قفلها أولاً.`
+    : `${code} is in a locked period (${lockWhereText(day, period)}). Unlock it first.`),
   unsaved: (day, period) => (IS_AR
     ? `احفظ تغييراتك أولاً: في ${lockWhereText(day, period)} تغييرات لم تُحفظ بعد. احفظ الجدول ثم اقفلها.`
     : `Save your changes first: ${lockWhereText(day, period)} has changes that are not saved yet. Save the timetable, then lock it.`),
   noRooms: IS_AR
     ? 'حُفظ هذا الجدول دون قاعات، والقفل يُبقي القاعات المحفوظة. ستُوزَّع القاعات عند «فحص التغييرات» ثم «حفظ التغييرات»؛ اقفل بعد ذلك.'
-    : 'This timetable was saved without rooms, and a lock keeps the saved rooms. Rooms will be assigned when you Check changes, then Save Changes; lock it after that.',
+    : 'This timetable was saved without rooms, and a lock keeps the saved rooms. Rooms will be assigned when you Check changes, then Save changes; lock it after that.',
   roomsPending: IS_AR
     ? 'ستُوزَّع القاعات عند «فحص التغييرات» ثم «حفظ التغييرات»، ثم يمكنك قفل الأيام والفترات.'
-    : 'Rooms will be assigned when you Check changes, then Save Changes. Lock days and periods after that.',
+    : 'Rooms will be assigned when you Check changes, then Save changes. Lock days and periods after that.',
   unsavedChanges: count => (IS_AR
-    ? `${arabicCount(count, AR_LOCK_CHANGES)} — انقر «فحص التغييرات» ثم «حفظ التغييرات».`
-    : `${lockPlural(count, 'lock change', 'lock changes')} not saved — Check changes, then Save Changes.`),
+    ? `${arabicCount(count, AR_LOCK_CHANGES)}. انقر «فحص التغييرات» ثم «حفظ التغييرات».`
+    : `${lockPlural(count, 'lock change', 'lock changes')} not saved. Check changes, then Save changes.`),
   saveLocksFirst: action => (IS_AR
     ? `تغييرات الأقفال لم تُحفظ بعد. انقر «فحص التغييرات» ثم «حفظ التغييرات»، ثم استخدم «${action}».`
-    : `Lock changes are not saved yet. Check changes, then Save Changes, then use ${action}.`),
+    : `Lock changes are not saved yet. Check changes, then Save changes, then use ${action}.`),
   reviewBeforeSave: IS_AR
     ? 'افحص تغييرات الأقفال قبل الحفظ: انقر «فحص التغييرات» ثم «حفظ التغييرات».'
-    : 'Review the lock changes before saving: Check changes, then Save Changes.',
+    : 'Review the lock changes before saving: Check changes, then Save changes.',
   reviewLabel: IS_AR ? 'تغييرات الأقفال تحتاج فحصاً' : 'Lock changes need a Check',
   reviewBanner: IS_AR
     ? 'تغيّر ما يُبقيه الحفظ. انقر «فحص التغييرات» لمراجعة الفترات المقفلة، ثم «حفظ التغييرات».'
-    : 'Locks change what Save keeps. Click Check changes to review the locked periods, then Save Changes.',
+    : 'Locks change what Save keeps. Click Check changes to review the locked periods, then Save changes.',
   comparisonPaused: IS_AR ? 'المقارنة متوقفة: تغيّرت الأقفال' : 'Comparison paused: locks changed',
   outside: (day, period) => (IS_AR
     ? `${lockWhereText(day, period)} لم يعد ضمن إعدادات الجدول. ألغِ القفل، أو أعد الإعدادات.`
@@ -8929,26 +8935,26 @@ const LOCK_TEXT = {
     : (count ? `${lockPlural(count, 'issue', 'issues')} in locked periods` : 'No issues in locked periods')),
   barUnchecked: IS_AR ? 'افحص التغييرات لمعرفة حال الفترات المقفلة.' : 'Check changes to report on the locked periods.',
   lastChecked: IS_AR ? 'آخر تحقق: ' : 'Last checked: ',
-  drillTitle: IS_AR ? 'الفترات المقفلة' : 'Locked cells',
-  drillNote: IS_AR ? 'مقفل — لم يُنقل؛ ألغِ القفل للإصلاح.' : 'Locked — not moved; unlock to fix.',
+  drillTitle: IS_AR ? 'الفترات المقفلة' : 'Locked periods',
+  drillNote: IS_AR ? 'الاختبار المقفل لا يُنقل. ألغِ القفل للإصلاح.' : 'Locked exams are not moved. Unlock to fix.',
   capacityNote: IS_AR
     ? 'المقاعد المحفوظة تتجاوز سعة الاختبار الحالية: وُزِّعت قاعات هذا الجدول قبل أن تعتمد القاعات سعة الاختبار. تبقى كما حُفظت ما دامت مقفلة.'
     : "Saved seats exceed today's exam capacity: this timetable was roomed before rooms used their exam capacity. They stay as saved while locked.",
   drillEmpty: IS_AR ? 'لا مشكلات في الفترات المقفلة.' : 'No issues in the locked periods.',
   drillHead: IS_AR ? ['المشكلة', 'الموعد', 'التفاصيل'] : ['Issue', 'Time', 'Details'],
-  rowLock: IS_AR ? 'مقفل — لم يُنقل؛ ألغِ القفل للإصلاح' : 'Locked — not moved; unlock to fix',
+  rowLock: IS_AR ? 'مقفل، فلم يُنقل. ألغِ القفل للإصلاح.' : 'Locked, so not moved. Unlock to fix.',
   fixKept: count => (IS_AR
     ? `بقيت الاختبارات في الفترات المقفلة في مواضعها (${arabicCount(count, AR_EXAMS)}).`
     : `${lockPlural(count, 'exam', 'exams')} in locked periods ${count === 1 ? 'was' : 'were'} not moved.`),
   fixLockedRemain: count => (IS_AR
-    ? `${arabicCount(count, AR_REMAINING)} بين اختبارات مقفلة فقط: مقفلة — لم تُنقل؛ ألغِ القفل لإصلاحها.`
-    : `${lockPlural(count, 'rule break is', 'rule breaks are')} among locked exams only: locked — not moved; unlock to fix.`),
+    ? `${arabicCount(count, AR_REMAINING)} بين اختبارات مقفلة فقط، ولم تُنقل. ألغِ القفل لإصلاحها.`
+    : `${lockPlural(count, 'rule break is', 'rule breaks are')} among locked exams only, which were not moved. Unlock to fix.`),
   linkLocked: (code, day, period) => (IS_AR
     ? `${lockCode(code)} في فترة مقفلة (${lockWhereText(day, period)})، فلا يُنقل أي مقرر إليها أو منها لربطه. ألغِ القفل أولاً.`
     : `${code} is in a locked period (${lockWhereText(day, period)}): no course can move into or out of it to link. Unlock it first.`),
   changesGroup: IS_AR ? 'الأيام والفترات المقفلة' : 'Locked days and periods',
   lockedState: locked => (locked ? (IS_AR ? 'مقفل' : 'Locked') : (IS_AR ? 'غير مقفل' : 'Not locked')),
-  summary: count => (IS_AR ? ` · ${count} مقفل` : ` · ${count} locked`),
+  summary: count => (IS_AR ? `، ${count} مقفل` : `, ${count} locked`),
 };
 
 // Each kind the server reports inside a locked cell: its name and its sentence.
@@ -9482,7 +9488,7 @@ function lockIssueRows(issues) {
 function rowLockMark(row, codes = []) {
   const all = Array.isArray(codes) ? codes.map(code => (typeof code === 'string' ? code : code?.course_code || code?.code)).filter(Boolean) : [];
   const locked = row?.locked === true || (_drillLockedCodes.size > 0 && all.length > 0 && all.every(code => _drillLockedCodes.has(code)));
-  return locked ? `<span class="et-row-lock" role="img" aria-label="${escapeAttr(LOCK_TEXT.rowLock)}" title="${escapeAttr(LOCK_TEXT.rowLock)}">${lockIcon(true)}</span>` : '';
+  return locked ? safeHtml`<span class="et-row-lock" role="img" aria-label="${LOCK_TEXT.rowLock}" title="${LOCK_TEXT.rowLock}">${lockIcon(true)}</span>` : '';
 }
 
 $('examLockRows')?.addEventListener('click', event => {
@@ -9759,17 +9765,16 @@ function restoreHistoryFocus(kept) {
 }
 
 function renderHistoryPagination(pages) {
-  const wrap = $('historyPages');
-  let html = `<button type="button" class="pg-btn" data-history-page="${_historyPage-1}" data-history-nav="prev" aria-label="${IS_AR ? 'الصفحة السابقة' : 'Previous page'}" ${_historyPage<=1?'disabled':''}>‹</button>`;
+  const turn = (way, page, off, label) => safeHtml`<button type="button" class="pg-btn" data-history-page="${page}" data-history-nav="${way}" aria-label="${label}"${off ? ' disabled' : ''}>${uiIcon(way === 'prev' ? 'chevron-back' : 'chevron-forward', 15)}</button>`;
+  const numbers = [];
   for (let i = 1; i <= pages; i++) {
     if (pages > 7 && i > 2 && i < pages - 1 && Math.abs(i - _historyPage) > 1) {
-      if (i === 3 || i === pages - 2) html += '<span class="et-pagination-ellipsis">…</span>';
+      if (i === 3 || i === pages - 2) numbers.push(safeHtml`<span class="et-pagination-ellipsis">…</span>`);
       continue;
     }
-    html += `<button type="button" class="pg-btn ${i===_historyPage?'active':''}" data-history-page="${i}" aria-label="${IS_AR ? 'صفحة' : 'Page'} ${i}"${i === _historyPage ? ' aria-current="page"' : ''}>${i}</button>`;
+    numbers.push(safeHtml`<button type="button" class="pg-btn${i === _historyPage ? ' active' : ''}" data-history-page="${i}" aria-label="${IS_AR ? 'صفحة' : 'Page'} ${i}" aria-current="${i === _historyPage ? 'page' : 'false'}">${i}</button>`);
   }
-  html += `<button type="button" class="pg-btn" data-history-page="${_historyPage+1}" data-history-nav="next" aria-label="${IS_AR ? 'الصفحة التالية' : 'Next page'}" ${_historyPage>=pages?'disabled':''}>›</button>`;
-  wrap.innerHTML = html;
+  $('historyPages').innerHTML = String(safeHtml`${turn('prev', _historyPage - 1, _historyPage <= 1, IS_AR ? 'الصفحة السابقة' : 'Previous page')}${numbers}${turn('next', _historyPage + 1, _historyPage >= pages, IS_AR ? 'الصفحة التالية' : 'Next page')}`);
 }
 
 $('historyPages').addEventListener('click', event => {

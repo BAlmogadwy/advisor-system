@@ -244,7 +244,7 @@
               ? text(' shared', ' مشترك') + (relation ? text(', ', '، ') + relation : '')
               : relation));
             badge.title = count
-              ? text(`${count} students take both ${source.course_code} and ${course.course_code}.`, `${count} طلاب مسجلون في ${source.course_code} و${course.course_code}.`)
+              ? text(`${count} students take both ${source.course_code} and ${course.course_code}.`, `الطلاب المسجلون في ${source.course_code} و${course.course_code} معاً: ${count}.`)
               : text(`${course.course_code} is linked with ${source.course_code}: one exam, one time.`, `${course.course_code} مرتبط بـ${source.course_code}: اختبار واحد في موعد واحد.`);
             fragments.push(badge);
             // Students in two linked courses sit both papers at once: a clash.

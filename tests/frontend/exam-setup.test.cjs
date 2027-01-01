@@ -22,7 +22,7 @@ const language = process.env.EXAM_TEST_LANGUAGE;
 const AR = language === 'ar';
 const read = name => fs.readFileSync(path.join(__dirname, '../../static/js', name), 'utf8');
 // In the page's order: base.html's shared scripts and menus, then the page's own.
-const SOURCES = ['shared-utils.js', 'ux-controls.js', 'exam-review.js'].map(name => [name, read(name)]);
+const SOURCES = ['shared-utils.js', 'icons.js', 'ux-controls.js', 'exam-review.js'].map(name => [name, read(name)]);
 const PAGE = read('page-exam-timetable.js');
 const EXPORTER = read('exam-student-export.js');
 const settle = () => new Promise(resolve => setImmediate(resolve));
@@ -332,7 +332,7 @@ const TEXT = {
     : 'The locked days were saved for other programs or sections. Choose the saved programs and sections, or unlock the days.',
   savedNote: AR
     ? 'هذا الجدول محفوظ. استخدم «حفظ التغييرات» أو «إصلاح بأقل تغيير» أو «تحسين الجدول الحالي» أو «إضافة مقررات…» لتعديله. أما «تحميل المقررات» فيبدأ جدولاً جديداً.'
-    : 'This timetable is saved. Use Save Changes, Fix with fewest moves, Optimize or Add courses… to change it. Load Courses starts a new timetable.',
+    : 'This timetable is saved. Use Save changes, Fix with fewest moves, Optimize or Add courses… to change it. Load Courses starts a new timetable.',
 };
 
 // Build, pressed: what it said in the setup's status line. It must refuse

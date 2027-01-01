@@ -16,6 +16,7 @@ const committeeTemplate = fs.readFileSync(process.env.EXAM_TEST_COMMITTEE_HTML, 
 const language = process.env.EXAM_TEST_LANGUAGE;
 const source = fs.readFileSync(path.join(__dirname, '../../static/js/page-exam-timetable.js'), 'utf8');
 const sharedSource = fs.readFileSync(path.join(__dirname, '../../static/js/shared-utils.js'), 'utf8');
+const iconsSource = fs.readFileSync(path.join(__dirname, '../../static/js/icons.js'), 'utf8');
 const dialogSource = fs.readFileSync(path.join(__dirname, '../../static/js/dialog.js'), 'utf8');
 const reviewSource = fs.readFileSync(path.join(__dirname, '../../static/js/exam-review.js'), 'utf8');
 const courses = [
@@ -141,6 +142,7 @@ async function page(t, { history = [], initialCourses = courses, run = null, loa
     return { ok: true, status: 200, json: async () => data };
   };
   vm.runInContext(sharedSource, dom.getInternalVMContext(), { filename: 'shared-utils.js' });
+  vm.runInContext(iconsSource, dom.getInternalVMContext(), { filename: 'icons.js' });
   if (realDialogs) {
     window.requestAnimationFrame = callback => window.setTimeout(callback, 0);
     vm.runInContext(dialogSource, dom.getInternalVMContext(), { filename: 'dialog.js' });
@@ -3169,7 +3171,7 @@ test('a same-day figure the saved run recorded still asks for a Save when Check 
   assert.equal(ui.$('kMultiExamDay').textContent, '3');
   assert.deepEqual(exportRefused(ui), {
     excel: 'true', department: true,
-    notice: language === 'ar' ? 'توجد تغييرات غير محفوظة. احفظ التغييرات أو حسّن الجدول قبل التصدير.' : 'Unsaved changes. Save Changes or Optimize before exporting.',
+    notice: language === 'ar' ? 'توجد تغييرات غير محفوظة. احفظ التغييرات أو حسّن الجدول قبل التصدير.' : 'Unsaved changes. Save changes or Optimize before exporting.',
   });
 });
 

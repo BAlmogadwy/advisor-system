@@ -22,6 +22,7 @@ const say = (en, ar) => (AR ? ar : en);
 const read = name => fs.readFileSync(path.join(__dirname, '../../static/js', name), 'utf8');
 const SOURCES = [
   ['shared-utils.js', read('shared-utils.js')],
+  ['icons.js', read('icons.js')],
   ['exam-review.js', read('exam-review.js')],
 ];
 const PAGE = read('page-exam-timetable.js');
@@ -297,7 +298,7 @@ const dropExam = (ui, day, period = '08:00-10:00', code = 'CS101') => {
 };
 const scopeCount = (ui, kind) => ui.window.document.querySelector(`[data-scope-count="${kind}"]`).textContent;
 const groupCount = (ui, gender) => ui.window.document.querySelector(`[data-group-count="${gender}"]`).textContent;
-const SAVE_FIRST = say('Unsaved changes. Save Changes or Optimize before exporting.', 'توجد تغييرات غير محفوظة. احفظ التغييرات أو حسّن الجدول قبل التصدير.');
+const SAVE_FIRST = say('Unsaved changes. Save changes or Optimize before exporting.', 'توجد تغييرات غير محفوظة. احفظ التغييرات أو حسّن الجدول قبل التصدير.');
 const PICKERS = { exam: 'MATH101', section_key: 'term-section:1', gender: 'M', slot_index: 0, room_code: 'F-A', day: 'Sun' };
 const DEFAULT_BODY = {
   scope: { kind: 'all' }, programs: [], groups: ['M', 'F'], one_file_per_group: true,

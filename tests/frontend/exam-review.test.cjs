@@ -11,6 +11,7 @@ const template = fs.readFileSync(process.env.EXAM_TEST_HTML, 'utf8');
 const language = process.env.EXAM_TEST_LANGUAGE;
 const script = name => fs.readFileSync(path.join(__dirname, '../../static/js', name), 'utf8');
 const sharedSource = script('shared-utils.js');
+const iconsSource = script('icons.js');
 const reviewSource = script('exam-review.js');
 const pageSource = script('page-exam-timetable.js');
 const settle = () => new Promise(resolve => setImmediate(resolve));
@@ -90,6 +91,7 @@ async function page(t, { run = savedRun(), onRequest = null } = {}) {
     throw new Error(`Unexpected HTTP request: ${url}`);
   };
   vm.runInContext(sharedSource, dom.getInternalVMContext(), { filename: 'shared-utils.js' });
+  vm.runInContext(iconsSource, dom.getInternalVMContext(), { filename: 'icons.js' });
   vm.runInContext(reviewSource, dom.getInternalVMContext(), { filename: 'exam-review.js' });
   let reviewController;
   const createController = window.ExamReview.createController;
@@ -100,13 +102,8 @@ async function page(t, { run = savedRun(), onRequest = null } = {}) {
   vm.runInContext(`const LANGUAGE_CODE = ${JSON.stringify(language)};\n${pageSource}`, dom.getInternalVMContext(), { filename: 'page-exam-timetable.js' });
   const $ = id => window.document.getElementById(id);
   const emit = (element, type) => element.dispatchEvent(new window.Event(type, { bubbles: true }));
-  // Colour by is a radio group (stage 4): choosing is checking its radio.
-  const select = (id, value) => {
-    const radio = $(id).matches('[role="radiogroup"]') ? $(id).querySelector(`input[value="${value}"]`) : null;
-    if (radio) { radio.checked = true; emit(radio, 'change'); return; }
-    $(id).value = value; emit($(id), 'change');
-  };
-  const reviewMode = () => $('examReviewMode').querySelector('input:checked')?.value;
+  const select = (id, value) => { $(id).value = value; assert.equal($(id).value, value, `${id} offers ${value}`); emit($(id), 'change'); };
+  const reviewMode = () => $('examReviewMode').value;
   const input = (id, value) => { $(id).value = value; emit($(id), 'input'); };
   const chip = code => Array.from($('schedGrid').querySelectorAll('.et-course')).find(item => item.dataset.course === code);
   const key = (element, value) => element.dispatchEvent(new window.KeyboardEvent('keydown', { key: value, bubbles: true, cancelable: true }));
@@ -119,7 +116,9 @@ async function page(t, { run = savedRun(), onRequest = null } = {}) {
 
 const shown = element => element && !element.hidden && !element.closest('[hidden],.d-none');
 const termButtons = ui => Array.from(ui.$('examTermLegend').querySelectorAll('[data-exam-term]'));
-const posts = ui => ui.requests.filter(request => request.method === 'POST');
+// Opening an exam, or its Move dialog, asks for its other times: that reads the
+// board and changes nothing. Every other request that sends data counts.
+const posts = ui => ui.requests.filter(request => request.method === 'POST' && request.url !== '/ops/exam-timetable/move-options/');
 const placements = ui => Array.from(ui.$('schedGrid').querySelectorAll('.et-course'), chip => [
   chip.dataset.course, chip.closest('td')?.dataset.day, chip.closest('td')?.dataset.period,
 ]);
@@ -130,15 +129,20 @@ const editorState = ui => ({
   exportHref: ui.$('exportXlsx').getAttribute('href'), calculationState: ui.$('etResults').dataset.calculationState,
 });
 
-const relatedButton = (ui, code) => ui.chip(code).querySelector('[data-exam-related]');
+// The card's own button opens the side panel for its exam; coloured by shared
+// students, the board then counts from that exam.
+const openButton = (ui, code) => ui.chip(code).querySelector('[data-exam-details]');
+const openExam = async (ui, code) => { openButton(ui, code).click(); await settle(); };
 const reviewFocus = ui => ui.$('schedGrid').querySelector('.et-related-focus');
 const reviewedCount = (ui, code) => ui.chip(code).querySelector('.et-related-count')?.textContent.trim();
 const focusedCode = ui => reviewFocus(ui)?.dataset.course;
+// An exam dragged to another time.
 const move = (ui, code, day, period = periods[0]) => {
-  ui.chip(code).querySelector('[data-exam-move]').click();
-  ui.select('examMoveDay', day);
-  ui.select('examMovePeriod', period);
-  ui.$('confirmExamMove').click();
+  const cell = Array.from(ui.$('schedGrid').querySelectorAll('td[data-day]')).find(item => item.dataset.day === day && item.dataset.period === period);
+  const drop = new ui.window.Event('drop', { bubbles: true, cancelable: true });
+  Object.defineProperty(drop, 'dataTransfer', { value: { dropEffect: 'none', effectAllowed: 'move', setData() {}, getData: () => code } });
+  cell.dispatchEvent(drop);
+  assert.deepEqual(placements(ui).find(([course]) => course === code), [code, day, period]);
 };
 
 test('term view exposes actual study plans, numbered legend buttons and text badges', async t => {
@@ -182,7 +186,7 @@ test('student review uses exact per-pair counts, including thin courses absent f
   const ui = await page(t);
   const before = editorState(ui), requestCount = posts(ui).length;
   ui.select('examReviewMode', 'students');
-  relatedButton(ui, 'CS111 (1)').click();
+  await openExam(ui, 'CS111 (1)');
   assert.equal(focusedCode(ui), 'CS111 (1)');
   for (const [code, count] of [['CS111 (2)', 8], ['DS113', 8], ['UNI101', 3]]) {
     assert.ok(ui.chip(code).classList.contains('et-related-match'));
@@ -196,23 +200,25 @@ test('student review uses exact per-pair counts, including thin courses absent f
   assert.equal(posts(ui).length, requestCount);
 });
 
-test('related-course activation has its own native accessible button and does not hijack Pin or Move', async t => {
+test('an exam opens from its own named button; the shared students stay its own while others are pinned or it is moved', async t => {
   const ui = await page(t);
   ui.select('examReviewMode', 'students');
-  const button = relatedButton(ui, 'CS111 (2)');
+  const button = openButton(ui, 'CS111 (2)');
   assert.equal(button.tagName, 'BUTTON');
   assert.equal(button.type, 'button');
-  assert.equal(button.dataset.examRelated, courses[1].course_identity);
   assert.ok(button.getAttribute('aria-label').includes(courses[1].course_name));
+  assert.equal(button.getAttribute('aria-expanded'), 'false');
   button.focus();
   assert.equal(ui.window.document.activeElement, button);
-  button.click(); // Native button keyboard activation delegates to this same click handler.
+  await openExam(ui, 'CS111 (2)'); // Native button keyboard activation delegates to this same click handler.
   assert.equal(focusedCode(ui), 'CS111 (2)');
-  assert.equal(ui.window.document.activeElement, button, 'Review paint preserves keyboard focus and card nodes');
-  ui.chip('DS113').querySelector('[data-exam-pin]').click();
+  assert.equal(openButton(ui, 'CS111 (2)'), button, 'Review paint preserves the card nodes');
+  assert.equal(button.getAttribute('aria-expanded'), 'true');
+  assert.ok(ui.$('examInspector').contains(ui.window.document.activeElement), 'The keyboard follows into the panel');
+  ui.chip('DS113').dispatchEvent(new ui.window.MouseEvent('dblclick', { bubbles: true }));
   assert.equal(focusedCode(ui), 'CS111 (2)');
   assert.equal(ui.$('examPinRows').querySelectorAll('tr').length, 1);
-  ui.chip('CYB215').querySelector('[data-exam-move]').click();
+  ui.$('examInspectorMove').click();
   assert.equal(focusedCode(ui), 'CS111 (2)');
   assert.ok(ui.$('examMoveDialog').hasAttribute('open'));
   // The dialog asked for the other times, ranked: let the answer land before the page closes.
@@ -247,13 +253,13 @@ test('review emphasis composes with course search and clearing focus preserves t
   const before = dimmed();
   assert.ok(before.includes('CS111 (1)'));
   ui.select('examReviewMode', 'students');
-  relatedButton(ui, 'CS111 (1)').click();
+  await openExam(ui, 'CS111 (1)');
   assert.deepEqual(dimmed(), before);
   ui.$('examRelatedClear').click();
   assert.equal(focusedCode(ui), undefined);
-  // The keyboard goes back to Colour by: its checked radio (stage 4).
-  assert.equal(ui.window.document.activeElement, ui.$('examReviewMode').querySelector('input[value="students"]'));
-  assert.equal(ui.$('examReviewMode').querySelector('input[value="students"]').checked, true);
+  // The keyboard goes back to Colour by, which keeps its choice.
+  assert.equal(ui.window.document.activeElement, ui.$('examReviewMode'));
+  assert.equal(ui.reviewMode(), 'students');
   assert.equal(ui.$('schedFilter').value, 'CS111 (2)');
   assert.deepEqual(dimmed(), before);
   ui.select('examReviewMode', 'term');
@@ -267,12 +273,11 @@ test('review controls are labeled and neutral mode leaves editing state unchange
   assert.equal(ui.reviewMode(), 'size');
   assert.equal(ui.$('examReviewPlan').value, '');
   assert.equal(ui.$('schedGrid').querySelectorAll('.et-term-badge').length, 0, 'Term badges require an explicit study-plan choice');
-  // Colour by: a radio group named by its label, each radio by its own.
-  assert.equal(ui.$('examReviewMode').getAttribute('role'), 'radiogroup');
-  assert.ok(ui.$(ui.$('examReviewMode').getAttribute('aria-labelledby')).textContent.trim());
-  const radios = Array.from(ui.$('examReviewMode').querySelectorAll('input[type="radio"]'));
-  assert.deepEqual(radios.map(radio => radio.value), ['size', 'term', 'students', 'neutral']);
-  for (const radio of radios) assert.ok(radio.labels.length && radio.labels[0].textContent.trim(), radio.value);
+  // Colour by: one list with a label, each choice in words.
+  assert.equal(ui.$('examReviewMode').tagName, 'SELECT');
+  assert.ok(ui.$('examReviewMode').labels[0].textContent.trim());
+  assert.deepEqual(Array.from(ui.$('examReviewMode').options, option => option.value), ['size', 'term', 'students', 'neutral']);
+  for (const option of ui.$('examReviewMode').options) assert.ok(option.textContent.trim(), option.value);
   assert.ok(ui.$('examReviewPlan').labels.length);
   assert.equal(ui.$('examReviewStatus').getAttribute('role'), 'status');
   ui.select('examReviewMode', 'neutral');
@@ -318,7 +323,7 @@ test('a sole plan is selected automatically without changing saved timetable sta
 test('manual movement marks overlap snapshot stale and updates draft-time relationship without recalculation', async t => {
   const ui = await page(t);
   ui.select('examReviewMode', 'students');
-  relatedButton(ui, 'CS111 (1)').click();
+  await openExam(ui, 'CS111 (1)');
   const originalCount = Number(reviewedCount(ui, 'CS111 (2)').match(/\d+/)[0]);
   move(ui, 'CS111 (2)', 'Sun', periods[0]);
   assert.equal(focusedCode(ui), 'CS111 (1)');
@@ -326,8 +331,8 @@ test('manual movement marks overlap snapshot stale and updates draft-time relati
   assert.ok(ui.chip('CS111 (2)').classList.contains('et-related-conflict'));
   assert.equal(Number(reviewedCount(ui, 'CS111 (2)').match(/\d+/)[0]), originalCount);
   assert.match(ui.$('examReviewStatus').textContent, language === 'ar' ? /آخر|سابق|فحص/ : /last|previous|check/i);
-  // Only the Move dialog's ranked times were asked for: no Check, no recalculation.
-  assert.deepEqual(posts(ui).map(request => request.url), ['/ops/exam-timetable/move-options/']);
+  // No Check, no recalculation.
+  assert.deepEqual(posts(ui), []);
   ui.$('undoExamBtn').click();
   assert.equal(focusedCode(ui), 'CS111 (1)');
   assert.ok(!ui.chip('CS111 (2)').classList.contains('et-related-conflict'));
@@ -340,7 +345,7 @@ test('manual movement marks overlap snapshot stale and updates draft-time relati
 test('Check and Save redraw preserve exact focused identity without restoring a different same-code course', async t => {
   const ui = await page(t);
   ui.select('examReviewMode', 'students');
-  relatedButton(ui, 'CS111 (2)').click();
+  await openExam(ui, 'CS111 (2)');
   move(ui, 'DS113', 'Thu');
   ui.$('checkDraftBtn').click();
   await settle();
@@ -366,7 +371,7 @@ for (const variant of ['missing', 'old-version', 'wrong-source', 'blocked-run'])
     if (variant === 'blocked-run') run.enrollment_source = 'registered';
     const ui = await page(t, { run });
     ui.select('examReviewMode', 'students');
-    relatedButton(ui, 'CS111 (1)').click();
+    await openExam(ui, 'CS111 (1)');
     assert.equal(ui.$('schedGrid').querySelectorAll('.et-related-count').length, 0);
     assert.ok(ui.$('examReviewStatus').textContent.trim());
     assert.match(ui.$('examReviewStatus').textContent, language === 'ar' ? /متاح|بناء|مصدر|فحص/ : /unavailable|rebuild|source|check/i);
@@ -422,7 +427,7 @@ test('program, prefix and multi-code timetable searches remain independent from 
     ]);
     const before = searchState();
     ui.select('examReviewMode', 'students');
-    relatedButton(ui, 'CS111 (1)').click();
+    await openExam(ui, 'CS111 (1)');
     assert.deepEqual(searchState(), before, query);
     ui.select('examReviewMode', 'term');
     ui.select('examReviewPlan', 'AI');
@@ -472,7 +477,7 @@ test('filtered review models preserve measured pairs without mutating the checke
 test('focused-course search visibility status follows the current search rather than its previous value', async t => {
   const ui = await page(t);
   ui.select('examReviewMode', 'students');
-  relatedButton(ui, 'CS111 (1)').click();
+  await openExam(ui, 'CS111 (1)');
   const subdued = language === 'ar' ? /خافت بسبب/ : /subdued by/;
   assert.doesNotMatch(ui.$('examReviewStatus').textContent, subdued);
   ui.input('schedFilter', 'MATH101');
@@ -525,25 +530,27 @@ function assertSize(card, count, band) {
   assert.equal(card.getAttribute('aria-label'), card.title);
   if (band === 'unknown') assert.match(card.title, language === 'ar' ? /غير متاح/ : /unavailable/i);
   else {
-    assert.ok(card.title.includes(`${count} `), `Exact count ${count} is available without a printed count badge`);
-    assert.match(card.title, language === 'ar' ? /آخر تحقق/ : /last checked/i);
+    assert.ok(card.title.endsWith(language === 'ar' ? `عدد الطلاب المسجلين: ${count}` : `, ${count} enrolled student${count === 1 ? '' : 's'}`), card.title);
   }
 }
 
-test('Exam size is the default with an explained legend and no course-card count line', async t => {
+test('Exam size is the default, its legend explained, with the exact count on each card', async t => {
   const ui = await page(t, { run: sizeRun() });
   assert.equal(ui.reviewMode(), 'size');
   assert.ok(shown(ui.$('examSizeLegend')));
   assert.ok(!shown(ui.$('examReviewPlanField')));
   assert.ok(!shown(ui.$('examTermLegend')));
-  assert.deepEqual(Array.from(ui.$('examSizeLegend').querySelectorAll('.et-size-key bdi'), label => label.textContent),
+  assert.deepEqual(Array.from(ui.$('examSizeLegend').querySelectorAll('.et-key bdi'), label => label.textContent),
     ['1–30', '31–60', '61–100', '101–150', '151–200', '201+']);
+  // Of when the counts are is said once, in the words behind the colours.
+  assert.match(ui.$('examReviewHelp').textContent, language === 'ar' ? /آخر فحص/ : /last check/);
   for (const [index, count, band] of [[0, 25, '1-30'], [1, 151, '151-200']]) {
     const card = ui.chip(courses[index].course_code);
     assertSize(card, count, band);
     assert.ok(card.title.includes(courses[index].course_name));
     assert.equal(card.querySelector('.et-review-badges').textContent, '');
-    assert.ok(card.querySelector('.et-course-short-name').textContent.trim().split(/\s+/).length <= 2);
+    assert.equal(card.querySelector('.et-count').textContent, String(count));
+    assert.equal(card.textContent.trim(), `${courses[index].course_code}${count}`, 'The code and its count; the name is in the card\'s own name');
   }
   assert.equal(posts(ui).length, 0);
 });
