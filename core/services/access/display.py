@@ -27,7 +27,12 @@ def home_of(access: Access) -> str:
 
 
 def role_name(role: str, *, arabic: bool = False) -> str:
-    text = ROLE_TEXT[role]
+    """The role in words. One that this version does not know, as after a way back to it, has
+    only the name it is stored by."""
+    text = ROLE_TEXT.get(role)
+    if text is None:
+        stored = role.replace("_", " ")
+        return f"دور من إصدار أحدث: {stored}" if arabic else f"Role of a newer version: {stored}"
     return text.name_ar if arabic else text.name
 
 

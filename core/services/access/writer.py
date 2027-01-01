@@ -236,20 +236,24 @@ def _one_superuser_stays(before: set[int]) -> None:
         raise _last_superuser()
 
 
-def specs_of(user_id: int) -> tuple[RoleSpec, ...]:
-    """The roles this account holds now (an expired one too, until it is ended)."""
+def specs_of(user_id: int, *, every: bool = False) -> tuple[RoleSpec, ...]:
+    """The roles this account holds now (an expired one too, until it is ended).
+
+    Without one that this version does not know, as after a way back to it: that one gives
+    nothing here, and it stays as it is whatever is changed beside it. ``every``: with it, for
+    whoever writes down what an account holds."""
     rows = (
         RoleAssignment.objects.filter(user_id=user_id, ended_at__isnull=True)
         .prefetch_related("areas__department", "areas__programme")
         .order_by("role")
     )
-    return tuple(_spec(row) for row in rows)
+    return tuple(_spec(row) for row in rows if every or row.role in catalogue.BUNDLES)
 
 
-def held_by(user: User) -> tuple[RoleSpec, ...]:
+def held_by(user: User, *, every: bool = False) -> tuple[RoleSpec, ...]:
     """``specs_of``, and the superuser role of an account that Django itself lets do
     everything, whether or not it was given here."""
-    specs = specs_of(user.pk)
+    specs = specs_of(user.pk, every=every)
     if user.is_superuser and all(spec.role != Role.SUPERUSER for spec in specs):
         specs = (*specs, RoleSpec(Role.SUPERUSER.value))
     return specs
@@ -656,7 +660,7 @@ def delete_account(actor: Actor, user_id: int, *, confirmed: bool = False) -> No
         user, _scope = _hold(user_id)
         superusers = permanent_superusers()
         _not_oneself(actor, user_id)
-        roles = held_by(user)
+        roles = held_by(user, every=True)
         if _superuser_part(roles):
             _needs_password(actor, confirmed)
         details = {"username": user.username, "roles": [spec.words() for spec in roles]}

@@ -9,6 +9,7 @@ from io import StringIO
 import pytest
 from django.contrib.auth.models import User
 from django.core.management import CommandError, call_command
+from django.db import connection
 from django.test import Client
 from django.urls import reverse
 
@@ -21,7 +22,7 @@ from core.models import (
     UserScope,
 )
 from core.services.access import writer
-from core.services.access.resolver import today
+from core.services.access.resolver import resolve, today
 from core.services.access.structure import ensure_structure
 from tests.access_kit import college, department, keep_superuser, person, programme, role, student
 
@@ -214,6 +215,65 @@ def test_what_is_about_the_student_services_stands_where_the_site_has_them(
     # What somebody holds can be found and taken back all the same.
     person("member", role("training_committee", department("AIDS")))
     assert offered() == {True}
+
+
+# ── After a way back: a role that this version does not know ─────
+
+NEWER = {"en": "Role of a newer version: some new role", "ar": "دور من إصدار أحدث: some new role"}
+
+
+@pytest.fixture
+def newer() -> User:
+    """Head of CS, with a second role that only a later version knows."""
+    user = person("zainab", role("head", department("CS")), role("vice_dean", college()))
+    rows = RoleAssignment.objects.filter(user=user, role="vice_dean")
+    with connection.cursor() as cursor:  # the rule of this version's own table would refuse it
+        cursor.execute("PRAGMA ignore_check_constraints = ON")
+        try:
+            rows.update(role="some_new_role")
+        finally:
+            cursor.execute("PRAGMA ignore_check_constraints = OFF")
+    return user
+
+
+def still_held(user: User) -> bool:
+    row = RoleAssignment.objects.prefetch_related("areas").get(user=user, role="some_new_role")
+    return row.ended_at is None and [one.kind for one in row.areas.all()] == ["college"]
+
+
+@pytest.mark.parametrize("language", ["en", "ar"])
+def test_a_role_of_a_newer_version_is_shown_and_breaks_no_page(boss, newer, language):
+    listed = f"{reverse('user_management_page')}?q=zainab"
+    page = boss.get(listed, HTTP_ACCEPT_LANGUAGE=language)
+    roles = [one["name"] for one in page.context["people"][0]["roles"]]
+    assert len(roles) == 2 and roles[-1] == NEWER[language]
+    one = boss.get(reverse("person_page", args=[newer.pk]), HTTP_ACCEPT_LANGUAGE=language)
+    assert NEWER[language] in {row["name"] for row in one.context["history"]}
+    for shown in (page, one):
+        assert NEWER[language] in shown.content.decode()
+    assert [spec["role"] for spec in one.context["editor"]["held"]] == ["head"]
+
+
+def test_a_role_of_a_newer_version_gives_nothing_and_stays_whatever_is_saved(boss, newer):
+    assert resolve(newer).roles == ("head",)
+    for roles in ([spec("exam_committee", CS_BOTH)], []):
+        body = {"version": version(newer), "roles": roles}
+        assert post(boss, "person_preview", newer, body).status_code == 200
+        assert post(boss, "person_save", newer, body).json()["ok"] is True
+        assert len(words(newer)) == len(roles)
+        assert still_held(newer)
+    assert resolve(User.objects.get(pk=newer.pk)).roles == ()
+    writer.restore_superuser(newer.pk)
+    assert words(newer) == ["superuser"] and still_held(newer)
+
+
+def test_a_role_of_a_newer_version_is_written_down_on_the_server_and_before_a_deletion(newer):
+    out = StringIO()
+    call_command("access", "who", newer.username, stdout=out)
+    assert out.getvalue() == "zainab: head [CS]; some_new_role [college]\n"
+    writer.delete_account(writer.SERVER, newer.pk)
+    row = AuditLog.objects.get(action="user.delete")
+    assert json.loads(row.details_json)["roles"] == ["head [CS]", "some_new_role [college]"]
 
 
 # ── Giving roles ─────────────────────────────────────────────────
