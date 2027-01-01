@@ -29,7 +29,7 @@
                 <th scope="row" role="rowheader" class="ov-who"><a href="{{ row.url }}"><bdi>{{ row.name|default:row.student_id }}</bdi></a><small>{{ row.student_id }}</small></th>
                 <td role="cell" class="ov-since{% if row.late %} is-late{% endif %}">{{ row.days }}</td>
                 <td role="cell" class="ov-asks">
-                  <span class="ov-say">{% for change in row.changes %}<span class="ov-change{% if change.off %} is-off{% endif %}" data-kind="{{ change.kind }}">{% icon change.icon 14 %}<span class="visually-hidden">{{ change.label }}</span><bdi dir="ltr"><b>{{ change.code }}</b> {{ change.section }}</bdi></span>{% endfor %}{% if row.code %}<bdi dir="ltr"><b>{{ row.code }}</b></bdi> {% endif %}{% if row.says %}<bdi>{{ row.says }}</bdi>{% endif %}{% if row.others %} <span class="db-quiet">{{ row.others }}</span>{% endif %}</span>
+                  {% for change in row.changes %}<span class="ov-change{% if change.off %} is-off{% endif %}" data-kind="{{ change.kind }}">{% icon change.icon 14 %}<span class="visually-hidden">{{ change.label }}</span><bdi dir="ltr"><b>{{ change.code }}</b> {{ change.section }}</bdi></span>{% endfor %}{% if row.code %}<bdi dir="ltr"><b>{{ row.code }}</b></bdi> {% endif %}{% if row.says %}<bdi>{{ row.says }}</bdi>{% endif %}{% if row.others %} <span class="db-quiet">{{ row.others }}</span>{% endif %}
                   <small>{{ row.kind_name }}{% for tag in row.tags %} <span class="pill ov-tag" data-tag="{{ tag.key }}">{{ tag.label }}</span>{% endfor %}</small>
                 </td>
                 <td role="cell" class="ov-check">{% if row.check %}<span class="{% if row.check.state == 'done' %}pill-status pill-g{% elif row.check.state %}pill-status pill-a{% endif %}">{{ row.check.text }}</span>{% endif %}</td>
@@ -38,7 +38,7 @@
             </tbody>
           </table>
           </div>
-          <p class="empty-state ov-clear" id="ovClear" hidden><span class="empty-title">{% if LANGUAGE_CODE == 'ar' %}لا شيء ينتظرك هنا{% else %}Nothing waits for you here{% endif %}</span></p>
+          <p class="empty-state" id="ovClear" hidden><span class="empty-title">{% if LANGUAGE_CODE == 'ar' %}لا شيء ينتظرك هنا{% else %}Nothing waits for you here{% endif %}</span></p>
           {% else %}
           <div class="empty-state"><span class="empty-icon">{% icon "check" 28 %}</span><div class="empty-title">{% if LANGUAGE_CODE == 'ar' %}لا شيء ينتظرك اليوم{% else %}Nothing waits for you today{% endif %}</div></div>
           {% endif %}

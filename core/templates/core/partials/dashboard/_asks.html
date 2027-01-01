@@ -4,13 +4,13 @@
   counted, a course its sections and who asks for them, and the lines under the table name the
   course that needs seats most and the one in which the most students find none.
 {% endcomment %}
-      <section class="ov-ask" id="dccAsks" aria-labelledby="dccAsksTitle">
+      <section id="dccAsks" aria-labelledby="dccAsksTitle">
         <div class="ov-ask-h">
           <h2 id="dccAsksTitle">{{ asks.t.title }}</h2>
           <span class="db-quiet">{{ asks.place }}</span>
           <span class="db-quiet">{{ asks.term }}</span>
           <span class="ov-ask-end">
-            {% if asks.last_day %}<span id="dccAsksDay">{% if LANGUAGE_CODE == 'ar' %}آخر يوم للتسجيل{% else %}Last registration day{% endif %} <b>{{ asks.last_day }}</b></span>{% if can_set_registration_day %}<a class="btn btn-sm" href="{% url 'registration_day' %}">{% if LANGUAGE_CODE == 'ar' %}تغيير{% else %}Change{% endif %}</a>{% endif %}{% endif %}
+            {% if asks.last_day %}<span>{% if LANGUAGE_CODE == 'ar' %}آخر يوم للتسجيل{% else %}Last registration day{% endif %} <b>{{ asks.last_day }}</b></span>{% if can_set_registration_day %}<a class="btn btn-sm" href="{% url 'registration_day' %}">{% if LANGUAGE_CODE == 'ar' %}تغيير{% else %}Change{% endif %}</a>{% endif %}{% endif %}
             <a href="{{ asks.url }}" class="btn btn-sm">{{ asks.t.open_page }}</a>
           </span>
         </div>

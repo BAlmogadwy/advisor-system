@@ -2990,6 +2990,7 @@ html body .ux-dialog-head .btn.btn-icon.btn-neutral:not(:hover) { border-color: 
   .ux-info { inline-size: 44px; block-size: 44px; }
   .side-h > .ux-info { margin-inline-start: -14px; }
   :is(.fig-line, .facts) dt > .ux-info { margin-inline-start: -8px; }
+  .fig-line dt > .ux-info { margin-block: -14px; }
   .ux-info-words { font-size: var(--text-sm); }
 }
 @media print { .ux-info, .ux-info-words { display: none; } }

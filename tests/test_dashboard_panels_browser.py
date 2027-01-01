@@ -247,6 +247,19 @@ class TheFirstPageTests(_Panels):
             self._close()
         self.assertEqual(self.trouble, [])
 
+    def test_the_sign_beside_a_name_moves_no_number_on_a_phone(self):
+        """It is as large as a finger there, and the numbers of a row still stand in line."""
+        for language in LANGUAGES:
+            page = self._page(self.people["head"], language, viewport=PHONE)
+            self._ready(page, "/")
+            expect(page.locator("#overview .fig-line .ux-info")).to_be_visible()
+            tops = page.locator("#overview .fig-line dd").evaluate_all(
+                "all => all.map((one) => Math.round(one.getBoundingClientRect().top))"
+            )
+            self.assertEqual((tops[0], tops[2]), (tops[1], tops[3]), (language, tops))
+            self._close()
+        self.assertEqual(self.trouble, [])
+
     def test_the_way_to_the_content_closes_no_panel(self):
         page = self._page(self.people["head"])
         self._ready(page, "/#prereq")
