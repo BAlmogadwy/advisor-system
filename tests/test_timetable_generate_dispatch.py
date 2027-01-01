@@ -80,6 +80,16 @@ def test_scheduler_total_budget_includes_shared_confirmation(generation_client):
     assert params["seconds"] * params["runs"] + params["confirmation_seconds"] == 90
 
 
+@pytest.mark.django_db
+def test_a_what_if_number_that_is_none_does_not_stop_a_build(generation_client):
+    """A hand-made request: the page sends no such numbers. Each is read as Section Planning
+    reads it, and a wrong one is left out."""
+    http, _, scaffold, _, _ = generation_client
+    typed = {" ai 463": "20", "XYZ999": None, "CS1": ""}
+    assert post(http, course_overrides=typed).status_code == 201
+    assert scaffold.call_args.kwargs["course_overrides"] == {"AI463": 20}
+
+
 @pytest.mark.parametrize(
     "tuning",
     [
