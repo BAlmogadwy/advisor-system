@@ -361,12 +361,6 @@ def _names(student_ids: Sequence[int]) -> dict[int, str]:
     return {student_id: person_name(name) for student_id, name in rows}
 
 
-def _in_two(change: Mapping[str, Any]) -> Row:
-    """A change with its course apart from the sections: "CS323" and "M1 › M3"."""
-    code, _, sections = str(change["text"]).partition(" ")
-    return {**change, "code": code, "sections": sections}
-
-
 def _requests_waiting(user: Any, language: str, now: datetime) -> list[Row]:
     staff = request_staff.staff_of(user)
     if staff is None:
@@ -386,7 +380,7 @@ def _requests_waiting(user: Any, language: str, now: datetime) -> list[Row]:
             url=row["url"],
             name=person_name(row["name"]),
             student_id=row["student_id"],
-            changes=[_in_two(change) for change in row["changes"]],
+            changes=row["changes"],
             check=row["check"],
             tags=row["tags"],
         )
