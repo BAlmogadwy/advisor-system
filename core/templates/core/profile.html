@@ -22,7 +22,7 @@
     <div class="whom">
       <span class="avatar" id="pfAvatar" aria-hidden="true">{% if account_name %}{{ account_name|letter }}{% else %}{{ user.username|slice:":2"|upper }}{% endif %}</span>
       <div>
-        <p class="beside-name">{% if account_name %}<bdi>{{ account_name }}</bdi>{% else %}<bdi id="pfDisplayName">{{ user.username }}</bdi>{% endif %}</p>
+        <p class="beside-name">{% if account_name %}<bdi>{{ account_name }}</bdi>{% else %}{% include "core/partials/username.html" with name=user.username id="pfDisplayName" only %}{% endif %}</p>
         {% if account_name %}<p class="line-of"><bdi dir="ltr">{{ user.username }}</bdi></p>{% endif %}
       </div>
     </div>

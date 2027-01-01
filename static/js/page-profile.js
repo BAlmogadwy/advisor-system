@@ -95,16 +95,13 @@
     const letters = name.slice(0, 2).toUpperCase();
     username.defaultValue = name;
     username.value = name;
-    q('pfDisplayName').textContent = name;
-    q('pfAvatar').textContent = letters;
-    // And in the menu, as it writes a long one: a line may end after one of its signs.
-    const named = document.querySelector('.s-usr .u-nm');
-    const avatar = document.querySelector('.s-usr .avatar');
-    if (avatar) avatar.textContent = letters;
-    if (!named) return;
-    named.replaceChildren(...Array.from(name).flatMap((letter) => (
-      '_.-@'.includes(letter) ? [letter, document.createElement('wbr')] : [letter])));
-    named.normalize();
+    // Here and in the menu. A long one may end its line after one of its signs (username.html).
+    for (const avatar of document.querySelectorAll('#pfAvatar, .s-usr .avatar')) avatar.textContent = letters;
+    for (const named of document.querySelectorAll('#pfDisplayName, .s-usr .u-nm')) {
+      named.replaceChildren(...Array.from(name).flatMap((letter) => (
+        '_.-@'.includes(letter) ? [letter, document.createElement('wbr')] : [letter])));
+      named.normalize();
+    }
   }
 
   nameForm.addEventListener('submit', (event) => {

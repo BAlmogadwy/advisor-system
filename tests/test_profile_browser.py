@@ -99,15 +99,19 @@ class TheProfilePageTests(_People):
         field = page.get_by_label("New username")
         places = page.locator("#pfDisplayName, .s-usr .u-nm")
         letters = page.locator("#pfAvatar, .s-usr .avatar")
+        # Where a long one may go on to a second line: after its point.
+        breaks = page.locator("#pfDisplayName > wbr, .s-usr .u-nm > wbr")
         for name, initials in (("new.name", "NE"), (TWO, "TW")):
             field.fill(name)
             field.press("Enter")
             expect(page.get_by_role("status").filter(has_text="Username updated.")).to_be_visible()
             expect(places).to_have_text([name, name])
             expect(letters).to_have_text([initials, initials])
+            expect(breaks).to_have_count(2)
             self.assertTrue(self._db(lambda n=name: User.objects.filter(username=n).exists()))
         page.reload()
         expect(places).to_have_text([TWO, TWO])
+        expect(breaks).to_have_count(2)
         field.press("Enter")
         expect(page.locator("#pfUsernameCard .pf-message")).to_have_text(
             "The username has not changed."

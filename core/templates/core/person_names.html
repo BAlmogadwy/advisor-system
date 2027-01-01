@@ -22,7 +22,7 @@
     {% if records or username %}
     <dl class="facts">
       {% for one in records %}<div><dt>{{ one.name }}</dt><dd>{% for place in one.places %}{{ place }}{% endfor %}</dd></div>{% endfor %}
-      {% if username %}<div><dt>{% if LANGUAGE_CODE == 'ar' %}حساب{% else %}Account{% endif %}</dt><dd><bdi dir="ltr">{{ username }}</bdi></dd></div>{% endif %}
+      {% if username %}<div><dt>{% if LANGUAGE_CODE == 'ar' %}حساب{% else %}Account{% endif %}</dt><dd>{% include "core/partials/username.html" with name=username only %}</dd></div>{% endif %}
     </dl>
     {% endif %}
     <div class="table-wrap bleed">

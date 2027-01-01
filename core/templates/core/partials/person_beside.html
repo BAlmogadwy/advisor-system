@@ -10,7 +10,7 @@
       <span class="avatar" aria-hidden="true">{% if is_student_account %}{% icon "user" 17 %}{% else %}{{ person_name|default:person.username|letter }}{% endif %}</span>
       <div>
         <h2 class="beside-name"><bdi>{{ person_name|person_name|default:person.username }}</bdi></h2>
-        <p class="line-of">{% if person_name %}<bdi dir="ltr">{{ person.username }}</bdi>{% endif %}{% if is_own_account %}<span>{% if LANGUAGE_CODE == 'ar' %}حسابك{% else %}Your account{% endif %}</span>{% endif %}<a href="{% url 'person_page' person.pk %}">{% if LANGUAGE_CODE == 'ar' %}فتح الصفحة{% else %}Open the page{% endif %}</a></p>
+        <p class="line-of">{% if person_name %}{% include "core/partials/username.html" with name=person.username only %}{% endif %}{% if is_own_account %}<span>{% if LANGUAGE_CODE == 'ar' %}حسابك{% else %}Your account{% endif %}</span>{% endif %}<a href="{% url 'person_page' person.pk %}">{% if LANGUAGE_CODE == 'ar' %}فتح الصفحة{% else %}Open the page{% endif %}</a></p>
       </div>
     </div>
   </div>

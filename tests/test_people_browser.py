@@ -4,7 +4,8 @@ page, and one person's names.
 Nothing is cut, runs off the page or is printed over other text at any width, in English and Arabic
 and in fonts as wide as CI's; on a phone a finger can hit every control, and a whole row leads to its
 account; every text can be read in light and dark; roles are changed beside the list, reviewed and
-saved there; and without scripts the list is still narrowed and read. Everybody here is made up.
+saved there; without scripts the list is still narrowed and read; and on paper nothing is missing.
+Everybody here is made up.
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ from core.services import people_names
 from core.services.access import writer
 from core.services.access.resolver import today
 from tests.access_kit import college, department, keep_superuser, person, programme, role, student
+from tests.test_on_paper_browser import LOST
 from tests.test_people_repair import advisor, entry, students, teacher
 from tests.test_student_planner_browser import SETTLED, WIDE_FONTS
 from tests.test_timetable_request_browser import (
@@ -210,6 +212,25 @@ class ThePeoplePagesTests(_People):
         self.assertEqual(self.trouble, [])
         self.assertEqual(wrong, [], "\n".join(["", *wrong]))
 
+    def test_on_paper_everything_is_there_and_nothing_twice(self) -> None:
+        names = reverse("person_names", args=[self.both.pk])
+        for language in ("en", "ar"):
+            for path in (
+                LIST,
+                f"{LIST}?state=person",
+                self.at[LONG],
+                names,
+                reverse("profile_page"),
+            ):
+                page = self._open(path, language)
+                page.emulate_media(media="print")
+                for width, height in ((718, 400), (1047, 700)):
+                    page.set_viewport_size({"width": width, "height": height})
+                    lost = page.evaluate(LOST)
+                    self.assertEqual(lost, [], f"{language}, {path}, {width} px")
+                self._close()
+        self.assertEqual(self.trouble, [])
+
     def test_every_text_can_be_read_in_light_and_dark(self) -> None:
         for theme in ("light", "dark"):
             page = self._open(theme=theme)
@@ -308,10 +329,14 @@ class TheWorkOnAnAccountTests(_People):
     def test_a_long_username_goes_on_after_one_of_its_own_signs(self) -> None:
         page = self._open(viewport={"width": 1280, "height": 720})
         self._beside(page, LONG)
-        lines = self._row(page, LONG).locator("small bdi").evaluate(LINES)
-        self.assertEqual("".join(lines), LONG)
-        self.assertGreater(len(lines), 1)
-        self.assertLessEqual({line[-1] for line in lines[:-1]}, set("_.-@"), lines)
+        seen = [self._row(page, LONG).locator("small bdi").evaluate(LINES)]
+        page.set_viewport_size({"width": 320, "height": 720})
+        self._go(page, self.at[LONG])
+        seen.append(page.locator(".pp-username bdi").evaluate(LINES))
+        for lines in seen:
+            self.assertEqual("".join(lines), LONG)
+            self.assertGreater(len(lines), 1)
+            self.assertLessEqual({line[-1] for line in lines[:-1]}, set("_.-@"), lines)
 
     def test_an_account_is_turned_off_and_on_beside_the_list(self) -> None:
         page = self._open(f"{LIST}?q=two")
