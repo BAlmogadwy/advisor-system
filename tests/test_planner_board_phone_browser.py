@@ -13,6 +13,26 @@ from tests.test_planner_board_picker_browser import CATALOG
 SIZES = (390, 360)
 PAGE_OVERFLOW = "() => document.documentElement.scrollWidth - document.documentElement.clientWidth"
 SCROLL_TO_END = "() => { const m = document.querySelector('main'); m.scrollTo(0, m.scrollHeight); }"
+# What is not the foot's own and stands over it, wherever the page is scrolled to.
+OVER_THE_FOOT = """() => {
+  const main = document.querySelector('main');
+  const ground = [...document.querySelectorAll('#plbBuildWhy, #plbPhoneSum')]
+    .find((n) => n.getClientRects().length && getComputedStyle(n).position === 'fixed');
+  const foot = ground.getBoundingClientRect();
+  const over = new Set();
+  for (let y = 0; y <= main.scrollHeight - main.clientHeight + 40; y += 40) {
+    main.scrollTop = y;
+    for (let x = 4; x < window.innerWidth; x += 20) {
+      for (const line of [foot.top + 3, foot.top + foot.height / 2, foot.bottom - 3]) {
+        const on = document.elementFromPoint(x, line);
+        if (!on || !on.closest('#plbBuild, #plbBuildWhy, #plbPhoneSum, #plbActs')) {
+          over.add(on ? `${on.tagName.toLowerCase()}#${on.id}.${on.getAttribute('class')}` : 'nothing');
+        }
+      }
+    }
+  }
+  return { over: [...over], far: main.scrollHeight - main.clientHeight, top: Math.round(foot.top) };
+}"""
 
 
 class PlannerBoardPhoneTests(PlannerBoardCase):
@@ -138,6 +158,25 @@ class PlannerBoardPhoneTests(PlannerBoardCase):
         expect(why).to_be_empty()
         expect(page.locator("#plbPhoneSum")).to_have_text("12 of 18 hours")
         expect(page.locator("#plbBuild")).to_be_enabled()
+
+    def test_whatever_passes_under_the_foot_stays_under_it(self) -> None:
+        for width, height in ((390, 640), (320, 568)):
+            for state in ("nothing chosen", "a plan", "built", "out of date"):
+                page, _fake = self._phone(
+                    width, built=state in ("built", "out of date"), plan=state != "nothing chosen"
+                )
+                page.set_viewport_size({"width": width, "height": height})
+                if state == "nothing chosen":
+                    page.click("#plbAvailList .plb-secsbtn[data-code='CS351']")
+                if state == "out of date":
+                    page.click("#plbAvailList .plb-addbtn[data-code='STAT305']")
+                for tab in ("#plbPickTabAvail", "#plbPickTabPlan"):
+                    page.click(tab)
+                    seen = page.evaluate(OVER_THE_FOOT)
+                    where = f"{width}px, {state}, {tab}: {seen}"
+                    self.assertEqual(seen["over"], [], msg=where)
+                    self.assertGreater(seen["far"], 300, msg=where)  # there is much to scroll
+                    self.assertGreater(seen["top"], height - 110, msg=where)
 
     def test_after_a_build_review_takes_the_foot_and_rebuild_the_bar(self) -> None:
         for language in ("en", "ar"):

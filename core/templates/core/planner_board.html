@@ -14,7 +14,7 @@
         <div class="fb-search plb-id">
           <label for="plbStudentId">{% if LANGUAGE_CODE == 'ar' %}الرقم{% else %}ID{% endif %}</label>
           <input id="plbStudentId" type="text" inputmode="numeric" enterkeyhint="go" autocomplete="off" dir="ltr">
-          <button type="submit" id="plbFetch" class="plb-enter" aria-label="{% if LANGUAGE_CODE == 'ar' %}Enter، تحميل الطالب{% else %}Enter, load the student{% endif %}"><bdi dir="ltr">Enter</bdi></button>
+          <button type="submit" id="plbFetch" class="plb-enter" aria-label="{% if LANGUAGE_CODE == 'ar' %}Enter، تحميل الطالب{% else %}Enter, load the student{% endif %}">Enter</button>
         </div>
       </form>{% endblock %}
 {% block page_heading %}<span id="plbWho">{% if LANGUAGE_CODE == 'ar' %}خطة الفصل القادم{% else %}Plan next term{% endif %}</span>{% endblock %}
