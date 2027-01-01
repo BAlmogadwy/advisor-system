@@ -226,10 +226,13 @@ NEWER = {"en": "Role of a newer version: some new role", "ar": "دور من إص
 def newer() -> User:
     """Head of CS, with a second role that only a later version knows."""
     user = person("zainab", role("head", department("CS")), role("vice_dean", college()))
+    rows = RoleAssignment.objects.filter(user=user, role="vice_dean")
     with connection.cursor() as cursor:  # the rule of this version's own table would refuse it
         cursor.execute("PRAGMA ignore_check_constraints = ON")
-        RoleAssignment.objects.filter(user=user, role="vice_dean").update(role="some_new_role")
-        cursor.execute("PRAGMA ignore_check_constraints = OFF")
+        try:
+            rows.update(role="some_new_role")
+        finally:
+            cursor.execute("PRAGMA ignore_check_constraints = OFF")
     return user
 
 
@@ -262,6 +265,15 @@ def test_a_role_of_a_newer_version_gives_nothing_and_stays_whatever_is_saved(bos
     assert resolve(User.objects.get(pk=newer.pk)).roles == ()
     writer.restore_superuser(newer.pk)
     assert words(newer) == ["superuser"] and still_held(newer)
+
+
+def test_a_role_of_a_newer_version_is_written_down_on_the_server_and_before_a_deletion(newer):
+    out = StringIO()
+    call_command("access", "who", newer.username, stdout=out)
+    assert out.getvalue() == "zainab: head [CS]; some_new_role [college]\n"
+    writer.delete_account(writer.SERVER, newer.pk)
+    row = AuditLog.objects.get(action="user.delete")
+    assert json.loads(row.details_json)["roles"] == ["head [CS]", "some_new_role [college]"]
 
 
 # ── Giving roles ─────────────────────────────────────────────────

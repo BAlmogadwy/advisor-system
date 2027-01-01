@@ -91,7 +91,7 @@ class Command(BaseCommand):
         if options["username"]:
             users = users.filter(username=options["username"])
         for user in users:
-            specs = writer.specs_of(user.pk)
+            specs = writer.specs_of(user.pk, every=True)
             if specs or user.is_superuser or options["username"]:
                 held = "; ".join(spec.words() for spec in specs) or "-"
                 emergency = " (emergency superuser)" if user.is_superuser else ""
