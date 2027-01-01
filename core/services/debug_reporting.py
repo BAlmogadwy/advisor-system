@@ -58,14 +58,17 @@ def build_recommendation_debug_report(
     eligibility screen has: relaxed (default) treats currently-studied courses
     as satisfying prerequisites; strict counts only passes. The mode is echoed
     in ``filters.mode`` so every export names the assumption it was built under.
-    ``advisor_id`` keeps the report to one advisor's students, before any limit.
+    ``advisor_id`` keeps the report to one advisor's students, before any limit;
+    ``total_students`` is how many there are without the limit.
     """
     mode = "strict" if strict_passed_only else "relaxed"
-    student_ids = _build_students_query(section, program, join_year_prefixes, advisor_id)[:limit]
+    found = _build_students_query(section, program, join_year_prefixes, advisor_id)
+    student_ids = found[:limit]
 
     if not student_ids:
         return {
             "count": 0,
+            "total_students": len(found),
             "filters": {
                 "section": section,
                 "program": program,
@@ -177,6 +180,7 @@ def build_recommendation_debug_report(
 
     return {
         "count": len(items),
+        "total_students": len(found),
         "filters": {
             "section": section,
             "program": program,

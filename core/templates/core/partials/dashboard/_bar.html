@@ -18,3 +18,22 @@
   </span>
   <button id="spPrintPdf" type="button" class="btn btn-outline-secondary sd-loaded" hidden>{% icon "print" 16 %}<span class="db-word">{% if LANGUAGE_CODE == 'ar' %}طباعة{% else %}Print{% endif %}</span></button>
 </div>
+<div class="db-acts" data-for="batch" hidden>{% include "core/partials/dashboard/_files.html" with files_id="batchFiles" xlsx_id="batchXlsx" csv_id="batchCsv" %}</div>
+<div class="db-acts" data-for="debug" hidden>{% include "core/partials/dashboard/_files.html" with files_id="dbgFiles" xlsx_id="dbgXlsx" csv_id="dbgCsv" %}</div>
+<div class="db-acts" data-for="conflictmatrix" hidden>
+  <a id="cmXlsx" class="btn btn-export" href="#">{% icon "download" 16 %}<span class="db-word">{% if LANGUAGE_CODE == 'ar' %}تصدير XLSX{% else %}Export XLSX{% endif %}</span></a>
+</div>
+<div class="db-acts" data-for="highpriority" hidden>
+  <a id="hpXlsx" class="btn btn-export" href="#">{% icon "download" 16 %}<span class="db-word">{% if LANGUAGE_CODE == 'ar' %}تصدير XLSX{% else %}Export XLSX{% endif %}</span></a>
+</div>
+<div class="db-acts" data-for="prereq" hidden>
+  <form class="page-find" role="search"><label class="fb-search">{% icon "search" 16 %}<span class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}البحث عن مقرر{% else %}Find a course{% endif %}</span><input id="preCourse" type="search" placeholder="{% if LANGUAGE_CODE == 'ar' %}المقرر{% else %}Course{% endif %}" autocomplete="off" spellcheck="false"></label></form>
+  <a id="preXlsx" class="btn btn-export" href="#">{% icon "download" 16 %}<span class="db-word">{% if LANGUAGE_CODE == 'ar' %}تصدير XLSX{% else %}Export XLSX{% endif %}</span></a>
+</div>
+{% if can_db_admin %}<div class="db-acts" data-for="scrape" hidden>
+  <span id="scrapeState" class="pill-status" role="status"></span>
+  <button type="button" id="scrapeRefresh" class="btn btn-icon btn-ghost ph-sign" aria-label="{% if LANGUAGE_CODE == 'ar' %}تحديث الحالة{% else %}Refresh status{% endif %}">{% icon "refresh" 16 %}</button>
+  <button type="submit" id="scrapeStart" form="scForm" class="btn btn-primary ph-sign" disabled>{% icon "play" 16 %}<span>{% if LANGUAGE_CODE == 'ar' %}بدء{% else %}Start{% endif %}</span></button>
+  <button type="button" id="scrapeStop" class="btn btn-outline-danger ph-sign" hidden disabled>{% icon "stop" 16 %}<span>{% if LANGUAGE_CODE == 'ar' %}إيقاف{% else %}Stop{% endif %}</span></button>
+</div>{% endif %}
+<div class="db-acts" data-for="plan" hidden><p class="pq-sum" role="status"></p></div>

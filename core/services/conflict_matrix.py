@@ -24,9 +24,11 @@ def build_conflict_matrix_report(
       - courses: sorted list of course codes
       - matrix: NxN list-of-lists (matrix[i][j] = students sharing both courses)
       - student_count: total students processed
-      - students: list of {student_id, program, recommended_courses}
+      - total_students: how many there are without the limit
+      - students: list of {student_id, recommended_courses}
     """
-    student_ids = _build_students_query(section, program, join_year_prefixes, advisor_id)[:limit]
+    found = _build_students_query(section, program, join_year_prefixes, advisor_id)
+    student_ids = found[:limit]
 
     # Build course→students mapping
     course_to_students: dict[str, set[int]] = {}
@@ -58,6 +60,8 @@ def build_conflict_matrix_report(
         "courses": courses,
         "matrix": matrix,
         "student_count": len(student_ids),
+        "total_students": len(found),
+        "students": student_rows,
         "filters": {
             "section": section,
             "program": program,

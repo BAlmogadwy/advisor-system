@@ -1,37 +1,38 @@
-    <div id="conflictmatrix" class="panel" role="region">
-      <div class="filter-bar fb-fit mb-14">
-        <div class="fb-search"><span class="fb-lbl" aria-hidden="true">{% if LANGUAGE_CODE == 'ar' %}السنة{% else %}Year{% endif %}</span><input id="cmYear" class="fb-w-6ch" value="{{ year }}" placeholder="{% if LANGUAGE_CODE == 'ar' %}السنة{% else %}Year{% endif %}" aria-label="{% if LANGUAGE_CODE == 'ar' %}السنة{% else %}Year{% endif %}"></div>
-        <div class="fb-search"><span class="fb-lbl" aria-hidden="true">{% if LANGUAGE_CODE == 'ar' %}الفصل{% else %}Semester{% endif %}</span><input id="cmSemester" class="fb-w-6ch" value="{{ semester }}" placeholder="{% if LANGUAGE_CODE == 'ar' %}الفصل{% else %}Sem{% endif %}" aria-label="{% if LANGUAGE_CODE == 'ar' %}الفصل{% else %}Semester{% endif %}"></div>
-        <div class="fb-search"><input id="cmSection" class="fb-w-9ch" placeholder="{% if LANGUAGE_CODE == 'ar' %}الشعبة{% else %}Sec{% endif %}" aria-label="{% if LANGUAGE_CODE == 'ar' %}الشعبة{% else %}Section{% endif %}"></div>
-        <div class="fb-search"><input id="cmProgram" class="fb-w-9ch" placeholder="{% if LANGUAGE_CODE == 'ar' %}البرنامج{% else %}Program{% endif %}" aria-label="{% if LANGUAGE_CODE == 'ar' %}البرنامج{% else %}Program{% endif %}"></div>
-        <div class="fb-search"><input id="cmJoin" class="fb-w-12ch" placeholder="{% if LANGUAGE_CODE == 'ar' %}سنوات الالتحاق{% else %}Join yrs{% endif %}" aria-label="{% if LANGUAGE_CODE == 'ar' %}سنوات الالتحاق{% else %}Join years{% endif %}"></div>
-        {# The last field and the button wrap as one, so the button never sits alone on a line. #}
+{% load icons %}
+{% comment %}
+  Which courses are recommended to the same students: every two of them as a cell, and beside them
+  the students of the chosen two. page-dashboard.js asks /report/conflict-matrix/ and draws it. On a
+  phone the list of the pairs stands for the cells.
+{% endcomment %}
+    <div id="conflictmatrix" class="panel app-fill" data-fill="viewport" role="region" aria-labelledby="currentModule">
+      <form class="filter-bar fb-fit" novalidate>
+        {% include "core/partials/dashboard/_term.html" with term_id="cmSemester" year_id="cmYear" %}
+        {% include "core/partials/dashboard/_program.html" with program_id="cmProgram" %}
+        {% include "core/partials/dashboard/_sides.html" with side_id="cmSection" %}
+        {% include "core/partials/dashboard/_joined.html" with join_id="cmJoin" %}
         <div class="fb-tail">
-          <div class="fb-search"><span class="fb-lbl" aria-hidden="true">{% if LANGUAGE_CODE == 'ar' %}الحد{% else %}Limit{% endif %}</span><input id="cmLimit" class="fb-w-6ch" value="80" placeholder="{% if LANGUAGE_CODE == 'ar' %}الحد{% else %}Limit{% endif %}" aria-label="{% if LANGUAGE_CODE == 'ar' %}الحد{% else %}Limit{% endif %}"></div>
-          <div class="fb-actions">
-            <button id="cmRun" class="btn btn-primary">
-              <span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg></span>{% if LANGUAGE_CODE == 'ar' %}تشغيل{% else %}Run{% endif %}
-            </button>
+          {% include "core/partials/dashboard/_limit.html" with limit_id="cmLimit" limit=80 %}
+          <div class="fb-actions"><button id="cmRun" type="submit" class="btn btn-primary"><span>{% if LANGUAGE_CODE == 'ar' %}تشغيل{% else %}Run{% endif %}</span></button></div>
+        </div>
+      </form>
+      <div class="page-note db-note" data-tone="critical" role="alert" hidden><p class="page-note-words"></p></div>
+      <div class="empty-state db-before"><span class="empty-icon">{% icon "grid" 28 %}</span><p class="empty-title">{% if LANGUAGE_CODE == 'ar' %}اضغط «تشغيل» لعرض المقررات التي يشترك فيها الطلاب أنفسهم{% else %}Press Run to see which courses share students{% endif %}</p></div>
+
+      <div class="work app-fill db-after" hidden>
+        <div class="work-main list-pane">
+          <div class="db-head"><p role="status"><b id="cmCount"></b> <span id="cmOf" class="db-quiet"></span></p>
+            <div class="cx-some cx-key">{% info "cmInfo" %}{% if LANGUAGE_CODE == 'ar' %}المقرران مشتركان في طالب إذا كان كلاهما موصى به له في هذا الفصل. وإذا وُضعا في وقت واحد فلن يستطيع أخذهما معًا.{% else %}Two courses share a student when both are recommended to them for this term. At the same time, the student could take only one of them.{% endif %}{% endinfo %}
+              <span>{% if LANGUAGE_CODE == 'ar' %}طلاب مشتركون{% else %}Students in both{% endif %}</span>
+              <ul><li><i data-step="1"></i><bdi dir="ltr">1–5</bdi></li><li><i data-step="2"></i><bdi dir="ltr">6–10</bdi></li><li><i data-step="3"></i><bdi dir="ltr">11–20</bdi></li><li><i data-step="4"></i><bdi dir="ltr">21–30</bdi></li><li><i data-step="5"></i><bdi dir="ltr">31–45</bdi></li><li><i data-step="6"></i><bdi dir="ltr">46+</bdi></li></ul></div>
           </div>
+          <div class="cx-wrap cx-some"><table id="cmGrid" class="cx-grid" role="grid" aria-label="{% if LANGUAGE_CODE == 'ar' %}الطلاب المشتركون بين كل مقررين{% else %}Students in both of every two courses{% endif %}"></table></div>
+          <div id="cmNone" class="empty-state" hidden><span class="empty-icon">{% icon "grid" 28 %}</span><p class="empty-title"></p></div>
         </div>
-      </div>
-      <div class="d-flex gap-8 mb-14">
-        <div class="fb-spacer"></div>
-        <a id="cmXlsx" class="btn btn-sm btn-export" href="#"><span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></span>XLSX</a>
-      </div>
-      <!-- Meta -->
-      <div id="cmMeta" class="meta-banner meta-info meta-mono mb-14">{% if LANGUAGE_CODE == 'ar' %}لم يتم تحميل مصفوفة التعارض بعد.{% else %}No conflict matrix loaded.{% endif %}</div>
-      <!-- Metrics -->
-      <div id="cmMetrics" class="page-summary d-none mb-16">
-          <span class="ps-item mc-royal"><span class="ps-lbl">{% if LANGUAGE_CODE == 'ar' %}الطلاب{% else %}Students{% endif %}</span><span class="ps-val" id="cmStudentCount">0</span></span>
-          <span class="ps-item mc-teal"><span class="ps-lbl">{% if LANGUAGE_CODE == 'ar' %}المقررات{% else %}Courses{% endif %}</span><span class="ps-val" id="cmCourseCount">0</span></span>
-          <span class="ps-item mc-sky"><span class="ps-lbl">{% if LANGUAGE_CODE == 'ar' %}التعارضات{% else %}Conflicts{% endif %}</span><span class="ps-val" id="cmConflictCount">0</span></span>
-        </div>
-      <!-- Matrix -->
-      <div class="cpanel">
-        <div class="cp-h"><span class="cp-t">{% if LANGUAGE_CODE == 'ar' %}مصفوفة التعارض{% else %}Conflict Matrix{% endif %}</span><span class="cp-live">{% if LANGUAGE_CODE == 'ar' %}خريطة حرارية{% else %}HEATMAP{% endif %}</span></div>
-        <div class="cp-b d-flex justify-content-center" id="cmMatrixWrap" style="padding:16px 0; max-height:70vh; overflow:auto; position:relative">
-          <div class="empty-state"><span class="empty-icon"><span class="i empty-icon-32"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg></span></span><div class="empty-title">{% if LANGUAGE_CODE == 'ar' %}لا توجد بيانات{% else %}No matrix data{% endif %}</div><div class="empty-hint">{% if LANGUAGE_CODE == 'ar' %}حدد الفلاتر واضغط تشغيل{% else %}Set filters and click Run to generate the conflict matrix{% endif %}</div></div>
-        </div>
+        <aside id="cmSide" class="work-side" aria-label="{% if LANGUAGE_CODE == 'ar' %}المقررات المشتركة{% else %}Courses that share students{% endif %}">
+          <section id="cmPair" class="side-sec" tabindex="-1"></section>
+          <section class="side-sec"><h2 class="side-h">{% if LANGUAGE_CODE == 'ar' %}الأكثر اشتراكًا في الطلاب{% else %}Most shared students{% endif %}</h2>
+            <ul id="cmMost" class="cx-pairs"></ul>
+            <button type="button" id="cmAll" class="btn btn-link btn-sm cx-more"></button></section>
+        </aside>
       </div>
     </div>

@@ -61,13 +61,10 @@ SCREENS = {
     "dashboard: student": ("/#student", "#student .sd-ask"),
     "dashboard: batch": ("/#batch", "#batch > .filter-bar"),
     "dashboard: prerequisites": ("/#prereq", "#prereq > .filter-bar"),
-    "dashboard: program plan": ("/#plan", "#plan > .filter-bar"),
-    "dashboard: scrape": ("/#scrape", "#scrape > .filter-bar"),
     "dashboard: debug": ("/#debug", "#debug > .filter-bar"),
     "dashboard: conflict matrix": ("/#conflictmatrix", "#conflictmatrix > .filter-bar"),
     "dashboard: eligibility": ("/#eligibility", "#eligibility > .filter-bar"),
     "dashboard: high priority": ("/#highpriority", "#highpriority > .filter-bar"),
-    "dashboard: advisor admin": ("/#advisoradmin", "#advisoradmin .advisor-block .field-row"),
 }
 # (screen, width) pairs whose bar is folded behind a toggle on first load, so
 # there is no bar to see. None now: the planner's bar (student, year, semester,
@@ -80,7 +77,7 @@ FIT = r"""(sel) => {
   if (!bar) return ['no bar'];
   const R = el => el.getBoundingClientRect();
   const shown = el => { const r = R(el), s = getComputedStyle(el);
-    return r.width > 2 && r.height > 2 && s.visibility !== 'hidden' && s.display !== 'none'; };
+    return r.width > 2 && r.height > 2 && el.checkVisibility() && s.visibility !== 'hidden' && s.display !== 'none'; };
   const name = el => el.id || el.getAttribute('name') || el.getAttribute('for') || el.textContent.trim().slice(0, 20);
   const dir = document.documentElement.dir;
   const bad = [];
@@ -194,7 +191,7 @@ FIT = r"""(sel) => {
 
   // Arabic reads from the right: the bar's first item starts at its right.
   if (dir === 'rtl') {
-    const items = [...bar.children].filter(el => shown(el) && !el.classList.contains('fb-spacer'));
+    const items = [...bar.children].filter(shown);
     if (items.length > 1 && Math.abs(R(items[0]).top - R(items[1]).top) < 8 && R(items[0]).left < R(items[1]).left)
       bad.push('not mirrored');
   }
@@ -222,7 +219,7 @@ RING = r"""(sel) => {
   const out = [];
   for (const el of bar.querySelectorAll('input, select')) {
     const r = el.getBoundingClientRect();
-    if (r.width < 2 || el.disabled || ['checkbox', 'radio', 'hidden', 'file'].includes(el.type)) continue;
+    if (r.width < 2 || el.disabled || !el.checkVisibility() || ['checkbox', 'radio', 'hidden', 'file'].includes(el.type)) continue;
     el.focus({ preventScroll: true });
     const holder = el.closest('.fb-search') || el;
     const bg = behind(holder.parentElement);

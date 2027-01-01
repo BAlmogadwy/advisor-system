@@ -354,7 +354,7 @@ def test_nobody_assigns_students_by_hand(boss, sami):
     assert answer.status_code == 404
     assert Student.objects.get(pk=1).advisor_id == "3"
     page = boss.get(reverse("dashboard")).content.decode()
-    panel = page.split('id="advisoradmin"')[1].split('id="advMeta"')[0]
+    panel = page.split('id="advisoradmin"')[1].split('class="panel')[1]
     fields = set(re.findall(r'<(?:input|textarea|button|select)\b[^>]*\bid="(\w+)"', panel))
     assert fields == {
         *("advId", "advName", "advEmail", "advDept", "advSave"),

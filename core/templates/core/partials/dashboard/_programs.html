@@ -3,7 +3,7 @@
             <h2 class="side-h" id="ovPrograms">{% if LANGUAGE_CODE == 'ar' %}الطلاب حسب البرنامج{% else %}Students by program{% endif %}</h2>
             <ul class="db-bars">
               {% for item in command_center.academic.programs %}
-              <li><bdi dir="ltr">{{ item.program }}</bdi><svg class="db-bar" viewBox="0 0 100 1" preserveAspectRatio="none" aria-hidden="true"><rect width="100" height="1"/><rect class="is-part" width="{{ item.width }}" height="1"/></svg><b>{{ item.count }}</b></li>
+              <li><bdi dir="ltr">{{ item.program }}</bdi>{% include "core/partials/bar_of.html" with share=item.width %}<b>{{ item.count }}</b></li>
               {% empty %}
               <li class="db-none">{% if LANGUAGE_CODE == 'ar' %}لا يوجد طلاب.{% else %}No students.{% endif %}</li>
               {% endfor %}

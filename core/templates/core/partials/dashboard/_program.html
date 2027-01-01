@@ -1,0 +1,7 @@
+{% comment %}
+  The programme a report is about: one of those the reader may see, or all of them at once for
+  who may see them all. Takes program_id, and one_only where it is always about one.
+{% endcomment %}<label class="fb-search"><span class="fb-lbl">{% if LANGUAGE_CODE == 'ar' %}البرنامج{% else %}Program{% endif %}</span><select id="{{ program_id }}">
+  {% if every_program and not one_only %}<option value="">{% if LANGUAGE_CODE == 'ar' %}الكل{% else %}All{% endif %}</option>{% endif %}
+  {% for one in programs %}<option value="{{ one }}">{{ one }}</option>{% endfor %}
+</select></label>

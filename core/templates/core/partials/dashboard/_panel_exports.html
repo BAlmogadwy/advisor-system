@@ -1,21 +1,68 @@
-    <div id="exports" class="panel" role="region">
-      <div class="task-card mb-2">
-        <div class="k">What these exports contain</div>
-        <div class="small text-secondary">Student/aggregate recommendations, student plan matrix, debug diagnostics, eligibility IDs, advisor roster, and high-priority XLSX snapshot based on current filters.</div>
-      </div>
-      <div class="table-wrap">
-        <table class="table table-sm mb-0" id="exportsTable">
-          <thead><tr><th scope="col">{% if LANGUAGE_CODE == 'ar' %}تصدير{% else %}Export{% endif %}</th><th scope="col">Contains</th><th scope="col">Action</th><th scope="col">Copy Link</th></tr></thead>
-          <tbody>
-            <tr><td>Student recommendations CSV</td><td>Single student</td><td><a id="exStudentCsv" class="btn btn-sm btn-export" href="#"><span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></span>{% if LANGUAGE_CODE == 'ar' %}تنزيل{% else %}Download{% endif %}</a></td><td><button class="btn btn-sm btn-export ex-copy" data-link-id="exStudentCsv">Copy</button></td></tr>
-            <tr><td>Aggregate recommendations CSV</td><td>Batch summary</td><td><a id="exAggregateCsv" class="btn btn-sm btn-export" href="#"><span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></span>{% if LANGUAGE_CODE == 'ar' %}تنزيل{% else %}Download{% endif %}</a></td><td><button class="btn btn-sm btn-export ex-copy" data-link-id="exAggregateCsv">Copy</button></td></tr>
-            <tr><td>Student plan matrix CSV</td><td>Single student</td><td><a id="exPlanCsv" class="btn btn-sm btn-export" href="#"><span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></span>{% if LANGUAGE_CODE == 'ar' %}تنزيل{% else %}Download{% endif %}</a></td><td><button class="btn btn-sm btn-export ex-copy" data-link-id="exPlanCsv">Copy</button></td></tr>
-            <tr><td>{% if LANGUAGE_CODE == 'ar' %}CSV تشخيص التوصيات{% else %}Recommendation debug CSV{% endif %}</td><td>Filtered cohort debug</td><td><a id="exDebugCsv" class="btn btn-sm btn-export" href="#"><span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></span>{% if LANGUAGE_CODE == 'ar' %}تنزيل{% else %}Download{% endif %}</a></td><td><button class="btn btn-sm btn-export ex-copy" data-link-id="exDebugCsv">Copy</button></td></tr>
-            <tr><td>Course eligibility CSV</td><td>Eligibility inspector</td><td><a id="exEligibilityCsv" class="btn btn-sm btn-export" href="#"><span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></span>{% if LANGUAGE_CODE == 'ar' %}تنزيل{% else %}Download{% endif %}</a></td><td><button class="btn btn-sm btn-export ex-copy" data-link-id="exEligibilityCsv">Copy</button></td></tr>
-            <tr><td>{% if LANGUAGE_CODE == 'ar' %}طلاب حسب المرشد CSV{% else %}Students by advisor CSV{% endif %}</td><td>{% if LANGUAGE_CODE == 'ar' %}قائمة المرشدين{% else %}Advisor roster{% endif %}</td><td><a id="exAdvisorCsv" class="btn btn-sm btn-export" href="#"><span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></span>{% if LANGUAGE_CODE == 'ar' %}تنزيل{% else %}Download{% endif %}</a></td><td><button class="btn btn-sm btn-export ex-copy" data-link-id="exAdvisorCsv">Copy</button></td></tr>
-            <tr><td>{% if LANGUAGE_CODE == 'ar' %}المقررات عالية الأولوية المفقودة XLSX{% else %}Missing high priority XLSX{% endif %}</td><td>{% if LANGUAGE_CODE == 'ar' %}فاحص الأولوية العالية{% else %}High-priority checker{% endif %}</td><td><a id="exHighPriorityXlsx" class="btn btn-sm btn-export" href="#"><span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></span>{% if LANGUAGE_CODE == 'ar' %}تنزيل{% else %}Download{% endif %}</a></td><td><button class="btn btn-sm btn-export ex-copy" data-link-id="exHighPriorityXlsx">Copy</button></td></tr>
+{% load icons %}
+{% comment %}
+  The file of every report. The bar says whose it is and for which term, the line over the last ones
+  which course and which student; the rest is as it is set in the report, and the row says it.
+  page-dashboard.js makes the links.
+{% endcomment %}
+    <div id="exports" class="panel" role="region" aria-labelledby="currentModule">
+      <form class="filter-bar fb-fit" novalidate>
+        {% include "core/partials/dashboard/_term.html" with term_id="exSemester" year_id="exYear" %}
+        {% include "core/partials/dashboard/_program.html" with program_id="exProgram" %}
+        {% include "core/partials/dashboard/_sides.html" with side_id="exSection" %}
+      </form>
+      <div class="page-note db-note" data-tone="critical" role="alert" hidden><p class="page-note-words"></p></div>
+      <div class="table-wrap bleed db-list">
+        <table class="table dx-table" role="table">
+          <thead role="rowgroup"><tr role="row">
+            <th role="columnheader" scope="col" class="dx-name">{% if LANGUAGE_CODE == 'ar' %}تصدير{% else %}Export{% endif %}</th>
+            <th role="columnheader" scope="col">{% if LANGUAGE_CODE == 'ar' %}المحتوى{% else %}Contains{% endif %}</th>
+            <th role="columnheader" scope="col" class="dx-as">{% if LANGUAGE_CODE == 'ar' %}الصيغة{% else %}Format{% endif %}</th>
+            <th role="columnheader" scope="col" class="dx-do"><span class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}الملف{% else %}File{% endif %}</span></th>
+          </tr></thead>
+          <tbody role="rowgroup">
+            <tr role="row">
+              <th role="rowheader" scope="row" class="is-main">{% if LANGUAGE_CODE == 'ar' %}الاقتراحات المجمّعة{% else %}Batch recommendations{% endif %}</th>
+              <td role="cell" class="dx-what"><div><span>{% if LANGUAGE_CODE == 'ar' %}المقررات الموصى بها وعدد الطلاب لكل منها{% else %}Recommended courses, with student counts{% endif %}</span><span class="dx-how"></span></div></td>
+              {% include "core/partials/dashboard/_take.html" with link_id="exAggregateCsv" as_id="exAggregateAs" %}
+            </tr>
+            <tr role="row">
+              <th role="rowheader" scope="row" class="is-main">{% if LANGUAGE_CODE == 'ar' %}تشخيص التوصيات{% else %}Recommendation debug{% endif %}</th>
+              <td role="cell" class="dx-what"><div><span>{% if LANGUAGE_CODE == 'ar' %}مقررات كل طالب ومتطلباتها السابقة{% else %}Each student's courses, with their prerequisites{% endif %}</span><span class="dx-how"></span></div></td>
+              {% include "core/partials/dashboard/_take.html" with link_id="exDebugCsv" as_id="exDebugAs" %}
+            </tr>
+            <tr role="row">
+              <th role="rowheader" scope="row" class="is-main">{% if LANGUAGE_CODE == 'ar' %}المقررات عالية الأولوية المفقودة{% else %}Missing high priority{% endif %}</th>
+              <td role="cell" class="dx-what"><div><span>{% if LANGUAGE_CODE == 'ar' %}المقررات التي تؤخر الطلاب{% else %}Courses that hold students back{% endif %}</span><span class="dx-how"></span></div></td>
+              {% include "core/partials/dashboard/_take.html" with link_id="exHighPriorityXlsx" format="XLSX" %}
+            </tr>
+            <tr role="row">
+              <th role="rowheader" scope="row" class="is-main">{% if LANGUAGE_CODE == 'ar' %}مصفوفة التعارض{% else %}Conflict matrix{% endif %}</th>
+              <td role="cell" class="dx-what"><div><span>{% if LANGUAGE_CODE == 'ar' %}الطلاب المشتركون بين كل مقررين{% else %}Students in both of every two courses{% endif %}</span><span class="dx-how"></span></div></td>
+              {% include "core/partials/dashboard/_take.html" with link_id="exConflictXlsx" format="XLSX" %}
+            </tr>
+            <tr role="row">
+              <th role="rowheader" scope="row" class="is-main">{% if LANGUAGE_CODE == 'ar' %}الطلاب حسب المرشد{% else %}Students by advisor{% endif %}</th>
+              <td role="cell" class="dx-what"><div><span>{% if LANGUAGE_CODE == 'ar' %}في ملف المرشد الأكاديمي{% else %}In the advisor portfolio{% endif %}</span></div></td>
+              {% include "core/partials/dashboard/_take.html" with link_id="exAdvisorCsv" page=True %}
+            </tr>
+            <tr role="row" class="table-group-row"><th role="rowheader" colspan="4" class="fb-fit"><label class="fb-search"><span class="fb-lbl">{% if LANGUAGE_CODE == 'ar' %}المقرر{% else %}Course{% endif %}</span><input id="exCourse" class="fb-w-9ch" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" required></label></th></tr>
+            <tr role="row">
+              <th role="rowheader" scope="row" class="is-main">{% if LANGUAGE_CODE == 'ar' %}أهلية المقرر{% else %}Course eligibility{% endif %}</th>
+              <td role="cell" class="dx-what"><div><span>{% if LANGUAGE_CODE == 'ar' %}من يمكنه تسجيل المقرر{% else %}Who may take the course{% endif %}</span><span class="dx-how"></span></div></td>
+              {% include "core/partials/dashboard/_take.html" with link_id="exEligibilityCsv" format="CSV" %}
+            </tr>
+            <tr role="row" class="table-group-row"><th role="rowheader" colspan="4" class="fb-fit"><label class="fb-search"><span class="fb-lbl">{% if LANGUAGE_CODE == 'ar' %}رقم الطالب{% else %}Student ID{% endif %}</span><input id="exStudent" class="fb-w-9ch" type="text" inputmode="numeric" autocomplete="off" required></label></th></tr>
+            <tr role="row">
+              <th role="rowheader" scope="row" class="is-main">{% if LANGUAGE_CODE == 'ar' %}توصيات الطالب{% else %}Student recommendations{% endif %}</th>
+              <td role="cell" class="dx-what"><div><span>{% if LANGUAGE_CODE == 'ar' %}ما يأخذه الطالب في الفصل{% else %}What to take in the term{% endif %}</span><span class="dx-how"></span></div></td>
+              {% include "core/partials/dashboard/_take.html" with link_id="exStudentCsv" format="CSV" %}
+            </tr>
+            <tr role="row">
+              <th role="rowheader" scope="row" class="is-main">{% if LANGUAGE_CODE == 'ar' %}خطة الطالب{% else %}Student plan{% endif %}</th>
+              <td role="cell" class="dx-what"><div><span>{% if LANGUAGE_CODE == 'ar' %}كل مقررات الخطة وحالة كل منها{% else %}Every course of the plan, with its state{% endif %}</span><span class="dx-how"></span></div></td>
+              {% include "core/partials/dashboard/_take.html" with link_id="exPlanCsv" format="CSV" %}
+            </tr>
           </tbody>
         </table>
       </div>
-      <div id="exportsMeta" class="small text-secondary mt-2">Tip: run each module once to auto-fill parameterized export links.</div>
     </div>

@@ -159,8 +159,8 @@ class ScrapeDashboardBrowserTests(StaticLiveServerTestCase):
     def _wait_for_initial_failures(page) -> None:
         page.wait_for_function(
             """() =>
-                document.querySelector('#scrapeSourceMeta')?.classList.contains('meta-danger') &&
-                document.querySelector('#scrapeMeta')?.classList.contains('meta-danger')
+                document.querySelector('#scrapeSourceMeta')?.dataset.tone === 'critical' &&
+                document.querySelector('#scrapeMeta:not([hidden])')?.dataset.tone === 'critical'
             """
         )
 
@@ -184,15 +184,11 @@ class ScrapeDashboardBrowserTests(StaticLiveServerTestCase):
         # A valid roster alone is insufficient: status must also be known and idle.
         state["summary"] = "ok"
         page.select_option("#scrapeSource", "csv")
-        page.wait_for_function(
-            "() => document.querySelector('#scrapeSourceMeta')?.textContent.includes('selected CSV')"
-        )
+        page.wait_for_selector("#scrapeCsvWrap")
         page.select_option("#scrapeSource", "database")
         page.wait_for_function(
-            """() =>
-                document.querySelector('#scrapeSourceMeta')?.textContent.includes('1396 current students') &&
-                document.querySelector('#scrapeSourceMeta')?.textContent.includes('131 terminal')
-            """
+            """() => document.querySelector('#scrapeSourceMeta')?.textContent
+                === '1396 students, 131 left out'"""
         )
         assert start.is_disabled(), "database readiness must not override an unknown scraper status"
 
@@ -206,7 +202,7 @@ class ScrapeDashboardBrowserTests(StaticLiveServerTestCase):
         dialog = page.locator(".dlg-backdrop[aria-labelledby='dlg-title-text']")
         dialog.wait_for(state="visible")
         confirmation = dialog.locator(".dlg-body").inner_text()
-        assert "1396 eligible, 131 excluded" in confirmation
+        assert "1396 students, 131 left out" in confirmation
 
         with page.expect_response(
             lambda response: urlsplit(response.url).path == "/ops/scrape/start/"
@@ -272,9 +268,9 @@ class ScrapeDashboardBrowserTests(StaticLiveServerTestCase):
                         self._stub_scrape_routes(page, state, start_requests)
                         self._open_scrape_panel(page)
                         error_selector = (
-                            "#scrapeSourceMeta.meta-danger"
+                            '#scrapeSourceMeta[data-tone="critical"]'
                             if endpoint == "summary"
-                            else "#scrapeMeta.meta-danger"
+                            else '#scrapeMeta[data-tone="critical"]:not([hidden])'
                         )
                         page.wait_for_selector(error_selector)
 
