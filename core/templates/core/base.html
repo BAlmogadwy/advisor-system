@@ -21,6 +21,12 @@
       root.setAttribute('data-theme', t);
       /* the browser's own bar takes the page's ground */
       if (t === 'dark') document.querySelector('meta[name="theme-color"]').content = '#12152a';
+      /* Paper is white: a dark page is printed in the light theme. */
+      window.addEventListener('beforeprint', function(){
+        t = root.getAttribute('data-theme');
+        root.setAttribute('data-theme', 'light');
+      });
+      window.addEventListener('afterprint', function(){ root.setAttribute('data-theme', t); });
     })();
     /* Set the rail and folded sections before CSS paints. A tool that uses the
        whole window starts with the rail, unless this person opened the menu on

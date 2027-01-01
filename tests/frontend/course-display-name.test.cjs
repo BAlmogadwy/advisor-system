@@ -54,11 +54,15 @@ const CASES = [
   ['VITAMIN A', 'Vitamin A'], // rule
   ['A FIRST COURSE', 'A First Course'], // rule
   ['WHAT TO LOOK FOR', 'What to Look For'], // rule
-  // Anything a person typed, and Arabic, stays as written (spaces tidied).
+  // Anything a person typed, and Arabic, stays as written (tidied).
   ['Ethical hacking', 'Ethical hacking'],
   ['Big Data Analytics', 'Big Data Analytics'],
   ['Deep Learning for Business', 'Deep Learning for Business'],
   ['استرجاع  المعلومات', 'استرجاع المعلومات'],
+  ['فيزيـــــــــاء (1)', 'فيزياء (1)'],
+  ['تفـاضل وتكامل ( 1 )', 'تفاضل وتكامل (1)'],
+  ['مشروع التخرج(2)', 'مشروع التخرج (2)'],
+  ['خطة 1448هـ', 'خطة 1448هـ'], // rule: a short form ends in that line
   ['PROGRAMMING البرمجة', 'PROGRAMMING البرمجة'], // rule
 ];
 
@@ -80,9 +84,9 @@ test('showing a shown name again changes nothing', () => {
   }
 });
 
-test('only letter case and spacing ever change', () => {
+test('only letter case, spacing and the lines that stretch a word ever change', () => {
+  const bare = (name) => String(name).replace(/[\s\u0640]/g, '').toLowerCase();
   for (const [stored] of CASES) {
-    const tidy = String(stored).replace(/\s+/g, ' ').trim();
-    assert.equal(courseDisplayName(stored).toLowerCase(), tidy.toLowerCase(), JSON.stringify(stored));
+    assert.equal(bare(courseDisplayName(stored)), bare(stored), JSON.stringify(stored));
   }
 });

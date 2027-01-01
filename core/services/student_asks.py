@@ -96,7 +96,7 @@ _Question = AdvisorEscalation.Status
 
 #: The colour of a state: what needs the student, what they can read, what is done. A state that
 #: asks nothing of them has none.
-_FEEDBACK_TONES = {
+_FEEDBACK_TONES: Mapping[str, str] = {
     _Feedback.NEEDS_INFORMATION: "warning",
     _Feedback.ANSWERED: "info",
     _Feedback.CLOSED: "ok",
