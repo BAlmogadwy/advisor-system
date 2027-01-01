@@ -1,176 +1,115 @@
 {% extends "core/base.html" %}
-{% load i18n static %}{% get_current_language as LANGUAGE_CODE %}
+{% load i18n icons static %}{% get_current_language as LANGUAGE_CODE %}
 
-{% block title %}{% if LANGUAGE_CODE == 'ar' %}مستعرض سجل التدقيق{% else %}Audit Explorer{% endif %}{% endblock %}
+{% block title %}{% if LANGUAGE_CODE == 'ar' %}استعراض سجل التدقيق{% else %}Audit Explorer{% endif %}{% endblock %}
 
-{# A data table: the wide tier (1760px) instead of the 1440px default column, so the Endpoint / Error / Hash columns are not behind a sideways scroll. #}
-{% block content_width %}wide{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-audit-explorer.css' %}?v=1">{% endblock %}
 
-{% block extra_css %}{# All audit-explorer styles live in static/css/global.css (AUDIT EXPLORER section). #}{% endblock %}
+{% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}استعراض سجل التدقيق{% else %}Audit Explorer{% endif %}{% endblock %}
 
-{% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}مستكشف التدقيق{% else %}Audit Explorer{% endif %}{% endblock %}
+{% block page_chips %}{% if chain.ok %}<span class="ph-chip" role="status"><span class="pill-status pill-g"><span>{% if LANGUAGE_CODE == 'ar' %}السلسلة سليمة<span class="audit-checked">، السجلات: {{ chain.checked }}</span>{% else %}Chain unbroken<span class="audit-checked">, {{ chain.checked }} records</span>{% endif %}</span></span></span>{% info "auditChain" %}{% if LANGUAGE_CODE == 'ar' %}كل سجل مختوم مع السجل الذي قبله، فيظهر أي سجل عُدّل أو حُذف. {% if chain.part %}فُحصت أقدم السجلات فقط، وعددها {{ chain.checked }}.{% else %}فُحصت كل السجلات، وعددها {{ chain.checked }}.{% endif %}{% else %}Each record is sealed with the one before it, so one that was changed or removed shows. {% if chain.part %}Only the oldest {{ chain.checked }} records were checked.{% else %}All {{ chain.checked }} records were checked.{% endif %}{% endif %}{% endinfo %}{% endif %}{% endblock %}
 
-{% block page_chips %}
-          {% if chain.ok %}
-          <span class="ph-chip ph-chip-status" role="status">{% if LANGUAGE_CODE == 'ar' %}سلسلة التحقق: سليمة{% else %}Hash chain: OK{% endif %} · {{ chain.checked }} {% if LANGUAGE_CODE == 'ar' %}سجل{% else %}records{% endif %}<abbr class="hash-chain-info" tabindex="0" role="img" aria-label="{% if LANGUAGE_CODE == 'ar' %}يتم ربط سجلات التدقيق بسلسلة تحقق للكشف عن التلاعب. سليمة يعني أن السلسلة سليمة ولم يتم تعديل أي سجلات أو حذفها.{% else %}Audit log entries are hash-chained to detect tampering. OK means the chain is intact — no entries have been modified or deleted.{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}يتم ربط سجلات التدقيق بسلسلة تحقق للكشف عن التلاعب. سليمة يعني أن السلسلة سليمة ولم يتم تعديل أي سجلات أو حذفها.{% else %}Audit log entries are hash-chained to detect tampering. OK means the chain is intact — no entries have been modified or deleted.{% endif %}"><svg class="hash-chain-info-icon" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg></abbr></span>
-          {% else %}
-          <span class="ph-chip ph-chip-danger" role="alert">{% if LANGUAGE_CODE == 'ar' %}سلسلة التحقق: فشلت{% else %}Hash chain: FAILED{% endif %} · {{ chain.checked }} {% if LANGUAGE_CODE == 'ar' %}سجل{% else %}records{% endif %}<abbr class="hash-chain-info" tabindex="0" role="img" aria-label="{% if LANGUAGE_CODE == 'ar' %}يتم ربط سجلات التدقيق بسلسلة تحقق للكشف عن التلاعب. فشلت يعني أن السلسلة مكسورة — ربما تم تعديل بعض السجلات أو حذفها.{% else %}Audit log entries are hash-chained to detect tampering. FAILED means the chain is broken — some entries may have been modified or deleted.{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}يتم ربط سجلات التدقيق بسلسلة تحقق للكشف عن التلاعب. فشلت يعني أن السلسلة مكسورة — ربما تم تعديل بعض السجلات أو حذفها.{% else %}Audit log entries are hash-chained to detect tampering. FAILED means the chain is broken — some entries may have been modified or deleted.{% endif %}"><svg class="hash-chain-info-icon" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg></abbr></span>
-          <a href="?status=error" class="ph-chip ph-chip-status text-danger" style="font-size:max(var(--fs-floor), 0.72rem); text-decoration:none; margin-inline-start:0.5rem; background:rgba(192,48,48,0.08); border-radius:8px; padding:3px 10px">{% if LANGUAGE_CODE == 'ar' %}تحقيق ←{% else %}Investigate →{% endif %}</a>
-          <div class="text-t3" style="font-size:max(var(--fs-floor), 0.72rem); margin-top:0.25rem">{% if LANGUAGE_CODE == 'ar' %}قد يكون تم التلاعب بواحد أو أكثر من سجلات التدقيق{% else %}One or more audit records may have been tampered with{% endif %}</div>
-          {% endif %}
-{% endblock %}
+{% block page_header_right %}<div class="ux-seg audit-view" role="group" aria-label="{% if LANGUAGE_CODE == 'ar' %}طريقة العرض{% else %}View{% endif %}">
+  <a class="ux-seg-item" href="{{ views.table }}"{% if view == "table" %} aria-current="true"{% endif %}>{% icon "list" 20 %}<span>{% if LANGUAGE_CODE == 'ar' %}جدول{% else %}Table{% endif %}</span></a>
+  <a class="ux-seg-item" href="{{ views.timeline }}"{% if view == "timeline" %} aria-current="true"{% endif %}>{% icon "history" 20 %}<span>{% if LANGUAGE_CODE == 'ar' %}زمني{% else %}Timeline{% endif %}</span></a>
+</div>
+<a class="btn btn-outline-secondary ph-sign" id="auditExport" href="{% url 'audit_export_csv' %}?{{ export }}" aria-label="{% if LANGUAGE_CODE == 'ar' %}تصدير السجلات بصيغة CSV{% else %}Export the records as CSV{% endif %}">{% icon "download" 16 %}<span>CSV</span></a>{% endblock %}
 
-{% block page_intro %}
-      <div class="panel-sub">{% if LANGUAGE_CODE == 'ar' %}تصفح سجل التدقيق وتصفية إجراءات النظام.{% else %}Browse the tamper-proof audit trail and filter system actions.{% endif %}</div>
-{% endblock %}
+{% block content_fill %} data-fill="viewport"{% endblock %}
 
 {% block content %}
-    <div>
+{% comment %}
+  What was done in the system, the newest first: as a table, or day by day. The filters go to the
+  server, and it reads the newest so many records that they leave (`limit`). On a computer a record
+  opens beside the list, from its own page (?record=).
+{% endcomment %}
+{% if not chain.ok %}<div class="page-note" role="alert" data-tone="critical">{% icon "alert" 18 %}<div class="page-note-words">{% if chain.error %}<p>{% if LANGUAGE_CODE == 'ar' %}تعذرت قراءة السجلات.{% else %}The records could not be read.{% endif %}</p>{% else %}<strong class="page-note-title">{% if LANGUAGE_CODE == 'ar' %}السلسلة منقطعة.{% else %}The chain is broken.{% endif %}</strong>
+  <p>{% if LANGUAGE_CODE == 'ar' %}ربما عُدّل سجل أو أكثر أو حُذف. السجلات التي لا تطابق:{% else %}One or more records may have been changed or removed. These do not fit:{% endif %} {% for one in chain.wrong %}<a href="{{ one.link }}"><bdi dir="ltr">{{ one.id }}</bdi></a>{% if not forloop.last %}{% if LANGUAGE_CODE == 'ar' %}، {% else %}, {% endif %}{% endif %}{% endfor %}{% if chain.more %} …{% endif %}</p>{% endif %}</div></div>{% endif %}
 
-  <details class="audit-filter-details" open>
-    <summary>{% if LANGUAGE_CODE == 'ar' %}فلاتر{% else %}Filters{% endif %} ▾</summary>
-  <form method="get" class="audit-filter-row" role="search" aria-label="{% if LANGUAGE_CODE == 'ar' %}تصفية سجلات التدقيق{% else %}Filter audit records{% endif %}">
-    <div class="audit-filter-group">
-      <span class="audit-filter-label" id="lbl-action">{% if LANGUAGE_CODE == 'ar' %}الإجراء{% else %}Action{% endif %}</span>
-      <label for="audit-f-action" class="sr-only">{% if LANGUAGE_CODE == 'ar' %}الإجراء{% else %}Action{% endif %}</label>
-      <input id="audit-f-action" name="action" class="form-control form-control-sm" placeholder="{% if LANGUAGE_CODE == 'ar' %}الإجراء{% else %}Action{% endif %}" value="{{ filters.action }}" aria-labelledby="lbl-action" />
-    </div>
-    <div class="audit-filter-group">
-      <span class="audit-filter-label" id="lbl-user">{% if LANGUAGE_CODE == 'ar' %}المستخدم{% else %}User{% endif %}</span>
-      <label for="audit-f-user" class="sr-only">{% if LANGUAGE_CODE == 'ar' %}المستخدم{% else %}User{% endif %}</label>
-      <input id="audit-f-user" name="user" class="form-control form-control-sm" placeholder="{% if LANGUAGE_CODE == 'ar' %}المستخدم{% else %}User{% endif %}" value="{{ filters.user }}" aria-labelledby="lbl-user" />
-    </div>
-    <div class="audit-filter-group">
-      <span class="audit-filter-label" id="lbl-status">{% if LANGUAGE_CODE == 'ar' %}الحالة{% else %}Status{% endif %}</span>
-      <label for="audit-f-status" class="sr-only">{% if LANGUAGE_CODE == 'ar' %}الحالة{% else %}Status{% endif %}</label>
-      <select id="audit-f-status" name="status" class="form-select form-select-sm" aria-labelledby="lbl-status">
-        <option value="" {% if not filters.status %}selected{% endif %}>{% if LANGUAGE_CODE == 'ar' %}جميع الحالات{% else %}All statuses{% endif %}</option>
-        <option value="success" {% if filters.status == 'success' %}selected{% endif %}>{% if LANGUAGE_CODE == 'ar' %}ناجح{% else %}Success{% endif %}</option>
-        <option value="error" {% if filters.status == 'error' %}selected{% endif %}>{% if LANGUAGE_CODE == 'ar' %}خطأ{% else %}Error{% endif %}</option>
-        <option value="allow" {% if filters.status == 'allow' %}selected{% endif %}>{% if LANGUAGE_CODE == 'ar' %}مسموح{% else %}Allow{% endif %}</option>
-        <option value="deny" {% if filters.status == 'deny' %}selected{% endif %}>{% if LANGUAGE_CODE == 'ar' %}مرفوض{% else %}Deny{% endif %}</option>
-        <option value="critical" {% if filters.status == 'critical' %}selected{% endif %}>{% if LANGUAGE_CODE == 'ar' %}حرج{% else %}Critical{% endif %}</option>
-      </select>
-    </div>
-    <div class="audit-filter-group">
-      <span class="audit-filter-label" id="lbl-from">{% if LANGUAGE_CODE == 'ar' %}من{% else %}From{% endif %}</span>
-      <label for="audit-f-from" class="sr-only">{% if LANGUAGE_CODE == 'ar' %}من{% else %}From{% endif %}</label>
-      <input id="audit-f-from" name="from" type="datetime-local" dir="ltr" class="form-control form-control-sm" value="{{ filters.from }}" aria-labelledby="lbl-from" />
-    </div>
-    <div class="audit-filter-group">
-      <span class="audit-filter-label" id="lbl-to">{% if LANGUAGE_CODE == 'ar' %}إلى{% else %}To{% endif %}</span>
-      <label for="audit-f-to" class="sr-only">{% if LANGUAGE_CODE == 'ar' %}إلى{% else %}To{% endif %}</label>
-      <input id="audit-f-to" name="to" type="datetime-local" dir="ltr" class="form-control form-control-sm" value="{{ filters.to }}" aria-labelledby="lbl-to" />
-    </div>
-    <div class="audit-filter-group">
-      <span class="audit-filter-label" id="lbl-limit">{% if LANGUAGE_CODE == 'ar' %}الحد الأقصى{% else %}Limit{% endif %}</span>
-      <label for="audit-f-limit" class="sr-only">{% if LANGUAGE_CODE == 'ar' %}الحد الأقصى{% else %}Limit{% endif %}</label>
-      <input id="audit-f-limit" name="limit" class="form-control form-control-sm" type="text" inputmode="numeric" pattern="[0-9]*" min="1" max="5000" value="{{ filters.limit }}" placeholder="{% if LANGUAGE_CODE == 'ar' %}الحد الأقصى{% else %}Limit{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}الحد الأقصى لعدد الصفوف{% else %}Maximum number of rows{% endif %}" style="max-width:100px" aria-labelledby="lbl-limit" />
-    </div>
-    <div class="audit-filter-group" style="justify-content:flex-end;">
-      <span class="audit-filter-label" aria-hidden="true">&nbsp;</span>
-      <button type="submit" class="btn btn-sm btn-primary" aria-label="{% if LANGUAGE_CODE == 'ar' %}تطبيق الفلاتر{% else %}Apply filters{% endif %}">{% if LANGUAGE_CODE == 'ar' %}تطبيق الفلاتر{% else %}Apply filters{% endif %}</button>
-    </div>
-    <div class="audit-filter-group" style="justify-content:flex-end;">
-      <span class="audit-filter-label" aria-hidden="true">&nbsp;</span>
-      <a class="btn btn-sm btn-export" href="/ops/audit/export.csv?action={{ filters.action|urlencode }}&user={{ filters.user|urlencode }}&status={{ filters.status|urlencode }}&from={{ filters.from|urlencode }}&to={{ filters.to|urlencode }}&limit={{ filters.limit }}" aria-label="{% if LANGUAGE_CODE == 'ar' %}تصدير سجلات التدقيق بصيغة CSV{% else %}Export audit records as CSV{% endif %}">{% if LANGUAGE_CODE == 'ar' %}تصدير CSV{% else %}Export CSV{% endif %}</a>
-    </div>
-  </form>
-  </details>
-
-  {% if rows %}
-  <div class="audit-count" style="margin-bottom:0.5rem;" role="status" aria-live="polite">
-    {% if LANGUAGE_CODE == 'ar' %}عرض <strong>{{ rows|length }}</strong> سجل{% else %}Showing <strong>{{ rows|length }}</strong> record{{ rows|length|pluralize }}{% endif %}
+<form method="get" class="page-find" id="auditFind" role="search" aria-label="{% if LANGUAGE_CODE == 'ar' %}تصفية السجلات{% else %}Filter the records{% endif %}">
+  {% if view == "timeline" %}<input type="hidden" name="view" value="timeline">{% endif %}
+  <div class="filter-bar fb-fit fb-pairs audit-bar">
+    <label class="fb-search audit-user">{% icon "search" 16 %}<span class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}اسم المستخدم كاملًا{% else %}The whole user name{% endif %}</span><input type="search" name="user" value="{{ filters.user }}" placeholder="{% if LANGUAGE_CODE == 'ar' %}اسم المستخدم{% else %}User name{% endif %}" maxlength="150" autocomplete="off"></label>
+    <label class="fb-search"><span class="fb-lbl">{% if LANGUAGE_CODE == 'ar' %}الإجراء{% else %}Action{% endif %}</span><select name="action" autocomplete="off"><option value="">{% if LANGUAGE_CODE == 'ar' %}الكل{% else %}All{% endif %}</option>{% for one in actions %}<option{% if one == filters.action %} selected{% endif %}>{{ one }}</option>{% endfor %}</select></label>
+    <label class="fb-search"><span class="fb-lbl">{% if LANGUAGE_CODE == 'ar' %}الحالة{% else %}Status{% endif %}</span><select name="status" autocomplete="off"><option value="">{% if LANGUAGE_CODE == 'ar' %}الكل{% else %}All{% endif %}</option>{% for one, said in statuses %}<option value="{{ one }}"{% if one == filters.status %} selected{% endif %}>{{ said }}</option>{% endfor %}</select></label>
+    <details class="fb-more" id="auditMore">
+      <summary class="btn btn-outline-secondary">{% icon "calendar" 15 %}{% if LANGUAGE_CODE == 'ar' %}الوقت والعدد{% else %}Time and number{% endif %}</summary>
+      <div class="fb-panel" role="group" aria-label="{% if LANGUAGE_CODE == 'ar' %}الوقت والعدد{% else %}Time and number{% endif %}">
+        <label>{% if LANGUAGE_CODE == 'ar' %}من (UTC){% else %}From (UTC){% endif %}<input class="form-control" type="datetime-local" dir="ltr" name="from" value="{{ filters.from }}" autocomplete="off"></label>
+        <label>{% if LANGUAGE_CODE == 'ar' %}إلى (UTC){% else %}To (UTC){% endif %}<input class="form-control" type="datetime-local" dir="ltr" name="to" value="{{ filters.to }}" autocomplete="off"></label>
+        <label>{% if LANGUAGE_CODE == 'ar' %}أحدث السجلات{% else %}Newest records{% endif %}<select class="form-select" name="limit" autocomplete="off">{% for one, said in newest %}<option value="{{ one }}"{% if one == filters.limit %} selected{% endif %}>{{ said }}</option>{% endfor %}</select></label>
+        <label>{% if LANGUAGE_CODE == 'ar' %}في الصفحة{% else %}On a page{% endif %}<select class="form-select" name="size" autocomplete="off">{% for one in sizes %}<option{% if one == filters.size %} selected{% endif %}>{{ one }}</option>{% endfor %}</select></label>
+        <div class="fb-panel-foot"><button class="btn btn-sm btn-primary" type="submit">{% if LANGUAGE_CODE == 'ar' %}تطبيق{% else %}Apply{% endif %}</button></div>
+      </div>
+    </details>
+    <noscript><button type="submit" class="btn btn-outline-secondary">{% if LANGUAGE_CODE == 'ar' %}تطبيق{% else %}Apply{% endif %}</button></noscript>
+    {% if narrowed %}<a class="btn btn-ghost audit-clear" href="{{ clear }}">{% if LANGUAGE_CODE == 'ar' %}مسح{% else %}Clear{% endif %}</a>{% endif %}
   </div>
-  {% endif %}
+</form>
+{% if times %}
+<ul class="list-chips" id="auditTimes" role="list">{% for one in times %}<li><span>{% if one.name == "from" %}{% if LANGUAGE_CODE == 'ar' %}من{% else %}From{% endif %}{% else %}{% if LANGUAGE_CODE == 'ar' %}إلى{% else %}To{% endif %}{% endif %} {{ one.said }} UTC</span><a href="{{ one.link }}">{% icon "close" 14 %}<span class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}إزالة{% else %}Remove{% endif %}: {{ one.said }}</span></a></li>{% endfor %}</ul>
+{% endif %}
 
-  <!-- View toggle: Table / Timeline -->
-  <div class="audit-view-toggle" style="margin-bottom:0.75rem;" role="tablist" aria-label="{% if LANGUAGE_CODE == 'ar' %}تبديل طريقة العرض{% else %}Toggle view mode{% endif %}">
-    <button class="audit-view-btn active" data-view="table" role="tab" aria-selected="true" aria-controls="auditTableRegion auditPagination" id="tab-table">{% if LANGUAGE_CODE == 'ar' %}عرض الجدول{% else %}Table View{% endif %}</button>
-    <button class="audit-view-btn" data-view="timeline" role="tab" aria-selected="false" aria-controls="auditTimeline" id="tab-timeline">{% if LANGUAGE_CODE == 'ar' %}عرض الجدول الزمني{% else %}Timeline View{% endif %}</button>
-  </div>
-
-  <div id="auditTableRegion" role="tabpanel" aria-labelledby="tab-table">
-  <div class="audit-table-wrap" tabindex="0" role="region" aria-label="{% if LANGUAGE_CODE == 'ar' %}جدول سجلات التدقيق{% else %}Audit records table{% endif %}">
-  <table class="audit-table" id="auditTable" aria-describedby="audit-desc">
-    <caption id="audit-desc" class="sr-only">{% if LANGUAGE_CODE == 'ar' %}سجلات التدقيق مع الإجراء والمستخدم والحالة والوقت{% else %}Audit records with action, user, status, and timestamp{% endif %}</caption>
-    <thead>
-      <tr>
-        <th scope="col">{% if LANGUAGE_CODE == 'ar' %}المعرّف{% else %}ID{% endif %}</th>
-        <th scope="col">{% if LANGUAGE_CODE == 'ar' %}الوقت (UTC){% else %}Time (UTC){% endif %}</th>
-        <th scope="col">{% if LANGUAGE_CODE == 'ar' %}المستخدم{% else %}User{% endif %}</th>
-        <th scope="col">{% if LANGUAGE_CODE == 'ar' %}الدور{% else %}Role{% endif %}</th>
-        <th scope="col">{% if LANGUAGE_CODE == 'ar' %}الإجراء{% else %}Action{% endif %}</th>
-        <th scope="col">{% if LANGUAGE_CODE == 'ar' %}الحالة{% else %}Status{% endif %}</th>
-        <th scope="col">{% if LANGUAGE_CODE == 'ar' %}السبب{% else %}Reason{% endif %}</th>
-        <th scope="col">{% if LANGUAGE_CODE == 'ar' %}نقطة الوصول{% else %}Endpoint{% endif %}</th>
-        <th scope="col">{% if LANGUAGE_CODE == 'ar' %}الخطأ{% else %}Error{% endif %}</th>
-        <th scope="col">{% if LANGUAGE_CODE == 'ar' %}التحقق{% else %}Hash{% endif %}</th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for row in rows %}
-      <tr>
-        <td class="audit-id">{{ row.id }}</td>
-        <td class="audit-ts">{{ row.ts_utc }}</td>
-        <td>{{ row.actor_username }}</td>
-        <td>{{ row.actor_role }}</td>
-        <td>{{ row.action }}</td>
-        <td class="audit-status-icon audit-status-{{ row.status }}">{{ row.status }}</td>
-        <td class="audit-cell-truncate" title="{{ row.details.reason_code|default:'' }}">{{ row.details.reason_code|default:'' }}</td>
-        <td class="audit-endpoint audit-cell-truncate" title="{{ row.endpoint }} {{ row.method }}">{{ row.endpoint }} {{ row.method }}</td>
-        <td class="audit-cell-truncate" title="{{ row.error_text }}">{{ row.error_text }}</td>
-        <td class="audit-hash"><code>{{ row.entry_hash|slice:":12" }}</code></td>
-      </tr>
-      {% empty %}
-      <tr><td colspan="10">
-        <div class="empty-state" style="padding:2rem;">
-          <span class="empty-icon"><span class="i i-xl" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></span></span>
-          <div class="empty-title">{% if LANGUAGE_CODE == 'ar' %}لا توجد سجلات تدقيق{% else %}No audit records found{% endif %}</div>
-          <div class="empty-hint">{% if LANGUAGE_CODE == 'ar' %}حاول تعديل الفلاتر أعلاه{% else %}Try adjusting your filters above{% endif %}</div>
-          <button type="button" class="empty-state-action" onclick="window.location.href=window.location.pathname">
-            <span class="i i-xs" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg></span>
-            {% if LANGUAGE_CODE == 'ar' %}إعادة تعيين الفلاتر{% else %}Reset filters{% endif %}
-          </button>
-        </div>
-      </td></tr>
+<div class="work app-fill audit-work">
+  <div class="list-pane">
+    {% if not days %}
+    <div class="empty-state" id="auditEmpty">{% icon "search" 28 %}<p class="empty-title">{% if LANGUAGE_CODE == 'ar' %}لا توجد سجلات{% else %}No records found{% endif %}</p>{% if narrowed %}<a class="btn btn-outline-secondary" href="{{ clear }}">{% if LANGUAGE_CODE == 'ar' %}مسح التصفية{% else %}Clear the filters{% endif %}</a>{% endif %}</div>
+    {% elif view == "timeline" %}
+    <div class="audit-days" id="auditTimeline" data-beside="audit">
+      {% for day in days %}
+      <section>
+        <h2 class="side-h">{{ day.name }}{% if forloop.first %} <span class="n">UTC</span>{% endif %}</h2>
+        <ol role="list">
+          {% for row in day.records %}
+          <li data-ref="{{ row.id }}"{% if row.refused %} data-refused{% endif %}>
+            <time datetime="{{ row.iso }}"><bdi dir="ltr">{{ row.clock }}</bdi></time>
+            <div><a href="{{ row.link }}"><bdi dir="ltr">{{ row.name }}</bdi></a><small>{% if row.who %}<bdi>{{ row.who }}</bdi>{% if row.role %}{% if LANGUAGE_CODE == 'ar' %}، {% else %}, {% endif %}{% endif %}{% endif %}{{ row.role }}{% if row.what %} · <bdi dir="ltr">{{ row.what }}</bdi>{% endif %}</small></div>
+            <span class="audit-state">{% if row.refused %}<span class="pill-status pill-r">{{ row.state }}</span>{% else %}{{ row.state }}{% endif %}</span>
+          </li>
+          {% endfor %}
+        </ol>
+      </section>
       {% endfor %}
-    </tbody>
-  </table>
+    </div>
+    {% else %}
+    <div class="table-wrap bleed">
+      {# The roles are written out: as blocks the table is displayed otherwise, and a browser then drops them. #}
+      <table class="table case-list audit-rows" id="auditTable" role="table" aria-label="{% if LANGUAGE_CODE == 'ar' %}السجلات{% else %}Records{% endif %}" data-beside="audit">
+        <thead role="rowgroup"><tr role="row">
+          <th role="columnheader" scope="col" class="num audit-id">{% if LANGUAGE_CODE == 'ar' %}الرقم{% else %}ID{% endif %}</th>
+          <th role="columnheader" scope="col" class="audit-when">{% if LANGUAGE_CODE == 'ar' %}الوقت (UTC){% else %}Time (UTC){% endif %}</th>
+          <th role="columnheader" scope="col" class="audit-who">{% if LANGUAGE_CODE == 'ar' %}المستخدم{% else %}User{% endif %}</th>
+          <th role="columnheader" scope="col" class="audit-role">{% if LANGUAGE_CODE == 'ar' %}الدور{% else %}Role{% endif %}</th>
+          <th role="columnheader" scope="col" class="audit-action">{% if LANGUAGE_CODE == 'ar' %}الإجراء{% else %}Action{% endif %}</th>
+          <th role="columnheader" scope="col" class="audit-what">{% if LANGUAGE_CODE == 'ar' %}التفاصيل{% else %}What{% endif %}</th>
+          <th role="columnheader" scope="col" class="audit-state">{% if LANGUAGE_CODE == 'ar' %}الحالة{% else %}Status{% endif %}</th>
+        </tr></thead>
+        {% for day in days %}
+        <tbody role="rowgroup">
+          <tr role="row" class="table-group-row"><th role="rowheader" scope="rowgroup" colspan="6">{{ day.name }}</th><td role="cell" class="audit-role"></td></tr>
+          {% for row in day.records %}
+          <tr role="row" data-ref="{{ row.id }}">
+            <td role="cell" class="num audit-id"><bdi dir="ltr">{{ row.id }}</bdi></td>
+            <td role="cell" class="audit-when"><time datetime="{{ row.iso }}"><bdi dir="ltr">{{ row.clock }}</bdi></time></td>
+            <td role="cell" class="audit-who"><bdi>{{ row.who|default:"–" }}</bdi></td>
+            <td role="cell" class="audit-role">{{ row.role|default:"–" }}</td>
+            <th role="rowheader" scope="row" class="case-ref audit-action"><a href="{{ row.link }}"><bdi dir="ltr">{{ row.name }}</bdi></a></th>
+            <td role="cell" class="audit-what"><bdi dir="ltr">{{ row.what }}</bdi></td>
+            <td role="cell" class="audit-state">{% if row.refused %}<span class="pill-status pill-r">{{ row.state }}</span>{% else %}{{ row.state }}{% endif %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+        {% endfor %}
+      </table>
+    </div>
+    {% endif %}
+    {% if days %}
+    <div class="list-foot"><nav class="pg-nav" id="auditPages" aria-label="{% if LANGUAGE_CODE == 'ar' %}الصفحات{% else %}Pages{% endif %}"><span class="pg-info" role="status">{% if LANGUAGE_CODE == 'ar' %}{% if pages %}<bdi dir="ltr">{{ found.first }}–{{ found.last }}</bdi> من {% if found.newest %}أحدث {% endif %}{{ found.all }}{% elif found.newest %}أحدث السجلات: {{ found.all }}{% else %}السجلات: {{ found.all }}{% endif %}{% else %}{% if pages %}{{ found.first }}–{{ found.last }} of {% endif %}{% if found.newest %}{% if pages %}the{% else %}The{% endif %} newest {% endif %}{{ found.all }}{% if not pages %} record{% if not found.one %}s{% endif %}{% endif %}{% endif %}</span>{% if previous %}<a class="pg-btn" href="{{ previous }}" rel="prev">{% icon "chevron-back" 15 %}<span class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}الصفحة السابقة{% else %}Previous page{% endif %}</span></a>{% endif %}{% for one in pages %}{% if one.number %}<a class="pg-btn{% if one.current %} active{% endif %}" href="{{ one.link }}"{% if one.current %} aria-current="page"{% endif %}><span class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}صفحة{% else %}Page{% endif %} </span>{{ one.number }}</a>{% else %}<span aria-hidden="true">…</span>{% endif %}{% endfor %}{% if following %}<a class="pg-btn" href="{{ following }}" rel="next">{% icon "chevron-forward" 15 %}<span class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}الصفحة التالية{% else %}Next page{% endif %}</span></a>{% endif %}</nav></div>
+    {% endif %}
   </div>
-  </div>
-
-  <!-- Pagination controls -->
-  <nav class="audit-pagination d-none" id="auditPagination" role="navigation" aria-label="{% if LANGUAGE_CODE == 'ar' %}التنقل بين الصفحات{% else %}Pagination{% endif %}">
-    <div class="audit-page-info" aria-live="polite">
-      {% if LANGUAGE_CODE == 'ar' %}عرض{% else %}Showing{% endif %} <strong id="auditPageStart">1</strong>–<strong id="auditPageEnd">50</strong> {% if LANGUAGE_CODE == 'ar' %}من{% else %}of{% endif %} <strong id="auditTotal">0</strong> {% if LANGUAGE_CODE == 'ar' %}سجل{% else %}records{% endif %}
-    </div>
-    <div class="audit-page-nav">
-      <button class="audit-page-btn" id="auditFirstPage" title="{% if LANGUAGE_CODE == 'ar' %}الصفحة الأولى{% else %}First page{% endif %}" aria-label="{% if LANGUAGE_CODE == 'ar' %}الصفحة الأولى{% else %}First page{% endif %}">&laquo;</button>
-      <button class="audit-page-btn" id="auditPrevPage" title="{% if LANGUAGE_CODE == 'ar' %}الصفحة السابقة{% else %}Previous page{% endif %}" aria-label="{% if LANGUAGE_CODE == 'ar' %}الصفحة السابقة{% else %}Previous page{% endif %}">&lsaquo;</button>
-      <span class="audit-page-current">{% if LANGUAGE_CODE == 'ar' %}صفحة{% else %}Page{% endif %} <strong id="auditCurrentPage">1</strong> {% if LANGUAGE_CODE == 'ar' %}من{% else %}of{% endif %} <strong id="auditTotalPages">1</strong></span>
-      <button class="audit-page-btn" id="auditNextPage" title="{% if LANGUAGE_CODE == 'ar' %}الصفحة التالية{% else %}Next page{% endif %}" aria-label="{% if LANGUAGE_CODE == 'ar' %}الصفحة التالية{% else %}Next page{% endif %}">&rsaquo;</button>
-      <button class="audit-page-btn" id="auditLastPage" title="{% if LANGUAGE_CODE == 'ar' %}الصفحة الأخيرة{% else %}Last page{% endif %}" aria-label="{% if LANGUAGE_CODE == 'ar' %}الصفحة الأخيرة{% else %}Last page{% endif %}">&raquo;</button>
-    </div>
-    <div class="audit-page-size">
-      <label for="auditPageSize">{% if LANGUAGE_CODE == 'ar' %}صفوف لكل صفحة:{% else %}Rows per page:{% endif %}</label>
-      <select id="auditPageSize" class="form-select form-select-sm" style="width:auto;display:inline-block;min-width:70px;">
-        <option value="25">25</option>
-        <option value="50" selected>50</option>
-        <option value="100">100</option>
-        <option value="250">250</option>
-      </select>
-    </div>
-  </nav>
-
-  <!-- Timeline view (hidden by default) -->
-  <div id="auditTimeline" class="audit-timeline d-none" role="tabpanel" aria-labelledby="tab-timeline">
-    <!-- JS will populate this -->
-  </div>
-
-    </div>
+  {% if days %}{% if LANGUAGE_CODE == 'ar' %}{% include "core/partials/beside.html" with key="audit" id="auditSide" label="السجل المختار" close="إغلاق" %}{% else %}{% include "core/partials/beside.html" with key="audit" id="auditSide" label="The chosen record" close="Close" %}{% endif %}{% endif %}
+</div>
 {% endblock %}
 
-{% block extra_js %}
-<script src="{% static 'js/page-audit-explorer.js' %}?v=1"></script>
-{% endblock %}
+{% block extra_js %}<script src="{% static 'js/list-page.js' %}?v=1" defer></script>
+<script src="{% static 'js/page-audit-explorer.js' %}?v=2" defer></script>{% endblock %}

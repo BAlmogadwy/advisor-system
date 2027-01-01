@@ -340,6 +340,33 @@ def log_audit_event(
         return
 
 
+def _as_item(r: AuditLog) -> dict[str, Any]:
+    try:
+        details = json.loads(str(r.details_json or "{}"))
+    except Exception:
+        details = {}
+    return {
+        "id": r.id,
+        "ts_utc": str(r.ts_utc or ""),
+        "actor_username": str(r.actor_username or ""),
+        "actor_role": str(r.actor_role or ""),
+        "action": str(r.action or ""),
+        "endpoint": str(r.endpoint or ""),
+        "method": str(r.method or ""),
+        "status": str(r.status or ""),
+        "details": details,
+        "error_text": str(r.error_text or ""),
+        "prev_hash": str(r.prev_hash or ""),
+        "entry_hash": str(r.entry_hash or ""),
+    }
+
+
+def audit_record(number: int) -> dict[str, Any] | None:
+    """One record by its number, as ``query_audit_logs`` lists it."""
+    row = AuditLog.objects.filter(pk=number).first()
+    return _as_item(row) if row else None
+
+
 def query_audit_logs(
     *,
     action: str | None = None,
@@ -362,32 +389,7 @@ def query_audit_logs(
         qs = qs.filter(ts_utc__lte=to_utc)
 
     clamped = max(1, min(limit, 5000))
-    rows = qs.order_by("-id")[:clamped]
-
-    items: list[dict[str, Any]] = []
-    for r in rows:
-        details_json = str(r.details_json or "{}")
-        try:
-            details = json.loads(details_json)
-        except Exception:
-            details = {}
-        items.append(
-            {
-                "id": r.id,
-                "ts_utc": str(r.ts_utc or ""),
-                "actor_username": str(r.actor_username or ""),
-                "actor_role": str(r.actor_role or ""),
-                "action": str(r.action or ""),
-                "endpoint": str(r.endpoint or ""),
-                "method": str(r.method or ""),
-                "status": str(r.status or ""),
-                "details": details,
-                "error_text": str(r.error_text or ""),
-                "prev_hash": str(r.prev_hash or ""),
-                "entry_hash": str(r.entry_hash or ""),
-            }
-        )
-    return items
+    return [_as_item(r) for r in qs.order_by("-id")[:clamped]]
 
 
 def _as_text(cell: Any) -> Any:

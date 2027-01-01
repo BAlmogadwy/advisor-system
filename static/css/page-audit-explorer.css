@@ -1,0 +1,91 @@
+/* page-audit-explorer.css: what was done in the system, as a table or day by day
+   (audit_explorer.html), and one record of it (audit_record.html). */
+
+/* ── the bar ── */
+.audit-view > .ux-seg-item > svg { display: none; }
+.audit-bar { margin-inline: calc(-1 * var(--page-pad)); padding-inline: var(--page-pad); }
+.audit-bar > .audit-user > input { inline-size: 19ch; }
+/* As wide as the choice it holds, not as the longest it offers. */
+.audit-bar > .fb-search > select { field-sizing: content; }
+.audit-clear { margin-inline-start: auto; }
+@media (min-width: 769px) { .audit-bar .fb-panel { inset-inline: 0 auto; } }
+
+/* ── the table ── */
+.audit-rows { table-layout: fixed; }
+.audit-rows tbody tr > * { height: 34px; padding-block: 4px; }
+.audit-rows thead .audit-id { inline-size: 68px; }
+.audit-rows thead .audit-when { inline-size: 90px; }
+.audit-rows thead .audit-who { inline-size: 14%; }
+.audit-rows thead .audit-role { inline-size: 152px; }
+.audit-rows thead .audit-action { inline-size: 23%; }
+.audit-rows thead .audit-state { inline-size: 84px; }
+/* The line of a day runs on through the column that a narrow pane leaves out. */
+.audit-rows .table-group-row > .audit-role { height: 30px; background: var(--surface); }
+.audit-rows tbody :is(.audit-id, .audit-when, .audit-role, .audit-what, .audit-state) { color: var(--t2); }
+.audit-rows tbody .audit-id { color: var(--t3); font-weight: 400; }
+.audit-rows :is(.audit-who, .audit-what, .audit-action, .audit-role) { overflow-wrap: anywhere; }
+.audit-rows .case-ref { white-space: normal; }
+.audit-rows .case-ref > a { color: var(--t0); }
+.audit-when { font-variant-numeric: tabular-nums; }
+.audit-who { font-weight: 500; }
+
+/* ── day by day ── */
+.audit-days { padding-block-end: 16px; }
+.audit-days > section { padding-inline: var(--page-pad); }
+.audit-days .side-h { position: sticky; z-index: 1; inset-block-start: 0; margin: 0 calc(-1 * var(--page-pad)); padding: 10px var(--page-pad) 8px; background: var(--card); }
+.audit-days ol { margin: 0; padding: 0; list-style: none; }
+.audit-days li { position: relative; display: grid; grid-template-columns: 58px minmax(0, 1fr) auto; align-items: baseline; gap: 0 26px; margin-inline: calc(-1 * var(--page-pad)); padding: 6px var(--page-pad); }
+.audit-days time { color: var(--t3); font-variant-numeric: tabular-nums; }
+/* The line of the day, and a point on it for each record. */
+.audit-days li::before { content: ''; position: absolute; inset-block: 0; inset-inline-start: calc(var(--page-pad) + 70px); inline-size: 1px; background: var(--line); }
+.audit-days li::after { content: ''; position: absolute; inset-block-start: 13px; inset-inline-start: calc(var(--page-pad) + 67px); inline-size: 7px; block-size: 7px; border-radius: 50%; background: var(--t4); box-shadow: 0 0 0 3px var(--card); }
+.audit-days li.selected::after { box-shadow: 0 0 0 3px var(--sel); }
+.audit-days li[data-refused]::after { background: var(--dot-critical); }
+.audit-days li > div > a { color: var(--t0); font-weight: 500; text-decoration: none; overflow-wrap: anywhere; }
+.audit-days li > div > a:hover { color: var(--text-brand); text-decoration: underline; text-underline-offset: 3px; }
+.audit-days small { display: block; color: var(--t3); font-size: var(--text-xs); line-height: 1.5; overflow-wrap: anywhere; }
+.audit-days .audit-state { color: var(--t2); }
+
+/* ── one record ── */
+.audit-long { overflow-wrap: anywhere; }
+.audit-seals { display: grid; gap: 8px; margin: 0; }
+.audit-seals dt { color: var(--t3); font-weight: 400; }
+.audit-seals dd { margin: 0; color: var(--t1); font-size: var(--text-xs); line-height: 1.6; }
+.audit-one { max-inline-size: 720px; margin-inline: calc(-1 * var(--page-pad)); }
+.audit-one .beside-name { padding: 0; }
+
+/* ── a narrow pane ── */
+@container list-pane (max-width: 840px) {
+  .audit-rows .audit-role { display: none; }
+}
+@container list-pane (max-width: 640px) {
+  .list-pane > .bleed > .audit-rows > tbody > tr { grid-template-columns: minmax(0, 1fr) auto; }
+  .audit-rows .audit-action { grid-area: 1 / 1; }
+  .audit-rows .audit-state { grid-area: 1 / 2; justify-self: end; }
+  .audit-rows .audit-what { grid-area: 2 / 1 / auto / -1; }
+  .audit-rows .audit-what:not(:has(bdi:not(:empty))) { display: none; }
+  .audit-rows .audit-who { grid-area: 3 / 1; }
+  .audit-rows .audit-when { grid-area: 3 / 2; justify-self: end; }
+  .audit-rows .audit-id { display: none; }
+}
+
+@media (min-width: 1025px) and (min-height: 640px) {
+  main[data-fill="viewport"] .audit-days { flex: 1; min-block-size: 0; overflow-y: auto; scrollbar-width: thin; }
+}
+@media (max-width: 768px) {
+  .audit-checked { display: none; }
+  /* One button, to the other view. */
+  .page-header-right:has(> .audit-view) { flex: none; gap: 0; margin-inline-end: -12px; }
+  .page-header-right > .audit-view { border: 0; background: none; }
+  .audit-view > [aria-current] { display: none; }
+  .audit-view > .ux-seg-item { inline-size: 44px; min-block-size: 44px; padding: 0; border: 0; color: var(--t1); }
+  .audit-view > .ux-seg-item > svg { display: block; }
+  .audit-view > .ux-seg-item > span { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  /* The panel of the filters stands under the whole bar. */
+  .audit-bar { position: relative; }
+  .fb-pairs.audit-bar > .audit-user { grid-column: 1 / -1; flex-direction: row; align-items: center; justify-content: flex-start; gap: 8px; min-block-size: 44px; }
+  .fb-pairs.audit-bar > .audit-user > input { flex: 1; }
+  .audit-days .side-h { inset-block-start: var(--page-head-h); }
+  .audit-days li { gap: 0 24px; padding-block: 9px; }
+  .audit-days li > div > a::after { content: ''; position: absolute; inset: 0; }
+}

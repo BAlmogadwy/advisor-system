@@ -1,0 +1,33 @@
+{% load i18n %}{% get_current_language as LANGUAGE_CODE %}{% comment %}
+  One record of the log: beside the list (list-page.js), or on its own page (audit_record.html).
+  `record` is audit_page.in_words. An action, a name of a detail and a seal stay as they are stored.
+{% endcomment %}<div class="beside-part" data-beside-part>
+  <section class="side-sec">
+    <h2 class="beside-name"><bdi dir="ltr">{{ record.name }}</bdi></h2>
+    <p class="quiet">{% if beside %}<bdi dir="ltr">{{ record.id }}</bdi>{% if LANGUAGE_CODE == 'ar' %}، {% else %}, {% endif %}{% endif %}<time{% if record.iso %} datetime="{{ record.iso }}"{% endif %}>{{ record.day }}{% if record.clock %} <bdi dir="ltr">{{ record.clock }}</bdi> UTC{% endif %}</time></p>
+  </section>
+  <section class="side-sec">
+    <dl class="facts at-end">
+      <div><dt>{% if LANGUAGE_CODE == 'ar' %}المستخدم{% else %}User{% endif %}</dt><dd><bdi>{{ record.actor_username|default:"–" }}</bdi></dd></div>
+      <div><dt>{% if LANGUAGE_CODE == 'ar' %}الدور{% else %}Role{% endif %}</dt><dd>{{ record.role|default:"–" }}</dd></div>
+      <div><dt>{% if LANGUAGE_CODE == 'ar' %}الحالة{% else %}Status{% endif %}</dt><dd>{% if record.refused %}<span class="pill-status pill-r">{{ record.state }}</span>{% else %}{{ record.state|default:"–" }}{% endif %}</dd></div>
+      {% if record.reason %}<div><dt>{% if LANGUAGE_CODE == 'ar' %}السبب{% else %}Reason{% endif %}</dt><dd><bdi dir="ltr">{{ record.reason }}</bdi></dd></div>{% endif %}
+      {% if record.endpoint %}<div><dt>{% if LANGUAGE_CODE == 'ar' %}الطلب{% else %}Request{% endif %}</dt><dd><bdi dir="ltr" class="audit-long">{{ record.method }} {{ record.endpoint }}</bdi></dd></div>{% endif %}
+    </dl>
+  </section>
+  {% if record.error_text %}<section class="side-sec">
+    <h2 class="side-h">{% if LANGUAGE_CODE == 'ar' %}الخطأ{% else %}Error{% endif %}</h2>
+    <p class="audit-long"><bdi>{{ record.error_text }}</bdi></p>
+  </section>{% endif %}
+  {% if record.facts %}<section class="side-sec">
+    <h2 class="side-h">{% if LANGUAGE_CODE == 'ar' %}التفاصيل{% else %}Details{% endif %}</h2>
+    <dl class="facts at-end">{% for name, value in record.facts %}<div><dt><bdi dir="ltr">{{ name }}</bdi></dt><dd><bdi class="audit-long">{{ value }}</bdi></dd></div>{% endfor %}</dl>
+  </section>{% endif %}
+  <section class="side-sec">
+    <h2 class="side-h">{% if LANGUAGE_CODE == 'ar' %}السلسلة{% else %}Chain{% endif %}</h2>
+    <dl class="audit-seals">
+      <div><dt>{% if LANGUAGE_CODE == 'ar' %}هذا السجل{% else %}This record{% endif %}</dt><dd><bdi dir="ltr" class="audit-long">{{ record.entry_hash|default:"–" }}</bdi></dd></div>
+      <div><dt>{% if LANGUAGE_CODE == 'ar' %}السجل الذي قبله{% else %}Record before{% endif %}</dt><dd><bdi dir="ltr" class="audit-long">{{ record.prev_hash|default:"–" }}</bdi></dd></div>
+    </dl>
+  </section>
+</div>
