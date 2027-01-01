@@ -7,7 +7,7 @@
 {% endcomment %}
 
 {% block title %}{{ person.name|person_name }}{% endblock %}
-{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-people.css' %}?v=5"><link rel="stylesheet" href="{% static 'css/name-question.css' %}?v=1">{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-people.css' %}?v=5"><link rel="stylesheet" href="{% static 'css/name-question.css' %}?v=2">{% endblock %}
 {% block page_back %}{% if username %}<a class="ph-back" href="{% url 'person_page' person.user_id %}">{% icon "chevron-back" 18 %}<span class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}الأدوار والحساب{% else %}Roles and account{% endif %}</span></a>{% else %}<a class="ph-back" href="{% url 'user_management_page' %}?state=person">{% icon "chevron-back" 18 %}<span class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}الحسابات والأدوار{% else %}People and Roles{% endif %}</span></a>{% endif %}{% endblock %}
 {% block page_heading %}<bdi>{{ person.name|person_name }}</bdi>{% endblock %}
 {% block page_chips %}<span class="ph-chip">{% if LANGUAGE_CODE == 'ar' %}الأسماء{% else %}Names{% endif %}</span>{% endblock %}

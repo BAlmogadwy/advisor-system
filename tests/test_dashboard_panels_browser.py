@@ -479,7 +479,7 @@ class EligibilityTests(_OfThePlan):
         self._check(page, "CS242")
         expect(side.locator(".db-code")).to_have_text("CS242")
         expect(side.locator(".db-name")).to_have_text("Artificial Intelligence Programming")
-        expect(side.locator(".db-facts dd")).to_have_text(["3", "2"])
+        expect(side.locator(".facts dd")).to_have_text(["3", "2"])
         needs, opens = side.locator(".rows").all()
         expect(needs.locator("li")).to_have_text(
             ["CS141Term 1Probability and Statistics for Engineers"]
@@ -1308,7 +1308,7 @@ class DebugTests(_OfThePlan):
         expect(rows.first).to_have_class("db-go")
         expect(side.locator("h2")).to_have_text(person_name(PEOPLE[2]))
         one = told[FAILED]
-        expect(side.locator(".db-facts dd")).to_have_text(
+        expect(side.locator(".facts dd")).to_have_text(
             [str(FAILED), "CS", str(one["real_term"]), str(one["real_term"] + 1)]
         )
         said = {"PASSED": "Passed", "STUDYING": "Studying", "MISSING": "Missing"}
