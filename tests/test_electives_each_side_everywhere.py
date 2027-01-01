@@ -287,9 +287,11 @@ PASSING = (
     # A drawing starts with M and a number too, as the label of a section does.
     (r"<svg.*?</svg>|%3Csvg.*?%3C/svg%3E", "#drawing"),
     (r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", "#draft"),
+    # The day too: the second reading may be after midnight. Before the sections: a part of a
+    # second looks like one.
+    (r"\d{4}-\d\d-\d\d(?:[T ]\d\d:\d\d(?::\d\d[.\d]*)?(?:\+00:00|Z)?)?", "#moment"),
     (r"\b91\d{4}\b", "#section"),
     (r"\b[0-9a-f]{64}\b", "#fingerprint"),
-    (r"\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d[.\d]*(?:\+00:00|Z)?", "#moment"),
     (r'(csrf\w*["\']?\s*(?:value=|[:=,])\s*["\'])\w+', r"\1#token"),
 )
 
