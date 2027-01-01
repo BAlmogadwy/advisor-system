@@ -13,8 +13,7 @@ GT2 (the keyboard alone, against the real server): new times are named, changed 
 after a reload they are in the list, and choosing them draws them.
 
 GT4 (the mouse, a finger and the keyboard): "Avoid late classes" is off, a press on its name ticks
-it, the line beside the button says so, and the next draft starts without it. What it means stands
-behind the sign beside it.
+it, and the next draft starts without it. What it means stands behind the sign beside it.
 """
 
 from __future__ import annotations
@@ -37,16 +36,17 @@ LONG = "Ramadan 08:30 start for the women of computer science"
 CHOOSING = [
     ".gen-set-name",
     ".gen-set-meta",
-    ".gen-link",
+    ".gen-add",
     ".gen-block",
-    ".gen-hint",
+    ".gen-hours > span",
+    ".gen-key",
     ".gen-wish > label",
-    "#twGenSummary",
-    "#twGenDayName",
-    "#twGenerateDialog .ux-dialog-sub",
-    "#twGenerateDialog .ux-choice-desc",
+    "#twGenKeeps",
+    "#twGenerateDialog .ux-field-label",
+    "#twGenerateDialog .ux-seg-item",
+    "#twGenerateDialog .chip-toggle",
 ]
-EDITING = [".gen-length", "#twGenLocked", "#twGenerateDialog .btn"]
+EDITING = ["#twGenSub", ".gen-length", "#twGenLocked", "#twGenerateDialog .btn"]
 
 FITS = r"""() => {
   const dialog = document.getElementById('twGenerateDialog'), bad = [];
@@ -123,7 +123,7 @@ class GenerateTimesBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase)
             page.click(".gen-set:has-text('Registrar')")
             look("many at once", CHOOSING)
             starts = page.evaluate(
-                "[...document.querySelectorAll('.gen-block[data-kind=lab] > span:first-child')]"
+                "[...document.querySelectorAll('.gen-block[data-kind=lab] > span > span:first-child')]"
                 ".filter(one => one.getClientRects().length).map(one => one.textContent)"
             )
             if starts != ["08:30", "09:55", "10:15", "10:20"]:
@@ -131,10 +131,10 @@ class GenerateTimesBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase)
             page.click(".gen-set:first-child")
             look("choosing", CHOOSING)
             page.click(f".gen-set:has-text('{LONG}')")
-            page.click("#twGenTimesDelete")
+            page.click(f".gen-set:has-text('{LONG}') [data-gen-delete]")
             look("delete?", [*CHOOSING, "#twGenAskText", "#twGenAsk .btn"])
             page.keyboard.press("Escape")
-            page.click("#twGenTimesEdit")
+            page.click(f".gen-set:has-text('{LONG}') [data-gen-edit]")
             look("editor", EDITING)
             page.fill("#twGenLectures [data-gen-field='end']", "08:00")
             page.click("#twGenTimesSave")
@@ -203,15 +203,12 @@ class GenerateTimesBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase)
         ):
             page, sent, errors = self._dialog(language, theme, *view, touch=touch)
             tick, name = page.locator("#twGenAvoidLate"), page.locator("#twGenAvoidLateName")
-            summary, said = page.locator("#twGenSummary"), name.inner_text()
             self.assertFalse(tick.is_checked())
-            self.assertNotIn(said, summary.inner_text())
-            sign = page.locator("#twGenerateDialog .ux-info")
+            sign = page.locator("#twGenerateDialog .gen-wish .ux-info")
             sign.click()
             self.assertFalse(tick.is_checked(), "the sign is no part of the tick's name")
             name.click()
             self.assertTrue(tick.is_checked())
-            self.assertIn(said, summary.inner_text())
             is_open = "document.getElementById('twGenerateDialog').open"
             if found := [*ask_the_sign(page, sign, tick, is_open), *sent, *errors]:
                 problems[f"{language} {theme} {view[0]}"] = found
@@ -252,6 +249,7 @@ class GenerateTimesBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase)
         page.click("#twGenerate")
         page.wait_for_function("document.querySelectorAll('.gen-set').length === 5")
         page.click(".gen-set:has-text('أوقات الصباح')")
-        self.assertIn("أوقات الصباح", page.inner_text("#twGenSummary"))
+        chosen = ".gen-set:has(input:checked) .gen-set-name"
+        self.assertEqual(page.inner_text(chosen), "أوقات الصباح")
         self.assertEqual(page.inner_text(".gen-block >> nth=0").split(), ["08:00", "09:15"])
         self.assertEqual([len(sent), errors], [1, []])

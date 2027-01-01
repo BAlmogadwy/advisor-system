@@ -3,7 +3,7 @@
    Weekly meetings: a 3-credit course may meet as two 100-minute meetings a
    week instead of its credit hours' standard pattern (owner, 2026-11-10). A
    new course takes the choice with it when it is added. A course already in
-   the plan changes it with its own Save, never with "Add to scenario": the
+   the plan changes it with its own Save, never with "Add to timetable": the
    change is the scenario's (POST …/budget/meeting-pattern/), placed sections
    keep their times, and the answer says which of them still meet the old way.
 
@@ -134,7 +134,7 @@
     const external = list.filter(section => section.externally_owned);
     const locked = list.filter(section => section.locked && !section.externally_owned);
     if (locked.length) lines.push(t(`Locked (unlock before removing): ${named(locked)}.`, `مقفلة (ألغِ قفلها قبل الحذف): ${named(locked)}.`));
-    if (external.length) lines.push(t(`Owned by another scenario (change there): ${named(external)}.`, `يملكها سيناريو آخر (عدّلها هناك): ${named(external)}.`));
+    if (external.length) lines.push(t(`Owned by another timetable (change there): ${named(external)}.`, `يملكها جدول آخر (عدّلها هناك): ${named(external)}.`));
     return lines;
   }
   // The chip next to a course: only when it differs from its programmes'
@@ -188,7 +188,7 @@
     }
 
     const line = document.createElement('p');
-    line.style.margin = '0';
+    line.className = 'tw-summary';
     const head = document.createElement('strong');
     head.textContent = t('Weekly meetings:', 'اللقاءات الأسبوعية:');
     line.append(head, ' ');
@@ -201,8 +201,7 @@
       button.textContent = row.course_code || row.course_key;
       const name = [row.course_code || row.course_key, row.course_name].filter(Boolean).join(' ');
       button.setAttribute('aria-label', t(`${name}: its weekly meetings`, `${name}: لقاءاته الأسبوعية`));
-      // A word in a sentence that opens a dialog: the brand's text ink, underlined.
-      button.style.cssText = 'padding:0;border:0;background:none;color:var(--text-brand,#067858);font:inherit;font-weight:600;text-decoration:underline;cursor:pointer';
+      button.className = 'tw-summary-course';
       button.addEventListener('click', () => onOpen?.(row.course_key));
       return button;
     };
@@ -250,7 +249,6 @@
       apply.dataset.summaryApply = '';
       apply.dataset.summaryKey = '';
       if (applyClass) apply.className = applyClass;
-      apply.style.marginTop = '6px';
       const n = groups.drift.length;
       apply.textContent = t(`Use programme defaults (${n})`, `استخدام افتراضي البرامج (${n})`);
       apply.disabled = Boolean(disabled);
@@ -331,31 +329,25 @@
       return made;
     };
     const press = (said, look = 'btn-neutral', type = 'button') => {
-      const made = node('button', `btn btn-sm ${look}`, said);
+      const made = node('button', `btn ${look}`, said);
       made.type = type;
       return made;
     };
-    const dialog = node('dialog', 'ux-dialog ux-dialog-scroll');
+    const dialog = node('dialog', 'ux-dialog ux-dialog-scroll tw-course-dialog');
     dialog.dir = arabic ? 'rtl' : 'ltr';
-    dialog.style.width = 'min(480px, calc(100vw - 32px))';
     const form = document.createElement('form');
     const title = node('h2', 'ux-dialog-title', t('Add course / section', 'إضافة مقرر / شعبة'));
     dialog.setAttribute('aria-label', title.textContent);
-    const note = node('p', 'ux-dialog-sub', !scenarioId ? t('Select a scenario first.', 'اختر سيناريو أولاً.')
+    const note = node('p', 'ux-dialog-sub', !scenarioId ? t('Select a timetable first.', 'اختر جدولاً أولاً.')
       : viewOnly ? viewOnly
-      : published ? t('Copy this published scenario into a draft to add courses or sections.', 'انسخ السيناريو المنشور إلى مسودة لإضافة مقررات أو شعب.')
+      : published ? t('Copy this published timetable into a draft to add courses or sections.', 'انسخ الجدول المنشور إلى مسودة لإضافة مقررات أو شعب.')
         : t('Add to the required sections list, then choose a board and time to place each section.', 'أضف إلى قائمة الشعب المطلوبة، ثم اختر اللوحة والوقت لوضع كل شعبة.'));
     const heading = document.createElement('div');
     heading.append(title, note);
     const cross = press('', 'btn-neutral btn-icon');
     cross.setAttribute('aria-label', t('Close', 'إغلاق'));
     cross.onclick = () => dialog.close();
-    const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    Object.entries({ viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '2.2', 'stroke-linecap': 'round', 'aria-hidden': 'true' })
-      .forEach(([name, value]) => icon.setAttribute(name, value));
-    icon.append(document.createElementNS(icon.namespaceURI, 'path'));
-    icon.firstChild.setAttribute('d', 'M18 6 6 18M6 6l12 12');
-    cross.append(icon);
+    cross.innerHTML = safeHtml`${uiIcon('close', 16)}`;
     const head = node('div', 'ux-dialog-head');
     head.append(heading, cross);
     const body = node('div', 'ux-dialog-body');
@@ -389,13 +381,8 @@
     // its own. A course with one choice only shows it. Under what it meets
     // now, what its programmes decided, and, when it differs from a value
     // they agreed on, "Use programme default".
-    const line = () => {
-      const made = document.createElement('p');
-      made.style.cssText = 'margin:0;font-size:var(--text-sm)';
-      return made;
-    };
-    const weekly = document.createElement('div');
-    weekly.style.cssText = 'display:grid;gap:10px';
+    const line = () => node('p', 'tw-course-line');
+    const weekly = node('div', 'tw-course-weekly');
     weekly.hidden = true;
     const now = line();
     const programmes = line(); programmes.hidden = true;
@@ -405,8 +392,7 @@
     saveShape.disabled = !scenarioId || published;
     const useDefault = press(t('Use programme default', 'استخدام افتراضي البرامج')); useDefault.hidden = true;
     useDefault.disabled = !scenarioId || published;
-    const saves = document.createElement('div');
-    saves.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px';
+    const saves = node('div', 'tw-course-saves');
     saves.append(saveShape, useDefault);
     const status = line(); status.setAttribute('role', 'status');
     weekly.append(saves, status);
@@ -428,9 +414,8 @@
     // the server gives the credit hours' pattern there).
     const pattern = field(t('Weekly meetings', 'اللقاءات الأسبوعية'), document.createElement('select'));
     options(pattern, ['', 'standard', '2x100'], value => NEW_COURSE_WORDS[value]);
-    const patternHint = node('small', 'ux-field-hint', t('2 × 100 min is only for 3-credit courses.', '٢ × ١٠٠ دقيقة للمقررات ذات ٣ ساعات معتمدة فقط.'));
+    const patternHint = node('small', 'ux-field-hint tw-course-hint', t('2 × 100 min is only for 3-credit courses.', '٢ × ١٠٠ دقيقة للمقررات ذات ٣ ساعات معتمدة فقط.'));
     patternHint.id = 'twCourseEditorPatternHint';
-    patternHint.style.marginTop = '-10px';
     pattern.setAttribute('aria-describedby', patternHint.id);
     body.append(patternHint);
     const capacity = number(t('Section capacity', 'سعة الشعبة'), 40, 1, 1000);
@@ -470,8 +455,9 @@
 
     // What went wrong stands above the buttons, in view wherever the fields
     // are scrolled; the line is there only while it says something.
-    const alert = document.createElement('p'); alert.setAttribute('role', 'alert'); alert.hidden = true;
-    alert.style.cssText = 'margin:0 20px 10px;padding:8px 10px;border-radius:var(--radius-sm);background:var(--sev-critical-bg);color:var(--sev-critical);font-size:var(--text-sm);font-weight:600';
+    const alert = node('p', 'tw-course-alert');
+    alert.setAttribute('role', 'alert');
+    alert.hidden = true;
     const complain = said => { alert.textContent = said; alert.hidden = !said; };
     const showWeekly = () => {
       const row = rows.get(select.value);
@@ -533,7 +519,7 @@
         if (!result?.ok) {
           const why = refusalWords(error, arabic);
           complain((why && t(`Not saved: ${why}`, `لم يُحفظ: ${why}`)) || refusal
-            || t('Could not save the weekly meetings. Check the scenario status, then retry.', 'تعذر حفظ اللقاءات الأسبوعية. تحقق من حالة السيناريو ثم أعد المحاولة.'));
+            || t('Could not save the weekly meetings. Check the timetable status, then retry.', 'تعذر حفظ اللقاءات الأسبوعية. تحقق من حالة الجدول ثم أعد المحاولة.'));
           if (programmeDefaultRefused(error) && typeof reread === 'function') {
             const fresh = await reread();
             if (Array.isArray(fresh) && dialog.isConnected) {
@@ -581,7 +567,7 @@
     };
 
     const cancel = press(t('Close', 'إغلاق')); cancel.onclick = () => dialog.close();
-    const save = press(t('Add to scenario', 'إضافة إلى السيناريو'), 'btn-primary', 'submit');
+    const save = press(t('Add to timetable', 'إضافة إلى الجدول'), 'btn-primary', 'submit');
     save.disabled = !scenarioId || published;
     const foot = node('div', 'ux-dialog-foot');
     foot.append(cancel, save);
@@ -618,7 +604,7 @@
         const result = await request(`/ops/tw/scenarios/${scenarioId}/budget/`, {
           method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
         }, message => { refusal = typeof message === 'string' ? message : ''; });
-        if (!result?.ok) { complain(refusal || t('Could not add. Check the values and scenario status, then retry.', 'تعذرت الإضافة. تحقق من القيم وحالة السيناريو ثم أعد المحاولة.')); return; }
+        if (!result?.ok) { complain(refusal || t('Could not add. Check the values and timetable status, then retry.', 'تعذرت الإضافة. تحقق من القيم وحالة الجدول ثم أعد المحاولة.')); return; }
         const message = addedWords(result.meeting_pattern_applied, body.course_key);
         await onSaved(result.budget, message ? { action: 'add', course_key: body.course_key, message } : undefined); dialog.close();
       } catch (error) { complain(error.message); }

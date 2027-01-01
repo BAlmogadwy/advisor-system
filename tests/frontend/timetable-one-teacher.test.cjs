@@ -9,6 +9,7 @@ const path = require('node:path');
 const { test } = require('node:test');
 const vm = require('node:vm');
 const { JSDOM } = require('jsdom');
+const { loadSharedUtils } = require('./shared-utils-harness.cjs');
 
 const root = path.join(__dirname, '../..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
@@ -247,8 +248,9 @@ test('without the rule the drawer keeps its link editor', async t => {
 
 const COVERAGE = { assigned: 40, tbd: 3, tbd_d10_floor: 2, no_links: 5, sections_total: 48 };
 
+const { safeHtml } = loadSharedUtils();
 function outcome(source, arabic) {
-  const context = vm.createContext({ IS_AR: arabic, esc, Number, $: () => null });
+  const context = vm.createContext({ IS_AR: arabic, esc, safeHtml, Number, $: () => null });
   vm.runInContext(slice(source, '/* Timetable outcome helpers', '/* End timetable outcome helpers. */'), context);
   return context;
 }
@@ -323,7 +325,7 @@ test('the quality grid hides the coverage row without the rule', () => {
 
 test('the quality strip template carries the coverage stat, hidden until the rule reports it', () => {
   const html = read('core/templates/core/timetable_workspace.html');
-  assert.match(html, /<div class="ux-stat" id="twQualityTeacherCoverageRow" hidden>/);
+  assert.match(html, /<div class="tw-fig" id="twQualityTeacherCoverageRow" hidden>/);
   assert.match(html, /<dd id="twQualityTeacherCoverage">/);
 });
 

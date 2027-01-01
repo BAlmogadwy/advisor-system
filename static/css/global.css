@@ -116,7 +116,7 @@
   --btn-primary-hover:#05664b;
   /* it cannot be pressed now: still green, still to be read (4.5:1) */
   --btn-primary-off:    #d5e8e1;
-  --btn-primary-off-ink:#3f6f61;
+  --btn-primary-off-ink:#3e6e60;
   --btn-danger-bg:    #b42318;
   --btn-danger-ink:   #ffffff;
   --off-ink:          #7d8298;
@@ -396,19 +396,14 @@ html[dir="rtl"] body:not(.tws-root) * { font-size-adjust: ch-width 0.559; }
   }
 }
 /* What keeps the Arabic sizes it has today:
-   - the dense tool surfaces whose geometry is measured: the Timetable
-     Workspace's chrome above its panes (at most 170px, and already 170px in
-     Arabic at 1536px), its inspector's four tabs (a 296-320px pane) and its
-     board grid (a 96px slot, a 56px day column), and the exam builder's
-     schedule grid, its edit toolbar and its fixed-height scope chips. Their
+   - the dense tool surfaces whose geometry is measured: the exam builder's
+     schedule grid, its edit toolbar and its fixed-height scope chips. Its
      side panels and panel bodies, which scroll, take the scale;
    - the Timetable Graph page, which has no Arabic text at all.
    A token computed on <html> arrives here as a finished value, so every step and
    every alias is restated (tests/test_design_type_scale.py). :where() keeps the
    list at zero specificity, so a component can still adjust a step inside it. */
-html[dir="rtl"] :where(.tw-header, .tw-cmd-bar, .tw-stats, .tw-panel-tabs, .tw-grid-table, main:has(#twWorkspace) .page-header,
-    main.exam-builder-page :is(#schedGrid, .et-edit-controls, #progList, #secList),
-    .tg-shell) {
+html[dir="rtl"] :where(main.exam-builder-page :is(#schedGrid, .et-edit-controls, #progList, #secList), .tg-shell) {
   --fs-floor:       12px;
   --text-micro:     max(12px, 0.75rem);
   --text-2xs:       var(--text-micro);
@@ -426,9 +421,7 @@ html[dir="rtl"] :where(.tw-header, .tw-cmd-bar, .tw-stats, .tw-panel-tabs, .tw-g
   --field-fs:       var(--text-base);
 }
 @media (max-width: 768px), (pointer: coarse) {
-  html[dir="rtl"] :where(.tw-header, .tw-cmd-bar, .tw-stats, .tw-panel-tabs, .tw-grid-table, main:has(#twWorkspace) .page-header,
-      main.exam-builder-page :is(#schedGrid, .et-edit-controls, #progList, #secList),
-      .tg-shell) {
+  html[dir="rtl"] :where(main.exam-builder-page :is(#schedGrid, .et-edit-controls, #progList, #secList), .tg-shell) {
     --field-fs:     var(--text-md);
     --field-fs-sm:  var(--text-md);
   }
@@ -437,8 +430,7 @@ html[dir="rtl"] :where(.tw-header, .tw-cmd-bar, .tw-stats, .tw-panel-tabs, .tw-g
    are restated inside, but a size inherited from outside the zone arrives
    finished (the graph's node labels grew from 15 to 17px with the body). Zero
    specificity, so any size a component gives the zone itself still wins. */
-:where(html[dir="rtl"]) :where(.tw-header, .tw-cmd-bar, .tw-stats, .tw-panel-tabs, .tw-grid-table,
-    main:has(#twWorkspace) .page-header, .tg-shell) {
+:where(html[dir="rtl"]) :where(.tg-shell) {
   font-size: var(--text-body);
 }
 :where(html[dir="rtl"]) :where(main.exam-builder-page :is(#schedGrid, .et-edit-controls, #progList, #secList)) {
@@ -709,12 +701,10 @@ body.tws-root { font-size: clamp(0.8125rem, 0.742rem + 0.19vw, 0.9375rem); }
    beside a 38px <button> — and a `width:100%` box with padding ran off a phone
    (the Arabic login scrolled sideways by 15px). Zero specificity, so any
    component that wants content-box still says so. Not on split view, which has
-   its own reset (body.tws-root *), nor the board of the Timetable Workspace, whose
-   geometry (slot, cell and card heights) was measured in content-box and is
-   pinned by its frame tests. */
-:where(body:not(.tws-root)) :where(*:not(#twWorkspace, #twWorkspace *)),
-:where(body:not(.tws-root)) :where(*:not(#twWorkspace, #twWorkspace *))::before,
-:where(body:not(.tws-root)) :where(*:not(#twWorkspace, #twWorkspace *))::after {
+   its own reset (body.tws-root *). */
+:where(body:not(.tws-root)) :where(*),
+:where(body:not(.tws-root)) :where(*)::before,
+:where(body:not(.tws-root)) :where(*)::after {
   box-sizing: border-box;
 }
 
@@ -2817,21 +2807,9 @@ html body [role="gridcell"][tabindex]:focus-visible { outline-offset: -2px !impo
    has a min-height of 0, and would otherwise be shrunk away by the body. */
 .ux-pane > :not(.ux-pane-body) { flex: none; }
 
-/* ── Meta line: "AIR2 · cap 40 · Dr Ahmad". The separator is CSS, so a part
-   that is not rendered (or is [hidden]) leaves no stray dot behind. It ends
-   the part before it, never starts the next: a part is one flex item, so
-   when the line wraps the dot stays at the end of the line it closes and the
-   next line starts with words (it used to start "· 2 meetings a week",
-   stage 3 L29). ── */
-.ux-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.35em; min-width: 0; }
-.ux-meta > :not([hidden]):has(~ :not([hidden]))::after { content: '·'; margin-inline-start: 0.35em; color: var(--t4); }
-/* A part written the other way from its line (a left-to-right time or code in
-   an Arabic line, `<bdi dir="ltr">`) has its own ends swapped: its dot goes at
-   its own start, which is the line's end side. */
-.ux-meta:dir(rtl) > :dir(ltr):not([hidden]):has(~ :not([hidden]))::after,
-.ux-meta:dir(ltr) > :dir(rtl):not([hidden]):has(~ :not([hidden]))::after { content: none; }
-.ux-meta:dir(rtl) > :dir(ltr):not([hidden]):has(~ :not([hidden]))::before,
-.ux-meta:dir(ltr) > :dir(rtl):not([hidden]):has(~ :not([hidden]))::before { content: '·'; margin-inline-end: 0.35em; color: var(--t4); }
+/* ── Facts of one thing in one line: "AIR2   cap 40   Dr Ahmad". A gap stands between
+   them and no sign, so nothing hangs at the end of a line that wraps. */
+.ux-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; min-width: 0; }
 
 /* ── Dialog: a native <dialog> form surface ──────────────────
    A title on its own line, the fields, and the answer at the end edge. */
@@ -2877,6 +2855,8 @@ html body .ux-dialog-head .btn.btn-icon.btn-neutral:not(:hover) { border-color: 
 @media (max-width: 768px) { html body .ux-dialog-head .btn.btn-icon { width: var(--control-h); min-width: var(--control-h); height: var(--control-h); min-height: var(--control-h); } }
 .ux-field { display: grid; gap: 4px; min-width: 0; margin: 0; padding: 0; border: 0; }
 .ux-field-label { padding: 0; color: var(--t2); font-size: var(--text-xs); font-weight: 500; }
+/* The name of a group stands outside its grid, so the grid's gap is not its own. */
+legend.ux-field-label { margin-block-end: 4px; }
 .ux-field-hint { margin: 0; color: var(--t3); font-size: var(--text-xs); }
 .ux-field-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
 /* The name of a field and the information sign of it: no higher than the name alone. */

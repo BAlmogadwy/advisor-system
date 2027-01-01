@@ -90,9 +90,10 @@ class MeetingPatternBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase
     maxDiff = None
 
     def _open_list(self, page) -> None:
-        # Below 1600px the list starts collapsed to its rail: [ opens it.
+        # Without the room for it the list starts collapsed to its rail: [ opens it.
         page.evaluate("document.activeElement && document.activeElement.blur()")
-        page.keyboard.press("BracketLeft")
+        if page.evaluate("document.getElementById('twWorkspace').dataset.left") != "open":
+            page.keyboard.press("BracketLeft")
         page.wait_for_function("document.getElementById('twWorkspace').dataset.left === 'open'")
         page.wait_for_function(
             "document.querySelectorAll('#twSectionList [tabindex=\"0\"]').length === 1"

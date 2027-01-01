@@ -2,8 +2,8 @@
 
    Each pane is open or collapsed to a rail that still shows its count. The
    user's choice is remembered on this device; with no choice yet, the
-   required-sections list starts collapsed below 1600px so the board gets the
-   width (a lecture slot stays at least 96px at 1366 and 1440), and the
+   required-sections list starts open where the page is at least 1200px wide
+   (a day of the board stays at least 110px beside both panes), and the
    inspector starts open. `[` toggles the list and `]` the inspector, unless a
    field has the keyboard. The key typed decides; where a layout types another
    script's letter on those keys (ج and د on Arabic), their position does.
@@ -29,7 +29,8 @@
 
   let saved = {};
   try { saved = JSON.parse(window.localStorage.getItem(STORE) || '{}') || {}; } catch (_) { saved = {}; }
-  const wide = window.matchMedia ? window.matchMedia('(min-width: 1600px)').matches : true;
+  const room = document.getElementById('main-content')?.clientWidth || 0;
+  const wide = !room || room >= 1200;
   const state = {
     left: saved.left === 'open' || saved.left === 'collapsed' ? saved.left : (wide ? 'open' : 'collapsed'),
     right: saved.right === 'open' || saved.right === 'collapsed' ? saved.right : 'open',
