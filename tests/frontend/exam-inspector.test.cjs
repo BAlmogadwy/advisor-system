@@ -643,7 +643,10 @@ test('opening sends one request with the Move dialog\'s payload and lists the be
   assert.deepEqual(rows.map(row => row.querySelector('.et-time-word').textContent), say(['Better', 'No clash'], ['أفضل', 'لا تعارض']));
   assert.deepEqual(rows.map(row => plain(row.querySelector('button[data-inspector-option]').getAttribute('aria-label'))),
     say([`Move AI212 to ${at('Mon', P1)}: Better`, `Move AI212 to ${at('Tue', P2)}: No clash`], [`نقل AI212 إلى ${at('Mon', P1)}: أفضل`, `نقل AI212 إلى ${at('Tue', P2)}: لا تعارض`]));
-  assert.equal(rows[0].querySelectorAll('.et-move-change').length, 2, 'what the move changes');
+  assert.deepEqual([...rows[0].querySelectorAll('.et-move-change')].map(change => text(change)),
+    say(['Students with 2+ exams in a day −4', 'Exams of one program and term closer together'],
+      ['طلاب لديهم اختباران أو أكثر في يوم واحد −4', 'اختبارات البرنامج والفصل الدراسي نفسه أكثر تقارباً']),
+    'what the move changes, each number after its word');
   assert.equal(rows[1].querySelector('.et-move-changes'), null, 'nothing changes, so nothing is listed');
   // Worse times wait, closed, in their own list.
   assert.equal(ui.$('examInspectorWorse').hidden, false);

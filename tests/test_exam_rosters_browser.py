@@ -790,6 +790,39 @@ class ExamRostersBrowserTests(StaticLiveServerTestCase):
         self._has_its_colours(page, "examStudentExportDownload")
         yield "the export", "#examStudentExportDialog"
 
+    def test_only_the_column_that_sorts_shows_its_mark_where_there_is_a_mouse(self) -> None:
+        marks = """() => Object.fromEntries([...document.querySelectorAll('#examRostersRoster .et-sort')]
+          .map(head => [head.dataset.sort, getComputedStyle(head.querySelector('.et-sort-mark'), '::after')])
+          .filter(([, mark]) => mark.color !== 'rgba(0, 0, 0, 0)')
+          .map(([key, mark]) => [key, mark.content.replaceAll('"', '')]))"""
+
+        def opened(touch: bool):
+            page = self._rosters(touch=touch)
+            self.assertEqual(page.evaluate("matchMedia('(hover: hover)').matches"), not touch)
+            page.locator('#examRostersRooms .et-nav-item[data-room="M-B"]').click()
+            expect(page.locator("#examRostersRoster .et-sort").first).to_be_visible()
+            page.mouse.move(0, 0)
+            return page
+
+        page = opened(touch=False)
+        self.assertEqual(page.evaluate(marks), {}, "no column sorts yet")
+        head = page.locator('#examRostersRoster .et-sort[data-sort="id"]')
+        head.hover()
+        self.assertEqual(page.evaluate(marks), {"id": "↕"})
+        for sign in ("↑", "↓"):
+            head.click()
+            page.mouse.move(0, 0)
+            self.assertEqual(page.evaluate(marks), {"id": sign})
+        head.focus()
+        page.keyboard.press("Tab")
+        focused = page.evaluate("document.activeElement.dataset.sort")
+        self.assertNotIn(focused, (None, "id"))
+        self.assertEqual(page.evaluate(marks), {"id": "↓", focused: "↕"})
+
+        page = opened(touch=True)
+        heads = page.locator("#examRostersRoster .et-sort").count()
+        self.assertEqual(list(page.evaluate(marks).values()), ["↕"] * heads)
+
     def test_no_word_is_cut_and_a_finger_can_press_every_control(self) -> None:
         from tests.test_student_planner_browser import SETTLED as AT_WIDTH
         from tests.test_timetable_request_browser import LAYOUT as WORDS

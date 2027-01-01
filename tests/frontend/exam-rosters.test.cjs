@@ -108,8 +108,8 @@ test('the page opens on the first period with its rooms, names its run and check
   assert.equal(ui.text('examRostersRun'), fixture.index.run.label);
   assert.equal(ui.text('examRostersTerm'), say('Term 1, 1448', 'الفصل 1، 1448'));
   assert.match(ui.text('examRostersAbout'), say(
-    new RegExp(`^Saved timetable #${RUN}, saved \\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d\\. The students come from the imported student timetables of Term 1, 1448\\.$`),
-    new RegExp(`^الجدول المحفوظ رقم ${RUN}، حُفظ في \\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d\\. الطلاب من الجداول الدراسية المستوردة للطلاب في الفصل 1، 1448\\.$`)));
+    new RegExp(`^Saved timetable #${RUN}, saved \\d{1,2} [A-Z][a-z]+( \\d{4})? \\d\\d:\\d\\d\\. The students come from the imported student timetables of Term 1, 1448\\.$`),
+    new RegExp(`^الجدول المحفوظ رقم ${RUN}، حُفظ في \\d{1,2} \\p{Script=Arabic}+( \\d{4})? \\d\\d:\\d\\d\\. الطلاب من الجداول الدراسية المستوردة للطلاب في الفصل 1، 1448\\.$`, 'u')));
   assert.equal(ui.$('examRostersExport').getAttribute('aria-disabled'), 'false');
   assert.equal(ui.$('examRostersPane').getAttribute('aria-labelledby'), 'examRostersPaneEmpty');
   assert.equal(ui.text('examRostersPaneEmpty'), say('Choose a room or a course to see its students.', 'اختر قاعة أو مقرراً لعرض طلابه.'));
@@ -827,8 +827,12 @@ test('Export to Excel opens the phase-1 dialog on its heading, preset to the roo
   assert.equal(ui.$('examStudentPeriod').value, '0', 'the two period pickers agree');
   // The page lends a partial run: no saved "about" figures, the preflight's instead.
   assert.equal(ui.document.querySelector('[data-scope-count="room"]').textContent, '');
-  const saved = ui.text('examRostersAbout').match(/\d{4}-\d\d-\d\d \d\d:\d\d/)[0];
-  assert.equal(ui.text('examStudentExportSource'), say(
+  // The page says the moment in words, the dialog the same one in figures.
+  const time = ui.text('examRostersAbout').match(/\d\d:\d\d/)[0];
+  const source = ui.text('examStudentExportSource');
+  const saved = source.match(/\d{4}-\d\d-\d\d \d\d:\d\d/)[0];
+  assert.ok(saved.endsWith(` ${time}`), saved);
+  assert.equal(source, say(
     `Timetable #${RUN} “${fixture.index.run.label}” · saved ${saved} · Term 1, 1448`,
     `الجدول رقم ${RUN} «${fixture.index.run.label}» · حُفظ ${saved} · الفصل 1، 1448`));
   const preflight = ui.server.bodies('preflight')[0];

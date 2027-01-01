@@ -163,6 +163,9 @@ class ExamHeaderTrayBrowserTests(ExamPageBrowserCase):
         self.assertEqual(facts["actionsUnderName"], two_lines, f"{where}: {facts}")
         if two_lines:
             self.assertTrue(facts["saveBesideName"], f"{where}: {facts}")
+        # A bar of two lines leaves the window with the page, one of a single line stays in it.
+        stays = page.locator(".page-header").evaluate("bar => getComputedStyle(bar).position")
+        self.assertEqual(stays, "relative" if two_lines else "sticky", where)
         return facts
 
     def test_the_bar_keeps_its_parts_apart_at_every_width(self) -> None:

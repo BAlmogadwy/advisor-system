@@ -35,7 +35,7 @@ from core.exam_student_export_views import _error, _handled, _private, own_stude
 from core.exam_views import _require_exam_access
 from core.models import ExamTimetableRun
 from core.services.access import guards
-from core.services.access.catalogue import EXAMS_ROSTERS
+from core.services.access.catalogue import EXAMS_EDIT, EXAMS_ROSTERS
 from core.services.access.refusals import describe, is_arabic
 from core.services.access.resolver import enabled
 from core.services.access.targets import exam_run_area, runs_touched
@@ -184,6 +184,9 @@ def exam_rosters_page(request: HttpRequest) -> HttpResponse:
     context.update(roster_run=run, roster_state=state)
     if run is not None and enabled():
         mine, area = guards.access(request), exam_run_area(run.pk)
+        # Who may not change this timetable is sent from its builder to the page that only
+        # reads it (``exam_views._read_page_instead``): no tab to a view that page has not.
+        context["roster_reads_only"] = not mine.covers(EXAMS_EDIT, area)
         if not mine.covers(EXAMS_ROSTERS, area):
             context["roster_only"] = describe(
                 mine.part_of(EXAMS_ROSTERS, area), arabic=is_arabic(request)

@@ -1901,7 +1901,9 @@ test('Move opens with the other times ranked, better and unchanged first', async
   // Each change says which way it went, in the words of Optimize's report.
   const changes = Array.from(rows[0].querySelectorAll('.et-move-change'));
   assert.deepEqual(changes.map(change => change.className), ['et-move-change is-better', 'et-move-change is-worse']);
-  assert.equal(changes[0].textContent, language === 'ar' ? '−4 طلاب لديهم اختباران أو أكثر في يوم واحد' : '−4 Students with 2+ exams in a day');
+  assert.equal(changes[0].textContent, language === 'ar' ? 'طلاب لديهم اختباران أو أكثر في يوم واحد\u00a0−4' : 'Students with 2+ exams in a day\u00a0−4',
+    'the number follows its word, on the same line');
+  assert.equal(changes[0].querySelector('bdi').getAttribute('dir'), 'ltr', 'the sign stays at the left of its digits');
   assert.match(changes[1].textContent, language === 'ar' ? /أكثر تقارباً/ : /closer together/);
   assert.equal(rows[1].querySelector('.et-move-changes'), null, '"No change" says it all');
   // Worse times wait, closed, below - each with what it would break.
@@ -1924,7 +1926,7 @@ test('an invigilator count in the answer is shown nowhere in the Move dialog', a
   const [row] = suggestRows(ui);
   const chips = Array.from(row.querySelectorAll('.et-move-change'));
   assert.deepEqual(chips.map(chip => chip.textContent),
-    [language === 'ar' ? '−40 طلاب لديهم اختباران أو أكثر في يوم واحد' : '−40 Students with 2+ exams in a day']);
+    [language === 'ar' ? 'طلاب لديهم اختباران أو أكثر في يوم واحد\u00a0−40' : 'Students with 2+ exams in a day\u00a0−40']);
   assert.doesNotMatch(row.textContent, language === 'ar' ? /مراقب/ : /nvigilator/);
   assert.equal(row.className, 'et-move-option is-better', 'The students decide the verdict');
 });

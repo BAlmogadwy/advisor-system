@@ -7399,7 +7399,7 @@ function moveChangeMarkup(option) {
     const tone = change < 0 ? 'is-better' : 'is-worse';
     if (level === 'spacing') return safeHtml`<span class="et-move-change ${tone}">${MOVE_TEXT.spacing(change < 0)}</span>`;
     const signed = `${change > 0 ? '+' : '−'}${Math.abs(change)}`;
-    return safeHtml`<span class="et-move-change ${tone}"><bdi dir="ltr">${signed}</bdi> ${MOVE_TEXT.level[level]()}</span>`;
+    return safeHtml`<span class="et-move-change ${tone}">${MOVE_TEXT.level[level]()}&nbsp;<bdi dir="ltr">${signed}</bdi></span>`;
   });
   const clashes = Array.isArray(option.clashes_with) ? option.clashes_with.filter(item => Array.isArray(item?.courses)) : [];
   const sameDay = Array.isArray(option.same_day_with) ? option.same_day_with.map(String) : [];
@@ -9487,7 +9487,7 @@ function renderConflictMatrix(conflicts, courses) {
     for (let j = 0; j < courses.length; j++) {
       const colCourse = courses[j];
       if (i === j) {
-        html += '<td class="cm-diag">\u00b7</td>';
+        html += '<td class="cm-diag"></td>';
       } else {
         const n = adj.get(rowCourse)?.get(colCourse) ?? 0;
         const cls = cmClass(n);
