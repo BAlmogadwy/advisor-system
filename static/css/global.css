@@ -2467,7 +2467,7 @@ html body .btn-split > .btn:focus-visible { position: relative; z-index: 1; }
 }
 .ux-seg-item + .ux-seg-item { border-inline-start: 1px solid var(--line); }
 .ux-seg-item:hover { background: var(--surface); color: var(--t0); }
-.ux-seg-item:is([aria-current="true"], [aria-current="page"], [aria-checked="true"], [aria-pressed="true"]),
+.ux-seg-item:is([aria-current="true"], [aria-current="page"], [aria-checked="true"], [aria-pressed="true"], [aria-selected="true"]),
 .ux-seg-item:has(input:checked) { background: var(--sel); color: var(--text-brand); font-weight: 600; }
 .ux-seg-item:disabled,
 .ux-seg-item:has(input:disabled) { color: var(--off-ink); cursor: not-allowed; }
@@ -2566,6 +2566,8 @@ html[dir="rtl"] .ux-overflow > :not(.ux-overflow-btn) {
 .ux-overflow[data-overflow-end] > .ux-overflow-btn[data-ux-overflow-dir="end"] { display: inline-flex; }
 .ux-overflow-btn:hover { background: var(--surface-2); color: var(--t0); }
 .ux-overflow-btn svg { width: 14px; height: 14px; flex: none; }
+/* Under a finger the place to press is larger than the button that is drawn. */
+@media (max-width: 768px) { .ux-overflow-btn::after { content: ''; position: absolute; inset: -6px -11px; } }
 
 /* ── Roving grids (UXControls.roving) ─────────────────────────
    A row of an ARIA grid drawn on a CSS grid groups its cells for assistive
@@ -3191,6 +3193,11 @@ html[dir="rtl"] .table-wrap tbody tr:is(.selected, [aria-selected="true"]) > :fi
 .tbl-card thead th[data-sort][data-dir="desc"]::after,
 .table-wrap thead th[data-sort][data-dir="desc"]::after { content: ' ↓'; color: var(--text-brand); }
 .table-wrap thead th[data-sort][data-dir] { color: var(--t0); }
+/* Only the column the table is sorted by shows a mark; the others show theirs under the mouse or the
+   keyboard, in the room it always keeps. */
+@media (hover: hover) {
+  :is(.tbl-card, .table-wrap) thead th[data-sort]:not([data-dir], :hover, :focus-visible, :focus-within)::after { color: transparent; }
+}
 
 /* Rows that open something. */
 .tbl-card tbody tr.cr-row { background: none; cursor: pointer; position: relative; transition: background-color .1s var(--ease); }

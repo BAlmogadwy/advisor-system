@@ -30,7 +30,6 @@
 .ag-source { display: flex; align-items: center; gap: 8px; margin-inline-start: auto; padding-block: 8px; }
 .ag-source-name { color: var(--t3); }
 .ag-source > .ux-info { margin-inline-start: -6px; }
-.ag-source .ux-seg-item[aria-selected="true"] { background: var(--sel); color: var(--text-brand); font-weight: 600; }
 
 /* ── the terms until then, a column for each ── */
 .ag-main { container: ag-main / inline-size; }
