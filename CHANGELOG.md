@@ -21,6 +21,31 @@ and how each change was checked. How a change gets online is in
 - **Whoever may look but not change gets the same steps without the fields** (#517).
 - **On a phone the buttons of every confirm window are high enough for a finger** (#517).
 
+### How many sections a course gets
+
+- **Section Planning shows the sections that Generate makes** (#516). The two counted differently: 95
+  sections for the women of IS and IS2 on the page, 76 in their timetable. Now there is one count
+  (ADR-037). Projects, training and the courses numbered 101 never stand on a timetable, so they have
+  a number of their own, "Not on the timetable", and come after the total. An elective without a
+  course stands in the plan under its own name, as in the timetable. In a new timetable an elective
+  has its own hours (until now always three), so one of four hours gets classes of 25, not 40.
+- **Both Excel files go along** (#516). The totals are those of the timetable, what is apart has a
+  table of its own, and the column "Status" says which rows that is.
+
+## 1 January 2027
+
+Four releases went online on this day:
+
+- **A0101** (commit `9b0c6f6e`, migrations `0106` to `0108`): the tick "Avoid late classes", which can
+  be used at once, and the training letters. They are switched off: nobody sees anything of them
+  until the owner says so.
+- **B0101** (commit `c07ff345`, no migration): an advisor keeps their students (#506).
+- **C0101** (commit `2e354a8d`, migration `0109`): the recommended courses (#512), the teachers of a
+  finished timetable (#510) and the pages of the accounts after a way back (#509).
+- **D0101** (commit `2488db84`, migrations `0110` to `0113`), late in the evening: elective lists (#513)
+  and section limits (#514) of their own for men and women, and fewer database questions on the
+  pages of the planners (#515).
+
 ### Recommended courses
 
 - **An elective that is being taken is not asked for again** (#512). A student registers in CS486 to
@@ -36,20 +61,11 @@ and how each change was checked. How a change gets online is in
   name of the course: "CS486 (CS2)". The plan as a file says the same.
 - **Whoever takes an elective of their next level now stays a regular student** (#512). Nobody asks
   them for it in the next timetable any more, and that must not count as a course they leave out:
-  the student groups and the order of seating go by the regular students.
+  the student groups and the order of seating go by the regular students. In the three newest
+  drafts of 1448, term 2, that is three or four students more each. A few numbers of their plan view
+  are other ones for it; no class moves.
 - **A page of the planners asks the database once which electives are being taken** (#515). It needs
   the answer in up to four places and asked each time. What the pages say is the same.
-
-### The timetable workspace
-
-- **A finished timetable keeps its teachers** (#510). Naming the teachers of the next term used to
-  change the teachers in the timetables of this term, the published ones too. Now a timetable that is
-  published, or of this term or an earlier one while a later term is planned, stays as it is (ADR-034).
-  Migration `0109` adds two columns.
-- **"Change teacher"** (#510) gives one section of such a timetable another teacher, after it is
-  published too. The list has this course's own teachers first and can be searched by any part of a
-  name. It points out who has another class at that time or does not teach then; the choice is the
-  person's. It shows when somebody else has changed the teacher meanwhile.
 
 ### The electives of men and women
 
@@ -78,30 +94,22 @@ and how each change was checked. How a change gets online is in
 - **Reading in a study plan keeps the limits** (#514). "Replace" used to take them away without a
   word. A file with a column `max_capacity` sets them, for men and women alike.
 
-### How many sections a course gets
+### The timetable workspace
 
-- **Section Planning shows the sections that Generate makes** (#516). The two counted differently: 95
-  sections for the women of IS and IS2 on the page, 76 in their timetable. Now there is one count
-  (ADR-037). Projects, training and the courses numbered 101 never stand on a timetable, so they have
-  a number of their own, "Not on the timetable", and come after the total. An elective without a
-  course stands in the plan under its own name, as in the timetable. In a new timetable an elective
-  has its own hours (until now always three), so one of four hours gets classes of 25, not 40.
-- **Both Excel files go along** (#516). The totals are those of the timetable, what is apart has a
-  table of its own, and the column "Status" says which rows that is.
-
-### After a way back to an older release
-
-- **The pages of the accounts go on working** (#509). A release may bring a new role. Until now,
-  after a way back to an older one, the list of accounts and the page of whoever held that role
-  failed. From this release on, a role that the release does not know gives nothing there, is shown
-  by the name it is stored by, and stays on the account.
-
-## 1 January 2027
-
-An advisor keeps their students since release **B0101** (1 January 2027, commit `c07ff345`, no
-migration), all the rest is online since **A0101** (the same day, commit `9b0c6f6e`, migrations
-`0106` to `0108`). The tick "Avoid late classes" can be used at once. The training letters are
-online too but switched off: nobody sees anything of them until the owner says so.
+- **A finished timetable keeps its teachers** (#510). Naming the teachers of the next term used to
+  change the teachers in the timetables of this term, the published ones too. Now a timetable that is
+  published, or of this term or an earlier one while a later term is planned, stays as it is (ADR-034).
+  Migration `0109` adds two columns.
+- **"Change teacher"** (#510) gives one section of such a timetable another teacher, after it is
+  published too. The list has this course's own teachers first and can be searched by any part of a
+  name. It points out who has another class at that time or does not teach then; the choice is the
+  person's. It shows when somebody else has changed the teacher meanwhile.
+- **"Avoid late classes", a tick in the Generate window** (#500). It is off unless staff tick it. With
+  it fewer classes on campus start at 15:45 or later. On copies of the data of 1448, term 2,
+  55 % of the students had a class at 16:00 or later without it and 27 % with it. Seats come
+  first, but students may wait a little longer between classes. The choice stays with the
+  timetable, so Optimise and a copy keep to it, and the result says how many late classes are left.
+  Without the tick every timetable is built as before. Migration `0108` adds one column.
 
 ### Accounts and roles
 
@@ -114,15 +122,6 @@ online too but switched off: nobody sees anything of them until the owner says s
   CSV rows or one by one. Nobody had used either. Creating an advisor and Seed Advisors stay.
 - **`manage.py access link`** (#506) corrects, on the server, an account that was given the wrong
   advisor.
-
-### The timetable workspace
-
-- **"Avoid late classes", a tick in the Generate window** (#500). It is off unless staff tick it. With
-  it fewer classes on campus start at 15:45 or later. On copies of the data of 1448, term 2,
-  55 % of the students had a class at 16:00 or later without it and 27 % with it. Seats come
-  first, but students may wait a little longer between classes. The choice stays with the
-  timetable, so Optimise and a copy keep to it, and the result says how many late classes are left.
-  Without the tick every timetable is built as before. Migration `0108` adds one column.
 
 ### Services of the departments: training letters
 
@@ -160,6 +159,13 @@ committee.
 - **Two weak tests are repaired** (#505). The nightly run of 1 January was red because of them, not
   because of the site. One measured a page before its stylesheet was there. The other file kept
   its 568 pages in memory until its end: 4 GB, the limit of Node, and now about 1.
+
+### After a way back to an older release
+
+- **The pages of the accounts go on working** (#509). A release may bring a new role. Until now,
+  after a way back to an older one, the list of accounts and the page of whoever held that role
+  failed. From this release on, a role that the release does not know gives nothing there, is shown
+  by the name it is stored by, and stays on the account.
 
 ## 31 December 2026
 
