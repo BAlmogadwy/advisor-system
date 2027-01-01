@@ -737,6 +737,10 @@ class PortfolioPremiumBrowserTests(StaticLiveServerTestCase):
         page.keyboard.press("Enter")
         page.wait_for_selector("#apTable .empty-hint:has-text('not yours')")
         assert page.input_value("#apAdvisorPicker") == "سارة خالد"
+        side = page.eval_on_selector(
+            "#apAdvisorPicker", "field => getComputedStyle(field).textAlign"
+        )
+        assert side == "left", "an Arabic name stands at the far end of its field"
         assert page.get_attribute("#apCsvLink", "href") == "#"
         assert not page.is_visible("#apTruncatedNote")
         # Nor are the last roster's counts left on the tabs, nor one of its students open.

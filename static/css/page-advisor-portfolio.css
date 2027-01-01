@@ -15,7 +15,8 @@ main[data-view="students"] [data-in="directory"] { display: none; }
 /* ── the bar ── */
 .ap-pick { inline-size: 280px; max-inline-size: 100%; }
 .ap-pick > .fb-search { inline-size: 100%; max-inline-size: none; }
-.ap-pick input { color: var(--t0); font-weight: 500; }
+/* A name in the other language begins where the field does (Chromium knows the prefixed word alone). */
+.ap-pick input { color: var(--t0); font-weight: 500; text-align: -webkit-match-parent; text-align: match-parent; }
 .ap-program { flex: none; }
 .ap-program > select { max-inline-size: 130px; }
 .page-header-right .btn-split-caret { --control-px: 6px; }
