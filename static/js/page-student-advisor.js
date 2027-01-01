@@ -1167,6 +1167,13 @@
     };
   }
 
+  function drawGraduationMap(host, graph, labels, mode) {
+    if (!window.PrereqGraph) return;
+    window.PrereqGraph.render(graph.items || [], host, {
+      ...graph, mode, warnings: false, t: graduationGraphStrings(labels || {}),
+    });
+  }
+
   /* The path in an answer: a column for every term, and the courses of each by code and name.
      The whole map, with its lines, opens over the page. */
   function renderGraduationMobileList(graph, labels) {
@@ -1367,12 +1374,7 @@
     wrap.appendChild(panel);
 
     let selectedGraphMode = 'term';
-    const draw = function (mode) {
-      if (!window.PrereqGraph) return;
-      window.PrereqGraph.render(graph.items || [], desktop, {
-        ...graph, mode, warnings: false, t: graduationGraphStrings(presentation.band_labels || {}),
-      });
-    };
+    const draw = function (mode) { drawGraduationMap(desktop, graph, presentation.band_labels, mode); };
     byTerm.addEventListener('click', function () {
       selectedGraphMode = 'term';
       byTerm.classList.add('is-on'); byTerm.setAttribute('aria-pressed', 'true');
@@ -1858,9 +1860,11 @@
 
      Exposed only as a render entry point: it takes a presentation object that the
      server has already put through `normalise_presentation`, and reaches nothing
-     else. */
+     else. The map of a path is drawn on its own too: a picture has room for fewer
+     courses than the page. */
   window.__SA_RENDER_TIMETABLE_CARD__ = renderTimetablePresentation;
   window.__SA_RENDER_GRADUATION_CARD__ = renderGraduationPresentation;
+  window.__SA_DRAW_GRADUATION_MAP__ = drawGraduationMap;
 
   /* A card-only page has no thread, no session and no endpoints to call. Without
      this guard the bootstrap below would fire there, request the conversation

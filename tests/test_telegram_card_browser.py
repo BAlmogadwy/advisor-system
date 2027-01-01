@@ -178,15 +178,24 @@ class TelegramCardBrowserTests(LiveServerTestCase):
         )
         self.assertIn("Software Engineering Principles and Practice", courses.nth(1).inner_text())
 
+        # Nobody can press a picture: an arrow would say that there is more.
+        arrow = page.locator(".sa-tt-option > summary").evaluate(
+            "node => getComputedStyle(node, '::after').content"
+        )
+        self.assertEqual(arrow, "none")
+
         unplaced = page.locator(".sa-tt-unplaced")
-        unplaced_rows = unplaced.locator(".sa-card-unplaced-row")
+        unplaced_rows = unplaced.locator("li")
         self.assertEqual(unplaced_rows.count(), 2)
         self.assertIn("CS211", unplaced_rows.nth(0).inner_text())
         self.assertIn("Algorithms and Data Structures", unplaced_rows.nth(0).inner_text())
         self.assertIn("Check the registration portal.", unplaced_rows.nth(0).inner_text())
+        # A reason keeps the direction of its own language, whatever that of the picture is.
         self.assertEqual(
-            unplaced_rows.nth(0).locator(".sa-card-unplaced-reason").get_attribute("dir"),
-            "auto",
+            unplaced_rows.locator(".sa-tt-reason").evaluate_all(
+                "nodes => nodes.map(node => node.firstChild.localName)"
+            ),
+            ["bdi", "bdi"],
         )
         row_heights = unplaced_rows.evaluate_all(
             "nodes => nodes.map(node => node.getBoundingClientRect().height)"
@@ -263,10 +272,10 @@ class TelegramCardBrowserTests(LiveServerTestCase):
             "lower_bound_terms_including_planning_baseline": 2,
             "max_credits_per_term": 18,
             "band_labels": {
-                "0": "مجتاز قبل فصل البداية",
-                "1": "فصل البداية: 1448/1",
-                "2": "فصل تقديري: 1448/2",
-                "3": "فصل تقديري: 1449/1",
+                "0": "Completed before the scenario",
+                "1": "Registered timetable 1448/1",
+                "2": "Projected 1448/2",
+                "3": "Projected 1449/1",
             },
             "graph": {
                 "items": [
@@ -320,8 +329,19 @@ class TelegramCardBrowserTests(LiveServerTestCase):
         self.assertEqual(page.locator(".sa-grad-desktop .pg-node").count(), len(projected))
         self.assertEqual(page.locator(".sa-grad-desktop .pg-edge").count(), 1)
         self.assertEqual(page.locator(".sa-grad-desktop .pg-node", has_text="AI201").count(), 0)
-        self.assertEqual(page.locator(".sa-card-grad-pruned").count(), 1)
-        self.assertIn("18", page.locator(".sa-card-grad-pruned").inner_text())
+        self.assertEqual(
+            page.locator(".sa-card-grad-pruned").all_inner_texts(),
+            ["مقررات مجتازة غير معروضة: 18"],
+        )
+        # The words of the conversation, for a term and for what a course is in this path.
+        self.assertEqual(
+            page.locator(".sa-grad-desktop .pg-band-lbl").all_inner_texts(),
+            ["الفصل 1، 1448", "الفصل 2، 1448", "الفصل 1، 1449"],
+        )
+        self.assertEqual(
+            page.locator(".sa-grad-desktop .pg-legend > span").all_inner_texts(),
+            ["يُفترض اجتيازه", "مُدرج في فصل تقديري"],
+        )
         first_course = page.locator(".sa-grad-desktop .pg-node .pg-code").first
         self.assertGreaterEqual(
             float(first_course.evaluate("node => parseFloat(getComputedStyle(node).fontSize)")),
@@ -346,6 +366,68 @@ class TelegramCardBrowserTests(LiveServerTestCase):
         png_width, png_height = struct.unpack(">II", png[16:24])
         self.assertEqual(png_width, 1440)
         self.assertLess(png_height, 3000)
+
+    def test_a_long_path_stands_as_cards_with_what_its_courses_need(self) -> None:
+        """The lines between the courses have room for six terms."""
+        path = {f"AI{term}01": term for term in range(1, 8)}
+        passed = ["CS101", "CS102", "GS101"]
+        needs = {"AI101": "CS102", "CS102": "CS101"}
+        needs |= {f"AI{term}01": f"AI{term - 1}01" for term in range(2, 8)}
+        presentation = {
+            "kind": KIND_GRADUATION,
+            "program": "AI",
+            "simulation_completed": True,
+            "max_credits_per_term": 18,
+            "band_labels": {
+                "0": "Completed before the scenario",
+                "1": "Registered timetable 1448/1",
+                **{
+                    str(term): f"Projected {1448 + term // 2}/{2 - term % 2}"
+                    for term in range(2, 8)
+                },
+            },
+            "graph": {
+                "items": [
+                    {"course_code": code, "prerequisite_course_code": need}
+                    for code, need in needs.items()
+                ],
+                "termOf": {**dict.fromkeys(passed, 0), **path},
+                "nameOf": dict.fromkeys([*passed, *path], "Artificial Intelligence Topic"),
+                "statusOf": {**dict.fromkeys(passed, "passed"), **dict.fromkeys(path, "open")},
+                "extraNodes": [*passed, *path],
+            },
+            "unresolved_requirements": [],
+        }
+
+        page = self._open_card(presentation)
+
+        drawn = page.locator(".sa-grad-desktop .pg-node")
+        # A passed course stands there when one that is left needs it itself, and the one that
+        # course needed in its time does not.
+        self.assertEqual(
+            drawn.evaluate_all("nodes => nodes.map(node => node.dataset.c)"),
+            ["CS102", *path],
+        )
+        self.assertEqual(
+            page.locator(".sa-card-grad-pruned").inner_text(), "Passed courses not shown: 2"
+        )
+        self.assertEqual(page.locator(".prereq-svg").count(), 0)
+        self.assertEqual(page.locator(".pg-name:visible").count(), drawn.count())
+        # A few terms in a row, no two heads on each other, and nothing beyond the picture.
+        heads = page.locator(".pg-band-lbl > b").evaluate_all(
+            """nodes => nodes.map(node => {
+              const {left, right, top} = node.getBoundingClientRect();
+              return [Math.round(top), left, right];
+            })"""
+        )
+        self.assertEqual(len(heads), 8)
+        self.assertGreater(len({top for top, _, _ in heads}), 1)
+        for one, other in zip(heads, heads[1:], strict=False):
+            self.assertTrue(one[0] < other[0] or one[2] < other[1], (one, other))
+        self.assertLessEqual(max(right for _, _, right in heads), 720 - 24 + 1)
+        self.assertLessEqual(
+            page.locator("#sa-card-root").evaluate("node => node.scrollWidth - node.clientWidth"), 1
+        )
 
     def test_replacement_card_keeps_swap_banner_and_outside_plan_caution(self) -> None:
         presentation = {
