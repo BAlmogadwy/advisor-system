@@ -4,9 +4,12 @@ The owner's case (2026-11-28): a CS2 student registered in GS311 and GS333, two 
 general-studies courses in no plan, was recommended FE1 "Free Elective" and GSE1 "University
 Elective". The registrar posts such a course under the row's code once the grade lands, so the
 rows are being met already. The forecast has known this since #285 (``elective_row_filling``);
-the planner context now asks the same policy, with the arguments the graduation report builds
-(``registered_elective_rows_filled``), and tags each recommended row it fills. The page shows the
-tag in keep mode (tests/test_planner_board_fetch_browser.py).
+the planner context asks the same policy, with the arguments the graduation report builds
+(``registered_elective_rows_filled``), and tags each row it fills. The page shows the tag in keep
+mode (tests/test_planner_board_fetch_browser.py).
+
+Since 2027-01-01 the recommender leaves those rows out. They stay in the list of the plan with
+the tag, so an adviser can still add one.
 
 GS courses are university electives, so GS311 meets GSE1. GS333 finds no second University
 Elective row open and is counted for the free one.
@@ -25,6 +28,7 @@ from core.models import (
     Course,
     ProgrammeRequirement,
     Student,
+    StudentCourse,
     StudentTermSection,
     TermSection,
     TermSectionMeeting,
@@ -144,8 +148,62 @@ def test_the_context_tags_the_elective_rows_the_registered_courses_fill(
         "FE1": {"course_code": "GS333", "basis": BASIS_HOURS},
         "GSE1": {"course_code": "GS311", "basis": BASIS_HOURS},
     }
-    # The rows stay recommendations like any other: the tag is a hint, not a removal.
+    # The tag is a hint, not a removal: what is recommended is the recommender's to say.
     assert [rec["course_code"] for rec in payload["recommendations"]] == ["FE1", "GSE1", "PF210"]
+
+
+@pytest.mark.parametrize(("term", "asked_for"), [(TERM, "PF210"), ("2", "PF220")])
+def test_the_rows_being_taken_are_not_recommended_and_keep_their_tag(
+    filling_student: Student, term: str, asked_for: str
+) -> None:
+    """The recommender itself, not a stand-in. In another term the courses of the running one are
+    no rows of the page's timetable, so they are marked and the page says it all the same."""
+    _plan("PF220", "Operating Systems", 3, 6, "Mandatory")
+    registered = Course.objects.get(course_code="PF201")
+    StudentCourse.objects.create(student_id=SID, course=registered, status="studying")
+
+    payload = (
+        _staff_client()
+        .post(
+            "/ops/planner/context/",
+            data=json.dumps({"student_id": str(SID), "academic_year": YEAR, "term": term}),
+            content_type="application/json",
+        )
+        .json()
+    )
+
+    assert [rec["course_code"] for rec in payload["recommendations"]] == [asked_for]
+    how = {"basis": BASIS_HOURS} if term == TERM else {"taken_now": True}
+    assert payload["elective_rows_filled"] == {
+        "FE1": {"course_code": "GS333", **how},
+        "GSE1": {"course_code": "GS311", **how},
+    }
+
+
+def test_next_term_counts_its_course_for_a_row_nobody_is_taking_yet(
+    filling_student: Student,
+) -> None:
+    """GS311 is being taken for GSE1. A GS course of the next term is for GSE2, as in the
+    forecast, and not for GSE1 again."""
+    StudentTermSection.objects.filter(term_section__course_key="GS333").delete()
+    _plan("GSE2", "University Elective", 2, 7, "University Elective")
+    Course.objects.create(course_code="GS341", description="GS341 NAME", credit_hours=2)
+    section = TermSection.objects.create(
+        academic_year=YEAR, term="2", course_key="GS341", course_code="GS341", section="M1"
+    )
+    StudentTermSection.objects.create(
+        student_id=SID,
+        academic_year=YEAR,
+        term="2",
+        term_section=section,
+        source="scraper_timetable",
+    )
+
+    filling = registered_elective_rows_filled(SID, int(YEAR), 2)
+    report = build_graduation_report(SID, int(YEAR), 2, planning_baseline_kind=REGISTERED_TIMETABLE)
+
+    assert [(row.course_code, row.row_code) for row in filling.filled] == [("GS341", "GSE2")]
+    assert [row.as_dict() for row in filling.filled] == report["baseline_elective_rows_filled"]
 
 
 def test_the_planner_and_the_forecast_name_the_same_rows(filling_student: Student) -> None:

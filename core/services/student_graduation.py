@@ -969,9 +969,10 @@ def registered_elective_rows_filled(
     The planner's question, answered with the forecast's own policy
     (``elective_row_filling``) and the very arguments ``build_graduation_report``
     hands it for a registered timetable: the programme's plan rows, the term's
-    courses at their own hours (``_current_course_state``) and the passed
-    courses, built by the same helpers. So the planner can never name another
-    row for a course than the forecast counts it for.
+    courses at their own hours (``_current_course_state``) and the courses passed
+    when the term starts (``record_by_then``), built by the same helpers. So the
+    planner can never name another row for a course than the forecast counts it
+    for, nor one that a course of the running term is taken for.
 
     ``baseline_rows`` are the term's timetable rows as the caller shows them (the
     REGISTERED snapshot is read when none are given). An assumption, never a
@@ -997,13 +998,23 @@ def registered_elective_rows_filled(
         query_cache=query_cache,
     )
     passed, _studying = _passed_and_studying(student_id, query_cache)
+    by_then = record_by_then(
+        student_id,
+        year,
+        term,
+        program=str(program),
+        plan_rows=plan_rows,
+        passed=passed,
+        earned=0,
+        query_cache=query_cache,
+    )
     return elective_rows_filled(
         str(program),
         year,
         term,
         current=_hours_by_code(current_courses),
         plan_rows=plan_rows,
-        passed=passed,
+        passed=by_then.passed,
         query_cache=query_cache,
     )
 
