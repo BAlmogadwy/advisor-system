@@ -88,9 +88,10 @@ class PortalListBrowserTests(PortalHelperBrowser):
         expect(row).to_have_text(
             f"{ARABIC_NAME}{unknown} · CS2The portal has no student with this number."
         )
-        names = refused.locator("th bdi:first-child")
-        left = {names.nth(one).bounding_box()["x"] for one in range(2)}
-        self.assertEqual(len(left), 1, "an Arabic name begins where the others do")
+        names = refused.locator("th > bdi")
+        expect(names).to_have_count(2)
+        begin_at = {names.nth(one).bounding_box()["x"] for one in range(2)}
+        self.assertEqual(len(begin_at), 1, "an Arabic name does not begin where the other does")
         expect(refused.filter(has_text=str(odd))).to_contain_text("1447/1 is neither the running")
         self.assertEqual(self._names(), ["Name After", "Name Before", ARABIC_NAME, "Name 4990104"])
         self._what_left_the_portal_is_only_the_student()
