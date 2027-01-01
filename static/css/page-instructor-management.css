@@ -172,13 +172,9 @@ html[dir="rtl"] .ca-pop-opt[aria-selected="true"] { box-shadow: inset -2px 0 0 v
 
 /* ── one person's record ── */
 .im-dialog { inline-size: min(640px, calc(100vw - 32px)); }
-/* In both windows: the words that are only heard scroll with the others, and why nothing was saved
-   stands beside the button, always in sight. */
+/* In both windows the words that are only heard scroll with the others. */
 :is(.im-dialog, .im-rules-dialog) .ux-dialog-body { position: relative; }
-:is(.im-dialog, .im-rules-dialog) .ux-dialog-foot > .ux-field-error { flex: 1 1 14rem; margin: 0; }
 .im-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; align-items: end; }
-.im-label { display: flex; align-items: center; }
-.im-label > .ux-info { margin-block: -5px; }
 .im-form-check { justify-self: start; }
 @media (max-width: 560px) { .im-form-grid { grid-template-columns: minmax(0, 1fr); } }
 
@@ -186,6 +182,7 @@ html[dir="rtl"] .ca-pop-opt[aria-selected="true"] { box-shadow: inset -2px 0 0 v
 .im-rules-dialog { inline-size: min(940px, calc(100vw - 32px)); }
 .im-rules-head { display: flex; align-items: center; }
 .im-rules-head > .ux-info { margin-block: -3px; }
+@media (max-width: 768px), (pointer: coarse) { :is(.ca-head, .im-rules-head) > .ux-info { margin-inline-start: -9px; } }
 .im-rules-body { grid-template-columns: minmax(0, 1fr) 380px; align-items: start; gap: 0; padding: 0; }
 .im-rules-notes { grid-column: 1 / -1; }
 .im-rules-note { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0; padding: 9px 20px; padding-inline-start: 35px; border-block-end: 1px solid var(--line); line-height: 1.5; }
@@ -311,7 +308,6 @@ html[dir="rtl"] .im-rule[aria-invalid="true"] { box-shadow: inset -2px 0 0 var(-
   .im-side-courses > li { min-block-size: 44px; }
 }
 @media (max-width: 640px) {
-  :is(.im-dialog, .im-rules-dialog) .ux-dialog-foot > .ux-field-error { flex-basis: 100%; }
   /* The five days share the line. */
   .im-days { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; inline-size: 100%; }
   .im-days > .ux-seg-item { min-inline-size: 0; padding-inline: 2px; }

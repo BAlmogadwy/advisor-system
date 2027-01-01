@@ -44,47 +44,25 @@ const T = {
   offTimetable: IS_AR ? 'خارج الجدول' : 'Not on the timetable',
 };
 
-/* Counts in words: the noun agrees with its number, through the CLDR plural
- * rules (English one/other; Arabic zero/one/two/few/many/other), never
- * "1 courses". In Arabic text the number is a left-to-right island. */
-const PLURAL = new Intl.PluralRules(IS_AR ? 'ar' : 'en');
-const NOUNS = {
-  course:  IS_AR ? { zero: 'مقرر', one: 'مقرر', two: 'مقرران', few: 'مقررات', many: 'مقرراً', other: 'مقرر' }
-                 : { one: 'course', other: 'courses' },
-  section: IS_AR ? { zero: 'شعبة', one: 'شعبة', two: 'شعبتان', few: 'شعب', many: 'شعبة', other: 'شعبة' }
-                 : { one: 'section', other: 'sections' },
-  student: IS_AR ? { zero: 'طالب', one: 'طالب', two: 'طالبان', few: 'طلاب', many: 'طالباً', other: 'طالب' }
-                 : { one: 'student', other: 'students' },
-};
-function nounFor(n, noun) {
-  const forms = NOUNS[noun];
-  return forms[PLURAL.select(n)] || forms.other;
-}
+/* Counts in words. In Arabic the number follows its word, which then fits every number; in English the
+ * noun agrees with it, never "1 courses". */
+const NOUNS = { student: 'الطلاب', course: 'المقررات', section: 'الشعب' };
+const nounFor = (n, noun) => `${noun}${n === 1 ? '' : 's'}`;
 function countText(n, noun) {
   const value = Number(n) || 0;
-  return `${value} ${nounFor(value, noun)}`;
+  return IS_AR ? `${NOUNS[noun]}: ${value}` : `${value} ${nounFor(value, noun)}`;
 }
 function countHtml(n, noun) {
   const value = Number(n) || 0;
-  return safeHtml`<bdi>${value}</bdi> ${nounFor(value, noun)}`;
+  return IS_AR ? safeHtml`${NOUNS[noun]}: <bdi>${value}</bdi>` : safeHtml`<bdi>${value}</bdi> ${nounFor(value, noun)}`;
 }
 
-/* Students with no recorded section are in neither plan: said, never pooled.
- * The verb (and in Arabic the pronoun) agrees with the number. */
-function noSectionText(n) {
-  const one = PLURAL.select(n) === 'one';
-  if (!IS_AR) return `${countText(n, 'student')} ${one ? 'has' : 'have'} no recorded section and ${one ? 'is' : 'are'} not in this plan.`;
-  const them = { one: 'فهو', two: 'فهما' }[PLURAL.select(n)] || 'فهم';
-  return `${countText(n, 'student')} بلا شطر مسجَّل، ${them} خارج هذه الخطة.`;
-}
-
-/* Nor are students who left the university, said the same way. */
-function leftStudentsText(n) {
-  const one = PLURAL.select(n) === 'one';
-  if (!IS_AR) return `${countText(n, 'student')} ${one ? 'has' : 'have'} left the university and ${one ? 'is' : 'are'} not in this plan.`;
-  const [left, them] = { one: ['غادر', 'فهو'], two: ['غادرا', 'فهما'] }[PLURAL.select(n)] || ['غادروا', 'فهم'];
-  return `${countText(n, 'student')} ${left} الجامعة، ${them} خارج هذه الخطة.`;
-}
+/* Students with no recorded section are in neither plan, nor are students who left the university:
+ * said, never pooled. */
+const outsideText = (n, have, ar) => IS_AR ? `طلاب ${ar} وليسوا في هذه الخطة: ${n}`
+  : `${countText(n, 'student')} ${n === 1 ? 'has' : 'have'} ${have} and ${n === 1 ? 'is' : 'are'} not in this plan.`;
+const noSectionText = n => outsideText(n, 'no recorded section', 'بلا شطر مسجَّل');
+const leftStudentsText = n => outsideText(n, 'left the university', 'غادروا الجامعة');
 
 /* "← AI1": the elective slots a course fills, said alike in the list of limits
  * and in the results. */
@@ -192,11 +170,11 @@ const TL = {
   limitAria:    (code, side) => IS_AR ? `الحد الأقصى لشعبة ${code} ${T.forSection[side]}` : `Seat limit of ${code} ${T.forSection[side]}`,
   remove:       IS_AR ? 'إزالة' : 'Remove',
   removeAria:   (code, side) => IS_AR ? `إزالة الحد المحفوظ لـ ${code} ${T.forSection[side]}` : `Remove the saved limit of ${code} ${T.forSection[side]}`,
-  drafts:       n => IS_AR ? `${n} تعديل غير محفوظ` : `${n} unsaved change${n === 1 ? '' : 's'}`,
-  whatIfs:      n => IS_AR ? `${n} تعديل للتوليد فقط — اختر برنامجاً لحفظه` : `${n} what-if change${n === 1 ? '' : 's'} for Generate — choose a program to save`,
+  drafts:       n => IS_AR ? `تعديلات غير محفوظة: ${n}` : `${n} unsaved change${n === 1 ? '' : 's'}`,
+  whatIfs:      n => IS_AR ? `تعديلات للتوليد فقط: ${n} — اختر برنامجاً لحفظها` : `${n} what-if change${n === 1 ? '' : 's'} for Generate — choose a program to save`,
   toFix:        n => IS_AR ? `قيم تحتاج إلى تصحيح قبل الحفظ: ${n}` : `${n} value${n === 1 ? '' : 's'} to fix before saving`,
-  hidden:       n => IS_AR ? `${n} تعديل غير محفوظ لمقررات غير معروضة` : `${n} unsaved change${n === 1 ? '' : 's'} for courses not on screen`,
-  otherSide:    (n, side) => IS_AR ? `${n} تعديل غير محفوظ ${T.forSection[side]}` : `${n} unsaved change${n === 1 ? '' : 's'} ${T.forSection[side]}`,
+  hidden:       n => IS_AR ? `تعديلات غير محفوظة لمقررات غير معروضة: ${n}` : `${n} unsaved change${n === 1 ? '' : 's'} for courses not on screen`,
+  otherSide:    (n, side) => IS_AR ? `تعديلات غير محفوظة ${T.forSection[side]}: ${n}` : `${n} unsaved change${n === 1 ? '' : 's'} ${T.forSection[side]}`,
   scopeCleared: codes => IS_AR
     ? `${codes.map(ltrIsland).join('، ')}: ${codes.length === 1 ? 'تغيّر الحد المعروض' : 'تغيّرت الحدود المعروضة'} فأُلغي تحديد «كل البرامج»؛ حدّده مرة أخرى لتطبيق الحد المعروض الآن`
     : `${codes.join(', ')}: the limit${codes.length === 1 ? '' : 's'} shown changed, so All programs was cleared; tick it again to apply the limit shown now`,
@@ -210,7 +188,7 @@ const TL = {
   removeTitle:  (code, side) => `${TL.removeAria(code, side)}${IS_AR ? '؟' : '?'}`,
   saveIntro:    IS_AR ? 'ستُحفظ هذه الحدود للبرامج المذكورة فقط، ويُسجَّل كل تغيير في سجل التدقيق.' : 'Only the rows below change, for the programs named. Each change is recorded in the audit log.',
   removeIntro:  IS_AR ? 'بعد الإزالة يُطبَّق الحد الافتراضي على هذا المقرر.' : 'After removal the default applies to this course.',
-  unchanged:    n => IS_AR ? `${n} صف مطابق أصلاً ولن يتغيّر.` : `${n} row${n === 1 ? ' already matches' : 's already match'} and will not change.`,
+  unchanged:    n => IS_AR ? `صفوف مطابقة أصلاً ولن تتغيّر: ${n}.` : `${n} row${n === 1 ? ' already matches' : 's already match'} and will not change.`,
   thCourse:     IS_AR ? 'المقرر' : 'Course',
   thProgram:    IS_AR ? 'البرنامج' : 'Program',
   thOld:        IS_AR ? 'المحفوظ الآن' : 'Saved now',
@@ -218,13 +196,13 @@ const TL = {
   scopeAll:     T.allProgs,
   none:         IS_AR ? '— (الافتراضي)' : '— (default)',
   removed:      IS_AR ? 'يُزال (الافتراضي)' : 'removed (default)',
-  confirmSave:  n => IS_AR ? `حفظ ${n} تغيير` : `Save ${n} change${n === 1 ? '' : 's'}`,
+  confirmSave:  n => IS_AR ? `حفظ التغييرات: ${n}` : `Save ${n} change${n === 1 ? '' : 's'}`,
   confirmRemove: IS_AR ? 'إزالة الحد' : 'Remove limit',
   keepEditing:  IS_AR ? 'متابعة التعديل' : 'Keep editing',
   checking:     IS_AR ? 'جارٍ التحقق…' : 'Checking…',
   saving:       IS_AR ? 'جارٍ الحفظ…' : 'Saving…',
   saveBtn:      IS_AR ? 'حفظ الحدود…' : 'Save limits…',
-  saved:        (n, side) => IS_AR ? `حُفظ ${n} حد ${T.forSection[side]} وسُجّل في سجل التدقيق.` : `Saved ${n} seat limit${n === 1 ? '' : 's'} ${T.forSection[side]}; each change is in the audit log.`,
+  saved:        (n, side) => IS_AR ? `حُفظت حدود ${T.forSection[side]}: ${n}، وسُجّل كل تغيير في سجل التدقيق.` : `Saved ${n} seat limit${n === 1 ? '' : 's'} ${T.forSection[side]}; each change is in the audit log.`,
   leave:        IS_AR ? 'لديك حدود غير محفوظة.' : 'You have unsaved seat limits.',
 };
 
@@ -238,7 +216,7 @@ const LIMIT_ERRORS = {
   programs_required:        () => TL.needProgram,
   unknown_program:          d => IS_AR ? `برنامج غير معروف: ${d.program || ''}` : `Unknown program: ${d.program || ''}`,
   changes_required:         () => TL.nothing,
-  too_many_changes:         d => IS_AR ? `احفظ ${d.max || ''} مقرراً كحد أقصى في المرة الواحدة.` : `Save at most ${d.max || ''} courses at a time.`,
+  too_many_changes:         d => IS_AR ? `أقصى عدد من المقررات يُحفظ في المرة الواحدة: ${d.max || ''}.` : `Save at most ${d.max || ''} courses at a time.`,
   invalid_course:           () => IS_AR ? 'تغيير بلا رمز مقرر.' : 'A change is missing its course code.',
   duplicate_course:         d => IS_AR ? `${d.course_code || ''} مكرر في الحفظ نفسه.` : `${d.course_code || ''} appears twice in one save.`,
   invalid_limit:            d => IS_AR ? `حد ${d.course_code || ''} يجب أن يكون رقماً صحيحاً من ${LIMIT_MIN} إلى ${LIMIT_MAX}.` : `The limit for ${d.course_code || ''} must be a whole number from ${LIMIT_MIN} to ${LIMIT_MAX}.`,
@@ -810,10 +788,10 @@ const TM = {
     policy:            IS_AR ? 'مقرر إنجليزي بلقاءات ثابتة' : 'an English course with fixed meetings',
   },
   dropped:       (n, progs) => IS_AR
-    ? `أُسقط ${n} تعديل غير محفوظ لـ ${ltrIsland(progs)}: تغيّرت البرامج المعروضة`
+    ? `تعديلات غير محفوظة لـ ${ltrIsland(progs)}: ${n}. أُسقطت لأن البرامج المعروضة تغيّرت`
     : `${n} unsaved change${n === 1 ? '' : 's'} for ${progs} ${n === 1 ? 'was' : 'were'} dropped: the programs on screen changed`,
   gone:          n => IS_AR
-    ? `أُسقط ${n} تعديل غير محفوظ: لم يعد المقرر يقبل هذا الاختيار لهذه البرامج`
+    ? `تعديلات غير محفوظة: ${n}. أُسقطت لأن المقرر لم يعد يقبل هذا الاختيار لهذه البرامج`
     : `${n} unsaved change${n === 1 ? '' : 's'} dropped: the course no longer takes that choice for these programs`,
   scopeCleared:  codes => IS_AR
     ? `${codes.map(ltrIsland).join('، ')}: تغيّرت القيمة المحفوظة فأُلغي تحديد «كل البرامج»؛ حدّده مرة أخرى لتطبيق القيمة المعروضة الآن`
@@ -823,9 +801,9 @@ const TM = {
   saveIntro:     IS_AR
     ? 'تتغيّر الصفوف أدناه فقط، للبرامج المذكورة، ويُسجَّل كل تغيير في سجل التدقيق. تُطبَّق على الجداول التي تُنشأ من الآن، للطلاب والطالبات؛ وتحتفظ السيناريوهات المحفوظة بلقاءاتها.'
     : 'Only the rows below change, for the programs named, and each change is recorded in the audit log. It applies to timetables generated from now on, Male and Female alike; saved scenarios keep their own.',
-  saved:         n => IS_AR ? `حُفظ ${n} من اختيارات اللقاءات الأسبوعية وسُجّل في سجل التدقيق.` : `Saved ${n} weekly-meetings choice${n === 1 ? '' : 's'}; each change is in the audit log.`,
+  saved:         n => IS_AR ? `حُفظت اختيارات للقاءات الأسبوعية: ${n}، وسُجّل كل تغيير في سجل التدقيق.` : `Saved ${n} weekly-meetings choice${n === 1 ? '' : 's'}; each change is in the audit log.`,
   nothing:       IS_AR ? 'لا شيء يتغيّر: القيم المحفوظة مطابقة.' : 'Nothing to change: the saved values already match.',
-  skippedCount:  n => IS_AR ? `${n} صف لا يقبل هذا الاختيار.` : `${n} row${n === 1 ? '' : 's'} cannot take that choice.`,
+  skippedCount:  n => IS_AR ? `صفوف لا تقبل هذا الاختيار: ${n}.` : `${n} row${n === 1 ? '' : 's'} cannot take that choice.`,
   skippedHead:   IS_AR ? 'لا يُطبَّق على:' : 'Not set on:',
   coOwners:      IS_AR ? 'يدرّسه أيضاً (يحتفظ كل برنامج بقيمته):' : 'Also taught by (each keeps its own value):',
   otherName:     IS_AR ? 'مخطط باسم آخر — حدّد صفه الخاص.' : 'is planned under another name — set its own row.',
@@ -851,7 +829,7 @@ const MEET_ERRORS = {
   programs_required:        () => TM.chooseProgram,
   unknown_program:          d => IS_AR ? `برنامج غير معروف: ${d.program || ''}` : `Unknown program: ${d.program || ''}`,
   changes_required:         () => TM.nothing,
-  too_many_changes:         d => IS_AR ? `احفظ ${d.max || ''} مقرراً كحد أقصى في المرة الواحدة.` : `Save at most ${d.max || ''} courses at a time.`,
+  too_many_changes:         d => IS_AR ? `أقصى عدد من المقررات يُحفظ في المرة الواحدة: ${d.max || ''}.` : `Save at most ${d.max || ''} courses at a time.`,
   invalid_course:           () => IS_AR ? 'تغيير بلا مقرر.' : 'A change is missing its course.',
   duplicate_course:         d => IS_AR ? `${courseOf(d)} مكرر في الحفظ نفسه.` : `${courseOf(d)} appears twice in one save.`,
   invalid_pattern:          d => IS_AR ? `اختيار اللقاءات الأسبوعية لـ ${courseOf(d)} غير صالح.` : `The weekly meetings chosen for ${courseOf(d)} are not a valid choice.`,
@@ -1611,7 +1589,7 @@ function renderKpis(data, summary) {
   const missing = Number(data.no_section) || 0;
   const left = Number(data.left_students) || 0;
   const note = $('spNoSectionNote');
-  note.textContent = [missing && noSectionText(missing), left && leftStudentsText(left)].filter(Boolean).join(' ');
+  note.textContent = [missing && noSectionText(missing), left && leftStudentsText(left)].filter(Boolean).join(IS_AR ? '. ' : ' ');
   note.classList.toggle('d-none', !missing && !left);
 }
 

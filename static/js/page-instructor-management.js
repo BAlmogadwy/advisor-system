@@ -718,6 +718,7 @@ const ca = {
   placePicker() {
     const pop = $('caPop'), at = this.trigger()?.getBoundingClientRect(), edge = 8, gap = 6;
     if (!at) return;
+    this.picker.stood = at;
     const { clientWidth: width, clientHeight: height } = document.documentElement;
     const start = document.documentElement.dir === 'rtl' ? width - at.right : at.left;
     const x = Math.max(edge, Math.min(start, width - pop.offsetWidth - edge));
@@ -727,6 +728,13 @@ const ca = {
     const y = Math.max(edge, Math.min(below ? at.bottom + gap : at.top - gap - own, height - own - edge));
     pop.style.setProperty('--ca-x', `${Math.round(x)}px`);
     pop.style.setProperty('--ca-y', `${Math.round(y)}px`);
+  },
+
+  /* A list says one picture late that it was scrolled, also before the press that opened the search:
+     what counts is whether the row has left the place it had then. */
+  hasMoved() {
+    const at = this.trigger()?.getBoundingClientRect(), { stood } = this.picker;
+    return !at || !stood || Math.abs(at.top - stood.top) > 1 || Math.abs(at.left - stood.left) > 1;
   },
 
   closePicker({ focus = true } = {}) {
@@ -1013,14 +1021,12 @@ if (IM_MAY_ASSIGN) {
     event.preventDefault();
     ca.closePicker();
   });
-  // It goes with the keyboard, a press elsewhere, and the row it stands beside; not by its own list.
+  // It goes with the keyboard, a press elsewhere, and the row it stands beside.
   const elsewhere = to => ca.picker && to && !pop.contains(to) && !ca.trigger()?.contains(to);
   pop.addEventListener('focusout', event => { if (elsewhere(event.relatedTarget)) ca.closePicker({ focus: false }); });
   document.addEventListener('pointerdown', event => { if (elsewhere(event.target)) ca.closePicker({ focus: false }); });
   const onPhone = () => Boolean(window.matchMedia?.('(max-width: 640px)').matches);
-  window.addEventListener('scroll', event => {
-    if (ca.picker && !onPhone() && !pop.contains(event.target)) ca.closePicker();
-  }, true);
+  window.addEventListener('scroll', () => { if (ca.picker && !onPhone() && ca.hasMoved()) ca.closePicker(); }, true);
   let width = window.innerWidth;
   window.addEventListener('resize', () => {
     // The keyboard of a phone changes the height alone.

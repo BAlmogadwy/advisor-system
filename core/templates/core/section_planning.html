@@ -21,8 +21,8 @@
   {# What the plan is for: a form, so Enter in any field runs Generate, its only submit button. #}
   <form id="spScopeForm" class="sp-scope" novalidate>
     <div class="sp-fields">
-      <div class="sp-field sp-field-program">
-        <div class="sp-field-name"><label class="form-label" for="spProgram">{% if LANGUAGE_CODE == 'ar' %}البرنامج{% else %}Program{% endif %}</label>{% info "spProgramAbout" %}{% if LANGUAGE_CODE == 'ar' %}ضع فاصلة بين الرموز: <bdi dir="ltr">AI, DS</bdi>. وإذا تُرك الحقل فارغًا شملت الخطة {% if plan_access.every_programme %}كل البرامج{% else %}برامجك كلها{% endif %}.{% else %}Put a comma between codes: AI, DS. Left empty, the plan covers {% if plan_access.every_programme %}all programs{% else %}all of your programs{% endif %}.{% endif %}{% endinfo %}</div>
+      <div class="sp-field sp-field-program ux-field">
+        <div class="ux-field-named"><label class="ux-field-label" for="spProgram">{% if LANGUAGE_CODE == 'ar' %}البرنامج{% else %}Program{% endif %}</label>{% info "spProgramAbout" %}{% if LANGUAGE_CODE == 'ar' %}ضع فاصلة بين الرموز: <bdi dir="ltr">AI, DS</bdi>. وإذا تُرك الحقل فارغًا شملت الخطة {% if plan_access.every_programme %}كل البرامج{% else %}برامجك كلها{% endif %}.{% else %}Put a comma between codes: AI, DS. Left empty, the plan covers {% if plan_access.every_programme %}all programs{% else %}all of your programs{% endif %}.{% endif %}{% endinfo %}</div>
         <input id="spProgram" type="text" class="form-control" autocomplete="off" spellcheck="false" placeholder="{% if LANGUAGE_CODE == 'ar' %}كل البرامج{% else %}All programs{% endif %}">
       </div>
       <div class="sp-field sp-field-term">

@@ -154,7 +154,7 @@
     <div class="ux-dialog-body">
       <input type="hidden" id="imInstructorId">
       <div class="ux-field" id="imAdvisorSeedGroup">
-        <span class="im-label"><label class="ux-field-label" for="imAdvisorPicker">{% if LANGUAGE_CODE == 'ar' %}من مرشد أكاديمي (اختياري){% else %}From an advisor (optional){% endif %}</label>{% info "imAdvisorHint" %}{% if LANGUAGE_CODE == 'ar' %}يعبّئ الاسم والبريد والقسم.{% else %}Fills in the name, email and department.{% endif %}{% endinfo %}</span>
+        <span class="ux-field-named"><label class="ux-field-label" for="imAdvisorPicker">{% if LANGUAGE_CODE == 'ar' %}من مرشد أكاديمي (اختياري){% else %}From an advisor (optional){% endif %}</label>{% info "imAdvisorHint" %}{% if LANGUAGE_CODE == 'ar' %}يعبّئ الاسم والبريد والقسم.{% else %}Fills in the name, email and department.{% endif %}{% endinfo %}</span>
         <div class="im-ac">
           <input type="text" id="imAdvisorPicker" class="form-control" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="imAdvisorResults" aria-autocomplete="list" aria-describedby="imAdvisorHint" placeholder="{% if LANGUAGE_CODE == 'ar' %}الاسم أو البريد{% else %}Name or email{% endif %}">
           <div class="im-ac-panel" id="imAdvisorResults" role="listbox" aria-label="{% if LANGUAGE_CODE == 'ar' %}المرشدون{% else %}Advisors{% endif %}" hidden></div>
@@ -182,7 +182,7 @@
           <input type="text" id="imInstructorDepartment" class="form-control" dir="auto" autocomplete="off">
         </div>
         <div class="ux-field">
-          <span class="im-label"><label class="ux-field-label" for="imInstructorMaxHours">{% if LANGUAGE_CODE == 'ar' %}الحد الأسبوعي (ساعات){% else %}Weekly limit (hours){% endif %}</label>{% info "imInstructorMaxHoursHint" %}{% if LANGUAGE_CODE == 'ar' %}بالساعات المعتمدة، وتُحسب كل شعبة. لا يتجاوزه منشئ الجدول.{% else %}In credit hours, every section counted. The timetable builder never gives more.{% endif %}{% endinfo %}</span>
+          <span class="ux-field-named"><label class="ux-field-label" for="imInstructorMaxHours">{% if LANGUAGE_CODE == 'ar' %}الحد الأسبوعي (ساعات){% else %}Weekly limit (hours){% endif %}</label>{% info "imInstructorMaxHoursHint" %}{% if LANGUAGE_CODE == 'ar' %}بالساعات المعتمدة، وتُحسب كل شعبة. لا يتجاوزه منشئ الجدول.{% else %}In credit hours, every section counted. The timetable builder never gives more.{% endif %}{% endinfo %}</span>
           <input type="number" id="imInstructorMaxHours" class="form-control" min="1" max="40" inputmode="numeric" aria-describedby="imInstructorMaxHoursHint" placeholder="{% if LANGUAGE_CODE == 'ar' %}بلا حد{% else %}No limit{% endif %}">
         </div>
       </div>

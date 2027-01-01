@@ -250,7 +250,7 @@ test('the panel says what a value does, in the page\'s language, with the engine
 test('one row per course identity: code, name, each programme\'s vote and the server\'s words', async t => {
   const ui = await page(t);
   assert.deepEqual([...ui.window.document.querySelectorAll('#spMeetBody tr[data-key]')].map(tr => tr.dataset.key), [BARE, COE, DB, MATH, STAT]);
-  assert.equal(ui.text('spMeetCount'), say('5 courses', '5 مقررات'));
+  assert.equal(ui.text('spMeetCount'), say('5 courses', 'المقررات: 5'));
 
   const math = ui.row(MATH);
   assert.equal(math.querySelector('bdi.cr-id').textContent, 'MATH243');
@@ -320,7 +320,7 @@ test('a row set for only some programmes on screen says so, and any value is sen
     tr.querySelector('bdi.cr-id').textContent, ...[...tr.querySelectorAll('td')].slice(1).map(flat)]), [
     ['STAT103', 'DS2', WORDS[''], WORDS['2x100']],
   ]);
-  assert.match(flat(doc.body), AR ? /1 صف مطابق أصلاً/ : /1 row already matches and will not change\./);
+  assert.match(flat(doc.body), AR ? /صفوف مطابقة أصلاً ولن تتغيّر: 1\./ : /1 row already matches and will not change\./);
 });
 
 test('a row whose programmes hold two values and not set says they differ', async t => {
@@ -382,7 +382,7 @@ test('a choice is a draft: nothing is sent, the badge counts it, and Discard dro
   assert.ok(ui.row(STAT).classList.contains('sp-adv-draft'));
   assert.equal(ui.row(STAT).querySelector('.sp-adv-state').textContent, say('Modified', 'معدَّل'));
   assert.equal(ui.text('spMeetBadge'), '1');
-  assert.equal(ui.text('spMeetDrafts'), say('1 unsaved change', '1 تعديل غير محفوظ'));
+  assert.equal(ui.text('spMeetDrafts'), say('1 unsaved change', 'تعديلات غير محفوظة: 1'));
   assert.equal(ui.saveOff(), false);
   assert.equal(ui.$('spMeetReset').disabled, false);
 
@@ -447,7 +447,7 @@ test('a programme change drops the drafts, says so, and never brings them back',
   assert.ok(!ui.row(STAT).classList.contains('sp-adv-draft'));
   assert.equal(ui.text('spMeetDrafts'), say(
     '1 unsaved change for AI2, DS2 was dropped: the programs on screen changed',
-    `أُسقط 1 تعديل غير محفوظ لـ ${isle('AI2, DS2')}: تغيّرت البرامج المعروضة`,
+    `تعديلات غير محفوظة لـ ${isle('AI2, DS2')}: 1. أُسقطت لأن البرامج المعروضة تغيّرت`,
   ));
   assert.equal(ui.text('spMeetBadge'), '');
   ui.$('spMeetSaveDb').click();
@@ -455,7 +455,7 @@ test('a programme change drops the drafts, says so, and never brings them back',
   assert.deepEqual(ui.writes(), [], 'nothing is saved for CS2 that was chosen for AI2 and DS2');
 
   await ui.choose(STAT, '2x100');   // CS2's own row: acting again, the note has been read
-  assert.equal(ui.text('spMeetDrafts'), say('1 unsaved change', '1 تعديل غير محفوظ'));
+  assert.equal(ui.text('spMeetDrafts'), say('1 unsaved change', 'تعديلات غير محفوظة: 1'));
   ui.$('spMeetReset').click();
 
   await ui.setProgram('AI2,DS2');
@@ -482,7 +482,7 @@ test('the same programmes typed another way keep the drafts', async t => {
 
   assert.equal(ui.select(STAT).value, 'standard');
   assert.ok(ui.row(STAT).classList.contains('sp-adv-draft'));
-  assert.equal(ui.text('spMeetDrafts'), say('1 unsaved change', '1 تعديل غير محفوظ'));
+  assert.equal(ui.text('spMeetDrafts'), say('1 unsaved change', 'تعديلات غير محفوظة: 1'));
   ui.$('spMeetSaveDb').click();
   await settle();
   assert.deepEqual(ui.writes()[0].body.programs, ['AI2', 'DS2']);
@@ -526,7 +526,7 @@ test('while a list loads, or after it failed, Save sends nothing; the refusal is
   assert.equal(ui.$('spMeetSaveDb').title, say("The weekly meetings didn't load, so nothing can be saved. Change the program or try again.", 'لم تُحمَّل اللقاءات الأسبوعية، فلا يمكن الحفظ. غيّر البرنامج أو حاول مرة أخرى.'));
   assert.equal(ui.text('spMeetDrafts'), say(
     "1 unsaved change · The weekly meetings didn't load, so nothing can be saved. Change the program or try again.",
-    '1 تعديل غير محفوظ · لم تُحمَّل اللقاءات الأسبوعية، فلا يمكن الحفظ. غيّر البرنامج أو حاول مرة أخرى.',
+    'تعديلات غير محفوظة: 1 · لم تُحمَّل اللقاءات الأسبوعية، فلا يمكن الحفظ. غيّر البرنامج أو حاول مرة أخرى.',
   ), 'the draft waits, and the line says why');
   ui.$('spMeetSaveDb').click();
   await settle();
@@ -608,7 +608,7 @@ test('Save previews, confirms course · programme · now → new · scope, then 
   assert.equal(dialog.kind, 'warning');
   assert.equal(dialog.initialFocus, 'cancel', 'a review starts on "Keep editing"');
   assert.equal(dialog.title, say('Save 3 weekly-meetings choices?', 'حفظ 3 من اختيارات اللقاءات الأسبوعية؟'));
-  assert.equal(dialog.confirmText, say('Save 3 changes', 'حفظ 3 تغيير'));
+  assert.equal(dialog.confirmText, say('Save 3 changes', 'حفظ التغييرات: 3'));
   const doc = shown(dialog.body);
   const rows = [...doc.querySelectorAll('.sp-meet-review tbody tr')].map(tr => [
     tr.querySelector('bdi.cr-id').textContent, ...[...tr.querySelectorAll('td')].slice(1).map(flat)]);
@@ -617,10 +617,10 @@ test('Save previews, confirms course · programme · now → new · scope, then 
     ['COE226', say('AI2 All programs', 'AI2 كل البرامج'), WORDS.standard, WORDS['2x100']],
     ['COE226', say('AI All programs', 'AI كل البرامج'), WORDS.standard, WORDS['2x100']],
   ]);
-  assert.match(flat(doc.body), AR ? /1 صف مطابق أصلاً/ : /1 row already matches and will not change\./);
+  assert.match(flat(doc.body), AR ? /صفوف مطابقة أصلاً ولن تتغيّر: 1\./ : /1 row already matches and will not change\./);
   assert.match(flat(doc.body), AR ? /للطلاب والطالبات/ : /Male and Female alike; saved scenarios keep their own\./);
 
-  assert.equal(ui.text('spStatus'), say('Saved 3 weekly-meetings choices; each change is in the audit log.', 'حُفظ 3 من اختيارات اللقاءات الأسبوعية وسُجّل في سجل التدقيق.'));
+  assert.equal(ui.text('spStatus'), say('Saved 3 weekly-meetings choices; each change is in the audit log.', 'حُفظت اختيارات للقاءات الأسبوعية: 3، وسُجّل كل تغيير في سجل التدقيق.'));
   assert.equal(ui.lists().length, 2, 'the panel is read again from the server');
   assert.equal(ui.text('spMeetBadge'), '', 'the saved drafts are gone');
   assert.equal(ui.$('spMeetSaveDb').textContent, say('Save weekly meetings…', 'حفظ اللقاءات الأسبوعية…'));
@@ -758,7 +758,7 @@ test('a scope-only draft survives a reload that still shows the value it was tic
   assert.equal(ui.lists().length, 2);
   assert.equal(ui.all(MATH).checked, true, 'still 2 × 100: the choice stands');
   assert.ok(ui.row(MATH).classList.contains('sp-adv-draft'));
-  assert.equal(ui.text('spMeetDrafts'), say('1 unsaved change', '1 تعديل غير محفوظ'));
+  assert.equal(ui.text('spMeetDrafts'), say('1 unsaved change', 'تعديلات غير محفوظة: 1'));
 });
 
 test('a scope-only draft whose saved value moved on a reload is cleared, and the panel says so', async t => {
@@ -796,7 +796,7 @@ test('a draft for a course no longer listed is dropped on a reload, and said', a
   assert.equal(ui.row(DB), null);
   assert.equal(ui.text('spMeetDrafts'), say(
     '1 unsaved change dropped: the course no longer takes that choice for these programs',
-    'أُسقط 1 تعديل غير محفوظ: لم يعد المقرر يقبل هذا الاختيار لهذه البرامج',
+    'تعديلات غير محفوظة: 1. أُسقطت لأن المقرر لم يعد يقبل هذا الاختيار لهذه البرامج',
   ));
   assert.equal(ui.text('spMeetBadge'), '');
   assert.equal(ui.leave(), false, 'nothing left to lose');
@@ -825,7 +825,7 @@ test('a typed draft a reloaded row can no longer take is dropped, never turned i
   ));
   assert.equal(ui.text('spMeetDrafts'), say(
     '1 unsaved change dropped: the course no longer takes that choice for these programs',
-    'أُسقط 1 تعديل غير محفوظ: لم يعد المقرر يقبل هذا الاختيار لهذه البرامج',
+    'تعديلات غير محفوظة: 1. أُسقطت لأن المقرر لم يعد يقبل هذا الاختيار لهذه البرامج',
   ));
   ui.$('spMeetSaveDb').click();
   await settle();
@@ -847,7 +847,7 @@ test('a preview with nothing to change drops those drafts, says what it could no
 
   assert.equal(ui.text('spStatus'), say(
     'Nothing to change: the saved values already match. 1 row cannot take that choice.',
-    'لا شيء يتغيّر: القيم المحفوظة مطابقة. 1 صف لا يقبل هذا الاختيار.',
+    'لا شيء يتغيّر: القيم المحفوظة مطابقة. صفوف لا تقبل هذا الاختيار: 1.',
   ));
   assert.equal(ui.dialogs.length, 0);
   assert.equal(ui.lists().length, 2, 'the panel was read again');

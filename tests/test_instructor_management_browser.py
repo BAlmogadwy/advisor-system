@@ -346,13 +346,22 @@ class InstructorsBrowserTests(StaticLiveServerTestCase):
           .filter((one) => one.checkVisibility())
           .map((one) => [one.textContent.trim() || one.getAttribute('aria-label'), one.getBoundingClientRect()])
           .filter(([, box]) => box.top < 0 || box.bottom > innerHeight || box.height < 8).map(([words]) => words)"""
-        page = self._page("en")
-        for state, part in self._windows(page):
-            for width, height in ((1100, 520), (390, 560), (320, 480)):
-                self._sized(page, width, height)
-                with self.subTest(f"{state}, {width}x{height}"):
-                    self.assertEqual(page.evaluate(out_of_sight, part), [])
-            self._sized(page, 1440)
+        foot = """(part) => { const [said, ...buttons] = [...document.querySelectorAll(`${part} .ux-dialog-foot > *`)]
+          .filter((one) => one.checkVisibility()).map((one) => one.getBoundingClientRect());
+          return { buttons: buttons.length, rows: new Set(buttons.map((box) => Math.round(box.top))).size, over: buttons[0].top - said.bottom }; }"""
+        for language in ("en", "ar"):
+            page = self._page(language)
+            for state, part in self._windows(page):
+                for width, height in ((1100, 520), (390, 560), (320, 480)):
+                    self._sized(page, width, height)
+                    with self.subTest(f"{language}, {state}, {width}x{height}"):
+                        self.assertEqual(page.evaluate(out_of_sight, part), [])
+                        # The words of the refusal never part the two buttons.
+                        at = page.evaluate(foot, part)
+                        self.assertEqual((at["buttons"], at["rows"]), (2, 1))
+                        if width in PHONES:
+                            self.assertGreaterEqual(at["over"], 0)
+                self._sized(page, 1440)
 
     def _assert_readable(self, theme: str) -> None:
         page = self._page("en", theme=theme)
@@ -525,6 +534,11 @@ class InstructorsBrowserTests(StaticLiveServerTestCase):
         page.locator('tr[data-course="CS111"] .ca-teacher-name').click()
         results = page.locator("#caPopResults")
         expect(results.locator(".ca-pop-opt")).to_have_count(34)
+        # A scroll from before the press, which the browser reports only now, moves nothing.
+        page.evaluate(
+            "document.querySelector('#imTabAssignments .table-wrap').dispatchEvent(new Event('scroll'))"
+        )
+        expect(page.locator("#caPop")).to_be_visible()
         results.hover()
         page.mouse.wheel(0, 400)
         page.wait_for_function("document.getElementById('caPopResults').scrollTop > 100")

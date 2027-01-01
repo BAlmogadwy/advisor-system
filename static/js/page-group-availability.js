@@ -164,13 +164,13 @@
       timeline: say('The whole day, in steps of 10 minutes', 'اليوم كاملًا، كل 10 دقائق'),
     }[name];
     return safeHtml`<table class="ga-grid" data-grid="${name}">
-      <caption class="visually-hidden">${caption}. ${say(`Free students, of ${all} registered timetables. Asked for: ${asked}.`, `الطلاب المتاحون، من ${all} جدول مسجل. المطلوب: ${asked}.`)}</caption>
+      <caption class="visually-hidden">${caption}. ${say(`Free students, of ${all} registered timetables. Asked for: ${asked}.`, `الطلاب المتاحون. الجداول المسجلة: ${all}. المطلوب: ${asked}.`)}</caption>
       <thead><tr><th scope="col"><span class="visually-hidden">${say('Time', 'الوقت')}</span></th>${weekdays.map(day => safeHtml`<th scope="col">${DAYS[day][0]}</th>`)}</tr></thead>
       <tbody>${slots.map((slot, row) => safeHtml`<tr>
         <th scope="row" class="${/:[03]0$/.test(slot.start) || name !== 'timeline' ? '' : 'ga-between'}"><bdi dir="ltr">${slot.start}<span class="visually-hidden">–${slot.end}</span></bdi></th>
         ${weekdays.map(day => {
           const index = at(day, row), time = times[index], first = time.row === row, last = time.row + time.cells.length - 1 === row;
-          return safeHtml`<td class="ga-cell ${first ? 'is-first' : ''} ${last ? 'is-last' : ''}"><button type="button" class="ga-cell-button" data-at="${index}" data-shade="${shadeOf(time.free, all)}" tabindex="${row || day !== weekdays[0] ? -1 : 0}" aria-controls="gaDetail" aria-expanded="false" aria-label="${DAYS[day][1]} ${slot.start}–${slot.end}. ${say(`${time.free} free, ${time.busy} busy among ${all} registered schedules.`, `متاحون: ${time.free}، مشغولون: ${time.busy}، من ${all} جدول مسجل.`)}">${first ? time.free : ''}</button></td>`;
+          return safeHtml`<td class="ga-cell ${first ? 'is-first' : ''} ${last ? 'is-last' : ''}"><button type="button" class="ga-cell-button" data-at="${index}" data-shade="${shadeOf(time.free, all)}" tabindex="${row || day !== weekdays[0] ? -1 : 0}" aria-controls="gaDetail" aria-expanded="false" aria-label="${DAYS[day][1]} ${slot.start}–${slot.end}. ${say(`${time.free} free, ${time.busy} busy among ${all} registered schedules.`, `متاحون: ${time.free}، مشغولون: ${time.busy}، الجداول المسجلة: ${all}.`)}">${first ? time.free : ''}</button></td>`;
         })}
       </tr>`)}</tbody></table>`;
   }

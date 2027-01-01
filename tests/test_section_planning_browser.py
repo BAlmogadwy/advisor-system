@@ -428,7 +428,7 @@ class SectionPlanningBrowserTests(StaticLiveServerTestCase):
         self._generate(page, "AI2, DS2")
         page.locator("#spElectiveNote > summary").click()
         page.locator('.sp-limit[data-code="AI491"]').fill("6")
-        expect(page.locator("#spAdvDrafts")).to_have_text(re.compile("^1 "))
+        expect(page.locator("#spAdvDrafts")).to_have_text(re.compile(r"\b1\b"))
         yield "a plan, with a limit changed in it"
         page.locator("#spTabDepartments").click()
         yield "its departments"

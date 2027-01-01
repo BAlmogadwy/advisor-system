@@ -22,9 +22,6 @@
 /* ── what the plan is for ── */
 .sp-fields { flex: 1; padding: 12px var(--page-pad); }
 .sp-field { margin-block-end: 12px; }
-.sp-field-name { display: flex; align-items: center; }
-.sp-field-name > .form-label { margin: 0; }
-.sp-field-name > .ux-info { margin-block: -3px -1px; }
 .sp-field .form-control, .sp-field .form-select { inline-size: 100%; }
 .sp-term { display: grid; grid-template-columns: minmax(0, 1fr) 72px; gap: 8px; }
 .sp-field .ux-seg-item { flex: 1; }
@@ -60,6 +57,7 @@
 
 .sp-plan-table, .sp-adv-table, .sp-meet-table { inline-size: 100%; }
 .sp-page thead .ux-info { margin-block: -6px; vertical-align: middle; }
+@media (pointer: coarse) { .sp-page thead .ux-info { margin-inline-start: -9px; } }
 /* The name has what the others leave. A width here is the least a column has: what it holds may make
    it wider, in another language or another font. */
 .sp-page thead .sp-c-code { inline-size: 104px; }
@@ -255,7 +253,6 @@ body:has(.sp-foot:not([data-idle])) .back-to-top { display: none; }
   .sp-scope { display: block; padding: 0; border: 0; }
   .sp-fields { display: block; padding-block: 14px 8px; }
   .sp-field { max-inline-size: none; margin-block-end: 14px; }
-  .sp-field-name > .ux-info { margin-block: -14px; margin-inline-start: -8px; }
   .sp-term { grid-template-columns: minmax(0, 1fr) 96px; }
   .sp-sizes { display: block; margin: 0 calc(-1 * var(--page-pad)); padding: 8px var(--page-pad) 0; border-block-start: 8px solid var(--surface); }
   .sp-size { min-block-size: 52px; }
