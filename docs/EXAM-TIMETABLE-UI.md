@@ -310,6 +310,8 @@ less (`body.et-inspector-covers`; the back-to-top button steps aside).
   a fixed exam, Move and Pin in a locked period, Pin for an exam without a time.
 - **Other times**: those the Move dialog ranks, from the same request.
   - Better and unchanged come first. The worse ones are folded, and open when nothing is as good.
+  - What a time changes is said with the number after its words: "Students with 2+ exams in a
+    day −4".
   - Choosing one moves the exam there as a drag would, in one Undo step.
   - The ranking is asked for when the panel opens, and again 400 ms after the last change of the
     board. An answer for an older board or another exam is dropped.
@@ -375,6 +377,10 @@ field. Build saves a new timetable and changes no saved one.
 
 **While no timetable is open** there are no views: the bar's end has Student lists and the saved
 timetables.
+
+**Who may only read a timetable** is sent from this page to the one that reads it
+(`exam_views._read_page_instead`). The Student lists then show them two views, the timetable and
+the lists, and not the conflict matrix and the setup.
 
 The panel is drawn again once after any change: one microtask takes all the changes made together.
 A figure is rewritten only when its value changes.

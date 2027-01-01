@@ -34,7 +34,7 @@
 
 {% block content %}
   <div class="tab-line">
-    {% include "core/partials/exam_view_tabs.html" with current="rosters" run=roster_run %}
+    {% include "core/partials/exam_view_tabs.html" with current="rosters" run=roster_run reads_only=roster_reads_only %}
     {% if roster_state == 'ready' %}<div class="tab-line-end et-lists-state">
       <span class="et-lists-checked"><span id="examRostersCheck"></span><span id="examRostersChecked">{% if LANGUAGE_CODE == 'ar' %}جارٍ التحميل…{% else %}Loading…{% endif %}</span><button id="examRostersRefresh" type="button" class="btn btn-sm btn-ghost btn-icon" aria-label="{% if LANGUAGE_CODE == 'ar' %}تحديث القوائم{% else %}Refresh the lists{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}تحديث القوائم{% else %}Refresh the lists{% endif %}">{% icon "refresh" 15 %}</button></span>
       <span class="et-audit-note">{% icon "lock" 14 %}<span>{% if LANGUAGE_CODE == 'ar' %}يُسجَّل العرض والتنزيل باسمك{% else %}Views and downloads are recorded under your name{% endif %}</span></span>

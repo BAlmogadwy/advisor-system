@@ -2,12 +2,13 @@
   The views of one exam timetable: real links (navigation), not ARIA tabs; the open one carries
   aria-current="page". On the timetable page its script changes between that page's own views in place
   and keeps every address at the run on the board; Student lists opens that saved run, else the newest
-  saved. Stands in a .tab-line. Include with current="timetable" or current="rosters", and run (a
-  saved run or None).
+  saved. Stands in a .tab-line. Include with current="timetable" or current="rosters", run (a saved
+  run or None), and reads_only for somebody who may not change that run: the builder would send them
+  to the page that only reads it, which has no conflict matrix and no setup.
 {% endcomment %}
 <div class="ux-overflow"><nav class="ux-tabs et-views" aria-label="{% if LANGUAGE_CODE == 'ar' %}عروض جدول الاختبارات{% else %}Exam timetable views{% endif %}">
   <a id="examTimetableTab" class="ux-tab" href="{% url 'exam_timetable_page' %}{% if run %}?run={{ run.id }}{% endif %}"{% if current == 'timetable' %} aria-current="page"{% endif %}>{% if LANGUAGE_CODE == 'ar' %}الجدول{% else %}Timetable{% endif %}</a>
   <a id="examRosterTab" class="ux-tab" data-roster-link href="{% url 'exam_rosters_page' %}{% if run %}?run={{ run.id }}{% endif %}" data-base="{% url 'exam_rosters_page' %}"{% if current == 'rosters' %} aria-current="page"{% endif %}>{% if LANGUAGE_CODE == 'ar' %}قوائم الطلاب{% else %}Student lists{% endif %}</a>
-  {% if run or current == 'timetable' %}<a id="examMatrixTab" class="ux-tab" href="{% url 'exam_timetable_page' %}{% if run %}?run={{ run.id }}&amp;view=matrix{% endif %}">{% if LANGUAGE_CODE == 'ar' %}مصفوفة التعارضات{% else %}Conflict matrix{% endif %}</a>
+  {% if current == 'timetable' or run and not reads_only %}<a id="examMatrixTab" class="ux-tab" href="{% url 'exam_timetable_page' %}{% if run %}?run={{ run.id }}&amp;view=matrix{% endif %}">{% if LANGUAGE_CODE == 'ar' %}مصفوفة التعارضات{% else %}Conflict matrix{% endif %}</a>
   <a id="examSetupTab" class="ux-tab" href="{% url 'exam_timetable_page' %}{% if run %}?run={{ run.id }}&amp;view=setup{% endif %}">{% if LANGUAGE_CODE == 'ar' %}الإعداد{% else %}Setup{% endif %}</a>{% endif %}
 </nav></div>

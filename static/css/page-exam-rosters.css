@@ -222,11 +222,16 @@
 }
 .et-sort:hover,
 th:is([aria-sort="ascending"], [aria-sort="descending"]) > .et-sort { color: var(--t0); }
-.et-sort-mark { font-size: var(--text-micro); }
-.et-sort-mark::after { content: '↕'; opacity: .45; }
-.et-sort:is(:hover, :focus-visible) > .et-sort-mark::after { opacity: 1; }
-th[aria-sort="ascending"] .et-sort-mark::after { content: '▲'; opacity: 1; }
-th[aria-sort="descending"] .et-sort-mark::after { content: '▼'; opacity: 1; }
+.et-sort-mark { color: var(--t4); font-size: var(--text-micro); }
+.et-sort-mark::after { content: '↕'; }
+th:is([aria-sort="ascending"], [aria-sort="descending"]) .et-sort-mark { color: var(--text-brand); }
+th[aria-sort="ascending"] .et-sort-mark::after { content: '↑'; }
+th[aria-sort="descending"] .et-sort-mark::after { content: '↓'; }
+/* As on every list: only the column the rows are sorted by shows its mark. The others show theirs
+   under the mouse or the keyboard, in the room it always keeps. */
+@media (hover: hover) {
+  th:not([aria-sort="ascending"], [aria-sort="descending"]) > .et-sort:not(:hover, :focus-visible) > .et-sort-mark { color: transparent; }
+}
 .et-room-part { display: block; color: var(--t3); font-size: var(--text-xs); }
 .et-room-noseat { color: var(--sev-critical); font-weight: 500; }
 .et-room-none, .et-muted-dash { color: var(--t3); }
