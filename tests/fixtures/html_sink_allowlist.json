@@ -560,13 +560,7 @@
       "words": 3
     },
     "page-user-management.js": {
-      "activeBadge": 1,
-      "created": 1,
-      "formatDate(u.date_joined)": 1,
-      "formatDate(u.last_login)": 1,
-      "lastLogin": 1,
       "list": 4,
-      "roleBadge": 1,
       "u": 10
     },
     "timetable-hotspots.js": {

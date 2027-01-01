@@ -50,7 +50,7 @@
     {# As in a window, a form of this method sends nothing by itself: page-profile.js does. #}
     <form class="pf-in" id="pfUsernameCard" method="dialog" novalidate>
       <div class="ux-field">
-        <div class="pf-label"><label class="ux-field-label" for="pfNewUsername">{% if LANGUAGE_CODE == 'ar' %}اسم المستخدم الجديد{% else %}New username{% endif %}</label>{% info "pfUsernameAbout" %}{% if LANGUAGE_CODE == 'ar' %}حروف وأرقام والرموز <bdi dir="ltr">@ . + - _</bdi> فقط، دون مسافات. الحد الأقصى 150 حرفًا، ويجب ألا يكون الاسم مستخدمًا لحساب آخر.{% else %}Letters, numbers and @ . + - _ only, without spaces. Maximum 150 characters; it must not already belong to another account.{% endif %}{% endinfo %}</div>
+        <div class="ux-field-named"><label class="ux-field-label" for="pfNewUsername">{% if LANGUAGE_CODE == 'ar' %}اسم المستخدم الجديد{% else %}New username{% endif %}</label>{% info "pfUsernameAbout" %}{% if LANGUAGE_CODE == 'ar' %}حروف وأرقام والرموز <bdi dir="ltr">@ . + - _</bdi> فقط، دون مسافات. الحد الأقصى 150 حرفًا، ويجب ألا يكون الاسم مستخدمًا لحساب آخر.{% else %}Letters, numbers and @ . + - _ only, without spaces. Maximum 150 characters; it must not already belong to another account.{% endif %}{% endinfo %}</div>
         <input id="pfNewUsername" class="form-control" type="text" value="{{ user.username }}" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="150" dir="auto">
       </div>
       <div class="pf-go"><button type="submit" class="btn btn-outline-secondary" id="pfSaveUsername">{% if LANGUAGE_CODE == 'ar' %}حفظ اسم المستخدم{% else %}Save username{% endif %}</button></div>
