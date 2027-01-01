@@ -1,33 +1,13 @@
-{% extends "core/base.html" %}
-{% load static %}
-
-{% block title %}{{ page_title }}{% endblock %}
-
-{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-student-feedback.css' %}?v=8">{% endblock %}
-
-{% block page_heading %}{{ heading }}{% endblock %}
-
-{% block content %}
-{% comment %}
-  The question before a withdrawal: a page of its own, so it works without
-  JavaScript and nothing is withdrawn by a stray tap. "Keep it" goes back to the
-  case and changes nothing.
+{% extends "core/my_requests.html" %}
+{% load icons %}{% comment %}
+  The question before a withdrawal: a page of its own, so that it works without the scripts and nothing
+  is withdrawn by a stray tap. "Keep it" goes back to the case and changes nothing.
 {% endcomment %}
-<section class="card p-3 mb-3">
-  {% if point %}
-  <div class="ttf-point mb-3">
-    <p class="ttf-point-about" dir="auto">{{ point.about }}</p>
-    <dl class="ttf-meta">
-      <div><dt>{{ t.detail_reason }}</dt><dd dir="auto">{{ point.reason }}</dd></div>
-      <div><dt>{{ t.detail_sent }}</dt><dd><bdi dir="ltr">{{ point.sent }}</bdi></dd></div>
-    </dl>
-  </div>
-  {% endif %}
-  <p id="ttfConfirmBody" dir="auto">{{ body }}</p>
-  <form method="post" action="{{ action_url }}" class="student-page-actions ttf-actions">
-    {% csrf_token %}
-    <button type="submit" class="btn btn-danger">{{ yes }}</button>
-    <a class="btn btn-outline-secondary" href="{{ case_url }}">{{ t.confirm_keep }}</a>
-  </form>
-</section>
+{% block title %}{{ page_title }}{% endblock %}
+{% block page_back %}<a class="ph-back asks-back" href="{{ case_url }}">{% icon "chevron-back" 18 %}<span class="visually-hidden">{{ t.confirm_keep }}</span></a>{% endblock %}
+
+{% block asked %}
+<header class="asked-head"><div class="asked-title"><h2>{{ heading }}</h2></div><p id="ttfConfirmBody">{{ body }}</p></header>
+{% if points %}<section class="side-sec">{% include "core/partials/ttf_points.html" %}</section>{% endif %}
+<form method="post" action="{{ action_url }}" class="pane-foot fbk-foot">{% csrf_token %}<a class="btn btn-outline-secondary" href="{{ case_url }}">{{ t.confirm_keep }}</a><button type="submit" class="btn btn-danger">{{ yes }}</button></form>
 {% endblock %}

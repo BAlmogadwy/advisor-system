@@ -1,194 +1,95 @@
-{% extends "core/base.html" %}
-{% load static %}
-
+{% extends "core/my_requests.html" %}
+{% load icons terms %}{% comment %}
+  One case of feedback, as the student sent it, and what they can do with it now: where it stands, what
+  they sent (frozen: the section as it was in their expected timetable then), what was said since and,
+  at the foot, what can be done. Messages are only the ones for the student, reduced to safe fields by
+  the view. Every action is a plain form, offered only where the service's own check says it would be
+  taken; a refused one comes back here with its sentence at the top and at its field. With the script
+  (page-feedback.js) the foot sends what is open.
+{% endcomment %}
 {% block title %}{{ case.page_title }}{% endblock %}
 
-{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-student-feedback.css' %}?v=8">{% endblock %}
-
-{% block page_heading %}{{ case.title }}{% endblock %}
-
-{% block content %}
-{% comment %}
-  One case, as the student sent it, and what they can do on it now. Points are
-  drawn from their own frozen snapshot; messages are only the student-visible ones,
-  already filtered and reduced to safe fields by the view. Every action is offered
-  only where the service's own check says it would be taken, and a refused one
-  comes back here with its sentence at the top and at its field. Every word comes
-  from the copy deck.
-{% endcomment %}
-
+{% block asked %}
 {% if notice %}
-<div class="ttf-notice" id="ttfNotice" role="status" tabindex="-1"><span dir="auto">{{ notice }}</span></div>
+<div class="page-note" id="ttfNotice" role="status" tabindex="-1" data-tone="done">{% icon "check" 18 %}<div class="page-note-words"><p dir="auto">{{ notice }}</p></div></div>
 {% endif %}
-
 {% if errors %}
-<div class="ttf-error-summary" id="ttfErrors" role="alert" tabindex="-1" aria-labelledby="ttfErrorsTitle">
-  <h2 class="ttf-error-title" id="ttfErrorsTitle">{{ t.detail_errors_title }}</h2>
-  <ul>
-    {% for error in errors %}
-    <li id="{{ error.id }}"><span dir="auto">{{ error.html }}</span></li>
-    {% endfor %}
-  </ul>
-</div>
+<div class="page-note" id="ttfErrors" role="alert" tabindex="-1" aria-labelledby="ttfErrorsTitle" data-tone="critical">{% icon "alert" 18 %}<div class="page-note-words"><h2 class="page-note-title" id="ttfErrorsTitle">{{ t.detail_errors_title }}</h2> {% for error in errors %}<p id="{{ error.id }}" dir="auto">{{ error.html }}</p>{% endfor %}</div></div>
 {% endif %}
+<header class="asked-head" data-status="{{ case.status_code }}">
+  <div class="asked-title"><h2 id="ttfCaseTitle">{{ case.headline }}</h2><bdi dir="ltr">{{ case.reference }}</bdi></div>
+  <p class="asked-of"><span>{{ kind }}</span><span>{% if case.status_code != 'SUBMITTED' %}{{ t.detail_sent }} {% endif %}{{ case.sent|said_day }}</span>{% if other_term %}<span class="asked-term">{{ case.term }}{% info "ttfOtherTerm" %}{{ other_term }}{% endinfo %}</span>{% endif %}</p>
+  {% if case.goes_to %}<p>{{ case.goes_to }}</p>{% endif %}
+</header>
 
-<section class="card p-3 mb-3" aria-labelledby="ttfCaseTitle">
-  <div class="student-home-section-head ttf-case-title-head mb-2">
-    <h2 class="student-section-title mb-0" id="ttfCaseTitle"><bdi dir="ltr" class="ttf-ref">{{ case.reference }}</bdi></h2>
-    <span class="ttf-status" data-status="{{ case.status_code }}">{{ case.status }}</span>
-  </div>
-  {% if progress %}
-  {% comment %}Where the case has got to. Each step says its name; the step the case
-  is at is marked for assistive technology, and a step done is drawn filled.{% endcomment %}
-  {% comment %}role="list": without bullets, Safari would no longer read it as one.{% endcomment %}
-  <ol class="ttf-steps" id="ttfProgress" role="list" aria-label="{{ t.detail_progress }}">
-    {% for step in progress %}
-    <li class="ttf-step{% if step.done %} is-done{% endif %}{% if step.current %} is-current{% endif %}{% if step.waiting %} is-waiting{% endif %}"{% if step.current %} aria-current="step"{% endif %}><span class="ttf-step-dot" aria-hidden="true"></span><span class="ttf-step-label">{{ step.label }}</span><span class="visually-hidden">{{ t.list_separator }}{{ step.state }}</span></li>
-    {% endfor %}
-  </ol>
-  {% endif %}
-  {% if case.explained %}<p dir="auto">{{ case.explained }}</p>{% endif %}
-  {% if case.close_reason %}<p class="ttf-small" dir="auto">{{ case.close_reason }}</p>{% endif %}
-  {% if other_term %}<p class="student-guidance-note" dir="auto">{{ other_term }}</p>{% endif %}
-  <dl class="ttf-meta">
-    <div><dt>{{ t.detail_term }}</dt><dd>{{ case.term }}</dd></div>
-    <div><dt>{{ t.detail_sent }}</dt><dd><bdi dir="ltr">{{ case.sent }}</bdi></dd></div>
-  </dl>
+<section class="side-sec" aria-labelledby="ttfPointsTitle">
+  <h2 class="side-h"><span id="ttfPointsTitle">{{ t.detail_points_title }}</span>{% if can_add or can_send_new %}<a class="btn btn-sm btn-outline-secondary" id="ttfAdd" href="{% url 'student_timetable_feedback_new' %}">{% if can_add %}{{ t.detail_add_point }}{% else %}{{ t.detail_send_new }}{% endif %}</a>{% endif %}</h2>
+  {% include "core/partials/ttf_points.html" %}
+  {% if can_withdraw_case %}<p class="asked-leave"><a class="fbk-cut" id="ttfWithdraw" href="{% url 'student_timetable_feedback_withdraw' case.reference %}">{{ t.detail_withdraw_case }}</a></p>{% endif %}
+  {% if send_refused %}<p class="fbk-quiet" id="ttfSendRefused" dir="auto">{{ send_refused }}</p>{% endif %}
 </section>
 
-{% comment %}The conversation comes before what was sent: a question waiting for the
-student, or an answer to read, is what the page is for once a case is under way.{% endcomment %}
-<section class="card p-3 mb-3" aria-labelledby="ttfThreadTitle">
-  <div class="student-home-section-head mb-2">
-    <h2 class="student-section-title mb-0" id="ttfThreadTitle">{{ t.detail_thread_title }}</h2>
-  </div>
-  {% if thread %}
-  <ol class="ttf-thread">
+{% if thread %}
+<section class="side-sec" aria-labelledby="ttfThreadTitle">
+  <h2 class="side-h" id="ttfThreadTitle">{{ t.detail_thread_title }}</h2>
+  <ol class="talk" id="ttfThread" role="list">
     {% for message in thread %}
-    <li class="ttf-message{% if message.mine %} is-mine{% endif %}">
-      <p class="ttf-message-meta"><span>{{ message.author }}</span> — <bdi dir="ltr">{{ message.sent }}</bdi></p>
-      <div class="ttf-text" dir="auto">{{ message.body|linebreaksbr }}</div>
-      {% if message.corrected %}<p class="ttf-small mt-1 mb-0">{{ t.detail_message_corrected }}</p>{% endif %}
-      {% if message.removed %}<p class="ttf-small mt-1 mb-0">{{ t.detail_message_removed }}</p>{% endif %}
+    <li class="talk-one">
+      <span class="avatar" aria-hidden="true">{% if message.mine %}{{ account_name|letter }}{% else %}{% icon "user" 15 %}{% endif %}</span>
+      <p class="talk-by"><b>{{ message.author }}</b>{{ message.sent|said_moment }}</p>
+      <div class="talk-words" dir="auto">{{ message.body|linebreaksbr }}</div>
+      {% if message.corrected %}<p class="fbk-quiet">{{ t.detail_message_corrected }}</p>{% endif %}
+      {% if message.removed %}<p class="fbk-quiet">{{ t.detail_message_removed }}</p>{% endif %}
     </li>
     {% endfor %}
   </ol>
-  {% else %}
-  <p class="mb-0" dir="auto">{{ t.detail_thread_empty }}</p>
-  {% endif %}
+</section>
+{% endif %}
 
+{% if can_reply or can_follow_up or follow_up_withheld or answer %}
+<section class="side-sec fbk-write" id="ttfActions" aria-label="{{ t.detail_actions }}" data-back="{{ t.cancel }}">
+  {% if follow_up_withheld and not can_reply %}<p class="fbk-quiet" id="ttfFollowUpWithheld" dir="auto">{{ follow_up_withheld }}</p>{% endif %}
   {% if can_reply %}
-  <form method="post" action="{% url 'student_timetable_feedback_reply' case.reference %}" class="ttf-form mt-3" id="ttfReplyForm" novalidate>
+  <form method="post" action="{% url 'student_timetable_feedback_reply' case.reference %}" class="fbk-form" id="ttfReplyForm" data-say novalidate>
     {% csrf_token %}
-    {% include "core/partials/ttf_text_field.html" with field_id="ttfReply" label=t.detail_reply_label hint=reply_hint value=values.reply_body error=error_for.reply_body text_max=text_max rows=4 %}
-    <div class="student-page-actions ttf-actions mt-2">
-      <button type="submit" class="btn btn-primary">{{ t.detail_reply_send }}</button>
-    </div>
+    {% include "core/partials/fbk_field.html" with field_id="ttfReply" label=t.detail_reply_label hint=text_limit value=values.reply_body error=error_for.reply_body text_max=text_max rows=3 %}
+    <div class="fbk-send"><button type="submit" class="btn btn-primary">{{ t.detail_reply_send }}</button></div>
   </form>
   {% elif can_follow_up %}
-  <form method="post" action="{% url 'student_timetable_feedback_follow_up' case.reference %}" class="ttf-form mt-3" id="ttfFollowUpForm" novalidate>
+  <form method="post" action="{% url 'student_timetable_feedback_follow_up' case.reference %}" class="fbk-form" id="ttfFollowUpForm" data-at="foot" data-name="{{ t.detail_follow_up_label }}"{% if error_for.follow_up_body %} data-refused{% endif %} novalidate>
     {% csrf_token %}
-    {% include "core/partials/ttf_text_field.html" with field_id="ttfFollowUp" label=t.detail_follow_up_label hint=follow_up_hint value=values.follow_up_body error=error_for.follow_up_body text_max=text_max rows=3 %}
-    <div class="student-page-actions ttf-actions mt-2">
-      <button type="submit" class="btn btn-outline-secondary">{{ t.detail_follow_up_send }}</button>
-    </div>
+    {% include "core/partials/fbk_field.html" with field_id="ttfFollowUp" label=t.detail_follow_up_label about=follow_ups_left hint=text_limit value=values.follow_up_body error=error_for.follow_up_body text_max=text_max rows=3 %}
+    <div class="fbk-send"><button type="submit" class="btn btn-primary">{{ t.detail_follow_up_send }}</button></div>
   </form>
-  {% elif follow_up_withheld %}
-  <p class="student-guidance-note mt-3 mb-0" id="ttfFollowUpWithheld" dir="auto">{{ follow_up_withheld }}</p>
   {% endif %}
-</section>
-
-{% if answer %}
-<section class="card p-3 mb-3" aria-labelledby="ttfAnswerTitle" id="ttfAnswer">
-  <div class="student-home-section-head mb-2">
-    <h2 class="student-section-title mb-0" id="ttfAnswerTitle">{{ t.detail_answer_title }}</h2>
-  </div>
-  {% if answer.open %}<p dir="auto">{{ answer.open }}</p>{% endif %}
+  {% if answer %}
+  {% if answer.reopen_withheld %}<p class="fbk-quiet" id="ttfReopenWithheld" dir="auto">{{ answer.reopen_withheld }}</p>{% endif %}
   {% if can_confirm %}
-  <form method="post" action="{% url 'student_timetable_feedback_confirm' case.reference %}" class="ttf-form" id="ttfConfirmForm" novalidate>
+  <form method="post" action="{% url 'student_timetable_feedback_confirm' case.reference %}" class="fbk-form" id="ttfConfirmForm" data-say novalidate>
     {% csrf_token %}
-    <fieldset class="ttf-fieldset" role="radiogroup" aria-labelledby="ttfHelpfulLegend">
-      <legend class="ttf-legend" id="ttfHelpfulLegend">{{ t.detail_helpful_legend }}</legend>
-      <div class="ttf-choice-list ttf-choice-pair">
-        <label class="ttf-choice">
-          <input type="radio" name="helpful" value="yes"{% if values.helpful == "yes" %} checked{% endif %}>
-          <span class="ttf-choice-body"><span class="ttf-choice-title">{{ t.detail_helpful_yes }}</span></span>
-        </label>
-        <label class="ttf-choice">
-          <input type="radio" name="helpful" value="no"{% if values.helpful == "no" %} checked{% endif %}>
-          <span class="ttf-choice-body"><span class="ttf-choice-title">{{ t.detail_helpful_no }}</span></span>
-        </label>
-      </div>
+    <fieldset class="asked-helpful" role="radiogroup" aria-labelledby="ttfHelpfulLegend">
+      <legend id="ttfHelpfulLegend">{{ t.detail_helpful_legend }}</legend>
+      <span class="ux-seg">
+        <label class="ux-seg-item"><input type="radio" name="helpful" value="yes"{% if values.helpful == "yes" %} checked{% endif %}><span>{{ t.detail_helpful_yes }}</span></label>
+        <label class="ux-seg-item"><input type="radio" name="helpful" value="no"{% if values.helpful == "no" %} checked{% endif %}><span>{{ t.detail_helpful_no }}</span></label>
+      </span>
     </fieldset>
-    <div class="student-page-actions ttf-actions">
-      <button type="submit" class="btn btn-primary">{{ t.detail_confirm_send }}</button>
-    </div>
+    <div class="fbk-send"><button type="submit" class="btn btn-primary">{{ t.detail_confirm_send }}</button></div>
   </form>
   {% endif %}
   {% if can_reopen %}
-  <form method="post" action="{% url 'student_timetable_feedback_reopen' case.reference %}" class="ttf-form mt-3" id="ttfReopenForm" novalidate>
+  <form method="post" action="{% url 'student_timetable_feedback_reopen' case.reference %}" class="fbk-form" id="ttfReopenForm" data-at="foot" data-name="{{ t.detail_reopen }}"{% if error_for.reopen_body %} data-refused{% endif %} novalidate>
     {% csrf_token %}
-    {% include "core/partials/ttf_text_field.html" with field_id="ttfReopen" label=t.detail_reopen_label hint=reopen_hint value=values.reopen_body error=error_for.reopen_body text_max=text_max rows=3 %}
-    <div class="student-page-actions ttf-actions mt-2">
-      <button type="submit" class="btn btn-outline-secondary">{{ t.detail_reopen_send }}</button>
-    </div>
+    {% include "core/partials/fbk_field.html" with field_id="ttfReopen" label=t.detail_reopen_label hint=text_limit value=values.reopen_body error=error_for.reopen_body text_max=text_max rows=3 %}
+    <div class="fbk-send"><button type="submit" class="btn btn-primary">{{ t.detail_reopen_send }}</button></div>
   </form>
-  {% elif answer.reopen_withheld %}
-  <p class="student-guidance-note mt-3 mb-0" id="ttfReopenWithheld" dir="auto">{{ answer.reopen_withheld }}</p>
+  {% endif %}
   {% endif %}
 </section>
 {% endif %}
-
-<section class="card p-3 mb-3" aria-labelledby="ttfPointsTitle">
-  <div class="student-home-section-head mb-2">
-    <h2 class="student-section-title mb-0" id="ttfPointsTitle">{{ t.detail_points_title }}</h2>
-  </div>
-  <ol class="ttf-points">
-    {% for point in points %}
-    <li class="ttf-point{% if point.withdrawn %} is-withdrawn{% endif %}">
-      <p class="ttf-point-about" id="ttfPoint-{{ point.id }}" dir="auto">{{ point.about }}{% if point.withdrawn %} <span class="ttf-tag">{{ t.detail_withdrawn }}</span>{% endif %}</p>
-      {% if point.name or point.meetings %}
-      <p class="ttf-small" dir="auto">{{ t.detail_seen }} {% if point.name %}<span dir="auto">{{ point.name }}</span>{% if point.meetings %} — {% endif %}{% endif %}{% for m in point.meetings %}<span class="ttf-when">{{ m.day }} <bdi dir="ltr">{{ m.start }}–{{ m.end }}</bdi></span>{% if not forloop.last %}{{ t.list_separator }}{% endif %}{% endfor %}</p>
-      {% endif %}
-      <dl class="ttf-meta">
-        <div><dt>{{ t.detail_reason }}</dt><dd dir="auto">{{ point.reason }}</dd></div>
-        {% if point.requested_section %}<div><dt>{{ t.detail_requested_section }}</dt><dd><bdi dir="ltr">{{ point.requested_section }}</bdi></dd></div>{% endif %}
-        {% if point.requested_course %}<div><dt>{{ t.detail_requested_course }}</dt><dd><bdi dir="ltr">{{ point.requested_course }}</bdi></dd></div>{% endif %}
-        <div><dt>{{ t.detail_sent }}</dt><dd><bdi dir="ltr">{{ point.sent }}</bdi></dd></div>
-      </dl>
-      {% if point.note %}<div class="ttf-text mt-2" dir="auto">{{ point.note|linebreaksbr }}</div>{% endif %}
-      {% if point.note_removed %}<p class="ttf-small mt-1 mb-0">{{ t.detail_note_removed }}</p>{% endif %}
-      {% if can_withdraw_point and not point.withdrawn %}
-      {% comment %}Each link is named by its point, so a list of links still says which.{% endcomment %}
-      <p class="mt-2 mb-0"><a class="ttf-point-action" href="{% url 'student_timetable_feedback_withdraw_point' case.reference point.id %}" aria-describedby="ttfPoint-{{ point.id }}">{{ t.detail_withdraw_point }}</a></p>
-      {% endif %}
-    </li>
-    {% endfor %}
-  </ol>
-  {% if can_add or can_send_new %}
-  <div class="student-page-actions ttf-actions mt-3">
-    {% comment %}Past its answer's window a new point does not join this case: the
-    service closes it and opens a new one, so the button says so.{% endcomment %}
-    <a class="btn btn-outline-secondary" href="{% url 'student_timetable_feedback_new' %}">{% if can_add %}{{ t.detail_add_point }}{% else %}{{ t.detail_send_new }}{% endif %}</a>
-  </div>
-  {% elif send_refused %}
-  <p class="student-guidance-note mt-3 mb-0" id="ttfSendRefused" dir="auto">{{ send_refused }}</p>
-  {% endif %}
-</section>
-
-{% if can_withdraw_case %}
-<section class="card p-3 mb-3" aria-labelledby="ttfWithdrawTitle">
-  <div class="student-home-section-head mb-2">
-    <h2 class="student-section-title mb-0" id="ttfWithdrawTitle">{{ t.detail_withdraw_title }}</h2>
-  </div>
-  <p dir="auto">{{ t.detail_withdraw_body }}</p>
-  <div class="student-page-actions ttf-actions">
-    <a class="btn btn-outline-danger" href="{% url 'student_timetable_feedback_withdraw' case.reference %}">{{ t.detail_withdraw_case }}</a>
-  </div>
-</section>
+{% if answer or can_reply or can_follow_up %}
+<div class="pane-foot fbk-foot"{% if not answer %} hidden{% endif %}>{% if answer %}<p class="asked-question" id="ttfAnswer"><b>{{ t.detail_answer_title }}</b>{% if answer.open %} <span>{{ answer.open }}</span>{% endif %}</p>{% endif %}</div>
 {% endif %}
-
-<p><a href="{% url 'student_timetable_feedback_list' %}">{{ t.detail_back }}</a></p>
 {% endblock %}
 
-{% block extra_js %}<script src="{% static 'js/page-student-feedback.js' %}?v=1" defer></script>{% endblock %}
+{% block asked_side %}{% include "core/partials/ttf_week.html" %}{% endblock %}

@@ -1,4 +1,5 @@
-"""The student's timetable-feedback pages: the list, the form, and one case.
+"""The student's timetable feedback: the form, and one case, each beside the list of everything they
+asked for ("My requests", core/my_requests_views.py).
 
 WHO. The student is the session's student and nobody else: the id comes only from
 the session scope, and every case is looked up by that id AND its reference in one
@@ -7,9 +8,10 @@ dashboard and an unbound student account gets the portal's 409 page, as on /stud
 
 WHAT IS SHOWN. A case shows what the student sent, frozen: the section as it stood
 in their expected timetable, from the point's own snapshot, never from today's
-TermSection (ids are reused by later imports). Messages are filtered to the
-student-visible audience in the query, and only the fields a student may read are
-fetched, so an internal note or a staff name cannot reach a template.
+TermSection (ids are reused by later imports); the expected timetable as it is now stands
+beside it. Messages are filtered to the student-visible audience in the query, and only
+the fields a student may read are fetched, so an internal note or a staff name cannot
+reach a template.
 
 THE FORM. Two steps that work without JavaScript: first what the feedback is about
 (a section of the expected timetable, or the timetable as a whole), then the issue.
@@ -20,8 +22,8 @@ status the service gave it; a sent point redirects to its case, which says once
 what happened.
 
 FLAGS. With TIMETABLE_FEEDBACK_ENABLED off nothing here exists for students. With
-ACCEPTING off, or a programme outside the pilot, the form is closed while the list
-and the cases stay readable.
+ACCEPTING off, or a programme outside the pilot, the form is closed while the cases
+stay readable.
 """
 
 from __future__ import annotations
@@ -32,11 +34,11 @@ from typing import Any
 
 from django.conf import settings
 from django.contrib import messages
-from django.db.models import Count, Q
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.html import format_html
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_http_methods
 
@@ -47,17 +49,20 @@ from core.models import (
     TimetableFeedback,
     TimetableFeedbackMessage,
 )
+from core.services import student_asks
 from core.services import timetable_feedback as feedback
 from core.services import timetable_feedback_copy as copy
 from core.services import timetable_feedback_workflow as workflow
 from core.services.course_need_page import beside_missing
-from core.services.rbac import ROLE_STUDENT, get_user_scope
 from core.services.student_term_timetable import (
     StudentTermTimetable,
     TimetableUnavailable,
     read_student_term_timetable,
 )
+from core.services.timetable_feedback_next import next_point, open_case_for, why_not
+from core.services.timetable_feedback_week import drawn, expected_now, times
 from core.sidebar_context import get_sidebar_context
+from core.student_pages import not_there, student_of, typed_text
 
 logger = logging.getLogger(__name__)
 
@@ -84,6 +89,9 @@ REASON_ORDER: dict[str, tuple[str, ...]] = {
     ),
 }
 
+#: What is open beside the list while the form is: no case of theirs yet.
+NEW = "new"
+
 #: The marker on our own one-shot notices, so a notice is read only by this page.
 NOTICE_TAG = "ttf"
 
@@ -97,46 +105,32 @@ NEEDS_A_CHOICE = frozenset({"PREFER_OTHER_SECTION", "MISSING_COURSE"})
 # ---------------------------------------------------------------------------
 
 
-def _student(request: HttpRequest) -> int | HttpResponse:
-    """The session's student id, or the response that ends the request."""
-    scope = get_user_scope(request.user)
-    if scope.get("role") != ROLE_STUDENT:
-        return redirect("dashboard")
-    student_id = scope.get("student_id")
-    if student_id is None:
-        # The portal's own terminal page for an unbound account, as on /student/.
-        return render(
-            request,
-            "core/student_home.html",
-            {**get_sidebar_context(request), "unlinked": True},
-            status=409,
-        )
-    return int(student_id)
-
-
-def _context(request: HttpRequest, language: str, **extra: Any) -> dict[str, Any]:
+def _context(
+    request: HttpRequest, student_id: int, language: str, *, opened: str, **extra: Any
+) -> dict[str, Any]:
+    """What every page here takes: the sidebar, the list it stands beside, and the words."""
     return {
-        **get_sidebar_context(request),
+        **student_asks.beside(get_sidebar_context(request), student_id, language, opened=opened),
         "language": language,
+        "kind": student_asks.text(student_asks.FEEDBACK, language),
         "t": copy.strings(language),
         **extra,
     }
 
 
 def _unavailable(
-    request: HttpRequest, language: str, *, status: int, message: object = None
+    request: HttpRequest, student_id: int, language: str, *, status: int, message: object = ""
 ) -> HttpResponse:
-    """A page in the student's own shell and language, for anything not there."""
-    context = _context(request, language)
-    context["message"] = message or context["t"]["unavailable_body"]
-    return render(
-        request, "core/student_timetable_feedback_unavailable.html", context, status=status
+    """What is not there, or not open now, and why."""
+    words = copy.strings(language)
+    return not_there(
+        request,
+        student_id,
+        language,
+        status=status,
+        title=words["unavailable_title"],
+        message=message or words["unavailable_body"],
     )
-
-
-def _date(value: Any) -> str:
-    """A plain ISO date: Django's Arabic formats would add marks and 12-hour times."""
-    return timezone.localtime(value).strftime("%Y-%m-%d") if value else ""
 
 
 #: The form's steps: what the feedback is about, then the issue.
@@ -144,150 +138,8 @@ FORM_STEPS = 2
 
 
 def _step(step: int, language: str) -> object:
-    """The line above a step's question ("Step 1 of 2"), so the student knows how
-    far along the form they are."""
+    """ "Step 1 of 2": how far along the form they are."""
     return copy.text("new_step", language, step=copy.bdi(step), steps=copy.bdi(FORM_STEPS))
-
-
-def _meetings(rows: Any, language: str) -> list[dict[str, str]]:
-    return [
-        {"day": copy.day_label(day, language), "start": start, "end": end, "room": room}
-        for day, start, end, room in rows
-    ]
-
-
-def _normalise_newlines(value: object) -> str:
-    """A browser sends each line break as CR LF, which the services would count as two
-    characters against the 1,000 a textarea allowed as one."""
-    return str(value or "").replace("\r\n", "\n").replace("\r", "\n")
-
-
-# ---------------------------------------------------------------------------
-# Where the next point would go
-# ---------------------------------------------------------------------------
-#
-# Every page asks the same two questions before it offers to send: which case the
-# student's next point would go into, and whether the service would take it. A
-# page offers "add another point" or "send" only where the answer is yes, and
-# otherwise says why, so nobody writes a point that is then refused.
-
-
-def _open_case_for(
-    student_id: int, academic_year: object, term: object
-) -> TimetableFeedback | None:
-    """The student's open case for that term: the one a new point is offered to."""
-    return (
-        TimetableFeedback.objects.filter(
-            student_id=student_id, academic_year=str(academic_year), term=str(term)
-        )
-        .exclude(status__in=TIMETABLE_FEEDBACK_TERMINAL_STATUSES)
-        .order_by("-created_at")
-        .first()
-    )
-
-
-def _settled(case: TimetableFeedback) -> bool:
-    """An answer past its reopen window. The next point does not join it: the
-    service closes it and opens a new case."""
-    return case.status == TimetableFeedback.Status.ANSWERED and workflow.answer_window_passed(
-        case, timezone.now()
-    )
-
-
-def _next_point(
-    open_case: TimetableFeedback | None, student_id: int, academic_year: object, term: object
-) -> tuple[bool, str]:
-    """``(joins_open_case, refusal)`` for the student's next point in that term.
-
-    The point joins the open case unless that case is settled, and a full case
-    refuses it. Otherwise it opens a new case, under the cap and the cool-down,
-    which are asked of the service itself. ``refusal`` is the service's code, or
-    "". Rate limits are not foreseen: they guard against floods, and their own
-    refusal says how long to wait."""
-    if open_case is not None and not _settled(open_case):
-        live = open_case.points.filter(withdrawn_at__isnull=True).count()
-        return True, ("TOO_MANY_POINTS" if live >= feedback.MAX_LIVE_POINTS else "")
-    refused = feedback.new_case_refusal(student_id, str(academic_year), str(term))
-    return False, (refused.code if refused is not None else "")
-
-
-def _why_not(refusal: str, language: str, open_case: TimetableFeedback | None) -> object:
-    """The sentence a page shows where its send button would be, or ""."""
-    if not refusal:
-        return ""
-    if refusal == "TOO_MANY_POINTS" and open_case is not None:
-        # "This feedback is full" would not say which, on a page that lists them.
-        return copy.text(
-            "case_full",
-            language,
-            reference=copy.bdi(open_case.reference),
-            max=copy.bdi(feedback.MAX_LIVE_POINTS),
-        )
-    return copy.refusal(refusal, language)
-
-
-# ---------------------------------------------------------------------------
-# The list
-# ---------------------------------------------------------------------------
-
-
-@never_cache
-@require_GET
-def feedback_list_view(request: HttpRequest) -> HttpResponse:
-    language = copy.language_of(getattr(request, "LANGUAGE_CODE", ""))
-    student_id = _student(request)
-    if isinstance(student_id, HttpResponse):
-        return student_id
-    if not settings.TIMETABLE_FEEDBACK_ENABLED:
-        return _unavailable(request, language, status=404)
-
-    student = Student.objects.filter(student_id=student_id).first()
-    cases = (
-        TimetableFeedback.objects.filter(student_id=student_id)
-        .annotate(live_points=Count("points", filter=Q(points__withdrawn_at__isnull=True)))
-        .order_by("-created_at")
-    )
-    rows = [
-        {
-            "reference": case.reference,
-            "url": reverse("student_timetable_feedback_detail", args=[case.reference]),
-            "term": copy.term_html(case.academic_year, case.term),
-            "status_code": case.status,
-            "status": copy.status_label(case.status, language),
-            "sent": _date(case.created_at),
-            "points": case.live_points,
-            "unread": workflow.has_unread(case),
-        }
-        for case in cases
-    ]
-    accepting = student is not None and feedback.accepting_for(student.program)
-    refusal = ""
-    open_case = None
-    if accepting:
-        academic_year, term = feedback.planning_term()
-        open_case = _open_case_for(student_id, academic_year, term)
-        _, refusal = _next_point(open_case, student_id, academic_year, term)
-    can_raise = accepting and not refusal
-    return render(
-        request,
-        "core/student_timetable_feedback_list.html",
-        _context(
-            request,
-            language,
-            rows=rows,
-            can_raise=can_raise,
-            # Say why, rather than leave a list with no way forward.
-            send_refused=(
-                ""
-                if can_raise
-                else (
-                    _why_not(refusal, language, open_case)
-                    if accepting
-                    else copy.refusal("NOT_ACCEPTING", language)
-                )
-            ),
-        ),
-    )
 
 
 # ---------------------------------------------------------------------------
@@ -355,7 +207,7 @@ def _section_choice(section: feedback.SeenSection, forecast: _Forecast, language
         "course_key": section.course_key,
         "name": section.displayed_course_name,
         "section": section.section,
-        "meetings": _meetings(section.meetings, language),
+        "times": times(section.meetings, language),
         "clashes": section.term_section_id in forecast.clashing,
     }
 
@@ -375,7 +227,7 @@ def _alternative(term_section: TermSection, language: str) -> dict:
     return {
         "id": term_section.pk,
         "section": term_section.section,
-        "meetings": _meetings(rows, language),
+        "times": times(rows, language),
     }
 
 
@@ -411,7 +263,6 @@ def _render_form(
         error["id"] = f"ttfError-{index}"
     t = copy.strings(language)
     term = copy.term_html(forecast.academic_year, forecast.term)
-    max_chars = copy.bdi(feedback.NOTE_MAX_CHARS)
     extra: dict[str, Any] = {
         "values": values,
         "errors": errors,
@@ -424,8 +275,10 @@ def _render_form(
             if forecast.timetable.has_registration and forecast.sections
             else ""
         ),
-        "note_hint": copy.text("new_note_hint", language, max=max_chars),
+        "note_about": format_html("{} {}", t["new_note_optional"], t["new_privacy"]),
+        "note_limit": copy.text("text_limit", language, max=copy.bdi(feedback.NOTE_MAX_CHARS)),
         "note_max": feedback.NOTE_MAX_CHARS,
+        "now": drawn(forecast.timetable, forecast.sections, language, key="ttfWeek"),
     }
     if not forecast.sections:
         if forecast.timetable.has_registration:
@@ -434,8 +287,8 @@ def _render_form(
         else:
             extra["mode"] = "no_forecast"
             extra["no_forecast_body"] = copy.text("new_no_forecast_body", language, term=term)
-            # There is no issue to choose here, so the hint names none.
-            extra["note_hint"] = copy.text("new_note_hint_plain", language, max=max_chars)
+            # There is no issue to choose here, so nothing is said of one.
+            extra["note_about"] = t["new_privacy"]
     elif anchor is None:
         extra["mode"] = "choose"
         extra["step"] = _step(1, language)
@@ -482,7 +335,7 @@ def _render_form(
     return render(
         request,
         "core/student_timetable_feedback_new.html",
-        _context(request, language, **extra),
+        _context(request, student_id, language, opened=NEW, **extra),
         status=status,
     )
 
@@ -505,21 +358,29 @@ _REFUSAL_FIELD = {
 @require_http_methods(["GET", "POST"])
 def feedback_new_view(request: HttpRequest) -> HttpResponse:
     language = copy.language_of(getattr(request, "LANGUAGE_CODE", ""))
-    student_id = _student(request)
+    student_id = student_of(request)
     if isinstance(student_id, HttpResponse):
         return student_id
     if not settings.TIMETABLE_FEEDBACK_ENABLED:
-        return _unavailable(request, language, status=404)
+        return _unavailable(request, student_id, language, status=404)
 
     student = Student.objects.filter(student_id=student_id).first()
     if student is None:
         return _unavailable(
-            request, language, status=404, message=copy.refusal("UNKNOWN_STUDENT", language)
+            request,
+            student_id,
+            language,
+            status=404,
+            message=copy.refusal("UNKNOWN_STUDENT", language),
         )
     programme = str(student.program or "")
     if not feedback.accepting_for(programme):
         return _unavailable(
-            request, language, status=403, message=copy.refusal("NOT_ACCEPTING", language)
+            request,
+            student_id,
+            language,
+            status=403,
+            message=copy.refusal("NOT_ACCEPTING", language),
         )
     try:
         forecast = _read_forecast(student_id, programme, language)
@@ -527,6 +388,7 @@ def feedback_new_view(request: HttpRequest) -> HttpResponse:
         logger.exception("timetable feedback form could not read %s", student_id)
         return _unavailable(
             request,
+            student_id,
             language,
             status=503,
             message=copy.refusal("TIMETABLE_UNAVAILABLE", language),
@@ -542,11 +404,11 @@ def feedback_new_view(request: HttpRequest) -> HttpResponse:
         return _submit(request, forecast=forecast, **form)
 
     # A point the service would refuse is refused before it is written, not after.
-    open_case = _open_case_for(student_id, forecast.academic_year, forecast.term)
-    _, refusal = _next_point(open_case, student_id, forecast.academic_year, forecast.term)
+    open_case = open_case_for(student_id, forecast.academic_year, forecast.term)
+    _, refusal = next_point(open_case, student_id, forecast.academic_year, forecast.term)
     if refusal:
         return _unavailable(
-            request, language, status=409, message=_why_not(refusal, language, open_case)
+            request, student_id, language, status=409, message=why_not(refusal, language, open_case)
         )
 
     about = request.GET.get("about")
@@ -592,7 +454,7 @@ def _submit(
         "reason": str(data.get("reason") or ""),
         "requested_section": str(data.get("requested_section") or ""),
         "requested_course": str(data.get("requested_course") or ""),
-        "note": _normalise_newlines(data.get("note")),
+        "note": typed_text(data.get("note")),
     }
     # The form without JavaScript shows every optional list at once; only what the
     # chosen issue uses is sent on, so a leftover choice cannot refuse the point.
@@ -671,7 +533,7 @@ def _refused(
     reference = refused.reference if isinstance(refused, feedback.FeedbackRefused) else ""
     message = copy.refusal(code, language, reference=reference, retry_after=refused.retry_after)
     if code in {"NOT_ACCEPTING", "UNKNOWN_STUDENT", "TIMETABLE_UNAVAILABLE"}:
-        return _unavailable(request, language, status=refused.status, message=message)
+        return _unavailable(request, student_id, language, status=refused.status, message=message)
     form: dict[str, Any] = {"language": language, "student_id": student_id, "programme": programme}
     if code == "TIMETABLE_CHANGED":
         # Draw the form from the timetable as it is now; the choice survives only
@@ -682,6 +544,7 @@ def _refused(
             logger.exception("timetable feedback form could not re-read %s", student_id)
             return _unavailable(
                 request,
+                student_id,
                 language,
                 status=503,
                 message=copy.refusal("TIMETABLE_UNAVAILABLE", language),
@@ -721,6 +584,7 @@ def _refused(
 def _point_view(point: Any, language: str) -> dict[str, Any]:
     t = copy.strings(language)
     about: str
+    seen_times: str
     if point.anchor_kind == "SECTION":
         seen = next(
             (
@@ -736,23 +600,22 @@ def _point_view(point: Any, language: str) -> dict[str, Any]:
             "detail_section", language, course=copy.bdi(course), section=copy.bdi(label)
         )
         name = (seen or {}).get("displayed_course_name") or ""
-        meetings = _meetings((seen or {}).get("meetings") or [], language)
+        seen_times = times((seen or {}).get("meetings") or [], language)
     elif point.anchor_kind == "TIMETABLE":
-        about, name, meetings = t["detail_whole_timetable"], "", []
+        about, name, seen_times = t["detail_whole_timetable"], "", ""
     else:
-        about, name, meetings = t["detail_no_forecast"], "", []
+        about, name, seen_times = t["detail_no_forecast"], "", ""
     return {
         "id": str(point.pk),
         "about": about,
         "name": name,
-        "meetings": meetings,
+        "times": seen_times,
         "reason": copy.reason_label(point.reason_code, language),
         "requested_section": point.requested_section_label,
         "requested_course": point.requested_course_key,
         "note": point.note,
         "note_removed": point.note_redacted_at is not None,
         "withdrawn": point.withdrawn_at is not None,
-        "sent": _date(point.created_at),
     }
 
 
@@ -769,7 +632,11 @@ def _own_case(
     )
     if case is None:
         return _unavailable(
-            request, language, status=404, message=copy.refusal("CASE_NOT_FOUND", language)
+            request,
+            student_id,
+            language,
+            status=404,
+            message=copy.refusal("CASE_NOT_FOUND", language),
         )
     return case
 
@@ -778,74 +645,26 @@ def _own_case(
 @require_GET
 def feedback_detail_view(request: HttpRequest, reference: str) -> HttpResponse:
     language = copy.language_of(getattr(request, "LANGUAGE_CODE", ""))
-    student_id = _student(request)
+    student_id = student_of(request)
     if isinstance(student_id, HttpResponse):
         return student_id
     if not settings.TIMETABLE_FEEDBACK_ENABLED:
-        return _unavailable(request, language, status=404)
+        return _unavailable(request, student_id, language, status=404)
     case = _own_case(request, language, student_id, reference)
     if isinstance(case, HttpResponse):
         return case
 
-    notice = ""
-    for message in messages.get_messages(request):
-        if NOTICE_TAG in message.tags and message.message in copy.NOTICE:
-            notice = copy.notice(message.message, language, reference=case.reference)
-    # Opening the case is seeing it as it was just read. Marked before the page is
-    # drawn, so the sidebar on this page no longer counts it as new.
-    workflow.mark_seen(case)
+    notice: object = ""
+    # The newest case stands beside the list before anybody opened it (page-my-requests.js): what is
+    # new on it stays new, and a notice waits for the page that is opened.
+    if request.GET.get("beside") != "first":
+        for message in messages.get_messages(request):
+            if NOTICE_TAG in message.tags and message.message in copy.NOTICE:
+                notice = copy.notice(message.message, language, reference=case.reference)
+        # Opening the case is seeing it as it was just read. Marked before the page is
+        # drawn, so the sidebar on this page no longer counts it as new.
+        workflow.mark_seen(case)
     return case_page(request, case, student_id=student_id, language=language, notice=notice)
-
-
-#: The steps a case goes through, as the student's progress line shows them.
-_STEPS = (
-    TimetableFeedback.Status.SUBMITTED,
-    TimetableFeedback.Status.IN_REVIEW,
-    TimetableFeedback.Status.ANSWERED,
-    TimetableFeedback.Status.CLOSED,
-)
-#: Which step each status is at. A withdrawn case has no progress line.
-_STEP_OF = {
-    TimetableFeedback.Status.SUBMITTED: 0,
-    TimetableFeedback.Status.IN_REVIEW: 1,
-    TimetableFeedback.Status.NEEDS_INFORMATION: 1,
-    TimetableFeedback.Status.FORWARDED: 1,
-    TimetableFeedback.Status.ANSWERED: 2,
-    TimetableFeedback.Status.CLOSED: 3,
-}
-
-
-def _progress(status: str, language: str) -> list[dict[str, Any]]:
-    """The progress line: each step done, the one the case is at, the rest to come.
-    The middle step reads as the status itself when it is more than "being
-    reviewed" (waiting for the student's reply, with the department). A closed
-    case has every step done."""
-    at = _STEP_OF.get(status)
-    if at is None:
-        return []
-    closed = status == TimetableFeedback.Status.CLOSED
-    words = copy.strings(language)
-    steps = []
-    for index, step in enumerate(_STEPS):
-        done = index < at or closed
-        current = index == at and not closed
-        steps.append(
-            {
-                "label": copy.status_label(status if index == at else step, language),
-                "done": done,
-                "current": current,
-                "waiting": index == at and status == TimetableFeedback.Status.NEEDS_INFORMATION,
-                # Said, not only drawn: each step's state for a screen reader.
-                "state": words[
-                    "detail_step_done"
-                    if done
-                    else "detail_step_current"
-                    if current
-                    else "detail_step_next"
-                ],
-            }
-        )
-    return steps
 
 
 #: The student's actions a case page may offer, by the service's own names.
@@ -896,7 +715,6 @@ def case_page(
             return ""
         return copy.refusal(refusal.code, language)
 
-    text_max = copy.bdi(workflow.STUDENT_TEXT_MAX_CHARS)
     answer: dict[str, object] | None = None
     if case.status == TimetableFeedback.Status.ANSWERED:
         answer = {
@@ -904,7 +722,7 @@ def case_page(
                 copy.text(
                     "detail_answer_open",
                     language,
-                    date=copy.date_html(_date(workflow.reopen_until(case))),
+                    date=copy.day_html(workflow.reopen_until(case), language),
                 )
                 if offered("reopen_answer")
                 else ""
@@ -918,7 +736,7 @@ def case_page(
             "author": copy.author_label(row["author_kind"], language),
             "mine": row["author_kind"] == TimetableFeedbackMessage.AuthorKind.STUDENT,
             "body": row["body"],
-            "sent": _date(row["created_at"]),
+            "sent": row["created_at"],
             "corrected": row["corrected_by_message_id"] is not None,
             "removed": row["redacted_at"] is not None,
         }
@@ -946,34 +764,47 @@ def case_page(
         and student is not None
         and feedback.accepting_for(student.program)
     ):
-        joins, refusal = _next_point(case, student_id, case.academic_year, case.term)
+        joins, refusal = next_point(case, student_id, case.academic_year, case.term)
         can_add = joins and not refusal
         can_send_new = not joins and not refusal
-        send_refused = _why_not(refusal, language, case)
+        send_refused = why_not(refusal, language, case)
+    now_expected: dict[str, Any] | None = None
+    if is_planning_term:
+        try:
+            now_expected = expected_now(
+                student_id, student.program if student else "", language, key="ttfWeek"
+            )
+        except TimetableUnavailable:
+            # What they wrote is read without the timetable too.
+            logger.exception("timetable feedback could not read the week of %s", student_id)
     term = copy.term_html(case.academic_year, case.term)
     return render(
         request,
         "core/student_timetable_feedback_detail.html",
         _context(
             request,
+            student_id,
             language,
+            opened=case.reference,
             case={
                 "reference": case.reference,
-                "title": copy.text("detail_title", language, reference=copy.bdi(case.reference)),
-                # A <title> shows markup literally, so it gets the same words as text.
                 "page_title": copy.plain("detail_title", language, reference=case.reference),
                 "term": term,
                 "status_code": case.status,
-                "status": copy.status_label(case.status, language),
-                "explained": copy.status_explained(case.status, language),
-                "close_reason": (
+                # Why it was closed says that it is.
+                "headline": (
                     copy.close_reason_label(case.close_reason, language)
                     if case.status == TimetableFeedback.Status.CLOSED
+                    else copy.status_label(case.status, language)
+                ),
+                "goes_to": (
+                    copy.strings(language)["detail_goes_to"]
+                    if case.status == TimetableFeedback.Status.SUBMITTED
                     else ""
                 ),
-                "sent": _date(case.created_at),
+                "sent": case.created_at,
             },
-            progress=_progress(case.status, language),
+            now=now_expected,
             notice=notice,
             points=points,
             thread=thread,
@@ -992,14 +823,14 @@ def case_page(
             can_confirm=offered("confirm_answer"),
             can_reopen=offered("reopen_answer"),
             answer=answer,
-            reply_hint=copy.text("detail_reply_hint", language, max=text_max),
-            follow_up_hint=copy.text(
-                "detail_follow_up_hint",
+            follow_ups_left=copy.text(
+                "detail_follow_ups_left",
                 language,
                 left=copy.bdi(workflow.MAX_FOLLOW_UPS - workflow.follow_ups_used(case)),
-                max=text_max,
             ),
-            reopen_hint=copy.text("detail_reopen_hint", language, max=text_max),
+            text_limit=copy.text(
+                "text_limit", language, max=copy.bdi(workflow.STUDENT_TEXT_MAX_CHARS)
+            ),
             text_max=workflow.STUDENT_TEXT_MAX_CHARS,
             errors=errors,
             error_for={error["field"]: error for error in errors if error.get("field")},
@@ -1050,17 +881,16 @@ def home_feedback_entry(
     # the service would take it.
     may_send = accepting and not read_failed
     joins, refusal = (
-        _next_point(open_case, student_id, academic_year, term) if may_send else (False, "")
+        next_point(open_case, student_id, academic_year, term) if may_send else (False, "")
     )
     can_raise = may_send and timetable.has_forecast
     entry: dict[str, Any] = {
-        "list_url": reverse("student_timetable_feedback_list"),
         "new_url": reverse("student_timetable_feedback_new"),
         "can_raise": can_raise,
         # A first case, where nothing is open yet.
         "can_send": can_raise and open_case is None and not refusal,
         # Where a send button would be, the reason there is none.
-        "send_refused": _why_not(refusal, language, open_case),
+        "send_refused": why_not(refusal, language, open_case),
         # Only where feedback can be sent: while it is closed, "it still reaches your
         # academic advisor" would be untrue.
         "registered_notice": (
@@ -1129,7 +959,7 @@ def _banner(cases: list[TimetableFeedback], language: str) -> dict[str, object] 
     reference = copy.bdi(case.reference)
     details: dict[str, object] = {"reference": reference}
     if kind == "answer":
-        details["date"] = copy.date_html(_date(workflow.reopen_until(case)))
+        details["date"] = copy.day_html(workflow.reopen_until(case), language)
     return {
         "kind": kind,
         "title": copy.text(f"banner_{kind}_title", language),

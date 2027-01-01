@@ -24,6 +24,8 @@ from django.test import LiveServerTestCase, override_settings
 from core.models import AdvisorConversation, AdvisorMessage
 from core.services.advisor_presentations import KIND_GRADUATION, KIND_TIMETABLE
 from telegram_gateway.cards import sign_card, sign_renderer_request
+from tests.test_student_planner_browser import WIDE_FONTS
+from tests.test_timetable_request_browser import LAYOUT, UNREADABLE
 from tests.week_support import WEEK_FAULTS
 
 if TYPE_CHECKING:
@@ -34,6 +36,105 @@ WSGIApplication: TypeAlias = Callable[[dict[str, Any], StartResponse], Iterable[
 
 playwright_api = pytest.importorskip("playwright.sync_api")
 sync_playwright = playwright_api.sync_playwright
+
+
+#: The week of an option, whose courses have the long names of the catalogue.
+CLASSES = (
+    ("AI331", "APPLIED MACHINE LEARNING AND INTELLIGENT SYSTEMS", "M2", "SUN", "08:30", "10:10"),
+    ("CS285", "SOFTWARE ENGINEERING PRINCIPLES AND PRACTICE", "M35", "MON", "09:00", "10:40"),
+    ("STAT307", "STATISTICAL METHODS FOR ENGINEERS", "M1", "TUE", "10:30", "11:20"),
+    ("ENGL102", "ENGLISH LANGUAGE II", "M12", "THU", "19:00", "20:40"),
+)
+
+
+def _option() -> dict[str, Any]:
+    """An answer that says everything an option can say."""
+    return {
+        "kind": KIND_TIMETABLE,
+        "planning_term": "1448/1",
+        "mode": "certified_replacement",
+        "baseline_kind": "EXPECTED_PLAN",
+        "replacement": {
+            "remove_course": {"course_code": "DS341", "credits": 3},
+            "add_course": {"course_code": "CS285", "credits": 4},
+            "outside_plan_addition": True,
+            "academic_improvement": {"proven_improvement": True, "terms_saved": 1},
+        },
+        "alternatives": [
+            {
+                "planner_options": ["A1", "B2"],
+                "scheduled_courses": 4,
+                "target_courses": 6,
+                "total_credit_hours": 13,
+                "courses": [
+                    {"course_code": code, "course_name": name, "section": section}
+                    for code, name, section, *_ in CLASSES
+                ],
+                "meetings": [
+                    dict(
+                        zip(
+                            ("course_code", "course_name", "section", "day", "start", "end"),
+                            one,
+                            strict=True,
+                        )
+                    )
+                    for one in CLASSES
+                ],
+                "unplaced_courses": [
+                    {
+                        "course_code": "CS211",
+                        "course_name": "ALGORITHMS AND DATA STRUCTURES",
+                        "reason": "لا توجد شعبة لهذا المقرر في بياناتنا. راجع بوابة التسجيل.",
+                    },
+                    {
+                        "course_code": "GSE1",
+                        "course_name": "مقرر جامعي اختياري",
+                        "reason": "Every section of this course clashes with one you keep.",
+                    },
+                ],
+            }
+        ],
+    }
+
+
+def _path(terms: int) -> dict[str, Any]:
+    """A path of so many terms, a course in each, and three passed courses before it."""
+    path = {f"AI{term}01": term for term in range(1, terms + 1)}
+    passed = ["CS101", "CS102", "GS101"]
+    needs = {"AI101": "CS102", "CS102": "CS101"}
+    needs |= {f"AI{term}01": f"AI{term - 1}01" for term in range(2, terms + 1)}
+    return {
+        "kind": KIND_GRADUATION,
+        "program": "AI",
+        "simulation_completed": False,
+        "max_credits_per_term": 18,
+        "band_labels": {
+            "0": "Completed before the scenario",
+            "1": "Registered timetable 1448/1",
+            **{
+                str(term): f"Projected {1448 + (term - 1) // 2}/{2 - term % 2}"
+                for term in range(2, terms + 1)
+            },
+        },
+        "graph": {
+            "items": [
+                {"course_code": code, "prerequisite_course_code": need}
+                for code, need in needs.items()
+            ],
+            "termOf": {**dict.fromkeys(passed, 0), **path},
+            "nameOf": dict.fromkeys([*passed, *path], "ARTIFICIAL INTELLIGENCE TOPICS II"),
+            "statusOf": {**dict.fromkeys(passed, "passed"), **dict.fromkeys(path, "open")},
+            "extraNodes": [*passed, *path],
+        },
+        "unresolved_requirements": [
+            {
+                "code": "AI492",
+                "name": "GRADUATION PROJECT II",
+                "missing_prerequisites": ["AI491", "STAT307"],
+                "credit_hour_gate": {"required": 120, "effective": 104, "remaining": 16},
+            }
+        ],
+    }
 
 
 class _NoStaticInterception:
@@ -85,6 +186,7 @@ class TelegramCardBrowserTests(LiveServerTestCase):
         *,
         option_index: int | None = None,
         content: str = "Here is your timetable.",
+        wide: bool = False,
     ) -> Page:
         conversation = AdvisorConversation.objects.create(student_id=7990001)
         message = AdvisorMessage.objects.create(
@@ -102,6 +204,8 @@ class TelegramCardBrowserTests(LiveServerTestCase):
         )
         self.addCleanup(context.close)
         page = context.new_page()
+        if wide:
+            page.add_init_script(WIDE_FONTS)
         response = page.goto(f"{self.live_server_url}/telegram/card/{token}/")
         assert response is not None
         self.assertEqual(response.status, 200)
@@ -178,15 +282,24 @@ class TelegramCardBrowserTests(LiveServerTestCase):
         )
         self.assertIn("Software Engineering Principles and Practice", courses.nth(1).inner_text())
 
+        # Nobody can press a picture: an arrow would say that there is more.
+        arrow = page.locator(".sa-tt-option > summary").evaluate(
+            "node => getComputedStyle(node, '::after').content"
+        )
+        self.assertEqual(arrow, "none")
+
         unplaced = page.locator(".sa-tt-unplaced")
-        unplaced_rows = unplaced.locator(".sa-card-unplaced-row")
+        unplaced_rows = unplaced.locator("li")
         self.assertEqual(unplaced_rows.count(), 2)
         self.assertIn("CS211", unplaced_rows.nth(0).inner_text())
         self.assertIn("Algorithms and Data Structures", unplaced_rows.nth(0).inner_text())
         self.assertIn("Check the registration portal.", unplaced_rows.nth(0).inner_text())
+        # A reason keeps the direction of its own language, whatever that of the picture is.
         self.assertEqual(
-            unplaced_rows.nth(0).locator(".sa-card-unplaced-reason").get_attribute("dir"),
-            "auto",
+            unplaced_rows.locator(".sa-tt-reason").evaluate_all(
+                "nodes => nodes.map(node => node.firstChild.localName)"
+            ),
+            ["bdi", "bdi"],
         )
         row_heights = unplaced_rows.evaluate_all(
             "nodes => nodes.map(node => node.getBoundingClientRect().height)"
@@ -263,10 +376,10 @@ class TelegramCardBrowserTests(LiveServerTestCase):
             "lower_bound_terms_including_planning_baseline": 2,
             "max_credits_per_term": 18,
             "band_labels": {
-                "0": "مجتاز قبل فصل البداية",
-                "1": "فصل البداية: 1448/1",
-                "2": "فصل تقديري: 1448/2",
-                "3": "فصل تقديري: 1449/1",
+                "0": "Completed before the scenario",
+                "1": "Registered timetable 1448/1",
+                "2": "Projected 1448/2",
+                "3": "Projected 1449/1",
             },
             "graph": {
                 "items": [
@@ -320,8 +433,19 @@ class TelegramCardBrowserTests(LiveServerTestCase):
         self.assertEqual(page.locator(".sa-grad-desktop .pg-node").count(), len(projected))
         self.assertEqual(page.locator(".sa-grad-desktop .pg-edge").count(), 1)
         self.assertEqual(page.locator(".sa-grad-desktop .pg-node", has_text="AI201").count(), 0)
-        self.assertEqual(page.locator(".sa-card-grad-pruned").count(), 1)
-        self.assertIn("18", page.locator(".sa-card-grad-pruned").inner_text())
+        self.assertEqual(
+            page.locator(".sa-card-grad-pruned").all_inner_texts(),
+            ["مقررات مجتازة غير معروضة: 18"],
+        )
+        # The words of the conversation, for a term and for what a course is in this path.
+        self.assertEqual(
+            page.locator(".sa-grad-desktop .pg-band-lbl").all_inner_texts(),
+            ["الفصل 1، 1448", "الفصل 2، 1448", "الفصل 1، 1449"],
+        )
+        self.assertEqual(
+            page.locator(".sa-grad-desktop .pg-legend > span").all_inner_texts(),
+            ["يُفترض اجتيازه", "مُدرج في فصل تقديري"],
+        )
         first_course = page.locator(".sa-grad-desktop .pg-node .pg-code").first
         self.assertGreaterEqual(
             float(first_course.evaluate("node => parseFloat(getComputedStyle(node).fontSize)")),
@@ -346,6 +470,62 @@ class TelegramCardBrowserTests(LiveServerTestCase):
         png_width, png_height = struct.unpack(">II", png[16:24])
         self.assertEqual(png_width, 1440)
         self.assertLess(png_height, 3000)
+
+    def test_a_long_path_stands_as_cards_with_what_its_courses_need(self) -> None:
+        """The lines between the courses have room for six terms."""
+        page = self._open_card(_path(7))
+
+        drawn = page.locator(".sa-grad-desktop .pg-node")
+        # A passed course stands there when one that is left needs it itself, and the one that
+        # course needed in its time does not.
+        self.assertEqual(
+            drawn.evaluate_all("nodes => nodes.map(node => node.dataset.c)"),
+            ["CS102", *(f"AI{term}01" for term in range(1, 8))],
+        )
+        self.assertEqual(
+            page.locator(".sa-card-grad-pruned").inner_text(), "Passed courses not shown: 2"
+        )
+        self.assertEqual(page.locator(".prereq-svg").count(), 0)
+        self.assertEqual(page.locator(".pg-name:visible").count(), drawn.count())
+        # A few terms in a row, no two heads on each other, and nothing beyond the picture.
+        heads = page.locator(".pg-band-lbl > b").evaluate_all(
+            """nodes => nodes.map(node => {
+              const {left, right, top} = node.getBoundingClientRect();
+              return [Math.round(top), left, right];
+            })"""
+        )
+        self.assertEqual(len(heads), 8)
+        self.assertGreater(len({top for top, _, _ in heads}), 1)
+        for one, other in zip(heads, heads[1:], strict=False):
+            self.assertTrue(one[0] < other[0] or one[2] < other[1], (one, other))
+        self.assertLessEqual(max(right for _, _, right in heads), 720 - 24 + 1)
+        self.assertLessEqual(
+            page.locator("#sa-card-root").evaluate("node => node.scrollWidth - node.clientWidth"), 1
+        )
+
+    def test_nothing_in_a_picture_is_cut_and_every_word_can_be_read(self) -> None:
+        """In both languages, and in letters as wide as CI's."""
+        said = {"en": "Here is your answer.", "ar": "هذه إجابتك."}
+        for name, presentation, option_index in (
+            ("option", _option(), 0),
+            ("path with its lines", _path(5), None),
+            ("path as cards", _path(9), None),
+        ):
+            for language, content in said.items():
+                for wide in (False, True):
+                    with self.subTest(name, language=language, wide=wide):
+                        page = self._open_card(
+                            presentation, option_index=option_index, content=content, wide=wide
+                        )
+                        found = page.evaluate(LAYOUT, "#sa-card-root")["problems"]
+                        # A week is measured by its own rule: a long name in it ends in dots.
+                        self.assertEqual([fault for fault in found if "wk-" not in fault], [])
+                        self.assertEqual(page.evaluate(WEEK_FAULTS, "#sa-card-root")["faults"], [])
+                        seen = page.evaluate(UNREADABLE.replace("main *", "#sa-card-root *"))
+                        self.assertEqual(seen["weak"], [])
+                        self.assertGreater(seen["checked"], 12)
+                        # The catalogue writes its names in capitals. No page does.
+                        self.assertNotRegex(page.locator("#sa-card-root").inner_text(), "[A-Z]{9}")
 
     def test_replacement_card_keeps_swap_banner_and_outside_plan_caution(self) -> None:
         presentation = {

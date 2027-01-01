@@ -1,0 +1,13 @@
+{% load icons %}{% comment %}
+  "New request": the kinds a student can ask for, and where each one goes. A kind that cannot be asked
+  for now stays in its place and says why. The shared menu (ux-controls.js); on a phone it rises from
+  the foot of the screen (page-my-requests.css). Takes `asks` (student_asks.page_of).
+{% endcomment %}<div class="ux-menu-anchor ph-sign-menu asks-new">
+  <button type="button" class="btn btn-primary ph-sign" id="newRequest" aria-haspopup="menu" aria-expanded="false" aria-controls="newRequestMenu">{% icon "plus" 16 %}<span>{{ asks.t.new }}</span>{% icon "chevron-down" 14 %}</button>
+  <div class="ux-menu" id="newRequestMenu" role="menu" aria-label="{{ asks.t.new }}" data-align="end" style="display:none">
+    <p class="asks-new-title" aria-hidden="true">{{ asks.t.new }}</p>
+    {% for one in asks.new %}
+    <a class="ux-menu-item" role="menuitem" tabindex="-1"{% if one.url %} href="{{ one.url }}"{% else %} aria-disabled="true"{% endif %} data-kind="{{ one.kind }}"><span class="ux-menu-title">{% icon one.icon 16 %}<span>{{ one.name }}</span></span><span class="ux-menu-desc">{{ one.about }}</span></a>
+    {% endfor %}
+  </div>
+</div>

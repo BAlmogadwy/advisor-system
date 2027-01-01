@@ -1,11 +1,11 @@
-"""The adviser's side of an escalation.
+"""The advisor's side of an escalation.
 
 Everything here follows the same rule as the student side: the permitted scope is
 part of the query, never a check applied to rows already fetched. `visible_cases`
 returns a queryset and every view starts from it, so a case belonging to somebody
 else's student is not found rather than found-and-refused.
 
-The two adviser text fields are kept apart at every level — column, endpoint,
+The two text fields of an advisor are kept apart at every level — column, endpoint,
 serialiser and template. `adviser_notes` is correspondence ABOUT a student;
 `resolution_message` is written TO them. One field serving both is how the first
 request to show a student their outcome publishes the discussion that reached it.
@@ -14,16 +14,21 @@ request to show a student their outcome publishes the discussion that reached it
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from typing import Any
+from urllib.parse import urlencode
 
 from django.db import transaction
+from django.db.models import Count
 from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, render
 from django.utils import timezone
+from django.utils.text import Truncator
 from django.views.decorators.http import require_GET, require_POST
 
 from .models import AdvisorEscalation, AdvisorEscalationEvent, Student
 from .services import advisor_inbox_copy as copy
+from .services import days_said
 from .services.access import guards
 from .services.advisor_inbox import (
     InboxError,
@@ -35,9 +40,17 @@ from .services.advisor_inbox import (
     visible_cases,
 )
 from .services.rbac import get_user_scope
+from .services.staff_names import names_of_advisors, names_of_labels
+from .services.timetable_request_staff_copy import ago_text
 from .sidebar_context import get_sidebar_context
 
 MAX_NOTE_CHARS = 4000
+
+#: So many cases are listed at once; a list that has more says how many.
+MOST_LISTED = 200
+
+#: So much of a question stands in the list.
+QUESTION_CHARS = 140
 
 
 def _language(request: HttpRequest) -> str:
@@ -112,18 +125,45 @@ def _student_rows(cases: list[AdvisorEscalation]) -> dict[int, dict[str, Any]]:
     }
 
 
+def _own_number(request: HttpRequest) -> str:
+    return str(get_user_scope(request.user).get("advisor_id") or "").strip()
+
+
+def _sent(case: AdvisorEscalation, language: str) -> dict[str, Any]:
+    """When a case came, and while it waits for somebody, how long ago that was."""
+    days = (timezone.localdate() - timezone.localdate(case.created_at)).days
+    over = case.status in AdvisorEscalation.TERMINAL_STATUSES
+    return {
+        "at": case.created_at,
+        "day": days_said.day(case.created_at, language),
+        "ago": "" if over else ago_text(max(0, days), language),
+    }
+
+
+def _query(filters: Mapping[str, str], **changed: str) -> str:
+    """The address of the list with these filters, and with what is changed of them."""
+    return urlencode({key: value for key, value in {**filters, **changed}.items() if value})
+
+
 @require_GET
 def inbox_view(request: HttpRequest) -> HttpResponse:
-    """The queue, already narrowed to what this adviser may see."""
+    """The queue, already narrowed to what this advisor may see."""
     visible = visible_cases(request.user)
-    cases = visible.select_related("source_message")
+    language = _language(request)
+    own_number = _own_number(request)
 
     status = str(request.GET.get("status") or "").strip().upper()
     reason = str(request.GET.get("reason") or "").strip().upper()
     mine = request.GET.get("mine") == "1"
     program = str(request.GET.get("program") or "").strip().upper()
+    filters = {
+        "status": status,
+        "reason": reason,
+        "mine": "1" if mine else "",
+        "program": program,
+    }
     # The programme filter's choices: the programmes of the students whose cases
-    # this adviser can see, so none outside their scope is named, plus the one
+    # this advisor can see, so none outside their scope is named, plus the one
     # chosen, so a filter from the address still shows as chosen.
     # A student may have no programme at all (NULL, or blank): not a choice.
     programmes = sorted(
@@ -137,78 +177,123 @@ def inbox_view(request: HttpRequest) -> HttpResponse:
         | ({program} if program else set())
     )
 
-    if status:
-        cases = cases.filter(status=status)
+    cases = visible
     if reason:
         cases = cases.filter(reason_code=reason)
     if mine:
-        advisor_id = str(get_user_scope(request.user).get("advisor_id") or "").strip()
         # An empty advisor id must not silently mean "everything".
-        cases = cases.filter(assigned_adviser_id=advisor_id) if advisor_id else cases.none()
+        cases = cases.filter(assigned_adviser_id=own_number) if own_number else cases.none()
     if program:
         cases = cases.filter(
             student_id__in=Student.objects.filter(program=program).values("student_id")
         )
+    # What the other filters leave of each status stands on its tab.
+    per_status = {
+        row["status"]: row["cases"]
+        for row in cases.order_by().values("status").annotate(cases=Count("pk"))
+    }
+    total = per_status.get(status, 0) if status else sum(per_status.values())
+    if status:
+        cases = cases.filter(status=status)
 
-    rows = list(cases[:200])
+    rows = list(cases[:MOST_LISTED])
     students = _student_rows(rows)
-    language = _language(request)
+    names = names_of_advisors(case.assigned_adviser_id for case in rows)
     context = {
         **get_sidebar_context(request),
         "cases": [
             {
                 "case": case,
                 "student": students.get(case.student_id, {}),
-                "question": (case.evidence_snapshot or {}).get("question", "")[:140],
+                "question": Truncator(
+                    str((case.evidence_snapshot or {}).get("question") or "").strip()
+                ).chars(QUESTION_CHARS),
                 "status_label": copy.status_label(case.status, language),
-                "reason_label": copy.reason_label(case.reason_code, language),
+                "reason_label": copy.reason_short(case.reason_code, language),
+                "sent": _sent(case, language),
+                "with": _with(case, names, own_number),
             }
             for case in rows
         ],
-        # The codes stay the model's; only the words come from the copy module, and
-        # its English is the model label, so the English page is unchanged.
-        "statuses": [
-            (value, copy.status_label(value, language))
-            for value, _label in AdvisorEscalation.Status.choices
+        "total": total,
+        # The codes stay the model's; only the words come from the copy module.
+        "tabs": [
+            {
+                "label": copy.status_label(value, language),
+                "count": per_status.get(value, 0),
+                "current": status == value,
+                "query": _query(filters, status=value),
+            }
+            for value in AdvisorEscalation.Status.values
         ],
+        "all_cases": {
+            "count": sum(per_status.values()),
+            "current": not status,
+            "query": _query(filters, status=""),
+        },
         "reasons": [
-            (value, copy.reason_label(value, language))
-            for value, _label in AdvisorEscalation.Reason.choices
+            (value, copy.reason_short(value, language)) for value in AdvisorEscalation.Reason.values
         ],
-        "filters": {"status": status, "reason": reason, "mine": mine, "program": program},
+        "filters": filters,
         "programmes": programmes,
+        # What is chosen behind "Filters", each with the list without it.
+        "chips": [
+            {"label": label, "query": _query(filters, **{key: ""})}
+            for key, label in (
+                ("reason", copy.reason_short(reason, language)),
+                ("program", program),
+            )
+            if label
+        ],
         # An empty list says why: nothing yet, or the filters (which can be cleared).
-        "filtered": bool(status or reason or mine or program),
+        "filtered": any(filters.values()),
     }
     return render(request, "core/advisor_inbox.html", context)
 
 
+def _with(case: AdvisorEscalation, names: Mapping[str, str], own_number: str) -> dict[str, Any]:
+    """Whom a case is assigned to, by name."""
+    number = case.assigned_adviser_id.strip()
+    return {"me": bool(number) and number == own_number, "name": names.get(number, "")}
+
+
 @require_GET
 def inbox_case_view(request: HttpRequest, reference: str) -> HttpResponse:
-    """One case, in four parts: what was asked, what was answered, why it came
-    here, and what can be done about it."""
+    """One case: what was asked, what was answered, why it came here, and what can be
+    done about it. On its own page, or, with ``?beside``, as the part of it that stands
+    beside the list."""
     case = get_object_or_404(
         visible_cases(request.user).select_related("source_message"),
         reference=str(reference or "").strip().upper(),
     )
-    _record(case, request, AdvisorEscalationEvent.Kind.VIEWED)
+    # "1" is a case somebody pressed in the list. "first" is the one the list shows by
+    # itself: nobody has opened it.
+    beside = request.GET.get("beside")
+    if beside != "first":
+        _record(case, request, AdvisorEscalationEvent.Kind.VIEWED)
 
     evidence = case.evidence_snapshot or {}
     student = Student.objects.filter(student_id=case.student_id).values("name", "program").first()
     language = _language(request)
-    events = list(case.events.select_related("actor")[:100])
-    next_statuses = sorted(s for s in dict(AdvisorEscalation.Status.choices) if _can(case, s))
-    own_number = str(get_user_scope(request.user).get("advisor_id") or "").strip()
+    # The latest, the oldest of them first.
+    events = list(case.events.order_by("-created_at")[:100])[::-1]
+    people = names_of_labels(event.actor_label for event in events)
+    own_number = _own_number(request)
+    resolved = AdvisorEscalation.Status.RESOLVED
     context = {
-        **get_sidebar_context(request),
         "case": case,
         "student": student or {},
+        "sent": _sent(case, language),
+        "with": _with(case, names_of_advisors([case.assigned_adviser_id]), own_number),
         "evidence": evidence,
         "citations": evidence.get("citations") or [],
         "missing": evidence.get("missing_information") or [],
-        "limits": [copy.limit_label(code, language) for code in evidence.get("reason_codes") or []],
-        "events": events,
-        "next_statuses": next_statuses,
+        # What the reason itself does not say already.
+        "limits": [
+            copy.limit_label(code, language)
+            for code in evidence.get("reason_codes") or []
+            if code != case.reason_code
+        ],
         "may_act": may_act_on(request.user, case),
         # Whoever has no advisor number cannot take a case, and one's own is taken already.
         "may_take": own_number not in ("", case.assigned_adviser_id),
@@ -216,11 +301,19 @@ def inbox_case_view(request: HttpRequest, reference: str) -> HttpResponse:
         "reason_label": copy.reason_label(case.reason_code, language),
         "disposition_label": copy.disposition_label(evidence.get("final_disposition"), language),
         # Labels beside the codes, so the template keeps every code it carries
-        # (`data-ai-status`) and only the words change with the language.
-        "next_status_labels": [(s, copy.status_label(s, language)) for s in next_statuses],
+        # (`data-ai-status`) and only the words change with the language. Resolving goes
+        # with the reply, and has its own button where a case may be resolved at all.
+        "next_status_labels": [
+            (value, copy.status_label(value, language))
+            for value in AdvisorEscalation.Status.values
+            if value != resolved and _can(case, value)
+        ],
+        "may_resolve": may_transition(case, resolved),
+        "note_max": MAX_NOTE_CHARS,
         "event_rows": [
             {
                 "event": event,
+                "who": people.get(event.actor_label.strip(), event.actor_label),
                 "kind_label": copy.event_label(event.kind, language),
                 "from_label": copy.status_label(event.from_status, language),
                 "to_label": copy.status_label(event.to_status, language),
@@ -228,7 +321,11 @@ def inbox_case_view(request: HttpRequest, reference: str) -> HttpResponse:
             for event in events
         ],
     }
-    return render(request, "core/advisor_inbox_case.html", context)
+    if beside:
+        return render(request, "core/partials/adv_case_beside.html", context)
+    return render(
+        request, "core/advisor_inbox_case.html", {**get_sidebar_context(request), **context}
+    )
 
 
 def _can(case: AdvisorEscalation, to_status: str) -> bool:

@@ -106,6 +106,10 @@ def test_no_page_draws_a_week_itself():
     assert {name: names for name, names in found.items() if names} == {}
 
 
+#: A list with a panel beside it, which list-page.js fills, and that panel: these hold no week.
+PANELS_WITHOUT_A_WEEK = {"advisor_inbox.html": "partials/adv_case_beside.html"}
+
+
 def test_every_page_with_a_week_loads_the_two_files_together_and_before_its_own_script():
     pages = {
         path.relative_to(TEMPLATES).as_posix(): _markup(path) for path in TEMPLATES.rglob("*.html")
@@ -125,11 +129,21 @@ def test_every_page_with_a_week_loads_the_two_files_together_and_before_its_own_
             or any(holds_a_week(part) for part in parts)
         )
 
+    def styles_of(name: str) -> str:
+        """What the page says there itself, or the page it is made from."""
+        block = re.search(r"{% block extra_css %}(.*?){% endblock", pages[name], flags=re.DOTALL)
+        made_from = re.search(r'{%\s*extends\s+"core/([^"]+)"', pages[name])
+        if block:
+            own = block[1]
+            return own.replace("{{ block.super }}", styles_of(made_from[1])) if made_from else own
+        return styles_of(made_from[1]) if made_from else ""
+
     whole = {name for name in pages if "{% extends" in pages[name] and holds_a_week(name)}
+    assert not any(map(holds_a_week, PANELS_WITHOUT_A_WEEK.values()))
+    whole -= set(PANELS_WITHOUT_A_WEEK)
     assert len(whole) >= 6
     for name in sorted(whole):
-        block = re.search(r"{% block extra_css %}(.*?){% endblock", pages[name], flags=re.DOTALL)
-        assert block and FILES in block[1], f"{name} has a week and does not load its files"
+        assert FILES in styles_of(name), f"{name} has a week and does not load its files"
         for tag in re.findall(r"<script\b[^>]*>", pages[name]):
             if any(f"js/{page_script}" in tag for page_script in script):
                 assert re.search(r"\bdefer\b", tag), f"{name}: {tag} runs before the week's script"

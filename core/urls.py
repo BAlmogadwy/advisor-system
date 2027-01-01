@@ -5,6 +5,7 @@ from django.http import HttpResponseBase
 from django.urls import path, re_path
 
 from . import extension_views as extensions
+from . import my_requests_views as my_requests
 from . import section_move_views as section_moves
 from . import staff_timetable_feedback_views as staff_feedback
 from . import staff_timetable_request_views as staff_requests
@@ -237,12 +238,10 @@ from .student_timetable_feedback_actions import (
 )
 from .student_timetable_feedback_views import (
     feedback_detail_view,
-    feedback_list_view,
     feedback_new_view,
 )
 from .student_timetable_request_views import (
     request_confirm_view,
-    request_list_view,
     request_message_view,
     request_problem_view,
     request_reply_view,
@@ -438,7 +437,7 @@ urlpatterns = [
     # off. 'new/' comes before the reference, which would otherwise capture it.
     path(
         "student/timetable-feedback/",
-        login_required(feedback_list_view, login_url="student_login"),
+        login_required(my_requests.feedback_moved_view, login_url="student_login"),
         name="student_timetable_feedback_list",
     ),
     path(
@@ -572,7 +571,7 @@ urlpatterns = [
     # answers 404 itself while TIMETABLE_REQUESTS_ENABLED is off.
     path(
         "student/timetable-requests/",
-        login_required(request_list_view, login_url="student_login"),
+        login_required(my_requests.timetables_moved_view, login_url="student_login"),
         name="student_timetable_request_list",
     ),
     path(
@@ -790,6 +789,17 @@ urlpatterns = [
         r"^ops/training/(?P<reference>TRN-[0-9]{4}-[0-9]{5,})/letter/$",
         _by_roles(training_staff.file_view),
         name="training_letter_file",
+    ),
+    # Everything a student asked for, in one list, and the page of a question to the advisor.
+    path(
+        "student/requests/",
+        login_required(my_requests.requests_view, login_url="student_login"),
+        name="student_requests",
+    ),
+    re_path(
+        r"^student/requests/(?P<reference>ADV-[0-9]{4}-[0-9]{5,})/$",
+        login_required(my_requests.question_view, login_url="student_login"),
+        name="student_question",
     ),
     # The training letters, for a student.
     path("student/training/", _own(training_student.page_view), name="student_training"),

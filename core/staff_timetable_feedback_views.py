@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import unicodedata
 import uuid
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -66,12 +66,10 @@ from core.services.days_said import day as day_said
 from core.services.days_said import moment as moment_said
 from core.services.rbac import ROLE_GENERAL_ADVISOR
 from core.services.staff_names import names_of_accounts, names_of_advisors, names_of_labels
-from core.services.student_home_week import home_week
 from core.services.student_sections import cohort_of_student_section
-from core.services.student_term_timetable import (
-    TimetableUnavailable,
-    read_student_term_timetable,
-)
+from core.services.student_term_timetable import TimetableUnavailable
+from core.services.timetable_feedback_week import expected_now
+from core.services.timetable_feedback_week import times as said_times
 from core.sidebar_context import get_sidebar_context
 from core.templatetags.terms import term_name
 
@@ -707,53 +705,13 @@ def _current_timetable(
                 term=copy.term_html(case.academic_year, case.term),
             )
         }
+    unavailable = {"note": scopy.strings(language)["current_unavailable"]}
     if student is None:
-        return {"note": scopy.strings(language)["current_unavailable"]}
+        return unavailable
     try:
-        timetable = read_student_term_timetable(case.student_id, academic_year, term)
+        return expected_now(case.student_id, student.get("program"), language, key="ttfsWeek")
     except TimetableUnavailable:
-        return {"note": scopy.strings(language)["current_unavailable"]}
-    sections = feedback.seen_sections(
-        timetable, programme=str(student.get("program") or ""), language=language
-    )
-    shown = home_week(timetable.forecast_rows, key="ttfsWeek", hues={}, language=language)
-    return {
-        "fingerprint": feedback.forecast_fingerprint(
-            academic_year=academic_year,
-            term=term,
-            forecast_class=timetable.forecast_class,
-            sections=sections,
-        ),
-        "registered": timetable.has_registration,
-        "week": {
-            **shown["week"],
-            "lines": [
-                {
-                    "code": section.course_key,
-                    "section": section.section,
-                    "times": _times(section.meetings, language),
-                }
-                for section in sections
-            ],
-        }
-        if sections
-        else None,
-        # In the timetable, and on no day of its week.
-        "untimed": [
-            f"{section.course_key} {section.section}"
-            for section in sections
-            if not section.meetings
-        ],
-    }
-
-
-def _times(meetings: Iterable[tuple[str, str, str, str]], language: str) -> SafeString:
-    """'Sunday 09:00–10:15, Tuesday 09:00–10:15', each day kept together with its hours."""
-    return format_html_join(
-        scopy.strings(language)["list_separator"],
-        '<span class="fbk-when">{} <bdi dir="ltr">{}–{}</bdi></span>',
-        ((copy.day_label(day, language), start, end) for day, start, end, _room in meetings),
-    )
+        return unavailable
 
 
 def _point_view(point: TimetableFeedbackPoint, language: str, fingerprint: str) -> dict[str, Any]:
@@ -775,7 +733,7 @@ def _point_view(point: TimetableFeedbackPoint, language: str, fingerprint: str) 
             section=copy.bdi((seen or {}).get("section") or point.section_label),
         )
         name = (seen or {}).get("displayed_course_name") or ""
-        times = _times((seen or {}).get("meetings") or [], language)
+        times = said_times((seen or {}).get("meetings") or [], language)
     elif point.anchor_kind == TimetableFeedbackPoint.AnchorKind.TIMETABLE:
         about = t["point_whole_timetable"]
     else:
@@ -972,7 +930,7 @@ def case_page(
         },
         visible_to=(
             scopy.text(
-                "case_visible_to", language, advisor=copy.bdi(advisor_now), count=copy.bdi(accounts)
+                "case_visible_to", language, advisor=_advisor(advisor_now), count=copy.bdi(accounts)
             )
             if accounts
             else ""
@@ -1032,14 +990,16 @@ def _advisors_to_assign(case: TimetableFeedback) -> list[tuple[str, str]]:
 def _notice(request: HttpRequest, case: TimetableFeedback, language: str) -> object:
     for message in messages.get_messages(request):
         if NOTICE_TAG in message.tags and message.message in scopy.NOTICE:
-            return scopy.notice(message.message, language, advisor=_assigned_to(case))
+            return scopy.notice(
+                message.message, language, advisor=_advisor(case.assigned_advisor_id)
+            )
     return ""
 
 
-def _assigned_to(case: TimetableFeedback | None) -> SafeString:
-    """Whom a case is assigned to, by name."""
-    advisor = str(case.assigned_advisor_id or "").strip() if case else ""
-    return request_words.person(names_of_advisors([advisor]).get(advisor, ""))
+def _advisor(advisor_id: object) -> SafeString:
+    """An advisor by name, or by their number where nobody has given it a name."""
+    number = str(advisor_id or "").strip()
+    return request_words.person(names_of_advisors([number]).get(number, number))
 
 
 def _list_notice(request: HttpRequest, language: str) -> dict[str, Any] | None:
@@ -1051,7 +1011,9 @@ def _list_notice(request: HttpRequest, language: str) -> dict[str, Any] | None:
         case = TimetableFeedback.objects.filter(reference=reference).first()
         return {
             "reference": reference,
-            "said": scopy.notice(message.message, language, advisor=_assigned_to(case)),
+            "said": scopy.notice(
+                message.message, language, advisor=_advisor(case and case.assigned_advisor_id)
+            ),
         }
     return None
 
@@ -1695,11 +1657,6 @@ def report_view(request: HttpRequest) -> HttpResponse:
             "issues": [(scopy.reason_label(code, language), n) for code, n in row.reasons],
             "moves": row.moves,
             "registered": row.registered_students,
-            "link_label": scopy.text(
-                "report_see_cases_about",
-                language,
-                what=copy.bdi(f"{row.course_code} {row.section}"),
-            ),
             "url": _queue_link(
                 course=row.course_identity,
                 section=row.section,

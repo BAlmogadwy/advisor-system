@@ -218,7 +218,7 @@ def test_image_runtime_preflight_fails_before_browser_when_an_asset_is_missing(m
     monkeypatch.setattr(
         worker_command,
         "missing_card_assets",
-        lambda: ["img/side-decor1.png"],
+        lambda: ["css/page-student-advisor.css"],
     )
     monkeypatch.setattr(
         worker_command,

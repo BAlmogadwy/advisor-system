@@ -10,12 +10,15 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import timedelta
 
 import pytest
 from django.contrib.auth.models import Group, User
 from django.urls import reverse
+from django.utils import timezone
 
 from core.models import (
+    AcademicAdvisor,
     AdvisorConversation,
     AdvisorEscalation,
     AdvisorEscalationEvent,
@@ -24,7 +27,12 @@ from core.models import (
     FinalDisposition,
     Student,
 )
-from core.services.advisor_inbox import InboxError, check_transition, visible_cases
+from core.services.advisor_inbox import (
+    ALLOWED_TRANSITIONS,
+    InboxError,
+    check_transition,
+    visible_cases,
+)
 from core.services.advisor_outcome import ReasonCode
 from core.services.rbac import (
     ROLE_ADVISOR,
@@ -33,6 +41,7 @@ from core.services.rbac import (
     ensure_role_groups,
     set_user_scope,
 )
+from tests import access_kit
 
 pytestmark = pytest.mark.django_db
 
@@ -460,3 +469,158 @@ def test_the_programme_filter_offers_only_the_programmes_of_cases_one_can_see(cl
     # A programme from the address stays chosen, even with no case of its own.
     page = client.get(reverse("advisor_inbox"), {"program": "ai"}).content.decode()
     assert _programme_options(page) == {"AI": True, "CS": False}
+
+
+# ── the list, and a case beside it ───────────────────────────────
+
+
+def _tabs(page: str) -> dict[str, int]:
+    """Each state of the list with the number on its tab."""
+    return {
+        name.strip(): int(number)
+        for name, number in re.findall(
+            r'class="ux-tab"[^>]*>([^<]+)<span class="ux-tab-count"><bdi dir="ltr">(\d+)<', page
+        )
+    }
+
+
+def test_the_tabs_count_what_the_other_filters_leave(client):
+    _case(MINE, program="CS")
+    _case(THEIRS, program="CS", status=AdvisorEscalation.Status.CLOSED)
+    _case(9501003, program="IS")
+    client.force_login(_staff("adv-tabs", ROLE_SUPER_ADMIN))
+    url = reverse("advisor_inbox")
+
+    everything = {"Open": 2, "Assigned": 0, "Needs information": 0, "Resolved": 0, "Closed": 1}
+    assert _tabs(client.get(url).content.decode()) == {**everything, "All": 3}
+    # The state that is open does not change the numbers; a programme does.
+    assert _tabs(client.get(url, {"status": "CLOSED"}).content.decode()) == {
+        **everything,
+        "All": 3,
+    }
+    assert _tabs(client.get(url, {"program": "CS"}).content.decode()) == {
+        **everything,
+        "Open": 1,
+        "All": 2,
+    }
+    # And a tab keeps what was chosen beside it.
+    page = client.get(url, {"program": "CS", "status": "CLOSED"}).content.decode()
+    assert 'href="?status=OPEN&amp;program=CS"' in page
+    assert 'href="?program=CS"' in page
+
+
+def test_a_list_that_is_cut_says_of_how_many(client, monkeypatch):
+    from core import advisor_inbox_views
+
+    for number in (MINE, THEIRS, 9501003):
+        _case(number)
+    client.force_login(_staff("adv-many", ROLE_SUPER_ADMIN))
+    url = reverse("advisor_inbox")
+    assert "Shown:" not in client.get(url).content.decode()
+    monkeypatch.setattr(advisor_inbox_views, "MOST_LISTED", 2)
+    page = client.get(url).content.decode()
+    assert "Shown: 2 of 3" in page and page.count("data-ref=") == 2
+
+
+def test_a_long_question_ends_with_a_sign_in_the_list_and_is_whole_in_the_case(client):
+    asked = "May I take nine hours in the summer term? " * 12
+    case = _case(question=asked)
+    client.force_login(_staff("adv-long", ROLE_SUPER_ADMIN))
+    listed = client.get(reverse("advisor_inbox")).content.decode()
+    shown = re.search(r'class="ai-asked"><p><bdi>([^<]*)</bdi>', listed)
+    assert shown and shown.group(1).endswith("…") and asked.startswith(shown.group(1)[:-1])
+    page = client.get(reverse("advisor_inbox_case", args=[case.reference])).content.decode()
+    assert asked in page
+
+
+def test_a_case_is_with_somebody_by_name(client):
+    AcademicAdvisor.objects.create(
+        advisor_id="7001",
+        full_name="DR SAMI KHALID ALHARBI",
+        email="sami@example.test",
+        department="CS",
+    )
+    case = _case()
+    AdvisorEscalation.objects.update(assigned_adviser_id="7001")
+    client.force_login(_staff("adv-named", ROLE_SUPER_ADMIN))
+    for url in (
+        reverse("advisor_inbox"),
+        reverse("advisor_inbox_case", args=[case.reference]),
+    ):
+        page = client.get(url).content.decode()
+        assert "Sami Khalid Alharbi" in page and "7001" not in page, url
+    client.force_login(_staff("adv-7001", ROLE_ADVISOR, advisor_id="7001"))
+    assert (
+        ">You</b>"
+        in client.get(reverse("advisor_inbox_case", args=[case.reference])).content.decode()
+    )
+
+
+@pytest.mark.parametrize(("beside", "views"), [("1", 1), ("first", 0)])
+def test_a_case_beside_the_list_is_a_part_and_a_view_only_when_pressed(client, beside, views):
+    """The list shows its first case by itself: nobody has opened that one."""
+    case = _case()
+    client.force_login(_staff("adv-beside", ROLE_ADVISOR, advisor_id="A1"))
+    answer = client.get(
+        reverse("advisor_inbox_case", args=[case.reference]), {"beside": beside}
+    ).content.decode()
+    assert "data-beside-part" in answer and "<html" not in answer
+    assert 'id="ai-reply"' in answer and 'id="ai-note"' in answer
+    viewed = AdvisorEscalationEvent.objects.filter(kind=AdvisorEscalationEvent.Kind.VIEWED)
+    assert viewed.count() == views
+
+
+def test_a_case_beside_the_list_is_kept_from_those_who_may_not_see_it(client):
+    case = _case(advisor_id="A1")
+    client.force_login(_staff("adv-other", ROLE_ADVISOR, advisor_id="A9"))
+    for beside in ("1", "first"):
+        url = reverse("advisor_inbox_case", args=[case.reference])
+        assert client.get(url, {"beside": beside}).status_code == 404
+
+
+def test_the_history_is_the_latest_hundred_the_oldest_of_them_first(client):
+    case = _case()
+    client.force_login(_staff("adv-history", ROLE_ADVISOR, advisor_id="A1"))
+    AdvisorEscalationEvent.objects.bulk_create(
+        AdvisorEscalationEvent(
+            escalation=case, actor_label=f"person {number}", kind=AdvisorEscalationEvent.Kind.VIEWED
+        )
+        for number in range(120)
+    )
+    start = timezone.now() - timedelta(days=2)
+    for event in case.events.all():
+        place = int(event.actor_label.split()[1])
+        AdvisorEscalationEvent.objects.filter(pk=event.pk).update(
+            created_at=start + timedelta(minutes=place)
+        )
+    page = client.get(reverse("advisor_inbox_case", args=[case.reference])).content.decode()
+    shown = [int(number) for number in re.findall(r"<bdi>person (\d+)</bdi>", page, re.I)]
+    # The view that was just recorded is the hundredth.
+    assert shown == list(range(21, 120))
+
+
+def test_resolving_is_offered_only_from_where_a_case_may_be_resolved(client):
+    """An open case is taken first: the button there only brought a refusal."""
+    resolve = 'data-ai-status="RESOLVED"'
+    client.force_login(_staff("adv-resolve", ROLE_ADVISOR, advisor_id="A1"))
+    for status in AdvisorEscalation.Status.values:
+        case = _case(status=status)
+        page = client.get(reverse("advisor_inbox_case", args=[case.reference])).content.decode()
+        assert (resolve in page) is (status in ("ASSIGNED", "NEEDS_INFORMATION")), status
+        # And each of the other moves that the service allows, once.
+        moves = re.findall(r'data-ai-status="(\w+)"', page)
+        assert sorted(moves) == sorted(ALLOWED_TRANSITIONS[status]), status
+
+
+def test_a_role_that_only_looks_gets_no_field_and_no_button(client, settings):
+    settings.ACCESS_ROLES_ENABLED = True
+    case = _case()
+    client.force_login(
+        access_kit.person("adv-looks", access_kit.role("vice_dean", access_kit.college()))
+    )
+    url = reverse("advisor_inbox_case", args=[case.reference])
+    for answer in (client.get(url), client.get(url, {"beside": "1"})):
+        page = answer.content.decode()
+        assert answer.status_code == 200 and "هل أقدر أنسحب؟" in page
+        for part in ("data-ai-action", "data-action-url", "ai-reply", "ai-note"):
+            assert part not in page, part

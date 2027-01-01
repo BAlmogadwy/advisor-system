@@ -27,9 +27,11 @@ S = ServiceRequest.Status
 
 #: The two packages, whose own files may name everything of theirs.
 OWN = ("core/services/extensions/", "core/services/training/")
-#: Everything else that may: the pages, the menu, the student's home page, and the two commands
-#: that empty a database and leave the letters alone.
+#: Everything else that may: the pages, the menu, the home pages of a student and of staff, the list
+#: of what a student asked for, the one way a day is said (the months are theirs), and the two
+#: commands that empty a database and leave the letters alone.
 READERS = {
+    "core/dashboard_today.py",
     "core/extension_pages.py",
     "core/extension_views.py",
     "core/letter_check_views.py",
@@ -37,6 +39,8 @@ READERS = {
     "core/management/commands/import_release_seed.py",
     "core/migrations/0106_student_extensions.py",
     "core/models.py",
+    "core/services/days_said.py",
+    "core/services/student_asks.py",
     "core/sidebar_context.py",
     "core/student_auth_views.py",
     "core/training_settings_views.py",
