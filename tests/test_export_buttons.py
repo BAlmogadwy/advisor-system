@@ -139,8 +139,8 @@ def test_the_scan_still_sees_the_controls_it_was_written_for():
         ("core/templates/core/partials/dashboard/_panel_exports.html", "exHighPriorityXlsx"),
         # The copy-out controls the owner's second screenshot showed.
         ("core/templates/core/partials/dashboard/_panel_eligibility.html", "elCopyIds"),
-        ("core/templates/core/advisor_portfolio.html", "copyFilteredIds"),
-        ("core/templates/core/advisor_portfolio.html", "apCopyHighRisk"),
+        ("core/templates/core/advisor_portfolio.html", "apCopyIds"),
+        ("core/templates/core/advisor_portfolio.html", "apCopySelected"),
         ("core/templates/core/partials/dashboard/_bar.html", "sdCsv"),
         ("core/templates/core/partials/dashboard/_panel_exports.html", "copy:exStudentCsv"),
         ("core/templates/core/partials/dashboard/_panel_exports.html", "copy:exHighPriorityXlsx"),
