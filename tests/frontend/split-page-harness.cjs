@@ -10,7 +10,7 @@ const { run, option, LONG_KEY } = require('./repair-panel-harness.cjs');
 const { answerTo, electives: listsOf, started, ACTIONS, at, BLOCKED_RUN, BLOCKERS, BOARDS, BUDGET, CAPACITY, FULL, KEYS, keyOf, LABS, LECTURES, MOVES, NO_ANSWER, nothingAgainst, OLD_RUN, outcome, placed,
   PLACEMENTS, plus, refusal, RESULT, ROOMS, SAME_RUN, SCENARIO, TIMES, WORSE_RUN } = require('./split-page-server.cjs');
 
-const SCRIPTS = ['shared-utils', 'ux-controls', 'dialog', 'timetable-access', 'timetable-request-failure', 'timetable-meeting-policy', 'timetable-slot-config',
+const SCRIPTS = ['shared-utils', 'icons', 'ux-controls', 'dialog', 'timetable-access', 'timetable-request-failure', 'timetable-meeting-policy', 'timetable-slot-config',
   'timetable-section-teacher', 'timetable-programme-mark', 'timetable-said', 'timetable-hotspots', 'timetable-course-editor', 'timetable-departments', 'timetable-lane-groups', 'timetable-group-week',
   'timetable-split-keys', 'timetable-own-time', 'timetable-electives'];
 const PAGE = 'static/js/page-timetable-workspace-split.js';

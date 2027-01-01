@@ -1,24 +1,23 @@
+{% load icons %}
 {% comment %}
   "Change teacher": another teacher for one section of a timetable that keeps its
   teachers (core/services/timetable_teacher_change.py).
   static/js/timetable-teacher-change.js fills in the section and the list.
 {% endcomment %}
-<dialog id="teacherChangeDialog" class="ux-dialog ux-dialog-scroll" aria-labelledby="teacherChangeTitle" aria-describedby="teacherChangeSub">
+<dialog id="teacherChangeDialog" class="ux-dialog ux-dialog-scroll tw-pick" aria-labelledby="teacherChangeTitle" aria-describedby="teacherChangeSub">
   <form method="dialog" id="teacherChangeForm" novalidate>
     <div class="ux-dialog-head">
       <div>
         <h2 class="ux-dialog-title" id="teacherChangeTitle"></h2>
         <p class="ux-dialog-sub" id="teacherChangeSub">{% if LANGUAGE_CODE == 'ar' %}لهذه الشعبة فقط. تبقى أيامها وأوقاتها وقاعتها كما هي.{% else %}This section only. Its days, times and room stay.{% endif %}</p>
       </div>
-      <button type="button" class="btn btn-sm btn-neutral btn-icon" data-dialog-close aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق{% else %}Close{% endif %}">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-      </button>
+      <button type="button" class="btn btn-neutral btn-icon" data-dialog-close aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق{% else %}Close{% endif %}">{% icon "close" 16 %}</button>
     </div>
     <div class="tw-dialog-find">
       <p class="tw-room-current" id="teacherChangeNow"></p>
       <div class="ux-field">
         <label class="ux-field-label" for="teacherChangeFilter">{% if LANGUAGE_CODE == 'ar' %}تصفية المدرسين{% else %}Filter teachers{% endif %}</label>
-        <input type="search" id="teacherChangeFilter" class="tw-search" dir="auto" autocomplete="off" aria-controls="teacherChangeList" placeholder="{% if LANGUAGE_CODE == 'ar' %}الاسم{% else %}Name{% endif %}">
+        <input type="search" id="teacherChangeFilter" class="form-control" dir="auto" autocomplete="off" aria-controls="teacherChangeList" placeholder="{% if LANGUAGE_CODE == 'ar' %}الاسم{% else %}Name{% endif %}">
       </div>
     </div>
     <div class="ux-dialog-body" tabindex="-1">
@@ -27,8 +26,8 @@
     <p class="tw-dialog-alert" id="teacherChangeAlert" role="alert" data-tone="warning" hidden></p>
     <div class="ux-dialog-foot">
       <p class="ux-dialog-foot-note" id="teacherChangeNote" role="status"></p>
-      <button type="button" class="btn btn-sm btn-neutral" data-dialog-close>{% if LANGUAGE_CODE == 'ar' %}إلغاء{% else %}Cancel{% endif %}</button>
-      <button type="submit" class="btn btn-sm btn-primary" id="teacherChangeSave" aria-describedby="teacherChangeNote" disabled>{% if LANGUAGE_CODE == 'ar' %}حفظ{% else %}Save{% endif %}</button>
+      <button type="button" class="btn btn-neutral" data-dialog-close>{% if LANGUAGE_CODE == 'ar' %}إلغاء{% else %}Cancel{% endif %}</button>
+      <button type="submit" class="btn btn-primary" id="teacherChangeSave" aria-describedby="teacherChangeNote" disabled>{% if LANGUAGE_CODE == 'ar' %}حفظ{% else %}Save{% endif %}</button>
     </div>
   </form>
 </dialog>

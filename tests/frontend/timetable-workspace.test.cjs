@@ -96,7 +96,7 @@ test('Generate takes ownership before POST; incompatible actions and duplicate e
   const h = await harness(t, (url) => url === '/ops/tw/generate-workspace/' ? pending.promise : undefined);
   await h.select();
   const generation = h.w.runGenerate('classic', GENERATE);
-  for (const id of ['twGenerate', 'twGenerateRun', 'twEmptyGenerate', 'twNewScenario', 'twOptimise', 'twOptimiseMenu', 'twPublish', 'twScenario', 'twSlotEdit']) assert.equal(h.d.getElementById(id).disabled, true, id);
+  for (const id of ['twGenerate', 'twGenerateRun', 'twNewScenario', 'twOptimise', 'twOptimiseMenu', 'twPublish', 'twScenario', 'twSlotEdit']) assert.equal(h.d.getElementById(id).disabled, true, id);
   assert.equal(h.d.getElementById('twExport').disabled, false);
   h.w.TW.selectedPlacementId = 10; h.w.renderRightPanel('selection');
   const mutations = [...h.d.querySelectorAll('#twRightBody [data-tw-mutation]')];
@@ -466,18 +466,20 @@ for (const arabic of [false, true]) test(`the inspector's Lock button says a loc
   const help = LOCK_HELP[arabic ? 'ar' : 'en'];
   h.w.TW.selectedPlacementId = 10; h.w.renderRightPanel('selection');
   const inspectorButtons = [...h.d.querySelectorAll('#twRightBody button')];
-  const inspectorLock = inspectorButtons.find(el => /toggleLock\(10\)/.test(el.getAttribute('onclick') || ''));
+  const inspectorLock = inspectorButtons.find(el => el.dataset.twDeed === 'lock' && el.dataset.placementId === '10');
   assert.ok(inspectorLock);
   assert.equal(inspectorLock.textContent, arabic ? 'قفل الوقت' : 'Lock time');
   // Its label says what it does; aria-pressed would say the state twice.
   assert.equal(inspectorLock.hasAttribute('aria-pressed'), false);
   assert.equal(inspectorLock.getAttribute('title'), help);
   assert.equal(inspectorLock.hasAttribute('dir'), false);
-  const inspectorRemove = inspectorButtons.find(el => /removePlacement\(10\)/.test(el.getAttribute('onclick') || ''));
+  const inspectorRemove = inspectorButtons.find(el => el.dataset.twDeed === 'remove' && el.dataset.placementId === '10');
   assert.ok(inspectorRemove);
+  assert.equal(inspectorRemove.getAttribute('aria-label'), arabic ? 'إزالة من الجدول' : 'Remove from timetable');
   assert.equal(inspectorRemove.hasAttribute('title'), false);
-  // The sentence is also spelled out under the buttons, once, in the page's language.
-  assert.equal(h.d.querySelector('#twRightBody .tw-sel-actions + .tw-sel-help').textContent, help);
+  // A finger has no title to rest on: the sentence also stands behind the sign beside the button.
+  const sign = h.d.querySelector('#twRightBody [data-focus-key="lock-means"]');
+  assert.equal(h.d.getElementById(sign.getAttribute('aria-describedby')).textContent, help);
   assert.equal(h.d.getElementById('twDrawer'), null);
   assert.equal(h.d.body.innerHTML.includes(LOCK_HELP[arabic ? 'en' : 'ar']), false);
   assert.deepEqual(h.errors, []);
@@ -503,7 +505,7 @@ for (const arabic of [false, true]) test(`a non-blocking overlap never flags the
   await h.select();
   const label = OVERLAP_LABELS[arabic ? 'ar' : 'en'];
   // The board's button counts only what blocks (the critical overlap), with the octagon.
-  const flag = h.d.querySelector('#twBoardTabs .ux-seg-item[aria-current="true"] .ux-seg-flag');
+  const flag = h.d.querySelector('#twBoardTabs .ux-tab[aria-current="true"] .tw-board-stop');
   assert.deepEqual([flag.dataset.tone, flag.textContent], ['critical', '1']);
   const card = id => h.d.querySelector(`.tw-card[data-placement-id="${id}"]`);
   assert.ok(card(10).classList.contains('critical'));
@@ -525,7 +527,7 @@ for (const arabic of [false, true]) test(`a non-blocking overlap never flags the
   // With only the warning left, nothing here is about it: no row, no flag on the button.
   h.w.TW.conflicts = { ...conflicts, summary: { critical: 0, warning: 1 }, overlaps: [conflicts.overlaps[1]] };
   h.w.renderBoardTabs();
-  assert.equal(h.d.querySelector('#twBoardTabs .ux-seg-item[aria-current="true"] .ux-seg-flag'), null);
+  assert.equal(h.d.querySelector('#twBoardTabs .ux-tab[aria-current="true"] .tw-board-stop'), null);
   assert.ok(!h.w.buildBoardIssues().rows.some(row => row.ids.includes('12')));
   assert.deepEqual(h.errors, []);
 });
@@ -546,7 +548,7 @@ test('the Issues tab lists the board’s publish blockers first and counts them'
   assert.equal(head.children[1].textContent, 'Blocks publishing');
   assert.match(h.d.getElementById(head.getAttribute('aria-controls')).textContent, /AI222: 1 of 2 sections not placed \(term 7\)/);
   assert.equal(h.d.getElementById('twIssuesCount').dataset.tone, 'critical');
-  const flag = h.d.querySelector('#twBoardTabs .ux-seg-item[aria-current="true"] .ux-seg-flag');
+  const flag = h.d.querySelector('#twBoardTabs .ux-tab[aria-current="true"] .tw-board-stop');
   assert.equal(flag.textContent, '1');
   assert.match(h.d.getElementById('twPublishLabel').textContent, /Publish · 1 blocker/);
   // The section is placed: the next answer clears the group from the open tab.
@@ -554,7 +556,7 @@ test('the Issues tab lists the board’s publish blockers first and counts them'
   h.w.TW.dataVersion++;
   await h.w.refreshPublishReadiness(true);
   assert.doesNotMatch(h.d.getElementById('twRightBody').textContent, /Blocks publishing/);
-  assert.equal(h.d.querySelector('#twBoardTabs .ux-seg-item[aria-current="true"] .ux-seg-flag'), null);
+  assert.equal(h.d.querySelector('#twBoardTabs .ux-tab[aria-current="true"] .tw-board-stop'), null);
 });
 
 test('an older readiness answer never replaces a newer one', async t => {
@@ -658,7 +660,7 @@ test('a board switch never counts the previous board’s clashes while its own l
   const body = h.d.getElementById('twRightBody').textContent;
   assert.match(body, /This board’s clashes are not loaded/);
   assert.doesNotMatch(body, /No issues/);
-  assert.equal(h.d.querySelector('#twBoardTabs [data-board-id="3"] .ux-seg-flag'), null, 'nor board 2’s critical count on its button');
+  assert.equal(h.d.querySelector('#twBoardTabs [data-board-id="3"] .tw-board-stop'), null, 'nor board 2’s critical count on its button');
   pending.resolve({ summary: { critical: 0 } });
   await switching;
   assert.match(h.d.getElementById('twRightBody').textContent, /No issues/);
@@ -699,7 +701,7 @@ test('a refused Publish redraws the board flags, the count and the open Issues t
   await h.w.publishScenario();
   // After: the count says what blocks publishing — the refused section.
   assert.deepEqual([h.d.getElementById('twIssuesCount').textContent, h.d.getElementById('twIssuesCount').dataset.tone], ['1', 'critical']);
-  assert.equal(h.d.querySelector('#twBoardTabs [aria-current="true"] .ux-seg-flag').textContent, '1');
+  assert.equal(h.d.querySelector('#twBoardTabs [aria-current="true"] .tw-board-stop').textContent, '1');
   assert.match(h.d.getElementById('twRightBody').textContent, /Blocks publishing/);
   assert.match(h.d.getElementById('twPublishLabel').textContent, /1 blocker/);
 });
@@ -799,7 +801,7 @@ test('a room double-booked and a meeting with no room block publishing everywher
   await h.select();
   assert.deepEqual([tone(h, 10), tone(h, 11), tone(h, 12)], ['critical', 'critical', 'critical']);
   assert.match(card(h, 10).title, /^Blocks publishing: Room double-booked/);
-  assert.equal(h.d.querySelector('#twBoardTabs [aria-current="true"] .ux-seg-flag').textContent, '2');
+  assert.equal(h.d.querySelector('#twBoardTabs [aria-current="true"] .tw-board-stop').textContent, '2');
   assert.deepEqual([h.d.getElementById('twIssuesCount').textContent, h.d.getElementById('twIssuesCount').dataset.tone], ['2', 'critical']);
   const text = issuesText(h);
   assert.match(text, /Blocks publishing2Room double-booked/);
@@ -1045,7 +1047,7 @@ test('a blocked time and a meeting outside the grid are listed and toned', async
   await h.select();
   const text = issuesText(h);
   assert.match(text, /On a blocked timeAI10 S1Sun 09:00–10:15/);
-  assert.match(text, /Outside the grid’s columnsAI11 S1Mon 18:30–19:45/);
+  assert.match(text, /Outside the grid’s timesAI11 S1Mon 18:30–19:45/);
   assert.equal(tone(h, 10), 'critical');
 });
 
@@ -1065,7 +1067,7 @@ test('another board’s flag counts its publish-check items, not a stale list fi
   ] };
   const h = await modelHarness(t, { placements: [at(10)], boards: [board, other], readiness });
   await h.select();
-  const flag = () => h.d.querySelector('#twBoardTabs [data-board-id="3"] .ux-seg-flag')?.textContent;
+  const flag = () => h.d.querySelector('#twBoardTabs [data-board-id="3"] .tw-board-stop')?.textContent;
   assert.equal(flag(), '9', 'before any check: the board list’s own count');
   await h.w.refreshPublishReadiness(true);
   assert.equal(flag(), '3', 'two blocking clashes and one section placed nowhere');
@@ -1110,7 +1112,7 @@ test('a board switch never counts the previous board’s meetings as the new boa
   const switching = h.w.selectBoard(3);
   h.w.renderReadinessViews();  // something redraws before board 3 answers
   assert.equal(h.d.getElementById('twIssuesCount').textContent, '', 'board 2’s meeting is not board 3’s');
-  assert.equal(h.d.querySelector('#twBoardTabs [data-board-id="3"] .ux-seg-flag'), null);
+  assert.equal(h.d.querySelector('#twBoardTabs [data-board-id="3"] .tw-board-stop'), null);
   held.resolve({ placements: [at(30)], slot_config: scenario.slot_config });
   await switching;
   assert.equal(h.d.getElementById('twIssuesCount').textContent, '');
@@ -1119,7 +1121,7 @@ test('a board switch never counts the previous board’s meetings as the new boa
 test('the open board’s flag keeps the list’s clash count while its own clashes are unknown', async t => {
   const h = await modelHarness(t, { placements: [at(10)], boards: [{ ...board, critical: 4 }], conflicts: { httpError: 500, error: { message: 'down' } } });
   await h.select();
-  assert.equal(h.d.querySelector('#twBoardTabs [aria-current="true"] .ux-seg-flag').textContent, '4');
+  assert.equal(h.d.querySelector('#twBoardTabs [aria-current="true"] .tw-board-stop').textContent, '4');
 });
 
 test('an issue row takes the user to its sections; a meeting off the grid is found in its strip', async t => {
@@ -1138,8 +1140,8 @@ test('an issue row takes the user to its sections; a meeting off the grid is fou
   const rows = [...h.d.querySelectorAll('#twRightBody .tw-issue-row')];
   const row = kind => rows.find(r => r.querySelector('.tw-issue-kind').textContent.startsWith(kind));
   // Drawn in the strip under its table (6e), so its row points at it too (PK1).
-  assert.equal(row('Outside the grid’s columns').tagName, 'BUTTON');
-  row('Outside the grid’s columns').click();
+  assert.equal(row('Outside the grid’s times').tagName, 'BUTTON');
+  row('Outside the grid’s times').click();
   await settle();
   assert.deepEqual([...h.d.querySelectorAll('.tw-card.highlight')].map(c => c.dataset.placementId), ['12']);
   row('Room double-booked').click();
@@ -1156,7 +1158,7 @@ test('rooms are words everywhere, and those are the words the filter finds', asy
   await h.select();
   assert.doesNotMatch(card(h, 11).textContent, /No room/, 'a section that needs no room is not missing one');
   card(h, 12).click();
-  assert.match(h.d.querySelector('#twRightBody .tw-sel-meetings').textContent, /Online/, 'its meeting is online too');
+  assert.match(h.d.querySelector('#twRightBody .tw-sel-fields').textContent, /Online/, 'its meeting is online too');
   assert.doesNotMatch(h.d.getElementById('twRightBody').textContent, /No room|UNASSIGNED/);
   const search = h.d.getElementById('twSearch');
   const find = async text => { search.value = text; search.dispatchEvent(new h.w.Event('input')); await settle(); };
@@ -1185,7 +1187,7 @@ test('while a switched board loads, the publish check’s room and blocked-time 
   });
   await h.select();
   await h.w.refreshPublishReadiness(true);
-  const flag = () => h.d.querySelector('#twBoardTabs [data-board-id="3"] .ux-seg-flag')?.textContent;
+  const flag = () => h.d.querySelector('#twBoardTabs [data-board-id="3"] .tw-board-stop')?.textContent;
   assert.equal(flag(), '2');
   const switching = h.w.selectBoard(3);
   h.w.renderReadinessViews();
@@ -1235,14 +1237,24 @@ test('selecting a card marks it for assistive technology and echoes its course e
   assert.equal(card(h, 11).classList.contains('is-same-course'), false);
 });
 
-test('a course has one colour whatever was drawn first, and two courses sharing a code differ', async t => {
-  // Two fresh pages that meet the courses in different orders.
-  const one = await harness(t);
-  const two = await harness(t);
-  const first = one.w.courseColor('CS112::PROGRAMMING_I');
-  two.w.courseColor('AI10'); two.w.courseColor('ZZ999'); two.w.courseColor('MATH101');
-  assert.equal(two.w.courseColor('CS112::PROGRAMMING_I'), first);
-  assert.notEqual(one.w.courseColor('CS112::PROGRAMMING_II'), first);
+test('a board’s courses have one colour each, whatever was drawn first, and two courses sharing a code differ', async t => {
+  const h = await harness(t);
+  const rows = [...Array(9)].map((_, i) => ({ course_code: `AI10${i}` })).concat({ course_code: 'CS112', course_key: 'CS112::PROGRAMMING_I' });
+  const told = (own, others) => Object.fromEntries(h.w.boardHues(own, others));
+  const hues = told(rows);
+  assert.equal(new Set(Object.values(hues)).size, 10, 'up to ten courses never share one');
+  assert.deepEqual(told([...rows].reverse()), hues, 'the order they come in does not matter');
+  // A course of another board, drawn with a student group, takes none of theirs away.
+  const more = told(rows.slice(0, 9), [{ course_code: 'AA1' }, rows[0]]);
+  assert.deepEqual(told(rows.slice(0, 9)), Object.fromEntries(Object.entries(more).filter(([key]) => key !== 'AA1')));
+  assert.equal(new Set(Object.values(more)).size, 10);
+  h.w.TW.hues = h.w.boardHues(rows);
+  assert.match(h.w.courseHue('AI100'), /^(?:[1-9]|10)$/);
+  // Alone on its board, a course has its own, on every page.
+  const other = await harness(t);
+  assert.equal(other.w.courseHue('MATH101'), h.w.courseHue('MATH101'));
+  const two = h.w.boardHues([rows[9], { course_code: 'CS112', course_key: 'CS112::PROGRAMMING_II' }]);
+  assert.equal(new Set(two.values()).size, 2);
 });
 
 test('a located card pulses and then lets go', async t => {
@@ -1287,7 +1299,7 @@ test('LN8 two courses sharing a code are told apart: colour by key, and named on
   };
   await h.select();
   assert.deepEqual(draws, [[], ['Programming I', 'Programming II']], 'drawn without names, then once more with them');
-  const hue = id => card(h, id).style.getPropertyValue('--tw-card-hue');
+  const hue = id => card(h, id).dataset.hue;
   assert.notEqual(hue(10), hue(11), 'the card colours by course key, not by code');
   assert.equal(card(h, 10).querySelector('.tw-card-name').getAttribute('dir'), 'auto');
   // The same codes again: the board is not drawn again.
@@ -1366,7 +1378,7 @@ test('Selection lists the section’s own issues, its teacher by the rule, and t
   assert.match(fields.Teacher, /Teacher to be decided.*Every eligible teacher is teaching at this time/);
   assert.equal(fields.Capacity, '0', 'a capacity of 0 is a capacity');
   assert.equal(fields.Registered, '—', 'unknown is not 0');
-  assert.doesNotMatch(body.querySelector('.tw-sel-meetings').textContent, /Stale Name/, 'no stale names in the meetings list');
+  assert.doesNotMatch(body.textContent, /Stale Name/, 'no stale names anywhere in Selection');
   assert.match(body.querySelector('.tw-sel-issues').textContent, /AI10 S1/, 'each issue names what it is about');
   assert.doesNotMatch(body.querySelector('.tw-sel-issues').textContent, /Possible overlap/, 'context stays in the Issues tab');
   const other = selection(11);
@@ -1566,7 +1578,7 @@ test('FL1 the text folds each table it matches nothing in and dims the rest of t
   assert.equal(foldOf(h, 'S1', 'lab').label, 'Labs · no match · 0 meetings');
   assert.equal(foldOf(h, 'S2', 'lecture').label, 'Lectures · no match · 1 meeting');
   assert.equal(foldOf(h, 'S2', 'lecture').toggle.getAttribute('aria-controls'), foldOf(h, 'S2', 'lecture').body.id);
-  assert.equal(foldOf(h, 'S2', 'lecture').fold.firstElementChild.getAttribute('aria-colspan'), '2', 'the day column and the one slot');
+  assert.equal(foldOf(h, 'S2', 'lecture').fold.firstElementChild.getAttribute('aria-colspan'), '6', 'the times and the five days');
   assert.deepEqual([...h.d.querySelectorAll('#twGrid .tw-card')].map(c => c.dataset.placementId).sort(), ['10', '11', '12', '13'], 'nothing removed');
   assert.deepEqual(dimsOf(h, [10, 11, 12, 13]), ['', 'filter', 'filter', '']);
   assert.equal(card(h, 11).getAttribute('aria-describedby'), 'twDimNoteFilter');
@@ -1771,10 +1783,10 @@ test('FL7 the keyboard: ↓ or PageDown reaches a folded table’s toggle; Enter
   const toggles = () => [...h.d.querySelectorAll('#twGrid .tw-fold-toggle')];
   assert.ok(toggles().every(toggle => toggle.tabIndex === -1), 'drawn out of the tab order');
   boardNavOf(h).active('placement:10', { focus: true });
-  for (let i = 0; i < 4; i++) keyOn(h, 'ArrowDown');
+  for (let i = 0; i < 4; i++) keyOn(h, 'ArrowRight');
   assert.equal(h.d.activeElement.dataset.focusKey, 'cell:S1:lecture|THU|09:00');
   keyOn(h, 'ArrowDown');
-  assert.equal(h.d.activeElement, fold().toggle, '↓ from the last day reaches the next table’s fold');
+  assert.equal(h.d.activeElement, fold().toggle, '↓ from the last period reaches the next table’s fold');
   assert.deepEqual(toggles().map(toggle => toggle.tabIndex), [-1, 0], 'one stop: the active toggle; the hidden one is not a stop');
   keyOn(h, 'PageUp');
   assert.equal(h.d.activeElement, card(h, 10));
@@ -1951,7 +1963,7 @@ const offGrid = (id, extra = {}) => at(id, { day: 'MON', start_time: '18:30', en
 const stripOf = (h, group, kind) => h.d.querySelector(`#twGrid [role="grid"][data-group="${group}"][data-kind="${kind}"] .tw-park-row`);
 const stripIds = (h, group, kind) => [...(stripOf(h, group, kind)?.querySelectorAll('.tw-card') || [])].map(c => Number(c.dataset.placementId));
 
-test('PK1 a meeting outside the columns is parked under its table with its day and time; its Issues row finds it', async t => {
+test('PK1 a meeting outside the times is parked under its table with its day and time; its Issues row finds it', async t => {
   const h = await viewHarness(t, { placements: [at(10), offGrid(11)] });
   await h.select();
   h.w.Element.prototype.scrollIntoView = () => {};  // jsdom has none
@@ -1962,25 +1974,25 @@ test('PK1 a meeting outside the columns is parked under its table with its day a
   assert.deepEqual([parkRow.getAttribute('role'), parkRow.classList.contains('ux-grid-row')], ['row', true]);
   assert.equal(foldOf(h, 'S1', 'lecture').body.lastElementChild, parkRow, 'the table’s last row, inside the rows the fold hides');
   const head = parkRow.querySelector(':scope > [role="rowheader"]');
-  assert.equal(head.textContent, 'Off grid — outside the grid’s columns');
-  assert.equal(head.querySelector('.visually-hidden').textContent, ' — outside the grid’s columns', 'only "Off grid" is shown');
+  assert.equal(head.textContent, 'Off grid — outside the grid’s times');
+  assert.equal(head.querySelector('.visually-hidden').textContent, ' — outside the grid’s times', 'only "Off grid" is shown');
   assert.ok(head.classList.contains('tw-park-head') && head.classList.contains('tw-grid-slot-label'));
   const cell = parked.parentElement;
   assert.ok(cell.matches('.tw-park > .tw-park-cell[role="gridcell"]'));
-  assert.deepEqual([cell.dataset.uxCol, cell.dataset.focusKey], ['1110', 'park:S1:lecture|11']);
+  assert.deepEqual([cell.dataset.uxCol, cell.dataset.focusKey], ['1', 'park:S1:lecture|11'], 'under its own day');
   assert.equal(parked.querySelector('.tw-card-when').innerHTML, 'Mon <bdi dir="ltr">18:30–19:45</bdi>');
   assert.equal(parked.querySelectorAll('.visually-hidden').length, 0, 'its day and time are said once, by the line');
   assert.ok(card(h, 10).querySelector('.visually-hidden'), 'a card in a cell keeps its words for assistive technology');
   assert.equal(card(h, 10).querySelector('.tw-card-when'), null);
   // A warning: ringed, and the strip explained by the legend.
   assert.equal(tone(h, 11), 'warning');
-  assert.match(parked.title, /^Lowers quality: Outside the grid’s columns/);
-  assert.equal(h.d.getElementById('twLegendPark').textContent, 'Under a table: its meetings outside the columns (M moves one onto the grid)');
+  assert.match(parked.title, /^Lowers quality: Outside the grid’s times/);
+  assert.equal(h.d.getElementById('twLegendPark').textContent, 'Under a table: its meetings outside the times (M moves one onto the grid)');
   assert.equal(h.d.querySelector('#twLegendPark .ux-legend-swatch').dataset.swatch, 'park');
   assert.equal(parked.draggable, true, 'it drags onto a cell');
   // Its Issues row is a button that finds it: a pulse and the board's tab stop.
   h.w.renderRightPanel('issues');
-  const row = [...h.d.querySelectorAll('#twRightBody .tw-issue-row')].find(r => r.querySelector('.tw-issue-kind').textContent === 'Outside the grid’s columns');
+  const row = [...h.d.querySelectorAll('#twRightBody .tw-issue-row')].find(r => r.querySelector('.tw-issue-kind').textContent === 'Outside the grid’s times');
   assert.equal(row.tagName, 'BUTTON');
   assert.equal(row.dataset.ids, '["11"]');
   assert.equal(strip(row.querySelector('.tw-issue-detail').textContent), 'Mon 18:30–19:45 · under its table');
@@ -2001,7 +2013,7 @@ test('PK1 a meeting outside the columns is parked under its table with its day a
   assert.equal(foldOf(h, 'S1', 'lecture').label, 'Lectures · no match · 2 meetings', 'the parked meeting is one of the table’s');
   assert.deepEqual([...foldOf(h, 'S1', 'lecture').fold.querySelectorAll('.tw-fold-tone:not([hidden]) .tw-fold-n')].map(n => n.textContent), ['1'], 'and its warning is counted');
   h.w.renderRightPanel('issues');
-  [...h.d.querySelectorAll('#twRightBody .tw-issue-row')].find(r => r.querySelector('.tw-issue-kind').textContent === 'Outside the grid’s columns').click();
+  [...h.d.querySelectorAll('#twRightBody .tw-issue-row')].find(r => r.querySelector('.tw-issue-kind').textContent === 'Outside the grid’s times').click();
   await settle();
   assert.deepEqual(foldOf(h, 'S1', 'lecture').state, OPENED, 'found inside a fold: the fold opens');
   assert.deepEqual(h.errors, []);
@@ -2024,13 +2036,12 @@ test('PK2 each meeting is parked under its own table: a lab under its group’s 
   // English columns come from its meetings on the grid: the weekend one adds none.
   assert.deepEqual([...h.d.querySelectorAll('#twGrid [data-kind="english"] .tw-slot-time')].map(e => e.textContent), ['09:00–12:00', '13:00–16:00']);
   assert.equal(card(h, 15).querySelector('.tw-card-when').innerHTML, 'Sat <bdi dir="ltr">14:00–17:00</bdi>');
-  assert.match(issuesText(h), /Outside the grid’s columnsENG101 S1Sat 14:00–17:00 · under its table/);
+  assert.match(issuesText(h), /Outside the grid’s timesENG101 S1Sat 14:00–17:00 · under its table/);
   // A board with no lab column: its labs are still drawn, under a lab table of their own.
   const bare = await viewHarness(t, { labs: [], placements: [at(10), at(13, { start_time: '16:00', end_time: '17:40' })] });
   await bare.select();
   assert.deepEqual(stripIds(bare, 'S1', 'lab'), [13]);
   const table = bare.d.querySelector('#twGrid [role="grid"][data-kind="lab"]');
-  assert.equal(table.style.getPropertyValue('--tw-slots'), '1', 'one column to lay the strip out in');
   assert.equal(table.querySelectorAll('.tw-cell').length, 0);
 });
 
@@ -2048,7 +2059,7 @@ test('PK3 a board with nothing off the grid has no strip and no strip in its leg
   assert.equal(none.d.querySelectorAll('#twGrid .tw-park-row').length, 0);
 });
 
-test('PK4 the keyboard: ↓ from the last day lands on the parked card nearest in time; ←/→ walk the strip; it is no drop target', async t => {
+test('PK4 the keyboard: ↓ from the last period lands on the parked card of the nearest day; ←/→ walk the strip; it is no drop target', async t => {
   const h = await viewHarness(t, { placements: [
     at(10),
     offGrid(11),                                                   // MON 18:30
@@ -2057,11 +2068,11 @@ test('PK4 the keyboard: ↓ from the last day lands on the parked card nearest i
   ] });
   await h.select();
   assert.deepEqual(stripIds(h, 'S1', 'lecture'), [14, 11, 12], 'by day, then start');
-  assert.deepEqual([...stripOf(h, 'S1', 'lecture').querySelectorAll('.tw-park-cell')].map(c => c.dataset.uxCol), ['480', '1110', '540']);
+  assert.deepEqual([...stripOf(h, 'S1', 'lecture').querySelectorAll('.tw-park-cell')].map(c => c.dataset.uxCol), ['0', '1', '6'], 'each in its day’s column');
   const nav = boardNavOf(h);
   nav.active('cell:S1:lecture|THU|09:00', { focus: true });
   keyOn(h, 'ArrowDown');
-  assert.equal(h.d.activeElement, card(h, 12), 'THU 09:00 → the parked meeting at 09:00 (SAT), not the strip’s first');
+  assert.equal(h.d.activeElement, card(h, 12), 'Thursday → the parked meeting of the nearest day (SAT), not the strip’s first');
   keyOn(h, 'ArrowLeft');
   assert.equal(h.d.activeElement, card(h, 11));
   keyOn(h, 'ArrowLeft');
@@ -2071,7 +2082,7 @@ test('PK4 the keyboard: ↓ from the last day lands on the parked card nearest i
   keyOn(h, 'ArrowRight');
   assert.equal(h.d.activeElement, card(h, 11));
   keyOn(h, 'ArrowUp');
-  assert.equal(h.d.activeElement.dataset.focusKey, 'cell:S1:lecture|THU|09:00', '↑: back to the last day, nearest in time');
+  assert.equal(h.d.activeElement.dataset.focusKey, 'cell:S1:lecture|MON|09:00', '↑: back to its day in the last period');
   keyOn(h, 'ArrowDown');
   keyOn(h, 'PageDown');
   assert.equal(h.d.activeElement.closest('[role="grid"]').dataset.kind, 'lab', 'PageDown: the next table');
@@ -2099,7 +2110,7 @@ test('PK5 the grid rule and the renderer agree with the shared cases: a meeting 
     : url.includes('/readiness/') ? { readiness: { ready: true, blockers: [], warnings: [], blocker_items: [], warning_items: [] } } : undefined),
   { effective_slot_config: table.lecture_slots, effective_lab_slot_config: table.lab_slots });
   await h.select();
-  const offGridRows = issuesText(h).split('Outside the grid’s columns').length - 1;
+  const offGridRows = issuesText(h).split('Outside the grid’s times').length - 1;
   table.cases.forEach((c, i) => {
     const drawn = card(h, 100 + i);
     const cell = drawn.closest('.tw-cell');
@@ -2115,6 +2126,8 @@ test('PK5 the grid rule and the renderer agree with the shared cases: a meeting 
     ['SUN|09:00', 'SUN|09:00', 'SUN|09:05', null, null, null, null]);
 });
 
+/* The gap between two facts holds the dot a screen reader gets. */
+const withDots = html => html.replaceAll('<span class="tw-gap"> ·</span>', ' ·');
 test('PK7 the strip in Arabic: the time left to right, Friday and Saturday named, any other day isolated; the words', async t => {
   for (const arabic of [false, true]) {
     const h = await viewHarness(t, { arabic, placements: [
@@ -2133,14 +2146,14 @@ test('PK7 the strip in Arabic: the time left to right, Friday and Saturday named
     assert.equal(when(14), '<bdi>X&lt;y</bdi> <bdi dir="ltr">09:00–10:15</bdi>', 'an unknown day: escaped and isolated');
     assert.deepEqual(stripIds(h, 'S1', 'lecture'), [11, 13, 12, 14], 'MON, FRI, SAT, then any other day');
     assert.equal(stripOf(h, 'S1', 'lecture').querySelector('.tw-park-head').textContent,
-      arabic ? 'خارج الشبكة — خارج أعمدة الجدول' : 'Off grid — outside the grid’s columns');
+      arabic ? 'خارج الشبكة — خارج أوقات الجدول' : 'Off grid — outside the grid’s times');
     assert.equal(h.d.getElementById('twLegendPark').textContent, arabic
-      ? 'أسفل الجدول: لقاءاته خارج الأعمدة (المفتاح M ينقل أحدها إلى الجدول)'
-      : 'Under a table: its meetings outside the columns (M moves one onto the grid)');
+      ? 'أسفل الجدول: لقاءاته خارج أوقاته (المفتاح M ينقل أحدها إلى الجدول)'
+      : 'Under a table: its meetings outside the times (M moves one onto the grid)');
     h.w.renderRightPanel('issues');
     const details = [...h.d.querySelectorAll('#twRightBody .tw-issue-row')]
-      .filter(r => r.querySelector('.tw-issue-kind').textContent === (arabic ? 'خارج أعمدة الجدول' : 'Outside the grid’s columns'))
-      .map(r => r.querySelector('.tw-issue-detail').innerHTML);
+      .filter(r => r.querySelector('.tw-issue-kind').textContent === (arabic ? 'خارج أوقات الجدول' : 'Outside the grid’s times'))
+      .map(r => withDots(r.querySelector('.tw-issue-detail').innerHTML));
     assert.deepEqual(details, arabic ? [
       '<bdi>الاثنين <bdi dir="ltr">18:30–19:45</bdi> · أسفل جدوله</bdi>',
       '<bdi>السبت <bdi dir="ltr">09:00–10:15</bdi> · أسفل جدوله</bdi>',
@@ -2185,7 +2198,7 @@ test('PK7b Selection’s meetings list names each day as the grid does; an empty
     assert.equal(h.d.querySelector('#twRightBody .tw-sel-fields dd').innerHTML, '—');
     assert.ok(h.w.moveSubHtml(h.w.TW.placements.find(row => row.id === 11)).startsWith('— <bdi dir="ltr">18:30–19:45</bdi>.'), 'Move');
     h.w.renderRightPanel('issues');
-    assert.equal([...h.d.querySelectorAll('#twRightBody .tw-issue-row')].find(r => r.dataset.ids === '["11"]').querySelector('.tw-issue-detail').innerHTML,
+    assert.equal(withDots([...h.d.querySelectorAll('#twRightBody .tw-issue-row')].find(r => r.dataset.ids === '["11"]').querySelector('.tw-issue-detail').innerHTML),
       `<bdi>— <bdi dir="ltr">18:30–19:45</bdi> · ${arabic ? 'أسفل جدوله' : 'under its table'}</bdi>`);
     assert.deepEqual(h.errors, []);
   }
@@ -2206,7 +2219,7 @@ test('PK4b the strip’s order: by day, then start (a start that is no time afte
   await h.select();
   assert.deepEqual(stripIds(h, 'S1', 'lecture'), [19, 11, 15, 16, 21, 12, 18, 17]);
   assert.deepEqual([...stripOf(h, 'S1', 'lecture').querySelectorAll('.tw-park-cell')].map(c => c.dataset.uxCol),
-    ['450', '1110', '1440', '540', '540', '540', '1110', '1110'], 'in minutes; no time sits after every time');
+    ['1', '1', '1', '6', '6', '6', '7', '7'], 'its day in the week; any other day after it');
   assert.equal(card(h, 15).querySelector('.tw-card-when').innerHTML, 'Mon <bdi dir="ltr">7pm–19:45</bdi>', 'the stored time as it is');
 });
 
@@ -2342,7 +2355,7 @@ test('a section the lens does not hold is unknown; one it holds with nobody seat
   assert.match(seated().textContent, /^—/);
   assert.doesNotMatch(seated().textContent, /No student/);
   card(h, 11).click();
-  assert.match(seated().textContent, /No student of this scenario sits here/);
+  assert.match(seated().textContent, /No student of this timetable sits here/);
 });
 
 test('after an edit the mix and its trade-off say how old they are; Refresh reads the lens once and says so', async t => {
@@ -2601,7 +2614,7 @@ test('a save that ends while another inspector tab is open leaves that tab alone
   lensHeld.resolve();
   await wait(() => h.seen.quality === quality0 + 1 && h.w.TW.qualityVersion === h.w.TW.dataVersion);
   assert.equal(h.select(), null);
-  assert.ok(h.body().querySelector('.tw-empty, .tw-issue-group'), h.body().innerHTML.slice(0, 200));
+  assert.ok(h.body().querySelector('.tw-pane-empty, .tw-issue-group'), h.body().innerHTML.slice(0, 200));
 });
 
 // For saves behind the keyboard's settle timer: waits in time, not in turns.
@@ -3268,26 +3281,25 @@ const keyOn = (h, key, init = {}) => {
 };
 const strip = text => String(text || '').replace(/[\u2066\u2069]/g, '');
 
-test('W1 the board is a grid: named tables, a header row, day row headers, cells and cards, one tab stop', async t => {
+test('W1 the board is a grid: named tables, the days across, a row for each period, cells and cards, one tab stop', async t => {
   const h = await modelHarness(t, { placements: [at(10)] });
   await h.select();
   const grids = [...h.d.querySelectorAll('#twGrid [role="grid"]')];
   assert.deepEqual(grids.map(g => g.getAttribute('aria-label')), ['Lectures']);
   assert.equal(grids[0].getAttribute('aria-describedby'), 'twGridKeys');
   // Its first row is its fold (6c), hidden with no filter; the header and the
-  // day rows are in the rowgroup the fold controls.
+  // periods are in the rowgroup the fold controls.
   const fold = grids[0].firstElementChild;
   assert.deepEqual([fold.className, fold.getAttribute('role'), fold.hidden], ['ux-grid-row tw-fold-row', 'row', true]);
   const body = grids[0].querySelector(':scope > [role="rowgroup"]');
   assert.equal(fold.querySelector('.tw-fold-toggle').getAttribute('aria-controls'), body.id);
   const header = body.querySelector('[role="row"]');
   const columns = [...header.querySelectorAll('[role="columnheader"]')];
-  assert.equal(columns[0].textContent, 'Day');
-  assert.equal(strip(columns[1].getAttribute('aria-label')), 'Slot 1, 09:00–10:15');
-  assert.deepEqual([...grids[0].querySelectorAll('[role="rowheader"]')].map(r => r.getAttribute('aria-label')), ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday']);
+  assert.equal(columns[0].textContent, 'Time');
+  assert.deepEqual(columns.slice(1).map(c => c.getAttribute('aria-label')), ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday']);
+  assert.deepEqual([...grids[0].querySelectorAll('[role="rowheader"]')].map(r => strip(r.getAttribute('aria-label'))), ['Slot 1, 09:00–10:15']);
   const cells = [...body.querySelectorAll('[role="gridcell"]')];
-  assert.equal(cells.length, 5);
-  assert.ok(cells.every(cell => cell.dataset.uxCol === '540'));
+  assert.deepEqual(cells.map(cell => cell.dataset.uxCol), ['0', '1', '2', '3', '4']);
   const c = card(h, 10);
   assert.deepEqual([c.getAttribute('role'), c.dataset.focusKey], ['button', 'placement:10']);
   assert.deepEqual([...h.d.querySelectorAll('#twGrid [tabindex="0"]')], [c], 'one tab stop: the card');
@@ -3311,8 +3323,8 @@ test('W2 in Arabic the tables, slots and corner are named in Arabic with the tim
   const grid = h.d.querySelector('#twGrid [role="grid"]');
   assert.equal(grid.getAttribute('aria-label'), 'المحاضرات');
   const columns = [...grid.querySelectorAll('[role="columnheader"]')];
-  assert.equal(columns[0].textContent, 'اليوم');
-  assert.equal(columns[1].getAttribute('aria-label'), 'الفترة 1، \u206609:00–10:15\u2069');
+  assert.equal(columns[0].textContent, 'الوقت');
+  assert.equal(grid.querySelector('[role="rowheader"]').getAttribute('aria-label'), 'الفترة 1، \u206609:00–10:15\u2069');
 });
 
 test('W3 the keyboard stays on its card through tones and a redraw that moves it; a stack says where each card is', async t => {
@@ -3470,7 +3482,7 @@ test('W10 Enter on an English row the page cannot act on says why; after the cho
   h.w.TW.scenario = { ...h.w.TW.scenario, status: 'published' };
   row().focus();
   keyOn(h, 'Enter');
-  assert.equal(h.d.getElementById('twBoardStatus').textContent, 'This scenario is published and read-only.');
+  assert.equal(h.d.getElementById('twBoardStatus').textContent, 'This timetable is published and read-only.');
 });
 
 test('W11 Enter on an English row of the unplaced list opens its pattern; the keyboard stays where the user put it', async t => {
@@ -3738,7 +3750,7 @@ test('RC3 Assign is held until another room is chosen, and off with the reason w
   assert.deepEqual([alert.textContent, alert.hidden], ['Wait for the current operation to finish.', false]);
   h.w.TW.scenario.status = 'published';
   h.w.syncWorkspaceControls();
-  assert.deepEqual([alert.hidden, roomNote(h)], [true, [true, 'This scenario is published and read-only.']]);
+  assert.deepEqual([alert.hidden, roomNote(h)], [true, [true, 'This timetable is published and read-only.']]);
   refresh.resolve({ placements: [roomRow()], slot_config: scenario.slot_config });
   refresh = null;
   await again;
@@ -3756,7 +3768,7 @@ test('RC4 the keyboard goes back to whatever answers to the opener’s key at cl
   await h.select();
   card(h, 10).click();
   const button = h.d.querySelector('#twRightBody [data-tw-action="room"]');
-  assert.deepEqual([button.textContent, button.getAttribute('aria-label'), button.getAttribute('aria-haspopup'), button.disabled], ['Change…', 'Change room', 'dialog', false]);
+  assert.deepEqual([button.textContent, button.getAttribute('aria-label'), button.getAttribute('aria-haspopup'), button.disabled], ['Room', 'Change room', 'dialog', false]);
   button.focus();
   button.click();
   await settled(h);
@@ -3820,10 +3832,10 @@ test('RC5 after an assignment the board’s tab stop is on the card: from a card
 
 test('RC6 the gate: published, loading, a planner job, another scenario’s section, online, no room needed; a stale shared flag is said inside', async t => {
   const cases = [
-    { name: 'published', extra: { status: 'published' }, button: true, words: 'This scenario is published and read-only.' },
+    { name: 'published', extra: { status: 'published' }, button: true, words: 'This timetable is published and read-only.' },
     { name: 'loading', setup: h => { h.w.TW.loadedBoardId = 99; }, button: true, words: 'The board is still loading.' },
     { name: 'job', extra: { active_job: { job_id: 'job-1', status: 'running', scenario_id: 1 } }, button: true, words: 'A planner job is running; edits wait until it ends.' },
-    { name: 'shared', row: { shared_with_other_scenario: true }, button: true, words: "Another scenario owns this section's time and room; change it there." },
+    { name: 'shared', row: { shared_with_other_scenario: true }, button: true, words: "Another timetable owns this section's time and room; change it there." },
     { name: 'online', row: { is_online: true, needs_room: false }, button: false, words: 'This section is online; it needs no room.' },
     { name: 'no room', row: { needs_room: false }, button: false, words: 'This section needs no room.' },
   ];
@@ -3883,7 +3895,7 @@ test('RC6 the gate: published, loading, a planner job, another scenario’s sect
   answer.resolve({ httpError: 409, error: { code: 'PLACEMENT_EXTERNALLY_OWNED', message: 'Owned elsewhere' } });
   await wait(() => !h.d.getElementById('twRoomAlert').hidden);
   await settle();
-  assert.equal(h.d.getElementById('twRoomAlert').textContent, "Another scenario owns this section's time and room; change it there.");
+  assert.equal(h.d.getElementById('twRoomAlert').textContent, "Another timetable owns this section's time and room; change it there.");
   assert.equal(roomDialogEl(h).hasAttribute('open'), true);
   assert.equal(h.d.getElementById('twRoomAssign').disabled, true, 'held: asking again would change nothing');
   assert.deepEqual([...h.d.querySelectorAll('#twRoomChoices fieldset')].map(f => f.hasAttribute('aria-busy')), [false, false, false]);
@@ -3902,7 +3914,7 @@ test('RC6 the gate: published, loading, a planner job, another scenario’s sect
   assert.equal(roomDialogEl(h).hasAttribute('open'), false);
   answer.resolve({ httpError: 409, error: { code: 'PLACEMENT_EXTERNALLY_OWNED', message: 'Owned elsewhere' } });
   await wait(() => h.notices.length > toasts);
-  assert.deepEqual(h.notices.slice(toasts), [{ type: 'warning', text: "Another scenario owns this section's time and room; change it there." }]);
+  assert.deepEqual(h.notices.slice(toasts), [{ type: 'warning', text: "Another timetable owns this section's time and room; change it there." }]);
   assert.equal(h.w.TW.undoStack.length, 0);
 });
 
@@ -4041,7 +4053,7 @@ test('RC9 in Arabic: the day with its time isolated, seats counted in the right 
   await h.select();
   card(h, 10).click();
   const button = h.d.querySelector('#twRightBody [data-tw-action="room"]');
-  assert.deepEqual([button.textContent, button.getAttribute('aria-label')], ['اختيار…', 'اختيار قاعة'], 'no room yet: choose one');
+  assert.deepEqual([button.textContent, button.getAttribute('aria-label')], ['القاعة', 'اختيار قاعة'], 'no room yet: choose one');
   roomByKey(h);
   await settled(h);
   assert.match(h.d.getElementById('twRoomSub').innerHTML, /^الأحد <bdi dir="ltr">09:00–10:15<\/bdi> · الوقت مقفل؛ القاعة قابلة للتغيير$/);
@@ -4205,7 +4217,7 @@ test('RC12 a save the user left (Escape, then R again) ends inside the dialog op
   const line = r.d.getElementById('twRoomAlert');
   await wait(() => !line.hidden);
   await settle();
-  assert.deepEqual([line.textContent, line.dataset.tone], ["Another scenario owns this section's time and room; change it there.", 'warning']);
+  assert.deepEqual([line.textContent, line.dataset.tone], ["Another timetable owns this section's time and room; change it there.", 'warning']);
   assert.deepEqual(r.notices.slice(before), []);
   assert.equal(r.d.getElementById('twRoomAssign').disabled, true, 'asking again would change nothing');
   assert.equal(r.w.TW.undoStack.length, 0);
@@ -4228,7 +4240,7 @@ test('RC12 a save the user left (Escape, then R again) ends inside the dialog op
   await wait(() => !m.d.getElementById('twRoomAlert').hidden);
   await settle();
   assert.equal(m.d.getElementById('twRoomTitle').textContent, 'Change room · AI11 S1');
-  assert.equal(m.d.getElementById('twRoomAlert').textContent, "\u2066CS323\u2069 \u2066S1\u2069: Another scenario owns this section's time and room; change it there.");
+  assert.equal(m.d.getElementById('twRoomAlert').textContent, "\u2066CS323\u2069 \u2066S1\u2069: Another timetable owns this section's time and room; change it there.");
   assert.equal(m.d.getElementById('twRoomAssign').disabled, false, 'another meeting: asking is still the user’s');
   // Saved instead (the reviewer's steps, in either language): said there,
   // naming its meeting, with no toast; that dialog reads its rooms again.
@@ -4555,7 +4567,7 @@ test('RC16 reads: a failed one is not kept, a meeting gone is said so, and an an
 
 test('RC17 a refused save: published and gone hold Assign as another scenario’s section does; a busy server and any other refusal leave it to try again', async t => {
   const cases = [
-    ['SCENARIO_PUBLISHED', 'This scenario is published and read-only.', true],
+    ['SCENARIO_PUBLISHED', 'This timetable is published and read-only.', true],
     ['NOT_FOUND', 'This meeting is no longer on the board.', true],
     ['SCENARIO_BUSY', 'Wait for the current operation to finish.', false],
     ['ROOM_INVALID', 'The room was not changed.', false],
@@ -4611,7 +4623,7 @@ test('RC19 the note gives the first reason: published, a planner job, busy, then
     assert.deepEqual(roomNote(h), [true, 'A planner job is running; edits wait until it ends.'], current);
     h.w.TW.scenario.status = 'published';
     h.w.syncWorkspaceControls();
-    assert.deepEqual(roomNote(h), [true, 'This scenario is published and read-only.'], current);
+    assert.deepEqual(roomNote(h), [true, 'This timetable is published and read-only.'], current);
     refresh.resolve({ placements: [roomRow({ room: current })], slot_config: scenario.slot_config });
     refresh = null;
     await refreshing;
@@ -5208,7 +5220,7 @@ const moveByKey = (h, id = 10) => { card(h, id).focus(); return keyOn(h, 'm'); }
 const movesSettled = h => wait(() => moveRadios(h).length > 0);
 const atRest = h => h.d.querySelector('.tw-workspace').dataset.busy === 'false';
 const LOCKED_WORDS = "This section's time is locked. Unlock its time to move it; its room can still change.";
-const EXTERNAL_WORDS = "Another scenario owns this section's time and room; change it there.";
+const EXTERNAL_WORDS = "Another timetable owns this section's time and room; change it there.";
 const BUSY_WORDS = 'Wait for the current operation to finish.';
 
 test('M1 one read with the verdict; the times in the verdict’s order and words (never the legacy tone); the best time chosen, the keyboard on it', async t => {
@@ -5335,7 +5347,7 @@ test('M3 a time-locked meeting is refused before anything is read and Move… is
     const button = h.d.querySelector('#twRightBody [data-tw-action="move"]');
     const note = h.d.getElementById('twSelActionNote');
     const state = () => [button.disabled, button.hasAttribute('data-tw-hold'), button.getAttribute('aria-describedby'), note.textContent, note.hidden];
-    assert.deepEqual([button.textContent, button.getAttribute('aria-haspopup')], ['Move…', 'dialog']);
+    assert.deepEqual([button.textContent, button.getAttribute('aria-haspopup')], ['Move', 'dialog']);
     assert.deepEqual(state(), [true, true, 'twSelActionNote', words, false], JSON.stringify(row));
     h.w.syncWorkspaceControls();
     assert.deepEqual(state(), [true, true, 'twSelActionNote', words, false], `${JSON.stringify(row)}: held through a sync`);
@@ -5347,12 +5359,12 @@ test('M3 a time-locked meeting is refused before anything is read and Move… is
     assert.equal(h.w.TW.keyActions.move(h.w.TW.placements[0], { origin: 'sel:move:10' }), false);
     assert.deepEqual(h.reads, []);
   }
-  // Free to move: Selection's Move… sits before Lock, and opens the dialog.
+  // Free to move: Selection's Move comes first, and opens the dialog.
   const h = await moveHarness(t);
   await h.select();
   card(h, 10).click();
   const keys = [...h.d.querySelectorAll('#twRightBody .tw-sel-actions button')].map(button => button.dataset.focusKey);
-  assert.deepEqual(keys, ['move', 'lock', 'remove']);
+  assert.deepEqual(keys, ['move', 'room', 'remove']);
   const button = h.d.querySelector('#twRightBody [data-tw-action="move"]');
   assert.deepEqual([button.disabled, button.hasAttribute('data-tw-hold'), button.hasAttribute('aria-describedby'), h.d.getElementById('twSelActionNote').hidden], [false, false, false, true]);
   button.click();
@@ -5405,7 +5417,7 @@ test('M4 an English section goes to its pattern chooser, after the gate: no Move
   moveByKey(p, 30);
   assert.equal(p.w.TW.keyActions.move(p.w.TW.placements[0], { origin: 'placement:30' }), false);
   await settle();
-  const published = { type: 'warning', text: 'This scenario is published and read-only.' };
+  const published = { type: 'warning', text: 'This timetable is published and read-only.' };
   assert.deepEqual([p.notices.slice(toasts), p.seen.choose, p.d.getElementById('twBoardStatus').textContent], [[published, published], 0, '']);
   // Busy: the chooser saves as soon as a pattern is chosen, so it waits, and says why.
   const b = await englishHarness();
@@ -5530,7 +5542,7 @@ test('M8 a refused move is said in the dialog, never as a toast; what asking aga
     ['PLACEMENT_LOCKED', 400, LOCKED_WORDS, true],
     ['PLACEMENT_EXTERNALLY_OWNED', 409, EXTERNAL_WORDS, true],
     ['PLACEMENT_DUPLICATE', 409, 'Another meeting of this section is at this time.', false],
-    ['SCENARIO_PUBLISHED', 400, 'This scenario is published and read-only.', true],
+    ['SCENARIO_PUBLISHED', 400, 'This timetable is published and read-only.', true],
     ['SCENARIO_BUSY', 409, BUSY_WORDS, false],
     ['NOT_FOUND', 404, 'This meeting is no longer on the board.', true],
   ];
@@ -6106,7 +6118,7 @@ test('M15 the gate’s first condition wins for Move; the note gives the first h
     ['locked', () => { p.is_locked = false; }],
   ];
   const words = {
-    published: 'This scenario is published and read-only.', loading: 'The board is still loading.',
+    published: 'This timetable is published and read-only.', loading: 'The board is still loading.',
     job: 'A planner job is running; edits wait until it ends.', external: EXTERNAL_WORDS, locked: LOCKED_WORDS,
   };
   for (const [code, lift] of ladder) {
@@ -6136,13 +6148,13 @@ test('M15 the gate’s first condition wins for Move; the note gives the first h
   assert.deepEqual(moveNote(n), [true, 'A planner job is running; edits wait until it ends.']);
   n.w.TW.scenario.status = 'published';
   n.w.syncWorkspaceControls();
-  assert.deepEqual(moveNote(n), [true, 'This scenario is published and read-only.']);
+  assert.deepEqual(moveNote(n), [true, 'This timetable is published and read-only.']);
   // A commit asked for all the same is answered inside, and its words go
   // when that hold ends.
   const toasts = n.notices.length;
   n.d.getElementById('twMoveForm').requestSubmit();
   await settle();
-  assert.deepEqual([moveAlert(n), n.posts.length, n.notices.slice(toasts)], ['This scenario is published and read-only.', 0, []]);
+  assert.deepEqual([moveAlert(n), n.posts.length, n.notices.slice(toasts)], ['This timetable is published and read-only.', 0, []]);
   n.w.TW.scenario.status = 'draft';
   n.w.TW.plannerJob = null;
   refresh.resolve({ placements: [moveRow()], slot_config: MOVE_COLUMNS });
@@ -6222,7 +6234,7 @@ const LAST = 'SUN@13:00-14:15|TUE@13:00-14:15';
 const patternsAnswer = (candidates = PATTERNS, request = {}) => ({ ok: true, board: { id: 2, label: 'Term 7', nominal_term: 7 },
   request: { course_code: 'AI222', course_key: 'AI222::SEARCH', section_label: 'S2', required_meetings_per_section: 2, requires_full_section_pattern: true, ...request },
   status: 'ready', summary: { total: candidates.length }, candidates });
-const ROOMS_NOTE = 'Rooms are chosen afterwards (R on a card). To change one meeting later, use Move….';
+const ROOMS_NOTE = 'Rooms are chosen afterwards (R on a card). To change one meeting later, use Move.';
 const READY = { ready: true, blockers: [], warnings: [], blocker_items: [], warning_items: [] };
 // Unless a test says otherwise, a create makes one placement per meeting (ids
 // from 91), on the board from then on, and the budget counts its label.
@@ -6466,7 +6478,7 @@ test('PL4 in Arabic: every time isolated in rows and options, counts in their fo
   assert.equal(h.d.querySelector('#twPlaceBody fieldset:last-of-type > legend').textContent, 'الأنماط الأسبوعية الكاملة، الأفضل أولاً');
   assert.equal(placeStatus(h), '5 أنماط، الأفضل أولاً · نمطان بلا تعارض');
   assert.equal(h.d.getElementById('twPlaceNote').textContent,
-    'المختار: لا تعارض · تُختار القاعات بعد الوضع (R على البطاقة). ولتغيير لقاء واحد لاحقاً استخدم «نقل…».');
+    'المختار: لا تعارض · تُختار القاعات بعد الوضع (R على البطاقة). ولتغيير لقاء واحد لاحقاً استخدم «نقل».');
   h.d.getElementById('twPlaceDay').value = 'THU';
   h.d.getElementById('twPlaceDay').dispatchEvent(new h.w.Event('change', { bubbles: true }));
   assert.equal(placeStatus(h), '1 من 5 تشمل الخميس');
@@ -6495,7 +6507,7 @@ test('PL4 in Arabic: every time isolated in rows and options, counts in their fo
   const en = await placeHarness(t);
   await en.select();
   await wait(() => placeRow(en));
-  assert.deepEqual([...placeRow(en).querySelectorAll('.ux-meta')[0].children].map(part => part.textContent), ['AI', '3 cr', 'cap 35', '2 meetings a week']);
+  assert.deepEqual([...placeRow(en).querySelectorAll('.line-of')[0].children].map(part => part.textContent), ['AI', '3 cr', 'cap 35', '2 meetings a week']);
 });
 
 test('PL5 placed: the dialog closes, the keyboard is on the row now where the section was, the board’s stop on its first card, the new cards pulse, the report reads Issues', async t => {
@@ -6591,7 +6603,7 @@ test('PL6 Undo removes every meeting, last first; a refused removal keeps what i
 
 test('PL7 a refused create is said in the dialog: a duplicate takes the next free label and keeps the choice, "complete pattern" reads again, what asking again cannot change holds Commit', async t => {
   const cases = [
-    ['SCENARIO_PUBLISHED', 400, 'This scenario is published and read-only.', true, false],
+    ['SCENARIO_PUBLISHED', 400, 'This timetable is published and read-only.', true, false],
     ['SCENARIO_BUSY', 409, BUSY_WORDS, false, false],
     ['NOT_FOUND', 404, 'The board changed; nothing was placed.', true, false],
     ['VALIDATION_PLANNED_PATTERN', 400, 'Nothing was placed.', false, false],
@@ -6786,7 +6798,7 @@ test('PL10 the gate: an open dialog, no board, published, loading, a planner job
   const ladder = [
     ['open', null, () => { h.w.TW.englishPicker = false; }],
     ['no board', 'Create a board first.', () => { h.w.TW.boardId = boardId; }],
-    ['published', 'This scenario is published and read-only.', () => { h.w.TW.scenario.status = 'draft'; }],
+    ['published', 'This timetable is published and read-only.', () => { h.w.TW.scenario.status = 'draft'; }],
     ['loading', 'The board is still loading.', () => { h.w.TW.loadedBoardId = boardId; }],
     ['job', 'A planner job is running; edits wait until it ends.', () => { h.w.TW.plannerJob = null; }],
   ];
@@ -7015,7 +7027,7 @@ test('PL12 a create the user left (Escape) ends where the user is: a toast with 
   const quietly = r.notices.length;
   refused.resolve({ httpError: 400, error: { code: 'SCENARIO_PUBLISHED', message: 'Published' } });
   await wait(() => r.notices.length > quietly && atRest(r));
-  assert.deepEqual(r.notices.slice(quietly), [{ type: 'warning', text: 'This scenario is published and read-only.' }]);
+  assert.deepEqual(r.notices.slice(quietly), [{ type: 'warning', text: 'This timetable is published and read-only.' }]);
   assert.equal(r.w.TW.undoStack.length, 0);
   // The two refusals Place answers by itself while open (a pattern of another
   // length; a label placed meanwhile) say so where the user is once left,
@@ -7061,8 +7073,8 @@ test('PL12 a create the user left (Escape) ends where the user is: a toast with 
   // Place open again by then: on another section, said there, named, and its
   // own Commit not held; on the same section, held.
   for (const [label, words, held] of [
-    ['S3', '\u2066AI222\u2069 \u2066S2\u2069: This scenario is published and read-only.', false],
-    ['S2', 'This scenario is published and read-only.', true],
+    ['S3', '\u2066AI222\u2069 \u2066S2\u2069: This timetable is published and read-only.', false],
+    ['S2', 'This timetable is published and read-only.', true],
   ]) {
     const later = deferred();
     const a = await placeHarness(t, { create: (body, n) => (n === 1 ? later.promise : undefined) });
@@ -7277,13 +7289,13 @@ test('PL16 the course’s term when it is not the board’s is a note; a course 
   assert.deepEqual(placeNote(n), [true, 'A planner job is running; edits wait until it ends.']);
   n.w.TW.scenario.status = 'published';
   n.w.syncWorkspaceControls();
-  assert.deepEqual(placeNote(n), [true, 'This scenario is published and read-only.']);
+  assert.deepEqual(placeNote(n), [true, 'This timetable is published and read-only.']);
   // A commit asked for all the same is answered inside, and its words go
   // when that hold ends.
   const toasts = n.notices.length;
   n.d.getElementById('twPlaceForm').requestSubmit();
   await settle();
-  assert.deepEqual([placeAlert(n), n.posts.length, n.notices.slice(toasts)], ['This scenario is published and read-only.', 0, []]);
+  assert.deepEqual([placeAlert(n), n.posts.length, n.notices.slice(toasts)], ['This timetable is published and read-only.', 0, []]);
   n.w.TW.scenario.status = 'draft';
   n.w.TW.plannerJob = null;
   refresh.resolve({ placements: [at(10)], slot_config: MOVE_COLUMNS });
@@ -7835,13 +7847,13 @@ test('SD8 Save waits for the page: published, a planner job or a write in flight
   h.w.TW.scenario.status = 'published';
   let toasts = h.notices.length;
   assert.equal(h.w.openSlotDialog(), false);
-  assert.deepEqual([h.notices.slice(toasts), slotDialogEl(h).hasAttribute('open')], [[{ type: 'warning', text: 'This scenario is published and read-only.' }], false]);
+  assert.deepEqual([h.notices.slice(toasts), slotDialogEl(h).hasAttribute('open')], [[{ type: 'warning', text: 'This timetable is published and read-only.' }], false]);
   h.w.TW.scenario.status = 'draft';
   const id = h.w.TW.scenarioId;
   h.w.TW.scenarioId = null;
   toasts = h.notices.length;
   assert.equal(h.w.openSlotDialog(), false);
-  assert.deepEqual([h.notices.slice(toasts), slotDialogEl(h).hasAttribute('open')], [[{ type: 'warning', text: 'Select a scenario first' }], false]);
+  assert.deepEqual([h.notices.slice(toasts), slotDialogEl(h).hasAttribute('open')], [[{ type: 'warning', text: 'Select a timetable first' }], false]);
   h.w.TW.scenarioId = id;
   await slotOpen(h);
   const save = slotSaveButton(h);
@@ -7852,11 +7864,11 @@ test('SD8 Save waits for the page: published, a planner job or a write in flight
   assert.deepEqual(note(), [true, 'A planner job is running; edits wait until it ends.']);
   h.w.TW.scenario.status = 'published';
   h.w.syncWorkspaceControls();
-  assert.deepEqual(note(), [true, 'This scenario is published and read-only.'], 'the first hold');
+  assert.deepEqual(note(), [true, 'This timetable is published and read-only.'], 'the first hold');
   // Submitted anyway: the hold is said in the alert, nothing is sent, and its words go with it.
   slotSubmit(h);
   await wait(() => slotAlert(h));
-  assert.deepEqual([slotAlert(h), h.posts.length, slotOut(h)], ['This scenario is published and read-only.', 0, false]);
+  assert.deepEqual([slotAlert(h), h.posts.length, slotOut(h)], ['This timetable is published and read-only.', 0, false]);
   h.w.TW.scenario.status = 'draft';
   h.w.syncWorkspaceControls();
   assert.deepEqual([slotAlert(h), note()], ['', [true, 'A planner job is running; edits wait until it ends.']]);
@@ -7894,7 +7906,7 @@ test('SD8 Save waits for the page: published, a planner job or a write in flight
   await slotOpen(refused);
   slotSubmit(refused);
   await wait(() => slotAlert(refused) && atRest(refused));
-  assert.equal(slotAlert(refused), 'This scenario is published and read-only.');
+  assert.equal(slotAlert(refused), 'This timetable is published and read-only.');
 });
 
 test('SD9 in Arabic: the times left to right, the label in its own direction, the words and lengths in Arabic, the review’s times isolated, the toast in Arabic', async t => {
@@ -7944,7 +7956,7 @@ test('SD9 in Arabic: the times left to right, the label in its own direction, th
   // The template's words, in both arms.
   const arms = (english, arabic) => assert.ok(template.includes(`{% if LANGUAGE_CODE == 'ar' %}${arabic}{% else %}${english}{% endif %}`), english);
   arms('Edit time slots', 'تعديل الفترات الزمنية');
-  arms('The grid\'s columns, for every board of this scenario', 'أعمدة الجدول لكل لوحات هذا السيناريو');
+  arms('The grid\'s columns, for every board of this timetable', 'أعمدة الشبكة لكل لوحات هذا الجدول');
   arms('Lectures (75 min)', 'المحاضرات (75 دقيقة)');
   arms('Labs (100 min)', 'المعامل (100 دقيقة)');
   arms('Add a lecture column', 'إضافة عمود محاضرات');
@@ -8291,7 +8303,7 @@ test('BS3 under the legacy objective the one unseated count has the best total',
   drawQuality(h, { ...quality, seats: { assessed: true, layout: 'legacy', total: 31 }, best_seats: { assessed: true, layout: 'legacy', total: 27 } });
   // The best is the lowest total here: no order of rows in its tooltips.
   assert.deepEqual(bestNotes(h), [null, null, ['best 27', LEGACY_TIP]]);
-  assert.equal(h.d.getElementById('twStatFlexibleRow').querySelector('dt').textContent, 'Unseated');
+  assert.equal(h.d.getElementById('twStatFlexibleRow').querySelector('dt').textContent, 'Requests');
   assert.deepEqual([h.d.getElementById('twStatHighRiskRow').hidden, h.d.getElementById('twStatRequiredRow').hidden], [true, true]);
   drawQuality(h, { ...quality, seats: { assessed: true, layout: 'legacy', total: 31 }, best_seats: { assessed: true, layout: 'legacy', total: 31 } });
   assert.deepEqual(bestNotes(h), [null, null, null]);

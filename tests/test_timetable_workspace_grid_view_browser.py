@@ -66,12 +66,20 @@ DIMMED = r"""() => {
     });
     if (Number(drawn[2]) >= Number(undimmed[2])) bad.push(`dimmed code weight ${drawn[2]} not lighter than ${undimmed[2]}`);
     const ground = behind(card);
+    // A missing room alone is said in words and by its mark, without a ring; for
+    // the ring the card stands for one with more than that.
+    const roomOnly = card.getAttribute('data-room-only');
+    if (roomOnly !== null) {
+      if (!card.querySelector('.tw-card-tone:not([hidden])')?.getClientRects().length) bad.push('a dimmed card without a room lost its mark');
+      card.removeAttribute('data-room-only');
+    }
     // The severity ring: an inset box-shadow in the tone's colour.
     if (card.classList.contains('critical') || card.classList.contains('warning')) {
-      const ring = /rgba?\([^)]*\)/.exec(style.boxShadow);
+      const ring = /rgba?\([^)]*\)/.exec(getComputedStyle(card).boxShadow);
       if (!ring) bad.push('a dimmed toned card lost its ring');
       else if (ratio(rgba(ring[0]), ground) < 3) bad.push(`ring ${ratio(rgba(ring[0]), ground).toFixed(2)}:1`);
     }
+    if (roomOnly !== null) card.setAttribute('data-room-only', roomOnly);
   }
   if (!dimmed.some(card => card.classList.contains('critical'))) bad.push('no dimmed critical card to measure');
   const label = document.querySelector('#twGrid .tw-fold-row:not([hidden]) .ux-disclosure-label');
@@ -139,9 +147,9 @@ class WorkspaceGridViewBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestC
         for language in ("en", "ar"):
             page, sent, errors = self._load(language, "light", 1440, 790)
             self._filter(page, "AI111")
-            # From the rail: the lane bar's two stops, then the board's one.
-            page.focus("#twLeft .tw-rail")
-            for _ in range(3):
+            # From the last control before the panes: the list and the lanes, then the board's one stop.
+            page.focus("#twToggleRight")
+            for _ in range(9):
                 page.keyboard.press("Tab")
                 if page.evaluate(
                     "document.getElementById('twGrid').contains(document.activeElement)"

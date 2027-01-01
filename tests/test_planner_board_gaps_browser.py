@@ -95,27 +95,28 @@ class PlannerBoardGapsTests(PlannerBoardCase):
     def test_section_times_name_the_days_of_each_group_in_the_panel(self) -> None:
         page = self._open(_fake())
         self._open_panel(page)
-        self.assertEqual(self._main(page, 21), "§M1 Mon Wed 10:00-11:15")  # one group, as before
-        self.assertEqual(self._main(page, 22), "§M2 Sun 08:00-09:15 · Tue 10:00-11:15")
+        self.assertEqual(self._main(page, 21), "M1 Mon, Wed 10:00–11:15")  # one group, as before
+        self.assertEqual(self._main(page, 22), "M2 Sun 08:00–09:15 · Tue 10:00–11:15")
         self.assertEqual(
             self._main(page, 23),
-            "§M3 Mon 08:00-08:50 · Sun Tue 09:30-10:45 · Thu 14:00-15:15",
+            "M3 Mon 08:00–08:50 · Sun, Tue 09:30–10:45 · Thu 14:00–15:15",
         )
-        self.assertEqual(self._main(page, 24), "§M4")  # no meetings: no stray separator
+        self.assertEqual(self._main(page, 24), "M4")  # no meetings: no stray separator
         # Every time range is a left-to-right island of its own.
         ranges = page.eval_on_selector_all(
             "#plbPop [data-tsid='23'] .plb-dt-sec-main bdi[dir='ltr']",
             "ns => ns.map(n => n.textContent)",
         )
-        self.assertEqual(ranges, ["§M3", "08:00-08:50", "09:30-10:45", "14:00-15:15"])
+        self.assertEqual(ranges, ["M3", "08:00–08:50", "09:30–10:45", "14:00–15:15"])
 
     def test_section_times_in_arabic_use_the_arabic_day_names(self) -> None:
         page = self._open(_fake(), language="ar")
         self._open_panel(page)
-        self.assertEqual(self._main(page, 21), "§M1 اثن أرب 10:00-11:15")
-        self.assertEqual(self._main(page, 22), "§M2 أحد 08:00-09:15 · ثلا 10:00-11:15")
+        self.assertEqual(self._main(page, 21), "M1 الاثنين، الأربعاء 10:00–11:15")
+        self.assertEqual(self._main(page, 22), "M2 الأحد 08:00–09:15 · الثلاثاء 10:00–11:15")
         self.assertEqual(
-            self._main(page, 23), "§M3 اثن 08:00-08:50 · أحد ثلا 09:30-10:45 · خم 14:00-15:15"
+            self._main(page, 23),
+            "M3 الاثنين 08:00–08:50 · الأحد، الثلاثاء 09:30–10:45 · الخميس 14:00–15:15",
         )
 
     def test_a_course_that_could_be_added_says_when_each_section_meets(self) -> None:
@@ -123,12 +124,12 @@ class PlannerBoardGapsTests(PlannerBoardCase):
         page = self._open(_fake())
         page.click(f"{row} button[data-act='open']")
         line = self._text(page, f"{row} .plb-sec:not(.plb-sec--h)")
-        self.assertIn("Mon 08:00-09:15 · Wed 10:00-11:15", line)
+        self.assertIn("Mon 08:00–09:15 · Wed 10:00–11:15", line)
         self.assertIn("3 left", line)
         page = self._open(_fake(), language="ar")
         page.click(f"{row} button[data-act='open']")
         self.assertIn(
-            "اثن 08:00-09:15 · أرب 10:00-11:15",
+            "الاثنين 08:00–09:15 · الأربعاء 10:00–11:15",
             self._text(page, f"{row} .plb-sec:not(.plb-sec--h)"),
         )
 
@@ -140,8 +141,8 @@ class PlannerBoardGapsTests(PlannerBoardCase):
         ]
         one = _mapping("AI342", "M1", 15, ["SUN", "TUE"], "13:00", "14:15")
         for language, expected in (
-            ("en", ("Sun 08:00-09:15 · Tue 10:00-11:15", "Sun Tue 13:00-14:15")),
-            ("ar", ("أحد 08:00-09:15 · ثلا 10:00-11:15", "أحد ثلا 13:00-14:15")),
+            ("en", ("Sun 08:00–09:15 · Tue 10:00–11:15", "Sun, Tue 13:00–14:15")),
+            ("ar", ("الأحد 08:00–09:15 · الثلاثاء 10:00–11:15", "الأحد، الثلاثاء 13:00–14:15")),
         ):
             with self.subTest(language=language):
                 page, _ = self._board([_option("B1", [two, one])], language=language)
@@ -196,7 +197,7 @@ class PlannerBoardGapsTests(PlannerBoardCase):
         self.assertEqual(self._rows(page, "new"), [])
         self.assertEqual(self._rows(page, "registered"), [])
         expect(page.locator("#plbStatus")).to_have_text(
-            "Registered courses are now editable (Ignore). Your plan is empty: start from scratch."
+            "Registered courses are now editable (Ignore). The plan is empty: start from scratch."
         )
         expect(page.locator("#plbFind")).to_be_focused()
         page.click("#plbBackKeep")
@@ -207,7 +208,7 @@ class PlannerBoardGapsTests(PlannerBoardCase):
         # and says why.
         expect(page.locator("#plbBuild")).to_be_disabled()
         expect(page.locator("#plbBuildWhy")).to_have_text(
-            "Move at least one course into Your plan to build options."
+            "Add a course to the plan to build options."
         )
         # The recommended courses moved back keep the recommender's priority and score.
         self._plan_recommended(page)
@@ -233,12 +234,20 @@ class PlannerBoardGapsTests(PlannerBoardCase):
         page.click("#plbXRemAll")
         expect(page.locator("#plbActs")).to_have_attribute("data-stale", "changed")
         expect(page.locator("#plbReview")).to_be_disabled()
-        expect(page.locator("#plbBuildLine")).to_have_text(
-            "The plan changed since this build. Rebuild to apply."
+        # Over an empty plan "rebuild" would stand beside a button that cannot: the line says what
+        # comes first. With a course back it says that the build is out of date.
+        expect(page.locator("#plbBuildLine")).to_have_text("")
+        expect(page.locator("#plbBuildWhy")).to_have_text(
+            "Add a course to the plan to build options."
         )
         self.assertEqual(self._rows(page, "new"), [])
         # The options stay on screen, out of date.
         self.assertGreater(page.locator("#plbTabs [role='tab']").count(), 1)
+        self._add(page, "STAT305")
+        expect(page.locator("#plbBuildWhy")).to_have_text("")
+        expect(page.locator("#plbBuildLine")).to_have_text(
+            "The plan changed since this build. Rebuild to apply."
+        )
 
     def test_remove_all_during_a_build_makes_that_build_unwelcome(self) -> None:
         fake = _fake()
@@ -348,11 +357,8 @@ class PlannerBoardGapsTests(PlannerBoardCase):
         self.assertEqual(page.locator("#plbWeek .plb-note").count(), 0)
 
     # ── 5. The advisor ───────────────────────────────────────────────────────
-    def test_the_student_card_names_the_advisor(self) -> None:
-        for language, text in (
-            ("en", "Sample Student · 4500000 · Advisor Dr. Sample Advisor"),
-            ("ar", "Sample Student · 4500000 · المرشد Dr. Sample Advisor"),
-        ):
+    def test_the_page_names_the_student_and_the_advisor_once(self) -> None:
+        for language, label in (("en", "Advisor"), ("ar", "المرشد")):
             with self.subTest(language=language):
                 fake = _fake()
                 fake.context_answer = lambda body: (
@@ -364,11 +370,14 @@ class PlannerBoardGapsTests(PlannerBoardCase):
                     ),
                 )
                 page = self._open(fake, language=language)
-                self.assertEqual(self._text(page, "#plbStudent .plb-smeta"), text)
-                self.assertEqual(
-                    page.locator("#plbStudent .plb-smeta bdi[dir='ltr']").all_inner_texts(),
-                    ["4500000"],
-                )
+                # Who it is, in the bar: the name, and the ID in its field.
+                self.assertEqual(self._text(page, "#plbWho"), "Sample Student")
+                self.assertEqual(page.input_value("#plbStudentId"), STUDENT_ID)
+                self.assertEqual(self._facts(page, "#plbStudent")[label], "Dr. Sample Advisor")
+                shown = page.inner_text("main")
+                self.assertEqual(shown.count("Dr. Sample Advisor"), 1)
+                self.assertEqual(shown.count("Sample Student"), 1)
+                self.assertNotIn("90210", page.content())
                 page.context.close()
 
     def test_no_advisor_name_no_word_and_never_the_number(self) -> None:
@@ -380,9 +389,9 @@ class PlannerBoardGapsTests(PlannerBoardCase):
                     context_for(str(body["student_id"]), advisor_id="90210", advisor_name=v),
                 )
                 page = self._open(fake)
-                self.assertEqual(
-                    self._text(page, "#plbStudent .plb-smeta"), "Sample Student · 4500000"
-                )
+                self.assertEqual(list(self._facts(page, "#plbStudent")), ["Progress"])
+                self.assertNotIn("Advisor", page.inner_text("main"))
+                self.assertNotIn("90210", page.content())
                 page.context.close()
 
     # ── 6. Fetch while a student loads ───────────────────────────────────────

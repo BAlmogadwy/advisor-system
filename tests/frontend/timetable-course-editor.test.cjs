@@ -10,7 +10,7 @@ function setup(t, options = {}) {
   const w = dom.window;
   w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   w.HTMLDialogElement.prototype.close = function () { this.dispatchEvent(new w.Event('close')); };
-  w.eval(fs.readFileSync(path.join(__dirname, '../../static/js/timetable-course-editor.js'), 'utf8'));
+  for (const name of ['shared-utils', 'icons', 'timetable-course-editor']) w.eval(fs.readFileSync(path.join(__dirname, `../../static/js/${name}.js`), 'utf8'));
   const calls = [], saved = [];
   w.TimetableCourseEditor.open({ scenarioId: 42, budget: [{ course_key: 'AI101::PLAN', course_code: 'AI101', course_name: '<Course>' }],
     request: async (url, opts) => { calls.push([url, JSON.parse(opts.body)]); return { ok: true, budget: ['updated'] }; },
@@ -64,10 +64,10 @@ test("a refused add says the server’s own words in the dialog", async t => {
 for (const arabic of [false, true]) test(`(${arabic ? 'ar' : 'en'}) the window has the frame, the fields and the buttons of the site’s other windows`, t => {
   const { w, form } = setup(t, { arabic });
   const looks = selector => [...new Set([...form.querySelectorAll(selector)].map(one => one.className))];
-  assert.equal(form.parentElement.className, 'ux-dialog ux-dialog-scroll');
+  assert.equal(form.parentElement.className, 'ux-dialog ux-dialog-scroll tw-course-dialog');
   assert.deepEqual([...form.children].map(part => part.getAttribute('role') || part.className), ['ux-dialog-head', 'ux-dialog-body', 'alert', 'ux-dialog-foot']);
   assert.deepEqual([looks('select'), looks('input'), looks('button').sort()],
-    [['form-select'], ['form-control'], ['btn btn-sm btn-neutral', 'btn btn-sm btn-neutral btn-icon', 'btn btn-sm btn-primary']]);
+    [['form-select'], ['form-control'], ['btn btn-neutral', 'btn btn-neutral btn-icon', 'btn btn-primary']]);
   assert.deepEqual([...form.querySelectorAll('.btn-primary')], [form.querySelector('[type=submit]')]);
   assert.equal(w.document.activeElement, form.querySelector('select'), 'the keyboard starts in the first field, not on the cross');
   // The cross in the head and the button below close it.

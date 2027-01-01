@@ -8,9 +8,9 @@
 
 {% block extra_css %}
 <link href="{% static 'css/timetable-workspace-split.css' %}?v=27" rel="stylesheet">
-<link href="{% static 'css/timetable-meeting-policy.css' %}?v=4" rel="stylesheet">
-<link href="{% static 'css/timetable-own-time.css' %}?v=1" rel="stylesheet">
-<link href="{% static 'css/timetable-electives.css' %}?v=1" rel="stylesheet">
+<link href="{% static 'css/timetable-meeting-policy.css' %}?v=5" rel="stylesheet">
+<link href="{% static 'css/timetable-own-time.css' %}?v=2" rel="stylesheet">
+<link href="{% static 'css/timetable-electives.css' %}?v=2" rel="stylesheet">
 {% endblock %}
 
 {% block page_heading %}{% endblock %}
@@ -414,19 +414,19 @@
 </script>
 {% if timetable_access %}{{ timetable_access|json_script:"timetableAccess" }}{% endif %}
 <script src="{% static 'js/timetable-access.js' %}?v=2"></script>
-<script src="{% static 'js/timetable-request-failure.js' %}?v=2"></script>
-<script src="{% static 'js/timetable-meeting-policy.js' %}?v=5"></script>
+<script src="{% static 'js/timetable-request-failure.js' %}?v=3"></script>
+<script src="{% static 'js/timetable-meeting-policy.js' %}?v=6"></script>
 <script src="{% static 'js/timetable-slot-config.js' %}?v=6"></script>
 <script src="{% static 'js/timetable-section-teacher.js' %}?v=4"></script>
 <script src="{% static 'js/timetable-programme-mark.js' %}?v=3"></script>
-<script src="{% static 'js/timetable-said.js' %}?v=7"></script>
+<script src="{% static 'js/timetable-said.js' %}?v=8"></script>
 <script src="{% static 'js/timetable-hotspots.js' %}?v=1"></script>
-<script src="{% static 'js/timetable-course-editor.js' %}?v=7"></script>
-<script src="{% static 'js/timetable-departments.js' %}?v=3"></script>
+<script src="{% static 'js/timetable-course-editor.js' %}?v=8"></script>
+<script src="{% static 'js/timetable-departments.js' %}?v=4"></script>
 <script src="{% static 'js/timetable-lane-groups.js' %}?v=1"></script>
 <script src="{% static 'js/timetable-group-week.js' %}?v=3"></script>
 <script src="{% static 'js/timetable-split-keys.js' %}?v=5"></script>
 <script src="{% static 'js/timetable-own-time.js' %}?v=1"></script>
-<script src="{% static 'js/timetable-electives.js' %}?v=1"></script>
+<script src="{% static 'js/timetable-electives.js' %}?v=2"></script>
 <script src="{% static 'js/page-timetable-workspace-split.js' %}?v=183"></script>
 {% endblock %}

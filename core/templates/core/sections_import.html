@@ -1,196 +1,158 @@
 {% extends "core/base.html" %}
-{% load i18n static %}
+{% load i18n static icons terms %}
 {% get_current_language as LANGUAGE_CODE %}
 
-{% block title %}{% if LANGUAGE_CODE == 'ar' %}استيراد الشعب من Oracle{% else %}Oracle Sections Import{% endif %}{% endblock %}
+{% block title %}{% if LANGUAGE_CODE == 'ar' %}استيراد الشعب{% else %}Sections Import{% endif %}{% endblock %}
 
 {% block extra_css %}
 <link rel="stylesheet" href="{% static 'css/name-question.css' %}?v=1">
-<link rel="stylesheet" href="{% static 'css/page-sections-import.css' %}?v=9">
+<link rel="stylesheet" href="{% static 'css/page-sections-import.css' %}?v=10">
 {% endblock %}
 
 {% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}استيراد الشعب{% else %}Sections Import{% endif %}{% endblock %}
 
-{% block page_chips %}
-  <span class="ph-chip ph-chip-gray">{% if LANGUAGE_CODE == 'ar' %}معاينة قبل الإدخال{% else %}Preview before insert{% endif %}</span>
-{% endblock %}
-
-{% block page_intro %}
-  <h2>{% if LANGUAGE_CODE == 'ar' %}تحديث لقطة الشعب الحالية{% else %}Update the current section snapshot{% endif %}</h2>
-  <div class="panel-sub">{% if LANGUAGE_CODE == 'ar' %}حمّل صفحة شعب الكلية من البوابة أو ملف Oracle، ثم راجع أثر الدمج قبل التأكيد.{% else %}Upload the college's sections page from the portal, or an Oracle file, then review the merge impact before confirming.{% endif %}</div>
-{% endblock %}
+{% block content_fill %} data-fill="viewport"{% endblock %}
 
 {% block content %}
-<div class="sections-import-page">
-  <section class="si-panel si-workflow-panel" aria-labelledby="siWorkflowTitle">
-    <div class="si-section-heading">
-      <div>
-        <p class="si-eyebrow">{% if LANGUAGE_CODE == 'ar' %}عملية آمنة من ثلاث خطوات{% else %}Safe three-step workflow{% endif %}</p>
-        <h2 id="siWorkflowTitle">{% if LANGUAGE_CODE == 'ar' %}الملف ← البرامج ← المعاينة{% else %}File → programmes → preview{% endif %}</h2>
-      </div>
-      <ol class="si-steps" aria-label="{% if LANGUAGE_CODE == 'ar' %}خطوات الاستيراد{% else %}Import steps{% endif %}">
-        <li><span>1</span>{% if LANGUAGE_CODE == 'ar' %}الملف{% else %}File{% endif %}</li>
-        <li><span>2</span>{% if LANGUAGE_CODE == 'ar' %}البرامج{% else %}Programmes{% endif %}</li>
-        <li><span>3</span>{% if LANGUAGE_CODE == 'ar' %}التأكيد{% else %}Confirm{% endif %}</li>
-      </ol>
-    </div>
-
-    <div class="si-input-grid">
-      <div class="si-input-block">
-        <label class="si-input-label" for="oracleFile">{% if LANGUAGE_CODE == 'ar' %}1. صفحة شعب الكلية أو ملف Oracle{% else %}1. The college's sections page, or an Oracle file{% endif %}</label>
-        <div class="si-dropzone" id="siDropzone" role="button" tabindex="0" aria-describedby="oracleFileHint oracleFileName">
-          <span class="si-dropzone-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-          </span>
-          <span class="si-dropzone-copy">
-            <strong>{% if LANGUAGE_CODE == 'ar' %}أسقط الملف هنا أو اختره من الجهاز{% else %}Drop the file here or browse your device{% endif %}</strong>
-            <small id="oracleFileHint">HTML, HTM, MHTML · {% if LANGUAGE_CODE == 'ar' %}حتى 10 ميجابايت{% else %}up to 10 MB{% endif %}</small>
-          </span>
-          <span id="oracleFileName" class="si-dropzone-file">{% if LANGUAGE_CODE == 'ar' %}لم يتم اختيار ملف{% else %}No file selected{% endif %}</span>
-          <input id="oracleFile" type="file" accept=".html,.htm,.mhtml,.mht" class="visually-hidden">
+{% comment %}
+  The file at the start, what reading it would change beside it. page-sections-import.js fills
+  everything after the file: nothing is known before a preview, and nothing is written without one.
+{% endcomment %}
+<div class="work app-fill si-work">
+  <div class="si-form">
+    <div class="side-sec">
+      <div class="ux-field">
+        <span class="ux-field-label">{% if LANGUAGE_CODE == 'ar' %}الملف{% else %}File{% endif %}</span>
+        <div class="si-file" id="siDropzone">
+          {% icon "file" 18 %}
+          <input type="file" id="oracleFile" class="visually-hidden" accept=".html,.htm,.mhtml,.mht" aria-describedby="oracleFileHint">
+          <label class="si-file-pick" for="oracleFile"><bdi id="oracleFileName">{% if LANGUAGE_CODE == 'ar' %}اختر ملفًا أو أسقطه هنا{% else %}Choose a file or drop it here{% endif %}</bdi><small id="oracleFileHint">{% if LANGUAGE_CODE == 'ar' %}<bdi dir="ltr">HTML</bdi> أو <bdi dir="ltr">MHTML</bdi>، حتى 10 ميجابايت{% else %}HTML or MHTML, up to 10 MB{% endif %}</small><small id="oracleFileSize" hidden></small></label>
+          <button type="button" class="btn-circle" id="oracleFileClear" aria-label="{% if LANGUAGE_CODE == 'ar' %}إزالة الملف{% else %}Remove the file{% endif %}" hidden>{% icon "close" 16 %}</button>
         </div>
       </div>
-
-      <fieldset class="si-source-card">
-        <legend>{% if LANGUAGE_CODE == 'ar' %}تصنيف المصدر{% else %}Source classification{% endif %}</legend>
-        <label class="si-switch-row" for="dept">
-          <span>
-            <strong>{% if LANGUAGE_CODE == 'ar' %}مقررات القسم{% else %}Department courses{% endif %}</strong>
-            <small>{% if LANGUAGE_CODE == 'ar' %}يُحفظ التصنيف على كل شعبة في الملف.{% else %}The tag is stored on every section in this file.{% endif %}</small>
-          </span>
-          <input id="dept" type="checkbox" role="switch">
-        </label>
-        <label class="si-term-row" for="fileTerm">
-          <span>
-            <strong>{% if LANGUAGE_CODE == 'ar' %}فصل ملف Oracle{% else %}Term of the Oracle file{% endif %}</strong>
-            <small>{% if LANGUAGE_CODE == 'ar' %}صفحة الكلية تذكر فصلها بنفسها.{% else %}The college's page says its own term.{% endif %}</small>
-          </span>
-          <select id="fileTerm" class="form-select">
-            {% for one in file_terms %}<option value="{{ one }}"{% if one == file_term %} selected{% endif %}>{{ one }} · {% if forloop.first %}{% if LANGUAGE_CODE == 'ar' %}الجاري{% else %}running{% endif %}{% else %}{% if LANGUAGE_CODE == 'ar' %}التالي{% else %}next{% endif %}{% endif %}</option>
-            {% endfor %}
-          </select>
-        </label>
-      </fieldset>
     </div>
 
-    <fieldset class="si-program-selector" aria-describedby="programHelp programSelectionStatus">
-      <legend>{% if LANGUAGE_CODE == 'ar' %}2. البرامج (لملف Oracle فقط){% else %}2. Programmes (Oracle file only){% endif %}</legend>
-      <div class="si-program-heading">
-        <p id="programHelp" class="si-help-text">{% if LANGUAGE_CODE == 'ar' %}ملف Oracle لا يحتوي على عمود للبرنامج. كل برنامج تختاره سيُربط بكل شعبة في هذا الاستيراد؛ ويمكن للشعبة الواحدة خدمة أكثر من برنامج.{% else %}Oracle does not provide a programme column. Every selected programme will be linked to every section in this import, and one section may serve multiple programmes.{% endif %}</p>
-        <div class="si-program-actions">
-          <button id="selectAllPrograms" type="button" class="si-text-button">{% if LANGUAGE_CODE == 'ar' %}اختيار الكل{% else %}Select all{% endif %}</button>
-          <button id="clearPrograms" type="button" class="si-text-button">{% if LANGUAGE_CODE == 'ar' %}مسح الاختيار{% else %}Clear{% endif %}</button>
+    <div class="side-sec si-oracle" id="oracleOptions" role="group" aria-labelledby="oracleOptionsName">
+      <h2 class="side-h"><span id="oracleOptionsName">{% if LANGUAGE_CODE == 'ar' %}لتقرير <bdi dir="ltr">Oracle</bdi>{% else %}For an Oracle report{% endif %}</span>{% info "siOracleAbout" %}{% if LANGUAGE_CODE == 'ar' %}صفحة الكلية لا تحتاج إلى هذا: تذكر فصلها بنفسها، وبرامجها من الخطط الدراسية. أما تقرير Oracle فلا عمود فيه للبرنامج، فيُربط كل برنامج تختاره بكل شعبة في الملف، ويمكن للشعبة الواحدة أن تخدم أكثر من برنامج.{% else %}The college's page needs none of this: it says its own term, and its programs come from the study plans. An Oracle report has no column for the program, so every program you choose is linked to every section in the file. One section may serve several programs.{% endif %}{% endinfo %}</h2>
+      <label class="ux-field" for="fileTerm">
+        <span class="ux-field-label">{% if LANGUAGE_CODE == 'ar' %}الفصل{% else %}Term{% endif %}</span>
+        <select id="fileTerm" class="form-select">
+          {% for one in file_terms %}<option value="{{ one }}"{% if one == file_term %} selected{% endif %}>{% term_name one.year one.term %} ({% if forloop.first %}{% if LANGUAGE_CODE == 'ar' %}الجاري{% else %}running{% endif %}{% else %}{% if LANGUAGE_CODE == 'ar' %}التالي{% else %}next{% endif %}{% endif %})</option>
+          {% endfor %}
+        </select>
+      </label>
+      <div class="ux-field" role="group" aria-labelledby="programOptionsName">
+        <div class="si-programs-head">
+          <span class="ux-field-label" id="programOptionsName">{% if LANGUAGE_CODE == 'ar' %}البرامج، واحد على الأقل{% else %}Programs, at least one{% endif %}</span>
+          <button id="selectAllPrograms" type="button" class="btn btn-sm btn-link">{% if LANGUAGE_CODE == 'ar' %}الكل{% else %}All{% endif %}</button>
+          <button id="clearPrograms" type="button" class="btn btn-sm btn-link">{% if LANGUAGE_CODE == 'ar' %}لا شيء{% else %}None{% endif %}</button>
+        </div>
+        <div id="programOptions" class="si-programs">
+          {% for program in section_program_options %}<label class="chip-toggle"><input class="si-program-checkbox" type="checkbox" value="{{ program }}"><bdi dir="ltr">{{ program }}</bdi></label>
+          {% empty %}<p class="ux-field-error" role="alert">{% if LANGUAGE_CODE == 'ar' %}لا توجد رموز برامج في النظام. أضف متطلبات برنامج أولًا.{% else %}No program is set up. Add the requirements of a program first.{% endif %}</p>
+          {% endfor %}
         </div>
       </div>
-      <div id="programOptions" class="si-program-options">
-        {% for program in section_program_options %}
-          <label class="si-program-chip">
-            <input class="si-program-checkbox" type="checkbox" value="{{ program }}">
-            <span>{{ program }}</span>
-          </label>
-        {% empty %}
-          <div class="si-no-programs" role="alert">{% if LANGUAGE_CODE == 'ar' %}لا توجد رموز برامج في النظام. أضف متطلبات برنامج أولاً قبل الاستيراد.{% else %}No programme codes are configured. Add programme requirements before importing sections.{% endif %}</div>
-        {% endfor %}
-      </div>
-      <p id="programSelectionStatus" class="si-selection-status" aria-live="polite">{% if LANGUAGE_CODE == 'ar' %}لم يتم اختيار أي برنامج. ملف Oracle يحتاج إلى برنامج واحد على الأقل.{% else %}No programme selected. An Oracle file needs at least one.{% endif %}</p>
-    </fieldset>
-
-    <aside class="si-merge-note" role="note">
-      <span class="si-merge-icon" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
-      </span>
-      <div>
-        <strong>{% if LANGUAGE_CODE == 'ar' %}هذا الاستيراد يدمج البيانات فقط{% else %}This import is merge-only{% endif %}</strong>
-        <p>{% if LANGUAGE_CODE == 'ar' %}يُحدّث الشعب الموجودة ويضيف الجديدة، ولا يحذف لقطة الشعب الحالية. إذا أردت استبدال اللقطة كاملة، استخدم عملية «مسح الشعب الحالية» الآمنة أولاً من إدارة قاعدة البيانات.{% else %}It updates matching sections and adds new ones; it never deletes the current snapshot. To replace the snapshot, first use the guarded “Clear Current Sections” operation in Database Admin.{% endif %}</p>
-      </div>
-      <a class="si-admin-link" href="{% url 'db_admin_page' %}">{% if LANGUAGE_CODE == 'ar' %}فتح إدارة قاعدة البيانات{% else %}Open Database Admin{% endif %}<span aria-hidden="true">↗</span></a>
-    </aside>
-
-    <div class="si-action-row">
-      <button id="parseBtn" type="button" class="btn btn-primary">{% if LANGUAGE_CODE == 'ar' %}تحليل ومعاينة الأثر{% else %}Parse and preview impact{% endif %}</button>
-      <button id="insertBtn" type="button" class="btn btn-outline-danger" disabled>{% if LANGUAGE_CODE == 'ar' %}إدخال الشعب{% else %}Insert sections{% endif %}</button>
-      <button id="toggleTech" type="button" class="btn btn-outline-secondary si-tech-toggle" aria-expanded="false" aria-controls="techWrap">{% if LANGUAGE_CODE == 'ar' %}التفاصيل التقنية{% else %}Technical details{% endif %}</button>
-    </div>
-    <div id="status" role="status" aria-live="polite" class="alert alert-info si-status">{% if LANGUAGE_CODE == 'ar' %}اختر ملفًا ثم شغّل المعاينة. ملف Oracle يحتاج أيضًا إلى برنامج واحد على الأقل.{% else %}Choose a file, then run Preview. An Oracle file also needs at least one programme.{% endif %}</div>
-    <div id="techWrap" class="d-none" aria-label="{% if LANGUAGE_CODE == 'ar' %}استجابة النظام التقنية{% else %}Technical system response{% endif %}"><pre id="out" class="si-technical-output">{% if LANGUAGE_CODE == 'ar' %}لا يوجد إجراء بعد.{% else %}No action yet.{% endif %}</pre></div>
-  </section>
-
-  <section id="previewPanel" class="si-panel si-preview-panel" aria-labelledby="previewTitle">
-    <div class="si-section-heading si-preview-heading">
-      <div>
-        <p class="si-eyebrow">{% if LANGUAGE_CODE == 'ar' %}محسوبة مقابل قاعدة البيانات الحالية{% else %}Calculated against the current database{% endif %}</p>
-        <h2 id="previewTitle">{% if LANGUAGE_CODE == 'ar' %}3. أثر الاستيراد المتوقع{% else %}3. Expected import impact{% endif %}</h2>
-      </div>
-      <div id="effectivePrograms" class="si-effective-programs" aria-live="polite">{% if LANGUAGE_CODE == 'ar' %}لا توجد معاينة بعد{% else %}No preview yet{% endif %}</div>
-    </div>
-
-    <div class="si-impact-grid">
-      <article class="si-impact-card"><span>{% if LANGUAGE_CODE == 'ar' %}الشعب المتأثرة{% else %}Sections{% endif %}</span><strong id="kSections">0</strong></article>
-      <article class="si-impact-card"><span>{% if LANGUAGE_CODE == 'ar' %}اللقاءات{% else %}Meetings{% endif %}</span><strong id="kMeetings">0</strong></article>
-      <article class="si-impact-card is-positive"><span>{% if LANGUAGE_CODE == 'ar' %}شعب جديدة{% else %}New sections{% endif %}</span><strong id="kNew">0</strong></article>
-      <article class="si-impact-card"><span>{% if LANGUAGE_CODE == 'ar' %}شعب موجودة ستُحدّث{% else %}Existing sections{% endif %}</span><strong id="kExisting">0</strong></article>
-      <article class="si-impact-card"><span>{% if LANGUAGE_CODE == 'ar' %}تغييرات ارتباط البرامج{% else %}Membership changes{% endif %}</span><strong id="kMembership">0</strong></article>
-      <article class="si-impact-card is-warning"><span>{% if LANGUAGE_CODE == 'ar' %}شعب بلا برنامج بعد الدمج{% else %}Unassigned after merge{% endif %}</span><strong id="kUnassigned">0</strong></article>
-    </div>
-    <p id="impactDetails" class="si-impact-details">{% if LANGUAGE_CODE == 'ar' %}شغّل المعاينة لرؤية الشعب الجديدة والموجودة وتغييرات ارتباط البرامج.{% else %}Run Preview to see new and existing sections and programme membership changes.{% endif %}</p>
-    <details id="closedBox" class="si-names-new" hidden>
-      <summary id="closedTitle"></summary>
-      <p class="si-help-text">{% if LANGUAGE_CODE == 'ar' %}تطبعها الصفحة بلا وقت وبلا أي طالب. تعود الشعبة عندما يظهر لها في الصفحة وقت أو طالب. أوقاتها وتسجيلات طلابها هنا تبقى كما هي.{% else %}The page prints them without a time and without a student. A section comes back when the page has a time or a student for it again. Its times and its registrations here stay as they are.{% endif %}</p>
-      <ul id="closedList"></ul>
-    </details>
-    <details id="openedBox" class="si-names-new" hidden>
-      <summary id="openedTitle"></summary>
-      <ul id="openedList"></ul>
-    </details>
-  </section>
-
-  <section id="namesPanel" class="si-panel si-names-panel" aria-labelledby="namesTitle" hidden>
-    <div class="si-section-heading">
-      <div>
-        <p class="si-eyebrow">{% if LANGUAGE_CODE == 'ar' %}كل اسم يُقارن بقائمة الأشخاص{% else %}Every name is compared with the list of people{% endif %}</p>
-        <h2 id="namesTitle">{% if LANGUAGE_CODE == 'ar' %}الأساتذة في هذه الصفحة{% else %}The teachers on this page{% endif %}</h2>
-      </div>
-      <strong id="namesSummary" class="si-names-summary"></strong>
-    </div>
-    <div id="namesQuestionsBox" class="si-names-questions" hidden>
-      <p class="si-help-text">{% if LANGUAGE_CODE == 'ar' %}هذه الأسماء موجودة، لكن شيئًا لا يتطابق. اختر لكل اسم، أو اتركه لوقت لاحق.{% else %}These names are already known, but something does not fit. Choose for each, or leave it for later.{% endif %}</p>
-      <div id="namesQuestions"></div>
-    </div>
-    <details id="namesNewBox" class="si-names-new" hidden>
-      <summary id="namesNewTitle"></summary>
-      <ul id="namesNew"></ul>
-    </details>
-  </section>
-
-  <section class="si-panel si-table-panel" aria-labelledby="previewRowsTitle">
-    <div class="si-table-heading">
-      <div>
-        <h2 id="previewRowsTitle">{% if LANGUAGE_CODE == 'ar' %}صفوف المعاينة{% else %}Preview rows{% endif %}</h2>
-        <p id="rowSummary">{% if LANGUAGE_CODE == 'ar' %}لم يتم تحليل أي صف بعد.{% else %}No rows parsed yet.{% endif %}</p>
+      <div class="si-switch">
+        <label for="dept">{% if LANGUAGE_CODE == 'ar' %}مقررات القسم{% else %}Department courses{% endif %}</label>{% info "siDeptAbout" %}{% if LANGUAGE_CODE == 'ar' %}يُحفظ هذا التصنيف على كل شعبة في الملف.{% else %}The tag is stored on every section in the file.{% endif %}{% endinfo %}
+        <button type="button" id="dept" role="switch" aria-checked="false"><span class="sw"></span></button>
       </div>
     </div>
-    <div class="table-responsive">
-      <table class="table table-sm align-middle si-preview-table">
-        <thead><tr>
-          <th scope="col" class="si-filterable" data-filter="fCode">{% if LANGUAGE_CODE == 'ar' %}المقرر{% else %}Course{% endif %}<button type="button" class="si-filter-icon" id="fCodeIcon" aria-label="{% if LANGUAGE_CODE == 'ar' %}فتح تصفية المقرر{% else %}Open course filter{% endif %}" aria-expanded="false" aria-controls="fCodePop"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg></button><div class="si-filter-pop" id="fCodePop"><label for="fCode">{% if LANGUAGE_CODE == 'ar' %}تصفية حسب المقرر{% else %}Filter by course{% endif %}</label><input id="fCode" placeholder="{% if LANGUAGE_CODE == 'ar' %}مثال: CS285{% else %}e.g. CS285{% endif %}"><button type="button" class="si-filter-clear" id="fCodeClear">{% if LANGUAGE_CODE == 'ar' %}مسح{% else %}Clear{% endif %}</button></div></th>
-          <th scope="col">{% if LANGUAGE_CODE == 'ar' %}اسم المقرر{% else %}Course name{% endif %}</th>
-          <th scope="col" class="si-filterable" data-filter="fSection">{% if LANGUAGE_CODE == 'ar' %}الشعبة{% else %}Section{% endif %}<button type="button" class="si-filter-icon" id="fSectionIcon" aria-label="{% if LANGUAGE_CODE == 'ar' %}فتح تصفية الشعبة{% else %}Open section filter{% endif %}" aria-expanded="false" aria-controls="fSectionPop"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg></button><div class="si-filter-pop" id="fSectionPop"><label for="fSection">{% if LANGUAGE_CODE == 'ar' %}تصفية حسب الشعبة{% else %}Filter by section{% endif %}</label><input id="fSection" placeholder="M3"><button type="button" class="si-filter-clear" id="fSectionClear">{% if LANGUAGE_CODE == 'ar' %}مسح{% else %}Clear{% endif %}</button></div></th>
-          <th scope="col">{% if LANGUAGE_CODE == 'ar' %}البرامج الفعلية{% else %}Effective programmes{% endif %}</th>
-          <th scope="col" class="si-filterable" data-filter="fDay">{% if LANGUAGE_CODE == 'ar' %}اليوم{% else %}Day{% endif %}<button type="button" class="si-filter-icon" id="fDayIcon" aria-label="{% if LANGUAGE_CODE == 'ar' %}فتح تصفية اليوم{% else %}Open day filter{% endif %}" aria-expanded="false" aria-controls="fDayPop"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg></button><div class="si-filter-pop" id="fDayPop"><label for="fDay">{% if LANGUAGE_CODE == 'ar' %}تصفية حسب اليوم{% else %}Filter by day{% endif %}</label><input id="fDay"><button type="button" class="si-filter-clear" id="fDayClear">{% if LANGUAGE_CODE == 'ar' %}مسح{% else %}Clear{% endif %}</button></div></th>
-          <th scope="col">{% if LANGUAGE_CODE == 'ar' %}الوقت{% else %}Time{% endif %}</th>
-          <th scope="col">{% if LANGUAGE_CODE == 'ar' %}السعة{% else %}Capacity{% endif %}</th>
-          <th scope="col">{% if LANGUAGE_CODE == 'ar' %}المسجلون{% else %}Registered{% endif %}</th>
-          <th scope="col">{% if LANGUAGE_CODE == 'ar' %}القاعة{% else %}Room{% endif %}</th>
-          <th scope="col">{% if LANGUAGE_CODE == 'ar' %}المحاضر{% else %}Instructor{% endif %}</th>
-          <th scope="col">{% if LANGUAGE_CODE == 'ar' %}المصدر{% else %}Source{% endif %}</th>
+
+    <section class="side-sec" id="fileFacts" aria-labelledby="effectivePrograms" hidden>
+      <h2 class="side-h" id="effectivePrograms"></h2>
+      <dl class="facts" id="impactDetails"></dl>
+    </section>
+
+    <div class="pane-foot">
+      <button id="toggleTech" type="button" class="btn btn-link" aria-haspopup="dialog" hidden>{% if LANGUAGE_CODE == 'ar' %}التفاصيل التقنية{% else %}Technical details{% endif %}</button>
+      <button id="parseBtn" type="button" class="btn btn-primary">{% if LANGUAGE_CODE == 'ar' %}معاينة{% else %}Preview{% endif %}</button>
+    </div>
+  </div>
+
+  <section class="list-pane si-preview" id="previewPanel" aria-label="{% if LANGUAGE_CODE == 'ar' %}المعاينة{% else %}Preview{% endif %}">
+    <div class="page-note visually-hidden" id="statusNote">{% icon "check" 18 "si-done" %}{% icon "alert" 18 "si-wrong" %}<p class="page-note-words" id="status" role="status"></p></div>
+
+    <div class="si-figures" id="figures" hidden>
+      <dl class="fig-line">
+        <div><dt>{% if LANGUAGE_CODE == 'ar' %}الشعب{% else %}Sections{% endif %}</dt><dd id="kSections">0</dd></div>
+        <div><dt>{% if LANGUAGE_CODE == 'ar' %}جديدة{% else %}New{% endif %}</dt><dd id="kNew">0</dd></div>
+        <div><dt>{% if LANGUAGE_CODE == 'ar' %}موجودة{% else %}Already here{% endif %}</dt><dd id="kExisting">0</dd></div>
+        <div data-of="college_page"><dt>{% if LANGUAGE_CODE == 'ar' %}يتغير وقتها{% else %}New times{% endif %}</dt><dd id="kTimes">0</dd></div>
+        <div data-of="college_page"><dt>{% if LANGUAGE_CODE == 'ar' %}يتغير أستاذها{% else %}New teacher{% endif %}</dt><dd id="kTeachers">0</dd></div>
+        <div data-of="oracle"><dt>{% if LANGUAGE_CODE == 'ar' %}تغييرات البرامج{% else %}Program changes{% endif %}</dt><dd id="kMembership">0</dd></div>
+        <div id="unassigned" hidden><dt id="unassignedName"></dt><dd id="kUnassigned">0</dd></div>
+      </dl>
+      <label class="fb-search">{% icon "search" 16 %}<span class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}ابحث بالمقرر أو الشعبة أو اليوم أو القاعة أو الأستاذ{% else %}Find by course, section, day, room or teacher{% endif %}</span><input type="search" id="rowFind" placeholder="{% if LANGUAGE_CODE == 'ar' %}مقرر أو شعبة{% else %}Course or section{% endif %}" autocomplete="off" dir="auto"></label>
+    </div>
+
+    <div class="page-note" data-tone="warning">{% icon "alert" 18 %}<div class="page-note-words"><strong class="page-note-title">{% if LANGUAGE_CODE == 'ar' %}لا يُحذف شيء.{% else %}Nothing is deleted.{% endif %}</strong><p id="mergeOnly">{% if LANGUAGE_CODE == 'ar' %}تُحدّث الشعب الموجودة وتُضاف الجديدة. لاستبدالها كلها، امسحها أولًا.{% else %}Sections are updated and added. To replace them all, clear them first.{% endif %}</p></div><a class="btn btn-sm btn-outline-secondary" href="{% url 'db_admin_page' %}?open=section-snapshot"><span>{% if LANGUAGE_CODE == 'ar' %}مسح الشعب الحالية{% else %}Clear Current Sections{% endif %}</span>{% icon "chevron-forward" 18 %}</a></div>
+
+    <div class="tab-line" id="previewTabs" hidden>
+      <div class="ux-overflow"><div class="ux-tabs" role="tablist" aria-label="{% if LANGUAGE_CODE == 'ar' %}المعاينة{% else %}Preview{% endif %}">
+        <button type="button" role="tab" class="ux-tab active" id="tab-all" data-show="all" aria-controls="rowsBox">{% if LANGUAGE_CODE == 'ar' %}الكل{% else %}All{% endif %}<span class="ux-tab-count"></span></button>
+        <button type="button" role="tab" class="ux-tab" id="tab-new" data-show="new" aria-controls="rowsBox">{% if LANGUAGE_CODE == 'ar' %}جديدة{% else %}New{% endif %}<span class="ux-tab-count"></span></button>
+        <button type="button" role="tab" class="ux-tab" id="tab-changed" data-show="changed" aria-controls="rowsBox">{% if LANGUAGE_CODE == 'ar' %}متغيرة{% else %}Changed{% endif %}<span class="ux-tab-count"></span></button>
+        <button type="button" role="tab" class="ux-tab" id="tab-closed" data-show="closed" aria-controls="closedBox">{% if LANGUAGE_CODE == 'ar' %}مغلقة{% else %}Closed{% endif %}<span class="ux-tab-count"></span></button>
+        <button type="button" role="tab" class="ux-tab" id="tab-opened" data-show="opened" aria-controls="openedBox">{% if LANGUAGE_CODE == 'ar' %}عادت مفتوحة{% else %}Open again{% endif %}<span class="ux-tab-count"></span></button>
+        <button type="button" role="tab" class="ux-tab" id="tab-names" data-show="names" aria-controls="namesPanel">{% if LANGUAGE_CODE == 'ar' %}الأسماء{% else %}Names{% endif %}<span class="ux-tab-count"></span></button>
+      </div></div>
+    </div>
+
+    <div class="table-wrap bleed work-main" id="rowsBox" role="tabpanel" hidden>
+      <table class="table mobile-cards si-rows" role="table">
+        <thead role="rowgroup"><tr role="row">
+          <th scope="col" role="columnheader" class="si-course">{% if LANGUAGE_CODE == 'ar' %}المقرر{% else %}Course{% endif %}</th>
+          <th scope="col" role="columnheader" class="si-section">{% if LANGUAGE_CODE == 'ar' %}الشعبة{% else %}Section{% endif %}</th>
+          <th scope="col" role="columnheader" class="si-times">{% if LANGUAGE_CODE == 'ar' %}الأوقات{% else %}Times{% endif %}</th>
+          <th scope="col" role="columnheader" class="si-room">{% if LANGUAGE_CODE == 'ar' %}القاعة{% else %}Room{% endif %}</th>
+          <th scope="col" role="columnheader" class="si-seats">{% if LANGUAGE_CODE == 'ar' %}المسجلون{% else %}Registered{% endif %}</th>
+          <th scope="col" role="columnheader" class="si-teacher">{% if LANGUAGE_CODE == 'ar' %}الأستاذ{% else %}Teacher{% endif %}</th>
+          <th scope="col" role="columnheader" class="si-for">{% if LANGUAGE_CODE == 'ar' %}البرامج{% else %}Programs{% endif %}</th>
+          <th scope="col" role="columnheader" class="si-result">{% if LANGUAGE_CODE == 'ar' %}النتيجة{% else %}Result{% endif %}</th>
         </tr></thead>
-        <tbody id="tbody">
-          <tr><td colspan="11"><div class="empty-state"><span class="empty-icon" aria-hidden="true"><span class="i i-xl"><svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg></span></span><div class="empty-title">{% if LANGUAGE_CODE == 'ar' %}لا توجد بيانات بعد{% else %}No preview data yet{% endif %}</div><div class="empty-hint">{% if LANGUAGE_CODE == 'ar' %}اختر الملف والبرامج ثم شغّل المعاينة.{% else %}Choose the file and programmes, then run Preview.{% endif %}</div></div></td></tr>
-        </tbody>
+        <tbody id="tbody" role="rowgroup"></tbody>
       </table>
+      <div class="empty-state" id="noRows" hidden><p class="empty-title">{% if LANGUAGE_CODE == 'ar' %}لا توجد شعبة مطابقة{% else %}No section matches{% endif %}</p></div>
+    </div>
+
+    <section class="si-part" id="closedBox" role="tabpanel" hidden>
+      <h2 class="side-h"><span id="closedTitle"></span>{% info "siClosedAbout" %}{% if LANGUAGE_CODE == 'ar' %}تطبعها الصفحة بلا وقت وبلا أي طالب. تعود الشعبة عندما يظهر لها في الصفحة وقت أو طالب. أوقاتها وتسجيلات طلابها هنا تبقى كما هي.{% else %}The page prints them without a time and without a student. A section comes back when the page has a time or a student for it again. Its times and its registrations here stay as they are.{% endif %}{% endinfo %}</h2>
+      <ul class="rows" id="closedList" role="list"></ul>
+    </section>
+    <section class="si-part" id="openedBox" role="tabpanel" hidden>
+      <h2 class="side-h" id="openedTitle"></h2>
+      <ul class="rows" id="openedList" role="list"></ul>
+    </section>
+    <section class="si-part" id="namesPanel" role="tabpanel" hidden>
+      <p class="quiet" id="namesSummary"></p>
+      <div id="namesQuestionsBox" hidden>
+        <h2 class="side-h">{% if LANGUAGE_CODE == 'ar' %}من هذا الأستاذ؟{% else %}Who is this teacher?{% endif %}{% info "siNamesAbout" %}{% if LANGUAGE_CODE == 'ar' %}هذه الأسماء موجودة، لكن شيئًا لا يتطابق. اختر لكل اسم، أو اتركه لوقت لاحق: تبقى شعبه عندئذ بالأستاذ الذي لها.{% else %}These names are already known, but something does not fit. Choose for each, or leave it for later: its sections then keep the teacher they have.{% endif %}{% endinfo %}</h2>
+        <div id="namesQuestions"></div>
+      </div>
+      <div id="namesNewBox" hidden>
+        <h2 class="side-h" id="namesNewTitle"></h2>
+        <ul class="rows" id="namesNew" role="list"></ul>
+      </div>
+    </section>
+
+    <div class="empty-state" id="noPreview">{% icon "file" 28 %}<p class="empty-title" id="noPreviewSaid">{% if LANGUAGE_CODE == 'ar' %}لا توجد معاينة بعد{% else %}No preview yet{% endif %}</p></div>
+
+    <div class="list-foot si-foot" id="insertRow" hidden>
+      <p id="rowSummary"></p>
+      <button type="button" class="btn btn-sm btn-link" id="namesWaiting" hidden></button>
+      <button id="insertBtn" type="button" class="btn btn-primary" disabled>{% if LANGUAGE_CODE == 'ar' %}إدخال الشعب{% else %}Insert sections{% endif %}</button>
     </div>
   </section>
 </div>
+
+<dialog class="ux-dialog ux-dialog-wide ux-dialog-scroll" id="techWrap" aria-labelledby="techTitle">
+  <div class="ux-dialog-head">
+    <h2 class="ux-dialog-title" id="techTitle">{% if LANGUAGE_CODE == 'ar' %}التفاصيل التقنية{% else %}Technical details{% endif %}</h2>
+    <button type="button" class="btn-circle" data-dialog-close aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق{% else %}Close{% endif %}">{% icon "close" 16 %}</button>
+  </div>
+  <div class="ux-dialog-body" tabindex="-1"><pre class="si-answer" id="out" dir="ltr"></pre></div>
+</dialog>
 {% endblock %}
 
 {% block extra_js %}
@@ -201,5 +163,5 @@
   };
 </script>
 <script src="{% static 'js/name-question.js' %}?v=1"></script>
-<script src="{% static 'js/page-sections-import.js' %}?v=10"></script>
+<script src="{% static 'js/page-sections-import.js' %}?v=11"></script>
 {% endblock %}

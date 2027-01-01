@@ -124,7 +124,7 @@ function editor(t, { answer = body => savedAnswer(BUDGET, body), arabic = false,
   const w = dom.window, d = w.document, calls = [], saved = [];
   w.HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
   w.HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); this.dispatchEvent(new w.Event('close')); };
-  w.eval(read('static/js/timetable-course-editor.js'));
+  for (const name of ['shared-utils', 'icons', 'timetable-course-editor']) w.eval(read(`static/js/${name}.js`));
   const open = () => w.TimetableCourseEditor.open({
     scenarioId: 42, published, budget, arabic, courseKey, returnFocus, reread,
     request: async (url, opts, onError) => {
@@ -319,7 +319,7 @@ test('the keyboard is handed back to the page when the control that opened the d
     const w = dom.window, d = w.document;
     w.HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
     w.HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); this.dispatchEvent(new w.Event('close')); };
-    w.eval(read('static/js/timetable-course-editor.js'));
+    for (const name of ['shared-utils', 'icons', 'timetable-course-editor']) w.eval(read(`static/js/${name}.js`));
     let asked = 0;
     d.getElementById('opener').focus();
     w.TimetableCourseEditor.open({ scenarioId: 42, published: false, budget: BUDGET, courseKey: STAT103.course_key,
@@ -414,7 +414,7 @@ async function classic(t, { arabic = false, budget = () => BUDGET, save = body =
   const w = dom.window, d = w.document, requests = [], notices = [], errors = [];
   w.addEventListener('error', e => errors.push(e.error));
   t.after(() => assert.deepEqual(errors, []));
-  w.eval(read('static/js/shared-utils.js'));
+  for (const name of ['shared-utils', 'icons']) w.eval(read(`static/js/${name}.js`));
   w.LANGUAGE_CODE = arabic ? 'ar' : 'en';
   d.documentElement.lang = arabic ? 'ar' : 'en';
   w._injectCsrf = x => x;
@@ -456,7 +456,7 @@ async function classic(t, { arabic = false, budget = () => BUDGET, save = body =
   await wait(() => w.TW.loadedBoardId === 2 && d.querySelector('#twSectionList .tw-section-item')
     && d.querySelector('.tw-workspace').dataset.busy === 'false');
   const row = key => d.querySelector(`#twSectionList [data-focus-key="place:${key}|S1"]`) || d.querySelector(`#twSectionList [data-focus-key="place:${key}|complete"]`);
-  const facts = key => [...row(key).querySelectorAll('.meta.ux-meta')].map(meta => [...meta.children].map(span => span.textContent));
+  const facts = key => [...row(key).querySelectorAll('.meta.line-of')].map(meta => [...meta.children].map(span => span.textContent));
   const summary = () => d.getElementById('twMeetingSummary');
   const posts = () => requests.filter(item => item.url === '/ops/tw/scenarios/1/budget/meeting-pattern/').map(item => JSON.parse(item.opts.body));
   return { w, d, requests, notices, row, facts, summary, posts };
@@ -558,9 +558,9 @@ const LEFT = {
 };
 const leftWords = arabic => (arabic
   ? `عدد المقررات التي صارت تجتمع كما ضبطتها برامجها: 2. عدد الشعب الموضوعة التي ما زالت تجتمع بالطريقة السابقة: 3 (${iso('AI333 S1')}، ${iso('AI333 S2')}، ${iso('STAT103 S3')}). `
-    + `احذفها ثم شغّل «تحسين» (أو «إعادة بناء كاملة») لتوضع بلقاءاتها الأسبوعية الجديدة. مقفلة (ألغِ قفلها قبل الحذف): ${iso('AI333 S1')}. يملكها سيناريو آخر (عدّلها هناك): ${iso('AI333 S2')}.`
+    + `احذفها ثم شغّل «تحسين» (أو «إعادة بناء كاملة») لتوضع بلقاءاتها الأسبوعية الجديدة. مقفلة (ألغِ قفلها قبل الحذف): ${iso('AI333 S1')}. يملكها جدول آخر (عدّلها هناك): ${iso('AI333 S2')}.`
   : `2 courses now meet as their programmes set them. 3 placed sections still meet the old way: ${iso('AI333 S1')}, ${iso('AI333 S2')}, ${iso('STAT103 S3')}. `
-    + `Remove them and run Optimise (or Full rebuild) to place them in their new weekly meetings. Locked (unlock before removing): ${iso('AI333 S1')}. Owned by another scenario (change there): ${iso('AI333 S2')}.`);
+    + `Remove them and run Optimise (or Full rebuild) to place them in their new weekly meetings. Locked (unlock before removing): ${iso('AI333 S1')}. Owned by another timetable (change there): ${iso('AI333 S2')}.`);
 
 for (const arabic of [false, true]) test(`(${arabic ? 'ar' : 'en'}) classic: “Use programme defaults” names the placed sections its saves left meeting the old way, as a warning`, async t => {
   let budget = BUDGET;
@@ -592,7 +592,7 @@ for (const [reply, why] of [[CHANGED, 'its programmes’ default changed since t
     assert.deepEqual(h.posts(), [useDefault(AI333, ''), useDefault(STAT103, '2x100')]);
     assert.deepEqual(h.notices, [{ type: 'warning', text: `Stopped at ${iso('STAT103')}: ${why} 1 of 2 set before it. 2 placed sections still meet the old way: `
       + `${iso('AI333 S1')}, ${iso('AI333 S2')}. Remove them and run Optimise (or Full rebuild) to place them in their new weekly meetings. `
-      + `Locked (unlock before removing): ${iso('AI333 S1')}. Owned by another scenario (change there): ${iso('AI333 S2')}.` }]);
+      + `Locked (unlock before removing): ${iso('AI333 S1')}. Owned by another timetable (change there): ${iso('AI333 S2')}.` }]);
     assert.equal(h.requests.filter(item => item.url === '/ops/tw/scenarios/1/budget/').length, reads + 1, 'the list is read again');
   });
 }
@@ -699,7 +699,7 @@ async function split(t, { arabic = false, budget = () => BUDGET, save = body => 
     else body = { ok: true, candidates: [], instructors: [], summary: {} };
     return { ok: !body.httpError, status: body.httpError || 200, headers: { get: () => null }, json: async () => body };
   };
-  w.eval(read('static/js/shared-utils.js'));
+  for (const name of ['shared-utils', 'icons']) w.eval(read(`static/js/${name}.js`));
   for (const file of ['timetable-meeting-policy', 'timetable-slot-config', 'timetable-section-teacher', 'timetable-programme-mark', 'timetable-said', 'timetable-course-editor']) {
     w.eval(read(`static/js/${file}.js`));
   }

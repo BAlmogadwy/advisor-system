@@ -6,7 +6,7 @@ lane, the course all four take in Shared), the lane bar is one row at 1440px
 and 1366px, nothing scrolls the page, no text is under 11px, and the lane
 words read at 4.5:1 in English and Arabic, light and dark. The lane bar is two Tab stops
 (Group by, then the lanes toolbar, whose arrows are mirrored in Arabic) and
-keeps the keyboard through a redraw and a Re-sort. Group by Section number
+keeps the keyboard through a redraw and a Re-sort. Grouped by sections
 brings the section groups back and is kept by the browser; Programme brings
 the lanes back. Nothing is sent but reads. A card is moved with Chromium's
 own drag (a drop lands only where dragover accepts it, which synthetic
@@ -182,19 +182,22 @@ class WorkspaceLanesBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase
                     page.context.close()
         self.assertEqual(problems, {})
 
-    def test_the_lane_bar_is_two_tab_stops_and_arrows_walk_the_lanes_mirrored_in_arabic(
+    def test_the_lanes_are_one_tab_stop_and_arrows_walk_them_mirrored_in_arabic(
         self,
     ) -> None:
         for language in ("en", "ar"):
             page, sent, errors = self._load(language, "light", 1440, 790, cards=10)
             self._lanes_drawn(page)
-            # From the list's rail: Group by, the lanes toolbar, the board.
-            page.focus("#twLeft .tw-rail")
-            path = []
-            for _ in range(3):
-                page.keyboard.press("Tab")
-                path.append(page.evaluate(STOP))
-            self.assertEqual(path, ["radio:programme", "lane:", "grid"], language)
+            # How the board is grouped stands on the line of the boards: one stop.
+            page.focus("#twNewBoard")
+            page.keyboard.press("Tab")
+            self.assertEqual(page.evaluate(STOP), "radio:programme", language)
+            # Before the board, the lanes are one stop more.
+            page.focus("#twGrid .tw-card")
+            page.keyboard.press("Shift+Tab")
+            self.assertEqual(page.evaluate(STOP), "lane:", language)
+            page.keyboard.press("Tab")
+            self.assertEqual(page.evaluate(STOP), "grid", language)
             page.keyboard.press("Shift+Tab")
             self.assertEqual(page.evaluate(STOP), "lane:", language)
             forward = "ArrowLeft" if language == "ar" else "ArrowRight"
@@ -353,14 +356,14 @@ class WorkspaceLanesBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase
     def test_group_by_section_number_is_kept_and_programme_brings_the_lanes_back(self) -> None:
         page, sent, errors = self._load("en", "light", 1440, 790, cards=10)
         self._lanes_drawn(page)
-        page.locator("#twLaneBar label.ux-seg-item", has_text="Section number").click()
+        page.locator("#twGroupBy label.ux-seg-item", has_text="Sections").click()
         page.wait_for_function("document.querySelectorAll('#twGrid .tw-lane-head').length === 0")
         self.assertEqual(page.evaluate("localStorage.getItem('tw.boardGrouping')"), "section")
         page.reload()
         page.wait_for_function("document.querySelectorAll('#twGrid .tw-card').length === 10")
         self.assertEqual(page.evaluate(LANES)["heads"], [], "kept by the browser")
-        self.assertTrue(page.get_by_label("Section number").is_checked())
-        page.locator("#twLaneBar label.ux-seg-item", has_text="Programme").click()
+        self.assertTrue(page.is_checked('#twGroupBy input[value="section"]'))
+        page.locator("#twGroupBy label.ux-seg-item", has_text="Programme").click()
         self._lanes_drawn(page)
         self.assertEqual(page.evaluate(LANES)["heads"], ["AI", "AI2", "DS", "DS2", "SHARED"])
         self.assertEqual(sent, [])
@@ -454,15 +457,11 @@ class WorkspaceLanesBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase
                     """() => {
                       const box = el => el.getBoundingClientRect();
                       const chip = box(document.querySelector('#twLaneChips .tw-lane-pick'));
-                      const seg = box(document.querySelector('#twLaneBar .tw-group-by'));
-                      return { chipTop: chip.top, chipMid: chip.top + chip.height / 2,
-                               segMid: seg.top + seg.height / 2, resortTop: box(document.getElementById('twLaneResort')).top };
+                      return { chipTop: chip.top, resortTop: box(document.getElementById('twLaneResort')).top };
                     }"""
                 )
                 if abs(bar["resortTop"] - bar["chipTop"]) > 20:
                     found.append(f"Re-sort is not in the first row: {bar}")
-                if abs(bar["segMid"] - bar["chipMid"]) > 6:
-                    found.append(f"Group by is not on the first row: {bar}")
                 page.click("#twLaneChips [data-with-shared]")
                 page.wait_for_function("!document.querySelector('#twGrid .tw-card[data-overlay]')")
                 if sent or errors:

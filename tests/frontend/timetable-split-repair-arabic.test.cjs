@@ -143,7 +143,7 @@ test('while the plan is built its button waits; a refusal is said in Arabic', as
     return w.document.getElementById('twsGlobalRepairStatus').textContent;
   };
   const text = await build('Scenario not found');
-  assert.match(text, /السبب: السيناريو غير موجود$/);
+  assert.match(text, /السبب: الجدول غير موجود$/);
   assert.deepEqual(english(w, { ...dialog(w), title: text }), []);
   assert.doesNotMatch(await build(''), /السبب/);
   // Approve, apply and rollback of a plan the server refuses

@@ -48,7 +48,7 @@ CONTRAST = r"""() => {
   };
   const opacity = el => { let o = 1; for (let a = el; a; a = a.parentElement) o *= +getComputedStyle(a).opacity; return o; };
   const out = [];
-  const roots = [...document.querySelectorAll('.plb, #plbLoad, dialog[open]')];
+  const roots = [...document.querySelectorAll('.plb, .page-header, dialog[open]')];
   const seen = new Set();
   for (const root of roots) for (const el of [root, ...root.querySelectorAll('*')]) {
     if (seen.has(el) || /^(SCRIPT|STYLE|SVG|PATH|OPTION)$/i.test(el.tagName)) continue;
@@ -84,7 +84,7 @@ FALSE_AFFORDANCES = r"""() => {
     + '[role="tab"], [role="link"], [role="checkbox"], [role="radio"], [role="menuitem"], [role="switch"]';
   const found = [];
   const seen = new Set();
-  for (const root of document.querySelectorAll('.plb, #plbLoad, dialog[open]')) {
+  for (const root of document.querySelectorAll('.plb, .page-header, dialog[open]')) {
     for (const el of [root, ...root.querySelectorAll('*')]) {
       if (seen.has(el)) continue;
       seen.add(el);
@@ -210,6 +210,12 @@ class PlannerBoardAuditTests(PlannerBoardCase):
             expect(page.locator("#plbGrad")).not_to_have_attribute("data-state", "loading")
             self._settle(page, script)
             yield f"tab {index}"
+        # The rules and the term, which open over the page.
+        for opener in ("#plbRulesBox > summary", "#plbTermBtn"):
+            page.click(opener)
+            self._settle(page, script)
+            yield f"open {opener}"
+            page.keyboard.press("Escape")
         phone = page.viewport_size["width"] <= 768
         if phone:
             # one panel at a time: the available rows (their "+"), then the plan
@@ -225,6 +231,13 @@ class PlannerBoardAuditTests(PlannerBoardCase):
             expect(page.locator("#plbPop")).to_be_visible()
             self._settle(page, script)
             yield "detail AI331"
+            page.keyboard.press("Escape")
+            expect(page.locator("#plbPop")).to_be_hidden()
+        if page.locator("#plbReview").is_enabled():
+            page.click("#plbReview")
+            expect(page.locator("#plbApplyDialog")).to_be_visible()
+            self._settle(page, script)
+            yield "review"
 
     @staticmethod
     def _settle(page, script: str) -> None:
@@ -247,11 +260,9 @@ class PlannerBoardAuditTests(PlannerBoardCase):
     def _audit(
         self, language: str, script: str, *, inject: str = "", width: int = 1440
     ) -> list[str]:
-        page = self._open(_fake(), language=language, width=width)
-        if inject:
-            page.add_style_tag(content=inject)
         found: list[str] = []
-        for state in self._states(page, script):
+
+        def look(page, state: str) -> None:
             for theme in THEMES:
                 self._theme(page, theme, script)
                 result = page.evaluate(script)
@@ -263,6 +274,13 @@ class PlannerBoardAuditTests(PlannerBoardCase):
                             f"{language} {theme} {state}: {item['what']} {item['ratio']}:1"
                         )
             self._theme(page, "light", script)
+
+        look(self._open(_fake(), language=language, width=width, load=False), "no student")
+        page = self._open(_fake(), language=language, width=width)
+        if inject:
+            page.add_style_tag(content=inject)
+        for state in self._states(page, script):
+            look(page, state)
         return sorted(set(found))
 
     def test_every_chip_flag_and_label_clears_contrast_in_both_themes(self) -> None:
