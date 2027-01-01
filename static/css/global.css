@@ -913,7 +913,8 @@ html[dir="rtl"] .page-header-module { font-weight: 700; letter-spacing: 0; }
 /* A page without chips (or with only a hidden one a script fills later) must not
    keep their row's gap. */
 .page-header-chips:not(:has(> :not(.d-none, [hidden]))) { display: none; }
-.page-header-chips > .ux-info { align-self: center; margin-block: -12px; }
+.page-header-chips > .ux-info { align-self: center; margin-block: -12px; margin-inline-start: -8px; }
+@media (max-width: 768px), (pointer: coarse) { .page-header-chips > .ux-info { margin-inline-start: -20px; } }
 .page-header-right { flex: none; display: flex; align-items: center; gap: 8px; }
 .page-header-right:empty { display: none; }
 
@@ -1815,9 +1816,10 @@ html[data-sidebar-collapsed~="admin"]       .nav-grp[data-group="admin"]       >
   background:    currentColor;
   transition:    transform 0.2s var(--ease), opacity 0.2s var(--ease);
 }
-/* What waits for the staff while the menu is closed, on the button's corner. */
-.sidebar-toggle > .nav-badge { position: absolute; top: -3px; inset-inline-end: -2px; margin: 0; }
-.sidebar-toggle[aria-expanded="true"] > .nav-badge { display: none; }
+/* What waits for the staff while the menu is closed: a dot on the button's corner, as on the icon rail.
+   The button's name says how many. */
+.sidebar-toggle-dot { position: absolute; top: 5px; inset-inline-end: 7px; width: 8px; height: 8px; border-radius: 50%; background: var(--dot-warning); }
+.sidebar-toggle[aria-expanded="true"] > .sidebar-toggle-dot { display: none; }
 
 .sidebar-backdrop {
   display:    none;
@@ -2979,7 +2981,13 @@ html body .ux-dialog-head .btn.btn-icon.btn-neutral:not(:hover) { border-color: 
 }
 .ux-info-words[hidden] { display: none; }
 .ux-info-words:lang(ar) { font-size: var(--text-sm); line-height: 1.7; }
-@media (max-width: 768px), (pointer: coarse) { .ux-info { inline-size: 44px; block-size: 44px; } .ux-info-words { font-size: var(--text-sm); } }
+@media (max-width: 768px), (pointer: coarse) {
+  /* As large as a finger, and the sign in its middle stands as near to its word as on a computer. */
+  .ux-info { inline-size: 44px; block-size: 44px; }
+  .side-h > .ux-info { margin-inline-start: -14px; }
+  :is(.fig-line, .facts) dt > .ux-info { margin-inline-start: -8px; }
+  .ux-info-words { font-size: var(--text-sm); }
+}
 @media print { .ux-info, .ux-info-words { display: none; } }
 
 /* ── Job card: a long-running job, floating at the window's end edge ─
@@ -4099,7 +4107,7 @@ kbd {
 
 /* ── High contrast mode support ────────────────────────────── */
 @media (forced-colors: active) {
-  .ph-chip, .pill, .nav-badge { border: 1px solid currentColor; }
+  .ph-chip, .pill, .nav-badge, .sidebar-toggle-dot { border: 1px solid currentColor; }
   /* Its fill becomes Canvas here: a border keeps it a visible box. */
   .skip-link { border: 2px solid currentColor; }
   .sidebar { border-inline-end: 1px solid currentColor; }

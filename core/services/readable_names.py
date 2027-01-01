@@ -3,6 +3,8 @@
 The plans and the registrar have the English names in capitals: "PROBABILITY AND STATISTICS FOR
 ENGINEERS". A page writes them like its other words: "Probability and Statistics for Engineers".
 
+The registrar also stretches Arabic names, and puts spaces inside brackets: a page does neither.
+
 For the eye alone. What looks a course up, or compares two names, takes the name as it is recorded.
 
 ``course_name`` is ``courseDisplayName`` of static/js/shared-utils.js, which the pages drawn by a
@@ -32,8 +34,16 @@ _CO = re.compile(r"(?:^|[\W_])CO-$")
 _PART = re.compile(r"[A-Z]+(?:['\u2019][A-Z]+)*")
 
 
+#: Lines that stretch a word: between two Arabic letters they say nothing. At the end of a word, as in
+#: the short form for a Hijri year, the line stays.
+_STRETCHED = re.compile(r"([\u0621-\u063a\u0641-\u064a])\u0640+(?=[\u0621-\u063a\u0641-\u064a])")
+_BEFORE_A_BRACKET = re.compile(r"([\u0621-\u064a])\(")
+
+
 def _tidy(name: object) -> str:
-    return " ".join(str(name or "").split())
+    """One space between words and none inside brackets; an Arabic word is not stretched."""
+    text = _STRETCHED.sub(r"\1", " ".join(str(name or "").split()))
+    return _BEFORE_A_BRACKET.sub(r"\1 (", text.replace("( ", "(").replace(" )", ")"))
 
 
 def _in_capitals(text: str) -> bool:
@@ -42,7 +52,7 @@ def _in_capitals(text: str) -> bool:
 
 
 def person_name(name: object) -> str:
-    """``name`` in a reader's letters where it is all in capitals; any other name as it is."""
+    """``name`` in a reader's letters where it is all in capitals; any other name tidied."""
     text = _tidy(name)
     if not _in_capitals(text):
         return text
@@ -50,7 +60,7 @@ def person_name(name: object) -> str:
 
 
 def course_name(name: object) -> str:
-    """``name`` in a reader's letters where it is all in capitals; any other name as it is."""
+    """``name`` in a reader's letters where it is all in capitals; any other name tidied."""
     text = _tidy(name)
     if not _in_capitals(text):
         return text
