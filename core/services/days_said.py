@@ -25,7 +25,7 @@ MONTHS: tuple[tuple[str, str], ...] = (
     ("December", "ديسمبر"),
 )
 #: Monday first, as Python counts them.
-_WEEKDAYS = (
+WEEKDAYS: tuple[tuple[str, str], ...] = (
     ("Monday", "الاثنين"),
     ("Tuesday", "الثلاثاء"),
     ("Wednesday", "الأربعاء"),
@@ -54,7 +54,7 @@ def day(value: date | datetime | None, language: str) -> str:
 
 def weekday(value: date | datetime, language: str) -> str:
     """Sunday 3 January: a day that somebody has to keep in mind."""
-    return f"{_WEEKDAYS[as_day(value).weekday()][language == 'ar']} {day(value, language)}"
+    return f"{WEEKDAYS[as_day(value).weekday()][language == 'ar']} {day(value, language)}"
 
 
 def moment(value: datetime | None, language: str) -> str:
@@ -64,4 +64,4 @@ def moment(value: datetime | None, language: str) -> str:
     return f"{day(value, language)} {timezone.localtime(value):%H:%M}"
 
 
-__all__ = ["MONTHS", "as_day", "day", "moment", "weekday"]
+__all__ = ["MONTHS", "WEEKDAYS", "as_day", "day", "moment", "weekday"]

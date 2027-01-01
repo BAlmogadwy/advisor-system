@@ -9,6 +9,7 @@ covers the whole timetable; the student lists have their own page and their own 
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from django.contrib.auth.decorators import login_required
@@ -25,8 +26,10 @@ from core.services.access.catalogue import EXAMS_EDIT, EXAMS_ROSTERS, EXAMS_VIEW
 from core.services.access.refusals import describe, is_arabic
 from core.services.access.resolver import Access, enabled, pairs_of
 from core.services.access.targets import exam_run_area, exam_run_areas, runs_touched
+from core.services.days_said import WEEKDAYS
 from core.services.exam_department_export import (
     DepartmentExportUnavailable,
+    day_weekday,
     department_export_options,
 )
 from core.services.exam_run_schema import ExamRunDisplayPayload, load_normalised_run
@@ -37,6 +40,7 @@ from core.sidebar_context import get_sidebar_context
 
 RUNS_PER_PAGE = 15
 _OVERFLOW = "OVERFLOW"
+_IN_A_WEEK = re.compile(r"[Ww](\d+)[-\s]")
 
 
 @login_required(login_url="login")
@@ -159,7 +163,7 @@ def _exams(
             "mine": is_mine,
         }
         if whole:
-            exam["students"] = row.get("enrolled_count")
+            exam["students"] = _number(row.get("enrolled_count"))
         exams.append(exam)
     return sorted(exams, key=lambda exam: (exam["slot"], exam["code"]))
 
@@ -170,19 +174,38 @@ def _days(exams: list[dict[str, Any]], arabic: bool) -> list[dict[str, Any]]:
         days.setdefault(exam["day"], []).append(exam)
     unplaced = "دون موعد" if arabic else "No time yet"
     return [
-        {"name": unplaced if day in {"", _OVERFLOW} else day, "exams": rows}
+        {"name": unplaced if day in {"", _OVERFLOW} else _day_name(day, arabic), "exams": rows}
         for day, rows in sorted(days.items(), key=lambda item: item[0] in {"", _OVERFLOW})
     ]
+
+
+def _day_name(day: str, arabic: bool) -> str:
+    """ "W2-Sun" as the student lists say it: "Week 2, Sunday". Another name stays as it is."""
+    week, weekday = _IN_A_WEEK.match(day), day_weekday(day)
+    if weekday is None:
+        return day
+    name = WEEKDAYS[weekday][arabic]
+    if week is None:
+        return name
+    return f"الأسبوع {week[1]}، {name}" if arabic else f"Week {week[1]}, {name}"
+
+
+def _number(value: object) -> str:
+    return f"{value:,}" if isinstance(value, int) else "–"
 
 
 def _figures(result: ExamRunDisplayPayload) -> dict[str, Any]:
     held = result.get("qa")
     qa: dict[str, Any] = dict(held) if isinstance(held, dict) else {}
-    return {
+    figures = {
         "exams": len(result.get("schedule") or []),
         "students": result.get("students_count"),
         "clashes": qa.get("conflict_count"),
         "over_limit": qa.get("students_over_limit_per_day"),
+    }
+    return {
+        **{name: _number(value) for name, value in figures.items()},
+        "some": {name: bool(value) for name, value in figures.items()},
     }
 
 
