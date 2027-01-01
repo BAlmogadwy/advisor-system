@@ -413,7 +413,7 @@ body:has(#stpRoot) .back-to-top { display: none; }
   .stp-dlg .ux-dialog-head { min-height: 48px; padding: 16px 16px 4px; border-block-end: 0; }
   .stp-dlg .ux-dialog-head::before { content: ''; position: absolute; inset-block-start: 7px; inset-inline: calc(50% - 18px); block-size: 4px; border-radius: 2px; background: var(--line-strong); }
   .stp-dlg .ux-dialog-title { font-size: var(--text-lg); }
-  html body .stp-dlg .ux-dialog-head .btn.btn-icon { min-width: 44px; min-height: 44px; margin-block: -6px; }
+  .stp-dlg .ux-dialog-head .btn.btn-icon { margin-block: -6px; }
   .stp-dlg .ux-dialog-body { padding: 4px 16px 16px; }
   .stp-dlg .stp-sure:not([hidden]) { margin-inline: -16px; padding-inline: 16px; }
   .stp-dlg .ux-dialog-foot { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 2px; padding: 10px 16px calc(8px + env(safe-area-inset-bottom, 0px)); }

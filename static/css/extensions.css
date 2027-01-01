@@ -108,7 +108,6 @@ html body .ext-no { color: var(--sev-critical) !important; }
 }
 @media (max-width: 768px) {
   .ext-case { min-block-size: calc(100dvh - var(--page-head-h) - 61px - env(safe-area-inset-bottom)); }
-  html body .ext-ground > figcaption .btn.btn-sm { min-height: var(--control-h); }
   /* What can be done with the letter stands under its name. */
   .ext-ground > figcaption:has(> .ext-ask) > :first-child { flex: 1 0 100%; }
   .ext-ground > figcaption > .ext-ask { margin-inline: -10px auto; }
@@ -120,7 +119,7 @@ html body .ext-no { color: var(--sev-critical) !important; }
   /* The ticked ones are answered from wherever the list stands. */
   .ext-work .picked { position: sticky; z-index: 1; inset-block-end: 0; }
   .ext-work .picked > .btn { margin-inline-start: auto; }
-  .ext-file > .btn-circle { inline-size: 44px; block-size: 44px; margin: -6px -10px; }
+  .ext-file > .btn-circle { margin: -6px -10px; }
 }
 
 /* ── The services, a row for each department ── */
@@ -248,7 +247,6 @@ html body .ext-no { color: var(--sev-critical) !important; }
 @media (max-width: 768px) {
   .ext-line > .ext-steps { gap: 0 18px; padding-block: 4px; }
   .ext-then { inline-size: 100%; padding-block: 4px 8px; }
-  .ext-steps .btn.btn-sm, html body .ext-ways .btn.btn-sm { min-height: var(--control-h); }
   .ext-todo summary, .ext-switch { min-block-size: 44px; }
   .ext-todo a { display: inline-flex; align-items: center; min-block-size: 44px; }
   .ext-todo .ext-steps { gap: 0; }

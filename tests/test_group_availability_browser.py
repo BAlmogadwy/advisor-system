@@ -927,8 +927,10 @@ class GroupAvailabilityBrowserTests(StaticLiveServerTestCase):
           return { left: table.left, right: innerWidth - table.right, page: root.scrollWidth - root.clientWidth,
             wide: Math.min(...cells.map((box) => box.width)), high: Math.min(...cells.map((box) => box.height)), cells: cells.length };
         }"""
-        under_the_bar = """(day) => day.getBoundingClientRect().top
-          - document.querySelector('.page-header').getBoundingClientRect().bottom"""
+        # The page hears of the bar's new height a moment after it.
+        under_the_bar = """(part) => Math.abs(
+          [...document.querySelectorAll(`${part} thead th`)].pop().getBoundingClientRect().top
+          - document.querySelector('.page-header').getBoundingClientRect().bottom) <= 1.5"""
         for language in ("en", "ar"):
             for width in (375, 320):
                 page = self._page(language, width, 812)
@@ -948,10 +950,7 @@ class GroupAvailabilityBrowserTests(StaticLiveServerTestCase):
                 # The names of the days stay right under the page's bar, however high it is.
                 page.locator(".page-header").evaluate("(bar) => { bar.style.minHeight = '90px'; }")
                 page.locator(f"{DAY} tbody tr").last.evaluate(TO_THE_FOOT)
-                day = page.locator(f"{DAY} thead th").last
-                self.assertAlmostEqual(
-                    day.evaluate(under_the_bar), 0, delta=1.5, msg=f"{language} {width}px"
-                )
+                page.wait_for_function(under_the_bar, arg=DAY)
                 page.context.close()
 
     def test_the_grid_stays_a_grid_in_windows_high_contrast(self) -> None:

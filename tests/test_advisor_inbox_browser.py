@@ -39,6 +39,8 @@ LIST = "/ops/advisor-cases/"
 COMPUTER = {"width": 1440, "height": 900}
 WIDTHS = (1440, 1100, 820, 390, 360, 320)
 PHONES = (390, 360, 320)
+#: What this browser keeps of things that were begun (takeBegun, shared-utils.js).
+KEPT = "Object.keys(sessionStorage).filter((name) => name.startsWith('begun:'))"
 Kind = AdvisorEscalationEvent.Kind
 Status = AdvisorEscalation.Status
 LINK = "https://portal.example/" + "registration" * 7
@@ -277,8 +279,41 @@ class TheEscalatedCasesTests(_Browsers):
         page.reload()
         look_at(first, "The first one?")
         expect(panel.locator("#ai-reply")).to_have_value("")
-        kept = "Object.keys(sessionStorage).filter((name) => name.startsWith('list-begun'))"
-        self.assertEqual(page.evaluate(kept), [])
+        self.assertEqual(page.evaluate(KEPT), [])
+        self.assertEqual(self.trouble, [])
+
+    def test_words_begun_do_not_cover_a_colleagues_and_do_not_outlive_the_visit(self) -> None:
+        mine = {"status": Status.ASSIGNED, "assigned_adviser_id": "9001"}
+        case = self._case("The first one?", **mine)
+        page = self._page(self.people.advisor, viewport=COMPUTER)
+        self._go(page, LIST)
+        panel = page.locator("#aiSide")
+        reply, note = panel.locator("#ai-reply"), panel.locator("#ai-note")
+
+        def write() -> None:
+            reply.fill("Come on Sunday.")
+            if not panel.locator("#aiNotePart").evaluate("(fold) => fold.open"):
+                panel.locator("#aiNotePart > summary").click()
+            note.fill("Ask the registrar.")
+
+        # Somebody else saved a reply before this one was sent: theirs is what stands there.
+        write()
+        self._db(
+            lambda: AdvisorEscalation.objects.filter(pk=case.pk).update(
+                resolution_message="Saved by a colleague."
+            )
+        )
+        page.reload()
+        expect(note).to_have_value("Ask the registrar.")
+        expect(reply).to_have_value("Saved by a colleague.")
+
+        # Signing out clears them, whoever signs in here next.
+        write()
+        page.evaluate("leaveBegun('people', { somebody: { at: Date.now() } })")
+        page.locator("#accountMenu > summary").click()
+        page.locator(".s-usr-logout").click()
+        expect(page.locator("#id_username")).to_be_visible()
+        page.wait_for_function(f"{KEPT}.length === 0")
         self.assertEqual(self.trouble, [])
 
     def test_a_pressed_row_opens_beside_the_list_or_where_there_is_no_room_its_page(self) -> None:

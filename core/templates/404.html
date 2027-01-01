@@ -48,8 +48,8 @@
   <style>
     /* ── Design tokens, copied from static/css/global.css ──────────────────
        Only the ones this page reads, each with global.css's value in the same
-       scope: the light :root, Deep Navy (html[data-theme="dark"]), Arabic
-       (html[dir="rtl"]), the Arabic type scale and the touch sizes. */
+       scope: the light :root, Deep Navy (html[data-theme="dark"]), the touch
+       sizes and Arabic (html[dir="rtl"]). */
     :root {
       --card:                #ffffff;
       --surface:             #f7f8fa;
@@ -104,24 +104,22 @@
       color-scheme: dark;
     }
     html[data-theme="light"] { color-scheme: light; }
-    html[dir="rtl"] {
-      --control-lh:          1.5;
-    }
     @media (max-width: 768px), (pointer: coarse) {
       :root {
         --control-h:           44px;
         --text-body:           max(15px, 0.9375rem);
       }
     }
-    html[dir="rtl"]:not(:has(> body.tws-root)) {
+    html[dir="rtl"] {
       --text-sm:             max(15px, 0.9375rem);
       --text-md:             max(18px, 1.125rem);
       --text-xl:             max(22px, 1.375rem);
       --text-body:           max(15px, 0.9375rem);
       --control-fs:          var(--text-sm);
+      --control-lh:          1.5;
     }
     @media (max-width: 768px), (pointer: coarse) {
-      html[dir="rtl"]:not(:has(> body.tws-root)) {
+      html[dir="rtl"] {
         --text-body:           max(16px, 1rem);
       }
     }

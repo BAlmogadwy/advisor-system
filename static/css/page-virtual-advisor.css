@@ -75,5 +75,4 @@ main[data-page="virtual-advisor"] > .content-wrap { padding-block-end: 0; }
 }
 @media (max-width: 768px), (pointer: coarse) {
   .va-tool, .va-model > summary { min-block-size: var(--control-h); }
-  html body .va-panel .btn.btn-sm { min-block-size: var(--control-h); }
 }

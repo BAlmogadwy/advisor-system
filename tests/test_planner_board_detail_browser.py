@@ -411,6 +411,14 @@ class PlannerBoardDetailBrowserTests(PlannerBoardCase):
         expect(page.locator(change.format("AI342"))).to_have_count(0)  # unknown capacity
         self.assertEqual(self._tab_lines(page, "B1")[-1], "2 seats left")
         expect(page.locator("#plbTab_B1 .plb-tab-warn svg")).to_be_visible()
+        # Where the line has room, the tab says it; where it has none, its sign stands for it.
+        said = page.locator("#plbTab_B1 .plb-tab-said")
+        for width, in_words in ((2600, True), (1100, False)):
+            page.set_viewport_size({"width": width, "height": 900})
+            expect(page.locator("#plbTabs.plb-signs")).to_have_count(0 if in_words else 1)
+            self.assertEqual(said.bounding_box()["width"] > 40, in_words, width)
+            expect(page.locator("#plbTab_B1 .plb-tab-warn svg")).to_be_visible()
+        page.set_viewport_size({"width": 1440, "height": 900})
         # With another flag on the tab they share one line (B2 leaves a course out: last in the order).
         self._pick(page, "B2")
         self.assertEqual(self._tab_lines(page, "B2")[-1], "1 not scheduled · 5 seats left")

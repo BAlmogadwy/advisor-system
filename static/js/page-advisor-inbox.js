@@ -19,7 +19,7 @@
   const words = window.advisorWords(AR);
 
   // ── over the reload ──
-  const KEPT = 'advisor-inbox';
+  const KEPT = 'begun:case'; // cleared like the rest of it where somebody signs in (page-gate.js)
   let kept = {};
   try {
     kept = JSON.parse(window.sessionStorage.getItem(KEPT)) || {};

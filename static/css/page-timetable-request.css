@@ -190,7 +190,6 @@
   .page-header-right:has(> .rq-queue) { flex: none; }
   .side-sec.rq-whom > .rq-facts { grid-column-end: auto; }
   .rq-doors { grid-column: 2; margin-block-start: 6px; }
-  html body .rq-one .btn.btn-sm, html body .rq-next > .btn { min-height: var(--control-h); }
   .rq-job > .rq-row { flex-wrap: wrap; }
   .rq-ans { flex: 1 1 100%; }
   .rq-ans > .ux-seg-item { flex: 1 1 50%; min-block-size: 44px; }

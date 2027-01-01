@@ -127,12 +127,10 @@ def test_the_small_type_steps_never_go_under_their_px_floor() -> None:
 
 def test_every_micro_label_token_takes_the_arabic_floor() -> None:
     """Arabic at 11px is not legible, so `html[dir="rtl"]` lifts the micro
-    floor to 12px. It redefines `--text-micro` only -- which is correct while
+    floor to 12.5px. It redefines `--text-micro` only -- which is correct while
     `--text-2xs` is an ALIAS of it, and silently wrong the moment someone
     turns the alias back into its own literal."""
-    # Several `html[dir="rtl"]` blocks exist, so match the declaration itself
-    # rather than picking one block and hoping it is the right one.
-    assert re.search(r'html\[dir="rtl"\]\s*\{[^}]*--text-micro:\s*max\(12px,', CSS), (
+    assert re.search(r'html\[dir="rtl"\]\s*\{[^}]*--text-micro:\s*max\(12\.5px,', CSS), (
         "the Arabic micro floor is gone"
     )
     root = THEMES["light"]

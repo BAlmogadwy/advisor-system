@@ -1529,7 +1529,7 @@
         : el('span', 'plb-tab-x visually-hidden', ...facts.second),
       alike && own.length
         ? el('span', 'plb-tab-x plb-tab-diff visually-hidden', bdi(own.slice(0, 2).join(T.comma)), own.length > 2 ? ` +${own.length - 2}` : null) : null,
-      flags.length ? el('span', 'plb-tab-warn', svg(ICONS.warn, 14), el('span', 'visually-hidden', flags.join(' · '))) : null,
+      flags.length ? el('span', 'plb-tab-warn', svg(ICONS.warn, 14), el('span', 'plb-tab-said', flags.join(' · '))) : null,
       changes ? el('span', 'plb-tab-x plb-tab-chg visually-hidden', T.chgLead, ...changesNodes(changes)) : null);
     tab.title = [own.join(T.comma), ...flags].filter(Boolean).join(' · ');
     tab.type = 'button';
@@ -1581,14 +1581,19 @@
     let shown = options.filter((o, i) => i < 3 || o === open);
     drawStrip(options, shown);
     const line = $('plbTabs');
+    const over = () => line.scrollWidth > line.clientWidth + 1;
+    // What a tab warns of stands there in words where there is room for them, else as its sign.
     line.classList.remove('plb-tight');
-    while (line.scrollWidth > line.clientWidth + 1 && shown.some((o) => o !== open)) {
+    line.classList.add('plb-signs');
+    while (over() && shown.some((o) => o !== open)) {
       const last = shown.filter((o) => o !== open).pop();
       shown = shown.filter((o) => o !== last);
       drawStrip(options, shown);
     }
     // The one on screen has no room for its words in one line: a narrow phone gives it two.
-    line.classList.toggle('plb-tight', line.scrollWidth > line.clientWidth + 1);
+    line.classList.toggle('plb-tight', over());
+    line.classList.remove('plb-signs');
+    if (over()) line.classList.add('plb-signs');
   }
   function drawStrip(options, shown) {
     const tabs = $('plbTabs');

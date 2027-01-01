@@ -338,20 +338,12 @@ def test_a_state_is_a_dot_and_a_word() -> None:
 
 
 # ── Inline styles in templates and scripts ──────────────────────────────────
-# C1 changes stylesheets; an inline style is a page's own. White on a brand fill
-# must not come back anywhere (section planning's "Save" was the last, 4.11:1).
-# Text in a fill colour is left in six script lines for D6 (docs/stage3/C1.md,
-# "What C1 deliberately left"), and may only fall (the planner's importance chip
-# left the list in slice 4: it is data-tone="high|mid|low" in global.css):
-#   page-timetable-workspace.js: the instructor outcome's heading, the classic
-#   Optimise result (unresolved count, zero scores, its chip), Reserve Pressure.
+# An inline style is a page's own, in a template or written by a script. White on a
+# brand fill must not come back anywhere, nor text in a fill colour: the last six
+# lines of it went with the new look (2027-01-01). Every template and script is read,
+# the 404 and 500 pages too (their tokens: tests/test_error_pages.py).
 
 ROOT = CSS_DIR.parents[1]
-#: Split (stage 4). The 404 and 500 pages are scanned like any
-#: template: they no longer carry a palette of their own, but global.css's tokens
-#: (tests/test_error_pages.py).
-INLINE_EXCLUDED = ("split",)
-INLINE_FILL_AS_TEXT_CAP = 6
 INLINE_FILL_AS_TEXT = re.compile(
     r"(?<![\w-])color:\s*var\(--(?:teal|teal-bright|teal-pale|teal-deep|brand|success|amber"
     r"|warning|t5)\s*[,)]",
@@ -371,7 +363,7 @@ def _inline_sources() -> list[pathlib.Path]:
         *(ROOT / "telegram_gateway" / "templates").rglob("*.html"),
         *(ROOT / "static" / "js").glob("*.js"),
     ]
-    return sorted(p for p in found if not any(x in p.name for x in INLINE_EXCLUDED))
+    return sorted(found)
 
 
 def _inline_lines(pattern: re.Pattern[str], also: re.Pattern[str] | None = None) -> list[str]:
@@ -387,16 +379,16 @@ def test_the_inline_scan_reads_the_templates_and_scripts() -> None:
     names = {p.name for p in _inline_sources()}
     assert {"base.html", "section_planning.html", "page-timetable-workspace.js"} <= names
     assert {"404.html", "500.html"} <= names
-    assert "timetable_workspace_split.html" not in names
+    assert {"timetable_workspace_split.html", "page-timetable-workspace-split.js"} <= names
 
 
 def test_no_inline_style_puts_white_text_on_a_brand_fill() -> None:
     assert _inline_lines(INLINE_BRAND_FILL, INLINE_WHITE) == []
 
 
-def test_inline_text_in_a_fill_colour_only_falls() -> None:
+def test_no_inline_style_paints_text_in_a_fill_colour() -> None:
     found = _inline_lines(INLINE_FILL_AS_TEXT)
-    assert len(found) <= INLINE_FILL_AS_TEXT_CAP, (
-        "a new inline style paints text in a fill colour: use --text-brand or a --sev-* ink\n"
+    assert not found, (
+        "an inline style paints text in a fill colour: use --text-brand or a --sev-* ink\n"
         + "\n".join(found)
     )

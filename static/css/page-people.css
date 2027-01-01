@@ -161,7 +161,4 @@ html body .pp-more { display: none; }
   .pp-secret > .form-control { flex-basis: 100%; }
   .pp-secret > .btn { flex: 1; }
   .pp-tick, .pp-role-head { min-block-size: 48px; }
-  .pp-role-body .form-select.form-select-sm, .pp-last-day > .form-control.form-control-sm { min-height: var(--control-h); }
-  .pp-role .btn-circle { inline-size: 44px; block-size: 44px; }
-  html body .pp-do > .btn.btn-sm, html body .pp-found .btn.btn-sm, .pp-apart .form-select.form-select-sm { min-height: var(--control-h); }
 }

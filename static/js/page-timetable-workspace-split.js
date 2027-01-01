@@ -3926,7 +3926,7 @@ function updateAggregateMetrics() {
     const affected = Number(summary.cross_board_affected_students ?? S.crossBoardAffectedCount ?? 0);
     const pairs = Number(summary.cross_board_conflicts ?? S.crossBoardClashCount ?? 0);
     const incidences = Number(summary.cross_board_student_conflict_incidences || 0);
-    $('twsStCross').textContent = S.boards.length ? String(affected || pairs || 0) : '—';
+    $('twsStCross').textContent = S.boards.length ? overlapSaid(affected, pairs) : '—';
     $('twsStCross').classList.toggle('warn', Boolean(affected || pairs));
     const means = $('twsStCrossMeans');
     if (means) {
@@ -3937,6 +3937,17 @@ function updateAggregateMetrics() {
         : `${pairs} potential course-demand overlaps across boards; section assignment is not confirmed`;
     }
   }
+}
+
+/* The students whom two boards may ask for at one time, or the pairs of classes where none is known. */
+function overlapSaid(students, pairs) {
+  if (students) {
+    return IS_AR ? pluralAr(students, { one: 'طالب واحد', two: 'طالبان', few: '{n} طلاب', many: '{n} طالباً', other: '{n} طالب' })
+      : `${students} ${students === 1 ? 'student' : 'students'}`;
+  }
+  if (!pairs) return '0';
+  return IS_AR ? pluralAr(pairs, { one: 'لقاءان', two: '{n} من أزواج اللقاءات', few: '{n} من أزواج اللقاءات', many: '{n} من أزواج اللقاءات', other: '{n} من أزواج اللقاءات' })
+    : `${pairs} ${pairs === 1 ? 'pair' : 'pairs'} of classes`;
 }
 
 /* ── The board of each place ── */

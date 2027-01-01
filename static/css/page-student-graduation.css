@@ -122,6 +122,8 @@ html[dir="rtl"] .sgr-bar { transform: scaleX(-1); }
   .sgr-top:not([role]) > .sgr-say { grid-column: 1 / -1; padding-block-end: 6px; }
   .sgr-top:not([role]) .sgr-when, .sgr-top:not([role]) > .sgr-sure { grid-row: 2; }
   .sgr-answer > p.sgr-left { grid-area: 3 / 1 / auto / -1; text-wrap: balance; }
+  /* Without a script the word is a sentence: a line of its own, after the rest. */
+  @media (scripting: none) { .sgr-top:not([role]) > .sgr-sure { grid-area: 4 / 1 / auto / -1; margin: 6px 0 0; } }
   .sgr-terms { display: block; }
   .sgr-term { margin: 0; border-inline-start: 0; padding: 0; }
   .sgr-term:last-child { border-block-end: 0; }

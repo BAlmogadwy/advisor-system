@@ -151,6 +151,5 @@
   .fbk-cut { margin: 0; }
   .fbk-week { border-block-start: 8px solid var(--surface); }
   .fbk-week + .side-sec { border-block-start: 8px solid var(--surface); }
-  html body .fbk-moves .btn.btn-sm { min-height: var(--control-h); }
   .fbk-bulk-part { flex-basis: 100%; }
 }

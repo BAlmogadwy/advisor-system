@@ -71,7 +71,6 @@
   /* The day stands beside the student's number. */
   .ai-ago { display: none; }
   .ai-case > .work-main > .whom > .fbk-hand { grid-column: 1 / -1; }
-  html body .ai-staff > .btn.btn-sm { min-height: var(--control-h); }
 }
 /* The names of the states in one line each: more of them than there is room for scroll. */
 @media (max-width: 640px) { .tab-line.ai-line:not(.tabs-inline) .ux-tabs > .ux-tab { flex: none; white-space: nowrap; } }

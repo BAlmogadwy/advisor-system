@@ -156,8 +156,6 @@
   .ga-side > #gaBest[hidden] + #gaFlags { grid-column: 1 / -1; border: 0; }
 }
 @media (max-width: 768px) {
-  /* Here a small control is a target for a finger too. */
-  main:has(.ga-page) { --control-h-sm: var(--control-h); }
   .ga-students { display: block; border-block-end: 8px solid var(--surface); }
   .ga-go { padding-block: 0 14px; }
   .ga-people > .ga-list { columns: auto; }

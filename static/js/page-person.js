@@ -79,20 +79,12 @@
   });
 
   /* Changes that were begun on one account are put back when the page is read again because another
-     was saved: in this tab alone, for a minute, and unless the account was changed meanwhile. */
-  const BEGUN = 'people-begun';
-  let begun = {};
-  try {
-    const { at, accounts } = JSON.parse(window.sessionStorage.getItem(BEGUN)) || {};
-    window.sessionStorage.removeItem(BEGUN);
-    if (Date.now() - at < 60000) begun = accounts;
-  } catch (_error) { /* Nothing is kept in this browser. */ }
+     was saved (takeBegun, shared-utils.js), unless the account was changed meanwhile. */
+  const begun = takeBegun('people');
   window.addEventListener('pagehide', () => {
-    for (const [username, one] of opened) if (one.dirty()) begun[username] = one.changes();
-    if (!Object.keys(begun).length) return;
-    try {
-      window.sessionStorage.setItem(BEGUN, JSON.stringify({ at: Date.now(), accounts: begun }));
-    } catch (_error) { /* As above. */ }
+    const left = { ...begun };
+    for (const [username, one] of opened) if (one.dirty()) left[username] = { at: Date.now(), ...one.changes() };
+    leaveBegun('people', left);
   });
 
   // ── The account itself ──

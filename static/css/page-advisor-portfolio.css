@@ -173,7 +173,6 @@ html[dir="rtl"] .ap-state { min-inline-size: 136px; }
 .ap-acts { --control-px: 9px; display: flex; flex-wrap: wrap; gap: 6px; margin-block-start: 12px; }
 html body .ap-acts > .ux-menu-anchor > .btn.btn-icon { inline-size: var(--control-h); block-size: var(--control-h); }
 @media (max-width: 768px) {
-  .ap-sheet, .ap-picked { --control-h-sm: 44px; }
   .ap-facts dd a { display: inline-block; min-inline-size: 44px; padding-block: 13px; text-align: end; }
 }
 /* The menu keeps to the sheet, wherever its button has wrapped to. */

@@ -754,7 +754,6 @@ thead .sd-mark::before { display: none !important; }
   .fb-search.fb-search { min-block-size: calc(var(--control-h) + 2px); }
   .panel > .filter-bar .fb-search > :is(input, select) { min-inline-size: 44px; }
   .panel :is(.db-head, .list-foot, .side-sec, .dx-two) .btn { min-block-size: 44px; }
-  :is(.panel, .db-keys) .ux-dialog-head .btn-icon { min-inline-size: 44px; min-block-size: 44px; }
   #cmdResults .sbp-opt-t { white-space: normal; }
 
   /* The plans: the name of the page and the signs in one line, or under it the programme. */
