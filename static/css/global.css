@@ -2871,6 +2871,19 @@ html body .ux-dialog-head .btn.btn-icon.btn-neutral:not(:hover) { border-color: 
 .ux-field-label { padding: 0; color: var(--t2); font-size: var(--text-xs); font-weight: 500; }
 .ux-field-hint { margin: 0; color: var(--t3); font-size: var(--text-xs); }
 .ux-field-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+/* The name of a field and the information sign of it: no higher than the name alone. */
+.ux-field-named { display: flex; align-items: center; gap: 2px; }
+.ux-field-named > .ux-info { margin-block: -6px; }
+@media (max-width: 768px), (pointer: coarse) { .ux-field-named > .ux-info { margin-inline-start: -9px; } }
+/* A password, and the button that shows it. It is typed from the left, and in Arabic it begins at
+   the start of its field all the same. The fields insist on their padding, so this does too:
+   without it a long password runs under the button. */
+.ux-secret { position: relative; }
+.ux-secret > .form-control { padding-inline-end: calc(var(--control-h) + 4px) !important; }
+html[dir="rtl"] .ux-secret > .form-control { padding-inline: calc(var(--control-h) + 4px) var(--control-px-sm) !important; text-align: end; }
+.ux-secret > .btn { position: absolute; inset-block: 3px; inset-inline-end: 3px; inline-size: calc(var(--control-h) - 6px); min-height: 0; block-size: auto; padding: 0; }
+.ux-secret > .form-control::-ms-reveal, .ux-secret > .form-control::-ms-clear { display: none; }
+@media (max-width: 768px) { .ux-secret > .btn { inset-block: 0; inset-inline-end: 0; inline-size: var(--control-h); } }
 /* A dialog that edits rows needs more room than one that chooses. */
 .ux-dialog-wide { width: min(800px, calc(100vw - 32px)); }
 /* A field's error, under it, named by the field's aria-describedby. */
@@ -3104,7 +3117,8 @@ html[dir="rtl"] .table-wrap tbody tr:is(.selected, [aria-selected="true"]) > :fi
 /* Rows of two lines: `.table.case-list` in a `.list-pane`, where each row is a request, a case or a
    letter. Under what a cell says stands a `small` of less weight. `.case-ref` is the number of the
    one, and the way to its page; `.case-who` the person. Where the pane has no room for the columns a
-   row is a block, whose cells the page's own sheet places in a grid, and all of it is the way. */
+   row is a block, whose cells the page's own sheet places in a grid; where nothing opens beside
+   the list either, all of it is the way. */
 .case-list { inline-size: 100%; }
 .case-list tbody tr > * { height: 46px; padding-block: 5px; }
 .case-list tbody th { font-weight: 400; text-align: start; }
@@ -3129,7 +3143,8 @@ html[dir="rtl"] .table-wrap tbody tr:is(.selected, [aria-selected="true"]) > :fi
   html[dir="rtl"] .case-list > tbody > tr.selected { box-shadow: inset -2px 0 0 var(--teal); }
   .case-list tbody .pick { align-self: start; }
   .case-list tbody .pick > label { position: relative; z-index: 1; inline-size: 44px; block-size: 44px; margin-block: -11px; margin-inline: -13px -11px; }
-  .case-ref > a::after { content: ''; position: absolute; inset: 0; }
+  /* On a wider screen the row opens beside the list instead (list-page.js). */
+  @media (max-width: 1024px) { .case-ref > a::after { content: ''; position: absolute; inset: 0; } }
 }
 
 /* A figure stands at the end of its column, in figures of one width. */

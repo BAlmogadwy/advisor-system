@@ -98,7 +98,7 @@
     </div>
     <div class="ux-dialog-body">
       <div class="ux-field">
-        <div class="pp-label"><label class="ux-field-label" for="ppName">{% if LANGUAGE_CODE == 'ar' %}اسم الشخص{% else %}The person's name{% endif %}</label>{% info "ppNameAbout" %}{% if LANGUAGE_CODE == 'ar' %}إن كان الاسم موجودًا كمرشد أو أستاذ ارتبط الحساب به.{% else %}If the name is already here as an advisor or a teacher, the account becomes theirs.{% endif %}{% endinfo %}</div>
+        <div class="ux-field-named"><label class="ux-field-label" for="ppName">{% if LANGUAGE_CODE == 'ar' %}اسم الشخص{% else %}The person's name{% endif %}</label>{% info "ppNameAbout" %}{% if LANGUAGE_CODE == 'ar' %}إن كان الاسم موجودًا كمرشد أو أستاذ ارتبط الحساب به.{% else %}If the name is already here as an advisor or a teacher, the account becomes theirs.{% endif %}{% endinfo %}</div>
         <input id="ppName" class="form-control" type="text" maxlength="200" autocomplete="off">
       </div>
       <div id="ppNameQuestion" hidden></div>

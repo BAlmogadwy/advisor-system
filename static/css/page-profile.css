@@ -8,17 +8,6 @@
 .pf-in > p { margin: 0; color: var(--t1); line-height: 1.6; }
 .pf-in > p + p { color: var(--t2); }
 .pf-in .ux-field-hint { line-height: 1.5; }
-.pf-label { display: flex; align-items: center; gap: 2px; }
-.pf-label > .ux-info { margin-block: -6px; }
-@media (max-width: 768px), (pointer: coarse) { .pf-label > .ux-info { margin-inline-start: -9px; } }
-
-/* A password, and the button that shows it. It is typed from the left, and in Arabic it begins at
-   the start of its field all the same. The shared fields insist on their padding, so this does too:
-   without it a long password runs under the button. */
-.pf-secret { position: relative; }
-.pf-secret > .form-control { padding-inline-end: calc(var(--control-h) + 4px) !important; }
-html[dir="rtl"] .pf-secret > .form-control { padding-inline: calc(var(--control-h) + 4px) var(--control-px-sm) !important; text-align: end; }
-.pf-secret > .btn { position: absolute; inset-block: 3px; inset-inline-end: 3px; inline-size: calc(var(--control-h) - 6px); min-height: 0; block-size: auto; padding: 0; }
 
 /* How strong the new password is, at the end of its field's name: a quarter of the bar for each
    step, and a word. */
@@ -42,7 +31,6 @@ html[dir="rtl"] .pf-secret > .form-control { padding-inline: calc(var(--control-
 @media (max-width: 768px) {
   .pf-part { grid-template-columns: minmax(0, 1fr); gap: 14px; padding-block: 16px; border-block-end: 0; }
   .pf-part + .pf-part { border-block-start: 8px solid var(--surface); }
-  .pf-secret > .btn { inset-block: 0; inset-inline-end: 0; inline-size: var(--control-h); }
   .pf-message > .btn-circle { inline-size: 44px; block-size: 44px; margin: -11px -12px; }
   .pf-go > .btn { inline-size: 100%; }
 }
