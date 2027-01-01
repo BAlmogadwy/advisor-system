@@ -357,7 +357,8 @@ html body .btn.et-back { margin-inline-start: calc(-1 * var(--control-px-sm)); c
 .et-audit-note { display: flex; align-items: center; gap: 6px; color: var(--t3); font-size: var(--text-xs); }
 .et-audit-note > svg { flex: none; color: var(--t4); }
 .et-drawer-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-block-start: 8px; }
-.et-roster-reason, .et-roster-status-line { color: var(--t2); font-size: var(--text-xs); }
+.et-roster-reason, .et-roster-status-line { font-size: var(--text-xs); }
+.et-roster-reason { color: var(--t2); }
 .et-drawer-foot > :is(.et-roster-reason, .et-roster-status-line):not(:empty) { margin-block-start: 6px; }
 .et-roster-status-line { color: var(--text-brand); overflow-wrap: anywhere; }
 .et-drawer-foot > .et-roster-error { margin: 8px 0 0; }

@@ -180,7 +180,7 @@ def _days(exams: list[dict[str, Any]], arabic: bool) -> list[dict[str, Any]]:
 
 
 def _day_name(day: str, arabic: bool) -> str:
-    """ "W2-Sun" as the student lists say it: "Week 2, Sunday". Another name stays as it is."""
+    """A day as the student lists say it: W2-Sun is "Week 2, Sunday". Another name stays as it is."""
     week, weekday = _IN_A_WEEK.match(day), day_weekday(day)
     if weekday is None:
         return day
