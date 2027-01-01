@@ -218,6 +218,7 @@ def slot_declared_limits(
     overrides: Mapping[str, int],
     *,
     sides: Collection[str],
+    own_limits: bool = True,
 ) -> dict[str, dict[str, Any]]:
     """Resolved elective code -> the slots it fills and the lowest limit among them.
 
@@ -227,8 +228,8 @@ def slot_declared_limits(
     would get 50). The slot's limit is the programme's own (AI2's AI1 row for an
     AI2 student) and the side's; a what-if draft on the slot stands for it. A
     programme that has a limit for AI463 itself goes by that one, and its slot
-    says nothing more. A slot that declares nothing leaves the course to its own
-    limit or rule.
+    says nothing more (``own_limits`` False: as if no programme had one). A slot
+    that declares nothing leaves the course to its own limit or rule.
 
     THE slot rule: Section Planning and the timetable builder both apply it,
     through ``fold_slot_limits``, so the two cannot drift apart.
@@ -246,7 +247,7 @@ def slot_declared_limits(
     for prog, slot, course in named:
         entry = info.setdefault(course, {"slots": set(), "limit": None, "source": None})
         entry["slots"].add(slot)
-        if (prog, course) in declared:
+        if own_limits and (prog, course) in declared:
             continue
         if slot in overrides:
             limit, source = int(overrides[slot]), "draft"
@@ -301,6 +302,18 @@ def _get_max_section_size(
     if is_external or department not in LOCAL_DEPARTMENTS:
         return max_external
     return max_local_4cr if credit_hours >= 4 else max_local_other
+
+
+def size_by_rule(row: Mapping[str, Any]) -> int:
+    """The most students in a section of this row of a plan where no programme says it."""
+    return _get_max_section_size(
+        row["credit_hours"],
+        row["is_external"],
+        row["department"],
+        DEFAULT_MAX_LOCAL_4CR,
+        DEFAULT_MAX_LOCAL_OTHER,
+        DEFAULT_MAX_EXTERNAL,
+    )
 
 
 def slot_electives(

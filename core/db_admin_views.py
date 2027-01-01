@@ -10,9 +10,8 @@ from django.views.decorators.http import require_GET, require_POST
 from core.authz import role_required, throttle
 from core.models import ProgrammeRequirement, TermSectionProgram
 from core.services import real_sections, registration_day
-from core.services.access.catalogue import ELECTIVES_EDIT
 from core.services.access.refusals import is_arabic
-from core.services.access.resolver import access_of, enabled, pairs_of
+from core.services.access.resolver import access_of, enabled
 from core.services.audit import audit_actor, log_audit_event
 from core.services.caretaker_marks import needs_backup
 from core.services.db_admin_ops import (
@@ -35,7 +34,7 @@ from core.services.db_admin_ops import (
     preview_oracle_plan,
     run_integrity_checks,
 )
-from core.services.elective_lists import lists_to_edit
+from core.services.elective_lists import lists_to_edit, sides_to_save
 from core.services.elective_validation import (
     ElectiveListChanged,
     ElectiveMappingError,
@@ -51,9 +50,9 @@ from core.services.section_limits import (
     save_limits,
 )
 from core.services.section_programmes import normalize_section_program
-from core.services.student_helpers import is_elective_slot, normalize_code
+from core.services.student_helpers import normalize_code
 from core.services.student_sections import snapshot_class_filter
-from core.services.term_electives import SIDES, numbers
+from core.services.term_electives import numbers
 from core.services.timetable_request_copy import last_day_text
 from core.services.timetable_snapshots import SnapshotClass
 from core.sidebar_context import get_sidebar_context
@@ -866,7 +865,7 @@ def elective_mapping_list_view(request: HttpRequest) -> JsonResponse:
     ``programmes`` are all that have elective slots, each with the sides whose list this person
     may save. The one not named, or without any slot, is the first of them.
     """
-    programmes = _sides_to_save(request)
+    programmes = sides_to_save(access_of(request.user) if enabled() else None)
     programme = normalize_code(request.GET.get("programme"))
     if programme not in programmes:
         programme = next(iter(programmes), programme)
@@ -875,22 +874,3 @@ def elective_mapping_list_view(request: HttpRequest) -> JsonResponse:
     except ElectiveMappingError as exc:
         return JsonResponse(exc.as_dict(), status=400)
     return JsonResponse({"ok": True, "programmes": programmes, **lists})
-
-
-def _sides_to_save(request: HttpRequest) -> dict[str, list[str]]:
-    """The sides whose list the person may save, by programme. With the roles switched off the
-    page offers both to everybody, and the save itself refuses."""
-    plans = {
-        normalize_code(program)
-        for program, kind in ProgrammeRequirement.objects.values_list("program", "type")
-        if is_elective_slot(kind)
-    }
-    mine = access_of(request.user)
-    return {
-        plan: [
-            one
-            for one in SIDES
-            if not enabled() or mine.covers(ELECTIVES_EDIT, pairs_of([plan], one))
-        ]
-        for plan in sorted(plans)
-    }
