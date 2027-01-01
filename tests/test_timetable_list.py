@@ -151,6 +151,7 @@ def test_the_list_goes_by_term_and_a_tab_a_term_and_words_narrow_it():
     assert _names(_list({"q": "someone"})) == ["Women"]
     assert _names(_list({"q": "ai"})) == ["Before", "Last year"]
     assert _names(_list({"q": "wom cs"})) == ["Women"]
+    assert _names(_list({"term": "1447-2"})) == ["Last year"]
     narrowed = _list({"state": "published", "term": "1448-2", "q": "cs"})
     assert _names(narrowed) == ["Women"]
     # A tab keeps the term and the words, and counts what it would show.
@@ -168,13 +169,13 @@ def test_the_page_is_the_list_until_the_address_names_a_timetable():
     empty = client.get(PAGE).content.decode()
     assert 'id="twListEmpty"' in empty and 'data-tw="list"' in empty
     scenario = timetable("Mine", ["CS"])
-    page = client.get(PAGE, {"term": f"{scenario.academic_year}-{scenario.term}"})
+    TimetableScenario.objects.update(academic_year="1451", term="2")
+    page = client.get(PAGE, {"term": "1451-2"})
     html = page.content.decode()
     assert f'href="?scenario={scenario.id}"' in html
     assert 'id="twListEmpty"' not in html
     # New and the electives begin with the term that is looked at.
-    assert page.context["default_year"] == scenario.academic_year
-    assert page.context["default_term"] == scenario.term
+    assert (page.context["default_year"], page.context["default_term"]) == ("1451", "2")
     assert 'id="twListNone"' in client.get(PAGE, {"q": "nothing like it"}).content.decode()
     opened = client.get(PAGE, {"scenario": scenario.id})
     html = opened.content.decode()
