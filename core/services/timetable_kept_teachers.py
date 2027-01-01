@@ -24,8 +24,8 @@ What brings the timetables up to date:
 * ``manage.py keep_timetable_teachers``, for those that were finished before this module, or
   while an older program ran.
 
-The last two find timetables that were finished earlier, and the list may have changed since.
-What was stored for them then counts more than what the list makes of them now (``as_stored``).
+Whoever finds one that was finished earlier and not kept yet keeps what was stored for it
+(``as_stored``), not what it shows: the list may have changed since.
 
 A teacher who leaves is replaced in the timetable itself, section by section
 (``timetable_teacher_change``).
@@ -119,6 +119,12 @@ def keep(scenario: TimetableScenario, *, as_stored: bool = False) -> None:
             "pk", "course_key", "section", "instructor_id"
         )
     }
+    # Nobody has a section twice: who helps in it is not stored as its teacher too.
+    helping = set(
+        SectionInstructor.objects.filter(scenario=scenario)
+        .exclude(role=ROLE_PRIMARY)
+        .values_list("course_key", "section", "instructor_id")
+    )
     stay: list[int] = []
     gone: list[int] = []
     added: dict[tuple[str, str], SectionInstructor] = {}
@@ -135,7 +141,7 @@ def keep(scenario: TimetableScenario, *, as_stored: bool = False) -> None:
             shown = held  # not shown, but held for it until its week is whole again
         if row is not None:
             (stay if shown == held else gone).append(row)
-        if shown is not None and shown != held:
+        if shown is not None and shown != held and (*slot.row_key, shown) not in helping:
             added[slot.row_key] = SectionInstructor(
                 scenario=scenario,
                 course_key=slot.row_key[0],
@@ -219,11 +225,11 @@ def settle(*, follow: bool = True, as_stored: bool = False) -> Settled:
     return done
 
 
-def keep_due() -> None:
-    """Called by whoever is about to change what the engine picks teachers from: a timetable
-    that is finished keeps those it has.
+def keep_due() -> Settled:
+    """Called by whoever is about to change what the engine picks teachers from, or the terms: a
+    timetable that is finished keeps those it has.
 
     It saves, so a page calls it after asking for the person's right (``write_guard``), and
     it locks timetables, so never inside ``audited_transaction``: a change of a timetable
     holds its lock while it waits for the audit one."""
-    settle(follow=False, as_stored=True)
+    return settle(follow=False, as_stored=True)

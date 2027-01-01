@@ -63,12 +63,23 @@ class TeacherChangeRefused(ValueError):
 @dataclass(frozen=True)
 class Held:
     """Who has a section: a teacher of the list (an id) with the source of that choice, or
-    nobody, with the name its classes may carry all the same: a typed one, or one of the
-    registrar's who is not on our list."""
+    nobody. Then its classes may say names all the same, typed ones or those of the registrar's
+    who are not on our list: ``classes`` has each class as (day, start, name), and is empty when
+    none says any."""
 
     teacher: int | None = None
     source: str = ""
-    name: str = ""
+    classes: tuple[tuple[str, str, str], ...] = ()
+
+    @property
+    def names(self) -> list[str]:
+        """Who teaches it by its classes."""
+        said = (name.strip() for _day, _start, name in self.classes)
+        return list(dict.fromkeys(filter(None, said)))
+
+    @property
+    def name(self) -> str:
+        return " / ".join(self.names)
 
 
 @dataclass(frozen=True)
@@ -82,7 +93,7 @@ class TeacherChange:
     @property
     def changed(self) -> bool:
         one, other = self.before, self.after
-        return (one.teacher, one.name) != (other.teacher, other.name)
+        return (one.teacher, one.classes) != (other.teacher, other.classes)
 
 
 #: ``back`` is signed, so what it gives back was there: nobody writes a name of their own.
@@ -128,8 +139,12 @@ def _held(section: TermSection) -> Held:
     row = _rows(section).filter(role=ROLE_PRIMARY).values_list("instructor_id", "source").first()
     if row is not None:
         return Held(*row)
-    names = section.meetings.order_by("pk").values_list("instructor", flat=True)
-    return Held(name=next((name for name in names if name.strip()), ""))
+    now = Held(
+        classes=tuple(
+            section.meetings.order_by("pk").values_list("day", "start_time", "instructor")
+        )
+    )
+    return now if now.names else Held()
 
 
 def teacher_choices(section: TermSection) -> dict[str, Any]:
@@ -223,8 +238,9 @@ def change_teacher(
 
 def take_back(section: TermSection, back: str, *, seen: int | None) -> TeacherChange:
     """``section`` has again exactly what it had before a change (``TeacherChange.back``): the
-    teacher with the source of that choice, also one who is not active any more, or the name
-    that is nobody's on the list. ``seen`` and the lock as for :func:`change_teacher`."""
+    teacher with the source of that choice, also one who is not active any more, or the names of
+    its classes that are nobody's on the list. ``seen`` and the lock as for
+    :func:`change_teacher`."""
     try:
         was = signing.loads(back, salt=_BACK)
     except signing.BadSignature:
@@ -233,7 +249,9 @@ def take_back(section: TermSection, back: str, *, seen: int | None) -> TeacherCh
         raise TeacherChangeRefused(
             "This change cannot be undone any more.", code="INVALID_INPUT", status=400
         )
-    return _put(section, Held(**was), seen=seen, left=True)
+    classes = tuple((day, start, name) for day, start, name in was["classes"])
+    then = Held(was["teacher"], was["source"], classes)
+    return _put(section, then, seen=seen, left=True)
 
 
 def _put(
@@ -251,7 +269,8 @@ def _put(
     change = TeacherChange(now, then, back)
     if not change.changed:
         return change
-    name = then.name
+    # A class that was moved since a change has the first of the names it takes back.
+    name = next(iter(then.names), "")
     if then.teacher is not None:
         person = Instructor.objects.filter(pk=then.teacher).first()
         if person is None or not (person.is_active or left):
@@ -274,6 +293,10 @@ def _put(
             role=ROLE_PRIMARY,
             source=then.source,
         )
-    TermSectionMeeting.objects.filter(term_section=section).update(instructor=name)
+    said = {(day, start): one for day, start, one in then.classes}
+    classes = list(TermSectionMeeting.objects.filter(term_section=section))
+    for one in classes:
+        one.instructor = said.get((one.day, one.start_time), name)
+    TermSectionMeeting.objects.bulk_update(classes, ["instructor"])
     invalidate_scope(scenario.pk)
     return change

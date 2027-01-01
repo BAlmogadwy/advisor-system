@@ -86,7 +86,7 @@ def teacher_of(section: TermSection) -> tuple[str, str]:
 
 
 def choices(section: TermSection, client=None):
-    placed = SectionPlacement.objects.get(term_section=section)
+    placed = SectionPlacement.objects.filter(term_section=section).first()
     answer = (client or _admin_client()).get(f"/ops/tw/placements/{placed.pk}/teachers/")
     return answer.status_code, answer.json()
 
@@ -216,10 +216,11 @@ def test_a_section_can_wait_for_its_teacher(kept, people):
 
 
 def test_the_teacher_it_has_already_changes_nothing(kept, people):
-    rows = list(SectionInstructor.objects.values())
-    answer = change(of(kept, "S1"), people["B"], people["B"])[1]
-    assert answer["changed"] is False
-    assert (list(SectionInstructor.objects.values()), records()) == (rows, [])
+    assert change(of(kept, "S2"), None, people["B"])[0] == 200
+    before = (list(SectionInstructor.objects.values()), records())
+    for label, teacher in (("S1", people["B"]), ("S2", None)):
+        assert change(of(kept, label), teacher, teacher)[1]["changed"] is False
+    assert (list(SectionInstructor.objects.values()), records()) == before
 
 
 def test_nobody_overwrites_a_change_they_have_not_seen(kept, people):
@@ -278,6 +279,22 @@ def test_a_teacher_who_is_not_on_the_list_is_said_and_comes_back(kept, people, v
         ("Dr Visitor", None),
         (None, "Dr Visitor"),
     ]
+
+
+@pytest.mark.parametrize("moved", [False, True])
+def test_every_class_gets_its_own_name_back(kept, people, visited, moved):
+    for day, name in (("THU", "Dr Lab"), ("WED", "")):
+        place(kept.boards.get(), visited, [(day, "09:00", "10:15")], instructor_name=name)
+    assert choices(visited)[1]["name"] == "Dr Visitor / Dr Lab"
+    answer = change(visited, people["D"], None)
+    if moved:  # By somebody else meanwhile: nothing says any more whose class it was.
+        visited.meetings.filter(day="THU").update(day="MON")
+    assert take_back(visited, answer, people["D"])[0] == 200
+    assert dict(visited.meetings.values_list("day", "instructor")) == {
+        "TUE": "Dr Visitor",
+        "WED": "",
+        **({"MON": "Dr Visitor"} if moved else {"THU": "Dr Lab"}),
+    }
 
 
 def test_only_a_change_of_this_section_can_be_taken_back(kept, people):

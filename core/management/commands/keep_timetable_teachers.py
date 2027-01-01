@@ -7,8 +7,8 @@ for those that were finished before the program could do it.
 
 The list of teachers may have changed since such a timetable was finished. What was stored for
 it then stays. So the command names every section whose teacher is not the one the pages show
-now, or not the one its classes say, and does nothing until ``--apply``: look at them first. A
-teacher who is wrong there is changed afterwards in the timetable itself ("Change teacher").
+now, or whose classes say somebody else, and does nothing until ``--apply``: look at them first.
+A teacher who is wrong there is changed afterwards in the timetable itself ("Change teacher").
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ from typing import Any
 from django.core.management.base import BaseCommand
 from django.db import transaction
 
-from core.models import TermSectionMeeting, TimetableScenario
+from core.models import TermSection, TermSectionMeeting, TimetableScenario
 from core.services.section_teacher_assignment import (
     STATUS_FROZEN_UNKNOWN,
     STATUS_NO_LINKS,
@@ -50,7 +50,7 @@ class Command(BaseCommand):
                     f"{one.pk}  {one.academic_year}/{one.term}  {one.gender or '-'}  {one.status}: "
                     + ("keeps them" if kept else "follows the Instructors page again")
                 )
-                for line in _others(before.get(one.pk, {}), _teachers(one.pk)) if kept else ():
+                for line in _others(before[one.pk], _teachers(one.pk)) if kept else ():
                     self.stdout.write(f"     {line}")
             transaction.set_rollback(not options["apply"])
         if not before:
@@ -63,33 +63,44 @@ class Command(BaseCommand):
             self.stdout.write("Nothing was changed. --apply does it.")
 
 
-def _teachers(scenario_id: int) -> dict[str, tuple[str, str]]:
-    """Each section of the timetable's own: the teacher the pages show, and the one its
-    classes say."""
+def _teachers(scenario_id: int) -> dict[int, tuple[str, str, list[str]]]:
+    """Each section of the timetable's own: what it is called, the teacher the pages show, and
+    every name its classes say."""
     shown = section_teacher_display(scenario_id)
-    out: dict[str, tuple[str, str]] = {}
-    for section_id, code, label, said in (
-        TermSectionMeeting.objects.filter(term_section__scenario_id=scenario_id)
-        .order_by("term_section__course_code", "term_section__section", "pk")
-        .values_list(
-            "term_section_id", "term_section__course_code", "term_section__section", "instructor"
-        )
+    out = {}
+    for section in (
+        TermSection.objects.filter(scenario_id=scenario_id)
+        .order_by("course_key", "section")
+        .prefetch_related("meetings")
     ):
-        row = shown.get(section_id) or {"name": None, "status": STATUS_NO_LINKS}
+        said = list(dict.fromkeys(filter(None, (_name(one) for one in section.meetings.all()))))
+        row = shown.get(section.pk) or {"name": None, "status": STATUS_NO_LINKS}
         by_name = row["status"] in (STATUS_NO_LINKS, STATUS_FROZEN_UNKNOWN)
-        out.setdefault(f"{code} {label}", (row["name"] or (said if by_name else ""), said))
+        teacher = row["name"] or (said[0] if by_name and said else "")
+        # CS111 is two courses: the key has the name too.
+        out[section.pk] = (f"{section.course_key} {section.section}", teacher, said)
     return out
 
 
-def _others(before: dict[str, tuple[str, str]], after: dict[str, tuple[str, str]]) -> list[str]:
+def _name(meeting: TermSectionMeeting) -> str:
+    return str(meeting.instructor or "").strip()
+
+
+def _others(
+    before: dict[int, tuple[str, str, list[str]]], after: dict[int, tuple[str, str, list[str]]]
+) -> list[str]:
     """The sections whose teacher is not the one that was shown, or said, before."""
     lines = []
-    for section, (teacher, _said) in after.items():
-        shown, said = before.get(section, (teacher, teacher))
+    for pk, (section, teacher, _said) in after.items():
+        _section, shown, said = before[pk]
+        others = ", ".join(name for name in said if name != teacher)
         notes = [
-            f"{who} {name or 'nobody'}"
-            for who, name in (("the pages showed", shown), ("its classes said", said))
-            if name != teacher
+            note
+            for note, differs in (
+                (f"the pages showed {shown or 'nobody'}", shown != teacher),
+                (f"its classes said {others}", others),
+            )
+            if differs
         ]
         if notes:
             lines.append(f"{section}: {teacher or 'nobody'} ({', '.join(notes)})")

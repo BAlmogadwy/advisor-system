@@ -2323,7 +2323,9 @@ def tw_scenario_publish_view(request: HttpRequest, scenario_id: int) -> JsonResp
         scenario.status = "published"
         scenario.save(update_fields=["status", "updated_at"])
         if is_one_teacher_active() and scenario.teachers_kept_at is None:
-            timetable_kept_teachers.keep(scenario)
+            # A draft of a term that is over was finished already, and keeps what was stored.
+            finished = timetable_kept_teachers.is_due_as_draft(scenario)
+            timetable_kept_teachers.keep(scenario, as_stored=finished)
 
     log_audit_event(
         request,
@@ -4845,7 +4847,7 @@ def tw_section_teacher_view(request: HttpRequest) -> JsonResponse:
     except TeacherChangeRefused as refused:
         return _err(str(refused), code=refused.code, status=refused.status)
     if change.changed:
-        # Nobody of the list, but a name all the same: the record says which.
+        # Nobody of the list, but names all the same: the record says which.
         names = {"from_name": change.before.name, "to_name": change.after.name}
         log_audit_event(
             request,

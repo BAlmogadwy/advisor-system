@@ -458,12 +458,12 @@ sudo docker compose exec -T advisor-web python manage.py keep_timetable_teachers
 - **Look at the sections it lists.** The list of teachers may have changed since such a
   timetable was finished, and it followed that list until now. What was stored for it
   then stays. A section is listed when its teacher is not the one the pages show now, or
-  not the one its classes say: `CS101 S1: Dr A (the pages showed Dr B)`. Where the other
-  one is right, change that section after `--apply`, in the timetable itself.
+  when its classes say somebody else: `CS101::NAME S1: Dr A (the pages showed Dr B)`. Where
+  the other one is right, change that section after `--apply`, in the timetable itself.
 - **Its output names staff.** Send it to a file that only you can read, and delete it
   afterwards.
-- Without the command the same happens by itself right before the next change on the
-  Instructors page. Run it to see the list, and to have it behind you.
+- **Right after the release**, before anybody changes something on the Instructors page or
+  the terms: then it happens by itself, and without a list.
 - **After `import_release_seed`** there is nothing to do: that import leaves no
   timetables behind.
 

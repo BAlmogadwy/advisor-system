@@ -26,8 +26,10 @@ def load_defaults() -> dict[str, int]:
 def save_defaults(academic_year: int, term: int, current_year: int, current_term: int) -> Settled:
     """Move the two terms. The timetables of a term that is finished with this keep their
     teachers from now on: the answer says which (``timetable_kept_teachers``)."""
-    from core.services.timetable_kept_teachers import settle
+    from core.services.timetable_kept_teachers import Settled, keep_due, settle
 
+    # Those that were finished before keep what was stored for them, not what the list says now.
+    earlier = keep_due()
     with transaction.atomic():
         AcademicSettings.objects.update_or_create(
             pk=1,
@@ -38,4 +40,5 @@ def save_defaults(academic_year: int, term: int, current_year: int, current_term
                 "current_term": current_term,
             },
         )
-        return settle()
+        now = settle()
+    return Settled(sorted(earlier.kept + now.kept), now.following)
