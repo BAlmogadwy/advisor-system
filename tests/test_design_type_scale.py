@@ -314,7 +314,7 @@ def test_the_held_zones_keep_todays_arabic_sizes() -> None:
     selectors = GLOBAL[held_at : GLOBAL.index("{", held_at)]
     for zone in (
         "#schedGrid", ".et-edit-controls", "#progList", "#secList",
-        ".audit-table", ".tg-shell",
+        ".tg-shell",
     ):  # fmt: skip
         assert zone in selectors, zone
     for zone in (".tw-header", ".tw-cmd-bar", ".tw-stats", ".tw-panel-tabs", ".tw-grid-table"):

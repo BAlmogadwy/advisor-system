@@ -1,37 +1,53 @@
-/* Instructor management (core/templates/core/instructor_management.html,
- * static/js/page-instructor-management.js): the page on the design system's
- * tabs, segmented radio and dialog; a status that is only a status; a
- * deactivation that asks first; a form whose Active box and errors work. */
+/* Instructors (static/js/page-instructor-management.js) on the page its real view renders, in
+ * English and in Arabic: run through tests/test_instructor_management_frontend.py. Only the
+ * answers of the server and the question before something is taken away are scripted.
+ *
+ * Who teaches a course is saved as it is chosen, one save after another: each list of
+ * instructors is built from what the server held after the save before it. */
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
 const { JSDOM } = require('jsdom');
-const root = path.join(__dirname, '../..');
-const read = file => fs.readFileSync(path.join(root, file), 'utf8');
-const template = read('core/templates/core/instructor_management.html');
-const tick = () => new Promise(resolve => setTimeout(resolve, 0));
-const settle = async () => { for (let i = 0; i < 6; i++) await tick(); };
 
+assert.ok(process.env.IM_TEST_HTML, 'Run through pytest tests/test_instructor_management_frontend.py');
+/* As somebody who may do everything here sees it, and as somebody who may only look. */
+const PAGES = { all: fs.readFileSync(process.env.IM_TEST_HTML, 'utf8'), looks: fs.readFileSync(process.env.IM_TEST_LOOKS_HTML, 'utf8') };
+const AR = process.env.IM_TEST_LANGUAGE === 'ar';
+const say = (en, ar) => (AR ? ar : en);
+const SCRIPTS = ['shared-utils', 'icons', 'shared-ux', 'ux-controls', 'instructor-time-rules', 'name-question', 'page-instructor-management']
+  .map(name => fs.readFileSync(path.join(__dirname, '../../static/js', `${name}.js`), 'utf8'));
+
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+const settle = async () => { for (let i = 0; i < 8; i++) await pause(0); };
+const copy = value => JSON.parse(JSON.stringify(value));
+
+const LIST = '/ops/instructors/list/';
+const COURSES_OF = '/ops/instructors/course-assignments/?';
+const SET = '/ops/instructors/course-assignments/set/';
+const CLEAR = '/ops/instructors/course-assignments/clear/';
+const BULK = '/ops/instructors/course-assignments/assign-bulk/';
+const LOAD = '/ops/instructors/load-report/';
+
+const FREE = { count: 0, state: 'any', open: { lecture: 35, lab: 25 }, total: { lecture: 35, lab: 25 } };
 const INSTRUCTORS = [
-  { id: 1, full_name: 'Dr Hala Omar', full_name_ar: 'د. هالة عمر', email: 'hala@example.edu', employee_no: 'E-1', department: 'CS', max_weekly_hours: 12, is_active: true },
-  { id: 2, full_name: 'ابراهيم فتحي', full_name_ar: 'ابراهيم فتحي', email: '', employee_no: 'None', department: '', max_weekly_hours: null, is_active: true },
-  { id: 3, full_name: 'Dr Old Name', full_name_ar: '', email: '', employee_no: '', department: '', max_weekly_hours: null, is_active: false },
+  { id: 1, full_name: 'Dr Hala Omar', full_name_ar: 'د. هالة عمر', email: 'hala@example.edu', employee_no: 'E-1', department: 'CS,CS2', max_weekly_hours: 12, is_active: true, can_manage: true, time_rules: FREE },
+  { id: 2, full_name: 'ابراهيم فتحي', full_name_ar: 'ابراهيم فتحي', email: '', employee_no: 'None', department: '', max_weekly_hours: null, is_active: true, can_manage: true, time_rules: FREE },
+  { id: 3, full_name: 'Dr Old Name', full_name_ar: '', email: '', employee_no: '', department: '', max_weekly_hours: null, is_active: false, can_manage: true, time_rules: FREE },
 ];
+const NAMES = Object.fromEntries(INSTRUCTORS.map(one => [one.id, one.full_name]));
 const COURSES = [
   { course_code: 'CS101', course_name: 'INTRODUCTION TO COMPUTER SCIENCE II', programme_term: 1, credit_hours: 3, instructor: null },
   { course_code: "X'1", course_name: 'Already Mixed Case', programme_term: 2, credit_hours: 2, instructor: { id: 1, full_name: 'Dr Hala Omar' } },
 ];
 
-async function page(t, { arabic = false, answer = () => undefined } = {}) {
-  const html = template.replace(/<script[\s\S]*?<\/script>/g, '').replace(/{%[\s\S]*?%}/g, '').replace(/{{[\s\S]*?}}/g, '');
-  const dom = new JSDOM(`<!doctype html><html lang="${arabic ? 'ar' : 'en'}" dir="${arabic ? 'rtl' : 'ltr'}"><body><main>${html}</main></body></html>`,
-    { runScripts: 'outside-only', url: 'http://localhost/instructor-management/' });
+/* `answer` gives the server's answer to a request, or undefined for the usual one. */
+async function page(t, { who = 'all', courses = COURSES, people = INSTRUCTORS, load = [], answer = () => undefined } = {}) {
+  const dom = new JSDOM(PAGES[who], { runScripts: 'outside-only', url: 'http://localhost/instructor-management/' });
   t.after(() => dom.window.close());
   const w = dom.window, d = w.document, posts = [], gets = [], notices = [], confirms = [];
-  w.eval(read('static/js/shared-utils.js'));
-  w.eval(read('static/js/ux-controls.js'));
-  w.djCsrfToken = 'x';
+  w.Element.prototype.scrollIntoView = () => {};   // a DOM without a layout has none
+  for (const script of SCRIPTS.slice(0, 4)) w.eval(script);
   w.notify = Object.fromEntries(['success', 'error', 'warning', 'info'].map(type => [type, text => notices.push({ type, text })]));
   w.dlg = { confirm: async options => { confirms.push(options); return w.confirmAnswer ?? true; } };
   w.fetch = async (url, opts = {}) => {
@@ -39,413 +55,618 @@ async function page(t, { arabic = false, answer = () => undefined } = {}) {
     if (method === 'POST') posts.push({ url, body: JSON.parse(opts.body || '{}') }); else gets.push(url);
     let body = await answer(url, opts);
     if (body === undefined) {
-      if (url.startsWith('/ops/instructors/list/')) body = { ok: true, instructors: INSTRUCTORS };
-      else if (url.startsWith('/ops/instructors/course-assignments/?')) body = { ok: true, courses: COURSES };
-      else if (url.startsWith('/ops/instructors/load-report/')) body = { ok: true, rows: [], totals: null };
+      if (url.startsWith(LIST)) {
+        const { searchParams } = new URL(url, 'http://localhost'), typed = (searchParams.get('q') || '').toLowerCase();
+        body = { ok: true, instructors: people.filter(one => one.full_name.toLowerCase().includes(typed)) };
+      } else if (url.startsWith(COURSES_OF)) body = { ok: true, courses };
+      else if (url.startsWith(LOAD)) body = { ok: true, rows: copy(load), totals: { course_count: load.length, total_credit_hours: 0 } };
       else body = { ok: true, instructor: { id: 9 } };
     }
     return { ok: !body.httpError, status: body.httpError || 200, json: async () => body };
   };
-  w.eval(read('static/js/name-question.js'));
-  w.eval(read('static/js/page-instructor-management.js'));
-  w.UXControls.wire();
-  // The page wires itself on DOMContentLoaded: the document's own, once.
-  if (d.readyState === 'loading') await new Promise(resolve => d.addEventListener('DOMContentLoaded', resolve, { once: true }));
-  else d.dispatchEvent(new w.Event('DOMContentLoaded'));
+  for (const script of SCRIPTS.slice(4)) w.eval(script);
   await settle();
-  return { w, d, posts, gets, notices, confirms, $: id => d.getElementById(id) };
+  const $ = id => d.getElementById(id);
+  return {
+    w, d, $, posts, gets, notices, confirms,
+    reads: start => gets.filter(url => url.startsWith(start)),
+    shown: table => [...$(table).tBodies[0].rows].filter(row => !row.hidden),
+    row: code => [...$('caTable').tBodies[0].rows].find(row => row.dataset.course === code),
+    press: async node => { node.click(); await settle(); },
+    type: async (field, value, event = 'input') => { field.value = value; field.dispatchEvent(new w.Event(event, { bubbles: true })); await settle(); },
+    tick: async (box, on = true) => { box.checked = on; box.dispatchEvent(new w.Event('change', { bubbles: true })); await settle(); },
+    choose: async program => { $('caProgram').value = program; $('caProgram').dispatchEvent(new w.Event('change', { bubbles: true })); await settle(); },
+    key: (node, name) => node.dispatchEvent(new w.KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true })),
+  };
 }
-
-test('course names in capitals read in title case; Roman numerals, acronyms and mixed-case names stay', async t => {
-  const h = await page(t);
-  const name = h.w.imCourseName;
-  assert.equal(name('INTRODUCTION TO COMPUTER SCIENCE II'), 'Introduction to Computer Science II');
-  assert.equal(name('ISLAMIC STUDIES: BELIEF AND WORSHIP'), 'Islamic Studies: Belief and Worship');
-  assert.equal(name('FUNDAMENTALS OF AI AND IOT'), 'Fundamentals of AI and IOT');
-  assert.equal(name('THE ART OF DATA'), 'The Art of Data', 'a first joining word is capitalised');
-  assert.equal(name('Already Mixed Case'), 'Already Mixed Case');
-  assert.equal(name('مقدمة في الحوسبة'), 'مقدمة في الحوسبة');
-});
-
-test('the page count is the active instructors, read once whichever tab is open', async t => {
-  const h = await page(t);
-  assert.equal(h.$('imInstructorCount').textContent, '2 active instructors');
-  assert.equal(h.gets.filter(url => url.startsWith('/ops/instructors/list/')).length, 1);
-  assert.ok(h.gets.includes('/ops/instructors/list/?include_inactive=1'), 'every instructor is read; the page filters');
-  const ar = await page(t, { arabic: true });
-  assert.equal(ar.$('imInstructorCount').textContent, 'عضوان نشطان');
-});
-
-test('the tabs are the global tabs: one pane shows, the roster is read once and Refresh reads it again', async t => {
-  const h = await page(t);
-  assert.deepEqual([...h.d.querySelectorAll('.im-pane')].map(p => p.hidden), [false, true, true]);
-  h.$('imTabBtnRoster').click();
+const words = node => node.textContent.replace(/\s+/g, ' ').trim();
+const people = h => h.shown('imInstructorTable').map(row => row.querySelector('.im-name').textContent);
+const options = h => [...h.d.querySelectorAll('#caPopResults .ca-pop-opt')];
+/* Looks for somebody in the open search; what is typed there waits a moment before it is sent. */
+async function find(h, typed) {
+  await h.type(h.$('caPopSearch'), typed);
+  await pause(350);
   await settle();
-  assert.deepEqual([...h.d.querySelectorAll('.im-pane')].map(p => p.hidden), [true, false, true]);
+}
+const pick = (h, id) => h.press(options(h).find(one => one.dataset.id === String(id)));
+
+// ── The three lists ──
+test('the tabs are the shared ones: one list shows, the roster is read once and Refresh reads it again', async t => {
+  const h = await page(t), panes = () => ['imTabAssignments', 'imTabRoster', 'imTabReport'].map(id => h.$(id).hidden);
+  assert.deepEqual(panes(), [false, true, true]);
+  await h.press(h.$('imTabBtnRoster'));
+  assert.deepEqual(panes(), [true, false, true]);
   assert.equal(h.$('imTabBtnRoster').getAttribute('aria-selected'), 'true');
-  assert.equal(h.gets.filter(url => url.startsWith('/ops/instructors/list/')).length, 1, 'no second read for the tab');
-  h.$('imRefresh').click();
-  await settle();
-  assert.equal(h.gets.filter(url => url.startsWith('/ops/instructors/list/')).length, 2);
+  assert.equal(h.reads(LIST).length, 1, 'no second read for the tab');
+  await h.press(h.$('imRefresh'));
+  assert.equal(h.reads(LIST).length, 2);
 });
 
-test('the roster: the second name only when it differs, empty fields as a dash, a status that is not a button', async t => {
+test('the roster is counted by its active people, and everybody is read once', async t => {
   const h = await page(t);
-  h.$('imTabBtnRoster').click();
-  await settle();
-  const rows = [...h.d.querySelectorAll('#imInstructorTable tbody tr')];
-  assert.equal(rows.length, 2, 'inactive hidden by default');
+  assert.equal(h.$('imInstructorCount').textContent, '2');
+  assert.deepEqual(h.reads(LIST), ['/ops/instructors/list/?include_inactive=1']);
+  assert.equal(h.$('caCount').textContent, '2', 'and the courses of the program that is open');
+});
+
+test('what belongs to another list is away with it, its search too', async t => {
+  const h = await page(t), seen = () => ['caSearch', 'caProgram', 'imInstructorSearch', 'imIncludeInactive'].map(id => !h.$(id).closest('[hidden]'));
+  assert.deepEqual(seen(), [true, true, false, false]);
+  await h.press(h.$('imTabBtnRoster'));
+  assert.deepEqual(seen(), [false, false, true, true]);
+  await h.press(h.$('imTabBtnReport'));
+  assert.deepEqual(seen(), [false, false, true, false]);
+});
+
+test('"/" goes to the search of the list that is shown, and not while somebody writes', async t => {
+  const h = await page(t);
+  h.key(h.d.body, '/');
+  assert.equal(h.d.activeElement, h.$('caSearch'));
+  await h.press(h.$('imTabBtnRoster'));
+  h.$('imTabBtnRoster').focus();
+  h.key(h.$('imTabBtnRoster'), '/');
+  assert.equal(h.d.activeElement, h.$('imInstructorSearch'));
+  const press = new h.w.KeyboardEvent('keydown', { key: '/', bubbles: true, cancelable: true });
+  h.$('imInstructorSearch').dispatchEvent(press);
+  assert.equal(press.defaultPrevented, false, 'a slash can be typed');
+});
+
+test('a list that could not be read says so, and can be read again', async t => {
+  let down = true;
+  const h = await page(t, { answer: () => (down ? { httpError: 500, ok: false } : undefined) });
+  const place = pane => h.$(pane).querySelector('.empty-state');
+  const lists = [['imTabBtnAssignments', 'imTabAssignments', say('The courses could not be loaded', 'تعذّر تحميل المقررات')],
+    ['imTabBtnRoster', 'imTabRoster', say('The roster could not be loaded', 'تعذّر تحميل قائمة هيئة التدريس')],
+    ['imTabBtnReport', 'imTabReport', say('The teaching load could not be read', 'تعذّر تحميل العبء التدريسي')]];
+  for (const [tab, pane, said] of lists) {
+    await h.press(h.$(tab));
+    assert.equal(place(pane).hidden, false);
+    assert.equal(words(place(pane).querySelector('.empty-title')), said);
+    assert.equal(h.$(pane).querySelector('.table-wrap').hidden, true, 'no head over nothing');
+  }
+  down = false;
+  for (const [tab, pane] of lists.slice(0, 2)) {
+    await h.press(h.$(tab));
+    await h.press(place(pane).querySelector('[data-im-again]'));
+    assert.equal(place(pane).hidden, true);
+    assert.equal(h.$(pane).querySelectorAll('tbody tr').length, 2);
+  }
+  await h.press(h.$('imTabBtnReport'));
+  assert.equal(words(place('imTabReport').querySelector('.empty-title')), say('Nobody has a course yet', 'لم يُسند مقرر إلى أحد بعد'));
+  assert.equal(place('imTabReport').querySelector('[data-im-again]').hidden, true, 'nothing to try again');
+});
+
+// ── The roster ──
+test('the roster: the second name only when it is another one, a stored "None" is no value, a status is no button', async t => {
+  const h = await page(t);
+  await h.press(h.$('imTabBtnRoster'));
+  const rows = h.shown('imInstructorTable');
+  assert.equal(rows.length, 2, 'the inactive ones are away at first');
   assert.equal(rows[0].querySelector('.im-name-other')?.textContent, 'د. هالة عمر');
   assert.equal(rows[1].querySelector('.im-name-other'), null, 'the same name is not repeated');
-  assert.equal(rows[1].cells[3].textContent.trim(), '—', 'a stored "None" is no value');
-  assert.equal(rows[0].querySelector('.pill-status').tagName, 'SPAN');
-  assert.equal(rows[0].querySelector('button.pill-status'), null);
-  assert.deepEqual([...rows[0].querySelectorAll('.im-row-actions button')].map(b => b.textContent.trim()), ['Edit', 'Times', 'Deactivate']);
-  h.$('imIncludeInactive').checked = true;
-  h.$('imIncludeInactive').dispatchEvent(new h.w.Event('change'));
-  assert.equal(h.d.querySelectorAll('#imInstructorTable tbody tr').length, 3, 'inactive shown without another read');
-  h.$('imInstructorSearch').value = 'hala';
-  h.$('imInstructorSearch').dispatchEvent(new h.w.Event('input'));
-  assert.equal(h.d.querySelectorAll('#imInstructorTable tbody tr').length, 1);
+  assert.equal(words(rows[0].querySelector('.im-c-dept')), 'CS, CS2');
+  assert.equal(words(rows[1].querySelector('.im-c-dept')), '—');
+  assert.deepEqual(rows.map(row => words(row.querySelector('.im-c-limit'))), ['12', '—']);
+  assert.equal(rows[0].querySelector('.im-c-name .pill-status'), null, 'everybody here is active');
+  assert.equal(words(h.$('imInactiveCount')), '1');
+  await h.tick(h.$('imIncludeInactive'));
+  assert.equal(people(h).length, 3, 'shown without another read');
+  assert.equal(h.reads(LIST).length, 1);
+  const state = h.shown('imInstructorTable')[2].querySelector('.im-c-name .pill-status');
+  assert.deepEqual([state.tagName, state.textContent], ['SPAN', say('Inactive', 'غير نشط')]);
+  for (const typed of ['hala', 'هالة', 'HALA@example', 'e-1', 'cs2']) {
+    await h.type(h.$('imInstructorSearch'), typed);
+    assert.deepEqual(people(h), ['Dr Hala Omar'], typed);
+  }
+  await h.type(h.$('imInstructorSearch'), 'nobody of this name');
+  assert.equal(words(h.$('imTabRoster').querySelector('.empty-title')), say('No instructor matches', 'لا مدرس مطابق'));
+});
+
+test('a person opens beside the list with what belongs to them, and goes away with the keyboard back on the name', async t => {
+  const h = await page(t, { load: [{ instructor_id: 1, full_name: 'Dr Hala Omar', programs: ['CS'], course_count: 2, distinct_courses: 2, total_credit_hours: 7, load_status: 'under', max_weekly_hours: 12,
+    courses: [{ program: 'CS', course_code: 'CS112', section: 'M', credit_hours: 4 }, { program: 'CS2', course_code: 'CS113', section: 'F', credit_hours: null }] }] });
+  await h.press(h.$('imTabBtnRoster'));
+  assert.equal(h.$('imSide').hidden, true);
+  const name = h.d.querySelector('[data-im-open="1"]');
+  assert.deepEqual([name.getAttribute('aria-controls'), name.getAttribute('aria-expanded')], ['imSide', 'false']);
+  await h.press(name);
+  assert.equal(h.$('imSide').hidden, false);
+  assert.equal(name.getAttribute('aria-expanded'), 'true');
+  assert.ok(name.closest('tr').classList.contains('selected'));
+  assert.equal(h.d.activeElement, h.$('imSideName'), 'pressed from the keyboard: it goes on to the panel');
+  assert.deepEqual([words(h.$('imSideName')), words(h.$('imSideOther')), words(h.$('imSideDept'))], ['Dr Hala Omar', 'د. هالة عمر', 'CS, CS2']);
+  assert.deepEqual([...h.$('imSideFacts').querySelectorAll('dd')].map(words), ['hala@example.edu', 'E-1']);
+  assert.equal(words(h.$('imSideSum')), say('7 of 12', '7 من 12'));
+  assert.deepEqual([...h.d.querySelectorAll('.im-side-courses li')].map(line => [words(line.querySelector('.cr-id')), words(line.children[1]), words(line.querySelector('.num'))]),
+    [['CS112', say('CS, men', 'CS، طلاب'), '4'], ['CS113', say('CS2, women', 'CS2، طالبات'), '—']]);
+  assert.equal(words(h.$('imSideWeek')), say('Any time', 'أي وقت'));
+  h.key(h.$('imSideName'), 'Escape');
+  await settle();
+  assert.equal(h.$('imSide').hidden, true);
+  assert.equal(h.d.activeElement, name);
+  assert.equal(h.d.querySelectorAll('.im-work tr.selected').length, 0);
+  // Somebody without a number, an address, a limit or a course.
+  await h.press(h.d.querySelector('[data-im-open="2"]'));
+  assert.equal(h.$('imSideFacts').hidden, true, 'a stored "None" is not a fact');
+  assert.equal(h.$('imSideDept').hidden, true);
+  assert.equal(words(h.$('imSideSum')), '0');
+  assert.equal(words(h.$('imSideLoad')), say('No courses', 'لا مقررات'));
+  await h.press(h.$('imTabBtnReport'));
+  assert.equal(h.$('imSide').hidden, true, 'another list, and nobody is open');
 });
 
 test('deactivating asks first and sends nothing when declined; activating does not ask', async t => {
   const h = await page(t);
-  h.$('imTabBtnRoster').click();
-  await settle();
+  await h.press(h.$('imTabBtnRoster'));
+  await h.press(h.d.querySelector('[data-im-open="1"]'));
+  assert.equal(words(h.$('imSideActive')), say('Deactivate', 'تعطيل'));
   h.w.confirmAnswer = false;
-  h.d.querySelector('[data-im-active="1"]').click();
-  await settle();
+  await h.press(h.$('imSideActive'));
   assert.equal(h.confirms.length, 1);
-  assert.match(h.confirms[0].body, /Dr Hala Omar will no longer appear when assigning courses/);
+  assert.match(h.confirms[0].body, say(/Dr Hala Omar<\/bdi> will no longer appear when courses are assigned/, /لن يظهر اسم <bdi>Dr Hala Omar<\/bdi> عند تكليف المدرسين/));
   assert.equal(h.posts.length, 0, 'declined: nothing sent');
   h.w.confirmAnswer = true;
-  h.d.querySelector('[data-im-active="1"]').click();
-  await settle();
+  await h.press(h.$('imSideActive'));
   assert.deepEqual(h.posts.at(-1), { url: '/ops/instructors/set-active/', body: { id: 1, is_active: false } });
-  h.$('imIncludeInactive').checked = true;
-  h.$('imIncludeInactive').dispatchEvent(new h.w.Event('change'));
-  h.d.querySelector('[data-im-active="3"]').click();
-  await settle();
+  await h.tick(h.$('imIncludeInactive'));
+  await h.press(h.d.querySelector('[data-im-open="3"]'));
+  assert.equal(h.$('imSideInactive').hidden, false);
+  assert.equal(words(h.$('imSideActive')), say('Activate', 'تفعيل'));
+  await h.press(h.$('imSideActive'));
   assert.equal(h.confirms.length, 2, 'activating asks nothing');
   assert.deepEqual(h.posts.at(-1).body, { id: 3, is_active: true });
 });
 
-test('the form is the design system dialog: errors inside it, the Active box sent, focus back on Add', async t => {
+test('somebody of another department is shown, and nothing of them can be changed here', async t => {
+  const course = { course_code: 'GS111', course_name: 'Arabic', instructor: { id: 8, full_name: 'Dr Other College', max_sections: null } };
+  const h = await page(t, { courses: [course], people: [...INSTRUCTORS, { id: 7, full_name: 'Dr Also Elsewhere', is_active: true, can_manage: false }] });
+  await h.press(h.d.querySelector('[data-ca-who="8"]'));
+  await h.press(h.$('caPopDetails'));
+  assert.equal(words(h.$('imSideName')), 'Dr Other College');
+  const closed = () => ['imSideEdit', 'imSideTimes', 'imSideFoot'].map(id => h.$(id).hidden);
+  assert.deepEqual(closed(), [true, true, true]);
+  await h.press(h.$('imTabBtnRoster'));
+  assert.equal(h.d.querySelector('[data-im-rules="7"]'), null);
+  await h.press(h.d.querySelector('[data-im-open="7"]'));
+  assert.deepEqual(closed(), [true, true, true]);
+});
+
+// ── One person's record ──
+const save = async h => { h.$('imInstructorForm').requestSubmit(h.$('imInstructorSave')); await settle(); await settle(); };
+/* The form of somebody, by way of the panel. */
+async function edit(h, id) {
+  await h.press(h.$('imTabBtnRoster'));
+  await h.press(h.d.querySelector(`[data-im-open="${id}"]`));
+  await h.press(h.$('imSideEdit'));
+}
+
+test('the form is the shared window: mistakes are said inside it, the Active box is sent, the keyboard goes back to Add', async t => {
   let refuse = false;
   const h = await page(t, { answer: url => (url === '/ops/instructors/create/' && refuse ? { ok: false, error: { message: 'An instructor with this name or email already exists' } } : undefined) });
-  h.$('imTabBtnRoster').click();
-  await settle();
   h.$('imCreateInstructor').focus();
-  h.$('imCreateInstructor').click();
-  await settle();
+  await h.press(h.$('imCreateInstructor'));
   const dialog = h.$('imInstructorDialog');
   assert.equal(h.w.UXControls.dialog.isOpen(dialog), true);
-  // No name: said in the dialog, nothing sent, no toast.
-  h.$('imInstructorForm').requestSubmit(h.$('imInstructorSave'));
-  await settle();
+  // No name: said in the window, nothing sent, and no message behind it.
+  await save(h);
   assert.equal(h.$('imInstructorError').hidden, false);
-  assert.equal(h.$('imInstructorError').textContent, 'Name is required');
+  assert.equal(h.$('imInstructorError').textContent, say('Name is required', 'الاسم مطلوب'));
   assert.equal(h.$('imInstructorName').getAttribute('aria-invalid'), 'true');
   assert.deepEqual([h.posts.length, h.notices.length], [0, 0]);
-  // A refusal from the server: still inside the dialog.
+  // A refusal of the server: still inside the window.
   h.$('imInstructorName').value = 'Dr New';
   h.$('imInstructorActive').checked = false;
   refuse = true;
-  h.$('imInstructorForm').requestSubmit(h.$('imInstructorSave'));
-  await settle();
+  await save(h);
   assert.equal(h.$('imInstructorError').textContent, 'An instructor with this name or email already exists');
-  assert.equal(h.notices.length, 0, 'no toast behind the dialog');
+  assert.equal(h.notices.length, 0);
   assert.equal(h.w.UXControls.dialog.isOpen(dialog), true);
-  // Saved: the Active box is sent; the dialog closes and Add has the keyboard.
   refuse = false;
-  h.$('imInstructorForm').requestSubmit(h.$('imInstructorSave'));
-  await settle();
+  await save(h);
   const sent = h.posts.at(-1);
   assert.equal(sent.url, '/ops/instructors/create/');
-  assert.equal(sent.body.is_active, false);
-  assert.equal(sent.body.full_name, 'Dr New');
+  assert.deepEqual([sent.body.is_active, sent.body.full_name], [false, 'Dr New']);
   assert.equal(h.w.UXControls.dialog.isOpen(dialog), false);
   assert.equal(h.d.activeElement, h.$('imCreateInstructor'));
-  assert.deepEqual(h.notices.map(n => n.type), ['success']);
+  assert.deepEqual(h.notices.map(one => one.type), ['success']);
 });
 
-test('assignments: the section is a radio group; codes travel escaped in data attributes; names in title case', async t => {
-  const h = await page(t);
-  h.$('caProgram').value = 'AI';
-  h.$('caProgram').dispatchEvent(new h.w.Event('change'));
-  await settle();
-  assert.ok(h.gets.includes('/ops/instructors/course-assignments/?program=AI&section=M'));
-  const female = h.d.querySelector('#caSection [data-sec="F"]');
-  female.click();
-  await settle();
-  assert.ok(h.gets.includes('/ops/instructors/course-assignments/?program=AI&section=F'));
-  assert.deepEqual([...h.d.querySelectorAll('#caSection [data-sec]')].map(b => [b.getAttribute('aria-checked'), b.tabIndex]), [['false', -1], ['true', 0]]);
-  const rows = [...h.d.querySelectorAll('#caTable tbody tr[data-course]')];
-  assert.equal(rows[0].cells[3].textContent, 'Introduction to Computer Science II');
-  // A code with a quote stays data: no inline script, and it reaches the actions as written.
-  assert.equal(h.d.querySelector('#caTable [onclick]'), null);
-  assert.equal(rows[1].dataset.course, "X'1");
-  rows[1].querySelector('[data-ca-clear]').click();
-  await settle();
-  assert.deepEqual(h.posts.at(-1), { url: '/ops/instructors/course-assignments/clear/', body: { program: 'AI', course_code: "X'1", section: 'F' } });
-  // The search also finds a course by its instructor.
-  h.$('caSearch').value = 'hala';
-  h.$('caSearch').dispatchEvent(new h.w.Event('input'));
-  assert.deepEqual([...h.d.querySelectorAll('#caTable tbody tr[data-course]')].map(r => r.style.display), ['none', '']);
-});
-
-test('the load report: a summary, the highest load first, and no badge where no limit is set', async t => {
-  const rows = [
-    { full_name: 'Light', programs: ['AI'], course_count: 1, distinct_courses: 1, total_credit_hours: 3, load_status: 'na' },
-    { full_name: 'Heavy', programs: ['CS'], course_count: 6, distinct_courses: 5, total_credit_hours: 21, load_status: 'over' },
-    { full_name: 'None yet', programs: [], course_count: 0, distinct_courses: 0, total_credit_hours: 0, load_status: 'na' },
-  ];
-  const h = await page(t, { answer: url => (url.startsWith('/ops/instructors/load-report/') ? { ok: true, rows, totals: { course_count: 7, total_credit_hours: 24 } } : undefined) });
-  h.$('imTabBtnReport').click();
-  await settle();
-  const names = [...h.d.querySelectorAll('.im-report-table tbody tr:not(.im-report-totals) strong')].map(e => e.textContent);
-  assert.deepEqual(names, ['Heavy', 'Light', 'None yet']);
-  const stats = Object.fromEntries([...h.d.querySelectorAll('.im-report-summary .ux-stat')].map(s => [s.querySelector('dt').textContent, s.querySelector('dd').textContent]));
-  assert.deepEqual(stats, { 'With a load': '2', 'Courses assigned': '7', 'Credit Hours': '24', 'Over the limit': '1', 'No weekly limit': '2' });
-  assert.equal(h.d.querySelector('.im-report-summary .ux-stat[data-tone="warning"] dt').textContent, 'Over the limit');
-  const light = [...h.d.querySelectorAll('.im-report-table tbody tr')].find(r => r.textContent.includes('Light'));
-  assert.equal(light.querySelector('.pill-status'), null);
-  assert.equal(light.cells[6].textContent.trim(), 'No weekly limit');
-});
-
-test('a name with quotes stays text: nothing it holds becomes an attribute', async t => {
-  const evil = 'Ali " autofocus onfocus="alert(1)';
-  const h = await page(t, { answer: url => (url.startsWith('/ops/instructors/list/')
-    ? { ok: true, instructors: [{ id: 7, full_name: evil, full_name_ar: '', is_active: true }] }
-    : url.startsWith('/ops/instructors/course-assignments/?')
-      ? { ok: true, courses: [{ course_code: 'C"1', course_name: 'X', instructor: { id: 7, full_name: evil } }] }
-      : undefined) });
-  h.$('imTabBtnRoster').click();
-  await h.w.Promise.resolve();
-  await new Promise(r => setTimeout(r, 20));
-  const edit = h.d.querySelector('[data-im-edit="7"]');
-  assert.equal(edit.hasAttribute('onfocus'), false);
-  assert.equal(edit.hasAttribute('autofocus'), false);
-  assert.equal(edit.getAttribute('aria-label'), `Edit — ${evil}`);
-  h.$('imTabBtnAssignments').click();
-  h.$('caProgram').value = 'AI';
-  h.$('caProgram').dispatchEvent(new h.w.Event('change'));
-  await new Promise(r => setTimeout(r, 20));
-  const chip = h.d.querySelector('.ca-teacher-name');
-  assert.equal(chip.textContent, evil);
-  assert.equal(chip.hasAttribute('onfocus'), false);
-  assert.equal(h.d.querySelector('.ca-limit-input').getAttribute('aria-label'), `Max sections — ${evil} — C"1`);
-  assert.equal(h.d.querySelector('[data-ca-assign]').dataset.caAssign, 'C"1');
-  assert.equal(h.d.querySelectorAll('[onfocus], [autofocus]').length, 0);
-});
-
-test('Add opens once and reads the advisors once; an Edit save gives the keyboard to that row', async t => {
-  const h = await page(t);
-  h.$('imTabBtnRoster').click();
-  await new Promise(r => setTimeout(r, 20));
-  h.$('imCreateInstructor').click();
-  await new Promise(r => setTimeout(r, 20));
-  assert.equal(h.gets.filter(url => url.startsWith('/ops/instructors/advisors/')).length, 1);
+test('a new person can begin as an advisor; the advisors are read when the form opens, and only for a new one', async t => {
+  const advisors = [{ full_name: 'Dr Sami Noor', full_name_ar: 'د. سامي نور', email: 'sami@example.edu', department: 'IS', already_instructor: false }];
+  const h = await page(t, { answer: url => (url.startsWith('/ops/instructors/advisors/') ? { ok: true, advisors } : undefined) });
+  await edit(h, 1);
+  assert.equal(h.$('imAdvisorSeedGroup').hidden, true);
+  assert.equal(h.reads('/ops/instructors/advisors/').length, 0);
   h.w.UXControls.dialog.close(h.$('imInstructorDialog'));
-  h.d.querySelector('[data-im-edit="1"]').focus();
-  h.d.querySelector('[data-im-edit="1"]').click();
-  await new Promise(r => setTimeout(r, 20));
+  await h.press(h.$('imCreateInstructor'));
+  assert.equal(h.reads('/ops/instructors/advisors/').length, 1);
+  assert.equal(h.$('imInstructorName').value, '', 'nothing of the one before');
+  h.$('imAdvisorPicker').focus();
+  await h.type(h.$('imAdvisorPicker'), 'sami@');
+  h.key(h.$('imAdvisorPicker'), 'ArrowDown');
+  h.key(h.$('imAdvisorPicker'), 'Enter');
+  await settle();
+  assert.deepEqual(['imInstructorName', 'imInstructorNameAr', 'imInstructorEmail', 'imInstructorDepartment'].map(id => h.$(id).value),
+    ['Dr Sami Noor', 'د. سامي نور', 'sami@example.edu', 'IS']);
+  assert.equal(h.posts.length, 0, 'nothing is saved before Save');
+});
+
+test('a saved edit gives the keyboard back to the person who was edited', async t => {
+  const h = await page(t);
+  await edit(h, 1);
   h.$('imInstructorDepartment').value = 'AI';
-  h.$('imInstructorForm').requestSubmit(h.$('imInstructorSave'));
-  for (let i = 0; i < 8; i++) await new Promise(r => setTimeout(r, 5));
+  await save(h);
   assert.equal(h.posts.at(-1).url, '/ops/instructors/update/');
-  const edit = h.d.querySelector('[data-im-edit="1"]');
-  assert.ok(edit && edit.isConnected);
-  assert.equal(h.d.activeElement, edit, 'the new Edit of the saved row');
+  assert.deepEqual([h.posts.at(-1).body.id, h.posts.at(-1).body.department], [1, 'AI']);
+  assert.equal(h.$('imSide').hidden, false);
+  assert.equal(h.d.activeElement, h.$('imSideEdit'));
 });
 
 test('the weekly limit: a whole number from 1 to 40 is sent, a blank is no limit, anything else is refused in the form', async t => {
   const h = await page(t);
-  h.$('imTabBtnRoster').click();
-  await settle();
-  h.d.querySelector('[data-im-edit="1"]').click();
-  await settle();
+  await edit(h, 1);
   const hours = h.$('imInstructorMaxHours');
   assert.equal(hours.value, '12');
-  const save = async () => { h.$('imInstructorForm').requestSubmit(h.$('imInstructorSave')); await settle(); };
   const refused = () => {
-    assert.match(h.$('imInstructorError').textContent, /whole number from 1 to 40/);
+    assert.match(h.$('imInstructorError').textContent, say(/whole number from 1 to 40/, /عددًا صحيحًا من 1 إلى 40/));
     assert.equal(hours.getAttribute('aria-invalid'), 'true');
     assert.equal(h.posts.length, 0);
   };
   for (const bad of ['0', '41', '12.5', '-3']) {
     hours.value = bad;
-    await save();
+    await save(h);
     refused();
   }
   // Letters: the browser gives '' and says so; the saved limit is not cleared.
   hours.value = '';
   Object.defineProperty(hours, 'validity', { configurable: true, value: { badInput: true } });
-  await save();
+  await save(h);
   refused();
   delete hours.validity;
   hours.value = '16';
-  await save();
+  await save(h);
   assert.equal(h.posts.at(-1).body.max_weekly_hours, 16);
-  h.d.querySelector('[data-im-edit="1"]').click();
-  await settle();
+  await h.press(h.$('imSideEdit'));
   assert.equal(hours.hasAttribute('aria-invalid'), false);
   hours.value = '';
-  await save();
+  await save(h);
   assert.equal(h.posts.at(-1).body.max_weekly_hours, null);
 });
 
-test('a refusal is said in the server’s words; legacy "None" never returns to the form', async t => {
+test('a refusal is said in the server’s words; a stored "None" never returns to the form', async t => {
   const h = await page(t, { answer: url => (url === '/ops/instructors/update/'
     ? { httpError: 409, ok: false, error: { message: 'Another instructor already has this name or email' } } : undefined) });
-  h.$('imTabBtnRoster').click();
-  await new Promise(r => setTimeout(r, 20));
-  h.d.querySelector('[data-im-edit="2"]').click();
-  await new Promise(r => setTimeout(r, 20));
+  await edit(h, 2);
   assert.equal(h.$('imInstructorEmployeeNo').value, '', 'a stored "None" is not put back');
-  h.$('imInstructorForm').requestSubmit(h.$('imInstructorSave'));
-  for (let i = 0; i < 8; i++) await new Promise(r => setTimeout(r, 5));
+  await save(h);
   assert.equal(h.$('imInstructorError').textContent, 'Another instructor already has this name or email');
 });
 
 test('a name somebody has is asked about in the form; the answer goes with the next save, and a new name forgets it', async t => {
   const person = { id: 9, name: 'Sam Lee', teaches: false, advises: true, signs_in: true, sides: ['M'], programmes: ['CS'], same_allowed: true };
   let asked = 0;
-  const h = await page(t, { answer: url => (url === '/ops/instructors/create/' && asked++ === 0 ? {
+  const h = await page(t, { answer: url => (url === '/ops/instructors/create/' && asked++ < 2 ? {
     httpError: 409, ok: false,
     error: { code: 'NAME_QUESTION', message: 'Say who it is', details: { question: { key: 'sam lee', name: 'Sam Lee', why: 'department', people: [person] } } },
   } : undefined) });
-  const save = async () => {
-    h.$('imInstructorForm').requestSubmit(h.$('imInstructorSave'));
-    for (let i = 0; i < 8; i++) await new Promise(r => setTimeout(r, 5));
-  };
-  h.$('imTabBtnRoster').click();
-  await settle();
-  h.$('imCreateInstructor').click();
-  await settle();
+  await h.press(h.$('imCreateInstructor'));
   h.$('imInstructorName').value = 'Sam Lee';
-  await save();
+  await save(h);
   assert.equal(h.$('imInstructorError').textContent, 'Say who it is');
-  const choice = h.d.querySelector('#imNameQuestion .nq-answer');
-  assert.deepEqual([...choice.options].map(one => [one.value, one.textContent]), [
-    ['', 'Choose'],
-    ['9', 'The same person: Sam Lee (advises men · CS · has an account)'],
-    ['another', 'Another person with the same name'],
-  ]);
-  assert.equal(h.d.activeElement, choice);
-  choice.value = '9';
-  h.$('imInstructorName').value = 'Sam Leo';
-  h.$('imInstructorName').dispatchEvent(new h.w.Event('input', { bubbles: true }));
+  const choice = () => h.d.querySelector('#imNameQuestion .nq-answer');
+  assert.deepEqual([...choice().options].map(one => one.value), ['', '9', 'another']);
+  if (!AR) assert.deepEqual([...choice().options].map(one => one.textContent), ['Choose', 'The same person: Sam Lee (advises men · CS · has an account)', 'Another person with the same name']);
+  assert.equal(h.d.activeElement, choice());
+  choice().value = '9';
+  await save(h);
+  assert.equal(h.posts.at(-1).body.person, '9', 'the answer goes with the save');
+  choice().value = '9';
+  await h.type(h.$('imInstructorName'), 'Sam Leo');
   assert.equal(h.$('imNameQuestion').hidden, true, 'another name, another question');
-  await save();
+  await save(h);
   assert.equal(h.posts.at(-1).body.person, '', 'the answer was about the name before');
 });
 
-test('badges use the design system tones; bulk assign never picks the first of several', async t => {
-  const h = await page(t);
-  h.$('imTabBtnRoster').click();
-  await new Promise(r => setTimeout(r, 20));
-  assert.ok(h.d.querySelector('#imInstructorTable .pill-status').classList.contains('pill-g'));
-  h.$('imTabBtnAssignments').click();
-  h.$('caProgram').value = 'AI';
-  h.$('caProgram').dispatchEvent(new h.w.Event('change'));
-  await new Promise(r => setTimeout(r, 20));
-  const box = h.d.querySelector('[data-ca-course="CS101"]');
-  box.checked = true;
-  box.dispatchEvent(new h.w.Event('change', { bubbles: true }));
-  const before = h.posts.length;
-  // Both active instructors' names contain the letter ا.
-  h.$('caBulkTypeahead').value = 'ا';
-  h.$('caBulkAssign').click();
-  await new Promise(r => setTimeout(r, 20));
-  assert.equal(h.posts.length, before, 'several match: nothing assigned');
-  assert.match(h.notices.at(-1).text, /instructors match; type the full name/);
-  h.$('caBulkTypeahead').value = 'dr hala omar';
-  h.$('caBulkAssign').click();
-  await new Promise(r => setTimeout(r, 20));
-  assert.equal(h.posts.at(-1).url, '/ops/instructors/course-assignments/assign-bulk/');
-  assert.equal(h.posts.at(-1).body.instructor_id, 1);
-  // Another programme: the ticks do not carry over.
-  await new Promise(r => setTimeout(r, 20));
-  const again = h.d.querySelector('[data-ca-course="CS101"]');
-  again.checked = true;
-  again.dispatchEvent(new h.w.Event('change', { bubbles: true }));
-  assert.equal(h.$('caBulkbar').classList.contains('d-none'), false);
-  h.$('caProgram').value = 'CS';
-  h.$('caProgram').dispatchEvent(new h.w.Event('change'));
-  await new Promise(r => setTimeout(r, 20));
-  assert.equal(h.$('caBulkbar').classList.contains('d-none'), true);
+// ── The load ──
+test('the load: its numbers, the highest first, and no state where no limit is set', async t => {
+  const rows = [
+    { instructor_id: 4, full_name: 'Light', programs: ['AI'], course_count: 1, distinct_courses: 1, total_credit_hours: 3, load_status: 'na' },
+    { instructor_id: 5, full_name: 'Heavy', programs: ['CS', 'CS2'], course_count: 6, distinct_courses: 5, total_credit_hours: 21, max_weekly_hours: 18, load_status: 'over' },
+    { instructor_id: 6, full_name: 'None yet', programs: [], course_count: 0, distinct_courses: 0, total_credit_hours: 0, load_status: 'na' },
+  ];
+  const h = await page(t, { answer: url => (url.startsWith(LOAD) ? { ok: true, rows: copy(rows), totals: { course_count: 7, total_credit_hours: 24 } } : undefined) });
+  await h.press(h.$('imTabBtnReport'));
+  const lines = h.shown('imLoadTable');
+  assert.deepEqual(lines.map(row => row.querySelector('.im-name').textContent), ['Heavy', 'Light', 'None yet']);
+  const figures = Object.fromEntries([...h.d.querySelectorAll('#imReportFigures > div')].map(one => [one.querySelector('dt').firstChild.textContent.trim(), one.querySelector('dd').textContent]));
+  assert.deepEqual(figures, { [say('With courses', 'لديهم مقررات')]: '2', [say('Assignments', 'التكليفات')]: '7', [say('Credit hours', 'الساعات المعتمدة')]: '24', [say('Over the limit', 'فوق الحد')]: '1', [say('No limit', 'بلا حد')]: '2' });
+  assert.equal(h.d.querySelector('#imReportFigures > [data-tone="warning"]').id, 'imFigOverBox');
+  const cell = (row, name) => words(row.querySelector(`.${name}`));
+  assert.equal(cell(lines[0], 'im-c-courses'), say('6 · 5 different', '6 · المختلفة: 5'));
+  assert.equal(cell(lines[0], 'im-c-of'), say('18 Over the limit', '18 فوق الحد').replace(' ', ''));
+  assert.equal(lines[0].querySelector('.bar-of rect').getAttribute('width'), '100');
+  assert.equal(lines[1].querySelector('.im-c-of .pill-status'), null);
+  assert.equal(cell(lines[1], 'im-c-of'), say('None', 'بلا حد'));
+  assert.equal(cell(lines[2], 'im-c-programs'), '—');
 });
 
-// ── Per-teacher section limits (the course row lists every teacher) ──
+test('the load is read again when somebody looks at it after a save, and while a person stands open', async t => {
+  const h = await page(t);
+  await h.press(h.$('imTabBtnReport'));
+  assert.equal(h.reads(LOAD).length, 1);
+  await h.press(h.$('imTabBtnAssignments'));
+  await h.press(h.d.querySelector('[data-ca-who="1"]'));
+  await h.press(h.$('caPopDetails'));
+  const before = h.reads(LOAD).length;
+  await h.press(h.d.querySelector('[data-ca-who="1"]'));
+  await h.press(h.$('caPopRemove'));
+  assert.equal(h.reads(LOAD).length, before + 1, 'the hours beside the list are those after the save');
+  await h.press(h.$('imTabBtnReport'));
+  assert.equal(h.reads(LOAD).length, before + 2);
+});
+
+// ── Who teaches the courses ──
+test('the first program is there at once; a program and its men or its women are one list each', async t => {
+  const h = await page(t), first = h.$('caProgram').options[0].value;
+  assert.deepEqual(h.reads(COURSES_OF), [`/ops/instructors/course-assignments/?program=${first}&section=M`]);
+  await h.choose('CS');
+  assert.equal(h.reads(COURSES_OF).at(-1), '/ops/instructors/course-assignments/?program=CS&section=M');
+  const women = h.d.querySelector('#caSection input[value="F"]');
+  await h.press(women.closest('label'));
+  assert.equal(h.reads(COURSES_OF).at(-1), '/ops/instructors/course-assignments/?program=CS&section=F');
+  assert.equal(h.reads(COURSES_OF).length, 3);
+});
+
+test('course names in capitals read in title case; Roman numerals, short words and mixed names stay', async t => {
+  const names = ['INTRODUCTION TO COMPUTER SCIENCE II', 'ISLAMIC STUDIES: BELIEF AND WORSHIP', 'FUNDAMENTALS OF AI AND IOT', 'THE ART OF DATA', 'Already Mixed Case', 'مقدمة في الحوسبة'];
+  const h = await page(t, { courses: names.map((course_name, i) => ({ course_code: `CS10${i}`, course_name })) });
+  assert.deepEqual(h.shown('caTable').map(row => row.querySelector('.ca-c-name > bdi').textContent),
+    ['Introduction to Computer Science II', 'Islamic Studies: Belief and Worship', 'Fundamentals of AI and IOT', 'The Art of Data', 'Already Mixed Case', 'مقدمة في الحوسبة']);
+});
+
+test('a code with a quote stays data, and reaches the server as written', async t => {
+  const h = await page(t);
+  await h.choose('CS');
+  assert.equal(h.d.querySelector('#caTable [onclick]'), null);
+  assert.ok(h.row("X'1"));
+  await h.press(h.row("X'1").querySelector('[data-ca-who]'));
+  await h.press(h.$('caPopRemove'));
+  assert.deepEqual(h.posts.at(-1), { url: CLEAR, body: { program: 'CS', course_code: "X'1", section: 'M' } });
+});
+
+test('a course is found by its code, its name and any of its instructors; only those without one can be asked for', async t => {
+  const h = await page(t, { courses: [...COURSES, TWO_TEACHERS[0], { course_code: 'CS1', course_name: 'Elective 1', is_placeholder: true }] });
+  const codes = () => h.shown('caTable').map(row => row.dataset.course);
+  for (const [typed, found] of [['cs101', ['CS101']], ['mixed', ["X'1"]], ['hala', ["X'1", 'CS112']], ['ابراهيم', ['CS112']]]) {
+    await h.type(h.$('caSearch'), typed);
+    assert.deepEqual(codes(), found, typed);
+  }
+  await h.type(h.$('caSearch'), 'zzz');
+  assert.equal(words(h.$('imTabAssignments').querySelector('.empty-title')), say('No course matches', 'لا مقرر مطابق'));
+  await h.type(h.$('caSearch'), '');
+  assert.equal(h.$('caNobodyCount').textContent, '1', 'a slot without a course wants nobody');
+  await h.tick(h.$('caOnlyNobody'));
+  assert.deepEqual(codes(), ['CS101']);
+});
+
+test('the answer for a program somebody has left never takes the place of the next one', async t => {
+  const slow = deferred();
+  const h = await page(t, { answer: url => {
+    if (url.includes('program=CS&')) return slow.promise.then(() => ({ ok: true, courses: [{ course_code: 'SLOW1', course_name: 'Late' }] }));
+    return url.includes('program=IS&') ? { ok: true, courses: [{ course_code: 'IS100', course_name: 'Now' }] } : undefined;
+  } });
+  await h.choose('CS');
+  await h.choose('IS');
+  slow.release();
+  await settle();
+  assert.deepEqual(h.shown('caTable').map(row => row.dataset.course), ['IS100']);
+});
+
+test('a slot without a course takes nobody; a course that no timetable has any more only loses who it has', async t => {
+  const h = await page(t, { courses: [
+    { course_code: 'CS1', course_name: 'Elective 1', is_placeholder: true, instructor: null },
+    { course_code: 'CS300', course_name: 'Gone', is_orphan: true, instructor: { id: 1, full_name: 'Dr Hala Omar' }, co_instructors: [{ id: 2, full_name: 'ابراهيم فتحي' }] },
+  ] });
+  assert.match(words(h.row('CS1')), say(/Elective slot/, /خانة اختيارية/));
+  assert.match(words(h.row('CS1')), say(/Map a course to this slot first/, /اربط مقررًا بهذه الخانة أولًا/));
+  assert.match(words(h.row('CS300')), say(/No longer scheduled/, /لم يعد يُجدول/));
+  assert.equal(h.d.querySelector('#caTable [data-ca-assign], #caTable [data-ca-who]'), null);
+  assert.deepEqual([...h.d.querySelectorAll('#caTable tbody input[name="pick"]')].map(box => box.disabled), [true, true]);
+  assert.equal(h.$('caSelectAll').disabled, true);
+  await h.press(h.row('CS300').querySelector('[data-ca-clear]'));
+  assert.deepEqual(h.posts.at(-1), { url: CLEAR, body: { program: h.$('caProgram').value, course_code: 'CS300', section: 'M' } });
+});
+
+test('a name with quotes stays text: nothing it holds becomes an attribute', async t => {
+  const evil = 'Ali " autofocus onfocus="alert(1)';
+  const h = await page(t, { people: [{ id: 7, full_name: evil, full_name_ar: '', is_active: true, time_rules: FREE }], courses: [{ course_code: 'C"1', course_name: 'X', instructor: { id: 7, full_name: evil } }] });
+  const chip = h.d.querySelector('.ca-teacher-name');
+  assert.equal(chip.textContent, evil);
+  assert.equal(h.d.querySelector('.ca-limit-input').getAttribute('aria-label'), `${say('Max sections', 'حد الشعب')} — ${evil} — C"1`);
+  assert.equal(h.d.querySelector('[data-ca-assign]').dataset.caAssign, 'C"1');
+  await h.press(chip);
+  assert.ok(words(h.$('caPopTitle')).endsWith(evil));
+  await h.press(h.$('imTabBtnRoster'));
+  assert.equal(h.d.querySelector('[data-im-open="7"]').textContent, evil);
+  await h.press(h.d.querySelector('[data-im-open="7"]'));
+  assert.equal(h.$('imSideName').textContent, evil);
+  assert.equal(h.d.querySelectorAll('[onfocus], [autofocus]').length, 0);
+});
+
+test('a name with HTML is text in the row, the labels, the search and the question', async t => {
+  const evil = '<img src=x onerror=alert(1)> "q"';
+  const h = await page(t, { courses: [{ ...TWO_TEACHERS[0], instructor: { id: 1, full_name: evil, max_sections: 1 } }], people: [{ id: 1, full_name: evil, is_active: true, can_manage: true }] });
+  assert.equal(h.d.querySelector('#caTable .ca-teacher-name').textContent, evil);
+  assert.equal(h.d.querySelector('#caTable .ca-limit-input').getAttribute('aria-label'), `${say('Max sections', 'حد الشعب')} — ${evil} — CS112`);
+  await h.press(h.d.querySelector('#caTable [data-ca-assign]'));
+  assert.equal(options(h)[0].querySelector('bdi').textContent, evil);
+  await h.press(h.$('imTabBtnRoster'));
+  await h.press(h.d.querySelector('[data-im-open="1"]'));
+  await h.press(h.$('imSideActive'));
+  assert.ok(h.confirms[0].body.includes('&lt;img'));
+  assert.equal(h.d.querySelector('img'), null);
+});
+
+test('the ticks: every course shown at once, kept through a search, and gone with the list they were set in', async t => {
+  const h = await page(t, { courses: [...COURSES, TWO_TEACHERS[0]] });
+  const all = h.$('caSelectAll'), ticked = () => [...h.d.querySelectorAll('#caTable tbody input:checked')].map(box => box.dataset.caCourse);
+  assert.equal(h.$('caPicked').querySelector('button').id, 'caBulkAssign');
+  await h.type(h.$('caSearch'), 'cs1');
+  await h.tick(all);
+  assert.deepEqual(ticked(), ['CS101', 'CS112'], 'only what is shown');
+  await h.type(h.$('caSearch'), '');
+  assert.equal(h.$('caPickedCount').textContent, '2');
+  assert.deepEqual([all.checked, all.indeterminate], [false, true]);
+  await h.tick(h.d.querySelector(`[data-ca-course="X'1"]`));
+  assert.deepEqual([all.checked, all.indeterminate], [true, false]);
+  await h.choose('CS');
+  assert.deepEqual(ticked(), [], 'another program: the ticks do not go with it');
+});
+
+test('the instructor of several courses: never the first of several names, and a warning before somebody is replaced', async t => {
+  const h = await page(t);
+  await h.tick(h.d.querySelector('[data-ca-course="CS101"]'));
+  await h.press(h.$('caBulkAssign'));
+  assert.equal(words(h.$('caPopTitle')), say('Instructor of 1 course', 'مدرس المقررات المحددة: 1'));
+  assert.equal(h.$('caPopWarn').hidden, true, 'nobody teaches it');
+  assert.equal(options(h).length, 2, 'the active ones of the roster');
+  h.key(h.$('caPopSearch'), 'Enter');
+  await settle();
+  assert.equal(h.posts.length, 0, 'several names: none is taken');
+  await find(h, 'hala');
+  assert.equal(options(h).length, 1);
+  h.key(h.$('caPopSearch'), 'Enter');
+  await settle();
+  assert.deepEqual(h.posts.at(-1), { url: BULK, body: { program: h.$('caProgram').value, section: 'M', course_codes: ['CS101'], instructor_id: 1 } });
+  assert.equal(h.$('caPop').hidden, true);
+  assert.equal(h.d.querySelectorAll('#caTable tbody input:checked').length, 0, 'what was done is not ticked any more');
+  await h.tick(h.$('caSelectAll'));
+  await h.press(h.$('caBulkAssign'));
+  assert.match(words(h.$('caPopWarn')), say(/^1 of them has an instructor now/, /^مقررات لها مدرس الآن: 1/));
+});
+
+test('the instructors of several courses go after a question that names these courses', async t => {
+  const h = await page(t, { courses: [...COURSES, TWO_TEACHERS[0]] });
+  await h.tick(h.d.querySelector('[data-ca-course="CS101"]'));
+  assert.equal(h.$('caBulkRemove').disabled, true, 'nobody teaches it');
+  await h.tick(h.$('caSelectAll'));
+  h.w.confirmAnswer = false;
+  await h.press(h.$('caBulkRemove'));
+  assert.deepEqual([...new h.w.DOMParser().parseFromString(h.confirms[0].body, 'text/html').querySelectorAll('bdi')].map(one => one.textContent), ["X'1", 'CS112']);
+  assert.equal(h.confirms[0].initialFocus, 'cancel');
+  assert.equal(h.posts.length, 0);
+  h.w.confirmAnswer = true;
+  await h.press(h.$('caBulkRemove'));
+  assert.deepEqual(h.posts.map(post => [post.url, post.body.course_code]), [[CLEAR, "X'1"], [CLEAR, 'CS112']]);
+});
+
+// ── The instructors of one course, and how many sections each takes ──
 const TWO_TEACHERS = [{
   course_code: 'CS112', course_name: 'Programming', programme_term: 2, credit_hours: 3,
   instructor: { id: 1, full_name: 'Dr Hala Omar', role: 'primary', max_sections: 2 },
   co_instructors: [{ id: 2, full_name: 'ابراهيم فتحي', role: 'co', max_sections: null }],
 }];
+const limitsPage = (t, courses = TWO_TEACHERS) => page(t, { courses });
+const posted = (h, url) => h.posts.filter(post => post.url === url);
+const lastSet = h => posted(h, SET).at(-1);
+const limitBox = (h, id) => h.d.querySelector(`#caTable [data-ca-limit="${id}"]`);
+const change = (h, field, value) => {
+  field.value = value;
+  field.dispatchEvent(new h.w.Event('change', { bubbles: true }));
+};
 
-async function limitsPage(t, courses = TWO_TEACHERS) {
-  const h = await page(t, { answer: url => (url.startsWith('/ops/instructors/course-assignments/?') ? { ok: true, courses } : undefined) });
-  h.$('caProgram').value = 'CS';
-  h.$('caProgram').dispatchEvent(new h.w.Event('change'));
-  await settle();
-  return h;
-}
-const lastSet = h => h.posts.filter(p => p.url === '/ops/instructors/course-assignments/set/').at(-1);
-
-test('a course row shows every teacher with their limit, labelled by name and course', async t => {
-  const h = await limitsPage(t);
-  const teachers = [...h.d.querySelectorAll('#caTable .ca-teacher')];
-  assert.equal(teachers.length, 2);
-  assert.deepEqual(teachers.map(x => x.querySelector('.ca-teacher-name').textContent), ['Dr Hala Omar', 'ابراهيم فتحي']);
-  assert.deepEqual(teachers.map(x => x.querySelector('.ca-limit-input').value), ['2', '']);
-  assert.equal(teachers[0].querySelector('.ca-limit-input').getAttribute('aria-label'), 'Max sections — Dr Hala Omar — CS112');
-  assert.equal(teachers[1].querySelector('.ca-limit-input').placeholder, 'Default');
-  const help = h.$('caLimitsHelp');
-  assert.ok(help, 'the help line exists');
-  for (const x of teachers) assert.equal(x.querySelector('.ca-limit-input').getAttribute('aria-describedby'), 'caLimitsHelp');
-  assert.equal(h.d.querySelectorAll('#caTable [data-ca-remove]').length, 2, 'with several teachers each has its own remove');
-  assert.equal(h.d.querySelector('#caTable [data-ca-assign]').textContent.trim(), '+ Add instructor');
+test('a course shows every instructor with their limit, labelled by name and course', async t => {
+  const h = await limitsPage(t), lines = [...h.d.querySelectorAll('#caTable tbody .ca-teacher')];
+  assert.deepEqual(lines.map(line => line.querySelector('.ca-teacher-name').textContent), ['Dr Hala Omar', 'ابراهيم فتحي']);
+  const limits = lines.map(line => line.querySelector('.ca-limit-input'));
+  assert.deepEqual(limits.map(field => field.value), ['2', '']);
+  assert.equal(limits[0].getAttribute('aria-label'), `${say('Max sections', 'حد الشعب')} — Dr Hala Omar — CS112`);
+  assert.equal(limits[1].placeholder, say('Default', 'افتراضي'));
+  assert.ok(words(h.$('caLimitsHelp')), 'the words about the limits are on the page');
+  for (const field of limits) assert.equal(field.getAttribute('aria-describedby'), 'caLimitsHelp');
+  assert.equal(h.d.querySelectorAll('#caTable tbody [data-ca-assign]').length, 1, 'one way to add another');
+  assert.equal(words(h.d.querySelector('#caTable tbody [data-ca-assign]')), `${say('Add an instructor', 'إضافة مدرس')} — CS112`);
 });
 
-test('adding a teacher posts the whole list, appended, keeping the limits', async t => {
+test('one more instructor: the whole list is sent, the new one last, the limits kept', async t => {
   const h = await limitsPage(t);
-  h.d.querySelector('#caTable [data-ca-assign]').click();
-  const search = h.$('caPopSearch');
-  search.value = 'old';
-  search.dispatchEvent(new h.w.Event('input'));
-  await new Promise(r => setTimeout(r, 400));
-  const option = [...h.d.querySelectorAll('#caPopResults .ca-pop-opt')].find(o => o.dataset.id === '3');
-  option.click();
-  await settle();
+  await h.press(h.d.querySelector('#caTable [data-ca-assign]'));
+  assert.equal(words(h.$('caPopTitle')), say('CS112: one more instructor', 'CS112: مدرس إضافي'));
+  assert.equal(h.d.activeElement, h.$('caPopSearch'));
+  await find(h, 'old');
+  assert.equal(h.reads(LIST).at(-1), '/ops/instructors/list/?q=old&picker=1', 'the server looks among everybody');
+  await pick(h, 3);
   assert.deepEqual(lastSet(h).body, {
-    program: 'CS', course_code: 'CS112', section: 'M',
+    program: h.$('caProgram').value, course_code: 'CS112', section: 'M',
     instructors: [{ id: 1, max_sections: 2 }, { id: 2, max_sections: null }, { id: 3, max_sections: null }],
   });
 });
 
-test('picking a teacher who is already linked adds nothing', async t => {
+test('whoever has the course already cannot be chosen for it again', async t => {
   const h = await limitsPage(t);
-  h.d.querySelector('#caTable [data-ca-assign]').click();
-  h.$('caPopSearch').value = 'hala';
-  h.$('caPopSearch').dispatchEvent(new h.w.Event('input'));
-  await new Promise(r => setTimeout(r, 400));
-  [...h.d.querySelectorAll('#caPopResults .ca-pop-opt')].find(o => o.dataset.id === '1').click();
+  await h.press(h.d.querySelector('#caTable [data-ca-assign]'));
+  await find(h, 'hala');
+  const [option] = options(h);
+  assert.equal(option.getAttribute('aria-disabled'), 'true');
+  assert.equal(words(option.querySelector('span')), say('Has this course', 'لديه هذا المقرر'));
+  await pick(h, 1);
+  h.key(h.$('caPopSearch'), 'Enter');
   await settle();
   assert.equal(lastSet(h), undefined);
 });
 
-test('editing a limit posts the list with that number; clearing it posts null', async t => {
+test('another instructor in the place of one: the line keeps its place and its limit', async t => {
   const h = await limitsPage(t);
-  const second = h.d.querySelectorAll('#caTable .ca-limit-input')[1];
-  second.value = '3';
-  second.dispatchEvent(new h.w.Event('change', { bubbles: true }));
+  await h.press(h.d.querySelector('[data-ca-who="1"]'));
+  assert.equal(words(h.$('caPopTitle')), say('CS112, instead of Dr Hala Omar', 'CS112، بدلًا من Dr Hala Omar'));
+  await find(h, 'old');
+  await pick(h, 3);
+  assert.deepEqual(lastSet(h).body.instructors, [{ id: 3, max_sections: 2 }, { id: 2, max_sections: null }]);
+});
+
+test('the search goes away with Escape, a second press and a press elsewhere, and the keyboard goes back', async t => {
+  const h = await limitsPage(t), name = h.d.querySelector('[data-ca-who="1"]'), pop = h.$('caPop');
+  await h.press(name);
+  assert.deepEqual([pop.hidden, name.getAttribute('aria-expanded')], [false, 'true']);
+  h.key(h.$('caPopSearch'), 'Escape');
+  assert.deepEqual([pop.hidden, name.getAttribute('aria-expanded'), h.d.activeElement === name], [true, 'false', true]);
+  await h.press(name);
+  await h.press(name);
+  assert.equal(pop.hidden, true);
+  await h.press(name);
+  h.$('caPopResults').dispatchEvent(new h.w.Event('scroll'));
+  assert.equal(pop.hidden, false, 'its own list may scroll');
+  h.$('caSearch').dispatchEvent(new h.w.Event('pointerdown', { bubbles: true }));
+  assert.equal(pop.hidden, true);
+  assert.equal(h.posts.length, 0);
+});
+
+test('a limit that is changed is sent with the whole list; an empty one is no limit', async t => {
+  const h = await limitsPage(t);
+  change(h, limitBox(h, 2), '3');
   await settle();
   assert.deepEqual(lastSet(h).body.instructors, [{ id: 1, max_sections: 2 }, { id: 2, max_sections: 3 }]);
-  const first = h.d.querySelectorAll('#caTable .ca-limit-input')[0];
-  first.value = '';
-  first.dispatchEvent(new h.w.Event('change', { bubbles: true }));
+  change(h, limitBox(h, 1), '');
   await settle();
   assert.deepEqual(lastSet(h).body.instructors, [{ id: 1, max_sections: null }, { id: 2, max_sections: null }]);
 });
@@ -453,110 +674,87 @@ test('editing a limit posts the list with that number; clearing it posts null', 
 test('a limit that is not a whole number from 1 to 99 is refused in the page and nothing is sent', async t => {
   const h = await limitsPage(t);
   for (const bad of ['0', '100', '-1', '2.5']) {
-    const input = h.d.querySelectorAll('#caTable .ca-limit-input')[1];
-    input.value = bad;
-    input.dispatchEvent(new h.w.Event('change', { bubbles: true }));
+    change(h, limitBox(h, 2), bad);
     await settle();
   }
   assert.equal(lastSet(h), undefined);
-  assert.equal(h.notices.filter(n => n.type === 'error').length, 4);
-  assert.equal(h.d.querySelectorAll('#caTable .ca-limit-input')[1].value, '', 'the field shows what is stored again');
+  assert.equal(h.notices.filter(one => one.type === 'error').length, 4);
+  assert.equal(limitBox(h, 2).value, '', 'the field shows what is stored again');
 });
 
-test('text a number box cannot read ("2e") is a mistake: the saved limit is kept and nothing is sent', async t => {
-  const h = await limitsPage(t);
-  const first = h.d.querySelectorAll('#caTable .ca-limit-input')[0];
-  // A browser reports '' as the value of a number box holding unreadable text.
-  first.value = '';
+test('text a number field cannot read ("2e") is a mistake: the saved limit is kept and nothing is sent', async t => {
+  const h = await limitsPage(t), first = limitBox(h, 1);
+  // A browser reports '' as the value of a number field that holds unreadable text.
   Object.defineProperty(first, 'validity', { value: { badInput: true } });
-  first.dispatchEvent(new h.w.Event('change', { bubbles: true }));
+  change(h, first, '');
   await settle();
   assert.equal(lastSet(h), undefined, 'the limit of 2 is not cleared');
-  assert.equal(h.notices.filter(n => n.type === 'error').length, 1);
-  assert.equal(h.d.querySelectorAll('#caTable .ca-limit-input')[0].value, '2', 'the field shows what is stored again');
+  assert.equal(h.notices.filter(one => one.type === 'error').length, 1);
+  assert.equal(limitBox(h, 1).value, '2', 'the field shows what is stored again');
 });
 
-test('removing the primary posts the rest in order, so the next becomes primary', async t => {
-  const three = [{ ...TWO_TEACHERS[0], co_instructors: [
-    { id: 2, full_name: 'ابراهيم فتحي', max_sections: 3 }, { id: 3, full_name: 'Dr Old Name', max_sections: null }] }];
-  const h = await limitsPage(t, three);
-  h.d.querySelector('#caTable [data-ca-remove="1"]').click();
-  await settle();
+test('without its first instructor a course keeps the rest in order, so the next is the first', async t => {
+  const h = await limitsPage(t, [{ ...TWO_TEACHERS[0], co_instructors: [
+    { id: 2, full_name: 'ابراهيم فتحي', max_sections: 3 }, { id: 3, full_name: 'Dr Old Name', max_sections: null }] }]);
+  await h.press(h.d.querySelector('[data-ca-who="1"]'));
+  await h.press(h.$('caPopRemove'));
   assert.deepEqual(lastSet(h).body.instructors, [{ id: 2, max_sections: 3 }, { id: 3, max_sections: null }]);
 });
 
-test('Remove all clears the course; a single teacher’s × does too', async t => {
-  const h = await limitsPage(t);
-  h.d.querySelector('#caTable [data-ca-clear]').click();
-  await settle();
-  assert.equal(h.posts.at(-1).url, '/ops/instructors/course-assignments/clear/');
-  const one = await limitsPage(t, [{ ...TWO_TEACHERS[0], co_instructors: [] }]);
-  assert.equal(one.d.querySelectorAll('#caTable [data-ca-remove]').length, 0);
-  one.d.querySelector('#caTable .ca-teacher-x').click();
-  await settle();
-  assert.equal(one.posts.at(-1).url, '/ops/instructors/course-assignments/clear/');
+test('the last instructor who is removed leaves the course without one', async t => {
+  const h = await limitsPage(t, [{ ...TWO_TEACHERS[0], co_instructors: [] }]);
+  await h.press(h.d.querySelector('[data-ca-who="1"]'));
+  await h.press(h.$('caPopRemove'));
+  assert.deepEqual(h.posts.map(post => post.url), [CLEAR]);
 });
 
-test('a teacher name with HTML is text in the row, the labels and the search', async t => {
-  const evil = '<img src=x onerror=alert(1)> "q"';
-  const h = await limitsPage(t, [{ ...TWO_TEACHERS[0], instructor: { id: 1, full_name: evil, max_sections: 1 } }]);
-  assert.equal(h.d.querySelector('#caTable img'), null);
-  assert.equal(h.d.querySelector('#caTable .ca-teacher-name').textContent, evil);
-  assert.equal(h.d.querySelector('#caTable .ca-limit-input').getAttribute('aria-label'), `Max sections — ${evil} — CS112`);
-  h.$('caSearch').value = 'ابراهيم';
-  h.$('caSearch').dispatchEvent(new h.w.Event('input'));
-  assert.equal(h.d.querySelector('#caTable tbody tr[data-course]').style.display, '', 'a co-teacher is found by the search');
+test('who may only look sees the instructors, opens them, and can change nothing', async t => {
+  const h = await page(t, { who: 'looks', courses: TWO_TEACHERS });
+  for (const gone of ['imCreateInstructor', 'caSelectAll', 'caPicked', 'caPop']) assert.equal(h.$(gone), null, gone);
+  assert.equal(h.d.querySelector('#caTable tbody :is(input, [data-ca-who], [data-ca-assign])'), null);
+  await h.press(h.d.querySelector('#caTable [data-im-open="1"]'));
+  assert.equal(words(h.$('imSideName')), 'Dr Hala Omar');
+  assert.deepEqual(['imSideEdit', 'imSideRules', 'imSideFoot'].map(id => h.$(id).hidden), [true, true, true]);
+  await h.press(h.$('imTabBtnRoster'));
+  assert.equal(h.d.querySelector('#imInstructorTable [data-im-rules]'), null);
 });
 
-// ── Saves of the course table run one at a time; the refresh is in place ──
-const TEACHER_NAMES = { 1: 'Dr Hala Omar', 2: 'ابراهيم فتحي', 3: 'Dr Old Name' };
-
-// A server that keeps what it is sent. `gates` holds the next saves until released
-// (one promise each); `getGate` holds the course reads (the refresh) the same way.
-function liveServer() {
-  const server = { courses: [JSON.parse(JSON.stringify(TWO_TEACHERS[0]))], gates: [], getGate: null, fail: false };
-  server.answer = async (url, opts) => {
-    if (url.startsWith('/ops/instructors/course-assignments/?')) {
-      if (server.getGate) await server.getGate.promise;
-      if (server.getFail) return { ok: false, error: { message: 'Down' } };
-      return { ok: true, courses: JSON.parse(JSON.stringify(server.courses)) };
-    }
-    if (url === '/ops/instructors/course-assignments/set/') {
-      const gate = server.gates.shift();
-      if (gate) await gate;
-      if (server.fail) return { ok: false, error: { message: 'Boom' } };
-      const [first, ...rest] = JSON.parse(opts.body).instructors.map(i => ({ id: i.id, full_name: TEACHER_NAMES[i.id], max_sections: i.max_sections }));
-      server.courses[0].instructor = first || null;
-      server.courses[0].co_instructors = rest;
-      return { ok: true };
-    }
-    return undefined;
-  };
-  return server;
-}
+// ── Saves run one at a time, and the list is drawn again in its place ──
 function deferred() {
   let release;
   const promise = new Promise(resolve => { release = resolve; });
   return { promise, release };
 }
-async function livePage(t, server) {
-  const h = await page(t, { answer: server.answer });
-  h.$('caProgram').value = 'CS';
-  h.$('caProgram').dispatchEvent(new h.w.Event('change'));
-  await settle();
-  return h;
+/* A server that keeps what it is sent. `gates` holds the next saves until they are released, one
+ * promise each; `getGate` holds the reads of the courses the same way. */
+function liveServer(courses = [TWO_TEACHERS[0]]) {
+  const server = { courses: copy(courses), gates: [], getGate: null, fail: false, getFail: false };
+  const store = (code, list) => {
+    const course = server.courses.find(one => one.course_code === code);
+    const [first, ...rest] = list.map(one => ({ id: one.id, full_name: NAMES[one.id], max_sections: one.max_sections ?? null }));
+    Object.assign(course, { instructor: first || null, co_instructors: rest });
+  };
+  server.answer = async (url, opts) => {
+    if (url.startsWith(COURSES_OF)) {
+      if (server.getGate) await server.getGate.promise;
+      return server.getFail ? { ok: false, error: { message: 'Down' } } : { ok: true, courses: copy(server.courses) };
+    }
+    if (![SET, CLEAR, BULK].includes(url)) return undefined;
+    const gate = server.gates.shift();
+    if (gate) await gate;
+    if (server.fail) return { ok: false, error: { message: 'Boom' } };
+    const body = JSON.parse(opts.body);
+    if (url === BULK) for (const code of body.course_codes) store(code, [{ id: body.instructor_id }]);
+    else store(body.course_code, body.instructors || []);
+    return { ok: true, updated: body.course_codes?.length };
+  };
+  return server;
 }
-const limitBox = (h, id) => h.d.querySelector(`#caTable [data-ca-limit="${id}"]`);
-const change = (h, input, value) => {
-  input.value = value;
-  input.dispatchEvent(new h.w.Event('change', { bubbles: true }));
-};
-const setPosts = h => h.posts.filter(p => p.url === '/ops/instructors/course-assignments/set/');
+const livePage = (t, server) => page(t, { answer: server.answer });
+const setPosts = h => posted(h, SET);
 
-test('two limit changes made before the first save is back post in order, the second carrying the first', async t => {
-  const server = liveServer();
-  const h = await livePage(t, server);
-  const gate = deferred();
+test('two limits changed before the first save is back are sent in order, the second with the first', async t => {
+  const server = liveServer(), h = await livePage(t, server), gate = deferred();
   server.gates.push(gate.promise);
   change(h, limitBox(h, 1), '3');
   await settle();
@@ -566,6 +764,7 @@ test('two limit changes made before the first save is back post in order, the se
   assert.equal(setPosts(h).length, 1, 'the second waits for the first');
   gate.release();
   await settle();
+  await settle();
   const posts = setPosts(h);
   assert.equal(posts.length, 2);
   assert.deepEqual(posts[0].body.instructors, [{ id: 1, max_sections: 3 }, { id: 2, max_sections: null }]);
@@ -573,15 +772,14 @@ test('two limit changes made before the first save is back post in order, the se
   assert.deepEqual([limitBox(h, 1).value, limitBox(h, 2).value], ['3', '4']);
 });
 
-test('the refresh after a save keeps the box being typed in, with its text', async t => {
-  const server = liveServer();
-  const h = await livePage(t, server);
+test('the list that comes after a save keeps the field somebody types in, with its text', async t => {
+  const server = liveServer(), h = await livePage(t, server);
   server.getGate = deferred();
   const other = limitBox(h, 2);
   change(h, limitBox(h, 1), '4');
-  await settle();            // saved; the refresh is waiting on the server
+  await settle();            // saved; the new list is still on its way
   other.focus();
-  other.value = '5';         // typed, not yet changed
+  other.value = '5';         // typed, and not finished
   server.getGate.release();
   await settle();
   const now = limitBox(h, 2);
@@ -591,114 +789,123 @@ test('the refresh after a save keeps the box being typed in, with its text', asy
   assert.equal(limitBox(h, 1).value, '4');
 });
 
-test('after a save the keyboard returns to the edited box only when nothing else has it', async t => {
-  const server = liveServer();
-  const h = await livePage(t, server);
+test('after a save the keyboard returns to the field only when nothing else has it', async t => {
+  const h = await livePage(t, liveServer());
   change(h, limitBox(h, 1), '3');
   await settle();
   assert.equal(h.d.activeElement, limitBox(h, 1), 'nothing had the keyboard');
   h.$('caSearch').focus();
   change(h, limitBox(h, 2), '4');
   await settle();
-  assert.equal(h.d.activeElement, h.$('caSearch'), 'the search box keeps it');
+  assert.equal(h.d.activeElement, h.$('caSearch'), 'the search keeps it');
 });
 
-test('the refresh after a save never shows the Loading row', async t => {
-  const server = liveServer();
-  const h = await livePage(t, server);
+test('after somebody is chosen the keyboard goes on to the new name, and after a removal to what is left', async t => {
+  const h = await livePage(t, liveServer([TWO_TEACHERS[0], COURSES[0]]));
+  await h.press(h.row('CS101').querySelector('[data-ca-assign]'));
+  await pick(h, 1);
+  await settle();
+  assert.equal(h.d.activeElement, h.row('CS101').querySelector('[data-ca-who="1"]'));
+  await h.press(h.row('CS112').querySelector('[data-ca-who="1"]'));
+  await h.press(h.$('caPopRemove'));
+  await settle();
+  assert.equal(h.d.activeElement, h.row('CS112').querySelector('[data-ca-who="2"]'));
+});
+
+test('a course that was just given somebody stays in sight among those without an instructor', async t => {
+  const h = await livePage(t, liveServer([TWO_TEACHERS[0], COURSES[0]]));
+  await h.tick(h.$('caOnlyNobody'));
+  await h.press(h.row('CS101').querySelector('[data-ca-assign]'));
+  await pick(h, 1);
+  await settle();
+  assert.deepEqual(h.shown('caTable').map(row => row.dataset.course), ['CS101']);
+  assert.equal(h.$('caNobodyCount').textContent, '0');
+  await h.type(h.$('caSearch'), '');
+  assert.deepEqual(h.shown('caTable'), [], 'the next question is asked afresh');
+  assert.equal(words(h.$('imTabAssignments').querySelector('.empty-title')), say('Every course has an instructor', 'لكل مقرر مدرس'));
+});
+
+test('the list stays on the screen while the new one is on its way', async t => {
+  const server = liveServer(), h = await livePage(t, server);
   server.getGate = deferred();
   change(h, limitBox(h, 1), '3');
-  await settle();            // the save is done, the read is pending
-  assert.equal(h.d.querySelectorAll('#caTable .empty-note').length, 0);
-  assert.equal(h.d.querySelectorAll('#caTable .ca-teacher').length, 2);
+  await settle();            // the save is done, the read is not
+  assert.equal(h.$('imTabAssignments').querySelector('.empty-state').hidden, true);
+  assert.equal(h.d.querySelectorAll('#caTable tbody .ca-teacher').length, 2);
   server.getGate.release();
   await settle();
   assert.equal(limitBox(h, 1).value, '3');
 });
 
-test('a failed save reports the error and the box shows what is stored', async t => {
-  const server = liveServer();
-  const h = await livePage(t, server);
+test('a save that fails is said, and the field shows what is stored', async t => {
+  const server = liveServer(), h = await livePage(t, server);
   server.fail = true;
-  const box = limitBox(h, 2);
-  box.focus();
-  change(h, box, '4');
+  limitBox(h, 2).focus();
+  change(h, limitBox(h, 2), '4');
   await settle();
-  assert.equal(h.notices.filter(n => n.type === 'error').at(-1).text, 'Boom');
+  assert.equal(h.notices.filter(one => one.type === 'error').at(-1).text, 'Boom');
   assert.equal(limitBox(h, 2).value, '', 'the typed 4 is gone: the server holds none');
   assert.equal(limitBox(h, 1).value, '2');
   server.fail = false;
-  change(h, limitBox(h, 1), '3');   // the queue still works after a failure
+  change(h, limitBox(h, 1), '3');   // the next save still runs
   await settle();
   assert.deepEqual(setPosts(h).at(-1).body.instructors, [{ id: 1, max_sections: 3 }, { id: 2, max_sections: null }]);
 });
 
-test('after a refresh fails, the next save reloads first and does not undo the earlier save', async t => {
-  const server = liveServer();
-  const h = await livePage(t, server);
+test('when the new list does not come, the next save reads it first and does not undo the save before', async t => {
+  const server = liveServer(), h = await livePage(t, server);
   server.getFail = true;
-  change(h, limitBox(h, 1), '3');   // saved; its refresh fails, so the table still holds 2
+  change(h, limitBox(h, 1), '3');   // saved; the list on the screen still holds 2
   await settle();
   assert.equal(setPosts(h).length, 1);
   server.getFail = false;
   change(h, limitBox(h, 2), '4');
   await settle();
+  await settle();
   assert.deepEqual(setPosts(h).at(-1).body.instructors, [{ id: 1, max_sections: 3 }, { id: 2, max_sections: 4 }], 'the first save is kept');
   assert.deepEqual([limitBox(h, 1).value, limitBox(h, 2).value], ['3', '4']);
 });
 
-test('while the table cannot be refreshed a change is not posted and the box shows what is stored', async t => {
-  const server = liveServer();
-  const h = await livePage(t, server);
+test('while the list cannot be read a change is not sent, and the field shows what is stored', async t => {
+  const server = liveServer(), h = await livePage(t, server);
   server.getFail = true;
   change(h, limitBox(h, 1), '3');
   await settle();
-  const box = limitBox(h, 2);
-  box.focus();
-  change(h, box, '4');              // the reload before this save fails again
+  limitBox(h, 2).focus();
+  change(h, limitBox(h, 2), '4');   // the read before this save fails again
   await settle();
-  assert.equal(setPosts(h).length, 1, 'no list is built from a table that may be out of date');
+  assert.equal(setPosts(h).length, 1, 'no list is built from one that may be out of date');
   assert.equal(limitBox(h, 2).value, '', 'the typed 4 is gone: it was not saved');
-  assert.equal(h.notices.filter(n => n.type === 'error').length, 2, 'each failed refresh is reported once');
+  assert.equal(h.notices.filter(one => one.type === 'error').length, 2, 'each failed read is said once');
 });
 
-test('a focused box the user did not edit takes the refreshed value', async t => {
-  const server = liveServer();
-  server.courses.push({
+test('a field with the keyboard that nobody typed in takes the new value', async t => {
+  const server = liveServer([TWO_TEACHERS[0], {
     course_code: 'CS113', course_name: 'Programming II', programme_term: 3, credit_hours: 3,
     instructor: { id: 3, full_name: 'Dr Old Name', role: 'primary', max_sections: null }, co_instructors: [],
-  });
+  }]);
   const h = await livePage(t, server);
-  server.courses[1].instructor.max_sections = 5;   // changed elsewhere since the page loaded
-  limitBox(h, 3).focus();           // focused, nothing typed
-  const first = limitBox(h, 1);
-  first.value = '3';
-  first.dispatchEvent(new h.w.Event('change', { bubbles: true }));
+  server.courses[1].instructor.max_sections = 5;   // changed elsewhere since the page came
+  limitBox(h, 3).focus();
+  change(h, limitBox(h, 1), '3');
   await settle();
   assert.equal(h.d.activeElement, limitBox(h, 3), 'the keyboard stays where it was');
-  assert.equal(limitBox(h, 3).value, '5', 'not the old blank');
+  assert.equal(limitBox(h, 3).value, '5', 'not the blank from before');
 });
 
-test('a queued add is dropped when the programme is switched, and its picker closes', async t => {
-  const server = liveServer();
-  const h = await livePage(t, server);
-  const gate = deferred();
+test('a choice that waits is dropped when another program is opened, and its search goes away', async t => {
+  const server = liveServer(), h = await livePage(t, server), gate = deferred();
   server.gates.push(gate.promise);
   change(h, limitBox(h, 1), '3');   // held by the server
   await settle();
-  h.d.querySelector('#caTable [data-ca-assign]').click();
-  const search = h.$('caPopSearch');
-  search.value = 'old';
-  search.dispatchEvent(new h.w.Event('input'));
-  await new Promise(r => setTimeout(r, 400));
-  [...h.d.querySelectorAll('#caPopResults .ca-pop-opt')].find(o => o.dataset.id === '3').click();   // queued
-  await settle();
-  h.$('caProgram').value = 'AI';                 // the user moves to another programme
-  h.$('caProgram').dispatchEvent(new h.w.Event('change'));
-  await settle();
-  assert.equal(h.$('caProgram').value, 'AI');
+  await h.press(h.d.querySelector('#caTable [data-ca-assign]'));
+  await find(h, 'old');
+  await pick(h, 3);                 // waits for the save before it
+  await h.press(h.d.querySelector('#caTable [data-ca-assign]'));
+  await h.choose('CS');
+  assert.equal(h.$('caPop').hidden, true);
   gate.release();
   await settle();
-  assert.equal(setPosts(h).length, 1, 'the add meant for the first list is not posted to the other one');
-  assert.equal(h.$('caPop').style.display, 'none');
+  await settle();
+  assert.equal(setPosts(h).length, 1, 'what was meant for the first list is not sent for the other one');
 });

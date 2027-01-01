@@ -55,7 +55,7 @@ WIDTHS = (390, 1440)
 # by its tab, i.e. its URL hash).
 SCREENS = {
     "advisor portfolio": ("/advisor-portfolio/?advisor_id=1", "#apAdvisorBar"),
-    "instructor management": ("/instructor-management/", "main .filter-bar"),
+    "instructor management": ("/instructor-management/", "main .tab-line"),
     "planner": ("/planner/", "#plbLoad"),
     "timetable workspace": ("/timetable-workspace/", "#twListBar"),
     "dashboard: student": ("/#student", "#student .sd-ask"),

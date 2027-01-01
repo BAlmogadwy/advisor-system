@@ -321,11 +321,11 @@ def _option(name, mappings, unscheduled=()):
 
 
 # Each option with what its tab must say (registered week included, three credits a course):
-#   B1  15 cr  4 days, Thu free   ends 14:15  longest gap 1 h 45 min
-#   B2  12 cr  4 days, Thu free   ends 14:00  longest gap 45 min, one course not scheduled
-#   B3  15 cr  5 days, no free    ends 16:15  longest gap 1 h
-#   C1  15 cr  4 days, Thu free   ends 14:00  longest gap 2 h 30 min
-#   C2  15 cr  5 days, no free    ends 14:00  longest gap 3 h 30 min
+#   B1  15 hours  4 days, Thu free   ends 14:15  longest gap 1 h 45 min
+#   B2  12 hours  4 days, Thu free   ends 14:00  longest gap 45 min, one course not scheduled
+#   B3  15 hours  5 days, no free    ends 16:15  longest gap 1 h
+#   C1  15 hours  4 days, Thu free   ends 14:00  longest gap 2 h 30 min
+#   C2  15 hours  5 days, no free    ends 14:00  longest gap 3 h 30 min
 B1 = _option(
     "B1",
     [
@@ -674,8 +674,13 @@ class PlannerBoardCase(StaticLiveServerTestCase):
         clock=False,
         source="eligible",
         plan=True,
+        script="on",
+        address="/planner/",
     ):
+        """`script`: "off" = a browser with scripts switched off, "late" = the page's own script has
+        not arrived yet (the first moment of every visit, which a slow connection makes long)."""
         context = self.browser.new_context(
+            java_script_enabled=script != "off",
             locale="ar" if language == "ar" else "en-US",
             extra_http_headers={"Accept-Language": language},
             viewport={"width": width, "height": height},
@@ -709,6 +714,8 @@ class PlannerBoardCase(StaticLiveServerTestCase):
             )
         if font == "wide":
             context.add_init_script(WIDE_FONT)
+        if script == "late":
+            context.route("**/js/page-planner-board*.js*", lambda route: route.abort())
         context.route("**/ops/planner/context/", fake.context)
         context.route("**/report/student-plan/**", fake.plan)
         context.route("**/ops/planner/sections-catalog/", fake.catalog)
@@ -722,19 +729,20 @@ class PlannerBoardCase(StaticLiveServerTestCase):
         page.on("pageerror", lambda error: self.page_errors.append(str(error)))
         if clock:
             page.clock.install()  # the test moves time itself (the 30 minute rule)
-        page.goto(f"{self.live_server_url}/planner/")
-        page.add_style_tag(content=NO_MOTION)
+        page.goto(f"{self.live_server_url}{address}")
+        if script != "off":
+            page.add_style_tag(content=NO_MOTION)
         self.assertEqual(page.evaluate("document.documentElement.lang"), language)
         if load:
             self._fetch(page, STUDENT_ID)
-            # The recommendations, the blocked fold and the plan's own list (the "eligible" source
-            # lists the courses the student could add) have all arrived.
-            expect(page.locator("#plbSource option[value='recommended']")).to_have_text(
-                re.compile(r"\([1-9]\d*\)")
-            )
-            expect(page.locator("#plbSource option[value='eligible']")).to_have_text(
-                re.compile(r"\([1-9]\d*\)")
-            )
+            # The recommendations and the plan's own list (the "eligible" source lists the courses
+            # the student could add) have both arrived: each choice says how many courses it holds,
+            # and the chosen one's number is in the head of the list.
+            expect(page.locator("#plbSource")).to_be_enabled()
+            chosen = page.input_value("#plbSource")
+            for name in ("recommended", "eligible"):
+                count = "#plbAvailCount" if name == chosen else f"#plbSource option[value='{name}']"
+                expect(page.locator(count)).to_have_text(re.compile(r" [1-9]\d*$"))
             if plan:
                 self._plan_recommended(page)
             # Most tests read the courses the student could add: that is the "eligible" source.
@@ -786,8 +794,8 @@ class PlannerBoardCase(StaticLiveServerTestCase):
     start_on: str | None = None
 
     def _start(self, page) -> None:
-        if self.start_on and page.locator(f"#plbTabs [data-opt='{self.start_on}']").count():
-            page.click(f"#plbTabs [data-opt='{self.start_on}']")
+        if self.start_on in self._options(page):
+            self._pick(page, self.start_on)
 
     def _built(self, fake=None, **kwargs):
         fake = fake or BuildFake()
@@ -821,6 +829,14 @@ class PlannerBoardCase(StaticLiveServerTestCase):
     def _tab_names(page) -> list[str]:
         return page.eval_on_selector_all(
             "#plbTabs [role='tab']", "tabs => tabs.map(t => t.dataset.opt || '(registered)')"
+        )
+
+    @staticmethod
+    def _options(page) -> list[str]:
+        """Every option on offer, in order: the ones with a tab, then those that wait under "More"."""
+        return page.eval_on_selector_all(
+            "#plbTabs [data-opt], #plbMoreList [data-more]",
+            "ns => ns.map(n => n.dataset.opt || n.dataset.more)",
         )
 
     @staticmethod
@@ -867,8 +883,27 @@ class PlannerBoardCase(StaticLiveServerTestCase):
         return page.eval_on_selector_all(selector, "rows => rows.map(r => r.dataset.code)")
 
     def _load(self, page) -> tuple[str, str]:
-        """The plan panel's load ("15 / 18 cr") and the line under its meter."""
+        """The plan panel's load ("15 of 18 hours") and the line under its meter."""
         return self._text(page, "#plbPlanLoad"), self._text(page, "#plbMeterLine")
+
+    @staticmethod
+    def _facts(page, part: str = "#plbFacts") -> dict[str, str]:
+        """The facts of a part of the column beside the week, by their names."""
+        return page.evaluate(
+            "(part) => Object.fromEntries([...document.querySelectorAll(`${part} dt`)].map((dt) =>"
+            " [dt, dt.nextElementSibling].map((n) => n.textContent.replace(/\\s+/g, ' ').trim())))",
+            part,
+        )
+
+    def _offered(self, page, code: str) -> tuple[str, str, str]:
+        """A course of the Available list: its hours, its sections, and the words under its name."""
+        row = f"#plbAvailList .plb-arow[data-code='{code}']"
+        under = f"{row} .plb-meta"
+        return (
+            self._text(page, f"{row} .plb-cr"),
+            self._text(page, f"{row} .plb-secsbtn"),
+            self._text(page, under) if page.locator(under).count() else "",
+        )
 
     @staticmethod
     def _add(page, code: str, source: str = "eligible") -> None:
@@ -925,12 +960,31 @@ class PlannerBoardCase(StaticLiveServerTestCase):
 
     @staticmethod
     def _pick(page, name: str) -> None:
-        """Select an option, from its tab or from "More options"."""
+        """Select an option, from its tab or from "More"."""
         if page.locator(f"#plbTabs [data-opt='{name}']").count():
             page.click(f"#plbTabs [data-opt='{name}']")
         else:
             page.click("#plbMoreBtn")
             page.click(f"#plbMoreList [data-more='{name}']")
+
+    @staticmethod
+    def _rules_open(page) -> None:
+        """The rules stand in a panel behind their button, closed until they are asked for."""
+        if page.locator("#plbRulesBox").get_attribute("open") is None:
+            page.click("#plbRulesBox > summary")
+
+    @staticmethod
+    def _rules_close(page) -> None:
+        if page.locator("#plbRulesBox").get_attribute("open") is not None:
+            page.click("#plbRulesBox > summary")
+
+    @classmethod
+    def _rule(cls, page, selector: str) -> None:
+        """Press a control of the rules. Their panel stays open, as it does for an adviser. A radio
+        button is pressed on its words, as everyone does: they cover it."""
+        cls._rules_open(page)
+        words = page.locator(f"#plbZoneRules label:has({selector})")
+        (words if words.count() else page.locator(selector)).click()
 
     @staticmethod
     def _rules_now(page) -> dict:
@@ -956,28 +1010,30 @@ class PlannerBoardCase(StaticLiveServerTestCase):
             cls._remove(page, code)
         expect(page.locator("#plbPlanList .plb-prow[data-reg]")).to_have_count(0)
 
-    @staticmethod
-    def _rules(page, **values) -> None:
+    @classmethod
+    def _rules(cls, page, **values) -> None:
         """Set the given rules on the board's own controls (a changed eligibility over an edited
         course list is confirmed with "Change and clear"; Keep over changed registered rows with
-        "Drop the changes")."""
+        "Drop the changes"), and close their panel."""
+        cls._rules_open(page)
         if "mode" in values:
-            page.click("#plbRegIgnore" if values["mode"] == "ignore" else "#plbRegKeep")
+            cls._rule(page, "#plbRegIgnore" if values["mode"] == "ignore" else "#plbRegKeep")
             if values["mode"] == "keep" and page.locator("#plbEligConfirm").is_visible():
                 page.click("#plbEligGo")
         if "elig" in values:
-            page.click("#plbEligRelaxed" if values["elig"] == "relaxed" else "#plbEligStrict")
+            cls._rule(page, "#plbEligRelaxed" if values["elig"] == "relaxed" else "#plbEligStrict")
             if page.locator("#plbEligConfirm").is_visible():
                 page.click("#plbEligGo")
         if "max" in values:
             page.fill("#plbMaxIn", str(values["max"]))
             page.press("#plbMaxIn", "Enter")
         if "prog" in values:
-            page.click("#plbProgOnly" if values["prog"] else "#plbProgAny")
+            cls._rule(page, "#plbProgOnly" if values["prog"] else "#plbProgAny")
         if "full" in values:
             page.set_checked("#plbFullIn", values["full"])
         if "swap" in values:
             page.set_checked("#plbSwapIn", values["swap"])
+        cls._rules_close(page)
 
 
 # The page never scrolls sideways, nothing sits past the screen and no class of the week is cut.
@@ -985,8 +1041,12 @@ OVERFLOWS = """() => {
   const W = innerWidth, bad = [];
   const root = document.documentElement;
   if (root.scrollWidth > W + 1) bad.push(`the page scrolls sideways: ${root.scrollWidth} > ${W}`);
-  for (const el of document.querySelectorAll('.plb *, .plb-load *')) {
-    if (!el.getClientRects().length || el.closest('.sr-only') || (el.closest('.plb-tablist') && getComputedStyle(el.closest('.plb-tablist')).overflowX === 'auto' && el !== el.closest('.plb-tablist')) || el.closest('.plb-curtt-d')) continue;
+  for (const el of document.querySelectorAll('.page-header *, .plb *')) {
+    // What a closed part holds, and what is there for a screen reader (by its class, or a line of
+    // the page that is only heard), is laid out unseen.
+    if (!el.getClientRects().length || el.closest('.visually-hidden, .sr-only, details:not([open]) > :not(summary)')) continue;
+    const said = el.closest('.plb-said');
+    if (said && said.offsetWidth <= 1) continue;
     const r = el.getBoundingClientRect();
     if (r.width <= 2 && r.height <= 2) continue;
     if (r.left < -0.5 || r.right > W + 0.5)
@@ -1010,11 +1070,47 @@ OVERLAPS = """() => {
   return bad;
 }"""
 
-CONTROL_HEIGHTS = """() => {
+# The points of a floating box (its corners and the middle of its sides) where something else is on
+# top, or where the box is cut off.
+COVERED = """(selector) => {
+  const node = document.querySelector(selector);
+  node.scrollIntoView({ block: 'nearest' });
+  const r = node.getBoundingClientRect();
+  const [xs, ys] = [[r.left + 6, r.left + r.width / 2, r.right - 6], [r.top + 6, r.top + r.height / 2, r.bottom - 6]];
+  return ys.flatMap((y) => xs.map((x) => {
+    const on = document.elementFromPoint(x, y);
+    return on && node.contains(on) ? null : `${Math.round(x)},${Math.round(y)}: ${on ? on.tagName + '#' + on.id + '.' + on.className : 'outside'}`;
+  })).filter(Boolean);
+}"""
+
+# The buttons that are filled, by their id or their words: their ground stands out of the page's, at
+# least 3:1. An ordinary button has the page's ground and a line round it, and one that is off is pale.
+FILLED = """() => {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 1;
+  const cx = cv.getContext('2d', { willReadFrequently: true });
+  const lum = (ground, ...over) => {
+    cx.globalAlpha = 1;
+    for (const v of [ground, ...over]) { cx.fillStyle = '#fff'; cx.fillStyle = v; cx.fillRect(0, 0, 1, 1); }
+    return [...cx.getImageData(0, 0, 1, 1).data].slice(0, 3)
+      .map((x) => { x /= 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; })
+      .reduce((s, x, i) => s + x * [0.2126, 0.7152, 0.0722][i], 0);
+  };
+  const page = getComputedStyle(document.body).backgroundColor;
+  return [...document.querySelectorAll('.page-header .btn, .plb .btn')]
+    .filter((b) => b.getClientRects().length && !b.closest('details:not([open]) > :not(summary)'))
+    .filter((b) => { const [x, y] = [lum(page), lum(page, getComputedStyle(b).backgroundColor)];
+      return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05) >= 3; })
+    .map((b) => b.id || b.textContent.trim());
+}"""
+
+# Every control and how high the place to press is. `finger` counts the ticks and the signs that
+# explain too: a mouse finds them at their own size, a finger needs as much room as for a button.
+CONTROL_HEIGHTS = """(finger) => {
   const out = [];
-  for (const el of document.querySelectorAll('.plb button, .plb input:not([type=checkbox]), .plb-load button, .plb-load input, .plb-load select, .plb-cap, .plb label.plb-tickwrap')) {
-    if (!el.getClientRects().length) continue;
-    const box = el.closest('.plb-cap') || el;
+  for (const el of document.querySelectorAll('.page-header :is(button, input, select, summary), .plb :is(button, input, select, summary)')) {
+    if (!el.getClientRects().length || el.closest('.visually-hidden, details:not([open]) > :not(summary)')) continue;
+    if (!finger && el.matches('.ux-info, [type="checkbox"], [type="radio"]')) continue;
+    const box = el.closest('.fb-search, label') || el;
     out.push([el.id || el.className || el.tagName, box.getBoundingClientRect().height]);
   }
   return out;

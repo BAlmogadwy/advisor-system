@@ -119,10 +119,11 @@ function limitsServer({ preview, commit } = {}) {
 
 /* `program`: what the user types (null: nothing). `own`: the person's own programmes by section.
  * `section`: the radio the user picks once the page is up (null: none).
+ * `open`: the tab of the limits is opened, which reads them.
  * `stored`: what this browser remembered from an earlier visit.
  * `storage`: 'throws' when reading localStorage itself throws (blocked site
  * data), 'fails' when its reads and writes throw. */
-async function page(t, { program = 'AI', section = 'M', stored = null, storage = 'ok', limits = limitsServer(), confirm = async () => true, generate = body => answer(generated(undefined, body.section)), exportFile = () => fileAnswer(''), rosterFile = () => fileAnswer(''), localDepartments = null, own = null, courses = (prog, side) => answer({ ok: true, courses: coursesFor(prog, side) }), realDialogs = false } = {}) {
+async function page(t, { program = 'AI', section = 'M', open = true, stored = null, storage = 'ok', limits = limitsServer(), confirm = async () => true, generate = body => answer(generated(undefined, body.section)), exportFile = () => fileAnswer(''), rosterFile = () => fileAnswer(''), localDepartments = null, own = null, courses = (prog, side) => answer({ ok: true, courses: coursesFor(prog, side) }), realDialogs = false } = {}) {
   const errors = [];
   const virtualConsole = new VirtualConsole();
   virtualConsole.on('jsdomError', error => errors.push(error));
@@ -175,7 +176,7 @@ async function page(t, { program = 'AI', section = 'M', stored = null, storage =
   const emit = (element, type) => element.dispatchEvent(new window.Event(type, { bubbles: true }));
   if (section) $(`spSection${section}`).click();
   if (program !== null) { $('spProgram').value = program; emit($('spProgram'), 'change'); }
-  $('spToggleAdv').click();
+  if (open) $('spToggleAdv').click();
   await settle();
   const row = code => window.document.querySelector(`#spAdvBody tr[data-code="${code}"]`);
   const input = code => row(code).querySelector('.adv-input');
@@ -217,7 +218,7 @@ test('editing a limit and leaving the field writes nothing; the row is a draft',
   assert.ok(ui.row('AI491').classList.contains('sp-adv-draft'));
   assert.equal(ui.row('AI491').querySelector('.sp-adv-state').textContent, say('Modified', 'معدَّل'));
   assert.equal(ui.text('spAdvBadge'), '1');
-  assert.equal(ui.text('spAdvDrafts'), say('1 unsaved change', '1 تعديل غير محفوظ'));
+  assert.equal(ui.text('spAdvDrafts'), say('1 unsaved change', 'تعديلات غير محفوظة: 1'));
   assert.equal(ui.saveOff(), false);
   assert.ok(!ui.row('CS211').classList.contains('sp-adv-draft'), 'an untouched saved limit is not a draft');
 });
@@ -258,7 +259,7 @@ test('Discard drops drafts and makes no request', async t => {
 
   assert.equal(ui.input('AI491').value, '5');
   assert.equal(ui.row('CS211').querySelector('.adv-all').checked, false);
-  assert.ok(ui.$('spAdvBadge').classList.contains('d-none'));
+  assert.equal(ui.text('spAdvBadge'), '');
   assert.equal(ui.saveOff(), true);
   assert.deepEqual(ui.writes(), []);
 });
@@ -316,15 +317,15 @@ test('Save previews, confirms course · programme · old → new, then commits w
     [...tr.querySelectorAll('td')].map(td => td.textContent.trim()));
   assert.deepEqual(rows, [
     ['AI491', 'AI', '5', '6'],
-    ['CS211', say('AI All programmes', 'AI كل البرامج'), '30', '28'],
-    ['CS211', say('DS All programmes', 'DS كل البرامج'), say('— (default)', '— (الافتراضي)'), '28'],
+    ['CS211', say('AI All programs', 'AI كل البرامج'), '30', '28'],
+    ['CS211', say('DS All programs', 'DS كل البرامج'), say('— (default)', '— (الافتراضي)'), '28'],
   ]);
-  assert.match(ui.dialogs[0].body, AR ? /1 صف مطابق/ : /1 row already matches/);
-  assert.equal(ui.dialogs[0].title, say('Save 3 seat limits for men (M)?', 'حفظ 3 من حدود الشعب للطلاب (M)؟'));
-  assert.equal(ui.text('spStatus'), say('Saved 3 seat limits for men (M); each change is in the audit log.', 'حُفظ 3 حد للطلاب (M) وسُجّل في سجل التدقيق.'));
+  assert.match(ui.dialogs[0].body, AR ? /صفوف مطابقة أصلاً ولن تتغيّر: 1\./ : /1 row already matches/);
+  assert.equal(ui.dialogs[0].title, say('Save 3 seat limits for men?', 'حفظ 3 من حدود الشعب للطلاب؟'));
+  assert.equal(ui.text('spStatus'), say('Saved 3 seat limits for men; each change is in the audit log.', 'حُفظت حدود للطلاب: 3، وسُجّل كل تغيير في سجل التدقيق.'));
   // The panel is reloaded from the server: the drafts are gone.
   assert.equal(ui.requests.filter(r => r.method === 'GET').length, 2);
-  assert.ok(ui.$('spAdvBadge').classList.contains('d-none'));
+  assert.equal(ui.text('spAdvBadge'), '');
 });
 
 test('cancelling the confirmation writes nothing and keeps the drafts', async t => {
@@ -345,16 +346,16 @@ test('Save is unavailable with no programme on screen', async t => {
 
   assert.equal(ui.saveOff(), true);
   assert.equal(ui.$('spAdvSaveDb').disabled, false, 'still focusable');
-  assert.equal(ui.$('spAdvSaveDb').title, say('Choose a programme first: limits are saved per programme.', 'اختر برنامجاً أولاً: الحدود تُحفظ لكل برنامج.'));
+  assert.equal(ui.$('spAdvSaveDb').title, say('Choose a program first: limits are saved per program.', 'اختر برنامجاً أولاً: الحدود تُحفظ لكل برنامج.'));
   assert.equal(ui.$('spAdvSaveDb').getAttribute('aria-describedby'), 'spAdvDrafts');
   assert.equal(ui.text('spAdvDrafts'), say(
-    '1 what-if change for Generate — choose a programme to save',
-    '1 تعديل للحساب فقط — اختر برنامجاً لحفظه',
+    '1 what-if change for Generate — choose a program to save',
+    'تعديلات للتوليد فقط: 1 — اختر برنامجاً لحفظها',
   ));
   ui.$('spAdvSaveDb').click();
   await settle();
   assert.deepEqual(ui.writes(), []);
-  assert.equal(ui.text('spStatus'), say('Choose a programme first: limits are saved per programme.', 'اختر برنامجاً أولاً: الحدود تُحفظ لكل برنامج.'));
+  assert.equal(ui.text('spStatus'), say('Choose a program first: limits are saved per program.', 'اختر برنامجاً أولاً: الحدود تُحفظ لكل برنامج.'));
 });
 
 test('an invalid value blocks Save and is marked on its field', async t => {
@@ -366,7 +367,7 @@ test('an invalid value blocks Save and is marked on its field', async t => {
   assert.equal(ui.row('AI491').querySelector('.sp-adv-state').textContent, say('Whole number 1–500', 'رقم صحيح من 1 إلى 500'));
   assert.equal(ui.saveOff(), true);
   assert.equal(ui.$('spAdvSaveDb').title, say('Fix the invalid values before saving.', 'صحّح القيم غير الصالحة قبل الحفظ.'));
-  assert.equal(ui.text('spAdvDrafts'), say('1 value to fix before saving', '1 قيمة تحتاج تصحيحاً قبل الحفظ'));
+  assert.equal(ui.text('spAdvDrafts'), say('1 value to fix before saving', 'قيم تحتاج إلى تصحيح قبل الحفظ: 1'));
   assert.equal(ui.$('spAdvReset').disabled, false);
   ui.$('spGenerate').click();
   await settle();
@@ -392,7 +393,7 @@ test('removing a saved limit is its own confirmed action and keeps other drafts'
   await settle();
   assert.deepEqual(ui.writes().map(w => w.body.dry_run), [true], 'cancelled: no commit');
   assert.deepEqual(ui.writes()[0].body.changes, [{ course_code: 'AI491', side: 'M', max_capacity: null, all_programmes: false }]);
-  assert.equal(ui.dialogs[0].title, say('Remove the saved limit of AI491 for men (M)?', 'إزالة الحد المحفوظ لـ AI491 للطلاب (M)؟'));
+  assert.equal(ui.dialogs[0].title, say('Remove the saved limit of AI491 for men?', 'إزالة الحد المحفوظ لـ AI491 للطلاب؟'));
   const shown = new JSDOM(ui.dialogs[0].body).window.document;
   assert.equal(shown.querySelector('p').textContent, say('After removal the default applies to this course.', 'بعد الإزالة يُطبَّق الحد الافتراضي على هذا المقرر.'));
   assert.equal(shown.querySelector('td strong').textContent, say('removed (default)', 'يُزال (الافتراضي)'));
@@ -458,7 +459,7 @@ test('the Department Summary lists every department: ours (the server\'s list, C
   await settle();
 
   assert.deepEqual(summaryGroups(ui), [['ours', ['AI', 'COE']], ['service', ['MATH']]]);
-  assert.deepEqual([...ui.window.document.querySelectorAll('#spDeptSummary .sp-sum-group th')].map(th => th.textContent),
+  assert.deepEqual([...ui.window.document.querySelectorAll('#spDeptSummary .table-group-row th')].map(th => th.textContent),
     say(['Our departments', 'Service departments (sections to request)'], ['أقسامنا', 'الأقسام الخدمية (شعب تُطلب منها)']));
 });
 
@@ -474,19 +475,19 @@ test('the page keeps no department list of its own', async t => {
 /* ── One section per plan: Male (M) or Female (F) ── */
 
 const radios = ui => ['M', 'F'].map(code => ui.$(`spSection${code}`));
-const choose = say('Choose Male (M) or Female (F).', 'اختر شطر الطلاب (M) أو الطالبات (F).');
+const choose = say('Choose Male or Female.', 'اختر الطلاب أو الطالبات.');
 
 test('the Section control is a required radio group, named in the page\'s language, inside the scope form', async t => {
   const ui = await page(t, { section: null });
   const group = ui.$('spSectionGroup');
   assert.equal(group.getAttribute('role'), 'radiogroup');
   assert.equal(group.getAttribute('aria-required'), 'true');
-  assert.equal(ui.$(group.getAttribute('aria-labelledby')).textContent.trim(), say('Section', 'الشطر'));
+  assert.equal(ui.$(group.getAttribute('aria-labelledby')).textContent.trim(), say('Students', 'الطلاب'));
   assert.equal(group.getAttribute('aria-describedby'), 'spSectionMsg');
   assert.deepEqual(radios(ui).map(r => [r.type, r.name, r.value, r.form === ui.$('spScopeForm')]),
     [['radio', 'spSection', 'M', true], ['radio', 'spSection', 'F', true]]);
   assert.deepEqual(radios(ui).map(r => r.labels[0].textContent.replace(/\s+/g, ' ').trim()),
-    say(['Male (M)', 'Female (F)'], ['طلاب (M)', 'طالبات (F)']));
+    say(['Male', 'Female'], ['طلاب', 'طالبات']));
 });
 
 test('a first visit chooses nothing, and Generate then asks nothing of the server: an alert at the control takes the keyboard', async t => {
@@ -556,7 +557,7 @@ test('Reset clears the scope and keeps the chosen section: a preference, not a d
 
 for (const [code, words] of [
   ['section_required', choose],
-  ['section_invalid', say('That section is not valid: choose Male (M) or Female (F).', 'الشطر غير صالح: اختر شطر الطلاب (M) أو الطالبات (F).')],
+  ['section_invalid', say('That choice is not valid: choose Male or Female.', 'اختيار غير صالح: اختر الطلاب أو الطالبات.')],
 ]) {
   test(`a Generate refused as ${code} is said at the Section control, in the page's words`, async t => {
     const ui = await page(t, { section: 'F', generate: () => answer({ ok: false, code, error: 'server words' }, 400) });
@@ -583,18 +584,32 @@ function sectionPlan(section = 'F', { noSection = 0, left = 0 } = {}) {
   return data;
 }
 
-test('the result names what it is for: programme, term and section', async t => {
-  for (const [program, section, heading] of [
-    ['AI', 'F', say('AI · 1448 T1 · Female (F)', 'AI · 1448 ف1 · طالبات (F)')],
-    ['', 'M', say('All programmes · 1448 T1 · Male (M)', 'كل البرامج · 1448 ف1 · طلاب (M)')],
-    ['AI, DS', 'M', say('AI, DS · 1448 T1 · Male (M)', 'AI, DS · 1448 ف1 · طلاب (M)')],
+const scopeLine = ui => (ui.$('spResultsScope').hidden ? '' : ui.text('spResultsScope'));
+
+test('the plan says what it is for once the fields name another one: programs, term and side', async t => {
+  for (const [program, section, line] of [
+    ['AI', 'F', say('Plan: AI · Term 1, 1448 · Female', 'الخطة: AI · الفصل 1، 1448 · طالبات')],
+    ['', 'M', say('Plan: All programs · Term 1, 1448 · Male', 'الخطة: كل البرامج · الفصل 1، 1448 · طلاب')],
+    ['DS, AI', 'M', say('Plan: AI, DS · Term 1, 1448 · Male', 'الخطة: AI، DS · الفصل 1، 1448 · طلاب')],
   ]) {
     const ui = await page(t, { program, section, generate: body => answer(sectionPlan(body.section)) });
+    ui.$('spSemester').value = '1';
+    ui.$('spYear').value = '1448';
     ui.$('spGenerate').click();
     await settle();
-    assert.equal(ui.text('spResultsScope'), heading, program || 'all');
+    assert.equal(scopeLine(ui), '', 'the fields at the side say it');
+    await ui.setProgram(program.toLowerCase().split(', ').reverse().join(','));
+    assert.equal(scopeLine(ui), '', 'the same programs, typed another way');
+
+    await ui.choose(section === 'M' ? 'F' : 'M');
+    assert.equal(scopeLine(ui), line);
     const codes = [...ui.$('spResultsScope').querySelectorAll('bdi')].map(b => b.textContent);
-    assert.ok(codes.includes(`(${section})`) && codes.includes('1448'), codes.join('|'));
+    assert.deepEqual(codes, program ? program.split(', ').sort() : []);
+    await ui.choose(section);
+    assert.equal(scopeLine(ui), '');
+    ui.$('spYear').value = '1449';
+    ui.emit(ui.$('spYear'), 'change');
+    assert.equal(scopeLine(ui), line, 'another year is another plan');
   }
 });
 
@@ -614,7 +629,7 @@ test('Export sends the section the result on screen is for, even after the radio
   const sent = ui.requests.filter(r => r.url === EXPORT).map(r => r.body.section);
   assert.deepEqual(sent, ['F', 'F']);
   assert.deepEqual(ui.downloads, ['section_plan_1448_1_AI_F.xlsx', 'section_plan_1448_1_F.xlsx']);
-  assert.equal(ui.text('spResultsScope'), say('AI · 1448 T1 · Female (F)', 'AI · 1448 ف1 · طالبات (F)'));
+  assert.equal(scopeLine(ui), say('Plan: AI · Term 1, 1448 · Female', 'الخطة: AI · الفصل 1، 1448 · طالبات'));
 });
 
 test('a result that arrives after the radio changed is named, and exported, for the section it was generated for', async t => {
@@ -631,7 +646,7 @@ test('a result that arrives after the radio changed is named, and exported, for 
   release();
   await settle();
 
-  assert.equal(ui.text('spResultsScope'), say('AI · 1448 T1 · Female (F)', 'AI · 1448 ف1 · طالبات (F)'));
+  assert.equal(scopeLine(ui), say('Plan: AI · Term 1, 1448 · Female', 'الخطة: AI · الفصل 1، 1448 · طالبات'));
   ui.$('spExport').click();
   await settle();
   assert.equal(ui.requests.find(r => r.url === EXPORT).body.section, 'F');
@@ -644,8 +659,8 @@ test('a result shows its one section: no M, F or Total in the table, the phone c
   const doc = ui.window.document;
 
   assert.deepEqual([...doc.querySelectorAll('#spTable thead th')].map(th => th.textContent.trim()), say(
-    ['#', 'Dept', 'Course', 'Course Name', 'Cr', 'Students', 'Sections', 'Max', 'Avg', 'Fill', 'Status'],
-    ['#', 'القسم', 'المقرر', 'اسم المقرر', 'ساعات', 'الطلاب', 'الشعب', 'الحد الأقصى', 'المتوسط', 'الامتلاء', 'الحالة'],
+    ['Course', 'Name', 'Hours', 'Students', 'Limit', 'Sections', 'Per section', 'Fill'],
+    ['المقرر', 'الاسم', 'الساعات', 'الطلاب', 'الحد', 'الشعب', 'في الشعبة', 'الإشغال'],
   ));
   const tr = doc.querySelector('#spTable tbody tr[data-code="AI331"]');
   assert.equal(tr.querySelector('.sp-c-demand').textContent, '30');
@@ -653,7 +668,7 @@ test('a result shows its one section: no M, F or Total in the table, the phone c
   assert.equal(tr.querySelector('.sp-cell-sub'), null, 'no M · F line under the students');
   assert.equal(doc.querySelectorAll('.sp-sec-m, .sp-sec-f, .sp-sec-total, #spKpiStudentsSplit, #spKpiSectionsSplit, #spGenderNote').length, 0);
   assert.deepEqual([...doc.querySelectorAll('#spDeptSummary thead th')].map(th => th.textContent), say(
-    ['Department', 'Sections', 'Courses', 'Seat demand', 'Teaching hours'],
+    ['Department', 'Sections', 'Courses', 'Places needed', 'Teaching hours'],
     ['القسم', 'الشعب', 'المقررات', 'المقاعد المطلوبة', 'ساعات التدريس'],
   ));
   const text = doc.querySelector('.sp-page').textContent;
@@ -663,9 +678,9 @@ test('a result shows its one section: no M, F or Total in the table, the phone c
 });
 
 for (const [n, en, ar] of [
-  [1, '1 student has no recorded section and is not in this plan.', '1 طالب بلا شطر مسجَّل، فهو خارج هذه الخطة.'],
-  [2, '2 students have no recorded section and are not in this plan.', '2 طالبان بلا شطر مسجَّل، فهما خارج هذه الخطة.'],
-  [3, '3 students have no recorded section and are not in this plan.', '3 طلاب بلا شطر مسجَّل، فهم خارج هذه الخطة.'],
+  [1, '1 student has no recorded section and is not in this plan.', 'طلاب بلا شطر مسجَّل وليسوا في هذه الخطة: 1'],
+  [2, '2 students have no recorded section and are not in this plan.', 'طلاب بلا شطر مسجَّل وليسوا في هذه الخطة: 2'],
+  [3, '3 students have no recorded section and are not in this plan.', 'طلاب بلا شطر مسجَّل وليسوا في هذه الخطة: 3'],
 ]) {
   test(`${n} student(s) with no recorded section are said to be in neither plan`, async t => {
     const ui = await page(t, { generate: body => answer(sectionPlan(body.section, { noSection: n })) });
@@ -678,10 +693,10 @@ for (const [n, en, ar] of [
 }
 
 for (const [n, en, ar] of [
-  [1, '1 student has left the university and is not in this plan.', '1 طالب غادر الجامعة، فهو خارج هذه الخطة.'],
-  [2, '2 students have left the university and are not in this plan.', '2 طالبان غادرا الجامعة، فهما خارج هذه الخطة.'],
-  [3, '3 students have left the university and are not in this plan.', '3 طلاب غادروا الجامعة، فهم خارج هذه الخطة.'],
-  [41, '41 students have left the university and are not in this plan.', '41 طالباً غادروا الجامعة، فهم خارج هذه الخطة.'],
+  [1, '1 student has left the university and is not in this plan.', 'طلاب غادروا الجامعة وليسوا في هذه الخطة: 1'],
+  [2, '2 students have left the university and are not in this plan.', 'طلاب غادروا الجامعة وليسوا في هذه الخطة: 2'],
+  [3, '3 students have left the university and are not in this plan.', 'طلاب غادروا الجامعة وليسوا في هذه الخطة: 3'],
+  [41, '41 students have left the university and are not in this plan.', 'طلاب غادروا الجامعة وليسوا في هذه الخطة: 41'],
 ]) {
   test(`${n} student(s) who left are said to be in no plan, in the same place`, async t => {
     const ui = await page(t, { generate: body => answer(sectionPlan(body.section, { left: n })) });
@@ -699,7 +714,7 @@ test('students with no recorded section and students who left are said one after
   await settle();
   assert.equal(ui.text('spNoSectionNote'), say(
     '3 students have no recorded section and are not in this plan. 1 student has left the university and is not in this plan.',
-    '3 طلاب بلا شطر مسجَّل، فهم خارج هذه الخطة. 1 طالب غادر الجامعة، فهو خارج هذه الخطة.',
+    'طلاب بلا شطر مسجَّل وليسوا في هذه الخطة: 3. طلاب غادروا الجامعة وليسوا في هذه الخطة: 1',
   ));
 });
 
@@ -714,7 +729,7 @@ test('with every student\'s section recorded there is no note', async t => {
 
 const text = element => element.textContent.replace(/\s+/g, ' ').trim();
 const shownCodes = ui => [...ui.window.document.querySelectorAll('#spAdvBody tr[data-code]')]
-  .filter(tr => tr.style.display !== 'none').map(tr => tr.dataset.code);
+  .filter(tr => !tr.hidden).map(tr => tr.dataset.code);
 
 test('a mapped elective has a row of its own after its slot: the slot\'s limit is its default, and it can have one itself', async t => {
   const ui = await page(t);
@@ -746,6 +761,17 @@ test('Search finds a slot with its electives, and an elective by its own code', 
   assert.deepEqual(search('ai1'), ['AI1', 'AI463']);
   assert.deepEqual(search('ai463'), ['AI463']);
   assert.equal(search('').length, 5);
+});
+
+test('a search counts for the rows that come after it', async t => {
+  const ui = await page(t);
+  ui.$('spAdvSearch').value = 'ai1';
+  ui.emit(ui.$('spAdvSearch'), 'input');
+  ui.$('spYear').value = '1449';
+  ui.emit(ui.$('spYear'), 'change');
+  await settle();
+  assert.equal(ui.lists().length, 2, 'the list was read again');
+  assert.deepEqual(shownCodes(ui), ['AI1', 'AI463']);
 });
 
 const ready = program => ({ program, status: 'ready', courses: ['AI463'] });
@@ -790,13 +816,13 @@ test('another year or semester has electives of its own: the list is read again,
 test('the list shows the limits of the chosen section, and says whose they are', async t => {
   const ui = await page(t);
   const shown = () => [ui.text('spAdvSide'), ...['AI491', 'CS211', 'AI463'].map(code => ui.input(code).value || ui.input(code).placeholder)];
-  assert.deepEqual(shown(), ['(M)', '5', '30', '30']);
-  assert.equal(ui.input('AI491').getAttribute('aria-label'), say('Seat limit of AI491 for men (M)', 'الحد الأقصى لشعبة AI491 للطلاب (M)'));
+  assert.deepEqual(shown(), [say('for men', 'للطلاب'), '5', '30', '30']);
+  assert.equal(ui.input('AI491').getAttribute('aria-label'), say('Seat limit of AI491 for men', 'الحد الأقصى لشعبة AI491 للطلاب'));
 
   await ui.choose('F');
 
-  assert.deepEqual(shown(), ['(F)', '8', '35', '25']);
-  assert.equal(ui.input('AI491').getAttribute('aria-label'), say('Seat limit of AI491 for women (F)', 'الحد الأقصى لشعبة AI491 للطالبات (F)'));
+  assert.deepEqual(shown(), [say('for women', 'للطالبات'), '8', '35', '25']);
+  assert.equal(ui.input('AI491').getAttribute('aria-label'), say('Seat limit of AI491 for women', 'الحد الأقصى لشعبة AI491 للطالبات'));
   assert.deepEqual(ui.lists().map(asked => asked.get('section')), ['M', 'F']);
 });
 
@@ -807,7 +833,7 @@ test('what is typed for the men is never shown, used or saved for the women', as
 
   assert.equal(ui.input('AI491').value, '8', 'the limit the women have');
   assert.ok(!ui.row('AI491').classList.contains('sp-adv-draft'));
-  assert.equal(ui.text('spAdvDrafts'), say('1 unsaved change for men (M)', '1 تعديل غير محفوظ للطلاب (M)'));
+  assert.equal(ui.text('spAdvDrafts'), say('1 unsaved change for men', 'تعديلات غير محفوظة للطلاب: 1'));
   assert.equal(ui.text('spAdvBadge'), '1', 'it is still to be saved');
   assert.equal(ui.saveOff(), true, 'the women have nothing to save');
   ui.$('spGenerate').click();
@@ -815,18 +841,18 @@ test('what is typed for the men is never shown, used or saved for the women', as
   assert.equal('course_overrides' in ui.generates()[0].body, false);
 
   await ui.type('CS211', '33');
-  assert.equal(ui.text('spAdvDrafts'), say('1 unsaved change · 1 unsaved change for men (M)', '1 تعديل غير محفوظ · 1 تعديل غير محفوظ للطلاب (M)'));
+  assert.equal(ui.text('spAdvDrafts'), say('1 unsaved change · 1 unsaved change for men', 'تعديلات غير محفوظة: 1 · تعديلات غير محفوظة للطلاب: 1'));
   ui.$('spGenerate').click();
   await settle();
   assert.deepEqual(ui.generates()[1].body.course_overrides, { CS211: 33 });
   ui.$('spAdvSaveDb').click();
   await settle();
   assert.deepEqual(ui.writes().at(-1).body.changes, [{ course_code: 'CS211', side: 'F', max_capacity: 33, all_programmes: false }]);
-  assert.equal(ui.dialogs[0].title, say('Save 1 seat limit for women (F)?', 'حفظ 1 من حدود الشعب للطالبات (F)؟'));
+  assert.equal(ui.dialogs[0].title, say('Save 1 seat limit for women?', 'حفظ 1 من حدود الشعب للطالبات؟'));
 
   await ui.choose('M');
   assert.deepEqual([ui.input('AI491').value, ui.input('CS211').value], ['6', '30'], 'the men\'s own draft and limit');
-  assert.equal(ui.text('spAdvDrafts'), say('1 unsaved change', '1 تعديل غير محفوظ'), 'the women\'s is saved');
+  assert.equal(ui.text('spAdvDrafts'), say('1 unsaved change', 'تعديلات غير محفوظة: 1'), 'the women\'s is saved');
 });
 
 test('Discard drops the drafts of both', async t => {
@@ -852,7 +878,7 @@ test('while the other section\'s list is on its way, Generate takes that section
 
   slow = true;
   await ui.choose('F');
-  assert.deepEqual([ui.text('spAdvSide'), ui.input('AI491').value], ['(M)', '6'], 'the rows on screen are still the men\'s, and say so');
+  assert.deepEqual([ui.text('spAdvSide'), ui.input('AI491').value], [say('for men', 'للطلاب'), '6'], 'the rows on screen are still the men\'s, and say so');
   ui.$('spGenerate').click();
   await settle();
   const { section, course_overrides } = ui.generates()[0].body;
@@ -863,7 +889,7 @@ test('while the other section\'s list is on its way, Generate takes that section
 
   release();
   await settle();
-  assert.deepEqual([ui.text('spAdvSide'), ui.input('CS211').value], ['(F)', '33']);
+  assert.deepEqual([ui.text('spAdvSide'), ui.input('CS211').value], [say('for women', 'للطالبات'), '33']);
 });
 
 /* One person for the men of IS and the women of CS, as the server names them ('' before a choice). */
@@ -953,9 +979,11 @@ test('a resolved elective names its slot and where its limit comes from', async 
   assert.equal(slot.textContent.trim(), say('← AI1', '→ AI1'));
   assert.equal(slot.title, say('Fills elective slot AI1', 'يملأ الخانة الاختيارية AI1'));
   assert.equal(tr.querySelector('.sp-limit-src').textContent, say('AI1 limit', 'حد AI1'));
-  assert.equal(ui.text('spElectiveNote'), say(
-    '5 elective-slot requests became no course and are not in the plan: AI AI3 — no course the student is eligible for (3); AI AI4 — its courses already fill the student\'s other slots (2).',
-    '5 طلب لخانة اختيارية لم يصبح مقرراً وليس في الخطة: AI AI3 — لا مقرر مؤهَّل له الطالب (3); AI AI4 — مقرراتها تملأ خانات الطالب الأخرى (2).',
+  assert.ok(!ui.$('spElectiveNote').classList.contains('d-none'));
+  assert.equal(ui.text('spElectiveSaid'), say('5 elective-slot requests became no course and are not in the plan', 'طلبات لخانات اختيارية لم تصبح مقررات وليست في الخطة: 5'));
+  assert.deepEqual([...ui.$('spElectiveList').children].map(text), say(
+    ['AI AI3: no course the student is eligible for (3)', "AI AI4: its courses already fill the student's other slots (2)"],
+    ['AI AI3: لا مقرر مؤهَّل له الطالب (3)', 'AI AI4: مقرراتها تملأ خانات الطالب الأخرى (2)'],
   ));
 });
 
@@ -969,15 +997,16 @@ test('each department\'s own sections and limit are said in the row, and the lim
   const ui = await page(t, { program: 'AI', generate: () => answer(generated(plan)) });
   ui.$('spGenerate').click();
   await settle();
-  const said = [...ui.window.document.querySelectorAll('#spTable tbody tr')].map(row => ['.sp-c-sections', '.sp-c-max'].map(cell => {
-    const [count, ...lines] = [...row.querySelector(cell).childNodes].map(node => node.textContent);
-    return [count, ...lines];
-  }));
+  const said = [...ui.window.document.querySelectorAll('#spTable tbody tr')].map(row => {
+    const limit = row.querySelector('.sp-limit');
+    return [[...row.querySelector('.sp-c-sections').childNodes].map(node => node.textContent),
+      [limit.value, limit.placeholder, ui.$(limit.getAttribute('aria-describedby')).textContent]];
+  });
   assert.deepEqual(said, [
     // A department that opens none is not named, and its limit is no section's.
-    [['4', 'CS 2 × 20', 'IS 2 × 25'], ['20–25']],
-    [['2', 'CS 1 × 25', 'IS 1 × 25'], ['25', say('draft', 'مسودة')]],
-    [['1'], ['40', say('saved', 'محفوظ')]],
+    [['4', 'CS 2 × 20', 'IS 2 × 25'], ['', '20–25', '']],
+    [['2', 'CS 1 × 25', 'IS 1 × 25'], ['', '25', say('draft', 'مسودة')]],
+    [['1'], ['5', '40', say('saved', 'محفوظ')]],   // what is saved for it is in the list
   ]);
   // The codes and numbers read from left to right on the Arabic page too.
   const lines = [...ui.window.document.querySelectorAll('#spTable .sp-c-sections .sp-cell-sub')];
@@ -1094,7 +1123,7 @@ for (const typed of ['AI,DS', 'AI, DS']) {
 
 for (const [status, data, words] of [
   [400, { ok: false, code: 'course_not_in_programmes', course_code: 'AI491', error: 'server words' },
-    ['AI491 is not taught by the programmes on screen.', 'AI491 لا يُدرَّس في البرامج المعروضة.']],
+    ['AI491 is not taught by the programs on screen.', 'AI491 لا يُدرَّس في البرامج المعروضة.']],
   [403, { error: 'Insufficient role' }, ['You are not allowed to save limits.', 'لا تملك صلاحية حفظ الحدود.']],
 ]) {
   test(`a refused preview (${status}) is explained, commits nothing and keeps the drafts`, async t => {
@@ -1153,7 +1182,7 @@ test('a preview with nothing to change drops those drafts and reloads the saved 
   assert.equal(ui.text('spStatus'), say('Nothing to change: the saved limits already match.', 'لا شيء يتغيّر: الحدود المحفوظة مطابقة.'));
   assert.equal(ui.requests.filter(r => r.method === 'GET').length, 2, 'the panel was reloaded');
   assert.ok(!ui.row('AI491').classList.contains('sp-adv-draft'));
-  assert.ok(ui.$('spAdvBadge').classList.contains('d-none'));
+  assert.equal(ui.text('spAdvBadge'), '');
   assert.equal(ui.dialogs.length, 0);
 });
 
@@ -1194,8 +1223,8 @@ test('a reload after a refused save keeps what the user typed, never turns back 
   assert.ok(!ui.row('CS211').classList.contains('sp-adv-draft'));
   assert.equal(ui.input('MATH203').value, '45', 'a typed value is kept');
   assert.equal(ui.text('spAdvDrafts'), say(
-    '1 unsaved change · CS211: the limit shown changed, so All programmes was cleared; tick it again to apply the limit shown now',
-    `1 تعديل غير محفوظ · ${isle('CS211')}: تغيّر الحد المعروض فأُلغي تحديد «كل البرامج»؛ حدّده مرة أخرى لتطبيق الحد المعروض الآن`,
+    '1 unsaved change · CS211: the limit shown changed, so All programs was cleared; tick it again to apply the limit shown now',
+    `تعديلات غير محفوظة: 1 · ${isle('CS211')}: تغيّر الحد المعروض فأُلغي تحديد «كل البرامج»؛ حدّده مرة أخرى لتطبيق الحد المعروض الآن`,
   ));
 
   ui.$('spAdvSaveDb').click();
@@ -1218,7 +1247,7 @@ test('a scope-only draft survives a reload that still shows the limit it was tic
   assert.equal(ui.input('CS211').value, '30');
   assert.equal(ui.row('CS211').querySelector('.adv-all').checked, true, 'still 30: the choice stands');
   assert.ok(ui.row('CS211').classList.contains('sp-adv-draft'));
-  assert.equal(ui.text('spAdvDrafts'), say('1 unsaved change', '1 تعديل غير محفوظ'));
+  assert.equal(ui.text('spAdvDrafts'), say('1 unsaved change', 'تعديلات غير محفوظة: 1'));
 });
 
 for (const [name, moved] of [
@@ -1237,8 +1266,8 @@ for (const [name, moved] of [
 
     assert.equal(ui.input('CS211').value, '');
     assert.equal(ui.row('CS211').querySelector('.adv-all').checked, false, 'a ticked box would claim a change nobody can save');
-    assert.ok(ui.$('spAdvBadge').classList.contains('d-none'));
-    assert.match(ui.text('spAdvDrafts'), AR ? /فأُلغي تحديد «كل البرامج»/ : /^CS211: the limit shown changed, so All programmes was cleared/);
+    assert.equal(ui.text('spAdvBadge'), '');
+    assert.match(ui.text('spAdvDrafts'), AR ? /فأُلغي تحديد «كل البرامج»/ : /^CS211: the limit shown changed, so All programs was cleared/);
     ui.$('spAdvSaveDb').click();
     await settle();
     assert.equal(ui.writes().length, 2, 'nothing more is sent: only the refused preview and commit');
@@ -1248,7 +1277,7 @@ for (const [name, moved] of [
 test('a programme change keeps a scope-only draft only while its row shows the same limit', async t => {
   const ui = await page(t);
   await tickAll(ui, 'CS211');
-  assert.equal(ui.text('spAdvDrafts'), say('1 unsaved change', '1 تعديل غير محفوظ'));
+  assert.equal(ui.text('spAdvDrafts'), say('1 unsaved change', 'تعديلات غير محفوظة: 1'));
 
   await ui.setProgram('AI,DS');   // AI saved 30, DS nothing: mixed
   assert.equal(ui.input('CS211').placeholder, say('mixed', 'مختلف'));
@@ -1260,7 +1289,7 @@ test('a programme change keeps a scope-only draft only while its row shows the s
 
   /* Acting on the row again: the note has been read. */
   await ui.type('CS211', '28');
-  assert.equal(ui.text('spAdvDrafts'), say('1 unsaved change', '1 تعديل غير محفوظ'));
+  assert.equal(ui.text('spAdvDrafts'), say('1 unsaved change', 'تعديلات غير محفوظة: 1'));
 });
 
 /* ── the rows on screen are the programme a save names ── */
@@ -1311,13 +1340,13 @@ test('a draft for a course the new programme does not list comes back with the c
 
   await ui.setProgram('CS');
   assert.equal(ui.row('AI491'), null);
-  assert.equal(ui.text('spAdvDrafts'), say('1 unsaved change for courses not on screen', '1 تعديل غير محفوظ لمقررات غير معروضة'));
+  assert.equal(ui.text('spAdvDrafts'), say('1 unsaved change for courses not on screen', 'تعديلات غير محفوظة لمقررات غير معروضة: 1'));
   assert.equal(ui.text('spAdvBadge'), '1');
 
   await ui.setProgram('AI');
   assert.equal(ui.input('AI491').value, '6');
   assert.ok(ui.row('AI491').classList.contains('sp-adv-draft'));
-  assert.equal(ui.text('spAdvDrafts'), say('1 unsaved change', '1 تعديل غير محفوظ'));
+  assert.equal(ui.text('spAdvDrafts'), say('1 unsaved change', 'تعديلات غير محفوظة: 1'));
 });
 
 /* ── no programme on screen: the panel starts from what Generate applies ── */
@@ -1363,7 +1392,7 @@ test('with no programme a course whose departments differ names the limit of eac
 for (const [status, data, words] of [
   [500, { ok: false, code: 'generate_failed', error: 'The plan could not be computed.' }, ['The plan could not be computed.', 'تعذّر حساب الخطة.']],
   [429, { error: 'Rate limit exceeded. Please try again later.' }, ['Too many requests. Wait a moment and try again.', 'طلبات كثيرة. انتظر قليلاً ثم حاول.']],
-  [400, { ok: false, code: 'invalid_term', error: 'semester must be 1, 2, or 3' }, ['The year or semester is not valid.', 'السنة أو الفصل غير صالح.']],
+  [400, { ok: false, code: 'invalid_term', error: 'semester must be 1, 2, or 3' }, ['The term or the year is not valid.', 'السنة أو الفصل غير صالح.']],
 ]) {
   test(`a refused Generate (${status}) is explained in the page's language`, async t => {
     const ui = await page(t, { generate: () => answer(data, status) });
@@ -1458,19 +1487,18 @@ test('every result cell carries its column header as its phone label, and a card
 
   const table = ui.$('spTable');
   assert.ok(table.classList.contains('mobile-cards'));
-  assert.ok(table.parentElement.classList.contains('sp-table-scroll'), 'wider than the pane: it scrolls, not the page');
+  assert.ok(table.parentElement.classList.contains('table-wrap'), 'wider than the pane: it scrolls, not the page');
   const labels = heads(ui, table);
   const cells = [...table.querySelectorAll('tbody tr[data-code="AI331"] td')];
   assert.deepEqual(cells.map(td => td.dataset.label), labels);
   const hidden = cells.filter(td => td.classList.contains('mc-hide')).map(td => td.dataset.label);
-  assert.deepEqual(hidden, say(['#', 'Dept', 'Cr', 'Avg'], ['#', 'القسم', 'ساعات', 'المتوسط']));
+  assert.deepEqual(hidden, say(['Hours', 'Per section'], ['الساعات', 'في الشعبة']));
   const card = cls => cells.find(td => td.classList.contains(cls));
-  assert.equal(card('sp-c-demand').querySelector('strong').textContent, '30');
+  assert.equal(text(card('sp-c-demand')), '30');
   assert.equal(card('sp-c-sections').querySelector('strong').textContent, '2');
-  assert.match(card('sp-c-max').textContent, /^25/);
-  assert.ok(card('sp-c-fill').querySelector('.sp-fill'));
-  assert.deepEqual(cells.filter(td => td.classList.contains('mc-primary')).map(td => td.dataset.label), labels.slice(2, 4));
-  assert.equal(card('sp-c-status').innerHTML, '', 'no status: an empty cell a phone leaves out');
+  assert.match(card('sp-c-max').textContent, /^25/, 'the number the sorter reads comes first');
+  assert.equal(text(card('sp-c-fill')), '75%', 'no word where nothing asks for attention');
+  assert.deepEqual(cells.filter(td => td.classList.contains('mc-primary')).map(td => td.dataset.label), labels.slice(0, 2));
 });
 
 test('each programme\'s table has the server\'s header and the same phone cards', async t => {
@@ -1483,7 +1511,7 @@ test('each programme\'s table has the server\'s header and the same phone cards'
   for (const table of tables) {
     assert.deepEqual(heads(ui, table), heads(ui, ui.$('spTable')));
     assert.ok(table.classList.contains('mobile-cards') && table.classList.contains('sp-plan-table'));
-    assert.ok(table.parentElement.classList.contains('sp-table-scroll'));
+    assert.ok(table.parentElement.classList.contains('table-wrap'));
     const row = table.querySelector('tbody tr[data-code]');
     assert.deepEqual([...row.children].map(td => td.dataset.label), heads(ui, table));
   }
@@ -1491,36 +1519,217 @@ test('each programme\'s table has the server\'s header and the same phone cards'
 
 /* ── Names, states and roles a screen reader and a keyboard rely on ── */
 
-test('the disclosure toggles say what they open and whether it is open', async t => {
-  const ui = await page(t);
-  const caps = ui.$('spToggleCaps');
-  assert.equal(caps.tagName, 'BUTTON');
-  assert.equal(caps.type, 'button');
-  assert.equal(caps.getAttribute('aria-controls'), 'spCapsWrap');
-  assert.equal(caps.getAttribute('aria-expanded'), 'false');
-  caps.click();
-  assert.equal(caps.getAttribute('aria-expanded'), 'true');
-  assert.ok(!ui.$('spCapsWrap').classList.contains('d-none'));
-  caps.click();
-  assert.equal(caps.getAttribute('aria-expanded'), 'false');
-  assert.ok(ui.$('spCapsWrap').classList.contains('d-none'));
+/* ── The tabs ── */
 
-  const adv = ui.$('spToggleAdv');
-  assert.equal(adv.getAttribute('aria-controls'), 'spAdvPanel');
-  assert.equal(adv.getAttribute('aria-expanded'), 'true', 'the harness opened it');
+const tabs = ui => [...ui.$('spTabs').querySelectorAll('[role="tab"]')];
+const openPanels = ui => tabs(ui).filter(tab => !ui.$(tab.getAttribute('aria-controls')).hidden).map(tab => tab.id);
+
+test('a tab opens its own panel and no other, and says which is open', async t => {
+  const ui = await page(t, { program: '' });
+  assert.deepEqual(tabs(ui).map(tab => tab.id), ['spTabCourses', 'spToggleAdv', 'spToggleMeet'], 'without a plan there are no departments or programs');
+  for (const tab of [...tabs(ui)].reverse()) {
+    tab.click();
+    assert.deepEqual(openPanels(ui), [tab.id]);
+    assert.deepEqual(tabs(ui).filter(each => each.classList.contains('active')), [tab]);
+    assert.equal(ui.$('spPane').dataset.view, tab.dataset.view);
+  }
+});
+
+test('Departments and Programs are there while the plan has them, each with its number', async t => {
+  let data = multiPlan();
+  const ui = await page(t, { program: 'AI,DS', generate: () => answer(data) });
+  const plan = async () => { ui.$('spGenerate').click(); await settle(); };
+  await plan();
+  assert.deepEqual(openPanels(ui), ['spTabCourses'], 'the list of limits was open: a new plan is shown');
+  assert.deepEqual(tabs(ui).map(tab => [tab.id, tab.querySelector('.ux-tab-count')?.textContent]), [
+    ['spTabCourses', undefined], ['spTabDepartments', '3'], ['spTabPrograms', '2'], ['spToggleAdv', ''], ['spToggleMeet', '']]);
+
+  ui.$('spTabPrograms').click();
+  await plan();
+  assert.deepEqual(openPanels(ui), ['spTabPrograms'], 'the plan that is open stays open');
+  const programs = ui.$('spTabPrograms');
+  data = generated();                       // one program: its plan is the plan
+  await plan();
+  assert.equal(ui.$('spTabPrograms'), null, 'out of the page, so that the arrow keys never reach it');
+  assert.deepEqual(openPanels(ui), ['spTabCourses']);
+  assert.ok(ui.$('spMultiPrograms').hidden);
+
+  data = multiPlan();
+  await plan();
+  assert.equal(ui.$('spTabPrograms'), programs);
+  ui.$('spTabDepartments').click();
+  ui.$('spReset').click();
+  await settle();
+  assert.deepEqual([tabs(ui).length, openPanels(ui)], [3, ['spTabCourses']]);
+  assert.equal(ui.$('spNone').hidden, false);
+});
+
+/* ── The limits in the plan itself ── */
+
+/* A plan as the server makes it with what is saved for AI's men, and with the what-ifs it was sent. */
+const limitedPlan = ({ section, course_overrides: typed = {} }) => generated([
+  planRow('AI491', { max_per_section: 5, limit_source: 'programme' }),
+  planRow('CS211', { max_per_section: 30, limit_source: 'programme' }),
+  planRow('MATH203', { max_per_section: 50, limit_source: 'rule', is_external: true }),
+].map(row => (typed[row.course_code] ? { ...row, max_per_section: typed[row.course_code], limit_source: 'draft' } : row)), section);
+
+async function planOnScreen(t, options = {}) {
+  const ui = await page(t, { generate: body => answer(limitedPlan(body)), ...options });
+  const generate = async () => { ui.$('spGenerate').click(); await settle(); };
+  await generate();
+  const field = code => ui.window.document.querySelector(`#spTable tr[data-code="${code}"] .sp-limit`);
+  const steppedBack = () => [...ui.window.document.querySelectorAll('#spTable tr.sp-was')].map(tr => tr.dataset.code);
+  /* As a person types: into the field, a value, and out of it again. */
+  const typeIn = async (code, value) => {
+    field(code).focus();
+    field(code).value = value;
+    ui.emit(field(code), 'input');
+    await settle();
+    field(code).blur();
+    await settle();
+  };
+  return { ...ui, generate, field, steppedBack, typeIn };
+}
+
+test('a limit typed in the plan is the draft of its row in the list, and the other way round', async t => {
+  const ui = await planOnScreen(t);
+  const values = () => ['AI491', 'CS211', 'MATH203'].map(code => [ui.field(code).value, ui.field(code).placeholder]);
+  assert.deepEqual(values(), [['5', '40'], ['30', '40'], ['', '50']], 'its own limit, and in grey what holds without one');
+  assert.deepEqual(ui.steppedBack(), []);
+
+  await ui.typeIn('AI491', '٦');
+  assert.equal(ui.input('AI491').value, '٦');
+  assert.ok(ui.row('AI491').classList.contains('sp-adv-draft'));
+  assert.deepEqual([ui.text('spAdvBadge'), ui.field('AI491').classList.contains('is-draft')], ['1', true]);
+  assert.deepEqual(ui.steppedBack(), ['AI491'], 'its sections are of the limit before');
+  assert.equal(ui.writes().filter(w => w.url !== GENERATE).length, 0, 'nothing is saved from here');
+
+  await ui.type('MATH203', '45');
+  assert.deepEqual([ui.field('MATH203').value, ui.field('MATH203').classList.contains('is-draft')], ['45', true]);
+
+  await ui.generate();
+  assert.deepEqual(ui.generates().at(-1).body.course_overrides, { AI491: 6, MATH203: 45 });
+  assert.deepEqual(ui.steppedBack(), [], 'the plan is of these limits now');
+  assert.equal(ui.field('AI491').value, '٦', 'and they are still drafts');
+
+  ui.$('spToggleAdv').click();
+  ui.$('spAdvReset').click();
+  assert.deepEqual([ui.field('AI491').value, ui.field('MATH203').value], ['5', '']);
+  assert.deepEqual(ui.steppedBack(), ['AI491', 'MATH203'], 'the plan counted with the drafts');
+});
+
+test('a limit typed in the plan before the list was read waits for its row', async t => {
+  let answerList;
+  const slow = new Promise(resolve => { answerList = resolve; });
+  const ui = await planOnScreen(t, { open: false, courses: (prog, side) => slow.then(() => answer({ ok: true, courses: coursesFor(prog, side) })) });
+  assert.equal(ui.lists().length, 0, 'a plan alone asks for no list');
+
+  await ui.typeIn('CS211', '28');
+  assert.equal(ui.lists().length, 1, 'about to be changed: what is saved for it is read');
+  assert.deepEqual([ui.text('spAdvBadge'), ui.text('spAdvDrafts')], ['1', say('1 unsaved change · The course list is loading…', 'تعديلات غير محفوظة: 1 · جارٍ تحميل قائمة المقررات…')]);
+  assert.equal(ui.saveOff(), true);
+  await ui.generate();
+  assert.deepEqual(ui.generates().at(-1).body.course_overrides, { CS211: 28 });
+
+  answerList();
+  await settle();
+  assert.equal(ui.input('CS211').value, '28');
+  assert.ok(ui.row('CS211').classList.contains('sp-adv-draft'));
+  assert.equal(ui.saveOff(), false);
+  await ui.typeIn('CS211', '30');
+  assert.equal(ui.text('spAdvBadge'), '', 'as saved: no change any more');
+});
+
+test('a value that is no limit is marked in the plan too, and never used', async t => {
+  for (const open of [true, false]) {
+    const ui = await planOnScreen(t, { open });
+    await ui.typeIn('CS211', '9999');
+    assert.equal(ui.field('CS211').getAttribute('aria-invalid'), 'true');
+    assert.equal(ui.field('CS211').classList.contains('is-draft'), false);
+    assert.equal(ui.text('spAdvDrafts'), say('1 value to fix before saving', 'قيم تحتاج إلى تصحيح قبل الحفظ: 1'));
+    await ui.generate();
+    assert.equal('course_overrides' in ui.generates().at(-1).body, false);
+    await ui.typeIn('CS211', '');
+    assert.deepEqual([ui.field('CS211').value, ui.field('CS211').getAttribute('aria-invalid')], ['30', 'false'], 'emptied: the saved limit again, never its removal');
+  }
+});
+
+test('while the fields name another plan, no limit can be typed in this one', async t => {
+  const ui = await planOnScreen(t, { courses: (prog, side) => answer({ ok: true, courses: coursesFor(prog, side).map(c => (prog === 'DS' ? { ...c, programme_limits: { DS: 9 } } : c)) }) });
+  const state = () => [ui.field('AI491').disabled, ui.field('AI491').value, ui.steppedBack()];
+  assert.deepEqual(state(), [false, '5', []]);
+  await ui.choose('F');
+  assert.deepEqual(state(), [true, '5', []], 'the women have a limit of their own, and this is the plan of the men');
+  await ui.choose('M');
+  assert.deepEqual(state(), [false, '5', []]);
+  await ui.setProgram('DS');
+  assert.deepEqual(state(), [true, '5', []]);
+  await ui.setProgram('AI');
+  assert.deepEqual(state(), [false, '5', []]);
+});
+
+test('the plan is filtered by the beginnings of codes, and the files with it', async t => {
+  const ui = await planOnScreen(t, { open: false });
+  const shown = typed => {
+    ui.$('spDeptFilter').value = typed;
+    ui.emit(ui.$('spDeptFilter'), 'input');
+    return [...ui.window.document.querySelectorAll('#spTable tr[data-code]')].filter(tr => !tr.hidden).map(tr => tr.dataset.code);
+  };
+  assert.deepEqual(shown('cs'), ['CS211']);
+  assert.deepEqual(shown('ma, ai4'), ['AI491', 'MATH203']);
+  ui.$('spExport').click();
+  await settle();
+  assert.equal(ui.requests.at(-1).body.dept_filter, 'MA, AI4');
+  assert.equal(ui.$('spNoMatch').hidden, true);
+  assert.deepEqual(shown('phys'), []);
+  assert.equal(ui.$('spNoMatch').hidden, false);
+  assert.equal(shown(' ').length, 3);
+  shown('cs');
+  await ui.generate();
+  assert.equal(ui.window.document.querySelectorAll('#spTable tr[data-code]:not([hidden])').length, 1, 'the next plan is filtered too');
+});
+
+test('Reset puts every field back as the page opened with it, and takes the plan away', async t => {
+  const ui = await page(t, { open: false });
+  const fields = ['spSemester', 'spYear', 'spCapLocal4', 'spCapLocalOther', 'spCapExternal'];
+  const now = () => fields.map(id => ui.$(id).value);
+  const first = now();
+  for (const id of fields) ui.$(id).value = '2';
+  ui.$('spGenerate').click();
+  await settle();
+  assert.deepEqual([ui.$('spResults').classList.contains('d-none'), ui.$('spExport').disabled, ui.$('spExportRosters').disabled], [false, false, false]);
+
+  ui.$('spReset').click();
+  await settle();
+  assert.deepEqual(now(), first);
+  assert.equal(ui.$('spProgram').value, '');
+  assert.deepEqual([ui.$('spResults').classList.contains('d-none'), ui.$('spExport').disabled, ui.$('spExportRosters').disabled], [true, true, true]);
+  assert.equal(ui.window.document.querySelectorAll('#spTable tr[data-code]').length, 0);
+});
+
+test('the foot under the limits is there while something waits, and Save keeps its line to a screen reader', async t => {
+  const ui = await page(t);
+  const idle = () => ui.$('spAdvFoot').hasAttribute('data-idle');
+  assert.equal(idle(), true);
+  assert.equal(ui.$('spAdvSaveDb').getAttribute('aria-describedby'), 'spAdvDrafts');
+  await ui.type('AI491', '6');
+  assert.equal(idle(), false);
+  await ui.type('AI491', '5');
+  assert.equal(idle(), true);
+  await ui.type('AI491', 'x');
+  assert.equal(idle(), false, 'a value to fix is something too');
 });
 
 test('every field has an accessible name in the page\'s language', async t => {
   const ui = await page(t);
   const label = id => ui.$(id).labels[0]?.textContent.trim();
-  assert.deepEqual(['spYear', 'spSemester', 'spProgram', 'spDeptFilter'].map(label),
-    say(['Year', 'Semester', 'Program', 'Filter Dept'], ['السنة', 'الفصل', 'البرنامج', 'تصفية القسم']));
+  assert.deepEqual(['spProgram', 'spSemester', 'spYear', 'spDeptFilter', 'spAdvSearch'].map(label),
+    say(['Program', 'Term', 'Year', 'Course code', 'Find a course'], ['البرنامج', 'الفصل', 'السنة', 'رمز المقرر', 'البحث عن مقرر']));
   assert.deepEqual(['spCapLocal4', 'spCapLocalOther', 'spCapExternal'].map(label),
-    say(['Local 4+ cr', 'Local other', 'External'], ['محلي 4+ ساعات', 'محلي أخرى', 'خارجي']));
-  assert.equal(ui.$('spAdvSearch').getAttribute('aria-label'), say('Search courses', 'بحث عن مقرر'));
+    say(['College, 4 hours or more', 'College, other courses', 'University courses'], ['الكلية، 4 ساعات فأكثر', 'الكلية، مقررات أخرى', 'مقررات الجامعة']));
   for (const tr of ui.window.document.querySelectorAll('#spAdvBody tr[data-code]')) {
     const code = tr.dataset.code;
-    assert.equal(tr.querySelector('.adv-input').getAttribute('aria-label'), say(`Seat limit of ${code} for men (M)`, `الحد الأقصى لشعبة ${code} للطلاب (M)`));
+    assert.equal(tr.querySelector('.adv-input').getAttribute('aria-label'), say(`Seat limit of ${code} for men`, `الحد الأقصى لشعبة ${code} للطلاب`));
     assert.match(tr.querySelector('.adv-all').getAttribute('aria-label'), new RegExp(code));
   }
 });
@@ -1535,50 +1744,36 @@ test('the status line is polite, an error is an alert, and a warning is amber, n
   ui.$('spAdvSaveDb').click();   // nothing to save: a warning
   await settle();
   assert.equal(ui.text('spStatus'), say('Nothing to change: the saved limits already match.', 'لا شيء يتغيّر: الحدود المحفوظة مطابقة.'));
-  assert.ok(status.classList.contains('sp-alert-warn'));
-  assert.ok(!status.classList.contains('sp-alert-err'));
+  assert.deepEqual([status.className, status.dataset.tone], ['page-note', 'warning']);
   assert.equal(status.getAttribute('role'), 'status');
   assert.equal(status.getAttribute('aria-live'), 'polite');
 
   refuse = true;
   ui.$('spGenerate').click();
   await settle();
-  assert.ok(status.classList.contains('sp-alert-err'));
+  assert.deepEqual([status.className, status.dataset.tone], ['page-note', 'critical']);
   assert.equal(status.getAttribute('role'), 'alert');
   assert.equal(status.getAttribute('aria-live'), 'assertive');
 
   refuse = false;
   ui.$('spGenerate').click();
   await settle();
-  assert.ok(status.classList.contains('sp-alert-ok'));
+  assert.equal(status.className, 'visually-hidden', 'the plan itself is what the eye sees');
+  assert.equal(status.dataset.tone, undefined);
   assert.equal(status.getAttribute('role'), 'status');
   assert.equal(status.getAttribute('aria-live'), 'polite');
 });
 
-test('a programme block opens and closes from the keyboard', async t => {
+test('each program of several is a closed row that opens its own plan', async t => {
   const ui = await page(t, { program: 'AI,DS', generate: () => answer(multiPlan()) });
   ui.$('spGenerate').click();
   await settle();
 
-  const toggles = [...ui.window.document.querySelectorAll('#spMultiPrograms .sp-prog-toggle')];
-  assert.equal(toggles.length, 2);
-  const [toggle] = toggles;
-  assert.equal(toggle.tagName, 'BUTTON');
-  assert.equal(toggle.type, 'button');
-  assert.equal(toggle.parentElement.tagName, 'H5', 'still a heading');
-  const body = ui.$(toggle.getAttribute('aria-controls'));
-  assert.ok(body && body.contains(body.querySelector('table')));
-  assert.equal(toggle.getAttribute('aria-expanded'), 'false');
-  assert.ok(body.classList.contains('d-none'));
-
-  toggle.focus();
-  ui.key(toggle, 'Enter');
-  assert.equal(toggle.getAttribute('aria-expanded'), 'true');
-  assert.ok(!body.classList.contains('d-none'));
-  assert.equal(ui.window.document.activeElement, toggle);
-  ui.key(toggle, 'Enter');
-  assert.equal(toggle.getAttribute('aria-expanded'), 'false');
-  assert.ok(body.classList.contains('d-none'));
+  const blocks = [...ui.$('spMultiPrograms').children];
+  assert.deepEqual(blocks.map(block => [block.tagName, block.open, block.firstElementChild.tagName]), [['DETAILS', false, 'SUMMARY'], ['DETAILS', false, 'SUMMARY']], 'native: the browser gives the keys and the state');
+  assert.deepEqual(blocks.map(block => block.querySelector('summary h2').textContent), ['AI', 'DS'], 'still a heading');
+  assert.deepEqual(blocks.map(block => codes(block.querySelector('table.sp-plan-table'))), [['AI491', 'MATH203'], ['DS201', 'MATH203']]);
+  assert.equal(ui.$('spMultiPrograms').querySelectorAll('.sp-limit').length, 0, 'a limit is changed in the plan they share, or in the list');
 });
 
 function sortPlan() {
@@ -1600,7 +1795,7 @@ test('a column sorts once per press however many results came before, and a new 
   const ui = await page(t, { generate: () => answer(sortPlan()) });
   for (let i = 0; i < 3; i++) { ui.$('spGenerate').click(); await settle(); }
   const table = ui.$('spTable');
-  const students = table.querySelector('thead th:nth-child(6)');
+  const students = table.querySelector('thead .sp-c-demand');
 
   assert.equal(sortsPerPress(ui.window, students), 1);
   assert.equal(students.getAttribute('aria-sort'), 'ascending');
@@ -1617,16 +1812,17 @@ test('a column sorts once per press however many results came before, and a new 
   assert.deepEqual(codes(table), ['CS211', 'MATH203', 'AI491']);
 });
 
-test('a programme table sorts once per press after being opened and closed', async t => {
+test('the table of a program sorts once per press after being opened and closed', async t => {
   const data = multiPlan();
   data.programs[0].plan = sortPlan().plan;
   const ui = await page(t, { program: 'AI,DS', generate: () => answer(data) });
   ui.$('spGenerate').click();
   await settle();
-  const toggle = ui.window.document.querySelector('#spMultiPrograms .sp-prog-toggle');
-  for (let i = 0; i < 3; i++) toggle.click();   // open, close, open
-  const table = ui.$(toggle.getAttribute('aria-controls')).querySelector('table.sp-plan-table');
-  const students = table.querySelector('thead th:nth-child(6)');
+  const block = ui.$('spMultiPrograms').firstElementChild;
+  for (let i = 0; i < 3; i++) { block.querySelector('summary').click(); await settle(); }   // open, close, open
+  assert.equal(block.open, true);
+  const table = block.querySelector('table.sp-plan-table');
+  const students = table.querySelector('thead .sp-c-demand');
 
   assert.equal(sortsPerPress(ui.window, students), 1);
   assert.equal(students.getAttribute('aria-sort'), 'ascending');
@@ -1659,7 +1855,7 @@ test('the summary\'s total row equals the KPIs, with a subtotal per group', asyn
   assert.equal(cellsOf(doc.querySelector('#spDeptSummary [data-subtotal="service"]')).sections, 2);
   const heads = [...doc.querySelectorAll('#spDeptSummary thead th')].map(th => th.textContent);
   assert.deepEqual(heads, say(
-    ['Department', 'Sections', 'Courses', 'Seat demand', 'Teaching hours'],
+    ['Department', 'Sections', 'Courses', 'Places needed', 'Teaching hours'],
     ['القسم', 'الشعب', 'المقررات', 'المقاعد المطلوبة', 'ساعات التدريس'],
   ));
   // Each number sits under its own header, in every row.
@@ -1691,15 +1887,15 @@ test('several programmes: the summary totals the pooled KPIs, and each programme
   assert.equal(String(pooled.courses), ui.text('spKpiCourses'));
   assert.deepEqual(summaryGroups(ui), [['ours', ['AI', 'DS']], ['service', ['MATH']]]);
 
-  const blocks = [...doc.querySelectorAll('#spMultiPrograms .sp-prog-block')];
+  const blocks = [...doc.querySelectorAll('#spMultiPrograms .sp-prog')];
   assert.equal(blocks.length, 2);
   blocks.forEach((block, i) => {
     const prog = data.programs[i];
     const total = cellsOf(block.querySelector('[data-sum-total]'));
     assert.deepEqual([total.courses, total.sections], [prog.summary.total_courses, prog.summary.total_sections]);
-    const heading = block.querySelector('.sp-prog-toggle').textContent.replace(/\s+/g, ' ');
-    assert.ok(heading.includes(`${prog.summary.total_sections} `), heading);
-    assert.ok(block.querySelector('.sp-sum-panel h6').textContent.includes(prog.program));
+    const heading = text(block.querySelector('summary'));
+    const sections = prog.summary.total_sections;
+    assert.ok(heading.endsWith(say(`${sections} section${sections === 1 ? '' : 's'}`, `الشعب: ${sections}`)), heading);
   });
   assert.deepEqual(summaryGroups(ui, blocks[1]), [['ours', ['DS']], ['service', ['MATH']]]);
 });
@@ -1728,20 +1924,19 @@ test('a row that is no course with classes says what it is, and not how full it 
   const plan = everyKind();
   const ui = await planned(t, { ...generated(plan), summary: summaryOf(plan) });
   const none = say('No course chosen', 'لم يُختر مقرر');
-  const look = { full: 'sp-pill-full', under: 'sp-pill-under', off: 'sp-pill-ext', none: 'sp-pill-warn' };
   const [full, under] = say(['Full', 'Underfilled'], ['ممتلئ', 'ناقص']);
-  assert.deepEqual([...ui.window.document.querySelectorAll('#spTable tbody tr')].map(tr => {
-    const status = tr.querySelector('.sp-c-status');
-    return [tr.dataset.code, status.textContent, [...status.children].map(pill => pill.className)];
-  }), [
-    ['AI331', full, [`sp-pill ${look.full}`]],
-    ['AI492', OFF, [`sp-pill ${look.off}`]],
-    ['AI3', none, [`sp-pill ${look.none}`]],
-    ['AI4', say('The chosen courses cannot be used', 'لا يمكن استخدام المقررات المختارة'), [`sp-pill ${look.none}`]],
-    ['AI5', none, [`sp-pill ${look.none}`]],
-    ['CHEM101', OFF, [`sp-pill ${look.off}`]],
-    ['MATH203', under, [`sp-pill ${look.under}`]],
-    ['MATH204', '', []],
+  const states = [...ui.window.document.querySelectorAll('#spTable tbody tr')].map(tr => [tr.dataset.code,
+    ...[...tr.querySelectorAll('.pill-status')].flatMap(one => [one.closest('td').classList[0], one.className.split(' ')[1], text(one)])]);
+  // What a row is stands with its name, a dot and its word; how full it is stands beside its bar.
+  assert.deepEqual(states, [
+    ['AI331', 'sp-c-fill', 'pill-a', full],
+    ['AI492', 'sp-c-name', 'pill-muted', OFF],
+    ['AI3', 'sp-c-name', 'pill-a', none],
+    ['AI4', 'sp-c-name', 'pill-a', say('The chosen courses cannot be used', 'لا يمكن استخدام المقررات المختارة')],
+    ['AI5', 'sp-c-name', 'pill-a', none],
+    ['CHEM101', 'sp-c-name', 'pill-muted', OFF],
+    ['MATH203', 'sp-c-fill', 'pill-a', under],
+    ['MATH204'],
   ]);
 });
 
@@ -1754,13 +1949,11 @@ test('the sections that are not on the timetable have a number of their own, wit
   const plans = async () => { ui.$('spGenerate').click(); await settle(); };
   await plans();
   assert.deepEqual(shown(), [true, '6', '11', '9']);
-  const name = tile.querySelector('.k'), sign = name.querySelector('button.ux-info');
+  const name = tile.querySelector('dt'), sign = name.querySelector('button.ux-info');
   const words = ui.$(sign.getAttribute('aria-describedby'));
   assert.ok(name.contains(words) && words.hidden, 'behind the sign, not beside it');
-  sign.remove();
-  words.remove();
-  assert.equal(name.textContent.trim().replace(/\s+/g, ' '), OFF);
-  assert.equal(sign.getAttribute('aria-label'), say('What “Not on the timetable” means', 'معنى «خارج الجدول»'));
+  assert.equal(name.firstChild.textContent, OFF);
+  assert.equal(sign.getAttribute('aria-label'), say('Explanation', 'توضيح'));
   assert.match(words.textContent, say(/^Sections of projects, training and the courses numbered 101\. .*no timetable gives them a time\.$/,
     /^شعب المشاريع والتدريب والمقررات المنتهية بالرقم 101\. .*أي جدول وقتاً\.$/));
   rows = plan.filter(row => !row.off_timetable);
@@ -1805,27 +1998,28 @@ test('each programme has its own in its own summary, and one row alone is its ow
   const of = root => [...root.querySelectorAll('tbody tr')].filter(tr => tr.children.length > 1)
     .map(tr => `${tr.firstElementChild.textContent} ${cellsOf(tr).sections}`);
   const total = say('Total', 'المجموع');
-  const [aiBlock, dsBlock] = ui.window.document.querySelectorAll('#spMultiPrograms .sp-prog-block');
+  const [aiBlock, dsBlock] = ui.window.document.querySelectorAll('#spMultiPrograms .sp-prog');
+  assert.equal(ui.$('spTabDepartments').querySelector('.ux-tab-count').textContent, '2', 'AI and DS, whatever they open');
   assert.deepEqual(of(ui.$('spDeptSummary')), ['AI 1', `${total} 1`, 'AI 8', 'DS 2', `${total} 10`]);
-  assert.deepEqual(of(aiBlock.querySelector('.sp-sum-panel')), ['AI 1', `${total} 1`, 'AI 8']);
-  assert.deepEqual(of(dsBlock.querySelector('.sp-sum-panel')), [`${total} 0`, 'DS 2'], 'nothing of it is on a timetable');
-  assert.ok(aiBlock.querySelector('.sp-prog-toggle').textContent.replace(/\s+/g, ' ').includes(say('1 course · 1 section', '1 مقرر · 1 شعبة')));
+  assert.deepEqual(of(aiBlock.querySelector('section')), ['AI 1', `${total} 1`, 'AI 8']);
+  assert.deepEqual(of(dsBlock.querySelector('section')), [`${total} 0`, 'DS 2'], 'nothing of it is on a timetable');
+  assert.ok(aiBlock.querySelector('summary').textContent.replace(/\s+/g, ' ').includes(say('1 course · 1 section', 'المقررات: 1 · الشعب: 1')));
 });
 
-/* ── Arabic and English words agree with their numbers ── */
+/* ── In English a word agrees with its number, in Arabic the number follows it ── */
 
-test('programme headings count in words that agree with the number, numbers and codes as LTR islands', async t => {
+test('programme headings count in words, numbers and codes as LTR islands', async t => {
   const ui = await page(t, { program: 'AI,DS', generate: () => answer(multiPlan()) });
   ui.$('spGenerate').click();
   await settle();
 
-  const headings = [...ui.window.document.querySelectorAll('#spMultiPrograms .sp-prog-toggle')];
-  assert.deepEqual(headings.map(h => h.textContent.replace(/\s+/g, ' ').trim()), say(
-    ['AI (1 student · 2 courses · 8 sections)', 'DS (2 students · 2 courses · 3 sections)'],
-    ['AI (1 طالب · 2 مقرران · 8 شعب)', 'DS (2 طالبان · 2 مقرران · 3 شعب)'],
+  const headings = [...ui.window.document.querySelectorAll('#spMultiPrograms summary')];
+  assert.deepEqual(headings.map(h => text(h.querySelector('.sp-prog-count'))), say(
+    ['1 student · 2 courses · 8 sections', '2 students · 2 courses · 3 sections'],
+    ['الطلاب: 1 · المقررات: 2 · الشعب: 8', 'الطلاب: 2 · المقررات: 2 · الشعب: 3'],
   ));
   const [ai] = headings;
-  assert.equal(ai.querySelector('.sp-prog-code').tagName, 'BDI');
+  assert.equal(ai.querySelector('h2').firstElementChild.tagName, 'BDI');
   assert.deepEqual([...ai.querySelectorAll('.sp-prog-count bdi')].map(b => b.textContent), ['1', '2', '8']);
   const summaryNumbers = [...ui.window.document.querySelectorAll('#spDeptSummary td[data-col]')];
   assert.ok(summaryNumbers.length && summaryNumbers.every(td => td.firstElementChild?.tagName === 'BDI'));
@@ -1833,8 +2027,8 @@ test('programme headings count in words that agree with the number, numbers and 
 });
 
 for (const [n, en, ar] of [
-  [1, '1 course', '1 مقرر'], [2, '2 courses', '2 مقرران'], [3, '3 courses', '3 مقررات'],
-  [11, '11 courses', '11 مقرراً'], [100, '100 courses', '100 مقرر'],
+  [1, '1 course', 'المقررات: 1'], [2, '2 courses', 'المقررات: 2'], [3, '3 courses', 'المقررات: 3'],
+  [11, '11 courses', 'المقررات: 11'], [100, '100 courses', 'المقررات: 100'],
 ]) {
   test(`the course list counts ${n} as "${say(en, ar)}"`, async t => {
     const course = i => ({ course_code: `X${i}`, department: 'X', credit_hours: 3, is_external: false, default_max: 40,
@@ -1844,24 +2038,6 @@ for (const [n, en, ar] of [
   });
 }
 
-test('every disclosure control carries one chevron the stylesheet turns, and no arrow glyph', async t => {
-  const ui = await page(t, { program: 'AI,DS', generate: () => answer(multiPlan()) });
-  ui.$('spGenerate').click();
-  await settle();
-  const toggles = [ui.$('spToggleCaps'), ui.$('spToggleAdv'), ...ui.window.document.querySelectorAll('.sp-prog-toggle')];
-  assert.equal(toggles.length, 4);
-  for (const toggle of toggles) {
-    const chevrons = toggle.querySelectorAll(':scope > svg.sp-chev');
-    assert.equal(chevrons.length, 1, toggle.id || toggle.className);
-    assert.equal(chevrons[0].getAttribute('aria-hidden'), 'true');
-    assert.doesNotMatch(toggle.textContent, /[▶▼◀]/);
-    assert.ok(toggle.hasAttribute('aria-expanded'));
-  }
-  const [, , prog] = toggles;
-  prog.click();
-  assert.equal(prog.getAttribute('aria-expanded'), 'true');
-  assert.equal(prog.querySelectorAll('svg.sp-chev').length, 1, 'the same chevron, turned by CSS');
-});
 
 /* ── One announcement per outcome, from a region that is always there ── */
 
@@ -1894,7 +2070,7 @@ test('a successful Generate is announced once, by a status line that never leave
 
 /* ── The summary's rows are named by their headers ── */
 
-test('each summary row is named by a row header, the total too, and each programme\'s summary by its own heading', async t => {
+test('each summary row is named by a row header, the total too, and each program\'s summary by its own name', async t => {
   const data = multiPlan();
   const ui = await page(t, { program: 'AI,DS', generate: () => answer(data) });
   ui.$('spGenerate').click();
@@ -1917,16 +2093,12 @@ test('each summary row is named by a row header, the total too, and each program
   }
 
   rowHeaders(ui.$('spDeptSummary'), data.combined_summary);
-  const blocks = [...doc.querySelectorAll('#spMultiPrograms .sp-prog-block')];
+  const blocks = [...doc.querySelectorAll('#spMultiPrograms .sp-prog')];
   assert.equal(blocks.length, data.programs.length);
   blocks.forEach((block, i) => {
     const prog = data.programs[i];
-    const region = block.querySelector('.sp-sum-panel');
-    assert.equal(region.tagName, 'SECTION');
-    const title = doc.getElementById(region.getAttribute('aria-labelledby') || '');
-    assert.ok(title && region.contains(title), `${prog.program}: the region is named by its heading`);
-    assert.equal(title.tagName, 'H6');
-    assert.equal(title.textContent.replace(/\s+/g, ' ').trim(), `${say('Department Summary', 'ملخص الأقسام')} · ${prog.program}`);
+    const region = block.querySelector('section');
+    assert.equal(region.getAttribute('aria-label'), say(`Departments of ${prog.program}`, `أقسام ${prog.program}`));
     rowHeaders(region, prog.summary);
   });
 });
