@@ -98,7 +98,6 @@
       const list = IS_AR ? secs.join(' و') : (secs.length > 1 ? `${secs.slice(0, -1).join(', ')} and ${secs[secs.length - 1]}` : secs[0]);
       return IS_AR ? `إضافة ${code}، الشُعب ${list}` : `Add ${code}, section${secs.length > 1 ? 's' : ''} ${list}`;
     },
-    phoneSum: (n, load) => `${T.courseWord(n)} · ${load}`,
     tickedLine: (k, cr) => (IS_AR
       ? `${pluralAr(k, forms('مقرر محدد', 'مقرران محددان', '{n} مقررات محددة', '{n} مقررًا محددًا'))} · ${T.credits(cr)}`
       : `${k} selected · ${T.credits(cr)}`),
@@ -424,7 +423,6 @@
       ? (done === total ? `${done} من ${total} مقررات مجدولة` : `${done} من ${total} مجدولة`)
       : (done === total ? `${done} of ${total} courses scheduled` : `${done} of ${total} scheduled`)),
     statusNone: IS_AR ? 'لا مقررات جديدة في هذا البناء' : 'No new courses in this build',
-    statusLeftOut: IS_AR ? 'غير مجدولة: ' : 'not scheduled: ',
     statusClean: IS_AR ? 'بلا تعارضات' : 'no conflicts',
     statusClash: (n) => (IS_AR
       ? pluralAr(n, forms('يتعارض لقاء واحد مع لقاء مسجّل', 'يتعارض لقاءان مع لقاءات مسجّلة', 'تتعارض {n} لقاءات مع لقاءات مسجّلة', 'يتعارض {n} لقاءً مع لقاءات مسجّلة'))
@@ -1582,11 +1580,14 @@
     let shown = options.filter((o, i) => i < 3 || o === open);
     drawStrip(options, shown);
     const line = $('plbTabs');
+    line.classList.remove('plb-tight');
     while (line.scrollWidth > line.clientWidth + 1 && shown.some((o) => o !== open)) {
       const last = shown.filter((o) => o !== open).pop();
       shown = shown.filter((o) => o !== last);
       drawStrip(options, shown);
     }
+    // The one on screen has no room for its words in one line: a narrow phone gives it two.
+    line.classList.toggle('plb-tight', line.scrollWidth > line.clientWidth + 1);
   }
   function drawStrip(options, shown) {
     const tabs = $('plbTabs');
@@ -1787,14 +1788,14 @@
     const opt = currentOption();
     if (!opt) return null;
     const total = state.build.shortlist.length;
-    const left = unplacedFor(opt).map((item) => String(item.course_code));
+    const left = unplacedFor(opt).length;
     const clashes = weekMeetings(opt).filter((m) => m.kind === 'new' && m.clash).length;
     if (!total) return { kind: 'ok', parts: [T.statusNone] };
-    const parts = [T.statusScheduled(total - left.length, total)];
-    if (left.length) parts.push(' · ', T.statusLeftOut, ...left.flatMap((code, i) => (i ? [T.comma, bdi(code)] : [bdi(code)])));
+    // Which ones are left out, and why, stands in "Changes".
+    const parts = [T.statusScheduled(total - left, total)];
     if (clashes) parts.push(' · ', T.statusClash(clashes));
-    else if (!left.length) parts.push(' · ', T.statusClean);
-    return { kind: left.length || clashes ? 'warn' : 'ok', parts };
+    else if (!left) parts.push(' · ', T.statusClean);
+    return { kind: left || clashes ? 'warn' : 'ok', parts };
   }
   function renderGuide() {
     const guide = $('plbGuide');
@@ -2753,11 +2754,8 @@
     } else meter.hidden = true;
     line.textContent = text;
     line.classList.toggle('visually-hidden', plain);
-    const sum = T.phoneSum(planRowCodes().length, load.textContent);
-    let phone = sum;
-    if (overBy) phone = `${sum} · ${T.overLimitN(overBy)}`;
-    else if (keep && cap !== null && reg > cap) phone = `${sum} · ${T.overLimitN(reg - cap)}`;
-    phoneSum.textContent = phone;
+    const by = overBy || (keep && cap !== null && reg > cap ? reg - cap : 0);
+    phoneSum.replaceChildren(...present(el('b', '', load.textContent), by ? ' ' : null, by ? el('span', '', T.overLimitN(by)) : null));
     if (cap !== null) phoneSum.dataset.over = over ? 'true' : 'false';
   }
   // The courses zone, drawn again from the state. Keyboard focus is found again by its action,
@@ -3285,6 +3283,7 @@
     state.buildGen += 1;
     setStale('changed');
   }
+  const staleWords = (kind) => (kind === 'old' ? T.staleOld : T.stale);
   function setStale(kind) {
     const build = state.build;
     if (!build || build.stale === 'changed' || build.stale === kind) return;
@@ -3292,7 +3291,7 @@
     // A review left open lists a build that can no longer be applied: close it and say why.
     const reviewing = $('plbApplyDialog').open && !state.applying;
     if (reviewing) closeApply();
-    setBuildLine('warn', kind === 'old' ? T.staleOld : T.stale);
+    setBuildLine('warn', staleWords(kind));
     keepingFocus(() => {
       renderStrip();
       renderWeek();
@@ -3419,11 +3418,16 @@
     const reason = empty ? T.buildWhy : '';
     if (why.textContent !== reason) why.textContent = reason;
     if (empty) build.setAttribute('aria-describedby', 'plbBuildWhy'); else build.removeAttribute('aria-describedby');
+    // A build out of date has a line over the week, but not over an empty plan: there the line
+    // above says what to do, and "rebuild" would stand beside a button that cannot.
+    const line = $('plbBuildLine');
+    const late = state.build && state.build.stale ? staleWords(state.build.stale) : '';
+    if (late && empty && line.textContent === late) setBuildLine('');
+    else if (late && !empty && !line.textContent) setBuildLine('warn', late);
     // That the options match the courses and rules, for a screen reader: nothing before a build, nor
-    // while one runs (a new build retires the last one at once), nor over an empty plan, where the
-    // line above says what to do, nor over a build that found no option. A build out of date has
-    // the line over the week, which everyone reads. Only a change of words is written: a redraw
-    // that says the same is not announced again.
+    // while one runs (a new build retires the last one at once), nor over an empty plan, nor over a
+    // build that found no option. Only a change of words is written: a redraw that says the same is
+    // not announced again.
     const bstate = $('plbBuildState');
     const current = !!state.build && !state.build.stale && !empty && state.build.options.length > 0;
     const said = current ? T.optionsCurrent : '';

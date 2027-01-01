@@ -127,38 +127,38 @@ CATALOG = {
 WORDS = [
     (
         ONE,
-        "AI342 fits if CS301 moves from §M1 to §M3 (Mon Wed 08:00-09:15).",
-        "AI342 in §M1 (Sun 13:00-14:15) · 1 day less on campus · 45 min less waiting in the week",
-        "يمكن إدراج AI342 إذا انتقل CS301 من §M1 إلى §M3 (اثن أرب 08:00-09:15).",
-        "AI342 في §M1 (أحد 13:00-14:15) · أيام الحضور أقل بيوم واحد · انتظار أقل في الأسبوع بـ45 د",
+        "AI342 fits if CS301 moves from M1 to M3 (Mon, Wed 08:00–09:15).",
+        "AI342 in M1 (Sun 13:00–14:15) · 1 day less on campus · 45 min less waiting in the week",
+        "يمكن إدراج AI342 إذا انتقل CS301 من M1 إلى M3 (الاثنين، الأربعاء 08:00–09:15).",
+        "AI342 في M1 (الأحد 13:00–14:15) · أيام الحضور أقل بيوم واحد · انتظار أقل في الأسبوع بـ45 د",
     ),
     (  # two sections change; more days and longer waiting are said too
         suggestion("AI342", ways=[way([AI342], [CS301_M3, CS322_M5], days=2, waiting=90)]),
-        "AI342 fits if CS301 moves from §M1 to §M3 (Mon Wed 08:00-09:15)"
-        " and CS322 from §M2 to §M5 (Thu 08:00-10:30).",
-        "AI342 in §M1 (Sun 13:00-14:15) · 2 days more on campus"
+        "AI342 fits if CS301 moves from M1 to M3 (Mon, Wed 08:00–09:15)"
+        " and CS322 from M2 to M5 (Thu 08:00–10:30).",
+        "AI342 in M1 (Sun 13:00–14:15) · 2 days more on campus"
         " · 1 h 30 min more waiting in the week",
-        "يمكن إدراج AI342 إذا انتقل CS301 من §M1 إلى §M3 (اثن أرب 08:00-09:15)"
-        " وCS322 من §M2 إلى §M5 (خم 08:00-10:30).",
-        "AI342 في §M1 (أحد 13:00-14:15) · أيام الحضور أكثر بيومين"
+        "يمكن إدراج AI342 إذا انتقل CS301 من M1 إلى M3 (الاثنين، الأربعاء 08:00–09:15)"
+        " وCS322 من M2 إلى M5 (الخميس 08:00–10:30).",
+        "AI342 في M1 (الأحد 13:00–14:15) · أيام الحضور أكثر بيومين"
         " · انتظار أطول في الأسبوع بـ1 س 30 د",
     ),
     (  # sections at the same times; a difference nobody notices is not said
         suggestion("AI342", ways=[way([AI342], [cs301_to("M3", 31, [("M7", 37)])], waiting=-29)]),
-        "AI342 fits if CS301 moves from §M1 to §M3 or §M7 (Thu 08:00-10:30).",
-        "AI342 in §M1 (Sun 13:00-14:15)",
-        "يمكن إدراج AI342 إذا انتقل CS301 من §M1 إلى §M3 أو §M7 (خم 08:00-10:30).",
-        "AI342 في §M1 (أحد 13:00-14:15)",
+        "AI342 fits if CS301 moves from M1 to M3 or M7 (Thu 08:00–10:30).",
+        "AI342 in M1 (Sun 13:00–14:15)",
+        "يمكن إدراج AI342 إذا انتقل CS301 من M1 إلى M3 أو M7 (الخميس 08:00–10:30).",
+        "AI342 في M1 (الأحد 13:00–14:15)",
     ),
     (
         suggestion(
             "AI342",
             ways=[way([AI342], [cs301_to("M3", 31, [("M7", 37), ("M9", 39)])], waiting=30)],
         ),
-        "AI342 fits if CS301 moves from §M1 to §M3, §M7 or §M9 (Thu 08:00-10:30).",
-        "AI342 in §M1 (Sun 13:00-14:15) · 30 min more waiting in the week",
-        "يمكن إدراج AI342 إذا انتقل CS301 من §M1 إلى §M3 أو §M7 أو §M9 (خم 08:00-10:30).",
-        "AI342 في §M1 (أحد 13:00-14:15) · انتظار أطول في الأسبوع بـ30 د",
+        "AI342 fits if CS301 moves from M1 to M3, M7 or M9 (Thu 08:00–10:30).",
+        "AI342 in M1 (Sun 13:00–14:15) · 30 min more waiting in the week",
+        "يمكن إدراج AI342 إذا انتقل CS301 من M1 إلى M3 أو M7 أو M9 (الخميس 08:00–10:30).",
+        "AI342 في M1 (الأحد 13:00–14:15) · انتظار أطول في الأسبوع بـ30 د",
     ),
     (  # more than two of them are counted; a planned course goes elsewhere; another one fits too
         suggestion(
@@ -172,12 +172,11 @@ WORDS = [
                 )
             ],
         ),
-        "AI342 fits if CS301 moves from §M1 to §M3 or 3 others at the same times"
-        " (Thu 08:00-10:30).",
-        "AI342 in §M1 (Sun 13:00-14:15) · AI331 goes to §M2 (Mon Wed 10:00-11:15) · CS351 fits too",
-        "يمكن إدراج AI342 إذا انتقل CS301 من §M1 إلى §M3 أو 3 شعب أخرى في المواعيد نفسها"
-        " (خم 08:00-10:30).",
-        "AI342 في §M1 (أحد 13:00-14:15) · ينتقل AI331 إلى §M2 (اثن أرب 10:00-11:15)"
+        "AI342 fits if CS301 moves from M1 to M3 or 3 others at the same times (Thu 08:00–10:30).",
+        "AI342 in M1 (Sun 13:00–14:15) · AI331 goes to M2 (Mon, Wed 10:00–11:15) · CS351 fits too",
+        "يمكن إدراج AI342 إذا انتقل CS301 من M1 إلى M3 أو 3 شعب أخرى في المواعيد نفسها"
+        " (الخميس 08:00–10:30).",
+        "AI342 في M1 (الأحد 13:00–14:15) · ينتقل AI331 إلى M2 (الاثنين، الأربعاء 10:00–11:15)"
         " · يمكن إدراج CS351 أيضًا",
     ),
     (  # required courses go in together; a CODE::NAME course is shown by its code
@@ -192,19 +191,19 @@ WORDS = [
                 )
             ],
         ),
-        "AI331 and CS111 fit together if CS301 moves from §M1 to §M3 (Mon Wed 08:00-09:15).",
-        "AI331 in §M1 (Sun Tue 10:00-11:15) · CS111 in §M4 (Thu 12:00-13:15)"
+        "AI331 and CS111 fit together if CS301 moves from M1 to M3 (Mon, Wed 08:00–09:15).",
+        "AI331 in M1 (Sun, Tue 10:00–11:15) · CS111 in M4 (Thu 12:00–13:15)"
         " · CS351 and STAT305 fit too",
-        "يمكن إدراج AI331 وCS111 معًا إذا انتقل CS301 من §M1 إلى §M3 (اثن أرب 08:00-09:15).",
-        "AI331 في §M1 (أحد ثلا 10:00-11:15) · CS111 في §M4 (خم 12:00-13:15)"
+        "يمكن إدراج AI331 وCS111 معًا إذا انتقل CS301 من M1 إلى M3 (الاثنين، الأربعاء 08:00–09:15).",
+        "AI331 في M1 (الأحد، الثلاثاء 10:00–11:15) · CS111 في M4 (الخميس 12:00–13:15)"
         " · يمكن إدراج CS351 وSTAT305 أيضًا",
     ),
     (  # another course of the option goes for it
         suggestion("AI342", ways=[way([AI342], [CS301_M3], days=-1, instead_of=["AI331"])]),
-        "AI342 fits instead of AI331 if CS301 moves from §M1 to §M3 (Mon Wed 08:00-09:15).",
-        "AI342 in §M1 (Sun 13:00-14:15) · 1 day less on campus",
-        "يمكن إدراج AI342 بدلًا من AI331 إذا انتقل CS301 من §M1 إلى §M3 (اثن أرب 08:00-09:15).",
-        "AI342 في §M1 (أحد 13:00-14:15) · أيام الحضور أقل بيوم واحد",
+        "AI342 fits instead of AI331 if CS301 moves from M1 to M3 (Mon, Wed 08:00–09:15).",
+        "AI342 in M1 (Sun 13:00–14:15) · 1 day less on campus",
+        "يمكن إدراج AI342 بدلًا من AI331 إذا انتقل CS301 من M1 إلى M3 (الاثنين، الأربعاء 08:00–09:15).",
+        "AI342 في M1 (الأحد 13:00–14:15) · أيام الحضور أقل بيوم واحد",
     ),
     (  # any one of several, each with a week of its own
         suggestion(
@@ -213,30 +212,29 @@ WORDS = [
                 way([AI342], [CS301_M3], instead_of=["AI331", "CS351", "CS111::PROGRAMMING"]),
             ],
         ),
-        "AI342 fits instead of AI331, CS351 or CS111 if CS301 moves from §M1 to §M3"
-        " (Mon Wed 08:00-09:15).",
-        "AI342 in §M1 (Sun 13:00-14:15)",
-        "يمكن إدراج AI342 بدلًا من AI331 أو CS351 أو CS111 إذا انتقل CS301 من §M1 إلى §M3"
-        " (اثن أرب 08:00-09:15).",
-        "AI342 في §M1 (أحد 13:00-14:15)",
+        "AI342 fits instead of AI331, CS351 or CS111 if CS301 moves from M1 to M3"
+        " (Mon, Wed 08:00–09:15).",
+        "AI342 in M1 (Sun 13:00–14:15)",
+        "يمكن إدراج AI342 بدلًا من AI331 أو CS351 أو CS111 إذا انتقل CS301 من M1 إلى M3"
+        " (الاثنين، الأربعاء 08:00–09:15).",
+        "AI342 في M1 (الأحد 13:00–14:15)",
     ),
     (  # and in a section of its own beside each of them, so nothing more is said
         suggestion("AI342", ways=[way([], [CS301_M3], instead_of=["AI331", "CS351"])]),
-        "AI342 fits instead of AI331 or CS351 if CS301 moves from §M1 to §M3"
-        " (Mon Wed 08:00-09:15).",
+        "AI342 fits instead of AI331 or CS351 if CS301 moves from M1 to M3 (Mon, Wed 08:00–09:15).",
         None,
-        "يمكن إدراج AI342 بدلًا من AI331 أو CS351 إذا انتقل CS301 من §M1 إلى §M3"
-        " (اثن أرب 08:00-09:15).",
+        "يمكن إدراج AI342 بدلًا من AI331 أو CS351 إذا انتقل CS301 من M1 إلى M3"
+        " (الاثنين، الأربعاء 08:00–09:15).",
         None,
     ),
     (  # several at once
         suggestion("AI342", ways=[way([AI342], [CS301_M3], instead_of=["AI331+CS351"])]),
-        "AI342 fits instead of AI331 and CS351 if CS301 moves from §M1 to §M3"
-        " (Mon Wed 08:00-09:15).",
-        "AI342 in §M1 (Sun 13:00-14:15)",
-        "يمكن إدراج AI342 بدلًا من AI331 وCS351 إذا انتقل CS301 من §M1 إلى §M3"
-        " (اثن أرب 08:00-09:15).",
-        "AI342 في §M1 (أحد 13:00-14:15)",
+        "AI342 fits instead of AI331 and CS351 if CS301 moves from M1 to M3"
+        " (Mon, Wed 08:00–09:15).",
+        "AI342 in M1 (Sun 13:00–14:15)",
+        "يمكن إدراج AI342 بدلًا من AI331 وCS351 إذا انتقل CS301 من M1 إلى M3"
+        " (الاثنين، الأربعاء 08:00–09:15).",
+        "AI342 في M1 (الأحد 13:00–14:15)",
     ),
 ]
 
@@ -309,13 +307,13 @@ class PlannerBoardSwapsTests(PlannerBoardCase):
                 "en",
                 "2 other ways",
                 "Swaps for 2 more courses",
-                "CS301 moves from §M1 to §M5 (Thu 08:00-10:30).",
+                "CS301 moves from M1 to M5 (Thu 08:00–10:30).",
             ),
             (
                 "ar",
                 "طريقتان أخريان",
                 "تبديلات لمقررين آخرين",
-                "ينتقل CS301 من §M1 إلى §M5 (خم 08:00-10:30).",
+                "ينتقل CS301 من M1 إلى M5 (الخميس 08:00–10:30).",
             ),
         ):
             with self.subTest(language=language):
@@ -336,10 +334,10 @@ class PlannerBoardSwapsTests(PlannerBoardCase):
             for n, code in ((3, "AI331"), (5, "CS351"))
         ]
         for language, second in (
-            ("en", "AI342 fits instead of CS351 if CS301 moves from §M1 to §M5 (Thu 08:00-10:30)."),
+            ("en", "AI342 fits instead of CS351 if CS301 moves from M1 to M5 (Thu 08:00–10:30)."),
             (
                 "ar",
-                "يمكن إدراج AI342 بدلًا من CS351 إذا انتقل CS301 من §M1 إلى §M5 (خم 08:00-10:30).",
+                "يمكن إدراج AI342 بدلًا من CS351 إذا انتقل CS301 من M1 إلى M5 (الخميس 08:00–10:30).",
             ),
         ):
             with self.subTest(language=language):
@@ -401,7 +399,7 @@ class PlannerBoardSwapsTests(PlannerBoardCase):
         week = """['plbWeek', 'plbZoneOptions'].map(id =>
                    document.getElementById(id).getBoundingClientRect().top).reduce((a, b) => a - b)"""
         page.click("#plbTabs [data-opt='B1']")
-        self.assertIn("§M3", self._lines(page)[0])
+        self.assertIn("M3", self._lines(page)[0])
         self.assertEqual(self._after(page), "plbSecs")  # beside the week, under its sections
         top = page.evaluate(week)
         # The registered week is no option, and this option has nothing to say.
@@ -464,12 +462,12 @@ class PlannerBoardSwapsTests(PlannerBoardCase):
         for language, said, back in (
             (
                 "en",
-                "Registered courses are now editable (Ignore). CS301 takes §M3; AI342 is required.",
+                "Registered courses are now editable (Ignore). CS301 takes M3; AI342 is required.",
                 "Back to Keep (drops 1 change)",
             ),
             (
                 "ar",
-                "أصبحت المقررات المسجّلة قابلة للتعديل (تجاهل). CS301 في §M3؛ AI342 إلزامي.",
+                "أصبحت المقررات المسجّلة قابلة للتعديل (تجاهل). CS301 في M3؛ AI342 إلزامي.",
                 "العودة إلى الإبقاء (تلغي تغيير واحد)",
             ),
         ):
@@ -581,10 +579,10 @@ class PlannerBoardSwapsTests(PlannerBoardCase):
         self.assertEqual(
             self._text(page, "#plbStatus"),
             "Registered courses are now editable (Ignore)."
-            " CS301 takes §M3 and CS322 takes §M5; AI342 is required.",
+            " CS301 takes M3 and CS322 takes M5; AI342 is required.",
         )
         self._use(page)
-        expect(page.locator("#plbStatus")).to_have_text("CS330 takes §M8; AI331 is required.")
+        expect(page.locator("#plbStatus")).to_have_text("CS330 takes M8; AI331 is required.")
         expect(page.locator("#plbBuild")).to_be_enabled()
         pins = {
             row["course_code"]: [pin["term_section_id"] for pin in row["pinned_sections"]]

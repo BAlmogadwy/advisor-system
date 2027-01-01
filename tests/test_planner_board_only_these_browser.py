@@ -335,10 +335,10 @@ class PlannerBoardOnlyTheseTests(PlannerBoardCase):
         self.assertEqual(self._line(page), "Any section")
         self._tick(page, 21)
         self.assertEqual(self._line(page), "Section M1")
-        self.assertIn("AI331: only §M1 may be used.", self._status(page))
+        self.assertIn("AI331: only M1 may be used.", self._status(page))
         self._tick(page, 22)
         self.assertEqual(self._line(page), "Sections M1, M2")
-        self.assertIn("AI331: only §M1 or §M2 may be used.", self._status(page))
+        self.assertIn("AI331: only M1 or M2 may be used.", self._status(page))
         self._tick(page, 23)
         self.assertEqual(self._line(page), "Sections M1, M2, M3")
         self.assertIn("AI331: only 3 sections may be used.", self._status(page))
@@ -358,23 +358,23 @@ class PlannerBoardOnlyTheseTests(PlannerBoardCase):
         self._tick(page, 22)
         self._build(page)
         self._pick(page, "B1")
-        self.assertEqual(self._line(page), "§M2")  # the only tick, which is the one it used
+        self.assertEqual(self._line(page), "M2")  # the only tick, which is the one it used
         self._tick(page, 21)
-        self.assertEqual(self._line(page), "§M2 · or §M1")
+        self.assertEqual(self._line(page), "M2 · or M1")
         self.assertEqual(
             page.locator("#plbPlanList .plb-prow[data-code='AI331'] .plb-or").count(), 1
         )
         self._tick(page, 24)
-        self.assertEqual(self._line(page), "§M2 · or 2 others")
+        self.assertEqual(self._line(page), "M2 · or 2 others")
         # B2 used M3, which is not ticked: it says what it did and adds nothing.
         self._pick(page, "B2")
-        self.assertEqual(self._line(page), "§M3")
+        self.assertEqual(self._line(page), "M3")
         self.assertEqual(
             page.locator("#plbPlanList .plb-prow[data-code='AI331'] .plb-or").count(), 0
         )
         # Ticked with others: "or" names the others.
         self._tick(page, 23)
-        self.assertEqual(self._line(page), "§M3 · or 3 others")
+        self.assertEqual(self._line(page), "M3 · or 3 others")
         # The Registered tab reads the allowance again.
         page.click("#plbTabRegistered")
         self.assertEqual(self._line(page), "Sections M1, M2, M3, M4")
@@ -499,7 +499,7 @@ class PlannerBoardOnlyTheseTests(PlannerBoardCase):
             "[document.querySelectorAll('#plbWeek .wk-dh').length,"
             " document.querySelector('#plbWeek .wk-grid').getBoundingClientRect().height]"
         )
-        self._tick(page, 26, 27)  # Thu 16:00-17:15 and a Saturday
+        self._tick(page, 26, 27)  # Thu 16:00–17:15 and a Saturday
         after = page.evaluate(
             "[document.querySelectorAll('#plbWeek .wk-dh').length,"
             " document.querySelector('#plbWeek .wk-grid').getBoundingClientRect().height]"
@@ -599,7 +599,7 @@ class PlannerBoardOnlyTheseTests(PlannerBoardCase):
         page.keyboard.press("Space")
         expect(self._box(page, 22)).to_be_checked()
         expect(self._box(page, 22)).to_be_focused()
-        self.assertIn("AI331: only §M2 may be used.", self._status(page))
+        self.assertIn("AI331: only M2 may be used.", self._status(page))
         page.keyboard.press("Space")
         expect(self._box(page, 22)).not_to_be_checked()
         expect(self._box(page, 22)).to_be_focused()
@@ -696,12 +696,12 @@ class PlannerBoardOnlyTheseTests(PlannerBoardCase):
             self._text(page, "#plbPop .plb-dt-note"), "يختار البناء إحدى الشُعب المحدَّدة."
         )
         self.assertEqual(self._line(page), "الشعبة M1")
-        self.assertIn("AI331: يجوز استخدام §M1 فقط.", self._status(page))
+        self.assertIn("AI331: يجوز استخدام M1 فقط.", self._status(page))
         self.assertEqual(self._alts(page), ["AI331|M1|Machine Learning|08:00–09:15"])
         self.assertIn("شعبة أخرى", self._text(page, "#plbLegend"))
         self._tick(page, 22)
         self.assertEqual(self._line(page), "الشعب M1، M2")
-        self.assertIn("AI331: يجوز استخدام §M1 أو §M2 فقط.", self._status(page))
+        self.assertIn("AI331: يجوز استخدام M1 أو M2 فقط.", self._status(page))
         self._tick(page, 23)
         self.assertEqual(self._line(page), "الشعب M1، M2، M3")
         self.assertIn("AI331: يجوز استخدام 3 شعب فقط.", self._status(page))
@@ -711,17 +711,17 @@ class PlannerBoardOnlyTheseTests(PlannerBoardCase):
         )
         self._build(page)
         self._pick(page, "B1")
-        self.assertEqual(self._line(page), "§M2 · أو 5 شعب أخرى")
+        self.assertEqual(self._line(page), "M2 · أو 5 شعب أخرى")
         for tsid in (24, 25, 26):
             self._box(page, tsid).uncheck()
-        self.assertEqual(self._line(page), "§M2 · أو شعبتان أخريان")
+        self.assertEqual(self._line(page), "M2 · أو شعبتان أخريان")
         self._box(page, 23).uncheck()
-        self.assertEqual(self._line(page), "§M2 · أو §M1")
+        self.assertEqual(self._line(page), "M2 · أو M1")
         self._box(page, 21).uncheck()
-        self.assertIn("AI331: يجوز استخدام §M2 فقط.", self._status(page))
+        self.assertIn("AI331: يجوز استخدام M2 فقط.", self._status(page))
         self._box(page, 22).uncheck()
         self.assertIn("AI331: يجوز استخدام أي شعبة.", self._status(page))
-        self.assertEqual(self._line(page), "§M2")
+        self.assertEqual(self._line(page), "M2")
         self.assertNotIn("مثبّت", self._text(page, "#plbPick") + self._text(page, "#plbPop"))
         self.assertEqual(page.evaluate("document.documentElement.dir"), "rtl")
 

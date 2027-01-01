@@ -177,7 +177,7 @@
             </section>
             <section class="side-sec" id="plbFacts" aria-labelledby="plbGlanceTitle">
               <h2 class="side-h" id="plbGlanceTitle">{% if LANGUAGE_CODE == 'ar' %}لمحة سريعة{% else %}At a glance{% endif %}</h2>
-              <dl class="facts plb-facts">
+              <dl class="facts at-end">
                 <div class="plb-fact" id="plbFactLoad"></div>
                 <div class="plb-fact" id="plbFactCampus"></div>
                 <div class="plb-fact" id="plbFactFree"></div>
@@ -204,13 +204,13 @@
             </section>
             <section class="side-sec" id="plbGuide" aria-label="{% if LANGUAGE_CODE == 'ar' %}إرشادات هذا البناء{% else %}Guidance for this build{% endif %}" hidden></section>
             <section class="side-sec plb-whybox" id="plbWhyBox" hidden>
-              <button type="button" class="plb-open" id="plbWhyBtn" aria-expanded="false" aria-controls="plbWhy">{% icon "chevron-forward" 14 %}{% if LANGUAGE_CODE == 'ar' %}لماذا هذه الخيارات{% else %}Why these options{% endif %}</button>
-              <p class="quiet" id="plbLastBuild" hidden></p>
+              <button type="button" class="side-h plb-whybtn" id="plbWhyBtn" aria-expanded="false" aria-controls="plbWhy">{% if LANGUAGE_CODE == 'ar' %}لماذا هذه الخيارات{% else %}Why these options{% endif %}{% icon "chevron-down" 16 "fold-turn" %}</button>
               <div class="plb-why" id="plbWhy" hidden></div>
+              <p class="quiet" id="plbLastBuild" hidden></p>
             </section>
             <section class="side-sec" aria-labelledby="plbStudentTitle">
               <h2 class="side-h" id="plbStudentTitle">{% if LANGUAGE_CODE == 'ar' %}الطالب{% else %}Student{% endif %}</h2>
-              <dl class="facts plb-facts" id="plbStudent"></dl>
+              <dl class="facts at-end" id="plbStudent"></dl>
             </section>
             <div class="beside-foot plb-acts" id="plbActs" role="group" aria-label="{% if LANGUAGE_CODE == 'ar' %}تطبيق الخيار{% else %}Apply an option{% endif %}">
               <p class="plb-warn" id="plbApplyWhy" hidden></p>

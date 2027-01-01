@@ -267,7 +267,7 @@ class PlannerBoardGraduationBrowserTests(PlannerBoardCase):
             page.eval_on_selector_all(
                 "#plbGrad .plb-rwl--opt .plb-tk", "ns => ns.map(n => n.title)"
             ),
-            ["1448/1 · 15 cr", "1448/2 · 18 cr", "1449/1 · 18 cr", "1449/2 · 15 cr"],
+            ["1448/1 · 15 hours", "1448/2 · 18 hours", "1449/1 · 18 hours", "1449/2 · 15 hours"],
         )
 
     def test_one_axis_for_both_lines_in_the_row_layout(self) -> None:
@@ -368,7 +368,7 @@ class PlannerBoardGraduationBrowserTests(PlannerBoardCase):
         page, _fake = self._projected()
         self.assertEqual(
             self._text(page, "#plbGradAsm"),
-            "Includes this term (1448/1) · assumes courses are passed · up to 18 cr per future term",
+            "Includes this term (1448/1) · assumes courses are passed · up to 18 hours per future term",
         )
         self.assertTrue(page.locator("#plbGradRetained").is_hidden())
         for kind, sentence in (
@@ -380,7 +380,7 @@ class PlannerBoardGraduationBrowserTests(PlannerBoardCase):
         ):
             reply = {**READY, "future_max_credits_per_term": 17, "retained_baseline_kind": kind}
             page, _fake = self._projected(reply)
-            self.assertIn("up to 17 cr per future term", self._text(page, "#plbGradAsm"))
+            self.assertIn("up to 17 hours per future term", self._text(page, "#plbGradAsm"))
             self.assertEqual(self._text(page, "#plbGradRetained"), sentence)
         page, _fake = self._projected({**READY, "retained_baseline_kind": "registered_timetable"})
         self.assertTrue(page.locator("#plbGradRetained").is_hidden())
@@ -401,11 +401,11 @@ class PlannerBoardGraduationBrowserTests(PlannerBoardCase):
         page.click("#plbMoreBtn")
         self.assertEqual(
             self._text(page, "#plbMoreList [data-more='B3']"),
-            "B3 · 15 cr · 6 terms · 5 days · no free day",
+            "B3 · 15 hours · 6 terms · 5 days · no free day",
         )
         self.assertEqual(
             self._text(page, "#plbMoreList [data-more='B2']"),
-            "B2 · 12 cr · 5 terms · 4 days · Thu free",
+            "B2 · 12 hours · 5 terms · 4 days · Thu free",
         )
 
     def test_no_terms_while_loading_or_when_a_forecast_is_not_complete(self) -> None:
@@ -415,7 +415,7 @@ class PlannerBoardGraduationBrowserTests(PlannerBoardCase):
         page.click("#plbMoreBtn")
         self.assertEqual(
             self._text(page, "#plbMoreList [data-more='B3']"),
-            "B3 · 15 cr · 5 days · no free day",
+            "B3 · 15 hours · 5 days · no free day",
         )
         fake.pending_projection.pop().fulfill(
             json=_reply(

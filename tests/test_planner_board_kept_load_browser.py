@@ -15,7 +15,7 @@ import copy
 from tests.planner_board_support import FIVE, BuildFake, PlannerBoardCase, build_reply, expect
 
 LEAD = "#plbBuildNote .plb-buildnote-lead"
-NO_ROOM_LEAD = "Nothing can be added: the registered courses use the whole credit limit."
+NO_ROOM_LEAD = "Nothing can be added: the registered courses use the whole limit of hours."
 NO_ROOM_LEAD_AR = "لا يمكن إضافة مقررات: المقررات المسجلة تستنفد حد الساعات كاملًا."
 KEPT = [
     {"course_code": "AI342", "credits": 4},  # above the 3 left
@@ -100,7 +100,7 @@ class PlannerBoardKeptLoadTests(PlannerBoardCase):
                 self.assertEqual(
                     self._items(page, "#plbBuildNote li"),
                     [
-                        "Not scheduled: AI331, AI342 \u2014 No room left under the 18-credit limit: "
+                        "Not scheduled: AI331, AI342 \u2014 No room left under the 18-hour limit: "
                         f"{kept} credits are registered"
                     ],
                 )
@@ -121,11 +121,11 @@ class PlannerBoardKeptLoadTests(PlannerBoardCase):
     def test_each_kind_of_did_not_fit_with_a_kept_load(self) -> None:
         lines = self._why(self._run(with_room(kept_load())))
         for expected in (
-            "Not scheduled: AI342 \u2014 4 credits, above the 3 left of the 18-credit limit"
+            "Not scheduled: AI342 \u2014 4 credits, above the 3 left of the 18-hour limit"
             " (15 registered)",
-            "Not scheduled: CS351 \u2014 Could not fit within the 18-credit limit"
+            "Not scheduled: CS351 \u2014 Could not fit within the 18-hour limit"
             " (15 of it registered), or its sections clash",
-            "Not scheduled: STAT305 \u2014 19 credits, above the 18-credit limit of this build",
+            "Not scheduled: STAT305 \u2014 19 credits, above the 18-hour limit of this build",
         ):
             self.assertIn(expected, lines)
 
@@ -149,8 +149,8 @@ class PlannerBoardKeptLoadTests(PlannerBoardCase):
         )
         lines = self._why(self._run(reply))
         for expected in (
-            "Not scheduled: AI342 \u2014 4 credits, above the 3-credit limit of this build",
-            "Not scheduled: CS351 \u2014 Could not fit within the 18-credit limit,"
+            "Not scheduled: AI342 \u2014 4 credits, above the 3-hour limit of this build",
+            "Not scheduled: CS351 \u2014 Could not fit within the 18-hour limit,"
             " or its sections clash",
             "Not scheduled: STAT305 \u2014 Could not fit within the credit limit,"
             " or its sections clash",
@@ -161,7 +161,7 @@ class PlannerBoardKeptLoadTests(PlannerBoardCase):
         reply = with_room([], on_option=[did_not_fit("AI342", 4, 18, 15)])
         lines = self._why(self._run(reply))
         self.assertIn(
-            "B1: Not scheduled: AI342 \u2014 4 credits, above the 3 left of the 18-credit limit"
+            "B1: Not scheduled: AI342 \u2014 4 credits, above the 3 left of the 18-hour limit"
             " (15 registered)",
             lines,
         )

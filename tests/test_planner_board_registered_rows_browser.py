@@ -27,8 +27,8 @@ from tests.planner_board_support import (
     expect,
 )
 
-# The registered week of the board fakes (CS301 M1, CS322 M2, CS330 M3; 9 cr), a course the
-# student studies with no section on file (LO101, 4 cr: load only) and an elective slot its mapped
+# The registered week of the board fakes (CS301 M1, CS322 M2, CS330 M3; 9 hours), a course the
+# student studies with no section on file (LO101, 4 hours: load only) and an elective slot its mapped
 # elective carries at 0 credits (FE1: no row at all).
 LOAD_ONLY = {
     **_row("LO101", "Professional Ethics", "", 4, "", "", "", None),
@@ -155,31 +155,33 @@ class TestKeepRows(RegisteredRowsCase):
         page = self._reg()
         self.assertEqual(self._mode(page), "keep")
         self.assertEqual(self._plan_rows(page), [[c, "keep"] for c in ROWS])
-        # No lock: a tick, the section "§M1" (named "§M1 · registered"), Required on, × and the
+        # No lock: a tick, the section "M1" (named "M1 · registered"), Required on, × and the
         # "Registered" tag.
         row = "#plbPlanList .plb-prow[data-code='CS301']"
         self.assertEqual(page.locator(f"{row} .plb-lock, {row} svg rect").count(), 0)
-        self.assertEqual(self._text(page, f"{row} [data-act='detail']"), "§M1")
+        self.assertEqual(self._text(page, f"{row} [data-act='detail']"), "M1")
         self.assertEqual(
             page.get_attribute(f"{row} [data-act='detail']", "aria-label"),
-            "CS301: §M1 · registered",
+            "CS301: M1 · registered",
         )
         self.assertEqual(page.get_attribute(f"{row} [data-act='must']", "aria-pressed"), "true")
         expect(page.locator(f"{row} [data-act='remove']")).to_be_visible()
         expect(page.locator(f"{row} [data-act='ptick']")).to_be_visible()
         self.assertEqual(self._text(page, f"{row} .plb-reg-tag"), "Registered")
-        # Load only: counted (4 cr), no section control, no Required; never "not in this build".
+        # Load only: counted (4 hours), no section control, no Required; never "not in this build".
         load = "#plbPlanList .plb-prow[data-code='LO101']"
         self.assertEqual(
             page.locator(f"{load} [data-act='detail'], {load} [data-act='must']").count(), 0
         )
         self.assertEqual(
-            self._text(page, f"{load} .plb-sl"), "4 cr Registered counted, no timetable"
+            self._text(page, f"{load} .plb-sl"), "4 hours Registered counted, no timetable"
         )
         # The elective slot its mapped elective carries is not a row.
         self.assertEqual(page.locator("#plbPlanList [data-code='FE1']").count(), 0)
         self.assertEqual(self._text(page, "#plbPlanCount"), "Your plan · 4 registered + 0 added")
-        self.assertEqual(self._load(page), ("13 / 18 cr", "0 planned + 13 registered · 5 cr free"))
+        self.assertEqual(
+            self._load(page), ("13 of 18 hours", "0 planned + 13 registered · 5 hours free")
+        )
 
     def test_a_row_held_only_as_a_forecast_is_expected_not_registered(self) -> None:
         forecast = [{**row, "source": "registration_plan_1448_t1"} for row in BASELINE]
@@ -190,7 +192,7 @@ class TestKeepRows(RegisteredRowsCase):
         )
         self.assertEqual(
             page.get_attribute("#plbPlanList [data-act='detail'][data-code='CS301']", "aria-label"),
-            "CS301: §M1 · expected",
+            "CS301: M1 · expected",
         )
 
     def test_a_tick_alone_only_selects(self) -> None:
@@ -201,12 +203,12 @@ class TestKeepRows(RegisteredRowsCase):
         self.assertEqual(self._plan_rows(page), [[c, "keep"] for c in ROWS])
 
     def test_a_load_above_the_limit_with_nothing_planned_says_so(self) -> None:
-        # S6 left "20 / 18 cr" with no mark: the registered courses alone are over the limit.
+        # S6 left "20 of 18 hours" with no mark: the registered courses alone are over the limit.
         heavy = [*BASELINE, {**LOAD_ONLY, "credits": 11}]
         for language, line in (
             (
                 "en",
-                "0 planned + 20 registered · registered courses are 2 cr over the limit: only a"
+                "0 planned + 20 registered · registered courses are 2 hours over the limit: only a"
                 " swap for the same credits fits",
             ),
             (
@@ -272,7 +274,7 @@ class TestConversion(RegisteredRowsCase):
         }
         self.assertEqual(pressed, {"CS301": "true", "CS322": "true", "CS330": "false"})
         self.assertEqual(
-            self._text(page, "#plbPlanList [data-code='CS301'] .plb-reg-tag"), "Registered §M1"
+            self._text(page, "#plbPlanList [data-code='CS301'] .plb-reg-tag"), "Registered M1"
         )
         page.click("#plbBuild")
         expect(page.locator("#plbBuild")).to_have_text("Rebuild options")
@@ -375,7 +377,7 @@ class TestConversion(RegisteredRowsCase):
         self.assertTrue(self._text(page, "#plbBackKeep").startswith(AR["back"] + " ("))
         self.assertEqual(
             self._text(page, "#plbPlanList [data-code='CS301'] .plb-reg-tag"),
-            f"{AR['registered']} §M1",
+            f"{AR['registered']} M1",
         )
 
 
@@ -591,7 +593,7 @@ class TestSectionMenu(RegisteredRowsCase):
         page.keyboard.press("Escape")
         self._ctl(page, "detail", "CS322").click()
         self.assertIn(
-            "Clashes with CS301 §M1 (required)",
+            "Clashes with CS301 M1 (required)",
             self._text(page, "#plbPop .plb-dt-sec[data-tsid='32'] .plb-dt-flags"),
         )
 
@@ -612,7 +614,7 @@ class TestChanges(RegisteredRowsCase):
         self.assertEqual(fake.build_bodies[-1]["registered_load_only"], [])
         self.assertEqual(
             self._text(page, "#plbTabs [data-opt='A1'] .plb-tab-chg"),
-            "Changes: CS301 §M1 › §M2 · CS330 not placed · LO101 dropped · +AI331",
+            "Changes: CS301 M1 › M2 · CS330 not placed · LO101 dropped · +AI331",
         )
         # The section the student holds is marked in the week, in words too.
         own = page.locator("#plbWeek .wk-b[data-code='CS322']").first
@@ -635,31 +637,35 @@ class TestChanges(RegisteredRowsCase):
         self._built_now(page)
         self.assertEqual(
             self._text(page, "#plbTabs [data-opt='A1'] .plb-tab-chg"),
-            "Changes: CS301 §M1 › §M2 · CS330 not placed · +AI331",
+            "Changes: CS301 M1 › M2 · CS330 not placed · +AI331",
         )
 
     def test_changes_in_arabic(self) -> None:
         page, _fake = self._edited_build(language="ar")
         self.assertEqual(
             self._text(page, "#plbTabs [data-opt='A1'] .plb-tab-chg"),
-            f"{AR['changes']} CS301 §M1 ‹ §M2 · CS330 {AR['not_placed']} · LO101 {AR['dropped']} · +AI331",
+            f"{AR['changes']} CS301 M1 ‹ M2 · CS330 {AR['not_placed']} · LO101 {AR['dropped']} · +AI331",
         )
 
     def test_load_only_hours_count_in_every_figure_and_it_is_never_not_placed(self) -> None:
         fake = RegFake()
         page = self._reg(fake)
         self._ctl(page, "must", "CS330").click()
-        self.assertEqual(self._load(page), ("13 / 18 cr", "0 planned + 13 registered · 5 cr free"))
+        self.assertEqual(
+            self._load(page), ("13 of 18 hours", "0 planned + 13 registered · 5 hours free")
+        )
         self._add(page, "AI331")
-        self.assertEqual(self._load(page), ("16 / 18 cr", "3 planned + 13 registered · 2 cr free"))
+        self.assertEqual(
+            self._load(page), ("16 of 18 hours", "3 planned + 13 registered · 2 hours free")
+        )
         page.click("#plbBuild")
         self._built_now(page)
         self.assertEqual(fake.build_bodies[-1]["registered_load_only"], ["LO101"])
         # A1: CS301 + CS322 + AI331 placed (9) and LO101 counted (4).
-        self.assertEqual(self._text(page, "#plbFactLoad .plb-fv"), "13 of 18 cr")
+        self.assertEqual(self._text(page, "#plbFactLoad .plb-fv"), "13 of 18 hours")
         self.assertIn("LO101", self._text(page, "#plbSecs"))
         self.assertEqual(self._text(page, "#plbApplyStatus"), "1 not placed: CS330")
-        self.assertIn("13 of 18 cr", self._text(page, "#plbApplySum"))
+        self.assertIn("13 of 18 hours", self._text(page, "#plbApplySum"))
 
 
 class TestRequiredRows(RegisteredRowsCase):
@@ -725,8 +731,8 @@ class TestApply(RegisteredRowsCase):
         page.click("#plbReview")
         self.assertEqual(
             self._text(page, "#plbApplyReg"),
-            "This saves the plan as built. The registrar's timetable is unchanged. Changes: CS301 §M1"
-            " › §M2 · CS330 dropped · +AI331",
+            "This saves the plan as built. The registrar's timetable is unchanged. Changes: CS301 M1"
+            " › M2 · CS330 dropped · +AI331",
         )
         page.click("#plbApplyGo")
         expect(page.locator("#plbApplyDialog")).to_be_hidden()
@@ -734,7 +740,7 @@ class TestApply(RegisteredRowsCase):
         self.assertEqual(body["mode"], "ignore")
         self.assertEqual(body["dropped_registered"], ["CS330"])
         self.assertEqual(body["term_section_ids"], [31, 2, 11])
-        expect(page.locator("#plbBuildLine")).to_contain_text("Changes: CS301 §M1 › §M2")
+        expect(page.locator("#plbBuildLine")).to_contain_text("Changes: CS301 M1 › M2")
         self.assertEqual(self._mode(page), "ignore")
         self.assertEqual(
             self._plan_rows(page),

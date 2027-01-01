@@ -2,7 +2,7 @@
 
 "Fetch should never fill any course at all. It only adds the registered courses." The owner's case:
 a student registered in 18 credits (six courses, two of them general-studies courses in no plan)
-was shown "Your plan · 3 courses" (every eligible recommendation, prefilled) and "8 cr over the
+was shown "Your plan · 3 courses" (every eligible recommendation, prefilled) and "8 hours over the
 limit", while the source said "Recommended for this student (0)". Now Your plan is the registered
 courses only, the recommendations wait in Available, and a course the adviser adds where there is
 no room is said to have none. The two elective rows its general-studies courses are likely posted
@@ -109,18 +109,20 @@ class PlannerBoardFetchTests(PlannerBoardCase):
 
     # ── A. Fetch adds no course ───────────────────────────────────────────────────────────────
     def test_fetch_puts_only_the_registered_courses_in_your_plan(self) -> None:
-        for language, head, line, source in (
+        for language, head, load, line, offered in (
             (
                 "en",
-                "Your plan · 6 registered + 0 added",
+                "Plan 6",
+                "18 of 18 hours",
                 "0 planned + 18 registered · no room left under the limit",
-                "Recommended for this student (3)",
+                "Available 3",
             ),
             (
                 "ar",
-                "خطتك · 6 مسجّلة + 0 مضافة",
+                "الخطة 6",
+                "18 من 18 ساعة",
                 "0 مخطَّطة + 18 مسجّلة · لا متّسع ضمن الحد",
-                "مقترحة لهذا الطالب (3)",
+                "المتاحة 3",
             ),
         ):
             with self.subTest(language=language):
@@ -129,17 +131,15 @@ class PlannerBoardFetchTests(PlannerBoardCase):
                 self.assertEqual(self._rows(page, "registered"), REGISTERED)
                 self.assertEqual(self._text(page, "#plbPlanCount"), head)
                 # The recommendations wait in Available, every one of them counted.
-                self.assertEqual(self._text(page, "#plbSource option[value='recommended']"), source)
+                self.assertEqual(self._text(page, "#plbAvailCount"), offered)
                 self.assertEqual(
                     page.eval_on_selector_all(
                         "#plbAvailList .plb-arow", "rs => rs.map(r => r.dataset.code)"
                     ),
                     ["ENG101", "FE1", "GSE1"],
                 )
-                # 18 registered under an 18-credit limit and nothing added: no room, never "over".
-                self.assertEqual(
-                    self._load(page), ("18 / 18 " + ("cr" if language == "en" else "ساعة"), line)
-                )
+                # 18 registered under an 18-hour limit and nothing added: no room, never "over".
+                self.assertEqual(self._load(page), (load, line))
                 self.assertEqual(page.get_attribute("#plbMeterLine", "data-over"), "false")
                 self.assertEqual(page.get_attribute("#plbPlanLoad", "data-over"), "false")
                 page.context.close()
@@ -155,14 +155,16 @@ class PlannerBoardFetchTests(PlannerBoardCase):
         self._rules(page, mode="ignore")
         self.assertEqual(self._rows(page, "new"), REGISTERED)
         self.assertEqual(self._rows(page, "registered"), [])
-        self.assertEqual(self._load(page), ("18 / 18 cr", "0 planned + 18 registered · 0 cr free"))
+        self.assertEqual(
+            self._load(page), ("18 of 18 hours", "0 planned + 18 registered · 0 hours free")
+        )
 
     def test_a_reload_by_a_rule_clears_the_added_courses_and_says_so_first(self) -> None:
         for language, text, go in (
             (
                 "en",
                 "Changing the prerequisite rule reloads the recommended courses and clears the"
-                " courses you added to Your plan.",
+                " courses you added to the plan.",
                 "Change and clear",
             ),
             (
@@ -196,9 +198,9 @@ class PlannerBoardFetchTests(PlannerBoardCase):
             (
                 "en",
                 "Nothing is recommended for this student.",
-                "Every recommended course is already in Your plan.",
+                "Every recommended course is already in the plan.",
             ),
-            ("ar", "لا مقررات مقترحة لهذا الطالب.", "كل المقررات المقترحة موجودة في خطتك."),
+            ("ar", "لا مقررات مقترحة لهذا الطالب.", "كل المقررات المقترحة موجودة في الخطة."),
         ):
             with self.subTest(language=language):
                 page = self._owner(language, owner_fake(recs=[], filled={}))
@@ -213,7 +215,7 @@ class PlannerBoardFetchTests(PlannerBoardCase):
 
     def test_a_course_added_where_there_is_no_room_is_said_to_have_none(self) -> None:
         for language, line, lead in (
-            ("en", "4 planned + 18 registered · 4 cr over the limit", NO_ROOM_LEAD),
+            ("en", "4 planned + 18 registered · 4 hours over the limit", NO_ROOM_LEAD),
             ("ar", "4 مخطَّطة + 18 مسجّلة · 4 ساعات فوق الحد", NO_ROOM_LEAD_AR),
         ):
             with self.subTest(language=language):

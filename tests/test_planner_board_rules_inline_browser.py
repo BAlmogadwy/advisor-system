@@ -243,11 +243,15 @@ class PlannerBoardRulesInlineTests(PlannerBoardCase):
         page.fill("#plbMaxIn", "16")
         page.press("#plbMaxIn", "Enter")
         self.assertEqual(self._rules_now(page), {"mode": "keep", "elig": "strict", "max": "16"})
-        self.assertEqual(self._load(page), ("15 / 16 cr", "6 planned + 9 registered · 1 cr free"))
+        self.assertEqual(
+            self._load(page), ("15 of 16 hours", "6 planned + 9 registered · 1 hour free")
+        )
         self._rules_open(page)
         page.fill("#plbMaxIn", "17")
         page.press("#plbMaxIn", "Tab")
-        self.assertEqual(self._load(page), ("15 / 17 cr", "6 planned + 9 registered · 2 cr free"))
+        self.assertEqual(
+            self._load(page), ("15 of 17 hours", "6 planned + 9 registered · 2 hours free")
+        )
         expect(page.locator("#plbMaxInErr")).to_be_hidden()
         # Empty is "not set", as in the dialog.
         self._rules_open(page)
@@ -268,13 +272,13 @@ class PlannerBoardRulesInlineTests(PlannerBoardCase):
                 )
                 expect(page.locator("#plbMaxIn")).to_have_attribute("aria-invalid", "true")
                 self.assertEqual(
-                    self._load(page), ("15 / 18 cr", "6 planned + 9 registered · 3 cr free")
+                    self._load(page), ("15 of 18 hours", "6 planned + 9 registered · 3 hours free")
                 )
                 self.assertTrue(page.locator("#plbRulesChanged").is_hidden())
                 # Leaving the field does not apply it either.
                 page.press("#plbMaxIn", "Tab")
                 self.assertEqual(
-                    self._load(page), ("15 / 18 cr", "6 planned + 9 registered · 3 cr free")
+                    self._load(page), ("15 of 18 hours", "6 planned + 9 registered · 3 hours free")
                 )
                 self.assertEqual(self._built_body(page, fake)["max_credits"], 18)
                 page.context.close()
@@ -291,7 +295,8 @@ class PlannerBoardRulesInlineTests(PlannerBoardCase):
         expect(page.locator("#plbMaxInErr")).to_be_hidden()
         expect(page.locator("#plbMaxIn")).not_to_have_attribute("aria-invalid", "true")
         self.assertEqual(
-            self._load(page), ("15 / 12 cr", "6 planned + 9 registered · 3 cr over the limit")
+            self._load(page),
+            ("15 of 12 hours", "6 planned + 9 registered · 3 hours over the limit"),
         )
 
     # ── the switches by keyboard ────────────────────────────────────────────
@@ -580,7 +585,7 @@ class PlannerBoardRulesInlineTests(PlannerBoardCase):
                     (
                         f"15 / {want} cr",
                         "6 planned + 9 registered · "
-                        + ("0 cr free" if want == "15" else "3 cr over the limit"),
+                        + ("0 hours free" if want == "15" else "3 hours over the limit"),
                     ),
                 )
                 page.context.close()

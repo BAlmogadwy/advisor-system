@@ -187,7 +187,7 @@ class PlannerBoardPickerTests(PlannerBoardCase):
         expect(page.locator(f"{row}:not(.plb-arow--off)")).to_have_count(0)
         self.assertEqual(page.locator(f"{row} button[data-act='only']").count(), 0)
         self.assertEqual(page.locator(f"{row} input[data-act='tick']").count(), 0)
-        expect(page.locator("#plbAvailTicked")).to_have_text("0 ticked · 0 cr")
+        expect(page.locator("#plbAvailTicked")).to_have_text("0 ticked · 0 hours")
 
     def test_the_whole_term_list_survives_a_reload_of_the_same_student(self) -> None:
         page, fake = self._page()
@@ -250,7 +250,7 @@ class PlannerBoardPickerTests(PlannerBoardCase):
         page, fake = self._page()
         self._source(page, "eligible")
         self._tick(page, "STAT305")
-        expect(page.locator("#plbAvailTicked")).to_have_text("1 ticked · 3 cr")
+        expect(page.locator("#plbAvailTicked")).to_have_text("1 ticked · 3 hours")
         page.click("#plbXAdd")
         self.assertEqual(self._plan(page), ["AI331", "AI342", "STAT305"])
         self.assertEqual(self._avail(page), ["CS351"])
@@ -360,30 +360,34 @@ class PlannerBoardPickerTests(PlannerBoardCase):
     def test_the_plan_header_load_meter_and_hint(self) -> None:
         page, fake = self._page()
         expect(page.locator("#plbPlanCount")).to_have_text("Your plan · 3 registered + 2 added")
-        expect(page.locator("#plbPlanLoad")).to_have_text("15 / 18 cr")
-        expect(page.locator("#plbMeterLine")).to_have_text("6 planned + 9 registered · 3 cr free")
+        expect(page.locator("#plbPlanLoad")).to_have_text("15 of 18 hours")
+        expect(page.locator("#plbMeterLine")).to_have_text(
+            "6 planned + 9 registered · 3 hours free"
+        )
         self.assertEqual(page.locator("#plbPlanLoad").get_attribute("data-over"), "false")
         self.assertIn("Tick courses on the left", self._text(page, "#plbPlanList .plb-hint"))
         # Ignore with the registered courses taken out (S7: Ignore makes them rows of the plan).
         self._registered_ignored(page)
-        expect(page.locator("#plbMeterLine")).to_have_text("6 planned + 0 registered · 12 cr free")
+        expect(page.locator("#plbMeterLine")).to_have_text(
+            "6 planned + 0 registered · 12 hours free"
+        )
         self.assertEqual(self._rows(page, "registered"), [])
         # Under 4 the limit stands at the 9 registered credits (decision 2), so 6 are not over it.
         self._rules(page, max=4)
         expect(page.locator("#plbMeterLine")).to_have_text(
-            "6 planned + 0 registered · 3 cr free · the limit stands at 9 cr, the registered load:"
+            "6 planned + 0 registered · 3 hours free · the limit stands at 9 hours, the registered load:"
             " a swap for the same credits fits"
         )
         self.assertEqual(page.locator("#plbPlanLoad").get_attribute("data-over"), "false")
         self._add(page, "STAT305")
         self._add(page, "CS351")
         expect(page.locator("#plbMeterLine")).to_have_text(
-            "12 planned + 0 registered · 3 cr over the limit · the limit stands at 9 cr, the"
+            "12 planned + 0 registered · 3 hours over the limit · the limit stands at 9 hours, the"
             " registered load: a swap for the same credits fits"
         )
         self.assertEqual(page.locator("#plbPlanLoad").get_attribute("data-over"), "true")
         self._rules(page, max="")
-        expect(page.locator("#plbPlanLoad")).to_have_text("12 cr")
+        expect(page.locator("#plbPlanLoad")).to_have_text("12 hours")
 
     def test_required_toggles_must_take_in_the_request(self) -> None:
         page, fake = self._page()
