@@ -41,6 +41,7 @@ from core.services.exam_timetable import (
 )
 from core.services.real_sections import Term, as_term, running
 from core.services.student_helpers import normalize_code
+from core.services.term_electives import SIDES
 
 REQUIRED_COLUMNS = {"Day", "Date", "Period", "Time", "Course Name", "Course Code"}
 
@@ -250,7 +251,7 @@ def _import_payload(
         display: source_credits[meta["source_course_code"]] for display, meta in course_meta.items()
     }
     conflicts, _adj = build_conflict_graph(enrolled_sets)
-    ptb, _cb = build_plan_term_buckets(set(course_list), course_meta=course_meta)
+    ptb, _cb = build_plan_term_buckets(set(course_list), course_meta=course_meta, sides=SIDES)
 
     operations_sections: dict[str, list[dict]] = {}
     section_enrollment = _build_section_enrollment_from_enrolled_sets(

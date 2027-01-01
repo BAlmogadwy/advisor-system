@@ -21,7 +21,6 @@ from django.urls import reverse
 from core.models import (
     Course,
     ElectiveCourse,
-    ElectiveTermMapping,
     Prerequisite,
     ProgrammeRequirement,
     Student,
@@ -38,6 +37,7 @@ from core.services.course_detail import (
 )
 from core.services.elective_readiness import NOT_PUBLISHED, READY
 from core.services.rbac import ensure_role_groups
+from tests.electives_support import map_elective
 
 pytestmark = pytest.mark.django_db
 
@@ -244,7 +244,7 @@ def test_a_mapped_slot_lists_its_options(plan):
     elective = ElectiveCourse.objects.create(
         course_code="CX401", course_name="Extra", credit_hours=3, programme=PROG
     )
-    ElectiveTermMapping.objects.create(
+    map_elective(
         programme=PROG,
         placeholder_code="CE1",
         elective_id=elective.id,
@@ -263,7 +263,7 @@ def test_the_options_list_is_not_capped_by_a_chat_display_limit(plan):
         elective = ElectiveCourse.objects.create(
             course_code=f"CX{400 + i}", course_name=f"Opt {i}", credit_hours=3, programme=PROG
         )
-        ElectiveTermMapping.objects.create(
+        map_elective(
             programme=PROG,
             placeholder_code="CE1",
             elective_id=elective.id,
@@ -426,7 +426,7 @@ def test_the_page_speaks_the_language_of_its_reader(client_as_student):
         programme=PROG,
         prerequisites_csv="CA101, CB201",
     )
-    ElectiveTermMapping.objects.create(
+    map_elective(
         programme=PROG,
         placeholder_code="CE1",
         elective_id=elective.id,
@@ -532,7 +532,7 @@ def test_a_ready_slot_shows_its_options(client_as_student):
     elective = ElectiveCourse.objects.create(
         course_code="CX401", course_name="Extra", credit_hours=3, programme=PROG
     )
-    ElectiveTermMapping.objects.create(
+    map_elective(
         programme=PROG,
         placeholder_code="CE1",
         elective_id=elective.id,
@@ -643,7 +643,7 @@ def test_an_invalid_mapping_withholds_the_options_too(client_as_student):
     elective = ElectiveCourse.objects.create(
         course_code="CY401", course_name="Foreign", credit_hours=3, programme="SOMEWHERE"
     )
-    ElectiveTermMapping.objects.create(
+    map_elective(
         programme=PROG,
         placeholder_code="CE1",
         elective_id=elective.id,
@@ -661,7 +661,7 @@ def test_an_invalid_mapping_withholds_the_options_too(client_as_student):
 
 
 def test_a_mapping_for_another_term_does_not_open_the_gate(client_as_student):
-    """`ElectiveTermMapping` is term-scoped, and the gate must be too.
+    """`TermElective` is term-scoped, and the gate must be too.
 
     Without the filter a slot mapped for last year reads as ready and the screen
     ships options that are not on offer.
@@ -670,7 +670,7 @@ def test_a_mapping_for_another_term_does_not_open_the_gate(client_as_student):
     elective = ElectiveCourse.objects.create(
         course_code="CZ401", course_name="Last year", credit_hours=3, programme=PROG
     )
-    ElectiveTermMapping.objects.create(
+    map_elective(
         programme=PROG,
         placeholder_code="CE1",
         elective_id=elective.id,
@@ -711,7 +711,7 @@ def test_the_rendered_page_never_names_the_cause_or_an_internal_token(client_as_
     elective = ElectiveCourse.objects.create(
         course_code="CW401", course_name="Foreign", credit_hours=3, programme="SOMEWHERE"
     )
-    ElectiveTermMapping.objects.create(
+    map_elective(
         programme=PROG,
         placeholder_code="CE1",
         elective_id=elective.id,
@@ -819,7 +819,7 @@ def test_the_student_json_never_names_the_mapping_fault(client_as_student):
     elective = ElectiveCourse.objects.create(
         course_code="CV401", course_name="Foreign", credit_hours=3, programme="SOMEWHERE"
     )
-    ElectiveTermMapping.objects.create(
+    map_elective(
         programme=PROG,
         placeholder_code="CE1",
         elective_id=elective.id,
@@ -844,14 +844,14 @@ def test_the_operational_report_still_carries_the_detailed_state(plan):
     elective = ElectiveCourse.objects.create(
         course_code="CU401", course_name="Foreign", credit_hours=3, programme="SOMEWHERE"
     )
-    ElectiveTermMapping.objects.create(
+    map_elective(
         programme=PROG,
         placeholder_code="CE1",
         elective_id=elective.id,
         academic_year=YEAR,
         term=TERM,
     )
-    status, options, problems = slot_status(PROG, "CE1", YEAR, TERM)
+    status, options, problems = slot_status(PROG, "CE1", YEAR, TERM, side="M")
     assert status == INVALID_MAPPING and options == [] and problems
 
     row = next(r for r in readiness(YEAR, TERM) if r["programme"] == PROG and r["slot"] == "CE1")
@@ -1022,7 +1022,7 @@ def test_a_ready_elective_slot_does_not_build_the_report_either(plan, monkeypatc
     elective = ElectiveCourse.objects.create(
         course_code="CT401", course_name="Opt", credit_hours=3, programme=PROG
     )
-    ElectiveTermMapping.objects.create(
+    map_elective(
         programme=PROG,
         placeholder_code="CE1",
         elective_id=elective.id,
@@ -1222,7 +1222,7 @@ def test_a_settled_slot_does_not_offer_options_even_when_they_are_published(plan
     elective = ElectiveCourse.objects.create(
         course_code="CT401", course_name="Opt", credit_hours=3, programme=PROG
     )
-    ElectiveTermMapping.objects.create(
+    map_elective(
         programme=PROG,
         placeholder_code="CE1",
         elective_id=elective.id,
@@ -1299,7 +1299,7 @@ def test_a_published_option_shows_the_gate_it_carries(client_as_student):
         programme=PROG,
         prerequisites_csv="CB201",
     )
-    ElectiveTermMapping.objects.create(
+    map_elective(
         programme=PROG,
         placeholder_code="CE1",
         elective_id=elective.id,
@@ -1325,7 +1325,7 @@ def test_the_options_list_makes_no_claim_about_this_student(client_as_student):
         programme=PROG,
         prerequisites_csv="CB201",
     )
-    ElectiveTermMapping.objects.create(
+    map_elective(
         programme=PROG,
         placeholder_code="CE1",
         elective_id=elective.id,
@@ -1342,7 +1342,7 @@ def test_an_option_without_prerequisites_shows_no_empty_gate(client_as_student):
     elective = ElectiveCourse.objects.create(
         course_code="CT403", course_name="Free", credit_hours=3, programme=PROG
     )
-    ElectiveTermMapping.objects.create(
+    map_elective(
         programme=PROG,
         placeholder_code="CE1",
         elective_id=elective.id,

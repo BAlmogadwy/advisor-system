@@ -980,9 +980,10 @@ def tw_generate_workspace_view(request: HttpRequest) -> JsonResponse:
     except (TypeError, ValueError):
         return _err("year and semester must be integers", code="VALIDATION_GENERATE", status=400)
 
-    section = str(payload.get("section", "")).strip().upper() or None
-    if enabled():
-        section = new_side(payload) or None
+    # One side at a time: men and women have their own electives, sections and rooms.
+    section = new_side(payload)
+    if not section:
+        return _err("Choose Male (M) or Female (F).", code="VALIDATION_GENERATE", status=400)
     custom_slots, slot_errors, dropped_flags = _generate_slot_lists(payload)
     if slot_errors:
         return _err(
@@ -1032,12 +1033,6 @@ def tw_generate_workspace_view(request: HttpRequest) -> JsonResponse:
         return _err(SCHEDULER_NOT_WITH_SAME_TIME, code="SAME_TIME_NEEDS_CLASSIC", status=400)
     scheduler_params: dict | None = None
     if engine == "scheduler":
-        if section not in {"M", "F"}:
-            return _err(
-                "Choose M or F for the scheduler's single-gender timetable.",
-                code="VALIDATION_GENERATE",
-                status=400,
-            )
         # Validate before creating the scaffold: invalid tuning must not leave
         # an empty scenario behind. Existing `seconds` means per attempt;
         # `total_seconds` includes the shared seating-confirmation allowance.
@@ -1071,7 +1066,7 @@ def tw_generate_workspace_view(request: HttpRequest) -> JsonResponse:
             "academic_year": str(year_int),
             "term": semester_int,
             "programs": programs,
-            "gender": section or "M",
+            "gender": section,
             "seconds": seconds,
             "runs": runs,
             "confirmation_seconds": confirmation_seconds,

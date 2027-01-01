@@ -20,7 +20,6 @@ from core.models import (
     CourseInstructor,
     DeliveryBoard,
     ElectiveCourse,
-    ElectiveTermMapping,
     Instructor,
     ProgrammeRequirement,
     SectionPlacement,
@@ -35,6 +34,7 @@ from core.services.course_instructor_assignment import (
 )
 from core.services.rbac import ROLE_SUPER_ADMIN, ensure_role_groups
 from core.services.timetable_pr4_instructor import build_section_instructor_ids
+from tests.electives_support import map_elective
 
 
 def _instructor(name: str, **kw) -> Instructor:
@@ -64,7 +64,7 @@ def _elective(programme: str, code: str, credit: int = 3) -> ElectiveCourse:
 def _map(
     programme: str, placeholder: str, elective: ElectiveCourse, year: str = "1448", term: int = 1
 ) -> None:
-    ElectiveTermMapping.objects.create(
+    map_elective(
         academic_year=year,
         term=term,
         programme=programme,
@@ -169,7 +169,7 @@ def test_program_electives_expand_from_catalogue() -> None:
     _elective("AI", "AI461")
     _elective("AI", "AI462")
 
-    rows = build_assignable_course_list("AI", "1448", 1)
+    rows = build_assignable_course_list("AI", "1448", 1, side="M")
     by_code = {r["course_code"]: r for r in rows}
     assert "AI201" in by_code  # mandatory kept
     assert "AI1" not in by_code  # placeholder replaced, never assignable
@@ -187,7 +187,7 @@ def test_program_electives_from_mapping_when_catalogue_empty() -> None:
     ec = _elective("", "IS481")  # blank programme, mirrors real IS data
     _map("IS", "IS1", ec, term=1)
 
-    by_code = {r["course_code"]: r for r in build_assignable_course_list("IS", "1448", 1)}
+    by_code = {r["course_code"]: r for r in build_assignable_course_list("IS", "1448", 1, side="M")}
     assert "IS1" not in by_code
     assert by_code["IS481"]["is_elective"] is True
     assert by_code["IS481"]["offered_this_term"] is True
@@ -200,8 +200,8 @@ def test_offered_flag_is_term_scoped() -> None:
     ec = _elective("AI", "AI463")
     _map("AI", "AI1", ec, term=1)
 
-    t1 = {r["course_code"]: r for r in build_assignable_course_list("AI", "1448", 1)}
-    t2 = {r["course_code"]: r for r in build_assignable_course_list("AI", "1448", 2)}
+    t1 = {r["course_code"]: r for r in build_assignable_course_list("AI", "1448", 1, side="M")}
+    t2 = {r["course_code"]: r for r in build_assignable_course_list("AI", "1448", 2, side="M")}
     assert t1["AI463"]["offered_this_term"] is True
     assert t2["AI463"]["offered_this_term"] is False  # same catalogue course, not mapped in T2
 
@@ -211,7 +211,9 @@ def test_unresolvable_program_elective_kept_visible() -> None:
     """A program-elective slot with neither catalogue nor mapping stays visible
     (a data gap the registrar should see) rather than silently vanishing."""
     _req("COE", "COE1", term=9)
-    by_code = {r["course_code"]: r for r in build_assignable_course_list("COE", "1448", 1)}
+    by_code = {
+        r["course_code"]: r for r in build_assignable_course_list("COE", "1448", 1, side="M")
+    }
     assert "COE1" in by_code
     assert by_code["COE1"]["is_elective"] is False
 
@@ -222,7 +224,7 @@ def test_free_and_university_placeholders_kept_when_unmapped() -> None:
     catalogue; their slots remain visible until a term mapping fills them."""
     _req("AI", "FE1", term=6)
     _req("AI", "GSE1", term=7)
-    by_code = {r["course_code"]: r for r in build_assignable_course_list("AI", "1448", 1)}
+    by_code = {r["course_code"]: r for r in build_assignable_course_list("AI", "1448", 1, side="M")}
     assert "FE1" in by_code
     assert "GSE1" in by_code
 
@@ -252,7 +254,9 @@ def test_secondary_cohort_shares_base_catalogue_and_mappings() -> None:
     ec = _elective("AI", "AI463")
     _map("AI", "AI1", ec, term=1)  # mapping also under base 'AI'
 
-    by_code = {r["course_code"]: r for r in build_assignable_course_list("AI2", "1448", 1)}
+    by_code = {
+        r["course_code"]: r for r in build_assignable_course_list("AI2", "1448", 1, side="M")
+    }
     assert "AI1" not in by_code  # placeholder resolved, not re-listed
     assert by_code["AI461"]["is_elective"] is True
     assert by_code["AI463"]["offered_this_term"] is True
@@ -267,7 +271,7 @@ def test_mandatory_course_wins_over_same_code_elective_regardless_of_order() -> 
     _req("AI", "AI461", term=9, credit=4)  # mandatory, higher term
     _elective("AI", "AI461")  # same code also in the catalogue
 
-    by_code = {r["course_code"]: r for r in build_assignable_course_list("AI", "1448", 1)}
+    by_code = {r["course_code"]: r for r in build_assignable_course_list("AI", "1448", 1, side="M")}
     row = by_code["AI461"]
     assert row["is_elective"] is False  # mandatory wins
     assert row["programme_term"] == 9  # its own term, not the block's min
@@ -278,14 +282,14 @@ def test_mandatory_course_wins_over_same_code_elective_regardless_of_order() -> 
 def test_unmapped_slots_are_flagged_placeholder() -> None:
     """Slots with no resolvable real course stay visible but flagged so the UI can
     disable assignment (assigning to them would create a dead, unschedulable row)."""
-    coe = {r["course_code"]: r for r in build_assignable_course_list("COE", "1448", 1)}
+    coe = {r["course_code"]: r for r in build_assignable_course_list("COE", "1448", 1, side="M")}
     # COE has no catalogue/mapping under COE or its base — placeholder kept.
     _req("COE", "COE1", term=9)
-    coe = {r["course_code"]: r for r in build_assignable_course_list("COE", "1448", 1)}
+    coe = {r["course_code"]: r for r in build_assignable_course_list("COE", "1448", 1, side="M")}
     assert coe["COE1"]["is_placeholder"] is True
 
     _req("AI", "FE1", term=6)  # free-elective slot, unmapped
-    ai = {r["course_code"]: r for r in build_assignable_course_list("AI", "1448", 1)}
+    ai = {r["course_code"]: r for r in build_assignable_course_list("AI", "1448", 1, side="M")}
     assert ai["FE1"]["is_placeholder"] is True
 
 
@@ -318,8 +322,8 @@ def test_mapped_electives_visible_across_terms_not_falsely_orphaned() -> None:
     ec = _elective("", "IS481")  # blank-programme catalogue, reachable only via mapping
     _map("IS", "IS1", ec, term=1)
 
-    t1 = {r["course_code"]: r for r in build_assignable_course_list("IS", "1448", 1)}
-    t2 = {r["course_code"]: r for r in build_assignable_course_list("IS", "1448", 2)}
+    t1 = {r["course_code"]: r for r in build_assignable_course_list("IS", "1448", 1, side="M")}
+    t2 = {r["course_code"]: r for r in build_assignable_course_list("IS", "1448", 2, side="M")}
     assert t1["IS481"]["is_elective"] is True and t1["IS481"]["offered_this_term"] is True
     # Still a real elective in T2 (assignable), just not offered — NOT an orphan.
     assert t2["IS481"]["is_elective"] is True

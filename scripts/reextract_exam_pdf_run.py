@@ -57,6 +57,7 @@ from core.services.exam_timetable import (  # noqa: E402
     check_room_feasibility,
     export_exam_timetable_xlsx,
 )
+from core.services.term_electives import SIDES  # noqa: E402
 
 RUNTIME_DIR = BASE_DIR / "runtime"
 LABEL = "Imported PDF - Final Exams 1447 Term 2"
@@ -498,7 +499,7 @@ def main() -> None:
     source_credit_map = build_credit_map(source_codes)
     credit_map = translate_credit_map(extracted, source_credit_map)
     conflicts, _adj = build_conflict_graph(display_sets)
-    ptb_source, _cb_source = build_plan_term_buckets(source_codes)
+    ptb_source, _cb_source = build_plan_term_buckets(source_codes, sides=SIDES)
     ptb = translate_buckets(extracted, ptb_source)
 
     schedule_entries = [dict(e) for e in extracted]

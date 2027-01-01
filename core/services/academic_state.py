@@ -2,8 +2,8 @@
 
 The adviser currently reads the same academic fact through several independent
 paths: ``StudentCourse`` for outcomes, ``StudentTermSection`` for timetable
-snapshots, ``ProgrammeRequirement`` for programme metadata, and
-``ElectiveTermMapping`` for the relationship between a plan placeholder and the
+snapshots, ``ProgrammeRequirement`` for programme metadata, and the department's
+list (``term_electives``) for the relationship between a plan placeholder and the
 real course a student attends.  None of those tables is wrong, but none can answer
 all of the following on its own:
 
@@ -34,7 +34,6 @@ from django.db.models import Q
 from core.models import (
     Course,
     ElectiveCourse,
-    ElectiveTermMapping,
     ProgrammeRequirement,
     Student,
     StudentCourse,
@@ -42,6 +41,8 @@ from core.models import (
 )
 from core.services import real_sections
 from core.services.student_helpers import is_elective_slot, normalize_code
+from core.services.student_sections import cohort_of_student_section
+from core.services.term_electives import offered
 from core.services.timetable_snapshots import Snapshot, SnapshotClass, classify_source
 
 
@@ -503,12 +504,8 @@ def _load_elective_options(
     programme: str,
     academic_year: str,
     term: str,
+    side: str,
 ) -> tuple[ElectiveOption, ...]:
-    try:
-        term_number = int(term)
-    except (TypeError, ValueError):
-        return ()
-
     variants = programme_variants(programme)
     allowed_placeholders = {
         normalize_code(row["course_code"]): int(row["credit_hours"] or 0)
@@ -531,12 +528,8 @@ def _load_elective_options(
     for placeholder in allowed_placeholders:
         placeholder_match |= Q(placeholder_code__iexact=placeholder)
     rows = (
-        ElectiveTermMapping.objects.filter(
-            programme_match,
-            placeholder_match,
-            academic_year=academic_year,
-            term=term_number,
-        )
+        offered(academic_year, term, side)
+        .filter(programme_match, placeholder_match)
         .select_related("elective")
         .order_by("placeholder_code", "elective__course_code")
     )
@@ -738,7 +731,9 @@ def build_student_academic_state(
         for section in _load_sections(normalized_student_id, normalized_year, normalized_term)
         if section.course_code not in over
     )
-    options = _load_elective_options(programme, normalized_year, normalized_term)
+    options = _load_elective_options(
+        programme, normalized_year, normalized_term, cohort_of_student_section(student.section)
+    )
     student_courses = _student_course_evidence(normalized_student_id)
 
     codes = set(student_courses)

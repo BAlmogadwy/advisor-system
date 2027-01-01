@@ -16,7 +16,6 @@ from django.test import Client
 from core.models import (
     Course,
     ElectiveCourse,
-    ElectiveTermMapping,
     ProgrammeRequirement,
     Student,
     StudentCourse,
@@ -27,6 +26,7 @@ from core.models import (
 )
 from core.services.planner_builder import build_plans
 from core.services.rbac import ROLE_SUPER_ADMIN, ensure_role_groups
+from tests.electives_support import map_elective
 
 pytestmark = pytest.mark.django_db
 
@@ -359,7 +359,7 @@ def test_the_build_counts_the_load_the_page_shows() -> None:
     elective = ElectiveCourse.objects.create(
         programme=PROG, course_code="KP463", course_name="Data Mining", credit_hours=3
     )
-    ElectiveTermMapping.objects.create(
+    map_elective(
         academic_year=YEAR,
         term=int(TERM),
         programme=PROG,

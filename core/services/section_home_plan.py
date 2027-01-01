@@ -42,6 +42,7 @@ from core.services.section_planning import (
     slot_declared_limits,
 )
 from core.services.student_helpers import normalize_code
+from core.services.term_electives import sides_of
 from core.services.timetable_course_policy import get_course_meeting_policy
 from core.services.timetable_demand import StudentCourseDemand
 from core.services.timetable_flags import is_department_sections_active
@@ -110,7 +111,7 @@ def count_by_department(
     for student in students:
         for _code, key in student.courses:
             asking[key][homes[student.program]][student.student_id in regular] += 1
-    limits = _limits(homes, asking, metadata, list(picks), sizes)
+    limits = _limits(homes, asking, metadata, list(picks), sizes, sides_of(gender))
     largest = largest_lab(homes, gender)
     if largest is not None:
         in_labs = taught_in_a_lab(homes, metadata)
@@ -190,6 +191,7 @@ def _limits(
     metadata: Mapping[str, Mapping[str, object]],
     picks: list[tuple[str, str, str, int]],
     sizes: Sizes,
+    sides: tuple[str, ...],
 ) -> dict[str, dict[str, int]]:
     """Each department's limit for each course its students take.
 
@@ -210,10 +212,12 @@ def _limits(
             continue
         own = {key: metadata.get(key, {}) for key in demand}
         capacities = lowest_declared_capacities(
-            sorted(program for program, home in homes.items() if home == department), own
+            sorted(program for program, home in homes.items() if home == department),
+            own,
+            sides=sides,
         )
         slots = slot_declared_limits(
-            (pick for pick in picks if homes.get(pick[0]) == department), overrides
+            (pick for pick in picks if homes.get(pick[0]) == department), overrides, sides=sides
         )
         fold_slot_limits(capacities, own, slots, overrides)
         rows = compute_section_plan(
@@ -382,11 +386,14 @@ def _own_limit(scenario: TimetableScenario, course_key: str, department: str) ->
     course = {course_key: {"course_code": budget.course_code, "credit_hours": budget.credit_hours}}
     programmes = scenario_programmes(scenario)
     own = [program for program, home in departments_apart(programmes).items() if home == department]
-    limits = lowest_declared_capacities(own, course)
+    sides = sides_of(scenario.gender)
+    limits = lowest_declared_capacities(own, course, sides=sides)
     code = normalize_code(budget.course_code)
-    slots = plan_elective_slots(own, academic_year=scenario.academic_year, term=scenario.term)
+    slots = plan_elective_slots(
+        own, academic_year=scenario.academic_year, term=scenario.term, sides=sides
+    )
     picks = [(slot.program, slot.code, code, 1) for slot in slots if code in slot.courses]
-    fold_slot_limits(limits, course, slot_declared_limits(picks, {}), {})
+    fold_slot_limits(limits, course, slot_declared_limits(picks, {}, sides=sides), {})
     limit = limits.get(course_key)
     largest = largest_lab(programmes, scenario.gender)
     if limit and largest and taught_in_a_lab(programmes, course):

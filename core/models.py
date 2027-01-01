@@ -149,6 +149,8 @@ class ProgrammeRequirement(models.Model):
     programme_term = models.IntegerField(null=True, blank=True)
     credit_hours = models.IntegerField(null=True, blank=True)
     is_online = models.BooleanField(default=False)
+    # The one limit for men and women together, before each side had its own (``SectionLimit``,
+    # ADR-036). Nothing reads or writes it any more; it goes with the release after that one.
     max_capacity = models.IntegerField(null=True, blank=True)
     # The programme's vote on how this course meets each week (owner,
     # 2026-11-10: set per programme, both campuses alike): "" not set (the
@@ -189,6 +191,41 @@ class ProgrammeRequirement(models.Model):
 
     def __str__(self) -> str:
         return f"Req({self.program}/{self.course_code})"
+
+
+class SectionLimit(models.Model):
+    """The most students a section of a course may have: what a programme says for one side.
+
+    AI plans CS211 with 30 men a section and with 35 women. Without a row the size follows from
+    the kind of course and its hours. Read and written only by ``core.services.section_limits``,
+    where every reader names the side.
+    """
+
+    #: The programme and the code as the study plan has them, or the code of an elective that
+    #: fills one of the plan's slots.
+    programme = models.TextField()
+    course_code = models.TextField()
+    #: The students it is for.
+    side = models.CharField(max_length=1, choices=[("M", "Men"), ("F", "Women")])
+    max_students = models.PositiveSmallIntegerField()
+
+    class Meta:
+        db_table = "section_limits"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["programme", "course_code", "side"], name="uq_section_limit"
+            ),
+            models.CheckConstraint(
+                condition=models.Q(side__in=["M", "F"]), name="ck_section_limit_side"
+            ),
+            models.CheckConstraint(
+                condition=models.Q(max_students__gte=1, max_students__lte=500),
+                name="ck_section_limit_1_to_500",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.programme} {self.course_code} {self.side}: {self.max_students}"
 
 
 class Prerequisite(models.Model):
@@ -310,13 +347,55 @@ class ElectiveCourse(models.Model):
         return f"Elective({self.programme}/{self.course_code})"
 
 
-class ElectiveTermMapping(models.Model):
-    """Per-term assignment of real elective courses to placeholder slots.
+class TermElective(models.Model):
+    """A real course the department offers for an elective of the plan, in one term, to one side.
 
-    Each term, the department decides which catalogue courses fill each
-    elective slot.  E.g. for term 1448/1, AI1 → AI461 and AI1 → AI462
-    means students can choose either Data Mining or Big Data Analytics
-    to satisfy their "Department Elective 1" requirement.
+    AI461 and AI462 for AI1 of the men in 1448/1: they take one of the two for their first
+    elective. The women have a list of their own, mostly with other courses. Read and written
+    only by ``core.services.term_electives``, where every reader names the side.
+    """
+
+    academic_year = models.TextField()
+    term = models.PositiveSmallIntegerField()
+    #: The students it is for.
+    side = models.CharField(max_length=1, choices=[("M", "Men"), ("F", "Women")])
+    programme = models.TextField()
+    #: The elective's code in the plan: AI1, DS2.
+    placeholder_code = models.TextField()
+    # No way back from the course to its rows: it would have both sides in it.
+    elective = models.ForeignKey(ElectiveCourse, on_delete=models.CASCADE, related_name="+")
+
+    class Meta:
+        db_table = "term_electives"
+        constraints = [
+            models.UniqueConstraint(
+                fields=[
+                    "academic_year",
+                    "term",
+                    "side",
+                    "programme",
+                    "placeholder_code",
+                    "elective",
+                ],
+                name="uq_term_elective",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(side__in=["M", "F"]), name="ck_term_elective_side"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return (
+            f"{self.placeholder_code}->{self.elective.course_code} "
+            f"{self.academic_year}/{self.term} {self.side}"
+        )
+
+
+class ElectiveTermMapping(models.Model):
+    """What ``TermElective`` was before each side had its own list.
+
+    Nothing reads or writes it any more. It stays as it was for one release, so that going back
+    to the program before is a change of code alone; the release after removes it.
     """
 
     academic_year = models.TextField()
@@ -347,7 +426,8 @@ class ElectiveTermMapping(models.Model):
 
 
 class ElectiveMappingScope(models.Model):
-    """Stable transaction lock, including before a term's first mapping exists."""
+    """Stable transaction lock of a programme's electives in a term, for both sides' lists,
+    including before the first course is mapped."""
 
     academic_year = models.TextField()
     term = models.PositiveSmallIntegerField()

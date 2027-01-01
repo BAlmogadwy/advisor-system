@@ -1,12 +1,13 @@
 {% extends "core/base.html" %}
-{% load static %}
+{% load static icons %}
 
 {% block title %}{{ t.set_title }}{% endblock %}
-{% block extra_css %}<link rel="stylesheet" href="{% static 'css/extensions.css' %}?v=1">{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/extensions.css' %}?v=2">{% endblock %}
+{% block page_back %}<a class="ph-back" href="{% url 'extensions_page' %}#training-{{ code }}">{% icon "chevron-back" 18 %}<span class="visually-hidden">{{ t.services }}</span></a>{% endblock %}
 {% block page_heading %}{{ t.set_title }}{% endblock %}
-{% block page_chips %}<span class="ph-chip ph-chip-gray">{{ department }}</span><span class="ph-chip ph-chip-gray">{% if is_on %}{{ t.is_on }}{% else %}{{ t.is_off }}{% endif %}</span>{% endblock %}
-{% block page_header_right %}<a class="btn btn-neutral" href="{% url 'extensions_page' %}">{{ t.services }}</a>{% endblock %}
-{% block content_width %}wide{% endblock %}
+{% block page_chips %}<span class="ph-chip">{{ department }}</span><span class="pill-status"{% if is_on %} data-tone="ok"{% endif %}>{% if is_on %}{{ t.is_on }}{% else %}{{ t.is_off }}{% endif %}</span>{% endblock %}
+{% block page_header_right %}<a class="btn btn-outline-secondary ph-sign" href="{% url 'training_example' code %}">{% icon "eye" 16 %}<span>{{ t.as_student }}</span></a>{% endblock %}
+{% block content_fill %} data-fill="viewport"{% endblock %}
 
 {% block content %}
 {% comment %}
@@ -14,48 +15,45 @@
   before anybody types. The letter beside them is the real one, for an invented student. It follows
   what is typed in the parts that are printed on it, before they are saved.
 {% endcomment %}
-<div class="ext" id="trainingSettings">
 {% include "core/partials/ext_notice.html" %}
-<nav aria-label="{{ t.settings }}"><ol class="ext-steps" role="list">
-  {% for one in steps %}<li{% if one.done %} data-done{% endif %}><a href="#{{ one.part }}">{% if one.done %}{% include "core/partials/stp_icon.html" with name="check" weight=2.6 %}<span class="visually-hidden">{{ t.set_done }}: </span>{% else %}<span class="visually-hidden">{{ t.set_todo }}: </span>{% endif %}{{ one.name }}</a></li>{% endfor %}
-  {% if not left and not is_on %}<li data-done><a class="ext-link" href="{% url 'extensions_page' %}#training-{{ code }}">{{ t.set_to_switch }}</a></li>{% endif %}
+<nav class="tab-line ext-line" aria-label="{{ t.settings }}"><ol class="ext-steps" role="list">
+  {% for one in steps %}<li{% if one.done %} data-done{% endif %}><a href="#{{ one.part }}">{% if one.done %}{% icon "check" 15 %}<span class="visually-hidden">{{ t.set_done }}: </span>{% else %}{% icon "warning" 15 %}<span class="visually-hidden">{{ t.set_todo }}: </span>{% endif %}{{ one.name }}</a></li>{% endfor %}
+  {% if not left and not is_on %}<li class="ext-then"><a class="btn btn-sm btn-primary" href="{% url 'extensions_page' %}#training-{{ code }}">{{ t.set_to_switch }}</a></li>{% endif %}
 </ol></nav>
-<div class="ext-set" data-ext-preview="{% url 'training_settings_draft' code %}"{% if not problem %} data-ext-drawn{% endif %}>
-<div>
-  <section class="ext-card" id="dates" aria-labelledby="datesTitle">
+<div class="work app-fill ext-set" id="trainingSettings" data-ext-preview="{% url 'training_settings_draft' code %}"{% if not problem %} data-ext-drawn{% endif %}>
+<div class="work-main">
+  <section class="side-sec" id="dates" aria-labelledby="datesTitle">
     {% include "core/partials/ext_part.html" with part="dates" name=t.set_dates left=left.dates %}
     <form method="post" action="{% url 'training_settings_save' code 'dates' %}" class="ext-fields" data-ext-typed novalidate>
       {% csrf_token %}<input type="hidden" name="version" value="{{ version }}">
       <div class="ext-pair">
-        <div class="ext-field"><label class="ext-label" for="dates-period">{{ t.set_period }}</label><select class="form-select" id="dates-period" name="period"{% if wrong.period %} aria-invalid="true" aria-describedby="dates-period-wrong"{% endif %}>{% for one in summers %}<option value="{{ one.value }}"{% if one.value == v.period %} selected{% endif %}>{{ one.text }}</option>{% endfor %}</select>{% if wrong.period %}<p class="ext-wrong" id="dates-period-wrong">{{ wrong.period }}</p>{% endif %}</div>
+        <div class="ux-field"><label class="ux-field-label" for="dates-period">{{ t.set_period }}</label><select class="form-select" id="dates-period" name="period"{% if wrong.period %} aria-invalid="true" aria-describedby="dates-period-wrong"{% endif %}>{% for one in summers %}<option value="{{ one.value }}"{% if one.value == v.period %} selected{% endif %}>{{ one.text }}</option>{% endfor %}</select>{% if wrong.period %}<p class="ux-field-error" id="dates-period-wrong">{{ wrong.period }}</p>{% endif %}</div>
         {% include "core/partials/ext_field.html" with id="dates" name="opens_on" label=t.set_opens value=v.opens_on wrong=wrong.opens_on kind="date" %}
         {% include "core/partials/ext_field.html" with id="dates" name="closes_on" label=t.set_closes value=v.closes_on wrong=wrong.closes_on kind="date" %}
         {% include "core/partials/ext_field.html" with id="dates" name="valid_until" label=t.set_until value=v.valid_until wrong=wrong.valid_until kind="date" %}
       </div>
-      <div class="ext-acts"><button type="submit" class="btn btn-primary">{{ t.save }}</button></div>
+      <div class="ext-saves"><button type="submit" class="btn {% if left.dates %} btn-primary {% else %} btn-outline-secondary {% endif %}">{{ t.save }}</button></div>
     </form>
   </section>
 
-  <section class="ext-card" id="rules" aria-labelledby="rulesTitle">
-    {% include "core/partials/ext_part.html" with part="rules" name=t.set_rules left=left.rules %}
-    <p class="ext-note">{{ t.set_rules_about }}</p>
-    <form method="post" action="{% url 'training_settings_save' code 'rules' %}" data-ext-typed novalidate>
+  <section class="side-sec" id="rules" aria-labelledby="rulesTitle">
+    {% include "core/partials/ext_part.html" with part="rules" name=t.set_rules left=left.rules about=t.set_rules_about %}
+    <form method="post" action="{% url 'training_settings_save' code 'rules' %}" class="ext-rules" data-ext-typed novalidate>
       {% csrf_token %}<input type="hidden" name="version" value="{{ version }}">
-      {% if wrong.offered %}<p class="ext-wrong">{{ wrong.offered }}</p>{% endif %}
+      {% if wrong.offered %}<p class="ux-field-error">{{ wrong.offered }}</p>{% endif %}
       {% for one in rules %}{% include "core/partials/training_rule.html" %}{% endfor %}
-      <div class="ext-acts"><button type="submit" class="btn btn-primary">{{ t.save }}</button></div>
+      <div class="ext-saves"><button type="submit" class="btn {% if left.rules %} btn-primary {% else %} btn-outline-secondary {% endif %}">{{ t.save }}</button></div>
     </form>
   </section>
 
-  <section class="ext-card" id="text" aria-labelledby="textTitle">
-    {% include "core/partials/ext_part.html" with part="text" name=t.set_text left=left.text %}
-    <p class="ext-note">{{ t.set_text_about }}</p>
+  <section class="side-sec" id="text" aria-labelledby="textTitle">
+    {% include "core/partials/ext_part.html" with part="text" name=t.set_text left=left.text about=t.set_text_about %}
     <form method="post" action="{% url 'training_settings_save' code 'text' %}" class="ext-fields" data-ext-typed novalidate>
       {% csrf_token %}<input type="hidden" name="version" value="{{ version }}">
       {% include "core/partials/ext_field.html" with id="text" name="department_line" label=t.set_department_line value=v.department_line wrong=wrong.department_line max=120 dir="rtl" %}
       {% include "core/partials/ext_field.html" with id="text" name="before" label=t.set_before value=v.before wrong=wrong.before kind="area" max=1200 rows=6 dir="rtl" %}
       {% include "core/partials/ext_field.html" with id="text" name="after" label=t.set_after value=v.after wrong=wrong.after kind="area" max=1200 rows=6 dir="rtl" %}
-      <div class="ext-acts"><button type="submit" class="btn btn-primary">{{ t.save }}</button></div>
+      <div class="ext-saves"><button type="submit" class="btn {% if left.text %} btn-primary {% else %} btn-outline-secondary {% endif %}">{{ t.save }}</button></div>
     </form>
   </section>
 
@@ -64,29 +62,29 @@
   {% url 'training_settings_save' code 'paper' as paper_save %}{% url 'training_settings_save' code 'paper-end' as paper_end %}
   {% include "core/partials/ext_paper.html" with save_to=paper_save end_at=paper_end %}
 
-  <section class="ext-card" id="work" aria-labelledby="workTitle">
-    <h2 id="workTitle">{{ t.set_work }}</h2>
+  <section class="side-sec" id="work" aria-labelledby="workTitle">
+    <h2 class="side-h"><span id="workTitle">{{ t.set_work }}</span></h2>
     <form method="post" action="{% url 'training_settings_save' code 'work' %}" class="ext-fields" novalidate>
       {% csrf_token %}<input type="hidden" name="version" value="{{ version }}">
       {% include "core/partials/ext_field.html" with id="work" name="note" label=t.set_note value=v.note wrong=wrong.note kind="area" max=400 optional=True %}
-      <label class="ext-tick"><input type="checkbox" name="at_once" value="1"{% if v.at_once %} checked{% endif %}><span>{{ t.set_at_once }}<small>{{ t.set_at_once_about }}</small></span></label>
-      <div class="ext-acts"><button type="submit" class="btn btn-primary">{{ t.save }}</button></div>
+      <div class="ext-tick"><label class="tick"><input type="checkbox" name="at_once" value="1"{% if v.at_once %} checked{% endif %}><span>{{ t.set_at_once }}</span></label>{% info "atOnceAbout" %}{{ t.set_at_once_about }}{% endinfo %}</div>
+      <div class="ext-saves"><button type="submit" class="btn btn-outline-secondary">{{ t.save }}</button></div>
     </form>
   </section>
 
-  <section class="ext-card" id="people" aria-labelledby="peopleTitle">
-    <h2 id="peopleTitle">{{ t.set_people }}</h2>
+  <section class="side-sec" id="people" aria-labelledby="peopleTitle">
+    <h2 class="side-h"><span id="peopleTitle">{{ t.set_people }}</span>{% info "peopleAbout" %}{{ t.set_people_how }}{% endinfo %}</h2>
     {% if people %}<ul class="ext-people" role="list">{% for one in people %}<li><bdi>{{ one }}</bdi></li>{% endfor %}</ul>{% else %}<p>{{ t.set_people_none }}</p>{% endif %}
-    <p class="ext-hint">{{ t.set_people_how }}</p>
   </section>
 </div>
-<figure class="ext-letter">
-  <figcaption>{{ t.set_letter }}<a class="ext-plain" href="{{ letter_url }}" target="_blank" rel="noopener">{{ t.letter_larger }}</a></figcaption>
-  <p class="ext-wrong" role="status" data-ext-failed hidden>{{ t.set_letter_failed }}</p>
-  <img src="{{ letter_url }}" alt="{{ t.set_letter_alt }}" width="910" height="1287">
-</figure>
+<div class="work-side">
+  <figure class="ext-letter ext-ground">
+    <figcaption><span>{{ t.set_letter }}</span><a class="btn btn-sm btn-ghost" href="{{ letter_url }}" target="_blank" rel="noopener">{{ t.letter_larger }}</a></figcaption>
+    <p class="ux-field-error" role="status" data-ext-failed hidden>{{ t.set_letter_failed }}</p>
+    <img src="{{ letter_url }}" alt="{{ t.set_letter_alt }}" width="910" height="1287">
+  </figure>
 </div>
 </div>
 {% endblock %}
 
-{% block extra_js %}<script src="{% static 'js/extensions.js' %}?v=1"></script>{% endblock %}
+{% block extra_js %}<script src="{% static 'js/extensions.js' %}?v=2" defer></script>{% endblock %}

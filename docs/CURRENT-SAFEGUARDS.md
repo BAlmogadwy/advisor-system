@@ -5,9 +5,17 @@ stashes are not installation steps or dependencies.
 
 ## Elective publication
 
-`POST /ops/electives/mapping/set/` replaces one programme/year/term mapping set.
-Only a super-admin can publish. A request must explicitly supply a `mappings`
-array: omitting it is an error; an explicit empty array clears the named scope.
+Men and women have lists of their own (ADR-035). `POST /ops/electives/mapping/set/`
+replaces the list of one programme, one term and one side (`section`, M or F), and
+leaves the other side's as it is. Who may edit electives for that programme and that
+side can publish; with the roles switched off, only a super-admin. A request must
+explicitly supply a `mappings` array: omitting it is an error; an explicit empty array
+clears the named list.
+
+The request also says which list was edited (`seen`, the version that
+`GET /ops/electives/mapping/` gave). When somebody else has changed that list
+meanwhile, nothing is saved and the answer is HTTP 409 (`LIST_CHANGED`). A page that
+was opened before this release names neither: HTTP 400 (`PAGE_TOO_OLD`), reload it.
 
 Every row is validated before deletion. The slot must be a declared programme
 elective, and each option must have an unambiguous canonical identity, compatible
@@ -15,12 +23,12 @@ programme ownership, and verified positive credits matching the slot. Invalid or
 duplicate rows reject the complete request with HTTP 400 and structured errors.
 No partially accepted replacement is reported as success.
 
-Migration `0069_elective_mapping_scope` creates a stable row for locking each
-publication scope, including scopes with no existing mappings. It changes no
-academic records. Concurrent replacements are serialized; the last serialized
-replacement supplies the complete resulting set. PostgreSQL catalogue/requirement
-locks protect validation from concurrent edits or alias insertion. Cache
-invalidation and success auditing happen after commit.
+Migration `0069_elective_mapping_scope` creates a stable row for locking the lists
+of a programme and term, both sides' together, also where there is no list yet. It
+changes no academic records. Concurrent replacements are serialized, and the second
+one for the same side is refused because its list is no longer the one on file.
+PostgreSQL catalogue/requirement locks protect validation from concurrent edits or
+alias insertion. Cache invalidation and success auditing happen after commit.
 
 The concurrency tests require PostgreSQL. SQLite passing does not prove locking:
 
@@ -35,9 +43,10 @@ includes these cases and rejects a run that silently skips them.
 
 Readiness, displayed options, adviser elective resolution and planner allowed
 courses share the `elective_validation` service. New selections use the requested
-planning year/term and reject missing owners, wrong owners, incompatible or
-unverified credits, and ambiguous normalized catalogue identities. Invalid slots
-withhold their actionable options.
+planning year/term and the student's own side, and reject missing owners, wrong
+owners, incompatible or unverified credits, and ambiguous normalized catalogue
+identities. Invalid slots withhold their actionable options. Nobody can plan a course
+that only the other side has.
 
 Course lists, Section Planning, timetable drafts, the scheduler's intake and the
 credit-shortfall report follow one rule on top of it (`core/services/elective_slots.py`).

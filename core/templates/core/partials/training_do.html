@@ -1,0 +1,38 @@
+{% load icons %}{% comment %}
+  What this person may do with a request now, at the foot of its page or of the panel beside the list.
+  What needs a reason asks for it above the foot; only one of them is open at a time, by the name
+  they share. Takes: case, open, values, wrong, t, back_reasons, refuse_reasons; foot, its class.
+{% endcomment %}
+{% if case.may %}
+<div class="{{ foot }} ext-do" id="caseDo" role="group" aria-label="{{ case.approve }}">
+  {% if case.look_up %}<label class="tick ext-looked"><input type="checkbox" name="looked_up" value="1" form="form-approve" autocomplete="off"><span>{{ t.looked_up }}</span></label>{% endif %}
+  <div class="ext-answers">
+    {% include "core/partials/training_why.html" with action="send_back" title=t.send_back go=t.send_back_go reasons=back_reasons %}
+    {% include "core/partials/training_why.html" with action="refuse" title=t.refuse go=t.refuse_go reasons=refuse_reasons %}
+  </div>
+  <form method="post" action="{% url 'training_request_action' case.reference %}" id="form-approve">
+    {% csrf_token %}
+    <input type="hidden" name="version" value="{{ case.version }}">
+    <input type="hidden" name="action" value="approve">
+    <button type="submit" class="btn btn-primary" id="caseApprove"{% if case.unsigned or case.stopped %} disabled{% endif %}>{{ case.approve }}</button>
+  </form>
+</div>
+{% elif case.why_not %}<div class="{{ foot }} ext-do"><p class="quiet" id="caseWhyNot">{{ case.why_not }}</p></div>
+{% elif case.file_url %}
+<div class="{{ foot }} ext-do">
+  {% if case.may_withdraw %}
+  <details class="ext-ask" id="do-withdraw"{% if open == "withdraw" %} open{% endif %}>
+    <summary class="btn btn-outline-secondary ext-no">{{ t.withdraw }}</summary>
+    <form method="post" action="{% url 'training_request_action' case.reference %}" class="ext-float">
+      <p>{{ t.withdraw_about }}</p>
+      {% csrf_token %}
+      <input type="hidden" name="version" value="{{ case.version }}">
+      <input type="hidden" name="action" value="withdraw">
+      {% include "core/partials/ext_field.html" with id="withdraw" name="withdraw_reason" label=t.why value=values.withdraw_reason wrong=wrong.withdraw_reason kind="area" max=400 %}
+      <div class="ext-float-foot"><button type="submit" class="btn btn-danger">{{ t.withdraw_go }}</button></div>
+    </form>
+  </details>
+  {% endif %}
+  <a class="btn btn-primary" href="{{ case.file_url }}" target="_blank" rel="noopener">{{ t.open_pdf }}</a>
+</div>
+{% endif %}

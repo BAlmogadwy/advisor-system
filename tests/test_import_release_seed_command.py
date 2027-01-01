@@ -406,7 +406,7 @@ def test_success_replaces_allowed_data_and_removes_runtime_rows(tmp_path, monkey
         output = _replace(fixture, manifest, database=alias)
 
         assert "Imported" in output
-        assert "across 20 models" in output
+        assert "across 21 models" in output
         assert Student.objects.using(alias).filter(pk=source_student.pk, program="AI").exists()
         assert not Student.objects.using(alias).filter(pk=target.pk).exists()
         assert Course.objects.using(alias).filter(course_code="AI101").exists()
@@ -517,7 +517,7 @@ def test_postgres_model_load_order_is_fk_topological_and_fixture_order_independe
     assert set(order) == set(import_release_seed.ALLOWED_MODELS)
     assert positions["core.instructor"] < positions["core.courseinstructor"]
     assert positions["core.instructor"] < positions["core.instructortimerule"]
-    assert positions["core.electivecourse"] < positions["core.electivetermmapping"]
+    assert positions["core.electivecourse"] < positions["core.termelective"]
     assert positions["core.student"] < positions["core.studentcourse"]
     assert positions["core.course"] < positions["core.studentcourse"]
     assert positions["core.termsection"] < positions["core.termsectionprogram"]

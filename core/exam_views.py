@@ -136,6 +136,7 @@ from core.services.linked_exams import (
 )
 from core.services.rbac import ROLE_EXAM_COMMITTEE, ROLE_SUPER_ADMIN, get_user_role
 from core.services.real_sections import Term
+from core.services.term_electives import sides_of
 from core.sidebar_context import get_sidebar_context
 
 logger = logging.getLogger(__name__)
@@ -1058,7 +1059,7 @@ def _loaded_solver_inputs(
     _conflicts, adj = build_conflict_graph(enrolled_sets)
     adj, _thin_courses = apply_thin_conflict_policy(enrolled_sets, adj, thin_conflict_threshold)
     plan_term_buckets, course_buckets = build_plan_term_buckets(
-        set(course_list), course_meta, programs=programs
+        set(course_list), course_meta, programs=programs, sides=sides_of(sections)
     )
     source_credit_map = build_credit_map(
         {
