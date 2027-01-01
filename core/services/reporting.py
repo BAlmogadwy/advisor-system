@@ -5,7 +5,6 @@ from dataclasses import dataclass, field
 from typing import Unpack
 
 from core.models import ProgrammeRequirement, Student, StudentCourse
-from core.services.course_identity import planner_course_key
 from core.services.elective_slots import (
     add_unpublished_slots,
     courses_open_to_student,
@@ -69,7 +68,8 @@ class PlanningDemand:
     left_students: int = 0
     #: (programme, slot, course, students): a resolved elective and the slot it fills.
     elective_picks: tuple[tuple[str, str, str, int], ...] = ()
-    #: (programme, slot, reason, students): slot demand that became no course.
+    #: (programme, slot, reason, students): slot demand that became no course. Where nothing
+    #: is published, the slot is among the courses of whoever has the hours for it.
     dropped_slots: tuple[tuple[str, str, str, int], ...] = ()
     #: student -> the courses that fill a slot of theirs, and which one (``ElectiveTrace``).
     slot_of: Mapping[int, Mapping[str, str]] = field(default_factory=dict, compare=False)
@@ -118,6 +118,7 @@ def build_planning_demand(
     ``build_aggregate_counts`` does), so a student of the other section never
     changes this demand, not even which elective a slot's students are spread
     across; the timetable builder plans a section from its students alone too.
+    A slot nothing is published for stands under its own name, as the builder has it.
     Students with no recorded section, and those who left, are only counted.
     """
     if section not in PLANNING_SECTIONS:
@@ -156,6 +157,7 @@ def build_planning_demand(
         program=program,
         trace=trace,
         recommend_again=recommend,
+        unpublished_by_name=True,
     )
 
     students = []
@@ -287,100 +289,6 @@ def build_aggregate_counts(
     return result
 
 
-def build_course_identity_aggregate_counts(
-    year: int,
-    semester: int,
-    program: str | list[str] | None = None,
-    section: str | None = None,
-    *,
-    resolve_electives: bool = False,
-) -> tuple[int, Counter[str], dict[str, dict[str, object]]]:
-    """Build recommendation counts keyed by planner course identity.
-
-    The public course code is not always unique across plans. Section/timetable
-    planning needs to keep same-code courses with different plan names separate,
-    while still displaying the registrar-facing code.
-    """
-    if isinstance(program, str) and "," in program:
-        program = [p.strip() for p in program.split(",") if p.strip()]
-    if isinstance(program, list) and len(program) == 1:
-        program = program[0]
-
-    student_ids = get_student_ids(program=program, section=section, demand_only=True)
-    if not student_ids:
-        return 0, Counter(), {}
-
-    student_programs = {
-        int(sid): str(prog)
-        for sid, prog in Student.objects.filter(student_id__in=student_ids).values_list(
-            "student_id", "program"
-        )
-        if prog
-    }
-
-    recommend = _recommender(program, year, semester)
-    all_recs = recommend(student_ids)
-    if program and isinstance(program, str):
-        programmes = [program]
-    elif isinstance(program, list):
-        programmes = list(program)
-    else:
-        programmes = sorted(set(student_programs.values()))
-
-    if resolve_electives:
-        all_recs = resolve_elective_recommendations(
-            all_recs,
-            year=year,
-            semester=semester,
-            program=program,
-            recommend_again=recommend,
-        )
-
-    requirement_meta: dict[str, dict[str, dict[str, object]]] = {}
-    if programmes:
-        for row in ProgrammeRequirement.objects.filter(program__in=programmes).values(
-            "program",
-            "course_code",
-            "course_name",
-            "credit_hours",
-        ):
-            prog = str(row.get("program") or "")
-            code = normalize_code(row.get("course_code"))
-            if not prog or not code:
-                continue
-            requirement_meta.setdefault(prog, {})[code] = {
-                "course_code": code,
-                "course_name": str(row.get("course_name") or "").strip(),
-                "credit_hours": row.get("credit_hours") or 3,
-                "department": "".join(ch for ch in code if ch.isalpha()),
-            }
-
-    aggregate: Counter[str] = Counter()
-    course_metadata: dict[str, dict[str, object]] = {}
-
-    for sid, recs in all_recs.items():
-        student_program = program if isinstance(program, str) else student_programs.get(int(sid))
-        program_meta = requirement_meta.get(str(student_program), {})
-        for code in recs:
-            ncode = normalize_code(code)
-            if not ncode:
-                continue
-            meta = dict(program_meta.get(ncode, {}))
-            if not meta:
-                meta = {
-                    "course_code": ncode,
-                    "course_name": "",
-                    "credit_hours": 3,
-                    "department": "".join(ch for ch in ncode if ch.isalpha()),
-                }
-            key = planner_course_key(ncode, meta.get("course_name"))
-            meta["course_key"] = key
-            course_metadata.setdefault(key, meta)
-            aggregate[key] += 1
-
-    return len(student_ids), aggregate, course_metadata
-
-
 def _recommender(
     program: str | list[str] | None, year: int, semester: int, **mode: Unpack[BatchOptions]
 ) -> Callable[..., dict[int, list[str]]]:
@@ -447,8 +355,8 @@ def resolve_elective_recommendations(
     recommends and resolves passes it, so that a dropped slot leaves its hours
     to the next course the student can take (``leave_out_unfillable_slots``).
 
-    ``unpublished_by_name`` is for a timetable draft and a count of a student's
-    hours, where a slot may stand under its own name: the slots nothing valid is
+    ``unpublished_by_name`` is for a timetable draft, Section Planning and a count of a
+    student's hours, where a slot may stand under its own name: the slots nothing valid is
     published for come back after the courses, while they fit the term's hours
     (``add_unpublished_slots``). The courses are the same with and without it.
 
