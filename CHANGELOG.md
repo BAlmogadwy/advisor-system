@@ -48,6 +48,17 @@ and how each change was checked. How a change gets online is in
 - **"Assign to N courses" on the Instructors page adds the teacher** (#522). It used to take everybody
   else off these courses without a word.
 
+### The Instructors page
+
+- **The page can be used on a phone** (#520). It showed four columns there: no teacher of a course
+  and no button. Now every row is a card with everything on it, large enough for a finger. The bar
+  for the ticked courses stays in sight, and the window to choose a teacher in stands at the top,
+  where the keyboard does not cover it.
+- **The window to choose a teacher in stays open while its list is scrolled** (#520), with the wheel
+  or the arrow keys: it closed at once. It is whole on the screen now, for the lowest rows too.
+- **Ticking a course no longer moves the list** (#520), and nothing empty follows the page: for some
+  programmes it could be scrolled on for several screens.
+
 ### How many sections a course gets
 
 - **Section Planning shows the sections that Generate makes** (#516). The two counted differently: 95

@@ -24,13 +24,17 @@ const COURSES = [
 ];
 const SET_URL = '/ops/instructors/course-assignments/set/';
 
-async function page(t, { arabic = false, answer = () => undefined } = {}) {
-  const html = template.replace(/<script[\s\S]*?<\/script>/g, '').replace(/{%[\s\S]*?%}/g, '').replace(/{{[\s\S]*?}}/g, '');
-  const dom = new JSDOM(`<!doctype html><html lang="${arabic ? 'ar' : 'en'}" dir="${arabic ? 'rtl' : 'ltr'}"><body><main>${html}</main></body></html>`,
+async function page(t, { arabic = false, access = {}, answer = () => undefined } = {}) {
+  const html = template.replace(/<script[\s\S]*?<\/script>/g, '')
+    .replace(/{% if LANGUAGE_CODE == 'ar' %}([\s\S]*?){% else %}([\s\S]*?){% endif %}/g, arabic ? '$1' : '$2')
+    .replace(/{%[\s\S]*?%}/g, '').replace(/{{[\s\S]*?}}/g, '');
+  const may = `<script type="application/json" id="imAccess">${JSON.stringify(access)}</script>`;
+  const dom = new JSDOM(`<!doctype html><html lang="${arabic ? 'ar' : 'en'}" dir="${arabic ? 'rtl' : 'ltr'}"><body><main>${html}</main>${may}</body></html>`,
     { runScripts: 'outside-only', url: 'http://localhost/instructor-management/' });
   t.after(() => dom.window.close());
   const w = dom.window, d = w.document, posts = [], gets = [], notices = [], confirms = [];
   w.eval(read('static/js/shared-utils.js'));
+  w.eval(read('static/js/shared-ux.js'));
   w.eval(read('static/js/ux-controls.js'));
   w.djCsrfToken = 'x';
   w.notify = Object.fromEntries(['success', 'error', 'warning', 'info'].map(type => [type, text => notices.push({ type, text })]));
@@ -213,6 +217,35 @@ test('the load report: a summary, the highest load first, and no badge where no 
   const light = [...h.d.querySelectorAll('.im-report-table tbody tr')].find(r => r.textContent.includes('Light'));
   assert.equal(light.querySelector('.pill-status'), null);
   assert.equal(light.cells[6].textContent.trim(), 'No weekly limit');
+});
+
+// On a phone the heads of the columns are gone: each cell of a card says itself what it is.
+const said = table => [...table.tBodies[0].rows[0].cells].map(td => (td.classList.contains('mc-hide') ? '-' : td.dataset.label || ''));
+
+test('a row is a card on a phone: its facts carry the words of their column, what speaks for itself does not', async t => {
+  const rows = [{ full_name: 'Light', programs: ['AI', 'CS'], course_count: 1, distinct_courses: 1, total_credit_hours: 3, load_status: 'na' }];
+  const answer = url => (url.startsWith('/ops/instructors/load-report/') ? { ok: true, rows, totals: null } : undefined);
+  const h = await page(t, { answer });
+  h.$('caProgram').value = 'CS';
+  h.$('caProgram').dispatchEvent(new h.w.Event('change'));
+  h.$('imTabBtnRoster').click();
+  h.$('imTabBtnReport').click();
+  await settle();
+  assert.deepEqual(said(h.$('caTable')), ['', '-', '', '', 'Term', 'Credit hours', '']);
+  assert.deepEqual(said(h.$('imInstructorTable')), ['', 'Department', 'Email', 'Employee no', 'Weekly limit', 'Teaching times', 'Status', '']);
+  assert.deepEqual(said(h.$('imReportTable')), ['', 'Department', 'Programmes', 'Courses', 'Distinct', 'Credit Hours', 'Load Status']);
+  assert.equal(h.$('caSelectAll').closest('label').hidden, false);
+  assert.equal(h.$('caSelectAll').labels[0].textContent, 'Select every course shown');
+});
+
+test('who may only look has no box for all the courses, and reads whose names stand on a card', async t => {
+  const h = await page(t, { access: { can_assign: false } });
+  h.$('caProgram').value = 'CS';
+  h.$('caProgram').dispatchEvent(new h.w.Event('change'));
+  await settle();
+  assert.equal(h.$('caSelectAll').closest('label').hidden, true);
+  assert.equal(said(h.$('caTable'))[6], 'Instructor');
+  assert.equal(h.d.querySelector('#caTable tbody input[type="checkbox"]').disabled, true);
 });
 
 test('a name with quotes stays text: nothing it holds becomes an attribute', async t => {
@@ -837,4 +870,60 @@ test('a queued add is dropped when the programme is switched, and its picker clo
   await settle();
   assert.equal(setPosts(h).length, 1, 'the add meant for the first list is not posted to the other one');
   assert.equal(h.$('caPop').style.display, 'none');
+});
+
+// ── The window to choose a teacher in ──
+
+const isOpen = h => h.$('caPop').style.display !== 'none' && h.$('caPop').getAttribute('aria-hidden') === 'false';
+const scrolled = (h, what) => what.dispatchEvent(new h.w.Event('scroll'));
+
+test('the window names the course it is for, each time it opens', async t => {
+  const h = await livePage(t, liveServer());
+  const ar = await page(t, { arabic: true });
+  ar.$('caProgram').value = 'CS';
+  ar.$('caProgram').dispatchEvent(new ar.w.Event('change'));
+  await settle();
+  const named = one => one.$(one.$('caPop').getAttribute('aria-labelledby')).textContent;
+  h.d.querySelector('#caTable [data-ca-assign]').click();
+  assert.equal(named(h), 'Assign an instructor to CS112');
+  ar.d.querySelectorAll('#caTable [data-ca-assign]')[0].click();
+  assert.equal(named(ar), 'إسناد مدرس إلى \u2066CS101\u2069');
+  ar.d.querySelectorAll('#caTable [data-ca-assign]')[1].click();
+  assert.equal(named(ar), 'إسناد مدرس إلى \u2066X\'1\u2069', 'and not the one before');
+});
+
+test('its list is scrolled without closing it; the page that is scrolled under it closes it, but not on a phone', async t => {
+  const h = await livePage(t, liveServer());
+  const add = h.d.querySelector('#caTable [data-ca-assign]');
+  add.click();
+  scrolled(h, h.$('caPopResults'));
+  assert.ok(isOpen(h), 'the list in it was scrolled');
+  scrolled(h, h.d.querySelector('.table-wrap'));
+  assert.ok(!isOpen(h), 'its row has moved away');
+  h.w.matchMedia = query => ({ matches: query === '(max-width: 768px)' });
+  add.click();
+  scrolled(h, h.d.querySelector('main'));
+  assert.ok(isOpen(h), 'on a phone it stands beside no row');
+});
+
+test('the window is held by the edge beside its button: under it, or over it where there is more room', async t => {
+  const h = await livePage(t, liveServer());
+  const add = h.d.querySelector('#caTable [data-ca-assign]');
+  Object.defineProperty(h.$('caPop'), 'offsetWidth', { value: 280 });
+  Object.assign(h.w, { innerWidth: 1000, innerHeight: 800 });
+  const at = (top, left = 600) => {
+    add.getBoundingClientRect = () => ({ top, bottom: top + 30, left, right: left + 70 });
+    add.click();
+    const { left: x, top: y, bottom, maxHeight } = h.$('caPop').style;
+    return [x, y, bottom, maxHeight];
+  };
+  assert.deepEqual(at(100), ['600px', '136px', 'auto', '656px']);
+  assert.deepEqual(at(506), ['600px', '542px', 'auto', '250px'], 'the whole list still fits below');
+  assert.deepEqual(at(507), ['600px', 'auto', '299px', '493px'], 'a pixel less: over it');
+  assert.deepEqual(at(700, 900), ['712px', 'auto', '106px', '686px'], 'not beyond the side of the screen');
+  h.w.innerHeight = 300;
+  assert.deepEqual(at(40), ['600px', '76px', 'auto', '216px'], 'a low window: where there is more room');
+  h.d.documentElement.dir = 'rtl';
+  assert.deepEqual(at(40), ['390px', '76px', 'auto', '216px'], 'from the right edge in Arabic');
+  assert.equal(at(40, 100)[0], '8px');
 });

@@ -88,7 +88,7 @@
     <table class="tbl-card im-table" id="caTable" aria-label="{% if LANGUAGE_CODE == 'ar' %}إسناد المقررات إلى المدرسين{% else %}Course-to-instructor assignments{% endif %}">
       <thead>
         <tr>
-          <th scope="col" class="im-col-check"><input type="checkbox" id="caSelectAll" aria-label="{% if LANGUAGE_CODE == 'ar' %}تحديد كل المقررات الظاهرة{% else %}Select every course shown{% endif %}"></th>
+          <th scope="col" class="im-col-check"><label class="im-tick"><input type="checkbox" id="caSelectAll"><span>{% if LANGUAGE_CODE == 'ar' %}تحديد كل المقررات الظاهرة{% else %}Select every course shown{% endif %}</span></label></th>
           <th scope="col" class="im-col-num">#</th>
           <th scope="col">{% if LANGUAGE_CODE == 'ar' %}المقرر{% else %}Course{% endif %}</th>
           <th scope="col">{% if LANGUAGE_CODE == 'ar' %}اسم المقرر{% else %}Name{% endif %}</th>
@@ -152,8 +152,8 @@
 </section>
 
 <!-- ─── Instructor assignment popover ─── -->
-<div class="ca-pop" id="caPop" style="display:none" aria-hidden="true" role="dialog"
-     aria-label="{% if LANGUAGE_CODE == 'ar' %}إسناد مدرس للمقرر{% else %}Assign an instructor to the course{% endif %}">
+<div class="ca-pop" id="caPop" style="display:none" aria-hidden="true" role="dialog" aria-labelledby="caPopFor">
+  <p class="ca-pop-for" id="caPopFor"></p>
   <div class="ca-pop-search">
     <input type="text" id="caPopSearch" class="ca-pop-input" autocomplete="off"
            role="combobox" aria-expanded="true" aria-controls="caPopResults" aria-autocomplete="list"
@@ -320,5 +320,5 @@
 {{ teacher_access|json_script:"imAccess" }}
 <script src="{% static 'js/instructor-time-rules.js' %}?v=1"></script>
 <script src="{% static 'js/name-question.js' %}?v=1"></script>
-<script src="{% static 'js/page-instructor-management.js' %}?v=24"></script>
+<script src="{% static 'js/page-instructor-management.js' %}?v=25"></script>
 {% endblock %}

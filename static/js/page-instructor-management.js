@@ -69,6 +69,7 @@ const T = {
 
   // ── Course assignment labels ──
   addAssign:            IS_AR ? '+ توزيع' : '+ Assign',
+  assignTo:             (code) => IS_AR ? `إسناد مدرس إلى \u2066${code}\u2069` : `Assign an instructor to ${code}`,
   elective:             IS_AR ? 'اختياري' : 'Elective',
   offeredThisTerm:      IS_AR ? 'مطروح هذا الفصل' : 'Offered this term',
   notOfferedThisTerm:   IS_AR ? 'في الدليل — غير مطروح هذا الفصل' : 'In catalogue — not offered this term',
@@ -617,7 +618,7 @@ function imRenderReport(data) {
     + stat(T.noLimit, count('na'))
     + '</dl></div></section>';
   html += '<div class="table-wrap">';
-  html += `<table class="tbl-card im-table im-report-table" aria-label="${escapeHtml(T.loadStatus)}">`;
+  html += `<table class="tbl-card im-table im-report-table" id="imReportTable" aria-label="${escapeHtml(T.loadStatus)}">`;
   html += '<thead><tr>';
   html += `
     <th scope="col">${T.instructor}</th>
@@ -672,9 +673,20 @@ function imRenderReport(data) {
   html += '</tbody></table></div>';
 
   $('imReportContent').innerHTML = html;
+  imCards('imReportTable', { title: [0] });
 }
 
 // ── Utility Functions ──
+
+/* On a phone each row of a table is a card (wireMobileCards). Its cells say what they are by
+   the heading of their column; those of the `title`, and the `plain` ones, need no heading. */
+function imCards(id, { title, plain = [], hide, action }) {
+  const heads = [...$(id).tHead.rows[0].cells].map(th => th.querySelector('abbr')?.title || th.textContent.trim());
+  wireMobileCards(id, {
+    labels: heads.map((words, at) => ([...title, ...plain, action].includes(at) ? '' : words)),
+    primaryCols: title, hideCols: hide, actionCol: action,
+  });
+}
 
 /* A course name as people write it. The registrar stores names in capitals
    ("INTRODUCTION TO CHEMISTRY"); such a name is shown in title case, with
@@ -907,7 +919,7 @@ const ca = {
       const cbDisabled = unschedulable || !mayAssign ? 'disabled aria-disabled="true"' : '';
 
       return `<tr data-course="${code}">
-        <td><input type="checkbox" ${checked} ${cbDisabled} data-ca-course="${code}" aria-label="${code}"></td>
+        <td><label class="im-tick"><input type="checkbox" ${checked} ${cbDisabled} data-ca-course="${code}" aria-label="${code}"></label></td>
         <td class="im-col-num">${idx + 1}</td>
         <td><bdi class="cr-id">${code}</bdi>${tag}</td>
         <td>${escapeHtml(imCourseName(course.course_name))}</td>
@@ -1028,7 +1040,7 @@ const ca = {
     } else {
       this.selectedCourses.delete(courseCode);
     }
-    this.updateBulkBar();
+    this.updateBulkBar(checkbox);
   },
 
   toggleAllCourses(checkbox) {
@@ -1042,21 +1054,20 @@ const ca = {
         this.selectedCourses.delete(courseCode);
       }
     });
-    this.updateBulkBar();
+    this.updateBulkBar(checkbox);
   },
 
   // ── Bulk assignment bar ──
-  updateBulkBar() {
+  // It comes and goes above the courses. The box that was `ticked` stays where it is on the
+  // screen, as far as the page can be scrolled (Safari does not see to that by itself).
+  updateBulkBar(ticked = null) {
     const count = this.selectedCourses.size;
-    const bulkbar = $('caBulkbar');
-    const countSpan = $('caBulkCount');
+    const page = ticked?.closest('main');
+    const before = page && ticked.getBoundingClientRect().top;
 
-    if (count > 0) {
-      bulkbar.classList.remove('d-none');
-      if (countSpan) countSpan.textContent = count;
-    } else {
-      bulkbar.classList.add('d-none');
-    }
+    $('caBulkbar').classList.toggle('d-none', !count);
+    if (count) $('caBulkCount').textContent = count;
+    if (page) page.scrollTop += ticked.getBoundingClientRect().top - before;
   },
 
   // ── Status pills ──
@@ -1088,6 +1099,7 @@ const ca = {
     const popover = $('caPop');
     const searchInput = $('caPopSearch');
     const trigger = this.popoverTrigger;
+    $('caPopFor').textContent = T.assignTo(courseCode);
 
     // `position: fixed` only resolves against the viewport when no ancestor is
     // transformed. The page wrapper (.content-wrap) carries a transform, which
@@ -1100,38 +1112,22 @@ const ca = {
     const isRTL = document.documentElement.dir === 'rtl';
     const rect = trigger.getBoundingClientRect();
 
-    // Reset results to a deterministic minimal state BEFORE measuring, so a
-    // stale result list from a previous open can't inflate the measured height
-    // (which would otherwise throw the flip-up math off-screen).
-    $('caPopResults').innerHTML = '<div class="ca-pop-hint">' + T.startTyping + '</div>';
+    popover.style.display = 'flex';
 
-    // Render off-screen so we can measure the popover before placing it.
-    popover.style.position = 'fixed';
-    popover.style.visibility = 'hidden';
-    popover.style.display = 'block';
-    // Cap measured dims to the viewport so the clamp below can never produce
-    // a negative coordinate (the failure mode when a box approaches the
-    // viewport size).
-    const pw = Math.min(popover.offsetWidth || 280, window.innerWidth - 2 * margin);
-    const ph = Math.min(popover.offsetHeight || 240, window.innerHeight - 2 * margin);
+    // Horizontal: the trigger's leading edge (the right one in RTL), on the screen.
+    const pw = popover.offsetWidth;
+    const left = isRTL ? rect.right - pw : rect.left;
+    popover.style.left = Math.max(margin, Math.min(left, window.innerWidth - pw - margin)) + 'px';
 
-    // Horizontal: anchor to the trigger's leading edge (right edge in RTL).
-    let left = isRTL ? rect.right - pw : rect.left;
-
-    // Vertical: open below if there's room, otherwise flip above.
-    let top = rect.bottom + gap;
-    const fitsBelow = top + ph <= window.innerHeight - margin;
-    const fitsAbove = rect.top - ph - gap >= margin;
-    if (!fitsBelow && fitsAbove) top = rect.top - ph - gap;
-
-    // Robust clamp (inner Math.min first): always lands fully on-screen, even
-    // when ph/pw are near the viewport size.
-    left = Math.max(margin, Math.min(left, window.innerWidth - pw - margin));
-    top = Math.max(margin, Math.min(top, window.innerHeight - ph - margin));
-
-    popover.style.left = left + 'px';
-    popover.style.top = top + 'px';
-    popover.style.visibility = '';
+    // Vertical: under the trigger, or over it where a whole list (250px) has no room
+    // below and more above. It is held by the edge beside the trigger: the names come
+    // later, and it grows away from it, as far as there is room.
+    const above = rect.top - gap - margin;
+    const below = window.innerHeight - rect.bottom - gap - margin;
+    const over = below < 250 && above > below;
+    popover.style.top = over ? 'auto' : rect.bottom + gap + 'px';
+    popover.style.bottom = over ? window.innerHeight - rect.top + gap + 'px' : 'auto';
+    popover.style.maxHeight = (over ? above : below) + 'px';
     popover.setAttribute('aria-hidden', 'false');
     if (trigger.setAttribute) trigger.setAttribute('aria-expanded', 'true');
 
@@ -1411,9 +1407,13 @@ document.addEventListener('click', function(event) {
 
 // The popover is position:fixed, so it detaches from its row on scroll —
 // close it instead of letting it float disconnected. Capture phase catches
-// scrolls inside any container.
-window.addEventListener('scroll', function() {
-  if (ca.popoverVisible) ca.hideAssignPopover();
+// scrolls inside any container, its own list among them: that one may be scrolled.
+// On a phone it stands at the top, beside no row (global.css), and the keyboard
+// that opens for it can move the page.
+window.addEventListener('scroll', function(event) {
+  if (!ca.popoverVisible || $('caPop').contains(event.target)) return;
+  if (window.matchMedia?.('(max-width: 768px)').matches) return;
+  ca.hideAssignPopover();
 }, true);
 
 // Keyboard navigation for popover: Arrow keys highlight, Enter selects the
@@ -1442,7 +1442,9 @@ if ($('caPopSearch')) {
 // ── Initialization ──
 function imWire() {
   if (IM_ACCESS.can_edit === false) document.getElementById('imCreateInstructor').hidden = true;
-  if (!imMayAssign()) document.getElementById('caSelectAll').hidden = true;
+  if (!imMayAssign()) document.getElementById('caSelectAll').closest('label').hidden = true;
+  imCards('caTable', { title: [2, 3], plain: imMayAssign() ? [0, 6] : [0], hide: [1] });
+  imCards('imInstructorTable', { title: [0], action: 7 });
   $$('.im-tabs [data-im-tab]').forEach(btn => btn.addEventListener('click', () => imSwitchTab(btn.dataset.imTab)));
 
   // Assignments
