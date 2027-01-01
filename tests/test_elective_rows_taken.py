@@ -10,6 +10,7 @@ again, with a seat planned for it. A free or a university elective beside it mad
 - The rule is in the recommenders themselves, so every page that asks them has it.
 - After a failed result the row is asked for again. One course is taken for one row only.
 - The report on too few hours asks nobody to add such a row.
+- A page that needs the answer in several places asks the database once.
 
 The programme RT2, a later version of RT, its courses and its students are invented.
 """
@@ -35,7 +36,7 @@ from core.models import (
 from core.services import real_sections
 from core.services.academic_settings import save_defaults
 from core.services.credit_shortfall_analysis import run_shortfall_analysis
-from core.services.elective_rows_taken import elective_rows_taken_now
+from core.services.elective_rows_taken import elective_rows_taken_now, one_reading
 from core.services.recommender import (
     eligible_next_term_courses,
     recommend_next_courses,
@@ -294,6 +295,57 @@ def test_more_students_cost_no_more_questions_to_the_database() -> None:
     more = _everybody(SID + 1000)
 
     assert questions([*some, *more]) == alone
+
+
+def test_one_page_asks_the_database_once() -> None:
+    _rows_of_the_plan()
+    record = _record(_everybody())
+    alone = elective_rows_taken_now(PROGRAM, record)
+
+    with one_reading():
+        for rows in elective_rows_taken_now(PROGRAM, record).values():
+            rows.clear()  # what one place of the page does with its answer
+        with CaptureQueriesContext(connection) as asked:
+            assert elective_rows_taken_now(PROGRAM, record) == alone
+    assert len(asked) == 0
+
+
+def test_another_question_on_the_same_page_has_its_own_answer() -> None:
+    """Each of these differs from the first one in a single thing."""
+    _rows_of_the_plan()
+    for sid in (SID, SID + 1):
+        _student(sid, studying=["RT468"])
+    nothing, mine = set(), {"RT468"}
+
+    with one_reading():
+        for program, sid, passed, studied, rows in (
+            (PROGRAM, SID, nothing, mine, {"RTE1": "RT468"}),
+            (PROGRAM, SID, {"RTE1"}, mine, {"RTE2": "RT468"}),
+            (PROGRAM, SID, nothing, nothing, {}),
+            (PROGRAM, SID + 1, nothing, mine, {"RTE1": "RT468"}),
+            ("RT1", SID, nothing, mine, {}),
+        ):
+            found = elective_rows_taken_now(program, {sid: (passed, studied)})
+            assert found == ({sid: rows} if rows else {})
+        both = {sid: (nothing, mine) for sid in (SID, SID + 1)}
+        assert set(elective_rows_taken_now(PROGRAM, both)) == set(both)
+
+
+def test_nothing_is_kept_after_the_page() -> None:
+    _rows_of_the_plan()
+    _registered(_student(), "RT463")
+    record = {SID: (set(), set())}
+
+    with one_reading():
+        assert elective_rows_taken_now(PROGRAM, record) == {SID: {"RTE1": "RT463"}}
+    with pytest.raises(ZeroDivisionError), one_reading():
+        assert elective_rows_taken_now(PROGRAM, record)
+        raise ZeroDivisionError
+
+    StudentTermSection.objects.all().delete()
+    assert elective_rows_taken_now(PROGRAM, record) == {}
+    with one_reading():
+        assert elective_rows_taken_now(PROGRAM, record) == {}
 
 
 def test_a_plan_without_elective_rows_is_asked_nothing_more() -> None:

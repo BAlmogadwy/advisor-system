@@ -1,6 +1,6 @@
 {% load icons %}{# The paper of a department, for the settings of any extension: `paper` (extension_pages.paper_shown), `wrong`, `save_to`, `end_at`. #}
-<details class="side-sec ext-fold" id="paper"{% if paper.is_there or wrong.paper or wrong.top %} open{% endif %}>
-  <summary><span>{{ t.paper_title }} <small>({{ t.optional }})</small></span>{% icon "chevron-down" 16 "ext-turn" %}</summary>
+<details class="side-sec fold" id="paper"{% if paper.is_there or wrong.paper or wrong.top %} open{% endif %}>
+  <summary class="side-h"><span>{{ t.paper_title }} <small>({{ t.optional }})</small></span>{% icon "chevron-down" 16 "fold-turn" %}</summary>
   <form method="post" action="{{ save_to }}" enctype="multipart/form-data" class="ext-fields" id="paperForm" novalidate>
     {% csrf_token %}
     <div class="ux-field"><label class="ux-field-label" for="paper-file">{{ t.paper_file }}</label><input class="form-control" type="file" id="paper-file" name="paper" accept="application/pdf,image/png,image/jpeg,image/webp" aria-describedby="{% if wrong.paper %}paper-wrong {% endif %}paper-hint"{% if wrong.paper %} aria-invalid="true"{% endif %}>{% if wrong.paper %}<p class="ux-field-error" id="paper-wrong">{{ wrong.paper }}</p>{% endif %}<p class="ux-field-hint" id="paper-hint">{{ t.paper_about }}</p></div>
