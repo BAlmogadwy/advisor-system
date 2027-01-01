@@ -77,14 +77,11 @@ main[data-view="students"] [data-in="directory"] { display: none; }
    figures, each with its name. A count of nobody, and what nothing is said of, says nothing there.
    The heads stay as a line of names to sort by. */
 .ap-table { inline-size: 100%; }
-/* Only the column a list is sorted by has a mark. */
-.ap-table thead th[data-sort]:not([data-dir])::after { content: none; }
 .ap-row { cursor: pointer; }
 @container list-pane (max-width: 660px) {
   .ap-table, .ap-table > :is(thead, tbody), .ap-table > tbody > .ap-none { display: block; }
   .ap-table > thead > tr { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; padding: 3px var(--page-pad); border-block-end: 1px solid var(--line); }
   html .list-pane > .bleed > .ap-table > thead > tr > th { position: static; flex: none; block-size: auto; inline-size: auto; min-inline-size: 0; padding: 0; border: 0; line-height: 26px; }
-  .ap-table thead th[data-sort]:not([data-dir])::after { content: '\a0↕'; }
   .ap-table > tbody > .ap-row { position: relative; display: flex; flex-wrap: wrap; align-items: baseline; gap: 1px 14px; padding: 9px var(--page-pad); border-block-end: 1px solid var(--line-soft); }
   .ap-row::before { content: ''; order: 2; flex: 0 0 100%; }
   .ap-row::after { content: ''; order: 4; flex: 0 0 100%; }

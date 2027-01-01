@@ -312,8 +312,6 @@ button.wk-b:focus-visible { outline: 2px solid var(--text-brand); outline-offset
 .wk-list li { display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: start; align-items: center; gap: 1px 9px; padding-block: 9px; border-block-end: 1px solid var(--line-soft); }
 .wk-list li > :nth-child(n+3) { grid-column: 2; }
 .wk-list strong { font-size: var(--text-sm); font-weight: 600; color: var(--t0); }
-.wk-list .wk-when { display: flex; justify-content: space-between; gap: 12px; color: var(--t3); font-variant-numeric: tabular-nums; }
-.wk-list .wk-when > b { font-weight: 500; color: var(--t2); }
 
 /* ── a week and its days in words ──
    On a computer the week alone; on a phone a day at a time, and the week behind the last button.
