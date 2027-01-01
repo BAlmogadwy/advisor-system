@@ -1593,6 +1593,12 @@ class ScrapeTests(_OfThePlan):
         for how, words in (("finished", "Finished"), ("stopped", "Stopped")):
             self._look(page, how)
             expect(page.locator("#scrapeState")).to_have_text(words)
+        # One that fell over says so in its log alone.
+        fell = a_run_of_the_scraper("finished")
+        self._look(
+            page, {**fell, "log_tail": f"{fell['log_tail']}\nTraceback (most recent call last):"}
+        )
+        expect(page.locator("#scrapeState")).to_have_text("Failed")
         self._look(page, NO_RUN)
         expect(page.locator("#scrapeState")).to_have_text("Idle")
         expect(page.locator("#scNow")).to_be_hidden()
@@ -1663,6 +1669,9 @@ class ScrapeTests(_OfThePlan):
             ],
         )  # fmt: skip
         expect(page.locator('#scrapeHistory [title="/app/data/students_list.csv"]')).to_be_visible()
+        # One whose end nobody wrote down is not said to run.
+        self._look(page, {**a_run_of_the_scraper(), "running": False})
+        expect(runs.first.locator(".pill-status")).to_have_text("Started")
         self._look(page, "failed")
         expect(runs.first).to_contain_text("Failed")
         expect(runs.first.locator(".sc-of")).to_contain_text("29 min")
@@ -1674,6 +1683,12 @@ class ScrapeTests(_OfThePlan):
         page = self._open(self.PATH)
         start, note = page.locator("#scrapeStart"), page.locator("#scrapeMeta")
         expect(start).to_be_enabled()
+        # The fields stand one under the other, each as wide as their column.
+        wide = "(all) => all.map((one) => Math.round(one.getBoundingClientRect().width))"
+        column, *fields = page.locator(
+            "#scForm > .ux-field:visible, #scrapeSource, #scrapeTerm"
+        ).evaluate_all(wide)
+        self.assertEqual({column, *fields}, {column})
         expect(page.locator("#scrapeSource")).to_be_focused()
         expect(page.locator("#scrapeSourceMeta")).to_have_text("1396 students, 131 left out")
         page.select_option("#scrapeTerm", "1448/2")
@@ -1722,10 +1737,14 @@ class ScrapeTests(_OfThePlan):
             expect(hint).to_contain_text(words)
             expect(hint).to_have_attribute("data-tone", "critical")
             expect(start).to_be_disabled()
+            path = page.locator("#scrapeCsv")
+            expect(path).to_be_hidden()
             page.select_option("#scrapeSource", "csv")
             expect(hint).to_have_text("")
             expect(start).to_be_enabled()
+            path.fill("data/students_list.csv")
             page.select_option("#scrapeSource", "database")
+            expect(path).to_be_disabled()
             expect(hint).to_contain_text(words)
             expect(start).to_be_disabled()
             self._close()
@@ -1734,6 +1753,10 @@ class ScrapeTests(_OfThePlan):
         page = self._open(self.PATH)
         stop, start = page.locator("#scrapeStop"), page.locator("#scrapeStart")
         expect(start).to_be_hidden()
+        # Nor does the key that sends a form start a second one.
+        page.press("#scrapeConcurrency", "Enter")
+        page.wait_for_timeout(300)
+        expect(page.locator(".dlg-backdrop")).to_have_count(0)
         stop.click()
         page.locator(".dlg-backdrop").get_by_text("Cancel", exact=True).click()
         expect(stop).to_be_focused()
@@ -1777,13 +1800,18 @@ class ScrapeTests(_OfThePlan):
         page.evaluate("location.hash = 'scrape'")
         self.assertEqual(later(), 2)
         # Nothing follows a run that is over, or a server that does not answer.
+        page.locator("#scrapeStop").focus()
         self.status = a_run_of_the_scraper("finished")
         self.assertEqual(later(), 1)
         expect(page.locator("#scrapeStart")).to_be_enabled()
+        # Whoever stood on the button that has gone stands on the one in its place.
+        expect(page.locator("#scrapeStart")).to_be_focused()
         self.assertEqual(later(), 0)
         self.assertEqual(self.trouble, [])
+        self._look(page, "running")
+        expect(page.locator("#scrapeState")).to_have_text("Running")
         self.status = None
-        page.click("#scrapeRefresh")
+        self.assertEqual(later(), 1)
         expect(page.locator("#scrapeMeta")).to_have_text("Could not load scraper status.")
         expect(page.locator("#scrapeStart")).to_be_disabled()
         expect(page.locator("#scrapeState")).to_be_hidden()
@@ -1806,7 +1834,15 @@ class ScrapeTests(_OfThePlan):
         expect(result).to_have_attribute("data-tone", "critical")
         expect(page.locator("#scrapeSource")).to_have_value("database")
         self.oracle = oracle
+        # Pressed twice before the answer, it is asked once.
+        held: list = []
+        page.route("**/ops/scrape/oracle-students-csv/", lambda route: held.append(route))
         page.click("#oracleStudentsBtn")
+        page.press("#oracleStudentsSection", "Enter")
+        page.locator("#oracleStudentsForm").evaluate("(form) => form.requestSubmit()")
+        page.wait_for_timeout(200)
+        self.assertEqual(len(held), 1)
+        self._answer(held[0])
         expect(result).to_have_text("1204 students in data/students_list.csv, 3 lines skipped")
         expect(result).not_to_have_attribute("data-tone", "critical")
         sent = self._asked("oracle-students-csv")[1]
@@ -1822,6 +1858,190 @@ class ScrapeTests(_OfThePlan):
         started = parse_qs(self._asked("start")[0], True)
         self.assertEqual(started["students_csv"], ["data/students_list.csv"])
         self.assertEqual(started["database_roster_token"], [""])
+        self.assertEqual(self.trouble, [])
+
+
+class GoToTests(_OfThePlan):
+    """Ctrl or Cmd with K, which goes to a student or a page; and "?", which says the keys."""
+
+    KEPT = "cmd_recent_students"
+
+    @staticmethod
+    def _asked(typed: str):
+        def before(page) -> None:
+            page.evaluate(
+                "localStorage.setItem('cmd_recent_students', '[\"4510007\",\"4510012\"]')"
+            )
+            page.keyboard.press("Control+k")
+            page.fill("#cmdInput", typed)
+
+        return before
+
+    @staticmethod
+    def _keys(page) -> None:
+        page.keyboard.press("?")
+
+    def test_everything_fits_and_a_finger_can_hit_it(self):
+        panel = "#cmdPalette .sbp-panel"
+        self._fits(
+            [
+                ("admin", "/", self._asked(""), panel),
+                ("admin", "/", self._asked("4510"), panel),
+                ("admin", "/", self._asked("no such page"), panel),
+                ("admin", "/", self._keys, "#dbKeys"),
+            ]
+        )
+
+    def test_every_text_can_be_read(self):
+        self._reads([("admin", "/", self._asked("")), ("admin", "/", self._keys)])
+
+    def test_a_page_is_found_by_its_name_or_by_its_group(self):
+        page = self._open("/")
+        page.keyboard.press("Control+k")
+        rows = page.locator("#cmdResults .sbp-opt")
+        links = page.locator("#appSidebar .nav-sec .nav-a[href]")
+        # At first every page of the sidebar, and no student yet.
+        expect(rows).to_have_count(links.count())
+        expect(page.locator("#cmdResults .sbp-group")).to_have_text(["Pages"])
+        page.keyboard.type("PLAN")
+        name = rows.locator(".sbp-opt-t")
+        expect(name.first).to_have_text("Program Plan Viewer")
+        expect(name.first.locator("mark")).to_have_text("Plan")
+        expect(rows.first.locator(".sbp-opt-sec")).to_have_text("Curriculum")
+        expect(rows.first.locator(".i svg")).to_be_visible()
+        for one in name.all_inner_texts():
+            self.assertIn("plan", one.lower())
+        expect(page.locator("#cmdPalette [role=status]")).to_have_text(f"{rows.count()} results")
+        # The pages of a group follow those that are called so themselves.
+        page.fill("#cmdInput", "curriculum")
+        self.assertEqual(rows.locator("mark").count(), 0)
+        for one in rows.locator(".sbp-opt-sec").all_inner_texts():
+            self.assertEqual(one, "Curriculum")
+        self.assertGreater(rows.count(), 1)
+        page.fill("#cmdInput", "no such page")
+        expect(rows).to_have_count(0)
+        expect(page.locator("#cmdPalette .sbp-empty")).to_be_visible()
+        page.keyboard.press("Enter")
+        expect(page.locator("#cmdInput")).to_be_focused()
+        page.fill("#cmdInput", "program plan")
+        page.keyboard.press("Enter")
+        expect(page.locator("#cmdPalette")).to_be_hidden()
+        expect(page.locator("#currentModule")).to_have_text("Program Plan Viewer")
+        self.assertTrue(page.url.endswith("/#plan"), page.url)
+        self.assertEqual(self.trouble, [])
+
+    def test_a_student_is_opened_by_the_number_and_offered_again(self):
+        page = self._open("/#plan")
+        rows = page.locator("#cmdResults .sbp-opt")
+        groups = page.locator("#cmdResults .sbp-group")
+        for number in (MIDDLE, FAILED):
+            page.keyboard.press("Control+k")
+            page.keyboard.type(str(number)[:5])
+            page.keyboard.type(str(number)[5:])
+            expect(rows).to_have_text([str(number)])
+            expect(groups).to_have_text(["Students"])
+            page.keyboard.press("Enter")
+            expect(page.locator("#sdName")).to_be_visible()
+            expect(page.locator("#studentIdInput")).to_have_value(str(number))
+            expect(page.locator("#sdRows tr").first).to_be_visible()
+            expect(page).to_have_url(re.compile(rf"\?student_id={number}&.*#student$"))
+        # The last one stands first, before the pages.
+        page.keyboard.press("Control+k")
+        expect(groups).to_have_text(["Recent students", "Pages"])
+        self.assertEqual(rows.all_inner_texts()[:2], [str(FAILED), str(MIDDLE)])
+        # Part of a number that is kept is enough, in the digits of either language.
+        page.fill("#cmdInput", "\u0664\u0665\u0661\u0660\u0660\u0660\u0661")
+        expect(rows).to_have_text([str(MIDDLE)])
+        expect(rows.locator("mark")).to_have_text("4510001")
+        page.fill("#cmdInput", "0001")
+        expect(rows).to_have_text([str(MIDDLE)])
+        rows.first.click()
+        expect(page.locator("#studentIdInput")).to_have_value(str(MIDDLE))
+        kept = page.evaluate(f"JSON.parse(localStorage.getItem('{self.KEPT}'))")
+        self.assertEqual(kept, [str(MIDDLE), str(FAILED)])
+        # No more than five are kept.
+        page.evaluate(f"localStorage.setItem('{self.KEPT}', '[1, 2, 3, 4, 5]')")
+        page.keyboard.press("Control+k")
+        page.keyboard.type(str(FAILED))
+        page.keyboard.press("Enter")
+        kept = page.evaluate(f"JSON.parse(localStorage.getItem('{self.KEPT}'))")
+        self.assertEqual(kept, [str(FAILED), "1", "2", "3", "4"])
+        # What is there and cannot be read is nothing, and no trouble.
+        for broken in ("not a list", "7", "null"):
+            page.evaluate(f"localStorage.setItem('{self.KEPT}', '{broken}')")
+            page.keyboard.press("Control+k")
+            expect(groups).to_have_text(["Pages"])
+            page.keyboard.press("Escape")
+        self.assertEqual(self.trouble, [])
+
+    def test_the_keys_move_in_the_list_and_give_the_keyboard_back(self):
+        page = self._open("/#plan", viewport={"width": 1280, "height": 720})
+        field, rows = page.locator("#planProgram"), page.locator("#cmdResults .sbp-opt")
+        field.focus()
+        page.keyboard.press("Control+k")
+        expect(page.locator("#cmdInput")).to_be_focused()
+        # What is behind it cannot be reached.
+        self.assertTrue(page.locator("main").evaluate("(el) => Boolean(el.closest('[inert]'))"))
+        many = rows.count()
+        for key, at in (("ArrowDown", 1), ("ArrowUp", 0), ("ArrowUp", many - 1), ("Home", 0),
+                        ("End", many - 1), ("ArrowDown", 0)):  # fmt: skip
+            page.keyboard.press(key)
+            expect(rows.nth(at)).to_have_attribute("aria-selected", "true")
+            expect(rows.nth(at)).to_be_in_viewport(ratio=1)
+            expect(page.locator("#cmdResults [aria-selected=true]")).to_have_count(1)
+            expect(page.locator("#cmdInput")).to_have_attribute(
+                "aria-activedescendant", rows.nth(at).get_attribute("id")
+            )
+        # Back at the first, the name of its group is in sight again.
+        expect(page.locator("#cmdResults .sbp-group").first).to_be_in_viewport(ratio=1)
+        rows.nth(3).hover()
+        expect(rows.nth(3)).to_have_attribute("aria-selected", "true")
+        page.keyboard.press("Tab")
+        expect(page.locator("#cmdInput")).to_be_focused()
+        page.locator("#cmdResults .sbp-group").first.click()
+        expect(page.locator("#cmdInput")).to_be_focused()
+        for leave in (
+            lambda: page.keyboard.press("Escape"),
+            lambda: page.keyboard.press("Control+k"),
+            lambda: page.mouse.click(8, 300),
+        ):
+            expect(page.locator("#cmdPalette")).to_be_visible()
+            leave()
+            expect(page.locator("#cmdPalette")).to_be_hidden()
+            expect(field).to_be_focused()
+            self.assertFalse(
+                page.locator("main").evaluate("(el) => Boolean(el.closest('[inert]'))")
+            )
+            page.keyboard.press("Control+k")
+        page.keyboard.press("Escape")
+        # An Arabic keyboard has another letter on the same key.
+        page.evaluate("""document.body.dispatchEvent(new KeyboardEvent('keydown',
+            { key: '\u0646', code: 'KeyK', ctrlKey: true, bubbles: true, cancelable: true }))""")
+        expect(page.locator("#cmdPalette")).to_be_visible()
+        page.keyboard.press("Escape")
+        # Not over another window.
+        page.locator("main").click(position={"x": 900, "y": 400})
+        page.keyboard.press("?")
+        page.keyboard.press("Control+k")
+        expect(page.locator("#cmdPalette")).to_be_hidden()
+        self.assertEqual(self.trouble, [])
+
+    def test_a_question_mark_says_the_keys(self):
+        page = self._open("/#plan")
+        keys, tab = page.locator("#dbKeys"), page.locator("#planTabTerms")
+        tab.click()
+        for leave in ("Escape", "?"):
+            page.keyboard.press("?")
+            expect(keys).to_be_visible()
+            expect(keys.locator("kbd")).to_have_text(["Ctrl", "\u2318", "K", "Esc", "?"])
+            page.keyboard.press(leave)
+            expect(keys).to_be_hidden()
+            expect(tab).to_be_focused()
+        # Typed into a field it is a letter.
+        page.keyboard.press("Control+k")
+        page.keyboard.type("?")
+        expect(page.locator("#cmdInput")).to_have_value("?")
+        expect(keys).to_be_hidden()
         self.assertEqual(self.trouble, [])
 
 
@@ -1841,7 +2061,7 @@ class AdvisorAdminTests(_OfThePlan):
         ],
     }  # fmt: skip
     ASKED = {
-        "error": "Somebody already has this name. Say whether it is the same person, then save.",
+        "error": "A person in another department already has this name. Is it the same person?",
         "question": QUESTION,
     }
     FOUND = {"ok": True, "fingerprint": "a" * 64, "new_accounts": 27, "questions": [QUESTION]}
@@ -1913,6 +2133,10 @@ class AdvisorAdminTests(_OfThePlan):
         )
         expect(page.locator("#advId")).to_be_focused()
         expect(page.locator("#advId")).to_have_accessible_description("Type the advisor ID.")
+        # In the red of what is wrong.
+        red = "(el) => getComputedStyle(el).color.match(/[0-9]+/g).map(Number)"
+        r, g, b = errors.first.evaluate(red)[:3]
+        self.assertTrue(r > 2 * g and r > 2 * b, (r, g, b))
         page.keyboard.type("4990001")
         expect(errors).to_have_count(2)
         self._fill(page, advEmail="one@uni")
@@ -1963,6 +2187,7 @@ class AdvisorAdminTests(_OfThePlan):
         expect(note).to_have_text(self.ASKED["error"])
         # The question speaks of another department. That says nothing of the field.
         expect(page.locator("#aaForm .ux-field-error:visible")).to_have_count(0)
+        expect(page.locator("#aaForm [aria-invalid=true]")).to_have_count(0)
         question.select_option("41")
         page.click("#advSave")
         expect(note).to_contain_text("Advisor saved: 4990001")

@@ -11,6 +11,10 @@ const IS_AR = document.documentElement.lang === 'ar';
     copy: IS_AR ? 'نسخ' : 'Copy',
     copyFailed: IS_AR ? 'تعذّر النسخ.' : 'Could not copy.',
     lastUpdate: IS_AR ? 'آخر تحديث' : 'Last update',
+    students: IS_AR ? 'الطلاب' : 'Students',
+    recentStudents: IS_AR ? 'الطلاب الأخيرون' : 'Recent students',
+    pages: IS_AR ? 'الصفحات' : 'Pages',
+    goFound: (n) => (IS_AR ? `النتائج: ${n}` : `${n} result${n === 1 ? '' : 's'}`),
     failed: IS_AR ? 'فشل' : 'failed',
 
     // ── Batch Preview ──
@@ -108,7 +112,6 @@ const IS_AR = document.documentElement.lang === 'ar';
     scLooking: IS_AR ? 'جارٍ فحص طلاب قاعدة البيانات…' : 'Checking the students of the database…',
     scRoster: (n, out) => IS_AR ? `الطلاب: ${n}، المستبعدون: ${out}` : `${n} student${n === 1 ? '' : 's'}, ${out} left out`,
     scCurrent: (n) => IS_AR ? `الطلاب الحاليون${n == null ? '' : `: ${n}`}` : `${n == null ? 'Current' : `${n} current`} student${n === 1 ? '' : 's'}`,
-    scStudents: IS_AR ? 'الطلاب' : 'Students',
     scTermName: IS_AR ? 'الفصل' : 'Term',
     scAtOnce: IS_AR ? 'في الوقت نفسه' : 'At the same time',
     scTerm: (year, term) => IS_AR ? `الفصل ${term}، ${year}` : `Term ${term}, ${year}`,
@@ -247,22 +250,6 @@ const IS_AR = document.documentElement.lang === 'ar';
     remStudentNotFound: IS_AR ? 'تحقق من رقم الطالب وتأكد من وجوده في جدول الطلاب.' : 'Check the student ID and confirm the student exists in students table.',
     verifyScope: IS_AR ? 'تحقق من صلاحيات دورك واختر بيانات ضمن نطاقك.' : 'verify your role scope and choose in-scope data.',
     allowed: IS_AR ? 'المسموح' : 'Allowed',
-
-    // ── Command Palette ──
-    paletteHint: IS_AR ? 'أدخل رقم طالب للانتقال مباشرة لخطته' : 'Type a student ID to jump directly to their plan',
-    openPlan: IS_AR ? 'فتح الخطة' : 'Open plan',
-    directNav: IS_AR ? 'انتقال مباشر' : 'Direct navigation',
-    navToStudentPlan: IS_AR ? 'الانتقال لخطة الطالب' : 'Navigate to student plan',
-    noMatchesFound: IS_AR ? 'لم يتم العثور على نتائج' : 'No matches found',
-    openingPlan: (sid) => IS_AR ? `جارٍ فتح خطة الطالب ${sid}` : `Opening student plan for ${sid}`,
-
-    // ── Keyboard Help ──
-    kbShortcuts: IS_AR ? 'اختصارات لوحة المفاتيح' : 'Keyboard shortcuts',
-    kbOpenSearch: IS_AR ? 'فتح البحث السريع' : 'Open quick search',
-    kbCloseDialog: IS_AR ? 'إغلاق النافذة / لوحة البحث' : 'Close dialog / palette',
-    kbShowHelp: IS_AR ? 'عرض هذه المساعدة' : 'Show this help',
-    kbSortColumn: IS_AR ? 'ترتيب عمود الجدول' : 'Sort table column',
-    kbClickHeader: IS_AR ? 'اضغط على رأس العمود' : 'Click column header',
 
     // ── Strings the panels' scripts write after load ──
     /* Words from fixed vocabularies the server sends (recommendation mode,
@@ -1677,13 +1664,6 @@ const IS_AR = document.documentElement.lang === 'ar';
     });
   })();
 
-  function requestSidebarBadgeUpdate() {
-    if (typeof window.updateSidebarBadges === 'function') {
-      window.updateSidebarBadges();
-    }
-    document.dispatchEvent(new Event('dashboard:badges:update'));
-  }
-
   // ── Missing high priority ─────────────────────────────────────
   const hpFields = {
     year: 'hpYear', semester: 'hpSemester', section: 'hpSection', program: 'hpProgram', join_years: 'hpJoin',
@@ -1756,7 +1736,7 @@ const IS_AR = document.documentElement.lang === 'ar';
         <td role="cell" class="num hp-total" data-label="${T.hpTotal}">${one.missing_total}</td></tr>`)}`;
       hpPages();
       if (items.length) hpMost(items);
-      requestSidebarBadgeUpdate();
+      document.querySelectorAll('.sb-badge-hp').forEach((one) => { one.textContent = items.length || ''; });
     },
   });
 
@@ -2034,7 +2014,7 @@ const IS_AR = document.documentElement.lang === 'ar';
       const whom = studentSource === 'database' ? roster.words : safeHtml`<bdi dir="ltr">${studentsCsv || listFile}</bdi>`;
       const ok = await dlg.confirm({
         title: T.startScrapeTitle,
-        body: safeHtml`<p>${T.startScrapeBody}</p><dl class="facts sc-sure"><div><dt>${T.scStudents}</dt><dd>${whom}</dd></div><div><dt>${T.scTermName}</dt><dd>${termOf(readTerm)}</dd></div><div><dt>${T.scAtOnce}</dt><dd>${concurrency}</dd></div></dl>`,
+        body: safeHtml`<p>${T.startScrapeBody}</p><dl class="facts sc-sure"><div><dt>${T.students}</dt><dd>${whom}</dd></div><div><dt>${T.scTermName}</dt><dd>${termOf(readTerm)}</dd></div><div><dt>${T.scAtOnce}</dt><dd>${concurrency}</dd></div></dl>`,
         confirmText: T.startScraping, cancelText: T.cancel, waitForClose: true,
       });
       if (!ok) return;
@@ -2084,30 +2064,117 @@ const IS_AR = document.documentElement.lang === 'ar';
     });
   })();
 
-  /* ─────────────────────────────────────────────────────────────
-     KEYBOARD SHORTCUT HELP  (?  key)
-  ───────────────────────────────────────────────────────────── */
-  document.addEventListener('keydown', e => {
-    if (e.key !== '?' || e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
-    const existing = document.getElementById('kbd-help-overlay');
-    if (existing) { existing.remove(); return; }
+  // ── Go to a student or a page: Ctrl or ⌘ with K ───────────────
+  /* The pages are the links of the sidebar. A student is found by the number alone, and the last
+     five that were opened from here are offered first. */
+  (() => {
+    const palette = q('cmdPalette'), input = q('cmdInput'), list = q('cmdResults');
+    const panel = palette.querySelector('.sbp-panel'), empty = palette.querySelector('.sbp-empty'), count = palette.querySelector('[role="status"]');
+    const KEPT = 'cmd_recent_students';
+    let found = [], chosen = 0, from = null, behind = [];
+    document.body.append(palette); // the rest of the page sleeps while it is open
 
-    const overlay = document.createElement('div');
-    overlay.id = 'kbd-help-overlay';
-    overlay.className = 'kbd-help-backdrop';
-    overlay.innerHTML = `
-      <div class="kbd-help-box">
-        <h3>${T.kbShortcuts}</h3>
-        <div class="kbd-row"><span class="kbd-desc">${T.kbOpenSearch}</span><span class="kbd-key"><kbd>⌘</kbd><kbd>K</kbd></span></div>
-        <div class="kbd-row"><span class="kbd-desc">${T.kbCloseDialog}</span><span class="kbd-key"><kbd>Esc</kbd></span></div>
-        <div class="kbd-row"><span class="kbd-desc">${T.kbShowHelp}</span><span class="kbd-key"><kbd>?</kbd></span></div>
-        <div class="kbd-row"><span class="kbd-desc">${T.kbSortColumn}</span><span class="kbd-desc">${T.kbClickHeader}</span></div>
-      </div>`;
-    document.body.appendChild(overlay);
-    overlay.addEventListener('click', e => { if (e.target === overlay) overlay.remove(); });
-    document.addEventListener('keydown', function closeHelp(e) {
-      if (e.key === 'Escape' || e.key === '?') { overlay.remove(); document.removeEventListener('keydown', closeHelp); }
-    }, { once: false });
+    function recent() {
+      try { return JSON.parse(localStorage.getItem(KEPT)).map(String).slice(0, 5); } catch { return []; }
+    }
+    function keep(number) {
+      const numbers = [number, ...recent().filter((one) => one !== number)].slice(0, 5);
+      try { localStorage.setItem(KEPT, JSON.stringify(numbers)); } catch { /* this browser keeps nothing */ }
+    }
+    function marked(words, typed) {
+      const folded = foldSearch(words), at = typed && folded.length === words.length ? folded.indexOf(typed) : -1;
+      return at < 0 ? words : safeHtml`${words.slice(0, at)}<mark>${words.slice(at, at + typed.length)}</mark>${words.slice(at + typed.length)}`;
+    }
+
+    function search() {
+      const typed = foldSearch(input.value), number = typed.replace(/\s/g, '');
+      const kept = recent().filter((one) => one.includes(number)), isNew = number && !kept.length && /^\d+$/.test(number);
+      const students = (isNew ? [number] : kept).map((one) => ({ number: one }));
+      const pages = [...document.querySelectorAll('#appSidebar .nav-sec .nav-a[href]')].map((link) => ({
+        link, name: link.querySelector('.nav-t').textContent.trim(), group: link.closest('.nav-grp')?.querySelector('.nav-lbl-t')?.textContent.trim() || '',
+      }));
+      const named = pages.filter((one) => foldSearch(one.name).includes(typed));
+      // And the pages of a group that is called so.
+      const grouped = pages.filter((one) => !named.includes(one) && foldSearch(one.group).includes(typed));
+      found = [...students, ...named, ...grouped];
+      const option = (one, name, group) => safeHtml`<li class="sbp-opt" role="option" id="cmdOption-${found.indexOf(one)}"><span class="i" aria-hidden="true">${one.number ? uiIcon('user', 16) : ''}</span><span class="sbp-opt-t">${name}</span>${group ? safeHtml`<span class="sbp-opt-sec">${group}</span>` : ''}</li>`;
+      const group = (name, options) => (options.length ? safeHtml`<li class="sbp-group" role="presentation">${name}</li>${options}` : '');
+      list.innerHTML = safeHtml`${group(typed ? T.students : T.recentStudents, students.map((one) => option(one, marked(one.number, number))))}
+        ${group(T.pages, [...named, ...grouped].map((one) => option(one, marked(one.name, typed), one.group)))}`;
+      const options = list.querySelectorAll('.sbp-opt');
+      found.forEach((one, i) => { if (one.link) options[i].querySelector('.i').append(...one.link.querySelector('.i').cloneNode(true).childNodes); });
+      list.hidden = !found.length;
+      empty.hidden = found.length > 0;
+      count.textContent = T.goFound(found.length);
+      choose(0);
+    }
+    function choose(at) {
+      chosen = found.length ? (at + found.length) % found.length : 0;
+      list.querySelectorAll('.sbp-opt').forEach((one, i) => one.setAttribute('aria-selected', String(i === chosen)));
+      if (found.length) input.setAttribute('aria-activedescendant', `cmdOption-${chosen}`); else input.removeAttribute('aria-activedescendant');
+    }
+    /* The row, with the name of its group where it is the first. */
+    const show = () => {
+      const row = q(`cmdOption-${chosen}`), before = row?.previousElementSibling;
+      if (before?.matches('.sbp-group')) before.scrollIntoView({ block: 'nearest' });
+      row?.scrollIntoView({ block: 'nearest' });
+    };
+
+    function open() {
+      from = document.activeElement;
+      behind = [...document.body.children].filter((one) => one !== palette && !one.inert);
+      behind.forEach((one) => { one.inert = true; });
+      palette.hidden = false;
+      input.value = '';
+      search();
+      list.scrollTop = 0;
+      input.focus();
+    }
+    function close() {
+      palette.hidden = true;
+      behind.forEach((one) => { one.inert = false; });
+      from?.focus({ preventScroll: true });
+    }
+    function go(one) {
+      if (!one) return;
+      close();
+      if (one.link) { one.link.click(); return; }
+      keep(one.number);
+      q('studentIdInput').value = one.number;
+      activatePanel('student');
+      history.pushState(null, '', '#student');
+      q('sdForm').requestSubmit();
+    }
+
+    /* The key and not its letter: with an Arabic keyboard it gives another one. */
+    document.addEventListener('keydown', (e) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || (e.code !== 'KeyK' && e.key.toLowerCase() !== 'k')) return;
+      if (document.querySelector('dialog[open], .dlg-backdrop, #sbp:not([hidden])')) return;
+      e.preventDefault();
+      if (palette.hidden) open(); else close();
+    });
+    input.addEventListener('input', search);
+    palette.addEventListener('keydown', (e) => {
+      const to = { ArrowDown: chosen + 1, ArrowUp: chosen - 1, Home: 0, End: found.length - 1 }[e.key];
+      if (to !== undefined) { choose(to); show(); } else if (e.key === 'Enter') go(found[chosen]); else if (e.key === 'Escape') close(); else if (e.key !== 'Tab') return;
+      e.preventDefault();
+      e.stopPropagation();
+    });
+    // A press beside the field leaves the keyboard in it.
+    palette.addEventListener('pointerdown', (e) => {
+      if (e.target !== input) e.preventDefault();
+      if (!panel.contains(e.target)) close();
+    });
+    const pressed = (e) => [...list.querySelectorAll('.sbp-opt')].indexOf(e.target.closest('.sbp-opt'));
+    list.addEventListener('click', (e) => go(found[pressed(e)]));
+    list.addEventListener('pointermove', (e) => { if (pressed(e) >= 0 && pressed(e) !== chosen) choose(pressed(e)); });
+  })();
+
+  /* "?" says the keys. */
+  document.addEventListener('keydown', (e) => {
+    if (!['?', '؟'].includes(e.key) || e.target.closest('input, textarea, select, .sbp')) return;
+    const keys = q('dbKeys'), from = document.activeElement;
+    if (keys.open) UXControls.dialog.close(keys); else UXControls.dialog.open(keys, { returnFocus: () => from });
   });
 
   /* Wire up sortable tables (provided by shared-ux.js) */

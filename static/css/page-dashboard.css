@@ -68,6 +68,7 @@ button.row-in:hover > .row-code { color: var(--text-brand); text-decoration: und
 .db-codes > bdi { white-space: nowrap; }
 
 /* ── bars of the largest ── */
+.panel .bar-of:not(.sd-meter) { fill: var(--dot-none); }
 .db-bars { margin: 0; padding: 0; list-style: none; }
 .db-bars > li:not(.db-none) { display: flex; align-items: center; gap: 12px; min-height: 30px; }
 .db-bars .bar-of { flex: 1; min-inline-size: 0; }
@@ -370,7 +371,6 @@ thead .sd-mark::before { display: none !important; }
 #hpMost > li { padding-block: 3px; border-block-end: 1px solid var(--line-soft); }
 #hpMost > li > span { flex: 0 0 72px; min-inline-size: 0; line-height: 1.4; }
 #hpMost bdi { color: var(--t0); font-weight: 600; }
-#hpMost .bar-of { fill: var(--dot-none); }
 #hpMost small { display: block; color: var(--t3); font-size: var(--text-xs); }
 #hpMost > li:last-child { border: 0; }
 .pane-foot > .btn:only-child { flex: 1; }
@@ -527,7 +527,7 @@ thead .sd-mark::before { display: none !important; }
 .pq-h { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 6px; }
 .pq-h > h2 { margin: 0; color: var(--t0); font-size: var(--text-sm); font-weight: 600; }
 .pq-h > .num { color: var(--t2); font-variant-numeric: tabular-nums; }
-.pq-h > .bar-of { flex: 1 1 100%; block-size: 5px; fill: var(--dot-none); }
+.pq-h > .bar-of { flex: 1 1 100%; block-size: 5px; }
 .pq-course { display: flex; flex-direction: column; box-sizing: border-box; min-inline-size: 0; min-block-size: 112px; margin: 0; padding: 7px 8px 8px; border: 1px solid var(--line); border-radius: var(--radius-xs); background: var(--card); color: var(--t2); font: inherit; font-size: var(--text-xs); line-height: 1.35; text-align: start; cursor: pointer; }
 .pq-course.is-elective { border-style: dashed; border-color: var(--line-strong); background: var(--surface); }
 .pq-course:hover { border-color: var(--t4); }
@@ -765,7 +765,8 @@ thead .sd-mark::before { display: none !important; }
   .fb-search.fb-search { min-block-size: calc(var(--control-h) + 2px); }
   .panel > .filter-bar .fb-search > :is(input, select) { min-inline-size: 44px; }
   .panel :is(.db-head, .list-foot, .side-sec, .dx-two) .btn { min-block-size: 44px; }
-  .panel .ux-dialog-head .btn-icon { min-inline-size: 44px; min-block-size: 44px; }
+  :is(.panel, .db-keys) .ux-dialog-head .btn-icon { min-inline-size: 44px; min-block-size: 44px; }
+  #cmdResults .sbp-opt-t { white-space: normal; }
 
   /* The plans: the name of the page and the signs in one line, or under it the programme. */
   .page-header:has([data-for="prereq"]:not([hidden])) { flex-wrap: nowrap; padding-block: 4px; }
@@ -822,6 +823,13 @@ thead .sd-mark::before { display: none !important; }
   .sd-next .row-in > .row-end { grid-area: 1 / 3 / span 2; align-self: center; }
   .sd-tags > .pill { min-inline-size: 44px; min-block-size: 44px; justify-content: center; }
 }
+
+/* ── go to a student or a page; the keys ── */
+.sbp-group { padding: 8px 10px 4px; color: var(--t3); font-size: var(--text-xs); }
+.sbp-group:not(:first-child) { padding-block-start: 14px; }
+#cmdInput { align-self: stretch; }
+.db-keys { inline-size: min(400px, calc(100vw - 32px)); }
+.db-keys .row-name { white-space: normal; }
 
 /* On paper a panel is as long as what it holds, without the parts one only presses. */
 @media print {

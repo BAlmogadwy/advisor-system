@@ -315,19 +315,28 @@ def test_the_students_of_the_matrix_are_named_and_counted(staff, django_assert_n
 @pytest.mark.parametrize(
     ("language", "names"),
     [
-        ("en", ["Introduction to Computing", "Introduction to Bioinformatics"]),
-        ("ar", [*ARABIC.values()]),
+        ("en", ["Introduction to Computing", "Introduction to Bioinformatics", "Programming I"]),
+        ("ar", [*ARABIC.values(), "برمجة (1)"]),
     ],
 )
 def test_the_courses_of_a_cohort_are_called_as_the_reader_reads(staff, language, names):
     Student.objects.create(student_id=SID + 1, name="", program="CS", status="ACTIVE")
+    # Two courses have this code: the plan says which of them it is, and not a section of the other.
+    ProgrammeRequirement.objects.create(
+        program="CS", course_code="CS111", course_name="PROGRAMMING I", programme_term=1,
+        credit_hours=4, type="Mandatory",
+    )  # fmt: skip
+    other = section("CS111", "M1")
+    other.course_name = "أساسيات البرمجة"
+    other.save()
     said = asked(staff, "/report/summary/", language, year=1448, semester=1, mode="strict")
     rows = {row["course_code"]: row for row in said["top_recommended_courses"]}
-    assert [rows[code]["name"] for code in ("CS101", "CS468")] == names
+    assert [rows[code]["name"] for code in ("CS101", "CS468", "CS111")] == names
     # What the plan calls them stays, for the files and for whoever else reads the report.
-    assert [rows[code]["course_name"] for code in ("CS101", "CS468")] == [
+    assert [rows[code]["course_name"] for code in ("CS101", "CS468", "CS111")] == [
         "INTRODUCTION TO COMPUTING",
         "INTRODUCTION TO BIOINFORMATICS",
+        "PROGRAMMING I",
     ]
 
 
