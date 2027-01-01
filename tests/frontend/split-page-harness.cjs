@@ -7,15 +7,14 @@ const vm = require('node:vm');
 const { JSDOM } = require('jsdom');
 const { read, settle, inLanguage } = require('./student-groups-harness.cjs');
 const { run, option, LONG_KEY } = require('./repair-panel-harness.cjs');
-const { answerTo, started, ACTIONS, at, BLOCKED_RUN, BLOCKERS, BOARDS, BUDGET, CAPACITY, FULL, KEYS, keyOf, LABS, LECTURES, MOVES, NO_ANSWER, nothingAgainst, OLD_RUN, outcome, placed,
+const { answerTo, electives: listsOf, started, ACTIONS, at, BLOCKED_RUN, BLOCKERS, BOARDS, BUDGET, CAPACITY, FULL, KEYS, keyOf, LABS, LECTURES, MOVES, NO_ANSWER, nothingAgainst, OLD_RUN, outcome, placed,
   PLACEMENTS, plus, refusal, RESULT, ROOMS, SAME_RUN, SCENARIO, TIMES, WORSE_RUN } = require('./split-page-server.cjs');
 
 const SCRIPTS = ['shared-utils', 'ux-controls', 'dialog', 'timetable-access', 'timetable-request-failure', 'timetable-meeting-policy', 'timetable-slot-config',
   'timetable-section-teacher', 'timetable-programme-mark', 'timetable-said', 'timetable-hotspots', 'timetable-course-editor', 'timetable-departments', 'timetable-lane-groups', 'timetable-group-week',
-  'timetable-split-keys', 'timetable-own-time'];
+  'timetable-split-keys', 'timetable-own-time', 'timetable-electives'];
 const PAGE = 'static/js/page-timetable-workspace-split.js';
 const TEMPLATE = 'core/templates/core/timetable_workspace_split.html';
-const OWN_TIME = 'core/templates/core/partials/timetable_own_time.html';
 const STYLE = 'static/css/timetable-workspace-split.css';
 
 /* Where a text is, besides the text nodes. */
@@ -24,7 +23,7 @@ const TEXTS = ['title', 'placeholder', 'aria-label', 'data-slot-assist-title', '
 /* What stays in Latin letters: names a person or the catalogue wrote. */
 const NAMES = ['AI Draft 3', 'Old term', 'New draft', 'A copy', 'Dr. One', 'Dr. Two', 'PROGRAMMING I', 'DISCRETE STRUCTURES', 'CALCULUS II', 'ISLAMIC VALUES', 'ENGLISH LANGUAGE SKILLS II',
   'PRINCIPLES OF STATISTICS', 'AI PROGRAMMING', 'COMPUTER ORGANIZATION', 'DATABASE SYSTEMS', 'PROGRAM ELECTIVE COURSE I', 'Expert Systems', 'Information Retrieval',
-  'Selected Topics in Natural Language Processing and Speech'];
+  'Selected Topics in Natural Language Processing and Speech', 'Program Elective Course III', 'Program Elective Course I'];
 
 /* The exact repair of CS112 S1's Sunday class: one of each mark a time can have. */
 const mended = (n, day, start, exact, extra = {}) => {
@@ -53,7 +52,7 @@ function textsAmong(nodes) {
    timetable-classic-harness.cjs opens the classic page with it. */
 function begin(language, { template, url, globals, scripts }) {
   const arabic = language === 'ar';
-  const html = inLanguage(template.replace(/{% include "core\/partials\/timetable_own_time.html" %}/, () => read(OWN_TIME)), arabic).replace(/{% block (?:title|main_padding|content_width|content_fill|page_heading) %}[\s\S]*?{% endblock %}/g, '').replace(/<script[\s\S]*?<\/script>/g, '').replace(/{%[\s\S]*?%}/g, '').replace(/{{[\s\S]*?}}/g, '');
+  const html = inLanguage(template.replace(/{% include "(core\/partials\/timetable_(?:own_time|electives)\.html)" %}/g, (_all, part) => read(`core/templates/${part}`)), arabic).replace(/{% block (?:title|main_padding|content_width|content_fill|page_heading) %}[\s\S]*?{% endblock %}/g, '').replace(/<script[\s\S]*?<\/script>/g, '').replace(/{%[\s\S]*?%}/g, '').replace(/{{[\s\S]*?}}/g, '');
   const dom = new JSDOM(html, { runScripts: 'outside-only', url: `http://split.test${url}`, pretendToBeVisual: true });
   const w = dom.window, d = w.document;
   const h = { w, d, arabic, notices: [], told: [], asked: [], passed: new Map(), errors: [], sent: [], agrees: true, busy: 0, held: 0, ...started(),
@@ -172,6 +171,47 @@ const marked = h => [...h.d.querySelectorAll('.tws-pane .cell[data-slot-assist-k
 const close = async h => { h.w.closeModal(); await rest(h); };
 const cellOf = (h, day, start) => h.$(`.tws-pane .cell[data-day="${day}"][data-start="${start}"]`);
 const pointAtAll = (h, look, what) => { for (const cell of marked(h)) { point(h, cell); look(`${what} ${cell.dataset.day} ${cell.dataset.start}`); } };
+/* The window "Elective courses", which both workspace pages have. */
+async function electives(h, look, button) {
+  const type = async words => { const input = h.$('#electivesBoard input[type="search"]'); input.value = words; input.dispatchEvent(new h.w.Event('input', { bubbles: true })); await rest(h); };
+  const choose = async (selector, value) => { const one = h.$(selector); if (value) one.value = value; else one.checked = true; one.dispatchEvent(new h.w.Event('change', { bubbles: true })); await rest(h); };
+  const save = async (name, answer) => { h.on(/\/electives\/mapping\/set\/$/, answer); await h.click('#electivesSave'); look(name); };
+  const lists = h.answers.length;
+  await h.click(button);
+  look('the electives');
+  await h.click('[data-elective="AI1"] [data-elective-open]');
+  look('a course to add');
+  await type('zzz');
+  look('no such course');
+  await type('');
+  await h.click('[data-elective-add="AI411"]');
+  look('a course added');
+  await h.click('[data-elective="AI3"] [data-elective-open]');
+  look('no course fits');
+  await h.click('#electivesDialog .ux-dialog-foot [data-dialog-close]');
+  look('leave?');
+  await h.click('#electivesStay');
+  for (const [name, answer] of [['refused', refusal('Your roles do not include this.', 403)], ['changed by somebody else', { httpError: 409, ok: false, code: 'LIST_CHANGED', error: 'Somebody else has changed this list meanwhile.' }],
+    ['the plan is another one', { httpError: 400, ok: false, code: 'INVALID_MAPPING', error: 'AI1 -> AI411: course not found in catalogue' }], ['not valid', { httpError: 400, ok: false, code: 'DUPLICATE', error: 'duplicate normalized mapping' }], ['no answer', NO_ANSWER]]) await save(`the electives, ${name}`, answer);
+  await choose('input[name="electivesSide"][value="F"]');
+  look('the electives of the women');
+  await h.click('[data-elective-copy]');
+  look('copied');
+  await choose('#electivesProgramme', 'AI2');
+  look('the electives of a later version');
+  await choose('input[name="electivesSide"][value="F"]');
+  look('to be viewed only');
+  await save('the electives, saved', { ok: true, version: 'm2' });
+  const misfit = { code: 'AI1', name: 'PROGRAM ELECTIVE COURSE I', level: 9, credit_hours: 3, fits: [] };
+  for (const [name, answer] of [['fit no more', { ...listsOf('AI'), slots: [misfit] }], ['of a later version fit no more', { ...listsOf('AI2'), slots: [misfit] }], ['stand for an elective that is gone', { ...listsOf('AI'), slots: [] }],
+    ['cannot be read', NO_ANSWER], ['no plan has', { httpError: 400, ok: false, code: 'BAD_PROGRAMME', error: 'programme is required' }]]) {
+    h.on(/\/electives\/mapping\/\?/, answer);
+    await h.click(button);
+    look(`electives that ${name}`);
+    await h.click('#electivesDialog [data-dialog-close]');
+  }
+  h.answers.splice(0, h.answers.length - lists);
+}
 const BOARD_SCREENS = {
   async boards(h, look) {
     for (const view of ['groups', 'programme', 'section']) { await h.click(`#twsGroupByToggle [data-group-by="${view}"]`); look(`by ${view}`); }
@@ -894,33 +934,7 @@ const PANEL_SCREENS = {
     await rest(h);
     look('the columns, saved');
 
-    const catalogue = /\/electives\/catalogue\//, mapping = /\/electives\/mapping\/\?/, places = /\/electives\/placeholders\//;
-    await window('twsElectives', 'the electives');
-    const list = h.$('#twsElecList');
-    const load = async name => { await h.w.loadElectivesInto(list); look(name); };
-    field(h, 'twsElecProg', '');
-    await load('the electives of no programme');
-    await save('the electives of no programme, saved');
-    field(h, 'twsElecProg', 'AI');
-    await save('the electives, not loaded');
-    await load('the electives, loaded');
-    h.on(/\/mapping\/set\/$/, { ok: false });
-    await save('the electives, not saved');
-    h.on(/\/mapping\/set\/$/, { ok: false, error: 'duplicate normalized mapping' });
-    await save('the electives, why not');
-    h.on(/\/mapping\/set\/$/, { ok: true, total: 2 });
-    await save('the electives, saved');
-    await window('twsElectives', 'the electives again');
-    const lists = h.answers.length;
-    for (const [name, address, answer] of [['cannot be read', catalogue, NO_ANSWER], ['a saved one that cannot be shown', mapping, { items: [{ placeholder_code: 'AI9', course_code: 'AI411', elective_id: 9 }] }],
-      ['no list', catalogue, { items: [] }], ['no place', places, { items: [] }]]) {
-      h.on(address, answer);
-      if (/no /.test(name)) h.on(mapping, { items: [] });
-      await h.w.loadElectivesInto(h.$('#twsElecList'));
-      look(`the electives, ${name}`);
-      h.answers.splice(0, h.answers.length - lists);
-    }
-    await close(h);
+    await electives(h, look, '#twsElectives');
 
     const copy = { ...SCENARIO, id: 6, name: 'A copy' };
     h.on(/\/copy\/$/, { ok: true, scenario: copy, boards: [{ id: 62 }] });
@@ -956,7 +970,7 @@ const PANEL_SCREENS = {
     await generate('generated, built at once', { ...build, build_job_id: null, build_summary: { placed: 3 } }, 'classic');
   },
   async windows(h, look) {
-    for (const [id, name] of [['twsGenerate', 'generate'], ['twsNewScenario', 'empty timetable'], ['twsNewBoard', 'new board'], ['twsSlots', 'time slots'], ['twsElectives', 'electives'], ['twsCopyScenario', 'copy']]) {
+    for (const [id, name] of [['twsGenerate', 'generate'], ['twsNewScenario', 'empty timetable'], ['twsNewBoard', 'new board'], ['twsSlots', 'time slots'], ['twsCopyScenario', 'copy']]) {
       await h.click(`#${id}`);
       look(name);
       if (id === 'twsGenerate') {
@@ -978,14 +992,6 @@ const PANEL_SCREENS = {
         h.on(/\/boards\/create\/$/, refusal("Board 'Term 2' already exists in this scenario"));
         await h.window('primary');
         look('new board, refused');
-      }
-      if (id === 'twsElectives') {
-        field(h, 'twsElecProg', 'AI');
-        await h.w.loadElectivesInto(h.$('#twsElecList'));
-        look('electives of a programme');
-        h.on(/\/mapping\/set\/$/, refusal('AI1 -> AI411: course not found in catalogue; duplicate normalized mapping', 400));
-        await h.window('primary');
-        look('electives, refused');
       }
       if (id === 'twsCopyScenario') {
         h.on(/\/copy\/$/, refusal('A scenario with this name already exists for this year and term.'));
@@ -1027,7 +1033,7 @@ function shown(h) {
 /* Codes: courses, departments and programmes; sections, groups, panes and lab periods;
    risk letters; rooms; an option of a run. */
 const CODE = new RegExp(`^(?:${[...Object.keys(KEYS), ...Object.values(KEYS), 'AI2E', 'AI371', 'AI411', 'AI463', 'AI487', 'CS3\\d\\d', 'PROGRAM_ELECTIVE_COURSE_II', ...LONG_KEY.split('::'),
-  'CS', 'ENG', 'GS', 'MATH', 'STAT', 'AI2?', 'DS2?', 'COE', 'S[123]', 'M1?', 'G\\d', 'P\\d', 'L\\d', '[ABCD]', 'D10', ...ROOMS.map(one => one.room_code), 'cand_00\\d'].join('|')})$`);
+  'CS', 'ENG', 'GS', 'MATH', 'STAT', 'AI[23]?', 'DS2?', 'COE', 'S[123]', 'M1?', 'F', 'G\\d', 'P\\d', 'L\\d', '[ABCD]', 'D10', ...ROOMS.map(one => one.room_code), 'cand_00\\d'].join('|')})$`);
 /* Keys of the keyboard and the names of the solvers; and in a place of their own the name a
    column was saved under. */
 const NAMED = /\(Ctrl\+(?:Shift\+)?Z\)|\[Tab\]|\bCP-SAT\b|\bLNS\b/g;
@@ -1103,4 +1109,4 @@ async function inArabic(group, sources) {
   return { faults: [...errors.map(error => String(error?.stack || error)), ...lines].slice(0, 40), sent };
 }
 
-module.exports = { begin, leftToRight, rest, until, open, walk, shown, english, miscounted, inArabic, BOARD_SCREENS, PANEL_SCREENS, SCREENS };
+module.exports = { electives, begin, leftToRight, rest, until, open, walk, shown, english, miscounted, inArabic, BOARD_SCREENS, PANEL_SCREENS, SCREENS };

@@ -704,6 +704,20 @@ test('the panel shows the elective a slot resolves to, under the slot', async t 
   assert.equal(ui.row('AI491').style.display, 'none');
 });
 
+test('the courses are those of the chosen section: men and women can have other electives', async t => {
+  const ui = await page(t);
+  const asked = () => ui.requests.filter(r => r.method === 'GET').map(r => new URL(r.url, 'http://planning.test').searchParams.get('section'));
+  assert.deepEqual(asked(), ['M'], 'once, when the list is opened');
+  await ui.type('AI491', '6');
+  ui.$('spSectionF').click();
+  await settle();
+  assert.deepEqual(asked(), ['M', 'F']);
+  assert.equal(ui.input('AI491').value, '6', 'what was typed stays');
+
+  const none = await page(t, { section: null });
+  assert.equal(new URL(none.requests[0].url, 'http://planning.test').searchParams.get('section'), '');
+});
+
 test('a resolved elective names its slot and where its limit comes from', async t => {
   const data = generated([planRow('AI463', {
     num_sections: 3, total_students: 70, max_per_section: 30, limit_source: 'slot', slots: ['AI1'], is_external: true,

@@ -7,6 +7,7 @@ from typing import Any
 
 from core.services.elective_validation import (
     ElectiveSelection,
+    asked_before,
     list_version,
     option_problems,
     pairs_in,
@@ -31,6 +32,7 @@ def lists_to_edit(program: Any, year: Any, term: Any) -> dict[str, Any]:
     slots = [
         {
             "code": code,
+            "name": slot["course_name"],
             "level": slot["programme_term"],
             "credit_hours": slot["credit_hours"],
             "fits": [
@@ -58,7 +60,7 @@ def lists_to_edit(program: Any, year: Any, term: Any) -> dict[str, Any]:
         "base": base,
         "slots": sorted(slots, key=lambda slot: (slot["level"] or 0, slot["code"])),
         "courses": {
-            code: {"name": option["course_name"], "asks": option["prerequisites_csv"]}
+            code: {"name": option["course_name"], "asks": asked_before(option["prerequisites_csv"])}
             for code, option in courses.items()
         },
         "lists": lists,

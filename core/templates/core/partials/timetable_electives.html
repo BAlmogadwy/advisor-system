@@ -1,0 +1,43 @@
+{% comment %}
+  "Elective courses": the courses each elective of a programme offers in one term, with a
+  list for the men and one for the women (core/services/elective_lists.py). One window for
+  the timetable workspace and its split view; static/js/timetable-electives.js fills it in,
+  and static/css/timetable-electives.css is its own style.
+{% endcomment %}
+<dialog id="electivesDialog" class="ux-dialog ux-dialog-scroll el-dialog" aria-labelledby="electivesTitle">
+  <form method="dialog" id="electivesForm" novalidate>
+    <div class="ux-dialog-head">
+      <h2 class="ux-dialog-title" id="electivesTitle"></h2>
+      <button type="button" class="btn btn-sm btn-neutral btn-icon" data-dialog-close aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق{% else %}Close{% endif %}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+    <div class="ux-field-row fb-fit el-which" data-electives-work>
+      <div class="fb-search fb-sm">
+        <label class="fb-lbl" for="electivesProgramme">{% if LANGUAGE_CODE == 'ar' %}البرنامج{% else %}Programme{% endif %}</label>
+        <select id="electivesProgramme"></select>
+      </div>
+      <div class="ux-seg" role="radiogroup" aria-label="{% if LANGUAGE_CODE == 'ar' %}الشعبة{% else %}Section{% endif %}">
+        <label class="ux-seg-item"><input type="radio" name="electivesSide" value="M">{% if LANGUAGE_CODE == 'ar' %}طلاب (M){% else %}Male (M){% endif %}</label>
+        <label class="ux-seg-item"><input type="radio" name="electivesSide" value="F">{% if LANGUAGE_CODE == 'ar' %}طالبات (F){% else %}Female (F){% endif %}</label>
+      </div>
+    </div>
+    <div class="ux-dialog-body" tabindex="-1" data-electives-work>
+      <p class="ux-choice-status el-state" id="electivesState" role="status"></p>
+      <div class="el-board" id="electivesBoard"></div>
+    </div>
+    <p class="el-alert" id="electivesAlert" role="alert" hidden></p>
+    {# What a press did, said as it happens. #}
+    <p class="visually-hidden" id="electivesStatus" role="status"></p>
+    <div class="el-ask" id="electivesAsk" role="alertdialog" aria-labelledby="electivesAskText" hidden>
+      <p id="electivesAskText">{% if LANGUAGE_CODE == 'ar' %}لم تُحفظ تغييراتك.{% else %}Your changes are not saved.{% endif %}</p>
+      <button type="button" class="btn btn-sm btn-neutral" id="electivesLeave">{% if LANGUAGE_CODE == 'ar' %}خروج دون حفظ{% else %}Leave without saving{% endif %}</button>
+      <button type="button" class="btn btn-sm btn-neutral" id="electivesStay">{% if LANGUAGE_CODE == 'ar' %}متابعة التعديل{% else %}Keep editing{% endif %}</button>
+    </div>
+    <div class="ux-dialog-foot">
+      <p class="ux-dialog-foot-note" id="electivesNote" role="status"></p>
+      <button type="button" class="btn btn-sm btn-neutral" data-dialog-close>{% if LANGUAGE_CODE == 'ar' %}إلغاء{% else %}Cancel{% endif %}</button>
+      <button type="submit" class="btn btn-sm btn-primary" id="electivesSave" aria-describedby="electivesNote" disabled>{% if LANGUAGE_CODE == 'ar' %}حفظ{% else %}Save{% endif %}</button>
+    </div>
+  </form>
+</dialog>

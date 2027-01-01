@@ -78,10 +78,13 @@ def catalogue_electives(program: str, codes: Collection[str]) -> dict[str, Elect
     return {code: entry for owner in reversed(variants) for code, entry in owned[owner].items()}
 
 
-def prerequisites_of(elective: ElectiveCourse) -> list[str]:
+def asked_before(prerequisites_csv: str | None) -> list[str]:
     """What the catalogue asks before an elective: courses, or a number of hours."""
-    parts = str(elective.prerequisites_csv or "").split(",")
-    return [code for part in parts if (code := normalize_code(part))]
+    return [code for part in (prerequisites_csv or "").split(",") if (code := normalize_code(part))]
+
+
+def prerequisites_of(elective: ElectiveCourse) -> list[str]:
+    return asked_before(elective.prerequisites_csv)
 
 
 def validate_scope(year: Any, term: Any, program: Any) -> tuple[str, int, str]:
@@ -157,7 +160,13 @@ class ElectiveSelection:
         self.variants = programme_variants(self.program)
         self.requirements: dict[str, list[dict]] = defaultdict(list)
         for row in ProgrammeRequirement.objects.values(
-            "id", "program", "course_code", "type", "credit_hours", "programme_term"
+            "id",
+            "program",
+            "course_code",
+            "course_name",
+            "type",
+            "credit_hours",
+            "programme_term",
         ):
             if normalize_code(row["program"]) == self.program:
                 self.requirements[normalize_code(row["course_code"])].append(row)

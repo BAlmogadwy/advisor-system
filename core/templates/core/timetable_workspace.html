@@ -13,6 +13,7 @@
   <link href="{% static 'css/timetable-workspace.css' %}?v=41" rel="stylesheet">
   <link href="{% static 'css/timetable-meeting-policy.css' %}?v=4" rel="stylesheet">
   <link href="{% static 'css/timetable-own-time.css' %}?v=1" rel="stylesheet">
+  <link href="{% static 'css/timetable-electives.css' %}?v=1" rel="stylesheet">
   <link href="{% static 'css/timetable-generate-times.css' %}?v=2" rel="stylesheet">
 {% endblock %}
 
@@ -78,8 +79,8 @@
           <span class="ux-menu-desc" id="twBlockModeDesc">{% if LANGUAGE_CODE == 'ar' %}خانات يتركها المخطِّط فارغة{% else %}Cells the planner leaves free{% endif %}</span>
         </button>
         <button type="button" role="menuitem" tabindex="-1" class="ux-menu-item" id="twMapElectives">
-          <span class="ux-menu-title">{% if LANGUAGE_CODE == 'ar' %}ربط المقررات الاختيارية…{% else %}Elective mapping…{% endif %}</span>
-          <span class="ux-menu-desc">{% if LANGUAGE_CODE == 'ar' %}أي مقرر يحقق كل خانة اختيارية في هذا الفصل{% else %}Which course fills each elective slot this term{% endif %}</span>
+          <span class="ux-menu-title">{% if LANGUAGE_CODE == 'ar' %}المقررات الاختيارية…{% else %}Elective courses…{% endif %}</span>
+          <span class="ux-menu-desc">{% if LANGUAGE_CODE == 'ar' %}مقررات كل مقرر اختياري في هذا الفصل، للطلاب وللطالبات{% else %}What each elective offers this term, to men and to women{% endif %}</span>
         </button>
       </div>
     </div>
@@ -348,9 +349,8 @@ Issues tab, sections to place on the list's count, publish blockers on the Publi
             <input id="twGenTerm" type="text" inputmode="numeric" pattern="[0-9]*" class="fb-w-3ch" value="{{ default_term }}">
           </div>
           <div class="ux-seg gen-section" role="radiogroup" aria-label="{% if LANGUAGE_CODE == 'ar' %}الشعبة{% else %}Section{% endif %}">
-            <label class="ux-seg-item"><input type="radio" name="twGenSection" value="M">{% if LANGUAGE_CODE == 'ar' %}طلاب (M){% else %}Male (M){% endif %}</label>
+            <label class="ux-seg-item"><input type="radio" name="twGenSection" value="M" checked>{% if LANGUAGE_CODE == 'ar' %}طلاب (M){% else %}Male (M){% endif %}</label>
             <label class="ux-seg-item"><input type="radio" name="twGenSection" value="F">{% if LANGUAGE_CODE == 'ar' %}طالبات (F){% else %}Female (F){% endif %}</label>
-            <label class="ux-seg-item"><input type="radio" name="twGenSection" value="" checked>{% if LANGUAGE_CODE == 'ar' %}الاثنان{% else %}Both{% endif %}</label>
           </div>
         </div>
         <fieldset class="ux-field">
@@ -653,6 +653,7 @@ Issues tab, sections to place on the list's count, publish blockers on the Publi
 
 {% include "core/partials/timetable_own_time.html" %}
 {% include "core/partials/timetable_teacher_change.html" %}
+{% include "core/partials/timetable_electives.html" %}
 {% include "core/partials/pr8_async_job_card.html" %}
 
 {% endblock %}
@@ -681,7 +682,8 @@ Issues tab, sections to place on the list's count, publish blockers on the Publi
 <script src="{% static 'js/timetable-group-week.js' %}?v=3"></script>
 <script src="{% static 'js/timetable-own-time.js' %}?v=1"></script>
 <script src="{% static 'js/timetable-teacher-change.js' %}?v=1"></script>
+<script src="{% static 'js/timetable-electives.js' %}?v=1"></script>
 <script src="{% static 'js/timetable-generate-times.js' %}?v=1"></script>
-<script src="{% static 'js/page-timetable-workspace.js' %}?v=105"></script>
+<script src="{% static 'js/page-timetable-workspace.js' %}?v=106"></script>
 <script src="{% static 'js/timetable-workspace-panes.js' %}?v=2"></script>
 {% endblock %}

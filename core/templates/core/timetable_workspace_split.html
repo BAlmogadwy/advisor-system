@@ -7,9 +7,10 @@
 {% block main_padding %}p-0{% endblock %}
 
 {% block extra_css %}
-<link href="{% static 'css/timetable-workspace-split.css' %}?v=26" rel="stylesheet">
+<link href="{% static 'css/timetable-workspace-split.css' %}?v=27" rel="stylesheet">
 <link href="{% static 'css/timetable-meeting-policy.css' %}?v=4" rel="stylesheet">
 <link href="{% static 'css/timetable-own-time.css' %}?v=1" rel="stylesheet">
+<link href="{% static 'css/timetable-electives.css' %}?v=1" rel="stylesheet">
 {% endblock %}
 
 {% block page_heading %}{% endblock %}
@@ -109,7 +110,7 @@
               <button class="tws-btn" id="twsUndo" type="button" disabled aria-label="{% if LANGUAGE_CODE == 'ar' %}تراجع{% else %}Undo{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}تراجع{% else %}Undo{% endif %} (Ctrl+Z)">↶ {% if LANGUAGE_CODE == 'ar' %}تراجع{% else %}Undo{% endif %}</button>
               <button class="tws-btn" id="twsRedo" type="button" disabled aria-label="{% if LANGUAGE_CODE == 'ar' %}إعادة{% else %}Redo{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}إعادة{% else %}Redo{% endif %} (Ctrl+Shift+Z)">↷ {% if LANGUAGE_CODE == 'ar' %}إعادة{% else %}Redo{% endif %}</button>
               <button class="tws-btn" id="twsSlots" type="button" disabled aria-label="{% if LANGUAGE_CODE == 'ar' %}تعديل الفترات{% else %}Edit time slots{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}تعديل الفترات{% else %}Edit time slots{% endif %}">⏰ {% if LANGUAGE_CODE == 'ar' %}الفترات{% else %}Slots{% endif %}</button>
-              <button class="tws-btn" id="twsElectives" type="button" disabled aria-label="{% if LANGUAGE_CODE == 'ar' %}ربط الاختيارية{% else %}Map electives{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}ربط الاختيارية{% else %}Map electives{% endif %}">📚 {% if LANGUAGE_CODE == 'ar' %}اختيارية{% else %}Electives{% endif %}</button>
+              <button class="tws-btn" id="twsElectives" type="button" disabled aria-label="{% if LANGUAGE_CODE == 'ar' %}المقررات الاختيارية{% else %}Elective courses{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}مقررات كل مقرر اختياري في هذا الفصل، للطلاب وللطالبات{% else %}What each elective offers this term, to men and to women{% endif %}">📚 {% if LANGUAGE_CODE == 'ar' %}اختيارية{% else %}Electives{% endif %}</button>
               <span class="tws-split-action" style="position:relative">
                 <button class="tws-btn" id="twsOptimise" type="button" disabled style="border-start-end-radius:0;border-end-end-radius:0;border-inline-end:0" aria-label="{% if LANGUAGE_CODE == 'ar' %}تحسين الحالي{% else %}Optimise current{% endif %}">
                   {% if LANGUAGE_CODE == 'ar' %}تحسين{% else %}Optimise{% endif %}
@@ -397,6 +398,7 @@
   <div class="footer" id="twsModalFooter"></div>
 </div>
 {% include "core/partials/timetable_own_time.html" %}
+{% include "core/partials/timetable_electives.html" %}
 {% endblock %}
 
 {% block extra_js %}
@@ -425,5 +427,6 @@
 <script src="{% static 'js/timetable-group-week.js' %}?v=3"></script>
 <script src="{% static 'js/timetable-split-keys.js' %}?v=5"></script>
 <script src="{% static 'js/timetable-own-time.js' %}?v=1"></script>
-<script src="{% static 'js/page-timetable-workspace-split.js' %}?v=182"></script>
+<script src="{% static 'js/timetable-electives.js' %}?v=1"></script>
+<script src="{% static 'js/page-timetable-workspace-split.js' %}?v=183"></script>
 {% endblock %}
