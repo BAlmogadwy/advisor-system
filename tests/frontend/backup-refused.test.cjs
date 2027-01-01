@@ -134,7 +134,7 @@ test('the section import: the refusal says why, and the preview stays for anothe
   const ui = await importFile(t, REFUSED);
   assert.ok(ui.dialogs[0].includes(say('so nothing is merged without a fresh backup.', 'لذلك لا يُدمج شيء دون نسخة احتياطية حديثة.')));
   assert.equal(ui.$('status').textContent, WHY);
-  assert.ok(ui.$('status').classList.contains('alert-danger'));
+  assert.equal(ui.$('statusNote').dataset.tone, 'critical');
   assert.equal(ui.$('insertBtn').disabled, false);
 });
 

@@ -2043,17 +2043,11 @@ html[dir="rtl"] #ux-loading-bar { transform-origin: 100% 50%; }
 }
 
 /* ── A button at work: a turning ring before its words ── */
-.ux-loading {
-  position: relative !important;
-  padding-inline-start: 32px !important;
-}
+.ux-loading { pointer-events: none; }
 .ux-loading::before {
   content: '';
-  position: absolute;
-  inset-inline-start: 11px;
-  top: 50%;
+  flex: none; display: inline-block; box-sizing: border-box;
   width: 13px; height: 13px;
-  margin-top: -7px;
   border: 2px solid color-mix(in srgb, currentColor 25%, transparent);
   border-top-color: currentColor;
   border-radius: var(--radius-full);
@@ -3628,7 +3622,6 @@ html[dir="rtl"] .fb-search select { background-position: left center; }
 .pf-card-title,
 .ap-drawer-section-title,
 .et-panel > h6,
-.si-panel > h6,
 .cpanel > h6 {
   display: flex; align-items: center; gap: 6px;
   margin: 0 0 8px;
@@ -4303,8 +4296,7 @@ textarea:focus-visible {
    A section is the page itself, opened by a hairline; never a box on it.
    ============================================================ */
 .et-panel,
-.sp-panel,
-.si-panel { margin: 0; padding: 14px 0 18px; border-top: 1px solid var(--line); }
+.sp-panel { margin: 0; padding: 14px 0 18px; border-top: 1px solid var(--line); }
 
 /* A figure under its name, and two of them beside each other. What the number is of stands
    after it in quiet words: "3.42 of 5". */
@@ -5968,11 +5960,6 @@ html[data-theme="dark"] .plb-req[aria-pressed="true"] { background: rgba(46,201,
   .student-ctx-sidebar {
   width: 100%; margin-top: 1rem; }
 }
-
-/* ── Issue #15: Export button loading state ── */
-.ux-loading { pointer-events: none; opacity: 0.7; position: relative; }
-.ux-loading::after { content: ''; position: absolute; top: 50%; right: 10px; width: 14px; height: 14px; border: 2px solid rgba(255,255,255,0.3); border-top-color: #fff; border-radius: 50%; animation: ux-spin 0.6s linear infinite; margin-top: -7px; }
-@keyframes ux-spin { to { transform: rotate(360deg); } }
 
 /* ── Issue #20: Batch progress indicator ── */
 .batch-progress { height: 4px; background: var(--teal-dim); border-radius: 2px; margin-bottom: 1rem; overflow: hidden; }

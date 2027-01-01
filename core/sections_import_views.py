@@ -147,8 +147,8 @@ def sections_import_page(request: HttpRequest) -> HttpResponse:
     _cleanup_expired_preview_tokens()
     context = get_sidebar_context(request)
     context["section_program_options"] = _available_program_codes()
-    context["file_terms"] = [str(one) for one in real_sections.open_terms()]
-    context["file_term"] = str(real_sections.planned())
+    context["file_terms"] = real_sections.open_terms()
+    context["file_term"] = real_sections.planned()
     return render(request, "core/sections_import.html", context)
 
 
