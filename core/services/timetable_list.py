@@ -61,9 +61,9 @@ def _figures() -> dict[int, Row]:
     ):
         one = held[budget["scenario"]]
         placed = used.get((budget["scenario"], budget["course_key"] or budget["course_code"]), 0)
-        one["required"] = one.get("required", one.get("placed", 0)) + max(
-            0, budget["planned_sections"] - placed
-        )
+        if "required" not in one:
+            one["required"] = one.get("placed", 0)
+        one["required"] += max(0, budget["planned_sections"] - placed)
     online = OnlineCourseLookup()
     for roomless in (
         classes.annotate(at=Upper(Trim("room")))
