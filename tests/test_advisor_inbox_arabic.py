@@ -1,10 +1,9 @@
-"""The adviser inbox in Arabic, and the same inbox unchanged in English.
+"""The escalated cases in Arabic, and the same pages in English.
 
 The labels come from one closed vocabulary (`advisor_inbox_copy`): every code
-the models can store has an English entry equal to the model's own label, so
-the English pages read as they always did, and an Arabic entry, so no model
-label leaks into an Arabic page. A code added to the models without a copy
-entry fails here.
+the models can store has an English entry, the model's own label with "advisor"
+as the site spells it, and an Arabic entry, so no model label leaks into an
+Arabic page. A code added to the models without a copy entry fails here.
 """
 
 from __future__ import annotations
@@ -36,19 +35,31 @@ STUDENT = 9502001
 #: Page words that must not survive into the Arabic pages.
 INBOX_ENGLISH = (
     "Escalated cases",
-    "Questions the virtual adviser could not safely resolve",
-    "Assigned to me",
+    "Questions the virtual advisor could not safely resolve",
+    ">Mine<",
+    ">Filters<",
+    ">Why<",
+    ">Programme<",
+    ">Any<",
+    ">Apply<",
+    ">Reference<",
+    ">Question<",
+    ">With<",
+    "The chosen case",
     "No cases match these filters.",
     "No case has been escalated to you yet.",
     "Clear the filters",
-    ">Filter<",
-    ">Any<",
 )
 CASE_ENGLISH = (
+    "Back to the cases",
+    ">With: <",
+    "Nobody yet",
+    "Assign to me",
+    "Mark ",
+    "It cannot be opened again",
     "Student question",
     "Their note",
-    "submitted ",
-    "Virtual adviser response",
+    "The virtual advisor’s answer",
     "Sources shown with that answer",
     "Why it was escalated",
     "Sent to a person because",
@@ -56,17 +67,15 @@ CASE_ENGLISH = (
     "What limited it",
     "Recorded as missing",
     "Generated summary",
-    "Adviser action",
-    "Assign to me",
-    "Mark ",
     "Internal note",
     "the student never sees this",
     "Add note",
     "Reply to the student",
     "shown in their conversation",
     "Save reply",
-    "History",
-    "edition ",
+    ">History<",
+    "edition <bdi>",
+    "page <bdi>",
 )
 
 
@@ -107,7 +116,10 @@ def _case(*, status: str = AdvisorEscalation.Status.OPEN) -> AdvisorEscalation:
             "question": "سؤال",
             "assistant_answer": "جواب",
             "final_disposition": FinalDisposition.ABSTAIN,
-            "reason_codes": [ReasonCode.PROHIBITED_FOR_DECISION],
+            "reason_codes": [
+                ReasonCode.PROHIBITED_FOR_DECISION,
+                ReasonCode.STUDENT_DATA_MISSING,
+            ],
             "citations": [
                 {
                     "document_title": "الدليل",
@@ -152,9 +164,22 @@ def test_every_code_has_both_languages_and_english_is_the_model_label(table, cho
     assert set(table) == {value for value, _label in choices}
     for value, label in choices:
         english, arabic = table[value]
-        assert english == label, value
+        assert english == label.replace("adviser", "advisor"), value
         assert arabic.strip(), value
         assert not any("a" <= ch.lower() <= "z" for ch in arabic), (value, arabic)
+
+
+def test_every_reason_has_few_words_for_the_list_and_no_two_are_alike():
+    """One line under the state of a case, and a choice in the filter: the whole sentence
+    stands on the case."""
+    assert set(copy.REASON_SHORT) == set(copy.REASON)
+    for place, latin in ((0, True), (1, False)):
+        said = [pair[place] for pair in copy.REASON_SHORT.values()]
+        assert len(set(said)) == len(said)
+        for words in said:
+            assert 0 < len(words) <= 32, words
+            assert any("a" <= ch.lower() <= "z" for ch in words) is latin, words
+    assert copy.reason_short("", "en") == "" and copy.reason_short("NEW", "ar") == "NEW"
 
 
 def test_every_limit_of_an_answer_has_both_languages():
@@ -193,9 +218,8 @@ def test_the_arabic_inbox_shows_arabic_labels(client):
     for value, _label in AdvisorEscalation.Status.choices:
         assert copy.status_label(value, "ar") in page
     for value, _label in AdvisorEscalation.Reason.choices:
-        assert copy.reason_label(value, "ar") in page
-    for _value, label in AdvisorEscalation.Reason.choices:
-        assert label not in page
+        assert copy.reason_short(value, "ar") in page
+        assert copy.reason_short(value, "en") not in page
     for english in INBOX_ENGLISH:
         assert english not in page, english
 
@@ -209,7 +233,9 @@ def test_the_arabic_empty_inbox_says_so_in_arabic(client):
     # Filters that leave nothing: said so, with a way to clear them.
     filtered = arabic.get(reverse("advisor_inbox"), {"status": "CLOSED"}).content.decode()
     assert "لا توجد حالات تطابق عوامل التصفية هذه." in filtered
-    assert f'<a href="{reverse("advisor_inbox")}">مسح عوامل التصفية</a>' in filtered
+    assert re.search(
+        f'<a class="[^"]*" href="{reverse("advisor_inbox")}">مسح عوامل التصفية</a>', filtered
+    )
     for english in INBOX_ENGLISH:
         assert english not in page and english not in filtered, english
 
@@ -244,7 +270,7 @@ def test_no_code_is_printed_where_a_word_belongs(client, language):
     case.status = AdvisorEscalation.Status.ASSIGNED
     case.save()
     page = _client(client, language).get(reverse("advisor_inbox_case", args=[case.reference]))
-    shown = re.sub(r"<[^>]+>", " ", page.content.decode().split('class="ai-case"', 1)[1])
+    shown = re.sub(r"<[^>]+>", " ", page.content.decode().split('id="ai-actions"', 1)[1])
     for code in ReasonCode.ALL:
         assert code not in shown, code
         assert copy.limit_label(code, language) in shown, code
@@ -297,17 +323,19 @@ def test_an_arabic_illegal_move_names_both_states_in_arabic(client):
     assert response.json()["error"] == "لا يمكن تغيير الحالة من «مغلقة» إلى «مفتوحة»."
 
 
-# ── the pages in English, unchanged ──────────────────────────────
+# ── the pages in English ─────────────────────────────────────────
 
 
-def test_the_english_inbox_is_unchanged(client):
+def test_the_english_inbox_shows_english_labels(client):
     _case()
     english_client = _client(client, "en")
     page = english_client.get(reverse("advisor_inbox")).content.decode()
     empty = english_client.get(reverse("advisor_inbox"), {"status": "CLOSED"}).content.decode()
 
     assert "No cases match these filters." in empty
-    assert f'<a href="{reverse("advisor_inbox")}">Clear the filters</a>' in empty
+    assert re.search(
+        f'<a class="[^"]*" href="{reverse("advisor_inbox")}">Clear the filters</a>', empty
+    )
     for english in INBOX_ENGLISH:
         # The empty-list sentences show only on an empty list.
         if english not in (
@@ -316,11 +344,10 @@ def test_the_english_inbox_is_unchanged(client):
             "Clear the filters",
         ):
             assert english in page, english
-    assert "Escalated adviser cases" in page
     for _value, label in AdvisorEscalation.Status.choices:
-        assert f">{label}</option>" in page, label
-    for _value, label in AdvisorEscalation.Reason.choices:
-        assert label in page, label
+        assert f'>{label}<span class="ux-tab-count">' in page, label
+    for value, _label in AdvisorEscalation.Reason.choices:
+        assert f">{copy.reason_short(value, 'en')}</option>" in page, value
     assert "الحالات المحالة" not in page
     assert "مفتوحة" not in page
 
@@ -331,12 +358,12 @@ def test_an_empty_english_inbox_says_nothing_has_been_escalated_yet(client):
     page = english.get(reverse("advisor_inbox")).content.decode()
     assert "No case has been escalated to you yet." in page
     assert "No cases match these filters." not in page and "Clear the filters" not in page
-    # "Assigned to me" is a filter too.
+    # "Mine" is a filter too.
     mine = english.get(reverse("advisor_inbox"), {"mine": "1"}).content.decode()
     assert "No cases match these filters." in mine
 
 
-def test_the_english_case_page_is_unchanged(client):
+def test_the_english_case_page_shows_english_labels(client):
     case = _case()
     body = (
         _client(client, "en")
@@ -347,12 +374,15 @@ def test_the_english_case_page_is_unchanged(client):
     for english in CASE_ENGLISH:
         assert english in body, english
     assert "Mark assigned" in body
-    assert "edition 1447, p. 24" in body
+    assert "edition <bdi>1447</bdi></span>, <span>page <bdi>24</bdi>" in body
     assert "<dd>Declined to answer</dd>" in body
-    assert body.count("<dd>The regulation reserves this decision to a person</dd>") == 2
+    # Why it came to a person is said once, and beside it only what that does not say already.
+    assert body.count("The regulation reserves this decision to a person") == 1
+    assert "<dd><span>Required student facts were unavailable</span></dd>" in body
     assert "Open → Assigned" in body
     assert "Status changed" in body
-    assert "Opened by an adviser" in body
+    assert "Opened by an advisor" in body
+    assert "dviser" not in re.sub(r"<[^>]+>", " ", body.split("<main", 1)[1])
     assert "تغيير الحالة" not in body
     assert "سبب الإحالة" not in body
 

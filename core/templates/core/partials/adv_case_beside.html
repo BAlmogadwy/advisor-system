@@ -1,0 +1,14 @@
+{% load i18n icons terms %}{% get_current_language as LANGUAGE_CODE %}{% comment %}
+  One case beside the list. Its own page has the same, with room for it, and what the program wrote
+  about the case.
+{% endcomment %}
+<div class="beside-part" id="ai-actions" data-beside-part data-ref="{{ case.reference }}"{% if may_act %} data-action-url="{% url 'advisor_inbox_case_action' reference=case.reference %}"{% endif %}>
+  <div class="side-sec ai-head">
+    <h2 class="beside-name">{% if student.name %}<bdi>{{ student.name|person_name }}</bdi>{% else %}{% if LANGUAGE_CODE == 'ar' %}سجل الطالب غير متاح{% else %}Student record unavailable{% endif %}{% endif %}</h2>
+    <p class="fbk-line-of"><bdi dir="ltr">{{ case.student_id }}</bdi>{% if student.program %}<bdi dir="ltr">{{ student.program }}</bdi>{% endif %}<span>{{ sent.at|said_moment }}</span><a href="{% url 'advisor_inbox_case' reference=case.reference %}">{% if LANGUAGE_CODE == 'ar' %}فتح الحالة{% else %}Open the case{% endif %}</a></p>
+    {% include "core/partials/adv_case_hand.html" %}
+  </div>
+  {% include "core/partials/adv_case_work.html" with level=3 %}
+  {% include "core/partials/adv_case_staff.html" with brief=True %}
+  {% if may_act %}{% include "core/partials/adv_case_foot.html" with place="beside-foot" %}{% endif %}
+</div>
