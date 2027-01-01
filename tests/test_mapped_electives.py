@@ -502,7 +502,7 @@ def test_the_staff_graduation_page_and_its_file(staff: Client) -> None:
     address = f"/graduation-planning/students/{SID}/"
     query = {"baseline": "recommended_current_term"}
     page = staff.get(address, query, HTTP_ACCEPT_LANGUAGE="en").content.decode()
-    assert '<bdi class="ap-grad-course-code" dir="ltr">Q7 / Q8</bdi>' in page
+    assert '<bdi class="ag-code" dir="ltr">Q7 / Q8</bdi>' in page
     assert "Q7 / Q8 · Q7 name / Q8 name (M1)" in " ".join(page.split())  # the list of the plan
 
     book = openpyxl.load_workbook(BytesIO(staff.get(f"{address}export.xlsx", query).content))

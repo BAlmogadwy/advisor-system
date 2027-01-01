@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 
 import pytest
+from bs4 import BeautifulSoup
 from django.contrib.auth.models import Group, User
 from django.test import Client
 
@@ -278,11 +279,18 @@ def test_a_plan_that_ends_with_this_term_says_so(language: str, sentence: str) -
 @pytest.mark.parametrize("language", ["en", "ar"])
 def test_the_staff_page_names_the_courses_it_counts_on(language: str) -> None:
     def counted_on(baseline: str) -> set[str] | None:
-        page = _staff_page(language, baseline=baseline)
-        said = re.search(r' id="agStudiedNow">(.*?)</p>', page, re.S)
-        return set(re.findall(r"<bdi[^>]*>([^<]+)</bdi>", said[1])) if said else None
+        page = BeautifulSoup(_staff_page(language, baseline=baseline), "html.parser")
+        term = page.select_one("#agStudiedNow")
+        if term is None:
+            return None
+        name = f"الفصل {NOW}، {YEAR}" if language == "ar" else f"Term {NOW}, {YEAR}"
+        assert term.h3.get_text(strip=True) == name
+        # It stands before the term the forecast starts in, and is the one that runs.
+        assert term.find_next_sibling("li")["id"] == "agStart"
+        assert term.select_one(".ag-now")
+        return {code.get_text() for code in term.select(".ag-code")}
 
-    assert counted_on("recommended_current_term") == {f"{YEAR}/{NOW}", *TAKEN_NOW}
+    assert counted_on("recommended_current_term") == TAKEN_NOW
     # What the student is registered in now starts now.
     assert counted_on("registered_timetable") is None
 
@@ -310,8 +318,11 @@ def test_the_staff_page_offers_no_course_that_is_taken_now(
         option = re.search(r'<option value="ER201"([^>]*)>(.*?)</option>', page, re.S)
         return "disabled" not in option[1], taken in option[2]
 
+    def says(page: str) -> bool:
+        return refused in " ".join(BeautifulSoup(page, "html.parser").get_text().split())
+
     page = _staff_page(language, baseline="recommended_current_term", must_have="ER201")
-    assert (offered(page), refused in page) == ((False, True), True)
+    assert (offered(page), says(page)) == ((False, True), True)
     # In this term's own forecast it is among the courses the forecast starts with.
     page = _staff_page(language, baseline="registered_timetable")
-    assert (offered(page), refused in page) == ((False, False), False)
+    assert (offered(page), says(page)) == ((False, False), False)
