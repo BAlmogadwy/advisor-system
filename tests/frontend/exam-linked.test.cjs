@@ -162,7 +162,7 @@ const link = (ui, ...codes) => {
   ui.$('applyExamLink').click();
 };
 const linkRows = ui => Array.from(ui.$('examLinkRows').querySelectorAll('tr'));
-const rowCodes = row => Array.from(row.querySelectorAll('.et-link-code'), node => node.textContent);
+const rowCodes = row => Array.from(row.querySelectorAll('.et-course-code'), node => node.textContent);
 const card = (ui, code) => Array.from(ui.$('schedGrid').querySelectorAll('.et-course')).find(item => item.dataset.course === code);
 const placement = (ui, code) => {
   const cell = card(ui, code).closest('td[data-day]');
@@ -233,8 +233,9 @@ test('the Linked exams section links selected courses, and Build carries the lin
   ui.$('applyExamLink').click();
   assert.equal(linkRows(ui).length, 1);
   assert.deepEqual(rowCodes(linkRows(ui)[0]), ['AI212', 'AI225']);
-  assert.ok(linkRows(ui)[0].querySelector('bdi[dir="ltr"].et-link-code'), 'Codes are isolated left-to-right');
-  assert.equal(ui.$('examLinkCount').textContent, '(1)');
+  assert.ok(linkRows(ui)[0].querySelector('bdi[dir="ltr"].et-course-code'), 'Codes are isolated left-to-right');
+  await settled();
+  assert.equal(ui.$('examLinkEditor').dataset.count, '1');
   assert.match(ui.$('examLinkNotice').textContent, AR ? /تم ربط AI212، AI225/ : /Linked AI212, AI225/);
   assert.match(ui.$('examLinkRows').textContent, AR ? /يُحدد عند البناء/ : /Chosen when you build/);
   assert.equal(ui.$('examLinkPending').hidden, true);
@@ -503,7 +504,7 @@ test('a pinned course\'s time is the only choice, and courses pinned apart are n
   assert.ok(!(dialog.open || dialog.hasAttribute('open')));
   assert.equal(linkRows(ui).length, 1);
   assert.match(ui.$('examLinkNotice').textContent, AR ? /مثبتة في مواعيد مختلفة/ : /are pinned to different times/);
-  assert.ok(ui.$('examLinkNotice').classList.contains('text-danger'));
+  assert.ok(ui.$('examLinkNotice').classList.contains('is-problem'));
   // Said beside Link, which keeps focus: no course list drops open over it.
   assert.equal(ui.window.document.activeElement, ui.$('applyExamLink'));
   assert.equal(ui.$('examLinkCoursePopup').hidden, true);
@@ -511,7 +512,7 @@ test('a pinned course\'s time is the only choice, and courses pinned apart are n
   // Unpinned, the reason goes and the courses link.
   togglePin(ui, 'CS111 (1)');
   assert.equal(ui.$('examLinkNotice').textContent, AR ? 'انقر «ربط مقررين» لتُختبر هذه المقررات اختباراً واحداً.' : 'Select Link 2 courses to examine these courses as one exam.');
-  assert.ok(!ui.$('examLinkNotice').classList.contains('text-danger'));
+  assert.ok(!ui.$('examLinkNotice').classList.contains('is-problem'));
   ui.$('applyExamLink').click();
   ui.$('confirmExamLink').click();
   assert.equal(linkRows(ui).length, 2);
@@ -686,7 +687,7 @@ test('a refusal that names no link is said in the section itself', async t => {
   assert.equal(ui.$('examLinkNotice').textContent, AR
     ? 'المقررات المرتبطة مثبتة في مواعيد مختلفة. ثبّتها في موعد واحد أو ألغِ تثبيتها.'
     : 'Linked courses are pinned to different times. Pin them to one time, or unpin them.');
-  assert.ok(ui.$('examLinkNotice').classList.contains('text-danger'));
+  assert.ok(ui.$('examLinkNotice').classList.contains('is-problem'));
 });
 
 test('warnings from the last check never block saving, and say when they are the last check\'s', async t => {
@@ -797,7 +798,7 @@ test('the section notice describes the links as they stand: Undo, Redo and a des
   ui.emit(box, 'change');
   assert.ok(linkRows(ui)[0].classList.contains('et-link-invalid'));
   assert.equal(notice.textContent, AR ? 'راجع الاختبارات المرتبطة المعلّمة قبل المتابعة.' : 'Resolve the highlighted linked exams before continuing.');
-  assert.ok(notice.classList.contains('text-danger'));
+  assert.ok(notice.classList.contains('is-problem'));
 });
 
 test('Shared students follows the links on the board, with no Check between', async t => {

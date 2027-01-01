@@ -212,6 +212,19 @@ const courseCodes = selectionCourses.map(course => course.course_code);
 const visibleCourses = ui => Array.from(ui.$('courseList').querySelectorAll('.et-course-option'))
   .filter(row => !row.hidden).map(row => row.querySelector('input').value);
 const selectedCourses = ui => Array.from(ui.$('courseList').querySelectorAll('input:checked'), input => input.value);
+// The tick over the list ticks the courses shown, or unticks them when all are.
+const tickShown = (ui, ticked) => {
+  const all = ui.$('pickShownCourses');
+  assert.equal(all.checked, !ticked, 'The tick says how the courses shown stand');
+  all.click();
+};
+// A day as the page says it.
+const DAY_SAID = language === 'ar'
+  ? { Sun: 'الأحد', Mon: 'الاثنين', Tue: 'الثلاثاء', Wed: 'الأربعاء', Thu: 'الخميس' }
+  : { Sun: 'Sun', Mon: 'Mon', Tue: 'Tue', Wed: 'Wed', Thu: 'Thu' };
+const WEEK_SAID = (number, day) => (language === 'ar' ? `الأسبوع ${number}، ${DAY_SAID[day]}` : `Week ${number}, ${DAY_SAID[day]}`);
+// What the setup's status line is: info, done, warning or critical.
+const statusTone = ui => ui.$('etStatus').dataset.tone;
 const isShown = element => !element.hidden && !element.closest('[hidden], .d-none');
 const departmentCatalog = () => ({
   ok: true,
@@ -605,7 +618,7 @@ test('catalogue capitals read in title case in the course list and pins; the bui
   ];
   const ui = await page(t, { initialCourses: capitals });
   const box = ui.$('courseList').querySelector(`input[value="${courses[0].course_code}"]`);
-  assert.equal(box.closest('label').querySelector('.et-course-name').textContent, 'Fundamentals of Programming');
+  assert.equal(box.closest('.et-course-option').querySelector('.et-course-name').textContent, 'Fundamentals of Programming');
   assert.equal(box.dataset.courseName, 'FUNDAMENTALS OF PROGRAMMING');
   // Search ignores letter case: the shown name finds the stored capitals.
   const option = searchPinCourses(ui, 'fundamentals of programming').find(item => item.dataset.value === courses[0].course_code);
@@ -779,12 +792,16 @@ test('visible-only bulk actions preserve hidden courses and both canonical same-
   const ui = await page(t, { initialCourses: selectionCourses });
   ui.input(ui.$('courseSearch'), '(2)');
   assert.deepEqual(visibleCourses(ui), [courses[1].course_code]);
-  ui.$('deselectVisibleCourses').click();
+  tickShown(ui, false);
   const remaining = courseCodes.filter(code => code !== courses[1].course_code);
   assert.deepEqual(selectedCourses(ui), remaining);
   assert.deepEqual(ui.options('examPinCourse'), remaining);
   assert.deepEqual(displayedNumbers(ui.$('courseCount')), [3, 4]);
-  ui.$('selectVisibleCourses').click();
+  ui.input(ui.$('courseSearch'), '');
+  assert.equal(ui.$('pickShownCourses').indeterminate, true, 'Some of all the courses are ticked');
+  ui.input(ui.$('courseSearch'), '(2)');
+  assert.equal(ui.$('pickShownCourses').indeterminate, false);
+  tickShown(ui, true);
   assert.deepEqual(selectedCourses(ui), courseCodes);
   assert.deepEqual(ui.options('examPinCourse'), courseCodes);
   ui.$('buildBtn').click();
@@ -803,13 +820,14 @@ test('bulk changes in selected/unselected views process every currently visible 
   }
   ui.select('courseVisibility', 'unselected');
   assert.deepEqual(visibleCourses(ui), [courses[0].course_code, 'GS104']);
-  ui.$('selectVisibleCourses').click();
+  tickShown(ui, true);
   assert.deepEqual(selectedCourses(ui), courseCodes);
   assert.deepEqual(visibleCourses(ui), []);
+  assert.equal(ui.$('pickShownCourses').disabled, true, 'No course is shown, so there is none to tick');
   assert.ok(isShown(ui.$('courseNoMatches')));
   ui.select('courseVisibility', 'selected');
   assert.deepEqual(visibleCourses(ui), courseCodes);
-  ui.$('deselectVisibleCourses').click();
+  tickShown(ui, false);
   assert.deepEqual(selectedCourses(ui), []);
   assert.deepEqual(visibleCourses(ui), []);
   assert.deepEqual(ui.options('examPinCourse'), []);
@@ -840,7 +858,7 @@ for (const visibility of ['selected', 'unselected']) {
     assert.equal(ui.window.document.activeElement, checkbox(courses[1].course_code));
     activate(courses[1].course_code);
     assert.deepEqual(visibleCourses(ui), []);
-    assert.equal(ui.window.document.activeElement, ui.$('courseVisibility').querySelector('input:checked'), 'When no rows remain, focus returns to the Show choice');
+    assert.equal(ui.window.document.activeElement, ui.$('courseVisibility'), 'When no rows remain, focus returns to Show');
   });
 }
 
@@ -912,17 +930,16 @@ test('course search, visibility and bulk controls are labeled keyboard-operable 
   const search = ui.$('courseSearch');
   assert.ok(Array.from(search.labels, label => label.textContent).join(' ').trim(), 'the search needs an accessible name');
   assert.ok(search.tabIndex >= 0);
-  // Show is a radio group named by its label; each choice is a labelled radio.
   const show = ui.$('courseVisibility');
-  assert.equal(show.getAttribute('role'), 'radiogroup');
-  assert.ok(ui.$(show.getAttribute('aria-labelledby')).textContent.trim(), 'Show needs an accessible name');
-  const choices = Array.from(show.querySelectorAll('input[type="radio"]'));
-  assert.deepEqual(choices.map(radio => radio.value), ['all', 'selected', 'unselected', 'online']);
-  for (const radio of choices) {
-    assert.ok(Array.from(radio.labels, label => label.textContent).join(' ').trim(), `${radio.value} needs an accessible name`);
-    assert.ok(radio.tabIndex >= 0);
-  }
-  for (const id of ['selectVisibleCourses', 'deselectVisibleCourses', 'toggleAllCourses', 'selectComputerCourses', 'selectGeneralCourses', 'toggleOnlineCourses']) {
+  assert.equal(show.tagName, 'SELECT');
+  assert.ok(show.tabIndex >= 0);
+  assert.ok(Array.from(show.labels, label => label.querySelector('.fb-lbl').textContent).join(' ').trim(), 'Show needs an accessible name');
+  assert.deepEqual(Array.from(show.options, option => option.value), ['all', 'selected', 'unselected', 'online']);
+  for (const option of show.options) assert.ok(option.textContent.trim(), `${option.value} needs its words`);
+  const all = ui.$('pickShownCourses');
+  assert.equal(all.type, 'checkbox');
+  assert.ok(Array.from(all.labels, label => label.textContent).join(' ').trim(), 'The tick over the list says what it ticks');
+  for (const id of ['toggleAllCourses', 'selectComputerCourses', 'selectGeneralCourses', 'toggleOnlineCourses']) {
     const control = ui.$(id);
     assert.equal(control.tagName, 'BUTTON');
     assert.equal(control.type, 'button');
@@ -947,7 +964,7 @@ test('build summary reflects all selections, valid settings and pins independent
   assert.deepEqual(displayedNumbers(ui.$('examBuildSummary')), [4, 6, 4, 1]);
   ui.input(ui.$('courseSearch'), 'GS104');
   assert.deepEqual(displayedNumbers(ui.$('examBuildSummary')), [4, 6, 4, 1]);
-  ui.$('deselectVisibleCourses').click();
+  tickShown(ui, false);
   assert.deepEqual(displayedNumbers(ui.$('examBuildSummary')), [3, 6, 4, 1]);
   ui.$('clearExamPins').click();
   assert.deepEqual(displayedNumbers(ui.$('examBuildSummary')), [3, 6, 4, 0]);
@@ -1049,7 +1066,7 @@ test('day edits refresh choices immediately and retain incompatible pins for rev
   assert.deepEqual(ui.options('examPinDay'), ['Sun', 'Mon']);
   assert.equal(ui.$('examPinDay').value, '');
   assert.ok(ui.$('examPinRows').querySelector('.et-pin-invalid'));
-  assert.match(ui.$('examPinRows').textContent, /Thu/);
+  assert.ok(ui.$('examPinRows').textContent.includes(DAY_SAID.Thu));
   ui.$('buildBtn').click();
   await settle();
   assert.ok(!ui.requests.some(request => request.url === '/ops/exam-timetable/build/'));
@@ -1077,12 +1094,12 @@ test('crossing the week-label boundary preserves existing pins and selected days
   ui.$('applyExamPin').click();
   ui.input(ui.$('etNumDays'), '6');
   assert.equal(ui.$('examPinDay').value, 'W1-Sun');
-  assert.match(ui.$('examPinRows').textContent, /W1-Sun/);
+  assert.ok(ui.$('examPinRows').textContent.includes(WEEK_SAID(1, 'Sun')));
   assert.equal(ui.$('examPinRows').querySelector('.et-pin-invalid'), null);
   ui.input(ui.$('etNumDays'), '5');
   assert.equal(ui.$('examPinDay').value, 'Sun');
   const cells = ui.$('examPinRows').querySelector('tr').cells;
-  assert.equal(cells[1].textContent.trim(), 'Sun');
+  assert.equal(cells[1].textContent.trim(), `${DAY_SAID.Sun} 08:00-10:00`);
   assert.equal(ui.$('examPinRows').querySelector('.et-pin-invalid'), null);
 
   ui.select('examPinDay', 'Thu');
@@ -1101,7 +1118,7 @@ test('temporarily clearing the day count does not erase the meaning of a pin', a
   assert.equal(ui.$('applyExamPin').disabled, true);
   assert.equal(ui.$('examPinDay').value, '');
   ui.input(ui.$('etNumDays'), '6');
-  assert.match(ui.$('examPinRows').textContent, /W1-Sun/);
+  assert.ok(ui.$('examPinRows').textContent.includes(WEEK_SAID(1, 'Sun')));
   assert.equal(ui.$('examPinRows').querySelector('.et-pin-invalid'), null);
   assert.equal(ui.$('examPinDay').value, 'W1-Sun', 'A temporary empty count must not erase the pending choice');
 });
@@ -1136,7 +1153,7 @@ for (const pinned of [true, false]) {
       ui.$(id).click();
       await settle();
       assert.ok(!ui.requests.some(request => request.url === '/ops/exam-timetable/build/'));
-      assert.ok(ui.$('etStatus').classList.contains('alert-warning'), 'A blocked action must explain the required action');
+      assert.equal(statusTone(ui), 'warning', 'A blocked action must explain the required action');
     }
   });
 }
@@ -1175,8 +1192,8 @@ test('removing a used period blocks loaded Save and Optimize with recovery guida
     ui.$(id).click();
     await settle();
     assert.ok(!ui.requests.some(request => request.url === '/ops/exam-timetable/build/'));
-    assert.ok(ui.$('etStatus').classList.contains('alert-warning'));
-    assert.match(ui.$('etStatus').textContent, language === 'ar' ? /حمّل المقررات/ : /Load Courses/);
+    assert.equal(statusTone(ui), 'warning');
+    assert.match(ui.$('etStatus').textContent, language === 'ar' ? /حمّل المقررات/ : /Load courses/);
   }
 });
 
@@ -2445,7 +2462,7 @@ test('a repair that moves nothing keeps the draft on screen and says nothing was
   assert.match(report.textContent, language === 'ar' ? /اختبارات مثبّتة أو نقلتَها/ : /exams you moved since the last save/);
   assert.doesNotMatch(report.textContent, language === 'ar' ? /حُفظت النتيجة/ : /Saved as a new timetable/);
   assert.match(ui.$('etStatus').textContent, language === 'ar' ? /لم يُحفظ شيء/ : /nothing was saved/);
-  assert.doesNotMatch(ui.$('etStatus').className, /alert-success|alert-danger/);
+  assert.ok(!['done', 'critical'].includes(statusTone(ui)));
   assert.ok(cellHolds(), 'The registrar\'s unsaved drag was thrown away');
   assert.equal(historyLoads(), before, 'Nothing was saved, so the history has nothing new to show');
 });
@@ -2461,7 +2478,7 @@ test('the report clears as soon as the board is edited again', async t => {
 test('a malformed report degrades instead of turning a saved repair into an error', async t => {
   const ui = await runRepair(t, { ...solved, moves: [null, { course_code: 'CS201' }, move('CS202', 'Mon', 'Tue')] });
   assert.match(ui.$('examRepairReport').textContent, /CS202/);
-  assert.doesNotMatch(ui.$('etStatus').className, /alert-danger/);
+  assert.notEqual(statusTone(ui), 'critical');
 });
 
 test('every server value is escaped in the repair report', async t => {
@@ -3647,8 +3664,8 @@ test('selection presets dismiss after action, Escape or outside click without tr
   assert.equal(menu.open, false);
   assert.equal(ui.window.document.activeElement, summary);
   menu.open = true;
+  ui.emit(ui.$('courseSearch'), 'pointerdown');
   ui.$('courseSearch').focus();
-  ui.$('courseSearch').click();
   assert.equal(menu.open, false);
   assert.equal(ui.window.document.activeElement, ui.$('courseSearch'));
 });
@@ -4572,7 +4589,7 @@ const historyLoads = ui => ui.requests.filter(request => request.url.startsWith(
 const seenPosts = ui => ui.requests.filter(request => request.url === seenUrl(JOB_ID)).length;
 const stageStates = ui => Array.from(ui.$('examJobStages').children, item => item.className.replace('et-job-stage is-', ''));
 const buttonLabel = button => button.textContent.replace(/\s+/g, ' ').trim();
-const statusHidden = ui => ui.$('etStatus').classList.contains('d-none');
+const statusHidden = ui => !ui.$('etStatus').textContent;
 
 // Waits by the clock, not by turns of the event loop: the page's own polls
 // are timers, and even a zero-delay timer is a millisecond away.
@@ -4816,7 +4833,7 @@ test('a job that ends before it is worth showing never flashes a panel', async t
     poll: { reveal: 200, stall: 400 },
     beforeClick: ui => { seen = watchPanel(ui); },
   });
-  await until(() => server.results === 1 && /alert-success/.test(ui.$('etStatus').className));
+  await until(() => server.results === 1 && statusTone(ui) === 'done');
   await pause(300);
   assert.equal(seen.shownAt, null, 'A sub-second job flashed the panel');
 });
@@ -4884,7 +4901,7 @@ test('a finished job ends in a done state and renders the result it saved', asyn
   await until(() => stageStates(ui).includes('running'));
   server.advance();
   server.advance();
-  await until(() => server.results === 1 && /alert-success/.test(ui.$('etStatus').className));
+  await until(() => server.results === 1 && statusTone(ui) === 'done');
   assert.equal(ui.$('examJobPanel').hidden, false, 'It says what happened');
   assert.equal(ui.$('examJobTitle').textContent, TEXT.optimized);
   assert.match(ui.$('examJobDetail').textContent, TEXT.savedOwn);
@@ -4955,7 +4972,7 @@ test('a stop the server refuses gives Stop back and says so while it is true', a
   assert.equal(ui.$('examJobDetail').textContent, TEXT.exams310, 'The count goes on');
   server.advance();
   server.advance();
-  await until(() => server.results === 1 && /alert-success/.test(ui.$('etStatus').className));
+  await until(() => server.results === 1 && statusTone(ui) === 'done');
   assert.doesNotMatch(ui.$('examJobNote').textContent, TEXT.couldNotStop, 'Not "still running" once it has ended');
 });
 
@@ -5658,7 +5675,7 @@ test('after an ended panel, a quick action is still never shown and never waits'
   ui.scrollCalls.length = 0;
   const started = Date.now();
   ui.$('optimizeLoadedBtn').click();
-  await until(() => /alert-success/.test(ui.$('etStatus').className), () => `No answer after ${Date.now() - started} ms (a minimum-shown wait?)`);
+  await until(() => statusTone(ui) === 'done', () => `No answer after ${Date.now() - started} ms (a minimum-shown wait?)`);
   assert.equal(hiddenWhenPolled, true, 'The ended panel stayed up while the quick action ran');
   assert.equal(seen.shownAt, null);
   assert.equal(ui.$('examJobPanel').hidden, true);
@@ -5860,7 +5877,7 @@ test('a Save the busy solver turned away says to save again, in the page languag
   await until(() => /Waiting for the server|في انتظار الخادم/.test(ui.$('examCheckStatus').textContent));
   assert.match(ui.$('draftImpactBanner').textContent, language === 'ar' ? /أعد الحفظ عند انتهائها/ : /Save again when it finishes/);
   await until(() => /Try again when it finishes|أعد المحاولة عند انتهائها/.test(ui.$('etStatus').textContent));
-  assert.match(ui.$('etStatus').className, /alert-info/, 'Not an error');
+  assert.equal(statusTone(ui), 'info', 'Not an error');
   if (language === 'ar') assert.doesNotMatch(ui.$('etStatus').textContent, /solver/);
   assert.equal(ui.notifications.length, 0);
   assert.equal(ui.requests.some(request => request.url === '/ops/exam-timetable/build/'), false, 'Nothing was saved');
@@ -5888,7 +5905,7 @@ test('a job known to have ended is never shown as running while its result loads
   await pause(250);
   assert.equal(seen.shownAt, null, 'The stall reveal did not fire for a job already over');
   release();
-  await until(() => /alert-success/.test(ui.$('etStatus').className));
+  await until(() => statusTone(ui) === 'done');
   assert.equal(seen.shownAt, null);
 });
 
@@ -6655,7 +6672,7 @@ test('an older outcome of mine is not shown over a newer action of mine', async 
   await until(() => ui.$('examJobPanel').classList.contains('is-failed') && !ui.$('optimizeLoadedBtn').disabled);
   // The registrar goes straight on to an action of their own, which succeeds.
   ui.$('optimizeLoadedBtn').click();
-  await until(() => /alert-success/.test(ui.$('etStatus').className));
+  await until(() => statusTone(ui) === 'done');
   await pause(40);
   assert.doesNotMatch(ui.$('examJobDetail').textContent, /^While this page was closed|^بينما كانت الصفحة مغلقة/,
     'The older failure is not the answer to the newer action');
@@ -7385,7 +7402,7 @@ test('a failed Copy keeps the keyboard on its row when a job ending reloaded the
   await until(() => offered(ui));
   ui.window.document.querySelector('.dlg-backdrop .btn-confirm').click();
   await until(() => copyRequests(ui).length === 1);
-  await until(() => /alert-danger/.test(ui.$('etStatus').className), 'The copy failed');
+  await until(() => statusTone(ui) === 'critical', 'The copy failed');
   await pause(50);
   const focused = ui.window.document.activeElement;
   assert.ok(focused.classList.contains('et-copy-btn'), `Focus is on ${focused.tagName}.${focused.id || focused.className}`);
@@ -8390,7 +8407,7 @@ test('my own Build turned down while the keyboard is on Stop gives it back to Bu
   await until(() => stageStates(ui).includes('running') && !ui.$('examJobCancel').hidden);
   ui.$('examJobCancel').focus();
   server.advance();
-  await until(() => ui.$('examJobPanel').hidden && /alert-danger/.test(ui.$('etStatus').className), 'Turned down: reported where it always was');
+  await until(() => ui.$('examJobPanel').hidden && statusTone(ui) === 'critical', 'Turned down: reported where it always was');
   await pause(20);
   assert.equal(ui.window.document.activeElement, ui.$('buildBtn'));
 });
@@ -8545,7 +8562,7 @@ test('an Optimize report clears as soon as the board is edited again', async t =
 test('the greedy answer without an optimisation key behaves as before', async t => {
   const ui = await runOptimize(t, undefined);
   assert.equal(ui.$('etStatus').textContent, OPT.optimized);
-  assert.equal(ui.$('etStatus').classList.contains('alert-success'), true);
+  assert.equal(statusTone(ui), 'done');
   assert.equal(ui.$('examRepairReport').textContent, '');
   assert.equal(ui.$('examRepairReport').classList.contains('is-clean'), false);
   assert.equal(ui.$('examRepairReport').classList.contains('is-partial'), false);
@@ -8555,7 +8572,7 @@ test('the greedy answer without an optimisation key behaves as before', async t 
 test('a saved Optimize whose optimisation is not an object shows the saved run and no report', async t => {
   for (const junk of ['junk', [], 5, null, true]) {
     const ui = await runOptimize(t, junk);
-    assert.doesNotMatch(ui.$('etStatus').className, /alert-danger/);
+    assert.notEqual(statusTone(ui), 'critical');
     assert.equal(ui.$('etStatus').textContent, OPT.optimized);
     assert.equal(ui.$('examRepairReport').textContent, '', `${JSON.stringify(junk)}: no report`);
     assert.equal(ui.$('examRepairReport').classList.contains('is-clean'), false);
@@ -8571,7 +8588,7 @@ test('a saved Optimize without a usable improved flag never claims a better time
   ];
   for (const [junk, lead] of cases) {
     const ui = await runOptimize(t, junk);
-    assert.doesNotMatch(ui.$('etStatus').className, /alert-danger/);
+    assert.notEqual(statusTone(ui), 'critical');
     assert.deepEqual(reportParagraphs(ui), [lead, OPT.saved]);
     assert.equal(ui.$('etStatus').textContent, OPT.timetableSaved, 'Not an optimised run');
     assert.doesNotMatch(ui.$('examRepairReport').textContent, /NaN|undefined|null|nvigilator|مراقبين/);
@@ -8634,7 +8651,7 @@ test('an Optimize that finds nothing better saves nothing and keeps the draft on
   assertVisible(ui, report);
   assert.equal(ui.$('etStatus').textContent, OPT.statusNoBetter);
   assert.doesNotMatch(ui.$('etStatus').textContent, OPT.notFix, 'Optimize has its own sentence');
-  assert.doesNotMatch(ui.$('etStatus').className, /alert-success|alert-danger/);
+  assert.ok(!['done', 'critical'].includes(statusTone(ui)));
   assert.deepEqual(reportParagraphs(ui), [OPT.noBetter]);
   assert.doesNotMatch(report.textContent, new RegExp(OPT.saved.slice(0, 12)));
   // The board is what the registrar has: the numbers are still worth showing.
@@ -8673,7 +8690,7 @@ test('an Optimize that found nothing better, never shown as a panel, is reported
   await until(() => server.results === 1);
   await until(() => ui.$('etStatus').textContent === OPT.statusNoBetter);
   assert.equal(ui.$('examJobPanel').hidden, true);
-  assert.doesNotMatch(ui.$('etStatus').className, /alert-danger/);
+  assert.notEqual(statusTone(ui), 'critical');
 });
 
 test("a colleague's Optimize that found nothing better is a finished job, not a refusal", async t => {
@@ -8943,7 +8960,7 @@ test('the status after Optimize claims an optimised run only when the timetable 
   assert.equal(better.$('etStatus').textContent, OPT.optimized);
   const same = await runOptimize(t, { ...OPTIMISATION, improved: false, moved: 0 });
   assert.equal(same.$('etStatus').textContent, OPT.timetableSaved);
-  assert.equal(same.$('etStatus').classList.contains('alert-success'), true);
+  assert.equal(statusTone(same), 'done');
   const missing = await runOptimize(t, undefined);
   assert.equal(missing.$('etStatus').textContent, OPT.optimized, 'No optimisation key: the old wording');
 });

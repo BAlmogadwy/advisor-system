@@ -46,6 +46,8 @@ html[data-theme="dark"] #matrixPanel {
 .et-parent-slash { margin-inline: 2px; color: var(--t5); font-weight: 400; }
 /* On a narrow bar the timetable's own name needs the room: the menu says which page this is. */
 @media (max-width: 900px) { .exam-builder-page[data-run="open"] :is(.et-parent, .et-parent-slash) { display: none; } }
+@media (max-width: 360px) { .exam-builder-page :is(.et-parent, .et-parent-slash) { display: none; } }
+@media (max-width: 600px) { .et-wordy { display: none; } }
 .exam-builder-page .page-header-left { align-items: center; }
 .exam-builder-page .page-header-chips { flex: 1 0 auto; flex-wrap: nowrap; align-items: center; align-self: center; gap: 2px 8px; }
 main.exam-builder-page[data-run="none"] :is(.page-header-right, .et-only-open),
@@ -267,6 +269,8 @@ table.et-drill-table { margin: 0; border-collapse: separate; border-spacing: 0; 
 .et-drill-action-note { color: var(--t3); font-size: var(--text-xs); line-height: 1.5; }
 .et-drill-action-note:empty { display: none; }
 .exam-builder-page .et-course-name { overflow-wrap: break-word; }
+.et-lock-kind { color: var(--t0); font-weight: 500; }
+.et-row-lock { display: inline-flex; margin-inline-end: 5px; color: var(--t3); vertical-align: -2px; }
 
 /* ── 6. The line of tools ──────────────────────────────────────────────── */
 .et-results { display: flex; flex-direction: column; min-inline-size: 0; }
@@ -658,7 +662,239 @@ html[dir="rtl"] .et-matrix-scaler { transform-origin: 100% 0; }
 }
 @media (forced-colors: active) { .et-agenda-tab[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -3px; } .et-agenda-hit { background: Highlight; forced-color-adjust: none; } }
 
-/* ── 12. Narrow windows and fingers ────────────────────────────────────── */
+/* ── 12. The setup: its parts ──────────────────────────────────────────── */
+.et-setup-view { display: flex; flex-direction: column; }
+.et-setup { flex: 1 1 auto; }
+/* What is hidden in a pane stays in it: it must not make the page longer. */
+.et-setup > *, .et-course-box { position: relative; }
+.et-setup-form { container: et-form / inline-size; }
+.et-quiet { color: var(--t3); font-size: var(--text-xs); }
+/* What a part asks stands beside its name; where there is no room for both, under it. */
+.et-part { display: grid; grid-template-columns: 120px minmax(0, 1fr); padding: 18px var(--page-pad); scroll-margin-block-start: 76px; }
+html[lang="ar"] .et-part { grid-template-columns: 132px minmax(0, 1fr); }
+.et-part + .et-part { border-block-start: 1px solid var(--line); }
+.et-part-head { display: flex; flex-wrap: wrap; align-items: center; align-content: start; }
+.et-part-head > .ux-info { margin-block: -4px; }
+.et-part-name { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--t0); font-size: var(--text-sm); font-weight: 600; line-height: 1.5; }
+.et-part-name:focus { outline: none; }
+.et-part-name:focus-visible { outline: 2px solid var(--teal); outline-offset: 4px; border-radius: 2px; }
+/* A part that begins with a line of controls has its name in the middle of that line. */
+.et-part.is-line .et-part-name { min-block-size: var(--control-h-sm); }
+.et-part-warn { display: none; color: var(--sev-critical); }
+.et-part[data-state="problem"] .et-part-warn { display: block; }
+.et-part-note { display: flex; align-items: center; gap: .35em; flex-basis: 100%; margin: 0; color: var(--t3); font-size: var(--text-xs); }
+.et-part-note > .ux-info { margin-inline-start: -6px; }
+.et-part-says { margin: 8px 0 0; color: var(--t2); line-height: 1.5; }
+.et-part-says:empty { margin: 0; }
+.et-part-says.is-problem { color: var(--sev-critical); }
+.et-label { display: flex; align-items: center; margin-block-end: 4px; }
+.et-label > .form-label { margin: 0; }
+.et-label > .ux-info { margin-block: -6px; }
+.et-field-error { margin: 6px 0 0; color: var(--sev-critical); font-size: var(--text-xs); line-height: 1.5; }
+.et-field-error:empty { margin: 0; }
+
+.et-when { display: grid; grid-template-columns: minmax(0, 1fr) 118px 84px 126px; align-items: end; gap: 12px 14px; }
+.et-when > *, .et-hold-fields > * { min-inline-size: 0; }
+.et-periods { margin-block-start: 16px; }
+#etPeriodsRepeater { display: flex; flex-wrap: wrap; gap: 8px 24px; }
+.et-period-row { display: flex; align-items: center; gap: 8px; }
+.et-period-number { min-inline-size: 10px; color: var(--t3); font-variant-numeric: tabular-nums; }
+.et-period-times { display: inline-flex; align-items: center; gap: 8px; }
+.et-period-times > input { inline-size: 72px; font-variant-numeric: tabular-nums; }
+.et-period-sep { color: var(--t3); }
+#etAddPeriod { margin-block-start: 8px; margin-inline-start: -8px; }
+
+.et-whom { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 24px; }
+.et-whom > fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
+.et-chips, .et-ticks { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.et-ticks { gap: 0 18px; }
+:is(.et-ticks, .et-option) input { margin: 0; }
+
+.et-options { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 24px; }
+.et-option { display: inline-flex; align-items: center; min-block-size: var(--control-h-sm); }
+#etThinField { gap: 7px; }
+#etThinField > input { inline-size: 52px; }
+
+/* ── 13. The setup: the courses, and what is held for them ─────────────── */
+.et-course-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.et-course-said { color: var(--t2); font-variant-numeric: tabular-nums; }
+.et-course-said > b { color: var(--t0); font-weight: 600; }
+#courseCount:empty { display: none; }
+.et-course-ends, .et-course-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.et-course-ends { justify-content: flex-end; margin-inline-start: auto; }
+.et-course-tools > .et-find { inline-size: 168px; }
+.et-selection-menu > .et-pop-panel { gap: 0; inline-size: max-content; min-inline-size: 190px; padding: 4px; }
+#loadCoursesBtn:not(.is-again) > svg { display: none; }
+.et-course-box { max-block-size: 462px; margin-block-start: 10px; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius-md); scrollbar-width: thin; }
+.et-course-table { table-layout: fixed; inline-size: 100%; border-collapse: separate; border-spacing: 0; line-height: 1.4; }
+.et-course-table th { position: sticky; z-index: 1; inset-block-start: 0; block-size: 32px; padding: 0 8px; border-block-end: 1px solid var(--line); background: var(--card); color: var(--t3); font-size: var(--text-xs); font-weight: 500; text-align: start; white-space: nowrap; }
+.et-course-table td { block-size: 32px; padding: 3px 8px; border-block-end: 1px solid var(--line-soft); color: var(--t2); }
+.et-course-table tr:last-child > td { border-block-end: 0; }
+.et-course-table .num { text-align: end; font-variant-numeric: tabular-nums; }
+.et-course-table .pick { inline-size: 44px; padding-inline: 4px 0; }
+.et-course-table .et-wide { inline-size: 118px; }
+.et-course-table .num { inline-size: 68px; }
+.et-course-table .et-course-hold { inline-size: 112px; }
+.et-course-table .et-th-code { inline-size: 88px; }
+.et-course-table .et-th-fixed { inline-size: 154px; }
+.et-course-table .pick > label { block-size: 100%; min-block-size: 26px; }
+.et-course-table :is(.et-course-code, .et-course-name) { margin: 0; }
+.et-course-table label { cursor: pointer; }
+.et-course-table .et-course-code { color: var(--t0); white-space: normal; overflow-wrap: anywhere; }
+.et-course-table tr:has(.pick input:not(:checked)) :is(td, .et-course-code) { color: var(--t3); }
+.et-course-table tr:has(.pick input:not(:checked)) .et-course-fact { visibility: hidden; }
+.et-online { color: var(--t3); font-size: var(--text-xs); white-space: nowrap; }
+.et-course-more { display: block; color: var(--t3); font-size: var(--text-xs); }
+.et-narrow { display: none; }
+/* A course's own time, and whom it shares it with: the way to where they are changed. */
+.et-course-fact { display: inline-flex; align-items: center; gap: 6px; margin-inline: -6px; padding: 2px 6px; border: 0; border-radius: var(--radius-xs); background: none; color: var(--t3); font: inherit; text-align: start; cursor: pointer; }
+.et-course-fact.is-set { color: var(--t0); font-weight: 500; }
+.et-course-fact:hover { background: var(--surface-2); color: var(--t0); }
+.et-course-fact > svg { flex: none; color: var(--t3); }
+@media (hover: hover) { .et-course-table tbody tr:hover > td { background: var(--surface); } }
+.et-course-none { margin: 0; padding: 18px; color: var(--t2); text-align: center; }
+.et-course-table:has(+ .et-course-none:not([hidden])) tbody { display: none; }
+.et-outside { margin-block-start: 18px; }
+.et-outside-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.et-outside-head > h3 { margin: 0; color: var(--t0); font-size: var(--text-sm); font-weight: 600; }
+.et-outside-head > h3 > .n { margin-inline-start: 4px; color: var(--t3); font-weight: 400; font-variant-numeric: tabular-nums; }
+.et-outside > .et-quiet { margin: 2px 0 0; }
+.et-outside > .et-course-box { max-block-size: 300px; }
+.et-outside > .et-course-box:has(tbody:empty) { display: none; }
+
+.et-hold-fields { display: grid; grid-template-columns: minmax(0, 1fr) 150px 150px auto; align-items: end; gap: 12px; }
+.et-hold-fields.is-link { grid-template-columns: minmax(0, 1fr) auto; }
+.et-course-picker { position: relative; }
+.et-course-picker > input { padding-inline-end: 34px !important; }
+.et-course-picker-toggle { position: absolute; inset-block: 1px; inset-inline-end: 1px; display: grid; place-items: center; inline-size: 32px; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--t3); cursor: pointer; }
+.et-course-picker-toggle:hover { color: var(--t0); }
+.et-course-picker-toggle:disabled { cursor: default; opacity: .5; }
+.et-course-picker-popup { position: absolute; z-index: 5; inset-inline: 0; inset-block-start: calc(100% + 4px); overflow: hidden; border-radius: var(--radius-md); background: var(--float); box-shadow: var(--shadow-lift); }
+.et-course-picker[data-placement="above"] > .et-course-picker-popup { inset-block: auto calc(100% + 4px); }
+.et-course-picker-popup > [role="listbox"] { position: relative; max-block-size: 300px; padding: 4px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.et-course-picker-option { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; min-block-size: 32px; padding: 6px 8px; border-radius: var(--radius-xs); color: var(--t2); line-height: 1.45; cursor: pointer; }
+.et-course-picker-option > strong { color: var(--t0); font-weight: 600; }
+.et-course-picker-option > small { margin-inline-start: auto; color: var(--t3); font-size: var(--text-xs); }
+.et-course-picker-option.is-active { background: var(--sel); }
+.et-course-picker-empty { margin: 0; padding: 14px; color: var(--t2); }
+
+.et-hold-box { margin-block-start: 12px; }
+.et-hold-table { table-layout: fixed; inline-size: 100%; border-collapse: collapse; }
+.et-hold-table td { padding: 4px 8px; border-block-start: 1px solid var(--line-soft); color: var(--t2); line-height: 1.5; }
+.et-hold-table td:first-child { padding-inline-start: 0; }
+.et-hold-table td:last-child { padding-inline-end: 0; }
+.et-held { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
+.et-held > .et-course-code { color: var(--t0); }
+.et-link-member.is-invalid > .et-course-code { color: var(--sev-critical); text-decoration: underline wavy; text-underline-offset: 3px; }
+.et-held-time, .et-hold-table th:nth-child(2) { inline-size: 220px; }
+.et-held-time { color: var(--t1); font-variant-numeric: tabular-nums; }
+.et-held-time small { color: var(--t3); font-size: var(--text-xs); }
+.et-held-acts, .et-hold-table th:last-child { inline-size: 150px; }
+.et-held-acts { text-align: end; white-space: nowrap; }
+:is(.et-pin-problem, .et-link-problem, .et-lock-problem) { display: block; color: var(--sev-critical); font-size: var(--text-xs); line-height: 1.5; }
+#clearExamPins { margin-inline-start: auto; }
+#clearExamPins:not(.d-none) { display: flex; }
+.et-link-pending, .et-lock-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.et-link-pending { margin-block-start: 8px; }
+.et-lock-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(236px, 100%), 1fr)); }
+.et-link-chip, .et-lock-chip { display: inline-flex; align-items: center; gap: 6px; max-inline-size: 100%; min-block-size: var(--control-h-sm); box-sizing: border-box; padding-inline: 9px 2px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); color: var(--t1); font-size: var(--text-xs); font-weight: 500; line-height: 1.4; }
+.et-link-chip { border-color: var(--teal-border); background: var(--sel); }
+.et-lock-chip { display: flex; }
+.et-lock-chip > button { margin-inline-start: auto; }
+.et-link-chip > .et-course-name { color: var(--t2); font-weight: 400; }
+:is(.et-link-chip, .et-lock-chip) > svg { flex: none; color: var(--t3); }
+.et-lock-chip > :is(small, span) { color: var(--t3); font-size: inherit; font-weight: 400; }
+.et-lock-chip:not(:has(> button)) { padding-inline-end: 9px; }
+:is(.et-link-chip-remove, .et-lock-chip-remove) { flex: none; display: grid; place-items: center; inline-size: 24px; block-size: 24px; padding: 0; border: 0; border-radius: var(--radius-xs); background: none; color: var(--t3); cursor: pointer; }
+:is(.et-link-chip-remove, .et-lock-chip-remove):hover { background: var(--surface-2); color: var(--t0); }
+.et-lock-invalid > .et-lock-chip { border-color: var(--dot-critical); }
+.et-link-warnings { margin-block-start: 10px; padding: 8px 12px; border-radius: var(--radius-sm); background: var(--sev-warning-bg); color: var(--t1); line-height: 1.5; }
+.et-link-warnings > h3 { margin: 0; color: var(--sev-warning); font-size: var(--text-xs); font-weight: 600; }
+.et-link-warnings > ul { margin: 2px 0 0; padding-inline-start: 18px; overflow-wrap: anywhere; }
+
+@container et-form (min-width: 1020px) { .et-course-more { display: none; } }
+@container et-form (max-width: 1019.98px) { .et-wide { display: none; } }
+@container et-form (max-width: 759.98px) {
+  .et-part, html[lang="ar"] .et-part { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .et-part-note { flex-basis: auto; margin-inline-start: auto; }
+}
+@container et-form (max-width: 599.98px) {
+  .et-when { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1.3fr); }
+  .et-when-name { grid-column: 1 / -1; }
+  .et-hold-fields, .et-hold-fields.is-link { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .et-hold-fields > :is(.et-hold-course, .btn) { grid-column: 1 / -1; }
+  .et-course-ends, .et-course-tools { display: contents; }
+  .et-course-tools > .et-find { flex: 1 1 100%; max-inline-size: none; }
+  .et-course-tools > .fb-fit { flex: 1 0 auto; }
+  .et-course-said { flex: 1 1 100%; }
+  /* A course is its code over its name; its time and its partners are read in their own parts below. */
+  .et-course-table, .et-course-table :is(thead, tbody, th, td) { display: block; block-size: auto; }
+  .et-course-table thead { position: sticky; z-index: 1; inset-block-start: 0; background: var(--card); }
+  .et-course-table tr { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: center; }
+  .et-course-table thead tr { grid-template-columns: minmax(0, 1fr); }
+  .et-course-table tbody > tr { padding-block: 6px; border-block-end: 1px solid var(--line-soft); }
+  .et-course-table tbody > tr:last-child { border-block-end: 0; }
+  .et-course-table tbody > tr > td { inline-size: auto; grid-column: 2; padding: 0 10px 0 0; border: 0; }
+  .et-course-table tbody > tr > .pick { grid-column: 1; grid-row: 1 / span 2; padding: 0; }
+  .et-course-table tbody > tr:not(:has(> .pick)) > td { grid-column: 1 / -1; padding-inline-start: 12px; }
+  .et-course-table thead .pick { inline-size: auto; padding-inline: 12px; }
+  .et-course-table thead .pick > .tick { display: flex; gap: 14px; }
+  .et-course-table thead .pick > .tick > span { position: static; inline-size: auto; block-size: auto; clip-path: none; }
+  .et-course-table :is(th:not(.pick), td.num, td.et-wide) { display: none; }
+  .et-narrow { display: inline; }
+  .et-course-table .et-course-hold { display: none; }
+  .et-hold-table tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding-block: 6px; border-block-start: 1px solid var(--line-soft); }
+  .et-hold-table td { padding: 0; border: 0; }
+  .et-hold-table .et-held-time { grid-row: 2; }
+  .et-hold-table .et-held-acts { grid-area: 1 / 2 / span 2; }
+}
+
+/* ── 14. The setup: what a Build would make ────────────────────────────── */
+.et-build .side-h { margin-block-end: 8px; }
+.et-build .side-h:only-child { margin: 0; }
+.et-cal { display: grid; gap: 6px; }
+.et-cal-row { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); align-items: center; gap: 5px; color: var(--t3); font-size: var(--text-xs); text-align: center; }
+.et-cal-row:has(> .et-cal-week) { grid-template-columns: auto repeat(5, minmax(0, 1fr)); }
+.et-cal-week { inline-size: 54px; text-align: start; white-space: nowrap; }
+.et-cal-flow { grid-template-columns: repeat(auto-fill, minmax(40px, 1fr)); }
+.et-cal-day { display: flex; gap: 2px; padding: 3px; border-radius: var(--radius-xs); background: var(--surface-2); }
+.et-cal-day.is-out { background: none; }
+.et-cal-period { flex: 1; min-inline-size: 2px; block-size: 14px; border-radius: 2px; background: var(--z3); }
+.et-cal-period.is-pinned, .et-cal-key.is-pinned::before { background: var(--z6); }
+.et-cal-period.is-locked, .et-cal-key.is-locked::before { background: repeating-linear-gradient(135deg, var(--card) 0 2px, var(--t4) 2px 4px); }
+.et-cal-period.is-locked.is-pinned { background: repeating-linear-gradient(135deg, var(--card) 0 2px, var(--z6) 2px 5px); }
+.et-build .et-cal-legend { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: var(--text-xs); }
+.et-build .et-cal-legend:not(:empty) { margin-block-start: 12px; }
+.et-cal-key { display: inline-flex; align-items: center; gap: 6px; }
+.et-cal-key::before { content: ''; inline-size: 11px; block-size: 11px; border-radius: 2px; }
+.et-build .facts { gap: 8px; }
+.et-build dt > a { color: inherit; text-decoration: none; }
+.et-build dt > a:hover, .et-build-says[href]:hover { color: var(--t0); text-decoration: underline; text-underline-offset: 3px; }
+.et-build-says { flex: 1 1 100%; color: var(--t2); line-height: 1.5; text-decoration: none; }
+.et-build[data-state="check"] .et-build-says { color: var(--sev-critical); }
+.et-build-go { display: flex; flex: 1 1 100%; align-items: center; gap: 4px; }
+.et-build-go > .btn { flex: 1; }
+.et-build[data-state="saved"] .et-build-go { display: none; }
+@media (forced-colors: active) {
+  .et-cal-day { border: 1px solid CanvasText; }
+  .et-cal-period { background: GrayText; }
+  .et-cal-period.is-pinned, .et-cal-key.is-pinned::before { background: Highlight; forced-color-adjust: none; }
+  .et-cal-key::before { border: 1px solid CanvasText; }
+}
+/* Under the form the summary is part of one page, and Build stays at the window's foot. */
+@media (max-width: 1024px) {
+  .et-setup { display: block; }
+  .et-setup > .et-build { display: contents; }
+  .et-build > .side-sec:first-child { border-block-start: 8px solid var(--surface); }
+  .et-build-foot { flex-wrap: nowrap; gap: 4px 16px; }
+  .et-build-says, .et-build-go { flex: 0 1 auto; }
+  .et-build-go { margin-inline-start: auto; }
+  .et-build-go > .btn { white-space: nowrap; }
+  /* Without Build there is nothing to keep at hand. */
+  .et-build[data-state="saved"] > .et-build-foot { position: static; }
+}
+
+/* ── 16. Narrow windows and fingers ────────────────────────────────────── */
 /* Where the page scrolls as a whole, a week's days stay under the bar. */
 @media (max-width: 1024px), (max-height: 639.98px) {
   .et-week-grid > thead { inset-block-start: var(--page-head-h); }
@@ -682,18 +918,30 @@ html[dir="rtl"] .et-matrix-scaler { transform-origin: 100% 0; }
   .et-more, .et-add-find { min-block-size: 44px; }
 }
 @media (max-width: 768px) {
-  html body .exam-builder-page :is(.et-pop-foot, .et-change-item, .et-hold, .et-drill-actions) .btn.btn-sm,
+  html body .exam-builder-page :is(.et-pop-foot, .et-change-item, .et-hold, .et-drill-actions, .et-setup) .btn.btn-sm,
   html body .exam-builder-page :is(.et-pop-foot, .et-change-item, .et-hold, .et-drill-actions) .btn.btn-icon { min-width: var(--control-h); min-height: var(--control-h); }
   /* A panel spans the window under its button. */
   .et-pop { position: static; }
   .et-pop-panel, main.exam-builder-page[data-run="open"] .et-switcher-panel { inset-inline: 8px; inline-size: auto; max-inline-size: none; max-block-size: 72dvh; }
-  .et-tools, .et-tab-line { position: relative; }
+  .et-tools, .et-tab-line, .et-course-line { position: relative; }
+  /* The names of the views in one line; the figures are of the board. */
+  .et-tab-line > .ux-overflow > .ux-tabs > .ux-tab { flex: none; white-space: nowrap; }
+  .et-tab-line > .ux-overflow > .ux-tabs > .ux-tab::after { content: none; }
+  .exam-builder-page[data-view="setup"] .et-tab-line > :is(.et-figs, .tab-line-end) { display: none; }
   #examSummaryCards > .figures { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .et-overview-week { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   .et-peer { min-block-size: 44px; }
   .et-more { min-block-size: 44px; }
   .et-tools > .et-find { flex: 1 1 100%; }
   .et-find > kbd, .et-colours > .et-legend { display: none; }
+  .et-course-picker > input { padding-inline-end: 46px !important; }
+  .et-course-picker-toggle { inline-size: 44px; }
+  .et-course-picker-option, .et-link-chip, .et-lock-chip, .et-course-table thead .pick > .tick { min-block-size: 44px; }
+  :is(.et-link-chip-remove, .et-lock-chip-remove) { inline-size: 44px; block-size: 44px; }
+  .et-build .facts { gap: 0; }
+  .et-build .facts > div { position: relative; align-items: center; min-block-size: 44px; }
+  .et-build dt > a::after { content: ''; position: absolute; inset: 0; }
+  .et-build-says[href] { display: flex; align-items: center; min-block-size: 44px; }
 }
 @media (prefers-reduced-motion: reduce) { .et-job-bar-fill { transition: none; } }
 @media print { .et-tools, .et-holds, .et-inspector, .et-tab-line { display: none; } }
@@ -709,444 +957,10 @@ main.exam-builder-page {
   --et-glyph-alert: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='black' fill-rule='evenodd' d='M8 1a7 7 0 1 1 0 14A7 7 0 0 1 8 1Zm-.9 3.2h1.8l-.3 5H7.4l-.3-5Zm.9 6.3a1 1 0 1 1 0 2 1 1 0 0 1 0-2Z'/%3E%3C/svg%3E");
 }
 
-/* ── 3. Setup form: steps, periods, scope and courses ──────────────────── */
-/* A step opens with a rule on the page's ground, like every other section in
-   the app. */
-main.exam-builder-page .et-section,
-main.exam-builder-page .et-panel {
-  min-width: 0;
-  margin-bottom: 28px;
-  padding: 18px 0 0;
-  border: 0;
-  border-top: 1px solid var(--rule-strong);
-  border-radius: 0;
-  background: none;
-  box-shadow: none;
-}
-main.exam-builder-page .et-section-heading {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  margin-bottom: 16px;
-}
-main.exam-builder-page .et-step {
-  display: inline-flex;
-  flex: 0 0 28px;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  margin-top: 1px;
-  border: 1px solid var(--et-border);
-  border-radius: var(--radius-sm);
-  background: var(--et-subtle);
-  color: var(--et-muted);
-  font-size: var(--text-sm);
-  font-weight: 700;
-}
-main.exam-builder-page .et-section-heading h2 {
-  margin: 0;
-  font-family: var(--font-body);
-  font-size: var(--text-md);
-  font-weight: 700;
-  line-height: 1.5;
-  letter-spacing: 0;
-}
-main.exam-builder-page .et-section-heading p {
-  margin: .25rem 0 0;
-  color: var(--et-muted);
-  font-size: var(--text-sm);
-  line-height: 1.5;
-}
-main.exam-builder-page .et-section-heading > div { min-width: 0; }
-main.exam-builder-page .et-section-heading > :is(.et-selection-count, .btn) {
-  margin-inline-start: auto;
-  flex: 0 0 auto;
-}
-main.exam-builder-page .et-panel > h6 {
-  font-family: var(--font-body);
-  font-size: var(--text-md);
-  text-transform: none;
-  letter-spacing: 0;
-}
-main.exam-builder-page .et-selection-count {
-  padding: 5px 9px;
-  border: 1px solid var(--et-border);
-  border-radius: var(--radius-xs);
-  background: var(--et-subtle);
-  white-space: nowrap;
-}
-main.exam-builder-page .et-basic-fields {
-  display: grid;
-  grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr));
-  gap: 12px;
-}
-main.exam-builder-page .et-basic-fields > * { min-width: 0; }
-main.exam-builder-page .et-basic-fields .form-control-compact { text-align: start; }
-main.exam-builder-page .et-periods-block {
-  margin-top: 12px;
-  padding-top: 12px;
-  border-top: 1px solid var(--et-border);
-}
-main.exam-builder-page .et-periods-heading {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 12px;
-}
-main.exam-builder-page .et-periods-heading :is(h3, .form-label) {
-  margin: 0;
-  font-size: var(--text-base);
-  font-weight: 600;
-}
-main.exam-builder-page #etPeriodsRepeater {
-  display: flex !important;
-  flex-wrap: wrap;
-  gap: 8px !important;
-}
-main.exam-builder-page #etPeriodsRepeater .et-period-row {
-  display: grid !important;
-  grid-template-columns: 22px max-content 10px max-content 32px;
-  align-items: center;
-  gap: 4px !important;
-  padding: 4px 4px 4px 6px;
-  border: 1px solid var(--et-border);
-  border-radius: var(--radius-sm);
-  background: var(--et-surface);
-}
-main.exam-builder-page #etPeriodsRepeater .et-period-row:has(.is-invalid) {
-  border-color: var(--et-danger);
-}
-main.exam-builder-page .et-period-number {
-  color: var(--et-muted);
-  text-align: center;
-  font-size: var(--text-xs);
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-main.exam-builder-page :is(.et-period-start, .et-period-end) {
-  width: 100%;
-  max-width: 100% !important;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-}
-/* A time field is as wide as its text in its own font: 6ch holds a time's
-   digits, and 3.7em the letters of HH:MM, whose H and M are wide beside the 0
-   in Noto Kufi, Noto Naskh and Segoe UI (the fonts that draw when Inter is
-   missing). No
-   fixed width cuts the last digit of an Arabic time. */
-main.exam-builder-page #etPeriodsRepeater :is(.et-period-start, .et-period-end) {
-  width: calc(max(6ch, 3.9em) + 18px);
-  padding-inline: 8px !important;
-}
-main.exam-builder-page #etPeriodsRepeater .btn.et-period-remove { width: 32px; }
-/* Arabic reads the chips from the right; each chip's times stay left to right
-   (the repeater is dir="ltr"). */
-html[dir="rtl"] main.exam-builder-page #etPeriodsRepeater { flex-direction: row-reverse; }
-main.exam-builder-page .et-period-sep {
-  color: var(--et-muted);
-  text-align: center;
-}
-main.exam-builder-page .btn.et-period-remove {
-  width: var(--control-h);
-  min-height: var(--control-h);
-  padding: .375rem !important;
-  font-size: var(--text-lg) !important;
-  line-height: 1;                 /* as tall as its fields on the 32px ladder */
-  border-color: transparent !important;
-  color: var(--et-muted) !important;
-}
-main.exam-builder-page .btn.et-period-remove:hover {
-  color: var(--et-danger) !important;
-  border-color: var(--et-danger) !important;
-  background: var(--et-danger-soft) !important;
-}
-main.exam-builder-page #etPeriodsFeedback {
-  padding: .6rem .75rem;
-  border-inline-start: 3px solid var(--et-danger);
-  border-radius: 3px;
-  background: var(--et-danger-soft);
-  font-size: var(--text-sm);
-}
-main.exam-builder-page #etCalendarDetails {
-  margin-top: 8px;
-  color: var(--et-muted);
-  font-size: var(--text-sm);
-}
-main.exam-builder-page #etCalendarDetails summary {
-  width: fit-content;
-  padding: 6px 0;
-  cursor: pointer;
-  color: var(--et-text);
-  font-weight: 500;
-}
-main.exam-builder-page #dayPreview {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding-top: 8px;
-  font-family: var(--font-body) !important;
-  line-height: 1.8;
-}
-main.exam-builder-page #dayPreview > span {
-  padding: 2px 7px;
-  border: 1px solid var(--et-border);
-  border-radius: var(--radius-xs);
-  background: var(--et-subtle);
-  color: var(--et-muted);
-  font-size: var(--text-xs);
-}
-
-main.exam-builder-page .et-scope-panel {
-  display: flex;
-  flex-direction: column;
-}
-main.exam-builder-page .et-scope-panel fieldset {
-  min-width: 0;
-  min-inline-size: 0;
-  padding: 0;
-  margin: 0 0 22px;
-  border: 0;
-}
-main.exam-builder-page .et-scope-panel legend {
-  float: none;
-  width: auto;
-  margin-bottom: 10px;
-}
-main.exam-builder-page :is(#progList, #secList) {
-  min-height: 0 !important;
-  max-height: none !important;
-  padding: 0 !important;
-  border: 0 !important;
-  border-radius: 0 !important;
-  gap: 8px !important;
-  overflow: visible !important;
-}
-main.exam-builder-page #progList {
-  display: grid !important;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-main.exam-builder-page #secList {
-  display: flex !important;
-  flex-wrap: wrap;
-}
-main.exam-builder-page :is(#progList, #secList) .et-chip {
-  display: flex;
-  min-width: 0;
-  min-height: var(--control-h);
-  height: var(--control-h);
-  box-sizing: border-box;
-  gap: 8px;
-  padding: 8px 10px;
-  border: 1px solid var(--et-border);
-  border-radius: var(--radius-sm);
-  background: var(--et-surface);
-  color: var(--et-text);
-  font-size: var(--text-sm);
-  font-weight: 500;
-}
-main.exam-builder-page :is(#progList, #secList) .et-chip:has(input:checked) {
-  border-color: var(--et-selected-border);
-  background: var(--et-accent-soft);
-  color: var(--et-text);
-}
-main.exam-builder-page :is(#progList, #secList) .et-chip:hover { border-color: var(--et-accent); }
-main.exam-builder-page #examSettingsControls .et-chip input[type="checkbox"] {
-  display: inline-block;
-  position: static;
-  flex: 0 0 16px;
-  width: 16px;
-  height: 16px;
-  padding: 0;
-  margin: 0;
-  overflow: visible;
-  clip: auto;
-  clip-path: none;
-  white-space: normal;
-  border: 1px solid var(--et-field-border);
-}
-main.exam-builder-page #examSettingsControls .et-chip:focus-within {
-  outline: 2px solid var(--et-focus);
-  outline-offset: 2px;
-}
-main.exam-builder-page :is(#progCount, #secCount, #courseCount) {
-  color: var(--et-muted);
-  font-size: var(--text-xs);
-  font-weight: 400;
-  margin-inline-start: .375rem;
-}
-main.exam-builder-page #courseCount { margin-inline-start: auto; }
-/* An empty count draws no empty pill. */
-main.exam-builder-page :is(#progCount, #secCount, #courseCount):empty { display: none; }
-/* Load Courses sits under the note it belongs to, not at the foot of the
-   stretched column; narrow screens set their own spacing (section 24). */
-main.exam-builder-page .et-scope-footer {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  margin-top: 24px;
-}
-main.exam-builder-page .et-scope-footer .btn { flex: 0 0 auto; }
-main.exam-builder-page .et-scope-footer :is(p, small) {
-  margin: 0;
-  color: var(--et-muted);
-  font-size: var(--text-sm);
-  line-height: 1.5;
-}
-
-main.exam-builder-page #courseEmptyState,
-main.exam-builder-page .et-course-empty {
-  padding: 28px 20px;
-  border: 1px dashed var(--et-border);
-  border-radius: var(--radius-sm);
-  background: var(--et-subtle);
-  color: var(--et-muted);
-  text-align: center;
-}
-main.exam-builder-page #courseEmptyState p {
-  max-width: 58ch;
-  margin: .375rem auto 0;
-}
-main.exam-builder-page .et-course-toolbar {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 12px;
-  align-items: end;
-  margin-bottom: 12px;
-}
-main.exam-builder-page .et-course-show { min-width: 0; }
-main.exam-builder-page .et-course-show .ux-seg { width: fit-content; }
-main.exam-builder-page .et-course-toolbar > * { min-width: 0; }
-main.exam-builder-page .et-course-actions {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 14px;
-}
-main.exam-builder-page .et-course-actions .btn {
-  min-height: var(--control-h-sm);
-  padding: .375rem .65rem !important;
-  font-size: var(--text-xs) !important;
-}
-main.exam-builder-page #courseSearchCount {
-  margin-inline-end: auto;
-  color: var(--et-muted);
-  font-size: var(--text-sm);
-}
-main.exam-builder-page .et-selection-menu { position: relative; }
-main.exam-builder-page .et-selection-menu > summary {
-  padding: 7px 10px;
-  border: 1px solid var(--et-field-border);
-  border-radius: var(--radius-sm);
-  color: var(--et-text);
-  background: var(--et-surface);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  cursor: pointer;
-}
-main.exam-builder-page .et-selection-menu[open] { flex-basis: 100%; }
-main.exam-builder-page .et-selection-menu[open] > summary {
-  width: fit-content;
-  background: var(--et-subtle);
-}
-main.exam-builder-page .et-selection-menu > div {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 8px;
-  margin-top: 8px;
-  padding: 12px;
-  border: 1px solid var(--et-border);
-  border-radius: var(--radius-sm);
-  background: var(--et-subtle);
-}
-main.exam-builder-page .et-selection-menu > div > p { grid-column: 1 / -1; }
-main.exam-builder-page .et-selection-menu p {
-  margin: 0 0 4px;
-  color: var(--et-muted);
-  font-size: var(--text-xs);
-  line-height: 1.5;
-}
-main.exam-builder-page .et-selection-menu .btn { justify-content: flex-start; }
-main.exam-builder-page .et-course-table-head,
-main.exam-builder-page #courseList .et-course-option {
-  display: grid;
-  grid-template-columns: 20px minmax(0, 1fr) minmax(110px, .3fr) 80px 80px;
-  align-items: center;
-  gap: 16px;
-  padding: 12px 16px;
-}
-main.exam-builder-page .et-course-table-head {
-  border: 1px solid var(--et-border);
-  border-bottom: 0;
-  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
-  background: var(--et-subtle);
-  color: var(--et-muted);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  overflow-y: auto;
-  scrollbar-gutter: stable;
-}
-main.exam-builder-page #courseList {
-  max-height: 440px !important;
-  min-height: 0;
-  padding: 0 !important;
-  overflow-y: auto;
-  overflow-x: hidden;
-  overscroll-behavior-y: contain;
-  scrollbar-gutter: stable;
-  border: 1px solid var(--et-border) !important;
-  border-radius: 0 0 var(--radius-sm) var(--radius-sm) !important;
-  background: var(--et-surface);
-}
-main.exam-builder-page #courseList .et-course-option {
-  width: 100%;
-  min-height: 66px;
-  margin: 0;
-  border: 0;
-  border-bottom: 1px solid var(--et-border);
-  border-radius: 0;
-  background: var(--et-surface);
-  color: var(--et-text);
-  font-size: var(--text-sm);
-  font-weight: 400;
-  cursor: pointer;
-}
-main.exam-builder-page #courseList .et-course-option:last-child { border-bottom: 0; }
-main.exam-builder-page #courseList .et-course-option.active,
-main.exam-builder-page #courseList .et-course-option:has(input:checked) {
-  background: var(--et-accent-soft);
-  color: var(--et-text);
-}
-main.exam-builder-page #courseList .et-course-option:hover { background: var(--et-subtle); }
-main.exam-builder-page #courseList .et-course-option:focus-within {
-  position: relative;
-  outline-offset: -3px;
-}
+/* ── (dialogs, until rebuilt) ── */
 main.exam-builder-page .et-course-main {
   display: block;
   min-width: 0;
-}
-main.exam-builder-page .et-setup .et-course-code {
-  display: inline-flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-inline-end: 8px;
-  color: var(--et-text);
-  font-size: var(--text-sm);
-  font-weight: 700;
-}
-main.exam-builder-page .et-setup .et-course-name {
-  display: block;
-  max-width: none;
-  margin-top: 3px;
-  color: var(--et-text);
-  font-size: var(--text-sm);
-  font-weight: 400;
-  line-height: 1.45;
-  overflow-wrap: anywhere;
 }
 main.exam-builder-page .et-course-plans,
 main.exam-builder-page .et-course-level,
@@ -1158,10 +972,6 @@ main.exam-builder-page .et-course-enrollment {
   opacity: 1;
   overflow-wrap: anywhere;
 }
-main.exam-builder-page .et-course-enrollment {
-  font-variant-numeric: tabular-nums;
-  text-align: end;
-}
 main.exam-builder-page .et-mobile-label {
   position: absolute;
   width: 1px;
@@ -1172,7 +982,6 @@ main.exam-builder-page .et-mobile-label {
   clip-path: inset(50%);
   white-space: nowrap;
 }
-main.exam-builder-page .et-course-table-head > :last-child { text-align: end; }
 main.exam-builder-page .et-online-badge {
   display: inline-block;
   padding: 1px 6px;
@@ -1183,252 +992,6 @@ main.exam-builder-page .et-online-badge {
   font-size: var(--text-micro);
   line-height: 1.5;
   font-weight: 500;
-}
-
-/* ── 4. Fixed exam times ───────────────────────────────────────────────── */
-main.exam-builder-page .et-fixed-exams .et-pin-fields {
-  display: grid;
-  grid-template-columns: minmax(0, 2.2fr) minmax(120px, .8fr) minmax(150px, 1fr) auto;
-  gap: 12px;
-  align-items: end;
-}
-main.exam-builder-page .et-fixed-exams .et-pin-fields > div { min-width: 0; }
-main.exam-builder-page .et-pin-course-field { grid-column: auto; }
-main.exam-builder-page .et-course-picker {
-  position: relative;
-  min-width: 0;
-}
-main.exam-builder-page #examPinCourseSearch { padding-inline-end: 42px !important; }
-main.exam-builder-page .et-course-picker-toggle {
-  position: absolute;
-  inset-block: 1px;
-  inset-inline-end: 1px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 38px;
-  padding: 0;
-  border: 0;
-  border-radius: 0 var(--radius-xs) var(--radius-xs) 0;
-  background: transparent;
-  color: var(--et-muted);
-  cursor: pointer;
-}
-main.exam-builder-page .et-course-picker-toggle:hover {
-  color: var(--et-accent-text);
-  background: var(--et-subtle);
-}
-main.exam-builder-page .et-course-picker-toggle:disabled { cursor: not-allowed; }
-html[dir="rtl"] main.exam-builder-page .et-course-picker-toggle {
-  border-radius: var(--radius-xs) 0 0 var(--radius-xs);
-}
-main.exam-builder-page .et-course-picker-popup {
-  position: absolute;
-  inset-inline: 0;
-  top: calc(100% + 6px);
-  z-index: 40;
-  overflow: hidden;
-  border: 1px solid var(--et-field-border);
-  border-radius: var(--radius-sm);
-  background: var(--et-surface);
-  box-shadow: 0 6px 20px rgb(15 35 55 / 16%);
-}
-main.exam-builder-page .et-course-picker[data-placement="above"] .et-course-picker-popup {
-  top: auto;
-  bottom: calc(100% + 6px);
-}
-main.exam-builder-page #examPinCourseResults {
-  position: relative;
-  max-height: 300px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-main.exam-builder-page .et-course-picker-option {
-  display: grid;
-  min-height: 48px;
-  gap: 3px;
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--et-border);
-  color: var(--et-text);
-  font-size: var(--text-sm);
-  line-height: 1.45;
-  overflow-wrap: anywhere;
-  cursor: pointer;
-}
-main.exam-builder-page .et-course-picker-option:last-child { border-bottom: 0; }
-main.exam-builder-page .et-course-picker-option strong {
-  width: fit-content;
-  font-weight: 700;
-}
-main.exam-builder-page .et-course-picker-option small {
-  color: var(--et-muted);
-  font-size: var(--text-xs);
-}
-main.exam-builder-page .et-course-picker-option:hover,
-main.exam-builder-page .et-course-picker-option.is-active {
-  background: var(--et-accent-soft);
-  box-shadow: inset 3px 0 var(--et-accent);
-}
-html[dir="rtl"] main.exam-builder-page .et-course-picker-option.is-active {
-  box-shadow: inset -3px 0 var(--et-accent);
-}
-main.exam-builder-page .et-course-picker-empty {
-  margin: 0;
-  padding: 16px;
-  color: var(--et-muted);
-  font-size: var(--text-sm);
-}
-main.exam-builder-page #examPinNotice {
-  margin-top: 12px !important;
-  font-size: var(--text-sm);
-  line-height: 1.5;
-  color: var(--et-muted);
-}
-main.exam-builder-page .et-pin-invalid { background: var(--et-danger-soft) !important; }
-main.exam-builder-page .et-pin-problem { color: var(--et-danger); }
-main.exam-builder-page .et-pin-actions { gap: 8px; }
-
-/* ── 5. Linked exams ───────────────────────────────────────────────────── */
-/* Courses examined as one exam. The builder section mirrors Fixed exam times
-   (section 4); the board draws a link's cards as one group. */
-main.exam-builder-page .et-link-fields {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 12px;
-  align-items: end;
-}
-main.exam-builder-page .et-link-fields > div { min-width: 0; }
-main.exam-builder-page #examLinkCourseSearch { padding-inline-end: 42px !important; }
-main.exam-builder-page .et-link-pending {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 10px 0 0;
-  padding: 0;
-  list-style: none;
-}
-main.exam-builder-page .et-link-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  max-width: 100%;
-  padding-block: 2px;
-  padding-inline: 10px 2px;
-  border: 1px solid var(--et-accent);
-  border-radius: var(--radius-sm);
-  background: var(--et-accent-soft);
-  color: var(--et-text);
-  font-size: var(--text-sm);
-}
-main.exam-builder-page .et-link-chip-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--et-muted);
-  font-size: var(--text-xs);
-}
-main.exam-builder-page .et-link-chip-remove {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 30px;
-  width: 30px;
-  height: 30px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  color: var(--et-muted);
-  font-size: var(--text-lg);
-  line-height: 1;
-  cursor: pointer;
-}
-main.exam-builder-page .et-link-chip-remove:hover {
-  color: var(--et-danger);
-  background: var(--et-danger-soft);
-}
-main.exam-builder-page .et-link-chip-remove:focus-visible {
-  outline: 2px solid var(--et-focus);
-  outline-offset: 1px;
-}
-main.exam-builder-page .et-link-code {
-  font-weight: 700;
-  white-space: nowrap;
-}
-main.exam-builder-page #examLinkNotice {
-  margin-top: 12px !important;
-  font-size: var(--text-sm);
-  line-height: 1.5;
-  color: var(--et-muted);
-}
-main.exam-builder-page .et-link-warnings {
-  margin-top: 10px;
-  padding: 10px 12px;
-  border: 1px solid var(--et-warning);
-  border-radius: var(--radius-sm);
-  background: var(--et-warning-soft);
-  color: var(--et-warning);
-}
-main.exam-builder-page .et-link-warnings h3 {
-  margin: 0 0 4px;
-  color: inherit;
-  font-size: var(--text-sm);
-  font-weight: 600;
-}
-main.exam-builder-page .et-link-warnings ul {
-  margin: 0;
-  padding-inline-start: 18px;
-  font-size: var(--text-sm);
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-main.exam-builder-page .et-link-table {
-  width: 100%;
-  margin: 10px 0 0;
-  table-layout: fixed;
-}
-main.exam-builder-page .et-link-table :is(th, td):nth-child(2) { width: 30%; }
-main.exam-builder-page .et-link-table :is(th, td):nth-child(3) {
-  width: 8.5rem;
-  text-align: end;
-}
-main.exam-builder-page .et-link-table td { overflow-wrap: anywhere; }
-main.exam-builder-page .et-link-invalid > td { background: var(--et-danger-soft) !important; }
-main.exam-builder-page .et-link-members {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 14px;
-  min-width: 0;
-}
-main.exam-builder-page .et-link-member {
-  display: inline-flex;
-  flex-direction: column;
-  min-width: 0;
-  max-width: 100%;
-}
-main.exam-builder-page .et-link-member .et-course-name {
-  margin-top: 1px;
-  color: var(--et-muted);
-  font-size: var(--text-xs);
-}
-main.exam-builder-page .et-link-member.is-invalid .et-link-code {
-  color: var(--et-danger);
-  text-decoration: underline wavy;
-  text-underline-offset: 3px;
-}
-main.exam-builder-page .et-link-problem {
-  display: block;
-  margin-top: 4px;
-  color: var(--et-danger);
-  font-size: var(--text-xs);
-  line-height: 1.45;
-}
-main.exam-builder-page .et-link-time small {
-  display: block;
-  color: var(--et-muted);
-  font-size: var(--text-xs);
 }
 main.exam-builder-page .et-link-dialog-members {
   display: grid;
@@ -1495,180 +1058,6 @@ main.exam-builder-page .et-link-bar { flex-wrap: wrap; }
 main.exam-builder-page .et-link-bar-warnings {
   color: var(--et-warning);
   overflow-wrap: anywhere;
-}
-
-/* ── 6. Locked days and periods ────────────────────────────────────────── */
-main.exam-builder-page .et-row-lock {
-  display: inline-flex;
-  vertical-align: middle;
-  margin-inline-end: 5px;
-  color: var(--et-lock);
-}
-main.exam-builder-page .et-lock-kind {
-  display: inline-block;
-  padding: 1px 7px;
-  border: 1px solid var(--et-lock-border);
-  border-radius: var(--radius-xs);
-  color: var(--et-lock);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  line-height: 1.5;
-}
-main.exam-builder-page .et-lock-issue td { overflow-wrap: anywhere; }
-main.exam-builder-page .et-lock-where {
-  display: inline-flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px 6px;
-  min-width: 0;
-}
-main.exam-builder-page .et-lock-where > .i { color: var(--et-lock); }
-main.exam-builder-page .et-lock-where small {
-  color: var(--et-muted);
-  font-weight: 400;
-}
-main.exam-builder-page #examLockIntro:empty { display: none; }
-main.exam-builder-page #examLockNotice {
-  margin-top: 12px !important;
-  font-size: var(--text-sm);
-  line-height: 1.5;
-  color: var(--et-muted);
-}
-main.exam-builder-page #examLockNotice:empty { display: none; }
-main.exam-builder-page .et-lock-table {
-  width: 100%;
-  margin: 10px 0 0;
-  table-layout: fixed;
-}
-main.exam-builder-page .et-lock-table :is(th, td):nth-child(2) { width: 30%; }
-main.exam-builder-page .et-lock-table :is(th, td):nth-child(3) {
-  width: 8.5rem;
-  text-align: end;
-}
-main.exam-builder-page .et-lock-table td { overflow-wrap: anywhere; }
-main.exam-builder-page .et-lock-invalid > td { background: var(--et-danger-soft) !important; }
-main.exam-builder-page .et-lock-problem {
-  display: block;
-  margin-top: 4px;
-  color: var(--et-danger);
-  font-size: var(--text-xs);
-  line-height: 1.45;
-}
-@media (max-width: 600px) {
-  /* Each lock a block of its own: where, its exams, then Unlock. */
-  main.exam-builder-page :is(.et-lock-table, .et-lock-table tbody, .et-lock-table tr, .et-lock-table td) {
-    display: block;
-    width: 100% !important;
-  }
-  main.exam-builder-page .et-lock-table thead {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-  main.exam-builder-page .et-lock-table tr {
-    padding-block: 10px;
-    border-bottom: 1px solid var(--et-border);
-  }
-  main.exam-builder-page .et-lock-table td {
-    padding: 2px 8px !important;
-    border: 0 !important;
-    text-align: start !important;
-  }
-}
-/* ── 7. Options, status and request errors ─────────────────────────────── */
-main.exam-builder-page .et-options-fields {
-  display: flex;
-  align-items: center;
-  gap: 20px;
-  flex-wrap: wrap;
-}
-main.exam-builder-page .et-options-fields > label {
-  display: flex;
-  flex: 1 1 230px;
-  align-items: flex-start;
-  gap: 10px;
-  margin: 0;
-}
-main.exam-builder-page .et-options-fields > label > input {
-  flex: 0 0 16px;
-  width: 16px;
-  height: 16px;
-  margin-top: 4px;
-}
-main.exam-builder-page .et-options-fields > label > span {
-  display: grid;
-  gap: 3px;
-}
-main.exam-builder-page .et-options-fields strong {
-  color: var(--et-text);
-  font-size: var(--text-sm);
-  font-weight: 600;
-}
-main.exam-builder-page .et-options-fields small {
-  color: var(--et-muted);
-  font-size: var(--text-xs);
-  line-height: 1.5;
-}
-main.exam-builder-page .et-options-fields > div { flex: 0 0 155px; }
-main.exam-builder-page .et-options-fields .form-control-compact { width: 74px; }
-main.exam-builder-page #etStatus {
-  margin-block: 12px 20px;
-  padding: 12px 16px;
-  border: 1px solid var(--et-border);
-  border-radius: var(--radius-sm);
-  background: var(--et-subtle);
-  color: var(--et-muted);
-  font-size: var(--text-sm);
-}
-main.exam-builder-page #etStatus.alert-danger {
-  border-color: var(--et-danger);
-  background: var(--et-danger-soft);
-  color: var(--et-danger);
-}
-main.exam-builder-page #etStatus.alert-success {
-  border-color: var(--et-selected-border);
-  background: var(--et-accent-soft);
-  color: var(--et-text);
-}
-main.exam-builder-page .alert-warning {
-  border-color: var(--et-warning);
-  background: var(--et-warning-soft);
-  color: var(--et-warning);
-}
-main.exam-builder-page .et-request-error {
-  margin-block: 0 12px;
-  padding: 10px 12px;
-  border: 1px solid var(--et-danger);
-  border-radius: var(--radius-sm);
-  background: var(--et-danger-soft);
-  color: var(--et-danger);
-  font-size: var(--text-sm);
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-main.exam-builder-page #examEditorRequestError { margin-block: 10px 0; }
-main.exam-builder-page .et-request-error a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 36px;
-  padding-inline: 6px;
-  color: inherit;
-  font-weight: 600;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-main.exam-builder-page .et-request-error a:focus-visible {
-  outline: 2px solid var(--et-focus);
-  outline-offset: 2px;
-  border-radius: 3px;
-}
-main.exam-builder-page .et-request-error .et-source-review-action {
-  margin-inline-start: 8px;
-  min-height: 36px;
-  white-space: normal;
 }
 
 /* ── 20. Dialogs: shared look and Move ─────────────────────────────────── */
@@ -2576,85 +1965,6 @@ main.exam-builder-page .et-add-name .et-field-help {
   display: block;
   margin-top: 4px;
 }
-main.exam-builder-page .et-add-report-title {
-  margin: 10px 0 2px;
-  font-weight: 700;
-}
-main.exam-builder-page .et-add-why { color: var(--et-muted); }
-main.exam-builder-page .et-add-find {
-  display: inline-flex;
-  align-items: center;
-  min-height: 24px;
-  margin-inline-start: 6px;
-  padding: 0 4px;
-  border: 0;
-  border-radius: var(--radius-xs);
-  background: none;
-  color: var(--et-accent-text);
-  font: inherit;
-  font-weight: 600;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  cursor: pointer;
-}
-main.exam-builder-page .et-add-find:focus-visible {
-  outline: 2px solid var(--et-focus);
-  outline-offset: 2px;
-}
-main.exam-builder-page .et-add-find:disabled {
-  color: var(--et-muted);
-  text-decoration: none;
-}
-main.exam-builder-page .et-course-outside { margin-top: 18px; }
-main.exam-builder-page .et-course-outside-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px 12px;
-  margin-bottom: 6px;
-}
-main.exam-builder-page .et-course-outside-head h3 {
-  margin: 0;
-  font-size: var(--text-base);
-  font-weight: 700;
-}
-main.exam-builder-page #courseOutsideStatus:empty { display: none; }
-main.exam-builder-page #courseOutsideList {
-  max-height: 360px;
-  overflow-y: auto;
-  overscroll-behavior-y: contain;
-  border: 1px solid var(--et-border);
-  border-radius: var(--radius-sm);
-  background: var(--et-subtle);
-}
-main.exam-builder-page #courseOutsideList:empty { display: none; }
-main.exam-builder-page #courseOutsideList .et-course-option {
-  display: grid;
-  grid-template-columns: 20px minmax(0, 1fr) minmax(110px, .3fr) 80px 80px;
-  align-items: center;
-  gap: 16px;
-  min-height: 58px;
-  margin: 0;
-  padding: 10px 16px;
-  border: 0;
-  border-bottom: 1px solid var(--et-border);
-  border-radius: 0;
-  background: transparent;
-  color: var(--et-text);
-  font-size: var(--text-sm);
-}
-main.exam-builder-page #courseOutsideList .et-course-option:last-child { border-bottom: 0; }
-main.exam-builder-page .et-loaded-note {
-  margin: 10px 0 0;
-  padding: 8px 10px;
-  border: 1px solid var(--et-selected-border);
-  border-radius: var(--radius-sm);
-  background: var(--et-accent-soft);
-  color: var(--et-text);
-  font-size: var(--text-sm);
-  line-height: 1.5;
-}
 @media (max-width: 600px) {
   main.exam-builder-page .et-add-fields { grid-template-columns: minmax(0, 1fr); }
   main.exam-builder-page .et-add-row {
@@ -2676,39 +1986,6 @@ main.exam-builder-page .et-loaded-note {
     grid-column: 3;
     font-size: var(--text-xs);
   }
-  main.exam-builder-page #courseOutsideList .et-course-option {
-    grid-template-columns: 20px minmax(0, 1fr) auto;
-    gap: 5px 10px;
-    padding: 12px;
-  }
-  main.exam-builder-page #courseOutsideList .et-add-mark {
-    grid-row: 1 / span 3;
-    align-self: start;
-  }
-  main.exam-builder-page #courseOutsideList .et-course-main {
-    grid-column: 2 / -1;
-    grid-row: 1;
-  }
-  main.exam-builder-page #courseOutsideList .et-course-plans {
-    grid-column: 2;
-    grid-row: 2;
-    font-size: var(--text-xs);
-  }
-  main.exam-builder-page #courseOutsideList .et-course-level {
-    grid-column: 3;
-    grid-row: 2;
-    font-size: var(--text-xs);
-  }
-  main.exam-builder-page #courseOutsideList .et-course-enrollment {
-    grid-column: 2 / -1;
-    grid-row: 3;
-    font-size: var(--text-xs);
-    text-align: start;
-  }
-  main.exam-builder-page .et-course-outside-head .btn {
-    width: 100%;
-    min-height: 44px;
-  }
 }
 @media (pointer: coarse) {
   main.exam-builder-page .et-add-row { min-height: 48px; }
@@ -2722,535 +1999,6 @@ main.exam-builder-page .et-loaded-note {
   main.exam-builder-page .et-add-row:has(input:checked) {
     outline: 2px solid Highlight;
     outline-offset: -2px;
-  }
-}
-
-/* ── 27. Setup in steps ────────────────────────────────────────────────── */
-/* The rail of steps, the form and the build summary that holds Build, laid out
-   by the setup's own width (a size container: the sidebar and the window both
-   change it; docs/EXAM-TIMETABLE-UI.md, section 12). From 1,088px, three
-   columns; from 904px, the form and the summary, the rail across the form's
-   top; narrower, one column with the summary after the form. The rail and the
-   summary stick 12px below the window's top, the summary clear of the
-   back-to-top button's band. */
-main.exam-builder-page .et-setup-details-content { container: et-setup / inline-size; }
-main.exam-builder-page .et-setup {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 16px 24px;
-  align-items: start;
-}
-main.exam-builder-page .et-setup-form {
-  min-width: 0;
-  container: et-setup-form / inline-size;
-  counter-reset: et-setup-step;
-}
-/* Steps are numbered as shown: a step whose section is hidden takes no
-   number. */
-main.exam-builder-page .et-setup-form > .et-section {
-  counter-increment: et-setup-step;
-  scroll-margin-block-start: 12px;
-}
-main.exam-builder-page .et-setup-form .et-step::before {
-  content: counter(et-setup-step, decimal-leading-zero);
-}
-main.exam-builder-page .et-setup-form .et-section-heading h2:focus { outline: none; }
-main.exam-builder-page .et-setup-form .et-section-heading h2:focus-visible {
-  outline: 2px solid var(--et-focus);
-  outline-offset: 3px;
-  border-radius: 2px;
-}
-
-main.exam-builder-page .et-setup-rail { min-width: 0; }
-/* Positioned, so a step's spoken state (.visually-hidden, absolute) is held and
-   clipped by the strip: with <main> as its containing block, a step scrolled
-   out of the strip would widen <main> sideways. */
-main.exam-builder-page .et-rail-list {
-  position: relative;
-  display: flex;
-  gap: 6px;
-  margin: 0;
-  padding: 0 0 4px;
-  list-style: none;
-  overflow-x: auto;
-  scrollbar-width: thin;
-  counter-reset: et-setup-rail;
-}
-main.exam-builder-page .et-rail-list > li {
-  flex: none;
-  counter-increment: et-setup-rail;
-}
-/* Above a phone the steps wrap, so no step hides past the end of a scrolling
-   strip. */
-@media (min-width: 601px) {
-  main.exam-builder-page .et-rail-list {
-    flex-wrap: wrap;
-    overflow-x: visible;
-  }
-}
-main.exam-builder-page .et-rail-link {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 36px;
-  padding: 6px 10px;
-  border: 1px solid var(--et-border);
-  border-radius: var(--radius-sm);
-  background: var(--et-surface);
-  color: var(--et-text);
-  font-size: var(--text-sm);
-  font-weight: 500;
-  line-height: 1.3;
-  text-decoration: none;
-  white-space: nowrap;
-}
-main.exam-builder-page .et-rail-link:hover {
-  border-color: var(--et-selected-border);
-  background: var(--et-subtle);
-  color: var(--et-text);
-}
-main.exam-builder-page .et-rail-link:focus-visible {
-  outline: 2px solid var(--et-focus);
-  outline-offset: 2px;
-}
-main.exam-builder-page .et-rail-link[aria-current="step"] {
-  border-color: var(--et-selected-border);
-  background: var(--et-accent-soft);
-  font-weight: 600;
-}
-main.exam-builder-page .et-rail-number {
-  flex: none;
-  min-width: 2.2ch;
-  color: var(--et-muted);
-  font-size: var(--text-xs);
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-main.exam-builder-page .et-rail-number::before {
-  content: counter(et-setup-rail, decimal-leading-zero);
-}
-main.exam-builder-page .et-rail-name { min-width: 0; }
-/* How a step stands: a tick when done, a count, a mark when it needs
-   attention, a ring while to do; nothing for an optional step. */
-main.exam-builder-page .et-rail-state {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  margin-inline-start: auto;
-}
-main.exam-builder-page .et-rail-state:empty { display: none; }
-main.exam-builder-page [data-state="count"] > .et-rail-link .et-rail-state > [aria-hidden="true"] {
-  min-width: 22px;
-  padding: 1px 6px;
-  border-radius: var(--radius-pill);
-  background: var(--et-subtle);
-  box-shadow: inset 0 0 0 1px var(--et-border);
-  color: var(--et-muted);
-  font-size: var(--text-2xs);
-  font-weight: 700;
-  line-height: 1.5;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-}
-main.exam-builder-page :is([data-state="done"], [data-state="problem"], [data-state="todo"]) > .et-rail-link .et-rail-state::before {
-  content: '';
-  inline-size: 16px;
-  block-size: 16px;
-}
-main.exam-builder-page [data-state="done"] > .et-rail-link .et-rail-state::before {
-  background: var(--et-accent);
-  -webkit-mask: var(--et-glyph-tick) center / 16px no-repeat;
-  mask: var(--et-glyph-tick) center / 16px no-repeat;
-}
-main.exam-builder-page [data-state="problem"] > .et-rail-link .et-rail-state::before {
-  background: var(--et-danger);
-  -webkit-mask: var(--et-glyph-alert) center / 16px no-repeat;
-  mask: var(--et-glyph-alert) center / 16px no-repeat;
-}
-main.exam-builder-page [data-state="todo"] > .et-rail-link .et-rail-state::before {
-  inline-size: 10px;
-  block-size: 10px;
-  margin: 3px;
-  border: 2px solid var(--et-icon);
-  border-radius: 50%;
-}
-main.exam-builder-page [data-state="problem"] > .et-rail-link { border-color: var(--et-danger); }
-
-main.exam-builder-page .et-build-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  min-width: 0;
-  padding: 16px;
-  border: 1px solid var(--et-border);
-  border-radius: var(--radius-md);
-  background: var(--et-surface);
-  box-shadow: 0 1px 3px rgb(15 35 55 / 6%);
-}
-main.exam-builder-page .et-build-title {
-  margin: 0;
-  color: var(--et-muted);
-  font-family: var(--font-body);
-  font-size: var(--text-xs);
-  font-weight: 700;
-  line-height: 1.4;
-}
-main.exam-builder-page .et-build-state {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px 10px;
-  margin: -6px 0 0;
-  color: var(--et-text);
-  font-size: var(--text-md);
-  font-weight: 700;
-  line-height: 1.35;
-}
-main.exam-builder-page .et-build-pill {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 9px;
-  border-radius: var(--radius-pill);
-  background: var(--et-accent-soft);
-  box-shadow: inset 0 0 0 1px var(--et-selected-border);
-  color: var(--et-accent-text);
-  font-size: var(--text-2xs);
-  font-weight: 700;
-}
-main.exam-builder-page .et-build-problem {
-  margin: 0;
-  padding: 8px 10px;
-  border-inline-start: 3px solid var(--et-danger);
-  border-radius: 3px;
-  background: var(--et-danger-soft);
-  color: var(--et-danger);
-  font-size: var(--text-sm);
-  line-height: 1.45;
-  overflow-wrap: anywhere;
-}
-main.exam-builder-page .et-build-problem.is-note {
-  border-inline-start-color: var(--et-selected-border);
-  background: var(--et-subtle);
-  color: var(--et-muted);
-}
-main.exam-builder-page .et-build-body,
-main.exam-builder-page .et-build-numbers {
-  display: grid;
-  gap: 12px;
-  min-width: 0;
-}
-main.exam-builder-page .et-build-when {
-  display: grid;
-  align-content: start;
-  gap: 8px;
-  min-width: 0;
-}
-main.exam-builder-page .et-build-calendar {
-  display: grid;
-  gap: 4px;
-}
-main.exam-builder-page .et-cal-row {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 4px;
-}
-main.exam-builder-page .et-cal-flow { grid-template-columns: repeat(auto-fill, minmax(40px, 1fr)); }
-main.exam-builder-page .et-cal-head {
-  color: var(--et-muted);
-  font-size: var(--text-2xs);
-  font-weight: 600;
-  line-height: 1.3;
-  text-align: center;
-}
-main.exam-builder-page .et-cal-day {
-  display: flex;
-  gap: 2px;
-  min-height: 22px;
-  padding: 3px;
-  border-radius: var(--radius-xs);
-  background: var(--et-subtle);
-  box-shadow: inset 0 0 0 1px var(--et-border);
-}
-main.exam-builder-page .et-cal-day.is-out {
-  background: none;
-  box-shadow: none;
-}
-main.exam-builder-page .et-cal-period {
-  flex: 1 1 0;
-  min-width: 3px;
-  border-radius: 2px;
-  background: var(--et-selected-border);
-}
-main.exam-builder-page .et-cal-period.is-pinned,
-main.exam-builder-page .et-cal-key.is-pinned::before {
-  background: var(--et-warning);
-}
-main.exam-builder-page .et-cal-period.is-locked,
-main.exam-builder-page .et-cal-key.is-locked::before {
-  background: repeating-linear-gradient(135deg, var(--et-lock) 0 2px, var(--et-lock-border) 2px 4px);
-}
-main.exam-builder-page .et-cal-period.is-locked.is-pinned {
-  box-shadow: inset 0 0 0 2px var(--et-warning);
-}
-main.exam-builder-page .et-build-days {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 12px;
-  margin: 0;
-  color: var(--et-muted);
-  font-size: var(--text-xs);
-  line-height: 1.45;
-  font-variant-numeric: tabular-nums;
-}
-main.exam-builder-page .et-cal-legend {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 4px 10px;
-}
-main.exam-builder-page .et-cal-key {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-main.exam-builder-page .et-cal-key::before {
-  content: '';
-  inline-size: 8px;
-  block-size: 12px;
-  border-radius: 2px;
-}
-main.exam-builder-page .et-build-figures {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-  margin: 0;
-}
-main.exam-builder-page .et-build-figures > div {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  padding: 8px 10px;
-  border-radius: var(--radius-sm);
-  background: var(--et-subtle);
-}
-main.exam-builder-page .et-build-figures dt {
-  color: var(--et-muted);
-  font-size: var(--text-2xs);
-  font-weight: 600;
-  line-height: 1.35;
-}
-main.exam-builder-page .et-build-figures dd {
-  margin: auto 0 0;
-  padding-block-start: 2px;
-  color: var(--et-text);
-  font-size: var(--text-lg);
-  font-weight: 700;
-  line-height: 1.2;
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
-}
-main.exam-builder-page .et-build-figures dd small {
-  color: var(--et-muted);
-  font-size: var(--text-2xs);
-  font-weight: 600;
-}
-main.exam-builder-page .et-build-holds { margin: 0; }
-main.exam-builder-page .et-build-holds > div {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  padding-block: 6px;
-  border-top: 1px solid var(--et-border);
-  font-size: var(--text-sm);
-  line-height: 1.4;
-}
-main.exam-builder-page .et-build-holds dt {
-  min-width: 0;
-  color: var(--et-muted);
-  font-weight: 500;
-}
-main.exam-builder-page .et-build-holds dd {
-  margin: 0;
-  color: var(--et-text);
-  font-weight: 600;
-  text-align: end;
-  font-variant-numeric: tabular-nums;
-}
-main.exam-builder-page .et-build-btn {
-  width: 100%;
-  min-height: 44px;
-}
-main.exam-builder-page .et-build-hint {
-  margin: -4px 0 0;
-  color: var(--et-muted);
-  font-size: var(--text-xs);
-  line-height: 1.45;
-}
-/* A saved timetable is changed by its own actions: there is no Build to
-   explain. */
-main.exam-builder-page .et-build-panel[data-state="saved"] .et-build-hint { display: none; }
-
-/* One wide column: the summary lays the calendar with the figures under it
-   beside what holds the timetable, so no column runs empty under the
-   calendar. */
-@container et-setup (min-width: 640px) and (max-width: 903.98px) {
-  main.exam-builder-page .et-build-body {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    grid-template-areas: "when holds" "figures holds";
-    column-gap: 24px;
-    align-items: start;
-  }
-  main.exam-builder-page .et-build-numbers { display: contents; }
-  main.exam-builder-page .et-build-when { grid-area: when; }
-  main.exam-builder-page .et-build-figures { grid-area: figures; }
-  main.exam-builder-page .et-build-holds { grid-area: holds; }
-  main.exam-builder-page .et-build-btn {
-    justify-self: start;
-    width: auto;
-    min-width: 220px;
-  }
-  main.exam-builder-page .et-build-panel > .et-build-btn { align-self: flex-start; }
-}
-@container et-setup (min-width: 904px) {
-  main.exam-builder-page .et-setup { grid-template-columns: minmax(0, 1fr) 280px; }
-  main.exam-builder-page .et-setup-rail {
-    grid-column: 1;
-    grid-row: 1;
-  }
-  main.exam-builder-page .et-setup-form {
-    grid-column: 1;
-    grid-row: 2;
-  }
-  main.exam-builder-page .et-build-panel {
-    grid-column: 2;
-    grid-row: 1 / span 2;
-    position: sticky;
-    inset-block-start: calc(12px - var(--exam-page-pad, 24px));
-    max-block-size: calc(100dvh - 12px - 2rem - 48px);
-    overflow-y: auto;
-    overscroll-behavior: contain;
-  }
-}
-@container et-setup (min-width: 1088px) {
-  main.exam-builder-page .et-setup {
-    grid-template-columns: 184px minmax(0, 1fr) 288px;
-    column-gap: 28px;
-  }
-  main.exam-builder-page .et-setup-rail {
-    grid-column: 1;
-    grid-row: 1;
-    position: sticky;
-    inset-block-start: calc(12px - var(--exam-page-pad, 24px));
-  }
-  main.exam-builder-page .et-setup-form {
-    grid-column: 2;
-    grid-row: 1;
-  }
-  main.exam-builder-page .et-build-panel {
-    grid-column: 3;
-    grid-row: 1;
-  }
-  main.exam-builder-page .et-rail-list {
-    flex-direction: column;
-    gap: 2px;
-    padding: 0;
-    overflow: visible;
-  }
-  main.exam-builder-page .et-rail-link {
-    border-color: transparent;
-    background: none;
-    white-space: normal;
-  }
-  main.exam-builder-page .et-rail-link:hover {
-    border-color: transparent;
-    background: var(--et-subtle);
-  }
-  main.exam-builder-page .et-rail-link[aria-current="step"] {
-    border-color: var(--et-selected-border);
-    background: var(--et-accent-soft);
-  }
-  main.exam-builder-page [data-state="problem"] > .et-rail-link:not([aria-current="step"]) {
-    border-color: transparent;
-  }
-}
-
-/* The form's own width decides its fields (a phone keeps its own rules). */
-@container et-setup-form (min-width: 760px) {
-  main.exam-builder-page #progList { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-}
-@media (min-width: 601px) {
-  @container et-setup-form (max-width: 759.98px) {
-    main.exam-builder-page .et-course-toolbar { grid-template-columns: minmax(0, 1fr); }
-  }
-  @container et-setup-form (max-width: 699.98px) {
-    main.exam-builder-page .et-basic-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-    main.exam-builder-page .et-basic-fields > :first-child { grid-column: 1 / -1; }
-    main.exam-builder-page .et-course-table-head,
-    main.exam-builder-page #courseList .et-course-option,
-    main.exam-builder-page #courseOutsideList .et-course-option {
-      grid-template-columns: 20px minmax(0, 1fr) 92px 56px 66px;
-      gap: 10px;
-      padding-inline: 12px;
-    }
-    main.exam-builder-page .et-fixed-exams .et-pin-fields {
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
-    }
-    main.exam-builder-page .et-fixed-exams .et-pin-course-field { grid-column: 1 / -1; }
-  }
-}
-@media (pointer: coarse) {
-  main.exam-builder-page .et-rail-link { min-height: 44px; }
-}
-@media (forced-colors: active) {
-  main.exam-builder-page .et-build-panel { border: 2px solid CanvasText; }
-  main.exam-builder-page .et-rail-link[aria-current="step"] {
-    outline: 2px solid Highlight;
-    outline-offset: -2px;
-  }
-  main.exam-builder-page .et-rail-state::before {
-    background: CanvasText !important;
-    forced-color-adjust: none;
-  }
-  main.exam-builder-page [data-state="todo"] > .et-rail-link .et-rail-state::before {
-    background: none !important;
-    border-color: CanvasText;
-  }
-  main.exam-builder-page .et-cal-day,
-  main.exam-builder-page .et-cal-period,
-  main.exam-builder-page .et-cal-key::before {
-    forced-color-adjust: none;
-  }
-  main.exam-builder-page .et-cal-day {
-    background: Canvas;
-    box-shadow: inset 0 0 0 1px CanvasText;
-  }
-  main.exam-builder-page .et-cal-day.is-out { box-shadow: none; }
-  main.exam-builder-page .et-cal-period { background: GrayText; }
-  main.exam-builder-page .et-cal-period.is-pinned,
-  main.exam-builder-page .et-cal-key.is-pinned::before {
-    background: Highlight;
-  }
-  main.exam-builder-page .et-cal-period.is-locked,
-  main.exam-builder-page .et-cal-key.is-locked::before {
-    background: CanvasText;
-  }
-}
-
-/* Period chips on a touch screen: 44px fields and remove buttons; a phone keeps
-   its full-width rows. */
-@media (pointer: coarse) and (min-width: 601px) {
-  main.exam-builder-page #etPeriodsRepeater .et-period-row {
-    grid-template-columns: 22px max-content 10px max-content 44px;
-  }
-  main.exam-builder-page #etPeriodsRepeater :is(.et-period-start, .et-period-end) {
-    width: calc(max(6ch, 3.9em) + 26px);
-    padding-inline: 12px !important;
-  }
-}
-@media (pointer: coarse) and (max-width: 600px) {
-  main.exam-builder-page #etPeriodsRepeater .et-period-row {
-    grid-template-columns: 20px minmax(0, 1fr) 12px minmax(0, 1fr) 44px;
   }
 }
 

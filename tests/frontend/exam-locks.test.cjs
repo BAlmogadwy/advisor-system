@@ -231,7 +231,7 @@ function browserDrag(ui, code, places) {
   return accepted;
 }
 const refusal = ui => (ui.$('examLockRefusal').hidden ? '' : plain(ui.$('examLockRefusal').textContent));
-const lockRows = ui => Array.from(ui.$('examLockRows').querySelectorAll('tr'));
+const lockRows = ui => Array.from(ui.$('examLockRows').querySelectorAll('li'));
 
 // A place is said as its day and the time it begins.
 const DAY_SAID = AR ? { Sun: 'الأحد', Mon: 'الاثنين', Tue: 'الثلاثاء', Wed: 'الأربعاء', Thu: 'الخميس' } : Object.fromEntries(DAYS.map(day => [day, day]));
@@ -743,8 +743,10 @@ for (const [opened, running] of [['before', '1448/1'], ['after', '1448/2']]) {
     await settled();
     assert.equal(ui.$('examLockEditor').classList.contains('d-none'), true);
     assert.equal(plain(ui.$('etStatus').textContent), (AR
-      ? 'تم تحميل 6 مقرر. اختر المقررات ثم انقر بناء الجدول.'
-      : '6 courses loaded. Select courses then click Build Timetable.') + LOCKS_STAY);
+      ? 'حُمّل 6 مقررات. اختر المقررات ثم ابنِ الجدول.'
+      : '6 courses loaded. Choose the courses, then build the timetable.') + LOCKS_STAY);
+    // Seen as well as heard: nothing else on the page says it.
+    assert.equal(ui.$('etStatus').classList.contains('visually-hidden'), false);
     ui.$('buildBtn').click();
     await settled();
     assert.equal(ui.dialogs.length, 0, 'No locks, no question');
@@ -768,8 +770,10 @@ test('a timetable that is left for a new one says that its locks stay only when 
     ui.emit(program, 'change');
     await settled();
     assert.equal(plain(ui.$('etStatus').textContent), (AR
-      ? 'تغيّرت الفلاتر. انقر تحميل المقررات لتحديث القائمة ومراجعة التثبيتات.'
-      : 'Filters changed. Load Courses to refresh the list and review retained pins.') + said);
+      ? 'تغيّرت البرامج أو فئات الطلاب. حمّل المقررات لتحديث القائمة ومراجعة المواعيد الثابتة.'
+      : 'Programs or students changed. Load courses to refresh the list and review the fixed times.') + said);
+    // Seen only where it says more than the list itself: what becomes of the locks.
+    assert.equal(ui.$('etStatus').classList.contains('visually-hidden'), !said);
     assert.equal(lockRows(ui).length, said || !run.exam_locks ? 0 : 2);
   }
   // Load Courses says it too where nobody is registered in the new term yet.
@@ -835,7 +839,7 @@ test('a Build whose saved run was deleted meanwhile is refused, never built with
   assert.equal(plain(ui.$('etStatus').textContent), `${AR ? 'خطأ' : 'Error'}: ${AR
     ? 'يُبقي القفل الجدول المحفوظ كما هو. حمّل الجدول المحفوظ ثم اقفله.'
     : 'A lock keeps a saved timetable as it is. Load the saved timetable, then lock it.'}`);
-  assert.equal(ui.$('etStatus').classList.contains('alert-danger'), true);
+  assert.equal(ui.$('etStatus').dataset.tone, 'critical');
 });
 
 test('a Build with locks is refused for an unselected locked exam, a changed start day or another scope', async t => {

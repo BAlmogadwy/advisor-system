@@ -17,7 +17,7 @@
 <span id="examRosterTabReason" class="ph-chip et-only-new" hidden>{% if LANGUAGE_CODE == 'ar' %}احفظ جدولاً أو افتح جدولاً محفوظاً أولاً.{% else %}Save or open a timetable first.{% endif %}</span>
 <a id="examRosterLink" class="btn btn-ghost et-only-new" href="{% url 'exam_rosters_page' %}" data-roster-link data-base="{% url 'exam_rosters_page' %}">{% if LANGUAGE_CODE == 'ar' %}قوائم الطلاب{% else %}Student lists{% endif %}</a>
 <details id="examHistoryDetails" class="et-pop et-switcher">
-  <summary id="examHistorySummary" class="btn btn-outline-secondary" title="{% if LANGUAGE_CODE == 'ar' %}الجداول المحفوظة{% else %}Saved timetables{% endif %}"><span class="et-switcher-words">{% if LANGUAGE_CODE == 'ar' %}الجداول المحفوظة{% else %}Saved timetables{% endif %} <span id="examSavedCount" class="n" hidden></span></span>{% icon "chevron-down" 16 %}</summary>
+  <summary id="examHistorySummary" class="btn btn-outline-secondary" title="{% if LANGUAGE_CODE == 'ar' %}الجداول المحفوظة{% else %}Saved timetables{% endif %}"><span class="et-switcher-words">{% if LANGUAGE_CODE == 'ar' %}<span class="et-wordy">الجداول </span>المحفوظة{% else %}Saved<span class="et-wordy"> timetables</span>{% endif %} <span id="examSavedCount" class="n" hidden></span></span>{% icon "chevron-down" 16 %}</summary>
   <div class="et-pop-panel et-switcher-panel">
     <p id="examRunSummary" class="et-run-meta" hidden></p>
     <div id="historyList"><small>{% if LANGUAGE_CODE == 'ar' %}جارٍ التحميل…{% else %}Loading…{% endif %}</small></div>

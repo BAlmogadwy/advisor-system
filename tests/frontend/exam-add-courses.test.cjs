@@ -182,8 +182,8 @@ const TEXT = AR ? {
   submitNone: 'إضافة المقررات',
   unsaved: /احفظ تغييراتك، أو افتح الجدول المحفوظ مجدداً/,
   headline: /أُضيف مقرران دون نقل أي اختبار موجود/,
-  outBadge: 'ليس في هذا الجدول',
-  note: /أنت تعدّل جدولاً محفوظاً/,
+  others: 'مقررات أخرى لهذه البرامج',
+  note: /^يبدأ جدولاً جديداً:$/,
   running: 'جارٍ إضافة المقررات إلى الجدول',
   outside: /لا يوجد طلاب لهذا المقرر في برامج هذا الجدول وشعبه/,
   missing: /لم تعد لـ.*تسجيلات حالية\. احذفه من هذا الجدول واحفظه أولاً/,
@@ -212,8 +212,8 @@ const TEXT = AR ? {
   submitNone: 'Add courses',
   unsaved: /Save your changes, or open the saved timetable again from Saved timetables/,
   headline: /Added 2 courses\. No existing exam moved\./,
-  outBadge: 'Not in this timetable',
-  note: /You are editing a saved timetable/,
+  others: 'Other courses of these programs',
+  note: /^Starts a new timetable:$/,
   running: 'Adding courses to the timetable',
   outside: /This course has no students in this timetable's programmes and sections/,
   missing: /has no current registrations\. Remove it/,
@@ -371,11 +371,12 @@ test('opening setup on a saved timetable lists the other courses of its scope, f
   const outside = Array.from(ui.$('courseOutsideList').querySelectorAll('.et-course-option'));
   assert.deepEqual(outside.map(row => row.querySelector('.et-course-code').textContent).sort(), NEW.map(course => course.course_code).sort());
   assert.equal(ui.$('courseOutsideList').querySelectorAll('input').length, 0, 'Other courses carry no checkbox');
-  assert.ok(outside.every(row => plain(row.querySelector('.et-add-badge').textContent) === TEXT.outBadge));
-  // The timetable's own courses say so.
+  // They stand in a list of their own, under its name and their number.
+  assert.equal(ui.$('courseOutsideHeading').textContent, `${TEXT.others} ${NEW.length}`);
+  assert.ok(ui.$('courseOutsideGroup').contains(ui.$('courseOutsideList')));
+  assert.equal(ui.$('courseOutsideGroup').contains(ui.$('courseList')), false);
   const own = Array.from(ui.$('courseList').querySelectorAll('.et-course-option'));
   assert.equal(own.length, IN_RUN.length);
-  assert.ok(own.every(row => plain(row.querySelector('.et-add-badge').textContent) === TEXT.inTimetable));
   // Search reaches both lists.
   ui.input(ui.$('courseSearch'), 'statistics');
   assert.deepEqual(outside.filter(row => !row.hidden).map(row => row.querySelector('.et-course-code').textContent), ['ST210']);
@@ -423,7 +424,6 @@ test('the setup list offers Add courses with its search, and Load Courses still 
   assert.equal(ui.$('loadedRunBuildNote').hidden, true);
   assert.equal(ui.$('loadCoursesBtn').hasAttribute('aria-describedby'), false);
   assert.equal(ui.$('courseList').querySelectorAll('input:checked').length, courses.length);
-  assert.equal(ui.$('courseList').querySelectorAll('.et-add-badge').length, 0, 'A new timetable marks nothing as in it');
 });
 
 test('after a Build, the setup list is the timetable itself: the courses left out are found under the other courses', async t => {
