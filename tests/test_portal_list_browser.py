@@ -274,14 +274,15 @@ class PortalListBrowserTests(PortalHelperBrowser):
     def test_a_dropped_connection_leaves_the_portals_tab_as_it_is(self) -> None:
         """Chrome's error page would stand in it, and nobody after this student would be read."""
         with tempfile.TemporaryDirectory() as folder:
-            page = self._in_a_hurry(folder)
+            page = self._in_a_hurry(folder, pause=3000)
             tab = page.context.pages[-1]
             there = tab.url
             self.assertIn("staffWelcomePage.do", there)
-            self.portal.cut = [PLAN_FORM] * 3
+            self.portal.cut = [PLAN_FORM] * 99
             self._press(page, "Read all students")
+            expect(page.locator("#phCount")).to_contain_text("1 failed", timeout=20_000)
+            self.portal.cut = []
             self._ends(page, "Finished.")
-            self.assertEqual(self.portal.cut, [])
             self.assertEqual(tab.url, there)
             self.assertEqual(self.portal.plans_of, [*OTHERS, STUDENT])
             tries = [one.get("why") for one in self._handed_in(STUDENT)]

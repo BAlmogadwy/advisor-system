@@ -256,7 +256,7 @@ class PortalHelperBrowserTests(PortalHelperBrowser):
             expect(said).to_contain_text("did not answer in time", timeout=20_000)
             self.assertEqual(self._reports()[0]["trouble"], "slow")
             # Nor when the line is cut.
-            self.portal.cut = ["GET studentStudyPlanEnquiryEng.do preEx"] * 3
+            self.portal.cut = ["GET studentStudyPlanEnquiryEng.do preEx"] * 99
             self._read(page)
             expect(said).to_contain_text("The portal could not be reached.", timeout=20_000)
             self.assertEqual(self._reports()[0]["trouble"], "no_connection")

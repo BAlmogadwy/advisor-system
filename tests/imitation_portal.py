@@ -92,7 +92,9 @@ class ImitationPortal:
         self.stuck = 0
         #: The next answers to these never come: ``["GET studentSchedualEnquiry.do preEx"]``.
         self.silent: list[str] = []
-        #: And here the line is cut instead: the browser shows an error of its own.
+        #: And here the line is cut instead: the browser shows an error of its own. It also asks again
+        #: by itself when it had opened that line in advance: how often it is cut is not how often the
+        #: helper tried.
         self.cut: list[str] = []
         #: So many seconds pass before the answer to an enquiry.
         self.late = 0.0
