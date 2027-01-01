@@ -104,6 +104,7 @@ class PlannerBoardPhoneTests(PlannerBoardCase):
             page.click("#plbPickTabPlan")
             expect(sum_box).to_be_visible()
         # the warning when over the limit
+        self._rules_open(page)
         page.fill("#plbMaxIn", "3")
         page.press("#plbMaxIn", "Enter")
         self.assertEqual(sum_box.get_attribute("data-over"), "true")

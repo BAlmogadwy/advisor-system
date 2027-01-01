@@ -454,7 +454,7 @@ class PlannerBoardSwapsTests(PlannerBoardCase):
         rule.check()
         expect(box).to_be_visible()
         rule.uncheck()
-        page.click("#plbRulesReset")
+        self._rule(page, "#plbRulesReset")
         expect(rule).to_be_checked()
         expect(box).to_be_visible()
         self.assertEqual([body["swap"] for body in fake.build_bodies], [True, True])

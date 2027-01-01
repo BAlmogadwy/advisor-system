@@ -254,7 +254,7 @@ class PlannerBoardShellBrowserTests(PlannerBoardCase):
         # None of those four reloaded the student.
         self.assertEqual(len(fake.context_bodies), before)
         # Reset to the usual rules: nothing is changed any more.
-        page.click("#plbRulesReset")
+        self._rule(page, "#plbRulesReset")
         self.assertEqual(self._rules_now(page), {"mode": "keep", "elig": "strict", "max": "18"})
         expect(page.locator("#plbProgOnly")).to_be_checked()
         expect(page.locator("#plbFullIn")).not_to_be_checked()
@@ -263,10 +263,12 @@ class PlannerBoardShellBrowserTests(PlannerBoardCase):
     def test_the_max_credits_field_is_validated_in_place(self) -> None:
         page = self._open(Fake())
         for bad in ("abc", "0", "25", "-3"):
+            self._rules_open(page)
             page.fill("#plbMaxIn", bad)
             page.press("#plbMaxIn", "Enter")
             expect(page.locator("#plbMaxInErr")).to_have_text("Enter a whole number from 1 to 19.")
             expect(page.locator("#plbMaxIn")).to_have_attribute("aria-invalid", "true")
+        self._rules_open(page)
         page.fill("#plbMaxIn", "")
         page.press("#plbMaxIn", "Enter")
         expect(page.locator("#plbMaxInErr")).to_be_hidden()
@@ -295,7 +297,7 @@ class PlannerBoardShellBrowserTests(PlannerBoardCase):
         self._rules(page, max=16)
         before = len(fake.context_bodies)
         # The edited list asks first, and the switch keeps the rule in force until Go.
-        page.click("#plbEligRelaxed")
+        self._rule(page, "#plbEligRelaxed")
         expect(page.locator("#plbEligConfirm")).to_be_visible()
         confirm = self._text(page, "#plbEligConfirm")
         self.assertIn("reloads the recommended courses", confirm)
@@ -366,7 +368,7 @@ class PlannerBoardShellBrowserTests(PlannerBoardCase):
                 page = self._open(fake)
                 page.click("#plbPlanList [data-act='remove'][data-code='AI342']")
                 before = len(fake.context_bodies)
-                page.click("#plbEligRelaxed")
+                self._rule(page, "#plbEligRelaxed")
                 expect(page.locator("#plbEligConfirm")).to_be_visible()
                 if close == "Escape":
                     page.keyboard.press("Escape")
@@ -382,9 +384,9 @@ class PlannerBoardShellBrowserTests(PlannerBoardCase):
     def test_another_rule_change_closes_the_eligibility_confirm(self) -> None:
         page = self._open(Fake())
         page.click("#plbPlanList [data-act='remove'][data-code='AI342']")
-        page.click("#plbEligRelaxed")
+        self._rule(page, "#plbEligRelaxed")
         expect(page.locator("#plbEligConfirm")).to_be_visible()
-        page.click("#plbRegIgnore")
+        self._rule(page, "#plbRegIgnore")
         expect(page.locator("#plbEligConfirm")).to_be_hidden()
         expect(page.locator("#plbEligStrict")).to_be_checked()
 
@@ -763,6 +765,7 @@ class PlannerBoardShellBrowserTests(PlannerBoardCase):
         fake.context_answer = Fake().context_answer
         self._fetch(page, STUDENT_ID)
         expect(page.locator("#plbMaxIn")).to_be_visible()
+        self._rules_open(page)
         page.fill("#plbMaxIn", "x")
         page.press("#plbMaxIn", "Enter")
         expect(page.locator("#plbMaxInErr")).to_have_text("أدخل عددًا صحيحًا من 1 إلى 19.")

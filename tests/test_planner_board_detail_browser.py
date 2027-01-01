@@ -434,7 +434,7 @@ class PlannerBoardDetailBrowserTests(PlannerBoardCase):
 
     def test_resetting_unchanged_rules_keeps_the_build_current(self) -> None:
         page, _ = self._built(_fake())
-        page.click("#plbRulesReset")
+        self._rule(page, "#plbRulesReset")
         self.assertIsNone(page.get_attribute("#plbStrip", "data-stale"))
         self.assertTrue(page.locator("#plbReview").is_enabled())
 

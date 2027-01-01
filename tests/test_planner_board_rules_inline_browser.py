@@ -81,6 +81,7 @@ class PlannerBoardRulesInlineTests(PlannerBoardCase):
 
     def test_max_credits_in_place_sends_the_dialogs_request(self) -> None:
         def typed(page) -> None:
+            self._rules_open(page)
             page.fill("#plbMaxIn", "15")
             page.press("#plbMaxIn", "Enter")
 
@@ -117,10 +118,11 @@ class PlannerBoardRulesInlineTests(PlannerBoardCase):
 
     def test_a_max_credits_that_is_not_a_change_marks_nothing(self) -> None:
         page, _ = self._built()
+        self._rules_open(page)
         page.fill("#plbMaxIn", "18")
         page.press("#plbMaxIn", "Enter")
         expect(page.locator("#plbActs")).to_have_attribute("data-stale", "")
-        page.click("#plbRegKeep")  # already on: nothing happens
+        self._rule(page, "#plbRegKeep")  # already on: nothing happens
         expect(page.locator("#plbActs")).to_have_attribute("data-stale", "")
 
     # ── eligibility: reloads at once with an unchanged list ─────────────────
@@ -130,7 +132,7 @@ class PlannerBoardRulesInlineTests(PlannerBoardCase):
         fake = BuildFake()
         page = self._open(fake, plan=False)  # nothing added: nothing to clear, nothing to ask
         self.assertEqual(len(fake.context_bodies), 1)
-        page.click("#plbEligRelaxed")
+        self._rule(page, "#plbEligRelaxed")
         expect(page.locator("#plbEligConfirm")).to_be_hidden()
         expect(page.locator("#plbEligRelaxed")).to_be_checked()
         for _ in range(100):
@@ -152,7 +154,7 @@ class PlannerBoardRulesInlineTests(PlannerBoardCase):
 
     def test_eligibility_over_a_changed_list_asks_inline_and_applies_nothing(self) -> None:
         page, fake = self._changed_list()
-        page.click("#plbEligRelaxed")
+        self._rule(page, "#plbEligRelaxed")
         expect(page.locator("#plbEligConfirm")).to_be_visible()
         self.assertEqual(page.get_attribute("#plbEligConfirm", "role"), "group")
         self.assertEqual(
@@ -170,7 +172,7 @@ class PlannerBoardRulesInlineTests(PlannerBoardCase):
 
     def test_change_and_clear_confirms_an_eligibility_change_over_a_changed_list(self) -> None:
         page, fake = self._changed_list()
-        page.click("#plbEligRelaxed")
+        self._rule(page, "#plbEligRelaxed")
         page.click("#plbEligGo")
         expect(page.locator("#plbEligConfirm")).to_be_hidden()
         expect(page.locator("#plbEligRelaxed")).to_be_checked()
@@ -180,13 +182,13 @@ class PlannerBoardRulesInlineTests(PlannerBoardCase):
         self.assertEqual(self._rows(page, "new"), [])
         self.assertEqual(fake.context_bodies[-1]["eligibility_mode"], "relaxed")
         # With nothing added any more, switching back asks nothing.
-        page.click("#plbEligStrict")
+        self._rule(page, "#plbEligStrict")
         expect(page.locator("#plbEligConfirm")).to_be_hidden()
         expect(page.locator("#plbEligStrict")).to_be_checked()
 
     def test_keep_current_and_escape_leave_everything_as_it_was_the_switch_included(self) -> None:
         page, fake = self._changed_list()
-        page.click("#plbEligRelaxed")
+        self._rule(page, "#plbEligRelaxed")
         page.click("#plbEligKeep")
         expect(page.locator("#plbEligConfirm")).to_be_hidden()
         expect(page.locator("#plbEligStrict")).to_be_checked()
@@ -196,7 +198,7 @@ class PlannerBoardRulesInlineTests(PlannerBoardCase):
         self.assertEqual(self._rows(page, "new"), ["AI331"])
         self.assertTrue(page.locator("#plbRulesChanged").is_hidden())
         # Escape is a Keep too.
-        page.click("#plbEligRelaxed")
+        self._rule(page, "#plbEligRelaxed")
         expect(page.locator("#plbEligConfirm")).to_be_visible()
         page.keyboard.press("Escape")
         expect(page.locator("#plbEligConfirm")).to_be_hidden()
@@ -237,15 +239,18 @@ class PlannerBoardRulesInlineTests(PlannerBoardCase):
 
     def test_max_credits_applies_on_enter_and_when_the_field_loses_focus(self) -> None:
         page = self._open(BuildFake())
+        self._rules_open(page)
         page.fill("#plbMaxIn", "16")
         page.press("#plbMaxIn", "Enter")
         self.assertEqual(self._rules_now(page), {"mode": "keep", "elig": "strict", "max": "16"})
         self.assertEqual(self._load(page), ("15 / 16 cr", "6 planned + 9 registered · 1 cr free"))
+        self._rules_open(page)
         page.fill("#plbMaxIn", "17")
         page.press("#plbMaxIn", "Tab")
         self.assertEqual(self._load(page), ("15 / 17 cr", "6 planned + 9 registered · 2 cr free"))
         expect(page.locator("#plbMaxInErr")).to_be_hidden()
         # Empty is "not set", as in the dialog.
+        self._rules_open(page)
         page.fill("#plbMaxIn", "")
         page.press("#plbMaxIn", "Enter")
         self.assertEqual(self._rules_now(page)["max"], "")
@@ -255,6 +260,7 @@ class PlannerBoardRulesInlineTests(PlannerBoardCase):
             with self.subTest(bad=bad):
                 fake = BuildFake()
                 page = self._open(fake)
+                self._rules_open(page)
                 page.fill("#plbMaxIn", bad)
                 page.press("#plbMaxIn", "Enter")
                 expect(page.locator("#plbMaxInErr")).to_have_text(
@@ -275,9 +281,11 @@ class PlannerBoardRulesInlineTests(PlannerBoardCase):
 
     def test_a_valid_value_clears_the_refusal(self) -> None:
         page = self._open(BuildFake())
+        self._rules_open(page)
         page.fill("#plbMaxIn", "99")
         page.press("#plbMaxIn", "Enter")
         expect(page.locator("#plbMaxInErr")).to_be_visible()
+        self._rules_open(page)
         page.fill("#plbMaxIn", "12")
         page.press("#plbMaxIn", "Enter")
         expect(page.locator("#plbMaxInErr")).to_be_hidden()
@@ -320,9 +328,10 @@ class PlannerBoardRulesInlineTests(PlannerBoardCase):
             ),
             ["إبقاء", "تجاهل", "صارمة", "مرنة", "هذا البرنامج", "أي برنامج (للمقارنة فقط)"],
         )
-        page.click("#plbRegIgnore")
+        self._rule(page, "#plbRegIgnore")
         expect(page.locator("#plbRegIgnore")).to_be_checked()
         self.assertEqual(self._rules_now(page)["mode"], "ignore")
+        self._rules_open(page)
         page.fill("#plbMaxIn", "99")
         page.press("#plbMaxIn", "Enter")
         expect(page.locator("#plbMaxInErr")).to_have_text("أدخل عددًا صحيحًا من 1 إلى 19.")
@@ -351,13 +360,14 @@ class PlannerBoardRulesInlineTests(PlannerBoardCase):
         # A load starts in Keep (S7: the registered courses as registered), strict, at the cap.
         self.assertEqual(self._rules_now(page), {"mode": "keep", "elig": "strict", "max": "18"})
         # The controls work at once: nothing is added, so the switch reloads without asking.
-        page.click("#plbEligRelaxed")
+        self._rule(page, "#plbEligRelaxed")
         expect(page.locator("#plbEligConfirm")).to_be_hidden()
         for _ in range(250):
             if len(fake.context_bodies) == 2:
                 break
             page.wait_for_timeout(20)
         self.assertEqual(fake.context_bodies[1]["eligibility_mode"], "relaxed")
+        self._rules_open(page)
         page.fill("#plbMaxIn", "15")
         page.press("#plbMaxIn", "Enter")
         self.assertEqual(self._rules_now(page), {"mode": "keep", "elig": "relaxed", "max": "15"})
@@ -416,6 +426,7 @@ class PlannerBoardRulesInlineTests(PlannerBoardCase):
                         )
                         self.assertEqual(page.evaluate(OVERFLOWS), [])
                         # the refusal line is the longest thing the box can show
+                        self._rules_open(page)
                         page.fill("#plbMaxIn", "99")
                         page.press("#plbMaxIn", "Enter")
                         expect(page.locator("#plbMaxInErr")).to_be_visible()
@@ -559,6 +570,7 @@ class PlannerBoardRulesInlineTests(PlannerBoardCase):
         for typed, want in (("١٥", "15"), ("۱۲", "12")):
             with self.subTest(typed=typed, entry="field"):
                 page = self._open(BuildFake())
+                self._rules_open(page)
                 page.fill("#plbMaxIn", typed)
                 page.press("#plbMaxIn", "Enter")
                 expect(page.locator("#plbMaxInErr")).to_be_hidden()
@@ -575,16 +587,20 @@ class PlannerBoardRulesInlineTests(PlannerBoardCase):
 
     def test_the_field_shows_what_was_applied(self) -> None:
         page = self._open(BuildFake())
+        self._rules_open(page)
         page.fill("#plbMaxIn", "016")
         page.press("#plbMaxIn", "Enter")
         self.assertEqual(self._rules_now(page)["max"], "16")
+        self._rules_open(page)
         page.fill("#plbMaxIn", "017")
         page.press("#plbMaxIn", "Tab")
         self.assertEqual(self._rules_now(page)["max"], "17")
+        self._rules_open(page)
         page.fill("#plbMaxIn", "١٨")
         page.press("#plbMaxIn", "Tab")
         self.assertEqual(self._rules_now(page)["max"], "18")
         # a refused value is left as typed, with the refusal beside it
+        self._rules_open(page)
         page.fill("#plbMaxIn", "00")
         page.press("#plbMaxIn", "Enter")
         self.assertEqual(self._rules_now(page)["max"], "00")
@@ -617,6 +633,7 @@ class PlannerBoardRulesInlineTests(PlannerBoardCase):
         self.assertEqual(page.input_value("#plbMaxIn"), typed)
         expect(page.locator("#plbMaxIn")).to_be_focused()
         # Out of the field, the next load puts the student's cap there.
+        self._rules_open(page)
         page.fill("#plbMaxIn", "18")
         page.press("#plbMaxIn", "Tab")
         self._fetch(page, OTHER_ID)

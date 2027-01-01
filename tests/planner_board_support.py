@@ -933,6 +933,23 @@ class PlannerBoardCase(StaticLiveServerTestCase):
             page.click(f"#plbMoreList [data-more='{name}']")
 
     @staticmethod
+    def _rules_open(page) -> None:
+        """The rules stand in a panel behind their button, closed until they are asked for."""
+        if page.locator("#plbRulesBox").get_attribute("open") is None:
+            page.click("#plbRulesBox > summary")
+
+    @staticmethod
+    def _rules_close(page) -> None:
+        if page.locator("#plbRulesBox").get_attribute("open") is not None:
+            page.click("#plbRulesBox > summary")
+
+    @classmethod
+    def _rule(cls, page, selector: str) -> None:
+        """Press a control of the rules. Their panel stays open, as it does for an adviser."""
+        cls._rules_open(page)
+        page.click(selector)
+
+    @staticmethod
     def _rules_now(page) -> dict:
         """What the rules controls on the board say: the checked switches and the max credits field."""
         return page.evaluate(
@@ -956,11 +973,12 @@ class PlannerBoardCase(StaticLiveServerTestCase):
             cls._remove(page, code)
         expect(page.locator("#plbPlanList .plb-prow[data-reg]")).to_have_count(0)
 
-    @staticmethod
-    def _rules(page, **values) -> None:
+    @classmethod
+    def _rules(cls, page, **values) -> None:
         """Set the given rules on the board's own controls (a changed eligibility over an edited
         course list is confirmed with "Change and clear"; Keep over changed registered rows with
-        "Drop the changes")."""
+        "Drop the changes"), and close their panel."""
+        cls._rules_open(page)
         if "mode" in values:
             page.click("#plbRegIgnore" if values["mode"] == "ignore" else "#plbRegKeep")
             if values["mode"] == "keep" and page.locator("#plbEligConfirm").is_visible():
@@ -978,6 +996,7 @@ class PlannerBoardCase(StaticLiveServerTestCase):
             page.set_checked("#plbFullIn", values["full"])
         if "swap" in values:
             page.set_checked("#plbSwapIn", values["swap"])
+        cls._rules_close(page)
 
 
 # The page never scrolls sideways, nothing sits past the screen and no class of the week is cut.

@@ -250,12 +250,12 @@ class PlannerBoardZonesTests(PlannerBoardCase):
     def test_reset_over_an_edited_list_and_a_changed_eligibility_asks_first(self) -> None:
         fake = BuildFake()
         page = self._open(fake, plan=False)
-        page.click("#plbEligRelaxed")  # nothing added yet: applied at once
+        self._rule(page, "#plbEligRelaxed")  # nothing added yet: applied at once
         expect(page.locator("#plbEligRelaxed")).to_be_checked()
         self._add(page, "AI331")
         self.assertEqual(self._rows(page, "new"), ["AI331"])
         loads = len(fake.context_bodies)
-        page.click("#plbRulesReset")
+        self._rule(page, "#plbRulesReset")
         expect(page.locator("#plbEligConfirm")).to_be_visible()
         expect(page.locator("#plbEligGo")).to_be_focused()
         # Keep: nothing changes
@@ -266,7 +266,7 @@ class PlannerBoardZonesTests(PlannerBoardCase):
         self.assertEqual(len(fake.context_bodies), loads)
         # Go: the usual rules come back, the student is reloaded and Your plan is the registered
         # courses only again (the course the adviser added is cleared)
-        page.click("#plbRulesReset")
+        self._rule(page, "#plbRulesReset")
         page.click("#plbEligGo")
         expect(page.locator("#plbEligStrict")).to_be_checked()
         expect(page.locator("#plbRulesUsual")).to_be_visible()
@@ -277,15 +277,15 @@ class PlannerBoardZonesTests(PlannerBoardCase):
 
     def test_reset_without_an_edited_list_applies_at_once(self) -> None:
         page = self._open(BuildFake())
-        page.click("#plbEligRelaxed")
-        page.click("#plbRulesReset")
+        self._rule(page, "#plbEligRelaxed")
+        self._rule(page, "#plbRulesReset")
         expect(page.locator("#plbEligConfirm")).to_be_hidden()
         expect(page.locator("#plbEligStrict")).to_be_checked()
 
     def test_escape_closes_the_eligibility_confirm_wherever_the_keyboard_is(self) -> None:
         page = self._open(BuildFake())
         page.click("#plbPlanList [data-act='remove'][data-code='AI342']")
-        page.click("#plbEligRelaxed")
+        self._rule(page, "#plbEligRelaxed")
         expect(page.locator("#plbEligConfirm")).to_be_visible()
         page.focus("#plbFind")
         page.keyboard.press("Escape")
@@ -323,7 +323,9 @@ class PlannerBoardZonesTests(PlannerBoardCase):
         tag = "document.querySelector('#plbCurTTWeek .wk-grid').__tag = 1"
         read = "document.querySelector('#plbCurTTWeek .wk-grid').__tag === 1"
         page.evaluate(tag)
-        page.click("#plbRegIgnore")  # the build goes out of date: the week below is drawn again
+        self._rule(
+            page, "#plbRegIgnore"
+        )  # the build goes out of date: the week below is drawn again
         expect(page.locator("#plbBuildLine")).to_contain_text("plan changed")
         self.assertTrue(page.evaluate(read))
         self._fetch(page, OTHER_ID)
@@ -379,10 +381,10 @@ class PlannerBoardZonesTests(PlannerBoardCase):
                     self.assertIn(label, zone)
                 self.assertEqual(self._text(page, "#plbRulesUsual"), usual)
                 self.assertEqual(self._text(page, "#plbRulesReset"), reset)
-                page.click("#plbRegIgnore")
+                self._rule(page, "#plbRegIgnore")
                 expect(page.locator("#plbRulesUsual")).to_be_hidden()
                 expect(page.locator("#plbRulesChanged")).to_be_visible()
-                page.click("#plbRulesReset")
+                self._rule(page, "#plbRulesReset")
                 expect(page.locator("#plbRulesUsual")).to_be_visible()
                 expect(page.locator("#plbRulesChanged")).to_be_hidden()
                 page.context.close()

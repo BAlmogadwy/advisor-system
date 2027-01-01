@@ -176,11 +176,11 @@ class PlannerBoardFetchTests(PlannerBoardCase):
                 fake = owner_fake()
                 page = self._owner(language, fake)
                 # Nothing added: the switch reloads at once, and asks nothing.
-                page.click("#plbEligRelaxed")
+                self._rule(page, "#plbEligRelaxed")
                 expect(page.locator("#plbEligConfirm")).to_be_hidden()
                 self._wait(page, lambda fake=fake: len(fake.context_bodies) == 2)
                 self._add(page, "ENG101", source="recommended")
-                page.click("#plbEligStrict")
+                self._rule(page, "#plbEligStrict")
                 expect(page.locator("#plbEligConfirm")).to_be_visible()
                 self.assertEqual(self._text(page, "#plbEligConfirmText"), text)
                 self.assertEqual(self._text(page, "#plbEligGo"), go)

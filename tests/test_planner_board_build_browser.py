@@ -631,7 +631,7 @@ class PlannerBoardBuildBrowserTests(PlannerBoardCase):
 
     def test_resetting_rules_that_are_already_the_usual_keeps_the_options(self) -> None:
         page, _ = self._built()
-        page.click("#plbRulesReset")
+        self._rule(page, "#plbRulesReset")
         self.assertEqual(self._tab_names(page), ["C1", "B1", "C2", "(registered)"])
         self.assertTrue(page.locator("#plbReview").is_enabled())
 

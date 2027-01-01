@@ -344,7 +344,7 @@ class TestConversion(RegisteredRowsCase):
     def test_ignore_for_a_student_with_no_registered_course_says_nothing_about_them(self) -> None:
         page = self._open(RegFake(baseline=[]), plan=False)
         expect(page.locator("#plbPlanList .plb-prow--kept")).to_have_count(0)
-        page.click("#plbRegIgnore")
+        self._rule(page, "#plbRegIgnore")
         self.assertEqual(self._mode(page), "ignore")
         self.assertNotIn("editable", self._status(page))
         self.assertNotIn("Change any of them", self._status(page))
@@ -359,7 +359,7 @@ class TestConversion(RegisteredRowsCase):
         ]
         page = self._open(RegFake(baseline=two), plan=False)
         expect(page.locator("#plbPlanList .plb-prow--kept")).to_have_count(5)
-        page.click("#plbRegIgnore")
+        self._rule(page, "#plbRegIgnore")
         self.assertEqual(
             self._plan_rows(page),
             [["CS301", "edit"], ["CS322", "edit"], ["CS330", "edit"], ["LO101", "load"]],
@@ -383,7 +383,7 @@ class TestBackToKeep(RegisteredRowsCase):
     def test_back_to_keep_with_no_change_is_one_click_and_exact(self) -> None:
         page = self._reg(plan=True)
         before = (self._plan_rows(page), self._load(page), self._text(page, "#plbPlanCount"))
-        page.click("#plbRegIgnore")
+        self._rule(page, "#plbRegIgnore")
         self.assertEqual(self._mode(page), "ignore")
         self.assertEqual(
             self._status(page),
@@ -417,12 +417,12 @@ class TestBackToKeep(RegisteredRowsCase):
 
     def test_the_keep_switch_is_back_to_keep_with_the_same_confirm(self) -> None:
         page = self._reg()
-        page.click("#plbRegIgnore")
-        page.click("#plbRegKeep")  # nothing changed: straight back
+        self._rule(page, "#plbRegIgnore")
+        self._rule(page, "#plbRegKeep")  # nothing changed: straight back
         self.assertEqual(self._mode(page), "keep")
-        page.click("#plbRegIgnore")
+        self._rule(page, "#plbRegIgnore")
         self._ctl(page, "remove", "LO101").click()
-        page.click("#plbRegKeep")
+        self._rule(page, "#plbRegKeep")
         expect(page.locator("#plbEligConfirm")).to_be_visible()
         self.assertEqual(self._mode(page), "ignore")  # the switch shows the rule in force
         self.assertEqual(
@@ -435,7 +435,7 @@ class TestBackToKeep(RegisteredRowsCase):
         )
         page.keyboard.press("Escape")
         expect(page.locator("#plbRegIgnore")).to_be_focused()
-        page.click("#plbRegKeep")
+        self._rule(page, "#plbRegKeep")
         page.click("#plbEligGo")
         self.assertEqual(self._mode(page), "keep")
         self.assertEqual(self._plan_rows(page), [[c, "keep"] for c in ROWS])
@@ -446,7 +446,7 @@ class TestBackToKeep(RegisteredRowsCase):
         self._ctl(page, "remove", "LO101").click()
         page.click("#plbBackKeep")
         expect(page.locator("#plbConvAsk")).to_be_visible()
-        page.click("#plbRegKeep")  # the switch asks the same: the bar's question goes
+        self._rule(page, "#plbRegKeep")  # the switch asks the same: the bar's question goes
         expect(page.locator("#plbEligConfirm")).to_be_visible()
         expect(page.locator("#plbConvAsk")).to_be_hidden()
         page.click("#plbBackKeep")  # and the other way round
@@ -461,7 +461,7 @@ class TestBackToKeep(RegisteredRowsCase):
         page = self._reg()
         # Keep with a course added: the prerequisite question as before (the template's words).
         self._add(page, "STAT305")
-        page.click("#plbEligRelaxed")
+        self._rule(page, "#plbEligRelaxed")
         self.assertEqual(
             self._text(page, "#plbEligConfirmText"),
             "Changing the prerequisite rule reloads the recommended courses and clears the courses"
@@ -471,7 +471,7 @@ class TestBackToKeep(RegisteredRowsCase):
         self._remove(page, "STAT305")
         # The prerequisite switch over an edited plan.
         self._ctl(page, "must", "CS301").click()
-        page.click("#plbEligRelaxed")
+        self._rule(page, "#plbEligRelaxed")
         self.assertEqual(
             self._text(page, "#plbEligConfirmText"),
             "Changing the prerequisite rule reloads the recommended courses, clears the courses you"
@@ -487,7 +487,7 @@ class TestBackToKeep(RegisteredRowsCase):
         self.assertEqual(self._mode(page), "keep")
         # Reset over an edited plan under another prerequisite rule: both questions in one.
         self._ctl(page, "must", "CS301").click()
-        page.click("#plbRulesReset")
+        self._rule(page, "#plbRulesReset")
         self.assertEqual(
             self._text(page, "#plbEligConfirmText"),
             "Reset puts back the usual rules: the recommended courses reload, the courses you added are"
@@ -503,7 +503,7 @@ class TestBackToKeep(RegisteredRowsCase):
         self.assertEqual(self._mode(page), "keep")
         # Reset over an edited plan under the usual prerequisite rule: Back to Keep's question.
         self._ctl(page, "remove", "CS301").click()
-        page.click("#plbRulesReset")
+        self._rule(page, "#plbRulesReset")
         self.assertEqual(
             self._text(page, "#plbEligConfirmText"),
             "Back to Keep drops 1 change to the registered courses. The courses you added stay.",
@@ -515,7 +515,7 @@ class TestBackToKeep(RegisteredRowsCase):
     def test_the_confirm_in_arabic(self) -> None:
         page = self._reg(language="ar")
         self._ctl(page, "remove", "CS301").click()
-        page.click("#plbRegKeep")
+        self._rule(page, "#plbRegKeep")
         self.assertEqual(
             self._text(page, "#plbEligConfirmText"),
             f"{AR['back']} \u062a\u0644\u063a\u064a \u062a\u063a\u064a\u064a\u0631"
@@ -537,8 +537,8 @@ class TestBackToKeep(RegisteredRowsCase):
         self.assertEqual(self._mode(page), "keep")
         expect(page.locator("#plbConvText")).to_have_text("")
         # An edited plan with nothing changed reloads by the prerequisite switch, also into Keep.
-        page.click("#plbRegIgnore")
-        page.click("#plbEligRelaxed")
+        self._rule(page, "#plbRegIgnore")
+        self._rule(page, "#plbEligRelaxed")
         expect(page.locator("#plbEligRelaxed")).to_be_checked()
         expect(page.locator("#plbPlanList .plb-prow--kept")).to_have_count(4)
         self.assertEqual(self._mode(page), "keep")
@@ -682,7 +682,7 @@ class TestRequiredRows(RegisteredRowsCase):
         ]
         fake.build_answer = lambda body: (200, failed)
         page = self._reg(fake)
-        page.click("#plbRegIgnore")
+        self._rule(page, "#plbRegIgnore")
         page.click("#plbBuild")
         expect(page.locator("#plbBuildNote")).to_be_visible()
         self.assertIn(
@@ -786,7 +786,7 @@ class TestWeekAndBar(RegisteredRowsCase):
             page.evaluate("getComputedStyle(document.getElementById('plbConvText')).display"),
             "block",
         )
-        page.click("#plbRegIgnore")
+        self._rule(page, "#plbRegIgnore")
         expect(bar).to_have_text("Registered courses are editable now")
 
     def test_the_registered_week_has_no_lock_in_ignore(self) -> None:
@@ -794,7 +794,7 @@ class TestWeekAndBar(RegisteredRowsCase):
         locks = "#plbWeek .wk-b[data-kind='own'] .wk-b1 svg"
         self.assertGreater(page.locator(locks).count(), 0)
         classes = page.locator("#plbWeek .wk-b").count()
-        page.click("#plbRegIgnore")
+        self._rule(page, "#plbRegIgnore")
         # The same classes, with no lock and nothing said of them.
         expect(page.locator("#plbWeek .wk-b[data-kind]")).to_have_count(0)
         self.assertEqual(page.locator("#plbWeek .wk-b").count(), classes)
@@ -830,7 +830,7 @@ class TestWeekAndBar(RegisteredRowsCase):
         page = self._reg(fake, source="recommended")
         tag = "#plbAvailList .plb-arow[data-code='GSE1'] .plb-flag--filled"
         expect(page.locator(tag)).to_have_text("CS330 (registered) likely counts for it")
-        page.click("#plbRegIgnore")
+        self._rule(page, "#plbRegIgnore")
         expect(page.locator(tag)).to_have_text("CS330 (registered) likely counts for it")
         self._ctl(page, "remove", "CS330").click()
         expect(page.locator(tag)).to_have_count(0)
@@ -863,7 +863,7 @@ class TestPhone(RegisteredRowsCase):
                     RegFake(baseline=baseline), plan=False, width=390, height=900, language=language
                 )
                 expect(page.locator("#plbPlanList .plb-prow--kept")).to_have_count(4)
-                page.click("#plbRegIgnore")
+                self._rule(page, "#plbRegIgnore")
                 self._plan_panel(page)
                 tag = page.evaluate(
                     """() => {

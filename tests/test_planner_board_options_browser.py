@@ -263,12 +263,14 @@ class PlannerBoardOptionsTests(PlannerBoardCase):
 
     def test_the_glance_reads_the_cap_of_the_build_not_the_live_rule(self) -> None:
         page = self._open(BuildFake())
+        self._rules_open(page)
         page.fill("#plbMaxIn", "18")
         page.press("#plbMaxIn", "Enter")
         page.click("#plbBuild")
         expect(page.locator("#plbBuild")).to_be_enabled()
         self._start(page)
         self.assertIn("of 18 cr", str(self._glance(page)))
+        self._rules_open(page)
         page.fill("#plbMaxIn", "16")
         page.press("#plbMaxIn", "Enter")
         self._pick(page, "B1")
