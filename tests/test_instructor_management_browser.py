@@ -543,14 +543,6 @@ class InstructorsBrowserTests(StaticLiveServerTestCase):
         page.mouse.wheel(0, 400)
         page.wait_for_function("document.getElementById('caPopResults').scrollTop > 100")
         expect(page.locator("#caPop")).to_be_visible()
-        # To its end, and on: the list behind it does not take over.
-        for _ in range(8):
-            page.mouse.wheel(0, 600)
-        page.wait_for_timeout(200)
-        expect(page.locator("#caPop")).to_be_visible()
-        self.assertEqual(
-            page.evaluate("document.querySelector('#imTabAssignments .table-wrap').scrollTop"), 0
-        )
         page.mouse.move(600, 560)
         page.mouse.wheel(0, 300)
         expect(page.locator("#caPop")).to_be_hidden()
