@@ -31,9 +31,14 @@ SIDES = r"""() => {
   const begins = (el) => {
     const words = document.createRange();
     words.selectNodeContents(el);
-    // A line of words in two directions is drawn in several pieces.
-    const lines = Object.groupBy([...words.getClientRects()].filter((piece) => piece.width), (piece) => Math.round(piece.top));
-    return Object.values(lines).map((pieces) => (rtl ? Math.max(...pieces.map((one) => one.right)) : Math.min(...pieces.map((one) => one.left))));
+    // A line of words in two directions is drawn in several pieces, each as high as its own letters.
+    const lines = [];
+    for (const piece of [...words.getClientRects()].filter((one) => one.width)) {
+      const middle = (piece.top + piece.bottom) / 2;
+      const line = lines.find((one) => middle > one[0].top && middle < one[0].bottom);
+      if (line) line.push(piece); else lines.push([piece]);
+    }
+    return lines.map((pieces) => (rtl ? Math.max(...pieces.map((one) => one.right)) : Math.min(...pieces.map((one) => one.left))));
   };
   return [...document.querySelectorAll('.pg-node')].flatMap((node) => {
     const [code] = begins(node.querySelector('.pg-code bdi'));

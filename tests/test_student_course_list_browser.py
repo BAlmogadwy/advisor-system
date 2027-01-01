@@ -98,6 +98,7 @@ class TheListOfTheCoursesTests(_Browsers):
 
     def test_a_course_opens_beside_the_list_and_its_address_is_kept(self) -> None:
         page = self._open()
+        been = page.evaluate("history.length")
         side = page.get_by_role("complementary", name="The chosen course")
         first = self._shown(page)[0]
         expect(side.locator("#cdHeading")).to_contain_text(first)
@@ -107,7 +108,9 @@ class TheListOfTheCoursesTests(_Browsers):
         expect(page.locator(".cl-row.selected")).to_have_count(1)
         expect(page.locator('[data-code="SP302"] a')).to_have_attribute("aria-current", "true")
         self.assertTrue(page.url.endswith("?course=SP302"), page.url)
-        self.assertEqual(page.evaluate("history.length"), 2, "the way back leads out of the list")
+        self.assertEqual(
+            page.evaluate("history.length"), been, "the way back leads out of the list"
+        )
         # The plan map opens with the same course.
         expect(page.get_by_role("link", name="Plan map")).to_have_attribute(
             "href", re.compile(r"/plan-map/\?course=SP302$")
