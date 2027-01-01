@@ -1,0 +1,3 @@
+{% comment %}
+  The years the students joined in, as joinYears in page-dashboard.js reads them. Takes join_id.
+{% endcomment %}<label class="fb-search"><span class="fb-lbl">{% if LANGUAGE_CODE == 'ar' %}سنة الالتحاق{% else %}Joined{% endif %}</span><input id="{{ join_id }}" class="fb-w-9ch" data-years type="text" autocomplete="off" title="{% if LANGUAGE_CODE == 'ar' %}مثال: 45 أو 1445، ولأكثر من سنة: 44, 45{% else %}Example: 45 or 1445. For more than one: 44, 45{% endif %}" placeholder="{% if LANGUAGE_CODE == 'ar' %}أي سنة{% else %}Any year{% endif %}"></label>

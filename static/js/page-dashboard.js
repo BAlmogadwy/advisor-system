@@ -1,6 +1,8 @@
 const IS_AR = document.documentElement.lang === 'ar';
   const T = {
     // ── Common / Shared ──
+    typeFirst: (name) => IS_AR ? `اكتب ${name} أولًا.` : `Type the ${name.toLowerCase()} first.`,
+    pageOf: (page, pages) => IS_AR ? `الصفحة ${page} من ${pages}` : `Page ${page} of ${pages}`,
     loading: IS_AR ? 'جارٍ التحميل...' : 'Loading...',
     running: IS_AR ? 'جارٍ التنفيذ...' : 'Running...',
     checking: IS_AR ? 'جارٍ التحقق...' : 'Checking...',
@@ -11,7 +13,7 @@ const IS_AR = document.documentElement.lang === 'ar';
     cancel: IS_AR ? 'إلغاء' : 'Cancel',
     view: IS_AR ? 'عرض' : 'View',
     copy: IS_AR ? 'نسخ' : 'Copy',
-    copied: IS_AR ? 'تم النسخ' : 'Copied',
+    copyFailed: IS_AR ? 'تعذّر النسخ.' : 'Could not copy.',
     lastUpdate: IS_AR ? 'آخر تحديث' : 'Last update',
     failed: IS_AR ? 'فشل' : 'failed',
 
@@ -166,15 +168,19 @@ const IS_AR = document.documentElement.lang === 'ar';
     conflictMatrixFailed: IS_AR ? 'فشل تحميل مصفوفة التعارض' : 'Conflict matrix failed',
     networkErrorConflict: IS_AR ? 'خطأ في الاتصال أثناء تحميل مصفوفة التعارض.' : 'Network error while loading conflict matrix.',
 
-    // ── Eligibility ──
-    eligibility: IS_AR ? 'الأهلية' : 'Eligibility',
-    networkErrorEligibility: IS_AR ? 'خطأ في الاتصال أثناء تحميل تقرير الأهلية.' : 'Network error while loading eligibility report.',
-    eligibilityFailed: IS_AR ? 'فشل تقرير الأهلية' : 'Eligibility report failed',
+    // ── Who may take a course ──
+    elCount: (n) => IS_AR ? `المؤهلون: ${n}` : `${n} eligible`,
+    elOf: (n) => IS_AR ? `من أصل ${n}` : `of ${n} student${n === 1 ? '' : 's'}`,
+    elOfPlan: (n, all) => IS_AR ? `${n} من ${all}` : `${n} of ${all}`,
+    elNobody: IS_AR ? 'لا يوجد طلاب مؤهلون بهذه الخيارات.' : 'Nobody may take it with these choices.',
+    elNotInPlan: (code, program) => IS_AR
+      ? (program ? `المقرر ${code} ليس في خطة ${program}.` : `المقرر ${code} ليس في أي خطة.`)
+      : (program ? `${code} is not in the plan of ${program}.` : `${code} is in no plan.`),
+    elPrograms: IS_AR ? 'البرامج' : 'Programs',
     failedLoadEligibility: IS_AR ? 'تعذّر تحميل تقرير الأهلية.' : 'Failed to load eligibility report.',
-    noEligibleIds: IS_AR ? 'لا يوجد طلاب مؤهلون لهذا الفلتر.' : 'No eligible student IDs for this filter.',
-    eligibilityLoaded: IS_AR ? 'تم تحميل تقرير الأهلية' : 'Eligibility report loaded',
+    elGpa: IS_AR ? 'المعدل' : 'GPA',
+    elJoined: IS_AR ? 'الالتحاق' : 'Joined',
     idsCopied: (n) => IS_AR ? `تم نسخ ${n} رقم طالب — الصقها في صفحة التوافر الجماعي` : `Copied ${n} student IDs — paste into Group Availability`,
-    noIdsToCopy: IS_AR ? 'لا توجد أرقام مؤهلة للنسخ. شغّل الفحص أولاً.' : 'No eligible IDs to copy. Run a check first.',
 
     // ── Advisor ──
     emailInvalid: IS_AR ? 'البريد الإلكتروني غير صالح أو مستخدم مسبقاً.' : 'Email is invalid or already used.',
@@ -292,7 +298,6 @@ const IS_AR = document.documentElement.lang === 'ar';
     prereqsLbl: IS_AR ? 'المتطلبات السابقة' : 'Prereqs',
     noPrereqStatus: IS_AR ? 'لا توجد حالة للمتطلبات السابقة' : 'No prerequisite status',
     noTraceDetails: IS_AR ? 'لا توجد تفاصيل تتبع لهذا الطالب.' : 'No trace details for this student.',
-    unableLoadEligibility: IS_AR ? 'تعذّر تحميل تقرير الأهلية.' : 'Unable to load eligibility report.',
     advisorSaveFailed: IS_AR ? 'تعذّر حفظ المرشد' : 'Advisor save failed',
     failedSaveAdvisor: IS_AR ? 'تعذّر حفظ المرشد.' : 'Failed to save advisor.',
     seedFailedMeta: IS_AR ? 'فشل بذر المرشدين.' : 'Seed advisors failed.',
@@ -1718,8 +1723,132 @@ const IS_AR = document.documentElement.lang === 'ar';
     return status ? `${msg} [HTTP ${status}${reason ? ` | ${reason}` : ''}]` : msg;
   }
 
-  /* ── DB Admin JS → moved to standalone page at /db-admin/ ── */
+  // ── What the reports share ────────────────────────────────────
+  /* What a field says, in the digits the server reads: a box, a list, or a choice between buttons. */
+  function said(id) {
+    const field = q(id);
+    const text = field?.matches('.ux-seg') ? field.querySelector('input:checked')?.value : field?.value;
+    const plain = String(text || '').trim().replace(/[\u0660-\u0669\u06f0-\u06f9]/g, (digit) => digit.charCodeAt(0) & 15);
+    return field?.dataset.years === undefined ? plain : joinYears(plain) ?? plain;
+  }
+  /* The years of joining, as the numbers of their students begin: 1445 is 45, and several stand with
+     commas. null for what is no such year: a report would find nobody, or everybody. */
+  function joinYears(text) {
+    const parts = text.split(/[,\u060c\s]+/).filter(Boolean);
+    if (parts.some((part) => !/^\d{1,7}$/.test(part) || /^(19|20)\d\d$/.test(part))) return null;
+    return parts.map((part) => part.replace(/^14(?=\d\d$)/, '')).join(',');
+  }
+  /* A question to the server: the name of each part with the field that says it. */
+  const question = (fields) => Object.entries(fields).map(([name, id]) => `${name}=${encodeURIComponent(said(id))}`).join('&');
 
+  /* Put words on the clipboard, and say that they are there. */
+  async function copyOut(words, done) {
+    let copied = true;
+    try {
+      await navigator.clipboard.writeText(words);
+    } catch {
+      /* A page without https has no clipboard, but the browser copies what is selected. */
+      const held = document.activeElement, field = document.createElement('textarea');
+      field.className = 'visually-hidden';
+      field.value = words;
+      document.body.append(field);
+      field.select();
+      copied = document.execCommand('copy');
+      field.remove();
+      held?.focus();
+    }
+    toast(copied ? done : T.copyFailed, copied);
+  }
+
+  /* The first field that keeps a form from asking, and what to say about it. */
+  function amiss(form) {
+    for (const field of form.querySelectorAll('input[id]')) {
+      const name = field.closest('.fb-search')?.querySelector('.fb-lbl')?.textContent || field.getAttribute('aria-label');
+      if (field.required && !said(field.id)) return [field, T.typeFirst(name)];
+      if (field.dataset.years !== undefined && joinYears(said(field.id)) === null) return [field, T.hpJoinYearsInvalid];
+    }
+    return null;
+  }
+
+  /* A report: its form asks, its answer is drawn under the bar, and what went wrong is said there.
+     The same question asked twice is one question, and the newest is the one whose answer shows. */
+  function wireReport(id, { path, fields, key, draw, failed }) {
+    const panel = q(id), form = panel.querySelector('form'), after = panel.querySelector('.db-after');
+    const note = panel.querySelector('.db-note');
+    const busy = [form.querySelector('[type="submit"]'), after];
+    const say = (words) => { note.firstElementChild.textContent = words; note.hidden = !words; };
+    let waiting = '';
+    form.addEventListener('input', () => {
+      const field = form.querySelector('[aria-invalid]');
+      if (!field) return;
+      field.removeAttribute('aria-invalid');
+      say('');
+    });
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const [field, words] = amiss(form) || [];
+      if (field) {
+        say(words);
+        field.setAttribute('aria-invalid', 'true');
+        field.focus();
+        return;
+      }
+      const asked = question(fields);
+      if (asked === waiting) return;
+      waiting = asked;
+      busy.forEach((one) => one.setAttribute('aria-busy', 'true'));
+      let res, data;
+      try {
+        ({ res, data } = await fetchJsonWithRetry(`${path}?${asked}`));
+      } catch {
+        data = { error: T.networkErrorReport };
+      }
+      if (asked !== waiting) return;
+      waiting = '';
+      busy.forEach((one) => one.removeAttribute('aria-busy'));
+      const answered = res?.ok && Array.isArray(data?.[key]);
+      panel.querySelector('.db-before').hidden = true;
+      after.hidden = !answered;
+      say(answered ? '' : preciseError(res, data, failed));
+      if (answered) draw(data, asked);
+    });
+  }
+
+  /* The rows of a long list, a hundred on a page. All of them stay in the table, so that a sort and
+     a copy take them all; a sort begins at the first page again. */
+  function pagesOf(tableId) {
+    const table = q(tableId), wrap = table.closest('.table-wrap');
+    const foot = wrap.parentElement.querySelector('.list-foot');
+    const [all, back, next] = ['all', '-1', '1'].map((one) => foot.querySelector(`[data-page="${one}"]`));
+    let at = 0;
+    const show = () => {
+      const rows = [...table.tBodies[0].rows], whole = all.getAttribute('aria-pressed') === 'true';
+      const last = Math.max(0, Math.ceil(rows.length / 100) - 1), held = document.activeElement;
+      at = Math.min(Math.max(at, 0), last);
+      rows.forEach((row, i) => { row.hidden = !whole && Math.floor(i / 100) !== at; });
+      foot.hidden = !last;
+      foot.querySelector('.pg-nav').hidden = whole;
+      foot.querySelector('.pg-info').textContent = T.pageOf(at + 1, last + 1);
+      back.disabled = at === 0;
+      next.disabled = at === last;
+      if (held === next && next.disabled) back.focus();
+      if (held === back && back.disabled) next.focus();
+    };
+    const turn = (to) => {
+      at = to;
+      show();
+      wrap.scrollTop = 0;
+      if (wrap.getBoundingClientRect().top < 0) wrap.scrollIntoView();
+    };
+    foot.addEventListener('click', (e) => {
+      const one = e.target.closest('[data-page]');
+      if (!one) return;
+      if (one === all) all.setAttribute('aria-pressed', String(all.getAttribute('aria-pressed') !== 'true'));
+      turn(one === all ? 0 : at + Number(one.dataset.page));
+    });
+    ['click', 'keydown'].forEach((type) => table.tHead.addEventListener(type, () => { at = 0; show(); }));
+    return () => { clearTableSort(table); all.setAttribute('aria-pressed', 'false'); turn(0); };
+  }
 
   q('dbgRun').onclick = async () => {
     if (!requireFields(['dbgYear','dbgSemester'], 'dbgMeta', T.debugReport)) return;
@@ -1902,63 +2031,65 @@ const IS_AR = document.documentElement.lang === 'ar';
     btn.innerHTML = '<span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg></span>' + T.run;
   };
 
-  q('elRun').onclick = async () => {
-    if (!requireFields(['elCourse'], 'elMeta', T.eligibility)) return;
-    const btn = q('elRun');
-    btn.disabled = true;
-    btn.innerHTML = '<span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg></span>' + T.checking;
-    const url = `/report/course-eligibility/?course_code=${encodeURIComponent(q('elCourse').value)}&section=${encodeURIComponent(q('elSection').value)}&program=${encodeURIComponent(q('elProgram').value)}&join_years=${encodeURIComponent(q('elJoin').value)}&mode=${encodeURIComponent(q('elMode').value)}`;
-    q('elCsv').href = `/export/course-eligibility.csv?course_code=${encodeURIComponent(q('elCourse').value)}&section=${encodeURIComponent(q('elSection').value)}&program=${encodeURIComponent(q('elProgram').value)}&join_years=${encodeURIComponent(q('elJoin').value)}&mode=${encodeURIComponent(q('elMode').value)}`;
-    const tbody = document.querySelector('#elTable tbody');
-    if (!tbody) return;
+  // ── Who may take a course ─────────────────────────────────────
+  const elPages = pagesOf('elTable');
+  const elRows = (courses) => safeHtml`${courses.map((one) => safeHtml`<li><span class="row-in db-two"><bdi dir="ltr" class="row-code">${one.course_code}</bdi><span class="row-end">${one.term ? T.termHeading(one.term) : ''}</span><span class="row-name"><bdi>${one.name}</bdi></span></span></li>`)}`;
 
-    let res, data;
-    try {
-      ({ res, data } = await fetchJsonWithRetry(url));
-    } catch (err) {
-      q('elMeta').textContent = preciseError(null, null, T.unableLoadEligibility, err);
-      q('elMeta').className = 'meta-banner meta-danger';
-      q('elSummary').classList.add('d-none');
-      tbody.innerHTML = `<tr><td class="text-danger">${T.networkErrorEligibility}</td></tr>`;
-      toast(T.eligibilityFailed, false);
-      btn.disabled = false;
-      btn.innerHTML = '<span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg></span>' + T.check;
-      return;
-    }
-    if (!res.ok || !Array.isArray(data.per_program)) {
-      q('elMeta').textContent = preciseError(res, data, T.failedLoadEligibility);
-      q('elMeta').className = 'meta-banner meta-warn';
-      q('elSummary').classList.add('d-none');
-      tbody.innerHTML = `<tr><td class="text-danger">${T.failedLoadEligibility}</td></tr>`;
-      btn.disabled = false;
-      btn.innerHTML = '<span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg></span>' + T.check;
-      return;
-    }
+  /* The course itself. Where one plan has it: what it needs there and what it opens; else each plan
+     that has it, and a press asks about that one alone. */
+  function elSide(data) {
+    const plans = data.per_program, only = plans.length === 1 ? plans[0] : null;
+    const names = new Set(plans.map((one) => one.course.name));
+    const needs = only?.course.needs || [], hours = only?.course.needs_hours, opens = only?.course.opens || [];
+    q('elSide').innerHTML = safeHtml`
+      <section class="side-sec"><h2 class="db-code"><bdi dir="ltr">${data.course_code}</bdi></h2>
+        ${names.size === 1 ? safeHtml`<p class="db-name"><bdi>${plans[0].course.name}</bdi></p>` : ''}
+        ${only ? safeHtml`<dl class="db-facts"><div><dt>${T.sdHours}</dt><dd>${only.course.hours ?? '–'}</dd></div><div><dt>${T.sdPlanTerm}</dt><dd>${only.course.term || '–'}</dd></div></dl>` : ''}</section>
+      ${only ? safeHtml`<section class="side-sec"><h2 class="side-h">${T.sdNeedsTitle}</h2>${needs.length || hours
+        ? safeHtml`<ul class="rows">${elRows(needs)}${hours ? safeHtml`<li><span class="row-in"><span class="row-name">${T.sdEarnedHours(hours)}</span></span></li>` : ''}</ul>`
+        : safeHtml`<p class="db-quiet">${T.sdNeedsNothing}</p>`}</section>
+      <section class="side-sec"><h2 class="side-h">${T.sdOpensTitle}${opens.length ? safeHtml` <span class="n">${opens.length}</span>` : ''}</h2>${opens.length
+        ? safeHtml`<ul class="rows">${elRows(opens)}</ul>`
+        : safeHtml`<p class="db-quiet">${T.noDownstream}</p>`}</section>`
+        : safeHtml`<section class="side-sec"><h2 class="side-h">${T.elPrograms} <span class="n">${plans.length}</span></h2><ul class="rows">${plans.map((one) => safeHtml`<li><button type="button" class="row-in db-two" data-program="${one.program}"><bdi dir="ltr" class="row-code">${one.program}</bdi><span class="row-end">${T.elOfPlan(one.eligible_count, one.students)}</span><span class="row-name">${names.size > 1 ? safeHtml`<bdi>${one.course.name}</bdi>${T.listSep}` : ''}${one.course.term ? T.termHeading(one.course.term) : ''}</span></button></li>`)}</ul></section>`}`;
+  }
 
-    const eligibleIds = [];
-    (data.per_program || []).forEach((p) => {
-      (p.eligible_student_ids || []).forEach((sid) => eligibleIds.push(sid));
-    });
+  function elDraw(data, asked) {
+    const people = data.eligible;
+    q('elCount').textContent = T.elCount(people.length);
+    q('elOf').textContent = T.elOf(data.total_students);
+    q('elCsv').href = `/export/course-eligibility.csv?${asked}`;
+    q('eligibility').querySelectorAll('.el-some').forEach((one) => { one.hidden = !people.length; });
+    q('elNone').hidden = people.length > 0;
+    q('elNone').querySelector('.empty-title').textContent = data.per_program.length ? T.elNobody : T.elNotInPlan(data.course_code, data.filters?.program);
+    q('elTable').tBodies[0].innerHTML = safeHtml`${people.map((one) => safeHtml`<tr role="row">
+      <td role="cell" class="el-id">${one.student_id}</td>
+      <td role="cell" class="el-name is-main"><bdi>${one.name}</bdi></td>
+      <td role="cell" class="el-program">${one.program}</td>
+      <td role="cell" class="num el-gpa" data-label="${T.elGpa}">${one.gpa ?? '–'}</td>
+      <td role="cell" class="num el-earned" data-label="${T.sdHours}">${one.earned}</td>
+      <td role="cell" class="num el-joined" data-label="${T.elJoined}">14${String(one.student_id).slice(0, 2)}</td></tr>`)}`;
+    elPages();
+    q('elSide').hidden = !data.per_program.length;
+    if (data.per_program.length) elSide(data);
+  }
 
-    /* Was: `Course X • mode=Y • IDs=N` -- the same three values the summary
-       line below writes, two lines later in this same function. */
-    q('elMeta').textContent = '';
-    q('elMeta').className = 'meta-banner meta-info d-none';
-    q('elCount').textContent = String(eligibleIds.length);
-    q('elModeBadge').textContent = T.modeLabel(data.strict_passed_only ? 'strict' : 'relaxed');
-    q('elCourseBadge').textContent = String(data.course_code || '-');
-    q('elSummary').classList.remove('d-none');
-    if (q('elTableCnt')) q('elTableCnt').textContent = String(eligibleIds.length);
-
-    tbody.innerHTML = eligibleIds.length
-      ? eligibleIds.map((sid) => `<tr class="cr-row"><td><span class="cr-id">${sid}</span></td></tr>`).join('')
-      : `<tr><td class="empty-note">${T.noEligibleIds}</td></tr>`;
-
-    toast(T.eligibilityLoaded, true);
-    btn.disabled = false;
-    btn.innerHTML = '<span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg></span>' + T.check;
-    paginateTable('elTable', 'elPager', 25);
-  };
+  wireReport('eligibility', {
+    path: '/report/course-eligibility/',
+    fields: { course_code: 'elCourse', section: 'elSection', program: 'elProgram', join_years: 'elJoin', mode: 'elMode' },
+    key: 'per_program', draw: elDraw, failed: T.failedLoadEligibility,
+  });
+  q('elSide').addEventListener('click', (e) => {
+    const one = e.target.closest('[data-program]');
+    if (!one) return;
+    q('elProgram').value = one.dataset.program;
+    q('elRun').click();
+  });
+  /* Every number, in the order of the table; Group Availability reads one on each line. */
+  q('elCopyIds').addEventListener('click', async () => {
+    const ids = [...q('elTable').tBodies[0].querySelectorAll('.el-id')].map((one) => one.textContent);
+    await copyOut(ids.join('\n'), T.idsCopied(ids.length));
+  });
 
   function clearAdvisorFieldErrors() {
     ['advId','advName','advEmail','advDept'].forEach((id) => q(id)?.classList.remove('input-invalid'));
@@ -2385,7 +2516,7 @@ const IS_AR = document.documentElement.lang === 'ar';
     q('exAggregateCsv').href = `/export/aggregate.csv?year=${encodeURIComponent(q('batchYear')?.value || '')}&semester=${encodeURIComponent(q('batchSemester')?.value || '')}&program=${encodeURIComponent(q('batchProgram')?.value || '')}&section=${encodeURIComponent(q('batchSection')?.value || '')}&mode=${encodeURIComponent(q('batchMode')?.value || 'strict')}`;
     q('exPlanCsv').href = sid ? `/export/student-plan.csv?student_id=${encodeURIComponent(sid)}` : '#';
     q('exDebugCsv').href = `/export/recommendation-debug.csv?year=${encodeURIComponent(q('dbgYear')?.value || '')}&semester=${encodeURIComponent(q('dbgSemester')?.value || '')}&section=${encodeURIComponent(q('dbgSection')?.value || '')}&program=${encodeURIComponent(q('dbgProgram')?.value || '')}&join_years=${encodeURIComponent(q('dbgJoin')?.value || '')}&limit=${encodeURIComponent(q('dbgLimit')?.value || '')}`;
-    q('exEligibilityCsv').href = `/export/course-eligibility.csv?course_code=${encodeURIComponent(q('elCourse')?.value || '')}&section=${encodeURIComponent(q('elSection')?.value || '')}&program=${encodeURIComponent(q('elProgram')?.value || '')}&join_years=${encodeURIComponent(q('elJoin')?.value || '')}&mode=${encodeURIComponent(q('elMode')?.value || 'strict')}`;
+    q('exEligibilityCsv').href = `/export/course-eligibility.csv?${question({ course_code: 'elCourse', section: 'elSection', program: 'elProgram', join_years: 'elJoin', mode: 'elMode' })}`;
     q('exAdvisorCsv').href = '/advisor-portfolio/';  // portfolio is now standalone
     syncHighPriorityFilters();
     requestSidebarBadgeUpdate();
@@ -2404,36 +2535,6 @@ const IS_AR = document.documentElement.lang === 'ar';
     if (el) el.addEventListener('change', syncExportCenterLinks);
   });
   syncExportCenterLinks();
-
-  q('elCopyIds')?.addEventListener('click', async () => {
-    // A second click inside the 1.5s "Copied" flash would save the flash as
-    // the label and leave the button reading "Copied" for good.
-    if (q('elCopyIds').classList.contains('copied')) return;
-    // Scrape every eligible ID from the table (paginateTable only hides rows, so all are in the DOM).
-    const ids = Array.from(document.querySelectorAll('#elTable .cr-id'))
-      .map((el) => el.textContent.trim())
-      .filter(Boolean);
-    if (!ids.length) { toast(T.noIdsToCopy, false); return; }
-    const text = ids.join('\n'); // Group Availability parses any non-digit separator; newline = one ID per line.
-    try {
-      await navigator.clipboard.writeText(text);
-    } catch (e) {
-      const ta = document.createElement('textarea');
-      ta.value = text;
-      ta.style.position = 'fixed';
-      ta.style.opacity = '0';
-      document.body.appendChild(ta);
-      ta.focus();
-      ta.select();
-      try { document.execCommand('copy'); } finally { ta.remove(); }
-    }
-    const btn = q('elCopyIds');
-    const orig = btn.innerHTML;
-    btn.classList.add('copied');
-    btn.innerHTML = '<span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg></span>' + T.copied;
-    setTimeout(() => { btn.innerHTML = orig; btn.classList.remove('copied'); }, 1500);
-    toast(T.idsCopied(ids.length), true);
-  });
 
   function exportMissingFields(href) {
     if (!href || href.endsWith('#')) return [T.requiredFilters];

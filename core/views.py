@@ -159,12 +159,12 @@ def dashboard(request: HttpRequest) -> HttpResponse:
 
     advisor_scope = str(scope.get("advisor_id", "")).strip()
     department_scope = [str(x).upper() for x in scope.get("departments", []) if str(x).strip()]
+    theirs = allowed_programs_for_request(request)
+    if theirs is not None:
+        programs = [code for code in programs if str(code).strip().upper() in theirs]
     if access is not None:
         role_scope_hint = roles_in_words(access, arabic=is_arabic(request))
         scope = {**scope, "access": access}
-        theirs = allowed_programs_for_request(request)
-        if theirs is not None:
-            programs = [code for code in programs if str(code).strip().upper() in theirs]
     elif role == ROLE_SUPER_ADMIN:
         role_scope_hint = "Full access across all programs and advisors."
     elif role == ROLE_GENERAL_ADVISOR:
@@ -199,6 +199,8 @@ def dashboard(request: HttpRequest) -> HttpResponse:
         "recommendations": None,
         "error": "",
         "programs": programs,
+        # A report about all of them at once is only for who may see all of them.
+        "every_program": theirs is None,
         "role_scope_hint": role_scope_hint,
         "scope_departments": department_scope,
         "scope_advisor_id": advisor_scope,

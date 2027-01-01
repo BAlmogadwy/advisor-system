@@ -1,0 +1,7 @@
+{% comment %}
+  Whose courses: of all students, of the men or of the women. Takes side_id.
+{% endcomment %}<span class="ux-seg" id="{{ side_id }}" role="radiogroup" aria-label="{% if LANGUAGE_CODE == 'ar' %}الطلاب أو الطالبات{% else %}Men or women{% endif %}">
+  <label class="ux-seg-item"><input type="radio" name="{{ side_id }}" value="" checked>{% if LANGUAGE_CODE == 'ar' %}الكل{% else %}All{% endif %}</label>
+  <label class="ux-seg-item"><input type="radio" name="{{ side_id }}" value="M">{% if LANGUAGE_CODE == 'ar' %}الطلاب{% else %}Men{% endif %}</label>
+  <label class="ux-seg-item"><input type="radio" name="{{ side_id }}" value="F">{% if LANGUAGE_CODE == 'ar' %}الطالبات{% else %}Women{% endif %}</label>
+</span>

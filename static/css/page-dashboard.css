@@ -26,6 +26,33 @@ main[data-fill="viewport"] .panel > .work.app-fill { flex: 1 1 auto; }
 .db-term.db-term > select { flex: none; inline-size: auto; }
 .db-term.db-term > input { flex: none; inline-size: 5ch; font-variant-numeric: tabular-nums; }
 
+/* ── a report: its bar, what keeps it from an answer, and the answer ── */
+.panel > .filter-bar { flex: none; margin-inline: calc(-1 * var(--page-pad)); padding-inline: var(--page-pad); }
+.fb-search:has(> [aria-invalid="true"]) { border-color: var(--dot-critical); }
+.filter-bar .ux-seg + .ux-info { margin-inline-start: -6px; }
+.db-before { flex: 1; min-block-size: 300px; }
+.db-after[aria-busy="true"] { opacity: .55; }
+/* A button at work turns a ring where its word was, and stays as wide as it is. */
+.btn[aria-busy="true"] { position: relative; }
+.btn[aria-busy="true"] > span { opacity: 0; }
+.btn[aria-busy="true"]::after { content: ''; position: absolute; inset: 0; margin: auto; inline-size: 14px; block-size: 14px; box-sizing: border-box; border: 2px solid color-mix(in srgb, currentColor 35%, transparent); border-block-start-color: currentColor; border-radius: var(--radius-pill); animation: ux-spin .7s linear infinite; }
+/* What was found, and what can be done with it. */
+.db-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-block-size: 42px; box-sizing: border-box; padding: 6px var(--page-pad); border-block-end: 1px solid var(--line); }
+.db-head > p { flex: 1 1 0; min-inline-size: 0; margin: 0; }
+.db-head > p > * { display: inline-block; }
+.db-head b { color: var(--t0); font-weight: 600; font-variant-numeric: tabular-nums; }
+.db-list tbody tr[hidden] { display: none !important; }
+
+/* ── what stands beside a list: a course, its name, and courses in two lines each ── */
+.db-code { margin: 0; color: var(--t0); font-size: var(--text-md); font-weight: 600; line-height: 1.4; }
+.side-sec .db-name { margin: 0 0 8px; color: var(--t1); font-size: var(--text-base); overflow-wrap: break-word; }
+.row-in.db-two { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 10px; }
+.row-in.db-two > .row-code { justify-self: start; }
+.row-in.db-two > .row-end { grid-area: auto; margin: 0; }
+.row-in.db-two > .row-name { grid-area: auto / 1 / auto / -1; }
+button.row-in { inline-size: 100%; padding-inline: 0; border: 0; background: none; font: inherit; text-align: start; cursor: pointer; }
+button.row-in:hover > .row-code { color: var(--text-brand); text-decoration: underline; text-underline-offset: 3px; }
+
 /* ── a fact and its value, one under the other ── */
 .db-facts { margin: 0; }
 .db-facts > div { display: flex; align-items: baseline; justify-content: space-between; gap: 4px 12px; padding-block: 4px; }
@@ -240,8 +267,6 @@ thead .sd-mark::before { display: none !important; }
 .sd-how { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .sd-how > .ux-seg .ux-seg-item { padding-inline: 10px; }
 .sd-next { margin-block-start: 8px; }
-.sd-next button.row-in { inline-size: 100%; padding-inline: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
-.sd-next button.row-in:hover > .row-code { color: var(--text-brand); text-decoration: underline; text-underline-offset: 3px; }
 .sd-build { inline-size: 100%; margin-block-start: 12px; }
 .sd-title { align-items: baseline; }
 .sd-title > span:not(.n) { min-inline-size: 0; overflow-wrap: break-word; }
@@ -277,6 +302,26 @@ thead .sd-mark::before { display: none !important; }
   .sd-list[data-show="all"] .sd-opens { display: none; }
 }
 
+/* ── who may take a course ── */
+.el-table { table-layout: fixed; inline-size: 100%; }
+.el-table .el-id { inline-size: 110px; }
+.el-table .el-program { inline-size: 110px; }
+.el-table .el-gpa { inline-size: 76px; }
+.el-table .el-earned { inline-size: 130px; }
+.el-table .el-joined { inline-size: 110px; }
+.el-table td { color: var(--t2); }
+.el-table td.el-name { color: var(--t0); font-weight: 500; overflow-wrap: break-word; }
+.el-table td.el-gpa { color: var(--t1); }
+@container list-pane (max-width: 700px) {
+  .el-table .el-id { inline-size: 100px; }
+  .el-table .el-program { inline-size: 84px; }
+  .el-table .el-gpa { inline-size: 64px; }
+  .el-table .el-earned { inline-size: 76px; }
+  .el-table .el-joined { inline-size: 84px; }
+  .el-table thead th { white-space: normal; }
+}
+@media (max-width: 1180px) { #eligibility { --side-w: 260px; } }
+
 /* The five columns need the width, so the panel steps below them sooner than elsewhere. */
 @media (max-width: 1180px) {
   .ov-work { grid-template-columns: minmax(0, 1fr); align-content: start; }
@@ -304,6 +349,11 @@ thead .sd-mark::before { display: none !important; }
   .db-list.db-list { overflow: visible !important; }
   .db-list :is(table, tbody) { display: block; inline-size: auto; min-inline-size: 0; }
   .db-list thead { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+  /* What sorts the list stays over it, in a line of its own. */
+  .db-list thead:has([data-sort]) { position: static; display: block; inline-size: auto; block-size: auto; overflow: visible; clip-path: none; border-block-end: 1px solid var(--line-soft); }
+  .db-list thead:has([data-sort]) > tr { display: flex; flex-wrap: wrap; gap: 0 14px; padding-inline: var(--page-pad); }
+  .db-list thead th[data-sort] { display: flex; align-items: center; inline-size: auto !important; min-inline-size: 44px; min-block-size: 44px; padding: 0 !important; border: 0; background: none; }
+  .db-list thead:has([data-sort]) :is(th:not([data-sort]), .el-joined) { display: none; }
   .db-list tbody tr { position: relative; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; box-sizing: border-box; min-block-size: 60px; padding: 10px var(--page-pad); border-block-end: 1px solid var(--line-soft); }
   .db-list tbody tr.selected { background: var(--sel); }
   .db-list tbody tr > :is(th, td) { display: block; inline-size: auto !important; min-inline-size: 0; max-inline-size: 100%; block-size: auto; padding: 0 !important; border: 0; background: none !important; box-shadow: none !important; color: var(--t2); text-align: start; white-space: normal; }
@@ -356,7 +406,9 @@ thead .sd-mark::before { display: none !important; }
 @media (max-width: 768px) {
   /* The fields and choices themselves are as tall as a finger, inside their frames. */
   .fb-search.fb-search { min-block-size: calc(var(--control-h) + 2px); }
-  .ux-seg > .ux-seg-item { min-block-size: var(--control-h); }
+  .ux-seg > .ux-seg-item { min-inline-size: 44px; min-block-size: var(--control-h); }
+  .panel > .filter-bar .fb-search > :is(input, select) { min-inline-size: 44px; }
+  .panel :is(.db-head, .list-foot) .btn { min-block-size: 44px; }
 
   /* One student: the number, and the two actions as signs. */
   .page-header-right:has(> .db-acts[data-for="student"]:not([hidden])) { flex: 1 1 100%; flex-wrap: nowrap; min-inline-size: 0; }
@@ -369,7 +421,6 @@ thead .sd-mark::before { display: none !important; }
   .sd-person { grid-column: 1 / -1; }
   .sd-ask { margin: 0; }
   .sd-only > .chip-toggle { min-block-size: 44px; }
-  .sd-how > .ux-seg .ux-seg-item { min-inline-size: 44px; }
   .sd-work .tab-line { --tab-gap: clamp(6px, 20vw - 64px, 20px); }
   .sd-work .tab-line .ux-tab { min-inline-size: 44px; }
   .sd-plan > summary { min-block-size: 48px; }

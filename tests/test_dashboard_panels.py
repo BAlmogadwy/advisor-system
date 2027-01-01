@@ -13,10 +13,12 @@ from core.models import (
     Course,
     ElectiveCourse,
     ElectiveTermMapping,
+    Prerequisite,
     ProgrammeRequirement,
     Student,
     StudentCourse,
 )
+from core.report_views import _eligible_for_a_page
 from core.services.academic_settings import save_defaults
 from core.services.rbac import ROLE_SUPER_ADMIN, ensure_role_groups
 from tests.request_demand_support import section
@@ -32,7 +34,7 @@ def _college():
     save_defaults(1448, 1, 1448, 1)
     for code, name, term, kind in (
         ("CS101", "INTRODUCTION TO COMPUTING", 1, "Mandatory"),
-        ("CS102", "PROGRAMMING II", 2, "Mandatory"),
+        ("CS102", "WEB DEVELOPMENT", 2, "Mandatory"),
         ("CS1", "PROGRAM ELECTIVE COURSE I", 3, "Program Elective"),
     ):
         ProgrammeRequirement.objects.create(
@@ -95,11 +97,11 @@ def test_a_plan_says_who_the_student_is(staff):
     [
         (
             "en",
-            ["Introduction to Computing", "Programming II", "Program Elective Course I"],
+            ["Introduction to Computing", "Web Development", "Program Elective Course I"],
             "Introduction to Bioinformatics",
         ),
         # A course nobody has an Arabic name for keeps the one of the plan.
-        ("ar", [ARABIC["CS101"], "Programming II", "Program Elective Course I"], ARABIC["CS468"]),
+        ("ar", [ARABIC["CS101"], "Web Development", "Program Elective Course I"], ARABIC["CS468"]),
     ],
 )
 def test_the_courses_of_a_plan_are_called_as_the_reader_reads(staff, language, names, elective):
@@ -113,3 +115,125 @@ def test_the_courses_of_a_plan_are_called_as_the_reader_reads(staff, language, n
         ("CS102", "not_taken"),
         ("CS1", "not_taken"),
     ]
+
+
+# ── Who may take a course ──
+
+
+@pytest.fixture(name="open_course")
+def _open_course() -> None:
+    """CS102 after CS101, before CS201 and after 20 hours; CS468 is an elective of no term."""
+    for code, before in (("CS102", "CS101,20(HOURS)"), ("CS201", "CS102"), ("CS468", "CS102")):
+        Prerequisite.objects.create(program="CS", course_code=code, prerequisite_course_code=before)
+    ProgrammeRequirement.objects.create(
+        program="CS", course_code="CS201", course_name="DATA STRUCTURES", programme_term=3,
+        credit_hours=4, type="Mandatory",
+    )  # fmt: skip
+
+
+def test_who_may_take_a_course_is_named(staff, open_course):
+    Student.objects.create(
+        student_id=SID + 1, name="\u0646\u0648\u0631\u0629 \u0635\u0627\u0644\u062d",
+        program="CS", section="F", status="ACTIVE", total_earned_credits=25,
+    )  # fmt: skip
+    StudentCourse.objects.create(
+        student_id=SID + 1, course=Course.objects.get(course_code="CS101"), status="passed"
+    )
+    said = asked(staff, "/report/course-eligibility/", course_code="cs102")
+    # Of everybody the report counts, and in its order.
+    assert [one["student_id"] for one in said["eligible"]] == [SID, SID + 1]
+    assert said["per_program"][0]["eligible_student_ids"] == [SID, SID + 1]
+    assert said["eligible"] == [
+        {
+            "student_id": SID, "program": "CS", "name": "Abdulrahman Alsubaie", "gpa": "1.96",
+            "earned": 30,
+        },
+        {
+            "student_id": SID + 1, "program": "CS",
+            "name": "\u0646\u0648\u0631\u0629 \u0635\u0627\u0644\u062d", "gpa": None,
+            "earned": 25,
+        },
+    ]  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("language", "name", "needed"),
+    [
+        ("en", "Web Development", "Introduction to Computing"),
+        ("ar", "Web Development", ARABIC["CS101"]),
+    ],
+)
+def test_a_course_comes_with_what_it_needs_and_opens(staff, open_course, language, name, needed):
+    (one,) = asked(staff, "/report/course-eligibility/", language, course_code="CS102")[
+        "per_program"
+    ]
+    assert one["course"] == {
+        "name": name,
+        "hours": 3,
+        "term": 2,
+        "needs": [{"course_code": "CS101", "name": needed, "term": 1}],
+        "needs_hours": 20,
+        "opens": [
+            {"course_code": "CS201", "name": "Data Structures", "term": 3},
+            # Of a term nobody has given, after those that have one.
+            {
+                "course_code": "CS468",
+                "name": ARABIC["CS468"] if language == "ar" else "",
+                "term": None,
+            },
+        ],
+    }
+
+
+def test_an_elective_is_called_as_its_list_calls_it(staff, open_course):
+    (one,) = asked(staff, "/report/course-eligibility/", course_code="CS468")["per_program"]
+    course = one["course"]
+    assert (course["name"], course["hours"], course["term"]) == (
+        "Introduction to Bioinformatics",
+        3,
+        None,
+    )
+
+
+def test_one_code_of_two_plans_has_the_name_of_each(staff):
+    for program, name in (("CS", "PROGRAMMING I"), ("CS2", "FUNDAMENTALS OF PROGRAMMING")):
+        ProgrammeRequirement.objects.create(
+            program=program, course_code="CS111", course_name=name, programme_term=1,
+            credit_hours=4, type="Mandatory",
+        )  # fmt: skip
+    for program in ("CS", "CS2"):
+        Student.objects.update_or_create(
+            student_id=SID + ord(program[-1]), defaults={"name": "SALEH ALI", "program": program}
+        )
+    for language, names in (
+        ("en", ["Programming I", "Fundamentals of Programming"]),
+        ("ar", ["\u0628\u0631\u0645\u062c\u0629 (1)", "\u0623\u0633\u0627\u0633\u064a\u0627\u062a \u0627\u0644\u0628\u0631\u0645\u062c\u0629"]),
+    ):  # fmt: skip
+        found = asked(staff, "/report/course-eligibility/", language, course_code="CS111")
+        assert [one["course"]["name"] for one in found["per_program"]] == names
+        # What it needs is asked of one plan at a time.
+        assert all("needs" not in one["course"] for one in found["per_program"])
+
+
+def test_the_names_cost_the_same_for_one_student_and_for_many(
+    open_course, django_assert_num_queries
+):
+    def report(count: int) -> dict:
+        return {
+            "course_code": "CS102",
+            "per_program": [
+                {
+                    "program": "CS",
+                    "eligible_student_ids": list(range(SID, SID + count)),
+                    "prerequisites": ["CS101"],
+                }
+            ],
+        }
+
+    with django_assert_num_queries(5):
+        _eligible_for_a_page(report(1), arabic=False)
+    many = report(50)
+    with django_assert_num_queries(5):
+        _eligible_for_a_page(many, arabic=False)
+    # Somebody who has left since the report was made keeps a place in it, without a name.
+    assert (len(many["eligible"]), many["eligible"][1]["name"]) == (50, "")

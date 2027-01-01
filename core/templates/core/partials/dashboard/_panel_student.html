@@ -14,10 +14,7 @@
         </dl>
         <div class="sd-ask fb-fit">
           {% include "core/partials/dashboard/_term.html" with term_id="sdTerm" year_id="sdYear" form="sdForm" %}
-          <span class="ux-seg" id="sdMode" role="radiogroup" aria-label="{% if LANGUAGE_CODE == 'ar' %}ما الذي يتيح المقرر{% else %}What opens a course{% endif %}">
-            <label class="ux-seg-item"><input type="radio" name="mode" value="strict" form="sdForm"{% if recommendation_mode == "strict" %} checked{% endif %}>{% if LANGUAGE_CODE == 'ar' %}المجتازة فقط{% else %}Passed only{% endif %}</label>
-            <label class="ux-seg-item"><input type="radio" name="mode" value="relaxed" form="sdForm"{% if recommendation_mode == "relaxed" %} checked{% endif %}>{% if LANGUAGE_CODE == 'ar' %}المجتازة والمسجّلة{% else %}Passed and studying{% endif %}</label>
-          </span>{% info "sdModeInfo" %}{% if LANGUAGE_CODE == 'ar' %}ما الذي يتيح المقرر: المقررات المجتازة والساعات المكتسبة فقط، أو معها أيضًا مقررات هذا الفصل وساعاته.{% else %}What opens a course: only what is passed and the hours earned, or this term's courses and hours as well.{% endif %}{% endinfo %}
+          {% include "core/partials/dashboard/_mode.html" with mode_id="sdMode" mode_now=recommendation_mode form="sdForm" %}
         </div>
         <ul id="sdAlerts" class="sd-alerts" aria-label="{% if LANGUAGE_CODE == 'ar' %}تنبيهات{% else %}Warnings{% endif %}" hidden></ul>
       </div>

@@ -9,6 +9,8 @@ people are made up, and their names are as long as real ones get. How it is meas
 
 from __future__ import annotations
 
+from urllib.parse import parse_qs, urlsplit
+
 from django.contrib.auth.models import Group, User
 from django.test import override_settings
 
@@ -240,6 +242,278 @@ class _OfThePlan(_Panels):
         return page
 
 
+def asks(link: str) -> dict[str, str]:
+    """What an address asks for, each part once."""
+    return {name: one for name, (one,) in parse_qs(urlsplit(link).query, True).items()}
+
+
+class EligibilityTests(_OfThePlan):
+    """Who may take a course: the bar that asks, the list, and the course beside it."""
+
+    PATH = "/#eligibility"
+    #: Of two hours, so nobody studies it: open to the five who have passed terms 1 to 5. And one
+    #: that waits for a course these five are studying, as does the one who failed term 5.
+    OPEN, OPEN_LATER = "CS636", "CS747"
+    FIVE = ("4510001", "4510003", "4510010", "4510017", "4510024")
+
+    def _check(self, page, code: str, **fields: str) -> None:
+        page.fill("#elCourse", code)
+        for field, value in fields.items():
+            page.fill(f"#{field}", value)
+        with page.expect_response("**/report/course-eligibility/**"):
+            page.keyboard.press("Enter")
+        page.locator(
+            "#eligibility .db-after:not([aria-busy]), #eligibility .db-note:visible"
+        ).first.wait_for()
+
+    def _another_plan(self) -> None:
+        """A second programme that gives one of the codes to a course of another name."""
+        with live_server_paused(self.server_thread):
+            ProgrammeRequirement.objects.create(
+                program="IS", course_code="CS111", course_name="PROGRAMMING FOR INFORMATION SYSTEMS",
+                programme_term=2, credit_hours=3, type="Mandatory",
+            )  # fmt: skip
+            for n in range(1, 4):
+                Student.objects.create(
+                    student_id=4_620_000 + n, name=PEOPLE[n % 3], program="IS", section="M",
+                    status="ACTIVE", total_earned_credits=12,
+                )  # fmt: skip
+
+    def _many(self, page, count: int) -> None:
+        """An answer with more students than stand on one page."""
+        answer = {
+            "course_code": "CS242",
+            "strict_passed_only": True,
+            "filters": {"program": None},
+            "total_students": 400,
+            "total_eligible": count,
+            "per_program": [
+                {
+                    "program": "CS", "students": 400, "eligible_count": count,
+                    "course": {
+                        "name": COURSES[0], "hours": 3, "term": 4, "needs_hours": 90,
+                        "needs": [{"course_code": "CS141", "name": COURSES[3], "term": 3}],
+                        "opens": [{"course_code": "CS545", "name": COURSES[4], "term": 5}],
+                    },
+                }
+            ],
+            "eligible": [
+                {
+                    "student_id": 4_010_001 + n, "program": "CS", "name": person_name(PEOPLE[n % 3]),
+                    "gpa": f"{1 + n % 400 / 100:.2f}" if n else None, "earned": n % 140,
+                }
+                for n in range(count)
+            ],
+        }  # fmt: skip
+        page.route("**/report/course-eligibility/**", lambda route: route.fulfill(json=answer))
+
+    def test_everything_fits_and_a_finger_can_hit_it(self):
+        self._another_plan()
+
+        def many(page) -> None:
+            self._many(page, 130)
+            self._check(page, "CS242")
+
+        self._fits(
+            (
+                ("admin", self.PATH, None),
+                ("admin", self.PATH, many),
+                ("admin", self.PATH, lambda page: self._check(page, "CS111")),
+                ("admin", self.PATH, lambda page: self._check(page, "NONE1")),
+                ("admin", self.PATH, lambda page: page.click("#elRun")),
+            )
+        )
+
+    def test_every_text_can_be_read(self):
+        def wrong_year(page) -> None:
+            self._check(page, self.OPEN)
+            page.fill("#elJoin", "2024")
+            page.click("#elRun")
+
+        self._reads((("admin", self.PATH, wrong_year),))
+
+    def test_it_asks_for_what_the_bar_says(self):
+        page = self._open(self.PATH)
+        expect(page.locator("#elCourse")).to_be_focused()
+        page.locator("#eligibility").get_by_text("Women", exact=True).click()
+        page.locator("#eligibility").get_by_text("Passed and studying", exact=True).click()
+        page.select_option("#elProgram", "CS")
+        page.fill("#elCourse", "cs747")
+        # Digits of any keyboard; and a year of four is the two its students' numbers begin with.
+        page.fill("#elJoin", "\u0661\u0664\u0664\u0665\u060c 44")
+        with page.expect_response("**/report/course-eligibility/**") as answer:
+            page.click("#elRun")
+        wanted = {
+            "course_code": "cs747", "section": "F", "program": "CS", "join_years": "45,44",
+            "mode": "relaxed",
+        }  # fmt: skip
+        self.assertEqual(asks(answer.value.url), wanted)
+        expect(page.locator("#elCount")).to_have_text("2 eligible")
+        expect(page.locator("#elOf")).to_have_text("of 10 students")
+        expect(page.locator("#elTable tbody .el-id")).to_have_text(["4510003", "4510024"])
+        for link in ("#elCsv", "#exEligibilityCsv"):
+            self.assertEqual(asks(page.locator(link).get_attribute("href")), wanted, link)
+        # A change in the bar is a question for the next press: the file is of what stands here.
+        page.fill("#elCourse", "CS545")
+        page.locator("#elCourse").blur()
+        self.assertEqual(asks(page.locator("#elCsv").get_attribute("href")), wanted)
+        self.assertEqual(
+            asks(page.locator("#exEligibilityCsv").get_attribute("href"))["course_code"], "CS545"
+        )
+        self.assertEqual(self.trouble, [])
+
+    def test_what_is_missing_is_said_and_nothing_is_asked(self):
+        words = {
+            "en": ("Type the course first.", "like 45 or 1445"),
+            "ar": ("اكتب المقرر أولًا.", "45 أو 1445"),
+        }
+        for language in LANGUAGES:
+            page = self._page(self.people["admin"], language)
+            self._ready(page, self.PATH)
+            sent: list[str] = []
+            page.on("request", lambda one, sent=sent: sent.append(one.url))
+            note = page.locator("#eligibility .db-note")
+            page.click("#elRun")
+            expect(note).to_have_text(words[language][0])
+            expect(page.locator("#elCourse")).to_be_focused()
+            page.keyboard.type("CS242")
+            expect(note).to_be_hidden()
+            for typed in ("abc", "2024", "45, \u0662\u0660\u0662\u0664"):
+                page.fill("#elJoin", typed)
+                page.click("#elRun")
+                expect(note).to_contain_text(words[language][1])
+                expect(page.locator("#elJoin")).to_have_attribute("aria-invalid", "true")
+            self.assertEqual([one for one in sent if "eligibility" in one], [])
+            self._close()
+
+    def test_the_list_sorts_and_turns_its_pages_as_one(self):
+        page = self._open(self.PATH)
+        self._many(page, 250)
+        self._check(page, "CS242")
+        seen = page.locator("#elTable tbody tr:visible")
+        info = page.locator("#eligibility .pg-info")
+        back, following = page.locator("#eligibility .pg-btn").all()
+        self.assertEqual(seen.count(), 100)
+        expect(info).to_have_text("Page 1 of 3")
+        expect(back).to_be_disabled()
+        following.click()
+        following.click()
+        self.assertEqual(seen.count(), 50)
+        expect(info).to_have_text("Page 3 of 3")
+        # The button that leads no further hands the keyboard to the other one.
+        expect(following).to_be_disabled()
+        expect(back).to_be_focused()
+        # A sort is of the whole list, and starts at its first page; no average comes last.
+        page.locator("#elTable th.el-gpa").click()
+        expect(info).to_have_text("Page 1 of 3")
+        expect(seen.first.locator(".el-id")).to_have_text("4010002")
+        page.locator("#elTable th.el-gpa").focus()
+        page.keyboard.press("Enter")
+        expect(seen.first.locator(".el-id")).to_have_text("4010250")
+        whole = page.locator('#eligibility [data-page="all"]')
+        whole.click()
+        self.assertEqual(seen.count(), 250)
+        expect(seen.last.locator(".el-id")).to_have_text("4010001")
+        expect(info).to_be_hidden()
+        whole.click()
+        self.assertEqual(seen.count(), 100)
+        # The next answer begins again: in the server's order, at the first page.
+        following.click()
+        self._check(page, "CS343")
+        expect(info).to_have_text("Page 1 of 3")
+        expect(seen.first.locator(".el-id")).to_have_text("4010001")
+        expect(page.locator("#elTable th.el-gpa")).to_have_attribute("aria-sort", "none")
+
+    def test_the_course_stands_beside_the_list(self):
+        page = self._open(self.PATH)
+        page.select_option("#elProgram", "CS")
+        side = page.locator("#elSide")
+        self._check(page, "CS242")
+        expect(side.locator(".db-code")).to_have_text("CS242")
+        expect(side.locator(".db-name")).to_have_text("Artificial Intelligence Programming")
+        expect(side.locator(".db-facts dd")).to_have_text(["3", "2"])
+        needs, opens = side.locator(".rows").all()
+        expect(needs.locator("li")).to_have_text(
+            ["CS141Term 1Probability and Statistics for Engineers"]
+        )
+        expect(opens.locator("li")).to_have_text(["CS343Term 3Calculus II"])
+        # Hours stand after the courses, and the last course of the plan opens nothing.
+        self._check(page, "CS910")
+        expect(side.locator(".rows li")).to_have_text(
+            ["CS919Term 9Probability and Statistics for Engineers", "130 earned hours"]
+        )
+        expect(side).to_contain_text("It opens no other course.")
+
+    def test_a_course_of_many_plans_is_asked_about_plan_by_plan(self):
+        self._another_plan()
+        page = self._open(self.PATH)
+        self._check(page, "CS111")
+        plans = page.locator("#elSide [data-program]")
+        self.assertEqual(plans.count(), 2)
+        expect(plans.nth(1)).to_contain_text("Programming for Information Systems, Term 2")
+        expect(plans.nth(1).locator(".row-end")).to_have_text("3 of 3")
+        plans.nth(1).click()
+        expect(page.locator("#elSide .db-name")).to_have_text("Programming for Information Systems")
+        expect(page.locator("#elProgram")).to_have_value("IS")
+        expect(page.locator("#elCount")).to_have_text("3 eligible")
+        expect(page.locator("#elTable tbody .el-id")).to_have_text(
+            ["4620001", "4620002", "4620003"]
+        )
+
+    def test_nobody_and_no_such_course_say_which(self):
+        page = self._open(self.PATH)
+        none, some = page.locator("#elNone"), page.locator("#elCopyIds, #elCsv, #elTable")
+        self._check(page, "NONE1")
+        expect(none).to_have_text("NONE1 is in no plan.")
+        expect(page.locator("#elSide")).to_be_hidden()
+        self.assertFalse(any(one.is_visible() for one in some.all()))
+        # Everybody who could take it is studying what it needs: passed only, that is nobody.
+        self._check(page, self.OPEN_LATER)
+        expect(none).to_have_text("Nobody may take it with these choices.")
+        expect(page.locator("#elSide .db-code")).to_have_text(self.OPEN_LATER)
+        self._check(page, self.OPEN)
+        expect(none).to_be_hidden()
+        expect(page.locator("#elTable tbody .el-id")).to_have_text(list(self.FIVE))
+
+    def test_the_newest_question_is_the_one_answered(self):
+        page = self._open(self.PATH)
+        held: list = []
+        page.route(
+            "**/report/course-eligibility/?course_code=CS111&*", lambda route: held.append(route)
+        )
+        page.fill("#elCourse", "CS111")
+        # Asked twice in a row, it is one question.
+        page.keyboard.press("Enter")
+        page.keyboard.press("Enter")
+        expect(page.locator("#elRun")).to_have_attribute("aria-busy", "true")
+        self._check(page, self.OPEN)
+        code = page.locator("#elSide .db-code")
+        expect(code).to_have_text(self.OPEN)
+        self.assertEqual(len(held), 1)
+        # Its answer comes late, and is no longer the one that was asked for.
+        with page.expect_response("**/report/course-eligibility/?course_code=CS111&*"):
+            held[0].continue_()
+        page.wait_for_timeout(300)
+        expect(code).to_have_text(self.OPEN)
+        expect(page.locator("#elTable tbody .el-id")).to_have_text(list(self.FIVE))
+        self.assertEqual(self.trouble, [])
+
+    def test_an_answer_that_fails_takes_the_place_of_the_last_one(self):
+        page = self._open(self.PATH)
+        self._check(page, self.OPEN)
+        page.route(
+            "**/report/course-eligibility/**",
+            lambda route: route.fulfill(status=400, json={"error": "course_code is required"}),
+        )
+        self._check(page, "CS343")
+        expect(page.locator("#eligibility .db-note")).to_contain_text("course_code is required")
+        expect(page.locator("#eligibility .db-after")).to_be_hidden()
+        page.unroute("**/report/course-eligibility/**")
+        page.keyboard.press("Enter")
+        expect(page.locator("#eligibility .db-after")).to_be_visible()
+        expect(page.locator("#eligibility .db-note")).to_be_hidden()
+
+
 class OneStudentTests(_OfThePlan):
     """The plan of one student: the map, the list, what to take next, the chosen course."""
 
@@ -291,7 +565,7 @@ class OneStudentTests(_OfThePlan):
         count = page.locator("#sdTab-open .ux-tab-count")
         expect(count).not_to_have_text("")
         strict = int(count.inner_text())
-        page.get_by_text("Passed and studying", exact=True).click()
+        page.locator("#student").get_by_text("Passed and studying", exact=True).click()
         page.wait_for_url("**mode=relaxed**")
         self.assertGreater(int(count.inner_text()), strict)
         self.assertIn(
