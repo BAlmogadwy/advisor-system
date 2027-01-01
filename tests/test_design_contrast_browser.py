@@ -145,7 +145,7 @@ NAMED = ", ".join(
         "#plbFetch",
         "#umNew > span",
         "#pfSavePassword",
-        ".audit-view-btn.active",
+        ".audit-view > [aria-current]",
         ".pg-btn.active",
         ".dlg-footer .btn-confirm.primary",
         ".tw-english-heading",
