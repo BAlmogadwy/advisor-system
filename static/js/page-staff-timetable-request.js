@@ -1,13 +1,16 @@
 /* page-staff-timetable-request.js — one timetable request, for the person who answers it.
  *
  * The page is a form that works without this file. With it:
- *  - each mark is saved as it is made, one at a time, each naming the version the last one left;
- *  - the line under the list says what is missing, and Finish waits until nothing is;
- *  - pressing a mark again takes it off, which two radio buttons alone cannot do (a double
+ *  - each answer is saved as it is made, one at a time, each naming the version the last one left,
+ *    and what follows from the answers comes back with it: the checks, the words the student will
+ *    read and the week (partials/ttr_live.html);
+ *  - the line over those words says what is missing, and Finish waits until nothing is;
+ *  - pressing an answer again takes it off, which two radio buttons alone cannot do (a double
  *    click is one press, so it does not);
+ *  - where two classes meet, a button refuses one of them;
  *  - the list can be copied, to work from in the university portal.
- * A mark that could not be saved is not lost: it is in the form, and goes with the next press.
- * The Save button, not needed while marks save themselves, is there again until they do.
+ * An answer that could not be saved is not lost: it is in the form, and goes with the next press.
+ * The Save button, not needed while answers save themselves, is there again until they do.
  */
 (function () {
   'use strict';
@@ -16,10 +19,14 @@
   if (!form) return;
   const $ = (id) => document.getElementById(id);
   const words = JSON.parse($('ttrWords').textContent);
-  const jobs = [...form.querySelectorAll('.ttr-job')];
+  const jobs = [...form.querySelectorAll('.rq-job')];
   const pressed = (job) => job.querySelector('input[type="radio"]:checked');
   const reasonOf = (job) => job.querySelector('select');
   const say = (sentence, parts) => sentence.replace(/\{(\w+)\}/g, (all, name) => (name in parts ? parts[name] : all));
+
+  // Whoever uses a keyboard or a screen reader starts at what the last press came to.
+  const told = $('ttfErrors') || $('ttfNotice');
+  if (told) told.focus();
 
   // ── the list, to paste beside the portal ───────────────────────────────
 
@@ -39,10 +46,26 @@
     });
   }
 
+  // ── handing it over, in a panel over its button ────────────────────────
+
+  const handing = $('ttrHandOver');
+  if (handing) {
+    handing.addEventListener('toggle', () => { if (handing.open) $('ttrNote').focus({ preventScroll: true }); });
+    handing.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape' || !handing.open) return;
+      handing.open = false;
+      handing.querySelector('summary').focus();
+    });
+    document.addEventListener('pointerdown', (event) => {
+      // What was written is kept in the field, and the panel open while there is any of it.
+      if (handing.open && !handing.contains(event.target) && !$('ttrNote').value) handing.open = false;
+    });
+  }
+
   const save = $('ttrSave');
   if (!save) return;
 
-  // ── what is marked ─────────────────────────────────────────────────────
+  // ── what is answered ───────────────────────────────────────────────────
 
   // Coming back, Safari fills the reasons in again whatever the page says of them, and somebody
   // may have changed one since. The page came with the ones that are stored.
@@ -56,17 +79,38 @@
   const finish = $('ttrFinish');
   const missing = () => jobs.find((job) => !pressed(job) || (pressed(job).value === 'NOT_POSSIBLE' && !reasonOf(job).value));
 
+  // ── what follows from the answers ──────────────────────────────────────
+
+  const places = [...document.querySelectorAll('#ttrFound, #ttrRead, #ttrWeekOf-answers')];
+  const shown = new Map();
+  const waiting = (on) => places.forEach((place) => place.setAttribute('aria-busy', String(on)));
+
+  function draw(html) {
+    const came = new DOMParser().parseFromString(html, 'text/html');
+    came.querySelectorAll('[data-into]').forEach((part) => {
+      const place = $(part.dataset.into);
+      // What did not change stays as it is: a warning is not read out again.
+      if (!place || shown.get(place) === part.innerHTML) return;
+      shown.set(place, part.innerHTML);
+      place.replaceChildren(...[...part.childNodes].map((node) => document.importNode(node, true)));
+      if (window.PlanWeek) window.PlanWeek.draw(place);
+    });
+  }
+
+  // The words for the student are those of the answers as they stand, or none at all.
+  let known = true;
   function count() {
     const n = jobs.filter(pressed).length;
     const job = missing();
-    let line = words.all;
+    let line = known ? words.all : '';
     if (n < jobs.length) line = say(words.some, { n, all: jobs.length });
-    else if (job) line = say(words.reason, { course: job.querySelector('.plb-cd').textContent });
+    else if (job) line = say(words.reason, { course: job.dataset.code });
     if ($('ttrCount').textContent !== line) $('ttrCount').textContent = line;
+    $('ttrRead').hidden = Boolean(job) || !known;
     if (finish) finish.setAttribute('aria-disabled', String(Boolean(job)));
   }
 
-  // A browser posts nothing for a pair with neither pressed, which would leave the old mark.
+  // A browser posts nothing for a pair with neither pressed, which would leave the old answer.
   form.addEventListener('formdata', (event) => {
     jobs.forEach((job) => {
       const name = `answer-${job.dataset.id}`;
@@ -98,6 +142,10 @@
         $('ttrStatus').textContent = data.status;
         $('ttrStatus').dataset.status = data.status_code;
         tell(words.saved, 'ok');
+        known = true;
+        // With another answer on its way, this is already of the past.
+        if (!again) { draw(data.parts || ''); waiting(false); }
+        count();
         // Not from under the keyboard: whoever pressed it is still on it.
         if (document.activeElement !== save) save.hidden = true;
         return;
@@ -114,10 +162,14 @@
       save.hidden = false;
       tell(words.not_saved, 'no');
     }
+    known = false;
+    waiting(false);
+    count();
   }
 
   function keep() {
     if (refused) return;
+    waiting(true);
     if (running) { again = true; return; }
     running = send().finally(() => {
       running = null;
@@ -125,13 +177,12 @@
     });
   }
 
-  // ── marking ────────────────────────────────────────────────────────────
+  // ── answering ──────────────────────────────────────────────────────────
 
   save.hidden = true;
   const last = new Map(jobs.map((job) => [job, pressed(job)]));
-  const named = (job) => job.querySelectorAll('.ttr-ans label').forEach((label) => {
-    const on = pressed(job) && label.htmlFor === pressed(job).id;
-    if (on) label.title = words.clear_mark; else label.removeAttribute('title');
+  const named = (job) => job.querySelectorAll('.rq-ans label').forEach((label) => {
+    if (label.control === pressed(job)) label.title = words.clear_mark; else label.removeAttribute('title');
   });
   jobs.forEach(named);
 
@@ -147,7 +198,7 @@
   form.addEventListener('click', (event) => {
     const button = event.target;
     if (button.type !== 'radio') return;
-    const job = button.closest('.ttr-job');
+    const job = button.closest('.rq-job');
     if (last.get(job) === button) {
       if (press.button === button && event.timeStamp - press.at < DOUBLE_CLICK_MS) return;
       button.checked = false;
@@ -156,7 +207,7 @@
     marked(job);
     if (button.checked && button.value === 'NOT_POSSIBLE' && !reasonOf(job).value && event.detail) reasonOf(job).focus();
   });
-  // The space bar chooses a mark by itself, but on a chosen one a browser does nothing. Held
+  // The space bar chooses an answer by itself, but on a chosen one a browser does nothing. Held
   // down it is one press.
   form.addEventListener('keydown', (event) => {
     const button = event.target;
@@ -164,12 +215,21 @@
     event.preventDefault();
     if (event.repeat) return;
     button.checked = false;
-    marked(button.closest('.ttr-job'));
+    marked(button.closest('.rq-job'));
   });
   form.addEventListener('change', (event) => {
     if (event.target.tagName !== 'SELECT') return;
     count();
     keep();
+  });
+  // Two classes at one time: one of them is not possible either, and why is asked next.
+  form.addEventListener('click', (event) => {
+    const way = event.target.closest('[data-refuse]');
+    const job = way && jobs.find((one) => one.dataset.id === way.dataset.refuse);
+    if (!job) return;
+    job.querySelector('input[value="NOT_POSSIBLE"]').checked = true;
+    marked(job);
+    reasonOf(job).focus();
   });
 
   // ── pressing a button ──────────────────────────────────────────────────
@@ -187,7 +247,7 @@
       return;
     }
     if (!running) { going = true; return; }
-    // The press waits for the mark still being saved, or it would name a version already gone.
+    // The press waits for the answer still being saved, or it would name a version already gone.
     event.preventDefault();
     again = false;
     running.finally(() => { form.requestSubmit(button); });
@@ -196,7 +256,7 @@
   window.addEventListener('pageshow', (event) => { if (event.persisted) window.location.reload(); });
 
   count();
-  // Marks that are not stored are saved now, like any other: those made before this file was
+  // Answers that are not stored are saved now, like any other: those made before this file was
   // there, and those a refused press brought back with the page.
   const stored = (job) => {
     const answer = pressed(job) ? pressed(job).value : '';

@@ -169,6 +169,25 @@ class TheSignInPagesTests(_Browsers):
             expect(show).to_have_attribute("aria-pressed", pressed)
             expect(page.locator("#id_password")).to_be_focused()
 
+    def test_a_long_password_ends_before_the_button_that_shows_it(self) -> None:
+        for language in ("en", "ar"):
+            for more in ({}, {"viewport": PHONE, "touch": True}):
+                page = self._visitor(STAFF, language, **more)
+                with self.subTest(language=language, **more):
+                    # How far the words of the field stay from the button, on whichever side it is.
+                    apart = page.evaluate(
+                        """() => {
+                          const field = document.querySelector('#id_password'), look = getComputedStyle(field);
+                          const box = field.getBoundingClientRect(), eye = document.querySelector('#gateShow').getBoundingClientRect();
+                          return document.documentElement.dir === 'rtl'
+                            ? box.left + parseFloat(look.paddingLeft) - eye.right
+                            : eye.left - (box.right - parseFloat(look.paddingRight));
+                        }"""
+                    )
+                    self.assertGreaterEqual(apart, 0)
+                    self.assertLess(apart, 16)
+        self.assertEqual(self.trouble, [])
+
     def test_the_language_and_the_theme_are_chosen_here(self) -> None:
         for path, key in ((STAFF, "theme"), (STUDENT, "student-theme")):
             page = self._visitor(path)

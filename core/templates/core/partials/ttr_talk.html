@@ -1,0 +1,12 @@
+{% load terms %}{% comment %}
+  Messages of a request as staff read them, the oldest first. What only staff read says so.
+  Takes: thread, as the view builds it; t; student_name.
+{% endcomment %}<ol class="talk" role="list">
+  {% for message in thread %}
+  <li class="talk-one"{% if message.internal %} data-for="staff"{% endif %}>
+    <span class="avatar" aria-hidden="true">{% if message.from_student %}{{ student_name|letter }}{% else %}{{ message.author|letter }}{% endif %}</span>
+    <p class="talk-by"><b dir="auto">{{ message.author }}</b>{% if message.internal %}<span>{{ t.internal }}</span>{% endif %}{{ message.sent|said_moment }}</p>
+    <div class="talk-words" dir="auto">{{ message.body|linebreaksbr }}</div>
+  </li>
+  {% endfor %}
+</ol>

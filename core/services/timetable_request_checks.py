@@ -337,7 +337,7 @@ def _report(
         if wanting and change.answer != Answer.DONE:
             problems.append(Problem(SECTION_FULL, code, wanting))
 
-    problems += _clashes([change.course_code for change in placed], times)
+    problems += clashes([change.course_code for change in placed], times)
 
     # A course already registered was let in by the portal, whatever this record says.
     to_add = [c.course_code for c in placed if c.kind == Kind.ADD and c.course_code not in held]
@@ -371,7 +371,7 @@ def _report(
         problems=tuple(sorted(problems, key=lambda problem: PROBLEMS.index(problem.code))),
         already=already,
         untimed=untimed,
-        no_clash=bool(placed) and not untimed and not _clashes(list(times), times),
+        no_clash=bool(placed) and not untimed and not clashes(list(times), times),
         cleared=tuple(code for code in to_register if not unpassed[code]),
         this_term_first=tuple(
             (code, tuple(unpassed[code]))
@@ -387,7 +387,7 @@ def _report(
     )
 
 
-def _clashes(changed: Sequence[str], times: Mapping[str, Times]) -> list[Problem]:
+def clashes(changed: Sequence[str], times: Mapping[str, Times]) -> list[Problem]:
     """Each pair once, and only pairs the request makes: two registered courses that already
     clash are not the request's doing."""
     found: list[Problem] = []
@@ -436,6 +436,7 @@ __all__ = [
     "SECTION_NOT_OPEN",
     "check",
     "check_many",
+    "clashes",
     "is_full",
     "is_there",
     "slots",
