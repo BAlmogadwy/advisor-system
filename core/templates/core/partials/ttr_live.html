@@ -1,0 +1,7 @@
+{% comment %}
+  What follows from the answers, for the script of the page to put in its place after each one: every
+  part names the id that it fills. Takes: checked, read, week, can_mark, t.
+{% endcomment %}{% if checked %}<div data-into="ttrFound">{% include "core/partials/ttr_checks.html" %}</div>
+{% for one in checked.others %}<div data-into="ttrElse-{{ one.id }}">{{ one.text }}</div>
+{% endfor %}{% endif %}<div data-into="ttrRead">{% include "core/partials/ttr_read.html" %}</div>
+{% if week %}<div data-into="ttrWeekOf-{{ week.of }}">{% include "core/partials/ttr_week.html" %}</div>{% endif %}

@@ -1,7 +1,6 @@
 {
   "comment": "Collisions that predate scripts/check_css_collisions.py. The gate blocks NEW ones only. --update-baseline prunes entries that no longer collide and REFUSES to add any, so this list may only shrink.",
   "entries": [
-    "static/css/global.css|@keyframes ux-spin|to|transform",
     "static/css/global.css|@media (max-width: 1024px)|.et-matrix td|height",
     "static/css/global.css|@media (max-width: 1024px)|.et-matrix td|min-width",
     "static/css/global.css|@media (max-width: 1024px)|.et-matrix td|width",

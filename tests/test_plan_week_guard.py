@@ -106,9 +106,12 @@ def test_no_page_draws_a_week_itself():
     assert {name: names for name, names in found.items() if names} == {}
 
 
-#: A list with a panel beside it, which list-page.js fills, and that panel: these hold no week.
+#: A page with list-page.js, and what that script works on there: the panel it fills beside a list,
+#: or the settings it puts away. These hold no week.
 PANELS_WITHOUT_A_WEEK = {
     "advisor_inbox.html": "partials/adv_case_beside.html",
+    "dashboard.html": "partials/dashboard/_panel_highpriority.html",
+    "people.html": "partials/person_beside.html",
     "training_letters.html": "partials/training_beside.html",
 }
 

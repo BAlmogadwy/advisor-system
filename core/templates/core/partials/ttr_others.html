@@ -1,0 +1,15 @@
+{% load icons %}{% comment %}
+  The sections of a course the student asked for and did not get: the one to take instead, where the
+  section asked for is full or gone, and the others behind a line. A button starts a timetable with
+  the section, or writes into the message that it suits them too. Takes: one, sections.
+{% endcomment %}{% if sections.build %}{% url 'student_course_to_planner' one.code as to_planner %}{% endif %}<div class="rq-others" id="ttrOthers-{{ one.code }}">
+  {% if one.best %}{% with best=one.best %}
+  <div class="rq-fits" data-section="{{ best.label }}">
+    <p>{{ best.said }} <span>{{ best.times }}</span></p>
+    {% if best.says %}<button type="submit" form="{{ sections.write.form }}" formaction="{{ sections.write.to }}" name="section" value="{{ best.id }}" class="btn btn-sm btn-outline-secondary"><span>{{ best.act }}</span></button>
+    {% elif to_planner %}<form method="post" action="{{ to_planner }}">{% csrf_token %}<input type="hidden" name="section" value="{{ best.id }}"><button type="submit" class="btn btn-sm btn-outline-secondary"><span>{{ best.act }}</span></button></form>{% endif %}
+  </div>
+  {% endwith %}{% endif %}
+  {% if one.lines %}<details class="rq-rest"{% if one.open %} open{% endif %}><summary><span>{{ one.title }}</span>{% icon "chevron-down" 14 %}</summary>{% include "core/partials/course_sections.html" with part=one write=sections.write %}</details>
+  {% elif one.none %}<p class="quiet">{{ one.none }}</p>{% endif %}
+</div>

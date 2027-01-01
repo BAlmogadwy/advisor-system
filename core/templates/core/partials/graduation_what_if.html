@@ -1,0 +1,83 @@
+{% load i18n icons terms %}{% get_current_language as LANGUAGE_CODE %}
+{% comment %}
+  In the panel of advisor_student_graduation.html: the courses that must be in the first term, and
+  what the date becomes with them. The datalist has the whole plan; what cannot be chosen is there
+  too, with the reason. Without scripts the field takes the codes, separated by commas.
+{% endcomment %}
+<section class="side-sec" aria-labelledby="agTryTitle">
+  <h2 class="side-h"><span id="agTryTitle">{% if LANGUAGE_CODE == 'ar' %}مقررات يجب أن تكون في {% term_name academic_year term %}{% else %}Courses that must be in {% term_name academic_year term %}{% endif %}</span>{% info "agTryAbout" %}{% if LANGUAGE_CODE == 'ar' %}يبيّن كيف يتغيّر موعد التخرج إذا دُرست هذه المقررات في ذلك الفصل. لا يُسجَّل شيء ولا يتغيّر أي سجل.{% else %}Shows how the date changes if these courses are taken in that term. Nothing is registered and no record changes.{% endif %}{% endinfo %}</h2>
+  <form class="ag-try" id="adminGradScenarioForm" method="get" action="{{ graduation_page_url }}" novalidate data-max-courses="{{ graduation_max_must_have_courses }}" data-most="{% if LANGUAGE_CODE == 'ar' %}الحد الأقصى {{ graduation_max_must_have_courses }} مقررات.{% else %}At most {{ graduation_max_must_have_courses }} courses.{% endif %}" data-none="{% if LANGUAGE_CODE == 'ar' %}لا يوجد مقرر بهذا الاسم في الخطة{% else %}No course of the plan matches{% endif %}" data-remove="{% if LANGUAGE_CODE == 'ar' %}إزالة{% else %}Remove{% endif %}">
+    <input type="hidden" name="baseline" value="{{ baseline_kind }}">
+    <div class="im-ac ag-pick">
+      <div class="fb-search">
+        <input id="adminGradMustHave" name="must_have" type="text" list="adminGradPlanCodes" value="{{ graduation_must_have_csv }}" maxlength="350" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="{% if LANGUAGE_CODE == 'ar' %}رمز المقرر أو اسمه{% else %}Course code or name{% endif %}" aria-label="{% if LANGUAGE_CODE == 'ar' %}رمز المقرر أو اسمه{% else %}Course code or name{% endif %}" aria-describedby="adminGradCount"{% if graduation_scenario_errors %} aria-invalid="true" aria-errormessage="adminGradScenarioErrors"{% endif %}>
+        <span class="ag-count" id="adminGradCount"><span id="adminGradChosen">{{ graduation_selected_plan_courses|length }}</span> {% if LANGUAGE_CODE == 'ar' %}من{% else %}of{% endif %} {{ graduation_max_must_have_courses }}</span>
+      </div>
+      <div class="im-ac-panel" id="adminGradFound" role="listbox" aria-label="{% if LANGUAGE_CODE == 'ar' %}مقررات الخطة{% else %}Courses of the plan{% endif %}" hidden></div>
+    </div>
+    <datalist id="adminGradPlanCodes">{% for option in graduation_plan_options %}
+      <option value="{{ option.code }}"{% if not option.selectable %} disabled{% endif %} data-codes="{% for e in option.electives %}{% if not forloop.first %} / {% endif %}{{ e.course_code }}{% empty %}{{ option.code }}{% endfor %}" data-name="{{ option.name|course_name }}" data-more="{% if option.term %}{% if LANGUAGE_CODE == 'ar' %}الفصل {{ option.term }} من الخطة، {% else %}Plan term {{ option.term }}, {% endif %}{% endif %}{% hours_name option.credits %}" data-why="{% if option.status == 'passed' %}{% if LANGUAGE_CODE == 'ar' %}مجتاز{% else %}Passed{% endif %}{% elif option.status == 'starting_source' %}{% if LANGUAGE_CODE == 'ar' %}موجود في هذا الفصل{% else %}Already in this term{% endif %}{% elif option.status == 'studied_now' %}{% if LANGUAGE_CODE == 'ar' %}يدرسه الآن{% else %}Being taken now{% endif %}{% elif option.status == 'elective_placeholder' %}{% if LANGUAGE_CODE == 'ar' %}خانة اختيارية، لا مقرر محدد{% else %}An elective, not one course{% endif %}{% endif %}">{% if option.term %}{% if LANGUAGE_CODE == 'ar' %}الفصل{% else %}Term{% endif %} {{ option.term }} · {% endif %}{% for e in option.electives %}{% if not forloop.first %} / {% endif %}{{ e.course_code }}{% empty %}{{ option.code }}{% endfor %} · {{ option.name }} · {% hours_name option.credits %}{% if option.status == 'passed' %} · {% if LANGUAGE_CODE == 'ar' %}مجتاز{% else %}Passed{% endif %}{% elif option.status == 'starting_source' %} · {% if LANGUAGE_CODE == 'ar' %}موجود في هذا الفصل{% else %}Already in this term{% endif %}{% elif option.status == 'studied_now' %} · {% if LANGUAGE_CODE == 'ar' %}يدرسه الآن{% else %}Being taken now{% endif %}{% elif option.status == 'elective_placeholder' %} · {% if LANGUAGE_CODE == 'ar' %}خانة اختيارية{% else %}Elective{% endif %}{% endif %}</option>{% endfor %}
+    </datalist>
+    <ul class="rows ag-chosen" id="adminGradSelectionStatus" aria-live="polite" aria-label="{% if LANGUAGE_CODE == 'ar' %}المقررات المختارة{% else %}Chosen courses{% endif %}">{% for course in graduation_selected_plan_courses %}
+      <li data-course-code="{{ course.code }}"><div class="row-in"><bdi class="row-code" dir="ltr">{{ course.code }}</bdi><span class="row-name"><bdi>{{ course.name|course_name }}</bdi></span><button type="button" class="btn btn-icon btn-sm btn-ghost ag-drop" data-remove-course="{{ course.code }}" aria-label="{% if LANGUAGE_CODE == 'ar' %}إزالة{% else %}Remove{% endif %} {{ course.code }}">{% icon "close" 16 %}</button></div></li>{% endfor %}
+    </ul>
+    <div class="ag-same"><label class="tick"><input id="adminGradSameTermPrerequisites" name="allow_same_term_prerequisites" type="checkbox" value="1"{% if graduation_allow_same_term_prerequisites %} checked{% endif %}><span>{% if LANGUAGE_CODE == 'ar' %}السماح بالمتطلب المباشر في الفصل نفسه{% else %}Allow a direct prerequisite in the same term{% endif %}</span></label>{% info "agSameAbout" %}{% if LANGUAGE_CODE == 'ar' %}كأن هناك موافقة خاصة؛ لا يثبت الأهلية ولا يمنح إذن التسجيل، وتبقى شروط الساعات والمتطلبات الأقدم صارمة.{% else %}As if there were a special approval. It does not establish eligibility or registration permission; the hours a course asks for and its earlier prerequisites stay strict.{% endif %}{% endinfo %}</div>
+    <div class="ag-go">
+      <button class="btn btn-primary" type="submit">{% if LANGUAGE_CODE == 'ar' %}تشغيل{% else %}Run{% endif %}</button>
+      {% if graduation_scenario_requested %}<a class="btn btn-outline-secondary" href="{{ graduation_scenario_clear_url }}">{% if LANGUAGE_CODE == 'ar' %}مسح{% else %}Clear{% endif %}</a>{% endif %}
+    </div>
+  </form>
+</section>
+
+{% if graduation_scenario_errors %}
+<div class="page-note ag-wrong" data-tone="critical" id="adminGradScenarioErrors" role="alert" tabindex="-1">
+  <div class="page-note-words">
+    <p class="page-note-title">{% if LANGUAGE_CODE == 'ar' %}لم يُطبّق. التقدير المعروض هو التقدير دون هذه المقررات.{% else %}Not applied. The forecast shown is the one without these courses.{% endif %}</p>
+    <ul>
+      {% for error in graduation_scenario_errors %}
+      <li>
+        {% if error.kind == 'INVALID_MUST_HAVE_COURSE_CODE' %}{% if LANGUAGE_CODE == 'ar' %}رمز المقرر غير صالح.{% else %}A course code is invalid.{% endif %}
+        {% elif error.kind == 'NO_MUST_HAVE_COURSES' %}{% if LANGUAGE_CODE == 'ar' %}أضف رمز مقرر واحدًا على الأقل لتشغيل المحاكاة.{% else %}Add at least one course code to run the simulation.{% endif %}
+        {% elif error.kind == 'TOO_MANY_MUST_HAVE_COURSES' %}{% if LANGUAGE_CODE == 'ar' %}الحد الأقصى {{ error.maximum }} مقررات إلزامية.{% else %}At most {{ error.maximum }} must-have courses are allowed.{% endif %}
+        {% elif error.kind == 'MUST_HAVE_COURSE_NOT_IN_PLAN' %}{% if LANGUAGE_CODE == 'ar' %}المقرر <bdi dir="ltr">{{ error.course_code }}</bdi> ليس ضمن خطة الطالب.{% else %}{{ error.course_code }} is not in this student's degree plan.{% endif %}
+        {% elif error.kind == 'ELECTIVE_PLACEHOLDER_NOT_A_COURSE' %}{% if LANGUAGE_CODE == 'ar' %}<bdi dir="ltr">{{ error.course_code }}</bdi> خانة اختيارية وليست مقررًا محددًا.{% else %}{{ error.course_code }} is an elective placeholder, not a concrete course.{% endif %}
+        {% elif error.kind == 'ALREADY_PASSED' %}{% if LANGUAGE_CODE == 'ar' %}الطالب اجتاز <bdi dir="ltr">{{ error.course_code }}</bdi> بالفعل.{% else %}The student has already passed {{ error.course_code }}.{% endif %}
+        {% elif error.kind == 'ALREADY_STUDYING' %}{% if LANGUAGE_CODE == 'ar' %}يدرس الطالب <bdi dir="ltr">{{ error.course_code }}</bdi> الآن، وهو مفترض الاجتياز قبل فصل البداية.{% else %}{{ error.course_code }} is being taken now, and is assumed passed before the starting term.{% endif %}
+        {% elif error.kind == 'SCENARIO_EXCEEDS_CREDIT_CAP' %}{% if LANGUAGE_CODE == 'ar' %}يتجاوز السيناريو الحد البالغ {{ error.maximum }} ساعة.{% else %}The scenario exceeds the {{ error.maximum }}-credit limit.{% endif %}
+        {% elif error.kind == 'MUST_HAVE_COURSES_EXCEED_CREDIT_CAP' %}{% if LANGUAGE_CODE == 'ar' %}تتجاوز المقررات الإلزامية ومتطلباتها وحدها الحد البالغ {{ error.maximum }} ساعة، لذلك لا يمكن إزاحة مقررات أخرى لحل ذلك.{% else %}The must-have courses and their prerequisites alone exceed the {{ error.maximum }}-credit limit, so displacing other courses cannot make the scenario fit.{% endif %}
+        {% elif error.kind == 'ADDED_COURSE_PREREQUISITES_UNMET' or error.kind == 'MUST_HAVE_PREREQUISITES_UNMET' %}{% if LANGUAGE_CODE == 'ar' %}متطلبات <bdi dir="ltr">{{ error.course_code }}</bdi> غير مستوفاة: {% else %}Prerequisites for {{ error.course_code }} are not met: {% endif %}{% for code in error.missing_prerequisites %}<bdi dir="ltr">{{ code }}</bdi>{% if not forloop.last %}{% if LANGUAGE_CODE == 'ar' %}، {% else %}, {% endif %}{% endif %}{% endfor %}
+        {% elif error.kind == 'ADDED_COURSE_CREDIT_GATE_UNMET' %}{% if LANGUAGE_CODE == 'ar' %}يشترط <bdi dir="ltr">{{ error.course_code }}</bdi> {% hours_name error.required %}: المحتسب {{ error.effective }} والمتبقي {{ error.remaining }}.{% else %}{{ error.course_code }} needs {% hours_name error.required %}: {{ error.effective }} counted, {{ error.remaining }} to go.{% endif %}
+        {% elif error.kind == 'SAME_TERM_PREREQUISITE_NOT_STRICTLY_ELIGIBLE' %}{% if LANGUAGE_CODE == 'ar' %}لا يمكن إضافة المتطلب <bdi dir="ltr">{{ error.course_code }}</bdi> في الفصل نفسه لأنه غير مؤهل بصرامة{% else %}The same-term prerequisite {{ error.course_code }} cannot be added because it is not strictly eligible{% endif %}{% if error.missing_prerequisites %}: {% if LANGUAGE_CODE == 'ar' %}متطلبات أقدم ناقصة{% else %}missing earlier prerequisites{% endif %} {% for code in error.missing_prerequisites %}<bdi dir="ltr">{{ code }}</bdi>{% if not forloop.last %}{% if LANGUAGE_CODE == 'ar' %}، {% else %}, {% endif %}{% endif %}{% endfor %}{% endif %}{% if error.credit_hour_gate %}{% if LANGUAGE_CODE == 'ar' %}؛ يلزم {{ error.credit_hour_gate.required }} ساعة والمحتسب {{ error.credit_hour_gate.effective }}{% else %}; requires {{ error.credit_hour_gate.required }} earned credits; {{ error.credit_hour_gate.effective }} are effective{% endif %}{% endif %}.
+        {% elif error.kind == 'GRADUATION_PROJECT_SEQUENCE_REQUIRES_NEXT_TERM' %}{% if LANGUAGE_CODE == 'ar' %}لا يمكن وضع <bdi dir="ltr">{{ error.prerequisite_code }}</bdi> و<bdi dir="ltr">{{ error.course_code }}</bdi> في الفصل نفسه؛ يجب أن يأتي مشروع التخرج الثاني في الفصل الرئيسي التالي مباشرةً بعد المشروع الأول.{% else %}{{ error.prerequisite_code }} and {{ error.course_code }} cannot be taken together; Graduation Project II must be in the immediately following main term after Project I.{% endif %}
+        {% elif error.kind == 'SAME_TERM_PREREQUISITE_CYCLE' %}{% if LANGUAGE_CODE == 'ar' %}لا يمكن السماح بدورة متطلبات سابقة داخل الفصل نفسه.{% else %}A same-term prerequisite cycle cannot be allowed.{% endif %}
+        {% elif error.kind == 'SAME_TERM_PREREQUISITES_REQUIRE_MUST_HAVE_COURSE' %}{% if LANGUAGE_CODE == 'ar' %}أضف مقررًا إلزاميًا قبل تفعيل استثناء الفصل نفسه.{% else %}Add a must-have course before enabling the same-term exception.{% endif %}
+        {% elif error.kind == 'INVALID_SAME_TERM_PREREQUISITE_SETTING' %}{% if LANGUAGE_CODE == 'ar' %}قيمة استثناء المتطلب السابق غير صالحة.{% else %}The same-term prerequisite setting is invalid.{% endif %}
+        {% else %}{% if LANGUAGE_CODE == 'ar' %}تعذّر تطبيق أحد القيود الأكاديمية في السيناريو.{% else %}An academic constraint prevented this scenario from being applied.{% endif %} <bdi dir="ltr">({{ error.kind }})</bdi>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+  </div>
+</div>
+{% elif graduation_beside %}
+{% with what_if=graduation_scenario_what_if effect=graduation_scenario_what_if.comparison.timing_effect now=graduation_beside.now %}
+<section class="side-sec" id="agResult" aria-labelledby="agResultTitle">
+  <h2 class="side-h" id="agResultTitle">{% if LANGUAGE_CODE == 'ar' %}النتيجة{% else %}Result{% endif %}</h2>
+  <table class="ag-beside"{% if effect == 'EARLIER' or effect == 'FORECAST_COMPLETED' %} data-effect="better"{% elif effect == 'LATER' or effect == 'FORECAST_BECAME_UNRESOLVED' %} data-effect="worse"{% endif %}>
+    <thead><tr><td></td><th scope="col">{% if LANGUAGE_CODE == 'ar' %}الآن{% else %}Now{% endif %}</th><th scope="col">{% if LANGUAGE_CODE == 'ar' %}مع هذه{% else %}With these{% endif %}</th></tr></thead>
+    <tbody>
+      <tr class="ag-date"><th scope="row">{% if LANGUAGE_CODE == 'ar' %}التخرج{% else %}Graduation{% endif %}</th>{% for one in graduation_beside.values %}<td>{% if one.last %}{% term_name one.last.academic_year one.last.term %}{% else %}{% if LANGUAGE_CODE == 'ar' %}غير معروف{% else %}Not known{% endif %}{% endif %}</td>{% endfor %}</tr>
+      <tr class="ag-date"><th scope="row">{% if LANGUAGE_CODE == 'ar' %}الفصول{% else %}Terms{% endif %}</th>{% for one in graduation_beside.values %}<td>{% if one.complete %}{{ one.terms|default:0 }}{% elif LANGUAGE_CODE == 'ar' %}{{ one.terms|default:0 }} على الأقل{% else %}at least {{ one.terms|default:0 }}{% endif %}</td>{% endfor %}</tr>
+      <tr><th scope="row">{% term_name now.start.academic_year now.start.term %}</th>{% for one in graduation_beside.values %}<td>{% hours_name one.start.credits %}</td>{% endfor %}</tr>
+      <tr><th scope="row">{% if LANGUAGE_CODE == 'ar' %}أعلى فصل{% else %}Busiest term{% endif %}</th>{% for one in graduation_beside.values %}<td>{% hours_name one.most %}</td>{% endfor %}</tr>
+    </tbody>
+  </table>
+  <dl class="facts ag-moved">
+    {% if what_if.already_in_baseline_courses %}<div><dt>{% if LANGUAGE_CODE == 'ar' %}موجودة أصلًا{% else %}Already there{% endif %}</dt><dd>{% for course in what_if.already_in_baseline_courses %}<bdi dir="ltr">{{ course.code }}</bdi>{% if not forloop.last %}{% if LANGUAGE_CODE == 'ar' %}، {% else %}, {% endif %}{% endif %}{% endfor %}</dd></div>{% endif %}
+    {% if what_if.auto_added_prerequisites %}<div><dt>{% if LANGUAGE_CODE == 'ar' %}متطلبات أُضيفت{% else %}Prerequisites added{% endif %}</dt><dd>{% for course in what_if.auto_added_prerequisites %}<bdi dir="ltr">{{ course.code }}</bdi>{% if not forloop.last %}{% if LANGUAGE_CODE == 'ar' %}، {% else %}, {% endif %}{% endif %}{% endfor %}</dd></div>{% endif %}
+    {% if what_if.displaced_baseline_courses %}<div><dt>{% if LANGUAGE_CODE == 'ar' %}أُخرجت لإتاحة الساعات{% else %}Left out to make room{% endif %}</dt><dd>{% for course in what_if.displaced_baseline_courses %}<bdi dir="ltr">{{ course.code }}</bdi>{% if not forloop.last %}{% if LANGUAGE_CODE == 'ar' %}، {% else %}, {% endif %}{% endif %}{% endfor %}</dd></div>{% endif %}
+  </dl>
+</section>
+{% if what_if.same_term_direct_prerequisite_edges %}<div class="page-note" data-tone="warning"><p class="page-note-words">{% if LANGUAGE_CODE == 'ar' %}يفترض هذا السيناريو موافقة خاصة لدراسة متطلب سابق مباشر مع المقرر الذي يعتمد عليه في الفصل نفسه. لا تُعد هذه موافقة تسجيل.{% else %}This scenario assumes special approval to take a direct prerequisite with its dependent course in the same term. It is not registration approval.{% endif %}</p></div>{% endif %}
+{% endwith %}
+{% endif %}

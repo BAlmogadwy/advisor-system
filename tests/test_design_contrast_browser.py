@@ -147,7 +147,6 @@ NAMED = ", ".join(
         "#pfSavePassword",
         ".audit-view-btn.active",
         ".pg-btn.active",
-        ".ap-grad-tab.is-active",
         ".dlg-footer .btn-confirm.primary",
         ".tw-english-heading",
         "#twValidationBadge",

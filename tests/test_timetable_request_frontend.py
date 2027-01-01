@@ -20,7 +20,7 @@ import pytest
 from django.test import Client
 from django.urls import reverse
 
-from core.models import Student, TimetableRequest
+from core.models import Student, TermSection, TimetableRequest
 from core.services import timetable_request_staff_copy as scopy
 from tests import student_planner_support as sp
 from tests import timetable_request_support as tr
@@ -104,8 +104,9 @@ def _words(language: str) -> dict[str, str]:
     t = scopy.strings(language)
     names = ("saved", "saving", "not_saved", "not_here", "show_now", "copied", "clear_mark")
     words = {name: t[name] for name in names}
-    words |= {name: scopy.raw(f"count_{name}", language) for name in ("some", "reason", "all")}
-    return words
+    words |= {name: scopy.raw(f"count_{name}", language) for name in ("some", "reason")}
+    # With every answer there, the line is the heading of the words the student will read.
+    return words | {"all": t["will_read"]}
 
 
 @pytest.mark.parametrize("language", ["en", "ar"])
@@ -137,7 +138,7 @@ def test_the_request_pages_as_they_are_used(tmp_path: Path, language: str) -> No
     }
     assert [replies[name]["status"] for name in replies] == [200, 409, 400, 404]
     second.refresh_from_db()
-    assert set(replies["saved"]["body"]) == {"version", "status", "status_code"}
+    assert set(replies["saved"]["body"]) == {"version", "status", "status_code", "parts"}
     assert replies["saved"]["body"]["version"] == second.version == stale + 1
     assert replies["saved"]["body"]["status_code"] == second.status == "IN_REVIEW"
     assert set(replies["invalid"]["body"]) == {"error", "code"}
@@ -164,8 +165,26 @@ def test_the_request_pages_as_they_are_used(tmp_path: Path, language: str) -> No
     )
     assert refused.status_code == 400
     pages["refused"] = refused.content.decode("utf-8")
+    every = {"SP211": "DONE", "SP212": "NOT_POSSIBLE:FULL", "SP202": "DONE"}
+    replies["complete"] = _reply(_post(replies_of, second, every))
+    assert replies["complete"]["status"] == 200
     tr.finish(second, world.people.advisor, SP211="DONE", SP212="NOT_POSSIBLE:FULL", SP202="DONE")
     pages["finished"] = _html(replies_of, "staff_timetable_request", second, language)
+    # The two courses to add meet at one time today.
+    one, other_one = (
+        TermSection.objects.get(pk=case.changes.get(course_code=code).to_section_ids[0])
+        for code in ("SP211", "SP212")
+    )
+    times = list(other_one.meetings.values_list("pk", "day", "start_time", "end_time"))
+    for meeting, (_, day, start, end) in zip(
+        other_one.meetings.order_by("pk"),
+        one.meetings.order_by("pk").values_list("pk", "day", "start_time", "end_time"),
+        strict=True,
+    ):
+        type(meeting).objects.filter(pk=meeting.pk).update(day=day, start_time=start, end_time=end)
+    pages["clash"] = _html(advisor, "staff_timetable_request", case, language)
+    for pk, day, start, end in times:
+        other_one.meetings.filter(pk=pk).update(day=day, start_time=start, end_time=end)
 
     data = {
         "language": language,

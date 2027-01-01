@@ -12,11 +12,14 @@
     'loading...', 'running...', 'parsing...', 'inserting...',
     'saving...', 'checking...', 'loading', 'running', 'جارٍ',
   ];
+  /* A page may mark a button of its own; only the marks made here are taken away here. */
+  const marked = new WeakSet();
   function applyLoading(btn) {
     if (!btn || btn.classList.contains('btn-close') || btn.classList.contains('ux-toast-close')) return;
     const txt = (btn.textContent || '').trim().toLowerCase();
-    if (btn.disabled && LOADING.some(t => txt.startsWith(t))) btn.classList.add('ux-loading');
-    else btn.classList.remove('ux-loading');
+    if (btn.disabled && LOADING.some(t => txt.startsWith(t))) {
+      if (!btn.classList.contains('ux-loading')) { btn.classList.add('ux-loading'); marked.add(btn); }
+    } else if (marked.delete(btn)) btn.classList.remove('ux-loading');
   }
   const obs = new MutationObserver(() => {
     document.querySelectorAll('main button').forEach(applyLoading);

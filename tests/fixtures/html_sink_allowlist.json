@@ -14,18 +14,6 @@
       "I[kind] || I.info": 1,
       "dur": 1
     },
-    "page-advisor-portfolio.js": {
-      "Number(count) || 0": 2,
-      "T.hpMissing2Plus(twoPlus)": 1,
-      "T.nStudentsTitle(n)": 1,
-      "colors[i]": 1,
-      "currentPage+1": 1,
-      "currentPage-1": 1,
-      "e": 2,
-      "i": 2,
-      "s": 2,
-      "t": 2
-    },
     "page-dashboard.js": {
       "(x.passed || []).slice(0,4).join(', ')": 1,
       "(x.studying || []).join(', ') || '-'": 1,
