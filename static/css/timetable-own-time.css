@@ -16,13 +16,13 @@
 .own-time-steps .chip-toggle { justify-content: center; min-inline-size: 42px; font-variant-numeric: tabular-nums; }
 /* A tick, and what it is for under its words. */
 .own-time-lock { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 2px 8px; margin: 0; cursor: pointer; }
-.own-time-lock > input { margin: 0; cursor: inherit; }
+.own-time-lock > input { width: 16px; height: 16px; margin: 0; cursor: inherit; }
 .own-time-lock > .ux-choice-title { font-weight: 500; }
 .own-time-lock > .ux-choice-desc { grid-column: 2; }
 .own-time-lock:has(input:disabled) { opacity: .55; cursor: not-allowed; }
 /* The room its first lines take is kept, so the buttons under it stay where
    they are while the answer is awaited, and with a first clash in it. */
-.own-time-effect { display: grid; gap: 6px; align-content: start; min-block-size: 9rem; margin-inline: -20px; padding: 14px 20px 0; border-top: 1px solid var(--line); }
+.own-time-effect { display: grid; gap: 6px; align-content: start; min-block-size: 10rem; margin-inline: -20px; padding: 14px 20px 0; border-top: 1px solid var(--line); }
 .own-time-effect > * { margin: 0; }
 #ownTimeClashes, #ownTimeSeats { display: grid; gap: 4px; }
 .own-time-head { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--t0); font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -35,5 +35,5 @@
   flex: none; margin: 0 20px 12px; padding: 8px 12px; border-radius: var(--radius-sm);
   background: var(--sev-warning-bg); color: var(--sev-warning); font-weight: 500;
 }
-@media (max-width: 560px) { .own-time-effect { min-block-size: 10rem; } }
+@media (max-width: 560px) { .own-time-effect { min-block-size: 12rem; } }
 @media (max-width: 768px), (pointer: coarse) { .own-time-input, .own-time-steps .chip-toggle, .own-time-lock { min-height: 44px; } }
