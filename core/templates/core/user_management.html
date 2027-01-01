@@ -1,189 +1,116 @@
 {% extends "core/base.html" %}
-{% load i18n static %}{% get_current_language as LANGUAGE_CODE %}
+{% load i18n static icons %}{% get_current_language as LANGUAGE_CODE %}
+
+{% comment %}
+  The accounts with one role each: the page while the access roles are switched off
+  (core/user_admin_views.py). While they decide, people.html is the page.
+{% endcomment %}
 
 {% block title %}{% if LANGUAGE_CODE == 'ar' %}إدارة المستخدمين{% else %}User Management{% endif %}{% endblock %}
-
-{% block extra_css %}{# All user-management styles live in static/css/global.css (USER MANAGEMENT section). #}{% endblock %}
-
-
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-user-management.css' %}?v=1">{% endblock %}
 {% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}إدارة المستخدمين{% else %}User Management{% endif %}{% endblock %}
 
-{% block page_chips %}
-            <span class="ph-chip ph-chip-gray" id="umUserCount">—</span>
-{% endblock %}
+{% block page_header_right %}<button type="button" class="btn btn-export ph-sign" id="umExport">{% icon "download" 16 %}<span>{% if LANGUAGE_CODE == 'ar' %}تصدير CSV{% else %}Export CSV{% endif %}</span></button>
+<button type="button" class="btn btn-primary ph-sign" id="umNew" aria-expanded="false" aria-controls="createPanel">{% icon "plus" 16 %}<span>{% if LANGUAGE_CODE == 'ar' %}مستخدم جديد{% else %}New user{% endif %}</span></button>{% endblock %}
 
-{% block page_intro %}
-      <div class="panel-sub">{% if LANGUAGE_CODE == 'ar' %}إنشاء وتعديل وإدارة مستخدمي النظام والأدوار والصلاحيات.{% else %}Create, edit, and manage system users, roles, and permissions.{% endif %}</div>
-{% endblock %}
+{% block content_fill %} data-fill="viewport"{% endblock %}
 
 {% block content %}
-      <!-- Stats bar -->
-      <div class="um-stats" id="umStats">
-        <span class="um-stat um-stat-total">{% if LANGUAGE_CODE == 'ar' %}الإجمالي{% else %}Total{% endif %} <span class="um-stat-n" id="statTotal">—</span></span>
-        <span class="um-stat um-stat-super">{% if LANGUAGE_CODE == 'ar' %}مشرف عام{% else %}Super Admin{% endif %} <span class="um-stat-n" id="statSuper">0</span></span>
-        <span class="um-stat um-stat-gen">{% if LANGUAGE_CODE == 'ar' %}مرشد عام{% else %}Gen. Advisor{% endif %} <span class="um-stat-n" id="statGen">0</span></span>
-        <span class="um-stat um-stat-adv">{% if LANGUAGE_CODE == 'ar' %}مرشد{% else %}Advisor{% endif %} <span class="um-stat-n" id="statAdv">0</span></span>
-        <span class="um-stat">{% if LANGUAGE_CODE == 'ar' %}لجنة الاختبارات{% else %}Exam Committee{% endif %} <span class="um-stat-n" id="statExamCommittee">0</span></span>
-        <span class="um-stat um-stat-off">{% if LANGUAGE_CODE == 'ar' %}معطّل{% else %}Disabled{% endif %} <span class="um-stat-n" id="statDisabled">0</span></span>
-      </div>
+{# As in a window, a form of this method sends nothing by itself: page-user-management.js does. #}
+<form class="ux-field-row um-new" id="createPanel" method="dialog" autocomplete="off" novalidate hidden aria-label="{% if LANGUAGE_CODE == 'ar' %}مستخدم جديد{% else %}New user{% endif %}">
+  <div class="ux-field"><label class="ux-field-label" for="cUsername">{% if LANGUAGE_CODE == 'ar' %}اسم المستخدم{% else %}Username{% endif %}</label><input id="cUsername" class="form-control" type="text" dir="auto" autocomplete="off" autocapitalize="none" spellcheck="false"></div>
+  <div class="ux-field um-password"><label class="ux-field-label" for="cPassword">{% if LANGUAGE_CODE == 'ar' %}كلمة المرور{% else %}Password{% endif %}</label><div><input id="cPassword" class="form-control" type="text" dir="ltr" autocomplete="new-password"><button type="button" class="btn btn-outline-secondary" id="cGenerate">{% if LANGUAGE_CODE == 'ar' %}إنشاء{% else %}Generate{% endif %}</button></div></div>
+  <div class="ux-field"><label class="ux-field-label" for="cRole">{% if LANGUAGE_CODE == 'ar' %}الدور{% else %}Role{% endif %}</label>
+    <select id="cRole" class="form-select">
+      <option value="SUPER_ADMIN">{% if LANGUAGE_CODE == 'ar' %}مدير النظام{% else %}Super Admin{% endif %}</option>
+      <option value="GENERAL_ACADEMIC_ADVISOR">{% if LANGUAGE_CODE == 'ar' %}مرشد أكاديمي عام{% else %}General Advisor{% endif %}</option>
+      <option value="ADVISOR" selected>{% if LANGUAGE_CODE == 'ar' %}مرشد أكاديمي{% else %}Advisor{% endif %}</option>
+      <option value="EXAM_COMMITTEE">{% if LANGUAGE_CODE == 'ar' %}لجنة الاختبارات{% else %}Exam Committee{% endif %}</option>
+    </select></div>
+  <div class="ux-field" id="cAdvisorWrap"><label class="ux-field-label" for="cAdvisorId">{% if LANGUAGE_CODE == 'ar' %}رقم المرشد{% else %}Advisor ID{% endif %}</label><input id="cAdvisorId" class="form-control" type="text" dir="auto" autocomplete="off"></div>
+  <div class="ux-field" id="cDeptWrap"><label class="ux-field-label" for="cDepartments">{% if LANGUAGE_CODE == 'ar' %}الأقسام{% else %}Departments{% endif %}</label><input id="cDepartments" class="form-control" type="text" dir="ltr" placeholder="AI, CS" autocomplete="off"></div>
+  <button type="submit" class="btn btn-primary" id="cCreateBtn">{% if LANGUAGE_CODE == 'ar' %}إنشاء المستخدم{% else %}Create{% endif %}</button>
+</form>
 
-      <!-- ═══════════════════════════════════════════════════════
-           CREATE USER PANEL
-           ═══════════════════════════════════════════════════════ -->
-      <div class="um-panel" id="createPanel">
-        <div class="um-panel-header">
-          <div class="um-panel-title">{% if LANGUAGE_CODE == 'ar' %}إنشاء مستخدم جديد{% else %}Create New User{% endif %}</div>
-          <button class="btn btn-sm btn-outline-secondary" type="button" onclick="toggleCreatePanel()">
-            <span id="createToggleIcon" class="i i-sm" style="transition:transform 0.2s ease"><svg viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg></span>
-          </button>
-        </div>
-        <div id="createFields">
-          <div class="um-create-row">
-            <div class="um-field um-field-user">
-              <label for="cUsername">{% if LANGUAGE_CODE == 'ar' %}اسم المستخدم{% else %}Username{% endif %}</label>
-              <input id="cUsername" class="form-control" placeholder="john.doe" autocomplete="off">
-            </div>
-            <div class="um-field um-field-pw">
-              <label for="cPassword">{% if LANGUAGE_CODE == 'ar' %}كلمة المرور{% else %}Password{% endif %}</label>
-              <div class="um-pw-wrap">
-                <input id="cPassword" class="form-control" type="text" placeholder="•••••••" autocomplete="new-password">
-                <button type="button" class="um-gen-pw" onclick="generatePassword()" title="{% if LANGUAGE_CODE == 'ar' %}إنشاء كلمة مرور قوية{% else %}Generate strong password{% endif %}">⟳ Gen</button>
-              </div>
-            </div>
-            <div class="um-field um-field-role">
-              <label for="cRole">{% if LANGUAGE_CODE == 'ar' %}الدور{% else %}Role{% endif %}</label>
-              <select id="cRole" class="form-select" onchange="updateCreateScopeFields()">
-                <option value="SUPER_ADMIN">SUPER_ADMIN</option>
-                <option value="GENERAL_ACADEMIC_ADVISOR">GEN. ADVISOR</option>
-                <option value="ADVISOR" selected>ADVISOR</option>
-                <option value="EXAM_COMMITTEE">{% if LANGUAGE_CODE == 'ar' %}لجنة الاختبارات{% else %}Exam Committee{% endif %}</option>
-              </select>
-            </div>
-            <div class="um-field um-field-scope um-scope-field" id="cAdvisorWrap">
-              <label for="cAdvisorId">{% if LANGUAGE_CODE == 'ar' %}معرّف المرشد{% else %}Advisor ID{% endif %}</label>
-              <input id="cAdvisorId" class="form-control" placeholder="A001">
-            </div>
-            <div class="um-field um-field-scope um-scope-field" id="cDeptWrap">
-              <label for="cDepartments">{% if LANGUAGE_CODE == 'ar' %}الأقسام{% else %}Depts{% endif %}</label>
-              <input id="cDepartments" class="form-control" placeholder="AI, CS">
-            </div>
-            <button id="cCreateBtn" class="um-create-btn" type="button" onclick="createUser()">{% if LANGUAGE_CODE == 'ar' %}إنشاء{% else %}Create{% endif %}</button>
-          </div>
-        </div>
-      </div>
+<dl class="fig-line" id="umStats">
+  <div><dt>{% if LANGUAGE_CODE == 'ar' %}المستخدمون{% else %}Users{% endif %}</dt><dd id="statTotal">–</dd></div>
+  <div><dt>{% if LANGUAGE_CODE == 'ar' %}مدير النظام{% else %}Super Admin{% endif %}</dt><dd id="statSuper">–</dd></div>
+  <div><dt>{% if LANGUAGE_CODE == 'ar' %}مرشد أكاديمي عام{% else %}General Advisor{% endif %}</dt><dd id="statGen">–</dd></div>
+  <div><dt>{% if LANGUAGE_CODE == 'ar' %}مرشد أكاديمي{% else %}Advisor{% endif %}</dt><dd id="statAdv">–</dd></div>
+  <div><dt>{% if LANGUAGE_CODE == 'ar' %}لجنة الاختبارات{% else %}Exam Committee{% endif %}</dt><dd id="statExamCommittee">–</dd></div>
+  <div><dt>{% if LANGUAGE_CODE == 'ar' %}معطّل{% else %}Disabled{% endif %}</dt><dd id="statDisabled">–</dd></div>
+</dl>
 
-      <!-- ═══════════════════════════════════════════════════════
-           EDIT USER PANEL (hidden until a user is selected)
-           ═══════════════════════════════════════════════════════ -->
-      <div class="um-panel um-panel-edit d-none" id="editPanel">
-        <div class="um-edit-header">
-          <div class="d-flex align-items-center gap-2">
-            <div class="um-panel-title edit">{% if LANGUAGE_CODE == 'ar' %}تعديل المستخدم{% else %}Editing{% endif %}</div>
-            <div class="um-editing-user" id="editingLabel">—</div>
-          </div>
-          <button class="um-close-btn" type="button" onclick="deselectUser()"><span class="i i-xxs" aria-hidden="true"><svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></span> {% if LANGUAGE_CODE == 'ar' %}إغلاق{% else %}Close{% endif %}</button>
-        </div>
-        <div class="um-edit-row">
-          <div class="um-field um-field-role">
-            <label for="eRole">{% if LANGUAGE_CODE == 'ar' %}الدور{% else %}Role{% endif %}</label>
-            <select id="eRole" class="form-select" onchange="updateEditScopeFields()">
-              <option value="SUPER_ADMIN">SUPER_ADMIN</option>
-              <option value="GENERAL_ACADEMIC_ADVISOR">GEN. ADVISOR</option>
-              <option value="ADVISOR">ADVISOR</option>
-              <option value="EXAM_COMMITTEE">{% if LANGUAGE_CODE == 'ar' %}لجنة الاختبارات{% else %}Exam Committee{% endif %}</option>
-            </select>
-          </div>
-          <div class="um-field um-field-scope um-scope-field" id="eAdvisorWrap">
-            <label for="eAdvisorId">{% if LANGUAGE_CODE == 'ar' %}معرّف المرشد{% else %}Advisor ID{% endif %}</label>
-            <input id="eAdvisorId" class="form-control" placeholder="A001">
-          </div>
-          <div class="um-field um-field-scope um-scope-field" id="eDeptWrap">
-            <label for="eDepartments">{% if LANGUAGE_CODE == 'ar' %}الأقسام{% else %}Depts{% endif %}</label>
-            <input id="eDepartments" class="form-control" placeholder="AI, CS">
-          </div>
-          <div class="um-edit-actions">
-            <button class="um-act-btn um-act-save" type="button" onclick="updateRole()">
-              <span class="i i-13" aria-hidden="true"><svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg></span>
-              {% if LANGUAGE_CODE == 'ar' %}حفظ{% else %}Save{% endif %}
-            </button>
-            <button class="um-act-btn um-act-reset" type="button" onclick="resetPassword()">
-              <span class="i i-13" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span>
-              {% if LANGUAGE_CODE == 'ar' %}كلمة مرور{% else %}Reset PW{% endif %}
-            </button>
-            <button class="um-act-btn um-act-delete" type="button" onclick="deleteUser()">
-              <span class="i i-13" aria-hidden="true"><svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></span>
-              {% if LANGUAGE_CODE == 'ar' %}حذف{% else %}Delete{% endif %}
-            </button>
-          </div>
-        </div>
-      </div>
+<div class="filter-bar fb-fit fb-pairs um-line" role="search" aria-label="{% if LANGUAGE_CODE == 'ar' %}تصفية المستخدمين{% else %}Filter users{% endif %}">
+  <label class="fb-search fb-grow">{% icon "search" 16 %}<span class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}البحث عن مستخدمين{% else %}Search users{% endif %}</span><input id="umSearch" type="search" autofocus autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="{% if LANGUAGE_CODE == 'ar' %}الاسم أو رقم المرشد أو القسم{% else %}Name, number or department{% endif %}"></label>
+  <label class="fb-search"><span class="fb-lbl">{% if LANGUAGE_CODE == 'ar' %}الدور{% else %}Role{% endif %}</span><select id="umRoleFilter">
+    <option value="">{% if LANGUAGE_CODE == 'ar' %}الكل{% else %}All{% endif %}</option>
+    <option value="SUPER_ADMIN">{% if LANGUAGE_CODE == 'ar' %}مدير النظام{% else %}Super Admin{% endif %}</option>
+    <option value="GENERAL_ACADEMIC_ADVISOR">{% if LANGUAGE_CODE == 'ar' %}مرشد أكاديمي عام{% else %}General Advisor{% endif %}</option>
+    <option value="ADVISOR">{% if LANGUAGE_CODE == 'ar' %}مرشد أكاديمي{% else %}Advisor{% endif %}</option>
+    <option value="EXAM_COMMITTEE">{% if LANGUAGE_CODE == 'ar' %}لجنة الاختبارات{% else %}Exam Committee{% endif %}</option>
+  </select></label>
+  <label class="fb-search"><span class="fb-lbl">{% if LANGUAGE_CODE == 'ar' %}الحالة{% else %}Status{% endif %}</span><select id="umStatusFilter">
+    <option value="">{% if LANGUAGE_CODE == 'ar' %}الكل{% else %}All{% endif %}</option>
+    <option value="active">{% if LANGUAGE_CODE == 'ar' %}نشط{% else %}Active{% endif %}</option>
+    <option value="disabled">{% if LANGUAGE_CODE == 'ar' %}معطّل{% else %}Disabled{% endif %}</option>
+  </select></label>
+  <div class="fb-actions"><button type="button" class="btn btn-outline-secondary" id="umRefresh">{% icon "refresh" 16 %}{% if LANGUAGE_CODE == 'ar' %}تحديث{% else %}Refresh{% endif %}</button></div>
+</div>
 
-      <!-- ═══════════════════════════════════════════════════════
-           TOOLBAR: Search + Bulk + Export
-           ═══════════════════════════════════════════════════════ -->
-      <div class="um-toolbar" role="search" aria-label="{% if LANGUAGE_CODE == 'ar' %}تصفية المستخدمين{% else %}Filter users{% endif %}">
-        <div class="um-search">
-          <label for="umSearch" class="sr-only">{% if LANGUAGE_CODE == 'ar' %}البحث عن مستخدمين{% else %}Search users{% endif %}</label>
-          <input id="umSearch" class="form-control" type="search" autofocus placeholder="{% if LANGUAGE_CODE == 'ar' %}البحث عن مستخدمين…{% else %}Search users…{% endif %}" oninput="debouncedFilter()" aria-label="{% if LANGUAGE_CODE == 'ar' %}البحث عن مستخدمين{% else %}Search users{% endif %}">
-        </div>
-        <label for="umRoleFilter" class="sr-only">{% if LANGUAGE_CODE == 'ar' %}تصفية حسب الدور{% else %}Filter by role{% endif %}</label>
-        <select id="umRoleFilter" class="form-select" style="width:auto;min-width:140px;" onchange="filterTable()">
-          <option value="">{% if LANGUAGE_CODE == 'ar' %}جميع الأدوار{% else %}All Roles{% endif %}</option>
-          <option value="SUPER_ADMIN">{% if LANGUAGE_CODE == 'ar' %}مشرف عام{% else %}Super Admin{% endif %}</option>
-          <option value="GENERAL_ACADEMIC_ADVISOR">{% if LANGUAGE_CODE == 'ar' %}مرشد عام{% else %}Gen. Advisor{% endif %}</option>
-          <option value="ADVISOR">{% if LANGUAGE_CODE == 'ar' %}مرشد{% else %}Advisor{% endif %}</option>
-          <option value="EXAM_COMMITTEE">{% if LANGUAGE_CODE == 'ar' %}لجنة الاختبارات{% else %}Exam Committee{% endif %}</option>
-        </select>
-        <label for="umStatusFilter" class="sr-only">{% if LANGUAGE_CODE == 'ar' %}تصفية حسب الحالة{% else %}Filter by status{% endif %}</label>
-        <select id="umStatusFilter" class="form-select" style="width:auto;min-width:120px;" onchange="filterTable()">
-          <option value="">{% if LANGUAGE_CODE == 'ar' %}جميع الحالات{% else %}All Status{% endif %}</option>
-          <option value="active">{% if LANGUAGE_CODE == 'ar' %}نشط{% else %}Active{% endif %}</option>
-          <option value="disabled">{% if LANGUAGE_CODE == 'ar' %}معطّل{% else %}Disabled{% endif %}</option>
-        </select>
-        <button class="btn btn-outline-secondary btn-sm" type="button" onclick="loadUsers()"><span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg></span> {% if LANGUAGE_CODE == 'ar' %}تحديث{% else %}Refresh{% endif %}</button>
-        <button class="btn btn-sm btn-export" type="button" onclick="exportCSV()"><span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></span> {% if LANGUAGE_CODE == 'ar' %}تصدير CSV{% else %}Export CSV{% endif %}</button>
-      </div>
+<div class="work app-fill um-work">
+  <div class="list-pane">
+    <div class="table-wrap bleed">
+      {# The roles are written out: as blocks the table is displayed otherwise, and a browser then drops them. #}
+      <table class="table case-list" id="umTable" role="table" aria-label="{% if LANGUAGE_CODE == 'ar' %}المستخدمون{% else %}Users{% endif %}">
+        <thead role="rowgroup">
+          <tr role="row">
+            <th role="columnheader" scope="col" class="pick"><label class="tick"><input type="checkbox" id="umCheckAll" autocomplete="off"><span>{% if LANGUAGE_CODE == 'ar' %}تحديد الكل{% else %}Select all{% endif %}</span></label></th>
+            <th role="columnheader" scope="col" data-sort="text">{% if LANGUAGE_CODE == 'ar' %}اسم المستخدم{% else %}Username{% endif %}</th>
+            <th role="columnheader" scope="col" data-sort="text">{% if LANGUAGE_CODE == 'ar' %}الدور{% else %}Role{% endif %}</th>
+            <th role="columnheader" scope="col" data-sort="text">{% if LANGUAGE_CODE == 'ar' %}رقم المرشد{% else %}Advisor ID{% endif %}</th>
+            <th role="columnheader" scope="col" data-sort="text">{% if LANGUAGE_CODE == 'ar' %}الأقسام{% else %}Departments{% endif %}</th>
+            <th role="columnheader" scope="col" data-sort="text">{% if LANGUAGE_CODE == 'ar' %}الحالة{% else %}Status{% endif %}</th>
+            <th role="columnheader" scope="col" data-sort="text">{% if LANGUAGE_CODE == 'ar' %}آخر دخول{% else %}Last sign-in{% endif %}</th>
+            <th role="columnheader" scope="col" data-sort="text">{% if LANGUAGE_CODE == 'ar' %}أُنشئ{% else %}Created{% endif %}</th>
+            <th role="columnheader" scope="col"><span class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}الإجراءات{% else %}Actions{% endif %}</span></th>
+          </tr>
+        </thead>
+        <tbody role="rowgroup"></tbody>
+      </table>
+    </div>
+    <div class="empty-state" id="umEmpty" role="status"><p class="empty-title">{% if LANGUAGE_CODE == 'ar' %}جارٍ تحميل المستخدمين…{% else %}Loading users…{% endif %}</p></div>
+    <div class="list-foot" id="bulkBar" hidden>
+      <p class="picked-said" id="bulkCount" role="status"></p>
+      <button type="button" class="btn btn-sm btn-outline-secondary" id="bulkDisable">{% if LANGUAGE_CODE == 'ar' %}تعطيل{% else %}Disable{% endif %}</button>
+      <button type="button" class="btn btn-sm btn-outline-secondary" id="bulkEnable">{% if LANGUAGE_CODE == 'ar' %}تفعيل{% else %}Enable{% endif %}</button>
+      <button type="button" class="btn btn-sm btn-link" id="bulkCancel">{% if LANGUAGE_CODE == 'ar' %}إلغاء التحديد{% else %}Clear selection{% endif %}</button>
+    </div>
+  </div>
 
-      <!-- ═══════════════════════════════════════════════════════
-           FLOATING BULK ACTION BAR (fixed bottom)
-           ═══════════════════════════════════════════════════════ -->
-      <div class="bulk-bar" id="bulkBar" role="status" aria-live="polite">
-        <span class="bulk-count" id="bulkCount">0 {% if LANGUAGE_CODE == 'ar' %}محدد{% else %}selected{% endif %}</span>
-        <button class="bulk-deactivate" type="button" onclick="bulkDisable()" aria-label="{% if LANGUAGE_CODE == 'ar' %}تعطيل المحدد{% else %}Deactivate selected users{% endif %}">{% if LANGUAGE_CODE == 'ar' %}تعطيل{% else %}Deactivate{% endif %}</button>
-        <button class="bulk-activate" type="button" onclick="bulkEnable()" aria-label="{% if LANGUAGE_CODE == 'ar' %}تفعيل المحدد{% else %}Activate selected users{% endif %}">{% if LANGUAGE_CODE == 'ar' %}تفعيل{% else %}Activate{% endif %}</button>
-        <button class="bulk-cancel" type="button" onclick="clearBulk()" aria-label="{% if LANGUAGE_CODE == 'ar' %}إلغاء التحديد{% else %}Cancel selection{% endif %}">{% if LANGUAGE_CODE == 'ar' %}إلغاء{% else %}Cancel{% endif %}</button>
+  <aside class="work-side um-side" id="editPanel" aria-labelledby="editingLabel" hidden>
+    <button type="button" class="btn-circle beside-close" id="eClose" aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق{% else %}Close{% endif %}">{% icon "close" 16 %}</button>
+    <div class="beside-in"><form class="beside-part" id="editForm" method="dialog" autocomplete="off" novalidate>
+      <div class="side-sec"><h2 class="beside-name"><bdi id="editingLabel"></bdi></h2></div>
+      <div class="side-sec um-fields">
+        <div class="ux-field"><label class="ux-field-label" for="eRole">{% if LANGUAGE_CODE == 'ar' %}الدور{% else %}Role{% endif %}</label>
+          <select id="eRole" class="form-select">
+            <option value="SUPER_ADMIN">{% if LANGUAGE_CODE == 'ar' %}مدير النظام{% else %}Super Admin{% endif %}</option>
+            <option value="GENERAL_ACADEMIC_ADVISOR">{% if LANGUAGE_CODE == 'ar' %}مرشد أكاديمي عام{% else %}General Advisor{% endif %}</option>
+            <option value="ADVISOR">{% if LANGUAGE_CODE == 'ar' %}مرشد أكاديمي{% else %}Advisor{% endif %}</option>
+            <option value="EXAM_COMMITTEE">{% if LANGUAGE_CODE == 'ar' %}لجنة الاختبارات{% else %}Exam Committee{% endif %}</option>
+          </select></div>
+        <div class="ux-field" id="eAdvisorWrap"><label class="ux-field-label" for="eAdvisorId">{% if LANGUAGE_CODE == 'ar' %}رقم المرشد{% else %}Advisor ID{% endif %}</label><input id="eAdvisorId" class="form-control" type="text" dir="auto" autocomplete="off"></div>
+        <div class="ux-field" id="eDeptWrap"><label class="ux-field-label" for="eDepartments">{% if LANGUAGE_CODE == 'ar' %}الأقسام{% else %}Departments{% endif %}</label><input id="eDepartments" class="form-control" type="text" dir="ltr" placeholder="AI, CS" autocomplete="off"></div>
       </div>
-
-      <!-- ═══════════════════════════════════════════════════════
-           USERS TABLE
-           ═══════════════════════════════════════════════════════ -->
-      <div class="table-wrap" style="max-height:600px;">
-        <table class="table table-sm mb-0" id="umTable" aria-label="{% if LANGUAGE_CODE == 'ar' %}جدول المستخدمين{% else %}Users table{% endif %}">
-          <thead>
-            <tr>
-              <th scope="col" style="width:28px;padding-inline-start:10px"><input type="checkbox" class="um-check" id="umCheckAll" onclick="toggleAllChecks(this)" aria-label="{% if LANGUAGE_CODE == 'ar' %}تحديد الكل{% else %}Select all users{% endif %}"></th>
-              <th scope="col" data-sort="text">{% if LANGUAGE_CODE == 'ar' %}اسم المستخدم{% else %}Username{% endif %}</th>
-              <th scope="col" data-sort="text">{% if LANGUAGE_CODE == 'ar' %}الدور{% else %}Role{% endif %}</th>
-              <th scope="col" data-sort="text">{% if LANGUAGE_CODE == 'ar' %}معرّف المرشد{% else %}Advisor ID{% endif %}</th>
-              <th scope="col" data-sort="text">{% if LANGUAGE_CODE == 'ar' %}الأقسام{% else %}Depts{% endif %}</th>
-              <th scope="col" data-sort="text" style="width:72px">{% if LANGUAGE_CODE == 'ar' %}الحالة{% else %}Status{% endif %}</th>
-              <th scope="col" data-sort="text">{% if LANGUAGE_CODE == 'ar' %}آخر دخول{% else %}Last Login{% endif %}</th>
-              <th scope="col" data-sort="text">{% if LANGUAGE_CODE == 'ar' %}تاريخ الإنشاء{% else %}Created{% endif %}</th>
-              <th scope="col" style="width:84px;">{% if LANGUAGE_CODE == 'ar' %}الإجراءات{% else %}Actions{% endif %}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr><td colspan="9">
-              <div class="um-empty">
-                <span class="um-empty-icon"><span class="i i-xl" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span></span>
-                <div class="um-empty-title">{% if LANGUAGE_CODE == 'ar' %}جارٍ تحميل المستخدمين…{% else %}Loading users…{% endif %}</div>
-              </div>
-            </td></tr>
-          </tbody>
-        </table>
+      <div class="beside-foot">
+        <button type="button" class="btn btn-outline-secondary" id="eReset">{% if LANGUAGE_CODE == 'ar' %}كلمة مرور جديدة{% else %}Reset password{% endif %}</button>
+        <button type="button" class="btn btn-outline-danger" id="eDelete">{% if LANGUAGE_CODE == 'ar' %}حذف{% else %}Delete{% endif %}</button>
+        <button type="submit" class="btn btn-primary" id="eSave">{% if LANGUAGE_CODE == 'ar' %}حفظ{% else %}Save{% endif %}</button>
       </div>
+    </form></div>
+  </aside>
+</div>
 {% endblock %}
 
-{% block extra_js %}
-<script src="{% static 'js/page-user-management.js' %}?v=4"></script>
-{% endblock %}
+{% block extra_js %}<script src="{% static 'js/page-user-management.js' %}?v=5"></script>{% endblock %}

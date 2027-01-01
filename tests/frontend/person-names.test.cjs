@@ -45,7 +45,7 @@ async function open(t, answer) {
     const [found, status = 200] = await answer(route, body);
     return { ok: status < 300, status, headers: { get: () => 'application/json' }, json: async () => found };
   };
-  for (const one of ['shared-utils.js', 'ux-controls.js', 'people-forms.js', 'page-person-names.js']) {
+  for (const one of ['shared-utils.js', 'icons.js', 'ux-controls.js', 'people-forms.js', 'page-person-names.js']) {
     vm.runInContext(script(one), dom.getInternalVMContext(), { filename: one });
   }
   const submit = async form => {
