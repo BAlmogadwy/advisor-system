@@ -221,6 +221,11 @@ class OpenSections:
             self._asked.update({one.code: wall for one, wall in found.items()})
         return {code: self._asked[code] for code in codes if code in self._asked}
 
+    @cached_property
+    def _listed(self) -> dict[str, list[dict[str, Any]]]:
+        """The same for the sections."""
+        return {}
+
     def of(self, codes: Collection[str]) -> dict[str, list[dict[str, Any]]]:
         """The sections of each of those courses, by label. A course with none is not in it.
 
@@ -228,6 +233,11 @@ class OpenSections:
         seats, None where they are not known; and whether it is ``full``, which nobody can say
         where they are not.
         """
+        if new := set(codes) - set(self._listed):
+            self._listed.update(dict.fromkeys(new, []) | self._read(new))
+        return {code: self._listed[code] for code in sorted(set(codes)) if self._listed[code]}
+
+    def _read(self, codes: Collection[str]) -> dict[str, list[dict[str, Any]]]:
         from core.services.planner_builder import meetings_complete
 
         program, side = self._student

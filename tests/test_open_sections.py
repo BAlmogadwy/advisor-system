@@ -200,6 +200,22 @@ def test_many_courses_are_read_with_as_many_questions_as_one(world):
     assert asked({code for code, _label in sp.SECTIONS}) == asked({"SP201"})
 
 
+def test_what_a_page_has_asked_for_is_not_read_again(world):
+    sp.upload_seats()
+    open_to = OpenSections(sp.SID, TERM)
+    both = open_to.of({"SP201", "SP202", "NONE1"})
+    assert list(both) == ["SP201", "SP202"]
+
+    with CaptureQueriesContext(connection) as seen:
+        assert open_to.of({"SP202"}) == {"SP202": both["SP202"]}
+        assert open_to.of({"NONE1"}) == {}
+    assert not seen
+
+    # A course that is new to it is read, and stands beside what it knew.
+    every = OpenSections(sp.SID, TERM).of({"SP201", "SP211"})
+    assert set(every) == {"SP201", "SP211"} and open_to.of({"SP201", "SP211"}) == every
+
+
 @pytest.mark.parametrize(
     ("free", "told"),
     [((3, 2), 2), ((2,), 2), ((0, 4), 0), ((3, None), None), ((None,), None), ((), None)],

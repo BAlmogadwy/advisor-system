@@ -16,6 +16,7 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
+from core.services import course_sections
 from core.services import student_course_list as course_list
 from tests import student_planner_support as sp
 from tests import timetable_request_support as tr
@@ -158,6 +159,19 @@ def test_the_course_that_is_asked_for_stands_beside_the_list(world, asked, tab, 
     own = BeautifulSoup(sp.student_client().get(address).content.decode(), "html.parser")
     assert read(own.select_one("#cdSections")) == read(listed.select_one("#clFacts #cdSections"))
     assert read(own.select_one(".cd-more")) == read(listed.select_one("#clFacts .cd-more"))
+
+
+def test_the_course_beside_the_list_is_not_read_a_second_time(world, monkeypatch):
+    times = []
+    held_week = course_sections.held_week
+    monkeypatch.setattr(
+        course_sections, "held_week", lambda *who: times.append(who) or held_week(*who)
+    )
+    first = page().select_one("#clFacts #cdHeading .cd-code")
+    assert read(first) in {"SP211", "SP212", "SP213"} and len(times) == 1
+    # A locked course is not among those the list looks at: it is read for itself.
+    page(course="SP302")
+    assert len(times) == 3
 
 
 def test_the_list_stands_when_the_course_beside_it_cannot_be_told(world, monkeypatch, caplog):

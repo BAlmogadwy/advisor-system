@@ -12,7 +12,7 @@ met. Neither its name nor a line in it says that the student may register.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from django.utils.html import format_html
@@ -20,7 +20,7 @@ from django.utils.safestring import SafeString
 
 from core.services import course_sections
 from core.services import timetable_request_copy as copy
-from core.services.course_sections import Glance
+from core.services.course_sections import Glance, Look
 from core.services.eligibility import split_hour_prereqs
 from core.services.mapped_electives import courses_of_electives
 from core.services.real_sections import Term
@@ -141,6 +141,8 @@ class Tab:
 class CourseList:
     tabs: tuple[Tab, ...]
     groups: tuple[Group, ...]
+    #: What was read of each course within reach. The one beside the list needs no second reading.
+    looks: Mapping[str, Look] = field(default_factory=dict)
 
     def first(self) -> str:
         """The course to open beside the list when none was asked for."""
@@ -166,11 +168,8 @@ def course_list(
     within_reach = [course["code"] for course in report["open_courses"]] + [
         course["course_code"] for course in electives if course["slots"] and course["can_register"]
     ]
-    glances = course_sections.at_a_glance(
-        course_sections.look_at_all(student_id, str(report["program"]), within_reach, term),
-        language,
-    )
-    make = _Lines(report, glances, language)
+    looks = course_sections.look_at_all(student_id, str(report["program"]), within_reach, term)
+    make = _Lines(report, course_sections.at_a_glance(looks, language), language)
     open_courses, locked = report["open_courses"], report["locked_courses"]
     later = [course for course in open_courses if not course["fits_this_term"]]
     near = [course for course in locked if course["steps"] == 2]
@@ -205,6 +204,7 @@ def course_list(
         tabs=tuple(Tab(place, text(place, language), n) for place, n in tabs)
         + (Tab(ALL, text(ALL, language), left + len(studying) + len(done)),),
         groups=tuple(group for group in groups if group is not None),
+        looks=looks,
     )
 
 

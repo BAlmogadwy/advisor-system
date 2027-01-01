@@ -16,9 +16,15 @@ from core.services.real_sections import Term
 
 
 def facts_of(
-    student_id: int, code: str, *, language: str, report: Mapping[str, Any] | None = None
+    student_id: int,
+    code: str,
+    *,
+    language: str,
+    report: Mapping[str, Any] | None = None,
+    look: course_sections.Look | None = None,
 ) -> dict[str, Any]:
-    """What `course_facts.html` needs. ``report`` is that of `student_unlock`, as it was built.
+    """What `course_facts.html` needs. ``report`` is that of `student_unlock`, as it was built, and
+    ``look`` what has been read of this course for the planned term: both are read here without.
 
     Raises `CourseDetailUnavailable` where the question cannot be answered.
     """
@@ -42,12 +48,13 @@ def facts_of(
     }
     if detail["kind"] != KIND_COURSE or detail["your_status"] == "passed":
         return facts
-    look = course_sections.look_at(
-        student_id,
-        detail["program"],
-        detail["course_code"],
-        Term(detail["academic_year"], detail["term"]),
-    )
+    if look is None:
+        look = course_sections.look_at(
+            student_id,
+            detail["program"],
+            detail["course_code"],
+            Term(detail["academic_year"], detail["term"]),
+        )
     facts["sections"] = course_sections.of_course(
         look, language=language, status=detail["your_status"]
     )

@@ -212,7 +212,7 @@ body:has(.sp-foot:not([data-idle])) .back-to-top { display: none; }
 /* The smallest phones. The groups of the departments say what their rows are: the head over them is
    only heard. */
 @container list-pane (max-width: 350px) {
-  .sp-pane .table-wrap { --cell-x: 4px; }
+  .sp-pane .table-wrap { --cell-x: 3px; }
   .sp-sum-table thead th > span { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .sp-page .sp-adv-table .sp-set { max-inline-size: 96px; }
 }

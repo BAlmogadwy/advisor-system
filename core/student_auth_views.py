@@ -587,7 +587,13 @@ def student_courses_view(request: HttpRequest) -> HttpResponse:
         context["show"] = courses.tab_of(chosen) or TAKE
         try:
             if chosen:
-                context |= facts_of(student_id, chosen, language=language, report=built)
+                context |= facts_of(
+                    student_id,
+                    chosen,
+                    language=language,
+                    report=built,
+                    look=courses.looks.get(chosen),
+                )
                 context["chosen"] = chosen
         except Exception:  # noqa: BLE001 — the list stands without it
             logger.exception("course %s failed beside the list of %s", chosen, student_id)
