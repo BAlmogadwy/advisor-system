@@ -5,6 +5,8 @@ itself changes by it. How the panels look and work is tested in `test_dashboard_
 
 from __future__ import annotations
 
+import re
+
 import pytest
 from django.contrib.auth.models import Group, User
 from django.db import connection
@@ -14,9 +16,11 @@ from django.urls import reverse
 
 from core.models import (
     Course,
+    Department,
     ElectiveCourse,
     ElectiveTermMapping,
     Prerequisite,
+    Programme,
     ProgrammeRequirement,
     Student,
     StudentCourse,
@@ -305,3 +309,90 @@ def test_the_students_of_the_matrix_are_named_and_counted(staff, django_assert_n
     for i, one in enumerate(report["courses"]):
         for j, other in enumerate(report["courses"]):
             assert report["matrix"][i][j] == sum({one, other} <= courses for courses in taken)
+
+
+def test_a_plan_says_which_rows_are_electives_and_what_they_are_this_term(staff):
+    ElectiveTermMapping.objects.create(
+        academic_year="1448", term=2, programme="CS", placeholder_code="CS1",
+        elective=ElectiveCourse.objects.create(
+            programme="CS", course_code="CS470", course_name="COMPILERS", credit_hours=3,
+            prerequisites_csv="CS102",
+        ),
+    )  # fmt: skip
+
+    def rows(**query: object) -> dict[str, tuple[bool, list[dict]]]:
+        items = asked(staff, "/report/program-plan/", program="CS", **query)["items"]
+        # What a reader of the plan has always been told is as it was.
+        assert [(one["course_code"], one["course_name"]) for one in items] == [
+            ("CS101", "INTRODUCTION TO COMPUTING"),
+            ("CS102", "WEB DEVELOPMENT"),
+            ("CS1", "PROGRAM ELECTIVE COURSE I"),
+        ]
+        return {one["course_code"]: (one["elective"], one["electives"]) for one in items}
+
+    ProgrammeRequirement.objects.filter(course_code="CS102").update(type="Free Elective")
+    named = {"CS468": ("INTRODUCTION TO BIOINFORMATICS", []), "CS470": ("COMPILERS", ["CS102"])}
+    for query, code in (
+        ({}, "CS468"),
+        ({"year": 1448, "term": 1}, "CS468"),
+        ({"term": 2}, "CS470"),
+    ):
+        found = rows(**query)
+        assert (found["CS101"], found["CS102"]) == ((False, []), (True, []))
+        name, needs = named[code]
+        assert found["CS1"][0] is True
+        (course,) = found["CS1"][1]
+        assert set(course) == {"course_code", "course_name", "prerequisites"}
+        assert (course["course_code"], course["course_name"].upper()) == (code, name)
+        assert course["prerequisites"] == needs
+    # Nobody has named any for that term: the row stays an elective.
+    assert rows(year=1449)["CS1"] == (True, [])
+    for wrong in ({"year": "soon"}, {"term": "x"}):
+        answer = staff.get("/report/program-plan/", {"program": "CS", **wrong})
+        assert answer.status_code == 400, wrong
+
+
+def test_a_longer_plan_asks_the_database_no_more(staff):
+    def questions() -> int:
+        with CaptureQueriesContext(
+            connection,
+        ) as found:
+            asked(staff, "/report/program-plan/", program="CS")
+        return len(found)
+
+    questions()
+    few = questions()
+    for n in range(20):
+        ProgrammeRequirement.objects.create(
+            program="CS", course_code=f"CS3{n:02}", course_name="MORE", programme_term=4,
+            credit_hours=3, type="Mandatory",
+        )  # fmt: skip
+    assert questions() == few
+
+
+@pytest.mark.parametrize(
+    ("language", "said"),
+    [
+        ("en", ["CS, Computer Science", "CS2, Computer Science", "ZZ9"]),
+        ("ar", ["CS، علوم الحاسب", "CS2، علوم الحاسب", "ZZ9"]),
+    ],
+)
+def test_the_programmes_are_called_by_their_names(staff, language, said):
+    home = Department.objects.create(code="XD", name="X", name_ar="X")
+    Programme.objects.all().delete()
+    for code, name, arabic in (
+        ("CS", "Computer Science", "علوم الحاسب"),
+        ("CS2", "Computer Science (CS2)", "علوم الحاسب (CS2)"),
+    ):
+        Programme.objects.create(code=code, name=name, name_ar=arabic, department=home)
+    for code in ("CS2", "ZZ9"):
+        ProgrammeRequirement.objects.create(
+            program=code, course_code="AA101", course_name="A", programme_term=1, credit_hours=3,
+            type="Mandatory",
+        )  # fmt: skip
+    page = staff.get("/", headers={"accept-language": language}).content.decode()
+    field = page[page.index('id="planProgram"') :]
+    field = field[: field.index("</select>")]
+    assert re.findall(r'<option value="(\w+)">([^<]+)</option>', field) == [
+        (one.split(",")[0].split("،")[0], one) for one in said
+    ]

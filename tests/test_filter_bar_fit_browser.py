@@ -64,7 +64,6 @@ SCREENS = {
     "dashboard: student": ("/#student", "#student .sd-ask"),
     "dashboard: batch": ("/#batch", "#batch > .filter-bar"),
     "dashboard: prerequisites": ("/#prereq", "#prereq > .filter-bar"),
-    "dashboard: program plan": ("/#plan", "#plan > .filter-bar"),
     "dashboard: scrape": ("/#scrape", "#scrape > .filter-bar"),
     "dashboard: debug": ("/#debug", "#debug > .filter-bar"),
     "dashboard: conflict matrix": ("/#conflictmatrix", "#conflictmatrix > .filter-bar"),
@@ -83,7 +82,7 @@ FIT = r"""(sel) => {
   if (!bar) return ['no bar'];
   const R = el => el.getBoundingClientRect();
   const shown = el => { const r = R(el), s = getComputedStyle(el);
-    return r.width > 2 && r.height > 2 && s.visibility !== 'hidden' && s.display !== 'none'; };
+    return r.width > 2 && r.height > 2 && el.checkVisibility() && s.visibility !== 'hidden' && s.display !== 'none'; };
   const name = el => el.id || el.getAttribute('name') || el.getAttribute('for') || el.textContent.trim().slice(0, 20);
   const dir = document.documentElement.dir;
   const bad = [];

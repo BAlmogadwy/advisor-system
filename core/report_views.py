@@ -1641,6 +1641,14 @@ def program_plan_view(request: HttpRequest) -> JsonResponse:
     if scope_err:
         return scope_err
 
+    defaults = load_defaults()
+    year, err = _parse_int(request.GET.get("year") or str(defaults["academic_year"]), "year")
+    if err:
+        return err
+    term, err = _parse_int(request.GET.get("term") or str(defaults["term"]), "term")
+    if err:
+        return err
+
     pp_rows = (
         ProgrammeRequirement.objects.filter(
             program=program,
@@ -1651,8 +1659,11 @@ def program_plan_view(request: HttpRequest) -> JsonResponse:
             "course_name",
             "programme_term",
             "credit_hours",
+            "type",
         )
     )
+    # An elective is shown as the courses its department named for it in that term.
+    named = mapped_electives(program, year, term)
 
     items = [
         {
@@ -1660,6 +1671,11 @@ def program_plan_view(request: HttpRequest) -> JsonResponse:
             "course_name": str(r[1] or ""),
             "programme_term": int(r[2]) if r[2] is not None else None,
             "credit_hours": int(r[3]) if r[3] is not None else None,
+            "elective": "elective" in str(r[4] or "").lower(),
+            "electives": [
+                {part: one[part] for part in ("course_code", "course_name", "prerequisites")}
+                for one in named.get(normalize_code(r[0]), ())
+            ],
         }
         for r in pp_rows
     ]

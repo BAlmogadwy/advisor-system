@@ -11,7 +11,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from core.dashboard_today import first_page_of
-from core.models import ProgrammeRequirement
+from core.models import Programme, ProgrammeRequirement
 from core.services import caretaker_marks, real_sections, registration_day
 from core.services.academic_settings import load_defaults
 from core.services.access.display import home_of, roles_in_words
@@ -121,6 +121,13 @@ def _what_students_ask(
         return None
 
 
+def _named_programs(programs: list[str], *, arabic: bool) -> list[tuple[str, str]]:
+    """Each programme with its name. The name of a newer plan, "Data Science (DS2)", ends in the
+    code, which stands before it already."""
+    names = dict(Programme.objects.values_list("code", "name_ar" if arabic else "name"))
+    return [(code, names.get(code, "").removesuffix(f" ({code})")) for code in programs]
+
+
 @login_required(login_url="login")
 def dashboard(request: HttpRequest) -> HttpResponse:
     if get_user_role(request.user) == ROLE_EXAM_COMMITTEE:
@@ -201,6 +208,7 @@ def dashboard(request: HttpRequest) -> HttpResponse:
         "recommendations": None,
         "error": "",
         "programs": programs,
+        "named_programs": _named_programs(programs, arabic=is_arabic(request)),
         # A report about all of them at once is only for who may see all of them.
         "every_program": theirs is None,
         "role_scope_hint": role_scope_hint,

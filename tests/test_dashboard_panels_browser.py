@@ -9,6 +9,7 @@ people are made up, and their names are as long as real ones get. How it is meas
 
 from __future__ import annotations
 
+import re
 from urllib.parse import parse_qs, urlsplit
 
 from django.contrib.auth.models import Group, User
@@ -16,9 +17,11 @@ from django.test import override_settings
 
 from core.models import (
     Course,
+    Department,
     ElectiveCourse,
     ElectiveTermMapping,
     Prerequisite,
+    Programme,
     ProgrammeRequirement,
     Student,
     StudentCourse,
@@ -143,9 +146,10 @@ class _Panels(_Browsers):
         self._go(page, path)
         page.add_style_tag(content=STILL)
 
-    def _fits(self, looks) -> None:
+    def _fits(self, looks, scrolls: str = "") -> None:
         """``looks``: who opens what, and what happens there before it is measured; and, where a
-        part floats over the page, that part, which is then measured by itself."""
+        part floats over the page, that part, which is then measured by itself. ``scrolls`` is a
+        drawing that a window narrower than 1280 moves sideways in its own place."""
         wrong: list[str] = []
         for who, path, before, *part in looks:
             for language in LANGUAGES:
@@ -157,6 +161,9 @@ class _Panels(_Browsers):
                 page.set_viewport_size({"width": 390, "height": 640})
                 wrong += [f"{language}, {who}, {path}: {one}" for one in page.evaluate(INSIDE)]
                 self._close()
+        if scrolls:
+            narrow = re.compile(rf", 1(?:024|152): scrolls sideways: {scrolls}\b")
+            wrong = [one for one in wrong if not narrow.search(one)]
         self.assertEqual(self.trouble, [])
         self.assertEqual(wrong, [], "\n".join(["", *wrong[:60]]))
 
@@ -898,6 +905,524 @@ class ConflictMatrixTests(_OfThePlan):
         with page.expect_response("**/report/conflict-matrix/**") as answer:
             page.click("#cmRun")
         self.assertEqual(asks(answer.value.url), wanted)
+
+
+class PrerequisitesTests(_OfThePlan):
+    """What comes before what in a plan: the map, its two ways, and the line at its foot."""
+
+    PATH = "/#prereq"
+    CHAIN = (
+        "CS111",
+        "CS212",
+        "CS313",
+        "CS414",
+        "CS515",
+        "CS616",
+        "CS717",
+        "CS818",
+        "CS919",
+        "CS910",
+    )
+
+    def _map(self, page, panel: str = "prereq") -> None:
+        page.locator(f"#{panel} .db-after:not([aria-busy]) .pg-node").first.wait_for()
+
+    def _box(self, page, code: str, host: str = "#preGraph"):
+        return page.locator(f'{host} .pg-node[data-c="{code}"]')
+
+    def _before(self, *links: tuple[str, str]) -> None:
+        with live_server_paused(self.server_thread):
+            for before, after in links:
+                Prerequisite.objects.create(
+                    program="CS", course_code=after, prerequisite_course_code=before
+                )
+
+    def _eleven_rows(self) -> None:
+        """Six more courses in term 1, which nothing asks for: the map is high by itself."""
+        with live_server_paused(self.server_thread):
+            for n in range(6):
+                ProgrammeRequirement.objects.create(
+                    program="CS", course_code=f"GS10{n}", course_name=COURSES[3], programme_term=1,
+                    credit_hours=2, type="Mandatory",
+                )  # fmt: skip
+
+    def test_everything_fits_and_a_finger_can_hit_it(self):
+        def chosen(page) -> None:
+            self._map(page)
+            self._box(page, "CS616").click()
+
+        def by_term(page) -> None:
+            chosen(page)
+            page.click('#preMode [data-mode="term"]')
+
+        def no_plan(page) -> None:
+            page.route("**/report/program-plan/**", lambda route: route.fulfill(json={}))
+            self._ready(page, "/?again#prereq")
+            page.locator("#prereq .db-note").wait_for()
+
+        looks = (("admin", self.PATH, look) for look in (chosen, by_term, no_plan))
+        self._fits(looks, scrolls="div#preGraph")
+
+    def test_every_text_can_be_read(self):
+        def chosen(page) -> None:
+            self._map(page)
+            self._box(page, "CS616").click()
+
+        self._reads((("admin", self.PATH, chosen),))
+
+    def test_it_opens_with_the_plan_and_its_longest_chain(self):
+        self._before(("10(HOURS)", "CS111"))  # hours are no course of the chain
+        for viewport, lines in ((DESK, 36), (PHONE, 0)):
+            page = self._open(self.PATH, viewport=viewport)
+            self._map(page)
+            expect(page.locator("#prereq .pq-sum")).to_have_text("50 courses, 160 hours")
+            self.assertEqual(page.locator("#preProgram option").all_inner_texts(), ["CS"])
+            self.assertEqual(page.locator("#preGraph .pg-node").count(), 50)
+            # A phone has the courses of a term under each other, and nothing to choose between.
+            self.assertEqual(page.locator("#preGraph .pg-edge").count(), lines)
+            self.assertEqual(page.locator("#preMode").is_visible(), bool(lines))
+            self.assertEqual(
+                page.locator("#preGraph .pg-band-lbl b").all_inner_texts(),
+                [f"Term {n}" for n in range(1, 11)],
+            )
+            chain = page.locator("#prereq .pq-chain")
+            expect(chain.locator("span").first).to_have_text("Longest chain: 10 terms")
+            self.assertEqual(tuple(chain.locator("bdi").all_inner_texts()), self.CHAIN)
+            # The address names the panel: to go there again leaves the bar where it is.
+            page.goto(f"{self.live_server_url}{self.PATH}")
+            self.assertEqual(page.locator("main").evaluate("(main) => main.scrollTop"), 0)
+            # Two courses can be the elective of term 7; nobody has named one for term 8.
+            expect(self._box(page, "CS1").locator(".pg-code")).to_have_text("CS463 +1")
+            expect(self._box(page, "CS2").locator(".pg-code")).to_have_text("CS2")
+            self._close()
+        self.assertEqual(self.trouble, [])
+
+    def test_a_chosen_course_says_what_it_needs_and_what_it_opens(self):
+        page = self._open(self.PATH)
+        self._map(page)
+        said = page.locator("#prereq .pq-said")
+        expect(said).to_have_text("Choose a course to see what it needs and opens.")
+        for code, words in (
+            ("CS616", ["CS616 Calculus II", "Needs CS515", "Opens CS717"]),
+            ("CS910", ["CS910 Artificial Intelligence Programming", "Needs 130 earned hours, CS919"]),
+            ("CS1", [f"CS463 +1 {' / '.join(['Artificial Intelligence Programming'] * 2)} (CS1)",
+                     "No prerequisites"]),
+        ):  # fmt: skip
+            self._box(page, code).click()
+            expect(said.locator("> span")).to_have_text(words)
+            expect(self._box(page, code)).to_have_attribute("aria-pressed", "true")
+        # With lines or without, the choice stays; Escape lets go of it.
+        self._box(page, "CS616").click()
+        self.assertEqual(page.locator("#preGraph .pg-edge.hl").count(), 9)
+        self.assertEqual(
+            page.locator("#preGraph .hl.pg-node").evaluate_all("(all) => all.length"), 10
+        )
+        page.click('#preMode [data-mode="term"]')
+        expect(page.locator('#preMode [aria-pressed="true"]')).to_have_text("By term")
+        self.assertEqual(page.locator("#preGraph .pg-edge").count(), 0)
+        expect(self._box(page, "CS616")).to_have_attribute("aria-pressed", "true")
+        expect(said.locator("b")).to_have_text("CS616")
+        self._box(page, "CS616").press("Escape")
+        expect(said).to_have_text("Choose a course to see what it needs and opens.")
+        page.click('#preMode [data-mode="depth"]')
+        self.assertEqual(page.locator("#preGraph .pg-edge").count(), 36)
+        self.assertEqual(self.trouble, [])
+
+    def test_the_rows_fill_the_window_and_nothing_has_to_be_scrolled(self):
+        self._eleven_rows()
+        page = self._open(self.PATH)
+        self._map(page)
+        tops = """() => {
+            const host = document.querySelector('#preGraph'), all = [...host.querySelectorAll('.pg-node')]
+                .map((one) => one.getBoundingClientRect());
+            const end = Math.max(...all.map((one) => one.bottom));
+            return { left: Math.round(host.getBoundingClientRect().bottom - end), over: host.scrollHeight - host.clientHeight,
+                     first: Math.round(Math.min(...all.map((one) => one.top)) - host.querySelector('b').getBoundingClientRect().bottom) };
+        }"""
+        # Eleven rows have their own height at about 840: they move apart to fill a higher window, a
+        # little together to fit a lower one, and keep their height where that would not do.
+        for height, fits in ((1000, True), (900, True), (800, True), (700, False)):
+            page.set_viewport_size({"width": 1440, "height": height})
+            page.wait_for_function("(h) => innerHeight === h", arg=height)
+            page.wait_for_timeout(60)
+            seen = page.evaluate(tops)
+            self.assertEqual(seen["over"] <= 1, fits, height)
+            self.assertLess(seen["first"], 30, height)
+            if fits:
+                self.assertLess(seen["left"], 40, height)
+        # The lines still end at their boxes.
+        off = page.evaluate(
+            """() => {
+              const box = (code) => document.querySelector(`#preGraph [data-c="${code}"]`).getBoundingClientRect();
+              return Math.max(...[...document.querySelectorAll('#preGraph .pg-edge')].map((line) => {
+                const at = line.getPointAtLength(0).matrixTransform(line.getScreenCTM()), from = box(line.dataset.f);
+                return Math.abs(at.y - (from.top + from.height / 2));
+              }));
+            }"""
+        )
+        self.assertLess(off, 1.5)
+        # A link that draws the first boxes down draws the map with them: nothing is left over it.
+        self._before(("CS212", "CS555"))
+        self._ready(page, "/?again#prereq")
+        self._map(page)
+        self.assertLess(page.evaluate(tops)["first"], 30)
+        self.assertEqual(self.trouble, [])
+
+    def test_the_field_finds_a_course_and_the_file_is_about_it(self):
+        page = self._open(self.PATH)
+        self._map(page)
+        link, aside = page.locator("#preXlsx"), page.locator("#preGraph .is-aside")
+        page.locator("#prereq .pq-chain").click()
+        page.keyboard.press("/")
+        expect(page.locator("#preCourse")).to_be_focused()
+        whole = {"program": "CS", "course_code": ""}
+        for typed, others, course in (("calculus", 41, ""), ("cs 515", 49, "CS515"), ("", 0, "")):
+            page.fill("#preCourse", typed)
+            self.assertEqual(aside.count(), others, typed)
+            self.assertEqual(asks(link.get_attribute("href")), {**whole, "course_code": course})
+            expect(link).to_have_text(f"Export {course or 'XLSX'}")
+        page.fill("#preCourse", "cs 515")
+        page.keyboard.press("Enter")
+        expect(aside).to_have_count(0)
+        expect(self._box(page, "CS515")).to_have_attribute("aria-pressed", "true")
+        file = page.request.get(f"{self.live_server_url}{link.get_attribute('href')}")
+        self.assertEqual((file.status, file.headers["content-type"].split(".")[-1]), (200, "sheet"))
+        # Nobody is called so: nothing is chosen, and the file is of the whole plan.
+        page.fill("#preCourse", "XYZ999")
+        self.assertEqual(aside.count(), 50)
+        page.keyboard.press("Enter")
+        expect(self._box(page, "CS515")).to_have_attribute("aria-pressed", "true")
+        self.assertEqual(asks(link.get_attribute("href")), whole)
+        self.assertEqual(self.trouble, [])
+
+    def test_what_cannot_be_loaded_is_said_and_can_be_asked_for_again(self):
+        broken = {"program-plan": True, "prerequisites": False}
+
+        def answer(route) -> None:
+            name = urlsplit(route.request.url).path.split("/")[2]
+            route.fulfill(status=500, json={}) if broken.get(name) else route.continue_()
+
+        page = self._page(self.people["admin"])
+        page.route("**/report/**", answer)
+        self._go(page, self.PATH)
+        note = page.locator("#prereq .db-note")
+        expect(note).to_contain_text("The plan could not be loaded.")
+        expect(page.locator("#prereq .db-after")).to_be_hidden()
+        broken.update({"program-plan": False, "prerequisites": True})
+        note.locator("button").click()
+        expect(note).to_contain_text("The prerequisites could not be loaded.")
+        expect(page.locator("#prereq .db-after")).to_be_hidden()
+        # The plan shows all the same, and says of the one column that it is not known.
+        page.evaluate("location.hash = '#plan'")
+        row = page.locator('#planTable tr:has([data-course="CS212"])')
+        expect(row.locator(".pq-first")).to_have_text("Unavailable")
+        expect(page.locator("#plan .db-note")).to_contain_text("The prerequisites could not be")
+        broken.clear()
+        page.locator("#plan .db-note button").click()
+        expect(page.locator("#plan .db-note")).to_be_hidden()
+        expect(row.locator(".pq-first")).to_have_text("CS111")
+        page.evaluate("location.hash = '#prereq'")
+        self._map(page)
+        expect(note).to_be_hidden()
+        self.assertEqual({"500" in one for one in self.trouble}, {True})
+
+    def test_a_plan_does_not_wait_for_its_requirements_for_ever(self):
+        page = self._page(self.people["admin"])
+        page.clock.install()
+        held = []
+        page.route("**/report/prerequisites/**", lambda route: held.append(route))
+        self._go(page, "/#plan")
+        row = page.locator('#planTable tr:has([data-course="CS212"])')
+        with page.expect_response("**/report/program-plan/**"):
+            pass
+        self.assertEqual(row.count(), 0)
+        page.clock.run_for(10_500)
+        expect(row.locator(".pq-first")).to_have_text("Unavailable")
+        expect(page.locator("#plan .pq-needs")).to_have_count(0)
+
+    def test_a_requirement_in_the_wrong_term_is_said_under_the_map(self):
+        # Two courses of a term that each ask for the other.
+        self._before(("CS222", "CS212"), ("CS212", "CS222"))
+        self._eleven_rows()
+        page = self._open(self.PATH)
+        self._map(page)
+        expect(page.locator("#preGraph .pg-warn")).to_contain_text("CS222 \u2192 CS212")
+        over = page.evaluate(
+            "() => { const one = q('preGraph'); return one.scrollHeight - one.clientHeight; }"
+        )
+        self.assertLessEqual(over, 1)
+        self.assertEqual(self.trouble, [])
+
+
+class ProgramPlanTests(_OfThePlan):
+    """The plan of a programme: its courses as a list, in the columns of their terms, and as the map."""
+
+    PATH = "/#plan"
+
+    def _plan(self, page) -> None:
+        page.locator("#plan .db-after:not([aria-busy]) .pq-course").first.wait_for(state="attached")
+
+    def _short_term(self) -> None:
+        with live_server_paused(self.server_thread):
+            ProgrammeRequirement.objects.filter(course_code="CS950").delete()
+
+    def test_everything_fits_and_a_finger_can_hit_it(self):
+        def view(name: str):
+            def opened(page) -> None:
+                self._plan(page)
+                page.click(f"#planTab{name}")
+
+            return opened
+
+        self._fits(
+            (("admin", self.PATH, view(name)) for name in ("Terms", "List", "Map")),
+            scrolls="div#planMap",
+        )
+
+    def test_every_text_can_be_read(self):
+        def the_list(page) -> None:
+            self._plan(page)
+            page.click("#planTabList")
+
+        self._reads((("admin", self.PATH, self._plan), ("admin", self.PATH, the_list)))
+
+    def test_the_terms_stand_beside_each_other_with_their_hours(self):
+        self._short_term()
+        page = self._open(self.PATH, viewport={"width": 1440, "height": 900})
+        self._plan(page)
+        expect(page.locator('.db-acts[data-for="plan"] .pq-sum')).to_have_text(
+            "49 courses, 156 hours"
+        )
+        seen = page.evaluate(
+            """() => [...document.querySelectorAll('#planTerms .pq-term')].map((one) => ({
+                name: one.querySelector('h2').innerText, hours: one.querySelector('.pq-h .num').innerText,
+                full: Number(one.querySelector('.bar-of rect:last-of-type').getAttribute('width')),
+                boxes: [...one.querySelectorAll('.pq-course')].map((box) => {
+                  const at = box.getBoundingClientRect();
+                  return [Math.round(at.top), Math.round(at.height)];
+                }),
+                left: Math.round(one.getBoundingClientRect().left),
+            }))"""
+        )
+        self.assertEqual([one["name"] for one in seen], [f"Term {n}" for n in range(1, 11)])
+        self.assertEqual([one["hours"] for one in seen], ["16"] * 9 + ["12"])
+        most = seen[0]["full"]
+        self.assertEqual([round(one["full"] / most, 2) for one in seen], [1] * 9 + [0.75])
+        self.assertEqual([len(one["boxes"]) for one in seen], [5] * 9 + [4])
+        # Ten columns, and the courses of a row are as high as each other.
+        self.assertEqual(len({one["left"] for one in seen}), 10)
+        for row in range(4):
+            self.assertEqual(len({tuple(one["boxes"][row]) for one in seen}), 1, row)
+        course = page.locator('#planTerms [data-course="CS212"]')
+        expect(course.locator(".pq-top")).to_have_text("CS2123")
+        expect(course.locator(".pq-name")).to_have_text("Islamic Studies: Ethics of the Profession")
+        expect(course.locator(".pq-needs")).to_have_text("CS111")
+        expect(page.locator('#planTerms [data-course="CS111"] .pq-needs')).to_have_count(0)
+        expect(page.locator('#planTerms [data-course="CS910"] .pq-needs')).to_have_text(
+            "130 earned hours, CS919"
+        )
+        # Every elective is dashed, named by the department or not.
+        dashed = page.locator("#planTerms .is-elective")
+        self.assertEqual(dashed.locator("b").all_inner_texts(), ["CS463 +1", "CS2"])
+        styles = dashed.evaluate_all("(all) => all.map((one) => getComputedStyle(one).borderStyle)")
+        self.assertEqual(styles, ["dashed"] * 2)
+        # A narrower window has them in two rows of five, and a phone one under the other.
+        for width, columns in ((900, 5), (390, 1)):
+            page.set_viewport_size({"width": width, "height": 900})
+            page.wait_for_function(
+                """(n) => new Set([...document.querySelectorAll('.pq-term')]
+                    .map((one) => Math.round(one.getBoundingClientRect().left))).size === n""",
+                arg=columns,
+            )
+        self.assertEqual(self.trouble, [])
+
+    def test_the_list_keeps_its_terms_and_says_what_each_course_needs(self):
+        self._short_term()
+        with live_server_paused(self.server_thread):
+            ElectiveCourse.objects.filter(course_code="CS463").update(prerequisites_csv="CS414")
+            ElectiveCourse.objects.filter(course_code="CS468").update(course_name=COURSES[4])
+        page = self._open(self.PATH)
+        self._plan(page)
+        # Its two courses need different things: that is for the list to say.
+        expect(page.locator('#planTerms [data-course="CS1"] .pq-needs')).to_have_count(0)
+        expect(page.locator('#planMap .pg-edge[data-t="CS1"]')).to_have_count(0)
+        page.click("#planTabList")
+        expect(page.locator("#planTabList")).to_have_attribute("aria-selected", "true")
+        expect(page.locator("#planViewTerms")).to_be_hidden()
+        heads = page.locator("#planTable .table-group-row")
+        self.assertEqual(heads.count(), 10)
+        expect(heads.first).to_have_text("Term 1 5 courses, 16 hours")
+        expect(heads.last).to_have_text("Term 10 4 courses, 12 hours")
+        row = lambda code: page.locator(f'#planTable tr:has([data-course="{code}"]) > td')  # noqa: E731
+        expect(row("CS111").nth(2)).to_have_text("None")
+        expect(row("CS212")).to_have_text(
+            ["CS212", "Islamic Studies: Ethics of the Profession", "CS111", "3"]
+        )
+        expect(row("CS910").nth(2)).to_have_text("130 earned hours, CS919")
+        expect(row("CS1")).to_have_text([
+            "CS463 / CS468elective CS1",
+            "Artificial Intelligence Programming / Computer Organization and Architecture",
+            "CS414 / None", "4",
+        ])  # fmt: skip
+        # Sorted, each term keeps its own courses.
+        page.click("#planTable th.pq-hours")
+        page.click("#planTable th.pq-hours")
+        hours = page.evaluate(
+            """() => [...document.querySelectorAll('#planTable tbody tr')].map((one) =>
+                one.matches('.table-group-row') ? '|' : one.cells[3].innerText).join('')"""
+        )
+        self.assertEqual(hours, "|44332" * 9 + "|4332")
+        page.set_viewport_size(PHONE)
+        # On a phone a course that needs nothing does not say so.
+        expect(row("CS111").nth(2)).to_be_hidden()
+        expect(row("CS212").nth(2)).to_be_visible()
+        self.assertEqual(self.trouble, [])
+
+    def test_one_named_course_speaks_for_its_elective(self):
+        with live_server_paused(self.server_thread):
+            ElectiveTermMapping.objects.create(
+                academic_year="1448", term=1, programme="CS", placeholder_code="CS2",
+                elective=ElectiveCourse.objects.create(
+                    programme="CS", course_code="CS470", course_name=COURSES[3], credit_hours=4,
+                    prerequisites_csv="CS313, CS424",
+                ),
+            )  # fmt: skip
+        page = self._open(self.PATH)
+        self._plan(page)
+        box = page.locator('#planTerms [data-course="CS2"]')
+        expect(box.locator("b")).to_have_text("CS470")
+        expect(box.locator(".pq-name")).to_have_text(
+            "Islamic Studies: Ethics of the Profession (CS2)"
+        )
+        expect(box.locator(".pq-needs")).to_have_text("CS313, CS424")
+        box.click()
+        expect(page.locator("#plan .pq-said > span")).to_have_text([
+            "CS470 Islamic Studies: Ethics of the Profession (CS2)", "Needs CS313, CS424",
+        ])  # fmt: skip
+        lines = page.locator('#planMap .pg-edge[data-t="CS2"]')
+        self.assertEqual(
+            sorted(lines.evaluate_all("(all) => all.map((one) => one.dataset.f)")),
+            ["CS313", "CS424"],
+        )
+        # The term the department named it for is the one the sign speaks of.
+        page.click("#planTabTerms")
+        page.click("#plan .pq-legend .ux-info")
+        expect(page.locator(".ux-info-words:visible")).to_contain_text("Term 1, 1448")
+        self.assertEqual(self.trouble, [])
+
+    def test_an_elective_of_many_courses_is_called_by_the_first(self):
+        with live_server_paused(self.server_thread):
+            ElectiveTermMapping.objects.create(
+                academic_year="1448", term=1, programme="CS", placeholder_code="CS1",
+                elective=ElectiveCourse.objects.create(
+                    programme="CS", course_code="CS499", course_name=COURSES[2], credit_hours=4,
+                    prerequisites_csv="",
+                ),
+            )  # fmt: skip
+        page = self._open(self.PATH)
+        self._plan(page)
+        box = page.locator('#planTerms [data-course="CS1"]')
+        expect(box.locator("b")).to_have_text("CS463 +2")
+        expect(box.locator(".pq-name")).to_have_text(
+            "Artificial Intelligence Programming / \u2026 (CS1)"
+        )
+        names = ["Artificial Intelligence Programming"] * 2 + ["Calculus II"]
+        expect(box).to_have_attribute("title", " / ".join(names))
+        row = page.locator('#planTable tr:has([data-course="CS1"])')
+        expect(row.locator(".pq-name")).to_have_text(" / ".join(names))
+        self.assertEqual(self.trouble, [])
+
+    def test_a_course_of_the_list_or_a_term_opens_its_place_on_the_map(self):
+        for viewport in (DESK, PHONE):
+            page = self._open(self.PATH, viewport=viewport)
+            self._plan(page)
+            for tab, place in (("Terms", "#planTerms"), ("List", "#planTable")):
+                page.click(f"#planTab{tab}")
+                page.locator(f'{place} [data-course="CS717"]').click()
+                expect(page.locator("#planTabMap")).to_have_attribute("aria-selected", "true")
+                box = page.locator('#planMap .pg-node[data-c="CS717"]')
+                expect(box).to_be_focused()
+                expect(box).to_be_in_viewport()
+                expect(box).to_have_attribute("aria-pressed", "true")
+                expect(page.locator("#plan .pq-said")).to_be_in_viewport()
+                expect(page.locator("#plan .pq-said b")).to_have_text("CS717")
+                box.press("Escape")
+                expect(page.locator("#plan .pq-said b")).to_have_count(0)
+            self._close()
+        self.assertEqual(self.trouble, [])
+
+    def test_both_panels_are_about_the_same_programme(self):
+        with live_server_paused(self.server_thread):
+            for term, code in enumerate(("IS111", "IS212"), 1):
+                ProgrammeRequirement.objects.create(
+                    program="IS", course_code=code, course_name=COURSES[term], programme_term=term,
+                    credit_hours=3, type="Mandatory",
+                )  # fmt: skip
+            # A programme that has no name yet is told by its code.
+            Programme.objects.all().delete()
+            Programme.objects.create(
+                code="IS", name="Information Systems", name_ar="\u0646\u0638\u0645",
+                department=Department.objects.create(code="XIS", name="X", name_ar="X"),
+            )  # fmt: skip
+        page = self._open(self.PATH)
+        self._plan(page)
+        self.assertEqual(
+            page.locator("#planProgram option").all_inner_texts(), ["CS", "IS, Information Systems"]
+        )
+        page.click("#planTabList")
+        page.click("#planTable th.pq-hours")
+        sorts = page.locator('#planTable th:is([aria-sort="ascending"], [aria-sort="descending"])')
+        expect(sorts).to_have_count(1)
+        page.select_option("#planProgram", "IS")
+        # Another plan comes in the order of its codes.
+        expect(sorts).to_have_count(0)
+        sums = page.locator('.db-acts[data-for="plan"] .pq-sum')
+        expect(sums).to_have_text("2 courses, 6 hours")
+        # Nothing comes before anything in it, so there is no chain to tell.
+        page.evaluate("location.hash = '#prereq'")
+        expect(page.locator("#prereq .pq-sum")).to_have_text("2 courses, 6 hours")
+        expect(page.locator("#prereq .pq-chain")).to_be_hidden()
+        link = page.locator("#preXlsx")
+        self.assertEqual(asks(link.get_attribute("href"))["program"], "IS")
+        # What is looked for is looked for in the next plan too, and so is the file's course.
+        page.fill("#preCourse", "CS212")
+        self.assertEqual(asks(link.get_attribute("href"))["course_code"], "")
+        page.select_option("#preProgram", "CS")
+        expect(page.locator("#prereq .pq-sum")).to_have_text("50 courses, 160 hours")
+        self.assertEqual(
+            asks(link.get_attribute("href")), {"program": "CS", "course_code": "CS212"}
+        )
+        self.assertEqual(page.locator("#preGraph .is-aside").count(), 49)
+        page.click('#preMode [data-mode="term"]')
+        self.assertEqual(page.locator("#preGraph .is-aside").count(), 49)
+        page.evaluate("location.hash = '#plan'")
+        expect(sums).to_have_text("50 courses, 160 hours")
+        self.assertEqual(self.trouble, [])
+
+    def test_the_programme_chosen_last_is_the_one_shown(self):
+        with live_server_paused(self.server_thread):
+            ProgrammeRequirement.objects.create(
+                program="IS", course_code="IS111", course_name=COURSES[0], programme_term=1,
+                credit_hours=3, type="Mandatory",
+            )  # fmt: skip
+        page = self._open(self.PATH)
+        self._plan(page)
+        held = []
+        page.route("**/report/program-plan/**", lambda route: held.append(route))
+        page.select_option("#planProgram", "IS")
+        # The other panel's file is of the same programme at once.
+        self.assertEqual(asks(page.locator("#preXlsx").get_attribute("href"))["program"], "IS")
+        page.locator('#plan .db-after[aria-busy="true"]').wait_for()
+        page.select_option("#planProgram", "CS")
+        page.locator("#plan .db-after:not([aria-busy])").wait_for()
+        with page.expect_response("**/report/program-plan/**"):
+            held[0].continue_()
+        page.wait_for_timeout(200)
+        sums = page.locator('.db-acts[data-for="plan"] .pq-sum')
+        expect(sums).to_have_text("50 courses, 160 hours")
+        page.select_option("#planProgram", "IS")
+        expect(sums).to_have_text("1 course, 3 hours")
+        self.assertEqual(self.trouble, [])
 
 
 class OneStudentTests(_OfThePlan):

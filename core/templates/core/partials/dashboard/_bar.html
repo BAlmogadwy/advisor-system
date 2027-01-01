@@ -24,3 +24,8 @@
 <div class="db-acts" data-for="highpriority" hidden>
   <a id="hpXlsx" class="btn btn-export" href="#">{% icon "download" 16 %}<span class="db-word">{% if LANGUAGE_CODE == 'ar' %}تصدير XLSX{% else %}Export XLSX{% endif %}</span></a>
 </div>
+<div class="db-acts" data-for="prereq" hidden>
+  <form class="page-find" role="search"><label class="fb-search">{% icon "search" 16 %}<span class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}البحث عن مقرر{% else %}Find a course{% endif %}</span><input id="preCourse" type="search" placeholder="{% if LANGUAGE_CODE == 'ar' %}المقرر{% else %}Course{% endif %}" autocomplete="off" spellcheck="false"></label></form>
+  <a id="preXlsx" class="btn btn-export" href="#">{% icon "download" 16 %}<span class="db-word">{% if LANGUAGE_CODE == 'ar' %}تصدير XLSX{% else %}Export XLSX{% endif %}</span></a>
+</div>
+<div class="db-acts" data-for="plan" hidden><p class="pq-sum" role="status"></p></div>

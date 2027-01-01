@@ -3,13 +3,9 @@ const IS_AR = document.documentElement.lang === 'ar';
     // ── Common / Shared ──
     typeFirst: (name) => IS_AR ? `اكتب ${name} أولًا.` : `Type the ${name.toLowerCase()} first.`,
     pageOf: (page, pages) => IS_AR ? `الصفحة ${page} من ${pages}` : `Page ${page} of ${pages}`,
-    loading: IS_AR ? 'جارٍ التحميل...' : 'Loading...',
     running: IS_AR ? 'جارٍ التنفيذ...' : 'Running...',
-    checking: IS_AR ? 'جارٍ التحقق...' : 'Checking...',
     saving: IS_AR ? 'جارٍ الحفظ...' : 'Saving...',
     run: IS_AR ? 'تشغيل' : 'Run',
-    load: IS_AR ? 'تحميل' : 'Load',
-    check: IS_AR ? 'فحص' : 'Check',
     cancel: IS_AR ? 'إلغاء' : 'Cancel',
     view: IS_AR ? 'عرض' : 'View',
     copy: IS_AR ? 'نسخ' : 'Copy',
@@ -31,42 +27,30 @@ const IS_AR = document.documentElement.lang === 'ar';
     batchLoaded: IS_AR ? 'تم تحميل ملخص الدفعة' : 'Batch summary loaded',
 
     // ── Prerequisites ──
-    noPrereqRows: IS_AR ? 'لم يتم العثور على بيانات المتطلبات.' : 'No prerequisite rows found.',
-    noGraphData: IS_AR ? 'لا توجد بيانات رسم بياني' : 'No graph data',
-    noPrereqMap: IS_AR ? 'لا يتوفر مخطط متطلبات مسبقة' : 'No prerequisite map available',
-    prereqsLoaded: IS_AR ? 'تم تحميل المتطلبات' : 'Prerequisites loaded',
-    pgSameTermWarn: (n) => IS_AR
-      ? `${n} متطلب مسبق معلن في نفس فصل المقرر الذي يحتاجه — لا يمكن تحقيقه كما هو معلن.`
-      : `${n} prerequisite(s) declared in the same term as the course that needs them — not satisfiable as declared.`,
-    pgBackwardWarn: (n) => IS_AR
-      ? `${n} متطلب مسبق معلن في فصل لاحق للمقرر الذي يحتاجه.`
-      : `${n} prerequisite(s) declared in a later term than the course that needs them.`,
 
     // ── Plan Viewer ──
-    loadPlan: IS_AR ? 'تحميل الخطة' : 'Load Plan',
-    noCourseSelected: IS_AR ? 'لم يتم اختيار مقرر.' : 'No course selected.',
-    noPrereqData: IS_AR ? 'لم يتم تحميل بيانات المتطلبات.' : 'No prerequisite data loaded.',
-    noPlanRows: IS_AR ? 'لم يتم العثور على صفوف الخطة.' : 'No plan rows found.',
-    noTermDist: IS_AR ? 'لا يتوفر توزيع للفصول.' : 'No term distribution available.',
-    noTermCards: IS_AR ? 'لا تتوفر بطاقات الفصول.' : 'No term cards available.',
-    termLabel: (term, count, credits) => IS_AR ? `الفصل ${term} (${count} مقرر، ${credits} ساعة)` : `Term ${term} (${count} courses, ${credits} credits)`,
     showPrereqFor: (c) => IS_AR ? `عرض متطلبات ${c}` : `Show prerequisites for ${c}`,
     termHeading: (term) => IS_AR ? `الفصل ${term}` : `Term ${term}`,
+    pqNoTerm: IS_AR ? 'بلا فصل' : 'No term',
+    pqSum: (courses, hours) => IS_AR
+      ? `${pluralAr(courses, { one: 'مقرر واحد', two: 'مقرران', few: '{n} مقررات', many: '{n} مقررًا', other: '{n} مقرر' })}، ${T.hoursText(hours)}`
+      : `${courses} course${courses === 1 ? '' : 's'}, ${T.hoursText(hours)}`,
+    pqHint: IS_AR ? 'اختر مقررًا لترى ما يتطلبه وما يفتحه.' : 'Choose a course to see what it needs and opens.',
+    pqNeeds: IS_AR ? 'يتطلب' : 'Needs',
+    pqNeedsNone: IS_AR ? 'بلا متطلبات سابقة' : 'No prerequisites',
+    pqOpens: IS_AR ? 'ويفتح' : 'Opens',
+    pqChain: (n) => IS_AR
+      ? `أطول سلسلة: ${pluralAr(n, { two: 'فصلان', few: '{n} فصول', many: '{n} فصلًا', other: '{n} فصل' })}`
+      : `Longest chain: ${n} terms`,
+    pqFailed: IS_AR ? 'تعذّر تحميل الخطة.' : 'The plan could not be loaded.',
+    pqLinksFailed: IS_AR ? 'تعذّر تحميل المتطلبات السابقة.' : 'The prerequisites could not be loaded.',
+    preExport: (code) => IS_AR ? `تصدير ${code || 'XLSX'}` : `Export ${code || 'XLSX'}`,
     listSep: IS_AR ? '، ' : ', ',
     /* A word, not a dash: "—" is ambiguous between "no prerequisites" and "not
        known", and those are exactly the two states this column must keep
        apart — so each gets its own word. */
     noPrereqsShort: IS_AR ? 'لا يوجد' : 'None',
     prereqsUnknownShort: IS_AR ? 'غير متاح' : 'Unavailable',
-    prereqColumnFailed: IS_AR ? 'تعذّر تحميل المتطلبات السابقة' : 'Could not load prerequisites',
-    prereqColumnFailedHint: IS_AR
-      ? 'عُرضت الخطة، لكن عمود المتطلبات السابقة غير متاح. افتح تبويب المتطلبات السابقة لمقرر واحد.'
-      : 'The plan loaded, but the Prerequisites column is unavailable. Open the Prerequisites tab for a single course.',
-    planContext: (program, courses, terms, credits) => IS_AR
-      ? `${program} · ${terms} فصل · ${courses} مقرر · ${credits} ساعة`
-      : `${program} · ${terms} terms · ${courses} courses · ${credits} credits`,
-    termSummary: (courses, credits) => IS_AR ? `المقررات: ${courses} | الساعات: ${credits}` : `Courses: ${courses} | Credits: ${credits}`,
-    planLoaded: IS_AR ? 'تم تحميل خطة البرنامج' : 'Program plan loaded',
 
     // ── One student ──
     sdStates: {
@@ -271,13 +255,6 @@ const IS_AR = document.documentElement.lang === 'ar';
     networkRequestFailed: IS_AR ? 'خطأ في الاتصال بالشبكة.' : 'Network request failed.',
     networkRetriesFailed: IS_AR ? 'تعذّر الاتصال بالشبكة بعد عدة محاولات' : 'Network request failed after retries',
     missingRequired: (label, fields) => IS_AR ? `${label}: حقول مطلوبة غير مكتملة (${fields})` : `${label}: missing required fields (${fields})`,
-    unknownTerm: IS_AR ? 'غير معروف' : 'Unknown',
-    loadingPrereqsFor: (c) => IS_AR ? `جارٍ تحميل المتطلبات السابقة للمقرر ${c}...` : `Loading prerequisites for ${c}...`,
-    failedPrereqsFor: (c) => IS_AR ? `تعذّر تحميل المتطلبات السابقة للمقرر ${c}.` : `Failed to load prerequisites for ${c}.`,
-    failedLoadPrereqs: IS_AR ? 'تعذّر تحميل المتطلبات السابقة' : 'Failed to load prerequisites',
-    noPrereqsFor: (c, p) => IS_AR ? `لا توجد متطلبات سابقة للمقرر ${c} في البرنامج ${p}.` : `No prerequisites found for ${c} in program ${p}.`,
-    noPrereqLinks: IS_AR ? 'لا توجد روابط متطلبات سابقة.' : 'No prerequisite links found.',
-    prereqsFor: (c, n) => IS_AR ? `المتطلبات السابقة للمقرر ${c} (عدد الروابط: ${n})` : `Prerequisites for ${c} (${n} link(s))`,
     failedRefreshScrape: IS_AR ? 'تعذّر تحديث حالة الجلب' : 'Failed to refresh scrape status',
     failedStartScrapeTitle: IS_AR ? 'تعذّر بدء الجلب' : 'Failed to start scrape',
     failedStopScrapeTitle: IS_AR ? 'تعذّر إيقاف الجلب' : 'Failed to stop scrape',
@@ -354,6 +331,7 @@ const IS_AR = document.documentElement.lang === 'ar';
     if (name) q('currentModule').textContent = name;
     if (panel?.dataset.fill) main.dataset.fill = panel.dataset.fill; else delete main.dataset.fill;
     document.querySelectorAll('.db-acts').forEach((one) => { one.hidden = one.dataset.for !== target; });
+    panel?.dispatchEvent(new Event('db:open'));
     main.scrollTop = 0;
     if (!panel || target === 'overview') return;
     const starting = document.readyState !== 'complete';
@@ -537,365 +515,275 @@ const IS_AR = document.documentElement.lang === 'ar';
     paginateTable('batchTable', 'batchPager', 25);
   };
 
-  /* ── Normalize prereq data: split comma-separated prerequisites ── */
-  function normalizePrereqs(items) {
-    const out = [];
-    items.forEach(row => {
-      const course = String(row.course_code).trim();
-      String(row.prerequisite_course_code).split(',').map(s => s.trim()).filter(Boolean).forEach(p => {
-        out.push({ course_code: course, prerequisite_course_code: p });
+  // ── The plan of a programme, and what comes before what ───────
+  /* Two panels: `prereq` has the map, `plan` the list, the terms and the map again. */
+  const planField = { prereq: 'preProgram', plan: 'planProgram' };
+  const planCode = (code) => String(code ?? '').toUpperCase().replace(/\s+/g, '');
+  const plans = new Map(); // programme -> the promise of its plan
+
+  /* A plan and its prerequisites, asked for once. Without the second the plan still shows, and says
+     what is missing (`known`); the next time both are asked for again. */
+  function planOf(program) {
+    if (!plans.has(program)) {
+      const of = `program=${encodeURIComponent(program)}`, { year, term } = q('plan').dataset;
+      const late = new Promise((_done, give) => { setTimeout(give, 10000); });
+      const asked = Promise.all([
+        fetchJsonWithRetry(`/report/program-plan/?${of}&year=${year}&term=${term}`).catch(() => ({ data: { error: T.networkErrorReport } })),
+        Promise.race([fetchJsonWithRetry(`/report/prerequisites/?${of}`), late]).catch(() => null),
+      ]).then(([plan, before]) => {
+        if (!plan.res?.ok || !plan.data?.items?.length) throw new Error(preciseError(plan.res, plan.data, T.pqFailed));
+        const read = readPlan(program, plan.data.items, before?.res?.ok ? before.data?.items : null);
+        if (!read.known) plans.delete(program);
+        return read;
       });
+      plans.set(program, asked);
+      asked.catch(() => plans.delete(program));
+    }
+    return plans.get(program);
+  }
+
+  function readPlan(program, rows, before) {
+    const needs = new Map(), opens = new Map();
+    const join = (map, from, to) => { if (!map.get(from)?.includes(to)) map.set(from, [...(map.get(from) || []), to]); };
+    (before || []).forEach((row) => String(row.prerequisite_course_code).split(',').map(planCode).filter(Boolean)
+      .forEach((one) => join(needs, planCode(row.course_code), one)));
+    const courses = rows.map((row) => {
+      const code = planCode(row.course_code), own = needs.get(code) || [];
+      // An elective is the courses named for it. Each needs something else; one alone speaks for it.
+      const named = row.electives || [], shown = named.length ? named : [row];
+      if (named.length === 1) named[0].prerequisites.forEach((one) => join(needs, code, one));
+      return {
+        code, elective: row.elective, term: row.programme_term, hours: Number(row.credit_hours) || 0,
+        slot: named.length ? code : '',
+        codes: shown.map((one) => one.course_code),
+        names: shown.map((one) => courseDisplayName(one.course_name) || one.course_code),
+        needs: shown.map((one) => [...new Set([...own, ...(one.prerequisites || [])])]),
+      };
     });
-    return out;
-  }
-
-  /* ── Prereq graph helpers ── */
-
-  /* still used by the prerequisite TABLE below the graph */
-  function pgEsc(s) {
-    return String(s == null ? '' : s).replace(/[&<>"']/g, c => (
-      { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  }
-
-  /* The graph renderer lives in static/js/prereq-graph.js so the advisor
-     dashboard and the student portal share ONE implementation. This wrapper
-     supplies the dashboard's own i18n strings. */
-  function renderPrereqGraph(items, container, opts) {
-    if (!window.PrereqGraph) return;
-    return window.PrereqGraph.render(items, container, { ...opts, t: { pgSameTermWarn: T.pgSameTermWarn, pgBackwardWarn: T.pgBackwardWarn } });
-  }
-
-  /* Graph state: the last loaded edges + the plan terms behind the band axis.
-     Kept so the layout toggle can redraw without another round trip. */
-  let pgItems = [];
-  let pgPlan = { termOf: {}, nameOf: {}, hoursOf: {} };
-  let pgMode = 'term';
-
-  function pgDrawGraph() {
-    const box = q('preGraph');
-    if (!box || !pgItems.length) return;
-    renderPrereqGraph(pgItems, box, { ...pgPlan, mode: pgMode });
-    [['pgModeTerm', 'term'], ['pgModeDepth', 'depth']].forEach(([id, m]) => {
-      const b = q(id);
-      if (!b) return;
-      b.classList.toggle('is-on', pgMode === m);
-      b.setAttribute('aria-pressed', pgMode === m ? 'true' : 'false');
+    const links = [...needs].flatMap(([to, all]) => all.map((from) => ({ course_code: to, prerequisite_course_code: from })));
+    links.forEach((one) => join(opens, one.prerequisite_course_code, one.course_code));
+    const numbers = [...new Set(courses.map((c) => c.term))].sort((a, b) => (a ?? 99) - (b ?? 99));
+    const terms = numbers.map((term) => {
+      const its = courses.filter((c) => c.term === term);
+      return { name: term ? T.termHeading(term) : T.pqNoTerm, courses: its, hours: its.reduce((sum, c) => sum + c.hours, 0) };
     });
+    return {
+      program, courses, terms, links, needs, opens, known: Boolean(before),
+      of: new Map(courses.map((c) => [c.code, c])),
+      hours: terms.reduce((sum, one) => sum + one.hours, 0),
+    };
+  }
+  /* "CS403 +2": the first of the courses an elective can be, in the room of one code. */
+  const pqLabel = (c) => c.codes[0] + (c.codes.length > 1 ? ` +${c.codes.length - 1}` : '');
+  const pqName = (c) => (c.names.length > 2 ? `${c.names[0]} / …` : c.names.join(' / ')) + (c.slot ? ` (${c.slot})` : '');
+
+  /* The courses that can only follow one another, a term each: the longest such row of the plan. */
+  function longestChain(plan) {
+    const rows = new Map();
+    const row = (code, after) => {
+      if (rows.has(code)) return rows.get(code);
+      if (after.includes(code)) return [];
+      const before = (plan.needs.get(code) || []).filter((one) => !sdNeed(one).hours).map((one) => row(one, [...after, code]));
+      const found = [...before.reduce((best, one) => (one.length > best.length ? one : best), []), code];
+      rows.set(code, found);
+      return found;
+    };
+    return plan.courses.map((c) => row(c.code, [])).reduce((best, one) => (one.length > best.length ? one : best), []);
   }
 
-  [['pgModeTerm', 'term'], ['pgModeDepth', 'depth']].forEach(([id, m]) => {
-    const b = q(id);
-    if (b) b.onclick = () => { pgMode = m; pgDrawGraph(); };
+  /* A map with the line at its foot: what the chosen course needs and opens, and the longest chain. */
+  const phone = window.matchMedia('(max-width: 768px)');
+  const filled = window.matchMedia('(min-width: 1025px) and (min-height: 640px)'); // the pane is as high as the window lets it
+  function prereqMap(id) {
+    const host = q(id), [about, chain] = host.nextElementSibling.children;
+    let plan = null, drawn = null, chosen = '', mode = 'depth', places = null;
+    const label = (code) => (plan.of.has(code) ? pqLabel(plan.of.get(code)) : code);
+    const tell = (one) => {
+      chosen = one?.code || '';
+      if (!one) { about.textContent = T.pqHint; return; }
+      const needs = plan.needs.get(chosen) || [], opens = plan.opens.get(chosen) || [];
+      const words = needs.map((code) => (sdNeed(code).hours ? sdNeed(code).name : label(code))).join(T.listSep);
+      about.innerHTML = safeHtml`<span><b><bdi dir="ltr">${one.label}</bdi></b> <bdi>${one.name}</bdi></span>
+        <span>${needs.length ? safeHtml`${T.pqNeeds} <bdi>${words}</bdi>` : T.pqNeedsNone}</span>
+        ${opens.length ? safeHtml`<span>${T.pqOpens} <bdi>${opens.map(label).join(T.listSep)}</bdi></span>` : ''}`;
+    };
+    const draw = () => {
+      if (!plan) return;
+      const each = (of) => Object.fromEntries(plan.courses.map((c) => [c.code, of(c)]));
+      const held = chosen;
+      drawn = PrereqGraph.render(plan.links, host, {
+        // A phone has the courses of a term under each other, and no room for lines.
+        mode: phone.matches ? 'term' : mode,
+        termOf: each((c) => c.term), nameOf: each(pqName), labelOf: each(pqLabel), hoursOf: each((c) => c.hours),
+        extraNodes: plan.courses.map((c) => c.code), legend: false, onChoose: tell,
+      });
+      const map = host.querySelector('.has-lines'), lines = map?.querySelector('svg');
+      // Ten terms fit a window of 1280.
+      if (map) map.style.minWidth = `${parseFloat(map.style.minWidth) - 14}px`;
+      places = map && {
+        map, lines, top: parseFloat(lines.style.top), tall: parseFloat(lines.style.height),
+        boxes: [...map.querySelectorAll('.pg-node')].map((box) => [box, parseFloat(box.style.top), parseFloat(box.style.height)]),
+      };
+      spread();
+      tell(null);
+      if (held) drawn.choose(held);
+    };
+    /* The rows of the map with lines move apart where the window is higher, and a little together
+       where it then fits. What is wrong in the plan is said under it. */
+    const spread = () => {
+      if (!places || !host.clientHeight) return;
+      const { map, lines, top, tall, boxes } = places, said = host.querySelector('.pg-warn');
+      const room = filled.matches ? (host.clientHeight - 34 - top - (said ? said.offsetHeight + 12 : 0)) / tall : 1;
+      const k = room < .9 ? 1 : Math.min(room, 1.8);
+      map.style.height = `${top + tall * k}px`;
+      lines.style.height = `${tall * k}px`;
+      boxes.forEach(([box, its, high]) => { box.style.top = `${top + (its + high / 2 - top) * k - high / 2}px`; });
+    };
+    new ResizeObserver(spread).observe(host);
+    phone.addEventListener('change', draw);
+    return {
+      show(next) {
+        if (next === plan) return;
+        plan = next;
+        chosen = '';
+        draw();
+        const row = longestChain(plan);
+        chain.hidden = row.length < 2;
+        chain.innerHTML = safeHtml`<span>${T.pqChain(row.length)}</span> ${row.map((code, i) => safeHtml`${i ? uiIcon('chevron-forward', 13) : ''}<b><bdi dir="ltr">${label(code)}</bdi></b>`)}`;
+      },
+      lay(next) { mode = next; draw(); },
+      has: (program, code) => plan?.program === program && plan.of.has(code),
+      find: (text) => drawn?.find(text),
+      choose(code) {
+        drawn.choose(code);
+        // A map that was hidden gets its shape in the next frame, and the course its place.
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          host.querySelector('.is-on')?.scrollIntoView({ block: 'center', inline: 'center' });
+        }));
+      },
+    };
+  }
+  const planMap = { prereq: prereqMap('preGraph'), plan: prereqMap('planMap') };
+
+  /* The list: a term after the other, and what each course needs; "Unavailable" where that is not
+     known, which is not "None". */
+  function drawPlanList(plan) {
+    const first = (c) => c.needs.map((one) => (one.length ? sdNeeds(one) : T.noPrereqsShort)).join(' / ');
+    document.querySelector('#planTable tbody').innerHTML = safeHtml`${plan.terms.map((one) => safeHtml`
+      <tr role="row" class="table-group-row"><th role="rowheader" scope="rowgroup" colspan="4">${one.name} <span class="n">${T.pqSum(one.courses.length, one.hours)}</span></th></tr>
+      ${one.courses.map((c) => safeHtml`<tr role="row">
+        <td role="cell" class="is-main pq-code"><button type="button" data-course="${c.code}" title="${T.showPrereqFor(pqLabel(c))}"><bdi dir="ltr">${c.codes.join(' / ')}</bdi></button>${c.slot ? safeHtml`<small>${T.hpElective(c.slot)}</small>` : ''}</td>
+        <td role="cell" class="is-main pq-name"><bdi>${c.names.join(' / ')}</bdi></td>
+        <td role="cell" class="pq-first${c.needs.some((each) => each.length) ? '' : ' db-no'}${plan.known && !c.needs.some((each) => each.length) ? ' is-none' : ''}" data-label="${T.sdNeedsTitle}">${plan.known ? first(c) : T.prereqsUnknownShort}</td>
+        <td role="cell" class="num pq-hours" data-label="${T.sdHours}">${c.hours}</td>
+      </tr>`)}`)}`;
+    clearTableSort(q('planTable'));
+  }
+  /* The terms beside each other, each under how many of the most hours it has. */
+  function drawPlanTerms(plan) {
+    const host = q('planTerms'), most = Math.max(...plan.terms.map((one) => one.hours), 1);
+    const first = (c) => (c.needs.length === 1 && c.needs[0].length ? safeHtml`<span class="pq-needs"><bdi>${sdNeeds(c.needs[0])}</bdi></span>` : '');
+    Object.entries({
+      n: plan.terms.length,
+      half: Math.ceil(plan.terms.length / 2),
+      rows: 1 + Math.max(...plan.terms.map((one) => one.courses.length)),
+    }).forEach(([name, n]) => host.style.setProperty(`--${name}`, n));
+    host.innerHTML = safeHtml`${plan.terms.map((one) => safeHtml`<section class="pq-term">
+      <div class="pq-h"><h2>${one.name}</h2><span class="num" title="${T.hoursText(one.hours)}">${one.hours}</span>${barOf(one.hours / most)}</div>
+      ${one.courses.map((c) => safeHtml`<button type="button" class="${c.elective ? 'pq-course is-elective' : 'pq-course'}" data-course="${c.code}" title="${c.names.length > 2 ? c.names.join(' / ') : ''}">
+        <span class="pq-top"><b><bdi dir="ltr">${pqLabel(c)}</bdi></b><span title="${T.hoursText(c.hours)}">${c.hours}</span></span><span class="pq-name"><bdi lang="${/[\u0600-\u06ff]/.test(pqName(c)) ? 'ar' : 'en'}">${pqName(c)}</bdi></span>${first(c)}</button>`)}
+    </section>`)}`;
+  }
+
+  /* One of the three views of the plan. ux-controls.js keeps the rest of what a tab is. */
+  function showPlanView(name) {
+    q('planTabs').querySelectorAll('[data-plan-tab]').forEach((tab) => {
+      const on = tab.dataset.planTab === name;
+      tab.classList.toggle('active', on);
+      q(`planView${tab.dataset.planTab}`).hidden = !on;
+    });
+    q('plan').dataset.view = name;
+  }
+  q('planTabs').addEventListener('click', (e) => {
+    const tab = e.target.closest('[data-plan-tab]');
+    if (tab) showPlanView(tab.dataset.planTab);
+  });
+  /* A course of the list or of the terms leads to its place on the map. */
+  q('plan').addEventListener('click', (e) => {
+    const one = e.target.closest('[data-course]');
+    if (!one) return;
+    showPlanView('Map');
+    planMap.plan.choose(one.dataset.course);
+    q('planMap').querySelector('.is-on')?.focus({ preventScroll: true });
   });
 
-  q('loadPre').onclick = async () => {
-    const btn = q('loadPre');
-    showSkeleton('preTable', 3);
-    btn.disabled = true;
-    btn.textContent = T.loading;
-
-    const program = q('preProgram').value, code = q('preCourse').value;
-    let res, data;
-    try {
-      res = await fetch(`/report/prerequisites/?program=${encodeURIComponent(program)}&course_code=${encodeURIComponent(code)}`);
-      data = await res.json();
-      /* programme terms drive the graph's vertical axis; a failure here only
-         costs the term bands, so it must not fail the whole load */
-      try {
-        const planRes = await fetch(`/report/program-plan/?program=${encodeURIComponent(program)}`);
-        const plan = await planRes.json();
-        pgPlan = { termOf: {}, nameOf: {}, hoursOf: {} };
-        if (planRes.ok && Array.isArray(plan.items)) {
-          plan.items.forEach(it => {
-            pgPlan.termOf[it.course_code] = it.programme_term;
-            if (it.course_name) pgPlan.nameOf[it.course_code] = it.course_name;
-            if (it.credit_hours) pgPlan.hoursOf[it.course_code] = it.credit_hours;
-          });
-        }
-      } catch (planErr) {
-        pgPlan = { termOf: {}, nameOf: {}, hoursOf: {} };
+  /* Each panel shows the plan of the programme in its bar, from when it is opened. The other panel
+     is about the same programme. */
+  Object.entries(planField).forEach(([id, fieldId]) => {
+    const panel = q(id), field = q(fieldId);
+    const [note, before, after] = ['.db-note', '.db-before', '.db-after'].map((one) => panel.querySelector(one));
+    const sums = [...panel.querySelectorAll('.pq-sum'), ...document.querySelectorAll(`.db-acts[data-for="${id}"] .pq-sum`)];
+    let shown = '';
+    const show = async () => {
+      const program = field.value;
+      if (!program || program === shown) return;
+      shown = program;
+      [before, after].forEach((one) => one.setAttribute('aria-busy', 'true'));
+      let plan = null, wrong = '';
+      try { plan = await planOf(program); } catch (error) { wrong = error.message; }
+      if (shown !== program) return;
+      [before, after].forEach((one) => one.removeAttribute('aria-busy'));
+      if (!plan?.known) {
+        shown = ''; // the same programme may be asked for again
+        wrong ||= T.pqLinksFailed;
       }
-    } catch (err) {
-      notify.error(T.noPrereqRows, err.message || String(err));
-      btn.disabled = false; btn.textContent = T.load;
-      return;
-    }
+      // The map is nothing without the prerequisites; the plan is.
+      const there = id === 'plan' ? Boolean(plan) : Boolean(plan?.known);
+      note.firstElementChild.textContent = wrong;
+      note.hidden = !wrong;
+      note.dataset.tone = there ? 'warning' : 'critical';
+      before.hidden = true;
+      after.hidden = !there;
+      sums.forEach((one) => { one.textContent = there ? T.pqSum(plan.courses.length, plan.hours) : ''; });
+      if (!there) return;
+      if (id === 'plan') { drawPlanList(plan); drawPlanTerms(plan); }
+      planMap[id].show(plan);
+      if (id === 'prereq') preFind();
+    };
+    panel.addEventListener('db:open', show);
+    note.querySelector('button').addEventListener('click', show);
+    field.addEventListener('change', () => {
+      Object.values(planField).forEach((other) => { q(other).value = field.value; });
+      preLink();
+      show();
+    });
+  });
 
-    const tbody = document.querySelector('#preTable tbody');
-    const preGraph = q('preGraph');
-    if (!tbody || !preGraph) { btn.disabled = false; btn.textContent = T.load; return; }
-
-    if (!res.ok || !Array.isArray(data.items) || data.items.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="3" class="empty-note">${T.noPrereqRows}</td></tr>`;
-      q('preMetrics').classList.add('d-none');
-      const lc = q('preLinkCount'); if (lc) lc.classList.add('d-none');
-      const px = q('preXlsx'); if (px) px.classList.add('d-none');
-      preGraph.innerHTML = `<div class="empty-state"><span class="empty-icon"><span class="i empty-icon-32"><svg viewBox="0 0 24 24"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/></svg></span></span><div class="empty-title">${T.noGraphData}</div><div class="empty-hint">${T.noPrereqMap}</div></div>`;
-      btn.disabled = false; btn.textContent = T.load; return;
-    }
-
-    /* normalize: split comma-separated prerequisites into individual edges */
-    const norm = normalizePrereqs(data.items);
-    const allSet = new Set(norm.flatMap(x => [x.course_code, x.prerequisite_course_code]));
-    q('preMetricProgram').textContent = data.program || '-';
-    q('preMetricCourses').textContent = String(allSet.size);
-    q('preMetricLinks').textContent = String(norm.length);
-    q('preMetrics').classList.remove('d-none');
-    const lc = q('preLinkCount');
-    if (lc) { lc.classList.remove('d-none'); q('preLinkNum').textContent = String(norm.length); }
-
-    /* table — card-rows: one row per individual prerequisite edge */
-    tbody.innerHTML = norm
-      .map(row => `<tr class="cr-row"><td><span class="cr-id">${pgEsc(row.course_code)}</span></td><td class="text-center" style="padding:6px 0"><svg width="20" height="12" viewBox="0 0 20 12" style="vertical-align:middle"><path d="M2 6h16M14 2l4 4-4 4" fill="none" stroke="var(--teal)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" opacity="0.5"/></svg></td><td><span class="font-mono fw-semibold" style="font-size:12px; color:var(--royal)">${pgEsc(row.prerequisite_course_code)}</span></td></tr>`)
-      .join('');
-
-    /* SVG dependency graph */
-    pgItems = norm;
-    pgDrawGraph();
-
-    /* XLSX export link */
-    const preXlsx = q('preXlsx');
-    if (preXlsx) {
-      preXlsx.href = `/export/prerequisites.xlsx?program=${encodeURIComponent(program)}&course_code=${encodeURIComponent(code)}`;
-      preXlsx.classList.remove('d-none');
-    }
-
-    toast(T.prereqsLoaded, true);
-    btn.disabled = false; btn.textContent = T.load;
+  q('preMode').addEventListener('click', (e) => {
+    const one = e.target.closest('[data-mode]');
+    if (!one || one.getAttribute('aria-pressed') === 'true') return;
+    q('preMode').querySelectorAll('[data-mode]').forEach((other) => other.setAttribute('aria-pressed', String(other === one)));
+    planMap.prereq.lay(one.dataset.mode);
+    preFind();
+  });
+  /* The course to find steps out of the others; Enter chooses it. Typed as its code it is also the
+     one the file is about. */
+  const preLink = () => {
+    const code = planCode(q('preCourse').value), program = q('preProgram').value;
+    const one = planMap.prereq.has(program, code) ? code : '';
+    q('preXlsx').href = `/export/prerequisites.xlsx?program=${encodeURIComponent(program)}&course_code=${encodeURIComponent(one)}`;
+    q('preXlsx').querySelector('.db-word').textContent = T.preExport(one);
   };
-
-  async function loadPrereqsForPlanCourse(program, courseCode) {
-    const meta = q('planPrereqMeta');
-    const tbody = document.querySelector('#planPrereqTable tbody');
-    if (!meta || !tbody) return;
-
-    meta.textContent = T.loadingPrereqsFor(courseCode);
-    let res, data;
-    try {
-      res = await fetch(`/report/prerequisites/?program=${encodeURIComponent(program)}&course_code=${encodeURIComponent(courseCode)}`);
-      data = await res.json();
-    } catch (err) {
-      meta.textContent = T.failedPrereqsFor(courseCode);
-      notify.error(T.failedLoadPrereqs, err.message || String(err));
-      return;
-    }
-
-    if (!res.ok || !Array.isArray(data.items) || data.items.length === 0) {
-      meta.textContent = T.noPrereqsFor(courseCode, program);
-      tbody.innerHTML = `<tr><td colspan="2" class="empty-note">${T.noPrereqLinks}</td></tr>`;
-      return;
-    }
-
-    meta.textContent = T.prereqsFor(courseCode, data.items.length);
-    tbody.innerHTML = data.items
-      .map((row) => `<tr><td>${row.course_code}</td><td>${row.prerequisite_course_code}</td></tr>`)
-      .join('');
-  }
-
-  /* Course codes are compared the way report_views.normalize_code does it, so
-     a plan row and a prerequisite row match even when one carries a space. */
-  const planCodeKey = (code) => String(code ?? '').toUpperCase().replace(/\s+/g, '');
-
-  /* The plan panel's four views. `.active` marks the tab; ux-controls.js keeps
-     aria-selected, the roving tabindex and the arrow keys, the same way the
-     instructor-management tabs work. */
-  function selectPlanTab(name) {
-    const tabs = [...document.querySelectorAll('#planTabs [data-plan-tab]')];
-    if (!tabs.some(btn => btn.dataset.planTab === name)) return;
-    tabs.forEach((btn) => {
-      const on = btn.dataset.planTab === name;
-      btn.classList.toggle('active', on);
-      const pane = q(`planView${btn.dataset.planTab}`);
-      if (pane) pane.hidden = !on;
-    });
-  }
-
-  q('loadPlan').onclick = async () => {
-    const btn = q('loadPlan');
-    showSkeleton('planTable', 4);
-    btn.disabled = true;
-    btn.textContent = T.loading;
-
-    const program = q('planProgram').value;
-    let res, data;
-    try {
-      res = await fetch(`/report/program-plan/?program=${encodeURIComponent(program)}`);
-      data = await res.json();
-    } catch (err) {
-      notify.error(T.noPlanRows, err.message || String(err));
-      btn.disabled = false;
-      btn.textContent = T.loadPlan;
-      return;
-    }
-
-    const tbody = document.querySelector('#planTable tbody');
-    const termBars = q('termBars');
-    const termCards = q('termCards');
-    const prereqMeta = q('planPrereqMeta');
-    const prereqTbody = document.querySelector('#planPrereqTable tbody');
-    if (!tbody || !termBars || !termCards || !prereqMeta || !prereqTbody) {
-      btn.disabled = false;
-      btn.textContent = T.loadPlan;
-      return;
-    }
-
-    prereqMeta.textContent = T.noCourseSelected;
-    prereqTbody.innerHTML = `<tr><td colspan="2" class="empty-note">${T.noPrereqData}</td></tr>`;
-
-    if (!res.ok || !Array.isArray(data.items) || data.items.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="4" class="empty-note">${T.noPlanRows}</td></tr>`;
-      termBars.innerHTML = `<div class="empty-note">${T.noTermDist}</div>`;
-      termCards.innerHTML = `<div class="empty-note">${T.noTermCards}</div>`;
-      q('planMetrics').classList.add('d-none');
-      const emptyContext = q('planContext');
-      if (emptyContext) emptyContext.textContent = '';
-      btn.disabled = false;
-      btn.textContent = T.loadPlan;
-      return;
-    }
-
-    const totalCredits = data.items.reduce((acc, row) => acc + (row.credit_hours || 0), 0);
-    q('planMetricProgram').textContent = data.program || '-';
-    q('planMetricCount').textContent = String(data.count ?? data.items.length);
-    q('planMetricCredits').textContent = String(totalCredits);
-    q('planMetrics').classList.remove('d-none');
-
-    /* Every prerequisite link in the program, in ONE request, so the course
-       list can carry them inline instead of making the reader click each
-       course. A failure here must not cost the plan — but it must not be
-       allowed to read as an ANSWER either: an empty map and a program whose
-       courses genuinely have no prerequisites look identical, and printing
-       "None" for a gated course is worse than printing nothing. So the column
-       has three states, and `prereqsKnown` decides between the last two:
-       listed, "None", and "unavailable". */
-    const prereqByCourse = new Map();
-    let prereqsKnown = false;
-    try {
-      /* The plan is already on screen behind this await: a prerequisite
-         endpoint that never answers must not leave the button disabled and
-         the skeleton up for ever. */
-      const preAbort = new AbortController();
-      const preTimer = setTimeout(() => preAbort.abort(), 10000);
-      let preRes;
-      let preData;
-      try {
-        preRes = await fetch(`/report/prerequisites/?program=${encodeURIComponent(program)}`, { signal: preAbort.signal });
-        preData = await preRes.json();
-      } finally {
-        clearTimeout(preTimer);
-      }
-      if (preRes.ok && Array.isArray(preData.items)) {
-        preData.items.forEach((link) => {
-          const key = planCodeKey(link.course_code);
-          const requires = String(link.prerequisite_course_code ?? '').trim();
-          if (!key || !requires) return;
-          if (!prereqByCourse.has(key)) prereqByCourse.set(key, []);
-          prereqByCourse.get(key).push(requires);
-        });
-        prereqsKnown = true;
-      }
-    } catch (err) {
-      /* Left unknown on purpose; the toast below says so. */
-    }
-    if (!prereqsKnown) notify.error(T.prereqColumnFailed, T.prereqColumnFailedHint);
-
-    const termMap = {};
-    const termCredits = {};
-    const termCourses = {};
-    const termRows = {};
-    data.items.forEach((row) => {
-      const term = String(row.programme_term ?? T.unknownTerm);
-      termMap[term] = (termMap[term] || 0) + 1;
-      termCredits[term] = (termCredits[term] || 0) + (Number(row.credit_hours) || 0);
-      if (!termCourses[term]) termCourses[term] = [];
-      termCourses[term].push({
-        code: String(row.course_code),
-        name: String(row.course_name || '').trim(),
-      });
-      if (!termRows[term]) termRows[term] = [];
-      termRows[term].push(row);
-    });
-
-    /* Terms in plan order, with anything unnumbered last. */
-    const orderedTerms = Object.keys(termRows).sort((a, b) => {
-      const an = Number(a);
-      const bn = Number(b);
-      if (Number.isNaN(an) && Number.isNaN(bn)) return a.localeCompare(b);
-      if (Number.isNaN(an)) return 1;
-      if (Number.isNaN(bn)) return -1;
-      return an - bn;
-    });
-
-    /* The term lives in a group subhead rather than being repeated down a
-       column. Sorting any column flattens the groups (shared-ux.js). */
-    const loadedProgram = data.program || '';
-    tbody.innerHTML = orderedTerms
-      .map((term) => {
-        const head = `<tr class="table-group-row"><th scope="colgroup" colspan="4">${esc(T.termLabel(term, termMap[term], termCredits[term]))}</th></tr>`;
-        const body = termRows[term]
-          .map((row) => {
-            const name = String(row.course_name || '').trim();
-            const code = String(row.course_code ?? '');
-            const requires = prereqByCourse.get(planCodeKey(code)) || [];
-            /* The class is an inline ternary of literals and the text is
-               escaped, so this adds no raw HTML sink to
-               tests/fixtures/html_sink_allowlist.json. */
-            const requiresText = requires.length ? requires.join(T.listSep)
-              : (prereqsKnown ? T.noPrereqsShort : T.prereqsUnknownShort);
-            return `<tr><td><button type="button" class="btn btn-link p-0 plan-course-link" data-program="${esc(loadedProgram)}" data-course="${esc(code)}">${esc(code)}</button></td><td>${esc(name || '-')}</td><td><span class="course-prereqs${requires.length ? '' : ' is-none'}">${esc(requiresText)}</span></td><td>${esc(row.credit_hours ?? '-')}</td></tr>`;
-          })
-          .join('');
-        return head + body;
-      })
-      .join('');
-
-    const planContext = q('planContext');
-    if (planContext) planContext.textContent = T.planContext(loadedProgram, data.items.length, orderedTerms.length, totalCredits);
-
-    const max = Math.max(...Object.values(termMap));
-    termBars.innerHTML = Object.entries(termMap)
-      .sort((a, b) => Number(a[0]) - Number(b[0]))
-      .map(([term, count]) => {
-        const pct = Math.round((Number(count) / max) * 100);
-        const credits = termCredits[term] || 0;
-        return `<div class="mb-2"><div class="small mb-1">${T.termLabel(term, count, credits)}</div><div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="${max}" aria-valuenow="${count}"><div class="progress-bar" style="width:${pct}%">${count}</div></div></div>`;
-      })
-      .join('');
-
-    termCards.innerHTML = Object.keys(termCourses)
-      .sort((a, b) => Number(a) - Number(b))
-      .map((term) => {
-        const chips = termCourses[term]
-          .map((course) => {
-            const title = course.name ? `${course.code} - ${course.name}` : T.showPrereqFor(course.code);
-            return `<button type="button" class="pill plan-course-link" data-program="${data.program || ''}" data-course="${course.code}" title="${title}">${course.code}</button>`;
-          })
-          .join('');
-        return `<div class="col-md-4"><div class="term-card"><h4>${T.termHeading(term)}</h4><div class="small text-secondary mb-2">${T.termSummary(termMap[term], termCredits[term])}</div><div>${chips}</div></div></div>`;
-      })
-      .join('');
-
-    document.querySelectorAll('.plan-course-link').forEach((el) => {
-      el.addEventListener('click', async () => {
-        const course = el.getAttribute('data-course') || '';
-        const prog = el.getAttribute('data-program') || program;
-        if (!course || !prog) return;
-        /* The prerequisites live in their own tab now, so bring it forward —
-           otherwise the click would load a table nobody can see. */
-        /* The pane holding this button is about to be hidden, which would drop
-           focus to <body> and send a keyboard user back to the top of the
-           page. Move focus to the tab we are opening instead. */
-        selectPlanTab('Prereq');
-        const prereqTab = q('planTabPrereq');
-        if (prereqTab) prereqTab.focus();
-        await loadPrereqsForPlanCourse(prog, course);
-      });
-    });
-
-    toast(T.planLoaded, true);
-    btn.disabled = false;
-    btn.textContent = T.loadPlan;
-  };
+  const preFind = () => { planMap.prereq.find(q('preCourse').value); preLink(); };
+  q('preCourse').addEventListener('input', preFind);
+  q('preCourse').form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const code = planMap.prereq.find(q('preCourse').value);
+    if (!code) return;
+    planMap.prereq.find('');
+    planMap.prereq.choose(code);
+  });
+  preLink();
 
   // ── One student ───────────────────────────────────────────────
   /* The plan as a map, its courses by state, what to take next, and the course that is chosen.
@@ -2703,12 +2591,7 @@ const IS_AR = document.documentElement.lang === 'ar';
 
   /* Wire up sortable tables (provided by shared-ux.js) */
   wireSortableTable('batchTable');
-  wireSortableTable('preTable');
   wireSortableTable('planTable');
-  document.querySelectorAll('#planTabs [data-plan-tab]').forEach((btn) => {
-    btn.addEventListener('click', () => selectPlanTab(btn.dataset.planTab));
-  });
-  wireSortableTable('planPrereqTable');
   wireSortableTable('dbgTable');
   wireSortableTable('elTable');
   wireSortableTable('exportsTable');

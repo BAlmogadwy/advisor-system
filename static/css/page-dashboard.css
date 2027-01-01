@@ -6,7 +6,8 @@
 
 /* ── one panel at a time ── */
 .panel { display: none; }
-.panel.active { display: block; }
+/* The address names the panel (#plan), and the browser would scroll to it, away from the bar. */
+.panel.active { display: block; scroll-margin-block-start: 50vh; }
 .db-quiet { color: var(--t3); }
 /* Nothing of it, or a number nobody knows. */
 .db-no { color: var(--t4); font-weight: 400; }
@@ -425,6 +426,71 @@ thead .sd-mark::before { display: none !important; }
 @media (max-width: 1300px) { #conflictmatrix { --side-w: 300px; } }
 @media (max-width: 1024px) { .cx-grid { --cell: 28px; } }
 
+/* ── the plan of a programme, and what comes before what ── */
+.page-header-left:has([data-for="plan"]:not([hidden])) { align-items: center; }
+.pq-sum { margin-block: 0; margin-inline: auto 0; color: var(--t2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pq-legend { gap: 4px 6px; font-size: var(--text-xs); }
+.pq-key { display: inline-flex; align-items: center; gap: 7px; }
+.pq-key::before { content: ''; box-sizing: border-box; inline-size: 15px; block-size: 12px; border: 1px dashed var(--t4); border-radius: var(--radius-xs); background: var(--surface); }
+.pq-before { margin-inline-start: 12px; }
+.pq-before > bdi { margin-inline-end: 4px; color: var(--t3); }
+#plan:is([data-view="List"], [data-view="Map"]) .pq-legend { display: none; }
+/* A column for each term, its courses in rows of one height, and over them how much of the most hours
+   it has. */
+.pq-plan { container: pq-plan / inline-size; padding: 14px var(--page-pad) 20px; }
+.pq-terms { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 8px; }
+.pq-term { display: grid; grid-row: span var(--rows); grid-template-rows: subgrid; }
+.pq-h { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 6px; }
+.pq-h > h2 { margin: 0; color: var(--t0); font-size: var(--text-sm); font-weight: 600; }
+.pq-h > .num { color: var(--t2); font-variant-numeric: tabular-nums; }
+.pq-h > .bar-of { flex: 1 1 100%; block-size: 5px; fill: var(--dot-none); }
+.pq-course { display: flex; flex-direction: column; box-sizing: border-box; min-inline-size: 0; min-block-size: 112px; margin: 0; padding: 7px 8px 8px; border: 1px solid var(--line); border-radius: var(--radius-xs); background: var(--card); color: var(--t2); font: inherit; font-size: var(--text-xs); line-height: 1.35; text-align: start; cursor: pointer; }
+.pq-course.is-elective { border-style: dashed; border-color: var(--line-strong); background: var(--surface); }
+.pq-course:hover { border-color: var(--t4); }
+.pq-top { display: flex; align-items: baseline; justify-content: space-between; gap: 4px; }
+.pq-top > b { color: var(--t0); font-size: var(--text-sm); font-weight: 600; white-space: nowrap; }
+.pq-top > span, .pq-needs { color: var(--t3); font-variant-numeric: tabular-nums; }
+.pq-course > .pq-name { margin-block: 2px 6px; hyphens: auto; hyphenate-limit-chars: 10 5 3; overflow-wrap: break-word; text-wrap: balance; }
+.pq-needs { margin-block-start: auto; font-size: var(--text-2xs); }
+@container pq-plan (max-width: 980px) { .pq-terms { grid-template-columns: repeat(var(--half), minmax(0, 1fr)); } .pq-h { padding-block-start: 8px; } }
+@container pq-plan (max-width: 560px) {
+  .pq-terms { display: block; }
+  .pq-term { grid-template: none / repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .pq-term + .pq-term { margin-block-start: 16px; }
+  .pq-h { grid-column: 1 / -1; padding: 0; }
+  .pq-h > h2 { font-size: var(--text-body); }
+  .pq-course { min-block-size: 92px; }
+}
+/* The list, a term after the other. */
+.pq-list { table-layout: fixed; inline-size: 100%; }
+.pq-list .pq-code { inline-size: 22%; }
+.pq-list .pq-first { inline-size: 28%; }
+.pq-list .pq-hours { inline-size: 84px; }
+.pq-list tbody td { color: var(--t2); overflow-wrap: break-word; }
+.pq-list tbody td.pq-name { color: var(--t1); }
+.pq-list tbody td.db-no { color: var(--t4); }
+.pq-list button { padding: 0; border: 0; background: none; color: var(--t0); font: inherit; font-weight: 600; text-align: start; cursor: pointer; }
+.pq-list tr:hover button { color: var(--text-brand); text-decoration: underline; text-underline-offset: 3px; }
+.pq-list small { display: block; color: var(--t3); font-size: var(--text-xs); }
+.pq-list .table-group-row .n { margin-inline-start: 6px; color: var(--t3); font-weight: 400; font-variant-numeric: tabular-nums; }
+/* The map, and the line at its foot. */
+.work-main > .pq-map.pq-map { flex: 1 1 auto; min-block-size: 0; overflow: auto; padding: 0 var(--page-pad) 20px; scrollbar-width: thin; }
+@media (min-width: 1025px) and (min-height: 640px) { main[data-fill="viewport"] .work > .work-main:has(> .pq-map) { overflow: hidden; } }
+/* A code of seven letters, and "After 100 h", have just the room of a narrow box. */
+.pq-map .has-lines .pg-gate { white-space: nowrap; }
+@media (max-width: 1340px) { .pq-map .has-lines .pg-node { padding-inline: 4px 2px; letter-spacing: -.01em; } }
+.pq-map > .has-lines { margin-block-start: 14px; }
+.pq-map > .is-narrow { padding-block-start: 12px; }
+/* The names of the terms stay in sight while the map is scrolled. */
+.pq-map > .pg-map:not(.has-lines, .is-narrow) .pg-band-lbl { position: sticky; inset-block-start: 0; z-index: 1; padding-block: 12px 2px; background: var(--card); }
+.pq-foot.pq-foot { gap: 4px 28px; min-block-size: 60px; box-sizing: border-box; padding-block: 8px; }
+.pq-foot > p { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; margin: 0; color: var(--t2); }
+.pq-foot > .pq-said { flex: 1 1 300px; }
+.pq-said > span { overflow-wrap: break-word; }
+.pq-foot > .pq-chain { gap: 0 6px; }
+.pq-chain > svg { color: var(--t4); }
+.pq-foot b { color: var(--t0); font-weight: 600; }
+
 /* The five columns need the width, so the panel steps below them sooner than elsewhere. */
 @media (max-width: 1180px) {
   .ov-work { grid-template-columns: minmax(0, 1fr); align-content: start; }
@@ -518,6 +584,28 @@ thead .sd-mark::before { display: none !important; }
   .panel > .filter-bar .fb-search > :is(input, select) { min-inline-size: 44px; }
   .panel :is(.db-head, .list-foot, .side-sec) .btn { min-block-size: 44px; }
 
+  /* The plans: the name of the page and the signs in one line, or under it the programme. */
+  .page-header:has([data-for="prereq"]:not([hidden])) { flex-wrap: nowrap; padding-block: 4px; }
+  .page-header-right:has(> [data-for="prereq"]:not([hidden])) { flex: none; flex-wrap: nowrap; gap: 4px; }
+  .db-acts > .page-find > .fb-search:is(:focus-within, :has(> input:not(:placeholder-shown))) { inset-inline-end: calc(var(--page-pad) + 52px); }
+  .page-header:has([data-for="plan"]:not([hidden])) > .page-header-left { display: contents; }
+  .page-header:has([data-for="plan"]:not([hidden])) .page-header-module { flex: 1 1 calc(100% - 60px); }
+  .page-header-chips:has(> [data-for="plan"]:not([hidden])) { flex: 1 1 60%; }
+  .page-header-right:has(> [data-for="plan"]:not([hidden])) { flex: none; }
+  .pq-program.pq-program { flex: 1 1 auto; }
+  .page-header .pq-sum { max-inline-size: 9.5ch; font-size: var(--text-xs); line-height: 1.35; text-align: end; text-wrap: balance; white-space: normal; }
+  .pq-legend.pq-legend { justify-content: flex-start; }
+  .pq-before { margin-inline-start: auto; }
+  .pq-mode { display: none; }
+  .pq-list tbody tr.table-group-row { min-block-size: 0; padding-block: 7px; background: var(--surface); }
+  .pq-list tbody tr.table-group-row > th { block-size: auto; border: 0; }
+  .pq-list button { min-inline-size: 44px; min-block-size: 44px; margin-block: -12px; }
+  /* What is said of the chosen course stays in sight, the chain stands under the map. */
+  .work-main > .pq-map.pq-map { overflow: visible; }
+  .pq-foot.pq-foot { display: contents; }
+  .pq-foot > p.pq-said { order: 1; flex: none; position: sticky; z-index: 1; inset-block-end: 0; min-block-size: 50px; box-sizing: border-box; padding: 8px var(--page-pad); border-block-start: 1px solid var(--line); background: var(--card); }
+  .pq-foot > p.pq-chain { flex: none; padding: 12px var(--page-pad); border-block-start: 1px solid var(--line); }
+
   /* One student: the number, and the two actions as signs. */
   .page-header-right:has(> .db-acts[data-for="student"]:not([hidden])) { flex: 1 1 100%; flex-wrap: nowrap; min-inline-size: 0; }
   .sd-who > input { inline-size: 0; }
@@ -554,8 +642,11 @@ thead .sd-mark::before { display: none !important; }
 /* On paper a panel is as long as what it holds, without the parts one only presses. */
 @media print {
   html, body, .shell, main { block-size: auto !important; overflow: visible !important; }
-  main[data-fill="viewport"] > .content-wrap, .panel.active.app-fill, .panel .work, .panel .work > * { display: block !important; block-size: auto !important; overflow: visible !important; }
-  .sd-ask, .sd-how, .sd-build, .sd-work .tab-line-end, .sd-work .ux-tab:not(.active), .sd-mark, #sdCourse { display: none !important; }
+  main[data-fill="viewport"] > .content-wrap, .panel.active.app-fill, .panel .work, .panel .work > :not([hidden]) { display: block !important; block-size: auto !important; overflow: visible !important; }
+  .sd-ask, .sd-how, .sd-build, .sd-work .tab-line-end, :is(.sd-work, #plan) .ux-tab:not(.active), .sd-mark, #sdCourse, .pq-mode, .pq-said:not(:has(b)) { display: none !important; }
+  /* Whose plan it is stands in the page's bar. */
+  :is(.page-header, .page-header-right):has([data-for="plan"]:not([hidden])) { position: static; display: flex !important; }
+  .pq-map > .has-lines { zoom: .7; }
   .panel .work > .work-side { border: 0; }
   .panel .table-wrap { break-inside: auto !important; }
   .panel a[href]::after { content: none !important; }
