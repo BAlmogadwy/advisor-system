@@ -1,6 +1,9 @@
 /* "Change time" (core/partials/timetable_own_time.html), the dialog the timetable
    workspace and its split view share. Everything else in it is the design
    system's (.ux-dialog, .ux-field, .ux-seg, .chip-toggle). */
+/* Between two facts of one line, on both pages: a gap for the eye; the dot in it is read and copied. */
+.tw-gap { color: transparent; white-space: nowrap; }
+
 .own-time { width: min(480px, calc(100vw - 32px)); }
 .own-time bdi[dir="ltr"] { white-space: nowrap; }
 /* Long days on a narrow screen: a choice takes a second line. */
