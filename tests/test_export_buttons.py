@@ -46,7 +46,9 @@ EXEMPT = {
     # mine instead"), which contains «نسخ» ("copy"). Nothing leaves the screen.
     ("core/templates/core/instructor_management.html", "imRulesLoadTheirs"),
     ("core/templates/core/instructor_management.html", "imRulesSaveMine"),
-    # The same word: it shows when the last backup («نسخة احتياطية») was made.
+    # The same word: they make a backup of the database («نسخ احتياطي»), or say when the last one
+    # was made.
+    ("core/templates/core/db_admin.html", "bNow"),
     ("core/templates/core/db_admin.html", "bSnapshot"),
 }
 
