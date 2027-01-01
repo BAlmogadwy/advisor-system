@@ -376,7 +376,7 @@ for (const [language, at] of LANGUAGES) {
       await h.look(id);
       assert.equal(h.off('.tws-programme-select'), !own);
       assert.equal(h.w.splitTimeRefusal(row), own ? '' : WHY[at]);
-      assert.equal(String(h.w.splitTimeHtml(row, 'x')).includes('id="x"'), own);
+      assert.equal(String(h.w.splitTimeButtonHtml(row, 'x')).includes('id="x"'), own);
       h.w.doRemove(id, 0);
       await h.rest();
       assert.deepEqual(sentTo(h, /\/remove\/$/).map(([url]) => url), own ? [`/ops/tw/placements/${OWN}/remove/`] : []);

@@ -73,7 +73,7 @@ test('split renders all English meetings in continuous three-hour lecture cells'
   const h = harness();
   const context = vm.createContext({ TimetableMeetingPolicy: h.policy, S: { scenarioMeta: {} }, IS_AR: false,
     DAYS: ['SUN', 'MON', 'TUE', 'WED', 'THU'], DAY_LABELS: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu'], esc, safeHtml: loadSharedUtils().safeHtml,
-    placementIssuesFromMap: () => [], courseColor: () => '#eee', courseColorBorder: () => '#bbb', planLensBadgesHtml: () => '',
+    placementIssuesFromMap: () => [], courseHue: () => 1, planLensBadgesHtml: () => '',
     // The scenario's columns are unknown here: the grids' own stand in (splitScenarioColumns).
     boardLectureSlots: () => [], boardLabSlots: () => [], splitViewOnly: () => false,
     placementShortLabel: p => `${p.course_code} ${p.section}`,
@@ -107,7 +107,7 @@ test('English room picker reports no room required without a shortage message an
   vm.runInContext(slice(split, 'async function refreshSelectionBuilderPanels(', 'function renderRpanelSelection('), context);
   await context.refreshSelectionBuilderPanels(body, { id: 1, course_code: 'ENG101', room: 'Old room' }, null);
   assert.match(body.querySelector('#twsRoomCandidates').textContent, /No room required/);
-  assert.match(body.querySelector('#twsRoomCandidates').textContent, /SUN 09:00-12:00/);
+  assert.match(body.querySelector('#twsRoomCandidates').textContent, /Sun 09:00–12:00/);
   assert.match(body.querySelector('#twsRoomCandidates').textContent, /instructor checks still apply/);
   assert.doesNotMatch(body.querySelector('#twsRoomCandidates').textContent, /No rooms found|dedicated/i);
   h.dom.window.close();

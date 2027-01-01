@@ -105,7 +105,7 @@ const card = (h, id) => pane(h).querySelector(`.cell[data-placement-id="${id}"]`
 const free = (h, table, day, start) => pane(h).querySelector(`.${table}-grid .cell:not(.filled)[data-day="${day}"][data-start="${start}"]`);
 const words = cell => [plain(cell.querySelector('.cid').textContent), plain(cell.querySelector('.ctime')?.textContent)].filter(Boolean).join(' ');
 const notes = h => [...pane(h).querySelectorAll('.pane-note')].map(note => plain(note.textContent));
-const placed = h => Number(plain(pane(h).querySelector('.kpi:not(.lens) b').textContent));
+const placed = h => Number(pane(h).querySelector('.pane-count').title.match(/\d+/)[0]);
 const toggleOf = cell => [...cell.children].filter(node => node.matches('.tws-block-toggle'));
 const wrote = async (h, act) => { const before = h.writes.length; await act(); await rest(h); return h.writes.slice(before); };
 const fire = (h, on, type, extra = {}) => { const event = Object.assign(new h.w.MouseEvent(type, { bubbles: true, cancelable: true, ...extra }), extra.data ? { dataTransfer: extra.data } : {}); on.dispatchEvent(event); return event; };
@@ -149,7 +149,7 @@ for (const view of ['section', 'programme']) {
   test(`${view}: the classes of one time stand in one cell, each with its name, and the cell has one block toggle`, async t => {
     const h = await splitView(t, view);
     const kind = cell => ['english', 'lab', 'lect'].find(name => cell.closest(`.${name}-grid`));
-    const shared = [...pane(h).querySelectorAll('.week-slot')];
+    const shared = [...pane(h).querySelectorAll('.week-slot')].filter(cell => cell.querySelectorAll('.cell').length > 1);
     assert.deepEqual(shared.map(cell => [kind(cell), cell.dataset.day, cell.dataset.covers, ...[...cell.querySelectorAll('.cell')].map(words)]), [
       ['lect', 'SUN', '09:00', 'CS112 S1', 'MATH101 S1', 'PHYS103 S1'],
       ['lect', 'TUE', '09:00', 'CS112 S1', 'IS201 S1 08:50–10:05'],
@@ -163,8 +163,8 @@ for (const view of ['section', 'programme']) {
     });
     // The table stays a table: a heading and a cell for each day in every row.
     pane(h).querySelectorAll('.slot-row').forEach(row => assert.equal(row.children.length, 6));
-    // A class alone in its cell keeps the toggle inside it.
-    assert.deepEqual([toggleOf(card(h, 25)).length, card(h, 25).parentElement.className], [1, 'slot-row']);
+    // A class alone in its cell has the toggle beside it too.
+    assert.deepEqual([toggleOf(card(h, 25)).length, toggleOf(card(h, 25).parentElement).length, card(h, 25).parentElement.className], [0, 1, 'week-slot']);
     // The toggle blocks that time, once, and selects no class.
     assert.deepEqual(await wrote(h, () => toggleOf(shared[0])[0].click()), ['scenarios/1/blocked-slots/ SUN 09:00']);
     assert.equal(h.state.selectedPlacementId, null);
@@ -213,7 +213,7 @@ test('a class is dragged out of a shared cell, and the cell is drawn for those t
   assert.deepEqual(await wrote(h, () => drag(h, 20, free(h, 'lect', 'WED', '09:00'))), ['placements/20/move/ WED 09:00 10:15']);
   assert.deepEqual([...card(h, 10).parentElement.querySelectorAll('.cell')].map(idOf), [10, 21]);
   assert.deepEqual(await wrote(h, () => drag(h, 21, free(h, 'lect', 'THU', '09:00'))), ['placements/21/move/ THU 09:00 10:15']);
-  assert.deepEqual([card(h, 10).parentElement.className, toggleOf(card(h, 10)).length], ['slot-row', 1], 'the last one stands alone again');
+  assert.deepEqual([card(h, 10).parentElement.querySelectorAll('.cell').length, toggleOf(card(h, 10).parentElement).length], [1, 1], 'the last one stands alone again');
   assert.deepEqual(await wrote(h, () => drag(h, 22, free(h, 'lab', 'WED', '09:00'))), ['placements/22/move/ WED 09:00 10:40']);
 });
 

@@ -30275,25 +30275,6 @@ var TimetableCyGraphBundle = (() => {
   cytoscape.stylesheet = cytoscape.Stylesheet = _Stylesheet;
 
   // static/js/vendor/timetable-cytoscape-entry.js
-  var NODE_COLORS = {
-    TTScenario: "#eef2ff",
-    TTProgram: "#18a38a",
-    TTPlanTerm: "#efb94a",
-    TTBoard: "#7b61ff",
-    TTGroup: "#18a38a",
-    TTCourse: "#2672d9",
-    TTSection: "#ef6262",
-    TTStudent: "#0a8e6e",
-    TTSlot: "#d0901f",
-    TTRoom: "#7aa6c2",
-    TTInstructor: "#d66fd0"
-  };
-  var EDGE_COLORS = {
-    critical: "#ef6262",
-    warning: "#efb94a",
-    active: "#0a8e6e",
-    neutral: "#7f8dff"
-  };
   var EDGE_LABELS = {
     HAS_PROGRAM: "HAS_PROGRAM",
     HAS_PLAN_TERM: "HAS_TERM",
@@ -30308,66 +30289,56 @@ var TimetableCyGraphBundle = (() => {
     OF_COURSE: "OF_COURSE",
     CLASHES_WITH: "CLASHES_WITH"
   };
-  var NODE_SIZES = {
-    TTScenario: 68,
-    TTProgram: 58,
-    TTPlanTerm: 52,
-    TTBoard: 54,
-    TTGroup: 50,
-    TTCourse: 46,
-    TTSection: 44,
-    TTStudent: 24,
-    TTSlot: 42,
-    TTRoom: 38,
-    TTInstructor: 38
-  };
-  var NODE_FONT_SIZES = {
-    TTScenario: 12,
-    TTProgram: 12,
-    TTPlanTerm: 11,
-    TTBoard: 12,
-    TTGroup: 11,
-    TTCourse: 10,
-    TTSection: 10,
-    TTStudent: 8
-  };
-  function truncate(value, length) {
-    const text = String(value || "").trim();
-    return text.length > length ? `${text.slice(0, length - 3)}...` : text;
+  var STUDENT_DOT = 14;
+  var LONGEST_LINE = 150;
+  var LARGEST_FIT = 1.25;
+  function look(container2) {
+    const page = getComputedStyle(container2);
+    const token = (name) => page.getPropertyValue(name).trim();
+    const kind = (type) => {
+      const probe = container2.ownerDocument.createElement("i");
+      probe.dataset.type = type;
+      probe.hidden = true;
+      container2.append(probe);
+      const style3 = getComputedStyle(probe);
+      const colours = { hue: style3.getPropertyValue("--tg-hue").trim(), tint: style3.getPropertyValue("--tg-tint").trim() };
+      probe.remove();
+      return colours;
+    };
+    return { token, kind, family: page.fontFamily, size: parseFloat(page.fontSize) || 13 };
   }
-  function nodeLabel(node) {
-    if (node.type === "TTScenario") return "Scenario";
-    return truncate(node.label || node.id, node.type === "TTStudent" ? 12 : 16);
+  function measured(text, { family, size: size3 }) {
+    const pen = document.createElement("canvas").getContext("2d");
+    pen.font = `500 ${size3}px ${family}`;
+    const wide = (line) => pen.measureText(line).width;
+    const lines = [];
+    String(text || "").trim().split(/\s+/).forEach((word) => {
+      const last2 = lines.length - 1;
+      if (last2 >= 0 && wide(`${lines[last2]} ${word}`) <= LONGEST_LINE) lines[last2] += ` ${word}`;
+      else lines.push(word);
+    });
+    return {
+      label: lines.join("\n"),
+      width: Math.ceil(Math.max(...lines.map(wide))) + 20,
+      height: Math.ceil(lines.length * size3 * 1.4) + 10
+    };
   }
-  function edgeLabel(edge) {
-    return EDGE_LABELS[edge.type] || edge.type || "";
-  }
-  function nodeSize(node) {
-    const base = NODE_SIZES[node.type] || Math.max(28, Number(node.size || 10) * 2.4);
-    return Math.max(20, Math.min(76, base));
-  }
-  function nodeFontSize(node) {
-    return NODE_FONT_SIZES[node.type] || 10;
-  }
-  function toElements(data4) {
+  function toElements(data4, inks) {
     const nodes3 = (data4.nodes || []).map((node) => {
       const classes2 = [];
       if (node.expandable) classes2.push("is-expandable");
       if (node.expanded) classes2.push("is-expanded");
       if (node.selected) classes2.push("is-selected");
-      if (node.type === "TTStudent") classes2.push("is-student");
+      const student = node.type === "TTStudent";
+      if (student) classes2.push("is-student");
+      const name = node.type === "TTScenario" && data4.root ? data4.root : node.label || node.id;
       return {
         group: "nodes",
         data: {
           id: String(node.id),
-          label: nodeLabel(node),
           type: node.type || "Node",
           raw: node,
-          color: NODE_COLORS[node.type] || "#748094",
-          borderColor: node.expandable ? "#2dd4bf" : "rgba(255,255,255,0.55)",
-          size: nodeSize(node),
-          fontSize: nodeFontSize(node),
-          labelMaxWidth: node.type === "TTStudent" ? 54 : 76
+          ...student ? { label: "", width: STUDENT_DOT, height: STUDENT_DOT } : measured(name, inks)
         },
         classes: classes2.join(" "),
         grabbable: true
@@ -30384,141 +30355,84 @@ var TimetableCyGraphBundle = (() => {
           id: String(edge.id),
           source: String(edge.source),
           target: String(edge.target),
-          label: edgeLabel(edge),
+          label: EDGE_LABELS[edge.type] || edge.type || "",
           type: edge.type || "RELATES_TO",
-          raw: edge,
-          color: EDGE_COLORS[edge.tone] || EDGE_COLORS.neutral,
-          width: edge.type === "CLASHES_WITH" ? 3.6 : edge.tone === "active" ? 2.4 : 1.7
+          raw: edge
         },
         classes: classes2.join(" ")
       };
     });
     return [...nodes3, ...edges3];
   }
-  function styleSheet() {
+  function styleSheet(types, { token, kind, family, size: size3 }) {
+    const line = (selector, colour, style3 = {}) => ({
+      selector,
+      style: { "line-color": token(colour), "target-arrow-color": token(colour), ...style3 }
+    });
     return [
       {
         selector: "node",
         style: {
-          width: "data(size)",
-          height: "data(size)",
-          "background-color": "data(color)",
-          "background-opacity": 0.98,
-          "background-blacken": -0.04,
-          "border-width": 4,
-          "border-color": "#0b1220",
+          shape: "round-rectangle",
+          "corner-radius": 6,
+          width: "data(width)",
+          height: "data(height)",
+          "border-width": 1,
           label: "data(label)",
-          color: "#f8fafc",
-          "font-family": 'Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
-          "font-size": "data(fontSize)",
-          "font-weight": 800,
+          color: token("--ink"),
+          "font-family": family,
+          "font-size": size3,
+          "font-weight": 500,
+          "line-height": 1.4,
           "text-valign": "center",
           "text-halign": "center",
           "text-wrap": "wrap",
-          "text-max-width": "data(labelMaxWidth)",
-          "text-outline-color": "#07111f",
-          "text-outline-opacity": 0.82,
-          "text-outline-width": 3,
+          "text-max-width": 400,
           "overlay-opacity": 0,
-          "shadow-blur": 16,
-          "shadow-color": "#020617",
-          "shadow-opacity": 0.45,
-          "transition-property": "border-color, border-width, opacity, shadow-opacity",
+          "underlay-color": token("--teal"),
+          "underlay-opacity": 0,
+          "transition-property": "border-width, opacity, underlay-opacity",
           "transition-duration": "120ms"
         }
       },
-      {
-        selector: "node.is-student",
-        style: {
-          "text-opacity": 0,
-          "border-width": 2,
-          "min-zoomed-font-size": 8
-        }
-      },
-      {
-        selector: "node.is-expandable",
-        style: {
-          "border-width": 5,
-          "border-color": "#2dd4bf",
-          "shadow-color": "#2dd4bf",
-          "shadow-opacity": 0.22
-        }
-      },
-      {
-        selector: "node.is-expanded",
-        style: {
-          "border-color": "#fbbf24",
-          "shadow-color": "#fbbf24",
-          "shadow-opacity": 0.25
-        }
-      },
-      {
-        selector: "node.is-selected",
-        style: {
-          "border-width": 6,
-          "border-color": "#ffffff",
-          "shadow-blur": 22,
-          "shadow-color": "#2dd4bf",
-          "shadow-opacity": 0.42
-        }
-      },
-      {
-        selector: "node.is-search-result",
-        style: {
-          "border-width": 7,
-          "border-color": "#fbbf24",
-          "shadow-blur": 28,
-          "shadow-color": "#fbbf24",
-          "shadow-opacity": 0.48
-        }
-      },
+      ...types.map((type) => {
+        const { hue, tint } = kind(type);
+        return { selector: `node[type = "${type}"]`, style: { "background-color": tint, "border-color": hue } };
+      }),
+      { selector: "node.is-student", style: { shape: "ellipse", "border-width": 1.5 } },
+      /* Something more hangs under it. */
+      { selector: "node.is-expandable", style: { "border-width": 2.5 } },
+      { selector: "node.is-expanded", style: { "border-width": 1 } },
+      { selector: "node.is-selected", style: { "underlay-opacity": 0.28, "underlay-padding": 4 } },
+      { selector: "node.is-search-result", style: { "underlay-opacity": 0.45, "underlay-padding": 6 } },
       {
         selector: "edge",
         style: {
-          width: "data(width)",
-          "line-color": "data(color)",
-          "target-arrow-color": "data(color)",
+          width: 1.25,
           "target-arrow-shape": "triangle",
-          "arrow-scale": 0.72,
-          "curve-style": "unbundled-bezier",
-          "control-point-distance": 34,
-          "control-point-weight": 0.5,
-          opacity: 0.78,
+          "arrow-scale": 0.7,
+          "curve-style": "bezier",
+          "overlay-opacity": 0,
           label: "data(label)",
-          color: "#dbeafe",
-          "font-size": 8,
-          "font-weight": 800,
+          color: token("--t2"),
+          "font-family": family,
+          "font-size": 10,
+          "text-opacity": 0,
           "text-rotation": "autorotate",
-          "text-background-color": "#08111f",
-          "text-background-opacity": 0.86,
-          "text-background-padding": 4,
-          "text-border-color": "data(color)",
-          "text-border-width": 1,
-          "text-border-opacity": 0.18,
-          "text-outline-color": "#07111f",
-          "text-outline-width": 2
+          "text-background-color": token("--card"),
+          "text-background-opacity": 0,
+          "text-background-padding": 2
         }
       },
-      {
-        selector: "edge.is-clash",
-        style: {
-          "line-style": "dashed",
-          opacity: 0.92
-        }
-      },
-      {
-        selector: ".is-neighbour",
-        style: {
-          opacity: 1
-        }
-      },
-      {
-        selector: ".is-faded",
-        style: {
-          opacity: 0.18,
-          "text-opacity": 0.12
-        }
-      }
+      line("edge", "--line-strong"),
+      line("edge.tone-active", "--teal"),
+      line("edge.tone-warning", "--dot-warning"),
+      line("edge.tone-critical", "--clash"),
+      { selector: "edge.is-clash", style: { width: 2, "line-style": "dashed" } },
+      { selector: "edge.is-selected", style: { width: 3 } },
+      /* What a line means is written on it once it, or one of its ends, is chosen. */
+      { selector: "edge.is-neighbour", style: { "text-opacity": 1, "text-background-opacity": 1 } },
+      { selector: ".is-faded", style: { opacity: 0.22 } }
     ];
   }
   function planLayout(cy) {
@@ -30569,11 +30483,12 @@ var TimetableCyGraphBundle = (() => {
     render(data4) {
       this.destroy();
       this.mode = data4.mode || "plan";
-      const elements = toElements(data4);
+      const elements = toElements(data4, look(this.container));
+      const types = [...new Set(elements.filter((one3) => one3.group === "nodes").map((one3) => one3.data.type))];
       this.cy = cytoscape({
         container: this.container,
         elements,
-        style: styleSheet(),
+        style: styleSheet(types, look(this.container)),
         minZoom: 0.08,
         maxZoom: 4,
         wheelSensitivity: 0.18,
@@ -30582,6 +30497,8 @@ var TimetableCyGraphBundle = (() => {
         autounselectify: true
       });
       this.bindEvents();
+      this.theme = new MutationObserver(() => this.cy?.style(styleSheet(types, look(this.container))));
+      this.theme.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
       this.runLayout(this.mode);
     }
     bindEvents() {
@@ -30607,12 +30524,7 @@ var TimetableCyGraphBundle = (() => {
       const done = () => {
         if (fired || !this.cy) return;
         fired = true;
-        if (this.cy.nodes().length <= 1) {
-          this.cy.zoom(1.25);
-          this.cy.center(this.cy.nodes());
-        } else {
-          this.cy.fit(this.cy.elements(), 56);
-        }
+        this.fitTo(this.cy.elements(), 56);
         this.callbacks.onReady?.({
           nodes: this.cy.nodes().length,
           edges: this.cy.edges().length
@@ -30624,15 +30536,22 @@ var TimetableCyGraphBundle = (() => {
       window.setTimeout(done, 300);
     }
     focus(element3) {
-      this.clearFocus(false);
+      this.clearFocus();
       const neighbourhood = element3.isNode() ? element3.closedNeighborhood() : element3.connectedNodes().union(element3);
       neighbourhood.addClass("is-neighbour");
       this.cy.elements().not(neighbourhood).addClass("is-faded");
       element3.addClass("is-selected");
     }
+    /* As large as the stage has room for, but never larger than the page's own letters need. */
+    fitTo(elements, padding) {
+      this.cy.fit(elements, padding);
+      if (this.cy.zoom() <= LARGEST_FIT) return;
+      this.cy.zoom(LARGEST_FIT);
+      this.cy.center(elements);
+    }
     fit() {
       if (!this.cy || !this.cy.elements().length) return false;
-      this.cy.fit(this.cy.elements(), 56);
+      this.fitTo(this.cy.elements(), 56);
       return true;
     }
     zoomBy(factor) {
@@ -30657,10 +30576,9 @@ var TimetableCyGraphBundle = (() => {
       if (!this.cy || !nodeId) return null;
       const node = this.cy.getElementById(String(nodeId));
       if (!node || !node.length) return null;
-      this.clearFocus();
       this.focus(node);
       if (markSearch) node.addClass("is-search-result");
-      this.cy.fit(node.closedNeighborhood(), 88);
+      this.fitTo(node.closedNeighborhood(), 88);
       this.cy.center(node);
       return node.data("raw") || null;
     }
@@ -30695,12 +30613,11 @@ var TimetableCyGraphBundle = (() => {
       const raw = this.focusNode(node.id(), true);
       return { match: raw, count: matches33.length };
     }
-    clearFocus(clearSelected = true) {
-      if (!this.cy) return;
-      this.cy.elements().removeClass("is-faded is-neighbour");
-      if (clearSelected) this.cy.elements().removeClass("is-selected is-search-result");
+    clearFocus() {
+      this.cy?.elements().removeClass("is-faded is-neighbour is-selected is-search-result");
     }
     destroy() {
+      this.theme?.disconnect();
       if (this.cy) {
         this.cy.destroy();
         this.cy = null;

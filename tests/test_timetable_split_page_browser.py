@@ -5,7 +5,8 @@ answers the page in place of the server).
 In the wide font, in both languages and themes, on three widths of the window, and in Arabic
 in the page's own letters, too: no text over another, no code or time in two pieces, no time
 range the wrong way round, no text cut off, but on the small cards, and no field or button
-beyond the box that holds it. The repair panel has its own test
+beyond the box that holds it. On every screen the words are dark enough to read, and a window
+too narrow for two boards leads to the workspace. The repair panel has its own test
 (test_timetable_split_repair_browser.py).
 """
 
@@ -21,6 +22,7 @@ import pytest
 from django.contrib.staticfiles.testing import StaticLiveServerTestCase
 
 from tests.info_sign_support import ask_the_sign
+from tests.test_design_contrast_browser import MEASURE
 from tests.test_exam_rosters_browser import WIDE_FONT
 from tests.timetable_workspace_browser_support import WorkspaceBrowserMixin
 
@@ -57,7 +59,7 @@ PRETEND = (
   const press = selector => document.querySelector(selector).click();
   // What only one tab draws.
   const OWN = { issues: '.tws-fix-card', students: '.tws-blocker-course', capacity: '.tws-cap-row', selection: '.tws-sel-field',
-    demand: '#twsBpanelBody tfoot', resources: '#twsBpanelBody .section-head' };
+    demand: '#twsBpanelBody .tws-need', resources: '#twsBpanelBody .section-head' };
   Object.assign(window, {
     press,
     // At rest: twice without a question to the server.
@@ -71,8 +73,7 @@ PRETEND = (
       RP.builder.activeAction = RP.builder.resolver = null;
       // As with Esc, which also ends the question a window asks.
       document.querySelectorAll('dialog[open]').forEach(one => { one.dispatchEvent(new Event('cancel', { cancelable: true })); one.close(); });
-      document.querySelectorAll('details[open]:is(.tws-presets, .tws-shortcuts)').forEach(one => { one.open = false; });
-      if (!document.getElementById('twsLayoutDropdown').hidden) press('#twsLayoutTrigger');
+      document.querySelectorAll('.tws-line details[open]').forEach(one => { one.open = false; });
       toggleRpanel(false); toggleSidebar(false); toggleBpanel(false);
       await rested();
     },
@@ -147,10 +148,9 @@ SCREENS = {
     "a copy": "press('#twsCopyScenario')",
     "safe moves": "autoFixOneBoard()",
     "clean rooms": "bulkAssignCleanRooms()",
-    "layouts": "press('#twsLayoutTrigger')",
     "a course": "openSplitCourseEditor()",
     "weekly meetings": "openSplitCourseEditor(MADE_UP.keyOf('STAT103'))",
-    "presets": "press('.tws-presets > summary')",
+    "view": "press('#twsViewMenu > summary')",
     "keys": "press('.tws-shortcuts > summary')",
 }
 
@@ -158,19 +158,19 @@ SCREENS = {
 #: (tests/test_timetable_classic_results_browser.py asks this of the classic page's windows, and
 #: tests/test_timetable_meeting_pattern_browser.py of its Add course / section window.)
 FAULTS = r"""name => {
-  const arabic = document.documentElement.lang === 'ar', modal = document.getElementById('twsModal');
+  const modal = document.getElementById('twsModal');
   const root = document.querySelector('dialog[open], .dlg-backdrop.open') || (modal?.classList.contains('open') && modal)
-    || document.querySelector('.tws-drawer.open, #twsLayoutDropdown:not([hidden]), details[open]:is(.tws-presets, .tws-shortcuts) > :not(summary)') || document.body;
-  // What ends in dots where the window is narrow: the lab periods (in Arabic only while they are
-  // folded), and on a small card the codes of the class and of its programmes, which their
-  // tooltips have in full. The longest of these, "UNKNOWN", does so in a wide window, too.
+    || document.querySelector('.tws-drawer.open, .tws-line details[open] > .fb-panel') || document.querySelector('main') || document.body;
+  // What ends in dots where the window is narrow: on a small card the codes of
+  // the class and of its programmes, which their tooltips have in full. The longest of these,
+  // "UNKNOWN", does so in a wide window, too.
   const mayBeCut = (text, owner) => {
-    const periods = owner.closest('.lab-block .note');
-    if (periods) return innerWidth < 1900 && (!arabic || periods.closest('.collapsed'));
     return (innerWidth < 1900 || text.includes('UNKNOWN')) && !/[\u0621-\u064a]/.test(text) && owner.closest('.block-grid .cell > :is(.cid, .plan-badges)');
   };
   const bad = [], lines = [], range = document.createRange(), say = text => `"${text.trim().replace(/\s+/g, ' ').slice(0, 40)}"`;
   const ends = ({ left, right, top, bottom }) => ({ left, right, top, bottom });
+  // What stays in front of what scrolls by behind it, and hides it: the names of the days, a group's labs.
+  const front = owner => { for (let a = owner; a && a !== root; a = a.parentElement) if (/sticky|fixed/.test(getComputedStyle(a).position)) return a; return null; };
   // In two pieces, which only a small card may do that is narrower than the whole.
   const broken = (rects, owner) => {
     if (new Set(rects.map(at => Math.round(at.top))).size < 2) return false;
@@ -180,7 +180,7 @@ FAULTS = r"""name => {
   const texts = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   while (texts.nextNode()) {
     const node = texts.currentNode, owner = node.parentElement;
-    if (!node.data.trim() || owner.closest('select, textarea, script, style, .visually-hidden') || getComputedStyle(owner).visibility !== 'visible') continue;
+    if (!node.data.trim() || owner.closest('select, textarea, script, style, .visually-hidden') || !owner.checkVisibility({ visibilityProperty: true })) continue;
     range.selectNodeContents(node);
     for (const at of range.getClientRects()) {
       if (at.width < 2 || at.height < 2) continue;
@@ -198,7 +198,7 @@ FAULTS = r"""name => {
         if (css.position === 'fixed') break;
       }
       if (cut && !mayBeCut(node.data, owner)) bad.push(`${say(node.data)} is cut`);
-      if (whole.right - whole.left > 1 && whole.bottom - whole.top > 2) lines.push({ text: node.data, owner, scroller, whole, inView, tall: at.height });
+      if (whole.right - whole.left > 1 && whole.bottom - whole.top > 2) lines.push({ text: node.data, owner, front: front(owner), scroller, whole, inView, tall: at.height });
     }
     // A code or a time that is set apart in a plain text; those in a <bdi> come below.
     for (const { 0: code, index } of node.data.matchAll(/(?<=\u2066)[^\u2066\u2069]{2,15}(?=\u2069)/g)) {
@@ -215,6 +215,7 @@ FAULTS = r"""name => {
   if (!lines.length || SEEN.has(said)) bad.push(`it looks like "${SEEN.get(said)}"`);
   lines.sort((a, b) => a.whole.top - b.whole.top).forEach((one, i) => {
     for (const two of lines.slice(i + 1)) {
+      if (one.front !== two.front) continue;
       const [a, b] = one.scroller === two.scroller ? [one.whole, two.whole] : [one.inView, two.inView];
       const across = Math.min(a.right, b.right) - Math.max(a.left, b.left), down = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
       if (one.owner !== two.owner && across > 1.5 && down > .25 * Math.min(one.tall, two.tall)) bad.push(`${say(one.text)} over ${say(two.text)}`);
@@ -245,6 +246,33 @@ FAULTS = r"""name => {
   if ([...root.querySelectorAll('input[type="checkbox"], input[type="radio"]')].some(box => box.offsetWidth > box.offsetHeight + 4)) bad.push('a wide box to tick');
   SEEN.set(said, name);
   return [...new Set(bad)];
+}"""
+
+#: Words too pale for what is behind them; what cannot be worked with is not written on.
+PALE = (
+    "() => {"
+    + MEASURE
+    + r"""
+  const pale = new Set();
+  for (const el of document.querySelectorAll('main *, .page-header *, #twsModal.open *, .tws-drawer.open *, dialog[open] *')) {
+    if (!ownText(el) || !shown(el) || el.closest('.visually-hidden, svg, option, :disabled, [aria-disabled="true"]')) continue;
+    const found = contrastOf(el);
+    if (found === null || found < 4.5) pale.add(`${label(el)}: ${found}:1`);
+  }
+  return [...pale];
+}"""
+)
+
+#: The message of a narrow window: whole, in the middle, and nothing beside the page.
+NARROW = r"""() => {
+  const box = document.querySelector('.tws-narrow'), room = document.querySelector('main').getBoundingClientRect();
+  const bad = [...box.children].filter(one => {
+    const at = one.getBoundingClientRect();
+    return at.left < room.left || at.right > room.right || Math.abs((at.left + at.right - room.left - room.right) / 2) > 1;
+  }).map(one => `${one.textContent.trim()} is not in the middle`);
+  if (document.documentElement.scrollWidth > innerWidth) bad.push('the page scrolls sideways');
+  if ([...document.querySelectorAll('.tws-body, .tws-line, .tws-bpanel')].some(one => one.checkVisibility())) bad.push('the boards are drawn');
+  return bad;
 }"""
 
 #: Arabic words whose font comes after the generic one, which draws Arabic, too (on Windows
@@ -309,3 +337,29 @@ class SplitPageBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase):
     def test_arabic_words_are_in_naskh(self) -> None:
         page, _errors = self._open("ar", "light", "")
         self.assertEqual(dict(self._found(page, NOT_NASKH)), {})
+
+    def test_every_word_can_be_read(self) -> None:
+        pale: dict[str, list[str]] = {}
+        for theme in ("light", "dark"):
+            page, _errors = self._open("en", theme, "")
+            pale |= {f"{name}, {theme}": found for name, found in self._found(page, PALE)}
+            page.context.close()
+        self.assertEqual(pale, {})
+
+    def test_a_window_too_narrow_for_two_boards_leads_to_the_workspace(self) -> None:
+        for language in ("en", "ar"):
+            page, errors = self._open(language, "light", WIDE_FONT)
+            one = page.locator("#twsNarrowOne")
+            page.set_viewport_size({"width": 1101, "height": 900})
+            self.assertFalse(one.is_visible(), "two boards still fit")
+            for width in (1100, 820, 390, 320):
+                page.set_viewport_size({"width": width, "height": 800})
+                self.assertEqual(page.evaluate(NARROW), [], f"{language}, {width} wide")
+                self.assertTrue(one.is_visible())
+            self.assertEqual(
+                one.get_attribute("href"),
+                "/timetable-workspace/?scenario=1&board=2",
+                "the same board",
+            )
+            self.assertEqual(errors, [])
+            page.context.close()

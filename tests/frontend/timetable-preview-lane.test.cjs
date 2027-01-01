@@ -272,7 +272,7 @@ for (const pauseAt of ['preview', 'choice']) {
   });
 }
 
-for (const navigation of ['scenario', 'board', 'hide pane']) {
+for (const navigation of ['scenario', 'board', 'emptied place']) {
   test(`a section preview loses its placement targets after changing the ${navigation}`, async t => {
     const late = deferred();
     const h = await splitHarness(t, url => url.includes('/planned-slot-candidates/') ? late.promise : secondScenario(url));
@@ -284,7 +284,7 @@ for (const navigation of ['scenario', 'board', 'hide pane']) {
     } else if (navigation === 'board') {
       await h.w.setPaneBoard(0, 22);
     } else {
-      await h.w.togglePaneOff(0);
+      await h.w.setPaneBoard(0, null);
     }
     late.resolve({ candidates: [{ kind: 'lect', day: 'MON', start: '09:00', end: '10:15' }] });
     await settle();

@@ -1,401 +1,247 @@
 {% extends "core/base.html" %}
-{% load i18n static %}
+{% load i18n static icons %}
 {% get_current_language as LANGUAGE_CODE %}
 
 {% block title %}{% if LANGUAGE_CODE == 'ar' %}مقارنة مقسّمة · محطة بناء الجدول{% else %}Split Compare · Timetable Workspace{% endif %}{% endblock %}
 
-{% block main_padding %}p-0{% endblock %}
-
 {% block extra_css %}
-<link href="{% static 'css/timetable-workspace-split.css' %}?v=27" rel="stylesheet">
+<link href="{% static 'css/timetable-workspace-split.css' %}?v=28" rel="stylesheet">
 <link href="{% static 'css/timetable-meeting-policy.css' %}?v=5" rel="stylesheet">
 <link href="{% static 'css/timetable-own-time.css' %}?v=2" rel="stylesheet">
 <link href="{% static 'css/timetable-electives.css' %}?v=3" rel="stylesheet">
 {% endblock %}
 
-{% block page_heading %}{% endblock %}
-{% block page_header_right %}{% endblock %}
+{% block main_padding %}p-0{% endblock %}
+{% block content_width %}full{% endblock %}
+{% block content_fill %} data-fill="viewport"{% endblock %}
 
-{% block body %}
-<script>document.body.classList.add('tws-root');</script>
-<div class="d-flex shell">
-  <main id="main-content" class="flex-grow-1 p-0" role="main">
-    <div class="content-wrap">
+{# The timetable's own name is the title of the page, and the list of the others. #}
+{% block page_h1_attrs %}class="page-header-module tws-title"{% endblock %}
+{% block page_heading %}<select id="twsScenario" aria-label="{% if LANGUAGE_CODE == 'ar' %}الجدول{% else %}Timetable{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}الجدول{% else %}Timetable{% endif %}"><option value="">{% if LANGUAGE_CODE == 'ar' %}اختر جدولاً{% else %}Select a timetable{% endif %}</option></select>{% endblock %}
 
-      <div class="tws-topbar">
-        <div class="tws-title-block">
-          <h1>{% if LANGUAGE_CODE == 'ar' %}مقارنة مقسّمة{% else %}Split compare{% endif %}</h1>
-          <span class="sub" id="twsSub"></span>
-        </div>
-        <div class="tws-metrics" aria-label="{% if LANGUAGE_CODE == 'ar' %}ملخص السيناريو{% else %}Scenario summary{% endif %}">
-          <span class="metric" title="{% if LANGUAGE_CODE == 'ar' %}طلاب فريدون{% else %}Unique students{% endif %}">{% if LANGUAGE_CODE == 'ar' %}طلاب{% else %}Unique{% endif %} <b id="twsStStudents">—</b></span>
-          <span class="metric" title="{% if LANGUAGE_CODE == 'ar' %}روابط الطلاب باللوحات{% else %}Board-student links, including visitors{% endif %}">{% if LANGUAGE_CODE == 'ar' %}روابط{% else %}Links{% endif %} <b id="twsStLinks">—</b></span>
-          <span class="metric">{% if LANGUAGE_CODE == 'ar' %}موضوع{% else %}Placed{% endif %} <b id="twsStPlaced">—</b></span>
-          <span class="metric" title="{% if LANGUAGE_CODE == 'ar' %}طلاب لديهم طلب مقررات قد يتداخل عبر اللوحات؛ تعيين الشعب غير مؤكد{% else %}Potential course-demand overlaps across boards; section assignments are not confirmed{% endif %}">{% if LANGUAGE_CODE == 'ar' %}عبر اللوحات{% else %}Cross{% endif %} <b id="twsStCross" class="warn">—</b></span>
-          <span class="metric">{% if LANGUAGE_CODE == 'ar' %}لوحات{% else %}Boards{% endif %} <b id="twsStBoards">—</b></span>
-        </div>
-        <div class="tws-command-group">
-          <select id="twsScenario" class="tws-select" aria-label="{% if LANGUAGE_CODE == 'ar' %}السيناريو{% else %}Scenario{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}السيناريو{% else %}Scenario{% endif %}">
-            <option value="">{% if LANGUAGE_CODE == 'ar' %}اختر سيناريو{% else %}Select scenario{% endif %}</option>
-          </select>
-          <span id="twsViewOnly" class="pill-status pill-n" hidden>{% if LANGUAGE_CODE == 'ar' %}عرض فقط{% else %}View only{% endif %}</span>
-          <button class="tws-btn" id="twsCopyScenario" type="button" disabled>{% if LANGUAGE_CODE == 'ar' %}نسخ السيناريو{% else %}Copy scenario{% endif %}</button>
-          <button class="tws-btn" id="twsGenerate" type="button" aria-label="{% if LANGUAGE_CODE == 'ar' %}توليد سيناريو جديد{% else %}Generate new scenario{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}توليد سيناريو جديد{% else %}Generate new scenario{% endif %}">▶ {% if LANGUAGE_CODE == 'ar' %}توليد{% else %}Generate{% endif %}</button>
-          <button class="tws-btn primary" id="twsPublish" type="button" disabled aria-label="{% if LANGUAGE_CODE == 'ar' %}نشر السيناريو{% else %}Publish scenario{% endif %}">
-            {% if LANGUAGE_CODE == 'ar' %}نشر{% else %}Publish{% endif %}
-          </button>
-          <div class="tws-layout-picker" id="twsLayoutPicker">
-            <button class="tws-layout-trigger" id="twsLayoutTrigger" type="button"
-                    title="{% if LANGUAGE_CODE == 'ar' %}شبكة التخطيط{% else %}Layout grid (up to 4×4){% endif %}"
-                    aria-haspopup="true" aria-expanded="false">
-              <span class="glyph">▦</span>
-              <span class="lbl" id="twsLayoutTriggerLbl">2×2</span>
-              <span class="caret">▾</span>
-            </button>
-            <div class="tws-layout-dropdown" id="twsLayoutDropdown" hidden>
-              <div class="tws-layout-matrix" id="twsLayoutMatrix" role="grid"
-                   aria-label="{% if LANGUAGE_CODE == 'ar' %}اختيار شبكة التخطيط{% else %}Pick layout grid{% endif %}"></div>
-              <div class="tws-layout-caption" id="twsLayoutCaption">{% if LANGUAGE_CODE == 'ar' %}<bdi dir="ltr">2×2</bdi> (4 لوحات){% else %}2×2 (4 panes){% endif %}</div>
-            </div>
-          </div>
-          <label class="tws-searchbox" for="twsSearch">
-            <span>{% if LANGUAGE_CODE == 'ar' %}بحث{% else %}Search{% endif %}</span>
-            <input id="twsSearch" type="search" placeholder="{% if LANGUAGE_CODE == 'ar' %}مقرر، مدرس، قاعة، خطة…{% else %}Course, instructor, room, plan…{% endif %}">
-          </label>
-          <details class="tws-view" id="twsViewMenu">
-            <summary class="tws-btn" aria-label="{% if LANGUAGE_CODE == 'ar' %}خيارات العرض{% else %}View options{% endif %}">{% if LANGUAGE_CODE == 'ar' %}العرض{% else %}View{% endif %}</summary>
-            <div class="tws-view-menu">
-              <div class="menu-row">
-                <span class="menu-label">{% if LANGUAGE_CODE == 'ar' %}اللوحات{% else %}Panels{% endif %}</span>
-                <button class="tws-btn" id="twsSidebarToggle" type="button" aria-label="{% if LANGUAGE_CODE == 'ar' %}الشعب المطلوبة{% else %}Required sections{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}الشعب المطلوبة{% else %}Required sections{% endif %}">☰ {% if LANGUAGE_CODE == 'ar' %}الشعب{% else %}Sections{% endif %}</button>
-                <button class="tws-btn" id="twsRpanelToggle" type="button" aria-controls="twsRpanel" aria-expanded="false" aria-label="{% if LANGUAGE_CODE == 'ar' %}المفتش{% else %}Inspector{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}المشاكل · السعة · التحديد{% else %}Issues · Capacity · Selection{% endif %}">⚐ {% if LANGUAGE_CODE == 'ar' %}المفتش{% else %}Inspector{% endif %}</button>
-              </div>
-              <div class="menu-row">
-                <span class="menu-label">{% if LANGUAGE_CODE == 'ar' %}المزامنة{% else %}Sync{% endif %}</span>
-                <div class="tws-sync-toggle" id="twsSyncToggle">
-                  <div class="tg on" data-sync="scroll" title="{% if LANGUAGE_CODE == 'ar' %}مزامنة التمرير{% else %}Sync scroll{% endif %}">⇄ {% if LANGUAGE_CODE == 'ar' %}تمرير{% else %}Scroll{% endif %}</div>
-                  <div class="tg on" data-sync="hover" title="{% if LANGUAGE_CODE == 'ar' %}مزامنة التحريك{% else %}Sync hover{% endif %}">◉ {% if LANGUAGE_CODE == 'ar' %}تحويم{% else %}Hover{% endif %}</div>
-                  <div class="tg" data-sync="slot" title="{% if LANGUAGE_CODE == 'ar' %}مزامنة الخلية{% else %}Sync slot{% endif %}">⊞ {% if LANGUAGE_CODE == 'ar' %}خلية{% else %}Slot{% endif %}</div>
-                </div>
-              </div>
-              <div class="menu-row">
-                <span class="menu-label">{% if LANGUAGE_CODE == 'ar' %}العدسة{% else %}Lens{% endif %}</span>
-                <div class="tws-plan-lens" id="twsPlanLens" role="group" aria-label="{% if LANGUAGE_CODE == 'ar' %}عدسة الخطط{% else %}Plan lens{% endif %}">
-                  <button type="button" class="tws-plan-chip on" data-plan="ALL">{% if LANGUAGE_CODE == 'ar' %}الكل{% else %}All{% endif %}</button>
-                </div>
-              </div>
-              <div class="menu-row">
-                <span class="menu-label" id="twsGroupByLabel">{% if LANGUAGE_CODE == 'ar' %}التجميع{% else %}Group by{% endif %}</span>
-                {# Display only: the student groups (owner 2026-12-22), the programme lanes (owner 2026-12-01) or the section numbers. One choice with the main workspace, kept in this browser. #}
-                <div class="tws-sync-toggle" id="twsGroupByToggle" role="group" aria-labelledby="twsGroupByLabel">
-                  <button type="button" class="tg on" data-group-by="groups" aria-pressed="true">{% if LANGUAGE_CODE == 'ar' %}مجموعات الطلاب{% else %}Student groups{% endif %}</button>
-                  <button type="button" class="tg" data-group-by="programme" aria-pressed="false">{% if LANGUAGE_CODE == 'ar' %}البرنامج{% else %}Programme{% endif %}</button>
-                  <button type="button" class="tg" data-group-by="section" aria-pressed="false">{% if LANGUAGE_CODE == 'ar' %}رقم الشعبة{% else %}Section number{% endif %}</button>
-                </div>
-              </div>
-              <div class="menu-row">
-                <span class="menu-label">{% if LANGUAGE_CODE == 'ar' %}الفترات{% else %}Slots{% endif %}</span>
-                <div class="tws-sync-toggle" id="twsLabToggle">
-                  <div class="tg on" data-lab="show" title="{% if LANGUAGE_CODE == 'ar' %}عرض المعامل{% else %}Show lab slots{% endif %}">▣ {% if LANGUAGE_CODE == 'ar' %}معامل{% else %}Labs{% endif %}</div>
-                  <div class="tg" data-lab="hide" title="{% if LANGUAGE_CODE == 'ar' %}محاضرات فقط{% else %}Lecture slots only{% endif %}">✕ {% if LANGUAGE_CODE == 'ar' %}محاضرات{% else %}Lectures{% endif %}</div>
-                </div>
-              </div>
-            </div>
-          </details>
-          <details class="tws-more" id="twsMoreMenu">
-            <summary class="tws-btn" aria-label="{% if LANGUAGE_CODE == 'ar' %}أوامر إضافية{% else %}More commands{% endif %}">{% if LANGUAGE_CODE == 'ar' %}المزيد{% else %}More{% endif %}</summary>
-            <div class="tws-more-menu">
-              <button class="tws-btn" id="twsNewScenario" type="button" aria-label="{% if LANGUAGE_CODE == 'ar' %}سيناريو فارغ{% else %}Create empty scenario{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}سيناريو فارغ{% else %}Create empty scenario{% endif %}">+ {% if LANGUAGE_CODE == 'ar' %}سيناريو{% else %}Scenario{% endif %}</button>
-              <button class="tws-btn" id="twsNewBoard" type="button" disabled aria-label="{% if LANGUAGE_CODE == 'ar' %}لوحة جديدة{% else %}New board{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}لوحة جديدة{% else %}New board{% endif %}">+ {% if LANGUAGE_CODE == 'ar' %}لوحة{% else %}Board{% endif %}</button>
-              <button class="tws-btn" id="twsUndo" type="button" disabled aria-label="{% if LANGUAGE_CODE == 'ar' %}تراجع{% else %}Undo{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}تراجع{% else %}Undo{% endif %} (Ctrl+Z)">↶ {% if LANGUAGE_CODE == 'ar' %}تراجع{% else %}Undo{% endif %}</button>
-              <button class="tws-btn" id="twsRedo" type="button" disabled aria-label="{% if LANGUAGE_CODE == 'ar' %}إعادة{% else %}Redo{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}إعادة{% else %}Redo{% endif %} (Ctrl+Shift+Z)">↷ {% if LANGUAGE_CODE == 'ar' %}إعادة{% else %}Redo{% endif %}</button>
-              <button class="tws-btn" id="twsSlots" type="button" disabled aria-label="{% if LANGUAGE_CODE == 'ar' %}تعديل الفترات{% else %}Edit time slots{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}تعديل الفترات{% else %}Edit time slots{% endif %}">⏰ {% if LANGUAGE_CODE == 'ar' %}الفترات{% else %}Slots{% endif %}</button>
-              <button class="tws-btn" id="twsElectives" type="button" disabled aria-label="{% if LANGUAGE_CODE == 'ar' %}المقررات الاختيارية{% else %}Elective courses{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}مقررات كل مقرر اختياري في هذا الفصل، للطلاب وللطالبات{% else %}What each elective offers this term, to men and to women{% endif %}">📚 {% if LANGUAGE_CODE == 'ar' %}اختيارية{% else %}Electives{% endif %}</button>
-              <span class="tws-split-action" style="position:relative">
-                <button class="tws-btn" id="twsOptimise" type="button" disabled style="border-start-end-radius:0;border-end-end-radius:0;border-inline-end:0" aria-label="{% if LANGUAGE_CODE == 'ar' %}تحسين الحالي{% else %}Optimise current{% endif %}">
-                  {% if LANGUAGE_CODE == 'ar' %}تحسين{% else %}Optimise{% endif %}
-                </button><button class="tws-btn" id="twsOptimiseMenu" type="button" disabled style="border-start-start-radius:0;border-end-start-radius:0;padding:6px 6px" aria-label="{% if LANGUAGE_CODE == 'ar' %}خيارات التحسين{% else %}Optimise options{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}خيارات التحسين{% else %}Optimise options{% endif %}">▾</button>
-                <div id="twsOptimiseDropdown" style="display:none;position:absolute;top:100%;inset-inline-end:0;z-index:230;min-width:260px;margin-top:4px;background:var(--card);border:1px solid var(--line);border-radius:8px;box-shadow:var(--tws-shadow-pop);overflow:hidden">
-                  <div class="tws-opt-item" data-mode="current" style="padding:9px 12px;cursor:pointer;border-bottom:1px solid var(--line)">
-                    <div style="font-weight:700;color:var(--text-brand);font-size:12px">{% if LANGUAGE_CODE == 'ar' %}تحسين الحالي{% else %}Optimise current{% endif %}</div>
-                    <div style="font-size:var(--text-micro);color:var(--t4);margin-top:2px">{% if LANGUAGE_CODE == 'ar' %}تحسين بدون إعادة توليد{% else %}Improve without regenerating{% endif %}</div>
-                  </div>
-                  <div class="tws-opt-item" data-mode="full" style="padding:9px 12px;cursor:pointer">
-                    <div style="font-weight:700;color:var(--sev-info);font-size:12px">{% if LANGUAGE_CODE == 'ar' %}إعادة بناء كاملة{% else %}Full rebuild{% endif %}</div>
-                    <div style="font-size:var(--text-micro);color:var(--t4);margin-top:2px">{% if LANGUAGE_CODE == 'ar' %}7 استراتيجيات + بحث محلي (نحو دقيقتين){% else %}7 strategies + local search (~2 min){% endif %}</div>
-                  </div>
-                </div>
-              </span>
-              <button class="tws-btn" id="twsBlockMode" type="button" disabled aria-pressed="false" aria-label="{% if LANGUAGE_CODE == 'ar' %}وضع حجب الخانات{% else %}Block-slots mode{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}فعّل ثم انقر الخانات الفارغة لحجبها من المخطِّط، أو اسم يوم لحجب اليوم كاملاً، أو رقم فترة لحجبها في كل الأيام (يُطبّقها المخطِّط ويمنع النشر إن شُغلت){% else %}Toggle on, then click empty cells to reserve them, a day name for the whole day or a period number for that period on every day — the planner avoids blocked cells and publish is blocked if one is occupied{% endif %}">⛔ {% if LANGUAGE_CODE == 'ar' %}حجب الخانات{% else %}Block slots{% endif %}</button>
-              <button class="tws-btn" id="twsGlobalRepairPlan" type="button" disabled aria-label="{% if LANGUAGE_CODE == 'ar' %}خطة إصلاح الطلاب غير المحلولين{% else %}Global unresolved-student repair plan{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}خطة إصلاح الطلاب غير المحلولين{% else %}Global unresolved-student repair plan{% endif %}">
-                {% if LANGUAGE_CODE == 'ar' %}إصلاح الطلاب{% else %}Repair unresolved{% endif %}
-              </button>
-              <button class="tws-btn" id="twsExport" type="button" disabled aria-label="{% if LANGUAGE_CODE == 'ar' %}تصدير{% else %}Export scenario{% endif %}">
-                {% if LANGUAGE_CODE == 'ar' %}تصدير{% else %}Export{% endif %}
-              </button>
-              <button class="tws-btn" id="twsClose" type="button" aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق مساحة المقارنة{% else %}Close split compare{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}إغلاق{% else %}Close{% endif %}">
-                ✕ {% if LANGUAGE_CODE == 'ar' %}إغلاق{% else %}Close{% endif %}
-              </button>
-            </div>
-          </details>
-        </div>
-      </div>
+{% block page_chips %}
+          <span class="pill" id="twsState" hidden></span>
+          <span class="ph-chip" id="twsSub"></span>
+          <span class="pill" id="twsViewOnly" hidden>{% if LANGUAGE_CODE == 'ar' %}عرض فقط{% else %}View only{% endif %}</span>
+{% endblock %}
 
-      <div class="tws-boards-bar">
-        <span class="lbl">{% if LANGUAGE_CODE == 'ar' %}لوحات العرض{% else %}Boards on canvas{% endif %}</span>
-        <div class="tws-slot-grid" id="twsBoardsGrid"></div>
-        <details class="tws-presets">
-          <summary>{% if LANGUAGE_CODE == 'ar' %}النماذج{% else %}Presets{% endif %}</summary>
-          <div class="tws-presets-menu">
-            <button class="tws-preset" data-preset="first4">{% if LANGUAGE_CODE == 'ar' %}أول 4 لوحات{% else %}First 4 boards{% endif %}</button>
-            <button class="tws-preset" data-preset="cross">{% if LANGUAGE_CODE == 'ar' %}التعارضات الحرجة{% else %}Busiest boards{% endif %}</button>
-          </div>
-        </details>
-      </div>
-
-      <div class="tws-body" id="twsBody">
-      <aside class="tws-sidebar" id="twsSidebar" aria-label="{% if LANGUAGE_CODE == 'ar' %}الشعب المطلوبة{% else %}Required sections{% endif %}">
-        <div class="tws-sidebar-hd">
-          <h3>{% if LANGUAGE_CODE == 'ar' %}الشعب المطلوبة{% else %}Required sections{% endif %}</h3>
-          <input id="twsSectionSearch" type="search" placeholder="{% if LANGUAGE_CODE == 'ar' %}تصفية المقررات…{% else %}Filter courses…{% endif %}">
-          <button type="button" class="tws-btn" id="twsAddCourse">+ {% if LANGUAGE_CODE == 'ar' %}مقرر / شعبة{% else %}Course / section{% endif %}</button>
-          <button type="button" class="tws-btn" id="twsDepartments" style="margin-block-start:4px" hidden>{% if LANGUAGE_CODE == 'ar' %}الأقسام{% else %}Departments{% endif %}</button>
-        </div>
-        {# The programmes' weekly meetings for this scenario's courses, drawn by the page only when a course has something to say. #}
-        <div id="twsMeetingSummary" style="flex-shrink:0;max-height:30vh;overflow-y:auto;padding:8px 12px;border-bottom:1px solid var(--line);color:var(--t2);font-size:var(--text-xs)" hidden></div>
-        <div class="tws-sidebar-body" id="twsSidebarBody">
-          <div class="tws-empty-state"><span class="ic">ⓘ</span>{% if LANGUAGE_CODE == 'ar' %}اختر سيناريو أولاً{% else %}Select a scenario first{% endif %}</div>
-        </div>
-      </aside>
-      <div class="tws-quad" id="twsQuad" style="--tws-cols:2;--tws-rows:2">
-        <div class="tws-pane t0 primary" data-idx="0">
-          <div class="pane-hd">
-            <span class="dot"></span><b data-role="label">—</b>
-            <span class="sp"></span>
-            <span class="ri">
-              <button data-action="reload" aria-label="{% if LANGUAGE_CODE == 'ar' %}إعادة تحميل اللوحة{% else %}Reload pane{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}إعادة تحميل اللوحة{% else %}Reload pane{% endif %}">↻</button>
-              <button data-action="maximise" aria-label="{% if LANGUAGE_CODE == 'ar' %}تكبير اللوحة{% else %}Maximise pane{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}تكبير اللوحة{% else %}Maximise pane{% endif %}">⤢</button>
-            </span>
-          </div>
-          <div class="empty-pane">{% if LANGUAGE_CODE == 'ar' %}اختر لوحة{% else %}Select a board{% endif %}</div>
-        </div>
-        <div class="tws-pane t1" data-idx="1">
-          <div class="pane-hd">
-            <span class="dot"></span><b data-role="label">—</b>
-            <span class="sp"></span>
-            <span class="ri">
-              <button data-action="reload" aria-label="{% if LANGUAGE_CODE == 'ar' %}إعادة تحميل اللوحة{% else %}Reload pane{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}إعادة تحميل اللوحة{% else %}Reload pane{% endif %}">↻</button>
-              <button data-action="maximise" aria-label="{% if LANGUAGE_CODE == 'ar' %}تكبير اللوحة{% else %}Maximise pane{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}تكبير اللوحة{% else %}Maximise pane{% endif %}">⤢</button>
-            </span>
-          </div>
-          <div class="empty-pane">{% if LANGUAGE_CODE == 'ar' %}اختر لوحة{% else %}Select a board{% endif %}</div>
-        </div>
-        <div class="tws-pane t2" data-idx="2">
-          <div class="pane-hd">
-            <span class="dot"></span><b data-role="label">—</b>
-            <span class="sp"></span>
-            <span class="ri">
-              <button data-action="reload" aria-label="{% if LANGUAGE_CODE == 'ar' %}إعادة تحميل اللوحة{% else %}Reload pane{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}إعادة تحميل اللوحة{% else %}Reload pane{% endif %}">↻</button>
-              <button data-action="maximise" aria-label="{% if LANGUAGE_CODE == 'ar' %}تكبير اللوحة{% else %}Maximise pane{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}تكبير اللوحة{% else %}Maximise pane{% endif %}">⤢</button>
-            </span>
-          </div>
-          <div class="empty-pane">{% if LANGUAGE_CODE == 'ar' %}اختر لوحة{% else %}Select a board{% endif %}</div>
-        </div>
-        <div class="tws-pane t3" data-idx="3">
-          <div class="pane-hd">
-            <span class="dot"></span><b data-role="label">—</b>
-            <span class="sp"></span>
-            <span class="ri">
-              <button data-action="reload" aria-label="{% if LANGUAGE_CODE == 'ar' %}إعادة تحميل اللوحة{% else %}Reload pane{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}إعادة تحميل اللوحة{% else %}Reload pane{% endif %}">↻</button>
-              <button data-action="maximise" aria-label="{% if LANGUAGE_CODE == 'ar' %}تكبير اللوحة{% else %}Maximise pane{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}تكبير اللوحة{% else %}Maximise pane{% endif %}">⤢</button>
-            </span>
-          </div>
-          <div class="empty-pane">{% if LANGUAGE_CODE == 'ar' %}اختر لوحة{% else %}Select a board{% endif %}</div>
-        </div>
-        <div class="tws-pane t4" data-idx="4" hidden>
-          <div class="pane-hd">
-            <span class="dot"></span><b data-role="label">—</b>
-            <span class="sp"></span>
-            <span class="ri">
-              <button data-action="reload" aria-label="{% if LANGUAGE_CODE == 'ar' %}إعادة تحميل اللوحة{% else %}Reload pane{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}إعادة تحميل اللوحة{% else %}Reload pane{% endif %}">↻</button>
-              <button data-action="maximise" aria-label="{% if LANGUAGE_CODE == 'ar' %}تكبير اللوحة{% else %}Maximise pane{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}تكبير اللوحة{% else %}Maximise pane{% endif %}">⤢</button>
-            </span>
-          </div>
-          <div class="empty-pane">{% if LANGUAGE_CODE == 'ar' %}اختر لوحة{% else %}Select a board{% endif %}</div>
-        </div>
-        <div class="tws-pane t5" data-idx="5" hidden>
-          <div class="pane-hd">
-            <span class="dot"></span><b data-role="label">—</b>
-            <span class="sp"></span>
-            <span class="ri">
-              <button data-action="reload" aria-label="{% if LANGUAGE_CODE == 'ar' %}إعادة تحميل اللوحة{% else %}Reload pane{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}إعادة تحميل اللوحة{% else %}Reload pane{% endif %}">↻</button>
-              <button data-action="maximise" aria-label="{% if LANGUAGE_CODE == 'ar' %}تكبير اللوحة{% else %}Maximise pane{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}تكبير اللوحة{% else %}Maximise pane{% endif %}">⤢</button>
-            </span>
-          </div>
-          <div class="empty-pane">{% if LANGUAGE_CODE == 'ar' %}اختر لوحة{% else %}Select a board{% endif %}</div>
-        </div>
-        <div class="tws-pane t6" data-idx="6" hidden>
-          <div class="pane-hd"><span class="dot"></span><b data-role="label">—</b><span class="sp"></span><span class="ri"><button data-action="reload" aria-label="{% if LANGUAGE_CODE == 'ar' %}إعادة تحميل اللوحة{% else %}Reload pane{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}إعادة تحميل اللوحة{% else %}Reload pane{% endif %}">↻</button><button data-action="maximise" aria-label="{% if LANGUAGE_CODE == 'ar' %}تكبير اللوحة{% else %}Maximise pane{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}تكبير اللوحة{% else %}Maximise pane{% endif %}">⤢</button></span></div>
-          <div class="empty-pane">{% if LANGUAGE_CODE == 'ar' %}اختر لوحة{% else %}Select a board{% endif %}</div>
-        </div>
-        <div class="tws-pane t7" data-idx="7" hidden>
-          <div class="pane-hd"><span class="dot"></span><b data-role="label">—</b><span class="sp"></span><span class="ri"><button data-action="reload" aria-label="{% if LANGUAGE_CODE == 'ar' %}إعادة تحميل اللوحة{% else %}Reload pane{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}إعادة تحميل اللوحة{% else %}Reload pane{% endif %}">↻</button><button data-action="maximise" aria-label="{% if LANGUAGE_CODE == 'ar' %}تكبير اللوحة{% else %}Maximise pane{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}تكبير اللوحة{% else %}Maximise pane{% endif %}">⤢</button></span></div>
-          <div class="empty-pane">{% if LANGUAGE_CODE == 'ar' %}اختر لوحة{% else %}Select a board{% endif %}</div>
-        </div>
-        <div class="tws-pane t8" data-idx="8" hidden>
-          <div class="pane-hd"><span class="dot"></span><b data-role="label">—</b><span class="sp"></span><span class="ri"><button data-action="reload" aria-label="{% if LANGUAGE_CODE == 'ar' %}إعادة تحميل اللوحة{% else %}Reload pane{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}إعادة تحميل اللوحة{% else %}Reload pane{% endif %}">↻</button><button data-action="maximise" aria-label="{% if LANGUAGE_CODE == 'ar' %}تكبير اللوحة{% else %}Maximise pane{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}تكبير اللوحة{% else %}Maximise pane{% endif %}">⤢</button></span></div>
-          <div class="empty-pane">{% if LANGUAGE_CODE == 'ar' %}اختر لوحة{% else %}Select a board{% endif %}</div>
-        </div>
-        <div class="tws-pane t9" data-idx="9" hidden>
-          <div class="pane-hd"><span class="dot"></span><b data-role="label">—</b><span class="sp"></span><span class="ri"><button data-action="reload" aria-label="{% if LANGUAGE_CODE == 'ar' %}إعادة تحميل اللوحة{% else %}Reload pane{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}إعادة تحميل اللوحة{% else %}Reload pane{% endif %}">↻</button><button data-action="maximise" aria-label="{% if LANGUAGE_CODE == 'ar' %}تكبير اللوحة{% else %}Maximise pane{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}تكبير اللوحة{% else %}Maximise pane{% endif %}">⤢</button></span></div>
-          <div class="empty-pane">{% if LANGUAGE_CODE == 'ar' %}اختر لوحة{% else %}Select a board{% endif %}</div>
-        </div>
-        <div class="tws-pane t10" data-idx="10" hidden>
-          <div class="pane-hd"><span class="dot"></span><b data-role="label">—</b><span class="sp"></span><span class="ri"><button data-action="reload" aria-label="{% if LANGUAGE_CODE == 'ar' %}إعادة تحميل اللوحة{% else %}Reload pane{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}إعادة تحميل اللوحة{% else %}Reload pane{% endif %}">↻</button><button data-action="maximise" aria-label="{% if LANGUAGE_CODE == 'ar' %}تكبير اللوحة{% else %}Maximise pane{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}تكبير اللوحة{% else %}Maximise pane{% endif %}">⤢</button></span></div>
-          <div class="empty-pane">{% if LANGUAGE_CODE == 'ar' %}اختر لوحة{% else %}Select a board{% endif %}</div>
-        </div>
-        <div class="tws-pane t11" data-idx="11" hidden>
-          <div class="pane-hd"><span class="dot"></span><b data-role="label">—</b><span class="sp"></span><span class="ri"><button data-action="reload" aria-label="{% if LANGUAGE_CODE == 'ar' %}إعادة تحميل اللوحة{% else %}Reload pane{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}إعادة تحميل اللوحة{% else %}Reload pane{% endif %}">↻</button><button data-action="maximise" aria-label="{% if LANGUAGE_CODE == 'ar' %}تكبير اللوحة{% else %}Maximise pane{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}تكبير اللوحة{% else %}Maximise pane{% endif %}">⤢</button></span></div>
-          <div class="empty-pane">{% if LANGUAGE_CODE == 'ar' %}اختر لوحة{% else %}Select a board{% endif %}</div>
-        </div>
-        <div class="tws-pane t12" data-idx="12" hidden>
-          <div class="pane-hd"><span class="dot"></span><b data-role="label">—</b><span class="sp"></span><span class="ri"><button data-action="reload" aria-label="{% if LANGUAGE_CODE == 'ar' %}إعادة تحميل اللوحة{% else %}Reload pane{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}إعادة تحميل اللوحة{% else %}Reload pane{% endif %}">↻</button><button data-action="maximise" aria-label="{% if LANGUAGE_CODE == 'ar' %}تكبير اللوحة{% else %}Maximise pane{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}تكبير اللوحة{% else %}Maximise pane{% endif %}">⤢</button></span></div>
-          <div class="empty-pane">{% if LANGUAGE_CODE == 'ar' %}اختر لوحة{% else %}Select a board{% endif %}</div>
-        </div>
-        <div class="tws-pane t13" data-idx="13" hidden>
-          <div class="pane-hd"><span class="dot"></span><b data-role="label">—</b><span class="sp"></span><span class="ri"><button data-action="reload" aria-label="{% if LANGUAGE_CODE == 'ar' %}إعادة تحميل اللوحة{% else %}Reload pane{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}إعادة تحميل اللوحة{% else %}Reload pane{% endif %}">↻</button><button data-action="maximise" aria-label="{% if LANGUAGE_CODE == 'ar' %}تكبير اللوحة{% else %}Maximise pane{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}تكبير اللوحة{% else %}Maximise pane{% endif %}">⤢</button></span></div>
-          <div class="empty-pane">{% if LANGUAGE_CODE == 'ar' %}اختر لوحة{% else %}Select a board{% endif %}</div>
-        </div>
-        <div class="tws-pane t14" data-idx="14" hidden>
-          <div class="pane-hd"><span class="dot"></span><b data-role="label">—</b><span class="sp"></span><span class="ri"><button data-action="reload" aria-label="{% if LANGUAGE_CODE == 'ar' %}إعادة تحميل اللوحة{% else %}Reload pane{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}إعادة تحميل اللوحة{% else %}Reload pane{% endif %}">↻</button><button data-action="maximise" aria-label="{% if LANGUAGE_CODE == 'ar' %}تكبير اللوحة{% else %}Maximise pane{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}تكبير اللوحة{% else %}Maximise pane{% endif %}">⤢</button></span></div>
-          <div class="empty-pane">{% if LANGUAGE_CODE == 'ar' %}اختر لوحة{% else %}Select a board{% endif %}</div>
-        </div>
-        <div class="tws-pane t15" data-idx="15" hidden>
-          <div class="pane-hd"><span class="dot"></span><b data-role="label">—</b><span class="sp"></span><span class="ri"><button data-action="reload" aria-label="{% if LANGUAGE_CODE == 'ar' %}إعادة تحميل اللوحة{% else %}Reload pane{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}إعادة تحميل اللوحة{% else %}Reload pane{% endif %}">↻</button><button data-action="maximise" aria-label="{% if LANGUAGE_CODE == 'ar' %}تكبير اللوحة{% else %}Maximise pane{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}تكبير اللوحة{% else %}Maximise pane{% endif %}">⤢</button></span></div>
-          <div class="empty-pane">{% if LANGUAGE_CODE == 'ar' %}اختر لوحة{% else %}Select a board{% endif %}</div>
-        </div>
-      </div>
-      <aside class="tws-rpanel" id="twsRpanel" aria-label="{% if LANGUAGE_CODE == 'ar' %}المفتش{% else %}Inspector{% endif %}" aria-hidden="true">
-        <div class="tws-rpanel-head">
-          <div class="tws-rpanel-tabs" role="tablist">
-            <div class="tws-rpanel-tab active" data-tab="issues" role="tab" tabindex="0">
-              {% if LANGUAGE_CODE == 'ar' %}المشاكل{% else %}Issues{% endif %}
-              <span class="count" id="twsRpCountIssues">0</span>
-            </div>
-            <div class="tws-rpanel-tab" data-tab="students" role="tab" tabindex="0">
-              {% if LANGUAGE_CODE == 'ar' %}الطلاب{% else %}Students{% endif %}
-              <span class="count" id="twsRpCountStudents">0</span>
-            </div>
-            <div class="tws-rpanel-tab" data-tab="capacity" role="tab" tabindex="0">
-              {% if LANGUAGE_CODE == 'ar' %}السعة{% else %}Capacity{% endif %}
-            </div>
-            <div class="tws-rpanel-tab" data-tab="repair" role="tab" tabindex="0">
-              {% if LANGUAGE_CODE == 'ar' %}تحسين النقل{% else %}Move optimisation{% endif %}
-            </div>
-            <div class="tws-rpanel-tab" data-tab="selection" role="tab" tabindex="0">
-              {% if LANGUAGE_CODE == 'ar' %}التحديد{% else %}Selection{% endif %}
-            </div>
-          </div>
-          <button class="tws-rpanel-close" id="twsRpanelClose" type="button" aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق المفتش{% else %}Close inspector{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}إغلاق المفتش{% else %}Close inspector{% endif %}">&times;</button>
-        </div>
-        <p class="tws-unjudged-move" id="twsUnjudgedMove"></p>
-        <div class="tws-rpanel-body" id="twsRpanelBody" role="tabpanel"></div>
-      </aside>
-      </div><!-- /.tws-body -->
-      {# The keys of the timetables, shown while the keyboard is in one (timetable-split-keys.js); #twsGridSaid says what it is doing. #}
-      <p id="twsGridKeys" class="ux-keys" hidden><b id="twsGridSaid" role="status"></b> {% if LANGUAGE_CODE == 'ar' %}الأسهم: الأيام والأوقات · <bdi>Page Up/Down</bdi>: الجدول التالي · <bdi>Enter</bdi>: التحديد<span data-changes>، ومرة أخرى للنقل</span> · <bdi>Esc</bdi>: إلغاء<span data-changes> · <bdi>L</bdi>: القفل · <bdi>T</bdi>: تغيير الوقت · <bdi>Delete</bdi>: الإزالة</span>{% else %}Arrows: days and times · Page Up/Down: next table · Enter: select<span data-changes>, again to move</span> · Esc: cancel<span data-changes> · L: lock · T: change the time · Delete: remove</span>{% endif %}</p>
-
-      <div class="tws-bpanel collapsed" id="twsBpanel">
-        <div class="tws-bpanel-handle" id="twsBpanelHandle">
-          <span class="caret">▾</span>
-          <div class="tws-bpanel-tabs" id="twsBpanelTabs">
-            <div class="tws-bpanel-tab active" data-tab="demand">{% if LANGUAGE_CODE == 'ar' %}طلب المقررات{% else %}Course demand{% endif %}</div>
-            <div class="tws-bpanel-tab" data-tab="resources">{% if LANGUAGE_CODE == 'ar' %}الموارد{% else %}Resources{% endif %}</div>
-          </div>
-          <span class="meta" id="twsBpanelMeta"></span>
-        </div>
-        <div class="tws-bpanel-body" id="twsBpanelBody"></div>
-      </div>
-
-      <div class="tws-status">
-        <span id="twsStatusLayout">{% if LANGUAGE_CODE == 'ar' %}التخطيط{% else %}Layout{% endif %} <bdi dir="ltr">2×2</bdi></span>
-        <span id="twsStatusSync">{% if LANGUAGE_CODE == 'ar' %}المزامنة مفعّلة{% else %}Sync on{% endif %}</span>
-        <span id="twsStatusHover">{% if LANGUAGE_CODE == 'ar' %}المؤشر: —{% else %}Hovered —{% endif %}</span>
-        <span class="sp"></span>
-        <details class="tws-shortcuts">
-          <summary>{% if LANGUAGE_CODE == 'ar' %}الاختصارات{% else %}Shortcuts{% endif %}</summary>
-          <div class="tws-shortcuts-menu">
-            <span class="hint"><bdi>ESC</bdi> · {% if LANGUAGE_CODE == 'ar' %}إغلاق{% else %}close{% endif %}</span>
-            <span class="hint"><bdi>1–4</bdi> · {% if LANGUAGE_CODE == 'ar' %}إظهار اللوحة{% else %}focus pane{% endif %}</span>
-            <span class="hint"><bdi>↑ ↓ ← →</bdi> · {% if LANGUAGE_CODE == 'ar' %}الأيام والأوقات{% else %}days and times{% endif %}</span>
-            <span class="hint"><bdi>Enter</bdi> · {% if LANGUAGE_CODE == 'ar' %}التحديد<span data-changes> ثم النقل</span>{% else %}select<span data-changes>, then move</span>{% endif %}</span>
-            <span class="hint" data-changes><bdi>L</bdi> · {% if LANGUAGE_CODE == 'ar' %}قفل الشعبة{% else %}lock{% endif %}</span>
-            <span class="hint"><bdi>Shift+L</bdi> · {% if LANGUAGE_CODE == 'ar' %}تبديل التخطيط{% else %}cycle layout{% endif %}</span>
-            <span class="hint">{% if LANGUAGE_CODE == 'ar' %}نقر مزدوج{% else %}dbl-click{% endif %} · {% if LANGUAGE_CODE == 'ar' %}التفاصيل{% else %}details{% endif %}</span>
-            <span class="hint" data-changes><bdi>DEL</bdi> · {% if LANGUAGE_CODE == 'ar' %}إزالة{% else %}remove{% endif %}</span>
-            <span class="hint"><bdi>I</bdi> · {% if LANGUAGE_CODE == 'ar' %}المفتش{% else %}inspector{% endif %}</span>
-            <span class="hint"><bdi>D</bdi> · {% if LANGUAGE_CODE == 'ar' %}طلب المقررات{% else %}demand{% endif %}</span>
-            <span class="hint"><bdi>S</bdi> · {% if LANGUAGE_CODE == 'ar' %}الشعب{% else %}sections{% endif %}</span>
-          </div>
-        </details>
+{% block page_header_right %}
+    <button class="btn btn-ghost btn-icon" id="twsUndo" type="button" disabled aria-label="{% if LANGUAGE_CODE == 'ar' %}تراجع{% else %}Undo{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}تراجع{% else %}Undo{% endif %} (Ctrl+Z)">{% icon "undo" %}</button>
+    <button class="btn btn-ghost btn-icon" id="twsRedo" type="button" disabled aria-label="{% if LANGUAGE_CODE == 'ar' %}إعادة{% else %}Redo{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}إعادة{% else %}Redo{% endif %} (Ctrl+Shift+Z)">{% icon "redo" %}</button>
+    <div class="ux-menu-anchor">
+      <button class="btn btn-neutral" id="twsNew" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="twsNewMenu">{% if LANGUAGE_CODE == 'ar' %}جديد{% else %}New{% endif %}{% icon "chevron-down" 14 %}</button>
+      <div id="twsNewMenu" class="ux-menu" role="menu" aria-labelledby="twsNew" data-align="end" style="display:none">
+        <button type="button" role="menuitem" tabindex="-1" class="ux-menu-item" id="twsGenerate"><span class="ux-menu-title">{% if LANGUAGE_CODE == 'ar' %}توليد جدول…{% else %}Generate timetable…{% endif %}</span></button>
+        <button type="button" role="menuitem" tabindex="-1" class="ux-menu-item" id="twsNewScenario"><span class="ux-menu-title">{% if LANGUAGE_CODE == 'ar' %}جدول فارغ…{% else %}Blank timetable…{% endif %}</span></button>
+        <button type="button" role="menuitem" tabindex="-1" class="ux-menu-item" id="twsCopyScenario" disabled><span class="ux-menu-title">{% if LANGUAGE_CODE == 'ar' %}نسخة من هذا الجدول…{% else %}Copy of this timetable…{% endif %}</span></button>
+        <button type="button" role="menuitem" tabindex="-1" class="ux-menu-item" id="twsNewBoard" disabled><span class="ux-menu-title">{% if LANGUAGE_CODE == 'ar' %}لوحة جديدة{% else %}New board{% endif %}</span></button>
       </div>
     </div>
-  </main>
+    <div class="ux-menu-anchor">
+      <button class="btn btn-neutral" id="twsOptimiseMenu" type="button" disabled aria-haspopup="menu" aria-expanded="false" aria-controls="twsOptimiseDropdown"><span id="twsOptimiseLbl">{% if LANGUAGE_CODE == 'ar' %}تحسين{% else %}Optimise{% endif %}</span>{% icon "chevron-down" 14 %}</button>
+      <div id="twsOptimiseDropdown" class="ux-menu" role="menu" aria-labelledby="twsOptimiseMenu" data-align="end" data-ux-menu-fallback="twsBody" style="display:none">
+        <button type="button" role="menuitem" tabindex="-1" class="ux-menu-item" id="twsOptimise" data-mode="current" disabled><span class="ux-menu-title">{% if LANGUAGE_CODE == 'ar' %}تحسين الحالي{% else %}Optimise current{% endif %}</span><span class="ux-menu-desc">{% if LANGUAGE_CODE == 'ar' %}تحسين بدون إعادة توليد{% else %}Improve without regenerating{% endif %}</span></button>
+        <button type="button" role="menuitem" tabindex="-1" class="ux-menu-item" data-mode="full"><span class="ux-menu-title">{% if LANGUAGE_CODE == 'ar' %}إعادة بناء كاملة{% else %}Full rebuild{% endif %}</span><span class="ux-menu-desc">{% if LANGUAGE_CODE == 'ar' %}7 استراتيجيات + بحث محلي (نحو دقيقتين){% else %}7 strategies + local search (~2 min){% endif %}</span></button>
+      </div>
+    </div>
+    <button class="btn btn-neutral" id="twsExport" type="button" disabled aria-label="{% if LANGUAGE_CODE == 'ar' %}تصدير الجدول{% else %}Export timetable{% endif %}">{% if LANGUAGE_CODE == 'ar' %}تصدير{% else %}Export{% endif %}</button>
+    <div class="ux-menu-anchor">
+      <button class="btn btn-neutral btn-icon tws-more" id="twsMore" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="twsMoreMenu" aria-label="{% if LANGUAGE_CODE == 'ar' %}أوامر إضافية{% else %}More commands{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}أوامر إضافية{% else %}More commands{% endif %}">{% icon "more" %}</button>
+      <div id="twsMoreMenu" class="ux-menu" role="menu" aria-labelledby="twsMore" data-align="end" style="display:none">
+        <button type="button" role="menuitem" tabindex="-1" class="ux-menu-item" id="twsSlots" disabled><span class="ux-menu-title">{% if LANGUAGE_CODE == 'ar' %}تعديل الفترات{% else %}Edit time slots{% endif %}</span></button>
+        <button type="button" role="menuitem" tabindex="-1" class="ux-menu-item" id="twsElectives" disabled title="{% if LANGUAGE_CODE == 'ar' %}مقررات كل مقرر اختياري في هذا الفصل، للطلاب وللطالبات{% else %}What each elective offers this term, to men and to women{% endif %}"><span class="ux-menu-title">{% if LANGUAGE_CODE == 'ar' %}المقررات الاختيارية{% else %}Elective courses{% endif %}</span></button>
+        <button type="button" role="menuitem" tabindex="-1" class="ux-menu-item" id="twsBlockMode" disabled aria-pressed="false" title="{% if LANGUAGE_CODE == 'ar' %}فعّل ثم انقر الخانات الفارغة لحجبها من المخطِّط، أو اسم يوم لحجب اليوم كاملاً، أو وقت فترة لحجبها في كل الأيام (يُطبّقها المخطِّط ويمنع النشر إن شُغلت){% else %}Turn it on, then click empty cells to reserve them, a day name for the whole day or a time for that period on every day. The planner avoids blocked cells, and publishing is blocked while one is occupied.{% endif %}"><span class="ux-menu-title">{% if LANGUAGE_CODE == 'ar' %}حجب الخانات{% else %}Block slots{% endif %}</span></button>
+        <button type="button" role="menuitem" tabindex="-1" class="ux-menu-item" id="twsGlobalRepairPlan" disabled><span class="ux-menu-title">{% if LANGUAGE_CODE == 'ar' %}خطة إصلاح الطلاب غير المحلولين{% else %}Repair unresolved students{% endif %}</span></button>
+        <button type="button" role="menuitem" tabindex="-1" class="ux-menu-item" id="twsClose"><span class="ux-menu-title">{% if LANGUAGE_CODE == 'ar' %}إغلاق{% else %}Close{% endif %}</span></button>
+      </div>
+    </div>
+    <button class="btn btn-primary" id="twsPublish" type="button" disabled aria-label="{% if LANGUAGE_CODE == 'ar' %}نشر الجدول{% else %}Publish timetable{% endif %}">{% if LANGUAGE_CODE == 'ar' %}نشر{% else %}Publish{% endif %}</button>
+{% endblock %}
+
+{% block content %}
+<div class="filter-bar filter-bar-sm tws-line">
+  <span class="tws-fact">{% if LANGUAGE_CODE == 'ar' %}موضوعة{% else %}Placed{% endif %} <b id="twsStPlaced">—</b></span>
+  <span class="tws-fact">{% if LANGUAGE_CODE == 'ar' %}اللوحات{% else %}Boards{% endif %} <b id="twsStBoards">—</b></span>
+  <span class="tws-fact">{% if LANGUAGE_CODE == 'ar' %}الطلاب{% else %}Students{% endif %} <b id="twsStStudents">—</b></span>
+  <span class="tws-fact">{% if LANGUAGE_CODE == 'ar' %}تداخل محتمل{% else %}Possible overlap{% endif %} <b id="twsStCross">—</b></span>
+  {% info "twsStMeans" %}<span id="twsStCrossMeans"></span> {% if LANGUAGE_CODE == 'ar' %}الطلاب في اللوحات مع الزائرين:{% else %}Students on the boards, visitors included:{% endif %} <b id="twsStLinks">—</b>.{% endinfo %}
+  <button class="btn btn-sm btn-neutral active" id="twsBlockStop" type="button" hidden>{% if LANGUAGE_CODE == 'ar' %}إنهاء حجب الخانات{% else %}Stop blocking slots{% endif %}</button>
+  <span class="ux-spacer"></span>
+  <label class="fb-search fb-sm tws-find" for="twsSearch" title="{% if LANGUAGE_CODE == 'ar' %}مقرر أو مدرس أو قاعة أو خطة{% else %}Course, instructor, room or plan{% endif %}">{% icon "search" 14 %}<input id="twsSearch" type="search" autocomplete="off" placeholder="{% if LANGUAGE_CODE == 'ar' %}تصفية{% else %}Filter{% endif %}" aria-label="{% if LANGUAGE_CODE == 'ar' %}تصفية: مقرر أو مدرس أو قاعة أو خطة{% else %}Filter: course, instructor, room or plan{% endif %}"><kbd aria-hidden="true">/</kbd></label>
+  {# How many boards at once: one is the workspace itself, two and four stand here; any other grid is under View. #}
+  <div class="ux-seg tws-layouts" role="group" aria-label="{% if LANGUAGE_CODE == 'ar' %}عدد اللوحات المعروضة{% else %}Boards at once{% endif %}">
+    <a class="ux-seg-item" id="twsLayoutOne" href="{% url 'timetable_workspace_page' %}" aria-label="{% if LANGUAGE_CODE == 'ar' %}لوحة واحدة{% else %}One board{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}لوحة واحدة{% else %}One board{% endif %}">{% icon "stop" %}</a>
+    <button class="ux-seg-item" type="button" data-layout="2x1" aria-pressed="false" aria-label="{% if LANGUAGE_CODE == 'ar' %}لوحتان{% else %}Two boards{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}لوحتان{% else %}Two boards{% endif %}">{% icon "panel" %}</button>
+    <button class="ux-seg-item" type="button" data-layout="2x2" aria-pressed="true" aria-label="{% if LANGUAGE_CODE == 'ar' %}أربع لوحات{% else %}Four boards{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}أربع لوحات{% else %}Four boards{% endif %}">{% icon "split" %}</button>
+  </div>
+  <details class="fb-more" id="twsViewMenu">
+    <summary class="btn btn-sm btn-neutral" aria-label="{% if LANGUAGE_CODE == 'ar' %}خيارات العرض{% else %}View options{% endif %}">{% if LANGUAGE_CODE == 'ar' %}العرض{% else %}View{% endif %}{% icon "chevron-down" 14 %}</summary>
+    <div class="fb-panel tws-view">
+      {# Display only: the student groups (owner 2026-12-22), the programme lanes (owner 2026-12-01) or the section numbers. One choice with the main workspace, kept in this browser. #}
+      <div class="tws-view-row">
+        <span id="twsGroupByLabel">{% if LANGUAGE_CODE == 'ar' %}التجميع{% else %}Group by{% endif %}</span>
+        <div class="ux-seg" id="twsGroupByToggle" role="group" aria-labelledby="twsGroupByLabel">
+          <button type="button" class="ux-seg-item" data-group-by="groups" aria-pressed="true">{% if LANGUAGE_CODE == 'ar' %}مجموعات الطلاب{% else %}Student groups{% endif %}</button>
+          <button type="button" class="ux-seg-item" data-group-by="programme" aria-pressed="false">{% if LANGUAGE_CODE == 'ar' %}البرنامج{% else %}Programme{% endif %}</button>
+          <button type="button" class="ux-seg-item" data-group-by="section" aria-pressed="false">{% if LANGUAGE_CODE == 'ar' %}رقم الشعبة{% else %}Section number{% endif %}</button>
+        </div>
+      </div>
+      <div class="tws-view-row">
+        <span>{% if LANGUAGE_CODE == 'ar' %}الخطة{% else %}Plan{% endif %}</span>
+        <div class="tws-plan-lens" id="twsPlanLens" role="group" aria-label="{% if LANGUAGE_CODE == 'ar' %}عدسة الخطط{% else %}Plan lens{% endif %}">
+          <button type="button" class="tws-plan-chip" data-plan="ALL" aria-pressed="true">{% if LANGUAGE_CODE == 'ar' %}الكل{% else %}All{% endif %}</button>
+        </div>
+      </div>
+      <div class="tws-view-row">
+        <span id="twsLabLabel">{% if LANGUAGE_CODE == 'ar' %}أوقات المعامل{% else %}Lab times{% endif %}</span>
+        <div class="ux-seg" id="twsLabToggle" role="group" aria-labelledby="twsLabLabel">
+          <button type="button" class="ux-seg-item" data-lab="show" aria-pressed="true">{% if LANGUAGE_CODE == 'ar' %}عرض{% else %}Show{% endif %}</button>
+          <button type="button" class="ux-seg-item" data-lab="hide" aria-pressed="false">{% if LANGUAGE_CODE == 'ar' %}إخفاء{% else %}Hide{% endif %}</button>
+        </div>
+      </div>
+      <div class="tws-view-row tws-presets">
+        <span>{% if LANGUAGE_CODE == 'ar' %}لوحات العرض{% else %}Boards on canvas{% endif %}</span>
+        <div class="tws-view-two">
+          <button type="button" class="btn btn-sm btn-neutral tws-preset" data-preset="first4">{% if LANGUAGE_CODE == 'ar' %}أول اللوحات{% else %}First boards{% endif %}</button>
+          <button type="button" class="btn btn-sm btn-neutral tws-preset" data-preset="cross">{% if LANGUAGE_CODE == 'ar' %}التعارضات الحرجة{% else %}Busiest boards{% endif %}</button>
+        </div>
+      </div>
+      <div class="tws-view-row" id="twsLayoutPicker">
+        <span id="twsLayoutCaption" role="status">{% if LANGUAGE_CODE == 'ar' %}<bdi dir="ltr">2×2</bdi> (4 لوحات){% else %}2×2 (4 panes){% endif %}</span>
+        <div class="tws-layout-matrix" id="twsLayoutMatrix" role="group" aria-label="{% if LANGUAGE_CODE == 'ar' %}اختيار شبكة التخطيط{% else %}Pick layout grid{% endif %}"></div>
+      </div>
+    </div>
+  </details>
+  <details class="fb-more tws-shortcuts">
+    <summary class="btn btn-sm btn-ghost">{% if LANGUAGE_CODE == 'ar' %}الاختصارات{% else %}Shortcuts{% endif %}</summary>
+    <dl class="fb-panel tws-keys">
+      <div><dt><kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd></dt><dd>{% if LANGUAGE_CODE == 'ar' %}الأيام والأوقات{% else %}Days and times{% endif %}</dd></div>
+      <div><dt><kbd>Enter</kbd></dt><dd>{% if LANGUAGE_CODE == 'ar' %}التحديد<span data-changes> ثم النقل</span>{% else %}Select<span data-changes>, then move</span>{% endif %}</dd></div>
+      <div data-changes><dt><kbd>L</kbd></dt><dd>{% if LANGUAGE_CODE == 'ar' %}قفل الشعبة{% else %}Lock{% endif %}</dd></div>
+      <div data-changes><dt><kbd>T</kbd></dt><dd>{% if LANGUAGE_CODE == 'ar' %}تغيير الوقت{% else %}Change the time{% endif %}</dd></div>
+      <div data-changes><dt><kbd>Delete</kbd></dt><dd>{% if LANGUAGE_CODE == 'ar' %}إزالة{% else %}Remove{% endif %}</dd></div>
+      <div data-changes><dt><kbd>Ctrl</kbd><kbd>Z</kbd></dt><dd>{% if LANGUAGE_CODE == 'ar' %}تراجع{% else %}Undo{% endif %}</dd></div>
+      <div data-changes><dt><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>Z</kbd></dt><dd>{% if LANGUAGE_CODE == 'ar' %}إعادة{% else %}Redo{% endif %}</dd></div>
+      <div><dt>{% if LANGUAGE_CODE == 'ar' %}نقر مزدوج{% else %}Double click{% endif %}</dt><dd>{% if LANGUAGE_CODE == 'ar' %}التفاصيل{% else %}Details{% endif %}</dd></div>
+      <div><dt><kbd>/</kbd></dt><dd>{% if LANGUAGE_CODE == 'ar' %}تصفية{% else %}Filter{% endif %}</dd></div>
+      <div><dt><kbd>1</kbd> – <kbd>4</kbd></dt><dd>{% if LANGUAGE_CODE == 'ar' %}إظهار اللوحة{% else %}Go to a board{% endif %}</dd></div>
+      <div><dt><kbd>Shift</kbd><kbd>L</kbd></dt><dd>{% if LANGUAGE_CODE == 'ar' %}تبديل التخطيط{% else %}Next layout{% endif %}</dd></div>
+      <div><dt><kbd>S</kbd></dt><dd>{% if LANGUAGE_CODE == 'ar' %}الشعب المطلوبة{% else %}Required sections{% endif %}</dd></div>
+      <div><dt><kbd>I</kbd></dt><dd>{% if LANGUAGE_CODE == 'ar' %}المفتش{% else %}Inspector{% endif %}</dd></div>
+      <div><dt><kbd>D</kbd></dt><dd>{% if LANGUAGE_CODE == 'ar' %}طلب المقررات{% else %}Course demand{% endif %}</dd></div>
+      <div><dt><kbd>Esc</kbd></dt><dd>{% if LANGUAGE_CODE == 'ar' %}إغلاق{% else %}Close{% endif %}</dd></div>
+    </dl>
+  </details>
+  <button class="btn btn-sm btn-icon btn-neutral" id="twsSidebarToggle" type="button" aria-controls="twsSidebar" aria-expanded="false" aria-label="{% if LANGUAGE_CODE == 'ar' %}الشعب المطلوبة{% else %}Required sections{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}الشعب المطلوبة{% else %}Required sections{% endif %} (S)">{% icon "panel" %}</button>
+  <button class="btn btn-sm btn-icon btn-neutral" id="twsRpanelToggle" type="button" aria-controls="twsRpanel" aria-expanded="false" aria-label="{% if LANGUAGE_CODE == 'ar' %}المفتش{% else %}Inspector{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}المفتش{% else %}Inspector{% endif %} (I)">{% icon "panel-end" %}</button>
 </div>
 
-<div class="tws-drawer-backdrop" id="twsDrawerBackdrop"></div>
-<aside class="tws-drawer" id="twsDrawer" aria-hidden="true" inert>
-  <div class="accent-strip" id="twsDrawerAccent"></div>
-  <div class="hd">
-    <div>
-      <h2 id="twsDrawerTitle">—</h2>
-      <div class="sub" id="twsDrawerSub">—</div>
+<div class="app-fill tws-body" id="twsBody">
+  <aside class="tws-sidebar ux-pane" id="twsSidebar" aria-labelledby="twsSidebarTitle">
+    <div class="ux-pane-head">
+      <h2 class="ux-pane-title" id="twsSidebarTitle">{% if LANGUAGE_CODE == 'ar' %}الشعب المطلوبة{% else %}Required sections{% endif %}</h2>
+      <span class="n" id="twsSidebarCount"></span>
+      <span class="ux-spacer"></span>
+      <span class="alert-chip warn" id="twsSidebarLeft" hidden></span>
     </div>
-    <button class="close" id="twsDrawerClose" type="button" aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق{% else %}Close{% endif %}">✕</button>
+    <div class="tws-sidebar-tools">
+      <label class="fb-search fb-sm">{% icon "search" %}<span class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}تصفية المقررات{% else %}Filter courses{% endif %}</span><input id="twsSectionSearch" type="search" autocomplete="off" placeholder="{% if LANGUAGE_CODE == 'ar' %}تصفية المقررات…{% else %}Filter courses…{% endif %}"></label>
+      <button type="button" class="btn btn-sm btn-icon btn-neutral" id="twsAddCourse" aria-label="{% if LANGUAGE_CODE == 'ar' %}إضافة مقرر أو شعبة{% else %}Add a course or section{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}إضافة مقرر أو شعبة{% else %}Add a course or section{% endif %}">{% icon "plus" %}</button>
+      <button type="button" class="btn btn-sm btn-neutral" id="twsDepartments" hidden>{% if LANGUAGE_CODE == 'ar' %}الأقسام{% else %}Departments{% endif %}</button>
+    </div>
+    {# The programmes' weekly meetings for this timetable's courses, drawn by the page only when a course has something to say. #}
+    <div class="tws-meeting-summary" id="twsMeetingSummary" hidden></div>
+    <div class="ux-pane-body" id="twsSidebarBody">
+      <p class="tws-empty-state">{% if LANGUAGE_CODE == 'ar' %}اختر جدولاً أولاً{% else %}Select a timetable first{% endif %}</p>
+    </div>
+  </aside>
+  <div class="tws-quad" id="twsQuad">
+    <div class="tws-pane" data-idx="0"></div>
+    <div class="tws-pane" data-idx="1"></div>
+    <div class="tws-pane" data-idx="2"></div>
+    <div class="tws-pane" data-idx="3"></div>
+    <div class="tws-pane" data-idx="4" hidden></div>
+    <div class="tws-pane" data-idx="5" hidden></div>
+    <div class="tws-pane" data-idx="6" hidden></div>
+    <div class="tws-pane" data-idx="7" hidden></div>
+    <div class="tws-pane" data-idx="8" hidden></div>
+    <div class="tws-pane" data-idx="9" hidden></div>
+    <div class="tws-pane" data-idx="10" hidden></div>
+    <div class="tws-pane" data-idx="11" hidden></div>
+    <div class="tws-pane" data-idx="12" hidden></div>
+    <div class="tws-pane" data-idx="13" hidden></div>
+    <div class="tws-pane" data-idx="14" hidden></div>
+    <div class="tws-pane" data-idx="15" hidden></div>
   </div>
-  <div class="body" id="twsDrawerBody"></div>
-  <div class="footer">
-    <button type="button" id="twsDrawerLock" title="{% if LANGUAGE_CODE == 'ar' %}يثبّت أيام وأوقات هذه الشعبة؛ ويمكن تغيير القاعة.{% else %}Keeps this section's days and times; its room can still change.{% endif %}"><span class="ico">🔒</span><span class="lbl">{% if LANGUAGE_CODE == 'ar' %}قفل{% else %}Lock{% endif %}</span><span class="kbd">L</span></button>
-    <button type="button" class="danger" id="twsDrawerRemove"><span class="ico">🗑</span><span class="lbl">{% if LANGUAGE_CODE == 'ar' %}إزالة{% else %}Remove{% endif %}</span><span class="kbd">DEL</span></button>
+  <aside class="tws-rpanel ux-pane" id="twsRpanel" aria-label="{% if LANGUAGE_CODE == 'ar' %}المفتش{% else %}Inspector{% endif %}" aria-hidden="true">
+    <div class="ux-pane-head tws-rpanel-head">
+      <div class="ux-overflow">
+        <div class="ux-tabs" role="tablist" aria-label="{% if LANGUAGE_CODE == 'ar' %}المفتش{% else %}Inspector{% endif %}">
+          <button type="button" class="ux-tab tws-rpanel-tab active" role="tab" aria-selected="true" aria-controls="twsRpanelBody" data-tab="issues">{% if LANGUAGE_CODE == 'ar' %}المشاكل{% else %}Issues{% endif %} <span class="ux-tab-count" id="twsRpCountIssues"></span></button>
+          <button type="button" class="ux-tab tws-rpanel-tab" role="tab" aria-selected="false" aria-controls="twsRpanelBody" data-tab="selection">{% if LANGUAGE_CODE == 'ar' %}التحديد{% else %}Selection{% endif %}</button>
+          <button type="button" class="ux-tab tws-rpanel-tab" role="tab" aria-selected="false" aria-controls="twsRpanelBody" data-tab="students">{% if LANGUAGE_CODE == 'ar' %}الطلاب{% else %}Students{% endif %} <span class="ux-tab-count" id="twsRpCountStudents"></span></button>
+          <button type="button" class="ux-tab tws-rpanel-tab" role="tab" aria-selected="false" aria-controls="twsRpanelBody" data-tab="capacity">{% if LANGUAGE_CODE == 'ar' %}السعة{% else %}Capacity{% endif %}</button>
+          <button type="button" class="ux-tab tws-rpanel-tab" role="tab" aria-selected="false" aria-controls="twsRpanelBody" data-tab="repair" title="{% if LANGUAGE_CODE == 'ar' %}تحسين النقل{% else %}Move optimisation{% endif %}">{% if LANGUAGE_CODE == 'ar' %}النقل{% else %}Moves{% endif %}</button>
+        </div>
+      </div>
+    </div>
+    <p class="tws-unjudged-move" id="twsUnjudgedMove"></p>
+    <div class="ux-pane-body tws-rpanel-body" id="twsRpanelBody" role="tabpanel"></div>
+  </aside>
+</div>
+{# The keys of the timetables, shown while the keyboard is in one (timetable-split-keys.js); #twsGridSaid says what it is doing. #}
+<p id="twsGridKeys" class="ux-keys" hidden><b id="twsGridSaid" role="status"></b> {% if LANGUAGE_CODE == 'ar' %}الأسهم: الأيام والأوقات · <bdi>Page Up/Down</bdi>: الجدول التالي · <bdi>Enter</bdi>: التحديد<span data-changes>، ومرة أخرى للنقل</span> · <bdi>Esc</bdi>: إلغاء<span data-changes> · <bdi>L</bdi>: القفل · <bdi>T</bdi>: تغيير الوقت · <bdi>Delete</bdi>: الإزالة</span>{% else %}Arrows: days and times · Page Up/Down: next table · Enter: select<span data-changes>, again to move</span> · Esc: cancel<span data-changes> · L: lock · T: change the time · Delete: remove</span>{% endif %}</p>
+
+<section class="tws-bpanel collapsed" id="twsBpanel" aria-label="{% if LANGUAGE_CODE == 'ar' %}الطلب والموارد{% else %}Demand and resources{% endif %}">
+  <div class="tws-bpanel-handle" id="twsBpanelHandle">
+    <div class="ux-tabs" id="twsBpanelTabs" role="tablist" aria-label="{% if LANGUAGE_CODE == 'ar' %}الطلب والموارد{% else %}Demand and resources{% endif %}">
+      <button type="button" class="ux-tab tws-bpanel-tab active" role="tab" aria-selected="true" aria-controls="twsBpanelBody" data-tab="demand">{% if LANGUAGE_CODE == 'ar' %}طلب المقررات{% else %}Course demand{% endif %}</button>
+      <button type="button" class="ux-tab tws-bpanel-tab" role="tab" aria-selected="false" aria-controls="twsBpanelBody" data-tab="resources">{% if LANGUAGE_CODE == 'ar' %}الموارد{% else %}Resources{% endif %}</button>
+    </div>
+    {# What the selected or dragged class can do, and what the last press did. #}
+    <span class="tws-said" id="twsStatusHover"></span>
+    <span class="meta" id="twsBpanelMeta"></span>
+    <button type="button" class="btn btn-sm btn-ghost btn-icon" id="twsBpanelToggle" aria-controls="twsBpanelBody" aria-expanded="false" aria-label="{% if LANGUAGE_CODE == 'ar' %}إظهار أو إخفاء{% else %}Show or hide{% endif %}">{% icon "chevron-up" 16 "caret" %}</button>
+  </div>
+  <div class="tws-bpanel-body" id="twsBpanelBody" role="tabpanel"></div>
+</section>
+
+{# Two boards beside each other need this much room: a narrower window is led to the workspace. #}
+<div class="empty-state tws-narrow">
+  <p class="empty-title">{% if LANGUAGE_CODE == 'ar' %}يحتاج هذا العرض إلى نافذة أوسع{% else %}This view needs a wider window{% endif %}</p>
+  <p class="empty-hint">{% if LANGUAGE_CODE == 'ar' %}1100 بكسل على الأقل{% else %}At least 1100 pixels{% endif %}</p>
+  <a class="btn btn-primary" id="twsNarrowOne" href="{% url 'timetable_workspace_page' %}">{% if LANGUAGE_CODE == 'ar' %}فتح لوحة واحدة{% else %}Open one board{% endif %}</a>
+</div>
+{% endblock %}
+
+{% block body %}{{ block.super }}
+<div class="tws-drawer-backdrop" id="twsDrawerBackdrop"></div>
+<aside class="tws-drawer ux-pane" id="twsDrawer" aria-labelledby="twsDrawerTitle" aria-hidden="true" inert>
+  <div class="ux-dialog-head">
+    <div>
+      <h2 class="ux-dialog-title" id="twsDrawerTitle">—</h2>
+      <p class="ux-dialog-sub" id="twsDrawerSub">—</p>
+    </div>
+    <button class="btn btn-ghost btn-icon" id="twsDrawerClose" type="button" aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق{% else %}Close{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}إغلاق{% else %}Close{% endif %}">{% icon "close" %}</button>
+  </div>
+  <div class="ux-pane-body" id="twsDrawerBody"></div>
+  <div class="ux-dialog-foot">
+    <button type="button" class="btn btn-neutral" id="twsDrawerLock" title="{% if LANGUAGE_CODE == 'ar' %}يثبّت أيام وأوقات هذه الشعبة؛ ويمكن تغيير القاعة.{% else %}Keeps this section's days and times; its room can still change.{% endif %}">{% icon "lock" %}<span class="lbl">{% if LANGUAGE_CODE == 'ar' %}قفل{% else %}Lock{% endif %}</span><kbd>L</kbd></button>
+    <button type="button" class="btn btn-outline-danger" id="twsDrawerRemove">{% icon "trash" %}<span class="lbl">{% if LANGUAGE_CODE == 'ar' %}إزالة{% else %}Remove{% endif %}</span><kbd>Del</kbd></button>
   </div>
 </aside>
 
-<div class="tws-desktop-only">
-  <div class="card">
-    <div class="eyebrow">{% if LANGUAGE_CODE == 'ar' %}مساحة مقارنة واسعة{% else %}Wide comparison workspace{% endif %}</div>
-    <h2>{% if LANGUAGE_CODE == 'ar' %}عرض الحاسوب فقط{% else %}Desktop view only{% endif %}</h2>
-    <p>{% if LANGUAGE_CODE == 'ar' %}يحتاج العرض المقسّم إلى شاشة بعرض{% else %}Split compare needs at least{% endif %} {% if LANGUAGE_CODE == 'ar' %}<code>1100</code> بكسل{% else %}<code>1100 px</code>{% endif %} {% if LANGUAGE_CODE == 'ar' %}على الأقل لعرض 4 لوحات جنبًا إلى جنب.{% else %}of horizontal canvas to lay out 2×2 term panes side by side.{% endif %}</p>
-    <p>{% if LANGUAGE_CODE == 'ar' %}وسّع النافذة أو استخدم شاشة أكبر، ثم ستظهر مساحة المقارنة تلقائياً.{% else %}Expand the window or use a larger display, and the split workspace will appear automatically.{% endif %}</p>
-    <div class="width-note">
-      <span>{% if LANGUAGE_CODE == 'ar' %}العرض الحالي{% else %}Current width{% endif %}</span>
-      <strong id="twsCurrentWidth">—</strong>
-    </div>
-    <div class="tws-desktop-actions">
-      <a class="tws-fallback-action primary" href="/timetable-workspace/">{% if LANGUAGE_CODE == 'ar' %}فتح مساحة الجداول{% else %}Open Timetable Workspace{% endif %}</a>
-      <a class="tws-fallback-action" href="/">{% if LANGUAGE_CODE == 'ar' %}لوحة التحكم{% else %}Dashboard{% endif %}</a>
-      <button class="tws-fallback-action" type="button" onclick="history.length > 1 ? history.back() : location.assign('/timetable-workspace/')">{% if LANGUAGE_CODE == 'ar' %}رجوع{% else %}Back{% endif %}</button>
-    </div>
-  </div>
-</div>
-<script>
-  (function () {
-    const updateWidth = () => {
-      const el = document.getElementById('twsCurrentWidth');
-      if (el) el.textContent = window.innerWidth + '{% if LANGUAGE_CODE == 'ar' %} بكسل{% else %} px{% endif %}';
-    };
-    updateWidth();
-    window.addEventListener('resize', updateWidth);
-  }());
-</script>
-
 <div class="tws-modal-backdrop" id="twsModalBackdrop" hidden aria-hidden="true"></div>
-<div class="tws-modal" id="twsModal" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="twsModalTitle" hidden>
-  <div class="hd">
-    <div><h2 id="twsModalTitle">—</h2><div class="sub" id="twsModalSub"></div></div>
-    <button class="close" id="twsModalClose" type="button" aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق{% else %}Close{% endif %}">✕</button>
+<div class="tws-modal ux-dialog" id="twsModal" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="twsModalTitle" hidden>
+  <div class="ux-dialog-head">
+    <div>
+      <h2 class="ux-dialog-title" id="twsModalTitle">—</h2>
+      <p class="ux-dialog-sub" id="twsModalSub"></p>
+    </div>
+    <button class="btn btn-ghost btn-icon" id="twsModalClose" type="button" aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق{% else %}Close{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}إغلاق{% else %}Close{% endif %}">{% icon "close" %}</button>
   </div>
-  <div class="body" id="twsModalBody"></div>
-  <div class="footer" id="twsModalFooter"></div>
+  <div class="ux-dialog-body" id="twsModalBody"></div>
+  <div class="ux-dialog-foot" id="twsModalFooter"></div>
 </div>
 {% include "core/partials/timetable_own_time.html" %}
 {% include "core/partials/timetable_electives.html" %}
@@ -425,8 +271,9 @@
 <script src="{% static 'js/timetable-departments.js' %}?v=4"></script>
 <script src="{% static 'js/timetable-lane-groups.js' %}?v=1"></script>
 <script src="{% static 'js/timetable-group-week.js' %}?v=3"></script>
-<script src="{% static 'js/timetable-split-keys.js' %}?v=5"></script>
+<script src="{% static 'js/timetable-split-keys.js' %}?v=6"></script>
 <script src="{% static 'js/timetable-own-time.js' %}?v=1"></script>
 <script src="{% static 'js/timetable-electives.js' %}?v=3"></script>
-<script src="{% static 'js/page-timetable-workspace-split.js' %}?v=183"></script>
+<script src="{% static 'js/page-timetable-workspace-split.js' %}?v=184"></script>
+
 {% endblock %}

@@ -6,6 +6,7 @@
 const vm = require('node:vm');
 const { JSDOM } = require('jsdom');
 const { read, settle, inLanguage } = require('./student-groups-harness.cjs');
+const { loadSharedUtils } = require('./shared-utils-harness.cjs');
 const { run, option, LONG_KEY } = require('./repair-panel-harness.cjs');
 const { answerTo, electives: listsOf, started, ACTIONS, at, BLOCKED_RUN, BLOCKERS, BOARDS, BUDGET, CAPACITY, FULL, KEYS, keyOf, LABS, LECTURES, MOVES, NO_ANSWER, nothingAgainst, OLD_RUN, outcome, placed,
   PLACEMENTS, plus, refusal, RESULT, ROOMS, SAME_RUN, SCENARIO, TIMES, WORSE_RUN } = require('./split-page-server.cjs');
@@ -23,7 +24,11 @@ const TEXTS = ['title', 'placeholder', 'aria-label', 'data-slot-assist-title', '
 /* What stays in Latin letters: names a person or the catalogue wrote. */
 const NAMES = ['AI Draft 3', 'Old term', 'New draft', 'A copy', 'Dr. One', 'Dr. Two', 'PROGRAMMING I', 'DISCRETE STRUCTURES', 'CALCULUS II', 'ISLAMIC VALUES', 'ENGLISH LANGUAGE SKILLS II',
   'PRINCIPLES OF STATISTICS', 'AI PROGRAMMING', 'COMPUTER ORGANIZATION', 'DATABASE SYSTEMS', 'PROGRAM ELECTIVE COURSE I', 'Expert Systems', 'Information Retrieval',
-  'Selected Topics in Natural Language Processing and Speech', 'Program Elective Course III', 'Program Elective Course I'];
+  'Selected Topics in Natural Language Processing and Speech', 'Program Elective Course III', 'Program Elective Course I']
+  // A name in capitals is shown in a reader's letters (courseDisplayName).
+  .flatMap(name => [name, loadSharedUtils().courseDisplayName(name)])
+  // The longest first: one may be the beginning of another.
+  .sort((a, b) => b.length - a.length);
 
 /* The exact repair of CS112 S1's Sunday class: one of each mark a time can have. */
 const mended = (n, day, start, exact, extra = {}) => {
@@ -52,7 +57,9 @@ function textsAmong(nodes) {
    timetable-classic-harness.cjs opens the classic page with it. */
 function begin(language, { template, url, globals, scripts }) {
   const arabic = language === 'ar';
-  const html = inLanguage(template.replace(/{% include "(core\/partials\/timetable_(?:own_time|electives)\.html)" %}/g, (_all, part) => read(`core/templates/${part}`)), arabic).replace(/{% block (?:title|main_padding|content_width|content_fill|page_heading) %}[\s\S]*?{% endblock %}/g, '').replace(/<script[\s\S]*?<\/script>/g, '').replace(/{%[\s\S]*?%}/g, '').replace(/{{[\s\S]*?}}/g, '');
+  const html = inLanguage(template.replace(/{% include "(core\/partials\/timetable_(?:own_time|electives)\.html)" %}/g, (_all, part) => read(`core/templates/${part}`)), arabic).replace(/{% block (?:title|main_padding|content_width|content_fill|page_h1_attrs) %}[\s\S]*?{% endblock %}/g, '')
+    // The name of the page, as base.html has it.
+    .replace(/{% block page_heading %}([\s\S]*?){% endblock %}/, '<h1 class="page-header-module">$1</h1>').replace(/<script[\s\S]*?<\/script>/g, '').replace(/{%[\s\S]*?%}/g, '').replace(/{{[\s\S]*?}}/g, '');
   const dom = new JSDOM(html, { runScripts: 'outside-only', url: `http://split.test${url}`, pretendToBeVisual: true });
   const w = dom.window, d = w.document;
   const h = { w, d, arabic, notices: [], told: [], asked: [], passed: new Map(), errors: [], sent: [], agrees: true, busy: 0, held: 0, ...started(),
@@ -836,7 +843,7 @@ const PANEL_SCREENS = {
   },
   async optimiser(h, look) {
     const results = async (name, result, mode) => { h.w.showOptimiseResults(result, mode); look(name); await close(h); };
-    const clock = h.w.Date.now, words = new Set(), runs = h.$('#twsOptimise');
+    const clock = h.w.Date.now, words = new Set(), runs = h.$('#twsOptimiseLbl');
     let later = 0;
     h.w.Date.now = () => clock.call(h.w.Date) + (later += 4000);
     h.jobs = [{ status: 'running' }, { status: 'running' }, { status: 'succeeded' }];
@@ -858,7 +865,7 @@ const PANEL_SCREENS = {
     for (const [name, jobs] of [['failed', [{ status: 'running' }, { status: 'running', last_stage_seen: 'greedy' }, { status: 'failed', error_message: 'No placements found — nothing to optimise' }]],
       ['refused by a rule', [{ status: 'failed', error_message: refused }]], ['stopped', [{ status: 'cancelled' }]]]) {
       h.jobs = jobs;
-      const texts = new Set(), button = h.$('#twsOptimise');
+      const texts = new Set(), button = h.$('#twsOptimiseLbl');
       new h.w.MutationObserver(() => texts.add(button.textContent)).observe(button, { childList: true, characterData: true, subtree: true });
       await h.w.doOptimise('full');
       await rest(h);
@@ -888,12 +895,12 @@ const PANEL_SCREENS = {
     const made = { ...SCENARIO, id: 5, name: 'New draft' };
     h.on(/^\/ops\/tw\/scenarios\/5\/$/, { scenario: made, active_job: null });
 
-    await h.click('#twsLayoutTrigger');
+    await h.click('#twsViewMenu > summary');
     for (const [columns, rows] of [[2, 1], [4, 4]]) {
       h.$(`.tws-layout-cell[data-c="${columns}"][data-r="${rows}"]`).dispatchEvent(new h.w.MouseEvent('mousemove', { bubbles: true }));
       look(`panes ${columns} by ${rows}`);
     }
-    await h.click('#twsLayoutTrigger');
+    await h.click('#twsViewMenu > summary');
     h.w.confirmCloseSplitWorkspace();
     look('leaving');
     await close(h);
@@ -1036,8 +1043,8 @@ const CODE = new RegExp(`^(?:${[...Object.keys(KEYS), ...Object.values(KEYS), 'A
   'CS', 'ENG', 'GS', 'MATH', 'STAT', 'AI[23]?', 'DS2?', 'COE', 'S[123]', 'M1?', 'F', 'G\\d', 'P\\d', 'L\\d', '[ABCD]', 'D10', ...ROOMS.map(one => one.room_code), 'cand_00\\d'].join('|')})$`);
 /* Keys of the keyboard and the names of the solvers; and in a place of their own the name a
    column was saved under. */
-const NAMED = /\(Ctrl\+(?:Shift\+)?Z\)|\[Tab\]|\bCP-SAT\b|\bLNS\b/g;
-const OWN_PLACE = /^(?:Page Up\/Down|Enter|Esc|Delete|DEL|Shift\+L|[LTIS])$|^ESC$|\b(?:Lab|Online) \d/g;
+const NAMED = /\((?:Ctrl\+(?:Shift\+)?Z|[SI])\)|\[Tab\]|\bCP-SAT\b|\bLNS\b/g;
+const OWN_PLACE = /^(?:Page Up\/Down|Enter|Esc|Delete|Del|Ctrl|Shift|Shift\+L|[LTISZ])$|^ESC$|\b(?:Lab|Online) \d/g;
 const LATIN = /[0-9A-Za-z_]*[A-Za-z][0-9A-Za-z_]*/g;
 /* In an Arabic line the parts of a time range, a size, a sum, a signed number or a room change
    places unless they are set apart: by marks, by <bdi>, or by the style sheet. Those of a
@@ -1070,7 +1077,7 @@ function english(h) {
     // (Of what is gone from the page nobody can tell where it stood.)
     const inOrder = holder === 'text' && (!el.isConnected || Boolean(el.closest(ltr)));
     // (`known`: what one page says in Latin letters on purpose.)
-    const said = el?.matches('bdi, .kbd, textarea') ? text.replace(OWN_PLACE, ' ') : text;
+    const said = el?.matches('bdi, kbd, .kbd, textarea') ? text.replace(OWN_PLACE, ' ') : text;
     const faults = faultsIn(h.known ? said.replace(h.known, ' ') : said, inOrder);
     // What is set apart takes its direction from its first letter: an element in there is
     // passed over, marks are not.

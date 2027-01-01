@@ -9,13 +9,14 @@
     'HAS_SECTION',
     'HAS_ENROLLED_STUDENT',
   ]);
-  const PLAN_CHILD_LABELS = {
-    TTScenario: 'programs',
-    TTProgram: 'terms',
-    TTPlanTerm: 'groups',
-    TTBoard: 'courses',
-    TTCourse: 'sections',
-    TTSection: 'students',
+  /* What hangs under a node of each kind. */
+  const CHILD_KIND = {
+    TTScenario: 'TTProgram',
+    TTProgram: 'TTPlanTerm',
+    TTPlanTerm: 'TTBoard',
+    TTBoard: 'TTCourse',
+    TTCourse: 'TTSection',
+    TTSection: 'TTStudent',
   };
   const state = {
     scenarios: [],
@@ -57,50 +58,68 @@
     if (safeHtml.isSafe(message)) target.innerHTML = safeHtml`<span>${message}</span>`;
     else target.textContent = message;
   }
+  /* A drawing of the SVG kind has no `hidden` of its own. */
+  const show = (element, on) => element?.toggleAttribute('hidden', !on);
+  /* Facts in one line, with a dot between them. */
+  const lineOf = parts => safeHtml`<p class="ux-meta">${parts.filter(Boolean).map(part => safeHtml`<span>${part}</span> `)}</p>`;
+  /* "1 warning", "3 warnings": in Arabic the number follows its word. */
+  const counted = (number, one, many, arabic) => say(
+    `${number} ${Number(number) === 1 ? one : many}`, safeHtml`${arabic} ${bdi(number)}`);
 
   const T = IS_AR ? {
-    type: 'النوع', id: 'المعرّف', source: 'المصدر', target: 'الهدف', treePath: 'المسار في الشجرة',
-    node: 'العقدة', relationship: 'العلاقة', parent: 'الأصل', selection: 'العنصر المحدد',
-    noNodeSelected: 'لم تُحدد عقدة', selectHint: 'اختر عقدة أو علاقة لمعرفة سبب وجودها.',
-    selectedItem: 'العنصر المحدد', edgeDefault: 'علاقة في مخطط السيناريو المختار.',
-    nodeDefault: 'عقدة في مخطط السيناريو المختار.', commonDemand: 'طلاب لديهم طلب مشترك على المقررين',
-    focusSource: 'الانتقال إلى المصدر', focusTarget: 'الانتقال إلى الهدف', focusParent: 'الانتقال إلى الأصل',
-    expandNode: 'توسيع العقدة', collapseBranch: 'طي الفرع', fitGraph: 'ملاءمة المخطط', safeSlots: 'الأوقات الآمنة',
-    openSplit: 'فتح المقارنة المقسومة', relationshipEnds: 'طرفا العلاقة', treeNavigation: 'التنقل في الشجرة',
-    connected: 'الأدلة المرتبطة', sectionOps: 'إجراءات الشعبة', noPlacement: 'لا يوجد موضع مرتبط بهذه الشعبة.',
-    section: 'الشعبة', readOnly: 'توصيات للقراءة فقط', loadSlots: 'تحميل أوقات النقل الآمنة',
-    loadingSlots: 'جارٍ تحميل أوقات النقل الآمنة...', retry: 'إعادة المحاولة', currentImpact: 'الأثر الحالي',
-    noCandidates: 'لا توجد خيارات للنقل.', refresh: 'تحديث', recalculate: 'إعادة حساب الأوقات الآمنة',
-    preview: 'معاينة', critical: 'حرجة', warnings: 'تحذيرات', students: 'الطلاب', improves: 'التحسن',
-    movePreview: 'معاينة النقل', current: 'الحالي', after: 'بعد النقل', gain: 'المكسب',
-    noEvidence: 'لا توجد أدلة تعارض لهذا الخيار.', evidence: 'دليل', noCounts: 'لا توجد صفوف بعد.',
-    noSamples: 'لا توجد عينات علاقات بعد.', selectScenario: 'اختر السيناريو',
-    allPrograms: 'كل البرامج', allTerms: 'كل المستويات', unassigned: 'غير معيّنة',
+    type: 'النوع', id: 'المعرّف', source: 'المصدر', target: 'الهدف', treePath: 'المسار', parent: 'الأصل',
+    noNodeSelected: 'لم يُحدد شيء', selectHint: 'اختر عقدة أو خطاً في المخطط لمعرفة تفاصيله.',
+    selectedItem: 'العنصر المحدد', commonDemand: 'طلاب لديهم طلب مشترك على المقررين',
+    openSplit: 'فتح في العرض المقسّم', relationshipEnds: 'طرفا العلاقة', treeNavigation: 'في الشجرة',
+    connected: 'مرتبطة بـ', sectionOps: 'أوقات أخرى للشعبة', noPlacement: 'لا يوجد موضع مرتبط بهذه الشعبة.',
+    loadSlots: 'عرض الأوقات الآمنة', loadingSlots: 'جارٍ البحث عن أوقات آمنة…', retry: 'إعادة المحاولة',
+    now: 'الآن', noCandidates: 'لا توجد خيارات للنقل.', recalculate: 'إعادة الحساب', preview: 'معاينة',
+    gain: 'المكسب', noEvidence: 'لا تعارض في هذا الوقت.', evidence: 'دليل', noCounts: 'لا توجد صفوف بعد.',
+    noSamples: 'لا توجد علاقات بعد.', selectScenario: 'اختر جدولاً',
+    allPrograms: 'كل البرامج', allTerms: 'كل المستويات',
     /* Metric names. */
-    nodes: 'العقد', relationships: 'العلاقات', courses: 'المقررات', boards: 'اللوحات', placements: 'مواضع الشعب',
+    nodes: 'العقد', relationships: 'العلاقات', students: 'الطلاب', courses: 'المقررات', boards: 'اللوحات',
+    placements: 'مواضع الشعب', hidden: 'المخفية',
   } : {
-    type: 'Type', id: 'ID', source: 'Source', target: 'Target', treePath: 'Tree path',
-    node: 'Node', relationship: 'Relationship', parent: 'Parent', selection: 'Selection',
-    noNodeSelected: 'No node selected', selectHint: 'Select a node or relationship to inspect why it exists.',
-    selectedItem: 'Selected item', edgeDefault: 'Graph relationship from the selected scenario.',
-    nodeDefault: 'Graph node from the selected scenario.', commonDemand: 'Students with common course demand',
-    focusSource: 'Focus Source', focusTarget: 'Focus Target', focusParent: 'Focus Parent',
-    expandNode: 'Expand Node', collapseBranch: 'Collapse Branch', fitGraph: 'Fit Graph', safeSlots: 'Safe Slots',
-    openSplit: 'Open Split Workspace', relationshipEnds: 'Relationship Ends', treeNavigation: 'Tree Navigation',
-    connected: 'Connected Evidence', sectionOps: 'Section Operations', noPlacement: 'No placement id is attached to this section.',
-    section: 'Section', readOnly: 'Read-only recommender', loadSlots: 'Load safe move slots',
-    loadingSlots: 'Loading safe move slots...', retry: 'Retry', currentImpact: 'Current impact',
-    noCandidates: 'No move candidates returned.', refresh: 'Refresh', recalculate: 'Recalculate safe slots',
-    preview: 'Preview', critical: 'Critical', warnings: 'Warnings', students: 'Students', improves: 'Improves',
-    movePreview: 'Move Preview', current: 'Current', after: 'After', gain: 'Gain',
-    noEvidence: 'No conflict evidence for this candidate.', evidence: 'Evidence', noCounts: 'No rows yet.',
-    noSamples: 'No relationship samples yet.', selectScenario: 'Select scenario',
-    allPrograms: 'All programs', allTerms: 'All terms', unassigned: 'UNASSIGNED',
-    nodes: 'Nodes', relationships: 'Relationships', courses: 'Courses', boards: 'Boards', placements: 'Placements',
+    type: 'Type', id: 'ID', source: 'From', target: 'To', treePath: 'Path', parent: 'Parent',
+    noNodeSelected: 'Nothing selected', selectHint: 'Choose a node or a line in the graph to see what it is.',
+    selectedItem: 'Selected item', commonDemand: 'Students with common course demand',
+    openSplit: 'Open in split view', relationshipEnds: 'What it joins', treeNavigation: 'In the tree',
+    connected: 'Connected to', sectionOps: 'Other times for this section', noPlacement: 'This section has no placement yet.',
+    loadSlots: 'Show safe times', loadingSlots: 'Looking for safe times…', retry: 'Try again',
+    now: 'Now', noCandidates: 'No other time was found.', recalculate: 'Work out again', preview: 'Preview',
+    gain: 'Gain', noEvidence: 'Nothing clashes at this time.', evidence: 'Evidence', noCounts: 'No rows yet.',
+    noSamples: 'No relationships yet.', selectScenario: 'Select a timetable',
+    allPrograms: 'All programs', allTerms: 'All terms',
+    nodes: 'Nodes', relationships: 'Relationships', students: 'Students', courses: 'Courses', boards: 'Boards',
+    placements: 'Placements', hidden: 'Hidden',
+  };
+
+  /* The kinds of node, one and several, in the order of the tree. */
+  const KINDS = {
+    TTScenario: say(['Timetable', 'Timetables'], ['الجدول', 'الجداول']),
+    TTProgram: say(['Program', 'Programs'], ['البرنامج', 'البرامج']),
+    TTPlanTerm: say(['Term', 'Terms'], ['المستوى', 'المستويات']),
+    TTGroup: say(['Group', 'Groups'], ['المجموعة', 'المجموعات']),
+    TTBoard: say(['Board', 'Boards'], ['اللوحة', 'اللوحات']),
+    TTCourse: say(['Course', 'Courses'], ['المقرر', 'المقررات']),
+    TTSection: say(['Section', 'Sections'], ['الشعبة', 'الشعب']),
+    TTStudent: say(['Student', 'Students'], ['الطالب', 'الطلاب']),
+    TTSlot: say(['Time', 'Times'], ['الوقت', 'الأوقات']),
+    TTRoom: say(['Room', 'Rooms'], ['القاعة', 'القاعات']),
+    TTInstructor: say(['Teacher', 'Teachers'], ['المدرس', 'المدرسون']),
   };
 
   /* What the server writes in English, in the page's words. Anything not listed
-     (a name, a code, a graph type such as TTSection in a list) is left as it is. */
+     (a name, a code, a kind of relationship such as HAS_GROUP) is left as it is. */
+  const EN_DAYS = { SUN: 'Sun', MON: 'Mon', TUE: 'Tue', WED: 'Wed', THU: 'Thu', FRI: 'Fri', SAT: 'Sat' };
+  const EN_WORDS = {
+    'Instructor': 'Teacher', 'Capacity': 'Max students', 'Credits earned': 'Hours earned', 'Current credits': 'Hours now',
+    'plan_navigation': 'Plan tree', 'board_roster_course_match': 'Board roster matches the course',
+    'overlaps': 'Overlap in time', 'instructor_clashes': 'Teacher clash', 'room_clashes': 'Room clash',
+    'cross_board_student_clash': 'Course demand overlaps between boards', 'clean': 'Clean', 'risky': 'Risky', 'avoid': 'Avoid',
+    'critical': 'Critical', 'warning': 'Warning', 'primary': 'Primary', 'visitor': 'Visitor',
+  };
   const AR_DAYS = { SUN: 'الأحد', MON: 'الاثنين', TUE: 'الثلاثاء', WED: 'الأربعاء', THU: 'الخميس', FRI: 'الجمعة', SAT: 'السبت' };
   const AR_WORDS = {
     /* Names of details. */
@@ -110,7 +129,7 @@
     'Board': 'اللوحة', 'Day': 'اليوم', 'Time': 'الوقت', 'Room': 'القاعة', 'Instructor': 'المدرس', 'Capacity': 'السعة',
     'Registered': 'المسجلون', 'Locked': 'مقفل', 'Start': 'البداية', 'End': 'النهاية', 'Kind': 'الصنف', 'Severity': 'الشدة',
     'Shared students': 'الطلاب المشتركون', 'Students with common course demand': 'طلاب لديهم طلب مشترك على المقررين',
-    'Visible children': 'العناصر التابعة الظاهرة', 'Hidden children': 'العناصر التابعة المخفية', 'Expanded': 'موسّعة',
+    'Visible below': 'الظاهر تحتها', 'Hidden below': 'المخفي تحتها',
     /* Values. */
     'Yes': 'نعم', 'No': 'لا', 'true': 'نعم', 'false': 'لا', 'critical': 'حرجة', 'warning': 'تحذير', 'standard': 'عادية',
     'primary': 'أساسي', 'visitor': 'زائر', 'plan_navigation': 'تنقل في الخطة',
@@ -122,26 +141,27 @@
     'Potential course-demand overlap': 'تداخل محتمل في طلب المقررات',
     'Common course demand overlaps in time across boards. Assignment to both sections has not been confirmed.':
       'يتداخل في الوقت طلب مشترك على المقررين بين اللوحات. ولم يتأكد تسجيل الطلاب في الشعبتين.',
-    /* Kinds of node, and the two renderers. */
-    'TTScenario': 'السيناريو', 'TTProgram': 'البرنامج', 'TTPlanTerm': 'المستوى', 'TTGroup': 'المجموعة',
-    'TTBoard': 'اللوحة', 'TTCourse': 'المقرر', 'TTSection': 'الشعبة', 'TTStudent': 'الطالب', 'TTSlot': 'الوقت',
-    'TTRoom': 'القاعة', 'TTInstructor': 'المدرس', 'plan': 'عرض الخطة', 'clashes': 'التعارضات',
-    'students': 'الطلاب', 'placements': 'مواضع الشعب',
     /* Move candidates. */
     'Best': 'الأفضل', 'Least bad': 'الأقل ضرراً', 'Clean': 'بلا تعارض', 'Risky': 'فيه مخاطرة', 'Avoid': 'يُتجنب',
     'clean': 'بلا تعارض', 'risky': 'فيه مخاطرة', 'avoid': 'يُتجنب', 'Candidate': 'خيار',
     'Best pattern': 'أفضل نمط', 'Least bad pattern': 'أقل الأنماط ضرراً', 'Clean pattern': 'نمط بلا تعارض',
     'Risky pattern': 'نمط فيه مخاطرة',
   };
-  Object.assign(AR_WORDS, AR_DAYS);
-  const known = value => Object.prototype.hasOwnProperty.call(AR_WORDS, value);
+  const DAYS = IS_AR ? AR_DAYS : EN_DAYS;
+  const WORDS = {
+    ...(IS_AR ? AR_WORDS : EN_WORDS), ...DAYS,
+    ...Object.fromEntries(Object.entries(KINDS).map(([type, [one]]) => [type, one])),
+  };
+  const known = value => Object.prototype.hasOwnProperty.call(WORDS, value);
   /* For what only the server writes: a type, a status, the name of a detail. */
-  const word = value => (IS_AR && known(value) ? AR_WORDS[value] : String(value));
+  const word = value => (known(value) ? WORDS[value] : String(value));
   /* Where a word of the server's or somebody's data can stand. */
   const wordOrData = value => (IS_AR && !known(value) ? bdi(value) : word(value));
 
-  /* "SUN 08:00-09:00": the day in words, the hours kept left to right. */
+  const hours = value => String(value).replace(/(\d\d:\d\d)-(\d\d:\d\d)/g, '$1–$2');
   const AR_WHEN = /\b(SUN|MON|TUE|WED|THU|FRI|SAT) (\d\d:\d\d(?:-\d\d:\d\d)?)/g;
+  const enText = text => hours(text).replace(/\b(SUN|MON|TUE|WED|THU|FRI|SAT)(?= \d\d:\d\d)/g, day => EN_DAYS[day]);
+  /* "SUN 08:00-09:00": the day in words, the hours kept left to right. */
   function arText(text) {
     const parts = String(text).split(AR_WHEN);
     const out = [];
@@ -149,10 +169,11 @@
       /* The space and the bar beside a day stay outside the <bdi>, or they change sides. */
       const [, words, gap] = /^(.*?)([\s|]*)$/.exec(parts[i]);
       if (words) out.push(bdi(words), gap);
-      if (i + 2 < parts.length) out.push(safeHtml`${AR_DAYS[parts[i + 1]]} ${ltr(parts[i + 2])}`);
+      if (i + 2 < parts.length) out.push(safeHtml`${AR_DAYS[parts[i + 1]]} ${ltr(hours(parts[i + 2]))}`);
     }
     return safeHtml`${out}`;
   }
+  const timed = text => (IS_AR ? arText(text) : enText(text));
 
   /* A programme's code, or several with commas: never the name of a course. */
   const CODES = '[A-Z]{2,4}\\d?(?:, ?[A-Z]{2,4}\\d?)*';
@@ -172,8 +193,8 @@
   ];
   function evidenceText(text) {
     const value = String(text);
-    if (!IS_AR) return value;
-    if (known(value)) return AR_WORDS[value];
+    if (known(value)) return WORDS[value];
+    if (!IS_AR) return enText(value).replace(/^Instructor clash: /, 'Teacher clash: ');
     for (const [pattern, arabic] of AR_EVIDENCE) {
       const match = pattern.exec(value);
       if (match) return arabic(match);
@@ -181,21 +202,21 @@
     return arText(value);
   }
 
-  /* The server's line under a node's name, by the kind of node. */
+  /* The server's line under a node's name, in its parts, by the kind of node. */
   function nodeDetail(node) {
     const value = String(node.detail);
-    if (!IS_AR) return value;
     let match;
     if (node.type === 'TTBoard' && (match = /^Term (\d+|-) \| (.*)$/.exec(value))) {
-      return safeHtml`المستوى ${bdi(match[1])} | ${bdi(match[2])}`;
+      return [safeHtml`${say('Term', 'المستوى')} ${bdi(match[1])}`, match[2] && bdi(match[2])];
     }
     if (node.type === 'TTPlanTerm' && (match = new RegExp(`^Program (${CODES})$`).exec(value))) {
-      return safeHtml`البرنامج ${bdi(match[1])}`;
+      return [safeHtml`${say('Program', 'البرنامج')} ${bdi(match[1])}`];
     }
     if (node.type === 'TTSection' && (match = new RegExp(`^(?:(.*) \\| )?(${WHEN})$`).exec(value))) {
-      return match[1] ? safeHtml`${bdi(match[1])} | ${arText(match[2])}` : arText(match[2]);
+      return [match[1] && bdi(courseDisplayName(match[1])), timed(match[2])];
     }
-    return bdi(value);
+    if (node.type === 'TTSlot') return [ltr(hours(value))];
+    return [bdi(node.type === 'TTCourse' ? courseDisplayName(value) : value)];
   }
 
   /* "AI Term 3" and "Term 3" are labels the server makes; any other is a name. */
@@ -203,9 +224,17 @@
   function boardName(label) {
     return IS_AR ? String(label).replace(TERM_LABEL, '$1المستوى $2') : String(label);
   }
+  /* The name a person reads: a time with its day in words, and a course that comes
+     as its key (CODE::ITS_NAME) as code and name. */
   function nodeName(node) {
-    const label = node.label || node.id;
-    return node.type === 'TTBoard' || node.type === 'TTPlanTerm' ? boardName(label) : label;
+    const label = String(node.label || node.id);
+    if (node.type === 'TTBoard' || node.type === 'TTPlanTerm') return boardName(label);
+    if (node.type === 'TTSlot') return label.replace(/^(SUN|MON|TUE|WED|THU|FRI|SAT)(?= \d\d:\d\d)/, day => DAYS[day]);
+    return node.type === 'TTCourse' ? courseName(label) : label;
+  }
+  function courseName(key) {
+    const [code, name] = key.split('::');
+    return name ? `${code} ${courseDisplayName(name.replace(/_/g, ' '))}` : key;
   }
 
   /* A failed request: the reasons the server is known to give, else what it sent. */
@@ -218,16 +247,6 @@
   function problem(text) {
     if (!IS_AR) return text;
     return AR_PROBLEMS[text] || safeHtml`تعذّر تنفيذ الطلب: ${ltr(text)}`;
-  }
-
-  function esc(value) {
-    return String(value ?? '').replace(/[&<>"']/g, ch => ({
-      '&': '&amp;',
-      '<': '&lt;',
-      '>': '&gt;',
-      '"': '&quot;',
-      "'": '&#39;',
-    }[ch]));
   }
 
   async function api(url, options = {}) {
@@ -246,21 +265,29 @@
 
   function setBusy(buttonId, busy) {
     const button = $(buttonId);
-    if (!button) return;
-    button.disabled = Boolean(busy);
-    button.classList.toggle('is-busy', Boolean(busy));
+    if (button) button.disabled = Boolean(busy);
   }
 
-  function setScenarioStatus(label, tone = 'idle') {
+  function setScenarioStatus(label, tone = 'info') {
     const pill = $('tgScenarioStatus');
     if (!pill) return;
     pill.textContent = label;
     pill.dataset.tone = tone;
+    show(pill, Boolean(label));
   }
 
   function setStatusMessage(message) {
     const target = $('tgNeo4jMessage');
     if (target) put(target, message);
+  }
+
+  /* The three parts of the panel beside the graph. */
+  function openPane(name) {
+    document.querySelectorAll('[data-tg-pane]').forEach(tab => {
+      const chosen = tab.dataset.tgPane === name;
+      tab.classList.toggle('active', chosen);
+      show(document.getElementById(tab.getAttribute('aria-controls')), chosen);
+    });
   }
 
   function setGraphToolStatus(message, tone = '') {
@@ -333,7 +360,7 @@
     if (pill) {
       pill.textContent = connected ? say('Connected', 'متصل')
         : configured ? say('Not connected', 'غير متصل') : say('Not configured', 'غير مهيأ');
-      pill.dataset.tone = connected ? 'good' : configured ? 'warn' : 'idle';
+      pill.dataset.tone = connected ? 'ok' : configured ? 'warning' : '';
     }
     $('tgDriver').textContent = status.driver_installed ? say('Installed', 'مثبت') : say('Missing', 'غير موجود');
     put($('tgUri'), IS_AR && status.uri ? bdi(status.uri) : status.uri || '-');
@@ -343,7 +370,7 @@
 
   async function loadScenarios() {
     setBusy('tgLoadScenarios', true);
-    setScenarioStatus(say('Loading', 'جارٍ التحميل'), 'idle');
+    setScenarioStatus(say('Loading', 'جارٍ التحميل'));
     const year = $('tgYear').value.trim();
     const term = $('tgTerm').value.trim();
     try {
@@ -361,10 +388,10 @@
         $('tgScenario').value = state.selectedScenarioId;
         await previewScenario(state.selectedScenarioId);
       } else {
-        renderEmpty(say('No scenarios found for this year and term.', 'لا توجد سيناريوهات لهذه السنة وهذا الفصل.'));
+        renderEmpty(say('No timetables for this year and term.', 'لا توجد جداول لهذه السنة وهذا الفصل.'));
       }
     } catch (err) {
-      renderEmpty(err.message ? problem(err.message) : say('Could not load scenarios.', 'تعذّر تحميل السيناريوهات.'));
+      renderEmpty(err.message ? problem(err.message) : say('The timetables could not be loaded.', 'تعذّر تحميل الجداول.'));
     } finally {
       setBusy('tgLoadScenarios', false);
     }
@@ -393,21 +420,21 @@
     state.selectedScenarioId = String(scenarioId || '');
     updateWorkspaceContextLinks();
     if (!scenarioId) {
-      renderEmpty(say('Select a scenario to preview its graph twin.', 'اختر سيناريو لمعاينة مخططه.'));
+      renderEmpty(say('Select a timetable to see its graph.', 'اختر جدولاً لعرض مخططه.'));
       return;
     }
     setBusy('tgPreview', true);
-    setScenarioStatus(say('Previewing', 'جارٍ المعاينة'), 'idle');
+    setScenarioStatus(say('Previewing', 'جارٍ المعاينة'));
     try {
       const data = await api(urlFor(cfg.summaryUrlTemplate, scenarioId));
       state.summary = data;
       resetPlanExplore();
       renderSummary(data);
       await loadGraphView(state.graphMode);
-      setScenarioStatus(say('Preview ready', 'المعاينة جاهزة'), 'good');
+      setScenarioStatus(say('Preview ready', 'المعاينة جاهزة'), 'ok');
     } catch (err) {
       renderEmpty(err.message ? problem(err.message) : say('Could not preview graph.', 'تعذّرت معاينة المخطط.'));
-      setScenarioStatus(say('Preview failed', 'فشلت المعاينة'), 'warn');
+      setScenarioStatus(say('Preview failed', 'فشلت المعاينة'), 'warning');
     } finally {
       setBusy('tgPreview', false);
     }
@@ -416,43 +443,42 @@
   async function syncScenario() {
     const scenarioId = $('tgScenario').value;
     if (!scenarioId) {
-      renderEmpty(say('Select a scenario before syncing Neo4j.', safeHtml`اختر سيناريو قبل المزامنة مع <bdi>Neo4j</bdi>.`));
+      renderEmpty(say('Select a timetable before syncing Neo4j.', safeHtml`اختر جدولاً قبل المزامنة مع <bdi>Neo4j</bdi>.`));
       return;
     }
+    openPane('neo4j');
     setBusy('tgSync', true);
-    setScenarioStatus(say('Syncing', 'جارٍ المزامنة'), 'idle');
+    setScenarioStatus(say('Syncing', 'جارٍ المزامنة'));
     try {
       const data = await api(urlFor(cfg.syncUrlTemplate, scenarioId), { method: 'POST' });
       state.summary = data;
       renderSummary(data);
-      setScenarioStatus(say('Synced to Neo4j', 'تمت المزامنة'), 'good');
+      setScenarioStatus(say('Synced to Neo4j', 'تمت المزامنة'), 'ok');
       setStatusMessage(say(`Neo4j sync completed at ${data.synced_at || 'now'}.`,
         safeHtml`اكتملت المزامنة مع <bdi>Neo4j</bdi>. الوقت: ${data.synced_at ? ltr(data.synced_at) : 'الآن'}.`));
       await checkStatus();
     } catch (err) {
-      setScenarioStatus(say('Sync blocked', 'تعذّرت المزامنة'), 'warn');
+      setScenarioStatus(say('Sync blocked', 'تعذّرت المزامنة'), 'warning');
       setStatusMessage(err.message ? problem(err.message) : say('Neo4j sync failed.', safeHtml`فشلت المزامنة مع <bdi>Neo4j</bdi>.`));
     } finally {
       setBusy('tgSync', false);
     }
   }
 
+  const factRows = rows => rows.map(([name, value]) => safeHtml`<div><dt>${name}</dt><dd>${value}</dd></div>`);
+
   function renderEmpty(message) {
-    $('tgScenarioName').textContent = say('No scenario selected', 'لم يُختر سيناريو');
     $('tgMetrics').innerHTML = '';
     $('tgNodeCounts').innerHTML = '';
     $('tgRelCounts').innerHTML = '';
-    $('tgSamples').innerHTML = safeHtml`<div class="tg-empty">${message}</div>`;
-    put($('tgSampleCount'), say('0 rows', safeHtml`عدد الصفوف: <bdi>0</bdi>`));
+    $('tgSamples').innerHTML = '';
+    $('tgSampleCount').textContent = '';
     clearGraphExplorer(message);
-    setScenarioStatus(say('Idle', 'في الانتظار'), 'idle');
+    setScenarioStatus('');
   }
 
   function renderSummary(data) {
-    const scenario = data.scenario || {};
     const summary = data.summary || {};
-    put($('tgScenarioName'), scenario.name ? (IS_AR ? bdi(scenario.name) : scenario.name)
-      : say(`Scenario ${scenario.id || ''}`, safeHtml`السيناريو ${bdi(scenario.id || '')}`));
     renderMetrics(summary);
     renderCounts('tgNodeCounts', summary.node_counts || {});
     renderCounts('tgRelCounts', summary.relationship_counts || {});
@@ -460,52 +486,42 @@
   }
 
   function renderMetrics(summary) {
-    const metrics = [
+    $('tgMetrics').innerHTML = safeHtml`${factRows([
       [T.nodes, summary.node_count || 0],
       [T.relationships, summary.relationship_count || 0],
       [T.students, summary.students || 0],
       [T.courses, summary.courses || 0],
       [T.boards, summary.boards || 0],
       [T.placements, summary.placements || 0],
-    ];
-    $('tgMetrics').innerHTML = safeHtml`${metrics.map(([label, value]) => safeHtml`
-      <div class="tg-metric">
-        <span>${label}</span>
-        <strong>${value}</strong>
-      </div>
-    `)}`;
+    ])}`;
   }
+
+  /* A kind of node with its colour in the graph, or the code of a relationship. */
+  const kindHtml = (type, name = word(type)) => (KINDS[type]
+    ? safeHtml`<span class="tg-kind" data-type="${type}"><i class="tg-dot"></i>${name}</span>` : ltr(type));
 
   function renderCounts(targetId, counts) {
     const entries = Object.entries(counts).sort((a, b) => b[1] - a[1]);
-    const target = $(targetId);
-    if (!entries.length) {
-      target.innerHTML = safeHtml`<div class="tg-empty small">${T.noCounts}</div>`;
-      return;
-    }
-    target.innerHTML = safeHtml`${entries.map(([label, value]) => safeHtml`
-      <div class="tg-count">
-        <span>${bdi(word(label))}</span>
-        <strong>${value}</strong>
-      </div>
-    `)}`;
+    $(targetId).innerHTML = entries.length
+      ? safeHtml`${factRows(entries.map(([type, value]) => [kindHtml(type, KINDS[type]?.[1]), value]))}`
+      : safeHtml`<p>${T.noCounts}</p>`;
   }
 
   function renderSamples(relationships) {
     const rows = relationships.slice(0, 18);
-    put($('tgSampleCount'), say(`${rows.length} rows`, safeHtml`عدد الصفوف: ${bdi(rows.length)}`));
+    $('tgSampleCount').textContent = rows.length;
     if (!rows.length) {
-      $('tgSamples').innerHTML = safeHtml`<div class="tg-empty">${T.noSamples}</div>`;
+      $('tgSamples').innerHTML = safeHtml`<p>${T.noSamples}</p>`;
       return;
     }
     $('tgSamples').innerHTML = safeHtml`${rows.map(rel => {
       const props = rel.props || {};
       const detail = props.kind || props.link_type || props.source || props.program || '';
       return safeHtml`
-        <div class="tg-sample-row">
-          <span>${word(rel.start_label)}<b>${ltr(rel.start_key)}</b></span>
-          <strong>${bdi(rel.type)}</strong>
-          <span>${word(rel.end_label)}<b>${ltr(rel.end_key)}</b></span>
+        <div class="tg-sample">
+          <span>${kindHtml(rel.start_label)} ${ltr(rel.start_key)}</span>
+          <b>${ltr(rel.type)}</b>
+          <span>${kindHtml(rel.end_label)} ${ltr(rel.end_key)}</span>
           ${detail ? safeHtml`<em>${wordOrData(detail)}</em>` : ''}
         </div>
       `;
@@ -517,7 +533,7 @@
     state.selectedScenarioId = String(scenarioId || '');
     updateWorkspaceContextLinks();
     if (!scenarioId) {
-      clearGraphExplorer(say('Select a scenario to load a graph view.', 'اختر سيناريو لتحميل المخطط.'));
+      clearGraphExplorer(say('Select a timetable to see its graph.', 'اختر جدولاً لعرض مخططه.'));
       return;
     }
     state.graphMode = mode || 'clashes';
@@ -538,7 +554,7 @@
       state.graphData = { ...data, nodes: data.nodes || [], edges: data.edges || [] };
       state.graphSelection = { item: null, isEdge: false };
       state.pendingFocusNodeId = '';
-      if (state.graphMode === 'plan') resetPlanExplore();
+      if (state.graphMode === 'plan') startPlanTree();
       renderPlanControls(data);
       renderGraphExplorer(data);
     } catch (err) {
@@ -550,7 +566,8 @@
     const controls = $('tgPlanControls');
     if (!controls) return;
     const isPlan = (data?.mode || state.graphMode) === 'plan';
-    controls.classList.toggle('is-hidden', !isPlan);
+    show(controls, isPlan);
+    show($('tgTreeTools'), isPlan);
     renderGraphTools();
     if (!isPlan) return;
 
@@ -578,7 +595,6 @@
     }
     const studentsToggle = $('tgPlanStudents');
     if (studentsToggle) studentsToggle.checked = state.planFilters.includeStudents;
-    renderTreeSummary(data);
     renderGraphTools();
   }
 
@@ -594,49 +610,19 @@
     if (collapseButton) collapseButton.disabled = !canCollapse;
   }
 
+  /* What the colours on the stage stand for, how many of each there are, and how many of the tree are
+     still closed. */
   function renderTreeSummary(data) {
     const target = $('tgTreeSummary');
     if (!target) return;
     const tree = data?.tree || {};
-    const counts = tree.visible_node_counts || tree.node_counts || {};
-    const fullCounts = tree.source_node_counts || tree.node_counts || {};
-    const parts = [
-      [say('Scenarios', 'السيناريوهات'), counts.TTScenario],
-      [say('Programs', 'البرامج'), counts.TTProgram],
-      [say('Terms', 'المستويات'), counts.TTPlanTerm],
-      [say('Groups', 'المجموعات'), counts.TTBoard],
-      [say('Courses', 'المقررات'), counts.TTCourse],
-      [say('Sections', 'الشعب'), counts.TTSection],
-      [say('Students', 'الطلاب'), counts.TTStudent],
-    ].filter(([, value]) => value);
-    const totalVisible = Object.values(counts).reduce((sum, value) => sum + Number(value || 0), 0);
-    const totalFull = Object.values(fullCounts).reduce((sum, value) => sum + Number(value || 0), 0);
-    const hidden = Math.max(0, totalFull - totalVisible);
-    const selected = state.planExplore.selectedNodeId
-      ? (state.graphData.nodes || []).find(node => node.id === state.planExplore.selectedNodeId)
-      : null;
-    const nextCount = selected ? getPlanChildren(selected.id).length : 0;
-    if (!parts.length) {
-      target.textContent = say('Scenario', 'السيناريو');
-      return;
-    }
-    if (IS_AR) {
-      const list = parts.map(([label, value], index) => safeHtml`${index ? ' ← ' : ''}${label}: ${bdi(value)}`);
-      put(target, safeHtml`${list}${hidden ? safeHtml` · المخفية: ${bdi(hidden)}` : ''}${selected && nextCount
-        ? safeHtml` · التالي: ${childWord(selected.type)} ${bdi(nextCount)}` : ''}`);
-      return;
-    }
-    const nextText = selected && nextCount
-      ? ` · next ${nextCount} ${PLAN_CHILD_LABELS[selected.type] || 'nodes'}`
-      : '';
-    target.textContent = `${parts.map(([label, value]) => `${value} ${label}`).join(' -> ')}${hidden ? ` · ${hidden} hidden` : ''}${nextText}`;
-  }
-
-  /* What hangs under a node of this kind, as a plural. */
-  function childWord(type) {
-    const english = PLAN_CHILD_LABELS[type];
-    const arabic = { programs: 'البرامج', terms: 'المستويات', groups: 'المجموعات', courses: 'المقررات', sections: 'الشعب', students: 'الطلاب' };
-    return say(english, arabic[english] || 'العناصر');
+    const counts = tree.visible_node_counts || countByType(data?.nodes || []);
+    const all = tree.source_node_counts || counts;
+    const total = of => Object.values(of).reduce((sum, value) => sum + Number(value || 0), 0);
+    const hidden = Math.max(0, total(all) - total(counts));
+    target.innerHTML = safeHtml`${Object.keys(KINDS).filter(type => counts[type]).map(type => safeHtml`
+      <li data-type="${type}"><i class="tg-dot"></i>${KINDS[type][1]} <b>${counts[type]}</b></li>`)}${hidden
+  ? safeHtml`<li>${T.hidden} <b>${hidden}</b></li>` : ''}`;
   }
 
   function resetPlanExplore() {
@@ -645,6 +631,14 @@
     state.planExplore.childrenByParent = new Map();
     state.planExplore.parentByChild = new Map();
     state.planExplore.preferredParentByChild = new Map();
+  }
+
+  /* The tree begins with what stands right under the timetable. */
+  function startPlanTree() {
+    resetPlanExplore();
+    const { nodesById, parentByChild } = indexPlanTree(state.graphData);
+    const root = getPlanRoot(state.graphData, nodesById, parentByChild);
+    if (root) expandPlanNode(root.id);
   }
 
   function countByType(nodes) {
@@ -770,7 +764,7 @@
   /* What a node is called: as the server sent it, and as this page shows it. */
   function nodeNames(node) {
     const names = [node.label || '', nodeName(node) || ''];
-    if (IS_AR && node.type === 'TTScenario') names.push('السيناريو');  // the word on the canvas
+    if (IS_AR && node.type === 'TTScenario') names.push('الجدول');  // the word on the canvas
     return names.map(name => String(name).toLowerCase());
   }
 
@@ -818,17 +812,18 @@
     const query = $('tgGraphSearch')?.value || '';
     if (!query.trim()) {
       state.graphViewer?.clearFocus?.();
-      setGraphToolStatus(say('Type a node name, course, section, or student ID.', 'اكتب اسم عقدة أو مقرر أو شعبة أو رقم طالب.'), 'warn');
+      setGraphToolStatus(say('Type a node name, course, section, or student ID.', 'اكتب اسم عقدة أو مقرر أو شعبة أو رقم طالب.'), 'warning');
       return;
     }
     if (state.graphMode === 'plan') {
       const match = findPlanNode(query);
       if (!match) {
-        setGraphToolStatus(say(`No plan node found for "${query.trim()}".`, safeHtml`لا توجد عقدة في الخطة تطابق ${bdi(query.trim())}.`), 'warn');
+        setGraphToolStatus(say(`No plan node found for "${query.trim()}".`, safeHtml`لا توجد عقدة في الخطة تطابق ${bdi(query.trim())}.`), 'warning');
         return;
       }
       revealPlanNode(match.id);
-      setGraphToolStatus(say(`Found ${match.label || match.id}. Path opened.`, safeHtml`عُثر على ${bdi(nodeName(match))} وفُتح المسار إليه.`), 'good');
+      openPane('selection');
+      setGraphToolStatus(say(`Found ${nodeName(match)}. Path opened.`, safeHtml`عُثر على ${bdi(nodeName(match))} وفُتح المسار إليه.`));
       return;
     }
     /* Not the viewer's own search: it knows a node only by the label it was given. */
@@ -836,12 +831,13 @@
     const found = match ? state.graphViewer?.focusNode?.(match.id, true) : null;
     if (!found) {
       state.graphViewer?.cy?.nodes().removeClass('is-search-result');  // the mark of the last search
-      setGraphToolStatus(say(`No visible node found for "${query.trim()}".`, safeHtml`لا توجد عقدة ظاهرة تطابق ${bdi(query.trim())}.`), 'warn');
+      setGraphToolStatus(say(`No visible node found for "${query.trim()}".`, safeHtml`لا توجد عقدة ظاهرة تطابق ${bdi(query.trim())}.`), 'warning');
       return;
     }
     state.graphSelection = { item: found, isEdge: false };
+    openPane('selection');
     renderGraphDetail(found);
-    setGraphToolStatus(focused(found), 'good');
+    setGraphToolStatus(focused(found));
   }
 
   function clearGraphExplorer(message) {
@@ -851,36 +847,30 @@
     $('tgExplorerNodes').innerHTML = '';
     $('tgExplorerEdges').innerHTML = '';
     const canvas = $('tgGraphCanvas');
-    const svg = $('tgExplorerSvg');
-    if (canvas) {
-      canvas.innerHTML = '';
-      canvas.classList.add('is-hidden');
-    }
-    if (svg) {
-      svg.classList.remove('is-hidden');
-    }
+    if (canvas) canvas.innerHTML = '';
+    show(canvas, false);
+    show($('tgExplorerSvg'), false);
+    if ($('tgTreeSummary')) $('tgTreeSummary').innerHTML = '';
     const empty = $('tgExplorerEmpty');
-    const shown = message || say('No graph loaded.', 'لم يُحمَّل المخطط.');
-    put(empty, shown);
-    empty.classList.remove('is-hidden');
+    put(empty, message || say('No graph loaded.', 'لم يُحمَّل المخطط.'));
+    show(empty, true);
     renderGraphDetail(null);
     renderGraphTools();
-    setGraphToolStatus(shown, 'warn');
+    setGraphToolStatus('');
   }
 
   function renderGraphExplorer(data) {
     const viewData = state.graphMode === 'plan' ? buildVisiblePlanGraph(data) : data;
-    if (state.graphMode === 'plan') renderTreeSummary(viewData);
+    renderTreeSummary(viewData);
     const graph = {
       nodes: (viewData.nodes || []).map(node => ({ ...node, label: nodeName(node) })),
       edges: (viewData.edges || []).filter(edge => edge.source && edge.target),
     };
-    const empty = $('tgExplorerEmpty');
     if (!graph.nodes.length) {
-      clearGraphExplorer(say('This graph lens has no rows for the selected scenario.', 'لا توجد صفوف في هذا العرض للسيناريو المختار.'));
+      clearGraphExplorer(say('This view has nothing to show for the timetable.', 'لا شيء في هذا العرض للجدول المختار.'));
       return;
     }
-    empty.classList.add('is-hidden');
+    show($('tgExplorerEmpty'), false);
     renderGraphTools();
     if (window.TimetableCyGraphViewer && $('tgGraphCanvas')) {
       renderGraphWithCytoscape(viewData, graph);
@@ -892,21 +882,18 @@
   function renderGraphWithCytoscape(data, graph) {
     destroyGraphViewer();
     const canvas = $('tgGraphCanvas');
-    const svg = $('tgExplorerSvg');
     if (!canvas) {
       renderGraphWithSvg(data, graph);
       return;
     }
     $('tgExplorerEdges').innerHTML = '';
     $('tgExplorerNodes').innerHTML = '';
-    canvas.classList.remove('is-hidden');
-    if (svg) svg.classList.add('is-hidden');
+    show(canvas, true);
+    show($('tgExplorerSvg'), false);
 
     try {
       state.graphViewer = new window.TimetableCyGraphViewer(canvas, {
         onReady: counts => {
-          /* The bundle writes the root node's word itself. */
-          if (IS_AR) state.graphViewer?.cy?.nodes('[type = "TTScenario"]').data('label', 'السيناريو');
           if (state.pendingFocusNodeId) {
             const focused = state.graphViewer?.focusNode?.(state.pendingFocusNodeId);
             if (focused) {
@@ -921,13 +908,10 @@
           if (selected) {
             renderGraphDetail(selected);
           } else {
-            renderGraphDetail({
-              label: state.graphMode === 'plan' ? say('Scenario root loaded', 'تم تحميل جذر السيناريو') : say('Graph loaded', 'تم تحميل المخطط'),
-              type: data.mode || state.graphMode,
-              detail: say(`Cytoscape explorer with ${counts.nodes} native-labelled nodes and ${counts.edges} relationships.`,
-                safeHtml`مستكشف <bdi>Cytoscape</bdi>. العقد: ${bdi(counts.nodes)}، العلاقات: ${bdi(counts.edges)}.`),
-              id: data.scenario?.name || '',
-            });
+            renderGraphNote(
+              state.graphMode === 'plan' ? say('Timetable loaded', 'تم تحميل الجدول') : say('Graph loaded', 'تم تحميل المخطط'),
+              graphSize(counts.nodes, counts.edges),
+            );
           }
           renderGraphTools();
         },
@@ -937,19 +921,18 @@
           renderGraphWithSvg(data, graph);
         },
       });
-      const waiting = () => renderGraphDetail(getSelectedPlanNode() || {
-        label: state.graphMode === 'plan' ? say('Scenario root', 'جذر السيناريو') : say('Loading graph', 'جارٍ تحميل المخطط'),
-        type: data.mode || state.graphMode,
-        detail: state.graphMode === 'plan'
-          ? say('Click a labelled node to expand the timetable tree. Drag any node to adjust the view.',
-            'انقر على عقدة لتوسيع شجرة الجدول. واسحب أي عقدة لتعديل العرض.')
-          : say('The graph renderer is arranging the timetable relationships.', 'يجري ترتيب علاقات الجدول في المخطط.'),
-        id: data.scenario?.name || '',
-      });
+      const waiting = () => {
+        const selected = getSelectedPlanNode();
+        if (selected) renderGraphDetail(selected);
+        else if (state.graphMode === 'plan') {
+          renderGraphNote(say('The whole timetable', 'الجدول كله'), say('Click a node to open what is under it. Drag a node to move it.',
+            'انقر على عقدة لفتح ما تحتها. واسحب أي عقدة لتحريكها.'));
+        } else renderGraphNote(say('Loading graph', 'جارٍ تحميل المخطط'), '');
+      };
       /* A small graph is ready inside render(), so "loading" is drawn before it or it stays.
          The plan's text is a hint on what to do next, and is meant to stay. */
       if (state.graphMode !== 'plan') waiting();
-      state.graphViewer.render({ ...graph, mode: data.mode || state.graphMode });
+      state.graphViewer.render({ ...graph, mode: data.mode || state.graphMode, root: KINDS.TTScenario[0] });
       if (state.graphMode === 'plan') waiting();
     } catch (err) {
       console.warn('Cytoscape render failed; using SVG fallback.', err);
@@ -959,20 +942,18 @@
 
   function renderGraphWithSvg(data, graph) {
     destroyGraphViewer();
-    const canvas = $('tgGraphCanvas');
-    const svg = $('tgExplorerSvg');
-    if (canvas) canvas.classList.add('is-hidden');
-    if (svg) svg.classList.remove('is-hidden');
+    show($('tgGraphCanvas'), false);
+    show($('tgExplorerSvg'), true);
     seedGraphPositions(graph.nodes);
     relaxGraph(graph.nodes, graph.edges);
     drawGraph(graph);
-    renderGraphDetail({
-      label: say('SVG graph loaded', safeHtml`تم تحميل مخطط <bdi>SVG</bdi>`),
-      type: data.mode || state.graphMode,
-      detail: say(`${data.summary?.nodes || graph.nodes.length} nodes and ${data.summary?.edges || graph.edges.length} relationships. Cytoscape was unavailable, so this screen is using the built-in fallback.`,
-        safeHtml`العقد: ${bdi(data.summary?.nodes || graph.nodes.length)}، العلاقات: ${bdi(data.summary?.edges || graph.edges.length)}. تعذّر تشغيل <bdi>Cytoscape</bdi>، فتُستخدم الرسمة البديلة.`),
-      id: data.scenario?.name || '',
-    });
+    renderGraphNote(say('SVG graph loaded', safeHtml`تم تحميل مخطط <bdi>SVG</bdi>`), safeHtml`${
+      graphSize(data.summary?.nodes || graph.nodes.length, data.summary?.edges || graph.edges.length)} ${
+      say('Cytoscape is not available, so this is the simpler drawing.', safeHtml`تعذّر تشغيل <bdi>Cytoscape</bdi>، فتُستخدم الرسمة المبسطة.`)}`);
+  }
+
+  function graphSize(nodes, edges) {
+    return say(`${nodes} nodes and ${edges} relationships.`, safeHtml`العقد: ${bdi(nodes)}، العلاقات: ${bdi(edges)}.`);
   }
 
   function destroyGraphViewer() {
@@ -998,31 +979,32 @@
       return;
     }
     state.graphSelection = { item, isEdge };
+    openPane('selection');
     if (isEdge || state.graphMode !== 'plan') {
       renderGraphDetail(item, isEdge);
       renderGraphTools();
-      setGraphToolStatus(isEdge ? say('Relationship focused.', 'تم تحديد العلاقة.') : focused(item), 'good');
+      setGraphToolStatus(isEdge ? say('Relationship focused.', 'تم تحديد العلاقة.') : focused(item));
       return;
     }
     state.planExplore.selectedNodeId = item.id;
     if (expandPlanNode(item.id)) {
       state.pendingFocusNodeId = item.id;
       renderGraphExplorer(state.graphData);
-      setGraphToolStatus(expandedMessage(item), 'good');
+      setGraphToolStatus(expandedMessage(item));
       return;
     }
     renderGraphDetail(item);
     renderTreeSummary(buildVisiblePlanGraph(state.graphData));
     renderGraphTools();
-    setGraphToolStatus(focused(item), 'good');
+    setGraphToolStatus(focused(item));
   }
 
   function focused(node) {
-    return say(`Focused ${node.label || node.id}.`, safeHtml`العنصر المحدد الآن: ${bdi(nodeName(node))}.`);
+    return say(`Focused ${nodeName(node)}.`, safeHtml`العنصر المحدد الآن: ${bdi(nodeName(node))}.`);
   }
 
   function expandedMessage(node) {
-    return say(`Expanded ${node.label || node.id}.`, safeHtml`تم توسيع ${bdi(nodeName(node))}.`);
+    return say(`Expanded ${nodeName(node)}.`, safeHtml`تم توسيع ${bdi(nodeName(node))}.`);
   }
 
   function seedGraphPositions(nodes) {
@@ -1101,29 +1083,29 @@
   function drawGraph(graph) {
     const nodesById = new Map(graph.nodes.map(node => [node.id, node]));
     const visibleEdges = graph.edges.filter(edge => nodesById.has(edge.source) && nodesById.has(edge.target));
-    $('tgExplorerEdges').innerHTML = visibleEdges.map(edge => {
+    $('tgExplorerEdges').innerHTML = safeHtml`${visibleEdges.map(edge => {
       const source = state.graphLayout.get(edge.source);
       const target = state.graphLayout.get(edge.target);
-      return `
-        <line class="tg-svg-edge" data-edge-id="${esc(edge.id)}" data-tone="${esc(edge.tone || 'neutral')}"
+      return safeHtml`
+        <line class="tg-svg-edge" data-edge-id="${edge.id}" data-tone="${edge.tone || 'neutral'}"
           x1="${source.x.toFixed(1)}" y1="${source.y.toFixed(1)}"
           x2="${target.x.toFixed(1)}" y2="${target.y.toFixed(1)}">
-          <title>${esc(edge.label)} ${esc(word(edge.detail || ''))}</title>
+          <title>${edge.label} ${word(edge.detail || '')}</title>
         </line>
       `;
-    }).join('');
-    $('tgExplorerNodes').innerHTML = graph.nodes.map(node => {
+    })}`;
+    $('tgExplorerNodes').innerHTML = safeHtml`${graph.nodes.map(node => {
       const p = state.graphLayout.get(node.id);
       const label = String(node.label || '').slice(0, 18);
-      return `
-        <g class="tg-svg-node" data-node-id="${esc(node.id)}" data-type="${esc(node.type)}"
+      return safeHtml`
+        <g class="tg-svg-node" data-node-id="${node.id}" data-type="${node.type}"
           transform="translate(${p.x.toFixed(1)} ${p.y.toFixed(1)})">
           <circle r="${Number(node.size || 10) + 5}"></circle>
-          <text x="${Number(node.size || 10) + 12}" y="4">${esc(label)}</text>
-          <title>${esc(word(node.type))} ${esc(node.label)} ${esc(node.detail || '')}</title>
+          <text x="${Number(node.size || 10) + 12}" y="4">${label}</text>
+          <title>${word(node.type)} ${node.label} ${node.detail || ''}</title>
         </g>
       `;
-    }).join('');
+    })}`;
     bindGraphSvg(graph);
   }
 
@@ -1182,41 +1164,43 @@
     };
   }
 
+  /* What the page says of the graph itself, while nothing in it is chosen. */
+  function renderGraphNote(title, text) {
+    $('tgExplorerDetail').innerHTML = safeHtml`<div class="side-sec"><h4 class="tg-name">${title}</h4><p>${text}</p></div>`;
+  }
+
   function renderGraphDetail(item, isEdge = false) {
     const target = $('tgExplorerDetail');
     if (!item) {
-      target.innerHTML = safeHtml`
-        <div class="tg-kicker">${T.selection}</div>
-        <h4>${T.noNodeSelected}</h4>
-        <p>${T.selectHint}</p>
-      `;
+      renderGraphNote(T.noNodeSelected, T.selectHint);
       return;
     }
     const viewItem = demandEvidenceView(!isEdge && state.graphMode === 'plan' ? enrichPlanDetail(item) : item);
-    const metaHtml = renderMetaRows(viewItem.meta || {});
-    const pathHtml = !isEdge && state.graphMode === 'plan' ? renderTreePath(viewItem) : '';
-    const actionsHtml = renderDetailActions(viewItem, isEdge);
-    const evidenceHtml = renderDetailEvidence(viewItem, isEdge);
     const title = viewItem.label || viewItem.type;
-    /* A detail this page wrote itself is already in its words. */
-    const detail = safeHtml.isSafe(viewItem.detail) || !viewItem.detail ? viewItem.detail
-      : isEdge ? wordOrData(viewItem.detail) : nodeDetail(viewItem);
+    const detail = !viewItem.detail ? [] : isEdge ? [wordOrData(viewItem.detail)] : nodeDetail(viewItem);
+    const meta = viewItem.meta || {};
+    /* Two sections that clash have the number both by itself and among their details. */
+    const common = viewItem.shared_students != null && !('Students with common course demand' in meta);
     target.innerHTML = safeHtml`
-      <div class="tg-kicker">${isEdge ? T.relationship : T.node}</div>
-      <h4>${title ? (safeHtml.isSafe(title) ? title
-        : bdi(isEdge || !viewItem.label ? word(title) : nodeName(viewItem))) : T.selectedItem}</h4>
-      <p>${detail || (isEdge ? T.edgeDefault : T.nodeDefault)}</p>
-      ${actionsHtml}
-      <dl>
-        ${pathHtml}
-        <div><dt>${T.type}</dt><dd>${word(viewItem.type || '-')}</dd></div>
-        <div><dt>${T.id}</dt><dd>${bdi(viewItem.id || '-')}</dd></div>
-        ${viewItem.shared_students != null ? safeHtml`<div><dt>${T.commonDemand}</dt><dd>${viewItem.shared_students}</dd></div>` : ''}
-        ${viewItem.source ? safeHtml`<div><dt>${T.source}</dt><dd>${bdi(viewItem.source)}</dd></div>` : ''}
-        ${viewItem.target ? safeHtml`<div><dt>${T.target}</dt><dd>${bdi(viewItem.target)}</dd></div>` : ''}
-        ${metaHtml}
-      </dl>
-      ${evidenceHtml}
+      <div class="side-sec">
+        <div class="tg-about">
+          <h4 class="tg-name">${title ? bdi(isEdge || !viewItem.label ? word(title) : nodeName(viewItem)) : T.selectedItem}</h4>
+          ${isEdge || !KINDS[viewItem.type] ? '' : kindHtml(viewItem.type)}
+        </div>
+        ${detail.length ? lineOf(detail) : ''}
+        ${item.type === 'TTSection' ? safeHtml`<a class="btn btn-sm btn-neutral tg-detail-link" href="${
+          workspaceContextUrl('/timetable-workspace/split/', graphBoardContext(item))}">${T.openSplit}</a>` : ''}
+      </div>
+      <div class="side-sec">
+        <dl class="facts at-end">
+          ${!isEdge && state.graphMode === 'plan' ? renderTreePath(viewItem) : ''}
+          ${isEdge && viewItem.type !== title ? safeHtml`<div><dt>${T.type}</dt><dd>${ltr(viewItem.type)}</dd></div>` : ''}
+          ${common ? safeHtml`<div><dt>${T.commonDemand}</dt><dd>${viewItem.shared_students}</dd></div>` : ''}
+          ${renderMetaRows(meta)}
+          <div><dt>${T.id}</dt><dd>${ltr(viewItem.id || '-')}</dd></div>
+        </dl>
+      </div>
+      ${renderDetailEvidence(viewItem, isEdge)}
     `;
     bindDetailPanelActions(target);
   }
@@ -1224,27 +1208,29 @@
   function enrichPlanDetail(item) {
     const children = getPlanChildren(item.id);
     if (!children.length) return item;
-    const childLabel = childWord(item.type);
-    const expanded = state.planExplore.expanded.has(item.id);
-    const counted = IS_AR ? `${childLabel}: ${children.length}` : `${children.length} ${childLabel || 'neighbors'}`;
+    const [one, many] = KINDS[CHILD_KIND[item.type]] || KINDS[getNodeById(children[0].target)?.type] || ['', ''];
     return {
       ...item,
-      detail: item.detail || say(`${counted} connected to this node.`, safeHtml`العناصر المرتبطة بهذه العقدة، ${childLabel}: ${bdi(children.length)}.`),
       meta: {
         ...(item.meta || {}),
-        [expanded ? 'Visible children' : 'Hidden children']: counted,
-        Expanded: expanded ? 'Yes' : 'No',
+        [state.planExplore.expanded.has(item.id) ? 'Visible below' : 'Hidden below']: counted(
+          children.length, one.toLowerCase(), many.toLowerCase(), many),
       },
     };
   }
 
   /* The details whose values are the server's words. Any other value is data. */
-  const WORD_DETAILS = new Set(['Locked', 'Expanded', 'Board type', 'Kind', 'Severity', 'Day']);
+  const WORD_DETAILS = new Set(['Locked', 'Board type', 'Kind', 'Severity', 'Day']);
   function metaValue(label, value) {
+    if (safeHtml.isSafe(value)) return value;
     /* As text first: safeHtml shows nothing for `false` and joins a list without commas. */
-    const text = String(value ?? '');
-    if (!IS_AR) return text;
+    const text = Array.isArray(value) ? value.join(', ') : String(value ?? '');
     if (WORD_DETAILS.has(label)) return word(text);
+    if (label === 'Name') return bdi(courseDisplayName(text));
+    if (label === 'Course') return bdi(courseName(text));
+    if (label === 'Board') return bdi(boardName(text));
+    if (label === 'Room' && text === 'UNASSIGNED') return say('No room', 'بلا قاعة');
+    if (['Time', 'Start', 'End'].includes(label)) return ltr(hours(text));
     return text ? bdi(text) : '';
   }
 
@@ -1278,88 +1264,37 @@
     return getNodeById(otherId) || { id: otherId, label: otherId, type: edge.source === nodeId ? edge.target_label : edge.source_label };
   }
 
-  function renderDetailActions(item, isEdge) {
-    if (isEdge) {
-      return safeHtml`
-        <div class="tg-detail-actions">
-          ${item.source ? safeHtml`<button type="button" data-tg-focus-node="${item.source}">${T.focusSource}</button>` : ''}
-          ${item.target ? safeHtml`<button type="button" data-tg-focus-node="${item.target}">${T.focusTarget}</button>` : ''}
-        </div>
-      `;
-    }
-    const isPlan = state.graphMode === 'plan';
-    const children = isPlan ? getPlanChildren(item.id) : [];
-    const expanded = isPlan && state.planExplore.expanded.has(item.id);
-    const parent = isPlan ? getPlanParent(item.id) : null;
-    const sectionLink = item.type === 'TTSection'
-      ? safeHtml`<a href="${workspaceContextUrl('/timetable-workspace/split/', graphBoardContext(item))}" class="tg-detail-link">${T.openSplit}</a>`
-      : '';
-    const sectionOps = item.type === 'TTSection'
-      ? safeHtml`<button type="button" data-tg-detail-action="safe-slots">${T.safeSlots}</button>`
-      : '';
-    return safeHtml`
-      <div class="tg-detail-actions">
-        ${isPlan && children.length && !expanded ? safeHtml`<button type="button" data-tg-detail-action="expand">${T.expandNode}</button>` : ''}
-        ${isPlan && expanded ? safeHtml`<button type="button" data-tg-detail-action="collapse">${T.collapseBranch}</button>` : ''}
-        ${parent ? safeHtml`<button type="button" data-tg-focus-node="${parent.id}">${T.focusParent}</button>` : ''}
-        <button type="button" data-tg-detail-action="fit">${T.fitGraph}</button>
-        ${sectionOps}
-        ${sectionLink}
-      </div>
-    `;
-  }
-
   function renderDetailEvidence(item, isEdge) {
     if (isEdge) return renderEdgeEvidence(item);
     if (state.graphMode === 'plan') return renderPlanEvidence(item);
     return renderNetworkEvidence(item);
   }
 
+  /* A way to another node of the graph: its kind, or how it is connected, and its name. */
+  const wayTo = (node, about, parentId = '') => safeHtml`
+    <button type="button" class="tg-row" data-tg-focus-node="${node.id}" data-tg-parent-node="${parentId}">
+      <strong>${bdi(nodeName(node))}</strong><span>${about}</span>
+    </button>`;
+
+  function detailSection(title, content) {
+    return safeHtml`<section class="side-sec"><h5 class="side-h">${title}</h5>${content}</section>`;
+  }
+
   function renderEdgeEvidence(edge) {
-    const source = getNodeById(edge.source) || { id: edge.source, label: edge.source };
-    const target = getNodeById(edge.target) || { id: edge.target, label: edge.target };
-    return safeHtml`
-      <section class="tg-detail-section">
-        <div class="tg-detail-title">${T.relationshipEnds}</div>
-        <button type="button" class="tg-detail-row" data-tg-focus-node="${source.id}">
-          <span>${T.source}</span><strong>${bdi(nodeName(source))}</strong>
-        </button>
-        <button type="button" class="tg-detail-row" data-tg-focus-node="${target.id}">
-          <span>${T.target}</span><strong>${bdi(nodeName(target))}</strong>
-        </button>
-      </section>
-    `;
+    const end = id => getNodeById(id) || { id, label: id };
+    return detailSection(T.relationshipEnds, [wayTo(end(edge.source), T.source), wayTo(end(edge.target), T.target)]);
   }
 
   function renderPlanEvidence(item) {
     const parent = getPlanParent(item.id);
-    const childEdges = getPlanChildren(item.id);
-    const children = childEdges.map(edge => getNodeById(edge.target)).filter(Boolean);
-    const childRows = children.slice(0, 12).map(child => safeHtml`
-      <button type="button" class="tg-detail-row" data-tg-focus-node="${child.id}" data-tg-parent-node="${item.id}">
-        <span>${IS_AR ? word(child.type || T.node) : child.type?.replace('TT', '') || T.node}</span><strong>${bdi(nodeName(child))}</strong>
-      </button>
-    `);
-    const more = children.length > 12
-      ? safeHtml`<div class="tg-detail-more">${say(`${children.length - 12} more hidden from this list`,
-        safeHtml`عناصر أخرى غير ظاهرة في القائمة: ${bdi(children.length - 12)}`)}</div>`
-      : '';
-    const parentRow = parent ? safeHtml`
-      <button type="button" class="tg-detail-row" data-tg-focus-node="${parent.id}">
-        <span>${T.parent}</span><strong>${bdi(nodeName(parent))}</strong>
-      </button>
-    ` : '';
+    const children = getPlanChildren(item.id).map(edge => getNodeById(edge.target)).filter(Boolean);
     const sectionOps = item.type === 'TTSection' ? renderSectionOperations(item) : '';
-    if (!parentRow && !childRows.length) return sectionOps;
-    return safeHtml`
-      <section class="tg-detail-section">
-        <div class="tg-detail-title">${T.treeNavigation}</div>
-        ${parentRow}
-        ${childRows}
-        ${more}
-      </section>
-      ${sectionOps}
-    `;
+    if (!parent && !children.length) return sectionOps;
+    return safeHtml`${detailSection(T.treeNavigation, [
+      parent ? wayTo(parent, T.parent) : '',
+      ...children.slice(0, 12).map(child => wayTo(child, kindHtml(child.type || ''), item.id)),
+      children.length > 12 ? safeHtml`<p>${say(`${children.length - 12} more`, safeHtml`عناصر أخرى: ${bdi(children.length - 12)}`)}</p>` : '',
+    ])}${sectionOps}`;
   }
 
   function renderNetworkEvidence(item) {
@@ -1367,30 +1302,18 @@
     const sectionOps = item.type === 'TTSection' ? renderSectionOperations(item) : '';
     if (!edges.length) return sectionOps;
     const rows = edges.slice(0, 12).map(edge => {
-      const other = counterpartForEdge(edge, item.id);
+      const label = demandEvidenceView(edge).label || edge.type || 'REL';
       const shared = edge.shared_students != null
-        ? say(` | ${edge.shared_students} students with common course demand`,
-          safeHtml` | طلاب لديهم طلب مشترك: ${bdi(edge.shared_students)}`)
+        ? say(`, ${edge.shared_students} students with common course demand`,
+          safeHtml`، طلاب لديهم طلب مشترك: ${bdi(edge.shared_students)}`)
         : '';
-      const evidence = demandEvidenceView(edge);
-      return safeHtml`
-        <button type="button" class="tg-detail-row" data-tg-focus-node="${other.id}">
-          <span>${bdi(word(evidence.label || edge.type || 'REL'))}${shared}</span><strong>${bdi(nodeName(other))}</strong>
-        </button>
-      `;
+      return wayTo(counterpartForEdge(edge, item.id), safeHtml`${bdi(word(label))}${shared}`);
     });
-    const more = edges.length > 12
-      ? safeHtml`<div class="tg-detail-more">${say(`${edges.length - 12} more relationships in this lens`,
-        safeHtml`علاقات أخرى في هذا العرض: ${bdi(edges.length - 12)}`)}</div>`
-      : '';
-    return safeHtml`
-      <section class="tg-detail-section">
-        <div class="tg-detail-title">${T.connected}</div>
-        ${rows}
-        ${more}
-      </section>
-      ${sectionOps}
-    `;
+    return safeHtml`${detailSection(T.connected, [
+      ...rows,
+      edges.length > 12 ? safeHtml`<p>${say(`${edges.length - 12} more relationships in this lens`,
+        safeHtml`علاقات أخرى في هذا العرض: ${bdi(edges.length - 12)}`)}</p>` : '',
+    ])}${sectionOps}`;
   }
 
   function placementIdForSection(item) {
@@ -1401,17 +1324,19 @@
     return `${candidate.day}|${candidate.start}|${candidate.end}`;
   }
 
-  /* "SUN 08:00-09:00" of a move. */
+  /* "Sun 08:00–09:00" of a move. */
   function slotName(candidate) {
-    const hours = `${candidate.start}-${candidate.end}`;
-    return IS_AR ? safeHtml`${AR_DAYS[candidate.day] || candidate.day} ${ltr(hours)}` : `${candidate.day} ${hours}`;
+    const day = DAYS[candidate.day] || candidate.day;
+    const time = `${candidate.start}–${candidate.end}`;
+    return IS_AR ? safeHtml`${day} ${ltr(time)}` : `${day} ${time}`;
   }
 
-  /* "0C / 1W / 3S": critical, warnings, students. */
-  function impactShort(critical, warnings, students) {
-    return say(`${critical}C / ${warnings}W / ${students}S`,
-      safeHtml`حرجة ${bdi(critical)} / تحذيرات ${bdi(warnings)} / طلاب ${bdi(students)}`);
-  }
+  /* What clashes, now or after a move. */
+  const impact = one => [
+    counted(one.critical_count || 0, 'critical', 'critical', 'حرجة'),
+    counted(one.warning_count || 0, 'warning', 'warnings', 'تحذيرات'),
+    counted(one.student_affected_count || 0, 'student', 'students', 'الطلاب'),
+  ];
 
   function badgeText(candidate) {
     const badge = candidate.badge || candidate.tone || 'Candidate';
@@ -1419,146 +1344,54 @@
     return many ? safeHtml`الطلاب: ${bdi(many[1])}` : word(badge);
   }
 
+  const TONES = { clean: 'ok', risky: 'warning', avoid: 'critical' };
+
+  /* The other times the server would allow, and what each of them would cost. */
   function renderSectionOperations(item) {
     const placementId = placementIdForSection(item);
-    if (!placementId) {
-      return safeHtml`
-        <section class="tg-detail-section">
-          <div class="tg-detail-title">${T.sectionOps}</div>
-          <div class="tg-detail-more">${T.noPlacement}</div>
-        </section>
-      `;
-    }
+    if (!placementId) return detailSection(T.sectionOps, safeHtml`<p>${T.noPlacement}</p>`);
+    const ask = words => safeHtml`
+      <button type="button" class="btn btn-sm btn-neutral" data-tg-placement-slots="${placementId}">${words}</button>`;
     const cached = state.sectionOps.get(String(placementId));
-    if (!cached) {
-      return safeHtml`
-        <section class="tg-detail-section">
-          <div class="tg-detail-title">${T.sectionOps}</div>
-          <div class="tg-section-current">
-            <strong>${item.label ? bdi(item.label) : T.section}</strong>
-            <span>${word(item.meta?.Day || '-')} ${ltr(item.meta?.Time || '-')} | ${bdi(item.meta?.Room || T.unassigned)}</span>
-          </div>
-          <button type="button" class="tg-detail-row tg-detail-command" data-tg-placement-slots="${placementId}">
-            <span>${T.readOnly}</span><strong>${T.loadSlots}</strong>
-          </button>
-        </section>
-      `;
-    }
-    if (cached.loading) {
-      return safeHtml`
-        <section class="tg-detail-section">
-          <div class="tg-detail-title">${T.sectionOps}</div>
-          <div class="tg-detail-more">${T.loadingSlots}</div>
-        </section>
-      `;
-    }
-    if (cached.error) {
-      return safeHtml`
-        <section class="tg-detail-section">
-          <div class="tg-detail-title">${T.sectionOps}</div>
-          <div class="tg-detail-more">${cached.error}</div>
-          <button type="button" class="tg-detail-row tg-detail-command" data-tg-placement-slots="${placementId}">
-            <span>${T.retry}</span><strong>${T.loadSlots}</strong>
-          </button>
-        </section>
-      `;
-    }
-    const preview = cached.data || {};
-    const current = preview.current_impact || {};
-    const candidates = (preview.candidates || []).slice(0, 5);
-    const selectedKey = cached.previewKey || (candidates[0] ? candidateKey(candidates[0]) : '');
-    const selected = candidates.find(candidate => candidateKey(candidate) === selectedKey) || candidates[0] || null;
-    const rows = candidates.map(candidate => {
-      const key = candidateKey(candidate);
-      const selectedAttr = selected && candidateKey(selected) === key ? 'true' : 'false';
-      return safeHtml`
-      <div class="tg-candidate-row" data-tone="${candidate.tone || 'neutral'}" data-selected="${selectedAttr}">
+    if (!cached) return detailSection(T.sectionOps, ask(T.loadSlots));
+    if (cached.loading) return detailSection(T.sectionOps, safeHtml`<p>${T.loadingSlots}</p>`);
+    if (cached.error) return detailSection(T.sectionOps, [safeHtml`<p>${cached.error}</p>`, ask(T.retry)]);
+    const answer = cached.data || {};
+    const candidates = (answer.candidates || []).slice(0, 5);
+    const selected = candidates.find(candidate => candidateKey(candidate) === cached.previewKey) || candidates[0];
+    const rows = candidates.map(candidate => safeHtml`
+      <div class="tg-slot">
         <div class="tg-candidate-head">
-          <div>
-            <strong>${slotName(candidate)}</strong>
-            <span>${badgeText(candidate)}</span>
-          </div>
-          <button type="button" data-tg-preview-slot="${key}" data-tg-placement-id="${placementId}">${T.preview}</button>
+          <strong>${slotName(candidate)}</strong>
+          <span class="pill-status" data-tone="${TONES[candidate.tone] || ''}">${badgeText(candidate)}</span>
+          <button type="button" class="btn btn-sm btn-ghost" aria-pressed="${String(candidate === selected)}"
+            data-tg-preview-slot="${candidateKey(candidate)}" data-tg-placement-id="${placementId}">${T.preview}</button>
         </div>
-        <dl>
-          <div><dt>${T.critical}</dt><dd>${candidate.critical_count || 0}</dd></div>
-          <div><dt>${T.warnings}</dt><dd>${candidate.warning_count || 0}</dd></div>
-          <div><dt>${T.students}</dt><dd>${candidate.student_affected_count || 0}</dd></div>
-          <div><dt>${T.improves}</dt><dd>${ltr(candidate.impact_improvement || 0)}</dd></div>
-        </dl>
-      </div>
-    `;
-    });
-    const selectedPreview = selected ? renderMovePreview(selected) : '';
-    return safeHtml`
-      <section class="tg-detail-section">
-        <div class="tg-detail-title">${T.sectionOps}</div>
-        <div class="tg-section-current">
-          <strong>${T.currentImpact}</strong>
-          <span>${say(`${current.critical_count || 0} critical | ${current.warning_count || 0} warnings | ${current.student_affected_count || 0} students`,
-            safeHtml`حرجة: ${bdi(current.critical_count || 0)} | تحذيرات: ${bdi(current.warning_count || 0)} | الطلاب: ${bdi(current.student_affected_count || 0)}`)}</span>
-        </div>
-        ${selectedPreview}
-        ${rows.length ? rows : safeHtml`<div class="tg-detail-more">${T.noCandidates}</div>`}
-        <button type="button" class="tg-detail-row tg-detail-command" data-tg-placement-slots="${placementId}">
-          <span>${T.refresh}</span><strong>${T.recalculate}</strong>
-        </button>
-      </section>
-    `;
-  }
-
-  function renderMovePreview(candidate) {
-    const evidenceRows = (candidate.evidence || []).slice(0, 5).map(item => safeHtml`
-      <div class="tg-preview-evidence" data-tone="${item.tone || 'neutral'}">
-        <strong>${item.title || item.kind ? evidenceText(item.title || item.kind) : T.evidence}</strong>
-        <span>${evidenceText(item.detail || '')}${item.student_count
-          ? say(` | ${item.student_count} students`, safeHtml` | الطلاب: ${bdi(item.student_count)}`) : ''}</span>
+        ${lineOf([...impact(candidate), safeHtml`${T.gain} ${ltr(candidate.impact_improvement || 0)}`])}
+        ${candidate === selected ? renderMovePreview(candidate) : ''}
       </div>
     `);
-    const currentCritical = candidate.current_critical_count ?? 0;
-    const currentWarning = candidate.current_warning_count ?? 0;
-    const currentStudents = candidate.current_student_affected_count ?? 0;
-    return safeHtml`
-      <div class="tg-move-preview" data-tone="${candidate.tone || 'neutral'}">
-        <div class="tg-detail-title">${T.movePreview}</div>
-        <div class="tg-move-preview-head">
-          <strong>${slotName(candidate)}</strong>
-          <span>${badgeText(candidate)}</span>
-        </div>
-        <div class="tg-before-after">
-          <div>
-            <span>${T.current}</span>
-            <strong>${impactShort(currentCritical, currentWarning, currentStudents)}</strong>
-          </div>
-          <div>
-            <span>${T.after}</span>
-            <strong>${impactShort(candidate.critical_count || 0, candidate.warning_count || 0, candidate.student_affected_count || 0)}</strong>
-          </div>
-          <div>
-            <span>${T.gain}</span>
-            <strong>${ltr(candidate.impact_improvement || 0)}</strong>
-          </div>
-        </div>
-        ${evidenceRows.length ? evidenceRows : safeHtml`<div class="tg-detail-more">${T.noEvidence}</div>`}
+    return detailSection(T.sectionOps, [
+      lineOf([T.now, ...impact(answer.current_impact || {})]),
+      rows.length ? rows : safeHtml`<p>${T.noCandidates}</p>`,
+      ask(T.recalculate),
+    ]);
+  }
+
+  /* What speaks against the time that is looked at. */
+  function renderMovePreview(candidate) {
+    const evidence = (candidate.evidence || []).slice(0, 5);
+    if (!evidence.length) return safeHtml`<p>${T.noEvidence}</p>`;
+    return evidence.map(item => safeHtml`
+      <div class="tg-preview-evidence" data-tone="${item.tone || ''}">
+        <strong>${item.title || item.kind ? evidenceText(item.title || item.kind) : T.evidence}</strong>
+        <span>${evidenceText(item.detail || '')}${item.student_count
+          ? say(`, ${counted(item.student_count, 'student', 'students', '')}`, safeHtml`، الطلاب: ${bdi(item.student_count)}`) : ''}</span>
       </div>
-    `;
+    `);
   }
 
   function bindDetailPanelActions(target) {
-    target.querySelectorAll('[data-tg-detail-action]').forEach(button => {
-      button.addEventListener('click', () => {
-        const action = button.dataset.tgDetailAction;
-        if (action === 'expand') expandSelectedGraphNode();
-        if (action === 'collapse') collapseSelectedGraphBranch();
-        if (action === 'safe-slots') {
-          const placementId = placementIdForSection(state.graphSelection.item);
-          if (placementId) loadSectionSlotCandidates(placementId);
-        }
-        if (action === 'fit' && runViewerCommand('fit')) {
-          setGraphToolStatus(fitted(), 'good');
-        }
-      });
-    });
     target.querySelectorAll('[data-tg-focus-node]').forEach(button => {
       button.addEventListener('click', () => (
         focusNodeFromDetail(button.dataset.tgFocusNode, button.dataset.tgParentNode || '')
@@ -1581,14 +1414,14 @@
       if (parentId) state.planExplore.preferredParentByChild.set(nodeId, parentId);
       revealPlanNode(nodeId);
       const node = getNodeById(nodeId);
-      setGraphToolStatus(focused(node || { id: nodeId }), 'good');
+      setGraphToolStatus(focused(node || { id: nodeId }));
       return;
     }
     const raw = state.graphViewer?.focusNode?.(nodeId, true);
     if (raw) {
       state.graphSelection = { item: raw, isEdge: false };
       renderGraphDetail(raw);
-      setGraphToolStatus(focused(raw), 'good');
+      setGraphToolStatus(focused(raw));
     }
   }
 
@@ -1597,18 +1430,18 @@
     const key = String(placementId);
     state.sectionOps.set(key, { loading: true });
     renderGraphDetail(state.graphSelection.item, state.graphSelection.isEdge);
-    setGraphToolStatus(say('Loading section safe-slot recommender...', 'جارٍ تحميل توصيات الأوقات الآمنة للشعبة...'), 'good');
+    setGraphToolStatus(T.loadingSlots);
     try {
       const data = await api(placementUrlFor(cfg.slotCandidatesUrlTemplate, placementId));
       const best = (data.candidates || [])[0];
       state.sectionOps.set(key, { loading: false, data, previewKey: best ? candidateKey(best) : '' });
       renderGraphDetail(state.graphSelection.item, state.graphSelection.isEdge);
       const clean = (data.candidates || []).filter(candidate => candidate.tone === 'clean').length;
-      setGraphToolStatus(say(`${clean} clean safe slots found for this section.`, safeHtml`أوقات آمنة بلا تعارض لهذه الشعبة: ${bdi(clean)}.`), clean ? 'good' : 'warn');
+      setGraphToolStatus(say(`${clean} clean ${clean === 1 ? 'time' : 'times'} found for this section.`, safeHtml`أوقات بلا تعارض لهذه الشعبة: ${bdi(clean)}.`), clean ? '' : 'warning');
     } catch (err) {
-      state.sectionOps.set(key, { loading: false, error: err.message ? problem(err.message) : say('Could not load safe slots.', 'تعذّر تحميل الأوقات الآمنة.') });
+      state.sectionOps.set(key, { loading: false, error: err.message ? problem(err.message) : say('The safe times could not be loaded.', 'تعذّر تحميل الأوقات الآمنة.') });
       renderGraphDetail(state.graphSelection.item, state.graphSelection.isEdge);
-      setGraphToolStatus(say('Safe-slot preview failed.', 'تعذّرت معاينة الأوقات الآمنة.'), 'warn');
+      setGraphToolStatus(say('The safe times could not be loaded.', 'تعذّر تحميل الأوقات الآمنة.'), 'warning');
     }
   }
 
@@ -1620,12 +1453,7 @@
     state.sectionOps.set(key, { ...cached, previewKey: slotKey });
     renderGraphDetail(state.graphSelection.item, state.graphSelection.isEdge);
     const candidate = (cached.data.candidates || []).find(item => candidateKey(item) === slotKey);
-    setGraphToolStatus(
-      candidate
-        ? say(`Previewing ${candidate.day} ${candidate.start}-${candidate.end}.`, safeHtml`معاينة: ${slotName(candidate)}.`)
-        : say('Preview selected.', 'تم اختيار المعاينة.'),
-      'good',
-    );
+    if (candidate) setGraphToolStatus(say(`Previewing ${slotName(candidate)}.`, safeHtml`معاينة: ${slotName(candidate)}.`));
   }
 
   function renderTreePath(item) {
@@ -1654,52 +1482,53 @@
       current = state.planExplore.preferredParentByChild.get(current) || parentByChild.get(current);
     }
     if (labels.length < 2) return '';
-    const path = labels.reverse();
+    /* The first step is called what the drawing calls it. */
+    const path = labels.reverse().map(node => (node.type === 'TTScenario' ? KINDS.TTScenario[0] : nodeName(node)));
     return safeHtml`<div><dt>${T.treePath}</dt><dd>${IS_AR
-      ? path.map((node, index) => safeHtml`${index ? ' ← ' : ''}${bdi(nodeName(node))}`)
-      : path.map(node => node.label || node.id).join(' -> ')}</dd></div>`;
+      ? path.map((name, index) => safeHtml`${index ? ' ← ' : ''}${bdi(name)}`)
+      : path.join(' → ')}</dd></div>`;
   }
 
   function expandSelectedGraphNode() {
     if (state.graphMode !== 'plan') {
-      setGraphToolStatus(say('Expansion is available in Plan View.', 'التوسيع متاح في عرض الخطة.'), 'warn');
+      setGraphToolStatus(say('Expansion is available in Plan View.', 'التوسيع متاح في عرض الخطة.'), 'warning');
       return;
     }
     const nodeId = getSelectedGraphNodeId();
     if (!nodeId) {
-      setGraphToolStatus(say('Select a plan node before expanding.', 'اختر عقدة في الخطة قبل التوسيع.'), 'warn');
+      setGraphToolStatus(say('Select a plan node before expanding.', 'اختر عقدة في الخطة قبل التوسيع.'), 'warning');
       return;
     }
     const node = (state.graphData.nodes || []).find(item => item.id === nodeId);
     if (!expandPlanNode(nodeId)) {
-      setGraphToolStatus(say(`${node?.label || nodeId} has no hidden children.`, safeHtml`لا عناصر مخفية تحت ${bdi(nodeName(node || { id: nodeId }))}.`), 'warn');
+      setGraphToolStatus(say(`${nodeName(node || { id: nodeId })} has no hidden children.`, safeHtml`لا عناصر مخفية تحت ${bdi(nodeName(node || { id: nodeId }))}.`), 'warning');
       return;
     }
     state.planExplore.selectedNodeId = nodeId;
     state.pendingFocusNodeId = nodeId;
     renderGraphExplorer(state.graphData);
-    setGraphToolStatus(expandedMessage(node || { id: nodeId }), 'good');
+    setGraphToolStatus(expandedMessage(node || { id: nodeId }));
   }
 
   function collapseSelectedGraphBranch() {
     if (state.graphMode !== 'plan') {
-      setGraphToolStatus(say('Collapse branch is available in Plan View.', 'طي الفرع متاح في عرض الخطة.'), 'warn');
+      setGraphToolStatus(say('Collapse branch is available in Plan View.', 'طي الفرع متاح في عرض الخطة.'), 'warning');
       return;
     }
     const nodeId = getSelectedGraphNodeId();
     if (!nodeId) {
-      setGraphToolStatus(say('Select a plan node before collapsing.', 'اختر عقدة في الخطة قبل الطي.'), 'warn');
+      setGraphToolStatus(say('Select a plan node before collapsing.', 'اختر عقدة في الخطة قبل الطي.'), 'warning');
       return;
     }
     const node = (state.graphData.nodes || []).find(item => item.id === nodeId);
     if (!collapsePlanBranch(nodeId)) {
-      setGraphToolStatus(say(`${node?.label || nodeId} is already collapsed.`, safeHtml`${bdi(nodeName(node || { id: nodeId }))} مطوية بالفعل.`), 'warn');
+      setGraphToolStatus(say(`${nodeName(node || { id: nodeId })} is already collapsed.`, safeHtml`${bdi(nodeName(node || { id: nodeId }))} مطوية بالفعل.`), 'warning');
       return;
     }
     state.planExplore.selectedNodeId = nodeId;
     state.pendingFocusNodeId = nodeId;
     renderGraphExplorer(state.graphData);
-    setGraphToolStatus(say(`Collapsed ${node?.label || nodeId}.`, safeHtml`تم طي ${bdi(nodeName(node || { id: nodeId }))}.`), 'good');
+    setGraphToolStatus(say(`Collapsed ${nodeName(node || { id: nodeId })}.`, safeHtml`تم طي ${bdi(nodeName(node || { id: nodeId }))}.`));
   }
 
   function fitted() {
@@ -1709,11 +1538,11 @@
   function runViewerCommand(command, ...args) {
     const viewer = state.graphViewer;
     if (!viewer || typeof viewer[command] !== 'function') {
-      setGraphToolStatus(say('Graph renderer is not ready yet.', 'المخطط غير جاهز بعد.'), 'warn');
+      setGraphToolStatus(say('Graph renderer is not ready yet.', 'المخطط غير جاهز بعد.'), 'warning');
       return false;
     }
     const ok = viewer[command](...args);
-    if (!ok) setGraphToolStatus(say('Graph command could not run.', 'تعذّر تنفيذ الأمر على المخطط.'), 'warn');
+    if (!ok) setGraphToolStatus(say('Graph command could not run.', 'تعذّر تنفيذ الأمر على المخطط.'), 'warning');
     return Boolean(ok);
   }
 
@@ -1724,8 +1553,7 @@
     $('tgCheck').addEventListener('click', checkStatus);
     document.querySelectorAll('[data-tg-mode]').forEach(button => {
       button.addEventListener('click', () => {
-        document.querySelectorAll('[data-tg-mode]').forEach(item => item.classList.remove('active'));
-        button.classList.add('active');
+        document.querySelectorAll('[data-tg-mode]').forEach(item => item.setAttribute('aria-pressed', String(item === button)));
         loadGraphView(button.dataset.tgMode);
       });
     });
@@ -1747,22 +1575,25 @@
       state.planFilters.includeStudents = Boolean(event.target.checked);
       loadGraphView('plan');
     });
+    document.querySelectorAll('[data-tg-pane]').forEach(tab => {
+      tab.addEventListener('click', () => openPane(tab.dataset.tgPane));
+    });
     $('tgPlanReset')?.addEventListener('click', () => {
-      resetPlanExplore();
+      startPlanTree();
       renderGraphExplorer(state.graphData);
-      setGraphToolStatus(say('Tree reset to scenario root.', 'أُعيدت الشجرة إلى جذر السيناريو.'));
+      setGraphToolStatus(say('The tree starts again at the timetable.', 'عادت الشجرة إلى بدايتها.'));
     });
     $('tgGraphFit')?.addEventListener('click', () => {
-      if (runViewerCommand('fit')) setGraphToolStatus(fitted(), 'good');
+      if (runViewerCommand('fit')) setGraphToolStatus(fitted());
     });
     $('tgGraphZoomIn')?.addEventListener('click', () => {
-      if (runViewerCommand('zoomBy', 1.22)) setGraphToolStatus(say('Zoomed in.', 'تم التكبير.'), 'good');
+      if (runViewerCommand('zoomBy', 1.22)) setGraphToolStatus(say('Zoomed in.', 'تم التكبير.'));
     });
     $('tgGraphZoomOut')?.addEventListener('click', () => {
-      if (runViewerCommand('zoomBy', 0.82)) setGraphToolStatus(say('Zoomed out.', 'تم التصغير.'), 'good');
+      if (runViewerCommand('zoomBy', 0.82)) setGraphToolStatus(say('Zoomed out.', 'تم التصغير.'));
     });
     $('tgGraphLayout')?.addEventListener('click', () => {
-      if (runViewerCommand('relayout')) setGraphToolStatus(say('Layout recalculated.', 'أُعيد ترتيب المخطط.'), 'good');
+      if (runViewerCommand('relayout')) setGraphToolStatus(say('Layout recalculated.', 'أُعيد ترتيب المخطط.'));
     });
     $('tgGraphExpand')?.addEventListener('click', expandSelectedGraphNode);
     $('tgGraphCollapse')?.addEventListener('click', collapseSelectedGraphBranch);

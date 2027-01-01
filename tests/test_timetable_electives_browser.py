@@ -215,7 +215,7 @@ class ElectivesBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase):
     def test_a_list_somebody_else_has_changed_is_shown_before_it_is_saved(self) -> None:
         self.path = f"/timetable-workspace/split/?scenario={self.scenario.pk}"
         page, _sent, errors = self._load("en", "light", 1440, 900, ready=SPLIT_READY)
-        page.locator("#twsMoreMenu > summary").click()
+        page.locator("#twsMore").click()
         page.locator("#twsElectives").click()
         page.wait_for_selector("#electivesBoard .el-elective")
         page.locator('[data-elective="AI2"] [data-elective-open]').click()

@@ -197,24 +197,17 @@ SPLIT_CSS = (
 ).read_text(encoding="utf-8")
 
 
-def _split(token: str) -> str:
-    start = SPLIT_CSS.index('html[data-theme="dark"] body.tws-root {')
-    block = SPLIT_CSS[start : SPLIT_CSS.index("\n}", start)]
-    found = re.search(rf"{re.escape(token)}:\s*(#[0-9a-fA-F]{{6}})\b", block)
-    assert found, f"split view's token block has no plain hex {token}"
-    return found.group(1)
-
-
-@pytest.mark.parametrize("surface", ["--card", "--bg"])
-def test_split_views_dark_palette_gives_brand_text_its_dark_value(surface: str) -> None:
-    # Split view's own dark palette (it follows the theme since style check S3)
-    # must give the shared rules it renders in --text-brand (the English heading)
-    # the dark value: the light value is 2.53:1 on its card; teal, before C1, was
-    # 4.29:1 there.
-    ratio = _ratio(_split("--text-brand"), _split(surface))
-    assert ratio >= 4.5, f"split --text-brand on {surface}: {ratio:.2f}:1"
-    light = _ratio(_hex("light", "--text-brand"), _split(surface))
-    assert light < 4.5, "the light value passes here now: the split override may go"
+def test_split_view_has_no_palette_of_its_own() -> None:
+    # It had one, light and dark, that the shared one did not reach. Every colour of
+    # its sheet is a token of global.css, which the tests above hold readable, but
+    # for the lanes of a board, whose eight hues are the workspace's.
+    rules = re.sub(r"/\*.*?\*/", "", SPLIT_CSS, flags=re.S)
+    own = re.sub(r"--tw-lane-\d:[^;]+;", "", rules)
+    assert len(rules) - len(own) > 300, "the lanes are not where this test takes them out"
+    assert re.findall(r"#[0-9a-fA-F]{3,8}\b|\b(?:rgb|hsl)a?\(", own) == []
+    colours = set(re.findall(r"(--[\w-]+):\s*#[0-9a-fA-F]{3,8}", CSS))
+    assert len(colours) > 60
+    assert colours & set(re.findall(r"(--[\w-]+)\s*:", own)) == set()
 
 
 # ── Stage 3, C1 after review: brand text on a teal wash ──────────────────────
