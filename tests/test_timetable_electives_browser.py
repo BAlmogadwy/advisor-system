@@ -45,7 +45,7 @@ SPLIT_READY = "S.panes[0]?.boardData && S.scenarioMeta"
 TEXT = [
     "#electivesTitle",
     "#electivesBoard h3 bdi",
-    "#electivesBoard .line-of",
+    "#electivesBoard .ux-meta",
     "#electivesBoard .el-code",
     "#electivesBoard .el-name",
     "#electivesNote",

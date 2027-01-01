@@ -7353,7 +7353,7 @@ function moveDetailHtml(item, boardId = MOVE.boardId) {
     parts.push(`${course}${elsewhere}`, when, students === '' ? '' : esc(effect ? MOVE_WORDS.blockedNoPair(students) : studentsNeedBoth(students)),
       esc(window.TimetableSectionTeacher.sameTimeWords(item)));
   }
-  return `${label}: ${parts.filter(Boolean).join(' · ')}`;
+  return `${label}: ${parts.filter(Boolean).join(String(factGapHtml()))}`;
 }
 /* At most three lines, then how many more the verdict holds. `lead(item)`
    opens a line (Place's: the meeting it belongs to). */

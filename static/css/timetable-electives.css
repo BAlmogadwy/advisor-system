@@ -1,21 +1,23 @@
 /* "Elective courses" (core/partials/timetable_electives.html), the window the timetable
    workspace and its split view share. Its frame, fields, switch and buttons are the design
-   system's (.ux-dialog, .fb-search, .ux-seg, .line-of, .btn). */
+   system's (.ux-dialog, .fb-search, .ux-seg, .ux-meta, .btn). */
 /* The window keeps its size: nothing moves under the pointer when courses are offered, or
    another programme is read. What comes under the body takes room from the body. */
 .el-dialog { width: min(720px, calc(100vw - 32px)); height: 40rem; }
 .el-dialog > form, .el-dialog .ux-dialog-body { flex: 1 1 auto; }
-.el-which { flex: none; align-items: center; justify-content: space-between; padding: 10px 20px; border-bottom: 1px solid var(--line); }
+.el-which { flex: none; align-items: center; justify-content: space-between; padding-block: 10px; border-bottom: 1px solid var(--line); }
 .el-dialog .ux-dialog-body { align-content: start; gap: 0; padding: 0 0 20px; }
+/* One edge for all of it, the title's; a line between two electives runs from side to side. */
+.el-dialog :is(.el-which, .el-state, .el-elective, p.el-doubt) { padding-inline: 20px; }
 .el-state { flex: none; padding: 12px 20px 0; }
 .el-state:empty { display: none; }
 
 /* ── One elective: its name, its courses, and what can be done ── */
-.el-elective { padding: 14px 20px; }
+.el-elective { padding-block: 16px; }
 .el-elective + .el-elective { border-top: 1px solid var(--line); }
 .el-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
 .el-head h3 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; margin: 0; color: var(--t0); font-size: var(--text-sm); font-weight: 600; line-height: 1.5; }
-.el-head .line-of { margin: 0; color: var(--t3); font-size: var(--text-xs); }
+.el-head .ux-meta { margin: 0; color: var(--t3); font-size: var(--text-xs); }
 .el-code { color: var(--t0); font-size: var(--text-sm); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .el-head .el-code { color: var(--t3); font-weight: 500; }
 .el-courses, .el-options { margin: 0; padding: 0; list-style: none; }
@@ -28,7 +30,7 @@
 .el-note { color: var(--t3); font-size: var(--text-xs); text-align: start; }
 .el-none { margin: 4px 0 2px; color: var(--sev-warning); font-size: var(--text-sm); font-weight: 500; }
 .el-doubt { margin: 0; color: var(--sev-warning); font-weight: 500; }
-p.el-doubt { padding: 12px 20px 0; border-top: 1px solid var(--line); font-size: var(--text-sm); }
+p.el-doubt { padding-block: 12px 0; border-top: 1px solid var(--line); font-size: var(--text-sm); }
 .el-actions { display: flex; flex-wrap: wrap; gap: 8px; padding-block: 6px 0; }
 .el-actions:empty { display: none; }
 .el-actions .btn { display: inline-flex; align-items: center; gap: 6px; }
