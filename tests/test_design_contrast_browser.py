@@ -153,7 +153,7 @@ NAMED = ", ".join(
         ".tw-english-heading",
         "#twValidationBadge",
         ".avatar",
-        ".neu-btn-text",
+        ".gate-go",
         ".va-avatar",
         ".tg-btn-primary",
     )
@@ -168,8 +168,8 @@ MEASURED = {
     "planner": ("#plbFetch",),
     "user-management": ("um-create-btn",),
     "graph": ("#tgSync",),
-    "login": ("neu-btn-text",),
-    "student-login": ("neu-btn-text",),
+    "login": ("gate-go",),
+    "student-login": ("gate-go",),
 }
 AUDIT = (
     "() => {"
@@ -444,7 +444,7 @@ class ContrastAndTypeFloorBrowserTests(StaticLiveServerTestCase):
                     self._audit(name, page)
                 for state in (None, "hover", "active"):
                     with self.subTest(page=name, theme=theme, state=state):
-                        ratio = self._forced(page, "#loginBtn", state)
+                        ratio = self._forced(page, ".gate-go", state)
                         self.assertIsNotNone(ratio, "the sign-in button's text is not shown")
                         self.assertGreaterEqual(ratio, 4.5)
 
@@ -466,7 +466,7 @@ class ContrastAndTypeFloorBrowserTests(StaticLiveServerTestCase):
         + MEASURE
         + r"""
   const low = []; let seen = 0;
-  for (const el of document.querySelectorAll('main *, dialog[open] *, .login-card *')) {
+  for (const el of document.querySelectorAll('main *, dialog[open] *')) {
     if (!ownText(el) || !shown(el) || el.closest('script, style, svg, :disabled')) continue;
     const ratio = contrastOf(el); if (ratio === null) continue;
     seen++; if (ratio < 4.5) low.push(`${label(el)} ${ratio}:1`);
