@@ -83,6 +83,7 @@ def change_rows(
             "kind": KIND_KEY[change.kind],
             "icon": KIND_ICON[change.kind],
             "label": copy.kind_label(change.kind, language),
+            "word": copy.kind_word(change.kind, language),
             "code": change.course_code,
             "name": name_of(change, language),
             "hue": colours[change.course_code],

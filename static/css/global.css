@@ -921,6 +921,7 @@ html[dir="rtl"] .page-header-module { font-weight: 700; letter-spacing: 0; }
 /* A page without chips (or with only a hidden one a script fills later) must not
    keep their row's gap. */
 .page-header-chips:not(:has(> :not(.d-none, [hidden]))) { display: none; }
+.page-header-chips > .ux-info { align-self: center; margin-block: -12px; }
 .page-header-right { flex: none; display: flex; align-items: center; gap: 8px; }
 .page-header-right:empty { display: none; }
 
@@ -3170,6 +3171,8 @@ a.mc:hover .mc-lbl { color: var(--text-brand); }
 .pill-status::before {
   content: ''; flex: none; box-sizing: border-box; width: 7px; height: 7px;
   border: 3.5px solid var(--state, var(--dot-none)); border-radius: 50%;
+  /* A screen of 100% draws a border of 3 px, which leaves a hole. */
+  background: var(--state, var(--dot-none));
 }
 .pill-status > .pill-dot { display: none; }
 .pill-g { --state: var(--dot-ok); }

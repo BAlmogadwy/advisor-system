@@ -1079,31 +1079,19 @@ def _opened(course: Course, sides: Iterable[str], language: str) -> SafeString:
 # ---------------------------------------------------------------------------
 
 
-def advisor_figures(
-    demand: Demand, waiting: Iterable[uuid.UUID], mine: Iterable[uuid.UUID], language: str
-) -> list[Row]:
-    """The four numbers over an advisor's own list: what waits on them, and how much of it is
-    ready to be registered."""
-    t = copy.strings(language)
-    on_them, theirs = set(waiting), set(mine)
+def advisor_counts(
+    demand: Demand, waiting: Iterable[uuid.UUID], language: str
+) -> dict[str, tuple[int, str]]:
+    """Of the requests that wait on an advisor: how many are of students in their final term, how
+    many have waited long, and how many are ready to be registered, with a word where the free
+    seats of some of these are not known."""
+    on_them = set(waiting)
     requests = [one for one in (*demand.requests, *demand.elsewhere) if one.pk in on_them]
-    if not requests:
-        return []
     sums = counts.tally(requests)
-    elsewhere = sum(one.term != demand.term for one in requests)
-    all_of_term = counts.tally(one for one in demand.requests if one.pk in theirs)
-    withdrawn = sum(one.pk in theirs for one in demand.withdrawn)
-    note = (
-        copy.text("waiting_elsewhere", language, n=copy.bdi(elsewhere))
-        if elsewhere
-        else _of_sent(all_of_term, withdrawn, language)
-    )
     ready = list(counts.in_the_way(demand, requests).values()).count(counts.CLEAR)
-    known = "ready_note_unknown" if counts.seats_unknown(demand, requests) else "ready_note"
-    return [
-        *_waiting_figures(sums, "waiting_you", note, language),
-        _figure("ready", t["ready"], ready, t[known] if ready else ""),
-    ]
+    unknown = ready and counts.seats_unknown(demand, requests)
+    note = copy.strings(language)["ready_note_unknown"] if unknown else ""
+    return {"final": (sums.final, ""), "long": (sums.long, ""), "ready": (ready, note)}
 
 
 #: The sections of one course in which somebody needs a seat, and how they read. No section is a
@@ -1191,14 +1179,11 @@ def by_course(
     made = [one for one in in_order if not one.asks]
     back = [one for one in made if one.sent_back] if page is pages[0] else []
     marked = [one for one in made if not one.sent_back] if page is pages[-1] else []
-    say: object = ""
-    if many and reader != "look":
-        first = asked[many[0]]
-        code = next(iter(first.values()))[0][1].code
-        say = copy.text(
+    if many and reader != "look" and groups[0]["key"] == many[0]:
+        groups[0]["say"] = copy.text(
             "together_yours" if reader == "yours" else "together",
             language,
-            course=copy.bdi(code),
+            course=copy.bdi(groups[0]["code"]),
             students=copy.of_students(students[many[0]], language),
         )
     return {
@@ -1206,7 +1191,6 @@ def by_course(
         "back": [details.person(one) for one in back],
         "marked": [details.person(one) for one in marked],
         "others": any(row["others"] for group in groups for row in group["rows"]),
-        "say": say,
         "seats": _seats_line(demand, sides_among(one.side for one in in_order), language)
         if any(one.label for one in sections)
         else "",
@@ -1391,7 +1375,7 @@ __all__ = [
     "NO_ADVISOR",
     "STUDENTS_ON_A_PAGE",
     "Reach",
-    "advisor_figures",
+    "advisor_counts",
     "advisor_name",
     "by_course",
     "department",

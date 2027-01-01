@@ -185,14 +185,14 @@ def test_the_page_of_a_head_as_somebody_counted_it(sent):
     }
     assert page.cells("rqdCourses") == [
         [
-            "CS323 ALGORITHMS",
+            "CS323 Algorithms",
             "6 (Not in the course yet: 5, Want another section: 1)",
             "2",
             "4",
             "0",
         ],
         # Nobody in their final term is a number; the seats of a section without any are not known.
-        ["CS211 CS211 IN THE PLAN", "1 (Not in the course yet: 1)", "0", "–", "1"],
+        ["CS211 CS211 in the Plan", "1 (Not in the course yet: 1)", "0", "–", "1"],
     ]
     assert "Most in open requests: CS323, 6 students from 3 departments." in page.root.words
     # Somebody with one department has nowhere to go back to.
@@ -202,7 +202,7 @@ def test_the_page_of_a_head_as_somebody_counted_it(sent):
         "true",
         None,
     ]
-    assert page.says("rqdCourseName") == "CS323 ALGORITHMS"
+    assert page.says("rqdCourseName") == "CS323 Algorithms"
     assert page.cells("rqdCourseName") == [
         ["M1 Sun 08:00–08:50", "3", "1", "25 of 25", "2"],
         ["F1 Sun 10:00–10:50", "2", "0", "25 of 25", "2"],
@@ -297,7 +297,7 @@ def test_somebody_with_one_programme_of_a_department_reads_its_students_alone(se
     assert page.figures["waiting"] == ("1", "of 1 request this term")
     assert [row[0] for row in page.cells("rqdAdvisors")] == ["Amina Salem Has not signed in yet"]
     # The seats of a course are everybody's, whoever asks for them.
-    assert page.cells("rqdCourses")[0][0] == "CS323 ALGORITHMS"
+    assert page.cells("rqdCourses")[0][0] == "CS323 Algorithms"
     assert page.figures["short"][0] == "4"
     assert "Open our 1 request for CS323" in page.part("rqdCourse").links
 
@@ -308,7 +308,7 @@ def test_whoever_has_one_side_of_the_college_reads_that_side_alone(sent):
     # Of the college, student 4 is theirs and student 9 asks for their course.
     assert page.figures["waiting"] == ("1", "of 1 request this term")
     assert page.figures["short"] == ("2", "in 1 section, for open requests")
-    assert [row[0] for row in page.cells("rqdCourses")] == ["CS323 ALGORITHMS"]
+    assert [row[0] for row in page.cells("rqdCourses")] == ["CS323 Algorithms"]
     assert page.cells("rqdCourseName") == [["F1 Sun 10:00–10:50", "2", "0", "25 of 25", "2"]]
     assert [one.words for one in page.part("rqdCourse").all("li")] == [
         "Computer Science 1",
@@ -372,23 +372,23 @@ def test_two_courses_of_one_code_are_two_rows(advisors):
     client = head()
     page = read(client)
     assert [row[0] for row in page.cells("rqdCourses")] == [
-        "CS211 CS211 IN THE PLAN",
-        "CS111 PROGRAMMING I",
-        "CS111 FUNDAMENTALS OF PROGRAMMING",
+        "CS211 CS211 in the Plan",
+        "CS111 Programming I",
+        "CS111 Fundamentals of Programming",
     ]
     _most, first, second = [row.all("a")[0].attributes["href"] for row in page.table("rqdCourses")]
-    assert read(client, url=first).says("rqdCourseName") == "CS111 PROGRAMMING I"
+    assert read(client, url=first).says("rqdCourseName") == "CS111 Programming I"
     other = read(client, url=second)
-    assert other.says("rqdCourseName") == "CS111 FUNDAMENTALS OF PROGRAMMING"
+    assert other.says("rqdCourseName") == "CS111 Fundamentals of Programming"
     ((label, link),) = other.part("rqdCourse").links.items()
     assert label == "Open our 1 request for CS111"
     assert tab_count(read(client, url=link)) == 1
     # The code alone is the one that more ask for; the list by course shows both.
-    assert read(client, course="CS111").says("rqdCourseName") == "CS111 PROGRAMMING I"
+    assert read(client, course="CS111").says("rqdCourseName") == "CS111 Programming I"
     both = read(client, url=LIST, tab="open", view="course", course="CS111")
     assert [row.words for row in both.table("ttrByCourse") if "class" in row.attributes] == [
-        "2 CS111 PROGRAMMING I",
-        "1 CS111 FUNDAMENTALS OF PROGRAMMING",
+        "CS111 Programming I 2",
+        "CS111 Fundamentals of Programming 1",
     ]
     one = read(client, url=LIST, tab="open", view="course", course="CS111::PROGRAMMING_I")
     assert tab_count(one) == 2 and "FUNDAMENTALS" not in one.html
@@ -433,16 +433,16 @@ def test_the_page_of_the_college_as_somebody_counted_it(sent):
     }
     assert "Computer Science has the most waiting: 6 students." in page.root.words
     assert [row[:2] for row in page.cells("rqdCourses")] == [
-        ["CS323 ALGORITHMS", "6 (Not in the course yet: 5, Want another section: 1)"],
-        ["CS211 CS211 IN THE PLAN", "1 (Not in the course yet: 1)"],
-        ["IS301 IS301 IN THE PLAN", "1 (Not in the course yet: 1)"],
+        ["CS323 Algorithms", "6 (Not in the course yet: 5, Want another section: 1)"],
+        ["CS211 CS211 in the Plan", "1 (Not in the course yet: 1)"],
+        ["IS301 IS301 in the Plan", "1 (Not in the course yet: 1)"],
     ]
     assert (
         "Most in open requests: CS323, 6 students, 2 of them in their final term."
         in page.root.words
     )
     outside = page.section_of("rqdOutside")
-    assert [one.words for one in outside.all("li")] == ["MATH101 MATH101 IN THE PLAN 1"]
+    assert [one.words for one in outside.all("li")] == ["MATH101 MATH101 in the Plan 1"]
     assert outside.links == {"MATH101": f"{LIST}?tab=open&course=MATH101"}
     assert [one.words for one in page.section_of("rqdWay").all("li")] == [
         "Nothing: ready to register 2",
@@ -482,7 +482,7 @@ def test_a_course_of_another_college_says_how_many_seats_are_short(sent):
         return [one.words for one in read(client).section_of("rqdOutside").all("li")]
 
     two = somebody("two", role("general_advisor", of("CS"), of("IS")))
-    college = "MATH101 MATH101 IN THE PLAN"
+    college = "MATH101 MATH101 in the Plan"
     assert rows(two) == rows(vice_dean()) == [f"{college} 1"]
     TermSection.objects.filter(course_key="MATH101").update(registered_count=40)
     section("MATH101", "F1", 40, 40)
@@ -508,26 +508,26 @@ def test_a_department_reads_which_courses_of_others_its_students_want(sent):
     others = page.section_of("rqdOutside")
     assert others.words == (
         "Other courses our students ask for Taught by another department or college. Only the"
-        " department's own students are counted. MATH101 MATH101 IN THE PLAN 1"
+        " department's own students are counted. MATH101 MATH101 in the Plan 1"
     )
     assert others.links == {"MATH101": f"{LIST}?tab=open&department=CS&course=MATH101"}
 
     page = read(somebody("aids", role("head", of("AIDS"))))
     assert "None of these courses is asked for now." in page.root.words
     # Student 8 alone is counted, and the seats are short for all who want in.
-    assert the_others(page) == ["CS323 ALGORITHMS Seats short: 4 1"]
+    assert the_others(page) == ["CS323 Algorithms Seats short: 4 1"]
     assert page.section_of("rqdOutside").links == {
         "CS323": f"{LIST}?tab=open&department=AIDS&course=CS323"
     }
 
     # A course of its own is in its own list, and a reader from elsewhere has other words.
     page = read(vice_dean(), department="IS")
-    assert [row[0] for row in page.cells("rqdCourses")] == ["IS301 IS301 IN THE PLAN"]
-    assert the_others(page) == ["CS323 ALGORITHMS Seats short: 4 1"]
+    assert [row[0] for row in page.cells("rqdCourses")] == ["IS301 IS301 in the Plan"]
+    assert the_others(page) == ["CS323 Algorithms Seats short: 4 1"]
     assert page.section_of("rqdOutside").words.startswith("Other courses its students ask for ")
     # Whoever has the women alone reads the seats of the women.
     page = read(somebody("women", role("head", of("IS", "F"))))
-    assert the_others(page) == ["CS323 ALGORITHMS Seats short: 2 1"]
+    assert the_others(page) == ["CS323 Algorithms Seats short: 2 1"]
 
 
 def test_the_seats_are_explained_once_wherever_their_number_stands(sent):
@@ -638,8 +638,8 @@ def test_the_college_reads_it_department_by_department(seatless):
     assert page.says("rqdNeeded") == "Most without a seat: CS340, 5 students."
     outside = page.section_of("rqdOutside")
     assert the_others(page) == [
-        "MATH101 MATH101 IN THE PLAN Find no seat: 1 1",
-        "MATH999 MATH999 IN THE PLAN Find no seat: 2 0",
+        "MATH101 MATH101 in the Plan Find no seat: 1 1",
+        "MATH999 MATH999 in the Plan Find no seat: 2 0",
     ]
     # There is a request for the first of them alone.
     assert outside.links == {"MATH101": f"{LIST}?tab=open&course=MATH101"}
@@ -653,10 +653,10 @@ def test_a_department_reads_what_its_own_students_need_elsewhere(seatless):
     page = read(somebody("aids", role("head", of("AIDS"))))
     assert page.figures["needing"] == ("0", "")
     assert the_others(page) == [
-        "CS323 ALGORITHMS Seats short: 4 1",
-        "MATH101 MATH101 IN THE PLAN Find no seat: 1 0",
-        "MATH999 MATH999 IN THE PLAN Find no seat: 1 0",
-        "IS301 IS301 IN THE PLAN Find no seat: 1 0",
+        "CS323 Algorithms Seats short: 4 1",
+        "MATH101 MATH101 in the Plan Find no seat: 1 0",
+        "MATH999 MATH999 in the Plan Find no seat: 1 0",
+        "IS301 IS301 in the Plan Find no seat: 1 0",
     ]
     assert list(page.section_of("rqdOutside").links) == ["CS323"]
     # Said once, where the number stands.
@@ -671,8 +671,8 @@ def test_whoever_has_one_side_reads_who_finds_no_seat_there(seatless):
     assert page.figures["needing"] == ("3", "in 3 courses, without an open request")
     assert page.part("rqdNeeded") is None
     assert the_others(page) == [
-        "MATH101 MATH101 IN THE PLAN Find no seat: 1 1",
-        "MATH999 MATH999 IN THE PLAN Find no seat: 2 0",
+        "MATH101 MATH101 in the Plan Find no seat: 1 1",
+        "MATH999 MATH999 in the Plan Find no seat: 2 0",
     ]
     # Their own students of one programme, and everybody who needs a course of the department.
     one = somebody("both", role("general_advisor", of("IS"), of("CS", "M")))
@@ -681,8 +681,8 @@ def test_whoever_has_one_side_reads_who_finds_no_seat_there(seatless):
         "in 2 courses, without an open request",
     )
     assert the_others(read(one)) == [
-        "MATH101 MATH101 IN THE PLAN 1",
-        "MATH999 MATH999 IN THE PLAN Find no seat: 1 0",
+        "MATH101 MATH101 in the Plan 1",
+        "MATH999 MATH999 in the Plan Find no seat: 1 0",
     ]
 
 
@@ -694,7 +694,7 @@ def test_with_no_request_at_all_the_page_still_says_who_finds_no_seat(seatless):
         "5",
         "in 2 courses, without an open request",
     )
-    assert page.says("rqdCourseName") == "CS340 CS340 IN THE PLAN"
+    assert page.says("rqdCourseName") == "CS340 CS340 in the Plan"
     assert (
         "Most in open requests" not in page.root.words and "No request is open." in page.root.words
     )
@@ -740,7 +740,7 @@ def test_who_finds_no_seat_in_arabic(seatless):
     for client, query in ((head(), {"course": "CS340"}), (vice_dean(), {})):
         words = read(client, "ar", **query).root.words
         left = re.sub(r"\b(?:CS|IS|MATH)(?:\d{3})?\b|\b[MF]\d\b", "", words)
-        for name in ("IN THE PLAN", "Omar Sami", "Amina Salem", "Faris Saad"):
+        for name in ("in the Plan", "Omar Sami", "Amina Salem", "Faris Saad"):
             left = left.replace(name, "")
         assert not re.search("[A-Za-z]{2}", left), re.findall("[A-Za-z]{2,}", left)
 
@@ -1177,11 +1177,11 @@ def test_students_who_could_swap_are_told(advisors):
     assert [one.words for one in page.root.all("ul", _class="rqd-tips")[0].all("li")] == [
         "A swap is possible between M1 and M2: 1 student on each side."
     ]
-    assert page.cells("rqdCourses")[0][0] == "CS323 CS323 IN THE PLAN Swaps possible: 1"
+    assert page.cells("rqdCourses")[0][0] == "CS323 CS323 in the Plan Swaps possible: 1"
     # The vice dean reads it beside the course too, and nothing where there is none.
     assert read(vice_dean()).cells("rqdCourses")[0][0].endswith("Swaps possible: 1")
     TimetableRequest.objects.filter(student_id=NO).delete()
-    assert read(head()).cells("rqdCourses")[0][0] == "CS323 CS323 IN THE PLAN"
+    assert read(head()).cells("rqdCourses")[0][0] == "CS323 CS323 in the Plan"
 
 
 def test_what_is_answered_and_not_finished_has_a_line_of_its_own(sent):
@@ -1460,7 +1460,7 @@ def test_in_arabic_the_whole_page_is_arabic(sent):
         page = read(client, "ar", **query)
         left = re.sub(r"\b(?:CS|IS|MATH)\d{3}\b|\b[MF]\d\b", "", page.root.words)
         # A course that the plan has no Arabic name for keeps the one it has, and so do people.
-        for name in ("IN THE PLAN", "Omar Sami", "Amina Salem", "Faris Saad"):
+        for name in ("in the Plan", "Omar Sami", "Amina Salem", "Faris Saad"):
             left = left.replace(name, "")
         assert not re.search("[A-Za-z]{2}", left), re.findall("[A-Za-z]{2,}", left)
     assert "الخوارزميات" in read(head(), "ar").says("rqdCourseName")

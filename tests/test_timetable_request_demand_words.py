@@ -320,9 +320,10 @@ def test_the_two_parts_of_a_bar_are_named_without_the_one_that_is_empty():
 
 def test_a_course_is_called_as_the_reader_reads():
     assert copy.course_name("ALGORITHMS", "الخوارزميات", "ar") == "<bdi>الخوارزميات</bdi>"
-    assert copy.course_name("ALGORITHMS", "الخوارزميات", "en") == "<bdi>ALGORITHMS</bdi>"
+    # A plan that is stored in capitals is read as people write.
+    assert copy.course_name("ALGORITHMS", "الخوارزميات", "en") == "<bdi>Algorithms</bdi>"
     # The plan has no Arabic name for it: the one it has.
-    assert copy.course_name("ALGORITHMS", "", "ar") == "<bdi>ALGORITHMS</bdi>"
+    assert copy.course_name("ALGORITHMS", "", "ar") == "<bdi>Algorithms</bdi>"
 
 
 def test_the_number_in_the_words_is_the_one_the_sums_go_by():
