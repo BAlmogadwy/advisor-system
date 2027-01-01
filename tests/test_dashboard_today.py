@@ -173,7 +173,7 @@ def test_an_advisor_reads_who_waits_the_longest_first_whatever_they_wait_for(sta
     assert about[NO + 6]["code"] == "CS323 M1"
     assert words(about[NO + 6]["others"]) == "and 2 more"
     (change,) = about[NO + 1]["changes"]
-    assert (change["code"], change["sections"]) == ("CS323", "M1")
+    assert (change["code"], change["section"]) == ("CS323", "M1")
     # Late is from the third working day on: a Thursday, so the days before it count.
     assert [row["late"] for row in waiting["rows"]] == [True, True, True, False, False]
     assert waiting["total"] == 5
@@ -304,10 +304,10 @@ def test_every_row_opens_a_page_its_reader_may_open(staff):
                 assert client.get(row["url"]).status_code == 200, row["key"]
 
 
-def test_a_move_says_its_course_apart_from_the_sections(staff):
+def test_a_move_says_its_course_and_the_section_that_is_wanted(staff):
     student(NO + 60, advisor="9003")
     send(NO + 60, move("CS323", "M1", "M2"), days=7)
     oldest, *_ = first_page(somebody("faris")).context["today"]["waiting"]["rows"]
     (change,) = oldest["changes"]
     assert oldest["student_id"] == NO + 60
-    assert (change["code"], change["sections"]) == ("CS323", "M1 \u203a M2")
+    assert (change["code"], change["section"]) == ("CS323", "M2")
