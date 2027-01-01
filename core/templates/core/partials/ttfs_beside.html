@@ -1,0 +1,22 @@
+{% load icons terms %}{% comment %}
+  One case beside the list: who wrote, what they raised, what was said since, their week now, and a
+  place to answer. Its own page has the rest: the facts, the history and removing words.
+{% endcomment %}
+<div class="beside-part" id="ttfsBeside" data-beside-part>
+  <div class="side-sec">
+    <h2 class="beside-name">{% if student.missing %}{{ t.student_unavailable }}{% else %}<span dir="auto">{{ student.name|person_name }}</span>{% endif %}</h2>
+    <p class="fbk-line-of"><bdi dir="ltr">{{ student.id }}</bdi>{% if student.programme %}<bdi dir="ltr">{{ student.programme }}</bdi>{% endif %}<span>{{ case.sent_ago }}</span><a href="{% url 'staff_timetable_feedback_case' case.reference %}">{{ t.open_case }}</a></p>
+  </div>
+  <section class="side-sec" aria-labelledby="ttfsPointsTitle">
+    <h3 class="visually-hidden" id="ttfsPointsTitle">{{ t.points_title }}</h3>
+    {% include "core/partials/ttfs_points.html" with brief=True %}
+  </section>
+  {% if thread %}
+  <section class="side-sec" aria-labelledby="ttfsThreadTitle">
+    <h3 class="side-h" id="ttfsThreadTitle">{{ t.thread_title }}</h3>
+    {% include "core/partials/ttfs_talk.html" with student_name=student.name brief=True %}
+  </section>
+  {% endif %}
+  {% include "core/partials/ttfs_week.html" with level=3 size="mini" %}
+  {% include "core/partials/ttfs_write.html" %}
+</div>

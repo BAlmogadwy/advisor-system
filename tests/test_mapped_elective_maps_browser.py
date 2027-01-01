@@ -85,12 +85,18 @@ class MappedElectiveMaps(StaticLiveServerTestCase):
     def test_the_plan_tracker_of_the_dashboard(self) -> None:
         page = self._open(ROLE_SUPER_ADMIN, "/#student")
         page.wait_for_function("()=>document.getElementById('loadStudentPlan')?.offsetParent")
-        page.locator("#student .fb-search input").first.fill(str(SID))
+        page.fill("#studentIdInput", str(SID))
         page.click("#loadStudentPlan")
-        page.wait_for_selector("#student .cr-id", state="attached")
+        page.click("#sdTab-all")
         rows = page.evaluate(
-            "()=>[...document.querySelectorAll('#student .cr-id')].map(e=>e.textContent)"
+            "()=>[...document.querySelectorAll('#sdRows tr')]"
+            ".map(r=>['.sd-code','.sd-name'].map(c=>r.querySelector(c).textContent))"
         )
-        assert "Q7 / Q8 (M1)" in rows
-        assert "M2: not named by the department yet" in rows
-        assert "FE1" in rows  # not an elective of the programme: the registrar names it
+        assert ["Q7 / Q8 M1", "Q7 name / Q8 name"] in rows
+        assert ["M2", "M2 not named by the department yet"] in rows
+        # Not an elective of the programme: the registrar names it.
+        assert ["FE1", "FE1"] in rows
+        map_says = page.evaluate(
+            "()=>[...document.querySelectorAll('#sdMap .sd-chip')].map(e=>e.textContent)"
+        )
+        assert "Q7 +1" in map_says and "M2" in map_says and "M1" not in map_says

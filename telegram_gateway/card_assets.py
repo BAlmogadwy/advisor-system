@@ -22,6 +22,7 @@ CARD_ASSET_CONTENT_TYPES = {
     "css/plan-week.css": "text/css; charset=utf-8",
     "js/plan-week.js": "text/javascript; charset=utf-8",
     "js/prereq-graph.js": "text/javascript; charset=utf-8",
+    "js/advisor-words.js": "text/javascript; charset=utf-8",
     "js/page-student-advisor.js": "text/javascript; charset=utf-8",
     # global.css references this path. Browsers normally do not fetch it for the
     # card DOM, but keeping the exact dependency available avoids a renderer

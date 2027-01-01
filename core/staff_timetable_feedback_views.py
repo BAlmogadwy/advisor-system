@@ -23,8 +23,9 @@ and, once an hour per person, the openings.
 
 from __future__ import annotations
 
+import unicodedata
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any
 
@@ -37,6 +38,7 @@ from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.html import format_html_join
+from django.utils.safestring import SafeString
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
@@ -54,18 +56,24 @@ from core.services import timetable_feedback_report_export as report_export
 from core.services import timetable_feedback_staff as service
 from core.services import timetable_feedback_staff_copy as scopy
 from core.services import timetable_feedback_workflow as workflow
+from core.services import timetable_request_staff_copy as request_words
 from core.services.access import guards
 from core.services.access.catalogue import REQUESTS_VIEW
 from core.services.access.refusals import describe
 from core.services.audit import log_audit_event
 from core.services.credit_policy import EXPECTED_GRADUATE_STATUS
+from core.services.days_said import day as day_said
+from core.services.days_said import moment as moment_said
 from core.services.rbac import ROLE_GENERAL_ADVISOR
+from core.services.staff_names import names_of_accounts, names_of_advisors, names_of_labels
+from core.services.student_home_week import home_week
 from core.services.student_sections import cohort_of_student_section
 from core.services.student_term_timetable import (
     TimetableUnavailable,
     read_student_term_timetable,
 )
 from core.sidebar_context import get_sidebar_context
+from core.templatetags.terms import term_name
 
 #: The marker on this side's one-time notices, apart from the student pages' own.
 NOTICE_TAG = "ttfs"
@@ -212,13 +220,14 @@ def _identity_label(identity: str) -> str:
     return f"{code.strip()} — {name.strip()}" if name.strip() else code.strip()
 
 
-def _point_summary(point: TimetableFeedbackPoint, language: str) -> str:
-    reason = scopy.reason_label(point.reason_code, language)
+def _point_summary(point: TimetableFeedbackPoint, language: str) -> dict[str, str]:
+    """A point in the list: the issue, and under it what it is about."""
+    about = ""
     if point.anchor_kind == TimetableFeedbackPoint.AnchorKind.SECTION:
-        return f"{point.course_key} {point.section_label} — {reason}"
-    if point.anchor_kind == TimetableFeedbackPoint.AnchorKind.TIMETABLE:
-        return f"{scopy.strings(language)['point_whole_timetable']} — {reason}"
-    return reason
+        about = f"{point.course_key} {point.section_label}"
+    elif point.anchor_kind == TimetableFeedbackPoint.AnchorKind.TIMETABLE:
+        about = scopy.strings(language)["point_whole_short"]
+    return {"reason": scopy.reason_label(point.reason_code, language), "about": about}
 
 
 def _last_change(case: TimetableFeedback, language: str) -> object:
@@ -232,7 +241,7 @@ def _last_change(case: TimetableFeedback, language: str) -> object:
         "changed_by",
         language,
         name=_actor(event, language),
-        time=copy.date_html(_moment(event.created_at)),
+        time=moment_said(event.created_at, language),
     )
 
 
@@ -241,6 +250,19 @@ def _actor(event: TimetableFeedbackEvent, language: str) -> str:
         return event.actor_label or event.actor_username
     key = "history_student" if event.kind in _STUDENT_EVENTS else "history_system"
     return scopy.strings(language)[key]
+
+
+#: Nobody works on a case any more in these.
+_OVER = (TimetableFeedback.Status.CLOSED, TimetableFeedback.Status.WITHDRAWN)
+
+
+def _open_for(days: int, language: str) -> str:
+    return copy.count_text(days, "day", language) if days else scopy.strings(language)["today"]
+
+
+def _sent_ago(case: TimetableFeedback, language: str) -> str:
+    days = (timezone.localdate() - timezone.localdate(case.created_at)).days
+    return scopy.plain("sent_ago", language, ago=request_words.ago_text(max(0, days), language))
 
 
 # ---------------------------------------------------------------------------
@@ -314,13 +336,18 @@ class _Filters:
         """Everything but the tab."""
         q = Q()
         if self.search:
-            reference = workflow.case_reference(self.search)
+            # Digits as an Arabic keyboard types them are the same numbers.
+            typed = "".join(
+                str(unicodedata.decimal(c)) if c.isdecimal() else c for c in self.search
+            )
+            reference = workflow.case_reference(typed)
             if reference:
                 q &= Q(reference=reference)
-            elif self.search.isascii() and self.search.isdigit():
-                q &= Q(student_id=int(self.search))
+            elif typed.isascii() and typed.isdigit():
+                q &= Q(student_id=int(typed))
             else:
-                q &= Q(pk__in=[])
+                named = Student.objects.filter(name__icontains=self.search)
+                q &= Q(student_id__in=named.values("student_id"))
         if self.reason:
             q &= Q(
                 Exists(
@@ -367,17 +394,12 @@ class _Filters:
             q &= ~Q(status=TimetableFeedback.Status.WITHDRAWN)
         return q
 
-    def query_for(self, **changes: object) -> str:
-        """The query string for these filters with ``changes``, for links."""
+    @property
+    def kept(self) -> dict[str, str]:
+        """What the search and the filters leave as it is: the tab, and what a link from the
+        report narrowed to."""
         values = {
             "tab": self.tab,
-            "q": self.search,
-            "reason": self.reason,
-            "programme": self.programme,
-            "registered": self.registered,
-            "new": "1" if self.new else "",
-            "graduating": "1" if self.graduating else "",
-            "unrouted": "1" if self.unrouted else "",
             "course": self.course,
             "section": self.section,
             "term": self.term,
@@ -385,12 +407,46 @@ class _Filters:
             "sent_programme": self.sent_programme,
             "from": "report" if self.report else "",
         }
+        return {key: value for key, value in values.items() if value}
+
+    def query_for(self, **changes: object) -> str:
+        """The query string for these filters with ``changes``, for links."""
+        values = {
+            **self.kept,
+            "q": self.search,
+            "reason": self.reason,
+            "programme": self.programme,
+            "registered": self.registered,
+            "new": "1" if self.new else "",
+            "graduating": "1" if self.graduating else "",
+            "unrouted": "1" if self.unrouted else "",
+        }
         values.update({key: str(value) for key, value in changes.items()})
         query = QueryDict(mutable=True)
         for key, value in values.items():
             if value:
                 query[key] = value
         return query.urlencode()
+
+
+def _chips(filters: _Filters, language: str) -> list[dict[str, str]]:
+    """The filters that are on, beside the search: each in words, with the list without it."""
+    t = scopy.strings(language)
+    on = {
+        "reason": scopy.reason_label(filters.reason, language) if filters.reason else "",
+        "programme": filters.programme,
+        "registered": {"yes": t["marker_registered"], "no": t["marker_not_registered"]}.get(
+            filters.registered, ""
+        ),
+        "new": t["filter_new"] if filters.new else "",
+        "graduating": t["filter_graduating"] if filters.graduating else "",
+        "unrouted": t["filter_unrouted"] if filters.unrouted else "",
+    }
+    return [
+        {"label": label, "query": filters.query_for(**{key: ""})}
+        for key, label in on.items()
+        if label
+    ]
 
 
 def _report_filter_line(filters: _Filters, language: str) -> object:
@@ -463,6 +519,7 @@ def queue_view(request: HttpRequest) -> HttpResponse:
     if isinstance(begun, HttpResponse):
         return begun
     language, staff = begun
+    t = scopy.strings(language)
     filters = _Filters.read(request.GET, staff)
     now = timezone.now()
 
@@ -476,17 +533,19 @@ def queue_view(request: HttpRequest) -> HttpResponse:
     cases = (
         filtered.filter(service.tab_q(filters.tab, staff))
         .order_by(*_ORDER[filters.tab], "reference")
+        .select_related("handled_by")
         .prefetch_related(Prefetch("points", queryset=live_points, to_attr="live_points"))
     )
     page = Paginator(cases, QUEUE_PAGE_SIZE).get_page(filters.page)
     rows_on_page = list(page.object_list)
     students = _students({case.student_id for case in rows_on_page})
+    handlers = names_of_accounts(case.handled_by for case in rows_on_page)
+    handlers[request.user.pk] = t["you"]
     routed = (
         set(service.active_advisor_ids().values_list("held", flat=True))
         if staff.sees_department
         else set()
     )
-    t = scopy.strings(language)
     rows = []
     for case in rows_on_page:
         student = students.get(case.student_id)
@@ -508,7 +567,12 @@ def queue_view(request: HttpRequest) -> HttpResponse:
                 "select_label": scopy.plain("select_case", language, reference=case.reference),
                 "status_code": case.status,
                 "status": scopy.status_label(case.status, language),
-                "days": max(0, (now - case.created_at).days),
+                # Nobody waits for a case that is closed.
+                "open_for": (
+                    ""
+                    if case.status in _OVER
+                    else _open_for(max(0, (now - case.created_at).days), language)
+                ),
                 "student_id": case.student_id,
                 "student_name": (student or {}).get("name") or "",
                 "student_missing": student is None,
@@ -519,20 +583,39 @@ def queue_view(request: HttpRequest) -> HttpResponse:
                     if len(points) > 1
                     else ""
                 ),
-                "handler": case.handled_by_username,
-                "activity": _date(latest),
-                "new": bool(
-                    case.last_student_activity_at
-                    and (
-                        case.last_staff_action_at is None
-                        or case.last_student_activity_at > case.last_staff_action_at
+                "handler": handlers.get(case.handled_by_id) or case.handled_by_username,
+                "activity": latest,
+                "tags": [
+                    {"key": key, "label": t[f"marker_{key}"]}
+                    for key, on in (
+                        # A case nobody acted on is new, and its status says so.
+                        (
+                            "new",
+                            case.last_student_activity_at
+                            and case.last_staff_action_at
+                            and case.last_student_activity_at > case.last_staff_action_at,
+                        ),
+                        (
+                            "unrouted",
+                            staff.sees_department
+                            and advisor_now not in routed
+                            and case.assigned_advisor_id not in routed,
+                        ),
                     )
-                ),
-                "unrouted": staff.sees_department
-                and advisor_now not in routed
-                and case.assigned_advisor_id not in routed,
-                "registered": case.has_registration_at_submission,
-                "graduating": (student or {}).get("status") == EXPECTED_GRADUATE_STATUS,
+                    if on
+                ],
+                # Said of most cases at some time of the year, so they stay quiet.
+                "notes": [
+                    t[f"marker_{key}"]
+                    for key, on in (
+                        ("registered", case.has_registration_at_submission),
+                        (
+                            "graduating",
+                            (student or {}).get("status") == EXPECTED_GRADUATE_STATUS,
+                        ),
+                    )
+                    if on
+                ],
                 # The report's own rule: waiting on staff, nobody has acted, sent
                 # more than two days ago.
                 "untouched": case.status in service.WAITING_ON_STAFF
@@ -552,28 +635,14 @@ def queue_view(request: HttpRequest) -> HttpResponse:
         for tab in service.TABS
     ]
     empty = service.why_nothing_is_visible(staff)
-    # How many of the form's own filters are on: the form stays open while any
-    # is, even where it would otherwise fold away (a phone).
-    filters_active = sum(
-        1
-        for on in (
-            filters.search,
-            filters.reason,
-            filters.programme,
-            filters.registered,
-            filters.new,
-            filters.graduating,
-            filters.unrouted,
-        )
-        if on
-    )
     report_filter = _report_filter_line(filters, language)
     # An empty list says what is empty: the tab, or the filters, which can be
     # cleared from there. Where no case can reach this person at all, the notice
     # above says why, and the row says no more than it ("nothing is waiting on
     # you" would be untrue).
     unreachable = empty in ("NO_ADVISOR_ID", "NO_DEPARTMENTS")
-    narrowed = bool(filters_active or report_filter) and not unreachable
+    chips = _chips(filters, language)
+    narrowed = bool(filters.search or chips or report_filter) and not unreachable
     if unreachable:
         empty_list = t["empty_tab_unreachable"]
     else:
@@ -602,7 +671,9 @@ def queue_view(request: HttpRequest) -> HttpResponse:
             empty=t[f"empty_{empty}"] if unreachable else "",
             empty_list=empty_list,
             empty_narrowed=narrowed,
-            filters_active=filters_active,
+            kept=filters.kept,
+            chips=chips,
+            clear_query=f"tab={filters.tab}",
             report_filter=report_filter,
             report_clear_query=filters.query_for(
                 course="", section="", term="", window="", sent_programme="", **{"from": ""}
@@ -612,6 +683,7 @@ def queue_view(request: HttpRequest) -> HttpResponse:
             templates=[(key, scopy.template_name(key, language)) for key in copy.REPLY_TEMPLATES],
             bulk_hint=scopy.text("bulk_hint", language, max=copy.bdi(service.BULK_MAX)),
             text_max=service.STAFF_TEXT_MAX_CHARS,
+            notice=_list_notice(request, language),
         ),
     )
 
@@ -644,6 +716,7 @@ def _current_timetable(
     sections = feedback.seen_sections(
         timetable, programme=str(student.get("program") or ""), language=language
     )
+    shown = home_week(timetable.forecast_rows, key="ttfsWeek", hues={}, language=language)
     return {
         "fingerprint": feedback.forecast_fingerprint(
             academic_year=academic_year,
@@ -652,24 +725,40 @@ def _current_timetable(
             sections=sections,
         ),
         "registered": timetable.has_registration,
-        "sections": [
-            {
-                "course": section.course_key,
-                "section": section.section,
-                "name": section.displayed_course_name,
-                "meetings": [
-                    {"day": copy.day_label(day, language), "start": start, "end": end}
-                    for day, start, end, _room in section.meetings
-                ],
-            }
+        "week": {
+            **shown["week"],
+            "lines": [
+                {
+                    "code": section.course_key,
+                    "section": section.section,
+                    "times": _times(section.meetings, language),
+                }
+                for section in sections
+            ],
+        }
+        if sections
+        else None,
+        # In the timetable, and on no day of its week.
+        "untimed": [
+            f"{section.course_key} {section.section}"
             for section in sections
+            if not section.meetings
         ],
     }
 
 
+def _times(meetings: Iterable[tuple[str, str, str, str]], language: str) -> SafeString:
+    """'Sunday 09:00–10:15, Tuesday 09:00–10:15', each day kept together with its hours."""
+    return format_html_join(
+        scopy.strings(language)["list_separator"],
+        '<span class="fbk-when">{} <bdi dir="ltr">{}–{}</bdi></span>',
+        ((copy.day_label(day, language), start, end) for day, start, end, _room in meetings),
+    )
+
+
 def _point_view(point: TimetableFeedbackPoint, language: str, fingerprint: str) -> dict[str, Any]:
     t = scopy.strings(language)
-    name, meetings = "", []
+    name, times = "", SafeString("")
     if point.anchor_kind == TimetableFeedbackPoint.AnchorKind.SECTION:
         seen = next(
             (
@@ -686,10 +775,7 @@ def _point_view(point: TimetableFeedbackPoint, language: str, fingerprint: str) 
             section=copy.bdi((seen or {}).get("section") or point.section_label),
         )
         name = (seen or {}).get("displayed_course_name") or ""
-        meetings = [
-            {"day": copy.day_label(day, language), "start": start, "end": end}
-            for day, start, end, _room in (seen or {}).get("meetings") or []
-        ]
+        times = _times((seen or {}).get("meetings") or [], language)
     elif point.anchor_kind == TimetableFeedbackPoint.AnchorKind.TIMETABLE:
         about = t["point_whole_timetable"]
     else:
@@ -699,7 +785,7 @@ def _point_view(point: TimetableFeedbackPoint, language: str, fingerprint: str) 
         "id": str(point.pk),
         "about": about,
         "name": name,
-        "meetings": meetings,
+        "times": times,
         "reason": scopy.reason_label(point.reason_code, language),
         "requested_section": point.requested_section_label,
         "requested_course": point.requested_course_key,
@@ -714,7 +800,9 @@ def _point_view(point: TimetableFeedbackPoint, language: str, fingerprint: str) 
 def _thread(case: TimetableFeedback, language: str) -> list[dict[str, Any]]:
     t = scopy.strings(language)
     rows = []
-    for message in case.messages.order_by("created_at"):
+    messages_sent = list(case.messages.order_by("created_at"))
+    names = names_of_labels(message.author_label for message in messages_sent)
+    for message in messages_sent:
         from_student = message.author_kind == TimetableFeedbackMessage.AuthorKind.STUDENT
         internal = message.audience == TimetableFeedbackMessage.Audience.INTERNAL
         rows.append(
@@ -722,29 +810,32 @@ def _thread(case: TimetableFeedback, language: str) -> list[dict[str, Any]]:
                 "id": str(message.pk),
                 "author": t["thread_from_student"]
                 if from_student
-                else (message.author_label or message.author_username),
+                else (names.get(message.author_label.strip()) or message.author_username),
                 "username": "" if from_student else message.author_username,
-                "shown_as": ""
-                if from_student or internal
-                else scopy.text(
-                    "thread_shown_as",
-                    language,
-                    label=copy.author_label(message.author_kind, language),
-                ),
+                # The part the student reads in place of the name.
+                "shown_as": "" if from_student or internal else t[f"part_{message.author_kind}"],
                 "internal": internal,
                 "from_student": from_student,
                 "body": message.body,
-                "sent": _moment(message.created_at),
+                "sent": message.created_at,
                 "redacted": message.redacted_at is not None,
             }
         )
     return rows
 
 
-def _history(case: TimetableFeedback, language: str) -> list[dict[str, str]]:
+def _history(case: TimetableFeedback, language: str) -> list[dict[str, Any]]:
     arrow = scopy.strings(language)["change_arrow"]
     rows = []
-    for event in case.events.order_by("created_at"):
+    events = list(case.events.order_by("created_at"))
+    names = names_of_labels(event.actor_label for event in events)
+    assigned = names_of_advisors(
+        value
+        for event in events
+        if event.kind == TimetableFeedbackEvent.Kind.ASSIGNED
+        for value in (event.from_value, event.to_value)
+    )
+    for event in events:
         change = ""
         if event.kind in _STATUS_EVENTS and event.to_value and event.from_value != event.to_value:
             change = (
@@ -752,16 +843,44 @@ def _history(case: TimetableFeedback, language: str) -> list[dict[str, str]]:
                 f"{scopy.status_label(event.to_value, language)}"
             )
         elif event.kind == TimetableFeedbackEvent.Kind.ASSIGNED:
-            change = f"{event.from_value or '—'} {arrow} {event.to_value}"
+            change = (
+                f"{assigned.get(event.from_value.strip(), '–')} {arrow} "
+                f"{assigned.get(event.to_value.strip(), event.to_value)}"
+            )
+        who = _actor(event, language)
         rows.append(
             {
                 "what": scopy.event_label(event.kind, language),
-                "who": _actor(event, language),
+                "who": names.get(who.strip(), who),
                 "change": change,
-                "when": _moment(event.created_at),
+                "when": event.created_at,
             }
         )
     return rows
+
+
+def _facts(
+    case: TimetableFeedback, language: str, *, now: str, then: str, assigned: str
+) -> list[dict[str, str]]:
+    """What else is on file about a case, each with its name. Who advised the student when they
+    wrote is said where it is somebody else than now."""
+    t = scopy.strings(language)
+    return [
+        {"key": key, "name": t[f"case_{key}"], "value": value}
+        for key, value in (
+            ("advisor_now", now or t["case_none"]),
+            ("advisor_then", then if then != now else ""),
+            ("assigned", assigned),
+            ("term", term_name(case.academic_year, case.term)),
+            ("sent", moment_said(case.created_at, language)),
+            ("language", _language_name(case.submitted_language, language)),
+            (
+                "registered",
+                t["filter_yes"] if case.has_registration_at_submission else t["filter_no"],
+            ),
+        )
+        if value
+    ]
 
 
 def case_page(
@@ -775,10 +894,12 @@ def case_page(
     values: dict[str, str] | None = None,
     status: int = 200,
     refused_action: str = "",
+    beside: bool = False,
 ) -> HttpResponse:
-    """One case as staff see it, with what this person can do on it now.
-    ``refused_action`` names the action just refused, whose form the page opens
-    whatever the refusal was about (a stale version as much as a missing word)."""
+    """One case as staff see it, with what this person can do on it now; or, ``beside`` the
+    list, as much of it as they answer it by. ``refused_action`` names the action just
+    refused, whose form the page opens whatever the refusal was about (a stale version as
+    much as a missing word)."""
     t = scopy.strings(language)
     errors = list(errors or [])
     for index, error in enumerate(errors):
@@ -806,6 +927,15 @@ def case_page(
         else ""
     )
     cohort = cohort_of_student_section((student or {}).get("section")) if student else ""
+    handler = names_of_accounts([case.handled_by]).get(case.handled_by_id)
+    context_handler = (
+        t["you"]
+        if case.handled_by_id and case.handled_by_id == request.user.pk
+        else handler or case.handled_by_username
+    )
+    advisor_then = str(case.routed_advisor_id or "").strip()
+    assigned = str(case.assigned_advisor_id or "").strip()
+    advisors = names_of_advisors([advisor_now, advisor_then, assigned])
     context = _context(
         request,
         language,
@@ -820,14 +950,17 @@ def case_page(
             "close_reason": (
                 scopy.close_reason_label(case.close_reason, language) if case.close_reason else ""
             ),
-            "term": copy.term_html(case.academic_year, case.term),
-            "sent": _date(case.created_at),
-            "handler": case.handled_by_username,
-            "assigned": case.assigned_advisor_id,
-            "advisor_then": case.routed_advisor_id,
-            "registered": case.has_registration_at_submission,
-            "language": _language_name(case.submitted_language, language),
+            "sent_ago": _sent_ago(case, language),
+            "over": case.status in _OVER,
+            "handler": context_handler,
         },
+        facts=_facts(
+            case,
+            language,
+            now=advisors.get(advisor_now, ""),
+            then=advisors.get(advisor_then, ""),
+            assigned=advisors.get(assigned, ""),
+        ),
         student={
             "id": case.student_id,
             "name": (student or {}).get("name") or "",
@@ -835,7 +968,6 @@ def case_page(
             "programme": (student or {}).get("program") if student else case.program_at_submission,
             "cohort": _cohort(cohort if student else case.cohort_at_submission, language),
             "standing": (student or {}).get("status") if student else case.standing_at_submission,
-            "advisor_now": advisor_now,
             "record_url": record_url,
         },
         visible_to=(
@@ -870,6 +1002,7 @@ def case_page(
         text_hint=scopy.text("text_hint", language, max=text_max),
         text_max=service.STAFF_TEXT_MAX_CHARS,
         templates=[(key, scopy.template_name(key, language)) for key in copy.REPLY_TEMPLATES],
+        advisors=_advisors_to_assign(case) if offered["assign"] else [],
         close_reasons=[
             (code, scopy.close_reason_label(code, language)) for code in service.STAFF_CLOSE_REASONS
         ],
@@ -880,16 +1013,47 @@ def case_page(
         refused_action=refused_action if refused_action in _ACTIONS else "",
         empty_text=t["case_none"],
     )
-    return render(request, "core/staff_timetable_feedback_case.html", context, status=status)
+    template = (
+        "core/partials/ttfs_beside.html" if beside else "core/staff_timetable_feedback_case.html"
+    )
+    return render(request, template, context, status=status)
+
+
+def _advisors_to_assign(case: TimetableFeedback) -> list[tuple[str, str]]:
+    """The advisors a case can be handed to, by their names: those somebody signs in as, but the
+    one it is assigned to already."""
+    accounts = service.advisors_with_accounts()
+    accounts.pop(str(case.assigned_advisor_id or "").strip(), None)
+    names = names_of_advisors(accounts)
+    found = [(one, names[one] if names[one] != one else accounts[one][0] or one) for one in names]
+    return sorted(found, key=lambda pair: pair[1])
 
 
 def _notice(request: HttpRequest, case: TimetableFeedback, language: str) -> object:
     for message in messages.get_messages(request):
         if NOTICE_TAG in message.tags and message.message in scopy.NOTICE:
-            return scopy.notice(
-                message.message, language, advisor=copy.bdi(case.assigned_advisor_id)
-            )
+            return scopy.notice(message.message, language, advisor=_assigned_to(case))
     return ""
+
+
+def _assigned_to(case: TimetableFeedback | None) -> SafeString:
+    """Whom a case is assigned to, by name."""
+    advisor = str(case.assigned_advisor_id or "").strip() if case else ""
+    return request_words.person(names_of_advisors([advisor]).get(advisor, ""))
+
+
+def _list_notice(request: HttpRequest, language: str) -> dict[str, Any] | None:
+    """What was just done to a case from beside the list, and which case it was."""
+    for message in messages.get_messages(request):
+        tag, _, reference = str(message.extra_tags or "").partition(" ")
+        if tag != NOTICE_TAG or message.message not in scopy.NOTICE:
+            continue
+        case = TimetableFeedback.objects.filter(reference=reference).first()
+        return {
+            "reference": reference,
+            "said": scopy.notice(message.message, language, advisor=_assigned_to(case)),
+        }
+    return None
 
 
 @never_cache
@@ -902,13 +1066,19 @@ def case_view(request: HttpRequest, reference: str) -> HttpResponse:
     case = _case(request, language, staff, reference)
     if isinstance(case, HttpResponse):
         return case
-    service.record_view(staff, case)
+    # "1" is a case somebody pressed in the list. "first" is the one the list shows by itself:
+    # nobody has opened it, and its history says so.
+    beside = request.GET.get("beside")
+    if beside != "first":
+        service.record_view(staff, case)
     log_audit_event(
         request,
         action="timetable_feedback.case_view",
         status="allow",
         details={"reference": case.reference, "student_id": case.student_id},
     )
+    if beside:
+        return case_page(request, case, staff=staff, language=language, beside=True)
     return case_page(
         request, case, staff=staff, language=language, notice=_notice(request, case, language)
     )
@@ -1044,7 +1214,14 @@ def action_view(request: HttpRequest, reference: str) -> HttpResponse:
         status="success",
         details={"reference": case.reference},
     )
-    messages.add_message(request, messages.SUCCESS, notice_code, extra_tags=NOTICE_TAG)
+    messages.add_message(
+        request, messages.SUCCESS, notice_code, extra_tags=f"{NOTICE_TAG} {case.reference}"
+    )
+    if "list" in request.POST:
+        # Done beside the list: back to it, narrowed as it was.
+        filters = _Filters.read(QueryDict(request.POST["list"].lstrip("?")), staff)
+        query = filters.query_for(page=filters.page if filters.page != "1" else "")
+        return redirect(f"{reverse('staff_timetable_feedback_queue')}?{query}")
     return redirect("staff_timetable_feedback_case", reference=case.reference)
 
 
@@ -1330,7 +1507,7 @@ def _median_wait(hours: float | None, language: str) -> tuple[str, str]:
     """The median wait for a first action, as (value, unit)."""
     t = scopy.strings(language)
     if hours is None:
-        return t["kpi_no_data"], ""
+        return "–", ""
     if hours < 1:
         return t["kpi_less_than_one"], t["kpi_in_hours"]
     if hours <= 72:
@@ -1363,6 +1540,14 @@ def _scope_line(staff: service.Staff, language: str) -> object:
     return scopy.strings(language)["report_scope_advisor"]
 
 
+def _made_of(key: str, language: str, **numbers: int) -> list[SafeString]:
+    """What a figure is made of, a part at a time, each with its number."""
+    return [
+        scopy.fill(words, language, n=copy.bdi(numbers[part]))
+        for part, words in scopy.MADE_OF[key].items()
+    ]
+
+
 def _kpis(data: report.Report, language: str) -> list[dict[str, Any]]:
     t = scopy.strings(language)
     totals, response = data.totals, data.response
@@ -1373,31 +1558,26 @@ def _kpis(data: report.Report, language: str) -> list[dict[str, Any]]:
             "id": "students",
             "label": t["kpi_students"],
             "value": totals.students,
-            "hint": scopy.text(
-                "kpi_students_hint",
-                language,
-                # The cases still saying what students ask, as the programme table
-                # counts them; withdrawn ones show in "where the cases are".
-                cases=copy.bdi(totals.live_cases),
-                points=copy.bdi(totals.points),
-            ),
+            # The cases still saying what students ask, as the programme table counts them;
+            # withdrawn ones show in "where the cases are".
+            "more": _made_of("students", language, cases=totals.live_cases, points=totals.points),
         },
         {
             "id": "open",
             "label": t["kpi_open"],
             "value": totals.open,
-            "hint": scopy.text(
-                "kpi_open_hint",
+            "more": _made_of(
+                "open",
                 language,
-                staff=copy.bdi(totals.waiting_on_staff),
-                student=copy.bdi(totals.waiting_on_student),
+                staff=totals.waiting_on_staff,
+                student=totals.waiting_on_student,
+                department=totals.with_department,
             ),
         },
         {
             "id": "untouched",
             "label": t["kpi_untouched"],
             "value": totals.untouched,
-            "hint": t["kpi_untouched_hint"],
             "tone": "warning" if totals.untouched else "",
         },
         {
@@ -1405,34 +1585,27 @@ def _kpis(data: report.Report, language: str) -> list[dict[str, Any]]:
             "label": t["kpi_first_action"],
             "value": wait,
             "unit": unit,
-            "hint": scopy.text(
-                "kpi_first_action_hint",
-                language,
-                acted=copy.bdi(response.acted_on),
-                prompt=copy.bdi(response.prompt),
+            "more": _made_of(
+                "first_action", language, acted=response.acted_on, prompt=response.prompt
             ),
         },
         {
             "id": "helpful",
             "label": t["kpi_helpful"],
-            "value": f"{_share(response.helpful_yes, judged)}%" if judged else t["kpi_no_data"],
-            "hint": scopy.text(
-                "kpi_helpful_hint",
-                language,
-                yes=copy.bdi(response.helpful_yes),
-                no=copy.bdi(response.helpful_no),
-            ),
+            "value": f"{_share(response.helpful_yes, judged)}%" if judged else "–",
+            "more": _made_of("helpful", language, yes=response.helpful_yes, no=response.helpful_no)
+            if judged
+            else [t["kpi_no_data"]],
         },
         {
-            "id": "department",
-            "label": t["kpi_with_department"],
-            "value": totals.with_department,
-            "hint": scopy.text(
-                "kpi_with_department_hint",
-                language,
-                registered=copy.bdi(totals.registered_students),
-                graduating=copy.bdi(totals.graduating_students),
-            ),
+            "id": "registered",
+            "label": t["kpi_registered"],
+            "value": totals.registered_students,
+        },
+        {
+            "id": "graduating",
+            "label": t["kpi_graduating"],
+            "value": totals.graduating_students,
         },
     ]
 
@@ -1541,7 +1714,15 @@ def report_view(request: HttpRequest) -> HttpResponse:
     timeline = []
     for day, n in data.timeline:
         height = _bar(n, top_day)
-        timeline.append({"day": day.isoformat(), "count": n, "height": height, "gap": 100 - height})
+        timeline.append(
+            {
+                "day": day.isoformat(),
+                "said": day_said(day, language),
+                "count": n,
+                "height": height,
+                "gap": 100 - height,
+            }
+        )
     sent = sum(n for _day, n in data.timeline)
     period = copy.count_text(len(data.timeline), "day", language)
     return render(
@@ -1552,6 +1733,7 @@ def report_view(request: HttpRequest) -> HttpResponse:
             language,
             staff=staff,
             filters=narrowed,
+            narrowed=bool(request.GET.keys() & {"term", "programme", "reason", "window"}),
             scope=_scope_line(staff, language),
             export_url=_export_link(narrowed),
             terms=data.terms,
@@ -1613,7 +1795,7 @@ def report_view(request: HttpRequest) -> HttpResponse:
                     language,
                     period=period,
                     total=copy.bdi(sent),
-                    day=copy.date_html(busiest[0].isoformat()),
+                    day=day_said(busiest[0], language),
                     count=copy.bdi(busiest[1]),
                 )
                 if busiest and busiest[1]

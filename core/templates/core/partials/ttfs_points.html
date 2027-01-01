@@ -1,0 +1,19 @@
+{% load icons terms %}{% comment %}
+  What a student raised, a part for each: the issue, what it is about, what they ask for and their own
+  words. Takes: points, as the view builds them; t; and brief, for the panel beside the list, which
+  shows the week itself.
+{% endcomment %}<ol class="fbk-points" role="list">
+  {% for point in points %}
+  <li class="fbk-point"{% if point.withdrawn %} data-withdrawn="true"{% endif %}>
+    <p class="fbk-issue" id="ttfsPoint-{{ point.id }}"><b>{{ point.reason }}</b>{% if point.withdrawn %}<span class="alert-chip">{{ t.point_withdrawn }}</span>{% endif %}</p>
+    <p class="fbk-about"><span>{{ point.about }}</span>{% if point.name %} <span dir="auto">{{ point.name|course_name }}</span>{% endif %}</p>
+    {% if point.times and not brief %}<p class="fbk-seen">{{ t.point_seen }} {{ point.times }}</p>{% endif %}
+    {% if point.requested_section %}<p class="fbk-wants">{{ t.point_requested_section }}: <b><bdi dir="ltr">{{ point.requested_section }}</bdi></b></p>{% endif %}
+    {% if point.requested_course %}<p class="fbk-wants">{{ t.point_requested_course }}: <b><bdi dir="ltr">{{ point.requested_course }}</bdi></b></p>{% endif %}
+    {% if point.note %}<div class="fbk-words" dir="auto">{{ point.note|linebreaksbr }}</div>{% endif %}
+    {% if point.note_redacted %}<p class="fbk-quiet">{{ t.point_note_redacted }}</p>{% endif %}
+    {% if point.changed %}<p class="fbk-changed">{% icon "warning" 15 %}<span>{{ t.point_changed }}</span></p>{% endif %}
+    {% if offered.redact and point.note and not brief %}<a class="fbk-cut" href="{% url 'staff_timetable_feedback_redact' case.reference %}?point={{ point.id }}" aria-describedby="ttfsPoint-{{ point.id }}">{{ t.redact_link }}</a>{% endif %}
+  </li>
+  {% endfor %}
+</ol>

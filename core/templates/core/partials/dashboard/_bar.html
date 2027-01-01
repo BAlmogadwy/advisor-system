@@ -1,0 +1,20 @@
+{% load icons %}
+{% comment %}
+  What a panel has in the page's own bar. One group is seen at a time: that of the open panel
+  (activatePanel in page-dashboard.js).
+{% endcomment %}
+<div class="db-acts" data-for="student" hidden>
+  <form id="sdForm" method="get" action="/" class="fb-search sd-who" role="search">
+    <input id="studentIdInput" name="student_id" type="text" inputmode="numeric" pattern="[0-9]*" value="{{ student_id }}" placeholder="{% if LANGUAGE_CODE == 'ar' %}رقم الطالب{% else %}Student ID{% endif %}" aria-label="{% if LANGUAGE_CODE == 'ar' %}رقم الطالب{% else %}Student ID{% endif %}" autocomplete="off" required>
+    <button id="loadStudentPlan" type="submit" class="sd-look" aria-label="{% if LANGUAGE_CODE == 'ar' %}عرض خطة الطالب{% else %}Show the student's plan{% endif %}">{% icon "search" 16 %}</button>
+  </form>
+  <span class="ux-menu-anchor sd-loaded" hidden>
+    <button type="button" id="sdCsv" class="btn btn-export" aria-haspopup="menu" aria-controls="sdCsvMenu" aria-expanded="false">{% icon "download" 16 %}<span class="db-word">CSV</span></button>
+    <span id="sdCsvMenu" class="ux-menu" role="menu" aria-labelledby="sdCsv" data-align="end" style="display:none">
+      <a id="studentCsvLink" role="menuitem" tabindex="-1" class="ux-menu-item" href="#">{% if LANGUAGE_CODE == 'ar' %}المقررات الموصى بها{% else %}Recommended courses{% endif %}</a>
+      <a id="spCsvExport" role="menuitem" tabindex="-1" class="ux-menu-item" href="#">{% if LANGUAGE_CODE == 'ar' %}الخطة الدراسية كاملة{% else %}The whole study plan{% endif %}</a>
+      <button id="copyStudentCsv" type="button" role="menuitem" tabindex="-1" class="ux-menu-item">{% if LANGUAGE_CODE == 'ar' %}نسخ رابط المقررات الموصى بها{% else %}Copy the link to the recommended courses{% endif %}</button>
+    </span>
+  </span>
+  <button id="spPrintPdf" type="button" class="btn btn-outline-secondary sd-loaded" hidden>{% icon "print" 16 %}<span class="db-word">{% if LANGUAGE_CODE == 'ar' %}طباعة{% else %}Print{% endif %}</span></button>
+</div>
