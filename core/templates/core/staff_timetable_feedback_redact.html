@@ -20,7 +20,7 @@
 {% endif %}
 <div class="fbk-result">
   <section class="side-sec" aria-labelledby="ttfsRedactTitle">
-    <h2 class="side-h" id="ttfsRedactTitle">{{ what }}</h2>
+    <h2 class="side-h" id="ttfsRedactTitle">{{ what|capfirst }}</h2>
     <div class="fbk-current" id="ttfsRedactCurrent" dir="auto">{{ current_text|linebreaksbr }}</div>
   </section>
   <section class="side-sec">
