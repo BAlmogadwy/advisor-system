@@ -86,10 +86,13 @@ SIDES = """() => {
 }"""
 
 #: The list of terms with as many of them as asked for: in how many columns they stand, how wide the
-#: narrowest is, whether those of a line begin and end together, and the lines between them.
+#: narrowest is, whether those of a line begin and end together and stay in the list, and whether the
+#: hours of a term stand in the line of what is done by its end.
 COLUMNS = """(count) => {
-  const list = document.querySelector('.ag-terms'), first = list.children[0];
-  list.replaceChildren(...Array.from({ length: count }, () => first.cloneNode(true)));
+  const list = document.querySelector('.ag-terms');
+  // The term that runs now, which says so, and the next one.
+  const two = window.firstTwo ||= [...list.children].slice(0, 2);
+  list.replaceChildren(...Array.from({ length: count }, (_, place) => two[place % 2].cloneNode(true)));
   list.dataset.terms = count;
   const boxes = [...list.children].map(term => term.getBoundingClientRect()), room = list.getBoundingClientRect();
   const lines = Map.groupBy(boxes, box => Math.round(box.top));
@@ -97,7 +100,9 @@ COLUMNS = """(count) => {
     last: [...lines.values()].at(-1).length,
     narrowest: Math.round(Math.min(...boxes.map(box => box.width))),
     even: [...lines.values()].every(line => new Set(line.map(box => Math.round(box.bottom))).size === 1),
-    inside: boxes.every(box => box.left >= room.left - 2 && box.right <= room.right + 2) };
+    inside: boxes.every(box => box.left >= room.left - 2 && box.right <= room.right + 2),
+    level: [...list.children].every(term => Math.abs(term.querySelector('.ag-term-hours').getBoundingClientRect().bottom
+      - term.querySelector('.ag-term-of').getBoundingClientRect().bottom) < 6) };
 }"""
 
 
@@ -230,6 +235,9 @@ class GraduationPlanningTests(_Browsers):
                 where = f"{count} terms at {width} px: {seen}"
                 self.assertTrue(seen["even"] and seen["inside"], where)
                 self.assertGreaterEqual(seen["narrowest"], 150 if width > 320 else 140, where)
+                # In a narrow column they leave the name of the term its line.
+                if seen["narrowest"] < 200 or seen["narrowest"] > 220:
+                    self.assertEqual(seen["level"], seen["narrowest"] < 200, where)
                 found[width, count] = seen["columns"], seen["last"]
         # Lines of the same length, where the number of terms allows it.
         self.assertEqual([found[1440, n] for n in (4, 5, 6, 8)], [(4, 4), (5, 5), (3, 3), (4, 4)])
@@ -366,6 +374,8 @@ class GraduationPlanningTests(_Browsers):
             case._plan(BLOCKED)
         for address, who in ((STAFF, "staff"), (OWN, "advisor")):
             page = self._open(address, who=who)
+            # Nothing is tried for an own student.
+            expect(page.locator("#adminGradScenarioForm")).to_have_count(int(who == "staff"))
             expect(page.locator(".ag-top dd").first).to_have_text("Not known")
             expect(page.locator(".ag-top dd").nth(1)).to_have_text("at least 4 from Term 1, 1448")
             # As many columns, here and in the map, which has room for them.

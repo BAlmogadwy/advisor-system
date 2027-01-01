@@ -451,6 +451,7 @@ def test_invalid_engine_scenario_never_replaces_or_hides_the_base_forecast(stude
     assert response.status_code == 400
     assert response.context["grad"] == report
     assert response.context["graduation_scenario_valid"] is False
+    assert response.context["graduation_beside"] is None, "a try that is not valid has no result"
     assert "CS201" in response.content.decode()
     assert "CS101" in response.content.decode()
     assert "immediately following main term" in response.content.decode()
