@@ -96,7 +96,6 @@
 .tg-steps { display: grid; gap: 6px; margin: 0; padding-inline-start: 18px; color: var(--t2); }
 
 @media (max-width: 768px) {
-  .tg-console, .tg-shell { --control-h-sm: var(--control-h); }
   /* The list has a line of its own, and all of it for the names: what they are is said, not drawn. */
   .tg-console > :is(.fb-search, .btn) { flex: 1 1 auto; }
   .tg-console > .fb-search:has(> select) { flex-basis: 100%; max-inline-size: none; }

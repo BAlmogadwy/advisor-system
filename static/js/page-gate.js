@@ -5,6 +5,13 @@
   const root = document.documentElement;
   const byId = (id) => document.getElementById(id);
 
+  /* To sign in: what the one before began and never sent (shared-utils.js) is not for the next. */
+  if (byId('id_username') || byId('id_student_id') || byId('id_code')) {
+    try {
+      for (const name of Object.keys(sessionStorage)) if (name.startsWith('begun:')) sessionStorage.removeItem(name);
+    } catch (e) { /* private mode */ }
+  }
+
   const theme = byId('gateTheme');
   if (theme) {
     const say = () => {

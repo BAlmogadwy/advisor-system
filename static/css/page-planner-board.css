@@ -155,8 +155,6 @@ html body .btn.btn-sm.plb-secbtn { justify-content: space-between; gap: 4px; min
   .plb-source > select { inline-size: auto; field-sizing: content; }
 }
 .plb-ph > .plb-find { flex: 1 1 60px; gap: 4px; min-inline-size: 60px; }
-/* Safari keeps the room of the button that clears it also while there is nothing to clear. */
-.plb-find > input:placeholder-shown::-webkit-search-cancel-button { display: none; }
 #plbAvail > .plb-ph { gap: 6px; padding-inline-end: 8px; }
 #plbAvail > .plb-ph > .plb-h { margin-inline-end: 2px; }
 /* The word in an empty search stays whole without the sign. */
@@ -224,7 +222,9 @@ html[dir="rtl"] .plb-secs { padding: 0 40px 8px 8px; }
 .plb-tight > .plb-tab { flex: 0 1 auto; min-inline-size: 0; white-space: normal; text-align: start; line-height: 1.35; }
 .plb-tight > #plbTabRegistered { flex: none; }
 .plb-tab-n > bdi { margin-inline-end: 3px; color: var(--t3); font-weight: 400; }
-.plb-tab-warn { display: inline-grid; color: var(--sev-warning); }
+.plb-tab-warn { display: inline-flex; align-items: center; gap: 4px; color: var(--sev-warning); }
+.plb-tab-said { font-size: var(--text-xs); font-weight: 400; }
+.plb-signs .plb-tab-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .plb-more { position: relative; display: flex; align-items: center; margin-inline-start: -8px; }
 .plb-more-btn { white-space: nowrap; }
 .plb-more-list { min-width: 260px; }
@@ -381,7 +381,6 @@ html[dir="rtl"] .plb-secs { padding: 0 40px 8px 8px; }
   #plbAvail .fb-search { min-block-size: var(--control-h); }
   .plb-source { --longest: 176px; }
   .plb-find > svg { display: none; }
-  html body :is(.plb, .plb-termpop, .plb-rules) .btn.btn-sm { min-height: var(--control-h); }
   .plb-prow { grid-template-columns: 16px minmax(0, 1fr) 12px auto 44px 44px; gap: 0 4px; min-block-size: 52px; padding-inline: var(--page-pad) 4px; }
   .plb-prow > :is(.plb-req, .plb-ib) { inline-size: 44px; block-size: 44px; }
   .plb-lead > .plb-tick, .plb-ar-main > .plb-tick { display: none; }

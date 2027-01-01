@@ -279,6 +279,17 @@ STANDS = {
 }
 
 
+@pytest.mark.parametrize(
+    ("language", "of_another"), [("en", "Term 2, 1447"), ("ar", "الفصل 2، 1447")]
+)
+def test_a_timetable_of_another_term_says_which(language, of_another):
+    begin()
+    case = tr.sent_request("SP211")
+    assert of_another not in read(row_of(see(LIST, language), case))["more"]
+    TimetableRequest.objects.filter(pk=case.pk).update(academic_year="1447", term="2")
+    assert of_another in read(row_of(see(LIST, language), case))["more"].split(" / ")
+
+
 @pytest.mark.parametrize("state", STANDS)
 def test_where_a_timetable_that_was_sent_stands(state):
     case, _people = request_in(state)

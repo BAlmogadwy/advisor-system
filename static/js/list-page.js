@@ -14,7 +14,9 @@
       first row, which the server is told (`?beside=first`: nobody has pressed it yet); a reader who
       closed the panel finds it closed the next time.
       What was typed there and not sent stays with its row while others are looked at, and also when
-      the list is read again: after another one was saved, or when it is narrowed.
+      the list is read again: after another one was saved, or when it is narrowed (takeBegun,
+      shared-utils.js). Its form then still names the version its reader had before them, so where
+      somebody changed that one meanwhile, the server says so and nothing is done.
       A page that does more with a part listens for `beside:open` on the panel.
 
    3. THE TICKS. Where the rows have an `input[name="pick"]`, the tick in the head of their column
@@ -77,29 +79,33 @@
     /* Something typed or chosen in it and not sent yet. */
     const FIELDS = 'textarea, select, input:not([type="hidden"], [type="password"], [type="file"])';
     const fieldsOf = (part) => [...part.querySelectorAll(FIELDS)];
-    const changed = (one) => (one.matches('select')
+    const isTick = (one) => one.matches('[type="checkbox"], [type="radio"]');
+    const holds = (one) => (isTick(one) ? one.checked : one.value);
+    const cameWith = (one) => {
+      if (isTick(one)) return one.defaultChecked;
+      if (!one.matches('select')) return one.defaultValue;
       // Where no option is marked, the first one is what it came with.
-      ? one.selectedIndex !== [...one.options].reduce((at, each, n) => (each.defaultSelected ? n : at), 0)
-      : one.value !== one.defaultValue || one.checked !== one.defaultChecked);
+      return ([...one.options].findLast((each) => each.defaultSelected) || one.options[0])?.value ?? '';
+    };
+    const changed = (one) => holds(one) !== cameWith(one);
     const begun = (part) => fieldsOf(part).some(changed);
 
-    /* ── and over a new reading of the list: in this tab alone, and for a minute ── */
-    const BEGUN = `list-begun:${list.dataset.beside}`;
-    const isTick = (one) => one.matches('[type="checkbox"], [type="radio"]');
+    /* ── and over a new reading of the list ── */
     const fieldAt = (one) => (one.id ? `#${CSS.escape(one.id)}`
       : `[name="${CSS.escape(one.name)}"]${isTick(one) ? `[value="${CSS.escape(one.value)}"]` : ''}`);
-    let begunOn = {}; // what the row is called -> [[where, what], …]
-    try {
-      const { at, rows: left } = JSON.parse(window.sessionStorage.getItem(BEGUN)) || {};
-      window.sessionStorage.removeItem(BEGUN);
-      if (Date.now() - at < 60000) begunOn = left;
-    } catch (_error) { /* Nothing is kept in this browser. */ }
+    /* The version its form sends with it. A part that is not on the page knows no form="…". */
+    const versionOf = (one, part) => (one.form || part.querySelector(`form[id="${CSS.escape(one.getAttribute('form') || '')}"]`))
+      ?.elements.namedItem('version');
+    const begunOn = takeBegun(`list:${list.dataset.beside}`); // what the row is called -> its fields
 
     function putBack(row, part) {
-      for (const [where, what] of begunOn[row.dataset.ref] || []) {
+      for (const [where, what, was, seen] of begunOn[row.dataset.ref]?.fields || []) {
         const field = part.querySelector(where);
-        if (!field) continue;
+        // Not over what somebody else has saved in it since.
+        if (!field || cameWith(field) !== was) continue;
         if (isTick(field)) field.checked = what; else field.value = what;
+        const version = versionOf(field, part);
+        if (version && seen) version.value = seen;
         for (let fold = field.closest('details'); fold; fold = fold.parentElement.closest('details')) fold.open = true;
       }
       delete begunOn[row.dataset.ref];
@@ -108,14 +114,13 @@
     let sent = null; // the form that is on its way: its words are not begun any more
     panel.addEventListener('submit', (event) => { sent = event.defaultPrevented ? null : event.target; });
     window.addEventListener('pagehide', () => {
+      const left = { ...begunOn };
       for (const [row, { part }] of kept) {
-        const left = fieldsOf(part).filter((one) => !(sent && one.form === sent) && changed(one));
-        if (left.length) begunOn[row.dataset.ref] = left.map((one) => [fieldAt(one), isTick(one) ? one.checked : one.value]);
+        const fields = fieldsOf(part).filter((one) => !(sent && one.form === sent) && changed(one))
+          .map((one) => [fieldAt(one), holds(one), cameWith(one), versionOf(one, part)?.value]);
+        if (fields.length) left[row.dataset.ref] = { at: Date.now(), fields };
       }
-      if (!Object.keys(begunOn).length) return;
-      try {
-        window.sessionStorage.setItem(BEGUN, JSON.stringify({ at: Date.now(), rows: begunOn }));
-      } catch (_error) { /* As above. */ }
+      leaveBegun(`list:${list.dataset.beside}`, left);
     });
 
     function mark(row) {

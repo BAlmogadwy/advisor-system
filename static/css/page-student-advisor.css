@@ -259,8 +259,6 @@ html.sa-overlay-open { overflow: hidden; }
 
 /* At the finger, on a phone or a tablet. */
 @media (max-width: 768px), (pointer: coarse) {
-  html body :is(.va-chat, .sa-sidebar, .sa-graduation-map) .btn.btn-sm { min-block-size: var(--control-h); }
-  html body :is(.va-drawer-head .btn.btn-icon, .sa-history-toggle.btn.btn-icon) { inline-size: var(--control-h); min-inline-size: var(--control-h); block-size: var(--control-h); min-block-size: var(--control-h); }
   html body .sa-history-toggle { margin-inline-end: -10px; }
   .sa-conv { min-block-size: var(--control-h); padding-block: 10px; }
   .sa-under .btn { min-inline-size: var(--control-h); }

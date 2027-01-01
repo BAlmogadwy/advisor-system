@@ -31,6 +31,6 @@
 @media (max-width: 768px) {
   .pf-part { grid-template-columns: minmax(0, 1fr); gap: 14px; padding-block: 16px; border-block-end: 0; }
   .pf-part + .pf-part { border-block-start: 8px solid var(--surface); }
-  .pf-message > .btn-circle { inline-size: 44px; block-size: 44px; margin: -11px -12px; }
+  .pf-message > .btn-circle { margin: -11px -12px; }
   .pf-go > .btn { inline-size: 100%; }
 }

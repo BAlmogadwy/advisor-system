@@ -41,13 +41,12 @@ PAGES = ("404.html", "500.html")
 #: The selectors a design token is themed under, in global.css and on the pages.
 LIGHT = ((), ":root")
 DARK = ((), 'html[data-theme="dark"]')
-#: The Arabic type scale: every page but the split view.
-NASKH = 'html[dir="rtl"]:not(:has(> body.tws-root))'
+#: The Arabic type scale.
+NASKH = 'html[dir="rtl"]'
 THEMED = (
     ":root",
     'html[data-theme="dark"]',
     'html[data-theme="light"]',
-    'html[dir="rtl"]',
     NASKH,
 )
 
@@ -118,8 +117,7 @@ def test_the_token_reader_sees_global_css() -> None:
     found = _global_tokens()
     assert {"--bg", "--card", "--font-body", "--control-h", "--btn-primary-bg"} <= set(found[LIGHT])
     assert {"--bg", "--card", "--text-brand", "--btn-primary-bg"} <= set(found[DARK])
-    assert "--control-lh" in found[((), 'html[dir="rtl"]')]
-    assert "--text-md" in found[((), NASKH)]
+    assert {"--control-lh", "--text-md"} <= set(found[((), NASKH)])
     assert "--control-h" in found[(("@media (max-width: 768px), (pointer: coarse)",), ":root")]
 
 

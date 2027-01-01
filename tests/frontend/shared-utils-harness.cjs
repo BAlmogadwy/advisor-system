@@ -12,7 +12,7 @@ function loadSharedUtils() {
   const context = vm.createContext({ document: { cookie: '' } });
   vm.runInContext(fs.readFileSync(SHARED_UTILS, 'utf8'), context, { filename: 'shared-utils.js' });
   // Read the globals as page code does (by name), not as context properties.
-  return vm.runInContext('({ safeHtml, esc, pluralAr, courseDisplayName })', context);
+  return vm.runInContext('({ safeHtml, esc, pluralAr, courseDisplayName, takeBegun, leaveBegun })', context);
 }
 
 module.exports = { loadSharedUtils, SHARED_UTILS };

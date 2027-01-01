@@ -8,6 +8,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
 const { JSDOM } = require('jsdom');
+const { loadSharedUtils } = require('./shared-utils-harness.cjs');
 const root = path.join(__dirname, '../..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 const settle = async () => { for (let i = 0; i < 6; i++) await new Promise(resolve => setImmediate(resolve)); };
@@ -432,6 +433,7 @@ test('classic workspace retries a busy read and never retries a write', async ()
   w.LANGUAGE_CODE = 'en';
   w._injectCsrf = x => x;
   w.esc = x => String(x ?? '');
+  ({ takeBegun: w.takeBegun, leaveBegun: w.leaveBegun } = loadSharedUtils());
   w.debounce = fn => fn;
   w.notify = Object.fromEntries(['error', 'warning', 'success'].map(type => [type, text => notices.push({ type, text })]));
   w.dlg = { confirm: async () => false };

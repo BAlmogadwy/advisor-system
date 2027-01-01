@@ -42,8 +42,6 @@
 @media (max-width: 768px) {
   .cs-line { min-block-size: 60px; }
   .cs-rest > summary { padding-block: 12px; }
-  /* The word on it is short, so it needs the height of a finger as well. */
-  html body .cs-line form > .btn.btn-sm { min-height: var(--control-h); }
   .cs-under { font-size: var(--text-sm); }
   a.cd-code { display: inline-block; margin: -12px -8px; padding: 12px 8px; }
   :is(.cs-note, .cs-need > p) > a { display: inline-block; margin: -14px -6px; padding: 14px 6px; }

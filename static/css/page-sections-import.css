@@ -95,9 +95,8 @@ html[dir="rtl"] .si-rows thead .si-times { inline-size: 208px; }
   .si-preview { border-block-start: 8px solid var(--surface); scroll-margin-block-start: calc(var(--page-head-h) - 8px); }
 }
 @media (max-width: 768px) {
-  html body .si-programs-head .btn.btn-sm, html body .si-foot .btn.btn-sm { min-height: var(--control-h); min-width: 44px; }
+  html body .si-programs-head .btn.btn-sm, html body .si-foot .btn.btn-sm { min-width: 44px; }
   .si-programs > .chip-toggle { min-block-size: 44px; min-inline-size: 44px; justify-content: center; }
-  .si-file > .btn-circle { inline-size: 44px; block-size: 44px; }
   .si-switch { min-block-size: 44px; }
   .si-switch > :is(label, [role="switch"]) { display: grid; align-content: center; min-block-size: 44px; }
   .si-switch > [role="switch"] { justify-items: end; min-inline-size: 44px; }

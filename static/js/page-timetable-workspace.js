@@ -9888,8 +9888,18 @@ const SLOT_ICONS = {
 };
 /* Scenario id → its draft: the unsaved rows ({slot_config, lab_slot_config})
    and `base`, the saved columns they started from (slotSignature), so a
-   draft older than the saved columns is never offered as if it were current. */
-const SLOT_DRAFTS = new Map();
+   draft older than the saved columns is never offered as if it were current.
+   "All timetables" reads the page again: the drafts stay (takeBegun,
+   shared-utils.js), their rows with keys of this reading. */
+const SLOT_DRAFTS = new Map(Object.entries(takeBegun('slots')).map(([id, draft]) => [Number(id), {
+  ...draft,
+  rows: Object.fromEntries(Object.entries(draft.rows).map(([list, rows]) => [
+    list, rows.map(row => ({ ...row, key: window.TimetableSlotConfig.editorRows([{}])[0].key })),
+  ])),
+}]));
+window.addEventListener('pagehide', () => {
+  leaveBegun('slots', Object.fromEntries([...SLOT_DRAFTS].map(([id, draft]) => [id, { at: Date.now(), ...draft }])));
+});
 /* The dialog's session: the scenario it edits, its rows and the saved
    columns they started from, the server's marks (row key → {fields, texts}),
    its write out, the step shown ('rows' or 'review'), the review waiting for

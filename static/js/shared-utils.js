@@ -93,6 +93,30 @@ function csrfHeaders(extra = {}) {
   return { 'X-CSRFToken': csrfToken, ...extra };
 }
 
+/* ── What was begun and not sent ─────────────────────────────
+   Words and choices begun on one of many stay when the page is read again because
+   another one was saved: in this tab alone, each for half an hour.
+   leaveBegun(name, rows) keeps { which one: { at, … } } as the page goes, and
+   takeBegun(name) gives it back, once. Nothing of it outlives the person's visit:
+   the pages to sign in clear it (page-gate.js). */
+const BEGUN = 'begun:';
+const BEGUN_MS = 30 * 60 * 1000;
+function takeBegun(name) {
+  try {
+    const rows = JSON.parse(window.sessionStorage.getItem(BEGUN + name)) || {};
+    window.sessionStorage.removeItem(BEGUN + name);
+    return Object.fromEntries(Object.entries(rows).filter(([, one]) => Date.now() - one.at < BEGUN_MS));
+  } catch (_error) {
+    return {}; // Nothing is kept in this browser.
+  }
+}
+function leaveBegun(name, rows) {
+  try {
+    if (Object.keys(rows).length) window.sessionStorage.setItem(BEGUN + name, JSON.stringify(rows));
+    else window.sessionStorage.removeItem(BEGUN + name);
+  } catch (_error) { /* As above. */ }
+}
+
 /* ── Course names for a screen ───────────────────────────────
    The registrar's catalogue writes names in capitals ("PROGRAMMING II",
    "ISLAMIC STUDIES: BELIEF AND WORSHIP"). courseDisplayName() returns the name

@@ -28,7 +28,7 @@ test('split aggregate cross-board KPI does not claim actual assigned student cla
   const context = vm.createContext({ IS_AR: false, S: { boards: [{}], scenarioSummary: { cross_board_affected_students: 12, cross_board_conflicts: 4, cross_board_student_conflict_incidences: 16 } }, $: id => elements[id] });
   vm.runInContext(slice(split, 'function updateAggregateMetrics()', '/* ── The board of each place'), context);
   context.updateAggregateMetrics();
-  assert.equal(elements.twsStCross.textContent, '12');
+  assert.equal(elements.twsStCross.textContent, '12 students');
   // The word before that number, and what the sign after it says.
   assert.match(fs.readFileSync(path.join(__dirname, '../../core/templates/core/timetable_workspace_split.html'), 'utf8'), /Possible overlap{% endif %} <b id="twsStCross">/);
   const means = elements.twsStCrossMeans.textContent;

@@ -34,8 +34,6 @@
   .um-line.um-line > .fb-search.fb-grow { flex-basis: 100%; }
 }
 @media (max-width: 768px) {
-  html body .um-work :is(.um-state, .list-foot) > .btn.btn-sm { min-height: var(--control-h); }
-  .um-work .btn-circle { inline-size: 44px; block-size: 44px; }
   .um-side > .beside-close { inset-block-start: 4px; }
   .um-new > .ux-field.ux-field { flex-basis: 100%; max-inline-size: none; }
   .um-new > .btn { inline-size: 100%; }

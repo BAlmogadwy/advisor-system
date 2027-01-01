@@ -12,8 +12,7 @@ these tests keep them there:
 - the control ladder exists, and touch redefines it once (no per-component
   media-query heights);
 - raw font sizes, off-scale weights and literal radii may only become fewer;
-- the global resets added with it never reach split view (owner: out of scope),
-  nor the classic Timetable Workspace's measured board geometry.
+- the global resets added with it have no weight: what a component says wins.
 """
 
 from __future__ import annotations
@@ -25,30 +24,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 CSS_DIR = ROOT / "static/css"
 GLOBAL = (CSS_DIR / "global.css").read_text(encoding="utf-8")
 
-# The sheets the scale governs. Not split view's (owner: out of scope), and not
-# timetable-meeting-policy.css, which split view also loads.
-SHEETS = (
-    "global.css",
-    "bootstrap-compat.css",
-    "page-exam-timetable.css",
-    "page-exam-rosters.css",
-    "page-sections-import.css",
-    "group-availability.css",
-    "timetable-graph.css",
-    "page-student-planner.css",
-    "plan-week.css",
-    "page-timetable-request.css",
-    "page-section-moves.css",
-    "timetable-workspace.css",
-    "timetable-generate-times.css",
-    "page-read-timetable.css",
-    "page-people.css",
-    "page-term-setup.css",
-    "timetable-electives.css",
-)
-# Rules for split view are not counted. (The sidebar's were not either, until it took
-# the steps of every other part, 2027-01-01.)
-EXEMPT = re.compile(r"\.tws-")
+# The scale governs every sheet.
+SHEETS = tuple(sorted(path.name for path in CSS_DIR.glob("*.css")))
 
 
 def _root_block() -> str:
@@ -88,9 +65,7 @@ def _counted():
         for selector, at_rules, prop, value in _declarations(
             (CSS_DIR / name).read_text(encoding="utf-8")
         ):
-            # Exempt only when EVERY selector in the list is.
-            exempt = all(EXEMPT.search(s) for s in _top_level(selector))
-            if exempt or any("print" in a for a in at_rules):
+            if any("print" in a for a in at_rules):
                 continue
             yield name, selector, prop, value.replace("!important", "").strip()
 
@@ -205,28 +180,20 @@ def test_literal_radii_only_ever_get_fewer() -> None:
     assert len(literal) == 0, "a new literal radius: use a --radius-* token\n" + "\n".join(literal)
 
 
-def test_the_global_resets_never_reach_split() -> None:
-    reset = re.search(
-        r"([^{}]*)\{\s*box-sizing: border-box;\s*\}", GLOBAL[GLOBAL.index("/* Box model:") :]
-    )
+def test_the_global_resets_have_no_weight() -> None:
+    """Any component's own box-sizing, control font, link and tick wins over them."""
+    at = GLOBAL.index("/* Box model:")
+    reset = re.search(r"([^{}]*)\{\s*box-sizing: border-box;\s*\}", GLOBAL[at:])
     assert reset, "the box-sizing reset is where its comment says"
     selectors = _top_level(re.sub(r"/\*.*?\*/", "", reset.group(1), flags=re.S))
-    assert len(selectors) == 3, f"the element, ::before and ::after: {selectors}"
-    for selector in selectors:  # every one of them, not just the first
-        assert ":not(.tws-root)" in selector, f"{selector!r} must exclude split view"
-        assert selector.count(":where(") >= 2, (
-            "zero specificity: any component's own box-sizing wins"
-        )
-    # The control font, link, checkbox and strong defaults are zero-specificity
-    # and skip split view.
+    assert selectors == ["*", "*::before", "*::after"]
     for marker in (
-        ":where(input, select, textarea)",
-        ":where(a:not([class]))",
-        ':where(input[type="checkbox"], input[type="radio"])',
-        ":where(b, strong)",
+        "input, select, textarea",
+        "a:not([class])",
+        'input[type="checkbox"], input[type="radio"]',
+        "b, strong",
     ):
-        line = next(text for text in GLOBAL.splitlines() if marker in text)
-        assert ":where(body:not(.tws-root))" in line, line
+        assert f"\n:where({marker})" in GLOBAL, marker
 
 
 def _rule(selector: str) -> str:
@@ -239,16 +206,15 @@ def _tokens(declarations: str) -> dict[str, str]:
     return dict(re.findall(r"(--[\w-]+):\s*([^;]+);", declarations))
 
 
-ARABIC = 'html[dir="rtl"]:not(:has(> body.tws-root))'
+ARABIC = 'html[dir="rtl"]'
 TOUCH = "@media (max-width: 768px), (pointer: coarse) {\n  "
 
 
 def test_the_root_is_the_fluid_clamp_and_not_a_step_of_the_scale() -> None:
     """html's own size is what every rem multiplies: 14px at 375px wide to 16px
     at 1440px. The premium review's codemod (#250) rewrote the clamp as
-    var(--text-md), which fixed the root at 16px and moved split view (owner:
-    unchanged) at every width under 1440px -- and an Arabic --text-md would have
-    grown every rem on the page."""
+    var(--text-md), which fixed the root at 16px at every width under 1440px --
+    and an Arabic --text-md would have grown every rem on the page."""
     assert re.search(
         r"--text-root:\s*clamp\(0\.875rem, 0\.831rem \+ 0\.19vw, 1rem\);", _root_block()
     )
@@ -258,11 +224,10 @@ def test_the_root_is_the_fluid_clamp_and_not_a_step_of_the_scale() -> None:
     assert GLOBAL.count("--text-root:") == 1, "no language or page redefines the root"
 
 
-def test_arabic_has_its_own_steps_on_every_page_but_split() -> None:
+def test_arabic_has_its_own_steps_on_every_page() -> None:
     """Noto Naskh Arabic draws its letters smaller than Inter at the same size (a letter
     body of 48px at 100px where Inter's x-height is 55px), so every step is about 15%
-    larger in Arabic. They are set on <html>, the element the aliases are computed on,
-    and kept off split view by that page's body class."""
+    larger in Arabic. They are set on <html>, the element the aliases are computed on."""
     tokens = _tokens(_rule(ARABIC))
     steps = {
         "--fs-floor": "12.5px",
@@ -278,6 +243,7 @@ def test_arabic_has_its_own_steps_on_every_page_but_split() -> None:
         "--control-fs": "var(--text-sm)",
         "--field-fs-sm": "var(--text-xs)",
         "--field-fs": "var(--text-sm)",
+        "--control-lh": "1.5",
     }
     for token, start in steps.items():
         assert tokens.get(token, "").startswith(start), (token, tokens.get(token))
@@ -307,13 +273,12 @@ def test_no_part_of_a_page_keeps_smaller_arabic_sizes() -> None:
     before until they were drawn again (the last was the exam timetable's board); no
     sheet restates a step for a part of a page."""
     steps = {token for token in _tokens(_rule(ARABIC)) if token.startswith(("--text-", "--fs-"))}
-    whole_page = (ARABIC, 'html[dir="rtl"]')  # the second one is split view's
     for name in SHEETS:
         sheet = re.sub(r"/\*.*?\*/", " ", (CSS_DIR / name).read_text(encoding="utf-8"), flags=re.S)
         for selector, declarations in re.findall(r"([^{};]+)\{([^{}]*)\}", sheet):
             restated = steps & set(_tokens(declarations))
             if restated and "rtl" in selector:
-                assert selector.strip() in whole_page, (name, selector.strip(), restated)
+                assert selector.strip() == ARABIC, (name, selector.strip(), restated)
 
 
 def test_the_phone_drawer_sizes_name_the_menu_and_no_other_part() -> None:

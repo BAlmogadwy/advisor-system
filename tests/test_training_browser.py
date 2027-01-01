@@ -300,6 +300,35 @@ class TheWholeWayTests(_Department):
         self.assertEqual(now, second.status)
         self.assertEqual(self.trouble, [])
 
+    def test_words_begun_on_a_request_that_changed_meanwhile_are_not_sent_over_it(self) -> None:
+        case = self._db(lambda: kit.send(4400001))
+
+        def status() -> str:
+            return self._db(lambda: ServiceRequest.objects.get(pk=case.pk).status)
+
+        desk = self._page(self.member, viewport={"width": 1440, "height": 900})
+        self._go(desk, f"{LIST}?tab=approve&programme=AI")
+        back = desk.locator("#trainingSide #do-send_back")
+        back.locator("summary").click()
+        back.locator("select").select_option("name")
+        back.locator("textarea").fill("Two names are missing.")
+        self._db(lambda: ServiceRequest.objects.filter(pk=case.pk).update(version=case.version + 1))
+        desk.reload()
+        expect(back.locator("textarea")).to_have_value("Two names are missing.")
+        # The server hears which version they were written on, and refuses; the words stay.
+        back.get_by_role("button", name="Send it back").click()
+        expect(desk.locator("h1")).to_contain_text(case.reference)
+        expect(desk.get_by_role("alert")).to_contain_text("changed")
+        words = desk.locator("#do-send_back textarea")
+        expect(words).to_have_value("Two names are missing.")
+        self.assertEqual(status(), case.status)
+        # There they have read it again: now it is sent.
+        desk.locator("#do-send_back").get_by_role("button", name="Send it back").click()
+        expect(desk.locator("#extNotice")).to_contain_text("went back to the student")
+        self.assertEqual(status(), ServiceRequest.Status.SENT_BACK)
+        self.trouble = [one for one in self.trouble if not one.startswith("409: ")]
+        self.assertEqual(self.trouble, [])
+
     def test_all_that_waits_is_chosen_with_one_press_and_issued_after_a_look(self) -> None:
         def three() -> None:
             for number in (4400002, 4400003):
