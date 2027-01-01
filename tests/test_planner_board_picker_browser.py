@@ -398,6 +398,32 @@ class PlannerBoardPickerTests(PlannerBoardCase):
         button.click()
         self.assertEqual(button.get_attribute("aria-pressed"), "false")
 
+    def test_a_row_at_rest_says_what_it_is_and_under_the_pointer_what_can_be_done(self) -> None:
+        page, _fake = self._page()
+        row = page.locator("#plbPlanList .plb-prow[data-code='AI342']")
+
+        def seen() -> set[str]:
+            return set(
+                row.evaluate(
+                    """r => ['.wk-sw', '.plb-tick', '.plb-req', '.plb-ib', '.plb-cr', '.plb-must']
+                      .filter(s => { const n = r.querySelector(s); const c = n && getComputedStyle(n);
+                        return n && c.opacity === '1' && c.visibility === 'visible'; })"""
+                )
+            )
+
+        def leave() -> None:
+            page.mouse.move(5, 5)
+            page.evaluate("document.activeElement.blur()")
+
+        leave()
+        self.assertEqual(seen(), {".wk-sw", ".plb-cr"})  # its colour and its hours
+        row.hover()
+        self.assertEqual(seen(), {".plb-tick", ".plb-req", ".plb-ib"})
+        row.locator(".plb-req").click()
+        leave()
+        # Required is said once: the word, and no pin beside it.
+        self.assertEqual(seen(), {".wk-sw", ".plb-cr", ".plb-must"})
+
     def test_the_section_popover_sets_pins_and_closes_with_focus_back(self) -> None:
         page, fake = self._page()
         self._rules(page, mode="ignore")  # M1 clashes with a registered class while they are kept

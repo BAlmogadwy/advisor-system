@@ -139,6 +139,12 @@ html body .btn.btn-sm.plb-secbtn { justify-content: space-between; gap: 4px; min
   .plb-prow--load > .plb-pmain { grid-column: 2 / 6; }
 }
 
+/* When a class is: the days and their hour go to the next line in one piece, in a narrow place the
+   hour alone. */
+.plb-when { display: inline-block; max-inline-size: 100%; white-space: nowrap; }
+:is(.plb-pop, .plb-sr) .plb-when { white-space: normal; }
+.plb-when > bdi { white-space: nowrap; }
+
 /* A few words about a course or a section, and how many seats are left where few are. */
 .plb-flag { white-space: normal; }
 .plb-flag--warn, .plb-flag--bad, .plb-few, .plb-sc--miss { color: var(--sev-warning); }
@@ -148,14 +154,15 @@ html body .btn.btn-sm.plb-secbtn { justify-content: space-between; gap: 4px; min
 
 /* ── The courses that can be added ── */
 .plb-ph > .fb-search { max-width: none; }
-.plb-source { flex: none; inline-size: 132px; }
-html[dir="rtl"] .plb-source { inline-size: 116px; }
+.plb-source { --longest: 140px; flex: none; inline-size: var(--longest); }
 /* As wide as the one that is chosen, where the browser can. */
 @supports (field-sizing: content) {
-  :is(html, html[dir="rtl"]) .plb-source { inline-size: auto; }
+  .plb-source { inline-size: auto; }
   .plb-source > select { inline-size: auto; field-sizing: content; }
 }
-.plb-find { flex: 1 1 64px; min-inline-size: 64px; }
+.plb-find { flex: 1 1 60px; min-inline-size: 60px; }
+/* Safari keeps the room of the button that clears it also while there is nothing to clear. */
+.plb-find > input:placeholder-shown::-webkit-search-cancel-button { display: none; }
 #plbAvail > .plb-ph { gap: 6px; padding-inline-end: 8px; }
 #plbAvail > .plb-ph > .plb-h { margin-inline-end: 2px; }
 /* The word in an empty search stays whole without the sign. */
@@ -197,7 +204,7 @@ html[dir="rtl"] .plb-secs { padding: 0 40px 8px 8px; }
 .plb-addfoot:has(> span:not(:empty)) > #plbXAddAll { display: none; }
 
 /* ── The panel of a course's sections ── */
-.plb-pop { --wk-nb: normal; position: absolute; z-index: 5; box-sizing: border-box; inline-size: 360px; max-inline-size: calc(100vw - 32px); padding: 12px 14px; border-radius: var(--radius-md); overflow-y: auto; scrollbar-width: thin; background: var(--float); box-shadow: var(--shadow-lift); }
+.plb-pop { position: absolute; z-index: 5; box-sizing: border-box; inline-size: 360px; max-inline-size: calc(100vw - 32px); padding: 12px 14px; border-radius: var(--radius-md); overflow-y: auto; scrollbar-width: thin; background: var(--float); box-shadow: var(--shadow-lift); }
 .plb-dt-head { display: flex; align-items: flex-start; gap: 8px; }
 .plb-dt-title { flex: 1; min-inline-size: 0; margin: 0; padding-block: 4px; color: var(--t0); font-size: var(--text-sm); font-weight: 600; line-height: 1.5; outline: none; }
 .plb-dt-nm { font-weight: 400; }
@@ -248,7 +255,7 @@ html[dir="rtl"] .plb-secs { padding: 0 40px 8px 8px; }
 
 /* ── What the timetable on screen changes, comes to and leads to ── */
 .plb-secs-of { margin: 0; padding: 0; list-style: none; }
-.plb-sr { --wk-nb: normal; display: grid; grid-template-columns: 68px minmax(0, 1fr); gap: 0 8px; padding-block: 7px; line-height: 1.5; }
+.plb-sr { display: grid; grid-template-columns: 68px minmax(0, 1fr); gap: 0 8px; padding-block: 7px; line-height: 1.5; }
 .plb-sr + .plb-sr { border-block-start: 1px solid var(--line-soft); }
 .plb-sr p { margin: 0; }
 .plb-sr p + p { margin: 0; color: var(--t3); font-size: var(--text-xs); }
@@ -364,7 +371,7 @@ html[dir="rtl"] .plb-secs { padding: 0 40px 8px 8px; }
 
   /* One list at a time. */
   .plb-cols { padding-block-end: 20px; }
-  .plb-left { position: static; }
+  .plb-left { position: static; z-index: auto; }
   .plb-ptabs { display: flex; gap: 22px; padding-inline: var(--page-pad); border-block-start: 8px solid var(--surface-2); }
   .plb-ptabs > .ux-tab { min-inline-size: 44px; min-block-size: 48px; margin-block-end: -1px; }
   .plb-left[data-tab="avail"] .plb-pane--plan, .plb-left[data-tab="plan"] #plbAvail { display: none; }
@@ -378,6 +385,7 @@ html[dir="rtl"] .plb-secs { padding: 0 40px 8px 8px; }
   .plb-convbar { padding-inline: var(--page-pad); }
   #plbAvail > .plb-ph { gap: 8px; min-block-size: 60px; padding-inline: var(--page-pad); }
   #plbAvail .fb-search { min-block-size: var(--control-h); }
+  .plb-source { --longest: 176px; }
   .plb-find > svg { display: none; }
   html body :is(.plb, .plb-termpop, .plb-rules) .btn.btn-sm { min-height: var(--control-h); }
   .plb-prow { grid-template-columns: 16px minmax(0, 1fr) 12px auto 44px 44px; gap: 0 4px; min-block-size: 52px; padding-inline: var(--page-pad) 4px; }
@@ -402,6 +410,8 @@ html[dir="rtl"] .plb-secs { padding: 0 40px 8px 8px; }
   .plb-dt-head { align-items: center; }
   .plb-dt-close { inline-size: 44px; block-size: 44px; margin-inline-end: -12px; }
   .plb-dt-sec { align-items: center; min-block-size: 44px; }
+
+  .plb-when { white-space: normal; }
 
   /* The timetables, then what they change and come to. */
   .plb-mid, .plb-side { border-block-start: 8px solid var(--surface-2); }
