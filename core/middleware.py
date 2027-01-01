@@ -8,6 +8,7 @@ from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
 from django.utils import translation
 
+from core.services.access.refusals import in_language
 from core.services.access.resolver import enabled as roles_decide
 from core.services.password_change import SESSION_KEY as PASSWORD_CHANGE_SESSION_KEY
 from core.services.rbac import ROLE_EXAM_COMMITTEE, get_assigned_role
@@ -138,6 +139,12 @@ class ExamCommitteeAccessMiddleware:
         )
 
 
+_PASSWORD_FIRST = (
+    "Set your own password on your profile page first.",
+    "عيّن أولًا كلمة مرور خاصة بك من صفحة حسابك.",
+)
+
+
 class PasswordChangeRequiredMiddleware:
     """Hold an account on its profile page until it replaces a shared first password.
 
@@ -180,7 +187,7 @@ class PasswordChangeRequiredMiddleware:
             return redirect("profile_page")
         return JsonResponse(
             {
-                "error": "Set your own password on your profile page first.",
+                "error": in_language(request, _PASSWORD_FIRST),
                 "code": "password_change_required",
             },
             status=403,

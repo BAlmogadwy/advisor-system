@@ -344,6 +344,10 @@ class MyRequestsTests(_Browsers):
                 page.add_style_tag(content=STILL)
                 button, sheet = page.locator("#newRequest"), page.locator("#newRequestMenu")
                 expect(sheet).to_be_hidden()
+                # Firefox names the page as what a box that is fixed to the window stands in.
+                sheet.evaluate(
+                    "(el) => { Object.defineProperty(el, 'offsetParent', { value: document.body }); }"
+                )
                 button.click()
                 expect(sheet).to_be_visible()
                 edges = sheet.evaluate(EDGES)
