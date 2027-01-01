@@ -15,7 +15,6 @@
   background: var(--card); color: var(--t1); font: inherit; font-size: var(--text-xs); font-weight: 500; cursor: pointer;
 }
 .tw-pattern-action:hover { background: var(--surface); }
-.tw-pattern-action:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
 .tw-pattern-action:disabled { color: var(--off-ink); cursor: not-allowed; }
 .tw-pattern-label { display: block; margin: 0; font-size: var(--text-2xs); font-weight: 500; }
 .tw-english-heading { padding: 12px 4px 6px; color: var(--t2); font-size: var(--text-xs); font-weight: 600; }
@@ -59,7 +58,6 @@
   padding: 0; border: 0; background: none; color: var(--text-brand); font: inherit; font-weight: 600;
   text-decoration: underline; text-underline-offset: 3px; cursor: pointer;
 }
-.tw-summary-course:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; border-radius: 2px; }
 .tw-summary + .btn { margin-block-start: 8px; }
 
 @media (max-width: 480px) { .tw-course-dialog .ux-dialog-body { grid-template-columns: minmax(0, 1fr); } }

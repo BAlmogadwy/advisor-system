@@ -42,7 +42,7 @@ p.el-doubt { padding: 12px 20px 0; border-top: 1px solid var(--line); font-size:
 .el-options > li + li { border-top: 1px solid var(--line-soft); }
 .el-option { width: 100%; grid-template-columns: 5rem minmax(0, 1fr) minmax(0, max-content); padding: 6px 12px; border: 0; background: none; font: inherit; cursor: pointer; }
 .el-option:hover { background: var(--surface); }
-.el-option:focus-visible { outline: 2px solid var(--teal); outline-offset: -2px; }
+html body .el-option:focus-visible { outline-offset: -2px !important; box-shadow: none !important; }
 .el-offer > .ux-choice-status:empty { display: none; }
 
 /* ── Under the body ── */

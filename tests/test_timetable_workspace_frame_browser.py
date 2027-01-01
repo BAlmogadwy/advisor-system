@@ -206,10 +206,12 @@ class WorkspaceFrameBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase
                 [
                     ".chip-toggle:has(input:checked)",
                     ".ux-field-label",
-                    ".ux-choice-title",
-                    ".ux-choice-desc",
                     ".ux-seg-item",
-                    ".ux-dialog-sub",
+                    ".tick",
+                    ".gen-set-name",
+                    ".gen-set-meta",
+                    ".gen-day-head",
+                    ".gen-hours > span",
                 ],
             )
             # Closing the dialog returns the keyboard to the menu's trigger.

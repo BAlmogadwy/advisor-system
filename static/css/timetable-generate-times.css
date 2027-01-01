@@ -10,9 +10,6 @@
 .gen-year { inline-size: 92px; }
 .gen-term { inline-size: 84px; }
 .gen-programs { display: flex; flex-wrap: wrap; gap: 6px; }
-/* A name with its sign takes no more height than a name without one. */
-.gen-named { display: flex; align-items: center; gap: 2px; }
-.gen-named > .ux-info { margin-block: -4px; }
 
 /* ── The lists of times to choose from ── */
 .gen-sets { border: 1px solid var(--btn-neutral-border); border-radius: var(--radius-md); overflow: hidden; }
@@ -34,7 +31,7 @@
 }
 .gen-sets > .gen-add { inline-size: 100%; }
 .gen-add:hover { background: var(--surface); color: var(--t0); }
-.gen-add:focus-visible { outline: 2px solid var(--teal); outline-offset: -2px; }
+html body .gen-add:focus-visible { outline-offset: -2px !important; box-shadow: none !important; }
 .gen-add:disabled { color: var(--off-ink); cursor: not-allowed; }
 .gen-note:empty { position: absolute; }
 

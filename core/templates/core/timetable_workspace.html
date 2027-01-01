@@ -342,7 +342,7 @@ Issues tab, sections to place on the list's count, publish blockers on the Publi
         </div>
         {# The draft's times, set before its first build: the build places classes only in them. #}
         <div class="ux-field" role="group" aria-labelledby="twGenTimesTitle">
-          <div class="gen-named"><span class="ux-field-label" id="twGenTimesTitle">{% if LANGUAGE_CODE == 'ar' %}أوقات المحاضرات والمعامل{% else %}Class times{% endif %}</span>{% info "twGenTimesMean" %}{% if LANGUAGE_CODE == 'ar' %}توضع المحاضرات والمعامل في هذه الأوقات فقط. الأوقات المحفوظة باسم يراها ويستخدمها كل من يبني الجداول.{% else %}Lectures and labs are placed only in these times. Times saved under a name are seen and used by everybody who makes timetables.{% endif %}{% endinfo %}</div>
+          <div class="ux-field-named"><span class="ux-field-label" id="twGenTimesTitle">{% if LANGUAGE_CODE == 'ar' %}أوقات المحاضرات والمعامل{% else %}Class times{% endif %}</span>{% info "twGenTimesMean" %}{% if LANGUAGE_CODE == 'ar' %}توضع المحاضرات والمعامل في هذه الأوقات فقط. الأوقات المحفوظة باسم يراها ويستخدمها كل من يبني الجداول.{% else %}Lectures and labs are placed only in these times. Times saved under a name are seen and used by everybody who makes timetables.{% endif %}{% endinfo %}</div>
           <div class="gen-sets">
             <div class="gen-sets-list" id="twGenTimesList" role="radiogroup" aria-labelledby="twGenTimesTitle"></div>
             <button type="button" class="gen-add" id="twGenTimesNew">{% icon "plus" 15 %}{% if LANGUAGE_CODE == 'ar' %}أوقات جديدة{% else %}New times{% endif %}</button>

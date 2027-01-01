@@ -31,7 +31,6 @@ main[data-tw] .page-header-chips > .tw-name {
 }
 html[dir="rtl"] main[data-tw] .page-header-chips > .tw-name { background-position: left 4px center; letter-spacing: 0; }
 .tw-name:hover:not(:disabled) { background-color: var(--surface-2); }
-.tw-name:focus-visible { outline: 2px solid var(--teal); outline-offset: 1px; }
 .tw-name option { background: var(--float); color: var(--t1); font-size: var(--text-sm); font-weight: 400; }
 .tw-scope { white-space: nowrap; }
 
@@ -55,7 +54,7 @@ main[data-tw] :is(.tab-line, .work) { margin: 0; }
 .tw-list-name { min-width: 180px; text-align: start; }
 .tw-list-name > a { color: var(--t0); font-weight: 500; text-decoration: none; }
 .tw-list-name > a::after { content: ''; position: absolute; inset: 0; }
-.tw-list-name > a:focus-visible { outline: none; }
+html body .tw-list-name > a:focus-visible { outline: 0 !important; box-shadow: none !important; }
 .tw-list-name > a:focus-visible::after { outline: 2px solid var(--teal); outline-offset: -2px; }
 .tw-list-saved { white-space: nowrap; }
 .tw-of, .tw-none { color: var(--t3); }
@@ -183,7 +182,6 @@ html body .tw-pane-toggle[aria-pressed="true"] { background: var(--sel); color: 
   border: 0; background: transparent; color: var(--t2); font: inherit; cursor: pointer;
 }
 .tw-rail:hover { background: var(--surface); color: var(--t0); }
-.tw-rail:focus-visible { outline: 2px solid var(--teal); outline-offset: -2px; }
 .tw-rail-label { writing-mode: vertical-rl; font-size: var(--text-xs); font-weight: 500; white-space: nowrap; }
 .tw-workspace[data-left="collapsed"] .tw-left > :not(.tw-rail),
 .tw-workspace[data-right="collapsed"] .tw-right > :not(.tw-rail) { display: none; }
@@ -223,7 +221,6 @@ html body .tw-pane-toggle[aria-pressed="true"] { background: var(--sel); color: 
   padding-block: 5px; padding-inline: 14px 10px; color: var(--t1); font-size: var(--text-xs); line-height: 18px; cursor: grab;
 }
 .tw-section-item:hover { background: var(--surface); }
-.tw-section-item:focus-visible { outline: 2px solid var(--teal); outline-offset: -2px; }
 .tw-section-item::before { content: ''; width: 8px; height: 8px; margin-block-start: 5px; border-radius: 2px; background: var(--hue, var(--t4)); }
 .tw-section-item > * { grid-column: 2; }
 .tw-section-head { display: block; position: relative; }
@@ -284,7 +281,6 @@ html[data-theme="dark"] :is(.tw-workspace, #twLaneDialog) {
 }
 .tw-lane-pick:hover { background: var(--surface-2); color: var(--t0); }
 .tw-lane-pick[aria-pressed="true"] { border-color: var(--teal-border); background: var(--sel); color: var(--text-brand); font-weight: 500; }
-.tw-lane-pick:focus-visible { outline: 2px solid var(--teal); outline-offset: 1px; }
 .tw-lane-pick-n { color: var(--t3); font-weight: 400; font-variant-numeric: tabular-nums; }
 .tw-lane-pick .ux-tone-icon,
 .tw-lane-pick .tw-week-pick-clash { width: 12px; height: 12px; }
@@ -335,6 +331,10 @@ html[data-theme="dark"] :is(.tw-workspace, #twLaneDialog) {
 .tw-week-clash { display: flex; align-items: baseline; gap: 6px; margin: 0; padding: 0 14px 8px; color: var(--t1); font-size: var(--text-xs); line-height: 1.5; }
 .tw-week-clash .ux-tone-icon { flex: none; align-self: flex-start; width: 12px; height: 12px; margin-block-start: 3px; color: var(--clash); }
 .tw-week-clash bdi { white-space: nowrap; }
+
+/* What reaches the edges of its pane shows the keyboard inside itself. (The shared ring is
+   !important, so what differs from it is too.) */
+html body :is(.tw-rail, .tw-section-item, .tw-issue-head, .tw-issue-row, #twSectionList, #twRightBody):focus-visible { outline-offset: -2px !important; box-shadow: none !important; }
 
 /* ── A table of the board: the days across, its periods down ────────
    A table is at least as wide as its days need: a narrow board scrolls
@@ -395,7 +395,7 @@ html[data-theme="dark"] :is(.tw-workspace, #twLaneDialog) {
    The names hold a button that fills them and looks like them. */
 body.tw-block-mode .tw-cell:not(:has(.tw-card)) { cursor: cell; }
 body.tw-block-mode .tw-cell:not(:has(.tw-card)):hover,
-.tw-block-head:hover, .tw-block-head:focus-visible { outline: 2px dashed var(--sev-critical); outline-offset: -2px; }
+.tw-block-head:hover { outline: 2px dashed var(--sev-critical); outline-offset: -2px; }
 .tw-block-head {
   display: flex; flex: 1 1 auto; align-items: center; justify-content: inherit;
   min-width: 0; margin: 0; padding: 0; border: 0; border-radius: var(--radius-xs);
@@ -455,7 +455,8 @@ body.tw-block-mode .tw-cell:not(:has(.tw-card)):hover,
 .tw-card-groups { margin-inline-start: auto; color: var(--t2); font-size: var(--text-2xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .tw-card-groups[data-pinned="true"] { text-decoration: underline; text-underline-offset: 2px; }
 .tw-card-name, .tw-pattern-label, .tw-card-overlay, .tw-card-when, .tw-card-mix, .tw-card .ci { color: var(--t2); font-size: var(--text-2xs); }
-.tw-card-name { overflow-wrap: anywhere; }
+/* A name runs its own way and stands at the side of its code. */
+.tw-card-name { overflow-wrap: anywhere; text-align: -webkit-match-parent; text-align: match-parent; }
 .tw-card-when { color: var(--t1); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
 .tw-card-overlay { color: var(--t1); font-weight: 500; }
 .tw-card .ci { display: flex; flex-wrap: wrap; align-items: center; gap: 0 5px; }
@@ -481,8 +482,8 @@ body.tw-block-mode .tw-cell:not(:has(.tw-card)):hover,
 /* Selected: a neutral ring, and a dashed echo on its course's other classes. */
 .tw-card.is-same-course { outline: 1px dashed var(--t2); outline-offset: 1px; }
 .tw-card.is-selected { outline: 2px solid var(--t0); outline-offset: 1px; }
-html body .tw-card:focus-visible { outline: 2px solid var(--teal); outline-offset: 1px; box-shadow: var(--tw-ring); }
-html body .tw-card.is-selected:focus-visible { outline-offset: 4px; box-shadow: var(--tw-ring), 0 0 0 3px var(--t0); }
+html body .tw-card:focus-visible { outline-offset: 1px !important; box-shadow: var(--tw-ring) !important; }
+html body .tw-card.is-selected:focus-visible { outline-offset: 4px !important; box-shadow: var(--tw-ring), 0 0 0 3px var(--t0) !important; }
 /* Another board's class, or a shared one drawn for reference: dashed, and said in words. */
 .tw-card.is-overlay { border: 1px dashed var(--t3); border-inline-start-width: 3px; background: color-mix(in srgb, var(--hue-bg) 45%, var(--card)); cursor: default; }
 /* Outside the filter: the colour goes, the words stay. */
@@ -591,7 +592,6 @@ html body .tw-card.is-selected:focus-visible { outline-offset: 4px; box-shadow: 
   font: inherit; font-size: var(--text-sm); line-height: 1.4; text-align: start; cursor: pointer;
 }
 .tw-issue-row:hover { background: var(--surface); }
-.tw-issue-row:focus-visible { outline: 2px solid var(--teal); outline-offset: -2px; }
 /* A row with nothing on the board to point at is read, not pressed. */
 .tw-issue-row.tw-issue-static, .tw-issue-row.tw-issue-static:hover { background: none; cursor: default; }
 .tw-issue-kind, .tw-issue-detail { color: var(--t3); font-size: var(--text-xs); }
@@ -756,6 +756,16 @@ html[dir="rtl"] .tw-sel-title { direction: ltr; unicode-bidi: isolate; }
 
 @media (prefers-reduced-motion: reduce) {
   .tw-card, .tw-cell { transition: none; }
+}
+
+/* ── On paper ── the board takes the sheet: the lists beside it and what narrows it stay on the
+   screen. A period is not divided between two sheets. */
+@media print {
+  .tw-left, .tw-right, .tw-lane-bar, #twCmdBar .tab-line-end { display: none; }
+  .tw-workspace { display: block; }
+  .tw-centre, #twGridWrap { overflow: visible; }
+  .tw-cell, .tw-lane-head { break-inside: avoid; }
+  .tw-lane-head { break-after: avoid; }
 }
 /* A code is never broken over two lines (saidHtml, timetable-said.js). */
 bdi.tws-one { white-space: nowrap; }
