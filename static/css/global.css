@@ -945,7 +945,7 @@ html[dir="rtl"] .page-header-module { font-weight: 700; letter-spacing: 0; }
   .page-header-module { font-size: var(--text-lg); }
   .page-header-left { flex-wrap: wrap; align-items: center; }
   /* What takes a second line stands under the title, not under the way back. */
-  .page-header-left:has(> .ph-back) { position: relative; padding-inline-start: 32px; }
+  .page-header-left:has(> .ph-back:not([hidden])) { position: relative; padding-inline-start: 32px; }
   .page-header-left > .ph-back { position: absolute; inset-block: 0; inset-inline-start: -12px; margin: auto 0; }
   /* A page with words in its actions gives them a row of their own. */
   .page-header:has(> .page-header-right:not(:empty)) { flex-wrap: wrap; padding-block: 5px; }
@@ -1053,6 +1053,18 @@ html body .page-note[tabindex="-1"]:focus-visible { outline: none !important; bo
 /* Without the scripts a sign's words stand under the heading. */
 @media (scripting: none) { .side-h { flex-wrap: wrap; } .side-h > noscript { flex-basis: 100%; font-weight: 400; color: var(--t2); } }
 .side-sec p { margin: 0; color: var(--t2); }
+/* A part that folds: `details.side-sec.fold` with a `summary.side-h`, its sign
+   `{% icon "chevron-down" 16 "fold-turn" %}` at the end. */
+.fold > summary { margin: 0; list-style: none; cursor: pointer; }
+.fold > summary::-webkit-details-marker { display: none; }
+.fold[open] > summary { margin-block-end: 8px; }
+.fold > summary > svg { flex: none; color: var(--t4); }
+.fold > summary > .fold-turn { margin-inline-start: auto; transition: transform var(--dur-fast) var(--ease); }
+.fold[open] > summary > .fold-turn { transform: rotate(180deg); }
+@media (max-width: 768px) {
+  .fold > summary { min-block-size: 44px; margin-block: -12px; }
+  .fold[open] > summary { margin-block-end: 0; }
+}
 .side-sec p + p { margin-block-start: 8px; }
 @media (min-width: 1025px) and (min-height: 640px) {
   main[data-fill="viewport"] .work { grid-template-rows: minmax(0, 1fr); min-height: 0; }
@@ -1215,8 +1227,9 @@ html[dir="rtl"] .bar-of { transform: scaleX(-1); }
 /* ── Facts ────────────────────────────────────────────────
    `.whom`: the person a page is about: an `.avatar`, their `.beside-name` with a `.line-of` facts
    under it, and a way to their record. `.line-of` also stands under a name by itself; a link in it
-   goes to its end. `dl.facts`: each fact, its name and its value. `ol.history`: what happened, the
-   newest first. `.quiet`: a word of less weight. */
+   goes to its end. `dl.facts`: each fact, its name and its value; with `.at-end` the value stands at
+   the end of the line, as short ones do in a narrow panel. `ol.history`: what happened, the newest
+   first. `.quiet`: a word of less weight. */
 .whom { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; align-items: center; gap: 6px 12px; }
 .whom > .avatar { inline-size: 34px; block-size: 34px; font-size: var(--text-sm); }
 .whom .beside-name { padding: 0; }
@@ -1230,6 +1243,9 @@ html[dir="rtl"] .bar-of { transform: scaleX(-1); }
 .facts dt { display: flex; align-items: flex-start; color: var(--t3); font-weight: 400; line-height: 1.5; }
 .facts dt > .ux-info { margin-block: -3px; }
 .facts dd { margin: 0; color: var(--t0); line-height: 1.5; overflow-wrap: break-word; }
+.facts.at-end { gap: 6px; }
+.facts.at-end > div { display: flex; align-items: baseline; justify-content: space-between; gap: 2px 14px; }
+.facts.at-end dd { min-width: 0; font-weight: 500; text-align: end; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .history { display: grid; gap: 9px; margin: 0; padding: 0; list-style: none; }
 .history p, .side-sec .history p { margin: 0; color: var(--t1); line-height: 1.45; }
 .history small { color: var(--t3); font-size: var(--text-xs); }
