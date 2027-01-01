@@ -333,60 +333,34 @@ const IS_AR = document.documentElement.lang === 'ar';
   };
   const links = document.querySelectorAll('.nav-link[data-target]');
   const panels = document.querySelectorAll('.panel');
-  /* Panel descriptions for the page_intro subtitle. Overview is absent on
-     purpose: it shows no subtitle at all. A panel with no entry here clears
-     the box, rather than leaving the previous panel's sentence sitting
-     under the wrong screen. */
-  const PANEL_SUBS = {
-    student:      IS_AR ? 'احصل على قائمة توصيات لكل طالب وصدّرها فوراً.' : 'Get a per-student recommendation list and export it instantly.',
-    batch:        IS_AR ? 'معاينة التوصيات على مستوى الدفعة وتصدير CSV.' : 'Run cohort-level preview, inspect top courses, and export aggregate CSV.',
-    prereq:       IS_AR ? 'استكشف روابط المتطلبات حسب البرنامج أو المقرر.' : 'Explore prerequisite links by program and optionally by a specific course.',
-    plan:         IS_AR ? 'استعراض متطلبات البرنامج الكاملة وتوزيع الفصول وإجمالي الساعات.' : 'Inspect full program requirements, term breakdown, and credit totals.',
-    scrape:       IS_AR ? 'أداة السحب الدفعي — تعمل في الخلفية مع بث مباشر.' : 'Batch scraper — runs scrape_students command in background with live log streaming.',
-    debug:        IS_AR ? 'تتبع توصيات الطالب للتصحيح والتحقق.' : 'Student-level recommendation trace for debugging and validation.',
-    eligibility:  IS_AR ? 'تحقق من أهلية الطلاب لتسجيل مقرر معين.' : 'Check which students are eligible to register for a specific course.',
-    advisoradmin: IS_AR ? 'إنشاء المرشدين وتحديث بياناتهم. أما طلابهم فمن بوابة الجامعة.' : 'Create and update advisors. Which students they have comes from the university portal.',
-    exports:      IS_AR ? 'روابط سريعة لجميع التصديرات التشغيلية.' : 'Quick links for all operational exports in one place.',
-    highpriority: IS_AR ? 'تقرير الطلاب الذين يفتقدون مقررات فتح عالية الأولوية.' : 'Flag students missing high-impact unlock courses; export XLSX for advisor intervention.',
+  const main = document.querySelector('main');
+  /* The field that is ready to type in when a panel opens. */
+  const PANEL_FOCUS = {
+    student: 'studentIdInput', batch: 'batchYear', prereq: 'preProgram',
+    scrape: 'scrapeConcurrency', debug: 'dbgYear', conflictmatrix: 'cmYear',
+    eligibility: 'elCourse', advisoradmin: 'advId', highpriority: 'hpYear',
+    plan: 'planProgram',
   };
-  const PANEL_TITLES = {
-    overview: IS_AR ? 'مركز القيادة' : 'Dashboard Command Center',
-  };
+  /* Open one panel. Its name over the page is the one it has in the menu, and a panel that is a
+     work of its own (data-fill) gets the window to its edges. */
   function activatePanel(target) {
-    links.forEach(l => l.classList.remove('active'));
-    panels.forEach(p => p.classList.remove('active'));
-    const link = Array.from(links).find((l) => l.dataset.target === target);
-    const titleText = link?.textContent?.trim() || PANEL_TITLES[target] || target;
-    if (link) {
-      link.classList.add('active');
-    }
-    const current = q('currentModule');
-    if (current) current.textContent = titleText;
-    /* Update page intro subtitle */
-    const introSub = q('pageIntroSub');
-    if (introSub) introSub.textContent = PANEL_SUBS[target] || '';
     const panel = document.getElementById(target);
-    if (panel) {
-      panel.classList.add('active');
-      /* Auto-focus the primary input of the activated panel */
-      const PANEL_FOCUS = {
-        student:'studentIdInput', batch:'batchYear', prereq:'preProgram',
-        scrape:'scrapeConcurrency', debug:'dbgYear', conflictmatrix:'cmYear',
-        eligibility:'elCourse', advisoradmin:'advId', highpriority:'hpYear',
-        plan:'planProgram'
-      };
-      requestAnimationFrame(() => {
-        if (target === 'overview') return;
-        const focusId = PANEL_FOCUS[target];
-        const focusEl = focusId ? document.getElementById(focusId) : null;
-        if (focusEl) { focusEl.focus({ preventScroll: true }); return; }
-        const heading = panel.querySelector('h2, h3, h4');
-        if (heading) {
-          if (!heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1');
-          heading.focus({ preventScroll: true });
-        }
-      });
-    }
+    panels.forEach((one) => one.classList.toggle('active', one === panel));
+    links.forEach((one) => one.classList.toggle('active', one.dataset.target === target));
+    const link = [...links].find((one) => one.dataset.target === target);
+    const name = link?.querySelector('.nav-t')?.textContent.trim() || panel?.dataset.name;
+    if (name) q('currentModule').textContent = name;
+    if (panel?.dataset.fill) main.dataset.fill = panel.dataset.fill; else delete main.dataset.fill;
+    main.scrollTop = 0;
+    if (!panel || target === 'overview') return;
+    requestAnimationFrame(() => {
+      const field = q(PANEL_FOCUS[target]);
+      if (field) { field.focus({ preventScroll: true }); return; }
+      const heading = panel.querySelector('h2, h3, h4');
+      if (!heading) return;
+      if (!heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1');
+      heading.focus({ preventScroll: true });
+    });
   }
 
   links.forEach(link => link.addEventListener('click', async (e) => {
@@ -402,6 +376,24 @@ const IS_AR = document.documentElement.lang === 'ar';
       await Promise.all([refreshScrapeStatus(), syncScrapeSourceUi()]);
     }
   }));
+
+  // ── The first page ────────────────────────────────────────────
+  /* A row that leads somewhere: a press anywhere on it is a press on its link. */
+  document.addEventListener('click', (e) => {
+    const row = e.target.closest('tr.db-go');
+    if (!row || e.target.closest('a, button, input, label') || String(window.getSelection())) return;
+    row.querySelector('a').click();
+  });
+  /* Who waits for an advisor: all of them, or those with one kind of question. */
+  q('ovTabs')?.addEventListener('click', (e) => {
+    const tab = e.target.closest('[data-show]');
+    if (!tab) return;
+    const queue = q('ovQueue'), kind = tab.dataset.show;
+    q('ovTabs').querySelectorAll('.ux-tab').forEach((one) => one.classList.toggle('active', one === tab));
+    queue.dataset.show = kind;
+    queue.setAttribute('aria-labelledby', tab.id);
+    if (q('ovClear')) q('ovClear').hidden = Boolean(queue.querySelector(kind === 'all' ? 'tr[data-kind]' : `tr[data-kind="${kind}"]`));
+  });
 
 
   /* ── Custom dialog open/close helpers for dlg-backdrop modals ── */

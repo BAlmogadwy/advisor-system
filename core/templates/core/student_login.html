@@ -1,271 +1,86 @@
-{% extends "core/base.html" %}
-{% load i18n %}{% get_current_language as LANGUAGE_CODE %}
+{% extends "core/gate.html" %}
+{% load i18n icons %}{% get_current_language as LANGUAGE_CODE %}
 
-{% block title %}{% if LANGUAGE_CODE == 'ar' %}تسجيل دخول الطالب — بوابة الطالب{% else %}Student Portal Login{% endif %}{% endblock %}
+{% block title %}{% if LANGUAGE_CODE == 'ar' %}تسجيل دخول الطالب{% else %}Student sign-in{% endif %}{% endblock %}
+{# The code step answers a form that was posted: the other language begins at the number again, and the code that was sent still works there. #}
+{% block gate_next %}{% url 'student_login' %}{% endblock %}
 
-{% block extra_css %}{# Reuses the shared LOGIN section of static/css/global.css. #}{% endblock %}
+{% block gate_tabs %}
+<nav class="gate-tabs" aria-label="{% if LANGUAGE_CODE == 'ar' %}الدخول بصفة{% else %}Sign in as{% endif %}">
+  <a href="{% url 'student_login' %}" aria-current="page">{% if LANGUAGE_CODE == 'ar' %}الطالب{% else %}Student{% endif %}</a>
+  <a href="{% url 'login' %}">{% if LANGUAGE_CODE == 'ar' %}منسوبو الجامعة{% else %}Staff{% endif %}</a>
+</nav>
+{% endblock %}
 
-{% block body %}
-  <div class="login-wrap" role="main">
-    <div class="login-card">
-      <!-- Avatar -->
-      <div class="login-avatar" aria-hidden="true">
-        <svg viewBox="0 0 24 24"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c0 1.66 2.69 3 6 3s6-1.34 6-3v-5"/></svg>
-      </div>
+{% block gate %}
+{% if step == "otp" %}
+<h1 class="gate-title">{% if LANGUAGE_CODE == 'ar' %}أدخل الرمز{% else %}Enter the code{% endif %}</h1>
+<p class="gate-sub">{% if LANGUAGE_CODE == 'ar' %}يُرسل إلى <b dir="ltr">{{ email }}</b> إذا كان الرقم مسجّلًا.{% else %}It goes to <b dir="ltr">{{ email }}</b> if this ID is registered.{% endif %}</p>
+{% else %}
+<h1 class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}دخول الطالب{% else %}Student sign-in{% endif %}</h1>
+{% endif %}
 
-      <h1 class="login-title">{% if LANGUAGE_CODE == 'ar' %}بوابة الطالب{% else %}Student Portal{% endif %}</h1>
-      <p class="login-sub">
-        {% if step == "otp" %}
-          {% if LANGUAGE_CODE == 'ar' %}أدخل رمز التحقق المرسل إلى بريدك الجامعي{% else %}Enter the code sent to your university email{% endif %}
-        {% else %}
-          {% if LANGUAGE_CODE == 'ar' %}أدخل رقمك الجامعي لتلقي رمز التحقق{% else %}Sign in with your University ID{% endif %}
-        {% endif %}
-      </p>
+{% comment %}Every refusal is decided before the ID is looked up, so none of
+these texts may say whether a particular ID exists.{% endcomment %}
+<div class="gate-news">
+  {% if refused == "network" %}
+  <p class="gate-alert" role="alert">{% icon "alert" 16 %}<span>{% if LANGUAGE_CODE == 'ar' %}لم يُرسل رمز. طُلبت رموز كثيرة من هذه الشبكة ولم تُستخدم. استخدم اتصالًا آخر مثل بيانات الجوال، أو حاول لاحقًا.{% else %}No code was sent. Too many codes were requested from this network and not used. Use another connection such as mobile data, or try again later.{% endif %}</span></p>
+  {% elif refused == "day" %}
+  <p class="gate-alert" role="alert">{% icon "alert" 16 %}<span>{% if LANGUAGE_CODE == 'ar' %}لم يُرسل رمز. نفدت رسائل تسجيل الدخول المتاحة لهذا اليوم. حاول بعد {{ refused_wait }} تقريبًا.{% else %}No code was sent. Today's sign-in emails have run out. Try again in about {{ refused_wait }}.{% endif %}</span></p>
+  {% elif refused == "paused" %}
+  <p class="gate-alert" role="alert">{% icon "alert" 16 %}<span>{% if LANGUAGE_CODE == 'ar' %}لم يُرسل رمز. يتعذّر إرسال رسائل تسجيل الدخول في الوقت الحالي. حاول بعد بضع دقائق.{% else %}No code was sent. Sign-in emails cannot be sent at the moment. Try again in a few minutes.{% endif %}</span></p>
+  {% elif refused and step == "id" %}
+  <p class="gate-alert" role="alert">{% icon "alert" 16 %}<span>{% if LANGUAGE_CODE == 'ar' %}لم يُرسل رمز. سبق طلب رموز لهذا الرقم من هذه الشبكة. حاول بعد {{ refused_wait }}، أو استخدم اتصالًا آخر مثل بيانات الجوال.{% else %}No code was sent. Codes were already requested for this number from this network. Try again in {{ refused_wait }}, or use another connection such as mobile data.{% endif %}</span></p>
+  {% elif refused == "number" %}
+  <p class="gate-alert" role="alert">{% icon "alert" 16 %}<span>{% if LANGUAGE_CODE == 'ar' %}لم يُرسل رمز جديد. سبق طلب عدة رموز لهذا الرقم من هذه الشبكة. قد يظل الرمز الذي وصلك صالحًا حتى انتهاء صلاحيته. يمكنك طلب رمز آخر بعد {{ refused_wait }}.{% else %}No new code was sent. Several codes were already requested for this number from this network. A code you received may still work until it expires. The next one is possible in {{ refused_wait }}.{% endif %}</span></p>
+  {% elif resent %}
+  <p class="gate-said" role="status">{% icon "check" 16 %}<span>{% if LANGUAGE_CODE == 'ar' %}استلمنا طلبك لإرسال رمز جديد. قد يظل الرمز السابق صالحًا حتى انتهاء صلاحيته.{% else %}We received your request for a new code. An earlier code may still work until it expires.{% endif %}</span></p>
+  {% endif %}
+  {% if resend_too_soon %}<p class="gate-said" role="status">{% icon "clock" 16 %}<span>{% if LANGUAGE_CODE == 'ar' %}لم يحن وقت رمز جديد بعد.{% else %}It is too early for a new code.{% endif %}</span></p>{% endif %}
+</div>
 
-      <div aria-live="polite" aria-atomic="true">
-        {% if error %}<div class="login-alert" role="alert">{{ error }}</div>{% endif %}
-        {% if code_wrong %}
-          <div class="login-alert" role="alert">
-            {% if LANGUAGE_CODE == 'ar' %}رمز التحقق غير صحيح، أو انتهت صلاحيته، أو طُلب من متصفح آخر.{% else %}The code is wrong, has expired, or was requested in another browser.{% endif %}
-          </div>
-        {% elif code_too_old %}
-          <div class="login-alert" role="alert">
-            {% if LANGUAGE_CODE == 'ar' %}انتهت صلاحية هذا الرمز. اطلب رمزًا جديدًا.{% else %}This code is too old. Ask for a new one.{% endif %}
-          </div>
-        {% endif %}
-        {% comment %}Every refusal is decided before the ID is looked up, so none of
-        these texts may say whether a particular ID exists.{% endcomment %}
-        {% if refused == "network" %}
-          <div class="login-alert" role="alert">
-            {% if LANGUAGE_CODE == 'ar' %}لم يُرسل رمز. طُلبت رموز كثيرة من هذه الشبكة ولم تُستخدم. استخدم اتصالًا آخر مثل بيانات الجوال، أو حاول لاحقًا.{% else %}No code was sent. Too many codes were requested from this network and not used. Use another connection such as mobile data, or try again later.{% endif %}
-          </div>
-        {% elif refused == "day" %}
-          <div class="login-alert" role="alert">
-            {% if LANGUAGE_CODE == 'ar' %}لم يُرسل رمز. نفدت رسائل تسجيل الدخول المتاحة لهذا اليوم. حاول بعد {{ refused_wait }} تقريبًا.{% else %}No code was sent. Today's sign-in emails have run out. Try again in about {{ refused_wait }}.{% endif %}
-          </div>
-        {% elif refused == "paused" %}
-          <div class="login-alert" role="alert">
-            {% if LANGUAGE_CODE == 'ar' %}لم يُرسل رمز. يتعذّر إرسال رسائل تسجيل الدخول في الوقت الحالي. حاول بعد بضع دقائق.{% else %}No code was sent. Sign-in emails cannot be sent at the moment. Try again in a few minutes.{% endif %}
-          </div>
-        {% elif refused and step == "id" %}
-          <div class="login-alert" role="alert">
-            {% if LANGUAGE_CODE == 'ar' %}لم يُرسل رمز. سبق طلب رموز لهذا الرقم من هذه الشبكة. حاول بعد {{ refused_wait }}، أو استخدم اتصالًا آخر مثل بيانات الجوال.{% else %}No code was sent. Codes were already requested for this number from this network. Try again in {{ refused_wait }}, or use another connection such as mobile data.{% endif %}
-          </div>
-        {% elif refused == "number" %}
-          <div class="login-alert" role="alert">
-            {% if LANGUAGE_CODE == 'ar' %}لم يُرسل رمز جديد. سبق طلب عدة رموز لهذا الرقم من هذه الشبكة. قد يظل الرمز الذي وصلك صالحًا حتى انتهاء صلاحيته. يمكنك طلب رمز آخر بعد {{ refused_wait }}.{% else %}No new code was sent. Several codes were already requested for this number from this network. A code you received may still work until it expires. The next one is possible in {{ refused_wait }}.{% endif %}
-          </div>
-        {% elif resent %}
-          <div class="alert alert-info otp-delivery-notice" role="status">
-            {% if LANGUAGE_CODE == 'ar' %}استلمنا طلبك لإرسال رمز جديد إلى <span dir="ltr">{{ email }}</span>. قد يظل الرمز السابق صالحًا حتى انتهاء صلاحيته.{% else %}We received your request for a new code at <span dir="ltr">{{ email }}</span>. An earlier code may still work until it expires.{% endif %}
-          </div>
-        {% elif sent %}
-          <div class="alert alert-info" role="status">
-            {% if LANGUAGE_CODE == 'ar' %}استلمنا طلبك لإرسال رمز التحقق إلى <span dir="ltr">{{ email }}</span>. إذا كان الرقم الجامعي مسجّلًا لدينا، فأدخل الرمز عند وصوله.{% else %}We received your request for a verification code at <span dir="ltr">{{ email }}</span>. If the ID is registered, enter the code when it arrives.{% endif %}
-          </div>
-        {% endif %}
-        {% if resend_too_soon %}
-          <div class="alert alert-info otp-delivery-notice" role="status">
-            {% if LANGUAGE_CODE == 'ar' %}لم يحن موعد إعادة الإرسال بعد. سيُتاح الزر تلقائيًا عند انتهاء العدّ التنازلي.{% else %}Resend is not available yet. The button will activate automatically when the countdown ends.{% endif %}
-          </div>
-        {% endif %}
-      </div>
-
-      {% if step == "otp" %}
-        <form method="post" action="{% url 'student_otp_verify' %}" aria-label="{% if LANGUAGE_CODE == 'ar' %}نموذج رمز التحقق{% else %}Verification code form{% endif %}" novalidate>
-          {% csrf_token %}
-          <div class="neu-input-group">
-            <svg class="neu-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-            <label for="id_code" class="sr-only">{% if LANGUAGE_CODE == 'ar' %}رمز التحقق{% else %}Verification code{% endif %}</label>
-            <input id="id_code" name="code" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="6"
-                   placeholder="{% if LANGUAGE_CODE == 'ar' %}رمز التحقق{% else %}Verification code{% endif %}"
-                   required autocomplete="one-time-code" autofocus aria-required="true">
-          </div>
-          <button type="submit" class="neu-btn" id="loginBtn">
-            <span class="neu-btn-spinner" aria-hidden="true"></span>
-            <span class="neu-btn-text">{% if LANGUAGE_CODE == 'ar' %}التحقق وتسجيل الدخول{% else %}Verify &amp; sign in{% endif %}</span>
-          </button>
-        </form>
-        {% comment %}The resend form carries only a CSRF token. Identity, address,
-        provider, and deadline are all read from the server-owned session.{% endcomment %}
-        <div class="otp-resend-block">
-          <p class="otp-resend-hint">
-            {% if LANGUAGE_CODE == 'ar' %}لم يصلك الرمز؟ يمكنك طلب رمز جديد بعد انتهاء العدّ التنازلي.{% else %}Didn’t receive the code? You can request a new one after the countdown.{% endif %}
-          </p>
-          <form method="post" action="{% url 'student_otp_resend' %}" class="otp-resend-form">
-            {% csrf_token %}
-            <button type="submit" class="neu-btn otp-resend-btn" id="otpResendBtn"
-                    data-remaining="{{ resend_seconds|default:0 }}"
-                    data-deadline-ms="{{ resend_deadline_ms|default:0 }}"
-                    aria-describedby="otpResendStatus"
-                    {% if resend_seconds %}disabled aria-disabled="true"{% else %}aria-disabled="false"{% endif %}>
-              <span class="otp-resend-btn-label">
-                {% if resend_seconds %}
-                  {% if LANGUAGE_CODE == 'ar' %}إعادة إرسال الرمز بعد {{ resend_seconds }} ثانية{% else %}Resend code in {{ resend_seconds }} seconds{% endif %}
-                {% else %}
-                  {% if LANGUAGE_CODE == 'ar' %}إعادة إرسال الرمز{% else %}Resend code{% endif %}
-                {% endif %}
-              </span>
-            </button>
-          </form>
-          <p class="otp-resend-countdown">
-            <span id="otpResendCountdown" aria-hidden="true">
-              {% if resend_seconds %}
-                {% if LANGUAGE_CODE == 'ar' %}يتاح طلب رمز جديد خلال {{ resend_seconds }} ثانية.{% else %}You can request a new code in {{ resend_seconds }} seconds.{% endif %}
-              {% else %}
-                {% if LANGUAGE_CODE == 'ar' %}يمكنك الآن طلب رمز جديد.{% else %}You can request a new code now.{% endif %}
-              {% endif %}
-            </span>
-            <span class="sr-only" id="otpResendStatus" role="status" aria-live="polite" aria-atomic="true">
-              {% if resend_seconds %}
-                {% if LANGUAGE_CODE == 'ar' %}يتاح طلب رمز جديد خلال {{ resend_seconds }} ثانية.{% else %}You can request a new code in {{ resend_seconds }} seconds.{% endif %}
-              {% else %}
-                {% if LANGUAGE_CODE == 'ar' %}يمكنك الآن طلب رمز جديد.{% else %}You can request a new code now.{% endif %}
-              {% endif %}
-            </span>
-          </p>
-        </div>
-        {% comment %}Always shown (never conditioned on the ID), so it states the
-        throttle rule without revealing whether a particular ID exists.{% endcomment %}
-        <p class="login-sub otp-request-limit">
-          {% if LANGUAGE_CODE == 'ar' %}يمكن طلب ثلاثة رموز كحد أقصى خلال ١٥ دقيقة. يعمل الرمز فقط في المتصفح الذي طُلب منه، وحتى انتهاء صلاحيته.{% else %}Only 3 codes are allowed per 15 minutes. A code works only in the browser where it was requested, until it expires.{% endif %}
-        </p>
-        <p class="login-sub">
-          <a href="{% url 'student_login' %}">{% if LANGUAGE_CODE == 'ar' %}استخدام رقم آخر{% else %}Use a different ID{% endif %}</a>
-        </p>
-      {% else %}
-        <form method="post" action="{% url 'student_login' %}" aria-label="{% if LANGUAGE_CODE == 'ar' %}نموذج دخول الطالب{% else %}Student login form{% endif %}" novalidate>
-          {% csrf_token %}
-          <div class="neu-input-group">
-            <svg class="neu-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-            <label for="id_student_id" class="sr-only">{% if LANGUAGE_CODE == 'ar' %}الرقم الجامعي{% else %}University ID{% endif %}</label>
-            <input id="id_student_id" name="student_id" type="text" inputmode="numeric" pattern="[0-9]*"
-                   value="{{ student_id|default:'' }}"
-                   placeholder="{% if LANGUAGE_CODE == 'ar' %}الرقم الجامعي{% else %}University ID{% endif %}"
-                   required autocomplete="username" autofocus aria-required="true">
-          </div>
-          <button type="submit" class="neu-btn" id="loginBtn">
-            <span class="neu-btn-spinner" aria-hidden="true"></span>
-            <span class="neu-btn-text">{% if LANGUAGE_CODE == 'ar' %}إرسال الرمز{% else %}Send code{% endif %}</span>
-          </button>
-        </form>
-        <p class="login-sub">{% if LANGUAGE_CODE == 'ar' %}سيُرسل رمز التحقق إلى بريدك الجامعي.{% else %}A login code will be emailed to your university address{% endif %}</p>
-      {% endif %}
-
-      <p class="login-sub">
-        <a href="{% url 'login' %}">{% if LANGUAGE_CODE == 'ar' %}تسجيل دخول المرشدين والموظفين{% else %}Staff sign in{% endif %}</a>
-      </p>
-    </div>
-
-    <div class="login-lang">
-      <form action="/i18n/setlang/" method="post" class="d-inline">
-        {% csrf_token %}
-        <input type="hidden" name="next" value="{{ request.get_full_path }}">
-        <label for="login-lang-select" class="sr-only">{% if LANGUAGE_CODE == 'ar' %}اللغة{% else %}Language{% endif %}</label>
-        <select id="login-lang-select" name="language" onchange="this.form.submit()" aria-label="{% if LANGUAGE_CODE == 'ar' %}تغيير اللغة{% else %}Change language{% endif %}">
-          <option value="en" {% if LANGUAGE_CODE == 'en' %}selected{% endif %}>English</option>
-          <option value="ar" {% if LANGUAGE_CODE == 'ar' %}selected{% endif %}>العربية</option>
-        </select>
-      </form>
+{% if step == "otp" %}
+<form method="post" class="gate-form" action="{% url 'student_otp_verify' %}" novalidate>
+  {% csrf_token %}
+  <div class="gate-field">
+    <label for="id_code" class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}رمز التحقق{% else %}Verification code{% endif %}</label>
+    <div class="gate-code" id="gateCode" dir="ltr">
+      <input id="id_code" name="code" type="text" class="form-control" inputmode="numeric" pattern="[0-9]*" maxlength="6" required autocomplete="one-time-code" autofocus{% if code_wrong or code_too_old or error %} aria-invalid="true" aria-describedby="gateWrong"{% endif %}>
     </div>
   </div>
+  {% if code_wrong or code_too_old or error %}
+  <p class="gate-alert" id="gateWrong" role="alert">{% icon "alert" 16 %}<span>{% if code_wrong %}{% if LANGUAGE_CODE == 'ar' %}رمز التحقق غير صحيح، أو انتهت صلاحيته، أو طُلب من متصفح آخر.{% else %}The code is wrong, has expired, or was requested in another browser.{% endif %}{% elif code_too_old %}{% if LANGUAGE_CODE == 'ar' %}انتهت صلاحية هذا الرمز. اطلب رمزًا جديدًا.{% else %}This code is too old. Ask for a new one.{% endif %}{% else %}{{ error }}{% endif %}</span></p>
+  {% endif %}
+  <button type="submit" class="gate-go btn btn-primary">{% if LANGUAGE_CODE == 'ar' %}تسجيل الدخول{% else %}Sign in{% endif %}</button>
+</form>
+<div class="gate-foot">
+  <a href="{% url 'student_login' %}">{% if LANGUAGE_CODE == 'ar' %}رقم جامعي آخر{% else %}Another student ID{% endif %}</a>
+  {% comment %}Carries only a CSRF token. Identity, address, provider and deadline are
+  all read from the server-owned session.{% endcomment %}
+  <form method="post" action="{% url 'student_otp_resend' %}">
+    {% csrf_token %}
+    <button type="submit" class="btn btn-link" id="otpResendBtn" data-remaining="{{ resend_seconds|default:0 }}" data-deadline-ms="{{ resend_deadline_ms|default:0 }}" data-wait="{% if LANGUAGE_CODE == 'ar' %}رمز جديد بعد{% else %}New code in{% endif %}" data-ready="{% if LANGUAGE_CODE == 'ar' %}إرسال رمز جديد{% else %}Send a new code{% endif %}" data-ready-said="{% if LANGUAGE_CODE == 'ar' %}يمكنك الآن طلب رمز جديد.{% else %}You can request a new code now.{% endif %}"{% if resend_seconds %} disabled{% endif %}>{% if resend_seconds %}{% if LANGUAGE_CODE == 'ar' %}رمز جديد بعد {{ resend_seconds }} ثانية{% else %}New code in {{ resend_seconds }} seconds{% endif %}{% else %}{% if LANGUAGE_CODE == 'ar' %}إرسال رمز جديد{% else %}Send a new code{% endif %}{% endif %}</button>
+  </form>
+  <span class="visually-hidden" id="otpResendStatus" role="status" aria-live="polite" aria-atomic="true"></span>
+</div>
+{% else %}
+<form method="post" class="gate-form" action="{% url 'student_login' %}" novalidate>
+  {% csrf_token %}
+  <div class="gate-field">
+    <label for="id_student_id">{% if LANGUAGE_CODE == 'ar' %}الرقم الجامعي{% else %}University ID{% endif %}</label>
+    <input id="id_student_id" name="student_id" type="text" class="form-control" dir="ltr" inputmode="numeric" pattern="[0-9]*" value="{{ student_id|default:'' }}" required autocomplete="username" autofocus aria-describedby="gateWhere{% if error %} gateWrong{% endif %}"{% if error %} aria-invalid="true"{% endif %}>
+    <p class="gate-hint" id="gateWhere">{% if LANGUAGE_CODE == 'ar' %}يصلك رمز على بريدك الجامعي.{% else %}A code goes to your university email.{% endif %}</p>
+  </div>
+  {% if error %}<p class="gate-alert" id="gateWrong" role="alert">{% icon "alert" 16 %}<span>{{ error }}</span></p>{% endif %}
+  <button type="submit" class="gate-go btn btn-primary">{% if LANGUAGE_CODE == 'ar' %}إرسال الرمز{% else %}Send code{% endif %}</button>
+</form>
+{% endif %}
+{% endblock %}
 
-  <!-- Theme toggle (bottom-right corner) -->
-  <button type="button" class="login-theme-toggle" id="loginThemeToggle"
-    title="{% if LANGUAGE_CODE == 'ar' %}التبديل بين الوضعين الفاتح والداكن{% else %}Toggle dark mode{% endif %}"
-    aria-label="{% if LANGUAGE_CODE == 'ar' %}التبديل بين الوضعين الفاتح والداكن{% else %}Toggle dark mode{% endif %}">
-    <span class="lt-icon-light" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg></span>
-    <span class="lt-icon-dark" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg></span>
-  </button>
-
-  <script>
-  (function() {
-    var form = document.querySelector('form[method="post"][novalidate]');
-    var btn = document.getElementById('loginBtn');
-    if (form && btn) {
-      form.addEventListener('submit', function() {
-        btn.disabled = true;
-        btn.classList.add('is-loading');
-      });
-    }
-
-    /* The server owns the real cooldown. This countdown is presentation only;
-       an early or scripted POST remains blocked by the resend view. */
-    var resendBtn = document.getElementById('otpResendBtn');
-    if (resendBtn) {
-      var remaining = Math.max(0, parseInt(resendBtn.getAttribute('data-remaining') || '0', 10));
-      var countdownEndsAt = parseInt(resendBtn.getAttribute('data-deadline-ms') || '0', 10);
-      if (!countdownEndsAt) countdownEndsAt = Date.now() + (remaining * 1000);
-      var label = resendBtn.querySelector('.otp-resend-btn-label');
-      var countdown = document.getElementById('otpResendCountdown');
-      var countdownStatus = document.getElementById('otpResendStatus');
-      var isArabic = document.documentElement.lang === 'ar';
-      var lastAnnounced = null;
-      var numberFormat;
-      try { numberFormat = new Intl.NumberFormat(isArabic ? 'ar-SA-u-nu-arab' : 'en'); } catch (e) {}
-      var formatNumber = function(value) {
-        return numberFormat ? numberFormat.format(value) : String(value);
-      };
-      var renderCountdown = function() {
-        remaining = Math.max(0, Math.ceil((countdownEndsAt - Date.now()) / 1000));
-        if (remaining > 0) {
-          resendBtn.disabled = true;
-          resendBtn.setAttribute('aria-disabled', 'true');
-          label.textContent = isArabic
-            ? 'إعادة إرسال الرمز بعد ' + formatNumber(remaining) + ' ثانية'
-            : 'Resend code in ' + formatNumber(remaining) + ' seconds';
-          var waitingText = isArabic
-            ? 'يتاح طلب رمز جديد خلال ' + formatNumber(remaining) + ' ثانية.'
-            : 'You can request a new code in ' + formatNumber(remaining) + ' seconds.';
-          countdown.textContent = waitingText;
-          /* Announce meaningful milestones without making a screen reader speak
-             on every one-second visual update. */
-          if (lastAnnounced === null || remaining % 10 === 0 || remaining === 5) {
-            countdownStatus.textContent = waitingText;
-            lastAnnounced = remaining;
-          }
-          return;
-        }
-        resendBtn.disabled = false;
-        resendBtn.setAttribute('aria-disabled', 'false');
-        label.textContent = isArabic ? 'إعادة إرسال الرمز' : 'Resend code';
-        var readyText = isArabic
-          ? 'يمكنك الآن طلب رمز جديد.'
-          : 'You can request a new code now.';
-        countdown.textContent = readyText;
-        if (lastAnnounced !== 0) {
-          countdownStatus.textContent = readyText;
-          lastAnnounced = 0;
-        }
-      };
-      renderCountdown();
-      if (remaining > 0) {
-        var resendTimer = window.setInterval(function() {
-          renderCountdown();
-          if (remaining <= 0) window.clearInterval(resendTimer);
-        }, 1000);
-      }
-      window.addEventListener('pageshow', renderCountdown);
-      document.addEventListener('visibilitychange', function() {
-        if (!document.hidden) renderCountdown();
-      });
-      resendBtn.closest('form').addEventListener('submit', function() {
-        resendBtn.disabled = true;
-        resendBtn.setAttribute('aria-disabled', 'true');
-      });
-    }
-
-    /* Theme toggle (same behaviour as the staff login page) */
-    var themeBtn = document.getElementById('loginThemeToggle');
-    if (themeBtn) {
-      themeBtn.addEventListener('click', function() {
-        var current = document.documentElement.getAttribute('data-theme') || 'light';
-        var next = current === 'dark' ? 'light' : 'dark';
-        document.documentElement.setAttribute('data-theme', next);
-        var storageKey = document.documentElement.getAttribute('data-theme-storage-key') || 'theme';
-        try { localStorage.setItem(storageKey, next); } catch (e) {}
-      });
-    }
-  })();
-  </script>
+{% block gate_after %}
+{# Shown whatever the ID is, so it states the rule without saying whether one exists. #}
+<details class="gate-help">
+  <summary>{% if LANGUAGE_CODE == 'ar' %}لا أستطيع تسجيل الدخول{% else %}I cannot sign in{% endif %}</summary>
+  <p>{% if LANGUAGE_CODE == 'ar' %}يمكن طلب ثلاثة رموز كحد أقصى خلال 15 دقيقة. يعمل الرمز فقط في المتصفح الذي طُلب منه، وحتى انتهاء صلاحيته.{% else %}Only 3 codes are allowed per 15 minutes. A code works only in the browser where it was requested, until it expires.{% endif %}</p>
+</details>
 {% endblock %}

@@ -1,0 +1,70 @@
+{% load icons static %}
+      {% with waiting=today.waiting %}
+      <div class="tab-line ov-line">
+        <h2 class="ov-h" id="ovWaiting">{% if LANGUAGE_CODE == 'ar' %}بانتظارك{% else %}Waiting for you{% endif %}</h2>
+        {% if waiting.tabs %}
+        <div class="ux-tabs" role="tablist" aria-labelledby="ovWaiting" id="ovTabs">
+          {% for tab in waiting.tabs %}
+          <button type="button" class="ux-tab{% if forloop.first %} active{% endif %}" role="tab" id="ovTab-{{ tab.key }}" data-show="{{ tab.key }}" aria-controls="ovQueue">{{ tab.name }} <span class="ux-tab-count">{{ tab.count }}</span></button>
+          {% endfor %}
+        </div>
+        {% endif %}
+      </div>
+      <div class="work ov-work">
+        <div class="work-main" id="ovQueue" data-show="all"{% if waiting.tabs %} role="tabpanel" aria-labelledby="ovTab-all"{% endif %}>
+          {% if waiting.rows %}
+          <div class="table-wrap bleed">
+          <table class="ov-queue" role="table" aria-labelledby="ovWaiting">
+            <thead role="rowgroup">
+              <tr role="row">
+                <th scope="col" role="columnheader" class="ov-who">{% if LANGUAGE_CODE == 'ar' %}الطالب{% else %}Student{% endif %}</th>
+                <th scope="col" role="columnheader" class="ov-since">{% if LANGUAGE_CODE == 'ar' %}ينتظر{% else %}Waiting{% endif %}</th>
+                <th scope="col" role="columnheader" class="ov-asks">{% if LANGUAGE_CODE == 'ar' %}المطلوب{% else %}What they ask{% endif %}</th>
+                <th scope="col" role="columnheader" class="ov-check">{% if LANGUAGE_CODE == 'ar' %}الفحص{% else %}Checks{% endif %}</th>
+              </tr>
+            </thead>
+            <tbody role="rowgroup">
+              {% for row in waiting.rows %}
+              <tr class="db-go" role="row" data-kind="{{ row.kind }}">
+                <th scope="row" role="rowheader" class="ov-who"><a href="{{ row.url }}"><bdi>{{ row.name|default:row.student_id }}</bdi></a><small>{{ row.student_id }}</small></th>
+                <td role="cell" class="ov-since{% if row.late %} is-late{% endif %}">{{ row.days }}</td>
+                <td role="cell" class="ov-asks">
+                  <span class="ov-say">{% for change in row.changes %}<span class="ov-change{% if change.off %} is-off{% endif %}" data-kind="{{ change.kind }}">{% icon change.icon 14 %}<span class="visually-hidden">{{ change.label }}</span><bdi dir="ltr"><b>{{ change.code }}</b> {{ change.sections }}</bdi></span>{% endfor %}{% if row.code %}<bdi dir="ltr"><b>{{ row.code }}</b></bdi> {% endif %}{% if row.says %}<bdi>{{ row.says }}</bdi>{% endif %}{% if row.others %} <span class="db-quiet">{{ row.others }}</span>{% endif %}</span>
+                  <small>{{ row.kind_name }}{% for tag in row.tags %} <span class="pill ov-tag" data-tag="{{ tag.key }}">{{ tag.label }}</span>{% endfor %}</small>
+                </td>
+                <td role="cell" class="ov-check">{% if row.check %}<span class="{% if row.check.state == 'done' %}pill-status pill-g{% elif row.check.state %}pill-status pill-a{% endif %}">{{ row.check.text }}</span>{% if row.check.more %} <small>{{ row.check.more }}</small>{% endif %}{% endif %}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+          </div>
+          <p class="empty-state ov-clear" id="ovClear" hidden><span class="empty-title">{% if LANGUAGE_CODE == 'ar' %}لا شيء ينتظرك هنا{% else %}Nothing waits for you here{% endif %}</span></p>
+          {% else %}
+          <div class="empty-state"><span class="empty-icon">{% icon "check" 28 %}</span><div class="empty-title">{% if LANGUAGE_CODE == 'ar' %}لا شيء ينتظرك اليوم{% else %}Nothing waits for you today{% endif %}</div></div>
+          {% endif %}
+          {% if waiting.more %}<p class="ov-more">{% for one in waiting.more %}<a href="{{ one.url }}" data-kind="{{ one.key }}">{{ one.text }}</a>{% endfor %}</p>{% endif %}
+        </div>
+
+        <aside class="work-side" aria-label="{% if LANGUAGE_CODE == 'ar' %}طلابي والتواريخ{% else %}My students and the dates{% endif %}">
+          {% if today.attention %}
+          <section class="side-sec" aria-labelledby="ovNeed">
+            <h2 class="side-h" id="ovNeed">{% if LANGUAGE_CODE == 'ar' %}يحتاجون إلى متابعة{% else %}Need attention{% endif %} <span class="n">{{ today.attention.count }}</span>{% info "ovNeedInfo" %}{% if LANGUAGE_CODE == 'ar' %}المعدل أقل من 2.0، أو بلا ساعات مسجّلة، أو مقررات ناقصة ذات أولوية عالية. الأشد حاجة أولًا.{% else %}GPA below 2.0, no registered hours, or missing high priority courses. Who needs it most stands first.{% endif %}{% endinfo %}<a href="/advisor-portfolio/">{% if LANGUAGE_CODE == 'ar' %}طلابي{% else %}My students{% endif %}</a></h2>
+            <ul class="rows ov-need">
+              {% for one in today.attention.rows %}
+              <li><a href="/?student_id={{ one.student_id }}#student"{% if one.tone %} data-tone="{{ one.tone }}"{% endif %}><bdi>{{ one.name|default:one.student_id }}</bdi><small>{{ one.why }}</small>{% icon "chevron-forward" 14 %}</a></li>
+              {% empty %}
+              <li class="db-none">{% if LANGUAGE_CODE == 'ar' %}لا أحد من طلابك يحتاج إلى متابعة.{% else %}None of your students needs attention.{% endif %}</li>
+              {% endfor %}
+            </ul>
+          </section>
+          {% endif %}
+          {% if today.last_day %}
+          <section class="side-sec" aria-labelledby="ovDates">
+            <h2 class="side-h" id="ovDates">{% if LANGUAGE_CODE == 'ar' %}التواريخ{% else %}Dates{% endif %}</h2>
+            <dl class="db-facts"><div><dt>{% if LANGUAGE_CODE == 'ar' %}آخر يوم للتسجيل{% else %}Last registration day{% endif %}</dt><dd>{{ today.last_day }}</dd></div></dl>
+          </section>
+          {% endif %}
+          {% include "core/partials/dashboard/_programs.html" %}
+        </aside>
+      </div>
+      {% endwith %}

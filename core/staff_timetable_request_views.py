@@ -72,7 +72,7 @@ from core.services.timetable_feedback_staff import (
     students_advised_by,
     students_in,
 )
-from core.services.timetable_request_wait import LONG_WAIT_DAYS, late_q
+from core.services.timetable_request_wait import LONG_WAIT_DAYS, came_again, is_late, late_q
 from core.sidebar_context import get_sidebar_context
 from core.staff_timetable_feedback_views import _date, _moment, _normalise_newlines, _students
 
@@ -125,9 +125,11 @@ def _url(reference: str) -> str:
     return reverse("staff_timetable_request", args=[reference])
 
 
-def _context(request: HttpRequest, language: str, **extra: Any) -> dict[str, Any]:
+def _context(
+    request: HttpRequest, language: str, *, whole_page: bool = True, **extra: Any
+) -> dict[str, Any]:
     return {
-        **get_sidebar_context(request),
+        **(get_sidebar_context(request) if whole_page else {}),
         "language": language,
         "t": scopy.strings(language),
         **extra,
@@ -347,36 +349,27 @@ def _verdict(
     report: checks.Report | None,
     language: str,
 ) -> dict[str, object]:
-    """One cell: what the checks say while it is open, and what came of it afterwards."""
+    """One cell: what the checks say while it is open, and what came of it afterwards. How many
+    things there are to look at is enough to choose a request by: they are told where it opens."""
     if report is None:
         told = [change for change in changes if change.told_answer]
         if not told or case.status == S.WITHDRAWN:
-            return {"state": "", "text": "—", "more": ""}
+            return {"state": "", "text": ""}
         done = sum(change.told_answer == Answer.DONE for change in told)
-        return {
-            "state": "done" if done else "no",
-            "text": scopy.text(
-                "done_of", language, done=copy.bdi(done), all=copy.bdi(len(changes))
-            ),
-            "more": "",
-        }
+        words = scopy.text("done_of", language, done=copy.bdi(done), all=copy.bdi(len(changes)))
+        return {"state": "done" if done else "none", "text": words}
     if all(change.answer for change in changes):
-        # Nothing of it is left to register, whatever the checks say.
-        key = "sent_back" if case.reopened_at else "all_marked"
-        return {"state": "", "text": scopy.strings(language)[key], "more": ""}
-    lines = [scopy.problem_text(problem, language) for problem in report.problems]
-    if report.untimed:
-        courses = scopy.listed(report.untimed, language)
-        lines.append(scopy.text("check_untimed", language, courses=courses))
-    if not lines:
-        return {"state": "done", "text": scopy.strings(language)["all_clear"], "more": ""}
-    return {
-        "state": "no",
-        "text": lines[0],
-        "more": scopy.text("and_more", language, count=copy.bdi(len(lines) - 1))
-        if len(lines) > 1
-        else "",
-    }
+        # Nothing of it is left to register, whatever the checks say. That it was sent back is
+        # said beside its status.
+        text = "" if case.reopened_at else scopy.strings(language)["all_marked"]
+        return {"state": "", "text": text}
+    found = len(report.problems) + bool(report.untimed)
+    if not found:
+        return {"state": "done", "text": scopy.strings(language)["all_clear"]}
+    full = sum(problem.code == checks.SECTION_FULL for problem in report.problems)
+    if full == found:
+        return {"state": "look", "text": scopy.seats_short_text(full, language)}
+    return {"state": "look", "text": scopy.text("to_check", language, n=copy.bdi(found))}
 
 
 def _hours(
@@ -447,6 +440,7 @@ def _list_rows(
     if named:
         gone = TimetableRequest.objects.filter(pk__in=named).filter(service.handler_gone_q())
         named -= set(gone.values_list("pk", flat=True))
+    came = came_again(TimetableRequest.objects.filter(pk__in=list(reports))) if reports else {}
     today = timezone.localdate(now)
     planned = planning_term()
     rows = []
@@ -469,7 +463,9 @@ def _list_rows(
                         "kind": drawing.KIND_KEY[change.kind],
                         "icon": drawing.KIND_ICON[change.kind],
                         "label": copy.kind_label(change.kind, language),
-                        "text": f"{change.course_code} {_change_text(change, arrow=' › ')}",
+                        "code": change.course_code,
+                        # The one they want, and of a drop the one they leave.
+                        "section": change.to_section or change.from_section,
                         # The hours beside it are without this one.
                         "off": (change.told_answer if report is None else change.answer)
                         == Answer.NOT_POSSIBLE,
@@ -486,6 +482,7 @@ def _list_rows(
                 "ago": scopy.ago_text(
                     max(0, (today - timezone.localdate(case.created_at)).days), language
                 ),
+                "late": is_late(case.status, came.get(case.pk, case.created_at), now),
                 "status_code": case.status,
                 "status": scopy.status_label(
                     case.status, language, mine=case.handled_by_id == staff.user.pk
@@ -503,8 +500,12 @@ def _handler(case: TimetableRequest) -> str:
     return (person.get_full_name() if person else "") or case.handled_by_username
 
 
-def _chips(filters: _Filters, staff: service.Staff, language: str) -> list[dict[str, Any]]:
-    """What a link narrowed the list to, each with a way to take it off."""
+def _chips(
+    filters: _Filters, staff: service.Staff, ticks: Sequence[Mapping[str, Any]], language: str
+) -> list[dict[str, Any]]:
+    """What a link narrowed the list to, each with a way to take it off. A tick that is on says
+    so itself."""
+    said = {(tick["name"], tick["value"]) for tick in ticks}
     chips: list[dict[str, Any]] = []
 
     def chip(name: str, label: object) -> None:
@@ -528,11 +529,11 @@ def _chips(filters: _Filters, staff: service.Staff, language: str) -> list[dict[
         if service.in_area(staff).filter(student_id__in=theirs).exists():
             name = sums.advisor_name(filters.advisor)
         chip("advisor", demand_copy.text("chip_advisor", language, name=scopy.person(name)))
-    if filters.way == demand.CLEAR:
-        chip("way", demand_copy.strings(language)["ready"])
-    elif filters.way:
-        chip("way", demand_copy.way_label(filters.way, language))
-    if filters.long:
+    if filters.way and ("way", filters.way) not in said:
+        ready = filters.way == demand.CLEAR
+        words = demand_copy.strings(language)
+        chip("way", words["ready"] if ready else demand_copy.way_label(filters.way, language))
+    if filters.long and ("long", "1") not in said:
         chip("long", demand_copy.text("long", language, days=LONG_WAIT_DAYS))
     if filters.counted:
         chip("counted", copy.term_text(*planning_term(), language))
@@ -548,43 +549,70 @@ def _meeting(staff: service.Staff, whole: demand.Demand, wanted: Q, line: str) -
     return {pk for pk, code in found.items() if demand_copy.way_line(code) == line}
 
 
-#: What each number over an advisor's list narrows it to.
-_FIGURE_OPENS = {"final": ("final", "1"), "long": ("long", "1"), "ready": ("way", demand.CLEAR)}
+#: What each tick over the list narrows it to, as the address names it.
+_TICKS = {"final": ("final", "1"), "long": ("long", "1"), "ready": ("way", demand.CLEAR)}
 
 
-def _figures(
+def _ticks(
     staff: service.Staff,
     filters: _Filters,
     whole: demand.Demand | None,
     language: str,
     now: datetime,
 ) -> list[dict[str, Any]]:
-    """The four numbers over an advisor's own list, three of which open the requests they count.
-    Beside what somebody looks for they would only be other numbers. Whoever is in charge of
-    programmes has them on the page that adds the requests up. The list is there to work on:
-    numbers that fail are logged and left out, and never take it down."""
-    if staff.sees_department or filters.search or filters.course:
-        return []
+    """What narrows the list at one press. Everybody has the students in their final term. An
+    advisor also has those that are late and those that are ready to be registered, while there
+    are any: whoever is in charge of programmes opens them from the page that adds the requests
+    up. Each says how many it opens, where it opens exactly those."""
+    on = {"final": filters.final, "long": filters.long, "ready": filters.way == demand.CLEAR}
+    counted = _counted(staff, filters, whole, language, now)
+    everything = {**filters.cleared, "tab": "action"}
+    seen = filters.values_for()
+    t = scopy.strings(language)
+    names = {
+        "final": t["final_term"] if counted else t["filter_final"],
+        "long": t["filter_late"],
+        "ready": demand_copy.strings(language)["ready"],
+    }
+    ticks = []
+    for key, (name, value) in _TICKS.items():
+        count, note = counted.get(key, (0, ""))
+        if key != "final" and (staff.sees_department or not (on[key] or count)):
+            continue
+        ticks.append(
+            {
+                "key": key,
+                "name": name,
+                "value": value,
+                "label": names[key],
+                "on": on[key],
+                "count": count if seen in (everything, {**everything, name: value}) else 0,
+                "note": note,
+            }
+        )
+    return ticks
+
+
+def _counted(
+    staff: service.Staff,
+    filters: _Filters,
+    whole: demand.Demand | None,
+    language: str,
+    now: datetime,
+) -> dict[str, tuple[int, str]]:
+    """The numbers of an advisor's ticks, by their key: of what waits on them, so they stand over
+    that alone, and not beside what somebody looks for. The list is there to work on: numbers that
+    fail are logged and left out, and never take it down."""
+    if staff.sees_department or filters.tab != "action" or filters.search or filters.course:
+        return {}
     try:
         waiting = list(service.in_tab(staff, "action").values_list("pk", flat=True))
         if not waiting:
-            return []
-        mine = service.visible_to(staff).values_list("pk", flat=True)
-        figures = sums.advisor_figures(
-            whole or demand.read(now, needs=False), waiting, mine, language
-        )
+            return {}
+        return sums.advisor_counts(whole or demand.read(now, needs=False), waiting, language)
     except Exception:  # noqa: BLE001 - a number must never break the list
-        logger.exception("timetable requests: the figures of an advisor failed")
-        return []
-    everything = {**filters.cleared, "tab": "action"}
-    for one in figures:
-        name, value = _FIGURE_OPENS.get(one["key"], ("", ""))
-        if name and one["value"]:
-            alone = {**everything, name: value}
-            one["current"] = filters.values_for() == alone
-            # Pressed again, it shows all of them.
-            one["query"] = urlencode(everything if one["current"] else alone)
-    return figures
+        logger.exception("timetable requests: the numbers of an advisor failed")
+        return {}
 
 
 @never_cache
@@ -638,13 +666,21 @@ def list_view(request: HttpRequest) -> HttpResponse:
     # you" would not be the reason.
     unreachable = empty in ("NO_ADVISOR_ID", "NO_DEPARTMENTS")
     year, term = planning_term()
+    ticks = _ticks(staff, filters, whole, language, now)
+    ticked = {(tick["name"], tick["value"]) for tick in ticks}
     return render(
         request,
         "core/staff_timetable_requests.html",
         _context(
             request,
             language,
-            filters=filters,
+            search=filters.search,
+            # What a search leaves as it is. A tick is a field of the same form.
+            kept={
+                name: value for name, value in filters.kept.items() if (name, value) not in ticked
+            },
+            narrowed=filters.narrowed,
+            ticks=ticks,
             tabs=[
                 {
                     "key": tab,
@@ -658,7 +694,8 @@ def list_view(request: HttpRequest) -> HttpResponse:
                 for tab in service.tabs_of(staff)
             ],
             intro=t["list_intro" if staff.may_act else "list_intro_reader"],
-            figures=_figures(staff, filters, whole, language, now),
+            only_reads=not staff.may_act,
+            late_means=scopy.text("late_means", language, days=copy.bdi(LONG_WAIT_DAYS)),
             words=words,
             views=[
                 {
@@ -671,7 +708,7 @@ def list_view(request: HttpRequest) -> HttpResponse:
             ]
             if filters.tab in service.OPEN_TABS
             else [],
-            chips=_chips(filters, staff, language),
+            chips=_chips(filters, staff, ticks, language),
             # Back to the sums, for whoever came from one of their links.
             back=sums.sums_address(department=filters.department, course=filters.course)
             if linked and staff.sees_department
@@ -680,6 +717,8 @@ def list_view(request: HttpRequest) -> HttpResponse:
             asked=asked,
             elsewhere=elsewhere,
             seats=seats,
+            # What waits on the reader is new, unless its status says otherwise.
+            waits_on_reader=filters.tab == "action",
             verdict_label=t[
                 {"finished": "col_answer", "all": "col_result"}.get(filters.tab, "col_checks")
             ],
@@ -793,45 +832,25 @@ def _facts(
     student: Mapping[str, Any] | None,
     report: checks.Report | None,
     language: str,
-) -> list[dict[str, Any]]:
-    """The student as they are today, in the few figures an advisor decides with."""
-    t = scopy.strings(language)
+) -> dict[str, Any]:
+    """The student as they are today, in the few figures an advisor decides with. What is not on
+    file is left out. That somebody is in their final term is a tag beside them."""
     programme = str((student or {}).get("program") or case.program_at_submission or "")
-    rows: list[dict[str, Any]] = [{"label": t["fact_programme"], "value": copy.bdi(programme)}]
     progress = plan_progress(case.student_id, programme) if student else None
-    if progress:
-        gpa = progress["gpa"]
-        rows.append(
-            {
-                "label": t["fact_gpa"],
-                "value": t["fact_no_gpa"] if gpa is None else copy.bdi(f"{gpa:.2f}"),
-            }
+    gpa = progress["gpa"] if progress else None
+    return {
+        "programme": programme,
+        "gpa": "" if gpa is None else f"{gpa:.2f}",
+        "passed": scopy.text(
+            "fact_passed_of", language, done=progress["done"], total=progress["total"]
         )
-        rows.append(
-            {
-                "label": t["fact_passed"],
-                "value": scopy.text(
-                    "fact_passed_of", language, done=progress["done"], total=progress["total"]
-                ),
-            }
-        )
-    if report is not None:
-        rows.append(
-            {"label": t["fact_now"], "value": copy.credits_text(report.hours_now, language)}
-        )
-    outlook = drawing.graduation(case, language)
-    if outlook:
-        rows.append(
-            {
-                "label": t["fact_graduates"],
-                "value": outlook["term"],
-                "more": outlook["sooner"],
-                "wide": True,
-            }
-        )
-    if (student or {}).get("status") == EXPECTED_GRADUATE_STATUS:
-        rows.append({"label": t["fact_standing"], "value": t["expected_graduate"], "wide": True})
-    return rows
+        if progress
+        else "",
+        "now": scopy.text("fact_now", language, hours=copy.credits_text(report.hours_now, language))
+        if report is not None
+        else "",
+        "graduates": drawing.graduation(case, language),
+    }
 
 
 def _thread(written: Sequence[TimetableRequestMessage], language: str) -> list[dict[str, Any]]:
@@ -848,6 +867,15 @@ def _thread(written: Sequence[TimetableRequestMessage], language: str) -> list[d
         }
         for message in written
     ]
+
+
+def _last_words(written: Sequence[TimetableRequestMessage], language: str) -> list[dict[str, Any]]:
+    """The last message of a request that waits on somebody else, or on nobody."""
+    rows = _thread(written[-1:], language)
+    for row in rows:
+        if row["from_student"]:
+            row["author"] = scopy.event_text(Event.STUDENT_FOLLOWUP, language)
+    return rows
 
 
 def _first(
@@ -979,8 +1007,10 @@ def request_page(
     marks: service.Marks | None = None,
     values: Mapping[str, str] | None = None,
     status: int = 200,
+    beside: bool = False,
 ) -> HttpResponse:
-    """One request as staff see it, with what this person can do to it now."""
+    """One request as staff see it, with what this person can do to it now; or ``beside`` the
+    list, the part of it that they choose by."""
     staff = staff.on(case)
     t = scopy.strings(language)
     changes = list(case.changes.all())
@@ -1033,10 +1063,11 @@ def request_page(
     text_max = service.STAFF_TEXT_MAX_CHARS
     return render(
         request,
-        "core/staff_timetable_request.html",
+        "core/partials/ttr_beside.html" if beside else "core/staff_timetable_request.html",
         _context(
             request,
             language,
+            whole_page=not beside,
             case={
                 "reference": case.reference,
                 "version": case.version,
@@ -1133,6 +1164,9 @@ def request_page(
             if record
             else "",
             facts=_facts(case, student, report, language),
+            url=_url(case.reference),
+            # Beside the list: what waits for an answer, or else what was written last.
+            last_words=first["messages"] if first else _last_words(written, language),
             thread=_thread(written, language),
             show_thread=first is None or not first["everything"],
             history=_history(happened, changes, language),
@@ -1162,13 +1196,19 @@ def request_view(request: HttpRequest, reference: str) -> HttpResponse:
     case = _in_scope(staff, reference)
     if case is None:
         return _not_found(request, language)
-    service.record_view(staff, case)
+    # "1" is a request somebody pressed in the list. "first" is the one the list shows by itself:
+    # nobody has opened it, and its student is not told that somebody has.
+    beside = request.GET.get("beside")
+    if beside != "first":
+        service.record_view(staff, case)
     log_audit_event(
         request,
         action="timetable_request.case_view",
         status="allow",
         details={"reference": case.reference, "student_id": case.student_id},
     )
+    if beside:
+        return request_page(request, case, staff=staff, language=language, beside=True)
     return request_page(
         request, case, staff=staff, language=language, notice=_notice(request, case)
     )

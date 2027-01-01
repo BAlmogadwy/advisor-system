@@ -3,8 +3,9 @@ links of the page of sums narrow it to.
 
 The switch and where it stands; the sections with who asks, who else wants them and what is
 free, as they were counted by hand for each reader; what the checks found about each student;
-what is told where a number is not known; the pages of a long list; the four numbers over an
-advisor's list; and the filters, which open the requests a number counted and nobody else's.
+what is told where a number is not known; the pages of a long list; what an advisor ticks to see
+only some of it, with the number each opens; and the filters, which open the requests a number
+counted and nobody else's.
 
 The sums themselves are tested in `test_timetable_request_demand`, the page that adds them up in
 `test_timetable_request_demand_pages`, and the list by student in
@@ -115,7 +116,7 @@ def people(cell: Part) -> list[tuple[int, str]]:
     checks found is read by `found_about`."""
     found = []
     for one in cell.all("li"):
-        told = [each for each in one.children if each not in one.all("span", class_="rqd-why")]
+        told = [each for each in one.children if each not in one.all("span", class_="rq-why")]
         words = Part("", {}, told).words
         name, number, rest = re.fullmatch(rf"({SECRET_NAME} \d+) (\d+) ?(.*)", words).groups()
         assert name.endswith(number)
@@ -130,15 +131,15 @@ def found_about(page: Page) -> dict[str, dict[int, list[str]]]:
     course = ""
     for row in page.table("ttrByCourse"):
         cells = [one for one in row.children if isinstance(one, Part)]
-        if row.attributes.get("class") == "rqd-grp":
-            course = cells[0].words.split()[1]
+        if row.attributes.get("class") == "table-group-row":
+            course = cells[0].words.split()[0]
             continue
         # Where courses share a heading, a row begins with its own.
         said = cells[0].words
         label = said.split()[0]
         key = label if re.match("[A-Z]+[0-9]{3}", label) else f"{course} {label}"
         for one in cells[1].all("li"):
-            told = [each.words for each in one.all("span", class_="rqd-why")]
+            told = [each.words for each in one.all("span", class_="rq-why")]
             number = int(re.search(r"\b449\d{4}\b", one.words)[0]) - NO
             if told:
                 found.setdefault(key, {})[number] = told
@@ -150,11 +151,13 @@ def groups(page: Page) -> dict[str, list[tuple]]:
     found: dict[str, list[tuple]] = {}
     for row in page.table("ttrByCourse"):
         cells = [one for one in row.children if isinstance(one, Part)]
-        if row.attributes.get("class") == "rqd-grp":
+        if row.attributes.get("class") == "table-group-row":
             found[cells[0].words] = rows = []
         else:
-            rest = [one.words for one in cells[2:]]
-            rows.append((cells[0].words, people(cells[1]), *rest))
+            # Requests under no course have the students alone.
+            place = cells.pop(0).words if len(cells) > 1 else ""
+            rest = [one.words for one in cells[1:]]
+            rows.append((place, people(cells[0]), *rest))
     return found
 
 
@@ -170,6 +173,37 @@ def rows_by_student(page: Page) -> dict[int, tuple[str, str]]:
         number = re.search(r"\d+(?= ·)", cells[0].words)[0]
         found[int(number) - NO] = (cells[3].words, cells[5].words)
     return found
+
+
+def why_empty(page: Page) -> str:
+    """What an empty list says, without the way back to the whole of it."""
+    found = page.part("ttrEmpty")
+    return found.all("p")[0].words if found else ""
+
+
+def ticks(page: Page) -> dict[str, tuple[str, str, bool]]:
+    """What can be ticked over the list, by its key: its words, how many requests it says it opens,
+    '' where it says none, and whether it is on."""
+    found = {}
+    for one in page.root.all("label"):
+        if "data-tick" in one.attributes:
+            (box,), name, *count = one.all("input"), *one.all("span")
+            number = count[0].words if count else ""
+            found[one.attributes["data-tick"]] = (name.words, number, "checked" in box.attributes)
+    return found
+
+
+def press(client: Client, page: Page, key: str = "", language: str = "en") -> Page:
+    """The list after a tick was put on or taken off: what the form sends, as a browser sends it."""
+    form = page.part("ttrFind")
+    boxes = [one.all("input")[0] for one in page.root.all("label") if "data-tick" in one.attributes]
+    assert all(one.attributes["form"] == form.attributes["id"] for one in boxes)
+    sent = {one.attributes["name"]: one.attributes["value"] for one in form.all("input")}
+    for box in boxes:
+        (label,) = [one for one in page.root.all("label") if box in one.children]
+        if ("checked" in box.attributes) != (label.attributes["data-tick"] == key):
+            sent[box.attributes["name"]] = box.attributes["value"]
+    return listed(client, language, **sent)
 
 
 # ── the switch ───────────────────────────────────────────────────
@@ -250,19 +284,19 @@ def test_the_list_of_an_advisor_as_somebody_counted_it(settings, sent, omar, rol
         omar = tr.client_of(tr.staff_user("omar.before", ROLE_ADVISOR, advisor_id="9001"))
     page = by_course(omar)
     assert groups(page) == {
-        "2 CS323 ALGORITHMS": [
+        "CS323 Algorithms 2": [
             (
                 "M1 Sun 08:00–08:50",
                 # In their final term first, then whoever has waited longest.
-                [(1, "Add Final term 5 days ago"), (2, "Add yesterday")],
+                [(1, "Add Final term 5 days ago"), (2, "Add Yesterday")],
                 # Student 8, of another department.
                 "1",
                 FULL,
             )
         ],
         # Whoever drops a course needs no seat: neither who wants one nor how many are free counts.
-        "1 CS211 CS211 IN THE PLAN": [
-            ("Drop the course", [(10, "Drop yesterday")], UNKNOWN, UNKNOWN)
+        "CS211 CS211 in the Plan 1": [
+            ("Drop the course", [(10, "Drop Yesterday")], UNKNOWN, UNKNOWN)
         ],
     }
     assert page.says("ttrTogether") == (
@@ -276,7 +310,7 @@ def test_the_list_of_an_advisor_as_somebody_counted_it(settings, sent, omar, rol
         "Other advisors' students",
         "Free seats",
     ]
-    assert page.says("ttrFoot").startswith("A request stands under each course it names.")
+    assert "A request stands under each course it names." in listed(omar, view="course").whole
     # Each name opens the request.
     references = dict(TimetableRequest.objects.values_list("student_id", "reference"))
     assert {one.words: one.attributes["href"] for one in page.part("ttrByCourse").all("a")} == {
@@ -287,9 +321,9 @@ def test_the_list_of_an_advisor_as_somebody_counted_it(settings, sent, omar, rol
 def test_the_list_of_another_advisor_holds_none_of_them(sent, advisors):
     page = by_course(tr.client_of(advisors.amina))
     assert groups(page) == {
-        "2 CS323 ALGORITHMS": [
+        "CS323 Algorithms 2": [
             # Student 9 wants it too. As many ask for each section, so F1 comes first.
-            ("F1 Sun 10:00–10:50", [(4, "Add today")], "1", FULL),
+            ("F1 Sun 10:00–10:50", [(4, "Add Today")], "1", FULL),
             ("M2 Mon 08:00–08:50", [(3, "from M1 3 days ago")], "0", "2"),
         ]
     }
@@ -300,22 +334,22 @@ def test_the_list_of_another_advisor_holds_none_of_them(sent, advisors):
 def test_the_list_of_a_head_is_that_of_the_department(sent):
     page = by_course(head(), tab="open")
     assert groups(page) == {
-        "4 CS323 ALGORITHMS": [
+        "CS323 Algorithms 4": [
             (
                 "M1 Sun 08:00–08:50",
-                [(1, "Add Final term 5 days ago"), (2, "Add yesterday")],
+                [(1, "Add Final term 5 days ago"), (2, "Add Yesterday")],
                 "1",
                 FULL,
             ),
-            ("F1 Sun 10:00–10:50", [(4, "Add today")], "1", FULL),
+            ("F1 Sun 10:00–10:50", [(4, "Add Today")], "1", FULL),
             ("M2 Mon 08:00–08:50", [(3, "from M1 3 days ago")], "0", "2"),
         ],
-        "2 CS211 CS211 IN THE PLAN": [
+        "CS211 CS211 in the Plan 2": [
             # Student 5 has been asked something: nobody waits for the head to register this one.
             ("M1 Tue 08:00–08:50", [(5, "Add Waiting for the student 2 days ago")], "0", UNKNOWN),
-            ("Drop the course", [(10, "Drop yesterday")], UNKNOWN, UNKNOWN),
+            ("Drop the course", [(10, "Drop Yesterday")], UNKNOWN, UNKNOWN),
         ],
-        "1 MATH101 MATH101 IN THE PLAN": [
+        "MATH101 MATH101 in the Plan 1": [
             ("M1 Thu 08:00–08:50", [(5, "Add Waiting for the student 2 days ago")], "0", "28")
         ],
     }
@@ -354,10 +388,10 @@ def test_whoever_needs_the_lab_alone_stands_apart_from_whoever_needs_both(adviso
     page = by_course(omar)
     # One course, one heading: three students, whatever each needs of it.
     assert groups(page) == {
-        "3 CS323 CS323 IN THE PLAN": [
+        "CS323 CS323 in the Plan 3": [
             (
                 "M1 + M21 Sun 08:00–08:50 · Mon 10:00–11:50",
-                [(2, "Add yesterday"), (1, "Add today")],
+                [(2, "Add Yesterday"), (1, "Add Today")],
                 # Student 4 wants the lecture too.
                 "1",
                 "3",
@@ -377,7 +411,7 @@ def test_a_change_from_a_section_that_is_not_on_file_says_no_section(advisors, o
     student(NO + 1, advisor="9001")
     send(NO + 1, move("CS323", "", "M1"))
     (rows,) = groups(by_course(omar)).values()
-    assert rows[0][1] == [(1, "Change section today")]
+    assert rows[0][1] == [(1, "Change section Today")]
 
 
 def test_what_is_free_is_said_only_where_it_is_known(advisors, omar):
@@ -417,20 +451,20 @@ def test_what_is_free_is_said_only_where_it_is_known(advisors, omar):
 def test_both_ways_of_looking_at_the_list_say_the_same_of_the_seats(sent, omar):
     page = listed(omar)
     assert rows_by_student(page) == {
-        1: ("Section M1 of CS323 is full", "New"),
-        2: ("Section M1 of CS323 is full", "New"),
+        1: ("1 seat short", "New Final term"),
+        2: ("1 seat short", "New"),
         10: ("All clear", "New"),
     }
-    assert page.figures["ready"][0] == "1"
+    assert ticks(page)["ready"][1] == "1"
     # A seat was given back: the two ask again for one that is there.
     TermSection.objects.filter(course_key="CS323", section="M1").update(registered_count=24)
     page = listed(omar)
     assert {check for check, _state in rows_by_student(page).values()} == {"All clear"}
-    assert page.figures["ready"][0] == "3"
-    assert groups(by_course(omar))["2 CS323 ALGORITHMS"][0][3] == "1"
+    assert ticks(page)["ready"][1] == "3"
+    assert groups(by_course(omar))["CS323 Algorithms 2"][0][3] == "1"
 
 
-def test_as_many_rows_are_clear_as_the_figure_over_them_says(advisors, omar):
+def test_as_many_rows_are_clear_as_the_number_over_them_says(advisors, omar):
     """Over requests of every kind, page by page."""
     random_college(11, 90, advisors=("9001",))
     Student.objects.update(section="M")
@@ -441,9 +475,9 @@ def test_as_many_rows_are_clear_as_the_figure_over_them_says(advisors, omar):
         for number in range(1, waiting // 20 + 2)
         for check, _state in rows_by_student(listed(omar, page=str(number))).values()
     ]
-    assert len(checked) == waiting == int(first.figures["waiting"][0])
-    assert checked.count("All clear") == int(first.figures["ready"][0]) > 0
-    assert sum("is full" in one for one in checked) > 3
+    assert len(checked) == waiting and first.says("ttrTab-action") == f"Waiting on you {waiting}"
+    assert checked.count("All clear") == int(ticks(first)["ready"][1]) > 0
+    assert sum("short" in one for one in checked) > 3
 
 
 @pytest.mark.parametrize("view", ["", "course"])
@@ -509,19 +543,19 @@ def test_the_course_that_most_ask_for_comes_first(advisors, omar):
     shown = groups(page)
     # Three, then two with somebody in their final term among them, then two.
     assert list(shown) == [
-        "3 CS303 CS303 IN THE PLAN",
-        "2 CS302 CS302 IN THE PLAN",
-        "2 CS301 CS301 IN THE PLAN",
-        "1 CS304 CS304 IN THE PLAN",
+        "CS303 CS303 in the Plan 3",
+        "CS302 CS302 in the Plan 2",
+        "CS301 CS301 in the Plan 2",
+        "CS304 CS304 in the Plan 1",
     ]
     of_first = [
         (row[0].split()[0], [n for n, _said in row[1]])
-        for row in shown["3 CS303 CS303 IN THE PLAN"]
+        for row in shown["CS303 CS303 in the Plan 3"]
     ]
     assert of_first == [("M2", [2, 1]), ("M1", [3])]
-    assert [n for n, _said in shown["2 CS302 CS302 IN THE PLAN"][0][1]] == [4, 3]
+    assert [n for n, _said in shown["CS302 CS302 in the Plan 2"][0][1]] == [4, 3]
     # M2 before M10, as people count.
-    assert [row[0].split()[0] for row in shown["2 CS301 CS301 IN THE PLAN"]] == ["M2", "M10"]
+    assert [row[0].split()[0] for row in shown["CS301 CS301 in the Plan 2"]] == ["M2", "M10"]
     assert "CS303 is in the requests of 3 students" in page.says("ttrTogether")
 
 
@@ -533,10 +567,10 @@ def test_a_request_whose_changes_are_all_marked_is_not_forgotten(advisors, omar)
     send(NO + 2, add("CS301", "M1", answer="NOT_POSSIBLE:FULL"), status="IN_REVIEW")
     page = by_course(omar)
     marked = page.part("ttrMarked")
-    assert marked.all("tr")[0].words == "1 Marked done, not finished yet"
+    assert marked.all("tr")[0].words == "Marked done, not finished yet 1"
     assert people(marked) == [(1, "4 days ago")]
     # What was marked not possible is still asked for, and says so.
-    assert groups(page)["1 CS301 CS301 IN THE PLAN"][0][1] == [(2, "Add Not possible today")]
+    assert groups(page)["CS301 CS301 in the Plan 1"][0][1] == [(2, "Add Not possible Today")]
     # The last page holds them, whatever else there is; and they are a list of their own too.
     TimetableRequest.objects.filter(student_id=NO + 2).delete()
     page = by_course(omar)
@@ -558,18 +592,18 @@ def test_a_request_the_student_sent_back_stands_first(advisors, omar):
     send(NO + 4, add("CS301", "M1", answer="DONE"), days=9, status="IN_REVIEW")
     page = by_course(omar)
     apart = page.part("ttrSentBack")
-    assert apart.all("tr")[0].words == "1 Sent back by the student"
-    assert people(apart) == [(1, "Sent back by the student 4 days ago")]
-    assert groups(page)["2 CS301 CS301 IN THE PLAN"][0][1] == [
-        (2, "Add Final term today"),
-        (3, "Add Not possible Sent back by the student yesterday"),
+    assert apart.all("tr")[0].words == "Sent back by the student 1"
+    assert people(apart) == [(1, "4 days ago")]
+    assert groups(page)["CS301 CS301 in the Plan 2"][0][1] == [
+        (2, "Add Final term Today"),
+        (3, "Add Not possible Sent back Yesterday"),
     ]
     assert people(page.part("ttrMarked")) == [(4, "9 days ago")]
     headings = [row.words for row in page.table("ttrByCourse") if "class" in row.attributes]
     assert headings == [
-        "1 Sent back by the student",
-        "2 CS301 CS301 IN THE PLAN",
-        "1 Marked done, not finished yet",
+        "Sent back by the student 1",
+        "CS301 CS301 in the Plan 2",
+        "Marked done, not finished yet 1",
     ]
     # Alone, too.
     TimetableRequest.objects.exclude(student_id=NO + 1).delete()
@@ -589,9 +623,9 @@ def test_a_student_who_wrote_since_is_told_in_both_ways_of_looking(sent, omar):
     assert len(told.findall(listed(omar).html)) == 1
     page = by_course(omar)
     assert len(told.findall(page.html)) == 1
-    assert groups(page)["2 CS323 ALGORITHMS"][0][1] == [
+    assert groups(page)["CS323 Algorithms 2"][0][1] == [
         (1, "Add The student wrote Final term 5 days ago"),
-        (2, "Add yesterday"),
+        (2, "Add Yesterday"),
     ]
 
 
@@ -606,14 +640,14 @@ def test_many_courses_with_one_student_each_share_a_heading(advisors, omar, alon
         send(NO + number, add(code, "M1"), add("CS309", "M1"))
     page = by_course(omar)
     headings = list(groups(page))
-    assert headings[0] == f"{alone} CS309 CS309 IN THE PLAN"
+    assert headings[0] == f"CS309 CS309 in the Plan {alone}"
     if alone == 3:
-        assert headings[1:] == [f"1 {code} {code} IN THE PLAN" for code in codes]
+        assert headings[1:] == [f"{code} {code} in the Plan 1" for code in codes]
     else:
         assert headings[1:] == ["4 courses with one student each"]
         rows = groups(page)["4 courses with one student each"]
         assert [row[0].split()[:5] for row in rows] == [
-            [code, code, "IN", "THE", "PLAN"] for code in codes
+            [code, code, "in", "the", "Plan"] for code in codes
         ]
 
 
@@ -653,7 +687,7 @@ def test_what_stands_in_the_way_is_told_under_the_name_where_it_belongs(advisors
         "CS285 M1": {3: ["No times on file, so a clash cannot be seen here: CS285"]},
         "CS325 M1": {4: ["Section M1 of CS325 is not open to this student's programme now"]},
     }
-    free = {title.split()[1]: rows[0][2] for title, rows in groups(page).items()}
+    free = {title.split()[0]: rows[0][2] for title, rows in groups(page).items()}
     assert [free[code] for code in ("CS323", "CS324", "CS325")] == [FULL, "No longer offered", "10"]
 
 
@@ -727,7 +761,7 @@ def test_a_full_section_that_the_row_does_not_name_is_told(advisors, omar):
     registered(NO + 1, lecture, old)
     send(NO + 1, move("CS211", "M1 + M21", "M1 + M22"))
     page = by_course(omar)
-    assert [row[-1] for row in groups(page)["1 CS211 CS211 IN THE PLAN"]] == ["Full"]
+    assert [row[-1] for row in groups(page)["CS211 CS211 in the Plan 1"]] == ["Full"]
     assert found_about(page) == {}
     StudentTermSection.objects.all().delete()
     cache.clear()
@@ -837,8 +871,10 @@ def test_an_empty_list_by_course_says_why(advisors, omar, language):
     for tab in ("action", "others"):
         page = by_course(omar, language, tab=tab)
         assert page.says("ttrEmpty") == t[f"empty_{tab}"]
-        assert page.part("ttrFoot") is None and not page.figures
-    assert by_course(omar, language, course="CS323").says("ttrEmpty") == t["empty_filtered"]
+        assert not ticks(page)["final"][1] and len(ticks(page)) == 1
+    page = by_course(omar, language, course="CS323")
+    assert why_empty(page) == t["empty_filtered"]
+    assert page.part("ttrEmpty").links == {t["filter_clear"]: "?tab=action&view=course"}
 
 
 # ── a long list ──────────────────────────────────────────────────
@@ -865,19 +901,19 @@ def test_a_section_is_never_cut_by_the_end_of_a_page(advisors, omar, monkeypatch
     pages = [by_course(omar, page=str(n)) for n in (1, 2, 3)]
     held = [
         [
-            (row[0].split()[0], sorted(n for n, _said in row[1]))
+            ((row[0].split() or [""])[0], sorted(n for n, _said in row[1]))
             for rows in groups(one).values()
             for row in rows
         ]
         for one in pages
     ]
     assert held == [
-        [("Every", [14]), ("M1", [1, 2, 3, 4, 5, 6])],
+        [("", [14]), ("M1", [1, 2, 3, 4, 5, 6])],
         [("M2", [7, 8]), ("M3", [9, 13])],
-        [("M1", [10, 11]), ("The", [12])],
+        [("M1", [10, 11]), ("", [12])],
     ]
     # Each page says how many ask for the course in all of them.
-    assert ["10 CS301 CS301 IN THE PLAN" in groups(one) for one in pages] == [True, True, False]
+    assert ["CS301 CS301 in the Plan 10" in groups(one) for one in pages] == [True, True, False]
     # Who sent it back stands once, at the beginning, and whose changes are all marked at the end.
     assert [one.part("ttrSentBack") is None for one in pages] == [False, True, True]
     assert [one.part("ttrMarked") is None for one in pages] == [True, True, False]
@@ -894,87 +930,75 @@ def test_a_section_is_never_cut_by_the_end_of_a_page(advisors, omar, monkeypatch
         assert by_course(omar, page=past).html == pages[2].html, past
 
 
-# ── the numbers over an advisor's list ───────────────────────────
+# ── what an advisor ticks over the list ──────────────────────────
 
 
-def test_the_numbers_over_the_list_of_an_advisor(sent, omar, advisors):
+def test_the_ticks_over_the_list_of_an_advisor(sent, omar, advisors):
     expected = {
-        # Students 1, 2 and 10; student 6 has an answer and student 7 took it back.
-        "waiting": ("3", "of 5 requests this term, 1 withdrawn"),
-        "final": ("1", "among those waiting"),
-        "long": ("1", "the oldest came 5 days ago"),
+        "final": ("Final term", "1", False),
+        "long": ("Late", "1", False),
         # Only to drop CS211: CS323 is full.
-        "ready": ("1", "nothing stands in the way"),
+        "ready": ("Ready to register", "1", False),
     }
-    for query in ({}, {"view": "course"}, {"tab": "others"}, {"tab": "all"}, {"final": "1"}):
-        assert listed(omar, **query).figures == expected, query
-    # Beside what somebody looks for they would only be other numbers.
-    for query in ({"q": "nobody"}, {"q": str(NO + 1), "final": "1"}, {"course": "CS323"}):
-        assert not listed(omar, **query).figures, query
-    amina = listed(tr.client_of(advisors.amina)).figures
-    assert amina["waiting"] == ("2", "of 2 requests this term")
-    assert amina["ready"] == ("1", "nothing stands in the way")
+    for query in ({}, {"view": "course"}):
+        page = listed(omar, **query)
+        # Students 1, 2 and 10; student 6 has an answer and student 7 took it back.
+        assert page.says("ttrTab-action") == "Waiting on you 3"
+        assert ticks(page) == expected, query
+    alone = {"final": ("Final term only", "", False)}
+    # Of what waits on others, or is over, nobody is told that it is late or ready. Beside what
+    # somebody looks for the numbers would only be other numbers.
+    for query in (
+        {"tab": "others"},
+        {"tab": "all"},
+        {"q": "nobody"},
+        {"course": "CS323"},
+    ):
+        assert ticks(listed(omar, **query)) == alone, query
+    amina = listed(tr.client_of(advisors.amina))
+    assert amina.says("ttrTab-action") == "Waiting on you 2"
+    assert ticks(amina)["ready"] == ("Ready to register", "1", False)
     # Whoever is in charge of programmes has them on the page that adds the requests up,
     # whatever waits on them.
     TimetableRequest.objects.filter(student_id=NO + 1).update(
         status="FORWARDED", forwarded_at=timezone.now()
     )
     page = listed(head())
-    assert page.says("ttrTab-action") == "Waiting on you 1" and not page.figures
-    assert not listed(vice_dean()).figures
-
-
-def pressed(page: Page, key: str) -> Part | None:
-    """The link of one of the numbers, None where it has none."""
-    (box,) = page.root.all("div", data_key=key)
-    links = box.all("a")
-    return links[0] if links else None
+    assert page.says("ttrTab-action") == "Waiting on you 1" and ticks(page) == alone
+    assert ticks(listed(vice_dean())) == alone
 
 
 @pytest.mark.parametrize("view", ["", "course"])
-def test_a_number_over_the_list_opens_the_requests_it_counts(sent, omar, view):
-    page = listed(omar, view=view, tab="others")
-    here = "?tab=action" + (f"&view={view}" if view else "")
-    links = {key: pressed(page, key) for key in page.figures}
-    assert {key: link and link.attributes["href"] for key, link in links.items()} == {
-        # This one is the tab itself.
-        "waiting": None,
-        "final": f"{here}&final=1",
-        "long": f"{here}&long=1",
-        "ready": f"{here}&way=CLEAR",
-    }
-    for key, whom, chip in (
-        ("final", {1}, []),
-        ("long", {1}, ["Waiting 3 working days or more"]),
-        ("ready", {10}, ["Ready to register"]),
-    ):
-        narrowed = listed(omar, url=LIST + links[key].attributes["href"])
-        assert references(narrowed) == whom
-        assert narrowed.figures == page.figures
-        # What a tick box says already is not said again beside it.
-        assert list(chips(narrowed)) == chip
-        # The one that was pressed is marked, and pressed again it shows all of them.
-        current = [
-            one
-            for one in links
-            if (pressed(narrowed, one) or Part("", {})).attributes.get("aria-current")
-        ]
-        assert current == [key]
-        assert pressed(narrowed, key).attributes["href"] == here
-        assert narrowed.root.links[T["filter_clear"]] == here
-    # Two at once are neither of them.
-    both = listed(omar, view=view, final="1", long="1")
-    assert references(both) == {1}
-    assert not [
-        one
-        for one in links
-        if pressed(both, one) and pressed(both, one).attributes.get("aria-current")
-    ]
-    # And a number of nobody opens nothing.
-    TimetableRequest.objects.filter(student_id=NO + 1).delete()
+def test_a_tick_opens_the_requests_it_counts(sent, omar, view):
     page = listed(omar, view=view)
-    assert page.figures["final"][0] == page.figures["long"][0] == "0"
-    assert [key for key in page.figures if pressed(page, key)] == ["ready"]
+    shown = names if view else references
+    whole = "?tab=action" + (f"&view={view}" if view else "")
+    for key, whom in (("final", {1}), ("long", {1}), ("ready", {10})):
+        narrowed = press(omar, page, key)
+        assert shown(narrowed) == whom and narrowed.says("ttrTab-action") == "Waiting on you 1"
+        # It is on, and says the same number as before; the others would open fewer now.
+        before, now = ticks(page), ticks(narrowed)
+        assert now[key] == (*before[key][:2], True)
+        assert {one for one, (_name, number, on) in now.items() if number or on} == {key}
+        # What a tick says already is not said again beside it.
+        assert not chips(narrowed)
+        # Taken off again, or all at once.
+        assert press(omar, narrowed, key).html == page.html
+        assert narrowed.root.links[T["filter_clear"]] == whole
+    both = press(omar, press(omar, page, "final"), "long")
+    assert shown(both) == {1} and not any(number for _name, number, _on in ticks(both).values())
+    # A search keeps the ticks, and a tick keeps the search.
+    searched = listed(omar, view=view, q=str(NO + 1))
+    found = press(omar, searched, "final")
+    assert shown(found) == {1} and found.part("ttrSearch").attributes["value"] == str(NO + 1)
+    assert ticks(found) == {"final": ("Final term only", "", True)}
+    # And of nobody there is nothing to tick.
+    TimetableRequest.objects.filter(student_id=NO + 1).delete()
+    left = ticks(listed(omar, view=view))
+    assert left == {
+        "final": ("Final term", "", False),
+        "ready": ("Ready to register", "1", False),
+    }
 
 
 @pytest.mark.parametrize("roles", [True, False], ids=["roles", "older-roles"])
@@ -993,32 +1017,36 @@ def test_each_number_over_a_list_is_that_of_the_list_it_opens(settings, advisors
         client = tr.client_of(user)
         page = listed(client)
         for key in ("final", "long", "ready"):
-            number = int(page.figures[key][0])
+            number = int(ticks(page)[key][1])
             assert number > 1, key
-            link = LIST + pressed(page, key).attributes["href"]
             shown: set[str] = set()
-            while link:
-                narrowed = listed(client, url=link)
+            narrowed = press(client, page, key)
+            assert narrowed.says("ttrTab-action") == f"Waiting on you {number}"
+            while narrowed:
                 shown |= set(re.findall(rf'href="{LIST}(TTR-[\d-]+)/"', narrowed.html))
                 more = narrowed.root.all("a", rel="next")
-                link = LIST + more[0].attributes["href"] if more else ""
-            assert narrowed.says("ttrTab-action") == f"Waiting on you {number}"
+                narrowed = listed(client, url=LIST + more[0].attributes["href"]) if more else None
             assert len(shown) == number, key
 
 
 def test_ready_does_not_promise_what_is_not_known(sent, omar):
+    assert listed(omar).part("ttrReadyAbout") is None
     TermSection.objects.update(available_capacity=None, registered_count=None)
-    figures = listed(omar).figures
-    assert figures["ready"] == ("3", "not all free seats are known")
+    page = listed(omar)
+    assert ticks(page)["ready"][1] == "3"
+    assert page.says("ttrReadyAbout") == (
+        "Nothing stands in the way, but not all free seats are known."
+    )
 
 
 def test_the_numbers_count_an_advisors_requests_for_another_term_too(sent, omar):
     student(NO + 20, advisor="9001")
     section("CS323", "M9", term=RUNNING)
     send(NO + 20, add("CS323", "M9"), term=RUNNING, days=30)
-    figures = listed(omar).figures
-    assert figures["waiting"] == ("4", "1 of them for another term")
-    assert figures["long"] == ("2", "the oldest came 30 days ago")
+    page = listed(omar)
+    assert page.says("ttrTab-action") == "Waiting on you 4"
+    assert ticks(page)["long"] == ("Late", "2", False)
+    assert references(press(omar, page, "long")) == {1, 20}
 
 
 def test_with_nothing_waiting_there_are_no_numbers(sent, advisors, omar, monkeypatch):
@@ -1030,7 +1058,8 @@ def test_with_nothing_waiting_there_are_no_numbers(sent, advisors, omar, monkeyp
         demand, "read", lambda now=None, **more: times.append(now) or read(now, **more)
     )
     page = listed(omar)
-    assert not page.figures and page.says("ttrEmpty") == T["empty_action"]
+    assert ticks(page) == {"final": ("Final term only", "", False)}
+    assert page.says("ttrEmpty") == T["empty_action"]
     # Nor is anything added up for them.
     assert times == []
     assert names(by_course(omar, tab="others")) == {1, 2, 10}
@@ -1141,7 +1170,7 @@ def test_a_list_narrowed_to_a_course_shows_that_course_alone(sent):
     client = head()
     page = by_course(client, tab="open", course="CS211")
     # Student 5 asks for MATH101 too. Student 10 only drops CS211, and is not asking for it.
-    assert list(groups(page)) == ["1 CS211 CS211 IN THE PLAN"]
+    assert list(groups(page)) == ["CS211 CS211 in the Plan 1"]
     assert names(page) == {5} and "MATH101" not in page.html
     assert page.part("ttrTogether") is None
     assert chips(page) == {"Asks for CS211": "?tab=open&view=course"}
@@ -1199,7 +1228,7 @@ def test_what_an_address_names_tells_nobody_who_advises_whom(sent, advisors):
     # Nor another department's students.
     for query in ({"department": "IS"}, {"department": "ZZZ"}, {"course": "IS301"}):
         page = listed(client, tab="open", **query)
-        assert references(page) == set() and page.says("ttrEmpty") == T["empty_filtered"], query
+        assert references(page) == set() and why_empty(page) == T["empty_filtered"], query
 
 
 @pytest.mark.parametrize(
@@ -1214,7 +1243,7 @@ def test_odd_words_in_an_address_break_nothing(sent, typed):
                 assert "<b>&" not in page.html
                 asked = typed.replace("\x00", "").strip(": ")
                 if asked not in ("", "CS323"):
-                    assert page.says("ttrEmpty") == T["empty_filtered"], (name, view)
+                    assert why_empty(page) == T["empty_filtered"], (name, view)
 
 
 def test_a_head_who_also_advises_reads_the_sums_without_those_students(sent):
@@ -1291,7 +1320,7 @@ def test_who_finds_no_seat_is_not_read_for_a_list_of_requests(sent, omar, monkey
     """It is not told there, and an advisor opens the list more often than any other page."""
     times: list[int] = []
     monkeypatch.setattr(demand.course_need_sums, "read", lambda *_args: times.append(1) or ())
-    assert listed(omar).figures
+    assert ticks(listed(omar))["ready"][1]
     for client in (omar, head()):
         by_course(client, tab="open")
         listed(client, tab="open", way="SECTION_FULL")
@@ -1334,7 +1363,7 @@ def test_in_arabic_the_whole_list_is_arabic(sent, omar, monkeypatch):
     ):
         page = listed(client, "ar", **query)
         left = re.sub(r"\b(?:CS|IS|MATH)\d{3}\b|\b[MF]\d+\b|\bCS2?\b", "", page.root.words)
-        left = left.replace("IN THE PLAN", "")
+        left = left.replace("in the Plan", "")
         assert not re.search("[A-Za-z]{2}", left), re.findall("[A-Za-z]{2,}", left)
     # A list that is not checked to its end says so.
     monkeypatch.setattr(demand, "MOST_CHECKED", 1)
