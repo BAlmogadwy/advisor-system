@@ -1,32 +1,20 @@
-"""Days as people read them, on a page and on a letter.
+"""Days as a letter prints them, and as the pages of the services say them.
 
-Django's Arabic formats add marks and other digits, and a day written 2027-01-17 is hard to say.
-So a day is its number, the month's name and the year: 17 January 2027, 17 يناير 2027.
+A day is its number, the month's name and the year: 17 January 2027, 17 يناير 2027. A page says it
+without the year while it is this one (``core.services.days_said``).
 """
 
 from __future__ import annotations
 
 from datetime import date, datetime
 
-from django.utils import timezone
 from django.utils.html import format_html
 from django.utils.safestring import SafeString
 from hijridate import Gregorian
 
-MONTHS: tuple[tuple[str, str], ...] = (
-    ("January", "يناير"),
-    ("February", "فبراير"),
-    ("March", "مارس"),
-    ("April", "أبريل"),
-    ("May", "مايو"),
-    ("June", "يونيو"),
-    ("July", "يوليو"),
-    ("August", "أغسطس"),
-    ("September", "سبتمبر"),
-    ("October", "أكتوبر"),
-    ("November", "نوفمبر"),
-    ("December", "ديسمبر"),
-)
+from core.services.days_said import MONTHS, as_day
+from core.services.days_said import day as day_said
+
 HIJRI_MONTHS: tuple[str, ...] = (
     "محرم",
     "صفر",
@@ -43,13 +31,6 @@ HIJRI_MONTHS: tuple[str, ...] = (
 )
 
 
-def as_day(value: date | datetime) -> date:
-    """The day of a moment, in the site's own time zone."""
-    if isinstance(value, datetime):
-        return timezone.localdate(value)
-    return value
-
-
 def plain(value: date | datetime | None, language: str) -> str:
     """17 January 2027."""
     if value is None:
@@ -58,14 +39,15 @@ def plain(value: date | datetime | None, language: str) -> str:
     return f"{day.day} {MONTHS[day.month - 1][language == 'ar']} {day.year}"
 
 
-def told(value: date | datetime | None, language: str) -> SafeString:
-    """The same for a page: kept on one line, with the day for a machine to read."""
+def told(value: date | datetime | None, language: str, *, whole: bool = False) -> SafeString:
+    """A day for a page: kept on one line, with the day for a machine to read. ``whole``: with its
+    year always, where it is compared with the paper."""
     if value is None:
         return SafeString("")
     return format_html(
         '<time class="ext-day" datetime="{}">{}</time>',
         as_day(value).isoformat(),
-        plain(value, language),
+        plain(value, language) if whole else day_said(value, language),
     )
 
 

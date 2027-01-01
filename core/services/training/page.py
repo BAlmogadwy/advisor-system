@@ -38,16 +38,16 @@ S = ServiceRequest.Status
 Asks = ServiceRequest.Asks
 Event = ServiceRequestEvent.Kind
 
-#: How a state is coloured.
+#: How a state is coloured: the tones of ``.pill-status``.
 _TONES: Mapping[str, str] = {
-    "COMMITTEE": "wait",
-    "HEAD": "wait",
-    "SENT_BACK": "act",
+    "COMMITTEE": "info",
+    "HEAD": "info",
+    "SENT_BACK": "warning",
     "READY": "ok",
-    "REFUSED": "no",
-    "CANCELLED": "off",
-    "WITHDRAWN": "no",
-    "OVER": "off",
+    "REFUSED": "critical",
+    "CANCELLED": "",
+    "WITHDRAWN": "critical",
+    "OVER": "",
 }
 #: States that need nothing more from anybody: they fold away once they were read.
 _PAST = frozenset({"REFUSED", "CANCELLED", "WITHDRAWN", "OVER"})
@@ -310,10 +310,6 @@ def home_entry(student_id: int, language: str) -> dict[str, Any] | None:
     }
 
 
-#: The colours of the states in the list of all a student asked for.
-_ROW_TONES: Mapping[str, str] = {"act": "warning", "ok": "ok", "no": "critical"}
-
-
 def _unread(case: ServiceRequest) -> bool:
     return case.told_at is not None and (case.seen_at is None or case.seen_at < case.told_at)
 
@@ -331,7 +327,8 @@ def asked_rows(student_id: int, language: str) -> list[dict[str, Any]]:
                 "url": reverse("student_training"),
                 "title": mixed(case.subject),
                 "state": str(state["text"]),
-                "tone": _ROW_TONES.get(state["tone"], ""),
+                # That it waits for the department is no news among all that a student asked for.
+                "tone": "" if state["tone"] == "info" else str(state["tone"]),
                 "sent": case.created_at,
                 "unread": _unread(case),
             }

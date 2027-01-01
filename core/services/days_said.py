@@ -10,8 +10,20 @@ from datetime import date, datetime
 
 from django.utils import timezone
 
-from core.services.extensions.dates import MONTHS, as_day
-
+MONTHS: tuple[tuple[str, str], ...] = (
+    ("January", "يناير"),
+    ("February", "فبراير"),
+    ("March", "مارس"),
+    ("April", "أبريل"),
+    ("May", "مايو"),
+    ("June", "يونيو"),
+    ("July", "يوليو"),
+    ("August", "أغسطس"),
+    ("September", "سبتمبر"),
+    ("October", "أكتوبر"),
+    ("November", "نوفمبر"),
+    ("December", "ديسمبر"),
+)
 #: Monday first, as Python counts them.
 _WEEKDAYS = (
     ("Monday", "الاثنين"),
@@ -22,6 +34,13 @@ _WEEKDAYS = (
     ("Saturday", "السبت"),
     ("Sunday", "الأحد"),
 )
+
+
+def as_day(value: date | datetime) -> date:
+    """The day of a moment, in the site's own time zone."""
+    if isinstance(value, datetime):
+        return timezone.localdate(value)
+    return value
 
 
 def day(value: date | datetime | None, language: str) -> str:
@@ -45,4 +64,4 @@ def moment(value: datetime | None, language: str) -> str:
     return f"{day(value, language)} {timezone.localtime(value):%H:%M}"
 
 
-__all__ = ["as_day", "day", "moment", "weekday"]
+__all__ = ["MONTHS", "as_day", "day", "moment", "weekday"]

@@ -8,7 +8,7 @@
     <span class="avatar" aria-hidden="true">{% if message.from_student %}{{ student_name|letter }}{% else %}{{ message.author|letter }}{% endif %}</span>
     <p class="talk-by" id="ttfsMessage-{{ message.id }}"><b dir="auto"{% if message.username %} title="{{ message.username }}"{% endif %}>{{ message.author }}</b>{% if message.internal %}<span>{{ t.thread_internal }}</span>{% elif message.shown_as %}<span>{{ message.shown_as }}</span>{% endif %}{{ message.sent|said_moment }}</p>
     <div class="talk-words" dir="auto">{{ message.body|linebreaksbr }}</div>
-    {% if message.redacted %}<p class="fbk-quiet">{{ t.message_redacted }}</p>{% endif %}
+    {% if message.redacted %}<p class="quiet">{{ t.message_redacted }}</p>{% endif %}
     {% if offered.redact and message.body and not brief %}<a class="fbk-cut" href="{% url 'staff_timetable_feedback_redact' case.reference %}?message={{ message.id }}" aria-describedby="ttfsMessage-{{ message.id }}">{{ t.redact_link }}</a>{% endif %}
   </li>
   {% endfor %}

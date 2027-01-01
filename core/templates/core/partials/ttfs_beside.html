@@ -5,7 +5,7 @@
 <div class="beside-part" id="ttfsBeside" data-beside-part>
   <div class="side-sec">
     <h2 class="beside-name">{% if student.missing %}{{ t.student_unavailable }}{% else %}<span dir="auto">{{ student.name|person_name }}</span>{% endif %}</h2>
-    <p class="fbk-line-of"><bdi dir="ltr">{{ student.id }}</bdi>{% if student.programme %}<bdi dir="ltr">{{ student.programme }}</bdi>{% endif %}<span>{{ case.sent_ago }}</span><a href="{% url 'staff_timetable_feedback_case' case.reference %}">{{ t.open_case }}</a></p>
+    <p class="line-of"><bdi dir="ltr">{{ student.id }}</bdi>{% if student.programme %}<bdi dir="ltr">{{ student.programme }}</bdi>{% endif %}<span>{{ case.sent_ago }}</span><a href="{% url 'staff_timetable_feedback_case' case.reference %}">{{ t.open_case }}</a></p>
   </div>
   <section class="side-sec" aria-labelledby="ttfsPointsTitle">
     <h3 class="visually-hidden" id="ttfsPointsTitle">{{ t.points_title }}</h3>

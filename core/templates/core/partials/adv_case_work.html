@@ -13,11 +13,11 @@
   <div class="ai-words" dir="auto" data-ai-answer>{{ evidence.assistant_answer|default:"–" }}</div>
   {% if citations %}<ul class="ai-sources" role="list" aria-label="{% if LANGUAGE_CODE == 'ar' %}المصادر المعروضة مع تلك الإجابة{% else %}Sources shown with that answer{% endif %}">
     {% for c in citations %}<li>{% icon "file" 14 %}<span><bdi>{{ c.document_title }}</bdi>{% if c.edition %}{% if LANGUAGE_CODE == 'ar' %}، <span>الإصدار <bdi>{{ c.edition }}</bdi></span>{% else %}, <span>edition <bdi>{{ c.edition }}</bdi></span>{% endif %}{% endif %}{% if c.page %}{% if LANGUAGE_CODE == 'ar' %}، <span>الصفحة <bdi>{{ c.page }}</bdi></span>{% else %}, <span>page <bdi>{{ c.page }}</bdi></span>{% endif %}{% endif %}{% if c.policy_id %} <bdi dir="ltr" class="ai-code">{{ c.policy_id }}</bdi>{% endif %}</span></li>{% endfor %}
-  </ul>{% else %}<p class="fbk-quiet">{% if LANGUAGE_CODE == 'ar' %}لم يُستشهد بأي مصدر.{% else %}No sources were cited.{% endif %}</p>{% endif %}
+  </ul>{% else %}<p class="quiet">{% if LANGUAGE_CODE == 'ar' %}لم يُستشهد بأي مصدر.{% else %}No sources were cited.{% endif %}</p>{% endif %}
 </section>
 <section class="side-sec" aria-labelledby="aiWhy">
   <h{{ level }} class="visually-hidden" id="aiWhy">{% if LANGUAGE_CODE == 'ar' %}سبب الإحالة{% else %}Why it was escalated{% endif %}</h{{ level }}>
-  <dl class="fbk-facts">
+  <dl class="facts">
     <div><dt>{% if LANGUAGE_CODE == 'ar' %}سبب إحالتها إلى شخص مختص{% else %}Sent to a person because{% endif %}</dt><dd>{{ reason_label }}</dd></div>
     {% if disposition_label %}<div><dt>{% if LANGUAGE_CODE == 'ar' %}الإجابة نفسها{% else %}The answer itself{% endif %}</dt><dd>{{ disposition_label }}</dd></div>{% endif %}
     {% if limits %}<div><dt>{% if LANGUAGE_CODE == 'ar' %}ما قيّد الإجابة{% else %}What limited it{% endif %}</dt><dd>{% for limit in limits %}<span>{{ limit }}</span>{% endfor %}</dd></div>{% endif %}

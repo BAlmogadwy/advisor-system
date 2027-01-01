@@ -178,7 +178,7 @@ def test_select_all_sits_above_the_list_and_waits_for_the_page_script(world, adv
     html = _html(_as(advisor).get(QUEUE, {"tab": "all"}))
     tools = html.split('id="ttfsQueueTools"')[1].split("</label>")[0]
     assert tools.startswith(" hidden>")
-    assert '<input type="checkbox" id="ttfsSelectAll" autocomplete="off">' in tools
+    assert '<input type="checkbox" id="ttfsSelectAll" data-pick-all autocomplete="off">' in tools
     assert f"<span>{escape(scopy.strings('en')['select_all'])}</span>" in tools
     # The only thing to reach in the heading row, which keeps it where the list is blocks.
     assert html.split('<thead role="rowgroup">')[1].split("</thead>")[0].count("<input") == 1
