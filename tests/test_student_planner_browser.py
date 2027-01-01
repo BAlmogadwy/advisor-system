@@ -660,6 +660,23 @@ class StudentPlannerBrowserTests(StaticLiveServerTestCase):
             wrong += self._out_of_sight(page, f"{language}: two courses added")
         self.assertEqual(wrong, [], "\n".join(["", *wrong]))
 
+    def test_the_bar_stands_at_the_foot_of_a_page_shorter_than_the_window(self) -> None:
+        """At the thumb, over the five places of a phone, however few the courses are."""
+        sp.add_student(4777009)
+        self._as(4777009)
+        page = self._open()
+        for width, height in ((390, 1200), (820, 1180)):
+            self._at(page, width, height)
+            with self.subTest(width=width):
+                lists = page.locator("#stpCourses").bounding_box()
+                bar, tabs = page.locator("#stpGo").bounding_box(), page.locator("#tabBar")
+                foot = tabs.bounding_box()["y"] if tabs.is_visible() else height
+                self.assertEqual(tabs.is_visible(), width < 769)
+                self.assertAlmostEqual(bar["y"] + bar["height"], foot, delta=1)
+                self.assertLess(
+                    lists["y"] + lists["height"], bar["y"] - 40, "the page is not short"
+                )
+
     def _more_courses(self) -> None:
         """Eight more that can be added, as an ordinary student has them."""
         for n in range(8):

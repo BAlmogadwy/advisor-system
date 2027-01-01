@@ -291,7 +291,13 @@ body:has(#stpRoot) .back-to-top { display: none; }
 .stp-unsent > p > svg { flex: none; color: var(--sev-warning); }
 .stp-dlg[data-face="unsent"] :is(#stpSendBody, .stp-foot-note, #stpSendGo, #stpSendCancel) { display: none; }
 
-/* ── a tablet, and who reads larger letters: the parts follow one another down the page ── */
+/* ── a tablet, and who reads larger letters: the parts follow one another down the page ──
+   Where they end before the window does, the bar stands at its foot all the same. */
+@media screen {
+  .content-wrap:has(> #stpRoot) { display: flex; flex-direction: column; min-block-size: 100%; }
+  #stpRoot { flex: 1 0 auto; display: flex; flex-direction: column; }
+  #stpRoot > .stp-bar { margin-block-start: auto; }
+}
 .stp-top { padding: 10px var(--page-pad); border-block-end: 1px solid var(--line); }
 .stp-ways2 { display: flex; flex-wrap: wrap; gap: 6px; }
 .stp-way2 { border: 1px solid var(--line-strong); border-radius: var(--radius-sm); }
