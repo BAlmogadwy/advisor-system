@@ -320,6 +320,22 @@ def test_everybody_is_told_whether_they_may_name_the_teachers(roles, staff, name
     assert _course(found["teachers"], "AI331")["given"] == {str(staff["A"]): 2}
 
 
+@pytest.mark.parametrize("name", ["head", "timetable_committee", "vice_dean", "general_advisor"])
+def test_other_teachers_are_counted_only_for_who_may_save_them(roles, staff, name) -> None:
+    """With the numbers come their weekly limits. The page "Instructors" shows somebody's limit
+    to who may see one of their courses, so after a save these two would see it as well."""
+    a, b, _c = staff.values()
+    Instructor.objects.filter(pk__in=(a, b)).update(max_weekly_hours=7)
+    name_teachers("AI", "AI331", "M", [a])
+    asks = person("one", role(name, department("AIDS", "M")))
+    assert _hours(_ask(asks).json()["teachers"]) == {a: (4, 7)}
+    other = _ask(asks, teachers=[edited_list("AI", "AI471", ids(b))])
+    if name in ("head", "timetable_committee"):
+        assert _hours(other.json()["teachers"]) == {a: (4, 7), b: (6, 7)}
+    else:
+        assert (other.status_code, other.json()["code"]) == (403, "ROLE_REQUIRED")
+
+
 def test_who_may_name_them_for_one_of_the_programmes_only_is_told_no(roles) -> None:
     """A name is saved for each programme on its own, and the page saves for all of them."""
     both = person(
@@ -368,3 +384,5 @@ def test_with_the_roles_switched_off_a_head_has_the_teachers_of_their_own_progra
     assert found["may"]["teachers"] is theirs
     assert (found["teachers"] is not None) is theirs
     assert ("Dr A" in answer.content.decode()) is theirs
+    other = _ask(head, teachers=[edited_list("AI", "AI331", ids(staff["B"]))])
+    assert other.status_code == (200 if theirs else 403)

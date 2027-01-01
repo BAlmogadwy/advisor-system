@@ -1159,6 +1159,7 @@ def test_the_known_callers_of_highs_always_ask_for_one_thread():
             if re.search("highs", source, re.IGNORECASE):
                 callers[path.relative_to(ROOT).as_posix()] = source
     assert set(callers) == {
+        "core/services/teacher_cover.py",
         "core/services/timetable_exact_moves.py",
         "core/services/timetable_exact_seating.py",
         "core/services/timetable_regular_first.py",

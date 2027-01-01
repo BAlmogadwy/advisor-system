@@ -105,7 +105,8 @@ def term_setup_state_view(request: HttpRequest) -> JsonResponse:
     ``{"year", "semester", "section", "program": "IS,IS2"}``, and while somebody is choosing,
     what is not saved yet, as the save takes it: ``lists``, by programme the electives of that
     side, and ``teachers``, lists of who teaches a course. They are counted in the place of the
-    saved ones, and not saved.
+    saved ones, and not saved. Other teachers are counted only for who may save them: with the
+    numbers come the weekly limits of all these people.
     """
     body = body_of(request)
     access = _access(request)
@@ -120,8 +121,11 @@ def term_setup_state_view(request: HttpRequest) -> JsonResponse:
         if not isinstance(lists, dict):
             raise term_setup.SetupError("BAD_LISTS", "lists must be an object.")
         teachers = teacher_lists_of(body.get("teachers") or [])
-        found = term_setup.numbers(setup, lists)
         sees_teachers, names_teachers = _teachers(request, access, setup)
+        if teachers and not names_teachers:
+            refusal = {"code": "ROLE_REQUIRED", "error": "Your roles do not include this."}
+            return JsonResponse({"ok": False, **refusal}, status=403)
+        found = term_setup.numbers(setup, lists)
         found["teachers"] = (
             term_setup.teachers(setup, found["sections"], teachers) if sees_teachers else None
         )

@@ -10,17 +10,24 @@ teacher, never fewer.
 
 from __future__ import annotations
 
+from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-
-from ortools.sat.python import cp_model
+from datetime import timedelta
+from math import inf
+from typing import Any, NamedTuple
 
 from core.services.section_teacher_assignment import weekly_ceiling
 
-#: What one solve may take, in the solver's own measure, so that the same names always get the
-#: same answer. Who stays without a teacher is settled in a hundredth of it; only the fairest
-#: shares of a very full plan are cut short, after about a quarter of a second.
-_WORK = 0.1
+#: Up to so many names in a group, the shares are proved to be the best. Beyond it the two goals
+#: that are only for the reader may miss it by one part in 500: the page asks again after every
+#: name, and the whole proof would take seconds.
+_PROVED = 60
+_NEARLY = 1 / 500
+#: What one goal may take. Counted in branches, the same names always get the same answer. The
+#: clock only ends what nobody writes, such as 80 names for each of 70 courses.
+_BRANCHES = 50
+_LONGEST = timedelta(seconds=3)
 
 
 @dataclass(frozen=True)
@@ -72,75 +79,146 @@ def _groups(courses: Sequence[Taught]) -> list[list[int]]:
 
 
 def _solve(courses: list[Taught], weekly_hours: Mapping[int, int]) -> list[dict[int, int]]:
-    model = cp_model.CpModel()
+    """The shares of courses that have teachers in common: a first answer, made better goal by
+    goal. Each goal keeps what the ones before it reached, and when one finds nothing, what there
+    is counts. So there is an answer whatever the names."""
+    shares = _in_turn(courses, weekly_hours)
+    if len(courses) == 1:
+        return shares
+    from ortools.math_opt.python import mathopt  # type: ignore[import-untyped]
+
+    model, given, goals = _goals(courses, weekly_hours)
+    for goal in goals:
+        params = mathopt.SolveParameters(
+            time_limit=_LONGEST,
+            node_limit=_BRANCHES,
+            absolute_gap_tolerance=goal.apart,
+            relative_gap_tolerance=goal.nearly,
+        )
+        # One thread, as for every caller of HiGHS, which takes it through its own options.
+        params.highs.int_options["threads"] = 1
+        start = {
+            number: float(share[teacher])
+            for numbers, share in zip(given, shares, strict=True)
+            for teacher, number in numbers.items()
+        }
+        model.minimize(goal.low)
+        found = mathopt.solve(
+            model,
+            mathopt.SolverType.HIGHS,
+            params=params,
+            model_params=mathopt.ModelSolveParameters(
+                solution_hints=[mathopt.SolutionHint(variable_values=start)]
+            ),
+        )
+        if not found.has_primal_feasible_solution():
+            break
+        values = found.variable_values()
+        shares = [
+            {teacher: round(values[number]) for teacher, number in numbers.items()}
+            for numbers in given
+        ]
+        # Whole numbers all, but for the last one, which nothing comes after.
+        model.add_linear_constraint(goal.low <= round(found.objective_value()))
+    return shares
+
+
+def _in_turn(courses: list[Taught], weekly_hours: Mapping[int, int]) -> list[dict[int, int]]:
+    """A first answer: each section goes to who has the fewest hours by then, our own courses
+    first. For one course alone there is no better one."""
+    classes: Counter[int] = Counter()
+    hours: Counter[int] = Counter()
+    shares = [dict.fromkeys(course.most, 0) for course in courses]
+    for course, share in sorted(zip(courses, shares, strict=True), key=lambda one: not one[0].ours):
+        for _section in range(course.sections):
+            free = [
+                teacher
+                for teacher, most in course.most.items()
+                if share[teacher] < most
+                and classes[teacher] + course.classes <= weekly_ceiling()
+                and hours[teacher] + course.hours <= weekly_hours.get(teacher, inf)
+            ]
+            if not free:
+                break
+            one = min(free, key=lambda teacher: hours[teacher])
+            share[one] += 1
+            classes[one] += course.classes
+            hours[one] += course.hours
+    return shares
+
+
+class _Goal(NamedTuple):
+    """What is brought as ``low`` as it goes, until that is proved to less than ``apart``, or to
+    a part of it (``nearly``)."""
+
+    low: Any
+    apart: float = 0.5
+    nearly: float = 0.0
+
+
+def _goals(courses: list[Taught], weekly_hours: Mapping[int, int]) -> tuple[Any, list, list[_Goal]]:
+    """The model, its numbers (by course, how many sections each teacher gets), and what is
+    wanted of them, the most important first."""
+    from ortools.math_opt.python import mathopt
+
+    # Only the shares must be whole numbers: what is counted from them is whole by itself.
+    model = mathopt.Model()
     given = [
         {
-            teacher: model.new_int_var(0, min(most, course.sections), "")
+            teacher: model.add_integer_variable(lb=0, ub=min(most, course.sections))
             for teacher, most in course.most.items()
         }
         for course in courses
     ]
-    without = [model.new_int_var(0, course.sections, "") for course in courses]
-    for course, share, left in zip(courses, given, without, strict=True):
-        model.add(sum(share.values()) + left == course.sections)
+    without = [model.add_variable(lb=0, ub=course.sections) for course in courses]
+    teaches: defaultdict[int, list[tuple[Taught, Any]]] = defaultdict(list)
+    for course, numbers, left in zip(courses, given, without, strict=True):
+        model.add_linear_constraint(mathopt.fast_sum(numbers.values()) + left == course.sections)
+        for teacher, number in numbers.items():
+            teaches[teacher].append((course, number))
+
+    def squared(number: Any, most: int) -> Any:
+        """The square of a number that is kept low: 1, then 3 more, then 5 more, up to ``most``."""
+        steps = [model.add_variable(lb=0, ub=1) for _ in range(most)]
+        model.add_linear_constraint(mathopt.fast_sum(steps) == number)
+        return mathopt.fast_sum((2 * place + 1) * step for place, step in enumerate(steps))
 
     uneven = []
-    for teacher in sorted({teacher for share in given for teacher in share}):
-        taught = [
-            (course, share[teacher])
-            for course, share in zip(courses, given, strict=True)
-            if teacher in share
-        ]
-        model.add(sum(course.classes * number for course, number in taught) <= weekly_ceiling())
-        most = sum(course.hours * course.sections for course, _number in taught)
-        most = min(most, weekly_hours.get(teacher, most))
-        hours = model.new_int_var(0, most, "")
-        model.add(hours == sum(course.hours * number for course, number in taught))
-        uneven.append(_squared(model, hours, most))
-
-    # Each stage keeps what the ones before it reached.
+    for teacher, taught in teaches.items():
+        classes = mathopt.fast_sum(course.classes * number for course, number in taught)
+        model.add_linear_constraint(classes <= weekly_ceiling())
+        hours = mathopt.fast_sum(course.hours * number for course, number in taught)
+        # No more than the limit, the sections there are, or what so many classes can come to.
+        most = min(
+            weekly_hours.get(teacher, inf),
+            sum(course.hours * course.sections for course, _number in taught),
+            max(weekly_ceiling() * course.hours // course.classes for course, _number in taught),
+        )
+        uneven.append(squared(hours, int(most)))
+    nothing = []
+    for numbers in given:
+        for number in numbers.values():
+            nothing.append(model.add_variable(lb=0, ub=1))
+            model.add_linear_constraint(number + nothing[-1] >= 1)
     others = sum(course.sections for course in courses if not course.ours)
-    fewest = sum(
+    fewest = [
         (others + 1 if course.ours else 1) * left
         for course, left in zip(courses, without, strict=True)
+    ]
+    spread = [squared(left, course.sections) for course, left in zip(courses, without, strict=True)]
+    # The order of the names settles what is still open: all of it together weighs less than one.
+    weight = 1 / (1 + sum(course.sections * len(course.most) for course in courses))
+    late = [weight * place * one for numbers in given for place, one in enumerate(numbers.values())]
+
+    proved = len(nothing) <= _PROVED
+    nearly = 0.0 if proved else _NEARLY
+    return (
+        model,
+        given,
+        [
+            _Goal(mathopt.fast_sum(fewest)),
+            _Goal(mathopt.fast_sum(spread)),
+            _Goal(mathopt.fast_sum(nothing), nearly=nearly),
+            _Goal(mathopt.fast_sum([*uneven, *late]), weight / 2 if proved else 0.5, nearly),
+        ],
     )
-    spread = sum(
-        _squared(model, left, course.sections)
-        for course, left in zip(courses, without, strict=True)
-    )
-    nothing, late = [], []
-    for share in given:
-        for place, number in enumerate(share.values()):
-            nothing.append(model.new_bool_var(""))
-            model.add(number >= 1 - nothing[-1])
-            late.append(place * number)
-    # Somebody without a section weighs more than any unevenness, and that more than the order
-    # of the names, which settles what is still open.
-    order = 1 + sum(course.sections * len(course.most) for course in courses)
-    evenness = 1 + sum(course.hours * course.sections for course in courses) ** 2
-    fair: list[cp_model.LinearExprT] = [order * evenness * one for one in nothing]
-    fair += [order * one for one in uneven]
-    fair += late
-
-    solver = cp_model.CpSolver()
-    solver.parameters.num_workers = 1
-    solver.parameters.random_seed = 42
-    solver.parameters.max_deterministic_time = _WORK
-    numbers = [*without, *(number for share in given for number in share.values())]
-    for stage in (fewest, spread, sum(fair)):
-        model.minimize(stage)
-        status = solver.solve(model)
-        if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
-            raise RuntimeError(f"no shares were found: {solver.status_name(status)}")
-        model.clear_hints()
-        for number in numbers:
-            model.add_hint(number, solver.value(number))
-        model.add(stage <= round(solver.objective_value))
-    return [{teacher: solver.value(number) for teacher, number in share.items()} for share in given]
-
-
-def _squared(model: cp_model.CpModel, number: cp_model.IntVar, most: int) -> cp_model.LinearExprT:
-    """The square of a number that is being kept low: 1, then 3 more, then 5 more, up to ``most``."""
-    steps = [model.new_bool_var("") for _ in range(most)]
-    model.add(sum(steps) == number)
-    return sum((2 * place + 1) * step for place, step in enumerate(steps))

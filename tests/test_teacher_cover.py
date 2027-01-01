@@ -5,15 +5,24 @@ from __future__ import annotations
 
 import itertools
 import random
+from datetime import timedelta
+from types import SimpleNamespace
 
 import pytest
+from ortools.math_opt.python import mathopt
 
 from core.services import section_teacher_assignment as sta
+from core.services import teacher_cover
 from core.services.teacher_cover import Taught, share_out
 from core.services.timetable_autoplace import get_meeting_pattern
 from core.services.timetable_meeting_shape import SHAPES
 
 A, B, C = 1, 2, 3
+
+
+@pytest.fixture(autouse=True)
+def _however_busy_the_machine_is(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(teacher_cover, "_LONGEST", timedelta(minutes=2))
 
 
 def course(sections: int, *teachers: int, most: int | None = None, **more) -> Taught:
@@ -52,6 +61,11 @@ def test_nobody_gets_more_classes_than_a_week_can_hold() -> None:
     assert sta.weekly_ceiling() == 15
     assert share_out([course(9, A)], {}) == [{A: 7}]
     assert share_out([course(9, A, classes=3, hours=4)], {}) == [{A: 5}]
+    # However many hours these classes come to: 14 of them, and then 16.
+    courses = [course(2, A, classes=3, hours=4), course(8, A, classes=1, hours=2)]
+    assert share_out(courses, {}) == [{A: 2}, {A: 8}]
+    courses = [course(4, A, classes=3, hours=4), course(4, A, classes=1, hours=2)]
+    assert share_out(courses, {}) == [{A: 3}, {A: 4}]
 
 
 def test_the_ceiling_follows_the_timetables_own(settings) -> None:
@@ -84,6 +98,9 @@ def test_the_hours_are_shared_out_evenly_over_the_courses() -> None:
     courses = [course(3, A, B), course(2, A)]
     # A section each, and the third goes to the teacher with less to teach.
     assert share_out(courses, {}) == [{A: 1, B: 2}, {A: 2}]
+    # However many were named before the one who has nothing to teach yet.
+    busy = [course(1, teacher, classes=1, hours=1) for teacher in range(1, 10)]
+    assert share_out([course(1, *range(1, 11)), *busy], {})[0][10] == 1
 
 
 def test_a_name_added_to_one_course_changes_nothing_that_has_nothing_to_do_with_it() -> None:
@@ -91,6 +108,103 @@ def test_a_name_added_to_one_course_changes_nothing_that_has_nothing_to_do_with_
     before = share_out(rest, {A: 9, B: 9})
     for other in (course(4, C), course(1, C, ours=False), course(2)):
         assert share_out([other, *rest], {A: 9, B: 9, C: 3})[1:] == before
+
+
+# ── A department that names many ──────────────────────────────────────
+
+
+def _many_names() -> list[Taught]:
+    """40 courses of 4 sections, each with 10 of the 30 teachers. Nobody gets more than 2 of one."""
+    pick = random.Random(1)
+    return [course(4, *pick.sample(range(30), 10), most=2) for _ in range(40)]
+
+
+def _hours(courses: list[Taught], shares: list[dict[int, int]]) -> list[int]:
+    loads = dict.fromkeys(range(30), 0)
+    for one, share in zip(courses, shares, strict=True):
+        for teacher, number in share.items():
+            loads[teacher] += one.hours * number
+    return sorted(loads.values())
+
+
+def test_many_names_for_every_course_are_shared_out_as_few_are() -> None:
+    courses = _many_names()
+    shares = share_out(courses, {})
+    assert not any(without(courses, shares))
+    assert all(max(share.values()) == 1 for share in shares)  # Four sections, four of the ten.
+    assert _hours(courses, shares) == [15] * 20 + [18] * 10  # 160 sections among 30.
+
+
+def test_many_names_do_not_hide_how_many_sections_have_nobody() -> None:
+    """With 12 hours each, 30 teachers take 120 of the 160 sections: one is left of every course."""
+    courses = _many_names()
+    shares = share_out(courses, dict.fromkeys(range(30), 12))
+    assert without(courses, shares) == [1] * 40
+    assert all(max(share.values()) == 1 for share in shares)
+    assert _hours(courses, shares) == [12] * 30
+
+
+@pytest.mark.parametrize("seed", range(8))
+def test_the_hours_of_a_whole_department_are_as_even_as_can_be(monkeypatch, seed) -> None:
+    """With about 100 names the page does not wait for the proof. It hardly shows."""
+    pick = random.Random(seed)
+    courses = [
+        course(pick.randint(1, 5), *pick.sample(range(20), pick.randint(1, 4)), most=2)
+        for _ in range(40)
+    ]
+    shown = _standing(courses, share_out(courses, {}))
+    monkeypatch.setattr(teacher_cover, "_PROVED", 1000)
+    best = _standing(courses, share_out(courses, {}))
+    assert shown[:4] == best[:4]
+    assert best[4] <= shown[4] <= best[4] * 1.002 + 0.5
+
+
+def _finds_nothing(*_args, **_more) -> SimpleNamespace:
+    return SimpleNamespace(has_primal_feasible_solution=lambda: False)
+
+
+def test_a_search_that_is_out_of_time_still_has_an_answer(monkeypatch) -> None:
+    """Not the best one, but nobody who could take one more section of a course is left out."""
+    monkeypatch.setattr(teacher_cover, "_LONGEST", timedelta(0))
+    courses, weekly = _many_names(), dict.fromkeys(range(30), 12)
+    shares = share_out(courses, weekly)
+    assert max(without(courses, shares)) > 1
+    hours = dict.fromkeys(range(30), 0)
+    for share in shares:
+        for teacher, number in share.items():
+            assert number <= 2
+            hours[teacher] += 3 * number
+    assert max(hours.values()) <= 12
+    for share, left in zip(shares, without(courses, shares), strict=True):
+        assert left >= 0
+        assert not left or all(number == 2 or hours[one] > 9 for one, number in share.items())
+
+
+def test_a_search_that_finds_nothing_has_our_own_courses_first(monkeypatch) -> None:
+    monkeypatch.setattr(mathopt, "solve", _finds_nothing)
+    courses = [course(2, A, ours=False), course(2, A)]
+    assert share_out(courses, {A: 9}) == [{A: 1}, {A: 2}]
+
+
+@pytest.mark.parametrize("last", [1, 2, 3])
+def test_a_goal_that_finds_nothing_ends_the_search_with_what_there_is(monkeypatch, last) -> None:
+    """What comes after it must not undo what it would have kept."""
+    solve, asked, found = mathopt.solve, [], []
+
+    def until(*args, **more):
+        asked.append(args)
+        if len(asked) > last:
+            return _finds_nothing()
+        result = solve(*args, **more)
+        found.append(result.variable_values())
+        return result
+
+    monkeypatch.setattr(mathopt, "solve", until)
+    courses = _many_names()
+    shares = share_out(courses, dict.fromkeys(range(30), 12))
+    assert len(asked) == last + 1
+    given = sorted(round(value) for one, value in found[-1].items() if one.integer)
+    assert sorted(number for share in shares for number in share.values()) == given
 
 
 def test_the_same_names_always_get_the_same_answer() -> None:
@@ -142,11 +256,12 @@ def _every_share(courses: list[Taught], weekly: dict[int, int]):
             yield list(shares)
 
 
+@pytest.mark.parametrize("number", [1, 3])
 @pytest.mark.parametrize("seed", range(40))
-def test_no_other_share_is_better(seed: int) -> None:
+def test_no_other_share_is_better(seed: int, number: int) -> None:
     pick = random.Random(seed)
     courses = []
-    for _ in range(3):
+    for _ in range(number):
         classes, hours = pick.choice(((2, 3), (2, 3), (3, 4), (1, 2)))
         people = pick.sample((A, B, C), pick.randint(0, 3))
         most = {teacher: pick.randint(1, 3) for teacher in people}
