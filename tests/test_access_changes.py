@@ -614,6 +614,37 @@ def test_without_a_programme_the_seat_limits_are_of_the_programmes_of_that_side(
         assert {row["course_code"] for row in answer.json()["courses"]} == {"IS201", course}
 
 
+@pytest.mark.parametrize(
+    ("roles", "men", "women"),
+    [
+        ([role("head", department("IS", "M"), department("CS", "F"))], "IS,IS2", "CS,CS2"),
+        ([role("head", department("CS"), department("IS", "M"))], "CS,CS2,IS,IS2", "CS,CS2"),
+        ([role("vice_dean", college("M")), role("head", department("IS", "F"))], "", "IS,IS2"),
+    ],
+    ids=["men and women of two departments", "one whole and the men of one", "men of the college"],
+)
+def test_section_planning_asks_on_each_side_for_what_the_person_plans_there(roles, men, women):
+    """What the page sends while no programme is typed; an empty text is every programme."""
+    client = client_of(person("two", *roles))
+    own = client.get(reverse("section_plan_page")).context["plan_access"]["programmes"]
+    assert {side: ",".join(own[side]) for side in "MF"} == {"M": men, "F": women}
+    for side in "MF":
+        asked = {"program": ",".join(own[side]), "section": side}
+        limits = client.get(reverse("section_plan_courses"), asked)
+        plan = post(client, "section_plan_generate", {**asked, "year": YEAR, "semester": TERM})
+        assert (limits.status_code, plan.status_code) == (200, 200), (side, limits.content[:300])
+
+
+def test_on_a_side_where_they_plan_nobody_the_refusal_is_about_their_own_programmes():
+    men = client_of(person("head.is.m", role("head", department("IS", "M"))))
+    own = men.get(reverse("section_plan_page")).context["plan_access"]["programmes"]
+    assert own == {"": ["IS", "IS2"], "M": ["IS", "IS2"], "F": ["IS", "IS2"]}
+    asked = {"program": ",".join(own["F"]), "section": "F"}
+    answer = men.get(reverse("section_plan_courses"), asked)
+    assert (answer.status_code, answer.json()["code"]) == (403, "OUTSIDE_AREA")
+    assert "IS and IS2 (women)" in answer.json()["error"]
+
+
 def _old_general_advisor():
     user = User.objects.create_user(username="before")
     user.groups.add(Group.objects.get_or_create(name="GENERAL_ACADEMIC_ADVISOR")[0])

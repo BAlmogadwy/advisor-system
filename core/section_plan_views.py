@@ -29,7 +29,14 @@ from core.services.access.catalogue import SECTIONS_EDIT, SECTIONS_VIEW
 from core.services.access.gate import passed, refuse
 from core.services.access.guards import check_pairs
 from core.services.access.refusals import is_arabic, why_not
-from core.services.access.resolver import ANY_PROGRAMME, access_of, enabled, pairs_of
+from core.services.access.resolver import (
+    ANY_PROGRAMME,
+    SIDES,
+    Access,
+    access_of,
+    enabled,
+    pairs_of,
+)
 from core.services.access.targets import Place, codes_of
 from core.services.audit import audit_actor
 from core.services.programme_meeting_pattern_editor import (
@@ -235,6 +242,21 @@ def _parse_payload(request: HttpRequest) -> tuple[dict | None, JsonResponse | No
 # ── Page view ──────────────────────────────────────────────────
 
 
+def _own_programmes(access: Access) -> dict[str, list[str]]:
+    """What the page works on until other programmes are typed: a person's own ones of each
+    side, and of both while no side is chosen (""). An empty list is every programme.
+
+    One person can plan the men of one department and the women of another. A side on which
+    they plan nobody keeps the ones of the other: the refusal is then about their own.
+    """
+    area = access.area(SECTIONS_VIEW)
+    found = {"": sorted(access.programmes(SECTIONS_VIEW) or ())}
+    for side in SIDES:
+        its = sorted(code for code, one in area if one == side)
+        found[side] = [] if ANY_PROGRAMME in its else its or found[""]
+    return found
+
+
 @login_required(login_url="login")
 @require_GET
 def section_plan_page(request: HttpRequest) -> HttpResponse:
@@ -243,12 +265,10 @@ def section_plan_page(request: HttpRequest) -> HttpResponse:
     if deny:
         return deny
     defaults = load_defaults()
-    own = access_of(request.user).programmes(SECTIONS_VIEW) if enabled() else None
     ctx = {
         **get_sidebar_context(request),
-        # The programmes the person plans for; None is every one.
         "plan_access": {
-            "programmes": sorted(own or ()),
+            "programmes": _own_programmes(access_of(request.user)) if enabled() else {},
             "can_edit": not enabled() or access_of(request.user).has(SECTIONS_EDIT),
             "every_programme": not enabled() or access_of(request.user).is_superuser,
         },

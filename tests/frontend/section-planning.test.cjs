@@ -117,11 +117,12 @@ function limitsServer({ preview, commit } = {}) {
   };
 }
 
-/* `section`: the radio the user picks once the page is up (null: none).
+/* `program`: what the user types (null: nothing). `own`: the person's own programmes by section.
+ * `section`: the radio the user picks once the page is up (null: none).
  * `stored`: what this browser remembered from an earlier visit.
  * `storage`: 'throws' when reading localStorage itself throws (blocked site
  * data), 'fails' when its reads and writes throw. */
-async function page(t, { program = 'AI', section = 'M', stored = null, storage = 'ok', limits = limitsServer(), confirm = async () => true, generate = body => answer(generated(undefined, body.section)), exportFile = () => fileAnswer(''), rosterFile = () => fileAnswer(''), localDepartments = null, courses = (prog, side) => answer({ ok: true, courses: coursesFor(prog, side) }), realDialogs = false } = {}) {
+async function page(t, { program = 'AI', section = 'M', stored = null, storage = 'ok', limits = limitsServer(), confirm = async () => true, generate = body => answer(generated(undefined, body.section)), exportFile = () => fileAnswer(''), rosterFile = () => fileAnswer(''), localDepartments = null, own = null, courses = (prog, side) => answer({ ok: true, courses: coursesFor(prog, side) }), realDialogs = false } = {}) {
   const errors = [];
   const virtualConsole = new VirtualConsole();
   virtualConsole.on('jsdomError', error => errors.push(error));
@@ -157,6 +158,7 @@ async function page(t, { program = 'AI', section = 'M', stored = null, storage =
   window.URL.revokeObjectURL = () => {};
   window.HTMLAnchorElement.prototype.click = function click() { downloads.push(this.download); };
   if (localDepartments) window.document.getElementById('spLocalDepartments').textContent = JSON.stringify(localDepartments);
+  if (own) window.document.getElementById('spAccess').textContent = JSON.stringify({ programmes: own });
   if (stored) window.localStorage.setItem(SECTION_KEY, stored);
   const context = dom.getInternalVMContext();
   vm.runInContext(SHARED, context, { filename: 'shared-utils.js' });
@@ -172,8 +174,7 @@ async function page(t, { program = 'AI', section = 'M', stored = null, storage =
   const $ = id => window.document.getElementById(id);
   const emit = (element, type) => element.dispatchEvent(new window.Event(type, { bubbles: true }));
   if (section) $(`spSection${section}`).click();
-  $('spProgram').value = program;
-  emit($('spProgram'), 'change');
+  if (program !== null) { $('spProgram').value = program; emit($('spProgram'), 'change'); }
   $('spToggleAdv').click();
   await settle();
   const row = code => window.document.querySelector(`#spAdvBody tr[data-code="${code}"]`);
@@ -863,6 +864,42 @@ test('while the other section\'s list is on its way, Generate takes that section
   release();
   await settle();
   assert.deepEqual([ui.text('spAdvSide'), ui.input('CS211').value], ['(F)', '33']);
+});
+
+/* One person for the men of IS and the women of CS, as the server names them ('' before a choice). */
+const OWN = { '': ['CS', 'IS'], M: ['IS'], F: ['CS'] };
+const askedLists = ui => ui.lists().map(one => `${one.get('section')} ${one.get('program')}`);
+
+test('the own programmes go with the section, until others are typed', async t => {
+  const ui = await page(t, { own: OWN, program: null, section: null });
+  const box = ui.$('spProgram');
+  assert.equal(box.value, 'CS,IS', 'no section chosen yet');
+  await ui.choose('M');
+  assert.equal(box.value, 'IS');
+  await ui.choose('F');
+  assert.equal(box.value, 'CS');
+  ui.$('spGenerate').click();
+  await settle();
+  assert.deepEqual(askedLists(ui), ['M IS', 'F CS']);
+  assert.deepEqual(ui.generates().map(({ body }) => [body.section, body.program]), [['F', 'CS']]);
+
+  await ui.setProgram('CS2');
+  await ui.choose('M');
+  assert.equal(box.value, 'CS2', 'what was typed stays');
+  ui.$('spReset').click();
+  await settle();
+  assert.equal(box.value, 'IS', 'Reset goes back to the own ones of the section');
+
+  await ui.setProgram('');
+  assert.equal(askedLists(ui).at(-1), 'M IS', 'an emptied box still works on them');
+  await ui.choose('F');
+  assert.equal(box.value, 'CS');
+});
+
+test('the own programmes are those of the section this browser remembers', async t => {
+  const ui = await page(t, { own: OWN, program: null, section: null, stored: 'F' });
+  assert.equal(ui.$('spProgram').value, 'CS');
+  assert.deepEqual(askedLists(ui), ['F CS']);
 });
 
 test('with no section chosen there are no limits to show: the list asks for one, the server is not asked', async t => {

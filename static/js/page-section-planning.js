@@ -104,12 +104,13 @@ const CSRF = document.querySelector('[name=csrfmiddlewaretoken]')?.value
 
 const $ = id => document.getElementById(id);
 /* What the person's roles allow here; the server checks every save again. With no
-   programme typed, the page works on their own programmes. */
+   programme typed, the page works on their own programmes of the chosen section: one
+   person can plan the men of one department and the women of another. */
 const ACCESS = JSON.parse($('spAccess')?.textContent || '{}');
-const OWN_PROGRAMMES = (ACCESS.programmes || []).join(',');
+const ownProgrammes = () => ((ACCESS.programmes || {})[chosenSection()] || []).join(',');
 const CAN_EDIT = ACCESS.can_edit !== false;
 const EVERY_PROGRAMME = ACCESS.every_programme !== false;
-const askedProgrammes = () => $('spProgram').value.trim().toUpperCase() || OWN_PROGRAMMES;
+const askedProgrammes = () => $('spProgram').value.trim().toUpperCase() || ownProgrammes();
 
 /* ── Toggle capacity settings ── */
 $('spToggleCaps').onclick = () => {
@@ -1223,6 +1224,15 @@ function clearSectionMessage() {
   $('spSectionMsg').textContent = '';
   $('spSectionGroup').removeAttribute('aria-invalid');
 }
+/* The box shows the own programmes, and goes with the section until something else is
+ * typed in it. Says whether it changed. */
+let _ownShown = '';
+function showOwnProgrammes() {
+  const box = $('spProgram'), before = box.value;
+  if (before.trim() && before !== _ownShown) return false;
+  box.value = _ownShown = ownProgrammes();
+  return box.value !== before;
+}
 /* Said at the control (an alert), and the keyboard is taken there. */
 function showSectionMessage(text) {
   hideStatus();
@@ -1236,10 +1246,12 @@ function showSectionMessage(text) {
   try { stored = window.localStorage.getItem(SECTION_KEY); } catch (_) { stored = null; }
   const radio = sectionRadios().find(r => r.value === stored);
   if (radio) radio.checked = true;
+  showOwnProgrammes();
   sectionRadios().forEach(r => r.addEventListener('change', () => {
     if (!r.checked) return;
     clearSectionMessage();
     try { window.localStorage.setItem(SECTION_KEY, r.value); } catch (_) { /* not remembered: still chosen */ }
+    if (showOwnProgrammes() && _meetState !== 'idle') loadMeetingPatterns();
     if (_advState !== 'idle') loadAdvancedCourses();
   }));
 })();
@@ -1781,7 +1793,8 @@ $('spExportRosters').onclick = () => runExport($('spExportRosters'), {
 /* ── Reset click: clears the scope and the result; the chosen section is a
  * preference, not a draft, so it stays chosen. ── */
 $('spReset').onclick = () => {
-  $('spProgram').value = OWN_PROGRAMMES;
+  $('spProgram').value = '';
+  showOwnProgrammes();
   $('spResults').classList.add('d-none');
   hideStatus();
   clearSectionMessage();

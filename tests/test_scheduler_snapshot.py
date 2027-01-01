@@ -1071,6 +1071,54 @@ def test_a_resolved_elective_has_its_own_limit_or_the_one_of_its_slot(
     assert [s.capacity for s in snap.sections_by_offering[target.id]] == [seats]
 
 
+@pytest.mark.parametrize(
+    ("own", "theirs", "declared"),
+    [
+        (None, None, 30),
+        (18, None, 18),
+        (45, None, 45),
+        (None, 22, 22),
+        (None, 35, 30),
+        (45, 22, 22),
+    ],
+)
+def test_an_elective_that_another_programme_has_in_its_plan_is_sized_for_both(
+    own, theirs, declared
+):
+    """One course, which AI takes for its slot of 30 and DS has in its plan: the lowest counts,
+    and the slot only while AI has no limit for the course itself. As Generate sizes it."""
+    _plan("AI", "AI1", requirement_type="Program Elective", capacity=30)
+    _map("AI463", "AI1")
+    _plan("DS", "AI463", capacity=theirs)
+    save_limit("AI", "AI463", own)
+    for sid in range(4131, 4141):
+        _student(sid, "AI", "M")
+    _student(4141, "DS", "M")
+    _room("R-1", "M", capacity=60, dept="AI,DS")
+    snap = build_snapshot(
+        academic_year="1448", term=1, gender="M", programs=["AI", "DS"], default_capacity=25
+    )
+    (target,) = [o for o in snap.offerings if o.course_code == "AI463"]
+    assert sum(target.id in d.offering_ids for d in snap.demand) == 11
+    assert (target.capacity, target.capacity_is_declared) == (declared, True)
+
+
+def test_a_code_of_two_courses_does_not_take_the_limit_of_a_slot():
+    """Which of the two the elective is, nobody says: its demand is reported, and no limit moves."""
+    _plan("AI", "AI1", requirement_type="Program Elective", capacity=9)
+    _map("AI463", "AI1")
+    _plan("DS", "AI463", name="Search")
+    _plan("CS", "AI463", name="Retrieval")
+    for sid, program in ((4151, "AI"), (4152, "DS"), (4153, "CS")):
+        _student(sid, program, "M")
+    _room("R-1", "M", capacity=60, dept="AI,DS,CS")
+    snap = build_snapshot(
+        academic_year="1448", term=1, gender="M", programs=["AI", "DS", "CS"], default_capacity=25
+    )
+    both = [o for o in snap.offerings if o.course_code == "AI463"]
+    assert [(o.capacity, o.capacity_is_declared) for o in both] == [(25, False)] * 2
+
+
 @pytest.mark.parametrize("owner,credits", [("", 3), ("OTHER", 3), ("AI", 0), ("AI", -1), ("AI", 2)])
 def test_invalid_elective_publication_cannot_create_scheduler_demand(owner, credits):
     _plan("AI", "AI1", requirement_type="Program Elective")

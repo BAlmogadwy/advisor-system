@@ -112,7 +112,8 @@ function saveServer({ preview, commit } = {}) {
   };
 }
 
-async function page(t, { program = 'AI2,DS2', open = true, section = 'M', listing = prog => listed(prog), save = saveServer(), confirm = async () => true, generate = () => answer({ ok: false, code: 'generate_failed' }, 500), realDialogs = false } = {}) {
+/* `program`: what the user types (null: nothing). `own`: the person's own programmes by section. */
+async function page(t, { program = 'AI2,DS2', own = null, open = true, section = 'M', listing = prog => listed(prog), save = saveServer(), confirm = async () => true, generate = () => answer({ ok: false, code: 'generate_failed' }, 500), realDialogs = false } = {}) {
   const errors = [];
   const virtualConsole = new VirtualConsole();
   virtualConsole.on('jsdomError', error => errors.push(error));
@@ -136,6 +137,7 @@ async function page(t, { program = 'AI2,DS2', open = true, section = 'M', listin
     errors.push(error);
     throw error;
   };
+  if (own) window.document.getElementById('spAccess').textContent = JSON.stringify({ programmes: own });
   const context = dom.getInternalVMContext();
   vm.runInContext(SHARED, context, { filename: 'shared-utils.js' });
   vm.runInContext(UX, context, { filename: 'shared-ux.js' });
@@ -147,8 +149,7 @@ async function page(t, { program = 'AI2,DS2', open = true, section = 'M', listin
   const $ = id => window.document.getElementById(id);
   const emit = (element, type) => element.dispatchEvent(new window.Event(type, { bubbles: true }));
   if (section) $(`spSection${section}`).click();
-  $('spProgram').value = program;
-  emit($('spProgram'), 'change');
+  if (program !== null) { $('spProgram').value = program; emit($('spProgram'), 'change'); }
   if (open) $('spToggleMeet').click();
   await settle();
   const row = key => window.document.querySelector(`#spMeetBody tr[data-key="${key}"]`);
@@ -463,6 +464,16 @@ test('a programme change drops the drafts, says so, and never brings them back',
   assert.equal(ui.select(STAT).value, 'keep', 'the dropped draft does not come back');
   assert.equal(ui.text('spMeetDrafts'), say('No unsaved changes', 'لا توجد تعديلات غير محفوظة'));
   assert.equal(ui.leave(), false);
+});
+
+test('another section asks again only where the own programmes are others there', async t => {
+  for (const [women, asked] of [[['CS2'], ['AI2', 'CS2']], [['AI2'], ['AI2']]]) {
+    const ui = await page(t, { own: { M: ['AI2'], F: women }, program: null });
+    ui.$('spSectionF').click();
+    await settle();
+    assert.deepEqual(
+      ui.lists().map(r => new URL(r.url, 'http://planning.test').searchParams.get('program')), asked);
+  }
 });
 
 test('the same programmes typed another way keep the drafts', async t => {

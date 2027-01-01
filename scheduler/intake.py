@@ -523,18 +523,35 @@ def build_snapshot(
     from core.services.section_planning import (
         compute_section_plan,
         fold_slot_limits,
-        lowest_declared_capacities,
         slot_declared_limits,
     )
 
-    limit_of = saved_limits(
-        program_set, {normalize_code(row["course_code"]) for row in plan_rows}, sides=(gender,)
+    picks = [(prog, slot, course, n) for (prog, slot, course), n in trace.picks.items()]
+    slot_limits = slot_declared_limits(picks, {}, sides=(gender,))
+    takers: dict[str, set[str]] = defaultdict(set)
+    for prog, _slot, course, _n in picks:
+        takers[normalize_code(course)].add(prog)
+    plan_codes = {normalize_code(row["course_code"]) for row in plan_rows}
+    limit_of = saved_limits(program_set, plan_codes | takers.keys(), sides=(gender,))
+    #: How many courses each code is in these plans.
+    courses_named = Counter(
+        str(rows[0]["course_code"]).strip().upper() for rows in grouped.values()
     )
-    slot_limits = slot_declared_limits(
-        ((prog, slot, course, n) for (prog, slot, course), n in trace.picks.items()),
-        {},
-        sides=(gender,),
-    )
+
+    def declared_limit(code: str, programmes: Iterable[str], *, elective: bool) -> int | None:
+        """The limit a course is sized by here, as Generate sizes it: the lowest that its
+        programmes declare.
+
+        ``elective``: students can take it for a slot of theirs, which is the same course.
+        Their programme's own limit for it counts too, or without one the slot's.
+        """
+        key = normalize_code(code)
+        asked = {*programmes, *(takers.get(key, ()) if elective else ())}
+        found = [limit_of[prog, key] for prog in asked if (prog, key) in limit_of]
+        limits = {key: min(found)} if found else {}
+        if elective:
+            fold_slot_limits(limits, {key: {"course_code": key}}, slot_limits, {})
+        return limits.get(key)
 
     offerings: list[Offering] = []
     #: code -> every offering that prints that code, in a stable order. A list
@@ -547,8 +564,8 @@ def build_snapshot(
         progs = frozenset(str(r["program"]).upper() for r in rows)
         credits = max(int(r["credit_hours"] or 0) for r in rows)
         name = str(rows[0].get("course_name") or code)
-        asked = ((str(r["program"]), normalize_code(r["course_code"])) for r in rows)
-        declared = min((limit_of[key] for key in asked if key in limit_of), default=None)
+        # A code of two courses says of neither that it is the elective (`offering_for`).
+        declared = declared_limit(code, progs, elective=courses_named[code] == 1)
 
         # Course-category policy: GS/GSE are online (no room, no campus gap);
         # graduation projects and cooperative training are not timetabled at all.
@@ -701,10 +718,7 @@ def build_snapshot(
         terms = frozenset().union(*(h.terms for h in hosts))
         credits = int(elective.credit_hours or 0) or max(h.credit_hours for h in hosts)
         name = str(elective.course_name or code)
-        # Its own limit, or the one of the slot it fills: as Generate sizes it.
-        course = {code: {"course_code": code}}
-        limits = lowest_declared_capacities(progs, course, sides=(gender,))
-        fold_slot_limits(limits, course, slot_limits, {})
+        declared = declared_limit(code, progs, elective=True)
         # The credit default, always: a programme votes on its own plan rows,
         # and a catalogue elective is not one (electives are set per scenario
         # for now; classic Generate copies "" for them too).
@@ -716,8 +730,8 @@ def build_snapshot(
             programs=progs,
             terms=terms,
             requirements=compile_requirements(credits, is_online=is_online_course(code)),
-            capacity=limits.get(code, policy.default_capacity),
-            capacity_is_declared=code in limits,
+            capacity=declared or policy.default_capacity,
+            capacity_is_declared=declared is not None,
             is_scheduled=True,
             tier=classify_course_tier(code, plan_counts.get(code, 0)),
         )
