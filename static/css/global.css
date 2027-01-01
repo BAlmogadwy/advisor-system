@@ -1524,6 +1524,7 @@ html[dir="rtl"] .nav-lbl[aria-expanded="false"] .nav-lbl-chev { transform: rotat
   text-align:           center;
 }
 .nav-a.active > .nav-badge { background: var(--card); color: var(--text-brand); }
+.nav-badge:empty { display: none; }
 
 /* What waits behind a closed group. Its links are hidden, and the numbers
    beside them, so the heading carries their sum: drawn under the very rules
@@ -2065,6 +2066,7 @@ html[dir="rtl"] #ux-loading-bar { transform-origin: 100% 50%; }
 .ux-loading {
   position: relative !important;
   padding-inline-start: 32px !important;
+  pointer-events: none;
 }
 .ux-loading::before {
   content: '';
@@ -5890,11 +5892,6 @@ html[data-theme="dark"] .plb-req[aria-pressed="true"] { background: rgba(46,201,
   .student-ctx-sidebar {
   width: 100%; margin-top: 1rem; }
 }
-
-/* ── Issue #15: Export button loading state ── */
-.ux-loading { pointer-events: none; opacity: 0.7; position: relative; }
-.ux-loading::after { content: ''; position: absolute; top: 50%; right: 10px; width: 14px; height: 14px; border: 2px solid rgba(255,255,255,0.3); border-top-color: #fff; border-radius: 50%; animation: ux-spin 0.6s linear infinite; margin-top: -7px; }
-@keyframes ux-spin { to { transform: rotate(360deg); } }
 
 /* ── Issue #20: Batch progress indicator ── */
 .batch-progress { height: 4px; background: var(--teal-dim); border-radius: 2px; margin-bottom: 1rem; overflow: hidden; }
