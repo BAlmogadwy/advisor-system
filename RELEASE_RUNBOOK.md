@@ -475,6 +475,9 @@ the list there was, so nobody sees a change on the day of the release.
 - **After a way back** the older program shows the lists of the day of the release. What was typed
   since stays on file and is there again with the newer program. What is typed in the **older**
   one is not taken over: type it again after going forward.
+- **A release seed taken in by the older program** empties the new lists: the import clears every
+  table, and an older seed has none of them. After going forward both sides have no electives until
+  the lists are filled again, in the window or from a file (`manage.py term_electives`).
 - **From here to the local copy**: `manage.py term_electives`
   ([the change of term](docs/CHANGE-OF-TERM.md#step-1-the-next-term-is-planned), step 1.3).
 

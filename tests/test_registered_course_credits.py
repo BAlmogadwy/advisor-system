@@ -425,6 +425,26 @@ def test_a_mapping_stored_in_another_spelling_or_term_still_names_the_filler() -
     assert _load() == {"RC201": 3, "RC463": 3, "RC1": 0}
 
 
+def test_the_list_of_the_students_own_side_names_the_filler() -> None:
+    """The women's list says nothing about a slot of the men."""
+    _resolved_slot()
+    TermElective.objects.filter(side="M").delete()
+    _register(_section("RC463", "Data Mining"))
+
+    assert _load() == {"RC201": 3, "RC463": 3, "RC1": 3}
+
+
+@pytest.mark.parametrize("named_by", ["M", "F"])
+def test_a_student_without_a_side_on_file_is_not_charged_twice(named_by: str) -> None:
+    """Either list may have marked their slot: the course in their week carries its hours."""
+    _resolved_slot()
+    Student.objects.filter(student_id=SID).update(section="")
+    TermElective.objects.exclude(side=named_by).delete()
+    _register(_section("RC463", "Data Mining"))
+
+    assert _load() == {"RC201": 3, "RC463": 3, "RC1": 0}
+
+
 def test_a_course_the_plan_lists_is_never_a_slots_filler() -> None:
     """A mapping that names a plan course proves nothing: that course is its own row."""
     _resolved_slot()

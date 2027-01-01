@@ -24,6 +24,7 @@ from core.models import (
     Prerequisite,
     ProgrammeRequirement,
     Student,
+    StudentCourse,
     StudentTermSection,
     TermElective,
     TermSection,
@@ -1359,9 +1360,33 @@ def test_a_first_term_student_has_no_gpa_yet():
 
 
 def test_a_course_taken_outside_the_plan_is_said_to_count_for_its_elective_row(world):
-    """The recommendation knows nothing of it and offers the row again."""
+    """The row is not recommended then. Whoever wants it all the same still finds it."""
+    sp.add_course("SPFE1", name="FREE ELECTIVE I", kind="Free Elective")
+    free = catalogue_of(open_page().read())["SPFE1"]
+    assert (free["recommended"], free["counted_by"]) == (True, "")
+
     _hold_a_course_outside_the_plan()
-    assert catalogue_of(open_page().read())["SPE1"]["counted_by"] == "COE150"
+
+    free = catalogue_of(open_page().read())["SPFE1"]
+    assert (free["recommended"], free["counted_by"]) == (False, "COE150")
+
+    save_defaults(1448, 2, 1448, 1)
+    free = catalogue_of(open_page().read())["SPFE1"]
+    assert (free["recommended"], free["counted_by"]) == (False, "COE150"), "planning next term"
+
+
+def test_an_elective_that_is_being_taken_is_not_offered_again(world):
+    """COE150 is taken for SPE1. Neither the row nor the course named for it is asked for."""
+    assert catalogue_of(open_page().read())["SPE1"]["recommended"]
+    _hold_a_course_outside_the_plan()
+    assert "SPE1" not in catalogue_of(open_page().read())
+
+    _name_the_elective()
+    assert "SPX41" not in catalogue_of(open_page().read())
+
+    StudentTermSection.objects.filter(term_section__course_key="COE150").delete()
+    StudentCourse.objects.filter(course__course_code="COE150").delete()
+    assert catalogue_of(open_page().read())["SPX41"]["recommended"]
 
 
 # ── the reasons, one by one ──────────────────────────────────────

@@ -4,7 +4,8 @@ The owner (2026-12-26): "it should show the mapped courses not the placeholder i
 of the board fakes gets five electives: PE1 and PE2 can both be EL71, PE1 can be EL72 (its
 prerequisite is missing), nothing is mapped to PE3, the student is registered under the code PE4,
 and PE5 is EL75, which they study. PE6 is counted for EL76, which they are registered in, and could
-be EL77 instead; every course of PE7 is taken already. The server's part: tests/test_mapped_electives.py.
+be EL77 instead; every course of PE7 is taken already. Nothing is mapped to PE8, and EL78 of the
+running term is taken for it. The server's part: tests/test_mapped_electives.py.
 """
 
 from __future__ import annotations
@@ -61,6 +62,7 @@ class ElectiveFake(BuildFake):
                 "other_electives": [_mapped("EL77")],
             },
             {**_elective("PE7", "not_taken"), "electives_used": True},
+            _elective("PE8", "not_taken"),
         ]
         sections = [
             *SECTIONS_CATALOG["sections"],
@@ -75,14 +77,17 @@ class ElectiveFake(BuildFake):
             _row("PE4", "Elective", "M1", 3, "THU", "08:00", "09:15", 74),
             _row("EL76", "EL76 name", "M1", 3, "THU", "10:00", "11:15", 76),
         ]
+        self.filled = {
+            "PE6": {"course_code": "EL76", "basis": "department_mapping"},
+            "PE8": {"course_code": "EL78", "taken_now": True},
+        }
 
     def _context(self, body):
         payload = context_for(str(body["student_id"]), eligibility_mode=body["eligibility_mode"])
-        filled = {"PE6": {"course_code": "EL76", "basis": "department_mapping"}}
         return 200, {
             **payload,
             "baseline": list(self.baseline),
-            "elective_rows_filled": filled,
+            "elective_rows_filled": self.filled,
         }
 
 
@@ -115,6 +120,17 @@ class PlannerBoardElectivesTests(PlannerBoardCase):
         self.assertNotIn("likely counts", self._text(page, ROW.format("EL71")))
         self.assertNotIn("EL76", self._codes(page))
 
+    def test_a_course_of_the_running_term_counts_while_another_term_is_planned(self) -> None:
+        """It is no row of that term's plan. One that is not marked was taken out of the plan."""
+        said = "EL76 (registered) likely counts for it"
+        for mark, check in (({"taken_now": True}, self.assertIn), ({}, self.assertNotIn)):
+            fake = ElectiveFake()
+            fake.baseline.pop()
+            fake.filled = {"PE6": {"course_code": "EL76", **mark}}
+            page = self._open(fake)
+            page.select_option("#plbSource", "plan")
+            check(said, self._text(page, ROW.format("EL77")))
+
     def test_what_cannot_be_added_says_why(self) -> None:
         page = self._open(ElectiveFake())
         page.select_option("#plbSource", "plan")
@@ -123,6 +139,7 @@ class PlannerBoardElectivesTests(PlannerBoardCase):
         self.assertRegex(text, r"EL72.*Missing: CS351")
         self.assertRegex(text, r"PE3.*the department has not named the course yet")
         self.assertRegex(text, r"PE7.*its courses are all passed or being taken")
+        self.assertRegex(text, r"PE8.*EL78 \(registered\) likely counts for it")
         for code in ("PE1", "PE2", "PE5", "PE6"):
             self.assertNotIn(code, text)
 

@@ -1313,6 +1313,10 @@ const IS_AR = document.documentElement.lang === 'ar';
       return;
     }
 
+    // An elective that a course of this term is taken for is being studied, as that course.
+    for (const c of data.terms.flatMap((t) => t.courses || [])) {
+      if (c.taken_as) Object.assign(c, { status: 'studying', electives: [{ course_code: c.taken_as }] });
+    }
     studentPlanData = data;
     studentPlanFilterMode = 'all';
     studentPlanFocusedTerm = null;

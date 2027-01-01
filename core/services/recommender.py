@@ -3,6 +3,7 @@ from collections.abc import Collection, Iterable, Mapping
 
 from core.models import ProgrammeRequirement
 from core.services.credit_policy import RECOMMENDED_MAX_CREDITS
+from core.services.elective_rows_taken import elective_rows_taken_now
 from core.services.eligibility import (
     evaluate_prerequisites,
     hour_gate,
@@ -85,13 +86,16 @@ def _next_term_candidates(
     prerequisite_map: dict[str, list[str]] | None = None,
     all_courses: list[dict] | None = None,
     strict_passed_only: bool = False,
+    taken_rows: Collection[str] = (),
 ) -> list[dict]:
     """Courses the student may take in the coming term, ranked, BEFORE the credit cap.
 
     A candidate is not already passed/studying, has its prerequisites satisfied, sits
     on the coming term's odd/even parity, and is not a future-term course (due now or
-    overdue). This is the single definition of "registrable this term" — shared by the
-    recommendation list and by the eligible-count shown to students.
+    overdue). Nor is it one of ``taken_rows``, the elective rows that a course of the
+    running term is taken for (``elective_rows_taken``). This is the single definition
+    of "registrable this term" — shared by the recommendation list and by the
+    eligible-count shown to students.
     """
     programme_courses = (
         all_courses if all_courses is not None else get_all_department_courses(program)
@@ -136,7 +140,7 @@ def _next_term_candidates(
     candidates: list[dict] = []
     for c in programme_courses:
         code = c["code"]
-        if code in passed or code in studying:
+        if code in passed or code in studying or code in taken_rows:
             continue
         if not prereqs_ok(code):
             continue
@@ -191,6 +195,11 @@ def recommend_next_courses_for_state(
     This is used for read-only scenarios such as graduation forecasting. It never
     writes simulated passes to ``StudentCourse`` and deliberately leaves elective
     placeholders unresolved instead of inventing a concrete elective selection.
+
+    The state is all it goes by. For a later term the forecast, its only caller, has the
+    elective rows being taken among ``passed`` (``student_graduation.record_by_then``). For
+    the running term it plans as if nothing were registered: what is studied is listed then,
+    and so are these rows.
     """
     program_name = program or get_student_program(student_id)
     if not program_name:
@@ -211,6 +220,14 @@ def recommend_next_courses_for_state(
     return _select_within_credit_cap(candidates, max(0, int(max_credits)))
 
 
+def _rows_taken_now(
+    student_id: int | str, program: str, passed: set[str], studying: set[str]
+) -> Collection[str]:
+    """The elective rows of the plan that the student takes a course for in the running term."""
+    sid = int(student_id)
+    return elective_rows_taken_now(program, {sid: (passed, studying)}).get(sid, {})
+
+
 def eligible_next_term_courses(
     student_id: int | str, current_academic_year: int, current_semester: int
 ) -> list[str]:
@@ -226,7 +243,13 @@ def eligible_next_term_courses(
     return [
         c["code"]
         for c in _next_term_candidates(
-            student_id, current_academic_year, current_semester, program, passed, studying
+            student_id,
+            current_academic_year,
+            current_semester,
+            program,
+            passed,
+            studying,
+            taken_rows=_rows_taken_now(student_id, program, passed, studying),
         )
     ]
 
@@ -246,7 +269,8 @@ def recommend_next_courses(
     the Student Recommender choose their own explicit default and always pass this
     flag.  In strict mode, only passed courses satisfy course prerequisites and only
     earned credits satisfy hour gates; courses already being studied remain excluded
-    from the candidate list in both modes.
+    from the candidate list in both modes, and so does an elective row of the plan that
+    one of them is taken for (CS486 for "Program Elective II").
 
     With ``resolve_electives`` every elective slot becomes a course this student can
     take, and a slot that cannot leaves its hours to the next course in line.
@@ -265,6 +289,7 @@ def recommend_next_courses(
         passed,
         studying,
         strict_passed_only=strict_passed_only,
+        taken_rows=_rows_taken_now(student_id, program, passed, studying),
     )
 
     limit = recommended_credit_limit(current_semester)
