@@ -21,7 +21,6 @@ from tests.exam_page_browser_case import (
     LABEL,
     ExamPageBrowserCase,
     expect,
-    playwright_api,
 )
 from tests.test_design_contrast_browser import MEASURE
 from tests.test_timetable_request_browser import SMALL_TARGETS
@@ -132,11 +131,12 @@ return [...document.querySelectorAll('#examBuildPanel *, .et-part-name, .et-part
   .filter(node => shown(node) && ownText(node) && !node.closest('.visually-hidden, .ux-info, :disabled')).map(node => [label(node), contrastOf(node)]);
 }"""
 )
-#: Where the keyboard is, and whether that is in the window and not under anything.
+#: Where the keyboard is, and whether that is in the window, clear of the page's head and not under
+#: anything.
 AT = """() => {
   const node = document.activeElement, r = node.getBoundingClientRect();
-  const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-  return { part: node.closest('.et-part')?.id ?? null, seen: r.top >= 0 && r.bottom <= innerHeight && Boolean(hit && (node.contains(hit) || hit.contains(node))) };
+  const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2), head = document.querySelector('.page-header').getBoundingClientRect();
+  return { part: node.closest('.et-part')?.id ?? null, seen: r.top >= head.bottom && r.bottom <= innerHeight && Boolean(hit && (node.contains(hit) || hit.contains(node))) };
 }"""
 
 
@@ -281,6 +281,8 @@ class ExamSetupBrowserTests(ExamPageBrowserCase):
         for language in ("en", "ar"):
             for width, height in ((1440, 800), (820, 1000), (390, 844)):
                 page = self._page(language, width, height=height, touch=width < 1000)
+                # Without the smooth way there, which the next press would meet half way.
+                page.emulate_media(reduced_motion="reduce")
                 links = page.locator("#examBuildPanel .facts a:visible")
                 self.assertGreaterEqual(links.count(), 7, language)
                 for index in range(links.count()):
@@ -291,11 +293,6 @@ class ExamSetupBrowserTests(ExamPageBrowserCase):
                     page.wait_for_function(
                         "part => document.activeElement.closest('.et-part')?.id === part", arg=part
                     )
-                    # Smooth or not, it ends in the window, clear of the page's head and foot.
-                    try:
-                        page.wait_for_function(f"() => ({AT})().seen", timeout=3000)
-                    except playwright_api.TimeoutError:
-                        pass
                     self.assertEqual(page.evaluate(AT), {"part": part, "seen": True}, where)
                 page.context.close()
 

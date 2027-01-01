@@ -728,6 +728,8 @@ html[dir="rtl"] .et-matrix-scaler { transform-origin: 100% 0; }
 .et-quiet { color: var(--t3); font-size: var(--text-xs); }
 /* What a part asks stands beside its name; where there is no room for both, under it. */
 .et-part { display: grid; grid-template-columns: 120px minmax(0, 1fr); padding: 18px var(--page-pad); scroll-margin-block-start: 76px; }
+/* The page's head has two lines on a phone. */
+@media (max-width: 600px) { .et-part { scroll-margin-block-start: 92px; } }
 html[lang="ar"] .et-part { grid-template-columns: 132px minmax(0, 1fr); }
 .et-part + .et-part { border-block-start: 1px solid var(--line); }
 .et-part-head { display: flex; flex-wrap: wrap; align-items: center; align-content: start; }
