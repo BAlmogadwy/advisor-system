@@ -7,6 +7,18 @@ and how each change was checked. How a change gets online is in
 
 ## Waiting for the next release
 
+### What a reading of the portal stores
+
+- **A course passed at the second try is passed at once** (#519). Of a course taken again the portal
+  shows the new letter first, and beside it the old mark until the new one is posted. The site went
+  by the mark and called such a course failed: 50 courses of 47 students when the results of 1448,
+  term 1 began to arrive (seen in a practice copy; nothing online was wrong). Now a passing letter
+  is a pass, and the old mark is not shown as the new one.
+- **An incomplete course (IC) is not a failed one** (#519). Whatever its mark so far, it stays
+  "Studying" as long as its term runs.
+- **Students with their last academic warning are read too** (#519). The list of who is read from the
+  portal left three of them out, although they study like the others.
+
 ### Setting up a term, step by step
 
 - **"Term setup", one page for what a department decides before a timetable** (#517). First the term,
