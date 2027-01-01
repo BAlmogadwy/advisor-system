@@ -176,15 +176,22 @@ LAYOUT = r"""(part) => {
   return { problems: [...new Set(problems)], lines: drawn.length };
 }"""
 
-# A radio or a checkbox is pressed by its label.
+# A field in its label is pressed by the label, and the one link of a row that is laid over the whole
+# of it is as big as the row.
 SMALL_TARGETS = """(part) => {
+  const size = (node) => {
+    const box = node.getBoundingClientRect(), over = getComputedStyle(node, '::after');
+    const laid = over.position === 'absolute' && over.content !== 'none';
+    return { width: Math.max(box.width, laid ? parseFloat(over.width) || 0 : 0),
+      height: Math.max(box.height, laid ? parseFloat(over.height) || 0 : 0) };
+  };
   const found = document.querySelectorAll(['a[href]', 'button', 'input', 'select', 'textarea',
     'summary', '.ttr-ans label'].map((what) => `${part || 'main'} ${what}`).join(', '));
   return [...found]
     .filter((node) => node.type !== 'hidden' && !node.closest('.sr-only, .visually-hidden')
       && node.checkVisibility({ checkVisibilityCSS: true }))
-    .map((node) => (['checkbox', 'radio'].includes(node.type) ? node.closest('label') || node : node))
-    .map((node) => [node, node.getBoundingClientRect()])
+    .map((node) => (node.matches('input') && node.closest('label') || node))
+    .map((node) => [node, size(node)])
     .filter(([, box]) => box.width < 43.5 || box.height < 43.5)
     .map(([node, box]) => `${node.tagName.toLowerCase()}${node.id ? '#' + node.id : ''} `
       + `"${(node.textContent || node.name || '').trim().slice(0, 30)}": ${box.width.toFixed(0)} x ${box.height.toFixed(0)}`);

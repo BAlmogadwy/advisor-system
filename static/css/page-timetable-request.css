@@ -1,11 +1,147 @@
-/* A timetable a student sent to their advisor: the student's page and the staff's.
+/* page-timetable-request.css: the requests students send for their timetable, as staff answer them and
+   as students read them.
 
-   Loaded after page-student-feedback.css (the notice, the steps, the messages and the text
-   field are that page's) and page-student-planner.css (the table of changes is the planner's).
-   The drawn week and the course colours are plan-week.css. What is added here is prefixed .ttr-.
-   Colours are tokens, which flip for the Deep Navy theme, and distances are logical, so neither
-   the dark theme nor right to left needs a rule of its own. */
+   The bars, the tabs, the tables, the panel beside a list, the states and the tags are the shared
+   ones (global.css); the drawn week is plan-week.css. What is added here is prefixed .rq-. */
 
+/* ── what both sides show of a request ── */
+/* One change: its kind in a word, the course with its sections, and under it when they meet. */
+.rq-kd { flex: none; inline-size: 58px; font-size: var(--text-xs); font-weight: 600; line-height: 20px; }
+:is(.rq-kd, .rq-asks > li, .rq-ask)[data-kd="add"] { --kd: var(--text-brand); }
+:is(.rq-kd, .rq-asks > li, .rq-ask)[data-kd="chg"] { --kd: var(--sev-info); }
+:is(.rq-kd, .rq-asks > li, .rq-ask)[data-kd="drop"] { --kd: var(--sev-critical); }
+.rq-kd { color: var(--kd); }
+.rq-row { display: flex; align-items: flex-start; gap: 10px; padding-block: 8px; }
+.rq-row > .pill-status { flex: none; }
+.rq-row-in { flex: 1; min-width: 0; }
+.rq-change { margin: 0; color: var(--t0); line-height: 20px; }
+.rq-change b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.rq-change s { color: var(--t3); }
+.rq-row-in > small { display: block; color: var(--t3); font-size: var(--text-xs); line-height: 1.5; }
+/* What the checks found, a line each. */
+.rq-checks { margin: 0; padding: 0; list-style: none; }
+.rq-checks > li { display: flex; align-items: flex-start; gap: 9px; padding-block: 5px; line-height: 20px; color: var(--t1); }
+.rq-checks > li > svg { flex: none; margin-block-start: 2px; color: var(--text-brand); }
+.rq-checks > [data-r="look"] > svg { color: var(--sev-warning); }
+.rq-checks small { display: block; color: var(--t3); font-size: var(--text-xs); line-height: 1.5; }
+.side-sec p.rq-quiet { color: var(--t3); font-size: var(--text-xs); }
+.rq-ref { margin-inline-start: auto; color: var(--t3); font-size: var(--text-xs); font-weight: 500; font-variant-numeric: tabular-nums; }
+/* The student in one line. */
+.rq-facts { display: flex; flex-wrap: wrap; gap: 0 12px; margin: 2px 0 0; color: var(--t2); font-variant-numeric: tabular-nums; }
+.rq-facts b { color: var(--t0); font-weight: 600; }
+.alert-chip:is([data-tag="sent_back"], [data-tag="wrote"]) { border-color: var(--edge-info); background: var(--sev-info-bg); color: var(--sev-info); }
+.alert-chip:is([data-tag="final_term"], [data-tag="refused"]) { border-color: var(--edge-warning); background: var(--sev-warning-bg); color: var(--sev-warning); }
+
+/* ── the staff's list ── */
+.rq-line > .tab-line-end { flex-wrap: wrap; gap: 6px 16px; }
+.rq-ticks { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; }
+.rq-tick { display: inline-flex; align-items: center; }
+.rq-view > .ux-seg-item > svg { display: none; }
+
+/* Of which day the free seats are: over the rows, or at the foot of a list that fills the window. */
+.rq-said { padding: 9px var(--page-pad); border-block-end: 1px solid var(--line); color: var(--t3); font-size: var(--text-xs); line-height: 1.5; }
+.rq-said > p { margin: 0; }
+@media (min-width: 1025px) and (min-height: 640px) {
+  main[data-fill="viewport"] .rq-work > .list-pane { display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) auto; }
+  main[data-fill="viewport"] .rq-work > .list-pane > :is(.table-wrap, .empty-state) { grid-area: 1 / 1 / 2 / 3; }
+  main[data-fill="viewport"] .list-pane > .rq-said { position: sticky; inset-block-end: 0; grid-area: 2 / 1; display: grid; align-content: center; min-block-size: 48px; padding-block: 4px; border-width: 1px 0 0; border-block-start: 1px solid var(--line); background: var(--card); }
+  main[data-fill="viewport"] .rq-work > .list-pane > .list-foot { grid-row: 2; grid-column-end: 3; }
+}
+.rq-list, .rq-by { inline-size: 100%; }
+.table-wrap tbody th { font-weight: 400; text-align: start; }
+.rq-list tbody tr > * { height: 44px; padding-block: 4px; }
+.rq-list .rq-who { inline-size: 250px; min-inline-size: 190px; }
+.rq-list tbody :is(th, td) small { display: block; color: var(--t3); font-size: var(--text-xs); line-height: 1.4; }
+.rq-list tbody tr:hover > th { background: var(--surface); }
+.rq-who > a { color: var(--t0); font-weight: 500; line-height: 1.35; text-decoration: none; overflow-wrap: break-word; }
+.rq-who > a:hover { color: var(--text-brand); text-decoration: underline; text-underline-offset: 3px; }
+.rq-asks { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 0; padding: 0; list-style: none; }
+.rq-asks > li { display: inline-flex; align-items: center; gap: 5px; color: var(--t2); white-space: nowrap; }
+:is(.rq-asks > li, .rq-ask) > svg { flex: none; color: var(--kd); }
+.rq-asks b { color: var(--t0); font-weight: 600; }
+.rq-asks > [data-off] > bdi { text-decoration: line-through; }
+.rq-list .rq-hours { color: var(--t2); white-space: nowrap; }
+.rq-hours b { color: var(--t0); font-weight: 600; }
+.rq-phone { display: none; }
+.rq-list .rq-sent { color: var(--t2); white-space: nowrap; }
+.rq-list .rq-sent > .rq-late { color: var(--sev-warning); font-weight: 600; }
+.rq-list :is(.rq-plain, .rq-nothing) { color: var(--t3); }
+.rq-list .pill-status { font-weight: 400; }
+.rq-state > div { display: flex; flex-direction: column; align-items: flex-start; gap: 2px 10px; }
+.rq-state .alert-chip { white-space: nowrap; }
+.pill-status:is([data-status="SUBMITTED"], [data-status="IN_REVIEW"]) { --state: var(--dot-info); }
+.pill-status[data-status="FINISHED"] { --state: var(--dot-ok); }
+.pill-status:is([data-status="CLOSED"], [data-status="WITHDRAWN"]) { color: var(--t3); }
+
+.rq-words { overflow-wrap: break-word; }
+
+/* The list course by course. */
+.table-group-row > th > .n { color: var(--t3); font-weight: 400; font-variant-numeric: tabular-nums; }
+.rq-by .table-group-row .ux-info { margin-block: -12px; vertical-align: middle; }
+.rq-by tbody tr > * { vertical-align: top; padding-block: 9px; }
+.rq-by tbody > tr:last-child > * { border-block-end: 1px solid var(--line-soft); }
+.rq-section { min-inline-size: 200px; }
+.rq-by .rq-section :is(small, span) { color: var(--t2); font-size: inherit; }
+.rq-section > .rq-alone { display: block; }
+.rq-section b { color: var(--t0); font-weight: 600; }
+.rq-people { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }
+.rq-people > li { display: flex; flex-wrap: wrap; align-items: center; gap: 1px 10px; }
+.rq-people > li > a { color: var(--t0); font-weight: 500; text-decoration: none; }
+.rq-people > li > a:hover { color: var(--text-brand); text-decoration: underline; text-underline-offset: 3px; }
+.rq-people small { color: var(--t3); font-size: var(--text-xs); }
+.rq-ask { display: inline-flex; align-items: center; gap: 4px; color: var(--t2); font-size: var(--text-xs); }
+.rq-why { flex: 1 1 100%; display: flex; align-items: flex-start; gap: 6px; color: var(--t2); font-size: var(--text-xs); line-height: 1.5; }
+.rq-why > svg { flex: none; margin-block-start: 2px; color: var(--sev-warning); }
+.rq-by .rqd-0 { color: var(--t4); }
+
+@container list-pane (min-width: 861px) { .rq-list .rq-who { min-inline-size: 244px; } }
+@container list-pane (max-width: 860px) { .rq-list :is(th, td):nth-child(3) { display: none; } }
+/* Too narrow for columns: a block for each request, and the whole of it leads to the request. */
+@container list-pane (max-width: 640px) {
+  :is(.rq-list, .rq-by) > thead { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+  :is(.rq-list, .rq-by), :is(.rq-list, .rq-by) > tbody { display: block; }
+  .list-pane > .bleed > :is(.rq-list, .rq-by) > tbody > tr > * { display: block; height: auto; padding: 0; border: 0; background: none; box-shadow: none; }
+  .rq-list > tbody > tr { position: relative; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; padding: 10px var(--page-pad); border-block-end: 1px solid var(--line-soft); }
+  .list-pane .rq-list > tbody > tr.selected { background: var(--sel); }
+  .list-pane .rq-list > tbody > tr > .rq-who { flex: 1 1 60%; min-inline-size: 0; }
+  .rq-list > tbody > tr > .rq-sent { text-align: end; }
+  .rq-list > tbody > tr > .rq-what { flex: 1 1 100%; }
+  /* When it was sent stands beside the name. */
+  .rq-list > tbody > tr > :is(.rq-what, .rq-hours, .rq-check, .rq-state) { order: 1; }
+  .rq-list > tbody > tr > .rq-state { margin-inline-start: auto; }
+  .rq-state > div { flex-flow: row wrap; align-items: center; justify-content: flex-end; }
+  .list-pane .rq-list > tbody > tr > .rq-check:has(> .rq-nothing) { display: none; }
+  .rq-list .rq-who > a::after { content: ''; position: absolute; inset: 0; }
+  .rq-hours .rq-desk { display: none; }
+  .rq-hours .rq-phone { display: inline; }
+  .rq-by > tbody > tr { display: block; padding: 10px var(--page-pad); border-block-end: 1px solid var(--line-soft); }
+  .rq-by > tbody > .table-group-row { padding-block: 5px; border-color: var(--line); background: var(--surface); }
+  .list-pane > .bleed > .rq-by > tbody > tr > [data-label] { display: inline-block; margin-block-start: 6px; margin-inline-end: 16px; color: var(--t2); font-size: var(--text-xs); }
+  .rq-by [data-label]::before { content: attr(data-label) ": "; color: var(--t3); }
+  .rq-people { gap: 0; }
+  .rq-people > li { position: relative; padding-block: 7px; }
+  .rq-people > li + li { border-block-start: 1px solid var(--line-soft); }
+  .rq-section + .rq-who > .rq-people { margin-block-start: 2px; }
+  .rq-by > tbody > tr > .rq-who:first-child > .rq-people { margin-block: -7px; }
+  /* Beside the name only how long ago: with the number the line would be full. */
+  .rq-people > li > a { flex: 1 1 calc(100% - 92px); }
+  .rq-people > li > a::after { content: ''; position: absolute; inset: 0; }
+  .rq-people > li > :not(a, .rq-ago) { order: 1; }
+}
+@media (max-width: 640px) { .rq-line { --tab-gap: 14px; } }
+@media (max-width: 768px) {
+  /* One button, to the other view. */
+  .page-header-right > .rq-view { border: 0; background: none; }
+  .rq-view > [aria-current] { display: none; }
+  .rq-view > .ux-seg-item { inline-size: 44px; min-block-size: 44px; padding: 0; border: 0; color: var(--t1); }
+  .rq-view > .ux-seg-item > svg { display: block; }
+  .rq-view > .ux-seg-item > span { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .rq-line > .tab-line-end { justify-content: flex-start; gap: 0 20px; }
+  .rq-ticks { gap: 0 20px; }
+  html body .rq-line .btn.btn-sm { min-block-size: 44px; }
+}
+
+/* ── the pages that are not rebuilt yet ── */
 /* The heading is the student, or what became of the request: on a phone it takes the lines it
    needs, as nothing below repeats it. */
 .page-header-module { overflow: visible; white-space: normal; }

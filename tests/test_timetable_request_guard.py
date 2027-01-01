@@ -57,6 +57,8 @@ READERS = {
     "core/services/section_moves.py",
     "core/services/section_moves_copy.py",
     "core/services/section_moves_page.py",
+    # The list of a student's courses says a class time in the same words, and reads no request.
+    "core/services/student_course_list.py",
     "core/services/timetable_request.py",
     "core/services/timetable_request_checks.py",
     "core/services/timetable_request_copy.py",

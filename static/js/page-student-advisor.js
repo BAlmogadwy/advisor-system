@@ -29,6 +29,7 @@
   const historyBackdropBtn = document.getElementById('saHistoryBackdrop');
   const threadTitleEl = document.getElementById('saThreadTitle');
   const jumpLatestBtn = document.getElementById('saJumpLatest');
+  const askAdvisorBtn = document.getElementById('saAskAdvisor');
   if (!formEl || !questionEl || !messagesEl || !sendBtn || !convListEl) return;
 
   const newConversationTitle = newChatBtn
@@ -40,41 +41,46 @@
     failed:    AR ? 'لم نتمكّن من إعداد الإجابة.' : 'We could not complete the answer.',
     interrupted: AR ? 'توقّف إعداد الإجابة قبل اكتمالها.' : 'Answer preparation stopped before it finished.',
     abstained: AR ? 'لا تتوفر معلومات موثوقة كافية للإجابة عن هذا السؤال.' : 'There is not enough verified information to answer.',
-    escalated: AR ? 'تحتاج هذه الحالة إلى مراجعة المرشد الأكاديمي.' : 'Prepared for academic adviser review.',
+    escalated: AR ? 'تحتاج هذه الحالة إلى مراجعة المرشد الأكاديمي.' : 'An academic advisor has to review this.',
     retry:     AR ? 'إعادة المحاولة' : 'Retry',
     retryAnswer: AR ? 'إعادة محاولة إعداد الإجابة' : 'Retry preparing the answer',
     source:    AR ? 'المصدر' : 'Source',
     sources:   AR ? 'المصادر' : 'Sources',
-    details:   AR ? 'بيانات المصدر' : 'Source details',
     policyId:  AR ? 'رمز القاعدة الأكاديمية' : 'Policy ID',
     policyIds: AR ? 'رموز القواعد الأكاديمية' : 'Policy IDs',
     effective: AR ? 'فترة سريان اللائحة' : 'Effective period',
     approved:  AR ? 'المصدر معتمد' : 'Source status: approved',
     helpful:   AR ? 'هل كانت هذه الإجابة مفيدة؟' : 'Was this answer helpful?',
+    helpfulShort: AR ? 'إجابة مفيدة؟' : 'Helpful?',
     yes:       AR ? 'نعم' : 'Yes',
     no:        AR ? 'لا' : 'No',
     thanks:    AR ? 'شكرًا لملاحظتك.' : 'Thank you for the feedback.',
     page:      AR ? 'ص' : 'p.',
-    untitled:  AR ? 'جلسة إرشاد بلا عنوان' : 'Untitled advising session',
-    loadFail:  AR ? 'تعذّر تحميل جلسة الإرشاد.' : 'Could not load the advising session.',
-    listFail:  AR ? 'تعذّر تحميل محادثاتك السابقة.' : 'Could not load your previous conversations.',
+    untitled:  AR ? 'جلسة بلا عنوان' : 'Untitled session',
+    today:     AR ? 'اليوم' : 'Today',
+    yesterday: AR ? 'أمس' : 'Yesterday',
+    loadFail:  AR ? 'تعذّر تحميل الجلسة.' : 'Could not load the session.',
+    listFail:  AR ? 'تعذّر تحميل جلساتك السابقة.' : 'Could not load your previous sessions.',
     tryAgain:  AR ? 'أعد المحاولة' : 'Try again',
     signedOut: AR ? 'انتهت جلستك. سجّل الدخول من جديد.' : 'Your session has ended. Please sign in again.',
     signIn:    AR ? 'تسجيل الدخول' : 'Sign in',
-    me:        AR ? 'أنا' : 'Me',
+    me:        AR ? 'أنت:' : 'You:',
+    assistant: AR ? 'المساعد:' : 'Assistant:',
     sendFail:  AR ? 'تعذّر إرسال السؤال. أعد المحاولة.' : 'Could not send your question. Please try again.',
     offline:   AR ? 'لا يتوفر اتصال بالشبكة. بقي السؤال في خانة الكتابة؛ أعد المحاولة بعد عودة الاتصال.' : 'No connection. Your question is kept — try again.',
     why:       AR ? 'لماذا لم تكن الإجابة مفيدة؟' : 'Why was the answer not helpful?',
-    convList:  AR ? 'جلسات الإرشاد' : 'Advising sessions',
+    myPlan:    AR ? 'خطتي' : 'My plan',
+    whenGraduate: AR ? 'متى أتخرّج؟' : 'When do I graduate?',
+    buildTimetable: AR ? 'إنشاء جدول مقترح' : 'Build a timetable',
 
     timetableTitle: AR ? 'الجداول المقترحة' : 'Timetable alternatives',
     planningOnly: AR
-      ? 'هذه جداول إرشادية فقط؛ لا يؤدي عرضها إلى حفظ جدول أو تسجيل مقرر في بوابة الجامعة.'
-      : 'Planning proposals only — nothing is saved and no course is registered here.',
-    currentSections: AR ? 'الشُعب المحتفَظ بها من الجدول المسجّل فعليًا' : 'Current retained sections',
-    expectedSections: AR ? 'الشُعب المحتفَظ بها من الجدول المتوقع' : 'Expected-plan sections retained',
+      ? 'مقترحات للتخطيط فقط؛ لا يُحفظ جدول ولا يُسجَّل مقرر هنا.'
+      : 'Planning proposals only: nothing is saved and no course is registered here.',
+    currentSections: AR ? 'الشُعب الباقية من الجدول المسجّل فعليًا' : 'Registered sections that stay',
+    expectedSections: AR ? 'الشُعب الباقية من الجدول المتوقع' : 'Expected sections that stay',
     plannerOption: AR ? 'الجدول المقترح' : 'Planner option',
-    creditHours: AR ? 'الساعات المعتمدة' : 'credits',
+    creditHours: AR ? 'الساعات المعتمدة' : 'Credit hours',
     creditCeiling: AR
       ? 'الحد الأعلى للساعات المعتمدة للجدول'
       : 'Timetable credit ceiling',
@@ -82,7 +88,7 @@
       ? 'المجموع الدقيق المطلوب لساعات الجدول'
       : 'Exact timetable credit target',
     creditHourUnit: AR ? 'ساعة معتمدة' : 'credit hours',
-    courseCoverage: AR ? 'المقررات المدرجة' : 'Courses scheduled',
+    courseCoverage: AR ? 'المقررات المدرجة' : 'Courses placed',
     courses: AR ? 'مقررات الجدول' : 'Courses',
     addedCourses: AR ? 'المقررات المضافة' : 'Added courses',
     isAdded: AR ? 'مضاف' : 'added',
@@ -121,61 +127,56 @@
 
     graduationMapTitle: AR ? 'المسار التقديري حتى إكمال الخطة الدراسية' : 'Scenario path to plan completion',
     graduationMapComplete: AR
-      ? 'يشمل هذا التقدير جميع متطلبات الخطة الدراسية. وهو مسار إرشادي، وليس موعدًا رسميًا للتخرج.'
-      : 'The simulation reached every plan requirement. This is a planning estimate, not an official graduation date.',
+      ? 'تقدير إرشادي يشمل جميع متطلبات الخطة، وليس موعدًا رسميًا للتخرج.'
+      : 'A planning estimate that reaches every plan requirement, not an official graduation date.',
     graduationMapIncomplete: AR
-      ? 'تعرض الخريطة المقررات التي أمكن ترتيبها فقط، وتتوقف عند المتطلبات التي تعذّر حسمها؛ لذلك لا تمثل موعدًا نهائيًا للتخرج.'
-      : 'The map shows only what the simulation could schedule, then stops at unresolved requirements; it is not a final graduation date.',
+      ? 'يشمل ما أمكن ترتيبه فقط، ويتوقف عند المتطلبات التي تعذّر حسمها؛ وليس موعدًا نهائيًا للتخرج.'
+      : 'Holds only what could be scheduled and stops at the unresolved requirements; it is not a final graduation date.',
     graduationReadOnly: AR
-      ? 'هذا تقدير إرشادي فقط؛ لا يغيّر الجدول المسجّل فعليًا أو الجدول المتوقع، ولا يسجّل مقررات في بوابة الجامعة.'
-      : 'Read-only scenario — it does not change your timetable or register courses in the university portal.',
+      ? 'لا يغيّر جدولك، ولا يسجّل مقررات في بوابة الجامعة.'
+      : 'It does not change your timetable or register courses in the university portal.',
     scenarioTerms: AR ? 'حسب الفصول التقديرية' : 'By scenario term',
     prerequisiteChain: AR ? 'حسب سلسلة المتطلبات السابقة' : 'By prerequisite chain',
-    completedBefore: AR ? 'مجتاز قبل فصل البداية' : 'Passed before scenario',
-    planningBaselineScenario: AR ? 'فصل البداية' : 'Planning baseline term',
-    projectedScenario: AR ? 'فصل تقديري' : 'Projected term',
-    assumedBaseline: AR ? 'يُفترض اجتيازه بنهاية فصل البداية' : 'Assumed passed in the planning baseline term',
+    completedBefore: AR ? 'مجتاز سابقًا' : 'Passed before',
+    registeredBaseline: AR ? 'الجدول المسجّل' : 'Registered timetable',
+    recommendedBaseline: AR ? 'المقررات الموصى بها' : 'Recommended courses',
+    optimizedBaseline: AR ? 'العروض المحسّنة' : 'Optimized current offerings',
+    assumedBaseline: AR ? 'يُفترض اجتيازه' : 'Assumed passed',
     projectedCourse: AR ? 'مُدرج في فصل تقديري' : 'Planned in scenario',
     unresolvedCourse: AR ? 'تعذّر تحديد فصل مناسب له' : 'Unresolved',
-    unresolvedRequirements: AR ? 'مقررات تعذّر إدراجها في الفصول التقديرية' : 'Requirements the simulation could not resolve',
+    unresolvedRequirements: AR ? 'متطلبات تعذّر إدراجها' : 'Unresolved requirements',
     missingPrerequisites: AR ? 'متطلبات سابقة غير مستوفاة' : 'Missing prerequisites',
     creditGate: AR ? 'شرط الساعات المعتمدة' : 'Credit requirement',
-    scenarioChange: AR ? 'التغيير المفترض في فصل البداية' : 'Planning-baseline change in this scenario',
-    removed: AR ? 'المقررات المفترض حذفها:' : 'Removed',
+    removed: AR ? 'المقررات المفترض حذفها' : 'Assumed removed',
     noncompletion: AR
-      ? 'المقررات المفترض عدم اجتيازها بعد هذا الفصل:'
+      ? 'المقررات المفترض عدم اجتيازها بعد هذا الفصل'
       : 'Assumed not completed after this term',
-    added: AR ? 'المقررات المفترض إضافتها:' : 'Added',
-    maximumPerTerm: AR ? 'الحد الأعلى للساعات المعتمدة في كل فصل تقديري' : 'Simulation cap per term',
+    added: AR ? 'المقررات المفترض إضافتها' : 'Assumed added',
+    maximumPerTerm: AR ? 'الحد الأعلى للساعات المعتمدة في كل فصل' : 'Most credit hours per term',
     waitingTerm: AR ? 'لا توجد مقررات مدرجة في هذا الفصل التقديري' : 'no planned courses',
-    openFullMap: AR ? 'فتح الخريطة في عرض كامل' : 'Open full scenario map',
-    closeFullMap: AR ? 'إغلاق العرض الكامل' : 'Close full-screen map',
-    moreScenarioCourses: function (count) {
-      return AR ? 'عرض مقررات إضافية (' + count + ')' : 'Show ' + count + ' more courses';
-    },
+    openFullMap: AR ? 'الخريطة كاملة' : 'Full map',
+    closeFullMap: AR ? 'إغلاق' : 'Close',
 
-    askHuman:  AR ? 'طلب مراجعة من المرشد الأكاديمي' : 'Ask an academic adviser',
-    sendCase:  AR ? 'إرسال الحالة إلى المرشد الأكاديمي' : 'Send this case to an adviser',
-    /* "may need" — never "has been approved" or "an adviser is looking at it".
+    askHuman:  AR ? 'إحالة السؤال إلى مرشدي' : 'Ask my advisor',
+    sendCase:  AR ? 'إرسال الحالة إلى مرشدي' : 'Send this case to my advisor',
+    /* "may need" — never "has been approved" or "an advisor is looking at it".
        Nothing has been agreed at the point this is shown. */
     mayNeed:   AR ? 'قد تحتاج هذه الحالة إلى مراجعة المرشد الأكاديمي.'
-                  : 'This case may need review by an academic adviser.',
+                  : 'This case may need review by an academic advisor.',
     willSend:  AR ? 'ستُرسل المعلومات الآتية إلى المرشد الأكاديمي:' : 'What will be sent:',
     wontSend:  AR ? 'لن تُرسل جلسات الإرشاد الأخرى ولا السجلات الداخلية للنظام.'
-                  : 'Your other advising sessions and the system’s internal records will not be sent.',
-    noteAsk:   AR ? 'هل تريد إضافة توضيح للمرشد الأكاديمي؟' : 'Would you like to add anything for the adviser?',
+                  : 'Your other sessions and the system’s internal records will not be sent.',
+    noteAsk:   AR ? 'توضيح للمرشد الأكاديمي' : 'A note for the advisor',
     optional:  AR ? 'اختياري' : 'optional',
     confirm:   AR ? 'إرسال' : 'Send',
     cancel:    AR ? 'إلغاء' : 'Cancel',
-    caseSent:  AR ? 'أُرسلت الحالة إلى المرشد الأكاديمي' : 'Sent to an academic adviser',
+    caseSent:  AR ? 'أُرسلت الحالة إلى المرشد الأكاديمي' : 'Sent to an academic advisor',
     caseRef:   AR ? 'رقم الحالة' : 'Case number',
     caseState: AR ? 'الحالة' : 'Status',
     caseWhen:  AR ? 'تاريخ الإرسال' : 'Submitted',
-    viewCase:  AR ? 'عرض الحالة' : 'View case',
-    backToChat: AR ? 'العودة إلى جلسة الإرشاد' : 'Back to the advising session',
-    caseFail:  AR ? 'تعذّر إرسال الحالة. لم تتغيّر جلسة الإرشاد.'
-                  : 'Could not send the case. Nothing in your advising session changed.',
-    adviserReply: AR ? 'رد المرشد الأكاديمي' : 'The adviser’s reply',
+    caseFail:  AR ? 'تعذّر إرسال الحالة. لم يتغيّر شيء في الجلسة.'
+                  : 'Could not send the case. Nothing in the session changed.',
+    adviserReply: AR ? 'رد المرشد الأكاديمي' : 'The advisor’s reply',
   };
 
   /* CATEGORIES, not values. The student already has every one of these in front of
@@ -186,14 +187,14 @@
   const SHARED_ITEMS = AR
       ? [
         'سؤالك',
-        'إجابة مرشد التخطيط الأكاديمي',
+        'إجابة المساعد الافتراضي',
         'حالة الإجابة وسبب الإحالة',
         'المصادر المعروضة مع الإجابة',
         'المعلومات التي حُدّدت على أنها ناقصة، إن وجدت',
       ]
     : [
         'your question',
-        'the adviser’s answer',
+        'the assistant’s answer',
         'the answer’s status and why it is being referred',
         'the sources shown with the answer',
         'any recorded missing information',
@@ -205,7 +206,7 @@
     ['information_outdated',        AR ? 'المعلومات الواردة غير محدّثة' : 'The information is outdated'],
     ['missing_details',             AR ? 'الإجابة لا تتضمن التفاصيل الكافية' : 'The answer is incomplete'],
     ['citation_not_helpful',        AR ? 'المصدر لا يدعم الإجابة بوضوح' : 'The source is not helpful'],
-    ['needed_human_adviser',        AR ? 'أفضّل مراجعة مرشد أكاديمي' : 'I need a human adviser'],
+    ['needed_human_adviser',        AR ? 'أفضّل مراجعة مرشد أكاديمي' : 'I need a human advisor'],
   ];
 
   /* Statuses that carry a real answer beneath them. */
@@ -274,22 +275,65 @@
   }
 
   function labelledValue(label, value) {
-    return AR
-      ? label + ': \u2066' + String(value) + '\u2069'
-      : String(value) + ' ' + label;
+    return AR ? label + ': \u2066' + String(value) + '\u2069' : label + ': ' + String(value);
   }
 
-  /* The conversation list is navigation, not part of the academic answer. Keeping
-     it in an off-canvas drawer gives structured results the full workspace width
-     while preserving every existing conversation action. */
+  /* An icon of the site's own set (icons.js), or nothing where the page does not load it: the
+     picture the Telegram channel sends is drawn with this script alone. */
+  function icon(name, size) {
+    if (!window.uiIcon) return null;
+    const host = document.createElement('span');
+    host.innerHTML = safeHtml`${window.uiIcon(name, size || 16)}`;
+    return host.firstElementChild;
+  }
+
+  /* A button (or, with an address, a link) of the shared kind: an icon, then its words. */
+  function action(className, iconName, words, href) {
+    const node = document.createElement(href ? 'a' : 'button');
+    node.className = 'btn ' + className;
+    if (href) node.href = href;
+    else node.type = 'button';
+    const drawing = iconName ? icon(iconName, 15) : null;
+    if (drawing) node.appendChild(drawing);
+    node.appendChild(el('span', null, words));
+    return node;
+  }
+
+  /* A term as every page writes it, from the "1448/2" an answer carries. */
+  function termName(value) {
+    const at = /^\s*(\d+)\/(\d+)\s*$/.exec(String(value || ''));
+    if (!at) return String(value || '');
+    return AR ? 'الفصل ' + at[2] + '، ' + at[1] : 'Term ' + at[2] + ', ' + at[1];
+  }
+
+  /* The name of a course as the pages write it (shared-utils.js), where that is loaded. */
+  function readableName(name) {
+    return typeof window.courseDisplayName === 'function'
+      ? window.courseDisplayName(name) : String(name || '');
+  }
+
+  function mediaQuery(query) {
+    return window.matchMedia ? window.matchMedia(query) : { matches: false, addEventListener: function () {} };
+  }
+
+  /* The sessions stand beside the open one. Where the window has no room for both they are a
+     drawer, which the button in the page's bar opens (page-student-advisor.css has the same width). */
+  const drawerView = mediaQuery('(max-width: 1024px)');
+
   function setHistoryOpen(open, restoreFocus) {
     if (!layoutEl || !historyDrawerEl || !historyToggleBtn) return;
-    layoutEl.classList.toggle('history-open', !!open);
-    historyDrawerEl.setAttribute('aria-hidden', String(!open));
-    historyToggleBtn.setAttribute('aria-expanded', String(!!open));
-    if (open && historyCloseBtn) historyCloseBtn.focus();
-    if (!open && restoreFocus) historyToggleBtn.focus();
+    const drawer = drawerView.matches;
+    const shown = drawer && !!open;
+    layoutEl.classList.toggle('history-open', shown);
+    if (drawer) historyDrawerEl.setAttribute('aria-hidden', String(!shown));
+    else historyDrawerEl.removeAttribute('aria-hidden');
+    historyToggleBtn.setAttribute('aria-expanded', String(shown));
+    if (shown && historyCloseBtn) historyCloseBtn.focus();
+    if (drawer && !shown && restoreFocus) historyToggleBtn.focus();
   }
+
+  setHistoryOpen(false, false);
+  drawerView.addEventListener('change', function () { setHistoryOpen(false, false); });
 
   if (historyToggleBtn) {
     historyToggleBtn.addEventListener('click', function () {
@@ -309,13 +353,23 @@
   });
 
   /* A compact one-line composer that grows only when the question needs it. The
-     cap prevents a long draft from shrinking the conversation into a sliver. */
+     cap prevents a long draft from shrinking the conversation into a sliver; the
+     least height is the style sheet's. */
   function resizeComposer() {
     questionEl.style.height = 'auto';
-    const height = Math.min(Math.max(questionEl.scrollHeight, 46), 144);
-    questionEl.style.height = height + 'px';
-    formEl.classList.toggle('is-expanded', height > 58);
+    const edges = questionEl.offsetHeight - questionEl.clientHeight;
+    questionEl.style.height = Math.min(questionEl.scrollHeight + edges, 144) + 'px';
   }
+
+  /* A phone has room for the first words of the hint only. */
+  const narrowView = mediaQuery('(max-width: 560px)');
+  const longHint = questionEl.placeholder;
+  function fitHint() {
+    const short = questionEl.dataset.shortPlaceholder;
+    if (short) questionEl.placeholder = narrowView.matches ? short : longHint;
+  }
+  fitHint();
+  narrowView.addEventListener('change', fitHint);
 
   questionEl.addEventListener('input', resizeComposer);
   questionEl.addEventListener('keydown', function (event) {
@@ -325,10 +379,11 @@
   });
   resizeComposer();
 
-  /* The advisor is a workspace, not a fixed dashboard card. Measure the visible
-     viewport below the page heading so the composer sits at its lower edge. The
-     visual viewport matters on phones: it shrinks when the software keyboard
-     opens, while 100vh does not reliably do so. */
+  /* On a large window the page frame gives the conversation the height that is left
+     (content_fill). On a small one it is measured here: what the visible part of the
+     window leaves between the page's bar and the tab bar of a phone. The visual
+     viewport matters there: it shrinks when the software keyboard opens, while 100vh
+     does not reliably do so, and the composer has to stand on the keyboard. */
   let workspaceResizeFrame = null;
   function fitWorkspaceToViewport() {
     workspaceResizeFrame = null;
@@ -339,10 +394,11 @@
       ? viewport.offsetTop + viewport.height
       : window.innerHeight;
     const layoutTop = Math.max(layoutEl.getBoundingClientRect().top, viewportTop);
-    const keyboardOpen = !!viewport && viewport.height < window.innerHeight - 100;
-    const minimum = keyboardOpen ? 240 : (window.innerWidth <= 768 ? 360 : 480);
-    const available = Math.floor(viewportBottom - layoutTop - 12);
-    layoutEl.style.setProperty('--sa-workspace-height', Math.max(minimum, available) + 'px');
+    const tabs = document.getElementById('tabBar');
+    const tabsTop = tabs && tabs.getClientRects().length
+      ? tabs.getBoundingClientRect().top : Infinity;
+    const available = Math.floor(Math.min(viewportBottom, tabsTop) - layoutTop);
+    layoutEl.style.setProperty('--sa-workspace-height', Math.max(240, available) + 'px');
   }
   function scheduleWorkspaceFit() {
     if (workspaceResizeFrame !== null) cancelAnimationFrame(workspaceResizeFrame);
@@ -568,37 +624,45 @@
       if (g.ids.indexOf(c.policy_id) === -1) g.ids.push(c.policy_id);
     });
 
+    /* A reference is one line, and the line itself opens what stands behind it. */
     const box = el('div', 'sa-citations');
-    box.appendChild(el('h4', 'sa-citations-title', groups.length > 1 ? T.sources : T.source));
+    box.appendChild(el('h4', 'sa-citations-title visually-hidden', groups.length > 1 ? T.sources : T.source));
 
     const list = el('ol', 'sa-citation-list');
     groups.forEach(function (g) {
       const c = g.citation;
       const item = el('li', 'sa-citation');
-      const parts = [c.document_title];
-      if (c.edition) parts.push((AR ? 'الإصدار ' : 'edition ') + c.edition);
-      if (c.page) parts.push(T.page + ' ' + c.page);
-      /* The reference carries an Arabic document title and Latin page numbers, and
-         it is shown in whichever interface language the student chose — so its own
-         direction is a property of the text, not of the page. «ص 24-23» was one of
-         the ranges arriving reversed. */
-      item.appendChild(
-        writeText(el('span', 'sa-citation-text'), parts.filter(Boolean).join(AR ? '، ' : ', '))
-      );
+      const comma = AR ? '، ' : ', ';
+      const where = [];
+      if (c.edition) where.push((AR ? 'الإصدار ' : 'edition ') + c.edition);
+      if (c.page) where.push(T.page + ' ' + c.page);
+      const details = el('details', 'sa-citation-details sa-fold');
+      const summary = el('summary');
+      const drawing = icon('file', 15);
+      if (drawing) summary.appendChild(drawing);
+      /* The title of a document has the direction of its own words; what stands around it is the
+         page's. «ص 24-23» was one of the ranges arriving reversed. */
+      const line = el('span', 'sa-citation-text');
+      if (c.document_title) line.appendChild(writeText(el('bdi'), c.document_title));
+      if (where.length) {
+        appendDirected(line, (c.document_title ? comma : '') + where.join(comma), AR ? 'rtl' : 'ltr');
+      }
+      summary.appendChild(line);
+      details.appendChild(summary);
 
-      const details = el('details', 'sa-citation-details');
-      details.appendChild(el('summary', null, T.details));
       const dl = el('dl', 'sa-citation-meta');
       dl.appendChild(el('dt', null, g.ids.length > 1 ? T.policyIds : T.policyId));
-      g.ids.forEach(function (id) { dl.appendChild(el('dd', 'sa-citation-policy-id', id)); });
+      g.ids.forEach(function (id) {
+        dl.appendChild(el('dd', 'sa-citation-policy-id')).appendChild(ltrNode('bdi', null, id));
+      });
       if (c.effective_from || c.effective_to) {
         dl.appendChild(el('dt', null, T.effective));
-        const span = el('dd', null, [c.effective_from, c.effective_to].filter(Boolean).join(' — '));
         /* «2024-09-01 — 2026-08-31» contains no strong-LTR character, so inside an
            Arabic paragraph the bidi algorithm swaps the two dates and the student
            reads the validity period ending before it starts. */
-        span.setAttribute('dir', 'ltr');
-        dl.appendChild(span);
+        dl.appendChild(el('dd')).appendChild(
+          ltrNode('bdi', null, [c.effective_from, c.effective_to].filter(Boolean).join(' — '))
+        );
       }
       details.appendChild(dl);
       details.appendChild(el('p', 'sa-citation-approved', T.approved));
@@ -612,11 +676,11 @@
   /* ── feedback ───────────────────────────────────────────────── */
   function renderFeedback(message) {
     const wrap = el('div', 'sa-feedback');
-    const prompt = el('span', 'sa-feedback-q', T.helpful);
+    const prompt = el('span', 'sa-feedback-q', T.helpfulShort);
     wrap.appendChild(prompt);
 
-    const yes = el('button', 'btn btn-neutral btn-sm sa-fb-btn', T.yes);
-    const no = el('button', 'btn btn-neutral btn-sm sa-fb-btn', T.no);
+    const yes = el('button', 'btn btn-ghost btn-sm sa-fb-btn', T.yes);
+    const no = el('button', 'btn btn-ghost btn-sm sa-fb-btn', T.no);
     yes.type = 'button'; no.type = 'button';
     yes.setAttribute('aria-label', T.helpful + ' — ' + T.yes);
     no.setAttribute('aria-label', T.helpful + ' — ' + T.no);
@@ -666,7 +730,7 @@
     no.addEventListener('click', function () { reasonsBox.hidden = false; send('NOT_HELPFUL', []); });
 
     REASONS.forEach(function (pair) {
-      const b = el('button', 'btn btn-neutral btn-sm sa-fb-reason', pair[1]);
+      const b = el('button', 'btn btn-outline-secondary btn-sm sa-fb-reason', pair[1]);
       b.type = 'button';
       b.dataset.code = pair[0];
       b.setAttribute('aria-pressed', 'false');
@@ -676,9 +740,8 @@
         if (b.dataset.code === 'needed_human_adviser' && b.classList.contains('is-selected')) {
           /* The chip said what they need; offering the same preview here saves
              them hunting for a second button that means the same thing. */
-          const host = wrap.parentElement
-            ? wrap.parentElement.querySelector('.sa-escalate')
-            : null;
+          const answer = wrap.closest('.va-message');
+          const host = answer && answer.querySelector('.sa-escalate');
           if (host) openPreview(message, host);
         }
         const chosen = Array.prototype.slice
@@ -712,6 +775,23 @@
   }
 
 
+  /* The pages that hold what an answer shows, and go on from it. */
+  function renderPlaces(presentation) {
+    const places = {
+      graduation_scenario: [
+        ['grid', T.myPlan, cfg.urls.plan],
+        ['graduation', T.whenGraduate, cfg.urls.graduation],
+      ],
+      timetable_proposals: [['calendar', T.buildTimetable, cfg.urls.timetable]],
+    }[presentation && presentation.kind];
+    if (!places) return null;
+    const row = el('div', 'sa-places');
+    places.forEach(function (place) {
+      if (place[2]) row.appendChild(action('btn-outline-secondary btn-sm', place[0], place[1], place[2]));
+    });
+    return row.childNodes.length ? row : null;
+  }
+
   /* ── handing the case to a person ─────────────────────────────
      Available on every completed answer, because being satisfied with a reply is
      not a precondition for wanting a person to look at it. Prominent only when
@@ -725,7 +805,7 @@
     }
     const button = el(
       'button',
-      'btn btn-sm sa-escalate-btn' + (wanted ? ' btn-primary' : ' btn-neutral'),
+      'btn btn-sm sa-escalate-btn' + (wanted ? ' btn-primary' : ' btn-ghost'),
       wanted ? T.sendCase : T.askHuman
     );
     button.type = 'button';
@@ -751,7 +831,7 @@
     const noteId = 'sa-note-' + message.id;
     const label = el('label', 'sa-preview-note-label', T.noteAsk + ' (' + T.optional + ')');
     label.setAttribute('for', noteId);
-    const note = el('textarea', 'sa-preview-note');
+    const note = el('textarea', 'form-control sa-preview-note');
     note.id = noteId;
     note.rows = 3;
     note.maxLength = 2000;
@@ -759,11 +839,15 @@
     panel.appendChild(note);
 
     const actions = el('div', 'sa-preview-actions');
-    const send = el('button', 'btn btn-sm btn-primary sa-preview-send', T.confirm);
-    const cancel = el('button', 'btn btn-sm sa-preview-cancel', T.cancel);
+    const send = el('button', 'btn btn-primary sa-preview-send', T.confirm);
+    const cancel = el('button', 'btn btn-outline-secondary sa-preview-cancel', T.cancel);
     send.type = 'button';
     cancel.type = 'button';
-    cancel.addEventListener('click', function () { panel.remove(); });
+    cancel.addEventListener('click', function () {
+      panel.remove();
+      const opener = host.querySelector('.sa-escalate-btn');
+      if (opener) opener.focus();
+    });
     send.addEventListener('click', function () {
       send.disabled = true;
       submitCase(message, note.value, panel, host, send);
@@ -785,6 +869,7 @@
     if (res.ok && res.body && res.body.escalation) {
       panel.remove();
       host.replaceWith(renderCaseCard(res.body.escalation));
+      syncAskAdvisor();
       announce(T.caseSent);
       return;
     }
@@ -807,23 +892,29 @@
   /* Durable: it is rendered from the stored case on every load, not held in page
      memory, so the reference survives a reload — which is when a student who has
      been waiting comes back to look for it. */
+  const CASE_TONES = { NEEDS_INFORMATION: 'a', RESOLVED: 'g', CLOSED: 'muted' };
+
   function renderCaseCard(escalation) {
     const card = el('div', 'sa-case');
     card.appendChild(el('h4', 'sa-case-title', T.caseSent));
 
     const dl = el('dl', 'sa-case-meta');
-    dl.appendChild(el('dt', null, T.caseRef));
+    const fact = function (label, value) {
+      const pair = el('div');
+      pair.appendChild(el('dt', null, label + ':'));
+      pair.appendChild(value);
+      dl.appendChild(pair);
+    };
     /* The reference is the one string a student reads back to a person over the
        phone. It is Latin and digits with separators, so in an Arabic panel it is
        exactly the shape UAX#9 reorders. */
-    dl.appendChild(writeText(el('dd', 'sa-case-ref'), escalation.reference));
-    dl.appendChild(el('dt', null, T.caseState));
-    dl.appendChild(
-      writeText(el('dd', 'sa-case-status'), escalation.status_label || escalation.status)
-    );
+    fact(T.caseRef, writeText(el('dd', 'sa-case-ref'), escalation.reference));
+    const tone = CASE_TONES[escalation.status] || 'b';
+    fact(T.caseState, writeText(
+      el('dd', 'sa-case-status pill-status pill-' + tone), escalation.status_label || escalation.status
+    ));
     if (escalation.created_at) {
-      dl.appendChild(el('dt', null, T.caseWhen));
-      dl.appendChild(writeText(el('dd', 'sa-case-when'), formatDate(escalation.created_at)));
+      fact(T.caseWhen, writeText(el('dd', 'sa-case-when'), formatDate(escalation.created_at)));
     }
     card.appendChild(dl);
 
@@ -850,14 +941,20 @@
     return card;
   }
 
+  /* "Today", "Yesterday", "23 August", and the year of another year. The digits are the
+     site's own in both languages. */
   function formatDate(iso) {
-    try {
-      return new Date(iso).toLocaleDateString(AR ? 'ar' : 'en', {
-        year: 'numeric', month: 'long', day: 'numeric',
-      });
-    } catch (e) {
-      return String(iso).slice(0, 10);
-    }
+    const day = new Date(iso);
+    if (Number.isNaN(day.getTime())) return String(iso || '').slice(0, 10);
+    const now = new Date();
+    const ago = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+      - new Date(day.getFullYear(), day.getMonth(), day.getDate());
+    const days = Math.round(ago / 86400000);
+    if (days === 0) return T.today;
+    if (days === 1) return T.yesterday;
+    const parts = { day: 'numeric', month: 'long' };
+    if (day.getFullYear() !== now.getFullYear()) parts.year = 'numeric';
+    return day.toLocaleDateString(AR ? 'ar-u-ca-gregory-nu-latn' : 'en-GB', parts);
   }
 
   /* ── messages ───────────────────────────────────────────────── */
@@ -1000,7 +1097,6 @@
     const article = el('article', 'va-message sa-thinking-message');
     article.id = 'saThinkingMessage';
     article.setAttribute('aria-hidden', 'true');
-    article.appendChild(el('div', 'va-avatar', 'AI'));
     const bubble = el('div', 'va-bubble');
     bubble.appendChild(el('span', 'sa-thinking-label', T.thinking));
     article.appendChild(bubble);
@@ -1127,7 +1223,7 @@
     const heading = el('div', 'sa-tt-heading');
     heading.appendChild(el('h4', 'sa-tt-title', T.timetableTitle));
     if (presentation.planning_term) {
-      heading.appendChild(ltrNode('span', 'sa-tt-term', presentation.planning_term));
+      heading.appendChild(el('span', 'sa-tt-term', termName(presentation.planning_term)));
     }
     wrap.appendChild(heading);
     wrap.appendChild(el('p', 'sa-tt-boundary', T.planningOnly));
@@ -1155,7 +1251,7 @@
 
     if (mustTake.length || pinned.length || creditCeiling !== null || targetCredits !== null) {
       const constraints = el('section', 'sa-tt-constraints');
-      constraints.appendChild(el('h5', 'sa-tt-subtitle', T.enforcedConstraints));
+      constraints.setAttribute('aria-label', T.enforcedConstraints);
       const chips = el('div', 'sa-tt-constraint-chips');
       mustTake.forEach(function (code) {
         const chip = el('span', 'sa-tt-constraint-chip is-required');
@@ -1237,14 +1333,10 @@
     }, kept).flatMap(function (course) { return course.classes; }));
 
     if (baseline.length) {
-      const retained = el('details', 'sa-tt-current');
+      const retained = el('details', 'sa-tt-current sa-fold');
       const retainedLabel = baselineKind === 'EXPECTED_PLAN'
         ? T.expectedSections : T.currentSections;
-      retained.appendChild(el(
-        'summary',
-        null,
-        AR ? labelledValue(retainedLabel, baseline.length) : retainedLabel + ' (' + baseline.length + ')'
-      ));
+      retained.appendChild(el('summary', null, labelledValue(retainedLabel, baseline.length)));
       const body = el('div', 'sa-tt-body');
       body.appendChild(renderTimetable(kept, [], { hueOf: hueOf, opens: opens }));
       retained.appendChild(body);
@@ -1262,7 +1354,7 @@
 
     const optionList = el('div', 'sa-tt-options');
     alternatives.forEach(function (option, index) {
-      const details = el('details', 'sa-tt-option');
+      const details = el('details', 'sa-tt-option sa-fold');
       details.open = index === 0;
       const summary = el('summary', 'sa-tt-summary');
       const names = (option.planner_options || []).filter(Boolean);
@@ -1275,9 +1367,7 @@
       const coverage = Number(option.scheduled_courses || 0) + '/' + Number(option.target_courses || 0);
       const credits = Number(option.total_credit_hours || option.proposed_credit_hours || 0);
       const meta = el('span', 'sa-tt-summary-meta');
-      meta.appendChild(AR
-        ? el('span', 'sa-tt-coverage', labelledValue(T.courseCoverage, coverage))
-        : ltrNode('span', 'sa-tt-coverage', coverage));
+      meta.appendChild(el('span', 'sa-tt-coverage', labelledValue(T.courseCoverage, coverage)));
       if (credits) meta.appendChild(el('span', 'sa-tt-credits', labelledValue(T.creditHours, credits)));
       summary.appendChild(meta);
       details.appendChild(summary);
@@ -1307,7 +1397,9 @@
         unplaced.forEach(function (course) {
           const item = el('li');
           item.appendChild(ltrNode('strong', 'sa-tt-course-key', course.course_code || ''));
-          if (course.course_name) item.appendChild(document.createTextNode(' — ' + course.course_name));
+          if (course.course_name) {
+            item.appendChild(el('bdi', 'sa-tt-course-name', readableName(course.course_name)));
+          }
           if (course.reason) item.appendChild(el('span', 'sa-tt-reason')).appendChild(el('bdi', null, course.reason));
           unplacedList.appendChild(item);
         });
@@ -1320,20 +1412,30 @@
     return wrap;
   }
 
-  function graduationBandLabel(value) {
+  /* A scenario is a list of bands: the courses passed before it, then its terms. The server
+     writes a term as "Projected 1448/2" and the first one by what it holds, "Registered
+     timetable 1448/1". A stored answer can still say "Planning baseline" or "Current" there:
+     neither is repeated, for the term that is planned is not always the running one. */
+  const BAND = /^(.*\S)\s+(\d+\/\d+)$/;
+  const BAND_HOLDS = {
+    'Registered timetable': T.registeredBaseline,
+    'Recommended starting term': T.recommendedBaseline,
+    'Optimized current offerings': T.optimizedBaseline,
+    'Planning baseline': '',
+    Current: '',
+    Projected: '',
+  };
+
+  function graduationBand(value) {
     const label = String(value || '');
-    if (label === 'Completed before the scenario') return T.completedBefore;
-    if (label.indexOf('Planning baseline ') === 0) {
-      return T.planningBaselineScenario + (AR ? ': ' : ' ') + label.slice('Planning baseline '.length);
-    }
-    if (label.indexOf('Current ') === 0) {
-      // Backward compatibility for already stored presentation payloads.
-      return T.planningBaselineScenario + (AR ? ': ' : ' ') + label.slice('Current '.length);
-    }
-    if (label.indexOf('Projected ') === 0) {
-      return T.projectedScenario + (AR ? ': ' : ' ') + label.slice('Projected '.length);
-    }
-    return label;
+    if (label === 'Completed before the scenario') return { name: T.completedBefore, holds: '' };
+    const at = BAND.exec(label);
+    return at && at[1] in BAND_HOLDS
+      ? { name: termName(at[2]), holds: BAND_HOLDS[at[1]] } : { name: label, holds: '' };
+  }
+
+  function graduationBandLabel(value) {
+    return graduationBand(value).name;
   }
 
   function graduationGraphStrings(labels) {
@@ -1347,6 +1449,8 @@
     };
   }
 
+  /* The path in an answer: a column for every term, and the courses of each by code and name.
+     The whole map, with its lines, opens over the page. */
   function renderGraduationMobileList(graph, labels) {
     const host = el('div', 'sa-grad-mobile');
     const byTerm = new Map();
@@ -1356,68 +1460,79 @@
       if (!byTerm.has(key)) byTerm.set(key, []);
       byTerm.get(key).push(code);
     });
-    const statusText = {
-      passed: T.completedBefore,
-      studying: T.assumedBaseline,
-      open: T.projectedCourse,
-      locked: T.unresolvedCourse,
+    const stateOf = function (code) { return (graph.statusOf && graph.statusOf[code]) || 'locked'; };
+    /* Nothing is said of a course that simply stands in its term. */
+    const said = { studying: ['b', T.assumedBaseline], locked: ['a', T.unresolvedCourse] };
+    const mark = function (state) { return el('span', 'pill-status pill-' + said[state][0], said[state][1]); };
+    const courseList = function (codes, marked) {
+      const list = el('ul', 'sa-grad-courses');
+      list.setAttribute('role', 'list');
+      codes.forEach(function (code) {
+        const state = stateOf(code);
+        const item = el('li', 'sa-grad-course is-' + state);
+        item.appendChild(ltrNode('bdi', 'sa-grad-code', (graph.labelOf && graph.labelOf[code]) || code));
+        const name = graph.nameOf && graph.nameOf[code];
+        if (name) item.appendChild(el('bdi', 'sa-grad-name', readableName(name)));
+        if (marked && said[state]) item.appendChild(mark(state));
+        list.appendChild(item);
+      });
+      return list;
     };
-    const statusClass = {
-      passed: 'is-passed', studying: 'is-studying', open: 'is-open', locked: 'is-locked',
-    };
-    const appendCourse = function (host, code) {
-      const status = (graph.statusOf && graph.statusOf[code]) || 'locked';
-      const item = el('span', 'sa-grad-course ' + (statusClass[status] || 'is-locked'));
-      item.title = ((graph.nameOf && graph.nameOf[code]) || code) + ' — ' + (statusText[status] || status);
-      item.appendChild(ltrNode('bdi', null, (graph.labelOf && graph.labelOf[code]) || code));
-      host.appendChild(item);
-    };
+
+    const columns = el('div', 'sa-grad-terms');
     Array.from(byTerm.keys()).sort(function (a, b) { return a - b; }).forEach(function (term) {
-      const section = el('section', 'sa-grad-mobile-term');
       const codes = byTerm.get(term).sort();
-      section.appendChild(el(
-        'h5',
-        'sa-grad-band-title',
-        graduationBandLabel(labels[String(term)] || term) + ' (' + codes.length + ')'
-      ));
-      const courses = el('div', 'sa-grad-mobile-courses');
-      const previewLimit = 10;
-      codes.slice(0, previewLimit).forEach(function (code) { appendCourse(courses, code); });
-      section.appendChild(courses);
-      if (codes.length > previewLimit) {
-        const more = el('details', 'sa-grad-more');
-        more.appendChild(el('summary', null, T.moreScenarioCourses(codes.length - previewLimit)));
-        const remainder = el('div', 'sa-grad-mobile-courses');
-        codes.slice(previewLimit).forEach(function (code) { appendCourse(remainder, code); });
-        more.appendChild(remainder);
-        section.appendChild(more);
+      const band = graduationBand(labels[String(term)] || term);
+      /* What was passed before is behind its number. */
+      if (codes.every(function (code) { return stateOf(code) === 'passed'; })) {
+        const passed = el('details', 'sa-grad-more sa-fold');
+        passed.appendChild(el('summary', null, labelledValue(band.name, codes.length)));
+        passed.appendChild(courseList(codes, false));
+        host.appendChild(passed);
+        return;
       }
-      host.appendChild(section);
+      const column = el('section', 'sa-grad-mobile-term');
+      column.appendChild(el('h5', 'sa-grad-band-title', band.name));
+      /* One word for the whole column where all its courses share it. */
+      const shared = said[stateOf(codes[0])]
+        && codes.every(function (code) { return stateOf(code) === stateOf(codes[0]); });
+      if (band.holds || shared) {
+        const about = el('p', 'sa-grad-band-note');
+        if (band.holds) about.appendChild(el('span', null, band.holds));
+        if (shared) about.appendChild(mark(stateOf(codes[0])));
+        column.appendChild(about);
+      }
+      column.appendChild(courseList(codes, !shared));
+      columns.appendChild(column);
     });
+    if (columns.childNodes.length) host.appendChild(columns);
     return host;
   }
 
-  function renderGraduationPresentation(presentation, language) {
+  function renderGraduationPresentation(presentation) {
     if (!presentation || presentation.kind !== 'graduation_scenario') return null;
     const graph = presentation.graph || {};
     if (!Array.isArray(graph.extraNodes) || !graph.extraNodes.length) return null;
 
+    /* Its words are the page's, whatever the language of the answer above it. */
     const wrap = el('section', 'sa-graduation-map');
-    const dir = language === 'ar' ? 'rtl' : language === 'en' ? 'ltr' : (AR ? 'rtl' : 'ltr');
-    wrap.setAttribute('dir', dir);
+    wrap.setAttribute('dir', AR ? 'rtl' : 'ltr');
     wrap.setAttribute('aria-label', T.graduationMapTitle);
 
     const heading = el('div', 'sa-tt-heading');
-    const title = presentation.program
-      ? T.graduationMapTitle + ' — ' + presentation.program : T.graduationMapTitle;
-    heading.appendChild(el('h4', 'sa-tt-title', title));
-    const headingActions = el('div', 'sa-grad-heading-actions');
-    if (presentation.planning_term) {
-      headingActions.appendChild(ltrNode('span', 'sa-tt-term', presentation.planning_term));
+    heading.appendChild(el('h4', 'sa-tt-title', T.graduationMapTitle));
+    if (presentation.program) {
+      heading.appendChild(el('span', 'sa-tt-term')).appendChild(ltrNode('bdi', null, presentation.program));
     }
-    const expand = el('button', 'btn btn-sm sa-grad-expand', T.openFullMap);
+    const headingActions = el('div', 'sa-grad-heading-actions');
+    const expand = el('button', 'btn btn-sm btn-outline-secondary sa-grad-expand');
     expand.type = 'button';
     expand.setAttribute('aria-expanded', 'false');
+    const nameExpand = function (open) {
+      const drawing = icon(open ? 'close' : 'expand', 15);
+      expand.replaceChildren(...(drawing ? [drawing] : []), el('span', null, open ? T.closeFullMap : T.openFullMap));
+    };
+    nameExpand(false);
     let mapPlaceholder = null;
     function closeThisMap() { setMapExpanded(false); }
     function setMapExpanded(state) {
@@ -1437,7 +1552,7 @@
       wrap.classList.toggle('is-expanded', state);
       document.documentElement.classList.toggle('sa-overlay-open', state);
       expand.setAttribute('aria-expanded', String(state));
-      expand.textContent = state ? T.closeFullMap : T.openFullMap;
+      nameExpand(state);
       activeExpandedMapCloser = state ? closeThisMap
         : (activeExpandedMapCloser === closeThisMap ? null : activeExpandedMapCloser);
       if (state) {
@@ -1476,12 +1591,14 @@
     headingActions.appendChild(expand);
     heading.appendChild(headingActions);
     wrap.appendChild(heading);
-    wrap.appendChild(el(
-      'p',
+    const boundary = el('p', 'sa-tt-boundary');
+    boundary.appendChild(el(
+      'span',
       'sa-grad-result ' + (presentation.simulation_completed ? 'is-complete' : 'is-incomplete'),
       presentation.simulation_completed ? T.graduationMapComplete : T.graduationMapIncomplete
     ));
-    wrap.appendChild(el('p', 'sa-tt-boundary', T.graduationReadOnly));
+    boundary.appendChild(document.createTextNode(' ' + T.graduationReadOnly));
+    wrap.appendChild(boundary);
 
     const removed = Array.isArray(presentation.removed_current_courses)
       ? presentation.removed_current_courses : [];
@@ -1494,19 +1611,23 @@
       { label: T.noncompletion, courses: noncompletion },
       { label: T.added, courses: added }
     ].filter(function (change) { return change.courses.length; });
+    const facts = el('div', 'sa-grad-facts');
     if (scenarioChanges.length) {
       const change = el('div', 'sa-grad-change');
-      change.appendChild(el('strong', null, T.scenarioChange + ': '));
-      scenarioChanges.forEach(function (scenarioChange, groupIndex) {
-        if (groupIndex) change.appendChild(document.createTextNode(' · '));
-        change.appendChild(document.createTextNode(scenarioChange.label + ' '));
+      scenarioChanges.forEach(function (scenarioChange) {
+        const line = el('p', null, scenarioChange.label + ': ');
         scenarioChange.courses.forEach(function (course, index) {
-          if (index) change.appendChild(document.createTextNode(', '));
-          change.appendChild(ltrNode('bdi', null, course.code));
+          if (index) line.appendChild(document.createTextNode(AR ? '، ' : ', '));
+          line.appendChild(ltrNode('bdi', null, course.code));
         });
+        change.appendChild(line);
       });
-      wrap.appendChild(change);
+      facts.appendChild(change);
     }
+    if (presentation.max_credits_per_term) {
+      facts.appendChild(el('p', null, labelledValue(T.maximumPerTerm, presentation.max_credits_per_term)));
+    }
+    if (facts.childNodes.length) wrap.appendChild(facts);
 
     const panel = el('div', 'sa-grad-panel');
     const toolbar = el('div', 'sa-grad-toolbar');
@@ -1518,14 +1639,6 @@
     byChain.type = 'button'; byChain.setAttribute('aria-pressed', 'false');
     modeGroup.appendChild(byTerm); modeGroup.appendChild(byChain);
     toolbar.appendChild(modeGroup);
-    if (presentation.max_credits_per_term) {
-      toolbar.appendChild(el(
-        'span', 'sa-tt-credits',
-        AR
-          ? labelledValue(T.maximumPerTerm, presentation.max_credits_per_term)
-          : T.maximumPerTerm + ': ' + presentation.max_credits_per_term + ' ' + T.creditHours
-      ));
-    }
     panel.appendChild(toolbar);
 
     const desktop = el('div', 'sa-grad-desktop');
@@ -1558,27 +1671,26 @@
     const unresolved = Array.isArray(presentation.unresolved_requirements)
       ? presentation.unresolved_requirements : [];
     if (unresolved.length) {
-      const blockers = el('details', 'sa-grad-blockers');
+      const blockers = el('details', 'sa-grad-blockers sa-fold');
       blockers.open = !presentation.simulation_completed;
-      blockers.appendChild(el('summary', null, T.unresolvedRequirements + ' (' + unresolved.length + ')'));
+      blockers.appendChild(el('summary', null, labelledValue(T.unresolvedRequirements, unresolved.length)));
       const list = el('ul', 'sa-grad-blocker-list');
       unresolved.forEach(function (row) {
         const item = el('li', 'sa-grad-blocker');
         item.appendChild(ltrNode('strong', null, row.code));
-        if (row.name) item.appendChild(document.createTextNode(' — ' + row.name));
+        if (row.name) item.appendChild(el('bdi', 'sa-tt-course-name', readableName(row.name)));
         if (Array.isArray(row.missing_prerequisites) && row.missing_prerequisites.length) {
           const missing = el('span', 'sa-grad-blocker-reason');
           missing.appendChild(document.createTextNode(T.missingPrerequisites + ': '));
           row.missing_prerequisites.forEach(function (code, index) {
-            if (index) missing.appendChild(document.createTextNode(', '));
+            if (index) missing.appendChild(document.createTextNode(AR ? '، ' : ', '));
             missing.appendChild(ltrNode('bdi', null, code));
           });
           item.appendChild(missing);
         }
         if (row.credit_hour_gate && row.credit_hour_gate.required) {
           item.appendChild(el(
-            'span', 'sa-grad-blocker-reason',
-            T.creditGate + ': ' + row.credit_hour_gate.required + ' ' + T.creditHours
+            'span', 'sa-grad-blocker-reason', labelledValue(T.creditGate, row.credit_hour_gate.required)
           ));
         }
         list.appendChild(item);
@@ -1595,13 +1707,22 @@
     article.dataset.messageId = message.id;
     article.dataset.status = message.status || '';
 
-    article.appendChild(el('div', 'va-avatar', role === 'assistant' ? 'AI' : T.me));
+    article.appendChild(el('span', 'visually-hidden', role === 'assistant' ? T.assistant : T.me));
     const bubble = el('div', 'va-bubble');
     bubble.appendChild(renderBody(displayBody(message), message.language));
-    const presentation = renderGraduationPresentation(message.presentation, message.language)
+    const presentation = renderGraduationPresentation(message.presentation)
       || renderTimetablePresentation(message.presentation);
-    if (presentation) bubble.appendChild(presentation);
+    if (presentation) {
+      bubble.appendChild(presentation);
+      const places = renderPlaces(message.presentation);
+      if (places) bubble.appendChild(places);
+    }
+    article.appendChild(bubble);
 
+    /* A recoverable question carries its own retry, so the student re-sends THIS
+       turn instead of retyping it and creating a visual duplicate. Driven by the
+       token rather than by the status: a turn abandoned mid-generation is stuck on
+       PENDING, and it needs the same way out that a clean failure gets. */
     const note = statusNote(message.status);
     const canRetry = role === 'user' && !!message.retry_token;
     if (canRetry) {
@@ -1621,44 +1742,38 @@
       retryStatus.setAttribute('aria-atomic', 'true');
       retryState.appendChild(retryStatus);
 
-      const retry = el('button', 'sa-retry');
-      retry.type = 'button';
+      const retry = action('btn-outline-secondary btn-sm sa-retry', 'refresh', T.retry);
+      retry.lastElementChild.className = 'sa-retry-label';
       retry.setAttribute('aria-label', T.retryAnswer);
       retry.setAttribute('aria-describedby', retryStatus.id);
-      const retryIcon = el('span', 'sa-retry-icon', '↻');
-      retryIcon.setAttribute('aria-hidden', 'true');
-      retry.appendChild(retryIcon);
-      retry.appendChild(el('span', 'sa-retry-label', T.retry));
       retry.addEventListener('click', function () { send(message.content, message.retry_token); });
       retryState.appendChild(retry);
-      bubble.appendChild(retryState);
+      article.appendChild(retryState);
     } else if (note && message.status !== 'COMPLETED') {
-      bubble.appendChild(el('p', 'sa-status sa-status-' + String(message.status).toLowerCase(), note));
+      article.appendChild(el('p', 'sa-status sa-status-' + String(message.status).toLowerCase(), note));
     }
 
     if (role === 'assistant') {
       const cites = renderCitations(message.citations);
-      if (cites) bubble.appendChild(cites);
+      if (cites) article.appendChild(cites);
       if (message.escalation) {
-        bubble.appendChild(renderCaseCard(message.escalation));
+        article.appendChild(renderCaseCard(message.escalation));
       }
       /* ESCALATED belongs here too: a turn handed to a person is still an answer
          the student can rate, and once the case is finished they may want another. */
       if (ANSWERED.indexOf(message.status) !== -1) {
-        bubble.appendChild(renderFeedback(message));
         /* Offered again once a case is finished with: the answer may still be
            wrong, or the student may have a new reason to want a person. */
-        if (!message.escalation || !message.escalation.is_open) {
-          bubble.appendChild(renderEscalate(message));
-        }
+        const escalate = !message.escalation || !message.escalation.is_open
+          ? renderEscalate(message) : null;
+        const prominent = escalate && escalate.classList.contains('is-prominent');
+        if (prominent) article.appendChild(escalate);
+        const under = el('div', 'sa-under');
+        under.appendChild(renderFeedback(message));
+        if (escalate && !prominent) under.appendChild(escalate);
+        article.appendChild(under);
       }
     }
-
-    /* A recoverable question carries its own retry, so the student re-sends THIS
-       turn instead of retyping it and creating a visual duplicate. Driven by the
-       token rather than by the status: a turn abandoned mid-generation is stuck on
-       PENDING, and it needs the same way out that a clean failure gets. */
-    article.appendChild(bubble);
     return article;
   }
 
@@ -1673,13 +1788,10 @@
     if (activeExpandedMapCloser) activeExpandedMapCloser();
     document.documentElement.classList.remove('sa-overlay-open');
     messagesEl.innerHTML = '';
-    const chat = messagesEl.closest('.va-chat');
-    if (chat) chat.classList.toggle('has-messages', !!(messages && messages.length));
-    if (emptyStateEl) {
-      emptyStateEl.hidden = !!(messages && messages.length);
-      messagesEl.appendChild(emptyStateEl);
-    }
+    if (emptyStateEl) messagesEl.appendChild(emptyStateEl);
+    showAsStarted(!!(messages && messages.length));
     if (!messages || !messages.length) {
+      syncAskAdvisor();
       syncJumpLatest();
       return;
     }
@@ -1687,7 +1799,37 @@
       const article = renderMessage(m);
       messagesEl.appendChild(article);
     });
+    syncAskAdvisor();
     scrollToLatest();
+  }
+
+  /* Until the first question the thread says that the session is new. */
+  function showAsStarted(started) {
+    const chat = messagesEl.closest('.va-chat');
+    if (chat) chat.classList.toggle('has-messages', started);
+    if (emptyStateEl) emptyStateEl.hidden = started;
+  }
+
+  /* The page's bar offers a person for the newest answer, while that answer can still be handed
+     over; the way itself (what will be sent, a note) is the one under the answer. */
+  function askAdvisorHost() {
+    const answers = messagesEl.querySelectorAll('.va-message-assistant');
+    return answers.length ? answers[answers.length - 1].querySelector('.sa-escalate') : null;
+  }
+
+  function syncAskAdvisor() {
+    if (askAdvisorBtn) askAdvisorBtn.hidden = !askAdvisorHost();
+  }
+
+  if (askAdvisorBtn) {
+    askAdvisorBtn.addEventListener('click', function () {
+      const host = askAdvisorHost();
+      if (!host) return;
+      host.querySelector('.sa-escalate-btn').click();
+      const note = host.querySelector('.sa-preview-note');
+      if (note) note.focus({ preventScroll: true });
+      host.scrollIntoView({ block: 'nearest' });
+    });
   }
 
   /* ── conversations ──────────────────────────────────────────── */
@@ -1703,18 +1845,18 @@
     conversations.forEach(function (c) {
       const title = c.title || T.untitled;
       const b = el('button', 'sa-conv' + (c.id === currentId ? ' is-active' : ''));
-      /* `text-overflow: ellipsis` truncates at the END of the line — which in an
-         LTR button holding an Arabic title is the title's BEGINNING. In the default
-         English interface every Arabic conversation was labelled by its last few
-         words, so the sidebar was a list of endings. */
-      writeText(b, title);
+      /* The row takes the direction of its title, whatever the language of the page. */
+      const dir = textDirection(title);
+      b.setAttribute('dir', dir);
+      b.appendChild(appendDirected(el('span', 'sa-conv-title'), title, dir));
+      const when = c.last_message_at || c.updated_at || c.created_at;
+      if (when) b.appendChild(el('span', 'sa-conv-when')).appendChild(el('bdi', null, formatDate(when)));
       b.type = 'button';
       /* No role override here. `role="listitem"` REPLACES the implicit button role,
          so the whole sidebar stopped being announced as actionable and vanished
          from the screen reader's list of buttons. The list semantics live on the
          wrapper instead. */
       b.setAttribute('aria-current', c.id === currentId ? 'true' : 'false');
-      b.title = title;  // the label is ellipsised; without this it is unrecoverable
       b.addEventListener('click', function () {
         setHistoryOpen(false, false);
         openConversation(c.id);
@@ -1738,18 +1880,18 @@
     // A session that has ended is answered with the sign-in page, not with a refusal.
     const ended = res.redirected || res.status === 401;
     const item = el('li', 'sa-error', ended ? T.listFail + ' ' + T.signedOut : T.listFail);
-    const action = el(ended ? 'a' : 'button', 'btn btn-neutral btn-sm sa-retry', ended ? T.signIn : T.tryAgain);
-    if (ended) {
-      action.href = cfg.urls.login;
-    } else {
-      action.type = 'button';
-      action.addEventListener('click', function () {
-        action.disabled = true;  // one load at a time; the answer redraws the list
-        if (historyCloseBtn) historyCloseBtn.focus();
+    const wayOut = action(
+      'btn-outline-secondary btn-sm sa-retry', null, ended ? T.signIn : T.tryAgain, ended ? cfg.urls.login : ''
+    );
+    if (!ended) {
+      wayOut.addEventListener('click', function () {
+        wayOut.disabled = true;  // one load at a time; the answer redraws the list
+        const near = drawerView.matches ? historyCloseBtn : newChatBtn;
+        if (near) near.focus();
         start();
       });
     }
-    item.appendChild(action);
+    item.appendChild(wayOut);
     convListEl.innerHTML = '';
     convListEl.appendChild(item);
     announce(T.listFail);
@@ -1785,12 +1927,15 @@
          failed to open would file the student's next question into the thread they
          were trying to leave. */
       messagesEl.innerHTML = '';
-      const err = el('p', 'sa-error', T.loadFail);
-      const again = el('button', 'btn btn-neutral btn-sm sa-retry', T.retry);
-      again.type = 'button';
+      const err = el('div', 'empty-state');
+      const drawing = icon('alert', 28);
+      if (drawing) err.appendChild(drawing);
+      err.appendChild(el('p', 'empty-title', T.loadFail));
+      const again = action('btn-outline-secondary sa-retry', 'refresh', T.retry);
       again.addEventListener('click', function () { openConversation(id); });
       err.appendChild(again);
       messagesEl.appendChild(err);
+      syncAskAdvisor();
       announce(T.loadFail);
       return;
     }
@@ -1905,6 +2050,7 @@
       const id = await ensureConversation();
       if (!id) return;  // it has already said why
 
+      showAsStarted(true);
       if (!retryToken) {
         messagesEl.appendChild(renderMessage({
           id: 'pending', role: 'STUDENT', content: question, status: 'COMPLETED',
@@ -1959,7 +2105,9 @@
 
   document.querySelectorAll('[data-sa-example]').forEach(function (btn) {
     btn.addEventListener('click', function () {
+      if (busy) return;  // the field is waiting for the answer, and is emptied by it
       questionEl.value = btn.dataset.saExample;
+      resizeComposer();
       questionEl.focus();
     });
   });
@@ -2002,15 +2150,20 @@
      screenshot we are taking. */
   if (cfg.cardOnly) return;
 
-  /* A direct visit to the adviser is a fresh workspace. An existing conversation
+  /* A direct visit to the assistant is a fresh workspace. An existing conversation
      opens only when its id is explicit in the URL (the History drawer writes that
      id when a student selects a thread). This keeps history durable without making
      yesterday's answer look like the starting point of every new visit. */
   /* The first load, and a retry of it: the list, then the conversation the address names. */
   async function start() {
-    if (!(await loadConversations())) return;
     const wanted = new URLSearchParams(window.location.search).get('c');
-    if (wanted && !currentId) await openConversation(wanted);
+    const coming = !!wanted && !currentId;
+    if (coming) showAsStarted(true);  // no "New session" while a named one is on its way
+    if (!(await loadConversations())) {
+      if (coming) showAsStarted(false);
+      return;
+    }
+    if (coming && !currentId) await openConversation(wanted);
   }
   start();
 })();

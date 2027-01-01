@@ -54,8 +54,8 @@ RUNNING = ("1448", "1")
 SUMS = "/ops/timetable-demand/"
 LIST = "/ops/timetable-requests/"
 #: What people are not to read anywhere on a page of sums: a student's name, and the number, which
-#: starts here for the students counted by hand.
-SECRET_NAME = "NOBODY SHOULD READ THIS"
+#: starts here for the students counted by hand. Not in capitals, which a page writes otherwise.
+SECRET_NAME = "Nobody Should Read This"
 NO = 4490000
 ALGORITHMS = {"course_name": "ALGORITHMS", "course_name_ar": "الخوارزميات"}
 
@@ -419,15 +419,21 @@ class Part:
 
     @property
     def words(self) -> str:
-        """What it reads as, to somebody who hears the page too; pictures left out."""
+        """What it reads as, to somebody who hears the page too; pictures left out, and the words
+        behind a sign until it is opened."""
 
         def text(part: Part) -> str:
-            if part.tag == "svg":
-                return ""
-            inner = "".join(one if isinstance(one, str) else text(one) for one in part.children)
+            inner = "".join(
+                one if isinstance(one, str) else "" if one.is_unseen else text(one)
+                for one in part.children
+            )
             return inner if part.tag in _IN_A_SENTENCE else f" {inner} "
 
         return " ".join(text(self).split())
+
+    @property
+    def is_unseen(self) -> bool:
+        return self.tag in ("svg", "noscript") or "hidden" in self.attributes
 
     @property
     def links(self) -> dict[str, str]:

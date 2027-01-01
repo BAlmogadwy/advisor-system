@@ -130,7 +130,7 @@ def page(client: Client, language: str = "en", url: str = LIST, **query) -> str:
 def rows(html: str) -> dict[str, str]:
     """Each row of the list by its reference, in the order shown."""
     found = {}
-    for row in re.findall(r'<tr role="row">\s*<th scope="row".*?</tr>', html, re.S):
+    for row in re.findall(r'<tr role="row" data-ref="TTR-[\d-]+">.*?</tr>', html, re.S):
         found[re.search(r'href="/ops/timetable-requests/(TTR-[\d-]+)/"', row)[1]] = row
     return found
 
@@ -152,13 +152,33 @@ def said(markup: object) -> str:
     return words(str(markup))
 
 
+def hours_of(cell: str) -> list[str]:
+    """The hours now and the hours after, each in an isolate of its own."""
+    return re.findall(r'<bdi dir="ltr"(?: class="rq-desk")?>(\d+)</bdi>', cell)
+
+
 def tags(row: str) -> set[str]:
     return set(re.findall(r'data-tag="(\w+)"', row))
 
 
+def state(cell: str) -> str:
+    """The colour of the dot beside what a cell says: "done", "look", "none" for a grey one, and ''
+    for a word without a dot."""
+    found = re.search(r'class="pill-status ([^"]*)"', cell)
+    if not found:
+        return ""
+    return {"pill-g": "done", "pill-a": "look"}.get(found[1].strip(), "none")
+
+
+def ticked(html: str) -> dict[str, tuple[str, bool]]:
+    """What can be ticked over the list: what it says, and whether it is on."""
+    found = re.findall(r'<label class="tick" data-tick="(\w+)">(.*?)</label>', html, re.S)
+    return {key: (words(label), " checked" in label) for key, label in found}
+
+
 def tab_counts(html: str) -> dict[str, int]:
     found = re.findall(
-        r'id="ttrTab-(\w+)">[^<]*<span class="ttfs-count"><bdi dir="ltr">(\d+)', html
+        r'id="ttrTab-(\w+)">[^<]*<span class="ux-tab-count"><bdi dir="ltr">(\d+)', html
     )
     return {key: int(count) for key, count in found}
 
@@ -286,14 +306,14 @@ def test_four_tabs_count_their_requests_and_mark_the_current_one(people, languag
         assert tab_counts(html) == {"action": 1, "others": 1, "finished": 1, "all": 3}
         assert current_tabs(html) == [tab]
         for key in service.TABS:
-            assert re.search(rf'id="ttrTab-{key}">{escape(deck[f"tab_{key}"])} ', html)
+            assert re.search(rf'id="ttrTab-{key}">{escape(deck[f"tab_{key}"])}<', html)
         wanted = {one.reference for one in cases.values()} if tab == "all" else None
         assert set(rows(html)) == (wanted or {cases[tab].reference})
         # Once it is over the column says what came of it, not what the checks say.
         column = {"finished": "col_answer", "all": "col_result"}.get(tab, "col_checks")
         assert f'<th scope="col" role="columnheader">{deck[column]}</th>' in html
-        # The order of the two working tabs is explained under them.
-        assert ('id="ttrFoot"' in html) == (tab in ("action", "others"))
+        # The order of the two working tabs is explained behind the sign beside the title.
+        assert (str(escape(deck["list_foot"])) in html) == (tab in ("action", "others"))
 
 
 @pytest.mark.parametrize("language", LANGUAGES)
@@ -310,7 +330,7 @@ def test_a_department_also_has_the_two_that_are_open_in_one_tab(people, language
         assert tab_counts(html) == counts and list(counts) == list(service.DEPARTMENT_TABS)
         assert current_tabs(html) == ["open"] and words(deck["tab_open"]) in words(html)
         assert list(rows(html)) == [waits.reference, advised.reference]
-        assert 'id="ttrFoot"' in html and deck["col_checks"] in html
+        assert str(escape(deck["list_foot"])) in html and deck["col_checks"] in html
         assert current_tabs(page(client, language)) == ["action"]
         assert over.reference not in html
     # An advisor has no such tab: they do not read of students others advise.
@@ -357,8 +377,8 @@ def test_search_and_filter_narrow_together_and_every_tab_follows(people):
         assert f'href="?tab={key}&amp;q=nour&amp;final=1"' in html
     # The form keeps the tab, and shows what it is narrowed by.
     assert 'name="tab" value="all"' in html and 'value="nour"' in html
-    assert 'name="final" value="1" checked' in html
-    assert f'<a href="?tab=all">{T["filter_clear"]}</a>' in html
+    assert ticked(html) == {"final": (T["filter_final"], True)}
+    assert re.search(rf'<a [^>]*href="\?tab=all"[^>]*>{T["filter_clear"]}</a>', html)
     assert T["filter_clear"] not in page(client, tab="all")
 
 
@@ -502,24 +522,29 @@ def test_a_row_says_who_what_how_many_hours_and_that_nothing_stands_in_the_way(p
     html = page(tr.client_of(people.advisor), language)
     row = rows(html)[case.reference]
     changes, hours, check, sent, status = cells(row)
-    assert f'<span dir="auto">SAMPLE {sp.SID}</span>' in row
+    # The registrar's capitals are for the eye written like other names.
+    assert f'<span dir="auto">Sample {sp.SID}</span>' in row
     assert f'<bdi dir="ltr">{sp.SID}</bdi> · <bdi dir="ltr">{sp.PROGRAM}</bdi>' in row
     section = case.changes.get(course_code="SP211").to_section
-    assert re.findall(r'data-kd="(\w+)".*?<bdi dir="ltr">([^<]+)</bdi>', changes, re.S) == [
+    # Of a change of section, the one they want: the one they leave is in the request.
+    asked = re.findall(r'data-kd="(\w+)".*?<bdi dir="ltr">(.*?)</bdi>', changes, re.S)
+    assert [(kind, words(what)) for kind, what in asked] == [
         ("add", f"SP211 {section}"),
         ("add", "SP212 M1"),
-        ("chg", "SP202 M1 › M2"),
+        ("chg", "SP202 M2"),
     ]
     # The kind is in words as well, for whoever does not see the icon.
     for kind, count in (("ADD", 2), ("CHANGE", 1)):
         assert changes.count(f">{escape(copy.kind_label(kind, language))}: </span>") == count
-    assert re.findall(r"<bdi dir=\"ltr\">(\d+)</bdi>", hours) == ["8", "14"]
-    # The arrow between them is a drawing: a screen reader has the word.
-    assert words(hours) == f"8 {deck['hours_to']} 14"
-    assert words(check) == deck["all_clear"] and 'data-r="done"' in check
+    assert hours_of(hours) == ["8", "14"]
+    assert words(hours).startswith(f"8 {deck['hours_to']} 14")
+    assert words(check) == deck["all_clear"] and state(check) == "done"
     today = timezone.localdate().isoformat()
-    assert words(sent) == f"{today} {scopy.ago_text(0, language)}"
+    assert f'<time datetime="{today}"' in sent
+    assert words(sent) == scopy.ago_text(0, language).capitalize()
+    # Everything on this tab waits on the reader. That it is new besides is only heard.
     assert words(status) == scopy.status_label("SUBMITTED", language)
+    assert "visually-hidden" in status and state(status) == ""
     assert tags(row) == set()
 
 
@@ -530,7 +555,8 @@ def test_a_row_says_how_long_ago_it_was_sent(people, language):
     for days in (1, 2, 5, 12):
         age(case, days)
         sent = cells(rows(page(client, language))[case.reference])[3]
-        assert words(sent).endswith(scopy.ago_text(days, language))
+        late = f" {scopy.strings(language)['late']}" if days > 2 else ""
+        assert words(sent) == scopy.ago_text(days, language).capitalize() + late
 
 
 @pytest.mark.parametrize("language", LANGUAGES)
@@ -541,30 +567,37 @@ def test_a_row_of_another_term_than_the_page_says_which(people, language):
     html = page(tr.client_of(people.advisor), language)
     heading, another = (said(copy.term_text("1448", term, language)) for term in "12")
 
-    assert f'<span class="plb-kicker">{copy.term_text("1448", "1", language)}</span>' in html
+    assert f'<span class="ph-chip">{copy.term_text("1448", "1", language)}</span>' in html
     sent = {reference: words(cells(row)[3]) for reference, row in rows(html).items()}
     assert sent[of_another.reference].endswith(another)
     assert heading not in sent[of_this.reference]
 
 
 @pytest.mark.parametrize("language", LANGUAGES)
-def test_an_open_row_says_the_worst_problem_and_how_many_more(people, language):
+def test_an_open_row_says_how_many_things_there_are_to_look_at(people, language):
+    """Which they are is told where the request opens. Only seats are named: they are the one
+    thing somebody else has to give."""
     case = real_request()
-    TermSection.objects.filter(course_key__in=["SP211", "SP212"]).delete()
-    problems = checks.check(case).problems
-    assert len(problems) == 2
-    check = cells(rows(page(tr.client_of(people.advisor), language))[case.reference])[2]
-    more = scopy.text("and_more", language, count=copy.bdi(1))
-    assert words(check) == f"{said(scopy.problem_text(problems[0], language))} {said(more)}"
+    client = tr.client_of(people.advisor)
+
+    def check() -> str:
+        return cells(rows(page(client, language))[case.reference])[2]
+
+    TermSection.objects.filter(course_key="SP212").update(
+        available_capacity=20, registered_count=20
+    )
+    assert words(check()) == scopy.seats_short_text(1, language) and state(check()) == "look"
+    TermSection.objects.filter(course_key="SP211").delete()
+    assert len(checks.check(case).problems) == 2
+    assert words(check()) == said(scopy.text("to_check", language, n=copy.bdi(2)))
+    assert state(check()) == "look"
 
 
 def test_a_course_whose_times_are_not_on_file_is_not_called_all_clear(people):
     case = real_request()
     TermSection.objects.get(course_key="SP203").meetings.all().delete()
     check = cells(rows(page(tr.client_of(people.advisor)))[case.reference])[2]
-    assert words(check) == said(
-        scopy.text("check_untimed", "en", courses=scopy.listed(["SP203"], "en"))
-    )
+    assert (words(check), state(check)) == ("1 to check", "look")
 
 
 @pytest.mark.parametrize("language", LANGUAGES)
@@ -580,7 +613,7 @@ def test_a_finished_row_counts_the_changes_made_and_the_hours_they_left(people, 
     client = tr.client_of(people.advisor)
     cell = cells(rows(page(client, language, tab="finished"))[case.reference])
     assert words(cell[2]) == said(scopy.text("done_of", language, done=1, all=3))
-    assert re.findall(r"<bdi dir=\"ltr\">(\d+)</bdi>", cell[1]) == ["8", "11"]
+    assert hours_of(cell[1]) == ["8", "11"]
     assert words(cell[4]) == scopy.status_label("FINISHED", language)
 
 
@@ -601,7 +634,7 @@ def test_a_change_that_is_not_possible_is_struck_out_on_its_row(people, language
                 ('data-off="true"' in chip) == (f"({note})" in chip) == (f'title="{note}"' in chip)
             )
             if "data-off" in chip:
-                found += re.findall(r'<bdi dir="ltr">(\w+)', chip)
+                found += re.findall(r'<bdi dir="ltr"><b>(\w+)</b>', chip)
         return found
 
     def mark(**answers: str) -> None:
@@ -627,7 +660,7 @@ def test_an_expected_course_is_not_among_the_hours_registered_then(people):
     held = [{"credits": 3, "registered": True}, {"credits": 4, "registered": False}]
     case = request_row(status="CLOSED", held={"courses": held}, facts={"hours": 9})
     hours = cells(rows(page(tr.client_of(people.advisor), tab="all"))[case.reference])[1]
-    assert re.findall(r"<bdi dir=\"ltr\">(\d+)</bdi>", hours) == ["3", "9"]
+    assert hours_of(hours) == ["3", "9"]
 
 
 def test_a_withdrawn_request_has_the_hours_that_were_asked_for(people):
@@ -639,7 +672,7 @@ def test_a_withdrawn_request_has_the_hours_that_were_asked_for(people):
     )
     case.changes.update(told_answer="NOT_POSSIBLE", told_reason="FULL")
     hours = cells(rows(page(tr.client_of(people.advisor), tab="all"))[case.reference])[1]
-    assert re.findall(r"<bdi dir=\"ltr\">(\d+)</bdi>", hours) == ["0", "3"]
+    assert hours_of(hours) == ["0", "3"]
 
 
 def test_a_row_is_done_only_by_what_the_student_was_told(people):
@@ -656,7 +689,7 @@ def test_a_row_is_done_only_by_what_the_student_was_told(people):
     assert words(check[none_done.reference]) == "—"
     assert words(check[withdrawn.reference]) == "—"
     assert words(check[refused.reference]) == said(scopy.text("done_of", "en", done=0, all=1))
-    assert 'data-r="no"' in check[refused.reference]
+    assert state(check[refused.reference]) == "none"
     assert words(check[working.reference]) == T["all_marked"]
 
 
@@ -670,7 +703,7 @@ def test_a_row_with_an_answer_to_every_change_is_not_called_clear(people, langua
 
     def verdict() -> tuple[str, bool]:
         cell = cells(rows(page(client, language))[case.reference])[2]
-        return words(cell), "data-r=" in cell
+        return words(cell), bool(state(cell))
 
     def mark(**answers: str) -> None:
         case.refresh_from_db()
@@ -688,7 +721,9 @@ def test_a_row_with_an_answer_to_every_change_is_not_called_clear(people, langua
     requests.reopen(
         student_id=sp.SID, reference=case.reference, version=case.version, body="It is not there"
     )
-    assert verdict() == (deck["sent_back"], False)
+    # That it was sent back is said once, beside its state.
+    assert verdict() == ("—", False)
+    assert tags(rows(page(client, language))[case.reference]) == {"sent_back"}
     # The advisor takes one answer back, to do it again.
     case.refresh_from_db()
     TimetableRequestChange.objects.filter(case=case, course_code="SP211").update(answer="")
@@ -777,8 +812,12 @@ def test_the_tags_say_final_term_sent_back_and_wrote_since_in_words(people, lang
     }
     for case, wanted in expected.items():
         assert tags(found[case.reference]) == wanted, case.term
-    for key in ("final_term", "sent_back", "wrote"):
-        assert f'data-tag="{key}">{escape(deck[key])}</span>' in found[both.reference]
+    for key, label in (
+        ("final_term", "final_term"),
+        ("sent_back", "sent_back_tag"),
+        ("wrote", "wrote"),
+    ):
+        assert f'data-tag="{key}">{escape(deck[label])}</span>' in found[both.reference]
 
 
 def test_only_the_department_is_told_a_student_has_no_advisor_account(people):
@@ -814,7 +853,8 @@ def test_an_empty_tab_says_why(people, language):
         html = page(client, language, tab=tab)
         assert empty_line(html) == deck[f"empty_{tab}"]
         assert 'id="ttrUnreachable"' not in html and 'id="ttrList"' not in html
-        assert 'id="ttrFoot"' not in html and 'id="rqdFigures"' not in html
+        # Nothing is added up, and nobody is told that some are late.
+        assert ticked(html) == {"final": (deck["filter_final"], False)}
     html = page(tr.client_of(people.department), language, tab="open")
     assert empty_line(html) == deck["empty_open"]
     for narrowed in ({"q": "nobody"}, {"final": "1"}):
@@ -850,7 +890,7 @@ def test_the_list_is_whole_in_one_language(people, language):
     )
     html = page(tr.client_of(people.admin), language, tab="all")
     assert set(rows(html)) == {case.reference, over.reference}
-    body = re.search(r'<div class="plb stp ttr rqd" id="ttrRoot">.*?</main>', html, re.S)[0]
+    body = re.search(r"<main .*?</main>", html, re.S)[0]
     body = re.sub(r"<svg.*?</svg>", "", body, flags=re.S)
     if language == "ar":
         for isolated in (r"<bdi[^>]*>.*?</bdi>", r'<span dir="auto">.*?</span>'):
@@ -869,7 +909,6 @@ def test_the_numbers_of_an_answer_count_are_isolated_in_arabic(people):
 def test_a_request_answered_again_is_no_longer_one_the_student_sent_back(people):
     case = tr.sent_request("SP211")
     advisor = tr.client_of(people.advisor)
-    tag = T["sent_back"]
     tr.finish(case, people.advisor, SP211="DONE")
     requests.reopen(
         student_id=sp.SID,
@@ -877,24 +916,28 @@ def test_a_request_answered_again_is_no_longer_one_the_student_sent_back(people)
         version=case.version,
         body="It is not there",
     )
-    assert tag in words(rows(page(advisor))[case.reference])
+    assert tags(rows(page(advisor))[case.reference]) == {"sent_back"}
     case.refresh_from_db()
     tr.finish(case, people.advisor, SP211="DONE")
     case.refresh_from_db()
     service.change_answers(tr.staff(people.advisor), case.reference, version=case.version)
-    assert tag not in words(rows(page(advisor))[case.reference])
+    assert tags(rows(page(advisor))[case.reference]) == set()
 
 
 @pytest.mark.parametrize("language", LANGUAGES)
 def test_the_search_box_shows_short_words_and_is_named_by_the_whole_ones(people, language):
-    """On a phone the whole ones are cut off, and what is cut is what may be typed there."""
+    """The field is as narrow as the bar leaves it, and what is cut is what may be typed there."""
     html = page(tr.client_of(people.admin), language)
-    label = re.search(r'<label[^>]*for="ttrSearch">([^<]*)</label>', html)[1]
-    box = re.search(r'<input[^>]*id="ttrSearch"[^>]*>', html)[0]
+    label, box = re.search(
+        r'<label[^>]*>(?:(?!</label>).)*?<span class="visually-hidden">([^<]*)</span>'
+        r'(<input[^>]*id="ttrSearch"[^>]*>)</label>',
+        html,
+        re.S,
+    ).groups()
     deck = scopy.strings(language)
     assert label == deck["filter_search"]
     assert f'placeholder="{deck["filter_placeholder"]}"' in box
-    assert len(deck["filter_placeholder"]) < len(deck["filter_search"]) / 2
+    assert len(deck["filter_placeholder"]) < len(deck["filter_search"])
 
 
 # ── what it costs ────────────────────────────────────────────────
@@ -1041,17 +1084,18 @@ def test_the_student_is_told_how_many_requests_have_news_until_they_open_them(pe
     assert told(client) == 1
 
 
-def test_figures_that_fail_leave_the_list_to_work_on(people, monkeypatch, caplog):
-    case = request_row()
+def test_numbers_that_fail_leave_the_list_to_work_on(people, monkeypatch, caplog):
+    case = real_request()
     client = tr.client_of(people.advisor)
-    assert 'id="rqdFigures"' in page(client)
+    assert ticked(page(client))["ready"] == ("Ready to register 1", False)
 
     def broken(*_args, **_more):
         raise RuntimeError("sums failed")
 
     monkeypatch.setattr("core.services.timetable_request_demand.read", broken)
     html = page(client)
-    assert list(rows(html)) == [case.reference] and 'id="rqdFigures"' not in html
+    assert list(rows(html)) == [case.reference]
+    assert ticked(html) == {"final": (T["filter_final"], False)}
     assert "sums failed" in caplog.text
 
 

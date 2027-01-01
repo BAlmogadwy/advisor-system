@@ -728,26 +728,30 @@ class SidebarNavBrowserTests(StaticLiveServerTestCase):
 
     # ── Section groups ───────────────────────────────────────────────────
     def test_arabic_sidebar_lines_start_at_the_right(self) -> None:
-        """`text-align: end` is the left edge in Arabic: a wrapped link name left a
-        gap beside its icon. Every line of every link name hugs the right edge."""
-        # 1100px: the 210px rail, where the longer names wrap
-        context = self._context(language="ar", width=1100)
-        page = self._open(context, path="/", language="ar")
-        page.evaluate(
-            "() => document.querySelectorAll('#menu .nav-lbl[aria-expanded=false]')"
-            ".forEach(b => b.click())"
-        )
-        gaps = page.evaluate(
-            """() => [...document.querySelectorAll('#menu .nav-a .nav-t')]
-              .filter(t => t.getClientRects().length)
-              .map(t => { const r = document.createRange(); r.selectNodeContents(t);
-                const right = t.getBoundingClientRect().right;
-                return [...r.getClientRects()].map(x => Math.round(right - x.right)); })"""
-        )
-        self.assertGreater(len(gaps), 10, gaps)
-        self.assertTrue(any(len(lines) > 1 for lines in gaps), "no name wraps: nothing tested")
-        strays = [lines for lines in gaps if max(lines) > 1]
-        self.assertEqual(strays, [], gaps)
+        """Every line of every name hugs the right edge, in Arabic too. At a desk the Arabic menu is
+        wide enough for a name to stand in one line; in a narrow window the longer ones wrap."""
+        for width, wraps in ((1440, False), (900, True)):
+            with self.subTest(width=width):
+                context = self._context(language="ar", width=width)
+                page = self._open(context, path="/", language="ar")
+                page.evaluate(
+                    "() => document.querySelectorAll('#menu .nav-lbl[aria-expanded=false]')"
+                    ".forEach(b => b.click())"
+                )
+                names = page.evaluate(
+                    """() => [...document.querySelectorAll('#menu .nav-t, #menu .nav-lbl-t')]
+                      .filter(t => t.getClientRects().length)
+                      .map(t => { const r = document.createRange(); r.selectNodeContents(t);
+                        const right = t.getBoundingClientRect().right;
+                        const number = t.parentElement.querySelector('.nav-badge, .nav-soon');
+                        return [t.textContent.trim(), Boolean(number),
+                          [...r.getClientRects()].map(x => Math.round(right - x.right))]; })"""
+                )
+                self.assertGreater(len(names), 10, names)
+                in_two = [name for name, number, lines in names if len(lines) > 1 and not number]
+                self.assertEqual(bool(in_two), wraps, in_two)
+                strays = [name for name, _, lines in names if max(lines) > 1]
+                self.assertEqual(strays, [], names)
 
     def test_staff_heading_density_on_desktop_and_large_touchscreens(self) -> None:
         for language, width, touch, height, letters in (
@@ -1384,7 +1388,7 @@ class SidebarNavBrowserTests(StaticLiveServerTestCase):
                 # would give 4px, not 3.)
                 self.assertEqual(drawn["width"], "7px", drawn)
                 self.assertEqual(drawn["pad"], "2px", drawn)
-                self.assertEqual(drawn["radius"], "99px", drawn)
+                self.assertEqual(drawn["radius"], "999px", drawn)
                 self.assertEqual(drawn["track"], "rgba(0, 0, 0, 0)", drawn)
                 self.assertLessEqual(drawn["gutter"], 7, drawn)
 
