@@ -196,6 +196,10 @@ def test_no_other_code_of_the_app_reads_what_the_pages_work_out():
         )
     }
     assert named == {
+        # The first page of an advisor and the page about a student say where a student stands, and
+        # since when something waits, in the same words. They read nothing of the moves.
+        "core/dashboard_today.py",
+        "core/report_views.py",
         "core/section_move_views.py",
         "core/services/access/routes.py",  # their addresses, in the table of all addresses
         "core/services/section_moves.py",

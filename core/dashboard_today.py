@@ -393,7 +393,7 @@ def _feedback_waiting(user: Any, language: str, now: datetime) -> list[Row]:
     if staff is None:
         return []
     points = TimetableFeedbackPoint.objects.filter(withdrawn_at__isnull=True)
-    cases = list(
+    cases: list[Any] = list(
         feedback_staff.visible_to(staff)
         .filter(feedback_staff.needs_action_q(staff))
         .order_by("created_at")
@@ -456,16 +456,16 @@ def waiting_for_you(user: Any, sidebar: Mapping[str, Any], language: str, now: d
     if sidebar["can_advisor_inbox"]:
         count = int(sidebar["advisor_inbox_waiting"])
         kinds.append(("questions", count, "advisor_inbox", _questions_waiting))
-    rows, tabs, more = [], [], []
+    rows, tabs, more, total = [], [], [], 0
     for key, count, page, read in kinds:
         found = _or(nothing, read, user, language, now) if count else []
         rows += found
+        total += count
         tabs.append({"key": key, "name": _say(f"tab_{key}", language), "count": count})
         if count > len(found):
             text = _say(f"all_{key}", language, n=_number(count))
             more.append({"key": key, "text": text, "url": reverse(page)})
     rows.sort(key=lambda row: row["came"])
-    total = sum(tab["count"] for tab in tabs)
     return {
         "rows": rows,
         "total": total,

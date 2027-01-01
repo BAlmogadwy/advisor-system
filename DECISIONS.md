@@ -829,3 +829,22 @@
   limit it is, as a page from before the release sends it, is refused. The column
   `programme_requirements.max_capacity` stays for one release and is neither read nor written: an older
   program after a way back has the limits of the day of the release.
+
+## ADR-037: One look for every page, made for people who come back
+- **Decision:** All pages are drawn anew from one set of parts: a white working surface, thin lines
+  instead of cards, one green for the main action and for what is chosen, and other colours for a
+  state or a clash only. Explanations stand behind an information sign. Lists open their rows beside
+  them. A student has one page, "My requests", for everything that was asked of the university. What
+  the pages do, who may see them and how anything is worked out stays as it was.
+- **Status:** Accepted
+- **Date:** 2027-01-01
+- **Rationale:** The owner asked for it: the same people use the program every day for years, and the
+  pages had grown one by one, with three kinds of buttons, cards inside cards, four fonts, and a
+  paragraph under every title. Two other ways were open. A new front end in a framework would have
+  meant writing every page's behaviour again and doubling the tests. A second sheet of styles on top
+  of the old one would have been quick, and every later change would have had to fight both. So the
+  rules were changed in their place, and what nobody used any more was deleted.
+- **Consequences:** [docs/DESIGN-GUIDE.md](docs/DESIGN-GUIDE.md) holds the rules and the parts; a new page is
+  built from them. The fonts are Inter and Noto Naskh Arabic. The addresses of the pages did not change,
+  and the two old lists of a student's requests lead to the new one. Tests that held the old look in
+  place were written again; those that hold what a page does were kept.
