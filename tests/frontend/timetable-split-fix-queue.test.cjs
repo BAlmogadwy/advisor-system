@@ -40,7 +40,7 @@ const ANALYSIS = { ok: true, candidates: ['MON', 'TUE', 'WED', 'THU'].map(day =>
   day, start_time: '09:00', end_time: '10:15', status: 'feasible', solver_status: 'optimal', metrics: { exact_repair: { enabled: true, existing_lost: 0 } },
 })) };
 const USUAL = { 10: ['MON', 2], 11: ['WED', 2] };
-const USUAL_CARDS = ['Save 2 AI10 S1 Mon 09:00–10:15', 'Save 2 AI11 S1 Wed 09:00–10:15'];
+const USUAL_CARDS = ['Helps 2 AI10 S1 Mon 09:00–10:15', 'Helps 2 AI11 S1 Wed 09:00–10:15'];
 
 /* `answer(id)`: the day and the number saved that the read for placement `id`
    answers, a promise of them, or undefined for the usual answer: AI10 to MON,
@@ -214,5 +214,5 @@ test('FQ4 back on Issues before the late answer: the newer queue waits for the s
   assert.equal(drawn, 1);
   // The cards' Preview and Apply pick their move from these items by index.
   assert.deepEqual(h.saved(), [[11, 'WED', 9], [10, 'MON', 2]]);
-  assert.deepEqual(h.cards(), ['Save 9 AI11 S1 Wed 09:00–10:15', USUAL_CARDS[0]]);
+  assert.deepEqual(h.cards(), ['Helps 9 AI11 S1 Wed 09:00–10:15', USUAL_CARDS[0]]);
 });

@@ -1326,7 +1326,7 @@ const SPLIT_MOVE_WORDS = IS_AR ? {
   bundleWith: (name, beside) => `${name} moves too, ${beside}`,
   moving: when => `Moving to ${when}…`,
   bundle: 'Back to back',
-  save: n => `Save ${n}`,
+  save: n => `Helps ${n}`,
   improve: 'Improve',
   leastBad: 'Least bad',
   best: 'Best',
@@ -5592,7 +5592,7 @@ function placementIssueMap(conflicts, boardId) {
       title: PAGE_WORDS.versus(isBoardA ? row.section_a : row.section_b, otherSection),
       detail: [
         sameTime(row) || PAGE_WORDS.bothCourses(row.overlap_count || 0),
-        `${IS_AR ? 'بين هذه اللوحة و' : 'with '}${otherBoard ? SPLIT_MOVE_WORDS.evidence(otherBoard) : (IS_AR ? 'لوحة أخرى' : 'another board')}`,
+        otherBoard && SPLIT_MOVE_WORDS.evidence(otherBoard),
         timesOnly(isBoardA ? row.time : String(row.time || '').split(' vs ').reverse().join(' vs ')),
       ].filter(Boolean).join(' · '),
     }));
@@ -5629,6 +5629,8 @@ function courseSeatsHtml(c, cls) {
   </li>`;
 }
 
+/* How many of the next steps are listed. */
+const STEPS_SHOWN = 8;
 function readinessConsoleHtml(readiness) {
   if (!readiness) {
     return safeHtml`<p class="tws-builder-console tws-empty-state loading">${IS_AR ? 'جاري فحص الجاهزية…' : 'Checking readiness…'}</p>`;
@@ -5640,7 +5642,10 @@ function readinessConsoleHtml(readiness) {
     blockers.length && (IS_AR ? `الحواجز: ${blockers.length}` : `${blockers.length} blocker${blockers.length === 1 ? '' : 's'}`),
     warnings.length && (IS_AR ? `التحذيرات: ${warnings.length}` : `${warnings.length} warning${warnings.length === 1 ? '' : 's'}`),
   ].filter(Boolean).join(' · ');
-  const details = [...blockers.slice(0, 3).map(text => ({ tone: 'block', text })), ...warnings.slice(0, 2).map(text => ({ tone: 'warn', text }))];
+  // What a step below says already is not said here too.
+  const below = new Set((RP.builder.actions || []).slice(0, STEPS_SHOWN).map(step => step.detail));
+  const named = (list, n, tone) => list.filter(text => !below.has(text)).slice(0, n).map(text => ({ tone, text }));
+  const details = [...named(blockers, 3, 'block'), ...named(warnings, 2, 'warn')];
   return safeHtml`<div class="tws-builder-console ${ready ? 'ready' : 'blocked'}">
     <h3 class="section-head">${IS_AR ? 'الجاهزية للنشر' : 'Readiness'}<span class="pill-status" data-tone="${ready ? 'ok' : 'critical'}">${ready ? (IS_AR ? 'جاهز' : 'Ready') : (IS_AR ? 'غير جاهز' : 'Blocked')}</span></h3>
     ${counts && safeHtml`<p class="tws-note">${counts}</p>`}
@@ -5675,7 +5680,9 @@ function isTimeGuidedAction(action) {
 function actionCardHtml(action, idx) {
   const ids = (action.placement_ids || []).join(',');
   const active = RP.builder.activeAction && builderActionKey(RP.builder.activeAction) === builderActionKey(action) ? ' active' : '';
-  const about = [action.board_label && boardName(action.board_label), action.course_code].filter(Boolean);
+  // Its board and its course, when its words do not name them.
+  const said = `${action.title || ''} ${action.detail || ''}`;
+  const about = [[action.board_label, boardName], [action.course_code, code => code]].filter(([name]) => name && !said.includes(name)).map(([name, words]) => words(name));
   return safeHtml`<div class="tws-row tws-builder-action ${action.severity || 'warn'}${active}" data-action-idx="${idx}" data-placement-ids="${ids}" data-kind="${action.kind || ''}">
     <span class="dot"></span>
     <button type="button" class="tws-open">${saidHtml(serverSaid(action.title || ''))}</button>
@@ -5687,7 +5694,7 @@ function actionCardHtml(action, idx) {
 function renderBuilderActionsHtml(actions) {
   if (!actions) return safeHtml`<p class="tws-fix-empty">${IS_AR ? 'جاري ترتيب الخطوات التالية…' : 'Ranking the next steps…'}</p>`;
   if (!actions.length) return safeHtml`<p class="tws-fix-empty">${IS_AR ? 'لا توجد خطوات عاجلة.' : 'Nothing urgent.'}</p>`;
-  return safeHtml`${actions.slice(0, 8).map(actionCardHtml)}`;
+  return safeHtml`${actions.slice(0, STEPS_SHOWN).map(actionCardHtml)}`;
 }
 
 async function ensureActionBoardVisible(action) {
@@ -6083,7 +6090,7 @@ function guidedResolverHtml(placement) {
   return said('ready', resolver.mode === 'room' ? (IS_AR ? 'القاعة' : 'room') : (IS_AR ? 'الوقت' : 'time'), detail, safeHtml`
     <div class="tws-guided-steps">
       <span><b>1</b>${IS_AR ? 'تحديد' : 'Select'} ${repairCode(placementShortLabel(resolver.placement))}</span>
-      <span><b>2</b>${slot.label || (IS_AR ? 'الخانة' : 'Target')}${IS_AR ? ':' : ''} ${saidHtml(SPLIT_MOVE_WORDS.when(slot.day || '', slot.start || '', slot.end || ''))}</span>
+      <span><b>2</b>${saidHtml(SPLIT_MOVE_WORDS.when(slot.day || '', slot.start || '', slot.end || ''))}${slot.label && ` · ${slot.label}`}</span>
       <span><b>3</b>${IS_AR ? 'القاعة:' : 'Room'} ${roomText}</span>
     </div>
     ${impactHtml}
@@ -6344,7 +6351,7 @@ function fixQueueCardHtml(item, idx) {
   const saved = Number(c.student_improvement || before - after);
   const critical = Number(c.critical_improvement || 0);
   const warning = Number(c.warning_improvement || 0);
-  const badge = saved > 0 ? (IS_AR ? SPLIT_MOVE_WORDS.fewer(saved) : `Save ${saved}`)
+  const badge = saved > 0 ? SPLIT_MOVE_WORDS[IS_AR ? 'fewer' : 'save'](saved)
     : critical > 0 ? (IS_AR ? 'يقلل التعارضات الحرجة' : 'Reduce critical')
     : warning > 0 ? (IS_AR ? 'يقلل التحذيرات' : 'Reduce warning') : SPLIT_MOVE_WORDS.improve;
   return safeHtml`<div class="tws-row tws-fix-card ${slotAssistTone(c)}" data-fix-idx="${idx}">
@@ -6560,7 +6567,7 @@ function confirmAutoFixModal({ boardLabel, moves, bundleCount }) {
       const saved = Number(c.student_improvement || 0);
       const bundle = canBundleCandidate(c) ? ` + ${placementShortLabel(c.pair.companion)}` : '';
       return autoRowHtml(`${item.label}${bundle}`, SPLIT_MOVE_WORDS.when(c.day, c.start, c.end),
-        saved > 0 ? (IS_AR ? SPLIT_MOVE_WORDS.fewer(saved) : `Save ${saved}`) : SPLIT_MOVE_WORDS.improve);
+        saved > 0 ? SPLIT_MOVE_WORDS[IS_AR ? 'fewer' : 'save'](saved) : SPLIT_MOVE_WORDS.improve);
     });
     openModal({
       title: IS_AR ? 'إصلاح لوحة واحدة' : 'Auto-fix one board',
@@ -9383,7 +9390,7 @@ function renderRpanelSelection(body) {
   const rest = safeHtml`${factHtml(IS_AR ? 'اللوحة' : 'Board', boardName(board.label))}
     ${splitGroupsFieldHtml(p)}
     ${factHtml(IS_AR ? 'اليوم' : 'Day', PAGE_WORDS.day(p.day))}
-    ${factHtml(IS_AR ? 'الوقت' : 'Time', saidHtml(repairCode(`${p.start_time} – ${p.end_time}`)))}
+    ${factHtml(IS_AR ? 'الوقت' : 'Time', saidHtml(PAGE_WORDS.hours(p.start_time, p.end_time)))}
     ${factHtml(IS_AR ? 'القاعة' : 'Room', classRoomSaid(p) || '—')}
     ${factHtml(IS_AR ? 'المدرس' : 'Teacher', safeHtml`<span id="twsSelInstructor">${instructorHtml}</span>`)}
     ${department && factHtml(IS_AR ? 'القسم' : 'Department', safeHtml`<bdi>${department}</bdi>`)}

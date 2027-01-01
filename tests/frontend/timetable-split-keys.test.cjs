@@ -617,7 +617,7 @@ const TIMES = [
   ['avoid', { critical_count: 2, student_outcome: { before: {}, after: {} }, evidence: [{ kind: 'same_course', title: 'Same course' }] }, 'Clean', 'Course', 'No clash on this board. Clash with the same course.'],
   ['clean', { rank: 2, studentAware: true, impact_improvement: 4, student_improvement: 3, current_impact_score: 9, current_student_affected_count: 5, student_affected_count: 2, current_critical_count: 2, critical_count: 1, current_warning_count: 3, warning_count: 1,
     student_outcome: { before: { blocked_students: 6, unresolved_courses: 7, all_clash: 3, mixed_blockers: 2 }, after: { blocked_students: 4, unresolved_courses: 5, all_clash: 1, mixed_blockers: 1 }, all_clash_delta: -2, mixed_blockers_delta: -1, improved_student_count: 4, worsened_student_count: 1 } },
-    'Save 3', 'Ready', 'For the students: blocked students 6 → 4, blocked requests 7 → 5, every section clashes 3 → 1, full or clashing 2 → 1, 4 students better off, 1 worse off. Students affected 5 → 2, 3 fewer. Critical clashes 2 → 1. Warnings 3 → 1. 2 students affected.'],
+    'Helps 3', 'Ready', 'For the students: blocked students 6 → 4, blocked requests 7 → 5, every section clashes 3 → 1, full or clashing 2 → 1, 4 students better off, 1 worse off. Students affected 5 → 2, 3 fewer. Critical clashes 2 → 1. Warnings 3 → 1. 2 students affected.'],
   ['avoid', { studentAware: true, current_impact_score: 1, student_improvement: -2, student_affected_count: 4, critical_count: 3 },
     '4 students', 'Students', 'Students affected 0 → 4, 2 more. 3 more critical clashes. 4 students affected.'],
   ['clean', exact({ blocked_recovered: 2, unresolved_blocked: 1, students_moved: 3, cascade: { requires_multi_course_cascade: true, touched_course_count: 4 } }),

@@ -5,7 +5,8 @@ answers the page in place of the server).
 In the wide font, in both languages and themes, on three widths of the window, and in Arabic
 in the page's own letters, too: no text over another, no code or time in two pieces, no time
 range the wrong way round, no text cut off, but on the small cards, and no field or button
-beyond the box that holds it. The repair panel has its own test
+beyond the box that holds it. On every screen the words are dark enough to read, and a window
+too narrow for two boards leads to the workspace. The repair panel has its own test
 (test_timetable_split_repair_browser.py).
 """
 
@@ -21,6 +22,7 @@ import pytest
 from django.contrib.staticfiles.testing import StaticLiveServerTestCase
 
 from tests.info_sign_support import ask_the_sign
+from tests.test_design_contrast_browser import MEASURE
 from tests.test_exam_rosters_browser import WIDE_FONT
 from tests.timetable_workspace_browser_support import WorkspaceBrowserMixin
 
@@ -246,6 +248,33 @@ FAULTS = r"""name => {
   return [...new Set(bad)];
 }"""
 
+#: Words too pale for what is behind them; what cannot be worked with is not written on.
+PALE = (
+    "() => {"
+    + MEASURE
+    + r"""
+  const pale = new Set();
+  for (const el of document.querySelectorAll('main *, .page-header *, #twsModal.open *, .tws-drawer.open *, dialog[open] *')) {
+    if (!ownText(el) || !shown(el) || el.closest('.visually-hidden, svg, option, :disabled, [aria-disabled="true"]')) continue;
+    const found = contrastOf(el);
+    if (found === null || found < 4.5) pale.add(`${label(el)}: ${found}:1`);
+  }
+  return [...pale];
+}"""
+)
+
+#: The message of a narrow window: whole, in the middle, and nothing beside the page.
+NARROW = r"""() => {
+  const box = document.querySelector('.tws-narrow'), room = document.querySelector('main').getBoundingClientRect();
+  const bad = [...box.children].filter(one => {
+    const at = one.getBoundingClientRect();
+    return at.left < room.left || at.right > room.right || Math.abs((at.left + at.right - room.left - room.right) / 2) > 1;
+  }).map(one => `${one.textContent.trim()} is not in the middle`);
+  if (document.documentElement.scrollWidth > innerWidth) bad.push('the page scrolls sideways');
+  if ([...document.querySelectorAll('.tws-body, .tws-line, .tws-bpanel')].some(one => one.checkVisibility())) bad.push('the boards are drawn');
+  return bad;
+}"""
+
 #: Arabic words whose font comes after the generic one, which draws Arabic, too (on Windows
 #: in the wide letters of Courier New).
 NOT_NASKH = r"""() => {
@@ -308,3 +337,29 @@ class SplitPageBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase):
     def test_arabic_words_are_in_naskh(self) -> None:
         page, _errors = self._open("ar", "light", "")
         self.assertEqual(dict(self._found(page, NOT_NASKH)), {})
+
+    def test_every_word_can_be_read(self) -> None:
+        pale: dict[str, list[str]] = {}
+        for theme in ("light", "dark"):
+            page, _errors = self._open("en", theme, "")
+            pale |= {f"{name}, {theme}": found for name, found in self._found(page, PALE)}
+            page.context.close()
+        self.assertEqual(pale, {})
+
+    def test_a_window_too_narrow_for_two_boards_leads_to_the_workspace(self) -> None:
+        for language in ("en", "ar"):
+            page, errors = self._open(language, "light", WIDE_FONT)
+            one = page.locator("#twsNarrowOne")
+            page.set_viewport_size({"width": 1101, "height": 900})
+            self.assertFalse(one.is_visible(), "two boards still fit")
+            for width in (1100, 820, 390, 320):
+                page.set_viewport_size({"width": width, "height": 800})
+                self.assertEqual(page.evaluate(NARROW), [], f"{language}, {width} wide")
+                self.assertTrue(one.is_visible())
+            self.assertEqual(
+                one.get_attribute("href"),
+                "/timetable-workspace/?scenario=1&board=2",
+                "the same board",
+            )
+            self.assertEqual(errors, [])
+            page.context.close()

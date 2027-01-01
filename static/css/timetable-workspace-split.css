@@ -388,7 +388,7 @@ html[dir="rtl"] .tws-assist-summary { padding: 2px 12px 2px 6px; }
 /* While a class is moved, what the time is worth for it stands in the place of the word. */
 .cell:has(> .slot-assist-badge) > .cell-word { display: none; }
 .assist-active .block-grid .cell.blocked {
-  background-image: repeating-linear-gradient(135deg, transparent 0 5px, var(--line-strong) 5px 6px);
+  background-image: repeating-linear-gradient(135deg, transparent 0 5px, var(--line) 5px 7px);
   background-position: 0 0; background-size: auto; background-repeat: repeat; animation: none;
 }
 /* While blocking, an empty time, a day's name and a row's time are what is pressed. */
@@ -794,8 +794,8 @@ bdi.tws-one { white-space: nowrap; }
   .lab-block.week-labs { position: static; }
   .tws-bpanel-body { max-block-size: 118px; }
 }
-.tws-narrow { display: none; }
+@media (min-width: 1100.02px) { .tws-narrow { display: none; } }
 @media (max-width: 1100px) {
   .page-header > .page-header-right, .filter-bar.tws-line, .tws-body, .tws-bpanel { display: none; }
-  .tws-narrow { display: block; }
+  .tws-narrow > .btn { margin-block-start: 14px; }
 }
