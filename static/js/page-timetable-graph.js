@@ -213,7 +213,7 @@
       return [safeHtml`${say('Program', 'البرنامج')} ${bdi(match[1])}`];
     }
     if (node.type === 'TTSection' && (match = new RegExp(`^(?:(.*) \\| )?(${WHEN})$`).exec(value))) {
-      return [match[1] && bdi(courseDisplayName(match[1])), timed(match[2])];
+      return [match[1] && bdi(courseDisplayName(courseName(match[1]))), timed(match[2])];
     }
     if (node.type === 'TTSlot') return [ltr(hours(value))];
     return [bdi(node.type === 'TTCourse' ? courseDisplayName(value) : value)];

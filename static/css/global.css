@@ -395,15 +395,13 @@ html[dir="rtl"] body:not(.tws-root) * { font-size-adjust: ch-width 0.559; }
     --text-body:    max(16px, 1rem);
   }
 }
-/* What keeps the Arabic sizes it has today:
-   - the dense tool surfaces whose geometry is measured: the exam builder's
-     schedule grid, its edit toolbar and its fixed-height scope chips. Its
-     side panels and panel bodies, which scroll, take the scale;
-   - the Timetable Graph page, which has no Arabic text at all.
-   A token computed on <html> arrives here as a finished value, so every step and
-   every alias is restated (tests/test_design_type_scale.py). :where() keeps the
+/* What keeps the Arabic sizes it has today: the dense tool surfaces whose geometry
+   is measured, the exam builder's schedule grid, its edit toolbar and its
+   fixed-height scope chips. Its side panels and panel bodies, which scroll, take
+   the scale. A token computed on <html> arrives here as a finished value, so every
+   step and every alias is restated (tests/test_design_type_scale.py). :where() keeps the
    list at zero specificity, so a component can still adjust a step inside it. */
-html[dir="rtl"] :where(main.exam-builder-page :is(#schedGrid, .et-edit-controls, #progList, #secList), .tg-shell) {
+html[dir="rtl"] :where(main.exam-builder-page :is(#schedGrid, .et-edit-controls, #progList, #secList)) {
   --fs-floor:       12px;
   --text-micro:     max(12px, 0.75rem);
   --text-2xs:       var(--text-micro);
@@ -421,26 +419,18 @@ html[dir="rtl"] :where(main.exam-builder-page :is(#schedGrid, .et-edit-controls,
   --field-fs:       var(--text-base);
 }
 @media (max-width: 768px), (pointer: coarse) {
-  html[dir="rtl"] :where(main.exam-builder-page :is(#schedGrid, .et-edit-controls, #progList, #secList), .tg-shell) {
+  html[dir="rtl"] :where(main.exam-builder-page :is(#schedGrid, .et-edit-controls, #progList, #secList)) {
     --field-fs:     var(--text-md);
     --field-fs-sm:  var(--text-md);
   }
 }
 /* ...and a held zone's own unsized text keeps the size it inherited: the tokens
    are restated inside, but a size inherited from outside the zone arrives
-   finished (the graph's node labels grew from 15 to 17px with the body). Zero
-   specificity, so any size a component gives the zone itself still wins. */
-:where(html[dir="rtl"]) :where(.tg-shell) {
-  font-size: var(--text-body);
-}
+   finished. Zero specificity, so any size a component gives the zone itself
+   still wins. */
 :where(html[dir="rtl"]) :where(main.exam-builder-page :is(#schedGrid, .et-edit-controls, #progList, #secList)) {
   font-size: var(--text-base);
 }
-
-/* The shared page chrome split view still shows keeps its old size there when the
-   type scale moves (premium review, 2026-11; owner: split view out of scope): the
-   keyboard skip link. */
-body.tws-root .skip-link { font-size: clamp(0.75rem, 0.715rem + 0.09vw, 0.8125rem); }
 
 /* ============================================================
    DARK MODE — Deep Navy
@@ -690,7 +680,6 @@ body {
   letter-spacing: -0.003em;
 }
 html[dir="rtl"] body { letter-spacing: 0; }
-body.tws-root { font-size: clamp(0.8125rem, 0.742rem + 0.19vw, 0.9375rem); }
 
 /* Box model: a padded or bordered box is the size it says. Nothing reset
    box-sizing, so an <a class="btn"> (content-box) grew by its padding — 52-56px
@@ -4437,13 +4426,6 @@ html[data-theme="dark"] {
 .plb-cd { font-variant-numeric: tabular-nums; font-size: var(--text-xs); font-weight: 700; line-height: 16px; color: var(--ink); white-space: nowrap; }
 .plb-zn { font-variant-numeric: tabular-nums; font-size: var(--text-xs); font-weight: 600; line-height: 16px; color: var(--text-brand); }
 .plb-nb { white-space: nowrap; }
-
-/* ── Section kicker (eyebrow) — unified base; variants set only font-size ── */
-/* The app's own kickers take the type scale's weight (700, not 800). */
-.tg-kicker {
-  font-weight: 700;
-  color: var(--text-brand);
-}
 
 /* ── Client-side table pagination ── */
 .tbl-pager { display:flex; align-items:center; gap:12px; justify-content:space-between; padding:10px 0; font-size:var(--text-base); color:var(--t4); }
