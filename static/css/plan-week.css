@@ -282,8 +282,11 @@ button.wk-b:focus-visible { outline: 2px solid var(--text-brand); outline-offset
 
 /* ── half a day ──
    Two classes at one time share a narrow day: the number of the code under its letters, then the
-   section. Their hour is the one they stand at, and the words of the class say it. */
+   section. Their hour is the one they stand at, and the words of the class say it. Anywhere else a
+   code is one piece, and Chromium breaks a line at a <wbr> that may not wrap too. */
+.wk-cd wbr { display: none; }
 @container wkb (max-width: 47.9px) {
+  .wk-grid .wk-b[data-half] .wk-cd wbr { display: inline; }
   .wk-grid .wk-b[data-half] .wk-cd { --wk-ls-code: -.02em; margin-block: clamp(0px, (100cqh - 37px) / 2, 3px) 0; font-size: min(var(--wk-fs-s), 100cqi / (var(--wk-p, 4) * .72)); line-height: 12px; white-space: normal; }
   .wk-grid .wk-b[data-half] .wk-cd > bdi { white-space: normal; }
   .wk-grid .wk-b[data-half] .wk-sc { margin: 0; font-size: var(--wk-fs-s); letter-spacing: -.02em; }

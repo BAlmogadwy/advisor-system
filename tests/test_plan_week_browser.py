@@ -113,6 +113,14 @@ TOO_LONG = """() => [...document.querySelectorAll('.wk-b')].flatMap((box) => {
   return over > 1.1 ? [`${box.clientHeight} high: ${over.toFixed(1)}`] : [];
 })"""
 
+#: The codes that are broken in two, but for those of a class that has half a day.
+CODES_IN_TWO = """() => [...document.querySelectorAll('.wk-b:not([data-half]) .wk-cd')].flatMap((code) => {
+  const range = document.createRange();
+  range.selectNodeContents(code);
+  const tops = new Set([...range.getClientRects()].map((part) => Math.round(part.top)));
+  return tops.size > 1 ? [`${code.textContent}: ${[...tops]}`] : [];
+})"""
+
 
 def _lengths(**more):
     """The usual lengths of a class, and a long evening."""
@@ -247,6 +255,9 @@ def test_every_class_is_whole_at_every_width(open_page, language, wide):
     found = page.evaluate(WEEK_FAULTS)
     assert found["weeks"] == len(weeks)
     assert found["faults"] == [], json.dumps(found["faults"], ensure_ascii=False, indent=1)
+    # A code is one piece, also where another font came after the week was drawn.
+    page.add_style_tag(content=".wk-cd { font-size: 20px !important; }")
+    assert page.evaluate(CODES_IN_TWO) == []
 
 
 @pytest.mark.parametrize("wide", [False, True], ids=["fonts", "wide-fonts"])
