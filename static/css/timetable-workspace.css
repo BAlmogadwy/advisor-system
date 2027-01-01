@@ -693,7 +693,7 @@ html[dir="rtl"] .tw-sel-title { direction: ltr; unicode-bidi: isolate; }
 .tw-pick .ux-dialog-body :is(p, legend, div.ux-field, .ux-field-row, .ux-disclosure-toggle) { margin-inline: 10px; }
 .tw-pick .ux-choice p { margin-inline: 0; }
 .tw-pick .ux-choice-list { gap: 0; }
-.tw-pick .ux-choice-list > :is(legend, .ux-field-hint) { margin-block-end: 4px; }
+.tw-pick .ux-choice-list > .ux-field-hint { margin-block-end: 4px; }
 .tw-pick .ux-choice:has(> input), .tw-pick .ux-choice-list:has(input) > .ux-choice-static { padding-inline-start: 36px; }
 .tw-pick .ux-choice:focus-within { z-index: 1; outline-offset: -2px; }
 .tw-pick .ux-choice:has(> input)::before {
