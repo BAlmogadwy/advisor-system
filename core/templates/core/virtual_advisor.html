@@ -67,7 +67,7 @@
       <h2 class="beside-name" id="vaWhoName"></h2>
       <button type="button" class="btn btn-sm btn-neutral" id="vaChange">{% if LANGUAGE_CODE == 'ar' %}تغيير{% else %}Change{% endif %}</button>
       <p class="va-who-line" id="vaWhoLine"></p>
-      <dl class="va-facts" id="vaContextSummary"></dl>
+      <dl class="facts at-end" id="vaContextSummary"></dl>
     </section>
 
     <section class="side-sec" id="vaEvidence" aria-labelledby="vaEvidenceHead" hidden>
@@ -81,7 +81,7 @@
       <select id="vaModel" class="form-select">
         <option value="">{% if LANGUAGE_CODE == 'ar' %}النموذج المحمَّل تلقائيًا{% else %}Auto loaded model{% endif %}</option>
       </select>
-      <dl class="va-facts">
+      <dl class="facts at-end">
         <div><dt>{% if LANGUAGE_CODE == 'ar' %}العنوان{% else %}Address{% endif %}</dt><dd><bdi dir="ltr">{{ llm_base_url }}</bdi></dd></div>
         <div><dt>{% if LANGUAGE_CODE == 'ar' %}الافتراضي{% else %}Default{% endif %}</dt><dd>{% if llm_default_model %}<bdi dir="ltr">{{ llm_default_model }}</bdi>{% elif LANGUAGE_CODE == 'ar' %}تلقائي من <bdi dir="ltr">LM Studio</bdi>{% else %}Auto from LM Studio{% endif %}</dd></div>
       </dl>

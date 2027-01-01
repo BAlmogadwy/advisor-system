@@ -98,16 +98,23 @@ LAYOUT = r"""(part) => {
     }
     return null;
   };
-  // The part of a line that its scrollers show: what they have scrolled away is not drawn there.
-  const shown = (text, parent) => {
-    let { top, bottom } = text;
+  // The scrollers a line stands in, and the part of it that they show: what they have scrolled away
+  // is not drawn there. Lines of one scroller move together and are on each other wherever it is.
+  const scrollersOf = (parent) => {
+    const all = [];
     for (let up = parent; up && up !== document.body; up = up.parentElement) {
-      if (!['auto', 'scroll'].includes(getComputedStyle(up).overflowY)) continue;
-      const box = up.getBoundingClientRect();
+      if (['auto', 'scroll'].includes(getComputedStyle(up).overflowY)) all.push(up);
+    }
+    return all;
+  };
+  const shown = (text, scrollers) => {
+    let { top, bottom } = text;
+    for (const scroller of scrollers) {
+      const box = scroller.getBoundingClientRect();
       top = Math.max(top, box.top);
       bottom = Math.min(bottom, box.bottom);
     }
-    return bottom > top ? { left: text.left, right: text.right, top, bottom, height: text.height } : null;
+    return { left: text.left, right: text.right, top, bottom, height: text.height };
   };
   const problems = [];
   const drawn = [];
@@ -144,16 +151,17 @@ LAYOUT = r"""(part) => {
         if (clipsY && left < text.height * .65) problems.push(`cut off in ${name(up)}: "${words}"`);
       }
       if (!scrolls && (text.left < -1 || text.right > limit + 1)) problems.push(`off the page: ${name(parent)} "${words}"`);
-      const seen = shown(text, parent);
-      if (seen) drawn.push({ node, text: seen, words, parent, front: front(parent) });
+      const scrollers = scrollersOf(parent);
+      drawn.push({ node, text, seen: shown(text, scrollers), scroller: scrollers[0], words, parent, front: front(parent) });
     }
   }
   drawn.forEach((one, i) => {
     for (const other of drawn.slice(i + 1)) {
       if (other.node === one.node) continue;
       if (one.front !== other.front) continue;
-      const across = Math.min(one.text.right, other.text.right) - Math.max(one.text.left, other.text.left);
-      const down = Math.min(one.text.bottom, other.text.bottom) - Math.max(one.text.top, other.text.top);
+      const [a, b] = one.scroller === other.scroller ? [one.text, other.text] : [one.seen, other.seen];
+      const across = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+      const down = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
       if (across > 2 && down > Math.min(one.text.height, other.text.height) * .4) {
         problems.push(`text on text: ${name(one.parent)} "${one.words}" / ${name(other.parent)} "${other.words}"`);
       }
@@ -349,10 +357,12 @@ class _Browsers(StaticLiveServerTestCase):
         )
 
     def _watch_failure(self, request) -> None:
-        # A file still on its way when its page is left is given up by the browser: nothing failed.
-        # A page or a save that is cut off is another matter.
+        # A file still on its way when its page is left is given up by the browser, and so is the
+        # part of a case that a list was fetching: nothing failed. A page or a save that is cut off
+        # is another matter.
         files = ("script", "stylesheet", "image", "font")
-        if request.failure != "net::ERR_ABORTED" or request.resource_type not in files:
+        given_up = request.resource_type in files or "?beside=" in request.url
+        if request.failure != "net::ERR_ABORTED" or not given_up:
             self.trouble.append(f"failed: {request.url} {request.failure}")
 
     def _watch_request(self, request) -> None:

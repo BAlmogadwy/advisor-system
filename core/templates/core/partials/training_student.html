@@ -13,8 +13,8 @@
 {% endif %}
 {% url 'student_training' as new_action %}
 {% if page.form and page.cards %}
-<details class="side-sec ext-fold" id="trainingAsk"{% if page.form_open %} open{% endif %}>
-  <summary>{{ t.ask_another }}{% icon "chevron-down" 16 "ext-turn" %}</summary>
+<details class="side-sec fold" id="trainingAsk"{% if page.form_open %} open{% endif %}>
+  <summary class="side-h"><span>{{ t.ask_another }}</span>{% icon "chevron-down" 16 "fold-turn" %}</summary>
   {% include "core/partials/training_ask.html" %}
 </details>
 {% elif page.conditions %}
@@ -23,8 +23,8 @@
 </section>
 {% endif %}
 {% if page.earlier %}
-<details class="side-sec ext-fold" id="trainingEarlier">
-  <summary><span>{{ t.earlier }} <span class="n">{{ page.earlier|length }}</span></span>{% icon "chevron-down" 16 "ext-turn" %}</summary>
+<details class="side-sec fold" id="trainingEarlier">
+  <summary class="side-h"><span>{{ t.earlier }}</span><span class="n">{{ page.earlier|length }}</span>{% icon "chevron-down" 16 "fold-turn" %}</summary>
   <ul class="ext-list" role="list">
     {% for card in page.earlier %}{% include "core/partials/training_card.html" %}{% endfor %}
   </ul>
