@@ -99,6 +99,8 @@ class ImitationPortal:
         #: So many seconds pass before the answer to an enquiry.
         self.late = 0.0
         self.only_by_script = False
+        #: It shows the form, and its first page to everybody who sends a number with it.
+        self.forgetful = False
         #: The form stands under every answer too, for the next number. Not seen on the real one.
         self.form_stays = False
         self.charset = "windows-1256"
@@ -197,7 +199,7 @@ class ImitationPortal:
         if page == "staffLogin.do":
             return _ERROR_PAGE if session["stuck"] else _SIGN_IN
         from_here = (request.headers.get("Referer") or "").startswith(HOME)
-        if not session["signed_in"] or not from_here:
+        if not session["signed_in"] or not from_here or (self.forgetful and step == "ex"):
             return _FIRST_PAGE
         title, body = "البوابة", "<p>أهلاً</p>"
         kind = ENQUIRIES.get(page)

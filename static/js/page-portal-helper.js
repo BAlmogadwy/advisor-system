@@ -111,6 +111,9 @@
   /* All are being read, and the person has pressed "Stop". */
   let going = false;
   let stopping = false;
+  /* The portal has signed the person out in the middle of it, or its tab is gone: it goes on by
+     itself as soon as they are signed in there. */
+  let waits = false;
   /* How far the reading of all is, as the site says. Before it has, nobody can begin: that would
      forget who was read already. */
   let list;
@@ -140,6 +143,7 @@
     ready = state === 'ready';
     mark(q('phPortal'), ready ? 'ok' : 'act', PORTAL[state] || TROUBLE[why] || PORTAL.other);
     allow();
+    if (ready && waits && !reading) start(false);
     if (state && !ready && state !== 'closed' && left > 0) {
       left -= 1;
       timer = setTimeout(look, LOOK_EVERY);
@@ -318,6 +322,13 @@
   const TITLE = document.title;
   /* Nobody after this student would be read either. */
   const ENDS_IT = new Set(['closed', 'signed_out', 'helper_gone']);
+  const GOES_ON = {
+    closed: 'The portal’s tab is closed, or shows another site. Press “Open the portal”: the reading then goes on by itself.',
+    signed_out: 'The portal has signed you out. Press “Open the portal” and sign in: the reading then goes on by itself.',
+  };
+  /* How many the last start has settled. One that brought nobody is not repeated by itself: it would
+     end and begin for ever. */
+  let settled = 0;
   /* So many failed one after the other, who were asked for the first time: it is not them. */
   const IN_A_ROW = 5;
   const some = count => count.toLocaleString('en');
@@ -369,10 +380,14 @@
     for (const [index, student] of students.entries()) {
       if (stopping) return 'Stopped.';
       const sent = await bring(student);
-      if (ENDS_IT.has(sent.why)) return TROUBLE[sent.why];
+      if (ENDS_IT.has(sent.why)) {
+        waits = settled > 0 && !stopping && Object.hasOwn(GOES_ON, sent.why);
+        return (waits ? GOES_ON : TROUBLE)[sent.why];
+      }
       const found = await site(root.dataset.read, { ...sent, list: true });
       if (!found.ok) return found.error;
       Object.assign(list, found);
+      if (found.state !== 'failed') settled += 1;
       const each = (Date.now() - began) / (index + 1);
       count(index < 9 ? 0 : Math.ceil((each * (students.length - index - 1)) / 60000));
       failed = found.state === 'failed' ? failed + 1 : 0;
@@ -386,7 +401,8 @@
 
   async function readAll(anew) {
     going = reading = true;
-    stopping = false;
+    stopping = waits = false;
+    settled = 0;
     q('phAll').textContent = 'Stop';
     q('phAnew').hidden = true;
     q('phListSaid').textContent = '';
@@ -409,7 +425,8 @@
     const lost = await renew();
     why ||= lost;
     going = reading = false;
-    document.title = `${why ? 'Stopped' : 'Finished'} · ${TITLE}`;
+    const ended = why ? 'Stopped' : 'Finished';
+    document.title = `${waits ? 'Waiting for you' : ended} · ${TITLE}`;
     offer();
     const end = list.failed ? 'Everybody was asked. “Go on” asks again for those who failed.' : 'Finished.';
     q('phListSaid').textContent = why || end;

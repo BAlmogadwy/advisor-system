@@ -1,10 +1,10 @@
 /* The part of the helper that stands between the site's page and the portal's tab.
 
    The site's page can ask four things: open the portal, say how it stands there, read one page of
-   one student, and bring this helper up to date. It names no address: what is opened and read is written here and in portal.js. The
-   person signs in to the portal themselves; nothing here types, reads or keeps a password or a
-   cookie. One cookie is taken away, in `state`: the one of a session that is stuck on the portal's
-   error page. */
+   one student, and bring this helper up to date. It names no address: what is opened and read is
+   written here and in portal.js. The person signs in to the portal themselves; nothing here types,
+   reads or keeps a password or a cookie. One cookie is taken away, in `state`: the one of a session
+   that is stuck on the portal's error page. */
 'use strict';
 
 const SITE = 'http://helper.localhost:8036';
