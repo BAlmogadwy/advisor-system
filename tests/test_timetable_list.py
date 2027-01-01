@@ -55,7 +55,7 @@ def _saved(scenario: TimetableScenario, days_ago: int) -> None:
 def test_a_row_says_what_its_timetable_holds():
     scenario = timetable("One", ["CS"])
     board = scenario.boards.get()
-    for course, planned in (("CS111", 3), ("CS112", 1)):
+    for course, planned in (("CS111", 3), ("CS112", 1), ("CS900", 0)):
         ScenarioSectionBudget.objects.create(
             scenario=scenario, course_key=course, course_code=course, planned_sections=planned
         )
@@ -82,13 +82,14 @@ def test_a_row_says_what_its_timetable_holds():
 
     (row,) = _list()["groups"][0]["rows"]
     said = {name: row[name] for name in ("placed", "required", "no_room", "students", "gender")}
-    # Of CS111 one section is left and of CS112 one; the online one is nobody's plan.
+    # Of CS111 one section is left and of CS112 one; of the online one there is one too many.
     assert said == {"placed": 3, "required": 5, "no_room": 2, "students": 2, "gender": "M"}
 
 
 def test_a_moved_class_is_a_change_of_its_timetable():
     older, newer = timetable("Older", ["CS"]), timetable("Newer", ["CS"])
     placed = lesson(older)
+    lesson(older, "CS999")
     _saved(older, 5)
     _saved(newer, 3)
     assert _names(_list()) == ["Newer", "Older"]
@@ -97,6 +98,25 @@ def test_a_moved_class_is_a_change_of_its_timetable():
     listed = _list()
     assert _names(listed) == ["Older", "Newer"]
     assert listed["groups"][0]["rows"][0]["saved"] == moved
+    # A new name is a change too, later than the class that moved.
+    renamed = timezone.now()
+    TimetableScenario.objects.filter(pk=older.pk).update(updated_at=renamed)
+    assert _list()["groups"][0]["rows"][0]["saved"] == renamed
+
+
+def test_a_timetable_of_every_programme_is_said_to_be():
+    for program in ("CS", "IS"):
+        ProgrammeRequirement.objects.create(program=program, course_code="CS111")
+    timetable("Whole", ["IS", "CS"])
+    timetable("Part", ["CS"])
+    rows = {row["name"]: row["every_programme"] for row in _list()["groups"][0]["rows"]}
+    assert rows == {"Whole": True, "Part": False}
+
+
+def test_a_term_that_is_no_number_stands_last():
+    for name, term in (("Summer", "summer"), ("First", "1")):
+        TimetableScenario.objects.create(name=name, academic_year="1448", term=term)
+    assert _names(_list()) == ["First", "Summer"]
 
 
 def test_the_list_goes_by_term_and_a_tab_a_term_and_words_narrow_it():
@@ -128,6 +148,7 @@ def test_the_list_goes_by_term_and_a_tab_a_term_and_words_narrow_it():
     ]
     # The name, a programme, and the person who made it under their own name.
     assert _names(_list({"q": "  huda "})) == ["Men", "Last year"]
+    assert _names(_list({"q": "someone"})) == ["Women"]
     assert _names(_list({"q": "ai"})) == ["Before", "Last year"]
     assert _names(_list({"q": "wom cs"})) == ["Women"]
     narrowed = _list({"state": "published", "term": "1448-2", "q": "cs"})
