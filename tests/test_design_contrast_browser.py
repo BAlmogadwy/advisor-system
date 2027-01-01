@@ -145,7 +145,7 @@ NAMED = ", ".join(
         "#plbFetch",
         ".um-create-btn",
         ".um-act-btn.um-act-save",
-        ".pf-submit-primary",
+        "#pfSavePassword",
         ".audit-view-btn.active",
         ".pg-btn.active",
         ".ap-grad-tab.is-active",
