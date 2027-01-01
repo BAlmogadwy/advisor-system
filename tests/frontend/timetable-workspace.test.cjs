@@ -15,10 +15,14 @@ const board = { id: 2, label: 'Term 7', nominal_term: 7, primary_count: 1 };
 // What the Generate dialog hands runGenerate (it has its own year and term).
 const GENERATE = { year: '1448', term: '1', programs: ['AI'], section: 'M' };
 const quality = { ok: true, scenario_id: 1, instructor: { assessed: true, working_days: 18, idle_minutes: 780 }, soft_seats: { assessed: true, unresolved: 18 }, rooms: { assessed: true, shortages: 3, details: [{ course_code: 'CS323', placement_ids: [10], rooms: ['LAB25'], reasons: ['undersized'], required_capacity: 26 }] }, assigned_student_clashes: { assessed: true, count: 0 } };
+// Node keeps what a finished test left to do until the whole file is over. Written inside harness() it would keep
+// every page too, some 7 MB each, and the 568 pages of this file came to the 4 GB that a process may have. So it
+// stands apart, where it knows nothing but the page, and lets go of that.
+const closeAfter = (t, dom) => { t.after(() => { dom.window.close(); dom = null; }); };
 async function harness(t, intercept = () => undefined, extra = {}, arabic = false) {
   const html = template.replace(/<script[\s\S]*?<\/script>/g, '').replace(/{%[\s\S]*?%}/g, '').replace(/{{[\s\S]*?}}/g, '');
   const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://localhost/timetable-workspace/' });
-  t.after(() => dom.window.close());
+  closeAfter(t, dom);
   const w = dom.window, d = w.document, requests = [], notices = [], errors = [];
   w.addEventListener('error', e => errors.push(e.error));
   // The board by programme lanes; as student groups it is timetable-student-groups.test.cjs.
