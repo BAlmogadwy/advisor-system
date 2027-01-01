@@ -1817,8 +1817,23 @@ html[data-sidebar-collapsed~="admin"]       .nav-grp[data-group="admin"]       >
   background:    currentColor;
   transition:    transform 0.2s var(--ease), opacity 0.2s var(--ease);
 }
-/* What waits for the staff while the menu is closed, on the button's corner. */
-.sidebar-toggle > .nav-badge { position: absolute; top: -3px; inset-inline-end: -2px; margin: 0; }
+/* What waits for the staff while the menu is closed: a dot on the button's corner, as on the icon rail.
+   The button's name says how many. */
+.sidebar-toggle > .nav-badge {
+  position:    absolute;
+  top:         5px;
+  inset-inline-end: 7px;
+  width:       8px;
+  min-width:   0;
+  height:      8px;
+  margin:      0;
+  padding:     0;
+  background:  var(--dot-warning);
+  color:       transparent;
+  overflow:    hidden;
+  text-indent: 100%;
+  white-space: nowrap;
+}
 .sidebar-toggle[aria-expanded="true"] > .nav-badge { display: none; }
 
 .sidebar-backdrop {

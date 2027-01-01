@@ -1183,8 +1183,9 @@ class SidebarNavBrowserTests(StaticLiveServerTestCase):
         expect(link).to_be_visible()
         expect(link).to_have_text("3")
 
-    def test_a_phones_menu_button_has_the_number_while_the_menu_is_closed(self) -> None:
-        """On a phone the whole menu is closed, and every number is inside it."""
+    def test_a_phones_menu_button_says_that_something_waits_while_the_menu_is_closed(self) -> None:
+        """On a phone the whole menu is closed, and every number is inside it: the button has a dot,
+        and its name says how many."""
         self._waiting(9, 2, 1)
         for language, closed, opened in (
             ("en", "Open navigation (Waiting: 12)", "Close navigation"),
@@ -1234,8 +1235,7 @@ class SidebarNavBrowserTests(StaticLiveServerTestCase):
         expect(button.locator(".nav-badge")).to_have_count(0)
 
     def test_the_number_can_be_read_in_light_and_dark(self) -> None:
-        """Also on the tinted heading of the page's own section, and on the phone's button,
-        whose colour is not the menu's."""
+        """Also on the tinted heading of the page's own section. On the phone's button it is a dot."""
         self._waiting(3)
         # A figure stands on its own background, an icon on its parent's.
         contrast = CONTRAST.replace("behind(el.parentElement)", "behind(el)")
@@ -1248,8 +1248,9 @@ class SidebarNavBrowserTests(StaticLiveServerTestCase):
             expect(heading.locator(".nav-badge")).to_be_visible()
             seen = {"own section": page.evaluate(contrast, "#nav-lbl-advising .nav-badge")}
             page.set_viewport_size({"width": 390, "height": 844})
-            expect(page.locator(".sidebar-toggle .nav-badge")).to_be_visible()
-            seen["phone"] = page.evaluate(contrast, ".sidebar-toggle .nav-badge")
+            dot = page.locator(".sidebar-toggle .nav-badge")
+            expect(dot).to_be_visible()
+            self.assertEqual(dot.bounding_box()["width"], 8)
             page.set_viewport_size({"width": 1440, "height": 820})
             page.goto(f"{self.live_server_url}/planner/")
             expect(heading.locator(".nav-badge")).to_be_visible()
