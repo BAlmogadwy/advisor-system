@@ -72,7 +72,7 @@ WINDOW = r"""() => {
   if (rows.length !== 64) bad.push(`${rows.length} rows`);
   const lowest = Math.min(...rows.map(row => box(row).height));
   if (innerWidth <= 560 && (lowest < 44 || lowest > 48)) bad.push(`a row of one line is ${lowest} px high`);
-  const marked = rows.filter(row => parseFloat(getComputedStyle(row).borderInlineStartWidth) === 3 && box(row.querySelector('.ux-tone-icon')).width > 8);
+  const marked = rows.filter(row => [...row.querySelectorAll('.ux-tone-icon')].some(sign => box(sign).width > 8));
   if (marked.length !== 1 || !marked[0].textContent.includes('AI222 S1')) bad.push(`${marked.length} teachers marked`);
   return bad;
 }"""
@@ -135,6 +135,7 @@ class TeacherChangeBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase)
             found += page.evaluate(WINDOW) + page.evaluate(CONTRAST, TEXT)
             # The last teacher of the list, chosen: the buttons are where they were.
             page.locator("#teacherChangeList .ux-choice").last.click()
+            page.evaluate("document.getAnimations().forEach((one) => one.finish())")
             found += page.evaluate(WINDOW) + page.evaluate(CONTRAST, ["#teacherChangeSave"])
             found += sent + errors
             if found:

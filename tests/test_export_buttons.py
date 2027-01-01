@@ -48,7 +48,9 @@ EXEMPT = {
     # mine instead"), which contains «نسخ» ("copy"). Nothing leaves the screen.
     ("core/templates/core/instructor_management.html", "imRulesLoadTheirs"),
     ("core/templates/core/instructor_management.html", "imRulesSaveMine"),
-    # The same word: it shows when the last backup («نسخة احتياطية») was made.
+    # The same word: they make a backup of the database («نسخ احتياطي»), or say when the last one
+    # was made.
+    ("core/templates/core/db_admin.html", "bNow"),
     ("core/templates/core/db_admin.html", "bSnapshot"),
 }
 
@@ -134,13 +136,13 @@ def test_the_scan_still_sees_the_controls_it_was_written_for():
         ("core/templates/core/partials/dashboard/_panel_batch.html", "batchXlsx"),
         ("core/templates/core/partials/dashboard/_panel_debug.html", "dbgXlsx"),
         ("core/templates/core/advisor_portfolio.html", "apCsvLink"),
-        ("core/templates/core/user_management.html", "exportCSV"),
+        ("core/templates/core/user_management.html", "umExport"),
         ("core/templates/core/section_planning.html", "spExportRosters"),
         ("core/templates/core/partials/dashboard/_panel_exports.html", "exHighPriorityXlsx"),
         # The copy-out controls the owner's second screenshot showed.
         ("core/templates/core/partials/dashboard/_panel_eligibility.html", "elCopyIds"),
-        ("core/templates/core/advisor_portfolio.html", "copyFilteredIds"),
-        ("core/templates/core/advisor_portfolio.html", "apCopyHighRisk"),
+        ("core/templates/core/advisor_portfolio.html", "apCopyIds"),
+        ("core/templates/core/advisor_portfolio.html", "apCopySelected"),
         ("core/templates/core/partials/dashboard/_bar.html", "sdCsv"),
         ("core/templates/core/partials/dashboard/_panel_exports.html", "copy:exStudentCsv"),
         ("core/templates/core/partials/dashboard/_panel_exports.html", "copy:exHighPriorityXlsx"),

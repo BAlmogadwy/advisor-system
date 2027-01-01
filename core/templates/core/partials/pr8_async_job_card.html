@@ -1,4 +1,4 @@
-{% load static %}
+{% load static icons %}
 {% comment %}
 PR8 — async planner job card.
 
@@ -25,12 +25,12 @@ user closes it). It holds the page's only Cancel for a running job.
       data-pr8-status role="status" aria-live="polite"
     >{{ pr8_job.status|default:'idle' }}</span>
     <button type="button" class="btn btn-sm btn-neutral btn-icon" data-pr8-dismiss hidden aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق{% else %}Close{% endif %}">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      {% icon "close" 16 %}
     </button>
   </header>
 
   <dl class="pr8-async-job-card__fields ux-job-fields">
-    <dt>{% if LANGUAGE_CODE == 'ar' %}السيناريو{% else %}Scenario{% endif %}</dt><dd data-pr8-field="scenario">-</dd>
+    <dt>{% if LANGUAGE_CODE == 'ar' %}الجدول{% else %}Timetable{% endif %}</dt><dd data-pr8-field="scenario">-</dd>
     <dt>{% if LANGUAGE_CODE == 'ar' %}وقت الإرسال{% else %}Submitted{% endif %}</dt><dd data-pr8-field="submitted_at">{{ pr8_job.submitted_at|default:'-' }}</dd>
     <dt>{% if LANGUAGE_CODE == 'ar' %}وقت البدء{% else %}Started{% endif %}</dt><dd data-pr8-field="started_at">{{ pr8_job.started_at|default:'-' }}</dd>
     <dt>{% if LANGUAGE_CODE == 'ar' %}وقت الانتهاء{% else %}Finished{% endif %}</dt><dd data-pr8-field="finished_at">{{ pr8_job.finished_at|default:'-' }}</dd>

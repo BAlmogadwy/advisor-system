@@ -43,6 +43,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.staticfiles.testing import StaticLiveServerTestCase
 from django.test import Client
 
+from core.models import TimetableScenario
 from tests.test_exam_rosters_browser import WIDE_FONT
 
 playwright_api = pytest.importorskip("playwright.sync_api")
@@ -53,14 +54,10 @@ WIDTHS = (390, 1440)
 # Each screen's top bar, reached the way a user reaches it (a dashboard panel
 # by its tab, i.e. its URL hash).
 SCREENS = {
-    "advisor portfolio": ("/advisor-portfolio/", "#apDirectory .filter-bar"),
-    # one advisor's students: the scope (advisor, program) sits beside the page
-    # title, not in the toolbar
-    "advisor portfolio: scope": ("/advisor-portfolio/?advisor_id=1", "#apScope"),
-    "advisor portfolio: roster": ("/advisor-portfolio/?advisor_id=1", "#apPortfolio .filter-bar"),
-    "instructor management": ("/instructor-management/", "main .filter-bar"),
+    "advisor portfolio": ("/advisor-portfolio/?advisor_id=1", "#apAdvisorBar"),
+    "instructor management": ("/instructor-management/", "main .tab-line"),
     "planner": ("/planner/", "#plbLoad"),
-    "timetable workspace": ("/timetable-workspace/", "#twGenBar"),
+    "timetable workspace": ("/timetable-workspace/", "#twListBar"),
     "dashboard: student": ("/#student", "#student .sd-ask"),
     "dashboard: batch": ("/#batch", "#batch > .filter-bar"),
     "dashboard: prerequisites": ("/#prereq", "#prereq > .filter-bar"),
@@ -268,6 +265,9 @@ class FilterBarFitBrowserTests(StaticLiveServerTestCase):
         client = Client()
         client.force_login(user)
         self.session = client.cookies[settings.SESSION_COOKIE_NAME].value
+        # The list of timetables asks for a term once it holds two terms.
+        for year in ("1447", "1448"):
+            TimetableScenario.objects.create(academic_year=year, term="1", name="Any")
 
     def _load(self, path: str, language: str, width: int):
         """The page as it first loads: nothing typed, nothing pressed."""

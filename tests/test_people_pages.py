@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import timedelta
 from io import StringIO
 
@@ -12,6 +13,7 @@ from django.core.management import CommandError, call_command
 from django.db import connection
 from django.test import Client
 from django.urls import reverse
+from django.utils.html import strip_tags
 
 from core.models import (
     AcademicAdvisor,
@@ -21,6 +23,7 @@ from core.models import (
     RoleAssignment,
     UserScope,
 )
+from core.services import days_said, people_names
 from core.services.access import writer
 from core.services.access.resolver import resolve, today
 from core.services.access.structure import ensure_structure
@@ -194,8 +197,79 @@ def test_the_account_of_a_deputy_has_its_own_name(boss):
 
 def test_an_ended_role_is_shown_as_ended(staff, boss):
     page = boss.get(f"{reverse('user_management_page')}?q=was.head").content.decode()
-    assert "pp-chip is-ended" in page
-    assert (today() - timedelta(1)).isoformat() in page
+    [line] = re.findall(r"<div data-ended>(.*?)</div>", page, re.S)
+    day = days_said.day(today() - timedelta(1), "en")
+    assert strip_tags(line) == f"Head of department Information Systems ended {day}"
+    gone = User.objects.get(username="was.head")
+    page = boss.get(reverse("person_page", args=[gone.pk])).content.decode()
+    assert len(re.findall(r"<tr[^>]* data-ended>", page)) == 1, "and in its history"
+
+
+def test_each_list_says_how_many_it_has_of_what_is_looked_for(staff, boss):
+    def counts(query: str) -> dict[str, int]:
+        lists = boss.get(f"{reverse('user_management_page')}?{query}").context["lists"]
+        return {one["key"]: one["count"] for one in lists}
+
+    people_names.new_person("Mona Without", source=people_names.ACCOUNT)
+    assert counts("") == {"": len(EVERYBODY), "person": 1, "students": 1}
+    assert counts("q=mona") == {"": 1, "person": 1, "students": 0}
+    assert counts("q=mona&state=person") == {"": 1, "person": 1, "students": 0}
+    assert counts("q=4400001&state=students") == {"": 0, "person": 0, "students": 1}
+    # What only accounts are narrowed by counts for them alone.
+    assert counts("role=exam_committee&side=M") == {"": 3, "person": 1, "students": 1}
+
+
+def test_every_way_on_keeps_what_the_list_is_narrowed_by(staff, boss):
+    query = "q=exam&role=exam_committee&department=CS&side=M"
+    page = boss.get(f"{reverse('user_management_page')}?{query}&page=1&open=7&saved=1")
+    assert page.context["query"] == query
+    sides = {one["side"]: one["query"] for one in page.context["sides"]}
+    assert sides == {
+        "": "q=exam&role=exam_committee&department=CS",
+        "M": query,
+        "F": "q=exam&role=exam_committee&department=CS&side=F",
+    }
+    assert page.context["whole"] == ""
+    # Another list is asked for what was looked for, and for nothing that it does not have.
+    lists = {one["key"]: one["query"] for one in page.context["lists"]}
+    assert lists == {
+        "": "q=exam",
+        "person": "q=exam&state=person",
+        "students": "q=exam&state=students",
+    }
+    assert 'id="ppClear"' in page.content.decode()
+    for plain in ("", "state=person", "state=students"):
+        page = boss.get(f"{reverse('user_management_page')}?{plain}")
+        assert page.context["whole"] == plain
+        assert 'id="ppClear"' not in page.content.decode(), plain
+
+
+def test_whose_students_an_advisor_has_stands_once_in_the_line(staff, boss):
+    """At the role, when the account is that advisor; else as what the person is."""
+    from core.services.access import people
+
+    theirs = Person.objects.create(name="Mona Saleh", user=User.objects.get(username="advisor.cs"))
+    AcademicAdvisor.objects.filter(advisor_id="7").update(person=theirs)
+    student(4400002, advisor_id="7")
+
+    def said() -> tuple[list, list]:
+        [line] = people.lines([User.objects.get(username="advisor.cs")], arabic=False)
+        return [(one["name"], one["places"]) for one in line["roles"]], [
+            (one["name"], one["places"]) for one in line["details"]
+        ]
+
+    assert said() == ([("Advisor", ["1 student"])], [])
+    # The account works with the students of another number: the person's own stay with them.
+    AcademicAdvisor.objects.create(advisor_id="8", full_name="Sami", department="CS")
+    UserScope.objects.filter(user=theirs.user).update(advisor_id="8")
+    assert said() == ([("Advisor", [])], [("Advisor no. 7", ["1 student"])])
+
+
+def test_who_has_still_to_choose_a_password_is_told_apart(staff, boss):
+    UserScope.objects.filter(user__username="nobody").update(password_change_required=True)
+    page = boss.get(reverse("user_management_page"))
+    assert {one["username"] for one in page.context["people"] if one["waits"]} == {"nobody"}
+    assert page.content.decode().count(">First password</span>") == 1
 
 
 @pytest.mark.parametrize("services", [True, False])
@@ -329,6 +403,25 @@ def test_the_preview_says_what_a_save_would_do_and_saves_nothing(boss):
     assert can["system"] == ("", "")
     assert answer["needs_password"] is False
     assert words(other) == ["exam_committee [CS:M]"]
+
+
+@pytest.mark.parametrize(
+    ("language", "before", "after"),
+    [
+        ("en", "Computer Science (men)", "Computer Science, CS2 programme (women), until {day}"),
+        ("ar", "علوم الحاسب (الطلاب)", "علوم الحاسب، برنامج CS2 (الطالبات)، حتى {day}"),
+    ],
+)
+def test_the_review_names_the_departments_and_says_the_day(boss, language, before, after):
+    other = person("other", role("exam_committee", department("CS", "M")))
+    until = today() + timedelta(40)
+    roles = [spec("exam_committee", CS_BOTH, ("programme", "CS2", "F"), ends_on=until.isoformat())]
+    answer = post(boss, "person_preview", other, {"roles": roles}, HTTP_ACCEPT_LANGUAGE=language)
+    [one] = answer.json()["changes"]
+    assert (one["before"], one["after"]) == (
+        before,
+        after.format(day=days_said.day(until, language)),
+    )
 
 
 def test_a_save_over_a_newer_change_is_refused(boss):
@@ -553,6 +646,24 @@ def test_a_students_account_never_gets_a_role_here(boss):
     assert not RoleAssignment.objects.filter(user=pupil).exists()
 
 
+def test_beside_the_list_stands_the_same_account_without_its_page(boss):
+    other = person("other", role("exam_committee", department("CS", "M")))
+    own = reverse("person_page", args=[other.pk])
+    whole, beside = boss.get(own), boss.get(f"{own}?beside=first")
+    for name in ("can", "closed", "person_name", "is_own_account", "is_student_account"):
+        assert beside.context[name] == whole.context[name], name
+    assert beside.context["editor"] == whole.context["editor"]
+    part = beside.content.decode()
+    assert "<html" not in part and "data-beside-part" in part
+    for only_there in ('data-pp-do="delete"', "ppHistoryTitle", "ppReviewDialog"):
+        assert only_there in whole.content.decode() and only_there not in part, only_there
+    for both in ('id="ppRoles"', 'id="ppReview"', 'data-pp-do="password"', 'data-pp-do="off"'):
+        assert both in whole.content.decode() and both in part, both
+    client = Client()
+    client.force_login(other)
+    assert client.get(f"{own}?beside=1").status_code == 403
+
+
 def test_an_unknown_person_is_not_found(boss):
     for user_id in (999_999, 2**63, 0):
         assert boss.get(f"/user-management/{user_id}/").status_code == 404
@@ -615,8 +726,6 @@ def test_the_menu_of_two_roles_is_both_menus():
 
 def test_every_menu_link_opens(boss):
     """No link of anyone's menu answers "not allowed"."""
-    import re
-
     for name in SEEN:
         areas = () if name == "advisor" else (department("CS"),)
         client = Client()

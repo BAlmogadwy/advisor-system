@@ -8,13 +8,17 @@ sides cannot show one request as two. It reads nothing but the request.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from copy import copy as shallow
 from typing import Any
 
 from django.utils.html import format_html_join
 from django.utils.safestring import SafeString
 
 from core.models import TimetableRequest, TimetableRequestChange
+from core.services import timetable_request_checks as checks
 from core.services import timetable_request_copy as copy
+from core.services.class_week import read_rows
+from core.services.readable_names import course_name
 from core.services.student_plan_page import campus_facts
 
 Kind = TimetableRequestChange.Kind
@@ -102,6 +106,93 @@ def change_rows(
     ]
 
 
+def as_marked(
+    changes: Sequence[TimetableRequestChange], marks: Mapping[str, tuple[str, str]]
+) -> list[TimetableRequestChange]:
+    """The changes as the student would read them if the request were finished now: with the
+    ``marks`` of a page, or the ones they have. Copies, and not for saving."""
+    found = []
+    for change in changes:
+        answer, reason = marks.get(str(change.pk), (change.answer, change.answer_reason))
+        one = shallow(change)
+        one.told_answer = answer
+        one.told_reason = reason if answer == Answer.NOT_POSSIBLE else ""
+        found.append(one)
+    return found
+
+
+#: What was answered, as the styles name it. Anything else waits for its answer.
+STATE: Mapping[str, str] = {Answer.DONE: "done", Answer.NOT_POSSIBLE: "no"}
+
+
+def told_rows(changes: Sequence[TimetableRequestChange], language: str) -> list[dict[str, str]]:
+    """What the student reads of each change: its course and section and, in words, what came of
+    it: what was made, or why it was not."""
+    return [
+        {
+            "code": change.course_code,
+            "section": change.to_section or change.from_section,
+            "state": STATE.get(change.told_answer, "wait"),
+            "said": copy.reason_label(change.told_reason, language)
+            or copy.answer_label(change, language),
+        }
+        for change in changes
+    ]
+
+
+def same_time(
+    changes: Sequence[TimetableRequestChange], week: Mapping[str, Any], language: str
+) -> list[SafeString]:
+    """Where the changes that were made leave the student with two classes at one time, a
+    sentence for each pair. ``week`` is the one the answers left."""
+    section = {course["code"]: str(course.get("section") or "") for course in _courses(week)}
+    times: dict[str, list[dict[str, Any]]] = {}
+    for meeting in _meetings(week):
+        times.setdefault(meeting["code"], []).append(meeting)
+    made = [
+        change.course_code
+        for change in changes
+        if change.kind != Kind.DROP and change.told_answer == Answer.DONE
+    ]
+
+    def named(code: str) -> SafeString:
+        return copy.bdi(f"{code} {section.get(code, '')}".strip())
+
+    return [
+        copy.text(
+            "same_time",
+            language,
+            course=named(pair.course),
+            other=named(pair.others[0]),
+            days=copy.days_listed(pair.days, language),
+        )
+        for pair in checks.clashes(made, times)
+    ]
+
+
+def opens_at(*weeks: Mapping[str, Any] | None) -> int | None:
+    """When the first class on campus starts, in minutes, in all of ``weeks`` together: they are
+    looked at one after the other, and are drawn from the same hour on."""
+    classes = read_rows(meeting for week in weeks for meeting in _meetings(week))
+    return min((one.start for one in classes if not one.online), default=None)
+
+
+def at_times(
+    week: Mapping[str, Any], times: Mapping[str, Sequence[Mapping[str, Any]]]
+) -> dict[str, Any]:
+    """The same ``week`` with its classes when they are held by now, as far as ``times`` says."""
+    stored = _meetings(week)
+    return {
+        **week,
+        "meetings": [
+            {**meeting, "code": course["code"]}
+            for course in _courses(week)
+            for meeting in times.get(course["code"])
+            or [one for one in stored if one["code"] == course["code"]]
+        ],
+    }
+
+
 def listed_courses(courses: Sequence[Mapping[str, Any]]) -> SafeString:
     """ "AI331 M6 · GS104 M17", each kept whole and left to right."""
     return format_html_join(
@@ -160,19 +251,28 @@ def week_view(
     language: str,
     *,
     answered: bool = False,
+    before: Mapping[str, Any] | None = None,
+    key: str = "ttrWeek",
+    opens: int | None = None,
 ) -> dict[str, Any]:
     """One week to draw (``partials/week.html``): its classes for the script, and its courses as
-    lines for a page that has none. ``answered`` says the week is the one the answers left, in which a change that
-    could not be made changed nothing."""
-    by_code = {change.course_code: change for change in changes}
+    lines for a page that has none. ``answered`` says the week is the one the answers left, in
+    which a change that could not be made changed nothing. With the week ``before`` it, the old
+    place of what moved or went is drawn dashed. ``opens`` is `opens_at`."""
+    by_code = {
+        change.course_code: change
+        for change in changes
+        if not (answered and change.told_answer == Answer.NOT_POSSIBLE)
+    }
 
     def kind(code: str) -> str:
+        """What the change does to the course; nothing to say of one that stays as it was."""
         change = by_code.get(code)
         if change is None or change.kind == Kind.DROP:
-            return "own"
-        if answered and change.told_answer == Answer.NOT_POSSIBLE:
-            return "own"
+            return ""
         return "new" if change.kind == Kind.ADD else "chg"
+
+    left = {course["code"]: course for course in _courses(before) if course["code"] in by_code}
 
     courses = _courses(week)
     meetings = _meetings(week)
@@ -183,34 +283,44 @@ def week_view(
     facts = campus_facts(meetings)
     untimed = [course["code"] for course in courses if not times.get(course["code"])]
     hours = sum(int(course.get("credits") or 0) for course in courses)
+
+    def drawn(
+        meeting: Mapping[str, Any], course: Mapping[str, Any], of_kind: str
+    ) -> dict[str, Any]:
+        return {
+            **meeting,
+            "name": course_name(_stored_name(course, language)),
+            "section": course.get("section") or "",
+            "kind": of_kind,
+            "hue": colours.get(meeting["code"], 1),
+        }
+
     return {
-        "key": "ttrWeek",
+        "key": key,
+        "opens": opens,
         "classes": [
-            {
-                **meeting,
-                "name": _stored_name(of_course[meeting["code"]], language),
-                "section": of_course[meeting["code"]].get("section") or "",
-                "kind": kind(meeting["code"]),
-                "hue": colours.get(meeting["code"], 1),
-            }
-            for meeting in meetings
-            if meeting["code"] in of_course
+            *(
+                drawn(meeting, of_course[meeting["code"]], kind(meeting["code"]))
+                for meeting in meetings
+                if meeting["code"] in of_course
+            ),
+            *(
+                drawn(meeting, left[meeting["code"]], "alt")
+                for meeting in _meetings(before)
+                if meeting["code"] in left
+            ),
         ],
         "lines": [
             {
                 "code": course["code"],
                 "section": course.get("section") or "",
-                "name": _stored_name(course, language),
+                "name": course_name(_stored_name(course, language)),
                 "times": copy.times_html(times.get(course["code"], ()), language),
             }
             for course in courses
         ],
-        "facts": copy.text(
-            "week_facts",
-            language,
-            hours=copy.credits_text(hours, language),
-            days=copy.campus_days_text(int(facts["days_on_campus"]), language),
-        ),
+        "hours": copy.credits_text(hours, language),
+        "days": copy.campus_days_text(int(facts["days_on_campus"]), language),
         "untimed": copy.text(
             "week_untimed",
             language,
@@ -225,6 +335,9 @@ __all__ = [
     "HUES",
     "KIND_ICON",
     "KIND_KEY",
+    "STATE",
+    "as_marked",
+    "at_times",
     "change_rows",
     "expected_left_out",
     "graduation",
@@ -232,6 +345,9 @@ __all__ = [
     "listed_courses",
     "name_of",
     "only_expected",
+    "opens_at",
+    "same_time",
+    "told_rows",
     "unchanged",
     "week_view",
 ]

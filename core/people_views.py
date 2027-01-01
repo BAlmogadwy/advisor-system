@@ -28,7 +28,6 @@ from core.authz import role_required
 from core.models import AcademicAdvisor, Person, Student, UserScope
 from core.services import people_names, people_repair
 from core.services.access import people, writer
-from core.services.access.display import role_name
 from core.services.access.refusals import in_language, is_arabic
 from core.services.access.resolver import enabled
 from core.services.access.writer import AreaSpec, RoleChangeRefused, RoleSpec
@@ -200,6 +199,21 @@ def _own_password(
 # ── The list ─────────────────────────────────────────────────────
 
 
+def _lists(wanted: people.Filters, shown: int, *, arabic: bool) -> list[dict[str, Any]]:
+    """The lists of the page, each with how many it has of what is looked for."""
+    found = []
+    for state, en, ar in people.LISTS:
+        if state == wanted.listed:
+            count = shown
+        elif state == people.WITHOUT_ACCOUNT:
+            count = people.without_account(wanted.text).count()
+        else:
+            count = people.accounts(people.Filters(text=wanted.text, state=state)).count()
+        query = people.Filters(text=wanted.text, state=state).query()
+        found.append({"key": state, "name": ar if arabic else en, "count": count, "query": query})
+    return found
+
+
 def people_page(request: HttpRequest) -> HttpResponse:
     """Every staff account with its roles. ``user_management_page`` answers with it."""
     arabic = is_arabic(request)
@@ -208,20 +222,24 @@ def people_page(request: HttpRequest) -> HttpResponse:
     rows = people.without_account(wanted.text) if persons else people.accounts(wanted)
     page = Paginator(rows, PEOPLE_PER_PAGE).get_page(request.GET.get("page"))
     line = people.people_lines if persons else people.lines
-    query = request.GET.copy()
-    query.pop("page", None)
+    sides = (("", "All", "الكل"), ("M", "Men", "الطلاب"), ("F", "Women", "الطالبات"))
     return render(
         request,
         "core/people.html",
         {
             **get_sidebar_context(request),
             "people": line(list(page.object_list), arabic=arabic),
-            "without_account": people.without_account().count(),
+            "lists": _lists(wanted, page.paginator.count, arabic=arabic),
             "page": page,
-            "query": query.urlencode(),
+            "query": wanted.query(),
+            "whole": people.Filters(state=wanted.listed).query(),
             "wanted": wanted,
             "roles": people.role_choices(arabic=arabic),
             "departments": people.places_to_choose(arabic=arabic)["departments"],
+            "sides": [
+                {"side": side, "name": ar if arabic else en, "query": wanted.query(side=side)}
+                for side, en, ar in sides
+            ],
             "states": [(value, ar if arabic else en) for value, en, ar in people.STATES],
         },
     )
@@ -300,6 +318,8 @@ def _weak(request: HttpRequest, password: str, user: User) -> JsonResponse | Non
 @_people_only
 @require_GET
 def person_page(request: HttpRequest, user_id: int) -> HttpResponse:
+    """One account on its own page, or with ``?beside`` the part of it that stands beside the list."""
+    beside = "beside" in request.GET
     user = User.objects.filter(pk=user_id).first()
     if user is None:
         raise Http404
@@ -309,7 +329,16 @@ def person_page(request: HttpRequest, user_id: int) -> HttpResponse:
     held = () if student else writer.held_by(user)
     link = (scope.advisor_id or "").strip()
     named = Person.objects.filter(user_id=user_id).first()
+    name = (
+        (named.name if named else "")
+        or people.advisor_names([link]).get(link, "")
+        or user.get_full_name()
+    )
+    records = people.records([named.pk], arabic=arabic).get(named.pk, []) if named else []
+    can = people.what_they_can_do(people.access_of_specs(held, link), arabic=arabic)
+    closed = [thing["name"] for thing in can if not (thing["edit"] or thing["view"])]
     editor = {
+        "name": name or user.username,
         "version": scope.access_version,
         "held": people.as_payload(held),
         "advisor": people.advisor_of(link, arabic=arabic),
@@ -329,24 +358,22 @@ def person_page(request: HttpRequest, user_id: int) -> HttpResponse:
             name: reverse(f"person_{name}", args=[user_id])
             for name in ("preview", "save", "set_password", "set_active", "delete")
         },
-        "list": reverse("user_management_page"),
     }
     return render(
         request,
-        "core/person.html",
+        "core/partials/person_beside.html" if beside else "core/person.html",
         {
             **get_sidebar_context(request),
             "person": user,
-            "person_name": (named.name if named else "")
-            or people.advisor_names([link]).get(link, "")
-            or user.get_full_name(),
+            "person_name": name,
+            "teaches": [one["places"][0] for one in records if one["kind"] == people_names.TEACHER],
             "is_student_account": student,
             "is_own_account": user.pk == request.user.pk,
             "waits_for_password": scope.password_change_required,
-            "role_names": [role_name(spec.role, arabic=arabic) for spec in held],
             "editor": editor,
-            "can": people.what_they_can_do(people.access_of_specs(held, link), arabic=arabic),
-            "history": [] if student else people.history(user_id, arabic=arabic),
+            "can": can,
+            "closed": ("، " if arabic else ", ").join(closed),
+            "history": [] if student or beside else people.history(user_id, arabic=arabic),
             "names_of": named,
         },
     )

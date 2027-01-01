@@ -427,6 +427,27 @@ def test_another_teacher_on_the_page_replaces_the_first():
     assert SectionInstructor.objects.get().instructor.full_name == AHMAD
 
 
+def test_the_preview_says_which_sections_change_and_what_they_were():
+    """Section by section, and no more of them than the numbers of the same preview count."""
+    read(page(section(), section("M2", serial="2"), section("M4", AHMAD, serial="4")))
+    shown = college_page.preview(
+        page(
+            section(wed="", tue="08:00-09:15"),
+            section("M2", AHMAD, serial="2"),
+            section("M3", HUDA, serial="3"),
+            section("M4", AHMAD, serial="4", registered="9"),
+        )
+    )
+    assert shown["changes"] == {
+        "CS111 M1": {"times_were": (("SUN", "10:30", "11:45"), ("WED", "10:30", "11:45"))},
+        "CS111 M2": {"teacher_was": SALEM},
+        "CS111 M3": {"new": True},
+    }
+    page_says, impact = shown["page"], shown["impact"]
+    counted = (page_says["times_changed"], page_says["teachers_replaced"], impact["sections_new"])
+    assert counted == (1, 1, 1)
+
+
 def test_the_students_timetable_brings_the_room_to_the_same_section():
     read(page(section()))
     meetings = [

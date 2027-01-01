@@ -143,12 +143,10 @@ const label = el => (el.id ? '#' + el.id : el.tagName.toLowerCase())
 NAMED = ", ".join(
     (
         "#plbFetch",
-        ".um-create-btn",
-        ".um-act-btn.um-act-save",
-        ".pf-submit-primary",
+        "#umNew > span",
+        "#pfSavePassword",
         ".audit-view-btn.active",
         ".pg-btn.active",
-        ".ap-grad-tab.is-active",
         ".dlg-footer .btn-confirm.primary",
         ".tw-english-heading",
         "#twValidationBadge",
@@ -164,7 +162,7 @@ MEASURED = {
     # The board's other controls stay hidden until a student is loaded: only Fetch
     # is drawn on first load.
     "planner": ("#plbFetch",),
-    "user-management": ("um-create-btn",),
+    "user-management": ("New user",),
     "graph": ("#tgSync",),
     "login": ("gate-go",),
     "student-login": ("gate-go",),
@@ -494,7 +492,7 @@ class ContrastAndTypeFloorBrowserTests(StaticLiveServerTestCase):
                         page.wait_for_selector("#ppAccountDialog[open]")
                         states.append(page.evaluate(self.EVERY_TEXT))
                         page.keyboard.press("Escape")
-                        page.check("[data-role=exam_committee] .pp-switch")
+                        page.check("[data-role=exam_committee] [data-part=on]")
                         committee = page.locator("[data-role=exam_committee]")
                         committee.locator("select:has([value=college])").select_option("college")
                         page.click("#ppReview")
@@ -553,8 +551,8 @@ class ContrastAndTypeFloorBrowserTests(StaticLiveServerTestCase):
   const heading = document.querySelector('.tw-english-heading');
   return {
     pill: contrastOf(pill), pillText: pill.textContent.trim(),
-    pillBox: [getComputedStyle(pill).boxShadow, getComputedStyle(pill).borderTopStyle, getComputedStyle(pill).backgroundColor],
-    inToolbar: !!pill.closest('.ux-toolbar'),
+    pillBox: [getComputedStyle(pill).boxShadow, getComputedStyle(pill).backgroundImage],
+    besideName: !!pill.closest('.page-header-chips'),
     placeholder: contrastOf(search, '::placeholder'), hasPlaceholder: !!search.placeholder,
     heading: contrastOf(heading),
   };
@@ -567,10 +565,10 @@ class ContrastAndTypeFloorBrowserTests(StaticLiveServerTestCase):
                 page = self._open("workspace", theme, width=width, height=900)
                 seen = page.evaluate(self.TOOLBAR)
                 self.assertEqual(seen["pillText"], "Draft")
-                self.assertTrue(seen["inToolbar"])
+                self.assertTrue(seen["besideName"])
                 self.assertGreaterEqual(seen["pill"], 4.5, "the Draft pill (4.17:1 before)")
-                # A state is a dot and its word: no frame, no fill, no shadow.
-                self.assertEqual(seen["pillBox"], ["none", "none", "rgba(0, 0, 0, 0)"])
+                # A plain tag beside the name: no shadow, no picture behind it.
+                self.assertEqual(seen["pillBox"], ["none", "none"])
                 self.assertTrue(seen["hasPlaceholder"])
                 self.assertGreaterEqual(seen["placeholder"], 4.5, "the filter placeholder (2.02:1)")
                 self.assertGreaterEqual(seen["heading"], 4.5, "the English heading (3.63:1)")

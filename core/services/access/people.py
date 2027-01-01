@@ -3,13 +3,14 @@ of roles allows. Nothing here changes anything; ``writer`` does."""
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
 from django.conf import settings
 from django.contrib.auth.models import User
 from django.db.models import Count, Exists, OuterRef, Prefetch, Q, QuerySet
+from django.utils.http import urlencode
 
 from core.models import (
     AcademicAdvisor,
@@ -23,7 +24,7 @@ from core.models import (
     Student,
     UserScope,
 )
-from core.services import people_names, real_sections
+from core.services import days_said, people_names, real_sections
 from core.services.access import catalogue, writer
 from core.services.access.display import place_in_words, role_name
 from core.services.access.refusals import describe
@@ -37,20 +38,25 @@ from core.services.access.resolver import (
     today,
 )
 from core.services.access.targets import codes_of
-from core.services.access.writer import AreaSpec, RoleSpec
+from core.services.access.writer import RoleSpec
 from core.services.rbac import ROLE_STUDENT
 
 WITHOUT_ACCOUNT = "person"
-#: What the list can be narrowed to: (value, English, Arabic).
+STUDENTS = "students"
+#: The lists of the page, each with the state that asks for it: (value, English, Arabic).
+LISTS = (
+    ("", "Accounts", "الحسابات"),
+    (WITHOUT_ACCOUNT, "Without an account", "بلا حساب"),
+    (STUDENTS, "Students", "الطلاب"),
+)
+#: What the accounts can be narrowed to: (value, English, Arabic).
 STATES = (
-    ("", "All staff accounts", "كل حسابات المنسوبين"),
+    ("", "All", "الكل"),
     ("on", "Can sign in", "يمكنه الدخول"),
-    ("off", "Switched off", "موقوف"),
+    ("off", "Off", "موقوف"),
     ("none", "No role", "بلا دور"),
     ("ended", "A role has ended", "انتهى أحد أدواره"),
     ("never", "Never signed in", "لم يدخل بعد"),
-    ("students", "Student accounts", "حسابات الطلاب"),
-    (WITHOUT_ACCOUNT, "People without an account", "أشخاص بلا حساب"),
 )
 #: The roles in the order of the pages. One that this version does not know comes last.
 _ORDER = {str(role): number for number, role in enumerate(catalogue.BUNDLES)}
@@ -76,12 +82,29 @@ class Filters:
             role=role if role in catalogue.BUNDLES else "",
             department=str(query.get("department", "")).replace("\x00", "").strip()[:16],
             side=side if side in SIDES else "",
-            state=state if state in {value for value, _, _ in STATES} else "",
+            state=state if state in {value for value, _, _ in (*LISTS, *STATES)} else "",
         )
 
     @property
-    def any(self) -> bool:
-        return self != Filters()
+    def listed(self) -> str:
+        """Which of the lists it is."""
+        return self.state if self.state in {WITHOUT_ACCOUNT, STUDENTS} else ""
+
+    @property
+    def narrowed(self) -> bool:
+        """Whether anything is left out of that list."""
+        return self != Filters(state=self.listed)
+
+    def query(self, **changes: str) -> str:
+        """The address of the list with these filters, or with ``changes`` of them."""
+        now = {
+            "q": self.text,
+            "role": self.role,
+            "department": self.department,
+            "side": self.side,
+            "state": self.state,
+        }
+        return urlencode({name: value for name, value in {**now, **changes}.items() if value})
 
 
 # ── The list ─────────────────────────────────────────────────────
@@ -97,7 +120,7 @@ def _live() -> Q:
     return Q(ends_on__isnull=True) | Q(ends_on__gte=today())
 
 
-def _place(department: str, side: str) -> Exists:
+def _works_in(department: str, side: str) -> Exists:
     """The roles that work in this department and on this side."""
     areas = RoleArea.objects.filter(assignment=OuterRef("pk"))
     if department:
@@ -124,7 +147,7 @@ def accounts(wanted: Filters) -> QuerySet[User]:
     """The accounts the filters leave, by username. Role, department and side are asked
     of one role together: "exam committee in CS for men"."""
     users = User.objects.order_by("username")
-    if wanted.state == "students":
+    if wanted.state == STUDENTS:
         users = users.filter(_is_student())
     else:
         users = users.exclude(_is_student())
@@ -184,7 +207,7 @@ def people_lines(people: Sequence[Person], *, arabic: bool) -> list[dict[str, An
 def _advises(advisor_id: str, students: int, *, arabic: bool) -> dict[str, Any]:
     words = f"الطلاب: {students}" if arabic else f"{students} student{'s'[: students != 1]}"
     name = f"مرشد رقم {advisor_id}" if arabic else f"Advisor no. {advisor_id}"
-    return {"kind": people_names.ADVISOR, "name": name, "places": [words]}
+    return {"kind": people_names.ADVISOR, "number": advisor_id, "name": name, "places": [words]}
 
 
 def advisor_of(advisor_id: str, *, arabic: bool) -> dict[str, Any] | None:
@@ -229,7 +252,7 @@ def _with_role(wanted: Filters, current: QuerySet[RoleAssignment]) -> Q:
     emergency = Q(is_superuser=True) if wanted.role in catalogue.COLLEGE_ROLES else Q(pk__in=[])
     if not (wanted.department or wanted.side):
         return Q(Exists(current)) | emergency
-    found = Q(Exists(current.filter(_place(wanted.department, wanted.side))))
+    found = Q(Exists(current.filter(_works_in(wanted.department, wanted.side))))
     if wanted.department and not wanted.side:
         own = current.filter(role__in=catalogue.OWN_STUDENTS_ROLES)
         found |= Q(Exists(own), userscope__advisor_id__in=_advisors_of(wanted.department))
@@ -240,20 +263,23 @@ def _areas() -> Prefetch:
     return Prefetch("areas", RoleArea.objects.select_related("department", "programme"))
 
 
+def _place(area: RoleArea, *, arabic: bool) -> str:
+    """A place where a role works, a department by its name."""
+    column = "name_ar" if arabic else "name"
+    return place_in_words(
+        area.kind,
+        getattr(area.department or area.programme, "code", ""),
+        area.side,
+        name=getattr(area.department, column, ""),
+        arabic=arabic,
+    )
+
+
 def _role_line(row: RoleAssignment, *, arabic: bool) -> dict[str, Any]:
-    places = [
-        place_in_words(
-            area.kind,
-            getattr(area.department or area.programme, "code", ""),
-            area.side,
-            arabic=arabic,
-        )
-        for area in row.areas.all()
-    ]
     return {
         "role": row.role,
         "name": role_name(row.role, arabic=arabic),
-        "places": sorted(places),
+        "places": sorted(_place(area, arabic=arabic) for area in row.areas.all()),
         "until": row.ends_on,
         "ended": row.ends_on is not None and row.ends_on < today(),
     }
@@ -263,6 +289,21 @@ def advisor_names(ids: Iterable[str]) -> dict[str, str]:
     wanted = {one for one in ids if one}
     rows = AcademicAdvisor.objects.filter(advisor_id__in=wanted)
     return dict(rows.values_list("advisor_id", "full_name"))
+
+
+def _more(
+    roles: list[dict[str, Any]], details: list[dict[str, Any]], number: str
+) -> list[dict[str, Any]]:
+    """``details`` without what a role says already: the role Advisor works with the students of
+    the advisor the account is, so they stand as its place."""
+    left = []
+    for one in details:
+        role = next((row for row in roles if row["role"] in catalogue.OWN_STUDENTS_ROLES), None)
+        if role is None or one.get("number") != number or not number:
+            left.append(one)
+        else:
+            role["places"] = one["places"]
+    return left
 
 
 def lines(users: Sequence[User], *, arabic: bool) -> list[dict[str, Any]]:
@@ -283,6 +324,8 @@ def lines(users: Sequence[User], *, arabic: bool) -> list[dict[str, Any]]:
         scope = scopes.get(user.pk)
         person = person_of.get(user.pk)
         roles = held.get(user.pk, [])
+        number = scope.advisor_id if scope else ""
+        more = _more(roles, details.get(person.pk, []) if person else [], number)
         if user.is_superuser and all(one["role"] != superuser for one in roles):
             name = role_name(superuser, arabic=arabic)
             roles = [*roles, {"role": superuser, "name": name, "places": []}]
@@ -291,11 +334,12 @@ def lines(users: Sequence[User], *, arabic: bool) -> list[dict[str, Any]]:
                 "id": user.pk,
                 "username": user.username,
                 "name": (person.name if person else "")
-                or names.get(scope.advisor_id if scope else "", "")
+                or names.get(number, "")
                 or user.get_full_name(),
                 "roles": roles,
-                "details": details.get(person.pk, []) if person else [],
+                "details": more,
                 "active": user.is_active,
+                "waits": bool(scope and scope.password_change_required),
                 "last_login": user.last_login,
             }
         )
@@ -308,12 +352,15 @@ def lines(users: Sequence[User], *, arabic: bool) -> list[dict[str, Any]]:
 def places_to_choose(*, arabic: bool) -> dict[str, list[dict[str, str]]]:
     """The departments and programmes a role can be given for."""
 
-    def shown(row: Department | Programme) -> dict[str, str]:
+    def shown(row: Programme) -> dict[str, str]:
         name = row.name_ar if arabic else row.name
         return {"code": row.code, "name": name if row.code in name else f"{name} ({row.code})"}
 
+    departments = Department.objects.filter(is_active=True)
     return {
-        "departments": [shown(row) for row in Department.objects.filter(is_active=True)],
+        "departments": [
+            {"code": row.code, "name": row.name_ar if arabic else row.name} for row in departments
+        ],
         "programmes": [shown(row) for row in Programme.objects.filter(is_active=True)],
     }
 
@@ -438,11 +485,20 @@ def what_they_can_do(access: Access, *, arabic: bool) -> list[dict[str, str]]:
     return found
 
 
-def _whole_words(spec: RoleSpec, *, arabic: bool) -> str:
-    places = [_place_words(area, arabic=arabic) for area in spec.areas]
+def _whole_words(spec: RoleSpec, *, names: Mapping[str, str] | None = None, arabic: bool) -> str:
+    """Where, and until when. With the ``names`` of the departments as a screen says it."""
+    places = [
+        place_in_words(
+            area.kind, area.code, area.side, name=(names or {}).get(area.code, ""), arabic=arabic
+        )
+        for area in spec.areas
+    ]
     text = ("، " if arabic else ", ").join(places)
     if spec.ends_on:
-        until = f"حتى {spec.ends_on.isoformat()}" if arabic else f"until {spec.ends_on.isoformat()}"
+        day = spec.ends_on.isoformat()
+        if names is not None:
+            day = days_said.day(spec.ends_on, "ar" if arabic else "en")
+        until = f"حتى {day}" if arabic else f"until {day}"
         text = f"{text}{('، ' if arabic else ', ') if text else ''}{until}"
     return text
 
@@ -453,14 +509,11 @@ def spec_words(spec: RoleSpec, *, arabic: bool) -> str:
     return f"{name}: {where}" if where else name
 
 
-def _place_words(area: AreaSpec, *, arabic: bool) -> str:
-    return place_in_words(area.kind, area.code, area.side, arabic=arabic)
-
-
 def changes(checked: writer.Review, *, arabic: bool) -> list[dict[str, str]]:
     """What a review says for each role: given, ended or changed, before and after."""
     before = {spec.role: spec for spec in checked.before}
     after = {spec.role: spec for spec in checked.after}
+    names = dict(Department.objects.values_list("code", "name_ar" if arabic else "name"))
     found = []
     for role in catalogue.BUNDLES:
         old, new = before.get(role), after.get(role)
@@ -471,8 +524,8 @@ def changes(checked: writer.Review, *, arabic: bool) -> list[dict[str, str]]:
             {
                 "kind": kind,
                 "role": role_name(role, arabic=arabic),
-                "before": _whole_words(old, arabic=arabic) if old else "",
-                "after": _whole_words(new, arabic=arabic) if new else "",
+                "before": _whole_words(old, names=names, arabic=arabic) if old else "",
+                "after": _whole_words(new, names=names, arabic=arabic) if new else "",
             }
         )
     return found

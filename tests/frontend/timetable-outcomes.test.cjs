@@ -11,6 +11,7 @@ const sources = Object.fromEntries(['page-timetable-workspace.js', 'page-timetab
 const slice = (source, begin, end) => source.slice(source.indexOf(begin), source.indexOf(end, source.indexOf(begin)));
 // base.html loads shared-utils.js on every page: the real safeHtml, not a stub.
 const { safeHtml, pluralAr } = loadSharedUtils();
+const plainText = html => String(html).replace(/<[^>]+>/g, '');
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 function harness(name, arabic = false) {
@@ -101,7 +102,7 @@ for (const name of Object.keys(sources)) {
       await h.context.runOptimiseV2('current');
     }
     assert.match(h.dialogs[0].body, /Board [Ii]mproved/);
-    assert.match(h.dialogs[0].body, name.endsWith('-split.js') ? /Meetings without a suitable room<\/dt><dd>3 → 2</ : /Meetings without a suitable room: 3 → 2/);
+    assert.match(plainText(h.dialogs[0].body), name.endsWith('-split.js') ? /Meetings without a suitable room3 → 2/ : /Meetings without a suitable room: 3 → 2/);
     assert.match(h.dialogs[0].body, /Room shortages include undersized rooms/);
   });
   test(`${name} discarded secondary candidate has no applied recovery claim`, () => {
@@ -223,15 +224,14 @@ for (const [at, language] of ['en', 'ar'].entries()) {
 }
 
 for (const arabic of [false, true]) {
-  test(`page-timetable-workspace.js ${arabic ? 'ar' : 'en'} reserve pressure chips escape section labels and keep their markup`, async () => {
+  test(`page-timetable-workspace.js ${arabic ? 'ar' : 'en'} reserve pressure escapes section labels`, async () => {
     const h = harness('page-timetable-workspace.js', arabic);
     const label = arabic ? 'ضغط احتياطي' : 'Reserve Pressure';
-    // Today's markup for a plain label, byte for byte (as master builds it).
-    const chip = text => '<span class="fs-sm fw-semibold" style="padding:2px 8px; border-radius:999px; background:rgba(217,119,6,.1); color:var(--amber)">' + text + '</span>';
+    const share = text => `<span>${text}</span>`;
     // In Arabic a section is said by its code, set apart.
     const code = text => (arabic ? `<bdi class="tws-one">${text.replace('_', ' ')}</bdi>` : text);
-    const plain = '<div><span class="fs-sm fw-bold text-caps" style="color:var(--amber)">' + label + '</span>'
-      + '<div class="d-flex flex-wrap" style="gap:4px; margin-top:4px">' + chip(`${code('Z_S1')} 90%`) + chip(`${code('&lt;b&gt;Z_S2&lt;/b&gt;')} 67%`) + '</div></div>';
+    const plain = `<h3>${label}</h3><p class="tw-result-list">`
+      + share(`${code('Z_S1')} 90%`) + share(`${code('&lt;b&gt;Z_S2&lt;/b&gt;')} 67%`) + '</p>';
     const outcome = { ...result(), reserve_heavy_sections: [{ section: 'Z_S1', ratio: 0.9 }, { section: '<b>Z_S2</b>', ratio: 0.666 }] };
     h.context.runOptimiseRequest = async () => ({ ok: true, optimisation: outcome });
     await h.context.runOptimiseV2('current');

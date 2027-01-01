@@ -1140,7 +1140,8 @@ def test_the_people_page_shows_who_has_no_account(boss, roles_on, django_assert_
     teacher(SALEM)
     teacher(AHMAD, side="F")
     page = boss.get(f"{reverse('user_management_page')}?state=person").content.decode()
-    assert SALEM in page and AHMAD in page and "No account" in page
+    assert SALEM in page and AHMAD in page
+    assert re.search(r'aria-current="page">Without an account <span[^>]*><bdi[^>]*>2<', page)
     assert (
         AHMAD
         not in boss.get(

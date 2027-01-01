@@ -249,8 +249,8 @@ test('without the rule the drawer keeps its link editor', async t => {
 
 const COVERAGE = { assigned: 40, tbd: 3, tbd_d10_floor: 2, no_links: 5, sections_total: 48 };
 
+const { safeHtml, pluralAr } = loadSharedUtils();
 function outcome(source, arabic) {
-  const { safeHtml, pluralAr } = loadSharedUtils();
   const context = vm.createContext({ IS_AR: arabic, esc, safeHtml, pluralAr, Number, $: () => null });
   if (source === split) loadSplitWords(context);
   vm.runInContext(slice(source, '/* Timetable outcome helpers', '/* End timetable outcome helpers. */'), context);
@@ -327,7 +327,7 @@ test('the quality grid hides the coverage row without the rule', () => {
 
 test('the quality strip template carries the coverage stat, hidden until the rule reports it', () => {
   const html = read('core/templates/core/timetable_workspace.html');
-  assert.match(html, /<div class="ux-stat" id="twQualityTeacherCoverageRow" hidden>/);
+  assert.match(html, /<div class="tw-fig" id="twQualityTeacherCoverageRow" hidden>/);
   assert.match(html, /<dd id="twQualityTeacherCoverage">/);
 });
 

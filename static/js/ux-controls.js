@@ -89,9 +89,11 @@
     if (phone && phone.matches) {
       // The stylesheet makes the toolbar the containing block and the menu a
       // sheet across it; lift the sheet to sit just under its own buttons.
+      // A menu fixed to the window has its place from the stylesheet alone:
+      // Firefox would name the page as what it stands in.
       menu.style.removeProperty('left');
       menu.style.removeProperty('right');
-      const bar = menu.offsetParent;
+      const bar = getComputedStyle(menu).position === 'fixed' ? null : menu.offsetParent;
       if (bar && bar !== anchor) set('top', `${buttons.bottom - bar.getBoundingClientRect().top - bar.clientTop}px`);
       return;
     }
@@ -681,11 +683,20 @@
     // The structure, read on demand: tables → rows → cells → stops.
     function layout() {
       return [...region.querySelectorAll('[role="grid"]')].filter(table => !skipped(table)).map(table =>
-        [...table.querySelectorAll('[role="row"]')].filter(row => !skipped(row) && row.querySelector('[role="gridcell"]')).map(row =>
+        spread([...table.querySelectorAll('[role="row"]')].filter(row => !skipped(row)).map(row =>
           [...row.querySelectorAll('[role="gridcell"]')].filter(cell => !skipped(cell)).map(cell => {
             const inner = opt.stop ? [...cell.querySelectorAll(opt.stop)].filter(stop => !skipped(stop)) : [];
             return { cell, stops: inner.length ? inner : [cell] };
-          })).filter(row => row.length)).filter(table => table.length);
+          }))).filter(row => row.length)).filter(table => table.length);
+    }
+    // A cell over several rows (aria-rowspan) is in each of them, at its column.
+    function spread(rows) {
+      if (!rows.some(row => row.some(one => one.cell.hasAttribute('aria-rowspan')))) return rows;
+      const column = one => Number(one.cell.dataset.uxCol);
+      return rows.map((row, r) => {
+        const over = rows.slice(0, r).flatMap((above, i) => above.filter(one => i + Number(one.cell.getAttribute('aria-rowspan') || 1) > r));
+        return over.length ? [...row, ...over].sort((a, b) => column(a) - column(b)) : row;
+      });
     }
     const allStops = grid => grid.flatMap(table => table.flatMap(row => row.flatMap(cell => cell.stops)));
     const listShaped = grid => grid.length > 0 && grid.every(table => table.every(row => row.length === 1));
@@ -803,7 +814,8 @@
       }
       if (key === 'ArrowDown') {
         if (pos.s + 1 < cell.stops.length) return cell.stops[pos.s + 1];
-        if (pos.r + 1 < grid[pos.g].length) return rowAt(pos.g, pos.r + 1, pos.c, false);
+        const below = grid[pos.g].findIndex((next, r) => r > pos.r && !next.includes(cell));
+        if (below > 0) return rowAt(pos.g, below, pos.c, false);
         if (pos.g + 1 < grid.length) return rowAt(pos.g + 1, 0, pos.c, false);
         return at(grid, pos);
       }

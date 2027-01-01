@@ -1,13 +1,14 @@
 /* Teaching-time rules (static/js/instructor-time-rules.js) on Instructor
  * Management: the JavaScript mirror of core/services/instructor_availability.py
- * held to the shared parity fixture, and the rules dialog driven from the
- * real template and page script — quick adds, toggles, All day, the live
- * preview, the save and its answers (validation, STALE), the kept draft,
- * the roster pill, Arabic and typed Arabic-Indic digits.
+ * held to the shared parity fixture, and the rules dialog driven on the page
+ * its real view renders — quick adds, toggles, All day, the live preview, the
+ * save and its answers (validation, STALE), the kept draft, the roster pill,
+ * Arabic and typed Arabic-Indic digits.
  *
  * Run by tests/test_instructor_time_rules_frontend.py, which hands over the
- * server's default period grid (ITR_GRID_FILE); run alone, the copy below
- * stands in for it. */
+ * pages (ITR_PAGES, a folder: en.html and ar.html, and both again as
+ * en-waiting.html and ar-waiting.html, where the builder does not apply the
+ * rules yet) and the server's default period grid (ITR_GRID_FILE). */
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -16,7 +17,8 @@ const { JSDOM } = require('jsdom');
 
 const root = path.join(__dirname, '../..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
-const template = read('core/templates/core/instructor_management.html');
+assert.ok(process.env.ITR_PAGES, 'Run through pytest tests/test_instructor_time_rules_frontend.py');
+const PAGES = Object.fromEntries(['en', 'ar', 'en-waiting', 'ar-waiting'].map(name => [name, fs.readFileSync(path.join(process.env.ITR_PAGES, `${name}.html`), 'utf8')]));
 const FIXTURE = JSON.parse(read('tests/fixtures/instructor_availability_cases.json'));
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 const settle = async () => { for (let i = 0; i < 8; i++) await tick(); };
@@ -67,23 +69,10 @@ const INSTRUCTORS = [
     time_rules: { count: 1, open: { lecture: { open: 0, total: 35 }, lab: { open: 0, total: 25 }, state: 'none' } } },
 ];
 
-/* The template in one language, as a Super Admin sees it: each
-   {% if LANGUAGE_CODE == 'ar' %} branch chosen, every programme option kept,
-   every other tag removed. */
-function renderTemplate(arabic) {
-  let html = template.replace(/<script[\s\S]*?<\/script>/g, '');
-  html = html.replace(/{% if "[A-Z0-9]+" in programs %}([\s\S]*?){% endif %}/g, '$1');
-  html = html.replace(/{% if LANGUAGE_CODE == 'ar' %}([\s\S]*?){% else %}([\s\S]*?){% endif %}/g, (_, ar, en) => (arabic ? ar : en));
-  html = html.replace(/{% if timetables_keep_teachers %}([\s\S]*?){% endif %}/g, '$1');
-  assert.doesNotMatch(html, /{% (if|else|endif)/, 'every language branch is chosen');
-  return html.replace(/{%[\s\S]*?%}/g, '').replace(/{{[\s\S]*?}}/g, '');
-}
-
 /* The page with a server: `saved` holds each instructor's rules and
    revision; `answer(url, opts, server)` may replace any response. */
-async function page(t, { arabic = false, answer = () => undefined, saved = {} } = {}) {
-  const dom = new JSDOM(`<!doctype html><html lang="${arabic ? 'ar' : 'en'}" dir="${arabic ? 'rtl' : 'ltr'}"><body><main>${renderTemplate(arabic)}</main></body></html>`,
-    { runScripts: 'outside-only', url: 'http://localhost/instructor-management/' });
+async function page(t, { arabic = false, waiting = false, answer = () => undefined, saved = {} } = {}) {
+  const dom = new JSDOM(PAGES[`${arabic ? 'ar' : 'en'}${waiting ? '-waiting' : ''}`], { runScripts: 'outside-only', url: 'http://localhost/instructor-management/' });
   t.after(() => dom.window.close());
   const w = dom.window, d = w.document, posts = [], gets = [], notices = [];
   const server = {
@@ -91,9 +80,7 @@ async function page(t, { arabic = false, answer = () => undefined, saved = {} } 
     revision: { 1: 'rev1a', 2: 'rev2a', 3: 'rev3a', 4: 'rev4a' },
     saves: 0,
   };
-  w.eval(read('static/js/shared-utils.js'));
-  w.eval(read('static/js/ux-controls.js'));
-  w.djCsrfToken = 'x';
+  for (const name of ['shared-utils', 'icons', 'shared-ux', 'ux-controls']) w.eval(read(`static/js/${name}.js`));
   w.notify = Object.fromEntries(['success', 'error', 'warning', 'info'].map(type => [type, text => notices.push({ type, text })]));
   w.dlg = { confirm: async () => true };
   const brief = id => {
@@ -123,12 +110,7 @@ async function page(t, { arabic = false, answer = () => undefined, saved = {} } 
     }
     return { ok: !body.httpError, status: body.httpError || 200, json: async () => body };
   };
-  w.eval(read('static/js/instructor-time-rules.js'));
-  w.eval(read('static/js/name-question.js'));
-  w.eval(read('static/js/page-instructor-management.js'));
-  w.UXControls.wire();
-  if (d.readyState === 'loading') await new Promise(resolve => d.addEventListener('DOMContentLoaded', resolve, { once: true }));
-  else d.dispatchEvent(new w.Event('DOMContentLoaded'));
+  for (const name of ['instructor-time-rules', 'name-question', 'page-instructor-management']) w.eval(read(`static/js/${name}.js`));
   await settle();
   d.getElementById('imTabBtnRoster').click();
   await settle();
@@ -163,7 +145,8 @@ async function page(t, { arabic = false, answer = () => undefined, saved = {} } 
       await settle();
     },
     save: async () => { $('imRulesForm').requestSubmit($('imRulesSave')); await settle(); },
-    counts: () => $('imRulesCounts').textContent,
+    // How many lecture periods and how many lab periods are left, each beside its grid.
+    counts: () => ['imRulesLectureLabel', 'imRulesLabLabel'].map(id => $(id).querySelector('.im-week-count').textContent),
     warning: () => $('imRulesWarning').textContent,
     shapes: () => Object.fromEntries([...d.querySelectorAll('#imRulesShapes li')].map(li => [li.dataset.shape, li.dataset.feasible === 'true'])),
     pill: id => d.querySelector(`[data-im-rules="${id}"]`).closest('tr').querySelector('.im-times-pill'),
@@ -258,10 +241,11 @@ test('validate: the server\'s codes, indexes and order, a duplicate only on an o
 
 test('the row button opens the dialog with the saved rules read fresh; Escape and Cancel give the keyboard back to it', async t => {
   const h = await page(t);
-  assert.deepEqual([...h.d.querySelectorAll('#imInstructorTable thead th')].map(th => th.textContent.trim()).slice(5, 7), ['Teaching times', 'Status']);
+  assert.equal(h.d.querySelector('#imInstructorTable thead tr').lastElementChild.textContent.trim(), 'Teaching times');
   const button = await h.open(2);
-  assert.equal(button.textContent.trim(), 'Times');
-  assert.equal(button.getAttribute('aria-label'), 'Teaching times — Dr Sami Noor');
+  // What is read out: whose times, and what the rules leave; the short words are for the eye.
+  assert.equal([...button.querySelectorAll('.visually-hidden')].map(one => one.textContent).join(''), 'Teaching times — Dr Sami Noor. Limited: 1 rule; 20 of 35 lecture periods open, and every course type still fits.');
+  assert.equal(button.querySelector('[aria-hidden]').textContent, 'Limited 20/35');
   assert.ok(h.gets.includes('/ops/instructors/time-rules/?instructor_id=2'));
   assert.equal(h.isOpen(), true);
   assert.equal(h.$('imRulesTitle').textContent, 'Teaching times — Dr Sami Noor');
@@ -287,12 +271,17 @@ test('the help line tells the truth: it promises the builder only where the buil
   const enforced = "The timetable builder keeps this instructor's classes inside these times. Moves you make by hand are always allowed and are flagged.";
   const pending = 'The timetable builder does not apply these rules yet. They are saved here and take effect once teaching-time rules are switched on for the builder.';
   const pendingAr = 'لا يطبّق منشئ الجدول هذه القواعد بعد. تُحفظ هنا، ويبدأ العمل بها عند تفعيل قواعد أوقات التدريس في المنشئ.';
-  for (const [flag, arabic, expected] of [['0', false, pending], ['0', true, pendingAr], ['1', false, enforced], ['', false, enforced]]) {
-    const h = await page(t, { arabic });
-    h.dialog.dataset.rulesEnforced = flag;
+  for (const [waiting, arabic, expected] of [[true, false, pending], [true, true, pendingAr], [false, false, enforced]]) {
+    const h = await page(t, { arabic, waiting });
+    assert.equal(h.dialog.dataset.rulesEnforced, waiting ? '0' : '1');
     await h.open(1);
-    assert.equal(h.$('imRulesHelp').textContent, expected, `data-rules-enforced="${flag}"${arabic ? ' in Arabic' : ''}`);
+    const help = h.$('imRulesHelp');
+    assert.equal(help.textContent, expected, `${waiting ? 'waiting' : 'enforced'}${arabic ? ' in Arabic' : ''}`);
     assert.equal(h.dialog.getAttribute('aria-describedby'), 'imRulesHelp');
+    // Rules that do nothing yet are a warning everybody sees; what they do is behind the sign.
+    assert.equal(help.hidden, !waiting);
+    assert.equal(help.dataset.tone, waiting ? 'warning' : undefined);
+    assert.equal(Boolean(h.d.querySelector('.ux-info[aria-describedby="imRulesHelp"]')), !waiting);
   }
 });
 
@@ -357,7 +346,7 @@ test('remove takes the rule out, renumbers the rest and keeps the keyboard in th
   assert.equal(h.rules().length, 0);
   assert.equal(h.$('imRulesEmpty').hidden, false);
   assert.equal(h.d.activeElement, h.$('imRulesAddRule'));
-  assert.match(h.counts(), /Lecture periods open: 35 of 35/);
+  assert.equal(h.counts()[0], '35 of 35');
 });
 
 test('day toggles are pressed buttons; All day fills and locks the times and gives the typed ones back', async t => {
@@ -371,11 +360,11 @@ test('day toggles are pressed buttons; All day fills and locks the times and giv
   assert.deepEqual(h.pressed(0), [false, false, false, false, true]);
   h.type(0, 'start', '13:00');
   h.type(0, 'end', '15:00');
-  assert.match(h.counts(), /Lecture periods open: 32 of 35/, 'Thu 13:00-14:15, 14:30-15:45, 14:45-16:00 blocked');
+  assert.equal(h.counts()[0], '32 of 35', 'Thu 13:00-14:15, 14:30-15:45, 14:45-16:00 blocked');
   toggles[4].click();
   await settle();
   assert.deepEqual(h.pressed(0), [false, false, false, false, false]);
-  assert.match(h.counts(), /Lecture periods open: 35 of 35/, 'a rule with no day is left out of the preview');
+  assert.equal(h.counts()[0], '35 of 35', 'a rule with no day is left out of the preview');
   assert.equal(h.$('imRulesSkipped').hidden, false);
   toggles[0].click();
   const allDay = h.field(0, 'all_day');
@@ -383,7 +372,7 @@ test('day toggles are pressed buttons; All day fills and locks the times and giv
   allDay.dispatchEvent(new h.w.Event('change', { bubbles: true }));
   await settle();
   assert.deepEqual([h.field(0, 'start').value, h.field(0, 'end').value, h.field(0, 'start').disabled, h.field(0, 'end').disabled], ['00:00', '24:00', true, true]);
-  assert.match(h.counts(), /Lecture periods open: 28 of 35/);
+  assert.equal(h.counts()[0], '28 of 35');
   assert.equal(h.$('imRulesSkipped').hidden, true);
   allDay.checked = false;
   allDay.dispatchEvent(new h.w.Event('change', { bubbles: true }));
@@ -396,33 +385,34 @@ test('the live preview of the owner\'s examples: counts, course types, the days 
   await h.open(1);
   assert.equal(h.$('imRulesState').textContent.trim().startsWith('Any time'), true);
   assert.equal(h.warning(), '');
-  const tables = [...h.d.querySelectorAll('#imRulesDialog table.im-grid')];
+  const tables = [...h.d.querySelectorAll('#imRulesDialog table.im-week')];
   assert.equal(tables.length, 2);
-  assert.match(tables[0].querySelector('caption').textContent, /Lecture periods .* default teaching periods/);
-  assert.match(tables[1].querySelector('caption').textContent, /Lab periods .* default teaching periods/);
-  assert.deepEqual([...tables[0].querySelectorAll('thead th')].map(th => th.getAttribute('scope')), Array(8).fill('col'));
-  assert.deepEqual([...tables[0].querySelectorAll('tbody th')].map(th => [th.getAttribute('scope'), th.textContent]), [['row', 'Sun'], ['row', 'Mon'], ['row', 'Tue'], ['row', 'Wed'], ['row', 'Thu']]);
-  assert.equal(tables[0].querySelector('thead th bdi').getAttribute('dir'), 'ltr');
+  assert.deepEqual(tables.map(table => table.querySelector('caption').textContent), ['Lectures, 75 minutes', 'Labs, 100 minutes']);
+  assert.equal(h.$('imRulesPeriods').textContent, 'Shown for the default teaching periods.');
+  // The days across, the periods down.
+  assert.deepEqual([...tables[0].querySelectorAll('thead th')].map(th => [th.getAttribute('scope'), th.textContent]), [['col', 'Period'], ['col', 'Sun'], ['col', 'Mon'], ['col', 'Tue'], ['col', 'Wed'], ['col', 'Thu']]);
+  assert.deepEqual([...tables[0].querySelectorAll('tbody th')].map(th => [th.getAttribute('scope'), th.textContent]), GRID.lecture.map(slot => ['row', `${slot.start}–${slot.end}`]));
+  assert.deepEqual([...tables[1].querySelectorAll('tbody th')].map(th => th.textContent), GRID.lab.map(slot => `${slot.start}–${slot.end}`));
+  assert.equal(tables[0].querySelector('tbody th bdi').getAttribute('dir'), 'ltr');
 
   // "No mornings": unavailable every day 00:00-13:00.
   await h.quick('no_mornings');
-  assert.equal(h.counts(), 'Lecture periods open: 20 of 35 · Lab periods open: 15 of 25');
+  assert.deepEqual(h.counts(), ['20 of 35', '15 of 25']);
   assert.match(h.$('imRulesState').textContent, /Limited/);
   assert.equal(h.warning(), '');
   assert.equal(h.$('imRulesNoDays').hidden, true);
-  const cell = tables => tables.querySelector('tbody tr td');
-  const firstCell = cell(h.d.querySelector('#imRulesLectureGrid table'));
-  assert.equal(firstCell.dataset.open, 'false');
-  assert.equal(firstCell.querySelector('.ux-tone-icon').dataset.tone, 'critical', 'a shape, not colour alone');
-  assert.equal(firstCell.textContent, 'Blocked');
-  assert.equal(h.d.querySelector('#imRulesLectureGrid tbody tr td:nth-of-type(4)').textContent, 'Open');
+  // A cell has its word besides its ground, and the ground is explained under the grids.
+  const cellOf = period => h.d.querySelectorAll('#imRulesLectureGrid tbody tr')[period].querySelector('td');
+  assert.deepEqual([cellOf(0).dataset.open, cellOf(0).textContent], ['false', 'Not available']);
+  assert.deepEqual([cellOf(3).dataset.open, cellOf(3).textContent], ['true', 'Available'], '13:00');
+  assert.equal(h.$('imRulesKey').textContent, 'AvailableNot available');
   assert.deepEqual(h.shapes(), { '1x75': true, '1x100': true, '2x75': true, '2x100': true, '2x75+100': true });
 
   // "Only 11:00-13:00": no period lies wholly inside it.
   h.rules()[0].querySelector('[data-itr-remove]').click();
   await h.quick('only_between');
   h.type(0, 'start', '11:00');
-  assert.equal(h.counts(), 'Lecture periods open: 0 of 35 · Lab periods open: 0 of 25');
+  assert.deepEqual(h.counts(), ['0 of 35', '0 of 25']);
   assert.equal(h.$('imRulesWarning').getAttribute('role'), 'status');
   assert.equal(h.$('imRulesWarning').dataset.tone, 'critical');
   assert.equal(h.warning(), 'With these rules the instructor has no teachable period; the builder will leave their sections without this teacher.');
@@ -435,7 +425,7 @@ test('the live preview of the owner\'s examples: counts, course types, the days 
   await h.quick('only_days');
   h.rules()[0].querySelectorAll('[data-day]')[4].click();
   await settle();
-  assert.equal(h.counts(), 'Lecture periods open: 7 of 35 · Lab periods open: 5 of 25');
+  assert.deepEqual(h.counts(), ['7 of 35', '5 of 25']);
   assert.equal(h.$('imRulesWarning').dataset.tone, 'warning');
   assert.equal(h.warning(), 'Some course types cannot be scheduled for this instructor with these rules.');
   assert.equal(h.$('imRulesNoDays').textContent, 'No teaching on: Sun, Mon, Tue, Wed');
@@ -444,13 +434,13 @@ test('the live preview of the owner\'s examples: counts, course types, the days 
   const shapeRows = [...h.d.querySelectorAll('#imRulesShapes li')];
   assert.equal(shapeRows[0].textContent, '1-credit course (one 75-minute meeting)Possible');
   assert.equal(shapeRows[4].textContent, '4-credit course (three meetings on three different days)Not possible');
-  assert.equal(shapeRows[4].querySelector('.ux-tone-icon').dataset.tone, 'critical');
+  assert.deepEqual([0, 4].map(i => shapeRows[i].querySelector('.pill-status').className), ['pill-status pill-g', 'pill-status pill-r']);
 
   // "Never Thursday": the kind flips; every course type fits again.
   const kind = h.field(0, 'kind');
   kind.value = 'unavailable';
   kind.dispatchEvent(new h.w.Event('change', { bubbles: true }));
-  assert.equal(h.counts(), 'Lecture periods open: 28 of 35 · Lab periods open: 20 of 25');
+  assert.deepEqual(h.counts(), ['28 of 35', '20 of 25']);
   assert.equal(h.warning(), '');
   assert.equal(h.$('imRulesNoDays').textContent, 'No teaching on: Thu');
   assert.equal(h.$('imRulesNoDays').hidden, false);
@@ -494,7 +484,7 @@ test('typed times are made canonical: on leaving the field and before the save, 
   h.blur(0, 'start');
   assert.equal(h.field(0, 'start').value, '09:00');
   h.type(0, 'end', easternIndic('13:30'));
-  assert.match(h.counts(), /Lecture periods open: 31 of 35/, 'the preview reads the typed digits at once');
+  assert.equal(h.counts()[0], '31 of 35', 'the preview reads the typed digits at once');
   await h.save();
   assert.deepEqual(h.posts[0].body.rules[0], { kind: 'unavailable', days: ['SUN'], start: '09:00', end: '13:30', note: '' });
   const again = await page(t);
@@ -606,7 +596,7 @@ test('STALE keeps the draft and offers both answers: load their version, or save
   assert.deepEqual(h.pressed(0), [false, false, false, false, true]);
   assert.equal(h.field(0, 'all_day').checked, true);
   assert.equal(h.field(0, 'note').value, 'Colleague');
-  assert.match(h.counts(), /7 of 35/);
+  assert.equal(h.counts()[0], '7 of 35');
   stale = false;
   await h.save();
   assert.equal(h.posts.at(-1).body.expected_revision, 'rev1-theirs');
@@ -731,7 +721,7 @@ test('the roster pill says what the rules leave, in words as well as tone', asyn
   const h = await page(t);
   const read = id => {
     const pill = h.pill(id);
-    return [pill.dataset.state, pill.className, pill.querySelector('[aria-hidden]').textContent, pill.querySelector('.sr-only').textContent, pill.title];
+    return [pill.dataset.state, pill.className, pill.querySelector('[aria-hidden]').textContent, pill.querySelector('.visually-hidden').textContent, pill.title];
   };
   assert.deepEqual(read(1), ['any', 'pill-status pill-muted im-times-pill', 'Any time', 'Any time: no teaching-time rules.', 'Any time: no teaching-time rules.']);
   assert.deepEqual(read(2).slice(0, 4), ['limited', 'pill-status pill-a im-times-pill', 'Limited 20/35',
@@ -742,11 +732,27 @@ test('the roster pill says what the rules leave, in words as well as tone', asyn
   assert.equal(h.pill(4).tagName, 'SPAN');
   // A row without a summary shows a dash, not a guess.
   assert.equal(String(h.w.InstructorTimeRules.pill(undefined)), '<span class="im-none" aria-label="—">—</span>');
-  assert.equal(h.d.querySelector('#imInstructorTable tbody tr td[colspan]'), null);
-  h.$('imInstructorSearch').value = 'nobody at all';
-  h.$('imInstructorSearch').dispatchEvent(new h.w.Event('input'));
-  assert.equal(h.d.querySelector('#imInstructorTable tbody td').getAttribute('colspan'), '8', 'the empty row spans every column');
-  assert.equal(h.d.querySelectorAll('#imInstructorTable thead th').length, 8);
+});
+
+test('beside the list a person has the periods that the saved rules leave; without a rule, one word', async t => {
+  const thursday = rule('available_only', ['THU'], '00:00', '24:00');
+  const h = await page(t, { saved: { 3: [thursday] } });
+  const show = async id => { h.d.querySelector(`[data-im-open="${id}"]`).click(); await settle(); };
+  await show(3);
+  const cells = [...h.$('imSideWeek').querySelectorAll('tbody tr')].map(row => [...row.querySelectorAll('td')].map(cell => cell.dataset.open === 'true'));
+  assert.deepEqual(cells, GRID.lecture.map(() => [false, false, false, false, true]));
+  assert.equal(h.$('imSideWeek').querySelector('.im-times-pill').dataset.state, 'narrow');
+  await show(1);
+  assert.equal(h.$('imSideWeek').textContent, 'Any time');
+  assert.deepEqual(h.gets.filter(url => url.startsWith('/ops/instructors/time-rules/')), ['/ops/instructors/time-rules/?instructor_id=3'], 'nothing is read for somebody without a rule');
+  // Changed from there: the panel shows the new ones, and the keyboard is back on Change.
+  h.$('imSideRules').focus();
+  h.$('imSideRules').click();
+  await settle();
+  await h.quick('no_mornings');
+  await h.save();
+  assert.equal(h.d.activeElement, h.$('imSideRules'));
+  assert.deepEqual([...h.$('imSideWeek').querySelectorAll('tbody tr')].map(row => row.querySelector('td').dataset.open), ['false', 'false', 'false', 'true', 'true', 'true', 'true']);
 });
 
 test('a failed save or read is said where the user is looking', async t => {
@@ -779,11 +785,10 @@ test('a failed save or read is said where the user is looking', async t => {
 test('Arabic: every word of the dialog, the page\'s own day names, isolated times, and the pill', async t => {
   const h = await page(t, { arabic: true });
   const button = h.d.querySelector('[data-im-rules="1"]');
-  assert.equal(button.textContent.trim(), 'الأوقات');
-  assert.equal(button.getAttribute('aria-label'), 'أوقات التدريس — Dr Hala Omar');
+  assert.equal(button.querySelector('.visually-hidden').textContent, 'أوقات التدريس — Dr Hala Omar. ');
   assert.equal(h.pill(1).querySelector('[aria-hidden]').textContent, 'أي وقت');
   assert.equal(h.pill(2).querySelector('[aria-hidden]').textContent, 'محدود 20/35');
-  assert.equal(h.pill(2).querySelector('.sr-only').textContent, 'محدود: قاعدة واحدة، وتبقى 20 من أصل 35 فترة محاضرات متاحة، ويمكن جدولة كل أنواع المقررات.');
+  assert.equal(h.pill(2).querySelector('.visually-hidden').textContent, 'محدود: قاعدة واحدة، وتبقى 20 من أصل 35 فترة محاضرات متاحة، ويمكن جدولة كل أنواع المقررات.');
   assert.equal(h.pill(3).querySelector('[aria-hidden]').textContent, 'محدود جداً');
   assert.equal(h.pill(4).querySelector('[aria-hidden]').textContent, 'لا فترة متاحة');
   await h.open(1);
@@ -792,7 +797,7 @@ test('Arabic: every word of the dialog, the page\'s own day names, isolated time
   assert.equal(title.querySelector('bdi').textContent, 'د. هالة عمر');
   assert.equal(h.$('imRulesHelp').textContent, 'يُبقي منشئ الجدول محاضرات هذا العضو ضمن هذه الأوقات. أما النقل اليدوي فمسموح دائماً، ويُشار إليه بتنبيه.');
   assert.deepEqual([...h.d.querySelectorAll('[data-itr-quick]')].map(b => b.textContent.trim()),
-    ['لا تدريس صباحاً', 'لا تدريس بعد الظهر', 'يوم إجازة', 'أيام محددة فقط', 'في فترة محددة فقط', 'إضافة قاعدة']);
+    ['لا تدريس صباحاً', 'لا تدريس بعد الظهر', 'يوم إجازة', 'أيام محددة فقط', 'في فترة محددة فقط', 'قاعدة أخرى']);
   await h.quick('only_days');
   h.rules()[0].querySelectorAll('[data-day]')[4].click();
   await settle();
@@ -800,13 +805,14 @@ test('Arabic: every word of the dialog, the page\'s own day names, isolated time
   assert.deepEqual([...h.field(0, 'kind').options].map(o => o.textContent), ['لا يدرّس', 'يدرّس فقط']);
   assert.equal(h.rules()[0].querySelector('.im-rule-num').textContent, 'القاعدة 1');
   assert.equal(h.rules()[0].querySelector('[data-itr-remove]').getAttribute('aria-label'), 'حذف القاعدة 1');
-  assert.equal(h.counts(), 'فترات المحاضرات المتاحة: 7 من 35 · فترات المعامل المتاحة: 5 من 25');
-  assert.deepEqual([...h.$('imRulesCounts').querySelectorAll('bdi')].map(b => b.getAttribute('dir')), ['ltr', 'ltr', 'ltr', 'ltr']);
+  assert.deepEqual(h.counts(), ['7 من 35', '5 من 25']);
+  assert.deepEqual([...h.d.querySelectorAll('#imRulesDialog .im-week-count bdi')].map(b => b.getAttribute('dir')), ['ltr', 'ltr', 'ltr', 'ltr']);
   assert.equal(h.warning(), 'لا يمكن بهذه القواعد جدولة بعض أنواع المقررات لهذا العضو.');
   assert.equal(h.$('imRulesNoDays').textContent, 'لا تدريس في: الأحد، الإثنين، الثلاثاء، الأربعاء');
-  assert.deepEqual([...h.d.querySelectorAll('#imRulesShapes .im-shape-verdict')].map(v => v.textContent), ['ممكن', 'ممكن', 'غير ممكن', 'غير ممكن', 'غير ممكن']);
-  assert.match(h.d.querySelector('#imRulesLectureGrid caption').textContent, /^فترات المحاضرات/);
-  assert.equal(h.d.querySelector('#imRulesLectureGrid thead th bdi').textContent, '09:00–10:15');
+  assert.deepEqual([...h.d.querySelectorAll('#imRulesShapes .pill-status')].map(v => v.textContent), ['ممكن', 'ممكن', 'غير ممكن', 'غير ممكن', 'غير ممكن']);
+  assert.equal(h.d.querySelector('#imRulesLectureGrid caption').textContent, 'المحاضرات، 75 دقيقة');
+  assert.deepEqual([...h.d.querySelectorAll('#imRulesLectureGrid thead th')].map(th => th.textContent), ['الفترة', 'الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس']);
+  assert.equal(h.d.querySelector('#imRulesLectureGrid tbody th bdi').textContent, '09:00–10:15');
   // Nothing in the dialog is left in English.
   const visible = [...h.dialog.querySelectorAll('*')].filter(e => !e.closest('[hidden]') && !e.closest('bdi'))
     .flatMap(e => [...e.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent.trim())).filter(Boolean);

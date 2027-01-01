@@ -162,7 +162,7 @@ for (const [language, at] of LANGUAGES) {
 
   test(`classic: an own class is dragged, dropped, and the move undone and done again (${language})`, async t => {
     const h = await page(t, classic, language);
-    await h.click('#twLaneBar input[value="programme"]');
+    await h.click('#twGroupBy input[value="programme"]');
     assert.deepEqual([OWN, OTHER].map(id => drag(h, h.card(id), 'dragstart')), [false, true], 'picked up or held');
     const cell = h.$('#twGrid [data-day="THU"][data-start="14:30"]');
     const carried = { type: 'move', placement_id: OWN };
@@ -182,7 +182,7 @@ for (const [language, at] of LANGUAGES) {
   test(`classic: the windows of an own class and of an own section save (${language})`, async t => {
     // The rooms the test's server knows are those of class 13.
     const h = await page(t, classic, language, { mine: [OWN, OTHER] });
-    await h.click('#twLaneBar input[value="programme"]');
+    await h.click('#twGroupBy input[value="programme"]');
     const action = name => async () => { await h.pick(OWN); await h.click(`[data-tw-action="${name}"]`); };
     const windows = [['#twMoveCommit', 'twMoveChoice', () => h.key(OWN, 'M')], ['#twRoomAssign', 'twRoomChoice', () => h.key(OTHER, 'R')],
       ['#twGroupCommit', 'twGroupChoice', action('group')], ['#twLaneCommit', 'twLaneChoice', action('lane')],
@@ -281,7 +281,7 @@ for (const [language, at] of LANGUAGES) {
   test(`classic: the groups made by hand are taken back when each of their sections is an own one (${language})`, async t => {
     for (const [mine, offered] of [[[OWN, 11], false], [ENGLISH, true]]) { // the English class is the one put in a group
       const h = await page(t, classic, language, { mine });
-      await h.click('#twLaneBar input[value="programme"]');
+      await h.click('#twGroupBy input[value="programme"]');
       await h.click('#twLaneBar [data-lane-focus="AI2"]');
       assert.ok(h.$('#twLaneBar .tw-group-pick'));
       assert.equal(Boolean(h.$('#twLaneBar .tw-group-reset')), offered);

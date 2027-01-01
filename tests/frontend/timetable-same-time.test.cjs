@@ -155,7 +155,7 @@ for (const [language, at] of LANGUAGES) {
 
     const own = await page(t, classic, language);
     await own.click('#twGenerate');
-    own.$('input[name="twGenEngine"]').closest('fieldset').remove(); // as the template leaves it out
+    own.$('input[name="twGenEngine"]').closest('.gen-method').remove(); // as the template leaves it out
     own.on(/\/generate-workspace\/$/, refusal(REFUSED, 400, 'SAME_TIME_NEEDS_CLASSIC'));
     Object.assign(own.$('input[name="twGenProgramme"]'), { value: 'AI', checked: true });
     own.$('#twGenerateForm').dispatchEvent(new own.w.Event('submit', { cancelable: true }));

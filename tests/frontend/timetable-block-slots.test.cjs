@@ -305,7 +305,7 @@ const kindsOf = toggles => toggles.reduce((acc, toggle) => {
 test('split: every cell, day name and period number holds a hover block toggle, for the pointer only', async t => {
   const h = await splitPage(t);
   const toggles = grid => [...h.pane().querySelectorAll(`${grid} .tws-block-toggle`)];
-  // Five days by two columns in each table, the meeting's cell included.
+  // Five days by two periods in each table, the meeting's cell included.
   assert.deepEqual(kindsOf(toggles('.lect-grid')), { day: 5, period: 2, cell: 10 });
   assert.deepEqual(kindsOf(toggles('.lab-grid')), { day: 5, period: 2, cell: 10 });
   assert.ok(h.cell('SUN', '10:30').classList.contains('filled'));
@@ -488,7 +488,7 @@ async function classicPage(t, { blocked = [], status = 'draft', occupied = 0, ho
   await wait(() => d.querySelector('#twGrid .tw-cell'));
   const lecture = '.tw-grid-table:not(.tw-lab-grid)';
   const cell = (day, start, table = lecture) => d.querySelector(`#twGrid ${table} .tw-cell[data-day="${day}"][data-start="${start}"]`);
-  const label = (day, table = lecture) => [...d.querySelectorAll(`#twGrid ${table} .tw-grid-slot-label`)][DAYS.indexOf(day)];
+  const label = (day, table = lecture) => [...d.querySelectorAll(`#twGrid ${table} .tw-grid-header:not(.tw-grid-corner)`)][DAYS.indexOf(day)];
   const head = key => d.querySelector(`#twGrid .tw-block-head[data-block-${key.includes(':') ? 'start' : 'day'}="${key}"]`);
   const writes = () => requests.filter(row => row.url.endsWith('/blocked-slots/')).map(row => JSON.parse(row.opts.body));
   // The scenario menu's Block slots item, and the banner the mode shows.
@@ -516,13 +516,13 @@ test('classic: Block slots draws the day names and period headers as buttons, on
   assert.equal(heads.length, 14);
   // The lab table's days and its 09:00 repeat the lecture table's: for the mouse only.
   const stops = heads.filter(button => button.tabIndex === 0).map(button => button.dataset.blockDay || button.dataset.blockStart);
-  assert.deepEqual(stops, ['09:00', '10:30', 'SUN', 'MON', 'TUE', 'WED', 'THU', '15:50']);
+  assert.deepEqual(stops, ['SUN', 'MON', 'TUE', 'WED', 'THU', '09:00', '10:30', '15:50']);
   assert.equal(h.head('09:00').getAttribute('aria-label'), 'Whole period: 09:00–10:15');
   assert.equal(h.head('SUN').getAttribute('aria-label'), 'Whole day: Sunday');
   assert.equal(h.head('SUN').getAttribute('aria-pressed'), 'false');
-  // The day name and the period's number and times are still what the label shows.
+  // The day name and the period's times are still what the label shows.
   assert.equal(h.head('SUN').textContent, 'Sun');
-  assert.match(h.head('10:30').textContent, /2.*10:30–11:45/);
+  assert.equal(h.head('10:30').textContent, '10:30–11:45');
   h.toggle.click();
   assert.equal(h.d.querySelector('#twGrid .tw-block-head'), null);
   assert.equal(h.d.body.classList.contains('tw-block-mode'), false);
@@ -559,7 +559,7 @@ test('classic: blocked cells are hatched, and a day blocked in full says so on i
   assert.equal(h.label('THU').classList.contains('tw-blocked-all'), true);
   assert.equal(h.label('THU').title, 'Thursday is blocked');
   assert.equal(h.label('MON').classList.contains('tw-blocked-all'), false);
-  assert.equal(h.d.querySelector('#twGrid .tw-grid-header.tw-blocked-all'), null);
+  assert.equal(h.d.querySelector('#twGrid .tw-grid-slot-label.tw-blocked-all'), null);
 });
 
 test('classic: a day button blocks the whole day, reads the board again, flags its meeting and keeps the keyboard', async t => {
@@ -677,7 +677,7 @@ test('classic: the English table has day buttons but no periods of its own, and 
   assert.ok([...grid.querySelectorAll('.tw-block-head')].every(button => button.tabIndex === -1));
   const stops = [...h.d.querySelectorAll('#twGrid .tw-block-head')].filter(button => button.tabIndex === 0)
     .map(button => button.dataset.blockDay || button.dataset.blockStart);
-  assert.deepEqual(stops, ['09:00', '10:30', 'SUN', 'MON', 'TUE', 'WED', 'THU', '15:50']);
+  assert.deepEqual(stops, ['SUN', 'MON', 'TUE', 'WED', 'THU', '09:00', '10:30', '15:50']);
   // Its day button blocks the whole day, as the lecture table's does.
   grid.querySelector('.tw-block-head[data-block-day="TUE"]').click();
   await wait(() => h.head('TUE')?.getAttribute('aria-pressed') === 'true');
@@ -704,7 +704,7 @@ test('classic: every cell, day name and period header holds a hover block toggle
   const h = await classicPage(t);
   const lecture = '.tw-grid-table:not(.tw-lab-grid)';
   const toggles = (table = '') => [...h.d.querySelectorAll(`#twGrid ${table} .tw-block-toggle`)];
-  // Five days by two columns in each table, the meeting's cell included.
+  // Five days by two periods in each table, the meeting's cell included.
   assert.deepEqual(kindsOf(toggles(lecture)), { period: 2, day: 5, cell: 10 });
   assert.deepEqual(kindsOf(toggles('.tw-lab-grid')), { period: 2, day: 5, cell: 10 });
   assert.ok(h.cell('SUN', '10:30').querySelector('.tw-card'));
@@ -718,7 +718,7 @@ test('classic: every cell, day name and period header holds a hover block toggle
   assert.equal(cell.title, 'Block this slot — the planner will not use it');
   assert.equal(classicToggle(h.label('SUN')).getAttribute('aria-label'), 'Block all of Sunday');
   assert.equal(classicToggle(h.label('SUN')).title, 'Block all of Sunday — the planner will not use it');
-  const period = h.d.querySelector(`#twGrid ${lecture} .tw-grid-header > .tw-block-toggle[data-block-start="10:30"]`);
+  const period = h.d.querySelector(`#twGrid ${lecture} .tw-grid-slot-label > .tw-block-toggle[data-block-start="10:30"]`);
   assert.equal(period.getAttribute('aria-label'), 'Block 10:30–11:45 on every day');
   // Pressing one with the mouse moves no focus.
   const down = new h.w.MouseEvent('mousedown', { bubbles: true, cancelable: true });
@@ -762,7 +762,7 @@ test("classic: a day name's or period header's toggle blocks all of it; in block
   assert.equal(classicToggle(h.label('SUN')).title, 'Unblock all of Sunday');
   assert.equal(classicToggle(h.cell('SUN', '09:00')).getAttribute('aria-pressed'), 'true');
   assert.equal(h.notices.at(-1).text, 'Sunday blocked — the planner will not use it.');
-  const period = () => h.d.querySelector('#twGrid .tw-grid-header > .tw-block-toggle[data-block-start="10:30"]');
+  const period = () => h.d.querySelector('#twGrid .tw-grid-slot-label > .tw-block-toggle[data-block-start="10:30"]');
   period().click();
   await wait(() => period()?.getAttribute('aria-pressed') === 'true');
   assert.deepEqual(h.writes()[1], { scope: 'period', start: '10:30', blocked: true });

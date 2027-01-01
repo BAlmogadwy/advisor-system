@@ -13,7 +13,7 @@ const root = path.join(__dirname, '../..');
 const source = fs.readFileSync(path.join(root, 'static/js/ux-controls.js'), 'utf8');
 const template = fs.readFileSync(path.join(root, 'core/templates/core/timetable_workspace.html'), 'utf8');
 const tick = () => new Promise(resolve => setImmediate(resolve));
-const MENUS = ['twNewMenu', 'twMoreMenu', 'twOptimiseMenu', 'twExportMenu', 'twOpenMenu'];
+const MENUS = ['twNewMenu', 'twMoreMenu', 'twOptimiseMenu', 'twExportMenu'];
 
 function harness() {
   // Exercise the real markup while removing server template tags and scripts;
@@ -53,7 +53,7 @@ test('Publish is a native button; every menu item is a button or a real link', (
   assert.equal(h.doc.getElementById('twPublish').tagName, 'BUTTON');
   assert.match(h.doc.getElementById('twPublish').textContent, /Publish/);
   const items = [...h.doc.querySelectorAll('[role="menuitem"]')];
-  // New (2), scenario actions (4, Block slots among them), Optimise (3, Suggest moves among them), Export (2), Open in (2).
+  // New (2), Optimise (3, Suggest moves among them), Export (2), the timetable's own actions (4, Block slots among them) and its other views (2).
   assert.equal(items.length, 13);
   for (const item of items) {
     if (item.tagName === 'A') assert.match(item.getAttribute('href'), /^\/timetable-workspace\/(graph|split)\/$/);
@@ -157,14 +157,13 @@ test('a disabled trigger does not open its menu', () => {
 });
 
 test('header menus drop over the board bar, and every menu stays under sidebars, dialogs and toasts', () => {
-  // The header's glass makes it a stacking context: its menus can only paint
-  // over the board bar if the header's layer is above the bar's.
+  // The sticky header is a stacking context: its menus can only paint over the
+  // board bar if the header's layer is above the bar's, which has none.
   const globalCss = fs.readFileSync(path.join(root, 'static/css/global.css'), 'utf8');
   const pageCss = fs.readFileSync(path.join(root, 'static/css/timetable-workspace.css'), 'utf8');
   const token = name => Number(new RegExp(`${name}:\\s*(\\d+)`).exec(globalCss)[1]);
-  const header = Number(/\n\.page-header\s*{[^}]*?z-index:\s*(\d+)/.exec(globalCss)[1]);
-  const boardBar = Number(/\n\.tw-cmd-bar\s*{[^}]*?z-index:\s*(\d+)/.exec(pageCss)[1]);
-  assert.ok(boardBar < header, `board bar ${boardBar} must sit under the header ${header}`);
+  assert.ok(token(/\n\.page-header\s*{[^}]*?z-index:\s*var\((--z-[\w-]+)\)/.exec(globalCss)[1]) > 0);
+  assert.doesNotMatch(pageCss, /\.tw-cmd-bar[^{}]*{[^}]*z-index/);
   const [, base, plus] = /\n\.ux-menu\s*{[^}]*?z-index:\s*calc\(var\((--z-[\w-]+)\)\s*\+\s*(\d+)\)/.exec(globalCss);
   const menu = token(base) + Number(plus);
   for (const layer of ['--z-sidebar', '--z-drawer', '--z-modal', '--z-toast']) assert.ok(menu < token(layer), layer);
@@ -465,6 +464,20 @@ test('R2 roving: down crosses tables by column time; PageDown keeps the row; Ctr
   h.press('End', { ctrlKey: true }); assert.equal(h.focused(), 'B:MON:900');
   h.press('Home', { ctrlKey: true }); assert.equal(h.focused(), 'p:1');
   h.press('ArrowUp'); assert.equal(h.focused(), 'p:1', 'the first row stays put');
+  h.dom.window.close();
+});
+
+test('R2b roving: a cell over several rows is one stop: down leaves it, up enters it, and the cells beside it lead to it', () => {
+  const h = rovingFixture();
+  const cell = (key, col, rows = 1) => `<div role="gridcell" data-focus-key="${key}" data-ux-col="${col}"${rows > 1 ? ` aria-rowspan="${rows}"` : ''}></div>`;
+  // Days across, a row per time: Sunday's class runs over the second and the third time.
+  h.board.innerHTML = `<div role="grid"><div role="row">${cell('S1', 0)}${cell('M1', 1)}</div><div role="row">${cell('S2', 0, 2)}${cell('M2', 1)}</div>`
+    + `<div role="row">${cell('M3', 1)}</div><div role="row">${cell('S4', 0)}${cell('M4', 1)}</div></div>`;
+  h.nav.refresh();
+  h.nav.active('S1', { focus: true });
+  const walk = ['ArrowDown', 'ArrowDown', 'ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowDown', 'ArrowRight', 'ArrowUp', 'Home'].map(key => { h.press(key); return h.focused(); });
+  assert.deepEqual(walk, ['S2', 'S4', 'S2', 'M2', 'M3', 'S2', 'S4', 'M4', 'M3', 'S2']);
+  assert.deepEqual(h.zeros(h.board), ['S2'], 'still one tab stop');
   h.dom.window.close();
 });
 
@@ -1130,7 +1143,7 @@ test('C2 forced colours: every choice row draws a border, the chosen row a Highl
   const plain = box('.ux-choice'), chosen = box('.ux-choice:has(input:checked)');
   assert.equal(frame + plain.block, mark + chosen.block, 'top and bottom stay put');
   assert.equal(frame + plain.inline, mark + chosen.inline, 'the sides stay put');
-  const toneEdge = px(/^\.ux-choice\[data-tone\]\s*\{\s*border-inline-start:\s*([\d.]+px)/m.exec(css)?.[1]);
+  const toneEdge = px(/^\.ux-choice\[data-tone="critical"\]\s*\{\s*border-inline-start:\s*([\d.]+px)/m.exec(css)?.[1]);
   assert.ok(toneEdge > frame, 'a tone row has a thick start edge');
   const toneChosenStart = px(declared('.ux-choice[data-tone]:has(input:checked)', 'padding-inline-start'));
   assert.equal(toneEdge + plain.inline, mark + toneChosenStart, 'a tone row’s start edge stays put');

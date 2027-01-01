@@ -39,7 +39,7 @@ function open(t, template, canEdit, extra) {
     else if (url.includes('/plan-lens/')) body = { plan_lens: { plans: [], courses: {}, sections: {} } };
     return { ok: true, status: 200, json: async () => body };
   };
-  for (const file of ['shared-utils', 'timetable-access', 'timetable-meeting-policy', 'timetable-slot-config', 'timetable-section-teacher', 'timetable-programme-mark', 'timetable-said', 'timetable-course-editor']) w.eval(read(`static/js/${file}.js`));
+  for (const file of ['shared-utils', 'icons', 'timetable-access', 'timetable-meeting-policy', 'timetable-slot-config', 'timetable-section-teacher', 'timetable-programme-mark', 'timetable-said', 'timetable-course-editor']) w.eval(read(`static/js/${file}.js`));
   return { w, d, notices, scenario, saves: () => requests.filter(one => one.method !== 'GET').map(one => one.url) };
 }
 

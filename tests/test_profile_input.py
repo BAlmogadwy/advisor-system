@@ -182,10 +182,10 @@ def test_only_texts_are_taken_and_a_body_too_deep_is_unreadable(address, body) -
 
 
 @pytest.mark.parametrize("language", ["en", "ar"])
-def test_the_hint_under_the_name_says_which_characters_are_allowed(language) -> None:
+def test_the_sign_at_the_name_says_which_characters_are_allowed(language) -> None:
     browser, _ = _signed_in(language=language)
 
     page = browser.get(reverse("profile_page")).content.decode()
 
-    hint = page.split('class="pf-hint"', 1)[1].split("</div>", 1)[0]
-    assert "@ . + - _" in hint
+    words = page.split('<span id="pfUsernameAbout" hidden>', 1)[1].split("</span>", 1)[0]
+    assert "@ . + - _" in words
