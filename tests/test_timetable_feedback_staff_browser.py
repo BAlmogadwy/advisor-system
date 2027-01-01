@@ -208,10 +208,10 @@ class StaffTimetableFeedbackBrowserTests(StaticLiveServerTestCase):
         expect(link).to_have_attribute("aria-current", "page")
         advisor.get_by_role("link", name=case.reference).click()
         advisor.wait_for_url(f"**/ops/timetable-feedback/{case.reference}/")
-        expect(advisor.locator(".ttf-point")).to_contain_text("Sunday mornings clash with my work.")
+        expect(advisor.locator(".fbk-point")).to_contain_text("Sunday mornings clash with my work.")
         self._check(advisor, "1-case")
         # The composer opens on the answer; the question is its own tab.
-        advisor.get_by_role("tab", name="Ask the student").click()
+        advisor.get_by_role("tab", name="Question").click()
         advisor.get_by_label("Your question to the student").fill("Would section M2 suit you?")
         advisor.get_by_role("button", name="Send the question").click()
         notice = advisor.locator("#ttfsNotice")
@@ -235,7 +235,7 @@ class StaffTimetableFeedbackBrowserTests(StaticLiveServerTestCase):
         row = advisor.locator("#ttfsQueue tbody tr", has_text=case.reference)
         expect(row).to_contain_text("The student wrote")
         row.get_by_role("link", name=case.reference).click()
-        expect(advisor.locator(".ttf-thread")).to_contain_text("Yes, M2 suits me.")
+        expect(advisor.locator(".talk")).to_contain_text("Yes, M2 suits me.")
         advisor.get_by_label("Your answer to the student").fill("M2 is noted for the department.")
         advisor.get_by_role("button", name="Send the answer").click()
         expect(advisor.locator("#ttfsNotice")).to_contain_text(
@@ -305,8 +305,8 @@ class StaffTimetableFeedbackBrowserTests(StaticLiveServerTestCase):
         page.goto(f"{self.live_server_url}/ops/timetable-feedback/{case.reference}/")
 
         tabs = page.get_by_role("tablist").get_by_role("tab")
-        answer = page.get_by_role("tab", name="Answer the student")
-        ask = page.get_by_role("tab", name="Ask the student")
+        answer = page.get_by_role("tab", name="Answer")
+        ask = page.get_by_role("tab", name="Question")
         self.assertGreaterEqual(tabs.count(), 2)
         # The answer is open; the other forms wait behind their tabs.
         expect(answer).to_have_attribute("aria-selected", "true")
@@ -324,9 +324,7 @@ class StaffTimetableFeedbackBrowserTests(StaticLiveServerTestCase):
         # its field marked, and the summary takes focus.
         page.get_by_role("button", name="Send the question").click()
         expect(page.locator("#ttfsErrors")).to_be_focused()
-        expect(page.get_by_role("tab", name="Ask the student")).to_have_attribute(
-            "aria-selected", "true"
-        )
+        expect(page.get_by_role("tab", name="Question")).to_have_attribute("aria-selected", "true")
         expect(page.locator("#ttfsAsk")).to_have_attribute("aria-invalid", "true")
         self._check(page, "7-composer")
 
@@ -344,7 +342,7 @@ class StaffTimetableFeedbackBrowserTests(StaticLiveServerTestCase):
         page.get_by_label(f"Select {case.reference}").uncheck()
         expect(bulk).to_be_hidden()
 
-    def test_the_queue_never_scrolls_sideways_and_takes_the_shape_its_width_allows(self):
+    def test_the_list_never_scrolls_sideways_and_takes_the_shape_its_width_allows(self):
         # The widest rows there are: the longest status, every tag, a long user name.
         self._waiting_case(
             status="NEEDS_INFORMATION",
@@ -358,104 +356,80 @@ class StaffTimetableFeedbackBrowserTests(StaticLiveServerTestCase):
         TimetableFeedback.objects.filter(pk=untouched.pk).update(
             created_at=timezone.now() - timedelta(days=3)
         )
-        # Sideways scroll inside the queue, the table's and a row's display, and
-        # how far below the reference the first row's days open start.
+        # Sideways scroll inside the list, how the table and its rows are displayed, whether any
+        # words of a row stand outside their own cell (a tick's place to press is larger than its
+        # own on purpose), and whether the panel is there.
         shape = (
-            "() => { const wrap = document.querySelector('.ttfs-queue-wrap');"
+            "() => { const pane = document.querySelector('.list-pane');"
+            " const wrap = pane.querySelector('.table-wrap');"
             " const table = document.querySelector('#ttfsQueue');"
-            " const row = table.querySelector('tbody tr');"
-            " const top = (sel) => row.querySelector(sel).getBoundingClientRect().top;"
-            " return [wrap.scrollWidth - wrap.clientWidth, getComputedStyle(table).display,"
-            " getComputedStyle(row).display,"
-            " Math.abs(top('.ttfs-days-cell bdi') - top('.ttfs-ref-cell a'))]; }"
+            " const over = [...table.querySelectorAll('tbody td:not(.fbk-pick), tbody th')].filter((cell) =>"
+            " cell.scrollWidth - cell.clientWidth > 1).map((cell) => cell.className);"
+            " return [Math.max(wrap.scrollWidth - wrap.clientWidth, pane.scrollWidth - pane.clientWidth),"
+            " getComputedStyle(table).display,"
+            " getComputedStyle(table.querySelector('tbody tr')).display, over,"
+            " getComputedStyle(document.querySelector('#ttfsSide')).display !== 'none']; }"
         )
-        # Whether the long status, and each column's name, may take two lines.
-        wraps = (
-            "() => [getComputedStyle(document.querySelector("
-            "'#ttfsQueue [data-status=\"NEEDS_INFORMATION\"]')).whiteSpace,"
-            " Array.from(document.querySelectorAll('#ttfsQueue thead th'),"
-            " (th) => getComputedStyle(th).whiteSpace)]"
-        )
-        narrowest = (
-            "() => { const table = document.querySelector('#ttfsQueue');"
-            " table.style.width = 'min-content';"
-            " const width = table.getBoundingClientRect().width;"
-            " table.style.width = ''; return width; }"
-        )
-        # A table while every column fits, a card on a grid when they do not,
-        # a card of stacked lines on a phone.
+        # A table while its columns fit beside the panel, and blocks where they do not.
         widths = (
-            (1440, "table", "table-row"),
-            (1280, "table", "table-row"),
-            (1024, "block", "grid"),
-            (700, "block", "grid"),
-            (375, "block", "flex"),
+            (1440, "table", "table-row", True),
+            (1280, "table", "table-row", True),
+            (1024, "table", "table-row", False),
+            (700, "table", "table-row", False),
+            (600, "block", "grid", False),
+            (375, "block", "grid", False),
         )
         for language in ("en", "ar"):
             page = self._page(self.advisor, language, DESK)
-            for width, table, row in widths:
+            for width, table, row, beside in widths:
                 page.set_viewport_size({"width": width, "height": 900})
                 page.goto(f"{self.live_server_url}/ops/timetable-feedback/?tab=all")
                 expect(page.locator('#ttfsQueue [data-status="NEEDS_INFORMATION"]')).to_be_visible()
-                expect(page.locator("#ttfsQueue .ttfs-untouched")).to_be_visible()
+                expect(page.locator("#ttfsQueue [data-late]:visible")).to_be_visible()
                 # Select-all shows, whatever the shape.
                 expect(page.locator("#ttfsSelectAll")).to_be_visible()
-                overflow, shown, cells, below = page.evaluate(shape)
+                overflow, shown, cells, over, panel = page.evaluate(shape)
                 self.assertLessEqual(overflow, 1, (language, width))
-                self.assertEqual((shown, cells), (table, row), (language, width))
-                if shown == "table":
-                    # Every cell starts at the row's top, so a row reads along a line.
-                    self.assertLessEqual(below, 4, (language, width))
-                status, headings = page.evaluate(wraps)
-                if width == 1440:
-                    # With the room, a status keeps to one line.
-                    self.assertEqual(status, "nowrap", language)
-                if width == 1280:
-                    # Short of it, a long status or tag and a column's name may take
-                    # two lines, a long user name breaks, and so the table narrows
-                    # to inside the 960 pixels from which it is drawn at all.
-                    self.assertEqual(status, "normal", language)
-                    self.assertEqual(set(headings), {"normal"}, language)
-                    self.assertLessEqual(page.evaluate(narrowest), 960, language)
+                self.assertEqual((shown, cells, panel), (table, row, beside), (language, width))
+                self.assertEqual(over, [], (language, width))
                 self._check(page, f"10-queue-{language}-{width}")
-            # As cards, select-all still ticks every case on the page.
-            page.set_viewport_size({"width": 700, "height": 900})
-            page.goto(f"{self.live_server_url}/ops/timetable-feedback/?tab=all")
+            # As blocks, select-all still ticks every case on the page.
             page.locator("#ttfsSelectAll").check()
             expect(page.locator("#ttfsBulkCount [data-selected-count]")).to_have_text("2")
 
-    def test_on_a_phone_the_queue_is_cards_and_its_filters_fold_away(self):
+    def test_on_a_phone_a_case_opens_wherever_it_is_pressed_and_the_filters_open_at_their_button(
+        self,
+    ):
         case = self._waiting_case()
         page = self._page(self.advisor, "ar", PHONE)
         page.goto(f"{self.live_server_url}/ops/timetable-feedback/?tab=all")
-        # Nothing scrolls sideways, not even inside the table's own box.
+        # Nothing scrolls sideways, not even inside the list's own box.
         overflow = page.evaluate(
-            "() => { const w = document.querySelector('.ttfs-queue-wrap');"
+            "() => { const w = document.querySelector('.list-pane > .table-wrap');"
             " return w.scrollWidth - w.clientWidth; }"
         )
         self.assertLessEqual(overflow, 1)
-        expect(page.get_by_role("link", name=case.reference)).to_be_visible()
-        # A value's name shows on the card but is not read out a second time: the
-        # table's roles already give a screen reader the column's name.
-        days = page.locator("#ttfsQueue tbody tr").first.locator(".ttfs-days-cell")
-        self.assertNotEqual(days.evaluate("el => getComputedStyle(el, '::before').content"), "none")
-        self.assertNotIn(scopy.strings("ar")["col_days"], days.aria_snapshot())
-        # A focused card is tinted as one, not cell by cell. The row's tint fades
-        # in (global.css), so the checks wait for it.
-        card = page.locator("#ttfsQueue tbody tr").first
-        card.locator('input[name="pick"]').focus()
-        expect(card).not_to_have_css("background-color", "rgba(0, 0, 0, 0)")
-        expect(card.locator(".ttfs-days-cell")).to_have_css("background-color", "rgba(0, 0, 0, 0)")
-        # With no filter on, the filters fold into their title.
+        # A column's name is not read out a second time: the table's roles already give it.
+        row = page.locator("#ttfsQueue tbody tr").first
+        for name in ("col_days", "col_points", "col_status"):
+            self.assertNotIn(scopy.strings("ar")[name], row.aria_snapshot(), name)
+        # The filters wait behind their button, and say so where one is set.
         box = page.locator("#ttfsFiltersBox")
-        self.assertFalse(box.evaluate("el => el.open"))
-        expect(page.locator("#ttfsSearch")).to_be_hidden()
-        page.locator("#ttfsFiltersBox > summary").click()
-        expect(page.locator("#ttfsSearch")).to_be_visible()
-        self._check(page, "9-queue-cards-ar")
-        # With one on, they stay open, so the person sees what narrows the list.
-        page.goto(f"{self.live_server_url}/ops/timetable-feedback/?tab=all&reason=TIME_UNSUITABLE")
-        self.assertTrue(page.locator("#ttfsFiltersBox").evaluate("el => el.open"))
+        expect(page.locator("#ttfsReason")).to_be_hidden()
+        expect(box.locator("summary .n")).to_have_count(0)
+        box.locator("summary").click()
+        expect(page.locator("#ttfsReason")).to_be_visible()
+        self._check(page, "9-queue-filters-ar")
+        page.locator("#ttfsReason").select_option("TIME_UNSUITABLE")
+        page.locator("#ttfsFilters button[type=submit]").click()
+        page.wait_for_url("**reason=TIME_UNSUITABLE**")
+        expect(page.locator("#ttfsFiltersBox summary .n")).to_have_text("1")
+        expect(page.locator("#ttfsChips li")).to_have_count(1)
+        # Pressed away from its number, the case opens; its tick only ticks it.
+        row.locator(".fbk-pick").click()
+        expect(row.locator('input[name="pick"]')).to_be_checked()
+        row.locator(".fbk-what").click(force=True)
+        page.wait_for_url(f"**/ops/timetable-feedback/{case.reference}/")
 
     def test_on_a_phone_the_bulk_actions_follow_the_list_and_tabs_read_right_to_left(self):
         case = self._waiting_case()
@@ -464,7 +438,7 @@ class StaffTimetableFeedbackBrowserTests(StaticLiveServerTestCase):
         page.locator(f'input[name="pick"][value^="{case.reference}@"]').check()
         bulk = page.locator("#ttfsBulk")
         expect(bulk).to_be_visible()
-        # Not kept in view: on a phone it would cover the rows being ticked.
+        # It ends the list: kept in view on a phone, it would cover the rows being ticked.
         self.assertNotEqual(bulk.evaluate("el => getComputedStyle(el).position"), "sticky")
         self._check(page, "8-bulk-phone-ar")
 

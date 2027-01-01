@@ -972,7 +972,7 @@ def case_page(
         },
         visible_to=(
             scopy.text(
-                "case_visible_to", language, advisor=copy.bdi(advisor_now), count=copy.bdi(accounts)
+                "case_visible_to", language, advisor=_advisor(advisor_now), count=copy.bdi(accounts)
             )
             if accounts
             else ""
@@ -1032,14 +1032,16 @@ def _advisors_to_assign(case: TimetableFeedback) -> list[tuple[str, str]]:
 def _notice(request: HttpRequest, case: TimetableFeedback, language: str) -> object:
     for message in messages.get_messages(request):
         if NOTICE_TAG in message.tags and message.message in scopy.NOTICE:
-            return scopy.notice(message.message, language, advisor=_assigned_to(case))
+            return scopy.notice(
+                message.message, language, advisor=_advisor(case.assigned_advisor_id)
+            )
     return ""
 
 
-def _assigned_to(case: TimetableFeedback | None) -> SafeString:
-    """Whom a case is assigned to, by name."""
-    advisor = str(case.assigned_advisor_id or "").strip() if case else ""
-    return request_words.person(names_of_advisors([advisor]).get(advisor, ""))
+def _advisor(advisor_id: object) -> SafeString:
+    """An advisor by name, or by their number where nobody has given it a name."""
+    number = str(advisor_id or "").strip()
+    return request_words.person(names_of_advisors([number]).get(number, number))
 
 
 def _list_notice(request: HttpRequest, language: str) -> dict[str, Any] | None:
@@ -1051,7 +1053,9 @@ def _list_notice(request: HttpRequest, language: str) -> dict[str, Any] | None:
         case = TimetableFeedback.objects.filter(reference=reference).first()
         return {
             "reference": reference,
-            "said": scopy.notice(message.message, language, advisor=_assigned_to(case)),
+            "said": scopy.notice(
+                message.message, language, advisor=_advisor(case and case.assigned_advisor_id)
+            ),
         }
     return None
 
@@ -1695,11 +1699,6 @@ def report_view(request: HttpRequest) -> HttpResponse:
             "issues": [(scopy.reason_label(code, language), n) for code, n in row.reasons],
             "moves": row.moves,
             "registered": row.registered_students,
-            "link_label": scopy.text(
-                "report_see_cases_about",
-                language,
-                what=copy.bdi(f"{row.course_code} {row.section}"),
-            ),
             "url": _queue_link(
                 course=row.course_identity,
                 section=row.section,

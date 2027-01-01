@@ -28,7 +28,7 @@
 .wk-lg > span > svg { color: var(--t3); }
 .wk-note { display: flex; align-items: flex-start; gap: 6px; margin: 0; padding-block-start: 10px; font-size: var(--text-xs); line-height: 1.5; color: var(--t2); }
 .wk-note > svg { flex: none; margin-block-start: 2px; color: var(--sev-warning-ink); }
-.wk-lines { margin: 0; padding: 0; list-style: none; }
+.wk-lines { margin: 0; padding: 0; padding-inline: var(--wk-lines-inset, 0); list-style: none; }
 .wk-lines li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; padding-block: 7px; border-block-end: 1px solid var(--line-soft); }
 .wk-lines small { font-size: var(--text-xs); color: var(--t3); }
 

@@ -17,6 +17,7 @@
 @media (max-width: 640px) { .fbk-line > .tab-line-end > .fb-more { margin-inline-end: auto; } }
 .fbk-line .n { margin-inline-start: 2px; color: var(--text-brand); font-weight: 600; font-variant-numeric: tabular-nums; }
 .fbk-work { --side-w: 366px; }
+@media (max-width: 1320px) { .fbk-work { --side-w: 340px; } }
 .fbk-list { inline-size: 100%; }
 .fbk-list tbody tr > * { height: 46px; padding-block: 5px; }
 .fbk-list tbody th { font-weight: 400; text-align: start; }
@@ -29,15 +30,22 @@
 .fbk-ref > a { color: var(--t2); font-variant-numeric: tabular-nums; text-decoration: none; }
 .fbk-ref > a:hover { color: var(--text-brand); text-decoration: underline; text-underline-offset: 3px; }
 .fbk-open { color: var(--t2); white-space: nowrap; }
-.fbk-open > [data-late] { color: var(--sev-warning); font-weight: 600; }
+.fbk-list [data-late] { color: var(--sev-warning); font-weight: 600; }
+.fbk-list tbody .fbk-open-too { display: none; }
 .fbk-none { color: var(--t4); }
 .fbk-who { inline-size: 25%; min-inline-size: 150px; }
 .fbk-who > b { color: var(--t0); font-weight: 500; line-height: 1.35; overflow-wrap: break-word; }
 .fbk-what { inline-size: 25%; min-inline-size: 150px; color: var(--t1); line-height: 1.4; }
 .fbk-state > div { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
-.fbk-state > small > span { display: inline-block; margin-inline-end: 8px; }
+.fbk-state { min-inline-size: 150px; }
+.fbk-state > small > span { display: inline-block; margin-inline-end: 8px; overflow-wrap: anywhere; }
 .fbk-last { color: var(--t3); white-space: nowrap; }
 @container list-pane (max-width: 999px) { .fbk-last { display: none; } }
+/* How long a case is open stands under its number, and leaves its column to the names. */
+@container list-pane (min-width: 641px) and (max-width: 800px) {
+  .fbk-open { display: none; }
+  .fbk-list tbody .fbk-open-too { display: block; }
+}
 
 /* Where the table has no room, a case is a block: who and how long, what, and how it stands. */
 @container list-pane (max-width: 640px) {
@@ -70,9 +78,12 @@
 .fbk-bulk { min-inline-size: 0; margin: 0; padding: 7px var(--page-pad); border-width: 1px 0 0; gap: 8px 20px; }
 .fbk-bulk-said { display: flex; align-items: center; margin: 0; color: var(--t2); font-size: var(--text-sm); white-space: nowrap; }
 .fbk-bulk-said b { color: var(--t0); font-variant-numeric: tabular-nums; }
-.fbk-bulk-part { display: flex; flex: 1 1 290px; align-items: center; gap: 8px; }
+.fbk-bulk-part { display: flex; flex: 1 1 270px; align-items: center; gap: 8px; min-inline-size: 0; }
 .fbk-bulk-part > :is(.form-select, .form-control) { flex: 1; min-inline-size: 90px; }
-.fbk-bulk-part > textarea.form-control { min-block-size: var(--control-h); block-size: var(--control-h); padding-block: 5px !important; resize: none; }
+/* The sentence to send is read whole where there is room for it. */
+.fbk-bulk-part:has(> .form-select) { flex: 0 1 auto; }
+.fbk-bulk-part > .form-select { flex: 0 1 auto; inline-size: auto; }
+.fbk-bulk-part > textarea.form-control { min-block-size: var(--control-h); block-size: var(--control-h); padding-block: calc((var(--control-h) - 24px) / 2) !important; resize: none; }
 .fbk-bulk-part > .btn { flex: none; }
 
 /* ── a case ── */
@@ -104,8 +115,7 @@
 .fbk-week > .side-h { margin: 0; padding: 14px var(--page-pad) 6px; }
 .side-sec + .fbk-week, .fbk-week + .side-sec { border-block-start: 1px solid var(--line); }
 .fbk-week > .fbk-quiet { margin: 0; padding: 0 var(--page-pad) 14px; }
-.fbk-drawn { padding-inline-start: 6px; }
-.fbk-drawn > .wk-lines { padding-inline: 14px var(--page-pad); }
+.fbk-drawn { --wk-lines-inset: 14px var(--page-pad); padding-inline-start: 6px; }
 
 .fbk-facts { display: grid; gap: 7px; margin: 0; }
 .fbk-facts > div { display: grid; grid-template-columns: minmax(0, 170px) minmax(0, 1fr); gap: 0 12px; }
