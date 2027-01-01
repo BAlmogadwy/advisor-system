@@ -13,7 +13,7 @@
   <a class="ux-seg-item" href="{{ views.table }}"{% if view == "table" %} aria-current="true"{% endif %}>{% icon "list" 20 %}<span>{% if LANGUAGE_CODE == 'ar' %}جدول{% else %}Table{% endif %}</span></a>
   <a class="ux-seg-item" href="{{ views.timeline }}"{% if view == "timeline" %} aria-current="true"{% endif %}>{% icon "history" 20 %}<span>{% if LANGUAGE_CODE == 'ar' %}زمني{% else %}Timeline{% endif %}</span></a>
 </div>
-<a class="btn btn-outline-secondary ph-sign" id="auditExport" href="{% url 'audit_export_csv' %}?{{ export }}" aria-label="{% if LANGUAGE_CODE == 'ar' %}تصدير السجلات بصيغة CSV{% else %}Export the records as CSV{% endif %}">{% icon "download" 16 %}<span>CSV</span></a>{% endblock %}
+<a class="btn btn-export ph-sign" id="auditExport" href="{% url 'audit_export_csv' %}?{{ export }}" aria-label="{% if LANGUAGE_CODE == 'ar' %}تصدير السجلات بصيغة CSV{% else %}Export the records as CSV{% endif %}">{% icon "download" 16 %}<span>CSV</span></a>{% endblock %}
 
 {% block content_fill %} data-fill="viewport"{% endblock %}
 

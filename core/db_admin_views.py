@@ -9,7 +9,7 @@ from django.views.decorators.http import require_GET, require_POST
 
 from core.authz import role_required, throttle
 from core.models import ProgrammeRequirement, TermSectionProgram
-from core.services import real_sections, registration_day
+from core.services import db_admin_list, real_sections, registration_day
 from core.services.access.catalogue import ELECTIVES_EDIT
 from core.services.access.refusals import is_arabic
 from core.services.access.resolver import access_of, enabled, pairs_of
@@ -108,11 +108,15 @@ def _here_for(one: real_sections.Term) -> dict[str, Any]:
     registered = real_sections.links_of_term(*one).filter(
         snapshot_class_filter(SnapshotClass.REGISTRAR)
     )
-    return {
-        "term": str(one),
+    counts = {
         "sections": sections.count(),
         "timed": sections.filter(meetings__isnull=False).distinct().count(),
         "students": registered.values("student_id").distinct().count(),
+    }
+    return {
+        "term": str(one),
+        **counts,
+        "said": {name: f"{number:,}" for name, number in counts.items()},
         "electives": numbers(*one),
     }
 
@@ -120,7 +124,10 @@ def _here_for(one: real_sections.Term) -> dict[str, Any]:
 @role_required(ROLE_SUPER_ADMIN)
 @require_GET
 def db_admin_page(request: HttpRequest) -> HttpResponse:
+    arabic = is_arabic(request)
     context = get_sidebar_context(request)
+    context["operations"] = db_admin_list.operations(arabic=arabic)
+    context["opened"] = db_admin_list.opened(request.GET.get("open", ""), arabic=arabic)
     linked_programs = TermSectionProgram.objects.values_list("program", flat=True).distinct()
     configured_programs = ProgrammeRequirement.objects.values_list("program", flat=True).distinct()
     context["section_program_options"] = sorted(
@@ -131,11 +138,11 @@ def db_admin_page(request: HttpRequest) -> HttpResponse:
         }
     )
     on_file = real_sections.terms_on_file()
-    context["section_terms"] = [str(one) for one in on_file]
+    context["section_terms"] = on_file
     terms = sorted({*on_file, *real_sections.open_terms()}, key=lambda one: one.order)
     context["here_for_terms"] = [_here_for(one) for one in terms]
     context["registration_last_day"] = last_day_text(
-        registration_day.of_planned_term(), "ar" if is_arabic(request) else "en"
+        registration_day.of_planned_term(), "ar" if arabic else "en"
     )
     context["nightly_backups"] = backups_are_nightly()
     return render(request, "core/db_admin.html", context)
