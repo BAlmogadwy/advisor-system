@@ -43,6 +43,8 @@ SHEETS = (
     "timetable-generate-times.css",
     "page-read-timetable.css",
     "page-people.css",
+    "page-term-setup.css",
+    "timetable-electives.css",
 )
 # Rules for split view are not counted. (The sidebar's were not either, until it took
 # the steps of every other part, 2027-01-01.)
