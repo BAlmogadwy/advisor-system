@@ -214,8 +214,9 @@ the latest check.
   (`#kpiDrill`); closing them gives the keyboard back to what opened them.
 - A change since the saved run stands after the number: "−2" in the colour of better, "+7" in
   the colour of worse, seats in grey. In words for a screen reader.
-- Where the line is too narrow, courses go first, then seats. On a tablet and a phone the
-  figures have a line that a finger moves sideways.
+- Where the line is too narrow, courses go first, then seats. Room problems, while there are any,
+  are the last to go, and the status is never cut short. On a tablet and a phone the figures have
+  a line that a finger moves sideways.
 - While changes wait for a check, the figures are quiet and read "Last checked, changes
   pending".
 - What a saved run never measured is a dash, read as "Not calculated". A run built without rooms

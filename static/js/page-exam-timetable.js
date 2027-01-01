@@ -9487,7 +9487,7 @@ function renderConflictMatrix(conflicts, courses) {
     for (let j = 0; j < courses.length; j++) {
       const colCourse = courses[j];
       if (i === j) {
-        html += '<td class="cm-diag">\u00b7</td>';
+        html += '<td class="cm-diag"></td>';
       } else {
         const n = adj.get(rowCourse)?.get(colCourse) ?? 0;
         const cls = cmClass(n);

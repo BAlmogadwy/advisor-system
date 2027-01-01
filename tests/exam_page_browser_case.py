@@ -179,7 +179,8 @@ class ExamPageBrowserCase(StaticLiveServerTestCase):
         return page
 
     def move_through_the_panel(self, page, code: str, day: str, period: str) -> None:
-        """An unsaved change, as it is made on every size of screen: the exam's panel, then Move…."""
+        """An unsaved change, as it is made on every size of screen: the exam's panel, then Move….
+        A phone shows one day at a time: there the exam is one of the day shown."""
         page.locator(f'#schedGrid .et-course[data-course="{code}"] [data-exam-details]').focus()
         page.keyboard.press("Enter")
         expect(page.locator("#examInspector")).to_be_visible()

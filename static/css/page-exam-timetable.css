@@ -166,8 +166,9 @@ main.exam-builder-page[data-run="open"] .et-switcher-panel { inset-inline: -8px 
 /* ── 3. The views and the figures ──────────────────────────────────────── */
 /* Its own width decides which figures it has room for: all of them stand behind its end. */
 .et-tab-line { container: et-line / inline-size; flex-wrap: nowrap; }
-/* A figure with no room left drops out of the line from its end, and the keyboard brings it back. */
-.et-figs { position: relative; display: flex; flex-wrap: wrap; gap: 0 18px; min-inline-size: 0; block-size: 44px; overflow: hidden; padding-inline-start: 20px; white-space: nowrap; }
+/* The views and the status are whole at its two ends; a figure with no room left between them drops out from
+   the end, and the keyboard brings it back. */
+.et-figs { position: relative; flex: 1 1 0; display: flex; flex-wrap: wrap; gap: 0 18px; min-inline-size: 0; block-size: 44px; overflow: hidden; padding-inline-start: 20px; white-space: nowrap; }
 .et-figs::before { content: ''; position: absolute; inset-block-start: 14px; inset-inline-start: 0; inline-size: 1px; block-size: 16px; background: var(--line-strong); }
 .et-fig { display: inline-flex; align-items: center; gap: 6px; min-block-size: 44px; margin: 0; padding: 0; border: 0; background: none; color: var(--t2); font: inherit; font-size: var(--text-xs); line-height: 1.5; }
 .et-fig > b { color: var(--t0); font-size: var(--text-sm); font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -177,7 +178,7 @@ button.et-fig:hover > .et-fig-name,
 button.et-fig[aria-expanded="true"] > .et-fig-name { color: var(--text-brand); text-decoration: underline; text-underline-offset: 3px; }
 button.et-fig:disabled { cursor: default; }
 button.et-fig:disabled > .et-fig-name { color: inherit; text-decoration: none; }
-.et-fig-link { padding: 0; border: 0; background: none; color: var(--sev-critical); font: inherit; font-weight: 600; text-decoration: underline; text-decoration-color: var(--edge-critical); text-underline-offset: 3px; cursor: pointer; }
+.et-fig-link { min-block-size: 44px; padding: 0; border: 0; background: none; color: var(--sev-critical); font: inherit; font-weight: 600; text-decoration: underline; text-decoration-color: var(--edge-critical); text-underline-offset: 3px; cursor: pointer; }
 .et-fig-link + .et-fig-link { margin-inline-start: 8px; }
 /* The figures of a board that has changed since: still there, no longer said as its own. */
 .et-calculation-stale :is(.et-fig > b, .kpi .v) { color: var(--t4); }
@@ -196,8 +197,15 @@ button.et-fig:disabled > .et-fig-name { color: inherit; text-decoration: none; }
 @container et-line (max-width: 1320px) { :where(html[dir="rtl"]) .et-fig[data-health="courses"] { display: none; } }
 @container et-line (max-width: 1228px) { :where(html[dir="rtl"]) .et-fig[data-health="seats"] { display: none; } }
 @container et-line (max-width: 1108px) { :where(html[dir="rtl"]) .et-fig[data-health="rooms"]:where(:not(:has([data-health-links]:not([hidden])))) { display: none; } }
+/* One is: it is named, and what is no news beside it gives it the room. */
+@container et-line (max-width: 1440px) { .et-figs:where(:has([data-health-links]:not([hidden]))) > :is([data-health="courses"], [data-health="seats"]) { display: none; } }
+@container et-line (max-width: 1245px) { .et-fig:where(:has(> [data-health-links]:not([hidden]))) > .et-fig-name { display: none; } }
+@container et-line (max-width: 1070px) { .et-figs:where(:has([data-health-links]:not([hidden]))) > [data-health="multi-day"], .et-fig:where(:has(> [data-health-links]:not([hidden]))) > .et-fig-change { display: none; } }
+@container et-line (max-width: 1600px) { :where(html[dir="rtl"]) .et-figs:where(:has([data-health-links]:not([hidden]))) > :is([data-health="courses"], [data-health="seats"]) { display: none; } }
+@container et-line (max-width: 1300px) { :where(html[dir="rtl"]) .et-fig:where(:has(> [data-health-links]:not([hidden]))) > .et-fig-name { display: none; } }
+@container et-line (max-width: 1200px) { :where(html[dir="rtl"]) .et-figs:where(:has([data-health-links]:not([hidden]))) > [data-health="multi-day"] { display: none; } }
 
-.et-tab-line > .tab-line-end { flex: 0 100000 auto; min-inline-size: 110px; }
+.et-tab-line > .tab-line-end { flex: 0 1 auto; min-inline-size: 110px; }
 .et-summary, .et-status { min-inline-size: 0; }
 html body .et-summary > summary.btn { max-inline-size: 100%; padding-inline: 8px 4px !important; }
 #kStatusPrimary { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -666,7 +674,7 @@ html[dir="rtl"] .et-matrix-scaler { transform-origin: 100% 0; }
 .cm-4 { --z-fill: var(--z6); --z-ink: var(--z6-ink); }
 .et-matrix td:is(.cm-0, .cm-1, .cm-2, .cm-3, .cm-4) { background: var(--z-fill); color: var(--z-ink, var(--t0)); }
 .et-matrix td.cm-0 { color: transparent; }
-.et-matrix td.cm-diag { background: var(--surface-2); color: transparent; }
+.et-matrix td.cm-diag { background: var(--surface-2); }
 .et-matrix tbody tr:hover > :is(th, .cm-0), .et-matrix :is(th, td.cm-0).cm-col-hl { background: var(--surface-2); }
 .et-matrix-view.matrix-fullscreen { position: fixed; z-index: var(--z-modal); inset: 0; padding: 0 var(--page-pad); background: var(--float); }
 
@@ -1052,7 +1060,7 @@ html[lang="ar"] .et-part { grid-template-columns: 132px minmax(0, 1fr); }
   .et-figs { order: 3; flex: 1 0 100%; flex-wrap: nowrap; margin-inline: calc(-1 * var(--page-pad)); padding-inline: var(--page-pad); border-block-start: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
   .et-figs::before { display: none; }
   .et-figs > .et-fig[data-health] { display: inline-flex; }
-  .et-fig-more { display: inline; }
+  .et-figs :is(.et-fig-name, .et-fig-more, .et-fig-change) { display: inline; }
 }
 @media (max-width: 912px) {
   main.exam-builder-page[data-run="open"] { --et-bar-block: 0px; }

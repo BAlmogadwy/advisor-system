@@ -4,8 +4,9 @@ The jsdom suite (tests/frontend/exam-health-strip.test.cjs) covers what the figu
 and the overview of the periods say and do; this lays them out for real, at 1440 to
 390 px, in English and Arabic, in the design's font and in a wide one (Verdana, as
 CI's Linux fonts render). In the line under the page's bar a figure is whole or not
-there at all, and the line ends with the timetable's status, which opens the panel of
-all the figures; below 1025 px the figures have a line of their own, which scrolls. In
+there at all, and the line ends with the timetable's status, whole, which opens the panel
+of all the figures; an exam without a room is the last figure to go. Below 1025 px the
+figures have a line of their own, which scrolls. In
 the panel no day is cut short, no bar is too small to see, and a line breaks around a
 day and its time, never inside them. Each shade of the overview is darker than the one
 before (lighter in dark mode), and a day chosen there has its head brought into view,
@@ -35,9 +36,17 @@ LINE = """() => {
   return {
     shown, cut, scrolls, beside, meets: beside && Math.min(s.right, line.right) - Math.max(s.left, line.left) > 1,
     status: s.width > 40 && s.left >= -1 && s.right <= innerWidth + 1, one: box(status.querySelector('#kStatusPrimary')).height < 30,
+    said: status.querySelector('#kStatusPrimary').scrollWidth <= status.querySelector('#kStatusPrimary').clientWidth,
     page: document.documentElement.scrollWidth - innerWidth,
     main: document.getElementById('main-content').scrollWidth - document.getElementById('main-content').clientWidth,
   };
+}"""
+#: The same timetable with so many groups without a room, and so many rooms booked twice.
+ROOMS = """([without, twice]) => {
+  const rooms = _currentResultData.qa.rooms;
+  rooms.unassigned_room_sections = Array(without).fill({});
+  rooms.room_double_bookings = Array(twice).fill({});
+  renderHealthStrip();
 }"""
 #: The panel of all the figures, open.
 PANEL = """() => {
@@ -127,15 +136,33 @@ class ExamHealthStripBrowserTests(ExamPageBrowserCase):
                     self.assertEqual(facts["cut"], [], where)
                     self.assertTrue(facts["status"], f"{where}: {facts}")
                     self.assertTrue(facts["one"], f"{where}: the status on two lines")
+                    self.assertTrue(facts["said"], f"{where}: the status is cut short")
                     self.assertFalse(facts["meets"], f"{where}: {facts}")
                     self.assertLessEqual(facts["page"], 0, f"{where}: the page scrolls sideways")
                     self.assertLessEqual(facts["main"], 0, f"{where}: the page scrolls sideways")
                     # The clashes first: they are there at every width.
                     self.assertIn("clashes", facts["shown"], where)
                     self.assertEqual(facts["scrolls"], width <= 1024, where)
-                    if width <= 1024 or (width == 1440 and not wide_font):
+                    if width <= 1024:
                         self.assertEqual(facts["shown"], ALL, where)
                     page.context.close()
+
+    def test_an_exam_without_a_room_takes_the_place_of_figures_that_are_no_news(self) -> None:
+        for language in ("en", "ar"):
+            for width in (1440, 1366, 1280, 1152):
+                page = self.open_page(language, width)
+                for without, twice in ((0, 0), (3, 0), (3, 2)):
+                    where = f"{language} {width}px, {without} and {twice}"
+                    page.evaluate(ROOMS, [without, twice])
+                    facts = page.evaluate(LINE)
+                    self.assertEqual(facts["cut"], [], where)
+                    self.assertTrue(facts["said"], f"{where}: the status is cut short")
+                    if without:
+                        self.assertIn("rooms", facts["shown"], where)
+                        self.assertNotIn("courses", facts["shown"], where)
+                    elif width == 1440:
+                        self.assertEqual(facts["shown"], ALL, where)
+                page.context.close()
 
     def test_the_panel_holds_every_day_and_cuts_nothing(self) -> None:
         for language in ("en", "ar"):
