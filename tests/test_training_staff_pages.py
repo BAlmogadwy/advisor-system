@@ -3,7 +3,9 @@ each press does, and what is said when it cannot be done."""
 
 from __future__ import annotations
 
+import html
 import re
+from urllib.parse import parse_qsl
 
 import pytest
 from django.contrib.auth.models import User
@@ -102,7 +104,8 @@ def test_the_list_opens_on_the_work_and_counts_every_tab(desk, head):
     assert [name for name, (_, is_open) in found.items() if is_open] == ["approve"]
     # What a company takes soonest stands on top, then what waits longest.
     assert listed(answer) == [second.reference, first.reference]
-    assert "in 2 days" in kit.words(answer) and "OMAR SAMPLE" in kit.words(answer)
+    # A name kept in capitals is written as a name.
+    assert "in 2 days" in kit.words(answer) and "Omar Sample" in kit.words(answer)
     assert "no-store" in answer["Cache-Control"]
 
     assert listed(desk.get(LIST, {"tab": "done"})) == [done.reference]
@@ -162,6 +165,23 @@ def test_the_list_is_narrowed_to_a_programme_and_a_side_of_ones_own(desk, head):
     assert 'name="side"' not in page and 'name="programme"' not in page
 
 
+def test_what_narrows_the_list_is_said_and_taken_off_alone(desk):
+    kit.send(MAN)
+    chosen = {"tab": "all", "programme": "DS", "side": "M", "q": "omar"}
+    assert "trainingChips" not in desk.get(LIST, {"tab": "all", "q": "omar"}).content.decode()
+    answer = desk.get(LIST, chosen)
+    assert (
+        kit.words(answer, "trainingChips")
+        == "DSTake this filter off: DSMenTake this filter off: Men"
+    )
+    links = re.findall(r'href="\?([^"]*)"', kit.part(answer, "trainingChips"))
+    left = [dict(parse_qsl(html.unescape(one))) for one in links]
+    assert left == [
+        {"tab": "all", "side": "M", "q": "omar"},
+        {"tab": "all", "programme": "DS", "q": "omar"},
+    ]
+
+
 def test_a_long_list_goes_on_to_the_next_page(desk):
     for number in range(PAGE_SIZE + 1):
         kit.row(4401000 + number, f"شركة {number}", side="F")
@@ -205,10 +225,60 @@ def test_a_vice_dean_reads_and_answers_nothing(desk):
     page = dean.get(reverse("training_request", args=[case.reference]))
     assert "Your role can read this request only." in kit.words(page, "caseWhyNot")
     assert 'id="caseDo"' not in page.content.decode()
-    assert "data-ext-picks" not in dean.get(LIST).content.decode()
+    assert 'name="pick"' in desk.get(LIST).content.decode()
+    assert 'name="pick"' not in dean.get(LIST).content.decode(), "there is nothing to tick for"
     for action in ("approve", "correct", "send_back", "refuse", "withdraw"):
         assert do(dean, case, action, code="name", withdraw_reason="x").status_code == 403
     assert state(case) == S.WAITING
+
+
+# ── Beside the list ─────────────────────────────────────────────
+
+
+def beside(client, case, press: str = "1"):
+    return client.get(reverse("training_request", args=[case.reference]), {"beside": press})
+
+
+def test_a_request_opens_beside_the_list_as_a_part_of_its_own_page(desk, head):
+    case = kit.send(WOMAN)
+    page = beside(desk, case)
+    said, part = kit.words(page), page.content.decode()
+    assert page.status_code == 200 and "<html" not in part and "no-store" in page["Cache-Control"]
+    assert "Sara Ahmed Example" in said and "108 of 100 hours" in said
+    assert 'id="caseApprove"' in part and f'href="/ops/training/{case.reference}/"' in part
+    # The same rules as its page: another department learns of nothing.
+    stranger = kit.client(kit.head("other-head", "CS"))
+    assert beside(stranger, case).status_code == 404
+    opened = AuditLog.objects.filter(action="training.view")
+    assert [one.actor_username for one in opened] == ["member"]
+
+
+def test_an_answer_beside_the_list_leads_back_to_the_list_as_it_was(desk):
+    first, second = kit.send(MAN), kit.send(MAN, **kit.named())
+    there = "?tab=approve&q=omar&programme=DS&side=M&page=1"
+    answer = do(desk, first, "approve", list=there)
+    assert answer["Location"] == f"{LIST}{there}"
+    assert f"{first.reference} is issued." in kit.words(desk.get(answer["Location"]), "extNotice")
+    # A name that was put right is not an answer: the request opens again beside the list.
+    typed = {"name_ar": "عمر علي المثال", "organisation": "شركة المثال"}
+    answer = do(desk, second, "correct", **typed, list="?tab=approve")
+    assert answer["Location"] == f"{LIST}?tab=approve&open={second.reference}"
+
+
+@pytest.mark.parametrize(
+    "typed",
+    [
+        "//evil.example/?tab=approve",
+        "https://evil.example",
+        "?next=//evil.example&open=x",
+        "?" * 9999,
+    ],
+)
+def test_the_way_back_is_to_the_list_whatever_was_sent(desk, typed):
+    answer = do(desk, kit.send(MAN), "approve", list=typed)
+    path, _, asked = answer["Location"].partition("?")
+    assert path == LIST and "evil" not in asked and "open" not in asked and len(asked) < 1000
+    assert desk.get(answer["Location"]).status_code == 200
 
 
 # ── Approving ───────────────────────────────────────────────────
@@ -278,7 +348,7 @@ def test_several_letters_are_named_once_and_then_issued(desk):
     approve = reverse("training_letters_approve")
     sure = desk.post(approve, {"pick": picks})
     assert "Issue 3 letters?" in kit.words(sure) and not OfficialLetter.objects.exists()
-    for name in ("SARA AHMED EXAMPLE", "OMAR SAMPLE", "شركة المثال"):
+    for name in ("Sara Ahmed Example", "Omar Sample", "شركة المثال"):
         assert name in kit.words(sure, "trainingSure")
     for pick in picks:
         assert f'value="{pick}"' in sure.content.decode()

@@ -44,7 +44,7 @@
 {% endif %}
 
 <div class="work app-fill ext-work">
-  {% if picks %}<form class="list-pane" method="post" action="{% url 'training_letters_approve' %}">{% csrf_token %}{# Enter at a tick does nothing by itself: a form sends with its first button, and this one is off. #}<button type="submit" disabled hidden></button>{% else %}<div class="list-pane">{% endif %}
+  {% if picks %}<form class="list-pane" method="post" action="{% url 'training_letters_approve' %}">{% csrf_token %}{# Enter at a tick does nothing by itself: a form sends with its first button, and this one is off. The ticks are still there for whoever comes back from the letters that will be issued. #}<button type="submit" disabled hidden></button>{% else %}<div class="list-pane">{% endif %}
     {% if rows %}
     <div class="table-wrap bleed">
       {# The roles are written out: as blocks the table is displayed otherwise, and a browser then drops them. #}
@@ -66,7 +66,7 @@
         <tbody role="rowgroup">
           {% for row in rows %}
           <tr role="row" id="{{ row.reference }}" data-ref="{{ row.reference }}">
-            {% if picks %}<td role="cell" class="pick"><label><input type="checkbox" name="pick" value="{{ row.pick }}" aria-label="{{ row.name }}, {{ row.to }}" autocomplete="off"></label></td>{% endif %}
+            {% if picks %}<td role="cell" class="pick"><label><input type="checkbox" name="pick" value="{{ row.pick }}" aria-label="{{ row.name }}, {{ row.to }}"></label></td>{% endif %}
             <th role="rowheader" scope="row" class="case-ref ext-ref"><a href="{{ row.url }}"><bdi dir="ltr">{{ row.reference }}</bdi></a>{% if tab == "approve" or tab == "decide" %}<small class="ext-too"><span class="visually-hidden">{{ t.col_waits }}: </span>{{ row.waits }}</small>{% endif %}</th>
             <td role="cell" class="case-who ext-who"><b><bdi>{{ row.name }}</bdi></b><small><bdi dir="ltr">{{ row.student_id }}</bdi> · <bdi dir="ltr">{{ row.programme }}</bdi></small></td>
             <td role="cell" class="ext-to">{{ row.subject }}{% if row.due %}{% if tab == "approve" or tab == "decide" %}<small class="ext-too"{% if row.due.soon %} data-near{% endif %}>{{ t.col_due }}: {{ row.due.day }}{% if row.due.soon %} ({{ row.due.more }}){% endif %}</small>{% endif %}{% endif %}</td>
