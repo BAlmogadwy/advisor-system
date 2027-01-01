@@ -884,9 +884,6 @@ main.p-0 > .content-wrap { padding: 0; isolation: auto; }
   main[data-fill="viewport"] > .content-wrap > .app-fill { flex: 1 1 auto; min-height: 0; }
   main[data-fill="viewport"] > .content-wrap > :not(.app-fill) { flex: none; }
 }
-@media print {
-  .content-wrap { min-height: 0; display: block; padding: 0; }
-}
 
 /* ── The page's own bar ───────────────────────────────────── */
 .page-header {
@@ -993,7 +990,7 @@ html body .page-note[tabindex="-1"]:focus-visible { outline: none !important; bo
 .page-note[data-tone="critical"] > svg { color: var(--sev-critical); }
 @media (max-width: 768px) {
   .page-note { gap: 12px; min-height: 60px; padding-block: 10px; }
-  .page-note-title, .page-note p { display: block; margin-inline: 0; }
+  .page-note-title, .page-note p, .page-note p + p { display: block; margin-inline: 0; }
   /* The whole line is the way to it, and a chevron at its end says so: no box of a button (whose
      shared rules are written to win). */
   html body .page-note > .btn:only-of-type { justify-content: flex-end; min-width: var(--control-h); min-height: var(--control-h); margin-inline-start: -12px; padding: 0 !important; border: 0 !important; background: none !important; box-shadow: none; }
@@ -4070,79 +4067,6 @@ kbd {
 }
 
 /* ============================================================
-   PRINT STYLES
-   ============================================================ */
-@media print {
-  /* Hide chrome */
-  .sidebar,
-  .sidebar-backdrop,
-  .sidebar-toggle,
-  .page-header,
-  #ux-loading-bar,
-  #toast-container,
-  .dlg-backdrop,
-  .btn-outline-secondary,
-  .cmd-backdrop,
-  .kbd-help-backdrop { display: none !important; }
-
-  /* Reset backgrounds */
-  body {
-    background: #fff !important;
-    background-image: none !important;
-    color: #000 !important;
-    font-size: 11pt;
-  }
-
-  main.flex-grow-1 {
-    padding: 0 !important;
-    width:   100% !important;
-  }
-
-  /* Glassmorphic panels: flatten on print */
-  .mc, .cpanel, .zone-card, .term-details, .filter-bar {
-    border:     1px solid #ccc !important;
-    box-shadow: none !important;
-    background: #fff !important;
-    break-inside: avoid;
-  }
-
-  /* Tables: full width, visible borders */
-  .table-wrap {
-    max-height:  none !important;
-    overflow:    visible !important;
-    border:      1px solid #ccc;
-    box-shadow:  none !important;
-    break-inside: avoid;
-  }
-
-  .table-wrap thead th {
-    background: #f0f0f0 !important;
-    color: #000 !important;
-    -webkit-print-color-adjust: exact;
-    print-color-adjust: exact;
-  }
-
-  /* Metric cards */
-  .metric {
-    border: 1px solid #ccc !important;
-    box-shadow: none !important;
-    break-inside: avoid;
-  }
-
-  /* Links: show URL in print */
-  a[href]::after {
-    content: " (" attr(href) ")";
-    font-size: 0.75em;
-    color: #666;
-  }
-
-  /* Hide less important link annotations */
-  .nav-link[href^="#"]::after { content: none; }
-  .nav-a[href^="#"]::after    { content: none; }
-  .btn[href]::after           { content: none; }
-}
-
-/* ============================================================
    REDUCED MOTION — Accessibility: disable animations for users
    who prefer reduced motion (vestibular disorders, etc.)
    ============================================================ */
@@ -4225,78 +4149,31 @@ body:has(.pane-foot:not([hidden])) .content-wrap { padding-block-end: 0; }
 @media (max-width: 768px) { .has-tabbar .back-to-top { inset-block-end: calc(var(--tabbar-h, 60px) + 12px + env(safe-area-inset-bottom, 0px)); } }
 
 /* ============================================================
-   PRINT STYLESHEET — clean output for reports
+   ON PAPER: the page itself, as long as what it holds
+   ------------------------------------------------------------
+   The menus, the buttons and what floats stay on the screen. A dark page is printed in the light
+   theme (the first script of base.html). Sheets of pages say only what is theirs alone.
    ============================================================ */
 @media print {
-  /* Hide non-essential UI */
-  .sidebar,
-  .sidebar-toggle,
-  .sidebar-backdrop,
-  .tabbar,
-  .back-to-top,
-  .skip-link,
-  .page-header-right,
-  #ux-loading-bar,
-  #toast-container,
-  .cmd-backdrop,
-  .sbp,
-  .sb-tip,
-  .nav-badge {
-    display: none !important;
+  :root { --line: #b9bac6; --line-soft: #cfd0d9; --line-strong: #9a9cad; }
+  .sidebar, .sidebar-backdrop, .sidebar-toggle, .tabbar, .skip-link, .back-to-top, .btn, .page-header-right, .ph-back,
+  .pane-foot, .beside-foot, .ux-job, #ux-loading-bar, #toast-container, .dlg-backdrop, .cmd-backdrop, .kbd-help-backdrop,
+  .sbp, .sb-tip { display: none !important; }
+  html, body, .shell, main.flex-grow-1, main.flex-grow-1 > .content-wrap, .app-fill, .work, .work > *, .table-wrap {
+    block-size: auto !important; min-block-size: 0 !important; max-block-size: none !important; overflow: visible !important;
   }
-
-  /* Reset backgrounds */
-  body {
-    background: #fff !important;
-    color: #000 !important;
-    font-size: 11pt !important;
-    line-height: 1.4 !important;
-  }
-
-  /* Full width content */
-  .shell {
-    display: block !important;
-  }
-  main.flex-grow-1 {
-    margin: 0 !important;
-    padding: 0.5cm !important;
-    max-width: 100% !important;
-  }
-
-  /* Glass cards → plain bordered boxes */
-  [class*="glass"] {
-    background: #fff !important;
-    box-shadow: none !important;
-    border: 1px solid #ddd !important;
-  }
-
-  /* Tables: full borders */
-  table { border-collapse: collapse; width: 100%; }
-  th, td {
-    border: 1px solid #ccc !important;
-    padding: 4px 8px !important;
-    background: #fff !important;
-    color: #000 !important;
-  }
-  th { background: #f5f5f5 !important; font-weight: 700; }
-
-  /* Page breaks */
-  h1, h2, h3 { page-break-after: avoid; }
-  tr { page-break-inside: avoid; }
-
-  /* Links show URL */
-  a[href]:not([href^="#"]):not([href^="javascript"])::after {
-    content: " (" attr(href) ")";
-    font-size: 0.8em;
-    color: #666;
-  }
-
-  /* Page header: simpler */
-  .page-header {
-    border-bottom: 2px solid var(--teal);
-    padding-bottom: 0.5rem;
-    margin-bottom: 1rem;
-  }
+  .shell, main.flex-grow-1 > .content-wrap { display: block !important; }
+  main.flex-grow-1, main.flex-grow-1 > .content-wrap { padding-block: 0 !important; }
+  .page-header, .page-header-left { position: static !important; }
+  .page-header-left { padding-inline-start: 0 !important; }
+  /* The colours that say something are printed with it. */
+  .bar-of, .pill-status::before { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  thead { display: table-header-group; }
+  thead th { position: static !important; }
+  tr, .mc { break-inside: avoid; }
+  h1, h2, h3 { break-after: avoid; }
+  /* Another site is found by its address; a page of this one is not looked up from paper. */
+  a[href^="http"]::after { content: " (" attr(href) ")"; color: #555; }
 }
 
 /* ============================================================
