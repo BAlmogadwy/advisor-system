@@ -12,8 +12,11 @@ const SITE_PAGE = '/ops/portal-helper/';
 const PORTAL = 'https://eas.taibahu.edu.sa/TaibahReg/';
 const SIGN_IN = `${PORTAL}staffLogin.do?ex=preLogin`;
 const KINDS = new Set(['plan', 'timetable']);
-/* About one new session in four gets the portal's error page, and keeps it. */
+/* About one new session in four gets the portal's error page, and keeps it. Now and then the
+   sign-in page never comes. In both cases it is opened again, so many times at most. */
 const NEW_SESSIONS = 6;
+const SIGN_IN_WITHIN = 12000;
+const PAGE_WITHIN = 5000;
 const FORM_WITHIN = 30000;
 const RESULT_WITHIN = 45000;
 const LOOK_EVERY = 400;
@@ -49,7 +52,7 @@ async function ask(tab, message) {
 }
 
 async function open() {
-  await chrome.storage.session.set({ sessions: 0, left: '' });
+  await chrome.storage.session.set({ sessions: 0, left: '', since: Date.now() });
   const tab = await portalTab();
   if (!tab) {
     const made = await chrome.tabs.create({ url: SIGN_IN });
@@ -70,33 +73,36 @@ async function state() {
   const tab = await portalTab();
   if (!tab) return { ok: true, state: 'closed' };
   const said = await ask(tab, { ask: 'state' });
-  const { sessions = 0, left } = await chrome.storage.session.get(['sessions', 'left']);
-  if (!said?.ok || said.me === left) return { ok: true, state: 'elsewhere' };
-  if (!said.stuck || sessions >= NEW_SESSIONS) return { ok: true, state: said.state };
+  const { sessions = 0, left, since } = await chrome.storage.session.get(['sessions', 'left', 'since']);
+  const there = said?.ok && said.me !== left;
+  /* Only the sign-in page itself: one that the person is on the way through is left alone. */
+  const lost = (tab.pendingUrl || tab.url) === SIGN_IN && Date.now() - since > SIGN_IN_WITHIN;
+  const again = sessions < NEW_SESSIONS && (there ? said.stuck : lost);
+  if (!again) return { ok: true, state: there ? said.state : 'elsewhere' };
+  await chrome.storage.session.set({ sessions: sessions + 1, left: said?.me || left, since: Date.now() });
   /* Nobody can sign in with this session, and portal.js has just seen that nobody is. */
-  await chrome.storage.session.set({ sessions: sessions + 1, left: said.me });
-  await chrome.cookies.remove({ url: PORTAL, name: 'JSESSIONID' });
+  if (there) await chrome.cookies.remove({ url: PORTAL, name: 'JSESSIONID' });
   await chrome.tabs.update(tab.id, { url: SIGN_IN });
   return { ok: true, state: 'elsewhere' };
 }
 
 /* ── reading one page of one student ── */
 
-async function until(limit, look) {
+async function until(limit, look, why = 'slow') {
   const end = Date.now() + limit;
   while (Date.now() < end) {
     const seen = await look();
     if (seen) return seen;
     await pause(LOOK_EVERY);
   }
-  throw new Trouble('slow');
+  throw new Trouble(why);
 }
 
 /* The tab opens the form, sends the number and shows the result, as a person would do it. */
 async function ordinary(tab, kind, student) {
   const began = Date.now();
-  const before = await ask(tab, { ask: 'go', kind });
-  if (!before) throw new Trouble('closed');
+  /* The person may just have gone to another page in the tab: that one is given a moment. */
+  const before = await until(PAGE_WITHIN, () => ask(tab, { ask: 'go', kind }), 'closed');
   const form = await until(FORM_WITHIN, async () => {
     const here = await ask(tab, { ask: 'where', kind });
     return here?.ok && here.me !== before.me ? here : null;
@@ -105,7 +111,7 @@ async function ordinary(tab, kind, student) {
   const sent = await ask(tab, { ask: 'send', kind, student });
   if (!sent?.ok) throw new Trouble(sent?.why || 'no_form');
   const result = await until(RESULT_WITHIN, async () => {
-    const here = await ask(tab, { ask: 'take', kind });
+    const here = await ask(tab, { ask: 'take', kind, student });
     return here?.ok && here.me !== form.me ? here : null;
   });
   if (!result.html) throw new Trouble(result.what === 'form' ? 'form_again' : result.what);

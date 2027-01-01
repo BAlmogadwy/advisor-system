@@ -73,13 +73,19 @@
   };
 
   /* "form", "result", "no_student", "portal_error", "signed_out" or "other". The portal answers
-     200 to all of them. A timetable with "the student number is wrong" is its way to say that the
+     200 to all of them.
+
+     With a `student` the page answers that number. Then it is a result when it shows the number
+     itself, also where the form stands beside it for the next one. Without one, the empty form was
+     asked for. A timetable with "the student number is wrong" is the portal's way to say that the
      student has none: the site decides that, beside the study plan of the same student. */
-  function whatIs(doc, kind) {
-    if (box(doc)) return 'form';
-    if (SHOWS[kind](doc)) return 'result';
+  function whatIs(doc, kind, student) {
     const said = words(doc);
-    if (said.includes('رقم الطالب به خطأ')) return kind === 'timetable' ? 'result' : 'no_student';
+    if (student) {
+      if (SHOWS[kind](doc) && said.includes(student)) return 'result';
+      if (said.includes('رقم الطالب به خطأ')) return kind === 'timetable' ? 'result' : 'no_student';
+    }
+    if (box(doc)) return 'form';
     if (said.length < 200 && said.includes('هناك خطأ في العملية')) return 'portal_error';
     /* Without a session every address of the portal shows its public first page. */
     const signsIn = doc.querySelector('a[href*="staffLogin.do?ex=authLogin"]');
@@ -121,7 +127,7 @@
     }
   }
 
-  async function fetched(address, options, kind, within) {
+  async function fetched(address, options, within, kind, student) {
     let response;
     let bytes;
     try {
@@ -138,17 +144,17 @@
     if (!response.ok) throw new Trouble('no_answer');
     const text = textOf(bytes, response.headers.get('content-type'));
     const doc = new DOMParser().parseFromString(text, 'text/html');
-    return { doc, address: response.url, what: whatIs(doc, kind) };
+    return { doc, address: response.url, what: whatIs(doc, kind, student) };
   }
 
   /* Again while the portal is slow, gives no answer or shows its error page: the next is often
      good. Any other page will not change. */
-  async function patiently(address, options, kind, wanted) {
+  async function patiently(wanted, address, options, kind, student) {
     let trouble;
     for (const { after, within } of TRIES) {
       if (after) await pause(after);
       try {
-        const page = await fetched(address, options, kind, within);
+        const page = await fetched(address, options, within, kind, student);
         if (page.what === wanted) return page;
         trouble = new Trouble(page.what === 'form' ? 'form_again' : page.what);
         if (page.what !== 'portal_error') break;
@@ -196,7 +202,7 @@
 
   async function quick({ kind, student }) {
     const began = performance.now();
-    const page = await patiently(addressOf(kind), {}, kind, 'form');
+    const page = await patiently('form', addressOf(kind), {}, kind);
     const found = enquiry(page.doc, page.address);
     const form = shape(found);
     try {
@@ -205,7 +211,7 @@
       /* A form that is sent in the address replaces what stood behind the "?". */
       if (!post) found.to.search = data.toString();
       const options = post ? { method: 'POST', body: data } : {};
-      const result = await patiently(found.to.href, options, kind, 'result');
+      const result = await patiently('result', found.to.href, options, kind, student);
       return { html: clean(result.doc), form, ms: Math.round(performance.now() - began) };
     } catch (error) {
       error.form = form;
@@ -215,8 +221,8 @@
 
   /* ── the ordinary way, one step at a time: each leaves the page ── */
 
-  function where({ kind }) {
-    return { me, what: whatIs(document, kind) };
+  function where({ kind, student }) {
+    return { me, what: whatIs(document, kind, student) };
   }
 
   function go({ kind }) {
@@ -233,8 +239,8 @@
     return { me, form: shape(found) };
   }
 
-  function take({ kind }) {
-    const here = where({ kind });
+  function take(asked) {
+    const here = where(asked);
     return here.what === 'result' ? { ...here, html: clean(document) } : here;
   }
 
@@ -246,7 +252,7 @@
   let knownAt;
   async function look() {
     try {
-      const { what } = await fetched(addressOf('plan'), {}, 'plan', TRIES[0].within);
+      const { what } = await fetched(addressOf('plan'), {}, TRIES[0].within, 'plan');
       if (what === 'form') return { state: 'ready' };
       /* The error page in the tab itself: this session gets no further, not even to sign in. */
       if (whatIs(document, 'plan') === 'portal_error') return { state: 'portal_error', stuck: true };

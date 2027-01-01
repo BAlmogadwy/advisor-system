@@ -59,10 +59,11 @@ _FORM = """<form name="ask" method="post" action="/TaibahReg/{page};jsessionid={
 رقم الطالب <input type="text" name="StudentNumber"><input type="submit" name="send" value="عرض">
 <input type="submit" name="print" value="طباعة"></form>"""
 #: As it is sent, without its script, this one only shows itself again. Its answer would open in a
-#: new tab.
-_SCRIPT_FORM = """<form name="ask" method="post" target="_blank">
+#: new tab. And it looks like a study plan: the same kind of table, with the same words in it.
+_SCRIPT_FORM = """<table class="forumline" dir="ltr"><tr><td>Registration No</td><td>
+<form name="ask" method="post" target="_blank">
 <input type="hidden" name="token"> رقم الطالب <input type="text" name="StudentNumber">
-<input type="button" name="send" value="عرض" onclick="sendIt()"></form>
+<input type="button" name="send" value="عرض" onclick="sendIt()"></form></td></tr></table>
 <script>function sendIt() {{ var form = document.forms.ask; form.token.value = "{key}";
   form.action = "/TaibahReg/{page}?ex=ex"; form.submit(); }}</script>"""
 _SIGN_IN = """<title>تسجيل الدخول</title><p><a id="signIn" href="staffLogin.do?ex=authLogin">دخول</a></p>"""
@@ -88,6 +89,8 @@ class ImitationPortal:
         #: The next answers to these never come: ``["GET studentSchedualEnquiry.do preEx"]``.
         self.silent: list[str] = []
         self.only_by_script = False
+        #: The form stands under every answer too, for the next number. Not seen on the real one.
+        self.form_stays = False
         self.charset = "windows-1256"
         self.sessions: dict[str, dict[str, Any]] = {}
         self._over = threading.Event()
@@ -176,12 +179,14 @@ class ImitationPortal:
         kind = ENQUIRIES.get(page)
         if kind:
             title = "Student plan" if kind == "plan" else "الجدول الدراسي لطالب"
+            form = (_SCRIPT_FORM if self.only_by_script else _FORM).format(page=page, key=key)
             pressed = sent.get("token") == key and ("send" in sent or self.only_by_script)
             if step == "ex" and pressed and "print" not in sent and "old" not in sent:
                 student = self.students.get(int(sent["StudentNumber"]), {})
                 body = student.get(kind) or _confirmed_empty_timetable_html()
+                body += form if self.form_stays else ""
             else:
-                body = (_SCRIPT_FORM if self.only_by_script else _FORM).format(page=page, key=key)
+                body = form
         charset = f'<meta http-equiv="Content-Type" content="text/html; charset={self.charset}">'
         return _FRAME.format(title=title, charset=charset, staff=STAFF, key=key, body=body)
 

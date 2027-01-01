@@ -139,7 +139,7 @@ def test_looking_shows_what_is_new_and_keeps_nothing(owner: Client) -> None:
             "course": "VX101",
             "name": "Validation Course 101",
             "section": "M7",
-            "times": "Sun 09:00–10:15",
+            "times": "Sun 09:00–10:15 (B1 F1 R101)",
         }
     ]
     new = {(one["part"], one["what"]): (one["before"], one["after"]) for one in found["changes"]}
@@ -148,7 +148,7 @@ def test_looking_shows_what_is_new_and_keeps_nothing(owner: Client) -> None:
     assert new["The student", "Advisor"] == ("", "New Advisor")
     assert new["Courses", "VX101 Validation Course 101"] == (None, "Studying")
     assert new["Courses", "VX102 Validation Course 102"] == (None, "Passed · A · 90")
-    assert new["Timetable of 1448/1", "VX101 M7"] == (None, "Sun 09:00–10:15")
+    assert new["Timetable of 1448/1", "VX101 M7"] == (None, "Sun 09:00–10:15 (B1 F1 R101)")
     assert ("The student", "Status") in new and len(new) == len(found["changes"])
 
 
@@ -161,6 +161,17 @@ def test_saving_keeps_what_was_shown_and_then_nothing_is_new(owner: Client) -> N
     assert StudentTermSection.objects.get().term_section.section == "M7"
     _status, again = _send(owner, student=str(STUDENT), pages=pages)
     assert (again["ok"], again["changes"]) == (True, [])
+    # Another room is new as well.
+    pages["timetable"] = pages["timetable"].replace("R101", "R999")
+    _status, moved = _send(owner, student=str(STUDENT), pages=pages)
+    assert moved["changes"] == [
+        {
+            "part": "Timetable of 1448/1",
+            "what": "VX101 M7",
+            "before": "Sun 09:00–10:15 (B1 F1 R101)",
+            "after": "Sun 09:00–10:15 (B1 F1 R999)",
+        }
+    ]
 
 
 @pytest.mark.parametrize("save", ["true", 1, None])
@@ -222,7 +233,7 @@ def test_a_student_without_a_timetable_is_shown_and_never_saved(owner: Client) -
         (
             STUDENT,
             {**pages_of(STUDENT), "timetable": pages_of(4990102)["timetable"]},
-            "student",
+            "not requested student",
         ),
         (
             STUDENT,
@@ -242,10 +253,18 @@ def test_pages_that_must_not_be_used_are_refused(
 ) -> None:
     before = _everything()
     status, found = _send(owner, student=str(number), pages=pages, save=True)
-    assert (status, found["ok"]) == (400, False)
+    assert (status, found["ok"], found["noted"]) == (400, False, True)
     assert said in found["error"]
     assert _everything() == before
     assert [(one, details["reason"]) for one, details in _notes()] == [("refused", found["error"])]
+
+
+def test_a_list_of_students_that_is_not_in_order_is_said(owner: Client) -> None:
+    Student.objects.create(student_id=4990103, status="ACTIVE", program="CS2", section="")
+    status, found = _send(owner, student=str(STUDENT), pages=pages_of(STUDENT), save=True)
+    assert (status, found["noted"]) == (400, True)
+    assert "missing programme or invalid section" in found["error"]
+    assert [one for one, _details in _notes()] == ["refused"]
 
 
 def test_it_waits_for_no_other_import(owner: Client) -> None:

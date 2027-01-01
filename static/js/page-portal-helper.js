@@ -25,7 +25,7 @@
   const NOTED = 'What happened is noted on this computer, so that it can be looked into.';
   const TROUBLE = {
     number: 'A student number has 7 digits.',
-    closed: 'The portal’s tab is closed, or shows another site. Open the portal again.',
+    closed: 'The portal’s tab is closed, or shows another site. Close it if it is still there, then open the portal again.',
     signed_out: 'The portal wants you to sign in again. Sign in there, then read again.',
     no_student: 'The portal has no student with this number.',
     slow: 'The portal did not answer in time. Try again in a minute.',
@@ -33,6 +33,7 @@
     portal_error: 'The portal showed its own error page. Try again in a minute.',
     helper_gone: 'The helper was changed or removed. Reload this page.',
     server: 'This site did not answer. Is it still running on this computer?',
+    site_out: 'You are signed out of this site. Reload this page and sign in.',
   };
   const PAGES = { plan: 'the study plan', timetable: 'the timetable' };
 
@@ -82,13 +83,23 @@
 
   let timer;
   let left = 0;
+  let turn = 0;
+  let ready = false;
+  let reading = false;
+
+  const allow = () => {
+    q('phRead').disabled = !ready || reading;
+  };
 
   async function look() {
     clearTimeout(timer);
+    turn += 1;
+    const mine = turn;
     const { state, why } = await ask('state');
-    const ready = state === 'ready';
+    if (mine !== turn) return; /* It was asked again meanwhile. */
+    ready = state === 'ready';
     mark(q('phPortal'), ready ? 'ok' : 'act', PORTAL[state] || TROUBLE[why] || PORTAL.other);
-    q('phRead').disabled = !ready;
+    allow();
     /* One main button at a time. */
     q('phOpen').className = ready ? 'btn btn-outline-secondary' : 'btn btn-primary';
     if (state && !ready && state !== 'closed' && left > 0) {
@@ -103,6 +114,11 @@
     look();
   });
 
+  /* Back from the portal's tab, however long it took there. */
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && !q('phOpen').disabled && !reading) look();
+  });
+
   /* ── one student ── */
 
   const said = q('phSaid');
@@ -112,7 +128,8 @@
   function busy(words) {
     clearInterval(clock);
     said.textContent = words;
-    q('phRead').disabled = Boolean(words);
+    reading = Boolean(words);
+    allow();
     if (!words) return;
     const began = Date.now();
     const seconds = document.createElement('span');
@@ -124,8 +141,9 @@
   }
 
   async function send(body) {
+    let response;
     try {
-      const response = await fetch(
+      response = await fetch(
         root.dataset.read,
         _injectCsrf({
           method: 'POST',
@@ -133,10 +151,14 @@
           body: JSON.stringify(body),
         }),
       );
-      return await response.json();
     } catch {
-      return { ok: false, error: TROUBLE.server };
+      return { error: TROUBLE.server };
     }
+    const found = await response.json().catch(() => ({}));
+    /* The page's own answers: what was found, or a refusal that is noted with its reason. */
+    if (found.ok || found.noted) return found;
+    if (response.status === 401) return { error: TROUBLE.site_out };
+    return { error: `This site answered with an error (${response.status}).` };
   }
 
   const line = (table, ...cells) => {
@@ -155,7 +177,11 @@
     });
   };
 
-  function show(found) {
+  /* What is on the screen, as it was sent: "Save" sends the same, and nothing else. */
+  let shown;
+
+  function show(found, sent) {
+    shown = sent;
     const { student, week, changes } = found;
     q('phWho').textContent = `${student.name} · ${student.id} · ${student.program}`;
     q('phFound').textContent = found.complete
@@ -177,14 +203,12 @@
     for (const { part, what, before, after } of changes) {
       line(q('phNew'), { words: what, small: part }, { words: before || '—' }, { words: after || '—' });
     }
-    q('phKeep').hidden = !found.complete || !changes.length;
+    q('phKeep').hidden = !found.complete;
     q('phSave').hidden = false;
     q('phKept').textContent = '';
     q('phResult').hidden = false;
     q('phWho').focus();
   }
-
-  let read;
 
   q('phForm').addEventListener('submit', async event => {
     event.preventDefault();
@@ -205,26 +229,31 @@
       const got = await ask('read', { kind, student });
       report.push(got.report || { kind, trouble: got.why });
       if (!got.ok) {
-        await send({ student, report });
+        const { ok } = await send({ student, report });
         busy('');
-        said.textContent = TROUBLE[got.why] || `The portal showed a page that the helper does not know. ${NOTED}`;
+        const unknown = `The portal showed a page that the helper does not know. ${ok ? NOTED : ''}`;
+        said.textContent = TROUBLE[got.why] || unknown;
         if (got.why === 'closed' || got.why === 'signed_out') look();
         return;
       }
       pages[kind] = got.html;
     }
     busy('Comparing it with the site…');
-    read = { student, pages, report };
-    const found = await send(read);
+    const sent = { student, pages, report };
+    const found = await send(sent);
     busy('');
-    if (found.ok) show(found);
-    else said.textContent = `The site did not take these pages: ${found.error} ${NOTED}`;
+    if (found.ok) show(found, sent);
+    else said.textContent = `The site did not take these pages: ${found.error} ${found.noted ? NOTED : ''}`;
   });
 
   q('phSave').addEventListener('click', async () => {
     q('phSave').hidden = true;
     q('phKept').textContent = 'Saving…';
-    const found = await send({ ...read, save: true });
+    reading = true;
+    allow();
+    const found = await send({ ...shown, save: true });
+    reading = false;
+    allow();
     q('phKept').textContent = found.saved
       ? 'Saved on this computer. The site has what the portal shows.'
       : `Not saved. ${found.error || ''}`;

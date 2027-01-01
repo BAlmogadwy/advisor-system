@@ -90,6 +90,6 @@ def portal_helper_read_view(request: HttpRequest) -> JsonResponse:
             found = portal_helper.read(student_id, str(plan), str(timetable), save=save)
     except ValueError as exc:
         note("refused", reason=str(exc))
-        return JsonResponse({"ok": False, "error": str(exc)}, status=400)
+        return JsonResponse({"ok": False, "noted": True, "error": str(exc)}, status=400)
     note("success", term=found["term"], changes=len(found["changes"]), saved=found["saved"])
     return JsonResponse({"ok": True, **found})

@@ -11,6 +11,7 @@ import os
 import re
 import shutil
 import tempfile
+import time
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -180,6 +181,17 @@ class PortalHelperBrowserTests(StaticLiveServerTestCase):
         page.get_by_label("Student number").fill(str(student))
         page.get_by_role("button", name="Read from the portal").click()
 
+    def _shown(self, page: Any) -> None:
+        """The reading that was asked for last is on the screen: it takes the one before away."""
+        expect(page.locator("#phWho")).to_be_visible(timeout=20_000)
+        expect(page.locator("#phWho")).to_contain_text(NEW_NAME)
+
+    def _until(self, good: Any, seconds: float = 15) -> None:
+        end = time.monotonic() + seconds
+        while not good():
+            self.assertLess(time.monotonic(), end, "it did not happen")
+            self.contexts[-1].pages[0].wait_for_timeout(100)
+
     def _names_of_the_student(self) -> str:
         with live_server_paused(self.server_thread):
             return Student.objects.get(pk=STUDENT).name
@@ -235,7 +247,7 @@ class PortalHelperBrowserTests(StaticLiveServerTestCase):
         page = self._open()
         self._sign_in(page)
         self._read(page)
-        expect(page.locator("#phWho")).to_contain_text(NEW_NAME)
+        self._shown(page)
         reports = self._reports()
         self.assertEqual([one["way"] for one in reports], ["ordinary", "ordinary"])
         self.assertEqual([one["quick"] for one in reports], ["form_again", "form_again"])
@@ -252,6 +264,19 @@ class PortalHelperBrowserTests(StaticLiveServerTestCase):
         self.assertEqual(len(page.context.pages), 2, "the portal's form opened a tab of its own")
         self._what_left_the_portal_is_only_the_student()
 
+    def test_an_answer_with_the_form_beside_it_is_known_by_the_number(self) -> None:
+        self.portal.form_stays = True
+        page = self._open()
+        self._sign_in(page)
+        for self.portal.only_by_script, way in ((False, "quick"), (True, "ordinary")):
+            with self.subTest(way=way):
+                self._read(page)
+                self._shown(page)
+                self.assertEqual([one["way"] for one in self._reports()], [way, way])
+                self._read(page, 4990109)
+                expect(page.locator("#phSaid")).to_contain_text("no student with this number")
+        self._what_left_the_portal_is_only_the_student()
+
     # ── the portal's habits ──
 
     def test_a_session_that_is_stuck_on_the_error_page_is_replaced(self) -> None:
@@ -266,6 +291,21 @@ class PortalHelperBrowserTests(StaticLiveServerTestCase):
             [one["stuck"] for one in self.portal.sessions.values()], [True, True, False]
         )
 
+    def test_a_sign_in_page_that_never_comes_is_opened_again(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            soon = ("SIGN_IN_WITHIN = 12000", "SIGN_IN_WITHIN = 900")
+            page = self._open(_changed(folder, "background.js", soon))
+            self.portal.silent = ["GET staffLogin.do preLogin"] * 2
+            page.get_by_role("button", name="Open the portal").click()
+            expect(page.locator("#phPortal")).to_contain_text("Sign in there")
+            self._until(lambda: any(tab.locator("#signIn").count() for tab in page.context.pages))
+            self.assertEqual(self.portal.silent, [])
+            # The person is on the way through Microsoft: that is left alone, however long it takes.
+            tab = page.context.pages[-1]
+            tab.locator("#signIn").click()
+            page.wait_for_timeout(3000)
+            self.assertEqual(tab.locator("#yes").count(), 1)
+
     def test_an_answer_that_never_comes_is_asked_for_again(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             page = self._open(_changed(folder, "portal.js", *IN_A_HURRY))
@@ -276,7 +316,7 @@ class PortalHelperBrowserTests(StaticLiveServerTestCase):
                 "POST studentSchedualEnquiry.do ex",
             ]
             self._read(page)
-            expect(page.locator("#phWho")).to_contain_text(NEW_NAME, timeout=20_000)
+            self._shown(page)
             self.assertEqual(self.portal.silent, [])
             # And not for ever.
             self.portal.silent = ["GET studentStudyPlanEnquiryEng.do preEx"] * 3
@@ -319,6 +359,77 @@ class PortalHelperBrowserTests(StaticLiveServerTestCase):
         with live_server_paused(self.server_thread):
             self.assertFalse(StudentTermSection.objects.exists())
         self.assertEqual(self.trouble, [])
+
+    def test_a_second_reading_cannot_start_beside_the_first(self) -> None:
+        """Or one student would be on the screen, and another one saved."""
+        page = self._open()
+        self._sign_in(page)
+        page.evaluate("""() => { window.looked = 0; window.addEventListener('message',
+          event => { if (event.data.answer?.state) window.looked += 1; }); }""")
+        held: list[Any] = []
+        page.route("**/ops/portal-helper/read/", lambda route: held.append(route))
+        read = page.get_by_role("button", name="Read from the portal")
+        self._read(page)
+        self._until(lambda: held)
+        # The portal is looked at again in the middle of it, and is ready.
+        page.get_by_role("button", name="Open the portal").click()
+        page.wait_for_function("window.looked > 0")
+        expect(read).to_be_disabled()
+        held.pop().continue_()
+        self._shown(page)
+        expect(read).to_be_enabled()
+        page.get_by_role("button", name="Save on this computer").click()
+        self._until(lambda: held)
+        expect(read).to_be_disabled()
+        held.pop().continue_()
+        expect(page.locator("#phKept")).to_contain_text("Saved on this computer.")
+        expect(read).to_be_enabled()
+
+    def test_another_page_opened_in_the_tab_meanwhile_does_no_harm(self) -> None:
+        page = self._open()
+        tab = self._sign_in(page)
+        self.portal.silent = ["GET studentStudyPlanEnquiryEng.do preEx"]
+        self._read(page)
+        self._until(lambda: not self.portal.silent)
+        tab.reload()
+        self._shown(page)
+        first, second = self._reports()
+        self.assertEqual((first["quick"], first["way"]), ("closed", "ordinary"))
+        self.assertEqual(second["way"], "quick")
+
+    def test_only_what_is_noted_is_called_noted(self) -> None:
+        page = self._open()
+        self._sign_in(page)
+        said = page.locator("#phSaid")
+        answers = [
+            (lambda route: route.abort(), "This site did not answer."),
+            (lambda route: route.fulfill(status=500, body="<h1>Error</h1>"), "an error (500)."),
+            (lambda route: route.fulfill(status=401, body='{"error": "x"}'), "signed out of this"),
+        ]
+        for answer, words in answers:
+            with self.subTest(words=words):
+                page.route("**/ops/portal-helper/read/", answer, times=1)
+                self._read(page)
+                expect(said).to_contain_text(words)
+                expect(said).not_to_contain_text("is noted")
+        self.portal.students[STUDENT]["plan"] = pages_of(4990102)["plan"] + str(STUDENT)
+        self._read(page)
+        expect(said).to_contain_text("is noted on this computer")
+
+    def test_coming_back_to_the_page_looks_at_the_portal_again(self) -> None:
+        page = self._open()
+        tab = self._portal_tab(page)
+        tab.locator("#signIn").wait_for()
+        page.reload()
+        expect(page.locator("#phPortal")).to_contain_text("Sign in there")
+        tab.locator("#signIn").click()
+        tab.locator("#yes").click()
+        self._until(lambda: tab.url.endswith("staffWelcomePage.do"))
+        page.wait_for_timeout(2500)
+        expect(page.locator("#phPortal")).to_contain_text("Sign in there")
+        # What Chrome does when its tab is chosen; here every tab counts as chosen.
+        page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        expect(page.locator("#phPortal")).to_contain_text("You are signed in there.")
 
     def test_a_closed_tab_is_noticed(self) -> None:
         page = self._open()

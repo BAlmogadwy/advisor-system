@@ -67,7 +67,7 @@ def _courses(sid: int) -> dict[str, str]:
 
 
 def _week(sid: int, of: real_sections.Term) -> list[dict[str, str]]:
-    """The sections the registrar has the student in, with their times."""
+    """The sections the registrar has the student in, with their times and rooms."""
     links = (
         real_sections.links_of_term(of.year, of.term)
         .filter(student_id=sid, source="scraper_timetable")
@@ -80,7 +80,9 @@ def _week(sid: int, of: real_sections.Term) -> list[dict[str, str]]:
         days: dict[str, list[str]] = {}
         meetings = link.term_section.meetings.all()
         for one in sorted(meetings, key=lambda one: (DAY_COLS.index(one.day), one.start_time)):
-            days.setdefault(f"{one.start_time}–{one.end_time}", []).append(one.day.capitalize())
+            place = " ".join(dict.fromkeys(filter(None, (one.building, one.floor_wing, one.room))))
+            at = f"{one.start_time}–{one.end_time}" + (f" ({place})" if place else "")
+            days.setdefault(at, []).append(one.day.capitalize())
         week.append(
             {
                 "course": link.term_section.course_key,
@@ -93,7 +95,11 @@ def _week(sid: int, of: real_sections.Term) -> list[dict[str, str]]:
 
 
 def _on_file(sid: int, of: real_sections.Term) -> dict[tuple[str, str], str]:
-    """Everything a scrape of one student may change, in words."""
+    """What a scrape of one student changes, in words.
+
+    Two small things are left out: the term of the plan that a course stands in, and a section that
+    was closed and is open again. They are saved with the rest.
+    """
     week = {
         f"{one['course']} {one['section']}": one["times"] or "no time yet" for one in _week(sid, of)
     }
@@ -107,7 +113,11 @@ def read(student_id: str, plan: str, timetable: str, *, save: bool) -> dict[str,
     Raises ``ValueError`` with the reason where the pages must not be used. A student without a
     timetable is shown and never saved: the page does not say of which term it is empty.
     """
-    row = next((one for one in load_database_students() if one["student_id"] == student_id), None)
+    try:
+        students = load_database_students()
+    except RuntimeError as exc:  # its way to say that the list itself is not in order
+        raise ValueError(str(exc)) from exc
+    row = next((one for one in students if one["student_id"] == student_id), None)
     if row is None:
         raise ValueError("This number is not among the students the site reads from the portal.")
     sid = int(student_id)
