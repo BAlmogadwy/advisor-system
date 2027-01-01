@@ -1823,22 +1823,8 @@ html[data-sidebar-collapsed~="admin"]       .nav-grp[data-group="admin"]       >
 }
 /* What waits for the staff while the menu is closed: a dot on the button's corner, as on the icon rail.
    The button's name says how many. */
-.sidebar-toggle > .nav-badge {
-  position:    absolute;
-  top:         5px;
-  inset-inline-end: 7px;
-  width:       8px;
-  min-width:   0;
-  height:      8px;
-  margin:      0;
-  padding:     0;
-  background:  var(--dot-warning);
-  color:       transparent;
-  overflow:    hidden;
-  text-indent: 100%;
-  white-space: nowrap;
-}
-.sidebar-toggle[aria-expanded="true"] > .nav-badge { display: none; }
+.sidebar-toggle-dot { position: absolute; top: 5px; inset-inline-end: 7px; width: 8px; height: 8px; border-radius: 50%; background: var(--dot-warning); }
+.sidebar-toggle[aria-expanded="true"] > .sidebar-toggle-dot { display: none; }
 
 .sidebar-backdrop {
   display:    none;
@@ -3007,7 +2993,13 @@ html body .ux-dialog-head .btn.btn-icon.btn-neutral:not(:hover) { border-color: 
 }
 .ux-info-words[hidden] { display: none; }
 .ux-info-words:lang(ar) { font-size: var(--text-sm); line-height: 1.7; }
-@media (max-width: 768px), (pointer: coarse) { .ux-info { inline-size: 44px; block-size: 44px; } .ux-info-words { font-size: var(--text-sm); } }
+@media (max-width: 768px), (pointer: coarse) {
+  /* As large as a finger, and the sign in its middle stands as near to its word as on a computer. */
+  .ux-info { inline-size: 44px; block-size: 44px; }
+  .side-h > .ux-info { margin-inline-start: -14px; }
+  :is(.fig-line, .facts) dt > .ux-info { margin-inline-start: -8px; }
+  .ux-info-words { font-size: var(--text-sm); }
+}
 @media print { .ux-info, .ux-info-words { display: none; } }
 
 /* ── Job card: a long-running job, floating at the window's end edge ─
@@ -4136,7 +4128,7 @@ kbd {
 
 /* ── High contrast mode support ────────────────────────────── */
 @media (forced-colors: active) {
-  .ph-chip, .pill, .nav-badge { border: 1px solid currentColor; }
+  .ph-chip, .pill, .nav-badge, .sidebar-toggle-dot { border: 1px solid currentColor; }
   /* Its fill becomes Canvas here: a border keeps it a visible box. */
   .skip-link { border: 2px solid currentColor; }
   .sidebar { border-inline-end: 1px solid currentColor; }

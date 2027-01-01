@@ -526,8 +526,8 @@
   const backdrop  = document.getElementById('sidebarBackdrop');
   if (!sidebar || !backdrop) return;
 
-  /* The closed menu hides every number inside it. Its button shows what waits
-     for the staff in all its sections together, and says it as their headings do. */
+  /* The closed menu hides every number inside it. Its button has a dot while something waits
+     for the staff in any of its sections, and its name says how many, as their headings do. */
   const waits = [...sidebar.querySelectorAll('.nav-lbl-wait > .nav-badge')]
     .reduce((sum, number) => sum + Number(number.textContent), 0);
   const openLabel = '{% if LANGUAGE_CODE == "ar" %}فتح قائمة التنقل{% else %}Open navigation{% endif %}'
@@ -543,9 +543,9 @@
     <span></span><span></span><span></span>
   </span>`;
   if (waits) {
-    const number = sidebar.querySelector('.nav-lbl-wait > .nav-badge').cloneNode(true);
-    number.textContent = waits;
-    toggle.append(number);
+    const dot = document.createElement('span');
+    dot.className = 'sidebar-toggle-dot';
+    toggle.append(dot);
   }
   /* On a student's phone the menu is opened from the bar at the foot, which stays in
      reach beside it: the menu is then a page among the five, not a window over them. */
