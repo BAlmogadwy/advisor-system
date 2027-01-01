@@ -1,270 +1,231 @@
 {% extends "core/base.html" %}
-{% load i18n static %}{% get_current_language as LANGUAGE_CODE %}
+{% load i18n static icons %}{% get_current_language as LANGUAGE_CODE %}
 
 {% block title %}{% if LANGUAGE_CODE == 'ar' %}خطة الفصل القادم{% else %}Plan next term{% endif %}{% endblock %}
 
-{% block extra_css %}{# All planner board styles live in static/css/global.css (PLANNER BOARD section, prefix plb-), but the week's. #}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-planner-board.css' %}?v=1">
 {% include "core/partials/week_files.html" %}{% endblock %}
 
-
 {% block content_width %}wide{% endblock %}
+{% block content_fill %} data-fill="viewport"{% endblock %}
 
-{% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}خطة الفصل القادم{% else %}Plan next term{% endif %}{% endblock %}
-
+{# The bar: which student, then who that is, and at its end the term, the rules and Build. #}
+{% block page_back %}<form id="plbLoad" class="plb-load" aria-label="{% if LANGUAGE_CODE == 'ar' %}تحميل طالب{% else %}Load a student{% endif %}" novalidate>
+        <div class="fb-search plb-id">
+          <label for="plbStudentId">{% if LANGUAGE_CODE == 'ar' %}الرقم{% else %}ID{% endif %}</label>
+          <input id="plbStudentId" type="text" inputmode="numeric" enterkeyhint="go" autocomplete="off" dir="ltr">
+          <button type="submit" id="plbFetch" class="plb-enter" aria-label="{% if LANGUAGE_CODE == 'ar' %}Enter، تحميل الطالب{% else %}Enter, load the student{% endif %}"><bdi dir="ltr">Enter</bdi></button>
+        </div>
+      </form>{% endblock %}
+{% block page_heading %}<span id="plbWho">{% if LANGUAGE_CODE == 'ar' %}خطة الفصل القادم{% else %}Plan next term{% endif %}</span>{% endblock %}
 {% block page_chips %}
-            <span class="plb-kicker" id="plbKicker">{% if LANGUAGE_CODE == 'ar' %}المخطِّط · الفصل {{ default_term }}، <bdi dir="ltr">{{ default_year }}</bdi>{% else %}Planner · Term {{ default_term }}, <bdi dir="ltr">{{ default_year }}</bdi>{% endif %}</span>
-            <span class="plb-ctx" id="plbContext" hidden></span>
+          <span class="ph-chip" id="plbProgram" hidden></span>
+          <span class="ph-chip" id="plbGpa" hidden></span>
+          <span class="visually-hidden" id="plbContext" hidden></span>
 {% endblock %}
 
-{% block page_header_right %}{# The load form (#plbLoad) starts in the start panel below and moves here once a student is loaded (page-planner-board.js, moveLoadForm). #}{% endblock %}
+{% block page_header_right %}
+      <div class="plb-termwrap">
+        <button type="button" class="btn btn-neutral" id="plbTermBtn" aria-expanded="false" aria-controls="plbTermPop">{% if request.GET.year or request.GET.academic_year or request.GET.term %}{# The link names a term of its own: the script reads it. #}{% else %}<span>{% if LANGUAGE_CODE == 'ar' %}الفصل {{ default_term }}، {% else %}Term {{ default_term }}, {% endif %}<bdi dir="ltr">{{ default_year }}</bdi></span>{% icon "chevron-down" 14 %}{% endif %}</button>
+        <div class="fb-panel plb-termpop" id="plbTermPop" role="group" aria-label="{% if LANGUAGE_CODE == 'ar' %}الفصل الدراسي{% else %}Term{% endif %}" hidden>
+          <label>{% if LANGUAGE_CODE == 'ar' %}السنة{% else %}Year{% endif %}<input id="plbYear" class="form-control" form="plbLoad" type="text" inputmode="numeric" maxlength="4" autocomplete="off" dir="ltr" value="{{ default_year }}"></label>
+          <label>{% if LANGUAGE_CODE == 'ar' %}الفصل{% else %}Semester{% endif %}<select id="plbTerm" class="form-select" form="plbLoad"><option value="1">1</option><option value="2">2</option><option value="3">3</option></select></label>
+          <div class="fb-panel-foot"><button type="submit" form="plbLoad" class="btn btn-sm btn-neutral">{% if LANGUAGE_CODE == 'ar' %}تحميل{% else %}Load{% endif %}</button></div>
+        </div>
+      </div>
+      <details class="fb-more plb-rules" id="plbRulesBox">
+        <summary class="btn btn-neutral">{% icon "sliders" 16 %}{% if LANGUAGE_CODE == 'ar' %}القواعد{% else %}Rules{% endif %}<span class="n" id="plbRulesCount"></span></summary>
+        <section class="fb-panel" id="plbZoneRules" aria-label="{% if LANGUAGE_CODE == 'ar' %}قواعد هذا البناء{% else %}Rules for this build{% endif %}">
+          <div class="plb-rule">
+            <span id="plbRegLabel">{% if LANGUAGE_CODE == 'ar' %}المقررات المسجّلة{% else %}Registered courses{% endif %}</span>
+            <div class="ux-seg" role="radiogroup" aria-labelledby="plbRegLabel">
+              <label class="ux-seg-item"><input type="radio" name="plbRegIn" id="plbRegKeep" value="keep">{% if LANGUAGE_CODE == 'ar' %}إبقاء{% else %}Keep{% endif %}</label>
+              <label class="ux-seg-item"><input type="radio" name="plbRegIn" id="plbRegIgnore" value="ignore">{% if LANGUAGE_CODE == 'ar' %}تجاهل{% else %}Ignore{% endif %}</label>
+            </div>
+          </div>
+          <div class="plb-rule">
+            <span id="plbEligLabel">{% if LANGUAGE_CODE == 'ar' %}المتطلبات السابقة{% else %}Prerequisites{% endif %}</span>
+            <div class="ux-seg" role="radiogroup" aria-labelledby="plbEligLabel">
+              <label class="ux-seg-item"><input type="radio" name="plbEligIn" id="plbEligStrict" value="strict">{% if LANGUAGE_CODE == 'ar' %}صارمة{% else %}Strict{% endif %}</label>
+              <label class="ux-seg-item"><input type="radio" name="plbEligIn" id="plbEligRelaxed" value="relaxed">{% if LANGUAGE_CODE == 'ar' %}مرنة{% else %}Relaxed{% endif %}</label>
+            </div>
+          </div>
+          <div class="plb-rule">
+            <label for="plbMaxIn">{% if LANGUAGE_CODE == 'ar' %}أقصى عدد للساعات{% else %}Most hours{% endif %}</label>
+            <input id="plbMaxIn" class="form-control" type="text" inputmode="numeric" autocomplete="off" dir="ltr" aria-describedby="plbMaxInErr">
+            <p class="plb-err" id="plbMaxInErr" role="alert" hidden></p>
+          </div>
+          <div class="plb-rule">
+            <span id="plbProgLabel">{% if LANGUAGE_CODE == 'ar' %}الشُعب من{% else %}Sections from{% endif %}</span>
+            <div class="ux-seg plb-seg-long" role="radiogroup" aria-labelledby="plbProgLabel">
+              <label class="ux-seg-item"><input type="radio" name="plbProgIn" id="plbProgOnly" value="only">{% if LANGUAGE_CODE == 'ar' %}هذا البرنامج{% else %}This program{% endif %}</label>
+              <label class="ux-seg-item"><input type="radio" name="plbProgIn" id="plbProgAny" value="any">{% if LANGUAGE_CODE == 'ar' %}أي برنامج (للمقارنة فقط){% else %}Any program (compare only){% endif %}</label>
+            </div>
+          </div>
+          <label class="tick"><input id="plbFullIn" type="checkbox">{% if LANGUAGE_CODE == 'ar' %}استخدام الشُعب الممتلئة{% else %}Use full sections{% endif %}</label>
+          <label class="tick"><input id="plbSwapIn" type="checkbox">{% if LANGUAGE_CODE == 'ar' %}اقتراح تبديلات للمقررات التي لا يتسع لها الجدول{% else %}Suggest swaps for courses that do not fit{% endif %}</label>
+          <div class="plb-ask" id="plbEligConfirm" role="group" aria-labelledby="plbEligConfirmText" hidden>
+            <p id="plbEligConfirmText">{% if LANGUAGE_CODE == 'ar' %}تغيير قاعدة المتطلبات السابقة يعيد تحميل المقررات المقترحة ويزيل من الخطة المقررات التي أضفتها.{% else %}Changing the prerequisite rule reloads the recommended courses and clears the courses you added to the plan.{% endif %}</p>
+            <button type="button" class="btn btn-sm btn-neutral" id="plbEligGo">{% if LANGUAGE_CODE == 'ar' %}غيّر وامسح{% else %}Change and clear{% endif %}</button>
+            <button type="button" class="btn btn-sm btn-ghost" id="plbEligKeep">{% if LANGUAGE_CODE == 'ar' %}إبقاء الحالي{% else %}Keep current{% endif %}</button>
+          </div>
+          <div class="fb-panel-foot">
+            <span class="quiet" id="plbRulesUsual">{% if LANGUAGE_CODE == 'ar' %}القواعد المعتادة{% else %}The usual rules{% endif %}</span>
+            <span id="plbRulesChanged" hidden></span>
+            <button type="button" class="btn btn-sm btn-ghost" id="plbRulesReset">{% if LANGUAGE_CODE == 'ar' %}استعادة{% else %}Reset{% endif %}</button>
+          </div>
+        </section>
+      </details>
+      <button type="button" class="btn btn-primary" id="plbBuild" disabled>{% if LANGUAGE_CODE == 'ar' %}ابنِ الخيارات{% else %}Build options{% endif %}</button>
+{% endblock %}
 
 {% block page_intro %}{% endblock %}
 
 {% block content %}
-      <div class="plb" id="plbRoot" data-default-term="{{ default_term }}" data-running="{{ running_term }}" data-loaded="false">
+      <div class="plb app-fill" id="plbRoot" data-default-term="{{ default_term }}" data-running="{{ running_term }}" data-loaded="false">
 
-        <p class="plb-status" id="plbStatus" role="status" aria-live="polite"></p>
+        {# What a request came to. A refusal or a warning is a line of the page; the rest is for a screen reader. #}
+        <p class="page-note plb-said" id="plbStatus" role="status" aria-live="polite"></p>
 
-        <!-- ═══ Before a student is loaded the page is one task: who, which term, Fetch. The band, the
-             zones and the apply bar wait until a student loads (the stylesheet, [data-loaded="false"]).
-             The load form is the page's only one: once a student loads it moves to the page header
-             and this panel goes (page-planner-board.js, moveLoadForm). ═══ -->
-        <section class="plb-start" id="plbStart" aria-labelledby="plbStartTitle">
-          <h2 class="plb-start-t" id="plbStartTitle">{% if LANGUAGE_CODE == 'ar' %}تحميل طالب{% else %}Load a student{% endif %}</h2>
-          <p class="plb-start-p">{% if LANGUAGE_CODE == 'ar' %}أدخل رقم الطالب الجامعي ثم اضغط جلب. تُحمَّل معه مقرراته المسجّلة.{% else %}Type the student's university ID and press Fetch. Their registered courses come with them.{% endif %}</p>
-          <form class="plb-load" id="plbLoad" role="group" aria-label="{% if LANGUAGE_CODE == 'ar' %}تحميل طالب{% else %}Load a student{% endif %}" novalidate>
-            <label class="plb-cap"><span>{% if LANGUAGE_CODE == 'ar' %}رقم الطالب{% else %}Student ID{% endif %}</span><input id="plbStudentId" class="plb-w-id" type="text" inputmode="numeric" autocomplete="off" dir="ltr"></label>
-            <div class="plb-termwrap">
-              <span class="plb-start-l" aria-hidden="true">{% if LANGUAGE_CODE == 'ar' %}الفصل{% else %}Term{% endif %}</span>
-              <button type="button" class="btn btn-neutral plb-termbtn" id="plbTermBtn" aria-expanded="false" aria-controls="plbTermPop"></button>
-              <div class="plb-termpop" id="plbTermPop" role="group" aria-label="{% if LANGUAGE_CODE == 'ar' %}الفصل الدراسي{% else %}Term{% endif %}" hidden>
-                <label class="plb-cap"><span>{% if LANGUAGE_CODE == 'ar' %}سنة{% else %}Year{% endif %}</span><input id="plbYear" class="plb-w-year" type="text" inputmode="numeric" maxlength="4" autocomplete="off" dir="ltr" value="{{ default_year }}"></label>
-                <label class="plb-cap"><span>{% if LANGUAGE_CODE == 'ar' %}فصل{% else %}Semester{% endif %}</span><select id="plbTerm"><option value="1">1</option><option value="2">2</option><option value="3">3</option></select></label>
-              </div>
-            </div>
-            <button type="submit" id="plbFetch" class="btn btn-primary">{% if LANGUAGE_CODE == 'ar' %}جلب{% else %}Fetch{% endif %}</button>
-          </form>
-          <p class="plb-start-safe">{% if LANGUAGE_CODE == 'ar' %}لا يُحفظ شيء ولا يُحجز أي مقعد حتى تضغط تطبيق.{% else %}Nothing is saved and no seat is held until you apply.{% endif %}</p>
-        </section>
-        <ol class="plb-steps" id="plbSteps" aria-label="{% if LANGUAGE_CODE == 'ar' %}الخطوات التالية{% else %}What happens next{% endif %}">
-          <li class="plb-step"><p class="plb-step-h"><span class="plb-zn" aria-hidden="true">01</span> {% if LANGUAGE_CODE == 'ar' %}القواعد{% else %}Rules{% endif %}</p><p class="plb-step-p">{% if LANGUAGE_CODE == 'ar' %}أبقِ المقررات المسجّلة أو تجاهلها، واختر قاعدة المتطلبات السابقة وأقصى عدد للساعات.{% else %}Keep or ignore what is registered, choose the prerequisite rule and the most credits.{% endif %}</p></li>
-          <li class="plb-step"><p class="plb-step-h"><span class="plb-zn" aria-hidden="true">02</span> {% if LANGUAGE_CODE == 'ar' %}المقررات{% else %}Courses{% endif %}</p><p class="plb-step-p">{% if LANGUAGE_CODE == 'ar' %}انقل المقررات من القائمة إلى خطتك، المقرر كاملًا أو شُعبًا مختارة منه.{% else %}Move courses from the list into Your plan, the whole course or chosen sections.{% endif %}</p></li>
-          <li class="plb-step"><p class="plb-step-h"><span class="plb-zn" aria-hidden="true">03</span> {% if LANGUAGE_CODE == 'ar' %}الخيارات{% else %}Options{% endif %}</p><p class="plb-step-p">{% if LANGUAGE_CODE == 'ar' %}ابنِ الخيارات، وقارن بين الأسابيع وفصل التخرّج، ثم راجع وطبّق.{% else %}Build options, compare the weeks and the graduation term, then review and apply.{% endif %}</p></li>
-        </ol>
+        {# What to do first. The script shows it, unless the link names the student it then loads. #}
+        <div class="empty-state" id="plbStart">
+          <p class="empty-title" id="plbAsk" hidden>{% if LANGUAGE_CODE == 'ar' %}أدخل رقم الطالب{% else %}Enter a student ID{% endif %}</p>
+          <noscript><p class="empty-title">{% if LANGUAGE_CODE == 'ar' %}تحتاج هذه الصفحة إلى تفعيل JavaScript.{% else %}This page needs JavaScript.{% endif %}</p></noscript>
+        </div>
 
-        <!-- ═══ Student band: who, how far, what is registered, when it ends ═══ -->
-        <section class="plb-sband" aria-label="{% if LANGUAGE_CODE == 'ar' %}الطالب{% else %}Student{% endif %}">
-          <div id="plbStudent" class="plb-sgrid">
-            <p class="plb-empty"><strong>{% if LANGUAGE_CODE == 'ar' %}لم يتم تحميل بيانات طالب{% else %}No student loaded{% endif %}</strong><br>{% if LANGUAGE_CODE == 'ar' %}أدخل رقم الطالب أعلاه واضغط جلب.{% else %}Enter a student ID above and press Fetch.{% endif %}</p>
-          </div>
-        </section>
+        <div class="plb-cols">
+          {# ═══ The plan, and the courses that can be added to it ═══ #}
+          <section class="plb-left" id="plbZoneCourses" aria-label="{% if LANGUAGE_CODE == 'ar' %}المقررات{% else %}Courses{% endif %}">
+            <div class="plb-ptabs ux-tabs" id="plbPickTabs" role="tablist" aria-label="{% if LANGUAGE_CODE == 'ar' %}عرض المقررات{% else %}Courses view{% endif %}">
+              <button type="button" class="ux-tab active" id="plbPickTabAvail" role="tab" aria-selected="true" aria-controls="plbAvail"></button>
+              <button type="button" class="ux-tab" id="plbPickTabPlan" role="tab" aria-selected="false" aria-controls="plbPlan" tabindex="-1"></button>
+            </div>
+            <div class="plb-pick" id="plbPick">
+              <section class="plb-pane plb-pane--plan" id="plbPlan" aria-labelledby="plbPlanCount">
+                <div class="plb-ph">
+                  <h2 class="plb-h" id="plbPlanCount"></h2>
+                  <button type="button" class="btn btn-sm btn-ghost" id="plbXRem" data-xfer="rem" hidden>{% if LANGUAGE_CODE == 'ar' %}إزالة المحدد{% else %}Remove selected{% endif %}</button>
+                  <button type="button" class="btn btn-sm btn-ghost plb-all" id="plbXRemAll" data-xfer="remall" hidden>{% if LANGUAGE_CODE == 'ar' %}إزالة الكل{% else %}Remove all{% endif %}</button>
+                  <span class="plb-pload" id="plbPlanLoad"></span>
+                </div>
+                <div class="plb-meter" id="plbMeter" hidden><i></i><i></i></div>
+                <p class="plb-mline" id="plbMeterLine"></p>
+                {% comment %}While the registered courses are rows of the plan (Ignore): a notice and the way back.
+                   The words are a live region of their own, always in the page (empty in Keep).{% endcomment %}
+                <div class="plb-convbar" id="plbConvBar" data-on="false">
+                  <p id="plbConvText" role="status" aria-live="polite"></p>
+                  <button type="button" class="btn btn-sm btn-link" id="plbBackKeep" hidden></button>
+                  <div class="plb-ask" id="plbConvAsk" role="group" aria-labelledby="plbConvAskText" hidden>
+                    <p id="plbConvAskText"></p>
+                    <button type="button" class="btn btn-sm btn-neutral" id="plbConvGo"></button>
+                    <button type="button" class="btn btn-sm btn-ghost" id="plbConvKeep"></button>
+                  </div>
+                </div>
+                <div class="plb-plist" id="plbPlanList"></div>
+                <div class="plb-pop" id="plbPop" role="dialog" aria-modal="false" aria-labelledby="plbDetailTitle" hidden></div>
+              </section>
+              <section class="plb-pane" id="plbAvail" aria-labelledby="plbAvailCount">
+                <div class="plb-ph">
+                  <h2 class="plb-h" id="plbAvailCount"></h2>
+                  <label class="fb-search fb-sm plb-source"><span class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}المقررات من{% else %}Courses from{% endif %}</span><select id="plbSource" disabled></select></label>
+                  <label class="fb-search fb-sm plb-find">{% icon "search" 14 %}<span class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}بحث في المقررات المتاحة{% else %}Search the available courses{% endif %}</span><input id="plbFind" type="search" autocomplete="off" spellcheck="false" placeholder="{% if LANGUAGE_CODE == 'ar' %}المقرر{% else %}Course{% endif %}" disabled></label>
+                </div>
+                <div class="plb-plist" id="plbAvailList"></div>
+                <div class="plb-addfoot">
+                  <span id="plbAvailTicked"></span>
+                  <button type="button" class="btn btn-ghost" id="plbXAddAll" data-xfer="addall" disabled>{% if LANGUAGE_CODE == 'ar' %}إضافة الكل{% else %}Add all{% endif %}</button>
+                  <button type="button" class="btn btn-neutral" id="plbXAdd" data-xfer="add" disabled>{% icon "plus" 16 %}{% if LANGUAGE_CODE == 'ar' %}إضافة إلى الخطة{% else %}Add to plan{% endif %}</button>
+                </div>
+              </section>
+            </div>
+            <p class="plb-phsum" id="plbPhoneSum"></p>
+          </section>
 
-        <!-- ═══ Current timetable: the registered week, closed until asked for ═══ -->
-        <details class="plb-curtt" id="plbCurTT" hidden>
-          <summary>
-            <svg class="plb-curtt-ch" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
-            <span class="plb-curtt-t">{% if LANGUAGE_CODE == 'ar' %}الجدول الحالي{% else %}Current timetable{% endif %}</span>
-            <span class="plb-curtt-d" id="plbCurTTDigest"></span>
-            <span class="plb-curtt-s"><span class="plb-curtt-show">{% if LANGUAGE_CODE == 'ar' %}عرض{% else %}Show{% endif %}</span><span class="plb-curtt-hide">{% if LANGUAGE_CODE == 'ar' %}إخفاء{% else %}Hide{% endif %}</span></span>
-          </summary>
-          <div class="plb-curtt-body" id="plbCurTTWeek"></div>
-        </details>
-
-        <!-- ═══ Zone 01: rules ═══ -->
-        <section class="plb-zone" id="plbZoneRules" aria-labelledby="plbRulesTitle">
-          <div class="plb-zh">
-            <h2 id="plbRulesTitle"><span class="plb-zn">01</span> {% if LANGUAGE_CODE == 'ar' %}القواعد{% else %}Rules{% endif %}</h2>
-            <p class="plb-usual" id="plbRulesUsual">{% if LANGUAGE_CODE == 'ar' %}القواعد المعتادة{% else %}The usual rules{% endif %}</p>
-            <p class="plb-changed" id="plbRulesChanged" hidden></p>
-            <button type="button" class="plb-lk plb-zh-act" id="plbRulesReset">{% if LANGUAGE_CODE == 'ar' %}استعادة{% else %}Reset{% endif %}</button>
-          </div>
-          <div class="plb-rules" role="group" aria-label="{% if LANGUAGE_CODE == 'ar' %}قواعد هذا البناء{% else %}Rules for this build{% endif %}">
-            <div class="plb-rc-row">
-              <span class="plb-rc-l" id="plbRegLabel">{% if LANGUAGE_CODE == 'ar' %}المقررات المسجّلة{% else %}Registered courses{% endif %}</span>
-              <div class="plb-seg" role="radiogroup" aria-labelledby="plbRegLabel">
-                <label class="plb-seg-o"><input type="radio" name="plbRegIn" id="plbRegKeep" value="keep"><span>{% if LANGUAGE_CODE == 'ar' %}إبقاء{% else %}Keep{% endif %}</span></label>
-                <label class="plb-seg-o"><input type="radio" name="plbRegIn" id="plbRegIgnore" value="ignore"><span>{% if LANGUAGE_CODE == 'ar' %}تجاهل{% else %}Ignore{% endif %}</span></label>
+          {# ═══ The timetables: the registered one and the options, a tab each ═══ #}
+          <section class="plb-mid" id="plbZoneOptions" aria-label="{% if LANGUAGE_CODE == 'ar' %}الجداول{% else %}Timetables{% endif %}">
+            <div class="tab-line tabs-inline plb-strip" id="plbStrip">
+              <div class="ux-tabs" id="plbTabs" role="tablist" aria-label="{% if LANGUAGE_CODE == 'ar' %}الجدول المعروض{% else %}Timetable to show{% endif %}">
+                <button type="button" class="ux-tab plb-tab active" id="plbTabRegistered" role="tab" aria-selected="true" aria-controls="plbWeekPanel">
+                  <span class="plb-tab-n" id="plbTabName">{% if LANGUAGE_CODE == 'ar' %}المسجّل{% else %}Registered{% endif %}</span>
+                  <span class="visually-hidden" id="plbTabCredits"></span>
+                  <span class="visually-hidden" id="plbTabFacts1">—</span>
+                  <span class="visually-hidden" id="plbTabFacts2"></span>
+                </button>
+              </div>
+              <div class="tab-line-end">
+                {% comment %}Build places the courses of the plan: with none there it stays off, and this says why (the button's description while it is off).{% endcomment %}
+                <p class="plb-why-off" id="plbBuildWhy" role="status"></p>
+                <button type="button" class="ux-info" id="plbKeyBtn" aria-label="{% if LANGUAGE_CODE == 'ar' %}دلالة العلامات{% else %}What the signs mean{% endif %}" aria-describedby="plbLegend" hidden>{% icon "info" 16 %}</button><span class="wk-lg" id="plbLegend" hidden></span>
               </div>
             </div>
-            <div class="plb-rc-row">
-              <span class="plb-rc-l" id="plbEligLabel">{% if LANGUAGE_CODE == 'ar' %}المتطلبات السابقة{% else %}Prerequisites{% endif %}</span>
-              <div class="plb-seg" role="radiogroup" aria-labelledby="plbEligLabel">
-                <label class="plb-seg-o"><input type="radio" name="plbEligIn" id="plbEligStrict" value="strict"><span>{% if LANGUAGE_CODE == 'ar' %}صارمة{% else %}Strict{% endif %}</span></label>
-                <label class="plb-seg-o"><input type="radio" name="plbEligIn" id="plbEligRelaxed" value="relaxed"><span>{% if LANGUAGE_CODE == 'ar' %}مرنة{% else %}Relaxed{% endif %}</span></label>
-              </div>
-            </div>
-            <div class="plb-rc-row plb-rc-row--max">
-              <label class="plb-rc-l" for="plbMaxIn">{% if LANGUAGE_CODE == 'ar' %}أقصى عدد للساعات{% else %}Most credits{% endif %}</label>
-              <input id="plbMaxIn" class="plb-rc-in" type="text" inputmode="numeric" autocomplete="off" dir="ltr" aria-describedby="plbMaxInErr">
-              <p class="plb-err" id="plbMaxInErr" role="alert" hidden></p>
-            </div>
-            <div class="plb-rc-row">
-              <span class="plb-rc-l" id="plbProgLabel">{% if LANGUAGE_CODE == 'ar' %}الشُعب من{% else %}Sections from{% endif %}</span>
-              <div class="plb-seg" role="radiogroup" aria-labelledby="plbProgLabel">
-                <label class="plb-seg-o"><input type="radio" name="plbProgIn" id="plbProgOnly" value="only"><span>{% if LANGUAGE_CODE == 'ar' %}هذا البرنامج{% else %}This programme{% endif %}</span></label>
-                <label class="plb-seg-o"><input type="radio" name="plbProgIn" id="plbProgAny" value="any"><span>{% if LANGUAGE_CODE == 'ar' %}أي برنامج (للمقارنة فقط){% else %}Any programme (compare only){% endif %}</span></label>
-              </div>
-            </div>
-            <div class="plb-rc-row plb-rc-row--checks">
-              <label class="plb-check"><input id="plbFullIn" type="checkbox"><span>{% if LANGUAGE_CODE == 'ar' %}استخدام الشُعب الممتلئة{% else %}Use full sections{% endif %}</span></label>
-              <label class="plb-check"><input id="plbSwapIn" type="checkbox"><span>{% if LANGUAGE_CODE == 'ar' %}اقتراح تبديلات للمقررات التي لا يتسع لها الجدول{% else %}Suggest swaps for courses that do not fit{% endif %}</span></label>
-            </div>
-          </div>
-          <div class="plb-confirm" id="plbEligConfirm" role="group" aria-labelledby="plbEligConfirmText" hidden>
-            <p class="plb-confirm-t" id="plbEligConfirmText">{% if LANGUAGE_CODE == 'ar' %}تغيير قاعدة المتطلبات السابقة يعيد تحميل المقررات المقترحة ويُزيل من خطتك المقررات التي أضفتها.{% else %}Changing the prerequisite rule reloads the recommended courses and clears the courses you added to Your plan.{% endif %}</p>
-            <button type="button" class="btn btn-sm btn-neutral" id="plbEligGo">{% if LANGUAGE_CODE == 'ar' %}غيّر وامسح{% else %}Change and clear{% endif %}</button>
-            <button type="button" class="plb-lk" id="plbEligKeep">{% if LANGUAGE_CODE == 'ar' %}إبقاء الحالي{% else %}Keep current{% endif %}</button>
-          </div>
-        </section>
-
-        <!-- ═══ Zone 02: courses ═══ -->
-        <section class="plb-zone" id="plbZoneCourses" aria-labelledby="plbCoursesTitle">
-          <div class="plb-zh">
-            <h2 id="plbCoursesTitle"><span class="plb-zn">02</span> {% if LANGUAGE_CODE == 'ar' %}المقررات{% else %}Courses{% endif %}</h2>
-          </div>
-          <div class="plb-srcrow">
-            <div class="plb-srcf">
-              <label class="plb-mic" for="plbSource">{% if LANGUAGE_CODE == 'ar' %}المقررات من{% else %}Courses from{% endif %}</label>
-              <select id="plbSource" class="plb-select" disabled></select>
-            </div>
-            <label class="plb-cap plb-find"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg><input id="plbFind" type="text" autocomplete="off" placeholder="{% if LANGUAGE_CODE == 'ar' %}رمز المقرر أو اسمه{% else %}Course code or name{% endif %}" aria-label="{% if LANGUAGE_CODE == 'ar' %}بحث في المقررات المتاحة{% else %}Search the available courses{% endif %}" disabled></label>
-          </div>
-          <div class="plb-ptabs" id="plbPickTabs" role="tablist" aria-label="{% if LANGUAGE_CODE == 'ar' %}عرض المقررات{% else %}Courses view{% endif %}">
-            <button type="button" class="plb-ptab" id="plbPickTabAvail" role="tab" aria-selected="true" aria-controls="plbAvail"></button>
-            <button type="button" class="plb-ptab" id="plbPickTabPlan" role="tab" aria-selected="false" aria-controls="plbPlan" tabindex="-1"></button>
-          </div>
-          {% comment %}While the registered courses are rows of the plan (Ignore): a notice and the way back.
-             The words are a live region of their own, always in the page (empty in Keep).{% endcomment %}
-          <div class="plb-convbar" id="plbConvBar" data-on="false">
-            <p class="plb-convbar-t" id="plbConvText" role="status" aria-live="polite"></p>
-            <button type="button" class="plb-lk" id="plbBackKeep" hidden></button>
-            <div class="plb-confirm plb-convbar-ask" id="plbConvAsk" role="group" aria-labelledby="plbConvAskText" hidden>
-              <p class="plb-confirm-t" id="plbConvAskText"></p>
-              <button type="button" class="btn btn-sm btn-neutral" id="plbConvGo"></button>
-              <button type="button" class="plb-lk" id="plbConvKeep"></button>
-            </div>
-          </div>
-          <div class="plb-pick" id="plbPick">
-            <section class="plb-pane" id="plbAvail" aria-label="{% if LANGUAGE_CODE == 'ar' %}المقررات المتاحة{% else %}Available courses{% endif %}">
-              <div class="plb-ph">
-                <h3 class="plb-h3" id="plbAvailCount"></h3>
-                <span class="plb-phn" id="plbAvailTicked"></span>
-              </div>
-              <div class="plb-plist" id="plbAvailList"></div>
-            </section>
-            <div class="plb-xfer" role="group" aria-label="{% if LANGUAGE_CODE == 'ar' %}نقل المقررات{% else %}Move courses{% endif %}">
-              <button type="button" class="plb-xb" id="plbXAdd" data-xfer="add"></button>
-              <button type="button" class="plb-xb" id="plbXAddAll" data-xfer="addall"></button>
-              <span class="plb-xgap" aria-hidden="true"></span>
-              <button type="button" class="plb-xb" id="plbXRem" data-xfer="rem"></button>
-              <button type="button" class="plb-xb" id="plbXRemAll" data-xfer="remall"></button>
-            </div>
-            <section class="plb-pane plb-pane--plan" id="plbPlan" aria-label="{% if LANGUAGE_CODE == 'ar' %}خطتك{% else %}Your plan{% endif %}">
-              <div class="plb-ph">
-                <h3 class="plb-h3" id="plbPlanCount"></h3>
-                <span class="plb-pload" id="plbPlanLoad"></span>
-              </div>
-              <div class="plb-meter" id="plbMeter" hidden><i class="plb-meter-p"></i><i class="plb-meter-r"></i></div>
-              <p class="plb-mline" id="plbMeterLine"></p>
-              <div class="plb-plist" id="plbPlanList"></div>
-              <div class="plb-pop" id="plbPop" role="dialog" aria-modal="false" aria-labelledby="plbDetailTitle" hidden></div>
-            </section>
-          </div>
-          <p class="plb-phsum" id="plbPhoneSum"></p>
-          <div class="plb-buildrow">
-            <div class="plb-buildnotes">
-              <p class="plb-bstate" id="plbBuildState" aria-live="polite" aria-atomic="true"></p>
-              <p class="plb-acts-note" id="plbBuildLine" role="status" aria-live="polite"></p>
-              {% comment %}Build places the courses of Your plan: with none there it stays off, and this says why (the button's description while it is off).{% endcomment %}
-              <p class="plb-acts-note plb-buildwhy" id="plbBuildWhy" role="status"></p>
-              <p class="plb-acts-note" id="plbLastBuild" hidden></p>
-            </div>
-            <button type="button" class="btn btn-primary" id="plbBuild" disabled>{% if LANGUAGE_CODE == 'ar' %}ابنِ الخيارات{% else %}Build options{% endif %}</button>
-          </div>
-        </section>
-
-        <!-- ═══ Zone 03: options ═══ -->
-        <section class="plb-zone" id="plbZoneOptions" aria-labelledby="plbOptionsTitle">
-          <div class="plb-zh">
-            <h2 id="plbOptionsTitle"><span class="plb-zn">03</span> {% if LANGUAGE_CODE == 'ar' %}الخيارات{% else %}Options{% endif %}</h2>
-          </div>
-          <div class="plb-band">
-            <section class="plb-grad" id="plbGrad" aria-labelledby="plbGradTitle" tabindex="-1">
-              <div class="plb-gtop" id="plbGradTop" hidden>
-                <div class="plb-gtop-l"><span class="plb-mic" id="plbGradMic"></span><b class="plb-gterm" id="plbGradTerm"></b></div>
-                <span class="plb-gpill" id="plbGradPill" hidden></span>
-              </div>
-              <div class="plb-gh">
-                <h2 class="plb-h2 sr-only" id="plbGradTitle">{% if LANGUAGE_CODE == 'ar' %}التخرّج المتوقع{% else %}Projected graduation{% endif %}</h2>
-                <button type="button" class="plb-lk" id="plbGradWhyBtn" aria-expanded="false" aria-controls="plbGradWhy" hidden></button>
-              </div>
-              <p class="plb-empty" id="plbGradLine" role="status" aria-live="polite" tabindex="-1">{% if LANGUAGE_CODE == 'ar' %}ابنِ الخيارات لعرض التوقع.{% else %}Build options to see the projection.{% endif %}</p>
-              <button type="button" class="plb-lk" id="plbGradRetry" hidden></button>
-              <div class="plb-rwwrap" id="plbGradRunway"></div>
-              <p class="plb-asm" id="plbGradAsm" hidden></p>
-              <p class="plb-asm" id="plbGradRetained" hidden></p>
-              <p class="plb-asm plb-asm--warn" id="plbGradStale" hidden></p>
-              <ul class="plb-gwhy" id="plbGradWhy" hidden></ul>
-            </section>
-          </div>
-
-          <div class="plb-opts">
-            <div class="plb-tabs" id="plbStrip">
-              <div class="plb-tablist" id="plbTabs" role="tablist" aria-label="{% if LANGUAGE_CODE == 'ar' %}الجدول المعروض{% else %}Timetable to show{% endif %}">
-              <button type="button" class="plb-tab" id="plbTabRegistered" role="tab" aria-selected="true" aria-controls="plbWeekPanel">
-                <span class="plb-tab-n"><span id="plbTabName">{% if LANGUAGE_CODE == 'ar' %}المسجّل{% else %}Registered{% endif %}</span><span class="plb-tab-lock" aria-hidden="true"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></span><span class="plb-tab-cr" id="plbTabCredits"></span></span>
-                <span class="plb-tab-x" id="plbTabFacts1">—</span>
-                <span class="plb-tab-x" id="plbTabFacts2"></span>
-              </button>
-              </div>
-            </div>
-            <div class="plb-buildnote" id="plbBuildNote" hidden></div>
+            <p class="visually-hidden" id="plbBuildState" aria-live="polite" aria-atomic="true"></p>
+            <p class="page-note plb-said" id="plbBuildLine" role="status" aria-live="polite"></p>
+            <div class="plb-none" id="plbBuildNote" hidden></div>
             <section class="plb-swaps" id="plbSwaps" aria-labelledby="plbSwapsTitle" hidden>
-              <h3 class="plb-h3" id="plbSwapsTitle">{% if LANGUAGE_CODE == 'ar' %}تبديلات تفسح المجال{% else %}Swaps that make room{% endif %}</h3>
+              <h3 class="plb-h" id="plbSwapsTitle">{% if LANGUAGE_CODE == 'ar' %}تبديلات تفسح المجال{% else %}Swaps that make room{% endif %}</h3>
               <ul class="plb-sw-list" id="plbSwapsList"></ul>
-              <p class="plb-acts-note" id="plbSwapsNone"></p>
-              <p class="plb-acts-note" id="plbSwapsSeats" hidden>{% if LANGUAGE_CODE == 'ar' %}تحقق من المقاعد في البوابة أولًا: التبديل لا يحجز مقعدًا.{% else %}Check the seats in the portal first: a swap holds none.{% endif %}</p>
+              <p class="quiet" id="plbSwapsNone"></p>
+              <p class="quiet" id="plbSwapsSeats" hidden>{% if LANGUAGE_CODE == 'ar' %}تحقق من المقاعد في البوابة أولًا: التبديل لا يحجز مقعدًا.{% else %}Check the seats in the portal first: a swap holds none.{% endif %}</p>
             </section>
-          </div>
+            <div class="plb-room" id="plbWeekPanel" role="tabpanel" aria-labelledby="plbTabRegistered">
+              <p class="visually-hidden" id="plbWeekName">{% if LANGUAGE_CODE == 'ar' %}المسجّل{% else %}Registered{% endif %}</p>
+              <div class="wk" id="plbWeek"></div>
+            </div>
+          </section>
 
-          <div class="plb-ow">
-            <section class="wk" id="plbWeekPanel" role="tabpanel" aria-labelledby="plbTabRegistered">
-              <div class="plb-ph">
-                <h2 class="plb-h2">{% if LANGUAGE_CODE == 'ar' %}الأسبوع{% else %}Week{% endif %}</h2>
-                <span class="plb-phn" id="plbWeekName">{% if LANGUAGE_CODE == 'ar' %}المسجّل{% else %}Registered{% endif %}</span>
-                <span class="wk-lg" id="plbLegend"></span>
-              </div>
-              <div id="plbWeek"></div>
+          {# ═══ What the timetable on screen changes, comes to and leads to ═══ #}
+          <aside class="plb-side" id="plbGlance" aria-label="{% if LANGUAGE_CODE == 'ar' %}عن الجدول المعروض{% else %}About the timetable on screen{% endif %}">
+            <section class="side-sec" id="plbChanges" aria-labelledby="plbChangesTitle" hidden>
+              <h2 class="side-h" id="plbChangesTitle">{% if LANGUAGE_CODE == 'ar' %}التغييرات{% else %}Changes{% endif %} <span class="n" id="plbChangesCount"></span></h2>
+              <ul class="plb-secs-of" id="plbSecs"></ul>
             </section>
-            <aside class="plb-glance" id="plbGlance" aria-labelledby="plbGlanceTitle" hidden>
-              <h2 class="plb-mic plb-glance-t" id="plbGlanceTitle"></h2>
-              <dl class="plb-facts">
+            <section class="side-sec" id="plbFacts" aria-labelledby="plbGlanceTitle">
+              <h2 class="side-h" id="plbGlanceTitle">{% if LANGUAGE_CODE == 'ar' %}لمحة سريعة{% else %}At a glance{% endif %}</h2>
+              <dl class="facts at-end">
                 <div class="plb-fact" id="plbFactLoad"></div>
                 <div class="plb-fact" id="plbFactCampus"></div>
                 <div class="plb-fact" id="plbFactFree"></div>
                 <div class="plb-fact" id="plbFactLast"></div>
+                <div class="plb-fact" id="plbFactGap"></div>
               </dl>
-              <ul class="plb-secs" id="plbSecs" aria-label="{% if LANGUAGE_CODE == 'ar' %}الشعب في هذا الخيار{% else %}Sections in this option{% endif %}"></ul>
-            <button type="button" class="plb-lk plb-why-btn" id="plbWhyBtn" aria-expanded="false" aria-controls="plbWhy" hidden>{% if LANGUAGE_CODE == 'ar' %}لماذا هذه الخيارات{% else %}Why these options{% endif %}</button>
-            <div class="plb-why" id="plbWhy" hidden></div>
-            <section class="plb-guide" id="plbGuide" aria-label="{% if LANGUAGE_CODE == 'ar' %}إرشادات هذا البناء{% else %}Guidance for this build{% endif %}" hidden></section>
-            </aside>
-          </div>
-        </section>
-
-        <!-- ═══ Apply bar ═══ -->
-        <div class="plb-applybar" id="plbActs" role="group" aria-label="{% if LANGUAGE_CODE == 'ar' %}تطبيق الخيار{% else %}Apply an option{% endif %}">
-          <div class="plb-applynotes">
-            <p class="plb-acts-st" id="plbApplyStatus" hidden></p>
-            <p class="plb-acts-note plb-acts-sum" id="plbApplySum" hidden></p>
-            <p class="plb-acts-note plb-acts-why" id="plbApplyWhy" hidden></p>
-            <p class="plb-acts-note plb-acts-safe">{% if LANGUAGE_CODE == 'ar' %}لا يُحفظ شيء ولا يُحجز أي مقعد حتى تضغط تطبيق.{% else %}Nothing is saved and no seat is held until you apply.{% endif %}</p>
-          </div>
-          <button type="button" class="btn btn-neutral" id="plbReview" aria-haspopup="dialog" disabled{% if not can_save_sections %} hidden{% endif %}>{% if LANGUAGE_CODE == 'ar' %}مراجعة وتطبيق{% else %}Review and apply{% endif %}</button>
+            </section>
+            <section class="side-sec plb-grad" id="plbGrad" aria-labelledby="plbGradTitle" tabindex="-1">
+              <div class="plb-gtop">
+                <h2 class="side-h" id="plbGradTitle">{% if LANGUAGE_CODE == 'ar' %}التخرّج{% else %}Graduation{% endif %}</h2>
+                <p id="plbGradTop" hidden><span class="visually-hidden" id="plbGradMic"></span> <b id="plbGradTerm"></b></p>
+              </div>
+              <p class="plb-gpill" id="plbGradPill" hidden></p>
+              <p class="plb-gline" id="plbGradLine" role="status" aria-live="polite" tabindex="-1">{% if LANGUAGE_CODE == 'ar' %}ابنِ الخيارات لعرض التوقع.{% else %}Build options to see the projection.{% endif %}</p>
+              <button type="button" class="btn btn-sm btn-neutral" id="plbGradRetry" hidden></button>
+              <p class="quiet" id="plbGradRetained" hidden></p>
+              <details class="plb-terms" id="plbGradTerms" hidden>
+                <summary>{% icon "chevron-forward" 14 %}{% if LANGUAGE_CODE == 'ar' %}الساعات في كل فصل{% else %}Hours per term{% endif %}</summary>
+                <div id="plbGradRunway"></div>
+                <p class="quiet" id="plbGradAsm" hidden></p>
+              </details>
+              <button type="button" class="plb-open" id="plbGradWhyBtn" aria-expanded="false" aria-controls="plbGradWhy" hidden></button>
+              <ul class="plb-gwhy" id="plbGradWhy" hidden></ul>
+            </section>
+            <section class="side-sec" id="plbGuide" aria-label="{% if LANGUAGE_CODE == 'ar' %}إرشادات هذا البناء{% else %}Guidance for this build{% endif %}" hidden></section>
+            <section class="side-sec plb-whybox" id="plbWhyBox" hidden>
+              <button type="button" class="side-h plb-whybtn" id="plbWhyBtn" aria-expanded="false" aria-controls="plbWhy">{% if LANGUAGE_CODE == 'ar' %}لماذا هذه الخيارات{% else %}Why these options{% endif %}{% icon "chevron-down" 16 "fold-turn" %}</button>
+              <div class="plb-why" id="plbWhy" hidden></div>
+              <p class="quiet" id="plbLastBuild" hidden></p>
+            </section>
+            <section class="side-sec" aria-labelledby="plbStudentTitle">
+              <h2 class="side-h" id="plbStudentTitle">{% if LANGUAGE_CODE == 'ar' %}الطالب{% else %}Student{% endif %}</h2>
+              <dl class="facts at-end" id="plbStudent"></dl>
+            </section>
+            <div class="beside-foot plb-acts" id="plbActs" role="group" aria-label="{% if LANGUAGE_CODE == 'ar' %}تطبيق الخيار{% else %}Apply an option{% endif %}">
+              <p class="plb-warn" id="plbApplyWhy" hidden></p>
+              <button type="button" class="btn btn-neutral" id="plbReview" aria-haspopup="dialog" disabled{% if not can_save_sections %} hidden{% endif %}>{% if LANGUAGE_CODE == 'ar' %}مراجعة وتطبيق{% else %}Review and apply{% endif %}</button>
+              {% if can_save_sections %}{% info "plbSafe" %}{% if LANGUAGE_CODE == 'ar' %}لا يُحفظ شيء ولا يُحجز أي مقعد حتى تضغط تطبيق.{% else %}Nothing is saved and no seat is held until you apply.{% endif %}{% endinfo %}{% endif %}
+            </div>
+          </aside>
         </div>
       </div>
 
-      <!-- ═══ Review and apply ═══ -->
+      {# ═══ Review and apply ═══ #}
       <dialog id="plbApplyDialog" class="ux-dialog plb-dialog" aria-labelledby="plbApplyTitle">
         <form method="dialog" id="plbApplyForm" novalidate>
           <div class="ux-dialog-head">
@@ -291,5 +252,5 @@
 {% endblock %}
 
 {% block extra_js %}
-<script src="{% static 'js/page-planner-board.js' %}?v=29" defer></script>
+<script src="{% static 'js/page-planner-board.js' %}?v=30" defer></script>
 {% endblock %}
