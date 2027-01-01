@@ -537,8 +537,6 @@ def test_a_kind_that_cannot_be_asked_for_now_stays_in_its_place_and_says_why():
     [
         ({"TIMETABLE_REQUESTS_ACCEPTING": False}, {"feedback", "question"}),
         ({"TIMETABLE_REQUESTS_PROGRAMMES": ("ZZZ",)}, {"feedback", "question"}),
-        ({"TIMETABLE_FEEDBACK_ACCEPTING": False}, {"timetable", "question"}),
-        ({"TIMETABLE_FEEDBACK_PROGRAMMES": ("ZZZ",)}, {"timetable", "question"}),
         ({"STUDENT_ADVISOR_V2_ENABLED": False}, {"timetable", "feedback"}),
     ],
     ids=lambda value: next(iter(value)) if isinstance(value, dict) else "",
@@ -551,6 +549,25 @@ def test_a_kind_that_is_not_taken_is_not_offered_and_what_was_sent_stays(setting
     page = see(LIST)
     assert set(offered(page)) == left
     assert {case.reference for case in sent} <= {row.attrs["data-ref"] for row in rows(page)}
+
+
+@pytest.mark.parametrize(
+    "switch",
+    [{"TIMETABLE_FEEDBACK_ACCEPTING": False}, {"TIMETABLE_FEEDBACK_PROGRAMMES": ("ZZZ",)}],
+    ids=lambda value: next(iter(value)),
+)
+def test_feedback_that_is_not_taken_now_says_so_in_its_place(settings, switch):
+    begin()
+    sent = feedback()
+    for name, value in switch.items():
+        setattr(settings, name, value)
+    for language, name in (("en", "Timetable feedback"), ("ar", "ملاحظة على الجدول")):
+        page = see(LIST, language)
+        why = str(feedback_words.refusal("NOT_ACCEPTING", language))
+        assert offered(page)["feedback"] == ("", name, why)
+        assert row_of(page, sent)
+    settings.TIMETABLE_FEEDBACK_ENABLED = False
+    assert set(offered(see(LIST))) == {"timetable", "question"}
 
 
 def test_without_the_script_the_same_can_be_reached():

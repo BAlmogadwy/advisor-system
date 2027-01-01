@@ -207,6 +207,11 @@ def seats_text(free: int | None, full: bool, language: str) -> str:
     return "" if free is None else free_text(free, language)
 
 
+def _together(*sentences: SafeString | str) -> SafeString:
+    """Those that are there, one after the other."""
+    return format_html_join(" ", "{}", ((one,) for one in sentences if one))
+
+
 def seats_line(seats_on: date | None, language: str) -> SafeString:
     """From which day the seat numbers are, or who knows of them."""
     if seats_on is None:
@@ -475,8 +480,15 @@ def of_course(look: Look, *, language: str, status: str) -> dict[str, Any]:
         "none": ""
         if choices or look.wall is None
         else text(_NONE.get(look.wall.kind, "none_timed"), language),
-        "beside": text(f"beside_{week.kind}", language) if choices and week.without(code) else "",
-        "seats": seats_line(open_to.seats_on, language) if choices else "",
+        # With numbers goes the day they are from, in sight; who knows of the seats where there are
+        # none, and the week they are compared with, stand behind the sign.
+        "seats": seats_line(open_to.seats_on, language) if choices and open_to.seats_on else "",
+        "about": _together(
+            text(f"beside_{week.kind}", language) if week.without(code) else "",
+            "" if open_to.seats_on else seats_line(None, language),
+        )
+        if choices
+        else "",
         "can_plan": look.can_plan,
         "can_add": look.can_add,
         # Its prerequisites are being taken now, which "My courses" counts and a plan for the
@@ -583,17 +595,9 @@ def of_request(
     compared = own_week.kind and any(one["best"] or one["lines"] for one in found.values())
     return {
         "by_course": found,
-        "note": format_html_join(
-            " ",
-            "{}",
-            (
-                (sentence,)
-                for sentence in (
-                    text(f"beside_{own_week.kind}", language) if compared else "",
-                    seats_line(open_to.seats_on, language),
-                )
-                if sentence
-            ),
+        "note": _together(
+            text(f"beside_{own_week.kind}", language) if compared else "",
+            seats_line(open_to.seats_on, language),
         ),
     }
 

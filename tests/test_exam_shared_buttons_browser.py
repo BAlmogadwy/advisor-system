@@ -36,7 +36,6 @@ sync_playwright = playwright_api.sync_playwright
 VARIANTS = [
     ("btn btn-primary", False),
     ("btn btn-outline-secondary", False),
-    ("btn btn-outline-primary", False),
     ("btn btn-outline-danger", False),
     ("btn btn-export", False),
     ("btn btn-sm btn-primary", False),

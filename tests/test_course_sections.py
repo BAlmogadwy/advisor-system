@@ -129,6 +129,7 @@ def test_the_page_of_a_course_lists_its_sections_with_their_times(world, languag
     assert behind(part, "cdSeatsAbout") == " ".join(
         [words("beside_registered", language), words("seats_unknown", language)]
     )
+    assert part.select_one("#cdSeats") is None
 
 
 def sp_meetings(classes: tuple[tuple[str, str, str], ...]) -> list[dict[str, str]]:
@@ -152,9 +153,11 @@ def test_the_seats_are_told_with_their_day_and_a_full_section_comes_last(world, 
     # It can still be asked for: that is how the department learns of it.
     assert found["M1"]["button"] == words("build_with", language, section="M1")
     assert part.select_one('.cs-line[data-full="true"] .cs-label').get_text(strip=True) == "M1"
-    assert words("seats_on", language, date=days_said.day(day, language)) in behind(
-        part, "cdSeatsAbout"
+    # The numbers and their day are in sight together, and behind the sign stands the rest.
+    assert read(part.select_one("#cdSeats")) == words(
+        "seats_on", language, date=days_said.day(day, language)
     )
+    assert behind(part, "cdSeatsAbout") == words("beside_registered", language)
 
 
 @LANGUAGES
@@ -223,6 +226,10 @@ def test_without_a_week_nothing_is_said_to_fit_or_to_clash():
     part = page_of("SP211").select_one("#cdSections")
     assert {line["beside"] for line in lines(part).values()} == {""}
     assert behind(part, "cdSeatsAbout") == words("seats_unknown")
+    # With the seats and their day in sight a sign would have nothing to say.
+    sp.upload_seats()
+    part = page_of("SP211").select_one("#cdSections")
+    assert part.select_one("#cdSeats") and not part.select("#cdSeatsAbout, h2 .ux-info")
 
 
 @LANGUAGES

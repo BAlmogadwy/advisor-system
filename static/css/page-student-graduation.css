@@ -7,21 +7,26 @@
    it needs a script. */
 
 /* ── the answer ── */
-.sgr-top { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px 18px; margin-inline: calc(-1 * var(--page-pad)); padding: 20px var(--page-pad) 18px; border-block-end: 1px solid var(--line); }
+.sgr-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 18px; margin-inline: calc(-1 * var(--page-pad)); padding: 20px var(--page-pad) 18px; border-block-end: 1px solid var(--line); }
 .sgr-top :is(p, h2) { margin: 0; }
 .sgr-say { flex-basis: 100%; color: var(--t2); }
 .sgr-when { color: var(--t0); font-size: calc(var(--text-display) * 1.2); font-weight: 600; line-height: 1.2; letter-spacing: -.025em; }
 .sgr-left { color: var(--t2); font-size: var(--text-base); line-height: 1.5; }
 .sgr-lead { color: var(--t0); font-size: var(--text-lg); font-weight: 600; line-height: 1.5; }
-.sgr-top > .ux-info { margin-inline: auto -6px; }
-/* Without a script the words behind the sign stand under the answers. */
-.sgr-top > noscript { display: block; flex-basis: 100%; padding-block-end: 2px; color: var(--t3); }
-.sgr-top[role="radiogroup"] > noscript { padding-block-end: 12px; }
+/* That it is an estimate is in sight; what it assumes stands behind the sign, and without a script in
+   the place of the word. */
+.sgr-top > .sgr-sure { display: flex; align-items: center; margin-inline-start: auto; color: var(--t3); font-size: var(--text-sm); }
+.sgr-sure > .ux-info { margin-block: -4px; margin-inline-end: -6px; }
+@media (scripting: none) { .sgr-sure > :is(.sgr-word, .ux-info) { display: none; } .sgr-top > .sgr-sure { flex-basis: 100%; } }
 div.sgr-answer { flex: 1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; min-width: 0; }
 
 /* Two of them: one is chosen, both stay in sight. */
-.sgr-top[role="radiogroup"] { align-items: stretch; gap: 0; padding-block: 0; }
-.sgr-top[role="radiogroup"] > .ux-info { align-self: center; }
+.sgr-top[role="radiogroup"] { flex-wrap: nowrap; align-items: stretch; gap: 0; padding-block: 0; }
+.sgr-top[role="radiogroup"] > .sgr-sure { align-self: center; white-space: nowrap; }
+@media (max-width: 1024px) {
+  .sgr-top[role="radiogroup"] { flex-wrap: wrap; }
+  .sgr-top[role="radiogroup"] > .sgr-sure { flex-basis: 100%; border-block-start: 1px solid var(--line-soft); padding-block: 8px; }
+}
 label.sgr-answer { position: relative; display: grid; grid-template-columns: 16px auto 1fr; align-items: center; gap: 2px 10px; margin: 0; padding: 14px 28px 14px 0; cursor: pointer; }
 label.sgr-answer > input { margin: 0; }
 label.sgr-answer > .sgr-label { grid-column: 2 / -1; color: var(--t2); font-weight: 500; }
@@ -110,9 +115,13 @@ html[dir="rtl"] .sgr-bar { transform: scaleX(-1); }
 /* ── on a phone: one under the other, each a line that opens ── */
 @media (max-width: 768px) {
   .sgr-top { align-items: flex-start; padding-block: 18px 16px; }
-  .sgr-top > .ux-info { margin-block: -12px; margin-inline-end: -13px; }
-  div.sgr-answer { display: block; }
-  div.sgr-answer > .sgr-left { text-wrap: balance; }
+  /* The word stands on the line of the term, and what follows the term has the whole width. */
+  .sgr-sure > .ux-info { margin-block: -12px; margin-inline: -4px -13px; }
+  .sgr-top:not([role]):has(> .sgr-sure) { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 0 12px; }
+  .sgr-top:not([role]) > .sgr-answer:has(+ .sgr-sure) { display: contents; }
+  .sgr-top:not([role]) > .sgr-say { grid-column: 1 / -1; padding-block-end: 6px; }
+  .sgr-top:not([role]) .sgr-when, .sgr-top:not([role]) > .sgr-sure { grid-row: 2; }
+  .sgr-answer > p.sgr-left { grid-area: 3 / 1 / auto / -1; text-wrap: balance; }
   .sgr-terms { display: block; }
   .sgr-term { margin: 0; border-inline-start: 0; padding: 0; }
   .sgr-term:last-child { border-block-end: 0; }
@@ -139,5 +148,4 @@ html[dir="rtl"] .sgr-bar { transform: scaleX(-1); }
   label.sgr-answer { padding: 12px var(--page-pad) 12px 0; }
   label.sgr-answer + label.sgr-answer { border-block-start: 1px solid var(--line-soft); }
   label.sgr-answer > .sgr-when { font-size: var(--text-xl); }
-  .sgr-top[role="radiogroup"] > .ux-info { position: absolute; inset-block-start: 0; inset-inline-end: var(--page-pad); margin-block: 0; }
 }

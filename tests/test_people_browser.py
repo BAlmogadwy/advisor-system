@@ -340,6 +340,42 @@ class TheWorkOnAnAccountTests(_People):
         self._drawn(page)
         self.assertEqual(asked, ["beforeunload"])
 
+    def test_a_change_waits_while_another_account_is_saved(self) -> None:
+        page = self._open()
+        asked: list[str] = []
+        page.on("dialog", lambda dialog: (asked.append(dialog.type), dialog.accept()))
+        side = self._beside(page, TWO)
+        side.get_by_label("Head of department", exact=True).check()
+        side.get_by_label("Head of department: where").select_option("department:CYP")
+        other = self._beside(page, LONG)
+        other.get_by_label("Timetable committee", exact=True).uncheck()
+        other.get_by_role("button", name="Review and save").click()
+        window = page.get_by_role("dialog", name="Save these changes?")
+        with page.expect_navigation():
+            window.get_by_role("button", name="Save").click()
+        # Saved, and nothing of it waits any more.
+        expect(page.get_by_role("status").filter(has_text="are saved")).to_be_visible()
+        expect(self._side(page).locator(".whom")).to_contain_text(LONG)
+        expect(self._side(page).get_by_role("button", name="Review and save")).to_be_disabled()
+        before = ["exam_committee [AIDS:M, COE:F]", "timetable_committee [AIDS]"]
+        self.assertEqual(self._held(TWO), before)
+        side = self._beside(page, TWO)
+        expect(side.get_by_label("Head of department", exact=True)).to_be_checked()
+        where = side.get_by_label("Head of department: where")
+        expect(where).to_have_value("department:CYP")
+        expect(side.locator("#ppBarText")).to_have_text("Not saved yet")
+        expect(side.get_by_role("button", name="Review and save")).to_be_enabled()
+        self.assertEqual(asked, [])
+        # Changes of an account that somebody else changed meanwhile are not put over theirs.
+        self._db(lambda: UserScope.objects.filter(user__username=TWO).update(access_version=99))
+        page.evaluate("location.reload()")
+        page.wait_for_function("performance.getEntriesByType('navigation')[0].type === 'reload'")
+        self._drawn(page)
+        side = self._beside(page, TWO)
+        expect(side.get_by_label("Head of department", exact=True)).not_to_be_checked()
+        self.assertEqual(asked, ["beforeunload"])
+        self.assertEqual(self.trouble, [])
+
     def test_a_long_username_goes_on_after_one_of_its_own_signs(self) -> None:
         page = self._open(viewport={"width": 1280, "height": 720})
         self._beside(page, LONG)

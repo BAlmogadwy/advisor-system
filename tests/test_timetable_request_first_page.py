@@ -20,7 +20,14 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from core import views
-from core.models import CourseNeed, Student, TermSection, TimetableRequest
+from core.models import (
+    CourseNeed,
+    ProgrammeRequirement,
+    Student,
+    TermSection,
+    TimetableRequest,
+    TimetableRequestChange,
+)
 from core.services import timetable_request_demand as demand
 from core.services.rbac import ROLE_ADVISOR, ROLE_GENERAL_ADVISOR, ROLE_SUPER_ADMIN
 from tests import timetable_request_support as tr
@@ -298,6 +305,18 @@ def test_the_courses_asked_for_are_those_of_the_page_of_sums(sent):
         code = rows[0][0]
         opened = read_page(client, table.links[code])
         assert opened.says("rqdCourseName").startswith(code)
+
+
+@pytest.mark.parametrize(
+    ("language", "name"), (("en", "Data & Ethics"), ("ar", "البيانات & الأخلاقيات"))
+)
+def test_a_course_is_named_with_its_own_signs(sent, language, name):
+    ProgrammeRequirement.objects.update(course_name="DATA & ETHICS")
+    TimetableRequestChange.objects.update(
+        course_name="DATA & ETHICS", course_name_ar="البيانات & الأخلاقيات"
+    )
+    found = band(head(), language).all("td", class_="ov-c-name")
+    assert {one.words for one in found} == {name}
 
 
 def test_it_names_no_student(sent):

@@ -34,6 +34,7 @@ from core.templatetags.terms import figure
 from tests import timetable_request_support as tr
 from tests.request_demand_support import (
     NO,
+    RUNNING,
     add,
     advisors,
     college,
@@ -134,6 +135,19 @@ def test_a_head_reads_one_row_for_each_kind_of_work(staff):
     assert words(rows["feedback"]["note"]) == "1 without a reply"
     # Nobody is their own student, so a question waits on no advisor here.
     assert (rows["questions"]["yours"], rows["questions"]["everyones"]) == (None, 1)
+
+
+def test_requests_of_another_term_are_open_as_well(staff):
+    """While two terms are on, the list that the row opens holds both, and "for you" counts both."""
+    section("CS323", "M1", term=RUNNING, programmes=("CS",))
+    Student.objects.filter(pk=NO + 1).update(status=EXPECTED_GRADUATE_STATUS)
+    case = send(NO + 1, add("CS323", "M1"), term=RUNNING, days=9)
+    rows = needs(head())
+    assert rows["requests"]["everyones"] == 7
+    assert words(rows["requests"]["note"]) == "2 in their final term"
+    assert rows["requests"]["oldest"] == "9 days"
+    listed = head().get(rows["requests"]["url"], {"tab": "open"}).content.decode()
+    assert listed.count("data-ref=") == 7 and case.reference in listed
 
 
 def test_the_numbers_are_those_of_the_department_alone(staff):

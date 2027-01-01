@@ -5,7 +5,7 @@
    repeats its rules: that would give an advisor a button the server refuses, or hide one it would
    have taken. The page is then read again, since the state, the history and what may be done next
    move together. What was done is said after that, and words that stood in the other field and were
-   not saved are put back. */
+   not saved are put back (those of other cases by list-page.js). */
 'use strict';
 
 (() => {
@@ -102,6 +102,7 @@
         wrong = await send(field ? { action, text: field.value } : { action });
       }
       if (!wrong) {
+        if (field) field.defaultValue = field.value; // it is saved, and not begun any more
         keep(root, said, field);
         window.location.reload();
         return;

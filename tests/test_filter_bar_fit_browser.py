@@ -156,7 +156,7 @@ FIT = r"""(sel) => {
   }
 
   // The bar's own buttons (or its button group) never leave one alone on a line.
-  const buttons = [...bar.querySelectorAll('button, a.fb-dd, a.btn')]
+  const buttons = [...bar.querySelectorAll('button, a.btn')]
     .filter(el => shown(el) && (el.parentElement === bar || el.parentElement.matches('.fb-actions')));
   const lines = [];
   for (const el of buttons) { const r = R(el), m = (r.top + r.bottom) / 2;
@@ -167,7 +167,7 @@ FIT = r"""(sel) => {
   // spans the line as an action row. (A labelled form row stacks on a phone,
   // and a form's submit button has a line of its own there, as on master.)
   if (bar.matches('.filter-bar')) {
-    const others = [...bar.querySelectorAll('input, select, button, a.fb-dd, a.btn, label, .fb-lbl')].filter(shown);
+    const others = [...bar.querySelectorAll('input, select, button, a.btn, label, .fb-lbl')].filter(shown);
     const overlap = (a, b) => Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
     const bs = getComputedStyle(bar), room = bar.clientWidth - parseFloat(bs.paddingLeft) - parseFloat(bs.paddingRight);
     for (const el of buttons) { const r = R(el);

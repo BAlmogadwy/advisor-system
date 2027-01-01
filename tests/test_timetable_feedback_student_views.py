@@ -11,6 +11,7 @@ import re
 from datetime import timedelta
 
 import pytest
+from bs4 import BeautifulSoup
 from django.contrib.auth.models import Group, User
 from django.test import Client
 from django.urls import reverse
@@ -430,6 +431,37 @@ def test_no_button_is_put_on_the_week_of_the_running_term(db):
     assert 'id="student-home-timetable-current"' in html
     assert 'id="student-home-timetable-expected"' not in html
     assert 'id="student-home-feedback"' not in html
+
+
+@pytest.mark.parametrize("language", ["en", "ar"])
+def test_beside_the_running_week_the_advisor_is_told_that_the_next_term_has_none(
+    db, settings, language
+):
+    """The same two terms: the tab of 1448/1 has the button that the page without any week has."""
+    Student.objects.create(student_id=SID, name="Two terms", program=PROG, section="M")
+    now = _section("SA101", "M1", [("SUN", "09:00", "10:15", "A1")], name="INTRO")
+    StudentTermSection.objects.create(
+        student_id=SID,
+        academic_year="1447",
+        term="2",
+        term_section=in_term(now, "1447", "2"),
+        source="scraper_timetable",
+    )
+    save_defaults(1448, 1, 1447, 2)
+    button = copy.strings(language)["no_forecast_button"]
+    soon = {"en": "once it has been read from", "ar": "سيظهر هنا بعد قراءته"}[language]
+    tab = BeautifulSoup(_home(SID, language), "html.parser").select_one(
+        "#student-home-timetable-next"
+    )
+    assert tab.select_one("#student-home-feedback-no-forecast a").get_text(strip=True) == button
+    assert tab.select_one("#student-home-feedback-no-forecast a")["href"] == NEW
+    assert soon not in tab.get_text()
+    # While no feedback is taken it says when the week comes, as it does to everybody else.
+    settings.TIMETABLE_FEEDBACK_ACCEPTING = False
+    tab = BeautifulSoup(_home(SID, language), "html.parser").select_one(
+        "#student-home-timetable-next"
+    )
+    assert soon in tab.get_text() and not tab.select("a, button")
 
 
 @pytest.mark.parametrize(
@@ -997,7 +1029,9 @@ def test_while_feedback_is_closed_nothing_says_it_still_reaches_the_advisor(
     )
     setattr(settings, setting, value)
     assert "already recorded" not in _home()
-    assert _can_be_asked_for(_client()) is None
+    for language in ("en", "ar"):
+        said = _can_be_asked_for(_client(), language)
+        assert said == ("", str(copy.refusal("NOT_ACCEPTING", language)))
 
 
 def test_after_saying_no_timetable_was_prepared_the_home_page_shows_the_case(world):

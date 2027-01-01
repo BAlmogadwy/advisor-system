@@ -333,14 +333,18 @@ def _new_timetable(
 def _new_feedback(
     student_id: int, programme: str, language: str, goes_to: SafeString
 ) -> Iterator[New]:
+    if not settings.TIMETABLE_FEEDBACK_ENABLED:
+        return
+    name = str(text(FEEDBACK, language))
     if not feedback.accepting_for(programme):
+        yield New(FEEDBACK, name, "flag", why_not("NOT_ACCEPTING", language, None), "")
         return
     year, term = feedback.planning_term()
     open_case = open_case_for(student_id, year, term)
     _joins, refusal = next_point(open_case, student_id, year, term)
     about: object = why_not(refusal, language, open_case) if refusal else goes_to
     url = "" if refusal else reverse("student_timetable_feedback_new")
-    yield New(FEEDBACK, str(text(FEEDBACK, language)), "flag", about, url)
+    yield New(FEEDBACK, name, "flag", about, url)
 
 
 def new_ones(

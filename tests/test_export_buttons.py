@@ -86,7 +86,7 @@ def _export_controls():
                     continue  # a runaway match across unrelated markup
                 classes = re.search(r"""class=(["'])(.*?)\1""", attrs)
                 tokens = classes.group(2).split() if classes else []
-                if "btn" not in tokens and "fb-dd" not in tokens:
+                if "btn" not in tokens:
                     continue
                 label = re.sub(r"<svg.*?</svg>", "", body, flags=re.S)
                 label = " ".join(re.sub(r"<[^>]+>", " ", label).split())
@@ -105,11 +105,9 @@ def test_every_export_control_wears_btn_export():
 
 
 def test_an_export_control_carries_no_competing_style():
-    """`btn-export` beside `fb-dd`, a colour utility or another variant would let
-    the old look win back on specificity or `!important`."""
-    rivals = re.compile(
-        r"^(?:fb-dd|text-\w+|btn-(?:outline-\w+|primary|secondary|success|neutral))$"
-    )
+    """`btn-export` beside a colour utility or another variant would let the old look
+    win back on specificity or `!important`."""
+    rivals = re.compile(r"^(?:text-\w+|btn-(?:outline-\w+|primary|secondary|success|neutral))$")
     mixed = sorted(
         f"{file} #{ident}: {' '.join(tokens)}"
         for (file, ident), tokens in _export_controls()

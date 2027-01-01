@@ -72,10 +72,27 @@
   const reviewDialog = q('ppReviewDialog');
   const panel = q('ppSide'); // there, an account opens beside the list
 
-  const unsaved = []; // of every account that was opened: whether it has changes
+  const opened = new Map(); // by username: whether it has changes, and which
   let leaving = false;
   window.addEventListener('beforeunload', event => {
-    if (!leaving && unsaved.some(dirty => dirty())) event.preventDefault();
+    if (!leaving && [...opened.values()].some(one => one.dirty())) event.preventDefault();
+  });
+
+  /* Changes that were begun on one account are put back when the page is read again because another
+     was saved: in this tab alone, for a minute, and unless the account was changed meanwhile. */
+  const BEGUN = 'people-begun';
+  let begun = {};
+  try {
+    const { at, accounts } = JSON.parse(window.sessionStorage.getItem(BEGUN)) || {};
+    window.sessionStorage.removeItem(BEGUN);
+    if (Date.now() - at < 60000) begun = accounts;
+  } catch (_error) { /* Nothing is kept in this browser. */ }
+  window.addEventListener('pagehide', () => {
+    for (const [username, one] of opened) if (one.dirty()) begun[username] = one.changes();
+    if (!Object.keys(begun).length) return;
+    try {
+      window.sessionStorage.setItem(BEGUN, JSON.stringify({ at: Date.now(), accounts: begun }));
+    } catch (_error) { /* As above. */ }
   });
 
   // ── The account itself ──
@@ -247,7 +264,14 @@
     load();
     const savedRoles = plain(specs());
     const dirty = () => plain(specs()) !== savedRoles || [...state.keys()].some(missing) || Boolean(chosen);
-    unsaved.push(dirty);
+    opened.set(DATA.username, { dirty, changes: () => ({ version: DATA.version, roles: [...state], chosen }) });
+    const left = begun[DATA.username];
+    delete begun[DATA.username];
+    const putBack = left?.version === DATA.version;
+    if (putBack) {
+      for (const [role, now] of left.roles) if (state.has(role)) state.set(role, now);
+      chosen = left.chosen;
+    }
 
     const option = (value, name) => safeHtml`<option value="${value}">${name}</option>`;
     const placeOptions = area => safeHtml`${place(area) ? '' : option('', T.choose)}${option('college', T.college)}
@@ -463,6 +487,7 @@
     });
 
     draw();
+    if (putBack) changed();
   }
 
   for (const root of document.querySelectorAll('[data-person]')) edit(root);

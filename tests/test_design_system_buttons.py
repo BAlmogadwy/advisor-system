@@ -347,14 +347,13 @@ class ButtonSurfaceTests(StaticLiveServerTestCase):
                 assert named["textOnFill"] >= MIN_TEXT, f"{theme}/{surface}: text {named}"
 
     def test_every_control_type_gets_the_same_neutral_treatment(self):
-        """The older names of the neutral button (an outline, a second choice, an export)
-        and its small size are drawn as it is."""
+        """The other names of the neutral button (an outline, an export) and its small size
+        are drawn as it is."""
         shapes = [
             "btn btn-neutral",
             "btn btn-neutral btn-sm",
             "btn btn-neutral btn-sm sa-fb-btn",
-            "btn btn-secondary",
-            "btn btn-outline-primary",
+            "btn btn-outline-secondary",
             "btn btn-outline-secondary btn-sm",
             "btn btn-export",
         ]
@@ -587,7 +586,7 @@ class ButtonSurfaceTests(StaticLiveServerTestCase):
                 """([theme, edge]) => {
                   const hasEdge = eval(edge);
                   document.documentElement.setAttribute('data-theme', theme);
-                  return ['btn-neutral', 'btn-outline-primary', 'btn-outline-danger'].flatMap(variant =>
+                  return ['btn-neutral', 'btn-outline-secondary', 'btn-outline-danger'].flatMap(variant =>
                     [false, true].map(byClass => {
                       const b = document.createElement('button');
                       b.className = 'btn ' + variant + (byClass ? ' disabled' : '');

@@ -314,21 +314,21 @@ class _Part:
         return not (self.sums.sent or self.withdrawn or self.taught or _students(self.needs))
 
 
+def _theirs(requests: Iterable[Sent], reach: Reach, department: str) -> list[Sent]:
+    return [
+        one
+        for one in requests
+        if one.pk in reach.seen and (not department or one.department == department)
+    ]
+
+
 def _part(demand: Demand, reach: Reach, department: str = "") -> _Part:
     """Of one department of the reader's, or of all they have."""
-
-    def theirs(requests: Iterable[Sent]) -> list[Sent]:
-        return [
-            one
-            for one in requests
-            if one.pk in reach.seen and (not department or one.department == department)
-        ]
-
-    sent = theirs(demand.requests)
+    sent = _theirs(demand.requests, reach, department)
     departments = [department] if department else list(reach.departments)
     return _Part(
         sent=sent,
-        withdrawn=theirs(demand.withdrawn),
+        withdrawn=_theirs(demand.withdrawn, reach, department),
         taught=_taught(demand, reach, departments),
         needs=[
             one
@@ -568,10 +568,7 @@ def _taught(demand: Demand, reach: Reach, departments: Iterable[str]) -> list[Co
 
 def _open_elsewhere(demand: Demand, reach: Reach, department: str, language: str) -> object:
     """Open requests for another term, which none of the numbers holds."""
-    n = sum(
-        one.pk in reach.seen and (not department or one.department == department)
-        for one in demand.elsewhere
-    )
+    n = len(_theirs(demand.elsewhere, reach, department))
     if not n:
         return ""
     return copy.text("elsewhere", language, requests=copy.requests_text(n, language))
@@ -1033,6 +1030,8 @@ def first_page(staff: service.Staff, language: str, now: datetime) -> Row | None
         "t": copy.strings(language),
         "nothing": part.nothing,
         "sums": part.sums,
+        # And all that are open, also for another term: as many as their list has.
+        "open": counts.tally([*part.sent, *_theirs(demand.elsewhere, reach, reach.own)]),
         "figures": figures,
         "courses": _course_rows(part.taught, language, _pane_of, MOST_COURSES),
         "courses_more": {

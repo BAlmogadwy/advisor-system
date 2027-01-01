@@ -268,6 +268,38 @@ class TheWholeWayTests(_Department):
         expect(desk.locator("#trainingEmpty")).to_be_visible()
         self.assertEqual(self.trouble, [])
 
+    def test_words_begun_on_one_request_are_there_after_another_is_answered(self) -> None:
+        def three() -> list[ServiceRequest]:
+            kit.student(4400002, name="SECOND SAMPLE")
+            kit.student(4400003, name="THIRD SAMPLE")
+            return [kit.send(sid) for sid in (4400001, 4400002, 4400003)]
+
+        first, second, _third = self._db(three)
+        desk = self._page(self.member, viewport={"width": 1440, "height": 900})
+        self._go(desk, f"{LIST}?tab=approve&programme=AI")
+        panel = desk.locator("#trainingSide")
+        back = panel.locator("#do-send_back")
+
+        def write(case: ServiceRequest, who: str, words: str) -> None:
+            desk.locator(f"#{case.reference} .ext-to").click()
+            expect(panel.locator("h2").first).to_have_text(who)
+            back.locator("summary").click()
+            back.locator("select").select_option("name")
+            back.locator("textarea").fill(words)
+
+        write(second, "Second Sample", "The name on the passport")
+        write(first, "Sara Ahmed Example", "Two names are missing.")
+        back.get_by_role("button", name="Send it back").click()
+        expect(desk.locator("#extNotice")).to_contain_text("went back to the student")
+        desk.locator(f"#{second.reference} .ext-to").click()
+        expect(panel.locator("h2").first).to_have_text("Second Sample")
+        expect(back).to_have_attribute("open", "")
+        expect(back.locator("select")).to_have_value("name")
+        expect(back.locator("textarea")).to_have_value("The name on the passport")
+        now = self._db(lambda: ServiceRequest.objects.get(pk=second.pk).status)
+        self.assertEqual(now, second.status)
+        self.assertEqual(self.trouble, [])
+
     def test_all_that_waits_is_chosen_with_one_press_and_issued_after_a_look(self) -> None:
         def three() -> None:
             for number in (4400002, 4400003):

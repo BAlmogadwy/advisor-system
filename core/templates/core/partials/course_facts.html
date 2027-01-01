@@ -88,13 +88,14 @@
 
   {% if sections.known %}
   <section class="side-sec" id="cdSections" aria-labelledby="cdSectionsHeading">
-    <h2 class="side-h"><span id="cdSectionsHeading">{{ sections.title }}</span>{% if sections.count %}<span class="n">{{ sections.count }}</span>{% info "cdSeatsAbout" %}{% if sections.beside %}{{ sections.beside }} {% endif %}{{ sections.seats }}{% endinfo %}{% endif %}</h2>
+    <h2 class="side-h"><span id="cdSectionsHeading">{{ sections.title }}</span>{% if sections.count %}<span class="n">{{ sections.count }}</span>{% endif %}{% if sections.about %}{% info "cdSeatsAbout" %}{{ sections.about }}{% endinfo %}{% endif %}</h2>
     {% if sections.none %}
       <p>{{ sections.none }}</p>
     {% else %}
       {% if sections.can_plan and not sections.open_request %}{% url 'student_course_to_planner' detail.course_code as to_planner %}{% endif %}
       {% include "core/partials/course_sections.html" with part=sections %}
     {% endif %}
+    {% if sections.seats %}<p class="cs-note" id="cdSeats">{{ sections.seats }}</p>{% endif %}
     {% if sections.open_request %}<p class="cs-note" id="cdOpenRequest">{{ sections.open_request.text }} <a href="{% url 'student_timetable_request' sections.open_request.reference %}">{{ sections.open_request.link }}</a></p>{% endif %}
     {% if sections.after_passing %}<p class="cs-note" id="cdAfterPassing">{{ sections.after_passing }}</p>{% endif %}
     {% if need %}

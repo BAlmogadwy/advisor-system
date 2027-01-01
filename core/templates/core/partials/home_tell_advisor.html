@@ -1,0 +1,8 @@
+{% comment %}
+  A term that has no timetable yet: the button that tells the student's advisor. The home page shows
+  it only where that term was read without error, and not to a student who has sent a timetable of
+  their own: their advisor knows what they want.
+{% endcomment %}<div id="student-home-feedback-no-forecast">
+  <p dir="auto">{{ feedback_entry.no_forecast_body }}</p>
+  <a class="btn btn-outline-secondary" href="{{ feedback_entry.new_url }}">{{ feedback_entry.t.no_forecast_button }}</a>
+</div>

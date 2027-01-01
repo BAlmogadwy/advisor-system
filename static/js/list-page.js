@@ -13,6 +13,8 @@
       The list opens the one that was open when the reader left (`?open=` in the address), or its
       first row, which the server is told (`?beside=first`: nobody has pressed it yet); a reader who
       closed the panel finds it closed the next time.
+      What was typed there and not sent stays with its row while others are looked at, and also when
+      the list is read again: after another one was saved, or when it is narrowed.
       A page that does more with a part listens for `beside:open` on the panel.
 
    3. THE TICKS. Where the rows have an `input[name="pick"]`, the tick in the head of their column
@@ -73,9 +75,48 @@
       try { return localStorage.getItem(KEY) === 'closed'; } catch (_error) { return false; }
     };
     /* Something typed or chosen in it and not sent yet. */
-    const begun = (part) => [...part.querySelectorAll('textarea, input:not([type="hidden"]), select')].some((one) => (
-      one.matches('select') ? [...one.options].some((each) => each.selected !== each.defaultSelected)
-        : one.value !== one.defaultValue || one.checked !== one.defaultChecked));
+    const FIELDS = 'textarea, select, input:not([type="hidden"], [type="password"], [type="file"])';
+    const fieldsOf = (part) => [...part.querySelectorAll(FIELDS)];
+    const changed = (one) => (one.matches('select')
+      // Where no option is marked, the first one is what it came with.
+      ? one.selectedIndex !== [...one.options].reduce((at, each, n) => (each.defaultSelected ? n : at), 0)
+      : one.value !== one.defaultValue || one.checked !== one.defaultChecked);
+    const begun = (part) => fieldsOf(part).some(changed);
+
+    /* ── and over a new reading of the list: in this tab alone, and for a minute ── */
+    const BEGUN = `list-begun:${list.dataset.beside}`;
+    const isTick = (one) => one.matches('[type="checkbox"], [type="radio"]');
+    const fieldAt = (one) => (one.id ? `#${CSS.escape(one.id)}`
+      : `[name="${CSS.escape(one.name)}"]${isTick(one) ? `[value="${CSS.escape(one.value)}"]` : ''}`);
+    let begunOn = {}; // what the row is called -> [[where, what], …]
+    try {
+      const { at, rows: left } = JSON.parse(window.sessionStorage.getItem(BEGUN)) || {};
+      window.sessionStorage.removeItem(BEGUN);
+      if (Date.now() - at < 60000) begunOn = left;
+    } catch (_error) { /* Nothing is kept in this browser. */ }
+
+    function putBack(row, part) {
+      for (const [where, what] of begunOn[row.dataset.ref] || []) {
+        const field = part.querySelector(where);
+        if (!field) continue;
+        if (isTick(field)) field.checked = what; else field.value = what;
+        for (let fold = field.closest('details'); fold; fold = fold.parentElement.closest('details')) fold.open = true;
+      }
+      delete begunOn[row.dataset.ref];
+    }
+
+    let sent = null; // the form that is on its way: its words are not begun any more
+    panel.addEventListener('submit', (event) => { sent = event.defaultPrevented ? null : event.target; });
+    window.addEventListener('pagehide', () => {
+      for (const [row, { part }] of kept) {
+        const left = fieldsOf(part).filter((one) => !(sent && one.form === sent) && changed(one));
+        if (left.length) begunOn[row.dataset.ref] = left.map((one) => [fieldAt(one), isTick(one) ? one.checked : one.value]);
+      }
+      if (!Object.keys(begunOn).length) return;
+      try {
+        window.sessionStorage.setItem(BEGUN, JSON.stringify({ at: Date.now(), rows: begunOn }));
+      } catch (_error) { /* As above. */ }
+    });
 
     function mark(row) {
       for (const other of rows) other.classList.toggle('selected', other === row);
@@ -114,7 +155,10 @@
           if (pressed) window.location.assign(linkOf(row).href); else close(false);
           return;
         }
-        if (fresh && !(part && begun(part))) part = document.importNode(fresh, true);
+        if (fresh && !(part && begun(part))) {
+          part = document.importNode(fresh, true);
+          putBack(row, part);
+        }
         kept.set(row, { part, pressed });
       }
       inside.replaceChildren(part);

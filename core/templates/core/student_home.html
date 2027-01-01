@@ -95,22 +95,15 @@ feedback, so it shows whatever the flags say about sending more.{% endcomment %}
       <div class="empty-state">
         {% icon "calendar" 28 %}
         <h2 class="empty-title" id="student-timetable-title-next">{% if LANGUAGE_CODE == 'ar' %}لا يوجد جدول لهذا الفصل بعد{% else %}No timetable for this term yet{% endif %}</h2>
-        <p dir="auto">{% if LANGUAGE_CODE == 'ar' %}سيظهر هنا بعد قراءته من بوابة الجامعة.{% else %}It appears here once it has been read from the university portal.{% endif %}</p>
+        {% if feedback_entry.no_forecast and not request_entry %}{% include "core/partials/home_tell_advisor.html" %}{% else %}<p dir="auto">{% if LANGUAGE_CODE == 'ar' %}سيظهر هنا بعد قراءته من بوابة الجامعة.{% else %}It appears here once it has been read from the university portal.{% endif %}</p>{% endif %}
       </div>
     </section>
     {% endif %}
     {% else %}
-    {% comment %}Neither an expected nor a registered timetable for the configured term. The
-    button to the advisor only where that term was read without error, and not for a student who
-    has sent a timetable of their own: their advisor knows what they want.{% endcomment %}
     <section class="empty-state" id="student-home-timetable-none" aria-labelledby="student-timetable-title-none">
       {% icon "calendar" 28 %}
       <h2 class="empty-title" id="student-timetable-title-none">{% if LANGUAGE_CODE == 'ar' %}لا يوجد جدول لهذا الفصل بعد{% else %}No timetable for this term yet{% endif %}</h2>
-      {% if feedback_entry.no_forecast and not request_entry %}
-      <div id="student-home-feedback-no-forecast">
-        <p dir="auto">{{ feedback_entry.no_forecast_body }}</p>
-        <a class="btn btn-outline-secondary" href="{{ feedback_entry.new_url }}">{{ feedback_entry.t.no_forecast_button }}</a>
-      </div>
+      {% if feedback_entry.no_forecast and not request_entry %}{% include "core/partials/home_tell_advisor.html" %}
       {% else %}
       <p>{% if LANGUAGE_CODE == 'ar' %}لا تتوفر حاليًا بيانات للجدول المسجّل أو الجدول المتوقع.{% else %}There is no registered or expected timetable in the data.{% endif %}</p>
       {% endif %}

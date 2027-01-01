@@ -829,7 +829,10 @@ def test_the_page_in_both_languages(
         else "الفصل 2، 1448 3 ساعات مقررات الفصل 2، 1448 9 من 12 ساعة من ساعات الخطة"
     )
     assert [one["x"] for one in head.select(".sgr-adds")] == ["6"]
-    assert _words(page.select_one("#sgrAbout")) == note
+    assert _words(page.select_one(".sgr-sure > .sgr-word")) == (
+        "An estimate" if language == "en" else "تقديري"
+    )
+    assert _words(page.select_one(".sgr-sure > #sgrAbout")) == note
 
 
 @pytest.mark.parametrize("language", ["en", "ar"])

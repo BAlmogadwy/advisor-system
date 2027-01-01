@@ -89,6 +89,7 @@ WORDS: Mapping[str, tuple[str, str]] = {
     "programme_elective": ("Programme elective", "مقرر اختياري في البرنامج"),
     "university_elective": ("University elective", "متطلب جامعة اختياري"),
     "free_elective": ("Free elective", "مقرر اختياري حر"),
+    "estimated": ("An estimate", "تقديري"),
     # The sentence of the planner, which gives the same estimate.
     "estimate": (
         "An estimate: it assumes you pass every course and take up to {hours} hours in each later"
@@ -438,6 +439,7 @@ def page(student_id: int, language: str) -> dict[str, Any]:
                 "hours_of_the_plan",
                 "which_plan",
                 "until_then",
+                "estimated",
                 NEW,
                 LEFT_OUT,
             )

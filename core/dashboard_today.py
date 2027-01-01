@@ -181,22 +181,23 @@ def _audit_row(sidebar: Mapping[str, Any], center: Mapping[str, Any], language: 
 def _requests_row(
     sidebar: Mapping[str, Any], asks: Mapping[str, Any] | None, language: str
 ) -> list[Row]:
-    """The same numbers as the page that adds the requests up."""
+    """As many as the list has that the row opens. The sums hold the planned term alone, and while
+    two terms are on, requests for the other one are open as well."""
     if not (sidebar["can_timetable_requests_staff"] or asks):
         return []
-    sums = asks["sums"] if asks else None
     # Nothing waits on somebody who only reads them: the sums are their page.
     reads = bool(sidebar["only_reads_requests"])
-    final = sums.final if sums else 0
+    found = asks["sums" if reads else "open"] if asks else None
+    final = found.final if found else 0
     return [
         _row(
             "requests",
             _say("requests", language),
             reverse("timetable_request_demand" if reads else "staff_timetable_requests"),
             yours=None if reads else sidebar["timetable_requests_staff_count"],
-            everyones=sums.waiting if sums else None,
+            everyones=found.waiting if found else None,
             note=_say("final", language, n=_count(final)) if final else "",
-            oldest=_days_text(sums.oldest if sums else None, language),
+            oldest=_days_text(found.oldest if found else None, language),
         )
     ]
 

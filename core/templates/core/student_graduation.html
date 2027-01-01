@@ -30,7 +30,7 @@
   </div>
   {% endif %}
   {% endfor %}
-  {% info "sgrAbout" %}{{ plan.note }}{% endinfo %}
+  <p class="sgr-sure"><span class="sgr-word">{{ plan.words.estimated }}</span>{% info "sgrAbout" %}{{ plan.note }}{% endinfo %}</p>
 </div>
 
 <div class="sgr app-fill" role="region" aria-label="{{ plan.words.until_then }}" tabindex="0">

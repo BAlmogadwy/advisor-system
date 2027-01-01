@@ -239,6 +239,48 @@ class TheEscalatedCasesTests(_Browsers):
         expect(page.locator("h1")).to_have_text(first.reference)
         self.assertEqual(self.trouble, [])
 
+    def test_words_begun_on_one_case_are_there_after_another_is_answered(self) -> None:
+        """The list is read again then, and when it is narrowed."""
+        mine = {"status": Status.ASSIGNED, "assigned_adviser_id": "9001"}
+        first, second = self._case("The first one?", **mine), self._case("The second one?", **mine)
+        page = self._page(self.people.advisor, viewport=COMPUTER)
+        self._go(page, LIST)
+        panel = page.locator("#aiSide")
+
+        def look_at(case, question: str) -> None:
+            page.locator(f'[data-ref="{case.reference}"] .ai-asked p').click()
+            expect(panel.locator(".ai-question")).to_have_text(question)
+
+        def begun() -> None:
+            look_at(first, "The first one?")
+            expect(panel.locator("#ai-reply")).to_have_value("Come on Sunday, and bring")
+            expect(panel.locator("#ai-note")).to_have_value("Ask the registrar.")
+
+        look_at(first, "The first one?")
+        panel.locator("#ai-reply").fill("Come on Sunday, and bring")
+        panel.locator("#aiNotePart > summary").click()
+        panel.locator("#ai-note").fill("Ask the registrar.")
+        look_at(second, "The second one?")
+        panel.locator("#ai-reply").fill("Yes, until Thursday.")
+        panel.locator('[data-ai-status="RESOLVED"]').click()
+        expect(page.locator(".ux-toast-title")).to_have_text("Case resolved")
+        begun()
+        # What was sent is not begun any more, and nothing of the first was saved.
+        look_at(second, "The second one?")
+        expect(panel.locator("#ai-reply")).to_have_value("Yes, until Thursday.")
+        self.assertEqual(self._now(first).resolution_message, "")
+        # Any other way to the same list brings them back as well, once.
+        page.reload()
+        begun()
+        panel.locator("#ai-reply").fill("")
+        panel.locator("#ai-note").fill("")
+        page.reload()
+        look_at(first, "The first one?")
+        expect(panel.locator("#ai-reply")).to_have_value("")
+        kept = "Object.keys(sessionStorage).filter((name) => name.startsWith('list-begun'))"
+        self.assertEqual(page.evaluate(kept), [])
+        self.assertEqual(self.trouble, [])
+
     def test_a_pressed_row_opens_beside_the_list_or_where_there_is_no_room_its_page(self) -> None:
         first = self._case("The first one?")
         self._case("The second one?")

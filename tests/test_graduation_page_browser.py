@@ -40,7 +40,8 @@ PLAN = {
 TO_ADD = ("PHYS103", "AI463", "AI464", "AI4651")
 OWN, RECOMMENDED = '[data-plan="registered"]', '[data-plan="recommended"]'
 
-# A code is one piece, and the sign stands beside the answer. On a phone no term stands beside another;
+# A code is one piece, and the word that it is an estimate stands with its sign on the line of the
+# answer, or where two answers leave it no room, under them. On a phone no term stands beside another;
 # on a computer they do, and the bars of a row are on one line, in the page's own fonts.
 PLACES = r"""(own) => {
   const faults = [], rows = {};
@@ -49,8 +50,12 @@ PLACES = r"""(own) => {
     const lines = new Set([...code.getClientRects()].map((part) => Math.round(part.top)));
     if (lines.size > 1) faults.push(`broken in two: ${code.textContent}`);
   }
-  const sign = document.querySelector('.sgr-top > .ux-info').getBoundingClientRect();
-  if (sign.top + sign.height / 2 > shown('.sgr-answer').at(-1).getBoundingClientRect().bottom) faults.push('the sign is under the answer');
+  const sign = document.querySelector('.sgr-sure > .ux-info').getBoundingClientRect(), at = sign.top + sign.height / 2;
+  const word = document.querySelector('.sgr-sure > .sgr-word').getBoundingClientRect();
+  if (Math.abs(word.top + word.height / 2 - at) > 2) faults.push('the word is not beside its sign');
+  const two = shown('label.sgr-answer').length > 1, box = (node) => node.getBoundingClientRect();
+  const answer = two ? box(shown('.sgr-answer').at(-1)) : box(shown('.sgr-when')[0]);
+  if (two && innerWidth <= 1024 ? at < answer.bottom : at > answer.bottom) faults.push('the word is not where the answer is');
   for (const term of shown('.sgr-term')) {
     const bar = term.querySelector('.sgr-bar').getBoundingClientRect();
     (rows[Math.round(term.getBoundingClientRect().top)] ??= []).push(Math.round(bar.top));

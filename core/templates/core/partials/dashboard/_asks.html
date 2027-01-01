@@ -43,7 +43,7 @@
               {% for row in asks.courses %}
               <tr class="db-go" role="row">
                 <th scope="row" role="rowheader" class="ov-c-code"><a href="{{ row.url }}"><bdi dir="ltr">{{ row.code }}</bdi></a></th>
-                <td role="cell" class="ov-c-name"><bdi>{{ row.name|striptags|course_name }}</bdi></td>
+                <td role="cell" class="ov-c-name">{{ row.name }}</td>
                 <td role="cell" class="num ov-c-asks" data-label="{{ asks.t.col_students }}">{% include "core/partials/bar_of.html" with share=row.width %}{% if row.students %}<b>{{ row.students|figure }}</b>{% else %}<span class="db-no">0</span>{% endif %}</td>
                 <td role="cell" class="num ov-c-n" data-label="{{ asks.t.col_final }}">{% if row.final %}{{ row.final|figure }}{% else %}<span class="db-no">0</span>{% endif %}</td>
                 <td role="cell" class="num ov-c-n" data-label="{{ asks.t.col_short }}">{% if row.short %}<b class="is-short">{{ row.short|figure }}</b>{% else %}<span class="db-no">{{ row.short|default_if_none:"–" }}</span>{% endif %}</td>
