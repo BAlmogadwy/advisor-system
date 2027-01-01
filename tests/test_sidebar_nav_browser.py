@@ -557,9 +557,7 @@ class SidebarNavBrowserTests(StaticLiveServerTestCase):
         # Before any script of the page has run, in both languages.
         for language in ("en", "ar"):
             first = self._before_the_module("", path=workspace, language=language)
-            self.assertAlmostEqual(
-                first.locator("#appSidebar").bounding_box()["width"], 52, delta=2
-            )
+            expect(first.locator("#appSidebar")).to_have_css("width", "52px")
             first.context.close()
 
         context = self._context()

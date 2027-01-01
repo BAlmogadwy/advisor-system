@@ -62,11 +62,8 @@ from core.services.section_home_report import (
     short_name,
 )
 from core.services.section_homes import Need, share_sections
-from core.services.section_plan_pipeline import (
-    SizingRules,
-    plan_all_programmes,
-    plan_programmes,
-)
+from core.services.section_plan_pipeline import plan_all_programmes, plan_programmes
+from core.services.section_planning import Sizes
 from core.services.timetable_assignment_models import (
     RiskTier,
     SectionMeeting,
@@ -1093,12 +1090,12 @@ def test_ds7f_every_programme_of_the_college_has_a_department(db):
 
 # ── DS8: Section Planning ────────────────────────────────────────────────
 
-RULES = SizingRules(max_local_4cr=25, max_local_other=40, max_external=50)
+RULES = Sizes(max_local_4cr=25, max_local_other=40, max_external=50)
 
 
 def _rows(plan) -> dict[str, dict]:
     """Each course's row without what only the page adds to it."""
-    more = ("limit_source", "slots", "programs")
+    more = ("limit_source", "slots", "programs", "off_timetable", "no_course")
     rows = {row["course_key"]: {k: v for k, v in row.items() if k not in more} for row in plan}
     for row in rows.values():
         for its in row.get("departments", ()):
