@@ -26,11 +26,11 @@
 .mv-courses tbody tr:hover > th[scope="row"] { background: var(--surface); }
 /* Coming back from a section, its course stands clear of what stays at the top. */
 .mv-courses tbody tr { scroll-margin-block-start: calc(var(--page-head-h) + 48px); }
-.mv-course { overflow-wrap: break-word; }
-/* On both sides, because a name may run the other way than its page. */
-.mv-code + .mv-called { margin-inline: 8px; }
+/* The gap is the row's own space: a margin stands at the wrong end of a name that runs the other
+   way than its page and takes two lines. */
+.mv-course { overflow-wrap: break-word; word-spacing: 8px; }
+.mv-course > * { word-spacing: normal; }
 .mv-side { color: var(--t3); font-size: var(--text-xs); white-space: nowrap; }
-.mv-code + .mv-side { margin-inline-start: 8px; }
 .mv-links { display: flex; flex-wrap: wrap; gap: 0 18px; }
 .mv-links a { display: inline-flex; align-items: center; gap: 5px; min-block-size: 24px; border-radius: var(--radius-xs); color: var(--t3); font-variant-numeric: tabular-nums; text-decoration: none; }
 .mv-links bdi { color: var(--text-brand); font-weight: 600; }

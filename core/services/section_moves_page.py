@@ -1078,7 +1078,9 @@ def _by_day(weeks: Sequence[tuple[str, Mapping[str, Any]]], language: str) -> li
     for key in dict.fromkeys(day for _label, of_week in held for day in of_week):
         found = [(label, of_week.get(key)) for label, of_week in held]
         named = next(day for _label, day in found if day is not None)
-        parts = [{"label": label, "classes": day["classes"] if day else []} for label, day in found]
+        parts: list[dict[str, Any]] = [
+            {"label": label, "classes": day["classes"] if day else []} for label, day in found
+        ]
         met = [[(c["code"], c["section"], c["start"]) for c in part["classes"]] for part in parts]
         days.append(
             {
