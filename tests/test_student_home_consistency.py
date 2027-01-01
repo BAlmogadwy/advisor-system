@@ -164,18 +164,17 @@ def test_expected_plan_is_labelled_and_never_counted_as_registered(
     assert response.context["recommendations_already_current"] == []
     assert CURRENT in response.context["recommendations_already_expected"]
     assert "My expected timetable" in body
-    assert "not an actual registration" in body
+    assert "A plan, not a registration" in body
     assert _timetable_codes(response) == {CURRENT}
 
 
 def test_home_states_the_read_only_boundary_and_links_recommendations(home_student):
     body = _response(home_student).content.decode()
-    copy = re.sub(r"\s+", " ", body).lower()
-
-    assert "read-only" in copy
-    assert re.search(r"(?:does not|doesn't|neither) save?s?", copy)
-    assert re.search(r"(?:does not|doesn't|nor) register?s?", copy)
-    assert re.search(r"(?:main university portal|university(?:'s)? main portal)", copy)
+    # Behind the sign beside the suggestions, and there only.
+    (about,) = re.findall(r'<span id="homeSuggestedAbout" hidden>(.*?)</span>', body, re.DOTALL)
+    copy = re.sub(r"\s+", " ", about)
+    assert "do not check which sections are open" in copy
+    assert "Registration is in the university portal." in copy
 
     detail_url = reverse("student_course_detail_page", args=[NEXT])
     assert re.search(

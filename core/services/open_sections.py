@@ -200,6 +200,11 @@ class OpenSections:
         day = seats_uploaded(self.term).get(self._student[1])
         return day if _count(day) else None
 
+    @cached_property
+    def _asked(self) -> dict[str, Wall]:
+        """What was found already, so a page that asked for a whole list asks for none again."""
+        return {}
+
     def wall(self, code: str) -> Wall | None:
         """What the student meets who looks for a seat in this course. None where their record
         does not say enough."""
@@ -210,9 +215,11 @@ class OpenSections:
         if not (self.known and codes):
             return {}
         program, side = self._student
-        fresh = {side} if self.seats_on is not None else set[str]()
-        found = walls(self.term, (Seeker(program, side, code) for code in codes), fresh)
-        return {one.code: wall for one, wall in found.items()}
+        if new := set(codes) - set(self._asked):
+            fresh = {side} if self.seats_on is not None else set[str]()
+            found = walls(self.term, (Seeker(program, side, code) for code in new), fresh)
+            self._asked.update({one.code: wall for one, wall in found.items()})
+        return {code: self._asked[code] for code in codes if code in self._asked}
 
     def of(self, codes: Collection[str]) -> dict[str, list[dict[str, Any]]]:
         """The sections of each of those courses, by label. A course with none is not in it.

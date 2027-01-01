@@ -53,14 +53,16 @@ STAFF_FLAGS = (
 
 #: Each link, and the flag that has to be on for it to be drawn. None means the
 #: staff branch always draws it. In the order the partial draws them.
+#: (2027-01-01, the owner's new look: the dashboard has a link, and what waits comes first.)
 STAFF_LINKS = (
-    ("/#student", None),
-    ("/virtual-advisor/", None),
+    ("/#overview", None),
     ("/ops/timetable-requests/", "can_timetable_requests_staff"),
-    ("/ops/timetable-demand/", "can_request_demand"),
-    ("/ops/section-moves/", "can_section_moves"),
     ("/ops/timetable-feedback/", "can_timetable_feedback_staff"),
     ("/ops/advisor-cases/", "can_advisor_inbox"),
+    ("/ops/timetable-demand/", "can_request_demand"),
+    ("/ops/section-moves/", "can_section_moves"),
+    ("/#student", None),
+    ("/virtual-advisor/", None),
     ("/#batch", "can_db_admin"),
     ("/#debug", "can_db_admin"),
     ("/#plan", None),
@@ -223,6 +225,21 @@ def test_a_staff_role_sees_exactly_the_links_its_flags_allow(
         assert _hrefs(html) == _expected(STAFF_LINKS, flags), (role, flags)
 
 
+def test_an_advisor_finds_their_own_students_beside_the_dashboard(partial) -> None:
+    """Who sees the students they advise and no other has the list of them as a page of their own,
+    and not among the reports on a department."""
+    html = _render(partial, role="STAFF", can_view_portfolio=True, own_students_only=True)
+    assert _hrefs(html)[:2] == ["/#overview", "/advisor-portfolio/"]
+    assert _hrefs(html).count("/advisor-portfolio/") == 1
+    assert 'data-group="insights"' not in html, "no heading over nothing"
+    (link,) = re.findall(r'<a[^>]*href="/advisor-portfolio/"[^>]*>.*?</a>', html, re.S)
+    assert strip_tags(link).strip() == "My students"
+
+    html = _render(partial, role="STAFF", can_view_portfolio=True, own_students_only=False)
+    assert _nesting(html).groups["insights"] == ["/advisor-portfolio/"]
+    assert "My students" not in html
+
+
 def test_graduation_planning_shows_on_its_own_flag(partial) -> None:
     # The regression the restructure introduced and this file caught: the group
     # wrapper has to be the union of its links' conditions, not the header's
@@ -342,7 +359,7 @@ def test_a_student_finds_the_services_of_the_department_among_the_own_pages(part
     ]
     assert "/ops/extensions/" not in html and 'data-group="services"' not in html
     (link,) = re.findall(r'<a[^>]*href="/student/training/"[^>]*>.*?</a>', html, re.S)
-    assert 'aria-current="page"' in link and "nav-a nav-link active" in link
+    assert 'aria-current="page"' in link and 'class="nav-a nav-own nav-link active"' in link
     assert '<span class="nav-badge" aria-hidden="true">2</span>' in link
     assert re.search(r'class="visually-hidden"> \(New: 2\)</span>', link)
 
@@ -429,7 +446,7 @@ def test_a_username_may_go_on_to_a_second_line_after_its_own_signs(
 ) -> None:
     user = SimpleNamespace(is_authenticated=True, username=username)
     html = _render(partial, role="ADVISOR", user=user)
-    (name,) = re.findall(r'<div class="u-nm">(.*?)</div>', html, re.S)
+    (name,) = re.findall(r'<span class="u-nm">(.*?)</span>', html, re.S)
     assert name == drawn
     # Whoever copies the name gets the name: no space, no hidden hyphen.
     assert unescape(strip_tags(name)) == username
@@ -438,10 +455,10 @@ def test_a_username_may_go_on_to_a_second_line_after_its_own_signs(
 @pytest.mark.parametrize(
     "role", ["SUPER_ADMIN", "GENERAL_ACADEMIC_ADVISOR", "ADVISOR", "STUDENT", "EXAM_COMMITTEE"]
 )
-def test_every_link_sits_in_a_named_group(partial, role) -> None:
-    """The palette reads each destination's section from its group's header, and
-    the rail separates the groups: a link outside one would have no section and
-    no separator."""
+def test_every_link_but_ones_own_pages_sits_in_a_named_group(partial, role) -> None:
+    """The palette reads each destination's section from its group's header, and the rail
+    separates the groups. A person's own pages stand before them, with no heading: the dashboard,
+    and everything a student or the exam committee has."""
     flags = {flag: True for flag in STAFF_FLAGS}
     html = _render(
         partial,
@@ -455,11 +472,17 @@ def test_every_link_sits_in_a_named_group(partial, role) -> None:
         **flags,
     )
     seen = _nesting(html)
-    assert len(seen.links) == len(_hrefs(html)) > 0
-    stray = [place for place in seen.links if place[0] is None or not place[1]]
-    assert stray == [], stray
-    for group, hrefs in seen.groups.items():
-        assert hrefs, f"{group} has a header and no links"
+    hrefs = _hrefs(html)
+    own = {
+        "STUDENT": _expected(STUDENT_LINKS, {"can_timetable_feedback": True}),
+        "EXAM_COMMITTEE": ["/exam-timetable/"],
+    }.get(role, ["/#overview"])
+    placed = list(zip(hrefs, seen.links, strict=True))
+    assert [href for href, (group, _in_items) in placed if group is None] == own
+    assert placed[: len(own)] == [(href, (None, False)) for href in own]
+    assert all(in_items for _href, (group, in_items) in placed if group is not None)
+    for group, links in seen.groups.items():
+        assert links, f"{group} has a header and no links"
         assert 'id="nav-lbl-' + group + '"' in html, group
         assert 'aria-labelledby="nav-lbl-' + group + '"' in html, group
 

@@ -83,6 +83,13 @@ def request_of(case: TimetableRequest, language: str = "en") -> BeautifulSoup:
     return soup(client.get(reverse("student_timetable_request", args=[case.reference])))
 
 
+def behind(part: Tag, sign: str) -> str:
+    """What an information sign tells who opens it."""
+    words_of = part.find(id=sign)
+    assert part.select_one(f'.ux-info[aria-describedby="{sign}"]') is not None
+    return read(words_of)
+
+
 def lines(part: Tag, *, folded: bool = False) -> dict[str, dict[str, str]]:
     """Each section that is listed: its times, what is said of the week, its seats, its button."""
     rest = part.select(".cs-rest .cs-line")
@@ -106,7 +113,8 @@ def test_the_page_of_a_course_lists_its_sections_with_their_times(world, languag
     page = page_of("SP211", language)
 
     part = page.select_one("#cdSections")
-    assert read(part.select_one("h2")) == words("title", language)
+    assert read(part.select_one("#cdSectionsHeading")) == words("title", language)
+    assert read(part.select_one("h2 .n")) == "2"
     found = lines(part)
     assert list(found) == ["M1", "M2"]
     assert found["M2"] == {
@@ -117,7 +125,7 @@ def test_the_page_of_a_course_lists_its_sections_with_their_times(world, languag
     }
     assert part.select_one(".cs-rest") is None
     # Nothing was uploaded, so of the seats it is only said who knows them.
-    assert read(part.select_one(".cs-note")) == " ".join(
+    assert behind(part, "cdSeatsAbout") == " ".join(
         [words("beside_registered", language), words("seats_unknown", language)]
     )
 
@@ -127,7 +135,7 @@ def sp_meetings(classes: tuple[tuple[str, str, str], ...]) -> list[dict[str, str
 
 
 @LANGUAGES
-def test_the_seats_are_told_with_their_day_and_a_full_section_is_folded_away(world, language):
+def test_the_seats_are_told_with_their_day_and_a_full_section_comes_last(world, language):
     day = sp.upload_seats()
     sp.seats(world.sections["SP211", "M1"], 25, 25)
     sp.seats(world.sections["SP211", "M2"], 25, 24)
@@ -135,13 +143,27 @@ def test_the_seats_are_told_with_their_day_and_a_full_section_is_folded_away(wor
     part = page_of("SP211", language).select_one("#cdSections")
 
     one = {"en": "1 free seat", "ar": "مقعد شاغر واحد"}[language]
-    assert {label: line["seats"] for label, line in lines(part).items()} == {"M2": one}
-    assert read(part.select_one(".cs-rest summary")) == words("rest", language, n=1)
-    full = lines(part, folded=True)["M1"]
-    assert full["seats"] == words("full", language)
+    found = lines(part)
+    assert [(label, line["seats"]) for label, line in found.items()] == [
+        ("M2", one),
+        ("M1", words("full", language)),
+    ]
     # It can still be asked for: that is how the department learns of it.
-    assert full["button"] == words("build_with", language, section="M1")
-    assert words("seats_on", language, date=day.isoformat()) in read(part.select_one(".cs-note"))
+    assert found["M1"]["button"] == words("build_with", language, section="M1")
+    assert part.select_one('.cs-line[data-full="true"] .cs-label').get_text(strip=True) == "M1"
+    assert words("seats_on", language, date=day.isoformat()) in behind(part, "cdSeatsAbout")
+
+
+@LANGUAGES
+def test_of_many_sections_the_full_ones_are_folded_away(world, language):
+    sp.upload_seats()
+    sp.seats(world.sections["SP211", "M1"], 25, 25)
+    for number in range(3, course_sections.SHOWN_AT_ONCE + 2):
+        sp.add_section("SP211", f"M{number}", (("THU", "08:00", "09:00"),))
+    part = page_of("SP211", language).select_one("#cdSections")
+    assert len(lines(part)) == course_sections.SHOWN_AT_ONCE and "M1" not in lines(part)
+    assert list(lines(part, folded=True)) == ["M1"]
+    assert read(part.select_one(".cs-rest summary")) == words("rest", language, n=1)
 
 
 @pytest.mark.parametrize(
@@ -165,7 +187,7 @@ def test_a_section_that_meets_another_class_names_that_course(world):
     found = lines(page_of("SP212").select_one("#cdSections"))
     # It is the only one, so it is not hidden behind anything.
     assert found["M1"]["beside"] == "At the same time as SP202"
-    assert found["M1"]["button"] == "Build a timetable with M1"
+    assert found["M1"]["button"] == "Add M1"
 
 
 @pytest.mark.parametrize(
@@ -183,27 +205,21 @@ def test_the_students_own_section_comes_first_and_is_not_offered_to_them(source,
     # Full, and still at the top: it is theirs.
     assert (found["M1"]["beside"], found["M1"]["button"]) == (words(f"own_{kind}"), "")
     # Beside the other courses, not beside the class it would replace.
-    assert (found["M2"]["beside"], found["M2"]["button"]) == (
-        "No clash",
-        "Build a timetable with M2",
-    )
-    assert words(f"beside_{kind}") in read(part.select_one(".cs-note"))
+    assert (found["M2"]["beside"], found["M2"]["button"]) == ("No clash", "Add M2")
+    assert words(f"beside_{kind}") in behind(part, "cdSeatsAbout")
 
 
 def test_another_section_at_the_time_of_the_one_they_are_in_is_no_clash(world):
     sp.add_section("SP202", "M3", (("MON", "09:30", "10:20"),))
     found = lines(page_of("SP202").select_one("#cdSections"))
-    assert (found["M3"]["beside"], found["M3"]["button"]) == (
-        "No clash",
-        "Build a timetable with M3",
-    )
+    assert (found["M3"]["beside"], found["M3"]["button"]) == ("No clash", "Add M3")
 
 
 def test_without_a_week_nothing_is_said_to_fit_or_to_clash():
     sp.build_world(source=None)
     part = page_of("SP211").select_one("#cdSections")
     assert {line["beside"] for line in lines(part).values()} == {""}
-    assert read(part.select_one(".cs-note")) == words("seats_unknown")
+    assert behind(part, "cdSeatsAbout") == words("seats_unknown")
 
 
 @LANGUAGES
@@ -267,8 +283,8 @@ def test_an_open_request_is_the_week_they_wait_for_and_the_place_to_write(world)
     found = lines(part)
     assert found["M2"]["beside"] == words("own_asked")
     assert found["M1"]["beside"] == "At the same time as SP212"
-    assert words("beside_asked") in read(part.select_one(".cs-note"))
-    assert not part.select("form, button")
+    assert words("beside_asked") in behind(part, "cdSeatsAbout")
+    assert not part.select("form, .btn")
     (link,) = page.select("#cdOpenRequest a")
     assert link["href"] == reverse("student_timetable_request", args=[case.reference])
     assert case.reference in read(page.select_one("#cdOpenRequest"))
@@ -315,8 +331,8 @@ def test_a_named_elective_has_a_page_of_its_own_with_its_sections(world, languag
 def test_an_elective_whose_prerequisites_are_missing_says_which(world):
     sp.name_elective("SP472", needs="SP302, 90(HOURS)")
     page = page_of("SP472")
-    reasons = read(page.select_one(".cd-reasons"))
-    assert "SP302" in reasons and "90" in reasons
+    assert "SP302" in read(page.select_one("#cdPrereqs"))
+    assert "90" in read(page.select_one(".cd-reasons"))
     assert not page.select(".cd-actions button")
 
 
@@ -433,8 +449,8 @@ def test_another_section_is_compared_with_the_week_that_was_asked_for(world, peo
     page = request_of(case)
 
     others = page.select_one("#ttrOthers-SP212")
-    assert list(lines(others)) == ["M3"]
-    clashing = lines(others, folded=True)["M2"]
+    assert list(lines(others)) == ["M3", "M2"], "the one that fits comes first"
+    clashing = lines(others)["M2"]
     assert clashing["beside"] == "At the same time as SP202"
     # Nobody could register it in that week, so there is nothing to write.
     assert clashing["button"] == ""

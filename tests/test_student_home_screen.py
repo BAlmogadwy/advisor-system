@@ -210,16 +210,12 @@ def test_the_other_pages_count_one_credit_in_the_singular_too(student):
         return " ".join(BeautifulSoup(page, "html.parser").select_one("main").get_text(" ").split())
 
     courses = words("student_courses")
-    assert (
-        "It directly unlocks 1 course and sits on the prerequisite chain of 1 remaining course."
-        in (courses.replace(" .", "."))
-    )
     StudentCourse.objects.create(
         student_id=sid, course=Course.objects.get(course_code="SA101"), status="studying"
     )
     for page in (courses, words("student_courses")):
-        assert "1 credit" in page
-        assert not re.search(r"\b1 (credits|courses|remaining courses)\b", page)
+        assert "1 hour" in page
+        assert not re.search(r"\b1 (hours|credits|courses|remaining courses)\b", page)
 
 
 # ── the plan state ───────────────────────────────────────────────
@@ -250,10 +246,11 @@ def test_the_summary_is_four_numbers_and_the_states_are_on_the_courses_page_alon
     courses = client.get(reverse("student_courses"), SERVER_NAME="testserver").content.decode()
     states = BeautifulSoup(courses, "html.parser").select("[data-course-state]")
     assert [state["data-course-state"] for state in states] == [
+        "open_other",
+        "one_step",
+        "electives",
+        "studying",
         "passed",
-        "open",
-        "one-step",
-        "blocked-deeper",
     ]
 
 

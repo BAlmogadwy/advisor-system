@@ -364,33 +364,44 @@ def test_a_map_has_room_for_one_code() -> None:
     assert name_electives({"graph": passed}, SID, 1448, 1)["graph"] == passed
 
 
+def _lines(client: Client, place: str = "electives") -> tuple[str, dict[str, str]]:
+    """One group of the list of the courses: how many it counts, and the words of each line."""
+    page = client.get("/student/courses/", HTTP_ACCEPT_LANGUAGE="en").content.decode()
+    group = BeautifulSoup(page, "html.parser").select_one(f"#courses-{place}")
+    assert group is not None
+    lines = {}
+    for row in group.select(".cl-row"):
+        cells = [row.select_one(cell) for cell in (".cl-name", ".cl-said")]
+        words = (cell.get_text(" ") if cell else "" for cell in cells)
+        lines[str(row["data-code"])] = " | ".join(" ".join(one.split()) for one in words)
+    count = group.select_one(".cl-head .n")
+    return count.get_text() if count else "", lines
+
+
 def test_my_courses_lists_the_mapped_courses(student: Client) -> None:
-    page = student.get("/student/courses/", HTTP_ACCEPT_LANGUAGE="en").content.decode()
-    part = page[page.index('id="elective-courses"') : page.index('id="blocked-courses"')]
-    assert "Q7 name" in part and "Q8 name" in part and "Q9" not in part
-    assert part.count("Requirements met") == 1
-    assert "Needs" in part and "CORE1" in part
-    assert part.count("The department has not named the course yet") == 1  # M2
+    count, lines = _lines(student)
+    # Two electives of the plan: the courses named for M1, and M2, for which nobody named one.
+    assert count == "2" and list(lines) == ["Q7", "Q8", "M2"]
+    assert lines["Q7"].startswith("Q7 name for M1 | ") and "Needs" not in lines["Q7"]
+    assert lines["Q8"] == "Q8 name for M1 | Needs CORE1"
+    assert lines["M2"].endswith("| Not named yet")
 
     _take("M1", "studying")
     page = student.get("/student/courses/", HTTP_ACCEPT_LANGUAGE="en").content.decode()
-    assert '<span class="badge text-bg-primary" dir="ltr">Q7 / Q8</span>' in page
+    studying = BeautifulSoup(page, "html.parser").select_one("#courses-studying .row-code")
+    assert studying is not None and studying.get_text(strip=True) == "Q7 / Q8"
 
 
 def test_my_courses_lists_a_course_once(student: Client) -> None:
     _also_map("M2", "Q7")
-
-    def part() -> str:
-        page = student.get("/student/courses/", HTTP_ACCEPT_LANGUAGE="en").content.decode()
-        return page[page.index('id="elective-courses"') : page.index('id="blocked-courses"')]
-
-    shown = part()
-    assert shown.count("Q7 name") == 1 and '<bdi dir="ltr">M1, M2</bdi>' in shown
-    assert '<span class="badge text-bg-secondary">2</span>' in shown
+    count, lines = _lines(student)
+    assert count == "2" and lines["Q7"].startswith("Q7 name for M1, M2 | ")
     _take("Q7", "studying")
-    shown = part()
-    assert shown.count("In progress") == shown.count("Q7 name") == 1
-    assert shown.count("Its courses are all passed or being taken") == 1
+    count, lines = _lines(student)
+    assert lines["Q7"].endswith("| Studying")
+    assert [line.rpartition("| ")[2] for line in lines.values()].count(
+        "Its courses are passed or being taken"
+    ) == 1
 
 
 @pytest.mark.parametrize(("mode", "open_now"), [("strict", False), ("relaxed", True)])

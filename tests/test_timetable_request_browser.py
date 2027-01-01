@@ -141,6 +141,8 @@ LAYOUT = r"""(part) => {
   for (const field of root.querySelectorAll('select, input[placeholder]')) {
     if (!field.checkVisibility() || (field.tagName === 'INPUT' && field.value)) continue;
     const style = getComputedStyle(field);
+    // A field that is a sign until it is used.
+    if (style.position === 'absolute' && field.getBoundingClientRect().width <= 1.5) continue;
     const shown = field.tagName === 'SELECT' ? field.options[field.selectedIndex].text : field.placeholder;
     pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
     const room = field.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);

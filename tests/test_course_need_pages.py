@@ -28,7 +28,7 @@ from core.services.rate_limit import CONVERSATION, LIMITS
 from core.services.real_sections import Term
 from tests import student_planner_support as sp
 from tests import timetable_request_support as tr
-from tests.test_course_sections import page_of, read, request_of, said, soup
+from tests.test_course_sections import behind, page_of, read, request_of, said, soup
 
 pytestmark = pytest.mark.django_db
 LANGUAGES = pytest.mark.parametrize("language", ["en", "ar"])
@@ -101,9 +101,12 @@ def test_a_course_without_a_section_offers_to_say_that_it_is_needed(world, langu
     # The list above says already that there is no section.
     assert course_sections.text("none", language) in read(page.select_one("#cdSections"))
     college = course_need_page.text("college", language)
-    assert lines(part) == [words("what_it_does", language, Department=college)]
-    (button,) = part.select("button")
+    (button,) = part.select(".btn")
     assert read(button) == words("say", language) and "btn-primary" in button["class"]
+    # Who sees it, behind the sign; what it is not, where nobody can miss it.
+    assert not lines(part)
+    assert behind(part, "cdNeedAbout") == words("what_it_does", language, Department=college)
+    assert read(part.select_one("form small")) == words("what_it_is_not", language)
     # The planner can do nothing with it.
     planner = reverse("student_course_to_planner", args=[NO_SECTION])
     assert not page.select(f'form[action="{planner}"]')
@@ -114,8 +117,8 @@ def test_a_course_with_full_sections_says_so_first(world, language):
     full(world, "M1", "M2")
     page = page_of(SECTIONS, language)
     part = need_of(page)
-    assert news(part) == lines(part)[0] == words("lead_ALL_FULL", language)
-    assert len(lines(part)) == 2 and "btn-primary" in part.select_one("button")["class"]
+    assert [news(part)] == lines(part) == [words("lead_ALL_FULL", language)]
+    assert "btn-primary" in part.select_one("button")["class"]
     # A plan can still be made with it, for the day a seat is free. That is not the main thing now.
     planner = reverse("student_course_to_planner", args=[SECTIONS])
     (button,) = page.select(f'form.cd-actions[action="{planner}"] button')
@@ -126,7 +129,7 @@ def test_a_course_with_full_sections_says_so_first(world, language):
 def test_where_no_seat_is_known_the_button_does_not_stand_out(world, language):
     page = page_of(SECTIONS, language)
     part = need_of(page)
-    assert lines(part)[0] == words("lead_SEATS_UNKNOWN", language) and len(lines(part)) == 2
+    assert lines(part) == [words("lead_SEATS_UNKNOWN", language)]
     assert not news(part) and "btn-outline-secondary" in part.select_one("button")["class"]
     assert "btn-primary" in page.select_one("form.cd-actions button")["class"]
 
@@ -141,8 +144,8 @@ def test_the_department_that_teaches_the_course_is_named(world, language, name):
     )
     sp.add_course("CS999", name="LOGIC")
     reader = said(copy.text("department_named_first", language, name=copy.name_html(name)))
-    offered = lines(need_of(page_of("CS999", language)))
-    assert offered == [words("what_it_does", language, Department=reader)]
+    offered = behind(need_of(page_of("CS999", language)), "cdNeedAbout")
+    assert offered == words("what_it_does", language, Department=reader)
     say(sp.SID, "CS999")
     assert reader in lines(need_of(page_of("CS999", language)))[0]
 
@@ -319,7 +322,7 @@ def test_a_press_that_is_not_taken_says_why_and_leads_back(world, monkeypatch, c
     response = client(language).post(reverse("student_course_need", args=[NO_SECTION]))
     assert response.status_code == 409
     page = BeautifulSoup(response.content.decode(), "html.parser")
-    card = page.select_one(".cd-layout .card")
+    card = page.select_one(".cd-layout .cd-top")
     heading = {"en": "The request was not carried out", "ar": "تعذّر تنفيذ الطلب"}
     assert read(card.select_one("h2")) == heading[language]
     sentence = read(card.select_one("p"))

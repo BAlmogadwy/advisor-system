@@ -224,34 +224,41 @@ def test_screen_renders_from_session_identity_only(plan):
 
 
 @override_settings(ALLOWED_HOSTS=["testserver"])
-def test_course_summary_renders_disjoint_progress_states(plan):
-    """The one-step count is part of locked, so peer tiles must use its remainder."""
+def test_the_groups_of_the_list_part_the_remaining_courses(plan):
+    """One course away is part of what is locked, so the other locked ones stand apart from it.
+    (2027-01-01, the owner's new look: groups of one list in place of a card for each state.)"""
     u = student_otp.provision_student_user(SID)
     c = Client()
     c.force_login(u)
 
     response = c.get("/student/courses/")
-    progress = response.context["progress"]
     counts = response.context["report"]["counts"]
-    assert progress["one_step"] + progress["blocked_deeper"] == counts["locked"]
+    groups = {group.place: group for group in response.context["courses"].groups}
+    assert groups["one_step"].count + groups["further"].count == counts["locked"]
+    assert groups["one_step"].count == counts["one_step"] > 0 and groups["further"].count > 0
+    open_ones = [groups[place].count for place in ("open", "open_other") if place in groups]
+    assert sum(open_ones) == counts["open"] > 0
 
     body = response.content.decode()
-    for state in ("passed", "open", "one-step", "blocked-deeper"):
-        assert f'data-course-state="{state}"' in body
+    for state in ("open_other", "one_step", "further", "studying", "passed"):
+        assert body.count(f'data-course-state="{state}"') == 1
     assert 'data-course-state="locked"' not in body
 
 
 @override_settings(ALLOWED_HOSTS=["testserver"])
-def test_unlock_callout_distinguishes_direct_and_chain_impact(plan):
+def test_the_page_of_a_course_tells_direct_from_chain_impact(plan):
+    """What opens the most stands on the home page; what one course opens, on its own."""
     u = student_otp.provision_student_user(SID)
     c = Client()
     c.force_login(u)
 
-    body = c.get(reverse("student_courses"), headers={"accept-language": "ar"}).content.decode()
-    assert "مقرر مؤثر في تقدمك" in body
-    assert "لمقررات إضافية. عددها: <strong>1</strong>" in body
-    assert "مقررات متبقية أخرى. عددها: <strong>2</strong>" in body
-    assert "أفضل خطوة تالية" not in body
+    page = reverse("student_course_detail_page", args=["TA101"])
+    body = c.get(page, headers={"accept-language": "ar"}).content.decode()
+    assert 'id="cdUnlocks"' in body and body.count("هذا هو آخر متطلب سابق غير مستوفى") == 1
+    assert "عدد المقررات المتبقية التي تأتي بعده في تسلسل المتطلبات: 2" in body
+    for address in (page, reverse("student_courses")):
+        body = c.get(address, headers={"accept-language": "ar"}).content.decode()
+        assert "أفضل خطوة تالية" not in body
 
 
 @override_settings(ALLOWED_HOSTS=["testserver"])
@@ -269,6 +276,7 @@ def test_next_term_eligible_courses_are_not_mislabelled_as_recommendations(plan,
     c.force_login(u)
 
     body = c.get(reverse("student_courses"), headers={"accept-language": "ar"}).content.decode()
+    assert "متطلباتها مستوفاة، الفصل القادم" in body
     assert "ضمن نطاق التخطيط للفصل القادم" in body
     assert "هذا تصنيف تخطيطي وليس توصية بالتسجيل" in body
     assert "يفترض النظام اجتياز المقررات التي تظهر في سجلك الأكاديمي" in body
@@ -1536,12 +1544,21 @@ def _render():
     return r.content.decode()
 
 
+def _said(body, code):
+    """The words of one line of the list."""
+    from bs4 import BeautifulSoup
+
+    line = BeautifulSoup(body, "html.parser").select_one(f'[data-code="{code}"] .cl-said')
+    return " ".join(line.get_text(" ").split()).replace(" ,", ",")
+
+
 @override_settings(ALLOWED_HOSTS=["testserver"])
-def test_a_missing_course_reason_names_the_course_and_its_own_state(plan):
+def test_a_missing_course_reason_names_the_course_and_how_far_it_is(plan):
     body = _render()
-    # TC301 is blocked by TB201, which is itself blocked by TA101.
-    assert "TB201" in body
-    assert "متطلباته غير مستوفاة أيضًا" in body or "it is itself blocked" in body
+    # TB201 is blocked by TA101, which is open; TC301 by TB201, which is itself blocked. Where
+    # each of them stands is told on the page of the course (test_course_detail).
+    assert _said(body, "TB201") == "Needs TA101"
+    assert _said(body, "TC301") == "Needs TB201, 3 steps"
 
 
 @override_settings(ALLOWED_HOSTS=["testserver"])
@@ -1556,10 +1573,8 @@ def test_a_missing_hours_reason_shows_the_numbers_not_a_label(plan):
     Prerequisite.objects.filter(program=PROG, course_code="TCAP").update(
         prerequisite_course_code="120(HOURS)"
     )
-    body = _render()
-    assert "120" in body, "the requirement is missing"
-    assert "100" in body, "what the student has is missing"
-    assert "20" in body, "how far short they are is missing"
+    # What is missing, what the student has and what is required.
+    assert _said(_render(), "TCAP") == "Needs 20 more hours, 100 of 120"
 
 
 @override_settings(ALLOWED_HOSTS=["testserver"])
@@ -1574,8 +1589,7 @@ def test_an_unknown_prerequisite_is_explained_not_echoed(plan):
         program=PROG, course_code="TB201", prerequisite_course_code="ZZ999"
     )
     body = _render()
-    assert "ZZ999" in body
-    assert "غير موجود في خطتك" in body or "not found in your plan" in body
+    assert "ZZ999 (not in your plan)" in _said(body, "TB201")
     assert "UNKNOWN_PREREQ" not in body and "unknown_prereq" not in body
 
 
@@ -1680,15 +1694,13 @@ def test_the_open_list_does_not_tell_the_student_they_may_register(gs_plan):
         "the Arabic page rendered in English, so every Arabic assertion below is vacuous"
     )
     assert "تستطيع تسجيلها الآن" not in ar_body, "the registration-permission heading is back"
-    assert "مقررات استوفيت متطلباتها الأكاديمية" in ar_body
-    assert "استيفاء المتطلبات الأكاديمية لأغراض التخطيط فقط" in ar_body
+    assert "متطلباتها مستوفاة" in ar_body
     assert "لا يعني ذلك أن المقرر مطروح في هذا الفصل" in ar_body
     assert "أو أن التسجيل فيه متاح" in ar_body
-    assert "يفترض النظام اجتياز المقررات التي تظهر في سجلك الأكاديمي" in ar_body
 
     en_body = client.get(
         reverse("student_courses"), headers={"accept-language": "en"}
     ).content.decode()
     assert "You can take these now" not in en_body, "the English claim is still there"
-    assert "Courses with requirements met" in en_body
+    assert "Requirements met" in en_body
     assert "This is academic eligibility, not registration availability" in en_body

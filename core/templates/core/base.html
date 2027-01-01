@@ -51,7 +51,7 @@
   {# Preconnect for faster Google Fonts loading #}
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="{% static 'css/global.css' %}?v=186" rel="stylesheet">
+  <link href="{% static 'css/global.css' %}?v=187" rel="stylesheet">
   <link href="{% static 'css/bootstrap-compat.css' %}?v=9" rel="stylesheet">
   {% block extra_css %}{% endblock %}
 </head>
@@ -65,6 +65,7 @@
     <div class="content-wrap">
     <header class="page-header" role="banner">
       <div class="page-header-left">
+        {% block page_back %}{% endblock %}
         <h1 {% block page_h1_attrs %}class="page-header-module"{% endblock %}>{% block page_heading %}{% endblock %}</h1>
         <div class="page-header-chips" aria-label="{% if LANGUAGE_CODE == 'ar' %}بيانات الصفحة{% else %}Page information{% endif %}">
           {% block page_chips %}{% endblock %}

@@ -1,0 +1,5 @@
+{% load i18n icons %}{% get_current_language as LANGUAGE_CODE %}{# The courses as a list and as a map: open is "list" or "map". On a phone it is one button, to the other. #}
+<nav class="ux-seg view-seg" aria-label="{% if LANGUAGE_CODE == 'ar' %}طريقة العرض{% else %}View{% endif %}">
+  <a class="ux-seg-item" href="{% url 'student_courses' %}"{% if open == 'list' %} aria-current="page"{% endif %}>{% icon "list" 15 %}<span>{% if LANGUAGE_CODE == 'ar' %}قائمة{% else %}List{% endif %}</span></a>
+  <a class="ux-seg-item" href="{% url 'student_plan_map' %}"{% if open == 'map' %} aria-current="page"{% endif %}>{% icon "grid" 15 %}<span>{% if LANGUAGE_CODE == 'ar' %}خريطة الخطة{% else %}Plan map{% endif %}</span></a>
+</nav>

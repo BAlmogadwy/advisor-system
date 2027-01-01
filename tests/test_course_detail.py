@@ -13,6 +13,7 @@ import json
 import re
 
 import pytest
+from bs4 import BeautifulSoup
 from django.conf import settings
 from django.test import Client
 from django.urls import reverse
@@ -389,13 +390,14 @@ def test_a_course_page_shows_status_reasons_and_prerequisites(client_as_student)
     body = _page(client_as_student, "CB201", **IN_ARABIC).content.decode()
     assert "CA101" in body
     assert "لم تُستوفَ متطلباته السابقة بعد." in body
-    assert "يتطلب اجتياز" in body
+    assert "لم يُجتز بعد، ومتطلباته السابقة مستوفاة" in body
 
     body = _page(client_as_student, "CB201").content.decode()
     assert "CA101" in body
     assert "Its prerequisites are not met yet." in body
-    assert "It requires passing CA101 Alpha." in body
-    assert "Not passed yet; its own prerequisites are met" in body
+    # Its state says it, beside its name: once, and not in a sentence of its own besides.
+    assert body.count("Not passed yet; its own prerequisites are met") == 1
+    assert "It requires passing" not in body
 
 
 def test_the_page_speaks_the_language_of_its_reader(client_as_student):
@@ -436,7 +438,7 @@ def test_the_page_speaks_the_language_of_its_reader(client_as_student):
         shown = re.sub(r"<[^>]+>", "", _main(_page(client_as_student, code, **language)))
         return re.sub(r"\s+", " ", shown)
 
-    assert "— also waiting on CB201, GS104, credit hours" in words("CA101")
+    assert "Also waiting on CB201, GS104, credit hours" in words("CA101")
     assert "CB201، GS104، الحد المطلوب من الساعات المعتمدة" in words("CA101", **IN_ARABIC)
     assert "requires CA101, CB201" in words("CE1")
     assert "المتطلبات السابقة: CA101، CB201" in words("CE1", **IN_ARABIC)
@@ -478,12 +480,14 @@ def test_the_condition_on_credit_hours_is_shown(client_as_student):
     said that the course has no prerequisites."""
     _locked_twice()
     assert _detail("CCAP")["credit_hours_required"] == 120
-    alone = _main(_page(client_as_student, "CCAP"))
-    assert "Requires at least 120 completed credit hours." in alone
-    assert "This course has no prerequisites." not in alone
-    alone = _main(_page(client_as_student, "CCAP", **IN_ARABIC))
-    assert 'يشترط إكمال ما لا يقل عن <span dir="ltr">120</span> ساعة معتمدة.' in alone
-    assert "لا توجد متطلبات سابقة لهذا المقرر." not in alone
+    for language, none in (
+        ({}, "This course has no prerequisites."),
+        (IN_ARABIC, "لا توجد متطلبات سابقة لهذا المقرر."),
+    ):
+        alone = _main(_page(client_as_student, "CCAP", **language))
+        told = BeautifulSoup(alone, "html.parser").select(".cd-reasons li, .cd-hours")
+        # Once: what the student has of them is in the same sentence.
+        assert len(told) == 1 and "120" in told[0].get_text() and none not in alone
 
     detail = _detail("CC301")
     assert detail["credit_hours_required"] == 90
@@ -520,7 +524,7 @@ def test_an_unready_slot_shows_one_sentence_and_no_option_cards(client_as_studen
     assert "لم تُنشر خيارات هذا المتطلب الاختياري بعد" in body
     body = _page(client_as_student, "CE1").content.decode()
     assert "The options for this elective have not been published yet." in body
-    assert 'class="cd-options"' not in body, "an option list rendered for an unready slot"
+    assert "cd-options" not in body, "an option list rendered for an unready slot"
     assert 'class="cd-option"' not in body
 
 
@@ -548,7 +552,7 @@ def test_the_gate_is_the_backend_answer_not_a_programme_name(client_as_student):
     the rule, in the layer least able to check itself."""
     from pathlib import Path
 
-    template = Path("core/templates/core/student_course_detail.html").read_text(encoding="utf-8")
+    template = Path("core/templates/core/partials/course_facts.html").read_text(encoding="utf-8")
     for programme in ("AI", "AI2", "DS", "DS2", "CS", "IS"):
         assert f'"{programme}"' not in template and f"'{programme}'" not in template
     assert "mapping_ready" in template
@@ -583,7 +587,7 @@ def test_the_planner_action_is_worded_as_planning_never_permission(client_as_stu
     # Both wordings exist, so neither interface is missing the disclaimer.
     from pathlib import Path
 
-    template = Path("core/templates/core/student_course_detail.html").read_text(encoding="utf-8")
+    template = Path("core/templates/core/partials/course_facts.html").read_text(encoding="utf-8")
     assert "لن يسجّلك هذا الإجراء في المقرر." in template
     assert "does not register you" in template
 

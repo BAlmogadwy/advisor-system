@@ -11,7 +11,7 @@ decides, and where no number counts any more the page says who knows.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from functools import cached_property
@@ -25,6 +25,7 @@ from core.services import timetable_request as requests
 from core.services import timetable_request_checks as checks
 from core.services import timetable_request_copy as copy
 from core.services.open_sections import (
+    ALL_FULL,
     NO_SECTION,
     NOT_PUBLISHED,
     Choice,
@@ -118,7 +119,7 @@ WORDS: Mapping[str, tuple[str, str]] = {
         "ممتلئة أو متعارضة مع محاضرة أخرى: {n}",
     ),
     "more": ("More sections: {n}", "شُعب أخرى: {n}"),
-    "build_with": ("Build a timetable with {section}", "بناء جدول بالشعبة {section}"),
+    "build_with": ("Add {section}", "إضافة {section}"),
     # It writes `suits_me` into the message, which the student then sends or changes.
     "write_that": ("Write that {section} suits me too", "كتابة أن {section} تناسبني أيضًا"),
     "suits_me": (
@@ -144,6 +145,22 @@ WORDS: Mapping[str, tuple[str, str]] = {
         "طلبك {reference} ما زال مفتوحًا، ولا يمكن إرسال جدول آخر قبل الرد عليه.",
     ),
     "see_request": ("See the request", "عرض الطلب"),
+    # In a list of courses, where each has a few words.
+    "in_registered": ("Registered", "مسجّل لك"),
+    "in_expected": ("In your expected timetable", "في جدولك المتوقع"),
+    "once_passed": ("After you pass {courses}", "بعد اجتياز {courses}"),
+    "count_full": ("{sections}, full", "{sections}، ممتلئة"),
+    "count_none": ("No section this term", "لا شعبة هذا الفصل"),
+    "count_none_published": ("Sections not listed yet", "لم تُدرج الشُعب بعد"),
+    "count_none_timed": ("Times not listed yet", "لم تُدرج المواعيد بعد"),
+}
+_SECTIONS = {
+    "zero": "شُعب",
+    "one": "شعبة واحدة",
+    "two": "شعبتان",
+    "few": "شُعب",
+    "many": "شعبة",
+    "other": "شعبة",
 }
 _FREE_SEATS = {
     "zero": "مقاعد شاغرة",
@@ -157,6 +174,13 @@ _FREE_SEATS = {
 
 def text(key: str, language: str, **params: object) -> SafeString:
     return copy.render_pair(WORDS[key], language, **params)
+
+
+def count_text(n: int, language: str) -> str:
+    """So many sections."""
+    if language == "ar":
+        return arabic_count(n, _SECTIONS)
+    return f"{n} section{'' if n == 1 else 's'}"
 
 
 def free_text(free: int, language: str) -> str:
@@ -247,6 +271,16 @@ class Look:
         return self.code in self.held.labels or not (self.refused or self.studying)
 
     @property
+    def can_add(self) -> bool:
+        """The same where the planner can do something with it, which needs a section."""
+        return self.can_plan and (self.wall is None or self.wall.kind != NO_SECTION)
+
+    @property
+    def missing(self) -> tuple[str, ...]:
+        """What they still have to pass before it can be planned for this term."""
+        return next((one.missing for one in self.refused if one.reason_code == PREREQUISITES), ())
+
+    @property
     def asked_for(self) -> bool:
         """Whether the open request asks for it. What staff marked there is not told yet, so it
         changes nothing here."""
@@ -262,21 +296,81 @@ class Look:
 
 
 def look_at(student_id: int, program: str, code: str, term: Term) -> Look:
+    return look_at_all(student_id, program, [code], term)[code]
+
+
+def look_at_all(
+    student_id: int, program: str, codes: Collection[str], term: Term
+) -> dict[str, Look]:
+    """The same of several courses of one student, whose facts are read once for all of them."""
     held = held_week(student_id, program, term)
     _passed, studying = get_student_passed_and_studying(student_id)
-    return Look(
-        student_id=student_id,
-        program=program,
-        code=code,
-        term=term,
-        case=requests.open_request(student_id, *term) if requests.enabled() else None,
-        held=held,
-        open_to=OpenSections(student_id, term),
-        refused=()
-        if code in held.labels
-        else refusals(student_id, program, [code], academic_year=term.year, term=term.term),
-        studying=code in studying,
-    )
+    case = requests.open_request(student_id, *term) if requests.enabled() else None
+    open_to = OpenSections(student_id, term)
+    others = [code for code in codes if code not in held.labels]
+    refused: dict[str, list[Refusal]] = {}
+    for one in refusals(student_id, program, others, academic_year=term.year, term=term.term):
+        refused.setdefault(one.code, []).append(one)
+    return {
+        code: Look(
+            student_id=student_id,
+            program=program,
+            code=code,
+            term=term,
+            case=case,
+            held=held,
+            open_to=open_to,
+            refused=tuple(refused.get(code, ())),
+            studying=code in studying,
+        )
+        for code in codes
+    }
+
+
+@dataclass(frozen=True)
+class Glance:
+    """What a list of courses says of one that can be taken as far as its prerequisites go."""
+
+    said: str = ""
+    #: Every section that is open to the student is full.
+    full: bool = False
+    can_add: bool = False
+
+
+def at_a_glance(looks: Mapping[str, Look], language: str) -> dict[str, Glance]:
+    """For each course: how many sections are open to the student, or what they meet instead; and
+    whether they can plan it now, as its own page decides it."""
+    if not looks:
+        return {}
+    open_to = next(iter(looks.values())).open_to
+    open_to.walls(looks.keys())
+    sections = open_to.of(looks.keys())
+    return {
+        code: Glance(
+            said=_said(look, len(sections.get(code, ())), language),
+            full=code not in look.held.labels
+            and not look.missing
+            and look.wall is not None
+            and look.wall.kind == ALL_FULL,
+            can_add=look.can_add,
+        )
+        for code, look in looks.items()
+    }
+
+
+def _said(look: Look, sections: int, language: str) -> str:
+    if look.code in look.held.labels:
+        return text(
+            "in_registered" if look.code in look.held.registered else "in_expected", language
+        )
+    if look.missing:
+        return text("once_passed", language, courses=copy.still_to_pass(look.missing, language))
+    if look.wall is None:
+        return ""
+    if not sections:
+        return text(f"count_{_NONE.get(look.wall.kind, 'none_timed')}", language)
+    count = count_text(sections, language)
+    return text("count_full", language, sections=count) if look.wall.kind == ALL_FULL else count
 
 
 def rows(
@@ -293,6 +387,7 @@ def rows(
             "own": one.label in own,
             "usable": one.fits,
             "full": one.full,
+            "clash": bool(one.clashes) and one.label not in own,
             "seats": seats_text(one.free, one.full, language),
             "beside": (
                 text(f"own_{week.kind}", language)
@@ -303,12 +398,21 @@ def rows(
                 if week.without(code)
                 else ""
             ),
-            "act": text(act, language, section=copy.bdi(one.label)) if act else "",
+            "act": _act(act, one.label, language) if act else "",
             "says": _suits_me(code, one, language) if act == WRITE and one.fits else "",
         }
         for one in choices
     ]
     return sorted(lines, key=lambda line: not line["own"])
+
+
+def _act(act: str, label: str, language: str) -> SafeString:
+    """The words of its button. Its line opens with the name of the section, which "Add" says again
+    only to who hears the page."""
+    section = copy.bdi(label)
+    if act == BUILD:
+        section = format_html('<span class="visually-hidden">{}</span>', section)
+    return text(act, language, section=section)
 
 
 def _suits_me(code: str, one: Choice, language: str) -> str:
@@ -319,11 +423,14 @@ def _suits_me(code: str, one: Choice, language: str) -> str:
 
 
 def folded(lines: Sequence[dict[str, Any]], language: str) -> dict[str, Any]:
-    """The lines to show at once, and behind a line of their own the others: what is full or
-    meets another class, while there is something better, and all beyond the first few."""
+    """The lines to show at once, the student's own first and then what fits their week. Of more
+    than a few, what is full or meets another class stands behind a line of its own, and so does
+    all beyond the first few."""
     own = [line for line in lines if line["own"]]
     usable = [line for line in lines if line["usable"] and not line["own"]]
     others = [line for line in lines if not (line["usable"] or line["own"])]
+    if len(lines) <= SHOWN_AT_ONCE:
+        return {"lines": [*own, *usable, *others], "rest": [], "rest_title": ""}
     at_once = [*own, *(usable or others)[:SHOWN_AT_ONCE]]
     rest = [line for line in lines if line not in at_once]
     title = "rest" if usable and len(usable) <= SHOWN_AT_ONCE else "more"
@@ -348,11 +455,11 @@ def of_course(look: Look, *, language: str, status: str) -> dict[str, Any]:
     code, case, open_to = look.code, look.case, look.open_to
     week = asked_week(case.asked) if case is not None else look.held
     choices = beside(open_to.of({code}).get(code, ()), week.without(code))
-    missing = next((one.missing for one in look.refused if one.reason_code == PREREQUISITES), ())
     return {
         # Without a programme or a side on file nobody can say which sections are open to them.
         "known": open_to.known,
         "title": text("title", language),
+        "count": len(choices),
         **folded(rows(choices, week, code, language, act=BUILD), language),
         "none": ""
         if choices or look.wall is None
@@ -360,14 +467,13 @@ def of_course(look: Look, *, language: str, status: str) -> dict[str, Any]:
         "beside": text(f"beside_{week.kind}", language) if choices and week.without(code) else "",
         "seats": seats_line(open_to.seats_on, language) if choices else "",
         "can_plan": look.can_plan,
-        # The planner can do nothing with a course that has no section.
-        "can_add": look.can_plan and (look.wall is None or look.wall.kind != NO_SECTION),
+        "can_add": look.can_add,
         # Its prerequisites are being taken now, which "My courses" counts and a plan for the
         # running term does not.
         "after_passing": text(
-            "after_passing", language, courses=copy.still_to_pass(missing, language)
+            "after_passing", language, courses=copy.still_to_pass(look.missing, language)
         )
-        if missing and status == "open_now"
+        if look.missing and status == "open_now"
         else "",
         "open_request": {
             "text": text("request_open", language, reference=copy.bdi(case.reference)),

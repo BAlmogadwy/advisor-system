@@ -271,10 +271,11 @@ def test_student_portal_defaults_to_arabic_and_its_own_light_theme():
     assert response.cookies[settings.LANGUAGE_COOKIE_NAME].value == "ar"
 
 
-def test_shared_footer_uses_the_correct_arabic_name():
-    template = (settings.BASE_DIR / "core/templates/core/base.html").read_text(encoding="utf-8")
+def test_the_account_menu_uses_the_correct_arabic_name():
+    menu = settings.BASE_DIR / "core/templates/core/partials/sidebar.html"
+    template = menu.read_text(encoding="utf-8")
 
-    assert "تصميم وتطوير <strong>د. بسام المغذوي</strong>" in template
+    assert "تصميم وتطوير د. بسام المغذوي" in template
     assert "د. بسام المجدوي" not in template
 
 
@@ -1151,10 +1152,8 @@ def test_student_home_renders_empty_states(students):
     assert r.status_code == 200
     assert r.context["timetable_panels"] == []
     body = r.content.decode()
-    assert (
-        "We do not yet have registered or expected timetable data for this term." in body
-        or "لا تتوفر حاليًا بيانات للجدول المسجّل فعليًا أو الجدول المتوقع لهذا الفصل." in body
-    )
+    assert "No timetable for this term yet" in body
+    assert "There is no registered or expected timetable in the data." in body
 
 
 @override_settings(ALLOWED_HOSTS=["testserver"])

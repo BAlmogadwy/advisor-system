@@ -1,47 +1,52 @@
 /* The sections of one course, a line for each (core/partials/course_sections.html): on the page of
-   a course and on the student's page of a timetable request.
+   a course, in the panel beside the list of the courses, and on the student's page of a timetable
+   request.
 
-   Colours are tokens, which flip for the Deep Navy theme, and distances are logical, so neither
-   the dark theme nor right to left needs a rule of its own. The width of the list itself decides
-   its form, because the two pages leave it a different share of the window. */
-
-/* The heading is the code and the name of the course: on a phone it takes the lines it needs. */
-.page-header-module { overflow: visible; white-space: normal; }
-
+   Colours are tokens, which flip for the dark theme, and distances are logical, so neither the
+   dark theme nor right to left needs a rule of its own. The width of the list itself decides its
+   form, because the pages leave it a different share of the window. */
 .cs { container: cs / inline-size; }
 .cs-list { margin: 0; padding: 0; list-style: none; }
 .cs-line {
-  display: grid; grid-template-columns: 60px minmax(0, 1fr) auto auto; gap: 4px 18px; align-items: center;
-  padding-block: 11px; border-block-start: 1px solid var(--line);
+  display: grid; grid-template-columns: minmax(28px, auto) minmax(0, 1fr) auto; gap: 2px 12px; align-items: center;
+  padding-block: 8px; border-block-start: 1px solid var(--line-soft);
 }
 .cs-list > .cs-line:first-child { border-block-start: 0; }
-.cs-label { font-weight: 700; color: var(--t0); }
-.cs-when { min-width: 0; font-size: var(--text-sm); color: var(--t1); }
-.cs-when > small { display: block; font-size: var(--text-xs); color: var(--t3); }
-.cs-seats { grid-column: 3; font-size: var(--text-sm); font-weight: 600; white-space: nowrap; color: var(--text-brand); }
-.cs-line[data-full="true"] > .cs-seats { color: var(--sev-warning-ink); }
-.cs-line > :is(form, .btn) { grid-column: 4; justify-self: end; }
-.cs-line[data-own="true"] small { font-weight: 600; color: var(--text-brand); }
-.cs-rest > summary { padding-block: 12px; border-block-start: 1px solid var(--line); font-size: var(--text-sm); font-weight: 600; color: var(--ink); cursor: pointer; }
+.cs-label { font-weight: 600; color: var(--t0); font-variant-numeric: tabular-nums; }
+.cs-when { min-width: 0; color: var(--t1); line-height: 1.45; }
+/* A line may end between two hours, never inside one. */
+.cs-when > .wk-nb { display: inline-block; max-inline-size: 100%; }
+.cs-when bdi { white-space: nowrap; }
+.cs-under { display: flex; flex-wrap: wrap; gap: 0 12px; color: var(--t3); font-size: var(--text-xs); }
+.cs-under > small { font-size: inherit; }
+.cs-line[data-full="true"] .cs-seats, .cs-line[data-clash="true"] small { color: var(--sev-warning); }
+.cs-line[data-own="true"] small { color: var(--text-brand); font-weight: 500; }
+.cs-line > :is(form, .btn) { justify-self: end; }
+.cs-rest > summary { padding-block: 10px; border-block-start: 1px solid var(--line-soft); color: var(--t2); font-weight: 500; cursor: pointer; }
 .cs-rest > summary:focus-visible { outline: 2px solid var(--text-brand); outline-offset: 2px; }
-.cs-note { margin: 10px 0 0; font-size: var(--text-sm); color: var(--t3); }
+.cs-note { margin: 10px 0 0; color: var(--t2); }
 /* Where a student says that they need the course and find no seat in it. */
-.cs-need { margin-block-start: 14px; padding-block-start: 14px; border-block-start: 1px solid var(--line); }
-.cs-need > p { max-inline-size: 72ch; margin: 0 0 8px; font-size: var(--text-sm); color: var(--t1); }
+.cs-need { margin-block-start: 10px; padding-block-start: 12px; border-block-start: 1px solid var(--line-soft); }
+.cs-need > p { max-inline-size: 72ch; margin: 0 0 8px; color: var(--t2); }
+.cs-need > p strong { color: var(--t0); font-weight: 600; }
 .cs-need > p:last-child { margin-block-end: 0; }
-.cs-need > form { margin-block-start: 12px; }
+.cs-need > form { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.cs-need > form > small { flex: 1 1 100%; color: var(--t3); font-size: var(--text-xs); }
 
-/* The button takes a line of its own, and a finger's height. */
+/* A button with a sentence on it takes a line of its own. */
 @container cs (max-width: 620px) {
-  .cs-line { grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 14px; }
-  .cs-line > :is(form, .btn) { grid-column: 1 / -1; justify-self: stretch; }
-  .cs-line .btn.btn-sm { inline-size: 100%; min-block-size: 44px; margin-block-start: 6px; }
+  .cs-line > .btn { grid-column: 1 / -1; justify-self: stretch; margin-block-start: 6px; }
 }
 
 /* A link has a finger's height too: a code in its row, and one inside a sentence without moving
    the lines apart. */
 @media (max-width: 768px) {
-  a.cd-code { display: inline-flex; align-items: center; min-inline-size: 44px; min-block-size: 44px; }
+  .cs-line { min-block-size: 60px; }
+  .cs-rest > summary { padding-block: 12px; }
+  /* The word on it is short, so it needs the height of a finger as well. */
+  html body .cs-line form > .btn.btn-sm { min-height: var(--control-h); }
+  .cs-under { font-size: var(--text-sm); }
+  a.cd-code { display: inline-block; margin: -12px -8px; padding: 12px 8px; }
   :is(.cs-note, .cs-need > p) > a { display: inline-block; margin: -14px -6px; padding: 14px 6px; }
-  .cs-need .btn { inline-size: 100%; }
+  .cs-need > form > .btn { flex: 1; }
 }

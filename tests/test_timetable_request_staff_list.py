@@ -174,7 +174,7 @@ def empty_line(html: str) -> str:
 
 def nav_link(html: str, href: str = LIST) -> str:
     """The sidebar's link to ``href``, or ''."""
-    found = re.search(rf'<a class="nav-a nav-link[^"]*" href="{href}".*?</a>', html, re.S)
+    found = re.search(rf'<a class="nav-a [^"]*\bnav-link[^"]*" href="{href}".*?</a>', html, re.S)
     return found[0] if found else ""
 
 

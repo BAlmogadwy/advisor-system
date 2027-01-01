@@ -175,8 +175,8 @@ def _may_open_as_student(request: HttpRequest) -> bool:
 def _student_name(student_id: object) -> str:
     if student_id is None:
         return ""
-    name = Student.objects.filter(student_id=student_id).values_list("name", flat=True).first()
-    return person_name(name)
+    found = Student.objects.filter(student_id=int(str(student_id)))
+    return person_name(found.values_list("name", flat=True).first())
 
 
 def _unread_feedback(student_id: object) -> int:

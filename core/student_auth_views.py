@@ -26,14 +26,17 @@ from core.services import course_need_page, graduation_page, real_sections
 from core.services.academic_settings import load_defaults
 from core.services.access.refusals import in_language
 from core.services.client_address import client_address
+from core.services.course_facts import facts_of
 from core.services.course_identity import programme_course_names
 from core.services.extensions import menu as student_services
-from core.services.mapped_electives import courses_of_electives, name_electives
+from core.services.mapped_electives import name_electives
 from core.services.rbac import ROLE_STUDENT, get_user_scope
+from core.services.real_sections import Term
 from core.services.strict_limit import Refusal, wait_text
 from core.services.student_code_limits import give_back, reserve_code
+from core.services.student_course_list import TAKE, course_list
 from core.services.student_helpers import normalize_code
-from core.services.student_home_cards import build_student_home_cards, progress_buckets
+from core.services.student_home_cards import build_student_home_cards
 from core.services.student_home_week import home_week
 from core.services.student_identity import normalize_student_id, student_email
 from core.services.student_otp import (
@@ -552,44 +555,42 @@ def student_courses_view(request: HttpRequest) -> HttpResponse:
 
     defaults = load_defaults()
     year, term = int(defaults["academic_year"]), int(defaults["term"])
+    arabic = _request_prefers_arabic(request)
+    language = "ar" if arabic else "en"
+    context: dict[str, Any] = {
+        **get_sidebar_context(request),
+        "student_id": student_id,
+        "academic_year": year,
+        "term": term,
+        "report": None,
+    }
     try:
-        report = build_unlock_report(
-            student_id,
-            year,
-            term,
-            prefer_arabic_names=_request_prefers_arabic(request),
-        )
-        report = name_electives(
-            report, student_id, year, term, arabic=_request_prefers_arabic(request)
-        )
+        built = build_unlock_report(student_id, year, term, prefer_arabic_names=arabic)
+        report = name_electives(built, student_id, year, term, arabic=arabic)
+        if report:
+            courses = course_list(
+                report,
+                student_id=student_id,
+                term=Term(str(year), str(term)),
+                language=language,
+            )
+            context |= {"report": report, "courses": courses}
     except Exception:  # noqa: BLE001 — the page must degrade, never 500
         logger.exception("unlock report failed for %s", student_id)
-        report = None
+        return render(request, "core/student_courses.html", context)
 
-    return render(
-        request,
-        "core/student_courses.html",
-        {
-            "elective_courses": courses_of_electives(report["elective_slots"]) if report else [],
-            **get_sidebar_context(request),
-            "student": Student.objects.filter(student_id=student_id).first(),
-            "student_id": student_id,
-            "academic_year": year,
-            "term": term,
-            "report": report or None,
-            "progress": progress_buckets(report) if report else None,
-            "recommended_next_term": [
-                course
-                for course in (report or {}).get("open_courses", [])
-                if course.get("fits_this_term")
-            ],
-            "open_other_terms": [
-                course
-                for course in (report or {}).get("open_courses", [])
-                if not course.get("fits_this_term")
-            ],
-        },
-    )
+    if context["report"]:
+        # The course beside the list: the one that is asked for, or the first.
+        asked = normalize_code(request.GET.get("course"))
+        chosen = asked if courses.tab_of(asked) else courses.first()
+        context["show"] = courses.tab_of(chosen) or TAKE
+        try:
+            if chosen:
+                context |= facts_of(student_id, chosen, language=language, report=built)
+                context["chosen"] = chosen
+        except Exception:  # noqa: BLE001 — the list stands without it
+            logger.exception("course %s failed beside the list of %s", chosen, student_id)
+    return render(request, "core/student_courses.html", context)
 
 
 @never_cache

@@ -1,0 +1,170 @@
+/* page-student-courses.css: the courses of a student's plan (student_courses.html), and one course
+   (course_facts.html), which opens beside the list on a computer and has a page of its own.
+
+   The bar, the tabs, the table, the panel and its sections are the shared ones (global.css); the
+   sections of a course are course-sections.css. */
+
+/* ── the list ── */
+.cl-find { flex: none; inline-size: 190px; }
+#clList { container: cl / inline-size; }
+.cl-table { inline-size: 100%; }
+.cl-table { table-layout: fixed; }
+.cl-table thead .cl-code { inline-size: 96px; }
+.cl-table thead .cl-hours { inline-size: 64px; }
+.cl-table thead .cl-term { inline-size: 86px; }
+.cl-table thead .cl-said { inline-size: 26%; }
+html[dir="rtl"] .cl-table thead .cl-said { inline-size: 28%; }
+.cl-table thead .cl-for { inline-size: 104px; }
+.cl-table thead .cl-act { inline-size: 96px; }
+.cl-table td { overflow-wrap: break-word; }
+/* The width of the list decides, which the panel and the sidebar leave it. */
+@container cl (max-width: 760px) {
+  /* By its words: a column that is hidden would keep its share, for the heads of the groups
+     reach over all of them. */
+  .cl-table { table-layout: auto; }
+  .cl-table .cl-for { display: none; }
+}
+@container cl (max-width: 640px) {
+  .cl-table .cl-term { display: none; }
+  .cl-table.cl-table thead .cl-said { inline-size: 32%; }
+}
+.cl-table td.cl-said { color: var(--t2); }
+.cl-table td.cl-for { color: var(--t1); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cl-table .cl-act { text-align: end; }
+.cl-table small { color: var(--t3); font-size: inherit; }
+.cl-said b { color: var(--t0); font-weight: 600; }
+.cl-said .pill-status { margin-inline-end: 8px; }
+.cl-said > span { display: inline-block; max-inline-size: 100%; }
+.cl-said > .pill-status { display: inline-flex; }
+.cl-said .is-full { color: var(--sev-warning); }
+.cl-phone, .cl-go { display: none; }
+.cl-head { display: inline-flex; align-items: center; gap: 6px; }
+.cl-n { display: inline-flex; align-items: center; white-space: nowrap; }
+.cl-n > .n { color: var(--t3); font-weight: 400; font-variant-numeric: tabular-nums; }
+.cl-n > .ux-info { margin-block: -4px; }
+.cl-none > td { color: var(--t3) !important; }
+.cl-nothing { margin: 0; padding: 24px var(--page-pad); color: var(--t3); }
+
+/* One tab, one or more groups of rows. A tab with one group does not name it again. */
+[data-show="take"] > .cl-table > .cl-group:not([data-tab="take"]),
+[data-show="studying"] > .cl-table > .cl-group:not([data-tab="studying"]),
+[data-show="passed"] > .cl-table > .cl-group:not([data-tab="passed"]),
+[data-show="studying"] > .cl-table > .cl-group > .table-group-row,
+[data-show="passed"] > .cl-table > .cl-group > .table-group-row { display: none; }
+/* Nothing is left to say of a course that is passed or being taken. */
+:is([data-show="studying"], [data-show="passed"]) > .cl-table :is(.cl-said, .cl-act),
+[data-show="passed"] > .cl-table .cl-for { display: none; }
+
+@media (min-width: 1025px) { .cl-row { cursor: pointer; } }
+
+/* ── one course ── */
+.cl-side { position: relative; }
+.cl-side[aria-busy="true"] > div { opacity: .55; }
+.cl-close { position: absolute; z-index: 1; inset-block-start: 9px; inset-inline-end: 12px; }
+.cl-side .cd-title { padding-inline-end: 32px; }
+.cl-side .cd-more { border-block-start: 1px solid var(--line); }
+.cd-title { margin: 0; color: var(--t0); font-size: var(--text-md); font-weight: 600; line-height: 1.4; overflow-wrap: break-word; }
+.cl-side .cd-title > span { display: block; color: var(--t1); font-size: var(--text-base); font-weight: 400; }
+.cd-code { color: var(--t0); font-weight: 600; font-variant-numeric: tabular-nums; text-decoration: none; }
+.cd-code:hover { color: var(--text-brand); text-decoration: underline; text-underline-offset: 3px; }
+.cd-layout .cd-line { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 16px; margin-block-start: 4px; color: var(--t2); }
+.cd-status { display: inline-flex; align-items: center; gap: 2px; }
+.cd-status > .ux-info { margin-block: -4px; }
+.cd-layout .cd-under { margin-block-start: 1px; color: var(--t3); font-size: var(--text-xs); }
+.cd-layout .cd-under .pill-status { align-items: baseline; color: inherit; font-weight: 400; white-space: normal; }
+.cd-under .pill-status::before { transform: translateY(-1px); }
+.cd-layout .cd-top > .cd-under { margin-block-start: 6px; font-size: inherit; }
+.cd-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-block-start: 12px; }
+.cd-actions small { color: var(--t3); font-size: var(--text-xs); }
+.cd-of, .cd-option { padding-block: 8px; }
+.cd-more .rows > li:first-child, .cd-options > li:first-child { padding-block-start: 2px; }
+.cd-layout .side-sec .rows p { margin: 0; }
+.cd-option small { color: var(--t3); font-size: inherit; margin-inline-start: 6px; }
+.cd-reasons { margin: 4px 0 0; padding: 0; list-style: none; color: var(--t2); }
+.cd-layout :is(.cd-hours, .cd-start, .cd-ask, .rows + .cd-under) { margin-block-start: 8px; }
+
+/* Its own page: the course and its sections, and beside them what it needs and is needed for. */
+.content-wrap > .cd-layout { margin-inline: calc(-1 * var(--page-pad)); }
+.content-wrap > .cd-layout > .side-sec > * { max-inline-size: 72ch; }
+.content-wrap > .cd-layout .cd-main + .cd-more { border-block-start: 8px solid var(--surface); }
+@media (min-width: 900px) {
+  .content-wrap > .cd-layout:has(> .cd-more) { display: grid; grid-template-columns: minmax(0, 1fr) 380px; min-block-size: calc(100dvh - var(--page-head-h)); margin-block-end: -32px; }
+  .content-wrap > .cd-layout .cd-main + .cd-more { border-block-start: 0; border-inline-start: 1px solid var(--line); }
+}
+
+@media (max-width: 900px) {
+  .page-header:has(.view-seg) .page-header-chips { display: none; }
+  .cl-find { inline-size: 130px; }
+}
+
+/* The panel has no room beside the list: a course opens its own page. */
+@media (max-width: 1024px) {
+  .cl-side { display: none; }
+  .cl.work { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 768px) {
+  /* The field is a sign until it is used, and then takes the bar. */
+  .page-header-right .cl-find { position: static; inline-size: 44px; min-block-size: 44px; margin: 0; padding: 0; justify-content: center; border-color: transparent; background: none; color: var(--t1); }
+  .page-header-right .cl-find > svg { inline-size: 20px; block-size: 20px; color: inherit; }
+  .cl-find > input { position: absolute; inline-size: 1px; block-size: 1px; opacity: 0; }
+  .page-header-right .cl-find:is(:focus-within, :has(> input:not(:placeholder-shown))) { position: absolute; z-index: 1; inset-block: 5px; inset-inline: var(--page-pad); inline-size: auto; max-inline-size: none; padding-inline: 10px; border-color: var(--btn-neutral-border); background: var(--card); }
+  .cl-find:is(:focus-within, :has(> input:not(:placeholder-shown))) > input { position: static; inline-size: auto; block-size: auto; opacity: 1; font-size: 16px; }
+  /* One button, to the other view. */
+  .page-header-right .view-seg { border: 0; background: none; }
+  .view-seg > [aria-current] { display: none; }
+  .view-seg > .ux-seg-item { inline-size: 44px; min-block-size: 44px; padding: 0; border: 0; color: var(--t1); }
+  .view-seg > .ux-seg-item > svg { inline-size: 20px; block-size: 20px; margin: 0; }
+  .view-seg > .ux-seg-item > span { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .page-header:has(.view-seg) { flex-wrap: nowrap; padding-block: 0; }
+  .page-header:has(.view-seg) > .page-header-right { flex: none; flex-wrap: nowrap; gap: 0; margin-inline-end: -12px; }
+  #clTab-all { display: none; }
+
+  /* Each row two lines: the code with a few words, and under them the name. The page scrolls. */
+  #clList { overflow: visible !important; }
+  .cl-table thead { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+  .cl-table, .cl-group { display: block; }
+  .cl-group + .cl-group { border-block-start: 8px solid var(--surface); }
+  .cl-table > .cl-group > .table-group-row { display: block; }
+  .cl-table > .cl-group > .table-group-row > th { display: block; block-size: auto; padding: 12px var(--page-pad) 0; border: 0; background: none; color: var(--t0); font-size: var(--text-body); }
+  .cl-head { display: inline; }
+  .cl-n > .ux-info { margin-block: -12px; }
+  #clList .cl-row { position: relative; display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; align-items: center; gap: 2px 8px; min-block-size: 64px; padding: 9px var(--page-pad); border-block-end: 1px solid var(--line-soft); box-sizing: border-box; }
+  .cl-group > .cl-row:last-child { border-block-end: 0; }
+  #clList .cl-row > td { display: block; inline-size: auto; block-size: auto; padding: 0; border: 0; background: none; box-shadow: none; font-size: var(--text-body); }
+  .cl-row > .cl-code { grid-area: 1 / 1; align-self: baseline; }
+  #clList .cl-row > .cl-hours { grid-area: 1 / 2; text-align: start; }
+  #clList .cl-row > :is(.cl-hours, .cl-said) { align-self: baseline; color: var(--t3); font-size: var(--text-sm); }
+  .cl-row > .cl-said { grid-area: 1 / 3; }
+  #clList .cl-row > .cl-name { grid-area: 2 / 1 / auto / 4; color: var(--t2); }
+  #clList .cl-row > .cl-act { grid-area: 1 / 4 / span 2; display: flex; }
+  #clList .cl-row > :is(.cl-term, .cl-for), .cl-desk { display: none; }
+  .cl-phone { display: inline; }
+  .cl-said b { font-weight: 500; }
+  /* The whole row leads to the course; its button stands above that. */
+  .cl-row > .cl-code > a::after { content: ''; position: absolute; inset: 0; }
+  .cl-act > .btn { position: relative; z-index: 1; }
+  .cl-go { display: block; color: var(--t4); }
+  .cl-none, .cl-none > td { display: block; }
+  #clList .cl-none > td { block-size: auto; padding: 10px var(--page-pad) 16px; }
+
+  .cd-title { font-size: var(--text-lg); }
+  .cd-more .rows > li, .cd-option { padding-block: 12px; }
+  .cd-layout .cd-under { font-size: var(--text-sm); }
+  .cd-actions > .btn { inline-size: 100%; }
+}
+
+@media (max-width: 350px) {
+  #clList .cl-row > .cl-said { grid-area: 3 / 1 / auto / 4; }
+}
+
+/* Without the scripts: every group after the other, and no tabs to choose between them. */
+@media (scripting: none) {
+  .tab-line:has(+ .cl), .cl-find, .cl-close { display: none; }
+  .cl-head, .cl-n { display: inline; font-weight: 400; white-space: normal; }
+  #clList .cl-group { display: table-row-group; }
+  #clList .table-group-row { display: table-row; }
+}
+@media (scripting: none) and (max-width: 768px) {
+  #clList :is(.cl-group, .table-group-row) { display: block; }
+}
