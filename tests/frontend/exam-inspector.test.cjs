@@ -791,6 +791,7 @@ test('choosing a time moves the exam there in one Undo step, takes the keyboard 
   const ui = await opened(t, { onRequest: answering(RANKED) });
   await ui.inspect('AI212');
   assert.equal(ui.moveRequests().length, 1);
+  const pressed = Date.now();
   ui.times()[0].querySelector('button').click();
   assert.deepEqual(ui.place('AI212'), ['Mon', P1]);
   assert.equal(ui.doc.activeElement, ui.$('examInspectorWhen'));
@@ -798,10 +799,9 @@ test('choosing a time moves the exam there in one Undo step, takes the keyboard 
   assert.equal(ui.$('examInspectorTimesStatus').textContent, TEXT.loading);
   assert.equal(ui.times().length, 0, 'the old list is dropped at once');
   assert.equal(ui.moveRequests().length, 1, 'not yet: a moment to wait');
-  await pause(300);
-  assert.equal(ui.moveRequests().length, 1);
-  await pause(250);
-  assert.equal(ui.moveRequests().length, 2);
+  assert.ok(await waitFor(() => ui.moveRequests().length === 2), 'then it asks');
+  assert.ok(Date.now() - pressed >= 380, 'never sooner than the wait');
+  await waitFor(() => ui.times().length);
   const body = JSON.parse(ui.moveRequests()[1].request?.body ?? ui.moveRequests()[1].body);
   assert.deepEqual(body.base_schedule.find(entry => entry.course_code === 'AI212') && [body.base_schedule.find(entry => entry.course_code === 'AI212').day, body.base_schedule.find(entry => entry.course_code === 'AI212').period], ['Mon', P1], 'for the board as it is now');
   assert.deepEqual(ui.times().map(when), [at('Mon', P1), at('Tue', P2)]);

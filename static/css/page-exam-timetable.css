@@ -18,6 +18,11 @@
     9. One exam, beside the board
    10. The conflict matrix
    11. A day at a time
+   12. The setup: its parts
+   13. The setup: the courses, and what is held for them
+   14. The setup: what a Build would make
+   15. The dialogs
+   16. Narrow windows and fingers
 */
 
 /* ── 1. Names ──────────────────────────────────────────────────────────── */
@@ -192,8 +197,6 @@ button.et-overview-day:hover { border-color: var(--line-strong); color: var(--t0
 html[dir="rtl"] .et-overview-ramp { direction: rtl; }
 
 /* ── 4. What is said over the work ─────────────────────────────────────── */
-/* Two words of a note and the way on in one line; nothing of it is a link by itself. */
-.et-note { flex-wrap: wrap; }
 /* A refusal belongs to the setup it is about; over the board the board's own line says it. */
 main.exam-builder-page:not([data-view="setup"]) > .content-wrap > #examRequestError { display: none; }
 
@@ -236,6 +239,15 @@ html[dir="rtl"] .et-job-bar-fill { transform-origin: right center; }
 .et-job-panel.is-failed .et-job-title { color: var(--sev-critical); }
 .et-job-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .et-job-actions:not(:has(> :not([hidden]))) { display: none; }
+/* Finished, no step of it says more than its title. */
+.et-job-panel.is-done > .et-job-stages { display: none; }
+/* Beside the panel of the setup or of an exam, not over it. */
+@media (min-width: 1025px) {
+  main[data-view="setup"] .et-job-panel { inset-inline-end: calc(var(--side-w, 340px) + 16px); }
+  main:has(.et-has-inspector) .et-job-panel { inset-inline-end: calc(296px + 16px); }
+}
+/* A phone has room for the step it is on. */
+@media (max-width: 768px) { .et-job-stage:not(.is-running, .is-stopped) { display: none; } }
 
 /* ── 5. The cases behind a figure ──────────────────────────────────────── */
 /* Over the board they are on, which stays in view under them. */
@@ -530,10 +542,10 @@ html body .et-inspector-actions > .btn.btn-sm { padding-inline: 9px !important; 
 .et-inspector-worse { border-block-start: 1px solid var(--line-soft); }
 .et-inspector-worse > summary { padding-block: 9px 7px; color: var(--t2); font-size: var(--text-xs); }
 /* A line that opens to more: the arrow after it, as on the page's buttons. */
-:is(.et-inspector-worse, .et-move-worse, .et-report details) > summary { display: flex; align-items: center; gap: 4px; list-style: none; cursor: pointer; }
-:is(.et-inspector-worse, .et-move-worse, .et-report details) > summary::-webkit-details-marker { display: none; }
-:is(.et-inspector-worse, .et-move-worse, .et-report details) > summary::after { content: ''; inline-size: 14px; block-size: 14px; background: var(--select-arrow) center / 14px no-repeat; }
-:is(.et-inspector-worse, .et-move-worse, .et-report details)[open] > summary::after { transform: rotate(180deg); }
+:is(.et-inspector-worse, .et-move-worse, .et-file-dates, .et-report details) > summary { display: flex; align-items: center; gap: 4px; list-style: none; cursor: pointer; }
+:is(.et-inspector-worse, .et-move-worse, .et-file-dates, .et-report details) > summary::-webkit-details-marker { display: none; }
+:is(.et-inspector-worse, .et-move-worse, .et-file-dates, .et-report details) > summary::after { content: ''; inline-size: 14px; block-size: 14px; background: var(--select-arrow) center / 14px no-repeat; }
+:is(.et-inspector-worse, .et-move-worse, .et-file-dates, .et-report details)[open] > summary::after { transform: rotate(180deg); }
 .et-inspector-worse[open] { border-block-start: 0; }
 
 .et-peers, .et-inspector-rooms { margin: 0; padding: 0; list-style: none; }
@@ -894,6 +906,88 @@ html[lang="ar"] .et-part { grid-template-columns: 132px minmax(0, 1fr); }
   .et-build[data-state="saved"] > .et-build-foot { position: static; }
 }
 
+/* ── 15. The dialogs ───────────────────────────────────────────────────── */
+/* The window, its head and its foot are the shared ones. Inside: parts, each with its name, and
+   lists to choose from. */
+.ux-dialog[id^="exam"] .page-note { --page-pad: 20px; flex: none; margin: 0; }
+.et-dialog-part { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
+.et-dialog-part > legend, .et-dialog-part h3 { float: none; inline-size: auto; margin: 0; padding: 0; color: var(--t0); font-size: var(--text-sm); font-weight: 600; line-height: 1.5; }
+.et-dialog-part > legend { margin-block-end: 8px; }
+.et-dialog-status { margin: 0; color: var(--t3); font-size: var(--text-xs); line-height: 1.5; }
+.et-dialog-status.is-error { color: var(--sev-critical); }
+.et-dialog-ticks { display: flex; flex-wrap: wrap; gap: 4px 22px; }
+.et-choices { overflow: clip; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); }
+.et-choices label { display: flex; align-items: flex-start; gap: 10px; box-sizing: border-box; min-block-size: 40px; margin: 0; padding: 9px 12px; border-block-end: 1px solid var(--line-soft); color: var(--t0); line-height: 1.5; cursor: pointer; }
+.et-choices label:last-child { border-block-end: 0; }
+.et-choices > .et-choices-all { border-block-end: 1px solid var(--line); }
+.et-choices label:hover { background: var(--surface); }
+.et-choices label:has(> input:checked):not(.et-choices-all) { background: var(--sel); }
+.et-choices label:has(> input:focus-visible) { outline: 2px solid var(--teal); outline-offset: -2px; }
+.et-choices input { flex: none; margin: 2px 0 0; }
+.et-choices label > input + span { flex: 1; min-inline-size: 0; overflow-wrap: anywhere; }
+.et-choices :is(strong, span > bdi) { font-weight: 500; font-variant-numeric: tabular-nums; }
+.et-choices :is(small, .et-move-changes, .et-move-detail) { display: block; color: var(--t3); font-size: var(--text-xs); font-weight: 400; }
+.et-choices .et-move-changes { display: flex; }
+.et-choices .et-move-detail.is-clash { color: var(--clash); }
+.et-choices .et-move-verdict { flex: none; color: var(--t3); font-size: var(--text-xs); line-height: 1.75; }
+.et-choices .is-better > .et-move-verdict { color: var(--text-brand); font-weight: 500; }
+.et-choices .is-worse > .et-move-verdict { color: var(--sev-warning); }
+
+/* Move: the other times, and the day and the period that one of them fills in. */
+#examMoveSuggestStatus { margin-block: 2px 8px; }
+.et-move-worse > summary { padding-block: 10px; color: var(--t1); font-size: var(--text-sm); }
+.et-move-fields { flex: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 12px 20px 0; border-block-start: 1px solid var(--line); }
+.et-move-fields + .ux-dialog-foot { border-block-start: 0; }
+.et-link-dialog-members { display: grid; gap: 4px; margin: 0; padding: 0; color: var(--t2); list-style: none; }
+
+/* Add courses: as tall as the window lets it be, so it does not jump as the list is searched. On a
+   window too short for the list and the fields over it, the body scrolls and the foot stays. */
+.et-add-dialog { block-size: 760px; }
+.et-add-dialog > .et-add-body { flex: 1 1 auto; display: flex; flex-direction: column; gap: 0; padding: 0; }
+.et-add-body > * { flex: none; }
+/* Pressing Add says the same again, beside the button. */
+.et-add-dialog:has(#examAddCoursesError:not([hidden])) #examAddCoursesMissing { display: none; }
+.et-add-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 20px; border-block-end: 1px solid var(--line); }
+.et-add-tools > .fb-search { flex: 0 1 240px; }
+.et-add-tools > .et-add-show { flex: none; }
+.et-add-tools > p { margin: 0; margin-inline-start: auto; color: var(--t3); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+.et-add-body > .et-add-list { flex: 1 1 auto; position: relative; min-block-size: min(200px, 40vh); overflow-y: auto; overscroll-behavior-y: contain; }
+.et-add-row { position: relative; display: grid; grid-template-columns: 16px 84px minmax(0, 1.35fr) minmax(0, 1fr) 104px 52px; align-items: center; gap: 0 12px; box-sizing: border-box; min-block-size: 36px; margin: 0; padding: 5px 20px; border-block-end: 1px solid var(--line-soft); color: var(--t1); line-height: 1.45; cursor: pointer; }
+.et-add-row:hover { background: var(--surface); }
+.et-add-row:has(> input:checked) { background: var(--sel); }
+.et-add-row:has(> input:focus-visible) { outline: 2px solid var(--teal); outline-offset: -2px; }
+.et-add-row.is-in { color: var(--t3); cursor: default; }
+.et-add-row.is-in:hover { background: none; }
+.et-add-row > svg { color: var(--t4); }
+.et-add-row > input { margin: 0; }
+.et-add-row > .et-course-code { justify-self: start; }
+.et-add-course, .et-add-said { min-inline-size: 0; overflow-wrap: anywhere; }
+.et-add-said { color: var(--t3); font-size: var(--text-xs); }
+.et-add-note { display: block; color: var(--sev-warning); }
+.et-add-programs { color: var(--t3); font-size: var(--text-xs); text-align: -webkit-match-parent; text-align: match-parent; }
+.et-add-students { font-variant-numeric: tabular-nums; text-align: end; }
+/* What the columns are: in sight over the list, and in each row for who hears it. */
+.et-add-unit { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.et-add-heads { position: sticky; z-index: 1; inset-block-start: 0; display: grid; grid-template-columns: 16px 84px minmax(0, 1.35fr) minmax(0, 1fr) 104px 52px; align-items: center; gap: 0 12px; min-block-size: 32px; padding-inline: 20px; border-block-end: 1px solid var(--line); background: var(--float); color: var(--t3); font-size: var(--text-xs); font-weight: 500; }
+.et-add-heads > :first-child { grid-column: 2 / 5; }
+.et-add-heads > :last-child { text-align: end; }
+.et-add-empty { margin: 0; padding: 20px; color: var(--t3); }
+.et-add-name { flex: 1 1 320px; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 3px 10px; }
+.et-add-name > .form-label { margin: 0; }
+.et-add-name > small { grid-column: 2; color: var(--t3); font-size: var(--text-xs); }
+
+/* Department files. */
+.et-department-dialog > form { display: flex; flex-direction: column; min-block-size: 0; }
+.et-department-dialog .ux-dialog-foot-note { flex: 1 1 200px; }
+.et-department-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; min-inline-size: 0; margin: 0; padding: 0; border: 0; }
+.et-department-language { display: flex; align-items: center; gap: 12px; }
+.et-department-language > .form-label { margin: 0; }
+.et-department-language > .form-select { inline-size: auto; min-inline-size: 130px; }
+.et-file-dates > summary { color: var(--t1); font-weight: 500; }
+.et-file-dates > p { margin: 6px 0 10px; color: var(--t3); font-size: var(--text-xs); }
+.et-department-date-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.et-department-date-grid > label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; margin: 0; color: var(--t2); font-size: var(--text-xs); font-weight: 500; }
+
 /* ── 16. Narrow windows and fingers ────────────────────────────────────── */
 /* Where the page scrolls as a whole, a week's days stay under the bar. */
 @media (max-width: 1024px), (max-height: 639.98px) {
@@ -942,11 +1036,34 @@ html[lang="ar"] .et-part { grid-template-columns: 132px minmax(0, 1fr); }
   .et-build .facts > div { position: relative; align-items: center; min-block-size: 44px; }
   .et-build dt > a::after { content: ''; position: absolute; inset: 0; }
   .et-build-says[href] { display: flex; align-items: center; min-block-size: 44px; }
+  .et-choices label { min-block-size: 44px; padding-block: 11px; }
+  .et-choices input { margin-block-start: 3px; }
+  :is(.et-move-worse, .et-file-dates) > summary { min-block-size: 44px; padding-block: 0; }
+  .et-add-dialog { block-size: 100dvh; }
+  .et-add-tools { padding-block: 8px; }
+  .et-add-tools > .fb-search { flex: 1 1 100%; max-inline-size: none; }
+  .et-add-tools > p { margin-inline-start: 0; }
+  /* All over the foot scrolls: the fields are out of the way of the list. */
+  .et-add-body > .et-add-list { flex: none; overflow: visible; }
+  /* One course in two lines: its code, programs and students, and under them its name. */
+  .et-add-heads { display: none; }
+  .et-add-unit { position: static; inline-size: auto; block-size: auto; clip-path: none; color: var(--t3); font-size: var(--text-xs); }
+  .et-add-row { grid-template-columns: 20px auto minmax(0, 1fr) auto; gap: 1px 10px; min-block-size: 56px; padding-block: 9px; }
+  .et-add-row > :is(input, svg) { grid-row: 1 / span 3; align-self: start; margin-block-start: 2px; }
+  .et-add-row > .et-add-programs { grid-column: 3; grid-row: 1; }
+  .et-add-row > .et-add-students { grid-column: 4; grid-row: 1; }
+  .et-add-row > :is(.et-add-course, .et-add-said) { grid-column: 2 / -1; }
+  .et-add-name { flex-basis: 100%; grid-template-columns: minmax(0, 1fr); }
+  .et-add-name > small { grid-column: 1; }
+  .et-department-dialog .ux-dialog-foot-note { flex-basis: 100%; }
+  .et-department-date-grid { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .et-department-date-grid > label { grid-template-columns: 110px minmax(0, 1fr); align-items: center; }
 }
 @media (prefers-reduced-motion: reduce) { .et-job-bar-fill { transition: none; } }
 @media print { .et-tools, .et-holds, .et-inspector, .et-tab-line { display: none; } }
 
-/* ═══ Not redone yet: the setup, the dialogs ═══ */
+/* ═══ The student lists: their page, and their export dialog here, take the rest of this sheet
+   until they bring rules of their own. ═══ */
 main.exam-builder-page {
   --et-bg: var(--bg); --et-surface: var(--card); --et-subtle: var(--surface); --et-text: var(--t1); --et-muted: var(--t3); --et-icon: var(--t4);
   --et-border: var(--line); --et-field-border: var(--control-edge); --et-accent: var(--teal); --et-accent-hover: var(--btn-primary-hover); --et-accent-text: var(--text-brand);
@@ -956,414 +1073,12 @@ main.exam-builder-page {
   --et-glyph-tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3.5 8.5 3 3 6-7'/%3E%3C/svg%3E");
   --et-glyph-alert: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='black' fill-rule='evenodd' d='M8 1a7 7 0 1 1 0 14A7 7 0 0 1 8 1Zm-.9 3.2h1.8l-.3 5H7.4l-.3-5Zm.9 6.3a1 1 0 1 1 0 2 1 1 0 0 1 0-2Z'/%3E%3C/svg%3E");
 }
-
-/* ── (dialogs, until rebuilt) ── */
-main.exam-builder-page .et-course-main {
-  display: block;
-  min-width: 0;
-}
-main.exam-builder-page .et-course-plans,
-main.exam-builder-page .et-course-level,
-main.exam-builder-page .et-course-enrollment {
-  color: var(--et-muted);
-  font-size: var(--text-sm);
-  line-height: 1.5;
-  font-weight: 400;
-  opacity: 1;
-  overflow-wrap: anywhere;
-}
-main.exam-builder-page .et-mobile-label {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-main.exam-builder-page .et-online-badge {
-  display: inline-block;
-  padding: 1px 6px;
-  border-radius: var(--radius-xs);
-  border: 1px solid var(--et-border);
-  background: var(--et-warning-soft);
-  color: var(--et-warning);
-  font-size: var(--text-micro);
-  line-height: 1.5;
-  font-weight: 500;
-}
-main.exam-builder-page .et-link-dialog-members {
-  display: grid;
-  gap: 4px;
-  margin: -10px 0 16px;
-  padding: 0;
-  list-style: none;
-  font-size: var(--text-sm);
-}
-main.exam-builder-page .et-link-dialog-members li {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 10px;
-}
-main.exam-builder-page .et-link-dialog-members li > span { color: var(--et-muted); }
-main.exam-builder-page .et-link-options {
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-main.exam-builder-page .et-link-options legend {
-  float: none;
-  width: auto;
-  margin-bottom: 8px;
-  font-size: var(--text-base);
-  font-weight: 600;
-}
-main.exam-builder-page .et-link-option {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  min-height: 44px;
-  padding: 10px 12px;
-  border: 1px solid var(--et-border);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-}
-main.exam-builder-page .et-link-option + .et-link-option { margin-top: 6px; }
-main.exam-builder-page .et-link-option:has(input:checked) {
-  border-color: var(--et-accent);
-  background: var(--et-accent-soft);
-}
-main.exam-builder-page .et-link-option input {
-  flex: 0 0 auto;
-  width: 16px;
-  height: 16px;
-  margin: 2px 0 0;
-  accent-color: var(--et-accent);
-}
-main.exam-builder-page .et-link-option > span {
-  min-width: 0;
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-main.exam-builder-page .et-link-option small {
-  display: block;
-  margin-top: 2px;
-  color: var(--et-muted);
-  font-size: var(--text-xs);
-  font-weight: 400;
-}
-main.exam-builder-page .et-link-bar { flex-wrap: wrap; }
-main.exam-builder-page .et-link-bar-warnings {
-  color: var(--et-warning);
-  overflow-wrap: anywhere;
-}
-
-/* ── 20. Dialogs: shared look and Move ─────────────────────────────────── */
-main.exam-builder-page .et-move-dialog {
-  width: min(480px, calc(100vw - 32px));
-  max-height: calc(100vh - 48px);
-  overflow-y: auto;
-  padding: 24px;
-  color: var(--et-text);
-  background: var(--et-surface);
-  border: 1px solid var(--et-border);
-  border-radius: var(--radius);
-  box-shadow: 0 16px 64px rgb(0 0 0 / 20%);
-}
+main.exam-builder-page .et-move-dialog { max-height: calc(100vh - 48px); overflow-y: auto; padding: 24px; color: var(--et-text); background: var(--et-surface); border: 1px solid var(--et-border); border-radius: var(--radius); box-shadow: 0 16px 64px rgb(0 0 0 / 20%); }
 main.exam-builder-page .et-move-dialog::backdrop { background: rgb(15 23 42 / 45%); }
-main.exam-builder-page .et-move-dialog h2 {
-  margin: 0 0 8px;
-  font-size: var(--text-md);
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-main.exam-builder-page .et-dialog-help {
-  margin: 0 0 22px;
-  color: var(--et-muted);
-  font-size: var(--text-sm);
-  line-height: 1.5;
-}
-main.exam-builder-page .et-move-error {
-  margin: -8px 0 16px;
-  padding: 8px 10px;
-  border: 1px solid var(--et-warning);
-  border-radius: var(--radius-xs);
-  background: var(--et-warning-soft);
-  color: var(--et-warning);
-  font-size: var(--text-sm);
-  line-height: 1.5;
-}
-main.exam-builder-page .et-move-fields {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 12px;
-}
-main.exam-builder-page .et-move-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 20px;
-  padding-top: 16px;
-  border-top: 1px solid var(--et-border);
-}
-/* The other times for one exam, ranked: a list of choices above the day and
-   period they fill in. Better is the accent, worse the danger colour; a
-   choice's text says which in words, never by colour alone. */
-main.exam-builder-page .et-move-dialog.et-move-suggesting { width: min(560px, calc(100vw - 32px)); }
-main.exam-builder-page .et-move-suggest { margin: 0 0 18px; }
-main.exam-builder-page .et-move-suggest-title {
-  margin: 0 0 4px;
-  font-size: var(--text-base);
-  font-weight: 600;
-}
-main.exam-builder-page .et-move-suggest-status {
-  margin: 0 0 8px;
-  color: var(--et-muted);
-  font-size: var(--text-sm);
-  line-height: 1.5;
-}
-main.exam-builder-page .et-move-suggest-status.is-error {
-  padding: 8px 10px;
-  border: 1px solid var(--et-warning);
-  border-radius: var(--radius-xs);
-  background: var(--et-warning-soft);
-  color: var(--et-warning);
-}
-main.exam-builder-page .et-move-suggest-status:empty { display: none; }
-main.exam-builder-page .et-move-suggest-list {
-  display: grid;
-  gap: 6px;
-  max-height: min(36vh, 300px);
-  overflow-y: auto;
-  padding: 2px;
-}
-main.exam-builder-page .et-move-option {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  min-height: 44px;
-  padding: 8px 10px;
-  border: 1px solid var(--et-border);
-  border-inline-start-width: 4px;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-}
-main.exam-builder-page .et-move-option.is-better { border-inline-start-color: var(--et-accent); }
-main.exam-builder-page .et-move-option.is-worse { border-inline-start-color: var(--et-danger); }
-main.exam-builder-page .et-move-option:has(input:checked) {
-  border-color: var(--et-accent);
-  background: var(--et-accent-soft);
-}
-main.exam-builder-page .et-move-option:has(input:focus-visible) {
-  outline: 2px solid var(--et-focus);
-  outline-offset: 2px;
-}
-main.exam-builder-page .et-move-option input {
-  flex: 0 0 auto;
-  width: 16px;
-  height: 16px;
-  margin: 3px 0 0;
-  accent-color: var(--et-accent);
-}
-main.exam-builder-page .et-move-option-body {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
-}
-main.exam-builder-page .et-move-option-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 10px;
-}
-main.exam-builder-page .et-move-option-when {
-  font-weight: 600;
-  font-size: var(--text-base);
-}
-main.exam-builder-page .et-move-verdict {
-  padding: 0 8px;
-  border-radius: var(--radius-pill);
-  background: var(--et-subtle);
-  color: var(--et-muted);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  line-height: 1.6;
-}
-main.exam-builder-page .et-move-option.is-better .et-move-verdict {
-  background: var(--et-accent-soft);
-  color: var(--et-accent-text);
-}
-main.exam-builder-page .et-move-option.is-worse .et-move-verdict {
-  background: var(--et-danger-soft);
-  color: var(--et-danger);
-}
-main.exam-builder-page .et-move-changes {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  font-size: var(--text-xs);
-  color: var(--et-muted);
-}
-main.exam-builder-page .et-move-change.is-better { color: var(--et-accent-text); }
-main.exam-builder-page .et-move-change.is-worse { color: var(--et-danger); }
-main.exam-builder-page .et-move-detail {
-  display: block;
-  color: var(--et-muted);
-  font-size: var(--text-xs);
-  overflow-wrap: anywhere;
-}
-main.exam-builder-page .et-move-worse { margin-top: 8px; }
-main.exam-builder-page .et-move-worse > summary {
-  min-height: 32px;
-  padding: 4px 0;
-  color: var(--et-text);
-  font-size: var(--text-sm);
-  font-weight: 600;
-  cursor: pointer;
-}
-main.exam-builder-page .et-move-worse > .et-move-suggest-list { margin-top: 6px; }
-main.exam-builder-page .et-move-suggest-note {
-  margin: 8px 0 0;
-  color: var(--et-muted);
-  font-size: var(--text-xs);
-  line-height: 1.5;
-}
-
-/* ── 21. Department files dialog ───────────────────────────────────────── */
-main.exam-builder-page .et-department-dialog { width: min(580px, calc(100vw - 32px)); }
-main.exam-builder-page .et-department-dialog fieldset {
-  min-inline-size: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-main.exam-builder-page .et-department-dialog .et-department-choice-group { margin-bottom: 20px; }
-main.exam-builder-page .et-department-dialog legend {
-  float: none;
-  width: auto;
-  margin-bottom: 8px;
-  font-size: var(--text-base);
-  font-weight: 600;
-}
-main.exam-builder-page .et-department-list {
-  display: grid;
-  gap: 8px;
-  max-height: 240px;
-  overflow-y: auto;
-  margin-top: 10px;
-  padding: 2px;
-}
-main.exam-builder-page .et-department-option {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 10px 12px;
-  border: 1px solid var(--et-border);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-}
-main.exam-builder-page .et-department-option:has(input:checked) {
-  background: var(--et-accent-soft);
-  border-color: var(--et-selected-border);
-}
-main.exam-builder-page .et-department-option input {
-  margin-top: 4px;
-  flex-shrink: 0;
-}
-main.exam-builder-page .et-department-option span { min-width: 0; }
-main.exam-builder-page .et-department-option strong {
-  display: block;
-  font-size: var(--text-base);
-  overflow-wrap: anywhere;
-}
-main.exam-builder-page .et-department-option small {
-  display: block;
-  margin-top: 3px;
-  color: var(--et-muted);
-  font-size: var(--text-xs);
-  line-height: 1.5;
-}
-main.exam-builder-page :is(.et-department-all, .et-department-genders label) {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: var(--text-sm);
-  cursor: pointer;
-}
-main.exam-builder-page .et-department-genders {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px 22px;
-}
-main.exam-builder-page .et-department-language {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  font-size: var(--text-base);
-}
-main.exam-builder-page .et-department-language select {
-  width: auto;
-  min-width: 130px;
-}
-main.exam-builder-page .et-department-dates {
-  margin-top: 20px;
-  font-size: var(--text-sm);
-}
-main.exam-builder-page .et-department-dates summary {
-  cursor: pointer;
-  font-weight: 600;
-}
-main.exam-builder-page .et-department-dates p {
-  color: var(--et-muted);
-  margin: 10px 0;
-}
-main.exam-builder-page .et-department-date-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-  gap: 12px;
-}
-main.exam-builder-page .et-department-date-grid label {
-  display: grid;
-  gap: 5px;
-}
-main.exam-builder-page .et-department-status {
-  color: var(--et-muted);
-  font-size: var(--text-sm);
-}
-main.exam-builder-page .et-department-dialog input[type="checkbox"] {
-  accent-color: var(--et-accent);
-}
-main.exam-builder-page .et-department-dialog :is(input, select, button, summary):focus-visible {
-  outline: 2px solid var(--et-focus);
-  outline-offset: 3px;
-}
-main.exam-builder-page .et-export-link-line {
-  margin: -10px 0 18px;
-  color: var(--et-muted);
-  font-size: var(--text-sm);
-}
-main.exam-builder-page .et-link-button {
-  display: inline-flex;
-  align-items: center;
-  min-height: 24px;
-  padding: 0 2px;
-  border: 0;
-  background: none;
-  color: var(--et-accent-text);
-  font: inherit;
-  font-weight: 600;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  cursor: pointer;
-}
-main.exam-builder-page .et-link-button:hover { color: var(--et-accent-hover); }
-main.exam-builder-page .et-link-button:focus-visible {
-  outline: 2px solid var(--et-focus);
-  outline-offset: 2px;
-  border-radius: 3px;
-}
+main.exam-builder-page .et-move-dialog h2 { margin: 0 0 8px; font-size: var(--text-md); line-height: 1.5; overflow-wrap: anywhere; }
+main.exam-builder-page .et-move-actions { display: flex; justify-content: flex-end; gap: 8px; }
+main.exam-builder-page .et-department-dates summary { cursor: pointer; font-weight: 600; }
+main.exam-builder-page .et-department-dates p { margin: 10px 0; color: var(--et-muted); }
 
 /* ── 22. Student data export dialog ────────────────────────────────────── */
 /* aria-disabled keeps the control focusable, so its reason can be read. */
@@ -1825,184 +1540,6 @@ main.exam-builder-page .et-export-foot .btn[aria-busy="true"] { cursor: progress
   }
 }
 
-/* ── 25. Add courses dialog ────────────────────────────────────────────── */
-/* Every course of a saved timetable's scope, its own marked. */
-main.exam-builder-page .et-add-dialog { width: min(760px, calc(100vw - 32px)); }
-/* A body over a foot. The body is a column whose list takes what is left, so
-   everything fits the window. A window too short even for that (a laptop at
-   125%, a phone on its side) scrolls the body, never cuts it; the foot - the
-   refusal and the buttons - sits below it and never over it, so neither a
-   focused field nor the error that names it is ever hidden (WCAG 2.4.11).
-   The body's 4px inset keeps focus outlines inside what it clips. */
-main.exam-builder-page .et-add-dialog[open] {
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-main.exam-builder-page .et-add-body {
-  flex: 1 1 auto;
-  min-height: 0;
-  margin: -4px;
-  padding: 4px;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden auto;
-}
-main.exam-builder-page .et-add-body > * { flex: 0 0 auto; }
-main.exam-builder-page .et-add-body > .et-add-list {
-  flex: 1 1 auto;
-  min-height: min(140px, 22vh);
-}
-main.exam-builder-page .et-add-foot {
-  flex: 0 0 auto;
-  margin-top: 20px;
-  padding-top: 16px;
-  border-top: 1px solid var(--et-border);
-}
-main.exam-builder-page .et-add-foot > .et-move-error { margin: 0 0 12px; }
-main.exam-builder-page .et-add-foot > .et-move-actions {
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-main.exam-builder-page .et-add-scope {
-  margin: -12px 0 14px;
-  color: var(--et-muted);
-  font-size: var(--text-sm);
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-main.exam-builder-page .et-add-fields {
-  display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-  gap: 12px;
-  align-items: end;
-}
-main.exam-builder-page .et-add-count {
-  margin: 12px 0 6px;
-  color: var(--et-muted);
-  font-size: var(--text-sm);
-}
-main.exam-builder-page .et-add-list {
-  position: relative;
-  max-height: 460px;
-  overflow-y: auto;
-  overscroll-behavior-y: contain;
-  border: 1px solid var(--et-border);
-  border-radius: var(--radius-sm);
-  background: var(--et-surface);
-}
-main.exam-builder-page .et-add-row {
-  display: grid;
-  grid-template-columns: 20px minmax(0, 1fr) minmax(90px, .35fr) 64px;
-  gap: 6px 14px;
-  align-items: center;
-  margin: 0;
-  padding: 10px 14px;
-  border-bottom: 1px solid var(--et-border);
-  color: var(--et-text);
-  font-size: var(--text-sm);
-  font-weight: 400;
-  cursor: pointer;
-}
-main.exam-builder-page .et-add-row:last-child { border-bottom: 0; }
-main.exam-builder-page .et-add-row:hover { background: var(--et-subtle); }
-main.exam-builder-page .et-add-row:has(input:checked) { background: var(--et-accent-soft); }
-main.exam-builder-page .et-add-row.is-in {
-  cursor: default;
-  background: var(--et-subtle);
-  color: var(--et-muted);
-}
-main.exam-builder-page .et-add-row.is-in .et-course-code { color: var(--et-muted); }
-main.exam-builder-page .et-add-row > input {
-  width: 18px;
-  height: 18px;
-  margin: 0;
-  accent-color: var(--et-accent);
-}
-main.exam-builder-page .et-add-mark {
-  color: var(--et-accent-text);
-  font-weight: 700;
-  text-align: center;
-}
-main.exam-builder-page .et-add-badge {
-  display: inline-block;
-  margin-inline-start: 6px;
-  padding: 1px 6px;
-  border-radius: var(--radius-xs);
-  border: 1px solid var(--et-selected-border);
-  background: var(--et-accent-soft);
-  color: var(--et-accent-text);
-  font-size: var(--text-micro);
-  line-height: 1.5;
-  font-weight: 600;
-  vertical-align: middle;
-}
-main.exam-builder-page .et-add-badge.is-out {
-  border-color: var(--et-border);
-  background: var(--et-subtle);
-  color: var(--et-muted);
-}
-main.exam-builder-page .et-add-row .et-add-badge {
-  display: block;
-  width: fit-content;
-  margin: 4px 0 0;
-}
-main.exam-builder-page .et-add-note {
-  display: block;
-  margin-top: 3px;
-  color: var(--et-warning);
-  font-size: var(--text-xs);
-}
-main.exam-builder-page .et-add-empty {
-  margin: 0;
-  padding: 14px;
-  color: var(--et-muted);
-  font-size: var(--text-sm);
-}
-main.exam-builder-page .et-add-name { margin-top: 14px; }
-main.exam-builder-page .et-add-name .et-field-help {
-  display: block;
-  margin-top: 4px;
-}
-@media (max-width: 600px) {
-  main.exam-builder-page .et-add-fields { grid-template-columns: minmax(0, 1fr); }
-  main.exam-builder-page .et-add-row {
-    grid-template-columns: 20px minmax(0, 1fr) auto;
-    padding: 10px 12px;
-  }
-  main.exam-builder-page .et-add-row > input,
-  main.exam-builder-page .et-add-row > .et-add-mark {
-    grid-row: 1 / span 2;
-    align-self: start;
-    margin-top: 2px;
-  }
-  main.exam-builder-page .et-add-row .et-course-main { grid-column: 2 / -1; }
-  main.exam-builder-page .et-add-row .et-course-plans {
-    grid-column: 2;
-    font-size: var(--text-xs);
-  }
-  main.exam-builder-page .et-add-row .et-course-enrollment {
-    grid-column: 3;
-    font-size: var(--text-xs);
-  }
-}
-@media (pointer: coarse) {
-  main.exam-builder-page .et-add-row { min-height: 48px; }
-  main.exam-builder-page .et-add-row > input {
-    width: 22px;
-    height: 22px;
-  }
-}
-@media (forced-colors: active) {
-  main.exam-builder-page .et-add-badge { border: 1px solid CanvasText; }
-  main.exam-builder-page .et-add-row:has(input:checked) {
-    outline: 2px solid Highlight;
-    outline-offset: -2px;
-  }
-}
-
-/* ═══ The student lists page (/exam-timetable/rosters/) loads this sheet too: what it takes from it ═══ */
 .exam-rosters-page > .content-wrap { max-width: 1480px; }
 .exam-rosters-page .et-panel { min-width: 0; margin-bottom: 28px; padding: 18px 0 0; }
 main.exam-rosters-page :is(.form-control, .form-select) { width: 100%; max-width: 100% !important; }

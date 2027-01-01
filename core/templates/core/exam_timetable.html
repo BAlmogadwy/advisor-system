@@ -45,7 +45,7 @@
     </details>
   </section>
   <span class="et-undo" role="group" aria-label="{% if LANGUAGE_CODE == 'ar' %}سجل التعديلات{% else %}Edit history{% endif %}"><button id="undoExamBtn" type="button" class="btn btn-icon btn-ghost" aria-label="{% if LANGUAGE_CODE == 'ar' %}تراجع{% else %}Undo{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}تراجع{% else %}Undo{% endif %}" disabled>{% icon "undo" 16 %}</button><button id="redoExamBtn" type="button" class="btn btn-icon btn-ghost" aria-label="{% if LANGUAGE_CODE == 'ar' %}إعادة{% else %}Redo{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}إعادة{% else %}Redo{% endif %}" disabled>{% icon "redo" 16 %}</button></span>
-  {% if can_edit_exam_timetable %}<button id="addCoursesBtn" type="button" class="btn btn-outline-secondary ph-sign d-none" aria-haspopup="dialog" aria-controls="examAddCoursesDialog" title="{% if LANGUAGE_CODE == 'ar' %}يضيف مقررات من برامج هذا الجدول وشعبه إليه. لا تُنقل الاختبارات الموجودة إلا عند الحاجة، ولا يُنقل أي اختبار مقفل أو مثبّت. تُحفظ النتيجة جدولاً جديداً.{% else %}Adds courses of this timetable's programmes and sections to it. Existing exams move only when needed, never locked or pinned ones. Saves the result as a new timetable.{% endif %}">{% icon "plus" 16 %}<span>{% if LANGUAGE_CODE == 'ar' %}إضافة مقررات…{% else %}Add courses…{% endif %}</span></button>{% endif %}
+  {% if can_edit_exam_timetable %}<button id="addCoursesBtn" type="button" class="btn btn-outline-secondary ph-sign d-none" aria-haspopup="dialog" aria-controls="examAddCoursesDialog" title="{% if LANGUAGE_CODE == 'ar' %}يضيف مقررات من برامج هذا الجدول وطلابه إليه. لا تُنقل الاختبارات الموجودة إلا عند الحاجة، ولا يُنقل أي اختبار مقفل أو مثبّت. تُحفظ النتيجة جدولاً جديداً.{% else %}Adds courses of this timetable's programs and students to it. Existing exams move only when needed, never locked or pinned ones. Saves the result as a new timetable.{% endif %}">{% icon "plus" 16 %}<span>{% if LANGUAGE_CODE == 'ar' %}إضافة مقررات…{% else %}Add courses…{% endif %}</span></button>{% endif %}
   <div id="examImproveAnchor" class="ux-menu-anchor">
     <button id="examImproveBtn" type="button" class="btn btn-outline-secondary" aria-haspopup="menu" aria-controls="examImproveMenu">{% if LANGUAGE_CODE == 'ar' %}تحسين{% else %}Improve{% endif %}{% icon "chevron-down" 14 %}</button>
     <div id="examImproveMenu" class="ux-menu" role="menu" aria-labelledby="examImproveBtn" data-align="end" style="display:none">
@@ -123,7 +123,7 @@
       </details>
     </div>
   </div>
-  <div id="examRequestError" class="page-note et-note" data-tone="critical" role="alert" hidden></div>
+  <div id="examRequestError" class="page-note" data-tone="critical" role="alert" hidden></div>
   {# Outside everything setBuilderBusy makes inert: a live region there would be silent and Cancel unclickable. #}
   <section id="examJobPanel" class="ux-job et-job-panel" aria-labelledby="examJobTitle" hidden>
     <div class="et-job-head">
@@ -173,19 +173,19 @@
       data-flag-multi_sitting_required="{% if LANGUAGE_CODE == 'ar' %}توزيع على عدة قاعات{% else %}split across rooms{% endif %}"
       data-flag-legacy_incomplete_qa="{% if LANGUAGE_CODE == 'ar' %}بيانات قديمة غير كاملة{% else %}legacy / incomplete QA data{% endif %}">
     </div>
-    <div id="examEditorRequestError" class="page-note et-note" data-tone="critical" role="alert" hidden></div>
+    <div id="examEditorRequestError" class="page-note" data-tone="critical" role="alert" hidden></div>
     {# News, not an error: said aloud through #examJobLive. #}
-    <div id="examEditorNotice" class="page-note et-note" data-tone="info" hidden></div>
+    <div id="examEditorNotice" class="page-note" data-tone="info" hidden></div>
     <section id="examSourceReviewNotice" class="page-note" data-tone="warning" aria-labelledby="examSourceReviewHeading" hidden>
-      {% icon "warning" 16 %}<div class="page-note-words"><h3 id="examSourceReviewHeading" class="page-note-title">{% if LANGUAGE_CODE == 'ar' %}راجع مصدر المقررات قبل المتابعة{% else %}Review the course source before continuing{% endif %}</h3><p>{% if LANGUAGE_CODE == 'ar' %}بُني هذا الجدول بمصدر تسجيلات سابق. حمّل المقررات لمراجعة التسجيلات الفعلية في الجداول الدراسية المستوردة، ثم أعد البناء قبل الفحص أو الحفظ أو التحسين أو التصدير. تبقى المواعيد الحالية هنا حتى تختار استبدالها.{% else %}This timetable was built with an earlier enrollment source. Load Courses to review actual enrollments from imported student timetables, then rebuild before checking, saving, optimizing or exporting. Its current placements remain here until you choose to replace them.{% endif %}</p></div>
-      <button id="reviewExamCourseSource" type="button" class="btn btn-sm btn-outline-secondary">{% if LANGUAGE_CODE == 'ar' %}مراجعة مصدر المقررات{% else %}Review course source{% endif %}</button>
+      {% icon "warning" 16 %}<div class="page-note-words"><h3 id="examSourceReviewHeading" class="page-note-title">{% if LANGUAGE_CODE == 'ar' %}راجع مصدر المقررات قبل المتابعة{% else %}Review the course source before continuing{% endif %}</h3><p>{% if LANGUAGE_CODE == 'ar' %}بُني هذا الجدول بمصدر تسجيلات سابق. حمّل المقررات لمراجعة التسجيلات الفعلية في الجداول الدراسية المستوردة، ثم أعد البناء قبل الفحص أو الحفظ أو التحسين أو التصدير. تبقى المواعيد الحالية هنا حتى تختار استبدالها.{% else %}This timetable was built with an earlier enrollment source. Load courses to review actual enrollments from imported student timetables, then rebuild before checking, saving, optimizing or exporting. Its current placements remain here until you choose to replace them.{% endif %}</p></div>
+      <button id="reviewExamCourseSource" type="button" class="btn btn-sm btn-outline-secondary"><span>{% if LANGUAGE_CODE == 'ar' %}مراجعة مصدر المقررات{% else %}Review course source{% endif %}</span>{% icon "chevron-forward" 16 %}</button>
     </section>
     <section id="examSectionMappingNotice" class="page-note" data-tone="warning" aria-labelledby="examSectionMappingHeading" hidden>
       {% icon "warning" 16 %}<div class="page-note-words"><h3 id="examSectionMappingHeading" class="page-note-title">{% if LANGUAGE_CODE == 'ar' %}شعب المقررات تحتاج مراجعة{% else %}Teaching sections need review{% endif %}</h3><p id="examSectionMappingText" role="status"></p></div>
-      <button id="examSectionMappingReview" type="button" class="btn btn-sm btn-outline-secondary" data-open-drill="section-mapping" aria-controls="kpiDrill" aria-expanded="false">{% if LANGUAGE_CODE == 'ar' %}مراجعة بيانات الشعب{% else %}Review section gaps{% endif %}</button>
+      <button id="examSectionMappingReview" type="button" class="btn btn-sm btn-outline-secondary" data-open-drill="section-mapping" aria-controls="kpiDrill" aria-expanded="false"><span>{% if LANGUAGE_CODE == 'ar' %}مراجعة بيانات الشعب{% else %}Review section gaps{% endif %}</span>{% icon "chevron-forward" 16 %}</button>
     </section>
     {# What only a press of Check changes (or a retry) settles. #}
-    <div id="draftImpactBanner" class="page-note et-note d-none" data-tone="warning"></div>
+    <div id="draftImpactBanner" class="page-note d-none" data-tone="warning"></div>
     {# What Fix, Optimize or Add courses did. #}
     <div class="et-report-box"><div id="examRepairReport" class="et-report" role="status" aria-live="polite"></div><button id="examReportClose" type="button" class="btn btn-icon btn-ghost" aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق التقرير{% else %}Close the report{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}إغلاق التقرير{% else %}Close the report{% endif %}">{% icon "close" 16 %}</button></div>
 
@@ -244,7 +244,7 @@
               <div id="examEditHelp" class="et-help-words">
                 <p>{% if LANGUAGE_CODE == 'ar' %}<span class="et-help-board">اسحب اختباراً لنقله، وانقره مرتين لتثبيت موعده، وانقره مرة لفتح تفاصيله.</span><span class="et-help-agenda">المس اختباراً لفتح تفاصيله، وفيها النقل والتثبيت.</span>{% else %}<span class="et-help-board">Drag an exam to move it, double-click it to pin its time, click it to open its details.</span><span class="et-help-agenda">Tap an exam to open its details, where Move and Pin are.</span>{% endif %}</p>
                 <p>{% if LANGUAGE_CODE == 'ar' %}الفحص يحدّث الأرقام والقاعات دون تغيير مواعيد الاختبارات.{% else %}A check updates the figures and the rooms and moves no exam.{% endif %}</p>
-                <p>{% if LANGUAGE_CODE == 'ar' %}بعد النقل، يصلح «إصلاح بأقل تغيير» أي تعارض بنقل أقل عدد ممكن من الاختبارات الأخرى، أما «تحسين الجدول الحالي» فيبحث عن جدول أفضل انطلاقاً من الجدول المعروض، وقد ينقل أي اختبار غير مثبّت ولا مقفل. ولإضافة مقررات من برامج الجدول وشعبه دون إعادة بنائه استخدم «إضافة مقررات…».{% else %}After a move, Fix with fewest moves clears any clash by moving as few other exams as possible; Optimize current timetable looks for a better timetable, starting from this one, and may move any exam that is neither pinned nor locked. To add courses of this timetable's programmes and sections without rebuilding it, use Add courses….{% endif %}</p>
+                <p>{% if LANGUAGE_CODE == 'ar' %}بعد النقل، يصلح «إصلاح بأقل تغيير» أي تعارض بنقل أقل عدد ممكن من الاختبارات الأخرى، أما «تحسين الجدول الحالي» فيبحث عن جدول أفضل انطلاقاً من الجدول المعروض، وقد ينقل أي اختبار غير مثبّت ولا مقفل. ولإضافة مقررات من برامج الجدول وطلابه دون إعادة بنائه استخدم «إضافة مقررات…».{% else %}After a move, Fix with fewest moves clears any clash by moving as few other exams as possible; Optimize current timetable looks for a better timetable, starting from this one, and may move any exam that is neither pinned nor locked. To add courses of this timetable's programs and students without rebuilding it, use Add courses….{% endif %}</p>
               </div>
             </div>
           </details>
@@ -331,51 +331,72 @@
     </section>
   </div>
 
-  <dialog id="examMoveDialog" class="et-move-dialog et-move-suggesting" aria-labelledby="examMoveTitle" aria-describedby="examMoveHelp">
-    <h2 id="examMoveTitle">{% if LANGUAGE_CODE == 'ar' %}نقل اختبار{% else %}Move exam{% endif %}</h2>
-    <p id="examMoveHelp" class="et-dialog-help">{% if LANGUAGE_CODE == 'ar' %}اختر اليوم والفترة لهذا الاختبار.{% else %}Choose the destination day and period for this exam.{% endif %}</p>
-    <p id="examMoveError" class="et-move-error" role="alert" hidden></p>
-    {# The other open times for this exam, ranked by what each does for the students (the invigilator estimate is no part of it). Choosing one fills in the day and period below. #}
-    <section id="examMoveSuggest" class="et-move-suggest" aria-labelledby="examMoveSuggestTitle">
-      <h3 id="examMoveSuggestTitle" class="et-move-suggest-title">{% if LANGUAGE_CODE == 'ar' %}أوقات أخرى لهذا الاختبار{% else %}Other times for this exam{% endif %}</h3>
-      <p id="examMoveSuggestStatus" class="et-move-suggest-status" role="status" aria-live="polite"></p>
-      <div id="examMoveSuggestList" class="et-move-suggest-list" role="radiogroup" aria-labelledby="examMoveSuggestTitle" hidden></div>
-      <details id="examMoveWorse" class="et-move-worse" hidden><summary id="examMoveWorseSummary"></summary><div id="examMoveWorseList" class="et-move-suggest-list" role="radiogroup" aria-labelledby="examMoveWorseSummary"></div></details>
-      <p class="et-move-suggest-note">{% if LANGUAGE_CODE == 'ar' %}مرتبة حسب ما يعنيه كل وقت للطلاب: القواعد الصارمة، ثم الاختبارات دون موعد، ثم مقاعد الاختبار، ثم أيام الطلاب. اختيار وقت يملأ اليوم والفترة أدناه، و«فحص التغييرات» بعد النقل يؤكد القاعات والمراقبين.{% else %}Ranked by what each time does for the students: the hard rules first, then exams left without a time, the exam seats, and the students' days. Choosing a time fills in the day and period below; Check changes after the move confirms the rooms and invigilators.{% endif %}</p>
+  {# The dialogs: a head, a body that scrolls by itself, and a foot that stays. #}
+  <dialog id="examMoveDialog" class="ux-dialog ux-dialog-scroll" aria-labelledby="examMoveTitle" aria-describedby="examMoveHelp">
+    <div class="ux-dialog-head">
+      <div>
+        <h2 id="examMoveTitle" class="ux-dialog-title">{% if LANGUAGE_CODE == 'ar' %}نقل اختبار{% else %}Move exam{% endif %}</h2>
+        <p id="examMoveHelp" class="ux-dialog-sub"></p>
+      </div>
+      <button type="button" class="btn btn-icon btn-neutral" data-dialog-close aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق{% else %}Close{% endif %}">{% icon "close" 16 %}</button>
+    </div>
+    {# The other open times for this exam, ranked by what each does for the students. Choosing one fills in the day and the period under them. #}
+    <section id="examMoveSuggest" class="ux-dialog-body" aria-labelledby="examMoveSuggestTitle">
+      <div class="et-dialog-part">
+        <div class="ux-field-named"><h3 id="examMoveSuggestTitle">{% if LANGUAGE_CODE == 'ar' %}أوقات أخرى لهذا الاختبار{% else %}Other times for this exam{% endif %}</h3>{% info "examMoveRanking" %}{% if LANGUAGE_CODE == 'ar' %}مرتبة حسب ما يعنيه كل وقت للطلاب: القواعد الصارمة، ثم الاختبارات دون موعد، ثم مقاعد الاختبار، ثم أيام الطلاب. و«فحص التغييرات» بعد النقل يؤكد القاعات.{% else %}Ranked by what each time does for the students: the hard rules first, then exams left without a time, the exam seats, and the students' days. Check changes, after the move, confirms the rooms.{% endif %}{% endinfo %}</div>
+        <p id="examMoveSuggestStatus" class="et-dialog-status" role="status" aria-live="polite"></p>
+        <div id="examMoveSuggestList" class="et-choices" role="radiogroup" aria-labelledby="examMoveSuggestTitle" hidden></div>
+        <details id="examMoveWorse" class="et-move-worse" hidden><summary id="examMoveWorseSummary"></summary><div id="examMoveWorseList" class="et-choices" role="radiogroup" aria-labelledby="examMoveWorseSummary"></div></details>
+      </div>
     </section>
-    <div class="et-move-fields"><div><label for="examMoveDay" class="form-label">{% if LANGUAGE_CODE == 'ar' %}اليوم{% else %}Day{% endif %}</label><select id="examMoveDay" class="form-select"></select></div><div><label for="examMovePeriod" class="form-label">{% if LANGUAGE_CODE == 'ar' %}الفترة{% else %}Period{% endif %}</label><select id="examMovePeriod" class="form-select"></select></div></div>
-    <div class="et-move-actions"><button id="cancelExamMove" type="button" class="btn btn-outline-secondary">{% if LANGUAGE_CODE == 'ar' %}إلغاء{% else %}Cancel{% endif %}</button><button id="confirmExamMove" type="button" class="btn btn-primary">{% if LANGUAGE_CODE == 'ar' %}نقل الاختبار{% else %}Move exam{% endif %}</button></div>
+    <p id="examMoveError" class="page-note" data-tone="warning" role="alert" hidden></p>
+    <div class="et-move-fields">
+      <div><label for="examMoveDay" class="form-label">{% if LANGUAGE_CODE == 'ar' %}اليوم{% else %}Day{% endif %}</label><select id="examMoveDay" class="form-select"></select></div>
+      <div><label for="examMovePeriod" class="form-label">{% if LANGUAGE_CODE == 'ar' %}الفترة{% else %}Period{% endif %}</label><select id="examMovePeriod" class="form-select"></select></div>
+    </div>
+    <div class="ux-dialog-foot"><button id="cancelExamMove" type="button" class="btn btn-outline-secondary">{% if LANGUAGE_CODE == 'ar' %}إلغاء{% else %}Cancel{% endif %}</button><button id="confirmExamMove" type="button" class="btn btn-primary">{% if LANGUAGE_CODE == 'ar' %}نقل الاختبار{% else %}Move exam{% endif %}</button></div>
   </dialog>
 
   {# Linking courses that sit at different times: choose the one time they will share. #}
-  <dialog id="examLinkDialog" class="et-move-dialog et-link-dialog" aria-labelledby="examLinkDialogTitle" aria-describedby="examLinkDialogHelp">
-    <h2 id="examLinkDialogTitle">{% if LANGUAGE_CODE == 'ar' %}ربط الاختبارات في موعد واحد{% else %}Link exams at one time{% endif %}</h2>
-    <p id="examLinkDialogHelp" class="et-dialog-help"></p>
-    <ul id="examLinkDialogMembers" class="et-link-dialog-members"></ul>
-    <fieldset class="et-link-options"><legend>{% if LANGUAGE_CODE == 'ar' %}الموعد المشترك{% else %}Shared time{% endif %}</legend><div id="examLinkOptions"></div></fieldset>
-    <div class="et-move-actions"><button id="cancelExamLink" type="button" class="btn btn-outline-secondary">{% if LANGUAGE_CODE == 'ar' %}إلغاء{% else %}Cancel{% endif %}</button><button id="confirmExamLink" type="button" class="btn btn-primary">{% if LANGUAGE_CODE == 'ar' %}ربط ونقل{% else %}Link and move{% endif %}</button></div>
+  <dialog id="examLinkDialog" class="ux-dialog ux-dialog-scroll et-link-dialog" aria-labelledby="examLinkDialogTitle" aria-describedby="examLinkDialogHelp">
+    <div class="ux-dialog-head">
+      <div>
+        <h2 id="examLinkDialogTitle" class="ux-dialog-title">{% if LANGUAGE_CODE == 'ar' %}ربط الاختبارات في موعد واحد{% else %}Link exams at one time{% endif %}</h2>
+        <p id="examLinkDialogHelp" class="ux-dialog-sub"></p>
+      </div>
+      <button type="button" class="btn btn-icon btn-neutral" data-dialog-close aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق{% else %}Close{% endif %}">{% icon "close" 16 %}</button>
+    </div>
+    <div class="ux-dialog-body">
+      <ul id="examLinkDialogMembers" class="et-link-dialog-members" aria-label="{% if LANGUAGE_CODE == 'ar' %}المقررات التي ستُنقل{% else %}Courses that will move{% endif %}" hidden></ul>
+      <fieldset class="et-dialog-part"><legend>{% if LANGUAGE_CODE == 'ar' %}الموعد المشترك{% else %}Shared time{% endif %}</legend><div id="examLinkOptions" class="et-choices"></div></fieldset>
+    </div>
+    <div class="ux-dialog-foot"><button id="cancelExamLink" type="button" class="btn btn-outline-secondary">{% if LANGUAGE_CODE == 'ar' %}إلغاء{% else %}Cancel{% endif %}</button><button id="confirmExamLink" type="button" class="btn btn-primary">{% if LANGUAGE_CODE == 'ar' %}ربط ونقل{% else %}Link and move{% endif %}</button></div>
   </dialog>
 
   {% if can_edit_exam_timetable %}
   {# Adding courses to the saved timetable on the board: every course of its scope, its own marked; only new ones can be ticked. #}
   {# A body that scrolls on a short window, and a foot below it that never covers it: the focused field and the refusal stay in sight (WCAG 2.4.11). #}
-  <dialog id="examAddCoursesDialog" class="et-move-dialog et-add-dialog" aria-labelledby="examAddCoursesTitle" aria-describedby="examAddCoursesHelp">
-    <div class="et-add-body">
-    <h2 id="examAddCoursesTitle">{% if LANGUAGE_CODE == 'ar' %}إضافة مقررات إلى هذا الجدول{% else %}Add courses to this timetable{% endif %}</h2>
-    <p id="examAddCoursesHelp" class="et-dialog-help">{% if LANGUAGE_CODE == 'ar' %}تُعرض جميع مقررات برامج هذا الجدول وشعبه. المقررات الموجودة في الجدول معلَّمة وتبقى كما هي. حدّد فقط المقررات التي تريد إضافتها.{% else %}All courses of this timetable's programmes and sections are listed. Courses already in the timetable are marked and stay as they are. Tick only the courses you want to add.{% endif %}</p>
-    <p id="examAddCoursesScope" class="et-add-scope"></p>
-    <p id="examAddCoursesMissing" class="et-move-error" hidden></p>
-    <div class="et-add-fields">
-      <div><label class="form-label" for="examAddCoursesSearch">{% if LANGUAGE_CODE == 'ar' %}ابحث في المقررات{% else %}Search courses{% endif %}</label><input id="examAddCoursesSearch" type="search" class="form-control" autocomplete="off" placeholder="{% if LANGUAGE_CODE == 'ar' %}الرمز أو الاسم أو البرنامج{% else %}Code, name or programme{% endif %}"></div>
-      <div><label class="form-label" for="examAddCoursesShow">{% if LANGUAGE_CODE == 'ar' %}عرض{% else %}Show{% endif %}</label><select id="examAddCoursesShow" class="form-select"><option value="all">{% if LANGUAGE_CODE == 'ar' %}جميع المقررات{% else %}All courses{% endif %}</option><option value="addable">{% if LANGUAGE_CODE == 'ar' %}غير الموجودة في الجدول{% else %}Not in the timetable{% endif %}</option><option value="chosen">{% if LANGUAGE_CODE == 'ar' %}المختارة للإضافة{% else %}Chosen to add{% endif %}</option></select></div>
+  <dialog id="examAddCoursesDialog" class="ux-dialog ux-dialog-scroll ux-dialog-wide et-add-dialog" aria-labelledby="examAddCoursesTitle" aria-describedby="examAddCoursesHelp">
+    <div class="ux-dialog-head">
+      <div>
+        <div class="ux-field-named"><h2 id="examAddCoursesTitle" class="ux-dialog-title">{% if LANGUAGE_CODE == 'ar' %}إضافة مقررات إلى هذا الجدول{% else %}Add courses to this timetable{% endif %}</h2>{% info "examAddCoursesHelp" %}{% if LANGUAGE_CODE == 'ar' %}تُعرض جميع مقررات برامج هذا الجدول وطلابه. المقررات الموجودة في الجدول معلَّمة وتبقى كما هي. حدّد فقط المقررات التي تريد إضافتها.{% else %}All courses of this timetable's programs and students are listed. Courses already in the timetable are marked and stay as they are. Tick only the courses you want to add.{% endif %}{% endinfo %}</div>
+        <p id="examAddCoursesScope" class="ux-dialog-sub"></p>
+      </div>
+      <button type="button" class="btn btn-icon btn-neutral" data-dialog-close aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق{% else %}Close{% endif %}">{% icon "close" 16 %}</button>
     </div>
-    <p id="examAddCoursesCount" class="et-add-count" role="status" aria-live="polite"></p>
-    <div id="examAddCoursesList" class="et-add-list" role="group" aria-labelledby="examAddCoursesTitle" aria-busy="false"></div>
-    <div class="et-add-name"><label class="form-label" for="examAddCoursesName">{% if LANGUAGE_CODE == 'ar' %}اسم الجدول الجديد{% else %}New timetable name{% endif %}</label><input id="examAddCoursesName" class="form-control" maxlength="120" autocomplete="off" aria-describedby="examAddCoursesNameHelp"><small id="examAddCoursesNameHelp" class="et-field-help">{% if LANGUAGE_CODE == 'ar' %}تُحفظ النتيجة جدولاً جديداً؛ يبقى هذا الجدول كما هو.{% else %}The result is saved as a new timetable; this one stays as it is.{% endif %}</small></div>
+    <div class="ux-dialog-body et-add-body">
+      <p id="examAddCoursesMissing" class="page-note" data-tone="warning" hidden></p>
+      <div class="et-add-tools">
+        <label class="fb-search">{% icon "search" 16 %}<input id="examAddCoursesSearch" type="search" autocomplete="off" aria-label="{% if LANGUAGE_CODE == 'ar' %}ابحث في المقررات{% else %}Search courses{% endif %}" placeholder="{% if LANGUAGE_CODE == 'ar' %}الرمز أو الاسم أو البرنامج{% else %}Code, name or program{% endif %}"></label>
+        <label class="fb-search et-add-show"><span class="fb-lbl">{% if LANGUAGE_CODE == 'ar' %}عرض{% else %}Show{% endif %}</span><select id="examAddCoursesShow"><option value="all">{% if LANGUAGE_CODE == 'ar' %}جميع المقررات{% else %}All courses{% endif %}</option><option value="addable">{% if LANGUAGE_CODE == 'ar' %}غير الموجودة في الجدول{% else %}Not in the timetable{% endif %}</option><option value="chosen">{% if LANGUAGE_CODE == 'ar' %}المختارة للإضافة{% else %}Chosen to add{% endif %}</option></select></label>
+        <p id="examAddCoursesCount" role="status" aria-live="polite"></p>
+      </div>
+      <div id="examAddCoursesList" class="et-add-list" role="group" aria-labelledby="examAddCoursesTitle" aria-busy="false"></div>
     </div>
-    <div class="et-add-foot">
-    <p id="examAddCoursesError" class="et-move-error" role="alert" hidden></p>
-    <div class="et-move-actions"><button id="cancelAddCourses" type="button" class="btn btn-outline-secondary">{% if LANGUAGE_CODE == 'ar' %}إلغاء{% else %}Cancel{% endif %}</button><button id="retryAddCourses" type="button" class="btn btn-outline-secondary" hidden>{% if LANGUAGE_CODE == 'ar' %}إعادة المحاولة{% else %}Retry{% endif %}</button><button id="confirmAddCourses" type="button" class="btn btn-primary">{% if LANGUAGE_CODE == 'ar' %}إضافة المقررات{% else %}Add courses{% endif %}</button></div>
+    <p id="examAddCoursesError" class="page-note" data-tone="warning" role="alert" hidden></p>
+    <div class="ux-dialog-foot et-add-foot">
+      <div class="et-add-name"><label class="form-label" for="examAddCoursesName">{% if LANGUAGE_CODE == 'ar' %}اسم الجدول الجديد{% else %}New timetable name{% endif %}</label><input id="examAddCoursesName" class="form-control" maxlength="120" autocomplete="off" aria-describedby="examAddCoursesNameHelp"><small id="examAddCoursesNameHelp">{% if LANGUAGE_CODE == 'ar' %}تُحفظ النتيجة جدولاً جديداً؛ يبقى هذا الجدول كما هو.{% else %}The result is saved as a new timetable; this one stays as it is.{% endif %}</small></div>
+      <button id="cancelAddCourses" type="button" class="btn btn-outline-secondary">{% if LANGUAGE_CODE == 'ar' %}إلغاء{% else %}Cancel{% endif %}</button><button id="retryAddCourses" type="button" class="btn btn-outline-secondary" hidden>{% if LANGUAGE_CODE == 'ar' %}إعادة المحاولة{% else %}Retry{% endif %}</button><button id="confirmAddCourses" type="button" class="btn btn-primary">{% if LANGUAGE_CODE == 'ar' %}إضافة المقررات{% else %}Add courses{% endif %}</button>
     </div>
   </dialog>
   {% endif %}

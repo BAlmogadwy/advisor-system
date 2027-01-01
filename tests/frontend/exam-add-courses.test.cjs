@@ -1,7 +1,7 @@
 /*
  * Adding courses to the saved timetable on the board: the Add courses list,
  * what it sends, the report it shows, and the setup list of a saved timetable.
- * The owner's words: every course of the timetable's programmes and sections
+ * The owner's words: every course of the timetable's programs and sections
  * is listed without Load Courses, the courses already placed are marked and
  * never selected again, and only the new ones are ticked.
  * Executed through tests/test_exam_frontend_interactions.py in English and in
@@ -185,7 +185,7 @@ const TEXT = AR ? {
   others: 'مقررات أخرى لهذه البرامج',
   note: /^يبدأ جدولاً جديداً:$/,
   running: 'جارٍ إضافة المقررات إلى الجدول',
-  outside: /لا يوجد طلاب لهذا المقرر في برامج هذا الجدول وشعبه/,
+  outside: /لا يوجد لهذا المقرر أحد من طلاب هذا الجدول/,
   missing: /لم تعد لـ.*تسجيلات حالية\. احذفه من هذا الجدول واحفظه أولاً/,
   missingInItsTerm: [
     'لم تعد لـOLD100 تسجيلات للفصل 1448/1. لا يمكن إضافة مقررات ما دام في هذا الجدول.',
@@ -215,7 +215,7 @@ const TEXT = AR ? {
   others: 'Other courses of these programs',
   note: /^Starts a new timetable:$/,
   running: 'Adding courses to the timetable',
-  outside: /This course has no students in this timetable's programmes and sections/,
+  outside: /This course has none of this timetable's students/,
   missing: /has no current registrations\. Remove it/,
   missingInItsTerm: [
     'OLD100 has no registrations of term 1448/1 any more. No courses can be added while it is in this timetable.',
@@ -831,14 +831,22 @@ test('the list is a named, described dialog whose choices say what they add, and
   const label = box(ui, 'ST210').getAttribute('aria-label');
   assert.equal(plain(label), AR ? 'إضافة ST210 — Statistics' : 'Add ST210 — Statistics');
   assert.equal(ui.$('examAddCoursesCount').getAttribute('role'), 'status');
-  assert.ok(ui.window.document.querySelector('label[for="examAddCoursesSearch"]'));
-  assert.ok(ui.window.document.querySelector('label[for="examAddCoursesShow"]'));
+  assert.equal(ui.$('examAddCoursesSearch').getAttribute('aria-label'), AR ? 'ابحث في المقررات' : 'Search courses');
+  assert.equal(plain(ui.$('examAddCoursesShow').closest('label').querySelector('span').textContent), AR ? 'عرض' : 'Show');
   assert.ok(ui.window.document.querySelector('label[for="examAddCoursesName"]'));
-  // In order: search, show, the list, the name, then the buttons.
-  const order = Array.from(dialog.querySelectorAll('input, select, button')).filter(item => !item.hidden).map(item => item.id || item.type);
+  // What the heads of the columns show, each row says for who hears it.
+  assert.equal(dialog.querySelector('.et-add-heads').getAttribute('aria-hidden'), 'true');
+  assert.equal(plain(box(ui, 'ST210').closest('label').querySelector('.et-add-students').textContent).startsWith(AR ? 'الطلاب ' : 'Students '), true);
+  // In order, after the head: search, show, the list, the name, then the buttons.
+  const order = Array.from(dialog.querySelectorAll('input, select, button')).filter(item => !item.hidden && !item.closest('.ux-dialog-head')).map(item => item.id || item.type);
   assert.deepEqual(order.slice(0, 2), ['examAddCoursesSearch', 'examAddCoursesShow']);
   assert.deepEqual(order.slice(-3), ['examAddCoursesName', 'cancelAddCourses', 'confirmAddCourses']);
   ui.$('cancelAddCourses').click();
+  assert.equal(dialog.open, false);
+  assert.equal(ui.window.document.activeElement, ui.$('addCoursesBtn'));
+  // The cross is the same way out.
+  await openList(ui);
+  dialog.querySelector('[data-dialog-close]').click();
   assert.equal(dialog.open, false);
   assert.equal(ui.window.document.activeElement, ui.$('addCoursesBtn'));
 });

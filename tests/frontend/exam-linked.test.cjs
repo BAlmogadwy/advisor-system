@@ -348,16 +348,16 @@ test('drag and the Move dialog move a link as one, and one Undo puts it back', a
 
   await openMove(ui, 'AI212');
   assert.equal(ui.$('examMoveTitle').textContent, AR ? 'نقل الاختبارات المرتبطة: AI212، AI225' : 'Move linked exams: AI212, AI225');
-  assert.match(ui.$('examMoveHelp').textContent, AR ? /تُنقل المقررات المرتبطة معاً/ : /Linked courses move together/);
+  assert.equal(ui.$('examMoveHelp').textContent, AR ? `موعده الآن: ${at('Sun', '08:00')}. تُنقل المقررات المرتبطة معاً.` : `Now ${at('Sun', '08:00')}. Linked courses move together.`);
   ui.select('examMoveDay', 'Wed');
   ui.select('examMovePeriod', '13:00-15:00');
   ui.$('confirmExamMove').click();
   assert.deepEqual(placement(ui, 'AI212'), ['Wed', '13:00-15:00']);
   assert.deepEqual(placement(ui, 'AI225'), ['Wed', '13:00-15:00']);
-  // An unlinked exam still moves alone, under its own title and help.
+  // An unlinked exam still moves alone, under its own title.
   await openMove(ui, 'CS111 (1)');
   assert.match(ui.$('examMoveTitle').textContent, AR ? /^نقل الاختبار: CS111 \(1\)/ : /^Move exam: CS111 \(1\)/);
-  assert.match(ui.$('examMoveHelp').textContent, AR ? /اختر اليوم والفترة/ : /Choose the destination day and period/);
+  assert.doesNotMatch(ui.$('examMoveHelp').textContent, AR ? /المرتبطة/ : /Linked/);
   ui.select('examMoveDay', 'Thu');
   ui.select('examMovePeriod', '08:00-10:00');
   ui.$('confirmExamMove').click();
@@ -394,7 +394,7 @@ test('a double-click on a card and the pin editor pin and unpin the whole link',
   ui.$('applyExamPin').click();
   assert.deepEqual(pinnedIdentities(ui), ['ai212-ml', 'ai225-ml']);
   assert.deepEqual(placement(ui, 'AI212'), ['Wed', '13:00-15:00']);
-  assert.match(linkRows(ui)[0].querySelector('.et-link-time').textContent, AR ? /الأربعاء 13:00.*موعد ثابت/ : /Wed 13:00.*Fixed time/);
+  assert.match(linkRows(ui)[0].querySelector('.et-held-time').textContent, AR ? /الأربعاء 13:00.*موعد ثابت/ : /Wed 13:00.*Fixed time/);
   ui.select('examPinCourse', 'AI212');
   assert.equal(ui.$('applyExamPin').textContent, AR ? 'تحديث التثبيت' : 'Update pin', 'A linked course shares its link\'s pin');
   ui.$('examPinRows').querySelector('[data-pin-remove="ai212-ml"]').click();
@@ -420,7 +420,7 @@ test('a link pinned through one member is pinned whole: neither card drags, and 
   const move = Array.from(ui.$('kpiDrillBody').querySelectorAll('[data-move-exam]')).find(button => button.dataset.moveExam === 'ai212-ml');
   assert.equal(move.disabled, true);
   assert.equal(move.title, AR ? 'ألغِ التثبيت للنقل.' : 'Unpin to move.');
-  assert.match(linkRows(ui)[0].querySelector('.et-link-time').textContent, AR ? /موعد ثابت/ : /Fixed time/);
+  assert.match(linkRows(ui)[0].querySelector('.et-held-time').textContent, AR ? /موعد ثابت/ : /Fixed time/);
   drop(ui, 'AI212', 'Mon', '08:00-10:00');
   assert.deepEqual(placement(ui, 'AI212'), ['Sun', '08:00-10:00']);
   assert.match(ui.$('etStatus').textContent, AR ? /ألغِ تثبيت الاختبار/ : /Unpin to move/);
@@ -444,7 +444,7 @@ test('linking courses that sit apart asks for the one time they share; Undo take
   assert.match(radios[0].closest('label').textContent, AR ? /الموعد الحالي لـ/ : /where CS111 \(2\) sits now/);
   assert.equal(radios[0].closest('label').querySelector('small bdi').textContent, 'CS111 (2)');
   assert.match(ui.$('examLinkDialogHelp').textContent, AR ? /مواعيد مختلفة/ : /different times/);
-  assert.deepEqual(Array.from(ui.$('examLinkDialogMembers').querySelectorAll('li'), item => item.textContent), [`CS111 (1)${at('Thu', '13:00')}`, `CS111 (2)${at('Tue', '10:30')}`]);
+  assert.equal(ui.$('examLinkDialogMembers').hidden, true, 'Each of them is named at its time already');
   assert.equal(linkRows(ui).length, 1, 'Nothing is linked before a time is chosen');
 
   ui.$('cancelExamLink').click();
@@ -452,12 +452,14 @@ test('linking courses that sit apart asks for the one time they share; Undo take
   assert.equal(ui.window.document.activeElement, ui.$('applyExamLink'));
   assert.deepEqual(placement(ui, 'CS111 (1)'), ['Thu', '13:00-15:00']);
   assert.equal(ui.$('undoExamBtn').disabled, true, 'A cancelled link leaves no Undo step');
-  // Escape cancels the same way, back on Link.
-  ui.$('applyExamLink').click();
-  assert.equal(ui.window.document.activeElement, ui.$('examLinkOptions').querySelector('input:checked'));
-  dialog.dispatchEvent(new ui.window.Event('cancel', { cancelable: true }));
-  assert.ok(!(dialog.open || dialog.hasAttribute('open')));
-  assert.equal(ui.window.document.activeElement, ui.$('applyExamLink'));
+  // Escape cancels the same way, back on Link; so does the cross.
+  for (const leave of [() => dialog.dispatchEvent(new ui.window.Event('cancel', { cancelable: true })), () => dialog.querySelector('[data-dialog-close]').click()]) {
+    ui.$('applyExamLink').click();
+    assert.equal(ui.window.document.activeElement, ui.$('examLinkOptions').querySelector('input:checked'));
+    leave();
+    assert.ok(!(dialog.open || dialog.hasAttribute('open')));
+    assert.equal(ui.window.document.activeElement, ui.$('applyExamLink'));
+  }
 
   ui.$('applyExamLink').click();
   ui.$('examLinkOptions').querySelectorAll('input')[0].click();
@@ -484,6 +486,9 @@ test('a pinned course\'s time is the only choice, and courses pinned apart are n
   assert.equal(radios[0].checked, true);
   assert.equal(radios[0].closest('label').querySelector('bdi').textContent, at('Tue', '10:30'));
   assert.match(ui.$('examLinkDialogHelp').textContent, AR ? /CS111 \(2\) مثبّت/ : /CS111 \(2\) is pinned/);
+  // Where the one that moves is now: no choice says it.
+  assert.equal(ui.$('examLinkDialogMembers').hidden, false);
+  assert.deepEqual(Array.from(ui.$('examLinkDialogMembers').querySelectorAll('li'), item => item.textContent), [`CS111 (1) ${at(...placement(ui, 'CS111 (1)').map(part => part.split('-')[0]))}`]);
   ui.$('confirmExamLink').click();
   assert.deepEqual(placement(ui, 'CS111 (1)'), ['Tue', '10:30-12:30']);
   assert.ok(pinnedIdentities(ui).includes('cs111-fundamentals'), 'The link is pinned as its pinned member was');

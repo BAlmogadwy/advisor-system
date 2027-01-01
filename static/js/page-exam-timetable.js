@@ -3,7 +3,7 @@
  *
  * Flow:
  *   1. Page load     → fetch filter chips (programs, sections) + history
- *   2. Load Courses  → POST filters → render a searchable course selection list
+ *   2. Load courses  → POST filters → render a searchable course selection list
  *   3. Build         → POST config → render KPI cards, schedule grid, conflict matrix
  *   4. Interact      → move exams, pin explicitly, check changes, open KPI details
  *   5. History       → load/delete saved runs
@@ -15,7 +15,7 @@
  *   _currentRunId    – ID of the currently viewed run (for export link)
  *   _drillData       – {overload: [], heavy: [], ...} detail records for KPI drilldown;
  *                      null for a detail the loaded run never recorded
- *   _programCourses  – {programName: Set(course_codes)} for programme-based filtering
+ *   _programCourses  – {programName: Set(course_codes)} for filtering by program
  */
 const IS_AR = LANGUAGE_CODE === 'ar';
 const CAN_DELETE_EXAM_TIMETABLE = document.querySelector('[data-exam-builder]')?.dataset.canDeleteExamTimetable === 'true';
@@ -211,7 +211,7 @@ function examResponseError(data) {
     ? 'لا يمكن فتح هذا الجدول المحفوظ بإصدار التطبيق الحالي، لذا لا يمكن إنشاء نسخة قابلة للتعديل منه.'
     : data.error || 'This saved timetable cannot be opened by this application version and cannot be copied for editing.');
   if (code === 'enrollment_source_changed') {
-    const error = new Error(IS_AR ? 'تغيّر مصدر تسجيلات الاختبارات. حمّل المقررات من الجداول الدراسية المستوردة وأعد البناء. لم تتغير مسودتك.' : 'The exam enrollment source has changed. Load Courses from imported student timetables and rebuild. Your draft is unchanged.');
+    const error = new Error(IS_AR ? 'تغيّر مصدر تسجيلات الاختبارات. حمّل المقررات من الجداول الدراسية المستوردة وأعد البناء. لم تتغير مسودتك.' : 'The exam enrollment source has changed. Load courses from imported student timetables and rebuild. Your draft is unchanged.');
     error.examRequestKind = 'enrollment-source-changed';
     return error;
   }
@@ -253,7 +253,7 @@ function examResponseError(data) {
   if (typeof code === 'string' && code.startsWith('add_courses')) return addCoursesRefusal(data);
   if (code !== 'courses_unavailable') return new Error(data.error || T.reqFailed);
   const unavailable = Array.isArray(data.unavailable_courses) ? data.unavailable_courses.map(String).join(', ') : '';
-  // Load Courses lists the running term's courses: no help to a timetable of another one.
+  // Load courses lists the running term's courses: no help to a timetable of another one.
   const message = ofAnotherTerm(data)
     ? (IS_AR
       ? `يتضمن هذا الجدول مقررات دون تسجيلات فعلية للفصل ${isolateLtr(data.exam_term)} في الجداول الدراسية المستوردة. لم تتغير مسودتك.`
@@ -275,6 +275,13 @@ function reviewExamCourseSource() {
 }
 
 const shownExamRequestErrors = new WeakSet();
+// The way on from a note: a button after its words; on a phone the whole note is pressed.
+function noteWayOn(element, words) {
+  element.className = 'btn btn-sm btn-outline-secondary et-source-review-action';
+  element.innerHTML = String(safeHtml`<span>${words}</span>${uiIcon('chevron-forward', 16)}`);
+  return element;
+}
+
 function showExamRequestError(error, source) {
   if (error && typeof error === 'object') {
     source = error.examRequestSource || source;
@@ -301,7 +308,10 @@ function showExamRequestError(error, source) {
     banner.setAttribute('role', (id === 'examEditorRequestError') === editorVisible ? 'alert' : 'note');
     banner.dataset.errorSource = source;
     banner.dataset.errorKind = error.examRequestKind || 'request';
-    banner.textContent = message;
+    const words = document.createElement('span');
+    words.className = 'page-note-words';
+    words.textContent = message;
+    banner.replaceChildren(words);
     if (error.examRequestKind === 'auth') {
       const link = document.createElement('a');
       const destination = new URL('/login/', window.location.origin);
@@ -309,22 +319,17 @@ function showExamRequestError(error, source) {
       link.href = destination.href;
       link.target = '_blank';
       link.rel = 'noopener';
-      link.textContent = IS_AR ? 'تسجيل الدخول في تبويب جديد' : 'Sign in in a new tab';
-      banner.append(' ', link);
+      banner.append(' ', noteWayOn(link, IS_AR ? 'تسجيل الدخول في تبويب جديد' : 'Sign in in a new tab'));
     } else if (['courses-unavailable', 'enrollment-source-changed'].includes(error.examRequestKind) && !error.examOtherTerm) {
       const button = document.createElement('button');
       button.type = 'button';
-      button.className = 'btn btn-sm btn-outline-secondary et-source-review-action';
-      button.textContent = IS_AR ? 'مراجعة مصدر المقررات' : 'Review course source';
       button.addEventListener('click', reviewExamCourseSource);
-      banner.append(' ', button);
+      banner.append(' ', noteWayOn(button, IS_AR ? 'مراجعة مصدر المقررات' : 'Review course source'));
     } else if (error.examRequestKind === 'linked-exams') {
       const button = document.createElement('button');
       button.type = 'button';
-      button.className = 'btn btn-sm btn-outline-secondary et-source-review-action';
-      button.textContent = IS_AR ? 'مراجعة الاختبارات المرتبطة' : 'Review linked exams';
       button.addEventListener('click', reviewLinkedExams);
-      banner.append(' ', button);
+      banner.append(' ', noteWayOn(button, IS_AR ? 'مراجعة الاختبارات المرتبطة' : 'Review linked exams'));
     }
   }
   const trackable = error && typeof error === 'object';
@@ -1096,7 +1101,7 @@ $('buildBtn').addEventListener('click', async () => {
       randomize,
       thin_conflict_threshold: thinThreshold,
       // The saved run the locks are kept from, and the locks kept - always
-      // named. Left to inheritance, a saved run deleted since Load Courses
+      // named. Left to inheritance, a saved run deleted since Load courses
       // (in another tab, by a colleague) would build with no locks and no
       // word; named, it is refused (exam_locks_source_required).
       previous_run_id: locks.keep ? locks.runId : _currentResultData?.run_id,
@@ -1140,7 +1145,7 @@ $('buildBtn').addEventListener('click', async () => {
 
 /* ── Program → courses mapping (for schedule filter) ── */
 // Built from buckets_summary in each build result.  Allows the schedule
-// filter to accept a programme name (e.g. "AI") and highlight all its courses.
+// filter to accept a program's name (e.g. "AI") and highlight all its courses.
 function loadedBaseSchedule(selectedCourses) {
   if (!_currentResultData || !Array.isArray(_currentResultData.schedule)) return undefined;
   const selectedSet = new Set(selectedCourses);
@@ -1540,11 +1545,11 @@ const JOB_TEXT = {
   // Listed as the live page lists them - a code may carry its own brackets,
   // "CS111 (2)" - and with the step the live page gives, which belongs to the
   // reason and so stays with it, before where the draft is.
-  // Load Courses lists the running term's courses: no help to a timetable of
+  // Load courses lists the running term's courses: no help to a timetable of
   // another one, whose own term is named instead.
   coursesUnavailable: (list, term, running) => IS_AR
     ? `بعض المقررات المختارة ليس لها تسجيلات${running ? '' : ` للفصل ${isolateLtr(term)}`} في الجداول الدراسية المستوردة${list ? `. المقررات غير المتاحة: ${isolateLtr(list)}` : ''}${running ? '. حمّل المقررات لمراجعة القائمة الحالية' : ''}`
-    : `some selected courses have no enrollments${running ? '' : ` of term ${term}`} in the imported student timetables${list ? `. Unavailable courses: ${list}` : ''}${running ? '. Load Courses to review the current list' : ''}`,
+    : `some selected courses have no enrollments${running ? '' : ` of term ${term}`} in the imported student timetables${list ? `. Unavailable courses: ${list}` : ''}${running ? '. Load courses to review the current list' : ''}`,
   // One of the registrar's own, found on returning: said to be theirs, so it
   // is never read as the job the page was just showing.
   yoursWhileAway: (time, day = '') => IS_AR
@@ -1859,6 +1864,7 @@ function paintJobPanel(follow) {
   // Known to be over - its result still on its way - it is no longer running.
   const over = Boolean(outcome) || jobIsOver(job);
   const panel = $('examJobPanel');
+  panel.classList.toggle('is-done', outcome === 'done');
   panel.classList.toggle('is-failed', outcome === 'failed');
   panel.classList.toggle('is-cancelled', outcome === 'cancelled');
   panel.classList.toggle('is-lost', outcome === 'lost');
@@ -2801,7 +2807,7 @@ let _linkDialog = null;        // { identities, options } while the time is chos
 // it, by the header's own labels. A lock keeps what the SAVED run holds there -
 // exams, rooms, invigilators - so a new or changed lock needs a Check, then a Save.
 let _examLocks = [];
-// After Load Courses from a saved run with locks, the run a Build keeps them
+// After Load courses from a saved run with locks, the run a Build keeps them
 // from: { runId, run } - the saved run, whose cells and exams the Build keeps.
 let _lockSource = null;
 // A lock keeps saved rooms: a run saved without rooms gets them on its next
@@ -2849,7 +2855,7 @@ let _queuedCheck = false;
 let _undoCommands = [];
 let _redoCommands = [];
 let _moveCourseCode = null;
-// The exam side panel (stage 5): the exam it shows, by code, and the run it
+// The exam side panel: the exam it shows, by code, and the run it
 // opened on (another run on the board closes it).
 let _inspectorCode = null;
 let _inspectorRunId = null;
@@ -2861,7 +2867,7 @@ const _inspectorRank = { seq: 0, code: null, signature: null, data: null, timer:
 // The options the panel lists, by the index each button carries.
 let _inspectorOptions = [];
 let _foundExamIdentity = null;
-// The phone's day agenda (stage 7): the day it shows, and the run that day
+// The phone's day agenda: the day it shows, and the run that day
 // belongs to (another run opens on its first day with exams).
 let _agendaDay = null;
 let _agendaRunId;
@@ -2967,7 +2973,7 @@ function updateExportState() {
   else button.removeAttribute('href');
   // In the Export menu an export that waits says why under its name.
   setMenuReason(button, blocked ? button.title : '');
-  // The health strip's Status label (stage 3): a label over its value, so no colon.
+  // The status label: over its value, so no colon.
   $('kStatusLabel').textContent = _currentResultData && (sourceBlocked || _evaluatedEditorSignature !== editorSignature() || ['loading', 'error'].includes(_checkState))
     ? (IS_AR ? 'الحالة السابقة (غير محدثة)' : 'Previous status (outdated)')
     : (IS_AR ? 'الحالة' : 'Status');
@@ -3074,7 +3080,7 @@ function closeDepartmentExport() {
   const dialog = $('examDepartmentDialog');
   if (dialog.close) dialog.close();
   else dialog.removeAttribute('open');
-  // Department files is in the Export menu, closed by now (stage 4).
+  // Department files is in the Export menu, closed by now.
   menuReturnPoint($('departmentFilesBtn')).focus({ preventScroll: true });
 }
 
@@ -3093,7 +3099,6 @@ function renderDepartmentOptions(data) {
   $('examDepartmentList').replaceChildren();
   departments.forEach(department => {
     const label = document.createElement('label');
-    label.className = 'et-department-option';
     const checkbox = document.createElement('input');
     checkbox.type = 'checkbox';
     checkbox.name = 'departments';
@@ -3108,8 +3113,8 @@ function renderDepartmentOptions(data) {
     codes.textContent = (department.programs || []).filter(Boolean).join(', ') || (IS_AR ? 'غير مسجل' : 'Not recorded');
     programs.append((IS_AR ? 'البرامج: ' : 'Programs: '), codes);
     const counts = document.createElement('small');
-    counts.textContent = IS_AR ? `${arabicCount(department.course_count, AR_COURSES_N)}، ${arabicCount(department.student_sittings, AR_SITTINGS_N)}`
-      : `${plural(department.course_count, 'course', 'courses')}, ${plural(department.student_sittings, 'student sitting', 'student sittings')}`;
+    counts.textContent = IS_AR ? `${arabicCount(department.course_count, AR_COURSES_N)}، ${arabicCount(department.student_sittings, AR_SITTINGS_N, shownCount(department.student_sittings))}`
+      : `${plural(department.course_count, 'course', 'courses')}, ${shownCount(department.student_sittings)} student ${department.student_sittings === 1 ? 'sitting' : 'sittings'}`;
     text.append(name, programs, counts);
     label.append(checkbox, text);
     $('examDepartmentList').append(label);
@@ -3120,6 +3125,7 @@ function renderDepartmentOptions(data) {
     : { M: 'Male students', F: 'Female students', U: 'Not recorded' };
   (data.genders || []).filter(gender => genderLabels[gender]).forEach(gender => {
     const label = document.createElement('label');
+    label.className = 'tick';
     const checkbox = document.createElement('input');
     checkbox.type = 'checkbox';
     checkbox.name = 'genders';
@@ -3134,8 +3140,8 @@ function renderDepartmentOptions(data) {
     const input = document.createElement('input');
     input.type = 'date';
     input.dataset.day = day;
-    input.className = 'form-control form-control-sm';
-    label.append(String(day), input);
+    input.className = 'form-control';
+    label.append(daySaid(day), input);
     $('examDepartmentDates').append(label);
   });
   $('examDepartmentDatesDetails').open = false;
@@ -3157,7 +3163,7 @@ async function openDepartmentExport() {
   const token = ++_departmentRequestToken;
   $('examDepartmentFields').hidden = true;
   departmentExportError('');
-  departmentExportBusy(true, IS_AR ? 'جارٍ تحميل الأقسام...' : 'Loading departments...');
+  departmentExportBusy(true, IS_AR ? 'جارٍ تحميل الأقسام…' : 'Loading departments…');
   const dialog = $('examDepartmentDialog');
   if (dialog.showModal) dialog.showModal();
   else dialog.setAttribute('open', '');
@@ -3205,7 +3211,7 @@ async function downloadDepartmentFiles(event) {
   const token = ++_departmentRequestToken;
   const runId = _departmentContext.runId;
   departmentExportError('');
-  departmentExportBusy(true, IS_AR ? 'جارٍ تجهيز الملفات...' : 'Preparing files...');
+  departmentExportBusy(true, IS_AR ? 'جارٍ تجهيز الملفات…' : 'Preparing files…');
   let objectUrl;
   try {
     const response = await fetch(`/ops/exam-timetable/${runId}/departments/export/`, {
@@ -4322,10 +4328,10 @@ const OPTIMISE_TEXT = {
     : (moved
       ? `Optimize found no better timetable. Your pins and locks were applied, which moved ${moved} exam${moved === 1 ? '' : 's'}; the timetable was saved.`
       : 'Optimize found no better timetable. No exam was moved; the timetable was saved with your current courses, pins, links, locks and settings.'),
-  // Exams of one programme and term spread over more days (the only gain).
+  // Exams of one program and term spread over more days (the only gain).
   spreadOut: () => IS_AR
     ? 'زادت الأيام الفاصلة بين اختبارات البرنامج الواحد في الفصل الدراسي نفسه.'
-    : 'Exams of the same programme and term now have more days between them.',
+    : 'Exams of the same program and term now have more days between them.',
   // The sentence a job panel has already said; the report then starts here.
   screenStays: () => IS_AR
     ? 'يبقى الجدول المعروض، بما فيه تغييراتك غير المحفوظة، كما هو.'
@@ -4376,15 +4382,16 @@ const MOVE_TEXT = {
   },
   // The spacing penalty is no count anyone reads: it says which way it went.
   spacing: better => better
-    ? (IS_AR ? 'اختبارات البرنامج والفصل الدراسي نفسه أكثر تباعداً' : 'Exams of one programme and term further apart')
-    : (IS_AR ? 'اختبارات البرنامج والفصل الدراسي نفسه أكثر تقارباً' : 'Exams of one programme and term closer together'),
-  noChange: () => IS_AR ? 'لا يتغير أي عدد' : 'No count changes',
+    ? (IS_AR ? 'اختبارات البرنامج والفصل الدراسي نفسه أكثر تباعداً' : 'Exams of one program and term further apart')
+    : (IS_AR ? 'اختبارات البرنامج والفصل الدراسي نفسه أكثر تقارباً' : 'Exams of one program and term closer together'),
+  now: place => IS_AR ? `موعده الآن: ${place}` : `Now ${place}`,
+  together: () => IS_AR ? 'تُنقل المقررات المرتبطة معاً.' : 'Linked courses move together.',
   clashes: items => IS_AR
     ? `يتعارض في هذا الوقت مع ${items.map(item => `${lockCodes(item.courses)} (${arabicCount(item.students, AR_STUDENT_COUNT)})`).join('، ')}`
     : `Clashes at this time with ${items.map(item => `${item.courses.join(' + ')} (${item.students} student${item.students === 1 ? '' : 's'})`).join(', ')}`,
   sameDay: codes => IS_AR
     ? `في اليوم نفسه مع ${lockCodes(codes)} من البرنامج والفصل الدراسي نفسيهما`
-    : `Same programme and term on this day as ${codes.join(', ')}`,
+    : `Same program and term on this day as ${codes.join(', ')}`,
   loading: () => IS_AR ? 'جارٍ ترتيب الأوقات الأخرى لهذا الاختبار…' : 'Ranking the other times for this exam…',
   summary: (better, same, worse) => IS_AR
     ? `أفضل: ${better}، دون تغيير: ${same}، أسوأ: ${worse}`
@@ -4515,7 +4522,7 @@ $('examReportClose')?.addEventListener('click', () => { clearRepairReport(); foc
 /* ── Add courses: new courses into the saved timetable on the board ── */
 // A committee builds part of its courses, perfects the board, then adds the
 // rest to THAT board. The list shows every course of the timetable's own
-// programmes and sections - no Load Courses - with the courses already in it
+// programs and students - no Load courses - with the courses already in it
 // marked and never selectable; only the new ones can be ticked. The server
 // places them, moving an existing exam only when that is the one way to seat
 // a new one, and saves a new timetable beside this one.
@@ -4536,11 +4543,13 @@ const addCodes = codes => (codes || []).map(addCode).join(IS_AR ? '، ' : ', ');
 const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`;
 
 const ADD_TEXT = {
-  scope: (programs, sections) => {
+  scope: (programs, groups) => {
     const all = IS_AR ? 'الكل' : 'all';
-    const p = programs.length ? programs.join(', ') : all;
-    const s = sections.length ? sections.join(', ') : all;
-    return IS_AR ? `البرامج: ${isolateLtr(p)}؛ الشعب: ${isolateLtr(s)}` : `Programmes: ${p}; sections: ${s}`;
+    const people = ['M', 'F'].filter(group => groups.includes(group)).concat(groups.filter(group => !['M', 'F'].includes(group)))
+      .map(group => (IS_AR ? SETUP_TEXT.group[group] : SETUP_TEXT.group[group]?.toLocaleLowerCase()) || group);
+    return IS_AR
+      ? `البرامج: ${programs.length ? isolateLtr(programs.join(', ')) : all}؛ الطلاب: ${people.join('، ') || all}`
+      : `Programs: ${programs.join(', ') || all}; students: ${people.join(', ') || all}`;
   },
   inTimetable: where => (IS_AR ? `في الجدول، ${isolate(where)}` : `In timetable, ${where}`),
   inTimetableOverflow: IS_AR ? `في الجدول، غير موزَّع (${T.overflow})` : `In timetable, not placed (${T.overflow})`,
@@ -4562,9 +4571,9 @@ const ADD_TEXT = {
     return IS_AR ? arabicCount(count, AR_ADD_N) : `Add ${plural(count, 'course', 'courses')}`;
   },
   noneTicked: IS_AR ? 'حدّد مقرراً واحداً على الأقل لإضافته.' : 'Tick at least one course to add.',
-  loading: IS_AR ? 'جارٍ تحميل مقررات برامج هذا الجدول وشعبه…' : "Loading the courses of this timetable's programmes and sections…",
+  loading: IS_AR ? 'جارٍ تحميل مقررات برامج هذا الجدول وطلابه…' : "Loading the courses of this timetable's programs and students…",
   loadFailed: IS_AR ? 'تعذّر تحميل قائمة المقررات.' : 'The course list could not be loaded.',
-  nothingToAdd: IS_AR ? 'جميع مقررات هذه البرامج والشعب موجودة في الجدول بالفعل.' : 'Every course of these programmes and sections is already in this timetable.',
+  nothingToAdd: IS_AR ? 'جميع مقررات هذه البرامج وهؤلاء الطلاب موجودة في الجدول بالفعل.' : 'Every course of these programs and students is already in this timetable.',
   missing: (codes, data) => {
     const one = codes.length === 1;
     if (ofAnotherTerm(data)) {
@@ -4672,7 +4681,7 @@ const ADD_REFUSALS = {
     'احفظ تغييراتك، أو افتح الجدول المحفوظ مجدداً من «الجداول المحفوظة» لتجاهلها. تعمل إضافة المقررات على الجدول المحفوظ.',
   ],
   add_courses_already_in_timetable: ['This course is already in the timetable.', 'هذا المقرر موجود في الجدول بالفعل.'],
-  add_courses_outside_scope: ["This course has no students in this timetable's programmes and sections.", 'لا يوجد طلاب لهذا المقرر في برامج هذا الجدول وشعبه.'],
+  add_courses_outside_scope: ["This course has none of this timetable's students.", 'لا يوجد لهذا المقرر أحد من طلاب هذا الجدول.'],
   add_courses_unavailable: ['This course has no registrations in the imported student timetables any more. Open Add courses… again to see the current list.', 'لم يعد لهذا المقرر تسجيلات في الجداول الدراسية المستوردة. افتح «إضافة مقررات…» مجدداً لرؤية القائمة الحالية.'],
 };
 
@@ -4778,7 +4787,7 @@ async function loadAddCourses(seq) {
   const list = $('examAddCoursesList');
   $('retryAddCourses').hidden = true;
   list.setAttribute('aria-busy', 'true');
-  list.innerHTML = `<p class="et-add-empty">${escapeAttr(ADD_TEXT.loading)}</p>`;
+  list.innerHTML = String(safeHtml`<p class="et-add-empty">${ADD_TEXT.loading}</p>`);
   $('examAddCoursesCount').textContent = '';
   $('confirmAddCourses').textContent = ADD_TEXT.submit(0);
   let data;
@@ -4789,7 +4798,7 @@ async function loadAddCourses(seq) {
   } catch (err) {
     if (seq !== _addDialogSeq) return;
     list.setAttribute('aria-busy', 'false');
-    list.innerHTML = `<p class="et-add-empty">${escapeAttr(ADD_TEXT.loadFailed)}</p>`;
+    list.innerHTML = String(safeHtml`<p class="et-add-empty">${ADD_TEXT.loadFailed}</p>`);
     addCoursesError(['auth', 'term-unknown'].includes(err?.examRequestKind) ? err.message : ADD_TEXT.loadFailed);
     $('retryAddCourses').hidden = false;
     return;
@@ -4798,6 +4807,22 @@ async function loadAddCourses(seq) {
   _addDialog.data = data;
   list.setAttribute('aria-busy', 'false');
   renderAddCourses();
+}
+
+// A course of the scope: a tick where it can be added, and a check where it is in the timetable already,
+// with its time. `said` is what the name alone does not say: where it is, or under which code it comes.
+function addCourseRow(course, data) {
+  const inside = Boolean(course.in_timetable);
+  const code = (inside ? course.timetable_course_code : course.add_code) || course.course_code;
+  const name = courseDisplayName(course.course_name);
+  const said = inside ? safeHtml`<span class="et-add-badge">${course.missing ? ADD_TEXT.noRegistrations(data) : addPlacementText(course)}</span><span class="visually-hidden">${ADD_TEXT.alreadyThere}</span>`
+    : [code !== course.course_code && ADD_TEXT.addsAs(code), course.same_code_as?.length && ADD_TEXT.sameCode(course.same_code_as)]
+      .filter(Boolean).map(note => safeHtml`<span class="et-add-note">${note}</span>`);
+  const facts = safeHtml`<span class="et-course-code" dir="ltr">${code}</span><span class="et-add-course"><span class="et-course-name">${name}</span>${course.is_online ? safeHtml` <span class="et-online">${IS_AR ? 'إلكتروني' : 'Online'}</span>` : ''}</span><span class="et-add-said">${said}</span>
+    <bdi class="et-add-programs" dir="ltr">${(course.programs || []).join(', ') || '–'}</bdi><span class="et-add-students"><span class="et-add-unit">${IS_AR ? 'الطلاب' : 'Students'} </span>${course.enrolled_count ?? '–'}</span>`;
+  return inside
+    ? safeHtml`<div class="et-add-row is-in" data-search="${addSearchText(course)}" data-state="in">${uiIcon('check', 16)}${facts}</div>`
+    : safeHtml`<label class="et-add-row" data-search="${addSearchText(course)}" data-state="out"><input type="checkbox" value="${course.course_identity}" data-code="${code}" aria-label="${ADD_TEXT.rowName(code, name || code)}">${facts}</label>`;
 }
 
 function renderAddCourses() {
@@ -4814,21 +4839,7 @@ function renderAddCourses() {
     course_code: row.course_code, timetable_course_code: row.course_code, course_identity: row.course_identity, in_timetable: true, missing: true,
   }));
   const addable = courses.filter(course => !course.in_timetable);
-  const rows = [...courses, ...missingRows].map(course => {
-    const online = course.is_online ? `<span class="et-online-badge">${IS_AR ? 'إلكتروني' : 'Online'}</span>` : '';
-    const plans = escapeAttr((course.programs || []).join(', ') || '—');
-    const students = `<span class="et-course-enrollment"><span class="et-mobile-label">${IS_AR ? 'الطلاب' : 'Students'} </span>${escapeAttr(course.enrolled_count ?? '—')}</span>`;
-    if (course.in_timetable) {
-      const code = course.timetable_course_code || course.course_code;
-      const badge = course.missing ? ADD_TEXT.noRegistrations(data) : addPlacementText(course);
-      return `<div class="et-add-row is-in" data-search="${escapeAttr(addSearchText(course))}" data-state="in"><span class="et-add-mark" aria-hidden="true">✓</span><span class="et-course-main"><span class="et-course-code" dir="ltr">${escapeAttr(code)}</span>${online}<span class="et-course-name">${escapeAttr(courseDisplayName(course.course_name))}</span><span class="et-add-badge">${escapeAttr(badge)}</span><span class="visually-hidden">${escapeAttr(ADD_TEXT.alreadyThere)}</span></span><span class="et-course-plans">${plans}</span>${students}</div>`;
-    }
-    const code = course.add_code || course.course_code;
-    const renumbered = code !== course.course_code ? `<span class="et-add-note">${escapeAttr(ADD_TEXT.addsAs(code))}</span>` : '';
-    const shared = Array.isArray(course.same_code_as) && course.same_code_as.length ? `<span class="et-add-note">${escapeAttr(ADD_TEXT.sameCode(course.same_code_as))}</span>` : '';
-    return `<label class="et-add-row" data-search="${escapeAttr(addSearchText(course))}" data-state="out"><input type="checkbox" value="${escapeAttr(course.course_identity)}" data-code="${escapeAttr(code)}" aria-label="${escapeAttr(ADD_TEXT.rowName(code, courseDisplayName(course.course_name) || code))}"><span class="et-course-main"><span class="et-course-code" dir="ltr">${escapeAttr(code)}</span>${online}<span class="et-course-name">${escapeAttr(courseDisplayName(course.course_name))}</span>${renumbered}${shared}</span><span class="et-course-plans">${plans}</span>${students}</label>`;
-  });
-  list.innerHTML = rows.join('') + (addable.length ? '' : `<p class="et-add-empty">${escapeAttr(ADD_TEXT.nothingToAdd)}</p>`);
+  list.innerHTML = String(safeHtml`<div class="et-add-heads" aria-hidden="true"><span>${IS_AR ? 'المقرر' : 'Course'}</span><span>${IS_AR ? 'البرامج' : 'Programs'}</span><span>${IS_AR ? 'الطلاب' : 'Students'}</span></div>${[...courses, ...missingRows].map(course => addCourseRow(course, data))}${addable.length ? '' : safeHtml`<p class="et-add-empty">${ADD_TEXT.nothingToAdd}</p>`}`);
   // Sent before and refused: ticked again - only those still addable.
   const again = _addSent?.runId === _addDialog?.runId ? new Set(_addSent.identities) : null;
   list.querySelectorAll('input[type=checkbox]').forEach(box => {
@@ -5361,7 +5372,7 @@ function uniqueByOrder(items) {
   return out;
 }
 
-// The programme and section chips of a saved run's scope (an empty list: all).
+// The program and student chips of a saved run's scope (an empty list: all).
 function applyScopeChips(scope) {
   for (const [key, containerId, countId] of [
     ['programs', 'progList', 'progCount'],
@@ -6153,7 +6164,7 @@ function examCourseCardMarkup(course, { identity = '', actions = '' }) {
 /* ── Week grids ── */
 // A run of more than five days whose labels are all the setup form's week
 // days (W1-Sun ... W3-Thu) is drawn one table per week, days across and
-// periods down (docs/EXAM-TIMETABLE-UI.md, stage 2). A run of five days or
+// periods down (docs/EXAM-TIMETABLE-UI.md, section 7). A run of five days or
 // fewer, or a saved one with other labels, keeps the day-rows table. Returns
 // [{ number, days: Map(weekday -> label) }] in week order, or null.
 const WEEK_DAY_LABEL = /^W([1-9][0-9]*)-(Sun|Mon|Tue|Wed|Thu)$/;
@@ -6685,7 +6696,7 @@ function renderScheduleGrid(schedule, slots) {
 
 /* ── Schedule Filter ── */
 // Three filter modes (auto-detected from input):
-//   "AI"   → programme plan: highlight all courses in that programme's study plan
+//   "AI"   → a program's plan: highlight all courses of its study plan
 //   "CS*"  → prefix match: highlight courses whose code starts with "CS"
 //   "101"  → substring fallback: highlight courses whose code contains "101"
 // Multiple space-separated terms are OR'd: "CS101 MATH201" highlights both.
@@ -7379,16 +7390,15 @@ function moveChangeMarkup(option) {
   const clashes = Array.isArray(option.clashes_with) ? option.clashes_with.filter(item => Array.isArray(item?.courses)) : [];
   const sameDay = Array.isArray(option.same_day_with) ? option.same_day_with.map(String) : [];
   const details = [
-    clashes.length ? MOVE_TEXT.clashes(clashes) : '',
-    sameDay.length ? MOVE_TEXT.sameDay(sameDay) : '',
-  ].filter(Boolean).map(text => safeHtml`<span class="et-move-detail">${text}</span>`);
-  const shown = chips.length ? chips : safeHtml`<span class="et-move-change">${MOVE_TEXT.noChange()}</span>`;
-  return safeHtml`<span class="et-move-changes">${shown}</span>${details}`;
+    clashes.length ? safeHtml`<span class="et-move-detail is-clash">${MOVE_TEXT.clashes(clashes)}</span>` : '',
+    sameDay.length ? safeHtml`<span class="et-move-detail">${MOVE_TEXT.sameDay(sameDay)}</span>` : '',
+  ];
+  return safeHtml`${chips.length ? safeHtml`<span class="et-move-changes">${chips}</span>` : ''}${details}`;
 }
 function moveOptionMarkup(option, index) {
   const verdict = ['better', 'same', 'worse'].includes(option.verdict) ? option.verdict : 'worse';
   const when = placeSaid(option.day, option.period);
-  return safeHtml`<label class="et-move-option is-${verdict}" data-suggest-day="${option.day}" data-suggest-period="${option.period}"><input type="radio" name="examMoveSuggestion" value="${index}"><span class="et-move-option-body"><span class="et-move-option-head"><bdi class="et-move-option-when">${when}</bdi><span class="et-move-verdict">${MOVE_TEXT.verdict[verdict]}</span></span>${moveChangeMarkup(option)}</span></label>`;
+  return safeHtml`<label class="et-move-option is-${verdict}" data-suggest-day="${option.day}" data-suggest-period="${option.period}"><input type="radio" name="examMoveSuggestion" value="${index}"><span><bdi class="et-move-option-when">${when}</bdi>${moveChangeMarkup(option)}</span><span class="et-move-verdict">${MOVE_TEXT.verdict[verdict]}</span></label>`;
 }
 function resetMoveSuggestions() {
   _moveSuggestSeq++;
@@ -7399,7 +7409,6 @@ function resetMoveSuggestions() {
   $('examMoveWorse').hidden = true;
   $('examMoveWorse').open = false;
   $('examMoveWorseList').innerHTML = '';
-  $('examMoveDialog').classList.remove('et-move-has-options');
 }
 function showMoveSuggestError(message) {
   $('examMoveSuggestStatus').textContent = MOVE_TEXT.failed(message);
@@ -7430,7 +7439,6 @@ function renderMoveSuggestions(code, data) {
   $('examMoveWorse').hidden = !worse.length;
   // Nothing as good: the least harmful times are what there is to choose from.
   $('examMoveWorse').open = Boolean(worse.length) && !keep.length;
-  $('examMoveDialog').classList.toggle('et-move-has-options', options.length > 0);
   syncMoveSuggestion();
 }
 // The day and period chosen below, shown as the option they are, if any.
@@ -7511,8 +7519,8 @@ $('examMoveDialog')?.addEventListener('change', event => {
   showMoveError('');
 });
 
-// `from`: the control that hands the keyboard back when the dialog closes
-// (the side panel's Move…); without it, the card's own Move button.
+// `from`: the control that has the keyboard again when the dialog closes (the side panel's Move…, or a
+// Move in a list of cases); without it, the exam's own button on the board.
 let _moveReturnFocus = null;
 function openExamMoveDialog(code, { from = null } = {}) {
   const entry = _currentResultData?.schedule?.find(item => item.course_code === code);
@@ -7529,16 +7537,11 @@ function openExamMoveDialog(code, { from = null } = {}) {
   _moveReturnFocus = from;
   showMoveError('');
   const members = linkedCodes(code);
-  const help = $('examMoveHelp');
-  help.dataset.defaultText ??= help.textContent;
-  if (members.length > 1) {
-    $('examMoveTitle').textContent = (IS_AR ? 'نقل الاختبارات المرتبطة: ' : 'Move linked exams: ') + members.join(IS_AR ? '، ' : ', ');
-    help.textContent = IS_AR ? 'تُنقل المقررات المرتبطة معاً إلى اليوم والفترة المختارين.' : 'Linked courses move together to the day and period you choose.';
-  } else {
-    $('examMoveTitle').textContent = (IS_AR ? 'نقل الاختبار: ' : 'Move exam: ') + `${entry.course_code} — ${courseDisplayName(entry.course_name) || entry.course_code}`;
-    help.textContent = help.dataset.defaultText;
-  }
-  pinOptions('examMoveDay', uniqueByOrder(_currentResultData.slots.map(slot => slot.day)).map(day => [day, day]), T.choosePinDay);
+  $('examMoveTitle').textContent = members.length > 1
+    ? (IS_AR ? 'نقل الاختبارات المرتبطة: ' : 'Move linked exams: ') + members.join(IS_AR ? '، ' : ', ')
+    : (IS_AR ? 'نقل الاختبار: ' : 'Move exam: ') + `${entry.course_code} — ${courseDisplayName(entry.course_name) || entry.course_code}`;
+  $('examMoveHelp').textContent = `${entry.day === 'OVERFLOW' ? INSPECTOR_TEXT.notPlaced() : MOVE_TEXT.now(placeSaid(entry.day, entry.period))}${members.length > 1 ? `. ${MOVE_TEXT.together()}` : ''}`;
+  pinOptions('examMoveDay', uniqueByOrder(_currentResultData.slots.map(slot => slot.day)).map(day => [day, daySaid(day)]), T.choosePinDay);
   pinOptions('examMovePeriod', uniqueByOrder(_currentResultData.slots.map(slot => slot.period)).map(period => [period, period]), T.choosePinPeriod);
   $('examMoveDay').value = entry.day === 'OVERFLOW' ? '' : entry.day;
   $('examMovePeriod').value = entry.day === 'OVERFLOW' ? '' : entry.period;
@@ -7560,7 +7563,7 @@ function closeExamMoveDialog({ reveal = false } = {}) {
   // A move shows the exam's new day on the agenda, whose cards have no Move.
   if (reveal && chip) selectAgendaDayOf(chip);
   const back = _moveReturnFocus?.isConnected && !_moveReturnFocus.closest('[hidden]') ? _moveReturnFocus
-    : chip?.querySelector('[data-exam-move]') || (examAgendaShown() ? chip : null);
+    : chip?.querySelector('[data-exam-details]') || (examAgendaShown() ? chip : null);
   back?.focus({ preventScroll: true });
   if (reveal && chip) revealExamChip(chip);
   _moveCourseCode = null;
@@ -7595,8 +7598,12 @@ $('confirmExamMove')?.addEventListener('click', () => {
 });
 $('cancelExamMove')?.addEventListener('click', closeExamMoveDialog);
 $('examMoveDialog')?.addEventListener('cancel', event => { event.preventDefault(); closeExamMoveDialog(); });
+// The cross of a dialog is the way out that Esc is.
+for (const id of ['examMoveDialog', 'examLinkDialog', 'examAddCoursesDialog', 'examDepartmentDialog']) {
+  $(id)?.querySelector('[data-dialog-close]').addEventListener('click', () => $(id).dispatchEvent(new Event('cancel', { cancelable: true })));
+}
 
-/* ── The exam side panel (stage 5, docs/EXAM-TIMETABLE-UI.md section 11) ──
+/* ── The exam side panel (docs/EXAM-TIMETABLE-UI.md, section 11) ──
    One exam at a time: where it sits and what holds it there; its students,
    seats, rooms and sections; the exams it shares students with; and its
    other times, ranked as the Move dialog ranks them. It only reads the board:
@@ -8621,21 +8628,21 @@ function finishLink(identities, place) {
 function openLinkDialog(identities, plan) {
   _linkDialog = { identities, options: plan.options };
   const codes = identities.map(identity => courseForIdentity(identity)?.course_code || identity);
-  const list = items => items.map(code => `<bdi dir="ltr">${escapeAttr(code)}</bdi>`).join(IS_AR ? '، ' : ', ');
-  $('examLinkDialogHelp').innerHTML = plan.pinned
+  const inList = items => items.map((code, index) => safeHtml`${index ? (IS_AR ? '، ' : ', ') : ''}<bdi dir="ltr">${code}</bdi>`);
+  $('examLinkDialogHelp').innerHTML = String(plan.pinned
     ? (IS_AR
-      ? `${list(plan.pinned)} مثبّت، لذا تأخذ الاختبارات المرتبطة موعده وتُنقل البقية إليه.`
-      : `${list(plan.pinned)} ${plan.pinned.length === 1 ? 'is' : 'are'} pinned, so the linked exams take that time and the others move to it.`)
-    : (IS_AR
+      ? safeHtml`${inList(plan.pinned)} مثبّت، لذا تأخذ الاختبارات المرتبطة موعده وتُنقل البقية إليه.`
+      : safeHtml`${inList(plan.pinned)} ${plan.pinned.length === 1 ? 'is' : 'are'} pinned, so the linked exams take that time and the others move to it.`)
+    : safeHtml`${IS_AR
       ? 'تُعقد هذه المقررات الآن في مواعيد مختلفة. اختر الموعد الذي ستشترك فيه، فتُنقل البقية إليه. يمكنك التراجع عن ذلك.'
-      : 'These courses sit at different times now. Choose the time they will share; the others move to it. Undo reverses it.');
-  $('examLinkDialogMembers').innerHTML = codes.map(code => `<li><bdi dir="ltr" class="et-link-code">${escapeAttr(code)}</bdi><span>${linkPlaceMarkup(scheduleEntryFor(code))}</span></li>`).join('');
-  $('examLinkOptions').innerHTML = plan.options.map((option, index) => {
-    const where = option.codes.length
-      ? (IS_AR ? `الموعد الحالي لـ${list(option.codes)}` : `where ${list(option.codes)} ${option.codes.length === 1 ? 'sits' : 'sit'} now`)
-      : '';
-    return `<label class="et-link-option"><input type="radio" name="examLinkOption" value="${index}"${index === plan.preferred ? ' checked' : ''}><span><bdi>${escapeAttr(placeSaid(option.day, option.period))}</bdi>${where ? `<small>${where}</small>` : ''}</span></label>`;
-  }).join('');
+      : 'These courses sit at different times now. Choose the time they will share; the others move to it. Undo reverses it.'}`);
+  // Where a course sits now is said at that time; the others are named over the times.
+  const elsewhere = codes.filter(code => !plan.options.some(option => option.codes.includes(code)));
+  $('examLinkDialogMembers').innerHTML = String(safeHtml`${elsewhere.map(code => safeHtml`<li><bdi dir="ltr" class="et-course-code">${code}</bdi> <span>${linkPlaceMarkup(scheduleEntryFor(code))}</span></li>`)}`);
+  $('examLinkDialogMembers').hidden = !elsewhere.length;
+  $('examLinkOptions').innerHTML = String(safeHtml`${plan.options.map((option, index) => safeHtml`<label><input type="radio" name="examLinkOption" value="${index}"${index === plan.preferred ? ' checked' : ''}><span><bdi>${placeSaid(option.day, option.period)}</bdi>${!option.codes.length ? ''
+    : IS_AR ? safeHtml`<small>الموعد الحالي لـ${inList(option.codes)}</small>`
+      : safeHtml`<small>where ${inList(option.codes)} ${option.codes.length === 1 ? 'sits' : 'sit'} now</small>`}</span></label>`)}`);
   const dialog = $('examLinkDialog');
   if (dialog.showModal) dialog.showModal();
   else dialog.setAttribute('open', '');
@@ -9282,7 +9289,7 @@ function renderLockBar() {
   review.disabled = _builderBusy;
 }
 
-// The builder's list of locks: on a loaded board, and - after Load Courses -
+// The builder's list of locks: on a loaded board, and - after Load courses -
 // what a Build keeps, each with the reason it cannot be kept, if any.
 function lockListProblem(item) {
   if (_currentResultData) return '';
