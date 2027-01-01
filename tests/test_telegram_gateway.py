@@ -2600,10 +2600,10 @@ def test_link_pages_keep_the_shared_skip_link_target_and_wide_wrapper(client):
         html = response.content.decode("utf-8")
         assert 'href="#main-content"' in html
         assert html.count('id="main-content"') == 1
-        assert 'class="login-wrap telegram-link-wrap"' in html
+        assert 'class="gate gate-wide"' in html
 
-    css = Path("static/css/global.css").read_text(encoding="utf-8")
-    assert ".telegram-link-wrap" in css and "max-width: 720px" in css
+    css = Path("static/css/page-gate.css").read_text(encoding="utf-8")
+    assert ".gate-wide .gate-box { max-width: 560px; }" in css
 
 
 @CHANNEL_ON

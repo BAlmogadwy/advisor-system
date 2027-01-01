@@ -303,6 +303,21 @@
     tip.hidden = true;
   });
 
+  /* A group's pages beside the rail are put away in the same way: the keyboard goes back to the
+     group's own icon, and they open again once the pointer or the keyboard has been elsewhere. */
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || !railIsDrawn()) return;
+    const open = groups.find((group) => group.querySelector('.nav-grp-items').checkVisibility());
+    if (!open) return;
+    if (open.querySelector('.nav-grp-items').contains(document.activeElement)) open.querySelector('.nav-lbl').focus();
+    open.setAttribute('data-quiet', '');
+  });
+  groups.forEach((group) => {
+    const wake = () => group.removeAttribute('data-quiet');
+    group.addEventListener('pointerleave', wake);
+    group.addEventListener('focusout', (event) => { if (!group.contains(event.relatedTarget)) wake(); });
+  });
+
   /* The page you are on is brought into the list's view — on a short window the
      links below Insights start off-screen. Only the nav scrolls: scrollIntoView
      would move the page behind it too. */

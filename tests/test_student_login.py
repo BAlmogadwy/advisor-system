@@ -455,8 +455,8 @@ def test_initial_login_uses_sendgrid_and_stores_enumeration_safe_resend_state(
         assert 'data-remaining="50"' in html
         assert 'data-deadline-ms="1050000"' in html
         assert "disabled" in html
-        assert "countdownEndsAt - Date.now()" in html
-        assert "visibilitychange" in html and "pageshow" in html
+        # The clock that counts it down: tests/test_gate_browser.py presses it.
+        assert "js/page-gate" in html
 
 
 @override_settings(STUDENT_OTP_MAX_SENDS=3)

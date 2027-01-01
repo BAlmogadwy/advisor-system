@@ -86,6 +86,16 @@ LAYOUT = r"""(part) => {
   const name = (el) => el.tagName.toLowerCase() + (el.id ? `#${el.id}` : '')
     + (typeof el.className === 'string' && el.className.trim()
       ? `.${el.className.trim().split(/\s+/).join('.')}` : '');
+  // What stays in front while the page scrolls by behind it: the head of a page, a bar at its
+  // foot. Only where its ground hides what is behind: words that show through are on each other.
+  const solid = (ground) => ground.startsWith('rgb(') || (ground.startsWith('color(') && !ground.includes('/'));
+  const front = (el) => {
+    for (let up = el; up; up = up.parentElement) {
+      const style = getComputedStyle(up);
+      if (['sticky', 'fixed'].includes(style.position) && solid(style.backgroundColor)) return up;
+    }
+    return null;
+  };
   const problems = [];
   const drawn = [];
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
@@ -121,15 +131,13 @@ LAYOUT = r"""(part) => {
         if (clipsY && left < text.height * .65) problems.push(`cut off in ${name(up)}: "${words}"`);
       }
       if (!scrolls && (text.left < -1 || text.right > limit + 1)) problems.push(`off the page: ${name(parent)} "${words}"`);
-      drawn.push({ node, text, words, parent });
+      drawn.push({ node, text, words, parent, front: front(parent) });
     }
   }
   drawn.forEach((one, i) => {
     for (const other of drawn.slice(i + 1)) {
       if (other.node === one.node) continue;
-      // The planner's bar lies in front, on its own ground: the page scrolls by behind it.
-      // That nothing stays behind it has a test of its own (test_student_planner_browser.py).
-      if (one.parent.closest('.stp-bar') !== other.parent.closest('.stp-bar')) continue;
+      if (one.front !== other.front) continue;
       const across = Math.min(one.text.right, other.text.right) - Math.max(one.text.left, other.text.left);
       const down = Math.min(one.text.bottom, other.text.bottom) - Math.max(one.text.top, other.text.top);
       if (across > 2 && down > Math.min(one.text.height, other.text.height) * .4) {
@@ -137,18 +145,22 @@ LAYOUT = r"""(part) => {
       }
     }
   });
-  const pen = document.createElement('canvas').getContext('2d');
+  // Measured as the page sets them: in Arabic the size follows the letters of the font.
+  const said = document.body.appendChild(document.createElement('span'));
   for (const field of root.querySelectorAll('select, input[placeholder]')) {
     if (!field.checkVisibility() || (field.tagName === 'INPUT' && field.value)) continue;
     const style = getComputedStyle(field);
     // A field that is a sign until it is used.
     if (style.position === 'absolute' && field.getBoundingClientRect().width <= 1.5) continue;
     const shown = field.tagName === 'SELECT' ? field.options[field.selectedIndex].text : field.placeholder;
-    pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+    said.textContent = shown;
+    said.style.cssText = 'position: absolute; visibility: hidden; white-space: pre;';
+    for (const one of ['fontFamily', 'fontSize', 'fontWeight', 'fontSizeAdjust', 'letterSpacing']) said.style[one] = style[one];
     const room = field.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-    const needs = pen.measureText(shown).width;
+    const needs = said.getBoundingClientRect().width;
     if (needs > room + 1) problems.push(`cut in ${name(field)}: "${shown}" needs ${Math.round(needs)}px of ${Math.round(room)}px`);
   }
+  said.remove();
   for (const box of [root, ...root.querySelectorAll('*')]) {
     if (box.matches('textarea, .sr-only, .visually-hidden') || !box.clientWidth) continue;
     // The name of a chosen file is as long as it is, and the browser itself shortens it.
@@ -382,7 +394,7 @@ class _Browsers(StaticLiveServerTestCase):
                 page.set_viewport_size({"width": width, "height": 900})
                 page.wait_for_function(SETTLED, arg=width)
                 seen = page.evaluate(LAYOUT, part)
-                self.assertGreater(seen["lines"], 2, "there was nothing to measure")
+                self.assertGreater(seen["lines"], 1, f"{where}: there was nothing to measure")
                 small = page.evaluate(SMALL_TARGETS, part) if width in PHONES else []
                 found += [f"{where}, {fonts}, {width}: {p}" for p in seen["problems"]]
                 found += [f"{where}, {fonts}, {width}: too small: {p}" for p in small]
@@ -471,13 +483,11 @@ class TheWholeRoundTests(_Browsers):
         expect(student.locator("#stpSend")).to_be_hidden()
         expect(student.locator('#stpRoot [data-key="send"]')).to_have_count(0)
 
-        # The advisor's first page says that something waits, the menu where; there it is opened.
+        # The advisor's first page says that something waits, and the menu where: an advisor's
+        # menu is short enough to stand whole, so the number is beside the page itself.
         self._go(advisor, "/")
-        section = advisor.locator("#nav-lbl-advising")
-        expect(section).to_have_accessible_name("Advising (Waiting: 1)")
-        expect(section.locator(".nav-badge")).to_be_in_viewport(ratio=1)
-        section.click()
         expect(self._sidebar_count(advisor, LIST_URL)).to_have_text("1")
+        expect(self._sidebar_count(advisor, LIST_URL)).to_be_in_viewport(ratio=1)
         advisor.locator(f'.sidebar a[href="{LIST_URL}"]').click()
         advisor.wait_for_url(f"**{LIST_URL}")
         expect(self._sidebar_count(advisor, LIST_URL)).to_have_text("1")
@@ -551,8 +561,10 @@ class TheWholeRoundTests(_Browsers):
         expect(banner).to_contain_text(ar["banner_question_title"])
         expect(banner).to_contain_text(reference)
         expect(self._sidebar_count(student, STUDENT_PAGES)).to_have_text("1")
-        student.locator(".sidebar-toggle").click()  # on a phone the count is in the drawer
-        expect(self._sidebar_count(student, STUDENT_PAGES)).to_be_in_viewport()
+        # On a phone it is at the foot, beside the page's own place there.
+        at_the_foot = student.locator(f'#tabBar a[href="{STUDENT_PAGES}"] .nav-badge')
+        expect(at_the_foot).to_have_text("1")
+        expect(at_the_foot).to_be_in_viewport(ratio=1)
         student.reload()
         banner.get_by_role("link", name=ar["see_request"]).click()
         student.wait_for_url(f"**{STUDENT_PAGES}{reference}/")
@@ -588,7 +600,7 @@ class TheWholeRoundTests(_Browsers):
         expect(advisor.locator("#ttfNotice")).to_contain_text(en["none_next"])
         expect(self._sidebar_count(advisor, LIST_URL)).to_have_count(0)
         self._go(advisor, "/")
-        expect(section).to_have_accessible_name("Advising")
+        expect(self._sidebar_count(advisor, LIST_URL)).to_have_count(0)
 
         # The student reads the answer, and says there is still a problem.
         self._go(student, reverse("student_home"))

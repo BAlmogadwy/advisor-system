@@ -135,7 +135,10 @@ def _known_browser(username: str) -> Client:
 
 
 def _message(answer) -> str:
-    shown = re.search(r'<div class="login-alert" role="alert">(.*?)</div>', answer.content.decode())
+    shown = re.search(
+        r'<p class="gate-alert" id="gateError" role="alert">.*?<span>(.*?)</span></p>',
+        answer.content.decode(),
+    )
     return html.unescape(shown.group(1)) if shown else ""
 
 
