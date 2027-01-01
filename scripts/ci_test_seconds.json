@@ -121,7 +121,6 @@
   "tests/test_design_type_scale.py": 1.4,
   "tests/test_dev_role_switch.py": 0.1,
   "tests/test_elective_mapping_concurrency.py": 0.1,
-  "tests/test_elective_mapping_frontend.py": 0.8,
   "tests/test_elective_mapping_validation.py": 1.3,
   "tests/test_elective_readiness.py": 0.1,
   "tests/test_elective_resolver_current_snapshot.py": 0.0,

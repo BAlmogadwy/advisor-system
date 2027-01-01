@@ -10,7 +10,6 @@ from django.db.models import Q, QuerySet
 from core.models import (
     Course,
     ElectiveCourse,
-    ElectiveTermMapping,
     ProgrammeRequirement,
     Student,
     StudentCourse,
@@ -30,6 +29,7 @@ from core.services.section_programmes import (
 )
 from core.services.student_helpers import normalize_code
 from core.services.student_plan import is_online
+from core.services.term_electives import SIDES, offered_in_any_term
 from core.services.timetable_snapshots import (
     EXPECTED_TIMETABLE_SOURCE_PREFIX,
     REGISTRAR_SOURCES,
@@ -329,6 +329,12 @@ def _sits_in(cohort: str, section_label: object) -> bool:
     if of == OTHER_BRANCH_SECTION_COHORT:
         return False
     return not (cohort and of and of != cohort)
+
+
+def sides_on_file(student_ids: Collection[int]) -> dict[int, str]:
+    """The side of each of many students, as `student_gender` says it of one."""
+    rows = Student.objects.filter(student_id__in=student_ids).values_list("student_id", "section")
+    return {student_id: cohort_of_student_section(section) for student_id, section in rows}
 
 
 def student_gender(student_id: int | str) -> str:
@@ -741,9 +747,9 @@ def append_unmapped_studying_courses(
 
     ``baseline`` is of that year and term. Nothing is added to a term that is over or to come:
     what is being studied now is not in it. ``running`` is `real_sections.running`, when the
-    caller has asked it. ``before`` (`_registered_before`) and ``offered`` (the programme, the
-    elective of the plan and the course of each mapping) are for the caller who asks of many
-    students and has read them once (`courses_taken_now`).
+    caller has asked it. ``before`` (`_registered_before`) and ``offered`` (`_offered_to`, for
+    the student's side) are for the caller who asks of many students and has read them once
+    (`courses_taken_now`).
     """
     running = running or real_sections.running()
     if (str(academic_year), str(term)) != tuple(running):
@@ -834,11 +840,19 @@ def append_unmapped_studying_courses(
     return out
 
 
-def _offered_in_any_term() -> Iterable[tuple[str, str, str]]:
-    """The programme, the elective of its plan and the course of every mapping on file."""
-    return ElectiveTermMapping.objects.values_list(
-        "programme", "placeholder_code", "elective__course_code"
-    )
+def _offered_to(side: str) -> list[tuple[str, str, str]]:
+    """The programme, the elective of its plan and the course of every mapping of that side.
+
+    Where no side is on file, either side's list may have marked a slot as studying, and the
+    course in the timetable is no second registration because of that: both are read.
+    """
+    return [
+        row
+        for one in ((side,) if side else SIDES)
+        for row in offered_in_any_term(one).values_list(
+            "programme", "placeholder_code", "elective__course_code"
+        )
+    ]
 
 
 def _slots_carried_by_their_course(
@@ -863,8 +877,9 @@ def _slots_carried_by_their_course(
     uses its base programme's rows; a course the plan lists as a row of its own
     is that row and never a slot's filler; and one course fills one slot, so two
     studying slots that name the same course do not both lose their hours.
-    Mappings of every term are read: the studying mark carries no term, and the
-    resolver withdraws it when the timetable stops backing it.
+    The mappings of the student's side are read, and those of every term: the
+    studying mark carries no term, and the resolver withdraws it when the timetable
+    stops backing it.
     """
     if not appended:
         return set()
@@ -880,7 +895,7 @@ def _slots_carried_by_their_course(
     # spacing variants (``elective_validation.ElectiveSelection``). The table is
     # one row per offered elective per term.
     if offered is None:
-        offered = _offered_in_any_term()
+        offered = _offered_to(student_gender(student_id))
     for owner, slot, elective in offered:
         slot, course = normalize_code(slot), normalize_code(elective)
         if normalize_code(owner) in variants and slot in studying and course not in plan_codes:
@@ -910,27 +925,22 @@ def courses_taken_now(
     studied: Mapping[int, Collection[str]],
     running: real_sections.Term,
     *,
+    sides: Mapping[int, str],
     plan_hours: dict[str, int],
 ) -> dict[int, dict[str, int]]:
     """The courses of the running term with their hours, for many students in a few questions.
 
     ``studied`` names the students, all of ``program``, each with the codes that the record calls
-    studied; ``plan_hours`` are the hours of the plan's courses.
+    studied; ``sides`` has the side of each (`sides_on_file`); ``plan_hours`` are the hours of the
+    plan's courses.
 
     Of one student `get_student_term_baseline` (``Snapshot.REGISTERED``) says the same, completed
     by `append_unmapped_studying_courses`. What a registration is, and what is added to it, is
     decided by the same functions here. Only the reading is for all the students at once.
     """
-    students = list(studied)
-    sides = {
-        sid: cohort_of_student_section(section)
-        for sid, section in Student.objects.filter(student_id__in=students).values_list(
-            "student_id", "section"
-        )
-    }
     links = (
         real_sections.links_of_term(*running)
-        .filter(snapshot_class_filter(SnapshotClass.REGISTRAR), student_id__in=students)
+        .filter(snapshot_class_filter(SnapshotClass.REGISTRAR), student_id__in=list(studied))
         .select_related("term_section")
     )
     held: dict[int, set[str]] = defaultdict(set)
@@ -957,7 +967,7 @@ def courses_taken_now(
     ):
         studying_rows[row.student_id].append(row)
     before = _registered_before(beside, running)
-    offered = list(_offered_in_any_term())
+    offered = {side: _offered_to(side) for side in {sides.get(sid, "") for sid in beside}}
     for sid in beside:
         rows = append_unmapped_studying_courses(
             sid,
@@ -972,7 +982,7 @@ def courses_taken_now(
             credit_map=plan_hours,
             running=running,
             before=before.get(sid, set()),
-            offered=offered,
+            offered=offered[sides.get(sid, "")],
         )
         taken[sid] = {
             str(row["course_key"]): int(row["credits"] or 0)  # type: ignore[call-overload]

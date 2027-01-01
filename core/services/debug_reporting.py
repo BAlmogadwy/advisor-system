@@ -2,13 +2,14 @@ from collections import defaultdict
 from collections.abc import Iterable
 
 from core.models import Prerequisite, Student, StudentCourse
-from core.services.mapped_electives import mapped_electives
+from core.services.mapped_electives import courses_of_lists
 from core.services.policy import StudentFilter, students_of_advisor
 from core.services.recommender import calculate_real_student_term
 from core.services.reporting import recommend_named_courses
 from core.services.student_helpers import (
     normalize_code,
 )
+from core.services.term_electives import sides_of
 
 
 def _build_students_query(
@@ -116,9 +117,11 @@ def build_recommendation_debug_report(
                 if p:
                     prereq_map[prog_val][cc].append(p)
         # A course that stands for an elective has its prerequisites with the elective.
-        for options in mapped_electives(prog_val, current_academic_year, current_semester).values():
-            for option in options:
-                prereq_map[prog_val].setdefault(option["course_code"], option["prerequisites"])
+        electives = courses_of_lists(
+            prog_val, current_academic_year, current_semester, sides=sides_of(section)
+        )
+        for code, option in electives.items():
+            prereq_map[prog_val].setdefault(code, option["prerequisites"])
 
     # 4. Batch recommendations
     all_recs = recommend_named_courses(

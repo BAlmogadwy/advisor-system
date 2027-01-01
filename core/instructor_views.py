@@ -628,7 +628,7 @@ def course_assignments_view(request: HttpRequest) -> HttpResponse:
     if term is None:
         term = defaults["term"]
 
-    courses = build_assignable_course_list(program, year, term)
+    courses = build_assignable_course_list(program, year, term, side=section)
     by_code = {normalise_course_code(c["course_code"]): c for c in courses}
 
     # overlay current assignments (keyed by the real/resolved course code). An

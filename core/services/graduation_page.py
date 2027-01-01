@@ -50,6 +50,7 @@ from core.services.student_graduation import (
     build_graduation_report,
     forecast_term,
     registered_elective_rows_filled,
+    side_of,
     taken_now,
 )
 from core.services.student_helpers import is_elective_slot, normalize_code
@@ -334,6 +335,7 @@ def _open_courses(
         program,
         start.year,
         start.term,
+        side=side_of(forecast.student_id, forecast.cache),
         passed=done,
         studying=taking,
         credits=(record.earned, 0),

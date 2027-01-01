@@ -3,7 +3,7 @@
 A ``(programme, term)`` bucket holds the exams a student following that plan
 sits in that term, and two of them may not share a day (hard rule B). A plan
 lists elective SLOTS, and each term the department maps real courses onto them
-(``ElectiveTermMapping``): when two or more running courses fill the same one
+(``term_electives``): when two or more running courses fill the same one
 slot - AI1 offering AI463 and AI481 - a student takes ONE of them, never two.
 Those courses are alternatives: they may share a day with each other, and
 with nothing else in the bucket (owner, 2026-12-01).
@@ -17,6 +17,10 @@ A course mapped onto two slots of one term (AI2 and AI3 are both term 10) is
 never an alternative there: a student owing both slots can sit it beside any
 course of either slot. Nor is a course the plan lists as a row of its own.
 
+Men and women have mappings of their own. An exam timetable for both holds the
+courses of both, and a course may fill one slot for the men and another for the
+women. ``slot_label`` says what it is an alternative to then.
+
 A plain ``set`` is a bucket without alternatives, and every function here
 reads it exactly as the rule has always been read; a :class:`PlanTermBucket`
 carries its alternatives wherever the bucket is passed, so the rule needs no
@@ -25,7 +29,7 @@ new argument on any path that only hands buckets on.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Hashable, Iterable, Mapping
+from collections.abc import Callable, Collection, Hashable, Iterable, Mapping
 from typing import TypeVar
 
 Part = Hashable
@@ -55,6 +59,22 @@ class PlanTermBucket(set):
             for exam, label in sorted((alternatives or {}).items())
             if exam in self and counts[label] >= 2
         }
+
+
+def slot_label(slots_of_side: Mapping[str, Collection[str]]) -> Part | None:
+    """What a course is an alternative of in one bucket: courses with the same label may share a
+    day. None when it is one of nothing.
+
+    ``slots_of_side`` are the slots of the bucket it fills for each side that is offered it.
+    No student is of both sides, so a course of the men and one of the women for the same slot
+    are as good as alternatives. One that fills AI1 for the men and AI2 for the women is an
+    alternative only to those that do so too: what it may share a day with has to be right for
+    the men and for the women.
+    """
+    if any(len(slots) != 1 for slots in slots_of_side.values()):
+        return None
+    filled = [slot for _side, slots in sorted(slots_of_side.items()) for slot in slots]
+    return ("slot", *filled) if len(set(filled)) > 1 else ("slot", filled[0])
 
 
 def has_alternatives(members: Iterable[str]) -> bool:

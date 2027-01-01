@@ -301,7 +301,9 @@ def test_busy_sync_requests_create_neither_job_nor_workspace(shared, http, monke
         for response in (
             post(http, optimise, {}),
             post(
-                http, "/ops/tw/generate-workspace/", {"year": 1448, "semester": 2, "program": "AI"}
+                http,
+                "/ops/tw/generate-workspace/",
+                {"year": 1448, "semester": 2, "program": "AI", "section": "M"},
             ),
         ):
             assert response.status_code == 503

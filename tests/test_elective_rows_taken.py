@@ -10,6 +10,7 @@ again, with a seat planned for it. A free or a university elective beside it mad
 - The rule is in the recommenders themselves, so every page that asks them has it.
 - After a failed result the row is asked for again. One course is taken for one row only.
 - The report on too few hours asks nobody to add such a row.
+- A page that needs the answer in several places asks the database once.
 
 The programme RT2, a later version of RT, its courses and its students are invented.
 """
@@ -26,7 +27,6 @@ from django.test.utils import CaptureQueriesContext
 from core.models import (
     Course,
     ElectiveCourse,
-    ElectiveTermMapping,
     ProgrammeRequirement,
     Student,
     StudentCourse,
@@ -36,7 +36,7 @@ from core.models import (
 from core.services import real_sections
 from core.services.academic_settings import save_defaults
 from core.services.credit_shortfall_analysis import run_shortfall_analysis
-from core.services.elective_rows_taken import elective_rows_taken_now
+from core.services.elective_rows_taken import elective_rows_taken_now, one_reading
 from core.services.recommender import (
     eligible_next_term_courses,
     recommend_next_courses,
@@ -50,8 +50,10 @@ from core.services.student_sections import (
     append_unmapped_studying_courses,
     courses_taken_now,
     get_student_term_baseline,
+    sides_on_file,
 )
 from core.services.timetable_snapshots import Snapshot
+from tests.electives_support import map_elective
 
 pytestmark = pytest.mark.django_db
 
@@ -98,14 +100,19 @@ def _plan(kind: str, term: int, hours: int, *codes: str) -> None:
     )
 
 
-def _map(slot: str, code: str, *, term: int = TERM) -> None:
+def _map(slot: str, code: str, *, term: int = TERM, sides: str = "MF") -> None:
     elective, _ = ElectiveCourse.objects.get_or_create(
         programme="RT",
         course_code=code,
         defaults={"course_name": f"{code} NAME", "credit_hours": 3},
     )
-    ElectiveTermMapping.objects.create(
-        academic_year=str(YEAR), term=term, programme="RT", placeholder_code=slot, elective=elective
+    map_elective(
+        sides=sides,
+        academic_year=str(YEAR),
+        term=term,
+        programme="RT",
+        placeholder_code=slot,
+        elective=elective,
     )
 
 
@@ -157,6 +164,8 @@ def _rows_of_the_plan() -> None:
     _plan(FREE, 5, 2, "RTFE1")
     _plan(UNIVERSITY, 5, 2, "RTGSE1")
     _map("RTE1", "RT463")
+    # Here the men and the women go by other lists. RT470 would go under the earlier row without.
+    _map("RTE2", "RT470", sides="F")
 
 
 def _everybody(first: int = SID) -> dict[int, tuple[str, dict[str, str]]]:
@@ -203,6 +212,11 @@ def _everybody(first: int = SID) -> dict[int, tuple[str, dict[str, str]]]:
     one("nothing outside the plan", {}, "RT201", studying=["RT201"])
     one("the section names its course", {"RTE1": "RT470"}, "RT470::DATA_MINING")
     one("the section names another course of that number", {}, "RT470::ROBOTICS")
+    woman = one("the women's list has it for the later row", {"RTE2": "RT470"}, side="F")
+    _registered(woman, "RT470::DATA_MINING", label="F1")
+    marked = {"studying": ("RT470", "RTE2")}
+    one("a row marked by the women's list, and no side on file", {}, side="", **marked)
+    one("the same row of a man: nothing says what it stands for", {"RTE1": "RT470"}, **marked)
     one("a course whose hours nobody knows", {}, "XY101")
     one("studied on the record, in no section", {"RTE1": "RT468"}, studying=["RT468"])
     one("the same beside another course", {"RTE1": "RT468"}, "RT201", studying=["RT201", "RT468"])
@@ -255,7 +269,9 @@ def test_the_courses_and_hours_are_those_of_the_reader_of_one() -> None:
     plan_hours = {code: row["credits"] for code, row in _programme_plan_rows(PROGRAM, None).items()}
     studied = {sid: codes for sid, (_passed, codes) in _record(told).items()}
 
-    found = courses_taken_now(PROGRAM, studied, running, plan_hours=plan_hours)
+    found = courses_taken_now(
+        PROGRAM, studied, running, sides=sides_on_file(studied), plan_hours=plan_hours
+    )
 
     for sid, (what, _rows) in told.items():
         baseline = get_student_term_baseline(sid, *running, snapshot=Snapshot.REGISTERED)
@@ -279,6 +295,57 @@ def test_more_students_cost_no_more_questions_to_the_database() -> None:
     more = _everybody(SID + 1000)
 
     assert questions([*some, *more]) == alone
+
+
+def test_one_page_asks_the_database_once() -> None:
+    _rows_of_the_plan()
+    record = _record(_everybody())
+    alone = elective_rows_taken_now(PROGRAM, record)
+
+    with one_reading():
+        for rows in elective_rows_taken_now(PROGRAM, record).values():
+            rows.clear()  # what one place of the page does with its answer
+        with CaptureQueriesContext(connection) as asked:
+            assert elective_rows_taken_now(PROGRAM, record) == alone
+    assert len(asked) == 0
+
+
+def test_another_question_on_the_same_page_has_its_own_answer() -> None:
+    """Each of these differs from the first one in a single thing."""
+    _rows_of_the_plan()
+    for sid in (SID, SID + 1):
+        _student(sid, studying=["RT468"])
+    nothing, mine = set(), {"RT468"}
+
+    with one_reading():
+        for program, sid, passed, studied, rows in (
+            (PROGRAM, SID, nothing, mine, {"RTE1": "RT468"}),
+            (PROGRAM, SID, {"RTE1"}, mine, {"RTE2": "RT468"}),
+            (PROGRAM, SID, nothing, nothing, {}),
+            (PROGRAM, SID + 1, nothing, mine, {"RTE1": "RT468"}),
+            ("RT1", SID, nothing, mine, {}),
+        ):
+            found = elective_rows_taken_now(program, {sid: (passed, studied)})
+            assert found == ({sid: rows} if rows else {})
+        both = {sid: (nothing, mine) for sid in (SID, SID + 1)}
+        assert set(elective_rows_taken_now(PROGRAM, both)) == set(both)
+
+
+def test_nothing_is_kept_after_the_page() -> None:
+    _rows_of_the_plan()
+    _registered(_student(), "RT463")
+    record = {SID: (set(), set())}
+
+    with one_reading():
+        assert elective_rows_taken_now(PROGRAM, record) == {SID: {"RTE1": "RT463"}}
+    with pytest.raises(ZeroDivisionError), one_reading():
+        assert elective_rows_taken_now(PROGRAM, record)
+        raise ZeroDivisionError
+
+    StudentTermSection.objects.all().delete()
+    assert elective_rows_taken_now(PROGRAM, record) == {}
+    with one_reading():
+        assert elective_rows_taken_now(PROGRAM, record) == {}
 
 
 def test_a_plan_without_elective_rows_is_asked_nothing_more() -> None:

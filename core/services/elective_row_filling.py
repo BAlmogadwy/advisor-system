@@ -130,9 +130,13 @@ def choice_rows() -> frozenset[str]:
 
 
 def _term_mapping(
-    program: str, academic_year: object, term: object, cache: dict[object, object] | None
+    program: str,
+    academic_year: object,
+    term: object,
+    side: str,
+    cache: dict[object, object] | None,
 ) -> dict[str, set[str]]:
-    key = ("elective_term_mapping", normalize_code(program), str(academic_year), str(term))
+    key = ("elective_term_mapping", normalize_code(program), str(academic_year), str(term), side)
     cached = cache.get(key) if cache is not None else None
     if isinstance(cached, dict):
         return cached
@@ -143,7 +147,7 @@ def _term_mapping(
     mapping = {
         normalize_code(slot): {normalize_code(code) for code in codes}
         for slot, codes in elective_courses_by_placeholder(
-            program, academic_year=str(academic_year), term=str(term)
+            program, academic_year=str(academic_year), term=str(term), side=side
         ).items()
     }
     if cache is not None:
@@ -172,6 +176,7 @@ def elective_rows_filled(
     academic_year: object,
     term: object,
     *,
+    side: str,
     current: Mapping[str, int],
     plan_rows: Mapping[str, Mapping[str, Any]],
     passed: set[str],
@@ -182,7 +187,8 @@ def elective_rows_filled(
     ``current`` is every course of the term with its own hours, plan rows
     included: a row already in progress (the resolver marked it, so the caller
     lists it) is spoken for by one of the courses and is not filled again.
-    ``plan_rows`` gives each row's ``credits``, ``term`` and ``type``.
+    ``plan_rows`` gives each row's ``credits``, ``term`` and ``type``. ``side`` is the
+    student's: the department maps its courses for each side apart.
     """
 
     # A course is CODE::NAME where its section says so. The plan, the mapping and
@@ -211,7 +217,7 @@ def elective_rows_filled(
     outside = sorted(code for code in current if bare(code) not in plan_rows and code not in passed)
     if not outside:
         return RowFilling(unbacked=frozenset(carried_rows))
-    mapped = _term_mapping(program, academic_year, term, query_cache)
+    mapped = _term_mapping(program, academic_year, term, side, query_cache)
 
     # EVERY STEP BELOW RUNS OVER ALL THE COURSES BEFORE THE NEXT ONE STARTS, so
     # weaker evidence for one course never takes what stronger evidence gives

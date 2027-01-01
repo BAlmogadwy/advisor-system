@@ -506,8 +506,16 @@ def exam_job(request: HttpRequest, kwargs: dict[str, Any]) -> Place:
 
 
 def programme_in_body(request: HttpRequest, kwargs: dict[str, Any]) -> Place:
-    """One programme's own data, for men and women together: electives."""
-    codes = codes_of([body_of(request).get("programme")])
-    if not codes:
-        return NOWHERE
-    return Place(pairs_of(codes), thing="programme")
+    """One programme's own data, for men and women together: the catalogue of its electives."""
+    return _list_of(body_of(request).get("programme"), "")
+
+
+def programme_and_side_in_body(request: HttpRequest, kwargs: dict[str, Any]) -> Place:
+    """One programme's own data of one side: the electives of a term. Both, when it names none."""
+    body = body_of(request)
+    return _list_of(body.get("programme"), body.get("section"))
+
+
+def _list_of(programme: object, side: object) -> Place:
+    codes = codes_of([programme])
+    return Place(pairs_of(codes, side), thing="programme") if codes else NOWHERE

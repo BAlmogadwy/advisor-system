@@ -11,10 +11,11 @@ from __future__ import annotations
 import math
 import re
 from collections import Counter
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from typing import Any
 
 from core.models import Course, ElectiveCourse, ProgrammeRequirement
+from core.services.section_limits import saved_limits, teaches
 from core.services.student_helpers import normalize_code
 
 # ── Default capacity rules (matching legacy generate_course_sections.py) ──
@@ -131,32 +132,6 @@ def _build_course_info(
     return info
 
 
-def _load_programme_capacities(
-    program: str,
-    course_codes: list[str],
-) -> dict[str, int]:
-    """Load non-null max_capacity values from ProgrammeRequirement for one program.
-
-    Returns dict of normalised course_code -> max_capacity (only entries with
-    non-null values >= 1).
-    """
-    qs = ProgrammeRequirement.objects.filter(
-        program=program,
-        course_code__in=course_codes,
-        max_capacity__isnull=False,
-    ).values_list("course_code", "max_capacity")
-    result: dict[str, int] = {}
-    for code, cap in qs:
-        ncode = normalize_code(code)
-        if cap is not None and cap >= 1:
-            result[ncode] = cap
-    return result
-
-
-# Public alias for use by views
-load_programme_capacities = _load_programme_capacities
-
-
 def _course_code_of(key: str, meta: Mapping[str, object]) -> str:
     return normalize_code(meta.get("course_code")) or normalize_code(str(key).split("::", 1)[0])
 
@@ -164,37 +139,35 @@ def _course_code_of(key: str, meta: Mapping[str, object]) -> str:
 def lowest_declared_capacities(
     programs: Iterable[str],
     course_metadata: Mapping[str, Mapping[str, object]],
+    *,
+    sides: Collection[str],
 ) -> dict[str, int]:
     """The lowest seat limit any of ``programs`` declares for each planned course.
 
     ``course_metadata`` maps a planner course key to its metadata; the limit is
     looked up by that key's course code in every programme. A course several
     programmes share is sized for the most restrictive declaration among them.
+    ``sides`` is the side that is planned: men and women have limits of their own
+    (``section_limits.saved_limits``).
 
     THE rule for a plan that pools programmes: the timetable builder applies it
     to a scenario, and Section Planning's all-programmes and multi-programme
     views apply it to the same demand, through this one function, so the two
     cannot drift apart.
     """
-    programs = [str(p) for p in programs if str(p or "").strip()]
-    capacities: dict[str, int] = {}
-    if not programs or not course_metadata:
-        return capacities
     codes_by_key = {key: _course_code_of(key, meta) for key, meta in course_metadata.items()}
-    lookup_codes = sorted(set(codes_by_key.values()))
-    for prog in programs:
-        caps = _load_programme_capacities(prog, lookup_codes)
-        for key, code in codes_by_key.items():
-            cap = caps.get(code)
-            if cap is None:
-                continue
-            if key not in capacities or cap < capacities[key]:
-                capacities[key] = cap
-    return capacities
+    declared = saved_limits(programs, codes_by_key.values(), sides=sides)
+    lowest: dict[str, int] = {}
+    for (_program, code), limit in declared.items():
+        lowest[code] = min(limit, lowest.get(code, limit))
+    return {key: lowest[code] for key, code in codes_by_key.items() if code in lowest}
 
 
 def slot_declared_limits(
-    picks: Iterable[tuple[str, str, str, int]], overrides: Mapping[str, int]
+    picks: Iterable[tuple[str, str, str, int]],
+    overrides: Mapping[str, int],
+    *,
+    sides: Collection[str],
 ) -> dict[str, dict[str, Any]]:
     """Resolved elective code -> the slots it fills and the lowest limit among them.
 
@@ -202,33 +175,33 @@ def slot_declared_limits(
     is taught for its SLOT: AI463 filling AI's AI1 slot, which declares 30, is
     planned at 30, not by the rule for AI463 itself (an external-flagged course
     would get 50). The slot's limit is the programme's own (AI2's AI1 row for an
-    AI2 student); a what-if draft on the slot wins. A slot that declares nothing
-    leaves the course to its own limit or rule.
+    AI2 student) and the side's; a what-if draft on the slot stands for it. A
+    programme that has a limit for AI463 itself goes by that one, and its slot
+    says nothing more. A slot that declares nothing leaves the course to its own
+    limit or rule.
 
     THE slot rule: Section Planning and the timetable builder both apply it,
     through ``fold_slot_limits``, so the two cannot drift apart.
     """
-    picks = list(picks)
-    keys = {(str(prog), normalize_code(slot)) for prog, slot, _course, _n in picks}
-    declared: dict[tuple[str, str], int] = {}
-    if keys:
-        for prog, code, cap in ProgrammeRequirement.objects.filter(
-            program__in=sorted({p for p, _ in keys}),
-            course_code__in=sorted({s for _, s in keys}),
-            max_capacity__isnull=False,
-        ).values_list("program", "course_code", "max_capacity"):
-            if cap is not None and cap >= 1:
-                declared[(str(prog), normalize_code(code))] = int(cap)
+    named = [
+        (str(prog), normalize_code(slot), normalize_code(course))
+        for prog, slot, course, _n in picks
+    ]
+    declared = saved_limits(
+        {prog for prog, _slot, _course in named},
+        {code for _prog, *slot_and_course in named for code in slot_and_course},
+        sides=sides,
+    )
     info: dict[str, dict[str, Any]] = {}
-    for prog, raw_slot, raw_course, _n in picks:
-        slot = normalize_code(raw_slot)
-        course = normalize_code(raw_course)
+    for prog, slot, course in named:
         entry = info.setdefault(course, {"slots": set(), "limit": None, "source": None})
         entry["slots"].add(slot)
+        if (prog, course) in declared:
+            continue
         if slot in overrides:
             limit, source = int(overrides[slot]), "draft"
-        elif (str(prog), slot) in declared:
-            limit, source = declared[(str(prog), slot)], "slot"
+        elif (prog, slot) in declared:
+            limit, source = declared[prog, slot], "slot"
         else:
             continue
         if entry["limit"] is None or limit < entry["limit"]:
@@ -281,9 +254,9 @@ def _get_max_section_size(
 
 
 def slot_electives(
-    programs: Iterable[str], codes: Iterable[str], year: int, semester: int
+    programs: Iterable[str], codes: Iterable[str], year: int, semester: int, *, side: str
 ) -> dict[str, list[dict[str, Any]]]:
-    """Slot code -> per programme, the real electives it resolves to this term.
+    """Slot code -> per programme, the real electives it resolves to this term for one side.
 
     Uses the resolver's own reading of the publication (``ElectiveSelection``),
     so the panel names exactly the courses Generate will plan under the slot.
@@ -294,7 +267,7 @@ def slot_electives(
     found: dict[str, list[dict[str, Any]]] = {}
     for program in programs:
         try:
-            selection = ElectiveSelection(program, str(year), semester)
+            selection = ElectiveSelection(program, str(year), semester, side=side)
         except ElectiveMappingError:
             continue
         for code in codes:
@@ -318,147 +291,121 @@ def get_all_courses_with_defaults(
     max_external: int = DEFAULT_MAX_EXTERNAL,
     program: str | list[str] | None = None,
     *,
+    side: str,
     year: int | None = None,
     semester: int | None = None,
 ) -> list[dict[str, Any]]:
-    """Return distinct courses from ProgrammeRequirement with computed default capacity.
+    """The courses of the study plans with the seat limits of ONE side: the limits panel.
 
-    When *program* is provided (a single program string or a list of program
-    strings), only courses that belong to those programmes are returned.
-    When *program* is ``None``, all courses across every programme are returned
-    (the original behaviour).
+    With *program*, one or several: their courses, who of them teaches each and what each has
+    saved. After an elective slot come the courses it stands for in that year and semester on
+    that side. Such a course is one like any other, with a limit of its own; without one its
+    slot's limit holds (``slot_declared_limits``), so that is its default.
 
-    Used by the "Advanced per-course settings" UI so the user can see and override
-    individual course capacities before generating.
+    Without *program*: every course, with the lowest limit any programme in scope declares.
     """
-    # Normalise program param into a list (or None)
-    if isinstance(program, str):
-        program_list: list[str] | None = [program]
-    elif isinstance(program, list):
-        program_list = list(program)  # defensive copy
-    else:
-        program_list = None
-
+    programs = [program] if isinstance(program, str) else program
     # Collect unique courses from ProgrammeRequirement (the curriculum catalog)
-    pr_qs = ProgrammeRequirement.objects.all()
-    if program_list is not None:
-        pr_qs = pr_qs.filter(program__in=program_list)
-    pr_qs = pr_qs.values_list(
-        "course_code",
-        "credit_hours",
-        "program",
-        "max_capacity",
-    ).order_by("course_code", "program")
-
+    plans = ProgrammeRequirement.objects.order_by("course_code", "program")
+    if programs is not None:
+        plans = plans.filter(program__in=programs)
     seen: dict[str, dict[str, Any]] = {}
-    # Per programme on screen: who teaches the course, and the limit each saved.
     taught_by: dict[str, list[str]] = {}
-    saved_limits: dict[str, dict[str, int]] = {}
-    for code, credits, prog, cap in pr_qs:
+    for code, credits, prog in plans.values_list("course_code", "credit_hours", "program"):
         ncode = normalize_code(code)
-        if program_list is not None:
-            if prog not in taught_by.setdefault(ncode, []):
-                taught_by[ncode].append(prog)
-            if cap is not None and cap >= 1:
-                saved_limits.setdefault(ncode, {})[prog] = cap
+        if prog not in taught_by.setdefault(ncode, []):
+            taught_by[ncode].append(prog)
         if ncode in seen:
             continue
         dept = _extract_department(ncode)
-        is_ext = dept not in LOCAL_DEPARTMENTS
         seen[ncode] = {
             "credit_hours": credits or 3,
-            "is_external": is_ext,
+            "is_external": dept not in LOCAL_DEPARTMENTS,
             "department": dept,
         }
 
     # Overlay with Course table data (more authoritative for is_external/department)
-    course_codes = list(seen.keys())
-    if course_codes:
-        courses_qs = Course.objects.filter(course_code__in=course_codes).values_list(
-            "course_code",
-            "credit_hours",
-            "is_external",
-            "department",
-        )
-        for code, credits, is_ext, dept in courses_qs:
-            ncode = normalize_code(code)
-            if ncode in seen:
-                seen[ncode]["credit_hours"] = credits or seen[ncode]["credit_hours"]
-                seen[ncode]["is_external"] = bool(is_ext)
-                if dept:
-                    seen[ncode]["department"] = dept
+    for code, credits, is_ext, dept in Course.objects.filter(
+        course_code__in=list(seen)
+    ).values_list("course_code", "credit_hours", "is_external", "department"):
+        if (ncode := normalize_code(code)) in seen:
+            seen[ncode]["credit_hours"] = credits or seen[ncode]["credit_hours"]
+            seen[ncode]["is_external"] = bool(is_ext)
+            if dept:
+                seen[ncode]["department"] = dept
+    order = sorted(seen, key=lambda code: (seen[code]["department"], code))
 
-    result: list[dict[str, Any]] = []
-    for ncode, ci in sorted(seen.items(), key=lambda x: (x[1]["department"], x[0])):
-        default_max = _get_max_section_size(
-            ci["credit_hours"],
-            ci["is_external"],
-            ci["department"],
-            max_local_4cr,
-            max_local_other,
-            max_external,
-        )
-        result.append(
-            {
-                "course_code": ncode,
-                "department": ci["department"],
-                "credit_hours": ci["credit_hours"],
-                "is_external": ci["is_external"],
-                "default_max": default_max,
+    slots: dict[str, list[dict[str, Any]]] = {}
+    fills: dict[str, list[dict[str, str]]] = {}
+    if programs and year and semester:
+        slots = slot_electives(programs, order, year, semester, side=side)
+        for slot in (code for code in order if code in slots):
+            for its in slots[slot]:
+                for course in its["courses"]:
+                    fills.setdefault(course, []).append({"program": its["program"], "slot": slot})
+        seen |= _build_course_info([course for course in fills if course not in seen])
+        for course, names in teaches(fills).items():
+            taught_by[course] = [prog for prog in programs if prog in names]
+        # Each after the first slot it fills. One that a plan names itself stands there.
+        for course in sorted(fills.keys() - set(order), reverse=True):
+            order.insert(order.index(fills[course][0]["slot"]) + 1, course)
+
+    result: list[dict[str, Any]] = [
+        {
+            "course_code": code,
+            "department": seen[code]["department"],
+            "credit_hours": seen[code]["credit_hours"],
+            "is_external": seen[code]["is_external"],
+            "default_max": _get_max_section_size(
+                seen[code]["credit_hours"],
+                seen[code]["is_external"],
+                seen[code]["department"],
+                max_local_4cr,
+                max_local_other,
+                max_external,
+            ),
+            "programmes": [],
+            "programme_limits": {},
+            "slot_electives": slots.get(code, []),
+            "fills": fills.get(code, []),
+        }
+        for code in order
+    ]
+    if programs is not None:
+        limits = saved_limits(programs, order, sides=(side,))
+        for entry in result:
+            code = entry["course_code"]
+            entry["programmes"] = taught_by[code]
+            entry["programme_limits"] = {
+                prog: limits[prog, code] for prog in taught_by[code] if (prog, code) in limits
             }
-        )
+            of_slots = [
+                limits[its["program"], its["slot"]]
+                for its in entry["fills"]
+                if (its["program"], its["slot"]) in limits
+            ]
+            entry["default_max"] = min(of_slots, default=entry["default_max"])
+        return result
 
-    # Overlay programme-specific max_capacity when a program is specified
-    if program_list is not None and len(program_list) > 0:
-        all_codes = list(seen.keys())
-        if len(program_list) == 1:
-            pr_caps = _load_programme_capacities(program_list[0], all_codes)
-        else:
-            # Multiple programs: take the minimum max_capacity across programs
-            pr_caps: dict[str, int] = {}
-            for prog in program_list:
-                caps = _load_programme_capacities(prog, all_codes)
-                for code, cap in caps.items():
-                    if code in pr_caps:
-                        pr_caps[code] = min(pr_caps[code], cap)
-                    else:
-                        pr_caps[code] = cap
-        for entry in result:
-            entry["programme_max"] = pr_caps.get(entry["course_code"])
-            entry["programmes"] = taught_by.get(entry["course_code"], [])
-            entry["programme_limits"] = saved_limits.get(entry["course_code"], {})
-        # An elective slot lists the courses it resolves to this term: they are
-        # planned under the slot, with the slot's limit.
-        slots = (
-            slot_electives(program_list, [e["course_code"] for e in result], year, semester)
-            if year and semester
-            else {}
-        )
-        for entry in result:
-            entry["slot_electives"] = slots.get(entry["course_code"], [])
-    else:
-        # No programme on screen: Generate sizes every student by the lowest
-        # limit any programme in scope declares (``lowest_declared_capacities``
-        # over the programmes students belong to). Show that same limit, so the
-        # panel's starting value is what the plan applies; nothing is saved here. Where
-        # each department counts its own students with its own limit, no one number is.
-        from core.services.section_home_report import limits_apart
+    # No programme on screen: Generate sizes every student by the lowest limit any programme
+    # in scope declares (``lowest_declared_capacities`` over the programmes students belong
+    # to). Show that same limit, so the panel's starting value is what the plan applies;
+    # nothing is saved here. Where each department counts its own students with its own limit,
+    # no one number is.
+    from core.services.section_home_report import limits_apart
 
-        programmes = programmes_with_students()
-        lowest = lowest_declared_capacities(
-            programmes, {code: {"course_code": code} for code in seen}
-        )
-        apart = limits_apart(programmes, {e["course_code"]: e["default_max"] for e in result})
-        for entry in result:
-            entry["programme_max"] = lowest.get(entry["course_code"])
-            entry["limit_scope"] = "lowest_declared"
-            if its := apart.get(entry["course_code"]):
-                entry["limit_scope"] = "by_department"
-                entry["department_limits"] = its
-            entry["programmes"] = []
-            entry["programme_limits"] = {}
-            entry["slot_electives"] = []
-
+    programmes = programmes_with_students()
+    lowest = lowest_declared_capacities(
+        programmes, {code: {"course_code": code} for code in order}, sides=(side,)
+    )
+    rule = {entry["course_code"]: entry["default_max"] for entry in result}
+    apart = limits_apart(programmes, rule, side=side)
+    for entry in result:
+        entry["programme_max"] = lowest.get(entry["course_code"])
+        entry["limit_scope"] = "lowest_declared"
+        if of_each := apart.get(entry["course_code"]):
+            entry["limit_scope"] = "by_department"
+            entry["department_limits"] = of_each
     return result
 
 
@@ -500,8 +447,8 @@ def compute_section_plan(
         Optional per-course capacity overrides. Keys are normalised course codes,
         values are the custom max-per-section for that course.
     programme_capacities : dict[str, int] | None
-        Optional per-programme per-course capacity limits from ProgrammeRequirement.
-        Keys are normalised course codes, values are max_capacity.
+        Optional per-course limits that programmes saved (``lowest_declared_capacities``).
+        Keys are normalised course codes or planner course keys.
         Priority: course_overrides > programme_capacities > global rules.
 
     Returns

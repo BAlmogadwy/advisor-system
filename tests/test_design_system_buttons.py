@@ -183,6 +183,15 @@ NEUTRAL_TEMPLATE_SITES = {
     # Change teacher: its × and Cancel, and Try again.
     ("core/templates/core/partials/timetable_teacher_change.html", "data-dialog-close"),
     ("static/js/timetable-teacher-change.js", "data-teacher-change-retry"),
+    # Elective courses: its × and Cancel, the two answers to "Leave?"; an elective's Add a
+    # course and Copy, a course's Remove, and Try again.
+    ("core/templates/core/partials/timetable_electives.html", "data-dialog-close"),
+    ("core/templates/core/partials/timetable_electives.html", "electivesLeave"),
+    ("core/templates/core/partials/timetable_electives.html", "electivesStay"),
+    ("static/js/timetable-electives.js", "data-elective-open"),
+    ("static/js/timetable-electives.js", "data-elective-copy"),
+    ("static/js/timetable-electives.js", "data-elective-drop"),
+    ("static/js/timetable-electives.js", "data-electives-retry"),
     # Move: Selection's Move…, and the dialog's Check again and Try again (its
     # × and Cancel are the template's data-dialog-close).
     ("static/js/page-timetable-workspace.js", "move"),
@@ -274,6 +283,7 @@ def _identify(path: pathlib.Path, tag: str) -> tuple[str, str]:
         r'class="[^"]*\b(tw-readiness-go)\b',
         r'data-focus-key="([^"]+)"',
         r"(data-im-(?:edit|active|rules)|data-sl-remove|data-(?:own-time|teacher-change)-retry)",
+        r"(data-elective-(?:open|copy|drop)|data-electives-retry)",
         r'data-pl-action="([^"]+)"',
     ):
         found = re.search(probe, tag)

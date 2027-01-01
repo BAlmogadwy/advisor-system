@@ -23,6 +23,8 @@ and how each change was checked. How a change gets online is in
 - **Whoever takes an elective of their next level now stays a regular student** (#512). Nobody asks
   them for it in the next timetable any more, and that must not count as a course they leave out:
   the student groups and the order of seating go by the regular students.
+- **A page of the planners asks the database once which electives are being taken** (#515). It needs
+  the answer in up to four places and asked each time. What the pages say is the same.
 
 ### The timetable workspace
 
@@ -34,6 +36,33 @@ and how each change was checked. How a change gets online is in
   published too. The list has this course's own teachers first and can be searched by any part of a
   name. It points out who has another class at that time or does not teach then; the choice is the
   person's. It shows when somebody else has changed the teacher meanwhile.
+
+### The electives of men and women
+
+- **Men and women have elective lists of their own** (#513). The courses of an elective (AI1, IS2 …)
+  were the same for both. Now each side has its own list for every term: in Section Planning, in
+  the timetables, in the exam timetables, in the reports, in what students are advised to take
+  and in their own planner. Each side starts with the list there was. Migrations `0110` and `0111`
+  add one table and fill it (ADR-035).
+- **One window "Elective courses"** (#513) on both timetable pages, with a switch for men and women.
+  Two people who change the same list no longer overwrite each other: the second one is told.
+- **A head of the men or of the women may now save the electives of their side** (#513). Before, it
+  took a role for both.
+- **Generate makes a timetable for the men or for the women, no longer for both at once** (#513).
+- **`manage.py term_electives`** (#513) takes the lists that were typed online to the local copy.
+
+### The most students per section
+
+- **Men and women have section limits of their own** (#514). The most students in a section of a
+  course was one number for both. Now a programme says it for its men and for its women: in Section
+  Planning, where the limits of the chosen section are shown, and in DB Admin's "Programme
+  Capacities", where both stand side by side. Each side starts with the number there was. Migrations
+  `0112` and `0113` add one table and fill it (ADR-036).
+- **The courses chosen for an elective can have a limit too** (#514). Section Planning lists them
+  below their elective. Until such a course has a limit of its own, it goes by the one of the
+  elective, as before. An elective without a course says so.
+- **Reading in a study plan keeps the limits** (#514). "Replace" used to take them away without a
+  word. A file with a column `max_capacity` sets them, for men and women alike.
 
 ### After a way back to an older release
 

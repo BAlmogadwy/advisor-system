@@ -28,8 +28,8 @@ from core.services.high_priority_missing import (
     run_missing_high_priority_report,
 )
 from core.services.mapped_electives import (
+    courses_of_lists,
     electives_of_plan,
-    mapped_electives,
 )
 from core.services.planner_drafts import planning_term
 from core.services.policy import (
@@ -47,7 +47,9 @@ from core.services.student_helpers import (
     get_student_program,
     normalize_code,
 )
+from core.services.student_sections import cohort_of_student_section
 from core.services.temp_files import read_and_remove, save_to_temp
+from core.services.term_electives import sides_of
 
 #: A workbook, a file name and PostgreSQL each refuse some of them.
 _CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
@@ -184,10 +186,9 @@ def _build_batch_course_rows(
                 strict_passed_only=strict_passed_only,
             )
             prog_codes = [normalize_code(code) for code in prog_aggregate.keys()]
+            electives = courses_of_lists(prog, year, semester, sides=sides_of(section))
             prog_names = {
-                option["course_code"]: option["course_name"]
-                for options in mapped_electives(prog, year, semester).values()
-                for option in options
+                code: option["course_name"] for code, option in electives.items()
             } | programme_course_names(prog, prog_codes)
             for raw_code, count in prog_aggregate.items():
                 code = normalize_code(raw_code)
@@ -302,15 +303,16 @@ def _build_student_plan_payload(
     electives: dict[str, dict[str, object]] = {}
     taken: dict[str, str] = {}
     if elective_term:
-        credits = Student.objects.filter(student_id=student_id).values_list(
-            "total_earned_credits", "current_registered_credits"
-        ).first() or (0, 0)
+        earned, registered, of_section = Student.objects.filter(student_id=student_id).values_list(
+            "total_earned_credits", "current_registered_credits", "section"
+        ).first() or (0, 0, "")
         electives = electives_of_plan(
             program,
             *elective_term,
+            side=cohort_of_student_section(of_section),
             passed=passed,
             studying=studying,
-            credits=(int(credits[0] or 0), int(credits[1] or 0)),
+            credits=(int(earned or 0), int(registered or 0)),
             strict_passed_only=strict_passed_only,
         )
         record = {student_id: (passed, studying)}

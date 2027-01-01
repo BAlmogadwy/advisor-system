@@ -724,7 +724,6 @@ def change_form(row, **changes):
         "type": row.type,
         "programme_term": str(row.programme_term),
         "credit_hours": str(row.credit_hours),
-        "max_capacity": "",
         "_save": "Save",
     }
     data.update(changes)

@@ -18,14 +18,37 @@ ends the course (`scrape_students._studied_until_its_result`): a failed row is o
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any
 
 from core.models import ProgrammeRequirement, StudentCourse
 from core.services import real_sections
 from core.services.elective_row_filling import elective_rows_filled, is_elective_row
 from core.services.student_helpers import normalize_code
-from core.services.student_sections import courses_taken_now
+from core.services.student_sections import courses_taken_now, sides_on_file
+
+#: The answers given while one page is put together (`one_reading`).
+_ANSWERS: ContextVar[dict[object, dict[int, dict[str, str]]] | None] = ContextVar(
+    "elective_rows_taken_answers", default=None
+)
+
+
+@contextmanager
+def one_reading() -> Iterator[None]:
+    """While this lasts, the same question goes to the database once.
+
+    A page of the planner needs the answer in several places: its list, the electives without a
+    name, the rows of the plan and the forecast. It is for putting together one page, and nothing
+    is kept afterwards. What such a page writes must come before its first question: the staff
+    planner completes the registrations there (`auto_from_studying`).
+    """
+    token = _ANSWERS.set({})
+    try:
+        yield
+    finally:
+        _ANSWERS.reset(token)
 
 
 def _bare(course: str) -> str:
@@ -60,8 +83,28 @@ def elective_rows_taken_now(
 
     ``record`` names the students, all of ``program``, each with the passed and the studied codes.
     One who takes a course for no such row is not in the answer. The number of questions to the
-    database does not grow with the number of students.
+    database does not grow with the number of students, nor with the places of a page that ask
+    (`one_reading`).
     """
+    answers = _ANSWERS.get()
+    if answers is None:
+        return _read(program, record)
+    question = (
+        program,
+        frozenset(
+            (sid, frozenset(passed), frozenset(studied))
+            for sid, (passed, studied) in record.items()
+        ),
+    )
+    if question not in answers:
+        answers[question] = _read(program, record)
+    # Everybody gets their own, so that nobody changes what the next one is told.
+    return {sid: dict(rows) for sid, rows in answers[question].items()}
+
+
+def _read(
+    program: str, record: Mapping[int, tuple[Collection[str], Collection[str]]]
+) -> dict[int, dict[str, str]]:
     plan: dict[str, dict[str, Any]] = {
         normalize_code(code): {
             "credits": int(hours or 0),
@@ -77,12 +120,14 @@ def elective_rows_taken_now(
 
     running = real_sections.running()
     studied = {sid: codes for sid, (_passed, codes) in record.items()}
+    sides = sides_on_file(studied)
     courses = {
         sid: mine
         for sid, mine in courses_taken_now(
             program,
             studied,
             running,
+            sides=sides,
             plan_hours={code: row["credits"] for code, row in plan.items()},
         ).items()
         # Only a course outside the plan is taken for a row of it.
@@ -98,6 +143,7 @@ def elective_rows_taken_now(
             program,
             running.year,
             running.term,
+            side=sides.get(sid, ""),
             current={course: hours for course, hours in mine.items() if _bare(course) not in over},
             plan_rows=plan,
             passed=set(record[sid][0]),

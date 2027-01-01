@@ -18,9 +18,10 @@ import pytest
 from django.contrib.auth.models import Group, User
 from django.test import Client
 
-from core.models import StudentTermSection, TermSection, TermSectionMeeting
+from core.models import ElectiveCourse, StudentTermSection, TermSection, TermSectionMeeting
 from core.services.academic_settings import save_defaults
 from core.services.rbac import ROLE_SUPER_ADMIN, ensure_role_groups
+from tests.electives_support import map_elective
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -39,7 +40,7 @@ def test_db_admin_panel_interactions(client: Client, tmp_path: Path, language: s
     user.groups.add(Group.objects.get(name=ROLE_SUPER_ADMIN))
     client.force_login(user)
     # What db-admin-terms.test.cjs reads in the page: two sections of the next term, one of
-    # them with a time and a student.
+    # them with a time and a student, and two electives for the men, one for the women.
     save_defaults(1448, 1, 1448, 1)
     of_next_term = {"academic_year": "1448", "term": "2"}
     timed, _untimed = (
@@ -52,6 +53,11 @@ def test_db_admin_panel_interactions(client: Client, tmp_path: Path, language: s
     StudentTermSection.objects.create(
         student_id=1, term_section=timed, source="scraper_timetable", **of_next_term
     )
+    for code, sides in (("CS411", "MF"), ("CS412", "M")):
+        elective = ElectiveCourse.objects.create(course_code=code, course_name=code, programme="CS")
+        map_elective(
+            sides=sides, programme="CS", placeholder_code="CS1", elective=elective, **of_next_term
+        )
     response = client.get("/db-admin/", HTTP_ACCEPT_LANGUAGE=language)
     assert response.status_code == 200
     html = response.content.decode("utf-8")

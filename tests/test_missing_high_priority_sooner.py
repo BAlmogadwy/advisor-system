@@ -10,7 +10,6 @@ from openpyxl import load_workbook
 from core.models import (
     Course,
     ElectiveCourse,
-    ElectiveTermMapping,
     Prerequisite,
     ProgrammeRequirement,
     Student,
@@ -25,6 +24,7 @@ from core.services.graduation_gain import GraduationGain, graduation_gains
 from core.services.high_priority_missing import run_missing_high_priority_report
 from core.services.rbac import ROLE_SUPER_ADMIN, ensure_role_groups
 from core.services.student_graduation import REGISTERED_TIMETABLE, build_graduation_report
+from tests.electives_support import map_elective
 from tests.section_terms import term_of
 
 pytestmark = pytest.mark.django_db
@@ -258,7 +258,9 @@ def test_a_section_of_another_course_with_the_same_code_is_not_offered(
     assert _codes(row["missing_other"]) == (["X2"] if offered else [])
 
 
-def _elective(slots: tuple[str, ...], term: int = 1, needs: str = "", code: str = "Q7") -> None:
+def _elective(
+    slots: tuple[str, ...], term: int = 1, needs: str = "", code: str = "Q7", sides: str = "MF"
+) -> None:
     """Q7, or the course named, approved for these electives of the plan."""
     ProgrammeRequirement.objects.filter(course_code__startswith="E").update(type="Program Elective")
     elective = ElectiveCourse.objects.create(
@@ -269,7 +271,8 @@ def _elective(slots: tuple[str, ...], term: int = 1, needs: str = "", code: str 
         prerequisites_csv=needs,
     )
     for slot in slots:
-        ElectiveTermMapping.objects.create(
+        map_elective(
+            sides=sides,
             academic_year="1448",
             term=term,
             programme="GAIN",
@@ -309,6 +312,24 @@ def test_an_elective_is_open_when_a_course_approved_for_it_is(
     assert kept == ([[{**row, "electives": ["Q7"]}]] if offered else [])
 
 
+def test_an_elective_is_open_through_the_list_of_the_students_own_side() -> None:
+    """Each side has a section of both courses. Only one of them stands for E2 there. Without a
+    side on file nothing is open."""
+    _plan({"R3": (3, 3, None), "E2": (2, 3, None)})
+    _elective(("E2",), code="Q7", sides="M")
+    _elective(("E2",), code="Q8", sides="F")
+    for number, side in enumerate(("M", "F", "")):
+        _student(("R3",), student_id=STUDENT + number)
+        Student.objects.filter(student_id=STUDENT + number).update(section=side)
+    for code in ("Q7", "Q8"):
+        for label in ("M1", "F1"):
+            _section(code, label=label)
+
+    found = {row["student_id"]: row["missing_other"] for row in _report(min_score=0.0)["items"]}
+    offered = {sid - STUDENT: [one["electives"] for one in rows] for sid, rows in found.items()}
+    assert offered == {0: [["Q7"]], 1: [["Q8"]]}
+
+
 def test_a_section_under_the_code_of_the_elective_does_not_open_it() -> None:
     """The registrar has sections called AI1. Only the mapping says what AI1 is this term."""
     _plan({"R3": (3, 3, None), "E2": (2, 3, None)})
@@ -333,7 +354,7 @@ def test_one_course_does_not_open_a_second_elective() -> None:
         programme="GAIN", course_code="Q8", course_name="Q8", credit_hours=3
     )
     for slot in ("E2", "E4"):
-        ElectiveTermMapping.objects.create(
+        map_elective(
             academic_year="1448", term=1, programme="GAIN", placeholder_code=slot, elective=other
         )
     _section("Q8")

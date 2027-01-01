@@ -264,7 +264,7 @@ def test_build_plan_term_buckets() -> None:
     _setup_bucket_fixture()
 
     running = {"EX101", "EX102", "EX201", "EX301"}
-    buckets, course_buckets = build_plan_term_buckets(running)
+    buckets, course_buckets = build_plan_term_buckets(running, sides="MF")
 
     # Bucket (AI, 1) → {EX101, EX102}
     assert buckets[("AI", 1)] == {"EX101", "EX102"}
@@ -306,7 +306,7 @@ def test_schedule_bucket_day_rule() -> None:
     enrolled = build_enrolled_sets(of=EXAM_TERM)
     _conflicts, adj = build_conflict_graph(enrolled)
     running = set(enrolled.keys())
-    ptb, cb = build_plan_term_buckets(running)
+    ptb, cb = build_plan_term_buckets(running, sides="MF")
 
     slots = [
         {"index": 0, "day": "Sun", "period": "08:00-10:00"},
@@ -378,7 +378,7 @@ def test_schedule_multi_bucket_course() -> None:
     enrolled = build_enrolled_sets(of=EXAM_TERM)
     _conflicts, adj = build_conflict_graph(enrolled)
     running = set(enrolled.keys())
-    ptb, cb = build_plan_term_buckets(running)
+    ptb, cb = build_plan_term_buckets(running, sides="MF")
 
     # EX101 is in (AI,1) with EX102, and in (DS,1) alone.
     # EX101 and EX102 must be on different days.

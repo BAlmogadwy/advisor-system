@@ -779,3 +779,53 @@
   also a name that is nobody's on the list; the server signs what it gives back, so nobody can write a
   name of their own. An older program reads the stored teachers as named by a person, so going back by
   code alone is safe.
+
+## ADR-035: Men and women have elective lists of their own
+- **Decision:** The courses that stand for the electives of a plan are named for each term, each
+  programme and each side. Men and women can have the same list, different ones, or one side can have
+  none yet. Every screen, report, export and student page goes by the list of the side it is about: a
+  student by their own, a timetable and an exam timetable by theirs, a report about both sides by each
+  student's. A timetable is generated for one side; "both" is gone there.
+- **Status:** Accepted
+- **Date:** 2027-01-01
+- **Rationale:** The owner's words: they "mostly tend to have different courses each term". With one
+  list for both, a course for the men was offered to the women too, was counted in their section plan,
+  and its sections were opened for them. Marking a course as "men only" inside one list was the other
+  choice. Every reader would then have to remember the mark, and one that forgets it still works on
+  every day on which both sides are the same.
+- **Consequences:** The lists are in a new table, `term_electives` (migration `0110`); `0111` gives each
+  side the list there was, for every term. One module touches the table
+  (`core/services/term_electives.py`), and who asks it names the side: `tests/test_term_electives_one_door.py`
+  fails for a reader that goes round it or takes a side for granted, and
+  `tests/test_electives_each_side_everywhere.py` reads every page as a man and as a woman with the same
+  record. A student whose side is not on file is offered no elective, as they are in no plan. A head of
+  the men may save the men's list only; the catalogue, whose courses are not of one side, takes both.
+  The window sends the version of the list it shows, and a save on top of somebody else's change is
+  refused. The lists are typed once, online, and `manage.py term_electives` takes them to the local copy.
+  The table of before stays for one release and is no longer written: an older program after a way
+  back shows the lists of the day of the release, and what is typed in it has to be typed again after
+  going forward.
+
+## ADR-036: Men and women have section limits of their own
+- **Decision:** The most students in a section is a number that a programme says of a course for one
+  side: AI can say 30 men and 25 women for CS211. A section plan, a timetable and a build of the new
+  scheduler go by the number of the side they are for. A course that stands for an elective can have
+  a limit of its own, and goes by the limit of its slot until it has one. Weekly meetings stay one
+  value for men and women.
+- **Status:** Accepted
+- **Date:** 2027-01-01
+- **Rationale:** The owner asked for it. The two sides have rooms, labs and teachers of their own, and
+  one number sizes the sections of one side by what fits the other. Two columns in the row of the
+  study plan were the other choice. But "replace" takes those rows away when a plan is read from a
+  file again, and the limits went with them; and a course that stands for an elective has no row in
+  the plan to carry a limit.
+- **Consequences:** The limits are in a new table, `section_limits` (migration `0112`); `0113` gives each
+  side the number there was. One module touches the table (`core/services/section_limits.py`), and who
+  asks it names the side: `tests/test_section_limits_one_door.py` fails for a reader that goes round it.
+  An old timetable made for men and women together takes the lower of the two numbers. A limit says
+  nothing while its programme does not teach the course, and holds again once it does. Reading in a
+  plan leaves the limits as they are, unless the file has a column `max_capacity`: that one sets them
+  for both sides. A head of the men may save the limits of the men only. A save that does not say whose
+  limit it is, as a page from before the release sends it, is refused. The column
+  `programme_requirements.max_capacity` stays for one release and is neither read nor written: an older
+  program after a way back has the limits of the day of the release.

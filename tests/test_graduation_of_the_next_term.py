@@ -15,7 +15,6 @@ from django.test import Client
 from core.models import (
     Course,
     ElectiveCourse,
-    ElectiveTermMapping,
     Prerequisite,
     ProgrammeRequirement,
     Student,
@@ -36,6 +35,7 @@ from core.services.student_graduation import (
     build_graduation_what_if,
 )
 from tests import test_elective_row_filling as plan
+from tests.electives_support import map_elective
 from tests.student_planner_support import student_client
 
 pytestmark = pytest.mark.django_db
@@ -206,7 +206,7 @@ def test_an_elective_taken_now_keeps_the_name_it_has_now() -> None:
         (NOW, ElectiveCourse.objects.get(course_code="ER463")),
         (NEXT, other),
     ):
-        ElectiveTermMapping.objects.create(
+        map_elective(
             academic_year=str(YEAR),
             term=term,
             programme=plan.PROG,

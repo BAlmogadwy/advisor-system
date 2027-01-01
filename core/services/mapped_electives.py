@@ -1,9 +1,10 @@
 """What an elective of the plan is this term: the courses mapped to it, for every screen.
 
 A plan names an elective by a code of its own, AI1 or DS2. Nobody can register in that. The
-department maps the courses it can be to it, term by term (``ElectiveTermMapping``), and those
-are what a person is shown (the owner, 2026-12-26). ``ElectiveSelection`` decides which mappings
-are valid; here they are read once for a plan and term and put beside the plan's own rows.
+department maps the courses it can be to it, term by term and apart for men and women
+(``term_electives``), and those are what a person is shown (the owner, 2026-12-26).
+``ElectiveSelection`` decides which mappings are valid; here they are read once for a plan, a
+term and a side and put beside the plan's own rows.
 
 An empty list says that nothing is mapped for the term, or nothing valid: the screen then says
 that the department has not named the course yet. Read-only.
@@ -26,12 +27,15 @@ from core.services.student_helpers import (
     normalize_code,
 )
 from core.services.student_plan import current_courses_will_be_done
+from core.services.student_sections import cohort_of_student_section
 
 
-def mapped_electives(program: str, year: object, term: object) -> dict[str, list[dict[str, Any]]]:
+def mapped_electives(
+    program: str, year: object, term: object, *, side: str
+) -> dict[str, list[dict[str, Any]]]:
     """Every elective of the plan -> the courses mapped to it in that term, in code order."""
     try:
-        selection = ElectiveSelection(program, str(year), str(term))
+        selection = ElectiveSelection(program, str(year), str(term), side=side)
     except ElectiveMappingError:
         return {}
     return {
@@ -50,6 +54,18 @@ def mapped_electives(program: str, year: object, term: object) -> dict[str, list
         ]
         for slot, rows in selection.requirements.items()
         if any(is_elective_slot(row["type"]) for row in rows)
+    }
+
+
+def courses_of_lists(
+    program: str, year: object, term: object, *, sides: Collection[str]
+) -> dict[str, dict[str, Any]]:
+    """Every course that is mapped to an elective of the plan on one of these sides, by its code."""
+    return {
+        option["course_code"]: option
+        for side in sides
+        for options in mapped_electives(program, year, term, side=side).values()
+        for option in options
     }
 
 
@@ -103,6 +119,7 @@ def electives_of_plan(
     year: object,
     term: object,
     *,
+    side: str,
     passed: set[str],
     studying: set[str],
     credits: tuple[int, int] = (0, 0),
@@ -110,6 +127,8 @@ def electives_of_plan(
     later: bool = False,
 ) -> dict[str, dict[str, Any]]:
     """Every elective of the plan that is not passed -> what it can still be, for one student.
+
+    ``side`` is the student's, and its list is the one that counts.
 
     ``electives``        the courses mapped to it that the student has neither passed nor is
                          taking; when one being taken counts for this elective, that one alone
@@ -128,7 +147,7 @@ def electives_of_plan(
             credits=credits,
             strict_passed_only=strict_passed_only,
         )
-        for slot, options in mapped_electives(program, year, term).items()
+        for slot, options in mapped_electives(program, year, term, side=side).items()
         if slot not in passed
     }
     taken = {
@@ -150,6 +169,7 @@ def electives_of_plan(
             program,
             year,
             term,
+            side=side,
             current={**taken, **{slot: 0 for slot in mapped if slot in studying}},
             plan_rows=plan_rows,
             passed=passed,
@@ -217,7 +237,7 @@ def name_electives(
     """
     found = (
         Student.objects.filter(student_id=student_id)
-        .values_list("program", "total_earned_credits", "current_registered_credits")
+        .values_list("program", "total_earned_credits", "current_registered_credits", "section")
         .first()
     )
     if not payload or not found:
@@ -235,6 +255,7 @@ def name_electives(
             terms[when] = electives_of_plan(
                 program,
                 *when,
+                side=cohort_of_student_section(found[3]),
                 passed=passed,
                 studying=studying,
                 credits=(int(found[1] or 0), int(found[2] or 0)),

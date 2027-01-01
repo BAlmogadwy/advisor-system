@@ -20,21 +20,22 @@ from django.utils import timezone
 
 from core.models import (
     ElectiveCourse,
-    ElectiveTermMapping,
     PlannerDraft,
     Prerequisite,
     ProgrammeRequirement,
     Student,
     StudentCourse,
     StudentTermSection,
+    TermElective,
     TermSection,
     TermSectionMeeting,
     TermSectionProgram,
 )
-from core.services import planner_drafts, student_plan_page
+from core.services import elective_rows_taken, planner_drafts, student_plan_page
 from core.services.academic_settings import save_defaults
 from core.services.student_plan import HeldCourse, StudentPlan, read_plan
 from tests import student_planner_support as sp
+from tests.electives_support import map_elective
 from tests.section_terms import offer_again
 
 pytestmark = pytest.mark.django_db
@@ -473,7 +474,7 @@ def _name_the_elective(code: str = "SPX41", *, prerequisites: str = "") -> Elect
         credit_hours=3,
         prerequisites_csv=prerequisites,
     )
-    ElectiveTermMapping.objects.create(
+    map_elective(
         programme=sp.PROGRAM,
         placeholder_code="SPE1",
         elective=elective,
@@ -1196,7 +1197,7 @@ def test_an_elective_withdrawn_after_it_was_added_says_so(world):
     _name_the_elective()
     page = open_page()
     page.save("SPX41", "SP211")
-    ElectiveTermMapping.objects.all().delete()
+    TermElective.objects.all().delete()
     body = page.read()
     assert body["draft"]["outdated"] is True
     plan = body["workspace"]["plan"]
@@ -1209,7 +1210,7 @@ def test_a_course_can_be_added_from_its_page_whatever_became_of_the_plan(world):
     _name_the_elective()
     page = open_page()
     page.save("SPX41", "SP212", pins={"SP212": world.id_of("SP212", "M1")}, drop=["SP203"])
-    ElectiveTermMapping.objects.all().delete()
+    TermElective.objects.all().delete()
     world.sections["SP212", "M1"].delete()
 
     response = page.client.post(reverse("student_course_to_planner", args=["SP211"]))
@@ -1388,6 +1389,21 @@ def test_an_elective_that_is_being_taken_is_not_offered_again(world):
     assert catalogue_of(open_page().read())["SPX41"]["recommended"]
 
 
+def test_the_page_asks_once_which_electives_are_being_taken(world, monkeypatch):
+    """Its list, the electives without a name, its rows and the forecast all need the answer."""
+    _hold_a_course_outside_the_plan()
+    page = open_page()
+    asked, read = [], elective_rows_taken._read
+    monkeypatch.setattr(
+        elective_rows_taken, "_read", lambda *said: asked.append(said) or read(*said)
+    )
+
+    assert "SPE1" not in catalogue_of(page.read())
+    assert len(asked) == 1
+    page.read()
+    assert len(asked) == 2, "the next page asks anew"
+
+
 # ── the reasons, one by one ──────────────────────────────────────
 
 
@@ -1408,6 +1424,7 @@ def _plan(**changes) -> StudentPlan:
     plan = StudentPlan(
         student_id=sp.SID,
         program=sp.PROGRAM,
+        side="M",
         rows=rows,
         held={"AA1": held},
         kept=("AA1",),

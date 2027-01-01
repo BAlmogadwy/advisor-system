@@ -1,12 +1,13 @@
 'use strict';
 /* The class times of a new draft (static/js/timetable-generate-times.js), in the Generate
    dialog of the real page: the list to choose from, the editor, saving under a name, the
-   tick that avoids late classes, and what Generate sends. The Arabic of every screen: timetable-classic-arabic; how it is
+   tick that avoids late classes, whom the draft is for, and what Generate sends. The Arabic of every screen: timetable-classic-arabic; how it is
    drawn: tests/test_timetable_generate_times_browser.py; the server's side:
    tests/test_timetable_saved_times.py. */
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { open } = require('./timetable-classic-harness.cjs');
+const split = require('./split-page-harness.cjs');
 const { refusal } = require('./split-page-server.cjs');
 
 const slots = (...times) => times.map(one => { const [start, end] = one.split('-'); return { label: one, start, end }; });
@@ -80,6 +81,35 @@ test('what will be generated is said beside the button, as it is chosen', async 
   await h.choose('saved-1');
   assert.equal(h.text('twGenSummary'), `${LRI}AI${PDI} · Female (F) · Ramadan`);
 });
+
+/* ── Whom a draft is for: the men or the women, never both ── */
+const PAGES = {
+  'the workspace': { open, button: '#twGenerate', scenario: h => h.w.TW.scenario, sides: h => [...h.d.querySelectorAll('input[name="twGenSection"]')],
+    side: h => h.$('input[name="twGenSection"]:checked').value, leave: h => h.leave() },
+  'the split view': { open: split.open, button: '#twsGenerate', scenario: h => h.S.scenarioMeta, sides: h => [...h.d.querySelectorAll('#twsGenSection option')],
+    side: h => h.$('#twsGenSection').value, leave: async h => { h.w.closeModal(); await h.rest(); } },
+};
+for (const [name, at] of Object.entries(PAGES)) {
+  test(`${name}: a draft is for the men or for the women, as the open timetable is`, async t => {
+    const h = await at.open('en');
+    t.after(() => h.w.close());
+    const asked = async gender => {
+      at.scenario(h).gender = gender;
+      await h.click(at.button);
+      const seen = [at.sides(h).map(one => one.value), at.side(h)];
+      await at.leave(h);
+      return seen;
+    };
+    assert.deepEqual(await asked('F'), [['M', 'F'], 'F']);
+    assert.deepEqual(await asked('M'), [['M', 'F'], 'M']);
+    assert.deepEqual(await asked(''), [['M', 'F'], 'M'], 'an old one of both');
+    // Somebody who makes timetables for the women only.
+    h.d.body.append(Object.assign(h.d.createElement('script'), { id: 'timetableAccess', type: 'application/json',
+      textContent: JSON.stringify({ roles_decide: true, can_make_timetables: true, programmes: ['AI'], sides: ['F'] }) }));
+    h.w.TimetableAccess.applyTo({ sideRadios: 'twGenSection' });
+    assert.deepEqual(await asked('M'), [['F'], 'F']);
+  });
+}
 
 /* ── Avoid late classes: a wish of the draft, beside its times ── */
 const late = h => h.$('#twGenAvoidLate');
@@ -194,7 +224,6 @@ test('the new engine takes the default times only, says so, and gives the choice
   assert.deepEqual([h.$('#twGenTimesNew').disabled, h.shown('twGenTimesEdit')], [true, false]);
   assert.equal(h.text('twGenSlotsEngineNote'), h.$('#twGenSlotsEngineNote').dataset.message);
   assert.equal(h.text('twGenTimesStatus'), h.text('twGenSlotsEngineNote'), 'spoken too');
-  assert.equal(h.$('input[name="twGenSection"][value=""]').disabled, true);
   await h.leave();
   // The engine stays as it was left; the choice is still kept for the other one.
   await h.click('#twGenerate');
