@@ -23,6 +23,7 @@ OTHERS = (4990102, 4990103, 4990104)
 EVERYBODY = [STUDENT, *OTHERS]
 PLAN_FORM = "GET studentStudyPlanEnquiryEng.do preEx"
 TITLE = "Read students from the portal"
+ARABIC_NAME = "طالب مخترع"
 SCRIPT = Path(settings.BASE_DIR) / "static/js/page-portal-helper.js"
 
 
@@ -67,6 +68,7 @@ class PortalListBrowserTests(PortalHelperBrowser):
         over = self.portal.students[odd]["timetable"]
         self.portal.students[odd]["timetable"] = over.replace("1448", "1447")
         del self.portal.students[unknown]
+        Student.objects.filter(pk=unknown).update(name=ARABIC_NAME)
         page = self._open()
         begin = page.get_by_role("button", name="Read all students", exact=True)
         expect(begin).to_be_disabled()
@@ -82,12 +84,13 @@ class PortalListBrowserTests(PortalHelperBrowser):
         expect(refused).to_have_count(2)
         row = refused.filter(has_text=str(unknown))
         expect(row).to_have_text(
-            f"Name Before{unknown} · CS2The portal has no student with this number."
+            f"{ARABIC_NAME}{unknown} · CS2The portal has no student with this number."
         )
+        names = refused.locator("th bdi:first-child")
+        left = {names.nth(one).bounding_box()["x"] for one in range(2)}
+        self.assertEqual(len(left), 1, "an Arabic name begins where the others do")
         expect(refused.filter(has_text=str(odd))).to_contain_text("1447/1 is neither the running")
-        self.assertEqual(
-            self._names(), ["Name After", "Name Before", "Name Before", "Name 4990104"]
-        )
+        self.assertEqual(self._names(), ["Name After", "Name Before", ARABIC_NAME, "Name 4990104"])
         self._what_left_the_portal_is_only_the_student()
         # Once more from the first, now that the portal has the right week of the second one.
         self.portal.students[odd]["timetable"] = over
@@ -200,7 +203,7 @@ class PortalListBrowserTests(PortalHelperBrowser):
             self._ends(
                 page, "5 students failed one after the other. Wait a few minutes before you go on."
             )
-            expect(page.locator("#phCount")).to_have_text("0 of 7 students: 0 read, 5 failed.")
+            expect(page.locator("#phCount")).to_have_text("5 of 7 students: 0 read, 5 failed.")
             expect(page.locator("#phNotRead tbody tr")).to_have_count(5)
             self.assertEqual(self.portal.plans_of, [])
             # The two who were not asked yet are asked first now.
@@ -217,7 +220,9 @@ class PortalListBrowserTests(PortalHelperBrowser):
             self.portal.students[OTHERS[0]] = {"plan": "<p>Another page</p>", "timetable": ""}
             self._press(page, "Read all students")
             self._ends(page, "Everybody was asked. “Go on” asks again for those who failed.")
-            expect(page.locator("#phCount")).to_contain_text("3 of 4 students: 3 read")
+            expect(page.locator("#phCount")).to_have_text(
+                "4 of 4 students: 3 read (3 with something new), 1 failed."
+            )
             expect(page.locator("#phNotRead tbody tr")).to_contain_text(
                 "The portal showed a page that the helper does not know."
             )

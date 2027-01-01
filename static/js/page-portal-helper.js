@@ -188,16 +188,22 @@
     }, 1000);
   }
 
+  /* Arabic runs its own way in it, and what stands beside it stays where it is. */
+  const alone = words => {
+    const own = document.createElement('bdi');
+    own.textContent = words;
+    return own;
+  };
+
   const line = (table, ...cells) => {
     const row = table.tBodies[0].insertRow();
     cells.forEach(({ words, small }, index) => {
       const cell = document.createElement(index ? 'td' : 'th');
       if (!index) cell.scope = 'row';
-      cell.dir = 'auto';
-      cell.textContent = words;
+      cell.append(alone(words));
       if (small) {
         const more = document.createElement('small');
-        more.textContent = small;
+        more.append(alone(small));
         cell.append(more);
       }
       row.append(cell);
@@ -210,10 +216,7 @@
   function show(found, sent) {
     shown = sent;
     const { student, week, changes } = found;
-    /* An Arabic name would take the number to its other side. */
-    const name = document.createElement('bdi');
-    name.textContent = student.name;
-    q('phWho').replaceChildren(name, ` · ${student.id} · ${student.program}`);
+    q('phWho').replaceChildren(alone(student.name), ` · ${student.id} · ${student.program}`);
     q('phFound').textContent = found.complete
       ? `Read: ${found.courses} courses of the study plan, and ${week.length} ${week.length === 1 ? 'section' : 'sections'} in the timetable of ${found.term}.`
       : `Read: ${found.courses} courses of the study plan. The portal shows no timetable for this student.`;
@@ -296,21 +299,22 @@
       setTimeout(done, time);
     });
 
-  /* "ahead" are still to be asked. The minutes are known after some students only. */
-  function count(ahead, minutes) {
+  /* How many were asked, and what became of them. The minutes are known after some of them only. */
+  function count(minutes) {
     const { total, read, new: fresh, refused, failed } = list;
+    const done = read + refused + failed;
     q('phBar').hidden = !total;
     if (!total) return;
     q('phBar').max = total;
-    q('phBar').value = total - ahead;
+    q('phBar').value = done;
     const parts = [
       `${some(read)} read${fresh ? ` (${some(fresh)} with something new)` : ''}`,
       refused && `${some(refused)} refused`,
       failed && `${some(failed)} failed`,
     ];
     const time = minutes ? ` About ${minutes} ${minutes === 1 ? 'minute' : 'minutes'} left.` : '';
-    q('phCount').textContent = `${some(total - ahead)} of ${some(total)} students: ${parts.filter(Boolean).join(', ')}.${time}`;
-    if (going) document.title = `${Math.floor((100 * (total - ahead)) / total)}% · ${TITLE}`;
+    q('phCount').textContent = `${some(done)} of ${some(total)} students: ${parts.filter(Boolean).join(', ')}.${time}`;
+    if (going) document.title = `${Math.floor((100 * done) / total)}% · ${TITLE}`;
   }
 
   /* Asks the site how far it is, or (with a body) for a new list. What goes wrong is given back. */
@@ -318,7 +322,7 @@
     const found = await site(root.dataset.list, body);
     if (!found.ok) return found.error;
     list = found;
-    count(list.left.length);
+    count();
     q('phNotRead').hidden = !list.not_read.length;
     q('phNotRead').querySelector('tbody').replaceChildren();
     for (const { id, name, program, why } of list.not_read) {
@@ -338,9 +342,8 @@
       const found = await site(root.dataset.read, { ...sent, list: true });
       if (!found.ok) return found.error;
       Object.assign(list, found);
-      const done = index + 1;
-      const ahead = left.length - done;
-      count(ahead, done < 10 ? 0 : Math.ceil((((Date.now() - began) / done) * ahead) / 60000));
+      const each = (Date.now() - began) / (index + 1);
+      count(index < 9 ? 0 : Math.ceil((each * (left.length - index - 1)) / 60000));
       failed = found.state === 'failed' ? failed + 1 : 0;
       if (failed === IN_A_ROW) return `${IN_A_ROW} students failed one after the other. Wait a few minutes before you go on.`;
       if (failed) await pause(failed * 5000);
