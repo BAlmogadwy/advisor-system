@@ -15,7 +15,6 @@ import pytest
 from core.models import (
     Course,
     ElectiveCourse,
-    ElectiveTermMapping,
     Prerequisite,
     ProgrammeRequirement,
     Student,
@@ -32,6 +31,7 @@ from core.services.advisor_graduation_optimization import (
     build_optimized_current_offerings_report,
 )
 from core.services.student_helpers import normalize_code
+from tests.electives_support import map_elective
 from tests.section_terms import in_term, term_of
 
 pytestmark = pytest.mark.django_db
@@ -454,7 +454,7 @@ def test_exact_term_mapped_offered_elective_fulfils_its_plan_placeholder() -> No
         category="Program Elective",
         credit_hours=3,
     )
-    ElectiveTermMapping.objects.create(
+    map_elective(
         academic_year=str(YEAR),
         term=TERM,
         programme="ELECT",
@@ -510,7 +510,7 @@ def test_a_later_plan_that_maps_an_elective_of_the_first_asks_what_comes_before_
         credit_hours=3,
         prerequisites_csv="EL200",
     )
-    ElectiveTermMapping.objects.create(
+    map_elective(
         academic_year=str(YEAR),
         term=TERM,
         programme="ELECT2",
@@ -552,14 +552,14 @@ def test_wrong_term_and_credit_mismatched_elective_mappings_are_not_candidates()
         category="Program Elective",
         credit_hours=4,
     )
-    ElectiveTermMapping.objects.create(
+    map_elective(
         academic_year=str(YEAR),
         term=2,
         programme="EMAP",
         placeholder_code="EM1",
         elective=wrong_term,
     )
-    ElectiveTermMapping.objects.create(
+    map_elective(
         academic_year=str(YEAR),
         term=TERM,
         programme="EMAP",

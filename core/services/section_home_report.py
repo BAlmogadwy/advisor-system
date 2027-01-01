@@ -52,12 +52,14 @@ def short_name(programs: Iterable[str]) -> str:
     return "/".join(sorted({program.rstrip("0123456789") for program in programs}))
 
 
-def limits_apart(programs: Iterable[str], rule: Mapping[str, int]) -> dict[str, dict[str, int]]:
+def limits_apart(
+    programs: Iterable[str], rule: Mapping[str, int], *, side: str
+) -> dict[str, dict[str, int]]:
     """Students a section in each department that teaches a course, by the course's code:
     only the courses for which that differs. Empty when nobody counts them apart.
 
     ``rule`` is the size of a section by the rule, for a department that declares no limit.
-    The largest lab, which may lower a limit, is not asked: men and women have their own.
+    The largest lab, which may lower a limit, is not asked: a limit is what is typed.
     """
     homes = departments_apart(programs)
     programmes: dict[str, list[str]] = defaultdict(list)
@@ -68,7 +70,9 @@ def limits_apart(programs: Iterable[str], rule: Mapping[str, int]) -> dict[str, 
         taught = ProgrammeRequirement.objects.filter(program__in=own)
         codes = {normalize_code(c) for c in taught.values_list("course_code", flat=True)}
         codes &= rule.keys()
-        declared = lowest_declared_capacities(own, {code: {"course_code": code} for code in codes})
+        declared = lowest_declared_capacities(
+            own, {code: {"course_code": code} for code in codes}, sides=(side,)
+        )
         for code in codes:
             limits[code][short_name(own)] = declared.get(code, rule[code])
     return {code: its for code, its in limits.items() if len(set(its.values())) > 1}

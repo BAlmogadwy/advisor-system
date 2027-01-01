@@ -1,0 +1,13 @@
+{% load icons %}{% comment %}
+  One request beside the list: whose it is, what stands in the way, the letter, and what can be done
+  with it. Its own page has the rest: the facts and the history.
+{% endcomment %}
+<div class="beside-part" id="trainingBeside" data-beside-part>
+  <div class="side-sec">
+    <h2 class="beside-name"><bdi>{{ case.name }}</bdi></h2>
+    {% include "core/partials/training_whose.html" with link=True %}
+  </div>
+  {% include "core/partials/training_says.html" with level=3 %}
+  {% if case.picture_url %}{% include "core/partials/training_letter.html" %}{% endif %}
+  {% include "core/partials/training_do.html" with foot="beside-foot" %}
+</div>

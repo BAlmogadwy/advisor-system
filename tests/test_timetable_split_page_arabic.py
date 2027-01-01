@@ -32,6 +32,7 @@ PAGES = (
     "static/js/page-timetable-workspace-split.js",
     "static/js/timetable-own-time.js",
     "static/js/timetable-teacher-change.js",
+    "static/js/timetable-electives.js",
     "static/js/timetable-course-editor.js",
     "static/js/timetable-departments.js",
     "core/templates/core/timetable_workspace.html",
@@ -133,8 +134,7 @@ SPEAKERS = {
         " planner_job_result planner_job_cancel"
     ),
     "core/db_admin_views.py": _page(
-        functions="elective_catalogue_list_view elective_mapping_list_view"
-        " elective_mapping_set_view elective_placeholders_view"
+        functions="elective_mapping_list_view elective_mapping_set_view"
     ),
     "core/authz.py": PAGE,
     "core/middleware.py": PAGE,
@@ -164,6 +164,7 @@ required_meetings must be at least 1.
 meetings must be an array containing the complete English section pattern.
 placements must be an array of section history snapshots.
 mappings must be an explicit array
+section must be M or F
 each mapping needs placeholder_code and course_code strings
 Invalid JSON payload
 JSON body must be an object

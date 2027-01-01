@@ -26,12 +26,12 @@ from django.test.utils import CaptureQueriesContext
 from core.models import (
     Course,
     ElectiveCourse,
-    ElectiveTermMapping,
     Prerequisite,
     ProgrammeRequirement,
     Student,
     StudentCourse,
     StudentTermSection,
+    TermElective,
     TermSection,
     TermSectionMeeting,
 )
@@ -44,6 +44,7 @@ from core.services.student_sections import (
     programme_course_credits,
 )
 from core.services.timetable_snapshots import Snapshot
+from tests.electives_support import map_elective
 
 pytestmark = pytest.mark.django_db
 
@@ -338,7 +339,7 @@ def _resolved_slot(*, programme: str = PROG, mapped_under: str = PROG) -> Electi
     elective = ElectiveCourse.objects.create(
         programme=mapped_under, course_code="RC463", course_name="Data Mining", credit_hours=3
     )
-    ElectiveTermMapping.objects.create(
+    map_elective(
         academic_year=YEAR,
         term=int(TERM),
         programme=mapped_under,
@@ -415,10 +416,30 @@ def test_a_course_with_a_named_key_still_carries_its_slot() -> None:
 def test_a_mapping_stored_in_another_spelling_or_term_still_names_the_filler() -> None:
     """The studying mark carries no term; these text columns hold spelling variants."""
     elective = _resolved_slot()
-    ElectiveTermMapping.objects.all().delete()
-    ElectiveTermMapping.objects.create(
+    TermElective.objects.all().delete()
+    map_elective(
         academic_year="1447", term=2, programme="rcp", placeholder_code=" rc1", elective=elective
     )
+    _register(_section("RC463", "Data Mining"))
+
+    assert _load() == {"RC201": 3, "RC463": 3, "RC1": 0}
+
+
+def test_the_list_of_the_students_own_side_names_the_filler() -> None:
+    """The women's list says nothing about a slot of the men."""
+    _resolved_slot()
+    TermElective.objects.filter(side="M").delete()
+    _register(_section("RC463", "Data Mining"))
+
+    assert _load() == {"RC201": 3, "RC463": 3, "RC1": 3}
+
+
+@pytest.mark.parametrize("named_by", ["M", "F"])
+def test_a_student_without_a_side_on_file_is_not_charged_twice(named_by: str) -> None:
+    """Either list may have marked their slot: the course in their week carries its hours."""
+    _resolved_slot()
+    Student.objects.filter(student_id=SID).update(section="")
+    TermElective.objects.exclude(side=named_by).delete()
     _register(_section("RC463", "Data Mining"))
 
     assert _load() == {"RC201": 3, "RC463": 3, "RC1": 0}
@@ -430,8 +451,8 @@ def test_a_course_the_plan_lists_is_never_a_slots_filler() -> None:
     plan_course = ElectiveCourse.objects.create(
         programme=PROG, course_code="RC201", course_name="Data Structures", credit_hours=3
     )
-    ElectiveTermMapping.objects.all().delete()
-    ElectiveTermMapping.objects.create(
+    TermElective.objects.all().delete()
+    map_elective(
         academic_year=YEAR,
         term=int(TERM),
         programme=PROG,
@@ -446,7 +467,7 @@ def test_one_course_carries_one_slot() -> None:
     """Two studying slots name the same course: only one of them is that course."""
     elective = _resolved_slot()
     _plan("RC2", "Program Elective II", 3, term=5, kind="Program Elective")
-    ElectiveTermMapping.objects.create(
+    map_elective(
         academic_year=YEAR,
         term=int(TERM),
         programme=PROG,

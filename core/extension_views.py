@@ -1,12 +1,13 @@
 """Student services: which extensions a department has, on or off.
 
-The page has a card for each extension, with every department of a person's area: how it stands,
+The page has a table for each extension, with every department of a person's area: how it stands,
 what is still missing, and the switch. The switch asks once, and works only when nothing is
 missing.
 """
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from django.http import HttpRequest, HttpResponse
@@ -20,7 +21,7 @@ from core.models import Department
 from core.services.access import catalogue as can
 from core.services.access import guards
 from core.services.access.resolver import Access
-from core.services.extensions import switches
+from core.services.extensions import requests, switches
 from core.services.extensions.base import Extension, Refused
 from core.services.extensions.dates import told
 from core.services.extensions.people import (
@@ -37,7 +38,11 @@ WORDS = Deck(SHARED)
 
 
 def _service_row(
-    extension: Extension, department: Department, access: Access, language: str
+    extension: Extension,
+    department: Department,
+    access: Access,
+    language: str,
+    waiting: Mapping[int, int],
 ) -> dict[str, Any]:
     row = switches.row_of(extension.key, department)
     arabic = language == "ar"
@@ -65,6 +70,8 @@ def _service_row(
             {"text": one.words[arabic], "url": f"{settings_url}#{one.part}" if settings_url else ""}
             for one in left
         ],
+        "left": WORDS.text("things_left", language, count=len(left)),
+        "waiting": waiting.get(department.pk, 0),
         "settings_url": settings_url,
         "requests_url": reverse(extension.staff_page) if access.has(extension.view) else "",
         "example_url": reverse(extension.example_page, args=[code]),
@@ -75,6 +82,13 @@ def _service_row(
             programmes=bdi(programmes if arabic else programmes.replace("،", ",")),
         ),
     }
+
+
+def _service_rows(
+    extension: Extension, mine: list[Department], access: Access, language: str
+) -> list[dict[str, Any]]:
+    waiting = requests.waiting_in(access, extension) if access.has(extension.view) else {}
+    return [_service_row(extension, one, access, language, waiting) for one in mine]
 
 
 @never_cache
@@ -89,7 +103,7 @@ def services_view(request: HttpRequest) -> HttpResponse:
             "key": one.key,
             "name": one.name[language == "ar"],
             "about": one.about[language == "ar"],
-            "rows": [_service_row(one, department, access, language) for department in mine],
+            "rows": _service_rows(one, mine, access, language),
         }
         for one in EXTENSIONS.values()
         if mine

@@ -210,7 +210,7 @@ def _with_left_out(times: tuple[Time, ...], had: tuple[Time, ...]) -> tuple[Time
 
 def _programmes_of(header: PageHeader, codes: Iterable[str]) -> Mapping[str, list[tuple[str, str]]]:
     """Course code to (programme, the course's name there): the study plans, and the electives
-    of this term."""
+    of this term and side."""
     assert header.term is not None  # a page without its term is refused before
     wanted = set(codes)
     found: dict[str, list[tuple[str, str]]] = defaultdict(list)
@@ -219,7 +219,7 @@ def _programmes_of(header: PageHeader, codes: Iterable[str]) -> Mapping[str, lis
     ):
         if normalize_code(code) in wanted:
             found[normalize_code(code)].append((normalize_section_program(program), name or ""))
-    for code, plans in plans_of_electives(header.year, header.term).items():
+    for code, plans in plans_of_electives(header.year, header.term, side=header.side).items():
         found[code] += plans
     return found
 

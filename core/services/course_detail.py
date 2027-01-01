@@ -177,16 +177,17 @@ def _own_status(student_id: int, code: str) -> str:
 
 
 def _approved_elective(
-    student_id: int, program: str, code: str, academic_year: str, term: str
+    student_id: int, program: str, side: str, code: str, academic_year: str, term: str
 ) -> dict[str, Any] | None:
     """The course as an elective of this student's plan: where they stand in it, and the rows of
-    the plan it can be taken for this term. None when the department has not named it for one."""
+    the plan it can be taken for this term. None when the department has not named it for one,
+    or only for the other side."""
     from core.models import Student
     from core.services.mapped_electives import electives_for_student, mapped_electives
 
     options = {
         slot: option
-        for slot, named in mapped_electives(program, academic_year, term).items()
+        for slot, named in mapped_electives(program, academic_year, term, side=side).items()
         for option in named
         if option["course_code"] == code
     }
@@ -254,18 +255,19 @@ def build_course_detail(
     """
     from core.models import ProgrammeRequirement, Student
     from core.services.elective_readiness import READY, slot_status, student_message
+    from core.services.student_sections import cohort_of_student_section
     from core.services.student_unlock import build_unlock_report
 
     code = normalize_code(course_code)
     if not code:
         raise CourseDetailUnavailable(NO_CODE)
 
-    program = str(
-        Student.objects.filter(student_id=int(student_id)).values_list("program", flat=True).first()
-        or ""
-    ).strip()
+    student = Student.objects.filter(student_id=int(student_id)).values_list("program", "section")
+    of_program, of_section = student.first() or ("", "")
+    program = str(of_program or "").strip()
     if not program:
         raise CourseDetailUnavailable(NO_PROGRAMME)
+    side = cohort_of_student_section(of_section)
 
     # The term is resolved ONCE, here, and echoed in every response. Three code
     # paths in this project pick a term three different ways and agree today only
@@ -310,7 +312,7 @@ def build_course_detail(
         # course search, one step from answering about a programme this student is
         # not in.
         elective = (
-            _approved_elective(int(student_id), program, code, academic_year, term)
+            _approved_elective(int(student_id), program, side, code, academic_year, term)
             if named_electives
             else None
         )
@@ -369,7 +371,7 @@ def build_course_detail(
         # `slot_status` returns options ONLY when READY — a caller that received
         # them in any other state would be one `if` away from rendering the list
         # the gate exists to withhold.
-        status, options, _problems = slot_status(program, code, academic_year, term)
+        status, options, _problems = slot_status(program, code, academic_year, term, side=side)
         option_arabic_names = (
             arabic_term_section_course_names(
                 [code] + [normalize_code(option.get("course_code") or "") for option in options]

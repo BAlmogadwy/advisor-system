@@ -2,7 +2,8 @@
  * DB Admin's System Defaults panel (static/js/page-db-admin.js): what a change of the
  * planning or the running term does is said before it is made. Run through
  * tests/test_db_admin_frontend.py, whose page has two sections of 1448/2 on file: one
- * with a class time, in which one student is registered.
+ * with a class time, in which one student is registered; and two electives for the men,
+ * one for the women.
  */
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -68,14 +69,15 @@ test('the panel names the two terms and what is on file for each', async t => {
   assert.equal(JSON.parse($('dOut').textContent).message,
     say('Planning term: 1448/1, running term: 1448/1', 'فصل التخطيط: 1448/1، الفصل الجاري: 1448/1'));
   const rows = Array.from($('dHere').tBodies[0].rows).map(row => Array.from(row.cells).map(cell => cell.textContent));
-  assert.deepEqual(rows, [['1448/1', '0', '0', '0', '0'], ['1448/2', '2', '1', '1', '0']]);
+  const electives = (men, women) => say(`Men: ${men}, women: ${women}`, `الطلاب: ${men}، الطالبات: ${women}`);
+  assert.deepEqual(rows, [['1448/1', '0', '0', '0', electives(0, 0)], ['1448/2', '2', '1', '1', electives(2, 1)]]);
 });
 
 test('a change of the planning term is asked about with its numbers, then saved', async t => {
   const { save, sent } = await panel(t);
   assert.deepEqual(await save('1448/2', '1448/1'), [say(
-    'The planning term changes from 1448/1 to 1448/2. On file for it: sections with class times: 1, students registered: 1, electives approved: 0.',
-    'يتغير فصل التخطيط من 1448/1 إلى 1448/2. الموجود له: شعب لها مواعيد: 1، طلاب مسجلون: 1، مقررات اختيارية معتمدة: 0.',
+    'The planning term changes from 1448/1 to 1448/2. On file for it: sections with class times: 1, students registered: 1, electives approved for men: 2, for women: 1.',
+    'يتغير فصل التخطيط من 1448/1 إلى 1448/2. الموجود له: شعب لها مواعيد: 1، طلاب مسجلون: 1، مقررات اختيارية معتمدة للطلاب: 2، وللطالبات: 1.',
   )]);
   assert.deepEqual(sent, [terms('1448/2', '1448/1')]);
   /* From here the saved terms are the new ones. */

@@ -7,6 +7,23 @@ and how each change was checked. How a change gets online is in
 
 ## Waiting for the next release
 
+### Recommended courses
+
+- **An elective that is being taken is not asked for again** (#512). A student registers in CS486 to
+  meet CS2, "Program Elective II". The record calls CS2 "not taken" until the result is in, so the
+  list of recommended courses named it again, this term and the next, and a seat was planned for
+  it. Now it is left out, and its hours go to the next course in line. The same holds for free and
+  university electives. Everything that goes by that list follows: both planners, the number of
+  sections, Generate and the report on too few hours. In the data of 3 December this is 352 students
+  for 1448, term 2. The planners say beside the elective which course is being taken for it, in the
+  next term too. Once a failed result is read, the elective is asked for again.
+- **The "Action Plan" has the same rule** (#512). The page Student Recommender puts that plan
+  together by itself, so it went on naming such electives. It calls them "Studying" now, under the
+  name of the course: "CS486 (CS2)". The plan as a file says the same.
+- **Whoever takes an elective of their next level now stays a regular student** (#512). Nobody asks
+  them for it in the next timetable any more, and that must not count as a course they leave out:
+  the student groups and the order of seating go by the regular students.
+
 ### The timetable workspace
 
 - **A finished timetable keeps its teachers** (#510). Naming the teachers of the next term used to
@@ -17,6 +34,33 @@ and how each change was checked. How a change gets online is in
   published too. The list has this course's own teachers first and can be searched by any part of a
   name. It points out who has another class at that time or does not teach then; the choice is the
   person's. It shows when somebody else has changed the teacher meanwhile.
+
+### The electives of men and women
+
+- **Men and women have elective lists of their own** (#513). The courses of an elective (AI1, IS2 …)
+  were the same for both. Now each side has its own list for every term: in Section Planning, in
+  the timetables, in the exam timetables, in the reports, in what students are advised to take
+  and in their own planner. Each side starts with the list there was. Migrations `0110` and `0111`
+  add one table and fill it (ADR-035).
+- **One window "Elective courses"** (#513) on both timetable pages, with a switch for men and women.
+  Two people who change the same list no longer overwrite each other: the second one is told.
+- **A head of the men or of the women may now save the electives of their side** (#513). Before, it
+  took a role for both.
+- **Generate makes a timetable for the men or for the women, no longer for both at once** (#513).
+- **`manage.py term_electives`** (#513) takes the lists that were typed online to the local copy.
+
+### The most students per section
+
+- **Men and women have section limits of their own** (#514). The most students in a section of a
+  course was one number for both. Now a programme says it for its men and for its women: in Section
+  Planning, where the limits of the chosen section are shown, and in DB Admin's "Programme
+  Capacities", where both stand side by side. Each side starts with the number there was. Migrations
+  `0112` and `0113` add one table and fill it (ADR-036).
+- **The courses chosen for an elective can have a limit too** (#514). Section Planning lists them
+  below their elective. Until such a course has a limit of its own, it goes by the one of the
+  elective, as before. An elective without a course says so.
+- **Reading in a study plan keeps the limits** (#514). "Replace" used to take them away without a
+  word. A file with a column `max_capacity` sets them, for men and women alike.
 
 ### After a way back to an older release
 

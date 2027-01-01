@@ -18,7 +18,7 @@
   "Mine", and the two filters that are set less often. On a computer a case opens beside the list,
   from its own page, and can be answered there.
 {% endcomment %}
-<div class="tab-line fbk-line ai-line">
+<div class="tab-line ai-line">
   <div class="ux-overflow"><nav class="ux-tabs" aria-label="{% if LANGUAGE_CODE == 'ar' %}الحالة{% else %}Status{% endif %}">
     {% for tab in tabs %}<a class="ux-tab" href="?{{ tab.query }}"{% if tab.current %} aria-current="page"{% endif %}>{{ tab.label }}<span class="ux-tab-count"><bdi dir="ltr">{{ tab.count }}</bdi></span></a>{% endfor %}
     <a class="ux-tab" href="?{{ all_cases.query }}"{% if all_cases.current %} aria-current="page"{% endif %}>{% if LANGUAGE_CODE == 'ar' %}الكل{% else %}All{% endif %}<span class="ux-tab-count"><bdi dir="ltr">{{ all_cases.count }}</bdi></span></a>
@@ -51,7 +51,7 @@
     {% if cases %}
     <div class="table-wrap bleed">
       {# The roles are written out: as blocks the table is displayed otherwise, and a browser then drops them. #}
-      <table class="table ai-list" id="aiList" role="table" aria-label="{% if LANGUAGE_CODE == 'ar' %}الحالات المحالة{% else %}Escalated cases{% endif %}" data-beside="advisor-cases">
+      <table class="table case-list ai-list" id="aiList" role="table" aria-label="{% if LANGUAGE_CODE == 'ar' %}الحالات المحالة{% else %}Escalated cases{% endif %}" data-beside="advisor-cases">
         <thead role="rowgroup">
           <tr role="row">
             <th role="columnheader" scope="col">{% if LANGUAGE_CODE == 'ar' %}الرقم المرجعي{% else %}Reference{% endif %}</th>
@@ -63,7 +63,7 @@
         <tbody role="rowgroup">
           {% for row in cases %}
           <tr role="row" data-ref="{{ row.case.reference }}">
-            <th role="rowheader" scope="row" class="ai-ref"><a href="{% url 'advisor_inbox_case' reference=row.case.reference %}"><bdi dir="ltr">{{ row.case.reference }}</bdi></a><small><time datetime="{{ row.sent.at|date:'c' }}" title="{{ row.sent.day }}">{{ row.sent.ago|default:row.sent.day|capfirst }}</time></small></th>
+            <th role="rowheader" scope="row" class="case-ref ai-ref"><a href="{% url 'advisor_inbox_case' reference=row.case.reference %}"><bdi dir="ltr">{{ row.case.reference }}</bdi></a><small><time datetime="{{ row.sent.at|date:'c' }}" title="{{ row.sent.day }}">{{ row.sent.ago|default:row.sent.day|capfirst }}</time></small></th>
             <td role="cell" class="ai-asked"><p><bdi>{{ row.question|default:"–" }}</bdi></p><small>{% if row.student.name %}<bdi>{{ row.student.name|person_name }}</bdi>{% endif %}<bdi dir="ltr">{{ row.case.student_id }}</bdi>{% if row.student.program %}<bdi dir="ltr">{{ row.student.program }}</bdi>{% endif %}</small></td>
             <td role="cell" class="ai-state"><span class="pill-status" data-status="{{ row.case.status }}">{{ row.status_label }}</span><small>{{ row.reason_label }}</small></td>
             <td role="cell" class="ai-with"{% if not row.with.name %} data-none{% endif %}><span>{% if LANGUAGE_CODE == 'ar' %}مسندة إلى{% else %}With{% endif %}: </span>{% if row.with.me %}{% if LANGUAGE_CODE == 'ar' %}أنت{% else %}You{% endif %}{% elif row.with.name %}<bdi>{{ row.with.name|person_name }}</bdi>{% else %}–{% endif %}</td>

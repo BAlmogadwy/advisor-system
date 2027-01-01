@@ -1,7 +1,8 @@
 /* The pages of the student services work without this file. It adds:
    - the picture of the letter that follows the form while it is filled in, and the settings,
-   - "choose all" and how many are chosen in the department's list,
-   - a form that is sent once however often its button is pressed. */
+   - a form that is sent once however often its button is pressed,
+   - a form that floats open (`details.ext-ask`) takes the keyboard, and Escape puts it away,
+   - in the panel beside the list, the list as it is narrowed, so that an answer leads back to it. */
 (() => {
   'use strict';
 
@@ -103,31 +104,42 @@
     });
   }
 
-  function pickAll(form) {
-    const all = form.querySelector('[data-ext-all]');
-    const ones = [...form.querySelectorAll('input[name="pick"]')];
-    const count = form.querySelector('[data-ext-count]');
-    const go = form.querySelector('[data-ext-go]');
-    const none = count.textContent;
-    function tell() {
-      const chosen = ones.filter((one) => one.checked).length;
-      all.checked = chosen > 0 && chosen === ones.length;
-      all.indeterminate = chosen > 0 && chosen < ones.length;
-      count.textContent = chosen ? `${chosen} / ${ones.length}` : none;
-      go.disabled = chosen === 0;
-    }
-    all.closest('[hidden]')?.removeAttribute('hidden');
-    all.addEventListener('change', () => { ones.forEach((one) => { one.checked = all.checked; }); tell(); });
-    form.addEventListener('change', tell);
-    // The browser's own button brings the page back with its ticks.
-    window.addEventListener('pageshow', tell);
-    tell();
+  /* A form that floats over the page: opened by a press, the next thing is its first field. */
+  function asks(box) {
+    const opener = box.querySelector('summary');
+    opener.addEventListener('click', () => {
+      if (box.open) return;
+      box.addEventListener('toggle', () => {
+        const field = box.querySelector('input:not([type="hidden"]), select, textarea') || box.querySelector('button');
+        // At the foot it is in sight already.
+        if (box.open && field) field.focus({ preventScroll: Boolean(box.closest('.ext-do')) });
+      }, { once: true });
+    });
+    box.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape' || !box.open) return;
+      event.preventDefault();
+      box.open = false;
+      opener.focus();
+    });
+  }
+
+  function wire(part) {
+    part.querySelectorAll('form[method="post"]').forEach(sendOnce);
+    part.querySelectorAll('details.ext-ask').forEach(asks);
   }
 
   document.querySelectorAll('[data-ext-preview]').forEach(followForms);
-  document.querySelectorAll('.ext form[method="post"]').forEach(sendOnce);
-  document.querySelectorAll('[data-ext-picks]').forEach(pickAll);
+  wire(document.querySelector('main') || document);
+  // A request beside the list: its part is kept while the reader looks at others.
+  const wired = new WeakSet();
+  document.getElementById('trainingSide')?.addEventListener('beside:open', ({ detail: { part } }) => {
+    if (!wired.has(part)) wire(part);
+    wired.add(part);
+    for (const form of part.querySelectorAll('form')) {
+      if (!form.elements.list) form.append(Object.assign(document.createElement('input'), { type: 'hidden', name: 'list' }));
+      form.elements.list.value = window.location.search;
+    }
+  });
   // What was done, or what went wrong, is read out and is in sight.
-  const told = document.querySelector('.ext-problem[tabindex], .ext-notice[tabindex]');
-  if (told) told.focus();
+  document.querySelector('.page-note[tabindex="-1"]')?.focus();
 })();

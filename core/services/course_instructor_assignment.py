@@ -22,8 +22,8 @@ def base_cohort(program: str) -> str:
     """The base cohort a programme code belongs to.
 
     Secondary cohorts (``AI2``, ``CS2``, ``IS2`` …) are re-runs of the base
-    programme and share its ``ElectiveCourse`` catalogue and
-    ``ElectiveTermMapping`` rows — those live only under the base code. Strip a
+    programme and share its ``ElectiveCourse`` catalogue and the courses mapped
+    each term — those live only under the base code. Strip a
     trailing cohort digit so an elective lookup for ``AI2`` also finds ``AI``'s
     data (mirrors the planner, which resolves electives board-globally across all
     co-scheduled programmes). ``AI`` → ``AI``; ``COE2`` → ``COE``.
@@ -32,7 +32,7 @@ def base_cohort(program: str) -> str:
 
 
 def build_assignable_course_list(
-    program: str, year: str | int, term: str | int
+    program: str, year: str | int, term: str | int, *, side: str
 ) -> list[dict[str, object]]:
     """Ordered teachable-course list for a program, with elective placeholders
     resolved to the real courses that actually get scheduled.
@@ -40,17 +40,18 @@ def build_assignable_course_list(
     The degree plan (``ProgrammeRequirement``) stores each elective as a
     *placeholder* slot (AI1, IS1, GSE1 …) that the planner never schedules
     directly — at build time it replaces the placeholder with the real course(s)
-    mapped for the term (``ElectiveTermMapping``), and it is those real courses
+    mapped for the term (``term_electives``), and it is those real courses
     that carry meetings and therefore need an instructor. Listing placeholders
     here would let a registrar assign to a code that can never fan onto a
     section, so this mirrors the planner's resolution:
 
     * **program electives** → the department's ``ElectiveCourse`` catalogue,
-      unioned with its mappings across all terms (some programmes populate only
-      one of the two — IS has no catalogue, its real electives live under a blank
-      ``programme`` key reachable only via mappings; AI has 12 catalogue rows but
-      one mapping). Assignment is term-independent so every mapped course is
-      listed; ``offered_this_term`` flags just those mapped in the viewed term.
+      unioned with its mappings across all terms and both sides (some programmes
+      populate only one of the two — IS has no catalogue, its real electives live
+      under a blank ``programme`` key reachable only via mappings; AI has 12
+      catalogue rows but one mapping). Assignment is term-independent so every
+      mapped course is listed; ``offered_this_term`` flags just those mapped in
+      the viewed term for ``side``.
       The lookup spans the programme *and its base cohort* so secondary cohorts
       (AI2, CS2 …) that share the base's catalogue/mappings resolve too.
     * **free / university electives** → only their mappings, if any (these are
@@ -66,8 +67,9 @@ def build_assignable_course_list(
     (``CourseInstructor`` has no term); ``offered_this_term`` is display-only.
     Instructor overlay is the caller's job.
     """
-    from core.models import ElectiveCourse, ElectiveTermMapping, ProgrammeRequirement
+    from core.models import ElectiveCourse, ProgrammeRequirement
     from core.services.elective_resolver import _classify_placeholder
+    from core.services.term_electives import SIDES, offered, offered_in_any_term
 
     pr_rows = list(
         ProgrammeRequirement.objects.filter(program=program)
@@ -88,22 +90,23 @@ def build_assignable_course_list(
 
     # Real electives this program offers via mappings, grouped by placeholder.
     # Assignment is term-independent, so gather EVERY mapped course (across all
-    # terms) — that is the full set a registrar can assign — and use the viewed
-    # term only to flag which are "offered this term". IS/IS2 depend on this: their
+    # terms and both sides) — that is the full set a registrar can assign — and use
+    # the viewed term and side only to flag which are "offered this term". IS/IS2
+    # depend on this: their
     # real elective catalogue is stored under a blank ``programme`` key, reachable
     # only through their mappings, so a term-scoped lookup would drop them (and
     # mislabel valid IS assignments as orphans) in any unmapped term.
     mapped_by_placeholder: dict[str, list] = defaultdict(list)
-    for m in ElectiveTermMapping.objects.filter(programme__in=prog_variants).select_related(
-        "elective"
-    ):
-        mapped_by_placeholder[normalise_course_code(m.placeholder_code)].append(m.elective)
+    for one in SIDES:
+        mapped = offered_in_any_term(one).filter(programme__in=prog_variants).order_by("pk")
+        for m in mapped.select_related("elective"):
+            mapped_by_placeholder[normalise_course_code(m.placeholder_code)].append(m.elective)
 
     offered_codes = {
         normalise_course_code(code)
-        for code in ElectiveTermMapping.objects.filter(
-            programme__in=prog_variants, academic_year=str(year), term=int(term)
-        ).values_list("elective__course_code", flat=True)
+        for code in offered(year, term, side)
+        .filter(programme__in=prog_variants)
+        .values_list("elective__course_code", flat=True)
     }
 
     # Representative term for the (undifferentiated) program-elective block.

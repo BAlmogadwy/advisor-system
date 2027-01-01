@@ -113,7 +113,7 @@ test('type-ahead moves to the next item starting with the typed letter', () => {
   // Past Block slots, which does not start with the letter.
   h.key(items[1], 'e');
   assert.equal(items[2].id, 'twBlockMode');
-  assert.equal(h.doc.activeElement, items[3], 'Elective mapping…');
+  assert.equal(h.doc.activeElement, items[3], 'Elective courses…');
   h.dom.window.close();
 });
 

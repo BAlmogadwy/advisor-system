@@ -69,7 +69,7 @@ SCENARIO = 'SELECT "timetable_scenarios"."id"'
 BOARDS = 'SELECT "delivery_boards"."id"'
 PLACEMENTS = 'SELECT "section_placements"."id"'
 REQUIREMENTS = 'SELECT "programme_requirements"."id"'
-MAPPINGS = 'SELECT "elective_term_mappings"."id"'
+MAPPINGS = 'SELECT "term_electives"."programme"'
 #: The programme view's own reads (6b): the scenario row (the elective
 #: mappings need its year and term), its boards, its placements and its course
 #: keys (budgets, sections), then, per board programme, its plan rows and its

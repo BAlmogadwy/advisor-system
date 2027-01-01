@@ -70,6 +70,8 @@ class StudentPlan:
 
     student_id: int
     program: str
+    #: The student's side, whose electives are offered to them: "M", "F", or "" when none is known.
+    side: str
     #: Every held row, one per meeting, exactly as the solver and the page both see it.
     rows: tuple[dict[str, Any], ...]
     held: Mapping[str, HeldCourse]
@@ -395,10 +397,13 @@ def refusals(
     """Why the student cannot add those courses to a plan for that term, in the order of the
     codes. One that is not here can be added. Not to be asked about a course they hold."""
     from core.services.student_planner import permitted_course_codes
+    from core.services.student_sections import student_gender
 
     if not codes:
         return ()
-    offered = permitted_course_codes(program, academic_year=academic_year, term=term)
+    offered = permitted_course_codes(
+        program, side=student_gender(student_id), academic_year=academic_year, term=term
+    )
     passed = {normalize_code(code) for code in get_student_passed_and_studying(student_id)[0]}
     gaps = missing_prerequisites(student_id, program, codes, academic_year=academic_year, term=term)
     found: list[Refusal] = []
@@ -449,15 +454,15 @@ def read_plan(draft: Any, *, rows: list[dict[str, Any]] | None = None) -> Studen
     """
     from core.models import Student
     from core.services.planner_drafts import credit_ceiling
+    from core.services.student_sections import cohort_of_student_section
 
     year, term = str(draft.academic_year), str(draft.term)
     student_id = int(draft.student_id)
     if rows is None:
         rows = held_rows(student_id, year, term)
-    program = str(
-        Student.objects.filter(student_id=student_id).values_list("program", flat=True).first()
-        or ""
-    ).strip()
+    student = Student.objects.filter(student_id=student_id).values_list("program", "section")
+    of_program, of_section = student.first() or ("", "")
+    program = str(of_program or "").strip()
     held = held_courses(program, rows)
 
     stored_pins = {
@@ -489,6 +494,7 @@ def read_plan(draft: Any, *, rows: list[dict[str, Any]] | None = None) -> Studen
     return StudentPlan(
         student_id=student_id,
         program=program,
+        side=cohort_of_student_section(of_section),
         rows=tuple(rows),
         held=held,
         kept=kept,

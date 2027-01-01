@@ -30,7 +30,7 @@ from django.contrib.auth.models import Group
 from django.contrib.staticfiles.testing import StaticLiveServerTestCase
 from django.test import Client
 
-from core.services.rbac import ROLE_GENERAL_ADVISOR, ensure_role_groups
+from core.services.rbac import ROLE_GENERAL_ADVISOR, ROLE_SUPER_ADMIN, ensure_role_groups
 from tests.test_exam_rosters_browser import WIDE_FONT
 
 playwright_api = pytest.importorskip("playwright.sync_api")
@@ -186,6 +186,24 @@ MULTI = {
 
 CHOOSE = {"en": "Choose Male (M) or Female (F).", "ar": "اختر شطر الطلاب (M) أو الطالبات (F)."}
 
+# What a save would change: a long name, a programme that "All programmes" brought in,
+# a limit that is removed and one where there was none.
+CHANGES = [
+    {"course_code": code, "course_name": name, "program": "CYP2", "side": "F", **more}
+    for code, name, more in (
+        (
+            "STAT103",
+            "PRINCIPLES OF PROBABILITY AND STATISTICS",
+            {"old": 100, "new": None, "scope": "all_programmes"},
+        ),
+        (
+            "CYB492",
+            "COOPERATIVE TRAINING (CONTINUING WITH SUMMER)",
+            {"old": None, "new": 120, "scope": "programmes"},
+        ),
+    )
+]
+
 
 class SectionPlanningBrowserTests(StaticLiveServerTestCase):
     @classmethod
@@ -210,6 +228,8 @@ class SectionPlanningBrowserTests(StaticLiveServerTestCase):
         plan: dict | None = None,
         section: str | None = "F",
         forced_colors: str = "none",
+        path: str = "/section-planning/",
+        role: str = ROLE_GENERAL_ADVISOR,
     ):
         """The page, with ``section`` chosen as a user chooses it (None: nothing chosen).
 
@@ -218,7 +238,7 @@ class SectionPlanningBrowserTests(StaticLiveServerTestCase):
         user = get_user_model().objects.create_user(
             username=f"sp-{language}-{get_user_model().objects.count()}", password="unused"
         )
-        user.groups.add(Group.objects.get(name=ROLE_GENERAL_ADVISOR))
+        user.groups.add(Group.objects.get(name=role))
         client = Client()
         client.force_login(user)
         context = self.browser.new_context(
@@ -260,7 +280,7 @@ class SectionPlanningBrowserTests(StaticLiveServerTestCase):
             GENERATE,
             lambda route: route.fulfill(status=200, content_type="application/json", body=body),
         )
-        page.goto(f"{self.live_server_url}/section-planning/")
+        page.goto(f"{self.live_server_url}{path}")
         self.assertEqual(page.evaluate("document.documentElement.lang"), language)
         if section:
             page.locator(f"#spSection{section}").check()
@@ -1017,6 +1037,55 @@ class SectionPlanningBrowserTests(StaticLiveServerTestCase):
                outline: [s.outlineStyle, parseFloat(s.outlineWidth), s.outlineColor], shadow: s.boxShadow,
                page: rgba(getComputedStyle(document.body).backgroundColor) };
     }"""
+
+    # The cells of the open review that reach out of its window, or whose words reach out
+    # of the cell. 1px is rounding.
+    CUT = """() => {
+      const body = document.querySelector('.dlg-backdrop.open .dlg-body');
+      const box = body.getBoundingClientRect();
+      const cut = [...body.querySelectorAll('th, td')].filter(cell => {
+        const its = cell.getBoundingClientRect();
+        return its.left < box.left - 1 || its.right > box.right + 1 || cell.scrollWidth > cell.clientWidth + 1;
+      });
+      return { cells: body.querySelectorAll('td').length, cut: cut.map(cell => cell.textContent.trim()) };
+    }"""
+
+    def _assert_reviews_are_whole(self, language: str, wide_font: bool) -> None:
+        meetings = [{**change, "old": "", "new": "2x100"} for change in CHANGES]
+        for path, reviews in (
+            (
+                "/section-planning/",
+                {"limitTableHtml": CHANGES, "meetReviewHtml": {"changes": meetings}},
+            ),
+            ("/db-admin/", {"capReviewHtml": CHANGES}),
+        ):
+            page = self._page(
+                language, wide_font=wide_font, path=path, role=ROLE_SUPER_ADMIN, section=None
+            )
+            for review, rows in reviews.items():
+                page.evaluate(
+                    "([name, rows]) => { dlg.confirm({ title: name, body: `${window[name](rows)}`, kind: 'warning' }); }",
+                    [review, rows],
+                )
+                expect(page.locator(".dlg-backdrop.open .sp-limit-review")).to_be_visible()
+                for width in (390, 1440):
+                    page.set_viewport_size({"width": width, "height": 900})
+                    where = f"{language} {review} {width}px{' wide font' if wide_font else ''}"
+                    shown = page.evaluate(self.CUT)
+                    self.assertGreaterEqual(shown["cells"], 8, where)
+                    self.assertEqual(shown["cut"], [], where)
+                page.locator(".dlg-backdrop .btn-cancel").click()
+                expect(page.locator(".dlg-backdrop")).to_have_count(0)
+            page.context.close()
+
+    def test_a_review_shows_the_old_and_the_new_value_of_every_row(self) -> None:
+        """Before a save, here and on DB Admin: on a phone they were outside the window."""
+        for language in ("en", "ar"):
+            self._assert_reviews_are_whole(language, wide_font=False)
+
+    def test_a_review_shows_its_values_in_a_wide_font(self) -> None:
+        for language in ("en", "ar"):
+            self._assert_reviews_are_whole(language, wide_font=True)
 
     def _plan_rows(self) -> dict[tuple[str, str], str]:
         """Study-plan rows the panel reads for AI2 and DS2 (through the real endpoint)."""

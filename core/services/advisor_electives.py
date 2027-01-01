@@ -21,6 +21,7 @@ from core.services.academic_state import (
 from core.services.mapped_electives import electives_of_plan, name_electives
 from core.services.student_helpers import get_student_course_status_sets, normalize_code
 from core.services.student_plan import current_courses_will_be_done
+from core.services.student_sections import cohort_of_student_section
 
 NOTE = (
     "AI1, DS2 and the like are elective slots of the plan, not courses. `courses` are the ones "
@@ -61,7 +62,7 @@ def with_elective_courses(
     """
     student = (
         Student.objects.filter(student_id=student_id)
-        .values_list("program", "total_earned_credits", "current_registered_credits")
+        .values_list("program", "total_earned_credits", "current_registered_credits", "section")
         .first()
     )
     if student is None:
@@ -76,6 +77,7 @@ def with_elective_courses(
         return electives_of_plan(
             str(student[0] or ""),
             *when,
+            side=cohort_of_student_section(student[3]),
             credits=(int(student[1] or 0), int(student[2] or 0)),
             strict_passed_only=strict_passed_only,
             **{"passed": passed, "studying": studying, **taken},

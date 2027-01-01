@@ -112,7 +112,8 @@ function saveServer({ preview, commit } = {}) {
   };
 }
 
-async function page(t, { program = 'AI2,DS2', open = true, section = 'M', listing = prog => listed(prog), save = saveServer(), confirm = async () => true, generate = () => answer({ ok: false, code: 'generate_failed' }, 500), realDialogs = false } = {}) {
+/* `program`: what the user types (null: nothing). `own`: the person's own programmes by section. */
+async function page(t, { program = 'AI2,DS2', own = null, open = true, section = 'M', listing = prog => listed(prog), save = saveServer(), confirm = async () => true, generate = () => answer({ ok: false, code: 'generate_failed' }, 500), realDialogs = false } = {}) {
   const errors = [];
   const virtualConsole = new VirtualConsole();
   virtualConsole.on('jsdomError', error => errors.push(error));
@@ -136,6 +137,7 @@ async function page(t, { program = 'AI2,DS2', open = true, section = 'M', listin
     errors.push(error);
     throw error;
   };
+  if (own) window.document.getElementById('spAccess').textContent = JSON.stringify({ programmes: own });
   const context = dom.getInternalVMContext();
   vm.runInContext(SHARED, context, { filename: 'shared-utils.js' });
   vm.runInContext(UX, context, { filename: 'shared-ux.js' });
@@ -147,8 +149,7 @@ async function page(t, { program = 'AI2,DS2', open = true, section = 'M', listin
   const $ = id => window.document.getElementById(id);
   const emit = (element, type) => element.dispatchEvent(new window.Event(type, { bubbles: true }));
   if (section) $(`spSection${section}`).click();
-  $('spProgram').value = program;
-  emit($('spProgram'), 'change');
+  if (program !== null) { $('spProgram').value = program; emit($('spProgram'), 'change'); }
   if (open) $('spToggleMeet').click();
   await settle();
   const row = key => window.document.querySelector(`#spMeetBody tr[data-key="${key}"]`);
@@ -319,7 +320,7 @@ test('a row set for only some programmes on screen says so, and any value is sen
   const doc = shown(ui.dialogs[0].body);
   assert.deepEqual([...doc.querySelectorAll('.sp-meet-review tbody tr')].map(tr => [
     tr.querySelector('bdi.cr-id').textContent, ...[...tr.querySelectorAll('td')].slice(1).map(flat)]), [
-    ['STAT103', 'DS2', WORDS[''], WORDS['2x100'], say('Programmes on screen', 'البرامج المعروضة')],
+    ['STAT103', 'DS2', WORDS[''], WORDS['2x100']],
   ]);
   assert.match(flat(doc.body), AR ? /1 صف مطابق أصلاً/ : /1 row already matches and will not change\./);
 });
@@ -465,6 +466,16 @@ test('a programme change drops the drafts, says so, and never brings them back',
   assert.equal(ui.leave(), false);
 });
 
+test('another section asks again only where the own programmes are others there', async t => {
+  for (const [women, asked] of [[['CS2'], ['AI2', 'CS2']], [['AI2'], ['AI2']]]) {
+    const ui = await page(t, { own: { M: ['AI2'], F: women }, program: null });
+    ui.$('spSectionF').click();
+    await settle();
+    assert.deepEqual(
+      ui.lists().map(r => new URL(r.url, 'http://planning.test').searchParams.get('program')), asked);
+  }
+});
+
 test('the same programmes typed another way keep the drafts', async t => {
   const ui = await page(t);
   await ui.choose(STAT, 'standard');
@@ -530,10 +541,16 @@ test('a list that fails before any row is shown says so in the table too', async
   assert.equal(ui.text('spMeetBody'), say('Unknown programme: XYZ', 'برنامج غير معروف: XYZ'));
 });
 
-for (const status of [401, 403]) {
-  test(`a list refused with ${status} says the user is not allowed, not to try again`, async t => {
-    const ui = await page(t, { listing: () => answer({ error: 'Insufficient role' }, status) });
-    const words = say('You are not allowed to see or save weekly meetings.', 'لا تملك صلاحية عرض اللقاءات الأسبوعية أو حفظها.');
+/* What a person's roles cover the server says itself, in the page's language. */
+const OUTSIDE = { ok: false, code: 'OUTSIDE_AREA', error: say('Your role is for the men of AI.', 'دورك لطلاب AI فقط.') };
+
+for (const [status, data, words] of [
+  [401, { error: 'Insufficient role' }, say('You are not allowed to see or save weekly meetings.', 'لا تملك صلاحية عرض اللقاءات الأسبوعية أو حفظها.')],
+  [403, { error: 'Insufficient role' }, say('You are not allowed to see or save weekly meetings.', 'لا تملك صلاحية عرض اللقاءات الأسبوعية أو حفظها.')],
+  [403, OUTSIDE, OUTSIDE.error],
+]) {
+  test(`a list refused with ${data.code || status} says the user is not allowed, not to try again`, async t => {
+    const ui = await page(t, { listing: () => answer(data, status) });
     assert.equal(ui.text('spMeetBody'), words);
     assert.equal(ui.text('spStatus'), words);
     assert.equal(ui.saveOff(), true);
@@ -597,9 +614,9 @@ test('Save previews, confirms course · programme · now → new · scope, then 
   const rows = [...doc.querySelectorAll('.sp-meet-review tbody tr')].map(tr => [
     tr.querySelector('bdi.cr-id').textContent, ...[...tr.querySelectorAll('td')].slice(1).map(flat)]);
   assert.deepEqual(rows, [
-    ['STAT103', 'AI2', WORDS['2x100'], WORDS.standard, say('Programmes on screen', 'البرامج المعروضة')],
-    ['COE226', 'AI2', WORDS.standard, WORDS['2x100'], say('All programmes', 'كل البرامج')],
-    ['COE226', 'AI', WORDS.standard, WORDS['2x100'], say('All programmes', 'كل البرامج')],
+    ['STAT103', 'AI2', WORDS['2x100'], WORDS.standard],
+    ['COE226', say('AI2 All programmes', 'AI2 كل البرامج'), WORDS.standard, WORDS['2x100']],
+    ['COE226', say('AI All programmes', 'AI كل البرامج'), WORDS.standard, WORDS['2x100']],
   ]);
   assert.match(flat(doc.body), AR ? /1 صف مطابق أصلاً/ : /1 row already matches and will not change\./);
   assert.match(flat(doc.body), AR ? /للطلاب والطالبات/ : /Male and Female alike; saved scenarios keep their own\./);
@@ -714,6 +731,7 @@ for (const [where, status, data, words, reload] of [
   ['preview', 400, { ok: false, code: 'course_not_in_programmes', course_key: STAT, course_code: 'STAT103', error: 'x' }, ['STAT103 is not taught by the programmes on screen.', `${isle('STAT103')} لا يُدرَّس في البرامج المعروضة.`], false],
   ['preview', 400, { ok: false, code: 'invalid_pattern', course_key: STAT, error: 'x' }, ['The weekly meetings chosen for STAT103 are not a valid choice.', `اختيار اللقاءات الأسبوعية لـ ${isle('STAT103')} غير صالح.`], false],
   ['preview', 403, { error: 'Insufficient role' }, ['You are not allowed to save weekly meetings.', 'لا تملك صلاحية حفظ اللقاءات الأسبوعية.'], false],
+  ['preview', 403, OUTSIDE, [OUTSIDE.error, OUTSIDE.error], false],
   ['preview', 429, { error: 'Rate limit exceeded.' }, ['Too many requests. Wait a moment and try again.', 'طلبات كثيرة. انتظر قليلاً ثم حاول.'], false],
 ]) {
   test(`a ${where} refused with ${data.code || status} is said in the page's words and keeps the typed draft`, async t => {

@@ -7,7 +7,7 @@ handful of queries, then processes every student entirely in-memory.
 
 Performance
 -----------
-* **Query count**: ~5 total per programme (regardless of student count),
+* **Query count**: a fixed number per programme (regardless of student count),
   compared to O(N * M) in the per-student recommender.
 * Used by the timetable generation pipeline, aggregate demand reports,
   conflict matrix, and debug panels.
@@ -18,7 +18,8 @@ Algorithm (per student)
    of student ID) and the current academic year / semester.
 2. Determine term *parity* (odd/even) for the *next* term to filter courses
    offered only in odd or even semesters.
-3. Exclude courses already passed or currently being studied.
+3. Exclude courses already passed or currently being studied, and the elective
+   rows of the plan that a course of the running term is taken for.
 4. Verify all prerequisites are satisfied (passed or currently studying).
 5. Rank remaining candidates by: unlock count (courses this course is a
    prerequisite for), past-due priority, term order, and GS-prefix
@@ -35,6 +36,7 @@ from typing import TypedDict
 
 from core.models import Prerequisite, ProgrammeRequirement, Student, StudentCourse
 from core.services.credit_policy import RECOMMENDED_MAX_CREDITS
+from core.services.elective_rows_taken import elective_rows_taken_now
 from core.services.eligibility import effective_credits, prereq_satisfied
 from core.services.recommender import count_unlocks, recommended_credit_limit
 from core.services.student_helpers import normalize_code
@@ -101,8 +103,8 @@ def batch_recommend(
     """Recommend next-semester courses for all students in a programme.
 
     Loads programme requirements, prerequisites, and student academic records
-    in bulk (~5 queries total), then runs the recommendation algorithm
-    entirely in-memory for each student.
+    in bulk, then runs the recommendation algorithm entirely in-memory for each
+    student.
 
     Parameters
     ----------
@@ -142,6 +144,9 @@ def batch_recommend(
     * Courses already passed or being studied are excluded (in either mode —
       strict narrows what *satisfies a prerequisite*, not what a student is
       allowed to sit again).
+    * So is an elective row of the plan that a course of the running term is
+      taken for (``core.services.elective_rows_taken``): CS486 is in no plan,
+      and the record calls its row CS2 "not taken" until the result is posted.
     * All prerequisites must be satisfied (passed or studying; passed only
       when ``strict_passed_only``).
     * Only courses whose term parity matches the *next* term are eligible.
@@ -216,6 +221,15 @@ def batch_recommend(
         for sid, earned, current in credit_rows:
             student_credits[sid] = (earned or 0, current or 0)
 
+    # ── The elective rows this term's courses are taken for ──────────
+    taken_rows = elective_rows_taken_now(
+        program,
+        {
+            sid: (student_passed.get(sid, set()), student_studying.get(sid, set()))
+            for sid in student_ids
+        },
+    )
+
     # ── Pre-compute unlock counts (in-memory) ────────────────────────
     # "Unlock count" = how many other courses list this course as a
     # prerequisite.  Higher unlock count means the course is more
@@ -228,6 +242,7 @@ def batch_recommend(
     for sid in student_ids:
         passed = student_passed.get(sid, set())
         studying = student_studying.get(sid, set())
+        taken = taken_rows.get(sid, {})
         left_out = leave_out.get(sid, ()) if leave_out else ()
         last = put_last.get(sid, ()) if put_last else ()
 
@@ -263,7 +278,7 @@ def batch_recommend(
         candidates: list[dict] = []
         for c in dept_courses:
             code = c["code"]
-            if code in passed or code in studying:
+            if code in passed or code in studying or code in taken:
                 continue  # already completed or in-progress
             if code in left_out:
                 continue  # an elective slot nothing can fill for this student
@@ -351,7 +366,7 @@ def batch_recommend_multi_program(
 
     Query Complexity
     ----------------
-    1 query to group students by programme, then ~5 queries per distinct
+    1 query to group students by programme, then a fixed number per distinct
     programme.  Still O(P) not O(N) where P = number of programmes.
     """
     if not student_ids:

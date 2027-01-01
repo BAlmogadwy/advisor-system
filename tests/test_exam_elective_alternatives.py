@@ -20,7 +20,7 @@ from __future__ import annotations
 import pytest
 
 from core.exam_views import _loaded_solver_inputs
-from core.models import Course, ElectiveCourse, ElectiveTermMapping, ProgrammeRequirement, Student
+from core.models import Course, ElectiveCourse, ProgrammeRequirement, Student
 from core.services import exam_optimise
 from core.services.exam_add_courses import explain_unplaced
 from core.services.exam_evaluation import evaluate_exam_schedule
@@ -49,6 +49,7 @@ from core.services.exam_timetable import (
     is_heavy_credit_day,
 )
 from core.services.linked_exams import LinkedExams
+from tests.electives_support import map_elective
 from tests.exam_source_factory import EXAM_TERM, scraped_exam_registration
 
 AI1 = ("slot", "AI1")
@@ -120,7 +121,7 @@ def _map(slot: str, code: str) -> None:
     elective, _ = ElectiveCourse.objects.get_or_create(
         programme="AI", course_code=code, defaults={"course_name": code}
     )
-    ElectiveTermMapping.objects.create(
+    map_elective(
         academic_year="1448", term=1, programme="AI", placeholder_code=slot, elective=elective
     )
 
@@ -162,7 +163,7 @@ def two_on_ai1():
 def test_two_courses_on_one_slot_are_alternatives_in_that_slots_term(two_on_ai1):
     enrolled, meta = two_on_ai1
 
-    buckets, _ = build_plan_term_buckets(set(enrolled), meta)
+    buckets, _ = build_plan_term_buckets(set(enrolled), meta, sides="MF")
 
     term_9 = buckets[("AI", 9)]
     assert term_9 == {"AI433", "AI463", "AI481"}
@@ -183,7 +184,7 @@ def test_a_course_on_two_slots_of_one_term_is_a_mate_of_every_course_there():
     _map("AI3", "AI481")
     enrolled, meta = build_enrolled_sets_with_meta(of=EXAM_TERM)
 
-    term_10 = build_plan_term_buckets(set(enrolled), meta)[0][("AI", 10)]
+    term_10 = build_plan_term_buckets(set(enrolled), meta, sides="MF")[0][("AI", 10)]
 
     assert mates_of(term_10, "AI441") == {"AI481"}
     assert mates_of(term_10, "AI481") == {"AI441", "AI463"}

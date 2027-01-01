@@ -167,20 +167,20 @@ the real endpoints and a real download are covered by
 
 `db-admin-capacities.test.cjs`, run through `tests/test_db_admin_frontend.py`,
 covers DB Admin's Programme Capacities panel in English and Arabic: rows by
-code and name, an edit as a draft (Modified, counted on Save, nothing sent),
-an emptied saved limit as a removal, invalid values that block Save, Save
-sending only the edited rows for the programme that was loaded (another
-programme typed in the box blocks Save until it is loaded), the review's
-course · name · old → new rows starting on Keep editing, the commit with the
-preview's token and the reload after it, stale reviews reloading the rows
-with only the real drafts kept (a course someone else saved meanwhile takes
-the new value and is never sent back), a saved value outside 1–500 that
-nobody edited blocking nothing, read-only fields and one review per double
-click while a save runs, failed list loads and reloads that keep the rows and
-say so, refusals worded by the page, Load and leaving asking before they drop
-drafts or values still to fix, counts that agree with their number (Arabic
-one/two/few/many/other), and the real dialog's Enter on Keep editing. The
-endpoint, its audit rows and its roles are covered by
+code and name with a limit for the men and one for the women, an edit as a
+draft of one of them (Modified, counted on Save, nothing sent), an emptied
+saved limit as a removal, invalid values that block Save, Save sending only
+the edited limits, each with its side, for the programme that was loaded
+(another programme typed in the box blocks Save until it is loaded), the
+review's course · name · section · old → new rows starting on Keep editing,
+the commit with the preview's token and the reload after it, stale reviews
+reloading the rows with only the real drafts kept (a limit someone else saved
+meanwhile takes the new value and is never sent back), read-only fields and
+one review per double click while a save runs, failed list loads and reloads
+that keep the rows and say so, refusals worded by the page, Load and leaving
+asking before they drop drafts or values still to fix, counts that agree with
+their number (Arabic one/two/few/many/other), and the real dialog's Enter on
+Keep editing. The endpoint, its audit rows and its roles are covered by
 `tests/test_db_admin_programme_limits.py`.
 
 Three suites cover a programme's default weekly meetings for its 3-credit

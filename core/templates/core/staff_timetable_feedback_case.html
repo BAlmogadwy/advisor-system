@@ -55,7 +55,7 @@
     <section class="side-sec" aria-labelledby="ttfsFactsTitle">
       <h2 class="side-h" id="ttfsFactsTitle">{{ t.case_facts }}</h2>
       {% if unrouted %}<p class="fbk-changed" id="ttfsUnrouted">{% icon "warning" 15 %}<span dir="auto">{{ t.case_unrouted }}</span></p>{% endif %}
-      <dl class="facts">{% for fact in facts %}<div><dt>{{ fact.name }}{% if fact.key == "advisor_now" and visible_to %}{% info "ttfsVisibleTo" %}{{ visible_to }}{% endinfo %}{% endif %}</dt><dd dir="auto">{{ fact.value }}</dd></div>{% endfor %}</dl>
+      <dl class="facts">{% for fact in facts %}<div><dt>{{ fact.name }}{% if fact.key == "advisor_now" and visible_to %}{% info "ttfsVisibleTo" %}{{ visible_to }}{% endinfo %}{% endif %}</dt><dd><bdi>{{ fact.value }}</bdi></dd></div>{% endfor %}</dl>
     </section>
     <section class="side-sec" aria-labelledby="ttfsHistoryTitle">
       <h2 class="side-h" id="ttfsHistoryTitle">{{ t.history_title }}</h2>
