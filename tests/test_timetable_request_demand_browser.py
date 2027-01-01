@@ -1,4 +1,4 @@
-"""The pages that add the timetable requests up, and the list by course, in a real browser.
+"""The pages that add the timetable requests up, in a real browser.
 
 Nothing cut, off the page, scrolling sideways or printed over other text, at seven widths, in
 English and Arabic, with the normal and with wide fonts; every control big enough for a finger
@@ -21,7 +21,6 @@ from tests.access_kit import college as whole
 from tests.access_kit import department, keep_superuser, person, role
 from tests.live_server_idle import live_server_paused
 from tests.request_demand_support import (
-    LIST,
     NO,
     RUNNING,
     SUMS,
@@ -54,7 +53,9 @@ COURSE = {
 
 
 @override_settings(ACCESS_ROLES_ENABLED=True)
-class ThePagesOfTheSumsTests(_Browsers):
+class _College(_Browsers):
+    """A made-up college with requests of every kind, for whoever reads them."""
+
     def setUp(self) -> None:
         self.contexts, self.trouble = [], []
         self.addCleanup(self._close)
@@ -134,6 +135,8 @@ class ThePagesOfTheSumsTests(_Browsers):
             "admin": keep_superuser(),
         }
 
+
+class ThePagesOfTheSumsTests(_College):
     PAGES = (
         ("a head's department", "head", SUMS),
         ("a head's department, all of it", "head", f"{SUMS}?course=CS323&all=1"),
@@ -141,16 +144,6 @@ class ThePagesOfTheSumsTests(_Browsers):
         ("the college", "vice", SUMS),
         ("a department of the college", "vice", f"{SUMS}?department=IS"),
         ("the college, without its last day", "admin", SUMS),
-        ("an advisor's list", "advisor", LIST),
-        ("an advisor's list by course", "advisor", f"{LIST}?view=course"),
-        ("a list that one of its own numbers opened", "advisor", f"{LIST}?view=course&long=1"),
-        (
-            "a list that a number opened",
-            "head",
-            f"{LIST}?tab=open&view=course&department=CS&course=CS340&advisor=9001",
-        ),
-        ("a list to look at", "vice", f"{LIST}?tab=open&view=course"),
-        ("a line of what stands in the way", "vice", f"{LIST}?tab=open&way=SECTION_FULL"),
     )
 
     def _wrong(self, language: str, pages) -> list[str]:
@@ -179,7 +172,7 @@ class ThePagesOfTheSumsTests(_Browsers):
     def test_without_seat_numbers_and_without_requests_the_pages_fit_too(self):
         with live_server_paused(self.server_thread):
             TermSection.objects.update(available_capacity=None, registered_count=None)
-        few = [one for one in self.PAGES if one[1] != "advisor"][:4]
+        few = self.PAGES[:4]
         wrong = self._wrong("ar", few)
         with live_server_paused(self.server_thread):
             TimetableRequest.objects.all().delete()
@@ -265,7 +258,7 @@ class ThePagesOfTheSumsTests(_Browsers):
             number = int(box.locator("strong").inner_text())
             self.assertGreater(number, 3)
             box.click()
-            expect(page.locator("#ttrTab-open .ttfs-count")).to_have_text(str(number))
+            expect(page.locator("#ttrTab-open .ux-tab-count")).to_have_text(str(number))
             expect(page.locator("#ttrFilters")).to_contain_text("Waiting 3 working days or more")
             # From there back to the sums, and from the first page to the course in its first line.
             page.locator("#ttrBack").click()
@@ -290,24 +283,6 @@ class ThePagesOfTheSumsTests(_Browsers):
                 weak += [f"{theme}, {name}: {one}" for one in seen["weak"]]
         self.assertEqual(self.trouble, [])
         self.assertEqual(weak, [], "\n".join(["", *weak]))
-
-    def test_an_advisor_presses_a_number_and_presses_it_again(self):
-        for viewport in (DESK, PHONE):
-            page = self._page(self.people["advisor"], viewport=viewport)
-            self._go(page, f"{LIST}?view=course")
-            box = page.locator("#rqdFigures [data-key='long']")
-            number = int(box.locator("dd").first.inner_text())
-            self.assertGreater(number, 3)
-            box.get_by_role("link").click()
-            # Its number is the one of the tab now, and it is seen to be the one pressed.
-            expect(page.locator("#ttrTab-action .ttfs-count")).to_have_text(str(number))
-            expect(page.locator("#ttrFilters")).to_contain_text("Waiting 3 working days or more")
-            link = page.locator("#rqdFigures [data-key='long'] a")
-            expect(link).to_have_attribute("aria-current", "true")
-            link.click()
-            expect(page.locator("#ttrFilters")).to_have_count(0)
-            expect(page.locator("#ttrByCourse")).to_be_visible()
-        self.assertEqual(self.trouble, [])
 
     def test_from_the_college_to_the_requests_behind_a_number_and_back(self):
         for viewport in (DESK, PHONE):
