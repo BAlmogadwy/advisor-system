@@ -18,7 +18,7 @@ from typing import Any
 from django.conf import settings
 from django.db.models import Prefetch
 from django.urls import reverse
-from django.utils.html import format_html, format_html_join
+from django.utils.html import conditional_escape, format_html, format_html_join
 from django.utils.safestring import SafeString
 
 from core.models import (
@@ -145,7 +145,9 @@ class New:
 
 
 def text(key: str, language: str, **said: object) -> SafeString:
-    return format_html(WORDS[key][language == "ar"], **said)
+    sentence = WORDS[key][language == "ar"]
+    # format_html() without a value is an error in Django 6.
+    return format_html(sentence, **said) if said else conditional_escape(sentence)
 
 
 def questions_on() -> bool:

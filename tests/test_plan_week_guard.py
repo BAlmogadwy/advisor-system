@@ -30,7 +30,6 @@ OF_A_PAGE = {
     "wk-sw",
     "wk-pair",
     "wk-list",
-    "wk-when",
     "wk-said",
     "wk-both",
     "wk-week",
