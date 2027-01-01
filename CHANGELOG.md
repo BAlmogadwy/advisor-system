@@ -29,8 +29,8 @@ Four releases went online on this day:
 - **C0101** (commit `2e354a8d`, migration `0109`): the recommended courses (#512), the teachers of a
   finished timetable (#510) and the pages of the accounts after a way back (#509).
 - **D0101** (commit `2488db84`, migrations `0110` to `0113`), late in the evening: elective lists (#513)
-  and section limits (#514) of their own for men and women, and one question less for the pages of
-  the planners (#515).
+  and section limits (#514) of their own for men and women, and fewer database questions on the
+  pages of the planners (#515).
 
 ### Recommended courses
 
