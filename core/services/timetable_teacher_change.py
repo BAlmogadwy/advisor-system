@@ -231,7 +231,7 @@ def take_back(section: TermSection, back: str, *, seen: int | None) -> TeacherCh
         was = {}
     if was.pop("section", None) != section.pk:
         raise TeacherChangeRefused(
-            "This is no change of this section's teacher.", code="INVALID_INPUT", status=400
+            "This change cannot be undone any more.", code="INVALID_INPUT", status=400
         )
     return _put(section, Held(**was), seen=seen, left=True)
 

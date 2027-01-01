@@ -154,7 +154,7 @@ SPEAKERS = {
 UNSENT = """
 course_code is required
 term_section_id and max_students are required.
-term_section_id, teacher_id and seen are required.
+term_section_id, seen and teacher_id (or back) are required.
 board_id and term_section_id are required.
 board_id and one to 200 assignments, each a distinct term_section_id, are required.
 course_code, course_key, and section_label are required.
