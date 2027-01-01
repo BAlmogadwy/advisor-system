@@ -1,10 +1,11 @@
 """The student's page "When do I graduate?": what it shows, and its words in both languages.
 
 ONE QUESTION, ONE ANSWER: the term in which the student graduates with the courses they are
-registered in, and the courses of every term until then. The plan with the recommended courses
-stands beside it only where it ends SOONER: one that ends in the same term, or later, gives the
-student nothing to do (the owner, 2026-12-31: clear at one glance, no text without a use). Where
-the registered courses lead to no end at all, it stands alone.
+registered in, and the courses of every term until then, each term with its hours and with how much
+of the plan is done after it. The plan with the recommended courses stands beside it only where it
+ends SOONER: one that ends in the same term, or later, gives the student nothing to do (the owner,
+2026-12-31: clear at one glance, no text without a use). Where the registered courses lead to no end
+at all, it stands alone.
 
 WHERE IT STARTS. In the planned term, once the student is registered in it. Before that, in the
 running one: a planned term nobody has registered in yet would count as an empty term, and the
@@ -73,10 +74,14 @@ WORDS: Mapping[str, tuple[str, str]] = {
         "You are not registered in any course of {term}.",
         "لا توجد مقررات مسجّلة لك في {term}.",
     ),
-    "now": ("This term", "هذا الفصل"),
+    "now": ("Now", "الآن"),
     "this_term": ("At the end of this term", "بنهاية هذا الفصل"),
     "end": ("Graduation", "التخرّج"),
     "no_courses": ("No courses", "لا توجد مقررات"),
+    "courses_of": ("Courses of {term}", "مقررات {term}"),
+    "done": ("{done} of {total}", "{done} من {total}"),
+    "hours_of_the_plan": ("hours of the plan", "ساعة من ساعات الخطة"),
+    "which_plan": ("The plan shown below", "الخطة المعروضة أدناه"),
     NEW: ("Add", "إضافة"),
     LEFT_OUT: ("Leave out", "حذف"),
     "programme_elective": ("Programme elective", "مقرر اختياري في البرنامج"),
@@ -207,7 +212,7 @@ def _first_courses(report: Mapping[str, Any]) -> list[dict[str, Any]]:
 
 
 def _hours(courses: Iterable[Mapping[str, Any]]) -> int:
-    return sum(int(course["credits"] or 0) for course in courses)
+    return sum(int(course.get("credits") or 0) for course in courses)
 
 
 def _that_fit(courses: list[dict[str, Any]], more: Iterable[dict[str, Any]]) -> list[dict]:
@@ -408,32 +413,24 @@ def page(student_id: int, language: str) -> dict[str, Any]:
             "courses": [_shown(one, plan, language) for one in named[0]["courses"]],
         }
     now = real_sections.running()
-    columns = [_terms(path, plan, student_id, language) for path in found]
-    names = sorted({when for column in columns for when in column}, key=_place)
     return {
         "state": PLANS,
         "answers": [
-            _answer(path, list(column)[-1], now, own, language)
-            for path, column in zip(found, columns, strict=True)
+            _answer(path, _terms(path, plan, student_id, now, language), now, own, language)
+            for path in found
         ],
-        "terms": [
-            {
-                "name": copy.term_text(*when, language),
-                "now": when == (int(now.year), int(now.term)),
-                "columns": [
-                    {
-                        "kind": path.kind,
-                        "label": text(path.kind, language),
-                        "courses": column.get(when, []),
-                        "there": when in column,
-                        "last": when == list(column)[-1],
-                    }
-                    for path, column in zip(found, columns, strict=True)
-                ],
-            }
-            for when in names
-        ],
-        "words": {key: text(key, language) for key in ("now", "end", "no_courses", NEW, LEFT_OUT)},
+        "words": {
+            key: text(key, language)
+            for key in (
+                "now",
+                "end",
+                "no_courses",
+                "hours_of_the_plan",
+                "which_plan",
+                NEW,
+                LEFT_OUT,
+            )
+        },
         "say": _why_the_recommended_alone(own, language),
         "note": text("estimate", language, hours=RECOMMENDED_MAX_CREDITS),
     }
@@ -466,16 +463,17 @@ def _place(when: tuple[int, int]) -> int:
 
 
 def _answer(
-    path: Path, end: tuple[int, int], now: Term, own: Path, language: str
+    path: Path, terms: list[dict[str, Any]], now: Term, own: Path, language: str
 ) -> dict[str, Any]:
-    left = _place(end) - _place((int(now.year), int(now.term)))
+    left = _place(terms[-1]["when"]) - _place((int(now.year), int(now.term)))
     sooner = 0 if own.terms_left is None else own.terms_left - (path.terms_left or 0)
     return {
         "kind": path.kind,
         "label": text(path.kind, language),
-        "term": copy.term_text(*end, language),
+        "term": terms[-1]["name"],
         "left": _left_text(left, language),
         "sooner": copy.sooner_text(sooner, language) if sooner else "",
+        "terms": terms,
     }
 
 
@@ -488,9 +486,14 @@ def _left_text(terms: int, language: str) -> str | SafeString:
 
 
 def _terms(
-    path: Path, plan: Mapping[str, dict[str, Any]], student_id: int, language: str
-) -> dict[tuple[int, int], list[dict[str, Any]]]:
-    """The terms of a plan with their courses as they are shown, up to the last one."""
+    path: Path,
+    plan: Mapping[str, dict[str, Any]],
+    student_id: int,
+    now: Term,
+    language: str,
+) -> list[dict[str, Any]]:
+    """The terms of a plan up to the last one: their courses as they are shown, their hours, and the
+    hours of the plan that are done before and after each."""
     report = path.report
     year, term = _start(report)
     # Without a status: "studying" would name an elective by the mapping of the running term.
@@ -516,17 +519,52 @@ def _terms(
     if first["courses"] or later:
         terms.append(first)
     terms += later
+    hours = [
+        _hours(one for one in each["courses"] if one.get("mark") != LEFT_OUT) for each in terms
+    ]
     taken = {course["code"] for course in _first_courses(report)}
-    return {
-        (int(one["academic_year"]), int(one["term"])): [
-            _shown(course, plan, language, path.added, taken)
-            for course in sorted(
-                one["courses"],
-                key=lambda course: (course.get("mark") == NEW, *_order(course, plan)),
-            )
-        ]
-        for one in _in_words(report["program"], terms, student_id, language)
-    }
+    passed = int(report["passed_credits_in_plan"])
+    total = passed + int(report["remaining_credits"])
+    shown: list[dict[str, Any]] = []
+    for place, one in enumerate(_in_words(report["program"], terms, student_id, language)):
+        when = (int(one["academic_year"]), int(one["term"]))
+        # Counted from the end, where the whole plan is done: a course that is registered may have
+        # other hours than the row it counts for, and one outside the plan counts for none.
+        done = max(passed, total - sum(hours[place + 1 :]))
+        before = shown[-1]["done"] if shown else passed
+        name = copy.term_text(*when, language)
+        shown.append(
+            {
+                "when": when,
+                "name": name,
+                "now": when == (int(now.year), int(now.term)),
+                "last": place == len(terms) - 1,
+                "hours": hours[place],
+                "before": before,
+                "adds": done - before,
+                "done": done,
+                "total": total,
+                "said": text("done", language, done=done, total=total),
+                "courses_of": text("courses_of", language, term=name),
+                "courses": [
+                    _shown(course, plan, language, path.added, taken)
+                    for course in sorted(
+                        one["courses"],
+                        key=lambda course: (course.get("mark") == NEW, *_order(course, plan)),
+                    )
+                ],
+            }
+        )
+    _the_open_one(shown)["open"] = True
+    return shown
+
+
+def _the_open_one(terms: list[dict[str, Any]]) -> dict[str, Any]:
+    """The term a phone shows unfolded: the one with something to change, or else the next one."""
+    for one in terms:
+        if any(course["mark"] for course in one["courses"]):
+            return one
+    return next((one for one in terms if not one["now"]), terms[0])
 
 
 def _in_words(
@@ -573,8 +611,9 @@ def _shown(
     the student can register in."""
     code, mark = course["code"], course.get("mark", "")
     kind = plan[code]["type"] if code in plan else ""
+    hours = _hours([course])
     if not is_choice_row(kind):
-        return {"codes": [code], "name": course["name"], "mark": mark}
+        return {"codes": [code], "name": course["name"], "mark": mark, "hours": hours}
     options = [one for one in course.get("electives") or () if one["course_code"] not in taken]
     if mark == NEW and added:
         options = [option for option in options if option["course_code"] in added[code]]
@@ -583,7 +622,7 @@ def _shown(
     else:
         codes = [option["course_code"] for option in options] or [code]
         name = text(_kind(kind), language)
-    return {"codes": codes, "name": name, "mark": mark}
+    return {"codes": codes, "name": name, "mark": mark, "hours": hours}
 
 
 def _kind(requirement_type: object) -> str:

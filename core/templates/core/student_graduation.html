@@ -1,61 +1,81 @@
 {% extends "core/base.html" %}
-{% load static i18n %}{% get_current_language as LANGUAGE_CODE %}
+{% load static i18n icons terms %}{% get_current_language as LANGUAGE_CODE %}
 
 {% block title %}{% if LANGUAGE_CODE == 'ar' %}متى أتخرّج؟{% else %}When do I graduate?{% endif %}{% endblock %}
-
-{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-student-graduation.css' %}?v=1">{% endblock %}
-
 {% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}متى أتخرّج؟{% else %}When do I graduate?{% endif %}{% endblock %}
+{% block page_header_right %}<a class="btn btn-outline-secondary ph-desk" href="{% url 'student_advisor' %}">{% icon "message" 16 %}{% if LANGUAGE_CODE == 'ar' %}سؤال المساعد الافتراضي{% else %}Ask the assistant{% endif %}</a>{% endblock %}
+{% block content_fill %}{% if plan.state == "PLANS" %} data-fill="viewport"{% endif %}{% endblock %}
+
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-student-graduation.css' %}?v=2">{% endblock %}
 
 {% block content %}
 {# Every word below this line comes from services/graduation_page.py, which also decides what is shown. #}
-<div class="sgr" data-state="{{ plan.state }}" data-plans="{{ plan.answers|length }}">
 {% if plan.state == "PLANS" %}
+{% with two=plan.answers.1 %}
+<div class="sgr-top"{% if two %} role="radiogroup" aria-label="{{ plan.words.which_plan }}"{% endif %}>
   {% if plan.say %}<p class="sgr-say">{{ plan.say }}</p>{% endif %}
-  <div class="sgr-answers">
-    {% for answer in plan.answers %}
-      <section class="sgr-answer" data-kind="{{ answer.kind }}">
-        <h2 class="sgr-label">{{ answer.label }}</h2>
-        <p class="sgr-when">{{ answer.term }}</p>
-        <p class="sgr-left">{{ answer.left }}{% if answer.sooner %} <span class="sgr-sooner">{{ answer.sooner }}</span>{% endif %}</p>
-      </section>
-    {% endfor %}
+  {% for answer in plan.answers %}
+  {% if two %}
+  <label class="sgr-answer" data-kind="{{ answer.kind }}">
+    <input type="radio" name="plan" value="{{ answer.kind }}"{% if forloop.first %} checked{% endif %}>
+    <span class="sgr-label">{{ answer.label }}</span>
+    <span class="sgr-when">{{ answer.term }}</span>{% if answer.sooner %} <span class="pill sgr-sooner">{{ answer.sooner }}</span>{% endif %}
+    <span class="sgr-left">{{ answer.left }}</span>
+  </label>
+  {% else %}
+  <div class="sgr-answer" data-kind="{{ answer.kind }}">
+    <p class="sgr-when">{{ answer.term }}</p>
+    <p class="sgr-left">{{ answer.left }}{% if LANGUAGE_CODE == 'ar' %}،{% else %},{% endif %} {{ answer.label|lower }}</p>
   </div>
-  <ol class="sgr-terms">
-    {% for term in plan.terms %}
-      <li class="sgr-term"{% if term.now %} data-now{% endif %}>
-        <h3 class="sgr-name">{{ term.name }}{% if term.now %} <span>{{ plan.words.now }}</span>{% endif %}</h3>
-        {% for column in term.columns %}
-          <div class="sgr-step" data-kind="{{ column.kind }}"{% if not column.there %} data-over{% elif column.last %} data-last{% endif %}>
-            {% if column.there %}
-              {% if plan.answers|length > 1 %}<p class="sr-only">{{ column.label }}</p>{% endif %}
-              {% if column.courses %}
-                <ul class="sgr-courses">
-                  {% for course in column.courses %}
-                    <li{% if course.mark %} data-mark="{{ course.mark }}"{% endif %}>{% if course.mark %}<b class="sgr-mark" aria-hidden="true">{% if course.mark == "new" %}+{% else %}−{% endif %}</b><span class="sr-only">{% if course.mark == "new" %}{{ plan.words.new }}{% else %}{{ plan.words.out }}{% endif %}:</span>{% endif %}<span class="sgr-code">{% for code in course.codes %}<bdi dir="ltr">{{ code }}</bdi>{% if not forloop.last %} / {% endif %}{% endfor %}</span> <span class="sgr-title"><bdi>{{ course.name }}</bdi></span></li>
-                  {% endfor %}
-                </ul>
-              {% else %}
-                <p class="sgr-none">{{ plan.words.no_courses }}</p>
-              {% endif %}
-              {% if column.last %}<p class="sgr-end"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 10 12 5 2 10l10 5 10-5z"/><path d="M6 12v5c3.5 2.5 8.5 2.5 12 0v-5"/></svg>{{ plan.words.end }}</p>{% endif %}
-            {% endif %}
-          </div>
-        {% endfor %}
-      </li>
+  {% endif %}
+  {% endfor %}
+  {% info "sgrAbout" %}{{ plan.note }}{% endinfo %}
+</div>
+
+<div class="sgr app-fill">
+  {% comment %}
+    A column for each term, and on a phone a line that opens: the button of a line covers it, and the
+    courses after it are out of sight while it is closed. A computer has no such button.
+  {% endcomment %}
+  {% for answer in plan.answers %}
+  <ol class="sgr-terms" data-plan="{{ answer.kind }}" data-terms="{{ answer.terms|length }}" aria-label="{{ answer.label }}">
+    {% for term in answer.terms %}
+    <li class="sgr-term">
+      <div class="sgr-head">
+        <h2 class="sgr-name">{{ term.name }}</h2>
+        {% if term.now %}<span class="pill sgr-now">{{ plan.words.now }}</span>{% endif %}
+        {% if term.last %}<span class="pill sgr-end">{{ plan.words.end }}</span>{% endif %}
+        {% if term.courses %}<span class="sgr-hours">{% hours_name term.hours %}</span>
+        <details class="sgr-fold"{% if term.open %} open{% endif %}><summary><span class="visually-hidden">{{ term.courses_of }}</span>{% icon "chevron-down" 18 %}</summary></details>{% endif %}
+        <svg class="sgr-bar" viewBox="0 0 {{ term.total }} 1" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect class="sgr-had" width="{{ term.done }}" height="1"/><rect class="sgr-adds{% if term.now %} is-now{% endif %}" x="{{ term.before }}" width="{{ term.adds }}" height="1"/></svg>
+        <p class="sgr-of">{{ term.said }}<span class="visually-hidden"> {{ plan.words.hours_of_the_plan }}</span></p>
+      </div>
+      {% if term.courses %}
+      <ul class="sgr-courses">
+        {% for course in term.courses %}<li{% if course.mark %} data-mark="{{ course.mark }}"{% endif %}><span class="sgr-code">{% for code in course.codes %}<bdi dir="ltr">{{ code }}</bdi>{% if not forloop.last %} / {% endif %}{% endfor %}</span>{% if course.mark %} <span class="pill sgr-mark">{% if course.mark == "new" %}{{ plan.words.new }}{% else %}{{ plan.words.out }}{% endif %}</span>{% endif %} <span class="sgr-title"><bdi>{{ course.name|course_name }}</bdi></span> <span class="sgr-cr"><span aria-hidden="true">{{ course.hours }}</span><span class="visually-hidden">{% hours_name course.hours %}</span></span></li>{% endfor %}
+      </ul>
+      {% else %}
+      <p class="sgr-none">{{ plan.words.no_courses }}</p>
+      {% endif %}
+    </li>
     {% endfor %}
   </ol>
-  <p class="sgr-note">{{ plan.note }}</p>
-{% else %}
-  <section class="sgr-answer">
-    <h2 class="sgr-when">{{ plan.lead }}</h2>
-    {% if plan.note %}<p class="sgr-left">{{ plan.note }}</p>{% endif %}
-    {% if plan.courses %}
-      <ul class="sgr-courses">
-        {% for course in plan.courses %}<li><span class="sgr-code">{% for code in course.codes %}<bdi dir="ltr">{{ code }}</bdi>{% if not forloop.last %} / {% endif %}{% endfor %}</span> <span class="sgr-title"><bdi>{{ course.name }}</bdi></span></li>{% endfor %}
-      </ul>
-    {% endif %}
-  </section>
-{% endif %}
+  {% endfor %}
 </div>
+{% endwith %}
+{% else %}
+<div class="sgr-top">
+  <div class="sgr-answer">
+    <h2 class="sgr-lead">{{ plan.lead }}</h2>
+    {% if plan.note %}<p class="sgr-left">{{ plan.note }}</p>{% endif %}
+  </div>
+</div>
+{% if plan.courses %}
+<div class="sgr">
+  <ul class="sgr-courses sgr-alone">
+    {% for course in plan.courses %}<li><span class="sgr-code">{% for code in course.codes %}<bdi dir="ltr">{{ code }}</bdi>{% if not forloop.last %} / {% endif %}{% endfor %}</span> <span class="sgr-title"><bdi>{{ course.name|course_name }}</bdi></span></li>{% endfor %}
+  </ul>
+</div>
+{% endif %}
+{% endif %}
 {% endblock %}
