@@ -12,9 +12,9 @@
 
 {% block page_chips %}<span class="ph-chip">{{ term }}</span>{% if only_reads %}<span class="ph-chip">{{ t.read_only }}</span>{% endif %}{% info "ttrAbout" %}{{ intro }}{% if foot %} {{ foot }} {{ late_means }}{% endif %}{% endinfo %}{% endblock %}
 
-{% block page_header_right %}{% if not unreachable %}{% if views %}<div class="ux-seg rq-view" role="group" aria-label="{{ words.view_label }}">{% for view in views %}<a class="ux-seg-item" href="?{{ view.query }}" id="ttrView-{{ view.key }}"{% if view.current %} aria-current="true"{% endif %}>{% if view.key == "course" %}{% icon "book" 20 %}{% else %}{% icon "users" 20 %}{% endif %}<span>{{ view.label }}</span></a>{% endfor %}</div>{% endif %}<form method="get" id="ttrFind" role="search" class="rq-find">
+{% block page_header_right %}{% if not unreachable %}{% if views %}<div class="ux-seg rq-view" role="group" aria-label="{{ words.view_label }}">{% for view in views %}<a class="ux-seg-item" href="?{{ view.query }}" id="ttrView-{{ view.key }}"{% if view.current %} aria-current="true"{% endif %}>{% if view.key == "course" %}{% icon "book" 20 %}{% else %}{% icon "users" 20 %}{% endif %}<span>{{ view.label }}</span></a>{% endfor %}</div>{% endif %}<form method="get" id="ttrFind" role="search" class="page-find">
   {% for name, value in kept.items %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
-  <label class="fb-search rq-search">{% icon "search" 16 %}<span class="visually-hidden">{{ t.filter_search }}</span><input type="search" id="ttrSearch" name="q" value="{{ search }}" placeholder="{{ t.filter_placeholder }}" maxlength="100" dir="auto" autocomplete="off"></label>
+  <label class="fb-search">{% icon "search" 16 %}<span class="visually-hidden">{{ t.filter_search }}</span><input type="search" id="ttrSearch" name="q" value="{{ search }}" placeholder="{{ t.filter_placeholder }}" maxlength="100" dir="auto" autocomplete="off"></label>
 </form>{% endif %}{% endblock %}
 
 {% block content_fill %} data-fill="viewport"{% endblock %}
@@ -36,24 +36,24 @@
   <div class="tab-line-end">
     {% if narrowed %}{% if rows or asked.groups or asked.back or asked.marked %}<a class="btn btn-sm btn-link" href="?{{ clear_query }}" id="ttrAll">{{ t.filter_clear }}</a>{% endif %}{% endif %}
     <div class="rq-ticks" role="group" aria-label="{{ t.filter_label }}">
-      {% for tick in ticks %}<span class="rq-tick"><label data-tick="{{ tick.key }}"><input type="checkbox" form="ttrFind" name="{{ tick.name }}" value="{{ tick.value }}" autocomplete="off"{% if tick.on %} checked{% endif %}><span>{{ tick.label }}</span>{% if tick.count %}<span class="n">{{ tick.count }}</span>{% endif %}</label>{% if tick.note %}{% info "ttrReadyAbout" %}{{ tick.note }}{% endinfo %}{% endif %}</span>{% endfor %}
+      {% for tick in ticks %}<span class="rq-tick"><label class="tick" data-tick="{{ tick.key }}"><input type="checkbox" form="ttrFind" name="{{ tick.name }}" value="{{ tick.value }}" autocomplete="off"{% if tick.on %} checked{% endif %}><span>{{ tick.label }}</span>{% if tick.count %}<span class="n">{{ tick.count }}</span>{% endif %}</label>{% if tick.note %}{% info "ttrReadyAbout" %}{{ tick.note }}{% endinfo %}{% endif %}</span>{% endfor %}
     </div>
     <noscript><button type="submit" form="ttrFind" class="btn btn-sm btn-outline-secondary">{{ t.filter_apply }}</button></noscript>
   </div>
 </div>
 {% if chips %}
-<ul class="rq-chips" id="ttrFilters" role="list">{% for chip in chips %}<li><span>{{ chip.label }}</span><a href="?{{ chip.query }}">{% icon "close" 14 %}<span class="visually-hidden">{{ words.chip_off }}: {{ chip.label }}</span></a></li>{% endfor %}</ul>
+<ul class="list-chips" id="ttrFilters" role="list">{% for chip in chips %}<li><span>{{ chip.label }}</span><a href="?{{ chip.query }}">{% icon "close" 14 %}<span class="visually-hidden">{{ words.chip_off }}: {{ chip.label }}</span></a></li>{% endfor %}</ul>
 {% endif %}
 
 <div class="work app-fill rq-work">
-  <div class="rq-pane">
+  <div class="list-pane">
     {% if seats or elsewhere %}<div class="rq-said">{% if seats %}<p id="ttrSeats">{{ seats }}</p>{% endif %}{% if elsewhere %}<p id="ttrElsewhere">{{ elsewhere }}</p>{% endif %}</div>{% endif %}
     {% if asked %}
     {% include "core/partials/rqd_by_course.html" %}
     {% elif rows %}
     <div class="table-wrap bleed work-main">
       {# The roles are written out: as blocks the table is displayed otherwise, and a browser then drops them. #}
-      <table class="table rq-list" id="ttrList" role="table" aria-label="{{ t.list_title }}">
+      <table class="table rq-list" id="ttrList" data-beside="timetable-requests" role="table" aria-label="{{ t.list_title }}">
         <thead role="rowgroup">
           <tr role="row">
             <th scope="col" role="columnheader">{{ t.col_student }}</th>
@@ -82,17 +82,12 @@
     <div class="empty-state" id="ttrEmpty">{% if narrowed %}{% icon "search" 28 %}{% else %}{% icon "check" 28 %}{% endif %}<p class="empty-title">{{ empty_list }}</p>{% if narrowed %}<a class="btn btn-outline-secondary" href="?{{ clear_query }}">{{ t.filter_clear }}</a>{% endif %}</div>
     {% endif %}
     {% if pages > 1 %}
-    <nav class="pg-nav rq-pages" aria-label="{{ t.pages_label }}"><span class="pg-info">{{ page_label }}</span>{% if previous_query %}<a class="pg-btn" href="?{{ previous_query }}" rel="prev">{% icon "chevron-back" 15 %}<span class="visually-hidden">{{ t.page_previous }}</span></a>{% endif %}{% if next_query %}<a class="pg-btn" href="?{{ next_query }}" rel="next">{% icon "chevron-forward" 15 %}<span class="visually-hidden">{{ t.page_next }}</span></a>{% endif %}</nav>
+    <div class="list-foot"><nav class="pg-nav" aria-label="{{ t.pages_label }}"><span class="pg-info">{{ page_label }}</span>{% if previous_query %}<a class="pg-btn" href="?{{ previous_query }}" rel="prev">{% icon "chevron-back" 15 %}<span class="visually-hidden">{{ t.page_previous }}</span></a>{% endif %}{% if next_query %}<a class="pg-btn" href="?{{ next_query }}" rel="next">{% icon "chevron-forward" 15 %}<span class="visually-hidden">{{ t.page_next }}</span></a>{% endif %}</nav></div>
     {% endif %}
   </div>
-  {% if rows %}
-  <aside class="work-side rq-side" id="ttrSide" aria-label="{{ t.beside_label }}" hidden>
-    <button type="button" class="btn-circle rq-close" id="ttrClose" aria-label="{{ t.close }}">{% icon "close" 16 %}</button>
-    <div id="ttrChosen"></div>
-  </aside>
-  {% endif %}
+  {% if rows %}{% include "core/partials/beside.html" with key="timetable-requests" id="ttrSide" label=t.beside_label close=t.close %}{% endif %}
 </div>
 {% endif %}
 {% endblock %}
 
-{% block extra_js %}<script src="{% static 'js/page-staff-timetable-requests.js' %}?v=1" defer></script>{% endblock %}
+{% block extra_js %}<script src="{% static 'js/list-page.js' %}?v=1" defer></script>{% endblock %}

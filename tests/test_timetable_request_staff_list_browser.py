@@ -110,7 +110,7 @@ class TheListOfTheRequestsTests(_College):
         page = self._open()
         side = page.get_by_role("complementary", name=T["beside_label"])
         rows = page.locator("#ttrList tbody tr")
-        name, link = side.locator(".rq-name"), lambda row: row.locator(".rq-who > a")
+        name, link = side.locator(".beside-name"), lambda row: row.locator(".rq-who > a")
         # Who waits longest is there already. That is no opening, and no student is told of one.
         first, other = rows.nth(0), rows.nth(3)
         expect(first).to_have_class(re.compile("selected"))
@@ -221,7 +221,7 @@ class TheListOfTheRequestsTests(_College):
         for language, width in (("en", 390), ("ar", 320)):
             page = self._open(language=language, viewport={"width": width, "height": 844})
             bar = page.locator(".page-header").bounding_box()
-            sign, find = page.locator(".rq-search"), page.locator("#ttrSearch")
+            sign, find = page.locator("label.fb-search"), page.locator("#ttrSearch")
             self.assertLessEqual(sign.bounding_box()["width"], 44)
             sign.click()
             expect(find).to_be_focused()

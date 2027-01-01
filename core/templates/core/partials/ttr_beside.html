@@ -2,9 +2,9 @@
   One request beside the list: who asks, what for, what the checks say of it and what they wrote.
   Its last button leads to its own page, where it is answered.
 {% endcomment %}
-<div class="rq-beside" id="ttrBeside">
+<div class="beside-part" id="ttrBeside" data-beside-part>
   <div class="side-sec">
-    <h2 class="rq-name">{% if student_name %}<span dir="auto">{{ student_name|person_name }}</span>{% else %}{{ t.unknown_student }}{% endif %}</h2>
+    <h2 class="beside-name">{% if student_name %}<span dir="auto">{{ student_name|person_name }}</span>{% else %}{{ t.unknown_student }}{% endif %}</h2>
     {% include "core/partials/ttr_student_line.html" with short=True %}
   </div>
   <section class="side-sec" aria-labelledby="ttrBesideChanges">
@@ -27,7 +27,7 @@
     <p class="rq-words" dir="auto">{{ message.body|linebreaksbr }}</p>
   </section>
   {% endfor %}
-  <div class="rq-beside-foot">
+  <div class="beside-foot">
     {% if planner_url %}<a class="btn btn-outline-secondary" href="{{ planner_url }}">{{ t.builder }}</a>{% endif %}
     <a class="btn {% if can_mark %} btn-primary {% else %} btn-outline-secondary {% endif %}" href="{{ url }}">{% if can_mark %}{{ t.answer_it }}{% else %}{{ t.open_it }}{% endif %}</a>
   </div>
