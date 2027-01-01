@@ -326,7 +326,5 @@ class MissingHighPriorityScreenTests(StaticLiveServerTestCase):
         self._two_terms_can_be_asked_about("en", "Choose Term 1, 1448, or Term 2, 1448.")
 
     def test_while_the_next_term_is_planned_both_can_be_asked_about_in_arabic(self) -> None:
-        year, term, either = "السنة", "الفصل", "أو"
-        self._two_terms_can_be_asked_about(
-            "ar", f"{year} 1448، {term} 1، {either} {year} 1448، {term} 2."
-        )
+        term, either = "الفصل", "أو"
+        self._two_terms_can_be_asked_about("ar", f"{term} 1، 1448، {either} {term} 2، 1448.")

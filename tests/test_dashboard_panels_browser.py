@@ -195,7 +195,7 @@ class _Panels(_Browsers):
         self.assertEqual(weak, [], "\n".join(["", *weak]))
 
 
-@override_settings(ACCESS_ROLES_ENABLED=True)
+@override_settings(ACCESS_ROLES_ENABLED=True, TIMETABLE_FEEDBACK_ENABLED=True)
 class TheFirstPageTests(_Panels):
     """What waits today, of whoever is in charge of programmes and of an advisor."""
 
@@ -229,6 +229,7 @@ class TheFirstPageTests(_Panels):
             page = self._page(self.people["advisor"], viewport=viewport)
             self._ready(page, "/")
             rows = page.locator("#ovQueue tbody tr:visible")
+            expect(page.locator("#ovTabs .ux-tab")).to_have_count(4)
             # Ten of the list, the longest first, and the way to all of it.
             self.assertEqual(rows.count(), 10)
             waited = rows.locator(".ov-since").all_inner_texts()

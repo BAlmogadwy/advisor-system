@@ -11,7 +11,7 @@
         <div class="sc-set">
           <form id="scForm" class="side-sec" novalidate>
             <div class="ux-field">
-              <div class="sc-label"><label class="ux-field-label" for="scrapeSource">{% if LANGUAGE_CODE == 'ar' %}الطلاب{% else %}Students{% endif %}</label>{% info "scWho" %}{% if LANGUAGE_CODE == 'ar' %}الطلاب المستبعدون: من لم يعد نشطًا، ومن برنامجه لا يُقرأ من البوابة، ومن رقمه ليس رقمًا جامعيًا في البوابة.{% else %}Left out are students who are not active any more, programs that are not read from the portal, and numbers that are not of the portal.{% endif %}{% endinfo %}</div>
+              <div class="ux-field-named"><label class="ux-field-label" for="scrapeSource">{% if LANGUAGE_CODE == 'ar' %}الطلاب{% else %}Students{% endif %}</label>{% info "scWho" %}{% if LANGUAGE_CODE == 'ar' %}الطلاب المستبعدون: من لم يعد نشطًا، ومن برنامجه لا يُقرأ من البوابة، ومن رقمه ليس رقمًا جامعيًا في البوابة.{% else %}Left out are students who are not active any more, programs that are not read from the portal, and numbers that are not of the portal.{% endif %}{% endinfo %}</div>
               <select id="scrapeSource" class="form-select" aria-describedby="scrapeSourceMeta">
                 <option value="database" selected>{% if LANGUAGE_CODE == 'ar' %}الطلاب الحاليون{% else %}Current students{% endif %}</option>
                 <option value="csv">{% if LANGUAGE_CODE == 'ar' %}ملف CSV{% else %}CSV file{% endif %}</option>

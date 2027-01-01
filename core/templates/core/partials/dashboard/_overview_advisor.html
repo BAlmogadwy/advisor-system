@@ -3,11 +3,11 @@
       <div class="tab-line ov-line">
         <h2 class="ov-h" id="ovWaiting">{% if LANGUAGE_CODE == 'ar' %}بانتظارك{% else %}Waiting for you{% endif %}</h2>
         {% if waiting.tabs %}
-        <div class="ux-tabs" role="tablist" aria-labelledby="ovWaiting" id="ovTabs">
+        <div class="ux-overflow"><div class="ux-tabs" role="tablist" aria-labelledby="ovWaiting" id="ovTabs">
           {% for tab in waiting.tabs %}
           <button type="button" class="ux-tab{% if forloop.first %} active{% endif %}" role="tab" id="ovTab-{{ tab.key }}" data-show="{{ tab.key }}" aria-controls="ovQueue">{{ tab.name }} <span class="ux-tab-count">{{ tab.count }}</span></button>
           {% endfor %}
-        </div>
+        </div></div>
         {% endif %}
       </div>
       <div class="work ov-work">
