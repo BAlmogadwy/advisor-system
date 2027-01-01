@@ -38,6 +38,7 @@ const LABEL_IN_USE = (label = 'S1', next = 'S2', course = 'AI201') => ({ httpErr
 const OWNED = { httpError: 409, ok: false,
   error: { code: 'PLACEMENT_EXTERNALLY_OWNED', message: 'This section is also placed by another scenario, which owns its time and room.' } };
 // The words, as each page says them.
+const asTimetable = text => text.replaceAll('scenario', 'timetable').replaceAll('سيناريو', 'جدول');
 const WORDS = {
   en: {
     label: 'AI201 S1 is already placed in this scenario. The next free section is S2.',
@@ -48,6 +49,9 @@ const WORDS = {
     external: 'يملك سيناريو آخر وقت هذه الشعبة وقاعتها؛ عدّلها هناك.',
   },
 };
+// The four boards call it a timetable.
+const SPLIT_WORDS = Object.fromEntries(Object.entries(WORDS).map(([lang, words]) =>
+  [lang, Object.fromEntries(Object.entries(words).map(([name, text]) => [name, asTimetable(text)]))]));
 
 /* ── Classic: the page's own harness (tests/frontend/timetable-workspace.test.cjs), trimmed ── */
 const scenario = { id: 1, name: 'Write guards', status: 'draft', slot_config: [{ label: '09:00', start: '09:00', end: '10:15' }, { label: '10:30', start: '10:30', end: '11:45' }] };
@@ -401,7 +405,7 @@ for (const lang of ['en', 'ar']) test(`split (${lang}): a drop refused for a lab
   const created = await h.w.createPlannedPlacementFromCell(0, h.cell(), splitPayload());
   await wait(() => h.budgetReads() === budgets + 1);
   assert.equal(created, null);
-  assert.deepEqual(h.notices.slice(toasts).map(n => ({ ...n, message: strip(n.message) })), [{ kind: 'warning', message: WORDS[lang].label }]);
+  assert.deepEqual(h.notices.slice(toasts).map(n => ({ ...n, message: strip(n.message) })), [{ kind: 'warning', message: SPLIT_WORDS[lang].label }]);
   assert.deepEqual([h.state.undoStack.length, h.state.redoStack.length], [0, 0]);
 });
 
@@ -409,7 +413,7 @@ for (const lang of ['en', 'ar']) test(`split (${lang}): Remove of a section anot
   const h = await split(t, { arabic: lang === 'ar', answer: url => (url === '/ops/tw/placements/10/remove/' ? OWNED : undefined) });
   const toasts = h.notices.length;
   await h.w.doRemove(10, 0);
-  assert.deepEqual(h.notices.slice(toasts), [{ kind: 'warning', message: WORDS[lang].external }], 'the refusal, never “Removed”');
+  assert.deepEqual(h.notices.slice(toasts), [{ kind: 'warning', message: SPLIT_WORDS[lang].external }], 'the refusal, never “Removed”');
   assert.deepEqual([h.state.undoStack.length, h.state.redoStack.length], [0, 0]);
 });
 
@@ -423,7 +427,7 @@ for (const lang of ['en', 'ar']) test(`split (${lang}): a move refused for a sec
   const toasts = h.notices.length;
   assert.equal(await splitMove(h), null);
   assert.deepEqual(h.posts().map(r => r.url), ['/ops/tw/placements/10/move/']);
-  assert.deepEqual(h.notices.slice(toasts), [{ kind: 'warning', message: WORDS[lang].external }], 'never also “Move failed”');
+  assert.deepEqual(h.notices.slice(toasts), [{ kind: 'warning', message: SPLIT_WORDS[lang].external }], 'never also “Move failed”');
   assert.deepEqual([h.state.undoStack.length, h.state.redoStack.length], [0, 0]);
 });
 
@@ -440,7 +444,7 @@ test('split: Undo of a create whose section another scenario now owns keeps the 
   h.state.undoStack.push({ type: 'create', placement_id: 10, board_id: 2, term_section_id: 110, day: 'SUN', start_time: '09:00', end_time: '10:15', room: '' });
   const toasts = h.notices.length;
   await h.w.doUndo();
-  assert.deepEqual(h.notices.slice(toasts), [{ kind: 'warning', message: WORDS.en.external }]);
+  assert.deepEqual(h.notices.slice(toasts), [{ kind: 'warning', message: SPLIT_WORDS.en.external }]);
   assert.deepEqual([h.state.undoStack.length, h.state.redoStack.length], [1, 0], 'back on its stack');
 });
 
@@ -449,7 +453,7 @@ test('split: Undo of a full pattern stops at the first meeting another scenario 
   h.state.undoStack.push({ type: 'bundle_create', placement_ids: [10, 11], board_id: 2, payload: splitPayload(), meetings: [], label: 'AI201 S1' });
   const toasts = h.notices.length;
   await h.w.doUndo();
-  assert.deepEqual(h.notices.slice(toasts), [{ kind: 'warning', message: WORDS.en.external }]);
+  assert.deepEqual(h.notices.slice(toasts), [{ kind: 'warning', message: SPLIT_WORDS.en.external }]);
   assert.deepEqual([h.state.undoStack.length, h.state.redoStack.length], [1, 0]);
 });
 
@@ -461,7 +465,7 @@ for (const lang of ['en', 'ar']) test(`split (${lang}): Redo of a full pattern w
   const toasts = h.notices.length;
   await h.w.doRedo();
   await wait(() => h.budgetReads() === budgets + 1);
-  assert.deepEqual(h.notices.slice(toasts).map(n => ({ ...n, message: strip(n.message) })), [{ kind: 'warning', message: WORDS[lang].label }]);
+  assert.deepEqual(h.notices.slice(toasts).map(n => ({ ...n, message: strip(n.message) })), [{ kind: 'warning', message: SPLIT_WORDS[lang].label }]);
   assert.deepEqual([h.state.undoStack.length, h.state.redoStack.length], [0, 1], 'back on its stack');
 });
 
@@ -470,7 +474,7 @@ test('split: Undo of a Remove whose label another section took meanwhile keeps t
   h.state.undoStack.push({ type: 'remove', placement_id: 10, board_id: 2, term_section_id: 110, day: 'SUN', start_time: '09:00', end_time: '10:15', room: 'R1' });
   const toasts = h.notices.length;
   await h.w.doUndo();
-  assert.deepEqual(h.notices.slice(toasts).map(n => ({ ...n, message: strip(n.message) })), [{ kind: 'warning', message: WORDS.en.label }]);
+  assert.deepEqual(h.notices.slice(toasts).map(n => ({ ...n, message: strip(n.message) })), [{ kind: 'warning', message: SPLIT_WORDS.en.label }]);
   assert.deepEqual([h.state.undoStack.length, h.state.redoStack.length], [1, 0], 'back on its stack');
 });
 
@@ -499,7 +503,7 @@ test('classic and split say the same words for the same refusal, in English and 
     const c = await classic(t, { arabic });
     const s = await split(t, { arabic });
     const said = errors.map(error => [c.w.serverRefusalWords(error), s.w.serverRefusalWords(error)]);
-    for (const [one, other] of said) assert.equal(one, other);
+    for (const [one, other] of said) assert.equal(asTimetable(one), other);
     // One isolate around the pair and one around the free label, so Arabic never reverses them.
     assert.equal(said[2][0], arabic
       ? 'الشعبة \u2066CS112 S3\u2069 موضوعة بالفعل في هذا السيناريو. أول شعبة متاحة: \u2066S10\u2069.'

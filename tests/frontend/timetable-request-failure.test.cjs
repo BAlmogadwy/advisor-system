@@ -25,16 +25,16 @@ const WORDS = {
     failed: status => `The server answered with error ${status}. Try again.`,
     noAnswer: 'The server could not be reached. Check your connection, then try again.',
     denied: 'You do not have permission to do this.',
-    scenarios: 'The scenarios could not be loaded.', scenario: 'This scenario could not be opened.',
-    requested: 'The requested scenario could not be opened.', board: 'Could not load board.', select: 'Select a board',
+    scenarios: 'The timetables could not be loaded.', scenario: 'This timetable could not be opened.',
+    requested: 'The requested timetable could not be opened.', board: 'Could not load board.', select: 'Select a board',
   },
   ar: {
     ended: 'انتهت جلستك. سجّل الدخول من جديد.', signIn: 'تسجيل الدخول', again: 'حاول مرة أخرى',
     failed: status => `ردّ الخادم بالخطأ ${status}. حاول مرة أخرى.`,
     noAnswer: 'تعذّر الوصول إلى الخادم. تحقّق من الاتصال ثم حاول مرة أخرى.',
     denied: 'ليست لديك صلاحية لهذا الإجراء.',
-    scenarios: 'تعذّر تحميل السيناريوهات.', scenario: 'تعذّر فتح هذا السيناريو.',
-    requested: 'تعذر فتح السيناريو المحدد.', board: 'تعذر تحميل اللوحة.', select: 'اختر لوحة',
+    scenarios: 'تعذّر تحميل الجداول.', scenario: 'تعذّر فتح هذا الجدول.',
+    requested: 'تعذر فتح الجدول المحدد.', board: 'تعذر تحميل اللوحة.', select: 'اختر لوحة',
   },
 };
 

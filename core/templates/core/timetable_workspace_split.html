@@ -17,7 +17,7 @@
 
 {# The timetable's own name is the title of the page, and the list of the others. #}
 {% block page_h1_attrs %}class="page-header-module tws-title"{% endblock %}
-{% block page_heading %}<select id="twsScenario" aria-label="{% if LANGUAGE_CODE == 'ar' %}السيناريو{% else %}Scenario{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}السيناريو{% else %}Scenario{% endif %}"><option value="">{% if LANGUAGE_CODE == 'ar' %}اختر سيناريو{% else %}Select scenario{% endif %}</option></select>{% endblock %}
+{% block page_heading %}<select id="twsScenario" aria-label="{% if LANGUAGE_CODE == 'ar' %}الجدول{% else %}Timetable{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}الجدول{% else %}Timetable{% endif %}"><option value="">{% if LANGUAGE_CODE == 'ar' %}اختر جدولاً{% else %}Select a timetable{% endif %}</option></select>{% endblock %}
 
 {% block page_chips %}
           <span class="pill" id="twsState" hidden></span>
@@ -31,9 +31,9 @@
     <div class="ux-menu-anchor">
       <button class="btn btn-neutral" id="twsNew" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="twsNewMenu">{% if LANGUAGE_CODE == 'ar' %}جديد{% else %}New{% endif %}{% icon "chevron-down" 14 %}</button>
       <div id="twsNewMenu" class="ux-menu" role="menu" aria-labelledby="twsNew" data-align="end" style="display:none">
-        <button type="button" role="menuitem" tabindex="-1" class="ux-menu-item" id="twsGenerate"><span class="ux-menu-title">{% if LANGUAGE_CODE == 'ar' %}توليد سيناريو جديد{% else %}Generate new scenario{% endif %}</span></button>
-        <button type="button" role="menuitem" tabindex="-1" class="ux-menu-item" id="twsNewScenario"><span class="ux-menu-title">{% if LANGUAGE_CODE == 'ar' %}سيناريو فارغ{% else %}Create empty scenario{% endif %}</span></button>
-        <button type="button" role="menuitem" tabindex="-1" class="ux-menu-item" id="twsCopyScenario" disabled><span class="ux-menu-title">{% if LANGUAGE_CODE == 'ar' %}نسخ السيناريو{% else %}Copy scenario{% endif %}</span></button>
+        <button type="button" role="menuitem" tabindex="-1" class="ux-menu-item" id="twsGenerate"><span class="ux-menu-title">{% if LANGUAGE_CODE == 'ar' %}توليد جدول…{% else %}Generate timetable…{% endif %}</span></button>
+        <button type="button" role="menuitem" tabindex="-1" class="ux-menu-item" id="twsNewScenario"><span class="ux-menu-title">{% if LANGUAGE_CODE == 'ar' %}جدول فارغ…{% else %}Blank timetable…{% endif %}</span></button>
+        <button type="button" role="menuitem" tabindex="-1" class="ux-menu-item" id="twsCopyScenario" disabled><span class="ux-menu-title">{% if LANGUAGE_CODE == 'ar' %}نسخة من هذا الجدول…{% else %}Copy of this timetable…{% endif %}</span></button>
         <button type="button" role="menuitem" tabindex="-1" class="ux-menu-item" id="twsNewBoard" disabled><span class="ux-menu-title">{% if LANGUAGE_CODE == 'ar' %}لوحة جديدة{% else %}New board{% endif %}</span></button>
       </div>
     </div>
@@ -44,7 +44,7 @@
         <button type="button" role="menuitem" tabindex="-1" class="ux-menu-item" data-mode="full"><span class="ux-menu-title">{% if LANGUAGE_CODE == 'ar' %}إعادة بناء كاملة{% else %}Full rebuild{% endif %}</span><span class="ux-menu-desc">{% if LANGUAGE_CODE == 'ar' %}7 استراتيجيات + بحث محلي (نحو دقيقتين){% else %}7 strategies + local search (~2 min){% endif %}</span></button>
       </div>
     </div>
-    <button class="btn btn-neutral" id="twsExport" type="button" disabled aria-label="{% if LANGUAGE_CODE == 'ar' %}تصدير{% else %}Export scenario{% endif %}">{% if LANGUAGE_CODE == 'ar' %}تصدير{% else %}Export{% endif %}</button>
+    <button class="btn btn-neutral" id="twsExport" type="button" disabled aria-label="{% if LANGUAGE_CODE == 'ar' %}تصدير الجدول{% else %}Export timetable{% endif %}">{% if LANGUAGE_CODE == 'ar' %}تصدير{% else %}Export{% endif %}</button>
     <div class="ux-menu-anchor">
       <button class="btn btn-neutral btn-icon tws-more" id="twsMore" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="twsMoreMenu" aria-label="{% if LANGUAGE_CODE == 'ar' %}أوامر إضافية{% else %}More commands{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}أوامر إضافية{% else %}More commands{% endif %}">{% icon "more" %}</button>
       <div id="twsMoreMenu" class="ux-menu" role="menu" aria-labelledby="twsMore" data-align="end" style="display:none">
@@ -55,7 +55,7 @@
         <button type="button" role="menuitem" tabindex="-1" class="ux-menu-item" id="twsClose"><span class="ux-menu-title">{% if LANGUAGE_CODE == 'ar' %}إغلاق{% else %}Close{% endif %}</span></button>
       </div>
     </div>
-    <button class="btn btn-primary" id="twsPublish" type="button" disabled aria-label="{% if LANGUAGE_CODE == 'ar' %}نشر السيناريو{% else %}Publish scenario{% endif %}">{% if LANGUAGE_CODE == 'ar' %}نشر{% else %}Publish{% endif %}</button>
+    <button class="btn btn-primary" id="twsPublish" type="button" disabled aria-label="{% if LANGUAGE_CODE == 'ar' %}نشر الجدول{% else %}Publish timetable{% endif %}">{% if LANGUAGE_CODE == 'ar' %}نشر{% else %}Publish{% endif %}</button>
 {% endblock %}
 
 {% block content %}
@@ -149,10 +149,10 @@
       <button type="button" class="btn btn-sm btn-icon btn-neutral" id="twsAddCourse" aria-label="{% if LANGUAGE_CODE == 'ar' %}إضافة مقرر أو شعبة{% else %}Add a course or section{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}إضافة مقرر أو شعبة{% else %}Add a course or section{% endif %}">{% icon "plus" %}</button>
       <button type="button" class="btn btn-sm btn-neutral" id="twsDepartments" hidden>{% if LANGUAGE_CODE == 'ar' %}الأقسام{% else %}Departments{% endif %}</button>
     </div>
-    {# The programmes' weekly meetings for this scenario's courses, drawn by the page only when a course has something to say. #}
+    {# The programmes' weekly meetings for this timetable's courses, drawn by the page only when a course has something to say. #}
     <div class="tws-meeting-summary" id="twsMeetingSummary" hidden></div>
     <div class="ux-pane-body" id="twsSidebarBody">
-      <p class="tws-empty-state">{% if LANGUAGE_CODE == 'ar' %}اختر سيناريو أولاً{% else %}Select a scenario first{% endif %}</p>
+      <p class="tws-empty-state">{% if LANGUAGE_CODE == 'ar' %}اختر جدولاً أولاً{% else %}Select a timetable first{% endif %}</p>
     </div>
   </aside>
   <div class="tws-quad" id="twsQuad">

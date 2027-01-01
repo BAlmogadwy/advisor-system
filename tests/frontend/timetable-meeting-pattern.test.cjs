@@ -785,7 +785,7 @@ test('split: a weekly-meetings save starts the placing of that course again, fro
 
 for (const [lang, before, refused, said, label] of [
   ['en', AI222_S1, 'shape', 'AI222 meets 2 × 100 min a week in this scenario; these meetings are 75 + 75 min. Choose one of its 2 × 100 min patterns.', PATTERN_75],
-  ['ar', AI222_S1, 'shape', `لم يُوضع شيء: يجتمع ${iso('AI222')} في هذا السيناريو بواقع ٢ × ١٠٠ دقيقة أسبوعياً.`, PATTERN_75],
+  ['ar', AI222_S1, 'shape', `لم يُوضع شيء: يجتمع ${iso('AI222')} في هذا الجدول بواقع ٢ × ١٠٠ دقيقة أسبوعياً.`, PATTERN_75],
   ['en', AI222_NONE, 'count', 'AI222 needs a complete 2-meeting section pattern.', SINGLE],
   ['ar', AI222_NONE, 'count', 'لم يُوضع شيء: يحتاج هذا المقرر الآن إلى نمطه الأسبوعي كاملاً.', SINGLE],
 ]) test(`split (${lang}): a target refused for its weekly ${refused === 'shape' ? 'shape' : 'number of meetings'} (changed in another tab) is said, and the placing starts again for the course’s weekly meetings now`, async t => {
@@ -952,7 +952,7 @@ test('split: Add to scenario says its own message for a page that is not JSON; t
     chosen.value = 'STAT103::PROBABILITY'; chosen.dispatchEvent(new c.w.Event('change'));
     button(editorForm, arabic ? 'حفظ اللقاءات الأسبوعية' : 'Save weekly meetings').click();
     await wait(() => editorForm.querySelector('[role=alert]').textContent);
-    assert.equal(editorForm.querySelector('[role=alert]').textContent, arabic ? 'انتظر انتهاء نسخ السيناريو.' : 'Wait for the scenario copy to finish.');
+    assert.equal(editorForm.querySelector('[role=alert]').textContent, arabic ? 'انتظر انتهاء نسخ الجدول.' : 'Wait for the timetable copy to finish.');
     assert.deepEqual([c.notices, c.requests.filter(row => row.options.method === 'POST')], [[], []], 'said in the dialog, nothing sent');
   }
 });

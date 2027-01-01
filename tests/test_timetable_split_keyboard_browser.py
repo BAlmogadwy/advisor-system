@@ -133,13 +133,13 @@ MARKS = r"""() => {
 
 WORDS = {
     "en": {
-        "failed": "The scenarios could not be loaded. The server answered with error 500. Try again.",
+        "failed": "The timetables could not be loaded. The server answered with error 500. Try again.",
         "again": "Try again",
         "ended": "Your session has ended. Sign in again.",
         "sign in": "Sign in",
     },
     "ar": {
-        "failed": "تعذّر تحميل السيناريوهات. ردّ الخادم بالخطأ 500. حاول مرة أخرى.",
+        "failed": "تعذّر تحميل الجداول. ردّ الخادم بالخطأ 500. حاول مرة أخرى.",
         "again": "حاول مرة أخرى",
         "ended": "انتهت جلستك. سجّل الدخول من جديد.",
         "sign in": "تسجيل الدخول",

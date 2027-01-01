@@ -20,11 +20,11 @@ const $ = id => document.getElementById(id);
 const icon = (name, size = 16) => (window.uiIcon ? window.uiIcon(name, size) : '');
 
 const T = {
-  selectScenario: IS_AR ? 'اختر سيناريو' : 'Select scenario',
+  selectScenario: IS_AR ? 'اختر جدولاً' : 'Select a timetable',
   selectBoard: IS_AR ? 'اختر لوحة' : 'Select a board',
-  publishConfirm: IS_AR ? 'نشر هذا السيناريو؟' : 'Publish this scenario?',
+  publishConfirm: IS_AR ? 'نشر هذا الجدول؟' : 'Publish this timetable?',
   optimiseConfirm: IS_AR ? 'تشغيل التحسين (بدون إعادة توليد)؟ قد يستغرق عدة دقائق.' : 'Run Optimise Current (no regenerate)? This can take several minutes.',
-  noScenario: IS_AR ? 'لا يوجد سيناريو' : 'No scenario selected',
+  noScenario: IS_AR ? 'لم يُختر جدول' : 'No timetable selected',
   group: IS_AR ? 'مج' : 'G',
   courses: IS_AR ? 'مقررات' : 'courses',
   placed: IS_AR ? 'موضوعة' : 'Placed',
@@ -62,7 +62,7 @@ const TEACHER_RULE_KIND = IS_AR ? 'المدرّس غير متاح في هذا ا
 function serverRefusalWords(error) {
   const code = error && typeof error === 'object' ? error.code : '';
   if (code === 'PLACEMENT_EXTERNALLY_OWNED') {
-    return IS_AR ? 'يملك سيناريو آخر وقت هذه الشعبة وقاعتها؛ عدّلها هناك.' : "Another scenario owns this section's time and room; change it there.";
+    return IS_AR ? 'يملك جدول آخر وقت هذه الشعبة وقاعتها؛ عدّلها هناك.' : "Another timetable owns this section's time and room; change it there.";
   }
   if (code !== 'SECTION_LABEL_IN_USE') return '';
   const { course_code: course = '', label = '', next_free: next = '' } = error.details || {};
@@ -70,10 +70,10 @@ function serverRefusalWords(error) {
   const pair = [course, label].filter(Boolean).join(' ');
   const name = pair ? ltrIsolate(pair) : '';
   if (IS_AR) {
-    const placed = name ? `الشعبة ${name} موضوعة بالفعل في هذا السيناريو.` : 'هذه الشعبة موضوعة بالفعل في هذا السيناريو.';
+    const placed = name ? `الشعبة ${name} موضوعة بالفعل في هذا الجدول.` : 'هذه الشعبة موضوعة بالفعل في هذا الجدول.';
     return next ? `${placed} أول شعبة متاحة: ${ltrIsolate(next)}.` : placed;
   }
-  const placed = `${name || 'This section'} is already placed in this scenario.`;
+  const placed = `${name || 'This section'} is already placed in this timetable.`;
   return next ? `${placed} The next free section is ${ltrIsolate(next)}.` : placed;
 }
 /* Says such a refusal (a warning: a rule refused the write, nothing failed).
@@ -117,7 +117,7 @@ function shapeRefusalWords(error) {
   const lengths = (Array.isArray(minutes) ? minutes : []).map(Number).filter(n => n > 0).sort((a, b) => a - b);
   if (!lengths.length) return `لم يُوضع شيء: يحتاج ${course} الآن إلى نمطه الأسبوعي كاملاً.`;
   const text = lengths.length > 1 && lengths.every(n => n === lengths[0]) ? `${lengths.length} × ${lengths[0]}` : lengths.join(' + ');
-  return `لم يُوضع شيء: يجتمع ${course} في هذا السيناريو بواقع ${text.replace(/\d/g, digit => '٠١٢٣٤٥٦٧٨٩'[digit])} دقيقة أسبوعياً.`;
+  return `لم يُوضع شيء: يجتمع ${course} في هذا الجدول بواقع ${text.replace(/\d/g, digit => '٠١٢٣٤٥٦٧٨٩'[digit])} دقيقة أسبوعياً.`;
 }
 
 const DAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU'];
@@ -365,7 +365,7 @@ function splitReadOnly(section) {
 }
 function splitReadOnlyWords() {
   if (S.scenarioMeta?.status !== 'published' && splitViewOnly()) return globalThis.TimetableAccess.viewOnlyWords(S.scenarioMeta);
-  return IS_AR ? 'السيناريو منشور' : 'Published scenarios are read-only';
+  return IS_AR ? 'الجدول منشور' : 'Published timetables are read-only';
 }
 /* A change this person may not make is not even started: says why. */
 function heldBack(section) {
@@ -488,7 +488,7 @@ async function api(url, opts = {}, onError = null) {
     }
   }
   if (writes && COPY_ACTIVITY.pending && _copyToken !== COPY_ACTIVITY.pending) {
-    const message = IS_AR ? 'انتظر انتهاء نسخ السيناريو.' : 'Wait for the scenario copy to finish.';
+    const message = IS_AR ? 'انتظر انتهاء نسخ الجدول.' : 'Wait for the timetable copy to finish.';
     if (onError) onError(message); else notify.warning(message);
     return null;
   }
@@ -3671,7 +3671,7 @@ async function loadSplitScenarios(preferredScenarioId = null) {
   const data = await api(`/ops/tw/scenarios/${qs}`, {}, message => { reason = message; });
   if (revision !== splitScenarioRevision) return;
   if (!data) {
-    showSplitLoadFailure(IS_AR ? 'تعذّر تحميل السيناريوهات.' : 'The scenarios could not be loaded.', reason,
+    showSplitLoadFailure(IS_AR ? 'تعذّر تحميل الجداول.' : 'The timetables could not be loaded.', reason,
       () => loadScenarios(preferredScenarioId));
     return;
   }
@@ -3690,7 +3690,7 @@ async function loadSplitScenarios(preferredScenarioId = null) {
       S.scenarios = scoped?.scenarios || [detail.scenario];
       if (!S.scenarios.some(scenario => String(scenario.id) === String(requested))) S.scenarios.unshift(detail.scenario);
     } else {
-      notify.warning(IS_AR ? 'تعذر فتح السيناريو المحدد.' : 'The requested scenario could not be opened.');
+      notify.warning(IS_AR ? 'تعذر فتح الجدول المحدد.' : 'The requested timetable could not be opened.');
     }
   }
   const sel = $('twsScenario');
@@ -3712,7 +3712,7 @@ async function loadSplitScenarios(preferredScenarioId = null) {
   } else if (requested) {
     sel.value = '';
     await onScenarioChange();
-    if (reason) showSplitLoadFailure(IS_AR ? 'تعذر فتح السيناريو المحدد.' : 'The requested scenario could not be opened.', reason,
+    if (reason) showSplitLoadFailure(IS_AR ? 'تعذر فتح الجدول المحدد.' : 'The requested timetable could not be opened.', reason,
       () => loadScenarios(requested));
   } else {
     // This term has none: a failure the panes still say is over.
@@ -3808,7 +3808,7 @@ async function loadSplitScenario() {
   if (revision !== splitScenarioRevision) return false;
   if (!Array.isArray(bdata?.boards)) {
     if (!S.scenarioId) $('twsScenario').value = '';
-    showSplitLoadFailure(IS_AR ? 'تعذّر فتح هذا السيناريو.' : 'This scenario could not be opened.', reason,
+    showSplitLoadFailure(IS_AR ? 'تعذّر فتح هذا الجدول.' : 'This timetable could not be opened.', reason,
       () => { $('twsScenario').value = sid; return onScenarioChange(); });
     return false;
   }
@@ -7077,7 +7077,7 @@ function setStudentBlockersCount(value) {
 function renderRpanelStudentBlockers(body) {
   if (!S.scenarioId) {
     $('twsRpCountStudents').textContent = '';
-    body.innerHTML = quietHtml(IS_AR ? 'اختر سيناريو أولاً' : 'Select a scenario first');
+    body.innerHTML = quietHtml(IS_AR ? 'اختر جدولاً أولاً' : 'Select a timetable first');
     return;
   }
   const scenarioId = S.scenarioId;
@@ -7428,7 +7428,7 @@ const REPAIR_WORDS = {
   demandTitle: IS_AR ? 'الطلبات العالقة' : 'Blocked demand',
   activeRequests: repairCount('طلبات قائمة', n => `${n} active request${n === 1 ? '' : 's'}`),
   explicitRequests: repairCount('أُدخلت يدوياً', n => `explicit ${n}`),
-  scenarioRequests: repairCount('من السيناريو', n => `scenario ${n}`),
+  scenarioRequests: repairCount('من الجدول', n => `timetable ${n}`),
   alreadyRegistered: repairCount('مسجلون من قبل', n => `${n} already registered`),
   registered: IS_AR ? 'مسجل من قبل' : 'already registered',
   ignored: repairCount('مستبعدة', n => `${n} ignored`),
@@ -7530,8 +7530,8 @@ const REPAIR_WORDS = {
   slotApplied: IS_AR ? id => `تم تطبيق الإصلاح ${ltrIsolate(id)}. الاسترجاع متاح من لوحة الإصلاح.` : id => `Optimisation ${id} applied. Rollback is available from the repair panel.`,
   // The whole-board plan
   planTitle: IS_AR ? 'خطة إصلاح الطلاب غير المحلولين' : 'Global unresolved-student repair',
-  planSub: IS_AR ? 'خطة للسيناريو كله من إصلاحات محسوبة على طلابه' : 'Scenario-level plan using actual student repair runs',
-  planIntro: IS_AR ? 'تُبنى الخطة من طلبات السيناريو الحالية، ولا يُطبَّق شيء قبل اعتمادها. هدفها الأول تقليل عدد الطلاب العالقين.' : 'Build an approval-first plan from current scenario demand. The primary objective is to reduce unresolved students.',
+  planSub: IS_AR ? 'خطة للجدول كله من إصلاحات محسوبة على طلابه' : 'A plan for the whole timetable, from repairs worked out with its own students',
+  planIntro: IS_AR ? 'تُبنى الخطة من طلبات الجدول الحالية، ولا يُطبَّق شيء قبل اعتمادها. هدفها الأول تقليل عدد الطلاب العالقين.' : 'The plan is built from the timetable’s current demand, and nothing is applied before you approve it. Its first aim is fewer unresolved students.',
   maxPlacements: IS_AR ? 'أقصى عدد للشعب' : 'Max placements',
   solverSeconds: IS_AR ? 'ثواني الحساب' : 'Solver seconds',
   courseKeys: IS_AR ? 'رموز المقررات (اختياري)، بينها فواصل' : 'Optional course keys, separated by commas',
@@ -7541,8 +7541,8 @@ const REPAIR_WORDS = {
   approvePlan: IS_AR ? 'اعتماد الخطة' : 'Approve plan',
   applyPlan: IS_AR ? 'تطبيق الخطة' : 'Apply plan',
   rollbackPlan: IS_AR ? 'استرجاع ما قبل الخطة' : 'Rollback plan',
-  scenarioFirst: IS_AR ? 'اختر سيناريو أولاً' : 'Select a scenario first',
-  before: IS_AR ? 'العالقون الآن' : 'Scenario unresolved',
+  scenarioFirst: IS_AR ? 'اختر جدولاً أولاً' : 'Select a timetable first',
+  before: IS_AR ? 'العالقون الآن' : 'Unresolved now',
   after: IS_AR ? 'العالقون بعد الخطة' : 'After plan',
   studentsRecovered: IS_AR ? 'لم يعودوا عالقين' : 'Students recovered',
   existingLost: IS_AR ? 'المقررات المفقودة' : 'Existing lost',
@@ -7557,8 +7557,8 @@ const REPAIR_WORDS = {
   crossBoard: IS_AR ? 'التعارض بين اللوحات للعلم فقط' : 'cross-board diagnostic only',
   skippedTitle: IS_AR ? 'إصلاحات تُركت' : 'Skipped opportunities',
   noItems: IS_AR
-    ? 'لا يوجد إصلاح جاهز للتطبيق في الشعب التي فُحصت. افحص شعباً أكثر، أو استخدم «تحسين الحالي» لتقليل الطلاب العالقين في السيناريو كله.'
-    : 'No apply-ready repair items were found for the scanned actual unresolved-student hotspots. Try a wider scan or use Optimise current for scenario-level unresolved-student improvement.',
+    ? 'لا يوجد إصلاح جاهز للتطبيق في الشعب التي فُحصت. افحص شعباً أكثر، أو استخدم «تحسين الحالي» لتقليل الطلاب العالقين في الجدول كله.'
+    : 'No apply-ready repair items were found for the scanned actual unresolved-student hotspots. Scan more sections, or use Optimise current to reduce unresolved students in the whole timetable.',
   placement: IS_AR ? id => `اللقاء ${ltrIsolate(id)}` : id => `Placement ${id}`,
   course: IS_AR ? 'المقرر' : 'Course',
   movesToo: IS_AR ? section => `ينقل ${section} أيضاً` : section => `Moves ${section} too`,
@@ -7579,8 +7579,8 @@ const REPAIR_WORDS = {
     : (section, how, some, all) => `Checking ${section}, ${how} (${some} of ${all})…`,
   tooLong: IS_AR ? 'استغرق بناء الخطة وقتاً أطول من المسموح به.' : 'The plan took too long to build.',
   notBuilt: IS_AR
-    ? why => `تعذّر بناء الخطة. راجع حالة السيناريو ثم حاول مرة أخرى.${why ? ` السبب: ${why}` : ''}`
-    : why => `The plan could not be built${why ? `: ${why}` : ''}. Check the current scenario state and try again.`,
+    ? why => `تعذّر بناء الخطة. راجع حالة الجدول ثم حاول مرة أخرى.${why ? ` السبب: ${why}` : ''}`
+    : why => `The plan could not be built${why ? `: ${why}` : ''}. Check the timetable and try again.`,
   planFailed: IS_AR ? 'فشل بناء خطة الإصلاح' : 'Global repair plan failed',
   planReady: IS_AR ? 'خطة الإصلاح جاهزة' : 'Global repair plan ready',
   planApproveFailed: IS_AR ? 'فشل اعتماد خطة الإصلاح' : 'Global repair approval failed',
@@ -9110,7 +9110,7 @@ function renderRpanelRepair(body) {
         <option value="lectures_only" ${RP.repair.moveScope === 'lectures_only' ? 'selected' : ''}>${REPAIR_WORDS.lecturesOnly}</option>
       </select>`)}
       ${repairFieldHtml(REPAIR_WORDS.blockedStudents, safeHtml`<textarea id="twsRepairBlockedIds" class="form-control" rows="2" placeholder="${REPAIR_WORDS.blockedIds}">${RP.repair.blockedIdsText || ''}</textarea>`)}
-      <p class="ux-field-hint">${IS_AR ? 'اترك القائمة فارغة لاستخدام طلبات المقرر من السيناريو.' : 'Leave blank to use scenario course demand as the recovery target.'}</p>
+      <p class="ux-field-hint">${IS_AR ? 'اترك القائمة فارغة لاستخدام طلبات المقرر من الجدول.' : 'Leave blank to use the timetable’s demand for the course.'}</p>
       <button class="btn btn-primary" id="twsRunRepair" type="button" ${RP.repair.busy ? 'disabled' : ''}>${RP.repair.busy ? REPAIR_WORDS.analysing : REPAIR_WORDS.analyse}</button>
     </div>
     ${repairRunSummaryHtml(run)}
@@ -9645,7 +9645,7 @@ function sidebarRowHtml(b) {
   // Its students by programme, and whether sections are shared between programmes.
   const plans = Object.entries(courseLens?.plans || {}).filter(([, count]) => Number(count) > 0)
     .map(([plan, count]) => repairCode(`${planLensName(plan)} ${count}`));
-  if (plans.length && courseLens.shared_overflow) plans.push(IS_AR ? 'العدد الزائد مشترك' : 'shared sections');
+  if (plans.length && courseLens.shared_overflow) plans.push(IS_AR ? 'شعب مشتركة' : 'shared sections');
   // (An id, not the row itself: the row is looked up again when it is used.)
   return safeHtml`<div class="tws-sec-item${exhausted && ' exhausted'}" draggable="${places ? 'true' : 'false'}" ${places ? 'role=button tabindex=0' : ''} data-key="${courseKeyOf(b)}" data-code="${b.course_code}" data-used="${used}" data-hue="${courseHue(b)}" title="${b.department || b.course_code} · ${PAGE_WORDS.credits(b.credit_hours || 0)}">
       <b class="code">${b.course_code}</b><span class="count"><span class="used">${used}</span>/${b.planned_sections || 0}</span>
@@ -9667,7 +9667,7 @@ function renderSidebar() {
   $('twsSidebarLeft').textContent = IS_AR ? `متبقية: ${left}` : `${left} to place`;
   $('twsSidebarLeft').hidden = !left;
   if (!S.scenarioId) {
-    body.innerHTML = quietHtml(IS_AR ? 'اختر سيناريو أولاً' : 'Select a scenario first');
+    body.innerHTML = quietHtml(IS_AR ? 'اختر جدولاً أولاً' : 'Select a timetable first');
     return;
   }
   const q = (SB.search || S.search || '').trim().toUpperCase();
@@ -9835,7 +9835,7 @@ async function openGenerateModal() {
       <p class="ux-field-hint full" id="twsGenStatus" role="status"></p>
     </div>`;
   openModal({
-    title: IS_AR ? 'توليد سيناريو جديد' : 'Generate new scenario',
+    title: IS_AR ? 'توليد جدول' : 'Generate a timetable',
     body,
     buttons: [
       { label: IS_AR ? 'إلغاء' : 'Cancel' },
@@ -9895,7 +9895,7 @@ async function openGenerateModal() {
         sel.value = String(data.scenario.id);
         await onScenarioChange();
         if (!data.build_job_id && !buildResult) {
-          notify.warning(IS_AR ? 'أُنشئ السيناريو؛ لم يبدأ البناء. استخدم إعادة البناء الكاملة.' : 'Scenario created; build did not start. Use Full rebuild.');
+          notify.warning(IS_AR ? 'أُنشئ الجدول؛ لم يبدأ البناء. استخدم إعادة البناء الكاملة.' : 'Timetable created; build did not start. Use Full rebuild.');
           return;
         }
         if (engine === 'scheduler') {
@@ -9950,8 +9950,8 @@ function openCopyScenarioModal() {
     }
   };
   openModal({
-    title: IS_AR ? 'نسخ السيناريو' : 'Copy scenario',
-    body: safeHtml`<p>${IS_AR ? 'إنشاء مسودة مستقلة تحفظ الجدول والقاعات والأقفال والطلاب والإعدادات. يبقى السيناريو الأصلي كما هو.' : 'Create an independent draft with the timetable, rooms, locks, students and settings. The original scenario stays unchanged.'}</p>
+    title: IS_AR ? 'نسخة من هذا الجدول' : 'Copy of this timetable',
+    body: safeHtml`<p>${IS_AR ? 'إنشاء مسودة مستقلة تحفظ الجدول والقاعات والأقفال والطلاب والإعدادات. يبقى الجدول الأصلي كما هو.' : 'Create an independent draft with the timetable, rooms, locks, students and settings. The original timetable stays unchanged.'}</p>
       ${windowFieldHtml('twsCopyName', IS_AR ? 'اسم النسخة (اختياري)' : 'Copy name (optional)', safeHtml`<input class="form-control" id="twsCopyName" type="text" maxlength="200" value="${defaultName}" autocomplete="off">`)}
       <p class="ux-field-hint" id="twsCopyStatus" role="status" aria-live="polite"></p>`,
     buttons: [
@@ -9992,7 +9992,7 @@ function openCopyScenarioModal() {
           if (copied) {
             selector.value = '';
             clearLoadedSplitScenario();
-            notify.warning(IS_AR ? `حُفظت النسخة «${copied.name}» (رقم ${copied.id}). تعذر فتحها؛ اخترها من قائمة السيناريوهات.` : `Copy “${copied.name}” (ID ${copied.id}) was saved but could not be opened. Select it from the scenario list.`);
+            notify.warning(IS_AR ? `حُفظت النسخة «${copied.name}» (رقم ${copied.id}). تعذر فتحها؛ اخترها من قائمة الجداول.` : `Copy “${copied.name}” (ID ${copied.id}) was saved but could not be opened. Select it from the timetable list.`);
           }
           else { status.textContent = serverSaid(error.message); notify.error(serverSaid(error.message)); return false; }
         } finally {
@@ -10012,12 +10012,12 @@ async function openNewScenarioModal() {
   const body = safeHtml`<div class="tws-form">
       ${windowFieldHtml('twsSNYear', IS_AR ? 'السنة' : 'Year', safeHtml`<input class="form-control" id="twsSNYear" type="text" inputmode="numeric" value="${DEFAULT_YEAR || '1448'}">`)}
       ${windowFieldHtml('twsSNSem', IS_AR ? 'الفصل' : 'Term', safeHtml`<input class="form-control" id="twsSNSem" type="text" inputmode="numeric" value="${DEFAULT_TERM || '1'}">`)}
-      ${windowFieldHtml('twsSNName', IS_AR ? 'الاسم' : 'Name', safeHtml`<input class="form-control" id="twsSNName" type="text" placeholder="${IS_AR ? 'مثال: سيناريو أ' : 'e.g. Scenario A'}">`, 'full')}
+      ${windowFieldHtml('twsSNName', IS_AR ? 'الاسم' : 'Name', safeHtml`<input class="form-control" id="twsSNName" type="text" placeholder="${IS_AR ? 'مثال: جدول أ' : 'e.g. Timetable A'}">`, 'full')}
       ${globalThis.TimetableAccess?.asksForArea() && safeHtml`<div class="full tws-area" id="twsSNArea"></div>`}
       <p class="ux-field-hint full">${IS_AR ? 'تُضاف اللوحات بعد الإنشاء.' : 'Boards are added afterwards.'}</p>
     </div>`;
   openModal({
-    title: IS_AR ? 'سيناريو فارغ' : 'Empty scenario',
+    title: IS_AR ? 'جدول فارغ' : 'Blank timetable',
     body,
     buttons: [
       { label: IS_AR ? 'إلغاء' : 'Cancel' },
@@ -10025,7 +10025,7 @@ async function openNewScenarioModal() {
         const year = parseInt(document.getElementById('twsSNYear').value.trim());
         const term = parseInt(document.getElementById('twsSNSem').value.trim());
         const raw = (document.getElementById('twsSNName').value || '').trim();
-        const name = raw || `Scenario ${new Date().toISOString().slice(0, 10)}`;
+        const name = raw || `Timetable ${new Date().toISOString().slice(0, 10)}`;
         if (!year || !term) { notify.error(IS_AR ? 'أدخل السنة والفصل' : 'Enter year and semester'); return false; }
         const access = globalThis.TimetableAccess;
         const area = access?.asksForArea() ? access.areaValues('twsSN') : {};
@@ -10035,7 +10035,7 @@ async function openNewScenarioModal() {
           body: JSON.stringify({ academic_year: year, term, name, ...area }),
         });
         if (!data) return false;
-        notify.success(IS_AR ? 'تم الإنشاء' : 'Scenario created');
+        notify.success(IS_AR ? 'تم إنشاء الجدول' : 'Timetable created');
         await loadScenarios(String(data.scenario.id));
         $('twsScenario').value = String(data.scenario.id);
         await onScenarioChange();
@@ -10050,7 +10050,7 @@ globalThis.TimetableAccess?.applyTo({
   make: ['twsGenerate', 'twsNewScenario'], electives: ['twsElectives'],
 });
 async function openNewBoardModal() {
-  if (!S.scenarioId) { notify.error(IS_AR ? 'اختر سيناريو أولاً' : 'Select a scenario first'); return; }
+  if (!S.scenarioId) { notify.error(IS_AR ? 'اختر جدولاً أولاً' : 'Select a timetable first'); return; }
   const body = safeHtml`<div class="tws-form">
       ${windowFieldHtml('twsBLabel', IS_AR ? 'اسم اللوحة' : 'Board label', safeHtml`<input class="form-control" id="twsBLabel" type="text" placeholder="${IS_AR ? 'مثال: المستوى 5، المجموعة ب' : 'Term 5 Group B'}">`, 'wide')}
       ${windowFieldHtml('twsBTerm', IS_AR ? 'المستوى' : 'Nominal term', safeHtml`<input class="form-control" id="twsBTerm" type="text" inputmode="numeric" placeholder="5">`)}
@@ -10089,7 +10089,7 @@ async function openNewBoardModal() {
 
 /* ── Slot editor ─────────────────────────────────────────────────── */
 function openSlotEditorModal() {
-  if (!S.scenarioId || !S.scenarioMeta) { notify.error(IS_AR ? 'اختر سيناريو أولاً' : 'Select a scenario first'); return; }
+  if (!S.scenarioId || !S.scenarioMeta) { notify.error(IS_AR ? 'اختر جدولاً أولاً' : 'Select a timetable first'); return; }
   if (splitReadOnly()) { notify.error(splitReadOnlyWords()); return; }
   const SC = window.TimetableSlotConfig;
   const lectureSlots = boardLectureSlots(S.scenarioMeta);
@@ -10171,7 +10171,7 @@ const ELECTIVES = window.TimetableElectives?.start({
   say: (words, bad) => (bad ? notify.warning(words) : notify.success(words)),
 }) || null;
 function openElectives() {
-  if (!S.scenarioMeta) { notify.error(IS_AR ? 'اختر سيناريو أولاً' : 'Select a scenario first'); return; }
+  if (!S.scenarioMeta) { notify.error(IS_AR ? 'اختر جدولاً أولاً' : 'Select a timetable first'); return; }
   const { academic_year: year, term, programs, gender } = S.scenarioMeta;
   ELECTIVES?.open({ year, term, programme: programs?.[0], side: gender }, () => $('twsMore'));
 }
@@ -10769,7 +10769,7 @@ function setBlockMode(on) {
 }
 
 function toggleBlockMode() {
-  if (!S.scenarioMeta) { notify.error(IS_AR ? 'اختر سيناريو أولاً' : 'Select a scenario first'); return; }
+  if (!S.scenarioMeta) { notify.error(IS_AR ? 'اختر جدولاً أولاً' : 'Select a timetable first'); return; }
   if (splitReadOnly()) { notify.error(splitReadOnlyWords()); return; }
   setBlockMode(!S.blockMode);
   const hint = $('twsStatusHover');
@@ -10888,7 +10888,7 @@ const BLOCK_SCOPES_PENDING = new Set();
    one. */
 async function doBlockScope(head) {
   if (!head) return;
-  if (!S.scenarioId || !S.scenarioMeta) { notify.error(IS_AR ? 'اختر سيناريو أولاً' : 'Select a scenario first'); return; }
+  if (!S.scenarioId || !S.scenarioMeta) { notify.error(IS_AR ? 'اختر جدولاً أولاً' : 'Select a timetable first'); return; }
   if (splitReadOnly()) { notify.error(splitReadOnlyWords()); return; }
   const day = head.dataset.blockDay;
   const start = head.dataset.blockStart;
@@ -10932,7 +10932,7 @@ async function doBlockScope(head) {
    counts the scenario's meetings at that time, on every board: a block never
    moves one, and the publish check flags each while its cell is blocked. */
 async function doToggleBlockedSlot(day, start) {
-  if (!S.scenarioId || !S.scenarioMeta) { notify.error(IS_AR ? 'اختر سيناريو أولاً' : 'Select a scenario first'); return; }
+  if (!S.scenarioId || !S.scenarioMeta) { notify.error(IS_AR ? 'اختر جدولاً أولاً' : 'Select a timetable first'); return; }
   if (splitReadOnly()) { notify.error(splitReadOnlyWords()); return; }
   if (!day || !start) return;
   const scenarioId = S.scenarioId;

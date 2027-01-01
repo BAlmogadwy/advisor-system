@@ -336,7 +336,7 @@ forBoth('T opens it for the class that has the keyboard; one whose time cannot c
   assert.equal(h.toasts.length, 3, h.toasts.join());
   assert.match(h.toasts[0], /locked/);
   assert.equal(h.toasts[1], 'An English section moves only by its weekly patterns.');
-  assert.match(h.toasts[2], /^Another scenario owns/);
+  assert.match(h.toasts[2], h.split ? /^Another timetable owns/ : /^Another scenario owns/);
   // An English class has no button for it at all.
   await select(h, 15);
   assert.equal(opener(h), null);
