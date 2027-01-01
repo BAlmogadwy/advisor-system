@@ -72,12 +72,12 @@ def test_planner_arabic_copy_calls_registration_evidence_what_it_is():
     for phrase in (
         # The registrar's rows, the forecast and a proposal are three things, and named so.
         "المسجّل الآن",
-        "المسجّل: {n}",
-        "كما هو مسجّل",
+        "المسجّل للفصل القادم",
+        "{n} مسجّلة",
+        "هذا جدولك المسجّل",
         "الجدول المتوقع",
-        "متوقع في {s}",
-        "كما هو متوقع",
-        "المتوقع، وليس مسجّلًا: {n}",
+        "{n} متوقعة وغير مسجّلة",
+        "هذا الجدول متوقع وليس مسجّلًا",
         "الجدول المقترح",
         # Nothing here registers anything.
         "نُسخت القائمة. نسخها لا يسجّل أي مقرر.",

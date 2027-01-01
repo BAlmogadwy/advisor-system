@@ -172,10 +172,11 @@ the sections of its own students. `core/services/section_homes.py` holds the rul
 - **Rooms.** A section with a limit of its own asks for a room with that many chairs,
   with nothing added for late students. Any other asks as before (H12).
 - **Section Planning counts the same way,** so it shows the sections that Generate
-  makes. Only the electives that a slot stands for may differ, as they do for one
-  department. With no programme on screen its list of limits names what each department
-  declares, where that differs; a number typed there holds for all of them. The list does
-  not know the largest lab: the plan below it does.
+  makes, for one department as for several (ADR-037). What is never on a timetable
+  (`timetable_course_exclusion.py`: projects, training, the 101 courses) belongs to no
+  department's count and is added up apart. With no programme on screen its list of limits
+  names what each department declares, where that differs; a number typed there holds for
+  all of them. The list does not know the largest lab: the plan below it does.
 - **By hand.** A new section says which department opens it, and gets that department's
   own limit. A section taken off the timetable stays its department's: a new one never takes
   its name. The Departments window lists

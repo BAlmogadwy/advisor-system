@@ -940,8 +940,7 @@ test('a resolved elective names its slot and where its limit comes from', async 
   const data = generated([planRow('AI463', {
     num_sections: 3, total_students: 70, max_per_section: 30, limit_source: 'slot', slots: ['AI1'], is_external: true,
   })]);
-  data.electives = { dropped_total: 10, dropped: [
-    { program: 'AI', slot: 'AI2', reason: 'not_published', students: 5 },
+  data.electives = { dropped_total: 5, dropped: [
     { program: 'AI', slot: 'AI3', reason: 'no_eligible_course', students: 3 },
     { program: 'AI', slot: 'AI4', reason: 'courses_exhausted', students: 2 },
   ] };
@@ -955,8 +954,8 @@ test('a resolved elective names its slot and where its limit comes from', async 
   assert.equal(slot.title, say('Fills elective slot AI1', 'يملأ الخانة الاختيارية AI1'));
   assert.equal(tr.querySelector('.sp-limit-src').textContent, say('AI1 limit', 'حد AI1'));
   assert.equal(ui.text('spElectiveNote'), say(
-    '10 elective-slot requests became no course and are not in the plan: AI AI2 — not published for this term (5); AI AI3 — no course the student is eligible for (3); AI AI4 — its courses already fill the student\'s other slots (2).',
-    '10 طلب لخانة اختيارية لم يصبح مقرراً وليس في الخطة: AI AI2 — غير منشورة لهذا الفصل (5); AI AI3 — لا مقرر مؤهَّل له الطالب (3); AI AI4 — مقرراتها تملأ خانات الطالب الأخرى (2).',
+    '5 elective-slot requests became no course and are not in the plan: AI AI3 — no course the student is eligible for (3); AI AI4 — its courses already fill the student\'s other slots (2).',
+    '5 طلب لخانة اختيارية لم يصبح مقرراً وليس في الخطة: AI AI3 — لا مقرر مؤهَّل له الطالب (3); AI AI4 — مقرراتها تملأ خانات الطالب الأخرى (2).',
   ));
 });
 
@@ -1414,7 +1413,13 @@ test('a second submit while Generate runs sends nothing more', async t => {
 /* ── A phone shows every course's numbers ── */
 
 /* A plan's summary as the server builds it (section_planning.compute_plan_summary). */
-function summaryOf(rows) {
+/* The server's totals: of what is on the timetable, and apart of what is not. */
+const summaryOf = rows => ({
+  ...totalsOf(rows.filter(row => !row.off_timetable)),
+  off_timetable: totalsOf(rows.filter(row => row.off_timetable)),
+});
+
+function totalsOf(rows) {
   const departments = {};
   rows.forEach(row => {
     const d = departments[row.department] ||= { department: row.department, courses: 0, sections: 0, students: 0, total_credits: 0 };
@@ -1646,7 +1651,7 @@ test('the summary\'s total row equals the KPIs, with a subtotal per group', asyn
 
   const doc = ui.window.document;
   assert.deepEqual(summaryGroups(ui), [['ours', ['AI', 'CS']], ['service', ['MATH']]]);
-  const total = cellsOf(doc.querySelector('#spDeptSummary tfoot tr[data-sum-total]'));
+  const total = cellsOf(doc.querySelector('#spDeptSummary tr[data-sum-total]'));
   assert.equal(String(total.sections), ui.text('spKpiSections'));
   assert.equal(String(total.courses), ui.text('spKpiCourses'));
   assert.deepEqual([total.sections, total.courses], [7, 3]);
@@ -1658,7 +1663,7 @@ test('the summary\'s total row equals the KPIs, with a subtotal per group', asyn
     ['القسم', 'الشعب', 'المقررات', 'المقاعد المطلوبة', 'ساعات التدريس'],
   ));
   // Each number sits under its own header, in every row.
-  for (const tr of doc.querySelectorAll('#spDeptSummary tr[data-dept], #spDeptSummary tfoot tr')) {
+  for (const tr of doc.querySelectorAll('#spDeptSummary tr[data-dept], #spDeptSummary tr[data-sum-total]')) {
     assert.deepEqual([...tr.children].slice(1).map(td => td.dataset.col), ['sections', 'courses', 'students', 'total_credits']);
   }
 });
@@ -1697,6 +1702,114 @@ test('several programmes: the summary totals the pooled KPIs, and each programme
     assert.ok(block.querySelector('.sp-sum-panel h6').textContent.includes(prog.program));
   });
   assert.deepEqual(summaryGroups(ui, blocks[1]), [['ours', ['DS']], ['service', ['MATH']]]);
+});
+
+/* ── What is no course with classes: said in its row, and added up apart ── */
+
+const OFF = say('Not on the timetable', 'خارج الجدول');
+const everyKind = () => [
+  planRow('AI331', { num_sections: 3, status: 'full' }),
+  planRow('AI492', { num_sections: 8, status: 'full', off_timetable: true }),
+  planRow('AI3', { num_sections: 2, status: 'full', no_course: 'not_published' }),
+  planRow('AI4', { status: 'underfilled', no_course: 'invalid_mapping' }),
+  planRow('AI5', { no_course: 'no_term_scope' }),
+  planRow('CHEM101', { status: 'underfilled', off_timetable: true }),
+  planRow('MATH203', { num_sections: 2, status: 'underfilled' }),
+  planRow('MATH204', { num_sections: 2 }),
+];
+const planned = async (t, data, program = 'AI') => {
+  const ui = await page(t, { program, generate: () => answer(data) });
+  ui.$('spGenerate').click();
+  await settle();
+  return ui;
+};
+
+test('a row that is no course with classes says what it is, and not how full it is', async t => {
+  const plan = everyKind();
+  const ui = await planned(t, { ...generated(plan), summary: summaryOf(plan) });
+  const none = say('No course chosen', 'لم يُختر مقرر');
+  const look = { full: 'sp-pill-full', under: 'sp-pill-under', off: 'sp-pill-ext', none: 'sp-pill-warn' };
+  const [full, under] = say(['Full', 'Underfilled'], ['ممتلئ', 'ناقص']);
+  assert.deepEqual([...ui.window.document.querySelectorAll('#spTable tbody tr')].map(tr => {
+    const status = tr.querySelector('.sp-c-status');
+    return [tr.dataset.code, status.textContent, [...status.children].map(pill => pill.className)];
+  }), [
+    ['AI331', full, [`sp-pill ${look.full}`]],
+    ['AI492', OFF, [`sp-pill ${look.off}`]],
+    ['AI3', none, [`sp-pill ${look.none}`]],
+    ['AI4', say('The chosen courses cannot be used', 'لا يمكن استخدام المقررات المختارة'), [`sp-pill ${look.none}`]],
+    ['AI5', none, [`sp-pill ${look.none}`]],
+    ['CHEM101', OFF, [`sp-pill ${look.off}`]],
+    ['MATH203', under, [`sp-pill ${look.under}`]],
+    ['MATH204', '', []],
+  ]);
+});
+
+test('the sections that are not on the timetable have a number of their own, with what it means', async t => {
+  const plan = everyKind();
+  let rows = plan;
+  const ui = await page(t, { generate: () => answer({ ...generated(rows), summary: summaryOf(rows) }) });
+  const tile = ui.$('spKpiOffTile');
+  const shown = () => [!tile.classList.contains('d-none'), ...['spKpiCourses', 'spKpiSections', 'spKpiOff'].map(ui.text)];
+  const plans = async () => { ui.$('spGenerate').click(); await settle(); };
+  await plans();
+  assert.deepEqual(shown(), [true, '6', '11', '9']);
+  const name = tile.querySelector('.k'), sign = name.querySelector('button.ux-info');
+  const words = ui.$(sign.getAttribute('aria-describedby'));
+  assert.ok(name.contains(words) && words.hidden, 'behind the sign, not beside it');
+  sign.remove();
+  words.remove();
+  assert.equal(name.textContent.trim().replace(/\s+/g, ' '), OFF);
+  assert.equal(sign.getAttribute('aria-label'), say('What “Not on the timetable” means', 'معنى «خارج الجدول»'));
+  assert.match(words.textContent, say(/^Sections of projects, training and the courses numbered 101\. .*no timetable gives them a time\.$/,
+    /^شعب المشاريع والتدريب والمقررات المنتهية بالرقم 101\. .*أي جدول وقتاً\.$/));
+  rows = plan.filter(row => !row.off_timetable);
+  await plans();
+  assert.deepEqual(shown(), [false, '6', '11', '0'], 'nothing to say: no tile');
+});
+
+test('the summary has them after its total, which leaves them out', async t => {
+  const plan = everyKind();
+  const ui = await planned(t, { ...generated(plan), summary: summaryOf(plan) });
+  const rows = [...ui.$('spDeptSummary').querySelectorAll('tbody tr')];
+  const numbers = tr => ['sections', 'courses', 'students', 'total_credits'].map(col => cellsOf(tr)[col]);
+  const word = (en, ar) => say(en, ar);
+  assert.deepEqual(rows.map(tr => [tr.firstElementChild.textContent, ...(tr.children.length > 1 ? numbers(tr) : [])]), [
+    [word('Our departments', 'أقسامنا')],
+    ['AI', 7, 4, 120, 21],
+    [word('Subtotal', 'المجموع الفرعي'), 7, 4, 120, 21],
+    [word('Service departments (sections to request)', 'الأقسام الخدمية (شعب تُطلب منها)')],
+    ['MATH', 4, 2, 60, 12],
+    [word('Subtotal', 'المجموع الفرعي'), 4, 2, 60, 12],
+    [word('Total', 'المجموع'), 11, 6, 180, 33],
+    [OFF],
+    ['AI', 8, 1, 30, 24],
+    ['CHEM', 1, 1, 30, 3],
+    [word('Total', 'المجموع'), 9, 2, 60, 27],
+  ]);
+  assert.equal(ui.$('spDeptSummary').querySelectorAll('table').length, 1, 'one table: its columns are in line');
+});
+
+test('each programme has its own in its own summary, and one row alone is its own total', async t => {
+  const ai = [planRow('AI331'), planRow('AI492', { num_sections: 8, off_timetable: true })];
+  const ds = [planRow('DS492', { num_sections: 2, off_timetable: true })];
+  const pooled = [...ai, ...ds].map(row => ({ ...row, programs: [row.department] }));
+  const ui = await planned(t, {
+    ok: true, mode: 'multi', year: 1448, semester: 1, section: 'M', student_count: 3, no_section: 0,
+    combined_plan: pooled, combined_summary: summaryOf(pooled),
+    programs: [
+      { program: 'AI', student_count: 2, plan: ai, summary: summaryOf(ai) },
+      { program: 'DS', student_count: 1, plan: ds, summary: summaryOf(ds) },
+    ],
+  }, 'AI,DS');
+  const of = root => [...root.querySelectorAll('tbody tr')].filter(tr => tr.children.length > 1)
+    .map(tr => `${tr.firstElementChild.textContent} ${cellsOf(tr).sections}`);
+  const total = say('Total', 'المجموع');
+  const [aiBlock, dsBlock] = ui.window.document.querySelectorAll('#spMultiPrograms .sp-prog-block');
+  assert.deepEqual(of(ui.$('spDeptSummary')), ['AI 1', `${total} 1`, 'AI 8', 'DS 2', `${total} 10`]);
+  assert.deepEqual(of(aiBlock.querySelector('.sp-sum-panel')), ['AI 1', `${total} 1`, 'AI 8']);
+  assert.deepEqual(of(dsBlock.querySelector('.sp-sum-panel')), [`${total} 0`, 'DS 2'], 'nothing of it is on a timetable');
+  assert.ok(aiBlock.querySelector('.sp-prog-toggle').textContent.replace(/\s+/g, ' ').includes(say('1 course · 1 section', '1 مقرر · 1 شعبة')));
 });
 
 /* ── Arabic and English words agree with their numbers ── */
@@ -1797,7 +1910,7 @@ test('each summary row is named by a row header, the total too, and each program
       assert.equal(head.getAttribute('scope'), 'row', tr.dataset.dept);
       assert.equal(head.textContent.trim(), tr.dataset.dept);
     }
-    const total = root.querySelector('tfoot tr[data-sum-total]').firstElementChild;
+    const total = root.querySelector('tr[data-sum-total]').firstElementChild;
     assert.equal(total.tagName, 'TH');
     assert.equal(total.getAttribute('scope'), 'row');
     assert.equal(total.textContent.trim(), say('Total', 'المجموع'));
