@@ -30,6 +30,7 @@ from core.services.course_facts import facts_of
 from core.services.course_identity import programme_course_names
 from core.services.extensions import menu as student_services
 from core.services.mapped_electives import name_electives
+from core.services.plan_map import map_of
 from core.services.rbac import ROLE_STUDENT, get_user_scope
 from core.services.real_sections import Term
 from core.services.strict_limit import Refusal, wait_text
@@ -596,7 +597,7 @@ def student_courses_view(request: HttpRequest) -> HttpResponse:
 @never_cache
 @login_required
 def student_plan_map_view(request: HttpRequest) -> HttpResponse:
-    """Full-width view of the same prerequisite graph used by the unlock report."""
+    """The plan as a map: the courses of the list, by term, and what leads to what."""
     scope = get_user_scope(request.user)
     if scope.get("role") != ROLE_STUDENT:
         return redirect("dashboard")
@@ -621,20 +622,21 @@ def student_plan_map_view(request: HttpRequest) -> HttpResponse:
         report = name_electives(
             report, student_id, year, term, arabic=_request_prefers_arabic(request)
         )
+        plan_map = map_of(report) if report else None
     except Exception:  # noqa: BLE001 — the page must degrade, never 500
         logger.exception("student plan map failed for %s", student_id)
-        report = None
+        report = plan_map = None
 
     return render(
         request,
         "core/student_plan_map.html",
         {
             **get_sidebar_context(request),
-            "student": Student.objects.filter(student_id=student_id).first(),
             "student_id": student_id,
             "academic_year": year,
             "term": term,
             "report": report or None,
+            "plan_map": plan_map,
         },
     )
 

@@ -108,6 +108,10 @@ class TheListOfTheCoursesTests(_Browsers):
         expect(page.locator('[data-code="SP302"] a')).to_have_attribute("aria-current", "true")
         self.assertTrue(page.url.endswith("?course=SP302"), page.url)
         self.assertEqual(page.evaluate("history.length"), 2, "the way back leads out of the list")
+        # The plan map opens with the same course.
+        expect(page.get_by_role("link", name="Plan map")).to_have_attribute(
+            "href", re.compile(r"/plan-map/\?course=SP302$")
+        )
         # An information sign that came with the course works like any other.
         side.locator('[aria-describedby="cdStatusAbout"]').click()
         expect(

@@ -32,6 +32,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from core.services.plan_map import STATES, states
+
 #: Taibah reports the cumulative GPA out of 5.
 #:
 #: Measured, not assumed: across 320 students `Student.gpa` runs 1.0 to exactly
@@ -118,23 +120,20 @@ def progress_buckets(report: dict[str, Any]) -> dict[str, int]:
 
 # ── the plan at a glance ─────────────────────────────────────────
 
-#: What is done first, as the eye reads the small map of a term from its top.
-_GLANCE = ("passed", "studying", "open", "locked")
-
 
 def plan_glance(report: dict[str, Any]) -> list[dict[str, Any]]:
-    """The terms of the plan, each with the states of its courses, as the plan map has them.
+    """The terms of the plan, each with the states of its courses, as the plan map has them: what
+    is done first, as the eye reads a term from its top.
 
     The states and no counts: an elective that is not chosen yet has a place here, as it has on the
     map, and is none of the courses the other figures count.
     """
-    graph = report.get("graph") or {}
-    states = graph.get("statusOf") or {}
+    state_of = states(report)
     terms: dict[int, list[str]] = {}
-    for code, term in (graph.get("termOf") or {}).items():
-        terms.setdefault(int(term), []).append(states.get(code, "locked"))
+    for code, term in ((report.get("graph") or {}).get("termOf") or {}).items():
+        terms.setdefault(int(term), []).append(state_of.get(code, "locked"))
     return [
-        {"term": term, "states": sorted(terms[term], key=_GLANCE.index)} for term in sorted(terms)
+        {"term": term, "states": sorted(terms[term], key=STATES.index)} for term in sorted(terms)
     ]
 
 

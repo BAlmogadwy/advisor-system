@@ -322,14 +322,14 @@ class TelegramCardBrowserTests(LiveServerTestCase):
         self.assertEqual(page.locator(".sa-grad-desktop .pg-node", has_text="AI201").count(), 0)
         self.assertEqual(page.locator(".sa-card-grad-pruned").count(), 1)
         self.assertIn("18", page.locator(".sa-card-grad-pruned").inner_text())
-        first_course = page.locator(".sa-grad-desktop .pg-node text").first
+        first_course = page.locator(".sa-grad-desktop .pg-node .pg-code").first
         self.assertGreaterEqual(
             float(first_course.evaluate("node => parseFloat(getComputedStyle(node).fontSize)")),
             12.0,
         )
         self.assertIn(
             "تنقيب البيانات",
-            page.locator(".sa-grad-desktop .pg-node[data-c='DS225'] title").text_content(),
+            page.locator(".sa-grad-desktop .pg-node[data-c='DS225'] .pg-name").text_content(),
         )
         label_boxes = page.locator(".sa-grad-desktop .pg-band-lbl").evaluate_all(
             "nodes => nodes.map(node => node.getBoundingClientRect())"

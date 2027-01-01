@@ -37,14 +37,13 @@
     });
   }
 
-  const plain = (words) => words.normalize('NFKD').replace(/[\u0300-\u036f\u064b-\u0652]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
   const said = new Map(rows.map((row) => [
-    row, plain(`${row.dataset.code} ${row.querySelector('.cl-code').textContent} ${row.querySelector('.cl-name').textContent}`),
+    row, foldSearch(`${row.dataset.code} ${row.querySelector('.cl-code').textContent} ${row.querySelector('.cl-name').textContent}`),
   ]));
 
   /* While something is looked for, every group is searched, whichever tab is open. */
   function look() {
-    const wanted = plain(find.value);
+    const wanted = foldSearch(find.value);
     let any = false;
     for (const row of rows) {
       row.hidden = Boolean(wanted) && !said.get(row).includes(wanted) && !said.get(row).replaceAll(' ', '').includes(wanted.replaceAll(' ', ''));
@@ -61,6 +60,12 @@
   const kept = new Map();
   let turn = 0;
 
+  /* The plan map opens with the course that was chosen here, as the list does with the map's. */
+  const map = document.querySelector('.view-seg a:not([aria-current])');
+  const asked = new URL(window.location.href).searchParams.get('course');
+  const carry = (code) => { map.search = code ? `?${new URLSearchParams({ course: code })}` : ''; };
+  carry(asked);
+
   function mark(row) {
     for (const other of rows) {
       const chosen = other === row;
@@ -71,6 +76,7 @@
     const url = new URL(window.location.href);
     if (row) url.searchParams.set('course', row.dataset.code); else url.searchParams.delete('course');
     window.history.replaceState(null, '', url);
+    carry(row && row.dataset.code);
   }
 
   async function read(link) {

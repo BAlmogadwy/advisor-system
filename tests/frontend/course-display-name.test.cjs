@@ -32,11 +32,11 @@ const CASES = [
   ['WEB DESIGN WITH HTML AND CSS', 'Web Design with HTML and CSS'], // rule
   ['DATABASE SYSTEMS (DBMS)', 'Database Systems (DBMS)'], // rule
   // Hyphens, brackets and a dash between words.
-  ['CO-OP  TRAINING', 'Co-Op Training'],
+  ['CO-OP  TRAINING', 'Co-op Training'],
   ['E-COMMERCE', 'E-Commerce'],
   ['PRE - ISLAMIC LITERATURE', 'Pre - Islamic Literature'],
   ['HISTORY - THE MODERN ERA', 'History - The Modern Era'], // rule
-  ['CO-OPERATIVE TRAINING (CON. IN SUMMER)', 'Co-Operative Training (Con. in Summer)'],
+  ['CO-OPERATIVE TRAINING (CON. IN SUMMER)', 'Co-operative Training (Con. in Summer)'],
   ['COOP TRAINING (CONTINUING WITH SUMMER)', 'Coop Training (Continuing with Summer)'],
   ['TRAINING (IN SUMMER)', 'Training (In Summer)'], // rule
   ['STATE-OF-THE-ART METHODS', 'State-of-the-Art Methods'], // rule

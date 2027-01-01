@@ -746,8 +746,6 @@ textarea {
 /* Bold is one weight: `strong` and `b` default to "bolder", which inside a 700
    parent asked for 900 (audit explorer). Zero specificity. */
 :where(body:not(.tws-root)) :where(b, strong) { font-weight: 600; }
-/* The prerequisite graph's node labels are drawn by script with weight 750. */
-.prereq-svg text[font-weight="750"] { font-weight: 600; }
 
 :where(body:not(.tws-root)) :where(a:not([class])) {
   color: var(--text-brand);
@@ -1019,7 +1017,7 @@ html[dir="rtl"] .page-header-module { font-weight: 700; letter-spacing: 0; }
 }
 .work > * { min-width: 0; }
 .work-side { border-inline-start: 1px solid var(--line); }
-.work:has(> .work-side[hidden]) { grid-template-columns: minmax(0, 1fr); }
+.work:is(:has(> .work-side[hidden]), :not(:has(> .work-side))) { grid-template-columns: minmax(0, 1fr); }
 /* A table that is the work itself: the pane scrolls it, and the page on a phone. */
 .work > .table-wrap { max-height: none; border-block-end: 0; margin-inline: 0; }
 .side-sec { padding: 14px var(--page-pad); }
@@ -2264,7 +2262,7 @@ html body .btn-split > .btn:focus-visible { position: relative; z-index: 1; }
 }
 label.ux-seg-item { position: relative; }
 /* Inside the frame, which would cut a ring drawn outside. */
-.ux-seg-item:focus-within,
+.ux-seg-item:has(:focus-visible),
 .ux-seg-item:focus-visible { outline: 2px solid var(--teal) !important; outline-offset: -2px !important; box-shadow: none !important; }
 .ux-seg-meta { color: var(--t3); font-size: var(--text-2xs); font-weight: 500; font-variant-numeric: tabular-nums; }
 .ux-seg-flag {
@@ -2987,39 +2985,97 @@ html[dir="rtl"] .tbl-card tbody tr.cr-row.selected td:first-child { box-shadow: 
 .course-prereqs { color: var(--t2); font-variant-numeric: tabular-nums; }
 .course-prereqs.is-none { color: var(--t4); }
 
-/* ── Prereq Dependency Graph ── */
-.prereq-svg { display:block;width:100%;height:auto;margin:0 auto }
-.pg-edge { fill:none;stroke:var(--t5);stroke-width:1.5;transition:stroke .2s var(--ease),opacity .2s var(--ease) }
-.pg-node { cursor:pointer }.pg-node rect{transition:stroke .2s var(--ease)}.pg-node text{transition:fill .2s var(--ease);pointer-events:none}
-.pg-node:hover rect{stroke:var(--t4);stroke-width:1.5}
-.pg-node:focus{outline:none}
-.pg-node:focus-visible rect{stroke:var(--teal)!important;stroke-width:3}
-.pg-node.hl rect{stroke:var(--teal)!important;stroke-width:2}
-.pg-node.hl text{fill:var(--text-brand)!important}
-.pg-edge.hl{stroke:var(--teal);stroke-width:2.25}
-.pg-node.dm{opacity:0.22;transition:opacity .2s}.pg-edge.dm{opacity:0.1;transition:opacity .2s}
-.pg-legend{display:flex;align-items:center;flex-wrap:wrap;gap:6px 16px;padding:10px 0 0;font-size:var(--text-xs);line-height:1.45;color:var(--t2);font-variant-numeric:tabular-nums}
-.pg-legend-dot{display:inline-block;width:12px;height:12px;border-radius:3px;margin-inline-end:6px;vertical-align:-2px}
-.pg-legend-dash{display:inline-block;width:12px;height:0;border-block-start:1.5px dashed var(--t3);margin-inline-end:6px;vertical-align:middle}
-
-/* term bands — the graph's vertical axis is the declared programme term */
-.pg-band{fill:transparent}
-.pg-band-alt{fill:var(--surface)}
-.pg-band-rule,
-.pg-gutter-rule{stroke:var(--line);stroke-width:1}
-.pg-band-lbl{font-variant-numeric:tabular-nums;font-size:var(--text-xs);font-weight:600;fill:var(--t2)}
-.pg-band-lbl-empty{opacity:0.45}
-.pg-band-note{font-variant-numeric:tabular-nums;font-size:var(--text-xs);fill:var(--t3)}
-.pg-node-gate rect{stroke-dasharray:4 3}
-.pg-node-inferred rect{stroke-dasharray:5 3}
-.pg-edge-warn{stroke:var(--pg-warn);stroke-dasharray:5 4}
-.pg-edge-warn.hl{stroke:var(--pg-warn)}
-.pg-warn{
-  display:flex;flex-wrap:wrap;align-items:baseline;gap:8px;margin:10px 0 0;padding:8px 12px;
-  border-radius:var(--radius-sm);background:var(--sev-warning-bg);border:1px solid var(--edge-warning);
-  font-size:var(--text-sm);color:var(--pg-warn);line-height:1.5;
+/* ── The map of a plan (prereq-graph.js) ──────────────────
+   A column for each term and a card for each course, in the colour of the student's state in it.
+   With lines the cards are small boxes, each at a height of its own. The chosen course has a dark
+   ring; what it needs and what it leads to, a blue one. */
+.pg-map { position: relative; display: grid; gap: 8px; grid-template-columns: repeat(var(--pg-cols, 5), minmax(0, 1fr)); }
+.pg-band { display: grid; grid-row: span var(--pg-rows, 7); grid-template-rows: subgrid; align-content: start; row-gap: 8px; min-width: 0; }
+.pg-band-lbl { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; padding-inline: 2px; color: var(--t3); font-size: var(--text-xs); line-height: 20px; font-variant-numeric: tabular-nums; }
+.pg-band-lbl > b { color: var(--t2); font-weight: 600; white-space: nowrap; }
+.pg-band-note { margin: 0; padding-inline: 2px; color: var(--t3); font-size: var(--text-xs); }
+.pg-node {
+  position: relative; display: flex; flex-direction: column; align-items: stretch; gap: 1px; box-sizing: border-box;
+  min-width: 0; min-height: 92px; margin: 0; padding: 7px 8px;
+  border: 1px solid var(--pg-node-edge); border-radius: var(--radius-xs);
+  background: var(--pg-node-fill); color: var(--t0);
+  font: inherit; font-size: var(--text-xs); line-height: 1.35; text-align: start; cursor: pointer;
 }
-.pg-warn-detail{font-variant-numeric:tabular-nums}
+.pg-node:hover { border-color: var(--t4); }
+.pg-node:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
+.pg-node.is-passed { border-color: var(--pg-passed-fill); background: var(--pg-passed-fill); color: var(--pg-passed-ink); }
+.pg-node.is-studying { border-color: var(--pg-studying-fill); background: var(--pg-studying-fill); color: var(--pg-studying-ink); }
+.pg-node.is-open { border-color: var(--pg-open-edge); background: var(--pg-open-fill); }
+.pg-node.is-locked { border-color: var(--pg-locked-edge); background: var(--pg-locked-fill); color: var(--pg-locked-ink); }
+.pg-node.is-outside { border-style: dashed; }
+.pg-code { font-size: var(--text-sm); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pg-code > small { font-size: var(--text-xs); font-weight: 400; }
+.pg-name { hyphens: auto; hyphenate-limit-chars: 10 5 3; overflow-wrap: break-word; text-wrap: balance; }
+.pg-hours { margin-block-start: auto; }
+.pg-name ~ .pg-hours { padding-block-start: 5px; }
+.pg-gate { color: var(--pg-warn); }
+/* A tick for what is passed and a lock for what waits: the colour is never alone. */
+.pg-node:is(.is-passed, .is-locked) > .pg-code { padding-inline-end: 14px; }
+.pg-node:is(.is-passed, .is-locked)::after {
+  content: ''; position: absolute; inset-block-start: 10px; inset-inline-end: 7px; width: 12px; height: 12px;
+  background: currentColor; mask: var(--pg-sign) center / contain no-repeat;
+}
+.pg-node.is-passed::after { --pg-sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E"); }
+.pg-node.is-locked::after { --pg-sign: var(--ux-icon-lock); }
+.pg-node.hl { border-color: var(--royal); box-shadow: 0 0 0 1px var(--royal); }
+.pg-node.is-on { border-color: var(--t0); box-shadow: 0 0 0 1.5px var(--t0); }
+.pg-node.is-aside { opacity: .35; }
+/* A plan without a student has no colours: what is not marked steps back. */
+.pg-map.is-plain.is-marked .pg-node { border-color: var(--line); color: var(--t3); }
+.pg-map.is-plain .pg-node.hl { border-color: var(--t0); box-shadow: none; color: var(--t0); }
+.pg-map.is-plain .pg-node.is-on { background: var(--t0); color: var(--card); }
+.pg-map.is-plain .pg-node.is-on > .pg-gate { color: inherit; }
+
+/* One term under the other, two courses in a line. */
+.pg-map.is-narrow { display: block; }
+.pg-map.is-narrow > .pg-band { grid-template: none / repeat(2, minmax(0, 1fr)); gap: 8px; }
+.pg-map.is-narrow > .pg-band + .pg-band { margin-block-start: 18px; }
+.pg-map.is-narrow > .pg-band > :is(.pg-band-lbl, .pg-band-note) { grid-column: 1 / -1; font-size: var(--text-sm); }
+.pg-map.is-narrow .pg-node { min-height: 72px; }
+
+/* With the lines. prereq-graph.js gives the places, in shares of the width. */
+.pg-map.has-lines { display: block; }
+.has-lines > .pg-band { display: contents; }
+.has-lines :is(.pg-node, .pg-band-lbl, .pg-band-note) { position: absolute; }
+.has-lines :is(.pg-band-lbl, .pg-band-note) { inset-block-start: 0; }
+.has-lines .pg-band-note { inset-block-start: 32px; }
+.has-lines .pg-node { min-height: 0; padding-block: 4px; gap: 0; justify-content: center; }
+.has-lines .pg-hours { margin: 0; white-space: nowrap; }
+.has-lines .pg-node > .pg-code { padding: 0; }
+.has-lines .pg-node:is(.is-passed, .is-locked)::after { inset-block: auto 7px; }
+.prereq-svg { position: absolute; inset-inline: 0; width: 100%; overflow: visible; }
+html[dir="rtl"] .prereq-svg { transform: scaleX(-1); }
+.pg-edge { fill: none; stroke: var(--line-strong); stroke-width: 1.25; vector-effect: non-scaling-stroke; }
+.pg-edge-warn { stroke: var(--pg-warn); stroke-dasharray: 5 4; }
+.pg-edge.hl { stroke: var(--t0); stroke-width: 1.75; }
+.pg-edge-warn.hl { stroke: var(--pg-warn); }
+
+.pg-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; color: var(--t2); font-size: var(--text-xs); line-height: 1.45; }
+.pg-legend > span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.pg-legend b { color: var(--t3); font-weight: 400; font-variant-numeric: tabular-nums; }
+.pg-map + .pg-legend { margin-block-start: 12px; }
+.pg-key { box-sizing: border-box; flex: none; width: 13px; height: 13px; border-radius: 3px; background: var(--pg-locked-dot); }
+.pg-key.is-passed { background: var(--pg-passed-dot); }
+.pg-key.is-studying { background: var(--pg-studying-dot); }
+.pg-key.is-open { border: 1.5px solid var(--pg-open-edge); background: var(--pg-open-fill); }
+.pg-key.is-locked { border: 1px solid var(--t5); }
+.pg-warn {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin: 12px 0 0; padding: 8px 12px;
+  border: 1px solid var(--edge-warning); border-radius: var(--radius-sm); background: var(--sev-warning-bg);
+  color: var(--pg-warn); font-size: var(--text-sm); line-height: 1.5;
+}
+.pg-warn-detail { font-variant-numeric: tabular-nums; }
+@media (forced-colors: active) {
+  .pg-node.hl { outline: 2px solid Highlight; }
+  .pg-node.is-on { outline: 3px solid CanvasText; }
+  .pg-key { border: 1px solid CanvasText; }
+  .pg-key.is-passed { background: CanvasText; }
+}
 
 /* how the map is laid out: one of two */
 .pg-modes{display:flex;margin-inline-start:auto;border:1px solid var(--btn-neutral-border);border-radius:var(--control-radius);overflow:hidden}
@@ -12618,48 +12674,10 @@ html.sa-overlay-open { overflow: hidden; }
   line-height: 1.6;
 }
 
-.student-map-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: .75rem;
-}
-.student-map-counts {
-  display: flex;
-  align-items: center;
-  gap: .8rem;
-  flex-wrap: wrap;
-  color: var(--t3);
-  font-size: var(--text-xs);
-  font-weight: 700;
-}
-.student-map-counts span { display: inline-flex; align-items: center; gap: .3rem; }
-.student-map-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--t4); }
-.student-map-dot.is-passed { background: var(--success); }
-.student-map-dot.is-studying { background: var(--royal); }
-.student-map-dot.is-open { background: var(--teal); }
-.student-map-dot.is-locked { background: var(--t4); }
-.student-plan-map-card { min-height: 480px; }
-.student-plan-map-intro { display: flex; align-items: start; justify-content: space-between; gap: 1rem; }
-.student-plan-map-host {
-  min-height: 0;
-  max-width: 100%;
-  overflow-x: auto;
-  padding-block: 1rem;
-  scrollbar-gutter: stable;
-  overscroll-behavior-inline: contain;
-}
-
 @media (max-width: 768px) {
   .page-header-chips .student-program-chip { display: none; }
   .page-header-chips .student-term-chip { flex: 0 0 auto; }
   .student-home-section-head { align-items: flex-start; }
-  .student-map-toolbar { align-items: stretch; flex-direction: column; }
-  .student-map-counts { justify-content: space-between; gap: .4rem; }
-  .student-plan-map-card { min-height: 0; padding: .75rem !important; }
-  .student-plan-map-card .cp-h { align-items: flex-start; flex-wrap: wrap; padding: .75rem; }
-  .student-plan-map-host { min-height: 0; padding: .75rem; }
-  .student-map-device-note { line-height: 1.5; }
 }
 
 /* The buttons at the end of a student's page. */

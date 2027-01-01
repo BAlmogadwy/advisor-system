@@ -97,6 +97,31 @@ html[dir="rtl"] .cl-table thead .cl-said { inline-size: 28%; }
   .cl-find { inline-size: 130px; }
 }
 
+/* ── the plan as a map ── */
+.map-bar { flex-wrap: nowrap; align-items: center; min-height: 48px; }
+.map-said { flex: 1; min-width: 0; }
+.map-bar .map-hint, .map-bar .map-chosen { margin: 0; color: var(--t2); }
+.map-bar .map-hint { color: var(--t3); }
+.map-chosen:not([hidden]) { display: flex; align-items: center; gap: 2px 10px; min-width: 0; }
+.map-chosen > .row-code { font-size: var(--text-md); }
+.map-name { min-width: 0; color: var(--t0); line-height: 1.3; text-wrap: balance; }
+.map-facts { display: flex; flex: none; gap: 2px 14px; white-space: nowrap; }
+html body .map-clear { flex: none; gap: 4px; padding-inline: 6px; color: var(--t2); }
+.map-bar > .tab-line-end { flex: none; gap: 2px; }
+.map-mode { margin-inline-start: 10px; }
+.map-mode > .ux-seg-item { min-height: calc(var(--control-h-sm) - 2px); font-size: var(--text-xs); }
+.map-pane { padding: 0 var(--page-pad) 24px; outline: none; }
+.map-pane > .pg-map { padding-block-start: 12px; }
+/* The names of the terms stay in sight while the map is scrolled. */
+.map-pane > .pg-map:not(.has-lines, .is-narrow) { padding-block-start: 0; }
+.map-pane > .pg-map:not(.has-lines, .is-narrow) .pg-band-lbl { position: sticky; inset-block-start: 0; z-index: 1; padding-block: 12px 2px; background: var(--card); }
+/* Where the line has no room for both, the chosen course gives up its name, which its card has,
+   and then the legend its place. */
+@media (max-width: 1480px) { .map-bar:has(.map-chosen:not([hidden])) .pg-legend b { display: none; } }
+@media (max-width: 1280px) { .map-chosen:has(> .map-facts > :not([hidden])) > .map-name { display: none; } }
+@media (max-width: 1160px) { .map-bar:has(.map-chosen:not([hidden])) .pg-legend { display: none; } .pg-legend { gap: 4px 12px; } }
+@media (max-width: 960px) { .map-bar { flex-wrap: wrap; padding-block: 8px; gap: 8px; } }
+
 /* The panel has no room beside the list: a course opens its own page. */
 @media (max-width: 1024px) {
   .cl-side { display: none; }
@@ -119,6 +144,20 @@ html[dir="rtl"] .cl-table thead .cl-said { inline-size: 28%; }
   .page-header:has(.view-seg) { flex-wrap: nowrap; padding-block: 0; }
   .page-header:has(.view-seg) > .page-header-right { flex: none; flex-wrap: nowrap; gap: 0; margin-inline-end: -12px; }
   #clTab-all { display: none; }
+
+  /* The line over the map stays in sight: it says the course that is tapped. */
+  .map-bar { position: sticky; inset-block-start: var(--page-head-h); z-index: 5; flex-wrap: wrap; gap: 0; min-height: 0; padding-block: 8px; background: var(--card); }
+  .map-bar:has(.map-chosen:not([hidden])) { padding-block: 0 8px; }
+  .map-said { flex: 1 1 100%; font-size: var(--text-body); }
+  .map-chosen:not([hidden]) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0 10px; }
+  .map-chosen > .row-code { display: flex; align-items: center; min-height: var(--control-h); }
+  .map-chosen > .map-name { display: block !important; }
+  html body .map-clear.btn-sm { min-width: var(--control-h); min-height: var(--control-h); margin-inline-end: -12px; padding: 0; }
+  .map-clear > span { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+  .map-facts { grid-area: 2 / 1 / auto / -1; flex-wrap: wrap; white-space: normal; }
+  .map-bar > .tab-line-end { inline-size: 100%; min-height: 0; justify-content: flex-start; }
+  .map-bar:has(> .map-said > .map-chosen:not([hidden])) > .tab-line-end { display: none; }
+  .map-mode { display: none; }
 
   /* Each row two lines: the code with a few words, and under them the name. The page scrolls. */
   #clList { overflow: visible !important; }
@@ -160,7 +199,7 @@ html[dir="rtl"] .cl-table thead .cl-said { inline-size: 28%; }
 
 /* Without the scripts: every group after the other, and no tabs to choose between them. */
 @media (scripting: none) {
-  .tab-line:has(+ .cl), .cl-find, .cl-close { display: none; }
+  .tab-line:has(+ .cl), .map-bar, .cl-find, .cl-close { display: none; }
   .cl-head, .cl-n { display: inline; font-weight: 400; white-space: normal; }
   #clList .cl-group { display: table-row-group; }
   #clList .table-group-row { display: table-row; }

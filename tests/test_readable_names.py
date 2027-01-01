@@ -2,34 +2,54 @@
 
 from __future__ import annotations
 
+import re
+from pathlib import Path
+
 import pytest
 
-from core.services.readable_names import course_name, person_name
+from core.services.readable_names import CAPITALS, SMALL, course_name, person_name
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+#: The names and what a script makes of them: [stored, shown], a line each.
+SCRIPT_CASES = re.findall(
+    r"^  \['(.*)', '(.*)'\],",
+    (ROOT / "tests" / "frontend" / "course-display-name.test.cjs").read_text(encoding="utf-8"),
+    re.MULTILINE,
+)
+
+
+def test_the_script_has_cases_to_compare_with() -> None:
+    assert len(SCRIPT_CASES) > 30
+
+
+@pytest.mark.parametrize(("recorded", "written"), SCRIPT_CASES)
+def test_a_page_and_a_script_write_the_same_name(recorded: str, written: str) -> None:
+    recorded = recorded.replace("\\t", "\t")
+    assert course_name(recorded) == written
+    assert course_name(written) == written
+
+
+def test_the_words_that_stay_in_capitals_and_the_small_ones_are_the_same() -> None:
+    script = (ROOT / "static" / "js" / "shared-utils.js").read_text(encoding="utf-8")
+
+    def listed(name: str) -> set[str]:
+        block = script.split(f"const {name} = new Set([", 1)[1].split("]);", 1)[0]
+        return set(re.findall(r"'([^']+)'", block))
+
+    assert listed("COURSE_NAME_CAPITALS") == CAPITALS
+    assert listed("COURSE_NAME_SMALL_WORDS") == SMALL
 
 
 @pytest.mark.parametrize(
     ("recorded", "written"),
     [
-        ("PROBABILITY AND STATISTICS FOR ENGINEERS", "Probability and Statistics for Engineers"),
-        # A number of a series, and words that are letters.
-        ("LINEAR ALGEBRA I", "Linear Algebra I"),
         ("FREE ELECTIVE COURSE II", "Free Elective Course II"),
-        ("IT SYSTEMS COMPONENTS", "IT Systems Components"),
-        ("ENTREPRENEURSHIP FOR DATA SCIENCE AND AI", "Entrepreneurship for Data Science and AI"),
-        # A small word that begins a part of the name.
         ("THE HOLY QUR'AN", "The Holy Qur'an"),
-        ("CIVICS: THE STATE (AN OUTLINE)", "Civics: The State (An Outline)"),
-        ("FEATURES OF THE PROPHET\u2019S BIOGRAPHY", "Features of the Prophet\u2019s Biography"),
-        # Signs inside a word.
-        ("CO-OP TRAINING", "Co-op Training"),
-        ("E-COMMERCE", "E-Commerce"),
         ("FIELD EXPERIENCE/INTERNSHIP", "Field Experience/Internship"),
         # Lines and spaces of the registrar's table.
         ("INTRO. TO\n ENGINEERING DESIGN", "Intro. to Engineering Design"),
-        # Not in capitals, or not in these letters: as it is.
-        ("Data Mining", "Data Mining"),
-        ("Big DATA", "Big DATA"),
-        ("\u0639\u0644\u0648\u0645 \u0627\u0644\u0623\u0637\u0639\u0645\u0629",) * 2,
         ("", ""),
         (None, ""),
     ],

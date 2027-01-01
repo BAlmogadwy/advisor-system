@@ -323,14 +323,9 @@ def test_plan_map_uses_the_same_session_scoped_unlock_report(plan):
     assert r.context["report"]["graph"] == build_unlock_report(SID, 1448, 1)["graph"]
     body = r.content.decode()
     assert 'id="scGraph"' in body
-    assert 'data-auto-render="true"' in body
     assert "page-student-graph.js" in body
-    counts = r.context["report"]["counts"]
-    assert f"المقررات المجتازة: {counts['passed']}" in body
-    if counts["studying"]:
-        assert f"المقررات قيد الدراسة: {counts['studying']}" in body
-    assert f"مقررات مستوفية المتطلبات: {counts['open']}" in body
-    assert f"مقررات غير مستوفية المتطلبات: {counts['locked']}" in body
+    # What the map draws and counts is tests/test_plan_map.py.
+    assert r.context["plan_map"]["drawn"]["items"] == r.context["report"]["graph"]["items"]
     assert "محجوب" not in body
 
 

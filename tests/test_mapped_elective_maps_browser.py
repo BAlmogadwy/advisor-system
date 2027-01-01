@@ -18,7 +18,7 @@ from tests.test_mapped_electives import SID, make_plan
 
 playwright = pytest.importorskip("playwright.sync_api")
 
-DRAWN = "()=>[...document.querySelectorAll('svg.prereq-svg g[data-c] text')].map(t=>t.textContent)"
+DRAWN = "()=>[...document.querySelectorAll('.pg-node .pg-code')].map(t=>t.textContent)"
 
 
 class MappedElectiveMaps(StaticLiveServerTestCase):
@@ -66,18 +66,16 @@ class MappedElectiveMaps(StaticLiveServerTestCase):
         return page
 
     def _drawn(self, page) -> list[str]:
-        page.wait_for_function("()=>document.querySelector('svg.prereq-svg g[data-c]')")
+        page.wait_for_selector(".pg-node .pg-code")
         return page.evaluate(DRAWN)
 
     def test_the_plan_map(self) -> None:
         drawn = self._drawn(self._open(ROLE_STUDENT, "/student/plan-map/"))
         assert "Q7 +1" in drawn and "M2" in drawn and "M1" not in drawn
 
-    def test_the_plan_as_a_list_on_a_phone(self) -> None:
-        page = self._open(ROLE_STUDENT, "/student/plan-map/", width=390)
-        page.wait_for_selector("#scGraph [role=listitem]")
-        listed = [one.strip() for one in page.locator("#scGraph [role=listitem]").all_inner_texts()]
-        assert "Q7 +1" in listed and "M2" in listed and "M1" not in listed
+    def test_the_plan_map_on_a_phone(self) -> None:
+        drawn = self._drawn(self._open(ROLE_STUDENT, "/student/plan-map/", width=390))
+        assert "Q7 +1" in drawn and "M2" in drawn and "M1" not in drawn
 
     def test_the_graduation_map_of_the_staff(self) -> None:
         path = f"/graduation-planning/students/{SID}/?baseline=recommended_current_term"

@@ -33,23 +33,6 @@ const IS_AR = document.documentElement.lang === 'ar';
     noGraphData: IS_AR ? 'لا توجد بيانات رسم بياني' : 'No graph data',
     noPrereqMap: IS_AR ? 'لا يتوفر مخطط متطلبات مسبقة' : 'No prerequisite map available',
     prereqsLoaded: IS_AR ? 'تم تحميل المتطلبات' : 'Prerequisites loaded',
-    pgByTerm: IS_AR ? 'حسب الفصل' : 'By term',
-    pgByChain: IS_AR ? 'حسب السلسلة' : 'By chain',
-    pgLayoutLabel: IS_AR ? 'تخطيط الرسم البياني' : 'Graph layout',
-    pgNoTermBand: IS_AR ? 'لا مقررات مرتبطة' : 'no linked courses',
-    pgFoundation: IS_AR ? 'أساسي' : 'Foundation',
-    pgTerminal: IS_AR ? 'نهائي' : 'Terminal',
-    pgIntermediate: IS_AR ? 'وسيط' : 'Intermediate',
-    pgInferred: IS_AR ? 'فصل غير معلن (مستنتج)' : 'Term not declared (inferred)',
-    pgGate: IS_AR ? 'بوابة ساعات معتمدة' : 'Credit-hour gate',
-    pgHoverHint: IS_AR ? 'مرّر المؤشر لتتبع السلاسل' : 'Hover to trace chains',
-    pgGateTip: (n) => IS_AR
-      ? `بوابة ${n} ساعة معتمدة — ليست مقرراً وليس لها فصل معلن؛ تُعرض قبل أول مقرر يطلبها.`
-      : `${n}-credit-hour gate — not a course and has no declared term; shown one term before the first course that requires it.`,
-    pgInferredTip: IS_AR
-      ? 'غير معلن في خطة هذا البرنامج — الفصل مستنتج من المقررات التي تعتمد عليه.'
-      : 'Not declared in this program plan — term inferred from the courses that depend on it.',
-    pgTermTip: (t) => IS_AR ? `الفصل ${t}` : `Term ${t}`,
     pgSameTermWarn: (n) => IS_AR
       ? `${n} متطلب مسبق معلن في نفس فصل المقرر الذي يحتاجه — لا يمكن تحقيقه كما هو معلن.`
       : `${n} prerequisite(s) declared in the same term as the course that needs them — not satisfiable as declared.`,
@@ -579,35 +562,19 @@ const IS_AR = document.documentElement.lang === 'ar';
      supplies the dashboard's own i18n strings. */
   function renderPrereqGraph(items, container, opts) {
     if (!window.PrereqGraph) return;
-    return window.PrereqGraph.render(items, container, Object.assign({}, opts || {}, {
-      t: {
-        termHeading: T.termHeading,
-        pgNoTermBand: T.pgNoTermBand,
-        pgGateTip: T.pgGateTip,
-        pgInferredTip: T.pgInferredTip,
-        pgTermTip: T.pgTermTip,
-        pgGate: T.pgGate,
-        pgInferred: T.pgInferred,
-        pgFoundation: T.pgFoundation,
-        pgIntermediate: T.pgIntermediate,
-        pgTerminal: T.pgTerminal,
-        pgHoverHint: T.pgHoverHint,
-        pgSameTermWarn: T.pgSameTermWarn,
-        pgBackwardWarn: T.pgBackwardWarn,
-      },
-    }));
+    return window.PrereqGraph.render(items, container, { ...opts, t: { pgSameTermWarn: T.pgSameTermWarn, pgBackwardWarn: T.pgBackwardWarn } });
   }
 
   /* Graph state: the last loaded edges + the plan terms behind the band axis.
      Kept so the layout toggle can redraw without another round trip. */
   let pgItems = [];
-  let pgPlan = { termOf: {}, nameOf: {} };
+  let pgPlan = { termOf: {}, nameOf: {}, hoursOf: {} };
   let pgMode = 'term';
 
   function pgDrawGraph() {
     const box = q('preGraph');
     if (!box || !pgItems.length) return;
-    renderPrereqGraph(pgItems, box, { termOf: pgPlan.termOf, nameOf: pgPlan.nameOf, mode: pgMode });
+    renderPrereqGraph(pgItems, box, { ...pgPlan, mode: pgMode });
     [['pgModeTerm', 'term'], ['pgModeDepth', 'depth']].forEach(([id, m]) => {
       const b = q(id);
       if (!b) return;
@@ -637,15 +604,16 @@ const IS_AR = document.documentElement.lang === 'ar';
       try {
         const planRes = await fetch(`/report/program-plan/?program=${encodeURIComponent(program)}`);
         const plan = await planRes.json();
-        pgPlan = { termOf: {}, nameOf: {} };
+        pgPlan = { termOf: {}, nameOf: {}, hoursOf: {} };
         if (planRes.ok && Array.isArray(plan.items)) {
           plan.items.forEach(it => {
             pgPlan.termOf[it.course_code] = it.programme_term;
             if (it.course_name) pgPlan.nameOf[it.course_code] = it.course_name;
+            if (it.credit_hours) pgPlan.hoursOf[it.course_code] = it.credit_hours;
           });
         }
       } catch (planErr) {
-        pgPlan = { termOf: {}, nameOf: {} };
+        pgPlan = { termOf: {}, nameOf: {}, hoursOf: {} };
       }
     } catch (err) {
       notify.error(T.noPrereqRows, err.message || String(err));

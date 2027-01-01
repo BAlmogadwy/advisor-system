@@ -315,6 +315,7 @@ class AdvisorPortfolioGraduationBrowserTests(StaticLiveServerTestCase):
         assert "waiting for prerequisites" in waiting.inner_text()
         assert "REG201" in rows.nth(1).inner_text()
         assert page.locator('#sgGraph .pg-node[data-c="REG201"]').count() == 1
+        page.click("#sgPgChain")
         assert page.locator('#sgGraph .pg-edge[data-f="REG101"][data-t="REG201"]').count() == 1
         assert page.locator(".ap-drawer").count() == 0
 
@@ -362,7 +363,7 @@ class AdvisorPortfolioGraduationBrowserTests(StaticLiveServerTestCase):
 
         with self._graduation_services(requested_modes):
             page.goto(self._graduation_url())
-            page.wait_for_selector("#sgGraph svg", timeout=10_000)
+            page.wait_for_selector("#sgGraph .pg-node", timeout=10_000)
 
         layout = page.evaluate(
             """() => {
@@ -404,11 +405,11 @@ class AdvisorPortfolioGraduationBrowserTests(StaticLiveServerTestCase):
                     return page.evaluate(
                         """() => {
                           const scroll = document.querySelector('.ap-grad-graph-scroll');
-                          const svg = scroll.querySelector('svg');
-                          const nodes = [...svg.querySelectorAll('.pg-node rect')];
-                          const labels = [...svg.querySelectorAll('.pg-node text')];
-                          const bandLabels = [...svg.querySelectorAll('.pg-band-lbl')];
-                          const svgLeft = svg.getBoundingClientRect().left;
+                          const map = scroll.querySelector('.pg-map');
+                          const nodes = [...map.querySelectorAll('.pg-node')];
+                          const labels = [...map.querySelectorAll('.pg-node .pg-code')];
+                          const bandLabels = [...map.querySelectorAll('.pg-band-lbl')];
+                          const mapLeft = map.getBoundingClientRect().left;
                           return {
                             clientWidth: scroll.clientWidth,
                             scrollWidth: scroll.scrollWidth,
@@ -417,7 +418,7 @@ class AdvisorPortfolioGraduationBrowserTests(StaticLiveServerTestCase):
                             minNodeHeight: Math.min(...nodes.map(node => node.getBoundingClientRect().height)),
                             minLabelHeight: Math.min(...labels.map(label => label.getBoundingClientRect().height)),
                             minBandLabelInset: bandLabels.length
-                              ? Math.min(...bandLabels.map(label => label.getBoundingClientRect().left - svgLeft))
+                              ? Math.min(...bandLabels.map(label => label.getBoundingClientRect().left - mapLeft))
                               : null,
                           };
                         }"""

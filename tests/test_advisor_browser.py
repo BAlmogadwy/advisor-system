@@ -967,7 +967,7 @@ class AdvisorBrowserTests(StaticLiveServerTestCase):
         assert page.locator(".sa-grad-toolbar .pg-mode").count() == 2
         assert page.locator(".sa-grad-mobile").is_visible()
         assert not page.locator(".sa-grad-desktop").is_visible()
-        assert page.locator(".prereq-svg").count() == 0
+        assert page.locator(".pg-map").count() == 0
         assert page.locator(".sa-grad-more").count() == 1
         assert not page.locator(".sa-grad-more").get_attribute("open")
         messages = page.locator(".va-messages")
@@ -983,15 +983,15 @@ class AdvisorBrowserTests(StaticLiveServerTestCase):
         expand = page.locator(".sa-grad-expand")
         assert expand.get_attribute("aria-expanded") == "false"
         expand.click()
-        page.wait_for_selector(".sa-grad-desktop .prereq-svg")
+        page.wait_for_selector(".sa-grad-desktop .pg-map")
         assert card.evaluate("node => node.classList.contains('is-expanded')")
         assert page.get_attribute("html", "class").find("sa-overlay-open") >= 0
         assert page.locator(".sa-grad-desktop").is_visible()
         assert not page.locator(".sa-grad-mobile").is_visible()
-        svg_text = page.locator(".prereq-svg").text_content()
-        assert "Planning baseline term 1448/1" in svg_text
-        assert "Current term 1448/1" not in svg_text
-        assert "Projected term 1448/2" in svg_text
+        drawn = page.locator(".pg-map").text_content()
+        assert "Planning baseline term 1448/1" in drawn
+        assert "Current term 1448/1" not in drawn
+        assert "Projected term 1448/2" in drawn
         page.keyboard.press("Escape")
         assert expand.get_attribute("aria-expanded") == "false"
         assert not card.evaluate("node => node.classList.contains('is-expanded')")

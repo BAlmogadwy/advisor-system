@@ -104,13 +104,15 @@ function csrfHeaders(extra = {}) {
    catalogue holds tabs and double spaces).
 
    Kept in capitals: Roman numerals I to XII, the acronyms in
-   COURSE_NAME_CAPITALS and any word with a digit (QZ101, 3D). Small words
+   COURSE_NAME_CAPITALS and any word with a digit (QZ101, 3D). "CO-OP" is one
+   word: "Co-op". Small words
    (a, and, of, the, ...) are lower case unless they open the name, end it, or
    follow a colon, an opening bracket or a dash between words. Everything
    between words (spaces, hyphens, "&", brackets, full stops) is kept as is.
 
    A screen's text only: identities, requests, saved runs and exports keep the
-   name exactly as stored. */
+   name exactly as stored. The pages the server writes have the same rule
+   (core/services/readable_names.py). */
 const COURSE_NAME_CAPITALS = new Set([
   'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII',
   'AI', 'API', 'CAD', 'CPU', 'ERP', 'GIS', 'GPU', 'HCI', 'ICT', 'IOT', 'IT', 'KSA',
@@ -138,6 +140,7 @@ function courseDisplayName(name) {
     const lower = word.toLowerCase();
     let shown;
     if (COURSE_NAME_CAPITALS.has(word) || /\p{N}/u.test(word)) shown = word;
+    else if (/(?:^|[^\p{L}\p{N}])CO-$/u.test(text.slice(0, match.index))) shown = lower;
     else if (!opensPhrase && index < words.length - 1 && COURSE_NAME_SMALL_WORDS.has(lower)) shown = lower;
     else shown = lower.charAt(0).toUpperCase() + lower.slice(1);
     if (/\p{L}/u.test(word)) named = true;

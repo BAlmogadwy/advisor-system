@@ -1337,33 +1337,13 @@
   }
 
   function graduationGraphStrings(labels) {
-    const band = function (n) {
-      return graduationBandLabel(labels[String(n)] || String(n));
-    };
     return {
-      termHeading: band,
+      termHeading: n => graduationBandLabel(labels[String(n)] || String(n)),
       pgNoTermBand: T.waitingTerm,
-      pgGateTip: function (h) {
-        return AR ? labelledValue(T.creditGate, h) : T.creditGate + ': ' + h + ' ' + T.creditHours;
-      },
-      pgInferredTip: AR ? 'موضع تقديري خارج الفصول المرتّبة' : 'position inferred outside the scenario order',
-      pgTermTip: band,
-      pgGate: T.creditGate,
-      pgInferred: AR ? 'موضع محدّد تقديريًا' : 'inferred position',
-      pgFoundation: AR ? 'بداية سلسلة المتطلبات' : 'chain start',
-      pgIntermediate: AR ? 'وسط سلسلة المتطلبات' : 'chain middle',
-      pgTerminal: AR ? 'نهاية سلسلة المتطلبات' : 'chain end',
-      pgHoverHint: AR ? 'مرّر على مقرر لإبراز سلسلة متطلباته' : 'hover to highlight a chain',
       pgPassed: T.completedBefore,
       pgStudying: T.assumedBaseline,
       pgOpen: T.projectedCourse,
       pgLocked: T.unresolvedCourse,
-      pgSameTermWarn: function (n) {
-        return AR ? 'علاقات متطلبات سابقة داخل الفصل نفسه: ' + n + '.' : n + ' prerequisite relation(s) within one term';
-      },
-      pgBackwardWarn: function (n) {
-        return AR ? 'علاقات يظهر فيها المتطلب السابق بعد المقرر الذي يعتمد عليه: ' + n + '.' : n + ' prerequisite relation(s) after their course';
-      },
     };
   }
 
@@ -1461,7 +1441,7 @@
       activeExpandedMapCloser = state ? closeThisMap
         : (activeExpandedMapCloser === closeThisMap ? null : activeExpandedMapCloser);
       if (state) {
-        if (!desktop.querySelector('.prereq-svg')) draw(selectedGraphMode);
+        if (!desktop.querySelector('.pg-map')) draw(selectedGraphMode);
         wrap.setAttribute('role', 'dialog');
         wrap.setAttribute('aria-modal', 'true');
       } else {
@@ -1549,8 +1529,7 @@
     panel.appendChild(toolbar);
 
     const desktop = el('div', 'sa-grad-desktop');
-    desktop.setAttribute('dir', 'ltr');
-    desktop.setAttribute('role', 'img');
+    desktop.setAttribute('role', 'group');
     desktop.setAttribute('aria-label', T.graduationMapTitle);
     panel.appendChild(desktop);
     panel.appendChild(renderGraduationMobileList(graph, presentation.band_labels || {}));
@@ -1559,15 +1538,8 @@
     let selectedGraphMode = 'term';
     const draw = function (mode) {
       if (!window.PrereqGraph) return;
-      desktop.innerHTML = '';
       window.PrereqGraph.render(graph.items || [], desktop, {
-        termOf: graph.termOf || {},
-        nameOf: graph.nameOf || {},
-        labelOf: graph.labelOf || {},
-        statusOf: graph.statusOf || {},
-        extraNodes: graph.extraNodes || [],
-        mode: mode,
-        t: graduationGraphStrings(presentation.band_labels || {}),
+        ...graph, mode, warnings: false, t: graduationGraphStrings(presentation.band_labels || {}),
       });
     };
     byTerm.addEventListener('click', function () {

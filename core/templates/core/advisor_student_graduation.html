@@ -434,18 +434,17 @@
       {% else %}<p class="ap-grad-blocker-empty">{% if LANGUAGE_CODE == 'ar' %}لا توجد عوائق غير محلولة.{% else %}No unresolved blockers.{% endif %}</p>{% endif %}
     </section>
 
-    <details class="ap-grad-section advisor-grad-map-details" id="sgMapDetails" data-render-mobile="true" open>
+    <details class="ap-grad-section advisor-grad-map-details" open>
       <summary>{% if LANGUAGE_CODE == 'ar' %}شجرة المتطلبات السابقة{% else %}Prerequisite tree{% endif %}</summary>
       {% if graduation_presentation.graph.extraNodes %}
       <div class="advisor-grad-map-head">
-        <p>{% if LANGUAGE_CODE == 'ar' %}اقرأ الخريطة من اليسار إلى اليمين، ومرّر فوق المقرر لإبراز سلسلته.{% else %}Read the map from left to right; hover over a course to highlight its chain.{% endif %}</p>
-        <div class="pg-modes" role="group" aria-label="{% if LANGUAGE_CODE == 'ar' %}نمط عرض الخريطة{% else %}Map layout{% endif %}">
-          <button type="button" id="sgPgTerm" class="pg-mode is-on" aria-pressed="true">{% if LANGUAGE_CODE == 'ar' %}حسب الفصل{% else %}By projected term{% endif %}</button>
-          <button type="button" id="sgPgChain" class="pg-mode" aria-pressed="false">{% if LANGUAGE_CODE == 'ar' %}حسب السلسلة{% else %}By prerequisite chain{% endif %}</button>
+        <div class="ux-seg" role="group" aria-label="{% if LANGUAGE_CODE == 'ar' %}طريقة الرسم{% else %}Layout{% endif %}">
+          <button type="button" id="sgPgTerm" class="ux-seg-item" aria-pressed="true">{% if LANGUAGE_CODE == 'ar' %}حسب الفصل{% else %}By term{% endif %}</button>
+          <button type="button" id="sgPgChain" class="ux-seg-item" aria-pressed="false">{% if LANGUAGE_CODE == 'ar' %}حسب التسلسل{% else %}By chain{% endif %}</button>
         </div>
       </div>
       <div class="ap-grad-graph-scroll" role="region" tabindex="0" aria-label="{% if LANGUAGE_CODE == 'ar' %}شجرة المتطلبات والفصول التقديرية{% else %}Prerequisite tree and projected terms{% endif %}">
-        <div class="ap-grad-graph" id="sgGraph" dir="ltr" role="img" aria-label="{% if LANGUAGE_CODE == 'ar' %}خريطة مسار إكمال الخطة{% else %}Degree-plan completion path map{% endif %}"></div>
+        <div class="ap-grad-graph" id="sgGraph" role="group" aria-label="{% if LANGUAGE_CODE == 'ar' %}خريطة مسار إكمال الخطة{% else %}Degree-plan completion path map{% endif %}"></div>
       </div>
       {% else %}<p class="ap-grad-muted">{% if LANGUAGE_CODE == 'ar' %}لا تتوفر بيانات لشجرة المتطلبات في هذا السيناريو.{% else %}No prerequisite-tree data is available for this scenario.{% endif %}</p>{% endif %}
     </details>
@@ -459,8 +458,8 @@
 {% if graduation_presentation.graph.extraNodes %}
   {{ graduation_presentation|json_script:"studentGraduationPresentation" }}
   <script>window.__STUDENT_GRADUATION_PRESENTATION__ = JSON.parse(document.getElementById('studentGraduationPresentation').textContent);</script>
-  <script src="{% static 'js/prereq-graph.js' %}?v=9"></script>
-  <script src="{% static 'js/page-student-graduation.js' %}?v=9"></script>
+  <script src="{% static 'js/prereq-graph.js' %}?v=10"></script>
+  <script src="{% static 'js/page-student-graduation.js' %}?v=10"></script>
 {% endif %}
 <script src="{% static 'js/page-advisor-student-graduation.js' %}?v=4"></script>
 {% endblock %}

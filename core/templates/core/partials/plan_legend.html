@@ -1,0 +1,7 @@
+{% load i18n %}{% get_current_language as LANGUAGE_CODE %}{# What the colours of a plan's map mean, and how many courses are in each state (counts: plan_map.py). #}
+<span class="pg-legend">
+  <span><i class="pg-key is-passed"></i>{% if LANGUAGE_CODE == 'ar' %}مجتاز{% else %}Passed{% endif %} <b>{{ counts.passed }}</b></span>
+  <span><i class="pg-key is-studying"></i>{% if LANGUAGE_CODE == 'ar' %}قيد الدراسة{% else %}Studying{% endif %} <b>{{ counts.studying }}</b></span>
+  <span><i class="pg-key is-open"></i>{% if LANGUAGE_CODE == 'ar' %}متطلباته مستوفاة{% else %}Requirements met{% endif %} <b>{{ counts.open }}</b></span>
+  <span><i class="pg-key is-locked"></i>{% if LANGUAGE_CODE == 'ar' %}غير مستوفاة{% else %}Not yet{% endif %} <b>{{ counts.locked }}</b></span>
+</span>

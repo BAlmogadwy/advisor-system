@@ -7,7 +7,7 @@
   {% comment %} The SAME semantic component and base stylesheet the thread uses. The
      scoped rules below change only density and contrast for a static Telegram
      image; what a week looks like is plan-week.css, as on every page. {% endcomment %}
-  <link href="/telegram/card-assets/css/global.css?v=94" rel="stylesheet">
+  <link href="/telegram/card-assets/css/global.css?v=95" rel="stylesheet">
   <link href="/telegram/card-assets/css/bootstrap-compat.css?v=3" rel="stylesheet">
   <link href="/telegram/card-assets/css/plan-week.css?v=1" rel="stylesheet">
   <style>
@@ -142,17 +142,6 @@
       padding: 5px 8px;
     }
     #sa-card-root .sa-graduation-map .sa-grad-blockers { margin-bottom: 0; }
-    #sa-card-root .sa-grad-desktop .prereq-svg {
-      display: block;
-      width: 100%;
-      min-width: 100% !important;
-      max-width: 100% !important;
-    }
-    #sa-card-root .sa-grad-desktop .pg-legend {
-      gap: 7px 13px;
-      padding: 8px 10px;
-      font-size: 11.5px;
-    }
     #sa-card-root .sa-card-grad-pruned {
       margin: 7px 8px 0;
       padding: 7px 10px;
@@ -206,8 +195,8 @@
    itself; this chrome-less page names its exact dependencies through the private,
    allowlisted asset route. {% endcomment %}
 <script src="/telegram/card-assets/js/plan-week.js?v=1"></script>
-<script src="/telegram/card-assets/js/prereq-graph.js?v=7"></script>
-<script src="/telegram/card-assets/js/page-student-advisor.js?v=30"></script>
+<script src="/telegram/card-assets/js/prereq-graph.js?v=8"></script>
+<script src="/telegram/card-assets/js/page-student-advisor.js?v=31"></script>
 <script>
   (function () {
     var IS_AR = {% if language == 'ar' %}true{% else %}false{% endif %};
@@ -372,7 +361,6 @@
         var panel = card.querySelector('.sa-grad-panel');
         var desktop = card.querySelector('.sa-grad-desktop');
         if (desktop && window.PrereqGraph) {
-          desktop.innerHTML = '';
           var labels = presentation.band_labels || {};
           var compactBandLabel = function (term) {
             var label = String(labels[String(term)] || '');
@@ -390,21 +378,19 @@
             }
             return 'Term ' + term;
           };
+          /* The lines between the courses have room for six terms. A longer path stands as
+             cards, a few terms in each row. */
+          var terms = Array.from(kept, function (code) { return Number((graph.termOf || {})[code]); })
+            .filter(Number.isFinite);
           window.PrereqGraph.render(filteredItems, desktop, {
             termOf: graph.termOf || {},
             nameOf: graph.nameOf || {},
+            labelOf: graph.labelOf || {},
             statusOf: filteredStatus,
             extraNodes: Array.from(kept),
-            mode: 'term',
-            termGutter: 138,
-            t: {
-              termHeading: function (term) {
-                return compactBandLabel(term);
-              },
-              pgHoverHint: IS_AR
-                ? 'الأسهم توضّح تسلسل المتطلبات السابقة'
-                : 'Arrows show prerequisite order'
-            }
+            mode: Math.max.apply(null, terms) - Math.min.apply(null, terms) < 6 ? 'depth' : 'term',
+            warnings: false,
+            t: { termHeading: compactBandLabel }
           });
         }
 
