@@ -183,35 +183,31 @@ async function page(t, { program = 'AI2,DS2', own = null, open = true, section =
 const shown = body => new JSDOM(`<div>${body}</div>`).window.document;
 const flat = node => node.textContent.replace(/\s+/g, ' ').trim();
 
-/* ── the disclosure ── */
+/* ── the tab ── */
 
-test('the weekly meetings are a second disclosure, closed, that asks nothing until opened', async t => {
+test('the weekly meetings have a tab of their own, and ask nothing until it is opened', async t => {
   const ui = await page(t, { open: false });
-  const toggle = ui.$('spToggleMeet');
-  assert.equal(toggle.tagName, 'BUTTON');
-  assert.equal(toggle.type, 'button');
-  assert.equal(toggle.getAttribute('aria-controls'), 'spMeetPanel');
-  assert.equal(toggle.getAttribute('aria-expanded'), 'false');
-  assert.equal(toggle.querySelectorAll(':scope > svg.sp-chev').length, 1);
-  assert.ok(ui.$('spMeetPanel').classList.contains('d-none'));
-  assert.deepEqual(ui.requests, [], 'a programme typed asks nothing while the panel is closed');
+  const tab = ui.$('spToggleMeet');
+  assert.equal(tab.type, 'button');
+  assert.equal(tab.getAttribute('aria-controls'), 'spMeetPanel');
+  assert.equal(ui.$('spMeetPanel').hidden, true);
+  assert.deepEqual(ui.requests, [], 'a program typed asks nothing while the tab is closed');
 
-  toggle.click();
+  tab.click();
   await settle();
-  assert.equal(toggle.getAttribute('aria-expanded'), 'true');
-  assert.ok(!ui.$('spMeetPanel').classList.contains('d-none'));
+  assert.equal(ui.$('spMeetPanel').hidden, false);
   assert.deepEqual(ui.lists().map(r => new URL(r.url, 'http://planning.test').searchParams.get('program')), ['AI2,DS2']);
 
-  toggle.click();
-  assert.equal(toggle.getAttribute('aria-expanded'), 'false');
-  toggle.click();
+  ui.$('spTabCourses').click();
+  assert.equal(ui.$('spMeetPanel').hidden, true);
+  tab.click();
   await settle();
-  assert.equal(ui.lists().length, 1, 'the same programmes are not asked for again');
+  assert.equal(ui.lists().length, 1, 'the same programs are not asked for again');
 });
 
 test('with no programme on screen the panel says to choose one and asks nothing', async t => {
   const ui = await page(t, { program: '' });
-  const choose = say('Choose a programme first: weekly meetings are set per programme.', 'اختر برنامجاً أولاً: اللقاءات الأسبوعية تُحدَّد لكل برنامج.');
+  const choose = say('Choose a program first: weekly meetings are set per program.', 'اختر برنامجاً أولاً: اللقاءات الأسبوعية تُحدَّد لكل برنامج.');
   assert.deepEqual(ui.requests, []);
   assert.equal(ui.text('spMeetBody'), choose);
   assert.equal(ui.saveOff(), true);
@@ -237,14 +233,14 @@ test('Save is a primary button outside the scope form, described by the panel\'s
 
 test('the panel says what a value does, in the page\'s language, with the engine\'s minutes', async t => {
   const ui = await page(t, { open: false });
-  assert.equal(ui.text('spToggleMeet'), say('Advanced: Weekly meetings 0', 'إعدادات متقدمة: اللقاءات الأسبوعية 0'));
+  assert.equal(ui.text('spToggleMeet'), say('Weekly meetings', 'اللقاءات الأسبوعية'), 'no number while nothing waits to be saved');
   const note = ui.text('spMeetNote');
   assert.match(note, AR ? /للطلاب والطالبات على السواء/ : /Applies to timetables generated from now on, Male and Female alike\./);
   assert.match(note, AR ? /تحتفظ السيناريوهات المحفوظة بلقاءاتها الأسبوعية/ : /Saved scenarios keep their own weekly meetings\./);
-  assert.ok(note.includes(say('the course keeps Standard (2 × 75 min); a programme that has not set it does not count.', 'يبقى المقرر على «قياسي (٢ × ٧٥ دقيقة)»، ولا يُحتسب برنامج لم يحدّد قيمة.')), note);
+  assert.ok(note.includes(say('the course keeps Standard (2 × 75 min); a program that has not set it does not count.', 'يبقى المقرر على «قياسي (٢ × ٧٥ دقيقة)»، ولا يُحتسب برنامج لم يحدّد قيمة.')), note);
   assert.match(note, AR ? /تُضبط المقررات الاختيارية وخاناتها لكل جدول حالياً/ : /Electives and elective slots are set per timetable for now \(\+ Course \/ section → Weekly meetings\)\./);
-  assert.deepEqual([...ui.window.document.querySelectorAll('.sp-meet-table thead th')].map(th => th.textContent.trim()), say(
-    ['Course', 'Programmes on screen', 'Weekly meetings', 'All programmes'],
+  assert.deepEqual([...ui.window.document.querySelectorAll('.sp-meet-table thead th')].map(th => th.firstChild.textContent.trim()), say(
+    ['Course', 'Programs on screen', 'Weekly meetings', 'All programs'],
     ['المقرر', 'البرامج المعروضة', 'اللقاءات الأسبوعية', 'كل البرامج'],
   ));
 });
@@ -258,21 +254,23 @@ test('one row per course identity: code, name, each programme\'s vote and the se
 
   const math = ui.row(MATH);
   assert.equal(math.querySelector('bdi.cr-id').textContent, 'MATH243');
-  assert.equal(math.querySelector('.sp-cell-sub bdi').textContent, 'LINEAR ALGEBRA I');
-  assert.deepEqual([...math.querySelectorAll('.sp-meet-prog')].map(flat), [`AI2 ${WORDS['2x100']}`, `DS2 ${WORDS['2x100']}`]);
+  assert.equal(math.querySelector('.sp-cell-sub bdi').textContent, 'Linear Algebra I');
+  const votes = key => [...ui.row(key).querySelectorAll('.sp-meet-prog')].map(flat);
+  assert.deepEqual(votes(MATH), [`${say('AI2, DS2', 'AI2، DS2')} ${WORDS['2x100']}`], 'who chose the same is named once');
+  assert.deepEqual(votes(COE), [`AI2 ${WORDS.standard}`, `DS2 ${WORDS['2x100']}`]);
   assert.equal(ui.select(MATH).value, '2x100');
   assert.deepEqual([...ui.select(MATH).options].map(o => [o.value, o.textContent]), CHOICES.map(c => [c.value, say(c.label, c.label_ar)]));
-  assert.equal(ui.select(MATH).getAttribute('aria-label'), say('Weekly meetings for MATH243 LINEAR ALGEBRA I', 'اللقاءات الأسبوعية لـ MATH243 LINEAR ALGEBRA I'));
+  assert.equal(ui.select(MATH).getAttribute('aria-label'), say('Weekly meetings for MATH243 Linear Algebra I', 'اللقاءات الأسبوعية لـ MATH243 Linear Algebra I'));
   assert.equal(ui.select(DB).value, '', 'nobody has set it');
   assert.ok(!math.classList.contains('sp-adv-draft'), 'a saved value is no draft');
-  assert.equal(ui.$('spMeetBadge').classList.contains('d-none'), true);
+  assert.equal(ui.text('spMeetBadge'), '');
 });
 
 test('a mixed row shows that its programmes differ, and All programmes waits for a value', async t => {
   const ui = await page(t);
   const coe = ui.select(COE);
   assert.equal(coe.value, 'keep');
-  assert.equal(coe.selectedOptions[0].textContent, say('Programmes differ', 'البرامج مختلفة'));
+  assert.equal(coe.selectedOptions[0].textContent, say('Programs differ', 'البرامج مختلفة'));
   assert.equal(ui.all(COE).disabled, true, 'a mixed row has no single value to widen');
   assert.ok(!ui.row(COE).classList.contains('sp-adv-draft'));
 
@@ -286,7 +284,7 @@ test('a mixed row shows that its programmes differ, and All programmes waits for
   assert.equal(ui.all(COE).checked, false, 'nothing to widen again');
   assert.equal(ui.all(COE).disabled, true);
   assert.ok(!ui.row(COE).classList.contains('sp-adv-draft'));
-  assert.equal(ui.$('spMeetBadge').classList.contains('d-none'), true);
+  assert.equal(ui.text('spMeetBadge'), '');
 
   await ui.choose(COE, '');
   assert.ok(ui.row(COE).classList.contains('sp-adv-draft'), 'Not set clears every vote on screen: a change');
@@ -304,7 +302,7 @@ test('a row set for only some programmes on screen says so, and any value is sen
   });
   const stat = ui.select(STAT);
   assert.equal(stat.value, 'keep', 'AI2 holds 2 × 100 and DS2 nothing: no one value is saved for both');
-  assert.equal(stat.selectedOptions[0].textContent, say('Set for some programmes only', 'محدد لبعض البرامج فقط'));
+  assert.equal(stat.selectedOptions[0].textContent, say('Set for some programs only', 'محدد لبعض البرامج فقط'));
   assert.deepEqual([...stat.options].map(o => o.value), ['keep', '', 'standard', '2x100']);
   assert.ok(!ui.row(STAT).classList.contains('sp-adv-draft'));
   assert.equal(ui.all(STAT).disabled, true, 'All programmes waits for a value, as on any mixed row');
@@ -333,7 +331,7 @@ test('a row whose programmes hold two values and not set says they differ', asyn
     ] } })),
   });
   assert.equal(ui.select(COE).value, 'keep');
-  assert.equal(ui.select(COE).selectedOptions[0].textContent, say('Programmes differ', 'البرامج مختلفة'));
+  assert.equal(ui.select(COE).selectedOptions[0].textContent, say('Programs differ', 'البرامج مختلفة'));
 });
 
 test('a row that may no longer vote offers only clearing, and says why', async t => {
@@ -366,7 +364,7 @@ test('a course its programmes teach at different credit hours says a new timetab
   const notes = [...ui.window.document.querySelectorAll('#spMeetBody .sp-meet-credits')];
   assert.deepEqual(notes.map(note => note.closest('tr').dataset.key), [ML], 'only that course says it');
   assert.equal(flat(notes[0]), say(
-    'Its programmes teach it at different credit hours, so timetables generated from now on keep its standard weekly meetings.',
+    'Its programs teach it at different credit hours, so timetables generated from now on keep its standard weekly meetings.',
     'تدرّسه برامجه بساعات معتمدة مختلفة، فتبقى الجداول التي تُنشأ من الآن على لقاءاته الأسبوعية القياسية.',
   ));
   assert.equal(ui.select(ML).value, '2x100', 'what AI2 holds');
@@ -393,7 +391,7 @@ test('a choice is a draft: nothing is sent, the badge counts it, and Discard dro
   await settle();
   assert.equal(ui.select(STAT).value, 'keep', 'back to what AI2 and DS2 hold: set for AI2 only');
   assert.ok(!ui.row(STAT).classList.contains('sp-adv-draft'));
-  assert.ok(ui.$('spMeetBadge').classList.contains('d-none'));
+  assert.equal(ui.text('spMeetBadge'), '');
   assert.equal(ui.saveOff(), true);
   assert.equal(ui.$('spMeetReset').disabled, true);
   assert.equal(ui.window.document.activeElement, ui.select(BARE), 'the keyboard stays in the panel');
@@ -431,8 +429,8 @@ test('Reset discards the weekly-meeting drafts, asks nothing, and the panel asks
 
   assert.deepEqual(ui.writes(), [], 'Reset never writes');
   assert.equal(ui.lists().length, 1, 'with no programme nothing is asked');
-  assert.equal(ui.text('spMeetBody'), say('Choose a programme first: weekly meetings are set per programme.', 'اختر برنامجاً أولاً: اللقاءات الأسبوعية تُحدَّد لكل برنامج.'));
-  assert.ok(ui.$('spMeetBadge').classList.contains('d-none'));
+  assert.equal(ui.text('spMeetBody'), say('Choose a program first: weekly meetings are set per program.', 'اختر برنامجاً أولاً: اللقاءات الأسبوعية تُحدَّد لكل برنامج.'));
+  assert.equal(ui.text('spMeetBadge'), '');
   assert.equal(ui.text('spMeetDrafts'), say('No unsaved changes', 'لا توجد تعديلات غير محفوظة'), 'discarded, not "dropped"');
   assert.equal(ui.leave(), false);
 });
@@ -448,10 +446,10 @@ test('a programme change drops the drafts, says so, and never brings them back',
   assert.equal(ui.select(STAT).value, 'standard', 'CS2 saved Standard: no draft of AI2\'s');
   assert.ok(!ui.row(STAT).classList.contains('sp-adv-draft'));
   assert.equal(ui.text('spMeetDrafts'), say(
-    '1 unsaved change for AI2, DS2 was dropped: the programmes on screen changed',
+    '1 unsaved change for AI2, DS2 was dropped: the programs on screen changed',
     `أُسقط 1 تعديل غير محفوظ لـ ${isle('AI2, DS2')}: تغيّرت البرامج المعروضة`,
   ));
-  assert.ok(ui.$('spMeetBadge').classList.contains('d-none'));
+  assert.equal(ui.text('spMeetBadge'), '');
   ui.$('spMeetSaveDb').click();
   await settle();
   assert.deepEqual(ui.writes(), [], 'nothing is saved for CS2 that was chosen for AI2 and DS2');
@@ -522,12 +520,12 @@ test('while a list loads, or after it failed, Save sends nothing; the refusal is
 
   answerXyz(answer({ ok: false, code: 'unknown_program', program: 'XYZ', error: 'server words' }, 400));
   await settle();
-  assert.equal(ui.text('spStatus'), say('Unknown programme: XYZ', 'برنامج غير معروف: XYZ'));
+  assert.equal(ui.text('spStatus'), say('Unknown program: XYZ', 'برنامج غير معروف: XYZ'));
   assert.equal(ui.$('spStatus').getAttribute('role'), 'alert');
   assert.equal(ui.saveOff(), true);
-  assert.equal(ui.$('spMeetSaveDb').title, say("The weekly meetings didn't load, so nothing can be saved. Change the programme or try again.", 'لم تُحمَّل اللقاءات الأسبوعية، فلا يمكن الحفظ. غيّر البرنامج أو حاول مرة أخرى.'));
+  assert.equal(ui.$('spMeetSaveDb').title, say("The weekly meetings didn't load, so nothing can be saved. Change the program or try again.", 'لم تُحمَّل اللقاءات الأسبوعية، فلا يمكن الحفظ. غيّر البرنامج أو حاول مرة أخرى.'));
   assert.equal(ui.text('spMeetDrafts'), say(
-    "1 unsaved change · The weekly meetings didn't load, so nothing can be saved. Change the programme or try again.",
+    "1 unsaved change · The weekly meetings didn't load, so nothing can be saved. Change the program or try again.",
     '1 تعديل غير محفوظ · لم تُحمَّل اللقاءات الأسبوعية، فلا يمكن الحفظ. غيّر البرنامج أو حاول مرة أخرى.',
   ), 'the draft waits, and the line says why');
   ui.$('spMeetSaveDb').click();
@@ -536,9 +534,10 @@ test('while a list loads, or after it failed, Save sends nothing; the refusal is
   assert.equal(ui.select(STAT).value, 'standard', 'the draft is still there');
 });
 
-test('a list that fails before any row is shown says so in the table too', async t => {
+test('a list that fails before any row is shown says so where its rows would stand, and to a screen reader', async t => {
   const ui = await page(t, { program: 'XYZ', listing: () => answer({ ok: false, code: 'unknown_program', program: 'XYZ' }, 400) });
-  assert.equal(ui.text('spMeetBody'), say('Unknown programme: XYZ', 'برنامج غير معروف: XYZ'));
+  assert.deepEqual([ui.$('spStatus').className, ui.text('spStatus')], ['visually-hidden', ui.text('spMeetBody')]);
+  assert.equal(ui.text('spMeetBody'), say('Unknown program: XYZ', 'برنامج غير معروف: XYZ'));
 });
 
 /* What a person's roles cover the server says itself, in the page's language. */
@@ -561,7 +560,7 @@ for (const [status, data, words] of [
 test('programmes with no course to choose for say so, with the page\'s digits', async t => {
   const ui = await page(t, { listing: prog => listed(prog, []) });
   assert.equal(ui.text('spMeetBody'), say(
-    'These programmes have no 3-credit course whose weekly meetings can be chosen.',
+    'These programs have no 3-credit course whose weekly meetings can be chosen.',
     'لا مقرر من ٣ ساعات في هذه البرامج تُختار له اللقاءات الأسبوعية.',
   ));
 });
@@ -615,15 +614,15 @@ test('Save previews, confirms course · programme · now → new · scope, then 
     tr.querySelector('bdi.cr-id').textContent, ...[...tr.querySelectorAll('td')].slice(1).map(flat)]);
   assert.deepEqual(rows, [
     ['STAT103', 'AI2', WORDS['2x100'], WORDS.standard],
-    ['COE226', say('AI2 All programmes', 'AI2 كل البرامج'), WORDS.standard, WORDS['2x100']],
-    ['COE226', say('AI All programmes', 'AI كل البرامج'), WORDS.standard, WORDS['2x100']],
+    ['COE226', say('AI2 All programs', 'AI2 كل البرامج'), WORDS.standard, WORDS['2x100']],
+    ['COE226', say('AI All programs', 'AI كل البرامج'), WORDS.standard, WORDS['2x100']],
   ]);
   assert.match(flat(doc.body), AR ? /1 صف مطابق أصلاً/ : /1 row already matches and will not change\./);
   assert.match(flat(doc.body), AR ? /للطلاب والطالبات/ : /Male and Female alike; saved scenarios keep their own\./);
 
   assert.equal(ui.text('spStatus'), say('Saved 3 weekly-meetings choices; each change is in the audit log.', 'حُفظ 3 من اختيارات اللقاءات الأسبوعية وسُجّل في سجل التدقيق.'));
   assert.equal(ui.lists().length, 2, 'the panel is read again from the server');
-  assert.ok(ui.$('spMeetBadge').classList.contains('d-none'), 'the saved drafts are gone');
+  assert.equal(ui.text('spMeetBadge'), '', 'the saved drafts are gone');
   assert.equal(ui.$('spMeetSaveDb').textContent, say('Save weekly meetings…', 'حفظ اللقاءات الأسبوعية…'));
 });
 
@@ -665,18 +664,18 @@ test('the review names who else teaches the course, its other names and the draf
     'يدرّسه أيضاً (يحتفظ كل برنامج بقيمته): AI غير محدد · DS قياسي (٢ × ٧٥ دقيقة)',
   ));
   assert.equal(flat(doc.querySelector('.sp-meet-other')), say(
-    'MATH243 LINEAR ALGEBRA (CYP2) is planned under another name — set its own row.',
-    'MATH243 LINEAR ALGEBRA (CYP2) مخطط باسم آخر — حدّد صفه الخاص.',
+    'MATH243 Linear Algebra (CYP2) is planned under another name — set its own row.',
+    'MATH243 Linear Algebra (CYP2) مخطط باسم آخر — حدّد صفه الخاص.',
   ));
   assert.equal(flat(doc.querySelector('.sp-meet-skipped')), say('Not set on: MATH243 (DS2): an elective slot', 'لا يُطبَّق على: MATH243 (DS2): خانة اختيارية'));
   const links = [...doc.querySelectorAll(`.sp-meet-after[data-key="${MATH}"] .sp-meet-scenarios li`)];
   assert.deepEqual(links.map(li => li.querySelector('a').getAttribute('href')),
     ['/timetable-workspace/?scenario=669', '/timetable-workspace/?scenario=663', '/timetable-workspace/?scenario=662', '/timetable-workspace/?scenario=661']);
   assert.deepEqual(links.map(flat), say([
-    'Department hand-made timetable 1448-2 (#669) — now Standard (2 × 75 min); the programme default is 2 × 100 min: open it and press “Use programme defaults”',
-    `${hostile} (#663) — already matches the programme default`,
-    'IS run (#662) — its programmes differ: it stays as it is',
-    'Old run (#661) — no programme default there: it stays as it is',
+    'Department hand-made timetable 1448-2 (#669) — now Standard (2 × 75 min); the program default is 2 × 100 min: open it and press “Use programme defaults”',
+    `${hostile} (#663) — already matches the program default`,
+    'IS run (#662) — its programs differ: it stays as it is',
+    'Old run (#661) — no program default there: it stays as it is',
   ], [
     'Department hand-made timetable 1448-2 (#669) — الآن قياسي (٢ × ٧٥ دقيقة)، وافتراضي البرامج ٢ × ١٠٠ دقيقة: افتحه واضغط «استخدام افتراضي البرامج»',
     `${hostile} (#663) — مطابق لافتراضي البرامج`,
@@ -694,8 +693,8 @@ test('the review names who else teaches the course, its other names and the draf
 test('All programmes sends the widened scope, and its name says who else it reaches', async t => {
   const ui = await page(t);
   assert.equal(ui.all(STAT).getAttribute('aria-label'), say(
-    'Apply the STAT103 PRINCIPLES OF PROBABILITY AND STATISTICS choice to every programme that teaches it, also: CS2 Standard (2 × 75 min), IS2 Not set',
-    'تطبيق اختيار STAT103 PRINCIPLES OF PROBABILITY AND STATISTICS على كل البرامج التي تدرّسه، ومنها: CS2 قياسي (٢ × ٧٥ دقيقة)، IS2 غير محدد',
+    'Apply the STAT103 Principles of Probability and Statistics choice to every program that teaches it, also: CS2 Standard (2 × 75 min), IS2 Not set',
+    'تطبيق اختيار STAT103 Principles of Probability and Statistics على كل البرامج التي تدرّسه، ومنها: CS2 قياسي (٢ × ٧٥ دقيقة)، IS2 غير محدد',
   ));
   assert.equal(flat(ui.row(STAT).querySelector('.sp-meet-owners')), say(
     'Also taught by: CS2 Standard (2 × 75 min) · IS2 Not set',
@@ -728,7 +727,7 @@ for (const [where, status, data, words, reload] of [
   ['commit', 409, { ok: false, code: 'row_changed', error: 'x' }, ['A course changed while saving, so nothing was saved. Press Save again.', 'تغيّر مقرر أثناء الحفظ فلم يُحفظ شيء. اضغط حفظ مرة أخرى.'], true],
   ['commit', 409, { ok: false, code: 'preview_stale', error: 'x' }, ['The saved weekly meetings changed since you reviewed them. Press Save again to review the new list.', 'تغيّرت اللقاءات الأسبوعية المحفوظة منذ المراجعة. اضغط حفظ مرة أخرى لمراجعة القائمة الجديدة.'], true],
   ['commit', 503, { ok: false, code: 'audit_unavailable', error: 'x' }, ["Couldn't record the change in the audit log, so nothing was saved. Try again.", 'تعذّر تسجيل التغيير في سجل التدقيق، لذلك لم يُحفظ شيء. حاول مرة أخرى.'], false],
-  ['preview', 400, { ok: false, code: 'course_not_in_programmes', course_key: STAT, course_code: 'STAT103', error: 'x' }, ['STAT103 is not taught by the programmes on screen.', `${isle('STAT103')} لا يُدرَّس في البرامج المعروضة.`], false],
+  ['preview', 400, { ok: false, code: 'course_not_in_programmes', course_key: STAT, course_code: 'STAT103', error: 'x' }, ['STAT103 is not taught by the programs on screen.', `${isle('STAT103')} لا يُدرَّس في البرامج المعروضة.`], false],
   ['preview', 400, { ok: false, code: 'invalid_pattern', course_key: STAT, error: 'x' }, ['The weekly meetings chosen for STAT103 are not a valid choice.', `اختيار اللقاءات الأسبوعية لـ ${isle('STAT103')} غير صالح.`], false],
   ['preview', 403, { error: 'Insufficient role' }, ['You are not allowed to save weekly meetings.', 'لا تملك صلاحية حفظ اللقاءات الأسبوعية.'], false],
   ['preview', 403, OUTSIDE, [OUTSIDE.error, OUTSIDE.error], false],
@@ -776,7 +775,7 @@ test('a scope-only draft whose saved value moved on a reload is cleared, and the
   assert.equal(ui.all(MATH).checked, false, 'its All programmes is cleared: Standard everywhere was never asked for');
   assert.ok(!ui.row(MATH).classList.contains('sp-adv-draft'));
   assert.equal(ui.text('spMeetDrafts'), say(
-    'MATH243: the saved value changed, so All programmes was cleared; tick it again to apply the value shown now',
+    'MATH243: the saved value changed, so All programs was cleared; tick it again to apply the value shown now',
     `${isle('MATH243')}: تغيّرت القيمة المحفوظة فأُلغي تحديد «كل البرامج»؛ حدّده مرة أخرى لتطبيق القيمة المعروضة الآن`,
   ));
   ui.$('spMeetSaveDb').click();
@@ -796,10 +795,10 @@ test('a draft for a course no longer listed is dropped on a reload, and said', a
 
   assert.equal(ui.row(DB), null);
   assert.equal(ui.text('spMeetDrafts'), say(
-    '1 unsaved change dropped: the course no longer takes that choice for these programmes',
+    '1 unsaved change dropped: the course no longer takes that choice for these programs',
     'أُسقط 1 تعديل غير محفوظ: لم يعد المقرر يقبل هذا الاختيار لهذه البرامج',
   ));
-  assert.ok(ui.$('spMeetBadge').classList.contains('d-none'));
+  assert.equal(ui.text('spMeetBadge'), '');
   assert.equal(ui.leave(), false, 'nothing left to lose');
 });
 
@@ -825,7 +824,7 @@ test('a typed draft a reloaded row can no longer take is dropped, never turned i
     'لم يعد يُختار له (ليس من ٣ ساعات)، ويمكن مسحه فقط.',
   ));
   assert.equal(ui.text('spMeetDrafts'), say(
-    '1 unsaved change dropped: the course no longer takes that choice for these programmes',
+    '1 unsaved change dropped: the course no longer takes that choice for these programs',
     'أُسقط 1 تعديل غير محفوظ: لم يعد المقرر يقبل هذا الاختيار لهذه البرامج',
   ));
   ui.$('spMeetSaveDb').click();

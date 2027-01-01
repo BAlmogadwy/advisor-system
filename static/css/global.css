@@ -3535,8 +3535,7 @@ html[dir="rtl"] .fb-search select { background-position: left center; }
    Put .fb-fit on a .filter-bar, or on any row of .fb-search capsules, and
    each capsule is as wide as what it shows instead of squeezed or capped:
    every pre-filled value and placeholder shows whole, at every width, in
-   English and Arabic, in any font. Section Planning set the pattern
-   (.sp-page .sp-fb-*). A bar without .fb-fit is unchanged.
+   English and Arabic, in any font. A bar without .fb-fit is unchanged.
    - An <input> is 12ch unless it carries a width below. Widths are in ch
      of the field's own font, so a wider font widens the field with it.
    - A <select> is as wide as its longest option.
@@ -4303,7 +4302,6 @@ textarea:focus-visible {
    A section is the page itself, opened by a hairline; never a box on it.
    ============================================================ */
 .et-panel,
-.sp-panel,
 .si-panel { margin: 0; padding: 14px 0 18px; border-top: 1px solid var(--line); }
 
 /* A figure under its name, and two of them beside each other. What the number is of stands
@@ -4725,12 +4723,11 @@ html[data-theme="dark"] .et-del-btn:hover            { color: var(--danger); bac
   }
 }
 
-/* Dark borders for the DB-admin sections and Section Planning's advanced panel.
+/* Dark borders for the DB-admin sections.
    (They used to ride in the Timetable Workspace's dark block; that page's rules
    now live in timetable-workspace.css, loaded only by the page.) */
 html[data-theme="dark"] .dba-section,
-html[data-theme="dark"] .dba-nav-item,
-html[data-theme="dark"] .sp-adv-wrap {
+html[data-theme="dark"] .dba-nav-item {
   border-color: rgba(255,255,255,0.06);
 }
 
@@ -6142,7 +6139,6 @@ html[data-theme="dark"] .scrape-term-body {
 html[data-theme="dark"] .scrape-term-body::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.15); }
 html[data-theme="dark"] .scrape-term-body::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.25); }html[data-theme="dark"] .scrape-term-body div,
 html[data-theme="dark"] .student-ctx-row,
-html[data-theme="dark"] .sp-adv-table td,
 html[data-theme="dark"] #umTable tbody td {
   border-bottom-color: rgba(255,255,255,0.04);
 }
@@ -7172,313 +7168,16 @@ html[data-theme="dark"] .btn-export {
     html[data-theme="dark"] .atl-status-deny    { background: rgba(154,52,18,0.15); color: #fb923c; }
     html[data-theme="dark"] .atl-status-critical { background: rgba(153,27,27,0.15); color: #f87171; }
 
-/* ============================================================
-   SECTION PLANNING — feature-specific styles
-   ------------------------------------------------------------
-   Moved out of core/templates/core/section_planning.html.
-   ============================================================ */
-    .sp-caps { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; padding: 10px 16px; border-radius: var(--radius); background: color-mix(in srgb, var(--teal) 3%, transparent); border: 1px dashed color-mix(in srgb, var(--teal) 20%, transparent); margin-bottom: 4px; }
-    /* an upper-cased code field: its placeholder is a sentence, not a code */
-    .text-caps::placeholder { text-transform: none; letter-spacing: normal; }
-    .sp-caps-lbl { font-size: var(--text-micro); color: var(--t3); font-variant-numeric: tabular-nums; font-weight: 700; margin-bottom: 2px; }
-    .sp-cap-grp { display: flex; flex-direction: column; min-width: 100px; }
-    .sp-cap-grp input { width: 80px; text-align: center; }
-    .sp-caps-info { font-size: var(--text-micro); color: var(--t3); align-self: center; margin-inline-start: auto; }
-    /* a disclosure, told by its chevron: not an underlined brand link running
-       through an emoji (the third label's drew as a missing-glyph box) */
-    .sp-toggle-caps { display: inline-flex; align-items: center; gap: .4rem; font-size: var(--text-sm); color: var(--t1); cursor: pointer; background: none; border: none; font-weight: 600; padding: 2px 0; text-decoration: none; }
-    .sp-toggle-caps:hover { color: var(--text-brand); }
-
-    /* Scope fields: each as wide as its value, never the 80px compact cap.
-       Widths are in ch, so a wider font (Arabic, a CI machine's fonts)
-       widens the field with it. Year holds 4 digits, Semester 1, Program a
-       few codes and grows into spare room. */
-    .sp-page .sp-fb-field { flex: 0 0 auto; max-width: none; }
-    .sp-page .sp-fb-field .fb-lbl { flex: none; white-space: nowrap; }
-    .sp-page .sp-fb-input { flex: 0 0 auto; min-width: 0; font-variant-numeric: tabular-nums; }
-    .sp-page .sp-fb-year { width: 6ch; }
-    .sp-page .sp-fb-term { width: 3ch; }
-    .sp-page .sp-fb-grow { flex: 1 1 auto; max-width: 26rem; }
-    .sp-page .sp-fb-codes { flex: 1 1 auto; width: 15ch; }
-    .sp-page .sp-dept-filter { gap: 8px; }
-    .sp-page .sp-dept-filter-input { width: calc(22ch + 2.5rem); }
-    /* The capsule is the field: a keyboard user sees a full-strength ring. */
-    .sp-page .fb-search:focus-within { box-shadow: 0 0 0 2px var(--teal); }
-    /* Dark mode's shared field glow is a 20% ring set with !important; the
-       page's full-strength ring has to win there too (4.6:1 on Deep Navy). */
-    html[data-theme="dark"] .sp-page .fb-search:focus-within { box-shadow: inset 0 1px 3px rgba(0,0,0,0.2), 0 0 0 2px var(--teal) !important; }
-
-    /* Section: the plan's one section, M or F. A capsule like the scope
-       fields holding two neumorphic chips over native radios (one Tab stop;
-       the arrows move the choice). The chosen chip is raised, inked and has
-       a filled dot, so the choice never rests on colour alone; the focused
-       chip has the fields' full-strength teal ring. Logical properties only,
-       so Arabic mirrors it. */
-    /* The capsule's only boundary was the dished inset, and it sat at 14px
-       beside .fb-search capsules now at 7px in the same bar. */
-    .sp-page .sp-seg-group { display: inline-flex; align-items: center; flex: 0 0 auto; gap: 3px; padding-block: 3px; padding-inline: 1rem 3px; border-radius: var(--radius-sm); box-shadow: inset 0 0 0 1px var(--control-edge); }
-    .sp-page .sp-seg-group .fb-lbl { flex: none; white-space: nowrap; margin-inline-end: 3px; }
-    .sp-page .sp-seg { position: relative; display: inline-flex; align-items: center; gap: 5px; padding: .38rem .55rem; border-radius: var(--radius); color: var(--t3); font-size: var(--text-base); font-weight: 600; white-space: nowrap; cursor: pointer; -webkit-user-select: none; user-select: none; transition: box-shadow .18s var(--ease), color .18s var(--ease), background-color .18s var(--ease); }
-    .sp-page .sp-seg:hover { color: var(--t1); }
-    /* The radio covers its chip, unseen: a click anywhere on the chip is the radio's own. */
-    .sp-page .sp-seg input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-    .sp-page .sp-seg-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--t4); }
-    /* Generate and Reset: one unit at the end of the bar, wrapping together. */
-    .sp-page .sp-fb-actions { display: flex; align-items: center; gap: 10px; flex: none; margin-inline-start: auto; }
-    .sp-page .sp-seg:has(input:checked) { background: var(--card); color: var(--brand-dark); font-weight: 700; box-shadow: none; }
-    .sp-page .sp-seg:has(input:checked) .sp-seg-dot { border-color: var(--teal); background: var(--teal); box-shadow: inset 0 0 0 2px var(--card); }
-    /* Drawn on the chip's own edge (inset): it stays inside the capsule and
-       clear of the "Section" / "الشطر" label, whose Arabic tail overhangs its box. */
-    .sp-page .sp-seg:has(input:focus) { outline: 2px solid var(--teal); outline-offset: -2px; }
-    /* Generate with no section chosen: the capsule and the words under the bar say so. */
-    .sp-page .sp-seg-group[aria-invalid="true"] { box-shadow: 0 0 0 2px var(--danger); }
-    /* Windows High Contrast (forced colours) drops backgrounds and shadows and
-       the native radio is transparent: the chosen chip keeps a filled
-       Highlight dot and a Highlight edge, and the error an outline. */
-    @media (forced-colors: active) {
-      .sp-page .sp-seg:has(input:checked) { outline: 1px solid Highlight; outline-offset: -1px; }
-      .sp-page .sp-seg:has(input:checked) .sp-seg-dot { forced-color-adjust: none; background: Highlight; border-color: Highlight; box-shadow: inset 0 0 0 2px Canvas; }
-      .sp-page .sp-seg:has(input:focus) { outline: 2px solid CanvasText; outline-offset: -2px; }
-      .sp-page .sp-seg-group[aria-invalid="true"] { outline: 2px solid CanvasText; outline-offset: 1px; }
-    }
-    .sp-page .sp-section-msg { margin: 8px 0 0; font-size: var(--text-base); font-weight: 600; color: var(--danger); }
-    .sp-page .sp-section-msg:empty { margin: 0; }
-    /* What the result on screen is for: "AI · 1448 T1 · Female (F)". */
-    .sp-page .sp-results-scope { margin: 0 0 10px; font-size: var(--text-md); font-weight: 700; color: var(--navy); }
-
-    /* KPI cards */
-    .sp-kpi { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin-bottom: 14px; }
-    .sp-mc { padding: .65rem .85rem; }
-    .sp-mc .k { font-size: var(--text-micro); color: var(--t3); font-variant-numeric: tabular-nums; font-weight: 700; }
-    .sp-mc .v { font-weight: 700; font-family: var(--font-body); font-size: var(--text-xl); color: var(--text-brand); }
-    .sp-mc.mc-navy .v { color: var(--navy); }
-    /* The hero tile's teal marker. It survived on the light sheet at (0,2,0),
-       but dark's (0,2,1) `border-color: var(--rule)` greyed it out, so the one
-       tile meant to stand out stopped doing so in dark only. Naming the edge
-       explicitly keeps it teal in both themes. */
-    .sp-mc.mc-hero { border-inline-start: 3px solid var(--teal); }
-    html[data-theme="dark"] .sp-mc.mc-hero { border-inline-start-color: var(--teal); }
-
-    /* Progress bar */
-    .sp-progress { height: 3px; border-radius: 2px; background: var(--t5); overflow: hidden; margin-bottom: 10px; }
-    .sp-progress-bar { height: 100%; background: var(--teal); width: 0%; transition: width 0.3s var(--ease); }
-
-    /* Status pills */
-    .sp-pill { display: inline-block; padding: 1px 8px; border-radius: var(--radius); font-size: var(--text-micro); font-weight: 700; text-transform: capitalize; }
-    .sp-pill-full { background: color-mix(in srgb, var(--teal) 12%, transparent); color: var(--brand-dark); }
-    .sp-pill-under { background: rgba(192,48,48,0.10); color: var(--danger); }
-    .sp-pill-ext { background: rgba(100,120,140,0.10); color: var(--t4); font-size: var(--text-micro); font-weight: 600; }
-
-    /* Fill bar */
-    .sp-fill-wrap { width: 100%; height: 6px; border-radius: 3px; background: var(--t5); overflow: hidden; }
-    .sp-fill { height: 100%; border-radius: 3px; transition: width 0.3s var(--ease); }
-    .sp-fill-cell { min-width: 80px; }
-    .sp-fill-hi { background: var(--teal); }
-    .sp-fill-md { background: var(--warning); }
-    .sp-fill-lo { background: var(--danger); }
-
-    /* Department summary */
-    /* Department summary: one table, our departments then the service
-       departments, a subtotal each, and a total row equal to the KPIs.
-       Numbers end-aligned in tabular figures; it scrolls in its own box
-       if a phone is narrower than its seven columns. Scoped to .sp-page so
-       they outrank the global dark table rules (html[data-theme] table td,
-       table th), which would otherwise fade the row lines, the teal total
-       rule and the "Total" label under every column but the first. */
-    .sp-sum-scroll { overflow-x: auto; }
-    .sp-page .sp-sum-table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
-    .sp-page .sp-sum-table th, .sp-page .sp-sum-table td { padding: 5px 8px; border-bottom: 1px solid var(--t5); text-align: end; }
-    .sp-page .sp-sum-table thead th { font-size: var(--text-xs); font-weight: 700; color: var(--t3); vertical-align: bottom; }
-    .sp-page .sp-sum-table thead th:first-child, .sp-page .sp-sum-table th[scope="row"] { text-align: start; }
-    .sp-page .sp-sum-table tbody th[scope="row"] { font-weight: 700; color: var(--navy); }
-    .sp-page .sp-sum-table .sp-sum-group th { text-align: start; font-size: var(--text-xs); font-weight: 700; color: var(--t2); padding-top: 10px; background: color-mix(in srgb, var(--teal) 6%, transparent); }
-    .sp-page .sp-sum-table .sp-sum-sub th, .sp-page .sp-sum-table .sp-sum-sub td { color: var(--t2); font-weight: 600; border-bottom-style: dashed; }
-    .sp-page .sp-sum-table [data-col="sections"] { font-weight: 700; }
-    .sp-page .sp-sum-table tfoot th, .sp-page .sp-sum-table tfoot td { font-weight: 700; color: var(--t1); border-top: 2px solid var(--teal); border-bottom: 0; }
-
-    /* Export bar */
-    .sp-export-bar { display: flex; align-items: center; gap: 10px; margin-top: 10px; padding: 8px 0; }
-
-    /* Alert */
-    .sp-alert { padding: 8px 14px; border-radius: var(--radius); font-size: var(--text-sm); margin-bottom: 10px; }
-    .sp-alert-ok { background: var(--teal-dim); color: var(--brand-dark); border: 1px solid var(--teal-border); }
-    .sp-alert-err { background: rgba(192,48,48,0.08); color: var(--danger); border: 1px solid rgba(192,48,48,0.15); }
-
-    /* Advanced per-course table */
-    .sp-adv-header { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; flex-wrap: wrap; }
-    .sp-adv-search { width: 24ch; min-width: 220px; }
-    .sp-adv-count { font-size: var(--text-micro); color: var(--t3); margin-inline-start: auto; }
-    .sp-adv-table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
-    .sp-adv-table th { font-size: var(--text-micro); color: var(--t3); font-weight: 700; font-variant-numeric: tabular-nums; padding: 5px 8px; border-bottom: 1.5px solid var(--t5); text-align: start; white-space: nowrap; }
-    .sp-adv-table td { padding: 4px 8px; border-bottom: 1px solid var(--t5); vertical-align: middle; }
-    .sp-adv-table tr:hover { background: color-mix(in srgb, var(--teal) 3%, transparent); }
-    .sp-adv-table .adv-input { width: 76px; text-align: center; padding: 2px 4px; font-size: var(--text-sm); }
-    .sp-adv-table .adv-input:not(:placeholder-shown) { border-color: var(--teal); background: color-mix(in srgb, var(--teal) 4%, transparent); font-weight: 700; }
-    .sp-adv-table .adv-default { color: var(--t3); font-size: var(--text-xs); }
-    .sp-adv-wrap { max-height: 400px; overflow-y: auto; border: var(--border-subtle); border-radius: var(--radius); padding: 0; }
-    .sp-adv-reset { font-size: var(--text-xs); color: var(--t3); cursor: pointer; background: none; border: 1px solid var(--t4); border-radius: var(--radius-xs); padding: 2px 8px; }
-    .sp-adv-reset:hover { color: var(--danger); border-color: var(--danger); }
-    .sp-adv-badge { display: inline-block; padding: 0 6px; border-radius: var(--radius-sm); font-size: var(--text-micro); font-weight: 700; background: var(--btn-primary-bg); color: var(--btn-primary-ink); margin-inline-start: 4px; }
-    /* Drafts: a limit edit is marked until it is saved or discarded (tokens only, so dark mode follows). */
-    .sp-alert-warn { background: color-mix(in srgb, var(--warning) 10%, transparent); color: var(--sev-warning); border: 1px solid color-mix(in srgb, var(--warning) 30%, transparent); }
-    .sp-adv-drafts { font-size: var(--text-xs); color: var(--t3); }
-    .sp-adv-note { margin: 0 0 8px; }
-    .sp-adv-reset:disabled { opacity: .62; cursor: default; }
-    /* Save stays focusable when it cannot run (aria-disabled): the status line says why. */
-    #spAdvSaveDb[aria-disabled="true"] { opacity: .5; cursor: default; }
-    .sp-adv-table tr.sp-adv-draft td { background: color-mix(in srgb, var(--warning) 8%, transparent); }
-    .sp-adv-table tr.sp-adv-draft .adv-input { border-color: var(--warning); }
-    .sp-adv-table tr.sp-adv-invalid .adv-input { border-color: var(--danger); }
-    .sp-adv-state { display: block; font-size: var(--text-micro); font-weight: 700; color: var(--sev-warning); min-height: 0; }
-    .sp-adv-table tr.sp-adv-invalid .sp-adv-state { color: var(--danger); }
-    .sp-adv-all { display: inline-flex; align-items: center; gap: 4px; font-size: var(--text-xs); color: var(--t3); cursor: pointer; white-space: nowrap; }
-    .sp-limit-review { margin-top: 8px; }
-    /* The review before a save: as wide as its columns need, so the old and the new number of
-       every row are in view. On a phone it takes the room beside the sign, and words wrap. */
-    .dlg-box:has(.sp-limit-review) { max-width: 680px; }
-    .sp-limit-review .sp-cell-sub { white-space: normal; }
-    @media (max-width: 640px) {
-      .dlg-body:has(.sp-limit-review) { padding-inline: 16px; }
-      .sp-limit-review th, .sp-limit-review td { padding-inline: 4px; white-space: normal; }
-    }
-    /* A line under a cell's value (where a limit comes from) */
-    .sp-cell-sub { font-size: var(--text-xs); color: var(--t3); font-variant-numeric: tabular-nums; white-space: nowrap; }
-    .sp-adv-src bdi { white-space: normal; }
-    /* A resolved elective names the slot it fills */
-    .sp-slot { font-size: var(--text-xs); color: var(--t3); white-space: nowrap; }
-    .sp-adv-table tr.sp-adv-sub td:first-child { padding-inline-start: 24px; }
-
-    /* Multi-program headings */
-    .sp-prog-heading { font-size: var(--text-md); font-weight: 700; color: var(--navy); padding: 10px 0 6px; margin-top: 18px; border-bottom: 2px solid var(--teal); display: flex; align-items: baseline; gap: 8px; }
-    .sp-prog-heading:first-child { margin-top: 0; }
-    .sp-prog-heading .sp-prog-count { font-size: var(--text-xs); font-weight: 600; color: var(--t3); font-variant-numeric: tabular-nums; }
-    .sp-prog-toggle { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; width: 100%; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: start; cursor: pointer; -webkit-user-select: none; user-select: none; }
-    .sp-prog-toggle:hover { opacity: .85; }
-    /* Disclosure chevron: along the reading direction when closed (right in
-       English, left in Arabic), down when open. */
-    .sp-page .sp-chev { flex: none; display: inline-block; vertical-align: -1px; margin-inline-end: 4px; color: var(--t3); transition: transform .15s var(--ease); }
-    html[dir="rtl"] .sp-page .sp-chev { transform: scaleX(-1); }
-    html[dir] .sp-page [aria-expanded="true"] > .sp-chev { transform: rotate(90deg); }
-    .sp-prog-block { margin-bottom: 20px; }
-    .sp-prog-block .tbl-card { margin-bottom: 8px; }
-
-    /* A results table is 11 columns: when wider than the pane it scrolls
-       inside its own box, never the page. */
-    .sp-page .sp-table-scroll { overflow-x: auto; }
-    /* Its headers wrap between words with a narrower gutter: one-word
-       numbers under two-word headers ("Course Name", "الحد الأقصى") must not
-       make the table wider than the pane at 1440px in Arabic, in a wider font
-       and with every programme's tags. */
-    .sp-page .sp-plan-table thead th { white-space: normal; padding-inline: 8px; vertical-align: bottom; }
-    /* When it does scroll sideways (769px and up), the course code stays in
-       view. It is opaque only while the box is scrolled (the page script
-       sets .sp-scrolled), so at rest it looks like every other column. */
-    @media (min-width: 769px) {
-      .sp-page .sp-plan-table > thead > tr > th:nth-child(3),
-      .sp-page .sp-plan-table > tbody > tr > td:nth-child(3) { position: sticky; inset-inline-start: 0; z-index: 1; }
-      .sp-page .sp-table-scroll.sp-scrolled .sp-plan-table > thead > tr > th:nth-child(3),
-      .sp-page .sp-table-scroll.sp-scrolled .sp-plan-table > tbody > tr > td:nth-child(3) {
-        background: var(--surface) !important;
-        box-shadow: 1px 0 0 var(--t5);
-      }
-      html[dir="rtl"] .sp-page .sp-table-scroll.sp-scrolled .sp-plan-table > thead > tr > th:nth-child(3),
-      html[dir="rtl"] .sp-page .sp-table-scroll.sp-scrolled .sp-plan-table > tbody > tr > td:nth-child(3) { box-shadow: -1px 0 0 var(--t5); }
-    }
-
-    /* Responsive */
-    @media(max-width:768px) {
-      .sp-kpi { grid-template-columns: repeat(2, 1fr); }
-      .sp-caps { flex-direction: column; align-items: stretch; }
-      .sp-cap-grp input { width: 100%; }
-      .sp-adv-search { width: 100%; }
-
-      /* A phone shows each course as a card with its numbers (the global
-         rule that hides every column after the fourth is overridden for
-         these tables): code and name, then demand | sections | max, then
-         the fill bar across the card, then the status when there is one. */
-      .sp-page .sp-plan-table.mobile-cards tbody td:not(.mc-hide) { display: flex; }
-      .sp-page .sp-plan-table.mobile-cards tbody tr { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-      .sp-page .sp-plan-table.mobile-cards td.mc-primary { flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; }
-      .sp-page .sp-plan-table.mobile-cards td.mc-primary::before,
-      .sp-page .sp-plan-table.mobile-cards td:not([data-label])::before { content: none; }
-      .sp-page .sp-plan-table.mobile-cards td[colspan] { grid-column: 1 / -1; }
-      .sp-page .sp-plan-table .sp-c-demand { order: 1; }
-      .sp-page .sp-plan-table .sp-c-sections { order: 2; }
-      .sp-page .sp-plan-table .sp-c-max { order: 3; }
-      .sp-page .sp-plan-table .sp-c-fill { order: 4; min-width: 0; grid-column: 1 / -1; }
-      .sp-page .sp-plan-table .sp-c-status { order: 5; grid-column: 1 / -1; align-items: flex-start; }
-      .sp-page .sp-plan-table.mobile-cards tbody td.sp-c-status:empty { display: none; }
-      .sp-page .sp-sum-table { font-size: var(--text-xs); }
-      .sp-page .sp-sum-table th, .sp-page .sp-sum-table td { padding: 4px 5px; }
-    }
-
-    /* ═══════════════════════════════════════════════════════════
-       DARK MODE — Deep Navy overrides
-       html[data-theme="dark"]
-       ═══════════════════════════════════════════════════════════ */
-    /* .sp-panel / .sp-mc dark surface moved to V2 UNIFIED rule */
-    html[data-theme="dark"] .sp-caps {
-      background: rgba(10,142,110,0.06);
-      border-color: rgba(10,142,110,0.15);
-    }
-
-    /* Status pills */
-    html[data-theme="dark"] .sp-pill-full {
-      background: rgba(12,168,126,0.15);
-      color: #2ec9a0;
-    }
-    html[data-theme="dark"] .sp-pill-under {
-      background: rgba(220,53,69,0.15);
-      color: #f06060;
-    }
-    html[data-theme="dark"] .sp-pill-ext {
-      background: rgba(255,255,255,0.06);
-      color: #a0a4b8;
-    }
-
-    /* Fill bars: no dark overrides. --teal, --warning and --danger are
-       already the Deep Navy theme's own, and an alpha tint on the dark track
-       made the amber and red bars all but invisible. */
-    /* Progress bar track */
-    /* Alerts */
-    html[data-theme="dark"] .sp-alert-ok {
-      background: rgba(12,168,126,0.10);
-      color: #2ec9a0;
-      border-color: rgba(12,168,126,0.20);
-    }
-    html[data-theme="dark"] .sp-alert-err {
-      background: rgba(220,53,69,0.10);
-      color: #f06060;
-      border-color: rgba(220,53,69,0.20);
-    }
-
-    /* Advanced table */
-    html[data-theme="dark"] .sp-adv-table th {
-      border-bottom-color: rgba(255,255,255,0.08);
-    }    html[data-theme="dark"] .sp-adv-table tr:hover {
-      background: rgba(12,168,126,0.06);
-    }
-    html[data-theme="dark"] .sp-adv-table .adv-input:not(:placeholder-shown) {
-      border-color: rgba(12,168,126,0.4);
-      background: rgba(12,168,126,0.08);
-    }
-    /* Multi-program headings */
-    html[data-theme="dark"] .sp-prog-heading {
-      color: #e2e4ec;
-      border-bottom-color: rgba(12,168,126,0.35);
-    }
-    html[data-theme="dark"] .sp-prog-heading .sp-prog-count {
-      color: #a0a4b8;
-    }
-
-    /* Reset button hover */
-    html[data-theme="dark"] .sp-adv-reset {
-      border-color: rgba(255,255,255,0.10);
-    }
-    html[data-theme="dark"] .sp-adv-reset:hover {
-      color: #f06060;
-      border-color: #f06060;
-    }
+/* ── A review before limits are saved ─────────────────────
+   `table.sp-limit-review` in a question (section planning, database administration): each course, for
+   which program, the number now and the new one. */
+.dlg-box:has(.sp-limit-review) { max-width: 640px; }
+.sp-limit-review { inline-size: 100%; margin-block: 4px 10px; border-collapse: collapse; font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.sp-limit-review th { padding: 6px 0; padding-inline-end: 12px; border-block-end: 1px solid var(--line); color: var(--t3); font-size: var(--text-xs); font-weight: 500; text-align: start; }
+.sp-limit-review td { padding: 7px 0; padding-inline-end: 12px; border-block-end: 1px solid var(--line-soft); color: var(--t1); vertical-align: top; overflow-wrap: break-word; }
+.sp-limit-review .cr-id { color: var(--t0); font-weight: 600; }
+/* Words of less weight under what a cell says. */
+.sp-cell-sub { color: var(--t3); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
 
 /* ============================================================
    ADVISOR PORTFOLIO — feature-specific styles

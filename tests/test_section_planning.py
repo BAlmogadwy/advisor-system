@@ -657,6 +657,27 @@ def test_get_all_courses_with_defaults_has_the_limits_of_the_side() -> None:
     assert shown("F")["AI510"] == (["AI", "DS"], {"AI": 21, "DS": 35}, 40)
 
 
+def test_get_all_courses_with_defaults_names_each_course() -> None:
+    """A limit is saved by code, so two courses that share one are one row, under both names."""
+    for program, code, name in (
+        ("AI", "CS111", "PROGRAMMING I"),
+        ("DS", "CS111", " PROGRAMMING  I"),
+        ("AI2", "CS111", "FUNDAMENTALS OF PROGRAMMING"),
+        ("AI", "AI510", "MACHINE LEARNING"),
+        ("AI", "AI520", ""),
+    ):
+        ProgrammeRequirement.objects.create(
+            program=program, course_code=code, course_name=name, credit_hours=3
+        )
+    rows = get_all_courses_with_defaults(program=["AI", "AI2", "DS"], side="M")
+
+    assert {row["course_code"]: row["course_name"] for row in rows} == {
+        "AI510": "MACHINE LEARNING",
+        "AI520": "",
+        "CS111": "PROGRAMMING I / FUNDAMENTALS OF PROGRAMMING",
+    }
+
+
 def test_get_all_courses_with_defaults_no_program() -> None:
     """Without a programme only those with students say anything: here nobody."""
     ProgrammeRequirement.objects.create(program="DS", course_code="DS610", credit_hours=3)

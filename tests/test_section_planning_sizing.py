@@ -1059,6 +1059,7 @@ def test_the_panel_has_an_elective_as_a_course_after_its_slot(planner: Client, e
     assert (elective["programmes"], elective["programme_limits"]) == (["AI"], {})
     assert elective["default_max"] == 30, "without a limit of its own: the one of its slot"
     assert men["AI464"]["default_max"] == 40, "its slot has none either: the rule"
+    assert men["AI464"]["course_name"] == "AI464 ELECTIVE", "no plan names it: its own list does"
     assert men["AI1"]["fills"] == men["AI2"]["fills"] == []
 
 
