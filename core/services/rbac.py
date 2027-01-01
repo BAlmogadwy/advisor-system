@@ -113,6 +113,13 @@ def get_user_scope(user: Any, row: Any = _UNREAD) -> dict[str, Any]:
     }
 
 
+def kept_link(user_id: int, chosen: str) -> str:
+    """The advisor number of an account after a change of its role: the one it has. Who advises
+    whom is what the university's portal says, so ``chosen`` counts only where it has none."""
+    links = UserScope.objects.filter(user_id=user_id).values_list("advisor_id", flat=True)
+    return (links.first() or "").strip() or chosen.strip()
+
+
 #: Distinguishes "leave the student identity alone" from "clear it". `None` is not
 #: usable for that, because it is also the value every staff scope legitimately
 #: holds.

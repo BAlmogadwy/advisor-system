@@ -632,7 +632,7 @@ class Command(BaseCommand):
                         if not enabled():
                             set_user_scope(user_id, advisor_id=adv_id, departments=dept)
                         elif name in asked:
-                            self._make_advisor(user_id, adv_id)
+                            writer.link_advisor(writer.SERVER, user_id, adv_id)
                     kept += 1
                     continue
 
@@ -687,14 +687,6 @@ class Command(BaseCommand):
             # Their account would get students because of a name: somebody has to say so.
             return replace(one, status=people_names.QUESTION, why="account")
         return None
-
-    @staticmethod
-    def _make_advisor(user_id: int, advisor_id: str) -> None:
-        """The account keeps its roles, and is this advisor's as well."""
-        roles = writer.held_by(User.objects.get(pk=user_id))
-        if all(one.role != Role.ADVISOR for one in roles):
-            roles = (*roles, writer.RoleSpec(Role.ADVISOR, (), None))
-        writer.set_roles(writer.SERVER, user_id, roles, advisor_id=advisor_id)
 
     def _answers(self, opts: dict[str, Any]) -> dict[str, str]:
         """The usable answers, by key: one of the people the question named, or another."""

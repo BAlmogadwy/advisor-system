@@ -38,6 +38,18 @@ committee.
   lines and the words, in `core/services/extensions` (ADR-030). What a condition means is behind the
   information sign that all pages share (#504).
 
+### Accounts and roles
+
+- **An advisor keeps their students, whatever roles they are given or lose** (#506). Who advises whom
+  is what the university's portal says, so only the data from the portal changes it (ADR-033). The
+  People page shows the advisor's number and students as a fact; the button "No advisor" is gone,
+  and the role Advisor of such an account cannot be switched off or end on a day. An account that is
+  nobody's yet chooses from the advisors without an account.
+- **Students are not assigned to an advisor by hand any more** (#506). Advisor Admin could do it from
+  CSV rows or one by one. Nobody had used either. Creating an advisor and Seed Advisors stay.
+- **`manage.py access link`** (#506) corrects, on the server, an account that was given the wrong
+  advisor.
+
 ### The timetable workspace
 
 - **"Avoid late classes", a tick in the Generate window** (#500). It is off unless staff tick it. With

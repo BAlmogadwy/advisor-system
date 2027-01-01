@@ -23,6 +23,7 @@ from core.services.rbac import (
     ensure_role_groups,
     ensure_scope_schema,
     get_user_role,
+    kept_link,
     set_user_scope,
 )
 from core.sidebar_context import get_sidebar_context
@@ -198,6 +199,7 @@ def users_update_role_view(request: HttpRequest) -> JsonResponse:
             user.save(update_fields=["is_staff"])
         if role == ROLE_EXAM_COMMITTEE:
             advisor_id = departments = ""
+        advisor_id = kept_link(user.pk, advisor_id)
         user.groups.clear()
         user.groups.add(Group.objects.get(name=role))
         set_user_scope(int(user.id), advisor_id=advisor_id, departments=departments)

@@ -40,8 +40,6 @@ EXEMPT = {
     ("core/templates/core/partials/exam_department_export.html", "downloadExamDepartments"),
     # Starts a scrape job that produces a CSV; it is the panel's Run, not a download.
     ("core/templates/core/partials/dashboard/_panel_scrape.html", "oracleStudentsBtn"),
-    # IMPORTS a CSV mapping.
-    ("core/templates/core/partials/dashboard/_panel_advisoradmin.html", "advAssignCsvBtn"),
     # One of the Timetable Workspace toolbar's split buttons, which share one
     # neutral look (pinned in test_design_system_buttons).
     ("core/templates/core/timetable_workspace.html", "twExport"),

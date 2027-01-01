@@ -101,6 +101,20 @@ def test_the_conversion_gives_each_account_what_the_plan_said(old_accounts):
     assert User.objects.get(username="general.is").groups.get().name == "GENERAL_ACADEMIC_ADVISOR"
 
 
+def test_an_advisor_who_had_another_role_keeps_their_students(old_accounts):
+    """The older roles were one for each account; who advises whom comes from the portal."""
+    linked = UserScope.objects.filter(user__username__in=["general.is", "general.none", "boss"])
+    linked.update(advisor_id="9002")
+    lines = {line.split()[1].rstrip(":"): line for line in access("plan").splitlines()}
+    said = {name for name, line in lines.items() if "an advisor's account: also Advisor" in line}
+    assert said == {"general.is", "boss"}
+    access("convert")
+    assert roles_of("general.is") == ["advisor", "general_advisor [IS, IS2]"]
+    assert roles_of("boss") == ["advisor", "superuser"]
+    assert roles_of("general.none") == []  # asked about, as before
+    assert set(linked.values_list("advisor_id", flat=True)) == {"9002"}
+
+
 def test_the_conversion_can_run_again_and_leaves_a_later_edit_alone(old_accounts):
     access("convert")
     user = User.objects.get(username="general.is")

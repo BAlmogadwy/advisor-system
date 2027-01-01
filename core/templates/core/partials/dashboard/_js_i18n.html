@@ -204,27 +204,13 @@
       "Eligible Student IDs": "أرقام الطلاب المؤهلين",
       "No eligibility rows yet. Next step: enter course code and click Check eligibility.": "لا توجد نتائج بعد. الخطوة التالية: أدخل رمز المقرر ثم اضغط «فحص الأهلية».",
       // Advisor admin
-      "Create advisors and manage student-to-advisor assignments.": "إنشاء حسابات المرشدين وإدارة ربط الطلاب بالمرشد.",
-      "Step 1": "الخطوة 1",
+      "Create and update advisors. Which students they have comes from the university portal.": "إنشاء المرشدين وتحديث بياناتهم. أما طلابهم فمن بوابة الجامعة.",
       "Create / Update Advisor Profile": "إنشاء/تحديث ملف المرشد",
       "Use a unique advisor ID and valid institutional email.": "استخدم معرّفاً فريداً وبريداً مؤسسياً صحيحاً.",
       "Full name": "الاسم الكامل",
       "Email": "البريد الإلكتروني",
       "Departments": "الأقسام",
       "Save advisor": "حفظ المرشد",
-      "Step 2": "الخطوة 2",
-      "Bulk Mapping": "ربط جماعي",
-      "Paste CSV rows to map many students at once.": "الصق بيانات CSV لربط عدد كبير من الطلاب دفعة واحدة.",
-      "Enable students.advisor_id": "تفعيل students.advisor_id",
-      "Bulk assign CSV (student_id,advisor_id)": "ربط جماعي عبر CSV (student_id,advisor_id)",
-      "Apply CSV mapping": "تطبيق الربط",
-      "Copy shown student IDs": "نسخ أرقام الطلاب المعروضة",
-      "Step 3": "الخطوة 3",
-      "Quick Single Assignment": "ربط فردي سريع",
-      "Use for quick corrections without re-uploading CSV.": "للتصحيحات السريعة دون إعادة رفع CSV.",
-      "Quick assign student ID": "رقم الطالب (ربط سريع)",
-      "Quick assign advisor ID": "معرّف المرشد (ربط سريع)",
-      "Assign one student": "ربط طالب واحد",
       // Portfolio
       "View students for a selected advisor with risk, attention, and missing-high-priority insights.": "عرض طلاب مرشد محدد مع مؤشرات المخاطر والتنبيه ونواقص الأولوية العالية.",
       "Portfolio Selection & Export": "اختيار الملف والتصدير",
@@ -623,49 +609,6 @@
     });
   })();
 
-
-  /* ── REC 8: Advisor admin step activation ── */
-  (() => {
-    const step1 = q('admStep1'), step2 = q('admStep2'), step3 = q('admStep3');
-    if (!step1) return;
-
-    const markDone = (stepEl) => {
-      stepEl.classList.remove('adm-step-inactive');
-      const circle = stepEl.querySelector('.adm-step-circle');
-      if (circle) circle.textContent = '✓';
-    };
-
-    // Mark step 1 done when advisor is saved
-    const saveBtn = q('advSave');
-    if (saveBtn) {
-      saveBtn.addEventListener('click', () => {
-        setTimeout(() => {
-          // only mark done if no field errors visible
-          const hasErr = document.querySelector('.field-error:not([style*="display: none"]):not([style*="display:none"])');
-          if (!hasErr) {
-            markDone(step1);
-            step2?.classList.remove('adm-step-inactive');
-          }
-        }, 600);
-      });
-    }
-
-    // Mark step 2 done when CSV applied
-    const csvBtn = q('advAssignCsvBtn');
-    if (csvBtn) {
-      csvBtn.addEventListener('click', () => {
-        setTimeout(() => { markDone(step2); step3?.classList.remove('adm-step-inactive'); }, 400);
-      });
-    }
-
-    // Mark step 3 done when single assign done
-    const oneBtn = q('advAssignOneBtn');
-    if (oneBtn) {
-      oneBtn.addEventListener('click', () => {
-        setTimeout(() => markDone(step3), 400);
-      });
-    }
-  })();
 
   /* ── REC 3: Sidebar badges — populated from cached data ── */
   (() => {

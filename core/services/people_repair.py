@@ -484,8 +484,7 @@ def _sign_in(
                 f"The account {_b(_username(keeps))} belongs to this person from now on.",
                 f"يصبح الحساب {_b(_username(keeps))} لهذا الشخص.",
             )
-        gets = _advising(leaves, numbers) if leaves is not None else None
-        _linked(actor, keeps, number, numbers, gets, told)
+        _linked(actor, keeps, number, numbers, told)
         record["account"] = _username(keeps)
     if leaves is not None and keeps is not None:
         record["switched_off"] = _username(leaves)
@@ -545,13 +544,6 @@ def _roles(user_id: int) -> list[RoleSpec]:
     return _live(writer.held_by(User.objects.get(pk=user_id)))
 
 
-def _advising(user_id: int, numbers: set[str]) -> RoleSpec | None:
-    """The Advisor role with which this account sees the students of the person."""
-    if _link_of(user_id) not in numbers:
-        return None
-    return next((one for one in _roles(user_id) if one.role == Role.ADVISOR), None)
-
-
 def _one_advisor(
     actor: Actor,
     goes: AcademicAdvisor,
@@ -575,11 +567,7 @@ def _one_advisor(
     too = User.objects.filter(is_active=True, userscope__in=linked.filter(advisor_id=new))
     if keeps is not None:
         too = too.exclude(pk=keeps)
-    too_names = [
-        user.username
-        for user in too.order_by("pk")
-        if any(one.role == Role.ADVISOR for one in _roles(user.pk))
-    ]
+    too_names = list(too.order_by("pk").values_list("username", flat=True))
     others = []
     for user_id in list(linked.filter(advisor_id=old).values_list("user_id", flat=True)):
         writer.renumber_advisor(actor, user_id, new)
@@ -624,53 +612,30 @@ def _made_up(email: str) -> bool:
     return email.endswith("@placeholder.local")
 
 
-def _linked(
-    actor: Actor, user_id: int, number: str, numbers: set[str], gets: RoleSpec | None, told: Outcome
-) -> None:
-    """The account sees the students of the person's number, as far as its roles let it."""
+def _linked(actor: Actor, user_id: int, number: str, numbers: set[str], told: Outcome) -> None:
+    """The account is that of the person's number, and so works as their advisor."""
     if not number:
         return
-    link, name = _link_of(user_id), _b(_username(user_id))
+    name = _b(_username(user_id))
     if other := _of_somebody_else(user_id, numbers):
         raise RoleChangeRefused(
             "LINKED_ELSEWHERE",
-            f"The account {name} is linked to advisor no. {_b(other)}, who is somebody else. "
-            "Change that on the account's page first.",
-            f"الحساب {name} مرتبط بالمرشد رقم {_b(other)}، وهو شخص آخر. "
-            "غيّر ذلك في صفحة الحساب أولًا.",
+            f"The account {name} is linked to advisor no. {_b(other)}, who is somebody else, "
+            "so these two cannot become one person.",
+            f"الحساب {name} مرتبط بالمرشد رقم {_b(other)}، وهو شخص آخر، "
+            "فلا يمكن أن يصبح هذان شخصًا واحدًا.",
         )
-    roles = writer.held_by(User.objects.get(pk=user_id))
-    advises = next((one for one in _live(roles) if one.role == Role.ADVISOR), None)
-    if advises or gets is None:
-        if advises and gets and _longer(gets, advises):
-            told.warn(
-                f"The role Advisor of {name} ends on {_b(advises.ends_on)}. The other account "
-                "had it longer. Change that on the account's page if needed.",
-                f"ينتهي دور المرشد للحساب {name} في {_b(advises.ends_on)}، وكان للحساب الآخر "
-                "مدة أطول. غيّر ذلك في صفحة الحساب إن لزم.",
-            )
-        if link != number:
-            writer.set_roles(actor, user_id, roles, advisor_id=number)
-            told.say(
-                f"{name} is linked to advisor no. {_b(number)}.",
-                f"يُربط {name} بالمرشد رقم {_b(number)}.",
-            )
-        if link != number and not advises:
-            told.warn(
-                f"{name} does not have the role Advisor, so it does not show the students yet.",
-                f"لا يحمل {name} دور المرشد، فلا يعرض الطلاب بعد.",
-            )
-        return
-    others = [one for one in roles if one.role != Role.ADVISOR]
-    writer.set_roles(actor, user_id, [*others, gets], advisor_id=number)
-    told.say(
-        f"{name} gets the role Advisor and is linked to advisor no. {_b(number)}.",
-        f"يُمنح {name} دور المرشد ويُربط بالمرشد رقم {_b(number)}.",
-    )
-
-
-def _longer(one: RoleSpec, other: RoleSpec) -> bool:
-    return other.ends_on is not None and (one.ends_on is None or one.ends_on > other.ends_on)
+    change = writer.link_advisor(actor, user_id, number)
+    if change.changed:
+        told.say(
+            f"{name} gets the role Advisor and is linked to advisor no. {_b(number)}.",
+            f"يُمنح {name} دور المرشد ويُربط بالمرشد رقم {_b(number)}.",
+        )
+    elif change.details:
+        told.say(
+            f"{name} is linked to advisor no. {_b(number)}.",
+            f"يُربط {name} بالمرشد رقم {_b(number)}.",
+        )
 
 
 def _switched_off(
@@ -703,12 +668,11 @@ def _switched_off(
     if other:
         told.warn(
             f"{name} was linked to advisor no. {_b(other)}, who is somebody else, and is not any "
-            f"more. Link another account to no. {_b(other)} if that is still needed.",
-            f"كان {name} مرتبطًا بالمرشد رقم {_b(other)}، وهو شخص آخر، ولم يعد مرتبطًا به. "
-            f"اربط حسابًا آخر بالرقم {_b(other)} إن بقيت الحاجة إليه.",
+            "more.",
+            f"كان {name} مرتبطًا بالمرشد رقم {_b(other)}، وهو شخص آخر، ولم يعد مرتبطًا به.",
         )
-    told_already = bool(other) or link in numbers
-    rest = [one for one in roles if not (told_already and one.role == Role.ADVISOR)]
+    # The role Advisor goes with the number, and without one it showed nothing.
+    rest = [one for one in roles if one.role != Role.ADVISOR]
     if rest:
         english = "; ".join(people.spec_words(one, arabic=False) for one in rest)
         arabic = "؛ ".join(people.spec_words(one, arabic=True) for one in rest)

@@ -206,27 +206,6 @@ const IS_AR = document.documentElement.lang === 'ar';
     advisorSaved: (id, name) => IS_AR ? `تم حفظ المرشد: ${id} • ${name}` : `Advisor saved: ${id} • ${name}`,
     advisorSavedToast: IS_AR ? 'تم حفظ المرشد' : 'Advisor saved',
     saveAdvisor: IS_AR ? 'حفظ المرشد' : 'Save advisor',
-    enabling: IS_AR ? 'جارٍ التفعيل...' : 'Enabling...',
-    enableFailed: IS_AR ? 'تعذّر تفعيل عمود students.advisor_id.' : 'Failed to enable students.advisor_id.',
-    enableColumnFailed: IS_AR ? 'فشل تفعيل عمود المرشد' : 'Enable advisor column failed',
-    columnCreated: IS_AR ? 'تم إنشاء عمود students.advisor_id.' : 'students.advisor_id column created.',
-    columnExists: IS_AR ? 'عمود students.advisor_id موجود مسبقاً.' : 'students.advisor_id already exists.',
-    columnReady: IS_AR ? 'عمود المرشد جاهز' : 'Advisor column ready',
-    enableColumn: IS_AR ? 'تفعيل عمود students.advisor_id' : 'Enable students.advisor_id',
-    pasteCsvFirst: IS_AR ? 'الصق بيانات CSV أولاً.' : 'Paste CSV mapping first.',
-    applying: IS_AR ? 'جارٍ التطبيق...' : 'Applying...',
-    csvMappingFailed: IS_AR ? 'تعذّر تطبيق ربط CSV.' : 'Failed to apply CSV mapping.',
-    mappingFailed: IS_AR ? 'فشل ربط المرشدين' : 'Advisor mapping failed',
-    mappingApplied: (updated, errors) => IS_AR ? `تم التطبيق: تحديث=${updated}، أخطاء=${errors}` : `Mapping applied: updated=${updated}, errors=${errors}`,
-    mappingAppliedToast: IS_AR ? 'تم تطبيق ربط المرشدين' : 'Advisor mapping applied',
-    applyCsvMapping: IS_AR ? 'تطبيق ربط CSV' : 'Apply CSV mapping',
-    provideStudentAdvisor: IS_AR ? 'أدخل رقم الطالب ورقم المرشد.' : 'Provide valid student ID and advisor ID.',
-    singleAssignFailed: IS_AR ? 'فشل التعيين الفردي' : 'Single assignment failed',
-    assigning: IS_AR ? 'جارٍ التعيين...' : 'Assigning...',
-    failedAssignStudent: IS_AR ? 'تعذّر تعيين الطالب.' : 'Failed to assign student.',
-    assignResult: (sid, aid, updated, errors) => IS_AR ? `تم تعيين الطالب ${sid} للمرشد ${aid}. تحديث=${updated}، أخطاء=${errors}` : `Assigned student ${sid} to advisor ${aid}. updated=${updated}, errors=${errors}`,
-    studentAssigned: IS_AR ? 'تم تعيين الطالب' : 'Student assigned',
-    assignOne: IS_AR ? 'تعيين طالب واحد' : 'Assign one student',
 
     // ── High Priority ──
     highPriorityReport: IS_AR ? 'تقرير الأولوية العالية' : 'High priority report',
@@ -383,7 +362,7 @@ const IS_AR = document.documentElement.lang === 'ar';
     scrape:       IS_AR ? 'أداة السحب الدفعي — تعمل في الخلفية مع بث مباشر.' : 'Batch scraper — runs scrape_students command in background with live log streaming.',
     debug:        IS_AR ? 'تتبع توصيات الطالب للتصحيح والتحقق.' : 'Student-level recommendation trace for debugging and validation.',
     eligibility:  IS_AR ? 'تحقق من أهلية الطلاب لتسجيل مقرر معين.' : 'Check which students are eligible to register for a specific course.',
-    advisoradmin: IS_AR ? 'إنشاء المرشدين وإدارة تعيين الطلاب للمرشدين.' : 'Create advisors and manage student-to-advisor assignments.',
+    advisoradmin: IS_AR ? 'إنشاء المرشدين وتحديث بياناتهم. أما طلابهم فمن بوابة الجامعة.' : 'Create and update advisors. Which students they have comes from the university portal.',
     exports:      IS_AR ? 'روابط سريعة لجميع التصديرات التشغيلية.' : 'Quick links for all operational exports in one place.',
     highpriority: IS_AR ? 'تقرير الطلاب الذين يفتقدون مقررات فتح عالية الأولوية.' : 'Flag students missing high-impact unlock courses; export XLSX for advisor intervention.',
   };
@@ -2257,30 +2236,6 @@ const IS_AR = document.documentElement.lang === 'ar';
     }
   };
 
-  const advEnsureColumnBtn = q('advEnsureColumn');
-  if (advEnsureColumnBtn) advEnsureColumnBtn.onclick = async () => {
-    const btn = q('advEnsureColumn');
-    btn.disabled = true;
-    btn.textContent = T.enabling;
-    try {
-      const res = await fetch('/ops/advisors/ensure-students-column/', { method: 'POST', headers: csrfHeaders() });
-      const data = await res.json();
-      if (!res.ok) {
-        q('advMeta').textContent = preciseError(res, data, T.enableFailed);
-        toast(T.enableColumnFailed, false);
-        return;
-      }
-      q('advMeta').textContent = data.added ? T.columnCreated : T.columnExists;
-      toast(T.columnReady, true);
-    } catch (err) {
-      q('advMeta').textContent = preciseError(null, null, T.networkRequestFailed, err);
-      toast(T.enableColumnFailed, false);
-    } finally {
-      btn.disabled = false;
-      btn.textContent = T.enableColumn;
-    }
-  };
-
   /* ── Seed Advisors from Student Data: preview, then confirm ── */
   // The preview is the seed's dry run and writes nothing. The confirm sends back
   // the preview's fingerprint, so the server refuses a seed that is no longer the
@@ -2443,78 +2398,6 @@ const IS_AR = document.documentElement.lang === 'ar';
   if (advSeedCancelBtn) advSeedCancelBtn.onclick = () => {
     advSeedReset();
     q('advMeta').textContent = T.seedCancelled;
-  };
-
-  const advAssignCsvBtn = q('advAssignCsvBtn');
-  if (advAssignCsvBtn) advAssignCsvBtn.onclick = async () => {
-    const csv_text = (q('advAssignCsv').value || '').trim();
-    if (!csv_text) {
-      q('advMeta').textContent = T.pasteCsvFirst;
-      return;
-    }
-
-    const btn = q('advAssignCsvBtn');
-    btn.disabled = true;
-    btn.textContent = T.applying;
-    try {
-      const res = await fetch('/ops/advisors/assign-students/', {
-        method: 'POST',
-        headers: csrfHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ csv_text }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        q('advMeta').textContent = preciseError(res, data, T.csvMappingFailed);
-        toast(T.mappingFailed, false);
-        return;
-      }
-      q('advMeta').textContent = T.mappingApplied(data.updated, data.errors_count);
-      toast(T.mappingAppliedToast, true);
-    } catch (err) {
-      q('advMeta').textContent = preciseError(null, null, T.networkRequestFailed, err);
-      toast(T.mappingFailed, false);
-    } finally {
-      btn.disabled = false;
-      btn.textContent = T.applyCsvMapping;
-    }
-  };
-
-  const advAssignOneBtn = q('advAssignOneBtn');
-  if (advAssignOneBtn) advAssignOneBtn.onclick = async () => {
-    const sidRaw = (q('advAssignStudentId').value || '').trim();
-    const aidRaw = (q('advAssignAdvisorId').value || '').trim();
-    const sid = Number(sidRaw);
-
-    if (!sidRaw || !Number.isInteger(sid) || sid <= 0 || !aidRaw) {
-      q('advMeta').textContent = T.provideStudentAdvisor;
-      toast(T.singleAssignFailed, false);
-      return;
-    }
-
-    const btn = q('advAssignOneBtn');
-    btn.disabled = true;
-    btn.textContent = T.assigning;
-    try {
-      const res = await fetch('/ops/advisors/assign-students/', {
-        method: 'POST',
-        headers: csrfHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ mappings: [{ student_id: sid, advisor_id: aidRaw }] }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        q('advMeta').textContent = preciseError(res, data, T.failedAssignStudent);
-        toast(T.singleAssignFailed, false);
-        return;
-      }
-      q('advMeta').textContent = T.assignResult(sid, aidRaw, data.updated, data.errors_count);
-      toast(T.studentAssigned, true);
-    } catch (err) {
-      q('advMeta').textContent = preciseError(null, null, T.networkRequestFailed, err);
-      toast(T.singleAssignFailed, false);
-    } finally {
-      btn.disabled = false;
-      btn.textContent = T.assignOne;
-    }
   };
 
   function requestSidebarBadgeUpdate() {

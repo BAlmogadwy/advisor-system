@@ -20,11 +20,8 @@ from core.services.access.resolver import enabled
 from core.services.advisors import (
     EMPTY_CASELOAD,
     advisor_caseloads,
-    assign_students_to_advisors,
-    ensure_students_advisor_column,
     list_academic_advisors,
     list_students_by_advisor,
-    parse_student_advisor_csv,
     resolve_roster_scope,
     upsert_academic_advisor,
 )
@@ -165,66 +162,6 @@ def advisor_upsert_view(request: HttpRequest) -> JsonResponse:
         if "advisor_id" in msg and "UNIQUE" in msg:
             return JsonResponse({"error": "Advisor ID already exists."}, status=400)
         return JsonResponse({"error": msg}, status=400)
-
-
-@role_required(ROLE_SUPER_ADMIN)
-@require_POST
-def ensure_students_advisor_column_view(request: HttpRequest) -> JsonResponse:
-    result = ensure_students_advisor_column()
-    log_audit_event(
-        request,
-        action="advisor.ensure_students_column",
-        status="success",
-        details=result,
-    )
-    return JsonResponse(result)
-
-
-@role_required(ROLE_SUPER_ADMIN)
-@require_POST
-def assign_students_advisors_view(request: HttpRequest) -> JsonResponse:
-    payload, err = _parse_json_body(request)
-    if err:
-        return err
-
-    mappings = payload.get("mappings")
-    csv_text = str(payload.get("csv_text", "")).strip()
-
-    try:
-        if isinstance(mappings, list):
-            rows = mappings
-        elif csv_text:
-            rows = parse_student_advisor_csv(csv_text)
-        else:
-            log_audit_event(
-                request,
-                action="advisor.assign_students",
-                status="error",
-                details={"input": "none"},
-                error_text="Provide mappings[] or csv_text",
-            )
-            return JsonResponse({"error": "Provide mappings[] or csv_text"}, status=400)
-
-        result = assign_students_to_advisors(rows)
-        log_audit_event(
-            request,
-            action="advisor.assign_students",
-            status="success",
-            details={
-                "received": result.get("received", len(rows) if isinstance(rows, list) else 0),
-                "updated": result.get("updated", 0),
-                "errors_count": result.get("errors_count", 0),
-            },
-        )
-        return JsonResponse(result)
-    except ValueError as exc:
-        log_audit_event(
-            request,
-            action="advisor.assign_students",
-            status="error",
-            error_text=str(exc),
-        )
-        return JsonResponse({"error": str(exc)}, status=400)
 
 
 @role_required(ROLE_ADVISOR)

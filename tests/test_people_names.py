@@ -25,6 +25,7 @@ from core.models import (
     Instructor,
     Person,
     PersonName,
+    RoleAssignment,
     SectionInstructor,
     Student,
     UserScope,
@@ -608,17 +609,30 @@ def test_a_second_sign_in_that_becomes_an_advisor_is_not_put_back(roles_on):
     assert Student.objects.get(pk=3).advisor_id == other.pk
 
 
-def test_an_older_advisor_without_the_role_gets_no_second_account(roles_on):
+def test_an_older_advisor_whose_roles_were_all_taken_keeps_the_account(roles_on):
     AcademicAdvisor.objects.create(advisor_id="7", full_name=SALEM, email="a@x.test")
     user = person("salem.g", role("advisor"), advisor_id="7")
     writer.set_roles(ACTOR, user.pk, ())
+    student(1, SALEM)
+    accounts = User.objects.count()
+    told = seed(dry_run=True)
+    assert "keeps salem.g" in told and "no advisor role" not in told
+    seed()
+    assert (Student.objects.get().advisor_id, User.objects.count()) == ("7", accounts)
+    assert AcademicAdvisor.objects.get().person.user == user
+
+
+def test_an_older_account_that_stands_without_the_role_gets_no_second_one(roles_on):
+    """As one could be left before an advisor's account always had the role."""
+    AcademicAdvisor.objects.create(advisor_id="7", full_name=SALEM, email="a@x.test")
+    user = person("salem.g", role("advisor"), advisor_id="7")
+    RoleAssignment.objects.filter(user=user).delete()
     student(1, SALEM)
     accounts = User.objects.count()
     assert "salem.g (no advisor role)" in seed(dry_run=True)
     seed()
     assert (Student.objects.get().advisor_id, User.objects.count()) == ("7", accounts)
     assert "salem.g is this person's account and has no advisor role" in seed(dry_run=True)
-    assert AcademicAdvisor.objects.get().person.user == user
 
 
 def test_an_answer_for_somebody_with_two_older_rows_waits_as_they_do():
@@ -951,7 +965,7 @@ def test_an_account_somebody_has_gets_their_students_only_after_a_yes(roles_on):
     assert User.objects.count() == accounts
 
 
-def test_an_account_without_the_advisor_role_stays_the_only_one(roles_on):
+def test_an_advisor_who_becomes_head_stays_the_advisor_of_the_next_students(roles_on):
     student(1, SALEM)
     seed()
     advisor = AcademicAdvisor.objects.get()
@@ -959,18 +973,20 @@ def test_an_account_without_the_advisor_role_stays_the_only_one(roles_on):
     writer.set_roles(ACTOR, user.pk, [role("head", department("CS"))])
     accounts = User.objects.count()
     student(2, SALEM)
-    assert f"keeps {user.username} (no advisor role)" in seed(dry_run=True)
+    told = seed(dry_run=True)
+    assert f"keeps {user.username}" in told and "no advisor role" not in told
     seed()
     assert Student.objects.get(pk=2).advisor_id == advisor.advisor_id
     student(3, AHMAD)
-    assert f"{user.username} is this person's account and has no advisor role" in seed()
+    seed()
     assert User.objects.count() == accounts + 1  # the one of the new advisor
     # The new one is called the same as well: the account still has the number.
     new = AcademicAdvisor.objects.exclude(pk=advisor.pk).get()
     names.add_spelling(new.person, SALEM, source="advisor_screen")
-    assert f"{user.username} is this person's account and has no advisor role" in seed()
+    seed()
     assert User.objects.count() == accounts + 1
-    assert {one.role for one in writer.specs_of(user.pk)} == {"head"}
+    assert {one.role for one in writer.specs_of(user.pk)} == {"head", "advisor"}
+    assert UserScope.objects.get(user=user).advisor_id == advisor.advisor_id
 
 
 def test_an_older_advisor_whose_name_has_an_account_gets_no_second_one(roles_on):

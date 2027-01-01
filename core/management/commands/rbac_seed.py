@@ -11,6 +11,7 @@ from core.services.rbac import (
     ROLE_SUPER_ADMIN,
     ensure_role_groups,
     ensure_scope_schema,
+    kept_link,
     set_user_scope,
 )
 
@@ -34,7 +35,6 @@ class Command(BaseCommand):
 
         username = opts["username"]
         role = opts["role"]
-        advisor_id = opts["advisor_id"]
         departments = opts["departments"]
 
         user = User.objects.filter(username=username).first()
@@ -45,6 +45,7 @@ class Command(BaseCommand):
         user.groups.clear()
         g = Group.objects.get(name=role)
         user.groups.add(g)
+        advisor_id = opts["advisor_id"] or kept_link(user.id, "")
         set_user_scope(user.id, advisor_id=advisor_id, departments=departments)
 
         self.stdout.write(self.style.SUCCESS(f"Assigned {username} -> {role}"))

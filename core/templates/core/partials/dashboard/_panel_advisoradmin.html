@@ -1,24 +1,7 @@
     <div id="advisoradmin" class="panel" role="region">
 
-      <div class="adm-wizard-bar">
-        <div class="adm-step" id="admStep1">
-          <div class="adm-step-circle">1</div>
-          <div class="adm-step-label">{% if LANGUAGE_CODE == 'ar' %}إنشاء مرشد{% else %}Create Advisor{% endif %}</div>
-        </div>
-        <div class="adm-step-line"></div>
-        <div class="adm-step adm-step-inactive" id="admStep2">
-          <div class="adm-step-circle">2</div>
-          <div class="adm-step-label">{% if LANGUAGE_CODE == 'ar' %}ربط جماعي{% else %}Bulk Mapping{% endif %}</div>
-        </div>
-        <div class="adm-step-line adm-step-line-inactive"></div>
-        <div class="adm-step adm-step-inactive" id="admStep3">
-          <div class="adm-step-circle">3</div>
-          <div class="adm-step-label">{% if LANGUAGE_CODE == 'ar' %}ربط فردي{% else %}Single Assign{% endif %}</div>
-        </div>
-      </div>
-
       <div class="advisor-block">
-        <h3><span class="badge text-bg-primary">{% if LANGUAGE_CODE == 'ar' %}الخطوة 1{% else %}Step 1{% endif %}</span> {% if LANGUAGE_CODE == 'ar' %}إنشاء/تحديث ملف المرشد{% else %}Create / Update Advisor Profile{% endif %}</h3>
+        <h3>{% if LANGUAGE_CODE == 'ar' %}إنشاء/تحديث ملف المرشد{% else %}Create / Update Advisor Profile{% endif %}</h3>
         <div class="small text-secondary mb-2">Use a unique advisor ID and valid institutional email.</div>
         <div class="field-row fb-fit">
           <div class="flex-field" style="min-width:110px">
@@ -44,37 +27,6 @@
           <div class="field-action"><button id="advSave" class="btn btn-primary">Save advisor</button></div>
         </div>
         <div id="advNameQuestion" hidden></div>
-      </div>
-
-      <div class="advisor-block">
-        <h3><span class="badge text-bg-primary">{% if LANGUAGE_CODE == 'ar' %}الخطوة 2{% else %}Step 2{% endif %}</span> {% if LANGUAGE_CODE == 'ar' %}ربط جماعي{% else %}Bulk Mapping{% endif %}</h3>
-        <div class="small text-secondary mb-2">Paste CSV rows to map many students at once.</div>
-        <div class="field-row-mt">
-          <div style="flex:0 0 auto"><button id="advEnsureColumn" class="fb-dd btn-adv-ensure">Enable students.advisor_id</button></div>
-          <div class="flex-field" style="min-width:220px">
-            <label class="form-label">{% if LANGUAGE_CODE == 'ar' %}ربط جماعي CSV (student_id,advisor_id){% else %}Bulk assign CSV (student_id,advisor_id){% endif %}</label>
-            <textarea id="advAssignCsv" class="form-control" rows="3" placeholder="student_id,advisor_id&#10;4410001,A001" aria-label="{% if LANGUAGE_CODE == 'ar' %}بيانات الربط بصيغة CSV{% else %}Assignment CSV data{% endif %}" class="adv-textarea"></textarea>
-          </div>
-        </div>
-        <div class="mt-8">
-          <button id="advAssignCsvBtn" class="btn btn-outline-success btn-sm btn-compact" type="button">Apply CSV mapping</button>
-        </div>
-      </div>
-
-      <div class="advisor-block">
-        <h3><span class="badge text-bg-primary">{% if LANGUAGE_CODE == 'ar' %}الخطوة 3{% else %}Step 3{% endif %}</span> {% if LANGUAGE_CODE == 'ar' %}ربط فردي سريع{% else %}Quick Single Assignment{% endif %}</h3>
-        <div class="small text-secondary mb-2">Use for quick corrections without re-uploading CSV.</div>
-        <div class="field-row-mt">
-          <div class="flex-field">
-            <label class="form-label">{% if LANGUAGE_CODE == 'ar' %}رقم الطالب{% else %}Student ID{% endif %}</label>
-            <div class="fb-search fb-search-full"><input id="advAssignStudentId" placeholder="4410001" aria-label="{% if LANGUAGE_CODE == 'ar' %}رقم الطالب{% else %}Student ID{% endif %}"></div>
-          </div>
-          <div class="flex-field">
-            <label class="form-label">{% if LANGUAGE_CODE == 'ar' %}معرّف المرشد{% else %}Advisor ID{% endif %}</label>
-            <div class="fb-search fb-search-full"><input id="advAssignAdvisorId" placeholder="A001" aria-label="{% if LANGUAGE_CODE == 'ar' %}معرّف المرشد{% else %}Advisor ID{% endif %}"></div>
-          </div>
-          <div class="field-action"><button id="advAssignOneBtn" class="btn btn-outline-primary" type="button">{% if LANGUAGE_CODE == 'ar' %}تعيين طالب واحد{% else %}Assign one student{% endif %}</button></div>
-        </div>
       </div>
 
       <div class="advisor-block">
