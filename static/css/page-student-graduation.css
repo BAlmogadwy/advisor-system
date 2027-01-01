@@ -22,7 +22,7 @@
 .sgr[data-plans="1"] .sgr-answer { grid-column: 1 / -1; }
 .sgr[data-plans="2"] .sgr-answer:first-child { grid-column: 2; }
 .sgr-label { font-family: inherit; font-size: var(--text-sm); font-weight: 600; line-height: 1.5; color: var(--t3); }
-.sgr-when { font-family: var(--font-serif); font-size: var(--text-display); font-weight: 400; line-height: 1.25; color: var(--ink); }
+.sgr-when { font-family: var(--font-body); font-size: var(--text-display); font-weight: 400; line-height: 1.25; color: var(--ink); }
 .sgr-when:lang(ar) { font-size: var(--text-xl); font-weight: 700; line-height: 1.6; }
 .sgr-left { color: var(--t2); }
 .sgr-answer[data-kind="recommended"] .sgr-when { color: var(--text-brand); }
@@ -53,14 +53,14 @@
 
 .sgr-courses { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr)); gap: 5px 24px; }
 .sgr-courses > li { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
-.sgr-code { flex: none; min-inline-size: 8ch; font-family: var(--font-mono); font-size: var(--text-sm); font-weight: 600; color: var(--t1); }
+.sgr-code { flex: none; min-inline-size: 8ch; font-variant-numeric: tabular-nums; font-size: var(--text-sm); font-weight: 600; color: var(--t1); }
 .sgr-title { min-width: 0; font-size: var(--text-sm); color: var(--t2); }
 .sgr-none { color: var(--t3); }
 
 /* What the recommended courses change. The sign hangs beside the codes, which stay in one column,
    and the new ones stand on one band: half the row gap above and below each. */
 .sgr-courses > li[data-mark] { position: relative; }
-.sgr-mark { position: absolute; inset-inline-start: -13px; font-family: var(--font-mono); font-size: var(--text-sm); font-weight: 700; }
+.sgr-mark { position: absolute; inset-inline-start: -13px; font-variant-numeric: tabular-nums; font-size: var(--text-sm); font-weight: 700; }
 .sgr-courses > li[data-mark="new"]::before { content: ""; position: absolute; inset-block: -2.5px; inset-inline: -18px 0; background: var(--sev-ok-bg); }
 .sgr-courses > li[data-mark="new"] :is(.sgr-mark, .sgr-code, .sgr-title) { color: var(--text-brand); }
 .sgr-courses > li[data-mark="out"] :is(.sgr-mark, .sgr-code, .sgr-title) { color: var(--t3); }

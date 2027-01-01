@@ -14,7 +14,7 @@
 .rqd-figs > div { position: relative; min-width: 0; padding: 14px 20px 13px; border-inline-start: 1px solid var(--line); }
 .rqd-figs > div:first-child { border-inline-start: 0; }
 .rqd-figs dt { font-size: var(--text-sm); font-weight: 600; color: var(--t2); }
-.rqd-figs dd { margin: 0; font-size: var(--text-numeral); font-weight: 600; line-height: 1.45; color: var(--ink); }
+.rqd-figs dd { margin: 0; font-size: var(--text-xl); font-weight: 600; line-height: 1.45; color: var(--ink); }
 .rqd-figs .rqd-note { font-size: var(--text-xs); font-weight: 400; line-height: 1.5; color: var(--t3); }
 /* A number that opens its requests is pressed anywhere. */
 .rqd-figs dt > a { color: var(--text-brand); text-decoration: underline; text-underline-offset: 3px; }

@@ -41,8 +41,6 @@
   color: var(--text-brand);
   font-size: var(--text-micro);
   font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 
 .sections-import-page .si-steps {
@@ -76,7 +74,7 @@
   border-radius: 50%;
   background: var(--btn-primary-bg);
   color: var(--btn-primary-ink);
-  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: var(--text-micro);
 }
 
@@ -167,7 +165,7 @@
 
 .sections-import-page .si-dropzone-copy small {
   color: var(--t3);
-  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: var(--text-micro);
 }
 
@@ -179,7 +177,7 @@
   border-radius: var(--radius);
   background: var(--card);
   color: var(--text-brand);
-  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: var(--text-xs);
   font-weight: 700;
   text-overflow: ellipsis;
@@ -358,7 +356,7 @@
   border-radius: var(--radius-pill);
   background: var(--card);
   color: var(--t2);
-  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: var(--text-micro);
   font-weight: 700;
   transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
@@ -519,7 +517,7 @@
 
 .sections-import-page .si-impact-card strong {
   color: var(--t1);
-  font-family: var(--font-serif);
+  font-family: var(--font-body);
   font-size: var(--text-xl);
   /* DM Serif Display has one weight: <strong>'s bold was synthesised (G11) */
   font-weight: 400;
@@ -594,7 +592,7 @@
 
 .sections-import-page .si-course-code {
   color: var(--text-brand);
-  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
 }
 
 .sections-import-page .si-time {

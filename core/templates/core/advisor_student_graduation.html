@@ -3,7 +3,6 @@
 
 {% block title %}{% if graduation_admin_mode %}{% if LANGUAGE_CODE == 'ar' %}تخطيط التخرج{% else %}Graduation Planning{% endif %}{% else %}{% if LANGUAGE_CODE == 'ar' %}مسار إكمال الخطة{% else %}Degree-plan completion path{% endif %}{% endif %}{% endblock %}
 
-{% block main_padding %}p-3{% endblock %}
 {% block main_attrs %}data-page="advisor-student-graduation" data-graduation-workspace="{% if graduation_admin_mode %}admin{% else %}portfolio{% endif %}" data-graduation-state="{% if student_id %}result{% else %}landing{% endif %}"{% endblock %}
 
 {% block page_heading %}{% if graduation_admin_mode %}{% if LANGUAGE_CODE == 'ar' %}تخطيط التخرج{% else %}Graduation Planning{% endif %}{% else %}{% if LANGUAGE_CODE == 'ar' %}مسار إكمال الخطة{% else %}Degree-plan completion path{% endif %}{% endif %}{% endblock %}

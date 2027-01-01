@@ -211,7 +211,6 @@
 .tw-term-head {
   margin: 12px 2px 5px;
   color: var(--t3); font-size: var(--text-2xs); font-weight: 700;
-  letter-spacing: 0.05em; text-transform: uppercase;
 }
 .tw-term-head.is-active { color: var(--text-brand); }
 html[dir="rtl"] .tw-term-head { letter-spacing: 0; text-transform: none; }
@@ -863,7 +862,7 @@ html[data-theme="dark"] .tw-workspace {
 .tw-lane-chip {
   display: inline-flex; align-items: center; gap: 6px;
   color: var(--tw-lane, var(--t2));
-  font-family: var(--font-mono); font-size: var(--text-xs); font-weight: 700;
+  font-variant-numeric: tabular-nums; font-size: var(--text-xs); font-weight: 700;
   white-space: nowrap;
 }
 .tw-lane-dot,

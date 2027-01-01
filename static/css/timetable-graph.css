@@ -15,8 +15,7 @@
 .tg-console,
 .tg-card {
   border: 1px solid var(--line);
-  background: var(--glass-bg);
-  backdrop-filter: var(--glass-blur);
+  background: var(--card);
   box-shadow: var(--shadow-card);
 }
 
@@ -73,7 +72,6 @@
   color: var(--text-muted);
   font-size: var(--text-micro);
   font-weight: 700;
-  text-transform: uppercase;
 }
 
 .tg-console input,
@@ -310,7 +308,6 @@
   color: var(--text-muted);
   font-size: var(--text-micro);
   font-weight: 700;
-  text-transform: uppercase;
 }
 
 .tg-metric strong {
@@ -501,7 +498,6 @@
   color: var(--text-muted);
   font-size: var(--text-micro);
   font-weight: 700;
-  text-transform: uppercase;
 }
 
 .tg-plan-controls select {
@@ -562,7 +558,6 @@
   color: var(--text-muted);
   font-size: var(--text-micro);
   font-weight: 700;
-  text-transform: uppercase;
 }
 
 .tg-graph-tools input {
@@ -727,7 +722,6 @@
   color: var(--text-muted);
   font-size: var(--text-micro);
   font-weight: 700;
-  text-transform: uppercase;
 }
 
 .tg-explorer-detail dd {
@@ -780,7 +774,6 @@
   color: var(--text-muted);
   font-size: var(--text-micro);
   font-weight: 700;
-  text-transform: uppercase;
 }
 
 .tg-detail-row {
@@ -800,7 +793,6 @@
   color: var(--text-muted);
   font-size: var(--text-micro);
   font-weight: 700;
-  text-transform: uppercase;
 }
 
 .tg-detail-row strong {
@@ -922,7 +914,6 @@
   color: var(--text-muted);
   font-size: var(--text-micro);
   font-weight: 700;
-  text-transform: uppercase;
 }
 
 .tg-candidate-row dd {
@@ -986,7 +977,6 @@
   color: var(--text-muted);
   font-size: var(--text-micro);
   font-weight: 700;
-  text-transform: uppercase;
 }
 
 .tg-before-after strong {

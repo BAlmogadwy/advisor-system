@@ -73,7 +73,7 @@ html[dir="rtl"] .ttr-needs h3 > a > span { display: block; text-align: right; }
 .ttr-list tbody tr:last-child > * { border-block-end: 0; }
 .ttr-list th > a { font-weight: 600; color: var(--text-brand); text-decoration: underline; text-underline-offset: 3px; }
 .ttr-chips, .ttr-tags { display: flex; flex-wrap: wrap; gap: 5px 6px; }
-.ttr-chips .stp-kd { font-family: var(--font-mono); }
+.ttr-chips .stp-kd { font-variant-numeric: tabular-nums; }
 .ttr-chips [data-off="true"] > bdi { text-decoration: line-through; }
 .ttr-tags { margin-block-start: 5px; }
 .ttr-tags .ttf-tag { margin-inline-start: 0; }
@@ -148,7 +148,7 @@ html[dir="rtl"] .ttr-needs h3 > a > span { display: block; text-align: right; }
 .ttr-kv-w { grid-column: 1 / -1; }
 .ttr-hist { display: grid; gap: 9px; margin: 0; padding: 0; list-style: none; font-size: var(--text-sm); color: var(--t1); }
 .ttr-hist > li { display: flex; align-items: baseline; gap: 10px; }
-.ttr-hist bdi[dir="ltr"] { flex: none; font-family: var(--font-mono); font-size: var(--text-xs); color: var(--t3); }
+.ttr-hist bdi[dir="ltr"] { flex: none; font-variant-numeric: tabular-nums; font-size: var(--text-xs); color: var(--t3); }
 
 /* The page's own width decides, because the sidebar takes a share of the window. */
 @container plb (max-width: 940px) {

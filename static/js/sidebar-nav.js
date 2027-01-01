@@ -1,19 +1,19 @@
 /* The sidebar's navigation behaviour: the command palette, the icon rail, the
    collapsible section groups and the scroll affordance.
 
-   Thirty-three links in one flat scrolling list is past the point where a user
-   finds a page by reading down it. Three things are added here:
+   A super admin's menu has some forty links, past the point where a user finds
+   a page by reading down it. Three things are added here:
 
    1. A command palette (Ctrl/Cmd+K, or the search row at the top of the nav)
       that fuzzy-matches every destination by name. Its list is read out of the
       RENDERED nav, so the labels are already in the page's language and a link
       this person's role never got is never offered.
-   2. An icon rail: the sidebar collapses from 252px to 64px, which is the
-      point on the wide data tables and timetable grids. Each item's name is
-      drawn as a tooltip on hover and on focus, and stays in the DOM clipped so
-      it is still the link's accessible name.
-   3. Collapsible section groups, and a shadow at
-      whichever edge of the list still has more to scroll.
+   2. An icon rail: the sidebar collapses to 52px, which is the point on the
+      wide data tables and timetable grids. A group's pages open beside its icon
+      while the pointer or the keyboard is on it; a page that stands on its own
+      has its name as a tooltip, and in the DOM, clipped, as its accessible name.
+   3. Collapsible section groups. A menu that fits the window is shown whole
+      (`data-whole`, set by the partial's own script) and folds nothing.
 
    Where the state lives. The rail and the collapsed groups are applied as
    attributes on <html> by the anti-flash script in base.html, before any CSS
@@ -53,7 +53,10 @@
   const railToggle = document.getElementById('sbRailToggle');
   const findBtn = document.getElementById('navFind');
   const groups = Array.from(sidebar.querySelectorAll('.nav-grp[data-group]'));
+  const whole = sidebar.hasAttribute('data-whole');
   const foldOnLoad = root.hasAttribute('data-sidebar-fold-on-load');
+  /* The staff's menu starts each desktop page at its full width. */
+  const remembersRail = !foldOnLoad && !whole;
 
   /* ── Where we are ──────────────────────────────────────────────────────
      `.active` is set server-side or by the sidebar partial's own script. The
@@ -122,6 +125,11 @@
     const header = group.querySelector('.nav-lbl');
     if (!header) return;
     header.addEventListener('click', () => {
+      if (railIsDrawn()) {
+        /* its pages already stand beside it: the press goes on to the first */
+        group.querySelector('.nav-grp-items .nav-a').focus();
+        return;
+      }
       const id = group.dataset.group;
       const ids = collapsedIds();
       const at = ids.indexOf(id);
@@ -157,10 +165,10 @@
     railToggle.addEventListener('click', () => {
       if (railIsOn()) {
         root.removeAttribute('data-sidebar-rail');
-        if (!foldOnLoad) store.drop(RAIL_KEY);
+        if (remembersRail) store.drop(RAIL_KEY);
       } else {
         root.setAttribute('data-sidebar-rail', '1');
-        if (!foldOnLoad) store.set(RAIL_KEY, '1');
+        if (remembersRail) store.set(RAIL_KEY, '1');
       }
       syncRail();
       hideTip();
@@ -180,7 +188,7 @@
   let tipMuted = false;
 
   function tipItem(node) {
-    return node && node.closest ? node.closest('.nav-a, .nav-find-btn') : null;
+    return node && node.closest ? node.closest('.nav-own, .nav-find-btn') : null;
   }
 
   function tipWords(item) {
@@ -698,7 +706,7 @@
 
   /* ── First run ────────────────────────────────────────────────────────── */
   syncRail();
-  applyGroups(foldOnLoad ? groups.map((group) => group.dataset.group) : collapsedIds(), false);
+  applyGroups(whole ? [] : foldOnLoad ? groups.map((group) => group.dataset.group) : collapsedIds(), false);
   let currentLink = whereWeAre();
   syncCurrentSection(currentLink);
   root.removeAttribute('data-sidebar-fold-on-load');

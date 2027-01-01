@@ -185,7 +185,7 @@ body.tws-root .shell { display: block !important; }
 body.tws-root main#main-content { padding: 0 !important; height: 100vh; overflow: hidden; width: 100%; max-width: 100vw; }
 body.tws-root .content-wrap { max-width: 100%; min-width: 0; padding: 0; height: 100%; display: flex; flex-direction: column; overflow: hidden; }
 
-.tws-topbar { position: relative; z-index: 60; background: var(--tws-bar); backdrop-filter: blur(12px); border-bottom: 1px solid var(--line); }
+.tws-topbar { position: relative; z-index: 60; background: var(--tws-bar); border-bottom: 1px solid var(--line); }
 .tws-boards-bar { background: var(--tws-wash-1); border-bottom: 1px solid var(--line); }
 .tws-topbar {
   display: flex; align-items: center; gap: 10px; padding: 5px 14px;
@@ -196,12 +196,12 @@ body.tws-root .content-wrap { max-width: 100%; min-width: 0; padding: 0; height:
   flex: 0 1 210px; min-width: 160px; display: flex; align-items: baseline; gap: 8px;
   overflow: hidden;
 }
-.tws-topbar h1 { font-family: var(--font-serif, 'DM Serif Display'), serif; font-size: 16px; font-weight: 400; margin: 0; letter-spacing: 0; white-space: nowrap; flex-shrink: 0; }
-.tws-topbar .sub { display: none; color: var(--t3); font-size: var(--text-micro); font-family: var(--font-mono, 'JetBrains Mono'), monospace; letter-spacing: 0.03em; text-transform: uppercase; white-space: nowrap; max-width: 260px; overflow: hidden; text-overflow: ellipsis; flex: 1 1 auto; min-width: 0; }
+.tws-topbar h1 { font-family: var(--font-body), serif; font-size: 16px; font-weight: 400; margin: 0; letter-spacing: 0; white-space: nowrap; flex-shrink: 0; }
+.tws-topbar .sub { display: none; color: var(--t3); font-size: var(--text-micro); font-variant-numeric: tabular-nums; white-space: nowrap; max-width: 260px; overflow: hidden; text-overflow: ellipsis; flex: 1 1 auto; min-width: 0; }
 .tws-topbar .sp { flex: 1; min-width: 8px; }
 .pane-hd .sp { flex: 1; }   /* pane-header spacer (was inline style="flex:1" x16) */
 .tws-metrics { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; min-width: 0; overflow: hidden; }
-html body.tws-root .tws-topbar .metric { display: inline-flex !important; gap: 5px !important; font-family: var(--font-mono, 'JetBrains Mono'), monospace !important; font-size: var(--text-micro) !important; color: var(--t4) !important; text-transform: uppercase !important; letter-spacing: 0.03em !important; white-space: nowrap !important; flex-shrink: 0 !important; border: 0 !important; background: transparent !important; padding: 0 !important; border-radius: 0 !important; box-shadow: none !important; height: auto !important; backdrop-filter: none !important; }
+html body.tws-root .tws-topbar .metric { display: inline-flex !important; gap: 5px !important; font-variant-numeric: tabular-nums; font-size: var(--text-micro) !important; color: var(--t4) !important; white-space: nowrap !important; flex-shrink: 0 !important; border: 0 !important; background: transparent !important; padding: 0 !important; border-radius: 0 !important; box-shadow: none !important; height: auto !important; }
 html body.tws-root .tws-topbar .metric::before { display: none !important; }
 html body.tws-root .tws-topbar .metric:hover { background: transparent !important; box-shadow: none !important; transform: none !important; }
 .tws-topbar .metric b { color: var(--ink); font-weight: 700; font-size: var(--text-xs); }
@@ -283,9 +283,9 @@ html body.tws-root .tws-topbar .metric:nth-child(3) { color: var(--t3) !importan
 }
 .tws-topbar .tws-searchbox { padding-top: 0; padding-bottom: 0; }
 .tws-searchbox span {
-  font-family: var(--font-mono, 'JetBrains Mono'), monospace;
-  font-size: var(--text-micro); color: var(--t4); text-transform: uppercase;
-  letter-spacing: .04em; font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-micro); color: var(--t4);
+ font-weight: 700;
 }
 .tws-searchbox input {
   min-width: 0; width: 100%; border: 0; outline: 0;
@@ -295,15 +295,15 @@ html body.tws-root .tws-topbar .metric:nth-child(3) { color: var(--t3) !importan
 .tws-searchbox input::placeholder { color: var(--t4); }
 
 .tws-boards-bar { display: flex; align-items: center; gap: 8px; padding: 4px 12px; flex-wrap: nowrap; }
-.tws-boards-bar .lbl { display: none; font-family: var(--font-mono, 'JetBrains Mono'), monospace; font-size: var(--text-micro); color: var(--t4); text-transform: uppercase; letter-spacing: 0.1em; font-weight: 700; }
+.tws-boards-bar .lbl { display: none; font-variant-numeric: tabular-nums; font-size: var(--text-micro); color: var(--t4); font-weight: 700; }
 .tws-slot-grid { display: flex; gap: 6px; flex-wrap: nowrap; flex: 0 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .tws-slot-grid::-webkit-scrollbar { display: none; }
-.tws-bslot { display: inline-flex; align-items: stretch; border: 1px solid var(--control-edge); border-radius: 8px; overflow: hidden; background: var(--glass-bg); }
+.tws-bslot { display: inline-flex; align-items: stretch; border: 1px solid var(--control-edge); border-radius: 8px; overflow: hidden; background: var(--card); }
 .tws-bslot .pos {
   min-width: 26px; justify-content: center;
   padding: 5px 7px; background: var(--tws-wash-2); color: var(--t3);
-  font-family: var(--font-mono, 'JetBrains Mono'), monospace; font-size: var(--text-micro); font-weight: 700;
-  letter-spacing: 0.06em; display: flex; align-items: center; border-inline-end: 1px solid var(--line);
+  font-variant-numeric: tabular-nums; font-size: var(--text-micro); font-weight: 700;
+ display: flex; align-items: center; border-inline-end: 1px solid var(--line);
 }
 .tws-bslot .pos::before {
   content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--dot, var(--teal)); margin-inline-end: 5px;
@@ -327,24 +327,24 @@ html body.tws-root .tws-topbar .metric:nth-child(3) { color: var(--t3) !importan
 .tws-bslot.off { opacity: 0.4; }
 .tws-bslot select {
   appearance: none; -webkit-appearance: none; border: 0; background: transparent; color: var(--ink);
-  width: 92px; padding: 5px 8px; padding-inline-end: 20px; font-family: var(--font-mono, 'JetBrains Mono'), monospace;
+  width: 92px; padding: 5px 8px; padding-inline-end: 20px; font-variant-numeric: tabular-nums;
   font-size: var(--text-xs); font-weight: 600; cursor: pointer; outline: 0;
 }
 .tws-bslot .seg { position: relative; display: flex; align-items: center; }
 .tws-bslot .seg::after { content: '▾'; position: absolute; inset-inline-end: 6px; top: 50%; transform: translateY(-50%); font-size: var(--text-micro); color: var(--t4); pointer-events: none; }
 .tws-bslot .off-toggle {
   width: 24px; padding: 0; background: var(--tws-wash-1); border: 0; border-inline-start: 1px solid var(--line);
-  color: var(--t4); cursor: pointer; font-family: var(--font-mono, 'JetBrains Mono'), monospace; font-size: 12px;
+  color: var(--t4); cursor: pointer; font-variant-numeric: tabular-nums; font-size: 12px;
 }
 .tws-bslot .off-toggle:hover { color: var(--tws-bad); }
 .tws-bslot.off .off-toggle { color: var(--text-brand); }
 .tws-presets { position: relative; display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
-.tws-preset { padding: 4px 10px; border: 1px solid var(--control-edge); border-radius: 999px; background: var(--glass-bg); color: var(--t3); font-family: inherit; font-size: var(--text-xs); cursor: pointer; }
+.tws-preset { padding: 4px 10px; border: 1px solid var(--control-edge); border-radius: 999px; background: var(--card); color: var(--t3); font-family: inherit; font-size: var(--text-xs); cursor: pointer; }
 .tws-preset:hover { border-color: var(--teal); color: var(--text-brand); }
 .tws-presets > summary {
   list-style: none; display: inline-flex; align-items: center; gap: 5px;
   padding: 4px 10px; border: 1px solid var(--control-edge); border-radius: 999px;
-  background: var(--glass-bg); color: var(--t3); cursor: pointer; font-size: var(--text-xs);
+  background: var(--card); color: var(--t3); cursor: pointer; font-size: var(--text-xs);
 }
 .tws-presets > summary::-webkit-details-marker { display: none; }
 .tws-presets > summary::after { content: '▾'; color: var(--t4); font-size: var(--text-micro); }
@@ -366,8 +366,8 @@ html body.tws-root .tws-topbar .metric:nth-child(3) { color: var(--t3) !importan
   display: inline-flex; align-items: center; gap: 6px;
   background: var(--tws-wash-2); border: 1px solid var(--control-edge);
   color: var(--ink); padding: 5px 10px; border-radius: 8px;
-  font-family: var(--font-mono, 'JetBrains Mono'), monospace;
-  font-size: var(--text-xs); font-weight: 700; cursor: pointer; letter-spacing: 0.03em;
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-xs); font-weight: 700; cursor: pointer;
 }
 .tws-layout-trigger:hover { border-color: var(--teal); }
 .tws-layout-trigger .glyph { font-size: 13px; line-height: 1; }
@@ -391,13 +391,13 @@ html body.tws-root .tws-topbar .metric:nth-child(3) { color: var(--t3) !importan
 .tws-layout-cell.disabled { opacity: 0.25; cursor: not-allowed; background: var(--tws-wash-1); }
 .tws-layout-cell.disabled.hover { background: var(--tws-wash-1); border-color: var(--line); }
 .tws-layout-caption {
-  margin-top: 8px; font-family: var(--font-mono, 'JetBrains Mono'), monospace;
+  margin-top: 8px; font-variant-numeric: tabular-nums;
   font-size: var(--text-xs); color: var(--t3); text-align: center; font-weight: 700;
-  min-height: 15px; letter-spacing: 0.04em;
+  min-height: 15px;
 }
 .tws-layout-caption .warn { color: var(--tws-bad); }
 .tws-sync-toggle { display: inline-flex; gap: 4px; background: var(--tws-wash-2); padding: 2px; border-radius: 8px; border: 1px solid var(--control-edge); }
-.tws-sync-toggle .tg { padding: 4px 8px; font-size: var(--text-xs); color: var(--t3); border-radius: 6px; cursor: pointer; font-family: var(--font-mono, 'JetBrains Mono'), monospace; letter-spacing: 0.01em; -webkit-user-select: none; user-select: none; }
+.tws-sync-toggle .tg { padding: 4px 8px; font-size: var(--text-xs); color: var(--t3); border-radius: 6px; cursor: pointer; font-variant-numeric: tabular-nums; letter-spacing: 0.01em; -webkit-user-select: none; user-select: none; }
 .tws-sync-toggle .tg.on { background: var(--btn-primary-bg); color: var(--btn-primary-ink); font-weight: 700; }
 .tws-sync-toggle .tg:hover { color: var(--ink); }
 .tws-plan-lens {
@@ -408,8 +408,8 @@ html body.tws-root .tws-topbar .metric:nth-child(3) { color: var(--t3) !importan
 .tws-plan-chip {
   border: 0; border-radius: 6px; padding: 4px 8px;
   background: transparent; color: var(--t3); cursor: pointer;
-  font-family: var(--font-mono, 'JetBrains Mono'), monospace; font-size: var(--text-micro);
-  font-weight: 800; letter-spacing: .02em;
+  font-variant-numeric: tabular-nums; font-size: var(--text-micro);
+  font-weight: 700; letter-spacing: .02em;
 }
 .tws-plan-chip:hover { color: var(--ink); background: var(--tws-wash-2); }
 .tws-plan-chip.on { background: var(--tws-info-fill); color: var(--tws-info-fill-ink); }
@@ -428,8 +428,8 @@ html body.tws-root .tws-topbar .metric:nth-child(3) { color: var(--t3) !importan
   background: var(--tws-pop); box-shadow: var(--tws-shadow-pop);
 }
 .tws-view-menu .menu-label {
-  font: 800 var(--text-micro)/1 var(--font-mono, 'JetBrains Mono'), monospace;
-  color: var(--t4); text-transform: uppercase; letter-spacing: .08em;
+  font: 700 var(--text-micro)/1 var(--font-body);
+  color: var(--t4);
 }
 .tws-view-menu .menu-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .tws-view-menu #twsLabToggle,
@@ -498,7 +498,7 @@ html body.tws-root .tws-topbar .metric:nth-child(3) { color: var(--t3) !importan
 .tws-pane.t15 .pane-hd .term-pick::before { background: var(--tws-c-t15, #D9CE6F); }
 .tws-pane .pane-hd {
   display: flex; align-items: center; gap: 7px; padding: 4px 8px; border-bottom: 1px solid var(--line);
-  background: var(--tws-wash-1); font-family: var(--font-mono, 'JetBrains Mono'), monospace;
+  background: var(--tws-wash-1); font-variant-numeric: tabular-nums;
   font-size: var(--text-micro); color: var(--t3); flex-shrink: 0; min-height: 34px; flex-wrap: nowrap;
   overflow: hidden;
 }
@@ -507,7 +507,7 @@ html body.tws-root .tws-topbar .metric:nth-child(3) { color: var(--t3) !importan
   display: inline-flex; align-items: center; gap: 4px;
   padding: 3px 8px; background: var(--tws-wash-3);
   border-radius: 999px; border: 1px solid var(--line);
-  font-family: var(--font-mono, 'JetBrains Mono'), monospace;
+  font-variant-numeric: tabular-nums;
   font-size: var(--text-xs); font-weight: 700; color: var(--ink);
   cursor: pointer; flex-shrink: 0;
 }
@@ -528,7 +528,7 @@ html body.tws-root .tws-topbar .metric:nth-child(3) { color: var(--t3) !importan
 }
 .tws-pane .pane-hd .gtabs::-webkit-scrollbar { display: none; }
 .tws-pane .pane-hd .gtab {
-  padding: 2px 7px; font-family: var(--font-mono, 'JetBrains Mono'), monospace;
+  padding: 2px 7px; font-variant-numeric: tabular-nums;
   font-size: var(--text-xs); font-weight: 700; color: var(--t3); cursor: pointer; border-radius: 4px;
   display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto;
 }
@@ -540,8 +540,7 @@ html body.tws-root .tws-topbar .metric:nth-child(3) { color: var(--t3) !importan
    border + padding + gradient bg. Null it out here with !important so
    our inline chips render as plain text like the mockup. */
 .tws-pane .pane-hd .kpi {
-  font-family: var(--font-mono, 'JetBrains Mono'), monospace; font-size: var(--text-micro); color: var(--t4);
-  text-transform: uppercase; letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums; font-size: var(--text-micro); color: var(--t4);
   border: 0 !important; background: transparent !important;
   padding: 0 !important; border-radius: 0 !important;
   display: inline-flex; gap: 4px; align-items: center;
@@ -579,8 +578,8 @@ html body.tws-root .tws-topbar .metric:nth-child(3) { color: var(--t3) !importan
 .tws-pane .lab-block.collapsed { flex: 0 0 auto; }
 .tws-pane .lab-block.collapsed .block-grid { display: none; }
 .tws-pane .block-head {
-  display: flex; align-items: center; gap: 6px; font-family: var(--font-mono, 'JetBrains Mono'), monospace;
-  font-size: var(--text-micro); color: var(--t4); text-transform: uppercase; letter-spacing: 0.04em;
+  display: flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums;
+  font-size: var(--text-micro); color: var(--t4);
   font-weight: 700; margin-bottom: 2px; padding-inline-start: 2px; cursor: pointer; -webkit-user-select: none; user-select: none;
 }
 .tws-pane .block-head .lab-tag { color: var(--tws-lab-edge); }
@@ -612,13 +611,12 @@ html body.tws-root .tws-topbar .metric:nth-child(3) { color: var(--t3) !importan
   position: sticky; top: -5px; z-index: 8; background: var(--tws-sticky);
 }
 .tws-pane .block-grid .pane-ruler .cor {
-  font-family: var(--font-mono, 'JetBrains Mono'), monospace; font-size: var(--text-micro); color: var(--t4);
-  text-transform: uppercase; letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums; font-size: var(--text-micro); color: var(--t4);
   display: flex; align-items: center; justify-content: center;
 }
 .tws-pane .block-grid .pane-ruler .dh {
-  font-family: var(--font-mono, 'JetBrains Mono'), monospace; font-size: var(--text-xs); color: var(--t3);
-  text-transform: uppercase; letter-spacing: 0.04em; font-weight: 700;
+  font-variant-numeric: tabular-nums; font-size: var(--text-xs); color: var(--t3);
+ font-weight: 700;
   display: flex; align-items: center; justify-content: center;
 }
 .tws-pane .block-grid .slot-row {
@@ -626,7 +624,7 @@ html body.tws-root .tws-topbar .metric:nth-child(3) { color: var(--t3) !importan
   flex: 1 1 0; min-height: 0;
 }
 .tws-pane .block-grid .slot-row .slbl {
-  font-family: var(--font-mono, 'JetBrains Mono'), monospace; font-size: var(--text-micro); color: var(--t4);
+  font-variant-numeric: tabular-nums; font-size: var(--text-micro); color: var(--t4);
   display: flex; align-items: center; justify-content: center;
   background: var(--tws-wash-1); border-radius: 3px; font-weight: 600;
 }
@@ -688,19 +686,19 @@ html body.tws-root .tws-topbar .metric:nth-child(3) { color: var(--t3) !importan
 .tws-pane .block-grid .cell.assist-preview::after {
   content: 'Confirm';
   position: absolute; inset-inline: 4px; top: 50%; transform: translateY(-50%);
-  color: var(--ink); font-family: var(--font-mono, 'JetBrains Mono'), monospace;
-  font-size: var(--text-micro); font-weight: 800; letter-spacing: 0; text-align: center;
+  color: var(--ink); font-variant-numeric: tabular-nums;
+  font-size: var(--text-micro); font-weight: 700; letter-spacing: 0; text-align: center;
   text-shadow: 0 0 3px var(--tws-pop), 0 0 3px var(--tws-pop); z-index: 4; pointer-events: none;
 }
 .tws-pane .block-grid .cell .slot-assist-badge {
   position: absolute; inset-inline-start: 50%; transform: translateX(-50%);
-  font-family: var(--font-mono, 'JetBrains Mono'), monospace; letter-spacing: 0;
+  font-variant-numeric: tabular-nums; letter-spacing: 0;
   line-height: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   pointer-events: none; z-index: 3; text-shadow: 0 1px 0 rgba(0,0,0,.45);
 }
 .tws-pane .block-grid .cell .slot-assist-badge {
   top: 50%; max-width: calc(100% - 8px); transform: translate(-50%, -50%);
-  color: #fff; font-size: var(--text-micro); font-weight: 900; text-transform: uppercase;
+  color: #fff; font-size: var(--text-micro); font-weight: 700;
   padding: 2px 5px; border-radius: 999px; border: 1px solid rgba(255,255,255,.18);
   background: rgba(5,8,14,.56);
 }
@@ -838,13 +836,13 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
   .tws-pane .block-grid .tws-block-toggle[aria-pressed="true"] .tws-block-icon path { stroke: currentColor; }
 }
 .tws-pane .block-grid .cell .cid {
-  font-family: var(--font-mono, 'JetBrains Mono'), monospace; font-weight: 700;
+  font-variant-numeric: tabular-nums; font-weight: 700;
   font-size: var(--text-xs); line-height: 1; letter-spacing: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; max-width: 100%;
   flex: 0 0 auto;
 }
 .tws-pane .block-grid .cell .cmeta {
   display: none;
-  font-family: var(--font-mono, 'JetBrains Mono'), monospace; font-size: var(--text-micro);
+  font-variant-numeric: tabular-nums; font-size: var(--text-micro);
   color: var(--t4); margin-top: 1px; letter-spacing: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%;
 }
 .tws-pane .block-grid .cell .plan-badges {
@@ -853,8 +851,8 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
   max-width: 58%; min-width: 0; border: 1px solid rgba(255,255,255,.16);
   border-radius: 999px; padding: 1px 3px; background: rgba(5,8,14,.46);
   overflow: hidden; flex-shrink: 1;
-  color: #dfe7ff; font-family: var(--font-mono, 'JetBrains Mono'), monospace;
-  font-size: var(--text-micro); font-weight: 900; line-height: 1; pointer-events: none;
+  color: #dfe7ff; font-variant-numeric: tabular-nums;
+  font-size: var(--text-micro); font-weight: 700; line-height: 1; pointer-events: none;
 }
 .tws-pane .block-grid .cell .plan-badges > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tws-pane .block-grid .cell .plan-badges.shared {
@@ -894,13 +892,13 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
 }
 .tws-pane .empty-pane {
   flex: 1; display: flex; align-items: center; justify-content: center; color: var(--t4);
-  font-family: var(--font-mono, 'JetBrains Mono'), monospace; font-size: var(--text-xs); letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums; font-size: var(--text-xs);
   text-align: center; padding: 20px;
 }
 .tws-pane .pane-status {
   padding: 4px 10px; border-top: 1px solid var(--line); background: var(--tws-wash-1);
-  display: flex; align-items: center; gap: 8px; font-family: var(--font-mono, 'JetBrains Mono'), monospace;
-  font-size: var(--text-micro); color: var(--t4); text-transform: uppercase; letter-spacing: 0.03em; flex-shrink: 0;
+  display: flex; align-items: center; gap: 8px; font-variant-numeric: tabular-nums;
+  font-size: var(--text-micro); color: var(--t4); flex-shrink: 0;
 }
 .tws-pane .pane-status .sp { margin-inline-start: auto; }
 .tws-pane .pane-status .dot {
@@ -924,16 +922,16 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
 }
 .tws-assist-main { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; overflow: hidden; }
 .tws-assist-main b,
-.tws-assist-main span { font-family: var(--font-mono, 'JetBrains Mono'), monospace; }
+.tws-assist-main span { font-variant-numeric: tabular-nums; }
 .tws-assist-main b { white-space: nowrap; }
-.tws-assist-main b { color: var(--ink); font-size: var(--text-micro); font-weight: 900; }
+.tws-assist-main b { color: var(--ink); font-size: var(--text-micro); font-weight: 700; }
 .tws-assist-main span { color: var(--t3); font-size: var(--text-micro); font-weight: 700; }
 .tws-assist-counts { display: inline-flex; align-items: center; gap: 4px; }
 .tws-assist-counts span {
   min-width: 38px; height: 18px; padding: 0 6px; border-radius: 999px;
   display: inline-flex; align-items: center; justify-content: center;
   gap: 3px;
-  font: 900 var(--text-micro)/1 var(--font-mono, 'JetBrains Mono'), monospace;
+  font: 700 var(--text-micro)/1 var(--font-body);
 }
 .tws-assist-counts span em { font-style: normal; font-size: var(--text-micro); }
 .tws-assist-counts .clean { color: var(--tws-ok-ink); background: rgba(46,201,160,.08); border: 1px solid rgba(46,201,160,.28); }
@@ -943,7 +941,7 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
   width: 22px; height: 22px; border: 1px solid var(--control-edge); border-radius: 5px;
   display: inline-flex; align-items: center; justify-content: center;
   background: var(--tws-wash-2); color: var(--t3); cursor: pointer;
-  font-family: var(--font-mono, 'JetBrains Mono'), monospace; font-size: 15px; line-height: 1;
+  font-variant-numeric: tabular-nums; font-size: 15px; line-height: 1;
 }
 .tws-assist-clear:hover { color: var(--ink); border-color: var(--tws-wash-5); }
 .tws-create-targets {
@@ -954,7 +952,7 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
   height: 22px; flex-shrink: 0; padding: 0 7px; border-radius: 999px;
   border: 1px solid rgba(46,201,160,.28); background: rgba(46,201,160,.08);
   color: var(--ink); display: inline-flex; align-items: center; gap: 5px;
-  font: 800 var(--text-micro)/1 var(--font-mono, 'JetBrains Mono'), monospace;
+  font: 700 var(--text-micro)/1 var(--font-body);
   white-space: nowrap; cursor: pointer;
 }
 .tws-create-target span {
@@ -984,13 +982,11 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
   gap: 6px;
   align-items: center;
   min-width: 0;
-  font-family: var(--font-mono, 'JetBrains Mono'), monospace;
+  font-variant-numeric: tabular-nums;
 }
 .tws-create-diagnostics b {
   color: var(--tws-ok-ink);
   font-size: var(--text-micro);
-  text-transform: uppercase;
-  letter-spacing: .04em;
 }
 .tws-create-diagnostics span {
   color: var(--t3);
@@ -1010,7 +1006,7 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
   position: relative; background: var(--tws-status-bg); color: var(--t3);
   display: flex; align-items: center; gap: 14px;
   padding: 4px 16px; border-top: 1px solid rgba(46, 201, 160, 0.35);
-  font-family: var(--font-mono, 'JetBrains Mono'), monospace; font-size: var(--text-micro);
+  font-variant-numeric: tabular-nums; font-size: var(--text-micro);
   letter-spacing: 0.02em; font-weight: 600;
 }
 .tws-status::before {
@@ -1053,8 +1049,8 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
 }
 .tws-rpanel-tab {
   flex: 1 1 auto; min-width: min-content; padding: 9px 2px; text-align: center; cursor: pointer;
-  font-family: var(--font-mono, 'JetBrains Mono'), monospace; font-size: var(--text-micro);
-  color: var(--t3); text-transform: uppercase; letter-spacing: 0.02em; font-weight: 700;
+  font-variant-numeric: tabular-nums; font-size: var(--text-micro);
+  color: var(--t3); font-weight: 700;
   border-bottom: 2px solid transparent; transition: color 0.15s, border-color 0.15s;
 }
 .tws-rpanel-tab:hover { color: var(--ink); }
@@ -1068,7 +1064,7 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
   flex: 0 0 30px; width: 30px; height: 30px; margin: 4px; margin-inline-start: 0; margin-inline-end: 6px;
   border: 1px solid var(--control-edge); border-radius: 6px;
   background: var(--tws-wash-2); color: var(--t3);
-  font-family: var(--font-mono, 'JetBrains Mono'), monospace; font-size: 16px;
+  font-variant-numeric: tabular-nums; font-size: 16px;
   line-height: 1; cursor: pointer;
   display: inline-flex; align-items: center; justify-content: center;
 }
@@ -1087,8 +1083,8 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
 .ux-toast-sub { white-space: normal; }
 .tws-rpanel-body { flex: 1; overflow-y: auto; padding: 10px 12px 16px; min-height: 0; }
 .tws-rpanel-body .section-head {
-  font-family: var(--font-mono, 'JetBrains Mono'), monospace; font-size: var(--text-micro);
-  color: var(--t4); text-transform: uppercase; letter-spacing: 0.08em;
+  font-variant-numeric: tabular-nums; font-size: var(--text-micro);
+  color: var(--t4);
   margin: 10px 0 4px; font-weight: 700;
   display: flex; align-items: center; gap: 6px;
 }
@@ -1105,13 +1101,13 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
 .tws-mini-action {
   flex: 1; border: 1px solid var(--control-edge); border-radius: 5px; padding: 6px 8px;
   background: var(--tws-wash-2); color: var(--ink); cursor: pointer;
-  font-family: var(--font-mono, 'JetBrains Mono'), monospace; font-size: var(--text-micro); font-weight: 800;
+  font-variant-numeric: tabular-nums; font-size: var(--text-micro); font-weight: 700;
 }
 .tws-mini-action:hover { border-color: var(--teal); color: var(--text-brand); background: rgba(46,201,160,.08); }
 .tws-mini-action[disabled] { opacity: .45; cursor: wait; }
 .tws-fix-empty {
   padding: 9px; border: 1px dashed var(--line); border-radius: 6px;
-  color: var(--t4); font-size: var(--text-xs); font-family: var(--font-mono, 'JetBrains Mono'), monospace;
+  color: var(--t4); font-size: var(--text-xs); font-variant-numeric: tabular-nums;
 }
 .tws-fix-card {
   border: 1px solid rgba(46,201,160,.24); border-radius: 6px; padding: 8px;
@@ -1123,26 +1119,26 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
 .tws-fix-card.avoid { border-color: rgba(240,96,96,.36); background: rgba(240,96,96,.055); }
 .tws-fix-main {
   display: flex; align-items: center; gap: 6px;
-  font-family: var(--font-mono, 'JetBrains Mono'), monospace; font-size: var(--text-micro); color: var(--t3);
+  font-variant-numeric: tabular-nums; font-size: var(--text-micro); color: var(--t3);
 }
 .tws-fix-main b { color: var(--ink); font-size: var(--text-xs); }
 .tws-fix-badge {
   background: rgba(46,201,160,.18); color: var(--tws-ok-ink); border: 1px solid rgba(46,201,160,.28);
-  border-radius: 999px; padding: 1px 6px; font-size: var(--text-micro); font-weight: 800; text-transform: uppercase;
+  border-radius: 999px; padding: 1px 6px; font-size: var(--text-micro); font-weight: 700;
 }
 .tws-fix-impact {
   display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-top: 6px;
-  font-family: var(--font-mono, 'JetBrains Mono'), monospace; font-size: var(--text-micro); color: var(--t4);
+  font-variant-numeric: tabular-nums; font-size: var(--text-micro); color: var(--t4);
 }
 .tws-fix-impact span { background: var(--tws-wash-2); border-radius: 4px; padding: 3px 4px; text-align: center; }
-.tws-fix-impact b { color: var(--ink); font-weight: 800; }
+.tws-fix-impact b { color: var(--ink); font-weight: 700; }
 .tws-fix-tags {
   display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px;
 }
 .tws-fix-tags span {
   border: 1px solid var(--tws-wash-4); border-radius: 999px; padding: 2px 6px;
   color: var(--ink); background: var(--tws-wash-2);
-  font-family: var(--font-mono, 'JetBrains Mono'), monospace; font-size: var(--text-micro); font-weight: 800;
+  font-variant-numeric: tabular-nums; font-size: var(--text-micro); font-weight: 700;
 }
 .tws-fix-card-actions {
   display: flex; gap: 6px; margin-top: 7px;
@@ -1168,15 +1164,15 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
 .tws-conflict-evidence.clean { border-color: rgba(46,201,160,.22); background: rgba(46,201,160,.04); }
 .tws-conflict-title {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  color: var(--ink); font-family: var(--font-mono, 'JetBrains Mono'), monospace;
-  font-size: var(--text-micro); font-weight: 900; letter-spacing: .05em; text-transform: uppercase; margin-bottom: 6px;
+  color: var(--ink); font-variant-numeric: tabular-nums;
+  font-size: var(--text-micro); font-weight: 700; margin-bottom: 6px;
 }
 .tws-conflict-title span {
   border: 1px solid var(--tws-wash-4); border-radius: 999px; padding: 1px 6px;
   color: var(--t3); font-size: var(--text-micro);
 }
 .tws-conflict-empty {
-  color: var(--t4); font-family: var(--font-mono, 'JetBrains Mono'), monospace; font-size: var(--text-micro);
+  color: var(--t4); font-variant-numeric: tabular-nums; font-size: var(--text-micro);
 }
 .tws-conflict-row {
   display: grid; grid-template-columns: 8px 1fr; gap: 7px; align-items: start;
@@ -1196,21 +1192,21 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
   display: block; color: var(--t3); font-size: var(--text-micro); line-height: 1.3; margin-top: 1px;
 }
 .tws-conflict-row em {
-  display: block; color: var(--t4); font-family: var(--font-mono, 'JetBrains Mono'), monospace;
+  display: block; color: var(--t4); font-variant-numeric: tabular-nums;
   font-size: var(--text-micro); font-style: normal; line-height: 1.35; margin-top: 2px;
 }
 .tws-builder-console.ready { border-color: rgba(46,201,160,.25); background: rgba(46,201,160,.05); }
 .tws-builder-console.blocked { border-color: rgba(240,96,96,.22); background: rgba(240,96,96,.045); }
 .tws-builder-title {
-  color: var(--text-brand); font-family: var(--font-mono, 'JetBrains Mono'), monospace;
-  font-size: var(--text-micro); font-weight: 900; letter-spacing: .05em; text-transform: uppercase; margin-bottom: 6px;
+  color: var(--text-brand); font-variant-numeric: tabular-nums;
+  font-size: var(--text-micro); font-weight: 700; margin-bottom: 6px;
 }
 .tws-builder-kpis {
   display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px;
 }
 .tws-builder-kpis span {
   border: 1px solid var(--tws-wash-4); border-radius: 5px; padding: 5px 4px;
-  color: var(--t4); font-family: var(--font-mono, 'JetBrains Mono'), monospace; font-size: var(--text-micro); text-align: center;
+  color: var(--t4); font-variant-numeric: tabular-nums; font-size: var(--text-micro); text-align: center;
 }
 .tws-builder-kpis b { display:block; color: var(--ink); font-size: 13px; line-height: 1.1; }
 .tws-builder-kpis .ok b { color: var(--tws-ok-ink); }
@@ -1218,7 +1214,7 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
 .tws-builder-kpis .block b { color: var(--tws-bad-ink); }
 .tws-builder-notes { display: grid; gap: 3px; margin-top: 6px; }
 .tws-builder-notes div {
-  color: var(--t4); font-family: var(--font-mono, 'JetBrains Mono'), monospace; font-size: var(--text-micro); line-height: 1.3;
+  color: var(--t4); font-variant-numeric: tabular-nums; font-size: var(--text-micro); line-height: 1.3;
 }
 .tws-builder-notes .block { color: var(--tws-bad-ink); }
 .tws-builder-notes .warn { color: var(--tws-warn-ink); }
@@ -1235,14 +1231,14 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
 .tws-builder-action-main { display: flex; gap: 6px; align-items: center; justify-content: space-between; }
 .tws-builder-action-main b { color: var(--ink); font-size: var(--text-xs); }
 .tws-builder-action-main em {
-  color: var(--text-brand); font-style: normal; font-family: var(--font-mono, 'JetBrains Mono'), monospace;
-  font-size: var(--text-micro); font-weight: 900; text-transform: uppercase;
+  color: var(--text-brand); font-style: normal; font-variant-numeric: tabular-nums;
+  font-size: var(--text-micro); font-weight: 700;
 }
 .tws-builder-action-detail { color: var(--t4); font-size: var(--text-micro); line-height: 1.35; margin-top: 3px; }
 .tws-builder-action-meta { display:flex; flex-wrap:wrap; gap:4px; margin-top:5px; }
 .tws-builder-action-meta span {
   border:1px solid var(--tws-wash-4); border-radius:999px; padding:1px 5px;
-  color:var(--t3); font-family:var(--font-mono, 'JetBrains Mono'), monospace; font-size:var(--text-micro);
+  color:var(--t3); font-variant-numeric: tabular-nums; font-size:var(--text-micro);
 }
 .tws-guided-resolver {
   border: 1px solid rgba(46,201,160,.24); border-radius: 6px; padding: 8px;
@@ -1252,20 +1248,19 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
 .tws-guided-resolver.loading { border-color: rgba(80,104,240,.28); background: rgba(80,104,240,.045); }
 .tws-guided-head { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:5px; }
 .tws-guided-head b {
-  color: var(--text-brand); font-family: var(--font-mono, 'JetBrains Mono'), monospace;
-  font-size: var(--text-micro); font-weight: 900; letter-spacing: .05em; text-transform: uppercase;
+  color: var(--text-brand); font-variant-numeric: tabular-nums;
+  font-size: var(--text-micro); font-weight: 700;
 }
 .tws-guided-head span {
   border: 1px solid var(--tws-wash-4); border-radius: 999px; padding: 1px 6px;
-  color: var(--ink); font-family: var(--font-mono, 'JetBrains Mono'), monospace; font-size: var(--text-micro); font-weight: 900;
-  text-transform: uppercase;
+  color: var(--ink); font-variant-numeric: tabular-nums; font-size: var(--text-micro); font-weight: 700;
 }
-.tws-guided-title { color: var(--ink); font-size: var(--text-xs); font-weight: 900; line-height: 1.3; }
+.tws-guided-title { color: var(--ink); font-size: var(--text-xs); font-weight: 700; line-height: 1.3; }
 .tws-guided-detail { color: var(--t4); font-size: var(--text-micro); line-height: 1.35; margin-top: 3px; }
 .tws-guided-steps { display:grid; gap:4px; margin-top:7px; }
 .tws-guided-steps span {
   display:flex; gap:6px; align-items:center; min-width:0;
-  color: var(--t3); font-family: var(--font-mono, 'JetBrains Mono'), monospace; font-size: var(--text-micro);
+  color: var(--t3); font-variant-numeric: tabular-nums; font-size: var(--text-micro);
   border: 1px solid var(--tws-wash-4); border-radius: 5px; padding: 4px 5px;
   background: var(--tws-wash-1);
 }
@@ -1275,14 +1270,14 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
 }
 .tws-guided-metrics {
   display:grid; grid-template-columns: repeat(3, 1fr); gap:4px; margin-top:7px;
-  font-family: var(--font-mono, 'JetBrains Mono'), monospace; font-size:var(--text-micro); color:var(--t4);
+  font-variant-numeric: tabular-nums; font-size:var(--text-micro); color:var(--t4);
 }
 .tws-guided-metrics span { border:1px solid var(--tws-wash-4); border-radius:5px; padding:4px; text-align:center; background:var(--tws-wash-1); }
 .tws-guided-metrics b { display:block; color:var(--ink); font-size:12px; }
 .tws-guided-apply { width: 100%; margin-top: 8px; justify-content: center; }
 .tws-room-list { display: grid; gap: 5px; }
 .tws-room-target {
-  display: grid; gap: 2px; color: var(--t4); font-family: var(--font-mono, 'JetBrains Mono'), monospace; font-size: var(--text-micro);
+  display: grid; gap: 2px; color: var(--t4); font-variant-numeric: tabular-nums; font-size: var(--text-micro);
 }
 .tws-room-target b { color: var(--ink); font-size: var(--text-xs); }
 .tws-room-card {
@@ -1292,16 +1287,16 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
 .tws-room-card.warn { border-color: rgba(245,183,49,.32); background: rgba(245,183,49,.055); }
 .tws-room-card.block { opacity: .72; border-color: rgba(240,96,96,.25); }
 .tws-room-main { display: grid; grid-template-columns: 1fr auto auto; gap: 6px; align-items: center; }
-.tws-room-main b { color: var(--ink); font-family: var(--font-mono, 'JetBrains Mono'), monospace; font-size: var(--text-xs); }
-.tws-room-main span { color: var(--t4); font-family: var(--font-mono, 'JetBrains Mono'), monospace; font-size: var(--text-micro); }
+.tws-room-main b { color: var(--ink); font-variant-numeric: tabular-nums; font-size: var(--text-xs); }
+.tws-room-main span { color: var(--t4); font-variant-numeric: tabular-nums; font-size: var(--text-micro); }
 .tws-room-apply {
   border: 1px solid rgba(46,201,160,.34); border-radius: 4px; padding: 3px 6px;
-  background: rgba(46,201,160,.08); color: var(--tws-ok-ink); cursor: pointer; font-size: var(--text-micro); font-weight: 900;
+  background: rgba(46,201,160,.08); color: var(--tws-ok-ink); cursor: pointer; font-size: var(--text-micro); font-weight: 700;
 }
 .tws-room-apply[disabled] { border-color: var(--tws-wash-4); color: var(--t4); cursor: not-allowed; background: var(--tws-wash-1); }
 .tws-room-detail,
 .tws-room-occupied {
-  margin-top: 4px; color: var(--t4); font-family: var(--font-mono, 'JetBrains Mono'), monospace; font-size: var(--text-micro); line-height: 1.3;
+  margin-top: 4px; color: var(--t4); font-variant-numeric: tabular-nums; font-size: var(--text-micro); line-height: 1.3;
 }
 .tws-room-occupied { color: var(--tws-warn-ink); }
 .tws-student-evidence-summary {
@@ -1316,24 +1311,24 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
 .tws-student-evidence-main b { color: var(--ink); font-size: var(--text-xs); }
 .tws-student-evidence-main span,
 .tws-student-evidence-main em {
-  color: var(--t4); font-family: var(--font-mono, 'JetBrains Mono'), monospace; font-size: var(--text-micro); font-style: normal;
+  color: var(--t4); font-variant-numeric: tabular-nums; font-size: var(--text-micro); font-style: normal;
 }
-.tws-student-evidence-main em { color: var(--tws-info-ink); font-weight: 900; }
+.tws-student-evidence-main em { color: var(--tws-info-ink); font-weight: 700; }
 .tws-student-chip {
   display:inline-block; margin:4px 0 0; margin-inline-end:4px; border:1px solid rgba(80,104,240,.24); border-radius:999px;
   padding:2px 6px; color:var(--tws-info-ink); background:rgba(80,104,240,.06);
-  font-family:var(--font-mono, 'JetBrains Mono'), monospace; font-size:var(--text-micro); font-weight:800;
+  font-variant-numeric: tabular-nums; font-size:var(--text-micro); font-weight:700;
 }
 .tws-blocker-totals {
   display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; margin-bottom: 10px;
 }
 .tws-blocker-totals .m {
   border: 1px solid var(--tws-wash-4); border-radius: 6px; padding: 7px 6px;
-  background: var(--tws-wash-1); font-family: var(--font-mono, 'JetBrains Mono'), monospace;
+  background: var(--tws-wash-1); font-variant-numeric: tabular-nums;
 }
 .tws-blocker-totals .m b { display:block; color: var(--ink); font-size: 15px; line-height: 1.05; }
 .tws-blocker-totals .m span {
-  display:block; color: var(--t4); font-size: var(--text-micro); text-transform: uppercase; letter-spacing: .06em; margin-top: 2px;
+  display:block; color: var(--t4); font-size: var(--text-micro); margin-top: 2px;
 }
 .tws-blocker-course {
   border: 1px solid rgba(80,104,240,.18); border-radius: 6px; padding: 7px 8px;
@@ -1349,7 +1344,7 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
 }
 .tws-blocker-title { min-width:0; display:grid; gap:2px; }
 .tws-blocker-title b {
-  color: var(--ink); font-family: var(--font-mono, 'JetBrains Mono'), monospace;
+  color: var(--ink); font-variant-numeric: tabular-nums;
   font-size: var(--text-xs); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
 }
 .tws-blocker-title span {
@@ -1357,8 +1352,8 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
 }
 .tws-blocker-count {
   flex:0 0 auto; min-width: 48px; text-align:center; border:1px solid var(--tws-wash-4);
-  border-radius:6px; padding:4px 5px; color:var(--tws-info-ink); font-family:var(--font-mono, 'JetBrains Mono'), monospace;
-  font-size:var(--text-micro); font-weight:900; background:rgba(80,104,240,.09);
+  border-radius:6px; padding:4px 5px; color:var(--tws-info-ink); font-variant-numeric: tabular-nums;
+  font-size:var(--text-micro); font-weight:700; background:rgba(80,104,240,.09);
 }
 .tws-blocker-count b { display:block; color:var(--ink); font-size:13px; line-height:1.05; }
 .tws-blocker-meta,
@@ -1369,13 +1364,13 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
 .tws-blocker-students span {
   border:1px solid var(--tws-wash-4); border-radius:999px; padding:2px 6px;
   color:var(--t3); background:var(--tws-wash-2);
-  font-family:var(--font-mono, 'JetBrains Mono'), monospace; font-size:var(--text-micro); font-weight:800;
+  font-variant-numeric: tabular-nums; font-size:var(--text-micro); font-weight:700;
 }
 .tws-blocker-meta .danger { color:var(--tws-bad-ink); border-color:rgba(240,96,96,.28); background:rgba(240,96,96,.06); }
 .tws-blocker-meta .warn { color:var(--tws-warn-ink); border-color:rgba(245,183,49,.28); background:rgba(245,183,49,.06); }
 .tws-blocker-meta .ok { color:var(--tws-ok-ink); border-color:rgba(46,201,160,.25); background:rgba(46,201,160,.055); }
 .tws-fix-evidence {
-  margin-top: 6px; color: var(--t4); font-family: var(--font-mono, 'JetBrains Mono'), monospace;
+  margin-top: 6px; color: var(--t4); font-variant-numeric: tabular-nums;
   font-size: var(--text-micro); line-height: 1.35;
 }
 .tws-issue {
@@ -1393,17 +1388,17 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
 .tws-issue .dot.cross { background: var(--tws-c-cross); }
 .tws-issue .body { flex: 1; min-width: 0; }
 .tws-issue .title {
-  font-family: var(--font-mono, 'JetBrains Mono'), monospace; font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums; font-size: var(--text-xs);
   font-weight: 700; color: var(--ink); letter-spacing: 0.02em;
 }
 .tws-issue .meta {
-  font-family: var(--font-mono, 'JetBrains Mono'), monospace; font-size: var(--text-micro);
+  font-variant-numeric: tabular-nums; font-size: var(--text-micro);
   color: var(--t4); margin-top: 2px;
 }
 .tws-issue .pane-badge {
-  font-family: var(--font-mono, 'JetBrains Mono'), monospace; font-size: var(--text-micro);
+  font-variant-numeric: tabular-nums; font-size: var(--text-micro);
   padding: 1px 5px; border-radius: 3px; background: var(--tws-wash-3); color: var(--t3);
-  margin-inline-start: 6px; letter-spacing: 0.04em; font-weight: 700;
+  margin-inline-start: 6px; font-weight: 700;
 }
 .tws-student-clash {
   border-color: rgba(80,104,240,.18);
@@ -1421,15 +1416,15 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
 }
 .tws-student-clash .title b {
   color: var(--tws-info-ink);
-  font-weight: 900;
+  font-weight: 700;
 }
 .tws-clash-pair {
   margin-top: 3px;
   color: var(--ink);
-  font-family: var(--font-mono, 'JetBrains Mono'), monospace;
+  font-variant-numeric: tabular-nums;
   font-size: var(--text-micro);
   line-height: 1.25;
-  font-weight: 900;
+  font-weight: 700;
 }
 .tws-student-preview {
   display: flex;
@@ -1449,10 +1444,10 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
   padding: 2px 5px;
   background: rgba(80,104,240,.08);
   color: var(--tws-info-ink);
-  font-family: var(--font-mono, 'JetBrains Mono'), monospace;
+  font-variant-numeric: tabular-nums;
   font-size: var(--text-micro);
   font-style: normal;
-  font-weight: 800;
+  font-weight: 700;
 }
 .tws-clash-actions {
   display: grid;
@@ -1471,14 +1466,14 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
 }
 .tws-empty-state {
   padding: 32px 16px; text-align: center; color: var(--t4);
-  font-family: var(--font-mono, 'JetBrains Mono'), monospace; font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums; font-size: var(--text-xs);
 }
 .tws-empty-state .ic { font-size: 22px; display: block; margin-bottom: 6px; color: var(--text-brand); }
 
 /* Capacity bars */
 .tws-cap-row { margin-bottom: 8px; }
 .tws-cap-row .hd {
-  display: flex; justify-content: space-between; font-family: var(--font-mono, 'JetBrains Mono'), monospace;
+  display: flex; justify-content: space-between; font-variant-numeric: tabular-nums;
   font-size: var(--text-micro); margin-bottom: 2px;
 }
 .tws-cap-row .hd .code {
@@ -1505,14 +1500,14 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
 }
 .tws-cap-totals .m {
   flex: 1; text-align: center;
-  font-family: var(--font-mono, 'JetBrains Mono'), monospace;
+  font-variant-numeric: tabular-nums;
 }
 .tws-cap-totals .m .v {
   display: block; color: var(--ink); font-size: 14px; font-weight: 700;
 }
 .tws-cap-totals .m .v.deficit { color: var(--tws-bad); }
 .tws-cap-totals .m .l {
-  font-size: var(--text-micro); color: var(--t4); text-transform: uppercase; letter-spacing: 0.08em;
+  font-size: var(--text-micro); color: var(--t4);
 }
 
 /* Selection card */
@@ -1522,11 +1517,11 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
 }
 .tws-sel-field:last-of-type { border-bottom: none; }
 .tws-sel-field .label {
-  color: var(--t4); font-family: var(--font-mono, 'JetBrains Mono'), monospace;
-  font-size: var(--text-micro); text-transform: uppercase; letter-spacing: 0.06em;
+  color: var(--t4); font-variant-numeric: tabular-nums;
+  font-size: var(--text-micro);
 }
 .tws-sel-field .value {
-  color: var(--ink); font-weight: 500; font-family: var(--font-mono, 'JetBrains Mono'), monospace;
+  color: var(--ink); font-weight: 500; font-variant-numeric: tabular-nums;
   font-size: var(--text-xs); text-align: end;
 }
 .tws-sel-action {
@@ -1540,20 +1535,20 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
   background: var(--tws-wash-1);
 }
 .tws-protect-title {
-  font-family: var(--font-mono, 'JetBrains Mono'), monospace; font-size: var(--text-micro); font-weight: 800;
-  color: var(--t3); text-transform: uppercase; letter-spacing: .06em; margin-bottom: 6px;
+  font-variant-numeric: tabular-nums; font-size: var(--text-micro); font-weight: 700;
+  color: var(--t3); margin-bottom: 6px;
 }
 .tws-protect-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
 .tws-protect-btn {
   border: 1px solid var(--control-edge); border-radius: 5px; padding: 6px 5px;
   background: var(--tws-wash-2); color: var(--t3); cursor: pointer;
-  font-family: var(--font-mono, 'JetBrains Mono'), monospace; font-size: var(--text-micro); font-weight: 800;
+  font-variant-numeric: tabular-nums; font-size: var(--text-micro); font-weight: 700;
 }
 .tws-protect-btn:hover { border-color: var(--teal); color: var(--ink); }
 .tws-protect-btn.on { border-color: rgba(245,183,49,.5); background: rgba(245,183,49,.12); color: var(--tws-warn-ink); }
 .tws-protect-btn[disabled] { opacity: .38; cursor: not-allowed; }
 .tws-protect-note {
-  margin-top: 6px; color: var(--t4); font-family: var(--font-mono, 'JetBrains Mono'), monospace;
+  margin-top: 6px; color: var(--t4); font-variant-numeric: tabular-nums;
   font-size: var(--text-micro); line-height: 1.35;
 }
 .tws-repair-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
@@ -1584,7 +1579,7 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
   background: var(--tws-field-bg);
   color: var(--ink);
   padding: 8px;
-  font: 12px/1.4 var(--font-mono, 'JetBrains Mono'), monospace;
+  font: 12px/1.4 var(--font-body);
 }
 .tws-repair-form textarea { resize: vertical; }
 .tws-repair-form select { min-height: 36px; }
@@ -1611,8 +1606,6 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
   display: block;
   color: var(--t4);
   font-size: var(--text-micro);
-  text-transform: uppercase;
-  letter-spacing: .04em;
 }
 .tws-repair-list { display: grid; gap: 8px; }
 .tws-repair-candidate { display: grid; gap: 8px; }
@@ -1637,7 +1630,7 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-family: var(--font-mono, 'JetBrains Mono'), monospace;
+  font-variant-numeric: tabular-nums;
 }
 .tws-repair-candidate .badge {
   border-radius: 999px;
@@ -1645,7 +1638,7 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
   background: var(--tws-wash-3);
   color: var(--t3);
   font-size: var(--text-micro);
-  font-weight: 800;
+  font-weight: 700;
 }
 .tws-repair-candidate .badge.good { background: rgba(10,142,110,.16); color: var(--text-brand); }
 .tws-repair-candidate .badge.warn { background: rgba(245,183,49,.14); color: var(--tws-warn); }
@@ -1667,9 +1660,9 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
   flex: none;
   max-width: 100%;
   overflow-wrap: anywhere;
-  font-family: var(--font-mono, 'JetBrains Mono'), monospace;
+  font-variant-numeric: tabular-nums;
   font-size: var(--text-micro);
-  font-weight: 800;
+  font-weight: 700;
 }
 /* A code that may go on in the next line is one text: a flex box would set its parts side by side. */
 .tws-repair-chip:has(wbr) { display: inline-block; }
@@ -1690,11 +1683,9 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
 }
 .tws-repair-section-title {
   color: var(--ink);
-  font-family: var(--font-mono, 'JetBrains Mono'), monospace;
+  font-variant-numeric: tabular-nums;
   font-size: var(--text-micro);
-  font-weight: 900;
-  text-transform: uppercase;
-  letter-spacing: .04em;
+  font-weight: 700;
 }
 .tws-repair-explain-row {
   display: grid;
@@ -1723,7 +1714,7 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
   overflow-wrap: anywhere;
   color: var(--t3);
   font-style: normal;
-  font-family: var(--font-mono, 'JetBrains Mono'), monospace;
+  font-variant-numeric: tabular-nums;
   font-size: var(--text-micro);
 }
 .tws-mini-action.danger {
@@ -1737,12 +1728,12 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
 .tws-auto-row {
   display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: center;
   padding: 7px 8px; border: 1px solid var(--line); border-radius: 6px; margin-bottom: 5px;
-  background: var(--tws-wash-1); font-family: var(--font-mono, 'JetBrains Mono'), monospace;
+  background: var(--tws-wash-1); font-variant-numeric: tabular-nums;
   font-size: var(--text-micro);
 }
 .tws-auto-row b { color: var(--ink); }
 .tws-auto-row span { color: var(--t3); }
-.tws-auto-row em { color: var(--tws-ok-ink); font-style: normal; font-weight: 800; }
+.tws-auto-row em { color: var(--tws-ok-ink); font-style: normal; font-weight: 700; }
 
 /* Cross-pane highlight from issue row */
 .tws-pane .cell.highlight {
@@ -1762,12 +1753,12 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
   background: var(--tws-wash-1); flex-shrink: 0;
 }
 .tws-sidebar-hd h3 {
-  font-family: var(--font-mono, 'JetBrains Mono'), monospace; font-size: var(--text-micro);
-  color: var(--t4); text-transform: uppercase; letter-spacing: 0.08em;
+  font-variant-numeric: tabular-nums; font-size: var(--text-micro);
+  color: var(--t4);
   margin: 0 0 6px; font-weight: 700;
 }
 .tws-sidebar-hd input {
-  width: 100%; padding: 6px 8px; background: var(--glass-bg); border: 1px solid var(--control-edge);
+  width: 100%; padding: 6px 8px; background: var(--card); border: 1px solid var(--control-edge);
   border-radius: 6px; color: var(--ink); font-family: inherit; font-size: var(--text-xs);
 }
 .tws-sidebar-hd input:focus { outline: 2px solid var(--teal); outline-offset: -1px; }
@@ -1777,7 +1768,7 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
 .tws-sec-item {
   background: var(--tws-wash-1); border: 1px solid var(--line);
   border-radius: 6px; padding: 7px 9px; margin-bottom: 4px; cursor: grab;
-  font-family: var(--font-mono, 'JetBrains Mono'), monospace; font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums; font-size: var(--text-xs);
   display: flex; flex-direction: column; gap: 2px;
   transition: background 0.12s, border-color 0.12s;
 }
@@ -1793,14 +1784,14 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
   color: var(--ink); font-weight: 700; display: flex; justify-content: space-between; align-items: baseline; gap: 6px;
 }
 .tws-sec-item .code .count {
-  font-size: var(--text-micro); color: var(--t4); font-weight: 500; letter-spacing: 0.04em;
+  font-size: var(--text-micro); color: var(--t4); font-weight: 500;
 }
 .tws-sec-item .code .count .used { color: var(--text-brand); }
 .tws-sec-item .code .count.exhausted { color: var(--t4); }
 .tws-sec-item .meta {
   font-size: var(--text-micro); color: var(--t4); display: flex; gap: 6px; align-items: center;
 }
-.tws-sec-item .meta.plan-line { color: var(--tws-info-ink); font-weight: 800; }
+.tws-sec-item .meta.plan-line { color: var(--tws-info-ink); font-weight: 700; }
 .tws-sec-item .meta .dem {
   background: var(--tws-wash-3); padding: 1px 5px; border-radius: 3px;
   letter-spacing: 0.02em;
@@ -1823,8 +1814,8 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
 .tws-bpanel.collapsed .tws-bpanel-handle .caret { transform: rotate(-90deg); }
 .tws-bpanel-tabs { display: inline-flex; gap: 0; }
 .tws-bpanel-tab {
-  padding: 3px 12px; font-family: var(--font-mono, 'JetBrains Mono'), monospace;
-  font-size: var(--text-micro); color: var(--t3); text-transform: uppercase; letter-spacing: 0.06em;
+  padding: 3px 12px; font-variant-numeric: tabular-nums;
+  font-size: var(--text-micro); color: var(--t3);
   font-weight: 700; cursor: pointer; border-bottom: 2px solid transparent;
 }
 .tws-bpanel-tab:hover { color: var(--ink); }
@@ -1833,19 +1824,18 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
   flex: 1; overflow-y: auto; padding: 6px 14px 10px; font-size: var(--text-xs);
 }
 .tws-bpanel .meta {
-  font-family: var(--font-mono, 'JetBrains Mono'), monospace; font-size: var(--text-micro);
-  color: var(--t4); margin-inline-start: auto; text-transform: uppercase; letter-spacing: 0.05em;
+  font-variant-numeric: tabular-nums; font-size: var(--text-micro);
+  color: var(--t4); margin-inline-start: auto;
 }
 
 /* Tables inside bottom panel */
 .tws-bpanel table {
   width: 100%; border-collapse: collapse;
-  font-family: var(--font-mono, 'JetBrains Mono'), monospace; font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums; font-size: var(--text-xs);
 }
 .tws-bpanel table thead th {
   text-align: start; padding: 4px 8px; border-bottom: 1px solid var(--line);
   font-size: var(--text-micro); font-weight: 700; color: var(--t4);
-  text-transform: uppercase; letter-spacing: 0.06em;
 }
 .tws-bpanel table tbody td {
   padding: 4px 8px; border-bottom: 1px dashed var(--line-soft, var(--tws-wash-2));
@@ -1940,8 +1930,7 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
 
 /* ── Shared modal (used by Generate, Slot editor, Electives, Results) ── */
 .tws-modal-backdrop {
-  position: fixed; inset: 0; background: rgba(0, 0, 0, 0.45);
-  backdrop-filter: blur(3px); z-index: 250; opacity: 0; pointer-events: none;
+  position: fixed; inset: 0; background: rgba(0, 0, 0, 0.45); z-index: 250; opacity: 0; pointer-events: none;
   transition: opacity 0.18s ease;
 }
 .tws-modal-backdrop.open { opacity: 1; pointer-events: auto; }
@@ -1961,12 +1950,12 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
   background: var(--tws-wash-1);
 }
 .tws-modal .hd h2 {
-  font-family: var(--font-serif, 'DM Serif Display'), serif;
+  font-family: var(--font-body), serif;
   font-size: 18px; font-weight: 400; letter-spacing: -0.01em; margin: 0; color: var(--ink);
 }
 .tws-modal .hd .sub {
-  font-family: var(--font-mono, 'JetBrains Mono'), monospace; font-size: var(--text-micro);
-  color: var(--t4); text-transform: uppercase; letter-spacing: 0.08em;
+  font-variant-numeric: tabular-nums; font-size: var(--text-micro);
+  color: var(--t4);
 }
 .tws-modal .hd .close {
   margin-inline-start: auto; border: 0; background: transparent; color: var(--t3);
@@ -1999,8 +1988,8 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
 }
 .tws-form-grid .full { grid-column: 1 / -1; }
 .tws-form-grid label {
-  font-family: var(--font-mono, 'JetBrains Mono'), monospace; font-size: var(--text-micro);
-  color: var(--t4); text-transform: uppercase; letter-spacing: 0.08em;
+  font-variant-numeric: tabular-nums; font-size: var(--text-micro);
+  color: var(--t4);
   margin-bottom: 4px; display: block;
 }
 .tws-form-grid input, .tws-form-grid select, .tws-form-grid textarea {
@@ -2015,18 +2004,17 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
   outline: 2px solid var(--teal); outline-offset: -1px; border-color: var(--teal);
 }
 .tws-form-grid textarea {
-  font-family: var(--font-mono, 'JetBrains Mono'), monospace; font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums; font-size: var(--text-xs);
   min-height: 120px; resize: vertical;
 }
 .tws-form-grid .hint {
-  grid-column: 1 / -1; font-family: var(--font-mono, 'JetBrains Mono'), monospace;
-  font-size: var(--text-micro); color: var(--t4); letter-spacing: 0.04em;
+  grid-column: 1 / -1; font-variant-numeric: tabular-nums;
+  font-size: var(--text-micro); color: var(--t4);
 }
 
 /* ── Section drawer (double-click a cell, or Enter on selected) ── */
 .tws-drawer-backdrop {
-  position: fixed; inset: 0; background: rgba(0, 0, 0, 0.35);
-  backdrop-filter: blur(2px); z-index: 199; opacity: 0; pointer-events: none;
+  position: fixed; inset: 0; background: rgba(0, 0, 0, 0.35); z-index: 199; opacity: 0; pointer-events: none;
   transition: opacity 0.18s ease;
 }
 .tws-drawer-backdrop.open { opacity: 1; pointer-events: auto; }
@@ -2046,12 +2034,12 @@ html[dir="rtl"] .tws-drawer.open { transform: translateX(0); visibility: visible
   background: var(--tws-wash-1);
 }
 .tws-drawer .hd h2 {
-  font-family: var(--font-serif, 'DM Serif Display'), serif;
+  font-family: var(--font-body), serif;
   font-size: 18px; font-weight: 400; letter-spacing: -0.01em; margin: 0; color: var(--ink);
 }
 .tws-drawer .hd .sub {
-  font-family: var(--font-mono, 'JetBrains Mono'), monospace; font-size: var(--text-micro);
-  color: var(--t4); text-transform: uppercase; letter-spacing: 0.08em;
+  font-variant-numeric: tabular-nums; font-size: var(--text-micro);
+  color: var(--t4);
 }
 .tws-drawer .hd .close {
   margin-inline-start: auto; border: 0; background: transparent; color: var(--t3);
@@ -2071,32 +2059,32 @@ html[dir="rtl"] .tws-drawer.open { transform: translateX(0); visibility: visible
 }
 .tws-drawer .field:last-of-type { border-bottom: none; }
 .tws-drawer .field .label {
-  color: var(--t4); font-family: var(--font-mono, 'JetBrains Mono'), monospace;
-  font-size: var(--text-micro); text-transform: uppercase; letter-spacing: 0.06em;
+  color: var(--t4); font-variant-numeric: tabular-nums;
+  font-size: var(--text-micro);
 }
 .tws-drawer .field .value { color: var(--ink); text-align: end; font-weight: 500; }
 .tws-drawer .field .value.mono {
-  font-family: var(--font-mono, 'JetBrains Mono'), monospace; font-size: 12px;
+  font-variant-numeric: tabular-nums; font-size: 12px;
 }
 .tws-drawer .field .pill {
   display: inline-flex; gap: 4px; align-items: center;
   padding: 2px 8px; border-radius: 999px; font-size: var(--text-micro);
-  font-family: var(--font-mono, 'JetBrains Mono'), monospace; letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
 }
 .tws-drawer .field .pill.ok { background: rgba(10, 142, 110, 0.14); color: var(--text-brand); }
 .tws-drawer .field .pill.locked { background: rgba(245, 183, 49, 0.14); color: var(--tws-warn); }
 .tws-drawer .field .pill.clash { background: rgba(240, 96, 96, 0.14); color: var(--tws-bad); }
 
 .tws-drawer .section-title {
-  font-family: var(--font-mono, 'JetBrains Mono'), monospace; font-size: var(--text-micro);
-  color: var(--t4); text-transform: uppercase; letter-spacing: 0.08em;
+  font-variant-numeric: tabular-nums; font-size: var(--text-micro);
+  color: var(--t4);
   margin: 16px 0 6px; font-weight: 700;
 }
 .tws-drawer .meeting-row {
   display: grid; grid-template-columns: 40px 1fr auto;
   gap: 8px; padding: 6px 8px; border-radius: 4px;
   background: var(--tws-wash-1); margin-bottom: 4px;
-  font-family: var(--font-mono, 'JetBrains Mono'), monospace; font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums; font-size: var(--text-xs);
 }
 .tws-drawer .meeting-row .d { color: var(--text-brand); font-weight: 700; }
 .tws-drawer .meeting-row .t { color: var(--t3); }
@@ -2120,7 +2108,7 @@ html[dir="rtl"] .tws-drawer.open { transform: translateX(0); visibility: visible
 .tws-drawer .footer button.primary { background: var(--btn-primary-bg); border-color: var(--btn-primary-bg); color: var(--btn-primary-ink); }
 .tws-drawer .footer button.primary:hover { background: var(--btn-primary-hover); border-color: var(--btn-primary-hover); color: var(--btn-primary-ink); }
 .tws-drawer .kbd {
-  font-family: var(--font-mono, 'JetBrains Mono'), monospace; font-size: var(--text-micro);
+  font-variant-numeric: tabular-nums; font-size: var(--text-micro);
   background: var(--tws-wash-4); padding: 1px 5px; border-radius: 3px;
   color: var(--t3); font-weight: 400; letter-spacing: 0.02em;
 }
@@ -2140,18 +2128,18 @@ html[dir="rtl"] .tws-drawer.open { transform: translateX(0); visibility: visible
     box-shadow: var(--tws-shadow-modal);
   }
   .tws-desktop-only .eyebrow {
-    font-family: var(--font-mono, 'JetBrains Mono'), monospace; font-size: var(--text-micro);
-    color: var(--text-brand); text-transform: uppercase; letter-spacing: .08em; font-weight: 900;
+    font-variant-numeric: tabular-nums; font-size: var(--text-micro);
+    color: var(--text-brand); font-weight: 700;
     margin-bottom: 8px;
   }
-  .tws-desktop-only h2 { font-family: var(--font-serif, 'DM Serif Display'), serif; font-size: 25px; font-weight: 400; margin: 0 0 10px; color: var(--ink); }
+  .tws-desktop-only h2 { font-family: var(--font-body), serif; font-size: 25px; font-weight: 400; margin: 0 0 10px; color: var(--ink); }
   .tws-desktop-only p { color: var(--t3); font-size: 14px; line-height: 1.6; margin: 0 0 12px; }
-  .tws-desktop-only code { font-family: var(--font-mono, 'JetBrains Mono'), monospace; font-size: var(--text-xs); background: var(--tws-wash-3); padding: 2px 7px; border-radius: 4px; color: var(--ink); }
+  .tws-desktop-only code { font-family: var(--font-mono); font-size: var(--text-xs); background: var(--tws-wash-3); padding: 2px 7px; border-radius: 4px; color: var(--ink); }
   .tws-desktop-only .width-note {
     display: inline-flex; gap: 8px; align-items: center; justify-content: center;
     margin: 8px 0 18px; padding: 7px 10px; border-radius: 999px;
     background: var(--tws-wash-2); color: var(--t3);
-    font-family: var(--font-mono, 'JetBrains Mono'), monospace; font-size: 12px;
+    font-variant-numeric: tabular-nums; font-size: 12px;
   }
   .tws-desktop-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 9px; }
   .tws-fallback-action {
@@ -2311,7 +2299,7 @@ html[data-theme="dark"] .tws-pane {
 }
 .tws-pane .gsubtab {
   display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; min-height: 22px;
-  font-family: var(--font-mono, 'JetBrains Mono'), monospace; font-size: var(--text-xs); font-weight: 700;
+  font-variant-numeric: tabular-nums; font-size: var(--text-xs); font-weight: 700;
   color: var(--t2); background: transparent; border: 1px solid var(--line); border-radius: 4px; cursor: pointer;
 }
 .tws-pane .gsubtab:hover { color: var(--ink); }
@@ -2387,7 +2375,7 @@ html[dir="rtl"] .tws-pane .pane-hd .week-tabs .gtab { direction: rtl; }
 html[dir="rtl"] .tws-pane .block-grid .cell .cid { text-align: right; }
 html[dir="rtl"] .tws-pane :is(.week-grid, .week-slot) .cell.locked > .cid { padding-inline: 18px 0; }
 .tws-pane .block-grid .cell :is(.ctime, .cboard) {
-  min-width: 0; font-family: var(--font-mono, 'JetBrains Mono'), monospace; font-size: var(--text-micro); line-height: 1.2;
+  min-width: 0; font-variant-numeric: tabular-nums; font-size: var(--text-micro); line-height: 1.2;
 }
 /* A class of the group taught on another board: seen here, changed there. */
 .tws-pane .week-grid .cell.away { border: 1px dashed; background: transparent; color: var(--ink); cursor: pointer; }

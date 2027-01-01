@@ -61,7 +61,11 @@ def get_sidebar_context(request: HttpRequest) -> dict[str, object]:
     # Somebody who reads requests and answers none has the sums in the place of the list, which
     # nothing waits in for them. The page of the sums leads to it.
     only_reads = False
+    # An advisor who sees the students they advise and no other: the list of them is their own
+    # page, beside the dashboard, and not one of the reports on a department.
+    own_students_only = role == ROLE_ADVISOR
     if access is not None:
+        own_students_only = access.has(STUDENTS_VIEW) and not access.has_area(STUDENTS_VIEW)
         answers_students = reads_cases = access.has(REQUESTS_VIEW)
         moves_students = access.has_area(STUDENTS_VIEW)
         adds_requests_up = access.has_area(REQUESTS_VIEW)
@@ -83,6 +87,7 @@ def get_sidebar_context(request: HttpRequest) -> dict[str, object]:
         "role": role,
         "user_advisor_id": str(scope.get("advisor_id", "")),
         "can_admin_advisors": role == ROLE_SUPER_ADMIN,
+        "own_students_only": own_students_only,
         "can_view_portfolio": role in {ROLE_SUPER_ADMIN, ROLE_GENERAL_ADVISOR, ROLE_ADVISOR},
         "can_graduation_planning": role == ROLE_SUPER_ADMIN,
         "can_db_admin": runs_the_site,

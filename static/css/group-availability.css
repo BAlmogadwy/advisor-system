@@ -242,7 +242,7 @@
 .ga-grid-corner,
 .ga-grid-dayhead {
   padding: 0.5rem 0.4rem;
-  background: var(--glass-bg-header);
+  background: var(--card);
   border-bottom: 1px solid var(--line);
   color: var(--t2);
   font-size: var(--text-xs);
@@ -333,8 +333,6 @@
   font-size: var(--text-micro);
   line-height: 1.15;
   text-align: center;
-  text-transform: uppercase;
-  letter-spacing: 0.025em;
 }
 .ga-cell.is-free .ga-cell-check { color: var(--text-brand); font-size: var(--text-lg); font-weight: 700; }
 .ga-cell.is-free .ga-cell-sub { color: var(--text-brand); text-transform: none; }

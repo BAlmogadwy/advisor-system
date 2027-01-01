@@ -39,7 +39,7 @@
   display: inline-flex; align-items: center; gap: 7px; min-height: 28px; padding-inline: 10px; border-radius: var(--radius-pill);
   box-shadow: inset 0 0 0 1px var(--line-strong); font-size: var(--text-sm); color: var(--t3); text-decoration: none;
 }
-.mv-links bdi { font-family: var(--font-mono); font-weight: 600; color: var(--text-brand); }
+.mv-links bdi { font-variant-numeric: tabular-nums; font-weight: 600; color: var(--text-brand); }
 .mv-links a:hover { background: var(--brand-soft); }
 .mv-links a:focus-visible { outline: 2px solid var(--text-brand); outline-offset: 2px; }
 
@@ -62,7 +62,7 @@
 }
 .mv-sec[data-current] { background: var(--sev-ok-bg); box-shadow: inset 0 -3px 0 var(--text-brand), -1px -1px 0 var(--line); }
 .mv-sec-h { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 22px; }
-.mv-sec-h > a { font-family: var(--font-mono); font-size: var(--text-md); font-weight: 700; color: var(--ink); text-decoration: none; }
+.mv-sec-h > a { font-variant-numeric: tabular-nums; font-size: var(--text-md); font-weight: 700; color: var(--ink); text-decoration: none; }
 /* The whole cell is the link, and so is all that is said of another way. */
 .mv-sec-h > a::after, .mv-ways a::after, .mv-else a::after { content: ""; position: absolute; inset: 0; }
 .mv-sec-h > a[aria-current] { color: var(--text-brand); }
