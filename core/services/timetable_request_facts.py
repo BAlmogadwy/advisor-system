@@ -1,27 +1,26 @@
-"""What a student is told of a request that is not over: who has it, what comes next, until when.
+"""What a student is told of a request that staff have: who has it, what comes next, until when.
 
-Three facts, each one line and a few short sentences. What stands here is said nowhere else on
-the page. `timetable_request_where` found out how things are; this module decides what of it is
-said, in which order, and `timetable_request_copy` has the words.
+Three facts, each a name and a value, with a line or two under it; what one means stands behind a
+sign beside its name. What stands here is said nowhere else on the page. `timetable_request_where`
+found out how things are; this module decides what of it is said, in which order, and
+`timetable_request_copy` has the words.
 
-ONLY WHAT IS SO. A sentence that offers something (write a message, report a problem, send
-another timetable) stands here only while the service would take it. That the department can answer
-as well is told only where somebody in charge there could. Of a term that is no longer planned
-nothing is said of being late, or of the last day to change registration: both are past.
+OF ANY OTHER REQUEST NOTHING IS TOLD HERE. A question that waits for the student, an answer and a
+request that is over are the heading of their page, and what the student can do stands at its foot.
+
+ONLY WHAT IS SO. That the department can answer as well is told only where somebody in charge there
+could, and of a term that is no longer planned nothing is said of being late: it is past.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date
 
 from django.utils import timezone
-from django.utils.html import format_html
 from django.utils.safestring import SafeString
 
 from core.models import TimetableRequest, TimetableRequestChange
-from core.services import timetable_request as requests
 from core.services import timetable_request_copy as copy
 from core.services import timetable_request_wait as wait
 from core.services.timetable_request_where import WITH_STAFF, Stand, State
@@ -36,29 +35,27 @@ _SINCE: Mapping[State, str] = {
     State.WORKING: "since_working",
     State.CORRECTING: "since_correcting",
     State.ASKED: "since_asked",
-    State.ANSWERED: "since_answered",
-    State.SETTLED: "since_settled",
 }
-#: Where it is the student's turn.
-_WITH_STUDENT = frozenset({State.ASKED, State.ANSWERED})
+#: What is done with it until the answer comes. Of a correction its history says enough.
+_UNTIL_THEN: Mapping[State, str] = {
+    State.WAITING: "next_checked",
+    State.GIVEN_BACK: "next_checked",
+    State.REPLIED: "next_checked",
+    State.PASSED_ON: "next_department",
+    State.SENT_BACK: "next_again",
+    State.WORKING: "next_together",
+}
 
 
 @dataclass(frozen=True)
 class Fact:
     key: str
     label: str
-    #: The line itself, and the sentences below it.
     main: SafeString | str
-    lines: tuple[SafeString, ...]
-
-
-@dataclass(frozen=True)
-class Offered:
-    """What the student can do now, by the service's own checks."""
-
-    write: bool = False
-    report: bool = False
-    send: bool = False
+    #: The sentences under it.
+    lines: tuple[SafeString, ...] = ()
+    #: What it means.
+    about: SafeString | str = ""
 
 
 def _department(stand: Stand, language: str) -> dict[str, object]:
@@ -79,11 +76,9 @@ def _day(moment: object, language: str) -> SafeString:
 
 
 def place(stand: Stand, language: str, *, after_is: bool = False) -> SafeString | str:
-    """Who has it: a line of its own, or what stands after "is" in a sentence. '' where nobody
-    has it any more."""
+    """Who has it: a line of its own, or what stands after "is" in a sentence. '' where it is not
+    with staff."""
     form = "with" if after_is else "has"
-    if stand.state in _WITH_STUDENT:
-        return copy.text(f"{form}_you", language)
     if stand.state not in WITH_STAFF:
         return ""
     if stand.department:
@@ -114,87 +109,54 @@ def since(stand: Stand, language: str) -> list[SafeString]:
     return said
 
 
+def _who(stand: Stand, language: str, *, this_term: bool) -> Fact:
+    lines = since(stand, language)
+    if this_term and stand.department_helps:
+        lines.append(copy.text("next_department_too", language, **_department(stand, language)))
+    return Fact(
+        "who",
+        copy.strings(language)["fact_who"],
+        place(stand, language),
+        tuple(lines),
+    )
+
+
 def _next(
     case: TimetableRequest,
     changes: Sequence[TimetableRequestChange],
     stand: Stand,
     language: str,
-    *,
-    this_term: bool,
-    can: Offered,
-) -> list[SafeString]:
+) -> Fact:
+    lines = []
+    if stand.state == State.WAITING and case.status == S.SUBMITTED:
+        lines.append(copy.text("next_not_yet", language))
+    if any(change.told_answer for change in changes):
+        lines.append(copy.text("next_earlier", language))
+    key = _UNTIL_THEN.get(stand.state)
     who = copy.who(stand.department, language)
-    said: list[SafeString] = []
-
-    def say(key: str, **params: object) -> None:
-        said.append(copy.text(key, language, **params))
-
-    if stand.state == State.ASKED:
-        say("next_answer_it", **who)
-    elif stand.state not in WITH_STAFF:
-        if copy.outcome(changes) == "NONE":
-            say("next_reasons")
-            if can.report:
-                say("next_report")
-                if can.send:
-                    said.append(format_html("{}", copy.pick(copy.SEND_ANOTHER, language)))
-        else:
-            say("next_check" if stand.state == State.ANSWERED else "next_confirm")
-    elif stand.state == State.WAITING:
-        say("next_checked")
-        if case.status == S.SUBMITTED:
-            say("next_not_yet")
-    elif stand.state == State.PASSED_ON:
-        say("next_department")
-    elif stand.state == State.SENT_BACK:
-        say("next_again", **who)
-    elif stand.state == State.WORKING:
-        say("next_together")
-    elif stand.state != State.CORRECTING:
-        say("next_goes_on", **who)
-    if stand.state in WITH_STAFF:
-        if any(change.told_answer for change in changes):
-            say("next_earlier")
-        if this_term and stand.department_helps:
-            say("next_department_too", **_department(stand, language))
-    return said
+    return Fact(
+        "next",
+        copy.strings(language)["fact_next"],
+        copy.text("next_answers", language),
+        tuple(lines),
+        about=copy.text(key, language, **who) if key else "",
+    )
 
 
-def _dates(
-    case: TimetableRequest,
-    stand: Stand,
-    language: str,
-    *,
-    this_term: bool,
-    last_day: date | None,
-    can: Offered,
-) -> list[SafeString]:
-    said: list[SafeString] = []
-
-    def say(key: str, **params: object) -> None:
-        said.append(copy.text(key, language, **params))
-
-    waits = stand.state in WITH_STAFF
-    if waits and this_term:
-        came = timezone.localdate(stand.came)
-        if stand.late:
-            say("by_late_since", day=copy.day_html(wait.late_from(came), language))
-            if can.write:
-                say("by_write")
-        else:
-            say(
-                "by_late_department" if stand.department_would_help else "by_late",
-                day=copy.day_html(wait.late_from(came), language),
-                **_department(stand, language),
-            )
-    if can.report:
-        say("by_report", day=_day(requests.reopen_until(case), language))
-    # That no day is on file helps only somebody who waits.
-    if this_term and (waits or last_day is not None):
-        said.append(copy.last_day_text(last_day, language))
-    if stand.state == State.ASKED and not said:
-        say("by_you")
-    return said
+def _late(stand: Stand, language: str) -> Fact:
+    """From which day it is late, or since which."""
+    day = copy.day_html(wait.late_from(timezone.localdate(stand.came)), language)
+    if stand.late:
+        key, about = "late_since", "by_late_since"
+    else:
+        key = "late_from"
+        about = "by_late_department" if stand.department_would_help else "by_late"
+    return Fact(
+        key,
+        copy.strings(language)[f"fact_{key}"],
+        day,
+        about=copy.text(about, language, day=day, **_department(stand, language)),
+    )
 
 
 def facts(
@@ -204,24 +166,15 @@ def facts(
     language: str,
     *,
     this_term: bool,
-    last_day: date | None,
-    can: Offered,
 ) -> list[Fact]:
-    """The three facts at the top of a request's page. None of one that is over."""
-    if stand.state == State.OVER:
+    """The facts at the top of a request's page while staff have it."""
+    if stand.state not in WITH_STAFF:
         return []
-    who_has_it = place(stand, language) or copy.text("has_nobody", language)
-    dates = _dates(case, stand, language, this_term=this_term, last_day=last_day, can=can)
-    found = [
-        ("who", who_has_it, since(stand, language)),
-        ("next", "", _next(case, changes, stand, language, this_term=this_term, can=can)),
-        ("dates", "", dates),
-    ]
     return [
-        Fact(key, copy.strings(language)[f"fact_{key}"], main, tuple(lines))
-        for key, main, lines in found
-        if main or lines
+        _who(stand, language, this_term=this_term),
+        _next(case, changes, stand, language),
+        *([_late(stand, language)] if this_term else []),
     ]
 
 
-__all__ = ["Fact", "Offered", "facts", "place", "since"]
+__all__ = ["Fact", "facts", "place", "since"]

@@ -19,7 +19,7 @@ from django.utils.safestring import SafeString
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
-from core.services import real_sections, registration_day
+from core.services import days_said, real_sections, registration_day
 from core.services import timetable_request_copy as copy
 from core.services.audit import log_audit_event
 from core.sidebar_context import get_sidebar_context
@@ -66,8 +66,8 @@ def _refused(code: str, language: str, term: real_sections.Term) -> SafeString:
     return copy.render_pair(
         REFUSAL[code],
         language,
-        first=copy.date_html(first.isoformat()),
-        last=copy.date_html(last.isoformat()),
+        first=days_said.day(first, language),
+        last=days_said.day(last, language),
         term=copy.bdi(term),
     )
 

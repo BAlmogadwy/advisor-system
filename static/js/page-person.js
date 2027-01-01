@@ -1,38 +1,40 @@
-/* One person's roles: a switch for each role, the places it works in, an end date, and
-   beside them what all of it allows. The server says what that is and what a save would
-   change (`preview`); this page only asks and shows. Whose advisor somebody is comes from
-   the university's portal: the page shows it, and no switch or button takes it away. */
+/* One account: a tick for each role it has, the places a role works in, its last day, and what all
+   of it allows; and the account itself (first password, off and on, delete). The server says what
+   the roles allow and what a save would change (`preview`); this script asks and shows.
+   It serves every `[data-person]`: the account on its own page (person.html), and the part of that
+   page which list-page.js puts beside the list (partials/person_beside.html). The two windows
+   belong to the page (partials/person_dialogs.html) and are for one account at a time.
+   Whose advisor somebody is comes from the university's portal: it is said, and no tick or button
+   takes it away. */
 (() => {
   'use strict';
   const { send, say } = window.PeopleForms;
   const q = id => document.getElementById(id);
   const IS_AR = document.documentElement.lang === 'ar';
-  const DATA = JSON.parse(q('ppData').textContent);
 
   const T = {
-    where: IS_AR ? 'النطاق' : 'Where',
-    side: IS_AR ? 'الفئة' : 'Side',
+    where: IS_AR ? 'مكان العمل' : 'where',
+    side: IS_AR ? 'الفئة' : 'men or women',
     choose: IS_AR ? 'اختر…' : 'Choose…',
     college: IS_AR ? 'الكلية كاملة' : 'Whole college',
     departments: IS_AR ? 'الأقسام' : 'Departments',
     programmes: IS_AR ? 'البرامج' : 'Programmes',
     sides: { B: IS_AR ? 'الطلاب والطالبات' : 'Men and women', M: IS_AR ? 'الطلاب' : 'Men', F: IS_AR ? 'الطالبات' : 'Women' },
-    add: IS_AR ? 'إضافة نطاق' : 'Add another place',
-    remove: IS_AR ? 'إزالة هذا النطاق' : 'Remove this place',
-    until: IS_AR ? 'آخر يوم (اختياري)' : 'Last day (optional)',
-    ended: IS_AR ? 'انتهى هذا الدور. غيّر التاريخ ليعود، أو أوقفه.' : 'This role has ended. Change the date to give it again, or switch it off.',
+    add: IS_AR ? 'مكان آخر' : 'Another place',
+    remove: IS_AR ? 'إزالة هذا المكان' : 'Remove this place',
+    until: IS_AR ? 'آخر يوم' : 'Last day',
+    ended: IS_AR ? 'انتهى هذا الدور. غيّر آخر يوم ليعود.' : 'This role has ended. Change its last day to give it again.',
     advisor: IS_AR ? 'المرشد' : 'Advisor',
     allHaveOne: IS_AR ? 'لكل مرشد حساب.' : 'Every advisor has an account.',
     stays: IS_AR ? 'لماذا يبقى هذا الدور' : 'Why this role stays',
     staysWhy: IS_AR ? 'تحدد بوابة الجامعة طلاب كل مرشد، فيبقى هذا الدور مهما أضفت من أدوار أخرى.' : 'The university portal says which students an advisor has, so this role stays whatever else you give.',
-    everything: IS_AR ? 'يشمل الكلية كاملة. تُطلب كلمة مرورك عند الحفظ.' : 'Covers the whole college. Your own password is asked when you save.',
-    incomplete: IS_AR ? 'اختر نطاق عمل هذا الدور.' : 'Choose where this role works.',
-    saved: IS_AR ? 'حسب الأدوار المحفوظة.' : 'With the saved roles.',
-    unsaved: IS_AR ? 'حسب التغييرات التي لم تُحفظ بعد.' : 'With the changes you have not saved yet.',
-    changes: IS_AR ? 'لديك تغييرات غير محفوظة.' : 'You have unsaved changes.',
+    everything: IS_AR ? 'الكلية كاملة. تُطلب كلمة مرورك عند الحفظ.' : 'The whole college. Saving asks for your own password.',
+    incomplete: IS_AR ? 'اختر مكان عمل هذا الدور.' : 'Choose where this role works.',
+    unsaved: IS_AR ? 'بعد حفظ التغييرات' : 'Once the changes are saved',
+    changes: IS_AR ? 'لم يُحفظ بعد' : 'Not saved yet',
     edit: IS_AR ? 'يعدّل' : 'Changes',
     view: IS_AR ? 'يطّلع' : 'Views',
-    none: IS_AR ? 'لا شيء' : 'No access',
+    comma: IS_AR ? '، ' : ', ',
     given: IS_AR ? 'دور جديد' : 'New role',
     changed: IS_AR ? 'تغيّر' : 'Changed',
     endedNow: IS_AR ? 'ينتهي الآن' : 'Ends now',
@@ -42,19 +44,19 @@
     accountOf: IS_AR ? 'حساب المرشد' : 'Account of the advisor',
     account: {
       password: {
-        title: IS_AR ? 'كلمة مرور جديدة' : 'New password',
+        title: IS_AR ? 'كلمة مرور أولى جديدة' : 'New first password',
         text: IS_AR ? 'يخرج هذا الشخص من كل أجهزته.' : 'This person is signed out everywhere.',
         go: IS_AR ? 'تعيين' : 'Set it',
       },
       off: {
-        title: IS_AR ? 'إيقاف الحساب؟' : 'Switch the account off?',
-        text: IS_AR ? 'يخرج فورًا ولا يستطيع الدخول حتى تعيد تشغيله.' : 'They are signed out at once and cannot sign in until you switch it on again.',
-        go: IS_AR ? 'إيقاف' : 'Switch off',
+        title: IS_AR ? 'إيقاف الحساب؟' : 'Turn the account off?',
+        text: IS_AR ? 'يخرج فورًا ولا يستطيع الدخول حتى تعيد تشغيله. تبقى أدواره وسجله.' : 'They are signed out at once and cannot sign in until you turn it on again. The roles and their history stay.',
+        go: IS_AR ? 'إيقاف' : 'Turn off',
       },
       on: {
-        title: IS_AR ? 'تشغيل الحساب؟' : 'Switch the account on?',
+        title: IS_AR ? 'تشغيل الحساب؟' : 'Turn the account on?',
         text: IS_AR ? 'يستطيع الدخول من جديد بأدواره كما هي.' : 'They can sign in again, with their roles as they are.',
-        go: IS_AR ? 'تشغيل' : 'Switch on',
+        go: IS_AR ? 'تشغيل' : 'Turn on',
       },
       delete: {
         title: IS_AR ? 'حذف الحساب نهائيًا؟' : 'Delete the account for good?',
@@ -65,29 +67,40 @@
     passwordSet: IS_AR ? 'عُيّنت كلمة المرور الجديدة' : 'The new password is set',
   };
 
-  /* ── Account: password, on, off, delete ── */
   const accountDialog = q('ppAccountDialog');
-  let doing = '';
+  if (!accountDialog) return; // a list of nobody, or of people who have no account
+  const reviewDialog = q('ppReviewDialog');
+  const panel = q('ppSide'); // there, an account opens beside the list
 
-  document.querySelectorAll('[data-pp-do]').forEach(button => {
-    button.addEventListener('click', () => {
-      doing = button.dataset.ppDo;
-      const words = T.account[doing];
-      q('ppAccountForm').reset();
-      say(q('ppAccountError'), '');
-      q('ppAccountDialogTitle').textContent = words.title;
-      q('ppAccountDialogText').textContent = words.text;
-      const go = q('ppAccountGo');
-      go.textContent = words.go;
-      go.disabled = false;
-      go.classList.toggle('btn-danger', doing === 'delete');
-      go.classList.toggle('btn-primary', doing !== 'delete');
-      accountDialog.querySelectorAll('[data-pp-part]').forEach(part => {
-        part.hidden = part.dataset.ppPart === 'own' ? !DATA.superuser : part.dataset.ppPart !== doing;
-      });
-      window.UXControls.dialog.open(accountDialog, { returnFocus: () => button });
-    });
+  const unsaved = []; // of every account that was opened: whether it has changes
+  let leaving = false;
+  window.addEventListener('beforeunload', event => {
+    if (!leaving && unsaved.some(dirty => dirty())) event.preventDefault();
   });
+
+  // ── The account itself ──
+  let asked = null; // { data, doing }
+
+  function ask(data, button) {
+    const doing = button.dataset.ppDo;
+    const words = T.account[doing];
+    asked = { data, doing };
+    q('ppAccountForm').reset();
+    say(q('ppAccountError'), '');
+    q('ppAccountDialogTitle').textContent = words.title;
+    q('ppAccountDialogText').textContent = words.text;
+    q('ppAccountWho').textContent = data.name;
+    q('ppTypedName').textContent = data.username;
+    const go = q('ppAccountGo');
+    go.textContent = words.go;
+    go.disabled = false;
+    go.classList.toggle('btn-danger', doing === 'delete');
+    go.classList.toggle('btn-primary', doing !== 'delete');
+    for (const part of accountDialog.querySelectorAll('[data-pp-part]')) {
+      part.hidden = part.dataset.ppPart === 'own' ? !data.superuser : part.dataset.ppPart !== doing;
+    }
+    window.UXControls.dialog.open(accountDialog, { returnFocus: () => button });
+  }
 
   q('ppAccountForm').addEventListener('submit', async event => {
     event.preventDefault();
@@ -95,11 +108,12 @@
     if (go.disabled) return;
     go.disabled = true;
     say(q('ppAccountError'), '');
+    const { data: { urls }, doing } = asked;
     const body = { password: q('ppOwnPassword').value };
-    if (doing === 'password') body.first_password = q('ppFirstPassword').value;
+    if (doing === 'password') body.first_password = q('ppNextPassword').value;
     if (doing === 'delete') body.username = q('ppTyped').value;
     if (doing === 'on' || doing === 'off') body.active = doing === 'on';
-    const url = doing === 'password' ? DATA.urls.set_password : doing === 'delete' ? DATA.urls.delete : DATA.urls.set_active;
+    const url = doing === 'password' ? urls.set_password : doing === 'delete' ? urls.delete : urls.set_active;
     const answer = await send(url, body);
     go.disabled = false;
     if (!answer.ok) {
@@ -116,296 +130,46 @@
     else window.location.reload();
   });
 
-  /* ── Roles ── */
-  let leaving = false;
-  const host = q('ppRoles');
-  if (!host) return; // a student's account has none
-
-  const ROLES = new Map(DATA.roles.map(role => [role.role, role]));
-  const place = area => (area.kind === 'college' ? 'college' : area.kind ? `${area.kind}:${area.code}` : '');
-  const areaOf = (value, side) => {
-    const at = value.indexOf(':');
-    if (at < 0) return { kind: value, code: '', side };
-    return { kind: value.slice(0, at), code: value.slice(at + 1), side };
-  };
-
-  /* An advisor's account keeps the role Advisor, without a last day. One from before that rule
-     may hold it only for a time, or not at all: then its switch works like any other, and the
-     next save gives the role back. */
-  const SETTLED = Boolean(DATA.advisor) && DATA.held.some(held => held.role === 'advisor' && !held.ends_on);
-
-  /* What the page shows: one entry for every role, held or not; and the advisor chosen for an
-     account that is nobody's yet. */
-  let state;
-  let chosen;
-  function load() {
-    state = new Map(DATA.roles.map(({ role }) => [role, { on: false, areas: [], ends_on: '', note: '' }]));
-    DATA.held.forEach(held => state.set(held.role, {
-      on: true, areas: held.areas.map(area => ({ ...area })), ends_on: held.ends_on, note: held.note,
-    }));
-    chosen = '';
-  }
-
-  const missing = role => {
-    const now = state.get(role);
-    return now.on && ROLES.get(role).asks === 'areas' && !now.areas.some(area => area.kind);
-  };
-  /* The roles as the server reads them; one without a place yet is left out. */
-  const specs = () => [...state].filter(([role, now]) => now.on && !missing(role)).map(([role, now]) => ({
-    role, ends_on: now.ends_on, note: now.note, areas: now.areas.filter(area => area.kind),
-  }));
-  const payload = () => ({ roles: specs(), advisor_id: chosen });
-  const plain = roles => JSON.stringify(roles.map(one => ({
-    ...one, areas: one.areas.map(area => `${place(area)}/${area.side}`).sort(),
-  })).sort((a, b) => (a.role < b.role ? -1 : 1)));
-  load();
-  const savedRoles = plain(specs());
-  const dirty = () => plain(specs()) !== savedRoles || [...state.keys()].some(missing) || Boolean(chosen);
-
-  const REMOVE = safeHtml`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`;
-  const INFO = safeHtml`<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 8h.01"/></svg>`;
-
-  const option = (value, name) => safeHtml`<option value="${value}">${name}</option>`;
-  const placeOptions = area => safeHtml`${place(area) ? '' : option('', T.choose)}${option('college', T.college)}
-      <optgroup label="${T.departments}">${DATA.departments.map(one => option(`department:${one.code}`, one.name))}</optgroup>
-      <optgroup label="${T.programmes}">${DATA.programmes.map(one => option(`programme:${one.code}`, one.name))}</optgroup>`;
-
-  function areaRow(role, area, index) {
-    const id = `pp-${role}-${index}`;
-    return safeHtml`<div class="pp-area" data-index="${index}">
-      <div class="ux-field pp-area-place">
-        <label class="ux-field-label" for="${id}-place">${T.where}</label>
-        <select id="${id}-place" class="form-select" data-part="place">${placeOptions(area)}</select>
-      </div>
-      <div class="ux-field">
-        <label class="ux-field-label" for="${id}-side">${T.side}</label>
-        <select id="${id}-side" class="form-select" data-part="side">${['B', 'M', 'F'].map(side => option(side, T.sides[side]))}</select>
-      </div>
-      <button type="button" class="btn btn-neutral btn-icon" data-part="remove" aria-label="${T.remove}" title="${T.remove}">${REMOVE}</button>
-    </div>`;
-  }
-
-  const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh' }).format(new Date());
-
-  /* Whose account it is: said, or for one of nobody's asked. */
-  function advisorField() {
-    if (DATA.advisor) {
-      return safeHtml`<div class="pp-advises">
-        <span class="pp-chip"><strong>${DATA.advisor.name}</strong>${DATA.advisor.places.map(words => safeHtml`<span>${words}</span>`)}</span>
-        <button type="button" class="ux-info" aria-label="${T.stays}" aria-describedby="ppStaysWhy">${INFO}</button>
-        <span id="ppStaysWhy" hidden>${T.staysWhy}</span>
-      </div>`;
-    }
-    if (!DATA.advisors.length) return safeHtml`<p class="ux-field-hint">${T.allHaveOne}</p>`;
-    return safeHtml`<div class="ux-field pp-link">
-        <label class="ux-field-label" for="ppAdvisor">${T.advisor}</label>
-        <select id="ppAdvisor" class="form-select" data-part="advisor">${option('', T.choose)}${DATA.advisors.map(one => option(one.id, one.department ? `${one.name} (${one.department})` : one.name))}</select>
-      </div>`;
-  }
-
-  function roleBody(role) {
-    const now = state.get(role);
-    const { asks } = ROLES.get(role);
-    // An advisor's account gets that role without a last day.
-    const lasting = asks === 'advisor' && Boolean(DATA.advisor || chosen) && !now.ends_on;
-    const ended = now.ends_on && now.ends_on < today();
-    return safeHtml`${asks === 'areas' ? safeHtml`<div class="pp-areas">${now.areas.map((area, index) => areaRow(role, area, index))}</div>
-      <button type="button" class="btn btn-sm btn-neutral" data-part="add">${T.add}</button>` : ''}
-      ${asks === 'advisor' ? advisorField() : ''}
-      ${asks ? '' : safeHtml`<p class="ux-field-hint">${T.everything}</p>`}
-      ${lasting ? '' : safeHtml`<div class="ux-field pp-until">
-        <label class="ux-field-label" for="pp-${role}-until">${T.until}</label>
-        <input id="pp-${role}-until" class="form-control" type="date" dir="ltr" data-part="until" value="${now.ends_on}">
-      </div>
-      ${ended ? safeHtml`<p class="ux-field-hint pp-ended">${T.ended}</p>` : ''}`}
-      <p class="ux-field-error" data-part="error" role="alert" hidden></p>`;
-  }
-
-  const card = role => host.querySelector(`[data-role="${CSS.escape(role)}"]`);
-
-  /* What each row holds; a place taken by one row is closed in the others. */
-  function fillAreas(role, body) {
-    const { areas } = state.get(role);
-    const taken = new Set(areas.map(place).filter(Boolean));
-    body.querySelectorAll('[data-index]').forEach(row => {
-      const area = areas[Number(row.dataset.index)];
-      const select = row.querySelector('[data-part="place"]');
-      select.value = place(area);
-      [...select.options].forEach(one => { one.disabled = !one.selected && taken.has(one.value); });
-      row.querySelector('[data-part="side"]').value = area.side;
-      row.querySelector('[data-part="remove"]').hidden = areas.length < 2;
-    });
-  }
-
-  /* Draws one role's fields again; focus goes to `focus`, a selector inside them. */
-  function drawBody(role, focus) {
-    const body = card(role).querySelector('.pp-role-body');
-    body.hidden = !state.get(role).on;
-    body.innerHTML = String(state.get(role).on ? roleBody(role) : safeHtml``);
-    fillAreas(role, body);
-    const whose = body.querySelector('[data-part="advisor"]');
-    if (whose) whose.value = chosen;
-    const target = focus && body.querySelector(focus);
-    if (target) target.focus();
-  }
-
-  function draw() {
-    host.innerHTML = String(safeHtml`${DATA.roles.map(({ role, name, about }) => safeHtml`<section class="pp-role" data-role="${role}" aria-labelledby="pp-${role}-name">
-      <label class="pp-role-head">
-        <input type="checkbox" role="switch" class="pp-switch" data-part="on" aria-describedby="pp-${role}-about">
-        <span><strong id="pp-${role}-name">${name}</strong><span class="pp-role-about" id="pp-${role}-about">${about}</span></span>
-      </label>
-      <div class="pp-role-body" hidden></div>
-    </section>`)}`);
-    DATA.roles.forEach(({ role, asks }) => {
-      const mark = card(role).querySelector('.pp-switch');
-      mark.checked = state.get(role).on;
-      mark.disabled = asks === 'advisor' && SETTLED;
-      drawBody(role);
-    });
-  }
-
-  /* ── What the roles allow ── */
-  function drawCan(things) {
-    q('ppCan').innerHTML = String(safeHtml`${things.map(thing => safeHtml`<div class="pp-can-row${thing.edit || thing.view ? '' : ' is-none'}">
-      <dt>${thing.name}</dt>
-      <dd>${thing.edit ? safeHtml`<span class="pp-level is-edit"><b>${T.edit}</b> ${thing.edit}</span>` : ''}
-        ${thing.view ? safeHtml`<span class="pp-level is-view"><b>${T.view}</b> ${thing.view}</span>` : ''}
-        ${thing.edit || thing.view ? '' : safeHtml`<span class="pp-level">${T.none}</span>`}</dd>
-    </div>`)}`);
-  }
-
-  function showErrors(answer) {
-    DATA.roles.forEach(({ role }) => {
-      const line = card(role).querySelector('[data-part="error"]');
-      if (line) say(line, answer && !answer.ok && answer.role === role ? answer.error : '');
-    });
-    if (answer && !answer.ok && !answer.role) notify.error(answer.error);
-  }
-
-  let asked = 0;
-  let waiting = 0;
-  async function preview() {
-    const mine = ++asked;
-    const answer = await send(DATA.urls.preview, payload());
-    if (mine !== asked) return null; // a later change asked again
-    showErrors(answer);
-    if (answer.ok) {
-      drawCan(answer.can);
-      q('ppCanLead').textContent = dirty() ? T.unsaved : T.saved;
-    }
-    return answer;
-  }
-
-  function changed() {
-    const is = dirty();
-    q('ppBar').hidden = !is;
-    q('ppBarText').textContent = is ? T.changes : '';
-    q('ppSaved').hidden = true;
-    clearTimeout(waiting);
-    waiting = setTimeout(preview, 250);
-  }
-
-  host.addEventListener('change', event => {
-    const section = event.target.closest('[data-role]');
-    const part = event.target.dataset.part;
-    if (!section || !part) return;
-    const { role } = section.dataset;
-    const now = state.get(role);
-    const row = event.target.closest('[data-index]');
-    if (part === 'on') {
-      now.on = event.target.checked;
-      if (ROLES.get(role).asks === 'advisor') chosen = '';
-      if (now.on && ROLES.get(role).asks === 'areas' && !now.areas.length) now.areas.push({ kind: '', code: '', side: 'B' });
-      drawBody(role);
-    } else if (part === 'until') {
-      now.ends_on = event.target.value;
-    } else if (part === 'advisor') {
-      chosen = event.target.value;
-      if (chosen) now.ends_on = ''; // its field goes as well
-      drawBody(role, '[data-part="advisor"]');
-    } else if (row) {
-      const index = Number(row.dataset.index);
-      const area = now.areas[index];
-      now.areas[index] = part === 'place' ? areaOf(event.target.value, area.side) : { ...area, side: event.target.value };
-      drawBody(role, `[data-index="${index}"] [data-part="${part}"]`);
-    }
-    changed();
-  });
-
-  host.addEventListener('click', event => {
-    const button = event.target.closest('button[data-part]');
-    if (!button) return;
-    const { role } = button.closest('[data-role]').dataset;
-    const now = state.get(role);
-    const part = button.dataset.part;
-    if (part === 'add') {
-      now.areas.push({ kind: '', code: '', side: 'B' });
-      drawBody(role, `[data-index="${now.areas.length - 1}"] [data-part="place"]`);
-    } else if (part === 'remove') {
-      const index = Number(button.closest('[data-index]').dataset.index);
-      now.areas.splice(index, 1);
-      drawBody(role, `[data-index="${Math.min(index, now.areas.length - 1)}"] [data-part="place"]`);
-    } else {
-      return;
-    }
-    changed();
-  });
-
-  q('ppUndo').addEventListener('click', () => {
-    load();
-    draw();
-    changed();
-    host.querySelector('[data-part="on"]:enabled').focus();
-  });
-
-  /* ── Review, then save ── */
-  const reviewDialog = q('ppReviewDialog');
+  // ── The review, and the save ──
+  let reviewed = null; // { data, wanted }
 
   function drawReview(answer) {
     const line = one => {
+      const [tone, kind] = { given: ['ok', T.given], ended: ['critical', T.endedNow], changed: ['info', T.changed] }[one.kind];
       // A role that works everywhere has only its last day to tell.
-      const words = { given: T.given, ended: T.endedNow, changed: T.changed }[one.kind];
-      return safeHtml`<li class="pp-change is-${one.kind}"><span class="pp-change-kind">${words}</span> <strong>${one.role}</strong>
-        ${one.kind === 'changed' ? safeHtml`<span class="pp-change-was"><b>${T.from}</b> ${one.before || T.noEnd}</span>` : ''}
-        ${one.kind === 'changed' ? safeHtml`<span><b>${T.to}</b> ${one.after || T.noEnd}</span>` : one.after ? safeHtml`<span>${one.after}</span>` : ''}
-        ${one.kind === 'ended' && one.before ? safeHtml`<span>${one.before}</span>` : ''}</li>`;
+      return safeHtml`<li><b>${one.role}</b> <span class="pill-status" data-tone="${tone}">${kind}</span>
+        ${one.kind === 'changed' ? safeHtml`<p>${T.from} ${one.before || T.noEnd}</p><p>${T.to} ${one.after || T.noEnd}</p>` : ''}
+        ${one.kind === 'given' && one.after ? safeHtml`<p>${one.after}</p>` : ''}
+        ${one.kind === 'ended' && one.before ? safeHtml`<p>${one.before}</p>` : ''}</li>`;
     };
-    const whose = answer.advisor
-      ? safeHtml`<li class="pp-change is-given"><span class="pp-change-kind">${T.accountOf}</span> <strong><bdi>${answer.advisor}</bdi></strong></li>`
-      : '';
+    const whose = answer.advisor ? safeHtml`<li><b><bdi>${answer.advisor}</bdi></b> <span class="pill-status" data-tone="ok">${T.accountOf}</span></li>` : '';
     q('ppChanges').innerHTML = String(safeHtml`${answer.changes.map(line)}${whose}`);
-    q('ppWarnings').innerHTML = String(safeHtml`${answer.warnings.map(text => safeHtml`<li>${text}</li>`)}`);
+    q('ppWarnings').innerHTML = String(safeHtml`${answer.warnings.map(text => safeHtml`<li>${uiIcon('warning', 16)}<span>${text}</span></li>`)}`);
     q('ppWarnings').hidden = !answer.warnings.length;
     q('ppReviewPasswordField').hidden = !answer.needs_password;
     q('ppReviewPassword').value = '';
     say(q('ppReviewError'), '');
   }
 
-  q('ppReview').addEventListener('click', async () => {
-    const lacking = DATA.roles.map(one => one.role).find(missing);
-    if (lacking) {
-      say(card(lacking).querySelector('[data-part="error"]'), T.incomplete);
-      card(lacking).querySelector('[data-part="place"]').focus();
-      return;
-    }
-    clearTimeout(waiting);
-    const button = q('ppReview');
-    button.disabled = true;
-    const answer = await preview();
-    button.disabled = false;
-    if (!answer || !answer.ok) return;
-    if (!answer.changes.length && !answer.advisor) {
-      // Changed and changed back.
-      changed();
-      return;
-    }
+  function review(data, wanted, answer, button) {
+    reviewed = { data, wanted };
+    q('ppReviewWho').textContent = data.name;
     drawReview(answer);
     window.UXControls.dialog.open(reviewDialog, {
       initialFocus: () => (answer.needs_password ? q('ppReviewPassword') : q('ppSave')),
       returnFocus: () => button,
     });
-  });
+  }
+
+  /* The same account again, on its page or open beside the list. Who has just ended their own
+     superuser role may open neither: the server says where they go. */
+  function again(url) {
+    leaving = true;
+    const still = url.includes('user-management');
+    const next = new URL(still && panel ? window.location.href : url, window.location.href);
+    if (still) next.searchParams.set('saved', '1');
+    window.location.assign(next.href);
+  }
 
   q('ppReviewForm').addEventListener('submit', async event => {
     event.preventDefault();
@@ -413,10 +177,10 @@
     if (button.disabled) return;
     button.disabled = true;
     say(q('ppReviewError'), '');
-    const answer = await send(DATA.urls.save, { ...payload(), version: DATA.version, password: q('ppReviewPassword').value });
+    const { data, wanted } = reviewed;
+    const answer = await send(data.urls.save, { ...wanted, version: data.version, password: q('ppReviewPassword').value });
     if (answer.ok) {
-      leaving = true;
-      window.location.assign(answer.url.includes('user-management') ? `${answer.url}?saved=1` : answer.url);
+      again(answer.url);
       return;
     }
     button.disabled = false;
@@ -424,12 +188,294 @@
     say(q('ppReviewError'), answer.error);
   });
 
-  window.addEventListener('beforeunload', event => {
-    if (!leaving && dirty()) event.preventDefault();
-  });
+  // ── One account ──
+  function edit(root) {
+    const at = id => root.querySelector(`#${id}`);
+    const DATA = JSON.parse(at('ppData').textContent);
+    for (const button of root.querySelectorAll('[data-pp-do]')) button.addEventListener('click', () => ask(DATA, button));
 
-  draw();
-  if (new URLSearchParams(window.location.search).has('saved')) {
+    // Who opens what one account can do sees it of the next one too.
+    const allows = at('ppAllows');
+    if (allows) {
+      allows.open = window.UXControls.disclosure.isOpen('person-can', false);
+      allows.addEventListener('toggle', () => window.UXControls.disclosure.remember('person-can', allows.open));
+    }
+
+    const host = at('ppRoles');
+    if (!host) return; // a student's account has none
+
+    const ROLES = new Map(DATA.roles.map(role => [role.role, role]));
+    const holds = role => DATA.held.some(held => held.role === role);
+    // What somebody has stands first.
+    const LISTED = [...DATA.roles].sort((a, b) => Number(holds(b.role)) - Number(holds(a.role)));
+    const place = area => (area.kind === 'college' ? 'college' : area.kind ? `${area.kind}:${area.code}` : '');
+    const areaOf = (value, side) => {
+      const colon = value.indexOf(':');
+      if (colon < 0) return { kind: value, code: '', side };
+      return { kind: value.slice(0, colon), code: value.slice(colon + 1), side };
+    };
+
+    /* An advisor's account keeps the role Advisor, without a last day. One from before that rule
+       may hold it only for a time, or not at all: then its tick works like any other, and the
+       next save gives the role back. */
+    const SETTLED = Boolean(DATA.advisor) && DATA.held.some(held => held.role === 'advisor' && !held.ends_on);
+
+    /* What is shown: one entry for every role, held or not (`limited`: its last day was asked
+       for); and the advisor chosen for an account that is nobody's yet. */
+    let state;
+    let chosen;
+    function load() {
+      state = new Map(DATA.roles.map(({ role }) => [role, { on: false, areas: [], ends_on: '', note: '', limited: false }]));
+      DATA.held.forEach(held => state.set(held.role, {
+        on: true, areas: held.areas.map(area => ({ ...area })), ends_on: held.ends_on, note: held.note, limited: Boolean(held.ends_on),
+      }));
+      chosen = '';
+    }
+
+    const missing = role => {
+      const now = state.get(role);
+      return now.on && ROLES.get(role).asks === 'areas' && !now.areas.some(area => area.kind);
+    };
+    /* The roles as the server reads them; one without a place yet is left out. */
+    const specs = () => [...state].filter(([role, now]) => now.on && !missing(role)).map(([role, now]) => ({
+      role, ends_on: now.ends_on, note: now.note, areas: now.areas.filter(area => area.kind),
+    }));
+    const payload = () => ({ roles: specs(), advisor_id: chosen });
+    const plain = roles => JSON.stringify(roles.map(one => ({
+      ...one, areas: one.areas.map(area => `${place(area)}/${area.side}`).sort(),
+    })).sort((a, b) => (a.role < b.role ? -1 : 1)));
+    load();
+    const savedRoles = plain(specs());
+    const dirty = () => plain(specs()) !== savedRoles || [...state.keys()].some(missing) || Boolean(chosen);
+    unsaved.push(dirty);
+
+    const option = (value, name) => safeHtml`<option value="${value}">${name}</option>`;
+    const placeOptions = area => safeHtml`${place(area) ? '' : option('', T.choose)}${option('college', T.college)}
+        <optgroup label="${T.departments}">${DATA.departments.map(one => option(`department:${one.code}`, one.name))}</optgroup>
+        <optgroup label="${T.programmes}">${DATA.programmes.map(one => option(`programme:${one.code}`, one.name))}</optgroup>`;
+    const labelled = (role, name) => `${ROLES.get(role).name}: ${name}`;
+    const sign = (part, icon, name, label) => safeHtml`<button type="button" class="btn-circle" data-part="${part}" aria-label="${label}" title="${name}">${uiIcon(icon, 16)}</button>`;
+
+    const areaRow = (role, area, index) => safeHtml`<div class="pp-place" data-index="${index}">
+        <select class="form-select form-select-sm" data-part="place" aria-label="${labelled(role, T.where)}">${placeOptions(area)}</select>
+        <div><select class="form-select form-select-sm" data-part="side" aria-label="${labelled(role, T.side)}">${['B', 'M', 'F'].map(side => option(side, T.sides[side]))}</select>${sign('remove', 'close', T.remove, labelled(role, T.remove))}</div>
+      </div>`;
+
+    const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh' }).format(new Date());
+
+    /* For an account of nobody: whose it is. */
+    function advisorField() {
+      if (!DATA.advisors.length) return safeHtml`<p class="quiet">${T.allHaveOne}</p>`;
+      return safeHtml`<select id="ppAdvisor" class="form-select form-select-sm" data-part="advisor" aria-label="${T.advisor}">${option('', T.choose)}${DATA.advisors.map(one => option(one.id, one.department ? `${one.name} (${one.department})` : one.name))}</select>`;
+    }
+
+    /* Who advises, advises without a last day. */
+    const lasting = role => ROLES.get(role).asks === 'advisor' && Boolean(DATA.advisor || chosen) && !state.get(role).ends_on;
+    const limited = role => !lasting(role) && (state.get(role).limited || Boolean(state.get(role).ends_on));
+
+    const roleSigns = role => safeHtml`${ROLES.get(role).asks === 'areas' ? sign('add', 'plus', T.add, labelled(role, T.add)) : ''}${lasting(role) || limited(role) ? '' : sign('limit', 'calendar', T.until, labelled(role, T.until))}`;
+
+    function roleFields(role) {
+      const now = state.get(role);
+      const { asks } = ROLES.get(role);
+      return safeHtml`${asks === 'areas' ? now.areas.map((area, index) => areaRow(role, area, index)) : ''}
+        ${asks === 'advisor' && !DATA.advisor ? advisorField() : ''}
+        ${asks ? '' : safeHtml`<p class="quiet">${T.everything}</p>`}
+        ${limited(role) ? safeHtml`<label class="pp-last-day"><span>${T.until}</span> <input class="form-control form-control-sm" type="date" dir="ltr" data-part="until" value="${now.ends_on}"></label>` : ''}
+        ${now.ends_on && now.ends_on < today() ? safeHtml`<p class="pp-ended">${T.ended}</p>` : ''}
+        <p class="ux-field-error" data-part="error" role="alert" hidden></p>`;
+    }
+
+    const card = role => host.querySelector(`[data-role="${CSS.escape(role)}"]`);
+
+    /* What each place holds; one that is taken is closed in the others. */
+    function fillAreas(role, body) {
+      const { areas } = state.get(role);
+      const taken = new Set(areas.map(place).filter(Boolean));
+      body.querySelectorAll('[data-index]').forEach(row => {
+        const area = areas[Number(row.dataset.index)];
+        const select = row.querySelector('[data-part="place"]');
+        select.value = place(area);
+        [...select.options].forEach(one => { one.disabled = !one.selected && taken.has(one.value); });
+        row.querySelector('[data-part="side"]').value = area.side;
+        row.querySelector('[data-part="remove"]').hidden = areas.length < 2;
+      });
+    }
+
+    /* Draws what belongs to one role again; the focus goes to `focus`, a selector inside it. */
+    function drawRole(role, focus) {
+      const { on } = state.get(role);
+      const body = card(role).querySelector('.pp-role-body');
+      card(role).querySelector('.pp-signs').innerHTML = String(safeHtml`${on ? roleSigns(role) : ''}`);
+      card(role).querySelector('.ux-info')?.toggleAttribute('hidden', !on);
+      body.innerHTML = String(safeHtml`${on ? roleFields(role) : ''}`);
+      // Of who advises there is nothing to ask.
+      body.hidden = !on || !body.querySelector(':scope > :not([hidden])');
+      fillAreas(role, body);
+      const whose = body.querySelector('[data-part="advisor"]');
+      if (whose) whose.value = chosen;
+      if (focus) body.querySelector(focus)?.focus();
+    }
+
+    /* As it is saved, nothing is begun: list-page.js may then put a fresh part in its place. */
+    function settle() {
+      if (dirty()) return;
+      host.querySelectorAll('input').forEach(one => { one.defaultChecked = one.checked; one.defaultValue = one.value; });
+      host.querySelectorAll('option').forEach(one => { one.defaultSelected = one.selected; });
+    }
+
+    function draw() {
+      const why = safeHtml`<button type="button" class="ux-info" aria-label="${T.stays}" aria-describedby="ppStaysWhy">${uiIcon('info', 16)}</button><span id="ppStaysWhy" hidden>${T.staysWhy}</span>`;
+      host.innerHTML = String(safeHtml`${LISTED.map(({ role, name, about, asks }) => safeHtml`<li class="pp-role" data-role="${role}">
+        <div class="pp-role-head"><label class="tick pp-tick"><input type="checkbox" data-part="on" aria-describedby="pp-${role}-about"><span>${name}</span></label><span id="pp-${role}-about" hidden>${about}</span>${asks === 'advisor' && DATA.advisor ? why : ''}<div class="pp-signs"></div></div>
+        <div class="pp-role-body" hidden></div>
+      </li>`)}`);
+      LISTED.forEach(({ role, asks }) => {
+        const mark = card(role).querySelector('[data-part="on"]');
+        mark.checked = state.get(role).on;
+        mark.disabled = asks === 'advisor' && SETTLED;
+        drawRole(role);
+      });
+      settle();
+    }
+
+    // ── What the roles allow ──
+    function drawCan(things) {
+      const open = things.filter(thing => thing.edit || thing.view);
+      const closed = things.filter(thing => !thing.edit && !thing.view);
+      at('ppCan').innerHTML = String(safeHtml`${open.map(thing => safeHtml`<div><dt>${thing.name}</dt><dd>${thing.edit ? safeHtml`<span>${T.edit}: ${thing.edit}</span>` : ''}${thing.view ? safeHtml`<span>${T.view}: ${thing.view}</span>` : ''}</dd></div>`)}`);
+      at('ppClosed').hidden = !closed.length;
+      at('ppClosedNames').textContent = closed.map(thing => thing.name).join(T.comma);
+    }
+
+    /* A refusal stands at the role it is about, if that has a place for it. */
+    function showErrors(answer) {
+      const line = role => card(role)?.querySelector('[data-part="error"]');
+      for (const { role } of DATA.roles) if (line(role)) say(line(role), '');
+      if (answer.ok) return;
+      const mine = answer.role && line(answer.role);
+      if (mine) {
+        say(mine, answer.error);
+        mine.parentElement.hidden = false;
+      } else {
+        notify.error(answer.error);
+      }
+    }
+
+    let turn = 0;
+    let waiting = 0;
+    async function preview() {
+      const mine = ++turn;
+      const answer = await send(DATA.urls.preview, payload());
+      if (mine !== turn) return null; // a later change asked again
+      showErrors(answer);
+      if (answer.ok) {
+        drawCan(answer.can);
+        at('ppCanLead').textContent = dirty() ? T.unsaved : '';
+      }
+      return answer;
+    }
+
+    function changed() {
+      const is = dirty();
+      at('ppUndo').disabled = !is;
+      at('ppReview').disabled = !is;
+      at('ppBarText').textContent = is ? T.changes : '';
+      if (q('ppSaved')) q('ppSaved').hidden = true;
+      settle();
+      clearTimeout(waiting);
+      waiting = setTimeout(preview, 250);
+    }
+
+    host.addEventListener('change', event => {
+      const section = event.target.closest('[data-role]');
+      const { part } = event.target.dataset;
+      if (!section || !part) return;
+      const { role } = section.dataset;
+      const now = state.get(role);
+      const row = event.target.closest('[data-index]');
+      if (part === 'on') {
+        now.on = event.target.checked;
+        if (ROLES.get(role).asks === 'advisor') chosen = '';
+        if (now.on && ROLES.get(role).asks === 'areas' && !now.areas.length) now.areas.push({ kind: '', code: '', side: 'B' });
+        drawRole(role);
+      } else if (part === 'until') {
+        now.ends_on = event.target.value;
+      } else if (part === 'advisor') {
+        chosen = event.target.value;
+        if (chosen) Object.assign(now, { ends_on: '', limited: false }); // its field goes as well
+        drawRole(role, '[data-part="advisor"]');
+      } else if (row) {
+        const index = Number(row.dataset.index);
+        const area = now.areas[index];
+        now.areas[index] = part === 'place' ? areaOf(event.target.value, area.side) : { ...area, side: event.target.value };
+        drawRole(role, `[data-index="${index}"] [data-part="${part}"]`);
+      }
+      changed();
+    });
+
+    host.addEventListener('click', event => {
+      const button = event.target.closest('button[data-part]');
+      if (!button) return;
+      const { role } = button.closest('[data-role]').dataset;
+      const now = state.get(role);
+      const { part } = button.dataset;
+      if (part === 'limit') {
+        now.limited = true;
+        drawRole(role, '[data-part="until"]');
+        settle(); // nothing is changed yet
+        return;
+      }
+      if (part === 'add') {
+        now.areas.push({ kind: '', code: '', side: 'B' });
+        drawRole(role, `[data-index="${now.areas.length - 1}"] [data-part="place"]`);
+      } else {
+        const index = Number(button.closest('[data-index]').dataset.index);
+        now.areas.splice(index, 1);
+        drawRole(role, `[data-index="${Math.min(index, now.areas.length - 1)}"] [data-part="place"]`);
+      }
+      changed();
+    });
+
+    at('ppUndo').addEventListener('click', () => {
+      load();
+      draw();
+      changed();
+      host.querySelector('[data-part="on"]:enabled').focus();
+    });
+
+    at('ppReview').addEventListener('click', async () => {
+      const lacking = LISTED.map(one => one.role).find(missing);
+      if (lacking) {
+        say(card(lacking).querySelector('[data-part="error"]'), T.incomplete);
+        card(lacking).querySelector('[data-part="place"]').focus();
+        return;
+      }
+      clearTimeout(waiting);
+      const button = at('ppReview');
+      button.disabled = true;
+      const answer = await preview();
+      button.disabled = false;
+      if (!answer || !answer.ok) return;
+      // Changed and changed back.
+      if (!answer.changes.length && !answer.advisor) changed();
+      else review(DATA, payload(), answer, button);
+    });
+
+    draw();
+  }
+
+  for (const root of document.querySelectorAll('[data-person]')) edit(root);
+  if (panel) {
+    const known = new WeakSet(); // a part comes back as it was left
+    panel.addEventListener('beside:open', event => {
+      const { part } = event.detail;
+      if (!known.has(part)) edit(part);
+      known.add(part);
+    });
+  }
+
+  if (q('ppSaved') && new URLSearchParams(window.location.search).has('saved')) {
     q('ppSaved').hidden = false;
     window.history.replaceState(null, '', window.location.pathname);
   }

@@ -33,7 +33,7 @@ TEMPLATES = Path(__file__).resolve().parents[1] / "core" / "templates" / "core"
 #: the page itself says), and the class of the paragraph that follows the note: the
 #: part of the page the note is written about.
 WORDS = ("absent from the plan entirely", "routine on this screen for all 191 students")
-PARAGRAPH = "ap-grad-blocker-unsatisfiable"
+PARAGRAPH = 'class="ag-never"'
 
 
 def _report() -> dict:

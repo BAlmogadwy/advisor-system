@@ -190,7 +190,7 @@ html body #dbaName:focus { outline: none !important; box-shadow: none !important
   .dba-term > .fb-lbl { flex: 1 1 100%; margin-block: 6px -10px; font-size: var(--text-xs); }
   .dba-term > :is(input, select) { min-block-size: 44px; }
   .dba-term > input { text-align: start; }
-  .fb-pairs.dba-bar > .fb-search > input { flex: 1; inline-size: 100%; padding-block: 24px 5px; }
+  .fb-pairs.dba-bar > .fb-search > input { flex: none; inline-size: 100%; margin-block: -23px -7px; padding-block: 23px 7px; }
   /* Every field and button in the rows is of a finger's size. */
   .dba-plan, .dba-limits { --control-h-sm: 44px; }
   .dba-plan .o-del-row { inline-size: 44px; block-size: 44px; }

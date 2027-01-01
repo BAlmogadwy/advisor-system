@@ -31,6 +31,7 @@ from tests.access_kit import college as whole
 from tests.access_kit import department as of
 from tests.access_kit import keep_superuser, person, role
 from tests.test_timetable_request_student_views import (
+    IN_THESE,
     LANGUAGES,
     LIST,
     SPEAKS_OF_ANOTHER,
@@ -193,6 +194,15 @@ def test_the_page_shows_what_students_read_before_and_after_a_change(admin, lang
     )
     buttons = [button.attrs["value"] for button in page.id("rgdForm").all("button")]
     assert buttons == ["save"], "there is nothing to take away"
+    # What the day does is in sight beside the field, and a screen reader reads it with it.
+    assert field["aria-describedby"] == "rgdAfter"
+    assert (
+        page.said("rgdAfter")
+        == {
+            "en": "After it no new timetable can be sent. Work on those already sent goes on.",
+            "ar": "لا يمكن بعده إرسال جدول جديد، أما ما أُرسل قبله فيستمر العمل عليه.",
+        }[language]
+    )
 
     day = today() + timedelta(days=9)
     page = after(admin, write(admin, day, language), language)
@@ -236,12 +246,14 @@ def test_what_is_no_day_is_refused_and_stays_in_the_field(admin, typed):
 
 def test_a_day_too_far_away_is_refused_and_stays_in_the_field(admin):
     first, last = today() - timedelta(days=60), today() + timedelta(days=150)
+    between = " and ".join(days_said.day(day, "en") for day in (first, last))
     for day in (first - timedelta(days=1), last + timedelta(days=1)):
         page = write(admin, day)
         assert page.status == 400
-        assert page.said("rgdError") == f"The day must be between {first} and {last}."
+        assert page.said("rgdError") == f"The day must be between {between}."
         field = page.id("rgdDay").attrs
         assert field["value"] == day.isoformat() and field["aria-invalid"] == "true"
+        assert field["aria-describedby"] == "rgdError rgdAfter" and "autofocus" in field
     assert registration_day.on_file() is None
     for day in (first, last):
         assert write(admin, day).status == 302 and registration_day.of_planned_term() == day
@@ -319,8 +331,15 @@ def test_whoever_can_write_it_is_told_where_it_is_missing_and_the_others_read_it
     registration_day.set_day(planned(), day)
     for client in (admin, head):
         assert see("/", client=client).id("dccAsksLastDay") is None
-        told = see(sums, client=client).id("rqdLastDay")
-        assert days_said.weekday(day, "en") in told.text() and not told.all("a")
+        page = see(sums, client=client)
+        assert page.said("rqdLastDay") == f"Last registration day {plain(copy.day_html(day, 'en'))}"
+        # Whoever may write it has the way there beside it: in the bar, and among the figures of
+        # a window whose bar has no room for the day.
+        links = page.root.all("a")
+        ways = [link.attrs["href"] for link in links if link.text().strip() == "Change"]
+        assert ways == ([PAGE, PAGE] if client is admin else [])
+    close_registration()
+    assert see(sums, client=head).said("rqdLastDay").startswith("Registration closed ")
 
 
 # ── what follows from it ─────────────────────────────────────────
@@ -365,7 +384,7 @@ def test_what_was_sent_before_the_day_goes_on_after_it():
 @pytest.mark.parametrize("state", SPEAKS_OF_ANOTHER)
 def test_after_the_day_no_page_invites_a_student_to_send_another_timetable(state):
     case, _people = request_in(state)
-    another = copy.strings("en")["withdraw_then"] if state == "sent" else copy.SEND_ANOTHER[0]
+    another = copy.strings("en")[IN_THESE[state]] if state in IN_THESE else copy.SEND_ANOTHER[0]
 
     def invited() -> bool:
         return any(another in part.text() for part in see(url(case)).content)

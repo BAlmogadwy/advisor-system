@@ -25,6 +25,7 @@ from core.services import course_need_page, course_needs, course_sections, regis
 from core.services import timetable_request_copy as copy
 from core.services.course_needs import NeedRefused, say, standing
 from core.services.rate_limit import CONVERSATION, LIMITS
+from core.services.readable_names import course_name
 from core.services.real_sections import Term
 from tests import student_planner_support as sp
 from tests import timetable_request_support as tr
@@ -398,7 +399,7 @@ def test_the_courses_needed_are_listed_with_what_is_known_now(world, people, lan
     found = {row["course"].split()[0]: row for row in listed(language)}
     assert list(found) == ["SP212", SECTIONS, NO_SECTION]
     assert found[SECTIONS] == {
-        "course": f"{SECTIONS} {name}",
+        "course": f"{SECTIONS} {course_name(name)}",
         "to": f"{reverse('student_course_detail_page', args=[SECTIONS])}#cdNeed",
         "says": [since],
     }

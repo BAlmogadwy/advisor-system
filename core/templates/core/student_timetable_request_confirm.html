@@ -1,29 +1,12 @@
-{% extends "core/base.html" %}
-{% load static %}
-
-{% block title %}{{ t.confirm_title }} · {{ reference }}{% endblock %}
-
-{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-student-feedback.css' %}?v=8">
-<link rel="stylesheet" href="{% static 'css/page-student-planner.css' %}?v=10">
-<link rel="stylesheet" href="{% static 'css/page-timetable-request.css' %}?v=6">{% endblock %}
-
-{% block page_heading %}{{ t.confirm_title }}{% endblock %}
-
-{% block page_chips %}<span class="plb-kicker">{{ kicker }}</span>{% endblock %}
-
-{% block content %}
-{% comment %}
-  The question before a request is withdrawn: a page of its own, so it works without
-  JavaScript and nothing is withdrawn by a stray tap. "Keep it" changes nothing.
+{% extends "core/my_requests.html" %}
+{% load icons %}{% comment %}
+  The question before a request is withdrawn: a page of its own, so that it works without the scripts
+  and nothing is withdrawn by a stray tap. "Keep it" goes back to the request and changes nothing.
 {% endcomment %}
-<div class="plb stp ttr" id="ttrRoot">
-<section class="ttr-card">
-  <p id="ttrConfirmBody">{{ confirm_body }}</p>
-  <form method="post" action="{% url 'student_timetable_request_withdraw' reference %}" class="ttr-acts">
-    {% csrf_token %}
-    <button type="submit" class="btn btn-danger">{{ t.confirm_yes }}</button>
-    <a class="btn btn-outline-secondary" href="{% url 'student_timetable_request' reference %}">{{ t.confirm_keep }}</a>
-  </form>
-</section>
-</div>
+{% block title %}{{ t.confirm_title }} · {{ reference }}{% endblock %}
+{% block page_back %}<a class="ph-back asks-back" href="{% url 'student_timetable_request' reference %}">{% icon "chevron-back" 18 %}<span class="visually-hidden">{{ t.confirm_keep }}</span></a>{% endblock %}
+
+{% block asked %}
+<header class="asked-head"><div class="asked-title"><h2>{{ t.confirm_title }}</h2><bdi dir="ltr">{{ reference }}</bdi></div><p id="ttrConfirmBody">{{ confirm_body }}</p></header>
+<form method="post" action="{% url 'student_timetable_request_withdraw' reference %}" class="pane-foot fbk-foot">{% csrf_token %}<a class="btn btn-outline-secondary" href="{% url 'student_timetable_request' reference %}">{{ t.confirm_keep }}</a><button type="submit" class="btn btn-danger">{{ t.confirm_yes }}</button></form>
 {% endblock %}

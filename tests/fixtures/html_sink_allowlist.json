@@ -14,18 +14,6 @@
       "I[kind] || I.info": 1,
       "dur": 1
     },
-    "page-advisor-portfolio.js": {
-      "Number(count) || 0": 2,
-      "T.hpMissing2Plus(twoPlus)": 1,
-      "T.nStudentsTitle(n)": 1,
-      "colors[i]": 1,
-      "currentPage+1": 1,
-      "currentPage-1": 1,
-      "e": 2,
-      "i": 2,
-      "s": 2,
-      "t": 2
-    },
     "page-dashboard.js": {
       "(x.passed || []).slice(0,4).join(', ')": 1,
       "(x.studying || []).join(', ') || '-'": 1,
@@ -241,11 +229,8 @@
     "page-section-planning.js": {
       "CARD_ROLE[i]": 1,
       "CHEVRON": 1,
-      "Number(d[key]) || 0": 1,
       "PLAN_COLUMNS": 4,
       "PLAN_HEAD_HTML": 1,
-      "SUM_COLS.length + 1": 1,
-      "body": 1,
       "bodyId": 2,
       "buildPlanRows(plan)": 1,
       "cls": 1,
@@ -255,16 +240,11 @@
       "deptHtml": 1,
       "extBadge": 1,
       "fillCls": 1,
-      "head": 1,
       "html": 1,
-      "key": 3,
       "programTags": 1,
       "row.fill_percent": 2,
       "scope": 1,
       "slotTag": 1,
-      "sumCells(d)": 1,
-      "sumCells(sumDepartments(depts))": 1,
-      "sumCells(sumDepartments(rows))": 1,
       "tds.join('')": 1,
       "term": 1,
       "value": 1
@@ -568,13 +548,7 @@
       "words": 3
     },
     "page-user-management.js": {
-      "activeBadge": 1,
-      "created": 1,
-      "formatDate(u.date_joined)": 1,
-      "formatDate(u.last_login)": 1,
-      "lastLogin": 1,
       "list": 4,
-      "roleBadge": 1,
       "u": 10
     },
     "timetable-hotspots.js": {

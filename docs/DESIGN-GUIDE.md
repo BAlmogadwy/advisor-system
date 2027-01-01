@@ -5,7 +5,7 @@ page is made for the hundredth visit. It shows the work at once, explains nothin
 already say, and works the same way as every other page.
 
 Read this before you make or change a page. The decision behind it is
-[ADR-037](../DECISIONS.md). The parts themselves are in `static/css/global.css`, each with a comment.
+[ADR-038](../DECISIONS.md). The parts themselves are in `static/css/global.css`, each with a comment.
 
 ## Rules
 
@@ -74,6 +74,8 @@ stays in view. The five large tools start with the narrow menu (`core/sidebar_co
 | A conversation, a history | `ol.talk`, `ol.history` |
 | A state | `.pill-status` with `data-tone` |
 | A field with its help and its error | `.ux-field`, `partials/fbk_field.html` |
+| The name of a field with its information sign | `.ux-field-named` |
+| A password with the button that shows it | `.ux-secret` |
 | A large choice, a switch | `.ux-choice`, `.sw` |
 | A menu, a dialog | `.ux-menu`, `.ux-dialog`; `ux-controls.js` gives them their keys |
 | A table on a phone | `.table.mobile-cards` with `data-label` |
