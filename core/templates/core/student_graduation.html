@@ -2,6 +2,7 @@
 {% load static i18n icons terms %}{% get_current_language as LANGUAGE_CODE %}
 
 {% block title %}{% if LANGUAGE_CODE == 'ar' %}متى أتخرّج؟{% else %}When do I graduate?{% endif %}{% endblock %}
+{% block page_back %}{% if can_my_requests %}<a class="ph-back sgr-back" href="{% url 'student_home' %}">{% icon "chevron-back" 18 %}<span class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}ملخصي الأكاديمي{% else %}My Academic Record{% endif %}</span></a>{% endif %}{% endblock %}
 {% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}متى أتخرّج؟{% else %}When do I graduate?{% endif %}{% endblock %}
 {% block page_header_right %}<a class="btn btn-outline-secondary ph-desk" href="{% url 'student_advisor' %}">{% icon "message" 16 %}{% if LANGUAGE_CODE == 'ar' %}سؤال المساعد الافتراضي{% else %}Ask the assistant{% endif %}</a>{% endblock %}
 {% block content_fill %}{% if plan.state == "PLANS" %} data-fill="viewport"{% endif %}{% endblock %}
@@ -32,7 +33,7 @@
   {% info "sgrAbout" %}{{ plan.note }}{% endinfo %}
 </div>
 
-<div class="sgr app-fill">
+<div class="sgr app-fill" role="region" aria-label="{{ plan.words.until_then }}" tabindex="0">
   {% comment %}
     A column for each term, and on a phone a line that opens: the button of a line covers it, and the
     courses after it are out of sight while it is closed. A computer has no such button.
@@ -63,19 +64,25 @@
   {% endfor %}
 </div>
 {% endwith %}
-{% else %}
+{% elif plan.courses %}
 <div class="sgr-top">
   <div class="sgr-answer">
     <h2 class="sgr-lead">{{ plan.lead }}</h2>
-    {% if plan.note %}<p class="sgr-left">{{ plan.note }}</p>{% endif %}
+    <p class="sgr-left">{{ plan.note }}</p>
   </div>
 </div>
-{% if plan.courses %}
 <div class="sgr">
-  <ul class="sgr-courses sgr-alone">
-    {% for course in plan.courses %}<li><span class="sgr-code">{% for code in course.codes %}<bdi dir="ltr">{{ code }}</bdi>{% if not forloop.last %} / {% endif %}{% endfor %}</span> <span class="sgr-title"><bdi>{{ course.name|course_name }}</bdi></span></li>{% endfor %}
-  </ul>
+  <div class="sgr-term sgr-alone">
+    <ul class="sgr-courses">
+      {% for course in plan.courses %}<li><span class="sgr-code">{% for code in course.codes %}<bdi dir="ltr">{{ code }}</bdi>{% if not forloop.last %} / {% endif %}{% endfor %}</span> <span class="sgr-title"><bdi>{{ course.name|course_name }}</bdi></span></li>{% endfor %}
+    </ul>
+  </div>
 </div>
-{% endif %}
+{% else %}
+<div class="empty-state">
+  {% if plan.state == "COMPLETE" %}{% icon "graduation" 28 %}{% else %}{% icon "alert" 28 %}{% endif %}
+  <h2 class="empty-title">{{ plan.lead }}</h2>
+  <p>{{ plan.note }}</p>
+</div>
 {% endif %}
 {% endblock %}

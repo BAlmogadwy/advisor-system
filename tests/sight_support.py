@@ -41,7 +41,7 @@ SIGHT = r"""() => {
   while (walker.nextNode()) {
     const node = walker.currentNode, parent = node.parentElement, says = `"${node.textContent.trim().slice(0, 40)}"`;
     if (!node.textContent.trim() || !parent.checkVisibility({ visibilityProperty: true })) continue;
-    if (parent.closest('.sr-only, dialog:not([open])') || unseen(parent)) continue;
+    if (parent.closest('.sr-only, .visually-hidden, dialog:not([open])') || unseen(parent)) continue;
     // A dashed class is where something was, or could be: a real one may stand in front of it.
     if (parent.closest('.wk-b[data-kind="alt"]')) continue;
     const range = document.createRange();

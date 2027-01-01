@@ -82,6 +82,7 @@ WORDS: Mapping[str, tuple[str, str]] = {
     "done": ("{done} of {total}", "{done} من {total}"),
     "hours_of_the_plan": ("hours of the plan", "ساعة من ساعات الخطة"),
     "which_plan": ("The plan shown below", "الخطة المعروضة أدناه"),
+    "until_then": ("The terms until graduation", "الفصول حتى التخرّج"),
     NEW: ("Add", "إضافة"),
     LEFT_OUT: ("Leave out", "حذف"),
     "programme_elective": ("Programme elective", "مقرر اختياري في البرنامج"),
@@ -114,9 +115,12 @@ WORDS: Mapping[str, tuple[str, str]] = {
         "لا يمكن تقدير فصل تخرّجك حسب مقرراتك المسجّلة وحدها.",
     ),
     "failed": (
-        "Your graduation term cannot be worked out right now. Please try again later, or ask your"
-        " academic advisor.",
-        "تعذّر تقدير فصل تخرّجك الآن. يُرجى المحاولة لاحقًا أو الرجوع إلى مرشدك الأكاديمي.",
+        "Your graduation term cannot be worked out right now.",
+        "تعذّر تقدير فصل تخرّجك الآن.",
+    ),
+    "failed_note": (
+        "Please try again later, or ask your academic advisor.",
+        "يُرجى المحاولة لاحقًا أو الرجوع إلى مرشدك الأكاديمي.",
     ),
 }
 _TERMS_LEFT = {
@@ -385,7 +389,11 @@ def _order(course: Mapping[str, Any], plan: Mapping[str, dict[str, Any]]) -> tup
 
 
 def failed(language: str) -> dict[str, Any]:
-    return {"state": FAILED, "lead": text("failed", language)}
+    return {
+        "state": FAILED,
+        "lead": text("failed", language),
+        "note": text("failed_note", language),
+    }
 
 
 def page(student_id: int, language: str) -> dict[str, Any]:
@@ -427,6 +435,7 @@ def page(student_id: int, language: str) -> dict[str, Any]:
                 "no_courses",
                 "hours_of_the_plan",
                 "which_plan",
+                "until_then",
                 NEW,
                 LEFT_OUT,
             )
@@ -560,11 +569,12 @@ def _terms(
 
 
 def _the_open_one(terms: list[dict[str, Any]]) -> dict[str, Any]:
-    """The term a phone shows unfolded: the one with something to change, or else the next one."""
-    for one in terms:
-        if any(course["mark"] for course in one["courses"]):
-            return one
-    return next((one for one in terms if not one["now"]), terms[0])
+    """The term a phone shows unfolded: the one with something to change, or else the next one that
+    has courses."""
+    full = [one for one in terms if one["courses"]]
+    changed = [one for one in full if any(course["mark"] for course in one["courses"])]
+    later = [one for one in full if not one["now"]]
+    return (changed or later or terms)[0]
 
 
 def _in_words(
