@@ -727,7 +727,7 @@
     meetingGroups(meetings).forEach((group, i) => {
       if (i) parts.push(' · ');
       const days = group.days.map((d) => DAY_SHORT[d]).join(T.comma);
-      parts.push(el('span', 'wk-nb', days, days && group.range ? ' ' : null, group.range ? bdi(group.range) : null));
+      parts.push(window.PlanWeek.time(days, group.range));
     });
     return parts;
   }

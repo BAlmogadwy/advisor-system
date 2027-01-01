@@ -48,7 +48,6 @@ const WORDS = {
     external: 'يملك جدول آخر وقت هذه الشعبة وقاعتها؛ عدّلها هناك.',
   },
 };
-const asTimetable = text => text.replaceAll('scenario', 'timetable').replaceAll('سيناريو', 'جدول');
 
 /* ── Classic: the page's own harness (tests/frontend/timetable-workspace.test.cjs), trimmed ── */
 const scenario = { id: 1, name: 'Write guards', status: 'draft', slot_config: [{ label: '09:00', start: '09:00', end: '10:15' }, { label: '10:30', start: '10:30', end: '11:45' }] };
@@ -360,7 +359,7 @@ async function split(t, { arabic = false, answer = () => undefined } = {}) {
   // base.html loads shared-utils.js (esc, safeHtml, pluralAr) on every page, first.
   w.eval(read('static/js/shared-utils.js'));
   w.esc = value => String(value ?? '').replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character]));
-  w.notify = Object.fromEntries(['success', 'warning', 'error'].map(kind => [kind, message => notices.push({ kind, message: asTimetable(message) })]));
+  w.notify = Object.fromEntries(['success', 'warning', 'error'].map(kind => [kind, message => notices.push({ kind, message })]));
   w.console.error = () => {};
   w.confirm = () => true;
   w.matchMedia = () => ({ matches: false });
@@ -500,7 +499,7 @@ test('classic and split say the same words for the same refusal, in English and 
     const c = await classic(t, { arabic });
     const s = await split(t, { arabic });
     const said = errors.map(error => [c.w.serverRefusalWords(error), s.w.serverRefusalWords(error)]);
-    for (const [one, other] of said) assert.equal(one, asTimetable(other));
+    for (const [one, other] of said) assert.equal(one, other);
     // One isolate around the pair and one around the free label, so Arabic never reverses them.
     assert.equal(said[2][0], arabic
       ? 'الشعبة \u2066CS112 S3\u2069 موضوعة بالفعل في هذا الجدول. أول شعبة متاحة: \u2066S10\u2069.'

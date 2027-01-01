@@ -240,27 +240,33 @@ def test_split_drawer_lock_button_says_a_lock_keeps_days_and_times_not_the_room(
 
 def _words(html: str, start: str, end: str) -> str:
     """What a reader gets from one part of a page: its text, labels and titles,
-    without what stands in ``<bdi>`` (the names of keys, a layout's size)."""
+    without the names of keys (``<kbd>``) and what stands in ``<bdi>`` (a layout's size)."""
     part = html[html.index(start) :]
-    part = re.sub(r"<bdi\b.*?</bdi>", "", part[: part.index(end)], flags=re.S)
+    part = re.sub(r"<(bdi|kbd)\b.*?</\1>", "", part[: part.index(end)], flags=re.S)
     labels = re.findall(r'(?:aria-label|title)="([^"]*)"', part)
     return " ".join([*labels, re.sub(r"<[^>]*>", " ", part)])
 
 
 @pytest.mark.parametrize("language", ["en", "ar"])
-def test_split_status_line_shortcuts_and_lens_speak_the_language_of_the_page(http, language):
+def test_split_line_keys_and_lens_speak_the_language_of_the_page(http, language):
     response = http.get("/timetable-workspace/split/", HTTP_ACCEPT_LANGUAGE=language)
     assert response.status_code == 200
     html = response.content.decode()
     parts = {
-        "status line and shortcuts": _words(html, '<div class="tws-status">', "</details>"),
-        "plan lens": _words(html, '<div class="tws-plan-lens"', "</div>"),
+        "the line": _words(
+            html,
+            '<div class="filter-bar filter-bar-sm tws-line">',
+            '<details class="fb-more" id="twsViewMenu">',
+        ),
+        "the view": _words(html, '<details class="fb-more" id="twsViewMenu">', "</details>"),
+        "the keys": _words(html, '<details class="fb-more tws-shortcuts">', "</details>"),
     }
     undo, redo = (_Buttons(html).by_id[name] for name in ("twsUndo", "twsRedo"))
     parts["undo and redo"] = " ".join([undo["aria-label"], redo["aria-label"]])
     if language == "en":
-        assert "Sync on" in parts["status line and shortcuts"]
-        assert "Plan lens" in parts["plan lens"]
+        assert "Possible overlap" in parts["the line"]
+        assert "Plan lens" in parts["the view"]
+        assert "Change the time" in parts["the keys"]
         assert parts["undo and redo"] == "Undo Redo"
         assert undo["title"] == "Undo (Ctrl+Z)"
         assert redo["title"] == "Redo (Ctrl+Shift+Z)"

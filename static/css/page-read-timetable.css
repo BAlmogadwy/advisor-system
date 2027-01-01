@@ -1,51 +1,105 @@
-/* Timetables for reading: a class timetable covered only in part
-   (timetable_part.html) and the exam timetables (exam_read*.html).
-   Every rule is this page's own (rt-); colours are the app's tokens. */
+/* Timetables for reading: the saved exam timetables (exam_read_list.html), one of them
+   (exam_read.html), and a class timetable covered only in part (timetable_part.html).
 
-.rt-actions,
-.rt-choices,
-.rt-pages { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.rt-actions { margin-block-start: 10px; }
-.rt-pages { margin-block-start: 16px; color: var(--t2); }
-.rt-meta { color: var(--t2); font-size: var(--text-sm); }
+   The bar, the lines and the tables are the shared parts of global.css. What is added here begins
+   with rt-: the columns, and a row as a block where the list has no room for them. */
 
-.rt-list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
-.rt-card,
-.rt-block,
-.rt-files,
-.rt-figures > div {
-  background: var(--surface);
-  border: 1px solid var(--rule);
-  border-radius: var(--radius-md);
+/* ── the bar ── */
+/* What it has no room for beside the name stands under it. */
+@media (min-width: 768.1px) {
+  .rt-page .page-header { padding-block: 5px; }
+  .rt-page .page-header-left { flex-wrap: wrap; column-gap: 12px; row-gap: 0; }
+  .rt-page .page-header-left:has(> .ph-back) { position: relative; padding-inline-start: 34px; }
+  .rt-page .page-header-left > .ph-back { position: absolute; inset-block: 0; inset-inline-start: -9px; margin: auto 0; }
 }
-.rt-card { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 18px; padding: 12px 16px; }
-.rt-open { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+/* The stroke before the first word of a line falls outside the edge, where nothing is drawn. */
+.rt-page .page-header-chips { column-gap: 29px; overflow-x: clip; }
+.rt-page .ph-chip { margin-inline-start: -15px; padding-inline-start: 14px; border-inline-start: 1px solid var(--line-strong); }
+/* The sign stays on the line of its words. */
+.rt-page .ph-chip > .ux-info { margin-block: -12px; margin-inline: 2px -4px; vertical-align: middle; }
+@media (max-width: 768px) {
+  /* With a long name the bar is too high to stay in view. */
+  .rt-page .page-header { position: relative; }
+  .rt-page .ph-chip { white-space: normal; }
+  .rt-page .ph-chip > bdi { display: inline-block; }
+  .rt-page .ph-chip > .ux-info { margin-inline: -8px -12px; }
+}
 
-.rt-figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 0 0 16px; }
-.rt-figures > div { padding: 10px 14px; }
-.rt-figures dt { color: var(--t2); font-size: var(--text-sm); font-weight: 500; }
-.rt-figures dd { margin: 0; color: var(--t0); font-size: var(--text-lg); font-weight: 600; }
+/* ── the tables ── */
+.rt-table { inline-size: 100%; }
+.rt-table :is(td, th) { overflow-wrap: break-word; }
+.rt-table tbody th[scope="row"] { font-weight: 400; text-align: start; }
+.rt-table tbody tr:hover > th[scope="row"] { background: var(--surface); }
+/* The day, or the board, stays under the heads while its rows go by. */
+.rt-table > tbody > .table-group-row > th { position: sticky; z-index: 1; inset-block-start: 32px; }
+/* A name that has no room beside its code stands under it, at the side where the page begins. */
+.rt-course { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; }
+.rt-course > bdi { min-inline-size: 0; text-align: -webkit-match-parent; text-align: match-parent; }
+.rt-code { color: var(--t0); font-weight: 600; font-variant-numeric: tabular-nums; }
+/* On both sides, because it may run the other way than its page. */
+.rt-for { margin-inline: 8px; color: var(--t3); font-weight: 400; }
+.rt-time, .rt-day, .rt-saved, .rt-term, .rt-section { font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* The same day, or the same time, as in the row above. */
+.rt-table .rt-again { color: var(--t4); }
+.rt-table :is(.rt-none, .rt-empty) { color: var(--t3); }
+.rt-exams thead th:first-child, .rt-classes thead th:first-child { inline-size: 130px; }
+.rt-exams thead th:nth-child(2) { inline-size: 42%; }
+.rt-classes thead th:nth-child(3) { inline-size: 40%; }
 
-.rt-files { margin-block-end: 16px; padding: 10px 16px; }
-.rt-files > summary { cursor: pointer; font-weight: 600; }
-.rt-files form { display: grid; gap: 12px; justify-items: start; margin-block-start: 12px; }
-.rt-files fieldset { margin: 0; padding: 0; border: 0; }
-.rt-files legend { margin-block-end: 6px; color: var(--t2); font-size: var(--text-sm); }
-.rt-files .rt-meta { margin: 0; }
-.rt-files .rt-meta:empty { display: none; }
+.rt-runs thead th:first-child { inline-size: 30%; }
+.rt-run > a { color: var(--t0); font-weight: 500; text-decoration: none; }
+.rt-run > a:hover { color: var(--text-brand); text-decoration: underline; text-underline-offset: 3px; }
+.rt-runs :is(.rt-covers, .rt-saved, .rt-term) { color: var(--t2); }
 
-.rt-show { width: fit-content; margin-block-end: 16px; }
+@container list-pane (max-width: 640px) {
+  .rt-table, .rt-table > :is(thead, tbody), .rt-table > thead > tr { display: block; }
+  .list-pane > .bleed > .rt-table > thead > tr > th { position: absolute; inline-size: 1px; block-size: 1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); }
+  .rt-table > tbody > tr { position: relative; display: grid; align-items: baseline; gap: 2px 12px; padding: 10px var(--page-pad); border-block-end: 1px solid var(--line); }
+  .list-pane > .bleed > .rt-table > tbody > tr > * { inline-size: auto; block-size: auto; min-inline-size: 0; padding: 0; border: 0; background: none; }
+  .rt-table > tbody > .table-group-row { display: block; padding-block: 0; background: var(--surface); }
+  .list-pane > .bleed > .rt-table > tbody > .table-group-row > th { position: static; display: flex; flex-wrap: wrap; align-items: center; min-block-size: 36px; }
+  .rt-table > tbody > tr > .rt-none { display: none; }
+  .rt-table td[data-label]::before { content: attr(data-label) ": "; color: var(--t3); }
+  .list-pane > .bleed > .rt-table > tbody > tr > .num { text-align: start; }
+  /* When, at the start of the row; what and where beside it. */
+  .rt-exams > tbody > tr { grid-template-columns: minmax(82px, max-content) minmax(0, 1fr); }
+  .rt-exams > tbody > tr > * { grid-column: 2; }
+  .rt-exams > tbody > tr > .rt-time { grid-area: 1 / 1; }
+  .rt-exams > tbody > tr > td:not(.rt-time) { color: var(--t2); }
+  .rt-classes > tbody > tr { grid-template-columns: minmax(82px, max-content) auto minmax(0, 1fr); }
+  .rt-classes > tbody > tr > th[scope="row"] { grid-area: 1 / 2 / auto / -1; }
+  /* The time stands under the day, however many lines the course takes beside them. */
+  .rt-classes > tbody > tr > :is(.rt-day, .rt-time) { grid-area: 1 / 1 / span 3; align-self: start; }
+  .list-pane > .bleed > .rt-classes > tbody > tr > .rt-time { padding-block-start: 1.6em; padding-block-start: calc(1lh + 2px); }
+  .rt-classes > tbody > tr > :is(.rt-time, .rt-section, .rt-room, .rt-teacher) { color: var(--t2); }
+  .rt-classes > tbody > tr > .rt-teacher { grid-area: 3 / 2 / auto / -1; }
+  .rt-classes > tbody > tr > .rt-empty { grid-column: 1 / -1; }
+  .rt-runs > tbody > tr { grid-template-columns: minmax(0, 1fr) auto; }
+  .rt-runs > tbody > tr > td { font-size: var(--text-xs); }
+  .rt-runs > tbody > tr > :is(.rt-covers, .rt-saved) { grid-column: 1 / -1; }
+  .rt-runs > tbody > tr > .rt-saved { grid-row: 2; }
+  .rt-run > a::after { content: ''; position: absolute; inset: 0; }
+}
 
-.rt-block { margin-block-end: 16px; overflow: hidden; }
-.rt-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; padding: 12px 16px; font-size: var(--text-md); font-weight: 600; }
-.rt-scroll { overflow-x: auto; }
-.rt-table { width: 100%; border-collapse: collapse; color: var(--t1); }
-.rt-table th,
-.rt-table td { padding: 8px 16px; border-block-start: 1px solid var(--rule); text-align: start; vertical-align: top; }
-.rt-table th { color: var(--t2); font-size: var(--text-sm); font-weight: 600; white-space: nowrap; }
-.rt-table td:first-child { white-space: nowrap; }
-.rt-name { color: var(--t2); }
+/* On paper a day is never the last line of a sheet. */
+@media print { .rt-table .table-group-row { break-after: avoid; } }
+
+/* ── whose exams are shown ── */
 @media (max-width: 640px) {
-  /* A name in the other direction would wrap around its own code. */
-  .rt-name { display: block; }
+  .rt-show { padding-block: 6px 8px; }
+  .rt-show .ux-seg-item { flex: 0 1 auto; line-height: 1.35; text-align: center; white-space: normal; }
 }
+
+/* ── the department files, in a panel under their button ── */
+.rt-files > .fb-panel { max-block-size: calc(100dvh - var(--page-head-h) - 24px); overflow-y: auto; overscroll-behavior: contain; }
+.rt-files fieldset { display: grid; justify-items: start; gap: 8px; min-inline-size: 0; margin: 0; padding: 0; border: 0; }
+.rt-files legend { margin-block-end: 8px; padding: 0; color: var(--t2); font-size: var(--text-xs); font-weight: 500; }
+.rt-files .rt-sides { display: flex; flex-wrap: wrap; gap: 8px 18px; }
+.rt-files .rt-sides > legend { float: inline-start; inline-size: 100%; }
+.rt-files .tick { white-space: normal; }
+.rt-files .fb-panel-foot > p { flex: 1; min-inline-size: 0; margin: 0; color: var(--t2); font-size: var(--text-xs); }
+.rt-files .fb-panel-foot > p[data-tone="critical"] { color: var(--sev-critical); }
+.rt-files .fb-panel-foot > .btn { flex: none; }
+/* They are made by the script. */
+@media (scripting: none) { .rt-files { display: none; } }
+@media (max-width: 768px) { .rt-files fieldset { gap: 0; } .rt-files .rt-sides { gap: 0 20px; } }

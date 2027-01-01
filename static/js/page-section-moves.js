@@ -10,7 +10,9 @@
 
   const root = document.getElementById('mvRoot');
   const status = document.getElementById('mvStatus');
-  if (!root || !window.PlanWeek) return;
+  // The limit stands in the page's bar, and the rest of the answer under it.
+  const bar = document.getElementById('mvTop');
+  if (!root || !bar || !window.PlanWeek) return;
   // What scrolls is the page's main part, not the window.
   const scroller = root.closest('main') || document.documentElement;
   // The address of every section's page begins like this one's.
@@ -30,6 +32,26 @@
 
   const bringCurrent = () => bring(root.querySelector('.mv-ways a[aria-current]'));
 
+  /* A phone shows the weeks a day at a time (plan-week.css). Of two weeks it is the first day that
+     is not the same in both, and of one the first with classes. */
+  function openDay(both, day) {
+    both.dataset.view = day === 'all' ? 'all' : 'day';
+    both.querySelectorAll('.wk-day-b').forEach((button) => {
+      button.setAttribute('aria-pressed', String(button.dataset.day === day));
+    });
+    both.querySelectorAll('.wk-day').forEach((part) => {
+      part.toggleAttribute('data-on', part.dataset.day === day);
+    });
+  }
+
+  function openDays() {
+    root.querySelectorAll('.wk-both').forEach((both) => {
+      const held = both.querySelector('.wk-day:has(.wk-dc)');
+      const first = both.querySelector('.wk-day-b[data-changed]') || held;
+      if (first) openDay(both, first.dataset.day);
+    });
+  }
+
   function formAddress() {
     const url = new URL(window.location.pathname, window.location.origin);
     for (const [key, value] of new FormData(byId('mvForm'))) {
@@ -47,7 +69,7 @@
   function keepFocus(back) {
     const { id, value } = document.activeElement || {};
     return () => {
-      const same = root.contains(byId(id)) ? byId(id) : null;
+      const same = [root, bar].some((part) => part.contains(byId(id))) ? byId(id) : null;
       if (same && !back && same.matches('input')) same.value = value;
       focus(same);
     };
@@ -62,24 +84,24 @@
     turn += 1;
     const mine = turn;
     root.setAttribute('aria-busy', 'true');
-    let fresh = null;
+    let fresh = [];
     try {
       const response = await fetch(url, { credentials: 'same-origin', headers: { Accept: 'text/html' } });
       // Signed out meanwhile, or no longer there: the server's own page says so.
       if (response.ok && !response.redirected) {
         const page = new DOMParser().parseFromString(await response.text(), 'text/html');
-        fresh = page.getElementById('mvRoot');
+        fresh = [root, bar].map((part) => page.getElementById(part.id)).filter(Boolean);
       }
     } catch (_error) {
-      fresh = null;
+      fresh = [];
     }
     if (mine !== turn) return;
-    if (!fresh) {
+    if (fresh.length < 2) {
       window.location.assign(url);
       return;
     }
     // Read without scripts, the buttons for a page without scripts are real ones.
-    fresh.querySelectorAll('noscript').forEach((node) => node.remove());
+    fresh.forEach((part) => part.querySelectorAll('noscript').forEach((node) => node.remove()));
     const refocus = keepFocus(back);
     const top = scroller.scrollTop;
     if (!back && url.href !== window.location.href) {
@@ -87,9 +109,11 @@
       window.history.pushState(null, '', url);
     }
     shown = address();
-    root.replaceChildren(...fresh.childNodes);
+    [root, bar].forEach((part, index) => part.replaceChildren(...fresh[index].childNodes));
     root.removeAttribute('aria-busy');
     window.PlanWeek.draw(root);
+    window.UXControls?.wire?.(root);
+    openDays();
     bringCurrent();
     // For a moment the page was too short to be scrolled, so the browser went to its top.
     scroller.scrollTop = top;
@@ -146,13 +170,15 @@
   function linkAt(event) {
     const { target } = event;
     const link = target.closest('a[href]');
-    const copied = target.closest('small') && event.pointerType !== 'touch';
+    const copied = target.closest('.mv-id') && event.pointerType !== 'touch';
     if (link || copied || String(window.getSelection() || '')) return link;
     const row = target.closest('.mv-list tbody tr');
     return row && row.querySelector('a[href]');
   }
 
   root.addEventListener('click', (event) => {
+    const day = event.target.closest('.wk-day-b');
+    if (day) openDay(day.closest('.wk-both'), day.dataset.day);
     const link = linkAt(event);
     if (!link || event.button !== 0) return;
     const url = new URL(link.href);
@@ -172,9 +198,9 @@
     open(url, followed(link));
   });
 
-  root.addEventListener('change', (event) => {
+  [root, bar].forEach((part) => part.addEventListener('change', (event) => {
     if (event.target.matches('[data-applies]')) open(formAddress(), sayWhere);
-  });
+  }));
 
   root.addEventListener('submit', (event) => {
     event.preventDefault();
@@ -183,7 +209,7 @@
     const asked = document.activeElement !== byId('mvLimit');
     if (asked) url.searchParams.delete('show');
     open(url, () => {
-      if (asked) say(byId('mvSay') || byId('mvNeedHint'));
+      if (asked) say(byId('mvSay') || byId('mvNeedError'));
       else sayWhere();
     });
   });
@@ -199,6 +225,7 @@
     open(new URL(window.location.href), goBack, true);
   });
 
+  openDays();
   bringCurrent();
   // Firefox gives the strip its full width only after the page's scripts have run.
   window.addEventListener('load', bringCurrent);

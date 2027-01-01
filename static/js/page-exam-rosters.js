@@ -3,7 +3,8 @@
  *
  * - The navigator (GET, counts and timetable facts only) lists rooms by day,
  *   period and group - rooms the timetable could not room and online rooms
- *   last - or exams by time, program and flags.
+ *   last - or exams by time, program and flags. What narrows the list stands
+ *   in the bars over both panes.
  * - Choosing a room or an exam loads its roster (POST, audited, fail-closed)
  *   into the pane through the shared roster (static/js/exam-roster.js), and
  *   is a history entry: Back returns to the previous room. The address holds
@@ -15,7 +16,8 @@
  *   and Esc return.
  * - Export to Excel opens the phase-1 dialog (static/js/exam-student-export.js)
  *   preset to the scope on screen, through the host this page lends it.
- * - Below 800px the page is master-detail: the navigator, then the pane.
+ * - Below 800px the page is master-detail: the bars and the navigator, then
+ *   the pane.
  *
  * Every sentence comes from #examRosterCopy in the page language.
  */
@@ -36,6 +38,7 @@
   const FIND_LIMIT = 8;
   const NARROW = '(max-width: 799px)';
   const WEEK_ORDER = [6, 0, 1, 2, 3, 4, 5]; // Sunday first (Python weekday numbers)
+  const COMMA = words.locale === 'ar' ? '، ' : ', ';
   // The navigator's section lists, each item opening its section's list:
   // parts the timetable could not room, and students with no seat.
   const SECTION_LISTS = ['not_assigned', 'no_seat'];
@@ -133,29 +136,37 @@
   const sectionItems = from => (SECTION_LISTS.includes(from) && nav?.[from]) || [];
   const sectionItemOf = pick => (pick ? sectionItems(pick.from).find(item => R.groupKey(item) === pick.key) || null : null);
 
-  function dayParts(code) {
-    const match = /^W(\d+)-(.+)$/.exec(String(code));
-    return match ? { week: Number(match[1]), label: match[2] } : { week: 1, label: String(code) };
-  }
-
-  function examTitle(exam) {
-    const name = words.locale === 'ar' && exam?.name_ar ? exam.name_ar : exam?.name;
-    const out = document.createDocumentFragment();
-    out.append(bdi(exam?.code || ''));
-    if (name) out.append(' · ', R.nameNode(courseDisplayName(name)));
-    return out;
-  }
+  const examName = exam => courseDisplayName((words.locale === 'ar' && exam?.name_ar ? exam.name_ar : exam?.name) || '');
+  const examTitle = exam => R.examTitle(exam?.code || '', examName(exam));
 
   function sectionLabel(item) {
     const name = R.sectionName(item);
     return item.section_status === 'mapped' ? bdi(name) : document.createTextNode(name);
   }
 
+  // The sections of a room, exam by exam: "MATH101 M1, M3 (part 1 of 2)".
+  function sectionsByExam(sections) {
+    const exams = new Map();
+    sections.forEach(section => {
+      const name = document.createDocumentFragment();
+      name.append(sectionLabel(section));
+      if (section.parts > 1) name.append(' (', words.fragment('item-part', { part: ltr(section.part), parts: ltr(section.parts) }), ')');
+      if (!exams.has(section.exam)) exams.set(section.exam, []);
+      exams.get(section.exam).push(name);
+    });
+    return R.join([...exams].map(([code, names]) => {
+      const out = document.createDocumentFragment();
+      out.append(bdi(code), ' ', R.join(names, COMMA));
+      return out;
+    }));
+  }
+
   // ── Provenance ──────────────────────────────────────────────
-  // The header names ONE build: its check and its time together, from the
+  // The page names ONE build: its check and its time together, from the
   // newest answer seen (the navigator, a list, a lookup or a search). An
   // answer from a newer build than the navigator's brings the navigator up to
-  // it - a GET the same cached build answers - so its counts agree too.
+  // it - a GET the same cached build answers - so its counts agree too. Lists
+  // that match say so beside their time; sections that changed are a note.
 
   const buildTime = iso => {
     const time = Date.parse(iso || '');
@@ -164,15 +175,27 @@
 
   function paintProvenance() {
     if (!shown) return;
-    $('examRostersCheck').replaceChildren(' · ', R.checkLine(shown.check));
+    const line = R.checkLine(shown.check);
+    const matches = line.dataset.check === 'matches';
+    $('examRostersCheck').replaceChildren(...(matches ? [line] : []));
+    $('examRostersChangedWords').replaceChildren(...(matches ? [] : line.childNodes));
+    $('examRostersChanged').hidden = matches;
     $('examRostersChecked').replaceChildren(words.fragment('lists-checked', { time: ltr(R.clock(shown.checked_at)) }));
   }
 
+  function renderTerm() {
+    const term = () => words.fragment('term', { year: ltr(nav.run.academic_year), term: ltr(nav.run.term) });
+    $('examRostersTerm').replaceChildren(term());
+    $('examRostersTerm').hidden = false;
+    // Where the students come from stands behind the sign, after the run.
+    const about = $('examRostersAbout');
+    const lists = about.querySelector('.et-about-lists') || el('span', { class: 'et-about-lists' });
+    lists.replaceChildren(words.fragment('lists-source', { term: term() }));
+    if (!lists.isConnected) about.append(' ', lists);
+  }
+
   function renderProvenance(answer) {
-    if (nav?.run) {
-      const term = words.fragment('term', { year: ltr(nav.run.academic_year), term: ltr(nav.run.term) });
-      $('examRostersLists').replaceChildren(words.fragment('lists-source', { term }));
-    }
+    if (nav?.run) renderTerm();
     if (answer?.checked_at && answer.check && (!shown || buildTime(answer.checked_at) >= buildTime(shown.checked_at))) {
       shown = { check: answer.check, checked_at: answer.checked_at };
     }
@@ -207,9 +230,35 @@
 
   // ── Navigator: loading ──────────────────────────────────────
 
+  const layout = $('examRostersLayout');
+  // The page's bar grows with a long name: what sticks under it needs its height.
+  const bar = document.querySelector('.page-header');
+  if (bar && window.ResizeObserver) new ResizeObserver(() => layout.style.setProperty('--et-bar-h', `${bar.offsetHeight}px`)).observe(bar);
+
   function navSkeleton() {
+    layout.dataset.state = 'loading';
     $('examRostersNavState').replaceChildren(el('div', { class: 'et-roster-skeleton', 'aria-busy': 'true' },
-      ...Array.from({ length: 6 }, () => el('span', { class: 'et-skeleton-bar is-item' }))));
+      ...Array.from({ length: 6 }, () => el('span', { class: 'skel-cell et-skeleton-bar is-item' }))));
+  }
+
+  function failure(content, retry) {
+    const alert = el('div', { class: 'et-roster-error', role: 'alert' }, el('span', {}, content));
+    if (retry) {
+      const button = el('button', { type: 'button', class: 'btn btn-sm btn-outline-secondary' }, words.raw('try-again'));
+      button.addEventListener('click', retry);
+      alert.append(button);
+    }
+    return alert;
+  }
+
+  // No lists to go through: why, once, in the middle of the work, in place of
+  // the bars and both panes. No student of a list shown before stays.
+  function stop(content, retry = null) {
+    closeLookup({ focus: false, reload: false });
+    clearPane();
+    layout.dataset.state = 'stopped';
+    $('examRostersNavState').replaceChildren();
+    $('examRostersPaneWords').replaceChildren(failure(content, retry));
   }
 
   async function loadNav({ refresh = false } = {}) {
@@ -226,16 +275,17 @@
     $('examRostersRefresh').removeAttribute('aria-busy');
     if (error || !result.data.ok) {
       const found = R.problem(result, error);
+      const again = () => loadNav({ refresh });
       if (found.refused) {
         navRefused = found;
-        $('examRostersNavState').replaceChildren(el('div', { class: 'alert alert-warning et-refused', role: 'alert' }, found.content()));
-        $('examRostersPaneEmpty').replaceChildren(found.content());
-        $('examRostersChecked').replaceChildren('—');
+        $('examRostersChecked').replaceChildren();
+        stop(found.content());
+      } else if (!nav) {
+        $('examRostersChecked').replaceChildren();
+        stop(found.content(), again);
       } else {
-        const retry = el('button', { type: 'button', class: 'btn btn-sm btn-outline-secondary' }, words.raw('try-again'));
-        retry.addEventListener('click', () => loadNav({ refresh }));
-        $('examRostersNavState').replaceChildren(el('div', { class: 'alert alert-danger et-roster-error', role: 'alert' }, el('span', {}, found.content()), retry));
-        // The build the header named is still the one on screen.
+        $('examRostersNavState').replaceChildren(failure(found.content(), again));
+        // The build the page named is still the one on screen.
         paintProvenance();
       }
       renderExportState();
@@ -243,11 +293,13 @@
     }
     navRefused = null;
     const first = !nav;
+    const stopped = layout.dataset.state === 'stopped';
     nav = result.data;
+    delete layout.dataset.state;
     $('examRostersNavState').replaceChildren();
     renderProvenance(nav);
     renderExportState();
-    if (first) applyAddress({ initial: true });
+    if (first || stopped) applyAddress({ initial: first });
     else renderNavKeepingFocus();
     return true;
   }
@@ -294,48 +346,50 @@
       button.setAttribute('aria-checked', String(on));
       button.tabIndex = on ? 0 : -1;
     });
-    $('examRostersByRoom').hidden = state.view !== 'room';
-    $('examRostersByCourse').hidden = state.view !== 'course';
-    $('examRostersScreenBackText').textContent = words.raw(state.view === 'room' ? 'back-rooms' : 'back-courses');
-    if (state.view === 'room') renderRoomNav();
+    const byRoom = state.view === 'room';
+    $('examRostersByRoom').hidden = !byRoom;
+    $('examRostersDayPanel').hidden = !byRoom;
+    $('examRostersByCourse').hidden = byRoom;
+    $('examRostersCourses').hidden = byRoom;
+    $('examRostersScreenBackText').textContent = words.raw(byRoom ? 'back-rooms' : 'back-courses');
+    if (byRoom) renderRoomNav();
     else renderCourseNav();
   }
 
+  // A tick over the list, and how many of the list it would leave.
+  function renderTick(id, on, n) {
+    $(id).checked = on;
+    $(`${id}Count`).replaceChildren(bdi(R.NUMBER.format(n)));
+  }
+
+  function renderNavCount(key, n) {
+    $('examRostersNavCount').replaceChildren(words.fragment(n === 1 ? `${key}-one` : key, { n: count(n) }));
+  }
+
+  // The days in one strip, week after week, each with the students who sit an exam on it.
   function renderDays() {
-    const grid = $('examRostersDays');
-    const columns = [];
-    nav.days.forEach(day => {
-      const key = Number.isInteger(day.weekday) ? day.weekday : `x-${dayParts(day.day).label}`;
-      if (!columns.includes(key)) columns.push(key);
-    });
-    columns.sort((a, b) => {
-      const rank = key => (typeof key === 'number' ? WEEK_ORDER.indexOf(key) : 7);
-      return rank(a) - rank(b);
-    });
-    const weeks = [...new Set(nav.days.map(day => dayParts(day.day).week))].sort((a, b) => a - b);
-    grid.style.setProperty('--et-day-columns', String(columns.length));
-    // One week needs no week column: its days take the whole width.
-    grid.classList.toggle('is-one-week', weeks.length <= 1);
-    const cells = [];
-    weeks.forEach(week => {
-      if (weeks.length > 1) cells.push(el('span', { class: 'et-week-label', 'aria-hidden': 'true' }, `W${week}`));
-      columns.forEach(column => {
-        const day = nav.days.find(item => dayParts(item.day).week === week
-          && (Number.isInteger(item.weekday) ? item.weekday : `x-${dayParts(item.day).label}`) === column);
-        if (!day) {
-          cells.push(el('span', { class: 'et-day-gap', 'aria-hidden': 'true' }));
-          return;
-        }
+    const strip = $('examRostersDays');
+    const weekOf = day => R.dayParts(day.day).week ?? 1;
+    const weekdayOf = day => (Number.isInteger(day.weekday) ? day.weekday : `x-${R.dayParts(day.day).label}`);
+    const rank = key => (typeof key === 'number' ? WEEK_ORDER.indexOf(key) : 7);
+    const columns = [...new Set(nav.days.map(weekdayOf))].sort((a, b) => rank(a) - rank(b));
+    const weeks = [...new Set(nav.days.map(weekOf))].sort((a, b) => a - b);
+    // What the strip needs to stand in one line (page-exam-rosters.css).
+    strip.style.setProperty('--et-days', String(columns.length));
+    strip.style.setProperty('--et-weeks', String(weeks.length));
+    strip.replaceChildren(...weeks.map(week => el('div', { class: 'et-week', role: 'presentation' },
+      weeks.length > 1 ? el('span', { class: 'et-week-label', 'aria-hidden': 'true' }, words.fragment('week', { n: ltr(week) })) : null,
+      columns.map(column => {
+        const day = nav.days.find(item => weekOf(item) === week && weekdayOf(item) === column);
+        if (!day) return el('span', { class: 'et-day-gap', 'aria-hidden': 'true' });
         const selected = day.day === state.day;
-        cells.push(el('button', {
+        return el('button', {
           type: 'button', role: 'tab', class: 'et-day-tab', id: `examRostersDay${day.day_no}`, 'data-day': day.day,
           'aria-selected': String(selected), 'aria-controls': 'examRostersDayPanel', tabindex: selected ? '0' : '-1',
-          'aria-label': words.text('day-tab', { day: day.day, n: R.NUMBER.format(day.students) }),
-        }, bdi(dayParts(day.day).label), el('small', {}, R.NUMBER.format(day.students))));
-      });
-    });
-    grid.replaceChildren(...cells);
-    const selectedTab = grid.querySelector('[aria-selected="true"]');
+          'aria-label': words.text('day-tab', { day: R.day(day.day), n: R.NUMBER.format(day.students) }),
+        }, el('span', {}, R.weekday(R.dayParts(day.day).label)), el('small', {}, R.NUMBER.format(day.students)));
+      }))));
+    const selectedTab = strip.querySelector('[aria-selected="true"]');
     if (selectedTab) $('examRostersDayPanel').setAttribute('aria-labelledby', selectedTab.id);
   }
 
@@ -348,12 +402,12 @@
       const on = item.slot_index === state.slot;
       const empty = !item.exams.length;
       return el('button', {
-        type: 'button', role: 'radio', class: `et-nav-chip${empty ? ' is-empty' : ''}`, 'data-slot': String(item.slot_index),
+        type: 'button', role: 'radio', class: `ux-seg-item et-nav-chip${empty ? ' is-empty' : ''}`, 'data-slot': String(item.slot_index),
         'aria-checked': String(on), tabindex: on ? '0' : '-1',
         // Distinct students, as a day tab and the file's Period summary count
         // them: a student with a clash sits twice in a period, but is one student.
         'aria-label': empty ? words.text('period-empty', { period: item.period }) : words.text('period-chip', { period: item.period, n: R.NUMBER.format(item.students) }),
-      }, bdi(item.period), empty ? null : el('small', { 'aria-hidden': 'true' }, R.NUMBER.format(item.students)));
+      }, bdi(item.period), empty ? null : el('small', { class: 'ux-seg-meta', 'aria-hidden': 'true' }, R.NUMBER.format(item.students)));
     }));
   }
 
@@ -364,7 +418,7 @@
     $('examRostersGroups').replaceChildren(...options.map(group => {
       const on = group === state.group;
       return el('button', {
-        type: 'button', role: 'radio', class: 'et-nav-chip', 'data-group': group, 'aria-checked': String(on), tabindex: on ? '0' : '-1',
+        type: 'button', role: 'radio', class: 'ux-seg-item et-nav-chip', 'data-group': group, 'aria-checked': String(on), tabindex: on ? '0' : '-1',
       }, words.raw(group === 'all' ? 'group-all' : `group-${group.toLowerCase()}`));
     }));
   }
@@ -373,48 +427,55 @@
     return room.review.length > 0;
   }
 
+  // A state of a room, a section or an exam: a dot and its words.
+  const mark = (tone, content) => el('span', { class: `pill-status et-mark is-${tone}` }, el('span', {}, content));
+  const clashMark = n => mark('clash', words.fragment('item-clash', { n: count(n) }));
+  const sameDayMark = n => mark('sameday', words.fragment('item-same_day', { n: count(n) }));
+  const noSeatMark = n => mark('critical', words.fragment('item-no_seat', { n: count(n) }));
+  const changedMark = () => mark('warning', words.raw('item-changed'));
+
+  function navItem(attributes, { code, online = false, figure, detail = null, marks = [], chosen }) {
+    return el('li', {}, el('button', { type: 'button', class: 'et-nav-item', ...attributes, 'aria-current': chosen && !lookup ? 'true' : null, tabindex: '-1' },
+      el('span', { class: 'et-nav-code' }, code, online ? [' ', el('span', { class: 'alert-chip' }, words.raw('online'))] : null),
+      figure,
+      el('span', { class: 'et-nav-detail' }, detail ? el('span', {}, detail) : null, marks.filter(Boolean).flatMap(node => [' ', node]))));
+  }
+
+  const navFigure = (...content) => el('span', { class: 'et-nav-figure' }, ...content);
+
   function roomItem(room) {
-    const over = room.capacity && room.seated_now > room.capacity;
-    const full = room.capacity && !over && room.seated_now >= 0.95 * room.capacity;
-    const figure = el('span', { class: `et-nav-figure${over ? ' is-over' : full ? ' is-full' : ''}` },
-      bdi(`${R.NUMBER.format(room.seated_now)}/${R.NUMBER.format(room.capacity || 0)}`));
-    if (over) figure.append(' ', words.raw('over-capacity'));
+    const now = el('b', {}, bdi(R.NUMBER.format(room.seated_now)));
     // What the room's own list holds: a student without a seat is in no
     // room's list, so a room never counts one (the period's No seat does).
-    const details = room.sections.map(section => {
-      const bits = [bdi(section.exam), ' ', sectionLabel(section)];
-      if (section.parts > 1) bits.push(' · ', words.fragment('item-part', { part: ltr(section.part), parts: ltr(section.parts) }));
-      if (section.membership !== 'matches') bits.push(' · ', el('span', { class: 'is-warning' }, words.raw('item-changed')));
-      const out = document.createDocumentFragment();
-      out.append(...bits);
-      return out;
+    const changed = room.sections.filter(section => section.membership !== 'matches');
+    return navItem({ 'data-room': room.room_code, 'data-slot': String(room.slot_index) }, {
+      code: bdi(room.room_code), online: room.online, chosen: state.room === room.room_code,
+      figure: room.capacity ? navFigure(words.fragment('figure-of', { now, capacity: count(room.capacity) })) : navFigure(now),
+      detail: sectionsByExam(room.sections),
+      marks: [
+        room.capacity && room.seated_now > room.capacity ? mark('critical', words.raw('over-capacity')) : null,
+        // One of several sections changed: which one.
+        !changed.length ? null : changed.length === room.sections.length ? changedMark()
+          : mark('warning', words.fragment('item-changed-some', { sections: R.join(changed.map(sectionLabel), COMMA) })),
+        room.flags.clash ? clashMark(room.flags.clash) : null,
+        room.flags.same_day ? sameDayMark(room.flags.same_day) : null,
+      ],
     });
-    if (room.flags.clash) details.push(el('span', { class: 'is-clash' }, words.fragment('item-clash', { n: count(room.flags.clash) })));
-    if (room.flags.same_day) details.push(el('span', { class: 'is-warning' }, words.fragment('item-same_day', { n: count(room.flags.same_day) })));
-    const chosen = state.room === room.room_code && !lookup;
-    return el('li', {}, el('button', {
-      type: 'button', class: 'et-nav-item', 'data-room': room.room_code, 'data-slot': String(room.slot_index),
-      'aria-current': chosen ? 'true' : null, tabindex: '-1',
-    }, el('span', { class: 'et-nav-code' }, bdi(room.room_code), room.online ? [' ', el('span', { class: 'et-online-badge' }, words.raw('online'))] : null),
-    figure, el('span', { class: 'et-nav-detail' }, R.join(details))));
   }
 
   function sectionItem(item, from) {
     const key = R.groupKey(item);
-    const chosen = state.section?.key === key && state.section.from === from && !lookup;
-    const figure = from === 'no_seat' ? item.no_seat : item.now;
-    const detail = from === 'no_seat'
-      ? R.join([
-        el('span', { class: 'is-clash' }, words.fragment('item-no_seat', { n: count(item.no_seat) })),
-        item.membership === 'new' ? el('span', { class: 'is-warning' }, words.raw('marker-new'))
-          : item.membership !== 'matches' ? el('span', { class: 'is-warning' }, words.raw('item-changed')) : null,
-      ])
-      : words.raw('item-not_assigned');
-    return el('li', {}, el('button', {
-      type: 'button', class: 'et-nav-item', 'data-section-group': key, 'data-from': from, 'aria-current': chosen ? 'true' : null, tabindex: '-1',
-    }, el('span', { class: 'et-nav-code' }, bdi(item.exam), ' ', sectionLabel(item)),
-    el('span', { class: 'et-nav-figure' }, bdi(R.NUMBER.format(figure))),
-    el('span', { class: 'et-nav-detail' }, detail)));
+    const unseated = from === 'no_seat';
+    const code = document.createDocumentFragment();
+    code.append(bdi(item.exam), ' ', sectionLabel(item));
+    return navItem({ 'data-section-group': key, 'data-from': from }, {
+      code, chosen: state.section?.key === key && state.section.from === from,
+      figure: navFigure(el('b', {}, bdi(R.NUMBER.format(unseated ? item.no_seat : item.now)))),
+      marks: unseated ? [
+        noSeatMark(item.no_seat),
+        item.membership === 'matches' ? null : mark('warning', words.raw(item.membership === 'new' ? 'item-new' : 'item-changed')),
+      ] : [mark('critical', words.raw('item-not_assigned'))],
+    });
   }
 
   function sectionScopeKey() {
@@ -430,7 +491,7 @@
   // spaces between its codes, counts and separators.
   function navGroup(heading, items, { danger = false } = {}) {
     const nodes = [];
-    if (heading) nodes.push(el('div', { class: `et-nav-heading${danger ? ' is-danger' : ''}`, role: 'heading', 'aria-level': '4' }, el('span', {}, heading)));
+    if (heading) nodes.push(el('div', { class: `et-nav-heading${danger ? ' is-danger' : ''}`, role: 'heading', 'aria-level': '3' }, el('span', {}, heading)));
     nodes.push(el('ul', { class: 'et-nav-list' }, items));
     return nodes;
   }
@@ -444,11 +505,9 @@
     const rooms = nav.rooms.filter(room => room.slot_index === state.slot && inGroup(room));
     const unassigned = nav.not_assigned.filter(item => item.slot_index === state.slot && inGroup(item));
     const noSeat = (nav.no_seat || []).filter(item => item.slot_index === state.slot && inGroup(item));
-    const review = rooms.filter(roomNeedsReview).length + unassigned.length + noSeat.length;
-    const toggle = $('examRostersRoomReview');
-    toggle.replaceChildren(el('span', {}, words.fragment('needs-review', { n: count(review) })));
-    toggle.setAttribute('aria-pressed', String(state.roomReview));
+    renderTick('examRostersRoomReview', state.roomReview, rooms.filter(roomNeedsReview).length + unassigned.length + noSeat.length);
     const shown = state.roomReview ? rooms.filter(roomNeedsReview) : rooms;
+    renderNavCount('rooms-shown', shown.length);
     const regular = shown.filter(room => !room.online);
     const online = shown.filter(room => room.online);
     const list = $('examRostersRooms');
@@ -472,25 +531,23 @@
     rovingItems(list);
   }
 
-  function examFlagWords(exam) {
-    const bits = [];
-    if (exam.flags.clash) bits.push(el('span', { class: 'is-clash' }, words.fragment('item-clash', { n: count(exam.flags.clash) })));
-    if (exam.flags.same_day) bits.push(el('span', { class: 'is-warning' }, words.fragment('item-same_day', { n: count(exam.flags.same_day) })));
-    if (exam.flags.no_seat) bits.push(el('span', { class: 'is-clash' }, words.fragment('item-no_seat', { n: count(exam.flags.no_seat) })));
-    if (exam.review.includes('changed')) bits.push(el('span', { class: 'is-warning' }, words.raw('item-changed')));
-    if (exam.flags.not_recorded) bits.push(words.raw('item-not_recorded'));
-    if (exam.flags.not_assigned) bits.push(words.raw('item-not_assigned'));
-    return bits;
-  }
-
   function courseItem(exam) {
-    const name = words.locale === 'ar' && exam.name_ar ? exam.name_ar : exam.name;
-    const chosen = state.course === exam.code && !lookup;
-    return el('li', {}, el('button', {
-      type: 'button', class: 'et-nav-item', 'data-course': exam.code, 'aria-current': chosen ? 'true' : null, tabindex: '-1',
-    }, el('span', { class: 'et-nav-code' }, bdi(exam.code), exam.online ? [' ', el('span', { class: 'et-online-badge' }, words.raw('online'))] : null),
-    el('span', { class: 'et-nav-figure', 'aria-label': words.text('item-students', { n: R.NUMBER.format(exam.students) }) }, bdi(R.NUMBER.format(exam.students))),
-    el('span', { class: 'et-nav-detail' }, R.join([name ? R.nameNode(courseDisplayName(name)) : null, ...examFlagWords(exam)]))));
+    const name = examName(exam);
+    const { flags, review } = exam;
+    return navItem({ 'data-course': exam.code }, {
+      code: bdi(exam.code), online: exam.online, chosen: state.course === exam.code,
+      figure: el('span', { class: 'et-nav-figure', 'aria-label': words.text('item-students', { n: R.NUMBER.format(exam.students) }) },
+        el('b', {}, bdi(R.NUMBER.format(exam.students)))),
+      detail: name ? R.nameNode(name) : null,
+      marks: [
+        flags.clash ? clashMark(flags.clash) : null,
+        flags.same_day ? sameDayMark(flags.same_day) : null,
+        flags.no_seat ? noSeatMark(flags.no_seat) : null,
+        review.includes('changed') ? changedMark() : null,
+        flags.not_recorded ? mark('none', words.raw('item-not_recorded')) : null,
+        flags.not_assigned ? mark('critical', words.raw('item-not_assigned')) : null,
+      ],
+    });
   }
 
   function renderCourseNav() {
@@ -502,13 +559,10 @@
     program.value = state.program;
     $('examRostersSort').value = state.sort;
     const inProgram = nav.exams.filter(exam => !state.program || (exam.programs[state.program] || 0) > 0);
-    const clashes = inProgram.filter(exam => exam.flags.clash > 0).length;
-    const reviews = inProgram.filter(exam => exam.review.length > 0).length;
-    $('examRostersHasClash').replaceChildren(el('span', {}, words.fragment('has-clashes', { n: count(clashes) })));
-    $('examRostersHasClash').setAttribute('aria-pressed', String(state.hasClash));
-    $('examRostersCourseReview').replaceChildren(el('span', {}, words.fragment('needs-review', { n: count(reviews) })));
-    $('examRostersCourseReview').setAttribute('aria-pressed', String(state.courseReview));
+    renderTick('examRostersHasClash', state.hasClash, inProgram.filter(exam => exam.flags.clash > 0).length);
+    renderTick('examRostersCourseReview', state.courseReview, inProgram.filter(exam => exam.review.length > 0).length);
     const shown = inProgram.filter(exam => (!state.hasClash || exam.flags.clash > 0) && (!state.courseReview || exam.review.length > 0));
+    renderNavCount('courses-shown', shown.length);
     const list = $('examRostersCourses');
     const nodes = [];
     if (!shown.length) {
@@ -575,7 +629,7 @@
     roster.clear();
     $('examRostersPaneHead').hidden = true;
     $('examRostersPaneEmpty').hidden = false;
-    if (!navRefused) $('examRostersPaneEmpty').replaceChildren(words.fragment('pane-empty'));
+    $('examRostersPaneWords').replaceChildren(words.fragment('pane-empty'));
     $('examRostersPane').setAttribute('aria-labelledby', 'examRostersPaneEmpty');
   }
 
@@ -584,33 +638,29 @@
     const slot = slotOf(scope.slot_index);
     const title = words.fragment('room-title', { room: ltr(scope.room_code) });
     const meta = [];
-    if (slot) meta.push(R.slot(slot.day, slot.period));
+    const facts = roomOf(scope.slot_index, scope.room_code);
+    if (facts?.sections?.length) meta.push(sectionsByExam(facts.sections));
     if (room) meta.push(words.fragment('seats', { now: count(room.seated_now), capacity: count(room.capacity || 0) }));
     if (room?.building && room?.floor) meta.push(words.fragment('building-floor', { building: ltr(room.building), floor: ltr(room.floor) }));
     else if (room?.building) meta.push(words.fragment('building', { building: ltr(room.building) }));
     else if (room?.floor) meta.push(words.fragment('floor', { floor: ltr(room.floor) }));
-    const facts = roomOf(scope.slot_index, scope.room_code);
-    if (facts?.sections?.length) {
-      const list = R.join(facts.sections.map(section => {
-        const out = document.createDocumentFragment();
-        out.append(bdi(section.exam), ' ', sectionLabel(section), ' (', bdi(R.NUMBER.format(section.now)), ')');
-        return out;
-      }), ', ');
-      meta.push(words.fragment('in-room', { list }));
-    }
     if (room?.online) meta.push(words.raw('online'));
-    return { title, meta: R.join(meta) };
+    // Beside the list the bars say when; where the pane is the whole screen, it does.
+    const when = slot ? el('span', { class: 'et-meta-when' }, R.slot(slot.day, slot.period), R.DOT) : '';
+    const out = document.createDocumentFragment();
+    out.append(when, R.join(meta));
+    return { title, meta: out };
   }
 
   function courseHead(code, answer, section = null) {
     const exam = examOf(code) || answer?.exams?.[code] || { code };
     const title = examTitle(exam);
-    if (section) title.append(' · ', sectionLabel(section));
+    if (section) title.append(' ', sectionLabel(section));
     const meta = [];
     meta.push(exam.scheduled === false ? words.raw('not-scheduled') : R.slot(exam.day, exam.period));
     meta.push(words.fragment('students', { n: count(answer ? answer.counts.students : (exam.students ?? 0)) }));
     const rooms = answer ? [...new Set(answer.sections.flatMap(item => item.parts.map(part => part.room)).filter(Boolean))] : (exam.rooms || []);
-    if (rooms.length) meta.push(words.fragment('rooms-list', { rooms: R.join(rooms.map(room => bdi(room)), ', ') }));
+    if (rooms.length) meta.push(words.fragment('rooms-list', { rooms: R.join(rooms.map(room => bdi(room)), COMMA) }));
     if (exam.online) meta.push(words.raw('online'));
     return { title, meta: R.join(meta) };
   }
@@ -807,7 +857,7 @@
   // Master-detail below 800px: the pane only while something is chosen. One
   // way back at a time: while a lookup is open, its own Back leads.
   function setScreen() {
-    $('examRostersLayout').dataset.screen = current || lookup ? 'pane' : 'nav';
+    layout.dataset.screen = current || lookup ? 'pane' : 'nav';
     $('examRostersScreenBack').hidden = Boolean(lookup);
   }
 
@@ -824,10 +874,10 @@
   // control that opened it), else the list's tab stop - scrolled into view,
   // never left on the page body.
   function restoreNavFocus(left) {
-    if (narrow() && $('examRostersLayout').dataset.screen === 'pane') return;
+    if (narrow() && layout.dataset.screen === 'pane') return;
     const list = state.view === 'room' ? $('examRostersRooms') : $('examRostersCourses');
     const item = findNavItem(chosenKey()) || findNavItem(left) || list.querySelector('.et-nav-item[tabindex="0"]');
-    if (!focusNavItem(item)) $('examRostersNav').querySelector('[role="tab"][aria-selected="true"], [role="radio"][aria-checked="true"]')?.focus();
+    if (!focusNavItem(item)) $('examRostersViews').querySelector('[role="radio"][aria-checked="true"]')?.focus();
   }
 
   function screenBack() {
@@ -860,27 +910,27 @@
       const node = el('a', {
         class: `et-flag et-flag--${kind === 'same_day' ? 'sameday' : kind}`, 'data-exam': code,
         href: `${window.location.pathname}?${new URLSearchParams({ run: String(RUN_ID), view: 'course', course: code })}`,
-      }, el('span', { class: 'et-flag-icon', 'aria-hidden': 'true' }), words.fragment(`flag-${kind}`, { code: ltr(code) }),
+      }, el('span', {}, words.fragment(`flag-${kind}`, { code: ltr(code) })),
       R.visuallyHidden(` — ${words.text(`flag-${kind}-full`, { code, slot: facts ? R.slotText(facts.day, facts.period) : '' })}`));
       return node;
     };
     (row.clash_with || []).forEach(code => flags.append(link('clash', code)));
     (row.same_day_with || []).forEach(code => flags.append(link('same_day', code)));
-    if (row.room_basis === 'no_seat') flags.append(el('span', { class: 'et-flag et-flag--noseat' }, el('span', { class: 'et-flag-icon', 'aria-hidden': 'true' }), words.raw('no-seat')));
+    if (row.room_basis === 'no_seat') flags.append(el('span', { class: 'et-flag et-flag--noseat' }, words.raw('no-seat')));
     // The room, or why there is none: a fresh node for each place it is said.
     const roomWords = () => ((row.room_basis === 'whole' || row.room_basis === 'split') && row.room ? bdi(row.room)
       : el('span', { class: row.room_basis === 'no_seat' ? 'et-room-noseat' : 'et-room-none' },
         words.raw(row.room_basis === 'no_seat' ? 'no-seat' : row.room_basis === 'not_scheduled' ? 'not-scheduled' : 'not-assigned')));
     const open = el('button', { type: 'button', class: 'btn btn-sm btn-outline-secondary', 'data-open-course': row.exam, 'aria-label': words.text('lookup-open-label', { code: row.exam }) },
-      words.raw('lookup-open'), ' ', el('span', { class: 'et-chevron', 'aria-hidden': 'true' }, '›'));
+      words.raw('lookup-open'));
     // In a narrow pane the row is a card: the course, then when, section and
     // room on one line under it (shown only there), then the flags.
     const when = exam.day ? R.slot(exam.day, exam.period) : words.raw('not-scheduled');
     const sub = el('span', { class: 'et-lookup-sub' }, R.join([when, sectionLabel(row), roomWords()]));
     return el('tr', { role: 'row', class: `et-lookup-row${row.clash ? ' is-clash' : ''}` },
-      el('td', { role: 'cell', class: 'et-col-day' }, exam.day ? bdi(exam.day) : words.raw('not-scheduled')),
+      el('td', { role: 'cell', class: 'et-col-day' }, exam.day ? R.day(exam.day) : words.raw('not-scheduled')),
       el('td', { role: 'cell', class: 'et-col-period' }, exam.period ? bdi(exam.period) : '—'),
-      el('td', { role: 'cell', class: 'et-col-name' }, bdi(row.exam), exam.name ? [' ', el('small', { class: 'et-lookup-name' }, R.nameNode(courseDisplayName(words.locale === 'ar' && exam.name_ar ? exam.name_ar : exam.name)))] : null, sub),
+      el('td', { role: 'cell', class: 'et-col-name' }, examTitle({ ...exam, code: row.exam }), sub),
       el('td', { role: 'cell', class: 'et-col-section' }, sectionLabel(row)),
       el('td', { role: 'cell', class: 'et-col-room' }, roomWords()), flags,
       el('td', { role: 'cell', class: 'et-col-open' }, open));
@@ -891,7 +941,7 @@
     const rows = answer.rows || [];
     const first = rows[0];
     const title = words.fragment('lookup-title', { id: ltr(studentId) });
-    const meta = first ? R.join([R.nameNode(first.name), bdi(first.program)]) : document.createTextNode('');
+    const meta = first ? R.join([R.nameNode(R.personName(first.name)), bdi(first.program)]) : document.createTextNode('');
     $('examRostersPaneHead').hidden = false;
     $('examRostersPaneEmpty').hidden = true;
     $('examRostersPane').setAttribute('aria-labelledby', 'examRostersPaneTitle');
@@ -899,11 +949,11 @@
     $('examRostersPaneMeta').replaceChildren(meta);
     $('examRostersShowInTimetable').hidden = true;
     if (!answer.found) {
-      box.replaceChildren(el('p', { class: 'et-pane-empty' }, words.fragment('lookup-none', { id: ltr(studentId) })));
+      box.replaceChildren(el('div', { class: 'empty-state' }, el('p', { class: 'empty-hint' }, words.fragment('lookup-none', { id: ltr(studentId) }))));
       return;
     }
     const summary = el('p', { class: 'et-roster-count' }, words.fragment('lookup-summary', {
-      run: ltr(RUN_ID), n: count(rows.length), clash: count(answer.counts.clash), same_day: count(answer.counts.same_day),
+      n: count(rows.length), clash: count(answer.counts.clash), same_day: count(answer.counts.same_day),
     }));
     // Each header carries its column's cell class: the table's fixed widths are set on them.
     const head = el('tr', { role: 'row' }, ...[['col-day', 'day'], ['col-period', 'period'], ['col-course', 'name'], ['col-section', 'section'], ['col-room', 'room'], ['col-flags', 'flags'], ['col-open', 'open']]
@@ -928,7 +978,7 @@
     $('examRostersRoster').hidden = true;
     $('examRostersLookup').hidden = false;
     $('examRostersLookup').replaceChildren(el('div', { class: 'et-roster-skeleton', 'aria-busy': 'true' },
-      ...Array.from({ length: 4 }, () => el('span', { class: 'et-skeleton-bar' }))));
+      ...Array.from({ length: 4 }, () => el('span', { class: 'skel-cell et-skeleton-bar' }))));
     const back = $('examRostersLookupBack');
     back.hidden = false;
     $('examRostersLookupBackText').replaceChildren(from ? words.fragment('lookup-back-to', { where: from }) : words.fragment('lookup-back'));
@@ -945,13 +995,7 @@
     if (mine !== lookupToken || !lookup) return;
     if (error || !result.data.ok) {
       const found = R.problem(result, error);
-      const alert = el('div', { class: 'alert alert-danger et-roster-error', role: 'alert' }, el('span', {}, found.content()));
-      if (!found.refused) {
-        const retry = el('button', { type: 'button', class: 'btn btn-sm btn-outline-secondary' }, words.raw('try-again'));
-        retry.addEventListener('click', () => lookupStudent(studentId));
-        alert.append(retry);
-      }
-      $('examRostersLookup').replaceChildren(alert);
+      $('examRostersLookup').replaceChildren(failure(found.content(), found.refused ? null : () => lookupStudent(studentId)));
       return;
     }
     lookup.answer = result.data;
@@ -1049,7 +1093,7 @@
       nodes.push(group('courses', courses.map(exam => {
         const label = document.createDocumentFragment();
         label.append(examTitle(exam));
-        if (exam.scheduled) label.append(' · ', R.slot(exam.day, exam.period));
+        if (exam.scheduled) label.append(R.DOT, R.slot(exam.day, exam.period));
         return option(label, () => selectCourse(exam.code, { push: true, focusPane: true }), 'course');
       })));
     }
@@ -1066,7 +1110,7 @@
         nodes.push(el('div', { class: 'et-find-note', role: 'presentation' }, words.fragment('find-failed')));
       } else if (students.matches.length) {
         nodes.push(group('students', students.matches.map(match => option(words.fragment('find-student-item', {
-          id: ltr(match.student_id), name: R.nameNode(match.name), program: ltr(match.program), n: count(match.exams),
+          id: ltr(match.student_id), name: R.nameNode(R.personName(match.name)), program: ltr(match.program), n: count(match.exams),
         }), () => lookupStudent(match.student_id), 'student'))));
         if (students.more) nodes.push(el('div', { class: 'et-find-note', role: 'presentation' }, words.fragment('find-more', { n: count(students.total - students.matches.length) })));
       }
@@ -1200,7 +1244,8 @@
       closeFind();
     }
   });
-  findList.addEventListener('mousedown', event => event.preventDefault());
+  // A press on what hangs under the field leaves the focus in it: it would close first.
+  [findList, $('examRostersFindHelp')].forEach(node => node.addEventListener('mousedown', event => event.preventDefault()));
   findList.addEventListener('click', event => {
     const node = event.target.closest('[role="option"]');
     if (node) chooseOption(findOptions.findIndex(item => item.id === node.id));
@@ -1280,17 +1325,11 @@
   });
   radioKeys($('examRostersGroups'), '[role="radio"]', next => chooseGroup(next.dataset.group));
 
-  $('examRostersRoomReview').addEventListener('click', () => {
-    state.roomReview = !state.roomReview;
-    renderNav();
-  });
-  $('examRostersHasClash').addEventListener('click', () => {
-    state.hasClash = !state.hasClash;
-    renderNav();
-  });
-  $('examRostersCourseReview').addEventListener('click', () => {
-    state.courseReview = !state.courseReview;
-    renderNav();
+  [['examRostersRoomReview', 'roomReview'], ['examRostersHasClash', 'hasClash'], ['examRostersCourseReview', 'courseReview']].forEach(([id, key]) => {
+    $(id).addEventListener('change', event => {
+      state[key] = event.target.checked;
+      renderNav();
+    });
   });
   $('examRostersProgram').addEventListener('change', event => {
     state.program = event.target.value;
@@ -1357,7 +1396,7 @@
     if (!nav) return;
     const left = chosenKey();
     const active = document.activeElement;
-    const lost = !active || active === document.body || $('examRostersNav').contains(active) || $('examRostersPane').contains(active);
+    const lost = !active || active === document.body || layout.contains(active);
     closeLookup({ focus: false, reload: false });
     applyAddress();
     if (lost) restoreNavFocus(left);

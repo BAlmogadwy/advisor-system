@@ -1,7 +1,8 @@
 /*
  * The Timetable Graph page's script in English and Arabic, on invented data:
  * what the server writes is put in the page's words, what somebody typed is
- * not, `false` and 0 still show, and search knows both names of a node.
+ * not, `false` and 0 still show, search knows both names of a node, and the
+ * tree begins with what stands right under the timetable.
  */
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -22,9 +23,11 @@ const NODES = [
   { id: 'course:AAA100', type: 'TTCourse', label: 'AAA100', detail: 'Program Elective', meta: { Course: 'AAA100', Name: 'Program Elective' } },
   {
     id: 'section:1', type: 'TTSection', label: 'AAA111 F1', detail: 'Program Elective | SUN 08:00-09:15',
-    meta: { Placement: 9, Day: 'SUN', Time: '08:00-09:15', Instructor: ['Best', 'Time'], Registered: 0, Locked: 'No' },
+    meta: { Placement: 9, Board: 'Term 3', Day: 'SUN', Time: '08:00-09:15', Room: 'UNASSIGNED', Instructor: ['Best', 'Time'], Registered: 0, Locked: 'No' },
   },
   { id: 'course:BBB200', type: 'TTCourse', label: 'BBB200', detail: 'Best' },
+  { id: 'slot:1', type: 'TTSlot', label: 'SUN 08:00', detail: '08:00-09:15' },
+  { id: 'course:CCC300::DATA_AND_LIFE_II', type: 'TTCourse', label: 'CCC300::DATA_AND_LIFE_II', meta: { Course: 'CCC300::DATA_AND_LIFE_II' } },
 ];
 const EDGES = [
   { id: 'p1', type: 'HAS_PLAN_TERM', source: 'scenario:1', target: 'plan:AI:3', label: 'HAS_PLAN_TERM' },
@@ -113,15 +116,46 @@ for (const language of ['en', 'ar']) {
     await ui.search('course:BBB200');
     assert.equal(ui.line(), 'Best');
     await ui.search('section:1');
-    assert.equal(ui.line(), say('Program Elective | SUN 08:00-09:15', 'Program Elective | الأحد 08:00-09:15'));
-    assert.equal(ui.rows()[say('Instructor', 'المدرس')], 'Best,Time');
+    assert.equal(ui.line(), say('Program Elective Sun 08:00–09:15', 'Program Elective الأحد 08:00–09:15'));
+    assert.equal(ui.rows()[say('Teacher', 'المدرس')], 'Best, Time');
     assert.equal(ui.rows()[say('Registered', 'المسجلون')], '0');
-    assert.equal(ui.rows()[say('Day', 'اليوم')], say('SUN', 'الأحد'));
+    assert.equal(ui.rows()[say('Day', 'اليوم')], say('Sun', 'الأحد'));
+    assert.equal(ui.rows()[say('Room', 'القاعة')], say('No room', 'بلا قاعة'));
+    assert.equal(ui.rows()[say('Board', 'اللوحة')], say('Term 3', 'المستوى 3'));
     await ui.search('plan:AI:3');
     assert.equal(ui.line(), say('Program AI', 'البرنامج AI'));
     assert.equal(ui.title(), say('AI Term 3', 'AI المستوى 3'));
     await ui.search('scenario:1');
     assert.equal(ui.title(), 'Final Term 2');
+  });
+
+  test(`${language}: times and courses are named as a person reads them`, async t => {
+    const ui = await page(t, language);
+    await ui.lens('clashes');
+    const sunday = say('Sun 08:00', 'الأحد 08:00'), course = 'CCC300 Data and Life II';
+    const drawn = [...ui.window.viewer.graph.nodes].map(node => node.label);
+    assert.deepEqual([sunday, course].filter(name => !drawn.includes(name)), []);
+    for (const [query, found] of [['SUN 08:00', sunday], [sunday, sunday], ['CCC300::DATA_AND_LIFE_II', course], ['data and life', course]]) {
+      await ui.search(query);
+      assert.equal(ui.title(), found, query);
+      assert.equal(ui.text(ui.$('GraphToolStatus')), say(`Focused ${found}.`, `العنصر المحدد الآن: ${found}.`));
+    }
+    assert.equal(ui.rows()[say('Course', 'المقرر')], course);
+  });
+
+  test(`${language}: the tree begins with what stands right under the timetable`, async t => {
+    const ui = await page(t, language);
+    const drawn = () => [...ui.window.viewer.graph.nodes].map(node => node.id);
+    const press = async id => { ui.window.viewer.callbacks.onSelect(NODES.find(node => node.id === id), 'node'); await settle(); };
+    assert.deepEqual(drawn(), ['scenario:1', 'plan:AI:3']);
+    await press('plan:AI:3');
+    assert.deepEqual(drawn(), ['scenario:1', 'plan:AI:3', 'board:7']);
+    assert.equal(ui.rows()[say('Path', 'المسار')], say('Timetable → AI Term 3', 'الجدول ← AI المستوى 3'));
+    ui.$('PlanReset').click();
+    assert.deepEqual(drawn(), ['scenario:1', 'plan:AI:3'], 'and so after it is reset');
+    await press('scenario:1');
+    ui.$('GraphCollapse').click();
+    assert.deepEqual(drawn(), ['scenario:1'], 'closed by hand it stays closed');
   });
 
   test(`${language}: false, 0 and empty details show as they are`, async t => {
@@ -145,8 +179,8 @@ for (const language of ['en', 'ar']) {
     assert.deepEqual(badges, say(BADGES, ['أفضل نمط', 'أقل الأنماط ضرراً', 'نمط بلا تعارض', 'نمط فيه مخاطرة']));
     const evidence = [...ui.$('ExplorerDetail').querySelectorAll('.tg-preview-evidence')].map(ui.text);
     assert.deepEqual(evidence, say(
-      ['Room occupied on Term 3: R1 BBB200-F1 at SUN 08:00-09:15', 'Instructor clash: A. Teacher BBB200-F1 is at SUN 08:00-09:15'],
-      ['القاعة R1 مشغولة في اللوحة المستوى 3 BBB200-F1: الأحد 08:00-09:15', 'تعارض مدرس: A. Teacher موعد BBB200-F1: الأحد 08:00-09:15'],
+      ['Room occupied on Term 3: R1 BBB200-F1 at Sun 08:00–09:15', 'Teacher clash: A. Teacher BBB200-F1 is at Sun 08:00–09:15'],
+      ['القاعة R1 مشغولة في اللوحة المستوى 3 BBB200-F1: الأحد 08:00–09:15', 'تعارض مدرس: A. Teacher موعد BBB200-F1: الأحد 08:00–09:15'],
     ));
   });
 
@@ -155,7 +189,7 @@ for (const language of ['en', 'ar']) {
     for (const mode of ['plan', 'clashes']) {
       await ui.lens(mode);
       const names = [['Term 3', say('Term 3', 'المستوى 3')], ['AI Term 3', say('AI Term 3', 'AI المستوى 3')]];
-      if (ar) names.push(['المستوى 3', 'المستوى 3'], ['AI المستوى 3', 'AI المستوى 3'], ['السيناريو', 'Final Term 2']);
+      if (ar) names.push(['المستوى 3', 'المستوى 3'], ['AI المستوى 3', 'AI المستوى 3'], ['الجدول', 'Final Term 2']);
       for (const [query, found] of names) {
         await ui.search(query);
         assert.equal(ui.title(), found, `${mode}: ${query}`);
@@ -170,7 +204,7 @@ for (const language of ['en', 'ar']) {
 
   test(`${language}: a view that is ready at once does not stay "loading"`, async t => {
     const ui = await page(t, language);
-    assert.equal(ui.title(), say('Scenario root', 'جذر السيناريو'));
+    assert.equal(ui.title(), say('The whole timetable', 'الجدول كله'));
     await ui.lens('clashes');
     assert.equal(ui.title(), say('Graph loaded', 'تم تحميل المخطط'));
   });

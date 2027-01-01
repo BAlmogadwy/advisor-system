@@ -719,17 +719,17 @@ async function split(t, { arabic = false, budget = () => BUDGET, save = body => 
 for (const arabic of [false, true]) test(`(${arabic ? 'ar' : 'en'}) split sidebar: the chip where a course differs or its programmes differ, placed in full or not; its department line as it was`, async t => {
   const exhausted = { ...STAT103, course_code: 'STAT104', course_key: 'STAT104::PLACED', used_sections: 1, remaining_sections: 0 };
   const h = await split(t, { arabic, budget: () => [...BUDGET, exhausted] });
-  const [stu, cap] = arabic ? ['الطلاب: 30', 'حد 40'] : ['30 stu', 'cap 40'];
+  const [stu, cap] = arabic ? ['الطلاب: 30', 'حد 40'] : ['30 students', '40 a section'];
   const two = arabic ? '٢ × ١٠٠ دقيقة' : '2 × 100 min';
-  const hours = arabic ? '3 ساعات' : '3h';
-  assert.deepEqual(h.chips(STAT103.course_key), [stu, hours, arabic ? 'افتراضي البرامج ٢ × ١٠٠ دقيقة' : 'programme default 2 × 100 min', cap]);
-  assert.deepEqual(h.chips(MATH243.course_key), [stu, hours, two, cap]);
-  assert.deepEqual(h.chips(COE226.course_key), [stu, hours, arabic ? 'البرامج مختلفة' : 'programmes differ', cap]);
-  assert.deepEqual(h.chips(AI333.course_key), [stu, hours, two, arabic ? 'افتراضي البرامج قياسي' : 'programme default standard', cap]);
-  assert.deepEqual(h.chips(AI201.course_key), [stu, hours, two, cap]);
+  const hours = arabic ? '3 ساعات' : '3 hours';
+  assert.deepEqual(h.chips(STAT103.course_key), [hours, arabic ? 'افتراضي البرامج ٢ × ١٠٠ دقيقة' : 'programme default 2 × 100 min', stu, cap]);
+  assert.deepEqual(h.chips(MATH243.course_key), [hours, two, stu, cap]);
+  assert.deepEqual(h.chips(COE226.course_key), [hours, arabic ? 'البرامج مختلفة' : 'programmes differ', stu, cap]);
+  assert.deepEqual(h.chips(AI333.course_key), [hours, two, arabic ? 'افتراضي البرامج قياسي' : 'programme default standard', stu, cap]);
+  assert.deepEqual(h.chips(AI201.course_key), [hours, two, stu, cap]);
   assert.ok(h.card('STAT104::PLACED').classList.contains('exhausted'));
-  assert.deepEqual(h.chips('STAT104::PLACED'), [stu, hours, arabic ? 'افتراضي البرامج ٢ × ١٠٠ دقيقة' : 'programme default 2 × 100 min', cap]);
-  assert.equal(h.card(STAT103.course_key).querySelector('.meta').textContent.trim(), arabic ? 'MATH · المستوى 7' : 'MATH · T7');
+  assert.deepEqual(h.chips('STAT104::PLACED'), [hours, arabic ? 'افتراضي البرامج ٢ × ١٠٠ دقيقة' : 'programme default 2 × 100 min', stu, cap]);
+  assert.deepEqual([...h.card(STAT103.course_key).querySelectorAll('.meta span:not(.dem)')].map(span => span.textContent), ['MATH', arabic ? 'المستوى 7' : 'Term 7']);
   assert.equal(h.card(STAT103.course_key).getAttribute('title'), `MATH · ${hours}`);
 });
 
@@ -754,7 +754,7 @@ test('split: the weekly-meetings line over the sidebar opens the dialog on a cou
   assert.deepEqual(h.notices, [{ kind: 'success', message: '2 courses now meet as their programmes set them.' }]);
   assert.equal(h.requests.filter(item => item.url === '/ops/tw/scenarios/1/budget/').length, reads + 1);
   assert.equal(box.querySelector('p').textContent, 'Weekly meetings: MATH243, STAT103 2 × 100 min (programme default) · Programmes differ: COE226 (kept 2 × 75 min)');
-  assert.deepEqual(h.chips(STAT103.course_key), ['30 stu', '3h', '2 × 100 min', 'cap 40']);
+  assert.deepEqual(h.chips(STAT103.course_key), ['3 hours', '2 × 100 min', '30 students', '40 a section']);
 });
 
 test('split: a refusal stops “Use programme defaults” and is said; on a published scenario it is off; no line for programmes that set nothing', async t => {
@@ -979,7 +979,7 @@ test('split: a sidebar answer for a scenario the page has left is dropped', asyn
   h.w.renderSidebar();
   held();
   await late;
-  assert.deepEqual(h.chips(STAT103.course_key), ['30 stu', '3h', 'programmes differ', 'cap 40'], 'scenario 2’s sidebar stays');
+  assert.deepEqual(h.chips(STAT103.course_key), ['3 hours', 'programmes differ', '30 students', '40 a section'], 'scenario 2’s sidebar stays');
   assert.ok(button(h.summary(), 'Use programme defaults (1)'));
 });
 

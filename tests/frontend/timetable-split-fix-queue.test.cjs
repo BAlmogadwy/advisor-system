@@ -40,7 +40,7 @@ const ANALYSIS = { ok: true, candidates: ['MON', 'TUE', 'WED', 'THU'].map(day =>
   day, start_time: '09:00', end_time: '10:15', status: 'feasible', solver_status: 'optimal', metrics: { exact_repair: { enabled: true, existing_lost: 0 } },
 })) };
 const USUAL = { 10: ['MON', 2], 11: ['WED', 2] };
-const USUAL_CARDS = ['Save 2 AI10 S1 MON 09:00-10:15', 'Save 2 AI11 S1 WED 09:00-10:15'];
+const USUAL_CARDS = ['Helps 2 AI10 S1 Mon 09:00–10:15', 'Helps 2 AI11 S1 Wed 09:00–10:15'];
 
 /* `answer(id)`: the day and the number saved that the read for placement `id`
    answers, a promise of them, or undefined for the usual answer: AI10 to MON,
@@ -112,7 +112,7 @@ test('FQ1 a refresh left to finish fills the count and the cards', async t => {
   const h = await harness(t);
   h.w.toggleRpanel(true);
   assert.equal(h.panel.tab, 'issues');
-  assert.equal(h.count(), '...');
+  assert.equal(h.count(), '…');
   assert.equal(h.queue().textContent.trim(), 'Calculating best moves...');
   await wait(() => h.count() === '2');
   assert.deepEqual(h.cards(), USUAL_CARDS);
@@ -177,7 +177,7 @@ test("FQ3 a write while the panel is closed: the older refresh's late answer is 
   assert.deepEqual(h.fixReads(), [10, 11]);
   assert.deepEqual(plain(h.panel.fixQueue.cache), {});
   assert.deepEqual(h.saved(), []);
-  assert.equal(h.count(), '...');
+  assert.equal(h.count(), '…');
   assert.equal(queue.textContent.trim(), 'Calculating best moves...');
 
   // Opened again, the queue reads afresh.
@@ -200,7 +200,7 @@ test('FQ4 back on Issues before the late answer: the newer queue waits for the s
   assert.equal(h.panel.tab, 'selection');
   h.w.setRpanelTab('issues');
   await settle();
-  assert.equal(h.count(), '...');
+  assert.equal(h.count(), '…');
   const queue = h.queue();
   let drawn = 0;
   const watch = new h.w.MutationObserver(() => { drawn += 1; });
@@ -214,5 +214,5 @@ test('FQ4 back on Issues before the late answer: the newer queue waits for the s
   assert.equal(drawn, 1);
   // The cards' Preview and Apply pick their move from these items by index.
   assert.deepEqual(h.saved(), [[11, 'WED', 9], [10, 'MON', 2]]);
-  assert.deepEqual(h.cards(), ['Save 9 AI11 S1 WED 09:00-10:15', USUAL_CARDS[0]]);
+  assert.deepEqual(h.cards(), ['Helps 9 AI11 S1 Wed 09:00–10:15', USUAL_CARDS[0]]);
 });

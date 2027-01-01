@@ -45,7 +45,7 @@ def _signed_in(typed: str, password: str = RIGHT) -> str | None:
 
 def _message(typed: str, password: str) -> str:
     page = Client().post(reverse("login"), {"username": typed, "password": password})
-    shown = re.search(r'role="alert">(.*?)</div>', page.content.decode())
+    shown = re.search(r'role="alert">.*?<span>(.*?)</span>', page.content.decode())
     return html.unescape(shown.group(1)) if shown else ""
 
 
@@ -165,5 +165,4 @@ def test_nobody_can_take_the_email_of_somebody_else_as_their_username():
 )
 def test_the_page_says_that_both_work(language, words):
     page = Client(HTTP_ACCEPT_LANGUAGE=language).get(reverse("login")).content.decode()
-    assert f'placeholder="{words}"' in page
-    assert f'<label for="id_username" class="sr-only">{words}</label>' in page
+    assert f'<label for="id_username">{words}</label>' in page

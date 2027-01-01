@@ -35,8 +35,22 @@ async function rosters(t, { url = PAGE_URL, server = rosterServer(), ...options 
   ui.tabs = () => [...ui.$('examRostersRoster').querySelectorAll('[role="tab"]')];
   ui.chip = flag => ui.chips().find(chip => chip.dataset.flag === flag);
   ui.address = () => new URL(ui.window.location.href);
+  // What the page says of its lists: that they match, beside their time, or how many
+  // sections changed, in a note over the page - one of the two, never both.
+  ui.check = () => {
+    const note = ui.$('examRostersChanged');
+    assert.equal(ui.$('examRostersCheck').children.length, note.hidden ? 1 : 0);
+    return note.hidden ? ui.text('examRostersCheck') : ui.text('examRostersChangedWords');
+  };
+  // A tick over the list with its count, as it is read.
+  ui.tick = id => ui.text(ui.$(id).closest('label'));
   return ui;
 }
+
+const SUN = say('Sun', 'الأحد');
+const MON = say('Mon', 'الاثنين');
+// A name recorded in capitals, as a reader sees it.
+const readable = name => (/[a-z]/.test(name) ? name : name.replace(/[A-Z]+/g, part => part[0] + part.slice(1).toLowerCase()));
 
 const room = (ui, code) => ui.rooms().find(item => item.dataset.room === code);
 async function chooseRoom(ui, code) {
@@ -78,8 +92,7 @@ test('the page opens on the first period with its rooms, names its run and check
   assert.equal(periods[0].getAttribute('aria-label'), say('08:00-10:00, 43 students', '08:00-10:00، عدد الطلاب: 43'));
   assert.equal(ui.text(periods[0].querySelector('small')), '43');
   assert.equal(ui.text(days[0].querySelector('small')), '43', 'every Sunday student sits the morning period');
-  // One exam week: no week column is drawn or reserved.
-  assert.ok(ui.$('examRostersDays').classList.contains('is-one-week'));
+  // One exam week: its number is not said.
   assert.equal(ui.$('examRostersDays').querySelectorAll('.et-week-label').length, 0);
   const expectedRooms = fixture.index.rooms.filter(item => item.slot_index === 0 && !item.online).map(item => item.room_code);
   assert.deepEqual(ui.rooms().filter(item => item.dataset.room).map(item => item.dataset.room), expectedRooms);
@@ -88,9 +101,15 @@ test('the page opens on the first period with its rooms, names its run and check
   const headings = [...ui.$('examRostersRooms').querySelectorAll('.et-nav-heading')];
   assert.deepEqual(headings.map(node => ui.text(node)), [say('Not assigned · 1 section', 'لم تُحدَّد لها قاعة · عدد الشعب: 1')]);
   assert.ok(headings[0].classList.contains('is-danger'));
-  assert.equal(ui.text(ui.$('examRostersCheck')), say('· ✓ Lists match the saved timetable', '· ✓ القوائم مطابقة للجدول المحفوظ'));
+  assert.equal(ui.check(), say('Lists match the saved timetable', 'القوائم مطابقة للجدول المحفوظ'));
   assert.match(ui.text('examRostersChecked'), say(/^Lists checked \d\d:\d\d:\d\d$/, /^وقت مطابقة القوائم: \d\d:\d\d:\d\d$/));
-  assert.equal(ui.text('examRostersLists'), say('Imported student timetables · 1448 term 1', 'الجداول الدراسية المستوردة للطلاب · الفصل 1 من عام 1448'));
+  // The run by its label and its term; behind the sign, its number, when it
+  // was saved and where the students come from.
+  assert.equal(ui.text('examRostersRun'), fixture.index.run.label);
+  assert.equal(ui.text('examRostersTerm'), say('Term 1, 1448', 'الفصل 1، 1448'));
+  assert.match(ui.text('examRostersAbout'), say(
+    new RegExp(`^Saved timetable #${RUN}, saved \\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d\\. The students come from the imported student timetables of Term 1, 1448\\.$`),
+    new RegExp(`^الجدول المحفوظ رقم ${RUN}، حُفظ في \\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d\\. الطلاب من الجداول الدراسية المستوردة للطلاب في الفصل 1، 1448\\.$`)));
   assert.equal(ui.$('examRostersExport').getAttribute('aria-disabled'), 'false');
   assert.equal(ui.$('examRostersPane').getAttribute('aria-labelledby'), 'examRostersPaneEmpty');
   assert.equal(ui.text('examRostersPaneEmpty'), say('Choose a room or a course to see its students.', 'اختر قاعة أو مقرراً لعرض طلابه.'));
@@ -120,8 +139,8 @@ test('choosing a room loads its list once, audited by POST, with focus kept on t
   assert.equal(ui.$('examRostersPane').getAttribute('aria-labelledby'), 'examRostersPaneTitle');
   assert.equal(ui.text('examRostersPaneTitle'), say('Room F-A', 'القاعة F-A'));
   assert.equal(ui.text('examRostersPaneMeta'), say(
-    'Sun 08:00-10:00 · Seats: 12 of 20 · Building 172, floor 1 · In this room: MATH101 F1 (12)',
-    'Sun 08:00-10:00 · المقاعد: 12 من 20 · المبنى 172، الدور 1 · في هذه القاعة: MATH101 F1 (12)'));
+    'Sun 08:00-10:00 · MATH101 F1 · Seats: 12 of 20 · Building 172, floor 1',
+    'الأحد 08:00-10:00 · MATH101 F1 · المقاعد: 12 من 20 · المبنى 172، الدور 1'));
   assert.equal(ui.rows().length, 12);
   assert.equal(ui.text('examRostersLive'), say('Room F-A: 12 students · Clash 6 · Same day 6', 'القاعة F-A: عدد الطلاب 12 · تعارض: 6 · اليوم نفسه: 6'));
 
@@ -148,14 +167,14 @@ test('a room\'s items read seats, sections, parts and flags as words; rooms sort
   assert.deepEqual(items.map(item => item.dataset.room), expected.map(item => item.room_code));
   const split = room(ui, 'M-C');
   const facts = expected.find(item => item.room_code === 'M-C');
-  assert.equal(ui.text(split.querySelector('.et-nav-figure')), `${facts.seated_now}/${facts.capacity}`);
-  assert.equal(ui.text(split.querySelector('.et-nav-detail')), say('MATH101 M1 · part 2 of 2', 'MATH101 M1 · الجزء 2 من 2'));
+  assert.equal(ui.text(split.querySelector('.et-nav-figure')), say(`${facts.seated_now} of ${facts.capacity}`, `${facts.seated_now} من ${facts.capacity}`));
+  assert.equal(ui.text(split.querySelector('.et-nav-detail')), say('MATH101 M1 (part 2 of 2)', 'MATH101 M1 (الجزء 2 من 2)'));
   // Part 1 of the split section sits CS and IS students: their flags as words.
   const first = expected.find(item => item.room_code === 'M-B');
   assert.ok(first.flags.clash > 0 && first.flags.same_day > 0);
   assert.equal(ui.text(room(ui, 'M-B').querySelector('.et-nav-detail')), say(
-    `MATH101 M1 · part 1 of 2 · Clash ${first.flags.clash} · Same day ${first.flags.same_day}`,
-    `MATH101 M1 · الجزء 1 من 2 · تعارض: ${first.flags.clash} · اليوم نفسه: ${first.flags.same_day}`));
+    `MATH101 M1 (part 1 of 2) Clash ${first.flags.clash} Same day ${first.flags.same_day}`,
+    `MATH101 M1 (الجزء 1 من 2) تعارض: ${first.flags.clash} اليوم نفسه: ${first.flags.same_day}`));
   assert.ok(room(ui, 'M-B').querySelector('.et-nav-detail .is-clash'));
   // Codes and counts are isolated left to right; nothing guesses a direction.
   assert.equal(split.querySelector('.et-nav-code bdi').dir, 'ltr');
@@ -176,10 +195,11 @@ test('periods, groups and Needs review narrow the rooms; an empty period says so
   assert.equal(ui.rooms().length, all);
   // Needs review: rooms with something to check, and the unroomed section.
   const review = ui.$('examRostersRoomReview');
-  assert.equal(ui.text(review), say('Needs review (1)', 'تحتاج مراجعة: 1'));
+  assert.equal(ui.tick('examRostersRoomReview'), say('Needs review 1', 'تحتاج مراجعة 1'));
   review.click();
   await idle();
-  assert.equal(review.getAttribute('aria-pressed'), 'true');
+  assert.equal(review.checked, true);
+  assert.equal(ui.text('examRostersNavCount'), say('0 rooms', 'القاعات: 0'), 'the count is of the rooms listed');
   assert.deepEqual(ui.rooms().map(item => item.dataset.sectionGroup || item.dataset.room), ['MATH101|unmapped:U:missing|U']);
   review.click();
   await idle();
@@ -204,8 +224,8 @@ test('a course opens with section tabs and flag chips that carry their counts, a
   await chooseCourse(ui, 'MATH101');
   assert.deepEqual(ui.server.bodies('roster'), [{ scope: { kind: 'course', exam: 'MATH101' } }]);
   const math = MATH();
-  assert.equal(ui.text('examRostersPaneTitle'), 'MATH101 · Calculus I');
-  assert.equal(ui.text('examRostersPaneMeta'), say('Sun 08:00-10:00 · Students: 43 · Rooms: M-B, M-C, F-A', 'Sun 08:00-10:00 · عدد الطلاب: 43 · القاعات: M-B, M-C, F-A'));
+  assert.equal(ui.text('examRostersPaneTitle'), 'MATH101 Calculus I');
+  assert.equal(ui.text('examRostersPaneMeta'), say('Sun 08:00-10:00 · Students: 43 · Rooms: M-B, M-C, F-A', 'الأحد 08:00-10:00 · عدد الطلاب: 43 · القاعات: M-B، M-C، F-A'));
   assert.equal(ui.$('examRostersShowInTimetable').hidden, false);
   assert.equal(ui.$('examRostersShowInTimetable').getAttribute('href'), `/exam-timetable/?run=${RUN}&focus=MATH101`);
   const tabs = ui.tabs();
@@ -213,7 +233,6 @@ test('a course opens with section tabs and flag chips that carry their counts, a
     say('All 43', 'الكل 43'), 'M1 30', 'F1 12', say('Section not recorded · Not recorded 1', 'الشعبة غير مسجلة · غير مسجل 1'),
   ]);
   assert.deepEqual(tabs.map(tab => tab.getAttribute('aria-selected')), ['true', 'false', 'false', 'false']);
-  assert.ok(tabs[3].classList.contains('is-unrecorded'));
   const panel = ui.$('examRostersRosterListPanel');
   assert.equal(panel.getAttribute('role'), 'tabpanel');
   assert.equal(panel.getAttribute('aria-labelledby'), tabs[0].id);
@@ -258,9 +277,10 @@ test('a row shows the allowed fields only, codes left to right, a clash stripe a
   const row = ui.rows().find(item => item.querySelector('.et-col-id').textContent === String(data.student_id));
   assert.ok(row.classList.contains('is-clash'));
   const cells = [...row.children].map(cell => cell.className);
-  assert.deepEqual(cells, ['et-col-number', 'et-col-id', 'et-col-name', 'et-col-program', 'et-col-section', 'et-col-room', 'et-col-flags']);
+  assert.deepEqual(cells, ['et-col-number', 'et-col-name', 'et-col-id', 'et-col-section', 'et-col-room', 'et-col-program', 'et-col-flags']);
   assert.equal(row.querySelector('.et-col-id bdi').dir, 'ltr');
-  assert.equal(row.querySelector('.et-col-name bdi').textContent, data.name);
+  assert.equal(data.name, data.name.toUpperCase(), 'recorded in capitals');
+  assert.equal(row.querySelector('.et-col-name bdi').textContent, readable(data.name));
   assert.equal(row.querySelector('.et-col-name bdi').hasAttribute('dir'), false, 'names keep their own direction');
   assert.equal(ui.text(row.querySelector('.et-col-room')), say(`${data.room} ${data.part} of 2`, `${data.room} ${data.part} من 2`));
   const [clash, sameDay] = row.querySelectorAll('.et-col-flags a.et-flag');
@@ -268,7 +288,7 @@ test('a row shows the allowed fields only, codes left to right, a clash stripe a
   assert.equal(clash.getAttribute('href'), `/exam-timetable/rosters/?run=${RUN}&view=course&course=${data.clash_with[0]}`);
   assert.equal(clash.querySelector('.visually-hidden').textContent, say(
     ` — Another exam at the same time: ${data.clash_with[0]}, Sun 08:00-10:00`,
-    ` — اختبار آخر في الوقت نفسه: ${data.clash_with[0]}، Sun 08:00-10:00`));
+    ` — اختبار آخر في الوقت نفسه: ${data.clash_with[0]}، الأحد 08:00-10:00`));
   assert.ok(ui.text(clash).startsWith(say(`Clash · ${data.clash_with[0]}`, `تعارض · ${data.clash_with[0]}`)));
   assert.ok(ui.text(sameDay).startsWith(say(`Same day · ${data.same_day_with[0]}`, `اليوم نفسه · ${data.same_day_with[0]}`)));
   // A clash link opens the other exam's list here, as a history entry.
@@ -280,7 +300,7 @@ test('a row shows the allowed fields only, codes left to right, a clash stripe a
   await idle();
   assert.equal(ui.window.history.length, before + 1);
   assert.equal(ui.address().searchParams.get('course'), data.clash_with[0]);
-  assert.equal(ui.text('examRostersPaneTitle').split(' · ')[0], data.clash_with[0]);
+  assert.equal(ui.$('examRostersPaneTitle').querySelector('bdi').textContent, data.clash_with[0]);
   assert.equal(ui.document.activeElement, ui.$('examRostersPaneTitle'));
   // The one row without a section: a dash, no room, and the words why.
   ui.window.history.back();
@@ -314,7 +334,7 @@ test('flag chips filter the list, say the count politely, and turn an empty resu
   const empty = ui.$('examRostersRoster').querySelector('.et-roster-empty');
   assert.equal(empty.hidden, false);
   assert.ok(empty.classList.contains('is-good'));
-  assert.equal(ui.text(empty), say('✓ Every student in MATH101 has a seat.', '✓ لكل طالب في MATH101 مقعد.'));
+  assert.equal(ui.text(empty), say('Every student in MATH101 has a seat.', 'لكل طالب في MATH101 مقعد.'));
   assert.equal(empty.querySelector('.et-roster-clear'), null, 'good news needs no clearing');
   // A text filter with no match is not good news: it offers Clear filters.
   ui.chip('all').click();
@@ -369,7 +389,7 @@ test('a column header sorts (aria-sort ascending, descending, then seat order) a
   assert.deepEqual(ids(), [...ids()].sort((a, b) => a - b));
   assert.equal(ui.groupRows().length, 0);
   assert.equal(ui.document.activeElement, header('id'));
-  assert.match(ui.$('examRostersRoster').querySelector('caption').textContent, say(/sorted by Student ID$/, /مرتبة حسب الرقم الجامعي$/));
+  assert.match(ui.$('examRostersRoster').querySelector('caption').textContent, say(/sorted by ID$/, /مرتبة حسب الرقم$/));
   header('id').click();
   await idle();
   assert.equal(header('id').closest('th').getAttribute('aria-sort'), 'descending');
@@ -392,7 +412,7 @@ test('the ID or name filter matches ID prefixes and every word of a name; Esc cl
   const ui = await rosters(t);
   await chooseCourse(ui, 'MATH101');
   const filter = ui.$('examRostersRoster').querySelector('.et-roster-filter');
-  assert.equal(filter.getAttribute('aria-label'), say('Filter by ID or name', 'تصفية بالرقم الجامعي أو الاسم'));
+  assert.equal(filter.getAttribute('aria-label'), say('Filter by ID or name', 'تصفية بالرقم أو الاسم'));
   ui.type(filter, '440200');
   await idle();
   assert.deepEqual(ui.rows().map(row => row.querySelector('.et-col-id').textContent), MATH().rows.map(row => String(row.student_id)).filter(id => id.startsWith('440200')));
@@ -416,10 +436,10 @@ const CHANGED_NOTE = say('Enrolment in M1 changed since saving: 30 then, 31 now.
 const NEW_NOTE = say('M9 is new since saving; no seats were sized for its students.', 'M9 جديدة بعد الحفظ، ولم يُحسب لطلابها مكان في القاعات.');
 const CHANGED_MATH = () => H.rosterOf({ kind: 'course', exam: 'MATH101' }, { changed: true });
 
-test('a section changed since the save is marked in its tab, part group and rows; its No seat student is the highest ID, and nothing claims when anyone enrolled', async t => {
+test('a section changed since the save is marked in its tab, part groups and sorted rows; its No seat student is the highest ID, and nothing claims when anyone enrolled', async t => {
   const ui = await rosters(t, { server: rosterServer({ changed: true }) });
-  assert.equal(ui.text(ui.$('examRostersCheck')), say('· ≠ Sections changed since saving: 2', '· ≠ الشعب المتغيرة بعد الحفظ: 2'));
-  assert.equal(ui.$('examRostersCheck').querySelector('[data-check]').dataset.check, 'changed');
+  assert.equal(ui.check(), say('Sections changed since saving: 2', 'الشعب المتغيرة بعد الحفظ: 2'));
+  assert.equal(ui.$('examRostersChanged').dataset.tone, 'warning');
   await chooseCourse(ui, 'MATH101');
   const tab = label => ui.tabs().find(item => item.querySelector('.et-tab-label').textContent === label);
   assert.ok(tab('M1').classList.contains('is-changed'));
@@ -444,15 +464,17 @@ test('a section changed since the save is marked in its tab, part group and rows
   assert.equal(Number(row.querySelector('.et-col-id').textContent), Math.max(...m1.map(item => item.student_id)));
   assert.equal(ui.text(row.querySelector('.et-col-room')), say('No seat', 'بلا مقعد'));
   assert.ok(row.querySelector('.et-col-room .et-room-noseat'));
-  assert.ok(ui.text(row.querySelector('.et-col-section')).endsWith(say('changed', 'متغيرة')));
   // Why, as the file says it: a fact of the section, never of the student.
   assert.equal(row.querySelector('.et-flag--noseat .visually-hidden').textContent, NO_SEAT_FULL);
-  assert.deepEqual(ui.groupRows(), [`M1 · ${say('No seat · Students: 1', 'بلا مقعد · عدد الطلاب: 1')} ${CHANGED_NOTE} ${NO_SEAT_NOTE}`]);
+  // The tab and the chip name the section and the count: over the one group
+  // that is left stand its reasons alone.
+  assert.equal(ui.text(row.querySelector('.et-col-section')), 'M1');
+  assert.deepEqual(ui.groupRows(), [`${CHANGED_NOTE} ${NO_SEAT_NOTE}`]);
   // The new section: both its students have no seat, and it says it is new.
   tab('M9').click();
   await idle();
   assert.equal(ui.rows().length, 2);
-  assert.deepEqual(ui.groupRows(), [`M9 · ${say('No seat · Students: 2', 'بلا مقعد · عدد الطلاب: 2')} ${NEW_NOTE}`]);
+  assert.deepEqual(ui.groupRows(), [NEW_NOTE]);
   // In the whole list the section's change is said once, on its first part.
   tab(say('All', 'الكل')).click();
   await idle();
@@ -461,8 +483,19 @@ test('a section changed since the save is marked in its tab, part group and rows
   const groups = ui.groupRows();
   assert.ok(groups[0].includes(CHANGED_NOTE));
   assert.equal(groups.filter(text => text.includes(CHANGED_NOTE)).length, 1);
-  assert.ok(groups.find(text => text.includes(NO_SEAT_NOTE)).startsWith(`M1 · ${say('No seat', 'بلا مقعد')}`));
+  assert.equal(groups.find(text => text.includes(NO_SEAT_NOTE)), `M1 · ${say('No seat · Students: 1 changed', 'بلا مقعد · عدد الطلاب: 1 متغيرة')} ${NO_SEAT_NOTE}`);
   assert.ok(ui.$('examRostersRoster').querySelector('.et-roster-group-head').classList.contains('is-changed'));
+  // Under its headings a row does not repeat it; sorted there are none, and
+  // every row of a changed section says so itself.
+  const marked = () => ui.rows().filter(item => item.querySelector('.et-col-section .et-change-marker'))
+    .map(item => Number(item.querySelector('.et-col-id').textContent)).sort();
+  assert.deepEqual(marked(), []);
+  ui.$('examRostersRoster').querySelector('button[data-sort="id"]').click();
+  await idle();
+  assert.equal(ui.groupRows().length, 0);
+  assert.deepEqual(marked(), math.rows.filter(item => item.change).map(item => item.student_id).sort());
+  assert.equal(marked().length, 33);
+  assert.ok(ui.text(ui.rows().find(item => item.querySelector('.et-col-id').textContent === String(late.student_id)).querySelector('.et-col-section')).endsWith(say('changed', 'متغيرة')));
   assert.equal(/enrolled|سُجّل/.test(ui.text('examRostersRoster')), false, 'no claim about when anyone enrolled');
 });
 
@@ -479,11 +512,11 @@ test('By room lists students with no seat under their period, never in a room; e
   assert.deepEqual(headings, [say('Not assigned · 1 section', 'لم تُحدَّد لها قاعة · عدد الشعب: 1'), say('No seat · 3 students', 'بلا مقعد · عدد الطلاب: 3')]);
   const noSeat = ui.rooms().filter(item => item.dataset.from === 'no_seat');
   assert.deepEqual(noSeat.map(item => [ui.text(item.querySelector('.et-nav-code')), ui.text(item.querySelector('.et-nav-figure')), ui.text(item.querySelector('.et-nav-detail'))]), [
-    ['MATH101 M1', '1', say('No seat 1 · changed', 'بلا مقعد: 1 · متغيرة')],
-    ['MATH101 M9', '2', say('No seat 2 · new', 'بلا مقعد: 2 · جديدة')],
+    ['MATH101 M1', '1', say('No seat 1 Changed', 'بلا مقعد: 1 متغيرة')],
+    ['MATH101 M9', '2', say('No seat 2 New', 'بلا مقعد: 2 جديدة')],
   ]);
   const review = slotRooms.filter(item => item.review.length).length + index.not_assigned.length + index.no_seat.length;
-  assert.equal(ui.text('examRostersRoomReview'), say(`Needs review (${review})`, `تحتاج مراجعة: ${review}`));
+  assert.equal(ui.tick('examRostersRoomReview'), say(`Needs review ${review}`, `تحتاج مراجعة ${review}`));
   ui.$('examRostersRoomReview').click();
   await idle();
   assert.ok(ui.rooms().some(item => item.dataset.from === 'no_seat'), 'they need review');
@@ -497,7 +530,7 @@ test('By room lists students with no seat under their period, never in a room; e
   await idle();
   assert.deepEqual(ui.server.bodies('roster').at(-1), { scope: { kind: 'section', exam: 'MATH101', section_key: m9Item.section_key, gender: 'M' } });
   assert.equal(ui.window.history.length, before + 1);
-  assert.equal(ui.text('examRostersPaneTitle'), 'MATH101 · Calculus I · M9');
+  assert.equal(ui.text('examRostersPaneTitle'), 'MATH101 Calculus I M9');
   assert.equal(ui.chip('no_seat').getAttribute('aria-checked'), 'true');
   assert.equal(ui.rows().length, m9Item.no_seat);
   assert.equal(ui.rooms().find(item => item.dataset.from === 'no_seat' && ui.text(item).includes('M9')).getAttribute('aria-current'), 'true');
@@ -511,7 +544,7 @@ test('By room lists students with no seat under their period, never in a room; e
   // Back returns to the new section's list, as it was shown.
   ui.window.history.back();
   await idle();
-  assert.equal(ui.text('examRostersPaneTitle'), 'MATH101 · Calculus I · M9');
+  assert.equal(ui.text('examRostersPaneTitle'), 'MATH101 Calculus I M9');
   assert.equal(ui.chip('no_seat').getAttribute('aria-checked'), 'true');
   assert.equal(ui.document.activeElement, ui.rooms().find(item => item.getAttribute('aria-current') === 'true'));
   // A room of the same period, same build: no chip that could promise a seat to all.
@@ -531,7 +564,7 @@ test('By course lists exams under their periods and filters them by program, cla
   assert.equal(ui.$('examRostersByRoom').hidden, true);
   assert.deepEqual([...ui.address().searchParams.entries()], [['run', String(RUN)], ['view', 'course']]);
   const headings = () => [...ui.$('examRostersCourses').querySelectorAll('.et-nav-heading')].map(node => ui.text(node));
-  assert.deepEqual(headings(), ['Sun 08:00-10:00 · 2', 'Sun 13:00-15:00 · 1', 'Mon 08:00-10:00 · 1', 'Mon 13:00-15:00 · 1']);
+  assert.deepEqual(headings(), [`${SUN} 08:00-10:00 · 2`, `${SUN} 13:00-15:00 · 1`, `${MON} 08:00-10:00 · 1`, `${MON} 13:00-15:00 · 1`]);
   for (const node of ui.$('examRostersCourses').querySelectorAll('.et-nav-heading')) {
     assert.deepEqual([...node.childNodes].map(child => child.nodeName), ['SPAN'], 'the words are one inline run');
   }
@@ -540,7 +573,7 @@ test('By course lists exams under their periods and filters them by program, cla
   assert.equal(ui.text(math.querySelector('.et-nav-figure')), '43');
   assert.equal(math.querySelector('.et-nav-figure').getAttribute('aria-label'), say('43 students', 'عدد الطلاب: 43'));
   assert.equal(ui.text(math.querySelector('.et-nav-detail')), say(
-    'Calculus I · Clash 17 · Same day 16 · Section not recorded · No room', 'Calculus I · تعارض: 17 · اليوم نفسه: 16 · الشعبة غير مسجلة · لم تُحدَّد قاعة'));
+    'Calculus I Clash 17 Same day 16 Section not recorded No room', 'Calculus I تعارض: 17 اليوم نفسه: 16 الشعبة غير مسجلة لم تُحدَّد قاعة'));
   const program = ui.$('examRostersProgram');
   assert.deepEqual([...program.options].map(option => option.textContent), [say('All programs', 'جميع البرامج'), 'AI · 10', 'CS · 11', 'CS2 · 6', 'IS · 16']);
   program.value = 'AI';
@@ -551,10 +584,11 @@ test('By course lists exams under their periods and filters them by program, cla
   program.dispatchEvent(new ui.window.Event('change', { bubbles: true }));
   await idle();
   const clash = ui.$('examRostersHasClash');
-  assert.equal(ui.text(clash), say('Has clashes (2)', 'فيها تعارض: 2'));
+  assert.equal(ui.tick('examRostersHasClash'), say('Has clashes 2', 'فيها تعارض 2'));
   clash.click();
   await idle();
-  assert.equal(clash.getAttribute('aria-pressed'), 'true');
+  assert.equal(clash.checked, true);
+  assert.equal(ui.text('examRostersNavCount'), say('2 courses', 'المقررات: 2'));
   assert.deepEqual(ui.courses().map(item => item.dataset.course), ['IS201', 'MATH101']);
   clash.click();
   await idle();
@@ -610,7 +644,7 @@ test('Find matches courses and rooms at once and students by one POST once typin
   assert.equal(list.hidden, false);
   assert.equal(find.getAttribute('aria-expanded'), 'true');
   assert.equal(list.getAttribute('role'), 'listbox');
-  assert.deepEqual([...list.querySelectorAll('[role="option"]')].map(node => ui.text(node)), ['MATH101 · Calculus I · Sun 08:00-10:00']);
+  assert.deepEqual([...list.querySelectorAll('[role="option"]')].map(node => ui.text(node)), [`MATH101 Calculus I · ${SUN} 08:00-10:00`]);
   assert.equal(ui.text(list.querySelector('.et-find-note')), say('Looking for students…', 'جارٍ البحث عن الطلاب…'));
   assert.equal(ui.server.requests('lookup').length, 0);
   await idle();
@@ -621,7 +655,7 @@ test('Find matches courses and rooms at once and students by one POST once typin
   const rooms = [...list.querySelectorAll('[role="option"]')].map(node => ui.text(node));
   const expected = fixture.index.rooms.filter(room => room.room_code.startsWith('M-')).length;
   assert.equal(rooms.length, Math.min(8, expected));
-  assert.ok(rooms[0].startsWith('M-A · Sun 08:00-10:00 · '));
+  assert.ok(rooms[0].startsWith(`M-A · ${SUN} 08:00-10:00 · `));
   // Digits: an ID prefix of four or more is a student search.
   ui.type(find, '44010');
   await idle();
@@ -630,8 +664,8 @@ test('Find matches courses and rooms at once and students by one POST once typin
   const matches = fixture.searches['44010'].matches;
   assert.equal(options.length, matches.length);
   assert.equal(ui.text(options[0]), say(
-    `${matches[0].student_id} · ${matches[0].name} · CS · Exams: ${matches[0].exams}`,
-    `${matches[0].student_id} · ${matches[0].name} · CS · عدد الاختبارات: ${matches[0].exams}`));
+    `${matches[0].student_id} · ${readable(matches[0].name)} · CS · Exams: ${matches[0].exams}`,
+    `${matches[0].student_id} · ${readable(matches[0].name)} · CS · عدد الاختبارات: ${matches[0].exams}`));
   ui.key(find, 'ArrowDown');
   ui.key(find, 'ArrowDown');
   assert.equal(find.getAttribute('aria-activedescendant'), options[1].id);
@@ -665,21 +699,22 @@ test('a lookup lists the student\'s every exam with room and flags; Open goes to
   assert.equal(ui.$('examRostersRoster').hidden, true);
   assert.equal(ui.text('examRostersPaneTitle'), say(`Student ${id}`, `الطالب ${id}`));
   assert.equal(ui.document.activeElement, ui.$('examRostersPaneTitle'));
-  assert.equal(ui.text('examRostersPaneMeta'), `${answer.rows[0].name} · ${answer.rows[0].program}`);
+  assert.equal(ui.text('examRostersPaneMeta'), `${readable(answer.rows[0].name)} · ${answer.rows[0].program}`);
   const lookupRows = [...ui.$('examRostersLookup').querySelectorAll('tbody tr')];
   assert.equal(lookupRows.length, answer.rows.length);
   assert.equal(ui.text(ui.$('examRostersLookup').querySelector('.et-roster-count')), say(
-    `Exams in timetable #${RUN}: ${answer.rows.length} · Clash ${answer.counts.clash} · Same day ${answer.counts.same_day}`,
-    `الاختبارات في الجدول رقم ${RUN}: ${answer.rows.length} · تعارض: ${answer.counts.clash} · اليوم نفسه: ${answer.counts.same_day}`));
+    `Exams: ${answer.rows.length} · Clash ${answer.counts.clash} · Same day ${answer.counts.same_day}`,
+    `الاختبارات: ${answer.rows.length} · تعارض: ${answer.counts.clash} · اليوم نفسه: ${answer.counts.same_day}`));
   const first = answer.rows[0];
   const exam = answer.exams[first.exam];
   const cells = [...lookupRows[0].children];
-  assert.deepEqual([0, 1, 3, 4].map(i => ui.text(cells[i])), [exam.day, exam.period, first.section, first.room]);
+  const day = { Sun: SUN, Mon: MON }[exam.day];
+  assert.deepEqual([0, 1, 3, 4].map(i => ui.text(cells[i])), [day, exam.period, first.section, first.room]);
   // The recorded name is in the catalogue's capitals; the page shows it in title case.
   assert.equal(exam.name, 'CALCULUS I');
-  assert.deepEqual([ui.text(cells[2].querySelector(':scope > bdi')), ui.text(cells[2].querySelector('.et-lookup-name'))], [first.exam, 'Calculus I']);
+  assert.deepEqual([ui.text(cells[2].querySelector(':scope > bdi')), ui.text(cells[2].querySelector('.et-exam-name'))], [first.exam, 'Calculus I']);
   // A narrow pane shows each exam as a card: when, section and room under the course.
-  assert.equal(ui.text(cells[2].querySelector('.et-lookup-sub')), `${exam.day} ${exam.period} · ${first.section} · ${first.room}`);
+  assert.equal(ui.text(cells[2].querySelector('.et-lookup-sub')), `${day} ${exam.period} · ${first.section} · ${first.room}`);
   assert.deepEqual(cells.map(cell => cell.className), ['et-col-day', 'et-col-period', 'et-col-name', 'et-col-section', 'et-col-room', 'et-col-flags', 'et-col-open']);
   assert.ok(lookupRows.every(row => row.classList.contains('et-lookup-row') && !row.classList.contains('et-roster-row')));
   // One way back at a time: the pane's ‹ Rooms hides while the lookup's Back leads.
@@ -723,7 +758,7 @@ test('a lookup opened before any list goes straight to the exam Open names, and 
   const code = open.dataset.openCourse;
   open.click();
   await idle();
-  assert.equal(ui.text('examRostersPaneTitle').split(' · ')[0], code);
+  assert.equal(ui.$('examRostersPaneTitle').querySelector('bdi').textContent, code);
   assert.ok(ui.rows().length > 0, 'the list arrives');
   assert.equal(ui.$('examRostersLookup').hidden, true);
   ui.window.history.back();
@@ -792,9 +827,10 @@ test('Export to Excel opens the phase-1 dialog on its heading, preset to the roo
   assert.equal(ui.$('examStudentPeriod').value, '0', 'the two period pickers agree');
   // The page lends a partial run: no saved "about" figures, the preflight's instead.
   assert.equal(ui.document.querySelector('[data-scope-count="room"]').textContent, '');
+  const saved = ui.text('examRostersAbout').match(/\d{4}-\d\d-\d\d \d\d:\d\d/)[0];
   assert.equal(ui.text('examStudentExportSource'), say(
-    `Timetable #${RUN} “${fixture.index.run.label}” · saved ${ui.text('examRostersRun').split(' · ')[2].replace('saved ', '')} · 1448 term 1`,
-    `الجدول رقم ${RUN} «${fixture.index.run.label}» · حُفظ ${ui.text('examRostersRun').split(' · ')[2].replace('حُفظ في ', '')} · الفصل 1 من عام 1448`));
+    `Timetable #${RUN} “${fixture.index.run.label}” · saved ${saved} · Term 1, 1448`,
+    `الجدول رقم ${RUN} «${fixture.index.run.label}» · حُفظ ${saved} · الفصل 1، 1448`));
   const preflight = ui.server.bodies('preflight')[0];
   assert.deepEqual(preflight.scope, { kind: 'room', slot_index: 0, room_code: 'M-C' });
   assert.deepEqual(preflight.groups, ['M', 'F', 'U'].filter(group => fixture.index.rooms.some(room => room.gender === group) || fixture.index.not_assigned.some(item => item.gender === group)));
@@ -910,11 +946,14 @@ test('a gate on the run blocks the navigator and the export in plain words, nami
   server.queue('index', json({ ok: false, code: 'lists_unavailable', error: 'x', term: ['1448', '2'] }, 409));
   const ui = await rosters(t, { server });
   const words = say(
-    'Student lists are unavailable: no student timetables have been imported for 1448 term 2.',
-    'قوائم الطلاب غير متاحة: لم تُستورد الجداول الدراسية للطلاب في الفصل 2 من عام 1448.');
-  assert.equal(ui.text('examRostersNavState'), words);
+    'Student lists are unavailable: no student timetables have been imported for Term 2, 1448.',
+    'قوائم الطلاب غير متاحة: لم تُستورد الجداول الدراسية للطلاب في الفصل 2، 1448.');
+  // Said once, in the middle of the page, in place of the bars and both panes.
+  assert.equal(ui.$('examRostersLayout').dataset.state, 'stopped');
   assert.equal(ui.text('examRostersPaneEmpty'), words);
-  assert.equal(ui.$('examRostersNavState').querySelector('button'), null, 'a refusal has no Try again');
+  assert.equal(ui.$('examRostersPaneEmpty').querySelector('.et-roster-error').getAttribute('role'), 'alert');
+  assert.equal(ui.text('examRostersNavState'), '');
+  assert.equal(ui.$('examRostersPaneEmpty').querySelector('button'), null, 'a refusal has no Try again');
   assert.equal(ui.$('examRostersExport').getAttribute('aria-disabled'), 'true');
   assert.equal(ui.text('examRostersExportReason'), words);
   assert.equal(ui.rooms().length, 0);
@@ -928,10 +967,26 @@ test('a run that does not say its term is told to build a new timetable, with no
   const words = say(
     'This saved timetable does not say which term it is of, so its student lists cannot be read. Build a new timetable.',
     'لا يذكر هذا الجدول المحفوظ الفصل الذي أُعدّ له، فلا يمكن قراءة قوائم طلابه. ابنِ جدولاً جديداً.');
-  assert.equal(ui.text('examRostersNavState'), words);
-  assert.equal(ui.$('examRostersNavState').querySelector('button'), null);
+  assert.equal(ui.text('examRostersPaneEmpty'), words);
+  assert.equal(ui.$('examRostersPaneEmpty').querySelector('button'), null);
   assert.equal(ui.$('examRostersExport').getAttribute('aria-disabled'), 'true');
   assert.equal(ui.text('examRostersExportReason'), words);
+});
+
+test('lists that did not arrive leave the page with the reason and Try again, which brings all of it', async t => {
+  const server = rosterServer();
+  server.queue('index', json({ ok: false, code: 'roster_busy', error: 'busy' }, 503));
+  const ui = await rosters(t, { server });
+  const layout = ui.$('examRostersLayout');
+  assert.equal(layout.dataset.state, 'stopped');
+  const alert = ui.$('examRostersPaneEmpty').querySelector('.et-roster-error');
+  assert.equal(ui.text(alert.querySelector('span')), say('The student lists are being checked. Try again in a moment.', 'تجري مطابقة قوائم الطلاب. أعد المحاولة بعد قليل.'));
+  assert.equal(ui.text('examRostersChecked'), '', 'no time of a check that gave nothing');
+  alert.querySelector('button').click();
+  await idle();
+  assert.equal('state' in layout.dataset, false);
+  assert.ok(ui.rooms().length > 0);
+  assert.equal(ui.text('examRostersPaneEmpty'), say('Choose a room or a course to see its students.', 'اختر قاعة أو مقرراً لعرض طلابه.'));
 });
 
 test('while a list loads the previous one stays, dimmed and busy, and a first load shows skeleton rows then its count', async t => {
@@ -1119,7 +1174,7 @@ test('the unroomed section opens as its own list; an online room waits last unde
   unroomed.click();
   await idle();
   assert.deepEqual(ui.server.bodies('roster'), [{ scope: { kind: 'section', exam: 'MATH101', section_key: 'unmapped:U:missing', gender: 'U' } }]);
-  assert.equal(ui.text('examRostersPaneTitle'), say('MATH101 · Calculus I · Section not recorded · Not recorded', 'MATH101 · Calculus I · الشعبة غير مسجلة · غير مسجل'));
+  assert.equal(ui.text('examRostersPaneTitle'), say('MATH101 Calculus I Section not recorded · Not recorded', 'MATH101 Calculus I الشعبة غير مسجلة · غير مسجل'));
   assert.equal(ui.rows().length, 1);
   assert.equal(ui.rooms().find(item => item.dataset.sectionGroup).getAttribute('aria-current'), 'true');
 });
@@ -1282,14 +1337,31 @@ test('a refusal that arrives with Refresh disables Export and says why', async t
   server.queue('index', json({ ok: false, code: 'lists_unavailable', error: 'x', term: ['1448', '1'] }, 409));
   ui.$('examRostersRefresh').click();
   await idle();
-  const words = say('Student lists are unavailable: no student timetables have been imported for 1448 term 1.',
-    'قوائم الطلاب غير متاحة: لم تُستورد الجداول الدراسية للطلاب في الفصل 1 من عام 1448.');
+  const words = say('Student lists are unavailable: no student timetables have been imported for Term 1, 1448.',
+    'قوائم الطلاب غير متاحة: لم تُستورد الجداول الدراسية للطلاب في الفصل 1، 1448.');
   assert.equal(ui.$('examRostersExport').getAttribute('aria-disabled'), 'true');
   assert.equal(ui.text('examRostersExportReason'), words);
-  assert.equal(ui.text('examRostersNavState'), words);
+  assert.equal(ui.$('examRostersLayout').dataset.state, 'stopped');
+  assert.equal(ui.text('examRostersPaneEmpty'), words);
 });
 
-test('a room over its capacity says so in words; one nearly full is marked', async t => {
+test('a Refresh that fails keeps the lists on screen, and the build they are of', async t => {
+  const server = rosterServer();
+  const ui = await rosters(t, { server });
+  await chooseRoom(ui, 'F-A');
+  const checked = ui.text('examRostersChecked');
+  server.queue('index', json({ ok: false, code: 'roster_busy', error: 'busy' }, 503));
+  ui.$('examRostersRefresh').click();
+  await idle();
+  assert.equal('state' in ui.$('examRostersLayout').dataset, false);
+  assert.equal(ui.text(ui.$('examRostersNavState').querySelector('.et-roster-error span')),
+    say('The student lists are being checked. Try again in a moment.', 'تجري مطابقة قوائم الطلاب. أعد المحاولة بعد قليل.'));
+  assert.equal(ui.text('examRostersChecked'), checked);
+  assert.equal(ui.rows().length, 12);
+  assert.equal(ui.$('examRostersExport').getAttribute('aria-disabled'), 'false');
+});
+
+test('a room over its capacity says so in words, a full one does not', async t => {
   const index = H.clone(fixture.index);
   const over = index.rooms.find(item => item.slot_index === 0 && item.room_code === 'F-A');
   over.seated_now = over.capacity + 2;
@@ -1298,12 +1370,13 @@ test('a room over its capacity says so in words; one nearly full is marked', asy
   const server = rosterServer();
   server.queue('index', json(index));
   const ui = await rosters(t, { server });
-  const figure = code => room(ui, code).querySelector('.et-nav-figure');
-  assert.ok(figure('F-A').classList.contains('is-over'));
-  assert.equal(ui.text(figure('F-A')), say(`${over.capacity + 2}/${over.capacity} over capacity`, `${over.capacity + 2}/${over.capacity} فوق السعة`));
-  assert.ok(figure('M-B').classList.contains('is-full'));
-  assert.equal(figure('M-B').classList.contains('is-over'), false);
-  assert.equal(ui.text(figure('M-B')), `${full.capacity}/${full.capacity}`);
+  const figure = code => ui.text(room(ui, code).querySelector('.et-nav-figure'));
+  const words = code => ui.text(room(ui, code).querySelector('.et-nav-detail'));
+  const OVER = say('Over capacity', 'فوق السعة');
+  assert.equal(figure('F-A'), say(`${over.capacity + 2} of ${over.capacity}`, `${over.capacity + 2} من ${over.capacity}`));
+  assert.ok(words('F-A').includes(OVER));
+  assert.equal(figure('M-B'), say(`${full.capacity} of ${full.capacity}`, `${full.capacity} من ${full.capacity}`));
+  assert.equal(words('M-B').includes(OVER), false);
 });
 
 test('the Export dialog shows no saved "about" figures from a partial run while the check is on its way', async t => {
@@ -1337,7 +1410,7 @@ test('a period with no exams is offered, muted, and says it has none', async t =
   assert.equal(chip.getAttribute('aria-label'), say('13:00-15:00, no exams', '13:00-15:00، لا توجد اختبارات'));
   chip.click();
   await idle();
-  assert.equal(ui.text(ui.$('examRostersRooms')), say('No exams on Mon 13:00-15:00.', 'لا توجد اختبارات في Mon 13:00-15:00.'));
+  assert.equal(ui.text(ui.$('examRostersRooms')), say('No exams on Mon 13:00-15:00.', 'لا توجد اختبارات في الاثنين 13:00-15:00.'));
   assert.equal(ui.rooms().length, 0);
 });
 
@@ -1368,7 +1441,7 @@ test('a list from a newer build than the navigator names that one build in the h
   const server = rosterServer();
   const changed = CHANGED_MATH();
   const ui = await rosters(t, { server });
-  assert.equal(ui.$('examRostersCheck').querySelector('[data-check]').dataset.check, 'matches');
+  assert.equal(ui.check(), say('Lists match the saved timetable', 'القوائم مطابقة للجدول المحفوظ'));
   // The navigator's 60 s entry expired; the next list was built after a student joined.
   const synced = hold();
   server.queue('roster', json(changed));
@@ -1379,12 +1452,12 @@ test('a list from a newer build than the navigator names that one build in the h
   // The header names one build: that list's check and time, together - at
   // once, not only once the navigator has caught up.
   assert.deepEqual(ui.server.requests('index').map(call => call.query), ['', ''], 'the navigator is asked again (a plain GET)');
-  assert.equal(ui.text(ui.$('examRostersCheck')), say('· ≠ Sections changed since saving: 2', '· ≠ الشعب المتغيرة بعد الحفظ: 2'));
+  assert.equal(ui.check(), say('Sections changed since saving: 2', 'الشعب المتغيرة بعد الحفظ: 2'));
   assert.equal(ui.text('examRostersChecked'), say(`Lists checked ${clock(changed.checked_at)}`, `وقت مطابقة القوائم: ${clock(changed.checked_at)}`));
   // The same cached build answers, and the navigator now agrees with the list.
   synced.release(json(fixture.changed.index));
   await idle();
-  assert.equal(ui.text(ui.$('examRostersCheck')), say('· ≠ Sections changed since saving: 2', '· ≠ الشعب المتغيرة بعد الحفظ: 2'));
+  assert.equal(ui.check(), say('Sections changed since saving: 2', 'الشعب المتغيرة بعد الحفظ: 2'));
   const item = ui.courses().find(node => node.dataset.course === 'MATH101');
   assert.equal(ui.text(item.querySelector('.et-nav-figure')), String(changed.counts.students));
   assert.equal(ui.text('examRostersPaneMeta').split(' · ')[1], say(`Students: ${changed.counts.students}`, `عدد الطلاب: ${changed.counts.students}`));
@@ -1394,7 +1467,7 @@ test('a list from a newer build than the navigator names that one build in the h
   ui.courses().find(node => node.dataset.course === 'MATH101').click();
   await idle();
   assert.equal(ui.text('examRostersChecked'), say(`Lists checked ${clock(changed.checked_at)}`, `وقت مطابقة القوائم: ${clock(changed.checked_at)}`));
-  assert.equal(ui.$('examRostersCheck').querySelector('[data-check]').dataset.check, 'changed');
+  assert.equal(ui.check(), say('Sections changed since saving: 2', 'الشعب المتغيرة بعد الحفظ: 2'));
   assert.equal(ui.server.requests('index').length, 2, 'an older answer asks nothing');
 });
 
@@ -1403,27 +1476,27 @@ test('a room from a newer build takes its header facts from the navigator of tha
   const scope = { kind: 'room', slot_index: 0, room_code: 'M-B' };
   const list = H.rosterOf(scope, { changed: true });
   assert.ok(Date.parse(list.checked_at) > Date.parse(fixture.index.checked_at), 'the list is from a later build');
-  // The navigator of that same build: M-B holds a different count of its first section now.
+  // The navigator of that same build: another section sits in M-B now.
   const later = H.clone(fixture.changed.index);
   assert.equal(later.checked_at, list.checked_at);
   const facts = later.rooms.find(item => item.slot_index === 0 && item.room_code === 'M-B');
   const [first] = facts.sections;
-  const before = first.now;
-  first.now = before + 1;
+  const before = first.section;
+  first.section = 'M7';
   const ui = await rosters(t, { server });
   const synced = hold();
   server.queue('roster', json(list));
   server.queue('index', synced.answer);
   await chooseRoom(ui, 'M-B');
-  const inRoom = n => say(`In this room: ${first.exam} ${first.section} (${n})`, `في هذه القاعة: ${first.exam} ${first.section} (${n})`);
-  const meta = () => ui.text('examRostersPaneMeta').split(' · ').at(-1);
+  const inRoom = section => say(`${first.exam} ${section} (part 1 of 2)`, `${first.exam} ${section} (الجزء 1 من 2)`);
+  const meta = () => ui.text('examRostersPaneMeta').split(' · ')[1];
   // Until the navigator catches up, the header says what the page knows.
   assert.deepEqual(ui.server.requests('index').map(call => call.query), ['', ''], 'the navigator is asked again');
   assert.equal(meta(), inRoom(before));
   synced.release(json(later));
   await idle();
   // The room's header now agrees with the navigator it came with.
-  assert.equal(meta(), inRoom(before + 1));
+  assert.equal(meta(), inRoom('M7'));
   assert.equal(ui.text('examRostersPaneTitle'), say('Room M-B', 'القاعة M-B'));
   assert.equal(ui.server.requests('roster').length, 1, 'the list is not asked for again');
   assert.equal(ui.rows().length, list.rows.length);
@@ -1576,7 +1649,7 @@ test('Find never searches (or audits) a student for a course or room code, or fo
   assert.equal(ui.server.requests('lookup').length, 0);
   ui.type(find, 'MATH101');
   await idle();
-  assert.deepEqual([...ui.$('examRostersFindList').querySelectorAll('[role="option"]')].map(node => ui.text(node)), ['MATH101 · Calculus I · Sun 08:00-10:00']);
+  assert.deepEqual([...ui.$('examRostersFindList').querySelectorAll('[role="option"]')].map(node => ui.text(node)), [`MATH101 Calculus I · ${SUN} 08:00-10:00`]);
   assert.equal(ui.$('examRostersFindList').querySelector('.et-find-note'), null, 'no student search is under way');
   ui.type(find, 'testname');
   await idle();
@@ -1619,7 +1692,7 @@ test('a roomed section the lists do not name reads "Section not recorded · Male
   server.queue('roster', json(data.roomList));
   item.click();
   await idle();
-  assert.ok(ui.text('examRostersPaneMeta').includes(`MATH101 ${unrecorded} (1)`), ui.text('examRostersPaneMeta'));
+  assert.ok(ui.text('examRostersPaneMeta').includes(`MATH101 ${unrecorded}`), ui.text('examRostersPaneMeta'));
   // The course list: its tab, its part group with the room, and why there is no section.
   server.queue('roster', json(data.course));
   await chooseCourse(ui, 'MATH101');

@@ -477,7 +477,7 @@ test('in Arabic', async t => {
 
 const PAGES = {
   classic: { open: classic.open, button: '#twMapElectives', back: h => h.$('#twMoreMenu'), busy: (h, on) => { h.own('TW_ACTIVITY').owner = on ? {} : null; h.w.syncWorkspaceControls(); } },
-  split: { open: split.open, button: '#twsElectives', back: h => h.$('#twsMoreMenu > summary'), busy: (h, on) => { h.own('COPY_ACTIVITY').pending = on ? {} : null; h.w.syncCopyScenarioControl(); } },
+  split: { open: split.open, button: '#twsElectives', back: h => h.$('#twsMore'), busy: (h, on) => { h.own('COPY_ACTIVITY').pending = on ? {} : null; h.w.syncCopyScenarioControl(); } },
 };
 for (const [name, at] of Object.entries(PAGES)) {
   test(`${name}: the window starts from the open timetable, saves, and the page says so`, async t => {

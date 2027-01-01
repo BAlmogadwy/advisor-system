@@ -10,6 +10,7 @@ const { test } = require('node:test');
 const vm = require('node:vm');
 const { JSDOM } = require('jsdom');
 const { loadSharedUtils } = require('./shared-utils-harness.cjs');
+const { loadSplitWords } = require('./split-words.cjs');
 
 const root = path.join(__dirname, '../..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
@@ -145,7 +146,7 @@ test('split\'s Selection tab names the rule\'s teacher and protects that teacher
   protect.click();
   await settle();
   assert.deepEqual([...h.state.protections.instructors], ['DR B']);
-  assert.match(h.d.getElementById('twsRpanelBody').querySelector('.tws-protect-note').textContent, /protected instructor Dr B/);
+  assert.match(h.d.getElementById('twsRpanelBody').querySelector('.tws-protect-note').textContent, /protected teacher Dr B/);
 });
 
 test('split\'s Selection tab without the rule keeps the meeting\'s name', async t => {
@@ -197,7 +198,7 @@ for (const arabic of [false, true]) {
     h.w.setRpanelTab('students');
     await settle();
     const body = h.d.getElementById('twsRpanelBody');
-    assert.equal(body.querySelector('[role="status"]').textContent, `ⓘ${words}<b>`, 'escaped, never markup');
+    assert.equal(body.querySelector('[role="status"]').textContent, `${words}<b>`, 'escaped, never markup');
     assert.equal(body.querySelector('b'), null);
     assert.doesNotMatch(body.textContent, /Calculating|جاري حساب/);
     assert.equal(h.d.getElementById('twsRpCountStudents').textContent, '—');
@@ -212,8 +213,8 @@ for (const arabic of [false, true]) {
     h.w.setRpanelTab('students');
     await settle();
     assert.equal(h.d.getElementById('twsRpanelBody').textContent, arabic
-      ? 'ⓘتعذّر حساب تعارضات الطلاب الفعلية. حاول مرة أخرى.'
-      : 'ⓘStudent blockers could not be calculated. Try again.');
+      ? 'تعذّر حساب تعارضات الطلاب الفعلية. حاول مرة أخرى.'
+      : 'Student blockers could not be calculated. Try again.');
   });
 }
 
@@ -248,9 +249,10 @@ test('without the rule the drawer keeps its link editor', async t => {
 
 const COVERAGE = { assigned: 40, tbd: 3, tbd_d10_floor: 2, no_links: 5, sections_total: 48 };
 
-const { safeHtml } = loadSharedUtils();
+const { safeHtml, pluralAr } = loadSharedUtils();
 function outcome(source, arabic) {
-  const context = vm.createContext({ IS_AR: arabic, esc, safeHtml, Number, $: () => null });
+  const context = vm.createContext({ IS_AR: arabic, esc, safeHtml, pluralAr, Number, $: () => null });
+  if (source === split) loadSplitWords(context);
   vm.runInContext(slice(source, '/* Timetable outcome helpers', '/* End timetable outcome helpers. */'), context);
   return context;
 }

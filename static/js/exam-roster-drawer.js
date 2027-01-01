@@ -30,6 +30,7 @@
 
   const $ = id => document.getElementById(id);
   const words = R.copy();
+  const legend = [...$('examRosterDrawerLegend').childNodes];
   const { el, bdi, ltr, count } = R;
   const UNASSIGNED = 'UNASSIGNED';
   const OVERFLOW = 'OVERFLOW';
@@ -131,8 +132,7 @@
   function renderHeader() {
     const { code, answer } = current;
     const entry = savedEntry(code);
-    const name = courseDisplayName(examName(code));
-    $('examRosterDrawerTitle').replaceChildren(bdi(code), ...(name ? [' · ', R.nameNode(name)] : []));
+    $('examRosterDrawerTitle').replaceChildren(R.examTitle(code, courseDisplayName(examName(code))));
 
     const placed = entry && entry.day !== OVERFLOW;
     const rooms = new Set((entry?.rooms || []).map(room => room?.room_code).filter(room => room && room !== UNASSIGNED));
@@ -144,14 +144,17 @@
     ]));
 
     const source = $('examRosterDrawerSource');
-    source.replaceChildren(R.sourceLine({ id: context.runId, label: context.run.label, saved_at: context.run.saved_at || context.run.created_at }));
+    source.replaceChildren();
+    $('examRosterDrawerLegend').replaceChildren(
+      R.sourceLine({ id: context.runId, label: context.run.label, saved_at: context.run.saved_at || context.run.created_at }), ' ', ...legend);
     if (answer) {
       // The whole run's check, from this answer's own build: a row's flags
       // follow every exam's lists, so "Lists match" is never this exam's alone.
       // This exam's own changed sections are said beside it.
-      source.append(' · ', words.fragment('lists-checked', { time: ltr(R.clock(answer.checked_at)) }), ' · ', R.checkLine(answer.check));
       const own = answer.sections.filter(section => section.membership !== 'matches' || section.program_mix !== 'matches').length;
-      if (own) source.append(' · ', el('span', { class: 'et-check-own' }, words.fragment('check-exam', { n: count(own) })));
+      source.append(el('span', {}, words.fragment('lists-checked', { time: ltr(R.clock(answer.checked_at)) })), ' ',
+        el('span', {}, R.checkLine(answer.check),
+          own ? [R.DOT, el('span', { class: 'et-check-own' }, words.fragment('check-exam', { n: count(own) }))] : null));
     }
 
     // The saved run, never the draft: say so, and where the draft has it.

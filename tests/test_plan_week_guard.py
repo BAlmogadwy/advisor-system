@@ -105,6 +105,8 @@ def test_no_page_draws_a_week_itself():
     assert {name: names for name, names in found.items() if names} == {}
 
 
+#: What list-page.js fills beside a list. Without it that script draws nothing.
+PANEL = "partials/beside.html"
 #: A page with list-page.js, and what that script works on there: the panel it fills beside a list,
 #: or the settings it puts away. These hold no week.
 PANELS_WITHOUT_A_WEEK = {
@@ -129,9 +131,10 @@ def test_every_page_with_a_week_loads_the_two_files_together_and_before_its_own_
     def holds_a_week(name: str) -> bool:
         markup = pages[name]
         parts = re.findall(r'{%\s*include\s+"core/([^"]+)"', markup)
+        draws = script if PANEL in parts else script - {"list-page.js"}
         return (
             "partials/week.html" in parts
-            or any(f"js/{page_script}" in markup for page_script in script)
+            or any(f"js/{page_script}" in markup for page_script in draws)
             or any(holds_a_week(part) for part in parts)
         )
 

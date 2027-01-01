@@ -78,7 +78,9 @@ def _boards(scenario_id: int, arabic: bool) -> list[dict[str, Any]]:
     return [
         {
             "label": board["label"],
-            "program": board["program"],
+            "program": ", ".join(
+                filter(None, map(str.strip, str(board["program"] or "").split(",")))
+            ),
             "term": board["nominal_term"],
             "classes": sorted(classes.get(board["pk"], []), key=lambda one: one["order"]),
         }

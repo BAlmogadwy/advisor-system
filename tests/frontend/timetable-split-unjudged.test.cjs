@@ -13,7 +13,7 @@ const { ANALYSE, ANALYSED, analysis, box, BUILDING, fix, giveAll, helping, moves
 const FULL = 'This move could not be fully checked', FULL_AR = 'تعذّر فحص هذه النقلة فحصاً كاملاً';
 const SAID = {
   en: {
-    moved: { 'MON 10:30': 'Applied CS112 S1 to MON 10:30-11:45', 'TUE 14:30': 'Applied CS112 S1 to TUE 14:30-15:45' }, fixed: 'Guided fix applied',
+    moved: { 'MON 10:30': 'Applied CS112 S1 to Mon 10:30–11:45', 'TUE 14:30': 'Applied CS112 S1 to Tue 14:30–15:45' }, fixed: 'Guided fix applied',
     students: `${FULL}: too many students are affected.`, time: `${FULL}: time ran out.`, room: `${FULL}: no clean room is available.`, none: `${FULL}.`,
   },
   ar: {
@@ -151,7 +151,7 @@ test('guided fix: the note is about the class that is offered, also with the oth
   h.on(outcomesOf(10), NOTHING);
   h.RP.fixQueue.cache = {};
   await fix(h);
-  assert.deepEqual([offer(h), lines(h)], [['ready', 'CS163 S1', 'MON 10:30-11:45'], ['']]);
+  assert.deepEqual([offer(h), lines(h)], [['ready', 'CS163 S1', 'Mon 10:30–11:45'], ['']]);
 });
 
 test('a move whose class is first analysed at the press has its note, also with another class selected', async t => {
@@ -192,11 +192,11 @@ test('a suggested move that is made on the table has its note as well, and no ot
   await h.tab('issues');
   await h.click('.tws-fix-preview');
   h.validation = { critical_count: 1 };
-  assert.deepEqual(await madeBy(h, confirm), [[[10, 'MON', '10:30']], ['warning', 'Moved with 1 conflict(s)', SAID.en.time], noteOf('MON 10:30')]);
+  assert.deepEqual(await madeBy(h, confirm), [[[10, 'MON', '10:30']], ['warning', 'Moved with 1 clash', SAID.en.time], noteOf('MON 10:30')]);
   // Offered to this class, but not to the other one that goes there.
   h.validation = {};
   await h.tab('issues');
-  assert.match(texts(h, '.tws-fix-main').join(), /^\S+ CS112 S1 TUE 14:30-15:45$/);
+  assert.match(texts(h, '.tws-fix-main').join(), /^\S+ CS112 S1 Tue 14:30–15:45$/);
   await h.click(h.card(12));
   assert.deepEqual(await madeBy(h, () => pressed(h, 12, 'TUE', '14:30')), [[[12, 'TUE', '14:30']], ['success', 'Moved'], '']);
   // A guided fix may also offer a room, and no time.
@@ -215,7 +215,7 @@ test('two sections that move together have the note of the one that is suggested
   await h.w.loadAndRenderPane(0);
   const together = async () => {
     await h.tab('issues');
-    assert.match(texts(h, '.tws-fix-main').join(), /^\S+ CS112 S1 MON 10:30-11:45$/);
+    assert.match(texts(h, '.tws-fix-main').join(), /^\S+ CS112 S1 Mon 10:30–11:45$/);
     await h.click(h.card(10));
     return madeBy(h, () => pressed(h, 10, 'MON', '10:30'));
   };

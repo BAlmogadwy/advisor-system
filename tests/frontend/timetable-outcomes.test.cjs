@@ -27,7 +27,7 @@ function harness(name, arabic = false) {
     document: { getElementById: $, createElement: () => ({}) },
     window: { dispatchEvent: () => {} }, CustomEvent: class {},
     notify: Object.fromEntries(Object.keys(notices).map(kind => [kind, message => notices[kind].push(message)])),
-    openModal: opts => dialogs.push(opts),
+    openModal: opts => dialogs.push({ ...opts, body: String(opts.body) }), // as innerHTML reads it
     dlg: { confirm: async opts => { dialogs.push(opts); return true; } },
     TW: { scenarioId: 1 }, S: { scenarioMeta: { name: 'Test' } },
     updateUndoRedoButtons: () => {}, onScenarioChange: async () => {},
@@ -102,7 +102,7 @@ for (const name of Object.keys(sources)) {
       await h.context.runOptimiseV2('current');
     }
     assert.match(h.dialogs[0].body, /Board [Ii]mproved/);
-    assert.match(plainText(h.dialogs[0].body), /Meetings without a suitable room: 3 → 2/);
+    assert.match(plainText(h.dialogs[0].body), name.endsWith('-split.js') ? /Meetings without a suitable room3 → 2/ : /Meetings without a suitable room: 3 → 2/);
     assert.match(h.dialogs[0].body, /Room shortages include undersized rooms/);
   });
   test(`${name} discarded secondary candidate has no applied recovery claim`, () => {

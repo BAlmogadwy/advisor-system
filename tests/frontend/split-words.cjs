@@ -19,6 +19,10 @@ const WORDS = [
   between('const DAYS =', '\n\n'),
   between('const SPLIT_MOVE_WORDS =', '\n};') + '\n};',
   between('const REPAIR_WORDS =', '\nfunction repairMetricHtml('),
+  // And what draws a sign, a line of a panel and a field of a window.
+  between('const icon =', '\n'),
+  between('const quietHtml =', '\n\n'),
+  between('const windowFieldHtml =', '\n'),
 ];
 
 /* As the page has them: each by its own name. */

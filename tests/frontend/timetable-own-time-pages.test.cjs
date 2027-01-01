@@ -336,7 +336,7 @@ forBoth('T opens it for the class that has the keyboard; one whose time cannot c
   assert.equal(h.toasts.length, 3, h.toasts.join());
   assert.match(h.toasts[0], /locked/);
   assert.equal(h.toasts[1], 'An English section moves only by its weekly patterns.');
-  assert.match(h.toasts[2], h.split ? /^Another (?:scenario|timetable) owns/ : /^Another timetable owns/);
+  assert.match(h.toasts[2], /^Another timetable owns/);
   // An English class has no button for it at all.
   await select(h, 15);
   assert.equal(opener(h), null);
@@ -413,7 +413,7 @@ test('split: a class with its own time is suggested, protected, dragged and carr
   const protect = () => panel(h).querySelector('.tws-protect-btn[data-protect="time"]');
   protect().click();
   await idle(h);
-  assert.deepEqual([protect().classList.contains('on'), plain(panel(h).querySelector('.tws-protect-panel .tws-protect-note').textContent)], [true, 'protected time SUN 09:00']);
+  assert.deepEqual([protect().classList.contains('on'), plain(panel(h).querySelector('.tws-protect-panel .tws-protect-note').textContent)], [true, 'protected time Sun 09:00']);
   protect().click();
   await idle(h);
   // Let go in the slot it is drawn in, in a week and in a plain table: it stays.

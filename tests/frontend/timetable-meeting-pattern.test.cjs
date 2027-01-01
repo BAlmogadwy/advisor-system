@@ -663,17 +663,17 @@ const waitTimers = async condition => {
 
 test('split sidebar: the shape is a chip next to the credit hours; a course on its standard pattern has the chips it had', async t => {
   const h = await split(t);
-  assert.deepEqual(h.chips('STAT103::PROBABILITY'), ['70 stu', '3h', '2 × 100 min', 'cap 40']);
-  assert.deepEqual(h.chips('AI222::SEARCH'), ['30 stu', '3h', 'cap 35']);
+  assert.deepEqual(h.chips('STAT103::PROBABILITY'), ['3 hours', '2 × 100 min', '70 students', '40 a section']);
+  assert.deepEqual(h.chips('AI222::SEARCH'), ['3 hours', '30 students', '35 a section']);
   const ar = await split(t, { arabic: true });
-  assert.deepEqual(ar.chips('STAT103::PROBABILITY'), ['الطلاب: 70', '3 ساعات', '٢ × ١٠٠ دقيقة', 'حد 40']);
+  assert.deepEqual(ar.chips('STAT103::PROBABILITY'), ['3 ساعات', '٢ × ١٠٠ دقيقة', 'الطلاب: 70', 'حد 40']);
 });
 
 test('split create-assist: a target names Lab by its room type when named, else by its column, as before', async t => {
   const h = await split(t);
   const target = candidate => h.w.createAssistTargetLabel({ paneIdx: 0, boardLabel: 'Term 7', day: 'SUN', start: '09:00', end: '10:40', ...candidate });
   assert.deepEqual([target({ kind: 'lab' }), target({ kind: 'lect' }), target({ kind: 'lab', room_type: 'lecture' }), target({ kind: 'lect', room_type: 'lab' })],
-    ['Pane A · Term 7 · Lab SUN 09:00', 'Pane A · Term 7 · Slot SUN 09:00', 'Pane A · Term 7 · Slot SUN 09:00', 'Pane A · Term 7 · Lab SUN 09:00']);
+    ['Pane A · Term 7 · Lab Sun 09:00', 'Pane A · Term 7 · Slot Sun 09:00', 'Pane A · Term 7 · Slot Sun 09:00', 'Pane A · Term 7 · Lab Sun 09:00']);
 });
 
 test('split: Save weekly meetings re-reads the sidebar with no "Added" toast; a refusal is the server’s words in the dialog', async t => {
@@ -687,7 +687,7 @@ test('split: Save weekly meetings re-reads the sidebar with no "Added" toast; a 
   button(form, 'Save weekly meetings').click();
   await wait(() => form.querySelector('[role=status]').textContent && h.chips('AI222::SEARCH').includes('2 × 100 min'));
   assert.equal(form.querySelector('[role=status]').textContent, `Saved: ${iso('AI222')} is now set to 2 × 100 min.`);
-  assert.deepEqual(h.chips('AI222::SEARCH'), ['30 stu', '3h', '2 × 100 min', 'cap 35']);
+  assert.deepEqual(h.chips('AI222::SEARCH'), ['3 hours', '2 × 100 min', '30 students', '35 a section']);
   assert.deepEqual(h.notices, []);
 
   const message = 'This scenario is published; copy it to a draft to change it.';
@@ -730,14 +730,14 @@ const offeredNow = (rows, url) => {
 const AI222_NONE = { ...AI222, required_meetings_per_section: 1, requires_full_section_pattern: false };
 const AI222_S1 = { ...AI222, planned_sections: 2, used_sections: 1, used_section_labels: ['S1'], remaining_sections: 1, requires_full_section_pattern: true };
 const as2x100 = row => ({ ...shaped(row, '2x100'), requires_full_section_pattern: true });
-const SINGLE = 'Pane A · Term 7 · Slot SUN 09:00';
-const PATTERN_75 = 'Pane A - Term 7 - Pattern SUN 09:00, TUE 09:00';
-const PATTERN_100 = 'Pane A - Term 7 - Pattern MON 09:00, WED 09:00';
+const SINGLE = 'Pane A · Term 7 · Slot Sun 09:00';
+const PATTERN_75 = 'Pane A · Term 7 · Pattern Sun 09:00, Tue 09:00';
+const PATTERN_100 = 'Pane A · Term 7 · Pattern Mon 09:00, Wed 09:00';
 // The same three targets on the Arabic page
 const TARGET_AR = {
   [SINGLE]: `اللوحة ${iso('A')} · المستوى 7 · خانة الأحد ${iso('09:00')}`,
-  [PATTERN_75]: `اللوحة ${iso('A')} - المستوى 7 - النمط: الأحد ${iso('09:00')}، الثلاثاء ${iso('09:00')}`,
-  [PATTERN_100]: `اللوحة ${iso('A')} - المستوى 7 - النمط: الاثنين ${iso('09:00')}، الأربعاء ${iso('09:00')}`,
+  [PATTERN_75]: `اللوحة ${iso('A')} · المستوى 7 · النمط: الأحد ${iso('09:00')}، الثلاثاء ${iso('09:00')}`,
+  [PATTERN_100]: `اللوحة ${iso('A')} · المستوى 7 · النمط: الاثنين ${iso('09:00')}، الأربعاء ${iso('09:00')}`,
 };
 const placeAssist = (h, key) => h.d.querySelector(`.tws-sec-item[data-key="${key}"]`).click();
 const createdMeetings = posts => posts.map(body => body.meetings.map(m => `${m.day} ${m.start_time}-${m.end_time}`));
@@ -785,7 +785,7 @@ test('split: a weekly-meetings save starts the placing of that course again, fro
 
 for (const [lang, before, refused, said, label] of [
   ['en', AI222_S1, 'shape', 'AI222 meets 2 × 100 min a week in this scenario; these meetings are 75 + 75 min. Choose one of its 2 × 100 min patterns.', PATTERN_75],
-  ['ar', AI222_S1, 'shape', `لم يُوضع شيء: يجتمع ${iso('AI222')} في هذا السيناريو بواقع ٢ × ١٠٠ دقيقة أسبوعياً.`, PATTERN_75],
+  ['ar', AI222_S1, 'shape', `لم يُوضع شيء: يجتمع ${iso('AI222')} في هذا الجدول بواقع ٢ × ١٠٠ دقيقة أسبوعياً.`, PATTERN_75],
   ['en', AI222_NONE, 'count', 'AI222 needs a complete 2-meeting section pattern.', SINGLE],
   ['ar', AI222_NONE, 'count', 'لم يُوضع شيء: يحتاج هذا المقرر الآن إلى نمطه الأسبوعي كاملاً.', SINGLE],
 ]) test(`split (${lang}): a target refused for its weekly ${refused === 'shape' ? 'shape' : 'number of meetings'} (changed in another tab) is said, and the placing starts again for the course’s weekly meetings now`, async t => {
@@ -952,7 +952,7 @@ test('split: Add to timetable says its own message for a page that is not JSON; 
     chosen.value = 'STAT103::PROBABILITY'; chosen.dispatchEvent(new c.w.Event('change'));
     button(editorForm, arabic ? 'حفظ اللقاءات الأسبوعية' : 'Save weekly meetings').click();
     await wait(() => editorForm.querySelector('[role=alert]').textContent);
-    assert.equal(editorForm.querySelector('[role=alert]').textContent, arabic ? 'انتظر انتهاء نسخ السيناريو.' : 'Wait for the scenario copy to finish.');
+    assert.equal(editorForm.querySelector('[role=alert]').textContent, arabic ? 'انتظر انتهاء نسخ الجدول.' : 'Wait for the timetable copy to finish.');
     assert.deepEqual([c.notices, c.requests.filter(row => row.options.method === 'POST')], [[], []], 'said in the dialog, nothing sent');
   }
 });

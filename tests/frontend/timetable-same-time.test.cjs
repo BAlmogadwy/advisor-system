@@ -134,10 +134,10 @@ for (const [language, at] of LANGUAGES) {
       const item = { code: 'too_few_teachers', count, board_id: null, board_label: null, params: { course_code: 'CS163', course_key: 'CS163::DISCRETE_STRUCTURES' } };
       assert.equal(plain(h.w.readinessItemText({ ...item, message: 'the server' })), words[at]);
     }
-    // Split shows the server's own sentence, in the page's language.
+    // Split shows the server's own sentence, in the page's words.
     const own = await page(t, split, language);
     const sentence = 'CS163: 2 more teacher(s) needed than one for each two sections without a teacher';
-    assert.equal(plain(own.own('serverSaid')(sentence)), at ? 'CS163، مدرّسون مطلوبون أكثر من مدرّس لكل شعبتين بلا مدرّس: 2' : sentence);
+    assert.equal(plain(own.own('serverSaid')(sentence)), at ? 'CS163، مدرّسون مطلوبون أكثر من مدرّس لكل شعبتين بلا مدرّس: 2' : 'CS163: 2 more teachers needed than one for each two sections without a teacher');
   });
 
   test(`the generator that does not know the rule is not offered, and its refusal is said (${language})`, async t => {
