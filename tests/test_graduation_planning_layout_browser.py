@@ -64,6 +64,27 @@ LINES = """() => { const range = document.createRange();
   range.selectNodeContents(document.querySelector('h1'));
   return new Set([...range.getClientRects()].filter(r => r.width).map(r => Math.round(r.bottom))).size; }"""
 
+#: What does not begin at the side of its code, of the courses in the terms, in the line that decides
+#: the date, chosen for the first term and blocked.
+SIDES = """() => {
+  const ahead = document.documentElement.dir === 'rtl' ? -1 : 1, wrong = [];
+  for (const box of document.querySelectorAll('.ag-course, .ag-step, .ag-chosen li, .ag-blocked > li')) {
+    const lines = new Map(), words = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+    while (words.nextNode()) {
+      const text = words.currentNode, range = document.createRange();
+      if (!text.data.trim() || text.parentElement.closest('.visually-hidden, .pill, .ag-cr, .ag-step-when')) continue;
+      range.selectNodeContents(text);
+      for (const part of range.getClientRects()) {
+        const line = Math.round(part.bottom / 8), edge = ahead * (ahead > 0 ? part.left : part.right);
+        lines.set(line, Math.min(edge, lines.get(line) ?? Infinity));
+      }
+    }
+    const edges = [...lines.values()];
+    if (Math.max(...edges) - Math.min(...edges) > 3) wrong.push(`${box.className || box.parentElement.className}: ${box.innerText.slice(0, 40)}`);
+  }
+  return wrong;
+}"""
+
 #: The list of terms with as many of them as asked for: in how many columns they stand, how wide the
 #: narrowest is, whether those of a line begin and end together, and the lines between them.
 COLUMNS = """(count) => {
@@ -166,6 +187,9 @@ class GraduationPlanningTests(_Browsers):
                     wrong += [f"{where}: {one}" for one in seen["problems"]]
                     if width == 1440 and not fonts and page.evaluate(LINES) != 1:
                         wrong.append(f"{where}: the name is broken over lines")
+                    if width == 390:
+                        sides = page.evaluate(SIDES)
+                        wrong += [f"{where}: at the other side: {one}" for one in sides]
                     if width < 400:
                         small = page.evaluate(SMALL_TARGETS)
                         wrong += [f"{where}: too small: {one}" for one in small]

@@ -61,6 +61,9 @@
 .ag-course[data-decides] { border-color: var(--t0); }
 .ag-code { color: var(--t0); font-size: var(--text-sm); font-weight: 600; font-variant-numeric: tabular-nums; }
 .ag-title { grid-column: 1; color: var(--t2); font-size: var(--text-xs); overflow-wrap: break-word; }
+/* A code and a name stand at the same side, in whichever language they are (Chromium knows the
+   prefixed word alone). */
+:is(.ag-code, .ag-title), .ag-pick .im-ac-main > bdi { text-align: -webkit-match-parent; text-align: match-parent; }
 .ag-title small { color: var(--t3); font-size: inherit; }
 .ag-more { grid-column: 1; color: var(--t3); font-size: var(--text-xs); }
 .pill.ag-role { margin-block: 3px 1px; border-color: var(--edge-ok); background: var(--sev-ok-bg); color: var(--text-brand); }
@@ -169,6 +172,7 @@
   .ag-top > .fig-line { flex-basis: 100%; margin: 0; padding-inline: 0; }
   .ag-source { flex: 1 1 100%; flex-wrap: wrap; padding-block: 0 12px; }
   .ag-source > .ux-seg { flex: 1 1 100%; order: 1; }
+  .ag-source > .ux-info { margin-inline-start: -14px; }
   .ag-source .ux-seg-item { flex: 1 1 auto; padding-inline: 8px; }
   .ag-chosen .row-in { min-block-size: 44px; }
   .ag-chosen .row-in > .row-code { grid-area: 1 / 1; }
