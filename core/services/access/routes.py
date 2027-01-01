@@ -332,9 +332,8 @@ ROUTES: dict[str, Route] = {
     # ── Electives ──
     "elective_catalogue_list": _read(can.ELECTIVES_VIEW),
     "elective_mapping_list": _read(can.ELECTIVES_VIEW),
-    "elective_placeholders": _read(can.ELECTIVES_VIEW),
     "elective_catalogue_import": _post(can.ELECTIVES_EDIT, targets.programme_in_body),
-    "elective_mapping_set": _post(can.ELECTIVES_EDIT, targets.programme_in_body),
+    "elective_mapping_set": _post(can.ELECTIVES_EDIT, targets.programme_and_side_in_body),
     # ── Exam timetables ──
     "exam_timetable_page": _read(can.EXAMS_VIEW),
     "exam_timetable_filters": _read(can.EXAMS_VIEW, in_view=True),

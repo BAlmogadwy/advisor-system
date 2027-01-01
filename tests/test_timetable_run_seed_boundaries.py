@@ -100,7 +100,7 @@ def test_repeated_missing_or_null_http_seeds_draw_once_per_accepted_click(
     if endpoint == "generate":
         path, body = (
             "/ops/tw/generate-workspace/",
-            {"year": 1448, "semester": 2, "program": "AI", "defer_build": True},
+            {"year": 1448, "semester": 2, "program": "AI", "section": "M", "defer_build": True},
         )
     elif endpoint == "generic":
         path, body = "/planner-jobs/", {"scenario_id": scenario.id, "mode": "full_rebuild"}
@@ -169,7 +169,7 @@ def test_invalid_http_seed_is_rejected_before_scaffold_or_job_writes(
     if endpoint == "generate":
         path, body = (
             "/ops/tw/generate-workspace/",
-            {"year": 1448, "semester": 2, "program": "AI", "engine": "classic"},
+            {"year": 1448, "semester": 2, "program": "AI", "section": "M", "engine": "classic"},
         )
     elif endpoint == "optimise":
         path, body = (

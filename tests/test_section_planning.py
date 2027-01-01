@@ -22,7 +22,6 @@ from django.test import Client
 from core.models import (
     Course,
     ElectiveCourse,
-    ElectiveTermMapping,
     ProgrammeRequirement,
     Student,
     StudentCourse,
@@ -46,6 +45,7 @@ from core.services.section_planning import (
     compute_section_plan,
     get_all_courses_with_defaults,
 )
+from tests.electives_support import map_elective
 
 pytestmark = pytest.mark.django_db
 
@@ -169,7 +169,7 @@ def test_section_planning_resolves_mapped_elective_placeholder() -> None:
         credit_hours=3,
         prerequisites_csv="AI201,DS332",
     )
-    ElectiveTermMapping.objects.create(
+    map_elective(
         academic_year="1448",
         term=1,
         programme="DS",

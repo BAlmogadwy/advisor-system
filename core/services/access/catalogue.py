@@ -302,7 +302,6 @@ THINGS: tuple[Thing, ...] = (
         ELECTIVES_EDIT,
         "Elective courses",
         "المقررات الاختيارية",
-        both_sides=True,
         seen_whole=True,
     ),
     Thing("exams", EXAMS_VIEW, EXAMS_EDIT, "Exam timetables", "جداول الاختبارات"),

@@ -220,9 +220,9 @@ def run_solver(
 
 
 def _permitted_course_credits(
-    program: str, *, academic_year: str = "", term: int | str = ""
+    program: str, *, side: str, academic_year: str = "", term: int | str = ""
 ) -> dict[str, int]:
-    """Real plan courses and validated elective choices for one planning term."""
+    """Real plan courses and the validated elective choices of one side for one planning term."""
     from core.services.elective_validation import ElectiveMappingError, ElectiveSelection
     from core.services.planner_drafts import planning_term
     from core.services.student_helpers import is_elective_slot
@@ -232,7 +232,7 @@ def _permitted_course_credits(
         academic_year = academic_year or default_year
         term = term or default_term
     try:
-        selection = ElectiveSelection(program, academic_year, term)
+        selection = ElectiveSelection(program, academic_year, term, side=side)
     except ElectiveMappingError:
         return {}
     permitted = {
@@ -249,9 +249,11 @@ def _permitted_course_credits(
 
 
 def permitted_course_codes(
-    program: str, *, academic_year: str = "", term: int | str = ""
+    program: str, *, side: str, academic_year: str = "", term: int | str = ""
 ) -> set[str]:
-    return set(_permitted_course_credits(program, academic_year=academic_year, term=term))
+    return set(
+        _permitted_course_credits(program, side=side, academic_year=academic_year, term=term)
+    )
 
 
 def _course_credits(program: str) -> dict[str, int]:
@@ -574,7 +576,7 @@ def build_student_options(request: PlannerRequest) -> dict[str, Any]:
     # Preserve retained registration evidence; fresh additions need a currently
     # valid plan/publication identity, and their credits come from that identity.
     permitted = _permitted_course_credits(
-        program, academic_year=str(request.year), term=request.term
+        program, side=gender, academic_year=str(request.year), term=request.term
     )
     invalid = [
         code for code in addition_codes if code not in permitted and code not in held_to_place
@@ -1095,7 +1097,7 @@ def validate_draft_selection(
     # Refuses rather than guesses, before anything else is checked: an unresolvable
     # cohort must not reach a section comparison at all.
     try:
-        student_gender_strict(student_id)
+        side = student_gender_strict(student_id)
     except UnknownStudentGender as exc:
         raise DraftRejected(*NO_SIDE_ON_FILE) from exc
 
@@ -1103,7 +1105,7 @@ def validate_draft_selection(
         Student.objects.filter(student_id=student_id).values_list("program", flat=True).first()
         or ""
     ).strip()
-    permitted = permitted_course_codes(program, academic_year=academic_year, term=term)
+    permitted = permitted_course_codes(program, side=side, academic_year=academic_year, term=term)
 
     codes: list[str] = []
     for raw in course_codes if isinstance(course_codes, list) else []:

@@ -29,7 +29,6 @@ from core.models import (
     AuditLog,
     Course,
     DeliveryBoard,
-    ElectiveTermMapping,
     Programme,
     ProgrammeRequirement,
     Room,
@@ -39,6 +38,7 @@ from core.models import (
     ScenarioStudentMap,
     SectionPlacement,
     Student,
+    TermElective,
     TermSection,
     TimetableScenario,
 )
@@ -373,12 +373,28 @@ def test_ds3c_the_first_section_of_a_department_has_a_limit_it_declares(
     if slot_declares:
         _slot("CS", "CSE1", slot_declares)
         _publish("CS", "CSE1", "IS201")
-        ElectiveTermMapping.objects.update(term=2)
+        TermElective.objects.update(term=2)
     scenario = build()
     open_for_department(scenario, OWN, ["S2", "S3"], "CS")
     chairs = chairs_by_section(scenario.pk)
     assert (chairs[OWN, "S1"], chairs[OWN, "S2"], chairs[OWN, "S3"]) == (40, limit, limit)
     assert planned(scenario)[OWN][1] == 40
+
+
+@pytest.mark.parametrize(("gender", "limit"), [("M", 40), ("F", 15)])
+def test_ds3e_the_slot_it_fills_is_that_of_the_timetables_own_side(
+    college, switched_on, gender, limit
+):
+    """IS201 fills the elective slot of CS for the women alone, and the slot declares 15."""
+    _slot("CS", "CSE1", 15)
+    _publish("CS", "CSE1", "IS201")
+    TermElective.objects.update(term=2)
+    TermElective.objects.filter(side="M").delete()
+    scenario = build()
+    scenario.gender = gender
+    scenario.save(update_fields=["gender"])
+    open_for_department(scenario, OWN, ["S2"], "CS")
+    assert chairs_by_section(scenario.pk)[OWN, "S2"] == limit
 
 
 def test_ds3d_a_first_section_in_a_lab_is_never_larger_than_the_lab(college, switched_on):

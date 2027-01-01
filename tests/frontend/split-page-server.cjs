@@ -203,6 +203,19 @@ const nothingAgainst = (h, _found, { placement_id: id }) => {
     candidate_id: `${one.day} ${one.start_time}`, ...one, status: 'feasible', solver_status: 'optimal', metrics: { exact_repair: { enabled: true, existing_lost: 0, blocked_recovered: 0 } } })) };
 };
 /* The pretend server, first match first; h.on(address, answer) puts one before them. */
+/* The electives of a term, as core/services/elective_lists.py has them: AI2 is a later
+   version of AI, and the women have no course yet. */
+const electives = asked => {
+  const programme = asked === 'AI2' ? 'AI2' : 'AI', later = programme === 'AI2';
+  const fits = ['AI411', 'AI463', 'AI487'], chosen = [['AI1', 'AI463']];
+  return {
+    ok: true, programmes: { AI: ['M', 'F'], AI2: ['M'] }, academic_year: '1448', term: 2, programme, base: later ? 'AI' : '',
+    slots: [{ code: 'AI1', name: 'PROGRAM ELECTIVE COURSE I', level: 9, credit_hours: 3, fits }, { code: 'AI3', name: 'PROGRAM ELECTIVE COURSE III', level: 10, credit_hours: 2, fits: [] }],
+    courses: { AI411: { name: 'EXPERT SYSTEMS', asks: ['CS112'] }, AI463: { name: 'INFORMATION RETRIEVAL', asks: [] },
+      AI487: { name: 'SELECTED TOPICS IN NATURAL LANGUAGE PROCESSING AND SPEECH', asks: ['80(HOURS)'] } },
+    lists: { M: { version: 'm1', own: later ? [] : chosen, base: later ? chosen : [] }, F: { version: 'f1', own: [], base: [] } },
+  };
+};
 const ANSWERS = [
   [/^\/ops\/tw\/scenarios\/\?/, () => ({ scenarios: [SCENARIO, { ...SCENARIO, id: 9, name: 'Old term', status: 'published' }] })],
   [/^\/ops\/tw\/scenarios\/1\/$/, () => ({ scenario: SCENARIO, active_job: null, own_times_unlocked: 2 })],
@@ -249,10 +262,8 @@ const ANSWERS = [
   [/\/optimise-v2\/$/, () => ({ ok: true, job_id: 'job-1', seed: 7 })],
   [/\/planner-jobs\/[\w-]+\/result\/$/, h => ({ ok: true, result: h.result })],
   [/\/planner-jobs\/[\w-]+\/$/, h => ({ id: 'job-1', last_stage_seen: '', ...h.jobs[h.jobs.length > 1 ? 'shift' : 'at'](0) })],
-  [/^\/ops\/electives\/catalogue\//, () => ({ ok: true, items: [['AI411', 'Expert Systems'], ['AI463', 'Information Retrieval'], ['AI487', 'Selected Topics in Natural Language Processing and Speech']].map(([course_code, course_name], i) => ({ id: i + 1, course_code, course_name, programme: 'AI', category: 'AI', credit_hours: 3 })) })],
-  [/^\/ops\/electives\/mapping\/set\/$/, () => ({ ok: true })],
-  [/^\/ops\/electives\/mapping\//, () => ({ ok: true, items: [{ id: 67, placeholder_code: 'AI1', elective_id: 2, course_code: 'AI463', course_name: 'Information Retrieval' }] })],
-  [/^\/ops\/electives\/placeholders\//, () => ({ ok: true, items: [{ course_code: 'AI1', type: 'Program Elective', programme_term: 9, credit_hours: 3 }, { course_code: 'AI2E', type: '', programme_term: 10, credit_hours: 3 }] })],
+  [/^\/ops\/electives\/mapping\/\?.*programme=(\w*)$/, (_h, [, programme]) => electives(programme)],
+  [/^\/ops\/electives\/mapping\/set\/$/, () => ({ ok: true, version: 'next' })],
 ];
 /* What a page starts from; h.on(address, answer) puts an answer before the others. */
 const started = () => ({ answers: [...ANSWERS], placements: PLACEMENTS(), validation: {}, result: RESULT, jobs: [{ status: 'succeeded' }] });
@@ -261,5 +272,5 @@ async function answerTo(h, url, body) {
   return address ? answer(h, address.exec(url), body) : { ok: true, candidates: [], instructors: [], items: [] };
 }
 
-module.exports = { answerTo, started,
+module.exports = { answerTo, electives, started,
   ACTIONS, at, BLOCKED_RUN, BLOCKERS, BOARDS, BUDGET, CAPACITY, FULL, KEYS, keyOf, LABS, LANES, LECTURES, LENS, MOVES, NO_ANSWER, nothingAgainst, OLD_RUN, outcome, placed, PLACEMENTS, plus, QUICK_TIMES, refusal, RESULT, ROOMS, SAME_RUN, SCENARIO, TIMES, WORSE_RUN };

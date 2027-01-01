@@ -517,7 +517,7 @@ def test_postgres_model_load_order_is_fk_topological_and_fixture_order_independe
     assert set(order) == set(import_release_seed.ALLOWED_MODELS)
     assert positions["core.instructor"] < positions["core.courseinstructor"]
     assert positions["core.instructor"] < positions["core.instructortimerule"]
-    assert positions["core.electivecourse"] < positions["core.electivetermmapping"]
+    assert positions["core.electivecourse"] < positions["core.termelective"]
     assert positions["core.student"] < positions["core.studentcourse"]
     assert positions["core.course"] < positions["core.studentcourse"]
     assert positions["core.termsection"] < positions["core.termsectionprogram"]

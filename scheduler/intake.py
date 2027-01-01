@@ -32,12 +32,12 @@ from typing import Unpack
 from core.models import (
     CourseInstructor,
     ElectiveCourse,
-    ElectiveTermMapping,
     ProgrammeRequirement,
     Student,
 )
 from core.models import Instructor as InstructorRow
 from core.models import Room as RoomRow
+from core.services.elective_resolver import elective_courses_by_placeholder
 from core.services.timetable_course_policy import get_course_meeting_policy
 from core.services.timetable_meeting_shape import (
     ProgrammeRow,
@@ -215,17 +215,12 @@ def elective_placeholder_report(snapshot: Snapshot, academic_year: str, term: in
     Timetable *quality* is unaffected either way — measured on the live M cohort,
     resolution moves no metric — so this reports and does not rewrite.
     """
-    from core.models import ElectiveTermMapping
-
     targets: dict[str, set[str]] = defaultdict(set)
-    for mapping in ElectiveTermMapping.objects.filter(
-        academic_year=str(academic_year),
-        term=int(term),
-        programme__in={p for o in snapshot.offerings for p in o.programs},
-    ).select_related("elective"):
-        targets[str(mapping.placeholder_code).strip().upper()].add(
-            str(mapping.elective.course_code).strip().upper()
-        )
+    for programme in {p for o in snapshot.offerings for p in o.programs}:
+        for placeholder, courses in elective_courses_by_placeholder(
+            programme, academic_year=str(academic_year), term=term, side=snapshot.gender
+        ).items():
+            targets[placeholder.strip().upper()] |= {code.strip().upper() for code in courses}
 
     rows = []
     for offering in snapshot.offerings:
@@ -457,14 +452,15 @@ def build_snapshot(
     # the same catalogue course.
     placeholder_of: dict[tuple[str, str], set[str]] = defaultdict(set)
     placeholders_of_target: dict[str, set[str]] = defaultdict(set)
-    for mapping in ElectiveTermMapping.objects.filter(
-        academic_year=str(academic_year), term=int(term), programme__in=program_set
-    ).select_related("elective"):
-        target = str(mapping.elective.course_code).strip().upper()
-        programme = str(mapping.programme).strip().upper()
-        placeholder = str(mapping.placeholder_code).strip().upper()
-        placeholder_of[(programme, target)].add(placeholder)
-        placeholders_of_target[target].add(placeholder)
+    for programme in sorted(program_set):
+        # Read as the resolver above reads it: AI2 also takes what is mapped for AI.
+        for slot, courses in elective_courses_by_placeholder(
+            programme, academic_year=str(academic_year), term=term, side=gender
+        ).items():
+            placeholder = slot.strip().upper()
+            for target in {code.strip().upper() for code in courses}:
+                placeholder_of[(programme, target)].add(placeholder)
+                placeholders_of_target[target].add(placeholder)
     elective_by_code = {
         str(row.course_code).strip().upper(): row
         for row in ElectiveCourse.objects.filter(

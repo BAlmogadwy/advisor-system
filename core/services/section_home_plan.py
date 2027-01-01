@@ -42,6 +42,7 @@ from core.services.section_planning import (
     slot_declared_limits,
 )
 from core.services.student_helpers import normalize_code
+from core.services.term_electives import sides_of
 from core.services.timetable_course_policy import get_course_meeting_policy
 from core.services.timetable_demand import StudentCourseDemand
 from core.services.timetable_flags import is_department_sections_active
@@ -384,7 +385,12 @@ def _own_limit(scenario: TimetableScenario, course_key: str, department: str) ->
     own = [program for program, home in departments_apart(programmes).items() if home == department]
     limits = lowest_declared_capacities(own, course)
     code = normalize_code(budget.course_code)
-    slots = plan_elective_slots(own, academic_year=scenario.academic_year, term=scenario.term)
+    slots = plan_elective_slots(
+        own,
+        academic_year=scenario.academic_year,
+        term=scenario.term,
+        sides=sides_of(scenario.gender),
+    )
     picks = [(slot.program, slot.code, code, 1) for slot in slots if code in slot.courses]
     fold_slot_limits(limits, course, slot_declared_limits(picks, {}), {})
     limit = limits.get(course_key)

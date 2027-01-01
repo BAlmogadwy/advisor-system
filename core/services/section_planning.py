@@ -281,9 +281,9 @@ def _get_max_section_size(
 
 
 def slot_electives(
-    programs: Iterable[str], codes: Iterable[str], year: int, semester: int
+    programs: Iterable[str], codes: Iterable[str], year: int, semester: int, *, side: str
 ) -> dict[str, list[dict[str, Any]]]:
-    """Slot code -> per programme, the real electives it resolves to this term.
+    """Slot code -> per programme, the real electives it resolves to this term for one side.
 
     Uses the resolver's own reading of the publication (``ElectiveSelection``),
     so the panel names exactly the courses Generate will plan under the slot.
@@ -294,7 +294,7 @@ def slot_electives(
     found: dict[str, list[dict[str, Any]]] = {}
     for program in programs:
         try:
-            selection = ElectiveSelection(program, str(year), semester)
+            selection = ElectiveSelection(program, str(year), semester, side=side)
         except ElectiveMappingError:
             continue
         for code in codes:
@@ -320,6 +320,7 @@ def get_all_courses_with_defaults(
     *,
     year: int | None = None,
     semester: int | None = None,
+    section: str = "",
 ) -> list[dict[str, Any]]:
     """Return distinct courses from ProgrammeRequirement with computed default capacity.
 
@@ -427,11 +428,13 @@ def get_all_courses_with_defaults(
             entry["programme_max"] = pr_caps.get(entry["course_code"])
             entry["programmes"] = taught_by.get(entry["course_code"], [])
             entry["programme_limits"] = saved_limits.get(entry["course_code"], {})
-        # An elective slot lists the courses it resolves to this term: they are
-        # planned under the slot, with the slot's limit.
+        # An elective slot lists the courses it resolves to this term in the chosen
+        # section: they are planned under the slot, with the slot's limit.
         slots = (
-            slot_electives(program_list, [e["course_code"] for e in result], year, semester)
-            if year and semester
+            slot_electives(
+                program_list, [e["course_code"] for e in result], year, semester, side=section
+            )
+            if year and semester and section
             else {}
         )
         for entry in result:

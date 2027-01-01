@@ -1001,18 +1001,6 @@ def import_elective_catalogue(
     }
 
 
-def set_elective_term_mapping(
-    academic_year: str,
-    term: int,
-    programme: str,
-    mappings: list[dict],
-) -> dict:
-    """Validate the entire scoped replacement, then commit it atomically."""
-    from core.services.elective_validation import replace_mappings
-
-    return replace_mappings(academic_year, term, programme, mappings)
-
-
 # -- Current section snapshot maintenance ------------------------------------
 
 

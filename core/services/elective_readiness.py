@@ -9,8 +9,8 @@ Four states, because they are operationally different and an empty list tells th
 student and the registrar nothing:
 
 * `READY` — a mapping exists, resolves to at least one course, and is coherent.
-* `NOT_PUBLISHED` — no mapping for this programme, slot and term. **The common
-  case**: 31 of 38 declared slots, and every slot in 8 of 12 programmes.
+* `NOT_PUBLISHED` — no mapping for this programme, side, slot and term. **The
+  common case**: 31 of 38 declared slots, and every slot in 8 of 12 programmes.
 * `INVALID_MAPPING` — a mapping exists but is wrong: another programme's elective,
   or a credit value the slot cannot accept.
 * `MAPPED_BUT_EMPTY` — declared for contract stability, and **currently
@@ -26,6 +26,7 @@ one implementation. The command reports every slot; the surface asks about one.
 from __future__ import annotations
 
 from collections import defaultdict
+from itertools import product
 from typing import Any
 
 from django.db import models
@@ -35,6 +36,8 @@ from core.models import (
     Student,
 )
 from core.services.student_helpers import is_elective_slot, normalize_code
+from core.services.student_sections import cohort_of_student_section
+from core.services.term_electives import SIDES
 
 
 class MappingStatus(models.TextChoices):
@@ -94,23 +97,23 @@ def _problems(program: str, slot_credits: int, options: list[dict[str, Any]]) ->
 
 
 def slot_status(
-    program: str, slot_code: str, academic_year: str, term: str
+    program: str, slot_code: str, academic_year: str, term: str, *, side: str
 ) -> tuple[str, list[dict[str, Any]], list[str]]:
     """Return only currently validated options, including supported programme fallback."""
     from core.services.elective_validation import ElectiveMappingError, ElectiveSelection
 
     try:
-        return ElectiveSelection(program, academic_year, term).resolve(slot_code)
+        return ElectiveSelection(program, academic_year, term, side=side).resolve(slot_code)
     except ElectiveMappingError as exc:
         return NOT_PUBLISHED, [], [str(exc)]
 
 
 def readiness(academic_year: str = "", term: str = "") -> list[dict[str, Any]]:
-    """One row per (programme, slot) — the operational report.
+    """One row per (programme, slot, side) — the operational report.
 
-    TERM-SCOPED, because `ElectiveTermMapping` is: a slot mapped for a past term is
-    not mapped for this one, and without the filter a programme reads as ready on
-    the strength of last year's publication.
+    TERM-SCOPED, because the lists are: a slot mapped for a past term is not mapped
+    for this one, and without the filter a programme reads as ready on the strength
+    of last year's publication. And by side, because each has a list of its own.
     """
     if not academic_year or not term:
         from core.services.planner_drafts import planning_term
@@ -119,9 +122,9 @@ def readiness(academic_year: str = "", term: str = "") -> list[dict[str, Any]]:
         academic_year = academic_year or default_year
         term = term or default_term
 
-    students: dict[str, int] = defaultdict(int)
-    for program in Student.objects.values_list("program", flat=True):
-        students[normalize_code(program)] += 1
+    students: dict[tuple[str, str], int] = defaultdict(int)
+    for program, section in Student.objects.values_list("program", "section"):
+        students[normalize_code(program), cohort_of_student_section(section)] += 1
 
     slots = sorted(
         {
@@ -132,14 +135,15 @@ def readiness(academic_year: str = "", term: str = "") -> list[dict[str, Any]]:
     )
 
     rows: list[dict[str, Any]] = []
-    for program, slot, slot_type in slots:
-        status, options, problems = slot_status(program, slot, academic_year, term)
+    for (program, slot, slot_type), side in product(slots, SIDES):
+        status, options, problems = slot_status(program, slot, academic_year, term, side=side)
         rows.append(
             {
                 "programme": program,
+                "section": side,
                 "slot": slot,
                 "type": slot_type,
-                "students": students.get(program, 0),
+                "students": students.get((program, side), 0),
                 "status": status,
                 "mapping_exists": status != NOT_PUBLISHED,
                 "active_options": len(options),

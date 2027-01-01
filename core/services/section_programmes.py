@@ -6,7 +6,6 @@ from collections.abc import Iterable, Mapping
 from django.db.models import Q, QuerySet
 
 from core.models import (
-    ElectiveTermMapping,
     ProgrammeRequirement,
     Student,
     StudentTermSection,
@@ -16,6 +15,7 @@ from core.services import real_sections
 from core.services.course_identity import SharedCodes, name_in_arabic, registrar_course_name
 from core.services.elective_validation import programme_variants
 from core.services.student_helpers import normalize_code
+from core.services.term_electives import offered
 
 
 def normalize_section_program(value: object) -> str:
@@ -33,20 +33,20 @@ def is_the_course(section_name: object, name_in_plan: object) -> bool:
 
 
 def plans_of_electives(
-    year: object, term: object, program: object = None
+    year: object, term: object, program: object = None, *, side: str
 ) -> Mapping[str, list[tuple[str, str]]]:
     """Course code to (programme, the course's name), for the courses mapped to an elective of
-    that term, all of them or those of one programme. A new plan goes by the mapping of the old
-    one: what is mapped for AI is for AI2 too.
+    that side and term, all of them or those of one programme. A new plan goes by the mapping of
+    the old one: what is mapped for AI is for AI2 too.
     """
     plans = {
         normalize_section_program(plan)
         for plan in ProgrammeRequirement.objects.values_list("program", flat=True).distinct()
     }
     found: dict[str, list[tuple[str, str]]] = defaultdict(list)
-    for owner, code, name in ElectiveTermMapping.objects.filter(
-        academic_year=str(year), term=int(str(term))
-    ).values_list("programme", "elective__course_code", "elective__course_name"):
+    for owner, code, name in offered(year, term, side).values_list(
+        "programme", "elective__course_code", "elective__course_name"
+    ):
         owner = normalize_section_program(owner)
         if program is None or owner == normalize_section_program(program):
             for plan in {owner} | {plan for plan in plans if owner in programme_variants(plan)}:
@@ -54,19 +54,22 @@ def plans_of_electives(
     return found
 
 
-def give_electives_their_sections(year: object, term: object, program: object) -> None:
-    """A real section of the term is for the plans that take its course as an elective.
+def give_electives_their_sections(
+    year: object, term: object, program: object, *, side: str
+) -> None:
+    """A real section of the side is for the plans that take its course as an elective there.
 
     A section gets its programmes when the college's page is stored, and the department may map
     its electives weeks after that. What a section has stays: a course taken off the list is not
     offered, whatever its sections say.
     """
-    plans = plans_of_electives(year, term, program)
+    from core.services.student_sections import gender_section_filter
+
+    plans = plans_of_electives(year, term, program, side=side)
+    sections = real_sections.of_term(year, term).filter(gender_section_filter(side))
     links = {
         (section_id, plan)
-        for section_id, code, name in real_sections.of_term(year, term).values_list(
-            "pk", "course_key", "course_name"
-        )
+        for section_id, code, name in sections.values_list("pk", "course_key", "course_name")
         for plan, called in plans.get(normalize_code(code), ())
         if is_the_course(name, called)
     }

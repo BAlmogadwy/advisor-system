@@ -578,6 +578,28 @@ function openTeacherDialog(p, { origin = '' } = {}) {
   return TEACHER.open(p, () => resolveOrigin(origin));
 }
 
+/* ── Elective courses ── the window this page shares with split view
+   (timetable-electives.js); this is the page's side of it. The lists belong to a
+   programme, a term and a side; the open scenario only says where to start. */
+const ELECTIVES = window.TimetableElectives?.start({
+  read: url => previewRead(url, url, { fresh: true }),
+  async write(url, body) {
+    let refused = { code: 'BUSY', message: REFUSAL.busy };
+    const data = await twFetch(url, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), _quiet: true,
+      _onError: (answer, status) => {
+        const said = answer?.error?.message || answer?.error;
+        refused = { code: answer?.code || answer?.error?.code || 'FAILED',
+          message: said ? serverSaid(said) : window.TimetableRequestFailure?.sentence(status) || '' };
+        return true;
+      },
+    });
+    return data ? { data } : refused;
+  },
+  hold: () => (workspaceBusy() ? REFUSAL.busy : ''),
+  say: (words, bad) => (bad ? notify.warning(words) : notify.success(words)),
+}) || null;
+
 // Expose workspace state for the PR8 async-job UI adapter (reads
 // TW.scenarioId at submit time so the Run-in-background card targets
 // whatever scenario the registrar currently has active).
@@ -652,6 +674,7 @@ function syncWorkspaceControls() {
   syncSuggestDialog();
   OWN_TIME?.sync();
   TEACHER?.sync();
+  ELECTIVES?.sync();
   // The strip's Best seating toggle is a read: off only while busy.
   renderSeatingToggle();
 }
@@ -1217,21 +1240,13 @@ function generateDialogError(message) {
   error.textContent = message || '';
   error.hidden = !message;
 }
-/* The new engine builds one section (M or F) at a time: "Both" is not offered
-   with it, rather than refused after the click. Nor are other class times: it
-   builds on its own fixed grid. The note says so as it appears (a status line,
-   empty with the current generator). Nor can it avoid late classes. */
+/* The new engine builds on its own fixed grid, so other class times are not
+   offered with it, rather than refused after the click. The note says so as it
+   appears (a status line, empty with the current generator). Nor can it avoid
+   late classes. */
 function syncGenerateDialog() {
   const engine = document.querySelector('input[name="twGenEngine"]:checked')?.value || 'classic';
   const scheduler = engine === 'scheduler';
-  const both = document.querySelector('input[name="twGenSection"][value=""]');
-  if (both) {
-    both.disabled = scheduler;
-    if (both.disabled && both.checked) {
-      const male = document.querySelector('input[name="twGenSection"][value="M"]');
-      if (male) male.checked = true;
-    }
-  }
   const late = $('twGenAvoidLate');
   if (late) {
     late.disabled = scheduler;
@@ -1251,21 +1266,16 @@ function openGenerateDialog() {
   if (!dialog) return;
   $('twGenYear').value = $('twYear').value.trim();
   $('twGenTerm').value = $('twTerm').value.trim();
-  // Start from what is open: its programmes and its section.
+  // Start from what is open: its programmes and, if this person may make one for it, its section.
   const programs = (TW.scenario?.programs || []).map(code => String(code).trim().toUpperCase());
   if (programs.length) {
     document.querySelectorAll('input[name="twGenProgramme"]').forEach(box => {
       box.checked = programs.includes(box.value.trim().toUpperCase());
     });
   }
-  const gender = String(TW.scenario?.gender || '').trim().toUpperCase();
-  const genderRadio = document.querySelector(`input[name="twGenSection"][value="${gender === 'M' || gender === 'F' ? gender : ''}"]`);
-  if (genderRadio) genderRadio.checked = true;
-  // A person who works on one side is offered that side only.
-  if (!document.querySelector('input[name="twGenSection"]:checked')) {
-    const first = document.querySelector('input[name="twGenSection"]');
-    if (first) first.checked = true;
-  }
+  const section = String(TW.scenario?.gender || '').trim().toUpperCase();
+  const radio = [...document.querySelectorAll('input[name="twGenSection"]')].find(one => one.value === section);
+  if (radio) radio.checked = true;
   // Never from its late classes: they are avoided only where somebody ticks it.
   if ($('twGenAvoidLate')) $('twGenAvoidLate').checked = false;
   // And its class times, when they are its own.
@@ -1324,10 +1334,6 @@ function wireGenerateDialog() {
     }
     if (!request.programs.length) {
       generateDialogError(IS_AR ? 'اختر برنامجاً واحداً على الأقل.' : 'Choose at least one programme.');
-      return;
-    }
-    if (request.engine === 'scheduler' && !request.section) {
-      generateDialogError(IS_AR ? 'المحرك الجديد يبني شعبة واحدة: اختر M أو F.' : 'The new engine builds one section at a time: choose M or F.');
       return;
     }
     closeGenerateDialog();
@@ -10155,144 +10161,18 @@ async function slotsSaved(data, { dialog, session, scenarioId }) {
   dialog.addEventListener('ux-dialog-close', () => answerSlotReview(false));
 })();
 
-/* ── Elective Mapping Dialog ── */
-$('twMapElectives').addEventListener('click', async () => {
-  // The open scenario's term when there is one: the scope fields can have been
-  // moved on to prepare another term.
-  const open = (typeof TW !== 'undefined' && TW && TW.scenario) || {};
+/* ── Elective courses ── of the open scenario's term when there is one: the scope
+   fields can have been moved on to prepare another term. */
+$('twMapElectives').addEventListener('click', () => {
+  const open = TW.scenario || {};
   const year = String(open.academic_year || $('twYear').value).trim();
   const term = String(open.term || $('twTerm').value).trim();
   if (!year || !term) {
     notify.error(IS_AR ? 'أدخل السنة والفصل أولا' : 'Enter the year and term first');
     return;
   }
-  const programme = await electiveMappingProgramme();
-  if (!programme) return;
-
-  // Load catalogue + current mappings + actual placeholders in parallel
-  let catalogue = [], currentMappings = [], placeholderCodes = [];
-  try {
-    const [catData, mapData, phData] = await Promise.all([
-      twFetch(`/ops/electives/catalogue/?programme=${encodeURIComponent(programme)}`),
-      twFetch(`/ops/electives/mapping/?academic_year=${encodeURIComponent(year)}&term=${encodeURIComponent(term)}&programme=${encodeURIComponent(programme)}`),
-      twFetch(`/ops/electives/placeholders/?programme=${encodeURIComponent(programme)}`),
-    ]);
-    if (!catData || !mapData || !phData) {
-      throw new Error(IS_AR ? 'تعذّر تحميل الربط. أعد المحاولة.' : 'Mappings could not be loaded. Try again.');
-    }
-    catalogue = (catData && catData.items) || [];
-    currentMappings = (mapData && mapData.items) || [];
-    placeholderCodes = (phData && phData.items) || [];
-  } catch (e) {
-    notify.error(serverSaid(e.message));
-    return;
-  }
-
-  const represented = new Set();
-  const complete = currentMappings.every(mapping => {
-    const pair = JSON.stringify([mapping.placeholder_code, mapping.course_code]);
-    const visible = placeholderCodes.some(slot => slot.course_code === mapping.placeholder_code)
-      && catalogue.some(course => course.course_code === mapping.course_code && course.id === mapping.elective_id);
-    if (!visible || represented.has(pair)) return false;
-    represented.add(pair);
-    return true;
-  });
-  if (!complete) {
-    notify.error(IS_AR
-      ? 'بعض الروابط المحفوظة لا يمكن عرضها. أصلح ملكية المقررات أو متطلبات الخطة أو الروابط المكررة قبل تعديل هذا النطاق.'
-      : 'Some saved mappings cannot be displayed. Repair catalogue ownership, plan placeholders, or duplicate mappings before editing this scope.');
-    return;
-  }
-
-  if (!catalogue.length) {
-    notify.error(IS_AR ? 'لا يوجد مقررات اختيارية — استيردها من إدارة قواعد البيانات أولا' : 'No elective catalogue found — import from DB Admin first');
-    return;
-  }
-
-  if (!placeholderCodes.length) {
-    notify.error(IS_AR ? 'لا يوجد مقررات اختيارية في الخطة' : 'No elective placeholders found in programme plan');
-    return;
-  }
-
-  const relevantPlaceholders = placeholderCodes.map(p => p.course_code);
-
-  // Build current mapping lookup: placeholder → [course_codes]
-  const mapLookup = {};
-  currentMappings.forEach(m => {
-    if (!mapLookup[m.placeholder_code]) mapLookup[m.placeholder_code] = [];
-    mapLookup[m.placeholder_code].push(m.course_code);
-  });
-
-  // Build placeholder info lookup
-  const phInfo = {};
-  placeholderCodes.forEach(p => { phInfo[p.course_code] = p; });
-
-  // Build dialog body. Catalogue and plan text are data, so every piece is
-  // safeHtml (it escapes each value); the pieces join with no added space.
-  const rows = relevantPlaceholders.map(ph => {
-    const info = phInfo[ph] || {};
-    const selected = mapLookup[ph] || [];
-    return [
-      safeHtml`<div class="u-border" style="margin-bottom:12px; padding:8px; border-radius:var(--radius-sm)">`,
-      safeHtml`<div class="fw-bold" style="color:var(--royal); margin-bottom:4px">${ph} <span class="fs-sm text-t4" style="font-weight:400">${IS_AR ? 'المستوى' : 'Term'} ${info.programme_term || '?'} · ${serverSaid(info.type || 'Elective')} · ${creditsSaid(info.credit_hours || 3, 'cr')}</span></div>`,
-      catalogue.map(c => [
-        safeHtml`<label class="d-flex align-items-center fs-md u-cursor-pointer" style="gap:6px; padding:2px 0">`,
-        safeHtml`<input type="checkbox" class="elec-chk" data-ph="${ph}" data-code="${c.course_code}" ${selected.includes(c.course_code) ? 'checked' : ''}>`,
-        safeHtml`<span class="font-mono fw-semibold">${c.course_code}</span>`,
-        safeHtml`<span class="text-t3">${c.course_name}</span>`,
-        safeHtml`<span class="text-t4 fs-xs" style="margin-inline-start:auto">${c.prerequisites_csv || (IS_AR ? 'بلا متطلب سابق' : 'no prereq')}</span>`,
-        safeHtml`</label>`,
-      ]),
-      safeHtml`</div>`,
-    ];
-  });
-  const body = safeHtml`<div class="fs-md text-t3 mb-2">${IS_AR ? 'اختر المقررات لكل فتحة اختيارية' : 'Select courses for each elective slot'}</div><div style="max-height:400px;overflow-y:auto">${rows}</div>`;
-
-  const result = await dlg.confirm({
-    title: IS_AR ? `ربط الاختيارية — ${programme} ${year}/${term}` : `Map Electives — ${programme} ${year}/${term}`,
-    body,
-    confirmText: IS_AR ? 'حفظ' : 'Save Mapping',
-    kind: 'info',
-  });
-
-  if (!result) return;
-
-  // Collect checked items
-  const mappings = [];
-  document.querySelectorAll('.elec-chk:checked').forEach(chk => {
-    mappings.push({
-      placeholder_code: chk.dataset.ph,
-      course_code: chk.dataset.code,
-    });
-  });
-
-  const data = await twFetch('/ops/electives/mapping/set/', {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({academic_year: year, term: parseInt(term), programme, mappings}),
-  });
-  if (data && data.ok) {
-    notify.success(IS_AR ? `تم حفظ الربط. العدد: ${data.total}` : `${data.total} mappings saved`);
-  }
+  ELECTIVES?.open({ year, term, programme: open.programs?.[0], side: open.gender }, () => $('twMoreMenu'));
 });
-
-/* A mapping belongs to one programme in one term: the open scenario's
-   programme when it has one; otherwise the user names it. */
-async function electiveMappingProgramme() {
-  const scenarioProgrammes = ((TW && TW.scenario && TW.scenario.programs) || [])
-    .map(code => String(code).trim().toUpperCase()).filter(Boolean);
-  if (scenarioProgrammes.length === 1) return scenarioProgrammes[0];
-  const known = scenarioProgrammes.length ? scenarioProgrammes
-    : [...document.querySelectorAll('input[name="twGenProgramme"]')].map(box => box.value.trim().toUpperCase()).filter(Boolean);
-  const typed = await dlg.confirm({
-    title: IS_AR ? 'ربط المقررات الاختيارية' : 'Elective mapping',
-    inputLabel: IS_AR ? 'لأي برنامج؟' : 'For which programme?',
-    inputPlaceholder: known.join(', '),
-    confirmText: IS_AR ? 'متابعة' : 'Continue',
-  });
-  if (!typed || typed === true) return '';
-  return String(typed).trim().toUpperCase().split(',')[0].trim();
-}
 
 /* ── V2 Optimiser ── */
 async function runOptimiseV2(mode = 'current') {

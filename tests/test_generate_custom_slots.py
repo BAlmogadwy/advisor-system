@@ -53,7 +53,8 @@ def generate(monkeypatch):
     monkeypatch.setattr("core.services.planner_job_runner.is_async_planner_enabled", lambda: True)
 
     def post(**overrides):
-        body = {"year": 1448, "semester": 2, "program": "AI", "defer_build": True, **overrides}
+        body = {"year": 1448, "semester": 2, "program": "AI", "section": "M"}
+        body |= {"defer_build": True, **overrides}
         return http.post(
             "/ops/tw/generate-workspace/", content_type="application/json", data=json.dumps(body)
         )

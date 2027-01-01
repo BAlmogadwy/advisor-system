@@ -30,13 +30,13 @@ from django.test.utils import CaptureQueriesContext
 from core.models import (
     Course,
     ElectiveCourse,
-    ElectiveTermMapping,
     Prerequisite,
     ProgrammeRequirement,
     Room,
     ScenarioStudentCourseRequest,
     Student,
     StudentCourse,
+    TermElective,
 )
 from core.services.credit_shortfall_analysis import run_shortfall_analysis
 from core.services.elective_slots import leave_out_unfillable_slots
@@ -56,6 +56,7 @@ from core.services.reporting import (
     get_student_ids,
     resolve_elective_recommendations,
 )
+from tests.electives_support import map_elective
 
 pytestmark = pytest.mark.django_db
 
@@ -100,7 +101,13 @@ def _needs(course: str, *prerequisites: str, program: str = "QX") -> None:
 
 
 def _publish(
-    slot: str, *codes: str, program: str = "QX", year: int = YEAR, term: int = 1, needs: str = ""
+    slot: str,
+    *codes: str,
+    program: str = "QX",
+    year: int = YEAR,
+    term: int = 1,
+    needs: str = "",
+    sides: str = "MF",
 ) -> None:
     """The department publishes these courses for the slot this term."""
     for code in codes:
@@ -109,7 +116,8 @@ def _publish(
             course_code=code,
             defaults={"course_name": f"{code} NAME", "prerequisites_csv": needs},
         )
-        ElectiveTermMapping.objects.create(
+        map_elective(
+            sides=sides,
             academic_year=str(year),
             term=term,
             programme=program,
@@ -731,6 +739,21 @@ def test_the_shortfall_report_reads_the_publications_of_its_own_term() -> None:
     assert _slot_in_report(1) == (["QX1 (QX483/QX484)"], [])
 
 
+def test_the_shortfall_report_reads_the_publications_of_each_students_side() -> None:
+    """The men can still take QX481. The women's list is not typed yet, and a student without a
+    side has none."""
+    _plan(slots=["QX1"], term=6)
+    for number, side in enumerate(("M", "F", "")):
+        _student(SID + number, section=side)
+    _publish("QX1", "QX481", sides="M")
+    found = {
+        one["student_id"] - SID: (one["recoverable_courses"], one["blocked_courses"])
+        for one in run_shortfall_analysis(YEAR, 1, ["QX"])["shortfall_students"]
+    }
+    not_published = ([], [("QX1", "not published for this term")])
+    assert found == {0: (["QX1 (QX481)"], []), 1: not_published, 2: not_published}
+
+
 def test_the_shortfall_report_knows_the_base_programmes_publications() -> None:
     """A QX2 student's slot is filled from QX's publication, as everywhere else."""
     _plan(slots=["QX1"], term=6, program="QX2")
@@ -773,7 +796,7 @@ def test_a_slot_without_a_course_for_the_student_is_no_hours_in_the_report() -> 
     assert student["blocked_courses"] == [("QX1", "no eligible elective courses")]
     assert student["recoverable_courses"] == []
 
-    this_term = ElectiveTermMapping.objects.filter(term=2)
+    this_term = TermElective.objects.filter(term=2)
     _publish("QX1", "QX483", term=2)
     assert run_shortfall_analysis(YEAR, 2, ["QX"])["shortfall_count"] == 0, "a course of 3 hours"
     this_term.delete()

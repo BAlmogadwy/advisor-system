@@ -164,7 +164,7 @@ def test_duplicate_identity_cannot_be_scheduled_under_two_display_codes(courses)
 
 def test_plan_buckets_respect_identity_and_selected_programs(courses):
     enrolled, meta = build_enrolled_sets_with_meta(of=EXAM_TERM)
-    buckets, _ = build_plan_term_buckets(set(enrolled), meta, programs=["AI2"])
+    buckets, _ = build_plan_term_buckets(set(enrolled), meta, programs=["AI2"], sides="MF")
     assert buckets == {("AI2", 1): {"CS111 (1)"}}
 
 

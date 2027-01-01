@@ -24,6 +24,7 @@ from core.models import (
 )
 from core.services.academic_settings import save_defaults
 from core.services.virtual_advisor import build_verified_student_context
+from tests.electives_support import map_elective
 from tests.section_terms import in_term
 
 pytestmark = pytest.mark.django_db
@@ -773,7 +774,7 @@ def test_why_course_locked_answers_the_forward_direction():
 
 def test_elective_placeholder_is_not_reported_as_a_course_without_prerequisites():
     """FE1/CS1 are SLOTS. 'prerequisites: []' on a slot is a wrong answer, not a gap."""
-    from core.models import ElectiveCourse, ElectiveTermMapping, ProgrammeRequirement
+    from core.models import ElectiveCourse, ProgrammeRequirement
     from core.services.rbac import ROLE_SUPER_ADMIN
     from core.services.virtual_advisor_capabilities import get_default_registry
 
@@ -793,7 +794,7 @@ def test_elective_placeholder_is_not_reported_as_a_course_without_prerequisites(
         credit_hours=3,
         prerequisites_csv="AI212",
     )
-    ElectiveTermMapping.objects.create(
+    map_elective(
         academic_year="1448",
         term=1,
         programme="AI",

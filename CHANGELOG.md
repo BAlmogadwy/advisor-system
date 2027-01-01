@@ -35,6 +35,20 @@ and how each change was checked. How a change gets online is in
   name. It points out who has another class at that time or does not teach then; the choice is the
   person's. It shows when somebody else has changed the teacher meanwhile.
 
+### The electives of men and women
+
+- **Men and women have elective lists of their own** (#513). The courses of an elective (AI1, IS2 …)
+  were the same for both. Now each side has its own list for every term: in Section Planning, in
+  the timetables, in the exam timetables, in the reports, in what students are advised to take
+  and in their own planner. Each side starts with the list there was. Migrations `0110` and `0111`
+  add one table and fill it (ADR-035).
+- **One window "Elective courses"** (#513) on both timetable pages, with a switch for men and women.
+  Two people who change the same list no longer overwrite each other: the second one is told.
+- **A head of the men or of the women may now save the electives of their side** (#513). Before, it
+  took a role for both.
+- **Generate makes a timetable for the men or for the women, no longer for both at once** (#513).
+- **`manage.py term_electives`** (#513) takes the lists that were typed online to the local copy.
+
 ### After a way back to an older release
 
 - **The pages of the accounts go on working** (#509). A release may bring a new role. Until now,

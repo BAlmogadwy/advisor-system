@@ -14,7 +14,7 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
-from django.contrib.auth.models import User
+from django.contrib.auth.models import Group, User
 from django.db import connection, transaction
 from django.http import HttpResponse
 from django.test import Client, RequestFactory
@@ -30,6 +30,7 @@ from core.models import (
     CourseInstructor,
     DeliveryBoard,
     Department,
+    ElectiveCourse,
     Instructor,
     PlannerJob,
     ProgrammeRequirement,
@@ -38,6 +39,7 @@ from core.models import (
     SectionPlacement,
     Student,
     StudentTermSection,
+    TermElective,
     TermSection,
     TermSectionMeeting,
     TimetableFeedback,
@@ -45,7 +47,7 @@ from core.models import (
     TimetableRequest,
     TimetableScenario,
 )
-from core.services import planner_job_runner
+from core.services import db_admin_ops, planner_job_runner
 from core.services import timetable_feedback_staff_copy as scopy
 from core.services import timetable_repair_jobs as repair_jobs
 from core.services import timetable_request_staff_copy as request_copy
@@ -63,6 +65,7 @@ from tests.access_kit import (
     ACTOR,
     college,
     department,
+    keep_superuser,
     lesson,
     person,
     programme,
@@ -70,6 +73,7 @@ from tests.access_kit import (
     student,
     timetable,
 )
+from tests.electives_support import version_now
 
 pytestmark = pytest.mark.django_db
 
@@ -78,7 +82,9 @@ MAN, WOMAN = 4460001, 4460002
 
 
 @pytest.fixture(autouse=True)
-def _on(settings):
+def _on(settings, monkeypatch):
+    # The tests' database is in memory: there is no file to copy before an import.
+    monkeypatch.setattr(db_admin_ops, "create_backup_snapshot", lambda: {"ok": True})
     settings.ACCESS_ROLES_ENABLED = True
     settings.TIMETABLE_FEEDBACK_ENABLED = True
     settings.TIMETABLE_REQUESTS_ENABLED = True
@@ -198,6 +204,29 @@ def _switch_a_teacher_off(client):
 
 def _make_a_teacher(client):
     return post(client, "instructors_create", {"full_name": "Dr New", "department": "IS"})
+
+
+def _name_an_elective(client):
+    """The men's course for an elective of the plan, in the term that is planned."""
+    ProgrammeRequirement.objects.create(
+        program="IS", course_code="IS1", type="Program Elective", credit_hours=3
+    )
+    ElectiveCourse.objects.create(programme="IS", course_code="IS481", credit_hours=3)
+    body = {
+        "academic_year": YEAR,
+        "term": TERM,
+        "programme": "IS",
+        "section": "M",
+        "seen": version_now("IS", year=YEAR, term=TERM),
+        "mappings": [{"placeholder_code": "IS1", "course_code": "IS481"}],
+    }
+    return post(client, "elective_mapping_set", body)
+
+
+def _import_the_electives(client):
+    """The catalogue is for both sides, whatever side a request names."""
+    body = {"programme": "IS", "content": "IS482\tBig data\t\tprogram\t3\t0\t3"}
+    return post(client, "elective_catalogue_import", {**body, "section": "M"})
 
 
 def _register_a_student(client):
@@ -325,6 +354,11 @@ CHANGES: dict[str, tuple[Callable[[Client], Any], Callable[[], bool]]] = {
         _make_a_teacher,
         lambda: _exists(Instructor.objects.filter(full_name="Dr New")),
     ),
+    "an elective's course": (_name_an_elective, lambda: _exists(TermElective.objects.all())),
+    "the catalogue of electives": (
+        _import_the_electives,
+        lambda: _exists(ElectiveCourse.objects.filter(course_code="IS482")),
+    ),
     "register a student": (
         _register_a_student,
         lambda: _exists(StudentTermSection.objects.filter(student_id=MAN)),
@@ -386,7 +420,7 @@ def test_nobody_else_saves_it(name, roles):
 
 
 #: What holds for men and women together takes a role for both sides.
-BOTH_SIDES = {"seat limit", "weekly meetings"}
+BOTH_SIDES = {"seat limit", "weekly meetings", "the catalogue of electives"}
 
 
 def _feedback():
@@ -511,6 +545,56 @@ def test_what_has_no_side_takes_a_role_for_men_and_women(name):
     answer = change(client_of(person("men.only", role("head", department("IS", "M")))))
     refused_by_the_page(answer)
     assert not saved()
+
+
+@pytest.mark.parametrize(("side", "status"), [("M", 200), ("F", 403), ("", 403), (None, 403)])
+def test_a_head_of_the_men_names_the_electives_of_the_men_alone(side, status):
+    """Also where the request names no side: that would be both."""
+    men = client_of(person("head.is.m", role("head", department("IS", "M"))))
+    ElectiveCourse.objects.create(programme="IS", course_code="IS481", credit_hours=3)
+    ProgrammeRequirement.objects.create(
+        program="IS", course_code="IS1", type="Program Elective", credit_hours=3
+    )
+    body = {"academic_year": YEAR, "term": TERM, "programme": "IS"}
+    body |= {"seen": version_now("IS", year=YEAR, term=TERM)}
+    body |= {"mappings": [{"placeholder_code": "IS1", "course_code": "IS481"}]}
+    answer = post(men, "elective_mapping_set", body if side is None else {**body, "section": side})
+    assert answer.status_code == status, answer.content[:300]
+    saved = TermElective.objects.values_list("side", flat=True)
+    assert list(saved) == (["M"] if status == 200 else [])
+
+
+def _old_general_advisor():
+    user = User.objects.create_user(username="before")
+    user.groups.add(Group.objects.get_or_create(name="GENERAL_ACADEMIC_ADVISOR")[0])
+    return user
+
+
+@pytest.mark.parametrize(
+    ("who", "on", "sides"),
+    [
+        (lambda: person("both", role("head", department("IS"))), True, ["M", "F"]),
+        (lambda: person("men", role("head", department("IS", "M"))), True, ["M"]),
+        (lambda: person("women", role("head", department("IS", "F"))), True, ["F"]),
+        (lambda: person("other", role("head", department("CS"))), True, []),
+        (lambda: person("vice dean", role("vice_dean", college())), True, []),
+        (keep_superuser, True, ["M", "F"]),
+        # With the roles switched off the page offers both, and the save refuses by itself.
+        (_old_general_advisor, False, ["M", "F"]),
+    ],
+    ids=["head", "head of the men", "head of the women", "another head", "vice dean", "superuser"]
+    + ["roles off"],
+)
+def test_the_window_offers_to_change_the_lists_of_ones_own_role(settings, who, on, sides):
+    for code in ("IS", "CS"):
+        ProgrammeRequirement.objects.create(
+            program=code, course_code=f"{code}1", type="Program Elective", credit_hours=3
+        )
+    user = who()
+    settings.ACCESS_ROLES_ENABLED = on
+    asked = {"academic_year": YEAR, "term": TERM, "programme": "IS"}
+    answer = client_of(user).get(reverse("elective_mapping_list"), asked)
+    assert (answer.status_code, answer.json()["programmes"]["IS"]) == (200, sides)
 
 
 # ── Another department by a side door ────────────────────────────

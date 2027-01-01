@@ -51,17 +51,20 @@ class Command(BaseCommand):
         term = options["term"] or planning_term()[1]
         self.stdout.write(f"Elective mapping readiness for {year}/term {term}")
         self.stdout.write("")
-        head = f"{'Programme':<10} {'Slot':<7} {'Students':>8} {'Mapping':>8} {'Options':>8}  Ready"
+        head = (
+            f"{'Programme':<10} {'Section':<8} {'Slot':<7} {'Students':>8} "
+            f"{'Mapping':>8} {'Options':>8}  Ready"
+        )
         self.stdout.write(head)
         self.stdout.write("-" * len(head))
         for r in rows:
             self.stdout.write(
-                f"{r['programme']:<10} {r['slot']:<7} {r['students']:>8} "
+                f"{r['programme']:<10} {r['section']:<8} {r['slot']:<7} {r['students']:>8} "
                 f"{'Yes' if r['mapping_exists'] else 'No':>8} {r['active_options']:>8}  "
                 f"{'Yes' if r['ready'] else 'No'}"
             )
             for problem in r["problems"]:
-                self.stdout.write(f"{'':<10} {'':<7} {'':>8} {'':>8} {'':>8}    ! {problem}")
+                self.stdout.write(f"{'':<56}    ! {problem}")
 
         by_programme: dict[str, list[dict[str, Any]]] = defaultdict(list)
         for r in rows:

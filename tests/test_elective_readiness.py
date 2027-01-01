@@ -12,7 +12,8 @@ from __future__ import annotations
 import pytest
 
 from core.management.commands.elective_mapping_readiness import readiness
-from core.models import ElectiveCourse, ElectiveTermMapping, ProgrammeRequirement, Student
+from core.models import ElectiveCourse, ProgrammeRequirement, Student, TermElective
+from tests.electives_support import map_elective
 
 pytestmark = pytest.mark.django_db
 
@@ -37,8 +38,9 @@ def _option(code="RX401", credits=3, programme=PROG):
 YEAR, TERM = "1448", "1"
 
 
-def _map(elective, slot="RE1", programme=PROG, year=YEAR, term=TERM):
-    ElectiveTermMapping.objects.create(
+def _map(elective, slot="RE1", programme=PROG, year=YEAR, term=TERM, sides="MF"):
+    map_elective(
+        sides=sides,
         programme=programme,
         placeholder_code=slot,
         elective_id=elective.id,
@@ -47,9 +49,10 @@ def _map(elective, slot="RE1", programme=PROG, year=YEAR, term=TERM):
     )
 
 
-def _row(program=PROG, slot="RE1"):
+def _row(program=PROG, slot="RE1", section="M"):
+    wanted = (program, section, slot)
     rows = readiness(YEAR, TERM)
-    return next(r for r in rows if r["programme"] == program and r["slot"] == slot)
+    return next(r for r in rows if (r["programme"], r["section"], r["slot"]) == wanted)
 
 
 @pytest.fixture(autouse=True)
@@ -67,6 +70,16 @@ def test_a_mapped_slot_with_an_active_option_is_ready():
     assert r["mapping_exists"] and r["active_options"] == 1
     assert r["ready"] is True, r["problems"]
     assert r["students"] == 1
+
+
+def test_each_side_is_ready_by_its_own_list():
+    """The women's list is empty: theirs is the slot somebody still has to fill."""
+    _slot()
+    _map(_option(), sides="M")
+    Student.objects.create(student_id=970002, name="W", program=PROG, section="F")
+    assert _row()["ready"] is True
+    women = _row(section="F")
+    assert (women["ready"], women["mapping_exists"], women["students"]) == (False, False, 1)
 
 
 def test_an_unmapped_slot_is_not_ready():
@@ -87,14 +100,14 @@ def test_the_schema_forbids_a_mapping_that_points_at_nothing():
     _slot()
     elective = _option()
     _map(elective)
-    assert ElectiveTermMapping.objects.count() == 1
+    assert TermElective.objects.count() == 2
     elective.delete()
-    assert ElectiveTermMapping.objects.count() == 0, "the FK stopped cascading"
+    assert TermElective.objects.count() == 0, "the FK stopped cascading"
     assert _row()["mapping_exists"] is False
 
 
 def test_the_schema_forbids_a_duplicate_mapping():
-    """`uq_elective_mapping` on (year, term, programme, placeholder, elective)."""
+    """`uq_term_elective` on (year, term, side, programme, placeholder, elective)."""
     from django.db import IntegrityError, transaction
 
     _slot()
@@ -112,7 +125,7 @@ def test_a_cross_programme_mapping_is_not_ready():
     assert r["ready"] is False
     assert any("cross-programme" in p for p in r["problems"])
     # A blank programme is unset, not cross-programme — a known, separate gap.
-    ElectiveTermMapping.objects.all().delete()
+    TermElective.objects.all().delete()
     _map(_option(code="BLANK401", programme=""))
     assert not any("cross-programme" in p for p in _row()["problems"])
 

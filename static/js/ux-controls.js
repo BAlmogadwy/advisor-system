@@ -31,7 +31,7 @@
           `data-ux-disclosure`), so a region whose keyboard map depends on what
           is shown (a roving grid) can read it again. A toggle without
           `data-ux-disclosure` keeps no choice (a page keeping its own).
-   DIALOG `UXControls.dialog.open(dialog, {initialFocus, returnFocus})`,
+   DIALOG `UXControls.dialog.open(dialog, {initialFocus, returnFocus, mayClose})`,
           `.close(dialog, reason)` and `.isOpen(dialog)` for a template
           `<dialog>`: modal (or `[open]` plus `data-ux-dialog="fallback"`
           where the browser has no showModal), closed by its
@@ -943,7 +943,7 @@
   // ── Dialogs (UXControls.dialog) ───────────────────────────────
   /* One layer for the template dialogs that choose something (design record
      §7.3, 5c). A page opens one with
-     `UXControls.dialog.open(dialog, {initialFocus, returnFocus})`:
+     `UXControls.dialog.open(dialog, {initialFocus, returnFocus, mayClose})`:
      - false when a dialog of this helper is already open (they are modal:
        one at a time), or the dialog is open by other code;
      - menus close, then the dialog opens modal; a browser without
@@ -951,7 +951,9 @@
      - focus goes to `initialFocus()`, else the first control that takes it;
      - `returnFocus` is a function, kept and called only at close: the page
        may have redrawn the control that opened the dialog while it was open,
-       and the new node is the one that should get the keyboard back.
+       and the new node is the one that should get the keyboard back;
+     - `mayClose`, where given, is asked when a person takes a way out: with
+       false the dialog stays, and says itself what would be lost.
      `close(dialog, reason = 'close')` closes it, focuses what `returnFocus()`
      gives if it can take focus (on the page, enabled, not a hidden input, not
      inside `[hidden]` or `.d-none`), then fires `ux-dialog-close` (bubbling,
@@ -973,7 +975,7 @@
   const dialogIsOpen = dialog => Boolean(dialog) && dialogs.has(dialog)
     && dialog.isConnected && dialog.hasAttribute('open');
 
-  function openDialog(dialog, { initialFocus, returnFocus } = {}) {
+  function openDialog(dialog, { initialFocus, returnFocus, mayClose } = {}) {
     if (!dialog) return false;
     if (shownDialog && dialogIsOpen(shownDialog)) return false;
     // A dialog taken off the page (or closed by other code without an event)
@@ -988,7 +990,7 @@
       dialog.setAttribute('open', '');
       dialog.dataset.uxDialog = 'fallback';
     }
-    dialogs.set(dialog, { returnFocus });
+    dialogs.set(dialog, { returnFocus, mayClose });
     shownDialog = dialog;
     // A button with no type is a submit button, and the form's first submit
     // button is its default: Enter in a text field (a filter) would click a
@@ -1024,6 +1026,12 @@
     dialog.dispatchEvent(new CustomEvent('ux-dialog-close', { bubbles: true, detail: { reason } }));
   }
 
+  /* The ways out a person takes: a button, or Escape. */
+  function leaveDialog(dialog) {
+    const { mayClose } = dialogs.get(dialog);
+    if (typeof mayClose !== 'function' || mayClose()) closeDialog(dialog, 'cancel');
+  }
+
   document.addEventListener('click', event => {
     const button = event.target.closest && event.target.closest('[data-dialog-close]');
     const dialog = button && button.closest('dialog');
@@ -1031,7 +1039,7 @@
     // A button with no type in the form is a submit button: it closes, and
     // never submits the choice it is closing on.
     event.preventDefault();
-    closeDialog(dialog, 'cancel');
+    leaveDialog(dialog);
   });
   // Escape in a modal dialog: the browser fires `cancel` (it does not
   // bubble, so only a capturing listener on the document hears it). The
@@ -1040,7 +1048,7 @@
   document.addEventListener('cancel', event => {
     if (!dialogs.has(event.target)) return;
     event.preventDefault();
-    closeDialog(event.target, 'cancel');
+    leaveDialog(event.target);
   }, true);
   // So a `close` that still finds the dialog the helper's is one no cancel
   // began: a `<form method="dialog">` submitted with nothing stopping it, or
@@ -1055,15 +1063,18 @@
     if (dialogs.has(dialog) && !dialog.hasAttribute('open')) closeDialog(dialog, 'close');
   }, true);
   // No showModal, so no `cancel` either: Escape itself, unless a control
-  // inside used it (a filter clearing its text stops it).
+  // inside used it (a filter clearing its text stops it). A dialog that asks
+  // first (`mayClose`) is left by the key as well: the cancel of a next Escape
+  // can no longer be stopped (above), and would close it without the question.
   document.addEventListener('keydown', event => {
     if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
     const dialog = shownDialog;
-    if (!dialog || dialog.dataset.uxDialog !== 'fallback' || !dialogs.has(dialog)) return;
+    if (!dialog || !dialogs.has(dialog)) return;
+    if (dialog.dataset.uxDialog !== 'fallback' && !dialogs.get(dialog).mayClose) return;
     const owner = event.target.closest ? event.target.closest('dialog') : null;
     if (owner && owner !== dialog) return;
     event.preventDefault();
-    closeDialog(dialog, 'cancel');
+    leaveDialog(dialog);
   });
 
   // ── Choice lists: radios as a list of rows ────────────────────

@@ -495,8 +495,8 @@
                   </tr>
                 </thead>
                 <tbody>
-                  {% for one in here_for_terms %}<tr data-term="{{ one.term }}" data-timed="{{ one.timed }}" data-students="{{ one.students }}" data-electives="{{ one.electives }}">
-                    <td><bdi>{{ one.term }}</bdi></td><td>{{ one.sections }}</td><td>{{ one.timed }}</td><td>{{ one.students }}</td><td>{{ one.electives }}</td>
+                  {% for one in here_for_terms %}<tr data-term="{{ one.term }}" data-timed="{{ one.timed }}" data-students="{{ one.students }}" data-electives-m="{{ one.electives.M }}" data-electives-f="{{ one.electives.F }}">
+                    <td><bdi>{{ one.term }}</bdi></td><td>{{ one.sections }}</td><td>{{ one.timed }}</td><td>{{ one.students }}</td><td>{% if LANGUAGE_CODE == 'ar' %}الطلاب: {{ one.electives.M }}، الطالبات: {{ one.electives.F }}{% else %}Men: {{ one.electives.M }}, women: {{ one.electives.F }}{% endif %}</td>
                   </tr>
                   {% endfor %}
                 </tbody>
@@ -693,5 +693,5 @@
 <script>
   const LANGUAGE_CODE = "{{ LANGUAGE_CODE|default:'en' }}";
 </script>
-<script src="{% static 'js/page-db-admin.js' %}?v=11"></script>
+<script src="{% static 'js/page-db-admin.js' %}?v=12"></script>
 {% endblock %}

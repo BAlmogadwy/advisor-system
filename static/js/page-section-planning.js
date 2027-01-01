@@ -280,7 +280,7 @@ async function loadAdvancedCourses() {
   let url = `/ops/section-planning/courses/?max_local_4cr=${local4}&max_local_other=${localO}&max_external=${ext}`;
   if (prog) url += `&program=${encodeURIComponent(prog)}`;
   const year = parseInt($('spYear').value, 10), term = parseInt($('spSemester').value, 10);
-  if (year && term) url += `&year=${year}&semester=${term}`;
+  if (year && term) url += `&year=${year}&semester=${term}&section=${chosenSection()}`;
   _advState = 'loading';
   updateAdvState();
   const failed = () => {
@@ -1159,7 +1159,9 @@ $('spProgram').addEventListener('change', () => {
 /* ── Section: one per plan, M or F ──
  * Native radios in the scope form. Nothing is chosen on a first visit; the
  * last choice is remembered in this browser (a preference: Reset keeps it).
- * Storage is a convenience only: the page works when it is missing or throws. */
+ * Storage is a convenience only: the page works when it is missing or throws.
+ * Men and women can have other electives, so the courses are read again with
+ * it (drafts are kept). */
 const SECTION_KEY = 'sectionPlanning.section';
 const sectionRadios = () => [...document.querySelectorAll('#spSectionGroup input[name="spSection"]')];
 function chosenSection() {
@@ -1186,6 +1188,7 @@ function showSectionMessage(text) {
     if (!r.checked) return;
     clearSectionMessage();
     try { window.localStorage.setItem(SECTION_KEY, r.value); } catch (_) { /* not remembered: still chosen */ }
+    if (_advState !== 'idle') loadAdvancedCourses();
   }));
 })();
 

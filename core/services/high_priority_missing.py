@@ -162,15 +162,15 @@ def _codes_with_an_open_section(program: str, side: str, year: int, term: int) -
 
 
 def _electives_with_an_open_section(
-    program: str, year: int, term: int, open_codes: set[str]
+    program: str, side: str, year: int, term: int, open_codes: set[str]
 ) -> dict[str, list[dict[str, Any]]]:
-    """Elective of the plan -> the courses mapped to it in that term that are open.
+    """Elective of the plan -> the courses mapped to it for that side and term that are open.
 
     Every elective of the plan is here. The mapping alone says what it can be (the owner,
     2026-12-26): not a section that is filed under the plan's own code, such as AI1.
     """
     try:
-        selection = ElectiveSelection(program, str(year), term)
+        selection = ElectiveSelection(program, str(year), term, side=side)
     except ElectiveMappingError:
         return {}
     return {
@@ -220,7 +220,9 @@ def run_missing_high_priority_report(
     students = _get_all_filtered_students(section, program, join_year_prefixes, advisor_id)
     program_cache: dict[str, dict[str, Any]] = {}
     forecast_cache: dict[object, object] = {}
+    #: Of each programme and side.
     open_sections: dict[tuple[str, str], tuple[set[str], dict[str, list[dict[str, Any]]]]] = {}
+    electives_named: dict[tuple[str, str], dict[str, list[dict[str, Any]]]] = {}
     per_student_grouped: dict[int, dict[str, Any]] = {}
 
     # Batch-load student programs AND credits (1 query instead of N). The
@@ -290,7 +292,6 @@ def run_missing_high_priority_report(
                 "term_map": term_map,
                 "universe": universe,
                 "prereqs_map": prereqs_map,
-                "electives": mapped_electives(student_program, year, semester),
             }
 
         scores = program_cache[student_program]["scores"]
@@ -340,13 +341,13 @@ def run_missing_high_priority_report(
 
         gains: dict[str, GraduationGain] = {}
         choices: dict[str, list[str]] = {}
+        group = (student_program, _student_sides[sid])
         if other_only_if_sooner and other:
-            group = (student_program, _student_sides[sid])
             if group not in open_sections:
                 codes = _codes_with_an_open_section(*group, year, semester)
                 open_sections[group] = (
                     codes,
-                    _electives_with_an_open_section(student_program, year, semester, codes),
+                    _electives_with_an_open_section(*group, year, semester, codes),
                 )
             open_codes, electives = open_sections[group]
             earned, registered = _student_credits[sid]
@@ -376,7 +377,11 @@ def run_missing_high_priority_report(
         ordered = (in_this + other)[:top_k_per_student]
         in_this_ordered = [x for x in ordered if x in in_this]
         other_ordered = [x for x in ordered if x in other]
-        mapped = program_cache[student_program]["electives"]
+        if group not in electives_named:
+            electives_named[group] = mapped_electives(
+                student_program, year, semester, side=group[1]
+            )
+        mapped = electives_named[group]
         choices = {
             **{
                 c: [

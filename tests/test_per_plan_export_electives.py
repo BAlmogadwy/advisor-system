@@ -18,7 +18,6 @@ from openpyxl import load_workbook
 from core.models import (
     DeliveryBoard,
     ElectiveCourse,
-    ElectiveTermMapping,
     ProgrammeRequirement,
     ScenarioSectionBudget,
     SectionPlacement,
@@ -30,6 +29,7 @@ from core.services.timetable_per_plan_export import (
     get_plan_elective_terms,
     get_plan_term_map,
 )
+from tests.electives_support import map_elective
 
 pytestmark = pytest.mark.django_db
 
@@ -44,12 +44,25 @@ def _plan(program: str, rows: list[tuple[str, int]], names: dict[str, str] | Non
         )
 
 
-def _map(slot: str, code: str, *, programme: str = "AI", year: str = "1448", term: int = 2):
+def _map(
+    slot: str,
+    code: str,
+    *,
+    programme: str = "AI",
+    year: str = "1448",
+    term: int = 2,
+    sides: str = "MF",
+):
     elective, _ = ElectiveCourse.objects.get_or_create(
         programme=programme, course_code=code, defaults={"course_name": f"{code} name"}
     )
-    ElectiveTermMapping.objects.create(
-        academic_year=year, term=term, programme=programme, placeholder_code=slot, elective=elective
+    map_elective(
+        sides=sides,
+        academic_year=year,
+        term=term,
+        programme=programme,
+        placeholder_code=slot,
+        elective=elective,
     )
 
 
@@ -213,6 +226,21 @@ def test_an_elective_filling_two_slots_may_sit_on_either_term() -> None:
 
     assert terms == {"DS482": {8, 10}}
     assert fills == {"DS1": ["DS482"], "DS3": ["DS482"]}
+
+
+@pytest.mark.parametrize(
+    ("gender", "terms"), [("M", {8}), ("F", {10}), ("", {8, 10})], ids=["men", "women", "not said"]
+)
+def test_a_timetable_goes_by_the_list_of_its_own_side(gender: str, terms: set[int]) -> None:
+    """DS482 is the men's course for DS1 and the women's for DS3."""
+    _plan("DS", [("DS1", 8), ("DS3", 10)])
+    for slot, side in (("DS1", "M"), ("DS3", "F")):
+        _map(slot, "DS482", programme="DS", sides=side)
+    scenario, _board = _scenario(program="DS", board_term=8)
+    TimetableScenario.objects.filter(pk=scenario.pk).update(gender=gender)
+    scenario.refresh_from_db()
+
+    assert get_plan_elective_terms("DS", scenario, {"DS482"})[0] == {"DS482": terms}
 
 
 def test_an_elective_on_its_later_slots_board_is_in_place_there() -> None:

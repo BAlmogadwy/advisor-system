@@ -472,7 +472,6 @@
       "studentChips": 1,
       "tagHtml": 1,
       "tags.slice(0, 4).map(tag => `…`).join('')": 1,
-      "term || ''": 1,
       "tone": 3,
       "totCap": 1,
       "totDemand": 1,
@@ -482,8 +481,7 @@
       "trade": 1,
       "used": 2,
       "view.host": 4,
-      "warning": 1,
-      "year || ''": 1
+      "warning": 1
     },
     "page-timetable-workspace.js": {
       "(() => { const board = readinessItemBoard(item); return board && board !== TW.boardId && TW.boards.some(row => row.id === board) ? `…` : ''; })()": 1,

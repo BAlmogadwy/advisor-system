@@ -317,27 +317,10 @@ test('repository: no escaper inside safeHtml and no interpolation in on*= attrib
   assert.deepEqual(repository.errors.map(e => `${e.where} ${e.kind}: ${e.expr}`), []);
 });
 
-test('repository: the N-1 and N-2 sinks are not allowlisted', () => {
-  const closed = [
-    // N-1, the classic electives dialog, and the Optimise result's reserve chips.
-    'page-timetable-workspace.js|ph',
-    "page-timetable-workspace.js|info.programme_term || '?'",
-    "page-timetable-workspace.js|info.type || 'Elective'",
-    'page-timetable-workspace.js|info.credit_hours || 3',
-    'page-timetable-workspace.js|c.course_code',
-    'page-timetable-workspace.js|checked',
-    'page-timetable-workspace.js|c.course_name',
-    "page-timetable-workspace.js|c.prerequisites_csv || 'no prereq'",
-    'page-timetable-workspace.js|s.section',
-    // N-2, the split electives list.
-    "page-timetable-workspace-split.js|ph.programme_term || '?'",
-    "page-timetable-workspace-split.js|ph.type || 'Elective'",
-    'page-timetable-workspace-split.js|ph.credit_hours || 3',
-  ];
-  for (const key of closed) {
-    assert.equal(allowlist[key], undefined, `allowlisted: ${key}`);
-    assert.equal(repository.fingerprints[key], undefined, `raw in static/js: ${key}`);
-  }
+test('repository: the reserve chips of an Optimise result are not allowlisted', () => {
+  const key = 'page-timetable-workspace.js|s.section';
+  assert.equal(allowlist[key], undefined, `allowlisted: ${key}`);
+  assert.equal(repository.fingerprints[key], undefined, `raw in static/js: ${key}`);
 });
 
 /* The classifier trusts an escaper by its name, so each trusted name must be a

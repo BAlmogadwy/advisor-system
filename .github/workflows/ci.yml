@@ -357,7 +357,7 @@ jobs:
             tests/test_training_staff_pages.py \
             --maxfail=1
       - name: Fail if the PostgreSQL-only tests did not actually run
-        # Belt and braces alongside REQUIRE_POSTGRES_TESTS: assert all 126
+        # Belt and braces alongside REQUIRE_POSTGRES_TESTS: assert all 128
         # PostgreSQL-only tests reported as PASSED, not merely that the job exited 0.
         run: |
           pytest -q -p no:randomly \
@@ -385,7 +385,7 @@ jobs:
             --no-header -rA 2>&1 | tee /tmp/conc.txt
           passed=$(grep -c '^PASSED' /tmp/conc.txt || true)
           echo "concurrency tests passed: $passed"
-          test "$passed" -eq 126 || { echo "expected 126 passing PostgreSQL tests"; exit 1; }
+          test "$passed" -eq 128 || { echo "expected 128 passing PostgreSQL tests"; exit 1; }
 
   production-preflight:
     # This job mirrors the dependency boundary Render actually deploys. The
@@ -485,7 +485,6 @@ jobs:
               Course,
               CourseInstructor,
               ElectiveCourse,
-              ElectiveTermMapping,
               Instructor,
               InstructorTimeRule,
               Prerequisite,
@@ -495,6 +494,7 @@ jobs:
               Student,
               StudentCourse,
               StudentTermSection,
+              TermElective,
               TermSection,
               TermSectionMeeting,
               TermSectionProgram,
@@ -660,9 +660,10 @@ jobs:
               credit_hours=3,
               prerequisites_csv=planned_course.course_code,
           )
-          ElectiveTermMapping.objects.create(
+          TermElective.objects.create(
               academic_year="1448",
               term=1,
+              side="F",
               programme="AI",
               placeholder_code="AI1",
               elective=elective,

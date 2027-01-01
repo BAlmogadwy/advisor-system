@@ -687,11 +687,11 @@ function termChangeLines(from, to) {
   const lines = [];
   const here = term => {
     const row = Array.from(q('dHere').tBodies[0].rows).find(one => one.dataset.term === term);
-    return row ? row.dataset : { timed: '0', students: '0', electives: '0' };
+    return row ? row.dataset : { timed: '0', students: '0', electivesM: '0', electivesF: '0' };
   };
   const onFile = one => IS_AR
-    ? `الموجود له: شعب لها مواعيد: ${one.timed}، طلاب مسجلون: ${one.students}، مقررات اختيارية معتمدة: ${one.electives}.`
-    : `On file for it: sections with class times: ${one.timed}, students registered: ${one.students}, electives approved: ${one.electives}.`;
+    ? `الموجود له: شعب لها مواعيد: ${one.timed}، طلاب مسجلون: ${one.students}، مقررات اختيارية معتمدة للطلاب: ${one.electivesM}، وللطالبات: ${one.electivesF}.`
+    : `On file for it: sections with class times: ${one.timed}, students registered: ${one.students}, electives approved for men: ${one.electivesM}, for women: ${one.electivesF}.`;
   if (from.planning !== to.planning) {
     const there = here(to.planning);
     lines.push((IS_AR

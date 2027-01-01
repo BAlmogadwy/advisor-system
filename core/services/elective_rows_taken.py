@@ -25,7 +25,7 @@ from core.models import ProgrammeRequirement, StudentCourse
 from core.services import real_sections
 from core.services.elective_row_filling import elective_rows_filled, is_elective_row
 from core.services.student_helpers import normalize_code
-from core.services.student_sections import courses_taken_now
+from core.services.student_sections import courses_taken_now, sides_on_file
 
 
 def _bare(course: str) -> str:
@@ -77,12 +77,14 @@ def elective_rows_taken_now(
 
     running = real_sections.running()
     studied = {sid: codes for sid, (_passed, codes) in record.items()}
+    sides = sides_on_file(studied)
     courses = {
         sid: mine
         for sid, mine in courses_taken_now(
             program,
             studied,
             running,
+            sides=sides,
             plan_hours={code: row["credits"] for code, row in plan.items()},
         ).items()
         # Only a course outside the plan is taken for a row of it.
@@ -98,6 +100,7 @@ def elective_rows_taken_now(
             program,
             running.year,
             running.term,
+            side=sides.get(sid, ""),
             current={course: hours for course, hours in mine.items() if _bare(course) not in over},
             plan_rows=plan,
             passed=set(record[sid][0]),

@@ -25,17 +25,18 @@ from core.models import (
     BoardStudentLink,
     Course,
     ElectiveCourse,
-    ElectiveTermMapping,
     ProgrammeRequirement,
     ScenarioSectionBudget,
     Student,
     StudentCourse,
+    TermElective,
 )
 from core.services.reporting import ElectiveTrace, resolve_elective_recommendations
 from core.services.timetable_generate import (
     _summarise_unserved_slots,
     generate_workspace_scenario,
 )
+from tests.electives_support import map_elective
 
 pytestmark = pytest.mark.django_db
 
@@ -74,9 +75,10 @@ def _resolve_elective_slots(
                 course_code=option.course_code,
                 defaults={"credit_hours": 3, "prerequisites_csv": option.prerequisites_csv},
             )
-            ElectiveTermMapping.objects.get_or_create(
+            TermElective.objects.get_or_create(
                 academic_year="1448",
                 term=2,
+                side="M",
                 programme=programme,
                 # The database refuses the same row twice, not the slot spelt otherwise.
                 placeholder_code=slot.lower() if option in options[:n] else slot,
@@ -487,7 +489,7 @@ def _map_elective(code: str, slots: list[str]) -> None:
         course_code=code, course_name=f"{code} NAME", programme="DS", credit_hours=3
     )
     for slot in slots:
-        ElectiveTermMapping.objects.create(
+        map_elective(
             academic_year="1448", term=2, programme="DS", placeholder_code=slot, elective=elective
         )
 
@@ -668,7 +670,7 @@ def test_the_same_slot_code_keeps_each_plans_own_term(monkeypatch) -> None:
         elective = ElectiveCourse.objects.create(
             course_code=code, course_name=f"{code} NAME", programme=programme, credit_hours=3
         )
-        ElectiveTermMapping.objects.create(
+        map_elective(
             academic_year="1448",
             term=2,
             programme=programme,

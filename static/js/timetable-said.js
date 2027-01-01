@@ -438,7 +438,7 @@ const SERVER_SAID_AR = {
   'The new scheduler engine builds on its own fixed grid: custom time slots need the current generator.': 'للمحرك الجديد أوقاته الثابتة؛ استخدم المولّد الحالي مع الأوقات المخصصة.',
   'The new scheduler engine does not know which sections of a course may be at the same time: use the current generator.': 'لا يعرف المحرك الجديد أي شعب المقرر يجوز أن تكون في وقت واحد: استخدم المولّد الحالي.',
   'The new scheduler engine cannot avoid late classes: use the current generator.': 'لا يتجنّب المحرك الجديد الأوقات المتأخرة: استخدم المولّد الحالي.',
-  "Choose M or F for the scheduler's single-gender timetable.": `اختر ${ltrIsolate('M')} أو ${ltrIsolate('F')}؛ جدول المحرك الجديد لشطر واحد.`,
+  'Choose Male (M) or Female (F).': `اختر طلاب ${ltrIsolate('(M)')} أو طالبات ${ltrIsolate('(F)')}.`,
   'Scheduler requires 1-8 runs, positive finite search/confirmation budgets, and clash_tolerance between 0 and 1.': 'إعدادات المحرك الجديد غير صالحة.',
   'This scenario has no columns to block': 'لا أعمدة أوقات في هذا السيناريو لحجبها', 'start must be a column start of this scenario': 'الوقت ليس بداية عمود في هذا السيناريو',
   'This scenario is being updated by a planner job. Wait for it to finish.': 'تعمل عملية جدولة على هذا السيناريو الآن. انتظر حتى تنتهي.',
@@ -492,6 +492,8 @@ const SERVER_SAID_AR = {
   'A referenced section has conflicting instructor allocations in different scopes. Resolve those allocations before copying this scenario.': 'لإحدى الشعب مدرسون مختلفون في أكثر من نطاق. صحّح إسنادها قبل النسخ.',
   'name must not contain a null character.': 'في الاسم رمز غير صالح.', 'name must contain valid Unicode text.': 'في الاسم رمز غير صالح.',
   // Refusals: the electives
+  'Men and women now have their own elective courses. Reload the page, then save.': 'صار لكل من الطلاب والطالبات مقرراتهم الاختيارية. حدّث الصفحة ثم احفظ.',
+  'Somebody else has changed this list meanwhile.': 'غيّر شخص آخر هذه القائمة في هذه الأثناء.',
   'academic_year must contain four digits': 'تُكتب السنة بأربعة أرقام', 'term must be 1, 2 or 3': 'الفصل 1 أو 2 أو 3', 'programme is required': 'البرنامج مطلوب', 'programme required': 'البرنامج مطلوب',
   'programme has no declared requirements': 'لا خطة مسجلة لهذا البرنامج', 'duplicate normalized mapping': 'ربط مكرر',
   'placeholder_code and course_code must be nonempty': 'خانة المقرر الاختياري ورمز المقرر مطلوبان',

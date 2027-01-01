@@ -7,7 +7,6 @@ import pytest
 from core.management.commands import scrape_students
 from core.models import (
     ElectiveCourse,
-    ElectiveTermMapping,
     ProgrammeRequirement,
     Student,
     StudentCourse,
@@ -18,6 +17,7 @@ from core.services.academic_settings import save_defaults
 from core.services.real_sections import Term
 from core.services.recommender import recommend_next_courses
 from core.services.student_graduation import _programme_plan_rows, record_by_then
+from tests.electives_support import map_elective
 from tests.test_scrape_student_response_validation import (
     _STUDENT_ID,
     _confirmed_empty_timetable_html,
@@ -407,7 +407,7 @@ def test_a_correction_of_an_old_result_does_not_end_an_elective(electives) -> No
 def test_an_elective_the_department_named_ends_with_its_row(electives) -> None:
     """The row itself is marked as studied beside the course, and its hours count once."""
     ProgrammeRequirement.objects.filter(course_code="VX104").update(type="Program Elective")
-    ElectiveTermMapping.objects.create(
+    map_elective(
         academic_year="1448",
         term=1,
         programme="AI",
