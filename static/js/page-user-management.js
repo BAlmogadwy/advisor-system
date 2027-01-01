@@ -316,6 +316,7 @@ function selectUser(username) {
   // Populate edit fields
   q('eRole').value = user.role;
   q('eAdvisorId').value = user.advisor_id || '';
+  q('eAdvisorId').disabled = Boolean(user.advisor_id); // the portal's to say: the server keeps it
   q('eDepartments').value = (user.departments || []).join(', ');
   updateEditScopeFields();
 

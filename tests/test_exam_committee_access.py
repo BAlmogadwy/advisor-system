@@ -493,17 +493,18 @@ def test_superadmin_can_create_and_assign_committee_without_scopes(client, djang
     assert assigned.status_code == 200
     advisor.refresh_from_db()
     assert get_user_role(advisor) == COMMITTEE
+    # Whose advisor they are is the portal's to say: the number stays, and opens nothing here
+    # (test_policy_guards_deny_stale_advisor_scope_before_student_lookup).
     scope = UserScope.objects.get(user_id=advisor.pk)
-    assert scope.advisor_id == scope.departments == ""
+    assert (scope.advisor_id, scope.departments) == ("A123", "")
     assert not advisor.is_staff and not advisor.is_superuser
     listed = next(
         item
         for item in client.get(reverse("users_list")).json()["items"]
         if item["username"] == advisor.username
     )
-    assert (
-        listed["role"] == COMMITTEE and listed["departments"] == [] and listed["advisor_id"] == ""
-    )
+    shown = (listed["role"], listed["departments"], listed["advisor_id"])
+    assert shown == (COMMITTEE, [], "A123")
 
 
 def test_committee_assignment_cannot_retain_django_superuser_power(client, django_user_model):

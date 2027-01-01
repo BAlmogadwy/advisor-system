@@ -180,6 +180,20 @@ def people_lines(people: Sequence[Person], *, arabic: bool) -> list[dict[str, An
     ]
 
 
+def _advises(advisor_id: str, students: int, *, arabic: bool) -> dict[str, Any]:
+    words = f"الطلاب: {students}" if arabic else f"{students} student{'s'[: students != 1]}"
+    name = f"مرشد رقم {advisor_id}" if arabic else f"Advisor no. {advisor_id}"
+    return {"kind": people_names.ADVISOR, "name": name, "places": [words]}
+
+
+def advisor_of(advisor_id: str, *, arabic: bool) -> dict[str, Any] | None:
+    """The advisor an account is, in words, or None where it is nobody's."""
+    if not advisor_id:
+        return None
+    students = Student.objects.filter(advisor_id=advisor_id).count()
+    return _advises(advisor_id, students, arabic=arabic)
+
+
 def records(person_ids: Sequence[int], *, arabic: bool) -> dict[int, list[dict[str, Any]]]:
     """What each person is here besides an account: an advisor, a teacher."""
     found: dict[int, list[dict[str, Any]]] = {}
@@ -189,10 +203,8 @@ def records(person_ids: Sequence[int], *, arabic: bool) -> dict[int, list[dict[s
     for row in advisors:
         assert row.person_id is not None  # they were found by it
         students = counts.get(row.advisor_id, 0)
-        words = f"الطلاب: {students}" if arabic else f"{students} student{'s'[: students != 1]}"
-        name = f"مرشد رقم {row.advisor_id}" if arabic else f"Advisor no. {row.advisor_id}"
         found.setdefault(row.person_id, []).append(
-            {"kind": people_names.ADVISOR, "name": name, "places": [words]}
+            _advises(row.advisor_id, students, arabic=arabic)
         )
     now = real_sections.running()
     teachers = Instructor.objects.filter(person_id__in=person_ids).annotate(
@@ -333,12 +345,10 @@ def role_choices(*, arabic: bool) -> list[dict[str, str]]:
     return found
 
 
-def advisor_records() -> list[dict[str, str]]:
-    """The people an advisor's account can be linked to."""
-    rows = AcademicAdvisor.objects.order_by("full_name")
-    return [
-        {"id": one.advisor_id, "name": one.full_name, "department": one.department} for one in rows
-    ]
+def without_their_account(user_id: int) -> QuerySet[AcademicAdvisor]:
+    """The advisors whose account this one may be: those who have none."""
+    theirs = Q(person__user__isnull=True) | Q(person__user=user_id)
+    return AcademicAdvisor.objects.filter(theirs).order_by("full_name", "advisor_id")
 
 
 def as_payload(specs: Iterable[RoleSpec]) -> list[dict[str, Any]]:

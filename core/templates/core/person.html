@@ -7,7 +7,7 @@
 {% endcomment %}
 
 {% block title %}{{ person_name|default:person.username }}{% endblock %}
-{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-people.css' %}?v=3">{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-people.css' %}?v=4">{% endblock %}
 {% block page_heading %}<bdi>{{ person_name|default:person.username }}</bdi>{% endblock %}
 {% block page_chips %}
           {% if person_name %}<span class="ph-chip ph-chip-gray"><bdi dir="ltr">{{ person.username }}</bdi></span>{% endif %}
@@ -179,5 +179,5 @@
 
 {% block extra_js %}
 <script src="{% static 'js/people-forms.js' %}?v=1"></script>
-<script src="{% static 'js/page-person.js' %}?v=1"></script>
+<script src="{% static 'js/page-person.js' %}?v=2"></script>
 {% endblock %}
