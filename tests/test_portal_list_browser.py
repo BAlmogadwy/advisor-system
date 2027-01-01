@@ -24,6 +24,8 @@ EVERYBODY = [STUDENT, *OTHERS]
 PLAN_FORM = "GET studentStudyPlanEnquiryEng.do preEx"
 TITLE = "Read students from the portal"
 ARABIC_NAME = "طالب مخترع"
+#: A page that the helper does not know is no answer, and no refusal either.
+ANOTHER_PAGE = {"plan": "<p>Another page</p>", "timetable": ""}
 SCRIPT = Path(settings.BASE_DIR) / "static/js/page-portal-helper.js"
 
 
@@ -212,12 +214,23 @@ class PortalListBrowserTests(PortalHelperBrowser):
             self.assertEqual(self.portal.plans_of[:3], [4990106, 4990107, STUDENT])
             self.assertEqual(len(self.portal.plans_of), 7)
 
+    def test_failures_here_and_there_do_not_end_it(self) -> None:
+        self._add(*range(4990105, 4990109))
+        with tempfile.TemporaryDirectory() as folder:
+            page = self._in_a_hurry(folder)
+            for number in (STUDENT, 4990102, 4990104, 4990105, 4990107):
+                self.portal.students[number] = ANOTHER_PAGE
+            self._press(page, "Read all students")
+            # The last one is asked after five failures, which were never five in a row.
+            expect(page.locator("#phCount")).to_have_text(
+                "8 of 8 students: 3 read (3 with something new), 5 failed.", timeout=40_000
+            )
+
     def test_who_fails_twice_is_named_and_can_be_asked_again(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             page = self._in_a_hurry(folder)
             everything = self.portal.students.pop(OTHERS[0])
-            # A page that the helper does not know is no answer, and no refusal.
-            self.portal.students[OTHERS[0]] = {"plan": "<p>Another page</p>", "timetable": ""}
+            self.portal.students[OTHERS[0]] = ANOTHER_PAGE
             self._press(page, "Read all students")
             self._ends(page, "Everybody was asked. “Go on” asks again for those who failed.")
             expect(page.locator("#phCount")).to_have_text(
