@@ -135,8 +135,6 @@ main:has(#stpCoursesTitle:focus-visible) .stp-step[data-is="now"] { outline: 2px
 .stp-row[data-gone] .stp-n { color: var(--t3); text-decoration: line-through; }
 .stp-list--shut :is(.stp-cd, .stp-n) { color: var(--t2); }
 .stp-none { padding: 12px 16px; color: var(--t3); border-block-end: 1px solid var(--line-soft); }
-.stp-good { border-color: var(--edge-ok); background: var(--sel); color: var(--text-brand); }
-.stp-care { border-color: var(--edge-warning); background: var(--sev-warning-bg); color: var(--sev-warning); }
 :is(.stp-full, .stp-no) { color: var(--sev-warning); }
 .stp-x > svg { flex: none; }
 .stp-page :is(.stp-sec, .stp-any, .stp-fold, .stp-pick-s) { margin: 0; font: inherit; }

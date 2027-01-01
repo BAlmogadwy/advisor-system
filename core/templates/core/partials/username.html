@@ -1,0 +1,4 @@
+{% comment %}
+  `name`, a username. A long one goes on to a second line after one of its own signs (first_father_ /
+  family); a copied one holds nothing of it. `id`: for a script that writes it again.
+{% endcomment %}<bdi dir="ltr"{% if id %} id="{{ id }}"{% endif %}>{% for letter in name %}{{ letter }}{% if letter in "_.-@" %}<wbr>{% endif %}{% endfor %}</bdi>

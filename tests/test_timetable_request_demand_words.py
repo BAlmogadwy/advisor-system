@@ -32,7 +32,14 @@ from tests.test_timetable_request_words import (
 CORE = Path(__file__).resolve().parents[1] / "core"
 TEMPLATES = CORE / "templates/core"
 #: Names that the code puts together from a value.
-MADE = {"side_M", "side_F", "view_student", "view_course"}
+MADE = {
+    "side_M",
+    "side_F",
+    "view_student",
+    "view_course",
+    "waiting_note_withdrawn",
+    "sent_note_withdrawn",
+}
 #: Nothing but placeholders and signs in both languages.
 NOT_WORDS = {"STRINGS.with_side", "STRINGS.list_separator"}
 #: The deck as it is written, which names every word itself.
@@ -43,8 +50,7 @@ DECK = re.search(
 )[0]
 PAIRS = pytest.mark.parametrize(
     ("key", "pair"),
-    # Of the rows left out the English one and many stand side by side: they have a test below.
-    [(key, pair) for _deck, key, pair in _pairs(copy) if not key.startswith("_MORE.")],
+    [(key, pair) for _deck, key, pair in _pairs(copy)],
     ids=lambda value: value if isinstance(value, str) else "words",
 )
 NUMBERS = (0, 1, 2, 3, 10, 11, 25, 100, 103, 111)
@@ -145,7 +151,7 @@ def test_what_fills_a_sentence_is_escaped():
             "قسم واحد",
             "مقعد واحد",
         ),
-        (2, "طالبان", "طالبين", "طلبان", "طلبين", "شعبتين", "قسمين", "مقعدين"),
+        (2, "طالبان", "طالبين", "طلبان", "طلبين", "شعبتين", "قسمين", "مقعدان"),
         (3, "3 طلاب", "3 طلاب", "3 طلبات", "3 طلبات", "3 شعب", "3 أقسام", "3 مقاعد"),
         (11, "11 طالبًا", "11 طالبًا", "11 طلبًا", "11 طلبًا", "11 شعبة", "11 قسمًا", "11 مقعدًا"),
         (100, "100 طالب", "100 طالب", "100 طلب", "100 طلب", "100 شعبة", "100 قسم", "100 مقعد"),
@@ -171,22 +177,15 @@ def test_a_noun_agrees_with_its_number(
         copy.of_requests: of_requests,
         copy.in_sections: sections,
         copy.from_departments: departments,
-        copy.seats_more: seats,
+        copy.seats_text: seats,
     }
-    nouns = ("student", "student", "request", "request", "section", "department", "more seat")
+    nouns = ("student", "student", "request", "request", "section", "department", "seat")
     for (count, wanted), noun in zip(arabic.items(), nouns, strict=True):
         assert count(n, "ar") == wanted
         assert count(n, "en") == f"{n} {noun}{'' if n == 1 else 's'}"
 
 
-def test_two_seats_take_the_form_their_sentence_asks_for():
-    assert (copy.seats_text(2, "ar"), copy.seats_more(2, "ar")) == ("مقعدان", "مقعدين")
-    assert [copy.seats_text(n, "en") for n in (1, 2)] == ["1 seat", "2 seats"]
-    for n in (1, 3, 11, 100, 103):
-        assert copy.seats_text(n, "ar") == copy.seats_more(n, "ar")
-
-
-def test_so_do_two_courses():
+def test_two_courses_take_the_form_their_sentence_asks_for():
     assert (copy.courses_text(2, "ar"), copy.in_courses(2, "ar")) == ("مقرران", "مقررين")
     assert [copy.in_courses(n, "en") for n in (1, 2)] == ["1 course", "2 courses"]
     for n in (1, 3, 11, 100, 103):
@@ -223,43 +222,19 @@ def test_a_section_and_how_many_stand_on_one_line():
     assert "&lt;b&gt;" in copy.counted("<b>", 2)
 
 
-@pytest.mark.parametrize(
-    ("what", "english", "one", "two", "few", "many"),
-    [
-        ("course", "more course", "مقرر آخر", "مقرران آخران", "3 مقررات أخرى", "11 مقررًا آخر"),
-        ("section", "more section", "شعبة أخرى", "شعبتان أخريان", "3 شعب أخرى", "11 شعبة أخرى"),
-        (
-            "group",
-            "more group",
-            "مجموعة أخرى",
-            "مجموعتان أخريان",
-            "3 مجموعات أخرى",
-            "11 مجموعة أخرى",
-        ),
-        ("advisor", "more advisor", "مرشد آخر", "مرشدان آخران", "3 مرشدين آخرين", "11 مرشدًا آخر"),
-        (
-            "swap",
-            "more possible swap",
-            "تبادل آخر ممكن",
-            "تبادلان آخران ممكنان",
-            "3 تبادلات أخرى ممكنة",
-            "11 تبادلًا آخر ممكنًا",
-        ),
-    ],
-)
-def test_the_rows_left_out_are_counted_in_words(what, english, one, two, few, many):
-    assert [copy.more_text(what, n, "ar") for n in (1, 2, 3, 11)] == [one, two, few, many]
-    assert [copy.more_text(what, n, "en") for n in (1, 2)] == [f"1 {english}", f"2 {english}s"]
+def test_the_courses_left_out_are_counted_in_words():
+    arabic = ["مقرر آخر", "مقرران آخران", "3 مقررات أخرى", "11 مقررًا آخر"]
+    assert [copy.more_text(n, "ar") for n in (1, 2, 3, 11)] == arabic
+    assert [copy.more_text(n, "en") for n in (1, 2)] == ["1 more course", "2 more courses"]
 
 
 @pytest.mark.parametrize("language", LANGUAGES)
 def test_a_sentence_holds_for_every_number(language):
     """Nothing is left unfilled, no word stands twice, and no English number is without its noun."""
-    course, name = copy.bdi("CS323"), copy.person("Omar")
+    course = copy.bdi("CS323")
     for n in NUMBERS:
         students, requests = copy.students_text(n, language), copy.requests_text(n, language)
         sentences = [
-            copy.text("departments_most", language, name=name, students=students),
             copy.text("course_most", language, course=course, students=students),
             copy.text(
                 "course_most_from",
@@ -275,9 +250,7 @@ def test_a_sentence_holds_for_every_number(language):
                 students=students,
                 final=copy.of_them(n, language),
             ),
-            copy.text(
-                "asked_short", language, students=students, seats=copy.seats_more(n, language)
-            ),
+            copy.text("asked_short", language, students=students, n=copy.bdi(n)),
             copy.text("asked_short_known", language, students=students, n=copy.bdi(n)),
             copy.text("elsewhere", language, requests=requests),
             copy.text("list_elsewhere", language, requests=requests),
@@ -288,7 +261,10 @@ def test_a_sentence_holds_for_every_number(language):
                 requests=copy.of_requests(n, language),
                 n=copy.bdi(1),
             ),
-            copy.text("open_ours", language, requests=copy.of_requests(n, language), course=course),
+            copy.text("sent_note", language, requests=copy.of_requests(n, language)),
+            copy.text("open_ours", language, requests=copy.of_requests(n, language)),
+            copy.text("open_department", language, requests=copy.of_requests(n, language)),
+            copy.text("open_all", language, requests=copy.of_requests(n, language)),
             copy.text(
                 "together_yours", language, course=course, students=copy.of_students(n, language)
             ),
@@ -296,10 +272,12 @@ def test_a_sentence_holds_for_every_number(language):
             copy.text("swap", language, a=copy.bdi("M1"), b=copy.bdi("M2"), students=students),
             copy.text("short_note", language, sections=copy.in_sections(n, language)),
             copy.text("short_note_known", language, sections=copy.in_sections(n, language)),
+            copy.text("in_sections", language, sections=copy.in_sections(n, language)),
+            copy.text("in_sections_known", language, sections=copy.in_sections(n, language)),
+            copy.text("in_courses", language, courses=copy.in_courses(n, language)),
+            copy.text("ready_of", language, n=copy.bdi(n)),
             copy.text("needing_note", language, courses=copy.in_courses(n, language)),
             copy.text("needing_most", language, course=course, students=students),
-            copy.text("needing_there", language, n=copy.bdi(n)),
-            copy.text("needing_of_course", language, n=copy.bdi(n)),
             copy.text("asked_by_nobody", language, students=students),
             copy.text("served", language, n=copy.bdi(n)),
             copy.text("advisors_never", language, students=students),

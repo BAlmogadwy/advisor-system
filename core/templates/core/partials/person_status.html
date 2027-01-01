@@ -1,0 +1,4 @@
+{% load i18n %}{% get_current_language as LANGUAGE_CODE %}{% comment %}
+  What an account is now, in one word: `active`, and `waits` while its owner has still to choose
+  a password of their own.
+{% endcomment %}{% if not active %}<span class="pill-status pill-muted">{% if LANGUAGE_CODE == 'ar' %}موقوف{% else %}Off{% endif %}</span>{% elif waits %}<span class="pill-status pill-a">{% if LANGUAGE_CODE == 'ar' %}كلمة المرور الأولى{% else %}First password{% endif %}</span>{% else %}<span class="pill-status pill-g">{% if LANGUAGE_CODE == 'ar' %}نشط{% else %}Active{% endif %}</span>{% endif %}

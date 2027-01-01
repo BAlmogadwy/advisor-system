@@ -311,7 +311,6 @@
         <a class="nav-a nav-link" data-target="exports" href="/#exports" tabindex="0">
           <span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></span>
           <span class="nav-t">{% if LANGUAGE_CODE == 'ar' %}مركز التصدير{% else %}Export Center{% endif %}</span>
-          <span class="nav-badge sidebar-badge sb-badge-export"></span>
         </a>
         {% endif %}
         {% if can_db_admin or nav_audit %}
@@ -526,8 +525,8 @@
   const backdrop  = document.getElementById('sidebarBackdrop');
   if (!sidebar || !backdrop) return;
 
-  /* The closed menu hides every number inside it. Its button shows what waits
-     for the staff in all its sections together, and says it as their headings do. */
+  /* The closed menu hides every number inside it. Its button has a dot while something waits
+     for the staff in any of its sections, and its name says how many, as their headings do. */
   const waits = [...sidebar.querySelectorAll('.nav-lbl-wait > .nav-badge')]
     .reduce((sum, number) => sum + Number(number.textContent), 0);
   const openLabel = '{% if LANGUAGE_CODE == "ar" %}فتح قائمة التنقل{% else %}Open navigation{% endif %}'
@@ -543,9 +542,9 @@
     <span></span><span></span><span></span>
   </span>`;
   if (waits) {
-    const number = sidebar.querySelector('.nav-lbl-wait > .nav-badge').cloneNode(true);
-    number.textContent = waits;
-    toggle.append(number);
+    const dot = document.createElement('span');
+    dot.className = 'sidebar-toggle-dot';
+    toggle.append(dot);
   }
   /* On a student's phone the menu is opened from the bar at the foot, which stays in
      reach beside it: the menu is then a page among the five, not a window over them. */

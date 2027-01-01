@@ -1,10 +1,10 @@
 """What the third UI review (2026-11, PR #253) changed in shared behaviour.
 
 A wide table on a touch screen fades its far edge while there is more to
-scroll, but never hides its own keyboard focus ring. A phone's user table keeps
-the columns an admin acts on. A phone's toasts span the page between its
-gutters. Each is a contract of the global stylesheet, so each is read from
-computed styles on a real page with the markup injected, in Chrome.
+scroll, but never hides its own keyboard focus ring. A phone's toasts span the
+page between its gutters. Each is a contract of the global stylesheet, so each
+is read from computed styles on a real page with the markup injected, in Chrome.
+(The columns of a phone's user table: tests/test_user_management_browser.py.)
 """
 
 from __future__ import annotations
@@ -119,36 +119,6 @@ class UIReview3BrowserTests(StaticLiveServerTestCase):
         page = self._page()
         page.evaluate(WIDE_TABLE)
         self.assertEqual(page.evaluate(FADE)["mask"], "none")
-
-    def test_a_phone_user_table_keeps_the_columns_an_admin_acts_on(self) -> None:
-        names = [
-            "check",
-            "user",
-            "role",
-            "advisor",
-            "depts",
-            "status",
-            "login",
-            "created",
-            "actions",
-        ]
-        build = """names => {
-          const table = document.createElement('table');
-          table.id = 'umTable';
-          table.innerHTML = '<thead><tr>' + names.map(n => '<th>' + n + '</th>').join('') + '</tr></thead>'
-            + '<tbody><tr>' + names.map(n => '<td>' + n + '</td>').join('') + '</tr></tbody>';
-          document.querySelector('main, body').prepend(table);
-          const shown = cell => getComputedStyle(cell).display !== 'none';
-          return {
-            head: [...table.querySelectorAll('th')].filter(shown).map(cell => cell.textContent),
-            body: [...table.querySelectorAll('td')].filter(shown).map(cell => cell.textContent),
-          };
-        }"""
-        phone = self._page(width=390, height=844, touch=True).evaluate(build, names)
-        kept = ["check", "user", "role", "status", "actions"]
-        self.assertEqual(phone, {"head": kept, "body": kept})
-        desktop = self._page().evaluate(build, names)
-        self.assertEqual(desktop, {"head": names, "body": names})
 
     def test_phone_toasts_span_the_page_between_its_gutters(self) -> None:
         show = """async () => {
