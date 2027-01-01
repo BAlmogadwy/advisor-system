@@ -14,7 +14,7 @@ from typing import Any
 from bs4 import BeautifulSoup
 from django.db import transaction
 
-from core.management.commands.scrape_students import _process_student
+from core.management.commands.scrape_students import StudentRefusedError, _process_student
 from core.models import AcademicAdvisor, Student, StudentCourse
 from core.services import real_sections
 from core.services.elective_resolver import resolve_elective_placeholders
@@ -47,7 +47,13 @@ def _term_shown(timetable: str) -> real_sections.Term:
     """The term the page is of. One without a timetable names none: it is asked of the running one."""
     text = BeautifulSoup(timetable, "html.parser").get_text(" ", strip=True)
     year, term = year_and_term(text)
-    return real_sections.chosen(f"{year}/{term}" if year or term else "", real_sections.running())
+    running = real_sections.running()
+    if not (year and term):  # with only one of them it is no timetable, and the scrape says so
+        return running
+    try:
+        return real_sections.chosen(f"{year}/{term}", running)
+    except ValueError as exc:
+        raise StudentRefusedError(str(exc)) from exc
 
 
 def _about(sid: int) -> dict[str, str]:
@@ -119,11 +125,14 @@ def _on_file(sid: int, of: real_sections.Term) -> dict[tuple[str, str], str]:
 def read(student_id: str, plan: str, timetable: str, *, save: bool) -> dict[str, Any]:
     """What the two pages say, and what of it the site does not have yet.
 
-    Raises ``ValueError`` with the reason where the pages must not be used.
+    Raises ``ValueError`` with the reason where the pages must not be used. It is the scrape's
+    ``StudentRefusedError`` where the portal would only bring the same again.
     """
     row = next((one for one in students() if one["student_id"] == student_id), None)
     if row is None:
-        raise ValueError("This number is not among the students the site reads from the portal.")
+        raise StudentRefusedError(
+            "This number is not among the students the site reads from the portal."
+        )
     sid = int(student_id)
     of = _term_shown(timetable)
     with transaction.atomic():

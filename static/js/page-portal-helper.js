@@ -31,6 +31,7 @@
     no_student: 'The portal has no student with this number.',
     slow: 'The portal did not answer in time. Try again in a minute.',
     no_answer: 'The portal answered with an error. Try again in a minute.',
+    no_connection: 'The portal could not be reached. Is this computer online?',
     portal_error: 'The portal showed its own error page. Try again in a minute.',
     helper_gone: 'The helper was changed or removed. Reload this page.',
     server: 'This site did not answer. Is it still running on this computer?',
@@ -288,7 +289,7 @@
   const TITLE = document.title;
   /* Nobody after this student would be read either. */
   const ENDS_IT = new Set(['closed', 'signed_out', 'helper_gone']);
-  /* So many failed one after the other: it is not them. */
+  /* So many failed one after the other, who were asked for the first time: it is not them. */
   const IN_A_ROW = 5;
   const some = count => count.toLocaleString('en');
   /* "Stop" ends it. */
@@ -299,22 +300,23 @@
       setTimeout(done, time);
     });
 
-  /* How many were asked, and what became of them. The minutes are known after some of them only. */
+  /* How many were asked, and what became of them. The minutes are known after some of them only.
+     The bar leaves out who failed: they are asked again. */
   function count(minutes) {
     const { total, read, new: fresh, refused, failed } = list;
-    const done = read + refused + failed;
+    const over = read + refused;
     q('phBar').hidden = !total;
     if (!total) return;
     q('phBar').max = total;
-    q('phBar').value = done;
+    q('phBar').value = over;
     const parts = [
       `${some(read)} read${fresh ? ` (${some(fresh)} with something new)` : ''}`,
       refused && `${some(refused)} refused`,
       failed && `${some(failed)} failed`,
     ];
     const time = minutes ? ` About ${minutes} ${minutes === 1 ? 'minute' : 'minutes'} left.` : '';
-    q('phCount').textContent = `${some(done)} of ${some(total)} students: ${parts.filter(Boolean).join(', ')}.${time}`;
-    if (going) document.title = `${Math.floor((100 * done) / total)}% · ${TITLE}`;
+    q('phCount').textContent = `${some(over + failed)} of ${some(total)} students: ${parts.filter(Boolean).join(', ')}.${time}`;
+    if (going) document.title = `${Math.floor((100 * over) / total)}% · ${TITLE}`;
   }
 
   /* Asks the site how far it is, or (with a body) for a new list. What goes wrong is given back. */
@@ -332,10 +334,10 @@
   }
 
   /* One after the other. Gives back why it ended before the last. */
-  async function through({ left }) {
+  async function through(students, most = Infinity) {
     const began = Date.now();
     let failed = 0;
-    for (const [index, student] of left.entries()) {
+    for (const [index, student] of students.entries()) {
       if (stopping) return 'Stopped.';
       const sent = await bring(student);
       if (ENDS_IT.has(sent.why)) return TROUBLE[sent.why];
@@ -343,13 +345,15 @@
       if (!found.ok) return found.error;
       Object.assign(list, found);
       const each = (Date.now() - began) / (index + 1);
-      count(index < 9 ? 0 : Math.ceil((each * (left.length - index - 1)) / 60000));
+      count(index < 9 ? 0 : Math.ceil((each * (students.length - index - 1)) / 60000));
       failed = found.state === 'failed' ? failed + 1 : 0;
-      if (failed === IN_A_ROW) return `${IN_A_ROW} students failed one after the other. Wait a few minutes before you go on.`;
-      if (failed) await pause(failed * 5000);
+      if (failed === most) return `${most} students failed one after the other. Wait a few minutes before you go on.`;
+      if (failed) await pause(Math.min(failed, IN_A_ROW) * 5000);
     }
     return '';
   }
+
+  const begun = () => list.left.length + list.again.length > 0;
 
   async function readAll(anew) {
     going = reading = true;
@@ -357,25 +361,34 @@
     q('phAll').textContent = 'Stop';
     q('phAnew').hidden = true;
     q('phListSaid').textContent = '';
+    /* What is shown of one student will be older than what is saved now. */
+    q('phResult').hidden = true;
     allow();
-    let why = (await renew(anew ? {} : undefined)) || (await through(list));
-    /* Whoever failed is asked once more, now that some time has passed. */
-    if (!why && list.failed) why = (await renew()) || (await through(list));
+    /* Asked first: in another tab it may have gone on, since this page was opened. */
+    let why = await renew();
+    if (!why && (anew || !begun())) why = await renew({});
+    why ||= await through(list.left, IN_A_ROW);
+    /* Whoever failed is asked once more, now that some time has passed. Each of them: they stood
+       here and there on the list, so it says nothing that they fail one after the other now. */
+    why ||= await renew();
+    if (!why && list.again.length) {
+      q('phListSaid').textContent = 'Now once more for those who failed.';
+      why = await through(list.again);
+    }
     const lost = await renew();
     why ||= lost;
     going = reading = false;
     document.title = `${why ? 'Stopped' : 'Finished'} · ${TITLE}`;
     offer();
-    const over = list.left.length ? 'Everybody was asked. “Go on” asks again for those who failed.' : 'Finished.';
-    q('phListSaid').textContent = why || over;
+    const end = list.failed ? 'Everybody was asked. “Go on” asks again for those who failed.' : 'Finished.';
+    q('phListSaid').textContent = why || end;
     allow();
     look();
   }
 
   function offer() {
-    const begun = list.left.length > 0;
-    q('phAll').textContent = begun ? 'Go on' : 'Read all students';
-    q('phAnew').hidden = !begun;
+    q('phAll').textContent = begun() ? 'Go on' : 'Read all students';
+    q('phAnew').hidden = !begun();
   }
 
   /* One tab of this page at a time, or each student would be read twice. */
@@ -386,9 +399,11 @@
       return null;
     });
 
-  q('phAll').addEventListener('click', () => {
+  q('phAll').addEventListener('click', ({ detail }) => {
+    /* The second press of a double click would stop what the first has begun. */
+    if (detail > 1) return;
     if (!going) {
-      start(!list.left.length);
+      start(false);
       return;
     }
     stopping = true;

@@ -15,6 +15,7 @@ from django.db import transaction
 from django.db.models import Count, Q
 from django.utils import timezone
 
+from core.management.commands.scrape_students import StudentRefusedError
 from core.models import PortalReading
 from core.services import portal_helper
 from core.services.scrape_student_source import PORTAL_STUDENT_ID_PATTERN
@@ -50,19 +51,21 @@ def _how_far() -> dict[str, int]:
 
 
 def standing() -> dict[str, Any]:
-    """How far the reading is, who is left, and who was not read.
+    """How far the reading is, and who was not read.
 
-    Whoever failed is left too, and comes last: what was wrong may have passed by then.
+    ``left`` has who was not asked yet, and ``again`` who failed: what was wrong may have passed.
+    Whoever was asked longest ago comes first there, so a second try that is stopped goes on too.
     """
-    rows = PortalReading.objects.order_by("pk")
-    not_read = rows.filter(state__in=(State.REFUSED, State.FAILED)).order_by("why", "pk")
+
+    def those(state: State, *order: str) -> list[str]:
+        rows = PortalReading.objects.filter(state=state).order_by(*order)
+        return [str(number) for number in rows.values_list("pk", flat=True)]
+
+    not_read = PortalReading.objects.filter(state__in=(State.REFUSED, State.FAILED))
     return {
         **_how_far(),
-        "left": [
-            str(number)
-            for state in (State.WAITING, State.FAILED)
-            for number in rows.filter(state=state).values_list("pk", flat=True)
-        ],
+        "left": those(State.WAITING, "pk"),
+        "again": those(State.FAILED, "read_at", "pk"),
         "not_read": [
             {
                 "id": str(row.pk),
@@ -70,7 +73,7 @@ def standing() -> dict[str, Any]:
                 "program": row.student.program,
                 "why": row.why,
             }
-            for row in not_read.select_related("student")
+            for row in not_read.order_by("why", "pk").select_related("student")
         ],
     }
 
@@ -102,8 +105,10 @@ def _store(row: PortalReading, student_id: str, pages: tuple[str, str]) -> None:
             row.state, row.why, row.changes = State.READ, "", len(found["changes"])
             row.save()
         return
-    except ValueError as exc:  # the pages must not be used, and the reason is for the person
+    except StudentRefusedError as exc:
         row.state, row.why = State.REFUSED, str(exc)
+    except ValueError as exc:  # the pages are not whole, or not the student's: as after a scrape
+        row.state, row.why = State.FAILED, str(exc)
     except Exception as exc:
         # One student must not end the reading of all: it is said, and asked for again later.
         logger.exception("A student of the list could not be stored")

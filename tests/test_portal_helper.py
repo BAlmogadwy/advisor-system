@@ -347,12 +347,13 @@ def _hand_in(client: Client, number: int, **more: object) -> dict[str, Any]:
 
 def test_the_list_has_everybody_that_a_scrape_reads_and_begins_anew(owner: Client) -> None:
     nobody = {"total": 0, "read": 0, "new": 0, "refused": 0, "failed": 0}
-    assert _standing(owner) == {"ok": True, **nobody, "left": [], "not_read": []}
+    nothing = {"ok": True, **nobody, "left": [], "again": [], "not_read": []}
+    assert _standing(owner) == nothing
     _others(4990102)
     _others(4990103, status="GRADUATED")
     _others(4990104, program="LAW")
     numbers = [str(STUDENT), "4990102"]
-    assert _begin(owner) == {"ok": True, **nobody, "total": 2, "left": numbers, "not_read": []}
+    assert _begin(owner) == {**nothing, "total": 2, "left": numbers}
     _hand_in(owner, STUDENT, pages=pages_of(STUDENT))
     _others(4990105)
     # Who came later is on the next one.
@@ -392,32 +393,106 @@ def test_each_is_stored_at_once_and_counted(owner: Client) -> None:
     assert _notes() == []
 
 
-def test_who_is_refused_is_named_with_the_reason_and_not_asked_again(owner: Client) -> None:
+def _over(student: int) -> dict[str, str]:
+    """The timetable is of a term before the running one."""
+    pages = pages_of(student)
+    return {**pages, "timetable": pages["timetable"].replace("1448", "1447")}
+
+
+def _in_another_programme() -> None:
+    for number in range(401, 405):
+        ProgrammeRequirement.objects.create(
+            program="CS2", course_code=f"ZZ{number}", programme_term=1, credit_hours=3
+        )
+
+
+@pytest.mark.parametrize(
+    ("change", "sent", "said"),
+    [
+        (None, {"why": "no_student"}, "no_student"),
+        (None, {"pages": _over(STUDENT)}, "1447/1 is neither the running term"),
+        (_in_another_programme, {"pages": pages_of(STUDENT)}, "does not match CSV programme CS2"),
+        (
+            lambda: Student.objects.filter(pk=STUDENT).update(status="GRADUATED"),
+            {"pages": pages_of(STUDENT)},
+            "not among the students the site reads",
+        ),
+    ],
+    ids=["unknown-there", "a-term-that-is-over", "another-programme", "not-read-any-more"],
+)
+def test_what_would_be_the_same_again_is_refused_and_not_asked_again(
+    owner: Client, change: Any, sent: dict[str, Any], said: str
+) -> None:
     _others(4990102)
     _begin(owner)
+    if change:
+        change()
     before = _everything()
-    over = pages_of(STUDENT)["timetable"].replace("1448", "1447")
-    assert _hand_in(owner, STUDENT, pages={**pages_of(STUDENT), "timetable": over})["refused"] == 1
-    assert _hand_in(owner, 4990102, why="no_student")["refused"] == 2
+    done = _hand_in(owner, STUDENT, **sent)
+    assert (done["state"], done["refused"], done["failed"]) == ("refused", 1, 0)
     assert _everything() == before
     found = _standing(owner)
-    assert (found["left"], found["read"], found["failed"]) == ([], 0, 0)
-    reasons = {one["id"]: one.pop("why") for one in found["not_read"]}
-    assert "1447/1 is neither the running term" in reasons[str(STUDENT)]
-    assert reasons["4990102"] == "no_student"
-    assert {"id": "4990102", "name": "Student 4990102", "program": "CS2"} in found["not_read"]
+    assert (found["left"], found["again"]) == (["4990102"], [])
+    (row,) = found["not_read"]
+    assert said in row.pop("why")
+    assert row == {"id": str(STUDENT), "name": "Name Before", "program": "CS2"}
 
 
-def test_who_failed_is_asked_again_after_everybody_else(owner: Client) -> None:
+@pytest.mark.parametrize(
+    ("pages", "said"),
+    [
+        ({"plan": "<p>Another page</p>"}, "Study plan"),
+        ({"timetable": "<p>Another page</p>"}, "imetable"),
+        ({"plan": pages_of(4990102)["plan"]}, "not requested student"),
+        ({"timetable": pages_of(4990102)["timetable"]}, "not requested student"),
+        (
+            {"timetable": pages_of(STUDENT)["timetable"].replace("الأول", "")},
+            "year or term could not be parsed",
+        ),
+    ],
+    ids=["no-plan", "no-week", "anothers-plan", "anothers-week", "half-a-term"],
+)
+def test_pages_that_are_not_whole_are_asked_for_again_as_by_a_scrape(
+    owner: Client, pages: dict[str, str], said: str
+) -> None:
+    _begin(owner)
+    before = _everything()
+    done = _hand_in(owner, STUDENT, pages={**pages_of(STUDENT), **pages})
+    assert (done["state"], done["refused"], done["failed"]) == ("failed", 0, 1)
+    assert _everything() == before
+    found = _standing(owner)
+    assert (found["left"], found["again"]) == ([], [str(STUDENT)])
+    assert said in found["not_read"][0]["why"]
+    assert _hand_in(owner, STUDENT, pages=pages_of(STUDENT))["state"] == "read"
+
+
+def test_what_is_wrong_on_the_site_refuses_nobody(owner: Client) -> None:
+    """Or everybody would be refused one after the other, and nobody asked again."""
+    _begin(owner)
+    _others(4990103, section="")
+    assert _hand_in(owner, STUDENT, pages=pages_of(STUDENT))["state"] == "failed"
+    assert "missing programme or invalid section" in _standing(owner)["not_read"][0]["why"]
+
+
+def test_who_failed_is_asked_again_the_longest_ago_first(owner: Client) -> None:
     _others(4990102, 4990103)
     _begin(owner)
-    assert _hand_in(owner, STUDENT, why="slow", report=[{"trouble": "slow"}])["state"] == "failed"
+    done = _hand_in(owner, 4990102, why="slow", report=[{"trouble": "slow"}])
+    assert (done["state"], done["failed"]) == ("failed", 1)
+    _hand_in(owner, STUDENT, why="slow")
     found = _standing(owner)
-    assert found["left"] == ["4990102", "4990103", str(STUDENT)]
-    assert [(one["id"], one["why"]) for one in found["not_read"]] == [(str(STUDENT), "slow")]
+    assert (found["left"], found["again"]) == (["4990103"], ["4990102", str(STUDENT)])
+    assert [(one["id"], one["why"]) for one in found["not_read"]] == [
+        (str(STUDENT), "slow"),
+        ("4990102", "slow"),
+    ]
+    # Once more in vain, and the other one is before them.
+    _hand_in(owner, 4990102, why="slow")
+    assert _standing(owner)["again"] == [str(STUDENT), "4990102"]
     done = _hand_in(owner, STUDENT, pages=pages_of(STUDENT))
-    assert (done["state"], done["read"], done["failed"]) == ("read", 1, 0)
+    assert (done["state"], done["read"], done["failed"]) == ("read", 1, 1)
     assert PortalReading.objects.get(pk=STUDENT).why == ""
+    assert _standing(owner)["again"] == ["4990102"]
 
 
 @pytest.mark.parametrize("breaks", ["the student", "the row"])
@@ -446,7 +521,7 @@ def test_one_who_cannot_be_stored_does_not_stand_in_the_way(
     assert (row.why, row.changes) == ("not_stored", 0)
     assert row.report.startswith("ZeroDivisionError")
     assert _hand_in(owner, 4990102, pages=pages_of(4990102))["read"] == 1
-    assert _standing(owner)["left"] == [str(STUDENT)]
+    assert _standing(owner)["again"] == [str(STUDENT)]
 
 
 @pytest.mark.parametrize("number", ["4990109", "12", "x", ""])
@@ -470,4 +545,4 @@ def test_while_something_else_is_read_in_the_student_waits(owner: Client) -> Non
     assert done["state"] == "failed"
     assert _everything() == before
     found = _standing(owner)
-    assert (found["left"], found["not_read"][0]["why"]) == ([str(STUDENT)], "busy")
+    assert (found["again"], found["not_read"][0]["why"]) == ([str(STUDENT)], "busy")

@@ -128,6 +128,10 @@
   }
 
   async function fetched(address, options, within, kind, student) {
+    /* Not AbortSignal.timeout(): in a tab that has been in the background for five minutes, that
+       one waits for the next full minute. This one waits for the next second. */
+    const late = new AbortController();
+    const clock = setTimeout(() => late.abort(), within);
     let response;
     let bytes;
     try {
@@ -135,11 +139,13 @@
         ...options,
         credentials: 'same-origin',
         cache: 'no-store',
-        signal: AbortSignal.timeout(within),
+        signal: late.signal,
       });
       bytes = await response.arrayBuffer();
-    } catch (error) {
-      throw new Trouble(error.name === 'TimeoutError' ? 'slow' : 'no_answer');
+    } catch {
+      throw new Trouble(late.signal.aborted ? 'slow' : 'no_connection');
+    } finally {
+      clearTimeout(clock);
     }
     if (!response.ok) throw new Trouble('no_answer');
     const text = textOf(bytes, response.headers.get('content-type'));

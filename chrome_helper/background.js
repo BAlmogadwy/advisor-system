@@ -136,8 +136,9 @@ async function ordinary(tab, kind, student) {
   return { html: result.html, form: sent.form, ms: Date.now() - began };
 }
 
-/* The quick way, then the ordinary one. Not where that would only say the same, much later. */
-const FINAL = new Set(['no_student', 'slow']);
+/* The quick way, then the ordinary one. Not where that would only say the same, much later, and
+   without a connection lose the portal's page in the tab as well. */
+const FINAL = new Set(['no_student', 'slow', 'no_connection']);
 
 async function read({ kind, student }) {
   const report = { kind };

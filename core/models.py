@@ -4773,9 +4773,9 @@ class PortalReading(models.Model):
     class State(models.TextChoices):
         WAITING = "waiting", "Waiting"
         READ = "read", "Read"
-        #: The portal knows no such number, or its pages must not be used. Not asked for again.
+        #: The portal knows no such number, or shows what the site must not take. Not asked again.
         REFUSED = "refused", "Refused"
-        #: No answer came, or the site could not store it. Asked for again.
+        #: No answer came, or none that could be used or stored. Asked again.
         FAILED = "failed", "Failed"
 
     student = models.OneToOneField(
