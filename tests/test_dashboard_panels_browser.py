@@ -1871,7 +1871,7 @@ class ScrapeTests(_OfThePlan):
         page.press("#scrapeConcurrency", "Enter")
         question = page.locator(".dlg-body dl")
         expect(question).to_have_text(
-            "Students1396 students, 131 left outTermTerm 2, 1448At the same time3"
+            "Students1,396 students, 131 left outTermTerm 2, 1448At the same time3"
         )
         page.locator(".dlg-backdrop").get_by_text("Cancel", exact=True).click()
         expect(question).to_have_count(0)
