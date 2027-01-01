@@ -19,6 +19,13 @@ and how each change was checked. How a change gets online is in
 - **`manage.py access link`** (#506) corrects, on the server, an account that was given the wrong
   advisor.
 
+### After a way back to an older release
+
+- **The pages of the accounts go on working** (#509). A release may bring a new role. Until now an
+  older one failed on the first account that held it, and a change of that account's roles would have
+  ended it without a word. From this release on, a role that the release does not know gives nothing
+  there, is shown by the name it is stored by, and stays on the account.
+
 ## 1 January 2027
 
 Online since release **A0101** (1 January 2027, commit `9b0c6f6e`, migrations `0106` to `0108`). The
