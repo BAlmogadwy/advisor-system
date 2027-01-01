@@ -66,6 +66,7 @@ from core.services.section_planning import (
     Sizes,
     compute_plan_summary,
     get_all_courses_with_defaults,
+    what_if_limits,
 )
 from core.services.section_roster_export import export_course_rosters_xlsx
 from core.services.student_helpers import normalize_code
@@ -210,18 +211,6 @@ def _parse_payload(request: HttpRequest) -> tuple[dict | None, JsonResponse | No
     max_local_other = max(5, min(max_local_other, 200))
     max_external = max(5, min(max_external, 200))
 
-    # Per-course capacity overrides  { "CS101": 30, "AI201": 20, ... }
-    raw_overrides = body.get("course_overrides") or {}
-    course_overrides: dict[str, int] = {}
-    if isinstance(raw_overrides, dict):
-        for k, v in raw_overrides.items():
-            try:
-                val = int(v)
-                if val >= 1:
-                    course_overrides[normalize_code(str(k))] = min(val, 500)
-            except (ValueError, TypeError):
-                pass
-
     # Department prefix filter for export  e.g. "CS,AI"
     dept_filter_raw = str(body.get("dept_filter", "")).strip().upper()
     dept_prefixes = (
@@ -236,7 +225,7 @@ def _parse_payload(request: HttpRequest) -> tuple[dict | None, JsonResponse | No
         "max_local_4cr": max_local_4cr,
         "max_local_other": max_local_other,
         "max_external": max_external,
-        "course_overrides": course_overrides,
+        "course_overrides": what_if_limits(body.get("course_overrides")),
         "dept_filter": dept_prefixes,
     }, None
 
@@ -322,7 +311,7 @@ def _rules(params: dict) -> Sizes:
         max_local_4cr=params["max_local_4cr"],
         max_local_other=params["max_local_other"],
         max_external=params["max_external"],
-        course_overrides=params.get("course_overrides") or {},
+        course_overrides=params["course_overrides"],
     )
 
 

@@ -23,6 +23,8 @@ and how each change was checked. How a change gets online is in
 - **Whoever takes an elective of their next level now stays a regular student** (#512). Nobody asks
   them for it in the next timetable any more, and that must not count as a course they leave out:
   the student groups and the order of seating go by the regular students.
+- **A page of the planners asks the database once which electives are being taken** (#515). It needs
+  the answer in up to four places and asked each time. What the pages say is the same.
 
 ### The timetable workspace
 
@@ -64,12 +66,13 @@ and how each change was checked. How a change gets online is in
 
 ### How many sections a course gets
 
-- **Section Planning shows the sections that Generate makes** (#515). The two counted differently: 95
+- **Section Planning shows the sections that Generate makes** (#516). The two counted differently: 95
   sections for the women of IS and IS2 on the page, 76 in their timetable. Now there is one count
   (ADR-037). Projects, training and the courses numbered 101 never stand on a timetable, so they have
   a number of their own, "Not on the timetable", and come after the total. An elective without a
-  course stands in the plan under its own name, as in the timetable.
-- **Both Excel files go along** (#515). The totals are those of the timetable, what is apart has a
+  course stands in the plan under its own name, as in the timetable. In a new timetable an elective
+  has its own hours (until now always three), so one of four hours gets classes of 25, not 40.
+- **Both Excel files go along** (#516). The totals are those of the timetable, what is apart has a
   table of its own, and the column "Status" says which rows that is.
 
 ### After a way back to an older release

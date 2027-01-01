@@ -21,7 +21,7 @@ from typing import Any
 
 from core.models import Course, ElectiveCourse, ProgrammeRequirement
 from core.services.course_identity import planner_course_key
-from core.services.section_limits import saved_limits, teaches
+from core.services.section_limits import LIMIT_MAX, saved_limits, teaches
 from core.services.student_helpers import normalize_code
 
 # ── Default capacity rules (matching legacy generate_course_sections.py) ──
@@ -35,9 +35,26 @@ DEFAULT_MAX_LOCAL_OTHER = 40
 DEFAULT_MAX_EXTERNAL = 50
 
 
+def what_if_limits(typed: object) -> dict[str, int]:
+    """The what-if numbers of a request, ``{"CS101": 30}``, by course code.
+
+    One that is no number, or less than 1, is left out: the course keeps the limit it has.
+    """
+    found = {}
+    for code, number in typed.items() if isinstance(typed, Mapping) else ():
+        try:
+            limit = int(number)
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if limit >= 1:
+            found[normalize_code(code)] = min(limit, LIMIT_MAX)
+    return found
+
+
 @dataclass(frozen=True)
 class Sizes:
-    """How large a section may be where no programme says it, and what-if numbers for a course."""
+    """How large a section may be where no programme says it, and what-if numbers for a course
+    (``what_if_limits``)."""
 
     max_local_4cr: int = DEFAULT_MAX_LOCAL_4CR
     max_local_other: int = DEFAULT_MAX_LOCAL_OTHER
@@ -621,7 +638,7 @@ def size_courses(
     the lowest that one of ``programs`` saved for one of ``sides``, for the course or for the
     slot it fills, and else the rule for its department and hours.
     """
-    overrides = {normalize_code(code): int(n) for code, n in sizes.course_overrides.items()}
+    overrides = dict(sizes.course_overrides)
     capacities = lowest_declared_capacities(programs, metadata, sides=sides)
     slots = slot_declared_limits(picks, overrides, sides=sides)
     sources = fold_slot_limits(capacities, metadata, slots, overrides)

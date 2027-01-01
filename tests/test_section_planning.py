@@ -43,6 +43,7 @@ from core.services.section_planning import (
     course_facts,
     get_all_courses_with_defaults,
     size_courses,
+    what_if_limits,
 )
 from tests.electives_support import map_elective
 from tests.section_limits_support import save_limit
@@ -321,12 +322,16 @@ def test_two_courses_of_one_code_keep_their_own_name_and_hours() -> None:
 
 
 def test_a_what_if_number_holds_however_its_code_is_typed() -> None:
+    typed = {" cs 500": "15", "CS1": 900, "CS2": None, "CS3": "", "CS4": 0, "CS5": 1e999}
+    assert what_if_limits(typed) == {"CS500": 15, "CS1": 500}
+    assert [what_if_limits(one) for one in (None, "CS500", [1])] == [{}, {}, {}]
+
     _create_course("CS500", credit_hours=3, is_external=False)
     asked = size_courses(
         Counter({"CS500": 60}),
         {"CS500": {"course_code": "CS500"}},
         [],
-        Sizes(course_overrides={" cs 500": "15"}),
+        Sizes(course_overrides=what_if_limits(typed)),
         programs=["CS"],
         sides=("M",),
     )

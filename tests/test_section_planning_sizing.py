@@ -40,6 +40,7 @@ from core.models import (
     Course,
     ElectiveCourse,
     ProgrammeRequirement,
+    ScenarioSectionBudget,
     Student,
     TermElective,
 )
@@ -581,6 +582,29 @@ def test_the_page_shows_the_sections_the_builder_makes_whatever_the_plan_holds(
     assert {row["course_code"]: row["no_course"] for row in plan if row["no_course"]} == (
         {"AI3": "not_published", "AI4": "invalid_mapping"} if "AI" in programs else {}
     )
+
+
+def test_an_elective_is_stored_with_its_own_hours_and_their_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The students' plan does not have the course, so the catalogue says its hours. With four of
+    them a class has 25 students at most, and 30 men need two."""
+    from core.services.timetable_generate import generate_workspace_scenario
+
+    _slot("AI", "AI2", None)
+    _publish("AI", "AI2", "AI484")
+    for model, code in ((ProgrammeRequirement, "AI2"), (ElectiveCourse, "AI484")):
+        model.objects.filter(course_code=code).update(credit_hours=4)
+    men = _students("AI", 541000001, 30)
+    _recommend_each(monkeypatch, dict.fromkeys(men, ["AI2"]), builder=True)
+
+    generate_workspace_scenario(
+        1448, 1, ["AI"], section="M", scenario_name="x", run_autoplace=False
+    )
+
+    stored = ScenarioSectionBudget.objects.get()
+    assert (stored.course_code, stored.credit_hours) == ("AI484", 4)
+    assert (stored.max_per_section, stored.planned_sections) == (25, 2)
 
 
 def _without_short(value):

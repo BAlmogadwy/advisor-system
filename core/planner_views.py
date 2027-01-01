@@ -34,7 +34,7 @@ from core.services.credit_policy import (
     RECOMMENDED_MAX_CREDITS,
     REGULATORY_MAX_CREDITS,
 )
-from core.services.elective_rows_taken import elective_rows_taken_now
+from core.services.elective_rows_taken import elective_rows_taken_now, one_reading
 from core.services.eligibility import evaluate_prerequisites
 from core.services.mapped_electives import elective_codes
 from core.services.planner_builder import build_plans, meetings_complete
@@ -361,6 +361,7 @@ def planner_context_view(request: HttpRequest) -> JsonResponse:
         return _internal_error(exc)
 
 
+@one_reading()
 def _planner_context_inner(
     request: HttpRequest,
     student_id: str,
