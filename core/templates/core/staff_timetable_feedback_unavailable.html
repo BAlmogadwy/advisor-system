@@ -1,21 +1,16 @@
 {% extends "core/base.html" %}
-{% load static %}
+{% load static icons terms %}
 
 {% block title %}{{ t.unavailable_title }}{% endblock %}
 
-{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-student-feedback.css' %}?v=8"><link rel="stylesheet" href="{% static 'css/page-staff-feedback.css' %}?v=6">{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-feedback.css' %}?v=1">{% endblock %}
 
-{% block page_heading %}{{ t.unavailable_title }}{% endblock %}
+{% block page_heading %}{{ t.queue_title }}{% endblock %}
 
 {% block content %}
 {% comment %}
-  Anything that is not there for this member of staff: the feature switched off,
-  a case outside their scope (worded exactly like one that does not exist), or an
-  action only the department may take. In the staff shell and language.
+  Anything that is not there for this member of staff: the feature switched off, a case outside their
+  scope (worded exactly like one that does not exist), or an action only the department may take.
 {% endcomment %}
-<section class="card p-3 mb-3" aria-labelledby="ttfsUnavailableTitle">
-  <h2 class="ttfs-section-title" id="ttfsUnavailableTitle">{{ t.unavailable_title }}</h2>
-  <p dir="auto">{{ message }}</p>
-  {% if can_timetable_feedback_staff %}<a class="btn btn-outline-secondary" href="{% url 'staff_timetable_feedback_queue' %}">{{ t.back_to_queue }}</a>{% endif %}
-</section>
+<div class="empty-state" id="ttfsUnavailable">{% icon "alert" 28 %}<h2 class="empty-title">{{ t.unavailable_title }}</h2><p class="empty-hint" dir="auto">{{ message }}</p>{% if can_timetable_feedback_staff %}<a class="btn btn-outline-secondary" href="{% url 'staff_timetable_feedback_queue' %}">{{ t.back_to_queue }}</a>{% endif %}</div>
 {% endblock %}

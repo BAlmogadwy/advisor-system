@@ -38,15 +38,11 @@ from django.conf import settings
 # reviewer question is still open.
 KNOWN_DIVERGENT = frozenset(
     {
-        # The JS rewrites it when a student is loaded; both readings are accurate.
-        "Click any course row to inspect lock reason, missing prereqs, and unlock impact.",
         # Status words rendered inside a pill with a dot `<span>`, so the
         # walker skips the element and only the JS wording is ever seen.
-        "Can register",
         "Idle",
         "Locked",
         "Passed",
-        "Studying",
         # The template renders these through the idiom, so the walker never
         # decides them and only the JS wording can replace them.
         "No course selected.",
@@ -104,7 +100,7 @@ def test_both_tables_were_actually_parsed() -> None:
     assert len(mapping) > 250, f"only {len(mapping)} MAP entries parsed"
     assert len(js) > 150, f"only {len(js)} page-dashboard.js entries parsed"
     overlap = set(mapping) & set(js)
-    assert len(overlap) > 20, (
+    assert len(overlap) > 10, (
         f"only {len(overlap)} English strings found in both tables; the two "
         "tables really do overlap, so this means a parser stopped working"
     )

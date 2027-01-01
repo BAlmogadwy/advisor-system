@@ -61,7 +61,7 @@ SCREENS = {
     "instructor management": ("/instructor-management/", "main .filter-bar"),
     "planner": ("/planner/", "#plbLoad"),
     "timetable workspace": ("/timetable-workspace/", "#twGenBar"),
-    "dashboard: student": ("/#student", "#student > .filter-bar"),
+    "dashboard: student": ("/#student", "#student .sd-ask"),
     "dashboard: batch": ("/#batch", "#batch > .filter-bar"),
     "dashboard: prerequisites": ("/#prereq", "#prereq > .filter-bar"),
     "dashboard: program plan": ("/#plan", "#plan > .filter-bar"),
