@@ -6,8 +6,8 @@
 {% block page_header_right %}
   {% if can_request_demand %}<a class="btn btn-ghost ph-sign" id="spAsked" href="{% url 'timetable_request_demand' %}">{% icon "message" 16 %}<span>{% if LANGUAGE_CODE == 'ar' %}ما يطلبه الطلاب{% else %}What students ask for{% endif %}</span></a>{% endif %}
   {# Both files are made from the plan on screen, so they wait for one. #}
-  <button type="button" class="btn ph-sign" id="spExportRosters" disabled title="{% if LANGUAGE_CODE == 'ar' %}ملف منفصل: أرقام الطلاب المتوقع تسجيلهم في كل مقرر{% else %}A separate file: the student IDs expected to register each course{% endif %}">{% icon "users" 16 %}<span>{% if LANGUAGE_CODE == 'ar' %}تصدير القوائم{% else %}Export rosters{% endif %}</span></button>
-  <button type="button" class="btn ph-sign" id="spExport" disabled>{% icon "download" 16 %}<span>{% if LANGUAGE_CODE == 'ar' %}تصدير{% else %}Export{% endif %}</span></button>
+  <button type="button" class="btn btn-export ph-sign" id="spExportRosters" disabled title="{% if LANGUAGE_CODE == 'ar' %}ملف منفصل: أرقام الطلاب المتوقع تسجيلهم في كل مقرر{% else %}A separate file: the student IDs expected to register each course{% endif %}">{% icon "users" 16 %}<span>{% if LANGUAGE_CODE == 'ar' %}تصدير القوائم{% else %}Export rosters{% endif %}</span></button>
+  <button type="button" class="btn btn-export ph-sign" id="spExport" disabled>{% icon "download" 16 %}<span>{% if LANGUAGE_CODE == 'ar' %}تصدير{% else %}Export{% endif %}</span></button>
 {% endblock %}
 {% block content_fill %} data-fill="viewport"{% endblock %}
 

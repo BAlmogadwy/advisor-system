@@ -255,6 +255,7 @@ body:has(.sp-foot:not([data-idle])) .back-to-top { display: none; }
   .sp-scope { display: block; padding: 0; border: 0; }
   .sp-fields { display: block; padding-block: 14px 8px; }
   .sp-field { max-inline-size: none; margin-block-end: 14px; }
+  .sp-field-name > .ux-info { margin-block: -14px; margin-inline-start: -8px; }
   .sp-term { grid-template-columns: minmax(0, 1fr) 96px; }
   .sp-sizes { display: block; margin: 0 calc(-1 * var(--page-pad)); padding: 8px var(--page-pad) 0; border-block-start: 8px solid var(--surface); }
   .sp-size { min-block-size: 52px; }
