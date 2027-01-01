@@ -27,9 +27,16 @@ from core.authz import role_required, throttle
 from core.services.academic_settings import load_defaults
 from core.services.access.catalogue import SECTIONS_EDIT, SECTIONS_VIEW
 from core.services.access.gate import passed, refuse
-from core.services.access.guards import check_programmes
+from core.services.access.guards import check_pairs
 from core.services.access.refusals import is_arabic, why_not
-from core.services.access.resolver import ANY_PROGRAMME, access_of, enabled, pairs_of
+from core.services.access.resolver import (
+    ANY_PROGRAMME,
+    SIDES,
+    Access,
+    access_of,
+    enabled,
+    pairs_of,
+)
 from core.services.access.targets import Place, codes_of
 from core.services.audit import audit_actor
 from core.services.programme_meeting_pattern_editor import (
@@ -105,20 +112,36 @@ def _codes_named(programs: object) -> list[str]:
     return [str(p) for p in programs] if isinstance(programs, list) else []
 
 
-def _refuse_save(request: HttpRequest, body: object) -> HttpResponse | None:
-    """Seat limits and weekly meetings hold for men and women, so each programme takes a
-    role for both; "every programme that teaches it" is the college's."""
+def _refuse_save(request: HttpRequest, body: object, *, by_side: bool) -> HttpResponse | None:
+    """Each programme takes a role for the side a change names (``by_side``, a seat limit), or
+    for both where it holds for men and women alike, as weekly meetings do; "every programme
+    that teaches it" is the college's."""
     if not enabled():
         return None
     asked = body if isinstance(body, dict) else {}
-    codes = _codes_named(asked.get("programs"))
+    programmes = _codes_named(asked.get("programs")) or [ANY_PROGRAMME]
     changes = asked.get("changes")
-    for_all = isinstance(changes, list) and any(
-        isinstance(change, dict) and change.get("all_programmes") for change in changes
-    )
-    if for_all or not codes:
-        codes = [ANY_PROGRAMME]
-    return check_programmes(request, SECTIONS_EDIT, codes, thing="section_plan")
+    rows = [row for row in changes if isinstance(row, dict)] if isinstance(changes, list) else []
+    places = set()
+    for row in rows or [{}]:
+        side = row.get("side") if by_side else ""
+        for code in [ANY_PROGRAMME] if row.get("all_programmes") else programmes:
+            places.add((code, side if side in PLANNING_SECTIONS else ""))
+    for code, side in sorted(places):
+        pairs = pairs_of([code], side)
+        if denied := check_pairs(request, SECTIONS_EDIT, pairs, thing="section_plan"):
+            return denied
+    return None
+
+
+def _wrong_section(section: str) -> JsonResponse | None:
+    """Refuse a request that does not name its section; None when it is M or F."""
+    if section in PLANNING_SECTIONS:
+        return None
+    code, error = "section_invalid", "section must be M (male) or F (female)."
+    if not section:
+        code, error = "section_required", "Choose the section to plan: M (male) or F (female)."
+    return JsonResponse({"ok": False, "code": code, "error": error}, status=400)
 
 
 def _parse_payload(request: HttpRequest) -> tuple[dict | None, JsonResponse | None]:
@@ -156,24 +179,8 @@ def _parse_payload(request: HttpRequest) -> tuple[dict | None, JsonResponse | No
     # One section per plan: the department never plans M and F together.
     raw_section = body.get("section")
     section = "" if raw_section is None else str(raw_section).strip().upper()
-    if not section:
-        return None, JsonResponse(
-            {
-                "ok": False,
-                "code": "section_required",
-                "error": "Choose the section to plan: M (male) or F (female).",
-            },
-            status=400,
-        )
-    if section not in PLANNING_SECTIONS:
-        return None, JsonResponse(
-            {
-                "ok": False,
-                "code": "section_invalid",
-                "error": "section must be M (male) or F (female).",
-            },
-            status=400,
-        )
+    if wrong := _wrong_section(section):
+        return None, wrong
 
     # Support comma-separated programs  e.g. "AI,DS" → ["AI", "DS"]
     program_raw = str(body.get("program", "")).strip()
@@ -235,6 +242,21 @@ def _parse_payload(request: HttpRequest) -> tuple[dict | None, JsonResponse | No
 # ── Page view ──────────────────────────────────────────────────
 
 
+def _own_programmes(access: Access) -> dict[str, list[str]]:
+    """What the page works on until other programmes are typed: a person's own ones of each
+    side, and of both while no side is chosen (""). An empty list is every programme.
+
+    One person can plan the men of one department and the women of another. A side on which
+    they plan nobody keeps the ones of the other: the refusal is then about their own.
+    """
+    area = access.area(SECTIONS_VIEW)
+    found = {"": sorted(access.programmes(SECTIONS_VIEW) or ())}
+    for side in SIDES:
+        its = sorted(code for code, one in area if one == side)
+        found[side] = [] if ANY_PROGRAMME in its else its or found[""]
+    return found
+
+
 @login_required(login_url="login")
 @require_GET
 def section_plan_page(request: HttpRequest) -> HttpResponse:
@@ -243,12 +265,10 @@ def section_plan_page(request: HttpRequest) -> HttpResponse:
     if deny:
         return deny
     defaults = load_defaults()
-    own = access_of(request.user).programmes(SECTIONS_VIEW) if enabled() else None
     ctx = {
         **get_sidebar_context(request),
-        # The programmes the person plans for; None is every one.
         "plan_access": {
-            "programmes": sorted(own or ()),
+            "programmes": _own_programmes(access_of(request.user)) if enabled() else {},
             "can_edit": not enabled() or access_of(request.user).has(SECTIONS_EDIT),
             "every_programme": not enabled() or access_of(request.user).is_superuser,
         },
@@ -340,11 +360,11 @@ def _plan(params: dict, *, with_rosters: bool = False) -> dict:
 @role_required(ROLE_GENERAL_ADVISOR)
 @require_GET
 def section_plan_courses_view(request: HttpRequest) -> HttpResponse:
-    """Return all courses with their computed default capacities.
+    """Return all courses with their computed default capacities and the limits of one side.
 
-    Query params (optional): max_local_4cr, max_local_other, max_external
-    — so the list reflects the current global settings; year, semester and section
-    — so an elective slot lists the courses it is in that plan.
+    ``section`` names the side, M or F. Optional: max_local_4cr, max_local_other, max_external
+    — so the list reflects the current global settings; year and semester
+    — so the courses an elective slot stands for in that plan are in the list.
     """
     try:
         max_local_4cr = int(request.GET.get("max_local_4cr", DEFAULT_MAX_LOCAL_4CR))
@@ -360,33 +380,31 @@ def section_plan_courses_view(request: HttpRequest) -> HttpResponse:
         program: str | list[str] | None = [p.strip() for p in program_raw.split(",") if p.strip()]
     else:
         program = program_raw or None
+    section = request.GET.get("section", "").strip().upper()
+    if wrong := _wrong_section(section):
+        return wrong
     if enabled():
-        own = access_of(request.user).programmes(SECTIONS_VIEW)
-        if own is not None and program is None:
-            program = sorted(own)
-        outside = codes_of(program) - own if own is not None else None
-        if outside:
-            place = Place(pairs_of(outside), thing="section_plan")
-            text = why_not(access_of(request.user), SECTIONS_VIEW, place, arabic=is_arabic(request))
+        access = access_of(request.user)
+        held = {code for code, side in access.area(SECTIONS_VIEW) if side == section}
+        if program is None and ANY_PROGRAMME not in held:
+            program = sorted(held)
+        place = Place(pairs_of(codes_of(program) or {ANY_PROGRAMME}, section), thing="section_plan")
+        if not access.covers_each(SECTIONS_VIEW, place.pairs):
+            text = why_not(access, SECTIONS_VIEW, place, arabic=is_arabic(request))
             return refuse(request, text, code="OUTSIDE_AREA", place=place)
     try:
         year: int | None = int(request.GET.get("year", ""))
         semester: int | None = int(request.GET.get("semester", ""))
     except (ValueError, TypeError):
         year = semester = None
-    section = request.GET.get("section", "").strip().upper()
-    if section and section not in SECTION_LABELS:
-        return JsonResponse(
-            {"ok": False, "code": "section_invalid", "error": "section must be M or F"}, status=400
-        )
     courses = get_all_courses_with_defaults(
         max_local_4cr,
         max_local_other,
         max_external,
         program=program,
+        side=section,
         year=year,
         semester=semester,
-        section=section,
     )
     return JsonResponse({"ok": True, "courses": courses})
 
@@ -409,7 +427,7 @@ def section_plan_save_limits_view(request: HttpRequest) -> HttpResponse:
         return JsonResponse(
             {"ok": False, "code": "invalid_json", "error": "Invalid JSON"}, status=400
         )
-    denied = _refuse_save(request, body)
+    denied = _refuse_save(request, body, by_side=True)
     if denied is not None:
         return denied
     actor, actor_role = audit_actor(request)
@@ -467,7 +485,7 @@ def section_plan_save_meeting_patterns_view(request: HttpRequest) -> HttpRespons
         return JsonResponse(
             {"ok": False, "code": "invalid_json", "error": "Invalid JSON"}, status=400
         )
-    denied = _refuse_save(request, body)
+    denied = _refuse_save(request, body, by_side=False)
     if denied is not None:
         return denied
     actor, actor_role = audit_actor(request)

@@ -16,7 +16,7 @@ from core.models import Student
 from core.services.access import refusals
 from core.services.access.catalogue import TIMETABLE_STUDENTS
 from core.services.access.gate import refuse, state_of
-from core.services.access.resolver import Access, Pair, access_of, pairs_of
+from core.services.access.resolver import Access, Pair, access_of
 from core.services.access.targets import Place
 from core.services.access.write_guard import AccessRevoked, Check
 
@@ -71,18 +71,6 @@ def check_pairs(
 ) -> HttpResponse | None:
     fixed = Place(frozenset(pairs), thing=thing)
     return check_place(request, ability, lambda: fixed)
-
-
-def check_programmes(
-    request: HttpRequest, ability: str, codes: Iterable[object], *, thing: str = "programme"
-) -> HttpResponse | None:
-    """Refuse unless each programme is covered, for men and women: each holds its own
-    values, so different roles may cover different ones."""
-    for code in codes:
-        denied = check_pairs(request, ability, pairs_of([code]), thing=thing)
-        if denied is not None:
-            return denied
-    return None
 
 
 def student_row(student_id: int) -> Mapping[str, Any] | None:

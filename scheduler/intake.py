@@ -27,7 +27,7 @@ from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping
 from dataclasses import replace
 from datetime import UTC, datetime
-from typing import Unpack
+from typing import Any, Unpack
 
 from core.models import (
     CourseInstructor,
@@ -38,6 +38,7 @@ from core.models import (
 from core.models import Instructor as InstructorRow
 from core.models import Room as RoomRow
 from core.services.elective_resolver import elective_courses_by_placeholder
+from core.services.student_helpers import normalize_code
 from core.services.timetable_course_policy import get_course_meeting_policy
 from core.services.timetable_meeting_shape import (
     ProgrammeRow,
@@ -390,7 +391,11 @@ def build_snapshot(
     # WITHDRAWN SEMESTER) still counts there but not here. "Visitor" is kept,
     # because whether a visiting student needs a seat is a policy question, not a
     # technical one, and the count is reported rather than silently applied.
-    from core.services.reporting import counts_as_demand, resolve_elective_recommendations
+    from core.services.reporting import (
+        ElectiveTrace,
+        counts_as_demand,
+        resolve_elective_recommendations,
+    )
 
     student_rows = list(
         Student.objects.filter(program__in=program_set, section__iexact=gender).values_list(
@@ -432,11 +437,13 @@ def build_snapshot(
     # a placeholder schedules a course nobody can enrol in, so each becomes the one
     # real elective this student takes for it — using the project's own resolver,
     # not a second opinion about it.
+    trace = ElectiveTrace()
     recommended = resolve_elective_recommendations(
         recommend(program_by_student),
         year=int(academic_year),
         semester=int(term),
         program=sorted(program_set),
+        trace=trace,
         recommend_again=recommend,
     )
 
@@ -480,7 +487,6 @@ def build_snapshot(
             "course_name",
             "credit_hours",
             "is_online",
-            "max_capacity",
             "programme_term",
             "meeting_pattern",
         )
@@ -495,9 +501,9 @@ def build_snapshot(
     # The identity comes from each row's weekly-meetings vote, so the rows
     # grouped under an offering are exactly the rows that vote on it.
     votes = programme_votes(plan_rows)
-    grouped: dict[str, list[dict]] = defaultdict(list)
-    for row, vote in zip(plan_rows, votes, strict=True):
-        grouped[vote.identity].append(row)
+    grouped: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
+    for plan_row, vote in zip(plan_rows, votes, strict=True):
+        grouped[vote.identity].append(plan_row)
 
     # Resolution priority per course, from the project's own classifier. This is
     # institutional policy — which courses the registrar must resolve and which
@@ -512,6 +518,41 @@ def build_snapshot(
 
     plan_counts = program_count_by_code()
 
+    # The limits the programmes saved for this side, read by the project's own functions too.
+    from core.services.section_limits import saved_limits
+    from core.services.section_planning import (
+        compute_section_plan,
+        fold_slot_limits,
+        slot_declared_limits,
+    )
+
+    picks = [(prog, slot, course, n) for (prog, slot, course), n in trace.picks.items()]
+    slot_limits = slot_declared_limits(picks, {}, sides=(gender,))
+    takers: dict[str, set[str]] = defaultdict(set)
+    for prog, _slot, course, _n in picks:
+        takers[normalize_code(course)].add(prog)
+    plan_codes = {normalize_code(row["course_code"]) for row in plan_rows}
+    limit_of = saved_limits(program_set, plan_codes | takers.keys(), sides=(gender,))
+    #: How many courses each code is in these plans.
+    courses_named = Counter(
+        str(rows[0]["course_code"]).strip().upper() for rows in grouped.values()
+    )
+
+    def declared_limit(code: str, programmes: Iterable[str], *, elective: bool) -> int | None:
+        """The limit a course is sized by here, as Generate sizes it: the lowest that its
+        programmes declare.
+
+        ``elective``: students can take it for a slot of theirs, which is the same course.
+        Their programme's own limit for it counts too, or without one the slot's.
+        """
+        key = normalize_code(code)
+        asked = {*programmes, *(takers.get(key, ()) if elective else ())}
+        found = [limit_of[prog, key] for prog in asked if (prog, key) in limit_of]
+        limits = {key: min(found)} if found else {}
+        if elective:
+            fold_slot_limits(limits, {key: {"course_code": key}}, slot_limits, {})
+        return limits.get(key)
+
     offerings: list[Offering] = []
     #: code -> every offering that prints that code, in a stable order. A list
     #: rather than a single offering because a code is not an identity: see
@@ -523,8 +564,8 @@ def build_snapshot(
         progs = frozenset(str(r["program"]).upper() for r in rows)
         credits = max(int(r["credit_hours"] or 0) for r in rows)
         name = str(rows[0].get("course_name") or code)
-        declared = [int(r["max_capacity"]) for r in rows if r["max_capacity"]]
-        capacity = min(declared) if declared else policy.default_capacity
+        # A code of two courses says of neither that it is the elective (`offering_for`).
+        declared = declared_limit(code, progs, elective=courses_named[code] == 1)
 
         # Course-category policy: GS/GSE are online (no room, no campus gap);
         # graduation projects and cooperative training are not timetabled at all.
@@ -577,8 +618,8 @@ def build_snapshot(
             programs=progs,
             terms=frozenset(int(r["programme_term"] or 0) for r in rows),
             requirements=requirements,
-            capacity=capacity,
-            capacity_is_declared=bool(declared),
+            capacity=declared or policy.default_capacity,
+            capacity_is_declared=declared is not None,
             is_scheduled=not unscheduled,
             tier=classify_course_tier(code, plan_counts.get(code.upper(), 0)),
             meeting_policy=meeting_policy,
@@ -677,6 +718,7 @@ def build_snapshot(
         terms = frozenset().union(*(h.terms for h in hosts))
         credits = int(elective.credit_hours or 0) or max(h.credit_hours for h in hosts)
         name = str(elective.course_name or code)
+        declared = declared_limit(code, progs, elective=True)
         # The credit default, always: a programme votes on its own plan rows,
         # and a catalogue elective is not one (electives are set per scenario
         # for now; classic Generate copies "" for them too).
@@ -688,8 +730,8 @@ def build_snapshot(
             programs=progs,
             terms=terms,
             requirements=compile_requirements(credits, is_online=is_online_course(code)),
-            capacity=policy.default_capacity,
-            capacity_is_declared=False,
+            capacity=declared or policy.default_capacity,
+            capacity_is_declared=declared is not None,
             is_scheduled=True,
             tier=classify_course_tier(code, plan_counts.get(code, 0)),
         )
@@ -774,7 +816,6 @@ def build_snapshot(
     # service this subsystem CONSUMES rather than rewrites. Two answers to "how
     # many sections should this course run" would be a worse defect than any
     # scheduling bug.
-    from core.services.section_planning import compute_section_plan
 
     # ── courses too small to be worth a place on the board (D18, owner) ────
     #
@@ -901,22 +942,22 @@ def build_snapshot(
 
     # ── rooms, filtered once to this gender and these programmes (D1) ──
     rooms: list[Room] = []
-    for row in RoomRow.objects.filter(section__iexact=gender).order_by("id"):
+    for room in RoomRow.objects.filter(section__iexact=gender).order_by("id"):
         room_programs = frozenset(
-            p.strip().upper() for p in str(row.department or "").split(",") if p.strip()
+            p.strip().upper() for p in str(room.department or "").split(",") if p.strip()
         )
         if not (room_programs & program_set):
             continue
         kind = (
             MeetingKind.LAB
-            if str(row.room_type or "").strip().lower() == "lab"
+            if str(room.room_type or "").strip().lower() == "lab"
             else MeetingKind.LECTURE
         )
         rooms.append(
             Room(
-                id=str(row.room_code).strip().upper(),
-                code=str(row.room_code).strip(),
-                capacity=int(row.capacity or 0),
+                id=str(room.room_code).strip().upper(),
+                code=str(room.room_code).strip(),
+                capacity=int(room.capacity or 0),
                 kind=kind,
                 programs=room_programs,
             )

@@ -316,7 +316,7 @@ def assess(snapshot: Snapshot) -> ReadinessReport:
             Finding(
                 Severity.INFO,
                 "ASSUMED_CAPACITY",
-                f"{len(assumed)} offerings have no declared max_capacity; the policy "
+                f"{len(assumed)} offerings have no saved limit for this side; the policy "
                 f"default of {snapshot.policy.default_capacity} was assumed.",
                 {
                     "default": snapshot.policy.default_capacity,

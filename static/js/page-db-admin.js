@@ -874,19 +874,22 @@ q('extDeleteSel').onclick = () => {
 };
 
 /* ── Section: Programme Capacities ──
- * The seat limits (max_capacity) of ONE programme, saved through Section
- * Planning's write path (section_limits), never written on input or blur.
+ * The seat limits of ONE programme, saved through Section Planning's write
+ * path (section_limits), never written on input or blur. Each course has two,
+ * for the men (M) and for the women (F), each in a field of its own.
  * An edit is a draft, marked "Modified"; an emptied saved limit is a removal.
- * Save sends only the edited rows, for the programme the rows were LOADED for:
- * typing another programme in the box blocks Save until that programme is
- * loaded. The server previews the exact rows (course · name · old → new), the
- * user confirms them, and the commit carries the preview's token.
+ * Save sends only the edited limits, for the programme the rows were LOADED
+ * for: typing another programme in the box blocks Save until that programme is
+ * loaded. The server previews the exact limits (course · name · section ·
+ * old → new), the user confirms them, and the commit carries the preview's
+ * token.
  * While a save runs (review, commit, reload) the fields are read-only, so
  * nothing typed can be lost to the reload; a reload keeps only the real drafts,
  * so a limit someone else saved meanwhile is never turned into an edit that
  * would undo it. */
 const CAP_MIN = 1, CAP_MAX = 500;
 const CAP_LIMITS_URL = '/ops/db/programme-capacities/limits/';
+const CAP_SIDES = ['M', 'F'];
 let capRows = [];
 let capProgram = '';   // the programme whose rows are on screen
 let capBusy = false;   // a review, commit or reload in flight: one at a time
@@ -922,11 +925,11 @@ if (!IS_AR) {
 }
 
 const TC = {
-  modified:     IS_AR ? 'معدَّل' : 'Modified',
-  removing:     IS_AR ? 'معدَّل: يُزال الحد' : 'Modified: limit removed',
+  side:         { M: IS_AR ? 'طلاب (M)' : 'Male (M)', F: IS_AR ? 'طالبات (F)' : 'Female (F)' },
+  modified:     saved => IS_AR ? `معدَّل، المحفوظ: ${saved}` : `Modified, saved: ${saved}`,
+  removing:     saved => IS_AR ? `يُزال الحد، المحفوظ: ${saved}` : `Limit removed, saved: ${saved}`,
   invalid:      IS_AR ? `رقم صحيح من ${CAP_MIN} إلى ${CAP_MAX}` : `Whole number ${CAP_MIN}–${CAP_MAX}`,
-  outOfRange:   IS_AR ? `القيمة المحفوظة خارج المدى من ${CAP_MIN} إلى ${CAP_MAX}` : `Saved value outside ${CAP_MIN}–${CAP_MAX}`,
-  limitAria:    (code, name) => (IS_AR ? `الحد الجديد لـ ${code} ${name}` : `New seat limit for ${code} ${name}`).trim(),
+  limitAria:    (code, name, side) => `${IS_AR ? 'حد الشعبة لـ' : 'Seat limit for'} ${[code, name].filter(Boolean).join(' ')}${IS_AR ? '،' : ','} ${TC.side[side]}`,
   saveBtn:      n => IS_AR ? (n ? `حفظ التغييرات (${n})` : 'حفظ التغييرات') : (n ? `Save changes (${n})` : 'Save changes'),
   drafts:       n => capCount(n, CAP_NOUNS.unsaved),
   toFix:        n => capCount(n, CAP_NOUNS.toFix),
@@ -938,14 +941,14 @@ const TC = {
   needProgram:  IS_AR ? 'رمز البرنامج مطلوب.' : 'Program code is required.',
   nothing:      IS_AR ? 'لا شيء يتغيّر: الحدود المحفوظة مطابقة.' : 'Nothing to change: the saved limits already match.',
   saveTitle:    (n, p) => IS_AR ? `حفظ ${n} من حدود الشعب لبرنامج ${p}؟` : `Save ${capCount(n, CAP_NOUNS.limit)} for ${p}?`,
-  saveIntro:    p => IS_AR ? `تتغيّر هذه الصفوف فقط، لبرنامج ${p} وحده، ويُسجَّل كل تغيير في سجل التدقيق.` : `Only these rows change, for ${p} only. Each change is recorded in the audit log.`,
+  saveIntro:    p => IS_AR ? `تتغيّر هذه الحدود فقط، لبرنامج ${p} وحده، ويُسجَّل كل تغيير في سجل التدقيق.` : `Only these limits change, for ${p} only. Each change is recorded in the audit log.`,
   unchanged:    n => capCount(n, CAP_NOUNS.unchanged),
   thCourse:     IS_AR ? 'المقرر' : 'Course',
-  thName:       IS_AR ? 'الاسم' : 'Name',
+  thSide:       IS_AR ? 'الشطر' : 'Section',
   thOld:        IS_AR ? 'المحفوظ الآن' : 'Saved now',
   thNew:        IS_AR ? 'الجديد' : 'New',
-  none:         IS_AR ? '— (القاعدة)' : '— (rule)',
-  remove:       IS_AR ? 'إزالة (تُطبَّق القاعدة)' : 'remove (the rule applies)',
+  none:         IS_AR ? '— (الافتراضي)' : '— (default)',
+  removed:      IS_AR ? 'يُزال (الافتراضي)' : 'removed (default)',
   confirmSave:  n => IS_AR ? `حفظ ${capCount(n, CAP_NOUNS.change)}` : `Save ${capCount(n, CAP_NOUNS.change)}`,
   keepEditing:  IS_AR ? 'متابعة التعديل' : 'Keep editing',
   checking:     IS_AR ? 'جارٍ التحقق…' : 'Checking…',
@@ -1011,33 +1014,32 @@ function capSay(text, kind = '') {
   out.classList.toggle('has-success', kind === 'ok');
 }
 
-function capRowEls() { return [...q('capBody').querySelectorAll('tr[data-code]')]; }
+/* A field is one limit: of one course, for the men or for the women. */
+function capFields() { return [...q('capBody').querySelectorAll('.cap-input')]; }
+const capKey = ({ code, side }) => `${side} ${code}`;
 
-/* What one row asks for, read from its field. A field still holding its saved
- * text is untouched: never a draft and never an error, even when the saved
- * value is one this page would refuse (another writer's 0 or 9999). */
-function capDraftOf(tr) {
-  const raw = capLatinDigits(tr.querySelector('.cap-input').value.trim());
-  const saved = tr.dataset.saved === '' ? null : Number(tr.dataset.saved);
-  const base = { code: tr.dataset.code, value: null, draft: false, invalid: false, outOfRange: false };
-  if (raw === tr.dataset.saved) {
-    return { ...base, value: saved, outOfRange: saved !== null && (saved < CAP_MIN || saved > CAP_MAX) };
-  }
+/* What one field asks for. Still holding its saved text it is untouched, never
+ * a draft. */
+function capDraftOf(field) {
+  const { code, side } = field.dataset;
+  const raw = capLatinDigits(field.value.trim());
+  const saved = field.dataset.saved === '' ? null : Number(field.dataset.saved);
+  const base = { code, side, saved, value: null, draft: false, invalid: false };
   if (!raw) return { ...base, draft: saved !== null };   // an emptied saved limit: remove it
   const value = /^\d+$/.test(raw) ? Number(raw) : NaN;
   if (!Number.isInteger(value) || value < CAP_MIN || value > CAP_MAX) return { ...base, invalid: true };
   return { ...base, value, draft: value !== saved };
 }
-function capDrafts() { return capRowEls().map(capDraftOf).filter(d => d.draft && !d.invalid); }
-function capInvalid() { return capRowEls().map(capDraftOf).filter(d => d.invalid); }
+function capDrafts() { return capFields().map(capDraftOf).filter(d => d.draft); }
+function capInvalid() { return capFields().map(capDraftOf).filter(d => d.invalid); }
 
 /* The fields a reload puts back as typed: the real drafts and the values still
- * to fix. An untouched row is not among them: it takes the newly saved value. */
+ * to fix. An untouched one is not among them: it takes the newly saved value. */
 function capKeptDrafts() {
   const keep = new Map();
-  capRowEls().forEach(tr => {
-    const d = capDraftOf(tr);
-    if (d.draft || d.invalid) keep.set(d.code, tr.querySelector('.cap-input').value);
+  capFields().forEach(field => {
+    const d = capDraftOf(field);
+    if (d.draft || d.invalid) keep.set(capKey(d), field.value);
   });
   return keep;
 }
@@ -1051,14 +1053,14 @@ function capBlockReason() {
   return '';
 }
 
-function capRefreshRow(tr) {
-  const d = capDraftOf(tr);
-  tr.classList.toggle('cap-draft', d.draft && !d.invalid);
-  tr.classList.toggle('cap-invalid', d.invalid);
-  tr.querySelector('.cap-input').setAttribute('aria-invalid', d.invalid ? 'true' : 'false');
-  tr.querySelector('.cap-state').textContent = d.invalid ? TC.invalid
-    : d.draft ? (d.value === null ? TC.removing : TC.modified)
-    : d.outOfRange ? TC.outOfRange : '';
+function capRefresh(field) {
+  const d = capDraftOf(field);
+  const cell = field.closest('td');
+  cell.classList.toggle('cap-draft', d.draft);
+  cell.classList.toggle('cap-invalid', d.invalid);
+  field.setAttribute('aria-invalid', d.invalid ? 'true' : 'false');
+  const draft = d.value === null ? TC.removing : TC.modified;
+  cell.querySelector('.cap-state').textContent = d.invalid ? TC.invalid : d.draft ? draft(d.saved ?? '—') : '';
 }
 
 /* Save is on only with edits it can send; when it is off, the status line
@@ -1073,37 +1075,32 @@ function capUpdate() {
   if (invalid.length) parts.push(TC.toFix(invalid.length));
   if (reason && reason !== TC.fixInvalid) parts.push(reason);
   q('capStatus').textContent = capRows.length ? (parts.join(' · ') || TC.noDrafts) : '';
-  capRowEls().forEach(tr => { tr.querySelector('.cap-input').readOnly = capBusy; });
+  capFields().forEach(field => { field.readOnly = capBusy; });
   const btn = q('capSave');
   btn.classList.toggle('d-none', capRows.length === 0);
   btn.setAttribute('aria-disabled', capBusy || reason || !drafts.length ? 'true' : 'false');
   if (!capBusy) btn.textContent = TC.saveBtn(drafts.length);
 }
 
-/* `keep`: course code -> the raw text of a field, put back after a reload. */
+function capRowHtml(row, i) {
+  const name = String(row.course_name || '').trim();
+  return safeHtml`<tr data-code="${row.course_code}">
+    <td><strong><bdi>${row.course_code}</bdi></strong></td>
+    <td><bdi>${name || '—'}</bdi></td>
+    <td>${row.credit_hours ?? '--'}</td>${CAP_SIDES.map(side => safeHtml`
+    <td><input class="form-control form-control-sm cap-input" type="text" inputmode="numeric" autocomplete="off"
+      value="${row.limits[side]}" placeholder="--" data-code="${row.course_code}" data-side="${side}" data-saved="${row.limits[side]}"
+      aria-describedby="capState${side}${i}" aria-label="${TC.limitAria(row.course_code, name, side)}"><span class="cap-state" id="capState${side}${i}"></span></td>`)}
+  </tr>`;
+}
+
+/* `keep`: a field's course and side -> its raw text, put back after a reload. */
 function capRender(keep = new Map()) {
-  const body = q('capBody');
-  body.innerHTML = '';
-  capRows.forEach((row, i) => {
-    const tr = document.createElement('tr');
-    const saved = row.max_capacity != null ? String(row.max_capacity) : '';
-    const name = String(row.course_name || '').trim();
-    tr.dataset.code = row.course_code;
-    tr.dataset.saved = saved;
-    tr.innerHTML =
-      `<td><strong><bdi>${esc(row.course_code)}</bdi></strong></td>` +
-      `<td><bdi>${esc(name || '—')}</bdi></td>` +
-      `<td>${row.credit_hours != null ? esc(String(row.credit_hours)) : '--'}</td>` +
-      `<td>${esc(saved || '--')}</td>` +
-      `<td><input class="form-control form-control-sm cap-input" type="text" inputmode="numeric" autocomplete="off"` +
-      ` value="${esc(saved)}" placeholder="--" aria-describedby="capState${i}"` +
-      ` aria-label="${esc(TC.limitAria(row.course_code, name))}">` +
-      `<span class="cap-state" id="capState${i}"></span></td>`;
-    const inp = tr.querySelector('.cap-input');
-    if (keep.has(row.course_code)) inp.value = keep.get(row.course_code);
-    inp.addEventListener('input', () => { capRefreshRow(tr); capUpdate(); });
-    body.appendChild(tr);
-    capRefreshRow(tr);
+  q('capBody').innerHTML = safeHtml`${capRows.map(capRowHtml)}`;
+  capFields().forEach(field => {
+    field.value = keep.get(capKey(field.dataset)) ?? field.value;
+    field.addEventListener('input', () => { capRefresh(field); capUpdate(); });
+    capRefresh(field);
   });
   q('capTableWrap').classList.toggle('d-none', capRows.length === 0);
   q('capCount').textContent = capRows.length ? TC.count(capRows.length, capProgram) : '';
@@ -1163,15 +1160,15 @@ async function postCapLimits(body) {
 }
 
 function capReviewHtml(changes) {
-  const val = (v, isNew) => v == null ? (isNew ? TC.remove : TC.none) : String(v);
+  const val = (v, isNew) => v == null ? (isNew ? TC.removed : TC.none) : String(v);
   const rows = changes.map(c => `<tr>
-      <td><bdi class="cr-id">${esc(c.course_code)}</bdi></td>
-      <td><bdi>${esc(c.course_name || '—')}</bdi></td>
+      <td><bdi class="cr-id">${esc(c.course_code)}</bdi>${c.course_name ? `<div class="sp-cell-sub"><bdi>${esc(c.course_name)}</bdi></div>` : ''}</td>
+      <td>${esc(TC.side[c.side])}</td>
       <td class="text-center">${esc(val(c.old, false))}</td>
       <td class="text-center"><strong>${esc(val(c.new, true))}</strong></td>
     </tr>`).join('');
   return `<table class="sp-adv-table sp-limit-review">
-      <thead><tr><th>${esc(TC.thCourse)}</th><th>${esc(TC.thName)}</th><th>${esc(TC.thOld)}</th><th>${esc(TC.thNew)}</th></tr></thead>
+      <thead><tr><th>${esc(TC.thCourse)}</th><th>${esc(TC.thSide)}</th><th>${esc(TC.thOld)}</th><th>${esc(TC.thNew)}</th></tr></thead>
       <tbody>${rows}</tbody></table>`;
 }
 
@@ -1222,7 +1219,7 @@ async function capReload(program, { text, kind, committed = [] }) {
     const keep = capKeptDrafts();
     committed.forEach(c => {
       const row = capRows.find(r => r.course_code === c.course_code);
-      if (row) row.max_capacity = c.new;
+      if (row) row.limits[c.side] = c.new;
     });
     capRender(keep);
   }
@@ -1230,7 +1227,7 @@ async function capReload(program, { text, kind, committed = [] }) {
   else capSay(`${text} ${TC.refreshFailed}`, kind === 'ok' ? '' : kind);
 }
 
-/* Save: only the edited rows, for the programme the rows were loaded for. */
+/* Save: only the edited limits, for the programme the rows were loaded for. */
 q('capSave').onclick = async () => {
   if (capBusy) return;
   const reason = capBlockReason();
@@ -1238,7 +1235,7 @@ q('capSave').onclick = async () => {
   const drafts = capDrafts();
   if (!drafts.length) { capSay(TC.nothing); return; }
   const program = capProgram;
-  const changes = drafts.map(d => ({ course_code: d.code, max_capacity: d.value }));
+  const changes = drafts.map(d => ({ course_code: d.code, side: d.side, max_capacity: d.value }));
   const btn = q('capSave');
   /* Not `disabled`: the focused button would drop the keyboard to the page. */
   capBusy = true;

@@ -36,6 +36,7 @@ from core.models import (
     ProgrammeRequirement,
     RoleAssignment,
     ScenarioStudentMap,
+    SectionLimit,
     SectionPlacement,
     Student,
     StudentTermSection,
@@ -159,14 +160,14 @@ def _preview_then_save(client, address: str, body: dict[str, Any]):
 
 
 def _set_a_seat_limit(client, **change):
-    changes = [{"course_code": "IS201", "max_capacity": 11, **change}]
+    changes = [{"course_code": "IS201", "side": "M", "max_capacity": 11, **change}]
     return _preview_then_save(
         client, "section_plan_save_limits", {"programs": ["IS"], "changes": changes}
     )
 
 
-def _set_weekly_meetings(client):
-    changes = [{"course_key": "IS201::DATA", "meeting_pattern": "2x100"}]
+def _set_weekly_meetings(client, **change):
+    changes = [{"course_key": "IS201::DATA", "meeting_pattern": "2x100", **change}]
     return _preview_then_save(
         client, "section_plan_save_meeting_patterns", {"programs": ["IS"], "changes": changes}
     )
@@ -322,7 +323,7 @@ CHANGES: dict[str, tuple[Callable[[Client], Any], Callable[[], bool]]] = {
     "delete a lesson": (_delete_a_lesson, lambda: not _exists(SectionPlacement.objects.all())),
     "seat limit": (
         _set_a_seat_limit,
-        lambda: _exists(ProgrammeRequirement.objects.filter(program="IS", max_capacity=11)),
+        lambda: _exists(SectionLimit.objects.filter(programme="IS", max_students=11)),
     ),
     "weekly meetings": (
         _set_weekly_meetings,
@@ -420,7 +421,7 @@ def test_nobody_else_saves_it(name, roles):
 
 
 #: What holds for men and women together takes a role for both sides.
-BOTH_SIDES = {"seat limit", "weekly meetings", "the catalogue of electives"}
+BOTH_SIDES = {"weekly meetings", "the catalogue of electives"}
 
 
 def _feedback():
@@ -547,6 +548,12 @@ def test_what_has_no_side_takes_a_role_for_men_and_women(name):
     assert not saved()
 
 
+def test_weekly_meetings_are_for_both_whatever_a_change_says_of_a_side():
+    """They are one value, so a change that names the men changes the women's weeks too."""
+    men = client_of(person("men.only", role("head", department("IS", "M"))))
+    refused_by_the_page(_set_weekly_meetings(men, side="M"))
+
+
 @pytest.mark.parametrize(("side", "status"), [("M", 200), ("F", 403), ("", 403), (None, 403)])
 def test_a_head_of_the_men_names_the_electives_of_the_men_alone(side, status):
     """Also where the request names no side: that would be both."""
@@ -562,6 +569,80 @@ def test_a_head_of_the_men_names_the_electives_of_the_men_alone(side, status):
     assert answer.status_code == status, answer.content[:300]
     saved = TermElective.objects.values_list("side", flat=True)
     assert list(saved) == (["M"] if status == 200 else [])
+
+
+@pytest.mark.parametrize(("side", "status"), [("M", 200), ("F", 403), ("", 403), (None, 403)])
+def test_a_head_of_the_men_sets_the_seat_limits_of_the_men_alone(side, status):
+    """Also where a change names no side, and where only one of two changes is the women's."""
+    men = client_of(person("head.is.m", role("head", department("IS", "M"))))
+    answer = _set_a_seat_limit(men, side=side)
+    assert answer.status_code == status, answer.content[:300]
+    both = [
+        {"course_code": "IS201", "side": one, "max_capacity": 12}
+        for one in dict.fromkeys(["M", side])
+    ]
+    answer = _preview_then_save(
+        men, "section_plan_save_limits", {"programs": ["IS"], "changes": both}
+    )
+    assert answer.status_code == status, answer.content[:300]
+    saved = SectionLimit.objects.values_list("side", "max_students")
+    assert list(saved) == ([("M", 12)] if status == 200 else [])
+
+
+@pytest.mark.parametrize(("side", "status"), [("M", 200), ("F", 403)])
+@pytest.mark.parametrize("programs", ["IS", "IS,IS2", ""])
+def test_a_head_of_the_men_reads_the_seat_limits_of_the_men_alone(side, status, programs):
+    """Without a programme the list is of their own; on the women's side they have none."""
+    men = client_of(person("head.is.m", role("head", department("IS", "M"))))
+    ProgrammeRequirement.objects.create(program="CS", course_code="CS201", credit_hours=3)
+    answer = men.get(reverse("section_plan_courses"), {"program": programs, "section": side})
+    assert answer.status_code == status, answer.content[:300]
+    if status == 200:
+        assert "CS201" not in {row["course_code"] for row in answer.json()["courses"]}
+    else:
+        assert answer.json()["code"] == "OUTSIDE_AREA"
+
+
+def test_without_a_programme_the_seat_limits_are_of_the_programmes_of_that_side():
+    """One person for the men of one department and the women of another. IS201 is of both."""
+    for code, course in (("IS", "IS301"), ("CS", "CS201")):
+        ProgrammeRequirement.objects.create(program=code, course_code=course, credit_hours=3)
+    client = client_of(person("two", role("head", department("IS", "M"), department("CS", "F"))))
+    for side, course in (("M", "IS301"), ("F", "CS201")):
+        answer = client.get(reverse("section_plan_courses"), {"section": side})
+        assert answer.status_code == 200, answer.content[:300]
+        assert {row["course_code"] for row in answer.json()["courses"]} == {"IS201", course}
+
+
+@pytest.mark.parametrize(
+    ("roles", "men", "women"),
+    [
+        ([role("head", department("IS", "M"), department("CS", "F"))], "IS,IS2", "CS,CS2"),
+        ([role("head", department("CS"), department("IS", "M"))], "CS,CS2,IS,IS2", "CS,CS2"),
+        ([role("vice_dean", college("M")), role("head", department("IS", "F"))], "", "IS,IS2"),
+    ],
+    ids=["men and women of two departments", "one whole and the men of one", "men of the college"],
+)
+def test_section_planning_asks_on_each_side_for_what_the_person_plans_there(roles, men, women):
+    """What the page sends while no programme is typed; an empty text is every programme."""
+    client = client_of(person("two", *roles))
+    own = client.get(reverse("section_plan_page")).context["plan_access"]["programmes"]
+    assert {side: ",".join(own[side]) for side in "MF"} == {"M": men, "F": women}
+    for side in "MF":
+        asked = {"program": ",".join(own[side]), "section": side}
+        limits = client.get(reverse("section_plan_courses"), asked)
+        plan = post(client, "section_plan_generate", {**asked, "year": YEAR, "semester": TERM})
+        assert (limits.status_code, plan.status_code) == (200, 200), (side, limits.content[:300])
+
+
+def test_on_a_side_where_they_plan_nobody_the_refusal_is_about_their_own_programmes():
+    men = client_of(person("head.is.m", role("head", department("IS", "M"))))
+    own = men.get(reverse("section_plan_page")).context["plan_access"]["programmes"]
+    assert own == {"": ["IS", "IS2"], "M": ["IS", "IS2"], "F": ["IS", "IS2"]}
+    asked = {"program": ",".join(own["F"]), "section": "F"}
+    answer = men.get(reverse("section_plan_courses"), asked)
+    assert (answer.status_code, answer.json()["code"]) == (403, "OUTSIDE_AREA")
+    assert "IS and IS2 (women)" in answer.json()["error"]
 
 
 def _old_general_advisor():
@@ -621,7 +702,7 @@ def test_a_timetable_of_two_programmes_takes_one_role_that_covers_both(in_one_ro
 def test_a_seat_limit_for_every_programme_is_the_colleges():
     head = client_of(person("head.is", role("head", department("IS"))))
     refused_by_the_page(_set_a_seat_limit(head, all_programmes=True))
-    assert not ProgrammeRequirement.objects.filter(max_capacity=11).exists()
+    assert not SectionLimit.objects.exists()
 
 
 @pytest.mark.parametrize(

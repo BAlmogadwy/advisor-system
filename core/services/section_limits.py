@@ -1,25 +1,25 @@
 """
 core/services/section_limits.py
-The one write path for per-course seat limits (``ProgrammeRequirement.max_capacity``).
-Two screens use it, each through its own thin view: Section Planning
+The seat limits: the most students a section of a course may have (``SectionLimit``).
+
+A limit is what ONE programme says for ONE side: AI plans CS211 with 30 men a
+section and with 35 women (ADR-036). Only this module touches the table, and who
+asks names the side, so a reader that forgets it fails at once and never sizes
+the women by the men's number.
+
+``saved_limits`` is the one reader. ``save_limits`` is the write path of two
+screens, each through its own thin view: Section Planning
 (``section_plan_views.section_plan_save_limits_view``) and DB Admin's
 "Programme Capacities" panel (``db_admin_views.db_save_programme_limits_view``,
-super admins only, one loaded programme, never widened). Both call
-``save_limits``.
+super admins only, one loaded programme, never widened). The third writer is the
+plan import, for a file that has limits in it (``write_imported``).
 
-Two older writers still bypass this path, with none of its protections (no
-bounds, no preview, no per-row audit of old -> new): DB Admin's programme-plan
-CSV import (``db_admin_ops.import_program_plan``, through its optional
-``max_capacity`` column, where an empty cell removes a limit) and the Django
-admin's ``ProgrammeRequirement`` page. Neither is a seat-limit screen; closing
-them is separate work.
-
-A seat limit belongs to a PROGRAMME. A save writes it only for the programmes
-on screen; from Section Planning one course may be widened, explicitly, to every
-programme that teaches it. Nothing is written without a preview: the caller
-first asks for the exact rows that would change (course, programme, old -> new),
-shows them, and then commits with the token of that preview. If anything moved
-in between, the commit is refused rather than writing something nobody saw.
+A save writes only the programmes on screen and the side each change names; from
+Section Planning one course may be widened, explicitly, to every programme that
+teaches it. Nothing is written without a preview: the caller first asks for the
+exact limits that would change (course, programme, side, old -> new), shows
+them, and then commits with the token of that preview. If anything moved in
+between, the commit is refused rather than writing something nobody saw.
 
 Every changed row is recorded with ``record_audit_event`` inside the same
 transaction as the write, so a failed audit write rolls the save back: the
@@ -35,14 +35,20 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-from collections.abc import Callable, Iterable
+from collections import defaultdict
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass
+from itertools import product
 from typing import Any
 
-from core.models import ProgrammeRequirement
+from django.db import models
+
+from core.models import ElectiveCourse, ProgrammeRequirement, SectionLimit
 from core.services.audit import AuditUnavailable, audited_transaction, record_audit_event
 from core.services.course_identity import normalize_course_name
-from core.services.student_helpers import normalize_code
+from core.services.elective_validation import programme_variants
+from core.services.student_helpers import is_elective_slot, normalize_code
+from core.services.term_electives import SIDES
 
 logger = logging.getLogger(__name__)
 
@@ -74,25 +80,26 @@ class LimitRequestError(ValueError):
 
 
 class LimitConflict(RuntimeError):
-    """A row no longer holds the value the confirmed preview showed."""
+    """A limit is no longer the one the confirmed preview showed."""
 
 
 @dataclass(frozen=True)
 class LimitChange:
-    """One requested change: a course's new limit (``None`` removes it)."""
+    """One requested change: a course's new limit for one side (``None`` removes it)."""
 
     course_code: str
+    side: str
     max_capacity: int | None
     all_programmes: bool
 
 
 @dataclass(frozen=True)
 class PlannedWrite:
-    """One row that WILL change, and exactly how."""
+    """One limit that WILL change, and exactly how."""
 
-    requirement_id: int
     program: str
     course_code: str
+    side: str
     old: int | None
     new: int | None
     scope: str
@@ -103,10 +110,102 @@ class PlannedWrite:
             "course_code": self.course_code,
             "course_name": self.course_name,
             "program": self.program,
+            "side": self.side,
             "old": self.old,
             "new": self.new,
             "scope": self.scope,
         }
+
+
+def _limits(
+    programmes: Iterable[str], codes: Iterable[str], sides: Collection[str]
+) -> models.QuerySet[SectionLimit]:
+    if not sides or not set(sides) <= set(SIDES):
+        raise ValueError(f"Name the side whose limits are wanted, M or F, not {sides!r}")
+    return SectionLimit.objects.filter(
+        programme__in=set(programmes), course_code__in=set(codes), side__in=set(sides)
+    )
+
+
+def _held(
+    programmes: Iterable[str], codes: Iterable[str], sides: Collection[str]
+) -> dict[tuple[str, str], int]:
+    """The lowest number in the table for each programme and course code."""
+    lowest: dict[tuple[str, str], int] = {}
+    rows = _limits(programmes, codes, sides)
+    for programme, code, limit in rows.values_list("programme", "course_code", "max_students"):
+        lowest[programme, code] = min(limit, lowest.get((programme, code), limit))
+    return lowest
+
+
+def saved_limits(
+    programmes: Iterable[str], codes: Iterable[str], *, sides: Collection[str]
+) -> dict[tuple[str, str], int]:
+    """What these programmes say of the courses they teach, by programme and course code.
+
+    ``sides`` is the side that is planned. Both are named only for what is about both: an old
+    timetable made for men and women together is sized by the lower of the two numbers.
+
+    A limit outlives its course's place in the plan, so a plan that is taken in anew finds its
+    limits again. Until the programme teaches the course it says nothing.
+    """
+    held = _held(programmes, codes, sides)
+    taught = teaches(code for _programme, code in held) if held else {}
+    return {key: limit for key, limit in held.items() if key[0] in taught.get(key[1], ())}
+
+
+def limits_of_programme(programme: str) -> list[dict[str, Any]]:
+    """The courses of one programme and what it says of each, for its men and for its women.
+
+    The courses of its study plan, and after them the electives that have a limit of their own:
+    the plan names only their slots, so a list of the plan alone would hide those limits.
+    """
+    fields = ("course_code", "course_name", "credit_hours")
+    plan = ProgrammeRequirement.objects.filter(program=programme).order_by("course_code")
+    rows: list[dict[str, Any]] = list(plan.values(*fields))
+    planned = {normalize_code(row["course_code"]) for row in rows}
+    held = SectionLimit.objects.filter(programme=programme).values_list("course_code", flat=True)
+    left = {code for code, names in teaches(set(held) - planned).items() if programme in names}
+    catalogue = list(ElectiveCourse.objects.order_by("course_code").values("programme", *fields))
+    for owner in programme_variants(programme):
+        for entry in catalogue:
+            code = normalize_code(entry["course_code"])
+            if code in left and normalize_code(entry["programme"]) == owner:
+                left.remove(code)
+                rows.append({field: entry[field] for field in fields})
+    codes = [normalize_code(row["course_code"]) for row in rows]
+    limits = {side: saved_limits([programme], codes, sides=(side,)) for side in SIDES}
+    for row, code in zip(rows, codes, strict=True):
+        row["limits"] = {side: limits[side].get((programme, code)) for side in SIDES}
+    return rows
+
+
+def teaches(codes: Iterable[str]) -> dict[str, dict[str, str]]:
+    """Course code -> the programmes that teach it, each with its own name for the course.
+
+    A programme teaches what its study plan names, and what its catalogue has for the plan's
+    electives: AI463 has no row in the plan of AI, and a limit of its own all the same.
+    """
+    wanted = set(codes)
+    found: dict[str, dict[str, str]] = defaultdict(dict)
+    with_electives = set()
+    for program, code, name, kind in ProgrammeRequirement.objects.values_list(
+        "program", "course_code", "course_name", "type"
+    ):
+        if is_elective_slot(kind):
+            with_electives.add(program)
+        if (norm := normalize_code(code)) in wanted:
+            found[norm][program] = str(name or "").strip()
+    catalogue: dict[str, dict[str, str]] = defaultdict(dict)
+    for entry in ElectiveCourse.objects.all():
+        if (norm := normalize_code(entry.course_code)) in wanted:
+            catalogue[normalize_code(entry.programme)][norm] = str(entry.course_name or "").strip()
+    for program in with_electives:
+        # A later version of a plan (AI2) takes the electives of the one before it.
+        for owner in programme_variants(program):
+            for code, name in catalogue.get(owner, {}).items():
+                found[code].setdefault(program, name)
+    return dict(found)
 
 
 def _limit_value(raw: object, course_code: str) -> int | None:
@@ -177,18 +276,26 @@ def parse_limit_request(
             max=MAX_CHANGES,
         )
     changes: list[LimitChange] = []
-    seen: set[str] = set()
+    seen: set[tuple[str, str]] = set()
     for raw in raw_changes:
         if not isinstance(raw, dict) or not isinstance(raw.get("course_code"), str):
             raise LimitRequestError("invalid_course", "A change is missing its course code.")
         code = normalize_code(raw["course_code"])
         if not code:
             raise LimitRequestError("invalid_course", "A change is missing its course code.")
-        if code in seen:
+        side = raw.get("side")
+        if side not in SIDES:
+            # A page from before men and women had limits of their own sends none.
+            raise LimitRequestError(
+                "side_required",
+                f"Say whose limit it is for {code}, M (men) or F (women). Load the page again.",
+                course_code=code,
+            )
+        if (code, side) in seen:
             raise LimitRequestError(
                 "duplicate_course", f"{code} appears twice in one save.", course_code=code
             )
-        seen.add(code)
+        seen.add((code, side))
         if "max_capacity" not in raw:
             raise LimitRequestError(
                 "invalid_limit",
@@ -211,6 +318,7 @@ def parse_limit_request(
         changes.append(
             LimitChange(
                 course_code=code,
+                side=side,
                 max_capacity=_limit_value(raw.get("max_capacity"), code),
                 all_programmes=all_programmes,
             )
@@ -221,78 +329,73 @@ def parse_limit_request(
 def plan_limit_writes(
     programs: list[str], changes: Iterable[LimitChange]
 ) -> tuple[list[PlannedWrite], int]:
-    """The rows that would change, and how many targeted rows already match.
+    """The limits that would change, and how many of those asked for already match.
 
     Scope is the programmes on screen. A change flagged ``all_programmes``
     widens THAT course to every programme that teaches it, and only that one:
-    a row elsewhere that shares the code but names a different course (AI492
-    is a graduation project in AI and co-op training in AI2) is not the same
-    course and is left alone. A course the programmes on screen do not teach
-    is refused: the page only offers courses it shows, so anything else is a
-    stale or forged request. Each planned row carries its own course name, so
-    the confirmation shows what every row is.
+    a programme that has another course under the same code (AI492 is a
+    graduation project in AI and co-op training in AI2) is left alone. A course
+    the programmes on screen do not teach is refused: the page only offers
+    courses it shows, so anything else is a stale or forged request. Each
+    planned write carries the programme's own course name, so the confirmation
+    shows what it is about.
     """
     changes = list(changes)
-    codes = sorted({change.course_code for change in changes})
-    rows_by_code: dict[str, list[dict[str, Any]]] = {}
-    for row in ProgrammeRequirement.objects.filter(course_code__in=codes).values(
-        "id", "program", "course_code", "course_name", "max_capacity"
-    ):
-        rows_by_code.setdefault(normalize_code(row["course_code"]), []).append(row)
-
+    taught = teaches(change.course_code for change in changes)
+    teachers = {program for names in taught.values() for program in names}
+    held = {side: _held(teachers, taught, (side,)) for side in {c.side for c in changes}}
     on_screen = set(programs)
     writes: list[PlannedWrite] = []
     unchanged = 0
     for change in changes:
-        rows = rows_by_code.get(change.course_code, [])
-        if not any(row["program"] in on_screen for row in rows):
+        code = change.course_code
+        names = taught.get(code, {})
+        shown = {program: name for program, name in names.items() if program in on_screen}
+        if not shown:
             raise LimitRequestError(
                 "course_not_in_programmes",
-                f"{change.course_code} is not taught by {', '.join(programs)}.",
-                course_code=change.course_code,
+                f"{code} is not taught by {', '.join(programs)}.",
+                course_code=code,
             )
-        scope = SCOPE_ALL if change.all_programmes else SCOPE_PROGRAMMES
-        shown = [r for r in rows if r["program"] in on_screen]
-        targets = [r for r in rows if _same_course(r, shown)] if change.all_programmes else shown
-        for row in sorted(targets, key=lambda r: (str(r["program"]), int(r["id"]))):
-            old = row["max_capacity"]
+        targets = shown
+        if change.all_programmes:
+            targets = {p: name for p, name in names.items() if _same_course(code, name, shown)}
+        for program, name in targets.items():
+            old = held[change.side].get((program, code))
             if old == change.max_capacity:
                 unchanged += 1
                 continue
             writes.append(
                 PlannedWrite(
-                    requirement_id=int(row["id"]),
-                    program=str(row["program"]),
-                    course_code=change.course_code,
+                    program=program,
+                    course_code=code,
+                    side=change.side,
                     old=old,
                     new=change.max_capacity,
-                    scope=scope,
-                    course_name=str(row.get("course_name") or "").strip(),
+                    scope=SCOPE_ALL if change.all_programmes else SCOPE_PROGRAMMES,
+                    course_name=name,
                 )
             )
-    writes.sort(key=lambda w: (w.course_code, w.program, w.requirement_id))
+    writes.sort(key=lambda w: (w.course_code, w.program, SIDES.index(w.side)))
     return writes, unchanged
 
 
-def _same_course(row: dict[str, Any], shown: list[dict[str, Any]]) -> bool:
-    """Is ``row`` the course a programme on screen teaches under the same code?
+def _same_course(code: str, name: str, shown: Mapping[str, str]) -> bool:
+    """Is it the course a programme on screen teaches under the same code?
 
-    Same code and same name (``planner_course_key``'s reading of a name). A row
+    Same code and same name (``planner_course_key``'s reading of a name). One
     with no name cannot be told apart, so it counts as the same course; the
-    confirmation still names every row.
+    confirmation still names every one.
     """
-    name = _name_of(row)
-    for other in shown:
-        other_name = _name_of(other)
-        if not name or not other_name or name == other_name:
-            return True
-    return False
+    mine = _name_of(code, name)
+    others = {_name_of(code, other) for other in shown.values()}
+    return not mine or "" in others or mine in others
 
 
-def _name_of(row: dict[str, Any]) -> str:
-    """A row's course name as ``planner_course_key`` reads it ("" when it is only the code)."""
-    name = normalize_course_name(row.get("course_name"))
-    return "" if name == normalize_code(row.get("course_code")) else name
+def _name_of(code: str, name: str) -> str:
+    """A course name as ``planner_course_key`` reads it ("" when it is only the code)."""
+    read = normalize_course_name(name)
+    return "" if read == code else read
 
 
 def preview_token(programs: list[str], writes: Iterable[PlannedWrite]) -> str:
@@ -300,9 +403,7 @@ def preview_token(programs: list[str], writes: Iterable[PlannedWrite]) -> str:
     canonical = json.dumps(
         {
             "programs": sorted(programs),
-            "writes": [
-                [w.requirement_id, w.program, w.course_code, w.old, w.new, w.scope] for w in writes
-            ],
+            "writes": [[w.program, w.course_code, w.side, w.old, w.new, w.scope] for w in writes],
         },
         sort_keys=True,
         separators=(",", ":"),
@@ -315,27 +416,65 @@ def apply_limit_writes(
     *,
     audit: Callable[[PlannedWrite, int, int], object],
 ) -> None:
-    """Write every planned row and its audit record, all or nothing.
+    """Write every planned limit and its audit record, all or nothing.
 
-    Each update is conditional on the row still holding the previewed value, so
-    a concurrent change raises ``LimitConflict`` instead of being overwritten.
-    ``audit`` runs inside the same transaction after each row; whatever it
-    raises rolls every row of this save back. The transaction holds the
+    Each write is conditional on the limit still being the previewed one, so a
+    concurrent change raises ``LimitConflict`` instead of being overwritten.
+    ``audit`` runs inside the same transaction after each write; whatever it
+    raises rolls every one of this save back. The transaction holds the
     process audit lock until it has committed (``audited_transaction``).
     """
     total = len(writes)
     with audited_transaction():
         for position, write in enumerate(writes, 1):
-            rows = ProgrammeRequirement.objects.filter(pk=write.requirement_id)
-            if write.old is None:
-                rows = rows.filter(max_capacity__isnull=True)
-            else:
-                rows = rows.filter(max_capacity=write.old)
-            if rows.update(max_capacity=write.new) != 1:
+            if not _write(write.program, write.course_code, write.side, write.old, write.new):
                 raise LimitConflict(
                     f"{write.program} {write.course_code} changed after it was reviewed."
                 )
             audit(write, position, total)
+
+
+def _write(program: str, code: str, side: str, old: int | None, new: int | None) -> bool:
+    """Put ``new`` in the place of ``old``; no row is no limit. False when it is not ``old``."""
+    if old is None:
+        _row, created = SectionLimit.objects.get_or_create(
+            programme=program, course_code=code, side=side, defaults={"max_students": new}
+        )
+        return created
+    held = _limits([program], [code], (side,)).filter(max_students=old)
+    return (held.delete()[0] if new is None else held.update(max_students=new)) == 1
+
+
+def limit_in_a_file(text: object, course_code: str) -> int | None:
+    """A limit as a plan file has it: a number, or nothing. Any other word is refused."""
+    typed = str(text or "").strip()
+    return _limit_value(int(typed) if typed.isdecimal() else typed or None, course_code)
+
+
+def write_imported(program: str, limits: Mapping[str, int | None]) -> list[dict[str, Any]]:
+    """The limits that came in a plan file, each for men and for women; answers what changed.
+
+    What the file says holds, whatever was saved before. Part of the import's own transaction,
+    whose audit record has the answer.
+    """
+    changed = []
+    held = {side: _held([program], limits, (side,)) for side in SIDES}
+    # Row by row in the order of a save, so that an import and a save never wait for each other.
+    for code, side in product(sorted(limits), SIDES):
+        old, new = held[side].get((program, code)), limits[code]
+        if old == new:
+            continue
+        if new is None:
+            _limits([program], [code], (side,)).delete()
+        else:
+            SectionLimit.objects.update_or_create(
+                programme=program,
+                course_code=code,
+                side=side,
+                defaults={"max_students": new},
+            )
+        changed.append({"course_code": code, "side": side, "old": old, "new": new})
+    return changed
 
 
 @dataclass(frozen=True)
@@ -366,17 +505,17 @@ def save_limits(
 
         {
           "programs": ["AI"],                       # the programmes on screen
-          "changes": [
-            {"course_code": "AI491", "max_capacity": 6},
-            {"course_code": "CS211", "max_capacity": 30, "all_programmes": true},
-            {"course_code": "CS323", "max_capacity": null}     # remove the saved limit
+          "changes": [                              # each for the men or for the women
+            {"course_code": "AI491", "side": "M", "max_capacity": 6},
+            {"course_code": "CS211", "side": "M", "max_capacity": 30, "all_programmes": true},
+            {"course_code": "CS323", "side": "F", "max_capacity": null}   # remove the limit
           ],
           "dry_run": true,                          # preview: nothing is written
           "preview_token": "…"                      # commit: the token of that preview
         }
 
-    A preview answers the exact rows that would change (course, programme,
-    old -> new, scope). A commit is refused (409 ``preview_stale``) unless its
+    A preview answers the exact limits that would change (course, programme,
+    side, old -> new, scope). A commit is refused (409 ``preview_stale``) unless its
     token matches what the same request would change now, so the user always
     confirmed exactly what is written. Every changed row is audited in the same
     transaction; if the audit write fails nothing is saved (503).
@@ -419,7 +558,6 @@ def save_limits(
             status="success",
             details={
                 **write.as_dict(),
-                "requirement_id": write.requirement_id,
                 "programs_on_screen": programs,
                 "batch": token[:16],
                 "position": position,

@@ -32,7 +32,7 @@ class Command(BaseCommand):
             "--default-capacity",
             type=int,
             default=25,
-            help="section size assumed where programme_requirements.max_capacity is NULL "
+            help="section size assumed where no programme saved a limit for this side "
             "(mode of the declared data is 25). Its blast radius is always reported.",
         )
         parser.add_argument(

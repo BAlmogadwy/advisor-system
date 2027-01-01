@@ -41,6 +41,7 @@ from core.services.rbac import (
 from core.services.reporting import clear_aggregate_cache
 from core.services.section_roster_export import ROSTER_HEADERS, build_roster_rows
 from tests.electives_support import map_elective
+from tests.section_limits_support import save_limit
 
 pytestmark = pytest.mark.django_db
 
@@ -90,8 +91,8 @@ def _requirement(program: str, code: str, *, cap: int | None = None, credits: in
         credit_hours=credits,
         type="Mandatory",
         programme_term=5,
-        max_capacity=cap,
     )
+    save_limit(program, code, cap)
 
 
 def _students(program: str, first_id: int, count: int, *, section: str = "M") -> list[int]:

@@ -35,7 +35,7 @@
     </div>
     <div class="fb-search sp-fb-field sp-fb-grow">
       <label class="fb-lbl" for="spProgram">{% if LANGUAGE_CODE == 'ar' %}البرنامج{% else %}Program{% endif %}</label>
-      <input id="spProgram" value="{{ plan_access.programmes|join:',' }}" autocomplete="off" spellcheck="false" class="sp-fb-input sp-fb-codes text-caps" placeholder="{% if LANGUAGE_CODE == 'ar' %}مثلاً AI,DS{% else %}e.g. AI,DS{% endif %}">
+      <input id="spProgram" autocomplete="off" spellcheck="false" class="sp-fb-input sp-fb-codes text-caps" placeholder="{% if LANGUAGE_CODE == 'ar' %}مثلاً AI,DS{% else %}e.g. AI,DS{% endif %}">
     </div>
     {# One section per plan, M or F: native radios (one Tab stop; the arrows move the choice), none chosen until the user chooses. #}
     <div id="spSectionGroup" class="sp-seg-group" role="radiogroup" aria-labelledby="spSectionLbl" aria-required="true" aria-describedby="spSectionMsg">
@@ -93,7 +93,7 @@
       <button id="spAdvSaveDb" type="button"{% if not plan_access.can_edit %} hidden{% endif %} class="btn btn-sm fs-sm u-cursor-pointer" style="padding:2px 10px; background:var(--btn-primary-bg); color:var(--btn-primary-ink); border:none; border-radius:4px" aria-disabled="true" aria-describedby="spAdvDrafts">{% if LANGUAGE_CODE == 'ar' %}حفظ الحدود…{% else %}Save limits…{% endif %}</button>
       <span id="spAdvCount" class="sp-adv-count"></span>
     </div>
-    <div class="sp-adv-note fs-sm text-t3">{% if LANGUAGE_CODE == 'ar' %}التعديلات مسودات تُستخدم في الحساب فقط، ولا تُحفظ إلا بعد الضغط على «حفظ الحدود» ومراجعتها. يُحفظ الحد للبرامج المعروضة، إلا إذا اخترت «كل البرامج» لمقرر بعينه.{% else %}Edits are drafts: Generate uses them, nothing is saved until you press Save limits and confirm. A limit is saved for the programmes on screen, unless you tick All programmes for that course.{% endif %}
+    <div class="sp-adv-note fs-sm text-t3">{% if LANGUAGE_CODE == 'ar' %}للطلاب حدودهم وللطالبات حدودهن: هذه حدود الشطر المختار. التعديلات مسودات تُستخدم في الحساب فقط، ولا تُحفظ إلا بعد الضغط على «حفظ الحدود» ومراجعتها. يُحفظ الحد للبرامج المعروضة، إلا إذا اخترت «كل البرامج» لمقرر بعينه.{% else %}Men and women have limits of their own: these are the chosen section's. Edits are drafts: Generate uses them, nothing is saved until you press Save limits and confirm. A limit is saved for the programmes on screen, unless you tick All programmes for that course.{% endif %}
     </div>
     <div class="sp-adv-wrap">
       <table class="sp-adv-table">
@@ -104,7 +104,7 @@
             <th>{% if LANGUAGE_CODE == 'ar' %}ساعات{% else %}Cr{% endif %}</th>
             <th>{% if LANGUAGE_CODE == 'ar' %}خارجي{% else %}Ext{% endif %}</th>
             <th>{% if LANGUAGE_CODE == 'ar' %}الافتراضي{% else %}Default{% endif %}</th>
-            <th>{% if LANGUAGE_CODE == 'ar' %}الحد{% else %}Limit{% endif %}</th>
+            <th>{% if LANGUAGE_CODE == 'ar' %}الحد{% else %}Limit{% endif %} <bdi id="spAdvSide"></bdi></th>
             <th{% if not plan_access.every_programme %} hidden{% endif %}>{% if LANGUAGE_CODE == 'ar' %}كل البرامج{% else %}All programmes{% endif %}</th>
             <th><span class="sr-only">{% if LANGUAGE_CODE == 'ar' %}إجراءات{% else %}Actions{% endif %}</span></th>
           </tr>
@@ -247,5 +247,5 @@
   const LANGUAGE_CODE = "{{ LANGUAGE_CODE|default:'en' }}";
   const djCsrfToken = "{{ csrf_token }}";
 </script>
-<script src="{% static 'js/page-section-planning.js' %}?v=21"></script>
+<script src="{% static 'js/page-section-planning.js' %}?v=23"></script>
 {% endblock %}

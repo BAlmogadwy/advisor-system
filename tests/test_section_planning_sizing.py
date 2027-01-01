@@ -10,12 +10,13 @@
   programme and pooled.
 - Declared limits hold in every view: the all-programmes view sizes a course
   by the lowest limit any programme in scope declares, through the same
-  function the builder uses for a pooled scenario. A limit is the programme's,
-  so both sections are sized by it.
+  function the builder uses for a pooled scenario. Each section is sized by
+  the limits saved for it: men and women may have different ones.
 - COE is one of our departments: its courses take the local 25/40 rules, and
   the page reads that list from the server.
-- A resolved elective is planned for its slot, with the slot's declared limit,
-  and slot demand that becomes no course is reported.
+- A resolved elective is planned for its slot, with the slot's declared limit
+  until it has one of its own, and slot demand that becomes no course is
+  reported.
 """
 
 from __future__ import annotations
@@ -54,6 +55,7 @@ from core.services.section_planning import (
     lowest_declared_capacities,
 )
 from tests.electives_support import map_elective
+from tests.section_limits_support import limits_on_file, save_limit
 
 pytestmark = pytest.mark.django_db
 
@@ -91,8 +93,8 @@ def _requirement(
         credit_hours=credits,
         type="Mandatory",
         programme_term=5,
-        max_capacity=cap,
     )
+    save_limit(program, code, cap)
 
 
 def _students(program: str, first_id: int, count: int, *, section: str = "M") -> list[int]:
@@ -441,6 +443,25 @@ def test_the_page_plans_a_section_as_the_builder_sizes_it(
         assert _sized(_generate(planner, section, program=program)["plan"]) == builder, program
 
 
+@pytest.mark.parametrize(("section", "cs211"), [("M", (57, 30, 2)), ("F", (98, 20, 5))])
+def test_each_section_is_sized_by_its_own_limit_on_the_page_and_in_the_builder(
+    planner: Client, two_programmes, section, cs211
+) -> None:
+    """DS has 20 women a section, and nothing changes for the men."""
+    from core.services.timetable_generate import generate_workspace_scenario
+
+    save_limit("DS", "CS211", 20, sides="F")
+
+    page = _generate(planner, section, program="AI,DS")
+    everybody = _generate(planner, section)
+    built = generate_workspace_scenario(
+        1448, 1, ["AI", "DS"], section=section, scenario_name="own limit", run_autoplace=False
+    )
+
+    for rows in (page["combined_plan"], everybody["plan"], built["section_plan"]):
+        assert _sized(rows)["CS211::DATA_STRUCTURES"] == cs211
+
+
 def test_the_builders_students_of_a_section_are_the_ones_the_page_counts() -> None:
     """get_student_ids (the timetable builder's) reads a section as the page
     does: trimmed of every blank, in either case; no section is neither."""
@@ -466,18 +487,20 @@ def test_lowest_declared_capacities_takes_the_most_restrictive_programme() -> No
     _requirement("CS", "CS211", 20)  # not in scope: must not count
     _requirement("AI", "AI491", 5)
     _requirement("DS", "AI491", None)
-    _requirement("AI", "MATH203", 0)  # a zero is not a declaration
+    save_limit("DS", "CS211", 35, sides="F")
     metadata = {
         "CS211::DATA_STRUCTURES": {"course_code": "CS211"},
         "AI491": {"course_code": "AI491"},
-        "MATH203": {"course_code": "MATH203"},
         "PHYS103": {},
     }
 
-    caps = lowest_declared_capacities(["AI", "DS"], metadata)
+    def lowest(*sides: str) -> dict[str, int]:
+        return lowest_declared_capacities(["AI", "DS"], metadata, sides=sides)
 
-    assert caps == {"CS211::DATA_STRUCTURES": 25, "AI491": 5}
-    assert lowest_declared_capacities([], metadata) == {}
+    assert lowest("M") == {"CS211::DATA_STRUCTURES": 25, "AI491": 5}
+    assert lowest("F") == {"CS211::DATA_STRUCTURES": 30, "AI491": 5}
+    assert lowest("M", "F") == lowest("M"), "a timetable of both goes by the lower number"
+    assert lowest_declared_capacities([], metadata, sides=("M",)) == {}
 
 
 @pytest.fixture
@@ -893,8 +916,8 @@ def _slot(program: str, code: str, cap: int | None) -> None:
         credit_hours=3,
         type="Program Elective",
         programme_term=7,
-        max_capacity=cap,
     )
+    save_limit(program, code, cap)
 
 
 def _publish(program: str, slot: str, code: str, *, prerequisites: str = "") -> None:
@@ -951,7 +974,7 @@ def test_a_resolved_elective_takes_its_slots_declared_limit(
 def test_a_slot_that_declares_nothing_leaves_the_course_to_its_own_rule(
     planner: Client, electives
 ) -> None:
-    ProgrammeRequirement.objects.filter(program="AI", course_code="AI1").update(max_capacity=None)
+    save_limit("AI", "AI1", None)
 
     row = _row(_generate(planner, "M", program="AI")["plan"], "AI463")
 
@@ -965,7 +988,7 @@ def test_a_draft_on_the_slot_is_a_what_if_for_its_elective(planner: Client, elec
 
     assert row["max_per_section"] == 20
     assert row["limit_source"] == "draft"
-    assert ProgrammeRequirement.objects.get(program="AI", course_code="AI1").max_capacity == 30
+    assert limits_on_file()["AI", "AI1", "F"] == 30
 
 
 @pytest.mark.parametrize(
@@ -1011,30 +1034,94 @@ def test_a_slot_whose_only_course_fills_the_students_other_slot_is_reported(
     )
 
 
-def test_the_panel_lists_the_elective_under_its_slot(planner: Client, electives) -> None:
-    """Of the side that is planned: the women have another course for this slot."""
-    TermElective.objects.filter(side="F").delete()
-    asked = {"program": "AI", "year": 1448, "semester": 1, "section": "M"}
+def _panel(client: Client, section: str, **asked) -> dict[str, dict]:
+    """The rows of the limits panel in the page's order, by course code."""
+    asked = {"program": "AI", "year": 1448, "semester": 1, "section": section, **asked}
+    response = client.get("/ops/section-planning/courses/", asked)
+    assert response.status_code == 200, response.content
+    return {c["course_code"]: c for c in response.json()["courses"]}
 
-    def listed(**changes) -> dict[str, dict]:
-        response = planner.get("/ops/section-planning/courses/", {**asked, **changes})
-        return {c["course_code"]: c for c in response.json()["courses"]}
 
-    courses = listed()
+def test_the_panel_has_an_elective_as_a_course_after_its_slot(planner: Client, electives) -> None:
+    """Of the side that is planned: the women have no course for AI1 yet."""
+    TermElective.objects.filter(side="F", placeholder_code="AI1").delete()
 
-    assert courses["AI1"]["slot_electives"] == [
-        {"program": "AI", "status": "ready", "courses": ["AI463"]}
-    ]
-    assert courses["AI2"]["slot_electives"] == [
-        {"program": "AI", "status": "not_published", "courses": []}
-    ]
-    assert listed(section="F")["AI1"]["slot_electives"] == [
-        {"program": "AI", "status": "not_published", "courses": []}
-    ]
-    for nothing_chosen in ({"section": ""}, {"year": "", "semester": ""}):
-        assert listed(**nothing_chosen)["AI1"]["slot_electives"] == []
-    refused = planner.get("/ops/section-planning/courses/", {**asked, "section": "X"})
-    assert refused.status_code == 400
+    men, women = _panel(planner, "M"), _panel(planner, "F")
+
+    assert list(men) == ["AI1", "AI463", "AI2", "AI3", "AI464"]
+    assert list(women) == ["AI1", "AI2", "AI3", "AI464"]
+    ready = {"program": "AI", "status": "ready", "courses": ["AI463"]}
+    none_yet = {"program": "AI", "status": "not_published", "courses": []}
+    assert men["AI1"]["slot_electives"] == [ready]
+    assert men["AI2"]["slot_electives"] == women["AI1"]["slot_electives"] == [none_yet]
+    elective = men["AI463"]
+    assert elective["fills"] == [{"program": "AI", "slot": "AI1"}]
+    assert (elective["programmes"], elective["programme_limits"]) == (["AI"], {})
+    assert elective["default_max"] == 30, "without a limit of its own: the one of its slot"
+    assert men["AI464"]["default_max"] == 40, "its slot has none either: the rule"
+    assert men["AI1"]["fills"] == men["AI2"]["fills"] == []
+
+
+def test_the_panel_has_the_courses_of_one_slot_in_the_order_of_their_codes(
+    planner: Client, electives
+) -> None:
+    """AI464 stands after the first of the two slots that it fills."""
+    also = ElectiveCourse.objects.get(course_code="AI464")
+    map_elective(
+        academic_year="1448", term=1, programme="AI", placeholder_code="AI1", elective=also
+    )
+
+    courses = _panel(planner, "M")
+
+    assert list(courses) == ["AI1", "AI463", "AI464", "AI2", "AI3"]
+    assert [its["slot"] for its in courses["AI464"]["fills"]] == ["AI1", "AI3"]
+
+
+def test_the_panel_names_no_elective_before_a_term_is_chosen(planner: Client, electives) -> None:
+    courses = _panel(planner, "M", year="", semester="")
+
+    assert list(courses) == ["AI1", "AI2", "AI3"]
+    assert courses["AI1"]["slot_electives"] == []
+
+
+def test_an_elective_with_a_limit_of_its_own_goes_by_that_one(planner: Client, electives) -> None:
+    """Be its slot's higher or lower, saved or a draft; and each side by its own."""
+    save_limit("AI", "AI463", 45, sides="M")
+
+    assert _panel(planner, "M")["AI463"]["programme_limits"] == {"AI": 45}
+    assert _panel(planner, "F")["AI463"]["programme_limits"] == {}
+    for drafts, men, women in (
+        ({}, (45, "programme"), (30, "slot")),
+        ({"AI1": 20}, (45, "programme"), (20, "draft")),
+        ({"AI463": 18}, (18, "draft"), (18, "draft")),
+    ):
+        for section, expected in (("M", men), ("F", women)):
+            plan = _generate(planner, section, program="AI", course_overrides=drafts)["plan"]
+            row = _row(plan, "AI463")
+            assert (row["max_per_section"], row["limit_source"]) == expected, (section, drafts)
+            assert row["slots"] == ["AI1"]
+
+
+def test_programmes_of_one_plan_may_say_different_things_of_one_elective(
+    planner: Client, electives, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """AI has a limit for AI463 itself (45). AI2, which also takes AI's electives, has one
+    only for its slot (25): together the lowest holds, and each alone goes by its own."""
+    _slot("AI2", "AI1", 25)
+    save_limit("AI", "AI463", 45)
+    _students("AI2", 505000001, 10, section="M")
+    everybody = Student.objects.filter(section="M").values_list("student_id", flat=True)
+    _recommend_each(monkeypatch, {sid: ["AI1"] for sid in everybody})
+
+    data = _generate(planner, "M", program="AI,AI2")
+
+    assert _row(data["combined_plan"], "AI463")["max_per_section"] == 25
+    alone = {p["program"]: _row(p["plan"], "AI463")["max_per_section"] for p in data["programs"]}
+    assert alone == {"AI": 45, "AI2": 25}
+    shown = _panel(planner, "M", program="AI,AI2")["AI463"]
+    assert shown["fills"] == [{"program": "AI", "slot": "AI1"}, {"program": "AI2", "slot": "AI1"}]
+    assert (shown["programmes"], shown["programme_limits"]) == (["AI", "AI2"], {"AI": 45})
+    assert shown["default_max"] == 25
 
 
 def test_the_export_names_the_slot_and_the_limits_source(planner: Client, electives) -> None:
@@ -1111,32 +1198,41 @@ def test_the_builder_sizes_a_resolved_elective_by_its_slot_as_section_planning_d
     )
     assert _row(what_if["section_plan"], "AI463")["max_per_section"] == 20
 
+    save_limit("AI", "AI463", 45, sides="M")
+    own = generate_workspace_scenario(
+        1448, 1, "AI", section="M", scenario_name="own limit", run_autoplace=False
+    )
+    planned = _row(_generate(planner, "M", program="AI")["plan"], "AI463")
+    builder_row = _row(own["section_plan"], "AI463")
+    assert builder_row["max_per_section"] == planned["max_per_section"] == 45
+    assert builder_row["num_sections"] == planned["num_sections"] == 2
+
 
 def test_the_all_programmes_panel_starts_from_the_limit_generate_applies(
     planner: Client, graduation_project
 ) -> None:
     """No programme on screen: the panel shows the lowest declared limit, not the rule."""
-    courses = {
-        c["course_code"]: c for c in planner.get("/ops/section-planning/courses/").json()["courses"]
-    }
+    save_limit("AI", "AI491", 7, sides="F")
+    for section, limit in (("M", 5), ("F", 7)):
+        courses = _panel(planner, section, program="")
 
-    assert courses["AI491"]["default_max"] == 40
-    assert courses["AI491"]["programme_max"] == 5
-    assert courses["AI491"]["limit_scope"] == "lowest_declared"
-    assert courses["DS321"]["programme_max"] is None
-    for section in ("M", "F"):
+        assert courses["AI491"]["default_max"] == 40
+        assert courses["AI491"]["programme_max"] == limit
+        assert courses["AI491"]["limit_scope"] == "lowest_declared"
+        assert courses["DS321"]["programme_max"] is None
         plan_row = _row(_generate(planner, section)["plan"], "AI491")
-        assert plan_row["max_per_section"] == courses["AI491"]["programme_max"], section
+        assert plan_row["max_per_section"] == limit, section
 
 
-def test_the_all_programmes_plan_of_a_section_takes_a_limit_the_other_sections_programme_declares(
+def test_the_all_programmes_plan_takes_a_limit_of_a_programme_with_nobody_in_this_section(
     planner: Client, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The rule today: a limit is the programme's, and with no programme chosen
-    a course takes the lowest limit any programme WITH STUDENTS declares, even
+    """The rule today: with no programme chosen a course takes the lowest limit
+    any programme WITH STUDENTS has saved for the section that is planned, even
     one with none of this section (COE has men only), as the panel shows it.
     Whether such a programme should bind the other section is the owner's call;
-    if it changes, the plan and the panel change together."""
+    if it changes, the plan and the panel change together. COE binds the women
+    only where a number is saved for its women."""
     Course.objects.create(
         course_code="CS211", department="CS", credit_hours=3, description="DATA STRUCTURES"
     )
@@ -1146,10 +1242,12 @@ def test_the_all_programmes_plan_of_a_section_takes_a_limit_the_other_sections_p
     _students("COE", 542000001, 5, section="M")
     _recommend(monkeypatch, {"CS": ["CS211"], "COE": ["CS211"]})
 
-    row = _row(_generate(planner, "F")["plan"], "CS211")
-    panel = {
-        c["course_code"]: c for c in planner.get("/ops/section-planning/courses/").json()["courses"]
-    }
+    def sized(section: str) -> tuple:
+        row = _row(_generate(planner, section)["plan"], "CS211")
+        shown = _panel(planner, section, program="")["CS211"]["programme_max"]
+        return row["total_students"], row["max_per_section"], row["num_sections"], shown
 
-    assert (row["total_students"], row["max_per_section"], row["num_sections"]) == (23, 10, 3)
-    assert panel["CS211"]["programme_max"] == row["max_per_section"]
+    assert sized("F") == (23, 10, 3, 10)
+    save_limit("COE", "CS211", None, sides="F")
+    assert sized("F") == (23, 40, 1, None)
+    assert sized("M") == (5, 10, 1, 10)

@@ -35,6 +35,7 @@ from scheduler.intake import (
     default_grid,
 )
 from scheduler.readiness import Severity, assess
+from tests.section_limits_support import save_limit
 
 # ── architectural boundaries ──────────────────────────────────────────────
 
@@ -367,8 +368,8 @@ def _plan(
         programme_term=term,
         credit_hours=credits,
         is_online=online,
-        max_capacity=capacity,
     )
+    save_limit(program, code, capacity)
 
 
 def _student(sid, program, gender):
@@ -434,6 +435,19 @@ def test_assumed_capacity_is_reported_never_silent():
     report = assess(snap)
     assumed = [f for f in report.findings if f.code == "ASSUMED_CAPACITY"]
     assert assumed and "AI101" in assumed[0].detail["offerings"]
+
+
+@pytest.mark.parametrize(("gender", "limit"), [("M", 30), ("F", 20)])
+def test_a_course_has_the_limit_of_the_side_that_is_planned(gender, limit):
+    _plan("AI", "AI101", capacity=30)
+    save_limit("AI", "AI101", 20, sides="F")
+    _student(1001, "AI", gender)
+    _room("R-1", gender)
+    snap = build_snapshot(
+        academic_year="1448", term=1, gender=gender, programs=["AI"], default_capacity=25
+    )
+    (offering,) = snap.offerings
+    assert (offering.capacity, offering.capacity_is_declared) == (limit, True)
 
 
 def test_snapshot_fingerprint_is_deterministic():
@@ -1031,6 +1045,80 @@ def test_a_resolved_elective_inherits_the_slot_it_fills():
     assert target.course_name == "Real AI463", "the timetable must print the real course name"
 
 
+@pytest.mark.parametrize(
+    ("own", "slot", "declared", "seats"),
+    [(None, None, None, 40), (None, 30, 30, 30), (18, 30, 18, 18), (45, 30, 45, 45)],
+)
+@pytest.mark.parametrize(("gender", "others"), [("M", "F"), ("F", "M")])
+def test_a_resolved_elective_has_its_own_limit_or_the_one_of_its_slot(
+    gender, others, own, slot, declared, seats
+):
+    """As Generate and Section Planning size it; with neither it is a local course of 3 hours.
+    What the other side says, 7 and 9, is nothing to it."""
+    _plan("AI", "AI1", requirement_type="Program Elective", capacity=slot)
+    _map("AI463", "AI1")
+    save_limit("AI", "AI463", own, sides=gender)
+    save_limit("AI", "AI463", 7, sides=others)
+    save_limit("AI", "AI1", 9, sides=others)
+    for sid in range(4121, 4131):
+        _student(sid, "AI", gender)
+    _room("R-1", gender, capacity=60)
+    snap = build_snapshot(
+        academic_year="1448", term=1, gender=gender, programs=["AI"], default_capacity=25
+    )
+    target = next(o for o in snap.offerings if o.course_code == "AI463")
+    assert (target.capacity, target.capacity_is_declared) == (declared or 25, bool(declared))
+    assert [s.capacity for s in snap.sections_by_offering[target.id]] == [seats]
+
+
+@pytest.mark.parametrize(
+    ("own", "theirs", "declared"),
+    [
+        (None, None, 30),
+        (18, None, 18),
+        (45, None, 45),
+        (None, 22, 22),
+        (None, 35, 30),
+        (45, 22, 22),
+    ],
+)
+def test_an_elective_that_another_programme_has_in_its_plan_is_sized_for_both(
+    own, theirs, declared
+):
+    """One course, which AI takes for its slot of 30 and DS has in its plan: the lowest counts,
+    and the slot only while AI has no limit for the course itself. As Generate sizes it."""
+    _plan("AI", "AI1", requirement_type="Program Elective", capacity=30)
+    _map("AI463", "AI1")
+    _plan("DS", "AI463", capacity=theirs)
+    save_limit("AI", "AI463", own)
+    for sid in range(4131, 4141):
+        _student(sid, "AI", "M")
+    _student(4141, "DS", "M")
+    _room("R-1", "M", capacity=60, dept="AI,DS")
+    snap = build_snapshot(
+        academic_year="1448", term=1, gender="M", programs=["AI", "DS"], default_capacity=25
+    )
+    (target,) = [o for o in snap.offerings if o.course_code == "AI463"]
+    assert sum(target.id in d.offering_ids for d in snap.demand) == 11
+    assert (target.capacity, target.capacity_is_declared) == (declared, True)
+
+
+def test_a_code_of_two_courses_does_not_take_the_limit_of_a_slot():
+    """Which of the two the elective is, nobody says: its demand is reported, and no limit moves."""
+    _plan("AI", "AI1", requirement_type="Program Elective", capacity=9)
+    _map("AI463", "AI1")
+    _plan("DS", "AI463", name="Search")
+    _plan("CS", "AI463", name="Retrieval")
+    for sid, program in ((4151, "AI"), (4152, "DS"), (4153, "CS")):
+        _student(sid, program, "M")
+    _room("R-1", "M", capacity=60, dept="AI,DS,CS")
+    snap = build_snapshot(
+        academic_year="1448", term=1, gender="M", programs=["AI", "DS", "CS"], default_capacity=25
+    )
+    both = [o for o in snap.offerings if o.course_code == "AI463"]
+    assert [(o.capacity, o.capacity_is_declared) for o in both] == [(25, False)] * 2
+
+
 @pytest.mark.parametrize("owner,credits", [("", 3), ("OTHER", 3), ("AI", 0), ("AI", -1), ("AI", 2)])
 def test_invalid_elective_publication_cannot_create_scheduler_demand(owner, credits):
     _plan("AI", "AI1", requirement_type="Program Elective")
@@ -1570,7 +1658,7 @@ def test_intensive_english_build_persists_a_complete_bundle_on_its_board():
 def test_section_sizing_uses_the_institution_s_rules_when_no_capacity_is_declared():
     """MUTATION: drop `course_metadata=` from the `compute_section_plan` call.
 
-    Every other fixture in this suite declares `max_capacity`, and a declared
+    Every other fixture in this suite declares a seat limit, and a declared
     capacity outranks institutional sizing — so the metadata was dead weight in
     all of them and the mutation stayed green across the whole suite. It is not
     dead on live data: without it the planner sees an opaque `off_...` id,

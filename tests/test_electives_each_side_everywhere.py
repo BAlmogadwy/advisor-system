@@ -104,7 +104,7 @@ REPORTS = (
     "&missing_other=sooner",
     "/export/aggregate.csv?year=1448&semester=2&program=SPT&section={side}",
 )
-#: Section planning is always for one side: until it is chosen, no elective has a course.
+#: Section planning is always for one side.
 PLANNING = "/ops/section-planning/courses/?year=1448&semester=2&program=SPT&section={side}"
 #: What the adviser asks for a student: the tool, and what it is called with.
 TOOLS: tuple[tuple[str, dict[str, object]], ...] = (
@@ -287,9 +287,8 @@ PASSING = (
     # A drawing starts with M and a number too, as the label of a section does.
     (r"<svg.*?</svg>|%3Csvg.*?%3C/svg%3E", "#drawing"),
     (r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", "#draft"),
-    # The day too: the second reading may be after midnight. Before the sections: a part of a
-    # second looks like one.
-    (r"\d{4}-\d\d-\d\d(?:[T ]\d\d:\d\d(?::\d\d[.\d]*)?(?:\+00:00|Z)?)?", "#moment"),
+    # Before the sections: a part of a second looks like one.
+    (r"\d{4}-\d\d-\d\d[T ]\d\d:\d\d(?::\d\d[.\d]*)?(?:\+00:00|Z)?", "#moment"),
     (r"\b91\d{4}\b", "#section"),
     (r"\b[0-9a-f]{64}\b", "#fingerprint"),
     (r'(csrf\w*["\']?\s*(?:value=|[:=,])\s*["\'])\w+', r"\1#token"),
@@ -301,7 +300,9 @@ def _neutral(text: str, side: str) -> str:
     for courses in (NOW, NEXT):
         number = courses["M"][2:]
         for one, code in courses.items():
-            text = text.replace(code, f"{'OWN' if one == side else 'OTHER'}{number}")
+            whose = "OWN" if one == side else "OTHER"
+            text = text.replace(code, f"{whose}{number}")
+            text = text.replace(f'"department": "{code[:2]}"', f'"department": "{whose}"')
     for pattern, word in PASSING:
         text = re.sub(pattern, word, text, flags=re.IGNORECASE | re.DOTALL)
     text = text.replace(str(MAN if side == "M" else WOMAN), "#student")
@@ -349,9 +350,9 @@ def test_a_report_about_the_men_is_the_mirror_of_one_about_the_women(staff: Clie
 
 
 def test_a_report_about_both_sides_has_the_courses_of_both(staff: Client) -> None:
-    found = {name: _read(staff, name.format(side="")) for name in (*REPORTS, PLANNING)}
+    found = {name: _read(staff, name.format(side="")) for name in REPORTS}
     named = {name: [code for code in NEXT.values() if code in text] for name, text in found.items()}
-    assert named == {**dict.fromkeys(REPORTS, ["MX402", "FX402"]), PLANNING: []}
+    assert named == dict.fromkeys(REPORTS, ["MX402", "FX402"])
 
 
 def test_a_student_without_a_side_on_file_is_offered_neither(staff: Client) -> None:

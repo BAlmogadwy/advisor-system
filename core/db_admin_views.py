@@ -47,6 +47,7 @@ from core.services.section_limits import (
     SOURCE_DB_ADMIN,
     LimitSaveContext,
     known_programmes,
+    limits_of_programme,
     save_limits,
 )
 from core.services.section_programmes import normalize_section_program
@@ -85,17 +86,19 @@ def _import_refused(request: HttpRequest, exc: IntegrityError) -> str:
     return f"Nothing was imported: the database refused a row ({exc})."
 
 
-def _with_meeting_patterns(details: dict[str, Any], result: dict[str, Any]) -> dict[str, Any]:
-    """An import's audit details, plus the weekly-meetings votes it kept and dropped.
+def _with_planning_values(details: dict[str, Any], result: dict[str, Any]) -> dict[str, Any]:
+    """An import's audit details, plus the weekly-meetings votes it kept and dropped and the
+    section limits it wrote.
 
-    Only when the import touched one, so an import of a programme that set none
-    audits exactly as before. Like every importer audit here this is best
+    Only when the import touched one, so any other import audits exactly as
+    before. Like every importer audit here this is best
     effort (``log_audit_event``, after the import commits) - a deliberate
-    choice: the votes are also in the import's own answer, and Section
+    choice: they are also in the import's own answer, and Section
     Planning, which sets them, keeps the strict in-transaction audit.
     """
-    if "meeting_patterns" in result:
-        details["meeting_patterns"] = result["meeting_patterns"]
+    for name in ("meeting_patterns", "limits"):
+        if name in result:
+            details[name] = result[name]
     return details
 
 
@@ -361,7 +364,7 @@ def db_import_program_plan_view(request: HttpRequest) -> JsonResponse:
             request,
             action="db.import_program_plan",
             status="success",
-            details=_with_meeting_patterns(
+            details=_with_planning_values(
                 {
                     "program": program,
                     "replace_existing": replace_existing,
@@ -423,7 +426,7 @@ def db_import_legacy_exact_view(request: HttpRequest) -> JsonResponse:
             request,
             action="db.import_legacy_exact",
             status="success",
-            details=_with_meeting_patterns(
+            details=_with_planning_values(
                 {
                     "requirements_csv_path": req_path or "",
                     "prerequisites_csv_path": pre_path or "",
@@ -548,7 +551,7 @@ def db_import_oracle_plan_view(request: HttpRequest) -> JsonResponse:
             request,
             action="db.import_oracle_plan",
             status="success",
-            details=_with_meeting_patterns(
+            details=_with_planning_values(
                 {
                     "program": program,
                     "replace_existing": replace_existing,
@@ -676,9 +679,9 @@ def db_delete_external_courses_view(request: HttpRequest) -> JsonResponse:
 @role_required(ROLE_SUPER_ADMIN)
 @require_GET
 def db_programme_capacities_view(request: HttpRequest) -> JsonResponse:
-    """A programme's requirement rows and their saved seat limits (read-only).
+    """The courses of a programme and their saved seat limits, for men and for women.
 
-    ``program`` is matched as ``section_limits`` matches it (case and spaces
+    Read-only. ``program`` is matched as ``section_limits`` matches it (case and spaces
     aside) and answered in its stored spelling: the panel saves for exactly the
     programme it loaded. Each row carries its course name, so two courses that
     share a code read as two courses.
@@ -687,13 +690,7 @@ def db_programme_capacities_view(request: HttpRequest) -> JsonResponse:
     if not raw:
         return JsonResponse({"error": "program is required"}, status=400)
     program = known_programmes().get(normalize_code(raw), "")
-    rows = list(
-        ProgrammeRequirement.objects.filter(program=program)
-        .values("course_code", "course_name", "credit_hours", "max_capacity")
-        .order_by("course_code")
-        if program
-        else []
-    )
+    rows = limits_of_programme(program) if program else []
     return JsonResponse({"ok": True, "program": program or normalize_code(raw), "rows": rows})
 
 

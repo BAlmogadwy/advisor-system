@@ -805,3 +805,27 @@
   The table of before stays for one release and is no longer written: an older program after a way
   back shows the lists of the day of the release, and what is typed in it has to be typed again after
   going forward.
+
+## ADR-036: Men and women have section limits of their own
+- **Decision:** The most students in a section is a number that a programme says of a course for one
+  side: AI can say 30 men and 25 women for CS211. A section plan, a timetable and a build of the new
+  scheduler go by the number of the side they are for. A course that stands for an elective can have
+  a limit of its own, and goes by the limit of its slot until it has one. Weekly meetings stay one
+  value for men and women.
+- **Status:** Accepted
+- **Date:** 2027-01-01
+- **Rationale:** The owner asked for it. The two sides have rooms, labs and teachers of their own, and
+  one number sizes the sections of one side by what fits the other. Two columns in the row of the
+  study plan were the other choice. But "replace" takes those rows away when a plan is read from a
+  file again, and the limits went with them; and a course that stands for an elective has no row in
+  the plan to carry a limit.
+- **Consequences:** The limits are in a new table, `section_limits` (migration `0112`); `0113` gives each
+  side the number there was. One module touches the table (`core/services/section_limits.py`), and who
+  asks it names the side: `tests/test_section_limits_one_door.py` fails for a reader that goes round it.
+  An old timetable made for men and women together takes the lower of the two numbers. A limit says
+  nothing while its programme does not teach the course, and holds again once it does. Reading in a
+  plan leaves the limits as they are, unless the file has a column `max_capacity`: that one sets them
+  for both sides. A head of the men may save the limits of the men only. A save that does not say whose
+  limit it is, as a page from before the release sends it, is refused. The column
+  `programme_requirements.max_capacity` stays for one release and is neither read nor written: an older
+  program after a way back has the limits of the day of the release.

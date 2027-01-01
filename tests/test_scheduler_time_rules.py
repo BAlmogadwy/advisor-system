@@ -161,7 +161,6 @@ def _plan_row(program, code):
         programme_term=1,
         credit_hours=3,
         is_online=False,
-        max_capacity=None,
     )
 
 
