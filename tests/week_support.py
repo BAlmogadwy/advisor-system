@@ -4,7 +4,7 @@
 # is space for them, and else not at all, not even an edge of them. Online, under the hours, a class
 # is as high as what it says, and there its time is always in sight too. A room may end in an
 # ellipsis, and no word is broken in two. No two classes lie on each other; a dashed one is a choice,
-# and a class may stand in front of it.
+# and a class may stand in front of it. Nor do two lines of one class, or a line and its sign.
 WEEK_FAULTS = r"""(root) => {
   const faults = new Set();
   const shared = (one, other) => ({
@@ -21,6 +21,8 @@ WEEK_FAULTS = r"""(root) => {
   const grids = [...(root ? document.querySelector(root) : document).querySelectorAll('.wk-grid')]
     .filter((grid) => grid.getClientRects().length);
   for (const grid of grids) {
+    const said = new Map([...grid.querySelectorAll('.wk-b')].map((box) => [box, [...box.querySelectorAll('svg')]
+      .filter((sign) => sign.checkVisibility()).map((sign) => ['its sign', sign.getBoundingClientRect()])]));
     const { left, right, top, bottom, width } = grid.getBoundingClientRect(), place = grid.parentElement;
     // In a place too low for it the week scrolls, and what can be scrolled to is not cut.
     const scrolls = getComputedStyle(place).overflowY !== 'visible' && place.scrollHeight > place.clientHeight + 1;
@@ -31,7 +33,7 @@ WEEK_FAULTS = r"""(root) => {
       const node = walker.currentNode, parent = node.parentElement;
       if (!node.textContent.trim() || !parent.checkVisibility()) continue;
       const box = parent.closest('.wk-b'), says = `${where} ${box ? `${box.dataset.code}: ` : ''}"${node.textContent}"`;
-      const must = parent.closest('.wk-cd, .wk-b2 > bdi:first-child, .wk-b--on > .wk-b3');
+      const must = parent.closest('.wk-cd, .wk-sc, .wk-b--on > .wk-b3');
       const range = document.createRange();
       for (const word of node.textContent.matchAll(/\S+/g)) {
         range.setStart(node, word.index);
@@ -61,6 +63,13 @@ WEEK_FAULTS = r"""(root) => {
           if (narrow || part.down < text.bottom - text.top - .5) faults.add(`${says} is cut`);
         }
         if (!seen && (must || !box)) faults.add(`${says} is not shown`);
+        if (seen && box) {
+          for (const [other, there, from] of said.get(box)) {
+            const { across, down } = shared(text, there);
+            if (from !== node && across > 1 && down > 1) faults.add(`${says} lies on ${other}`);
+          }
+          said.get(box).push([`"${node.textContent}"`, text, node]);
+        }
       }
     }
     const boxes = [...grid.querySelectorAll('.wk-b:not([data-kind="alt"])')].map((box) => [box, box.getBoundingClientRect()]);

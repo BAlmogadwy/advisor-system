@@ -389,7 +389,11 @@ class PlannerBoardOnlyTheseTests(PlannerBoardCase):
         # Registered tab: every ticked section, on each of its meeting days.
         self.assertEqual(
             sorted(self._alts(page)),
-            ["AI331|M1|08:00–09:15", "AI331|M3|15:00–16:15", "AI331|M3|15:00–16:15"],
+            [
+                "AI331|M1|Machine Learning|08:00–09:15",
+                "AI331|M3|Machine Learning|15:00–16:15",
+                "AI331|M3|Machine Learning|15:00–16:15",
+            ],
         )
         self.assertIn("another section", self._text(page, "#plbLegend"))
         # They are pictures: no buttons, and nothing is read out of them. In the Registered week,
@@ -433,7 +437,10 @@ class PlannerBoardOnlyTheseTests(PlannerBoardCase):
         self._build(page)
         self._pick(page, "B1")
         self.assertEqual(self._blocks(page, "new").count("AI331 new"), 1)
-        self.assertEqual(sorted(self._alts(page)), ["AI331|M1|08:00–09:15", "AI331|M9|10:00–11:15"])
+        self.assertEqual(
+            sorted(self._alts(page)),
+            ["AI331|M1|Machine Learning|08:00–09:15", "AI331|M9|Machine Learning|10:00–11:15"],
+        )
         # The class of the course whose panel is open is marked, although the week was drawn later.
         marks = page.eval_on_selector_all(
             "#plbWeek button.wk-b",
@@ -528,7 +535,7 @@ class PlannerBoardOnlyTheseTests(PlannerBoardCase):
         self._tick(page, 22, 29)  # the same time on the same day
         self._build(page)
         self._pick(page, "B1")
-        self.assertEqual(self._alts(page), ["AI331|M9|10:00–11:15"])
+        self.assertEqual(self._alts(page), ["AI331|M9|Machine Learning|10:00–11:15"])
         page.locator(
             "#plbWeek .wk-b[data-kind='new'][data-code='AI331']"
         ).scroll_into_view_if_needed()
@@ -651,7 +658,7 @@ class PlannerBoardOnlyTheseTests(PlannerBoardCase):
         # The section's text, all of it, inside its box: not cut by the box, and not cut short by
         # its own line (whose height is the line's, not the letters': only the width is its own).
         whole = """(b) => {
-          const label = b.querySelector('.wk-b2 > bdi'), range = document.createRange();
+          const label = b.querySelector('.wk-sc'), range = document.createRange();
           range.selectNodeContents(label);
           const text = range.getBoundingClientRect();
           const box = b.getBoundingClientRect(), line = label.getBoundingClientRect();
@@ -667,7 +674,7 @@ class PlannerBoardOnlyTheseTests(PlannerBoardCase):
                 dashed = page.locator("#plbWeek .wk-b[data-kind='alt']").first
                 solid = page.locator("#plbWeek .wk-b[data-code='CS330']").first
                 for block, section in ((dashed, "M3"), (solid, "M3")):
-                    label = block.locator(".wk-b2 > bdi")
+                    label = block.locator(".wk-sc")
                     expect(label).to_be_visible()
                     self.assertEqual(label.text_content(), section)
                     self.assertEqual(block.evaluate(whole), [True, True, True])
@@ -690,7 +697,7 @@ class PlannerBoardOnlyTheseTests(PlannerBoardCase):
         )
         self.assertEqual(self._line(page), "الشعبة M1")
         self.assertIn("AI331: يجوز استخدام §M1 فقط.", self._status(page))
-        self.assertEqual(self._alts(page), ["AI331|M1|08:00–09:15"])
+        self.assertEqual(self._alts(page), ["AI331|M1|Machine Learning|08:00–09:15"])
         self.assertIn("شعبة أخرى", self._text(page, "#plbLegend"))
         self._tick(page, 22)
         self.assertEqual(self._line(page), "الشعب M1، M2")

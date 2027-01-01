@@ -49,7 +49,7 @@ from core.services.timetable_feedback_staff import (
 
 Kind = TimetableRequestChange.Kind
 
-#: The colours of a week (``--wk-c1`` to ``--wk-c10``): the course asked about has the first
+#: The colours of a week (``--c1`` to ``--c10``): the course asked about has the first
 #: of these. Where one student's change is shown, the other course that changes has the second
 #: and the rest stays grey, so that the two stand out.
 HUES = (3, 1, 2, 4, 5, 6, 7, 8, 9, 10)

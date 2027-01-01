@@ -53,7 +53,7 @@ def _drawing() -> set[str]:
 
 def test_the_names_of_the_drawing_are_known():
     drawing = _drawing()
-    assert {"wk-grid", "wk-b", "wk-cd", "wk-mk", "wk-df"} <= drawing
+    assert {"wk-grid", "wk-b", "wk-cd", "wk-nm", "wk-df"} <= drawing
     script = _read(SCRIPTS / "plan-week.js")
     assert not {name for name in drawing if name not in script}
     # And the other way round: a name or a value that the script gives, the style has a use for.

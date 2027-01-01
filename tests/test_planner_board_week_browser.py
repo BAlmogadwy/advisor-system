@@ -177,10 +177,10 @@ class PlannerBoardWeekLayoutTests(PlannerBoardCase):
         self.assertEqual(
             [" ".join(foot.split()) for foot in feet],
             [
-                "2 classes ends 11:15",
-                "1 class ends 14:00",
-                "2 classes ends 11:15",
-                "1 class ends 14:00",
+                "ends 11:15",
+                "ends 14:00",
+                "ends 11:15",
+                "ends 14:00",
                 "Online only",
             ],
         )

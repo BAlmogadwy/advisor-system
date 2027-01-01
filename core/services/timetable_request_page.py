@@ -20,7 +20,7 @@ from core.services.student_plan_page import campus_facts
 Kind = TimetableRequestChange.Kind
 Answer = TimetableRequestChange.Answer
 
-#: How many course colours there are (``--wk-c1`` to ``--wk-c10`` in plan-week.css).
+#: How many course colours there are (``--c1`` to ``--c10`` in global.css).
 HUES = 10
 #: A kind of change as the styles name it, and its sign.
 KIND_KEY: Mapping[str, str] = {Kind.ADD: "add", Kind.CHANGE: "chg", Kind.DROP: "drop"}

@@ -989,8 +989,8 @@ class TheLayoutTests(_Browsers):
 
     def test_a_short_class_keeps_its_section_in_the_small_week(self):
         block = self._week_of_the_short_class(1440)
-        outer, label = block.bounding_box(), block.locator(".wk-b2").bounding_box()
-        self.assertEqual(block.locator(".wk-b2").inner_text().strip(), "M28")
+        outer, label = block.bounding_box(), block.locator(".wk-sc").bounding_box()
+        self.assertEqual(block.locator(".wk-sc").inner_text().strip(), "M28")
         self.assertLessEqual(
             label["x"] + label["width"], outer["x"] + outer["width"] + 1, (outer, label)
         )

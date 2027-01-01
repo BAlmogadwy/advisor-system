@@ -246,26 +246,26 @@ class PlannerBoardBuildBrowserTests(PlannerBoardCase):
         self.assertEqual(len(self._blocks(page, "own")), 6)
         self.assertEqual(sorted(self._blocks(page, "new")), ["AI331 new", "AI331 new", "AI342 new"])
         self.assertEqual(self._text(page, "#plbWeekName"), "Option C1 · Four afternoons")
-        # One entry for each mark the week has; a new class is marked "New" and keyed "added".
+        # One entry for each sign the week has.
         legend = page.locator("#plbLegend > span")
-        self.assertEqual(legend.all_text_contents(), ["Newadded", "registered"])
+        self.assertEqual(legend.all_text_contents(), ["added", "registered"])
         footers = page.eval_on_selector_all(
             "#plbWeek .wk-df", "fs => fs.map(f => f.innerText.replace(/\\s+/g, ' ').trim())"
         )
-        self.assertEqual(footers[0], "3 classes ends 13:15")
+        self.assertEqual(footers[0], "ends 13:15")
         self.assertEqual(footers[4], "Free")
         page.click("#plbTab_B1")
         footers = page.eval_on_selector_all(
             "#plbWeek .wk-df", "fs => fs.map(f => f.innerText.replace(/\\s+/g, ' ').trim())"
         )
-        self.assertEqual(footers[0], "3 classes ends 14:15")
+        self.assertEqual(footers[0], "ends 14:15")
         self._pick(page, "B3")
         self.assertEqual(len(self._blocks(page, "own")), 6)
         self.assertEqual(sorted(self._blocks(page, "new")), ["AI331 new", "AI331 new", "AI342 new"])
         footers = page.eval_on_selector_all(
             "#plbWeek .wk-df", "fs => fs.map(f => f.innerText.replace(/\\s+/g, ' ').trim())"
         )
-        self.assertEqual(footers[4], "1 class ends 10:15")
+        self.assertEqual(footers[4], "ends 10:15")
         page.click("#plbTabRegistered")
         self.assertEqual(self._blocks(page, "new"), [])
         self.assertEqual(len(self._blocks(page)), 6)
@@ -671,9 +671,7 @@ class PlannerBoardBuildBrowserTests(PlannerBoardCase):
             ],
         )
         self.assertEqual(self._text(page, "#plbWeekName"), "الخيار B2")
-        self.assertEqual(
-            page.locator("#plbLegend > span").all_text_contents(), ["جديدمضاف", "مسجّل"]
-        )
+        self.assertEqual(page.locator("#plbLegend > span").all_text_contents(), ["مضاف", "مسجّل"])
         self.assertEqual(self._cell(page, "AI342"), "غير مجدول في هذا الخيار")
         # The keys mirror: in a right-to-left page the left arrow goes to the next tab.
         page.click("#plbTab_B1")

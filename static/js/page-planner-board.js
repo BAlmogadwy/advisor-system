@@ -1319,7 +1319,7 @@
   }
   // One colour per course (planned and registered), given the first time the course appears for
   // this student and kept while other courses come and go; a hue freed by a removed course goes to
-  // a NEW course only. Ten hues (--wk-c1..10): past ten courses the least-used hue is shared.
+  // a NEW course only. Ten hues (--c1 to --c10): past ten courses the least-used hue is shared.
   const HUES = 10;
   function planKeys() {
     const keys = state.shortlist.map((c) => norm(c.course_code));

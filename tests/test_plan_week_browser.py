@@ -243,12 +243,16 @@ def test_every_word_can_be_read_on_every_colour(open_page, theme):
     assert found["weak"] == []
 
 
-@pytest.mark.parametrize(("theme", "edges"), [("light", 0.12), ("dark", 0.11)])
+@pytest.mark.parametrize(("theme", "edges"), [("light", 0.09), ("dark", 0.07)])
 def test_the_ten_colours_are_told_apart(open_page, theme, edges):
+    """By their edge. The wash a class stands on is faint, so that its words come first: a course
+    is told by its code, and its colour only ties its classes together (new look, 2027-01)."""
     page = open_page(theme=theme)
-    ten = [f"--wk-c{number}" for number in range(1, 11)]
+    ten = [f"--c{number}" for number in range(1, 11)]
     assert page.evaluate(OKLAB_MIN, ten) >= edges
-    assert page.evaluate(OKLAB_MIN, [f"{token}-t" for token in ten]) >= 0.05
+    # And each from the colour of a clash, which no course has.
+    for token in ten:
+        assert page.evaluate(OKLAB_MIN, [token, "--clash"]) >= edges, token
 
 
 def test_a_class_stands_at_its_hour_and_the_days_run_the_readers_way(open_page):
@@ -281,14 +285,15 @@ def test_a_class_stands_at_its_hour_and_the_days_run_the_readers_way(open_page):
             assert (place["axis"] < min(days)) == (language == "en"), (language, week, place)
 
 
-def test_a_mark_is_a_word_where_a_day_has_room_and_else_a_sign(open_page):
+def test_what_is_new_is_ringed_and_signed_at_every_width(open_page):
     page = open_page()
     page.evaluate(DRAW, [[1100, WEEK, {}], [740, WEEK, {}], [360, WEEK, {}]])
-    marks = """() => [...document.querySelectorAll('.wk-grid')].map((grid) => {
-      const first = grid.querySelector('.wk-b[data-kind="new"] .wk-b1');
-      return [first.querySelector('.wk-mk'), first.querySelector('svg')].map((n) => n.checkVisibility());
-    })"""
-    assert page.evaluate(marks) == [[True, False], [False, True], [False, True]]
+    marks = """() => [...document.querySelectorAll('.wk-grid')].map((grid) =>
+      ['new', 'own'].map((kind) => {
+        const box = grid.querySelector(`.wk-b[data-kind="${kind}"]`);
+        return [getComputedStyle(box).outlineStyle, box.querySelector('.wk-b1 > svg').checkVisibility()];
+      }))"""
+    assert page.evaluate(marks) == [[["solid", True], ["none", True]]] * 3
 
 
 #: Where the sentence begins and ends, and the lines that the class times in it take.

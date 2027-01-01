@@ -14,6 +14,20 @@
 /* Arabic (loads only when page lang=ar). */
 @import url('https://fonts.googleapis.com/css2?family=Noto+Naskh+Arabic:wght@400;500;600;700&display=swap');
 
+/* Until Inter has come, and where it never does: Arial, made as wide and as high as Inter, so
+   that nothing moves when Inter takes over. Latin letters only. Without it they would be drawn
+   by Naskh, which comes next. */
+@font-face {
+  font-family: 'Inter Stand-in'; font-weight: 400 500; unicode-range: U+0-5FF, U+2000-2BFF;
+  src: local('Arial'), local('ArialMT'), local('Liberation Sans'), local('Roboto');
+  size-adjust: 107%; ascent-override: 90.5%; descent-override: 22.5%; line-gap-override: 0%;
+}
+@font-face {
+  font-family: 'Inter Stand-in'; font-weight: 600 700; unicode-range: U+0-5FF, U+2000-2BFF;
+  src: local('Arial Bold'), local('Arial-BoldMT'), local('Liberation Sans Bold'), local('Roboto Bold'), local('Roboto-Bold');
+  size-adjust: 102%; ascent-override: 95%; descent-override: 23.5%; line-gap-override: 0%;
+}
+
 /* ============================================================
    DESIGN TOKENS
    ============================================================ */
@@ -135,12 +149,16 @@
   --edge-critical:    #f3cbc6;
   --edge-info:        #cbd3f8;
 
-  /* ── a course in a week: eight muted hues, a wash and its edge ──────
-     Pink is not one of them: in a week, pink is a clash and nothing else. */
-  --c1-bg: #e7effb; --c1: #3a6fd0;   --c2-bg: #eeeafa; --c2: #7656c6;
-  --c3-bg: #def1f0; --c3: #16868a;   --c4-bg: #faf0db; --c4: #b3770f;
-  --c5-bg: #eaf2dd; --c5: #678a22;   --c6-bg: #e8ecf2; --c6: #586884;
-  --c7-bg: #f4eae2; --c7: #95603a;   --c8-bg: #e0f0fa; --c8: #1c7cb2;
+  /* ── a course in a week: ten muted hues, a wash and its edge ────────
+     A course is told by its code; its colour only ties its classes together, so
+     the wash stays faint and the edge carries the hue (the nearest two edges are
+     0.09 apart in OKLab). Pink is not one of them: in a week, pink is a clash and
+     nothing else. */
+  --c1-bg: #e7effb; --c1: #3463c4;   --c2-bg: #eeeafa; --c2: #7d55c0;
+  --c3-bg: #def1f0; --c3: #128f8d;   --c4-bg: #faf0db; --c4: #b97a0f;
+  --c5-bg: #eaf2dd; --c5: #5f7d14;   --c6-bg: #e8ecf2; --c6: #50607e;
+  --c7-bg: #f4eae2; --c7: #85502f;   --c8-bg: #e0f0fa; --c8: #2b8fc6;
+  --c9-bg: #e2f0e6; --c9: #2c6b43;   --c10-bg: #fbe8e0; --c10: #b5512d;
   --clash-bg: #fce4ea; --clash: #c62c5b;
 
   /* ── the plan: what a course is to a student ─────────────────
@@ -195,7 +213,7 @@
      monospace is for a log or a piece of code, never for a course or a number:
      those take Inter's own tabular figures. Naskh also draws Latin letters,
      proportionally, so there it comes after every monospace. */
-  --font-body:      'Inter', 'Noto Naskh Arabic', system-ui, sans-serif;
+  --font-body:      'Inter', 'Inter Stand-in', 'Noto Naskh Arabic', system-ui, sans-serif;
   --font-mono:      'Cascadia Code', ui-monospace, Consolas, monospace, 'Noto Naskh Arabic';
 
   /* shadows belong to what floats (a menu, a dialog, a dragged card); a region
@@ -545,10 +563,11 @@ html[data-theme="dark"] {
   --edge-critical:    #6c3039;
   --edge-info:        #3a4787;
 
-  --c1-bg: #1c2d52; --c1: #6f9df0;   --c2-bg: #2c2754; --c2: #a58cea;
-  --c3-bg: #143b40; --c3: #3fb8bc;   --c4-bg: #3b2f16; --c4: #dba53f;
-  --c5-bg: #28351b; --c5: #9dc44d;   --c6-bg: #272e44; --c6: #8c9cbf;
-  --c7-bg: #3a2c24; --c7: #c99674;   --c8-bg: #15354d; --c8: #55b0e0;
+  --c1-bg: #1d2d4c; --c1: #6c99f2;   --c2-bg: #322748; --c2: #af92eb;
+  --c3-bg: #023635; --c3: #66d2cf;   --c4-bg: #402804; --c4: #eaad5e;
+  --c5-bg: #27330e; --c5: #a1c362;   --c6-bg: #282e39; --c6: #909fbb;
+  --c7-bg: #3f271a; --c7: #bc8362;   --c8-bg: #163142; --c8: #85c7f1;
+  --c9-bg: #153620; --c9: #5eac77;   --c10-bg: #472215; --c10: #e67d58;
   --clash-bg: #47212f; --clash: #f2688f;
 
   --pg-node-fill:     #181c34;
@@ -5117,7 +5136,7 @@ html[data-theme="dark"] .plb-req[aria-pressed="true"] { background: rgba(46,201,
 .plb-gterm { font-family: var(--font-body); font-size: var(--text-xl); font-weight: 400; line-height: 1.1; color: var(--ink); overflow-wrap: anywhere; }
 .plb-gpill { padding: 2px 10px; border-radius: var(--radius-pill); font-size: var(--text-xs); font-weight: 700; line-height: 18px; color: var(--ink); background: var(--plb-reg); border: 1px solid var(--plb-reg-edge); }
 .plb-gpill[data-result="sooner"] { background: var(--plb-new); border-color: var(--plb-new-edge); }
-.plb-gpill[data-result="later"] { background: var(--wk-c8-t); border-color: var(--wk-c8); }
+.plb-gpill[data-result="later"] { background: var(--c8-bg); border-color: var(--c8); }
 
 /* the apply bar's status */
 .plb-acts-st { margin: 0; display: flex; align-items: center; gap: 6px; font-size: var(--text-sm); font-weight: 700; line-height: 20px; color: var(--ink); }
@@ -9153,7 +9172,6 @@ html[data-theme="dark"] .ap-batch-bar {
 body:has(.login-wrap) {
     display: flex; align-items: center; justify-content: center;
     min-height: 100vh; margin: 0;
-    font-family: 'Inter', 'Noto Naskh Arabic', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   }
   .login-wrap {
     width: 100%; max-width: 420px; padding: 1.5rem;

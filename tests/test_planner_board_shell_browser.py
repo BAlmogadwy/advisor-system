@@ -575,7 +575,7 @@ class PlannerBoardShellBrowserTests(PlannerBoardCase):
             "#plbWeek .wk-b:not([data-kind='alt'])",
             "bs => bs.map(b => [b.dataset.code, b.style.gridColumn,"
             " b.querySelector('.wk-cd').textContent,"
-            " b.querySelector('.wk-b2 > bdi').textContent,"
+            " b.querySelector('.wk-sc').textContent,"
             " b.querySelector('.wk-b3').textContent])",
         )
         self.assertEqual(len(blocks), 6)
@@ -598,10 +598,10 @@ class PlannerBoardShellBrowserTests(PlannerBoardCase):
         self.assertEqual(
             footers,
             [
-                "2 classes ends 11:15",
-                "1 class ends 14:00",
-                "2 classes ends 11:15",
-                "1 class ends 14:00",
+                "ends 11:15",
+                "ends 14:00",
+                "ends 11:15",
+                "ends 14:00",
                 "Free",
             ],
         )
@@ -717,8 +717,8 @@ class PlannerBoardShellBrowserTests(PlannerBoardCase):
         footers = page.eval_on_selector_all(
             "#plbWeek .wk-df", "fs => fs.map(f => f.innerText.replace(/\\s+/g, ' ').trim())"
         )
-        self.assertEqual(footers[0], "محاضرتان تنتهي 11:15")
-        self.assertEqual(footers[1], "محاضرة تنتهي 14:00")
+        self.assertEqual(footers[0], "تنتهي 11:15")
+        self.assertEqual(footers[1], "تنتهي 14:00")
         self.assertEqual(footers[4], "فارغ")
         self.assertEqual(self._text(page, "#plbTabFacts1"), "4 أيام · الخميس فارغ")
         # Rules: the count in Arabic.

@@ -40,7 +40,7 @@ test('a timetable around what the student has: the week holds both, and the list
   const option = show(t, card('around')).querySelector('.sa-tt-option');
   assert.deepEqual(kinds(option), ['SP201 own', 'SP202 own', 'SP203 own', 'SP211 new']);
   assert.equal(classes(option).length, 8);
-  assert.deepEqual(words(all(option, '.wk-lg > span')), ['Newadded', 'as registered now']);
+  assert.deepEqual(words(all(option, '.wk-lg > span')), ['added', 'as registered now']);
   assert.equal(option.querySelector('.wk-list h5').textContent, 'Added courses');
   assert.deepEqual(list(option), ['SP211 M2 | ALGORITHMS II | Mon, Wed 10:30–11:45']);
   const said = words(all(option, '.sr-only li'));
@@ -107,7 +107,7 @@ test('a replacement marks the course that comes in, and no other', (t) => {
   const shown = show(t, { ...card('scratch'), mode: 'certified_replacement', replacement: { remove_course: course('SP999'), add_course: course('SP212') } });
   const [first] = all(shown, '.sa-tt-option');
   assert.deepEqual(kinds(first).filter((said) => !said.endsWith(' -')), ['SP212 new']);
-  assert.deepEqual(words(all(first, '.wk-lg > span')), ['Newadded']);
+  assert.deepEqual(words(all(first, '.wk-lg > span')), ['added']);
   assert.equal(first.querySelector('.wk-list h5').textContent, 'Courses');
 });
 
@@ -158,7 +158,7 @@ test('in Arabic the card says the same, in the words of the week', (t) => {
   const shown = show(t, card('around'), { isArabic: true });
   assert.equal(shown.dir, 'rtl');
   const option = shown.querySelector('.sa-tt-option');
-  assert.deepEqual(words(all(option, '.wk-lg > span')), ['جديدمضاف', 'كما هو مسجّل']);
+  assert.deepEqual(words(all(option, '.wk-lg > span')), ['مضاف', 'كما هو مسجّل']);
   assert.equal(option.querySelector('.wk-list h5').textContent, 'المقررات المضافة');
   assert.deepEqual(list(option), ['SP211 M2 | ALGORITHMS II | الاثنين، الأربعاء 10:30–11:45']);
   for (const time of all(option, '.wk-list .wk-nb bdi')) assert.equal(time.dir, 'ltr');

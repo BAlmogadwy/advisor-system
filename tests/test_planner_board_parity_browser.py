@@ -169,7 +169,7 @@ class PlannerBoardParityBrowserTests(PlannerBoardCase):
             "() => [...document.querySelectorAll('#plbWeek .wk-b[data-kind=\"own\"]')]"
             ".map(b => [b.dataset.code, b.dataset.hue || '',"
             " !!b.querySelector('.wk-b1 > .wk-cd + svg'),"
-            " b.querySelector('.wk-b2 > bdi')?.textContent || ''])"
+            " b.querySelector('.wk-sc')?.textContent || ''])"
         )
         self.assertEqual(len(blocks), 6)
         sections = {"CS301": "M1", "CS322": "M2", "CS330": "M3"}
@@ -191,7 +191,7 @@ class PlannerBoardParityBrowserTests(PlannerBoardCase):
         edges = page.evaluate(
             """() => [...document.querySelectorAll('#plbWeek .wk-b[data-kind="own"]')].map(b => {
               const probe = document.body.appendChild(document.createElement('i'));
-              probe.style.color = `var(--wk-c${b.dataset.hue})`;
+              probe.style.color = `var(--c${b.dataset.hue})`;
               const token = getComputedStyle(probe).color;
               probe.remove();
               const s = getComputedStyle(b);
