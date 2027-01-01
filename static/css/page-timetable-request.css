@@ -276,6 +276,7 @@
   .rq-view > .ux-seg-item > span { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .rq-line > .tab-line-end { justify-content: flex-start; gap: 0 20px; }
   .rq-ticks { gap: 0 20px; }
+  .rq-tick > .ux-info, .rq-by .table-group-row .ux-info { margin-inline-start: -10px; }
   html body .rq-line .btn.btn-sm { min-block-size: 44px; }
 }
 

@@ -127,8 +127,8 @@ LAYOUT = r"""(part) => {
     const node = walker.currentNode, parent = node.parentElement;
     const words = node.textContent.trim().slice(0, 40);
     if (!words || parent.closest('.sr-only, .visually-hidden, option, script')) continue;
-    // A name longer than its class ends in an ellipsis: what a class shows is for WEEK_FAULTS.
-    if (parent.closest('.wk-nm')) continue;
+    // What a class of the week has no room for is a question for WEEK_FAULTS (tests/week_support.py).
+    if (parent.closest('.wk-b') && !parent.closest('.wk-cd, .wk-sc, .wk-b--on > .wk-b3')) continue;
     if (!parent.checkVisibility({ checkVisibilityCSS: true })) continue;
     // A table's heading row that is there for a screen reader alone.
     let unseen = false;

@@ -127,7 +127,7 @@ def reach_of(staff: service.Staff, demand: Demand, language: str) -> Reach:
     )
 
 
-def _with_side(name: object, sides: Collection[str], language: str) -> SafeString:
+def _with_side(name: str, sides: Collection[str], language: str) -> SafeString:
     """``name``, and the side of somebody who has one side of the college there."""
     if len(sides) != 1:
         return conditional_escape(name)
@@ -367,6 +367,7 @@ def _figures(part: _Part, reach: Reach, department: str, way: Row, language: str
         if sums.oldest is not None
         else ""
     )
+    where: str
     if short.seats is None:
         where = t["short_unknown"]
     elif short.sections:
