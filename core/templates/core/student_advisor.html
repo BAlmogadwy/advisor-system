@@ -1,22 +1,19 @@
 {% extends "core/base.html" %}
-{% load static i18n %}{% get_current_language as LANGUAGE_CODE %}
+{% load static i18n icons %}{% get_current_language as LANGUAGE_CODE %}
 
-{% block title %}{% if LANGUAGE_CODE == 'ar' %}مرشد التخطيط الأكاديمي{% else %}Academic Planning Adviser{% endif %}{% endblock %}
-{% block main_padding %}sa-advisor-shell{% endblock %}
+{% block title %}{% if LANGUAGE_CODE == 'ar' %}المساعد الافتراضي{% else %}Virtual assistant{% endif %}{% endblock %}
 {% block main_attrs %}data-page="student-advisor"{% endblock %}
+{% block content_fill %} data-fill="viewport"{% endblock %}
 
-{% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}مرشد التخطيط الأكاديمي{% else %}Academic Planning Adviser{% endif %}{% endblock %}
-
-{% block page_chips %}
-  <span class="ph-chip ph-chip-page">{% if LANGUAGE_CODE == 'ar' %}الرقم الجامعي{% else %}University ID{% endif %}: {{ student_id }}</span>
-  {% if student and student.program %}<span class="ph-chip ph-chip-context student-program-chip">{{ student.program }}</span>{% endif %}
+{% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}المساعد الافتراضي{% else %}Virtual assistant{% endif %}{% endblock %}
+{% block page_chips %}{% info "saAbout" %}{% if LANGUAGE_CODE == 'ar' %}مساعد يعمل بالذكاء الاصطناعي. يجيب من بيانات سجلك واللوائح المعتمدة المتاحة للنظام، ويوضّح ما يحتاج إلى مراجعة بشرية.{% else %}An AI assistant. It answers from your own record and the approved regulations, and says what a person has to review.{% endif %}{% endinfo %}{% endblock %}
+{% block page_header_right %}
+  <button type="button" class="btn btn-outline-secondary ph-desk" id="saAskAdvisor" hidden>{% if LANGUAGE_CODE == 'ar' %}إحالة السؤال إلى مرشدي{% else %}Ask my advisor instead{% endif %}</button>
+  <button type="button" class="btn btn-icon btn-ghost sa-history-toggle" id="saHistoryToggle" aria-controls="saConversationDrawer" aria-expanded="false" aria-label="{% if LANGUAGE_CODE == 'ar' %}الجلسات السابقة{% else %}Previous sessions{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}الجلسات السابقة{% else %}Previous sessions{% endif %}">{% icon "history" 18 %}</button>
 {% endblock %}
 
-{% block page_intro %}
-  <p class="mb-0">{% if LANGUAGE_CODE == 'ar' %}اسأل عن خطتك الدراسية، أو متطلبات المقررات، أو اللوائح الأكاديمية. تعتمد الإجابات على بيانات سجلك واللوائح المعتمدة المتاحة للنظام.{% else %}Ask about your plan, prerequisites, or university regulations — answers come from your own record and the approved regulations.{% endif %}</p>
-{% endblock %}
-
-{% block extra_css %}{% include "core/partials/week_files.html" %}{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-student-advisor.css' %}?v=1">
+{% include "core/partials/week_files.html" %}{% endblock %}
 
 {% block content %}
 {% if advisor_lab %}
@@ -38,61 +35,23 @@
   </div>
 </section>
 {% endif %}
-<div class="sa-layout" id="saAdvisorLayout">
+<div class="sa-layout app-fill" id="saAdvisorLayout">
 
-  <button type="button" class="sa-drawer-backdrop" id="saHistoryBackdrop"
-          aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق جلسات الإرشاد السابقة{% else %}Close previous advising sessions{% endif %}"
-          tabindex="-1"></button>
-
-  {# ── conversations, newest activity first ── #}
-  <aside class="sa-sidebar card" id="saConversationDrawer"
-         aria-label="{% if LANGUAGE_CODE == 'ar' %}جلسات الإرشاد{% else %}Advising sessions{% endif %}"
-         aria-hidden="true">
+  {# Beside the conversation on a computer; where the window has no room for both, a drawer. #}
+  <button type="button" class="sa-drawer-backdrop" id="saHistoryBackdrop" aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق الجلسات السابقة{% else %}Close previous sessions{% endif %}" tabindex="-1"></button>
+  <aside class="sa-sidebar" id="saConversationDrawer" aria-label="{% if LANGUAGE_CODE == 'ar' %}الجلسات السابقة{% else %}Previous sessions{% endif %}">
     <div class="sa-sidebar-head">
-      <h2>{% if LANGUAGE_CODE == 'ar' %}جلسات الإرشاد السابقة{% else %}Previous advising sessions{% endif %}</h2>
-      <button type="button" class="sa-icon-btn" id="saHistoryClose"
-              aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق جلسات الإرشاد السابقة{% else %}Close previous advising sessions{% endif %}">
-        <span aria-hidden="true">×</span>
-      </button>
+      <h2>{% if LANGUAGE_CODE == 'ar' %}الجلسات السابقة{% else %}Previous sessions{% endif %}</h2>
+      <button type="button" class="btn btn-icon btn-ghost" id="saHistoryClose" aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق الجلسات السابقة{% else %}Close previous sessions{% endif %}">{% icon "close" 18 %}</button>
     </div>
-    <p class="sa-muted sa-empty" id="saConvEmpty" hidden>
-      {% if LANGUAGE_CODE == 'ar' %}لا توجد جلسات إرشاد سابقة.{% else %}No previous advising sessions.{% endif %}
-    </p>
-    {# A real <ul>: the buttons keep their button role and the list keeps its list role. #}
+    <button type="button" class="btn btn-outline-secondary sa-new-chat" id="saNewChat">{% icon "plus" 16 %}<span>{% if LANGUAGE_CODE == 'ar' %}جلسة جديدة{% else %}New session{% endif %}</span></button>
+    <p class="sa-empty" id="saConvEmpty" hidden>{% if LANGUAGE_CODE == 'ar' %}لا توجد جلسات سابقة{% else %}No previous sessions{% endif %}</p>
+    {# Newest activity first. A real <ul>: the buttons keep their button role and the list keeps its list role. #}
     <ul id="saConvList" class="sa-conv-list"></ul>
-    <form method="post" action="/logout/" class="sa-drawer-logout">
-      {% csrf_token %}
-      <button type="submit" class="btn btn-sm btn-outline-secondary w-100">
-        {% if LANGUAGE_CODE == 'ar' %}تسجيل الخروج{% else %}Log out{% endif %}
-      </button>
-    </form>
   </aside>
 
-  {# ── the open conversation ── #}
-  <section class="sa-main card">
-    <header class="sa-workspace-head">
-      <div class="sa-workspace-identity">
-        <span class="sa-workspace-mark" aria-hidden="true">AI</span>
-        <div>
-          <p class="sa-workspace-kicker">
-            {% if LANGUAGE_CODE == 'ar' %}مرشد التخطيط الأكاديمي · مدعوم بالذكاء الاصطناعي{% else %}Academic planning adviser · AI-supported{% endif %}
-            {% if student and student.program %}<span class="sa-workspace-program">{{ student.program }}</span>{% endif %}
-          </p>
-          <h2 id="saThreadTitle">{% if LANGUAGE_CODE == 'ar' %}جلسة إرشاد جديدة{% else %}New advising session{% endif %}</h2>
-        </div>
-      </div>
-      <div class="sa-workspace-actions">
-        <button type="button" class="btn btn-neutral btn-sm sa-history-toggle" id="saHistoryToggle"
-                aria-controls="saConversationDrawer" aria-expanded="false">
-          <span aria-hidden="true">☰</span>
-          <span>{% if LANGUAGE_CODE == 'ar' %}الجلسات السابقة{% else %}Previous sessions{% endif %}</span>
-        </button>
-        <button type="button" class="btn btn-sm btn-primary sa-new-chat" id="saNewChat">
-          <span aria-hidden="true">＋</span>
-          <span>{% if LANGUAGE_CODE == 'ar' %}جلسة إرشاد جديدة{% else %}New advising session{% endif %}</span>
-        </button>
-      </div>
-    </header>
+  <section class="sa-main" aria-labelledby="saThreadTitle">
+    <h2 class="visually-hidden" id="saThreadTitle">{% if LANGUAGE_CODE == 'ar' %}جلسة جديدة{% else %}New session{% endif %}</h2>
     <div class="va-chat">
       {% comment %}
         The thread is NOT the live region. renderMessages() empties and rebuilds it,
@@ -102,64 +61,46 @@
         multi-line one is not parsed as a comment at all: it renders to the student.)
       {% endcomment %}
       <div class="va-messages" id="saMessages" role="log" aria-busy="false">
-        <div class="sa-empty-state" id="saEmptyState">
-          <span class="sa-empty-mark" aria-hidden="true">AI</span>
-          <h3>{% if LANGUAGE_CODE == 'ar' %}لنراجع خطتك الأكاديمية{% else %}Let’s review your academic plan{% endif %}</h3>
-          <p class="sa-muted" id="saWelcome">
-            {% if LANGUAGE_CODE == 'ar' %}اختر ما تريد التخطيط له أو اسأل عن قرار أكاديمي. أراجع بيانات سجلك واللوائح المعتمدة المتاحة للنظام، وأوضح ما يحتاج إلى مراجعة بشرية.{% else %}Choose what you want to plan or ask about an academic decision. I review your available record and approved rules, and identify anything that needs human review.{% endif %}
-          </p>
-          <div class="va-examples" id="saExamples">
-            {% if LANGUAGE_CODE == 'ar' %}
-              <button type="button" data-sa-example="ما المدة التقديرية المتبقية لإكمال متطلبات خطتي الدراسية؟"><span aria-hidden="true">◎</span><strong>المدة المتبقية لإكمال الخطة</strong></button>
-              <button type="button" data-sa-example="ما المقررات التي استوفيت متطلباتها الأكاديمية؟"><span aria-hidden="true">＋</span><strong>المقررات المستوفية للمتطلبات</strong></button>
-              <button type="button" data-sa-example="أنشئ لي جدولًا مقترحًا حول شُعبي المسجّلة فعليًا، من دون تعارض بين الأوقات المسجّلة."><span aria-hidden="true">▦</span><strong>إنشاء جدول مقترح</strong></button>
-              <button type="button" data-sa-example="هل توجد تعارضات زمنية في الجدول المسجّل فعليًا؟"><span aria-hidden="true">⇄</span><strong>فحص تعارضات الجدول المسجّل فعليًا</strong></button>
-              <button type="button" data-sa-example="هل يؤثر استبدال أحد مقررات الجدول المسجّل فعليًا في المسار التقديري لإكمال الخطة؟"><span aria-hidden="true">↗</span><strong>أثر المقررات في مسار الخطة</strong></button>
-              <button type="button" data-sa-example="ما الحد الأقصى لعدد مرات الانسحاب من مقرر؟"><span aria-hidden="true">↩</span><strong>الحد الأقصى لمرات الانسحاب</strong></button>
-            {% else %}
-              <button type="button" data-sa-example="Approximately how many terms remain until I complete my degree plan?"><span aria-hidden="true">◎</span><strong>Terms remaining</strong></button>
-              <button type="button" data-sa-example="Which courses can I take this term?"><span aria-hidden="true">＋</span><strong>What can I take?</strong></button>
-              <button type="button" data-sa-example="Build a proposed timetable around my current sections without clashes."><span aria-hidden="true">▦</span><strong>Build a timetable</strong></button>
-              <button type="button" data-sa-example="Does my current timetable have any clashes?"><span aria-hidden="true">⇄</span><strong>Check my clashes</strong></button>
-              <button type="button" data-sa-example="Can replacing a current course improve my graduation plan?"><span aria-hidden="true">↗</span><strong>Improve graduation plan</strong></button>
-              <button type="button" data-sa-example="How many times may I withdraw from a course?"><span aria-hidden="true">↩</span><strong>Withdrawal limit</strong></button>
-            {% endif %}
-          </div>
-        </div>
+        <div class="empty-state sa-empty-state" id="saEmptyState">{% icon "message" 28 %}<p class="empty-title">{% if LANGUAGE_CODE == 'ar' %}جلسة جديدة{% else %}New session{% endif %}</p><noscript><p>{% if LANGUAGE_CODE == 'ar' %}يحتاج المساعد إلى JavaScript.{% else %}The assistant needs JavaScript.{% endif %}</p></noscript></div>
       </div>
 
-      <button type="button" class="sa-jump-latest" id="saJumpLatest" hidden
-              aria-label="{% if LANGUAGE_CODE == 'ar' %}الانتقال إلى أحدث رسالة{% else %}Jump to latest message{% endif %}">
-        <span aria-hidden="true">↓</span>
-      </button>
+      <button type="button" class="sa-jump-latest" id="saJumpLatest" hidden aria-label="{% if LANGUAGE_CODE == 'ar' %}الانتقال إلى أحدث رسالة{% else %}Jump to latest message{% endif %}">{% icon "chevron-down" 18 %}</button>
 
       <p class="sa-status-region visually-hidden" id="saStatus" role="status" aria-live="polite"></p>
-      <p class="sa-error" id="saComposerError" role="alert" hidden></p>
+      <div class="va-foot">
+        <p class="sa-error" id="saComposerError" role="alert" hidden></p>
 
-      <form class="va-composer" id="saForm" autocomplete="off">
-        {% csrf_token %}
-        <label class="visually-hidden" for="saQuestion">{% if LANGUAGE_CODE == 'ar' %}سؤالك{% else %}Your question{% endif %}</label>
-        {% comment %}
-          dir="auto": the interface language is not the language the student types
-          in. Arabic typed into the default English UI went into a left-to-right
-          field, so the caret sat at the wrong end and the question read backwards
-          while it was being written. The value's own first strong character
-          decides, live, as it is typed.
+        <div class="va-examples" id="saExamples" role="group" aria-label="{% if LANGUAGE_CODE == 'ar' %}أسئلة للبدء{% else %}Questions to start with{% endif %}">
+          {% if LANGUAGE_CODE == 'ar' %}
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-sa-example="ما المدة التقديرية المتبقية لإكمال متطلبات خطتي الدراسية؟">الفصول المتبقية</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-sa-example="ما المقررات التي استوفيت متطلباتها الأكاديمية؟">ما المتاح لي؟</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-sa-example="أنشئ لي جدولًا مقترحًا حول شُعبي المسجّلة فعليًا، من دون تعارض بين الأوقات المسجّلة.">إنشاء جدول مقترح</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-sa-example="هل توجد تعارضات زمنية في الجدول المسجّل فعليًا؟">فحص التعارض</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-sa-example="هل يؤثر استبدال أحد مقررات الجدول المسجّل فعليًا في المسار التقديري لإكمال الخطة؟">تحسين خطة التخرج</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-sa-example="ما الحد الأقصى لعدد مرات الانسحاب من مقرر؟">حدود الانسحاب</button>
+          {% else %}
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-sa-example="Approximately how many terms remain until I complete my degree plan?">Terms remaining</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-sa-example="Which courses can I take this term?">What can I take?</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-sa-example="Build a proposed timetable around my current sections without clashes.">Build a timetable</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-sa-example="Does my current timetable have any clashes?">Check my clashes</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-sa-example="Can replacing a current course improve my graduation plan?">Improve my plan</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-sa-example="How many times may I withdraw from a course?">Withdrawal limit</button>
+          {% endif %}
+        </div>
 
-          ({% comment %}, not {# #} — the hash form is SINGLE-LINE only, and a
-          multi-line one is not a comment at all: it renders to the student. This
-          screen has now been bitten by it five times, and this file already says
-          so 30 lines above.)
-        {% endcomment %}
-        <textarea class="va-input" id="saQuestion" maxlength="1000" dir="auto" rows="1"
-                  placeholder="{% if LANGUAGE_CODE == 'ar' %}ما الذي تريد التخطيط له أو حسمه؟{% else %}What would you like to plan or decide?{% endif %}" required></textarea>
-        <button class="btn btn-primary" id="saSend" type="submit"
-                aria-label="{% if LANGUAGE_CODE == 'ar' %}إرسال السؤال{% else %}Send question{% endif %}"
-                title="{% if LANGUAGE_CODE == 'ar' %}إرسال السؤال{% else %}Send question{% endif %}">
-          <span class="sa-send-label">{% if LANGUAGE_CODE == 'ar' %}إرسال{% else %}Send{% endif %}</span>
-          <span class="sa-send-icon" aria-hidden="true">↑</span>
-        </button>
-      </form>
+        <form class="va-composer" id="saForm" autocomplete="off">
+          {% csrf_token %}
+          <label class="visually-hidden" for="saQuestion">{% if LANGUAGE_CODE == 'ar' %}سؤالك{% else %}Your question{% endif %}</label>
+          {% comment %}
+            dir="auto": the interface language is not the language the student types
+            in. The value's own first strong character decides, live, as it is typed:
+            Arabic typed into an English page would otherwise read backwards, with the
+            caret at the wrong end, while it is being written.
+          {% endcomment %}
+          <textarea class="va-input" id="saQuestion" maxlength="1000" dir="auto" rows="1" placeholder="{% if LANGUAGE_CODE == 'ar' %}سؤال عن خطتك أو مقرراتك أو جدولك{% else %}Ask about your plan, courses or timetable{% endif %}" data-short-placeholder="{% if LANGUAGE_CODE == 'ar' %}سؤال عن خطتك{% else %}Ask about your plan{% endif %}" required></textarea>
+          <button class="btn btn-primary va-send" id="saSend" type="submit" aria-label="{% if LANGUAGE_CODE == 'ar' %}إرسال السؤال{% else %}Send question{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}إرسال السؤال{% else %}Send question{% endif %}">{% icon "send" 16 %}</button>
+        </form>
+      </div>
     </div>
   </section>
 </div>
@@ -177,10 +118,13 @@
       messages: "{% url 'advisor_conversation_messages' conversation_id='CONVERSATION_ID' %}",
       send:     "{% url 'advisor_conversation_send' conversation_id='CONVERSATION_ID' %}",
       feedback: "{% url 'advisor_message_feedback' message_id='MESSAGE_ID' %}",
-      escalate: "{% url 'advisor_escalation_create' message_id='MESSAGE_ID' %}"
+      escalate: "{% url 'advisor_escalation_create' message_id='MESSAGE_ID' %}",
+      plan:       "{% url 'student_plan_map' %}",
+      graduation: "{% url 'student_graduation' %}",
+      timetable:  "{% url 'student_timetable_start' %}"
     }
   };
 </script>
 <script src="{% static 'js/prereq-graph.js' %}?v=10"></script>
-<script src="{% static 'js/page-student-advisor.js' %}?v=36" defer></script>
+<script src="{% static 'js/page-student-advisor.js' %}?v=37" defer></script>
 {% endblock %}

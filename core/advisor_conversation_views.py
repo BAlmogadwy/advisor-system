@@ -401,7 +401,7 @@ def _post_message(request: HttpRequest, principal, conversation_id: str) -> Json
                 error=_in_page_language(
                     request,
                     "تعذّرت الإجابة الآن، وقد حُفظ سؤالك.",
-                    "The adviser could not answer just now. Your question was saved.",
+                    "The assistant could not answer just now. Your question was saved.",
                 ),
             ),
             status=503,

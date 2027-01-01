@@ -35,7 +35,7 @@ OTHERS = (9001002, 9001003, 9001004)
 ADVISER = "core.services.student_advisor_v2.answer_student_advisor"
 STILL = "Your previous question is still being answered. Wait for the answer, then ask again."
 COMMON = (
-    "The adviser has answered as many questions as one day allows. "
+    "The assistant has answered as many questions as one day allows. "
     "Please try again later, or write to your academic advisor."
 )
 
