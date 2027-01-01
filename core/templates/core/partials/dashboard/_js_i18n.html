@@ -441,27 +441,6 @@
      UX ADDITIONS — purely additive, zero existing logic changed
      ════════════════════════════════════════════════════════════════ */
 
-  /* ── REC 5: Update context chip when student plan loads ── */
-  (() => {
-    const origLoadPlan = q('loadStudentPlan');
-    if (!origLoadPlan) return;
-    const chip = q('phContextChip');
-    if (!chip) return;
-    const observer = new MutationObserver(() => {
-      const meta = q('studentPlanMeta');
-      // T.studentMeta writes «الطالب …» in Arabic, which never contains
-      // 'Student'. startsWith, not includes: the Arabic error lines
-      // («أدخل رقم الطالب أولاً.») contain the word but are not a student.
-      const text = meta ? meta.textContent : '';
-      if (text && (IS_AR ? text.startsWith('الطالب ') : text.includes('Student'))) {
-        chip.textContent = meta.textContent.split('•')[0].trim();
-        chip.classList.remove('d-none');
-      }
-    });
-    const meta = q('studentPlanMeta');
-    if (meta) observer.observe(meta, { childList: true, characterData: true, subtree: true });
-  })();
-
   /* ── REC 6: ⌘K / Ctrl+K command palette (enhanced with keyboard nav) ── */
   (() => {
     const palette = q('cmdPalette');

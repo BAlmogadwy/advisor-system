@@ -13,8 +13,8 @@
 {% block page_chips %}
           {% if role != "SUPER_ADMIN" %}<span class="ph-chip ph-chip-scope" title="{{ role_scope_hint }}">{{ role_scope_hint }}</span>{% endif %}
           {% if scope_departments %}<span class="ph-chip ph-chip-dept">{{ scope_departments|join:", " }}</span>{% endif %}
-          <span class="ph-chip ph-chip-context d-none" id="phContextChip"></span>
 {% endblock %}
+{% block page_header_right %}{% include "core/partials/dashboard/_bar.html" %}{% endblock %}
 
 {% block content %}
     {% include "core/partials/dashboard/_panel_overview.html" %}

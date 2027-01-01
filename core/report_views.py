@@ -10,8 +10,9 @@ from django.views.decorators.http import require_GET
 
 from core.authz import role_required
 from core.models import Course, Prerequisite, ProgrammeRequirement, Student
-from core.services import real_sections
+from core.services import readable_names, real_sections
 from core.services.academic_settings import load_defaults
+from core.services.access.refusals import is_arabic
 from core.services.advisors import list_students_by_advisor, resolve_roster_scope
 from core.services.conflict_matrix import build_conflict_matrix_report, export_conflict_matrix_xlsx
 from core.services.course_identity import programme_course_names
@@ -40,12 +41,14 @@ from core.services.policy import (
 from core.services.rbac import ROLE_ADVISOR, ROLE_GENERAL_ADVISOR
 from core.services.recommender import recommend_next_courses
 from core.services.reporting import build_aggregate_counts
+from core.services.section_moves_copy import standing
 from core.services.student_helpers import (
     get_program_prerequisites,
     get_student_course_status_sets,
     get_student_program,
     normalize_code,
 )
+from core.services.student_sections import arabic_term_section_course_names
 from core.services.temp_files import read_and_remove, save_to_temp
 
 #: A workbook, a file name and PostgreSQL each refuse some of them.
@@ -673,6 +676,41 @@ def _elective_term(request: HttpRequest) -> tuple[tuple[int, int] | None, JsonRe
     return (asked[0], asked[1]), None
 
 
+def _named_for_a_page(payload: dict[str, Any], *, arabic: bool) -> None:
+    """Give a student's plan what a page says beside it: who the student is, and how each
+    course is called in the reader's language. Nothing of the plan itself changes."""
+    student = Student.objects.only(
+        "name", "gpa", "status", "total_earned_credits", "current_registered_credits"
+    ).get(pk=payload["student_id"])
+    payload["student"] = {
+        "name": readable_names.person_name(student.name),
+        "gpa": None if student.gpa is None else f"{student.gpa:.2f}",
+        "earned": int(student.total_earned_credits or 0),
+        "registered": int(student.current_registered_credits or 0),
+        "standing": standing(student.status, "ar" if arabic else "en"),
+    }
+    courses = [course for term in payload["terms"] for course in term["courses"]]
+    options = [one for course in courses for one in course.get("electives", ())]
+    codes = [str(course["course_code"]) for course in courses]
+    names = programme_course_names(payload["program"], codes)
+    in_arabic = (
+        arabic_term_section_course_names(
+            [*codes, *(one["course_code"] for one in options)], program=payload["program"]
+        )
+        if arabic
+        else {}
+    )
+    for course in courses:
+        code = str(course["course_code"])
+        course["course_name"] = in_arabic.get(code) or readable_names.course_name(
+            names.get(code, "")
+        )
+    for one in options:
+        one["course_name"] = in_arabic.get(one["course_code"]) or readable_names.course_name(
+            one["course_name"]
+        )
+
+
 @role_required(ROLE_ADVISOR)
 @require_GET
 @_plain_query
@@ -706,6 +744,7 @@ def student_plan_view(request: HttpRequest) -> JsonResponse:
     if payload is None:
         return JsonResponse({"error": "Failed to build student plan"}, status=500)
 
+    _named_for_a_page(payload, arabic=is_arabic(request))
     return JsonResponse(payload)
 
 
