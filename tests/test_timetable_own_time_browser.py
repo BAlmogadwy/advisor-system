@@ -199,8 +199,10 @@ class OwnTimeBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase):
                 " && document.querySelector('#ownTimeSeats .own-time-head')"
             )
             found += page.evaluate(WINDOW) + page.evaluate(CONTRAST, TEXT)
-            if height > 800 and page.evaluate(PLACE) != before:
-                found.append(f"moved from {before} to {page.evaluate(PLACE)}")
+            # The lines of Arabic have parts of a pixel: one is a rounding, not a move.
+            after = page.evaluate(PLACE)
+            if height > 800 and any(abs(a - b) > 1 for a, b in zip(before, after, strict=True)):
+                found.append(f"moved from {before} to {after}")
             # What the window and a selected class ask for by POST; nothing is saved.
             reads = ("/own-time/preview/", "/student-outcome-candidates/", "/repair/analyse/")
             found += [line for line in sent if not any(read in line for read in reads)]

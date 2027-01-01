@@ -470,7 +470,7 @@
       choose(null);
     });
 
-    const said = new Map([...boxes].map(([code, box]) => [code, folded(`${code} ${box.textContent.replaceAll(PARTS, '')}`)]));
+    const said = new Map([...boxes].map(([code, box]) => [code, folded(`${code} ${box.textContent.replaceAll('\u00ad', '')}`)]));
     /* Puts aside every course that is not looked for, and gives back the first that is. */
     function find(text) {
       const wanted = folded(text);

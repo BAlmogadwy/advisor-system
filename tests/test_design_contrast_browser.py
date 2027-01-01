@@ -159,8 +159,8 @@ NAMED = ", ".join(
 #: stops drawing one cannot pass by measuring nothing).
 MEASURED = {
     "workspace": ("#twValidationBadge", "tw-english-heading", "span.avatar"),
-    # The board's other controls stay hidden until a student is loaded: only Fetch
-    # is drawn on first load.
+    # The board's other controls stay hidden until a student is loaded: only the key in the
+    # field for the number is drawn on first load.
     "planner": ("#plbFetch",),
     "user-management": ("New user",),
     "graph": ("Sync Neo4j",),
@@ -334,7 +334,9 @@ class ContrastAndTypeFloorBrowserTests(StaticLiveServerTestCase):
         self.assertEqual(seen["failed"], [])
         self.assertGreater(seen["checked"], 0, "nothing in a C1 token was measured")
         for part in MEASURED.get(name, ()):
-            self.assertTrue(any(part in line for line in seen["named"]), f"{part} not measured")
+            self.assertTrue(
+                any(part in line for line in seen["named"]), f"{part} not measured: {seen['named']}"
+            )
         self.assertEqual(seen["teal"], [])
         self._assert_primaries_keep_the_pair_in_every_state(name, page)
         return seen
@@ -667,18 +669,18 @@ class ContrastAndTypeFloorBrowserTests(StaticLiveServerTestCase):
   const box = el => { const s = getComputedStyle(el), r = el.getBoundingClientRect();
     return {width: parseFloat(s.borderTopWidth), style: s.borderTopStyle, border: s.borderTopColor,
             back: s.backgroundColor, ink: s.color, top: r.top, focused: document.activeElement === el}; };
-  const state = document.getElementById('twValidationBadge');
-  return {skip: box(document.querySelector('.skip-link')),
-          dot: {...box(state), ...(s => ({width: parseFloat(s.borderTopWidth), style: s.borderTopStyle, border: s.borderTopColor}))(getComputedStyle(state, '::before'))}};
+  const state = document.getElementById('twValidationBadge'), skip = box(document.querySelector('.skip-link')), tag = box(state);
+  state.className = 'pill-status pill-g';   // a published timetable's
+  return {skip, tag, dot: {...box(state), ...(s => ({width: parseFloat(s.borderTopWidth), style: s.borderTopStyle, border: s.borderTopColor}))(getComputedStyle(state, '::before'))}};
 }"""
 
-    def test_forced_colours_keep_the_skip_links_box_and_a_states_dot(self) -> None:
+    def test_forced_colours_keep_the_skip_links_box_a_tags_and_a_states_dot(self) -> None:
         page = self._open("workspace", "light", forced=True)
         page.keyboard.press("Tab")
         seen = page.evaluate(self.BOXES)
         self.assertTrue(seen["skip"]["focused"])
         self.assertGreaterEqual(seen["skip"]["top"], 0, "the focused skip link is on screen")
-        for name in ("skip", "dot"):
+        for name in ("skip", "tag", "dot"):
             box = seen[name]
             with self.subTest(element=name):
                 self.assertGreaterEqual(box["width"], 1)
