@@ -77,7 +77,8 @@
             <div><dt>{% if LANGUAGE_CODE == 'ar' %}الطلاب{% else %}Students{% endif %}</dt><dd id="spKpiStudents">0</dd></div>
             <div><dt>{% if LANGUAGE_CODE == 'ar' %}المقررات{% else %}Courses{% endif %}</dt><dd id="spKpiCourses">0</dd></div>
             <div><dt>{% if LANGUAGE_CODE == 'ar' %}المقاعد المطلوبة{% else %}Places needed{% endif %}</dt><dd id="spKpiPlaces">0</dd></div>
-            <div><dt>{% if LANGUAGE_CODE == 'ar' %}الشعب{% else %}Sections{% endif %}</dt><dd id="spKpiSections">0</dd></div>
+            <div><dt>{% if LANGUAGE_CODE == 'ar' %}الشعب في الجدول{% else %}Sections on the timetable{% endif %}</dt><dd id="spKpiSections">0</dd></div>
+            <div id="spKpiOffTile" class="d-none"><dt>{% if LANGUAGE_CODE == 'ar' %}خارج الجدول{% else %}Not on the timetable{% endif %}{% info "spKpiOffMeans" %}{% if LANGUAGE_CODE == 'ar' %}شعب المشاريع والتدريب والمقررات المنتهية بالرقم 101. تُفتح هذه الشعب ولا يعطيها أي جدول وقتاً.{% else %}Sections of projects, training and the courses numbered 101. They are opened too, but no timetable gives them a time.{% endif %}{% endinfo %}</dt><dd id="spKpiOff">0</dd></div>
             <div><dt>{% if LANGUAGE_CODE == 'ar' %}الإشغال{% else %}Fill{% endif %}</dt><dd id="spKpiFill">0%</dd></div>
           </dl>
           {# The codes the rows begin with; the two files hold the same courses. #}
@@ -169,5 +170,5 @@
   const LANGUAGE_CODE = "{{ LANGUAGE_CODE|default:'en' }}";
   const djCsrfToken = "{{ csrf_token }}";
 </script>
-<script src="{% static 'js/page-section-planning.js' %}?v=24"></script>
+<script src="{% static 'js/page-section-planning.js' %}?v=25"></script>
 {% endblock %}

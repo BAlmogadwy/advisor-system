@@ -32,6 +32,7 @@ from django.test import Client
 
 from core.models import ProgrammeRequirement
 from core.services.rbac import ROLE_GENERAL_ADVISOR, ROLE_SUPER_ADMIN, ensure_role_groups
+from tests.info_sign_support import ask_the_sign
 from tests.live_server_idle import live_server_paused
 from tests.section_limits_support import limits_on_file, save_limit
 from tests.test_design_contrast_browser import MEASURE
@@ -85,12 +86,15 @@ def _row(
         "status": "full" if fill >= 90 else ("underfilled" if fill < 40 else ""),
         "limit_source": "rule",
         "slots": [],
+        "off_timetable": False,
+        "no_course": "",
         **extra,
     }
 
 
 # One side's plan (the women's): long names and the longest word a catalogue has, an elective under
-# its slot, a course that two departments open, one without a name, and each kind of fill.
+# its slot, a slot whose chosen course cannot be used (the longest of what a row can be), a project,
+# a course that two departments open, one without a name, and each kind of fill.
 PLAN = [
     _row("AI221", "ARTIFICIAL INTELLIGENCE PROGRAMMING", students=4, sections=1, cap=25, fill=16),
     _row(
@@ -112,6 +116,16 @@ PLAN = [
         cap=5,
         fill=100,
         limit_source="programme",
+        off_timetable=True,
+    ),
+    _row(
+        "AI4",
+        "DEPARTMENT ELECTIVE IV",
+        students=33,
+        sections=1,
+        cap=40,
+        fill=83,
+        no_course="invalid_mapping",
     ),
     _row(
         "CS323",
@@ -148,6 +162,15 @@ PLAN = [
 
 
 def _summary(rows: list[dict]) -> dict:
+    """The server's totals: of what is on the timetable, and apart of what is not."""
+    off = [row for row in rows if row["off_timetable"]]
+    return {
+        **_totals([row for row in rows if row not in off]),
+        "off_timetable": _totals(off),
+    }
+
+
+def _totals(rows: list[dict]) -> dict:
     departments: dict[str, dict] = {}
     for row in rows:
         d = departments.setdefault(
@@ -720,8 +743,8 @@ class SectionPlanningBrowserTests(StaticLiveServerTestCase):
         page.evaluate("document.activeElement.blur()")
         page.keyboard.press("/")
         expect(page.locator("#spDeptFilter")).to_be_focused()
-        page.keyboard.type("ai4")
-        expect(page.locator("#spTable tbody tr[data-code]:visible")).to_have_count(2)
+        page.keyboard.type("ai46")
+        expect(page.locator("#spTable tbody tr[data-code]:visible")).to_have_count(1)
         page.locator("#spToggleAdv").click()
         page.keyboard.press("/")
         expect(page.locator("#spAdvSearch")).to_be_focused()
@@ -751,7 +774,9 @@ class SectionPlanningBrowserTests(StaticLiveServerTestCase):
             fills = page.evaluate(self.FILLS)
             self.assertEqual([f["says"] for f in fills], [f"{r['fill_percent']}%" for r in PLAN])
             words = {"full": "Full", "underfilled": "Underfilled", "": ""}
-            self.assertEqual([f["word"] for f in fills], [words[r["status"]] for r in PLAN])
+            # A project and a slot without a course say what they are, with their name.
+            full = ["" if r["off_timetable"] or r["no_course"] else r["status"] for r in PLAN]
+            self.assertEqual([f["word"] for f in fills], [words[state] for state in full])
             for fill in fills:
                 self.assertGreater(fill["onPage"], 1.5, f"{theme}: {fill}")
                 self.assertGreater(fill["onTrack"], 1.5, f"{theme}: {fill}")
@@ -760,8 +785,49 @@ class SectionPlanningBrowserTests(StaticLiveServerTestCase):
             self.assertEqual((len(amber), len(grey), amber & grey), (1, 1, set()), theme)
             page.context.close()
 
+    # The figures over the plan, by row: where each name and each number stands, and whether the sign
+    # stands beside the last line of its name.
+    FIGURES = """() => {
+      const rows = {}, box = (el) => el.getBoundingClientRect();
+      for (const figure of document.querySelectorAll('#spCourses .fig-line > div')) {
+        if (!figure.checkVisibility()) continue;
+        const [name, number] = figure.children, letters = document.createRange();
+        letters.selectNodeContents(name.firstChild);
+        const lines = [...letters.getClientRects()], last = lines.at(-1), sign = name.querySelector('svg');
+        (rows[Math.round(box(figure).top)] ||= []).push({
+          name: Math.round(lines[0].top), number: Math.round(box(number).top), apart: box(number).top - last.bottom,
+          beside: !sign || (box(sign).top < last.bottom && box(sign).bottom > last.top) });
+      }
+      return Object.values(rows);
+    }"""
+
+    def test_what_is_not_on_the_timetable_has_a_figure_like_the_others_and_says_why(self) -> None:
+        for language, theme in (("en", "light"), ("ar", "dark")):
+            for wide_font in (False, True):
+                page = self._page(language, theme=theme, wide_font=wide_font)
+                self._generate(page)
+                for width in WIDTHS:
+                    page.set_viewport_size({"width": width, "height": 900})
+                    page.wait_for_function(SETTLED, arg=width)
+                    where = f"{language} {width} px{', wide fonts' if wide_font else ''}"
+                    rows = page.evaluate(self.FIGURES)
+                    self.assertEqual(sum(map(len, rows)), 6, f"{where}: {rows}")
+                    for row in rows:
+                        for part in ("name", "number"):
+                            self.assertEqual(len({one[part] for one in row}), 1, f"{where}: {row}")
+                        self.assertTrue(all(one["beside"] for one in row), f"{where}: {row}")
+                        # A sign makes no gap under its name.
+                        self.assertLess(min(one["apart"] for one in row), 4, f"{where}: {row}")
+                    if width in (1440, 769, 320):
+                        sign = page.locator("#spKpiOffTile .ux-info")
+                        # Words that Escape put away stay away until the mouse has moved.
+                        page.mouse.move(2, 2)
+                        wrong = ask_the_sign(page, sign, page.locator("#spTabCourses"))
+                        self.assertEqual(wrong, [], where)
+                page.context.close()
+
     TOTALS = """() => [...document.querySelectorAll('.sp-sum-table')].filter((table) => table.checkVisibility())
-      .map((table) => [...table.tFoot.rows[0].cells].map((cell) => { const s = getComputedStyle(cell);
+      .map((table) => [...table.querySelector('[data-sum-total]').cells].map((cell) => { const s = getComputedStyle(cell);
         return [s.borderTopStyle, s.borderTopWidth, s.borderTopColor, s.color].join(' '); }))"""
 
     def test_the_line_over_a_total_runs_over_every_column(self) -> None:

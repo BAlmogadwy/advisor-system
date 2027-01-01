@@ -46,6 +46,9 @@
 #spPane[aria-busy="true"] > .sp-view { opacity: .55; }
 .sp-top { display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; padding-inline-end: var(--page-pad); border-block-end: 1px solid var(--line); }
 .sp-top > .fig-line { flex: 1 1 auto; margin: 0; border: 0; }
+/* The numbers stand in line, also beside a name of two lines. */
+.sp-top > .fig-line > div { display: flex; flex-direction: column; }
+.sp-top > .fig-line > div > dd { margin-block-start: auto; }
 .sp-find { flex: none; inline-size: 170px; }
 .sp-note { position: relative; margin: 0; padding: 7px var(--page-pad); padding-inline-start: calc(var(--page-pad) + 15px); border-block-end: 1px solid var(--line-soft); color: var(--t1); line-height: 1.5; }
 .sp-note::before { content: ''; position: absolute; inset-block-start: calc(7px + .75em); inset-inline-start: var(--page-pad); box-sizing: border-box; inline-size: 7px; block-size: 7px; margin-block-start: -3.5px; border: 3.5px solid var(--dot-warning); border-radius: 50%; }
@@ -67,6 +70,8 @@
 .sp-page tbody .sp-c-code { color: var(--t0); font-weight: 600; white-space: nowrap; }
 .sp-page tbody .sp-c-code > .cr-id { color: inherit; font-weight: inherit; }
 .sp-page tbody .sp-c-name { color: var(--t2); overflow-wrap: break-word; }
+/* What a row is when it is no course with classes: with its name, and as long as it has to be. */
+.sp-c-name > .pill-status { color: var(--t2); font-size: var(--text-xs); font-weight: 400; white-space: normal; }
 .sp-page tbody .sp-c-hours, .sp-page tbody .sp-c-avg, .sp-page tbody .sp-c-default { color: var(--t2); }
 .sp-page tbody .sp-c-sections strong { color: var(--t0); font-weight: 600; }
 /* The elective slot a course fills, and the programs whose students are in a row. */
@@ -103,8 +108,9 @@
 @media (hover: hover) { .sp-sum-table tbody tr:hover > th[scope="row"] { background: var(--surface); } }
 .sp-sum-table tbody [data-col="sections"] { color: var(--t0); font-weight: 600; }
 .sp-sum-table tbody .sp-sum-sub > * { color: var(--t2); font-weight: 500; }
-.sp-sum-table tfoot :is(th, td) { block-size: 40px; padding: 5px var(--cell-x); color: var(--t0); font-weight: 600; }
-.sp-sum-table tfoot :is(th, td), .sp-sum-table tfoot tr::after { border-block: 1px solid var(--line); }
+/* What is not on the timetable follows after it: the line and the height say that the count ends here. */
+.sp-sum-table .sp-sum-total > :is(th, td) { block-size: 40px; color: var(--t0); font-weight: 600; }
+.sp-sum-table .sp-sum-total > :is(th, td), .sp-sum-table .sp-sum-total::after { border-block: 1px solid var(--line); }
 
 /* ── by program: a row each, its own table behind it ── */
 .sp-prog { border-block-end: 1px solid var(--line); }
@@ -194,10 +200,10 @@ body:has(.sp-foot:not([data-idle])) .back-to-top { display: none; }
   .sp-pane .table-wrap { --cell-x: 6px; }
   .sp-page thead .sp-c-default { inline-size: 1px; }
   .sp-page thead .sp-m-course { inline-size: 24%; }
-  .sp-page thead .sp-m-choice { inline-size: 38%; }
+  .sp-page thead .sp-m-choice { inline-size: 40%; }
   .sp-m-all > .sp-adv-all { float: none; }
   .sp-m-all > .sp-meet-owners { overflow: visible; }
-  .sp-page tbody .sp-c-name { overflow-wrap: anywhere; }
+  .sp-page tbody .sp-c-name, .sp-meet-table .sp-cell-sub { overflow-wrap: anywhere; }
 }
 /* The smallest phones. The groups of the departments say what their rows are: the head over them is
    only heard. */

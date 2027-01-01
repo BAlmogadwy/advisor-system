@@ -7,7 +7,9 @@
   recorded section, and those who left the university, are only counted, never
   pooled. No row, summary or export column carries M, F or a Total of the two.
 - The page's plan for a section is the builder's sizing of that section, per
-  programme and pooled.
+  programme and pooled, row by row, whatever the plan holds. The page has more
+  rows: projects, training and the 101 courses, which no timetable has. They
+  say so, and no total counts them: they are added up apart.
 - Declared limits hold in every view: the all-programmes view sizes a course
   by the lowest limit any programme in scope declares, through the same
   function the builder uses for a pooled scenario. Each section is sized by
@@ -15,8 +17,8 @@
 - COE is one of our departments: its courses take the local 25/40 rules, and
   the page reads that list from the server.
 - A resolved elective is planned for its slot, with the slot's declared limit
-  until it has one of its own, and slot demand that becomes no course is
-  reported.
+  until it has one of its own. A slot without a course has a row by its own
+  name, and students whom none of a slot's courses suits are reported.
 """
 
 from __future__ import annotations
@@ -38,6 +40,7 @@ from core.models import (
     Course,
     ElectiveCourse,
     ProgrammeRequirement,
+    ScenarioSectionBudget,
     Student,
     TermElective,
 )
@@ -55,6 +58,7 @@ from core.services.section_planning import (
     lowest_declared_capacities,
 )
 from tests.electives_support import map_elective
+from tests.one_teacher_support import FLAG_ON
 from tests.section_limits_support import limits_on_file, save_limit
 
 pytestmark = pytest.mark.django_db
@@ -123,16 +127,20 @@ def _recommend(
         )
         return {sid: list(by_program.get(programs[sid], [])) for sid in student_ids}
 
-    modules = ["core.services.reporting"]
-    if builder:
-        modules.append("core.services.recommender_batch")
-    for module in modules:
-        monkeypatch.setattr(f"{module}.batch_recommend", single)
-        monkeypatch.setattr(f"{module}.batch_recommend_multi_program", multi)
+    _recommenders(monkeypatch, single, multi, builder=builder)
 
 
-def _recommend_each(monkeypatch: pytest.MonkeyPatch, by_student: dict[int, list[str]]) -> None:
-    """Each student is recommended their own courses (read at call time)."""
+def _recommenders(monkeypatch: pytest.MonkeyPatch, single, multi, *, builder: bool) -> None:
+    for module in ("reporting", "recommender_batch")[: 1 + builder]:
+        monkeypatch.setattr(f"core.services.{module}.batch_recommend", single)
+        monkeypatch.setattr(f"core.services.{module}.batch_recommend_multi_program", multi)
+
+
+def _recommend_each(
+    monkeypatch: pytest.MonkeyPatch, by_student: dict[int, list[str]], *, builder: bool = False
+) -> None:
+    """Each student is recommended their own courses (read at call time; ``builder`` as in
+    ``_recommend``)."""
 
     def single(student_ids, _program, _year, _term, **_kw):
         return {sid: list(by_student.get(sid, [])) for sid in student_ids}
@@ -140,8 +148,7 @@ def _recommend_each(monkeypatch: pytest.MonkeyPatch, by_student: dict[int, list[
     def multi(student_ids, _year, _term, **_kw):
         return {sid: list(by_student.get(sid, [])) for sid in student_ids}
 
-    monkeypatch.setattr("core.services.reporting.batch_recommend", single)
-    monkeypatch.setattr("core.services.reporting.batch_recommend_multi_program", multi)
+    _recommenders(monkeypatch, single, multi, builder=builder)
 
 
 def _post(client: Client, endpoint: str, body: dict):
@@ -165,21 +172,21 @@ def _row(plan: list[dict], code: str) -> dict:
     return rows[0]
 
 
-def _export(client: Client, section: str, **body):
+def _export(client: Client, section: str, endpoint: str = "export", **body):
     """The response, and its workbook read as a CI machine reads it (no lxml there)."""
     from openpyxl import load_workbook
 
-    response = _post(client, "export", {"section": section, **body})
+    response = _post(client, endpoint, {"section": section, **body})
     assert response.status_code == 200, response.content
     content = b"".join(response.streaming_content)
     return response, load_workbook(io.BytesIO(content), data_only=False)
 
 
-def _sheet_rows(sheet) -> list[dict]:
-    headers = [cell.value for cell in sheet[2]]
+def _sheet_rows(sheet, head: int = 2) -> list[dict]:
+    headers = [cell.value for cell in sheet[head]]
     return [
         dict(zip(headers, [cell.value for cell in row], strict=False))
-        for row in sheet.iter_rows(min_row=3)
+        for row in sheet.iter_rows(min_row=head + 1)
         if row[0].value is not None
     ]
 
@@ -462,6 +469,151 @@ def test_each_section_is_sized_by_its_own_limit_on_the_page_and_in_the_builder(
         assert _sized(rows)["CS211::DATA_STRUCTURES"] == cs211
 
 
+@pytest.fixture
+def every_kind(monkeypatch: pytest.MonkeyPatch) -> None:
+    """All that a plan can hold at once, for the men and women of AI and CS, of two departments.
+
+    CS111 is another course in each plan, and AI's leaves out the name of MATH205. CYB386 is an
+    internship in AI and a class in CS. Each has a project; AI a training, CHEM101 and a row
+    without a code too.
+    AI1 and CS1 have AI463 (30 and 20 seats), AI2 has AI484 (4 hours, a limit of its own),
+    AI3 nothing, AI4 a course of other hours, and AI5 one that nobody may take yet."""
+    Course.objects.create(course_code="MATH205", description="CALCULUS II", is_external=True)
+    Course.objects.create(course_code="AI463", department="AI", is_external=True)
+    for program, code, cap, credits, name in (
+        ("AI", "AI331", None, 4, "MACHINE LEARNING"),
+        ("AI", "CS111", 35, 4, "PROGRAMMING I"),
+        ("AI", "MATH205", None, 3, " "),
+        ("AI", "CYB386", None, 3, "FIELD EXPERIENCE/INTERNSHIP"),
+        ("AI", "AI492", 5, 3, "CAPSTONE II"),
+        ("AI", "XX400", None, 2, "PRACTICAL TRAINING"),
+        ("AI", "CHEM101", None, 3, "INTRODUCTION TO CHEMISTRY"),
+        ("CS", "CS111", 30, 3, "FUNDAMENTALS OF PROGRAMMING"),
+        ("CS", "MATH205", 45, 3, "CALCULUS II"),
+        ("CS", "CYB386", None, 3, "MACHINE LEARNING FOR SECURITY"),
+        ("CS", "CS492", 5, 3, "GRADUATION PROJECT II"),
+    ):
+        _requirement(program, code, cap, credits=credits, name=name)
+    for program, slot, cap in (
+        *(("AI", f"AI{n}", None if n > 1 else 30) for n in range(1, 6)),
+        ("CS", "CS1", 20),
+    ):
+        _slot(program, slot, cap)
+    ProgrammeRequirement.objects.filter(course_code="AI2").update(credit_hours=4)
+    _publish("AI", "AI1", "AI463")
+    _publish("AI", "AI2", "AI484")
+    _publish("AI", "AI4", "AI485")
+    _publish("AI", "AI5", "AI486", prerequisites="AI999")
+    _publish("CS", "CS1", "AI463")
+    ElectiveCourse.objects.filter(course_code__in=["AI484", "AI485"]).update(credit_hours=4)
+    save_limit("AI", "AI484", 22)
+    wants: dict[int, list[str]] = {}
+    for program, first_id, men, women, lists in (
+        (
+            "AI",
+            541000001,
+            67,
+            94,
+            (
+                ["AI331", "CS111", "MATH205", "AI1"],
+                ["AI1", "AI2", "AI3", "AI492"],
+                ["AI331", "AI4", "AI5", "XX400", "CHEM101"],
+                ["CYB386", "AI3", "AI4", "AI492", " "],
+            ),
+        ),
+        (
+            "CS",
+            542000001,
+            81,
+            59,
+            (["CS111", "MATH205", "CS1"], ["CYB386", "CS1", "CS492"], ["MATH205", "CYB386"]),
+        ),
+    ):
+        ids = _students(program, first_id, men, section="M")
+        ids += _students(program, first_id + men, women, section="F")
+        wants.update({sid: lists[n % len(lists)] for n, sid in enumerate(ids)})
+    _recommend_each(monkeypatch, wants, builder=True)
+
+
+@pytest.mark.parametrize("apart", [False, True], ids=["pooled", "departments apart"])
+@pytest.mark.parametrize("section", ["M", "F"])
+@pytest.mark.parametrize("programs", [["AI"], ["CS"], ["AI", "CS"]], ids=",".join)
+def test_the_page_shows_the_sections_the_builder_makes_whatever_the_plan_holds(
+    planner: Client, every_kind, settings, programs, section, apart
+) -> None:
+    """Row by row: the students, the limit, the sections, the name and the hours. What the page
+    has more is marked as off the timetable, and no total counts it."""
+    from core.services.timetable_generate import generate_workspace_scenario
+
+    # A department's own sections need the rules about teachers.
+    for name, value in {**FLAG_ON, "TIMETABLE_SAME_TIME_TEACHERS": True}.items():
+        setattr(settings, name, value)
+    settings.TIMETABLE_DEPARTMENT_SECTIONS = apart
+    page = _generate(planner, section, program=",".join(programs))
+    single = len(programs) == 1
+    plan, summary = (
+        page[key]
+        for key in (("plan", "summary") if single else ("combined_plan", "combined_summary"))
+    )
+    built = generate_workspace_scenario(
+        1448, 1, programs, section=section, scenario_name="every kind", run_autoplace=False
+    )
+
+    made = {row["course_key"]: row for row in built["section_plan"]}
+    shown = {row["course_key"]: row for row in plan if not row["off_timetable"]}
+    assert len(shown) == sum(not row["off_timetable"] for row in plan), "a course has one row"
+    assert shown.keys() == made.keys()
+    for key, row in made.items():
+        assert {name: _without_short(shown[key][name]) for name in row} == row, key
+    assert any("departments" in row for row in made.values()) is (apart and not single)
+    off = summary.pop("off_timetable")
+    assert built["plan_summary"].pop("off_timetable")["total_sections"] == 0
+    assert summary == built["plan_summary"]
+    rest = [row for row in plan if row["off_timetable"]]
+    assert {row["course_code"] for row in rest} == {
+        *(["AI492", "XX400", "CHEM101", "CYB386"] if "AI" in programs else []),
+        *(["CS492"] if "CS" in programs else []),
+    }
+    assert (off["total_courses"], off["total_sections"], off["total_students"]) == (
+        len(rest),
+        sum(row["num_sections"] for row in rest),
+        sum(row["total_students"] for row in rest),
+    )
+    assert {row["course_code"]: row["no_course"] for row in plan if row["no_course"]} == (
+        {"AI3": "not_published", "AI4": "invalid_mapping"} if "AI" in programs else {}
+    )
+
+
+def test_an_elective_is_stored_with_its_own_hours_and_their_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The students' plan does not have the course, so the catalogue says its hours. With four of
+    them a class has 25 students at most, and 30 men need two."""
+    from core.services.timetable_generate import generate_workspace_scenario
+
+    _slot("AI", "AI2", None)
+    _publish("AI", "AI2", "AI484")
+    for model, code in ((ProgrammeRequirement, "AI2"), (ElectiveCourse, "AI484")):
+        model.objects.filter(course_code=code).update(credit_hours=4)
+    men = _students("AI", 541000001, 30)
+    _recommend_each(monkeypatch, dict.fromkeys(men, ["AI2"]), builder=True)
+
+    generate_workspace_scenario(
+        1448, 1, ["AI"], section="M", scenario_name="x", run_autoplace=False
+    )
+
+    stored = ScenarioSectionBudget.objects.get()
+    assert (stored.course_code, stored.credit_hours) == ("AI484", 4)
+    assert (stored.max_per_section, stored.planned_sections) == (25, 2)
+
+
+def _without_short(value):
+    """A cell of the page as the builder has it: it does not shorten a department's name."""
+    if not isinstance(value, list):
+        return value
+    return [{k: v for k, v in its.items() if k != "short"} for its in value]
+
+
 def test_the_builders_students_of_a_section_are_the_ones_the_page_counts() -> None:
     """get_student_ids (the timetable builder's) reads a section as the page
     does: trimmed of every blank, in either case; no section is neither."""
@@ -678,6 +830,10 @@ SECTIONS_HEADERS = [
 ]
 
 
+#: The rows a total of the Summary sheet counts, up to one row of the Sections sheet.
+ON_IT = 'Sections!L3:L{},"<>Not on the timetable"'
+
+
 @pytest.mark.parametrize(("section", "students", "sections"), [("M", 12, 1), ("F", 30, 2)])
 def test_the_export_is_the_chosen_sections_plan(
     planner: Client, mixed_sections, section, students, sections
@@ -712,9 +868,9 @@ def test_the_export_is_the_chosen_sections_plan(
         "Section": label,
         "Students": students,
         "No recorded section": 3,
-        "Courses": '=COUNTIF(Sections!I3:I3,">0")',
-        "Sections": "=SUM(Sections!I3:I3)",
-        "Seat demand": "=SUM(Sections!G3:G3)",
+        "Courses": f'=COUNTIFS(Sections!I3:I3,">0",{ON_IT.format(3)})',
+        "Sections": f"=SUMIFS(Sections!I3:I3,{ON_IT.format(3)})",
+        "Seat demand": f"=SUMIFS(Sections!G3:G3,{ON_IT.format(3)})",
     }
     assert summary.cell(row=5, column=1).value == (
         f"{label} students only: the other section is planned on its own. 3 students have no"
@@ -876,8 +1032,10 @@ def test_the_exports_totals_are_the_pages(
     sheet = workbook[sheet_name.replace("Sections", "Summary")]
     ref = f"'{sheet_name}'" if "-" in sheet_name else sheet_name
     last = 2 + len(rows)
-    assert sheet.cell(row=4, column=4).value == f"=SUM({ref}!I3:I{last})"
+    counted = ON_IT.format(last).replace("Sections!", f"{ref}!")
+    assert sheet.cell(row=4, column=4).value == f"=SUMIFS({ref}!I3:I{last},{counted})"
     assert sheet.cell(row=3, column=4).value == data["student_count"]
+    assert sheet.cell(row=sheet.max_row, column=1).value == "TOTAL", "nothing is counted apart"
 
 
 def test_the_multi_programme_export_writes_the_pooled_plan_first(
@@ -991,20 +1149,75 @@ def test_a_draft_on_the_slot_is_a_what_if_for_its_elective(planner: Client, elec
     assert limits_on_file()["AI", "AI1", "F"] == 30
 
 
-@pytest.mark.parametrize(
-    ("section", "dropped"),
-    [
-        ("M", {"program": "AI", "slot": "AI2", "reason": "not_published", "students": 5}),
-        ("F", {"program": "AI", "slot": "AI3", "reason": "no_eligible_course", "students": 3}),
-    ],
-)
-def test_slot_demand_that_becomes_no_course_is_reported_for_its_section(
-    planner: Client, electives, section, dropped
+def test_a_slot_without_a_course_has_a_row_and_one_that_suits_nobody_is_reported(
+    planner: Client, electives
 ) -> None:
-    data = _generate(planner, section, program="AI")
+    """Each for its own side: 5 men need AI2, and 3 women AI3."""
+    men, women = (_generate(planner, side, program="AI") for side in "MF")
 
-    assert data["electives"] == {"dropped": [dropped], "dropped_total": dropped["students"]}
-    assert {row["course_code"] for row in data["plan"]} == {"AI463"}
+    assert {row["course_code"]: row["no_course"] for row in men["plan"]} == {
+        "AI2": "not_published",
+        "AI463": "",
+    }
+    row = _row(men["plan"], "AI2")
+    assert (row["total_students"], row["max_per_section"], row["num_sections"]) == (5, 30, 1)
+    assert (row["limit_source"], row["off_timetable"]) == ("programme", False)
+    assert men["summary"]["total_sections"] == 4, "its section is counted: Generate makes it"
+    assert men["electives"] == {"dropped": [], "dropped_total": 0}, "the row has said it"
+
+    assert {row["course_code"] for row in women["plan"]} == {"AI463"}
+    nobodys = {"program": "AI", "slot": "AI3", "reason": "no_eligible_course", "students": 3}
+    assert women["electives"] == {"dropped": [nobodys], "dropped_total": 3}
+
+
+def test_a_slot_is_marked_for_the_programme_that_has_no_course_for_it(
+    planner: Client, electives, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Three plans have a slot AI2. AI has no course for it, CS one of other hours, and DS a
+    good one: nothing of DS stands under the name of the slot."""
+    need_it = list(range(503000001, 503000006))
+    for program, first_id, men in (("CS", 505000001, 7), ("DS", 506000001, 9)):
+        _slot(program, "AI2", None)
+        need_it += _students(program, first_id, men, section="M")
+    ProgrammeRequirement.objects.filter(program="CS", course_code="AI2").update(
+        course_name="CS ELECTIVE"
+    )
+    _publish("CS", "AI2", "CS463")
+    ElectiveCourse.objects.filter(course_code="CS463").update(credit_hours=4)
+    _publish("DS", "AI2", "DS463")
+    _recommend_each(monkeypatch, {sid: ["AI2"] for sid in need_it})
+
+    data = _generate(planner, "M", program="AI,CS,DS")
+
+    assert {
+        (row["course_code"], *row["programs"]): (row["no_course"], row["total_students"])
+        for row in data["combined_plan"]
+    } == {
+        ("AI2", "AI"): ("not_published", 5),
+        ("AI2", "CS"): ("invalid_mapping", 7),
+        ("DS463", "DS"): ("", 9),
+    }
+    assert [[row["no_course"] for row in one["plan"]] for one in data["programs"]] == [
+        ["not_published"],
+        ["invalid_mapping"],
+        [""],
+    ]
+
+
+def test_a_code_is_off_the_timetable_only_where_its_name_is(planner: Client, every_kind) -> None:
+    """CYB386 is AI's internship and a class in CS; the totals have the class alone."""
+    data = _generate(planner, "M", program="AI,CS")
+
+    rows = [row for row in data["combined_plan"] if row["course_code"] == "CYB386"]
+    assert {(row["course_name"], row["off_timetable"]) for row in rows} == {
+        ("FIELD EXPERIENCE/INTERNSHIP", True),
+        ("MACHINE LEARNING FOR SECURITY", False),
+    }
+    summary = data["combined_summary"]
+    (class_of_it,) = [d for d in summary["departments"] if d["department"] == "CYB"]
+    (internship,) = [d for d in summary["off_timetable"]["departments"] if d["department"] == "CYB"]
+    assert (class_of_it["courses"], internship["courses"]) == (1, 1)
+    assert (class_of_it["students"], internship["students"]) == (54, 16)
 
 
 def test_a_slot_whose_only_course_fills_the_students_other_slot_is_reported(
@@ -1132,10 +1345,103 @@ def test_the_export_names_the_slot_and_the_limits_source(planner: Client, electi
     assert row["Max/Section"] == 30
     assert row["Limit from"] == "Slot AI1 limit"
     assert row["Fills slot"] == "AI1"
-    note = workbook.worksheets[1].cell(row=6, column=1).value
-    assert note == (
-        "Elective-slot demand that became no course: 5 — AI AI2: not published for this term (5)"
+    assert workbook.worksheets[1].cell(row=6, column=1).value is None, "no slot is left out"
+
+
+def _summary_tables(sheet, rows: list[dict]) -> dict[str, dict[str, tuple[int, ...]]]:
+    """The Summary sheet's tables of departments, worked out as Excel does: title -> department
+    -> sections, courses, seat demand, teaching hours."""
+    ref = f"'{rows[0]['sheet']}'" if "-" in rows[0]["sheet"] else rows[0]["sheet"]
+    last = 2 + len(rows)
+    column = {
+        name: f"{ref}!{letter}3:{letter}{last}"
+        for name, letter in zip("BEGIL", "BEGIL", strict=True)
+    }
+    tables: dict[str, dict[str, tuple[int, ...]]] = {}
+    title = first = None
+    for r in range(7, sheet.max_row + 1):
+        name, *cells = (sheet.cell(row=r, column=c).value for c in range(1, 6))
+        if name in ("Department Summary", "Not on the timetable"):
+            title, first = name, r + 2
+            tables[title] = {}
+        elif name == "TOTAL":
+            assert cells == [f"=SUM({c}{first}:{c}{r - 1})" for c in "BCDE"]
+            tables[title][name] = tuple(map(sum, zip(*tables[title].values(), strict=True)))
+        elif name and name != "Department":
+            sign = "=" if title == "Not on the timetable" else "<>"
+            its = f'({column["B"]}="{name}")*({column["L"]}{sign}"Not on the timetable")'
+            assert cells == [
+                f"=SUMPRODUCT({its}*{column['I']})",
+                f"=SUMPRODUCT({its}*({column['I']}>0))",
+                f"=SUMPRODUCT({its}*{column['G']})",
+                f"=SUMPRODUCT({its}*{column['I']}*{column['E']})",
+            ]
+            kept = [
+                row
+                for row in rows
+                if row["Department"] == name
+                and (row["Status"] == "Not on the timetable") is (sign == "=")
+            ]
+            sections = [math.ceil(row["Students"] / row["Max/Section"]) for row in kept]
+            tables[title][name] = (
+                sum(sections),
+                sum(n > 0 for n in sections),
+                sum(row["Students"] for row in kept),
+                sum(n * row["Credits"] for n, row in zip(sections, kept, strict=True)),
+            )
+    return tables
+
+
+@pytest.mark.parametrize("section", ["M", "F"])
+@pytest.mark.parametrize("program", ["AI", "AI,CS"])
+def test_the_export_adds_up_what_is_off_the_timetable_apart(
+    planner: Client, every_kind, program, section
+) -> None:
+    """In both workbooks a row says what it is, and the plan's totals are the page's."""
+    data = _generate(planner, section, program=program)
+    plan, summary = (
+        (data["combined_plan"], data["combined_summary"])
+        if data["mode"] == "multi"
+        else (data["plan"], data["summary"])
     )
+    _response, workbook = _export(planner, section, program=program)
+    sheet, totals = workbook.worksheets[:2]
+    rows = [{**row, "sheet": sheet.title} for row in _sheet_rows(sheet)]
+
+    marked = {
+        "AI3": "No course chosen",
+        "AI4": "The chosen courses cannot be used",
+        **dict.fromkeys(("AI492", "XX400", "CHEM101", "CS492"), "Not on the timetable"),
+    }
+    full = {"full": "Full", "underfilled": "Underfilled", "": None}
+    for number, (row, its) in enumerate(zip(rows, plan, strict=True), 3):
+        assert row["Course"] == its["course_code"]
+        internship = its["course_name"] == "FIELD EXPERIENCE/INTERNSHIP"
+        said = "Not on the timetable" if internship else marked.get(row["Course"])
+        assert row["Status"] == (said or full[its["status"]])
+        coloured = sheet.cell(row=number, column=12).fill.fill_type is not None
+        assert coloured is (not said and bool(its["status"])), "the colours are for how full it is"
+    tables = _summary_tables(totals, rows)
+    for title, part in (
+        ("Department Summary", summary),
+        ("Not on the timetable", summary["off_timetable"]),
+    ):
+        assert tables[title].pop("TOTAL")[:3] == (
+            part["total_sections"],
+            part["total_courses"],
+            part["total_students"],
+        )
+        assert tables[title] == {
+            d["department"]: (d["sections"], d["courses"], d["students"], d["total_credits"])
+            for d in part["departments"]
+        }
+
+    rosters = _export(planner, section, "export-rosters", program=program)[1]
+    courses = _sheet_rows(rosters["Courses"], head=3)
+    assert [(row["Course"], row["Status"]) for row in courses] == [
+        (row["Course"], None if row["Status"] in ("Full", "Underfilled") else row["Status"])
+        for row in rows
+    ]
 
 
 def test_an_elective_filling_slots_with_different_limits_takes_the_lowest(

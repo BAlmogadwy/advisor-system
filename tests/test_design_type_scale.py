@@ -370,7 +370,7 @@ def test_the_phone_drawer_sizes_name_the_menu_and_no_other_part() -> None:
     }
     assert len(selectors) >= 40, sorted(selectors)
     scope = re.compile(
-        r"(:root$|\.sidebar(-toggle|-backdrop)?(?![\w-])|\.sidebar-toggle-icon|\.sb-|"
+        r"(:root$|\.sidebar(-toggle|-backdrop)?(?![\w-])|\.sidebar-toggle-(icon|dot)|\.sb-|"
         r"\.nav-find-kbd|\.more-title|\.has-tabbar |:is\(\.logo-title)"
     )
     strays = [

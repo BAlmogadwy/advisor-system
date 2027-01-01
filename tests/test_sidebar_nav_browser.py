@@ -557,9 +557,7 @@ class SidebarNavBrowserTests(StaticLiveServerTestCase):
         # Before any script of the page has run, in both languages.
         for language in ("en", "ar"):
             first = self._before_the_module("", path=workspace, language=language)
-            self.assertAlmostEqual(
-                first.locator("#appSidebar").bounding_box()["width"], 52, delta=2
-            )
+            expect(first.locator("#appSidebar")).to_have_css("width", "52px")
             first.context.close()
 
         context = self._context()
@@ -1041,7 +1039,7 @@ class SidebarNavBrowserTests(StaticLiveServerTestCase):
 
     def test_a_second_section_with_a_number_folds_and_counts_like_the_first(self) -> None:
         """The student services have their own section and their own number. On a phone the
-        button of the closed menu has the sum of both, so nothing that waits is missed."""
+        button of the closed menu names the sum of both, so nothing that waits is missed."""
         self._waiting(2, 1, letters=4)
         for language, closed, all_closed in (
             ("en", "Services (Waiting: 4)", "Open navigation (Waiting: 7)"),
@@ -1064,7 +1062,7 @@ class SidebarNavBrowserTests(StaticLiveServerTestCase):
                 page.reload()
                 button = page.locator(".sidebar-toggle")
                 expect(button).to_have_accessible_name(all_closed)
-                expect(button.locator(".nav-badge")).to_have_text("7")
+                expect(button.locator(".sidebar-toggle-dot")).to_be_visible()
                 page.context.close()
 
     def test_the_closed_advising_heading_shows_how_many_wait_behind_it(self) -> None:
@@ -1183,8 +1181,9 @@ class SidebarNavBrowserTests(StaticLiveServerTestCase):
         expect(link).to_be_visible()
         expect(link).to_have_text("3")
 
-    def test_a_phones_menu_button_has_the_number_while_the_menu_is_closed(self) -> None:
-        """On a phone the whole menu is closed, and every number is inside it."""
+    def test_a_phones_menu_button_says_that_something_waits_while_the_menu_is_closed(self) -> None:
+        """On a phone the whole menu is closed, and every number is inside it: the button has a dot,
+        and its name says how many."""
         self._waiting(9, 2, 1)
         for language, closed, opened in (
             ("en", "Open navigation (Waiting: 12)", "Close navigation"),
@@ -1195,18 +1194,17 @@ class SidebarNavBrowserTests(StaticLiveServerTestCase):
                     self._context(language=language, width=390, height=844), language=language
                 )
                 button = page.locator(".sidebar-toggle")
-                number = button.locator(".nav-badge")
+                dot = button.locator(".sidebar-toggle-dot")
                 expect(button).to_have_accessible_name(closed)
-                expect(number).to_have_text("12")
-                expect(number).to_be_in_viewport(ratio=1)
+                expect(dot).to_be_in_viewport(ratio=1)
                 # On the corner: it hides none of the three lines that say "menu".
                 lines = button.locator(".sidebar-toggle-icon").bounding_box()
-                mark = number.bounding_box()
+                mark = dot.bounding_box()
                 self.assertLessEqual(mark["y"] + mark["height"], lines["y"] + 1, (mark, lines))
 
                 button.click()
                 expect(button).to_have_accessible_name(opened)
-                expect(number).to_be_hidden()
+                expect(dot).to_be_hidden()
                 heading = page.locator("#nav-lbl-advising")
                 expect(heading.locator(".nav-badge")).to_be_hidden()
                 expect(
@@ -1219,7 +1217,7 @@ class SidebarNavBrowserTests(StaticLiveServerTestCase):
 
                 page.keyboard.press("Escape")
                 expect(button).to_have_accessible_name(closed)
-                expect(number).to_be_visible()
+                expect(dot).to_be_visible()
                 page.context.close()
 
     def test_nothing_waiting_puts_no_number_on_the_heading_or_the_button(self) -> None:
@@ -1231,11 +1229,10 @@ class SidebarNavBrowserTests(StaticLiveServerTestCase):
         button = page.locator(".sidebar-toggle")
         expect(button).to_be_visible()
         expect(button).to_have_accessible_name("Open navigation")
-        expect(button.locator(".nav-badge")).to_have_count(0)
+        expect(button.locator(".sidebar-toggle-dot")).to_have_count(0)
 
     def test_the_number_can_be_read_in_light_and_dark(self) -> None:
-        """Also on the tinted heading of the page's own section, and on the phone's button,
-        whose colour is not the menu's."""
+        """Also on the tinted heading of the page's own section. On the phone's button it is a dot."""
         self._waiting(3)
         # A figure stands on its own background, an icon on its parent's.
         contrast = CONTRAST.replace("behind(el.parentElement)", "behind(el)")
@@ -1248,8 +1245,7 @@ class SidebarNavBrowserTests(StaticLiveServerTestCase):
             expect(heading.locator(".nav-badge")).to_be_visible()
             seen = {"own section": page.evaluate(contrast, "#nav-lbl-advising .nav-badge")}
             page.set_viewport_size({"width": 390, "height": 844})
-            expect(page.locator(".sidebar-toggle .nav-badge")).to_be_visible()
-            seen["phone"] = page.evaluate(contrast, ".sidebar-toggle .nav-badge")
+            expect(page.locator(".sidebar-toggle-dot")).to_be_visible()
             page.set_viewport_size({"width": 1440, "height": 820})
             page.goto(f"{self.live_server_url}/planner/")
             expect(heading.locator(".nav-badge")).to_be_visible()

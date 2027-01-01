@@ -31,7 +31,7 @@ from core.models import (
     TermSectionMeeting,
     TermSectionProgram,
 )
-from core.services import planner_drafts, student_plan_page
+from core.services import elective_rows_taken, planner_drafts, student_plan_page
 from core.services.academic_settings import save_defaults
 from core.services.student_plan import HeldCourse, StudentPlan, read_plan
 from tests import student_planner_support as sp
@@ -1387,6 +1387,21 @@ def test_an_elective_that_is_being_taken_is_not_offered_again(world):
     StudentTermSection.objects.filter(term_section__course_key="COE150").delete()
     StudentCourse.objects.filter(course__course_code="COE150").delete()
     assert catalogue_of(open_page().read())["SPX41"]["recommended"]
+
+
+def test_the_page_asks_once_which_electives_are_being_taken(world, monkeypatch):
+    """Its list, the electives without a name, its rows and the forecast all need the answer."""
+    _hold_a_course_outside_the_plan()
+    page = open_page()
+    asked, read = [], elective_rows_taken._read
+    monkeypatch.setattr(
+        elective_rows_taken, "_read", lambda *said: asked.append(said) or read(*said)
+    )
+
+    assert "SPE1" not in catalogue_of(page.read())
+    assert len(asked) == 1
+    page.read()
+    assert len(asked) == 2, "the next page asks anew"
 
 
 # ── the reasons, one by one ──────────────────────────────────────
