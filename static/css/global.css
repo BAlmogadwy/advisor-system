@@ -2453,6 +2453,12 @@ html body .btn-split > .btn:focus-visible { position: relative; z-index: 1; }
 .ux-seg-item:has(input:checked) { background: var(--sel); color: var(--text-brand); font-weight: 600; }
 .ux-seg-item:disabled,
 .ux-seg-item:has(input:disabled) { color: var(--off-ink); cursor: not-allowed; }
+/* High contrast drops the ground that marks the chosen one. */
+@media (forced-colors: active) {
+  .ux-seg-item:is([aria-current="true"], [aria-current="page"], [aria-checked="true"], [aria-pressed="true"], :has(input:checked)) {
+    background: Highlight; color: HighlightText; forced-color-adjust: none;
+  }
+}
 /* The same control as a radio group: `<label class="ux-seg-item"><input type=radio>`. */
 .ux-seg-item input {
   position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;

@@ -367,7 +367,7 @@ test('an invalid value blocks Save and is marked on its field', async t => {
   assert.equal(ui.row('AI491').querySelector('.sp-adv-state').textContent, say('Whole number 1–500', 'رقم صحيح من 1 إلى 500'));
   assert.equal(ui.saveOff(), true);
   assert.equal(ui.$('spAdvSaveDb').title, say('Fix the invalid values before saving.', 'صحّح القيم غير الصالحة قبل الحفظ.'));
-  assert.equal(ui.text('spAdvDrafts'), say('1 value to fix before saving', '1 قيمة تحتاج تصحيحاً قبل الحفظ'));
+  assert.equal(ui.text('spAdvDrafts'), say('1 value to fix before saving', 'قيم تحتاج إلى تصحيح قبل الحفظ: 1'));
   assert.equal(ui.$('spAdvReset').disabled, false);
   ui.$('spGenerate').click();
   await settle();
@@ -763,6 +763,17 @@ test('Search finds a slot with its electives, and an elective by its own code', 
   assert.equal(search('').length, 5);
 });
 
+test('a search counts for the rows that come after it', async t => {
+  const ui = await page(t);
+  ui.$('spAdvSearch').value = 'ai1';
+  ui.emit(ui.$('spAdvSearch'), 'input');
+  ui.$('spYear').value = '1449';
+  ui.emit(ui.$('spYear'), 'change');
+  await settle();
+  assert.equal(ui.lists().length, 2, 'the list was read again');
+  assert.deepEqual(shownCodes(ui), ['AI1', 'AI463']);
+});
+
 const ready = program => ({ program, status: 'ready', courses: ['AI463'] });
 const none = program => ({ program, status: 'not_published', courses: [] });
 const bad = program => ({ program, status: 'invalid_mapping', courses: [] });
@@ -970,7 +981,7 @@ test('a resolved elective names its slot and where its limit comes from', async 
   assert.equal(slot.title, say('Fills elective slot AI1', 'يملأ الخانة الاختيارية AI1'));
   assert.equal(tr.querySelector('.sp-limit-src').textContent, say('AI1 limit', 'حد AI1'));
   assert.ok(!ui.$('spElectiveNote').classList.contains('d-none'));
-  assert.equal(ui.text('spElectiveSaid'), say('10 elective-slot requests became no course and are not in the plan', '10 طلب لخانة اختيارية لم يصبح مقرراً وليس في الخطة'));
+  assert.equal(ui.text('spElectiveSaid'), say('10 elective-slot requests became no course and are not in the plan', 'طلبات لخانات اختيارية لم تصبح مقررات وليست في الخطة: 10'));
   assert.deepEqual([...ui.$('spElectiveList').children].map(text), say(
     ['AI AI2: not published for this term (5)', 'AI AI3: no course the student is eligible for (3)', "AI AI4: its courses already fill the student's other slots (2)"],
     ['AI AI2: غير منشورة لهذا الفصل (5)', 'AI AI3: لا مقرر مؤهَّل له الطالب (3)', 'AI AI4: مقرراتها تملأ خانات الطالب الأخرى (2)'],
@@ -1630,7 +1641,7 @@ test('a value that is no limit is marked in the plan too, and never used', async
     await ui.typeIn('CS211', '9999');
     assert.equal(ui.field('CS211').getAttribute('aria-invalid'), 'true');
     assert.equal(ui.field('CS211').classList.contains('is-draft'), false);
-    assert.equal(ui.text('spAdvDrafts'), say('1 value to fix before saving', '1 قيمة تحتاج تصحيحاً قبل الحفظ'));
+    assert.equal(ui.text('spAdvDrafts'), say('1 value to fix before saving', 'قيم تحتاج إلى تصحيح قبل الحفظ: 1'));
     await ui.generate();
     assert.equal('course_overrides' in ui.generates().at(-1).body, false);
     await ui.typeIn('CS211', '');

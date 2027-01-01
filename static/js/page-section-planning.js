@@ -38,7 +38,7 @@ const T = {
     no_term_scope:      IS_AR ? 'بلا فصل لتحديدها' : 'no term to resolve it in',
   },
   dropped: n => IS_AR
-    ? `${n} طلب لخانة اختيارية لم يصبح مقرراً وليس في الخطة`
+    ? `طلبات لخانات اختيارية لم تصبح مقررات وليست في الخطة: ${n}`
     : `${n} elective-slot request${n === 1 ? '' : 's'} became no course and ${n === 1 ? 'is' : 'are'} not in the plan`,
   /* A slot with no elective to plan this term. */
   slotEmpty:   IS_AR ? 'لم يُختر مقرر' : 'No course chosen',
@@ -195,7 +195,7 @@ const TL = {
   removeAria:   (code, side) => IS_AR ? `إزالة الحد المحفوظ لـ ${code} ${T.forSection[side]}` : `Remove the saved limit of ${code} ${T.forSection[side]}`,
   drafts:       n => IS_AR ? `${n} تعديل غير محفوظ` : `${n} unsaved change${n === 1 ? '' : 's'}`,
   whatIfs:      n => IS_AR ? `${n} تعديل للتوليد فقط — اختر برنامجاً لحفظه` : `${n} what-if change${n === 1 ? '' : 's'} for Generate — choose a program to save`,
-  toFix:        n => IS_AR ? `${n} قيمة تحتاج تصحيحاً قبل الحفظ` : `${n} value${n === 1 ? '' : 's'} to fix before saving`,
+  toFix:        n => IS_AR ? `قيم تحتاج إلى تصحيح قبل الحفظ: ${n}` : `${n} value${n === 1 ? '' : 's'} to fix before saving`,
   hidden:       n => IS_AR ? `${n} تعديل غير محفوظ لمقررات غير معروضة` : `${n} unsaved change${n === 1 ? '' : 's'} for courses not on screen`,
   otherSide:    (n, side) => IS_AR ? `${n} تعديل غير محفوظ ${T.forSection[side]}` : `${n} unsaved change${n === 1 ? '' : 's'} ${T.forSection[side]}`,
   scopeCleared: codes => IS_AR
@@ -448,6 +448,7 @@ function renderAdvancedTable(courses) {
     refreshAdvRow(tr);
     rememberDraft(tr);
   });
+  showFoundLimits();   // the search may have been typed before the list came
   updateAdvState();
 }
 
@@ -564,13 +565,14 @@ function collectOverrides(side) {
 }
 
 /* By code or by name; a slot is found with the electives that fill it. */
-$('spAdvSearch').addEventListener('input', function() {
-  const wanted = foldSearch(this.value);
+function showFoundLimits() {
+  const wanted = foldSearch($('spAdvSearch').value);
   advRows().forEach(tr => {
     const { code, slots, name } = tr.dataset;
     tr.hidden = Boolean(wanted) && !`${foldSearch(code)} ${foldSearch(slots)} ${name}`.includes(wanted);
   });
-});
+}
+$('spAdvSearch').addEventListener('input', showFoundLimits);
 
 /* Discard drafts, on screen or not: back to the saved values. Never a request. */
 function discardDrafts() {
@@ -1566,9 +1568,9 @@ function buildDeptSummaryHtml(summary) {
       ${rows.map(d => safeHtml`<tr data-dept="${d.department}"><th scope="row"><bdi>${d.department}</bdi></th>${sumCells(d)}</tr>`)}
       ${groups.length > 1 && safeHtml`<tr class="sp-sum-sub" data-subtotal="${key}"><th scope="row">${TS.subtotal}</th>${sumCells(sumDepartments(rows))}</tr>`}
     </tbody>`);
-  const head = [TS.dept, TS.sections, TS.courses, TS.seats].map(text => safeHtml`<th scope="col">${text}</th>`);
+  const head = [TS.sections, TS.courses, TS.seats].map(text => safeHtml`<th scope="col">${text}</th>`);
   return safeHtml`<table class="table sp-sum-table">
-      <thead><tr>${head}<th scope="col" title="${TS.hoursTitle}">${TS.hours}</th></tr></thead>${body}
+      <thead><tr><th scope="col"><span>${TS.dept}</span></th>${head}<th scope="col" title="${TS.hoursTitle}">${TS.hours}</th></tr></thead>${body}
       <tfoot><tr data-sum-total><th scope="row">${TS.total}</th>${sumCells(sumDepartments(depts))}</tr></tfoot>
     </table>`;
 }
