@@ -3103,10 +3103,10 @@ html[dir="rtl"] .ux-secret > .form-control { padding-inline: calc(var(--control-
 .table-wrap tbody tr:last-child > * { border-bottom: 0; }
 /* A finger has no hover: what it touched last would keep the ground. */
 @media (hover: hover) { .table-wrap tbody tr:hover > td { background: var(--surface); } }
-.table-wrap tbody tr:is(.selected, [aria-selected="true"]) > td { background: var(--sel); }
+.table-wrap tbody tr:focus-within > td { background: var(--surface); }
+.table-wrap tbody tr:is(.selected, [aria-selected="true"]) > :is(td, th) { background: var(--sel); }
 .table-wrap tbody tr:is(.selected, [aria-selected="true"]) > :first-child { box-shadow: inset 2px 0 0 var(--teal); }
 html[dir="rtl"] .table-wrap tbody tr:is(.selected, [aria-selected="true"]) > :first-child { box-shadow: inset -2px 0 0 var(--teal); }
-.table-wrap tbody tr:focus-within > td { background: var(--surface); }
 
 /* Across the whole page: the first and last cells stand on the page's inset. */
 .bleed.table-wrap :is(thead, tbody, tfoot) tr > :first-child,
@@ -3124,7 +3124,7 @@ html[dir="rtl"] .table-wrap tbody tr:is(.selected, [aria-selected="true"]) > :fi
 .case-list { inline-size: 100%; }
 .case-list tbody tr > * { height: 46px; padding-block: 5px; }
 .case-list tbody th { font-weight: 400; text-align: start; }
-.case-list tbody tr:hover > th { background: var(--surface); }
+.case-list tbody tr:not(.selected):hover > th { background: var(--surface); }
 .case-list tbody small { display: block; color: var(--t3); font-size: var(--text-xs); line-height: 1.4; }
 .case-ref { white-space: nowrap; }
 .case-ref > a { color: var(--t2); font-variant-numeric: tabular-nums; text-decoration: none; }
