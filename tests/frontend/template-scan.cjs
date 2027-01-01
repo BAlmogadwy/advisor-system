@@ -57,7 +57,7 @@ const ALLOWLIST_PATH = path.join(ROOT, 'tests', 'fixtures', 'html_sink_allowlist
    '; a file calls one only when it defines it, or it is shared-utils.js's
    global. html-sinks pins all of this ("every trusted escaper ..."). URL and
    CSS encoders are not HTML escapers. */
-const ESCAPERS = ['esc', 'escape', 'escapeHtml', 'escapeAttr', 'pgEsc'];
+const ESCAPERS = ['esc', 'escape', 'escapeHtml', 'escapeAttr'];
 const ESCAPER_CALL = re('^(?:' + ESCAPERS.join('|') + ')~s*~(');
 const ESCAPER_REF = re('(?:^|[^.~w$])(?:' + ESCAPERS.join('|') + ')(?![~w$])');
 const NUMERIC_CALL = re('^(?:Number|Math~.[A-Za-z]+|parseInt|parseFloat)~s*~(');

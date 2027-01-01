@@ -1,11 +1,11 @@
-{% load icons static %}
+{% load icons static terms %}
       {% with waiting=today.waiting %}
       <div class="tab-line ov-line">
         <h2 class="ov-h" id="ovWaiting">{% if LANGUAGE_CODE == 'ar' %}بانتظارك{% else %}Waiting for you{% endif %}</h2>
         {% if waiting.tabs %}
         <div class="ux-overflow"><div class="ux-tabs" role="tablist" aria-labelledby="ovWaiting" id="ovTabs">
           {% for tab in waiting.tabs %}
-          <button type="button" class="ux-tab{% if forloop.first %} active{% endif %}" role="tab" id="ovTab-{{ tab.key }}" data-show="{{ tab.key }}" aria-controls="ovQueue">{{ tab.name }} <span class="ux-tab-count">{{ tab.count }}</span></button>
+          <button type="button" class="ux-tab{% if forloop.first %} active{% endif %}" role="tab" id="ovTab-{{ tab.key }}" data-show="{{ tab.key }}" aria-controls="ovQueue">{{ tab.name }} <span class="ux-tab-count">{{ tab.count|figure }}</span></button>
           {% endfor %}
         </div></div>
         {% endif %}
@@ -48,7 +48,7 @@
         <aside class="work-side" aria-label="{% if LANGUAGE_CODE == 'ar' %}طلابي والتواريخ{% else %}My students and the dates{% endif %}">
           {% if today.attention %}
           <section class="side-sec" aria-labelledby="ovNeed">
-            <h2 class="side-h" id="ovNeed">{% if LANGUAGE_CODE == 'ar' %}يحتاجون إلى متابعة{% else %}Need attention{% endif %} <span class="n">{{ today.attention.count }}</span>{% info "ovNeedInfo" %}{% if LANGUAGE_CODE == 'ar' %}المعدل أقل من 2.0، أو بلا ساعات مسجّلة، أو مقررات ناقصة ذات أولوية عالية. الأشد حاجة أولًا.{% else %}GPA below 2.0, no registered hours, or missing high priority courses. Who needs it most stands first.{% endif %}{% endinfo %}<a href="/advisor-portfolio/">{% if LANGUAGE_CODE == 'ar' %}طلابي{% else %}My students{% endif %}</a></h2>
+            <h2 class="side-h" id="ovNeed">{% if LANGUAGE_CODE == 'ar' %}يحتاجون إلى متابعة{% else %}Need attention{% endif %} <span class="n">{{ today.attention.count|figure }}</span>{% info "ovNeedInfo" %}{% if LANGUAGE_CODE == 'ar' %}المعدل أقل من 2.0، أو بلا ساعات مسجّلة، أو مقررات ناقصة ذات أولوية عالية. الأشد حاجة أولًا.{% else %}GPA below 2.0, no registered hours, or missing high priority courses. Who needs it most stands first.{% endif %}{% endinfo %}<a href="/advisor-portfolio/">{% if LANGUAGE_CODE == 'ar' %}طلابي{% else %}My students{% endif %}</a></h2>
             <ul class="rows ov-need">
               {% for one in today.attention.rows %}
               <li><a href="/?student_id={{ one.student_id }}#student"{% if one.tone %} data-tone="{{ one.tone }}"{% endif %}><bdi>{{ one.name|default:one.student_id }}</bdi><small>{{ one.why }}</small>{% icon "chevron-forward" 14 %}</a></li>
