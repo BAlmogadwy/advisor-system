@@ -255,14 +255,20 @@ class PortalListBrowserTests(PortalHelperBrowser):
         self.assertRegex(page.title(), "^Stopped · ")
 
     def test_who_has_pressed_stop_must_press_go_on(self) -> None:
-        self.portal.late = 1.5
+        self.portal.late = 0.5
         page = self._open()
         tab = self._sign_in(page)
         self._press(page, "Read all students")
-        expect(page.locator("#phCount")).to_contain_text("1 of 4 students", timeout=20_000)
-        self._press(page, "Stop")
+        expect(page.locator("#phCount")).to_contain_text("1 of 4 students")
+        # At the last moment: the portal has signed them out, and the page asks the site once more.
+        held: list[Any] = []
+        page.route("**/ops/portal-helper/list/", lambda route: held.append(route))
         self.portal.sign_out_everybody()
+        self._until(lambda: held)
+        self._press(page, "Stop")
+        held[0].continue_()
         self._ends(page, WANTS)
+        page.unroute("**/ops/portal-helper/list/")
         self.assertRegex(page.title(), "^Stopped · ")
         self._press(page, "Open the portal")
         tab.locator("#signIn").click()
@@ -457,6 +463,27 @@ class PortalListBrowserTests(PortalHelperBrowser):
         self._ends(other, "They are being read in another tab of this page.")
         self._ends(page, "Finished.")
         self.assertEqual(self.portal.plans_of, EVERYBODY)
+
+    def test_a_tab_that_waits_gives_up_when_another_one_begins(self) -> None:
+        """Stopped there, it would begin here, as soon as the person looks at this one again."""
+        self.portal.late = 0.5
+        page = self._open()
+        tab = self._sign_in(page)
+        self._press(page, "Read all students")
+        expect(page.locator("#phCount")).to_contain_text("1 of 4 students")
+        tab.close()
+        said = page.locator("#phListSaid")
+        expect(said).to_contain_text("goes on by itself", timeout=20_000)
+        other = page.context.new_page()
+        other.goto(page.url)
+        self._press(other, "Open the portal")
+        self._press(other, "Go on")
+        expect(said).to_have_text("They are being read in another tab of this page.")
+        self.assertRegex(page.title(), f"^{TITLE}")
+        self._press(other, "Stop")
+        self._ends(other, "Stopped.")
+        page.evaluate("() => document.dispatchEvent(new Event('visibilitychange'))")
+        self._nothing_begins(page)
 
     def test_leaving_the_page_meanwhile_is_asked_about(self) -> None:
         self.portal.late = 0.5

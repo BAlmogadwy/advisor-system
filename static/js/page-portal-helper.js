@@ -380,10 +380,7 @@
     for (const [index, student] of students.entries()) {
       if (stopping) return 'Stopped.';
       const sent = await bring(student);
-      if (ENDS_IT.has(sent.why)) {
-        waits = settled > 0 && !stopping && Object.hasOwn(GOES_ON, sent.why);
-        return (waits ? GOES_ON : TROUBLE)[sent.why];
-      }
+      if (ENDS_IT.has(sent.why)) return sent.why;
       const found = await site(root.dataset.read, { ...sent, list: true });
       if (!found.ok) return found.error;
       Object.assign(list, found);
@@ -399,10 +396,22 @@
 
   const begun = () => list.left.length + list.again.length > 0;
 
+  /* The other tabs of this page are told when it begins here: none of them waits any more. Stopped
+     here, it would begin there by itself. */
+  const ELSEWHERE = 'They are being read in another tab of this page.';
+  const tabs = new BroadcastChannel('portal-list');
+  tabs.addEventListener('message', () => {
+    if (!waits) return;
+    waits = false;
+    document.title = TITLE;
+    q('phListSaid').textContent = ELSEWHERE;
+  });
+
   async function readAll(anew) {
     going = reading = true;
-    stopping = waits = false;
+    stopping = false;
     settled = 0;
+    tabs.postMessage('begins');
     q('phAll').textContent = 'Stop';
     q('phAnew').hidden = true;
     q('phListSaid').textContent = '';
@@ -425,11 +434,13 @@
     const lost = await renew();
     why ||= lost;
     going = reading = false;
+    /* Said at the very end: until here the person could press "Stop". */
+    waits = settled > 0 && !stopping && Object.hasOwn(GOES_ON, why);
     const ended = why ? 'Stopped' : 'Finished';
     document.title = `${waits ? 'Waiting for you' : ended} · ${TITLE}`;
     offer();
     const end = list.failed ? 'Everybody was asked. “Go on” asks again for those who failed.' : 'Finished.';
-    q('phListSaid').textContent = why || end;
+    q('phListSaid').textContent = (waits ? GOES_ON[why] : TROUBLE[why] || why) || end;
     allow();
     look();
   }
@@ -443,7 +454,7 @@
   const start = anew =>
     navigator.locks.request('portal-list', { ifAvailable: true }, lock => {
       if (lock) return readAll(anew);
-      q('phListSaid').textContent = 'They are being read in another tab of this page.';
+      q('phListSaid').textContent = ELSEWHERE;
       return null;
     });
 
