@@ -748,6 +748,14 @@ class ExamRostersBrowserTests(StaticLiveServerTestCase):
 
     # Imported where they are used: those modules take WIDE_FONT from this one.
 
+    def _has_its_colours(self, page, button: str) -> None:
+        """A button that has just been switched on changes its colours over a tenth of a second."""
+        expect(page.locator(f"#{button}")).not_to_have_attribute("aria-disabled", "true")
+        page.wait_for_function(
+            "(id) => !document.getElementById(id).getAnimations({ subtree: true }).length",
+            arg=button,
+        )
+
     def _states(self, page, run):
         """The page in each of its states, one after the other: (name, the part to measure)."""
         base = f"{self.live_server_url}/exam-timetable/rosters/?run={run.pk}"
@@ -756,10 +764,7 @@ class ExamRostersBrowserTests(StaticLiveServerTestCase):
         page.goto(f"{base}&view=room")
         expect(page.locator("#examRostersRooms .et-nav-item").first).to_be_visible()
         expect(page.locator("#examRostersExport")).to_have_attribute("aria-disabled", "false")
-        # The button has taken its colours (a transition of a tenth of a second).
-        page.wait_for_function(
-            "() => !document.getElementById('examRostersExport').getAnimations({ subtree: true }).length"
-        )
+        self._has_its_colours(page, "examRostersExport")
         yield "rooms", "main"
         page.locator('#examRostersViews [data-view="course"]').click()
         expect(page.locator("#examRostersCourses .et-nav-item").first).to_be_visible()
@@ -775,6 +780,7 @@ class ExamRostersBrowserTests(StaticLiveServerTestCase):
         page.locator("#examRostersExport").click()
         expect(page.locator("#examStudentExportCheck")).to_have_attribute("data-state", "matches")
         expect(page.locator('[data-scope-count="all"]')).not_to_be_empty()
+        self._has_its_colours(page, "examStudentExportDownload")
         yield "the export", "#examStudentExportDialog"
 
     def test_no_word_is_cut_and_a_finger_can_press_every_control(self) -> None:
