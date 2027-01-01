@@ -139,6 +139,18 @@ AT = """() => {
   return { part: node.closest('.et-part')?.id ?? null, seen: r.top >= 0 && r.bottom <= innerHeight && Boolean(hit && (node.contains(hit) || hit.contains(node))) };
 }"""
 
+#: The page has come to rest: what has the keyboard stands at one place for six frames.
+AT_REST = """() => new Promise(done => {
+  let was = null, same = 0;
+  const look = () => {
+    const top = document.activeElement.getBoundingClientRect().top;
+    same = top === was ? same + 1 : 0;
+    was = top;
+    same < 6 ? requestAnimationFrame(look) : done(true);
+  };
+  look();
+})"""
+
 
 class ExamSetupBrowserTests(ExamPageBrowserCase):
     without_run = True
@@ -292,10 +304,13 @@ class ExamSetupBrowserTests(ExamPageBrowserCase):
                         "part => document.activeElement.closest('.et-part')?.id === part", arg=part
                     )
                     # Smooth or not, it ends in the window, clear of the page's head and foot.
+                    # Two names lead to one part: Chrome takes a second glide to a place for the
+                    # one that still runs, so the next name is pressed when the page is at rest.
                     try:
                         page.wait_for_function(f"() => ({AT})().seen", timeout=3000)
                     except playwright_api.TimeoutError:
                         pass
+                    page.evaluate(AT_REST)
                     self.assertEqual(page.evaluate(AT), {"part": part, "seen": True}, where)
                 page.context.close()
 
