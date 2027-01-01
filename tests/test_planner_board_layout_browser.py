@@ -81,6 +81,18 @@ BAR = r"""(phone) => {
 }"""
 
 
+# The week and the panel beside it move up and down only: what stands past their side edges is cut
+# there, and of a sign or a button no cut word tells it.
+PAST_THE_EDGE = """() => [...document.querySelectorAll('.plb-mid, .plb-side')].flatMap((column) => {
+  const edge = column.getBoundingClientRect();
+  return [...column.querySelectorAll('*')].filter((node) => {
+    const box = node.getBoundingClientRect();
+    return box.width > 2 && (box.left < edge.left - 1 || box.right > edge.right + 1)
+      && node.checkVisibility({ visibilityProperty: true }) && !node.closest('.visually-hidden, .sr-only');
+  }).map((node) => `past the edge of its column: ${node.localName}#${node.id}.${[...node.classList].join('.')}`);
+})"""
+
+
 def _named(names: dict[str, str], rows: list[dict]) -> list[dict]:
     return [
         {**row, "course_name": names.get(str(row["course_code"]), row["course_name"])}
@@ -134,7 +146,7 @@ class PlannerBoardLayoutTests(PlannerBoardCase):
                     page.click(tab)
                 layout = page.evaluate(LAYOUT)
                 self.assertGreater(layout["lines"], 5, (state, size))
-                problems = [*layout["problems"]]
+                problems = [*layout["problems"], *page.evaluate(PAST_THE_EDGE)]
                 if phone:
                     problems += [f"small: {one}" for one in page.evaluate(SMALL_TARGETS, "main")]
                 found += [f"{state}, {size[0]}{tab}: {one}" for one in problems]

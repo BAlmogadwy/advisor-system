@@ -63,7 +63,7 @@ class TestBoardIsThePage:
         html = staff_client.get("/planner/").content.decode()
         assert 'lang="ar"' in html
         assert 'dir="rtl"' in html
-        assert "التخرّج المتوقع" in html
+        assert 'id="plbGradTitle">التخرّج</h2>' in html
         assert "القواعد المعتادة" in html
         assert "خطة الفصل القادم" in html
 
