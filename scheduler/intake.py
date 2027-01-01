@@ -27,7 +27,7 @@ from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping
 from dataclasses import replace
 from datetime import UTC, datetime
-from typing import Unpack
+from typing import Any, Unpack
 
 from core.models import (
     CourseInstructor,
@@ -501,9 +501,9 @@ def build_snapshot(
     # The identity comes from each row's weekly-meetings vote, so the rows
     # grouped under an offering are exactly the rows that vote on it.
     votes = programme_votes(plan_rows)
-    grouped: dict[str, list[dict]] = defaultdict(list)
-    for row, vote in zip(plan_rows, votes, strict=True):
-        grouped[vote.identity].append(row)
+    grouped: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
+    for plan_row, vote in zip(plan_rows, votes, strict=True):
+        grouped[vote.identity].append(plan_row)
 
     # Resolution priority per course, from the project's own classifier. This is
     # institutional policy — which courses the registrar must resolve and which
@@ -928,22 +928,22 @@ def build_snapshot(
 
     # ── rooms, filtered once to this gender and these programmes (D1) ──
     rooms: list[Room] = []
-    for row in RoomRow.objects.filter(section__iexact=gender).order_by("id"):
+    for room in RoomRow.objects.filter(section__iexact=gender).order_by("id"):
         room_programs = frozenset(
-            p.strip().upper() for p in str(row.department or "").split(",") if p.strip()
+            p.strip().upper() for p in str(room.department or "").split(",") if p.strip()
         )
         if not (room_programs & program_set):
             continue
         kind = (
             MeetingKind.LAB
-            if str(row.room_type or "").strip().lower() == "lab"
+            if str(room.room_type or "").strip().lower() == "lab"
             else MeetingKind.LECTURE
         )
         rooms.append(
             Room(
-                id=str(row.room_code).strip().upper(),
-                code=str(row.room_code).strip(),
-                capacity=int(row.capacity or 0),
+                id=str(room.room_code).strip().upper(),
+                code=str(room.room_code).strip(),
+                capacity=int(room.capacity or 0),
                 kind=kind,
                 programs=room_programs,
             )

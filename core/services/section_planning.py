@@ -403,9 +403,9 @@ def get_all_courses_with_defaults(
     for entry in result:
         entry["programme_max"] = lowest.get(entry["course_code"])
         entry["limit_scope"] = "lowest_declared"
-        if its := apart.get(entry["course_code"]):
+        if of_each := apart.get(entry["course_code"]):
             entry["limit_scope"] = "by_department"
-            entry["department_limits"] = its
+            entry["department_limits"] = of_each
     return result
 
 
