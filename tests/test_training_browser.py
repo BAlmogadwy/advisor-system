@@ -160,7 +160,9 @@ class TheWholeWayTests(_Department):
                 expect(verdict).to_have_attribute("data-state", "GENUINE")
                 expect(company_page.locator("[data-row=name]")).to_contain_text("سارة أحمد المثال")
                 expect(company_page.locator("[data-row=to]")).to_contain_text("شركة المثال")
-                # The English name begins under the Arabic one, at the right.
+                # The English name begins under the Arabic one, at the right. The words are there before
+                # the stylesheet of the page is, and without it both names stand on one line.
+                company_page.wait_for_load_state()
                 begin = company_page.locator("[data-row=name] dd").evaluate(
                     """dd => [...dd.children].map(one => {
                         const words = document.createRange(); words.selectNodeContents(one);
