@@ -129,8 +129,8 @@ async function leave(tab, kind) {
   const go = () => ask(tab, { ask: 'go', kind });
   const left = await until(PAGE_WITHIN, go).catch(() => null);
   if (left) return left;
-  const { url } = await chrome.tabs.get(tab.id);
-  if (!url?.startsWith(PORTAL)) throw new Trouble('closed');
+  const there = await chrome.tabs.get(tab.id).catch(() => null);
+  if (!there?.url?.startsWith(PORTAL)) throw new Trouble('closed');
   await chrome.tabs.reload(tab.id);
   return until(FORM_WITHIN, go, 'closed');
 }

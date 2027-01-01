@@ -159,6 +159,12 @@ class PortalListBrowserTests(PortalHelperBrowser):
         self._press(other, "Read all students")
         self._ends(other, "Finished.")
         self.assertEqual(self.portal.plans_of, EVERYBODY)
+        # And the first one, which still says "Go on", does not begin anew.
+        page.bring_to_front()
+        self._press(page, "Go on")
+        self._ends(page, "Finished.")
+        expect(page.locator("#phCount")).to_contain_text("4 of 4 students: 4 read")
+        self.assertEqual(self.portal.plans_of, EVERYBODY)
 
     def test_a_double_click_begins_it_and_does_not_stop_it(self) -> None:
         page = self._open()
@@ -220,15 +226,17 @@ class PortalListBrowserTests(PortalHelperBrowser):
         tab.locator("#yes").click()
         go_on.click()
         expect(count).to_contain_text("2 of 4 students")
+        # In the middle of a student, and it is not the student's fault.
+        asked = len(self.portal.asked)
+        self._until(lambda: len(self.portal.asked) > asked)
         tab.close()
         expect(page.locator("#phListSaid")).to_contain_text("tab is closed", timeout=20_000)
+        expect(page.locator("#phNotRead")).to_be_hidden()
         expect(go_on).to_be_disabled()
         self._press(page, "Open the portal")
         go_on.click()
         self._ends(page, "Finished.")
-        # It was nobody's fault, so nobody counts as failed.
         expect(count).to_have_text("4 of 4 students: 4 read (4 with something new).")
-        expect(page.locator("#phNotRead")).to_be_hidden()
 
     def test_who_gave_no_answer_is_asked_once_more_at_the_end(self) -> None:
         with tempfile.TemporaryDirectory() as folder:

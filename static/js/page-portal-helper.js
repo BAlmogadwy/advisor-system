@@ -364,9 +364,11 @@
     /* What is shown of one student will be older than what is saved now. */
     q('phResult').hidden = true;
     allow();
-    /* Asked first: in another tab it may have gone on, since this page was opened. */
+    /* Asked first: in another tab it may have gone on, or come to its end, since this page was
+       opened. A button that says "Go on" never begins anew. */
+    const goesOn = begun();
     let why = await renew();
-    if (!why && (anew || !begun())) why = await renew({});
+    if (!why && (anew || !(goesOn || begun()))) why = await renew({});
     why ||= await through(list.left, IN_A_ROW);
     /* Whoever failed is asked once more, now that some time has passed. Each of them: they stood
        here and there on the list, so it says nothing that they fail one after the other now. */
