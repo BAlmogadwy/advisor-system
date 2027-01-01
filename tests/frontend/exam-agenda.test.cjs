@@ -222,8 +222,10 @@ test('when the phone query does not match the page draws the week board and no a
   assert.equal(ui.$('examPeriodOverview').hidden, false);
 });
 
-test('tabs, panel title, week line and period facts say the day, its week and its exams', async t => {
-  const ui = await loaded(t);
+test('tabs, panel title, week line and period facts say the day, its week, its exams and its invigilators', async t => {
+  const run = runOf();
+  run.qa.rooms = { invigilators_per_day: { 'W1-Tue': { M: 14, F: 10, total: 24 } } };
+  const ui = await loaded(t, { run });
   const tuesday = ui.tab('W1-Tue');
   assert.equal(text(tuesday.querySelector('.et-agenda-tab-name')), SHORT.Tue);
   assert.equal(text(tuesday.querySelector('.et-agenda-tab-number')), '3');
@@ -241,6 +243,11 @@ test('tabs, panel title, week line and period facts say the day, its week and it
   assert.equal(title.getAttribute('tabindex'), '-1');
   assert.equal(text(panel.querySelector('.et-agenda-week')), TEXT.week(1, 3));
   assert.equal(text(panel.querySelector('.et-week-day-facts')), say('2 exams, 71 seats', 'اختباران، 71 مقعداً'));
+  // The invigilators in words: a finger points at no sign.
+  const staff = panel.querySelector('.et-agenda-head .et-day-invigilators');
+  assert.equal(text(staff.querySelector('span[aria-hidden="true"]')), say('24 invigilators', '24 مراقباً'));
+  assert.equal(text(staff.querySelector('.visually-hidden')), say('24 invigilators at the latest check', '24 مراقباً في آخر فحص'));
+  assert.equal(ui.panel('W2-Wed').querySelector('.et-day-invigilators'), null);
   assert.equal(text(ui.panel('W2-Wed').querySelector('h3')), TEXT.title('Wed', 9));
   assert.equal(text(ui.panel('W3-Thu').querySelector('.et-agenda-week')), TEXT.week(3, 3));
   assert.equal(text(ui.panel('W1-Sun').querySelector('.et-week-day-facts')), TEXT.noExams);

@@ -3964,6 +3964,12 @@ function showRecordedCount(element, value) {
   element.innerHTML = `<span aria-hidden="true">—</span><span class="visually-hidden">${IS_AR ? 'لم يُحسب' : 'Not calculated'}</span>`;
 }
 
+// The most invigilators one day needs; null when the run never counted them.
+function busiestDayInvigilators(data) {
+  const days = Object.values(data.qa?.rooms?.invigilators_per_day || {});
+  return days.length ? Math.max(...days.map(counts => Number(counts?.total) || 0)) : null;
+}
+
 const EXAM_METRICS = [
   { id: 'kCourses', value: data => data.courses_count ?? data.qa?.total_courses ?? 0 },
   { id: 'kStudents', value: data => data.students_count ?? data.qa?.total_students ?? 0 },
@@ -3981,6 +3987,8 @@ const EXAM_METRICS = [
   { id: 'kRoomUnassigned', value: data => data.qa?.rooms?.unassigned_room_sections?.length ?? 0, lower: true,
     quick: IS_AR ? 'مجموعات دون قاعة' : 'Groups without a room', drill: 'room-unassigned' },
   { id: 'kRoomDouble', value: data => data.qa?.rooms?.room_double_bookings?.length ?? 0, lower: true },
+  { id: 'kInvigilators', value: data => recordedCount(data.qa?.rooms?.invigilators_total) },
+  { id: 'kInvigilatorsDay', value: data => busiestDayInvigilators(data) },
   { id: 'kMultiSittingCount', value: data => data.qa?.multi_sitting_sections ?? 0 },
   { id: 'kThinCount', value: data => data.qa?.thin_courses?.length ?? 0 },
   { id: 'kThinClash', value: data => data.qa?.thin_clash_risk?.length ?? 0, lower: true },
@@ -4057,11 +4065,12 @@ function updateMetricComparisons() {
 }
 
 /* ── The figures in the line of tabs ── */
-// Six figures of the latest check. One with cases behind it is a button that opens
+// Seven figures of the latest check. One with cases behind it is a button that opens
 // them ([data-open-drill]). A figure shows its change since the saved run by the
 // full summary's own rule (metricComparison), and says what it counts on a hover.
 const AR_GROUPS_WITHOUT_ROOM = { one: 'مجموعة واحدة دون قاعة', two: 'مجموعتان دون قاعة', few: '{n} مجموعات دون قاعة', many: '{n} مجموعة دون قاعة', other: '{n} مجموعة دون قاعة' };
 const AR_ROOMS_DOUBLE_BOOKED = { one: 'قاعة واحدة محجوزة مرتين', two: 'قاعتان محجوزتان مرتين', few: '{n} قاعات محجوزة مرتين', many: '{n} قاعة محجوزة مرتين', other: '{n} قاعة محجوزة مرتين' };
+const AR_INVIGILATORS = { one: 'مراقب واحد', two: 'مراقبان', few: '{n} مراقبين', many: '{n} مراقباً', other: '{n} مراقب' };
 // A count as the page writes it: "1,526", in both languages.
 const shownCount = count => Number(count).toLocaleString('en-US');
 
@@ -4071,6 +4080,7 @@ const HEALTH_TEXT = IS_AR ? {
   students: 'طلاب لديهم اختباران أو أكثر في يوم واحد على الأقل',
   seats: (used, capacity) => `${shownCount(used)} من ${arabicCount(capacity, AR_DAY_SEATS, shownCount(capacity))}`,
   noRooms: 'لم تُسند القاعات',
+  invigilators: most => `المطلوبون في كل القاعات${most == null ? '' : `، وأكبر عدد في يوم واحد ${shownCount(most)}`}`,
   rooms: 'مجموعات دون قاعة وقاعات محجوزة مرتين',
   unassigned: n => arabicCount(n, AR_GROUPS_WITHOUT_ROOM, shownCount(n)),
   double: n => arabicCount(n, AR_ROOMS_DOUBLE_BOOKED, shownCount(n)),
@@ -4081,6 +4091,7 @@ const HEALTH_TEXT = IS_AR ? {
   students: 'Students with two exams or more on at least one day',
   seats: (used, capacity) => `${shownCount(used)} of ${shownCount(capacity)} seats`,
   noRooms: 'Rooms not assigned',
+  invigilators: most => `Needed in all the rooms${most == null ? '' : `, the most in one day ${shownCount(most)}`}`,
   rooms: 'Room groups without a room, and rooms booked twice',
   unassigned: n => `${shownCount(n)} without a room`,
   double: n => `${shownCount(n)} booked twice`,
@@ -4101,6 +4112,8 @@ const HEALTH_METRICS = {
   'over-limit': examMetric('kOver2'),
   'multi-day': examMetric('kMultiExamDay'),
   seats: examMetric('kRoomUtil'),
+  // Staff to find: more or fewer is neither better nor worse.
+  invigilators: examMetric('kInvigilators'),
   rooms: { value: data => (data.qa?.rooms?.unassigned_room_sections?.length ?? 0) + (data.qa?.rooms?.room_double_bookings?.length ?? 0), lower: true },
 };
 
@@ -4149,13 +4162,16 @@ function renderHealthStrip() {
   const problems = { 'room-unassigned': 0, 'room-double': 0 };
   if (roomsAssigned) {
     figure('seats', `${HEALTH_METRICS.seats.value(data)}%`, HEALTH_TEXT.seats(Number(rooms.total_demand ?? 0), Number(rooms.total_capacity_used ?? 0)));
+    const invigilators = HEALTH_METRICS.invigilators.value(data);
+    figure('invigilators', invigilators == null ? null : shownCount(invigilators), HEALTH_TEXT.invigilators(busiestDayInvigilators(data)));
     problems['room-unassigned'] = rooms.unassigned_room_sections?.length ?? 0;
     problems['room-double'] = rooms.room_double_bookings?.length ?? 0;
     figure('rooms', shownCount(HEALTH_METRICS.rooms.value(data)), HEALTH_TEXT.rooms);
   } else {
-    // A run built without rooms has no seats and no room problems to count.
+    // A run built without rooms has no seats and no room problems to count, and no invigilators.
     for (const key of ['seats', 'rooms']) figure(key, null, HEALTH_TEXT.noRooms, { compare: false, said: HEALTH_TEXT.noRooms });
   }
+  strip.querySelector('[data-health="invigilators"]')?.toggleAttribute('hidden', !roomsAssigned);
   const roomsCell = strip.querySelector('[data-health="rooms"]');
   const links = roomsCell?.querySelector('[data-health-links]');
   if (links) {
@@ -4170,7 +4186,29 @@ function renderHealthStrip() {
   }
   // As the quick metrics: no details while the builder is busy.
   strip.querySelectorAll('[data-open-drill]').forEach(button => { button.disabled = _builderBusy; });
+  fitHealthStrip();
 }
+
+// Where the line has no room for all its figures, whole ones leave it, the quiet
+// ones first; exams without a room never do. All of them are behind the status.
+function fitHealthStrip() {
+  const strip = $('examHealthStrip');
+  if (!strip) return;
+  const cell = key => strip.querySelector(`[data-health="${key}"]`);
+  const toSettle = cell('rooms')?.querySelector('[data-health-links]:not([hidden])');
+  const steps = [
+    [strip, 'is-brief'], [cell('courses'), 'is-out'], [cell('invigilators'), 'is-out'], [cell('seats'), 'is-out'],
+    [cell('rooms'), toSettle ? 'is-nameless' : 'is-out'], [cell('multi-day'), 'is-out'], [cell('over-limit'), 'is-out'],
+  ];
+  strip.classList.remove('is-brief');
+  strip.querySelectorAll('.et-fig').forEach(figure => figure.classList.remove('is-out', 'is-nameless'));
+  for (const [part, leaves] of steps) {
+    // A figure with no room left stands in a second line, out of sight.
+    if (strip.scrollHeight <= strip.clientHeight + 1) return;
+    part?.classList.add(leaves);
+  }
+}
+if (typeof ResizeObserver !== 'undefined' && $('examHealthStrip')) new ResizeObserver(fitHealthStrip).observe($('examHealthStrip'));
 
 function currentExamByIdentity(identity) {
   return _currentResultData?.schedule?.find(entry => (entry.course_identity || entry.course_code) === identity) || null;
@@ -5186,7 +5224,8 @@ function updateEditingStatus() {
   $('etResults').dataset.calculationState = hasSchedule ? state : '';
   // Nothing to press while the figures are the board's own, or on their way by themselves.
   $('checkDraftBtn').hidden = state === 'checked' || state === 'loading' || (state === 'stale' && $('examLiveUpdate').checked);
-  for (const id of ['examSummaryCards', 'examHealthStrip', 'kStatusBanner', 'kpiDrill']) {
+  // On the board only the day heads' invigilators are the check's: the rest is the board's own.
+  for (const id of ['examSummaryCards', 'examHealthStrip', 'kStatusBanner', 'kpiDrill', 'schedGrid']) {
     $(id)?.classList.toggle('et-calculation-stale', hasSchedule && !fresh);
   }
   // Only what has to be read before going on; that a check is due, or on its way,
@@ -5969,6 +6008,17 @@ function renderResults(data, { evaluation = false, preserveViewport = true } = {
   const doubleB = (rqa.room_double_bookings ?? []).length;
   $('kRoomDouble').textContent = doubleB;
   $('kRoomDouble').className = 'v' + (doubleB > 0 ? ' warn' : '');
+  const staffed = examRoomsAssigned(data);
+  $('kRoomSeats').hidden = !staffed;
+  $('kRoomSeats').textContent = HEALTH_TEXT.seats(Number(rqa.total_demand ?? 0), Number(rqa.total_capacity_used ?? 0));
+  // The invigilators those rooms need, in the men's and the women's apart where there are both.
+  for (const [id, count] of [['kInvigilators', rqa.invigilators_total], ['kInvigilatorsDay', busiestDayInvigilators(data)]]) {
+    $(id).parentElement.hidden = !staffed;
+    showRecordedCount($(id), count);
+  }
+  const sides = [rqa.invigilators_total_M, rqa.invigilators_total_F];
+  $('kInvigilatorsSplit').hidden = !sides.every(count => recordedCount(count) > 0);
+  ['kInvigilatorsM', 'kInvigilatorsF'].forEach((id, index) => { $(id).textContent = shownCount(sides[index] ?? 0); });
 
   // Thin-relaxation KPIs — only shown when threshold > 0
   const thinThreshold = data.qa?.thin_threshold ?? 0;
@@ -6202,27 +6252,47 @@ const AR_DAY_SEATS = { one: 'مقعد واحد', two: 'مقعدان', few: '{n} 
 // What a moved card's name adds: "CS113 — Programming II (moved since the last save)".
 const MOVED_SINCE_SAVE_NOTE = IS_AR ? 'نُقل منذ آخر حفظ' : 'moved since the last save';
 
-// "6 exams, 1,002 seats": a seat for each student in each exam that day, so the
-// seats the day's rooms must hold. Said only when every exam's enrolment is
-// known. The unit is a part of its own: a narrow column head leaves it out of sight.
-function weekDayFactsMarkup(entries) {
-  if (!entries.length) return safeHtml`<span class="et-week-day-facts">${IS_AR ? 'لا اختبارات' : 'No exams'}</span>`;
+// A day's invigilators at the latest check, from the rooms' own count; none for a
+// run without rooms or a day it has no count of.
+function dayInvigilators(day) {
+  const data = _currentResultData;
+  const total = data && examRoomsAssigned(data) ? data.qa?.rooms?.invigilators_per_day?.[day]?.total : null;
+  if (!Number.isSafeInteger(total) || total < 0) return null;
+  const shown = shownCount(total);
+  const words = IS_AR ? arabicCount(total, AR_INVIGILATORS, shown) : `${shown} invigilator${total === 1 ? '' : 's'}`;
+  return { shown, words, said: IS_AR ? `${words} في آخر فحص` : `${words} at the latest check` };
+}
+
+// The person and the number; on a phone, where nothing can be pointed at, its word too.
+function dayInvigilatorsMarkup(staff, { inWords = false } = {}) {
+  if (!staff) return '';
+  return safeHtml`<span class="et-day-invigilators" title="${staff.said}">${uiIcon('user', 12)}<span aria-hidden="true">${inWords ? staff.words : staff.shown}</span><span class="visually-hidden">${staff.said}</span></span>`;
+}
+
+// "6 exams, 1,002 seats", then the day's invigilators. A seat is one for each
+// student in each exam that day, so the seats the day's rooms must hold; they are
+// said only when every exam's enrolment is known. Where the line is narrow its
+// parts leave it whole, the last first: all of it is in its title.
+function weekDayFactsMarkup(entries, day, { inWords = false } = {}) {
+  if (!entries.length) return safeHtml`<span class="et-week-day-line"><span class="et-week-day-facts">${IS_AR ? 'لا اختبارات' : 'No exams'}</span></span>`;
   const exams = IS_AR ? arabicCount(entries.length, AR_DAY_EXAMS) : `${entries.length} exam${entries.length === 1 ? '' : 's'}`;
+  const staff = dayInvigilators(day);
+  const line = (facts, whole) => safeHtml`<span class="et-week-day-line" title="${[whole, staff?.said].filter(Boolean).join('. ')}"><span class="et-week-day-facts">${facts}</span>${dayInvigilatorsMarkup(staff, { inWords })}</span>`;
   const counts = entries.map(entry => entry?.enrolled_count);
-  if (!counts.every(count => Number.isSafeInteger(count) && count >= 0)) return safeHtml`<span class="et-week-day-facts">${exams}</span>`;
+  if (!counts.every(count => Number.isSafeInteger(count) && count >= 0)) return line(exams, exams);
   const total = counts.reduce((sum, count) => sum + count, 0);
   const shown = shownCount(total);
   const seats = IS_AR ? arabicCount(total, AR_DAY_SEATS, shown) : `${shown} seat${total === 1 ? '' : 's'}`;
+  // The unit is a part of its own: a narrow column head leaves it out of sight.
   const [count, unit] = seats.startsWith(shown) ? [shown, seats.slice(shown.length)] : [seats, ''];
-  // A narrow head cuts the line short: it is whole in its title.
-  const whole = IS_AR ? `${exams}، ${seats}: مقعد لكل طالب في كل اختبار` : `${exams}, ${seats}: one for each student in each exam`;
-  return safeHtml`<span class="et-week-day-facts" title="${whole}">${exams}<span class="et-week-day-seats">${IS_AR ? '، ' : ', '}${count}<span class="et-week-day-unit">${unit}</span></span></span>`;
+  return line(safeHtml`${exams}<span class="et-week-day-seats">${IS_AR ? '، ' : ', '}${count}<span class="et-week-day-unit">${unit}</span></span>`,
+    IS_AR ? `${exams}، ${seats}: مقعد لكل طالب في كل اختبار` : `${exams}, ${seats}: one for each student in each exam`);
 }
 
 // A day's column head: its name, what it holds and its lock. Its place in the
 // timetable ("Day 4") is said, not shown.
-function weekDayHeadMarkup(name, { number = null, entries = null, lock = '' } = {}) {
-  const facts = entries ? weekDayFactsMarkup(entries) : safeHtml`<span class="visually-hidden">${IS_AR ? 'ليس يوم اختبار' : 'Not an exam day'}</span>`;
+function weekDayHeadMarkup(name, { day = null, number = null, entries = null, lock = '' } = {}) {
+  const facts = entries ? weekDayFactsMarkup(entries, day) : safeHtml`<span class="visually-hidden">${IS_AR ? 'ليس يوم اختبار' : 'Not an exam day'}</span>`;
   const place = number ? safeHtml`<span class="et-week-day-number visually-hidden"> ${IS_AR ? `اليوم ${number}` : `Day ${number}`} </span>` : '';
   return safeHtml`<span class="et-week-day-head"><span class="et-grid-day-label">${WEEK_DAY_NAMES[name] || name}</span>${place}${facts}${lock}</span>`;
 }
@@ -6430,7 +6500,7 @@ function examAgendaMarkup({ dayOrder, periodOrder, grid, coursesByCode, weeks, l
         : seats == null ? OVERVIEW_TEXT.exams(exams) : `${OVERVIEW_TEXT.exams(exams)}${OVERVIEW_TEXT.and}${OVERVIEW_TEXT.seats(seats)}`;
       return safeHtml`<section class="et-agenda-period${locked ? ' et-locked' : ''}${codes.length ? '' : ' et-empty'}" data-day="${day}" data-period="${period}" data-board-row="${day}|${period}" data-locked="${locked ? 'true' : 'false'}"><div class="et-agenda-period-head"><h4 class="et-agenda-period-title">${boardPeriodLabel(period)}</h4><span class="et-agenda-period-facts">${facts}</span>${cellLockMarkup(day, period, locked, dayLocked)}</div>${codes.length ? safeHtml`<div class="et-slot-courses">${cellChips(codes)}</div>` : ''}</section>`;
     });
-    panels.push(safeHtml`<section role="tabpanel" id="etAgendaDay${index}" class="et-agenda-day" data-agenda-panel="${day}" aria-labelledby="etAgendaTab${index}"${selected ? '' : ' hidden'}><div class="et-agenda-head${dayLocked ? ' et-locked' : ''}"><div class="et-agenda-title-row"><h3 class="et-agenda-title" data-board-day="${day}" tabindex="-1">${title}</h3>${weekLine}${dayLockMarkup(day, dayLocked)}</div>${weekDayFactsMarkup(entries)}</div>${periods}</section>`);
+    panels.push(safeHtml`<section role="tabpanel" id="etAgendaDay${index}" class="et-agenda-day" data-agenda-panel="${day}" aria-labelledby="etAgendaTab${index}"${selected ? '' : ' hidden'}><div class="et-agenda-head${dayLocked ? ' et-locked' : ''}"><div class="et-agenda-title-row"><h3 class="et-agenda-title" data-board-day="${day}" tabindex="-1">${title}</h3>${weekLine}${dayLockMarkup(day, dayLocked)}</div>${weekDayFactsMarkup(entries, day, { inWords: true })}</div>${periods}</section>`);
   });
   return safeHtml`<div class="et-agenda-days" role="tablist" aria-label="${AGENDA_TEXT.days}">${tabs}</div>${panels}`;
 }
@@ -6656,7 +6726,7 @@ function renderScheduleGrid(schedule, slots) {
         if (!day) return safeHtml`<th role="columnheader" scope="col" class="et-no-day">${weekDayHeadMarkup(name)}</th>`;
         const dayLocked = locks.days.has(day);
         const entries = periodOrder.flatMap(period => grid[day]?.[period] || []).map(code => coursesByCode.get(code));
-        return safeHtml`<th role="columnheader" scope="col" class="${dayLocked ? 'et-locked' : ''}" data-board-day="${day}">${weekDayHeadMarkup(name, { number: dayNumbers.get(day), entries, lock: dayLockMarkup(day, dayLocked) })}</th>`;
+        return safeHtml`<th role="columnheader" scope="col" class="${dayLocked ? 'et-locked' : ''}" data-board-day="${day}">${weekDayHeadMarkup(name, { day, number: dayNumbers.get(day), entries, lock: dayLockMarkup(day, dayLocked) })}</th>`;
       });
       const rows = periodOrder.map(period => {
         const columnLocked = isColumnLocked(period, locks);
@@ -6673,7 +6743,8 @@ function renderScheduleGrid(schedule, slots) {
     });
     const rows = dayOrder.map(day => {
       const dayLocked = locks.days.has(day);
-      return safeHtml`<tr role="row" data-board-row="${day}"><th role="rowheader" scope="row" class="${dayLocked ? 'et-locked' : ''}" data-board-day="${day}"><span class="et-grid-day-label"><bdi>${daySaid(day)}</bdi></span>${dayLockMarkup(day, dayLocked)}</th>${periodOrder.map(period => cellMarkup(day, period, dayLocked))}</tr>`;
+      const staff = periodOrder.some(period => grid[day]?.[period]?.length) ? dayInvigilators(day) : null;
+      return safeHtml`<tr role="row" data-board-row="${day}"><th role="rowheader" scope="row" class="${dayLocked ? 'et-locked' : ''}" data-board-day="${day}"><span class="et-grid-day-label"><bdi>${daySaid(day)}</bdi></span>${dayInvigilatorsMarkup(staff)}${dayLockMarkup(day, dayLocked)}</th>${periodOrder.map(period => cellMarkup(day, period, dayLocked))}</tr>`;
     });
     board = safeHtml`<table role="table" class="et-grid et-day-grid"><caption class="visually-hidden">${IS_AR ? 'جدول الاختبارات: الصفوف للأيام والأعمدة لفترات الاختبار.' : 'Exam timetable: rows are days and columns are exam periods.'}</caption><thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col" class="et-week-corner"><span class="visually-hidden">${IS_AR ? 'اليوم' : 'Day'}</span></th>${heads}</tr></thead><tbody role="rowgroup">${rows}</tbody></table>`;
   }
@@ -8842,8 +8913,8 @@ const LOCK_TEXT = {
     : `${code}, in a locked period (${lockWhereText(day, period)}), is not selected for this timetable. Select it again, or unlock it.`),
   wholeDay: IS_AR ? 'اليوم كاملاً' : 'whole day',
   introLoaded: IS_AR
-    ? 'لا يدخل أي اختبار إلى يوم أو فترة مقفلة ولا يخرج منها، وتبقى قاعاتها كما حُفظت. يعمل البناء والتحسين والإصلاح حولها.'
-    : 'Nothing moves into or out of a locked day or period, and its rooms stay as saved. Build, Optimize and Fix work around it.',
+    ? 'لا يدخل أي اختبار إلى يوم أو فترة مقفلة ولا يخرج منها، وتبقى قاعاتها ومراقبوها كما حُفظت. يعمل البناء والتحسين والإصلاح حولها.'
+    : 'Nothing moves into or out of a locked day or period, and its rooms and invigilators stay as saved. Build, Optimize and Fix work around it.',
   introBuild: label => (IS_AR
     ? `يُبقي البناء هذه كما حُفظت في «${isolate(label)}» بقاعاتها، ويعيد بناء ما عداها حولها. ألغِ قفل أيٍّ منها ليتمكن البناء من تغييره.`
     : `Build keeps these exactly as saved in “${label}”, rooms included, and rebuilds everything else around them. Unlock one to let Build change it.`),
@@ -10140,6 +10211,10 @@ function updateExamGridGeometry() {
   // The agenda's strip of days stays over its day: the keyboard's scroll stops below it.
   const strip = grid?.querySelector('.et-agenda-days');
   if (strip) grid.style.setProperty('--et-agenda-strip-block', `${Math.ceil(strip.getBoundingClientRect().height)}px`);
+  // The day heads have their invigilators where all of them have the room: a number
+  // that has none stands in a second line, out of sight.
+  grid?.classList.remove('et-heads-brief');
+  if ([...grid?.querySelectorAll('.et-week-day-head > .et-week-day-line') ?? []].some(line => line.scrollHeight > line.clientHeight + 1)) grid.classList.add('et-heads-brief');
   syncInspectorCover();
 }
 const _examGridSizes = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(updateExamGridGeometry);
@@ -10151,3 +10226,5 @@ function observeExamGrid() {
 }
 observeExamGrid();
 window.addEventListener('resize', updateExamGridGeometry);
+// Letters have their own width once their font is there.
+document.fonts?.ready.then(() => { fitHealthStrip(); updateExamGridGeometry(); });

@@ -168,6 +168,21 @@ UNDER_THE_STRIP = """({ selector, focusNext }) => {
 }"""
 #: The shown day's lock, in its head.
 DAY_LOCK = "#schedGrid .et-agenda-day:not([hidden]) .et-agenda-head [data-lock-day]"
+#: The shown day with 54 invigilators, and each part of its head: its words, and whether they are
+#: whole, in the head and clear of its lock.
+DAY_HEAD = """() => {
+  const data = _currentResultData;
+  data.qa.rooms.invigilators_per_day['W1-Sun'] = { M: 24, F: 30, total: 54 };
+  renderScheduleGrid(data.schedule, data.slots);
+  const box = node => node.getBoundingClientRect();
+  const head = document.querySelector('#schedGrid .et-agenda-day:not([hidden]) .et-agenda-head');
+  const own = box(head), lock = box(head.querySelector('[data-lock-day]'));
+  return ['.et-agenda-title', '.et-agenda-week', '.et-week-day-facts', '.et-day-invigilators > span[aria-hidden]'].map(name => {
+    const part = head.querySelector(name), a = box(part);
+    return { said: part.innerText.trim(), whole: part.scrollWidth <= part.clientWidth + 1 && a.width > 1 && a.left >= own.left - 1 && a.right <= own.right + 1 && a.top >= own.top - 1 && a.bottom <= own.bottom + 1,
+      clear: Math.min(a.right, lock.right) - Math.max(a.left, lock.left) <= 1 || Math.min(a.bottom, lock.bottom) - Math.max(a.top, lock.top) <= 1 };
+  });
+}"""
 #: Two frames: what a resize observer had to do has been done.
 TWO_FRAMES = "() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))"
 #: The texts of the agenda, by kind, each with how many of it there should be
@@ -177,7 +192,8 @@ TEXTS = {
     ".et-agenda-tab-number": None,
     ".et-agenda-day:not([hidden]) .et-agenda-title": 1,
     ".et-agenda-day:not([hidden]) .et-agenda-week": 1,
-    ".et-agenda-day:not([hidden]) .et-agenda-head > .et-week-day-facts": 1,
+    ".et-agenda-day:not([hidden]) .et-agenda-head .et-week-day-facts": 1,
+    ".et-agenda-day:not([hidden]) .et-agenda-head .et-day-invigilators > [aria-hidden]": 1,
     ".et-agenda-day:not([hidden]) .et-agenda-period-title .et-period-start": 2,
     ".et-agenda-day:not([hidden]) .et-agenda-period-title .et-period-end": 2,
     ".et-agenda-day:not([hidden]) .et-agenda-period-facts": 2,
@@ -258,6 +274,18 @@ class ExamAgendaBrowserTests(ExamPageBrowserCase):
                     after = page.evaluate(LAYOUT)
                     self.assertLessEqual(after["page"], 0, where)
                     self.assertEqual(after["spills"], [], where)
+                    page.context.close()
+
+    def test_the_days_head_says_its_exams_seats_and_invigilators_in_whole_words(self) -> None:
+        for language, staff in (("en", "54 invigilators"), ("ar", "54 مراقباً")):
+            for wide_font in (False, True):
+                for width in (390, 320):
+                    where = f"{language} {width}px{' Verdana' * wide_font}"
+                    page = self._page(language, width, wide_font=wide_font)
+                    parts = page.evaluate(DAY_HEAD)
+                    self.assertEqual(parts[-1]["said"], staff, where)
+                    for part in parts:
+                        self.assertTrue(part["whole"] and part["clear"], f"{where}: {part}")
                     page.context.close()
 
     def test_the_strip_sticks_to_the_top_of_the_scroller_and_stays_on_top(self) -> None:

@@ -4,9 +4,9 @@ The jsdom suite (tests/frontend/exam-health-strip.test.cjs) covers what the figu
 and the overview of the periods say and do; this lays them out for real, at 1440 to
 390 px, in English and Arabic, in the design's font and in a wide one (Verdana, as
 CI's Linux fonts render). In the line under the page's bar a figure is whole or not
-there at all, and the line ends with the timetable's status, whole, which opens the panel
-of all the figures; an exam without a room is the last figure to go. Below 1025 px the
-figures have a line of their own, which scrolls. In
+there at all: they leave in one order, none that still had its room, and come back with it; an
+exam without a room never leaves. The line ends with the timetable's status, whole, which opens
+the panel of all the figures. Below 1025 px the figures have a line of their own, which scrolls. In
 the panel no day is cut short, no bar is too small to see, and a line breaks around a
 day and its time, never inside them. Each shade of the overview is darker than the one
 before (lighter in dark mode), and a day chosen there has its head brought into view,
@@ -34,7 +34,7 @@ LINE = """() => {
   }
   const beside = Math.min(s.bottom, line.bottom) - Math.max(s.top, line.top) > 1;
   return {
-    shown, cut, scrolls, beside, meets: beside && Math.min(s.right, line.right) - Math.max(s.left, line.left) > 1,
+    shown, cut, scrolls, beside, longNames: [...figs.querySelectorAll('.et-fig-more')].filter(part => box(part).width > 1).length, meets: beside && Math.min(s.right, line.right) - Math.max(s.left, line.left) > 1,
     status: s.width > 40 && s.left >= -1 && s.right <= innerWidth + 1, one: box(status.querySelector('#kStatusPrimary')).height < 30,
     said: status.querySelector('#kStatusPrimary').scrollWidth <= status.querySelector('#kStatusPrimary').clientWidth,
     page: document.documentElement.scrollWidth - innerWidth,
@@ -106,7 +106,19 @@ AGENDA_REVEALED = """day => {
     strip: strip.bottom, height: innerHeight, width: innerWidth,
   };
 }"""
-ALL = ["courses", "clashes", "over-limit", "multi-day", "seats", "rooms"]
+ALL = ["courses", "clashes", "over-limit", "multi-day", "seats", "invigilators", "rooms"]
+#: Who leaves a line without room for all, the first one first. Rooms stay while there are problems.
+LEAVE = ["courses", "invigilators", "seats", "rooms", "multi-day", "over-limit"]
+#: Is there no room for the figure that left last?
+NO_ROOM_FOR = """key => {
+  const line = document.getElementById('examHealthStrip'), figure = line.querySelector(`[data-health="${key}"]`);
+  figure.classList.remove('is-out');
+  const over = line.scrollHeight > line.clientHeight + 1;
+  figure.classList.add('is-out');
+  return over;
+}"""
+#: Two frames: what a resize observer had to do has been done.
+TWO_FRAMES = "() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))"
 
 
 def _luminance(colour: str) -> float:
@@ -125,6 +137,21 @@ class ExamHealthStripBrowserTests(ExamPageBrowserCase):
     def _all_figures(self, page) -> None:
         page.locator("#examSummaryDetails > summary").click()
         expect(page.locator(".et-summary-panel")).to_be_visible()
+
+    def _assert_whole_or_gone(self, page, where: str, *, problems: bool = False) -> list[str]:
+        """Every figure whole or not there, gone in their order and only for want of room."""
+        facts = page.evaluate(LINE)
+        self.assertEqual(facts["cut"], [], where)
+        self.assertTrue(facts["said"], f"{where}: the status is cut short")
+        self.assertFalse(facts["meets"], f"{where}: {facts}")
+        gone = [key for key in ALL if key not in facts["shown"]]
+        order = [key for key in LEAVE if not (problems and key == "rooms")]
+        self.assertCountEqual(gone, order[: len(gone)], where)
+        if gone:
+            # A long name has given its room first.
+            self.assertEqual(facts["longNames"], 0, where)
+            self.assertTrue(page.evaluate(NO_ROOM_FOR, order[len(gone) - 1]), f"{where}: {gone}")
+        return facts["shown"]
 
     def test_a_figure_is_whole_or_gone_and_the_line_ends_with_the_status(self) -> None:
         for language in ("en", "ar"):
@@ -147,7 +174,9 @@ class ExamHealthStripBrowserTests(ExamPageBrowserCase):
                         self.assertEqual(facts["shown"], ALL, where)
                     page.context.close()
 
-    def test_an_exam_without_a_room_takes_the_place_of_figures_that_are_no_news(self) -> None:
+    def test_figures_leave_a_full_line_in_their_order_and_an_exam_without_a_room_never(
+        self,
+    ) -> None:
         for language in ("en", "ar"):
             # The Arabic names are longer: there the line is full in a wider window too.
             for width in (1536,) * (language == "ar") + (1440, 1366, 1280, 1152):
@@ -155,15 +184,31 @@ class ExamHealthStripBrowserTests(ExamPageBrowserCase):
                 for without, twice in ((0, 0), (3, 0), (3, 2)):
                     where = f"{language} {width}px, {without} and {twice}"
                     page.evaluate(ROOMS, [without, twice])
-                    facts = page.evaluate(LINE)
-                    self.assertEqual(facts["cut"], [], where)
-                    self.assertTrue(facts["said"], f"{where}: the status is cut short")
-                    if without:
-                        self.assertIn("rooms", facts["shown"], where)
-                        self.assertNotIn("courses", facts["shown"], where)
-                    elif width >= 1440:
-                        self.assertEqual(facts["shown"], ALL, where)
+                    shown = self._assert_whole_or_gone(page, where, problems=bool(without))
+                    if not without and width >= 1440:
+                        self.assertEqual(shown, ALL, where)
                 page.context.close()
+
+    def test_figures_leave_and_come_back_as_their_line_gets_narrower_and_wider(self) -> None:
+        for language in ("en", "ar"):
+            page = self.open_page(language, 1440)
+            page.evaluate(ROOMS, [0, 0])
+            self.assertEqual(page.evaluate(LINE)["shown"], ALL, language)
+            # A smaller window, and a longer word for the status at the line's end.
+            page.set_viewport_size({"width": 1100, "height": 900})
+            page.evaluate(TWO_FRAMES)
+            fewer = self._assert_whole_or_gone(page, f"{language} 1100px")
+            self.assertLess(len(fewer), len(ALL), language)
+            page.set_viewport_size({"width": 1440, "height": 900})
+            page.evaluate(TWO_FRAMES)
+            self.assertEqual(page.evaluate(LINE)["shown"], ALL, language)
+            page.evaluate(
+                "() => { document.getElementById('kStatusPrimary').textContent += ' and a few words more'; }"
+            )
+            page.evaluate(TWO_FRAMES)
+            fewer = self._assert_whole_or_gone(page, f"{language}, a long status")
+            self.assertLess(len(fewer), len(ALL), language)
+            page.context.close()
 
     def test_the_panel_holds_every_day_and_cuts_nothing(self) -> None:
         for language in ("en", "ar"):
