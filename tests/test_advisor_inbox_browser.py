@@ -239,6 +239,26 @@ class TheEscalatedCasesTests(_Browsers):
         expect(page.locator("h1")).to_have_text(first.reference)
         self.assertEqual(self.trouble, [])
 
+    def test_a_pressed_row_opens_beside_the_list_or_where_there_is_no_room_its_page(self) -> None:
+        first = self._case("The first one?")
+        self._case("The second one?")
+        row = f'tr[data-ref="{first.reference}"]'
+        # At 1100 px the rows are blocks, as on a phone, and the panel still has its place.
+        page = self._page(self.people.advisor, viewport={"width": 1100, "height": 900})
+        self._go(page, LIST)
+        expect(page.locator("#aiSide .ai-question")).to_have_text("The second one?")
+        box = page.locator(row).bounding_box()
+        for share in (0.2, 0.5, 0.9):
+            page.mouse.click(box["x"] + box["width"] * share, box["y"] + box["height"] - 4)
+            expect(page.locator("#aiSide .ai-question")).to_have_text("The first one?")
+            self.assertIn(LIST + "?open=", page.url)
+        page.set_viewport_size({"width": 820, "height": 900})
+        page.wait_for_function(SETTLED, arg=820)
+        box = page.locator(row).bounding_box()
+        page.mouse.click(box["x"] + box["width"] * 0.5, box["y"] + box["height"] - 4)
+        expect(page.locator("h1")).to_have_text(first.reference)
+        self.assertEqual(self.trouble, [])
+
     def test_a_refusal_stands_at_its_field_and_the_words_stay(self) -> None:
         case = self._case(status=Status.ASSIGNED, assigned_adviser_id="9001")
         page = self._page(self.people.advisor)

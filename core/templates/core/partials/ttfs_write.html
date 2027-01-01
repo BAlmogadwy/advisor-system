@@ -17,7 +17,7 @@
     <h3 class="side-h fbk-form-title">{{ t.action_answer_title }}</h3>
     {% include "core/partials/fbk_field.html" with field_id="ttfsAnswer" label=t.action_answer_label hint=text_hint value=values.answer_body error=error_for.answer_body text_max=text_max rows=4 about=language_hint %}
     <div class="ux-field">
-      <div class="fbk-label"><label class="ux-field-label" for="ttfsAnswerTemplate">{{ t.action_template_label }}</label>{% info "ttfsAnswerTemplateHint" %}{{ t.action_template_hint }}{% endinfo %}</div>
+      <div class="ux-field-named"><label class="ux-field-label" for="ttfsAnswerTemplate">{{ t.action_template_label }}</label>{% info "ttfsAnswerTemplateHint" %}{{ t.action_template_hint }}{% endinfo %}</div>
       <select class="form-select" id="ttfsAnswerTemplate" name="template" aria-describedby="ttfsAnswerTemplateHint{% if error_for.answer_template %} {{ error_for.answer_template.id }}-field{% endif %}"{% if error_for.answer_template %} aria-invalid="true"{% endif %}>
         <option value="">{{ t.template_none }}</option>
         {% for key, name in templates %}<option value="{{ key }}"{% if values.answer_template == key %} selected{% endif %}>{{ name }}</option>{% endfor %}

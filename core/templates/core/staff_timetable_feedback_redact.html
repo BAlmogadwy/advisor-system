@@ -27,7 +27,7 @@
     <form method="post" class="fbk-form" id="ttfsRedactForm" novalidate>
       {% csrf_token %}<input type="hidden" name="version" value="{{ case.version }}"><input type="hidden" name="{{ kind }}" value="{{ target_id }}">
       <div class="ux-field">
-        <div class="fbk-label"><label class="ux-field-label" for="ttfsRemove">{{ t.redact_label }}</label>{% info "ttfsRemoveHint" %}{{ intro }}{% endinfo %}</div>
+        <div class="ux-field-named"><label class="ux-field-label" for="ttfsRemove">{{ t.redact_label }}</label>{% info "ttfsRemoveHint" %}{{ intro }}{% endinfo %}</div>
         <textarea class="form-control" id="ttfsRemove" name="remove" rows="3" dir="auto" aria-required="true" aria-describedby="ttfsRemoveHint{% if error_for.remove %} {{ error_for.remove.id }}-field{% endif %}"{% if error_for.remove %} aria-invalid="true"{% endif %}>{{ remove }}</textarea>
         {% if error_for.remove %}<p class="ux-field-error" id="{{ error_for.remove.id }}-field" dir="auto">{{ error_for.remove.html }}</p>{% endif %}
       </div>
