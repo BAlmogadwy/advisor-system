@@ -32,6 +32,7 @@ from core.services.curriculum_integrity import find_orphan_prerequisites
 from core.services.programme_meeting_patterns import ROW_FIELDS, ineligibility, row_identity
 from core.services.section_programmes import reconcile_observed_section_programs
 from core.services.student_scenario_rows import delete_rows_of_students
+from core.services.timetable_kept_teachers import keep_due
 from core.services.timetable_meeting_shape import PROGRAMME_NOT_SET
 
 BASE_DIR = Path(__file__).resolve().parents[2]
@@ -499,6 +500,7 @@ def preview_delete_program_catalog(program: str) -> dict[str, Any]:
 def delete_program_catalog(program: str) -> dict[str, Any]:
     backup = create_backup_snapshot()
 
+    keep_due()
     with transaction.atomic():
         _lock_programme_catalogues({program})
         # Counted under the catalogue lock, so the answer counts what this
@@ -565,6 +567,7 @@ def import_program_plan(
     backup = create_backup_snapshot()
 
     inserted = 0
+    keep_due()
     with transaction.atomic():
         _lock_programme_catalogues({program})
         scope = ProgrammeRequirement.objects.filter(program=program)
@@ -632,6 +635,7 @@ def legacy_load_department_files_exact(
     req_count = 0
     pre_count = 0
 
+    keep_due()
     with transaction.atomic():
         with req_path.open("r", encoding="utf-8-sig", newline="") as f:
             reader = csv.DictReader(f)
@@ -792,6 +796,7 @@ def import_oracle_plan_from_rows(
     prerequisites_inserted = 0
     courses_upserted = 0
 
+    keep_due()
     with transaction.atomic():
         _lock_programme_catalogues({program})
         scope = ProgrammeRequirement.objects.filter(program=program)

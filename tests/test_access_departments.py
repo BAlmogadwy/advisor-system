@@ -29,19 +29,22 @@ import pytest
 from django.contrib.auth.models import User
 from django.db import connection
 from django.test import Client
-from django.test.utils import CaptureQueriesContext
+from django.test.utils import CaptureQueriesContext, override_settings
 from django.urls import reverse
+from django.utils import timezone
 
 from core import authz, urls
 from core.models import (
     DeliveryBoard,
     Department,
+    Instructor,
     PlannerJob,
     ScenarioSectionBudget,
     ScenarioSectionCapacity,
     ScenarioSectionHome,
     ScenarioStudentCourseRequest,
     ScenarioStudentMap,
+    SectionInstructor,
     SectionPlacement,
     TermSection,
     TimetableRepairJob,
@@ -486,6 +489,26 @@ def _now(placed: SectionPlacement) -> SectionPlacement | None:
     return SectionPlacement.objects.filter(pk=placed.pk).first()
 
 
+def _name_a_teacher(client: Client, placed: SectionPlacement) -> Any:
+    """In a timetable that keeps its teachers, with one teacher per section."""
+    TimetableScenario.objects.filter(pk=placed.board.scenario_id).update(
+        teachers_kept_at=timezone.now()
+    )
+    teacher, _ = Instructor.objects.get_or_create(
+        normalised_name="dr new", defaults={"full_name": "Dr New"}
+    )
+    with override_settings(TIMETABLE_ONE_TEACHER_PER_SECTION=True):
+        return post(
+            client,
+            "tw_section_teacher",
+            {
+                "term_section_id": placed.term_section_id,
+                "teacher_id": teacher.pk,
+                "seen": None,
+            },
+        )
+
+
 def _limit(placed: SectionPlacement) -> int | None:
     course = placed.term_section.course_key
     row = ScenarioSectionCapacity.objects.filter(course_key=course, section_label="M1").first()
@@ -527,6 +550,14 @@ CHANGES: dict[str, tuple[Callable[[Client, SectionPlacement], Any], Callable[[An
             {"term_section_id": placed.term_section_id, "max_students": 7},
         ),
         lambda placed: _limit(placed) == 7,
+    ),
+    "another teacher": (
+        _name_a_teacher,
+        lambda placed: SectionInstructor.objects.filter(
+            course_key=placed.term_section.course_key,
+            section=placed.term_section.section,
+            instructor__full_name="Dr New",
+        ).exists(),
     ),
     "a planned section": (
         lambda client, placed: post(
@@ -811,4 +842,4 @@ def test_the_page_holds_back_what_is_refused_here_and_nothing_else():
         single = change.at in of_sections
         assert bool(pattern.match(address)) is single, (one.name, address)
         seen |= {one.name} if single else set()
-    assert len(seen) == 14, sorted(seen)
+    assert len(seen) == 15, sorted(seen)

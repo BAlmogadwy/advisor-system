@@ -3638,6 +3638,8 @@ html body .ux-dialog-body:focus-visible { outline-offset: -2px !important; box-s
 }
 .ux-choice:has(input:disabled) { opacity: 0.5; cursor: not-allowed; }
 .ux-choice:focus-within { outline: 2px solid var(--teal); outline-offset: 2px; }
+/* A row of one line too is a finger high on a phone. */
+@media (max-width: 768px), (pointer: coarse) { .ux-choice { box-sizing: border-box; min-height: 44px; align-content: center; } }
 
 /* ── Choosing dialogs (UXControls.dialog) ────────────────────
    `.ux-dialog-scroll`: a long list scrolls inside the body while the head

@@ -7,6 +7,17 @@ and how each change was checked. How a change gets online is in
 
 ## Waiting for the next release
 
+### The timetable workspace
+
+- **A finished timetable keeps its teachers** (#510). Naming the teachers of the next term used to
+  change the teachers in the timetables of this term, the published ones too. Now a timetable that is
+  published, or of this term or an earlier one while a later term is planned, stays as it is (ADR-034).
+  Migration `0109` adds two columns.
+- **"Change teacher"** (#510) gives one section of such a timetable another teacher, after it is
+  published too. The list has this course's own teachers first and can be searched by any part of a
+  name. It points out who has another class at that time or does not teach then; the choice is the
+  person's. It shows when somebody else has changed the teacher meanwhile.
+
 ### After a way back to an older release
 
 - **The pages of the accounts go on working** (#509). A release may bring a new role. Until now,

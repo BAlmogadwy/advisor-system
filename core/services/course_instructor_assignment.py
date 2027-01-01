@@ -272,7 +272,11 @@ def set_course_instructors(
     stored exactly as given. Without ``limits`` (the legacy ``instructor_ids``
     form, bulk assign) a teacher who is already linked keeps his stored limit and
     a newly added one gets none.
+
+    A timetable that is finished keeps the teachers it has (``timetable_kept_teachers``).
     """
+    from core.services.timetable_kept_teachers import keep_due
+
     code = normalise_course_code(course_code)
     resolved: list[Instructor] = []
     seen: set[int] = set()
@@ -284,6 +288,7 @@ def set_course_instructors(
             seen.add(instructor.pk)
             resolved.append(instructor)
 
+    keep_due()
     links = CourseInstructor.objects.filter(program=program, course_code=code, section=section)
     if limits is None:
         limits = {link.instructor_id: link.max_sections for link in links}

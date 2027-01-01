@@ -90,6 +90,16 @@ written. In 24 hours one student has 40 questions and all students together 3,00
 given back. A timetable from the chat keeps the whole week within the credit limit of the term,
 and no closed section is offered in it.
 
+## Teachers of finished timetables
+
+Who may teach a course is one list for every term. With one teacher per section a
+timetable that is published, or whose term is running or over while a later one is
+planned, keeps the teachers it has: naming others for the next term does not reach it
+(ADR-034). Each writer of that list, of a teacher's hours and free times, and of the
+study plans settles these timetables first, and a test finds a writer that does not. A
+teacher's free times stay one list too: a change is checked against finished timetables
+as well, and shows there as a warning, never as another teacher.
+
 ## Instructor compaction
 
 Instructor compaction remains disabled by default. Every protected feasibility

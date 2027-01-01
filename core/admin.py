@@ -24,6 +24,7 @@ from core.models import (
     UserScope,
 )
 from core.services.programme_meeting_patterns import programme_pattern_label
+from core.services.timetable_kept_teachers import keep_due
 from core.services.timetable_meeting_shape import PROGRAMME_NOT_SET
 
 #: The fields a weekly-meetings vote depends on: the course it names
@@ -118,6 +119,14 @@ class ProgrammeRequirementAdmin(admin.ModelAdmin):
             actions["delete_selected"] = (_delete_selected_keeping_votes, name, description)
         return actions
 
+    def save_model(self, request: HttpRequest, obj: Any, form: Any, change: Any) -> None:
+        keep_due()
+        super().save_model(request, obj, form, change)
+
+    def delete_model(self, request: HttpRequest, obj: Any) -> None:
+        keep_due()
+        super().delete_model(request, obj)
+
     def delete_queryset(self, request: HttpRequest, queryset: QuerySet[Any]) -> None:
         # The bulk action already leaves these rows out; this covers a vote set
         # between its confirmation and the delete, and any other caller.
@@ -125,6 +134,7 @@ class ProgrammeRequirementAdmin(admin.ModelAdmin):
         if held.exists():
             self.say_votes_kept(request, held)
             queryset = queryset.filter(meeting_pattern=PROGRAMME_NOT_SET)
+        keep_due()
         super().delete_queryset(request, queryset)
 
     def say_votes_kept(self, request: HttpRequest, held: QuerySet[Any]) -> None:

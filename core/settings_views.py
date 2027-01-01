@@ -61,12 +61,17 @@ def defaults_settings_view(request: HttpRequest) -> JsonResponse:
             {"error": "The planning term cannot be before the running term."}, status=400
         )
 
-    save_defaults(yr, tm, c_yr, c_tm)
+    settled = save_defaults(yr, tm, c_yr, c_tm)
+    details: dict[str, object] = {"before": before, "after": load_defaults()}
+    if settled.kept:
+        details["timetables_keep_teachers"] = settled.kept
+    if settled.following:
+        details["timetables_follow_teachers_again"] = settled.following
     log_audit_event(
         request,
         action="settings.academic_term",
         status="success",
-        details={"before": before, "after": load_defaults()},
+        details=details,
     )
     return JsonResponse(
         {

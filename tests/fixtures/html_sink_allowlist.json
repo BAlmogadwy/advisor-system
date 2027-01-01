@@ -521,7 +521,6 @@
       "extra": 2,
       "facts.filter(Boolean).map(part => `…`).join('')": 1,
       "field(IS_AR ? 'القاعة' : 'Room', `…`)": 1,
-      "field(IS_AR ? 'المدرس' : 'Teacher', teacherHtml)": 1,
       "field(IS_AR ? 'المسجلون' : 'Registered', count(p.registered_count))": 1,
       "field(IS_AR ? 'الوقت' : 'Time', `…`)": 1,
       "field(IS_AR ? 'اليوم' : 'Day', dayHtml(p.day))": 1,

@@ -10,7 +10,7 @@
 {% block content_fill %} data-fill="viewport"{% endblock %}
 
 {% block extra_css %}
-  <link href="{% static 'css/timetable-workspace.css' %}?v=40" rel="stylesheet">
+  <link href="{% static 'css/timetable-workspace.css' %}?v=41" rel="stylesheet">
   <link href="{% static 'css/timetable-meeting-policy.css' %}?v=4" rel="stylesheet">
   <link href="{% static 'css/timetable-own-time.css' %}?v=1" rel="stylesheet">
   <link href="{% static 'css/timetable-generate-times.css' %}?v=2" rel="stylesheet">
@@ -652,6 +652,7 @@ Issues tab, sections to place on the list's count, publish blockers on the Publi
 </dialog>
 
 {% include "core/partials/timetable_own_time.html" %}
+{% include "core/partials/timetable_teacher_change.html" %}
 {% include "core/partials/pr8_async_job_card.html" %}
 
 {% endblock %}
@@ -671,7 +672,7 @@ Issues tab, sections to place on the list's count, publish blockers on the Publi
 <script src="{% static 'js/timetable-slot-config.js' %}?v=6"></script>
 <script src="{% static 'js/timetable-section-teacher.js' %}?v=4"></script>
 <script src="{% static 'js/timetable-programme-mark.js' %}?v=3"></script>
-<script src="{% static 'js/timetable-said.js' %}?v=5"></script>
+<script src="{% static 'js/timetable-said.js' %}?v=6"></script>
 <script src="{% static 'js/timetable-room-choice.js' %}?v=2"></script>
 <script src="{% static 'js/timetable-hotspots.js' %}?v=1"></script>
 <script src="{% static 'js/timetable-course-editor.js' %}?v=7"></script>
@@ -679,7 +680,8 @@ Issues tab, sections to place on the list's count, publish blockers on the Publi
 <script src="{% static 'js/timetable-lane-groups.js' %}?v=1"></script>
 <script src="{% static 'js/timetable-group-week.js' %}?v=3"></script>
 <script src="{% static 'js/timetable-own-time.js' %}?v=1"></script>
+<script src="{% static 'js/timetable-teacher-change.js' %}?v=1"></script>
 <script src="{% static 'js/timetable-generate-times.js' %}?v=1"></script>
-<script src="{% static 'js/page-timetable-workspace.js' %}?v=104"></script>
+<script src="{% static 'js/page-timetable-workspace.js' %}?v=105"></script>
 <script src="{% static 'js/timetable-workspace-panes.js' %}?v=2"></script>
 {% endblock %}

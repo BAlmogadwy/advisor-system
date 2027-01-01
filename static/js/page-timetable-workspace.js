@@ -278,7 +278,10 @@ function activateListRow(cell) {
    button again while a dialog is open, and the keyboard goes back to
    whatever answers to that key when it closes. */
 const REFUSAL = {
-  published: IS_AR ? 'هذا السيناريو منشور ولا يمكن تعديله.' : 'This scenario is published and read-only.',
+  get published() {
+    if (TW.scenario?.teachers_kept) return IS_AR ? 'هذا السيناريو منشور: لا يتغيّر فيه إلا مدرسو الشعب.' : 'This scenario is published: only its sections’ teachers can still change.';
+    return IS_AR ? 'هذا السيناريو منشور ولا يمكن تعديله.' : 'This scenario is published and read-only.';
+  },
   get viewOnly() { return globalThis.TimetableAccess?.viewOnlyWords(TW.scenario) || ''; },
   loading: IS_AR ? 'اللوحة ما زالت قيد التحميل.' : 'The board is still loading.',
   job: IS_AR ? 'مهمة المخطِّط قيد التشغيل؛ يمكن التعديل بعد انتهائها.' : 'A planner job is running; edits wait until it ends.',
@@ -292,6 +295,7 @@ const REFUSAL = {
   noLanes: IS_AR ? 'جمّع اللوحة حسب البرنامج لوضع الشعب في المسارات.' : 'Group the board by programme to put sections in lanes.',
   studentGroups: IS_AR ? 'مجموعات الطلاب تتبع حاجة الطلاب. جمّع اللوحة حسب البرنامج لوضع الشعب في المسارات أو المجموعات يدوياً.' : 'Student groups follow what the students need. Group the board by programme to put sections in lanes or groups by hand.',
   away: IS_AR ? 'هذا اللقاء على لوحة أخرى؛ افتح تلك اللوحة لتعديله.' : 'This class is on another board; open that board to change it.',
+  sharedTeacher: IS_AR ? 'هذه الشعبة في جدول آخر أيضاً، فلا يتغيّر مدرسها هنا.' : 'This section is also in another timetable, so its teacher cannot be changed here.',
 };
 // Not this section's action at all: Selection draws no button for it.
 const NOT_APPLICABLE = new Set(['online', 'noRoom', 'english']);
@@ -340,7 +344,8 @@ function drawnPlacement(id) {
 const drawnMeetings = () => [...TW.placements, ...TW.away.values()];
 function cardActionRefusal(kind, p) {
   let code = '';
-  if (TW.scenario?.status === 'published') code = 'published';
+  // A section's teacher can change after the timetable is published too.
+  if (TW.scenario?.status === 'published' && kind !== 'teacher') code = 'published';
   else if (viewOnlyScenario(p)) code = 'viewOnly';
   else if (!TW.boardId || TW.loadedBoardId !== TW.boardId) code = 'loading';
   else if (ACTIVE_PLANNER_STATUSES.has(TW.plannerJob?.status)) code = 'job';
@@ -350,7 +355,7 @@ function cardActionRefusal(kind, p) {
   else if (p && TW.away.has(p.id)) code = 'away';
   // A lane is display only: it changes nothing another scenario owns.
   else if ((kind === 'lane' || kind === 'group') && !boardLanes()) code = boardStudentGroups() ? 'studentGroups' : 'noLanes';
-  else if (kind !== 'lane' && kind !== 'group' && p?.shared_with_other_scenario) code = 'external';
+  else if (kind !== 'lane' && kind !== 'group' && p?.shared_with_other_scenario) code = kind === 'teacher' ? 'sharedTeacher' : 'external';
   else if (kind === 'time' && globalThis.TimetableMeetingPolicy?.isEnglish(p)) code = 'english';
   else if ((kind === 'move' || kind === 'time') && p?.is_locked) code = 'locked';
   else if (kind === 'room' && p?.is_online) code = 'online';
@@ -389,6 +394,7 @@ function cardStop(id) {
 TW.keyActions = {
   move: (p, options) => openMoveDialog(p, options),
   time: (p, options) => openTimeDialog(p, options),
+  teacher: (p, options) => openTeacherDialog(p, options),
   room: (p, options) => openRoomDialog(p, options),
   lane: (p, options) => openLaneDialog(p, options),
   group: (p, options) => openGroupDialog(p, options),
@@ -409,12 +415,13 @@ function resolveOrigin(origin) {
     .find(element => element.dataset.focusKey === sel[1] && element.dataset.placementId === sel[2]) || body;
 }
 
-/* Why the page cannot write now, in the gate's words (a key of REFUSAL), or ''. */
-function writeHold() {
-  if (TW.scenario?.status === 'published') return 'published';
+/* Why the page cannot write now, in the gate's words (a key of REFUSAL), or ''.
+   `kind`: what is written, as the gate has it. */
+function writeHold(kind = '') {
+  if (TW.scenario?.status === 'published' && kind !== 'teacher') return 'published';
   if (viewOnlyScenario(OWN_SECTIONS)) return 'viewOnly';
   if (ACTIVE_PLANNER_STATUSES.has(TW.plannerJob?.status)) return 'job';
-  return workspaceCanEdit(OWN_SECTIONS) ? '' : 'busy';
+  return TW.scenarioId && !workspaceBusy() ? '' : 'busy';
 }
 
 /* A dialog's commit (contract C): {data}, or {code, status, error} for
@@ -424,8 +431,8 @@ function writeHold() {
    to the chosen row first, since the commit button turns off as the write
    starts. twFetch's own busy guard would toast, so the hold is checked here
    and answered as a code like any refusal. */
-async function dialogWrite(dialog, url, body) {
-  const hold = writeHold();
+async function dialogWrite(dialog, url, body, kind = '') {
+  const hold = writeHold(kind);
   if (hold) return { code: hold };
   (dialog.querySelector('input[type="radio"]:checked') || dialog.querySelector('.ux-choice-list'))?.focus({ preventScroll: true });
   let code = '', failed = 0, error = null;
@@ -537,6 +544,40 @@ function openTimeDialog(p, { origin = '' } = {}) {
   return OWN_TIME.open(p, () => resolveOrigin(origin));
 }
 
+/* ── Change teacher ── one section's, in a timetable that keeps its teachers
+   (timetable-teacher-change.js); this is the page's side of it. The one change a
+   published timetable takes. It has no Undo there: the teacher before is chosen
+   again. */
+const TEACHER = window.TimetableTeacherChange?.start({
+  read: url => previewRead(url, url, { fresh: true }),
+  async write(url, body) {
+    const result = await dialogWrite($('teacherChangeDialog'), url, body, 'teacher');
+    if (result.code === 'TEACHER_CHANGED') selectBoard(TW.boardId);
+    return result;
+  },
+  hold: () => REFUSAL[writeHold('teacher')] || '',
+  refusalText: code => REFUSAL[{ PLACEMENT_EXTERNALLY_OWNED: 'sharedTeacher', SCENARIO_BUSY: 'busy' }[code] || code] || '',
+  async saved({ p, data, words }) {
+    if (TW.scenario?.status !== 'published') {
+      TW.undoStack.push({ type: 'teacher', term_section_id: p.term_section_id, before: data.before, after: data.teacher_id, back: data.back });
+      TW.redoStack = [];
+    }
+    await selectBoard(TW.boardId);
+    updateUndoRedoButtons();
+    reportEdit(words, TW.placements.filter(row => row.term_section_id === p.term_section_id).map(row => row.id),
+      { kinds: ['instructor', 'instructorElsewhere', 'teacherRule'] });
+  },
+}) || null;
+function openTeacherDialog(p, { origin = '' } = {}) {
+  if (!TEACHER || anyDialogOpen()) return false;
+  const refusal = cardActionRefusal('teacher', p);
+  if (refusal) {
+    notify.warning(refusal.text);
+    return false;
+  }
+  return TEACHER.open(p, () => resolveOrigin(origin));
+}
+
 // Expose workspace state for the PR8 async-job UI adapter (reads
 // TW.scenarioId at submit time so the Run-in-background card targets
 // whatever scenario the registrar currently has active).
@@ -610,6 +651,7 @@ function syncWorkspaceControls() {
   syncSlotDialog();
   syncSuggestDialog();
   OWN_TIME?.sync();
+  TEACHER?.sync();
   // The strip's Best seating toggle is a read: off only while busy.
   renderSeatingToggle();
 }
@@ -934,9 +976,11 @@ function teacherCoverageText(coverage) {
   const number = value => Number.isFinite(value) ? value.toLocaleString('en-US') : '—';
   const assigned = number(coverage.assigned);
   const needing = number((coverage.assigned || 0) + (coverage.tbd || 0));
+  // How many the limit of sections explains, when it explains any.
+  const limit = coverage.tbd_d10_floor ? ` (D10: ${number(coverage.tbd_d10_floor)})` : '';
   return IS_AR
-    ? `شعب لها مدرس: ${assigned} / ${needing} · لم يُحدَّد بعد: ${number(coverage.tbd)} (D10: ${number(coverage.tbd_d10_floor)})`
-    : `Sections with a teacher: ${assigned} / ${needing} · to be decided: ${number(coverage.tbd)} (D10: ${number(coverage.tbd_d10_floor)})`;
+    ? `شعب لها مدرس: ${assigned} / ${needing} · لم يُحدَّد بعد: ${number(coverage.tbd)}${limit}`
+    : `Sections with a teacher: ${assigned} / ${needing} · to be decided: ${number(coverage.tbd)}${limit}`;
 }
 
 function renderInstructorOutcome(result) {
@@ -2419,7 +2463,7 @@ function renderPublishState() {
   else if (known && blockers > 0) text = IS_AR ? `نشر · الموانع: ${blockers}` : `Publish · ${blockers} ${blockers === 1 ? 'blocker' : 'blockers'}`;
   if (label) label.textContent = text;
   button.title = published
-    ? (IS_AR ? 'هذا السيناريو منشور ولا يمكن تعديله.' : 'This scenario is published and read-only.')
+    ? REFUSAL.published
     : viewOnlyScenario() ? REFUSAL.viewOnly
     : TW.readinessLoading ? T.checking
     : known && blockers > 0 ? (IS_AR ? 'اعرض ما يمنع النشر' : 'See what blocks publishing')
@@ -2476,9 +2520,12 @@ async function publishScenario() {
   if (readinessBlockers(readiness).length) { await showPublishBlockers(readiness); return; }
 
   const warnings = readinessWarnings(readiness);
-  const body = `<p class="tw-readiness-lead">${IS_AR
-    ? 'بعد النشر يصبح هذا السيناريو للقراءة فقط.'
-    : 'Once published, this scenario becomes read-only.'}</p>
+  // With one teacher per section it keeps its teachers, and each can still change.
+  const keeps = TW.placements.some(p => 'teacher' in p);
+  const after = IS_AR
+    ? (keeps ? 'بعد النشر لا يتغيّر في هذا السيناريو إلا مدرسو الشعب.' : 'بعد النشر يصبح هذا السيناريو للقراءة فقط.')
+    : (keeps ? 'Once published, only the teachers of this scenario’s sections can still change.' : 'Once published, this scenario becomes read-only.');
+  const body = `<p class="tw-readiness-lead">${esc(after)}</p>
     ${warnings.length ? `<p class="tw-readiness-lead">${IS_AR ? 'تحذيرات لا تمنع النشر:' : 'Warnings that do not block publishing:'}</p>${readinessListHtml(warnings, 'warning')}` : ''}`;
   const confirmed = dlg.confirm({ title: T.publishConfirm, body, kind: 'warning', confirmText: T.publish });
   wireReadinessLinks();
@@ -5576,10 +5623,12 @@ function instructorBackstopWords(data) {
    Move dialog share it. A dialog's report goes where dialogSay puts words —
    the alert line of the helper dialog open by then, named when that dialog
    is about another meeting — and the instructor backstop with it (a toast
-   behind a modal is never seen); otherwise each is a toast, as before. */
-function editReport(verbWords, ids, hint = '') {
+   behind a modal is never seen); otherwise each is a toast, as before.
+   `kinds`: the only kinds of row the edit can have brought. */
+function editReport(verbWords, ids, hint = '', kinds = null) {
   const wanted = (ids || []).map(String);
-  const rows = buildBoardIssues().rows.filter(row => !row.pending && row.tone !== 'info' && row.tone !== 'registration' && row.ids.some(id => wanted.includes(id)));
+  const rows = buildBoardIssues().rows.filter(row => !row.pending && row.tone !== 'info' && row.tone !== 'registration' && row.ids.some(id => wanted.includes(id))
+    && (!kinds || kinds.includes(row.kind)));
   const worst = rows.some(row => row.tone === 'critical') ? 'critical' : rows.length ? 'warning' : '';
   let text = verbWords;
   if (worst) text += ` · ${TONE_LEAD[worst]}: ${[...new Set(rows.map(row => row.kind))].map(issueKindLabel).join(', ')}`;
@@ -5587,8 +5636,8 @@ function editReport(verbWords, ids, hint = '') {
   if (hint && rows.some(row => String(row.kind).startsWith('room'))) text += ` · ${hint}`;
   return { text, tone: worst ? 'warning' : 'success' };
 }
-function reportEdit(verbWords, ids, { dialog = null, about = null, hint = '', data = null } = {}) {
-  const said = editReport(verbWords, ids, hint);
+function reportEdit(verbWords, ids, { dialog = null, about = null, hint = '', data = null, kinds = null } = {}) {
+  const said = editReport(verbWords, ids, hint, kinds);
   const backstop = instructorBackstopWords(data);
   if (dialog && sayingDialog(dialog, said.text)) {
     dialogSay(dialog, backstop ? `${said.text} · ${backstop}` : said.text, backstop ? 'warning' : said.tone, about);
@@ -5882,6 +5931,12 @@ async function applyHistoryAction(action, undo, token, refused = () => {}) {
   if (action.type === 'capacity') {
     return twFetch('/ops/tw/section-capacity/', post({ term_section_id: action.term_section_id,
       max_students: undo ? action.old_value : action.new_value }));
+  }
+  // A section's teacher: back to exactly what the server had before the change (`back`),
+  // and the chosen one again.
+  if (action.type === 'teacher') {
+    return twFetch('/ops/tw/section-teacher/', post({ term_section_id: action.term_section_id,
+      ...(undo ? { back: action.back, seen: action.after } : { teacher_id: action.after, seen: action.before }) }));
   }
   if (action.type === 'lane') {
     const answer = await twFetch('/ops/tw/section-lane/', { ...post({ board_id: action.board_id,
@@ -6421,6 +6476,17 @@ function roomActionHtml(p) {
   return set ? valueActionHtml('room', p, ROOM_WORDS.change, ROOM_WORDS.changeLabel) : valueActionHtml('room', p, ROOM_WORDS.choose, ROOM_WORDS.chooseLabel);
 }
 const timeActionHtml = p => (OWN_TIME ? valueActionHtml('time', p, ROOM_WORDS.change, window.TimetableOwnTime.WORDS.title) : '');
+/* The teacher of a timetable that follows the Instructors page is named there, and the
+   registrar's sections have the registrar's: no button for either. */
+function teacherActionHtml(p, named) {
+  if (!TEACHER || !TW.scenario?.teachers_kept || p.max_students_lock === 'registrar') return '';
+  const { title, choose } = window.TimetableTeacherChange.WORDS;
+  return valueActionHtml('teacher', p, named ? ROOM_WORDS.change : ROOM_WORDS.choose, named ? title : choose);
+}
+/* What such a timetable does with its teachers, behind the sign beside the name. */
+const teachersKeptSign = () => (TW.scenario?.teachers_kept ? safeHtml` <button type="button" class="ux-info" data-focus-key="teachers-kept" aria-label="${IS_AR ? 'معنى «المدرس» هنا' : 'What “Teacher” means here'}" aria-describedby="twTeachersKept"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 8h.01"/></svg></button><span id="twTeachersKept" hidden>${IS_AR
+  ? 'يحتفظ هذا الجدول بمدرسيه: إسناد المقررات إلى غيرهم في صفحة هيئة التدريس لا يغيّره. غيّر مدرس كل شعبة من هنا.'
+  : 'This timetable keeps its teachers: naming others on the Instructors page does not change it. Change each section’s teacher here.'}</span>` : '');
 
 /* Selection's action buttons follow the gate in place (a job starting, a
    board loading), and the note says each reason holding them once. */
@@ -8686,11 +8752,11 @@ function renderRightPanel(tab) {
     // stale name, so the meetings list below names no one).
     const teacher = window.TimetableSectionTeacher.teacherOf(p);
     const teacherWords = window.TimetableSectionTeacher.words;
-    const teacherHint = teacher.hint ? `<span class="tw-sel-hint">${esc(teacher.hint)}</span>` : '';
-    const teacherHtml = teacher.state === 'tbd' ? `${esc(teacherWords.tbdOf(teacher))}${teacherHint}`
+    const teacherHint = teacher.hint && safeHtml`<span class="tw-sel-hint">${teacher.hint}</span>`;
+    const teacherSaid = teacher.state === 'tbd' ? safeHtml`${teacherWords.tbdOf(teacher)}${teacherHint}`
       // Not shown, and why (an English section with no one complete pattern).
-      : teacher.state === 'unknown' ? `${esc(teacherWords.unknown)}${teacherHint}`
-      : teacher.state === 'named' ? `<bdi>${esc(teacher.name)}</bdi>` : esc(teacherWords.none);
+      : teacher.state === 'unknown' ? safeHtml`${teacherWords.unknown}${teacherHint}`
+      : teacher.state === 'named' ? safeHtml`<bdi>${teacher.name}</bdi>` : teacherWords.none;
     // What is wrong with this section, from the board's one issue model: what
     // blocks publishing or lowers quality (context stays in the Issues tab),
     // each naming what it is about — a pair shows both sections. An item from
@@ -8712,6 +8778,7 @@ function renderRightPanel(tab) {
     const timeAction = timeActionHtml(p);
     const slotNote = window.TimetableOwnTime?.slotNote(p);
     const department = globalThis.TimetableDepartments?.short(p);
+    const teacherAction = teacherActionHtml(p, teacher.state === 'named');
     const moveAction = moveActionHtml(p);
     const registrarLabel = hasCapacity(p) ? CAP_WORDS.registrarCapacity : (IS_AR ? 'السعة' : 'Capacity');
     const registrarValue = Number.isFinite(Number(p.available_capacity)) && p.available_capacity !== null && p.available_capacity !== '' ? Number(p.available_capacity).toLocaleString('en-US') : '—';
@@ -8727,12 +8794,12 @@ function renderRightPanel(tab) {
         ${field(IS_AR ? 'اليوم' : 'Day', dayHtml(p.day))}
         ${field(IS_AR ? 'الوقت' : 'Time', `<bdi>${esc(p.start_time)}–${esc(p.end_time)}</bdi>${safeHtml`${timeAction}${slotNote && safeHtml`<span class="tw-sel-hint">${slotNote}</span>`}`}`)}
         ${field(IS_AR ? 'القاعة' : 'Room', `<bdi>${esc(placementRoomText(p) || (IS_AR ? 'لم تُحدَّد' : 'Not set'))}</bdi>${roomAction}`)}
-        ${field(IS_AR ? 'المدرس' : 'Teacher', teacherHtml)}
+        ${safeHtml`<div class="tw-sel-field"><dt>${IS_AR ? 'المدرس' : 'Teacher'}${teachersKeptSign()}</dt><dd>${teacherSaid}${teacherAction}</dd></div>`}
         ${department ? `<div class="tw-sel-field"><dt>${IS_AR ? 'القسم' : 'Department'}</dt><dd><bdi>${esc(department)}</bdi></dd></div>` : ''}
         ${capacityEditable(p) || p.max_students_lock === 'shared' ? '' : `<div class="tw-sel-field"><dt>${esc(registrarLabel)}</dt><dd>${esc(registrarValue)}</dd></div>`}
         ${field(IS_AR ? 'المسجلون' : 'Registered', count(p.registered_count))}
       </dl>
-      ${roomAction || timeAction || moveAction || isOverlayPlacement(p) ? '<p class="tw-sel-help" id="twSelActionNote" hidden></p>' : ''}
+      ${roomAction || timeAction || teacherAction || moveAction || isOverlayPlacement(p) ? '<p class="tw-sel-help" id="twSelActionNote" hidden></p>' : ''}
       ${programmeMarkHtml(p)}
       ${meetings ? `<h3 class="tw-sel-subhead">${IS_AR ? 'جميع لقاءات الشعبة' : 'All meetings of this section'}</h3><ul class="tw-sel-meetings">${meetings}</ul>` : ''}
       <div class="tw-sel-actions">
