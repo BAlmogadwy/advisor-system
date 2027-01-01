@@ -47,7 +47,7 @@
 html body .ext-no { color: var(--sev-critical) !important; }
 .ext-float {
   position: absolute; z-index: calc(var(--z-sticky) + 20); inset-inline: 0;
-  display: grid; gap: 12px; box-sizing: border-box; max-block-size: min(460px, 100dvh - 220px); margin: 0; padding: 14px;
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; box-sizing: border-box; max-block-size: min(460px, 100dvh - 220px); margin: 0; padding: 14px;
   overflow-y: auto; border-radius: var(--radius-md); background: var(--float); box-shadow: var(--shadow-lift); font-weight: 400;
 }
 .ext-ground .ext-float { inset-block-start: calc(100% + 4px); }
@@ -127,6 +127,7 @@ html body .ext-no { color: var(--sev-critical) !important; }
   /* The ticked ones are answered from wherever the list stands. */
   .ext-work .picked { position: sticky; z-index: 1; inset-block-end: 0; }
   .ext-work .picked > .btn { margin-inline-start: auto; }
+  .ext-file > .btn-circle { inline-size: 44px; block-size: 44px; margin: -6px -10px; }
 }
 
 /* ── The services, a row for each department ── */
@@ -141,17 +142,22 @@ html body .ext-no { color: var(--sev-critical) !important; }
 .ext-ask[open] > .ext-switch { background: none !important; }
 .ext-switch[data-on="true"] > .sw { background: var(--btn-primary-bg); }
 .ext-switch[data-on="true"] > .sw::after { inset-inline-start: 14px; }
-.ext-todo { min-inline-size: 210px; }
+.ext-todo { min-inline-size: 180px; }
 .ext-todo summary { display: flex; align-items: center; gap: 6px; inline-size: fit-content; list-style: none; cursor: pointer; }
 .ext-todo summary::-webkit-details-marker { display: none; }
 .ext-todo details[open] > summary > .ext-turn { transform: rotate(180deg); }
-.ext-todo .ext-steps { display: grid; gap: 4px; margin: 4px 0 2px; padding: 0 0 0 0; padding-inline-start: 15px; list-style: none; color: var(--t2); }
+.ext-todo .ext-steps { display: grid; gap: 4px; margin: 4px 0 2px; padding: 0; padding-inline-start: 15px; list-style: none; color: var(--t2); }
 .ext-todo a { color: var(--text-brand); text-decoration: none; }
 .ext-todo a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .ext-waiting { font-variant-numeric: tabular-nums; }
 .ext-ways { inline-size: 1%; }
-.ext-ways > div { display: flex; justify-content: flex-end; gap: 6px; }
+.ext-ways > div { display: flex; justify-content: flex-end; gap: 6px; white-space: nowrap; }
 @container list-pane (min-width: 641px) { .ext-waiting > .ext-too { display: none; } }
+/* In a small window the three ways on stand in two lines. */
+@container list-pane (min-width: 641px) and (max-width: 860px) {
+  .ext-ways { inline-size: 25%; min-inline-size: 150px; }
+  .ext-ways > div { flex-wrap: wrap; justify-content: flex-start; }
+}
 @container list-pane (max-width: 640px) {
   .ext-services > tbody > tr { grid-template: "dept seen" auto "todo todo" auto "waiting waiting" auto "ways ways" auto / minmax(0, 1fr) auto; gap: 8px 10px; }
   .ext-dept { grid-area: dept; }
@@ -159,7 +165,6 @@ html body .ext-no { color: var(--sev-critical) !important; }
   .ext-seen .ext-float { inset-inline: auto 0; inline-size: min(300px, 78vw); }
   .ext-todo { grid-area: todo; }
   .ext-waiting { grid-area: waiting; color: var(--t2); }
-  .ext-waiting > .ext-too.visually-hidden { position: static; inline-size: auto; block-size: auto; margin: 0; clip-path: none; clip: auto; }
   .ext-waiting:has(> .ext-none) { display: none; }
   .ext-ways { grid-area: ways; }
   .ext-ways > div { flex-wrap: wrap; justify-content: flex-start; }
@@ -169,7 +174,7 @@ html body .ext-no { color: var(--sev-critical) !important; }
 .ext-set { --side-w: min(42%, 560px); }
 .ext-set .side-sec { scroll-margin-block-start: 0; }
 .ext-line > .ext-steps { display: flex; flex-wrap: wrap; align-items: center; gap: 0 22px; margin: 0; padding: 0; list-style: none; }
-.ext-line li > a:not(.btn) { display: inline-flex; align-items: center; gap: 6px; min-block-size: 43px; color: var(--t1); text-decoration: none; }
+.ext-line li > a:not(.btn) { display: inline-flex; align-items: center; gap: 6px; min-block-size: 44px; color: var(--t1); text-decoration: none; }
 .ext-line li > a:not(.btn):hover { color: var(--t0); text-decoration: underline; text-underline-offset: 4px; }
 .ext-line li > a > svg { color: var(--sev-warning); }
 .ext-line li[data-done] > a > svg { color: var(--sev-ok); }
@@ -177,7 +182,7 @@ html body .ext-no { color: var(--sev-critical) !important; }
 .ext-head { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; }
 .ext-head > h2 { flex: 1 1 200px; }
 .ext-head > .side-h { margin: 0; }
-.ext-part-of + form, .side-sec > .ext-head + * { margin-block-start: 10px; }
+.side-sec > .ext-head + * { margin-block-start: 10px; }
 .ext-done { display: inline-flex; align-items: center; gap: 5px; color: var(--t3); font-size: var(--text-xs); }
 .ext-done > svg { color: var(--sev-ok); }
 .ext-done[data-todo] { color: var(--sev-warning); font-weight: 500; }
@@ -190,13 +195,15 @@ html body .ext-no { color: var(--sev-critical) !important; }
 .ext-saves { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; position: relative; }
 .ext-saves form { margin: 0; }
 .ext-saves .ext-float { inset-block: auto calc(100% + 6px); max-inline-size: 420px; }
-.ext-fields + .ext-saves, .line-of + .ext-saves, .ext-answer + .ext-saves { margin-block-start: 12px; }
+.ext-saves:not(:first-child) { margin-block-start: 12px; }
+.ext-fields > .ext-saves, .ext-rules > .ext-saves { margin-block-start: 0; }
+#signatureNow { margin-block-end: 12px; }
 .ext-rules { display: grid; gap: 14px; margin: 0; }
 .ext-rule { display: grid; gap: 10px; padding-block-end: 14px; border-block-end: 1px solid var(--line-soft); }
 .ext-rule b { margin-inline-end: 4px; color: var(--t0); font-weight: 600; }
 /* What a programme needs is asked only where its students can ask. */
 .ext-rule:not(:has([data-ext-offered]:checked)) > :not(.tick) { display: none; }
-.ext-rule .ext-pair { grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr)); align-items: end; }
+.ext-rule .ext-pair { grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr)); align-items: end; }
 .ext-tick { display: flex; align-items: center; }
 .ext-tick > .tick { white-space: normal; }
 .ext-people { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
@@ -211,7 +218,7 @@ html body .ext-no { color: var(--sev-critical) !important; }
 .ext-one > .ext-head > h2 { flex: 0 1 auto; padding: 0; }
 .ext-answer { margin-block-start: 10px; padding: 9px 12px; border-radius: var(--radius-sm); background: var(--surface-2); color: var(--t1); line-height: 1.55; }
 .ext-answer > b { color: var(--t0); font-weight: 600; }
-.ext-met + * { margin-block-start: 16px; }
+.ext-met + :is(.ext-split, .ext-anyway) { margin-block-start: 16px; }
 .ext-met > .quiet { margin-block-start: 6px; }
 .ext-anyway > summary { inline-size: fit-content; list-style: none; }
 .ext-anyway > summary::-webkit-details-marker { display: none; }
