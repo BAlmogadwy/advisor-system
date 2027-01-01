@@ -190,7 +190,7 @@ FIT = r"""(sel) => {
 
   // Arabic reads from the right: the bar's first item starts at its right.
   if (dir === 'rtl') {
-    const items = [...bar.children].filter(el => shown(el) && !el.classList.contains('fb-spacer'));
+    const items = [...bar.children].filter(shown);
     if (items.length > 1 && Math.abs(R(items[0]).top - R(items[1]).top) < 8 && R(items[0]).left < R(items[1]).left)
       bad.push('not mirrored');
   }
