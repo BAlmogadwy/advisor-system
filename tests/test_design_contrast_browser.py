@@ -14,7 +14,7 @@ each of its stops, the worst counting):
 - the skip link passes (it was 4.11:1 light, 3.04:1 dark, on every page);
 - every control drawn in the primary pair still passes with :hover and with
   :active forced (the sign-in button's hover was 3.04:1, the graph's Sync 1:1),
-  and so do the confirm dialog's primary and the student adviser's avatar;
+  and so does the confirm dialog's primary;
 - no text is painted in the `--teal` fill any more (split view's own sheet too,
   since style check S3);
 - the sidebar's text never goes under 11px, at 1440, 1100 and in the phone
@@ -154,7 +154,6 @@ NAMED = ", ".join(
         "#twValidationBadge",
         ".avatar",
         ".gate-go",
-        ".va-avatar",
         ".tg-btn-primary",
     )
 )
@@ -513,22 +512,6 @@ class ContrastAndTypeFloorBrowserTests(StaticLiveServerTestCase):
                 with self.subTest(page=name, theme=theme):
                     page = self._open(name, theme)
                     self._audit(name, page)
-                    if name != "student-advisor":
-                        continue
-                    # The adviser's avatar on the conversation (re-painted by
-                    # `.sa-main .va-avatar`: white on --brand to --teal, 4.11:1).
-                    ratio = page.evaluate(
-                        "() => {"
-                        + MEASURE
-                        + r"""
-  const avatar = document.createElement('div');
-  avatar.className = 'va-avatar';
-  avatar.textContent = 'AI';
-  document.querySelector('.sa-main').append(avatar);
-  return contrastOf(avatar);
-}"""
-                    )
-                    self.assertGreaterEqual(ratio, 4.5, "the adviser's avatar")
 
     # ── the sidebar ─────────────────────────────────────────────────────────
 

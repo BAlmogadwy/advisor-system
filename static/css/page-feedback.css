@@ -42,8 +42,7 @@
 /* Where the table has no room, a case is a block: who and how long, what, and how it stands. */
 @container list-pane (max-width: 640px) {
   .fbk-list, .fbk-list tbody { display: block; }
-  .fbk-list thead tr, .fbk-list tbody tr { display: block; }
-  .fbk-list thead { display: block; }
+  .fbk-list thead, .fbk-list thead tr { display: block; }
   .fbk-list thead th:not(.fbk-pick) { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
   .fbk-list thead .fbk-pick { display: block; inline-size: auto; padding: 0 var(--page-pad); border: 0; }
   .fbk-list thead .fbk-pick:has(> .tick[hidden]) { display: none; }

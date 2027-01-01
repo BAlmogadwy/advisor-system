@@ -35,12 +35,12 @@
   </div>
 </section>
 {% endif %}
-<div class="sa-layout app-fill" id="saAdvisorLayout">
+<div class="sa-layout va-stage app-fill" id="saAdvisorLayout">
 
   {# Beside the conversation on a computer; where the window has no room for both, a drawer. #}
-  <button type="button" class="sa-drawer-backdrop" id="saHistoryBackdrop" aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق الجلسات السابقة{% else %}Close previous sessions{% endif %}" tabindex="-1"></button>
-  <aside class="sa-sidebar" id="saConversationDrawer" aria-label="{% if LANGUAGE_CODE == 'ar' %}الجلسات السابقة{% else %}Previous sessions{% endif %}">
-    <div class="sa-sidebar-head">
+  <button type="button" class="va-drawer-back" id="saHistoryBackdrop" aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق الجلسات السابقة{% else %}Close previous sessions{% endif %}" tabindex="-1"></button>
+  <aside class="sa-sidebar va-drawer" id="saConversationDrawer" aria-label="{% if LANGUAGE_CODE == 'ar' %}الجلسات السابقة{% else %}Previous sessions{% endif %}">
+    <div class="va-drawer-head">
       <h2>{% if LANGUAGE_CODE == 'ar' %}الجلسات السابقة{% else %}Previous sessions{% endif %}</h2>
       <button type="button" class="btn btn-icon btn-ghost" id="saHistoryClose" aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق الجلسات السابقة{% else %}Close previous sessions{% endif %}">{% icon "close" 18 %}</button>
     </div>
@@ -126,5 +126,6 @@
   };
 </script>
 <script src="{% static 'js/prereq-graph.js' %}?v=10"></script>
+<script src="{% static 'js/advisor-words.js' %}?v=1" defer></script>
 <script src="{% static 'js/page-student-advisor.js' %}?v=37" defer></script>
 {% endblock %}

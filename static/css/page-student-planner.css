@@ -355,8 +355,8 @@ main:has(#stpCoursesTitle:focus-visible) .stp-step[data-is="now"] { outline: 2px
   .stp-row { gap: 1px 9px; min-block-size: 64px; padding-block: 9px; padding-inline: 16px 6px; font-size: var(--text-base); }
   #stpPlan > .stp-row { grid-template-columns: 11px auto minmax(0, 1fr) auto; }
   .stp-row > .wk-sw { inline-size: 11px; block-size: 11px; }
-  .stp-row > .stp-m, #stpPlan > .stp-row > .stp-m { grid-row: 1; grid-column: 2; font-size: var(--text-sm); }
-  #stpPlan > .stp-row > .stp-m { grid-column: 3; }
+  .stp-row > .stp-m { grid-row: 1; grid-column: 2; font-size: var(--text-sm); }
+  #stpPlan > .stp-row > .stp-m { grid-row: 1; grid-column: 3; font-size: var(--text-sm); }
   .stp-row > .stp-n { grid-row: 2; grid-column: 1 / span 2; color: var(--t1); }
   #stpPlan > .stp-row > .stp-n { grid-column: 2 / span 2; }
   .stp-row > .stp-acts { padding-inline-end: 6px; }

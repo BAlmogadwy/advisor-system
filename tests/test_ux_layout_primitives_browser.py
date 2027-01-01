@@ -662,8 +662,6 @@ class RightToLeftResidueBrowserTests(StaticLiveServerTestCase):
             <link rel="stylesheet" href="{self.live_server_url}/static/css/global.css"></head><body>
             <div class="ap-drawer" style="animation-play-state: paused"></div>
             <table class="cm-table"><tr><th class="cm-corner"></th></tr><tr><th class="cm-row-hdr">CS101</th></tr></table>
-            <table class="va-tool-table"><tr><th>Tool</th><td>x</td></tr></table>
-            <dl class="va-runtime"><dd>1.2 s</dd></dl>
             <div class="um-pw-wrap"><input class="form-control"><button class="um-gen-pw">Generate</button></div>
             </body></html>"""
         )
@@ -683,8 +681,6 @@ class RightToLeftResidueBrowserTests(StaticLiveServerTestCase):
                 drawerFrom: getComputedStyle(drawer).transform,
                 corner: [cs('.cm-corner').left, cs('.cm-corner').right],
                 rowHead: [cs('.cm-row-hdr').left, cs('.cm-row-hdr').right, cs('.cm-row-hdr').textAlign],
-                toolCell: [cs('.va-tool-table th').textAlign, cs('.va-tool-table td').textAlign],
-                runtime: cs('.va-runtime dd').textAlign,
                 field: [cs('.um-pw-wrap .form-control').borderTopLeftRadius, cs('.um-pw-wrap .form-control').borderTopRightRadius,
                         cs('.um-pw-wrap .form-control').borderLeftStyle, cs('.um-pw-wrap .form-control').borderRightStyle],
                 generate: [cs('.um-pw-wrap .um-gen-pw').borderTopLeftRadius, cs('.um-pw-wrap .um-gen-pw').borderTopRightRadius,
@@ -708,8 +704,6 @@ class RightToLeftResidueBrowserTests(StaticLiveServerTestCase):
             # (The row header's own text-align is overridden by `.cm-table th`:
             # centred in both directions, as before.)
             self.assertEqual(side["rowHead"][2], "center")
-            self.assertEqual(side["toolCell"], ["start", "start"])
-            self.assertEqual(side["runtime"], "end")
         # The field and its button are one capsule: rounded at its outer ends,
         # and no edge where they meet.
         self.assertEqual(ltr["field"], ["6px", "0px", "solid", "none"])

@@ -32,8 +32,8 @@ AROUND = r"""() => {
     if (parts.some((part) => part.top > parts[0].bottom - 2)) faults.push(`broken in two: ${piece.textContent}`);
   }
   const inside = (part, card, name) => {
-    const room = parseFloat(getComputedStyle(card).paddingLeft);
-    if (box(part).left < box(card).left + room - 1 || box(part).right > box(card).right - room + 1) faults.push(`${name} at the edge`);
+    const { paddingLeft, paddingRight } = getComputedStyle(card);
+    if (box(part).left < box(card).left + parseFloat(paddingLeft) - 1 || box(part).right > box(card).right - parseFloat(paddingRight) + 1) faults.push(`${name} at the edge`);
   };
   for (const key of document.querySelectorAll('.sa-timetable .wk-lg')) inside(key.firstElementChild, key.closest('.sa-tt-body'), 'the key is');
   for (const facts of document.querySelectorAll('.sa-tt-summary-meta')) inside(facts, facts.parentElement, 'the facts are');
@@ -130,8 +130,12 @@ class AdvisorTimetableTests(_Browsers):
             )
         return f"/student/advisor/?c={talk.pk}"
 
-    def _open(self, path: str, language: str, **how):
+    def _open(self, path: str, language: str, fonts: str = "", **how):
         page = self._page(sp.SID, language, **how)
+        # From the start, as on a machine that has no others: a week counts the letters of its
+        # codes in the font it is drawn in.
+        if fonts:
+            page.add_init_script(fonts)
         self._go(page, path)
         expect(page.locator(".wk-grid")).to_have_count(3)
         page.evaluate("document.querySelectorAll('.sa-timetable details').forEach(d => d.open = 1)")
@@ -146,9 +150,8 @@ class AdvisorTimetableTests(_Browsers):
         ):
             path = self._answer(words)
             for fonts in ("", WIDE_FONTS):
-                page = self._open(path, language)
+                page = self._open(path, language, fonts)
                 self.assertEqual(page.locator(".sa-timetable").get_attribute("dir"), way)
-                page.evaluate(fonts)
                 for width in WIDTHS:
                     where = f"{language}, {width} px, {'wide' if fonts else 'own'} fonts"
                     with self.subTest(where):
