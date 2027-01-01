@@ -1101,7 +1101,8 @@ html[lang="ar"] .et-part { grid-template-columns: 132px minmax(0, 1fr); }
   /* The names of the views in one line; the figures are of the board. */
   .et-tab-line > .ux-overflow > .ux-tabs > .ux-tab { flex: none; justify-content: center; min-inline-size: 44px; white-space: nowrap; }
   .et-tab-line > .ux-overflow > .ux-tabs > .ux-tab::after { content: none; }
-  .exam-builder-page[data-view="setup"] .et-tab-line > :is(.et-figs, .tab-line-end) { display: none; }
+  .exam-builder-page[data-view="setup"] .et-tab-line > :is(.et-figs, .tab-line-end),
+  .exam-builder-page[data-view="setup"] .et-tab-line::after { display: none; }
   #examSummaryCards > .figures { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .et-overview-week { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   .et-peer { min-block-size: 44px; }
@@ -1110,9 +1111,10 @@ html[lang="ar"] .et-part { grid-template-columns: 132px minmax(0, 1fr); }
   .et-tools > .et-colours { display: contents; }
   .et-tools :is(.et-review-status, .et-related-summary, .et-open-key) { order: 1; flex: 1 0 100%; }
   .et-colours > .et-legend { display: none; }
-  .et-tab-line > .ux-overflow { flex: 1 0 100%; }
-  /* The status stands at the end of the figures' line. */
-  .et-tab-line > .et-figs { flex: 1 1 150px; margin-inline-end: 0; padding-inline-end: 0; }
+  .et-tab-line > .ux-overflow { flex: 1 0 100%; z-index: 1; }
+  .et-tab-line::after { content: ''; order: 2; flex: 1 0 100%; block-size: 1px; margin-inline: calc(-1 * var(--page-pad)); background: var(--line); }
+  /* The status stands at the end of the figures' line, a long one under it: two figures keep their room. */
+  .et-tab-line > .et-figs { flex: 1 1 200px; margin-inline-end: 0; padding-inline-end: 0; border-block-start: 0; }
   .et-tab-line > .tab-line-end { order: 4; flex: none; inline-size: auto; min-inline-size: 0; max-inline-size: 100%; margin-inline-start: 0; padding-block: 0; }
   .et-course-picker > input { padding-inline-end: 46px !important; }
   .et-course-picker-toggle { inset-block: 0; inset-inline-end: 0; inline-size: 44px; }

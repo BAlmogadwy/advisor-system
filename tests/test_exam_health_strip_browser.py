@@ -34,11 +34,16 @@ LINE = """() => {
   }
   const tabs = document.getElementById('examTabLine'), pads = getComputedStyle(tabs), whole = box(tabs), rtl = document.dir === 'rtl';
   const level = other => Math.min(s.bottom, other.bottom) - Math.max(s.top, other.top) > 1, beside = level(line);
+  const inner = whole.width - parseFloat(pads.paddingLeft) - parseFloat(pads.paddingRight);
   return {
-    shown, cut, scrolls, beside, alone: !beside && !level(box(document.querySelector('#examTabLine .ux-tabs'))), longNames: [...figs.querySelectorAll('.et-fig-more')].filter(part => box(part).width > 1).length, meets: beside && Math.min(s.right, line.right) - Math.max(s.left, line.left) > 1,
-    short: innerWidth <= 320 ? 0 : Math.round(rtl ? s.left - parseFloat(pads.paddingLeft) - whole.left : whole.right - parseFloat(pads.paddingRight) - s.right),
+    shown, cut, scrolls, beside, longNames: [...figs.querySelectorAll('.et-fig-more')].filter(part => box(part).width > 1).length, meets: beside && Math.min(s.right, line.right) - Math.max(s.left, line.left) > 1,
+    // A line of its own, and the room that leaves for a few figures beside it.
+    alone: !beside && !level(box(document.querySelector('#examTabLine .ux-tabs'))), left: inner - s.width,
+    short: !beside && innerWidth <= 768 ? 0 : Math.round(rtl ? s.left - parseFloat(pads.paddingLeft) - whole.left : whole.right - parseFloat(pads.paddingRight) - s.right),
     status: s.width > 40 && s.left >= -1 && s.right <= innerWidth + 1, one: box(status.querySelector('#kStatusPrimary')).height < 30,
     said: status.querySelector('#kStatusPrimary').scrollWidth <= status.querySelector('#kStatusPrimary').clientWidth,
+    // On a phone the line under the views runs from edge to edge, above the figures and the status.
+    under: innerWidth > 768 ? 0 : Math.round(whole.width - parseFloat(getComputedStyle(tabs, '::after').width)),
     page: document.documentElement.scrollWidth - innerWidth,
     main: document.getElementById('main-content').scrollWidth - document.getElementById('main-content').clientWidth,
   };
@@ -168,8 +173,9 @@ class ExamHealthStripBrowserTests(ExamPageBrowserCase):
                     self.assertTrue(facts["said"], f"{where}: the status is cut short")
                     self.assertFalse(facts["meets"], f"{where}: {facts}")
                     self.assertEqual(facts["short"], 0, f"{where}: it ends before the line does")
-                    # It needs no line of its own, but for a long one on the narrowest phone.
-                    self.assertFalse(facts["alone"] and width > 320, f"{where}: a line to itself")
+                    self.assertEqual(facts["under"], 0, f"{where}: the line under the views")
+                    # A line of its own only where it would leave no room for two figures.
+                    self.assertFalse(facts["alone"] and facts["left"] >= 215, f"{where}: {facts}")
                     self.assertLessEqual(facts["page"], 0, f"{where}: the page scrolls sideways")
                     self.assertLessEqual(facts["main"], 0, f"{where}: the page scrolls sideways")
                     # A short word for it ends there too.
@@ -177,7 +183,9 @@ class ExamHealthStripBrowserTests(ExamPageBrowserCase):
                         "() => { document.getElementById('kStatusPrimary').textContent = 'OK'; }"
                     )
                     page.evaluate(TWO_FRAMES)
-                    self.assertEqual(page.evaluate(LINE)["short"], 0, f"{where}: a short status")
+                    facts = page.evaluate(LINE)
+                    self.assertEqual(facts["short"], 0, f"{where}: a short status")
+                    self.assertFalse(facts["alone"], f"{where}: a short status")
                     # The clashes first: they are there at every width.
                     self.assertIn("clashes", facts["shown"], where)
                     self.assertEqual(facts["scrolls"], width <= 1024, where)

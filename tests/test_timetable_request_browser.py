@@ -112,13 +112,15 @@ LAYOUT = r"""(part) => {
     return all;
   };
   const shown = (text, scrollers) => {
-    let { top, bottom } = text;
+    let { left, right, top, bottom } = text;
     for (const scroller of scrollers) {
       const box = scroller.getBoundingClientRect();
+      left = Math.max(left, box.left);
+      right = Math.min(right, box.right);
       top = Math.max(top, box.top);
       bottom = Math.min(bottom, box.bottom);
     }
-    return { left: text.left, right: text.right, top, bottom, height: text.height };
+    return { left, right, top, bottom, height: text.height };
   };
   const problems = [];
   const drawn = [];
@@ -1008,6 +1010,22 @@ class TheLayoutTests(_Browsers):
     def _stand(self) -> dict:
         with live_server_paused(self.server_thread):
             return {name: (who, path) for name, who, path in self._pages(self._states())}
+
+    def test_words_scrolled_away_are_not_on_the_words_beside_them(self):
+        # The measuring itself: a strip that scrolls, and words beside it, or a little over its end.
+        page = self._page(self.people.advisor, "en", viewport=PHONE)
+        self._go(page, "/ops/timetable-requests/")
+        for over, found in ((0, 0), (24, 1)):
+            page.evaluate(
+                """over => { document.querySelector('main').innerHTML = `<div style="display: flex; width: 300px; font: 14px/20px sans-serif">
+                  <div style="flex: none; width: 150px; overflow-x: auto; white-space: nowrap"><span>one</span> <span>two and three</span> <span>four, five, six and seven</span></div>
+                  <span style="flex: none; margin-inline-start: -${over}px">beside</span></div>`; }""",
+                over,
+            )
+            problems = page.evaluate(LAYOUT)["problems"]
+            on_others = [one for one in problems if one.startswith("text on text")]
+            self.assertEqual(len(on_others), found, (over, problems))
+        page.context.close()
 
     def test_the_search_field_is_on_the_phones_page(self):
         # Short names, which push nothing aside: the field itself may be wider than a phone.

@@ -74,8 +74,9 @@
 /* How many students a section may hold: a field of the page's form, in its bar. */
 .mv-limit { display: flex; align-items: center; gap: 10px; }
 .mv-limit > label { margin: 0; color: var(--t2); font-size: var(--text-sm); }
+.mv-limit > .form-control { inline-size: 58px; font-variant-numeric: tabular-nums; }
 /* Empty it holds no word of its own, as the other fields of a bar do: it keeps the edge of a field. */
-.mv-limit > .form-control { inline-size: 58px; border-color: var(--control-edge) !important; font-variant-numeric: tabular-nums; }
+.mv-limit > .form-control:not([aria-invalid="true"], :focus-visible) { border-color: var(--control-edge) !important; }
 
 /* ── the sections of the course, and the ways to give a place, side by side ── */
 .mv-strip { margin-inline: calc(-1 * var(--page-pad)); padding: 12px var(--page-pad); border-block-end: 1px solid var(--line); }

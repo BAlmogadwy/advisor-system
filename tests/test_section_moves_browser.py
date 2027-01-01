@@ -169,6 +169,26 @@ class TheLayoutTests(_Browsers):
         self.assertEqual(self.trouble, [])
         self.assertEqual(weak, [], "\n".join(["", *weak]))
 
+    def test_the_limits_field_shows_its_edge_a_wrong_number_and_the_keyboard(self):
+        colour = """token => {
+          const probe = document.body.appendChild(document.createElement('i'));
+          probe.style.color = `var(${token})`;
+          const said = getComputedStyle(probe).color;
+          probe.remove();
+          return said;
+        }"""
+        for theme in ("light", "dark"):
+            page = self._page(self.people.head, theme=theme)
+            for limit, token in (("", "--control-edge"), ("abc", "--dot-critical")):
+                self._go(page, f"{self.m1}?limit={limit}")
+                field = page.locator("#mvLimit")
+                for edge in (token, "--teal"):
+                    said = page.evaluate(colour, edge)
+                    expect(field, (theme, limit, edge)).to_have_css("border-top-color", said)
+                    field.focus()
+            page.context.close()
+        self.assertEqual(self.trouble, [])
+
     def test_a_section_that_is_gone_is_said_in_one_sentence_with_the_way_back(self):
         found = []
         for language in ("en", "ar"):
