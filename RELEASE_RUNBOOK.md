@@ -438,7 +438,8 @@ sudo docker compose exec -T advisor-web python manage.py access convert
 - **Nobody can manage the roles any more?** `access restore-superuser USERNAME`.
 - **An account is linked to the wrong advisor?** No page takes an advisor's account away
   from them (ADR-033). `access link USERNAME NUMBER`, or `none` for no advisor, says what
-  it would change; with `--apply` it does.
+  it would change; with `--apply` it does. With the number that the account has already, it
+  gives back a missing role Advisor.
 
 ### The list of people
 

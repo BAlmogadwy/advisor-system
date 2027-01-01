@@ -87,6 +87,31 @@ test('an advisor\'s account: the role stays, and nothing on the page takes the s
   assert.equal(ui.window.document.activeElement, first, 'the focus is not on a switch that is fixed');
 });
 
+test('an advisor\'s account from before that rule: the page shows what it holds', async t => {
+  const without = await open(t, 'person-linked', {}, data => { data.held = data.held.filter(one => one.role !== 'advisor'); });
+  assert.deepEqual([without.mark('advisor').checked, without.mark('advisor').disabled], [false, false]);
+  assert.equal(without.$('ppBar').hidden, true, 'opening the page changes nothing');
+  without.mark('advisor').click();
+  assert.equal(without.$('ppBar').hidden, false, 'the role can be given back');
+  assert.ok(without.card('advisor').querySelector('.pp-advises'));
+  assert.equal(without.part('advisor', 'until'), null);
+  assert.deepEqual(await without.review(), [['advisor', 'head'], '']);
+
+  const changes = [{ kind: 'changed', role: 'Advisor', before: 'until 2020-01-31', after: '' }];
+  const ended = await open(t, 'person-linked', { changes }, data => { data.held.find(one => one.role === 'advisor').ends_on = '2020-01-31'; });
+  assert.deepEqual([ended.mark('advisor').checked, ended.mark('advisor').disabled], [true, false]);
+  assert.equal(ended.part('advisor', 'until').value, '2020-01-31');
+  assert.ok(ended.card('advisor').querySelector('.pp-ended'), 'that it has ended is said');
+  assert.equal(ended.$('ppBar').hidden, true);
+  ended.choose(ended.part('advisor', 'until'), '');
+  assert.equal(ended.$('ppBar').hidden, false);
+  await ended.review();
+  assert.equal(ended.$('ppChanges').textContent.replace(/\s+/g, ' ').trim(), say(
+    'Changed Advisor Was: until 2020-01-31 Becomes: no last day',
+    'تغيّر Advisor كان: until 2020-01-31 يصبح: دون تاريخ انتهاء',
+  ));
+});
+
 test('an account of nobody: the advisor is chosen from those without an account', async t => {
   const name = process.env.NAMES_TEST_ALIKE;
   const ui = await open(t, 'person-nobody', { advisor: name, warnings: ['Look.'] });

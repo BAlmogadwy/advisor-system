@@ -38,6 +38,7 @@
     endedNow: IS_AR ? 'ينتهي الآن' : 'Ends now',
     from: IS_AR ? 'كان:' : 'Was:',
     to: IS_AR ? 'يصبح:' : 'Becomes:',
+    noEnd: IS_AR ? 'دون تاريخ انتهاء' : 'no last day',
     accountOf: IS_AR ? 'حساب المرشد' : 'Account of the advisor',
     account: {
       password: {
@@ -128,6 +129,11 @@
     return { kind: value.slice(0, at), code: value.slice(at + 1), side };
   };
 
+  /* An advisor's account keeps the role Advisor, without a last day. One from before that rule
+     may hold it only for a time, or not at all: then its switch works like any other, and the
+     next save gives the role back. */
+  const SETTLED = Boolean(DATA.advisor) && DATA.held.some(held => held.role === 'advisor' && !held.ends_on);
+
   /* What the page shows: one entry for every role, held or not; and the advisor chosen for an
      account that is nobody's yet. */
   let state;
@@ -137,7 +143,6 @@
     DATA.held.forEach(held => state.set(held.role, {
       on: true, areas: held.areas.map(area => ({ ...area })), ends_on: held.ends_on, note: held.note,
     }));
-    if (DATA.advisor) state.get('advisor').on = true;
     chosen = '';
   }
 
@@ -201,8 +206,8 @@
   function roleBody(role) {
     const now = state.get(role);
     const { asks } = ROLES.get(role);
-    // An advisor's account has that role without a last day.
-    const lasting = asks === 'advisor' && Boolean(DATA.advisor || chosen);
+    // An advisor's account gets that role without a last day.
+    const lasting = asks === 'advisor' && Boolean(DATA.advisor || chosen) && !now.ends_on;
     const ended = now.ends_on && now.ends_on < today();
     return safeHtml`${asks === 'areas' ? safeHtml`<div class="pp-areas">${now.areas.map((area, index) => areaRow(role, area, index))}</div>
       <button type="button" class="btn btn-sm btn-neutral" data-part="add">${T.add}</button>` : ''}
@@ -255,7 +260,7 @@
     DATA.roles.forEach(({ role, asks }) => {
       const mark = card(role).querySelector('.pp-switch');
       mark.checked = state.get(role).on;
-      mark.disabled = asks === 'advisor' && Boolean(DATA.advisor);
+      mark.disabled = asks === 'advisor' && SETTLED;
       drawBody(role);
     });
   }
@@ -359,10 +364,11 @@
 
   function drawReview(answer) {
     const line = one => {
+      // A role that works everywhere has only its last day to tell.
       const words = { given: T.given, ended: T.endedNow, changed: T.changed }[one.kind];
       return safeHtml`<li class="pp-change is-${one.kind}"><span class="pp-change-kind">${words}</span> <strong>${one.role}</strong>
-        ${one.kind === 'changed' ? safeHtml`<span class="pp-change-was"><b>${T.from}</b> ${one.before}</span>` : ''}
-        ${one.kind === 'changed' ? safeHtml`<span><b>${T.to}</b> ${one.after}</span>` : one.after ? safeHtml`<span>${one.after}</span>` : ''}
+        ${one.kind === 'changed' ? safeHtml`<span class="pp-change-was"><b>${T.from}</b> ${one.before || T.noEnd}</span>` : ''}
+        ${one.kind === 'changed' ? safeHtml`<span><b>${T.to}</b> ${one.after || T.noEnd}</span>` : one.after ? safeHtml`<span>${one.after}</span>` : ''}
         ${one.kind === 'ended' && one.before ? safeHtml`<span>${one.before}</span>` : ''}</li>`;
     };
     const whose = answer.advisor

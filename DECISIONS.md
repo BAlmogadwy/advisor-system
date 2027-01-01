@@ -726,7 +726,7 @@
   made of it, and Seed Advisors, which gives the portal's names their numbers. No page changes it.
   An account that is an advisor's stays that advisor's and keeps the role Advisor, without a last
   day, whatever other roles it is given or loses. The one writer of roles
-  (`core/services/access/writer.py`) sees to that, so it holds for every page, command and repair.
+  (`core/services/access/writer.py`) sees to that, whichever page, command or repair calls it.
 - **Status:** Accepted
 - **Date:** 2027-01-01
 - **Rationale:** An advisor was given a second role, and the same save took their number off the
@@ -736,8 +736,12 @@
 - **Consequences:** The People page shows whose account it is, and has no button against it. An
   account of nobody is given its advisor once, from those who have no account. A wrong choice is
   corrected on the server, with `manage.py access link`. A new account for the name of an advisor
-  works as theirs at once. Advisor Admin does not assign students any more, by CSV or one by one;
-  nobody had used it. Django's own page of a student shows the advisor and does not change it. An
-  account that is switched off still advises nobody here: the requests of the students go to the
-  department. With the roles switched off an account has one role, as before. Its number stays, and
-  works when the role is Advisor.
+  works as theirs at once. When two accounts turn out to be one person's, the number goes with the
+  person to the account that stays. An account from before this decision can have the number without
+  the role; the next save of its roles gives the role back. Advisor Admin does not assign students
+  any more, by CSV or one by one; nobody had used it. Django's own page of a student shows the
+  advisor and does not change it. An account that is switched off still advises nobody here: the
+  requests of the students go to the department. While the roles are switched off
+  (`ACCESS_ROLES_ENABLED`) the writer has no say: the older page and `rbac_seed` keep the number
+  too, but an account has one role, as before, and the number works when that role is Advisor.
+  `rbac_seed --advisor-id` corrects a wrong one then.

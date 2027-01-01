@@ -187,6 +187,21 @@ def test_the_page_says_whose_account_it_is_and_offers_nobody_else(boss, sami):
     assert [one["kind"] for one in seen["changes"]] == ["given"]
 
 
+def test_an_account_from_before_the_rule_shows_what_it_holds_until_a_save(boss, sami):
+    """The older page could leave it with the number and without the role."""
+    RoleAssignment.objects.filter(user=sami).delete()
+    page = editor(boss, sami)
+    assert (page["held"], page["advisor"]["name"]) == ([], "Advisor no. 3")
+    seen = ask(boss, "preview", sami, "head").json()
+    assert sorted((one["kind"], one["role"]) for one in seen["changes"]) == [
+        ("given", "Advisor"),
+        ("given", "Head of department"),
+    ]
+    assert ask(boss, "save", sami, "head").status_code == 200
+    assert held(sami) == ["advisor", "head"]
+    assert_still_their_advisor(sami)
+
+
 def test_the_advisor_of_an_account_of_nobody_is_chosen_once(boss, sami):
     """From those who have no account; who has one keeps it."""
     advisor("9", "Mona Beta")
@@ -264,6 +279,31 @@ def test_the_server_names_who_shares_an_advisor_and_refuses_what_it_does_not_kno
     assert "advisor no. 404 (not on the list, students: 0) -> no ad" in access(
         "link", "head", "none"
     )
+
+
+def test_the_server_links_an_account_that_was_never_saved_here(sami):
+    advisor("9", "Mona Beta")
+    fresh = User.objects.create_user("fresh", password=None)
+    assert not UserScope.objects.filter(user=fresh).exists()
+    assert access("link", "fresh", "9").startswith("fresh: no advisor -> advisor no. 9 (")
+    assert not UserScope.objects.filter(user=fresh).exists()
+    access("link", "fresh", "9", "--apply")
+    assert (link(fresh), held(fresh)) == ("9", ["advisor"])
+    # The same number again gives back a role that is missing.
+    RoleAssignment.objects.filter(user=fresh).delete()
+    access("link", "fresh", "9", "--apply")
+    assert (link(fresh), held(fresh)) == ("9", ["advisor"])
+
+
+def test_the_server_links_only_while_the_roles_decide(settings, sami):
+    """Else the role it writes would make ``access convert`` pass the account by."""
+    head = person("head", role("head", department("CS")))
+    RoleAssignment.objects.all().delete()
+    settings.ACCESS_ROLES_ENABLED = False
+    for number in ("3", "none"):
+        with pytest.raises(CommandError, match="rbac_seed"):
+            access("link", "head", number, "--apply")
+    assert (link(head), RoleAssignment.objects.count()) == ("", 0)
 
 
 # ── Other doors ──────────────────────────────────────────────────

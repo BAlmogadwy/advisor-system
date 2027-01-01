@@ -23,6 +23,7 @@ from django.core.management.base import BaseCommand, CommandError
 from core.models import AcademicAdvisor, Department, Programme, Student, UserScope
 from core.services.access import convert, people, writer
 from core.services.access.exam_area import refresh_exam_areas
+from core.services.access.resolver import enabled
 from core.services.access.writer import RoleChangeRefused
 from core.services.rbac import ROLE_SUPER_ADMIN
 
@@ -120,20 +121,23 @@ class Command(BaseCommand):
     def _link(self, options: dict[str, Any]) -> None:
         """Whose account it is, where that is wrong: no page takes an advisor's account away
         from them. Which students an advisor has comes from the portal, and stays."""
-        scope = UserScope.objects.filter(user__username=options["username"]).first()
-        if scope is None:
+        if not enabled():
+            raise CommandError("The roles are switched off. See: manage.py rbac_seed --advisor-id")
+        user = User.objects.filter(username=options["username"]).first()
+        if user is None:
             raise CommandError(f"No account named {options['username']}")
+        links = UserScope.objects.filter(user=user).values_list("advisor_id", flat=True)
         number = "" if options["number"] == "none" else options["number"]
         if number and not AcademicAdvisor.objects.filter(advisor_id=number).exists():
             raise CommandError(f"No advisor has the number {number}")
-        was = self._advisor(scope.advisor_id.strip())
+        was = self._advisor((links.first() or "").strip())
         words = f"{options['username']}: {was} -> {self._advisor(number)}"
-        for username in people.also_linked(number, scope.user_id):
+        for username in people.also_linked(number, user.pk):
             self.stdout.write(f"linked to the same advisor: {username}")
         if not options["apply"]:
             self.stdout.write(f"{words}. Nothing changed; add --apply to save it.")
             return
-        writer.link_advisor(writer.SERVER, scope.user_id, number)
+        writer.link_advisor(writer.SERVER, user.pk, number)
         self.stdout.write(self.style.SUCCESS(f"{words}. Saved."))
 
     @staticmethod
