@@ -31,6 +31,7 @@ from django.contrib.staticfiles.testing import StaticLiveServerTestCase
 from django.test import Client
 
 from core.services.rbac import ROLE_GENERAL_ADVISOR, ROLE_SUPER_ADMIN, ensure_role_groups
+from tests.info_sign_support import ask_the_sign
 from tests.test_exam_rosters_browser import WIDE_FONT
 
 playwright_api = pytest.importorskip("playwright.sync_api")
@@ -69,11 +70,14 @@ def _row(
         "status": "full" if fill >= 90 else ("underfilled" if fill < 40 else ""),
         "limit_source": "rule",
         "slots": [],
+        "off_timetable": False,
+        "no_course": "",
         **extra,
     }
 
 
 # One section's plan (the women's): long names, an elective under its slot,
+# a slot whose chosen course cannot be used (the longest status), a project,
 # an external course, and each fill band.
 PLAN = [
     _row(
@@ -103,6 +107,16 @@ PLAN = [
         cap=5,
         fill=100,
         limit_source="programme",
+        off_timetable=True,
+    ),
+    _row(
+        "AI4",
+        "DEPARTMENT ELECTIVE IV",
+        students=33,
+        sections=1,
+        cap=40,
+        fill=83,
+        no_course="invalid_mapping",
     ),
     _row("CS323", "OPERATING SYSTEMS", students=24, sections=1, cap=25, fill=96),
     _row(
@@ -127,6 +141,15 @@ PLAN = [
 
 
 def _summary(rows: list[dict]) -> dict:
+    """The server's totals: of what is on the timetable, and apart of what is not."""
+    off = [row for row in rows if row["off_timetable"]]
+    return {
+        **_totals([row for row in rows if row not in off]),
+        "off_timetable": _totals(off),
+    }
+
+
+def _totals(rows: list[dict]) -> dict:
     departments: dict[str, dict] = {}
     for row in rows:
         d = departments.setdefault(
@@ -746,8 +769,8 @@ class SectionPlanningBrowserTests(StaticLiveServerTestCase):
       return [...document.querySelectorAll('.sp-sum-table')].map(table => ({
         tokens,
         rowLines: [...table.querySelectorAll('tbody tr[data-dept] > *')].map(c => cs(c, 'borderBottomColor')),
-        totalRule: [...table.querySelectorAll('tfoot tr > *')].map(c => `${cs(c, 'borderTopColor')} ${cs(c, 'borderTopWidth')}`),
-        totalInk: [...table.querySelectorAll('tfoot tr > *')].map(c => cs(c, 'color')),
+        totalRule: [...table.querySelectorAll('[data-sum-total] > *')].map(c => `${cs(c, 'borderTopColor')} ${cs(c, 'borderTopWidth')}`),
+        totalInk: [...table.querySelectorAll('[data-sum-total] > *')].map(c => cs(c, 'color')),
       }));
     }"""
 
@@ -769,6 +792,58 @@ class SectionPlanningBrowserTests(StaticLiveServerTestCase):
                         set(table["totalRule"]), {f"{tokens['teal']} 2px"}, f"{where}: {table}"
                     )
                     self.assertEqual(set(table["totalInk"]), {tokens["t1"]}, f"{where}: {table}")
+
+    # The number tiles by row: where each name and each number stands, and the letters around
+    # them. Then the marks in the Status column, which stay on one line.
+    TILES = """() => {
+      // By more than the half pixel that a line of Naskh reaches into its neighbour.
+      const rows = {}, near = (a, b) => Math.min(a.right - b.left, b.right - a.left, a.bottom - b.top, b.bottom - a.top) > 1;
+      for (const tile of document.querySelectorAll('#spKpi .sp-mc')) {
+        if (!tile.getClientRects().length) continue;
+        const [name, number] = tile.children, icon = name.querySelector('svg')?.getBoundingClientRect();
+        const texts = [...name.childNodes, ...(name.querySelector('.sp-mc-last')?.childNodes || [])];
+        const own = texts.filter(one => one.nodeType === 3 && one.textContent.trim()).flatMap(one => {
+          const letters = document.createRange();
+          letters.selectNodeContents(one);
+          return [...letters.getClientRects()];
+        });
+        const below = number.getBoundingClientRect(), last = own.at(-1);
+        (rows[Math.round(tile.getBoundingClientRect().top)] ||= []).push({
+          name: Math.round(own[0].top), number: Math.round(below.top),
+          covered: own.some(line => near(line, below) || (icon && near(line, icon))),
+          alone: !!icon && (icon.top > last.bottom || icon.bottom < last.top || near(icon, below)),
+          apart: below.top - Math.max(...own.map(line => line.bottom)) });
+      }
+      const pills = [...document.querySelectorAll('#spTable .sp-c-status .sp-pill')];
+      return { rows: Object.values(rows), pills: pills.length,
+               lines: new Set(pills.map(pill => Math.round(pill.getBoundingClientRect().height))).size,
+               cut: pills.filter(pill => pill.scrollWidth > pill.clientWidth).length };
+    }"""
+
+    def test_what_is_not_on_the_timetable_has_a_tile_like_the_others_and_says_why(self) -> None:
+        for language, theme in (("en", "light"), ("ar", "dark")):
+            for wide_font in (False, True):
+                for width in WIDTHS:
+                    where = f"{language} {width}px{' wide font' if wide_font else ''}"
+                    page = self._page(language, width, theme=theme, wide_font=wide_font)
+                    self._generate(page)
+                    tiles = page.evaluate(self.TILES)
+                    self.assertEqual(sum(map(len, tiles["rows"])), 5, f"{where}: {tiles}")
+                    for row in tiles["rows"]:
+                        for part in ("name", "number"):
+                            self.assertEqual(len({one[part] for one in row}), 1, f"{where}: {row}")
+                        self.assertFalse(any(one["covered"] for one in row), f"{where}: {row}")
+                        self.assertFalse(any(one["alone"] for one in row), f"{where}: {row}")
+                        # A sign makes no gap under its name.
+                        self.assertLess(min(one["apart"] for one in row), 4, f"{where}: {row}")
+                    marks = (tiles["pills"], tiles["lines"], tiles["cut"])
+                    self.assertEqual(marks, (6, 1, 0), f"{where}: {tiles}")
+                    # The bar that showed the work goes away, and the page moves up.
+                    expect(page.locator("#spProgressWrap")).to_be_hidden()
+                    sign = page.locator("#spKpiOffTile .ux-info")
+                    wrong = ask_the_sign(page, sign, page.locator("#spToggleMeet"))
+                    self.assertEqual(wrong, [], where)
+                    page.context.close()
 
     # ── 3. Arabic labels are words, not spaced-out letters; chevrons mirror ──
 

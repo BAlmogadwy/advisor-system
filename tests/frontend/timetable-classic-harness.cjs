@@ -122,9 +122,11 @@ const ANSWERS = [
   [/\/scenarios\/1\/copy\/$/, () => ({ ok: true, scenario: { ...SCENARIO, id: 12, name: 'A copy' } })],
   [/\/section-capacity\/$/, () => ({ ok: true, max_students: 20, available_capacity: 20 })],
 ];
-async function open(language = 'en', { page = read(PAGE), card = read(CARD) } = {}) {
+/* `address` opens the page at another one, without a timetable when it names none; `before`
+   changes what the server wrote, before the page's script runs. */
+async function open(language = 'en', { page = read(PAGE), card = read(CARD), address = '?scenario=1&board=2', before = () => {} } = {}) {
   const template = read(TEMPLATE).replace(PARTS, (_all, part) => read(`core/templates/${part}`));
-  const { h, load } = begin(language, { template, url: '/timetable-workspace/?scenario=1&board=2', scripts: SCRIPTS, globals: { defaultYear: '1448', defaultTerm: '2', debounce: work => work, _injectCsrf: headers => headers } });
+  const { h, load } = begin(language, { template, url: `/timetable-workspace/${address}`, scripts: SCRIPTS, globals: { defaultYear: '1448', defaultTerm: '2', debounce: work => work, _injectCsrf: headers => headers } });
   const { w, d } = h;
   h.ltr = LTR;
   h.known = KNOWN;
@@ -143,6 +145,7 @@ async function open(language = 'en', { page = read(PAGE), card = read(CARD) } = 
   d.querySelector('[data-pr8-card]').append(config);
   Object.assign(d.getElementById('twYear'), { value: '1448' });
   Object.assign(d.getElementById('twTerm'), { value: '2' });
+  before(h);
   load(page.replace('intervalMs = 2000', 'intervalMs = 5'), 'classic-page.js');
   load(card, 'pr8_async_job_adapter.js');
   Object.assign(h, {
@@ -161,6 +164,7 @@ async function open(language = 'en', { page = read(PAGE), card = read(CARD) } = 
     said: () => [...d.querySelectorAll('.dlg-backdrop')].pop() || [...d.querySelectorAll('dialog[open]')].pop(),
   });
   await until(() => d.getElementById('twScenario').options.length > 1, 'the list of timetables');
+  if (!address.includes('scenario=')) { await rest(h); return h; }
   if (!h.card(10)) { d.getElementById('twScenario').value = '1'; await w.onScenarioChange('2'); }
   await until(() => h.card(10), 'the board is drawn');
   await rest(h);

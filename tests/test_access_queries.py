@@ -35,6 +35,7 @@ PAGES = [
     ("tw_scenarios_list", None, {}),
     ("tw_scenario_detail", "timetable", {}),
     ("tw_scenario_budget", "timetable", {}),
+    ("term_setup_page", None, {}),
     ("section_plan_page", None, {}),
     ("instructors_list", None, {}),
     ("course_assignments", None, {"program": "IS", "section": "M"}),

@@ -15,7 +15,7 @@ from core.models import (
     TermSectionProgram,
 )
 from core.services.academic_settings import save_defaults
-from core.services.course_classifier import parse_course_result
+from core.services.course_classifier import PASSING_LETTER_GRADES, parse_course_result
 from core.services.real_sections import Term
 from core.services.virtual_advisor import build_verified_student_context
 
@@ -230,6 +230,42 @@ def _mutation_queries(queries: CaptureQueriesContext) -> list[str]:
             70.0,
             id="valid-mark-snapshot-clears-blank-grade-counterpart",
         ),
+        pytest.param(
+            "C+",
+            "42.5",
+            True,
+            "passed",
+            "C+",
+            None,
+            id="passed-at-last-with-the-mark-of-the-time-before-still-there",
+        ),
+        pytest.param(
+            "C+",
+            "42.5",
+            False,
+            "passed",
+            "C+",
+            None,
+            id="passed-at-last-and-no-longer-registered",
+        ),
+        pytest.param(
+            "IC",
+            "57",
+            True,
+            "studying",
+            "IC",
+            57.0,
+            id="incomplete-is-not-failed-by-the-mark-so-far",
+        ),
+        pytest.param(
+            "IC",
+            "57",
+            False,
+            "not_taken",
+            "IC",
+            57.0,
+            id="incomplete-and-no-longer-registered",
+        ),
     ],
 )
 def test_scrape_course_status_transition_and_result_preservation(
@@ -292,6 +328,46 @@ def test_official_portal_grade_symbols_are_recognized(
         "mark": None,
         "has_snapshot": True,
     }
+
+
+@pytest.mark.parametrize(
+    ("mark", "its_own"), [("0", False), ("53", False), ("59.5", False), ("60", True), ("95", True)]
+)
+def test_a_passing_letter_is_not_overruled_by_the_mark_of_the_time_before(
+    mark: str, its_own: bool
+) -> None:
+    """Of a course taken again the portal shows the new letter first, beside the old mark."""
+    for letter in sorted(PASSING_LETTER_GRADES):
+        assert parse_course_result({"letter": letter, "marks": mark}) == {
+            "outcome": "passed",
+            "grade": letter,
+            "mark": float(mark) if its_own else None,
+            "has_snapshot": True,
+        }
+
+
+@pytest.mark.parametrize("mark", ["0", "29", "59", "60", "95"])
+def test_a_course_that_is_not_finished_has_no_result_whatever_its_mark_so_far(mark: str) -> None:
+    for letter in ("IC", "IP", "\u0644", "\u0645"):
+        result = parse_course_result({"letter": letter, "marks": mark})
+
+        assert (result["outcome"], result["grade"], result["mark"]) == (None, letter, float(mark))
+
+
+@pytest.mark.parametrize(("mark", "outcome"), [("59", "failed"), ("60", "passed")])
+def test_beside_any_other_letter_the_mark_decides(mark: str, outcome: str) -> None:
+    for letter in ("F", "DN", "NF", "W", "\u0639", ""):
+        result = parse_course_result({"letter": letter, "marks": mark})
+
+        assert (result["outcome"], result["mark"]) == (outcome, float(mark)), letter
+
+
+def test_a_mark_of_nought_is_a_mark_on_the_page_and_on_file() -> None:
+    on_the_page = parse_course_result({"letter": "", "marks": "0"})
+
+    assert on_the_page["outcome"] == "failed"
+    assert parse_course_result({"letter": "", "marks": 0.0}) == on_the_page
+    assert parse_course_result({"letter": "", "marks": None})["has_snapshot"] is False
 
 
 @pytest.mark.parametrize(
@@ -421,6 +497,72 @@ def test_failed_result_survives_retaking_then_disappearing_from_current_timetabl
     assert existing.grade == "F"
     assert existing.mark == 45.0
     assert existing.actual_term == "1447/2"
+
+
+@pytest.mark.parametrize(
+    ("grade", "mark", "settled"),
+    [("", 0.0, "failed"), ("", 45.0, "failed"), ("IC", 45.0, "not_taken")],
+    ids=["a-mark-of-nought", "a-failing-mark", "incomplete"],
+)
+def test_a_retaken_course_that_leaves_the_timetable_goes_back_to_its_last_result(
+    grade: str, mark: float, settled: str
+) -> None:
+    existing = _seed_existing_course(grade=grade, mark=mark)
+
+    _process_student(
+        str(_STUDENT_ID),
+        _study_html(target_letter="", target_mark=""),
+        _timetable_html(register_target=False),
+        program="AI",
+        section="M",
+    )
+
+    existing.refresh_from_db()
+    assert (existing.status, existing.grade, existing.mark) == (settled, grade, mark)
+
+
+@pytest.mark.parametrize("registered", [True, False], ids=["registered", "no-longer-registered"])
+@pytest.mark.parametrize(
+    ("letter", "mark"), [("IC", "82"), ("IC", "35"), ("IP", ""), ("W", ""), ("", "")]
+)
+def test_a_course_passed_before_keeps_its_pass_while_it_is_repeated(
+    letter: str, mark: str, registered: bool
+) -> None:
+    """Without a new result nothing is taken back: neither the pass nor the result it came with."""
+    existing = _seed_existing_course(status="passed", grade="B", mark=82.0)
+
+    for _again in range(2):
+        _process_student(
+            str(_STUDENT_ID),
+            _study_html(target_letter=letter, target_mark=mark),
+            _timetable_html(register_target=registered),
+            program="AI",
+            section="M",
+        )
+
+        existing.refresh_from_db()
+        assert (existing.status, existing.grade, existing.mark) == ("passed", "B", 82.0)
+
+
+@pytest.mark.parametrize(
+    ("letter", "mark", "now"),
+    [("A", "82", ("passed", "A", 82.0)), ("F", "31", ("failed", "F", 31.0))],
+)
+def test_a_repeated_course_takes_its_new_result(
+    letter: str, mark: str, now: tuple[str, str, float]
+) -> None:
+    existing = _seed_existing_course(status="passed", grade="B", mark=82.0)
+
+    _process_student(
+        str(_STUDENT_ID),
+        _study_html(target_letter=letter, target_mark=mark),
+        _timetable_html(register_target=False),
+        program="AI",
+        section="M",
+    )
+
+    existing.refresh_from_db()
+    assert (existing.status, existing.grade, existing.mark) == now
 
 
 def test_failed_result_is_available_to_the_student_advisor_context() -> None:

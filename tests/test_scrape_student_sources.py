@@ -117,6 +117,9 @@ def test_database_students_exclude_non_portal_and_terminal_records() -> None:
         "ACTIVE",
         "ACTIVE WITH ACADEMIC WARNING 1",
         "ACTIVE WITH ACADEMIC WARNING 2",
+        # As the portal writes it, with two blanks.
+        "ACTIVE WITH  LAST ACADEMIC WARNING",
+        "ACTIVE-LAST WARNING EXCEPTION",
         "GRADUATION EXPECTED",
         "FAIL IN LAST TERM",
         "VISITOR TO ANOTHER UNIVERSITY",

@@ -243,6 +243,9 @@ ROUTES: dict[str, Route] = {
     "training_request_action": _post(can.TRAINING_HANDLE, in_view=True),
     "training_letter_picture": _read(can.TRAINING_VIEW, in_view=True),
     "training_letter_file": _read(can.TRAINING_VIEW, in_view=True),
+    # ── Term setup: each of its steps saves through the address of the screen it is from ──
+    "term_setup_page": _read(can.SECTIONS_VIEW),
+    "term_setup_state": _post(can.SECTIONS_VIEW, targets.section_plan, each=True),
     # ── Section planning ──
     "section_plan_page": _read(can.SECTIONS_VIEW),
     "section_plan_generate": _post(can.SECTIONS_VIEW, targets.section_plan, each=True),

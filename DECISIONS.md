@@ -829,3 +829,48 @@
   limit it is, as a page from before the release sends it, is refused. The column
   `programme_requirements.max_capacity` stays for one release and is neither read nor written: an older
   program after a way back has the limits of the day of the release.
+
+## ADR-037: Section Planning shows the sections that Generate makes
+- **Decision:** The sections of a plan are counted in one place. Section Planning and Generate ask the
+  same two functions what a course is (`section_planning.course_facts`) and how many sections it gets
+  (`size_courses`). An elective without a course stands in both under its own name. What is never on a
+  timetable (projects, training, the courses numbered 101) keeps its row in Section Planning, and is
+  added up apart from the rest.
+- **Status:** Accepted
+- **Date:** 2027-01-01
+- **Rationale:** The page said 95 sections for the women of IS and IS2 where Generate made 76. It counted
+  projects and training, and it left out the electives without a course. Nobody could tell from the two
+  numbers whether something was missing. To leave the projects out of the page was the other choice, but
+  somebody has to open their sections too, and no other page counts them.
+- **Consequences:** The totals of the page and of its Excel file are those of the timetable, so they are
+  lower than before; the rest has a number and a table of its own, "Not on the timetable". A row that is
+  no course with classes says what it is instead of how full it is. The page reports an elective as
+  lost only for students whom none of its courses suits. An elective is in no plan, so its hours are
+  the catalogue's: Generate took three for every one of them, and made classes of 40 where a course of
+  four hours has 25 at most. No elective had other hours on the day of the change.
+  `tests/test_section_planning_sizing.py` makes
+  both counts for the same students and compares them course by course, so a rule added to one of them
+  alone fails there. Generate reads the data as it is at that moment; the page may be five minutes old.
+
+## ADR-038: One page leads through the setup of a term, and keeps nothing of its own
+- **Decision:** "Term setup" leads a department to the Generate window of a term, one side at a time:
+  the term and the programmes, the courses of their electives, the sections and the most students in
+  each. The page has no values of its own. It saves through the same addresses as Section Planning and
+  the timetable workspace, with the same rights, and its numbers come from the functions that Generate
+  goes by. Only the main button saves. While somebody is still choosing courses, the numbers are those
+  the choice would give.
+- **Status:** Accepted
+- **Date:** 2027-01-01
+- **Rationale:** The owner asked for clear steps, because these decisions stand on many screens, and for
+  the same values, not a copy for the planned term. A draft of the whole setup that is saved once at
+  the end was the other choice. Then two answers to one question exist for days, every other screen
+  shows the old one, and somebody has to decide whose number wins.
+- **Consequences:** The other screens stay, and what is saved in one is there in the other.
+  `term_setup_state` only reads. Lists of electives that are not saved yet stand in it for the saved ones
+  (`unsaved` in `ElectiveSelection` and `build_planning_demand`), so the page says the same before and after
+  the save. What somebody else has saved meanwhile is shown before anything is overwritten. The page
+  does not move the planning term: it offers the running term and the next one. It offers only
+  programmes with a degree plan, as the Generate window does. What is being set up and the step stand
+  in the page's address, so a link, a reload and Back keep the place; unsaved changes hold the page where
+  it is. At the end the Generate window opens filled in, for whoever may make the timetable.
+  `tests/test_term_setup.py` generates a timetable of the same choice and compares the sections one by one.
