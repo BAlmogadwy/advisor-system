@@ -87,7 +87,6 @@
 .gen-locked > .ic { margin-top: 1px; }
 
 /* ── Over the buttons ── */
-.gen-dialog .tw-gen-error { flex: none; margin: 0 20px 10px; }
 .gen-ask { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 20px; border-top: 1px solid var(--line); background: var(--sev-warning-bg); }
 .gen-ask > p { flex: 1 1 16rem; margin: 0; color: var(--t0); font-weight: 500; overflow-wrap: anywhere; }
 .gen-back { margin-inline-end: auto; }

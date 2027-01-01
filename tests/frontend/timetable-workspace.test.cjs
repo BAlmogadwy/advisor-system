@@ -96,7 +96,7 @@ test('Generate takes ownership before POST; incompatible actions and duplicate e
   const h = await harness(t, (url) => url === '/ops/tw/generate-workspace/' ? pending.promise : undefined);
   await h.select();
   const generation = h.w.runGenerate('classic', GENERATE);
-  for (const id of ['twGenerate', 'twGenerateRun', 'twEmptyGenerate', 'twNewScenario', 'twOptimise', 'twOptimiseMenu', 'twPublish', 'twScenario', 'twSlotEdit']) assert.equal(h.d.getElementById(id).disabled, true, id);
+  for (const id of ['twGenerate', 'twGenerateRun', 'twNewScenario', 'twOptimise', 'twOptimiseMenu', 'twPublish', 'twScenario', 'twSlotEdit']) assert.equal(h.d.getElementById(id).disabled, true, id);
   assert.equal(h.d.getElementById('twExport').disabled, false);
   h.w.TW.selectedPlacementId = 10; h.w.renderRightPanel('selection');
   const mutations = [...h.d.querySelectorAll('#twRightBody [data-tw-mutation]')];

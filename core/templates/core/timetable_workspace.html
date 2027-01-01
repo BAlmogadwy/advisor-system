@@ -393,7 +393,7 @@ Issues tab, sections to place on the list's count, publish blockers on the Publi
         <p class="gen-key"><i class="gen-prayer" aria-hidden="true"></i><span>{% if LANGUAGE_CODE == 'ar' %}صلاة الظهر: لا تبدأ محاضرة هنا{% else %}Midday prayer: no lecture starts here{% endif %}</span></p>
       </aside>
     </div>
-    <p class="tw-gen-error" id="twGenError" role="alert" hidden></p>
+    <p class="tw-dialog-alert" id="twGenError" role="alert" hidden></p>
     {# "Delete these times?" and "Leave without saving?": asked here, above the buttons. #}
     <div class="gen-ask" id="twGenAsk" role="alertdialog" aria-labelledby="twGenAskText" hidden></div>
     {# What the notes above say is spoken from here: outside the part that scrolls. #}
@@ -412,16 +412,14 @@ Issues tab, sections to place on the list's count, publish blockers on the Publi
 </dialog>
 
 {# ── Change room: one meeting's room, from the rooms the server lists at its time (§7.3, 5c); the page draws its title, sub-line and body ── #}
-<dialog id="twRoomDialog" class="ux-dialog ux-dialog-scroll" aria-labelledby="twRoomTitle" aria-describedby="twRoomSub">
+<dialog id="twRoomDialog" class="ux-dialog ux-dialog-scroll tw-pick" aria-labelledby="twRoomTitle" aria-describedby="twRoomSub">
   <form method="dialog" id="twRoomForm" novalidate>
     <div class="ux-dialog-head">
       <div>
         <h2 class="ux-dialog-title" id="twRoomTitle"></h2>
         <p class="ux-dialog-sub" id="twRoomSub"></p>
       </div>
-      <button type="button" class="btn btn-sm btn-neutral btn-icon" data-dialog-close aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق{% else %}Close{% endif %}">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-      </button>
+      <button type="button" class="btn btn-neutral btn-icon" data-dialog-close aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق{% else %}Close{% endif %}">{% icon "close" 16 %}</button>
     </div>
     <div class="ux-dialog-body" id="twRoomBody" tabindex="-1"></div>
     {# A refusal of the commit, said inside the dialog (a toast behind a modal is never seen). #}
@@ -429,23 +427,21 @@ Issues tab, sections to place on the list's count, publish blockers on the Publi
     <p id="twRoomStatus" class="visually-hidden" role="status" aria-live="polite"></p>
     <div class="ux-dialog-foot">
       <p class="ux-dialog-foot-note" id="twRoomNote"></p>
-      <button type="button" class="btn btn-sm btn-neutral" data-dialog-close>{% if LANGUAGE_CODE == 'ar' %}إلغاء{% else %}Cancel{% endif %}</button>
-      <button type="submit" class="btn btn-sm btn-primary" id="twRoomAssign" data-tw-mutation data-tw-hold disabled aria-describedby="twRoomNote">{% if LANGUAGE_CODE == 'ar' %}تعيين القاعة{% else %}Assign room{% endif %}</button>
+      <button type="button" class="btn btn-neutral" data-dialog-close>{% if LANGUAGE_CODE == 'ar' %}إلغاء{% else %}Cancel{% endif %}</button>
+      <button type="submit" class="btn btn-primary" id="twRoomAssign" data-tw-mutation data-tw-hold disabled aria-describedby="twRoomNote">{% if LANGUAGE_CODE == 'ar' %}تعيين القاعة{% else %}Assign room{% endif %}</button>
     </div>
   </form>
 </dialog>
 
 {# ── Move: one meeting to another time on the grid, the times in the order of the server's verdict (§7.3, 5e); the page draws its title, sub-line and body ── #}
-<dialog id="twMoveDialog" class="ux-dialog ux-dialog-scroll" aria-labelledby="twMoveTitle" aria-describedby="twMoveSub">
+<dialog id="twMoveDialog" class="ux-dialog ux-dialog-scroll tw-pick" aria-labelledby="twMoveTitle" aria-describedby="twMoveSub">
   <form method="dialog" id="twMoveForm" novalidate>
     <div class="ux-dialog-head">
       <div>
         <h2 class="ux-dialog-title" id="twMoveTitle"></h2>
         <p class="ux-dialog-sub" id="twMoveSub"></p>
       </div>
-      <button type="button" class="btn btn-sm btn-neutral btn-icon" data-dialog-close aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق{% else %}Close{% endif %}">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-      </button>
+      <button type="button" class="btn btn-neutral btn-icon" data-dialog-close aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق{% else %}Close{% endif %}">{% icon "close" 16 %}</button>
     </div>
     {# What the list is doing (finding times, a failure, a meeting that changed, moving): in view above the scrolling body, and said (always in the page, empty and no height when there is nothing to say, so every change is announced). #}
     <p id="twMoveStatus" class="ux-choice-status tw-dialog-status" role="status" aria-live="polite"></p>
@@ -454,29 +450,27 @@ Issues tab, sections to place on the list's count, publish blockers on the Publi
     <p class="tw-dialog-alert" id="twMoveAlert" role="alert" hidden></p>
     <div class="ux-dialog-foot">
       <p class="ux-dialog-foot-note" id="twMoveNote"></p>
-      <button type="button" class="btn btn-sm btn-neutral" data-dialog-close>{% if LANGUAGE_CODE == 'ar' %}إلغاء{% else %}Cancel{% endif %}</button>
-      <button type="submit" class="btn btn-sm btn-primary" id="twMoveCommit" data-tw-mutation data-tw-hold disabled aria-describedby="twMoveNote">{% if LANGUAGE_CODE == 'ar' %}نقل إلى هذا الوقت{% else %}Move to this time{% endif %}</button>
+      <button type="button" class="btn btn-neutral" data-dialog-close>{% if LANGUAGE_CODE == 'ar' %}إلغاء{% else %}Cancel{% endif %}</button>
+      <button type="submit" class="btn btn-primary" id="twMoveCommit" data-tw-mutation data-tw-hold disabled aria-describedby="twMoveNote">{% if LANGUAGE_CODE == 'ar' %}نقل إلى هذا الوقت{% else %}Move to this time{% endif %}</button>
     </div>
   </form>
 </dialog>
 
 {# ── Lane: put a section in a programme lane of this board by hand (programme lanes, PR 2; display only). The page draws its title and its choices. ── #}
-<dialog id="twLaneDialog" class="ux-dialog" aria-labelledby="twLaneTitle" aria-describedby="twLaneSub">
+<dialog id="twLaneDialog" class="ux-dialog tw-pick" aria-labelledby="twLaneTitle" aria-describedby="twLaneSub">
   <form method="dialog" id="twLaneForm" novalidate>
     <div class="ux-dialog-head">
       <div>
         <h2 class="ux-dialog-title" id="twLaneTitle"></h2>
         <p class="ux-dialog-sub" id="twLaneSub">{% if LANGUAGE_CODE == 'ar' %}للعرض فقط: لا يتغير الجدول ولا توزيع الطلاب ولا أي درجة.{% else %}Display only: the timetable, the seating and every score stay as they are.{% endif %}</p>
       </div>
-      <button type="button" class="btn btn-sm btn-neutral btn-icon" data-dialog-close aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق{% else %}Close{% endif %}">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-      </button>
+      <button type="button" class="btn btn-neutral btn-icon" data-dialog-close aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق{% else %}Close{% endif %}">{% icon "close" 16 %}</button>
     </div>
     <div class="ux-dialog-body" id="twLaneBody" tabindex="-1"></div>
     <p class="tw-dialog-alert" id="twLaneAlert" role="alert" hidden></p>
     <div class="ux-dialog-foot">
-      <button type="button" class="btn btn-sm btn-neutral" data-dialog-close>{% if LANGUAGE_CODE == 'ar' %}إلغاء{% else %}Cancel{% endif %}</button>
-      <button type="submit" class="btn btn-sm btn-primary" id="twLaneCommit" data-tw-mutation data-tw-hold disabled>{% if LANGUAGE_CODE == 'ar' %}نقل إلى هذا المسار{% else %}Move to this lane{% endif %}</button>
+      <button type="button" class="btn btn-neutral" data-dialog-close>{% if LANGUAGE_CODE == 'ar' %}إلغاء{% else %}Cancel{% endif %}</button>
+      <button type="submit" class="btn btn-primary" id="twLaneCommit" data-tw-mutation data-tw-hold disabled>{% if LANGUAGE_CODE == 'ar' %}نقل إلى هذا المسار{% else %}Move to this lane{% endif %}</button>
     </div>
   </form>
 </dialog>
@@ -489,57 +483,51 @@ Issues tab, sections to place on the list's count, publish blockers on the Publi
         <h2 class="ux-dialog-title" id="twCapacityTitle"></h2>
         <p class="ux-dialog-sub" id="twCapacitySub">{% if LANGUAGE_CODE == 'ar' %}يضع التوزيع في هذه الشعبة هذا العدد من الطلاب كحد أقصى؛ ولا يتغير عدد الشعب.{% else %}Seating puts at most this many students in this one section; how many sections the course has does not change.{% endif %}</p>
       </div>
-      <button type="button" class="btn btn-sm btn-neutral btn-icon" data-dialog-close aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق{% else %}Close{% endif %}">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-      </button>
+      <button type="button" class="btn btn-neutral btn-icon" data-dialog-close aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق{% else %}Close{% endif %}">{% icon "close" 16 %}</button>
     </div>
     <div class="ux-dialog-body" id="twCapacityBody">
       <div class="ux-field">
         <label class="ux-field-label" for="twCapacityInput">{% if LANGUAGE_CODE == 'ar' %}الحد الأقصى للطلاب (1 إلى 500){% else %}Max students (1 to 500){% endif %}</label>
-        <input id="twCapacityInput" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" class="tw-cap-input" aria-describedby="twCapacityAlert">
+        <input id="twCapacityInput" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" class="form-control tw-cap-input" aria-describedby="twCapacityAlert">
       </div>
-      <label class="ux-choice tw-cap-default"><input type="checkbox" id="twCapacityDefault"><span class="ux-choice-title" id="twCapacityDefaultText"></span></label>
+      <label class="tick tw-cap-default"><input type="checkbox" id="twCapacityDefault"><span id="twCapacityDefaultText"></span></label>
     </div>
     <p class="tw-dialog-alert" id="twCapacityAlert" role="alert" hidden></p>
     <div class="ux-dialog-foot">
-      <button type="button" class="btn btn-sm btn-neutral" data-dialog-close>{% if LANGUAGE_CODE == 'ar' %}إلغاء{% else %}Cancel{% endif %}</button>
-      <button type="submit" class="btn btn-sm btn-primary" id="twCapacityCommit" data-tw-mutation>{% if LANGUAGE_CODE == 'ar' %}حفظ{% else %}Save{% endif %}</button>
+      <button type="button" class="btn btn-neutral" data-dialog-close>{% if LANGUAGE_CODE == 'ar' %}إلغاء{% else %}Cancel{% endif %}</button>
+      <button type="submit" class="btn btn-primary" id="twCapacityCommit" data-tw-mutation>{% if LANGUAGE_CODE == 'ar' %}حفظ{% else %}Save{% endif %}</button>
     </div>
   </form>
 </dialog>
 
 {# ── Group: pin a section to a group of its programme lane by hand (programme lanes, PR 3; display only). The page draws its title and its choices. ── #}
-<dialog id="twGroupDialog" class="ux-dialog" aria-labelledby="twGroupTitle" aria-describedby="twGroupSub">
+<dialog id="twGroupDialog" class="ux-dialog tw-pick" aria-labelledby="twGroupTitle" aria-describedby="twGroupSub">
   <form method="dialog" id="twGroupForm" novalidate>
     <div class="ux-dialog-head">
       <div>
         <h2 class="ux-dialog-title" id="twGroupTitle"></h2>
         <p class="ux-dialog-sub" id="twGroupSub">{% if LANGUAGE_CODE == 'ar' %}للعرض فقط: المجموعة أسبوع دفعة واحدة، ولا يتغير الجدول ولا توزيع الطلاب.{% else %}Display only: a group is one cohort's week; the timetable and the seating stay as they are.{% endif %}</p>
       </div>
-      <button type="button" class="btn btn-sm btn-neutral btn-icon" data-dialog-close aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق{% else %}Close{% endif %}">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-      </button>
+      <button type="button" class="btn btn-neutral btn-icon" data-dialog-close aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق{% else %}Close{% endif %}">{% icon "close" 16 %}</button>
     </div>
     <div class="ux-dialog-body" id="twGroupBody" tabindex="-1"></div>
     <p class="tw-dialog-alert" id="twGroupAlert" role="alert" hidden></p>
     <div class="ux-dialog-foot">
-      <button type="button" class="btn btn-sm btn-neutral" data-dialog-close>{% if LANGUAGE_CODE == 'ar' %}إلغاء{% else %}Cancel{% endif %}</button>
-      <button type="submit" class="btn btn-sm btn-primary" id="twGroupCommit" data-tw-mutation data-tw-hold disabled>{% if LANGUAGE_CODE == 'ar' %}نقل إلى هذه المجموعة{% else %}Move to this group{% endif %}</button>
+      <button type="button" class="btn btn-neutral" data-dialog-close>{% if LANGUAGE_CODE == 'ar' %}إلغاء{% else %}Cancel{% endif %}</button>
+      <button type="submit" class="btn btn-primary" id="twGroupCommit" data-tw-mutation data-tw-hold disabled>{% if LANGUAGE_CODE == 'ar' %}نقل إلى هذه المجموعة{% else %}Move to this group{% endif %}</button>
     </div>
   </form>
 </dialog>
 
 {# ── Place: a planned section with its whole weekly pattern, the patterns in the order of the server's verdict (§7.3, 5f); the page draws its title, sub-line and body ── #}
-<dialog id="twPlaceDialog" class="ux-dialog ux-dialog-scroll" aria-labelledby="twPlaceTitle" aria-describedby="twPlaceSub">
+<dialog id="twPlaceDialog" class="ux-dialog ux-dialog-scroll tw-pick" aria-labelledby="twPlaceTitle" aria-describedby="twPlaceSub">
   <form method="dialog" id="twPlaceForm" novalidate>
     <div class="ux-dialog-head">
       <div>
         <h2 class="ux-dialog-title" id="twPlaceTitle"></h2>
         <p class="ux-dialog-sub" id="twPlaceSub"></p>
       </div>
-      <button type="button" class="btn btn-sm btn-neutral btn-icon" data-dialog-close aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق{% else %}Close{% endif %}">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-      </button>
+      <button type="button" class="btn btn-neutral btn-icon" data-dialog-close aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق{% else %}Close{% endif %}">{% icon "close" 16 %}</button>
     </div>
     {# What the list is doing (ranking, how many patterns and how many the filter keeps, a failure, data that changed, placing): in view above the scrolling body, and said (always in the page, empty and no height when there is nothing to say, so every change is announced). #}
     <p id="twPlaceStatus" class="ux-choice-status tw-dialog-status" role="status" aria-live="polite"></p>
@@ -548,8 +536,8 @@ Issues tab, sections to place on the list's count, publish blockers on the Publi
     <p class="tw-dialog-alert" id="twPlaceAlert" role="alert" hidden></p>
     <div class="ux-dialog-foot">
       <p class="ux-dialog-foot-note" id="twPlaceNote"></p>
-      <button type="button" class="btn btn-sm btn-neutral" data-dialog-close>{% if LANGUAGE_CODE == 'ar' %}إلغاء{% else %}Cancel{% endif %}</button>
-      <button type="submit" class="btn btn-sm btn-primary" id="twPlaceCommit" data-tw-mutation data-tw-hold disabled aria-describedby="twPlaceNote">{% if LANGUAGE_CODE == 'ar' %}وضع الشعبة{% else %}Place section{% endif %}</button>
+      <button type="button" class="btn btn-neutral" data-dialog-close>{% if LANGUAGE_CODE == 'ar' %}إلغاء{% else %}Cancel{% endif %}</button>
+      <button type="submit" class="btn btn-primary" id="twPlaceCommit" data-tw-mutation data-tw-hold disabled aria-describedby="twPlaceNote">{% if LANGUAGE_CODE == 'ar' %}وضع الشعبة{% else %}Place section{% endif %}</button>
     </div>
   </form>
 </dialog>
@@ -562,9 +550,7 @@ Issues tab, sections to place on the list's count, publish blockers on the Publi
         <h2 class="ux-dialog-title" id="twSlotTitle">{% if LANGUAGE_CODE == 'ar' %}تعديل الفترات الزمنية{% else %}Edit time slots{% endif %}</h2>
         <p class="ux-dialog-sub" id="twSlotSub">{% if LANGUAGE_CODE == 'ar' %}أعمدة الجدول لكل لوحات هذا السيناريو{% else %}The grid's columns, for every board of this scenario{% endif %} · <bdi id="twSlotScenario"></bdi></p>
       </div>
-      <button type="button" class="btn btn-sm btn-neutral btn-icon" data-dialog-close aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق{% else %}Close{% endif %}">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-      </button>
+      <button type="button" class="btn btn-neutral btn-icon" data-dialog-close aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق{% else %}Close{% endif %}">{% icon "close" 16 %}</button>
     </div>
     {# The save in progress: in view above the scrolling body, and said (always in the page, empty and no height when there is nothing to say). #}
     <p id="twSlotStatus" class="ux-choice-status tw-dialog-status" role="status" aria-live="polite"></p>
@@ -596,30 +582,28 @@ Issues tab, sections to place on the list's count, publish blockers on the Publi
     <p class="tw-dialog-alert" id="twSlotAlert" role="alert" hidden></p>
     <div class="ux-dialog-foot">
       <p class="ux-dialog-foot-note" id="twSlotNote"></p>
-      <button type="button" class="btn btn-sm btn-neutral" data-dialog-close>{% if LANGUAGE_CODE == 'ar' %}إلغاء{% else %}Cancel{% endif %}</button>
-      <button type="button" class="btn btn-sm btn-neutral" id="twSlotBack" hidden>{% if LANGUAGE_CODE == 'ar' %}العودة إلى التعديل{% else %}Back to editing{% endif %}</button>
-      <button type="submit" class="btn btn-sm btn-primary" id="twSlotSave" data-tw-mutation="whole" aria-describedby="twSlotNote" data-review-label="{% if LANGUAGE_CODE == 'ar' %}حفظ على أي حال{% else %}Save anyway{% endif %}">{% if LANGUAGE_CODE == 'ar' %}حفظ{% else %}Save{% endif %}</button>
+      <button type="button" class="btn btn-neutral" data-dialog-close>{% if LANGUAGE_CODE == 'ar' %}إلغاء{% else %}Cancel{% endif %}</button>
+      <button type="button" class="btn btn-neutral" id="twSlotBack" hidden>{% if LANGUAGE_CODE == 'ar' %}العودة إلى التعديل{% else %}Back to editing{% endif %}</button>
+      <button type="submit" class="btn btn-primary" id="twSlotSave" data-tw-mutation="whole" aria-describedby="twSlotNote" data-review-label="{% if LANGUAGE_CODE == 'ar' %}حفظ على أي حال{% else %}Save anyway{% endif %}">{% if LANGUAGE_CODE == 'ar' %}حفظ{% else %}Save{% endif %}</button>
     </div>
   </form>
 </dialog>
 
 {# ── Suggest moves (read only; step 2 of the best seating): one meeting moved to another time, ranked by the best seating after the move. The page draws the groups and their rows; a row's Move… closes this dialog and opens the Move dialog on that meeting with that time chosen. ── #}
-<dialog id="twSuggestDialog" class="ux-dialog ux-dialog-scroll ux-dialog-wide" aria-labelledby="twSuggestTitle" aria-describedby="twSuggestSub">
+<dialog id="twSuggestDialog" class="ux-dialog ux-dialog-scroll ux-dialog-wide tw-pick tw-suggest" aria-labelledby="twSuggestTitle" aria-describedby="twSuggestSub">
   <div class="ux-dialog-head">
     <div>
       <h2 class="ux-dialog-title" id="twSuggestTitle">{% if LANGUAGE_CODE == 'ar' %}نقلات مقترحة{% else %}Suggested moves{% endif %}</h2>
       <p class="ux-dialog-sub" id="twSuggestSub">{% if LANGUAGE_CODE == 'ar' %}لقاء واحد ينتقل إلى وقت آخر، مرتبة بأفضل توزيع للطلاب بعد النقل{% else %}One meeting moved to another time, ranked by the best seating of the students after the move{% endif %} · <bdi id="twSuggestScenario"></bdi></p>
     </div>
-    <button type="button" class="btn btn-sm btn-neutral btn-icon" data-dialog-close aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق{% else %}Close{% endif %}">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-    </button>
+    <button type="button" class="btn btn-neutral btn-icon" data-dialog-close aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق{% else %}Close{% endif %}">{% icon "close" 16 %}</button>
   </div>
   {# What the read is doing (weighing, a failure, nothing to rank, a timetable that changed): in view above the scrolling body, and said (always in the page, empty when there is nothing to say). #}
   <p id="twSuggestStatus" class="ux-choice-status tw-dialog-status" role="status" aria-live="polite"></p>
   <div class="ux-dialog-body" id="twSuggestBody" tabindex="-1"></div>
   <div class="ux-dialog-foot">
-    <button type="button" class="btn btn-sm btn-neutral" id="twSuggestAgain">{% if LANGUAGE_CODE == 'ar' %}إعادة التحقق{% else %}Check again{% endif %}</button>
-    <button type="button" class="btn btn-sm btn-neutral" data-dialog-close>{% if LANGUAGE_CODE == 'ar' %}إغلاق{% else %}Close{% endif %}</button>
+    <button type="button" class="btn btn-neutral" id="twSuggestAgain">{% if LANGUAGE_CODE == 'ar' %}إعادة التحقق{% else %}Check again{% endif %}</button>
+    <button type="button" class="btn btn-neutral" data-dialog-close>{% if LANGUAGE_CODE == 'ar' %}إغلاق{% else %}Close{% endif %}</button>
   </div>
 </dialog>
 
@@ -640,7 +624,7 @@ Issues tab, sections to place on the list's count, publish blockers on the Publi
 {{ generate_default_slots|json_script:"twGenDefaultSlots" }}
 {% if timetable_access %}{{ timetable_access|json_script:"timetableAccess" }}{% endif %}
 <script src="{% static 'js/timetable-access.js' %}?v=2"></script>
-<script src="{% static 'js/timetable-request-failure.js' %}?v=2"></script>
+<script src="{% static 'js/timetable-request-failure.js' %}?v=3"></script>
 <script src="{% static 'js/timetable-meeting-policy.js' %}?v=6"></script>
 <script src="{% static 'js/timetable-slot-config.js' %}?v=6"></script>
 <script src="{% static 'js/timetable-section-teacher.js' %}?v=4"></script>
@@ -649,13 +633,13 @@ Issues tab, sections to place on the list's count, publish blockers on the Publi
 <script src="{% static 'js/timetable-room-choice.js' %}?v=2"></script>
 <script src="{% static 'js/timetable-hotspots.js' %}?v=1"></script>
 <script src="{% static 'js/timetable-course-editor.js' %}?v=8"></script>
-<script src="{% static 'js/timetable-departments.js' %}?v=3"></script>
+<script src="{% static 'js/timetable-departments.js' %}?v=4"></script>
 <script src="{% static 'js/timetable-lane-groups.js' %}?v=1"></script>
 <script src="{% static 'js/timetable-group-week.js' %}?v=3"></script>
 <script src="{% static 'js/timetable-own-time.js' %}?v=1"></script>
 <script src="{% static 'js/timetable-teacher-change.js' %}?v=1"></script>
-<script src="{% static 'js/timetable-electives.js' %}?v=1"></script>
-<script src="{% static 'js/timetable-generate-times.js' %}?v=1"></script>
+<script src="{% static 'js/timetable-electives.js' %}?v=2"></script>
+<script src="{% static 'js/timetable-generate-times.js' %}?v=2"></script>
 <script src="{% static 'js/page-timetable-workspace.js' %}?v=107"></script>
 <script src="{% static 'js/timetable-workspace-panes.js' %}?v=3"></script>
 {% endblock %}
