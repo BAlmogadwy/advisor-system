@@ -1,11 +1,11 @@
-"""An advisor's students in a real browser: the list, its foot, and the student who is open.
+"""An advisor's students, and the list of advisors, in a real browser.
 
 Nothing is cut, runs off the page or is printed over other text at any width, in English and Arabic
 and in fonts as wide as CI's; on a phone a finger can hit every control; and every text can be read
 in light and dark. The open student stands beside the list, or over it where the window has no room
-for both. The students are made up, with names and courses as long as real ones, and only the last
-test asks the server itself for them. What the tabs, the heads and the picker do is tested in
-`test_portfolio_premium_browser`.
+for both. The people are made up, with names and courses as long as real ones, and only the last
+test of the students asks the server itself for them. What the tabs, the heads and the picker do is
+tested in `test_portfolio_premium_browser`.
 """
 
 from __future__ import annotations
@@ -144,10 +144,7 @@ ADVISORS = {
 }
 
 
-@override_settings(
-    ACCESS_ROLES_ENABLED=True, TIMETABLE_FEEDBACK_ENABLED=True, STUDENT_ADVISOR_V2_ENABLED=True
-)
-class TheStudentsOfAnAdvisorTests(_Browsers):
+class _Portfolio(_Browsers):
     def setUp(self) -> None:
         self.contexts, self.trouble = [], []
         self.addCleanup(self._close)
@@ -158,6 +155,37 @@ class TheStudentsOfAnAdvisorTests(_Browsers):
                 "vice": person("vice", role("vice_dean", whole())),
             }
 
+    def _wrong(self, page, name: str, lines: int = 3) -> list[str]:
+        """What is cut, or too small for a finger, at every width and in both fonts."""
+        wrong: list[str] = []
+        for fonts in ("", WIDE_FONTS):
+            page.evaluate(fonts)
+            for width in WIDTHS:
+                page.set_viewport_size({"width": width, "height": 900})
+                page.wait_for_function(SETTLED, arg=width)
+                where = f"{name}, {width} px, {'wide' if fonts else 'own'} fonts"
+                # A tick far down the list has scrolled it.
+                page.evaluate(
+                    "document.querySelectorAll('.list-pane > .table-wrap').forEach("
+                    "list => { list.scrollTop = 0; }); scrollTo(0, 0)"
+                )
+                seen = page.evaluate(LAYOUT)
+                self.assertGreater(seen["lines"], lines, where)
+                wrong += [f"{where}: {one}" for one in seen["problems"]]
+                if width > 400 and page.evaluate(LINES, "h1") != 1:
+                    wrong.append(f"{where}: the name of the page is broken over lines")
+                if not page.evaluate(PARTED):
+                    wrong.append(f"{where}: the tabs reach under the words at their end")
+                if width < 400:
+                    small = page.evaluate(SMALL_TARGETS)
+                    wrong += [f"{where}: too small: {one}" for one in small]
+        return [one for one in wrong if not MEANT.search(one)]
+
+
+@override_settings(
+    ACCESS_ROLES_ENABLED=True, TIMETABLE_FEEDBACK_ENABLED=True, STUDENT_ADVISOR_V2_ENABLED=True
+)
+class TheStudentsOfAnAdvisorTests(_Portfolio):
     def _open(self, who: str = "advisor", language: str = "en", *, roster=None, **more):
         """Their students, drawn from ``roster``; "waiting" and "broken" are answers as well."""
         page = self._page(self.people[who], language, **{"viewport": DESK, **more})
@@ -209,29 +237,9 @@ class TheStudentsOfAnAdvisorTests(_Browsers):
             page = self._open(who, language, roster=roster)
             if act:
                 act(page)
-            for fonts in ("", WIDE_FONTS):
-                page.evaluate(fonts)
-                for width in WIDTHS:
-                    page.set_viewport_size({"width": width, "height": 900})
-                    page.wait_for_function(SETTLED, arg=width)
-                    where = f"{name}, {width} px, {'wide' if fonts else 'own'} fonts"
-                    # A tick far down the list has scrolled it.
-                    page.evaluate(
-                        "document.querySelector('#apTable').parentElement.scrollTop = 0; scrollTo(0, 0)"
-                    )
-                    seen = page.evaluate(LAYOUT)
-                    self.assertGreater(seen["lines"], 3, where)
-                    wrong += [f"{where}: {one}" for one in seen["problems"]]
-                    if width > 400 and page.evaluate(LINES, "h1") != 1:
-                        wrong.append(f"{where}: the name of the page is broken over lines")
-                    if not page.evaluate(PARTED):
-                        wrong.append(f"{where}: the tabs reach under the words at their end")
-                    if width < 400:
-                        small = page.evaluate(SMALL_TARGETS)
-                        wrong += [f"{where}: too small: {one}" for one in small]
+            wrong += self._wrong(page, name)
             self._close()
         self.assertEqual(self.trouble, [])
-        wrong = [one for one in wrong if not MEANT.search(one)]
         self.assertEqual(wrong, [], "\n".join(["", *wrong]))
 
     def test_in_english_nothing_is_cut_at_any_width(self) -> None:
@@ -301,7 +309,7 @@ class TheStudentsOfAnAdvisorTests(_Browsers):
     def test_the_first_student_is_open_with_everything_about_them(self) -> None:
         page = self._open()
         side, row = page.locator("#apSide"), page.locator("#apTable tbody tr").first
-        expect(row).to_have_class("selected")
+        expect(row).to_have_class(re.compile(r"\bselected\b"))
         expect(row).to_have_attribute("aria-current", "true")
         expect(side.get_by_role("heading", level=2)).to_have_text(LONG.title())
         expect(side.locator(".line-of > *")).to_have_text([str(FIRST), "CS", "Female", "Low GPA"])
@@ -535,3 +543,158 @@ class TheStudentsOfAnAdvisorTests(_Browsers):
             expect(page.locator("#apTable th")).to_have_count(9)
             expect(page.locator("#apTable tbody tr").first.locator("td")).to_have_count(9)
             self.assertNotIn("Waiting", page.locator("#apTable").inner_text())
+
+
+def an_advisor(n: int) -> dict:
+    """The nth advisor: the first has more of everything, and the fourth nothing at all."""
+    name, programs = LONG if n % 2 else "سارة الحربي", "AI,AI2"
+    figures = (40 - n % 7, round(2.9 + n % 13 / 10, 2), n % 3, n % 2)
+    if n == 0:
+        name, programs = ADVISOR_NAME, "AI,AI2,COE,COE2,CS,CS2,CYP,CYP2,DS,DS2,IS,IS2"
+        figures = (1038, 2.87, 131, 112)
+    elif n == 3:
+        name, programs, figures = "", "", (0, None, 0, 0)
+    return {
+        "advisor_id": f"80{n:02d}" if n else ADVISOR,
+        "full_name": name,
+        "department": programs,
+        "student_count": figures[0],
+        "avg_gpa": figures[1],
+        "low_gpa_count": figures[2],
+        "academic_warning_count": figures[3],
+    }
+
+
+@override_settings(ACCESS_ROLES_ENABLED=True)
+class TheListOfAdvisorsTests(_Portfolio):
+    def _open(self, language: str = "en", *, advisors=None, **more):
+        """All advisors, drawn from ``advisors``; "waiting" and "broken" are answers as well."""
+        page = self._page(self.people["vice"], language, **{"viewport": DESK, **more})
+        answer = [an_advisor(n) for n in range(24)] if advisors is None else advisors
+
+        def send_them(route) -> None:
+            if answer != "waiting":
+                known = {"error": "busy"} if answer == "broken" else {"items": answer}
+                route.fulfill(json=known)
+
+        page.route("**/report/advisors/", send_them)
+        page.route(
+            "**/report/students-by-advisor/**", lambda route: route.fulfill(json=a_roster(language))
+        )
+        self._go(page, PAGE)
+        page.add_style_tag(content=STILL)
+        if answer == "broken":
+            expect(page.locator("#apAdvisorTable .empty-hint")).to_have_text("busy")
+        elif answer != "waiting":
+            expect(page.locator("#apDirectoryCount")).not_to_be_empty()
+        return page
+
+    def _states(self):
+        def search(page) -> None:
+            page.locator("#apDirectorySearch").fill("zzz")
+            expect(page.locator("#apAdvisorTable .empty-title")).to_be_visible()
+
+        yield "all of them", None, None
+        yield "nobody matches", None, search
+        yield "there are none", [], None
+        yield "on its way", "waiting", None
+        yield "it cannot be read", "broken", None
+
+    def test_nothing_is_cut_at_any_width(self) -> None:
+        wrong: list[str] = []
+        for language in ("en", "ar"):
+            for name, advisors, act in self._states():
+                page = self._open(language, advisors=advisors)
+                if act:
+                    act(page)
+                wrong += self._wrong(page, f"{language}, {name}", lines=1)
+                self._close()
+        self.assertEqual(self.trouble, [])
+        self.assertEqual(wrong, [], "\n".join(["", *wrong]))
+
+    def test_every_text_can_be_read_in_light_and_dark(self) -> None:
+        for theme in ("light", "dark"):
+            for name, advisors, act in self._states():
+                for viewport in (DESK, PHONE):
+                    page = self._open(advisors=advisors, theme=theme)
+                    if act:
+                        act(page)
+                    page.set_viewport_size(viewport)
+                    seen = page.evaluate(UNREADABLE)
+                    self.assertGreater(seen["checked"], 1, name)
+                    self.assertEqual(seen["weak"], [], f"{theme}, {name}")
+                    self._close()
+
+    def test_who_has_the_most_students_is_first(self) -> None:
+        def who(number: str, name: str, students: int, mean: float | None, low: int) -> dict:
+            return {
+                **an_advisor(1),
+                "advisor_id": number,
+                "full_name": name,
+                "student_count": students,
+                "avg_gpa": mean,
+                "low_gpa_count": low,
+                "academic_warning_count": 0,
+            }
+
+        page = self._open(
+            advisors=[
+                who("1", "Badr", 12, 3.5, 0),
+                who("2", "", 0, None, 0),
+                who("3", "Nora", 1040, 3.12, 2),
+                who("4", "Amal", 12, 4.2, 0),
+            ]
+        )
+        table = page.get_by_role("table", name="Advisors")
+        names, head = table.get_by_role("link"), table.get_by_role("columnheader", name="Students")
+        # And by name where they have as many.
+        expect(names).to_have_text(["Nora", "Amal", "Badr", "No name on record"])
+        expect(head).to_have_attribute("aria-sort", "descending")
+        expect(page.locator("#apDirectoryCount")).to_have_text("4 advisors, 1,064 students")
+        first = table.locator("tbody tr").first
+        expect(first.get_by_role("rowheader")).to_have_text("Nora")
+        expect(first.get_by_role("cell")).to_have_text(
+            [
+                "AI, AI2",
+                "1040",
+                "3.12",
+                "2",
+                "0",
+            ]
+        )
+        # The bar is as long as the average is high, of the 5 there are.
+        expect(first.locator("rect")).to_have_attribute("width", "62.4")
+        expect(table.locator("tbody tr").last.locator("rect")).to_have_count(0)
+        head.click()
+        expect(head).to_have_attribute("aria-sort", "ascending")
+        expect(names).to_have_text(["No name on record", "Amal", "Badr", "Nora"])
+
+        # All of a row is the way to their students, and its name for the keyboard.
+        table.locator("tbody tr").last.get_by_text("1040").click()
+        expect(page.locator("#apFilters .ux-tab-count").first).to_have_text("57")
+        self.assertTrue(page.url.endswith("?advisor_id=3"))
+        page.go_back()
+        page.get_by_role("link", name="Amal").press("Enter")
+        page.wait_for_url("**/?advisor_id=4")
+        self.assertEqual(self.trouble, [])
+
+    def test_on_a_phone_a_row_names_its_figures_and_is_silent_of_nobody(self) -> None:
+        for language, said in (
+            ("en", ["Students:", "Average GPA:", "GPA below 2.0:", "Academic warning:"]),
+            ("ar", ["الطلاب:", "متوسط المعدل:", "معدل أقل من 2.0:", "إنذار أكاديمي:"]),
+        ):
+            page = self._open(language, viewport=PHONE)
+            full, empty = (page.locator(f'tr[data-advisor="{it}"]') for it in (ADVISOR, "8003"))
+            labels = full.locator("td[data-label]").evaluate_all(
+                """cells => cells.map(cell => getComputedStyle(cell, '::before').content
+                  .replace(/"/g, '').trim())"""
+            )
+            self.assertEqual(labels, said)
+            expect(full.locator("td:visible")).to_have_count(5)
+            # No programme is a dash; no average, and a count of nobody, is nothing.
+            expect(empty.locator("td:visible")).to_have_text(["–", "0"])
+            # A finger anywhere on it opens it.
+            box = full.bounding_box()
+            page.mouse.click(box["x"] + 5, box["y"] + box["height"] - 5)
+            page.wait_for_url(f"**/?advisor_id={ADVISOR}")
+            self._close()

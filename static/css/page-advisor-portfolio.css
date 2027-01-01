@@ -19,7 +19,7 @@ main[data-view="students"] [data-in="directory"] { display: none; }
 .ap-program { flex: none; }
 .ap-program > select { max-inline-size: 130px; }
 .page-header-right .btn-split-caret { --control-px: 6px; }
-@media (min-width: 1025px) and (max-width: 1240px) { .page-header:has(.ap-pick) .page-find > .fb-search { inline-size: 180px; } }
+@media (min-width: 1025px) and (max-width: 1240px) { main[data-view="students"] .page-header:has(.ap-pick) .page-find > .fb-search { inline-size: 180px; } }
 @media (min-width: 769px) and (max-width: 1160px) {
   .page-header:has(.ap-pick) .ph-sign > span { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
@@ -28,9 +28,8 @@ main[data-view="students"] [data-in="directory"] { display: none; }
 }
 /* No room for both in one line: who is open, and under it what narrows their list. */
 @media (min-width: 769px) and (max-width: 1024px) {
-  main[data-view="students"] .page-header-left { flex: 1 0 auto; }
-  main[data-view="students"] .page-header-right { flex: 0 1 auto; min-inline-size: 0; }
-  main[data-view="students"] .page-find { flex: 0 1 auto; min-inline-size: 0; }
+  main[data-view] .page-header-left { flex: 1 0 auto; }
+  main[data-view] :is(.page-header-right, .page-find) { flex: 0 1 auto; min-inline-size: 0; }
   main[data-view="students"] .page-header:has(.ap-pick) { flex-wrap: wrap; padding-block: 9px; }
   main[data-view="students"] .page-header:has(.ap-pick) > * { flex: 1 1 100%; }
   main[data-view="students"] .page-header:has(.ap-pick) .page-find { flex: 1; }
@@ -72,14 +71,33 @@ main[data-view="students"] [data-in="directory"] { display: none; }
   .ap-line .ap-program > select { max-inline-size: 150px; }
 }
 
-/* ── the list ── */
+/* ── both lists ──
+   Where the table has no room a row is a block of lines: who it is; what they belong to; and the
+   figures, each with its name. A count of nobody, and what nothing is said of, says nothing there.
+   The heads stay as a line of names to sort by. */
+.ap-table { inline-size: 100%; }
+/* Only the column a list is sorted by has a mark. */
+.ap-table thead th[data-sort]:not([data-dir])::after { content: none; }
+.ap-row { cursor: pointer; }
+@container list-pane (max-width: 660px) {
+  .ap-table, .ap-table > :is(thead, tbody), .ap-table > tbody > .ap-none { display: block; }
+  .ap-table > thead > tr { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; padding: 3px var(--page-pad); border-block-end: 1px solid var(--line); }
+  html .list-pane > .bleed > .ap-table > thead > tr > th { position: static; flex: none; block-size: auto; inline-size: auto; min-inline-size: 0; padding: 0; border: 0; line-height: 26px; }
+  .ap-table thead th[data-sort]:not([data-dir])::after { content: '\a0↕'; }
+  .ap-table > tbody > .ap-row { position: relative; display: flex; flex-wrap: wrap; align-items: baseline; gap: 1px 14px; padding: 9px var(--page-pad); border-block-end: 1px solid var(--line-soft); }
+  .ap-row::before { content: ''; order: 2; flex: 0 0 100%; }
+  .ap-row::after { content: ''; order: 4; flex: 0 0 100%; }
+  html .list-pane > .bleed > .ap-table > tbody > .ap-row > * { display: block; order: 5; block-size: auto; inline-size: auto; min-inline-size: 0; padding: 0; border: 0; background: none; box-shadow: none; text-align: start; white-space: nowrap; }
+  html .list-pane > .bleed > .ap-table > tbody > .ap-row > .ap-none-of { display: none; }
+  .ap-table [data-label]::before { content: attr(data-label) " "; color: var(--t3); font-size: var(--text-xs); font-weight: 400; }
+}
+/* On a phone the whole width is the row's: nothing is ticked there, or sorted. */
+@media (max-width: 660px) { .ap-table > thead { display: none; } }
+
+/* ── the students ── */
 .ap-work { --side-w: 312px; }
 html[dir="rtl"] .ap-work { --side-w: 324px; }
 @media (min-width: 1321px) { html[dir="rtl"] .ap-work { --side-w: 340px; } }
-.ap-list { inline-size: 100%; }
-/* Ten columns: only the one the list is sorted by has a mark. */
-.ap-list thead th[data-sort]:not([data-dir])::after { content: none; }
-.ap-list tbody tr[data-sid] { cursor: pointer; }
 .ap-list tbody :is(.ap-id, .ap-prog) { color: var(--t2); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ap-list tbody .ap-name { min-inline-size: 140px; color: var(--t0); font-weight: 500; line-height: 1.35; overflow-wrap: break-word; }
 /* A name in Latin letters is as large as the Arabic ones beside it with a smaller size. */
@@ -100,36 +118,45 @@ html[dir="rtl"] .ap-state { min-inline-size: 136px; }
   .ap-one { display: inline; }
   html[dir="rtl"] .ap-state { min-inline-size: 92px; }
 }
-/* Where the table has no room a student is a block of lines: who, and how they stand; the number, the
-   program, and what waits; the figures, and what is missing. What nobody waits for and nothing is
-   missing of says nothing there. The heads stay as a line of names to sort by. */
+/* As a block: who, and how they stand; the number, the program, and what waits; the figures, and what
+   is missing. */
 @container list-pane (max-width: 660px) {
-  .ap-list, .ap-list > :is(thead, tbody), .ap-list > tbody > .ap-none { display: block; }
-  .ap-list > thead > tr { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; padding: 3px var(--page-pad); border-block-end: 1px solid var(--line); }
-  html .list-pane > .bleed > .ap-list > thead > tr > th { position: static; flex: none; block-size: auto; inline-size: auto; min-inline-size: 0; padding: 0; border: 0; line-height: 26px; }
-  .ap-list thead th[data-sort]:not([data-dir])::after { content: '\a0↕'; }
-  .ap-list > tbody > tr[data-sid] { position: relative; display: flex; flex-wrap: wrap; align-items: baseline; gap: 1px 14px; padding-block: 9px; padding-inline: calc(var(--page-pad) + 30px) var(--page-pad); border-block-end: 1px solid var(--line-soft); }
-  .ap-list > tbody > tr[data-sid]::before { content: ''; order: 2; flex: 0 0 100%; }
-  .ap-list > tbody > tr[data-sid]::after { content: ''; order: 4; flex: 0 0 100%; }
-  .ap-list > tbody > tr.selected { background: var(--sel); box-shadow: inset 2px 0 0 var(--teal); }
-  html[dir="rtl"] .ap-list > tbody > tr.selected { box-shadow: inset -2px 0 0 var(--teal); }
-  html .list-pane > .bleed > .ap-list > tbody > tr[data-sid] > td { display: block; order: 5; block-size: auto; min-inline-size: 0; padding: 0; border: 0; background: none; box-shadow: none; text-align: start; white-space: nowrap; }
-  html .list-pane > .bleed > .ap-list > tbody > tr[data-sid] > .pick { position: absolute; inset-block-start: 11px; inset-inline-start: var(--page-pad); inline-size: auto; }
-  html .list-pane > .bleed > .ap-list > tbody > tr[data-sid] > .ap-name { order: 1; flex: 1 1 55%; white-space: normal; }
-  html .list-pane > .bleed > .ap-list > tbody > tr[data-sid] > .ap-state { order: 1; flex: none; max-inline-size: calc(45% - 14px); white-space: normal; }
-  html .list-pane > .bleed > .ap-list > tbody > tr[data-sid] > :is(.ap-id, .ap-prog, .ap-wait) { order: 3; }
-  html .list-pane > .bleed > .ap-list > tbody > tr[data-sid] > .ap-wait { margin-inline-start: auto; }
-  html .list-pane > .bleed > .ap-list > tbody > tr[data-sid] > .ap-none-of { display: none; }
-  .ap-list [data-label]::before { content: attr(data-label) " "; color: var(--t3); font-size: var(--text-xs); font-weight: 400; }
+  .ap-list > tbody > .ap-row { padding-inline-start: calc(var(--page-pad) + 30px); }
+  .ap-list > tbody > .selected { background: var(--sel); box-shadow: inset 2px 0 0 var(--teal); }
+  html[dir="rtl"] .ap-list > tbody > .selected { box-shadow: inset -2px 0 0 var(--teal); }
+  html .list-pane > .bleed > .ap-list > tbody > .ap-row > .pick { position: absolute; inset-block-start: 11px; inset-inline-start: var(--page-pad); }
+  html .list-pane > .bleed > .ap-list > tbody > .ap-row > .ap-name { order: 1; flex: 1 1 55%; white-space: normal; }
+  html .list-pane > .bleed > .ap-list > tbody > .ap-row > .ap-state { order: 1; flex: none; max-inline-size: calc(45% - 14px); white-space: normal; }
+  html .list-pane > .bleed > .ap-list > tbody > .ap-row > :is(.ap-id, .ap-prog, .ap-wait) { order: 3; }
+  html .list-pane > .bleed > .ap-list > tbody > .ap-row > .ap-wait { margin-inline-start: auto; }
   html .ap-list tbody .ap-two { display: inline; }
   html .ap-list .ap-one { display: none; }
 }
-/* On a phone the whole width is the student's: nothing is ticked there, or sorted. */
 @media (max-width: 660px) {
-  .ap-list > thead, .ap-list .pick { display: none; }
-  html .list-pane > .bleed > .ap-list > tbody > tr[data-sid] { padding-inline-start: var(--page-pad); }
-  html .list-pane > .bleed > .ap-list > tbody > tr[data-sid] > .pick { display: none; }
+  html .ap-list > tbody > .ap-row { padding-inline-start: var(--page-pad); }
+  html .list-pane > .bleed > .ap-list > tbody > .ap-row > .pick { display: none; }
 }
+
+/* ── the advisors ── */
+.ap-adv { inline-size: 25%; text-align: start; }
+.ap-advisors tbody .ap-adv { font-weight: 500; line-height: 1.35; overflow-wrap: break-word; }
+.ap-advisors .ap-progs { inline-size: 16%; }
+.ap-advisors tbody .ap-progs { color: var(--t2); }
+.ap-adv > a { color: var(--t0); text-decoration: none; }
+.ap-adv > a:hover { color: var(--text-brand); text-decoration: underline; text-underline-offset: 3px; }
+@media (hover: hover) { .ap-advisors tbody tr:hover > th { background: var(--surface); } }
+.ap-bar { display: inline-grid; grid-template-columns: 1fr auto; align-items: center; gap: 10px; inline-size: 170px; }
+.ap-calm { fill: var(--dot-none); }
+@container list-pane (max-width: 900px) { .ap-bar { inline-size: 110px; } }
+@container list-pane (max-width: 660px) {
+  html .list-pane > .bleed > .ap-advisors > tbody > .ap-row > .ap-adv { order: 1; flex: 1 1 100%; white-space: normal; }
+  html .list-pane > .bleed > .ap-advisors > tbody > .ap-row > .ap-progs { order: 3; white-space: normal; }
+  .ap-bar { display: inline; }
+  .ap-bar > .bar-of { display: none; }
+  .ap-adv > a::after { content: ''; position: absolute; inset: 0; }
+}
+/* The two counts of whom to see to stand together. */
+@container list-pane (max-width: 480px) { .ap-advisors > tbody > .ap-row > .ap-mean { flex: 1 0 50%; } }
 
 /* ── its foot ── */
 .ap-picked { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }

@@ -33,9 +33,12 @@ const PAGE = document.querySelector('main[data-page="advisor-portfolio"]');
 /* The risk score at which a student is "high risk": core/services/advisors.py HIGH_RISK_SCORE. */
 const HIGH_RISK_SCORE = 8;
 
-const countOfStudents = n => (IS_AR
-  ? pluralAr(n, { zero: 'لا طلاب', one: 'طالب واحد', two: 'طالبان', few: '{n} طلاب', many: '{n} طالبًا', other: '{n} طالب' })
-  : `${n.toLocaleString('en-US')} student${n === 1 ? '' : 's'}`);
+const countOfStudents = n => {
+  const said = n.toLocaleString('en-US');
+  return IS_AR
+    ? pluralAr(n, { zero: 'لا طلاب', one: 'طالب واحد', two: 'طالبان', few: `${said} طلاب`, many: `${said} طالبًا`, other: `${said} طالب` })
+    : `${said} student${n === 1 ? '' : 's'}`;
+};
 
 const T = {
   copied:             IS_AR ? 'تم النسخ'                            : 'Copied to clipboard',
@@ -234,17 +237,34 @@ async function loadAdvisors() {
 
 const advisorHref = id => `${location.pathname}?advisor_id=${encodeURIComponent(id)}`;
 
-function renderDirectory() {
+const studentsOf = a => Number(a.student_count) || 0;
+
+/* ``said``: what each column is called, which a row says itself where it is a block. */
+function advisorRow(a, said) {
   /* A count of nobody is not news: it is drawn quietly, the rest in red. */
-  const count = n => safeHtml`<span class="${n ? 'ap-bad' : 'ap-zero'}">${n}</span>`;
-  q('apAdvisorTable').querySelector('tbody').innerHTML = safeHtml`${advisors.map(a => safeHtml`<tr data-advisor="${a.advisor_id}">
-      <td><a href="${advisorHref(a.advisor_id)}"><bdi>${advisorName(a)}</bdi></a></td>
-      <td>${advisorPrograms(a) || '—'}</td>
-      <td>${Number(a.student_count) || 0}</td>
-      <td>${a.avg_gpa == null ? '—' : Number(a.avg_gpa).toFixed(2)}</td>
-      <td>${count(Number(a.low_gpa_count) || 0)}</td>
-      <td>${count(Number(a.academic_warning_count) || 0)}</td>
-    </tr>`)}`;
+  const count = (n, column) => safeHtml`<td role="cell" class="num ${n ? '' : 'ap-none-of'}" data-label="${said[column]}"><span class="${n ? 'ap-bad' : 'ap-zero'}">${n}</span></td>`;
+  /* The bar is as long as the average is high: a grade is at most 5. */
+  const mean = gpa => safeHtml`<span class="ap-bar"><svg class="bar-of ap-calm" viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect width="${Math.min(100, gpa * 20).toFixed(1)}" height="10"></rect></svg>${gpa.toFixed(2)}</span>`;
+  return safeHtml`<tr class="ap-row" role="row" data-advisor="${a.advisor_id}">
+      <th scope="row" role="rowheader" class="ap-adv"><a href="${advisorHref(a.advisor_id)}"><bdi>${advisorName(a)}</bdi></a></th>
+      <td role="cell" class="ap-progs">${advisorPrograms(a) ? safeHtml`<bdi dir="ltr">${advisorPrograms(a)}</bdi>` : nothing}</td>
+      <td role="cell" class="num" data-label="${said[2]}">${studentsOf(a)}</td>
+      <td role="cell" class="ap-mean num ${a.avg_gpa == null ? 'ap-none-of' : ''}" data-label="${said[3]}">${a.avg_gpa == null ? nothing : mean(Number(a.avg_gpa))}</td>
+      ${count(Number(a.low_gpa_count) || 0, 4)}
+      ${count(Number(a.academic_warning_count) || 0, 5)}
+    </tr>`;
+}
+
+function renderDirectory() {
+  const table = q('apAdvisorTable');
+  const heads = [...table.tHead.rows[0].cells];
+  const said = heads.map(head => `${head.textContent.trim()}:`);
+  /* Who has the most students first, and by name where they have as many. */
+  const most = [...advisors].sort((a, b) => studentsOf(b) - studentsOf(a));
+  table.tBodies[0].innerHTML = safeHtml`${most.map(a => advisorRow(a, said))}`;
+  clearTableSort(table);
+  heads[2].dataset.dir = 'desc';
+  heads[2].setAttribute('aria-sort', 'descending');
   filterDirectory();
 }
 
@@ -258,13 +278,13 @@ function filterDirectory() {
   tbody.querySelector('.ap-directory-none')?.remove();
   if (!shown.length) {
     const row = tbody.insertRow();
-    row.className = 'ap-directory-none';
+    row.className = 'ap-none ap-directory-none';
     const cell = row.insertCell();
     cell.colSpan = 6;
     const [title, hint] = advisors.length ? [T.noAdvisorMatches, T.noAdvisorHint] : [T.noAdvisors, T.noAdvisorsHint];
     cell.innerHTML = safeHtml`<div class="empty-state"><div class="empty-title">${title}</div><div class="empty-hint">${hint}</div></div>`;
   }
-  q('apDirectoryCount').textContent = T.advisorCount(shown.length, shown.reduce((sum, a) => sum + (Number(a.student_count) || 0), 0));
+  q('apDirectoryCount').textContent = T.advisorCount(shown.length, shown.reduce((sum, a) => sum + studentsOf(a), 0));
 }
 
 /* The address says which advisor is open, so Back, a bookmark and a link work. */
@@ -602,7 +622,7 @@ function studentRow(s) {
   const hours = termHours(s);
   const { tone, text } = statusOf(s);
   const none = some => (some ? '' : 'ap-none-of');
-  return safeHtml`<tr role="row" data-sid="${sid}" data-ref="${sid}" tabindex="0">
+  return safeHtml`<tr class="ap-row" role="row" data-sid="${sid}" data-ref="${sid}" tabindex="0">
       <td role="cell" class="pick"><label class="tick"><input type="checkbox" class="ap-check" autocomplete="off"><span>${T.selectStudent(sid)}</span></label></td>
       <td role="cell" class="ap-id"><bdi dir="ltr">${sid}</bdi></td>
       <td role="cell" class="ap-name"><bdi>${shortName(s)}</bdi></td>
@@ -928,12 +948,6 @@ if (HIDE_ADVISOR_PICKER) {
 } else if (q('apAdvisorTable')) {
   // Whoever oversees several: the directory, or the advisor the address names
   wireSortableTable('apAdvisorTable');
-  wireMobileCards('apAdvisorTable', {
-    labels: IS_AR
-      ? ['', 'البرامج', 'الطلاب', 'متوسط المعدل', 'معدل أقل من 2.0', 'إنذار أكاديمي']
-      : ['', 'Programs', 'Students', 'Avg GPA', 'GPA below 2.0', 'Academic warning'],
-    primaryCols: [0],
-  });
   wireSearchPicker(q('apAdvisorPicker'), q('apAdvisorResults'), {
     find: findAdvisors,
     render: a => safeHtml`<div class="im-ac-main"><strong><bdi>${advisorName(a)}</bdi></strong></div><div class="im-ac-sub"><bdi>${advisorPrograms(a) || '—'}</bdi> · ${countOfStudents(Number(a.student_count) || 0)}</div>`,

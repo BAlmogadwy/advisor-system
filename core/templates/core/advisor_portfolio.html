@@ -53,18 +53,19 @@
 <div class="work app-fill" data-in="directory">
   <div class="list-pane">
     <div class="table-wrap bleed work-main">
-      <table class="table ap-advisors" id="apAdvisorTable" aria-label="{% if LANGUAGE_CODE == 'ar' %}المرشدون{% else %}Advisors{% endif %}">
-        <thead>
-          <tr>
-            <th scope="col" data-sort="text">{% if LANGUAGE_CODE == 'ar' %}المرشد{% else %}Advisor{% endif %}</th>
-            <th scope="col" data-sort="text">{% if LANGUAGE_CODE == 'ar' %}البرامج{% else %}Programs{% endif %}</th>
-            <th scope="col" data-sort="num">{% if LANGUAGE_CODE == 'ar' %}الطلاب{% else %}Students{% endif %}</th>
-            <th scope="col" data-sort="num">{% if LANGUAGE_CODE == 'ar' %}متوسط المعدل{% else %}Average GPA{% endif %}</th>
-            <th scope="col" data-sort="num">{% if LANGUAGE_CODE == 'ar' %}معدل أقل من 2.0{% else %}GPA below 2.0{% endif %}</th>
-            <th scope="col" data-sort="num">{% if LANGUAGE_CODE == 'ar' %}إنذار أكاديمي{% else %}Academic warning{% endif %}</th>
+      {# The roles are written out: where its rows are blocks the table is displayed otherwise, and a browser then drops them. #}
+      <table class="table ap-table ap-advisors" id="apAdvisorTable" role="table" aria-label="{% if LANGUAGE_CODE == 'ar' %}المرشدون{% else %}Advisors{% endif %}">
+        <thead role="rowgroup">
+          <tr role="row">
+            <th scope="col" role="columnheader" class="ap-adv" data-sort="text">{% if LANGUAGE_CODE == 'ar' %}المرشد{% else %}Advisor{% endif %}</th>
+            <th scope="col" role="columnheader" class="ap-progs" data-sort="text">{% if LANGUAGE_CODE == 'ar' %}البرامج{% else %}Programs{% endif %}</th>
+            <th scope="col" role="columnheader" class="num" data-sort="num">{% if LANGUAGE_CODE == 'ar' %}الطلاب{% else %}Students{% endif %}</th>
+            <th scope="col" role="columnheader" class="ap-mean num" data-sort="num">{% if LANGUAGE_CODE == 'ar' %}متوسط المعدل{% else %}Average GPA{% endif %}</th>
+            <th scope="col" role="columnheader" class="num" data-sort="num">{% if LANGUAGE_CODE == 'ar' %}معدل أقل من 2.0{% else %}GPA below 2.0{% endif %}</th>
+            <th scope="col" role="columnheader" class="num" data-sort="num">{% if LANGUAGE_CODE == 'ar' %}إنذار أكاديمي{% else %}Academic warning{% endif %}</th>
           </tr>
         </thead>
-        <tbody></tbody>
+        <tbody role="rowgroup"></tbody>
       </table>
     </div>
   </div>
@@ -91,8 +92,7 @@
 <div class="work app-fill ap-work" data-in="students">
   <div class="list-pane">
     <div class="table-wrap bleed work-main">
-      {# The roles are written out: where its rows are blocks the table is displayed otherwise, and a browser then drops them. #}
-      <table class="table ap-list" id="apTable" role="table" data-beside="advisor-portfolio" aria-label="{% if LANGUAGE_CODE == 'ar' %}الطلاب{% else %}Students{% endif %}">
+      <table class="table ap-table ap-list" id="apTable" role="table" data-beside="advisor-portfolio" aria-label="{% if LANGUAGE_CODE == 'ar' %}الطلاب{% else %}Students{% endif %}">
         <thead role="rowgroup">
           <tr role="row">
             <th scope="col" role="columnheader" class="pick"><label class="tick"><input type="checkbox" id="apCheckAll" autocomplete="off"><span>{% if LANGUAGE_CODE == 'ar' %}تحديد كل طلاب هذه الصفحة{% else %}Select all students on this page{% endif %}</span></label></th>
