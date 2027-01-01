@@ -1495,7 +1495,7 @@ html[data-sidebar-collapsed~="admin"]       .nav-grp[data-group="admin"]       >
   html[data-sidebar-rail] .nav-grp[data-group] > .nav-grp-items {
     position:      absolute;
     z-index:       var(--z-sidebar);
-    inset-inline-start: 100%;
+    inset-inline-start: calc(100% + 12px);
     top:           -5px;
     display:       none;
     width:         max-content;
@@ -1507,6 +1507,8 @@ html[data-sidebar-collapsed~="admin"]       .nav-grp[data-group="admin"]       >
     box-shadow:    var(--shadow-lift);
   }
   html[data-sidebar-rail] .nav-grp[data-group]:is(:hover, :focus-within) > .nav-grp-items { display: flex; flex-direction: column; }
+  /* Escape puts a group's pages away until the pointer or the keyboard goes to another */
+  html[data-sidebar-rail] .nav-grp[data-group][data-quiet] > .nav-grp-items { display: none !important; }
   /* the pointer on one group closes the one the keyboard is still in */
   html[data-sidebar-rail] .nav-sec:has(.nav-grp:hover) .nav-grp[data-group]:not(:hover) > .nav-grp-items { display: none; }
   html[data-sidebar-rail] .nav-grp-items::after { /* the group's own name, over its pages */
@@ -1518,8 +1520,8 @@ html[data-sidebar-collapsed~="admin"]       .nav-grp[data-group="admin"]       >
     content:  '';
     position: absolute;
     inset-block: 0;
-    inset-inline-start: -10px;
-    width:    10px;
+    inset-inline-start: -16px;
+    width:    16px;
   }
   html[data-sidebar-rail] .nav-grp .nav-a:not(.nav-own) { min-height: 32px; padding-inline: 9px; }
 
@@ -1598,7 +1600,7 @@ html[data-sidebar-collapsed~="admin"]       .nav-grp[data-group="admin"]       >
   transition:    transform 0.2s var(--ease), opacity 0.2s var(--ease);
 }
 /* What waits for the staff while the menu is closed, on the button's corner. */
-.sidebar-toggle > .nav-badge { position: absolute; top: 2px; inset-inline-end: -2px; margin: 0; }
+.sidebar-toggle > .nav-badge { position: absolute; top: -3px; inset-inline-end: -2px; margin: 0; }
 .sidebar-toggle[aria-expanded="true"] > .nav-badge { display: none; }
 
 .sidebar-backdrop {
@@ -1667,6 +1669,7 @@ html[data-sidebar-collapsed~="admin"]       .nav-grp[data-group="admin"]       >
   .sidebar .nav-lbl-chev { width: 18px; height: 18px; }
   .sidebar .nav-a { padding-inline: 40px 8px; gap: 12px; }
   .sidebar .nav-a.nav-own { padding-inline: 8px; }
+  .sidebar .s-usr { min-height: 52px; }
   .sidebar .avatar { width: 34px; height: 34px; }
   .sidebar .u-nm { font-size: var(--text-base); }
   .sidebar .u-rl { font-size: var(--text-xs); }
@@ -1675,7 +1678,8 @@ html[data-sidebar-collapsed~="admin"]       .nav-grp[data-group="admin"]       >
   .sidebar .acct-menu { position: static; width: auto; max-width: none; padding: 0; box-shadow: none; background: none; }
   .sidebar .acct-i { min-height: var(--control-h); gap: 12px; font-size: var(--text-md); }
   .sidebar .acct-i > .ic { width: 20px; height: 20px; }
-  .sidebar .acct-langs button { min-height: 36px; padding-inline: 14px; font-size: var(--text-base); }
+  .sidebar .acct-langs button { min-height: var(--control-h); padding-inline: 14px; font-size: var(--text-base); }
+  .sidebar .acct-i.s-lang { min-height: calc(var(--control-h) + 8px); }
   .sidebar .acct-credit { font-size: var(--text-xs); }
 }
 /* A student's phone has the five places at its foot, so "More" is a page of what
@@ -9825,13 +9829,13 @@ html[data-theme="dark"] .pf-card.pf-saved {
 /* The field and its Generate button are one capsule: logical corners and
    edges, so in Arabic the button closes it on the left (stage 3, SW-27). */
 .um-pw-wrap .form-control {
-  border-start-start-radius: var(--radius-lg) !important; border-end-start-radius: var(--radius-lg) !important;
+  border-start-start-radius: var(--control-radius) !important; border-end-start-radius: var(--control-radius) !important;
   border-start-end-radius: 0 !important; border-end-end-radius: 0 !important;
   border-inline-end: none !important;
 }
 .um-pw-wrap .um-gen-pw {
   height: 36px;
-  border-radius: 0; border-start-end-radius: var(--radius-lg); border-end-end-radius: var(--radius-lg);
+  border-radius: 0; border-start-end-radius: var(--control-radius); border-end-end-radius: var(--control-radius);
   border: 1px solid rgba(17,17,68,0.07); border-inline-start: none;
   padding: 0 12px; white-space: nowrap;
   font-size: var(--text-micro); font-weight: 700;

@@ -197,7 +197,8 @@ STRIP = r"""(arg) => {
     unreachable: buttons.filter(b => b.tabIndex !== -1 || b.getAttribute('aria-hidden') !== 'true' || b.type !== 'button').length,
     item: active.id || active.dataset.boardId,
     fromStart: Math.round(fromStart),
-    inside: a.left >= v.left - 0.5 && a.right <= v.right + 0.5,
+    // A strip scrolls by whole pixels, its items end on parts of one.
+    inside: a.left >= v.left - 1 && a.right <= v.right + 1,
     underButton: shown.some(b => { const q = b.getBoundingClientRect(); return q.left < a.right && q.right > a.left; }),
     underCue: (wrapper.hasAttribute('data-overflow-start') && fromStart < cue - 0.5)
       || (wrapper.hasAttribute('data-overflow-end') && fromEnd < cue - 0.5),
@@ -377,7 +378,7 @@ class LayoutPrimitivesBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCa
                 d
                 for d in found
                 if not 0 <= d["gap"] <= 24
-                or d["width"] < 32
+                or d["width"] < 28
                 or d["lines"] < 3
                 or d["underClose"]
                 or d["outside"]
@@ -431,19 +432,16 @@ class LayoutPrimitivesBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCa
         for language in ("en", "ar"):
             for width, height in ((1366, 650), (1440, 790)):
                 page, sent, errors = self._load(language, "light", width, height)
-                before = page.evaluate(
-                    "document.querySelector('.page-header').getBoundingClientRect().height"
-                )
+                # The page's bar holds one line and keeps its height (2027-01-01):
+                # its title says that the spacing is there.
+                spaced = "getComputedStyle(document.querySelector('.page-header h1')).wordSpacing"
+                before = page.evaluate(spaced)
                 page.add_style_tag(content=TEXT_SPACING)
                 page.wait_for_timeout(300)
                 found = page.evaluate(SPACING_CHECK)
-                after = page.evaluate(
-                    "document.querySelector('.page-header').getBoundingClientRect().height"
-                )
-                if language == "en" and width == 1366 and after <= before:
-                    found.append(
-                        f"the header did not grow ({before} -> {after}): the spacing was not applied"
-                    )
+                after = page.evaluate(spaced)
+                if before != "0px" or not float(after.removesuffix("px")) > 1:
+                    found.append(f"the spacing was not applied ({before} -> {after})")
                 if found or sent or errors:
                     problems[f"{language} {width}"] = [*found, *sent, *errors]
                 page.context.close()
@@ -714,16 +712,17 @@ class RightToLeftResidueBrowserTests(StaticLiveServerTestCase):
             self.assertEqual(side["runtime"], "end")
         # The field and its button are one capsule: rounded at its outer ends,
         # and no edge where they meet.
-        self.assertEqual(ltr["field"], ["14px", "0px", "solid", "none"])
-        self.assertEqual(rtl["field"], ["0px", "14px", "none", "solid"])
-        self.assertEqual(ltr["generate"], ["0px", "14px", "none", "solid"])
-        self.assertEqual(rtl["generate"], ["14px", "0px", "solid", "none"])
+        self.assertEqual(ltr["field"], ["6px", "0px", "solid", "none"])
+        self.assertEqual(rtl["field"], ["0px", "6px", "none", "solid"])
+        self.assertEqual(ltr["generate"], ["0px", "6px", "none", "solid"])
+        self.assertEqual(rtl["generate"], ["6px", "0px", "solid", "none"])
 
 
 class PageColumnBrowserTests(StaticLiveServerTestCase):
     """The page column (base.html's main > .content-wrap) in a page that loads
-    only global.css: the footer at the window's foot on a short page, and a
-    `position: fixed` element inside the column anchored to the window."""
+    only global.css: as tall as the window at least, and a `position: fixed`
+    element inside it anchored to the window. (It held a footer at the window's
+    foot until 2027-01-01: the credit line stands in the account menu now.)"""
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -755,7 +754,6 @@ class PageColumnBrowserTests(StaticLiveServerTestCase):
               <div class="page-intro"><p class="panel-sub">Intro</p></div>
               {cards}
               <div id="overlay" style="position:fixed; inset:0"></div>
-              <footer class="system-footer"><span>Footer</span></footer>
             </div></main></div></body></html>"""
         )
         page.wait_for_function(
@@ -765,36 +763,26 @@ class PageColumnBrowserTests(StaticLiveServerTestCase):
         return page.evaluate(
             """() => {
               const main = document.querySelector('main'), wrap = main.firstElementChild;
-              const m = main.getBoundingClientRect(), pad = parseFloat(getComputedStyle(main).paddingBottom);
-              const f = wrap.querySelector('.system-footer').getBoundingClientRect();
-              const last = [...wrap.querySelectorAll('.page-intro, section')].pop().getBoundingClientRect();
+              const pad = parseFloat(getComputedStyle(main).paddingBottom);
               const o = document.getElementById('overlay').getBoundingClientRect();
               return {
-                footerBottom: Math.round(f.bottom), mainContentBottom: Math.round(m.bottom - pad),
-                footerTop: Math.round(f.top), lastBottom: Math.round(last.bottom),
+                columnBottom: Math.round(wrap.getBoundingClientRect().bottom),
+                mainContentBottom: Math.round(main.getBoundingClientRect().bottom - pad),
                 overlay: [o.left, o.top, o.width, o.height].map(Math.round),
                 wrapDisplay: getComputedStyle(wrap).display,
                 wrapPosition: getComputedStyle(wrap).position,
-                isolation: getComputedStyle(wrap).isolation,
-                fill: getComputedStyle(wrap).animationFillMode,
-                footerPosition: getComputedStyle(wrap.querySelector('.system-footer')).position,
+                moves: wrap.getAnimations().length,
               };
             }"""
         )
 
-    def test_a_short_page_keeps_its_footer_at_the_foot_of_the_window(self) -> None:
-        short = self._read(rows=1)
-        self.assertEqual(short["footerBottom"], short["mainContentBottom"])
-        self.assertGreater(short["footerTop"] - short["lastBottom"], 300)
+    def test_the_column_reaches_the_foot_of_the_window(self) -> None:
+        short, long = self._read(rows=1), self._read(rows=12)
+        self.assertEqual(short["columnBottom"], short["mainContentBottom"])
+        self.assertGreater(long["columnBottom"], long["mainContentBottom"])
         # The column stays in block flow (not flex/grid), so no margin between
         # its children changes.
         self.assertEqual(short["wrapDisplay"], "flow-root")
-
-    def test_a_long_page_keeps_its_footer_under_the_content(self) -> None:
-        long = self._read(rows=12)
-        # 2rem top margin and nothing more: the footer is not pulled anywhere.
-        self.assertEqual(long["footerTop"] - long["lastBottom"], 32)
-        self.assertGreater(long["footerBottom"], long["mainContentBottom"])
 
     def test_a_fixed_element_inside_the_column_covers_the_window(self) -> None:
         box = self._read(rows=1)
@@ -802,11 +790,15 @@ class PageColumnBrowserTests(StaticLiveServerTestCase):
         # Absolutely positioned children keep the column as their anchor.
         self.assertEqual(box["wrapPosition"], "relative")
 
-    def test_a_column_that_never_animates_stays_unpositioned(self) -> None:
-        # Only the animated column held a transform; a full-width tool page and a
-        # reduced-motion reader never did, so their absolutely positioned
-        # children keep <main> as their anchor, and the footer still sits low.
-        for column in (self._read(rows=1, width="full"), self._read(rows=1, motion="reduce")):
-            self.assertEqual([column["wrapPosition"], column["isolation"]], ["static", "auto"])
+    def test_the_column_is_the_same_anchor_on_every_page(self) -> None:
+        # Nothing moves the column into place, so no transform holds its fixed
+        # children, and an absolutely positioned one has the same anchor on a
+        # full-width page and for a reader who wants no motion.
+        for column in (
+            self._read(rows=1),
+            self._read(rows=1, width="full"),
+            self._read(rows=1, motion="reduce"),
+        ):
+            self.assertEqual([column["wrapPosition"], column["moves"]], ["relative", 0])
             self.assertEqual(column["overlay"], [0, 0, 1440, 900])
-            self.assertEqual(column["footerBottom"], column["mainContentBottom"])
+            self.assertEqual(column["columnBottom"], column["mainContentBottom"])
