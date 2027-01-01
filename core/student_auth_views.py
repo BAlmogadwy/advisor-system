@@ -625,7 +625,7 @@ def student_plan_map_view(request: HttpRequest) -> HttpResponse:
         plan_map = map_of(report) if report else None
     except Exception:  # noqa: BLE001 — the page must degrade, never 500
         logger.exception("student plan map failed for %s", student_id)
-        report = plan_map = None
+        report, plan_map = {}, None
 
     return render(
         request,

@@ -109,6 +109,8 @@
 /* On the run itself: in Arabic, letter spacing and the size of the letters are set on every element. */
 .wk-grid .wk-b .wk-cd > bdi { letter-spacing: var(--wk-ls-code, 0); font-size-adjust: none; }
 :is(.wk-tm, .wk-b3) > bdi { letter-spacing: -.01em; }
+/* A time may end its first line after the dash, also on a page that keeps its codes in one piece. */
+.wk-grid .wk-b .wk-b3 > bdi { white-space: normal; }
 
 /* two tight lines: the code with its section, the time with its sign */
 .wk-b :is(.wk-cd, .wk-sc) { margin-block-start: clamp(0px, (100cqh - 25px) / 2, 3px); }
