@@ -159,6 +159,8 @@ def _keep_finished_timetables(request: HttpRequest, pk: Any) -> HttpResponse | N
     """Before a teacher's record changes: the timetables that are finished keep the teachers
     they have (``timetable_kept_teachers``). It saves, so the person's right is asked first,
     and it locks timetables, so it comes before the audit lock."""
+    if not is_one_teacher_active():
+        return None
     instructor = Instructor.objects.filter(pk=pk).first()
     refused = _refuse_change(request, instructor) if instructor is not None else None
     if refused is None:

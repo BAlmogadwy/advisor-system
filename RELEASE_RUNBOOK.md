@@ -446,15 +446,22 @@ sudo docker compose exec -T advisor-web python manage.py access convert
 A timetable that is published, or of a term before the planning term that runs or is
 over, keeps the teachers it has (ADR-034). Timetables from before migration 0109 get
 that from one command, in the web container of the new release. Without `--apply` it
-only names them:
+only says what it would do:
 
 ```sh
 sudo docker compose exec -T advisor-web python manage.py keep_timetable_teachers
 ```
 
 - **Once after migration 0109**, and **again when an older release ran in between**:
-  older code publishes and names teachers without it. A further run says
+  older code publishes, copies and names teachers without it. A further run says
   `Nothing to do.`
+- **Look at the sections it lists.** The list of teachers may have changed since such a
+  timetable was finished, and it followed that list until now. What was stored for it
+  then stays. A section is listed when its teacher is not the one the pages show now, or
+  not the one its classes say: `CS101 S1: Dr A (the pages showed Dr B)`. Where the other
+  one is right, change that section after `--apply`, in the timetable itself.
+- **Its output names staff.** Send it to a file that only you can read, and delete it
+  afterwards.
 - Without the command the same happens by itself right before the next change on the
   Instructors page. Run it to see the list, and to have it behind you.
 - **After `import_release_seed`** there is nothing to do: that import leaves no

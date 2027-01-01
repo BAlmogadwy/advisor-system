@@ -248,6 +248,7 @@ from core.services.timetable_student_blockers import build_scenario_student_bloc
 from core.services.timetable_teacher_change import (
     TeacherChangeRefused,
     change_teacher,
+    take_back,
     teacher_choices,
 )
 from core.services.timetable_workspace import (
@@ -4806,9 +4807,9 @@ def tw_section_teacher_view(request: HttpRequest) -> JsonResponse:
 
     POST body ``{"term_section_id": 12, "teacher_id": 7 | null, "seen": 5 | null}``:
     null = still to be decided, ``seen`` the teacher the person saw when they chose.
-    ``"kept": true`` takes a change back to the teacher the timetable had kept. Saving
-    the teacher it already has is a no-op with no audit row. Returns
-    ``{term_section_id, teacher_id, before, was_kept, changed}``.
+    Returns ``{term_section_id, teacher_id, before, back, changed}``; ``back`` in place
+    of ``teacher_id`` takes that change back, with exactly what was there before it.
+    Saving the teacher it already has is a no-op with no audit row.
     """
     deny = _require_general_advisor(request)
     if deny:
@@ -4817,13 +4818,19 @@ def tw_section_teacher_view(request: HttpRequest) -> JsonResponse:
     if err:
         return err
     section_id = _id_field(payload, "term_section_id")
-    people = {name: _id_field(payload, name) for name in ("teacher_id", "seen")}
-    if section_id is None or any(
-        name not in payload or (one is None and payload[name] is not None)
-        for name, one in people.items()
+    back = payload.get("back", "")
+    asked = ("seen",) if back else ("teacher_id", "seen")
+    people = {name: _id_field(payload, name) for name in asked}
+    if (
+        section_id is None
+        or not isinstance(back, str)
+        or any(
+            name not in payload or (one is None and payload[name] is not None)
+            for name, one in people.items()
+        )
     ):
         return _err(
-            "term_section_id, teacher_id and seen are required.",
+            "term_section_id, seen and teacher_id (or back) are required.",
             code="INVALID_INPUT",
             status=400,
         )
@@ -4831,15 +4838,15 @@ def tw_section_teacher_view(request: HttpRequest) -> JsonResponse:
     if section is None:
         return _err("Section not found", code="NOT_FOUND", status=404)
     try:
-        change = change_teacher(
-            section,
-            people["teacher_id"],
-            seen=people["seen"],
-            kept=payload.get("kept") is True,
-        )
+        if back:
+            change = take_back(section, back, seen=people["seen"])
+        else:
+            change = change_teacher(section, people["teacher_id"], seen=people["seen"])
     except TeacherChangeRefused as refused:
         return _err(str(refused), code=refused.code, status=refused.status)
     if change.changed:
+        # Nobody of the list, but a name all the same: the record says which.
+        names = {"from_name": change.before.name, "to_name": change.after.name}
         log_audit_event(
             request,
             action="tw.section.teacher",
@@ -4849,16 +4856,17 @@ def tw_section_teacher_view(request: HttpRequest) -> JsonResponse:
                 "term_section_id": section.id,
                 "course_key": section.course_key,
                 "section": section.section,
-                "from": change.before,
-                "to": change.after,
+                "from": change.before.teacher,
+                "to": change.after.teacher,
+                **{what: name for what, name in names.items() if name},
             },
         )
     return _ok(
         {
             "term_section_id": section.id,
-            "teacher_id": change.after,
-            "before": change.before,
-            "was_kept": change.was_kept,
+            "teacher_id": change.after.teacher,
+            "before": change.before.teacher,
+            "back": change.back,
             "changed": change.changed,
         }
     )

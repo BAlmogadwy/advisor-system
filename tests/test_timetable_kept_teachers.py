@@ -467,6 +467,26 @@ def test_a_stored_teacher_who_is_not_shown_any_more_is_not_kept(people):
     assert "AI202 S1" not in sources(sc)
 
 
+@pytest.mark.parametrize("how", ["the command", "the next change", "after it was read"])
+def test_one_that_was_finished_earlier_keeps_what_was_stored_for_it(people, how):
+    """The list changed after that, and the program of then kept nobody's teachers: the page
+    shows somebody else by now, and what was stored is all that says who it was."""
+    sc = staffed(*THIS)
+    CourseInstructor.objects.filter(course_code="AI202").update(instructor=people["C"])
+    Instructor.objects.filter(pk=people["A"].pk).update(is_active=False)
+    assert shown(sc)["AI202 S1"] == "Dr C / Dr A"
+    if how == "the command":
+        call_command("keep_timetable_teachers", "--apply", stdout=StringIO())
+    elif how == "the next change":
+        set_course_instructors("AI", "AI202", "M", [people["B"].pk])
+    else:
+        with sta.request_scope():
+            assert shown(sc)["AI202 S1"] == "Dr C / Dr A"
+            keep_due()
+    assert shown(sc) == AS_MADE
+    assert set(sources(sc).values()) == {"kept"}
+
+
 def test_a_section_without_a_teacher_stays_without_one(people):
     """Nobody is chosen in it any more, with more teachers to choose from either."""
     sc = staffed(*THIS)
@@ -526,19 +546,42 @@ def test_a_section_whose_week_is_not_whole_keeps_the_teacher_it_holds(settings):
 
 
 def test_a_section_of_another_timetable_keeps_its_owners_teacher(people):
-    """Both show one section, and its teacher is the one it has in its own timetable."""
+    """Both show one section, and its teacher is the one it has in its own timetable, by a
+    row there or by its classes alone."""
     sc, owner = staffed(*THIS), staffed(*NEXT)
     shared, when = section(owner, "AI202::TWO", "S9"), [("WED", "09:00", "10:15")]
     place(owner.boards.get(), shared, when, room="R9")
     sta.prepare_section_teachers(owner.pk, phase="layout")
+    by_name = section(owner, "AI202::TWO", "S8")
+    for one in (owner, sc):
+        place(one.boards.get(), by_name, when, room="R8", instructor_name="Dr C")
     place(sc.boards.get(), shared, when, room="R9")
     settle()
     assert kept(sc)
-    assert "AI202 S9" not in sources(sc)
+    assert not {"AI202 S8", "AI202 S9"} & set(sources(sc))
+    assert sta.section_teacher_display(sc.pk)[by_name.pk]["name"] == "Dr C"
     assert sta.section_teacher_display(sc.pk)[shared.pk]["name"] == "Dr A"
     SectionInstructor.objects.filter(scenario=owner, section="S9").update(instructor=people["C"])
     assert sta.section_teacher_display(sc.pk)[shared.pk]["name"] == "Dr C"
     assert shown(sc) == AS_MADE
+
+
+@pytest.mark.parametrize("by", ["a row", "its classes"])
+def test_its_own_section_keeps_its_teacher_once_another_timetable_lets_it_go(people, by):
+    """While two timetables show it, its teacher is read from its classes where no row says
+    more. After that only a row counts."""
+    sc, other = staffed(*THIS), staffed(*NEXT)
+    mine, when = section(sc, "AI202::TWO", "S9"), [("WED", "09:00", "10:15")]
+    place(sc.boards.get(), mine, when, room="R9", instructor_name="Dr A")
+    if by == "a row":
+        sta.prepare_section_teachers(sc.pk, phase="layout")
+    place(other.boards.get(), mine, when, room="R9")
+    assert ("AI202 S9" in sources(sc)) is (by == "a row")
+    settle()
+    assert "AI202 S9" in sources(sc)
+    CourseInstructor.objects.all().delete()
+    SectionPlacement.objects.filter(board__scenario=other, term_section=mine).delete()
+    assert shown(sc)["AI202 S9"] == "Dr A / Dr A"
 
 
 def test_what_an_undo_brings_back_is_kept_too(people):
@@ -582,11 +625,11 @@ def test_a_kept_pick_is_nobodys_own_choice(people):
     }
 
 
-def test_another_request_may_have_kept_them_while_this_one_waited(people, monkeypatch):
-    sc = staffed(*THIS)
+def test_another_request_may_have_done_it_while_this_one_waited(people, monkeypatch):
+    sc, planned = staffed(*THIS), staffed(*NEXT)
     settle()
     sc.refresh_from_db()
-    monkeypatch.setattr(timetable_kept_teachers, "due_ids", lambda **_: [sc.pk])
+    monkeypatch.setattr(timetable_kept_teachers, "due_ids", lambda **_: [sc.pk, planned.pk])
     done = settle()
     assert (done.kept, done.following) == ([], [])
     since = sc.teachers_kept_at
@@ -627,8 +670,8 @@ def test_without_one_teacher_per_section_nothing_is_kept(settings, people):
 @pytest.mark.parametrize(
     ("language", "said"),
     [
-        ("en", "New timetables take these instructors. Published timetables"),
-        ("ar", "تأخذ الجداول الجديدة هؤلاء المدرسين. أما الجداول المنشورة"),
+        ("en", "those of the running term and before while a later term is planned"),
+        ("ar", "جداول الفصل الجاري وما قبله متى كان فصل التخطيط بعده"),
     ],
 )
 def test_the_instructors_page_says_which_timetables_an_assignment_reaches(settings, language, said):
@@ -695,21 +738,52 @@ def test_the_record_of_a_moved_term_names_the_timetables(people):
     assert row["timetables_keep_teachers"] == [sc.pk]
 
 
+def command(*words: str) -> list[str]:
+    out = StringIO()
+    call_command("keep_timetable_teachers", *words, stdout=out)
+    return out.getvalue().splitlines()
+
+
 def test_the_command_says_which_and_does_it_when_told(people):
-    due, planned = staffed(*THIS), staffed(*NEXT)
-
-    def run(*words: str) -> str:
-        out = StringIO()
-        call_command("keep_timetable_teachers", *words, stdout=out)
-        return out.getvalue()
-
-    said = run()
-    assert f"{due.pk}  1448/1  M  draft: keeps them" in said
-    assert str(planned.pk) not in said.split() and "Nothing was changed" in said
+    due, _planned = staffed(*THIS), staffed(*NEXT)
+    rows = list(SectionInstructor.objects.order_by("pk").values())
+    which = f"{due.pk}  1448/1  M  draft: keeps them"
+    assert command() == [which, "Nothing was changed. --apply does it."]
     assert not kept(due)
-    assert "Done: 1 keep them, 0 follow again." in run("--apply")
+    assert list(SectionInstructor.objects.order_by("pk").values()) == rows
+    assert command("--apply") == [which, "Done: 1 keep them, 0 follow again."]
     assert kept(due)
-    assert run().strip() == "Nothing to do."
+    assert command() == ["Nothing to do."]
+
+
+def test_the_command_names_every_section_that_is_not_what_it_seems(people):
+    sc = staffed(*THIS)
+    CourseInstructor.objects.filter(course_code="AI202").update(instructor=people["C"])
+    # From before the program stored any: only its classes name somebody.
+    SectionInstructor.objects.filter(scenario=sc, section="S2").delete()
+    said = TermSectionMeeting.objects.filter(term_section__scenario=sc)
+    said.filter(term_section__section="S2").update(instructor="Dr Before")
+    expected = [
+        "     AI201 S2: Dr A (its classes said Dr Before)",
+        "     AI202 S1: Dr A (the pages showed Dr C)",
+    ]
+    assert command()[1:-1] == expected
+    assert command("--apply")[1:-1] == expected
+    assert shown(sc) == AS_MADE
+
+
+def test_a_copy_that_an_older_program_made_follows_the_list_again(people):
+    """It took the kept teachers along, and not the mark that it does not know."""
+    copy = staffed(*NEXT)
+    SectionInstructor.objects.filter(scenario=copy).update(source="kept")
+    CourseInstructor.objects.filter(course_code="AI202").update(instructor=people["C"])
+    assert shown(copy)["AI202 S1"] == "Dr A / Dr A"
+    said = command("--apply")
+    assert said[0] == f"{copy.pk}  1448/2  M  draft: follows the Instructors page again"
+    assert said[-1] == "Done: 0 keep them, 1 follow again."
+    assert shown(copy)["AI202 S1"] == "Dr C / Dr A"
+    assert set(sources(copy).values()) == {"engine"}
+    assert command() == ["Nothing to do."]
 
 
 # ── A run that was working meanwhile ─────────────────────────────

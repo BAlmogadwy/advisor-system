@@ -559,7 +559,7 @@ const TEACHER = window.TimetableTeacherChange?.start({
   refusalText: code => REFUSAL[{ PLACEMENT_EXTERNALLY_OWNED: 'sharedTeacher', SCENARIO_BUSY: 'busy' }[code] || code] || '',
   async saved({ p, data, words }) {
     if (TW.scenario?.status !== 'published') {
-      TW.undoStack.push({ type: 'teacher', term_section_id: p.term_section_id, before: data.before, after: data.teacher_id, was_kept: data.was_kept });
+      TW.undoStack.push({ type: 'teacher', term_section_id: p.term_section_id, before: data.before, after: data.teacher_id, back: data.back });
       TW.redoStack = [];
     }
     await selectBoard(TW.boardId);
@@ -5932,10 +5932,11 @@ async function applyHistoryAction(action, undo, token, refused = () => {}) {
     return twFetch('/ops/tw/section-capacity/', post({ term_section_id: action.term_section_id,
       max_students: undo ? action.old_value : action.new_value }));
   }
-  // A section's teacher, back and forth (`was_kept`: nobody had chosen the one before).
+  // A section's teacher: back to exactly what the server had before the change (`back`),
+  // and the chosen one again.
   if (action.type === 'teacher') {
-    const [from, to] = undo ? [action.after, action.before] : [action.before, action.after];
-    return twFetch('/ops/tw/section-teacher/', post({ term_section_id: action.term_section_id, teacher_id: to, seen: from, kept: undo && action.was_kept }));
+    return twFetch('/ops/tw/section-teacher/', post({ term_section_id: action.term_section_id,
+      ...(undo ? { back: action.back, seen: action.after } : { teacher_id: action.after, seen: action.before }) }));
   }
   if (action.type === 'lane') {
     const answer = await twFetch('/ops/tw/section-lane/', { ...post({ board_id: action.board_id,

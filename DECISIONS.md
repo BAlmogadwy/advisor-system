@@ -764,10 +764,14 @@
   shows them at that moment (`SectionInstructor`, source `kept`; migration `0109` adds two columns to the
   timetable). It happens when a timetable is published, when a term is moved, and right before every
   change of what the teachers are picked from; `tests/test_timetable_kept_teachers.py` fails when a new
-  writer forgets it. A term moved by mistake and set back lets the drafts follow the list again. A run on
+  writer forgets it. A timetable that was finished before the program could do this keeps what was stored
+  for it then, not what the list makes of it now; `manage.py keep_timetable_teachers` names each section
+  where the two differ. A term moved by mistake and set back lets the drafts follow the list again. A run on
   a kept draft moves the classes and leaves the teachers, and a run that was under way while its
   timetable began to keep them is thrown away with a sentence that says so. A teacher who leaves stays
   in these timetables until somebody changes the section. A section in two timetables has its teacher
   from its owner and cannot be changed in either. "Change teacher" warns of another class at that time
-  and of a time the teacher does not teach, and refuses neither. An older program reads the stored
-  teachers as named by a person, so going back by code alone is safe.
+  and of a time the teacher does not teach, and refuses neither. Undo gives back exactly what was there,
+  also a name that is nobody's on the list; the server signs what it gives back, so nobody can write a
+  name of their own. An older program reads the stored teachers as named by a person, so going back by
+  code alone is safe.

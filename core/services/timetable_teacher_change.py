@@ -16,8 +16,10 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from typing import Any
+
+from django.core import signing
 
 from core.models import (
     Instructor,
@@ -35,14 +37,16 @@ from core.services.section_teacher_assignment import (
     CHARGED,
     ROLE_PRIMARY,
     SOURCE_DEPARTMENT,
-    SOURCE_KEPT,
     Slot,
     assignment_programmes,
     invalidate_scope,
     load_assignment,
 )
 from core.services.timetable_flags import is_one_teacher_active
-from core.services.timetable_instructor_availability import rules_enabled
+from core.services.timetable_instructor_availability import (
+    online_exempt_sections,
+    rules_enabled,
+)
 from core.services.timetable_pr4_instructor import section_instructor_resolver
 
 #: Day (0 is Sunday), start and end in minutes.
@@ -57,17 +61,32 @@ class TeacherChangeRefused(ValueError):
 
 
 @dataclass(frozen=True)
-class TeacherChange:
-    """Who taught the section and who does now (an id, or None). ``was_kept``: nobody had
-    chosen the one before, the timetable kept the engine's pick."""
+class Held:
+    """Who has a section: a teacher of the list (an id) with the source of that choice, or
+    nobody, with the name its classes may carry all the same: a typed one, or one of the
+    registrar's who is not on our list."""
 
-    before: int | None
-    after: int | None
-    was_kept: bool
+    teacher: int | None = None
+    source: str = ""
+    name: str = ""
+
+
+@dataclass(frozen=True)
+class TeacherChange:
+    """Who had the section and who has it now. ``back`` takes it back (:func:`take_back`)."""
+
+    before: Held
+    after: Held
+    back: str
 
     @property
     def changed(self) -> bool:
-        return self.before != self.after
+        one, other = self.before, self.after
+        return (one.teacher, one.name) != (other.teacher, other.name)
+
+
+#: ``back`` is signed, so what it gives back was there: nobody writes a name of their own.
+_BACK = "core.timetable_teacher_change"
 
 
 def _row_key(section: TermSection) -> tuple[str, str]:
@@ -105,13 +124,23 @@ def _rows(section: TermSection) -> Any:
     )
 
 
+def _held(section: TermSection) -> Held:
+    row = _rows(section).filter(role=ROLE_PRIMARY).values_list("instructor_id", "source").first()
+    if row is not None:
+        return Held(*row)
+    names = section.meetings.order_by("pk").values_list("instructor", flat=True)
+    return Held(name=next((name for name in names if name.strip()), ""))
+
+
 def teacher_choices(section: TermSection) -> dict[str, Any]:
     """Everyone who may be chosen for ``section``, and who teaches it now.
 
     Each teacher with what a person wants to know before choosing: whether they are named
     for the course on the Instructors screen, the sections of this timetable they have at
-    that time (``busy``), and whether their hours forbid it (``away``). Those named for the
-    course come first. Somebody who has the section already in another role is left out.
+    that time (``busy``), and whether their hours forbid it (``away``; an online section is
+    bound by nobody's). Those named for the course come first. Somebody who has the section
+    already in another role is left out. ``name``: who teaches it by its classes, when that
+    is nobody of the list.
     """
     scenario = _timetable_of(section)
     assignment = load_assignment(scenario.pk, incomplete="collect")
@@ -133,14 +162,19 @@ def teacher_choices(section: TermSection) -> dict[str, Any]:
     resolve = section_instructor_resolver(programmes, scenario.gender or "")
     named = resolve(own.course_key, own.display_code) if own is not None else set()
 
+    held = _held(section)
+    now = held.teacher
     roles = dict(_rows(section).values_list("instructor_id", "role"))
-    now = next((one for one, role in roles.items() if role == ROLE_PRIMARY), None)
     people = [
         one
         for one in Instructor.objects.order_by("full_name", "pk")
         if one.pk == now or (one.is_active and one.pk not in roles)
     ]
-    ids = [one.pk for one in people] if rules_enabled() else []
+    bound = rules_enabled() and (
+        (section.course_key or section.course_code, section.section)
+        not in online_exempt_sections(scenario.pk)
+    )
+    ids = [one.pk for one in people] if bound else []
     hours = load_instructor_availability(ids) if ids else EMPTY_AVAILABILITY
     teachers = [
         {
@@ -156,6 +190,7 @@ def teacher_choices(section: TermSection) -> dict[str, Any]:
     return {
         "term_section_id": section.pk,
         "teacher_id": now,
+        "name": held.name,
         "teachers": sorted(teachers, key=lambda one: not one["named"]),
     }
 
@@ -173,32 +208,53 @@ def _at_one_time(one: Iterable[Meeting], other: Iterable[Meeting]) -> bool:
 
 
 def change_teacher(
-    section: TermSection, teacher_id: int | None, *, seen: int | None, kept: bool = False
+    section: TermSection, teacher_id: int | None, *, seen: int | None
 ) -> TeacherChange:
     """``teacher_id`` teaches ``section`` from now on; None: still to be decided.
 
     ``seen`` is the teacher the person saw when they chose; another one by now refuses it,
-    so nobody overwrites what they have not read. ``kept`` takes a change back: the one
-    before was the engine's pick, and it may be somebody who is not active any more.
+    so nobody overwrites what they have not read.
 
     The caller holds the timetable's row locked, inside a transaction.
     """
+    source = "" if teacher_id is None else SOURCE_DEPARTMENT
+    return _put(section, Held(teacher_id, source), seen=seen)
+
+
+def take_back(section: TermSection, back: str, *, seen: int | None) -> TeacherChange:
+    """``section`` has again exactly what it had before a change (``TeacherChange.back``): the
+    teacher with the source of that choice, also one who is not active any more, or the name
+    that is nobody's on the list. ``seen`` and the lock as for :func:`change_teacher`."""
+    try:
+        was = signing.loads(back, salt=_BACK)
+    except signing.BadSignature:
+        was = {}
+    if was.pop("section", None) != section.pk:
+        raise TeacherChangeRefused(
+            "This is no change of this section's teacher.", code="INVALID_INPUT", status=400
+        )
+    return _put(section, Held(**was), seen=seen, left=True)
+
+
+def _put(
+    section: TermSection, then: Held, *, seen: int | None, left: bool = False
+) -> TeacherChange:
+    """``left``: also a teacher who is not active any more."""
     scenario = _timetable_of(section)
     rows = _rows(section)
-    primary = rows.filter(role=ROLE_PRIMARY)
-    row = primary.values_list("instructor_id", "source").first()
-    now, source = row or (None, "")
-    if now != seen:
+    now = _held(section)
+    if now.teacher != seen:
         raise TeacherChangeRefused(
             "Somebody else has changed this section's teacher.", code="TEACHER_CHANGED"
         )
-    change = TeacherChange(now, teacher_id, was_kept=source == SOURCE_KEPT)
+    back = signing.dumps({"section": section.pk, **asdict(now)}, salt=_BACK)
+    change = TeacherChange(now, then, back)
     if not change.changed:
         return change
-    name = ""
-    if teacher_id is not None:
-        person = Instructor.objects.filter(pk=teacher_id).first()
-        if person is None or not (person.is_active or kept):
+    name = then.name
+    if then.teacher is not None:
+        person = Instructor.objects.filter(pk=then.teacher).first()
+        if person is None or not (person.is_active or left):
             raise TeacherChangeRefused(
                 "This teacher is not on the list any more.", code="TEACHER_NOT_FOUND", status=404
             )
@@ -207,16 +263,16 @@ def change_teacher(
                 "This teacher has the section already, in another role.", code="TEACHER_HAS_ROLE"
             )
         name = person.full_name
-    primary.delete()
-    if teacher_id is not None:
+    rows.filter(role=ROLE_PRIMARY).delete()
+    if then.teacher is not None:
         course_key, label = _row_key(section)
         SectionInstructor.objects.create(
             scenario=scenario,
             course_key=course_key,
             section=label,
-            instructor_id=teacher_id,
+            instructor_id=then.teacher,
             role=ROLE_PRIMARY,
-            source=SOURCE_KEPT if kept else SOURCE_DEPARTMENT,
+            source=then.source,
         )
     TermSectionMeeting.objects.filter(term_section=section).update(instructor=name)
     invalidate_scope(scenario.pk)

@@ -163,8 +163,9 @@ planner charges clashes and the daily cap to that teacher only.
   these rows only. A section without a row there is "to be decided" (reason `kept`) when its course had
   teachers. Every writer of what the map is made from calls `keep_due()` first. "Change teacher"
   (`core/services/timetable_teacher_change.py`) gives one section another teacher: a row with source
-  `department`. `manage.py keep_timetable_teachers` says which timetables are due, and settles them
-  with `--apply`.
+  `department`; Undo puts back the row, or the typed name, of before. A timetable that was finished
+  earlier keeps its stored rows, whoever the list names by now: `manage.py keep_timetable_teachers` says
+  which ones are due and what differs, and settles them with `--apply`.
 - **Display.** The drawer shows the section's teacher (or "to be decided" with the reason); the
   exports name it in the grid and the Instructors sheet; the run results and the quality panel
   show how many sections have a teacher.

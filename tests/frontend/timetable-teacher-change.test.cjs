@@ -42,8 +42,8 @@ function page(t, { arabic = false } = {}) {
 const el = (h, name) => h.d.getElementById(`teacherChange${name}`);
 const text = (h, name) => plain(el(h, name).textContent);
 const open = (h, p = SECTION) => h.api.open(p, () => h.d.getElementById('origin'));
-const answer = (now = 5, teachers = PEOPLE()) => ({ data: { term_section_id: 110, teacher_id: now, teachers } });
-const opened = async (t, { now = 5, teachers, arabic, p } = {}) => { const h = page(t, { arabic }); open(h, p); await h.reads.at(-1).reply(answer(now, teachers)); return h; };
+const answer = (now = 5, teachers = PEOPLE(), name = '') => ({ data: { term_section_id: 110, teacher_id: now, name, teachers } });
+const opened = async (t, { now = 5, teachers, name, arabic, p } = {}) => { const h = page(t, { arabic }); open(h, p); await h.reads.at(-1).reply(answer(now, teachers, name)); return h; };
 const inSight = node => !node.closest('[hidden]');
 const rows = h => [...h.d.querySelectorAll('#teacherChangeList .ux-choice')].filter(inSight);
 const names = h => rows(h).map(row => plain(row.querySelector('.ux-choice-title').textContent));
@@ -80,6 +80,20 @@ test('a section nobody teaches says so and offers only teachers; without any of 
   assert.equal(text(h, 'Now'), 'No teacher now');
   assert.deepEqual(lists(h).map(([heading, first]) => [heading, first]), [['Teachers (4)', 'آمنة حسن']]);
   assert.deepEqual([chosen(h), el(h, 'Save').disabled], [null, true]);
+});
+
+test('a teacher who is not on the list is said, and can be replaced or taken away', async t => {
+  const p = { ...SECTION, teacher: { id: null, name: null, status: 'no_links' }, meetings: [{ instructor: 'Dr. Visitor' }] };
+  const h = await opened(t, { now: null, name: 'Dr. Visitor', p });
+  assert.equal(text(h, 'Now'), 'Teacher now: Dr. Visitor');
+  assert.deepEqual([chosen(h), el(h, 'Save').disabled, names(h)[0]], [null, true, 'Teacher to be decided']);
+  for (const id of ['', 6]) {
+    choose(h, id);
+    assert.equal(el(h, 'Save').disabled, false, `row ${id}`);
+  }
+  choose(h, '');
+  await save(h);
+  assert.deepEqual(h.writes[0].body, { term_section_id: 110, teacher_id: null, seen: null });
 });
 
 test('somebody with another class at that time, or who does not teach then, is pointed out and can still be chosen', async t => {
@@ -142,7 +156,7 @@ test('a save sends whom the person saw and whom they chose, closes the window an
   await save(h);
   assert.deepEqual(h.writes.map(({ url, body }) => [url, body]), [['/ops/tw/section-teacher/', { term_section_id: 110, teacher_id: 6, seen: 5 }]], 'once');
   assert.deepEqual([el(h, 'Save').disabled, text(h, 'Note')], [true, 'Saving…']);
-  const data = { term_section_id: 110, teacher_id: 6, before: 5, was_kept: true, changed: true };
+  const data = { term_section_id: 110, teacher_id: 6, before: 5, back: 'signed', changed: true };
   await h.writes[0].reply({ data });
   assert.equal(isOpen(h), false);
   assert.deepEqual(h.saved.map(({ p, data: got, words }) => [p, got, plain(words)]), [[10, data, 'Teacher now: بدر ناصر.']]);
@@ -268,9 +282,11 @@ async function workspace(t, { scenario = {}, own = {}, arabic = false } = {}) {
     if (p.term_section_id === section) Object.assign(p, { teacher: { id: 5, name: 'Dr. One', status: 'pinned', source: 'kept' }, max_students_lock: null }, own);
   });
   h.on(/\/placements\/\d+\/teachers\/$/, () => ({ ok: true, term_section_id: section, teacher_id: own.teacher ? own.teacher.id : 5, teachers: [teacher(5, 'Dr. One'), teacher(8, 'Dr. Two')] }));
+  // `back` is the server's own: here it says whom it gives back.
   h.on(/\/section-teacher\/$/, (_h, _found, body) => {
-    Object.values(h.placements).flat().forEach(p => { if (p.term_section_id === section) p.teacher = body.teacher_id ? { id: body.teacher_id, name: body.teacher_id === 8 ? 'Dr. Two' : 'Dr. One', status: 'pinned' } : { id: null, name: '', status: 'tbd' }; });
-    return { ok: true, term_section_id: section, teacher_id: body.teacher_id, before: body.seen, was_kept: !body.kept, changed: true };
+    const id = body.back ? Number(body.back.split(' ')[1]) : body.teacher_id;
+    Object.values(h.placements).flat().forEach(p => { if (p.term_section_id === section) p.teacher = id ? { id, name: id === 8 ? 'Dr. Two' : 'Dr. One', status: 'pinned' } : { id: null, name: '', status: 'tbd' }; });
+    return { ok: true, term_section_id: section, teacher_id: id, before: body.seen, back: `to ${body.seen}`, changed: true };
   });
   h.w.TW.scenario = { ...h.w.TW.scenario, ...scenario };
   await h.w.selectBoard(h.w.TW.boardId);
@@ -323,7 +339,7 @@ test('in a published timetable the teacher is the one thing that still changes, 
   assert.deepEqual([h.w.TW.undoStack.length, h.$('#twUndo').disabled], [0, true]);
 });
 
-test('in a draft Undo gives the section back the teacher it had kept, and Redo the new one', async t => {
+test('in a draft Undo gives the section back exactly what it had, and Redo the new teacher', async t => {
   const h = await workspace(t, { scenario: KEPT });
   await pickTeacher(h, 8);
   await h.click('#twUndo');
@@ -331,7 +347,7 @@ test('in a draft Undo gives the section back the teacher it had kept, and Redo t
   await h.click('#twRedo');
   assert.match(teacherField(h).textContent, /Dr\. Two/);
   assert.deepEqual(teacherWrites(h), [{ term_section_id: h.section, teacher_id: 8, seen: 5 },
-    { term_section_id: h.section, teacher_id: 5, seen: 8, kept: true }, { term_section_id: h.section, teacher_id: 8, seen: 5, kept: false }]);
+    { term_section_id: h.section, back: 'to 5', seen: 8 }, { term_section_id: h.section, teacher_id: 8, seen: 5 }]);
 });
 
 test('a section in another timetable too, a view-only timetable and a run hold the button, each with its reason', async t => {

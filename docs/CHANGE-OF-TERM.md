@@ -143,7 +143,8 @@ It ends with `on file: 1448/1`. Without that line nothing was changed.
 
 Setting only the planning term back to 1448/1 is enough where the sections of 1448/2 may stay: nothing
 offers them then. The drafts of 1448/1 follow the Instructors page again, so look at their teachers
-when others were named meanwhile.
+when others were named meanwhile. A teacher chosen in the timetable itself stays. A section set to "to be
+decided" there gets a teacher from the list again.
 
 **An older program** may run only after that. While two terms are on file it would mix them, and migration
 `0101` refuses to be taken back. The older program works with the sections that are there and with every draft

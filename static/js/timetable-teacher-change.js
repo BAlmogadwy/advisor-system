@@ -56,8 +56,9 @@
     if (!dialog || !layer) return null;
     const filter = $('Filter');
     /* The section the dialog is about while it is open. `was` and `choice` are the
-       values of its rows: a teacher's id as text, '' for nobody yet; `choice` is null
-       while no row is chosen. `failed`: why the list could not be read. */
+       values of its rows: a teacher's id as text, '' for nobody yet, and null for no row:
+       none is chosen, or somebody teaches it who is not on the list (`answer.name`).
+       `failed`: why the list could not be read. */
     let session = null;
 
     const wordsOf = code => REFUSED[code] || page.refusalText(code);
@@ -90,13 +91,13 @@
       if (failed) return safeHtml`<p class="ux-choice-status" role="status">${failed} <button type="button" class="btn btn-sm btn-neutral" data-teacher-change-retry>${WORDS.retry}</button></p>`;
       if (!answer) return safeHtml`<p class="ux-choice-status" role="status">${WORDS.loading}</p>`;
       const [own, others] = [true, false].map(named => answer.teachers.filter(one => one.named === named).map(teacherHtml));
-      return safeHtml`${was && groupHtml(null, [rowHtml('', toBeDecided(), toBeDecided())])}${groupHtml(WORDS.own, own)}${groupHtml(own.length ? WORDS.others : WORDS.all, others)}
+      return safeHtml`${was !== '' && groupHtml(null, [rowHtml('', toBeDecided(), toBeDecided())])}${groupHtml(WORDS.own, own)}${groupHtml(own.length ? WORDS.others : WORDS.all, others)}
         <p class="ux-choice-status" id="teacherChangeNoMatch" role="status" hidden>${WORDS.noMatch}</p>`;
     }
     function draw() {
       $('List').innerHTML = String(listHtml());
       // Until the list is here, whom the board shows.
-      const now = session.answer ? nameOf(session.was) : window.TimetableSectionTeacher.teacherOf(session.p).name;
+      const now = session.answer ? nameOf(session.was) || session.answer.name : window.TimetableSectionTeacher.teacherOf(session.p).name;
       $('Now').innerHTML = String(now ? safeHtml`${WORDS.now} <bdi>${now}</bdi>` : safeHtml`${WORDS.nobody}`);
       dialog.querySelectorAll('input[name="teacherChoice"]').forEach(radio => { radio.checked = radio.value === session.choice; });
       narrow();
@@ -136,7 +137,7 @@
         // By name as people read it: the hamza of an alef does not part two names.
         result.data.teachers.sort((a, b) => BY_NAME.compare(a.name, b.name));
         mine.answer = result.data;
-        mine.was = mine.choice = result.data.teacher_id === null ? '' : String(result.data.teacher_id);
+        mine.was = mine.choice = result.data.teacher_id !== null ? String(result.data.teacher_id) : result.data.name ? null : '';
       } else mine.failed = wordsOf(result.code) || WORDS.failed;
       draw();
     }

@@ -13,6 +13,7 @@ from core.models import (
     Instructor,
     InstructorTimeRule,
     PlannerJob,
+    ProgrammeRequirement,
     SectionInstructor,
     SectionPlacement,
     TermSection,
@@ -90,17 +91,22 @@ def choices(section: TermSection, client=None):
     return answer.status_code, answer.json()
 
 
-def change(section: TermSection, teacher: Instructor | None, seen: Instructor | None, **more):
-    body = {
-        "term_section_id": section.pk,
-        "teacher_id": teacher and teacher.pk,
-        "seen": seen and seen.pk,
-        **more,
-    }
+def send(**body):
     answer = _admin_client().post(
         "/ops/tw/section-teacher/", json.dumps(body), content_type="application/json"
     )
     return answer.status_code, answer.json()
+
+
+def change(section: TermSection, teacher: Instructor | None, seen: Instructor | None):
+    return send(
+        term_section_id=section.pk, teacher_id=teacher and teacher.pk, seen=seen and seen.pk
+    )
+
+
+def take_back(section: TermSection, answer, seen: Instructor | None):
+    """``answer``: what the change that is taken back said."""
+    return send(term_section_id=section.pk, seen=seen and seen.pk, back=answer[1]["back"])
 
 
 def code_of(answer) -> tuple[int, str]:
@@ -133,6 +139,15 @@ def test_everyone_is_there_with_what_speaks_against_them(kept, people):
     ]
 
 
+def test_an_online_section_is_bound_by_nobodys_hours(kept, people):
+    """As the engine has it: whoever does not teach at that time may still teach it online."""
+    InstructorTimeRule.objects.create(
+        instructor=people["C"], kind="unavailable", day_mask=1, start_minute=540, end_minute=600
+    )
+    ProgrammeRequirement.objects.filter(course_code="AI201").update(is_online=True)
+    assert not any(one["away"] for one in choices(of(kept, "S1"))[1]["teachers"])
+
+
 def test_a_teacher_with_the_section_in_another_role_is_not_offered(kept, people):
     SectionInstructor.objects.create(
         scenario=kept,
@@ -162,6 +177,7 @@ def test_another_teacher_takes_the_section(kept, people):
     first, second = of(kept, "S1"), of(kept, "S2")
     where = list(SectionPlacement.objects.order_by("pk").values())
     status, answer = change(first, people["D"], people["B"])
+    assert answer.pop("back")
     assert (status, answer) == (
         200,
         {
@@ -169,7 +185,6 @@ def test_another_teacher_takes_the_section(kept, people):
             "term_section_id": first.pk,
             "teacher_id": people["D"].pk,
             "before": people["B"].pk,
-            "was_kept": True,
             "changed": True,
         },
     )
@@ -194,8 +209,10 @@ def test_a_section_can_wait_for_its_teacher(kept, people):
     assert teacher_of(first) == (None, "")
     row = sta.section_teacher_display(kept.pk)[first.pk]
     assert (row["status"], row["reason"]) == ("tbd", "kept")
-    assert change(first, people["D"], None)[1]["was_kept"] is False
+    answer = change(first, people["D"], None)
     assert teacher_of(first) == ("Dr D", "Dr D")
+    assert take_back(first, answer, people["D"])[0] == 200
+    assert teacher_of(first) == (None, "")
 
 
 def test_the_teacher_it_has_already_changes_nothing(kept, people):
@@ -213,16 +230,67 @@ def test_nobody_overwrites_a_change_they_have_not_seen(kept, people):
     assert teacher_of(first) == ("Dr D", "Dr D")
 
 
-def test_taking_a_change_back_gives_the_kept_teacher_again(kept, people):
-    """Also one who left since; and when the term is moved back, the list decides again."""
+@pytest.mark.parametrize("source", ["kept", "registrar", "department"])
+def test_taking_a_change_back_gives_exactly_what_was_there(kept, people, source):
+    """Whoever chose that teacher, and also when the teacher has left since."""
     first = of(kept, "S1")
-    change(first, people["D"], people["B"])
+    row = SectionInstructor.objects.filter(course_key="AI201::ONE", section="S1")
+    row.update(source=source)
+    answer = change(first, people["D"], people["B"])
     Instructor.objects.filter(pk=people["B"].pk).update(is_active=False)
     assert code_of(change(first, people["B"], people["D"])) == (404, "TEACHER_NOT_FOUND")
-    assert change(first, people["B"], people["D"], kept=True)[0] == 200
+    status, undone = take_back(first, answer, people["D"])
+    assert (status, undone["teacher_id"], undone["before"]) == (
+        200,
+        people["B"].pk,
+        people["D"].pk,
+    )
     assert teacher_of(first) == ("Dr B", "Dr B")
-    row = SectionInstructor.objects.get(course_key="AI201::ONE", section="S1")
-    assert row.source == "kept"
+    assert row.get().source == source
+    assert [(one["from"], one["to"]) for one in records()] == [
+        (people["B"].pk, people["D"].pk),
+        (people["D"].pk, people["B"].pk),
+    ]
+
+
+@pytest.fixture
+def visited(kept) -> TermSection:
+    """Nobody is named for its course, and its classes name somebody who is not on the list."""
+    row = new_section(kept, "AI299::FREE", "S1")
+    place(kept.boards.get(), row, [("TUE", "09:00", "10:15")], instructor_name="Dr Visitor")
+    return row
+
+
+@pytest.mark.parametrize("to", ["D", None])
+def test_a_teacher_who_is_not_on_the_list_is_said_and_comes_back(kept, people, visited, to):
+    answer = choices(visited)[1]
+    assert (answer["teacher_id"], answer["name"]) == (None, "Dr Visitor")
+    assert choices(of(kept, "S1"))[1]["name"] == ""
+    teacher = people[to] if to else None
+    answer = change(visited, teacher, None)
+    assert answer[1]["changed"] is True
+    assert teacher_of(visited) == (("Dr D", "Dr D") if to else (None, ""))
+    assert take_back(visited, answer, teacher)[0] == 200
+    assert teacher_of(visited) == (None, "Dr Visitor")
+    assert choices(visited)[1]["name"] == "Dr Visitor"
+    # The record alone would say that nobody had it.
+    assert [(one.get("from_name"), one.get("to_name")) for one in records()] == [
+        ("Dr Visitor", None),
+        (None, "Dr Visitor"),
+    ]
+
+
+def test_only_a_change_of_this_section_can_be_taken_back(kept, people):
+    first, second = of(kept, "S1"), of(kept, "S2")
+    answer = change(first, people["D"], people["B"])
+    assert code_of(take_back(second, answer, people["B"])) == (400, "INVALID_INPUT")
+    said = (answer[0], {**answer[1], "back": answer[1]["back"] + "x"})
+    assert code_of(take_back(first, said, people["D"])) == (400, "INVALID_INPUT")
+    later = change(first, people["C"], people["D"])
+    assert code_of(take_back(first, answer, people["D"])) == (409, "TEACHER_CHANGED")
+    people["D"].delete()
+    assert code_of(take_back(first, later, people["C"])) == (404, "TEACHER_NOT_FOUND")
+    assert (teacher_of(first), teacher_of(second)) == (("Dr C", "Dr C"), ("Dr B", "Dr B"))
 
 
 def test_the_choice_of_a_person_outlives_the_next_run_and_a_term_moved_back(kept, people):
@@ -297,6 +365,8 @@ def test_a_section_of_the_registrars_is_refused(kept, people):
         {"term_section_id": "x", "teacher_id": 1, "seen": None},
         {"term_section_id": 1, "teacher_id": "x", "seen": None},
         {"term_section_id": 1, "teacher_id": True, "seen": None},
+        {"term_section_id": 1, "back": "x"},
+        {"term_section_id": 1, "back": 5, "seen": None},
         {"term_section_id": 2**63, "teacher_id": 1, "seen": None},
     ],
 )
