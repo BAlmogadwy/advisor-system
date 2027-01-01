@@ -38,9 +38,10 @@ EXEMPT = {
     ("core/templates/core/partials/exam_department_export.html", "downloadExamDepartments"),
     # Starts a scrape job that produces a CSV; it is the panel's Run, not a download.
     ("core/templates/core/partials/dashboard/_panel_scrape.html", "oracleStudentsBtn"),
-    # One of the Timetable Workspace toolbar's split buttons, which share one
-    # neutral look (pinned in test_design_system_buttons).
+    # In the bar of the two workspace pages the commands share one neutral look
+    # (pinned in test_design_system_buttons), and a word is all they have.
     ("core/templates/core/timetable_workspace.html", "twExport"),
+    ("core/templates/core/timetable_workspace_split.html", "twsExport"),
     # Not exports at all: the two answers to a stale save in the teaching-times
     # dialog. Their Arabic says «نسخة» ("version": "load their version", "save
     # mine instead"), which contains «نسخ» ("copy"). Nothing leaves the screen.

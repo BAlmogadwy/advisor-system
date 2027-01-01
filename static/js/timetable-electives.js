@@ -1,11 +1,14 @@
 /* The elective courses of a term: the courses each elective of a plan offers, with a list
    for the men and one for the women (core/services/elective_lists.py). In three parts:
 
-     lists(page, year, term)   what is on file, and what this person is changing in it
-     board(box, changed)       draws the electives of one plan and side into `box`, where
-                               courses are added, taken away and copied from the other side
-     start(page)               the window "Elective courses" of the timetable workspace and
-                               its split view (core/partials/timetable_electives.html)
+     lists(page, year, term)        what is on file, and what this person is changing in it
+     board(box, changed, options)   draws the electives of one plan and side into `box`, where
+                                    courses are added, taken away and copied from the other side
+     start(page)                    the window "Elective courses" of the timetable workspace and
+                                    its split view (core/partials/timetable_electives.html)
+
+   The page "Term setup" draws the same boards, with how many students need each elective and how
+   many of them can take each course.
 
    AI2 is a later version of AI and offers what AI offers, and what its own list adds: the
    courses of AI stand on both and are changed on the list of AI.
@@ -27,6 +30,9 @@
     find: 'الرمز أو الاسم', noMatch: 'لا يوجد مقرر مطابق.', noneFits: 'لا يوجد في دليل المقررات الاختيارية مقرر آخر يناسبه.',
     misfit: 'لم يعد يناسب هذا المقرر الاختياري. يُزال عند الحفظ.', misfitThere: 'لا يناسب هذا المقرر الاختياري، وهو من قائمة',
     gone: 'لم تعد هذه في الخطة، وتُزال عند الحفظ:',
+    course: 'المقرر', name: 'الاسم', can: 'يمكنهم أخذه', canMeans: 'معنى «يمكنهم أخذه»', of: (n, all) => `${n} من ${all}`,
+    need: n => (n ? `الطلاب الذين يحتاجونه: ${n}` : 'لا يحتاجه أي طالب'), covered: 'لكل طالب مقرر', without: n => `طلاب بلا مقرر: ${n}`,
+    idle: n => `غير مطلوبة في هذا الفصل: ${n}`, idleAll: 'لا يحتاج أي طالب إلى مقرر اختياري في هذا الفصل.',
     reading: 'جارٍ قراءة المقررات الاختيارية…', failed: 'تعذّرت قراءة المقررات الاختيارية.', retry: 'أعد المحاولة', noPlans: 'لا يوجد برنامج في خطته مقررات اختيارية.',
     viewOnly: 'يمكنك عرض هذه القائمة، ولا تشمل أدوارك تعديلها.',
     added: (codes, slot) => `أُضيف إلى ${slot}: ${codes}`, removed: (code, slot) => `أُزيل من ${slot}: ${code}`,
@@ -41,6 +47,9 @@
     find: 'Code or name', noMatch: 'No course matches.', noneFits: 'No other course of the electives catalogue fits.',
     misfit: 'Does not fit this elective any more. It goes when you save.', misfitThere: 'Does not fit this elective. It is on the list of',
     gone: 'Not in the plan any more. They go when you save:',
+    course: 'Course', name: 'Name', can: 'Can take it', canMeans: 'What “Can take it” means', of: (n, all) => `${n} of ${all}`,
+    need: n => (n ? `${n} student${n === 1 ? ' needs' : 's need'} it` : 'No student needs it'), covered: 'Every student has a course', without: n => `Students without a course: ${n}`,
+    idle: n => `Not needed in this term: ${n}`, idleAll: 'No student needs an elective in this term.',
     reading: 'Reading the electives…', failed: 'The electives could not be read.', retry: 'Try again', noPlans: 'No programme has electives in its plan.',
     viewOnly: 'You can view this list. Your roles do not include changing it.',
     added: (codes, slot) => `Added to ${slot}: ${codes}`, removed: (code, slot) => `Removed from ${slot}: ${code}`,
@@ -79,32 +88,37 @@
       else drafts.set(key(plan.programme, side), chosen);
     }
 
-    /* Read the lists of a programme (without one of that name: of the first), or read them
-       again: what this person added and took away then stands on the lists as they are now.
-       Answers {programme}, or {code} when they could not be read. */
-    async function read(programme) {
-      const query = new URLSearchParams({ academic_year: year, term, programme });
-      const result = await page.read(`/ops/electives/mapping/?${query}`);
-      if (!result.data) return { code: result.code || 'NETWORK' };
-      const plan = result.data;
+    /* What the server answered about a programme. When it answered before, what this person added
+       and took away stands on the lists as they are now. Answers the sides whose list somebody
+       else has saved meanwhile. */
+    function take(plan) {
       const before = plans.get(plan.programme);
       mayAll = plan.programmes;
       plans.set(plan.programme, plan);
       plans.forEach(one => { if (one.base === plan.programme) SIDES.forEach(side => { one.lists[side].base = plan.lists[side].own; }); });
-      if (before) {
-        // A course that is gone by now still has its name.
-        plan.courses = { ...before.courses, ...plan.courses };
-        SIDES.forEach(side => {
-          const draft = drafts.get(key(plan.programme, side));
-          if (!draft) return;
-          const then = pairs(before.lists[side].own);
-          const now = pairs(plan.lists[side].own);
-          then.forEach(one => { if (!draft.has(one)) now.delete(one); });
-          draft.forEach(one => { if (!then.has(one)) now.add(one); });
-          keep(plan, side, now);
-        });
-      }
-      return { programme: plan.programme };
+      if (!before) return [];
+      // A course that is gone by now still has its name.
+      plan.courses = { ...before.courses, ...plan.courses };
+      SIDES.forEach(side => {
+        const draft = drafts.get(key(plan.programme, side));
+        if (!draft) return;
+        const then = pairs(before.lists[side].own);
+        const now = pairs(plan.lists[side].own);
+        then.forEach(one => { if (!draft.has(one)) now.delete(one); });
+        draft.forEach(one => { if (!then.has(one)) now.add(one); });
+        keep(plan, side, now);
+      });
+      return SIDES.filter(side => before.lists[side].version !== plan.lists[side].version);
+    }
+
+    /* Read the lists of a programme (without one of that name: of the first), or read them
+       again. Answers {programme}, or {code} when they could not be read. */
+    async function read(programme) {
+      const query = new URLSearchParams({ academic_year: year, term, programme });
+      const result = await page.read(`/ops/electives/mapping/?${query}`);
+      if (!result.data) return { code: result.code || 'NETWORK' };
+      take(result.data);
+      return { programme: result.data.programme };
     }
 
     /* One side's list, elective by elective: its courses, those that could be added, and
@@ -136,6 +150,17 @@
     }
 
     const changed = () => [...drafts.keys()].sort().map(one => one.split(' ')).map(([programme, side]) => ({ programme, side }));
+    /* Whether something is still to be saved in a list. After a save that was refused nothing is
+       when the list on file, read again, is the one that was chosen: the answer of a save can get
+       lost. */
+    const left = ({ programme, side }) => drafts.has(key(programme, side));
+
+    /* A list as a save sends it. What fits no more goes with the save. */
+    function mappings(programme, side) {
+      const plan = plans.get(programme);
+      return [...own(programme, side)].map(one => one.split(' ')).filter(([slot, code]) => fits(plan, slot, code))
+        .map(([slot, code]) => ({ placeholder_code: slot, course_code: code }));
+    }
 
     /* Save every list that was changed, one after the other. Answers for each
        {programme, side}, with {code, message} when it was refused. */
@@ -143,12 +168,11 @@
       const answers = [];
       for (const { programme, side } of changed()) {
         const plan = plans.get(programme);
-        const mappings = [...own(programme, side)].map(one => one.split(' ')).filter(([slot, code]) => fits(plan, slot, code))
-          .map(([slot, code]) => ({ placeholder_code: slot, course_code: code }));
+        const list = mappings(programme, side);
         const { data, code = 'NETWORK', message = '' } = await page.write('/ops/electives/mapping/set/',
-          { academic_year: year, term, programme, section: side, seen: plan.lists[side].version, mappings });
+          { academic_year: year, term, programme, section: side, seen: plan.lists[side].version, mappings: list });
         if (data) {
-          const saved = mappings.map(one => [one.placeholder_code, one.course_code]);
+          const saved = list.map(one => [one.placeholder_code, one.course_code]);
           drafts.delete(key(programme, side));
           Object.assign(plan.lists[side], { version: data.version, own: saved });
           plans.forEach(one => { if (one.base === programme) one.lists[side].base = saved; });
@@ -159,11 +183,26 @@
     }
 
     return {
-      read, view, set, changed, save,
+      take, read, view, set, changed, left, mappings, save,
+      undo: () => drafts.clear(),
       has: programme => plans.has(programme),
       programmes: () => Object.keys(mayAll),
       may: (programme, side) => Boolean(mayAll[programme]?.includes(side)),
     };
+  }
+
+  const named = some => some.map(one => isolate(`${one.programme} (${one.side})`)).join(WORDS.join);
+  /* Why lists were not saved, each reason once with the lists it is about. `again` are the
+     programmes whose lists on file are shown by now. */
+  function why(refused, again) {
+    const reasons = new Map();
+    refused.forEach(one => {
+      const shown = again.has(one.programme) && OUTDATED[one.code];
+      const reason = shown || one.message;
+      reasons.set(reason, { shown, some: [...(reasons.get(reason)?.some || []), one] });
+    });
+    return [...reasons].map(([reason, { shown, some }]) => (shown ? shown(named(some))
+      : [WORDS.notSaved(named(some)), reason].filter(Boolean).join(' '))).join(' ');
   }
 
   /* ── The electives of one plan and side ──────────────────────── */
@@ -176,27 +215,40 @@
   };
   const codesHtml = codes => codes.map((code, index) => safeHtml`${index > 0 && WORDS.join}<bdi>${code}</bdi>`);
 
-  /* `changed(words)`: a course was added or taken away, and what to say about it. */
-  function board(box, changed) {
+  const SIGN = safeHtml`<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 8h.01"/></svg>`;
+
+  /* `changed(words)`: a course was added or taken away, and what to say about it.
+     `needs(programme, slot)`: {students, can: {course: students}, without} for an elective that
+     students need in this term; `without` is null while it is being counted. Where it is given
+     every course has its number, and the electives nobody needs are put aside. `means` is the id
+     of the words behind the sign at "Can take it", `level` the level of the electives' headings. */
+  function board(box, changed, { needs = null, means = '', level = 3 } = {}) {
     let shown = null;   // {lists, programme, side} while something is drawn
     let open = '';      // the elective whose courses are offered
+    let order = [];     // those courses: first the ones that most students can take
+    box.classList.add('el-board');
     const slotOf = element => element.closest('[data-elective]')?.dataset.elective || '';
     const part = (slot, name) => [...box.querySelectorAll(`[data-part="${name}"]`)].find(one => slotOf(one) === slot);
     const idOf = elective => `elective-${shown.programme}-${elective.code}`;
     const view = () => shown.lists.view(shown.programme, shown.side);
     const mayChange = () => shown.lists.may(shown.programme, shown.side);
+    const needOf = slot => needs?.(shown.programme, slot);
 
     function noteHtml(course) {
       const doubt = !course.fits && (course.from ? WORDS.misfitThere : WORDS.misfit);
-      return safeHtml`<span class="line-of el-note">${course.asks.length > 0 && safeHtml`<span>${WORDS.needs} ${codesHtml(course.asks.map(asked))}</span>`}
+      return safeHtml`<span class="ux-meta el-note">${course.asks.length > 0 && safeHtml`<span>${WORDS.needs} ${codesHtml(course.asks.map(asked))}</span>`}
         ${course.from && !doubt && safeHtml`<span>${WORDS.from} <bdi>${course.from}</bdi></span>`}
         ${course.also?.length > 0 && safeHtml`<span>${WORDS.also} ${codesHtml(course.also)}</span>`}
         ${doubt && safeHtml`<span class="el-doubt"><span class="ux-tone-icon" data-tone="warning" aria-hidden="true"></span> ${doubt}${course.from && safeHtml` <bdi>${course.from}</bdi>.`}</span>`}</span>`;
     }
-    const courseHtml = course => safeHtml`<bdi class="el-code">${course.code}</bdi><bdi class="el-name">${course.name}</bdi>${noteHtml(course)}`;
+    const courseHtml = course => safeHtml`<bdi class="el-code">${course.code}</bdi><bdi class="el-name">${course.name}</bdi>${noteHtml(course)}${needs && safeHtml`<span class="el-can" data-can="${course.code}"></span>`}`;
+    // Above the numbers of a list, as the name of their column.
+    const canHtml = () => safeHtml`<span class="el-label">${WORDS.can} <button type="button" class="ux-info" aria-label="${WORDS.canMeans}" aria-describedby="${means}">${SIGN}</button></span>`;
     function coursesHtml(elective) {
-      if (!elective.courses.length) return safeHtml`<p class="el-none">${WORDS.none}</p>`;
-      return safeHtml`<ul class="el-courses">${elective.courses.map(course => safeHtml`<li class="el-row">${courseHtml(course)}
+      const needed = Boolean(needOf(elective.code));
+      // Where students need it, what is missing stands at the end of its line.
+      if (!elective.courses.length) return needed ? '' : safeHtml`<p class="el-none">${WORDS.none}</p>`;
+      return safeHtml`${needed && safeHtml`<div class="el-row el-labels"><span aria-hidden="true">${WORDS.course}</span><span aria-hidden="true">${WORDS.name}</span>${canHtml()}</div>`}<ul class="el-courses">${elective.courses.map(course => safeHtml`<li class="el-row">${courseHtml(course)}
         ${mayChange() && !course.from && safeHtml`<button type="button" class="btn btn-sm btn-neutral btn-icon" data-elective-drop="${course.code}" aria-label="${WORDS.remove(course.code)}">${CROSS}</button>`}</li>`)}</ul>`;
     }
     function actionsHtml(elective) {
@@ -205,19 +257,42 @@
       return safeHtml`<button type="button" class="btn btn-sm btn-neutral" data-elective-open aria-expanded="${isOpen ? 'true' : 'false'}" aria-controls="${idOf(elective)}">${!isOpen && PLUS}${isOpen ? WORDS.close : WORDS.add}</button>
         ${elective.copy.length > 0 && safeHtml`<button type="button" class="btn btn-sm btn-neutral" data-elective-copy>${WORDS.copy[shown.side]}</button>`}`;
     }
-    const offerHtml = elective => safeHtml`<div class="fb-search fb-sm el-find"><input type="search" data-elective-find aria-label="${WORDS.find}" placeholder="${WORDS.find}" autocomplete="off"></div>
+    const offerHtml = elective => safeHtml`<div class="el-search"><div class="fb-search fb-sm el-find"><input type="search" data-elective-find aria-label="${WORDS.find}" placeholder="${WORDS.find}" autocomplete="off"></div>${needOf(elective.code) && canHtml()}</div>
       <ul class="el-options" data-part="options">${optionsHtml(elective)}</ul><p class="ux-choice-status" data-part="no-match" role="status"></p>`;
-    const optionsHtml = elective => elective.others.map(course => safeHtml`<li data-filter="${foldSearch(`${course.code} ${course.name}`)}"><button type="button" class="el-row el-option" data-elective-add="${course.code}">${courseHtml({ ...course, fits: true })}</button></li>`);
+    const optionsHtml = elective => [...elective.others].sort((one, two) => order.indexOf(one.code) - order.indexOf(two.code)).map(course => safeHtml`<li data-filter="${foldSearch(`${course.code} ${course.name}`)}"><button type="button" class="el-row el-option" data-elective-add="${course.code}">${courseHtml({ ...course, fits: true })}</button></li>`);
 
+    function electiveHtml(elective) {
+      const actions = safeHtml`<div class="el-actions" data-part="actions">${actionsHtml(elective)}</div>`;
+      return safeHtml`<section class="el-elective" data-elective="${elective.code}" aria-labelledby="${idOf(elective)}-name">
+        <div class="el-head"><h3 id="${idOf(elective)}-name" aria-level="${level}"><bdi class="el-code">${elective.code}</bdi> <bdi>${courseDisplayName(elective.name)}</bdi></h3>
+          <p class="ux-meta">${elective.level && safeHtml`<span>${WORDS.level(elective.level)}</span>`}${elective.credit_hours && safeHtml`<span>${WORDS.credits(elective.credit_hours)}</span>`}</p>${needs && safeHtml`<p class="el-need" data-part="need"></p>`}</div>
+        <div data-part="courses">${coursesHtml(elective)}</div>
+        ${needs ? safeHtml`<div class="el-foot">${actions}<p class="el-state" data-part="state"></p></div>` : actions}
+        <div class="el-offer" id="${idOf(elective)}" data-part="offer" hidden></div></section>`;
+    }
     function draw() {
       const { electives, gone } = view();
-      box.innerHTML = String(safeHtml`${electives.map(elective => safeHtml`<section class="el-elective" data-elective="${elective.code}" aria-labelledby="${idOf(elective)}-name">
-        <div class="el-head"><h3 id="${idOf(elective)}-name"><bdi class="el-code">${elective.code}</bdi> <bdi>${courseDisplayName(elective.name)}</bdi></h3>
-          <p class="line-of">${elective.level && safeHtml`<span>${WORDS.level(elective.level)}</span>`}${elective.credit_hours && safeHtml`<span>${WORDS.credits(elective.credit_hours)}</span>`}</p></div>
-        <div data-part="courses">${coursesHtml(elective)}</div>
-        <div class="el-actions" data-part="actions">${actionsHtml(elective)}</div>
-        <div class="el-offer" id="${idOf(elective)}" data-part="offer" hidden></div></section>`)}
+      const aside = needs ? electives.filter(one => !needOf(one.code)) : [];
+      const wanted = electives.filter(one => !aside.includes(one));
+      box.innerHTML = String(safeHtml`${needs && !wanted.length && safeHtml`<p class="el-idle-all">${WORDS.idleAll}</p>`}${wanted.map(electiveHtml)}
+        ${aside.length > 0 && safeHtml`<details class="el-idle"><summary>${WORDS.idle(aside.length)}</summary>${aside.map(electiveHtml)}</details>`}
         ${gone.length > 0 && safeHtml`<p class="el-doubt"><span class="ux-tone-icon" data-tone="warning" aria-hidden="true"></span> ${WORDS.gone} ${codesHtml(gone.map(([slot, code]) => `${slot}: ${code}`))}</p>`}`);
+      electives.forEach(count);
+    }
+    /* The numbers of an elective, where its rows have a place for them. */
+    function count(elective) {
+      if (!needs) return;
+      const need = needOf(elective.code);
+      const { students = 0, can = {}, without = 0 } = need || {};
+      part(elective.code, 'courses').closest('[data-elective]').querySelectorAll('[data-can]').forEach(cell => {
+        const some = can[cell.dataset.can] || 0;
+        cell.innerHTML = String(students ? safeHtml`<i class="el-bar" data-tone="${some < 0.6 * students ? 'warning' : 'ok'}" style="--w: ${Math.round(100 * some / students)}"></i>
+          <span>${WORDS.of(some, students)}</span> <span class="visually-hidden">${WORDS.can}</span>` : '');
+      });
+      part(elective.code, 'need').textContent = need ? WORDS.need(students) : '';
+      const missing = !elective.courses.length ? WORDS.none : without ? WORDS.without(without) : '';
+      part(elective.code, 'state').innerHTML = String(students && (missing || without === 0) ? safeHtml`<span class="ux-tone-icon" data-tone="${missing ? 'warning' : 'ok'}" aria-hidden="true"></span> ${missing || WORDS.covered}` : '');
+      part(elective.code, 'state').dataset.tone = missing ? 'warning' : 'ok';
     }
     /* One elective after a change in it. The field above its courses stays as it is. */
     function redraw(slot) {
@@ -226,23 +301,26 @@
       part(slot, 'courses').innerHTML = String(coursesHtml(elective));
       part(slot, 'actions').innerHTML = String(actionsHtml(elective));
       // A course added in one elective is pointed out in the list of another.
-      if (!open) return;
-      part(open, 'options').innerHTML = String(safeHtml`${optionsHtml(electives.find(one => one.code === open))}`);
-      narrow();
+      if (open) part(open, 'options').innerHTML = String(safeHtml`${optionsHtml(electives.find(one => one.code === open))}`);
+      electives.forEach(count);
+      if (open) narrow();
     }
-    const opener = slot => part(slot, 'actions').querySelector('[data-elective-open]');
+    const opener = slot => part(slot, 'actions')?.querySelector('[data-elective-open]');
     const field = () => part(open, 'offer').querySelector('[data-elective-find]');
 
     function toggle(slot) {
       const before = open;
       open = before === slot ? '' : slot;
       const { electives } = view();
+      const can = (open && needOf(open)?.can) || {};
+      order = [...electives.find(one => one.code === slot).fits].sort((one, two) => (can[two] || 0) - (can[one] || 0));
       [before, open].filter(Boolean).forEach(one => {
         const offer = part(one, 'offer');
         const elective = electives.find(each => each.code === one);
         offer.hidden = one !== open;
         offer.innerHTML = offer.hidden ? '' : String(offerHtml(elective));
         part(one, 'actions').innerHTML = String(actionsHtml(elective));
+        count(elective);
       });
       if (open) narrow();
       (open ? field() : opener(slot)).focus();
@@ -296,9 +374,26 @@
 
     return {
       show(lists, programme, side) {
+        const at = document.activeElement;
+        const held = box.contains(at) && slotOf(at);
         open = '';
         shown = { lists, programme, side };
         draw();
+        // Drawn again while somebody worked in it: the keyboard stays with its elective.
+        if (held) opener(held)?.focus();
+      },
+      /* `needs` has other numbers. What is written and where the keyboard is stay as they are;
+         an elective that students need by now comes out of those put aside. */
+      update() {
+        const aside = box.querySelector('.el-idle');
+        view().electives.forEach(elective => {
+          const section = part(elective.code, 'need').closest('[data-elective]');
+          if (aside?.contains(section) && needOf(elective.code)) aside.before(section);
+          count(elective);
+        });
+        if (!aside) return;
+        const left = aside.querySelectorAll('[data-elective]').length;
+        if (left) aside.querySelector('summary').textContent = WORDS.idle(left); else aside.remove();
       },
       clear() {
         open = '';
@@ -333,7 +428,6 @@
       sync();
     });
 
-    const named = some => some.map(one => isolate(`${one.programme} (${one.side})`)).join(WORDS.join);
     function say(text) {
       $('Alert').textContent = text;
       $('Alert').hidden = !text;
@@ -405,13 +499,13 @@
       say('');
       sync();
       const answers = await mine.lists.save();
-      const saved = answers.filter(one => !one.code);
-      const refused = answers.filter(one => one.code);
       // A list that is another one by now is read again.
-      const again = new Set(refused.filter(one => one.code in OUTDATED).map(one => one.programme));
+      const again = new Set(answers.filter(one => one.code in OUTDATED).map(one => one.programme));
       for (const programme of again) {
         if (session === mine && (await mine.lists.read(programme)).code) again.delete(programme);
       }
+      const refused = answers.filter(mine.lists.left);
+      const saved = answers.filter(one => !refused.includes(one));
       mine.pending = false;
       if (session === mine && refused.length) {
         // The first that was refused is shown.
@@ -425,19 +519,6 @@
       if (saved.length) page.say(WORDS.saved(named(saved)), false);
       if (refused.length) page.say(why(refused, new Set()), true);
     }
-    /* Why lists were not saved, each reason once with the lists it is about. `again` are the
-       programmes whose lists on file are shown by now. */
-    function why(refused, again) {
-      const reasons = new Map();
-      refused.forEach(one => {
-        const shown = again.has(one.programme) && OUTDATED[one.code];
-        const reason = shown || one.message;
-        reasons.set(reason, { shown, some: [...(reasons.get(reason)?.some || []), one] });
-      });
-      return [...reasons].map(([reason, { shown, some }]) => (shown ? shown(named(some))
-        : [WORDS.notSaved(named(some)), reason].filter(Boolean).join(' '))).join(' ');
-    }
-
     /* Nothing that was changed is lost without a question. */
     function mayClose() {
       if (session.pending || !session.lists.changed().length) return true;
@@ -484,5 +565,5 @@
     return { open, sync };
   }
 
-  window.TimetableElectives = { lists, board, start, WORDS };
+  window.TimetableElectives = { lists, board, start, named, why, OUTDATED, WORDS };
 })();

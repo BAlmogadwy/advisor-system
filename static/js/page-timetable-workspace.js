@@ -1376,9 +1376,24 @@ function wireGenerateDialog() {
   });
 }
 
+/* "Term setup" ends at this window: the address says what to generate. It opens filled in and
+   starts nothing. The words leave the address, so reading the page again does not open it again. */
+function openGenerateFor(params) {
+  window.history.replaceState(window.history.state, '', window.location.pathname);
+  if ($('twNewGroup').hidden) return;   // not for who may not make a timetable
+  openGenerateDialog();
+  [['twGenYear', 'year'], ['twGenTerm', 'term']].forEach(([id, name]) => { $(id).value = params.get(name) || $(id).value; });
+  const programs = (params.get('programs') || '').split(',');
+  document.querySelectorAll('input[name="twGenProgramme"]').forEach(box => { box.checked = programs.includes(box.value); });
+  const side = [...document.querySelectorAll('input[name="twGenSection"]')].find(one => one.value === params.get('section'));
+  if (side) side.checked = true;
+  syncGenerateDialog();
+}
+
 /* Graph/Split handoffs carry the saved scenario and board in the URL. */
 async function restoreWorkspaceContext() {
   const params = new URLSearchParams(window.location.search);
+  if (params.has('generate')) { openGenerateFor(params); return; }
   const scenarioId = params.get('scenario');
   if (!scenarioId || TW.scenarioId || workspaceBusy()) return;
   const select = $('twScenario');
@@ -7353,7 +7368,7 @@ function moveDetailHtml(item, boardId = MOVE.boardId) {
     parts.push(`${course}${elsewhere}`, when, students === '' ? '' : esc(effect ? MOVE_WORDS.blockedNoPair(students) : studentsNeedBoth(students)),
       esc(window.TimetableSectionTeacher.sameTimeWords(item)));
   }
-  return `${label}: ${parts.filter(Boolean).join(' · ')}`;
+  return `${label}: ${parts.filter(Boolean).join(String(factGapHtml()))}`;
 }
 /* At most three lines, then how many more the verdict holds. `lead(item)`
    opens a line (Place's: the meeting it belongs to). */

@@ -131,6 +131,7 @@ def test_an_address_nobody_listed_is_refused(settings, monkeypatch):
 def test_every_changing_address_asks_for_a_changing_ability():
     """An address that is only read may take a POST for its long question."""
     computed = {
+        "term_setup_state",
         "section_plan_generate",
         "section_plan_export",
         "section_plan_export_rosters",

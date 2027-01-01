@@ -37,6 +37,7 @@ from tests.electives_support import map_elective
 from tests.live_server_idle import live_server_paused
 from tests.request_demand_support import section
 from tests.test_on_paper_browser import LOST
+from tests.test_plan_map_browser import BROKEN
 from tests.test_timetable_request_browser import (
     DESK,
     PHONE,
@@ -478,7 +479,7 @@ class EligibilityTests(_OfThePlan):
         self._check(page, "CS242")
         expect(side.locator(".db-code")).to_have_text("CS242")
         expect(side.locator(".db-name")).to_have_text("Artificial Intelligence Programming")
-        expect(side.locator(".db-facts dd")).to_have_text(["3", "2"])
+        expect(side.locator(".facts dd")).to_have_text(["3", "2"])
         needs, opens = side.locator(".rows").all()
         expect(needs.locator("li")).to_have_text(
             ["CS141Term 1Probability and Statistics for Engineers"]
@@ -1307,7 +1308,7 @@ class DebugTests(_OfThePlan):
         expect(rows.first).to_have_class("db-go")
         expect(side.locator("h2")).to_have_text(person_name(PEOPLE[2]))
         one = told[FAILED]
-        expect(side.locator(".db-facts dd")).to_have_text(
+        expect(side.locator(".facts dd")).to_have_text(
             [str(FAILED), "CS", str(one["real_term"]), str(one["real_term"] + 1)]
         )
         said = {"PASSED": "Passed", "STUDYING": "Studying", "MISSING": "Missing"}
@@ -2387,7 +2388,7 @@ class AdvisorAdminTests(_OfThePlan):
         self.assertTrue(output.evaluate("el => el.scrollHeight > el.clientHeight + 200"))
         expect(page.locator("#advSeedCancelBtn")).to_be_in_viewport(ratio=1)
         page.click("#advSeedCancelBtn")
-        expect(note).to_have_text("Seed cancelled. Nothing was changed.")
+        expect(note).to_have_text("Cancelled. Nothing was changed.")
         expect(page.locator("#advSeedBtn")).to_be_focused()
         for gone in (output, confirm):
             expect(gone).to_be_hidden()
@@ -2407,7 +2408,7 @@ class AdvisorAdminTests(_OfThePlan):
         page.unroute(self.PREVIEW)
         page.route(self.PREVIEW, lambda route: route.fulfill(json=nothing))
         page.click("#advSeedBtn")
-        expect(note).to_have_text("Nothing to seed. The preview has the details.")
+        expect(note).to_have_text("Nothing to add. The preview has the details.")
         expect(output).to_have_text("No advisors found in student data.")
         expect(confirm).to_be_hidden()
         self.assertEqual(self.trouble, [])
@@ -2764,6 +2765,25 @@ class ProgramPlanTests(_OfThePlan):
                     .map((one) => Math.round(one.getBoundingClientRect().left))).size === n""",
                 arg=columns,
             )
+        self.assertEqual(self.trouble, [])
+
+    def test_a_word_wider_than_its_card_is_parted_with_a_hyphen(self):
+        with live_server_paused(self.server_thread):
+            ProgrammeRequirement.objects.filter(course_code="CS111").update(
+                course_name="LEADERSHIP AND ENTREPRENEURSHIP"
+            )
+        page = self._open(self.PATH, viewport={"width": 1440, "height": 900})
+        self._plan(page)
+        name = page.locator('#planTerms [data-course="CS111"] .pq-name > bdi')
+        for width, said in (
+            (1440, "Leadership and Entrepreneur\u00adship"),
+            (1280, "Leadership and Entre\u00adpreneur\u00adship"),
+            (1100, "Leadership and Entrepreneurship"),
+            (1440, "Leadership and Entrepreneur\u00adship"),
+        ):
+            page.set_viewport_size({"width": width, "height": 900})
+            expect(name).to_have_js_property("textContent", said)
+            self.assertEqual(page.evaluate(BROKEN, "#planTerms .pq-name > bdi"), [], width)
         self.assertEqual(self.trouble, [])
 
     def test_the_list_keeps_its_terms_and_says_what_each_course_needs(self):

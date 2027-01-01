@@ -4,7 +4,8 @@
 ``{% hours_name 3 %}`` gives "3 hours" or «3 ساعات», and ``{{ name|course_name }}`` and
 ``{{ name|person_name }}`` write a name that is recorded in capitals in a reader's letters.
 ``{{ when|said_day }}`` and ``{{ when|said_moment }}`` give "3 January" and "3 January 10:12", and
-``{{ name|letter }}`` the letter that stands for a person in an ``.avatar``.
+``{{ name|letter }}`` the letter that stands for a person in an ``.avatar``. ``{{ 3965|figure }}``
+gives "3,965", as the scripts of the pages do.
 """
 
 from __future__ import annotations
@@ -62,6 +63,11 @@ def said_moment(value: datetime | None) -> SafeString | str:
         timezone.localtime(value).isoformat(timespec="minutes"),
         days_said.moment(value, _language()),
     )
+
+
+@register.filter
+def figure(value: object) -> object:
+    return f"{value:,}" if isinstance(value, int) else value
 
 
 #: What stands before a name and is not one.

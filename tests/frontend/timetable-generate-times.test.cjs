@@ -1,7 +1,8 @@
 'use strict';
 /* The class times of a new draft (static/js/timetable-generate-times.js), in the Generate
    dialog of the real page: the list to choose from, the editor, saving under a name, the
-   tick that avoids late classes, whom the draft is for, and what Generate sends. The Arabic of every screen: timetable-classic-arabic; how it is
+   tick that avoids late classes, whom the draft is for, what Generate sends, and the way into
+   it from "Term setup". The Arabic of every screen: timetable-classic-arabic; how it is
    drawn: tests/test_timetable_generate_times_browser.py; the server's side:
    tests/test_timetable_saved_times.py. */
 const assert = require('node:assert/strict');
@@ -589,4 +590,58 @@ test('times that meet are drawn side by side, and no wider than they need', asyn
   const at = (...pairs) => h.w.TimetableGenerateTimes.lanes(pairs.map(([from, to]) => ({ from, to }))).map(one => [one.lane, one.of]);
   assert.deepEqual(JSON.parse(JSON.stringify(at([0, 10], [10, 20], [12, 22], [22, 30]))), [[0, 1], [0, 2], [1, 2], [0, 1]]);
   assert.deepEqual(JSON.parse(JSON.stringify(at([0, 10], [2, 4], [5, 12], [11, 13]))), [[0, 2], [1, 2], [1, 2], [0, 2]]);
+});
+
+/* "Term setup" ends at this window: the address says what to generate. */
+const SETUP = '?generate=1&year=1449&term=1&section=F&programs=AI2,DS';
+const offered = (...codes) => h => {
+  const label = h.$('input[name="twGenProgramme"]').closest('label');
+  codes.forEach(code => {
+    const one = label.cloneNode(true);
+    one.querySelector('input').value = code;
+    label.before(one);
+  });
+  label.remove();
+};
+const filled = h => ({
+  open: h.$('#twGenerateDialog').open === true, year: h.$('#twGenYear').value, term: h.$('#twGenTerm').value,
+  side: h.$('input[name="twGenSection"]:checked').value, programmes: [...h.d.querySelectorAll('input[name="twGenProgramme"]:checked')].map(box => box.value),
+});
+async function arrive(t, address, before = () => {}) {
+  const h = await open('en', { address, before: page => { offered('AI', 'AI2', 'DS')(page); before(page); } });
+  t.after(() => { h.w.close(); assert.deepEqual(h.errors, []); });
+  return h;
+}
+
+test('from "Term setup" the window opens filled in and starts nothing', async t => {
+  let times;
+  const h = await arrive(t, SETUP, page => { times = page.hold(/\/slot-templates\/$/); });
+  assert.deepEqual(filled(h), { open: true, year: '1449', term: '1', side: 'F', programmes: ['AI2', 'DS'] });
+  // Said beside the button at once, not when the saved times have come.
+  assert.equal(h.$('#twGenSummary').textContent, `${LRI}AI2 + DS${PDI} · Female (F) · Default times`);
+  times[0].give({ ok: true, templates: [] });
+  await h.rest();
+  assert.deepEqual(h.sent, []);
+  // The page is read again without opening it again.
+  assert.equal(h.w.location.href, 'http://split.test/timetable-workspace/');
+  // It is the window of always: Generate sends what it shows.
+  h.on(/\/generate-workspace\/$/, refusal('stop here', 500, 'STOP'));
+  h.$('#twGenerateForm').dispatchEvent(new h.w.Event('submit', { cancelable: true }));
+  await h.rest();
+  const [[, body]] = h.sent;
+  assert.deepEqual([body.year, body.semester, body.section, body.program].map(String), ['1449', '1', 'F', 'AI2,DS']);
+});
+
+test('what the address leaves out or this person cannot have stays as the window has it', async t => {
+  const short = await arrive(t, '?generate=1&programs=XX,AI');
+  assert.deepEqual(filled(short), { open: true, year: '1448', term: '2', side: 'M', programmes: ['AI'] });
+  // The other side's radio is not there for who works on one side only.
+  const women = await arrive(t, SETUP.replace('section=F', 'section=M'), page => {
+    page.$('input[name="twGenSection"][value="M"]').closest('label').remove();
+    page.$('input[name="twGenSection"]').checked = true;
+  });
+  assert.equal(filled(women).side, 'F');
+  // Who may not make a timetable finds no window, and a clean address all the same.
+  const reader = await arrive(t, SETUP, page => { page.$('#twNewGroup').hidden = true; });
+  assert.deepEqual([filled(reader).open, reader.w.location.search], [false, '']);
 });
