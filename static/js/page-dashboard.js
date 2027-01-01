@@ -1,38 +1,19 @@
 const IS_AR = document.documentElement.lang === 'ar';
   const T = {
-    // ── Common / Shared ──
+    // ── Said in many places ──
     typeFirst: (name) => IS_AR ? `اكتب ${name} أولًا.` : `Type the ${name[0].toLowerCase()}${name.slice(1)} first.`,
     pageOf: (page, pages) => IS_AR ? `الصفحة ${page} من ${pages}` : `Page ${page} of ${pages}`,
-    running: IS_AR ? 'جارٍ التنفيذ...' : 'Running...',
-    saving: IS_AR ? 'جارٍ الحفظ...' : 'Saving...',
-    run: IS_AR ? 'تشغيل' : 'Run',
     cancel: IS_AR ? 'إلغاء' : 'Cancel',
-    view: IS_AR ? 'عرض' : 'View',
-    copy: IS_AR ? 'نسخ' : 'Copy',
     copyFailed: IS_AR ? 'تعذّر النسخ.' : 'Could not copy.',
+    termName: (year, term) => IS_AR ? `الفصل ${term}، ${year}` : `Term ${term}, ${year}`,
+    none: IS_AR ? 'لا يوجد' : 'None',
     lastUpdate: IS_AR ? 'آخر تحديث' : 'Last update',
     students: IS_AR ? 'الطلاب' : 'Students',
     recentStudents: IS_AR ? 'الطلاب الأخيرون' : 'Recent students',
     pages: IS_AR ? 'الصفحات' : 'Pages',
     goFound: (n) => (IS_AR ? `النتائج: ${n}` : `${n} result${n === 1 ? '' : 's'}`),
-    failed: IS_AR ? 'فشل' : 'failed',
 
-    // ── Batch Preview ──
-    noBatchData: IS_AR ? 'لا توجد بيانات حتى الآن' : 'No batch data yet',
-    setBatchFilters: IS_AR ? 'يُرجى تحديد السنة والفصل أعلاه، ثم الضغط على <strong>تشغيل المعاينة</strong>' : 'Set filters and click Run Preview',
-    runBatchHint: IS_AR ? 'شغّل المعاينة لعرض أفضل المقررات الموصى بها.' : 'Run a batch preview to see top course recommendations.',
-    batchPreview: IS_AR ? 'معاينة الدفعة' : 'Batch preview',
-    runPreview: IS_AR ? 'تشغيل المعاينة' : 'Run Preview',
-    batchLoadFailed: IS_AR ? 'تعذّر تحميل ملخص الدفعة.' : 'Failed to load batch summary.',
-    batchRecFailed: IS_AR ? 'تعذّر تحميل التوصيات.' : 'Failed to load recommendations.',
-    noRecsFound: IS_AR ? 'لم يتم العثور على توصيات.' : 'No recommendations found.',
-    noCoursesDisplay: IS_AR ? 'لا توجد مقررات لعرضها.' : 'No courses to display.',
-    studentsRecommended: IS_AR ? 'طالب حصل على توصية' : 'students recommended',
-    batchLoaded: IS_AR ? 'تم تحميل ملخص الدفعة' : 'Batch summary loaded',
-
-    // ── Prerequisites ──
-
-    // ── Plan Viewer ──
+    // ── Prerequisites and program plan ──
     showPrereqFor: (c) => IS_AR ? `عرض متطلبات ${c}` : `Show prerequisites for ${c}`,
     termHeading: (term) => IS_AR ? `الفصل ${term}` : `Term ${term}`,
     pqNoTerm: IS_AR ? 'بلا فصل' : 'No term',
@@ -51,10 +32,7 @@ const IS_AR = document.documentElement.lang === 'ar';
     pqLinksFailed: IS_AR ? 'تعذّر تحميل المتطلبات السابقة.' : 'The prerequisites could not be loaded.',
     preExport: (code) => IS_AR ? `تصدير ${code || 'XLSX'}` : `Export ${code || 'XLSX'}`,
     listSep: IS_AR ? '، ' : ', ',
-    /* A word, not a dash: "—" is ambiguous between "no prerequisites" and "not
-       known", and those are exactly the two states this column must keep
-       apart — so each gets its own word. */
-    noPrereqsShort: IS_AR ? 'لا يوجد' : 'None',
+    /* None, and not known, are two things: each has its word, and neither is a dash. */
     prereqsUnknownShort: IS_AR ? 'غير متاح' : 'Unavailable',
 
     // ── One student ──
@@ -91,7 +69,6 @@ const IS_AR = document.documentElement.lang === 'ar';
     sdPlanTerm: IS_AR ? 'فصل الخطة' : 'Plan term',
     sdNoneRecommended: IS_AR ? 'لا توجد مقررات موصى بها لهذا الفصل.' : 'No courses are recommended for this term.',
     sdRecommendFailed: IS_AR ? 'تعذّر تحميل المقررات الموصى بها.' : 'The recommended courses could not be loaded.',
-    sdNoneToTake: IS_AR ? 'لا يوجد مقرر متاح للتسجيل.' : 'No course can be registered.',
     sdFewToTake: (n) => IS_AR
       ? (n ? `المقررات المتاحة للتسجيل: ${n} فقط` : 'لا يوجد مقرر متاح للتسجيل')
       : (n ? `Only ${n} course${n === 1 ? '' : 's'} can be registered` : 'No course can be registered'),
@@ -101,7 +78,6 @@ const IS_AR = document.documentElement.lang === 'ar';
       ? pluralAr(n, { one: 'ساعة واحدة', two: 'ساعتان', few: '{n} ساعات', many: '{n} ساعة', other: '{n} ساعة' })
       : `${n} hour${n === 1 ? '' : 's'}`,
     hoursShort: (n) => IS_AR ? `${n} س` : `${n} h`,
-    none: IS_AR ? 'لا يوجد' : 'None',
     electiveUnnamed: IS_AR ? 'لم يحدد القسم المقرر بعد' : 'not named by the department yet',
     electiveUsed: IS_AR ? 'مقرراته مجتازة أو قيد الدراسة' : 'its courses are all passed or being taken',
     noDownstream: IS_AR ? 'لا يفتح أي مقرر آخر.' : 'It opens no other course.',
@@ -114,7 +90,6 @@ const IS_AR = document.documentElement.lang === 'ar';
     scCurrent: (n) => IS_AR ? `الطلاب الحاليون${n == null ? '' : `: ${n}`}` : `${n == null ? 'Current' : `${n} current`} student${n === 1 ? '' : 's'}`,
     scTermName: IS_AR ? 'الفصل' : 'Term',
     scAtOnce: IS_AR ? 'في الوقت نفسه' : 'At the same time',
-    scTerm: (year, term) => IS_AR ? `الفصل ${term}، ${year}` : `Term ${term}, ${year}`,
     scStates: IS_AR
       ? { running: 'قيد التنفيذ', finished: 'اكتمل', stopped: 'توقف', failed: 'فشل', started: 'بدأ', idle: 'خامل' }
       : { running: 'Running', finished: 'Finished', stopped: 'Stopped', failed: 'Failed', started: 'Started', idle: 'Idle' },
@@ -162,23 +137,23 @@ const IS_AR = document.documentElement.lang === 'ar';
 
     // ── What a cohort should take next, and why a course is recommended ──
     baOf: (n) => IS_AR ? (n < 20 ? `المقررات: ${n}` : `المقررات الأكثر توصية: ${n}`) : n < 20 ? `${n} course${n === 1 ? '' : 's'}` : `${n} most recommended courses`,
-    baStudents: IS_AR ? 'الطلاب' : 'Students',
     daId: IS_AR ? 'الرقم' : 'ID',
     daProgram: IS_AR ? 'البرنامج' : 'Program',
     daTerm: IS_AR ? 'الفصل الفعلي' : 'Real term',
     daNext: IS_AR ? 'الفصل التالي' : 'Next term',
     daRecommended: IS_AR ? 'المقررات الموصى بها' : 'Recommended',
     daSome: (some, none) => IS_AR ? `لديهم توصيات: ${some}، بدون توصيات: ${none}` : `${some} with a recommendation, ${none} without`,
-
-    // ── Debug Report ──
-    debugReport: IS_AR ? 'تقرير التشخيص' : 'Debug report',
-    networkErrorDebug: IS_AR ? 'خطأ في الاتصال أثناء تحميل تقرير التشخيص.' : 'Network error while loading debug report.',
-    debugFailed: IS_AR ? 'فشل تقرير التشخيص' : 'Debug report failed',
+    batchLoadFailed: IS_AR ? 'تعذّر تحميل ملخص الدفعة.' : 'Failed to load batch summary.',
     failedLoadDebug: IS_AR ? 'تعذّر تحميل تقرير التشخيص.' : 'Failed to load debug report.',
+    /* A word of the server, as the reader says it. Any other passes as it is. */
+    traceStatus: (s) => (IS_AR ? { PASSED: 'مُجتاز', STUDYING: 'قيد الدراسة', MISSING: 'ناقص' } : { PASSED: 'Passed', STUDYING: 'Studying', MISSING: 'Missing' })[s] || s,
+    copySummary: IS_AR ? 'نسخ الملخص' : 'Copy summary',
     debugCopied: IS_AR ? 'تم نسخ ملخص التشخيص' : 'Debug summary copied',
-    debugLoaded: IS_AR ? 'تم تحميل تقرير التشخيص' : 'Debug report loaded',
+    debugSummary: (sid, prog, real, next, recs) => IS_AR
+      ? `الطالب ${sid} (${prog})\nالفصل الفعلي: ${real}، الفصل التالي: ${next}\nالمقررات الموصى بها: ${recs}`
+      : `Student ${sid} (${prog})\nReal→Next: ${real}→${next}\nRecommended: ${recs}`,
 
-    // ── Conflict Matrix ──
+    // ── Conflict matrix ──
     conflictMatrixFailed: IS_AR ? 'فشل تحميل مصفوفة التعارض' : 'Conflict matrix failed',
     and: IS_AR ? 'و' : 'and',
     cmCount: (n, all) => n === all ? T.hpCount(n) : IS_AR ? `الطلاب: ${n} من ${all}` : `${n} of ${all} students`,
@@ -203,9 +178,9 @@ const IS_AR = document.documentElement.lang === 'ar';
     failedLoadEligibility: IS_AR ? 'تعذّر تحميل تقرير الأهلية.' : 'Failed to load eligibility report.',
     elGpa: IS_AR ? 'المعدل' : 'GPA',
     elJoined: IS_AR ? 'الالتحاق' : 'Joined',
-    idsCopied: (n) => IS_AR ? `تم نسخ ${n} رقم طالب — الصقها في صفحة التوافر الجماعي` : `Copied ${n} student IDs — paste into Group Availability`,
+    idsCopied: (n) => IS_AR ? `نُسخت أرقام الطلاب: ${n}. الصقها في صفحة التوافر الجماعي.` : `Copied ${n} student ID${n === 1 ? '' : 's'}. Paste ${n === 1 ? 'it' : 'them'} into Group Availability.`,
 
-    // ── Advisor ──
+    // ── Advisors ──
     aaMissing: IS_AR
       ? { advId: 'اكتب رقم المرشد.', advName: 'اكتب الاسم الكامل.', advEmail: 'اكتب البريد الإلكتروني.', advDept: 'اكتب قسمًا واحدًا على الأقل.' }
       : { advId: 'Type the advisor ID.', advName: 'Type the full name.', advEmail: 'Type the email.', advDept: 'Type at least one department.' },
@@ -214,8 +189,24 @@ const IS_AR = document.documentElement.lang === 'ar';
       : { advId: 'Advisor ID is invalid or already exists.', advName: 'The name is invalid.', advEmail: 'Email is invalid or already used.', advDept: 'The department is invalid.' },
     aaEmail: IS_AR ? 'اكتب البريد كاملًا، مثل advisor@uni.edu.' : 'Type the whole address, like advisor@uni.edu.',
     advisorSaved: (id, name) => IS_AR ? `تم حفظ المرشد: ${id} • ${name}` : `Advisor saved: ${id} • ${name}`,
+    failedSaveAdvisor: IS_AR ? 'تعذّر حفظ المرشد.' : 'Failed to save advisor.',
+    seedPreviewFailed: IS_AR ? 'فشلت معاينة البذر.' : 'Seed preview failed.',
+    seedPreviewReady: IS_AR ? 'راجع المعاينة ثم أكّد. لم يتغير شيء بعد.' : 'Check the preview, then confirm. Nothing has changed yet.',
+    seedNothingToDo: IS_AR ? 'لا شيء للبذر. التفاصيل في المعاينة.' : 'Nothing to seed. The preview has the details.',
+    seedSummaryAccounts: (n) => IS_AR
+      ? `حسابات دخول جديدة للمرشدين: ${n}. تأخذ جميعها كلمة المرور الأولى التي تكتبها أدناه، وعلى كل مرشد تغييرها عند أول تسجيل دخول.`
+      : `New advisor sign-ins: ${n}. They all get the first password you type below, and each advisor must change it at first sign-in.`,
+    seedSummaryNoAccounts: IS_AR ? 'لا حاجة إلى حسابات دخول جديدة. أكّد لتطبيق ما في المعاينة.' : 'No new sign-ins are needed. Confirm to apply the preview.',
+    seedTypePassword: IS_AR ? 'اكتب كلمة المرور الأولى المشتركة مرتين.' : 'Type the shared first password twice.',
+    seedPasswordsDiffer: IS_AR ? 'كلمتا المرور غير متطابقتين. اكتبهما مرة أخرى.' : 'The two passwords differ. Type them again.',
+    seedStale: IS_AR ? 'تغيّرت البيانات بعد المعاينة، فلم يتغير شيء. اعرض المعاينة مرة أخرى.' : 'The data changed after the preview, so nothing was changed. Preview again.',
+    seedCancelled: IS_AR ? 'أُلغي البذر. لم يتغير شيء.' : 'Seed cancelled. Nothing was changed.',
+    seedSeeding: IS_AR ? 'جاري البذر...' : 'Seeding...',
+    seedSucceeded: IS_AR ? 'تم بذر المرشدين بنجاح' : 'Advisors seeded successfully',
+    seedFailedMeta: IS_AR ? 'فشل بذر المرشدين.' : 'Seed advisors failed.',
+    done: IS_AR ? 'تم' : 'Done',
 
-    // ── High Priority ──
+    // ── Missing high priority ──
     hpCount: (n) => IS_AR ? `الطلاب: ${n}` : `${n} student${n === 1 ? '' : 's'}`,
     hpThis: IS_AR ? 'النواقص لهذا النمط' : 'Missing this parity',
     hpOther: IS_AR ? 'النواقص للنمط الآخر' : 'Missing other',
@@ -224,20 +215,17 @@ const IS_AR = document.documentElement.lang === 'ar';
     hpElective: (slot) => IS_AR ? safeHtml`المقرر الاختياري <bdi>${slot}</bdi>` : `elective ${slot}`,
     hpNeedsSwap: IS_AR ? 'الجدول ممتلئ: بدلًا من مقرر آخر' : 'timetable full: in place of another course',
     hpTermsOnly: (terms) => {
-      const each = terms.map((one) => one.split('/')).map(([year, term]) => (IS_AR ? `السنة ${year}، الفصل ${term}` : `Term ${term}, ${year}`));
+      const each = terms.map((one) => T.termName(...one.split('/')));
       return IS_AR ? `خيار «يقرّب التخرج» يقارن بجدول الطالب في الفصل. اختر: ${each.join('، أو ')}.` : `"Shortens graduation" compares with the timetable students have in the term. Choose ${each.join(', or ')}.`;
     },
     hpMainTerms: IS_AR ? 'هذا التقرير للفصل 1 أو الفصل 2.' : 'This report is for Term 1 or Term 2.',
     hpJoinYearsInvalid: IS_AR ? 'اكتب سنة الالتحاق هكذا: 45 أو 1445. ولأكثر من سنة: 44, 45.' : 'Write the join year like 45 or 1445. For more than one: 44, 45.',
+    failedLoadReport: IS_AR ? 'تعذّر تحميل التقرير.' : 'Failed to load report.',
 
-    // ── Export ──
+    // ── Files ──
     linkCopied: IS_AR ? 'تم نسخ الرابط' : 'Link copied',
-    labelCopied: (label) => IS_AR ? `تم نسخ ${label}` : `${label} copied`,
-    studentCsvLink: IS_AR ? 'رابط CSV الطالب' : 'Student CSV link',
-    requiredFilters: IS_AR ? 'الفلاتر المطلوبة' : 'required filters',
-    exportBlocked: (missing) => IS_AR ? `التصدير محظور: أكمل ${missing} أولاً.` : `Export blocked: fill ${missing} first.`,
 
-    // ── preciseError remediation ──
+    // ── What went wrong, and what to do about it ──
     csrfBlocked: IS_AR ? 'تم حظر الطلب بسبب رمز الأمان (CSRF). حدّث الصفحة وأعد المحاولة.' : 'Request blocked by security token (CSRF). Refresh page and retry.',
     invalidParams: (fb) => IS_AR ? `معلمات الطلب غير صالحة. ${fb}` : `Invalid request parameters. ${fb}`,
     endpointNotFound: (fb) => IS_AR ? `نقطة النهاية غير موجودة. ${fb}` : `Endpoint not found. ${fb}`,
@@ -250,55 +238,9 @@ const IS_AR = document.documentElement.lang === 'ar';
     remStudentNotFound: IS_AR ? 'تحقق من رقم الطالب وتأكد من وجوده في جدول الطلاب.' : 'Check the student ID and confirm the student exists in students table.',
     verifyScope: IS_AR ? 'تحقق من صلاحيات دورك واختر بيانات ضمن نطاقك.' : 'verify your role scope and choose in-scope data.',
     allowed: IS_AR ? 'المسموح' : 'Allowed',
-
-    // ── Strings the panels' scripts write after load ──
-    /* Words from fixed vocabularies the server sends (recommendation mode,
-       trace status, scrape action): translated for display only, never
-       compared. Any other value passes through unchanged. */
-    modeLabel: (m) => (IS_AR ? ({ strict: 'صارم', relaxed: 'مرن' }[m] || m) : m),
-    traceStatus: (s) => (IS_AR ? { PASSED: 'مُجتاز', STUDYING: 'قيد الدراسة', MISSING: 'ناقص' } : { PASSED: 'Passed', STUDYING: 'Studying', MISSING: 'Missing' })[s] || s,
-    networkError: IS_AR ? 'خطأ في الاتصال' : 'Network error',
     networkRequestFailed: IS_AR ? 'خطأ في الاتصال بالشبكة.' : 'Network request failed.',
     networkRetriesFailed: IS_AR ? 'تعذّر الاتصال بالشبكة بعد عدة محاولات' : 'Network request failed after retries',
-    missingRequired: (label, fields) => IS_AR ? `${label}: حقول مطلوبة غير مكتملة (${fields})` : `${label}: missing required fields (${fields})`,
-    unableLoadDebug: IS_AR ? 'تعذّر تحميل تقرير التشخيص.' : 'Unable to load debug report.',
-    debugSummary: (sid, prog, real, next, recs) => IS_AR
-      ? `الطالب ${sid} (${prog})\nالفصل الفعلي: ${real}، الفصل التالي: ${next}\nالمقررات الموصى بها: ${recs}`
-      : `Student ${sid} (${prog})\nReal→Next: ${real}→${next}\nRecommended: ${recs}`,
-    viewTrace: IS_AR ? 'عرض التتبع' : 'View trace',
-    copySummary: IS_AR ? 'نسخ الملخص' : 'Copy summary',
-    copiedBang: IS_AR ? 'تم النسخ!' : 'Copied!',
-    noStudentsMatched: IS_AR ? 'لا يوجد طلاب مطابقون للمرشحات.' : 'No students matched filters.',
-    prereqsLbl: IS_AR ? 'المتطلبات السابقة' : 'Prereqs',
-    noPrereqStatus: IS_AR ? 'لا توجد حالة للمتطلبات السابقة' : 'No prerequisite status',
-    noTraceDetails: IS_AR ? 'لا توجد تفاصيل تتبع لهذا الطالب.' : 'No trace details for this student.',
-    failedSaveAdvisor: IS_AR ? 'تعذّر حفظ المرشد.' : 'Failed to save advisor.',
-    seedFailedMeta: IS_AR ? 'فشل بذر المرشدين.' : 'Seed advisors failed.',
-    seedPreviewFailed: IS_AR ? 'فشلت معاينة البذر.' : 'Seed preview failed.',
-    seedNothingToDo: IS_AR ? 'لا شيء للبذر. التفاصيل في المعاينة.' : 'Nothing to seed. The preview has the details.',
-    seedPreviewReady: IS_AR ? 'راجع المعاينة ثم أكّد. لم يتغير شيء بعد.' : 'Check the preview, then confirm. Nothing has changed yet.',
-    seedSummaryAccounts: (n) => IS_AR
-      ? `حسابات دخول جديدة للمرشدين: ${n}. تأخذ جميعها كلمة المرور الأولى التي تكتبها أدناه، وعلى كل مرشد تغييرها عند أول تسجيل دخول.`
-      : `New advisor sign-ins: ${n}. They all get the first password you type below, and each advisor must change it at first sign-in.`,
-    seedSummaryNoAccounts: IS_AR ? 'لا حاجة إلى حسابات دخول جديدة. أكّد لتطبيق ما في المعاينة.' : 'No new sign-ins are needed. Confirm to apply the preview.',
-    seedTypePassword: IS_AR ? 'اكتب كلمة المرور الأولى المشتركة مرتين.' : 'Type the shared first password twice.',
-    seedPasswordsDiffer: IS_AR ? 'كلمتا المرور غير متطابقتين. اكتبهما مرة أخرى.' : 'The two passwords differ. Type them again.',
-    seedStale: IS_AR ? 'تغيّرت البيانات بعد المعاينة، فلم يتغير شيء. اعرض المعاينة مرة أخرى.' : 'The data changed after the preview, so nothing was changed. Preview again.',
-    seedCancelled: IS_AR ? 'أُلغي البذر. لم يتغير شيء.' : 'Seed cancelled. Nothing was changed.',
-    seedSeeding: IS_AR ? 'جاري البذر...' : 'Seeding...',
-    seedSucceeded: IS_AR ? 'تم بذر المرشدين بنجاح' : 'Advisors seeded successfully',
-    unknownError: IS_AR ? 'خطأ غير معروف' : 'Unknown error',
-    done: IS_AR ? 'تم' : 'Done',
     networkErrorReport: IS_AR ? 'خطأ في الاتصال أثناء تحميل التقرير.' : 'Network error while loading report.',
-    failedLoadReport: IS_AR ? 'تعذّر تحميل التقرير.' : 'Failed to load report.',
-    exportLink: IS_AR ? 'رابط التصدير' : 'Export link',
-    /* Export filters a link still lacks, named for the reader; English keeps
-       the query-parameter names it always showed. */
-    exportField: (f) => (IS_AR ? ({ year: 'السنة', semester: 'الفصل', student_id: 'الرقم الجامعي', course_code: 'رمز المقرر', advisor_id: 'معرّف المرشد', join_years: 'سنوات الالتحاق' }[f] || f) : f),
-    /* requireFields names the empty inputs by element id; Arabic names them
-       by what they hold. */
-    requiredFieldName: (id) => (IS_AR ? (/Year$/.test(id) ? 'السنة' : /Semester$/.test(id) ? 'الفصل' : /Course$/.test(id) ? 'رمز المقرر' : id) : id),
-    rowsPerPage: IS_AR ? 'عدد الصفوف في الصفحة' : 'Rows per page',
   };
   const links = document.querySelectorAll('.nav-link[data-target]');
   const panels = document.querySelectorAll('.panel');
@@ -343,10 +285,9 @@ const IS_AR = document.documentElement.lang === 'ar';
     e.preventDefault();
     const target = link.dataset.target;
     if (!target) return;
-    activatePanel(target);
-    // pushState updates the URL without triggering the browser's
-    // native scroll-to-anchor behaviour that location.hash causes.
+    // pushState and not location.hash, which would scroll to the panel.
     history.pushState(null, '', '#' + target);
+    openNamed(true);
   }));
 
   // ── The first page ────────────────────────────────────────────
@@ -522,7 +463,7 @@ const IS_AR = document.documentElement.lang === 'ar';
   /* The list: a term after the other, and what each course needs; "Unavailable" where that is not
      known, which is not "None". */
   function drawPlanList(plan) {
-    const first = (c) => c.needs.map((one) => (one.length ? sdNeeds(one) : T.noPrereqsShort)).join(' / ');
+    const first = (c) => c.needs.map((one) => (one.length ? sdNeeds(one) : T.none)).join(' / ');
     document.querySelector('#planTable tbody').innerHTML = safeHtml`${plan.terms.map((one) => safeHtml`
       <tr role="row" class="table-group-row"><th role="rowheader" scope="rowgroup" colspan="4">${one.name} <span class="n">${T.pqSum(one.courses.length, one.hours)}</span></th></tr>
       ${one.courses.map((c) => safeHtml`<tr role="row">
@@ -744,7 +685,7 @@ const IS_AR = document.documentElement.lang === 'ar';
     q('sdMeter').firstElementChild.setAttribute('width', String(Math.min(100, (100 * hours) / sdTarget())));
     q('sdNext').innerHTML = picks.length
       ? safeHtml`${picks.map((one) => safeHtml`<li><button type="button" class="row-in" data-course="${one.slot || ''}"><bdi dir="ltr" class="row-code">${one.code}</bdi><span class="row-name"><bdi>${one.name}</bdi></span><span class="row-end">${one.hours ?? ''}</span></button></li>`)}`
-      : safeHtml`<li class="db-none">${recommended ? (sd.recommended ? T.sdNoneRecommended : T.sdRecommendFailed) : T.sdNoneToTake}</li>`;
+      : safeHtml`<li class="db-none">${recommended ? (sd.recommended ? T.sdNoneRecommended : T.sdRecommendFailed) : T.sdNoneIn.open}</li>`;
   }
 
   /* The plan at a glance. A press on a course chooses it; the same courses stand in the list, so
@@ -887,12 +828,18 @@ const IS_AR = document.documentElement.lang === 'ar';
     sdDrawCourse();
   }
 
+  const sdAsks = () => `year=${encodeURIComponent(q('sdYear').value)}&semester=${encodeURIComponent(q('sdTerm').value)}&mode=${sdMode()}`;
+  /* The address names the student. Another one is another step for Back, and so is the way here
+     from another panel. */
+  function sdAddress(number) {
+    const named = new URLSearchParams(window.location.search).get('student_id');
+    const here = (window.location.hash || (named ? '#student' : '')) === '#student' && (!named || named === number);
+    history[here ? 'replaceState' : 'pushState'](null, '', `/?student_id=${encodeURIComponent(number)}&${sdAsks()}#student`);
+  }
   function sdLinks(number) {
-    const asked = `student_id=${encodeURIComponent(number)}&year=${encodeURIComponent(q('sdYear').value)}&semester=${encodeURIComponent(q('sdTerm').value)}&mode=${sdMode()}`;
-    q('studentCsvLink').href = `/export/student.csv?${asked}`;
+    q('studentCsvLink').href = `/export/student.csv?student_id=${encodeURIComponent(number)}&${sdAsks()}`;
     q('spCsvExport').href = `/export/student-plan.csv?student_id=${encodeURIComponent(number)}&eligibility_mode=${sdMode()}`;
     q('studentCtxFullProfile').href = `/planner/?student=${encodeURIComponent(number)}`;
-    history.replaceState(null, '', `/?${asked}#student`);
     carry({ student_id: 'studentIdInput', year: 'sdYear', semester: 'sdTerm' });
     exSync();
   }
@@ -908,20 +855,20 @@ const IS_AR = document.documentElement.lang === 'ar';
     if (!loaded) q('sdAlerts').hidden = true;
   }
 
-  let sdAsked = 0;
+  /* The student who was asked for last: the one the page came with, to begin with. */
+  let sdAsked = 0, sdFor = q('studentIdInput').value.trim();
   async function sdLoad(recommended) {
-    const number = q('studentIdInput').value.trim();
-    if (!number) return;
-    const mine = ++sdAsked;
-    const look = q('loadStudentPlan');
-    look.setAttribute('aria-busy', 'true');
-    q('sdWork').setAttribute('aria-busy', 'true');
+    const number = q('studentIdInput').value.trim(), mine = ++sdAsked;
+    const busy = (is) => [q('loadStudentPlan'), q('sdWork')].forEach((one) => { if (is) one.setAttribute('aria-busy', 'true'); else one.removeAttribute('aria-busy'); });
+    sdFor = number;
+    busy(Boolean(number));
+    if (!number) { sd = null; sdPage(); return; }
+    sdAddress(number);
     let res, data, next = recommended, error = '';
     try {
-      const asked = `year=${encodeURIComponent(q('sdYear').value)}&semester=${encodeURIComponent(q('sdTerm').value)}&mode=${sdMode()}`;
       const [plan, said] = await Promise.all([
         fetchJsonWithRetry(`/report/student-plan/?student_id=${encodeURIComponent(number)}&eligibility_mode=${sdMode()}`),
-        recommended ? null : fetchJsonWithRetry(`/recommend/${encodeURIComponent(number)}/?${asked}`).catch(() => null),
+        recommended ? null : fetchJsonWithRetry(`/recommend/${encodeURIComponent(number)}/?${sdAsks()}`).catch(() => null),
       ]);
       ({ res, data } = plan);
       if (said) next = said.res.ok ? said.data.recommendations : null;
@@ -930,8 +877,7 @@ const IS_AR = document.documentElement.lang === 'ar';
       error = T.failedLoadPlan;
     }
     if (mine !== sdAsked) return;
-    look.removeAttribute('aria-busy');
-    q('sdWork').removeAttribute('aria-busy');
+    busy(false);
     if (error) sd = null;
     else { sdDraw(data, next ?? null); sdLinks(number); }
     sdPage(error);
@@ -990,18 +936,6 @@ const IS_AR = document.documentElement.lang === 'ar';
     /* Proxy to new notify engine */
     if (ok) notify.success(message);
     else    notify.error(message);
-  }
-
-  function requireFields(fieldIds, metaId, label) {
-    const missing = fieldIds.filter((id) => !(String(q(id)?.value || '').trim()));
-    if (!missing.length) return true;
-    const msg = T.missingRequired(label, missing.map(T.requiredFieldName).join(T.listSep));
-    const meta = q(metaId);
-    /* A successful run hides its banner; a later validation failure has to
-       bring it back or the message lands in a hidden element. */
-    if (meta) { meta.textContent = msg; meta.classList.remove('d-none'); }
-    toast(msg, false);
-    return false;
   }
 
   async function fetchJsonWithRetry(url, retries = 2, delayMs = 350) {
@@ -1274,7 +1208,7 @@ const IS_AR = document.documentElement.lang === 'ar';
         <td role="cell" class="ba-code is-main"><bdi dir="ltr">${one.course_code}</bdi></td>
         <td role="cell" class="ba-name is-main"><bdi>${one.name}</bdi></td>
         <td role="cell" class="ba-programs">${codesOf(one.programs)}</td>
-        <td role="cell" class="num ba-n" data-label="${T.baStudents}">${barOf(one.count / courses[0].count)}<b>${one.count}</b></td></tr>`)}`;
+        <td role="cell" class="num ba-n" data-label="${T.students}">${barOf(one.count / courses[0].count)}<b>${one.count}</b></td></tr>`)}`;
       clearTableSort(q('batchTable'));
     },
   });
@@ -1820,7 +1754,7 @@ const IS_AR = document.documentElement.lang === 'ar';
 
     const source = () => (q('scrapeSource').value === 'csv' ? 'csv' : 'database');
     /* A run can begin once the last one is known to be over, and it is known whom to read. */
-    const mayStart = () => { start.disabled = !known || running || (source() === 'database' && !roster); };
+    const mayStart = () => { start.disabled = !known || (source() === 'database' && !roster); };
     function say(words, tone = 'critical') {
       const note = q('scrapeMeta');
       note.dataset.tone = tone;
@@ -1863,7 +1797,7 @@ const IS_AR = document.documentElement.lang === 'ar';
     });
     const timeOf = (at) => String(at).slice(11, 16);
     const isToday = (at) => moment(at).toDateString() === new Date().toDateString();
-    const termOf = (said) => T.scTerm(...String(said).split('/'));
+    const termOf = (said) => T.termName(...String(said).split('/'));
 
     /* How far a run has come: the last its counter says in the log,
        2418/3971 [17:32<11:15,  2.30it/s]. */
@@ -1946,7 +1880,7 @@ const IS_AR = document.documentElement.lang === 'ar';
       known = true;
       running = data.running;
       const lost = running && data.process_control_available === false;
-      const fell = data.last_action === 'failed' || String(data.log_tail || '').includes('Traceback');
+      const fell = String(data.log_tail || '').includes('Traceback');
       const now = running ? 'running' : fell ? 'failed' : scTones[data.last_action] && data.last_action !== 'running' ? data.last_action : 'idle';
       state.hidden = false;
       state.dataset.tone = scTones[now] || '';
@@ -2142,7 +2076,6 @@ const IS_AR = document.documentElement.lang === 'ar';
       keep(one.number);
       q('studentIdInput').value = one.number;
       activatePanel('student');
-      history.pushState(null, '', '#student');
       q('sdForm').requestSubmit();
     }
 
@@ -2173,8 +2106,8 @@ const IS_AR = document.documentElement.lang === 'ar';
   /* "?" says the keys. */
   document.addEventListener('keydown', (e) => {
     if (!['?', '؟'].includes(e.key) || e.target.closest('input, textarea, select, .sbp')) return;
-    const keys = q('dbKeys'), from = document.activeElement;
-    if (keys.open) UXControls.dialog.close(keys); else UXControls.dialog.open(keys, { returnFocus: () => from });
+    const keys = q('dbKeys');
+    if (keys.open) UXControls.dialog.close(keys); else UXControls.dialog.open(keys);
   });
 
   /* Wire up sortable tables (provided by shared-ux.js) */
@@ -2184,21 +2117,26 @@ const IS_AR = document.documentElement.lang === 'ar';
   wireSortableTable('elTable');
   wireSortableTable('hpTable');
 
-  const hashTargetRaw = (window.location.hash || '').replace('#', '');
-  /* Redirect hash routes for panels that moved to standalone pages */
+  // ── The address ───────────────────────────────────────────────
+  /* Panels that have become pages of their own. */
   const standaloneRedirects = { advisorportfolio: '/advisor-portfolio/', advisors: '/advisor-portfolio/', usermgmt: '/user-management/', dbadmin: '/db-admin/' };
-  if (standaloneRedirects[hashTargetRaw]) { window.location.href = standaloneRedirects[hashTargetRaw]; }
-  const hashTarget = hashTargetRaw;
-  // If the form was submitted (student_id in query string), force student panel
-  const urlParams = new URLSearchParams(window.location.search);
-  const inferredPanel = urlParams.has('student_id') ? 'student' : null;
-  const startPanel = hashTarget || inferredPanel;
-  if (startPanel && document.getElementById(startPanel)) {
-    activatePanel(startPanel);
-  } else {
-    // Default to overview panel when no hash is present
-    activatePanel('overview');
+  /* Open the panel the address names, `anew` even if it is open; and where it names a student who is
+     not the one on the page, read that one. Says whether it names a panel. */
+  function openNamed(anew) {
+    const name = window.location.hash.slice(1), asked = new URLSearchParams(window.location.search), number = asked.get('student_id') || '';
+    if (standaloneRedirects[name]) window.location.href = standaloneRedirects[name];
+    const panel = document.getElementById(name || (number ? 'student' : 'overview'));
+    if (!panel?.matches('.panel')) return false;
+    if (anew || panel.hidden) activatePanel(panel.id);
+    if (panel.id === 'student' && number !== sdFor) {
+      q('studentIdInput').value = number;
+      Object.entries({ sdYear: 'year', sdTerm: 'semester' }).forEach(([id, part]) => { q(id).value = asked.get(part) || q(id).value; });
+      document.querySelectorAll('input[name="mode"]').forEach((one) => { one.checked = one.value === (asked.get('mode') || sdMode()); });
+      sdLoad();
+    }
+    return true;
   }
+  if (!openNamed(true)) activatePanel('overview');
 
   /* The student the address names: the server has answered what to recommend already. */
   if (q('studentIdInput').value && q('sdError').hidden) {
@@ -2206,13 +2144,8 @@ const IS_AR = document.documentElement.lang === 'ar';
     sdLoad(said === undefined ? undefined : said.split(' ').filter(Boolean));
   } else if (!q('sdError').hidden) sdPage(q('sdError').textContent.trim());
 
-  window.addEventListener('hashchange', () => {
-    const raw = (window.location.hash || '').replace('#', '');
-    if (standaloneRedirects[raw]) { window.location.href = standaloneRedirects[raw]; return; }
-    const target = raw || inferredPanel || 'overview';
-    if (document.getElementById(target)) {
-      activatePanel(target);
-    }
-  });
+  /* Back, Forward and a link to a panel change the address and not the page. Not every browser says
+     it by the same event, and some by both. */
+  ['popstate', 'hashchange'].forEach((name) => window.addEventListener(name, () => openNamed(false)));
 
   /* -- User Management JS → moved to standalone page at /user-management/ -- */

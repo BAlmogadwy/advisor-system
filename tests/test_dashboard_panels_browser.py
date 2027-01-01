@@ -239,6 +239,18 @@ class TheFirstPageTests(_Panels):
             self._close()
         self.assertEqual(self.trouble, [])
 
+    def test_the_way_to_the_content_closes_no_panel(self):
+        page = self._page(self.people["head"])
+        self._ready(page, "/#prereq")
+        page.evaluate("location.hash = 'main-content'")
+        page.wait_for_timeout(200)
+        expect(page.locator("#prereq")).to_be_visible()
+        # An address that names no panel leads to the first one, and the menu says so.
+        self._ready(page, "/?#main-content")
+        expect(page.locator("#overview")).to_be_visible()
+        expect(page.locator('.nav-a[data-target="overview"]')).to_contain_class("active")
+        self.assertEqual(self.trouble, [])
+
 
 class _OfThePlan(_Panels):
     """A panel that reads the plan and its students, as the super administrator sees it."""
@@ -1517,10 +1529,12 @@ class ScrapeTests(_OfThePlan):
     def _look(self, page, status) -> None:
         """Somebody asks for the state again, and it is this one."""
         self.status = a_run_of_the_scraper(status) if isinstance(status, str) else status
-        before = len(self._asked("status"))
-        page.click("#scrapeRefresh")
-        page.wait_for_function("() => !document.querySelector('#scrapeState').hidden")
-        self.assertGreater(len(self._asked("status")), before)
+        with page.expect_response("**/ops/scrape/status/") as answer:
+            page.click("#scrapeRefresh")
+        answer.value.finished()
+        page.evaluate(
+            "() => new Promise((drawn) => requestAnimationFrame(() => setTimeout(drawn)))"
+        )
 
     def _failed(self, page) -> None:
         """A run with students who were not read, and the list of students open."""
@@ -1797,8 +1811,10 @@ class ScrapeTests(_OfThePlan):
         page.evaluate("location.hash = 'batch'")
         expect(page.locator("#scrape")).to_be_hidden()
         self.assertEqual(later(), 0)
+        before = asked()
         page.evaluate("location.hash = 'scrape'")
-        self.assertEqual(later(), 2)
+        later()
+        self.assertEqual(asked(), before + 2)
         # Nothing follows a run that is over, or a server that does not answer.
         page.locator("#scrapeStop").focus()
         self.status = a_run_of_the_scraper("finished")
@@ -1912,8 +1928,11 @@ class GoToTests(_OfThePlan):
         for one in name.all_inner_texts():
             self.assertIn("plan", one.lower())
         expect(page.locator("#cmdPalette [role=status]")).to_have_text(f"{rows.count()} results")
+        expect(rows.first).to_have_attribute("aria-selected", "true")
         # The pages of a group follow those that are called so themselves.
+        page.keyboard.press("ArrowDown")
         page.fill("#cmdInput", "curriculum")
+        expect(rows.first).to_have_attribute("aria-selected", "true")
         self.assertEqual(rows.locator("mark").count(), 0)
         for one in rows.locator(".sbp-opt-sec").all_inner_texts():
             self.assertEqual(one, "Curriculum")
@@ -1935,6 +1954,8 @@ class GoToTests(_OfThePlan):
         rows = page.locator("#cmdResults .sbp-opt")
         groups = page.locator("#cmdResults .sbp-group")
         for number in (MIDDLE, FAILED):
+            page.evaluate("location.hash = 'plan'")
+            expect(page.locator("#plan")).to_be_visible()
             page.keyboard.press("Control+k")
             page.keyboard.type(str(number)[:5])
             page.keyboard.type(str(number)[5:])
@@ -1945,6 +1966,9 @@ class GoToTests(_OfThePlan):
             expect(page.locator("#studentIdInput")).to_have_value(str(number))
             expect(page.locator("#sdRows tr").first).to_be_visible()
             expect(page).to_have_url(re.compile(rf"\?student_id={number}&.*#student$"))
+            # The way back leads to where the number was typed.
+            page.go_back()
+            expect(page.locator("#plan")).to_be_visible()
         # The last one stands first, before the pages.
         page.keyboard.press("Control+k")
         expect(groups).to_have_text(["Recent students", "Pages"])
@@ -2013,6 +2037,10 @@ class GoToTests(_OfThePlan):
                 page.locator("main").evaluate("(el) => Boolean(el.closest('[inert]'))")
             )
             page.keyboard.press("Control+k")
+        page.keyboard.press("End")
+        page.keyboard.press("Escape")
+        page.keyboard.press("Control+k")
+        expect(rows.first).to_be_in_viewport(ratio=1)
         page.keyboard.press("Escape")
         # An Arabic keyboard has another letter on the same key.
         page.evaluate("""document.body.dispatchEvent(new KeyboardEvent('keydown',
@@ -2844,18 +2872,53 @@ class OneStudentTests(_OfThePlan):
         expect(page.locator("#sdPassed")).to_have_text(str(counts[3]))
         self.assertEqual(self.trouble, [])
 
+    def test_back_and_forward_lead_from_one_student_to_the_other(self):
+        page = self._open("/#batch")
+        number, field = page.locator("#sdNumber"), page.locator("#studentIdInput")
+        strict, relaxed = (
+            page.locator(f'#sdMode input[value="{mode}"]') for mode in ("strict", "relaxed")
+        )
+        page.click('#appSidebar [data-target="student"]')
+        for sid in (MIDDLE, FAILED):
+            field.fill(str(sid))
+            page.keyboard.press("Enter")
+            expect(number).to_have_text(str(sid))
+        page.locator("#sdMode").get_by_text("Passed and studying", exact=True).click()
+        expect(page).to_have_url(re.compile(rf"student_id={FAILED}&.*&mode=relaxed#student"))
+        page.go_back()
+        expect(number).to_have_text(str(MIDDLE))
+        expect(field).to_have_value(str(MIDDLE))
+        expect(strict).to_be_checked()
+        self.assertIn(f"student_id={MIDDLE}&year=1448&semester=1&mode=strict#student", page.url)
+        # Before them was another panel, with its own name over it.
+        page.go_back()
+        expect(page.locator("#batch")).to_be_visible()
+        expect(page.locator("#student")).to_be_hidden()
+        expect(page.locator("#currentModule")).to_have_text("Batch Recommender")
+        page.go_forward()
+        expect(number).to_have_text(str(MIDDLE))
+        page.go_forward()
+        expect(number).to_have_text(str(FAILED))
+        expect(relaxed).to_be_checked()
+        # From the menu, where nobody is named, the panel waits for a number.
+        page.go_back()
+        page.go_back()
+        page.click('#appSidebar [data-target="student"]')
+        expect(page.locator("#sdEmpty")).to_be_visible()
+        expect(page.locator("#sdWork")).to_be_hidden()
+        expect(field).to_have_value("")
+        self.assertEqual(self.trouble, [])
+
     def test_what_opens_a_course_is_a_choice(self):
         page = self._open(self.PATH)
         count = page.locator("#sdTab-open .ux-tab-count")
         expect(count).not_to_have_text("")
         strict = int(count.inner_text())
         page.locator("#student").get_by_text("Passed and studying", exact=True).click()
-        page.wait_for_url("**mode=relaxed**")
+        for link in ("#spCsvExport", "#studentCsvLink"):
+            expect(page.locator(link)).to_have_attribute("href", re.compile("mode=relaxed"))
         self.assertGreater(int(count.inner_text()), strict)
-        self.assertIn(
-            "eligibility_mode=relaxed", page.locator("#spCsvExport").get_attribute("href")
-        )
-        self.assertIn("mode=relaxed", page.locator("#studentCsvLink").get_attribute("href"))
+        self.assertIn("&mode=relaxed#student", page.url)
 
     def test_the_map_and_the_list_speak_of_the_same_course(self):
         for viewport in (DESK, TABLET):

@@ -580,7 +580,6 @@ thead .sd-mark::before { display: none !important; }
 .sc-work { grid-template-columns: 268px minmax(0, 1fr) 280px; }
 .sc-set { display: flex; flex-direction: column; border-inline-end: 1px solid var(--line); }
 .sc-set > form > :not(:first-child), .sc-list > form > :not(:first-child) { margin-block-start: 14px; }
-.sc-set :is(.form-select, .form-control) { inline-size: 100%; }
 .sc-set .form-control.sc-many { inline-size: 72px; }
 .sc-label { display: flex; align-items: center; }
 .sc-label > .ux-info { margin-block: -6px; }
