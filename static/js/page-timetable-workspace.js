@@ -1260,14 +1260,6 @@ function generateDefaultSlots() {
     return { slot_config: [], lab_slot_config: [] };
   }
 }
-/* What will be generated, said beside the button. */
-function drawGenerateSummary() {
-  const { programs, section, avoidLate } = generateDialogValues();
-  const side = document.querySelector(`input[name="twGenSection"][value="${section}"]`)?.closest('label')?.textContent.trim();
-  const what = programs.length ? isolatedText(programs.join(' + ')) : (IS_AR ? 'اختر برنامجاً' : 'Choose a programme');
-  const late = avoidLate && $('twGenAvoidLateName')?.textContent;
-  setText($('twGenSummary'), [what, side, TW.generateTimes?.name(), late].filter(Boolean).join(' · '));
-}
 function generateDialogError(message) {
   const error = $('twGenError');
   if (!error) return;
@@ -1289,7 +1281,6 @@ function syncGenerateDialog() {
   const note = $('twGenSlotsEngineNote');
   if (note) setText(note, scheduler ? note.dataset.message || '' : '');
   TW.generateTimes?.onlyDefault(scheduler, note?.textContent || '');
-  drawGenerateSummary();
 }
 function openGenerateDialog() {
   if (workspaceBusy()) {
@@ -1351,12 +1342,10 @@ function wireGenerateDialog() {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
       _changed: () => false, _onError: answer => { refused(answer?.error); return true; },
     }),
-    changed: drawGenerateSummary,
   }) || null;
   dialog.querySelectorAll('[data-dialog-close]').forEach(button => button.addEventListener('click', () => {
     if (TW.generateTimes) TW.generateTimes.leave(closeGenerateDialog); else closeGenerateDialog();
   }));
-  dialog.addEventListener('change', drawGenerateSummary);
   dialog.querySelectorAll('input[name="twGenEngine"]').forEach(radio => radio.addEventListener('change', syncGenerateDialog));
   $('twGenerateForm')?.addEventListener('submit', event => {
     event.preventDefault();
@@ -1367,7 +1356,7 @@ function wireGenerateDialog() {
       return;
     }
     if (!request.programs.length) {
-      generateDialogError(IS_AR ? 'اختر برنامجاً واحداً على الأقل.' : 'Choose at least one programme.');
+      generateDialogError(IS_AR ? 'اختر برنامجاً واحداً على الأقل.' : 'Choose at least one program.');
       return;
     }
     closeGenerateDialog();
@@ -1403,7 +1392,7 @@ async function runGenerate(engine = 'classic', request = {}) {
   if (!token) return;
   try {
     $('twGenStatus').textContent = engine === 'scheduler'
-      ? (IS_AR ? 'جاري التوليد بالمحرك الجديد...' : 'Generating with the new engine...')
+      ? (IS_AR ? 'جاري التوليد بالطريقة الجديدة...' : 'Generating with the new method...')
       : (IS_AR ? 'جاري التوليد...' : 'Generating...');
 
     const data = await twFetch('/ops/tw/generate-workspace/', {

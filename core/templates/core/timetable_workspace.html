@@ -307,96 +307,90 @@ Issues tab, sections to place on the list's count, publish blockers on the Publi
 </div>
 
 {# ── Generate: a new draft scenario, with its own year, term and class times. The times (the list, the day beside it and the editor) are timetable-generate-times.js; the rest is the page's. ── #}
-<dialog id="twGenerateDialog" class="ux-dialog ux-dialog-scroll gen-dialog" aria-labelledby="twGenTitle" aria-describedby="twGenSub">
+<dialog id="twGenerateDialog" class="ux-dialog ux-dialog-scroll gen-dialog" aria-labelledby="twGenTitle" aria-describedby="twGenSub twGenKeeps">
   <form method="dialog" id="twGenerateForm" novalidate>
     <div class="ux-dialog-head">
       <div>
         <h2 class="ux-dialog-title" id="twGenTitle">{% if LANGUAGE_CODE == 'ar' %}توليد جدول{% else %}Generate a timetable{% endif %}</h2>
-        <p class="ux-dialog-sub" id="twGenSub">{% if LANGUAGE_CODE == 'ar' %}ينشئ مسودة سيناريو جديدة من خطط الطلاب. السيناريو المفتوح لا يتغير.{% else %}Creates a new draft scenario from the students' plans. The open scenario is not changed.{% endif %}</p>
+        {# Said by the editor of a list of times. #}
+        <p class="ux-dialog-sub" id="twGenSub" hidden></p>
       </div>
-      <button type="button" class="btn btn-sm btn-neutral btn-icon" data-dialog-close aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق{% else %}Close{% endif %}">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-      </button>
+      <button type="button" class="btn btn-neutral btn-icon" data-dialog-close aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق{% else %}Close{% endif %}">{% icon "close" 16 %}</button>
     </div>
-    <div class="ux-dialog-body gen-body" tabindex="-1">
+    <div class="ux-dialog-body" tabindex="-1">
       <div class="gen-form" id="twGenChoose">
-        <div class="ux-field-row fb-fit">
-          <div class="fb-search fb-sm">
-            <label class="fb-lbl" for="twGenYear">{% if LANGUAGE_CODE == 'ar' %}السنة{% else %}Year{% endif %}</label>
-            <input id="twGenYear" type="text" inputmode="numeric" pattern="[0-9]*" class="fb-w-6ch" value="{{ default_year }}">
+        <div class="ux-field-row">
+          <div class="ux-field">
+            <label class="ux-field-label" for="twGenYear">{% if LANGUAGE_CODE == 'ar' %}السنة{% else %}Year{% endif %}</label>
+            <input id="twGenYear" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" class="form-control gen-year" value="{{ default_year }}">
           </div>
-          <div class="fb-search fb-sm">
-            <label class="fb-lbl" for="twGenTerm">{% if LANGUAGE_CODE == 'ar' %}الفصل{% else %}Sem{% endif %}</label>
-            <input id="twGenTerm" type="text" inputmode="numeric" pattern="[0-9]*" class="fb-w-3ch" value="{{ default_term }}">
+          <div class="ux-field">
+            <label class="ux-field-label" for="twGenTerm">{% if LANGUAGE_CODE == 'ar' %}الفصل{% else %}Term{% endif %}</label>
+            <input id="twGenTerm" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" class="form-control gen-term" value="{{ default_term }}">
           </div>
-          <div class="ux-seg gen-section" role="radiogroup" aria-label="{% if LANGUAGE_CODE == 'ar' %}الشعبة{% else %}Section{% endif %}">
-            <label class="ux-seg-item"><input type="radio" name="twGenSection" value="M" checked>{% if LANGUAGE_CODE == 'ar' %}طلاب (M){% else %}Male (M){% endif %}</label>
-            <label class="ux-seg-item"><input type="radio" name="twGenSection" value="F">{% if LANGUAGE_CODE == 'ar' %}طالبات (F){% else %}Female (F){% endif %}</label>
-          </div>
-        </div>
-        <fieldset class="ux-field">
-          <legend class="ux-field-label">{% if LANGUAGE_CODE == 'ar' %}البرامج{% else %}Programmes{% endif %} <span class="gen-hint">{% if LANGUAGE_CODE == 'ar' %}يُبنى لها الجدول معاً{% else %}timetabled together{% endif %}</span></legend>
-          <div class="gen-programmes" id="twGenProgrammes">{% for code in programme_choices %}<label class="chip-toggle"><input type="checkbox" name="twGenProgramme" value="{{ code }}"><bdi>{{ code }}</bdi></label>{% endfor %}</div>
-        </fieldset>
-        {# The draft's grid columns, set before its first build: the build places classes only in them. #}
-        <fieldset class="ux-field">
-          <legend class="ux-field-label">{% if LANGUAGE_CODE == 'ar' %}أوقات المحاضرات والمعامل{% else %}Class times{% endif %} <span class="gen-hint">{% if LANGUAGE_CODE == 'ar' %}توضع المحاضرات والمعامل فيها فقط{% else %}classes are placed only in these{% endif %}</span></legend>
-          <div class="gen-sets">
-            <div class="gen-sets-list" id="twGenTimesList" role="radiogroup" aria-label="{% if LANGUAGE_CODE == 'ar' %}أوقات المحاضرات والمعامل{% else %}Class times{% endif %}"></div>
-            <div class="gen-sets-foot">
-              <button type="button" class="gen-link" id="twGenTimesNew"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>{% if LANGUAGE_CODE == 'ar' %}أوقات جديدة{% else %}New times{% endif %}</button>
-              <button type="button" class="gen-link gen-link-end" id="twGenTimesEdit" hidden><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/></svg>{% if LANGUAGE_CODE == 'ar' %}تعديل{% else %}Edit{% endif %}</button>
-              <button type="button" class="gen-link" id="twGenTimesDelete" data-tone="danger" hidden><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/></svg>{% if LANGUAGE_CODE == 'ar' %}حذف{% else %}Delete{% endif %}</button>
+          <div class="ux-field">
+            <span class="ux-field-label" id="twGenSideName">{% if LANGUAGE_CODE == 'ar' %}الطلاب{% else %}Students{% endif %}</span>
+            <div class="ux-seg" role="radiogroup" aria-labelledby="twGenSideName">
+              <label class="ux-seg-item"><input type="radio" name="twGenSection" value="M" checked>{% if LANGUAGE_CODE == 'ar' %}طلاب{% else %}Men{% endif %}</label>
+              <label class="ux-seg-item"><input type="radio" name="twGenSection" value="F">{% if LANGUAGE_CODE == 'ar' %}طالبات{% else %}Women{% endif %}</label>
             </div>
           </div>
+        </div>
+        <div class="ux-field" role="group" aria-labelledby="twGenProgrammesName">
+          <span class="ux-field-label" id="twGenProgrammesName">{% if LANGUAGE_CODE == 'ar' %}البرامج التي يُبنى لها الجدول معًا{% else %}Programs timetabled together{% endif %}</span>
+          <div class="gen-programs" id="twGenProgrammes">{% for code in programme_choices %}<label class="chip-toggle"><input type="checkbox" name="twGenProgramme" value="{{ code }}"><bdi>{{ code }}</bdi></label>{% endfor %}</div>
+        </div>
+        {# The draft's times, set before its first build: the build places classes only in them. #}
+        <div class="ux-field" role="group" aria-labelledby="twGenTimesTitle">
+          <div class="gen-named"><span class="ux-field-label" id="twGenTimesTitle">{% if LANGUAGE_CODE == 'ar' %}أوقات المحاضرات والمعامل{% else %}Class times{% endif %}</span>{% info "twGenTimesMean" %}{% if LANGUAGE_CODE == 'ar' %}توضع المحاضرات والمعامل في هذه الأوقات فقط. الأوقات المحفوظة باسم يراها ويستخدمها كل من يبني الجداول.{% else %}Lectures and labs are placed only in these times. Times saved under a name are seen and used by everybody who makes timetables.{% endif %}{% endinfo %}</div>
+          <div class="gen-sets">
+            <div class="gen-sets-list" id="twGenTimesList" role="radiogroup" aria-labelledby="twGenTimesTitle"></div>
+            <button type="button" class="gen-add" id="twGenTimesNew">{% icon "plus" 15 %}{% if LANGUAGE_CODE == 'ar' %}أوقات جديدة{% else %}New times{% endif %}</button>
+          </div>
           <p class="ux-field-hint gen-note" id="twGenTimesNote"></p>
-          {# Empty with the current generator; the page writes data-message into it with the new engine. #}
-          <p class="ux-field-hint gen-note" id="twGenSlotsEngineNote" data-message="{% if LANGUAGE_CODE == 'ar' %}المحرك الجديد يبني على شبكته الثابتة، فيأخذ الأوقات الافتراضية فقط.{% else %}The new scheduler engine builds on its own fixed grid, so it takes the default times only.{% endif %}"></p>
-          {# Kept with the draft: its rebuilds, optimiser runs and copies avoid them too. #}
-          <div class="gen-wish">
-            <label><input type="checkbox" id="twGenAvoidLate" aria-describedby="twGenAvoidLateMeans"><span id="twGenAvoidLateName">{% if LANGUAGE_CODE == 'ar' %}تجنّب الأوقات المتأخرة{% else %}Avoid late classes{% endif %}</span></label>
-            <button type="button" class="ux-info" aria-label="{% if LANGUAGE_CODE == 'ar' %}معنى «تجنّب الأوقات المتأخرة»{% else %}What “Avoid late classes” means{% endif %}" aria-describedby="twGenAvoidLateMeans"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 8h.01"/></svg></button>
-            <span id="twGenAvoidLateMeans" hidden>{% if LANGUAGE_CODE == 'ar' %}لقاءات أقل تبدأ الساعة <bdi dir="ltr">15:45</bdi> أو بعدها. ويبقى بعضها إن كان طلاب سيفقدون مقاعدهم أو لم تتوفر قاعة في وقت أبكر. وقد يطول انتظار الطلاب قليلاً بين اللقاءات.{% else %}Fewer classes start at <bdi dir="ltr">15:45</bdi> or later. Some still do, where students would lose a seat or no room is free earlier. Students may wait a little longer between classes.{% endif %}</span>
+        </div>
+        {# Kept with the draft: its rebuilds, optimiser runs and copies avoid them too. #}
+        <div class="gen-wish">
+          <label class="tick"><input type="checkbox" id="twGenAvoidLate" aria-describedby="twGenAvoidLateMeans"><span id="twGenAvoidLateName">{% if LANGUAGE_CODE == 'ar' %}تجنّب الأوقات المتأخرة{% else %}Avoid late classes{% endif %}</span></label>
+          <button type="button" class="ux-info" aria-label="{% if LANGUAGE_CODE == 'ar' %}معنى «تجنّب الأوقات المتأخرة»{% else %}What “Avoid late classes” means{% endif %}" aria-describedby="twGenAvoidLateMeans">{% icon "info" 16 %}</button>
+          <span id="twGenAvoidLateMeans" hidden>{% if LANGUAGE_CODE == 'ar' %}لقاءات أقل تبدأ الساعة <bdi dir="ltr">15:45</bdi> أو بعدها. ويبقى بعضها إن كان طلاب سيفقدون مقاعدهم أو لم تتوفر قاعة في وقت أبكر. وقد يطول انتظار الطلاب قليلاً بين اللقاءات.{% else %}Fewer classes start at <bdi dir="ltr">15:45</bdi> or later. Some still do, where students would lose a seat or no room is free earlier. Students may wait a little longer between classes.{% endif %}</span>
+        </div>{% if not classic_engine_only %}
+        <div class="gen-method">
+          <span class="ux-field-label" id="twGenMethodName">{% if LANGUAGE_CODE == 'ar' %}الطريقة{% else %}Method{% endif %}</span>
+          <div class="ux-seg" role="radiogroup" aria-labelledby="twGenMethodName">
+            <label class="ux-seg-item"><input type="radio" name="twGenEngine" value="classic" checked>{% if LANGUAGE_CODE == 'ar' %}الحالية{% else %}Current{% endif %}</label>
+            <label class="ux-seg-item"><input type="radio" name="twGenEngine" value="scheduler">{% if LANGUAGE_CODE == 'ar' %}الجديدة{% else %}New{% endif %}</label>
           </div>
-        </fieldset>{% if not classic_engine_only %}
-        <fieldset class="ux-field">
-          <legend class="ux-field-label">{% if LANGUAGE_CODE == 'ar' %}المحرك{% else %}Engine{% endif %}</legend>
-          <div class="ux-choice-grid">
-            <label class="ux-choice"><input type="radio" name="twGenEngine" value="classic" checked>
-              <span class="ux-choice-title">{% if LANGUAGE_CODE == 'ar' %}المولد الحالي{% else %}Current generator{% endif %}</span>
-              <span class="ux-choice-desc">{% if LANGUAGE_CODE == 'ar' %}يقارن 7 طرق ثم يحسّن أيام المدرسين وفراغاتهم{% else %}Compares 7 strategies, then improves instructor days and idle time{% endif %}</span>
-            </label>
-            <label class="ux-choice"><input type="radio" name="twGenEngine" value="scheduler">
-              <span class="ux-choice-title">{% if LANGUAGE_CODE == 'ar' %}المحرك الجديد{% else %}New scheduler engine{% endif %}</span>
-              <span class="ux-choice-desc">{% if LANGUAGE_CODE == 'ar' %}يضيف القاعات وتأكيد تعيين الطلاب، لشعبة واحدة (M أو F){% else %}Adds rooms and confirmed student seating, for one section (M or F){% endif %}</span>
-            </label>
-          </div>
-        </fieldset>{% endif %}
+          {% info "twGenMethodMeans" %}{% if LANGUAGE_CODE == 'ar' %}الحالية: تقارن 7 طرق ثم تحسّن أيام المدرسين وفراغاتهم. الجديدة: تضيف القاعات وتأكيد مقاعد الطلاب، للطلاب أو للطالبات.{% else %}Current: compares 7 strategies, then improves instructor days and idle time. New: adds rooms and confirmed student seating, for men or for women.{% endif %}{% endinfo %}
+          {# Empty with the current method; the page writes data-message into it with the new one. #}
+          <p class="ux-field-hint gen-note" id="twGenSlotsEngineNote" data-message="{% if LANGUAGE_CODE == 'ar' %}الطريقة الجديدة تبني على شبكتها الثابتة، فتأخذ الأوقات الافتراضية فقط.{% else %}The new method builds on its own fixed grid, so it takes the default times only.{% endif %}"></p>
+        </div>{% endif %}
       </div>
       {# The editor of one list of times; timetable-generate-times.js draws its rows. #}
       <div class="gen-form" id="twGenEdit" hidden>
         <div class="ux-field">
           <label class="ux-field-label" for="twGenTimesName">{% if LANGUAGE_CODE == 'ar' %}اسم الأوقات{% else %}Name of these times{% endif %}</label>
-          <input id="twGenTimesName" type="text" class="gen-name" maxlength="60" dir="auto" autocomplete="off" placeholder="{% if LANGUAGE_CODE == 'ar' %}مثال: أوقات رمضان{% else %}For example: Ramadan times{% endif %}" aria-describedby="twGenTimesNameError">
+          <input id="twGenTimesName" type="text" class="form-control" maxlength="60" dir="auto" autocomplete="off" placeholder="{% if LANGUAGE_CODE == 'ar' %}مثال: أوقات رمضان{% else %}For example: Ramadan times{% endif %}" aria-describedby="twGenTimesNameError">
           <p class="ux-field-error" id="twGenTimesNameError" hidden></p>
         </div>
         <div class="gen-lists">
           <div class="gen-list" role="group" aria-labelledby="twGenLecturesTitle">
-            <h3 class="ux-field-label" id="twGenLecturesTitle">{% if LANGUAGE_CODE == 'ar' %}المحاضرات{% else %}Lectures{% endif %} <span class="gen-hint" id="twGenLecturesCount"></span></h3>
+            <h3 class="ux-field-label" id="twGenLecturesTitle">{% if LANGUAGE_CODE == 'ar' %}المحاضرات{% else %}Lectures{% endif %} <span class="n" id="twGenLecturesCount"></span></h3>
             <div id="twGenLectures"></div>
           </div>
           <div class="gen-list" role="group" aria-labelledby="twGenLabsTitle">
-            <h3 class="ux-field-label" id="twGenLabsTitle">{% if LANGUAGE_CODE == 'ar' %}المعامل{% else %}Labs{% endif %} <span class="gen-hint" id="twGenLabsCount"></span></h3>
+            <h3 class="ux-field-label" id="twGenLabsTitle">{% if LANGUAGE_CODE == 'ar' %}المعامل{% else %}Labs{% endif %} <span class="n" id="twGenLabsCount"></span></h3>
             <div id="twGenLabs"></div>
           </div>
         </div>
-        <p class="gen-locked" id="twGenLocked" hidden><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3"/></svg><span></span></p>
+        <p class="gen-locked" id="twGenLocked" hidden>{% icon "lock" 14 %}<span></span></p>
       </div>
       <aside class="gen-side" aria-labelledby="twGenDayTitle">
         <h3 class="gen-side-title" id="twGenDayTitle">{% if LANGUAGE_CODE == 'ar' %}شكل اليوم في المسودة{% else %}The day in the draft{% endif %}</h3>
-        <p class="gen-side-name" id="twGenDayName" dir="auto"></p>
+        {# Whose times these are, for who does not see the chosen row beside them. #}
+        <p class="visually-hidden" id="twGenDayName" dir="auto"></p>
         <div id="twGenDay"></div>
-        <p class="gen-key"><i class="gen-prayer" aria-hidden="true"></i><span>{% if LANGUAGE_CODE == 'ar' %}صلاة الظهر: تجنّب محاضرة تبدأ بين <bdi dir="ltr">11:30</bdi> و<bdi dir="ltr">12:59</bdi>{% else %}Midday prayer: avoid a lecture that starts between <bdi dir="ltr">11:30</bdi> and <bdi dir="ltr">12:59</bdi>{% endif %}</span></p>
+        <p class="gen-key"><i class="gen-prayer" aria-hidden="true"></i><span>{% if LANGUAGE_CODE == 'ar' %}صلاة الظهر: لا تبدأ محاضرة هنا{% else %}Midday prayer: no lecture starts here{% endif %}</span></p>
       </aside>
     </div>
     <p class="tw-gen-error" id="twGenError" role="alert" hidden></p>
@@ -405,17 +399,14 @@ Issues tab, sections to place on the list's count, publish blockers on the Publi
     {# What the notes above say is spoken from here: outside the part that scrolls. #}
     <p class="visually-hidden" id="twGenTimesStatus" role="status"></p>
     <div class="ux-dialog-foot" id="twGenFoot">
-      <p class="ux-dialog-foot-note gen-summary" id="twGenSummary"></p>
-      <button type="button" class="btn btn-sm btn-neutral" data-dialog-close>{% if LANGUAGE_CODE == 'ar' %}إلغاء{% else %}Cancel{% endif %}</button>
-      <button type="submit" class="btn btn-sm btn-primary" id="twGenerateRun">
-        <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>
-        {% if LANGUAGE_CODE == 'ar' %}توليد{% else %}Generate{% endif %}
-      </button>
+      <p class="ux-dialog-foot-note tw-if-open" id="twGenKeeps">{% if LANGUAGE_CODE == 'ar' %}الجدول المفتوح لا يتغير{% else %}The open timetable does not change{% endif %}</p>
+      <button type="button" class="btn btn-neutral" data-dialog-close>{% if LANGUAGE_CODE == 'ar' %}إلغاء{% else %}Cancel{% endif %}</button>
+      <button type="submit" class="btn btn-primary" id="twGenerateRun">{% if LANGUAGE_CODE == 'ar' %}توليد{% else %}Generate{% endif %}</button>
     </div>
     <div class="ux-dialog-foot" id="twGenEditFoot" hidden>
-      <button type="button" class="btn btn-sm btn-neutral gen-back" id="twGenTimesBack">{% if LANGUAGE_CODE == 'ar' %}رجوع{% else %}Back{% endif %}</button>
-      <button type="button" class="btn btn-sm btn-neutral" id="twGenTimesOnce">{% if LANGUAGE_CODE == 'ar' %}استخدام دون حفظ{% else %}Use without saving{% endif %}</button>
-      <button type="submit" class="btn btn-sm btn-primary" id="twGenTimesSave">{% if LANGUAGE_CODE == 'ar' %}حفظ واستخدام{% else %}Save and use{% endif %}</button>
+      <button type="button" class="btn btn-neutral gen-back" id="twGenTimesBack">{% if LANGUAGE_CODE == 'ar' %}رجوع{% else %}Back{% endif %}</button>
+      <button type="button" class="btn btn-neutral" id="twGenTimesOnce">{% if LANGUAGE_CODE == 'ar' %}استخدام دون حفظ{% else %}Use without saving{% endif %}</button>
+      <button type="submit" class="btn btn-primary" id="twGenTimesSave">{% if LANGUAGE_CODE == 'ar' %}حفظ واستخدام{% else %}Save and use{% endif %}</button>
     </div>
   </form>
 </dialog>
