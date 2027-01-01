@@ -1,111 +1,39 @@
-{% extends "core/base.html" %}
-{% load i18n %}{% get_current_language as LANGUAGE_CODE %}
+{% extends "core/gate.html" %}
+{% load i18n icons %}{% get_current_language as LANGUAGE_CODE %}
 
-{% block title %}{% if LANGUAGE_CODE == 'ar' %}تسجيل الدخول — لوحة تحكم المرشد{% else %}Advisor Dashboard Login{% endif %}{% endblock %}
+{% block title %}{% if LANGUAGE_CODE == 'ar' %}تسجيل الدخول{% else %}Sign in{% endif %}{% endblock %}
 
-{% block extra_css %}{# All login styles live in static/css/global.css (LOGIN section). #}{% endblock %}
+{% block gate_tabs %}
+<nav class="gate-tabs" aria-label="{% if LANGUAGE_CODE == 'ar' %}الدخول بصفة{% else %}Sign in as{% endif %}">
+  <a href="{% url 'student_login' %}">{% if LANGUAGE_CODE == 'ar' %}الطالب{% else %}Student{% endif %}</a>
+  <a href="{% url 'login' %}" aria-current="page">{% if LANGUAGE_CODE == 'ar' %}منسوبو الجامعة{% else %}Staff{% endif %}</a>
+</nav>
+{% endblock %}
 
-{% block body %}
-  <div class="login-wrap" role="main">
-    <div class="login-card">
-      <!-- Avatar -->
-      <div class="login-avatar" aria-hidden="true">
-        <svg viewBox="0 0 24 24"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c0 1.66 2.69 3 6 3s6-1.34 6-3v-5"/></svg>
-      </div>
-
-      <h1 class="login-title">{% if LANGUAGE_CODE == 'ar' %}لوحة تحكم المرشد{% else %}Advisor Dashboard{% endif %}</h1>
-      <p class="login-sub">{% if LANGUAGE_CODE == 'ar' %}أدخل بيانات اعتمادك للمتابعة{% else %}Sign in with your account to continue{% endif %}</p>
-
-      <div aria-live="polite" aria-atomic="true">
-        {% if error %}<div class="login-alert" role="alert">{{ error }}</div>{% endif %}
-      </div>
-
-      <form method="post" aria-label="{% if LANGUAGE_CODE == 'ar' %}نموذج تسجيل الدخول{% else %}Login form{% endif %}" novalidate>
-        {% csrf_token %}
-        {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
-        <!-- Username or email -->
-        <div class="neu-input-group">
-          <svg class="neu-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-          <label for="id_username" class="sr-only">{% if LANGUAGE_CODE == 'ar' %}اسم المستخدم أو البريد الجامعي{% else %}Username or email{% endif %}</label>
-          <input id="id_username" name="username" type="text" placeholder="{% if LANGUAGE_CODE == 'ar' %}اسم المستخدم أو البريد الجامعي{% else %}Username or email{% endif %}" required autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" autofocus aria-required="true">
-        </div>
-        <!-- Password -->
-        <div class="neu-input-group">
-          <svg class="neu-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-          <label for="id_password" class="sr-only">{% if LANGUAGE_CODE == 'ar' %}كلمة المرور{% else %}Password{% endif %}</label>
-          <input id="id_password" name="password" type="password" placeholder="{% if LANGUAGE_CODE == 'ar' %}كلمة المرور{% else %}Password{% endif %}" required autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" aria-required="true">
-          <button type="button" class="pw-toggle" id="pwToggle" aria-label="{% if LANGUAGE_CODE == 'ar' %}إظهار كلمة المرور{% else %}Show password{% endif %}" tabindex="0">
-            <svg class="pw-eye-open" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-            <svg class="pw-eye-shut d-none" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
-          </button>
-        </div>
-        <button type="submit" class="neu-btn" id="loginBtn">
-          <span class="neu-btn-spinner" aria-hidden="true"></span>
-          <span class="neu-btn-text">{% if LANGUAGE_CODE == 'ar' %}تسجيل الدخول{% else %}Sign in{% endif %}</span>
-        </button>
-      </form>
-    </div>
-
-    <div class="login-lang">
-      <form action="/i18n/setlang/" method="post" class="d-inline">
-        {% csrf_token %}
-        <input type="hidden" name="next" value="{{ request.get_full_path }}">
-        <label for="login-lang-select" class="sr-only">{% if LANGUAGE_CODE == 'ar' %}اللغة{% else %}Language{% endif %}</label>
-        <select id="login-lang-select" name="language" onchange="this.form.submit()" aria-label="{% if LANGUAGE_CODE == 'ar' %}تغيير اللغة{% else %}Change language{% endif %}">
-          <option value="en" {% if LANGUAGE_CODE == 'en' %}selected{% endif %}>English</option>
-          <option value="ar" {% if LANGUAGE_CODE == 'ar' %}selected{% endif %}>العربية</option>
-        </select>
-      </form>
+{% block gate %}
+<h1 class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}دخول منسوبي الجامعة{% else %}Staff sign-in{% endif %}</h1>
+<form method="post" class="gate-form" novalidate>
+  {% csrf_token %}
+  {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
+  <div class="gate-field">
+    <label for="id_username">{% if LANGUAGE_CODE == 'ar' %}اسم المستخدم أو البريد الجامعي{% else %}Username or email{% endif %}</label>
+    <input id="id_username" name="username" type="text" class="form-control" dir="ltr" required autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" autofocus{% if error %} aria-invalid="true" aria-describedby="gateError"{% endif %}>
+  </div>
+  <div class="gate-field">
+    <label for="id_password">{% if LANGUAGE_CODE == 'ar' %}كلمة المرور{% else %}Password{% endif %}</label>
+    <div class="gate-secret">
+      <input id="id_password" name="password" type="password" class="form-control" dir="ltr" required autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false"{% if error %} aria-invalid="true" aria-describedby="gateError"{% endif %}>
+      <button type="button" class="ux-iconbtn btn btn-ghost" id="gateShow" hidden aria-pressed="false" aria-label="{% if LANGUAGE_CODE == 'ar' %}إظهار كلمة المرور{% else %}Show password{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}إظهار كلمة المرور{% else %}Show password{% endif %}">{% icon "eye" 18 %}</button>
     </div>
   </div>
+  {% if error %}<p class="gate-alert" id="gateError" role="alert">{% icon "alert" 16 %}<span>{{ error }}</span></p>{% endif %}
+  <button type="submit" class="gate-go btn btn-primary">{% if LANGUAGE_CODE == 'ar' %}تسجيل الدخول{% else %}Sign in{% endif %}</button>
+</form>
+{% endblock %}
 
-  <!-- Theme toggle (bottom-right corner) -->
-  <button type="button" class="login-theme-toggle" id="loginThemeToggle"
-    title="{% if LANGUAGE_CODE == 'ar' %}تبديل الوضع الداكن{% else %}Toggle dark mode{% endif %}"
-    aria-label="{% if LANGUAGE_CODE == 'ar' %}تبديل الوضع الداكن{% else %}Toggle dark mode{% endif %}">
-    <span class="lt-icon-light" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg></span>
-    <span class="lt-icon-dark" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg></span>
-  </button>
-
-  <script>
-  (function() {
-    /* Login form loading state */
-    var form = document.querySelector('form[method="post"][novalidate]');
-    var btn = document.getElementById('loginBtn');
-    if (form && btn) {
-      form.addEventListener('submit', function() {
-        btn.disabled = true;
-        btn.classList.add('is-loading');
-      });
-    }
-    /* Password visibility toggle */
-    var toggle = document.getElementById('pwToggle');
-    var pw = document.getElementById('id_password');
-    if (toggle && pw) {
-      var eyeOpen = toggle.querySelector('.pw-eye-open');
-      var eyeShut = toggle.querySelector('.pw-eye-shut');
-      toggle.setAttribute('aria-pressed', 'false');
-      toggle.addEventListener('click', function() {
-        var show = pw.type === 'password';
-        pw.type = show ? 'text' : 'password';
-        eyeOpen.classList.toggle('d-none', show);
-        eyeShut.classList.toggle('d-none', !show);
-        toggle.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
-        toggle.setAttribute('aria-pressed', String(show));
-        pw.focus();
-      });
-    }
-
-    /* Theme toggle (login page) */
-    var themeBtn = document.getElementById('loginThemeToggle');
-    if (themeBtn) {
-      themeBtn.addEventListener('click', function() {
-        var current = document.documentElement.getAttribute('data-theme') || 'light';
-        var next = current === 'dark' ? 'light' : 'dark';
-        document.documentElement.setAttribute('data-theme', next);
-        localStorage.setItem('theme', next);
-      });
-    }
-  })();
-  </script>
+{% block gate_after %}
+<details class="gate-help">
+  <summary>{% if LANGUAGE_CODE == 'ar' %}لا أستطيع تسجيل الدخول{% else %}I cannot sign in{% endif %}</summary>
+  <p>{% if LANGUAGE_CODE == 'ar' %}نسيت كلمة المرور؟ يعطيك مدير النظام كلمة جديدة.{% else %}Forgotten your password? The administrator gives you a new one.{% endif %}</p>
+</details>
 {% endblock %}
