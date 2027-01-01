@@ -97,6 +97,17 @@ def test_the_page_names_the_folder_and_the_version_of_the_helper(
     assert settings.PORTAL_HELPER_FOLDER in page
 
 
+def test_whoever_is_not_signed_in_comes_to_the_form_and_then_to_the_page() -> None:
+    User.objects.create_superuser("owner", password="not-used-here")
+    client = Client()
+    first = client.get(PAGE)
+    assert (first.status_code, first["Location"]) == (302, f"/login/?next={PAGE}")
+    then = client.post(first["Location"], {"username": "owner", "password": "not-used-here"})
+    assert (then.status_code, then["Location"]) == (302, PAGE)
+    # What the page's script asks is refused, and the page says so in its own words.
+    assert Client().post(READ, "{}", content_type="application/json").status_code == 401
+
+
 @pytest.mark.parametrize("missing", ["debug", "folder", "computer"])
 def test_it_is_not_there_unless_all_three_hold(owner: Client, settings: Any, missing: str) -> None:
     settings.DEBUG = missing != "debug"

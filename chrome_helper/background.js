@@ -80,8 +80,9 @@ async function open() {
   await chrome.windows.update(opened.windowId, { focused: true });
   const { tab, said } = await portalNow();
   if (!tab) return { ok: true };
-  /* From another page of the portal to the sign-in page, unless the person is just leaving it. */
-  const away = said?.state !== 'ready' && tab.status === 'complete' && tab.url !== SIGN_IN;
+  /* To the sign-in page, unless it is there, or the person is just leaving the page. */
+  const signsIn = tab.url === SIGN_IN && said?.here === 'signed_out';
+  const away = said?.state !== 'ready' && tab.status === 'complete' && !signsIn;
   if (said ? away : neverCame(tab)) await chrome.tabs.update(tab.id, { url: SIGN_IN });
   return { ok: true };
 }

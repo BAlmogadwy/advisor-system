@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from django.conf import settings
+from django.contrib.auth.decorators import login_required
 from django.http import Http404, HttpRequest, HttpResponse, JsonResponse
 from django.http.response import HttpResponseBase
 from django.shortcuts import render
@@ -46,6 +47,7 @@ def _only_on_this_computer(
     return wrapped
 
 
+@login_required(login_url="login")
 @role_required(ROLE_SUPER_ADMIN)
 @_only_on_this_computer
 @require_GET

@@ -248,6 +248,7 @@
 
   /* Asked by using it: does the portal show the empty form? Its sign-in page looks the same with
      a session and without. The answer is kept for some seconds, since the site asks often. */
+  const here = () => whatIs(document, 'plan');
   let known;
   let knownAt;
   async function look() {
@@ -255,7 +256,7 @@
       const { what } = await fetched(addressOf('plan'), {}, TRIES[0].within, 'plan');
       if (what === 'form') return { state: 'ready' };
       /* The error page in the tab itself: this session gets no further, not even to sign in. */
-      if (whatIs(document, 'plan') === 'portal_error') return { state: 'portal_error', stuck: true };
+      if (here() === 'portal_error') return { state: 'portal_error', stuck: true };
       return { state: what };
     } catch (error) {
       if (!(error instanceof Trouble)) throw error;
@@ -267,7 +268,7 @@
       known = look();
       knownAt = performance.now();
     }
-    return { me, ...(await known) };
+    return { me, here: here(), ...(await known) };
   }
 
   const DOES = { state, quick, where, go, send, take };

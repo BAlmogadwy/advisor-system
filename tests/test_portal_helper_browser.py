@@ -380,6 +380,13 @@ class PortalHelperBrowserTests(StaticLiveServerTestCase):
         press.click()
         page.wait_for_timeout(2000)
         self.assertEqual(self.portal.asked.count("GET staffLogin.do preLogin"), 1)
+        # Also where something else stands at its address.
+        busy = {"status": 503, "body": "<h1>Service Unavailable</h1>"}
+        address = f"{HOME}staffLogin.do?ex=preLogin"
+        tab.route(address, lambda route: route.fulfill(**busy), times=1)
+        tab.goto(address)
+        press.click()
+        tab.locator("#signIn").wait_for()
         # From any other page of the portal.
         tab.goto(f"{HOME}staffWelcomePage.do")
         press.click()
