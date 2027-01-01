@@ -183,7 +183,10 @@
   function show(found, sent) {
     shown = sent;
     const { student, week, changes } = found;
-    q('phWho').textContent = `${student.name} · ${student.id} · ${student.program}`;
+    /* An Arabic name would take the number to its other side. */
+    const name = document.createElement('bdi');
+    name.textContent = student.name;
+    q('phWho').replaceChildren(name, ` · ${student.id} · ${student.program}`);
     q('phFound').textContent = found.complete
       ? `Read: ${found.courses} courses of the study plan, and ${week.length} ${week.length === 1 ? 'section' : 'sections'} in the timetable of ${found.term}.`
       : `Read: ${found.courses} courses of the study plan. The portal shows no timetable for this student and does not say of which term, so this page does not save it.`;

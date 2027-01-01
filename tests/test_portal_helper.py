@@ -6,6 +6,7 @@ What the helper itself does in a browser is in test_portal_helper_browser.py.
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 import pytest
@@ -95,6 +96,14 @@ def test_the_page_names_the_folder_and_the_version_of_the_helper(
     with open(f"{settings.PORTAL_HELPER_FOLDER}/manifest.json", encoding="utf-8") as file:
         assert f'data-version="{json.load(file)["version"]}"' in page
     assert settings.PORTAL_HELPER_FOLDER in page
+
+
+def test_its_english_words_keep_their_order_in_an_arabic_frame(owner: Client) -> None:
+    page = owner.get(PAGE, HTTP_ACCEPT_LANGUAGE="ar").content.decode()
+    assert re.search(r'<html[^>]* dir="rtl"', page)
+    # Without this the full stops and the numbers of the steps stand on the wrong side.
+    assert re.search(r'id="phRoot" lang="en" dir="ltr"', page)
+    assert '<span lang="en" dir="ltr">Your own Chrome reads' in page
 
 
 def test_whoever_is_not_signed_in_comes_to_the_form_and_then_to_the_page() -> None:

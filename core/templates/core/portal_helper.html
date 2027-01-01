@@ -11,14 +11,15 @@
 
 {% block page_chips %}<span class="plb-kicker">Trial</span>{% endblock %}
 
-{% block page_intro %}<p class="mb-0">Your own Chrome reads the student's study plan and timetable, because you are signed in to the portal there. This page shows what is new. It is only on this computer: nothing goes online.</p>{% endblock %}
+{% block page_intro %}<p class="mb-0"><span lang="en" dir="ltr">Your own Chrome reads the student's study plan and timetable, because you are signed in to the portal there. This page shows what is new. It is only on this computer: nothing goes online.</span></p>{% endblock %}
 
 {% block content %}
 {% comment %}
-  A trial on one's own computer, in English only. Everything under "data-" is for the script,
-  which talks to the Chrome helper (chrome_helper/) and then to this site.
+  A trial on one's own computer, in English only: it says so, for the frame around it may be in
+  Arabic. Everything under "data-" is for the script, which talks to the Chrome helper
+  (chrome_helper/) and then to this site.
 {% endcomment %}
-<div class="plb stp ttr ph" id="phRoot" data-version="{{ version }}" data-read="{% url 'portal_helper_read' %}">
+<div class="plb stp ttr ph" id="phRoot" lang="en" dir="ltr" data-version="{{ version }}" data-read="{% url 'portal_helper_read' %}">
 
 <section class="ttr-card" aria-labelledby="phReadyTitle">
   <h2 id="phReadyTitle">1. Get ready</h2>

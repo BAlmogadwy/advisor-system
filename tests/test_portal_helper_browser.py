@@ -220,6 +220,7 @@ class PortalHelperBrowserTests(StaticLiveServerTestCase):
         self._sign_in(page)
         self._read(page)
         expect(page.locator("#phWho")).to_have_text(f"{NEW_NAME} · {STUDENT} · CS2")
+        expect(page.locator("#phWho bdi")).to_have_text(NEW_NAME)
         expect(page.locator("#phFound")).to_have_text(
             "Read: 30 courses of the study plan, and 1 section in the timetable of 1448/1."
         )
