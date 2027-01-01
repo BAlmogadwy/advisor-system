@@ -112,58 +112,15 @@ def test_what_counts_as_english() -> None:
         assert english_in(same) == [], same
 
 
-class DashboardArabicTests(panels._OfThePlan):
+class DashboardArabicTests(panels._EveryPanel):
     """The dashboard of the super administrator, who has every panel."""
-
-    def _ready(self, page, path: str) -> None:
-        scraper = {
-            "status": panels.a_run_of_the_scraper("failed"),
-            "source-summary": {"ok": True, "database": panels.ScrapeTests.ROSTER},
-        }
-        page.route(
-            "**/ops/scrape/**",
-            lambda route: route.fulfill(json=scraper[route.request.url.split("/")[-2]]),
-        )
-        super()._ready(page, path)
 
     def _arabic(self, path: str):
         return self._open(path, language="ar")
 
     def test_nothing_on_the_page_is_in_english(self) -> None:
-        wait_for = lambda panel, part: (  # noqa: E731
-            lambda page: page.locator(
-                f"#{panel} .db-after:not([aria-busy]) {part}"
-            ).first.wait_for()
-        )
-
-        def reasons(page) -> None:
-            panels.DebugTests()._many(page)
-            page.locator("#dbgTable tbody tr").nth(5).click()
-
-        def who_may(code: str):
-            return lambda page: panels.EligibilityTests()._check(page, code)
-
-        def keys(*pressed: str):
-            return lambda page: [page.keyboard.press(one) for one in pressed]
-
-        looks = (
-            ("/", None),
-            (f"/?student_id={panels.MIDDLE}#student", lambda page: page.click("#sdTab-all")),
-            (f"/?student_id={panels.FAILED}#student", lambda page: page.click("#sdTab-locked")),
-            ("/#batch", panels.BatchTests()._run),
-            ("/#prereq", wait_for("prereq", ".pg-node")),
-            ("/#plan", wait_for("plan", ".pq-course")),
-            ("/#scrape", lambda page: page.locator("#scrapeHistory > li").nth(3).wait_for()),
-            ("/#debug", reasons),
-            ("/#conflictmatrix", panels.ConflictMatrixTests()._run),
-            ("/#eligibility", who_may(panels.EligibilityTests.OPEN)),
-            ("/#eligibility", who_may("XX999")),
-            ("/#advisoradmin", lambda page: page.click("#advSave")),
-            ("/#exports", None),
-            ("/#highpriority", panels.HighPriorityTests()._all_kinds),
-            ("/", keys("Control+k")),
-            ("/", keys("?")),
-        )
+        pressed = lambda key: lambda page: page.keyboard.press(key)  # noqa: E731
+        looks = (*self._looks(), ("/", pressed("Control+k")), ("/", pressed("?")))
         wrong = []
         for path, before in looks:
             page = self._arabic(path)

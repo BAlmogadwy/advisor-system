@@ -1991,6 +1991,8 @@ html[dir="rtl"] :is(.logo-title, .nav-find-btn, .s-usr, .acct-i, .tab-to) { lett
   font-family: var(--font-body);
   font-size:   var(--text-md);
 }
+/* The palette's field always has the keyboard, and its caret says so. */
+.sbp-input:focus-visible { outline: none !important; box-shadow: none !important; }
 .sbp-esc {
   flex:          none;
   padding:       0 5px;
@@ -3981,10 +3983,10 @@ body:has(.pane-foot:not([hidden], [hidden] *)) .content-wrap { padding-block-end
   }
   .shell, main.flex-grow-1 > .content-wrap { display: block !important; }
   main.flex-grow-1, main.flex-grow-1 > .content-wrap { padding-block: 0 !important; }
-  .page-header, .page-header-left { position: static !important; }
+  .page-header, .page-header-left, .list-foot { position: static !important; }
   .page-header-left { padding-inline-start: 0 !important; }
   /* The colours that say something are printed with it. */
-  .bar-of, .pill-status::before { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .bar-of, .pg-map, .pg-legend, .plan-mini, .pill-status::before { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   thead { display: table-header-group; }
   thead th { position: static !important; }
   tr, .mc { break-inside: avoid; }

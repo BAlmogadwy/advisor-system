@@ -197,7 +197,7 @@ a.db-fig:hover > :is(.db-fig-k, strong) { color: var(--text-brand); text-decorat
 /* On a laptop the facts have a line of their own, and the warnings share one with the fields. */
 @media (min-width: 769px) and (max-width: 1399px) {
   .sd-line > .fig-line { flex-basis: 100%; }
-  .sd-alerts { order: 1; flex: 1 1 0; margin: 0; padding: 0; border: 0; }
+  .sd-alerts { order: 1; flex: 1 1 240px; margin: 0; padding: 0 0 8px; border: 0; }
   .sd-ask { order: 2; }
   .sd-line > .fig-line:not([hidden]) ~ .sd-ask { padding-block-start: 0; }
 }
@@ -832,13 +832,13 @@ thead .sd-mark::before { display: none !important; }
 
 /* On paper a panel is as long as what it holds, without the parts one only presses. */
 @media print {
-  html, body, .shell, main { block-size: auto !important; overflow: visible !important; }
-  main[data-fill="viewport"] > .content-wrap, .panel.active.app-fill, .panel .work, .panel .work > :not([hidden]) { display: block !important; block-size: auto !important; overflow: visible !important; }
   .sd-ask, .sd-how, .sd-build, .sd-work .tab-line-end, :is(.sd-work, #plan) .ux-tab:not(.active), .sd-mark, #sdCourse, .pq-mode, .pq-said:not(:has(b)) { display: none !important; }
-  /* Whose plan it is stands in the page's bar. */
-  :is(.page-header, .page-header-right):has([data-for="plan"]:not([hidden])) { position: static; display: flex !important; }
-  .pq-map > .has-lines { zoom: .7; }
-  .panel .work > .work-side { border: 0; }
-  .panel .table-wrap { break-inside: auto !important; }
-  .panel a[href]::after { content: none !important; }
+  .sd-table .sd-code { padding-inline-start: var(--page-pad); }
+  /* How large the plan is stands in the page's bar. */
+  .page-header-right:has([data-for="plan"]:not([hidden])) { display: flex !important; }
+  /* A map is as wide as the sheet, and keeps its colours. */
+  .sd-map, .cx-key, .cx-grid { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .cx-grid { zoom: min(1, 640 / (var(--n) * 24 + 70)); }
+  .cx-grid th[scope="row"], .cx-grid .cx-foot > *, .pq-map > .pg-map:not(.has-lines) .pg-band-lbl { position: static; }
 }
+@media print and (orientation: portrait) { .pq-map > .has-lines { zoom: .7; } }

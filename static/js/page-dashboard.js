@@ -351,7 +351,7 @@ const IS_AR = document.documentElement.lang === 'ar';
         slot: named.length ? code : '',
         codes: shown.map((one) => one.course_code),
         // Men and women can have different ones: then each says whose it is.
-        names: shown.map((one) => (courseDisplayName(one.course_name) || one.course_code) + (one.sides?.length === 1 ? ` (${T.pqOnly[one.sides[0]]})` : '')),
+        names: shown.map((one) => (one.name || one.course_code) + (one.sides?.length === 1 ? ` (${T.pqOnly[one.sides[0]]})` : '')),
         needs: shown.map((one) => [...new Set([...own, ...(one.prerequisites || [])])]),
       };
     });
@@ -2147,5 +2147,3 @@ const IS_AR = document.documentElement.lang === 'ar';
   /* Back, Forward and a link to a panel change the address and not the page. Not every browser says
      it by the same event, and some by both. */
   ['popstate', 'hashchange'].forEach((name) => window.addEventListener(name, () => openNamed(false)));
-
-  /* -- User Management JS → moved to standalone page at /user-management/ -- */

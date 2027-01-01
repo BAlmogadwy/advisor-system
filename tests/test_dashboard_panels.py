@@ -33,7 +33,7 @@ from tests.request_demand_support import section
 pytestmark = pytest.mark.django_db
 
 SID = 4_590_001
-ARABIC = {"CS101": "مقدمة في الحاسب", "CS468": "مقدمة في المعلوماتية الحيوية"}
+ARABIC = {"CS101": "مقدمة في الحاسب (1)", "CS468": "مقدمة في المعلوماتية الحيوية (2)"}
 
 
 @pytest.fixture(autouse=True)
@@ -58,7 +58,8 @@ def _college():
     )  # fmt: skip
     for code, name in ARABIC.items():
         one = section(code, "M1")
-        one.course_name = name
+        # As the registrar writes it.
+        one.course_name = name.replace("(", "( ").replace(")", " )")
         one.save()
     Student.objects.create(
         student_id=SID, name="ABDULRAHMAN ALSUBAIE", program="CS", section="M",
@@ -116,6 +117,9 @@ def test_the_courses_of_a_plan_are_called_as_the_reader_reads(staff, language, n
     courses = [course for term in plan["terms"] for course in term["courses"]]
     assert [course["course_name"] for course in courses] == names
     assert [one["course_name"] for one in courses[2]["electives"]] == [elective]
+    programme = asked(staff, "/report/program-plan/", language, program="CS")["items"]
+    assert [one["name"] for one in programme] == names
+    assert [one["name"] for one in programme[2]["electives"]] == [elective]
     # The plan is what it is without them.
     assert [(course["course_code"], course["status"]) for course in courses] == [
         ("CS101", "passed"),
@@ -200,6 +204,8 @@ def test_an_elective_is_called_as_its_list_calls_it(staff, open_course):
         3,
         None,
     )
+    arabic = asked(staff, "/report/course-eligibility/", "ar", course_code="CS468")
+    assert arabic["per_program"][0]["course"]["name"] == ARABIC["CS468"]
 
 
 def test_one_code_of_two_plans_has_the_name_of_each(staff):
@@ -392,7 +398,7 @@ def test_a_plan_says_which_rows_are_electives_and_what_they_are_this_term(staff)
         name, needs = named[code]
         assert found["CS1"][0] is True
         (course,) = found["CS1"][1]
-        assert set(course) == {"course_code", "course_name", "prerequisites", "sides"}
+        assert set(course) == {"course_code", "course_name", "name", "prerequisites", "sides"}
         assert (course["course_code"], course["course_name"].upper()) == (code, name)
         assert course["sides"] == ["M", "F"]
         assert course["prerequisites"] == needs
@@ -418,12 +424,13 @@ def test_a_plan_says_which_rows_are_electives_and_what_they_are_this_term(staff)
         assert answer.status_code == 400, wrong
 
 
-def test_a_longer_plan_asks_the_database_no_more(staff):
+@pytest.mark.parametrize("language", ["en", "ar"])
+def test_a_longer_plan_asks_the_database_no_more(staff, language):
     def questions() -> int:
         with CaptureQueriesContext(
             connection,
         ) as found:
-            asked(staff, "/report/program-plan/", program="CS")
+            asked(staff, "/report/program-plan/", language, program="CS")
         return len(found)
 
     questions()

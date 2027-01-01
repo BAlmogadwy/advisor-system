@@ -36,6 +36,8 @@ from tests import test_timetable_request_browser as measured
 from tests import test_timetable_request_demand_browser as sums
 from tests.electives_support import map_elective
 from tests.live_server_idle import live_server_paused
+from tests.request_demand_support import section
+from tests.test_on_paper_browser import LOST
 from tests.test_timetable_request_browser import (
     DESK,
     PHONE,
@@ -58,11 +60,17 @@ INSIDE = r"""() => {
     const style = getComputedStyle(el);
     if (/auto|scroll/.test(style.overflowY) && el.scrollHeight > el.clientHeight + 1)
       said.push(`scrolls inside the page: ${name(el)}`);
-    if (el.dir === 'auto' && style.display !== 'inline')
+    if (el.dir === 'auto' && style.display !== 'inline' && style.textAlign === 'start')
       said.push(`takes its side from its words: ${name(el)}`);
   }
   return said;
 }"""
+
+#: What a part keeps back at its side: paper has no scrollbar.
+BESIDE = r"""() => [...document.querySelectorAll('.panel.active *')]
+  .filter((el) => el.checkVisibility() && el.clientWidth > 2 && el.scrollWidth > el.clientWidth + 2
+    && !el.matches('select, input, .visually-hidden') && getComputedStyle(el).overflowX !== 'visible')
+  .map((el) => `cut at the side: ${el.tagName.toLowerCase()}#${el.id}.${el.className}`)"""
 
 #: Names of courses and of people as long as real ones get.
 COURSES = (
@@ -711,6 +719,23 @@ class ConflictMatrixTests(_OfThePlan):
             "#conflictmatrix .db-after:not([aria-busy]), #conflictmatrix .db-note:visible"
         ).first.wait_for()
 
+    @staticmethod
+    def _told(page, matrix: list[list[int]]) -> None:
+        """The report says these numbers, and that nine students are recommended every course."""
+        courses = [f"CS{n}" for n in range(101, 101 + len(matrix))]
+        answer = {
+            "courses": courses, "matrix": matrix, "student_count": 99, "total_students": 120,
+            "students": [
+                {"student_id": 4_010_001 + n, "name": PEOPLE[n % 3], "recommended_courses": courses}
+                for n in range(9)
+            ],
+        }  # fmt: skip
+        page.route("**/report/conflict-matrix/**", lambda route: route.fulfill(json=answer))
+
+    def _forty(self, page) -> None:
+        self._told(page, [[9] * 40 for _course in range(40)])
+        self._run(page)
+
     def _all(self, page) -> None:
         self._run(page)
         page.click("#cmAll")
@@ -736,18 +761,10 @@ class ConflictMatrixTests(_OfThePlan):
     def test_every_text_can_be_read(self):
         def every_blue(page) -> None:
             steps = (3, 8, 15, 25, 40, 90)
-            courses = [f"CS10{n}" for n in range(1, 8)]
             matrix = [
                 [99 if i == j else steps[(max(i, j) - 1) % 6] for j in range(7)] for i in range(7)
             ]
-            answer = {
-                "courses": courses, "matrix": matrix, "student_count": 99, "total_students": 120,
-                "students": [
-                    {"student_id": 4_010_001 + n, "name": PEOPLE[n % 3], "recommended_courses": courses}
-                    for n in range(9)
-                ],
-            }  # fmt: skip
-            page.route("**/report/conflict-matrix/**", lambda route: route.fulfill(json=answer))
+            self._told(page, matrix)
             self._run(page)
             page.locator("#cmGrid button").last.hover()
             expect(page.locator("#conflictmatrix > .ux-info-words")).to_be_visible()
@@ -2560,6 +2577,22 @@ class ProgramPlanTests(_OfThePlan):
 
         self._reads((("admin", self.PATH, self._plan), ("admin", self.PATH, the_list)))
 
+    def test_a_course_is_called_as_the_reader_reads(self):
+        with live_server_paused(self.server_thread):
+            one = section("CS121", "M1")
+            one.course_name = "\u0641\u064a\u0632\u064a\u0627\u0621 ( 2 )"
+            one.save()
+        page = self._open(self.PATH, language="ar")
+        self._plan(page)
+
+        def called(code: str):
+            return page.locator(f'#planTerms [data-course="{code}"] .pq-name')
+
+        expect(called("CS121")).to_have_text("\u0641\u064a\u0632\u064a\u0627\u0621 (2)")
+        # Nobody has an Arabic name for this one.
+        expect(called("CS131")).to_have_text(course_name(COURSES[4]))
+        self.assertEqual(self.trouble, [])
+
     def test_the_terms_stand_beside_each_other_with_their_hours(self):
         self._short_term()
         page = self._open(self.PATH, viewport={"width": 1440, "height": 900})
@@ -2992,3 +3025,91 @@ class OneStudentTests(_OfThePlan):
         page.keyboard.press("Enter")
         expect(page.locator("#sdWork")).to_be_visible()
         expect(page.locator("#sdError")).to_be_hidden()
+
+
+class _EveryPanel(_OfThePlan):
+    """All the panels of the super administrator, each with its answer."""
+
+    def _ready(self, page, path: str) -> None:
+        scraper = {
+            "status": a_run_of_the_scraper("failed"),
+            "source-summary": {"ok": True, "database": ScrapeTests.ROSTER},
+        }
+        page.route(
+            "**/ops/scrape/**",
+            lambda route: route.fulfill(json=scraper[route.request.url.split("/")[-2]]),
+        )
+        super()._ready(page, path)
+
+    @staticmethod
+    def _looks():
+        """The way to each panel, and what somebody does there first."""
+
+        def wait_for(panel: str, part: str):
+            there = f"#{panel} .db-after:not([aria-busy]) {part}"
+            return lambda page: page.locator(there).first.wait_for()
+
+        def reasons(page) -> None:
+            DebugTests()._many(page)
+            page.locator("#dbgTable tbody tr").nth(5).click()
+
+        def who_may(code: str):
+            return lambda page: EligibilityTests()._check(page, code)
+
+        return (
+            ("/", None),
+            (f"/?student_id={MIDDLE}#student", lambda page: page.click("#sdTab-all")),
+            (f"/?student_id={FAILED}#student", lambda page: page.click("#sdTab-locked")),
+            ("/#batch", BatchTests()._run),
+            ("/#prereq", wait_for("prereq", ".pg-node")),
+            ("/#plan", wait_for("plan", ".pq-course")),
+            ("/#scrape", lambda page: page.locator("#scrapeHistory > li").nth(3).wait_for()),
+            ("/#debug", reasons),
+            ("/#conflictmatrix", ConflictMatrixTests()._forty),
+            ("/#eligibility", who_may(EligibilityTests.OPEN)),
+            ("/#eligibility", who_may("XX999")),
+            ("/#advisoradmin", lambda page: page.click("#advSave")),
+            ("/#exports", None),
+            ("/#highpriority", HighPriorityTests()._all_kinds),
+        )
+
+
+class OnPaperTests(_EveryPanel):
+    """What comes out of a printer: the panel with its answer, and nothing that is only pressed."""
+
+    def test_every_panel_is_printed_whole(self):
+        lost = []
+        for language in LANGUAGES:
+            for path, before in self._looks():
+                page = self._open(path, language=language)
+                if before:
+                    before(page)
+                page.emulate_media(media="print")
+                # A window of 718 px draws the map of a phone. The sheet has the one of the screen.
+                for width, height in ((718, 1000), (780, 1000), (1047, 700)):
+                    page.set_viewport_size({"width": width, "height": height})
+                    page.wait_for_timeout(100)
+                    found = page.evaluate(LOST) + page.evaluate(BESIDE)
+                    lost += [f"{language}, {path}, {width} px: {one}" for one in found]
+                self._close()
+        self.assertEqual(self.trouble, [])
+        self.assertEqual(lost, [], "\n".join(["", *lost]))
+
+    def test_what_is_only_pressed_stays_on_the_screen(self):
+        page = self._open(OneStudentTests.PATH)
+        page.locator("#sdRows tr").first.wait_for()
+        page.emulate_media(media="print")
+        expect(page.locator("#sdTabs .ux-tab:visible")).to_have_text(re.compile("^Can register"))
+        for name in ("#sdForm", "#sdMode", "#sdFind", "#sdSort", "#sdCourse", "#sdRows .sd-mark"):
+            expect(page.locator(name).first).to_be_hidden()
+        self._close()
+
+        page = self._open(ProgramPlanTests.PATH)
+        page.locator("#plan .pq-course").first.wait_for()
+        page.emulate_media(media="print")
+        expect(page.locator("#plan .ux-tab:visible")).to_have_count(1)
+        # The bar says whose plan it is, and how large.
+        for name in ("#planProgram", '[data-for="plan"] .pq-sum'):
+            expect(page.locator(name)).to_be_visible()
+            expect(page.locator(name)).to_be_in_viewport()
+        self.assertEqual(self.trouble, [])

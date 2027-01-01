@@ -243,14 +243,14 @@ def _build_batch_course_rows(
 
 
 def _called_on_a_page(rows: list[dict[str, Any]], *, arabic: bool) -> None:
-    """How a page calls the courses of a cohort, in the reader's language. What a plan calls each
-    of them stays beside it."""
+    """How a page calls these courses, in the reader's language. What a plan calls each of them
+    stays beside it."""
     codes = [row["course_code"] for row in rows]
     in_arabic = arabic_term_section_course_names(codes) if arabic else {}
     for row in rows:
         name, code = row["course_name"], row["course_code"]
         said = (name_in_arabic(name) or in_arabic.get(code, "")) if arabic else ""
-        row["name"] = said or readable_names.course_name(name)
+        row["name"] = readable_names.course_name(said or name)
 
 
 def _program_importance_scores(program: str) -> dict[str, float]:
@@ -694,7 +694,7 @@ def _names_in_plan(program: object, codes: Iterable[object], *, arabic: bool) ->
     names = programme_course_names(program, wanted)
     in_arabic = arabic_term_section_course_names(wanted, program=program) if arabic else {}
     return {
-        code: in_arabic.get(code) or readable_names.course_name(names.get(code, ""))
+        code: readable_names.course_name(in_arabic.get(code) or names.get(code, ""))
         for code in wanted
     }
 
@@ -1697,7 +1697,7 @@ def program_plan_view(request: HttpRequest) -> JsonResponse:
                 courses.setdefault(option["course_code"], {**option, "sides": []})
                 courses[option["course_code"]]["sides"].append(side)
 
-    items = [
+    items: list[dict[str, Any]] = [
         {
             "course_code": str(r[0]),
             "course_name": str(r[1] or ""),
@@ -1714,6 +1714,8 @@ def program_plan_view(request: HttpRequest) -> JsonResponse:
         }
         for r in pp_rows
     ]
+    electives = [one for item in items for one in item["electives"]]
+    _called_on_a_page([*items, *electives], arabic=is_arabic(request))
     return JsonResponse({"program": program, "count": len(items), "items": items})
 
 
@@ -1906,7 +1908,7 @@ def _eligible_for_a_page(report: dict[str, Any], *, arabic: bool) -> None:
         name, hours, term = rows.get((str(one["program"]), code), ("", None, None))
         said = (name_in_arabic(name) or in_arabic.get(code, "")) if arabic else ""
         one["course"] = {
-            "name": said or readable_names.course_name(name),
+            "name": readable_names.course_name(said or name),
             "hours": hours,
             "term": term,
         }
