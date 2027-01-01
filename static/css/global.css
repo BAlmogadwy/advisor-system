@@ -1015,9 +1015,10 @@ html body .page-note[tabindex="-1"]:focus-visible { outline: none !important; bo
 .tab-line-end { display: flex; align-items: center; gap: 4px; min-height: 40px; margin-inline-start: auto; min-width: 0; color: var(--t2); }
 /* On a phone what a tab holds stands under its name, and the word about the open one under both. */
 @media (max-width: 640px) {
+  .tab-line .ux-tabs > .ux-tab { min-inline-size: 44px; }
   .tab-line .ux-tabs > .ux-tab:has(> .ux-tab-count:not(:empty)) { flex-direction: column; align-items: flex-start; gap: 0; min-height: 54px; padding-block: 6px 4px; line-height: 1.35; }
   /* Long names take a second line where there is no room for all of them in one. */
-  .tab-line:not(.tabs-inline) .ux-tabs > .ux-tab { flex: 0 1 auto; justify-content: flex-start; min-inline-size: 44px; white-space: normal; text-align: start; }
+  .tab-line:not(.tabs-inline) .ux-tabs > .ux-tab { flex: 0 1 auto; justify-content: flex-start; white-space: normal; text-align: start; }
   /* No narrower than the longest word: then they scroll. */
   .tab-line > .ux-overflow > .ux-tabs > .ux-tab { min-inline-size: min-content; }
   .tab-line > .ux-overflow > .ux-tabs > .ux-tab::after { content: ''; inline-size: 44px; }
@@ -3081,7 +3082,7 @@ html[dir="rtl"] .table-wrap tbody tr:is(.selected, [aria-selected="true"]) > :fi
 .case-who > b { color: var(--t0); font-weight: 500; line-height: 1.35; overflow-wrap: break-word; }
 @container list-pane (max-width: 640px) {
   .case-list, .case-list > :is(thead, tbody), .case-list > thead > tr { display: block; }
-  .case-list thead th:not(.pick) { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+  .list-pane > .bleed > .case-list > thead > tr > th:not(.pick) { position: absolute; inline-size: 1px; block-size: 1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); }
   .list-pane > .bleed > .case-list > thead > tr > .pick { display: block; inline-size: auto; height: auto; padding: 0 var(--page-pad); }
   .list-pane > .bleed > .case-list > thead > tr > .pick:not(:has(> .tick:not([hidden]))) { display: none; }
   .case-list thead .pick > .tick { display: flex; min-block-size: 44px; }

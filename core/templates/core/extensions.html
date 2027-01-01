@@ -43,7 +43,7 @@
             </details>
             {% endif %}
           </td>
-          <td role="cell" class="ext-waiting">{% if row.waiting %}<span class="ext-too visually-hidden">{{ t.col_waiting }}: </span><bdi dir="ltr">{{ row.waiting }}</bdi>{% else %}<span class="ext-none">–</span>{% endif %}</td>
+          <td role="cell" class="ext-waiting">{% if row.waiting %}<span class="ext-too">{{ t.col_waiting }}: </span><bdi dir="ltr">{{ row.waiting }}</bdi>{% else %}<span class="ext-none">–</span>{% endif %}</td>
           <td role="cell" class="ext-ways"><div>
             {% if row.settings_url %}<a class="btn btn-sm btn-outline-secondary" href="{{ row.settings_url }}">{{ t.settings }}</a>{% endif %}
             {% if row.requests_url %}<a class="btn btn-sm btn-outline-secondary" href="{{ row.requests_url }}">{{ t.requests }}</a>{% endif %}
