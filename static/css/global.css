@@ -4165,7 +4165,7 @@ body:has(.pane-foot:not([hidden])) .content-wrap { padding-block-end: 0; }
    theme (the first script of base.html). Sheets of pages say only what is theirs alone.
    ============================================================ */
 @media print {
-  :root { --line: #b9bac6; --line-soft: #cfd0d9; --line-strong: #9a9cad; }
+  body { --line: #b9bac6; --line-soft: #cfd0d9; --line-strong: #9a9cad; }
   .sidebar, .sidebar-backdrop, .sidebar-toggle, .tabbar, .skip-link, .back-to-top, .btn, .page-header-right, .ph-back,
   .pane-foot, .beside-foot, .ux-job, #ux-loading-bar, #toast-container, .dlg-backdrop, .cmd-backdrop, .kbd-help-backdrop,
   .sbp, .sb-tip { display: none !important; }
